@@ -1,10 +1,12 @@
 // Las guías de SISCORE entran solas en Shopify (24 nov 2026, pedido de Hernán: «la guía trae el número de pedido, no hay forma de que el sistema se
 // pierda; si hay alguna novedad la pone en el filtro y así se encarga un asesor»). Corre al terminar cada lectura de SISCORE de la tienda:
-//  - toma las guías emitidas desde el 24 nov 2026 (últimos 10 días), en ruta o con novedad, con su pedido, que todavía no se cargaron;
+//  - toma las guías emitidas desde el 24 nov 2026 (últimos 10 días), en ruta o con novedad, con su pedido, que todavía no se cargaron; desde el 28 nov
+//    también las ya entregadas que nunca se cargaron (entran sin escribirle al cliente: ya lo recibió). Las devueltas no;
 //  - carga cada una en el envío del pedido en Shopify con su enlace de rastreo y el correo de seguimiento; sin correo, la guía va por WhatsApp (iComfly);
 //  - si el pedido ya tenía una guía en Shopify, no la pisa ni le vuelve a escribir al cliente;
 //  - lo que no entra (no preparado, anulado, Shopify no la aceptó) o cuyo aviso no salió va a Pedidos de tienda › «Guía sin cargar», con el motivo.
-// Solo en las tiendas con «Escribir en Shopify». Si falta el permiso de envíos, no marca nada y lo avisa. Solo servidor.
+// Solo en las tiendas con «Escribir en Shopify». Si falta el permiso de envíos, no marca nada y lo avisa. Corre al terminar cada lectura de SISCORE y,
+// desde el 28 nov 2026, cada 30 minutos desde el servidor (/api/cron/guias-shopify), sin depender de que alguien lea. Solo servidor.
 
 import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
@@ -31,7 +33,7 @@ export interface ResultadoGuiasSolas {
 const AUTOR = "Sistema (guía de SISCORE)";
 const vacio = (aviso: string | null): ResultadoGuiasSolas => ({ cargadas: 0, yaTenian: 0, pendientes: 0, quedan: 0, aviso });
 
-export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, persona: { id: string; nombre: string }, hasta: number): Promise<ResultadoGuiasSolas> {
+export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, persona: { id: string | null; nombre: string }, hasta: number): Promise<ResultadoGuiasSolas> {
   const { data: tienda } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify, pais_id").eq("id", tiendaId).maybeSingle();
   // Sin escritura en Shopify (ClickSi, tiendas de solo lectura) no se intenta nada ni se marca nada.
   if (!tienda || tienda.estado !== "conectada" || !tienda.escribe_shopify) return vacio(null);
@@ -45,17 +47,23 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
 
   const { data: guias, error } = await supabase
     .from("tienda_guias")
-    .select("guia, orden_id, fecha_emision, shopify_estado")
+    .select("guia, orden_id, fecha_emision, shopify_estado, estado_grupo")
     .eq("tienda_id", tiendaId)
     .gte("fecha_emision", desdeGuiasSolas(hoy))
-    .in("estado_grupo", ["en_ruta", "novedad"])
+    .in("estado_grupo", ["en_ruta", "novedad", "entregado"])
     .not("orden_id", "is", null)
     .or("shopify_estado.is.null,shopify_estado.eq.pendiente")
     .limit(500);
   if (error) return vacio(/shopify_estado/.test(error.message) ? "Falta correr en Supabase la migración 0361 (guías solas en Shopify)." : `No se pudieron leer las guías: ${error.message}`);
   if (!guias?.length) return { ...vacio(null), reenviados };
-  // Primero las que nunca se intentaron, de la más nueva a la más vieja.
-  const lista = [...guias].sort((a, b) => Number(!!a.shopify_estado) - Number(!!b.shopify_estado) || String(b.fecha_emision ?? "").localeCompare(String(a.fecha_emision ?? "")));
+  // Primero las que van en camino (al cliente le sirve el aviso), y dentro de ellas las que nunca se intentaron, de la más nueva a la más vieja.
+  const entregada = (g: { estado_grupo: unknown }) => g.estado_grupo === "entregado";
+  const lista = [...guias].sort(
+    (a, b) =>
+      Number(entregada(a)) - Number(entregada(b)) ||
+      Number(!!a.shopify_estado) - Number(!!b.shopify_estado) ||
+      String(b.fecha_emision ?? "").localeCompare(String(a.fecha_emision ?? "")),
+  );
 
   const ids = [...new Set(lista.map((g) => g.orden_id as string))];
   const ordenes = new Map<string, { numero: string; etiquetas: string[]; estadoEntrega: string | null; guia: string | null }>();
@@ -97,9 +105,10 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
       await pendiente(guia, g.error);
       continue;
     }
+    const yaEntregada = entregada(fila);
     let carga;
     try {
-      carga = await cargarGuiaSiFalta(app, orden.numero, g);
+      carga = await cargarGuiaSiFalta(app, orden.numero, g, !yaEntregada);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Shopify no aceptó la guía.";
       // Sin el permiso de envíos no se marca nada: entran todas cuando se apruebe.
@@ -112,7 +121,7 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
       continue;
     }
     if (carga.resultado === "no_preparado") {
-      await pendiente(guia, MOTIVOS_GUIA_SIN_CARGAR.noPreparado);
+      await pendiente(guia, yaEntregada ? MOTIVOS_GUIA_SIN_CARGAR.entregadaSinPreparar : MOTIVOS_GUIA_SIN_CARGAR.noPreparado);
       continue;
     }
     if (carga.resultado === "anulado") {
@@ -122,6 +131,16 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
     if (carga.resultado === "ya_tenia") {
       await marcar(guia, { shopify_estado: "ya_tenia", shopify_motivo: carga.guia === guia ? null : `Shopify ya tenía la guía ${carga.guia}` });
       r.yaTenian++;
+      continue;
+    }
+    // Ya entregada: la guía queda en Shopify para el registro, sin correo ni WhatsApp al cliente.
+    if (yaEntregada) {
+      const linea = lineaPaso("guia", { guia: g.numero, aviso: "sin aviso al cliente: Servientrega ya la había entregado", nota: "sola, de la lectura de SISCORE" });
+      await marcar(guia, { shopify_estado: "cargada", shopify_motivo: null, aviso_cliente: "sin_aviso_entregada" });
+      await supabase.from("ven_ordenes").update({ guia: g.numero, transportista: g.empresa }).eq("id", fila.orden_id as string);
+      await supabase.from("ven_orden_notas").insert({ orden_id: fila.orden_id as string, texto: linea, autor: AUTOR });
+      auditoria.push({ accion: "atc_guia", entidad: "ven_ordenes", entidadId: fila.orden_id as string, detalle: `${nombre} ${orden.numero}: ${linea}`.slice(0, 500) });
+      r.cargadas++;
       continue;
     }
     // Entró: el aviso al cliente (correo de Shopify o WhatsApp), la guía en el pedido y su línea en la cronología.
@@ -148,7 +167,7 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
  */
 async function reintentarAvisosFrenados(
   supabase: Supabase,
-  t: { tiendaId: string; nombre: string; codigoPais: string; persona: { id: string; nombre: string }; desde: string; hasta: number },
+  t: { tiendaId: string; nombre: string; codigoPais: string; persona: { id: string | null; nombre: string }; desde: string; hasta: number },
 ): Promise<number> {
   const { data } = await supabase
     .from("tienda_guias")

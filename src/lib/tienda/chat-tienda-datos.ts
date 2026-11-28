@@ -233,7 +233,7 @@ async function anotarAutor(
   supabase: SupabaseClient,
   tiendaId: string,
   telefono: string,
-  persona: { id: string; nombre: string },
+  persona: { id: string | null; nombre: string },
 ) {
   const r = await herramientaIcomfly(
     supabase,
@@ -312,7 +312,7 @@ export async function enviarAviso(
   tiendaId: string,
   telefono: string,
   texto: string,
-  persona: { id: string; nombre: string },
+  persona: { id: string | null; nombre: string },
 ): Promise<{ error?: string }> {
   const r = await herramientaIcomfly(supabase, tiendaId, "enviar_mensaje_whatsapp", { telefono, mensaje: texto });
   if ("error" in r) return { error: r.error };
@@ -418,7 +418,7 @@ export async function enviarPlantilla(
     valores: string[];
     cuerpo: string;
   },
-  persona: { id: string; nombre: string },
+  persona: { id: string | null; nombre: string },
 ): Promise<{ error?: string; texto?: string }> {
   const r = await herramientaIcomfly(
     supabase,

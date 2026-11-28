@@ -16,8 +16,8 @@ export interface PedidoDeGuia {
   tienda: string;
   tiendaId: string;
   codigoPais: string;
-  /** Quien queda como autor del mensaje en el chat. */
-  persona: { id: string; nombre: string };
+  /** Quien queda como autor del mensaje en el chat (sin id: el sistema, en la carga programada). */
+  persona: { id: string | null; nombre: string };
 }
 
 /** Reintenta (hasta 3 veces) cuando iComfly pide esperar unos segundos entre mensajes. */

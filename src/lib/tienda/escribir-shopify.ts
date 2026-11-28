@@ -208,7 +208,13 @@ export type CargaGuiaSola = { resultado: "cargada"; correo: boolean } | { result
  * solo si el pedido no tiene ninguna guía en Shopify, con el correo de seguimiento al cliente. Si ya tenía una (la cargó una asesora), no la pisa ni le
  * vuelve a escribir al cliente. Sin envío (no preparado) o anulado, no hace nada y lo dice. Lanza si falta el permiso o Shopify no la acepta.
  */
-export async function cargarGuiaSiFalta(app: AppTienda, numero: string, guia: { numero: string; empresa: string; url: string }): Promise<CargaGuiaSola> {
+export async function cargarGuiaSiFalta(
+  app: AppTienda,
+  numero: string,
+  guia: { numero: string; empresa: string; url: string },
+  /** false: la guía de un pedido ya entregado entra sin correo de seguimiento (28 nov 2026). */
+  avisar = true,
+): Promise<CargaGuiaSola> {
   const token = await tokenCon(app, PERMISO_GUIA, "cargar la guía");
   const { envios, correo, anulado } = await enviosDelPedido(app, token, numero);
   if (anulado) return { resultado: "anulado" };
@@ -218,8 +224,8 @@ export async function cargarGuiaSiFalta(app: AppTienda, numero: string, guia: { 
   const d = await graphql<{ fulfillmentTrackingInfoUpdate: { userErrors: { message: string }[] } | null }>(
     app,
     token,
-    "mutation($id: ID!, $info: FulfillmentTrackingInput!) { fulfillmentTrackingInfoUpdate(fulfillmentId: $id, trackingInfoInput: $info, notifyCustomer: true) { userErrors { message } } }",
-    { id: envios[0].id, info: { number: guia.numero, company: guia.empresa, url: guia.url } },
+    "mutation($id: ID!, $info: FulfillmentTrackingInput!, $avisar: Boolean!) { fulfillmentTrackingInfoUpdate(fulfillmentId: $id, trackingInfoInput: $info, notifyCustomer: $avisar) { userErrors { message } } }",
+    { id: envios[0].id, info: { number: guia.numero, company: guia.empresa, url: guia.url }, avisar },
   );
   const errores = d.fulfillmentTrackingInfoUpdate?.userErrors ?? [];
   if (errores.length) throw new Error(`Shopify no aceptó la guía: ${errores[0].message}`);
