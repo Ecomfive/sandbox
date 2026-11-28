@@ -2,13 +2,14 @@
 // tienda que el sistema da por entregado se marca entregado en Shopify, pero solo si Servientrega (la guía de SISCORE) o Monday (la fila del reparto)
 // registran la entrega: nada se deduce. Solo pedidos entregados desde el 24 nov 2026 (manual ATC), en tiendas con «Escribir en Shopify». Si falta el
 // permiso de envíos de esa tienda, no se marca nada y se avisa; si el pedido no está preparado en Shopify, queda el motivo y se reintenta cada 3 horas.
+// Al marcarlo, pone «no acreditado» (Beatriz, 28 nov 2026: Shopify lo pasa a «Pagado» al entregarse; Finanzas lo cambia por «acreditado»).
 // La corre la carga programada (/api/cron/guias-shopify). Solo servidor.
 
 import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { marcarEntregadoEnShopify } from "./escribir-shopify";
-import { INICIO_ATC } from "./gestion-atc";
-import { mismaTiendaUnidad } from "./ordenes-finanzas";
+import { cambiarEtiquetasEnShopify, marcarEntregadoEnShopify } from "./escribir-shopify";
+import { INICIO_ATC, etiquetasAlEntregar } from "./gestion-atc";
+import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { appDeTienda } from "./shopify-app";
 
 type Supabase = ReturnType<typeof createServiceClient>;
@@ -57,7 +58,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     if (!unidadIds.length) continue;
     const { data: ordenes, error } = await supabase
       .from("ven_ordenes")
-      .select("id, numero, entregada_en, shopify_entregado_intento_en")
+      .select("id, numero, etiquetas, entregada_en, shopify_entregado_intento_en")
       .in("unidad_id", unidadIds)
       .eq("estado_entrega", "entregada")
       .is("shopify_entregado_en", null)
@@ -94,8 +95,21 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
         r.sinMarcar++;
         continue;
       }
-      const linea = `Marcado como entregado en Shopify: lo registró ${fuente}`;
-      await supabase.from("ven_ordenes").update({ shopify_entregado_en: new Date().toISOString(), shopify_entregado_motivo: null, shopify_entregado_intento_en: new Date().toISOString() }).eq("id", o.id as string);
+      // «no acreditado» hasta que Finanzas lo acredite. Si la etiqueta no entra, el «Entregado» ya quedó: se dice en la cronología.
+      const antes = etiquetasDe(o.etiquetas as string | null);
+      const plan = etiquetasAlEntregar(antes);
+      let etiquetas: string[] | null = null;
+      let falla = "";
+      if (plan.agregar.length) {
+        const e = await cambiarEtiquetasEnShopify(app, String(o.numero), plan.agregar, plan.quitar).catch((x: unknown) => ({ etiquetas: antes, error: x instanceof Error ? x.message : "Shopify no respondió" }));
+        etiquetas = e.etiquetas.map((x) => x.trim()).filter(Boolean);
+        if (e.error) falla = ` (la etiqueta «no acreditado» no entró: ${e.error})`;
+      }
+      const linea = `Marcado como entregado en Shopify: lo registró ${fuente}${plan.agregar.length && !falla ? "; queda «no acreditado» hasta que Finanzas lo acredite" : falla}`;
+      await supabase
+        .from("ven_ordenes")
+        .update({ shopify_entregado_en: new Date().toISOString(), shopify_entregado_motivo: null, shopify_entregado_intento_en: new Date().toISOString(), ...(etiquetas ? { etiquetas: etiquetas.join(", ") } : {}) })
+        .eq("id", o.id as string);
       await supabase.from("ven_orden_notas").insert({ orden_id: o.id as string, texto: linea, autor: AUTOR });
       auditoria.push({ accion: "atc_entregado", entidad: "ven_ordenes", entidadId: o.id as string, detalle: `${nombre} ${o.numero}: ${linea}`.slice(0, 500) });
       r.marcados++;
