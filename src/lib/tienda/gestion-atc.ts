@@ -307,6 +307,7 @@ export const MOTIVOS_GUIA_SIN_CARGAR = {
   noPreparado: "no está preparado en Shopify: despacho lo prepara y la guía entra sola en la próxima lectura de SISCORE (o con «Cargar guía»)",
   anuladoShopify: "el pedido está anulado en Shopify y Servientrega generó la guía: revisar con despacho",
   anuladoSistema: "el pedido está anulado y Servientrega generó la guía: revisar con despacho",
+  entregadaSinPreparar: "Servientrega ya lo entregó, pero el pedido no está preparado en Shopify: prepararlo en Shopify (la guía y «Entregado» entran solos después)",
 } as const;
 
 /**
