@@ -9,6 +9,34 @@
 export const ETIQUETA_POR_CONFIRMAR = "por confirmar datos";
 export const ETIQUETA_NOVEDAD = "novedad";
 export const ETIQUETA_ACREDITADO = "acreditado";
+/**
+ * Lo pidió Beatriz (28 nov 2026): al marcarse entregado, Shopify lo pasa a «Pagado», pero el dinero todavía no está en el banco. El pedido entregado lleva
+ * «no acreditado» hasta que Finanzas lo acredita (entonces se cambia por «acreditado»).
+ */
+export const ETIQUETA_NO_ACREDITADO = "no acreditado";
+
+/** Las etiquetas al marcar entregado: pone «no acreditado» si todavía no está acreditado. */
+export function etiquetasAlEntregar(etiquetas: string[]): { agregar: string[]; quitar: string[] } {
+  const tiene = (x: string) => etiquetas.some((e) => e.trim().toLowerCase() === x);
+  return tiene(ETIQUETA_ACREDITADO) || tiene(ETIQUETA_NO_ACREDITADO) ? { agregar: [], quitar: [] } : { agregar: [ETIQUETA_NO_ACREDITADO], quitar: [] };
+}
+
+/** Las etiquetas al acreditar: «acreditado» y fuera «no acreditado». */
+export function etiquetasAlAcreditar(etiquetas: string[]): { agregar: string[]; quitar: string[] } {
+  const tiene = (x: string) => etiquetas.some((e) => e.trim().toLowerCase() === x);
+  return { agregar: tiene(ETIQUETA_ACREDITADO) ? [] : [ETIQUETA_ACREDITADO], quitar: etiquetas.filter((e) => e.trim().toLowerCase() === ETIQUETA_NO_ACREDITADO) };
+}
+
+/**
+ * ¿El pedido está cerrado (acreditado por Finanzas)? Desde el manual ATC, «Pagado» en Shopify no alcanza: Shopify lo pone al marcarse entregado. Un
+ * pedido con «no acreditado» sigue abierto aunque Shopify diga pagado.
+ */
+export function cerradoPorFinanzas(etiquetas: string[], estadoPago: string | null): boolean {
+  const tiene = (x: string) => etiquetas.some((e) => e.trim().toLowerCase() === x);
+  if (tiene(ETIQUETA_ACREDITADO)) return true;
+  if (tiene(ETIQUETA_NO_ACREDITADO)) return false;
+  return /^paid$/i.test(estadoPago ?? "");
+}
 
 /** Las zonas de cada país: Panamá, del manual; Costa Rica, las de Nuvo CR (las mismas de la confirmación con IA). */
 export const ZONAS_ATC: Record<string, { etiqueta: string; nombre: string; envio: string }[]> = {
@@ -60,7 +88,7 @@ const DEL_SISTEMA_ANTERIOR = /^(pendiente|modificar\b.*|no contesta.*|esperando.
 /** Las que el manual reemplaza: no se sugieren como etiqueta suelta en la ficha (zona, control y motivo van por los botones de Gestión). */
 export function sugerenciaPermitida(etiqueta: string): boolean {
   const t = etiqueta.trim();
-  return !DEL_SISTEMA_ANTERIOR.test(t) && !ES_CONFIRMADA.test(t) && !ZONA_CUALQUIERA.test(t) && !ES_MOTIVO.test(t) && clave(t) !== clave(ETIQUETA_POR_CONFIRMAR) && clave(t) !== clave(ETIQUETA_NOVEDAD);
+  return !DEL_SISTEMA_ANTERIOR.test(t) && !ES_CONFIRMADA.test(t) && !ZONA_CUALQUIERA.test(t) && !ES_MOTIVO.test(t) && clave(t) !== clave(ETIQUETA_POR_CONFIRMAR) && clave(t) !== clave(ETIQUETA_NOVEDAD) && clave(t) !== clave(ETIQUETA_ACREDITADO) && clave(t) !== clave(ETIQUETA_NO_ACREDITADO);
 }
 
 /** Desde cuándo se trabaja con el manual (24 nov 2026, Kenku): lo anulado o entregado antes no tiene motivo MOT-… ni «acreditado». */

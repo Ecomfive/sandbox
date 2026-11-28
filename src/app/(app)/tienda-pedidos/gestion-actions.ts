@@ -17,7 +17,7 @@ import {
 } from "@/lib/tienda/escribir-shopify";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_ACREDITADO, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { etiquetasAlAcreditar, etiquetasAlEntregar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 
@@ -181,13 +181,18 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
     }
     if (paso === "entregado") {
       await marcarEntregadoEnShopify(ctx.app, ctx.orden.numero);
+      // «no acreditado» hasta que Finanzas lo acredite (Beatriz, 28 nov 2026: Shopify lo pasa a «Pagado» al entregarse).
+      const plan = etiquetasAlEntregar(ctx.orden.etiquetas);
+      const r = plan.agregar.length ? await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar) : { etiquetas: ctx.orden.etiquetas, error: null };
+      const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
       // El estado del pedido en el sistema lo siguen dando Monday y Servientrega (nada se deduce): aquí queda el «Entregado» de Shopify en la cronología.
       const linea = lineaPaso("entregado", { nota });
-      await registrar(ctx, ctx.orden.etiquetas, linea, "entregado");
-      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+      await registrar(ctx, final, linea, "entregado");
+      return { ok: true, etiquetas: final, texto: linea, ...(r.error ? { aviso: `Quedó entregado, pero la etiqueta «no acreditado» no entró: ${r.error}` } : {}) };
     }
     await marcarPagadoEnShopify(ctx.app, ctx.orden.numero);
-    const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, ctx.orden.etiquetas.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO) ? [] : [ETIQUETA_ACREDITADO], []);
+    const plan = etiquetasAlAcreditar(ctx.orden.etiquetas);
+    const r = plan.agregar.length || plan.quitar.length ? await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar) : { etiquetas: ctx.orden.etiquetas, error: null };
     const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
     const linea = lineaPaso("acreditar", { nota });
     await registrar(ctx, final, linea, "acreditar", { estado_pago: "paid" });
