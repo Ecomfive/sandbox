@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
-import { ETIQUETA_ACREDITADO, MOTIVOS_ANULACION, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MOTIVOS_ANULACION, cerradoPorFinanzas, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { gestionarPedidoAtc, pasoPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
 
 type Abierto = AccionAtc | PasoAtc;
@@ -56,7 +56,8 @@ export function GestionPedido({
   const motivoActual = motivoAtc(etiquetas);
   const entregado = estadoEntrega === "entregada";
   const anulado = !!motivoActual || estadoEntrega === "cancelada";
-  const pagado = /^paid$/i.test(estadoPago ?? "") || etiquetas.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO);
+  // Cerrado solo con «acreditado» de Finanzas: Shopify pasa a «Pagado» al marcarse entregado (28 nov 2026).
+  const pagado = cerradoPorFinanzas(etiquetas, estadoPago);
   const confirmado = !!zonaActual && !porConfirmar(etiquetas) && !conNovedad(etiquetas);
   const interior = !!zonaActual && /^interior/i.test(zonaActual);
   const estado = anulado

@@ -160,3 +160,16 @@ test("dirección escrita a mano: limpia espacios y pide la dirección exacta", (
   assert.ok("error" in leerDireccion("abc", "Bella Vista"));
   assert.deepEqual(leerDireccion("Calle 50 casa 12", null), { direccion: "Calle 50 casa 12", corregimiento: "" });
 });
+
+import { cerradoPorFinanzas, etiquetasAlAcreditar, etiquetasAlEntregar } from "./gestion-atc";
+
+test("entregado lleva «no acreditado»; acreditar la cambia por «acreditado»; pagado en Shopify no cierra si dice «no acreditado»", () => {
+  assert.deepEqual(etiquetasAlEntregar(["CIUDAD"]), { agregar: ["no acreditado"], quitar: [] });
+  assert.deepEqual(etiquetasAlEntregar(["CIUDAD", "No Acreditado"]), { agregar: [], quitar: [] });
+  assert.deepEqual(etiquetasAlEntregar(["CIUDAD", "acreditado"]), { agregar: [], quitar: [] });
+  assert.deepEqual(etiquetasAlAcreditar(["CIUDAD", "no acreditado"]), { agregar: ["acreditado"], quitar: ["no acreditado"] });
+  assert.deepEqual(etiquetasAlAcreditar(["CIUDAD", "acreditado"]), { agregar: [], quitar: [] });
+  assert.equal(cerradoPorFinanzas(["CIUDAD", "no acreditado"], "paid"), false);
+  assert.equal(cerradoPorFinanzas(["CIUDAD", "acreditado"], "pending"), true);
+  assert.equal(cerradoPorFinanzas(["CIUDAD"], "paid"), true, "lo de antes del manual: pagado es cerrado");
+});
