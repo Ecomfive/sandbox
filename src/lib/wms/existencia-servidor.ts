@@ -1,5 +1,6 @@
 // Lo que las acciones de Inventario leen de la base para aplicar los permisos y el límite de existencia (`src/lib/permisos/inventario.ts`). Solo se usa en el servidor.
 import { hoyPanama } from "@/lib/af4/fecha";
+import { ETAPAS_LLEGADA_PUERTO } from "@/lib/compras/etapas-puerto";
 import { faltanteDeCompras, PAISES_CON_LIMITE, repartirFaltante, type ComprasDelProducto, type LineaConFaltante } from "@/lib/permisos/inventario";
 import type { createServiceClient } from "@/lib/supabase/server";
 
@@ -74,8 +75,8 @@ export async function faltantesDeCompras(supabase: Supabase, skuIds: string[], p
   return r;
 }
 
-/** Las etapas en que una compra ya llegó. */
-const LLEGADAS = ["arribo_mercancia", "en_bodega", "completado"];
+/** Las etapas en que una compra ya llegó: las de llegada a puerto (sus lotes y la de antes) y las de bodega. */
+const LLEGADAS = [...ETAPAS_LLEGADA_PUERTO, "en_bodega", "completado"];
 
 /**
  * La última compra que llegó de cada producto en un país (por su fecha de llegada) y cuánto se pidió en ella (27 nov 2026, pedido de Hernán: fijarse en el total de la compra). Cuenta

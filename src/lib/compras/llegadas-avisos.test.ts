@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ETAPAS_COMPRA } from "../../app/(app)/compras/def-compras";
-import { ETAPAS_LLEGADA_PUERTO, esLlegadaPuerto } from "./etapas-puerto";
+import { ETAPAS_LLEGADA_PUERTO, ETAPAS_LLEGADA_PUERTO_LOTE, esLlegadaPuerto } from "./etapas-puerto";
 import { agruparEnLotes, hrefDeListaPuerto, nombreDeLote, armarAviso, pendientesDeRecibir, yaArchivadas, desdeDeLista, diasDeLista, llegadaDeEtapa, unaPorCompra, pagadoTrasSegundoPago, revisarPago, textoProductos, totalesDeLlegada, filaSinMontos, type FilaLlegada } from "./llegadas-avisos";
 
 const fila = (o: Partial<FilaLlegada> = {}): FilaLlegada => ({
@@ -21,20 +21,27 @@ const fila = (o: Partial<FilaLlegada> = {}): FilaLlegada => ({
   ...o,
 });
 
-test("el flujo de etapas queda 04 Producción → 05 Tracking → 06 Llegada a Puerto → 07 En Bodega → 08 Completado", () => {
+test("el flujo de etapas queda 04 Producción → 05 Tracking → 06 Llegada a Puerto - Lote 1/2/3 → 07 En Bodega → 08 Completado", () => {
   const etiquetas = Object.fromEntries(ETAPAS_COMPRA.map((e) => [e.valor, e.etiqueta]));
   assert.equal(etiquetas.produccion, "04 - En Producción");
   assert.equal(etiquetas.tracking, "05 - Tracking");
-  assert.equal(etiquetas.arribo_mercancia, "06 - Llegada a Puerto");
   assert.equal(etiquetas.en_bodega, "07 - En Bodega");
   assert.equal(etiquetas.completado, "08 - Completado");
   const orden = ETAPAS_COMPRA.map((e) => e.valor);
-  assert.ok(orden.indexOf("arribo_mercancia") < orden.indexOf("en_bodega") && orden.indexOf("en_bodega") < orden.indexOf("completado"));
+  assert.ok(orden.indexOf("tracking") < orden.indexOf("llegada_puerto_lote_1") && orden.indexOf("llegada_puerto_lote_3") < orden.indexOf("en_bodega") && orden.indexOf("en_bodega") < orden.indexOf("completado"));
 });
 
-test("la migración acepta la etapa nueva y la de las acciones es la misma que la del código", () => {
-  const sql = readFileSync(new URL("../../../supabase/migrations/0359_compras_llegada_puerto_lotes.sql", import.meta.url), "utf8");
-  for (const e of ETAPAS_COMPRA) assert.match(sql, new RegExp(`'${e.valor}'`), e.valor);
+test("«06 - Llegada a Puerto» sola ya no se elige (28 nov 2026), pero se sigue leyendo en compras viejas", () => {
+  assert.ok(!ETAPAS_COMPRA.some((e) => (e.valor as string) === "arribo_mercancia"));
+  assert.ok(esLlegadaPuerto("arribo_mercancia"));
+  const sql = readFileSync(new URL("../../../supabase/migrations/0374_compras_quitar_llegada_puerto.sql", import.meta.url), "utf8");
+  assert.match(sql, /set etapa = 'llegada_puerto_lote_1'/);
+});
+
+test("la migración acepta todas las etapas y la de las acciones es la misma que la del código", () => {
+  const sql = readFileSync(new URL("../../../supabase/migrations/0374_compras_quitar_llegada_puerto.sql", import.meta.url), "utf8");
+  const lista = sql.slice(sql.indexOf("add constraint wms_compras_etapa_check"));
+  for (const e of ETAPAS_COMPRA) assert.match(lista, new RegExp(`'${e.valor}'`), e.valor);
 });
 
 test("solo Llegada a Puerto y En Bodega avisan", () => {
@@ -44,10 +51,8 @@ test("solo Llegada a Puerto y En Bodega avisan", () => {
 });
 
 test("las etapas por lote avisan igual que Llegada a Puerto y están en la lista de etapas", () => {
-  for (const e of ETAPAS_LLEGADA_PUERTO) {
-    assert.deepEqual(llegadaDeEtapa(e), { tipo: "puerto", evento: "llegada_puerto" }, e);
-    assert.ok(ETAPAS_COMPRA.some((x) => x.valor === e), e);
-  }
+  for (const e of ETAPAS_LLEGADA_PUERTO) assert.deepEqual(llegadaDeEtapa(e), { tipo: "puerto", evento: "llegada_puerto" }, e);
+  for (const e of ETAPAS_LLEGADA_PUERTO_LOTE) assert.ok(ETAPAS_COMPRA.some((x) => x.valor === e), e);
   const etiquetas = Object.fromEntries(ETAPAS_COMPRA.map((e) => [e.valor, e.etiqueta]));
   assert.equal(etiquetas.llegada_puerto_lote_1, "06 - Llegada a Puerto - Lote 1");
   assert.equal(etiquetas.llegada_puerto_lote_3, "06 - Llegada a Puerto - Lote 3");

@@ -182,7 +182,8 @@ export function diasDeCompra(c: Pick<FilaCompra, "creadoEn" | "cerradoEn">, ahor
  * (`enviado_cotizacion`, migración 0270): el momento en que Francis le manda la compra al proveedor; las de después se renumeraron. El 16 nov 2026 (pedido de
  * Hernán) «Arribo Mercancía» pasó a llamarse «06 - Llegada a Puerto» (misma clave `arribo_mercancia`) y entró «07 - En Bodega» (`en_bodega`, migración 0304):
  * Completado es solo cuando la mercancía ya está en bodega y el segundo pago está hecho. Pasar a Llegada a Puerto avisa a Logística y pasar a En Bodega avisa a
- * quien paga (`src/lib/compras/llegadas-servidor.ts`). */
+ * quien paga (`src/lib/compras/llegadas-servidor.ts`). El 28 nov 2026 (pedido de Hernán) se quitó «06 - Llegada a Puerto» sola: quedan sus tres lotes
+ * y las compras que estaban ahí pasaron a «Lote 1» (migración 0374). */
 export const ETAPAS_COMPRA = [
   { valor: "backlog", etiqueta: "Backlog - Pospuesto" },
   { valor: "cotizar", etiqueta: "01 - Cotizar" },
@@ -190,7 +191,6 @@ export const ETAPAS_COMPRA = [
   { valor: "cotizado", etiqueta: "03 - Cotizado" },
   { valor: "produccion", etiqueta: "04 - En Producción" },
   { valor: "tracking", etiqueta: "05 - Tracking" },
-  { valor: "arribo_mercancia", etiqueta: "06 - Llegada a Puerto" },
   { valor: "llegada_puerto_lote_1", etiqueta: "06 - Llegada a Puerto - Lote 1" },
   { valor: "llegada_puerto_lote_2", etiqueta: "06 - Llegada a Puerto - Lote 2" },
   { valor: "llegada_puerto_lote_3", etiqueta: "06 - Llegada a Puerto - Lote 3" },
@@ -207,6 +207,7 @@ const ETAPAS_QUITADAS: Record<string, string> = {
   solicitud_proveedor: "Solicitud a Proveedor (ya no se usa)",
   compra_pago: "Compra y Pago (ya no se usa)",
   aviso_logistica: "Aviso Logística (ya no se usa)",
+  arribo_mercancia: "06 - Llegada a Puerto (ya no se usa)",
 };
 
 /** Los nombres de todas las etapas, también las que ya no se eligen. */
