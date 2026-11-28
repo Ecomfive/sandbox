@@ -173,3 +173,10 @@ test("entregado lleva «no acreditado»; acreditar la cambia por «acreditado»;
   assert.equal(cerradoPorFinanzas(["CIUDAD", "acreditado"], "pending"), true);
   assert.equal(cerradoPorFinanzas(["CIUDAD"], "paid"), true, "lo de antes del manual: pagado es cerrado");
 });
+
+import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico } from "./gestion-atc";
+
+test("«Entregado» solo: nada antes del 1 dic 2026 y después solo las entregas de los últimos 2 días", () => {
+  assert.equal(desdeEntregadoAutomatico(new Date("2026-11-28T20:00:00Z")), ENTREGADO_AUTOMATICO_DESDE);
+  assert.equal(desdeEntregadoAutomatico(new Date("2026-12-10T12:00:00Z")), "2026-12-08T12:00:00.000Z");
+});

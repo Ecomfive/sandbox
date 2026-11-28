@@ -15,6 +15,20 @@ export const ETIQUETA_ACREDITADO = "acreditado";
  */
 export const ETIQUETA_NO_ACREDITADO = "no acreditado";
 
+/**
+ * Desde cuándo el sistema marca «Entregado» en Shopify solo (pedido de Hernán, 28 nov 2026): cada marca dispara el WhatsApp «Entregado a destino» de
+ * iComfly, y a pedidos ya viejos ese mensaje despierta reclamos. Antes de esta fecha no se marca nada solo.
+ */
+export const ENTREGADO_AUTOMATICO_DESDE = "2026-12-01T05:00:00Z";
+/** Solo se marcan solas las entregas de los últimos días: una entrega que se registra tarde (SISCORE leído días después) se marca a mano. */
+export const DIAS_ENTREGADO_AUTOMATICO = 2;
+
+/** Desde qué momento de entrega se marca «Entregado» solo: los últimos días, nunca antes de `ENTREGADO_AUTOMATICO_DESDE`. */
+export function desdeEntregadoAutomatico(ahora: Date): string {
+  const hace = new Date(ahora.getTime() - DIAS_ENTREGADO_AUTOMATICO * 86_400_000).toISOString();
+  return hace > ENTREGADO_AUTOMATICO_DESDE ? hace : ENTREGADO_AUTOMATICO_DESDE;
+}
+
 /** Las etiquetas al marcar entregado: pone «no acreditado» si todavía no está acreditado. */
 export function etiquetasAlEntregar(etiquetas: string[]): { agregar: string[]; quitar: string[] } {
   const tiene = (x: string) => etiquetas.some((e) => e.trim().toLowerCase() === x);

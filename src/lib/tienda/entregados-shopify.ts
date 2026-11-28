@@ -8,7 +8,7 @@
 import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { cambiarEtiquetasEnShopify, marcarEntregadoEnShopify } from "./escribir-shopify";
-import { INICIO_ATC, etiquetasAlEntregar } from "./gestion-atc";
+import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico, etiquetasAlEntregar } from "./gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { appDeTienda } from "./shopify-app";
 
@@ -16,6 +16,9 @@ type Supabase = ReturnType<typeof createServiceClient>;
 
 const AUTOR = "Sistema (entrega registrada)";
 const REINTENTO_MS = 3 * 3_600_000;
+// 28 nov 2026: marcar «Entregado» en Shopify dispara el WhatsApp «Entregado a destino» de iComfly («¿te llegó bien el producto?»). La primera pasada
+// marcó 367 pedidos entregados entre el 24 y el 27 nov y el mensaje les llegó días después, despertando reclamos. Desde entonces: nada antes de
+// `ENTREGADO_AUTOMATICO_DESDE` (1 dic 2026) y, después, solo entregas de los últimos días (`desdeEntregadoAutomatico`); lo más viejo se marca a mano.
 
 export interface ResultadoEntregados {
   marcados: number;
@@ -50,6 +53,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     supabase.from("fin_unidades").select("id, nombre, clase").eq("clase", "tienda"),
   ]);
   const auditoria: EntradaAuditoria[] = [];
+  if (Date.now() < Date.parse(ENTREGADO_AUTOMATICO_DESDE)) return r;
   for (const t of (tiendas ?? []).filter((x) => x.estado === "conectada" && x.escribe_shopify)) {
     const nombre = t.nombre as string;
     const app = appDeTienda(nombre);
@@ -62,7 +66,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
       .in("unidad_id", unidadIds)
       .eq("estado_entrega", "entregada")
       .is("shopify_entregado_en", null)
-      .gte("entregada_en", INICIO_ATC)
+      .gte("entregada_en", desdeEntregadoAutomatico(new Date()))
       .order("entregada_en", { ascending: false })
       .limit(300);
     if (error) {
