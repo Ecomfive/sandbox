@@ -14,6 +14,7 @@ import { claveDeProducto } from "./nombre";
 import type { EconomiaProducto } from "./rentabilidad";
 import { calcularEnMarcha, type EnMarcha } from "./en-marcha";
 import { CPA_TOPE_PREDETERMINADO, certezaDe, confiable, cpa, cpm, ctr, cvr, efectividad, GASTO_MINIMO_CONFIABLE, hookRate, sinResultados, sumar, type Certeza, type Resultados } from "./metricas";
+import { DIAS_RECIENTES } from "./ventana";
 
 export type Familia = "suplemento" | "belleza" | "general";
 export const NOMBRE_FAMILIA: Record<Familia, string> = { suplemento: "suplementos", belleza: "belleza", general: "productos generales" };
@@ -60,7 +61,7 @@ export interface Ventana {
   rec: Resultados;
   prev: Resultados;
 }
-/** Dos formas de mirar el cambio: el último mes contra el anterior y la última semana contra las tres anteriores. */
+/** Dos formas de mirar el cambio: el último mes contra el anterior y los últimos 8 días contra los 24 anteriores (en el código, «semana»). */
 export interface Ventanas {
   mes: Ventana;
   semana: Ventana;
@@ -601,7 +602,7 @@ export interface FilaTendencia {
   nombre: string;
   /** En un ángulo que es una táctica general, de qué son los videos que se movieron así. */
   deQue?: string;
-  /** «mes» (último mes contra el anterior) o «semana» (última semana contra las tres anteriores). */
+  /** «mes» (último mes contra el anterior) o «semana» (últimos 8 días contra los 24 anteriores). */
   ventana: "mes" | "semana";
   gastoRec: number;
   comprasPrev: number;
@@ -612,10 +613,10 @@ export interface FilaTendencia {
   guia?: GuiaDeTope;
 }
 
-const TEXTO_VENTANA = { mes: "el último mes frente al mes anterior", semana: "la última semana frente a las tres anteriores" } as const;
+const TEXTO_VENTANA = { mes: "el último mes frente al mes anterior", semana: `los últimos ${DIAS_RECIENTES} días frente a los ${DIAS_RECIENTES * 3} anteriores` } as const;
 const MIN_GASTO = { mes: UMBRALES_HISTORICO.gastoMes, semana: UMBRALES_HISTORICO.gastoSemana } as const;
 
-/** Cómo va todo, cada producto, cada ángulo y las campañas activas más grandes: el último mes y la última semana contra lo anterior. */
+/** Cómo va todo, cada producto, cada ángulo y las campañas activas más grandes: el último mes y los últimos 8 días contra lo anterior. */
 export function tendencias(campanas: readonly CampanaHist[], productos: readonly ProductoHist[]): FilaTendencia[] {
   const filas: FilaTendencia[] = [];
   const topeDe = (suyas: readonly CampanaHist[], ventana: "mes" | "semana") => {
@@ -664,7 +665,7 @@ function hallazgosDeTendencias(filas: readonly FilaTendencia[]): Hallazgo[] {
     // Que el CPA suba solo es un problema si llega a su tope: dentro de él no se toca nada.
     const zona: Zona = f.cambio.cpaRec === null ? zonaDe({ gasto: f.gastoRec, compras: 0 }, f.tope) : zonaDeCpa(f.cambio.cpaRec, f.tope);
     const dentro = zona === "dentro";
-    const cuando = f.ventana === "mes" ? "en el último mes" : "en la última semana";
+    const cuando = f.ventana === "mes" ? "en el último mes" : `en los últimos ${DIAS_RECIENTES} días`;
     const queCambio = !baja ? `el CPA mejoró ${cuando}` : dentro ? `el CPA subió ${cuando}, dentro del tope` : `el CPA empeoró ${cuando} y ${zona === "sobre" ? "pasa del tope" : "está cerca del tope"}`;
     const accionDeBaja =
       zona === "dentro"
@@ -870,7 +871,7 @@ export interface AnalisisHistorico {
   /** La venta y el costo de cada producto, para saber si sigue siendo rentable (27 nov 2026). Un análisis guardado antes no lo trae. */
   economia?: EconomiaProducto[];
   rankings: Rankings;
-  /** Lo que tenía campañas activas con gasto en la última semana al calcular el análisis (los análisis guardados antes no lo traen). */
+  /** Lo que tenía campañas activas con gasto en los últimos 8 días al calcular el análisis (los análisis guardados antes no lo traen). */
   enMarcha?: EnMarcha;
   /** Mes a mes de todas las campañas, y de los productos con más gasto. */
   meses: FilaMes[];
@@ -1095,7 +1096,7 @@ export function analizarHistorico(e: EntradaHistorico): AnalisisHistorico {
     entrega,
     pedidosDeLaTienda: e.pedidosDeLaTienda ?? null,
     rankings: rankingsDeVentas(e.campanas, e.videos, e.productos),
-    enMarcha: calcularEnMarcha(e.campanas.map((c) => ({ nombre: c.nombre, producto: c.producto, activa: c.activa, gasto7: c.v.semana.rec.gasto })), e.hasta ?? ""),
+    enMarcha: calcularEnMarcha(e.campanas.map((c) => ({ nombre: c.nombre, producto: c.producto, activa: c.activa, gastoReciente: c.v.semana.rec.gasto })), e.hasta ?? ""),
     meses: filasMensuales(e.mensual ?? []),
     mesesPorProducto: (e.mensualPorProducto ?? [])
       .map((p) => ({ nombre: p.nombre, filas: filasMensuales(p.meses), gasto: p.meses.reduce((s, m) => s + m.r.gasto, 0) }))

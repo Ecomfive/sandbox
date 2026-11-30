@@ -10,6 +10,7 @@ import type { CampanaVista, VideoVista } from "./vistas";
 import { ejemploDeAnuncio, type VideoEjemplo } from "./video-ejemplo";
 import { avisoRentabilidad, type AvisoRentabilidad, type LimiteProducto } from "./rentabilidad";
 import { claveDeProducto } from "./nombre";
+import { DIAS_COMPARADOS, DIAS_RECIENTES } from "./ventana";
 
 export type TipoSugerencia = "sin_compras" | "apagar_campana" | "cpa_alto" | "sumar_videos" | "en_recuperacion" | "escalar" | "cpa_subiendo" | "testing_sin_cierre" | "anuncio_apagar" | "anuncio_rotar" | "anuncio_rebalancear" | "video_ganador" | "video_hook_bajo" | "landing_floja" | "etiquetas_faltan" | "hallazgo" | "pierde_plata" | "margen_fino";
 export type Severidad = "alta" | "media" | "info";
@@ -30,7 +31,7 @@ export interface Sugerencia {
   tipo: TipoSugerencia;
   severidad: Severidad;
   prioridad: Prioridad;
-  /** CPA de la campaña a 7 días, últimos 3, la semana anterior y su tope. */
+  /** CPA de la campaña a 8 días, últimos 3, los 8 anteriores y su tope. */
   cifras?: CifraSugerencia[];
   /** Lo bueno (escalar, usar un video) se muestra distinto de un problema. */
   positiva: boolean;
@@ -78,17 +79,17 @@ export const UMBRALES = {
   /** Escalar: compras mínimas, y CPA a este factor del tope o menos. */
   escalarCompras: 8,
   escalarFactor: 0.9,
-  /** El CPA de los últimos 3 días contra el de los 7 anteriores. */
+  /** El CPA de los últimos 3 días contra el de los 8 anteriores. */
   subiendoFactor: 1.3,
   subiendoGastoMinimo: 40,
   /** Para saber si una campaña con el CPA alto se está recuperando se mira el CPA de estos últimos días. */
   recuperandoDias: 4,
   /** Desde esta parte del tope una campaña (o su anuncio que más vende) está «cerca del límite»: $9 con un tope de $10. */
   cercaDelTope: CERCA_DEL_TOPE,
-  /** Para contar como «el anuncio que la sostiene» tiene que haber vendido al menos esto en 7 días. */
+  /** Para contar como «el anuncio que la sostiene» tiene que haber vendido al menos esto en 8 días. */
   comprasDelQueSostiene: 2,
-  /** Gasto mínimo de cada semana para decir que el CPA cambió de una semana a otra. */
-  semanaGastoMinimo: 60,
+  /** Gasto mínimo de cada tramo de 8 días para decir que el CPA cambió de uno a otro. */
+  tramoGastoMinimo: 60,
   /** Testing que lleva días y gasta sin decidirse. */
   testingDias: 7,
   testingGastoVeces: 2,
@@ -144,14 +145,14 @@ export interface AnuncioSugerencia extends AnuncioParaDecidir {
   /** Su video y su miniatura, para verlo de ejemplo (27 nov 2026). */
   videoId?: string | null;
   miniatura?: string | null;
-  /** Lo de los últimos 7 días; sin esto se usa lo acumulado. */
-  r7?: Resultados;
+  /** Lo de los últimos 8 días; sin esto se usa lo acumulado. */
+  rReciente?: Resultados;
 }
 
 export interface EntradaSugerencias {
   /** Anuncios con lo que llevan, para decidir cuál apagar, rotar o dejar (escalera del documento «Métrica»). */
   anuncios?: AnuncioSugerencia[];
-  /** Campañas con los resultados de los últimos 7 días (`r`). */
+  /** Campañas con los resultados de los últimos 8 días (`r`). */
   campanas: CampanaVista[];
   /** Resultados por día de cada campaña, de los últimos 14 días. */
   serie: Map<string, { fecha: string; r: Resultados }[]>;
@@ -168,11 +169,11 @@ export interface EntradaSugerencias {
 const ORDEN: Record<Severidad, number> = { alta: 0, media: 1, info: 2 };
 const nombreDe = (a: AnuncioSugerencia) => a.numero ?? a.nombre;
 
-/** El anuncio activo de la campaña que más vendió en 7 días (con al menos 2 compras): el que la sostiene. */
+/** El anuncio activo de la campaña que más vendió en 8 días (con al menos 2 compras): el que la sostiene. */
 export function anuncioQueSostiene(anuncios: readonly AnuncioSugerencia[], campanaId: string): { anuncio: AnuncioSugerencia; cpa: number; compras: number } | null {
   const lista = anuncios
     .filter((a) => a.campanaId === campanaId && a.activo)
-    .map((a) => ({ anuncio: a, r: a.r7 ?? a.r }))
+    .map((a) => ({ anuncio: a, r: a.rReciente ?? a.r }))
     .filter((x) => x.r.compras >= UMBRALES.comprasDelQueSostiene)
     .sort((x, y) => y.r.compras - x.r.compras || x.r.gasto - y.r.gasto);
   const mejor = lista[0];
@@ -190,15 +191,16 @@ const tramo = (serie: readonly { fecha: string; r: Resultados }[], hoy: string, 
 
 const tonoDeCpa = (v: number, tope: number): "bueno" | "medio" | "malo" => (v > tope ? "malo" : v >= tope * UMBRALES.cercaDelTope ? "medio" : "bueno");
 
-/** El CPA de la campaña de un vistazo: 7 días, los últimos 3, la semana anterior y el tope. */
-function cifrasDeCampana(semana: number | null, ultimos3: Resultados, semanaAntes: Resultados, tope: number): CifraSugerencia[] {
+/** El CPA de la campaña de un vistazo: lo reciente, los últimos 3 días, el tramo anterior y el tope. */
+const ETIQUETA_ANTES = `${DIAS_RECIENTES} días antes`;
+function cifrasDeCampana(semana: number | null, ultimos3: Resultados, antes8: Resultados, tope: number): CifraSugerencia[] {
   const una = (etiqueta: string, r: Resultados): CifraSugerencia[] => {
     if (r.gasto <= 0) return [];
     const v = cpa(r);
     return [v === null ? { etiqueta, valor: "sin compras", tono: "malo" } : { etiqueta, valor: dolares(v), tono: tonoDeCpa(v, tope) }];
   };
-  const deLaSemana: CifraSugerencia[] = semana === null ? [] : [{ etiqueta: "CPA 7 días", valor: dolares(semana), tono: tonoDeCpa(semana, tope) }];
-  return [...deLaSemana, ...una("Últimos 3 días", ultimos3), ...una("Semana anterior", semanaAntes), { etiqueta: "CPA tope", valor: dolares(tope) }];
+  const deLoReciente: CifraSugerencia[] = semana === null ? [] : [{ etiqueta: `CPA ${DIAS_RECIENTES} días`, valor: dolares(semana), tono: tonoDeCpa(semana, tope) }];
+  return [...deLoReciente, ...una("Últimos 3 días", ultimos3), ...una(ETIQUETA_ANTES, antes8), { etiqueta: "CPA tope", valor: dolares(tope) }];
 }
 
 /** Qué hacer con una campaña que gastó sin comprar: si su landing ya se midió, dice qué le falta; si no, el texto de siempre. */
@@ -231,12 +233,12 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
     const producto = c.producto ?? "su producto";
 
     const ultimos3 = tramo(serie, e.hoy, 0, 3);
-    const semanaAntes = tramo(serie, e.hoy, 7, 14);
-    const cifras = cifrasDeCampana(costo, ultimos3, semanaAntes, c.tope);
+    const antes8 = tramo(serie, e.hoy, DIAS_RECIENTES, DIAS_COMPARADOS);
+    const cifras = cifrasDeCampana(costo, ultimos3, antes8, c.tope);
 
     if (c.r.compras === 0 && gasto >= U.sinComprasVeces * c.tope) {
       apagadas.add(c.id);
-      s.push({ clave: `sin_compras:${c.id}`, tipo: "sin_compras", severidad: "alta", prioridad: "apagar", positiva: false, titulo: `${c.nombre}: ${dolares(gasto)} sin ninguna compra`, detalle: `Ya gastó ${(gasto / c.tope).toFixed(1)} veces el CPA tope de ${producto} (${dolares(c.tope)}) en 7 días.`, accion: accionSinCompras(e.paginasPorCampana?.get(c.id)), objeto: { tipo: "campana", id: c.id }, gasto });
+      s.push({ clave: `sin_compras:${c.id}`, tipo: "sin_compras", severidad: "alta", prioridad: "apagar", positiva: false, titulo: `${c.nombre}: ${dolares(gasto)} sin ninguna compra`, detalle: `Ya gastó ${(gasto / c.tope).toFixed(1)} veces el CPA tope de ${producto} (${dolares(c.tope)}) en ${DIAS_RECIENTES} días.`, accion: accionSinCompras(e.paginasPorCampana?.get(c.id)), objeto: { tipo: "campana", id: c.id }, gasto });
       continue;
     }
 
@@ -248,19 +250,19 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
       const recientes = tramo(serie, e.hoy, 0, U.recuperandoDias);
       const costoReciente = cpa(recientes);
       const reciente = costoReciente !== null ? ` y CPA ${dolares(costoReciente)} en los últimos ${U.recuperandoDias} días` : recientes.gasto > 0 ? ` y sin compras en los últimos ${U.recuperandoDias} días (gastó ${dolares(recientes.gasto)})` : "";
-      const detalle = `${c.r.compras} compras con ${dolares(gasto)} en 7 días${reciente}.`;
+      const detalle = `${c.r.compras} compras con ${dolares(gasto)} en ${DIAS_RECIENTES} días${reciente}.`;
       const anuncios = anunciosPasados(todosAnuncios, c.id, decisiones, limite);
       const marcados = anuncios.some((a) => a.grupo === "apagar");
       const sostiene = anuncioQueSostiene(todosAnuncios, c.id);
       const hayAnuncios = todosAnuncios.some((a) => a.campanaId === c.id && a.activo);
       const vivo = sostiene && sostiene.cpa < cerca ? sostiene : null;
       const sinVida = hayAnuncios && !vivo;
-      const quePasa = sostiene ? `su anuncio que más vende (${nombreDe(sostiene.anuncio)}) ya va en ${dolares(sostiene.cpa)} en 7 días` : `ningún anuncio activo tiene ${U.comprasDelQueSostiene} compras en 7 días`;
+      const quePasa = sostiene ? `su anuncio que más vende (${nombreDe(sostiene.anuncio)}) ya va en ${dolares(sostiene.cpa)} en ${DIAS_RECIENTES} días` : `ningún anuncio activo tiene ${U.comprasDelQueSostiene} compras en ${DIAS_RECIENTES} días`;
       const conAngulo = vivo?.anuncio.angulo ? `con el ángulo «${vivo.anuncio.angulo}»` : vivo ? `parecidos a ${nombreDe(vivo.anuncio)}` : "con otro ángulo";
       const base = { positiva: false, objeto: { tipo: "campana" as const, id: c.id }, gasto, anuncios, cifras };
       if (costo > c.tope && costoReciente !== null && costoReciente <= c.tope) {
         conTarjeta = true;
-        s.push({ ...base, anuncios: undefined, clave: `en_recuperacion:${c.id}`, tipo: "en_recuperacion", severidad: "info", prioridad: "observar", titulo: `${c.nombre}: se está recuperando`, detalle, accion: `Mantenerla en observación: el CPA de 7 días (${dolares(costo)}) pasa del tope, pero en los últimos ${U.recuperandoDias} días ya va en ${dolares(costoReciente)}, dentro de ${dolares(c.tope)}.` });
+        s.push({ ...base, anuncios: undefined, clave: `en_recuperacion:${c.id}`, tipo: "en_recuperacion", severidad: "info", prioridad: "observar", titulo: `${c.nombre}: se está recuperando`, detalle, accion: `Mantenerla en observación: el CPA de ${DIAS_RECIENTES} días (${dolares(costo)}) pasa del tope, pero en los últimos ${U.recuperandoDias} días ya va en ${dolares(costoReciente)}, dentro de ${dolares(c.tope)}.` });
       } else if (costo > c.tope) {
         conTarjeta = true;
         const pasaYNoBaja = costo > limite && !(costoReciente !== null && costoReciente <= limite);
@@ -271,15 +273,15 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
             .sort((x, y) => (cpa(x.r) ?? Infinity) - (cpa(y.r) ?? Infinity))[0];
           const rescatar = ganador ? ` Lo que sí vende dentro del tope es ${nombreDe(ganador)} (CPA ${dolares(cpa(ganador.r) ?? 0)}${ganador.angulo ? `, ángulo «${ganador.angulo}»` : ""}): llévalo a una campaña nueva.` : " Sustitúyela con una campaña nueva y videos de otro ángulo.";
           const accion = pasaYNoBaja
-            ? `Apaga la campaña: su CPA de 7 días (${dolares(costo)}) pasa de ${dolares(limite)} y los últimos ${U.recuperandoDias} días no lo han bajado.${sinVida ? ` Además, ${quePasa}.` : ""}${rescatar}`
-            : `Apaga la campaña y sustitúyela: ya no tiene vida. Su CPA de 7 días (${dolares(costo)}) pasa del tope y ${quePasa}; dejarla encendida es seguir gastando.${rescatar}`;
+            ? `Apaga la campaña: su CPA de ${DIAS_RECIENTES} días (${dolares(costo)}) pasa de ${dolares(limite)} y los últimos ${U.recuperandoDias} días no lo han bajado.${sinVida ? ` Además, ${quePasa}.` : ""}${rescatar}`
+            : `Apaga la campaña y sustitúyela: ya no tiene vida. Su CPA de ${DIAS_RECIENTES} días (${dolares(costo)}) pasa del tope y ${quePasa}; dejarla encendida es seguir gastando.${rescatar}`;
           s.push({ ...base, ...conVideo(ganador), clave: `apagar_campana:${c.id}`, tipo: "apagar_campana", severidad: "alta", prioridad: "apagar", titulo: `${c.nombre}: apagar la campaña (CPA ${dolares(costo)})`, detalle, accion });
         } else {
           conAnunciosListados.add(c.id);
           const porQue = costo > limite
             ? `en los últimos ${U.recuperandoDias} días su CPA ya bajó a ${dolares(costoReciente ?? 0)}, dentro de ${dolares(limite)}`
-            : `su CPA de 7 días (${dolares(costo)}) todavía no pasa de ${dolares(limite)}${costoReciente !== null && costoReciente > limite ? `, pero en los últimos ${U.recuperandoDias} días va en ${dolares(costoReciente)}` : ""}`;
-          const vende = vivo ? `, y ${nombreDe(vivo.anuncio)} todavía vende a ${dolares(vivo.cpa)} en 7 días` : "";
+            : `su CPA de ${DIAS_RECIENTES} días (${dolares(costo)}) todavía no pasa de ${dolares(limite)}${costoReciente !== null && costoReciente > limite ? `, pero en los últimos ${U.recuperandoDias} días va en ${dolares(costoReciente)}` : ""}`;
+          const vende = vivo ? `, y ${nombreDe(vivo.anuncio)} todavía vende a ${dolares(vivo.cpa)} en ${DIAS_RECIENTES} días` : "";
           const pasos = [marcados ? "apaga los anuncios marcados abajo" : "", vivo ? `agrega 2 o 3 videos ${conAngulo}` : ""].filter(Boolean).join(" y ");
           const hacer = pasos ? ` ${pasos[0].toUpperCase()}${pasos.slice(1)}.` : "";
           s.push({ ...base, ...conVideo(vivo?.anuncio), clave: `cpa_alto:${c.id}`, tipo: "cpa_alto", severidad: gasto >= 150 ? "alta" : "media", prioridad: "actuar", titulo: `${c.nombre}: CPA ${dolares(costo)}, sobre el tope de ${dolares(c.tope)}`, detalle, accion: `No la apagues todavía: ${porQue}${vende}.${hacer} La campaña se apaga si su CPA pasa de ${dolares(limite)} y no baja en ${U.recuperandoDias} días${vivo ? `, o si ${nombreDe(vivo.anuncio)} llega a ${dolares(cerca)}` : ""}.` });
@@ -301,36 +303,36 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
       }
     }
     if (c.etapa === "testing" && costo !== null && c.r.compras >= U.escalarCompras && confiable(c.r) && costo <= c.tope * U.escalarFactor) {
-      s.push({ clave: `escalar:${c.id}`, tipo: "escalar", severidad: "media", prioridad: "oportunidad", positiva: true, titulo: `${c.nombre}: lista para escalar`, detalle: `${c.r.compras} compras con CPA ${dolares(costo)} (tope ${dolares(c.tope)}) y ${dolares(gasto)} gastados en 7 días.`, accion: "Subir el presupuesto de a 20 % como mucho, o duplicarla en una campaña de escala sin tocar esta: un cambio grande reinicia su aprendizaje.", objeto: { tipo: "campana", id: c.id }, gasto });
+      s.push({ clave: `escalar:${c.id}`, tipo: "escalar", severidad: "media", prioridad: "oportunidad", positiva: true, titulo: `${c.nombre}: lista para escalar`, detalle: `${c.r.compras} compras con CPA ${dolares(costo)} (tope ${dolares(c.tope)}) y ${dolares(gasto)} gastados en ${DIAS_RECIENTES} días.`, accion: "Subir el presupuesto de a 20 % como mucho, o duplicarla en una campaña de escala sin tocar esta: un cambio grande reinicia su aprendizaje.", objeto: { tipo: "campana", id: c.id }, gasto });
     }
-    // Una campaña de ventas se vigila como una de escala: si su CPA sube pero sigue lejos del tope, queda en observación (con la semana anterior para ver el cambio de los últimos 14 días).
+    // Una campaña de ventas se vigila como una de escala: si su CPA sube pero sigue lejos del tope, queda en observación (con los 8 días anteriores para ver el cambio de los últimos 16).
     if (!conTarjeta && (c.etapa === "escala" || c.etapa === "venta")) {
       const cu = cpa(ultimos3);
-      const ca = cpa(tramo(serie, e.hoy, 3, 10));
-      const cp = cpa(semanaAntes);
+      const ca = cpa(tramo(serie, e.hoy, 3, 3 + DIAS_RECIENTES));
+      const cp = cpa(antes8);
       const enTresDias = cu !== null && ca !== null && ultimos3.gasto >= U.subiendoGastoMinimo && cu > ca * U.subiendoFactor;
-      const enDosSemanas = costo !== null && cp !== null && gasto >= U.semanaGastoMinimo && semanaAntes.gasto >= U.semanaGastoMinimo && costo > cp * U.subiendoFactor;
-      if (enTresDias || enDosSemanas) {
+      const enDosTramos = costo !== null && cp !== null && gasto >= U.tramoGastoMinimo && antes8.gasto >= U.tramoGastoMinimo && costo > cp * U.subiendoFactor;
+      if (enTresDias || enDosTramos) {
         const cambios = [
-          enTresDias ? `Pasó de ${dolares(ca as number)} (los 7 días anteriores) a ${dolares(cu as number)} en los últimos 3 días.` : "",
-          enDosSemanas ? `En 14 días: de ${dolares(cp as number)} la semana anterior a ${dolares(costo as number)} esta semana.` : "",
+          enTresDias ? `Pasó de ${dolares(ca as number)} (los ${DIAS_RECIENTES} días anteriores) a ${dolares(cu as number)} en los últimos 3 días.` : "",
+          enDosTramos ? `En ${DIAS_COMPARADOS} días: de ${dolares(cp as number)} en los ${DIAS_RECIENTES} anteriores a ${dolares(costo as number)} en los últimos ${DIAS_RECIENTES}.` : "",
         ].filter(Boolean).join(" ");
         const accion = costo !== null && costo < cerca
-          ? `No la toques: el CPA de 7 días (${dolares(costo)}) va dentro del tope de ${dolares(c.tope)}, y agregar videos ahora reiniciaría su aprendizaje. Solo si llega a ${dolares(cerca)} y no baja en ${U.recuperandoDias} días, agrega videos.`
+          ? `No la toques: el CPA de ${DIAS_RECIENTES} días (${dolares(costo)}) va dentro del tope de ${dolares(c.tope)}, y agregar videos ahora reiniciaría su aprendizaje. Solo si llega a ${dolares(cerca)} y no baja en ${U.recuperandoDias} días, agrega videos.`
           : "Observarla unos días antes de mover presupuesto: todavía lleva poco gasto para decidir.";
         s.push({ clave: `cpa_subiendo:${c.id}`, tipo: "cpa_subiendo", severidad: "info", prioridad: "observar", positiva: false, titulo: `${c.nombre}: el CPA subió, en observación`, detalle: cambios, accion, objeto: { tipo: "campana", id: c.id }, gasto, cifras });
       }
     }
     const edad = c.creadaEn ? diasEntre(c.creadaEn.slice(0, 10), e.hoy) : 0;
     if (!conTarjeta && c.etapa === "testing" && costo !== null && edad >= U.testingDias && gasto >= U.testingGastoVeces * c.tope && costo <= c.tope * U.cpaAltoFactor && costo > c.tope * U.escalarFactor) {
-      s.push({ clave: `testing_sin_cierre:${c.id}`, tipo: "testing_sin_cierre", severidad: "info", prioridad: "observar", positiva: false, titulo: `${c.nombre}: lleva ${edad} días en testing sin decidirse`, detalle: `CPA ${dolares(costo)} en 7 días contra tope ${dolares(c.tope)}: ni gana ni pierde.`, accion: "Decidir: escalarla con otro anuncio o apagarla.", objeto: { tipo: "campana", id: c.id }, gasto });
+      s.push({ clave: `testing_sin_cierre:${c.id}`, tipo: "testing_sin_cierre", severidad: "info", prioridad: "observar", positiva: false, titulo: `${c.nombre}: lleva ${edad} días en testing sin decidirse`, detalle: `CPA ${dolares(costo)} en ${DIAS_RECIENTES} días contra tope ${dolares(c.tope)}: ni gana ni pierde.`, accion: "Decidir: escalarla con otro anuncio o apagarla.", objeto: { tipo: "campana", id: c.id }, gasto });
     }
     const porClic = ctr(c.r);
     const conv = conversion(c.r);
     if (!apagadas.has(c.id) && porClic !== null && conv !== null && c.r.clics >= U.landingClicsMinimos && porClic >= U.landingCtr && conv < U.landingConversion) {
       const dentro = zonaDe(c.r, c.tope) === "dentro";
       const mejorar = accionLandingFloja(e.paginasPorCampana?.get(c.id));
-      s.push({ clave: `landing_floja:${c.id}`, tipo: "landing_floja", severidad: "media", prioridad: dentro ? "observar" : "actuar", positiva: false, titulo: `${c.nombre}: el anuncio atrae pero la landing no convierte`, detalle: `En 7 días: CTR ${porClic.toFixed(1)} % (bueno) y solo ${conv.toFixed(1)} % de las visitas compran.`, accion: dentro ? `${mejorar} La campaña va dentro de su tope: cambia el contenido de la misma página, sin cambiar el enlace del anuncio (eso reinicia su aprendizaje).` : mejorar, objeto: { tipo: "campana", id: c.id }, gasto });
+      s.push({ clave: `landing_floja:${c.id}`, tipo: "landing_floja", severidad: "media", prioridad: dentro ? "observar" : "actuar", positiva: false, titulo: `${c.nombre}: el anuncio atrae pero la landing no convierte`, detalle: `En ${DIAS_RECIENTES} días: CTR ${porClic.toFixed(1)} % (bueno) y solo ${conv.toFixed(1)} % de las visitas compran.`, accion: dentro ? `${mejorar} La campaña va dentro de su tope: cambia el contenido de la misma página, sin cambiar el enlace del anuncio (eso reinicia su aprendizaje).` : mejorar, objeto: { tipo: "campana", id: c.id }, gasto });
     }
   }
 
@@ -357,7 +359,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
         ...(campanaDentro ? {} : conVideo(ganador)),
         clave: `anuncio_apagar:${a.id}`, tipo: "anuncio_apagar", severidad: campanaDentro ? "media" : "alta", prioridad: "actuar", positiva: false,
         titulo: `${c.nombre}: apagar ${etiqueta} (${dolares(a.r.gasto)} gastados${a.r.compras === 0 ? " sin ventas" : ""}${a.desde ? ` desde el ${diaCorto(a.desde)}` : ""})`,
-        detalle: `${d.motivo}${campanaVaBien ? ` La campaña va bien (CPA ${dolares(costoCampana ?? 0)} en 7 días, tope ${dolares(c.tope)}): este anuncio le está quitando presupuesto.` : ""}`,
+        detalle: `${d.motivo}${campanaVaBien ? ` La campaña va bien (CPA ${dolares(costoCampana ?? 0)} en ${DIAS_RECIENTES} días, tope ${dolares(c.tope)}): este anuncio le está quitando presupuesto.` : ""}`,
         accion: campanaDentro ? `Apagar ${etiqueta}. No subas otro todavía: la campaña va dentro de su tope y un video nuevo reiniciaría su aprendizaje.` : `Apagar ${etiqueta}${sustituir}.`,
         objeto: { tipo: "campana", id: c.id }, gasto: a.r.gasto,
       });
@@ -383,7 +385,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
   if (sinEtiqueta.length)
     s.push({ clave: "etiquetas_faltan:cuenta", tipo: "etiquetas_faltan", severidad: "info", prioridad: "observar", positiva: false, titulo: `${sinEtiqueta.length} ${sinEtiqueta.length === 1 ? "campaña activa sin" : "campañas activas sin"} producto o etapa`, detalle: "Sin el producto no se sabe contra qué CPA tope se mide, y sin la etapa no entra al análisis de «Qué funciona». Salen solas si el nombre sigue la regla (PAÍS | Producto | CBO | Puja | T).", accion: "Completarlas en la ficha de cada campaña (se abren al pulsar).", objeto: { tipo: "cuenta", id: "todas" }, gasto: sinEtiqueta.reduce((t, c) => t + c.r.gasto, 0) });
 
-  // La rentabilidad (27 nov 2026, pedido de Hernán): cada sugerencia de una campaña dice cuánto deja cada venta entregada con su CPA de 7 días, y se avisa aparte cuando una campaña que va dentro del tope pierde
+  // La rentabilidad (27 nov 2026, pedido de Hernán): cada sugerencia de una campaña dice cuánto deja cada venta entregada con su CPA de 8 días, y se avisa aparte cuando una campaña que va dentro del tope pierde
   // plata o deja muy poco. Solo informa: no cambia el tope ni lo que se recomienda apagar.
   if (e.rentabilidad?.size) {
     const porCampana = new Map<string, Sugerencia[]>();
@@ -401,7 +403,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
       }
       const suficiente = c.r.gasto >= U.cpaAltoGastoMinimo / 2 && c.r.compras >= 2;
       const grave = suyas.some((x) => x.prioridad === "apagar" || x.prioridad === "actuar");
-      const cifras = [...cifrasDeCampana(costo, sinResultados(), sinResultados(), c.tope).filter((k) => k.etiqueta !== "Últimos 3 días" && k.etiqueta !== "Semana anterior"), cifra];
+      const cifras = [...cifrasDeCampana(costo, sinResultados(), sinResultados(), c.tope).filter((k) => k.etiqueta !== "Últimos 3 días" && k.etiqueta !== ETIQUETA_ANTES), cifra];
       const detalle = `Se cobra ${dolares(l.venta)} por pedido y el producto cuesta ${dolares(l.producto)}${l.fuente === "matriz" ? " (Matriz)" : ""}; envía ${Math.round(l.envio * 100)} % y entrega ${Math.round(l.entrega * 100)} %.`;
       if (aviso.estado === "pierde" && suficiente && !grave) {
         s.push({ clave: `pierde_plata:${c.id}`, tipo: "pierde_plata", severidad: "alta", prioridad: "actuar", positiva: false, titulo: `${c.nombre}: pierde plata aunque va dentro del tope`, detalle, accion: `Cuidar el CPA para que baje de ${dolares(l.cpaParaNoPerder)}: no subas presupuesto y, si toca renovar, usa el ángulo que mejor le funcionó. Si se puede mejorar el envío (${Math.round(l.envio * 100)} %), la entrega o el precio, el límite sube.`, objeto: { tipo: "campana", id: c.id }, gasto: c.r.gasto, cifras, rentabilidad: aviso });

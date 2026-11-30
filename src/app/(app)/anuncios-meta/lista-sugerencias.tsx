@@ -11,6 +11,7 @@ import { NOMBRE_IMPORTANCIA } from "@/lib/meta-ads/aprendizaje";
 import { CifrasEnLinea } from "./piezas";
 import { VideoDeEjemplo } from "./ver-video-ejemplo";
 import { AvisoRentable } from "./aviso-rentable";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const TEXTO_SEVERIDAD = { alta: "Urgente", media: "Importante", info: "Para mirar" } as const;
 
@@ -157,7 +158,7 @@ export function ListaSugerencias({ sugerencias, decididas }: { sugerencias: Suge
       </div>
       {sugerencias.length === 0 ? (
         <p className="m-0 px-4 py-6 text-sm text-muted-foreground">
-          No hay nada que decidir con los números de los últimos 7 días.{decididas > 0 ? ` Hay ${decididas} ya decididas que no se repiten hasta que venzan.` : ""}
+          No hay nada que decidir con los números de los últimos {DIAS_RECIENTES} días.{decididas > 0 ? ` Hay ${decididas} ya decididas que no se repiten hasta que venzan.` : ""}
         </p>
       ) : (
         grupos.map((g) => <Grupo key={g.prioridad} prioridad={g.prioridad} sugerencias={g.lista} abierto={abiertos.has(g.prioridad)} alAlternar={() => alternar(g.prioridad)} />)
@@ -165,7 +166,7 @@ export function ListaSugerencias({ sugerencias, decididas }: { sugerencias: Suge
       <details className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
         <summary className="min-h-8 cursor-pointer content-center font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground">Cómo se decide</summary>
         <ul className="m-0 flex flex-col gap-1 pb-1 pl-4">
-          <li>Solo avisan: no cambian nada en Meta. Miran las campañas activas con los últimos 7 días.</li>
+          <li>Solo avisan: no cambian nada en Meta. Miran las campañas activas con los últimos {DIAS_RECIENTES} días.</li>
           <li>
             Apagar: sin compras tras {UMBRALES.sinComprasVeces} veces el CPA tope; CPA sobre ${UMBRALES_ANUNCIO.cpaRojo} (o el tope, si es más alto) que los últimos {UMBRALES.recuperandoDias} días no bajan; o sobre el tope sin ningún anuncio que venda por debajo del {Math.round(UMBRALES.cercaDelTope * 100)} % del tope.
           </li>

@@ -20,24 +20,24 @@ const base = (dias: BaseDias["dias"]): BaseDias => ({
   dias,
 });
 
-// El video viejo (nació el 1 de octubre) gastó siempre; en la semana anterior tenía 3 % de CTR y esta semana 2 %.
+// El video viejo (nació el 1 de octubre) gastó siempre; en los 8 días anteriores tenía 3 % de CTR y en los últimos 8, 2 %.
 const viejoCansado = [
   dia("2026-10-01", "vv", 50, 10, 3),
   dia("2026-10-20", "vv", 50, 10, 3),
-  ...[11, 12, 13, 14, 15, 16, 17].map((d) => dia(`2026-11-${d}`, "vv", 10, 2, 3)),
-  ...[18, 19, 20, 21, 22, 23, 24].map((d) => dia(`2026-11-${d}`, "vv", 10, 1, 2)),
+  ...[9, 10, 11, 12, 13, 14, 15, 16].map((d) => dia(`2026-11-${String(d).padStart(2, "0")}`, "vv", 10, 2, 3)),
+  ...[17, 18, 19, 20, 21, 22, 23, 24].map((d) => dia(`2026-11-${d}`, "vv", 10, 1, 2)),
 ];
 
 test("un video viejo que concentra el gasto y perdió CTR se marca como cansado, con su acción y el mejor ángulo", () => {
   const s = senalesDeProducto(base([...viejoCansado, dia("2026-10-25", "vn", 100, 30, 4)]), "Shilajit", HOY)!;
-  assert.equal(s.gasto14, 140);
+  assert.equal(s.gasto14, 160);
   const cansancio = s.causas.find((c) => c.tipo === "cansancio")!;
-  assert.ok(cansancio, "el 100 % del gasto de los últimos 14 días está en un video cansado");
+  assert.ok(cansancio, "el 100 % del gasto de los últimos 16 días está en un video cansado");
   assert.match(cansancio.titulo, /1 video con el 100 %/);
   assert.match(cansancio.detalle, /33 % de CTR/);
   assert.match(cansancio.accion, /Gimnasio/);
   assert.ok(s.causas.some((c) => c.tipo === "dependencia"), "y depende de un solo video");
-  assert.ok(s.causas.some((c) => c.tipo === "sin_renovacion"), "y no se sube nada nuevo hace 14 días");
+  assert.ok(s.causas.some((c) => c.tipo === "sin_renovacion"), "y no se sube nada nuevo hace 16 días");
 });
 
 test("un video nuevo que rinde peor que los viejos se señala; sin gasto reciente no hay nada que analizar", () => {

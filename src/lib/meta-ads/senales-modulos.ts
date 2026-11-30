@@ -5,6 +5,8 @@
 // REGLA: aquí solo entran datos operativos del producto (stock, precio de venta, competencia, resultado de su prueba). Nunca datos financieros (costos de la empresa, bancos, retiros, nómina), de personas ni de clientes.
 // Un módulo nuevo se suma agregando su lectura en `senales-modulos-datos.ts`, su caso en `senalesDeModulos` y su clave en `MODULOS_DE_SENALES`.
 
+import { DIAS_COMPARADOS } from "./ventana";
+
 /** Los módulos de los que se leen señales (la clave de permisos de cada uno). */
 export const MODULOS_DE_SENALES = ["inventario", "publicaciones-dropi", "analisis-competencia", "productos-test"] as const;
 export type ModuloSenal = (typeof MODULOS_DE_SENALES)[number];
@@ -43,7 +45,7 @@ const diasEntre = (a: string, b: string) => Math.round((Date.parse(`${b.slice(0,
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /**
- * Las señales de un producto a `hoy`. `cpaActual` es el CPA reciente del producto en Meta (para compararlo con el de su test); `gasto14` lo que gastó en los últimos 14 días (si gasta con el inventario agotado, es dinero perdido).
+ * Las señales de un producto a `hoy`. `cpaActual` es el CPA reciente del producto en Meta (para compararlo con el de su test); `gasto14` lo que gastó en los últimos 16 días (si gasta con el inventario agotado, es dinero perdido).
  * Primero las graves.
  */
 export function senalesDeModulos(d: DatosModulos, o: { hoy: string; cpaActual: number | null; gasto14: number }): SenalModulo[] {
@@ -56,7 +58,7 @@ export function senalesDeModulos(d: DatosModulos, o: { hoy: string; cpaActual: n
       out.push({
         modulo: "inventario",
         tipo: "sin_stock",
-        titulo: `Sin inventario disponible mientras se gastan ${usd(o.gasto14)} en anuncios (14 días)`,
+        titulo: `Sin inventario disponible mientras se gastan ${usd(o.gasto14)} en anuncios (${DIAS_COMPARADOS} días)`,
         detalle: d.stock.enCamino > 0 ? `No hay unidades disponibles y vienen ${d.stock.enCamino} en camino.` : "No hay unidades disponibles ni en camino.",
         accion: d.stock.enCamino > 0 ? "Bajar o pausar el gasto hasta que llegue el inventario: cada compra que entra sin stock es un pedido que no se puede cumplir." : "Pausar las campañas del producto hasta reponer: se está pagando por pedidos que no se pueden cumplir.",
         gravedad: "alta",

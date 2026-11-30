@@ -9,6 +9,7 @@
 //   se desgasta: más de $35, la frecuencia pasa de 2.80, el CTR cae más de 25 % y el CPA de 48 h pasa de $12).
 
 import { CPA_TOPE_PREDETERMINADO, cpa, ctr, dolares, hookRate, type Resultados } from "./metricas";
+import { DIAS_RECIENTES } from "./ventana";
 
 export type Decision = "cortar" | "mantener" | "observar" | "consolidar" | "rebalancear" | "rotar";
 
@@ -57,7 +58,7 @@ export interface EntradaDecision {
   esCbo: boolean;
   /** Otro anuncio activo de la misma campaña rinde mucho mejor (CPA menor a $8.50). */
   hayOtroConCpaBajo: boolean;
-  /** Veces que, en promedio, una persona vio el anuncio en los últimos 7 días; null si todavía no se lee de Meta. */
+  /** Veces que, en promedio, una persona vio el anuncio en los últimos 8 días; null si todavía no se lee de Meta. */
   frecuencia?: number | null;
   /** Si el tope del producto se ajustó (por envío y entrega), qué parte del general es: los montos de la escalera bajan en la misma proporción. */
   factor?: number;
@@ -137,11 +138,11 @@ export interface AnuncioParaDecidir {
   r: Resultados;
   ultimos2: Resultados;
   ultimoDia: Resultados;
-  /** Frecuencia de los últimos 7 días, si se conoce. */
+  /** Frecuencia de los últimos 8 días, si se conoce. */
   frecuencia?: number | null;
-  /** Primer día con gasto dentro de lo acumulado (AAAA-MM-DD) y lo de los últimos 7 días: para decir de qué fechas son las cifras. */
+  /** Primer día con gasto dentro de lo acumulado (AAAA-MM-DD) y lo de los últimos 8 días: para decir de qué fechas son las cifras. */
   desde?: string | null;
-  r7?: Resultados;
+  rReciente?: Resultados;
 }
 
 /** «18 nov» a partir de AAAA-MM-DD. */
@@ -151,9 +152,9 @@ export function diaCorto(fecha: string): string {
 }
 
 /** De qué fechas son las cifras de la decisión (30 nov 2026, pedido de Alcides: no le cuadraban con Meta, que muestra el rango que uno elija). Vacío si no se sabe. */
-export function periodoDelAnuncio(desde: string | null | undefined, r7: Resultados | undefined): string {
+export function periodoDelAnuncio(desde: string | null | undefined, rReciente: Resultados | undefined): string {
   if (!desde) return "";
-  const semana = !r7 ? "" : r7.gasto > 0 ? `; en los últimos 7 días: ${dolares(r7.gasto)} y ${r7.compras} ${r7.compras === 1 ? "compra" : "compras"}` : "; en los últimos 7 días no ha gastado";
+  const semana = !rReciente ? "" : rReciente.gasto > 0 ? `; en los últimos ${DIAS_RECIENTES} días: ${dolares(rReciente.gasto)} y ${rReciente.compras} ${rReciente.compras === 1 ? "compra" : "compras"}` : `; en los últimos ${DIAS_RECIENTES} días no ha gastado`;
   return `Son cifras desde el ${diaCorto(desde)} (hasta 30 días)${semana}.`;
 }
 
@@ -168,7 +169,7 @@ export function decisionesDeAnuncios(anuncios: AnuncioParaDecidir[], campanas: {
     const otroCpa = umbralesDeAnuncio(factor).rebalancearOtroCpa;
     const hayOtroConCpaBajo = anuncios.some((x) => x.id !== a.id && x.campanaId === a.campanaId && x.activo && x.r.compras > 0 && (cpa(x.r) ?? Infinity) < otroCpa);
     const d = decisionDeAnuncio({ acumulado: a.r, ultimos2: a.ultimos2, ultimoDia: a.ultimoDia, presupuestoCampana: c.presupuestoDiario, esCbo: c.estructura === "CBO", hayOtroConCpaBajo, frecuencia: a.frecuencia, factor });
-    if (d) salida.set(a.id, { ...d, motivo: [d.motivo, periodoDelAnuncio(a.desde, a.r7)].filter(Boolean).join(" ") });
+    if (d) salida.set(a.id, { ...d, motivo: [d.motivo, periodoDelAnuncio(a.desde, a.rReciente)].filter(Boolean).join(" ") });
   }
   return salida;
 }

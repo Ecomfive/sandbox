@@ -5,6 +5,7 @@ import { cpa, dolares } from "@/lib/meta-ads/metricas";
 import { estadoFrenteAGuia, type EstadoDeGuia } from "@/lib/meta-ads/limite";
 import type { ProductoVista } from "@/lib/meta-ads/vistas";
 import { SeccionPlegable } from "./plegable";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const ESTADO: Record<EstadoDeGuia, { texto: string; clase: string; orden: number }> = {
   apagar: { texto: "Ya pasa del punto de apagado", clase: "bg-destructive-soft text-destructive", orden: 0 },
@@ -56,7 +57,7 @@ export function TopesMasBajos({ productos, abierta = true }: { productos: Produc
           );
         })}
       </ul>
-      <p className="m-0 border-t border-border px-4 py-2 text-xs text-muted-foreground">Con el tope general de $10 se vigila desde $9.00 y se apaga desde $12.00. Se apaga si el CPA de 7 días llega al punto de apagar y en 4 días no baja; también antes, si ya pasó del tope y ningún anuncio vende por debajo del punto de vigilar.</p>
+      <p className="m-0 border-t border-border px-4 py-2 text-xs text-muted-foreground">Con el tope general de $10 se vigila desde $9.00 y se apaga desde $12.00. Se apaga si el CPA de {DIAS_RECIENTES} días llega al punto de apagar y en 4 días no baja; también antes, si ya pasó del tope y ningún anuncio vende por debajo del punto de vigilar.</p>
     </SeccionPlegable>
   );
 }

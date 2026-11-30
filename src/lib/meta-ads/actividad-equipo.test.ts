@@ -23,7 +23,7 @@ test("3 campañas en una cuenta y 3 el mismo día en otra son 6 ese día", () =>
   assert.equal(r.diasActivos, 1);
   assert.equal(r.campanasPorDiaActivo, 6);
   assert.deepEqual(r.mejorDia, { fecha: "2026-11-18", n: 6 });
-  assert.equal(r.porRango["7"], 6);
+  assert.equal(r.porRango["8"], 6);
   assert.equal(r.cuentas.length, 2);
   assert.equal(r.cuentas[0].pct, 50);
 });
@@ -50,7 +50,7 @@ test("los rangos cuentan hacia atrás desde hoy, contando hoy", () => {
   const hechas = ["2026-11-20", "2026-11-14", "2026-11-13", "2026-10-22", "2026-06-01", "2025-12-01", "2025-01-01"].map((d) => campana("A", `${d}T15:00:00Z`));
   const r = resumirCreaciones(hechas, HOY);
   assert.equal(r.porRango.hoy, 1);
-  assert.equal(r.porRango["7"], 2);
+  assert.equal(r.porRango["8"], 3);
   assert.equal(r.porRango["30"], 4);
   assert.equal(r.porRango["90"], 4);
   assert.equal(r.porRango["180"], 5);

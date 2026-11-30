@@ -7,6 +7,7 @@ import { pedirMeta, pedirPorIds, pedirTodo, tokenDeMeta } from "./api";
 import { partirTramo } from "./cobertura";
 import { etiquetasDeNombre } from "./nombre";
 import { actividadDe, anuncioDe, campanaDe, conjuntoDe, esCreacionDeCampana, resultadoDiaDe, type ActividadMeta, type AnuncioMeta, type CampanaMeta, type ConjuntoMeta, type ResultadoDia } from "./normalizar";
+import { DIAS_RECIENTES } from "./ventana";
 
 export interface CuentaMeta {
   id: string;
@@ -34,9 +35,9 @@ const DIA = 86_400_000;
 export const hoyEnPanama = (): string => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 export const restarDias = (fecha: string, n: number): string => new Date(new Date(`${fecha}T00:00:00Z`).getTime() - n * DIA).toISOString().slice(0, 10);
 
-/** Los días que se leen: la primera vez, 30; después, 7 (Meta corrige las cifras de los últimos días). */
+/** Los días que se leen: la primera vez, 30; después, los recientes, 8 (Meta corrige las cifras de los últimos días). */
 export const DIAS_PRIMERA_LECTURA = 30;
-export const DIAS_LECTURA = 7;
+export const DIAS_LECTURA = DIAS_RECIENTES;
 
 const CAMPOS_CAMPANA = "id,name,objective,status,effective_status,daily_budget,lifetime_budget,bid_strategy,created_time";
 const CAMPOS_CONJUNTO = "id,name,campaign_id,status,effective_status,daily_budget,bid_strategy";
@@ -246,19 +247,19 @@ export async function sincronizarCuenta(supabase: SupabaseClient, cuenta: Cuenta
     r.avisos.push(`${dias.length - filasDia.length} filas de resultados de ${sinAnuncio.length} ${sinAnuncio.length === 1 ? "anuncio" : "anuncios"} no se guardaron${motivo ? ` (${motivo})` : ""}. Ids: ${sinAnuncio.slice(0, 5).join(", ")}${sinAnuncio.length > 5 ? "…" : ""}.`);
   }
 
-  // 5b. Frecuencia: personas distintas alcanzadas y veces que vieron en promedio el anuncio o la campaña en los últimos 7 días. No se puede sumar día por día, así que se pide aparte y se guarda la última lectura.
+  // 5b. Frecuencia: personas distintas alcanzadas y veces que vieron en promedio el anuncio o la campaña en los últimos 8 días. No se puede sumar día por día, así que se pide aparte y se guarda la última lectura.
   // Solo en la lectura de siempre (no al traer historial) y si todavía queda tiempo.
   if (!opciones.rango && Date.now() < finEstructura) {
-    const desde7 = restarDias(hasta, 6);
+    const desdeReciente = restarDias(hasta, DIAS_RECIENTES - 1);
     const hoyIso = new Date().toISOString();
     for (const [nivel, tipo, campoId] of [["ad", "anuncio", "ad_id"], ["campaign", "campana", "campaign_id"]] as const) {
-      const f = await pedirTodo(`/${cuenta.act_id}/insights`, { level: nivel, time_range: JSON.stringify({ since: desde7, until: hasta }), fields: `${campoId},reach,frequency`, limit: 500 }, token, 30, finEstructura);
+      const f = await pedirTodo(`/${cuenta.act_id}/insights`, { level: nivel, time_range: JSON.stringify({ since: desdeReciente, until: hasta }), fields: `${campoId},reach,frequency`, limit: 500 }, token, 30, finEstructura);
       const filas = f.filas
         .map((x) => {
           const o = x as Record<string, unknown>;
           const id = typeof o[campoId] === "string" ? (o[campoId] as string) : null;
           const frecuencia = Number(o.frequency);
-          return id && Number.isFinite(frecuencia) ? { cuenta_id: cuenta.id, tipo, meta_id: id, alcance: Math.round(Number(o.reach) || 0), frecuencia: Math.round(frecuencia * 100) / 100, desde: desde7, hasta, leida_en: hoyIso } : null;
+          return id && Number.isFinite(frecuencia) ? { cuenta_id: cuenta.id, tipo, meta_id: id, alcance: Math.round(Number(o.reach) || 0), frecuencia: Math.round(frecuencia * 100) / 100, desde: desdeReciente, hasta, leida_en: hoyIso } : null;
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
       if (f.error && !filas.length) {

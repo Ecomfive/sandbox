@@ -1,5 +1,5 @@
 // Anuncios Meta › los creativos de un producto, mirados por dentro (24 nov 2026, pedido de Alcides: ir más allá de «el CTR bajó» y decir por qué y qué hacer). Con los resultados por día de cada video se ve si los videos que más gastan se están
-// cansando (su CTR o su hook cae frente a la semana anterior), cuánto del gasto depende de videos viejos o de uno solo, si hace días que no se sube nada nuevo, si los videos nuevos rinden peor que los viejos y qué ángulo es el que mejor
+// cansando (su CTR o su hook cae en los últimos 8 días frente a los 8 anteriores), cuánto del gasto depende de videos viejos o de uno solo, si hace días que no se sube nada nuevo, si los videos nuevos rinden peor que los viejos y qué ángulo es el que mejor
 // ha funcionado con ese producto. Cada causa lleva su acción concreta y sus números. Lógica pura, con prueba; los datos son los de `base-dias.ts`. Solo lee.
 
 import { CERCA_DEL_TOPE, zonaDe } from "./limite";
@@ -10,13 +10,14 @@ import type { AvisoRentabilidad } from "./rentabilidad";
 import type { BaseDias } from "./analisis-pedido";
 import { senalesModulosParaIA, type SenalModulo } from "./senales-modulos";
 import { cpa, ctr, hookRate, sinResultados, sumar, type Resultados } from "./metricas";
+import { DIAS_COMPARADOS, DIAS_RECIENTES } from "./ventana";
 
 export const UMBRALES_CREATIVOS = {
   /** Días de vida desde que un video gastó por primera vez para llamarlo «viejo». */
   diasViejo: 21,
-  /** Cuánto tiene que haber gastado un video en los últimos 14 días para analizarlo. */
+  /** Cuánto tiene que haber gastado un video en los últimos 16 días para analizarlo (en los nombres, «14»: así quedó guardado cuando eran 14). */
   gastoMinimoVideo: 30,
-  /** Cuánto cae el CTR o el hook (frente a la semana anterior) para decir que se cansó. */
+  /** Cuánto cae el CTR o el hook (frente a los 8 días anteriores) para decir que se cansó. */
   caidaCansado: 0.15,
   /** Parte del gasto en videos cansados para que sea la causa. */
   parteCansada: 0.4,
@@ -49,7 +50,7 @@ export interface CausaCreativa {
   titulo: string;
   detalle: string;
   accion: string;
-  /** Gasto de los últimos 14 días que toca (para ordenar). */
+  /** Gasto de los últimos 16 días que toca (para ordenar). */
   fuerza: number;
   /** El producto va dentro de su tope: se prepara, pero todavía no se sube nada (reiniciaría el aprendizaje). */
   enEspera?: boolean;
@@ -67,11 +68,11 @@ export interface SenalesCreativas {
   /** `video`: el video de este producto con ese ángulo que mejor funcionó en 60 días (27 nov 2026), para verlo de ejemplo. Lo guardado antes no lo trae. */
   mejorAngulo: { angulo: string; cpa: number; gasto: number; compras: number; video?: VideoEjemplo | null } | null;
   causas: CausaCreativa[];
-  /** El CPA de los últimos 14 días (para compararlo con el de su test). */
+  /** El CPA de los últimos 16 días (para compararlo con el de su test). */
   cpa14?: number | null;
   /** Lo que pasó con el producto en otros módulos (inventario, precio, competencia, test): se llena aparte, cada día. */
   otras?: SenalModulo[];
-  /** Cuánto deja cada venta entregada con su CPA de 14 días (27 nov 2026): se agrega al mostrarlo, no se guarda. */
+  /** Cuánto deja cada venta entregada con su CPA de 16 días (27 nov 2026): se agrega al mostrarlo, no se guarda. */
   rentabilidad?: AvisoRentabilidad;
 }
 
@@ -81,20 +82,20 @@ const cambio = (rec: number | null, prev: number | null) => (rec === null || pre
 const pct = (n: number) => `${Math.round(Math.abs(n) * 100)} %`;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-/** Los creativos de un producto (el texto del producto de sus campañas) a `hoy`: o null si no gastó nada en los últimos 14 días. */
+/** Los creativos de un producto (el texto del producto de sus campañas) a `hoy`: o null si no gastó nada en los últimos 16 días. */
 export function senalesDeProducto(base: BaseDias, producto: string, hoy: string): SenalesCreativas | null {
   const U = UMBRALES_CREATIVOS;
   const clave = producto.trim().toLowerCase();
   const campanasDe = new Set([...base.campanas.values()].filter((c) => (c.producto ?? "").trim().toLowerCase() === clave).map((c) => c.id));
   if (!campanasDe.size) return null;
-  const d14 = sumarDias(hoy, -13);
-  const d7 = sumarDias(hoy, -6);
+  const desdeVentana = sumarDias(hoy, -(DIAS_COMPARADOS - 1));
+  const desdeReciente = sumarDias(hoy, -(DIAS_RECIENTES - 1));
 
-  // Primera vez que cada video gastó (en cualquier campaña) y lo que hizo en las dos últimas semanas y en los 60 días.
+  // Primera vez que cada video gastó (en cualquier campaña) y lo que hizo en los dos últimos tramos de 8 días y en los 60 días.
   const primera = new Map<string, string>();
   for (const f of base.dias) if (f.videoId && f.r.gasto > 0 && (!primera.has(f.videoId) || f.fecha < primera.get(f.videoId)!)) primera.set(f.videoId, f.fecha);
-  const rec7 = new Map<string, Resultados>();
-  const prev7 = new Map<string, Resultados>();
+  const recVideo = new Map<string, Resultados>();
+  const prevVideo = new Map<string, Resultados>();
   const ult14 = new Map<string, Resultados>();
   const angulos60 = new Map<string, Resultados>();
   const videos60 = new Map<string, Resultados>();
@@ -105,11 +106,11 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
   for (const f of base.dias) {
     if (!campanasDe.has(f.campanaId) || !f.videoId || f.fecha > hoy) continue;
     const v = f.videoId;
-    if (f.fecha >= d14) {
+    if (f.fecha >= desdeVentana) {
       ult14.set(v, sumar(ult14.get(v) ?? sinResultados(), f.r));
       total14 = sumar(total14, f.r);
-      if (f.fecha >= d7) rec7.set(v, sumar(rec7.get(v) ?? sinResultados(), f.r));
-      else prev7.set(v, sumar(prev7.get(v) ?? sinResultados(), f.r));
+      if (f.fecha >= desdeReciente) recVideo.set(v, sumar(recVideo.get(v) ?? sinResultados(), f.r));
+      else prevVideo.set(v, sumar(prevVideo.get(v) ?? sinResultados(), f.r));
     }
     if (f.fecha >= hace60) {
       const a = base.videos.get(v)?.angulo;
@@ -128,8 +129,8 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
   const videos: VideoSenal[] = [];
   for (const [id, r14] of ult14) {
     if (r14.gasto < U.gastoMinimoVideo) continue;
-    const a = rec7.get(id) ?? sinResultados();
-    const b = prev7.get(id) ?? sinResultados();
+    const a = recVideo.get(id) ?? sinResultados();
+    const b = prevVideo.get(id) ?? sinResultados();
     const cCtr = cambio(ctr(a), ctr(b));
     const cHook = cambio(hookRate(a), hookRate(b));
     const edad = primera.has(id) ? diasEntre(primera.get(id)!, hoy) : 0;
@@ -144,14 +145,14 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
       ctrPrev: ctr(b),
       hookRec: hookRate(a),
       hookPrev: hookRate(b),
-      // Se cansó: ya tiene unos días de vida, tiene gasto en las dos semanas y su CTR o su hook cayó.
-      cansado: edad >= 14 && a.gasto >= U.gastoMinimoVideo / 2 && b.gasto >= U.gastoMinimoVideo / 2 && ((cCtr !== null && cCtr <= -U.caidaCansado) || (cHook !== null && cHook <= -U.caidaCansado)),
+      // Se cansó: ya tiene unos días de vida, tiene gasto en los dos tramos y su CTR o su hook cayó.
+      cansado: edad >= DIAS_COMPARADOS && a.gasto >= U.gastoMinimoVideo / 2 && b.gasto >= U.gastoMinimoVideo / 2 && ((cCtr !== null && cCtr <= -U.caidaCansado) || (cHook !== null && cHook <= -U.caidaCansado)),
     });
   }
   videos.sort((x, y) => y.gasto14 - x.gasto14);
 
   const viejos = videos.filter((v) => v.edadDias > U.diasViejo);
-  const idsNuevos = new Set([...ult14.keys()].filter((id) => primera.has(id) && diasEntre(primera.get(id)!, hoy) <= 13));
+  const idsNuevos = new Set([...ult14.keys()].filter((id) => primera.has(id) && diasEntre(primera.get(id)!, hoy) < DIAS_COMPARADOS));
   const sumaNuevos = [...ult14].filter(([id]) => idsNuevos.has(id)).reduce((t, [, r]) => sumar(t, r), sinResultados());
   const sumaViejos = [...ult14].filter(([id]) => !idsNuevos.has(id)).reduce((t, [, r]) => sumar(t, r), sinResultados());
   const parteVieja = viejos.reduce((s, v) => s + v.gasto14, 0) / total14.gasto;
@@ -173,7 +174,7 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
     causas.push({
       tipo: "cansancio",
       titulo: `El creativo se está cansando: ${cansados.length} ${cansados.length === 1 ? "video" : "videos"} con el ${pct(gastoCansado / total14.gasto)} del gasto perdieron fuerza`,
-      detalle: `«${peor.nombre}» (${peor.edadDias} días en pantalla, ${pct(peor.parte)} del gasto)${dc !== null && dc < 0 ? ` perdió ${pct(dc)} de CTR` : ""}${dh !== null && dh < 0 ? `${dc !== null && dc < 0 ? " y" : " perdió"} ${pct(dh)} de hook` : ""} frente a la semana anterior.`,
+      detalle: `«${peor.nombre}» (${peor.edadDias} días en pantalla, ${pct(peor.parte)} del gasto)${dc !== null && dc < 0 ? ` perdió ${pct(dc)} de CTR` : ""}${dh !== null && dh < 0 ? `${dc !== null && dc < 0 ? " y" : " perdió"} ${pct(dh)} de hook` : ""} frente a los ${DIAS_RECIENTES} días anteriores.`,
       accion: `Rotar: subir 2 o 3 videos nuevos y bajar el gasto de los cansados. ${sugerencia}`,
       fuerza: gastoCansado,
     });
@@ -183,7 +184,7 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
     causas.push({
       tipo: "dependencia",
       titulo: `Dependes de un solo video: «${dominante.nombre}» lleva el ${pct(dominante.parte)} del gasto`,
-      detalle: `En los últimos 14 días gastó ${usd(dominante.gasto14)} de ${usd(total14.gasto)}. Si ese video se cansa, todo el producto cae a la vez.`,
+      detalle: `En los últimos ${DIAS_COMPARADOS} días gastó ${usd(dominante.gasto14)} de ${usd(total14.gasto)}. Si ese video se cansa, todo el producto cae a la vez.`,
       accion: `Tener al menos 3 videos con gasto parejo: subir variantes del mismo ángulo (cambia el gancho, no el mensaje). ${sugerencia}`,
       fuerza: dominante.gasto14,
     });
@@ -191,7 +192,7 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
   if (idsNuevos.size === 0 && parteVieja >= U.parteVieja) {
     causas.push({
       tipo: "sin_renovacion",
-      titulo: `Hace 14 días no se sube ningún video nuevo y el ${pct(parteVieja)} del gasto va a videos de más de ${U.diasViejo} días`,
+      titulo: `Hace ${DIAS_COMPARADOS} días no se sube ningún video nuevo y el ${pct(parteVieja)} del gasto va a videos de más de ${U.diasViejo} días`,
       detalle: `Los videos viejos concentran el gasto y ninguno nuevo entró a competir.`,
       accion: `Subir creativos nuevos cada semana. ${sugerencia}`,
       fuerza: viejos.reduce((s, v) => s + v.gasto14, 0),
@@ -203,17 +204,17 @@ export function senalesDeProducto(base: BaseDias, producto: string, hoy: string)
     causas.push({
       tipo: "nuevos_peores",
       titulo: `Los videos nuevos rinden peor que los viejos: CPA ${usd(cNuevos)} frente a ${usd(cViejos)}`,
-      detalle: `${idsNuevos.size} ${idsNuevos.size === 1 ? "video nuevo gastó" : "videos nuevos gastaron"} ${usd(sumaNuevos.gasto)} en 14 días. El problema no es solo cansancio: lo nuevo que se sube no está funcionando.`,
+      detalle: `${idsNuevos.size} ${idsNuevos.size === 1 ? "video nuevo gastó" : "videos nuevos gastaron"} ${usd(sumaNuevos.gasto)} en ${DIAS_COMPARADOS} días. El problema no es solo cansancio: lo nuevo que se sube no está funcionando.`,
       accion: `Subir lo nuevo con el ángulo que ya funcionó en vez de probar otros. ${sugerencia}`,
       fuerza: sumaNuevos.gasto,
     });
   }
   causas.sort((a, b) => b.fuerza - a.fuerza);
-  // Si el producto va dentro de su tope en los últimos 7 días, cambiar videos ahora reiniciaría el aprendizaje: queda preparado para cuando haga falta.
-  const semana = [...rec7.values()].reduce((t, r) => sumar(t, r), sinResultados());
+  // Si el producto va dentro de su tope en los últimos 8 días, cambiar videos ahora reiniciaría el aprendizaje: queda preparado para cuando haga falta.
+  const semana = [...recVideo.values()].reduce((t, r) => sumar(t, r), sinResultados());
   const tope = Math.min(...[...campanasDe].map((id) => base.campanas.get(id)!.tope));
   if (semana.gasto > 0 && zonaDe(semana, tope) === "dentro") {
-    const cuanto = semana.compras > 0 ? `el CPA de 7 días (${usd(semana.gasto / semana.compras)}) va dentro del tope de ${usd(tope)}` : `lleva poco gasto en 7 días para decir que pasa del tope de ${usd(tope)}`;
+    const cuanto = semana.compras > 0 ? `el CPA de ${DIAS_RECIENTES} días (${usd(semana.gasto / semana.compras)}) va dentro del tope de ${usd(tope)}` : `lleva poco gasto en ${DIAS_RECIENTES} días para decir que pasa del tope de ${usd(tope)}`;
     for (const c of causas) {
       c.enEspera = true;
       c.accion = `Todavía no subas ni cambies videos: ${cuanto}, y hacerlo reiniciaría el aprendizaje. Déjalo preparado para cuando llegue a ${usd(tope * CERCA_DEL_TOPE)}: ${c.accion}`;

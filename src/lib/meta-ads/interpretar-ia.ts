@@ -5,6 +5,7 @@
 import { cualesParaIA } from "./angulo-detalle";
 import { hayAlgoEnMarcha, soloEnMarcha } from "./en-marcha";
 import { NOMBRE_CATEGORIA, type AnalisisHistorico } from "./historico";
+import { DIAS_RECIENTES } from "./ventana";
 
 export interface PuntoIA {
   titulo: string;
@@ -57,7 +58,7 @@ export function cortarEnPunto(t: string, max: number): string {
 /** El pedido: las reglas fijas y el resumen del análisis (solo lo necesario: lo más grande de cada tabla). Va todo en JSON para que la IA lea cifras, no frases. */
 /** La regla para las dos IA (interpretación y chat): una táctica general nunca se nombra sola. */
 export const REGLA_TACTICAS =
-  "«Antes y después», «Testimonio de cliente» y «Experto o autoridad» son tácticas generales: nunca las nombres solas. Cada vez que las menciones di de qué son (campos «de_que_son», «deQue» o «detalle»: por ejemplo «antes y después de manchas en la cara») y, si lo tienes, qué videos y campañas son y qué tienen en común. Si un dato dice que faltan detalles, dilo. Un mismo ángulo puede haber empeorado en la última semana y mejorado en el último mes: di siempre de qué periodo hablas.";
+  "«Antes y después», «Testimonio de cliente» y «Experto o autoridad» son tácticas generales: nunca las nombres solas. Cada vez que las menciones di de qué son (campos «de_que_son», «deQue» o «detalle»: por ejemplo «antes y después de manchas en la cara») y, si lo tienes, qué videos y campañas son y qué tienen en común. Si un dato dice que faltan detalles, dilo. Un mismo ángulo puede haber empeorado en los últimos 8 días y mejorado en el último mes: di siempre de qué periodo hablas.";
 
 /** La regla para las dos IA: no se toca lo que va dentro de su tope. */
 export const REGLA_APRENDIZAJE =
@@ -65,7 +66,7 @@ export const REGLA_APRENDIZAJE =
 
 /** La regla para las dos IA: qué pesa más al juzgar (decidido el 25 nov 2026). */
 export const REGLA_RELEVANCIA =
-  "QUÉ PESA MÁS, en este orden: 1) el CPA frente al CPA tope de ese producto (el «cpa_tope» que recibes ya está ajustado por su porcentaje de envío y de entrega: un producto que entrega peor tiene un tope más bajo que el general de $10) y los dólares gastados por encima; 2) cuánto se envía y se entrega; 3) si el cambio se sostiene (7 días contra los anteriores y los últimos 4); 4) cuánto dato hay (certeza); 5) CTR, hook y conversión para explicar el porqué; 6) ángulo, gancho, formato y llamado de los videos para saber qué repetir. Contrasta unas cosas con otras antes de recomendar y no repitas como problema algo que va dentro de su tope. Cuando hables de un producto que trae «vigilar_desde» y «apagar_desde», dilo siempre: desde qué CPA vigilarlo, desde cuál apagarlo si en 4 días no baja, y que es porque envía o entrega menos que la tienda.";
+  "QUÉ PESA MÁS, en este orden: 1) el CPA frente al CPA tope de ese producto (el «cpa_tope» que recibes ya está ajustado por su porcentaje de envío y de entrega: un producto que entrega peor tiene un tope más bajo que el general de $10) y los dólares gastados por encima; 2) cuánto se envía y se entrega; 3) si el cambio se sostiene (8 días contra los anteriores y los últimos 4); 4) cuánto dato hay (certeza); 5) CTR, hook y conversión para explicar el porqué; 6) ángulo, gancho, formato y llamado de los videos para saber qué repetir. Contrasta unas cosas con otras antes de recomendar y no repitas como problema algo que va dentro de su tope. Cuando hables de un producto que trae «vigilar_desde» y «apagar_desde», dilo siempre: desde qué CPA vigilarlo, desde cuál apagarlo si en 4 días no baja, y que es porque envía o entrega menos que la tienda.";
 
 export function pedidoInterpretacion(completo: AnalisisHistorico, investigaciones: readonly unknown[] = [], senalesCreativas: readonly unknown[] = [], rasgos: readonly unknown[] = []): { instrucciones: string; texto: string } {
   // La IA recibe los productos y campañas que siguen en marcha: sobre lo apagado no hay nada que recomendar.
@@ -121,7 +122,7 @@ export function pedidoInterpretacion(completo: AnalisisHistorico, investigacione
     tendencias: a.tendencias
       .filter((t) => t.cambio.sentido === "baja" || t.cambio.sentido === "mejora")
       .slice(0, 14)
-      .map((t) => ({ nivel: t.nivel, nombre: t.nombre, ventana: t.ventana === "mes" ? "último mes contra el anterior" : "última semana contra las tres anteriores", sentido: t.cambio.sentido, cpa_antes: r1(t.cambio.cpaPrev), cpa_ahora: r1(t.cambio.cpaRec), motivo: t.cambio.motivo })),
+      .map((t) => ({ nivel: t.nivel, nombre: t.nombre, ventana: t.ventana === "mes" ? "último mes contra el anterior" : `últimos ${DIAS_RECIENTES} días contra los ${DIAS_RECIENTES * 3} anteriores`, sentido: t.cambio.sentido, cpa_antes: r1(t.cambio.cpaPrev), cpa_ahora: r1(t.cambio.cpaRec), motivo: t.cambio.motivo })),
   };
   const investigado = (investigaciones.length ? `\n\nInvestigaciones de entrega (JSON):\n${JSON.stringify(investigaciones)}` : "") + (senalesCreativas.length ? `\n\nsenales_de_creativos (JSON):\n${JSON.stringify(senalesCreativas)}` : "") + (rasgos.length ? `\n\nrasgos_de_ganadores (JSON):\n${JSON.stringify(rasgos)}` : "");
   return { instrucciones, texto: `Estadísticas del sistema (JSON):\n${JSON.stringify(datos)}${investigado}` };

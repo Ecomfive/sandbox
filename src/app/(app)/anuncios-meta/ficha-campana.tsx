@@ -21,6 +21,7 @@ import { BarraApilada } from "./graficas";
 import { Cifra, entero, InsigniaEstructura, InsigniaEtapa, MetricasEnLinea, nombreEstado, porcentaje, QueHacer, Resultado, textoFrecuencia, textoMetrica, textoTiempo } from "./piezas";
 import { AvisoDeTope } from "./aviso-tope";
 import { anguloDeLaCampana, textoDeMezcla } from "@/lib/meta-ads/atributos-video";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 /** El color de cada decisión: cortar en rojo, observar y rotar en ámbar, consolidar en verde. */
 const TONO_DECISION: Record<Decision, Tone> = { cortar: "destructive", mantener: "neutral", observar: "warning", consolidar: "success", rebalancear: "info", rotar: "warning" };
@@ -242,7 +243,7 @@ export function FichaCampana({ campana: c, colores, anuncios, actId, productos, 
                 <Cifra key={m.clave} titulo={m.titulo} valor={textoMetrica(m.clave, r)} nivel={nivelesDeMetricas(r, c.etapa, c.tope)[m.clave]} apoyo={apoyoDeMetrica(m.clave, r)} />
               ))}
               <Cifra titulo="Tiempo prom." valor={textoTiempo(r)} nivel={nivelTiempo(tiempoPromedio(r))} apoyo={tiempoPromedio(r) === null ? "Meta aún no lo da" : "Por reproducción"} />
-              <Cifra titulo="Frecuencia" valor={textoFrecuencia(c.frecuencia)} nivel={nivelFrecuencia(c.frecuencia)} apoyo={c.frecuencia === null ? "Meta aún no la da" : "Últimos 7 días"} />
+              <Cifra titulo="Frecuencia" valor={textoFrecuencia(c.frecuencia)} nivel={nivelFrecuencia(c.frecuencia)} apoyo={c.frecuencia === null ? "Meta aún no la da" : `Últimos ${DIAS_RECIENTES} días`} />
             </div>
             <p className="m-0 text-xs text-muted-foreground">
               Resultado = {r.compras} compras × {dolares(c.tope)} − {dolares(r.gasto)} = {dolares(resultado(r, c.tope))}

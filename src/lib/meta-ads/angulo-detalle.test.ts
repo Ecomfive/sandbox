@@ -52,7 +52,7 @@ test("el caso de «Antes y después»: peor en la semana y mejor en el mes dice 
   });
   const semana = a.hallazgos.find((h) => h.id === "tendencia:Ángulo:Antes y después:semana")!;
   const mes = a.hallazgos.find((h) => h.id === "tendencia:Ángulo:Antes y después:mes")!;
-  assert.match(semana.titulo, /empeoró en la última semana/);
+  assert.match(semana.titulo, /empeoró en los últimos 8 días/);
   assert.match(mes.titulo, /mejoró en el último mes/);
   assert.match(semana.detalle, /En el último mes frente al mes anterior, en cambio, mejoró/i);
   assert.equal(semana.quienes?.deQue, "De qué son los que empeoraron: manchas en la cara (1 video).");

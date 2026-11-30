@@ -4,6 +4,7 @@
 
 import { cpa, cpm, ctr, cvr, dolares, efectividad, holdRate, hookRate, nivelesDeMetricas, nivelDeResultado, nivelFrecuencia, nivelTiempo, resultado, retencion, tiempoPromedio, type Resultados } from "./metricas";
 import type { NivelMetrica } from "@/lib/metricas-meta-ads";
+import { DIAS_RECIENTES } from "./ventana";
 
 export type ClaveColumna =
   | "gasto" | "compras" | "cpa" | "valor" | "roas" | "resultado"
@@ -36,7 +37,7 @@ export const CATALOGO_COLUMNAS: DefColumna[] = [
   { clave: "ctr", titulo: "CTR (enlace)", grupo: "Entrega", descripcion: "Clics en el enlace ÷ impresiones." },
   { clave: "impresiones", titulo: "Impresiones", grupo: "Entrega", descripcion: "Veces que se mostró." },
   { clave: "clics", titulo: "Clics al enlace", grupo: "Entrega", descripcion: "Clics en el enlace." },
-  { clave: "frecuencia", titulo: "Frecuencia", grupo: "Entrega", descripcion: "Veces que una persona lo vio, últimos 7 días (solo campañas y anuncios).", menorEsMejor: true },
+  { clave: "frecuencia", titulo: "Frecuencia", grupo: "Entrega", descripcion: `Veces que una persona lo vio, últimos ${DIAS_RECIENTES} días (solo campañas y anuncios).`, menorEsMejor: true },
   { clave: "hook", titulo: "Hook (3 s)", grupo: "Video", descripcion: "Reproducciones de 3 s ÷ impresiones." },
   { clave: "hold", titulo: "Pasan 15 s", grupo: "Video", descripcion: "De los que vieron 3 s, cuántos pasan los 15 s." },
   { clave: "tiempo", titulo: "Tiempo prom.", grupo: "Video", descripcion: "Segundos que se mira cada reproducción." },
@@ -66,7 +67,7 @@ export const PRESETS_COLUMNAS: { id: string; titulo: string; columnas: ClaveColu
 export interface ContextoColumna {
   tope: number;
   etapa: string | null;
-  /** Frecuencia de los últimos 7 días, si la fila la tiene (campañas y anuncios). */
+  /** Frecuencia de los últimos 8 días, si la fila la tiene (campañas y anuncios). */
   frecuencia?: number | null;
   /** Con poca data los colores se apagan (una cifra con $20 no dice nada). */
   confiable?: boolean;

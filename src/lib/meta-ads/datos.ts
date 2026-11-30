@@ -31,20 +31,21 @@ import { claveDeResultados, leerValorResultados } from "./vigilancias";
 import { claveDeInterpretacion, leerValorInterpretacion, type InterpretacionGuardada } from "./interpretacion-guardada";
 import { agruparProductos } from "./productos";
 import type { ActividadVista, AnalisisVideoVista, AnuncioVista, CampanaVista, Grupo, ProductoVista, VideoVista } from "./vistas";
+import { DIAS_COMPARADOS, DIAS_RECIENTES } from "./ventana";
 
 export const SIN_MIGRACION_META = "Falta correr la migración 0320 (Anuncios Meta) en Supabase.";
 
-export type Periodo = "hoy" | "4" | "7" | "30" | "90" | "180" | "365";
+export type Periodo = "hoy" | "4" | "8" | "30" | "90" | "180" | "365";
 export const PERIODOS: { valor: Periodo; etiqueta: string; dias: number }[] = [
   { valor: "hoy", etiqueta: "Hoy", dias: 1 },
   { valor: "4", etiqueta: "4 días", dias: 4 },
-  { valor: "7", etiqueta: "7 días", dias: 7 },
+  { valor: "8", etiqueta: `${DIAS_RECIENTES} días`, dias: DIAS_RECIENTES },
   { valor: "30", etiqueta: "30 días", dias: 30 },
   { valor: "90", etiqueta: "3 meses", dias: 90 },
   { valor: "180", etiqueta: "6 meses", dias: 180 },
   { valor: "365", etiqueta: "1 año", dias: 365 },
 ];
-export const periodoValido = (v: unknown): Periodo => (v === "hoy" || v === "4" || v === "30" || v === "90" || v === "180" || v === "365" ? v : "7");
+export const periodoValido = (v: unknown): Periodo => (v === "hoy" || v === "4" || v === "30" || v === "90" || v === "180" || v === "365" ? v : "8");
 
 export interface CuentaVista {
   id: string;
@@ -110,7 +111,7 @@ export interface DatosMeta {
   grupos: GruposMeta;
   /** Gasto y compras del periodo, día por día (o semana por semana con más de 90 días), con todos los días del periodo aunque no hayan gastado. */
   serie: PuntoSerie[];
-  /** Productos y campañas con una campaña activa que gastó en los últimos 7 días. */
+  /** Productos y campañas con una campaña activa que gastó en los últimos 8 días. */
   enMarcha: EnMarcha;
   /** Todo lo que la IA sacó de los videos del periodo (ángulo, gancho, formato, llamado, recursos, estructura…), medido con lo que costó y vendió cada video. */
   gruposVideo: GruposDeVideo;
@@ -224,11 +225,11 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     },
     "costos" in costosGuardados ? costosGuardados.costos : COSTOS_DE_LA_HOJA,
   );
-  // «Por qué empeora»: cada producto con su aviso de rentabilidad, con su CPA de 14 días.
+  // «Por qué empeora»: cada producto con su aviso de rentabilidad, con su CPA de 16 días.
   const senales = senalesGuardadas.map((x) => {
     const clave = claveDeProducto(x.producto);
     const l = rentabilidad.get(clave);
-    return l && x.cpa14 != null ? { ...x, rentabilidad: avisoRentabilidad(x.cpa14, topeDe(clave).tope, l, "14 días") } : x;
+    return l && x.cpa14 != null ? { ...x, rentabilidad: avisoRentabilidad(x.cpa14, topeDe(clave).tope, l, `${DIAS_COMPARADOS} días`) } : x;
   });
   const decisiones: DecisionGuardada[] = (decisionesF ?? []).map((d) => ({ clave: d.clave as string, estado: d.estado as DecisionGuardada["estado"], vigenteHasta: d.vigente_hasta as string }));
   const vigentes = decisiones.filter((d) => d.vigenteHasta >= o.hoy);
@@ -259,7 +260,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     ),
     // Los productos de Producto (nombre y clase) para saber si el de una campaña ya salió de Test. Si no se pueden leer, las campañas quedan con la etapa que dice su nombre.
     traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("skus_maestros").select("nombre, clase").range(a, b)).then((f) => indexarCatalogo(f.map((x) => ({ nombre: String(x.nombre ?? ""), clase: String(x.clase ?? "") })))).catch((): IndiceCatalogo | null => null),
-    // La frecuencia de los últimos 7 días de cada anuncio y campaña (migración 0356); sin ella, no se muestra.
+    // La frecuencia de los últimos 8 días de cada anuncio y campaña (migración 0356); sin ella, no se muestra.
     traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("meta_frecuencia").select("cuenta_id, tipo, meta_id, frecuencia, alcance").in("cuenta_id", ids).range(a, b)).catch((): Record<string, unknown>[] => []),
   ]);
   const frecuenciaDe = new Map<string, number>();
@@ -267,23 +268,23 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
 
   // Resultados por campaña, por anuncio y por día de campaña.
   const porCampana = new Map<string, Resultados>();
-  const porCampana7 = new Map<string, Resultados>();
+  const porCampanaReciente = new Map<string, Resultados>();
   const porCampana30 = new Map<string, Resultados>();
   const porAnuncio = new Map<string, Resultados>();
   const serie = new Map<string, { fecha: string; r: Resultados }[]>();
   const porVideo30 = new Map<string, Resultados>();
   const porVideoPeriodo = new Map<string, Resultados>();
   const porAnuncio30 = new Map<string, Resultados>();
-  const porAnuncio7 = new Map<string, Resultados>();
+  const porAnuncioReciente = new Map<string, Resultados>();
   const porAnuncio2 = new Map<string, Resultados>();
   const primerDia30 = new Map<string, string>();
   const porAnuncioDia = new Map<string, Map<string, Resultados>>();
   let totales = sinResultados();
   let anteriores = sinResultados();
   const porDiaPeriodo = new Map<string, { gasto: number; compras: number }>();
-  const desde7 = restar(o.hoy, 6);
+  const desdeReciente = restar(o.hoy, DIAS_RECIENTES - 1);
   const desde2 = restar(o.hoy, 1);
-  const desde14 = restar(o.hoy, 13);
+  const desdeSerie = restar(o.hoy, DIAS_COMPARADOS - 1);
   const anuncioDe = new Map(anun.map((a) => [a.id as string, a]));
   for (const f of dia) {
     const r = resultadosDe(f);
@@ -298,9 +299,9 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       d.compras += r.compras;
       porDiaPeriodo.set(f.fecha, d);
     } else if (f.fecha >= anteriorDesde) anteriores = sumar(anteriores, r);
-    if (f.fecha >= desde7) {
-      porCampana7.set(f.campana_id, sumar(porCampana7.get(f.campana_id) ?? sinResultados(), r));
-      porAnuncio7.set(f.anuncio_id, sumar(porAnuncio7.get(f.anuncio_id) ?? sinResultados(), r));
+    if (f.fecha >= desdeReciente) {
+      porCampanaReciente.set(f.campana_id, sumar(porCampanaReciente.get(f.campana_id) ?? sinResultados(), r));
+      porAnuncioReciente.set(f.anuncio_id, sumar(porAnuncioReciente.get(f.anuncio_id) ?? sinResultados(), r));
     }
     if (f.fecha >= desde2) porAnuncio2.set(f.anuncio_id, sumar(porAnuncio2.get(f.anuncio_id) ?? sinResultados(), r));
     if (f.fecha >= desde2) {
@@ -316,7 +317,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       // Las filas llegan por fecha: la primera con gasto es desde cuándo son las cifras del anuncio.
       if (r.gasto > 0 && !primerDia30.has(f.anuncio_id)) primerDia30.set(f.anuncio_id, f.fecha);
     }
-    if (f.fecha >= desde14) {
+    if (f.fecha >= desdeSerie) {
       const l = serie.get(f.campana_id) ?? [];
       const ult = l[l.length - 1];
       if (ult && ult.fecha === f.fecha) ult.r = sumar(ult.r, r);
@@ -407,11 +408,11 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   const videos = armarVideos(porVideoPeriodo, porAnuncio);
   const videos30 = armarVideos(porVideo30, porAnuncio30);
 
-  // Sugerencias y «en marcha»: siempre con los últimos 7 días, sin importar el periodo que se mira.
-  const campanas7 = camp.map((c) => armar(c, porCampana7.get(c.id as string) ?? sinResultados()));
-  // Lo que está en marcha (campañas activas que gastaron en 7 días): sobre eso se recomienda; lo apagado queda para consultar (25 nov 2026, pedido de Alcides).
-  const enMarcha = calcularEnMarcha(campanas7.map((c) => ({ nombre: c.nombre, producto: c.producto, activa: c.activa, gasto7: c.r.gasto, creadaEn: c.creadaEn })), o.hoy);
-  const idsEnMarcha = new Set(campanas7.filter((c) => campanaEnMarcha({ activa: c.activa, gasto7: c.r.gasto, creadaEn: c.creadaEn }, o.hoy)).map((c) => c.id));
+  // Sugerencias y «en marcha»: siempre con los últimos 8 días, sin importar el periodo que se mira.
+  const campanasRecientes = camp.map((c) => armar(c, porCampanaReciente.get(c.id as string) ?? sinResultados()));
+  // Lo que está en marcha (campañas activas que gastaron en 8 días): sobre eso se recomienda; lo apagado queda para consultar (25 nov 2026, pedido de Alcides).
+  const enMarcha = calcularEnMarcha(campanasRecientes.map((c) => ({ nombre: c.nombre, producto: c.producto, activa: c.activa, gastoReciente: c.r.gasto, creadaEn: c.creadaEn })), o.hoy);
+  const idsEnMarcha = new Set(campanasRecientes.filter((c) => campanaEnMarcha({ activa: c.activa, gastoReciente: c.r.gasto, creadaEn: c.creadaEn }, o.hoy)).map((c) => c.id));
   for (const c of campanas) c.enMarcha = idsEnMarcha.has(c.id);
   const videoEnMarcha = (v: VideoVista) => v.anunciosDetalle.some((a) => a.activo && idsEnMarcha.has(a.campanaId));
   for (const v of videos) v.enMarcha = videoEnMarcha(v);
@@ -444,7 +445,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     anuncio: { Copy: agrupar(deAnuncio((a) => copyLimpio(a.copy))), Landing: agrupar(deAnuncio((a) => landingLimpia(a.landing))) },
   };
 
-  // Sugerencias: siempre con los últimos 7 días de las campañas y 30 de los videos, sin importar el periodo que se mira.
+  // Sugerencias: siempre con los últimos 8 días de las campañas y 30 de los videos, sin importar el periodo que se mira.
   // La decisión de cada anuncio (escalera del documento «Métrica»): con lo acumulado en los últimos 30 días, las últimas 48 horas y el último día con datos.
   const ultimoDiaDe = (id: string): Resultados => {
     const dias = porAnuncioDia.get(id);
@@ -452,14 +453,14 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     const fecha = [...dias.keys()].sort().pop();
     return fecha ? (dias.get(fecha) ?? sinResultados()) : sinResultados();
   };
-  const anunciosSugerencia = anuncios.map((a) => ({ id: a.id, campanaId: a.campanaId, nombre: a.nombre, numero: a.numero, activo: a.activo, angulo: a.angulo, videoId: a.videoId, miniatura: a.miniatura, r: porAnuncio30.get(a.id) ?? sinResultados(), r7: porAnuncio7.get(a.id) ?? sinResultados(), ultimos2: porAnuncio2.get(a.id) ?? sinResultados(), ultimoDia: ultimoDiaDe(a.id), frecuencia: a.frecuencia, desde: primerDia30.get(a.id) ?? null }));
+  const anunciosSugerencia = anuncios.map((a) => ({ id: a.id, campanaId: a.campanaId, nombre: a.nombre, numero: a.numero, activo: a.activo, angulo: a.angulo, videoId: a.videoId, miniatura: a.miniatura, r: porAnuncio30.get(a.id) ?? sinResultados(), rReciente: porAnuncioReciente.get(a.id) ?? sinResultados(), ultimos2: porAnuncio2.get(a.id) ?? sinResultados(), ultimoDia: ultimoDiaDe(a.id), frecuencia: a.frecuencia, desde: primerDia30.get(a.id) ?? null }));
   const decisionesAnuncio = decisionesDeAnuncios(anunciosSugerencia, campanas);
-  const semanaDe = new Map(campanas7.map((c) => [c.id, c]));
+  const recienteDe = new Map(campanasRecientes.map((c) => [c.id, c]));
   for (const a of anuncios) {
     const d = decisionesAnuncio.get(a.id);
     if (d) {
       a.decision = d.decision;
-      const c = semanaDe.get(a.campanaId);
+      const c = recienteDe.get(a.campanaId);
       // Subir variantes reinicia el aprendizaje: con la campaña dentro de su tope, todavía no toca.
       a.decisionMotivo = d.decision === "rotar" && c && zonaDe(c.r, c.tope) === "dentro" ? `${d.motivo} Todavía no: la campaña va dentro de su tope y un video nuevo reiniciaría su aprendizaje.` : d.motivo;
     }
@@ -481,7 +482,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     .map((v) => ({ id: v.id, nombre: v.nombre, angulo: v.angulo, anguloNombre: nombreDeAngulo(v.angulo, v.analisis?.anguloDetalle), rasgos: [v.analisis?.ganchoTipo, v.analisis?.formato, v.analisis?.ctaTipo].filter((x): x is string => !!x), productoClave: claveDeProducto(v.producto), producto: v.producto, cpa: cpa(v.r), compras: v.r.compras, miniatura: v.miniatura }));
   const videosEnMarcha = videos30.filter((v) => productoEnMarcha(enMarcha, v.producto)).map((v) => ({ ...v, angulo: nombreDeAngulo(v.angulo, v.analisis?.anguloDetalle) }));
   const delHistorial = hallazgosEnVista(hallazgosGuardados?.analisis.hallazgos ?? [], enMarcha, "activos");
-  const todas = ordenarPorImportancia([...sugerir({ campanas: campanas7, anuncios: anunciosSugerencia, serie, videos: videosEnMarcha, hoy: o.hoy, paginasPorCampana, rentabilidad }), ...sugerenciasDeHallazgos([...delHistorial, ...vigilancias.map(hallazgoDeVigilancia).filter((h): h is NonNullable<typeof h> => h !== null)])], aprendido);
+  const todas = ordenarPorImportancia([...sugerir({ campanas: campanasRecientes, anuncios: anunciosSugerencia, serie, videos: videosEnMarcha, hoy: o.hoy, paginasPorCampana, rentabilidad }), ...sugerenciasDeHallazgos([...delHistorial, ...vigilancias.map(hallazgoDeVigilancia).filter((h): h is NonNullable<typeof h> => h !== null)])], aprendido);
   const sugerencias = pendientes(todas, decisiones, o.hoy);
   // La misma prioridad en cada lista (25 nov 2026): lo más urgente de cada campaña, video y producto.
   const dePorCampana = pendientesPorCampana(sugerencias);

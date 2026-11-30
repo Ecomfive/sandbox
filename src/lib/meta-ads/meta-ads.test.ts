@@ -173,9 +173,9 @@ test("sugerencias de videos y de landing", () => {
     ],
   });
   assert.deepEqual(s.map((x) => x.tipo).sort(), ["landing_floja", "video_ganador", "video_hook_bajo"]);
-  // Cada aviso dice de qué periodo son sus cifras: los videos, 30 días; la landing, 7.
+  // Cada aviso dice de qué periodo son sus cifras: los videos, 30 días; la landing, 8.
   const detalle = (tipo: string) => s.find((x) => x.tipo === tipo)!.detalle;
-  assert.match(detalle("landing_floja"), /^En 7 días: /);
+  assert.match(detalle("landing_floja"), /^En 8 días: /);
   assert.match(detalle("video_ganador"), /gastados en 30 días/);
   assert.match(detalle("video_hook_bajo"), /gastados en 30 días/);
 });
@@ -372,14 +372,14 @@ test("una campaña con el CPA sobre $12 que no se recupera se propone apagar y d
   const apagar = mala.find((x) => x.tipo === "apagar_campana")!;
   assert.equal(apagar.severidad, "alta");
   assert.match(apagar.titulo, /apagar la campaña \(CPA \$15\.00\)/);
-  assert.match(apagar.accion, /^Apaga la campaña: su CPA de 7 días \(\$15\.00\) pasa de \$12\.00/);
+  assert.match(apagar.accion, /^Apaga la campaña: su CPA de 8 días \(\$15\.00\) pasa de \$12\.00/);
   assert.match(apagar.accion, /Lo que sí vende dentro del tope es V2 \(CPA \$8\.00, ángulo «Postura»\)/);
   assert.deepEqual(apagar.anuncios!.map((a) => `${a.nombre} ${a.grupo} ${a.cifra}`), ["V3 apagar CPA $18.00 con 3 compras", "V4 vigilar CPA $18.00 con 1 compra", "V1 apagar $14.00 sin ventas"]);
   // Si en los últimos 4 días ya bajó de $12, no se apaga: se dice por qué y cuáles anuncios sí.
   const recupera = sugerir({ hoy: "2026-11-25", videos: [], campanas: [c], anuncios, serie: new Map([["c9", [dia("2026-11-23", 55, 5), dia("2026-11-24", 55, 5)]]]) });
   assert.equal(recupera.some((x) => x.tipo === "apagar_campana"), false);
   const alto = recupera.find((x) => x.tipo === "cpa_alto")!;
-  assert.match(alto.accion, /^No la apagues todavía: en los últimos 4 días su CPA ya bajó a \$11\.00, dentro de \$12\.00, y V2 todavía vende a \$8\.00 en 7 días\. Apaga los anuncios marcados abajo y agrega 2 o 3 videos con el ángulo «Postura»\./);
+  assert.match(alto.accion, /^No la apagues todavía: en los últimos 4 días su CPA ya bajó a \$11\.00, dentro de \$12\.00, y V2 todavía vende a \$8\.00 en 8 días\. Apaga los anuncios marcados abajo y agrega 2 o 3 videos con el ángulo «Postura»\./);
   assert.deepEqual(recupera.filter((x) => x.tipo === "anuncio_apagar"), [], "los anuncios ya van listados en la tarjeta");
   assert.deepEqual(mala.filter((x) => x.tipo.startsWith("anuncio_")), [], "una campaña que se apaga no repite sus anuncios");
   assert.match(alto.accion, /se apaga si su CPA pasa de \$12\.00/);
@@ -398,7 +398,7 @@ test("el límite para apagar una campaña es $12, o el tope del producto si se d
 
 test("cerca del tope: agregar videos del que sostiene; sin vida: apagar aunque no pase de $12", () => {
   const dia = (fecha: string, gasto: number, compras: number) => ({ fecha, r: r({ gasto, compras }) });
-  const anuncio = (campanaId: string, numero: string, gasto: number, compras: number, angulo: string | null) => ({ id: `${campanaId}-${numero}`, campanaId, nombre: numero, numero, activo: true, angulo, r: r({ gasto, compras }), r7: r({ gasto, compras }), ultimos2: sinResultados(), ultimoDia: sinResultados() });
+  const anuncio = (campanaId: string, numero: string, gasto: number, compras: number, angulo: string | null) => ({ id: `${campanaId}-${numero}`, campanaId, nombre: numero, numero, activo: true, angulo, r: r({ gasto, compras }), rReciente: r({ gasto, compras }), ultimos2: sinResultados(), ultimoDia: sinResultados() });
   const cerca = campana({ id: "n", tope: 10, r: r({ gasto: 190, compras: 20 }) });
   const muerta = campana({ id: "m", tope: 10, r: r({ gasto: 168, compras: 16 }) });
   const s = sugerir({
@@ -407,20 +407,20 @@ test("cerca del tope: agregar videos del que sostiene; sin vida: apagar aunque n
     serie: new Map([["n", [dia("2026-11-24", 60, 6)]], ["m", [dia("2026-11-24", 60, 5)]]]),
   });
   assert.deepEqual(s.map((x) => x.clave), ["apagar_campana:m", "sumar_videos:n"]);
-  assert.match(s[0].accion, /^Apaga la campaña y sustitúyela: ya no tiene vida\. Su CPA de 7 días \(\$10\.50\) pasa del tope y su anuncio que más vende \(V7\) ya va en \$9\.80/);
+  assert.match(s[0].accion, /^Apaga la campaña y sustitúyela: ya no tiene vida\. Su CPA de 8 días \(\$10\.50\) pasa del tope y su anuncio que más vende \(V7\) ya va en \$9\.80/);
   assert.match(s[1].accion, /^Ya no está bajando sola: agrega 2 o 3 videos con el ángulo «Energía» \(V2 vende a \$7\.00 con 10 compras\) antes de que la campaña pase de \$10\.00\./);
   // La misma campaña, pero bajando en los últimos días: no se toca.
   const bajando = sugerir({ hoy: "2026-11-25", videos: [], campanas: [cerca], anuncios: [anuncio("n", "V2", 70, 10, "Energía")], serie: new Map([["n", [dia("2026-11-24", 60, 8)]]]) });
   assert.deepEqual(bajando.map((x) => `${x.tipo} ${x.prioridad}`), ["en_recuperacion observar"]);
   assert.match(bajando[0].accion, /^No la toques todavía: en los últimos 4 días va en \$7\.50/);
-  assert.deepEqual(s[1].cifras!.map((c) => `${c.etiqueta} ${c.valor} ${c.tono ?? ""}`.trim()), ["CPA 7 días $9.50 medio", "Últimos 3 días $10.00 medio", "CPA tope $10.00"]);
+  assert.deepEqual(s[1].cifras!.map((c) => `${c.etiqueta} ${c.valor} ${c.tono ?? ""}`.trim()), ["CPA 8 días $9.50 medio", "Últimos 3 días $10.00 medio", "CPA tope $10.00"]);
 });
 
-test("un CPA que sube de golpe pero con 7 días lejos del tope queda en observación, de último", () => {
+test("un CPA que sube de golpe pero con 8 días lejos del tope queda en observación, de último", () => {
   const dia = (fecha: string, gasto: number, compras: number) => ({ fecha, r: r({ gasto, compras }) });
   const c = campana({ id: "o", etapa: "venta", tope: 10, r: r({ gasto: 120, compras: 15 }) });
   const s = sugerir({ hoy: "2026-11-25", videos: [], campanas: [c], serie: new Map([["o", [dia("2026-11-13", 100, 20), dia("2026-11-19", 60, 12), dia("2026-11-23", 45, 3), dia("2026-11-24", 15, 1)]]]) });
   assert.deepEqual(s.map((x) => `${x.tipo} ${x.prioridad}`), ["cpa_subiendo observar"]);
-  assert.match(s[0].detalle, /Pasó de \$5\.00 .* a \$15\.00 en los últimos 3 días\. En 14 días: de \$5\.00 la semana anterior a \$8\.00 esta semana\./);
-  assert.match(s[0].accion, /^No la toques: el CPA de 7 días \(\$8\.00\) va dentro del tope de \$10\.00, y agregar videos ahora reiniciaría su aprendizaje/);
+  assert.match(s[0].detalle, /Pasó de \$5\.00 .* a \$15\.00 en los últimos 3 días\. En 16 días: de \$5\.00 en los 8 anteriores a \$8\.00 en los últimos 8\./);
+  assert.match(s[0].accion, /^No la toques: el CPA de 8 días \(\$8\.00\) va dentro del tope de \$10\.00, y agregar videos ahora reiniciaría su aprendizaje/);
 });

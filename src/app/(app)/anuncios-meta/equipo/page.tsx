@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Anuncios Meta › Equipo (rediseño del 20 nov 2026, pedido de Alcides): la actividad del grupo de trabajo con **todas las cuentas publicitarias juntas** (se puede filtrar por una). Cuántas campañas montó cada
- * persona en cada rango de tiempo (hoy, 7 y 30 días, 3 y 6 meses, 1 año), cada cuánto sube una, cuánto lleva sin subir, por mes y por día de la semana, qué tipo de campaña sube más y qué otros cambios hace en Meta;
+ * persona en cada rango de tiempo (hoy, 8 y 30 días, 3 y 6 meses, 1 año), cada cuánto sube una, cuánto lleva sin subir, por mes y por día de la semana, qué tipo de campaña sube más y qué otros cambios hace en Meta;
  * y el registro de actividad, como el de un CRM. Sale de la fecha de creación de las campañas y del registro de actividad de Meta; si el acceso no trae el registro, lo dice.
  */
 export default async function EquipoMetaPage({ searchParams }: { searchParams: ParametrosMeta }) {

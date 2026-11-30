@@ -13,6 +13,7 @@ import { ListaProductos } from "./lista-productos";
 import { ResumenProductos } from "./resumen-productos";
 import { SelectorActividad } from "./selector-actividad";
 import { TopesMasBajos } from "./topes-mas-bajos";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const estadoDe = (p: ProductoVista) => (p.enMarcha ? "activo" : "apagado");
 
@@ -55,7 +56,7 @@ export function VistaProductos({ productos, campanas, videos, historial, enMarch
         <SelectorActividad etiqueta="Qué productos ver" vista={vista} alCambiar={setVista} cuentas={cuentas} />
         <p className="m-0 min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
           {vista === "activos"
-            ? "Con al menos una campaña activa que gastó en los últimos 7 días."
+            ? `Con al menos una campaña activa que gastó en los últimos ${DIAS_RECIENTES} días.`
             : "Salen los que gastaron en el periodo elegido arriba: para ver cómo le fue a uno apagado hace tiempo, elige 6 meses o 1 año."}
         </p>
       </div>

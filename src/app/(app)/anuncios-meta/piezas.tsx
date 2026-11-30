@@ -54,7 +54,7 @@ export function QueHacer({ pendiente }: { pendiente: Pendiente }) {
 
 const TONO_CIFRA = { bueno: "bg-success-soft text-success", medio: "bg-warning-soft text-warning", malo: "bg-destructive-soft text-destructive" } as const;
 
-/** El CPA de una campaña de un vistazo (7 días, últimos 3, semana anterior y tope), coloreado frente al tope. */
+/** El CPA de una campaña de un vistazo (lo reciente, últimos 3, tramo anterior y tope), coloreado frente al tope. */
 export function CifrasEnLinea({ cifras }: { cifras: CifraSugerencia[] }) {
   return (
     <dl className="m-0 flex flex-wrap gap-1.5">
@@ -129,7 +129,7 @@ export function Cifra({ titulo, valor, apoyo, nivel }: { titulo: string; valor: 
   );
 }
 
-/** Tiempo promedio de reproducción («7.4 s») y frecuencia de los últimos 7 días («1.85»); «—» si todavía no se leen de Meta. */
+/** Tiempo promedio de reproducción («7.4 s») y frecuencia de los últimos 8 días («1.85»); «—» si todavía no se leen de Meta. */
 export const textoTiempo = (r: Resultados): string => (tiempoPromedio(r) === null ? "—" : `${tiempoPromedio(r)!.toFixed(1)} s`);
 export const textoFrecuencia = (f: number | null): string => (f === null ? "—" : f.toFixed(2));
 
