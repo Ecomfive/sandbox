@@ -261,10 +261,14 @@ export function agruparPorBodega(items: { id: string; producto: string; codigo: 
   });
 }
 
-/** Revisa lo que despacho confirma de un producto: una cantidad de 0 en adelante; si no es la enviada, hay que decir por qué. */
+/**
+ * Revisa lo que despacho confirma de un producto: de 0 a lo enviado; si no es la enviada, hay que decir por qué. Nunca más de lo enviado: el
+ * traslado mueve lo confirmado, y con más se vaciaba la bodega de inventario sin que inventario lo aprobara (revisión de seguridad, 30 nov 2026).
+ */
 export function revisarConfirmacion(enviada: number, recibida: unknown, nota: unknown): { recibida: number; nota: string | null } | { error: string } {
   const n = leerCantidad(recibida, 0);
   if (n === null) return { error: "Escribe cuántas unidades llegaron (0 si no llegó)." };
+  if (n > enviada) return { error: `Inventario envió ${enviada.toLocaleString("es-PA")}: no pueden llegar más. Si llegó de más, avísale a inventario.` };
   const texto = limpiarTexto(nota);
   if (n !== enviada && !texto) return { error: `Inventario envió ${enviada.toLocaleString("es-PA")}: anota qué pasó.` };
   return { recibida: n, nota: texto };

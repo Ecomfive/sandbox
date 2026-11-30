@@ -1,6 +1,7 @@
 "use server";
 
 import { soloSinLimite } from "@/lib/tienda/acceso";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { revalidatePath } from "next/cache";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -39,11 +40,14 @@ const porcentaje = (hechos: number, total: number) => (total > 0 ? Math.min(99, 
  * Las tiendas de todos los países, con el código de su país. La cuenta de SISCORE es de una tienda, no del país elegido arriba: con Costa Rica
  * elegido, desde el 25 nov 2026 las lecturas de Kenku, Oferfy y Nuvo quedaban sin tienda (las guías nuevas sin pedido, nada entraba en Shopify y
  * la tienda de las guías leídas se borraba).
+ * Solo los países de la persona (`permitidos` null = todos): alguien limitado a Costa Rica no lee ni carga guías de Kenku (revisión semanal de
+ * seguridad, 30 nov 2026).
  */
-async function tiendasDeTodosLosPaises(supabase: ReturnType<typeof createServiceClient>): Promise<{ tienda: Tienda; codigoPais: string }[]> {
+async function tiendasDeTodosLosPaises(supabase: ReturnType<typeof createServiceClient>, permitidos: string[] | null): Promise<{ tienda: Tienda; codigoPais: string }[]> {
   const { data: paises } = await supabase.from("paises").select("id, codigo");
   const todas: { tienda: Tienda; codigoPais: string }[] = [];
   for (const p of paises ?? []) {
+    if (permitidos !== null && !puedeVerPais(permitidos, String(p.codigo))) continue;
     const { tiendas } = await cargarTiendas(supabase, p.id as string);
     for (const t of tiendas) todas.push({ tienda: t, codigoPais: String(p.codigo) });
   }
@@ -108,7 +112,7 @@ export async function empezarLecturaSiscore(
     return { error: "Tu rol solo puede ver Logística." };
   }
   const supabase = createServiceClient();
-  const tiendas = (await tiendasDeTodosLosPaises(supabase)).map((x) => x.tienda);
+  const tiendas = (await tiendasDeTodosLosPaises(supabase, u.paisesPermitidos)).map((x) => x.tienda);
   const deSesion = clienteSesion ? tiendaDeClienteSiscore(clienteSesion, tiendas) : null;
   const elegida = tiendaElegida && UUID.test(tiendaElegida) ? (tiendas.find((t) => t.id === tiendaElegida) ?? null) : null;
   if (elegida && clienteSesion && deSesion?.id !== elegida.id)
@@ -200,7 +204,7 @@ export async function procesarLecturaSiscore(
   if (!lectura) return fallar("La lectura de SISCORE llegó vacía o con otro formato.");
   try {
     // La tienda del cliente de SISCORE y su unidad de Finanzas (donde están sus órdenes).
-    const todas = await tiendasDeTodosLosPaises(supabase);
+    const todas = await tiendasDeTodosLosPaises(supabase, u.paisesPermitidos);
     // La del cliente de la sesión de SISCORE y, si no se reconoce, la que se eligió al empezar la lectura.
     const { data: inicio } = await supabase.from("tienda_guias_lecturas").select("tienda_id").eq("id", id).maybeSingle();
     const tienda = tiendaDeClienteSiscore(lectura.cliente, todas.map((x) => x.tienda)) ?? todas.find((x) => x.tienda.id === inicio?.tienda_id)?.tienda ?? null;

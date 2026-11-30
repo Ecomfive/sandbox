@@ -59,6 +59,11 @@ async function filaDelRepartidor(itemId: string): Promise<{ supabase: Supabase; 
   if (!fila || fila.clase !== "ciudad" || fila.archivado_en || nombreRepartidor(fila.courier as string | null) !== nombreRepartidor(cuenta.courier)) return { error: "Ese pedido no está en tu ruta." };
   const dia = (fila.fecha_despacho as string | null) ?? "";
   if (!puedeMarcar(dia, hoyPanama())) return { error: "Ese día ya no se puede marcar desde el panel: pídele a Soporte que lo cambie." };
+  // Con el cierre del día ya validado por Soporte, nada cambia desde el panel: si no, el efectivo validado y el pago dejan de cuadrar (revisión de
+  // seguridad, 30 nov 2026). Si falla la lectura, tampoco (falla cerrado).
+  const { data: cierre, error: eCierre } = await supabase.from("despacho_cierres").select("estado").eq("courier", cuenta.courier).eq("dia", dia).maybeSingle();
+  if (eCierre) return { error: "No se pudo revisar el cierre de ese día. Intenta de nuevo." };
+  if (cierre?.estado === "validado") return { error: "Soporte ya validó el cierre de ese día: pídele a Soporte que lo cambie." };
   return { supabase, cuenta, fila };
 }
 
