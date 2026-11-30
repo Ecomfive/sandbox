@@ -23,6 +23,7 @@ import { etapaEfectiva, indexarCatalogo, productoDeCampana, type IndiceCatalogo 
 import { pendientes, sugerenciasDeHallazgos, sugerir, type DecisionGuardada, type Sugerencia } from "./sugerencias";
 import { claveDeAnalisis, analisisViejo, seccionesDeAnalisis, type AnalisisGuardado, type HistorialSecciones } from "./analisis-tipos";
 import { claveDePaginasMedidas, leerValorPaginas } from "./diagnostico-concreto";
+import { claveDeAprendizaje, leerAprendizaje, ordenarPorImportancia, resumenAprendizaje, type LoAprendido } from "./aprendizaje";
 import { hallazgoDeVigilancia, ordenarVigilancias, type ResultadoVigilancia } from "./analisis-pedido";
 import { claveDeRasgos, leerValorRasgos, type RasgosDeGanadores } from "./rasgos-ganadores";
 import { claveDeSenales, leerValorSenales, type SenalesCreativas } from "./senales-creativas";
@@ -102,6 +103,10 @@ export interface DatosMeta {
   topesProductos: Record<string, { tope: number; texto: string | null; guia: GuiaDeTope | null }>;
   /** Las llaves con una decisión vigente: lo que ya no se muestra como pendiente en ninguna pantalla. */
   ocultas: string[];
+  /** Hasta qué día queda escondida cada una (`NUNCA` si no vuelve). */
+  vuelve: Record<string, string>;
+  /** Lo que el equipo ha enseñado al decidirlas, por tipo de sugerencia. */
+  aprendido: Record<string, LoAprendido>;
   grupos: GruposMeta;
   /** Gasto y compras del periodo, día por día (o semana por semana con más de 90 días), con todos los días del periodo aunque no hayan gastado. */
   serie: PuntoSerie[];
@@ -143,7 +148,7 @@ export interface DatosMeta {
 const vacios = (periodo: Periodo, hoy: string): DatosMeta => ({
   faltaMigracion: false, cuentas: [], cuentaId: null, periodo, desde: hoy, hasta: hoy, campanas: [], videos: [], anuncios: [], totales: sinResultados(), anteriores: sinResultados(), topes: [], productos: [], sugerencias: [], decididas: 0, topesProductos: {}, ocultas: [],
   ejemplosVideo: [],
-  grupos: { campana: { "Ángulo": [], Estructura: [], Puja: [], Producto: [], Etapa: [] }, anuncio: { Copy: [], Landing: [] } }, serie: [], gruposVideo: gruposDeVideos([]), interpretacion: null, analisisGeneradoEn: null, analisisPendiente: false, vigilancias: [], senales: [], rasgos: [], historial: null, productosVista: [], enMarcha: { productos: [], campanas: [] }, creadasPorDia: [], creadasHoy: 0, actividad: resumirEquipo([], [], hoy), ganchosSinTipo: 0, videosSinAnalizar: 0, videosSinAngulo: 0, iaConectada: false, actividadDisponible: false,
+  grupos: { campana: { "Ángulo": [], Estructura: [], Puja: [], Producto: [], Etapa: [] }, anuncio: { Copy: [], Landing: [] } }, serie: [], vuelve: {}, aprendido: {}, gruposVideo: gruposDeVideos([]), interpretacion: null, analisisGeneradoEn: null, analisisPendiente: false, vigilancias: [], senales: [], rasgos: [], historial: null, productosVista: [], enMarcha: { productos: [], campanas: [] }, creadasPorDia: [], creadasHoy: 0, actividad: resumirEquipo([], [], hoy), ganchosSinTipo: 0, videosSinAnalizar: 0, videosSinAngulo: 0, iaConectada: false, actividadDisponible: false,
 });
 
 const restar = (fecha: string, n: number) => new Date(new Date(`${fecha}T00:00:00Z`).getTime() - n * 86_400_000).toISOString().slice(0, 10);
@@ -193,7 +198,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     supabase.from("meta_topes").select("producto_clave, producto, cpa_tope"),
     supabase.from("meta_decisiones").select("clave, estado, vigente_hasta"),
     // El análisis del historial y su interpretación con IA los prepara el sistema solo y se guardan aquí (sin la migración 0347 no hay nada y todo sigue como antes).
-    supabase.from("meta_ajustes").select("clave, valor").in("clave", [claveDeAnalisis(o.paisId), claveDeInterpretacion(o.paisId), claveDeResultados(o.paisId), claveDeSenales(o.paisId), claveDeRasgos(o.paisId), claveDePaginasMedidas(o.paisId), claveDeCostos(o.paisId)]),
+    supabase.from("meta_ajustes").select("clave, valor").in("clave", [claveDeAnalisis(o.paisId), claveDeInterpretacion(o.paisId), claveDeResultados(o.paisId), claveDeSenales(o.paisId), claveDeRasgos(o.paisId), claveDePaginasMedidas(o.paisId), claveDeCostos(o.paisId), claveDeAprendizaje(o.paisId)]),
   ]);
   const valorDe = (clave: string) => (ajustesF ?? []).find((a) => a.clave === clave)?.valor ?? null;
   const analisisGuardado = valorDe(claveDeAnalisis(o.paisId)) as Partial<AnalisisGuardado> | null;
@@ -226,8 +231,11 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     return l && x.cpa14 != null ? { ...x, rentabilidad: avisoRentabilidad(x.cpa14, topeDe(clave).tope, l, "14 días") } : x;
   });
   const decisiones: DecisionGuardada[] = (decisionesF ?? []).map((d) => ({ clave: d.clave as string, estado: d.estado as DecisionGuardada["estado"], vigenteHasta: d.vigente_hasta as string }));
-  const ocultas = decisiones.filter((d) => d.vigenteHasta >= o.hoy).map((d) => d.clave);
-  if (!ids.length) return { ...base, cuentas, cuentaId, desde, hasta: o.hoy, topes, ocultas };
+  const vigentes = decisiones.filter((d) => d.vigenteHasta >= o.hoy);
+  const ocultas = vigentes.map((d) => d.clave);
+  const vuelve = Object.fromEntries(vigentes.map((d) => [d.clave, d.vigenteHasta]));
+  const aprendido = resumenAprendizaje(leerAprendizaje(valorDe(claveDeAprendizaje(o.paisId))));
+  if (!ids.length) return { ...base, cuentas, cuentaId, desde, hasta: o.hoy, topes, ocultas, vuelve, aprendido };
 
   // El periodo anterior (para comparar) solo se carga hasta 3 meses; con 6 meses o 1 año se muestra solo el periodo.
   const desdeDatos = restar(o.hoy, (dias > 90 ? dias : Math.max(dias * 2, 30)) - 1);
@@ -473,7 +481,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     .map((v) => ({ id: v.id, nombre: v.nombre, angulo: v.angulo, anguloNombre: nombreDeAngulo(v.angulo, v.analisis?.anguloDetalle), rasgos: [v.analisis?.ganchoTipo, v.analisis?.formato, v.analisis?.ctaTipo].filter((x): x is string => !!x), productoClave: claveDeProducto(v.producto), producto: v.producto, cpa: cpa(v.r), compras: v.r.compras, miniatura: v.miniatura }));
   const videosEnMarcha = videos30.filter((v) => productoEnMarcha(enMarcha, v.producto)).map((v) => ({ ...v, angulo: nombreDeAngulo(v.angulo, v.analisis?.anguloDetalle) }));
   const delHistorial = hallazgosEnVista(hallazgosGuardados?.analisis.hallazgos ?? [], enMarcha, "activos");
-  const todas = [...sugerir({ campanas: campanas7, anuncios: anunciosSugerencia, serie, videos: videosEnMarcha, hoy: o.hoy, paginasPorCampana, rentabilidad }), ...sugerenciasDeHallazgos([...delHistorial, ...vigilancias.map(hallazgoDeVigilancia).filter((h): h is NonNullable<typeof h> => h !== null)])];
+  const todas = ordenarPorImportancia([...sugerir({ campanas: campanas7, anuncios: anunciosSugerencia, serie, videos: videosEnMarcha, hoy: o.hoy, paginasPorCampana, rentabilidad }), ...sugerenciasDeHallazgos([...delHistorial, ...vigilancias.map(hallazgoDeVigilancia).filter((h): h is NonNullable<typeof h> => h !== null)])], aprendido);
   const sugerencias = pendientes(todas, decisiones, o.hoy);
   // La misma prioridad en cada lista (25 nov 2026): lo más urgente de cada campaña, video y producto.
   const dePorCampana = pendientesPorCampana(sugerencias);
@@ -515,7 +523,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   }
   const productos = [...new Set(camp.map((c) => (c.producto as string | null)?.trim()).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, "es"));
   return {
-    ...base, cuentas, cuentaId, desde, hasta: o.hoy, campanas: campanasConActividad, videos, anuncios, totales, anteriores, topes, productos, sugerencias, decididas: todas.length - sugerencias.length, ocultas, topesProductos: Object.fromEntries(productos.map((p) => { const t = topeDe(claveDeProducto(p)); const guia = guiaDeTope(t); return [claveDeProducto(p), { tope: t.tope, texto: guia ? textoDeGuia(guia) : null, guia }]; })), grupos,
+    ...base, cuentas, cuentaId, desde, hasta: o.hoy, campanas: campanasConActividad, videos, anuncios, totales, anteriores, topes, productos, sugerencias, decididas: todas.length - sugerencias.length, ocultas, vuelve, aprendido, topesProductos: Object.fromEntries(productos.map((p) => { const t = topeDe(claveDeProducto(p)); const guia = guiaDeTope(t); return [claveDeProducto(p), { tope: t.tope, texto: guia ? textoDeGuia(guia) : null, guia }]; })), grupos,
     ejemplosVideo, interpretacion, analisisGeneradoEn: hallazgosGuardados?.generadoEn ?? null, analisisPendiente: analisisViejo(hallazgosGuardados), vigilancias, senales, rasgos, historial: hallazgosGuardados ? seccionesDeAnalisis(hallazgosGuardados) : null,
     serie: serieGlobal, gruposVideo, productosVista, enMarcha, creadasPorDia, creadasHoy: creadasPorDia[13]?.testing + creadasPorDia[13]?.venta + creadasPorDia[13]?.escala + creadasPorDia[13]?.retargeting + creadasPorDia[13]?.otras || 0, actividad, ganchosSinTipo, actividadDisponible: eventos.length > 0, videosSinAnalizar: videos.filter((v) => !v.analisis || v.analisis.estado !== "analizado" || v.analisis.version < VERSION_ANALISIS).length, videosSinAngulo, iaConectada: false,
   };

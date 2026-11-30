@@ -21,7 +21,7 @@ export function MarcoMeta({ titulo, datos, escribe, hayToken, pais, soloContenid
           {sinCuentas && soloContenidoSiHayCuentas ? (
             <SinCuentas pais={pais} puedeAgregar={escribe} />
           ) : (
-            <ProveedorDecisiones ocultas={datos.ocultas} escribe={escribe} guias={Object.fromEntries(Object.entries(datos.topesProductos).flatMap(([clave, t]) => (t.guia ? [[clave, t.guia]] : [])))}>
+            <ProveedorDecisiones ocultas={datos.ocultas} vuelve={datos.vuelve} aprendido={datos.aprendido} escribe={escribe} guias={Object.fromEntries(Object.entries(datos.topesProductos).flatMap(([clave, t]) => (t.guia ? [[clave, t.guia]] : [])))}>
               <ProveedorEjemplos candidatos={datos.ejemplosVideo ?? []}>{children}</ProveedorEjemplos>
             </ProveedorDecisiones>
           )}
