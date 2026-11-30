@@ -12,6 +12,8 @@ import { entregasDeOrdenes, guiasDeOrdenes } from "@/lib/tienda/entregas-monday"
 import { guiasSinCargar } from "@/lib/tienda/guias-solas";
 import { etiquetaPostventa, postventaDePedidos } from "@/lib/tienda/postventa-tienda";
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
+import { hoyPanama } from "@/lib/tienda/programados";
+import { programadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { PedidosTienda } from "./pedidos-tienda";
 
 export const metadata = { title: "Pedidos de tienda" };
@@ -65,6 +67,13 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   // Los cambios, reembolsos, retiros y complementos de Monday (14 nov 2026): la etiqueta del caso más reciente de cada pedido.
   const casos = await postventaDePedidos(supabase, pedidos.map((p) => p.id));
   for (const p of pedidos) p.postventa = etiquetaPostventa(casos.get(p.id));
+  // «Programados» (30 nov 2026, migración 0376): los de «novedad» con la fecha que pidió el cliente, de las tiendas que se miran; no dependen del periodo.
+  const hoy = hoyPanama();
+  const unidadesMiradas = miradas.flatMap((t) => {
+    const u = fuente.unidadDe.get(t.id);
+    return u ? [{ id: u, nombre: t.nombre }] : [];
+  });
+  const programados = await programadosDeTiendas(supabase, unidadesMiradas, `${hoy.slice(0, 8)}01`);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Pedidos de tienda" oculto>
@@ -92,6 +101,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
             sinVincular={sinVincular}
             conectada={miradas.some((t) => t.estado === "conectada" || fuente.unidadDe.has(t.id))}
             abrirInicial={typeof sp.pedido === "string" && /^[0-9a-f-]{36}$/i.test(sp.pedido) ? sp.pedido : null}
+            programados={programados}
+            hoy={hoy}
           />
         </>
       )}

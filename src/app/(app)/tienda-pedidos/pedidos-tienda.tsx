@@ -21,6 +21,8 @@ const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yap
 import { FichaPedido } from "./ficha-pedido";
 import { pendientesWhatsapp } from "./chat-actions";
 import { pendientesPorPedido, type ChatDelPedido, type ChatPendiente } from "@/lib/tienda/chat-tienda";
+import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
+import { ProgramadosLista } from "./programados-lista";
 
 const ESTADO = new Map(ESTADOS_PEDIDO.map((e) => [e.id, e]));
 export const NOMBRE: NombreFilas = { singular: "pedido", plural: "pedidos" };
@@ -350,6 +352,8 @@ export function PedidosTienda({
   sinVincular,
   conectada,
   abrirInicial = null,
+  programados,
+  hoy,
 }: {
   pedidos: PedidoFila[];
   codigoPais: string;
@@ -360,6 +364,10 @@ export function PedidosTienda({
   conectada: boolean;
   /** El pedido que llega en la dirección (`?pedido=`): se abre su ficha al entrar (el enlace copiado o el aviso de «Nuevo pedido»). */
   abrirInicial?: string | null;
+  /** La vista «Programados» (30 nov 2026): no depende del periodo. */
+  programados: ProgramadosDeTiendas;
+  /** Hoy en Panamá (AAAA-MM-DD), para «cuánto falta». */
+  hoy: string;
 }) {
   const router = useRouter();
   const [estado, setEstado] = useState<EstadoPedido | null>(null);
@@ -376,6 +384,7 @@ export function PedidosTienda({
   }
   const r = useMemo(() => resumirPedidos(pedidos), [pedidos]);
   const conteoVistas = useMemo(() => VISTAS_ATC.map((v) => ({ ...v, n: pedidos.filter((p) => v.incluye(p, ahora)).length })), [pedidos, ahora]);
+  const enProgramados = vista === "programados";
   const filas = useMemo(() => {
     const v = VISTAS_ATC.find((x) => x.id === vista);
     if (v) return pedidos.filter((p) => v.incluye(p, ahora));
@@ -442,7 +451,12 @@ export function PedidosTienda({
 
       <nav aria-label="Vistas de atención al cliente" className="-mt-2 flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs font-medium text-muted-foreground">Vistas</span>
-        {conteoVistas.map((v) => (
+        {[
+          ...conteoVistas.slice(0, conteoVistas.findIndex((v) => v.id === "novedades") + 1),
+          // «Programados» (30 nov 2026): los de «novedad» con la fecha que pidió el cliente, de la más próxima a la más lejana; no dependen del periodo.
+          { id: "programados", etiqueta: "Programados", detalle: "el cliente lo quiere para una fecha: contactarlo cerca de esa fecha", n: programados.filas.length },
+          ...conteoVistas.slice(conteoVistas.findIndex((v) => v.id === "novedades") + 1),
+        ].map((v) => (
           <button
             key={v.id}
             type="button"
@@ -459,6 +473,21 @@ export function PedidosTienda({
         ))}
       </nav>
 
+      {enProgramados ? (
+        <ProgramadosLista
+          filas={programados.filas}
+          recuperadosMes={programados.recuperadosMes}
+          perdidosMes={programados.perdidosMes}
+          faltaMigracion={programados.faltaMigracion}
+          hoy={hoy}
+          codigoPais={codigoPais}
+          verTienda={Object.keys(tiendas).length > 1}
+          alAbrir={(id) => {
+            setOrden(programados.filas.map((f) => f.ordenId));
+            abrir(id);
+          }}
+        />
+      ) : (
       <TablaDatos
         def={def}
         filas={filas}
@@ -485,6 +514,7 @@ export function PedidosTienda({
         encabezadoMayusculas
         vacio={conectada ? "No hay pedidos en este periodo." : "Los pedidos aparecen aquí al conectar la tienda a Shopify."}
       />
+      )}
 
       <FichaPedido
         id={abierto}

@@ -1,6 +1,7 @@
 // El detalle de una orden de tienda (de `ven_ordenes`: Excel de Finanzas o Shopify en vivo), para la ficha lateral de Pedidos y para su página
 // (12 nov 2026). Solo lectura. Solo órdenes de tiendas del país que se pide (si no, null).
 
+import { programadoDeOrden } from "./programados-datos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { postventaDeOrdenes, type CasoPedido } from "./postventa-tienda";
 import { datosAsistente, evaluarAsistente, type Asistente } from "./asistente";
@@ -140,6 +141,8 @@ export interface OrdenTienda {
   entrega: EntregaOrden | null;
   /** La guía de SISCORE que no entró sola en Shopify, o cuyo aviso al cliente no salió (24 nov 2026): para «Guía sin cargar». */
   guiaSinCargar?: { guia: string; motivo: string } | null;
+  /** Para cuándo lo quiere el cliente, si está programado y esperando (30 nov 2026, migración 0376). */
+  programado?: { fecha: string; dijo: string | null } | null;
   /** Los cambios, reembolsos, retiros y complementos del tablero «CAMBIOS Y REEMBOLSOS» de Monday, del más nuevo al más viejo (14 nov 2026). */
   postventa: CasoPedido[];
   /** El chat de WhatsApp del cliente, si escribió a algún número del sistema. */
@@ -240,6 +243,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     eventos,
     entrega,
     guiaSinCargar: await guiaSinCargarDeOrden(supabase, id),
+    programado: await programadoDeOrden(supabase, id),
     postventa,
     whatsapp,
     asistente,

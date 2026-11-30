@@ -321,6 +321,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
               estadoPago={o.estado_pago ?? null}
               guia={o.guia ?? null}
               guiaSinCargar={orden.guiaSinCargar ?? null}
+              programado={orden.programado ?? null}
               finanzas={!!esc.finanzas}
               soloFinanzas={!!esc.soloFinanzas || !puedeEscribir}
               alHecho={(r) => {

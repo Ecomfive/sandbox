@@ -20,6 +20,9 @@ import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { etiquetasAlAcreditar, etiquetasAlEntregar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
+import { conNovedad } from "@/lib/tienda/gestion-atc";
+import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
+import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
 
 // Gestión de tienda › ficha del pedido: el recorrido del manual ATC (24 nov 2026, pedido de Hernán: «el trabajo de los asesores se va a llevar desde el
 // sistema para modificar en Shopify»).
@@ -44,6 +47,8 @@ const limpiarNota = (n: unknown) => (typeof n === "string" ? n.replace(/\s+/g, "
 interface Contexto {
   usuario: UsuarioActual;
   orden: { id: string; numero: string; etiquetas: string[]; estadoEntrega: string | null };
+  /** La tienda en Finanzas (`fin_unidades`): la de los programados. */
+  unidadId: string | null;
   tienda: string;
   tiendaId: string;
   codigoPais: string;
@@ -73,6 +78,7 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
   return {
     usuario,
     orden: { id: o.id as string, numero: String(o.numero ?? ""), etiquetas: etiquetasDe(o.etiquetas as string | null), estadoEntrega: (o.estado_entrega as string | null) ?? null },
+    unidadId: (o.unidad_id as string | null) ?? null,
     tienda: tienda.nombre as string,
     tiendaId: tienda.id as string,
     codigoPais: String(pais?.codigo ?? "PA"),
@@ -101,7 +107,7 @@ async function registrar(ctx: Contexto, final: string[], linea: string, accion: 
   for (const ruta of RUTAS) revalidatePath(ruta);
 }
 
-export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, datosCrudos: { zona?: unknown; motivo?: unknown; nota?: unknown }): Promise<ResultadoGestion> {
+export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, datosCrudos: { zona?: unknown; motivo?: unknown; nota?: unknown; fecha?: unknown }): Promise<ResultadoGestion> {
   const accion = ACCIONES.find((a) => a === accionCruda);
   if (!accion) return { error: "Acción no válida." };
   const zona = typeof datosCrudos?.zona === "string" ? datosCrudos.zona.slice(0, 40) : null;
@@ -109,6 +115,11 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   const nota = limpiarNota(datosCrudos?.nota);
   // El manual: cada cambio deja una línea en la cronología diciendo por qué. Al confirmar basta la zona; la novedad y la anulación piden el porqué.
   if (accion !== "confirmar" && nota.length < 3) return { error: accion === "novedad" ? "Escribe qué pidió el cliente (por ejemplo, «consulta con su esposo, paga el viernes»)." : "Escribe por qué se anula: queda en la cronología del pedido." };
+  // Novedad con fecha (30 nov 2026, «Programados»): el cliente dijo para cuándo lo quiere. Sin fecha, una novedad de siempre.
+  const hoy = hoyPanama();
+  const conFecha = accion === "novedad" && typeof datosCrudos?.fecha === "string" && datosCrudos.fecha.trim() !== "";
+  const fecha = conFecha ? leerFechaProgramada(datosCrudos.fecha, hoy) : null;
+  if (fecha && "error" in fecha) return { error: fecha.error };
   const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
   if ("error" in ctx) return ctx;
   if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó: no se confirma, ni se pone en novedad, ni se anula." };
@@ -139,8 +150,18 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
 
   // Anulado sin haber salido: ya es cancelado en el sistema (el aviso de Shopify lo confirma después). Si ya había salido, Shopify lo cuenta como devolución.
   const cambios = accion === "anular" && (ctx.orden.estadoEntrega === "pendiente" || ctx.orden.estadoEntrega === null) ? { estado_entrega: "cancelada" } : {};
-  const linea = lineaCronologia(accion, { zona: plan.agregar.find((e) => !/^mot-/i.test(e)) ?? zona, motivo: plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo, nota });
+  const linea =
+    fecha && "fecha" in fecha
+      ? lineaProgramado(fecha.fecha, nota, hoy)
+      : lineaCronologia(accion, { zona: plan.agregar.find((e) => !/^mot-/i.test(e)) ?? zona, motivo: plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo, nota });
   await registrar(ctx, final, linea, accion, cambios);
+  // Programados: la fecha queda para la vista; al confirmar se recupera, al anular se pierde.
+  const supabase = createServiceClient();
+  if (fecha && "fecha" in fecha) {
+    const e = await guardarProgramado(supabase, { ordenId: ctx.orden.id, unidadId: ctx.unidadId, fecha: fecha.fecha, dijo: nota, asesoraId: ctx.usuario.id, asesoraNombre: (ctx.usuario.nombre || ctx.usuario.email || "").trim() });
+    if (e) aviso = e;
+  } else if (accion === "confirmar") await cerrarProgramado(supabase, ctx.orden.id, "recuperado");
+  else if (accion === "anular") await cerrarProgramado(supabase, ctx.orden.id, "perdido");
   return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
 }
 
@@ -249,4 +270,27 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío` });
   for (const ruta of RUTAS) revalidatePath(ruta);
   return { ok: true, texto: "Dirección cambiada en Shopify." };
+}
+
+/**
+ * Cambia la fecha de un pedido que ya está en «novedad» (30 nov 2026, «Programados»: el cliente vuelve a cambiar la fecha). No toca Shopify: el pedido
+ * sigue con «novedad». La fecha anterior queda en la cronología.
+ */
+export async function reprogramarPedidoAtc(ordenId: string, fechaCruda: unknown, notaCruda: unknown): Promise<ResultadoGestion> {
+  const hoy = hoyPanama();
+  const fecha = leerFechaProgramada(fechaCruda, hoy);
+  if ("error" in fecha) return { error: fecha.error };
+  const nota = limpiarNota(notaCruda);
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  if (!conNovedad(ctx.orden.etiquetas)) return { error: "El pedido no está en novedad: usa «Novedad» y elige ahí la fecha." };
+  const supabase = createServiceClient();
+  const e = await guardarProgramado(supabase, { ordenId: ctx.orden.id, unidadId: ctx.unidadId, fecha: fecha.fecha, dijo: nota || null, asesoraId: ctx.usuario.id, asesoraNombre: (ctx.usuario.nombre || ctx.usuario.email || "").trim() });
+  if (e) return { error: e };
+  const linea = lineaProgramado(fecha.fecha, nota, hoy, true);
+  const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+  await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
+  await registrarAuditoria({ accion: "atc_programado", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${linea}`.slice(0, 500) });
+  for (const ruta of RUTAS) revalidatePath(ruta);
+  return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
 }

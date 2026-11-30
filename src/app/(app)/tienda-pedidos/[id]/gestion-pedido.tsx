@@ -4,9 +4,10 @@ import { useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { MOTIVOS_ANULACION, cerradoPorFinanzas, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
-import { gestionarPedidoAtc, pasoPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
+import { gestionarPedidoAtc, pasoPedidoAtc, reprogramarPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
+import { atajosFecha, hoyPanama, textoFecha } from "@/lib/tienda/programados";
 
-type Abierto = AccionAtc | PasoAtc;
+type Abierto = AccionAtc | PasoAtc | "fecha";
 
 /**
  * Gestión del pedido con el manual ATC (24 nov 2026): el estado en palabras y los botones de cada rol, en el orden del recorrido.
@@ -24,6 +25,7 @@ export function GestionPedido({
   estadoPago,
   guia,
   guiaSinCargar,
+  programado,
   finanzas,
   soloFinanzas,
   alHecho,
@@ -36,6 +38,8 @@ export function GestionPedido({
   guia: string | null;
   /** La guía de SISCORE que no entró sola en Shopify (o cuyo aviso al cliente no salió), con el motivo (24 nov 2026). */
   guiaSinCargar?: { guia: string; motivo: string } | null;
+  /** Para cuándo lo quiere el cliente, si está programado (30 nov 2026). */
+  programado?: { fecha: string; dijo: string | null } | null;
   /** Puede acreditar y pasar a «Pagado». */
   finanzas: boolean;
   /** Solo lo de Finanzas (no edita Pedidos de tienda). */
@@ -46,6 +50,8 @@ export function GestionPedido({
   const [zona, setZona] = useState<string>("");
   const [motivo, setMotivo] = useState<string>("");
   const [nota, setNota] = useState("");
+  const [fecha, setFecha] = useState("");
+  const [hoy] = useState(() => hoyPanama());
   const [numeroGuia, setNumeroGuia] = useState("");
   const numeroLimpio = numeroGuia.replace(/\s+/g, "");
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +73,7 @@ export function GestionPedido({
       : entregado
         ? { texto: "Entregado · falta acreditar", tono: "exito" as const }
         : conNovedad(etiquetas)
-          ? { texto: "Novedad: el cliente pidió esperar", tono: "aviso" as const }
+          ? { texto: programado ? `Novedad: lo quiere para el ${textoFecha(programado.fecha, hoy)}` : "Novedad: el cliente pidió esperar", tono: "aviso" as const }
           : !confirmado
             ? { texto: "Por confirmar datos", tono: "aviso" as const }
             : { texto: `Confirmado · ${zonaActual}${guia ? ` · guía ${guia}` : ""}`, tono: "neutro" as const };
@@ -75,6 +81,7 @@ export function GestionPedido({
   function abrir(a: Abierto) {
     setError(null);
     setNota("");
+    setFecha(a === "fecha" ? (programado?.fecha ?? "") : "");
     setMotivo("");
     setNumeroGuia(guia ?? guiaSinCargar?.guia ?? "");
     setZona(zonaActual ?? "");
@@ -87,9 +94,11 @@ export function GestionPedido({
     setError(null);
     iniciar(async () => {
       const r =
-        abierta === "confirmar" || abierta === "novedad" || abierta === "anular"
-          ? await gestionarPedidoAtc(ordenId, abierta, { zona, motivo, nota })
-          : await pasoPedidoAtc(ordenId, abierta, { guia: numeroGuia, nota });
+        abierta === "fecha"
+          ? await reprogramarPedidoAtc(ordenId, fecha, nota)
+          : abierta === "confirmar" || abierta === "novedad" || abierta === "anular"
+            ? await gestionarPedidoAtc(ordenId, abierta, { zona, motivo, nota, fecha: abierta === "novedad" ? fecha : undefined })
+            : await pasoPedidoAtc(ordenId, abierta, { guia: numeroGuia, nota });
       if ("error" in r) {
         setError(r.error);
         return;
@@ -119,6 +128,7 @@ export function GestionPedido({
   if (!soloFinanzas && !anulado && !entregado && !pagado) {
     botones.push(boton("confirmar", confirmado ? "Cambiar zona" : "Confirmar"));
     if (!conNovedad(etiquetas)) botones.push(boton("novedad", "Novedad"));
+    else botones.push(boton("fecha", programado ? "Cambiar fecha" : "Poner fecha"));
   }
   if (!soloFinanzas && !entregado && !pagado) botones.push(boton("anular", motivoActual ? "Cambiar motivo" : "Anular"));
   if (!soloFinanzas && confirmado && interior && !anulado && !pagado) botones.push(boton("guia", guia ? "Cambiar guía" : "Cargar guía"));
@@ -136,6 +146,7 @@ export function GestionPedido({
   const textoNota: Record<Abierto, string> = {
     confirmar: "Nota para la cronología (opcional)",
     novedad: "Qué pidió el cliente (queda en la cronología)",
+    fecha: "Qué dijo el cliente (opcional, queda en la cronología)",
     anular: "Por qué se anula (queda en la cronología)",
     guia: "Nota para la cronología (opcional)",
     entregado: "Evidencia de la entrega (opcional): qué reportó Servientrega o el repartidor",
@@ -143,7 +154,8 @@ export function GestionPedido({
   };
   const textoBoton: Record<Abierto, string> = {
     confirmar: "Confirmar en Shopify",
-    novedad: "Poner en novedad",
+    novedad: fecha ? `Poner en novedad para el ${textoFecha(fecha, hoy)}` : "Poner en novedad",
+    fecha: fecha ? `Guardar para el ${textoFecha(fecha, hoy)}` : "Guardar la fecha",
     anular: "Anular en Shopify",
     guia: "Cargar guía en Shopify",
     entregado: "Marcar entregado en Shopify",
@@ -200,6 +212,36 @@ export function GestionPedido({
                   <span className="font-normal text-muted-foreground">· {z.envio}</span>
                 </label>
               ))}
+            </fieldset>
+          )}
+
+          {(abierta === "novedad" || abierta === "fecha") && (
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="mb-1 text-xs font-medium text-muted-foreground">
+                ¿Para cuándo lo quiere?{abierta === "novedad" ? " (si dijo una fecha: el pedido sale en «Programados» en ese orden)" : ""}
+              </legend>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {atajosFecha(hoy).map((a) => (
+                  <button
+                    key={a.etiqueta}
+                    type="button"
+                    aria-pressed={fecha === a.fecha}
+                    onClick={() => setFecha((x) => (x === a.fecha && abierta === "novedad" ? "" : a.fecha))}
+                    className={`inline-flex min-h-7 items-center rounded-md border px-2.5 text-xs font-medium ${fecha === a.fecha ? "border-primario bg-primario text-white" : "border-border bg-card hover:bg-primario-suave"} ${anilloFoco}`}
+                  >
+                    {a.etiqueta}
+                  </button>
+                ))}
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  Otra fecha
+                  <input type="date" value={fecha} min={hoy} onChange={(e) => setFecha(e.target.value)} required={abierta === "fecha"} className={`${fieldClassSm} w-40`} />
+                </label>
+              </div>
+              <p className="m-0 text-xs text-muted-foreground">
+                {fecha
+                  ? `Queda para el ${textoFecha(fecha, hoy)}. Si no dijo día exacto («para enero»), elige el primero que lo quiere.`
+                  : "Sin fecha queda solo en «Novedades». Si dijo para cuándo, elígelo: así se le contacta cerca de esa fecha para recuperar la venta."}
+              </p>
             </fieldset>
           )}
 
