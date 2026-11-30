@@ -28,7 +28,8 @@ import { leerCuentasMeta } from "@/lib/meta-ads/leer-cuentas";
 import { claveDeProducto, type Etapa } from "@/lib/meta-ads/nombre";
 import { normalizarActId } from "@/lib/meta-ads/normalizar";
 import { hoyEnPanama, probarAccesoMeta, restarDias, sincronizarCuenta } from "@/lib/meta-ads/sincronizar";
-import { vigenteHastaDe } from "@/lib/meta-ads/sugerencias";
+import { agregarRespuesta, claveDeAprendizaje, diasDeNoAplica, diasValidos, esImportancia, importanciaDeDias, leerAprendizaje, MAX_DIAS, olvidarRespuesta, resumenAprendizaje, tipoDeClave, type Aprendido, type Importancia } from "@/lib/meta-ads/aprendizaje";
+import { DIAS_DE_DECISION, vigenteHastaDe } from "@/lib/meta-ads/sugerencias";
 import { esHostDeVideoMeta } from "@/lib/meta-ads/video-angulo";
 import type { ActividadVista } from "@/lib/meta-ads/vistas";
 import { getPaisActual } from "@/lib/pais";
@@ -206,25 +207,57 @@ export async function soltarCorreccionMeta(id: string, campos: ("producto" | "an
   return { aviso: "En la próxima lectura vuelve a tomar lo que dice el nombre." };
 }
 
-/** Aceptar, rechazar (con porqué) o posponer una sugerencia. Queda escondida hasta que vence (`DIAS_DE_DECISION`). */
-export async function decidirSugerenciaMeta(clave: string, estado: "aceptada" | "rechazada" | "pospuesta", nota?: string): Promise<Resultado> {
+/** Lo que se ha aprendido en un país (`aprendizaje.ts`), o null si no se pudo leer: en ese caso no se escribe encima. */
+async function leerRespuestas(supabase: ReturnType<typeof createServiceClient>, paisId: string): Promise<Aprendido[] | null> {
+  const { data, error } = await supabase.from("meta_ajustes").select("valor").eq("clave", claveDeAprendizaje(paisId)).maybeSingle();
+  return error ? null : leerAprendizaje(data?.valor);
+}
+
+async function guardarRespuestas(supabase: ReturnType<typeof createServiceClient>, paisId: string, respuestas: Aprendido[], u: { id: string; nombre?: string | null }) {
+  await supabase.from("meta_ajustes").upsert({ clave: claveDeAprendizaje(paisId), valor: { respuestas }, actualizado_por: u.id, actualizado_por_nombre: u.nombre ?? null, actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
+}
+
+/**
+ * Aceptar, rechazar (con porqué e importancia) o dejar para después una sugerencia. Queda escondida hasta que vence: «Dejar para después» en los días elegidos (sin elegir, lo habitual en ese tipo o 2) y «No aplica» según la importancia
+ * (alta: los días elegidos; media: 15; baja: no vuelve). Lo que la persona elige se guarda para proponerlo la próxima vez (`aprendizaje.ts`).
+ */
+export async function decidirSugerenciaMeta(clave: string, estado: "aceptada" | "rechazada" | "pospuesta", opciones: { motivo?: string; importancia?: string; dias?: number } = {}): Promise<Resultado> {
   const u = await requireModuloEscritura(MODULO);
   const k = String(clave ?? "").trim();
   if (!/^[a-z_]+:[A-Za-z0-9_.:-]{1,80}$/.test(k)) return { error: "Esa sugerencia no se reconoce." };
   if (!["aceptada", "rechazada", "pospuesta"].includes(estado)) return { error: "Decisión no válida." };
-  const texto = String(nota ?? "").trim().slice(0, 300);
-  if (estado === "rechazada" && texto.length < 3) return { error: "Cuenta por qué la rechazas (así la próxima vez no se repite sin motivo)." };
-  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
-  const hasta = vigenteHastaDe(estado, hoy);
+  const texto = estado === "rechazada" ? String(opciones?.motivo ?? "").trim().slice(0, 300) : "";
+  if (estado === "rechazada" && texto.length < 3) return { error: "Cuenta por qué no aplica (así se aprende cuándo volver a sugerirla)." };
+  const elegidos = opciones?.dias;
+  if (elegidos !== undefined && !diasValidos(elegidos)) return { error: `Elige entre 1 y ${MAX_DIAS} días.` };
+  if (estado === "rechazada" && !esImportancia(opciones?.importancia)) return { error: "Marca qué tan importante es esta sugerencia." };
   const supabase = createServiceClient();
-  const { error } = await supabase.from("meta_decisiones").upsert({ clave: k, estado, nota: texto || null, vigente_hasta: hasta, decidido_por: u.id, decidido_por_nombre: u.nombre ?? u.email ?? null, decidido_en: new Date().toISOString() }, { onConflict: "clave" });
+  const pais = await getPaisActual(supabase);
+  const respuestas = await leerRespuestas(supabase, pais.id);
+  const tipo = tipoDeClave(k);
+  const sabido = resumenAprendizaje(respuestas ?? [])[tipo];
+  let dias: number | null = DIAS_DE_DECISION.aceptada;
+  let importancia: Importancia | null = null;
+  if (estado === "pospuesta") {
+    dias = elegidos ?? sabido?.diasDespues ?? DIAS_DE_DECISION.pospuesta;
+    // Solo enseña lo que la persona eligió: un plazo puesto por el sistema no dice nada.
+    importancia = elegidos === undefined ? null : importanciaDeDias(elegidos);
+  } else if (estado === "rechazada") {
+    importancia = opciones.importancia as Importancia;
+    dias = diasDeNoAplica(importancia, elegidos ?? sabido?.diasAlta);
+  }
+  const hoy = hoyEnPanama();
+  const hasta = vigenteHastaDe(estado, hoy, dias);
+  const ahora = new Date().toISOString();
+  const { error } = await supabase.from("meta_decisiones").upsert({ clave: k, estado, nota: texto || null, vigente_hasta: hasta, decidido_por: u.id, decidido_por_nombre: u.nombre ?? u.email ?? null, decidido_en: ahora }, { onConflict: "clave" });
   if (error) return { error: sinMigracion(error.message) ? MIGRACION : error.message };
-  await registrarAuditoria({ accion: "decidir_sugerencia_meta", entidad: "meta_decisiones", entidadId: k, detalle: `${estado}${texto ? ` · ${texto}` : ""}` });
+  if (respuestas && importancia && estado !== "aceptada") await guardarRespuestas(supabase, pais.id, agregarRespuesta(respuestas, { tipo, clave: k, estado, motivo: texto || null, importancia, dias, en: ahora }), u);
+  await registrarAuditoria({ accion: "decidir_sugerencia_meta", entidad: "meta_decisiones", entidadId: k, detalle: [estado, importancia ? `importancia ${importancia}` : "", dias === null ? "no vuelve" : `vuelve en ${dias} días`, texto].filter(Boolean).join(" · ") });
   revalidatePath("/anuncios-meta", "layout");
-  return {};
+  return { aviso: dias === null ? "Anotado: no se vuelve a sugerir." : `Anotado: vuelve a salir en ${dias} ${dias === 1 ? "día" : "días"}.` };
 }
 
-/** Deshace una decisión: la sugerencia vuelve a mostrarse. */
+/** Deshace una decisión: la sugerencia vuelve a mostrarse y se olvida lo que se respondió. */
 export async function quitarDecisionMeta(clave: string): Promise<Resultado> {
   const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
   if (acceso.error !== undefined) return { error: acceso.error };
@@ -233,6 +266,9 @@ export async function quitarDecisionMeta(clave: string): Promise<Resultado> {
   const supabase = createServiceClient();
   const { error } = await supabase.from("meta_decisiones").delete().eq("clave", k);
   if (error) return { error: sinMigracion(error.message) ? MIGRACION : error.message };
+  const pais = await getPaisActual(supabase);
+  const respuestas = await leerRespuestas(supabase, pais.id);
+  if (respuestas?.some((r) => r.clave === k)) await guardarRespuestas(supabase, pais.id, olvidarRespuesta(respuestas, k), acceso.usuario);
   await registrarAuditoria({ accion: "decidir_sugerencia_meta", entidad: "meta_decisiones", entidadId: k, detalle: "volvió a mostrarse" });
   revalidatePath("/anuncios-meta", "layout");
   return {};

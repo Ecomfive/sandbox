@@ -48,6 +48,8 @@ export interface Sugerencia {
   video?: VideoEjemplo;
   /** Cuánto deja cada venta entregada con el CPA de ahora y si hay que cuidarla (27 nov 2026). Solo informa. */
   rentabilidad?: AvisoRentabilidad;
+  /** La importancia que el equipo le ha dado a este tipo de sugerencia al decidirlas (ver `aprendizaje.ts`). Solo ordena. */
+  importancia?: "alta" | "media" | "baja";
 }
 
 export interface AnuncioEnSugerencia {
@@ -434,12 +436,19 @@ export interface DecisionGuardada {
   vigenteHasta: string;
 }
 
-/** A los cuántos días vuelve una sugerencia ya decidida: «Ya lo hice» 30, «No aplica» 15 y «Dejar para después» 2 (30 nov 2026, pedido de Alcides: antes 90 y 7). */
+/**
+ * A los cuántos días vuelve una sugerencia ya decidida cuando no se elige otra cosa (30 nov 2026, pedido de Alcides): «Ya lo hice» 30, «No aplica» de importancia media 15 y «Dejar para después» 2. El plazo y la importancia se preguntan
+ * y se aprenden en `aprendizaje.ts`.
+ */
 export const DIAS_DE_DECISION = { aceptada: 30, rechazada: 15, pospuesta: 2 } as const;
 
-/** El último día (AAAA-MM-DD) en que la sugerencia queda escondida: a los `DIAS_DE_DECISION` de decidirla ya se ve otra vez. */
-export function vigenteHastaDe(estado: keyof typeof DIAS_DE_DECISION, hoy: string): string {
-  return new Date(new Date(`${hoy}T00:00:00Z`).getTime() + (DIAS_DE_DECISION[estado] - 1) * DIA).toISOString().slice(0, 10);
+/** La fecha de lo que no vuelve (un «No aplica» de importancia baja). */
+export const NUNCA = "9999-12-31";
+
+/** El último día (AAAA-MM-DD) en que la sugerencia queda escondida: a los `dias` de decidirla ya se ve otra vez; con null no vuelve. */
+export function vigenteHastaDe(estado: keyof typeof DIAS_DE_DECISION, hoy: string, dias: number | null = DIAS_DE_DECISION[estado]): string {
+  if (dias === null) return NUNCA;
+  return new Date(new Date(`${hoy}T00:00:00Z`).getTime() + (dias - 1) * DIA).toISOString().slice(0, 10);
 }
 
 /** Las que todavía no tienen una decisión vigente. */

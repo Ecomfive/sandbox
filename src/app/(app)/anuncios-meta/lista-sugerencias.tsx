@@ -7,6 +7,7 @@ import { PRIORIDADES, UMBRALES, type Prioridad, type Sugerencia } from "@/lib/me
 import { ChevronRightIcon } from "@/lib/nav-icons";
 import { GuiaEnLinea } from "./aviso-tope";
 import { BotonesDecidir } from "./decidir";
+import { NOMBRE_IMPORTANCIA } from "@/lib/meta-ads/aprendizaje";
 import { CifrasEnLinea } from "./piezas";
 import { VideoDeEjemplo } from "./ver-video-ejemplo";
 import { AvisoRentable } from "./aviso-rentable";
@@ -74,6 +75,7 @@ function Tarjeta({ s }: { s: Sugerencia }) {
             ) : (
               s.titulo
             )}
+            {s.importancia && <span className="ml-2 inline-block rounded-full bg-muted px-2 py-0.5 align-middle text-xs font-normal text-muted-foreground">Importancia {NOMBRE_IMPORTANCIA[s.importancia].toLowerCase()} para el equipo</span>}
           </p>
           {s.cifras && s.cifras.length > 0 && (
             <div className="mt-1.5">
