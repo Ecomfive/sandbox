@@ -1,0 +1,158 @@
+// La prueba de «Por atender» (30 nov 2026, pedido de Jhokser): ¿alguna función de LECTURA del conector de iComfly deja saber qué chats piden un asesor o tienen el bot apagado, sin esperar a que iComfly cambie su conector?
+// De cada respuesta se anota lo mínimo para decidirlo: nombres de campos, códigos cortos (intención, acción, estado), las etiquetas de chat que hablan de asesor y los mensajes estándar de la tienda que se repiten.
+// Nunca nombres, teléfonos ni lo que escribe un cliente. Lógica pura, con prueba; lo que toca la red está en `icomfly.ts`.
+
+type Obj = Record<string, unknown>;
+const esObjeto = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Lo que habla de pasar un chat a una persona. */
+export const DE_ASESOR = /requer|human|asesor|traspas|handoff|handover|escala/i;
+/** Funciones del conector que podrían servir y todavía no se han mirado (solo se anota su nombre). */
+const NOMBRE_QUE_INTERESA = /humano|human|handoff|requer|traspas|etiqueta|log|reparto|desactiv|disabled|notific|alerta|aviso|webhook|atencion|pendient/i;
+export const nombresQueInteresan = (nombres: readonly string[]) => nombres.filter((n) => NOMBRE_QUE_INTERESA.test(n)).slice(0, 80);
+
+/** Sin números largos, correos ni enlaces. */
+export const sinDatos = (t: string) =>
+  t
+    .replace(/https?:\/\/\S+/gi, "(enlace)")
+    .replace(/\S+@\S+\.\S+/g, "(correo)")
+    .replace(/\+?\d[\d\s().+-]{2,}\d/g, "#")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Qué valor se le da a un parámetro, según cómo se llame. */
+export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion";
+export type Valores = Partial<Record<Dato, string | number>>;
+
+function datoDe(nombre: string, tipo: string): Dato | null {
+  const n = nombre.toLowerCase();
+  if (/^(limite|limit|top|cantidad|max|n)$/.test(n)) return "limite";
+  if (/^(dias|days|ultimos_dias|rango_dias)$/.test(n)) return "dias";
+  if (/conversa|conversation|chat_id/.test(n)) return "conversacion";
+  if (/etiqueta|label|tag/.test(n)) return /(^|_)id$/.test(n) || tipo === "integer" || tipo === "number" ? "etiquetaId" : "etiqueta";
+  if (/^(texto|query|busqueda|buscar|q|palabra|frase|termino|search|keyword)$/.test(n)) return "texto";
+  return null;
+}
+
+/**
+ * Los argumentos para llamar una función según su esquema: lo obligatorio siempre y, de lo opcional, solo lo que se pida en `fijar`. null si falta algo obligatorio que no se sabe llenar (entonces no se llama).
+ */
+export function argumentosPara(esquema: unknown, valores: Valores, fijar: readonly Dato[]): Record<string, string | number> | null {
+  const e = (esObjeto(esquema) ? esquema : {}) as { properties?: unknown; required?: unknown };
+  const propiedades = esObjeto(e.properties) ? e.properties : {};
+  const obligatorios = new Set(Array.isArray(e.required) ? e.required.map(String) : []);
+  const args: Record<string, string | number> = {};
+  for (const [nombre, def] of Object.entries(propiedades)) {
+    const tipo = String((esObjeto(def) ? def.type : "") ?? "");
+    const dato = datoDe(nombre, tipo);
+    const valor = dato ? valores[dato] : undefined;
+    if (valor !== undefined && (obligatorios.has(nombre) || fijar.includes(dato!))) args[nombre] = tipo === "string" ? String(valor) : valor;
+    else if (obligatorios.has(nombre)) return null;
+  }
+  return args;
+}
+
+/** Los parámetros de una función; los obligatorios llevan «*». */
+export function parametrosConObligatorios(esquema: unknown): string[] {
+  const e = (esObjeto(esquema) ? esquema : {}) as { properties?: unknown; required?: unknown };
+  if (!esObjeto(e.properties)) return [];
+  const obligatorios = new Set(Array.isArray(e.required) ? e.required.map(String) : []);
+  return Object.keys(e.properties).map((k) => `${k.slice(0, 40)}${obligatorios.has(k) ? "*" : ""}`);
+}
+
+export interface Etiqueta {
+  id: number | null;
+  nombre: string;
+  chats: number | null;
+}
+
+/** La primera lista de la respuesta (la que sea la respuesta misma o la primera que aparezca dentro). */
+export function primeraLista(datos: unknown, fondo = 0): unknown[] | null {
+  if (Array.isArray(datos)) return datos;
+  if (!esObjeto(datos) || fondo > 3) return null;
+  for (const v of Object.values(datos)) {
+    const l = primeraLista(v, fondo + 1);
+    if (l) return l;
+  }
+  return null;
+}
+
+/** Cuántas etiquetas de chat hay y cuáles hablan de pasar a un asesor, con cuántas conversaciones tiene cada una. */
+export function etiquetasDeAsesor(datos: unknown): { total: number; deAsesor: Etiqueta[] } {
+  const lista = (primeraLista(datos) ?? []).filter(esObjeto);
+  const deAsesor = lista.flatMap((x): Etiqueta[] => {
+    const nombre = String(x.nombre ?? x.name ?? x.etiqueta ?? x.label ?? "").trim();
+    if (!DE_ASESOR.test(nombre)) return [];
+    const cuenta = Object.entries(x).find(([k, v]) => typeof v === "number" && /convers|chats|total|count|cantidad/i.test(k))?.[1];
+    return [{ id: Number.isInteger(Number(x.id)) && Number(x.id) > 0 ? Number(x.id) : null, nombre: sinDatos(nombre).slice(0, 60), chats: typeof cuenta === "number" ? cuenta : null }];
+  });
+  return { total: lista.length, deAsesor: deAsesor.slice(0, 10) };
+}
+
+const CAMPO_DE_CODIGO = /intent|accion|action|^type$|_type$|tipo|event|status|estado|reason|motivo|source|origen|agent|modo|mode/i;
+const CAMPO_PERSONAL = /name|nombre|phone|telefono|content|contenido|message$|mensaje$|text|texto|query|prompt|response|respuesta/i;
+/** «intent_name» o «action_name» son códigos, no el nombre de una persona. */
+const NOMBRE_DE_CODIGO = /^(intent|action|event)_?name$/i;
+/** Un código: sin espacios, corto y sin números largos. */
+const esCodigo = (v: string) => /^[\p{L}\p{N}_.:/-]{1,40}$/u.test(v) && !/\d{5,}/.test(v);
+
+/** Los códigos distintos de los campos de intención, acción, estado o motivo, con cuántas veces sale cada uno. */
+export function codigosDe(datos: unknown, maximo = 50): string[] {
+  const cuentas = new Map<string, number>();
+  const ver = (v: unknown, clave: string, dentroDeCodigo: boolean, fondo: number) => {
+    if (fondo > 6) return;
+    if (Array.isArray(v)) return v.slice(0, 300).forEach((x) => ver(x, clave, dentroDeCodigo, fondo + 1));
+    if (esObjeto(v)) {
+      for (const [k, x] of Object.entries(v)) if (!/\d{5,}|@/.test(k)) ver(x, k, CAMPO_DE_CODIGO.test(k) && (NOMBRE_DE_CODIGO.test(k) || !CAMPO_PERSONAL.test(k)), fondo + 1);
+      return;
+    }
+    if (dentroDeCodigo && typeof v === "string" && esCodigo(v)) cuentas.set(`${clave}=${v}`, (cuentas.get(`${clave}=${v}`) ?? 0) + 1);
+  };
+  ver(datos, "", false, 0);
+  return [...cuentas]
+    .sort((a, b) => Number(DE_ASESOR.test(b[0])) - Number(DE_ASESOR.test(a[0])) || b[1] - a[1])
+    .slice(0, maximo)
+    .map(([c, n]) => `${c}×${n}`);
+}
+
+/** Cuántos elementos trae una respuesta y de qué fecha a qué fecha. */
+export function resumenDeLista(datos: unknown): string {
+  const lista = primeraLista(datos);
+  if (!lista) return "sin lista";
+  const fechas: string[] = [];
+  for (const x of lista.slice(0, 500)) {
+    if (!esObjeto(x)) continue;
+    for (const [k, v] of Object.entries(x)) {
+      if (/created|creado|fecha|date|_at$/i.test(k) && typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) fechas.push(v.slice(0, 10));
+    }
+  }
+  fechas.sort();
+  return `${lista.length} elementos${fechas.length ? ` (${fechas[0]} a ${fechas[fechas.length - 1]})` : ""}`;
+}
+
+/**
+ * Los mensajes que mandó la tienda y se repiten igual en al menos 3 conversaciones distintas (así se reconoce el aviso estándar de traspaso a un asesor). Lo que escribe un cliente no se mira.
+ */
+export function mensajesRepetidos(datos: unknown, maximo = 5): string[] {
+  const porTexto = new Map<string, Set<string>>();
+  const ver = (v: unknown, conversacion: string | null, fondo: number) => {
+    if (fondo > 6) return;
+    if (Array.isArray(v)) return v.slice(0, 400).forEach((x) => ver(x, conversacion, fondo + 1));
+    if (!esObjeto(v)) return;
+    const suya = v.conversation_id ?? v.conversacion_id ?? v.chat_id;
+    const c = suya === undefined || suya === null ? conversacion : String(suya);
+    const contenido = v.content ?? v.contenido ?? v.mensaje ?? v.text ?? v.body;
+    const deLaTienda = v.direction === "outbound" || (v.direction === undefined && /bot|assistant|agent|system|store|tienda|^ai$/i.test(String(v.sender_type ?? v.remitente ?? "")));
+    if (deLaTienda && c && typeof contenido === "string") {
+      const t = sinDatos(contenido).slice(0, 200);
+      if (t) porTexto.set(t, (porTexto.get(t) ?? new Set()).add(c));
+    }
+    for (const x of Object.values(v)) if (typeof x === "object") ver(x, c, fondo + 1);
+  };
+  ver(datos, null, 0);
+  return [...porTexto]
+    .filter(([, chats]) => chats.size >= 3)
+    .sort((a, b) => b[1].size - a[1].size)
+    .slice(0, maximo)
+    .map(([t, chats]) => `${chats.size} chats: «${t}»`);
+}

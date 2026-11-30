@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { argumentosPara, codigosDe, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos } from "./prueba-conector";
+
+const esquema = { properties: { etiqueta: { type: "string" }, limite: { type: "integer" }, pais: { type: "string" } }, required: ["etiqueta"] };
+
+test("los argumentos salen del esquema; sin lo obligatorio no se llama", () => {
+  assert.deepEqual(argumentosPara(esquema, { etiqueta: "REQUERIMIENTO HUMANO", limite: 50 }, ["limite"]), { etiqueta: "REQUERIMIENTO HUMANO", limite: 50 });
+  assert.deepEqual(argumentosPara(esquema, { etiqueta: "x", limite: 50 }, []), { etiqueta: "x" });
+  assert.equal(argumentosPara(esquema, { limite: 50 }, ["limite"]), null);
+  assert.deepEqual(argumentosPara({ properties: { etiqueta_id: { type: "integer" }, conversation_id: { type: "integer" } } }, { etiquetaId: 7, conversacion: 4 }, ["etiquetaId"]), { etiqueta_id: 7 });
+  assert.deepEqual(argumentosPara(null, {}, []), {});
+  assert.deepEqual(parametrosConObligatorios(esquema), ["etiqueta*", "limite", "pais"]);
+});
+
+test("de las etiquetas solo se anotan las que hablan de un asesor", () => {
+  const r = etiquetasDeAsesor({ etiquetas: [{ id: 3, nombre: "REQUERIMIENTO HUMANO", conversaciones: 7 }, { id: 4, nombre: "Cliente Inventado", conversaciones: 1 }] });
+  assert.deepEqual(r, { total: 2, deAsesor: [{ id: 3, nombre: "REQUERIMIENTO HUMANO", chats: 7 }] });
+  assert.deepEqual(etiquetasDeAsesor(null), { total: 0, deAsesor: [] });
+});
+
+const logs = {
+  logs: [
+    { conversation_id: 1, intent: "precio", action_type: "reply", message: "Hola", customer_name: "Cliente Inventado", created_at: "2026-11-29T10:00:00Z", metadata: { reason: "handoff_requested" } },
+    { conversation_id: 2, intent: "Quiero hablar con alguien", action_type: "reply", phone_number: "50760000000", created_at: "2026-11-30T10:00:00Z", estado: "50760000000" },
+  ],
+};
+
+test("solo códigos cortos de intención, acción, estado o motivo", () => {
+  const c = codigosDe(logs);
+  assert.equal(c[0], "reason=handoff_requested×1", "lo que habla de un asesor va primero");
+  assert.ok(c.includes("action_type=reply×2") && c.includes("intent=precio×1"));
+  for (const secreto of ["Inventado", "50760000000", "Quiero", "Hola"]) assert.ok(!c.join(" ").includes(secreto), secreto);
+  assert.equal(resumenDeLista(logs), "2 elementos (2026-11-29 a 2026-11-30)");
+  assert.equal(resumenDeLista({ ok: true }), "sin lista");
+});
+
+test("solo los mensajes de la tienda que se repiten en tres chats o más, sin números", () => {
+  const aviso = "Te paso con un asesor. Pedido 123456";
+  const chat = (id: number, extra: object = {}) => ({ conversation_id: id, contexto: [{ direction: "inbound", content: "quiero un asesor" }, { direction: "outbound", content: aviso, ...extra }] });
+  const r = mensajesRepetidos({ resultados: [chat(1), chat(2), chat(3), { conversation_id: 4, direction: "outbound", content: "Hola Cliente Inventado" }] });
+  assert.deepEqual(r, ["3 chats: «Te paso con un asesor. Pedido #»"]);
+  assert.deepEqual(mensajesRepetidos({ resultados: [chat(1), chat(1), chat(1)] }), []);
+});
+
+test("nombres de funciones y limpieza", () => {
+  assert.deepEqual(nombresQueInteresan(["ver_pedido", "get_bot_logs", "configurar_aviso_traspaso_humano"]), ["get_bot_logs", "configurar_aviso_traspaso_humano"]);
+  assert.equal(sinDatos("llama al +507 6000-0000 o a ana@correo.com en https://x.test/a?b=1"), "llama al # o a (correo) en (enlace)");
+});

@@ -1,4 +1,4 @@
-// Qué entrega el conector de iComfly (30 nov 2026, para la vista «Por atender» de Confirmación): los NOMBRES y tipos de los campos de una respuesta y los parámetros de sus funciones, nunca los valores (son conversaciones de clientes).
+// Qué entrega el conector de iComfly (30 nov 2026, para la vista «Por atender» de Confirmación): los NOMBRES y tipos de los campos de una respuesta y los parámetros de sus funciones, nunca los valores (son conversaciones de clientes). La prueba que lo usa está en `prueba-conector.ts`.
 // Lógica pura, con prueba.
 
 const MAX_CAMPOS = 80;
@@ -40,15 +40,6 @@ export function formaDe(datos: unknown): string[] {
   ver(datos, "", 0);
   return [...campos].slice(0, MAX_CAMPOS).map(([ruta, c]) => `${ruta || "(respuesta)"}:${[...c.tipos].join("|")}${c.booleanos ? `(${c.verdaderos}/${c.booleanos})` : c.veces > 1 ? `×${c.veces}` : ""}`);
 }
-
-/** Los nombres de los parámetros que admite una función del conector. */
-export function parametrosDe(esquema: unknown): string[] {
-  const p = (esquema as { properties?: unknown } | null | undefined)?.properties;
-  return p && typeof p === "object" ? Object.keys(p).map(nombreSeguro) : [];
-}
-
-/** Las funciones cuyos parámetros hacen falta para armar «Por atender» (y para pausar los flujos, que hoy no se reconoce). */
-export const FUNCIONES_A_MIRAR = ["listar_conversaciones_recientes", "mensajes_sin_responder", "ver_conversacion_whatsapp", "listar_etiquetas_chat", "pausar_bot_conversacion", "apagar_flujos_chat", "ver_flujos_chat"];
 
 /** La primera conversación de una respuesta, para pedir su detalle: su id (null si no se ve). */
 export function primeraConversacion(datos: unknown): number | null {
