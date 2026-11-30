@@ -12,6 +12,7 @@ import { SeccionPlegable } from "./plegable";
 import { VideoDeEjemplo } from "./ver-video-ejemplo";
 import { AvisoRentable } from "./aviso-rentable";
 import type { VideoEjemplo } from "@/lib/meta-ads/video-ejemplo";
+import { DIAS_COMPARADOS, DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)} %`);
 const cambio = (rec: number | null, prev: number | null) => (rec === null || prev === null || prev === 0 ? null : rec / prev - 1);
@@ -122,7 +123,7 @@ function Producto({ s }: { s: SenalesCreativas }) {
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-sm font-medium leading-snug">{s.producto}</span>
-              <span className="text-xs tabular-nums text-muted-foreground">{dolaresEnteros(s.gasto14)} en 14 días</span>
+              <span className="text-xs tabular-nums text-muted-foreground">{dolaresEnteros(s.gasto14)} en {DIAS_COMPARADOS} días</span>
             </span>
             <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
               {visibles.map((f) => (
@@ -163,7 +164,7 @@ function Producto({ s }: { s: SenalesCreativas }) {
           </ul>
           {s.causas.length > 0 && s.videos.length > 0 && (
             <div className="flex flex-col gap-1">
-              <h4 className="m-0 text-xs font-semibold text-muted-foreground">Los videos que más gastan (últimos 14 días, frente a la semana anterior)</h4>
+              <h4 className="m-0 text-xs font-semibold text-muted-foreground">Los videos que más gastan (últimos {DIAS_COMPARADOS} días: {DIAS_RECIENTES} recientes frente a {DIAS_RECIENTES} anteriores)</h4>
               <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
                 {s.videos.map((v) => (
                   <FilaVideo key={v.id} v={v} />

@@ -9,6 +9,7 @@
 // Lógica pura, con prueba.
 
 import type { CostoDeVenta, CostosOperacion } from "./costos-operacion";
+import { DIAS_RECIENTES } from "./ventana";
 
 export type FuenteCosto = "compras_pais" | "compras_todos" | "matriz";
 
@@ -180,8 +181,8 @@ export interface AvisoRentabilidad {
 const usd = (n: number) => `$${Math.abs(n).toFixed(2)}`;
 const pct = (n: number) => `${Math.round(n * 100)} %`;
 
-/** El aviso de rentabilidad de algo con ese CPA de Meta (`periodo`: «7 días», «14 días»…). */
-export function avisoRentabilidad(cpaMeta: number, tope: number, l: LimiteProducto, periodo = "7 días"): AvisoRentabilidad {
+/** El aviso de rentabilidad de algo con ese CPA de Meta (`periodo`: «8 días», «16 días»…). */
+export function avisoRentabilidad(cpaMeta: number, tope: number, l: LimiteProducto, periodo = `${DIAS_RECIENTES} días`): AvisoRentabilidad {
   const estado = estadoRentable(cpaMeta, tope, l);
   const deja = dejaCon(l, cpaMeta);
   const base = `venta ${usd(l.venta)} · producto ${usd(l.producto)}${l.fuente === "matriz" ? " (Matriz)" : ""} · envía ${pct(l.envio)} · entrega ${pct(l.entrega)}`;

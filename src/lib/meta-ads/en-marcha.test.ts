@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { calcularEnMarcha, enLaVista, estadoDeHallazgo, estadoDeTendencia, hallazgosEnVista, productoEnMarcha, soloEnMarcha } from "./en-marcha";
 import type { AnalisisHistorico } from "./historico";
 
-const campana = (nombre: string, producto: string | null, activa: boolean, gasto7: number, creadaEn: string | null = null) => ({ nombre, producto, activa, gasto7, creadaEn });
+const campana = (nombre: string, producto: string | null, activa: boolean, gastoReciente: number, creadaEn: string | null = null) => ({ nombre, producto, activa, gastoReciente, creadaEn });
 
-test("en marcha: activa y con gasto en 7 días, o recién montada; una apagada o sin gasto no cuenta", () => {
+test("en marcha: activa y con gasto en 8 días, o recién montada; una apagada o sin gasto no cuenta", () => {
   const e = calcularEnMarcha(
     [campana("A", "NAD Selerb", true, 80), campana("B", "EO Dispositivo", false, 90), campana("C", "Crema Nida", true, 0, "2026-09-01T00:00:00Z"), campana("D", "Corrector", true, 0, "2026-11-24T10:00:00Z")],
     "2026-11-25",

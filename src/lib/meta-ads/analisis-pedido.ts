@@ -6,6 +6,7 @@
 import { nombreDeAngulo } from "./angulo-detalle";
 import type { Familia, Hallazgo } from "./historico";
 import { cpa, cpm, ctr, cvr, efectividad, hookRate, resultado as resultadoDe, sinResultados, sumar, type Resultados } from "./metricas";
+import { DIAS_RECIENTES } from "./ventana";
 
 export const DIMENSIONES = ["producto", "campana", "video", "angulo", "gancho", "formato", "cta", "estructura", "puja", "etapa", "familia", "dia", "semana", "mes"] as const;
 export type Dimension = (typeof DIMENSIONES)[number];
@@ -309,7 +310,7 @@ export function claveDeTema(spec: Pick<AnalisisSpec, "agrupar" | "orden" | "filt
 
 // ───────────────────────── Vigilancias ─────────────────────────
 
-export const VENTANAS_VIGILANCIA = [7, 14, 30] as const;
+export const VENTANAS_VIGILANCIA = [DIAS_RECIENTES, 14, 30] as const;
 const DIMENSIONES_VIGILANCIA = ["total", "producto", "campana", "angulo", "gancho", "formato", "cta", "estructura", "puja", "etapa", "familia"] as const;
 export type DimensionVigilancia = (typeof DIMENSIONES_VIGILANCIA)[number];
 
@@ -331,7 +332,9 @@ export function validarVigilancia(crudo: unknown): VigilanciaSpec | null {
   const o = crudo as Record<string, unknown>;
   const metrica = uno(o.metrica, METRICAS, "cpa");
   const agrupar = uno(o.agrupar, DIMENSIONES_VIGILANCIA, "total");
-  const ventana = Number(o.ventana_dias ?? o.ventanaDias);
+  // Una vigilancia pedida a 7 días (como antes) pasa a mirar lo reciente de ahora.
+  const pedida = Number(o.ventana_dias ?? o.ventanaDias);
+  const ventana = pedida === 7 ? DIAS_RECIENTES : pedida;
   return {
     titulo: texto(o.titulo, 90) ?? `${NOMBRE_METRICA[metrica]} ${agrupar === "total" ? "de todo" : `por ${agrupar}`}`,
     agrupar,

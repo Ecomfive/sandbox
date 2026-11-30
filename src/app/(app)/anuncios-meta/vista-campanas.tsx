@@ -10,6 +10,7 @@ import { HallazgosDeSeccion } from "./hallazgos-tarjetas";
 import { QueGeneraMasVentas } from "./historial-seccion";
 import { ResumenCampanas } from "./resumen-campanas";
 import { SelectorActividad } from "./selector-actividad";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const estadoDe = (c: CampanaVista) => (c.enMarcha ? "activo" : "apagado");
 
@@ -29,7 +30,7 @@ export function VistaCampanas({ campanas, anuncios, cuentas, productos, historia
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <SelectorActividad etiqueta="Qué campañas ver" vista={vista} alCambiar={setVista} cuentas={cuantas} textos={{ activos: "En marcha", apagados: "Apagadas o sin gasto", todos: "Todas" }} />
         <p className="m-0 min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
-          {vista === "activos" ? "Encendidas en Meta que gastaron en los últimos 7 días. Primero las que piden atención." : "Salen las del periodo elegido arriba: para ver las de hace tiempo, elige 6 meses o 1 año."}
+          {vista === "activos" ? `Encendidas en Meta que gastaron en los últimos ${DIAS_RECIENTES} días. Primero las que piden atención.` : "Salen las del periodo elegido arriba: para ver las de hace tiempo, elige 6 meses o 1 año."}
         </p>
       </div>
       <ResumenCampanas campanas={visibles} />

@@ -11,7 +11,7 @@ import { PERIODOS, type CuentaVista, type Periodo } from "@/lib/meta-ads/datos";
 import { leerAhoraMeta } from "./actions";
 
 /**
- * Arriba de cada pestaña de Anuncios Meta: el periodo (Hoy, 7 o 30 días), la cuenta publicitaria (o todas las del país) y «Leer ahora». El periodo y la cuenta viajan en la dirección
+ * Arriba de cada pestaña de Anuncios Meta: el periodo (Hoy, 8 o 30 días), la cuenta publicitaria (o todas las del país) y «Leer ahora». El periodo y la cuenta viajan en la dirección
  * (`?periodo=` y `?cuenta=`), así que se pueden copiar y mandar.
  */
 export function BarraMeta({ periodo, cuentas, cuentaId, escribe, hayToken, desde, hasta, sinPeriodo = false }: { periodo: Periodo; cuentas: CuentaVista[]; cuentaId: string | null; escribe: boolean; hayToken: boolean; desde: string; hasta: string; sinPeriodo?: boolean }) {
@@ -51,7 +51,7 @@ export function BarraMeta({ periodo, cuentas, cuentaId, escribe, hayToken, desde
             {PERIODOS.map((p) => (
               <Link
                 key={p.valor}
-                href={con("periodo", p.valor === "7" ? null : p.valor)}
+                href={con("periodo", p.valor === "8" ? null : p.valor)}
                 aria-current={p.valor === periodo ? "true" : undefined}
                 scroll={false}
                 className={`px-3 py-1.5 text-xs font-medium transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground ${p.valor === periodo ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted"}`}

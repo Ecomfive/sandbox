@@ -13,6 +13,7 @@ import { analizarHistorico, sinVentanas, type AnalisisHistorico, type CampanaHis
 import { CPA_TOPE_PREDETERMINADO, sinResultados, sumar, type Resultados } from "./metricas";
 import { claveDeProducto } from "./nombre";
 import { economiaDeProductos, type LineaVenta } from "./rentabilidad-datos";
+import { DIAS_RECIENTES } from "./ventana";
 
 /** Cuántos días hacia atrás se miran los pedidos para la tasa de entrega: lo de hace más de medio año ya no dice cómo está hoy el producto. */
 export const DIAS_DE_ENTREGA = 180;
@@ -167,7 +168,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
     const g = t ? guiaDeTope(t) : null;
     return g ? { guia: g } : {};
   };
-  const f = { mesDesde: restar(hoy, 29), mesPrevDesde: restar(hoy, 59), semDesde: restar(hoy, 6), semPrevDesde: restar(hoy, 27) };
+  const f = { mesDesde: restar(hoy, 29), mesPrevDesde: restar(hoy, 59), semDesde: restar(hoy, DIAS_RECIENTES - 1), semPrevDesde: restar(hoy, DIAS_RECIENTES * 4 - 1) };
 
   const anuncioDe = new Map(anun.map((a) => [a.id as string, a]));
   const analisisDe = new Map(analisis.map((h) => [h.video_id as string, h]));

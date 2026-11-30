@@ -15,13 +15,13 @@ export interface CampanaVista {
   estado: string;
   activa: boolean;
   etapa: Etapa | null;
-  /** Encendida y gastando en los últimos 7 días (o recién montada). */
+  /** Encendida y gastando en los últimos 8 días (o recién montada). */
   enMarcha?: boolean;
   /** Lo más urgente de «Para decidir hoy» sobre esta campaña. */
   pendiente?: Pendiente | null;
   /** Por qué tiene esa etapa (lo que dice el nombre, el producto en Producto o lo corregido a mano). */
   etapaMotivo: string | null;
-  /** Veces que, en promedio, una persona vio la campaña en los últimos 7 días (null si Meta todavía no se lo dijo al sistema). */
+  /** Veces que, en promedio, una persona vio la campaña en los últimos 8 días (null si Meta todavía no se lo dijo al sistema). */
   frecuencia: number | null;
   estructura: Estructura | null;
   puja: Puja | null;
@@ -68,7 +68,7 @@ export interface ProductoVista {
   r: Resultados;
   campanas: number;
   activas: number;
-  /** Tiene una campaña activa que gastó en los últimos 7 días. */
+  /** Tiene una campaña activa que gastó en los últimos 8 días. */
   enMarcha: boolean;
   /** Lo más urgente entre sus campañas. */
   pendiente?: Pendiente | null;
@@ -104,7 +104,7 @@ export interface AnuncioVista {
   /** Qué toca hacer con este anuncio según la escalera del documento «Métrica» (solo anuncios activos de campañas activas) y por qué. */
   decision: Decision | null;
   decisionMotivo: string | null;
-  /** Veces que, en promedio, una persona vio el anuncio en los últimos 7 días. */
+  /** Veces que, en promedio, una persona vio el anuncio en los últimos 8 días. */
   frecuencia: number | null;
   r: Resultados;
 }

@@ -73,20 +73,20 @@ test("que el CPA suba de $5 a $7 no pide tocar la campaña: queda en observació
   const dentro = analizarHistorico({ campanas: [campana("a", 10, subio)], videos: [], productos: [], desde: null, hasta: null }).hallazgos.filter((h) => h.id.startsWith("tendencia:Campaña:"));
   assert.equal(dentro.length, 1, "una sola tarjeta por la semana y el mes");
   assert.equal(dentro[0].tono, "info");
-  assert.match(dentro[0].titulo, /el CPA subió en la última semana, dentro del tope \(\$5\.00 → \$7\.00, tope \$10\.00\)/);
+  assert.match(dentro[0].titulo, /el CPA subió en los últimos 8 días, dentro del tope \(\$5\.00 → \$7\.00, tope \$10\.00\)/);
   assert.match(dentro[0].detalle, /también empeoró \(\$5\.00 → \$7\.00\)/);
   assert.match(dentro[0].accion!, /^No la toques/);
   // El mismo cambio con un tope ajustado de $6 sí pide atención.
   const sobre = analizarHistorico({ campanas: [campana("a", 6, subio)], videos: [], productos: [], desde: null, hasta: null }).hallazgos.find((h) => h.id === "tendencia:Campaña:Campaña a:semana")!;
   assert.deepEqual([sobre.tono, sobre.zona, sobre.impacto], ["alerta", "sobre", 50]);
-  assert.match(sobre.titulo, /empeoró en la última semana y pasa del tope/);
+  assert.match(sobre.titulo, /empeoró en los últimos 8 días y pasa del tope/);
   // Lo decidido «en observación» no tapa el aviso cuando después pasa del tope.
   assert.notEqual(claveDeDecision({ id: sobre.id, tono: "info" }), claveDeDecision(sobre));
 });
 
 test("cerca del tope solo se piden videos si ya no baja sola", () => {
   const c = { id: "n", cuentaId: "x", nombre: "N", activa: true, estado: "ACTIVE", etapa: "venta", tope: 10, topeDefinido: false, r: r({ gasto: 190, compras: 20 }), creadaEn: null, producto: "P" } as unknown as CampanaVista;
-  const anuncio = { id: "n-V2", campanaId: "n", nombre: "V2", numero: "V2", activo: true, angulo: null, r: r({ gasto: 70, compras: 10 }), r7: r({ gasto: 70, compras: 10 }), ultimos2: sinResultados(), ultimoDia: sinResultados() };
+  const anuncio = { id: "n-V2", campanaId: "n", nombre: "V2", numero: "V2", activo: true, angulo: null, r: r({ gasto: 70, compras: 10 }), rReciente: r({ gasto: 70, compras: 10 }), ultimos2: sinResultados(), ultimoDia: sinResultados() };
   const con = (compras: number) => sugerir({ hoy: "2026-11-25", videos: [], campanas: [c], anuncios: [anuncio], serie: new Map([["n", [{ fecha: "2026-11-24", r: r({ gasto: 60, compras }) }]]]) }).map((x) => x.tipo);
   assert.deepEqual(con(8), ["en_recuperacion"]);
   assert.deepEqual(con(6), ["sumar_videos"]);

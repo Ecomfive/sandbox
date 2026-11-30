@@ -13,7 +13,7 @@ const EJEMPLOS = [
   "¿Qué empeoró este mes frente al pasado y por qué?",
   "¿Qué productos venden bien pero entregan mal?",
   "¿Qué ángulos funcionan mejor en suplementos?",
-  "Compara esta semana con la pasada, producto por producto",
+  "Compara los últimos 8 días con los 8 anteriores, producto por producto",
   "Avísame si el CPA de un producto sube más de 20 %, prioridad alta",
 ];
 

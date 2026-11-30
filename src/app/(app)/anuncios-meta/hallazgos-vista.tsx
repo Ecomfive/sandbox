@@ -22,6 +22,7 @@ import { ActualizarAnalisis } from "./actualizar-analisis";
 import type { SenalesCreativas } from "@/lib/meta-ads/senales-creativas";
 import type { ResultadoVigilancia } from "@/lib/meta-ads/analisis-pedido";
 import { Cuales } from "./cuales";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)} %`);
 const colorDeTasa = (t: number | null) => (t === null ? "var(--muted-foreground)" : t >= 0.7 ? "var(--success)" : t >= 0.55 ? "var(--warning)" : "var(--destructive)");
@@ -397,7 +398,7 @@ function SeccionTendencias({ filas, hallazgos }: { filas: FilaTendencia[]; halla
         <div role="group" aria-label="Comparar" className="flex overflow-hidden rounded-md border border-border-control">
           {(["mes", "semana"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={ventana === v} onClick={() => setVentana(v)} className={`min-h-8 px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground ${ventana === v ? "bg-foreground text-background" : "bg-card text-foreground hover:bg-muted"}`}>
-              {v === "mes" ? "Último mes" : "Última semana"}
+              {v === "mes" ? "Último mes" : `Últimos ${DIAS_RECIENTES} días`}
             </button>
           ))}
         </div>
@@ -405,7 +406,7 @@ function SeccionTendencias({ filas, hallazgos }: { filas: FilaTendencia[]; halla
     >
       <div className="flex flex-col gap-3">
         <p className="m-0 text-xs text-muted-foreground">
-          {ventana === "mes" ? "Último mes contra el anterior" : "Última semana contra las tres anteriores"} · desde {dolares(ventana === "mes" ? UMBRALES_HISTORICO.gastoMes : UMBRALES_HISTORICO.gastoSemana)} gastados en cada periodo.
+          {ventana === "mes" ? "Último mes contra el anterior" : `Últimos ${DIAS_RECIENTES} días contra los ${DIAS_RECIENTES * 3} anteriores`} · desde {dolares(ventana === "mes" ? UMBRALES_HISTORICO.gastoMes : UMBRALES_HISTORICO.gastoSemana)} gastados en cada periodo.
         </p>
         <div className="grid gap-5 lg:grid-cols-2">
           <ColumnaTendencias titulo="Empeoran" filas={empeoran} tono="baja" cuales={cuales} />

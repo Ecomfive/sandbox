@@ -12,6 +12,7 @@ import { ListaVideos } from "./lista-videos";
 import { ResumenVideos } from "./resumen-videos";
 import { SelectorActividad } from "./selector-actividad";
 import { SenalesCreativasVista } from "./senales-vista";
+import { DIAS_RECIENTES } from "@/lib/meta-ads/ventana";
 
 const estadoDe = (v: VideoVista) => (v.enMarcha ? "activo" : "apagado");
 
@@ -29,7 +30,7 @@ export function VistaVideos({ videos, senales, historial, enMarcha, escribe, iaC
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <SelectorActividad etiqueta="Qué videos ver" vista={vista} alCambiar={setVista} cuentas={cuantos} textos={{ activos: "En marcha", apagados: "Apagados", todos: "Todos" }} />
         <p className="m-0 min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
-          {vista === "activos" ? "En anuncios activos de campañas que gastaron en los últimos 7 días. Primero los que piden atención." : "Salen los que gastaron en el periodo elegido arriba."}
+          {vista === "activos" ? `En anuncios activos de campañas que gastaron en los últimos ${DIAS_RECIENTES} días. Primero los que piden atención.` : "Salen los que gastaron en el periodo elegido arriba."}
         </p>
       </div>
       <ResumenVideos videos={visibles} escribe={escribe} iaConectada={iaConectada} />

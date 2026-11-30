@@ -1,5 +1,5 @@
 // Anuncios Meta › lo que está en marcha (25 nov 2026, pedido de Alcides: «mostrar información de un producto que no está activo es innecesario: enfócate en los que tienen campañas activas y deja ver el historial de los antiguos
-// sin darle tanta importancia»). «En marcha» = al menos una campaña activa en Meta que gastó en los últimos 7 días (o montada hace muy poco). No se mira el inventario: una devolución suelta deja una unidad y el producto sigue «con stock».
+// sin darle tanta importancia»). «En marcha» = al menos una campaña activa en Meta que gastó en los últimos 8 días (o montada hace muy poco). No se mira el inventario: una devolución suelta deja una unidad y el producto sigue «con stock».
 // Lógica pura, con prueba.
 
 import type { AnalisisHistorico, FilaTendencia, Hallazgo } from "./historico";
@@ -22,13 +22,13 @@ export const DIAS_RECIEN_MONTADA = 3;
 
 const dias = (desde: string, hasta: string) => Math.floor((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000);
 
-/** Si una campaña está en marcha: activa en Meta y con gasto en los últimos 7 días, o recién montada. */
-export function campanaEnMarcha(c: { activa: boolean; gasto7: number; creadaEn?: string | null }, hoy: string): boolean {
+/** Si una campaña está en marcha: activa en Meta y con gasto en los últimos 8 días, o recién montada. */
+export function campanaEnMarcha(c: { activa: boolean; gastoReciente: number; creadaEn?: string | null }, hoy: string): boolean {
   if (!c.activa) return false;
-  return c.gasto7 > 0 || (!!c.creadaEn && dias(c.creadaEn.slice(0, 10), hoy) < DIAS_RECIEN_MONTADA);
+  return c.gastoReciente > 0 || (!!c.creadaEn && dias(c.creadaEn.slice(0, 10), hoy) < DIAS_RECIEN_MONTADA);
 }
 
-export function calcularEnMarcha(campanas: readonly { nombre: string; producto: string | null; activa: boolean; gasto7: number; creadaEn?: string | null }[], hoy: string): EnMarcha {
+export function calcularEnMarcha(campanas: readonly { nombre: string; producto: string | null; activa: boolean; gastoReciente: number; creadaEn?: string | null }[], hoy: string): EnMarcha {
   const productos = new Set<string>();
   const nombres = new Set<string>();
   for (const c of campanas) {

@@ -94,14 +94,14 @@ test("Meta da el tiempo promedio por reproducción: se guarda el total (promedio
   assert.equal(d?.segundosVistos, 3000);
 });
 
-test("el motivo dice de qué fechas son las cifras y lo de los últimos 7 días", () => {
+test("el motivo dice de qué fechas son las cifras y lo de los últimos 8 días", () => {
   assert.equal(diaCorto("2026-11-18"), "18 nov");
   assert.equal(periodoDelAnuncio(null, undefined), "");
   assert.equal(
     periodoDelAnuncio("2026-11-18", { ...sinResultados(), gasto: 19.63, compras: 1 }),
-    "Son cifras desde el 18 nov (hasta 30 días); en los últimos 7 días: $19.63 y 1 compra.",
+    "Son cifras desde el 18 nov (hasta 30 días); en los últimos 8 días: $19.63 y 1 compra.",
   );
-  assert.match(periodoDelAnuncio("2026-11-18", sinResultados()), /en los últimos 7 días no ha gastado\.$/);
+  assert.match(periodoDelAnuncio("2026-11-18", sinResultados()), /en los últimos 8 días no ha gastado\.$/);
   const a = { id: "v5", campanaId: "c", activo: true, r: { ...sinResultados(), gasto: 26.33, compras: 2 }, ultimos2: sinResultados(), ultimoDia: sinResultados(), desde: "2026-11-18" };
   const d = decisionesDeAnuncios([a], [{ id: "c", activa: true, presupuestoDiario: null, estructura: "CBO" }]).get("v5");
   assert.equal(d?.decision, "cortar");

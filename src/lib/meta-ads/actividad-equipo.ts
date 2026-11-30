@@ -3,6 +3,7 @@
 // Lógica pura, con prueba: cada cuánto sube campañas, cuánto lleva sin subir, cuántas por rango, por mes y por día de la semana, qué tipo sube más y qué más cambia en Meta.
 
 import { claveDeTexto } from "./nombre";
+import { DIAS_RECIENTES } from "./ventana";
 
 /** Una campaña creada: lo que hace falta para contar quién la montó, cuándo y de qué tipo. */
 export interface CreacionDeCampana {
@@ -32,7 +33,7 @@ export interface EventoDeActividad {
 /** Los rangos que se cuentan a la vez (días hacia atrás desde hoy, contando hoy). */
 export const RANGOS_ACTIVIDAD = [
   { clave: "hoy", etiqueta: "Hoy", dias: 1 },
-  { clave: "7", etiqueta: "7 días", dias: 7 },
+  { clave: "8", etiqueta: `${DIAS_RECIENTES} días`, dias: DIAS_RECIENTES },
   { clave: "30", etiqueta: "30 días", dias: 30 },
   { clave: "90", etiqueta: "3 meses", dias: 90 },
   { clave: "180", etiqueta: "6 meses", dias: 180 },
@@ -109,7 +110,7 @@ export interface ResumenActividad {
   ultima: string | null;
   /** Días desde la última campaña (0 = hoy); null si nunca montó una. */
   diasDesdeUltima: number | null;
-  /** Campañas por rango: hoy, 7, 30, 90, 180 y 365 días. */
+  /** Campañas por rango: hoy, 8, 30, 90, 180 y 365 días. */
   porRango: Record<ClaveRango, number>;
   /** Días distintos con campañas en la ventana de 90 días. */
   diasActivos: number;
@@ -160,7 +161,7 @@ export interface DatosActividad {
   desde: string | null;
 }
 
-const vacioPorRango = (): Record<ClaveRango, number> => ({ hoy: 0, "7": 0, "30": 0, "90": 0, "180": 0, "365": 0 });
+const vacioPorRango = (): Record<ClaveRango, number> => ({ hoy: 0, "8": 0, "30": 0, "90": 0, "180": 0, "365": 0 });
 
 function contar(valores: (string | null)[]): ConteoDe[] {
   const m = new Map<string, number>();
