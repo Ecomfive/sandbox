@@ -17,6 +17,7 @@ import {
   venceProntoIcomfly,
   type TokensIcomfly,
 } from "./icomfly-oauth";
+import { formaDe, FUNCIONES_A_MIRAR, parametrosDe, primeraConversacion } from "./forma-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -292,8 +293,27 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   // Las funciones de pausa y de flujos, para ver con qué se pausa cada cosa en un chat (14 nov 2026).
   const pausa = lista.herramientas.map((h) => h.name).filter((n) => /paus|flujo|flow/i.test(n));
   const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}`;
-  await supabase.from("tienda_icomfly").update({ ultima_prueba: resumen, ultimo_error: null }).eq("tienda_id", tiendaId);
+  // Debajo del resumen (no se muestra en pantalla) queda qué campos entrega el conector, sin ningún dato de clientes: hace falta para «Por atender» (30 nov 2026).
+  const detalle = await queEntrega(supabase, tiendaId, lista.herramientas).catch((): string => "No se pudo leer qué entrega.");
+  await supabase.from("tienda_icomfly").update({ ultima_prueba: `${resumen}\n${detalle}`.slice(0, 12_000), ultimo_error: null }).eq("tienda_id", tiendaId);
   return { resumen };
+}
+
+/** Los parámetros de las funciones de chats y los nombres de los campos de sus respuestas (`forma-conector.ts`). Solo lee. */
+async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramientas: HerramientaIcomfly[]): Promise<string> {
+  const lineas = FUNCIONES_A_MIRAR.map((n) => {
+    const h = herramientas.find((x) => x.name === n);
+    return h ? `${n}(${parametrosDe(h.inputSchema).join(", ")})` : `${n}: no está`;
+  });
+  const mirar = async (nombre: string, args: Record<string, unknown>) => {
+    const r = await herramientaIcomfly(supabase, tiendaId, nombre, args);
+    lineas.push(`— ${nombre}: ${"error" in r ? "no respondió" : formaDe(r.datos).join(", ")}`);
+    return "error" in r ? null : r.datos;
+  };
+  const [recientes] = await Promise.all([mirar("listar_conversaciones_recientes", { limite: 100 }), mirar("mensajes_sin_responder", { limite: 100 })]);
+  const una = primeraConversacion(recientes);
+  if (una !== null) await mirar("ver_conversacion_whatsapp", { conversation_id: una, limite: 1 });
+  return lineas.join("\n");
 }
 
 /** Desconecta: borra los tokens (la dirección del conector queda). */

@@ -20,7 +20,7 @@ export function ConectarIcomfly({ tiendaId, url, conectado, ultimaPrueba, ultimo
   if (conectado)
     return (
       <span className="flex flex-col items-start gap-1.5">
-        <span className="text-xs text-success">● {ultimaPrueba ?? "Conectada"}</span>
+        <span className="text-xs text-success">● {ultimaPrueba?.split("\n")[0] ?? "Conectada"}</span>
         {ultimoError && <span className="text-xs text-destructive">{ultimoError}</span>}
         <span className="flex flex-wrap gap-1.5">
           <BotonAccion
