@@ -125,6 +125,9 @@ test("confirmar: si llega otra cantidad hay que decir por qué", () => {
   assert.match((revisarConfirmacion(40, 38, "  ") as { error: string }).error, /envió 40/);
   assert.ok("error" in revisarConfirmacion(40, "", "x"));
   assert.ok("error" in revisarConfirmacion(40, -1, "x"));
+  // Nunca más de lo enviado, aunque traiga nota: el traslado movería de más (seguridad, 30 nov 2026).
+  assert.match((revisarConfirmacion(5, 500, "llegaron más") as { error: string }).error, /no pueden llegar más/);
+  assert.ok("error" in revisarConfirmacion(40, 41, "una de más"));
 });
 
 test("las diferencias se dicen en palabras", () => {

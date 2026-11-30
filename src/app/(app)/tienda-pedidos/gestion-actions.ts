@@ -5,6 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import {
   anularEnShopify,
@@ -65,6 +66,8 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
     supabase.from("paises").select("codigo").eq("id", unidad.pais_id).maybeSingle(),
   ]);
   if (eT) return { error: "No se pudo leer la tienda." };
+  // Y solo en sus países: alguien limitado a Costa Rica no anula ni cambia pedidos de Panamá (revisión semanal de seguridad, 30 nov 2026).
+  if (usuario.paisesPermitidos !== null && !puedeVerPais(usuario.paisesPermitidos, (pais?.codigo as string | undefined) ?? null)) return { error: "No se encontró el pedido." };
   const tienda = (tiendas ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
   if (!tienda || tienda.estado !== "conectada") return { error: "La tienda de este pedido no está conectada a Shopify." };
   if (!tienda.escribe_shopify) return { error: `${tienda.nombre} todavía no tiene encendido «Escribir en Shopify» (lo enciende un administrador en Tiendas Shopify).` };

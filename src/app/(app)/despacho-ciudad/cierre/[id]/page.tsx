@@ -6,6 +6,7 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { cargarRuta } from "@/lib/despacho/datos-repartidor";
+import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { diaLargo, plata } from "@/lib/despacho/panel-repartidor";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -21,6 +22,8 @@ const nombreBonito = (t: string) => t.toLowerCase().replace(/(^|\s)\p{L}/gu, (l)
  */
 export default async function ReportePagoPage({ params }: { params: Promise<{ id: string }> }) {
   await requireModulo("despacho-ciudad");
+  // Pedidos y efectivo de todas las tiendas: solo quien ve toda la empresa, como la lista de cierres (revisión de seguridad, 30 nov 2026).
+  if (await cargarTiendasPermitidas()) notFound();
   const { id } = await params;
   if (!esUuid(id)) notFound();
   const supabase = createServiceClient();

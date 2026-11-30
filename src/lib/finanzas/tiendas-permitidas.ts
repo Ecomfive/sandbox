@@ -57,7 +57,9 @@ export const veTodaLaEmpresa = (permitidas: string[] | null) => permitidas === n
  */
 // Nómina, flujo y proyección de caja, utilidades y clientes y marketing no se parten por tienda (auditoría de seguridad, 18 nov 2026): con límite
 // tampoco se dan. Desde ese día el servidor los quita en `getUsuarioActual`, no solo el menú.
-export const MODULOS_TODA_LA_EMPRESA = ["balance-general", "tesoreria", "cierre-mes", "nomina", "flujo-caja", "proyeccion-caja", "utilidades", "clientes-marketing"] as const;
+// Conciliación bancaria (las líneas del banco de la empresa) y Costos de producto (la hoja que alimenta el costo de ventas de todas las tiendas)
+// tampoco se parten por tienda (revisión semanal de seguridad, 23 y 30 nov 2026).
+export const MODULOS_TODA_LA_EMPRESA = ["balance-general", "tesoreria", "cierre-mes", "nomina", "flujo-caja", "proyeccion-caja", "utilidades", "clientes-marketing", "conciliacion-bancaria", "costos-mercancia"] as const;
 
 /** Los módulos del menú según las tiendas permitidas (sin límite, todos). */
 export function modulosSegunTiendas(modulos: string[], permitidas: string[] | null): string[] {

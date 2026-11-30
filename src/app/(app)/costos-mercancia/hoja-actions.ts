@@ -5,7 +5,9 @@
 // y devuelven el error como valor (en producción Next.js oculta el mensaje de una excepción).
 
 import { revalidatePath } from "next/cache";
-import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
+import { exigirAcceso, type ResultadoAcceso } from "@/lib/seguridad/exigir-acceso";
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/af4/fecha";
@@ -23,6 +25,17 @@ const usd = (v: number) => `$${v.toFixed(2)}`;
 const etiquetaDe = (campo: string) => COSTOS_ASOCIADOS.find((c) => c.id === campo)?.etiqueta ?? campo;
 
 type Resultado = { error: string } | { costoTotal: number };
+
+/**
+ * La guardia de la hoja: el módulo, toda la empresa (la hoja alimenta el costo de ventas de todas las tiendas) y Panamá (la hoja es de Panamá).
+ * Antes solo se pedía el módulo (revisión semanal de seguridad, 30 nov 2026).
+ */
+async function exigirHoja(escritura: boolean): Promise<ResultadoAcceso> {
+  const acceso = await exigirAcceso({ modulo: MODULO, escritura, todaLaEmpresa: true });
+  if (!acceso.usuario) return acceso;
+  if (!puedeVerPais(acceso.usuario.paisesPermitidos, "PA")) return { error: SIN_ACCESO_PAIS };
+  return acceso;
+}
 
 /** Lo que vale la fila después del cambio (la base lo recalcula con su disparador). */
 async function leerTotal(id: string): Promise<number> {
@@ -62,7 +75,7 @@ async function bloqueoPorCierre(llegada: unknown, usuario: Usuario): Promise<str
 /** Guarda un costo asociado (total de esa compra, en USD) en una fila de la hoja. */
 export async function guardarCostoAsociado(id: string, campo: string, valor: unknown): Promise<Resultado> {
   try {
-    const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+    const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     if (!esCampoAsociado(campo)) return { error: "Ese costo no existe en la hoja." };
     const monto = leerMontoAsociado(valor);
@@ -96,7 +109,7 @@ export async function guardarCostoAsociado(id: string, campo: string, valor: unk
 /** La nota de una fila y su costo final manual (vacío lo quita y el costo vuelve a calcularse). */
 export async function guardarNotaYCostoFinal(id: string, nota: unknown, costoFinal: unknown): Promise<Resultado> {
   try {
-    const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+    const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     const f = await filaDeHoja(id);
     if ("error" in f) return { error: f.error ?? "Fila no válida." };
@@ -137,7 +150,7 @@ export async function guardarNotaYCostoFinal(id: string, nota: unknown, costoFin
 /** Una fila a mano para un imprevisto (o un producto con stock sin compra vinculada). */
 export async function crearCostoManual(formData: FormData): Promise<{ error?: string }> {
   try {
-    const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+    const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     const sku = String(formData.get("sku_maestro_id") ?? "");
     if (!UUID.test(sku)) return { error: "Elige el producto." };
@@ -196,7 +209,7 @@ export async function crearCostoManual(formData: FormData): Promise<{ error?: st
 /** Quita una fila cargada a mano (las que vienen de Compras no se quitan: se corrige la compra). */
 export async function eliminarCostoManual(id: string): Promise<{ error?: string }> {
   try {
-    const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+    const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     const f = await filaDeHoja(id);
     if ("error" in f) return { error: f.error };
@@ -216,7 +229,7 @@ export async function eliminarCostoManual(id: string): Promise<{ error?: string 
 /** Trae ahora las compras de Panamá En Bodega o Completado (lo mismo que pasa solo al cambiar la etapa en Compras). */
 export async function traerComprasAHoja(): Promise<{ error: string } | { lotes: number; quitados: number; unidas: number }> {
   try {
-    const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+    const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     const r = await sincronizarCostosCompras(createServiceClient(), hoyPanama());
     if ("error" in r) return r;
@@ -234,7 +247,7 @@ export async function traerComprasAHoja(): Promise<{ error: string } | { lotes: 
  */
 export async function guardarAsociadosCompra(ids: string[], totales: Record<string, unknown>): Promise<{ error: string } | { filas: { id: string; asociados: Partial<Record<CampoAsociado, number>>; costoTotal: number }[] }> {
   try {
-    const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+    const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every((i) => typeof i === "string" && UUID.test(i))) return { error: "Compra no válida." };
     const campos: { campo: CampoAsociado; total: number }[] = [];
@@ -298,7 +311,7 @@ export interface MovimientoLibro {
  */
 export async function buscarMovimientosCompra(codigo: string): Promise<{ error: string } | { movimientos: MovimientoLibro[] }> {
   // Lee el Libro de movimientos: hace falta editar la hoja y poder abrir el Libro.
-  const acceso = await exigirAcceso({ modulo: MODULO, escritura: true });
+  const acceso = await exigirHoja(true);
   if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
   if (!acceso.usuario.modulos.includes("libro-movimientos")) return { error: "Para buscar en el Libro de movimientos necesitas acceso a ese módulo." };
   const limpio = String(codigo ?? "").trim().toUpperCase();
@@ -333,7 +346,7 @@ export async function buscarMovimientosCompra(codigo: string): Promise<{ error: 
 
 /** La actividad de una fila de la hoja (quién cambió qué y cuándo). */
 export async function obtenerHistorialCostoFila(id: string): Promise<{ eventos: { id: string; evento: string; creadoEn: string }[] } | { error: string }> {
-  const acceso = await exigirAcceso({ modulo: MODULO });
+  const acceso = await exigirHoja(false);
   if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
   if (typeof id !== "string" || !UUID.test(id)) return { error: "Fila no válida." };
   const { data, error } = await createServiceClient()

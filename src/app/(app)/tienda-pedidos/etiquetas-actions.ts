@@ -5,6 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
+import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cambiarEtiquetasEnShopify } from "@/lib/tienda/escribir-shopify";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
@@ -40,6 +41,8 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   if (!o || !unidad || unidad.clase !== "tienda") return { error: "No se encontró el pedido." };
   // Cada persona solo en sus tiendas (17 nov 2026): un pedido de otra tienda es como si no existiera.
   if (!puedeVerUnidad(await cargarTiendasPermitidas(), (o.unidad_id as string | null) ?? null)) return { error: "No se encontró el pedido." };
+  // Y solo en sus países (revisión semanal de seguridad, 23 nov 2026): un pedido de otro país tampoco existe.
+  if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, unidad.pais_id))) return { error: "No se encontró el pedido." };
 
   const { data: tiendas, error: eT } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("pais_id", unidad.pais_id);
   if (eT) return { error: /escribe_shopify/.test(eT.message) ? "Falta correr en Supabase la migración 0337 (escribir etiquetas en Shopify)." : "No se pudo leer la tienda." };

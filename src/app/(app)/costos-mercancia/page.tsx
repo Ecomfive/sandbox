@@ -5,6 +5,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { fechaCorta, inicioDeMes } from "@/lib/af4/fecha";
 import { entero } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { cargarHojaCostos } from "@/lib/finanzas/cargar-hoja-costos";
 import { VARIACION_AVISO } from "@/lib/finanzas/hoja-costos";
@@ -24,6 +25,16 @@ export const dynamic = "force-dynamic";
  */
 export default async function CostosProductoPage() {
   const usuario = await requireModulo("costos-mercancia");
+  // La hoja es de Panamá: con países limitados sin Panamá no se muestra (revisión de seguridad, 30 nov 2026). Con tiendas limitadas el módulo
+  // ya no se da (`MODULOS_TODA_LA_EMPRESA`).
+  if (!puedeVerPais(usuario.paisesPermitidos, "PA")) {
+    return (
+      <Pagina ancho="ancha" className="flex flex-col gap-6">
+        <EncabezadoAF4 titulo="Costos de producto" imprimir={false} />
+        <EstadoVacioAF4 titulo="Sin acceso a Panamá">La hoja de costos es de Panamá y tu usuario no tiene ese país.</EstadoVacioAF4>
+      </Pagina>
+    );
+  }
   const puedeEscribir = !usuario.modulosSoloLectura.includes("costos-mercancia");
   const supabase = createServiceClient();
   const [r, opciones] = await Promise.all([cargarHojaCostos(supabase), puedeEscribir ? obtenerOpcionesSkuMaestro(supabase) : Promise.resolve([])]);

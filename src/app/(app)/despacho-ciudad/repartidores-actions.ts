@@ -2,10 +2,11 @@
 
 import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { getUsuarioActual, requireModuloEscritura } from "@/lib/auth";
+import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { ETIQUETAS } from "@/lib/despacho/etiquetas";
 import { esAdministrador } from "@/lib/permisos/acceso";
+import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { avisoTrasClaveNueva, avisoTrasSuspender, detalleSalida } from "@/lib/seguridad/sesiones";
 import { bloquearIngreso, cerrarSesionesDe, sacarDelSistema } from "@/lib/seguridad/sesiones-cuenta";
@@ -118,7 +119,10 @@ export async function cambiarCuentaRepartidorActiva(cuentaId: string, activo: bo
 
 /** Soporte valida el cierre de un repartidor (o lo devuelve con una nota para que lo corrija y lo vuelva a enviar). */
 export async function revisarCierre(cierreId: string, validar: boolean, nota: string): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura("despacho-ciudad");
+  // El cierre lleva el efectivo de todas las tiendas: solo quien ve toda la empresa, como Control de envíos (revisión de seguridad, 30 nov 2026).
+  const acceso = await exigirAcceso({ modulo: "despacho-ciudad", escritura: true, todaLaEmpresa: true });
+  if (!acceso.usuario) return { error: acceso.error };
+  const { usuario } = acceso;
   if (!esUuid(cierreId)) return { error: "Cierre no válido." };
   const texto = String(nota ?? "").replace(/\s+/g, " ").trim().slice(0, 1000);
   if (!validar && !texto) return { error: "Escribe qué tiene que corregir." };
