@@ -39,8 +39,12 @@ export function armarVentas(M: MovimientosDropi, R: ResumenDropi, paisId: string
   const dsMes = new Map<string, { usuario: number; producto: number; mes: string; pedidas: number; ordenes: Set<number>; noEfectivas: number }>();
   let movimientos = 0;
 
+  const vistos = new Set<number>();
   for (const p of R.productos) {
     const id = Number(p[col("id")]);
+    // Un producto que Dropi devuelve dos veces (en dos páginas de la lista) se cuenta una sola.
+    if (vistos.has(id)) continue;
+    vistos.add(id);
     const movs = M.movimientos[String(id)] ?? [];
     movimientos += movs.length;
     const creador = new Map(movs.filter((m) => clase(m[1]) === "pedido" && m[4] !== null && m[5] !== null).map((m) => [m[4]!, m[5]!]));
@@ -115,9 +119,18 @@ export async function ingerirVentas(supabase: SupabaseClient, M: MovimientosDrop
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).single();
   if (!pais) throw new Error(`No está el país ${codigoPais.toUpperCase()}.`);
   const v = armarVentas(M, R, pais.id as string, HORAS_DETRAS_UTC[codigoPais.toUpperCase()] ?? 5);
+  // Con upsert y no insert (30 nov 2026): si la misma parte se guarda dos veces a la vez (se recargó el panel o quedó abierto en otra pestaña y
+  // retomó), la segunda chocaba con lo que ya escribió la primera («duplicate key … dropi_ventas_productos_pkey»). Las dos traen la misma
+  // lectura, así que la que escribe después deja lo mismo.
+  const CLAVES: Record<string, string> = {
+    dropi_ventas_productos: "pais_id,dropi_producto_id",
+    dropi_ventas_diarias: "pais_id,dropi_producto_id,dia",
+    dropi_ventas_dropshippers: "pais_id,dropi_usuario_id",
+    dropi_ventas_dropshipper_mes: "pais_id,dropi_usuario_id,dropi_producto_id,mes",
+  };
   const enTandas = async (tabla: string, filas: Record<string, unknown>[]) => {
     for (let i = 0; i < filas.length; i += 1000) {
-      const { error } = await supabase.from(tabla).insert(filas.slice(i, i + 1000));
+      const { error } = await supabase.from(tabla).upsert(filas.slice(i, i + 1000), { onConflict: CLAVES[tabla] });
       if (error) throw new Error(`${tabla}: ${error.message}`);
     }
   };
