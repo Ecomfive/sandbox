@@ -173,6 +173,11 @@ test("sugerencias de videos y de landing", () => {
     ],
   });
   assert.deepEqual(s.map((x) => x.tipo).sort(), ["landing_floja", "video_ganador", "video_hook_bajo"]);
+  // Cada aviso dice de qué periodo son sus cifras: los videos, 30 días; la landing, 7.
+  const detalle = (tipo: string) => s.find((x) => x.tipo === tipo)!.detalle;
+  assert.match(detalle("landing_floja"), /^En 7 días: /);
+  assert.match(detalle("video_ganador"), /gastados en 30 días/);
+  assert.match(detalle("video_hook_bajo"), /gastados en 30 días/);
 });
 
 test("las campañas activas sin etiquetas se avisan juntas; lo decidido no vuelve a salir hasta que venza", () => {
