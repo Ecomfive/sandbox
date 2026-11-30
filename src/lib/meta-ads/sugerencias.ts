@@ -3,7 +3,7 @@
 
 import { conversion, confiable, cpa, ctr, dolares, GASTO_MINIMO_CONFIABLE, hookRate, sinResultados, sumar, type Resultados } from "./metricas";
 import { CERCA_DEL_TOPE, FACTOR_DE_APAGADO, zonaDe, zonaDeCpa, type GuiaDeTope } from "./limite";
-import { decisionesDeAnuncios, NOMBRE_DECISION, UMBRALES_ANUNCIO, type AnuncioParaDecidir } from "./decision-anuncio";
+import { decisionesDeAnuncios, diaCorto, NOMBRE_DECISION, UMBRALES_ANUNCIO, type AnuncioParaDecidir } from "./decision-anuncio";
 import { diagnosticoDeLanding } from "./diagnostico-concreto";
 import { pesoDeHallazgo, type Hallazgo } from "./historico";
 import type { CampanaVista, VideoVista } from "./vistas";
@@ -354,8 +354,8 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
       s.push({
         ...(campanaDentro ? {} : conVideo(ganador)),
         clave: `anuncio_apagar:${a.id}`, tipo: "anuncio_apagar", severidad: campanaDentro ? "media" : "alta", prioridad: "actuar", positiva: false,
-        titulo: `${c.nombre}: apagar ${etiqueta} (${dolares(a.r.gasto)} gastados${a.r.compras === 0 ? " sin ventas" : ""})`,
-        detalle: `${d.motivo}${campanaVaBien ? ` La campaña va bien (CPA ${dolares(costoCampana ?? 0)}, tope ${dolares(c.tope)}): este anuncio le está quitando presupuesto.` : ""}`,
+        titulo: `${c.nombre}: apagar ${etiqueta} (${dolares(a.r.gasto)} gastados${a.r.compras === 0 ? " sin ventas" : ""}${a.desde ? ` desde el ${diaCorto(a.desde)}` : ""})`,
+        detalle: `${d.motivo}${campanaVaBien ? ` La campaña va bien (CPA ${dolares(costoCampana ?? 0)} en 7 días, tope ${dolares(c.tope)}): este anuncio le está quitando presupuesto.` : ""}`,
         accion: campanaDentro ? `Apagar ${etiqueta}. No subas otro todavía: la campaña va dentro de su tope y un video nuevo reiniciaría su aprendizaje.` : `Apagar ${etiqueta}${sustituir}.`,
         objeto: { tipo: "campana", id: c.id }, gasto: a.r.gasto,
       });
@@ -434,8 +434,13 @@ export interface DecisionGuardada {
   vigenteHasta: string;
 }
 
-/** Cuánto dura cada decisión: aceptada 30 días (se sigue de cerca), rechazada 90 (el equipo ya dijo que no), pospuesta 7. */
-export const DIAS_DE_DECISION = { aceptada: 30, rechazada: 90, pospuesta: 7 } as const;
+/** A los cuántos días vuelve una sugerencia ya decidida: «Ya lo hice» 30, «No aplica» 15 y «Dejar para después» 2 (30 nov 2026, pedido de Alcides: antes 90 y 7). */
+export const DIAS_DE_DECISION = { aceptada: 30, rechazada: 15, pospuesta: 2 } as const;
+
+/** El último día (AAAA-MM-DD) en que la sugerencia queda escondida: a los `DIAS_DE_DECISION` de decidirla ya se ve otra vez. */
+export function vigenteHastaDe(estado: keyof typeof DIAS_DE_DECISION, hoy: string): string {
+  return new Date(new Date(`${hoy}T00:00:00Z`).getTime() + (DIAS_DE_DECISION[estado] - 1) * DIA).toISOString().slice(0, 10);
+}
 
 /** Las que todavía no tienen una decisión vigente. */
 export function pendientes(sugerencias: Sugerencia[], decisiones: DecisionGuardada[], hoy: string): Sugerencia[] {

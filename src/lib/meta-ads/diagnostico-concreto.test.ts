@@ -111,3 +111,9 @@ test("las tendencias de campañas, ángulos y del total, y lo que nunca funcion�
   assert.equal(detallarConCampanas([base("tendencia:Ángulo:Otro:semana", "tendencia")], campanas, videos)[0].accion, "genérico", "sin campañas que lo expliquen se deja como estaba");
   assert.ok(![r[0], r[1], r[2]].some((x) => /llamada|WhatsApp|cobro previo|despachar/i.test(x.accion!)));
 });
+
+test("una página medida antes sin botón visible ya no lo reclama ni lo conserva", () => {
+  const vieja = [...COMPLETA.filter((x) => !x.startsWith("Botones de compra")), "Botones de compra: ninguno visible"];
+  assert.deepEqual(fallasDePagina(vieja), []);
+  assert.ok(!leerValorPaginas({ paginas: { "a.com": { rasgos: vieja, en: "e" } } })["a.com"].some((x) => x.startsWith("Botones de compra")));
+});

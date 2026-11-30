@@ -268,6 +268,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   const porAnuncio30 = new Map<string, Resultados>();
   const porAnuncio7 = new Map<string, Resultados>();
   const porAnuncio2 = new Map<string, Resultados>();
+  const primerDia30 = new Map<string, string>();
   const porAnuncioDia = new Map<string, Map<string, Resultados>>();
   let totales = sinResultados();
   let anteriores = sinResultados();
@@ -304,6 +305,8 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       const v = anuncioDe.get(f.anuncio_id)?.video_id as string | undefined;
       if (v) porVideo30.set(v, sumar(porVideo30.get(v) ?? sinResultados(), r));
       porAnuncio30.set(f.anuncio_id, sumar(porAnuncio30.get(f.anuncio_id) ?? sinResultados(), r));
+      // Las filas llegan por fecha: la primera con gasto es desde cuándo son las cifras del anuncio.
+      if (r.gasto > 0 && !primerDia30.has(f.anuncio_id)) primerDia30.set(f.anuncio_id, f.fecha);
     }
     if (f.fecha >= desde14) {
       const l = serie.get(f.campana_id) ?? [];
@@ -441,7 +444,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     const fecha = [...dias.keys()].sort().pop();
     return fecha ? (dias.get(fecha) ?? sinResultados()) : sinResultados();
   };
-  const anunciosSugerencia = anuncios.map((a) => ({ id: a.id, campanaId: a.campanaId, nombre: a.nombre, numero: a.numero, activo: a.activo, angulo: a.angulo, videoId: a.videoId, miniatura: a.miniatura, r: porAnuncio30.get(a.id) ?? sinResultados(), r7: porAnuncio7.get(a.id) ?? sinResultados(), ultimos2: porAnuncio2.get(a.id) ?? sinResultados(), ultimoDia: ultimoDiaDe(a.id), frecuencia: a.frecuencia }));
+  const anunciosSugerencia = anuncios.map((a) => ({ id: a.id, campanaId: a.campanaId, nombre: a.nombre, numero: a.numero, activo: a.activo, angulo: a.angulo, videoId: a.videoId, miniatura: a.miniatura, r: porAnuncio30.get(a.id) ?? sinResultados(), r7: porAnuncio7.get(a.id) ?? sinResultados(), ultimos2: porAnuncio2.get(a.id) ?? sinResultados(), ultimoDia: ultimoDiaDe(a.id), frecuencia: a.frecuencia, desde: primerDia30.get(a.id) ?? null }));
   const decisionesAnuncio = decisionesDeAnuncios(anunciosSugerencia, campanas);
   const semanaDe = new Map(campanas7.map((c) => [c.id, c]));
   for (const a of anuncios) {

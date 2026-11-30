@@ -36,7 +36,8 @@ test("una página se describe por su tipo, lo que trae y cómo carga", () => {
   assert.ok(r.includes("La página: muestra el precio"));
   assert.ok(r.includes("La página: dice que se paga contra entrega"));
   assert.ok(r.includes("La página: habla de garantía o devolución"));
-  assert.ok(r.includes("Botones de compra: uno"));
+  // El botón de compra no se mide: las aplicaciones de pedidos lo dibujan al cargar la página.
+  assert.ok(!r.some((x) => x.startsWith("Botones de compra")));
   assert.ok(r.includes("Velocidad de la página: rápida (menos de 1 segundo)"));
   assert.ok(r.includes("Peso de la página: liviana (menos de 0,5 MB)"));
   assert.ok(rasgosDePagina("oferta.com/promo", { bytes: 3_000_000, ms: 4000, html: "<p>hola</p>" }).includes("Velocidad de la página: lenta (más de 2,5 segundos)"));
