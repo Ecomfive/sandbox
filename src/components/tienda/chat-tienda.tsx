@@ -380,7 +380,7 @@ export function ChatTienda({
             flujosPausados={chat.flujosPausados}
             flujosDisponibles={chat.flujosDisponibles}
             pausadoPor={chat.pausadoPor}
-            deshabilitado={!escribir || ocupado || chat.conversacionId === null}
+            deshabilitado={!puedeEscribir || ocupado || chat.conversacionId === null}
             alCambiarIA={(p) => void cambiarBot(p)}
             alCambiarFlujos={(p) => void cambiarFlujos(p)}
           />
@@ -488,9 +488,11 @@ export function ChatTienda({
           </div>
         ) : (
           <p className="m-0 text-[11px] text-muted-foreground">
-            {puedeEscribir
-              ? "El pedido no tiene un teléfono válido para escribirle."
-              : "Solo lectura: tu rol no puede escribir en los chats."}
+            {!puedeEscribir
+              ? "Solo lectura: tu rol no puede escribir en los chats."
+              : "conversacion" in destino
+                ? "iComfly no entrega el número de este chat: respóndelo en iComfly."
+                : "El pedido no tiene un teléfono válido para escribirle."}
           </p>
         )}
         {escribir && (

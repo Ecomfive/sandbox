@@ -1983,6 +1983,16 @@ export const GUIAS: GuiaModulo[] = [
         ],
       },
       {
+        titulo: "Chats por atender",
+        pasos: [
+          "En Confirmación, pulsa «Por atender», junto a las tiendas. Muestra los chats de WhatsApp de la tienda elegida (o de todas) que esperan a una persona, del que lleva más tiempo esperando al que menos. Se vuelve a leer cada 2 minutos y con «Actualizar»; para volver a los pedidos, pulsa «Por atender» otra vez.",
+          "«Sin responder»: el último mensaje es del cliente. También salen los casos en que el bot respondió pero WhatsApp rechazó el mensaje («La respuesta no llegó»). iComfly entrega 50 como máximo por tienda.",
+          "«Bot desactivado»: los chats a los que se les apagó el asistente de IA desde este sistema (con el control del chat o al responder desde aquí), con quién lo apagó. Los flujos no cuentan. Lo que se apague en el panel de iComfly no sale aquí, y si allí se vuelve a encender seguirá en esta lista hasta que se encienda desde aquí.",
+          "El punto de color dice cuánto aprieta: ámbar desde una hora de espera y rojo desde un día (ahí WhatsApp ya solo deja mandar una plantilla). «Abrir chat» permite leerlo, cambiar el bot y los flujos y responder; si iComfly no entrega el número de ese chat, se responde en iComfly.",
+          "Todavía no se puede filtrar por «Requerimiento humano»: el conector de iComfly no entrega esa marca.",
+        ],
+      },
+      {
         titulo: "Confirmación con IA",
         pasos: [
           "Arriba hay dos pestañas: Confirmación y Con IA. En Con IA todo está en una sola pantalla, en secciones (el índice «Ir a» te lleva a cada una): el interruptor, Pedidos analizados, Direcciones de ejemplo, Palabras de zona y, solo para administradores, Instrucciones de la IA. Todo es del país elegido arriba; quien ve solo algunas tiendas ve y agrega solo lo de esas tiendas.",
@@ -2424,6 +2434,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-11-30", titulo: "Confirmación: chats por atender, ordenados por tiempo de espera", texto: "En Confirmación, el botón «Por atender» (junto a las tiendas) muestra los chats de WhatsApp sin responder y los que tienen el bot desactivado desde el sistema, del que más lleva esperando al que menos, y permite abrirlos ahí mismo. También se corrigió el interruptor de «Los flujos» del chat, que usaba una función equivocada de iComfly.", modulo: "tienda-confirmacion", href: "/tienda-pedidos/confirmacion/por-atender" },
   { fecha: "2026-11-30", titulo: "Pedidos de tienda: «Programados» para recuperar la venta", texto: "Cuando el cliente dice «para el 15», «para el 30» o «para enero», en la ficha «Novedad» ahora pide para cuándo lo quiere (con botones rápidos o una fecha). El pedido sigue vivo con «novedad» y sale en la nueva vista «Programados», ordenada de la fecha más próxima a la más lejana, para contactar al cliente cerca de esa fecha y confirmarlo. Arriba se ve cuánto suman y cuántos se recuperaron o se perdieron en el mes.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-11-30", titulo: "Anuncios Meta: tú decides cuándo vuelve cada sugerencia y el sistema aprende", texto: "«Dejar para después» ahora pregunta cuándo volver a verla. «No aplica» pide el motivo y la importancia: alta vuelve pronto, media en 15 días y baja no vuelve a salir. Con tus respuestas el sistema propone el plazo y la importancia la próxima vez y ordena primero lo importante.", modulo: "anuncios-meta", href: "/anuncios-meta" },
   { fecha: "2026-11-30", titulo: "Cuánto hay: ahora también se piden videos", texto: "En Comunicación despacho › Cuánto hay, «Fotos o video reales» reemplaza a «Fotos reales»: despacho puede subir videos del producto (MP4 o MOV de hasta 50 MB, por ejemplo 15 a 30 segundos en la calidad normal del celular) junto con las fotos. Quien los pidió los ve con ▶ y los reproduce con un clic. Los ven solo quien los pidió y despacho.", modulo: "tienda-cuanto-hay", href: "/inventario-pedidos-despacho/cuanto-hay" },

@@ -22,6 +22,8 @@ export const SIN_MIGRACION_FLUJOS = "Falta correr la migración 0298 (flujos pau
 
 export interface ChatLeido {
   conversacionId: number | null;
+  /** El teléfono del contacto como lo da iComfly (puede venir oculto). */
+  telefonoContacto?: string | null;
   mensajes: MensajeChat[];
   botPausado: boolean;
   pausadoPor: string | null;
@@ -79,22 +81,23 @@ async function anotarVistos(
   return nuestros;
 }
 
-/** El chat de un cliente (por su teléfono) en el número de la tienda. */
+/** El chat de un cliente en el número de la tienda: por su teléfono o, desde «Por atender», por su conversación. */
 export async function leerChat(
   supabase: SupabaseClient,
   tiendaId: string,
-  telefono: string,
+  quien: string | { conversacion: number },
 ): Promise<ChatLeido | { error: string }> {
+  const pedida = typeof quien === "string" ? null : quien.conversacion;
   const r = await herramientaIcomfly(
     supabase,
     tiendaId,
     "ver_conversacion_whatsapp",
-    { telefono, limite: 80 },
+    typeof quien === "string" ? { telefono: quien, limite: 80 } : { conversation_id: quien.conversacion, limite: 80 },
   );
   if ("error" in r)
     return /no se encontr|sin conversaci|not found|no hay/i.test(r.error)
       ? {
-          conversacionId: null,
+          conversacionId: pedida,
           mensajes: [],
           botPausado: false,
           pausadoPor: null,
@@ -103,7 +106,8 @@ export async function leerChat(
       : r;
   const mensajes = mensajesDeIcomfly(r.datos);
   const conversacionId =
-    mensajes.find((m) => m.conversacionId !== null)?.conversacionId ?? null;
+    mensajes.find((m) => m.conversacionId !== null)?.conversacionId ?? pedida;
+  const contacto = (r.datos as { contacto?: { phone_number?: unknown } } | null)?.contacto?.phone_number;
   const nuestros = await anotarVistos(supabase, tiendaId, mensajes);
   let botPausado = false;
   let pausadoPor: string | null = null;
@@ -128,6 +132,7 @@ export async function leerChat(
   }
   return {
     conversacionId,
+    telefonoContacto: typeof contacto === "string" ? contacto : null,
     mensajes: conLoNuestro(mensajes, nuestros),
     botPausado,
     pausadoPor,
@@ -139,7 +144,7 @@ export async function leerChat(
 export async function pausarBot(
   supabase: SupabaseClient,
   tiendaId: string,
-  telefono: string,
+  telefono: string | null,
   conversacionId: number | null,
   pausar: boolean,
   quien: string,
@@ -149,7 +154,7 @@ export async function pausarBot(
     tiendaId,
     "pausar_bot_conversacion",
     {
-      ...(conversacionId ? { conversation_id: conversacionId } : { telefono }),
+      ...(conversacionId ? { conversation_id: conversacionId } : { telefono: telefono ?? "" }),
       pausar,
       motivo: `${pausar ? "Lo atiende" : "Lo devolvió al bot"} ${quien} desde el sistema de Ecomfive`,
     },
@@ -162,7 +167,7 @@ export async function pausarBot(
         {
           tienda_id: tiendaId,
           conversacion_id: conversacionId,
-          telefono,
+          ...(telefono ? { telefono } : {}),
           bot_pausado: pausar,
           pausado_por: pausar ? quien : null,
           pausado_en: pausar ? new Date().toISOString() : null,
@@ -194,7 +199,7 @@ export async function puedePausarFlujos(supabase: SupabaseClient, tiendaId: stri
 export async function pausarFlujos(
   supabase: SupabaseClient,
   tiendaId: string,
-  telefono: string,
+  telefono: string | null,
   conversacionId: number | null,
   pausar: boolean,
   quien: string,
@@ -206,7 +211,7 @@ export async function pausarFlujos(
   if (!herramienta) return { error: "iComfly no deja pausar los flujos desde el conector de esta tienda." };
   const llamada = armarLlamadaFlujos(herramienta, {
     conversacionId,
-    telefono,
+    telefono: telefono ?? "",
     pausar,
     motivo: `${pausar ? "Pausó los flujos" : "Reanudó los flujos"} ${quien} desde el sistema de Ecomfive`,
   });
@@ -217,7 +222,7 @@ export async function pausarFlujos(
     {
       tienda_id: tiendaId,
       conversacion_id: conversacionId,
-      telefono,
+      ...(telefono ? { telefono } : {}),
       flujos_pausados: pausar,
       flujos_pausado_por: pausar ? quien : null,
       flujos_pausado_en: pausar ? new Date().toISOString() : null,

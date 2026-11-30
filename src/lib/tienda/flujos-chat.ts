@@ -9,16 +9,18 @@ export interface HerramientaConEsquema {
 }
 
 const DE_FLUJOS = /flujo|flow|secuencia|sequence|automatiz/i;
-const DE_PAUSA = /paus|pause|deten|stop|reanud|resume|activ|enable|disable|toggle|alternar/i;
+const DE_PAUSA = /paus|pause|apag|deten|stop|reanud|resume|activ|enable|disable|toggle|alternar/i;
+// Tiene que ser de un chat: «activar_flujo» prende o apaga un flujo de toda la tienda y no sirve (30 nov 2026: se estaba eligiendo esa).
+const DE_UN_CHAT = /conversa|chat|contact/i;
 // Las que solo leen o arman flujos no sirven aquí.
 const NO_ES_PAUSA = /^(listar|ver|obtener|consultar|crear|editar|eliminar|borrar|duplicar|list|get|create|update|edit|delete|remove)_/i;
 
 /** La herramienta del conector que pausa o reanuda los flujos de un chat; null si el conector no tiene una. */
 export function herramientaDeFlujos(herramientas: HerramientaConEsquema[]): HerramientaConEsquema | null {
-  const candidatas = herramientas.filter((h) => DE_FLUJOS.test(h.name) && DE_PAUSA.test(h.name) && !NO_ES_PAUSA.test(h.name));
+  const candidatas = herramientas.filter((h) => DE_FLUJOS.test(h.name) && DE_PAUSA.test(h.name) && !NO_ES_PAUSA.test(h.name) && (DE_UN_CHAT.test(h.name) || [...ES_ID, ...ES_TELEFONO].some((k) => k in propiedades(h))));
   if (!candidatas.length) return null;
-  // Mejor la que habla de pausar y de una conversación.
-  const puntos = (h: HerramientaConEsquema) => (/paus|pause/i.test(h.name) ? 2 : 0) + (/conversa|chat|contact/i.test(h.name) ? 1 : 0);
+  // Mejor la que habla de pausar o apagar y de una conversación.
+  const puntos = (h: HerramientaConEsquema) => (/paus|pause|apag/i.test(h.name) ? 2 : 0) + (DE_UN_CHAT.test(h.name) ? 1 : 0);
   return [...candidatas].sort((a, b) => puntos(b) - puntos(a))[0];
 }
 

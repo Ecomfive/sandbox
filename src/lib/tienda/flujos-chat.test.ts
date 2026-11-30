@@ -40,3 +40,14 @@ test("una herramienta que solo pausa o solo reanuda no sirve para lo contrario",
   const otra = { name: "alternar_flujos_chat", inputSchema: esquema({ conversation_id: "number" }) };
   assert.ok("error" in armarLlamadaFlujos(otra, { conversacionId: 1, telefono: "1", pausar: true, motivo: "x" }));
 });
+
+test("con las funciones reales de iComfly elige la que apaga los flujos de un chat, no la que activa un flujo de la tienda", () => {
+  const apagar = { name: "apagar_flujos_chat", inputSchema: esquema({ conversation_id: "number", enabled: "boolean", reason: "string" }) };
+  const reales: HerramientaConEsquema[] = [{ name: "pausar_bot_conversacion" }, { name: "activar_flujo", inputSchema: esquema({ flujo_id: "number", activo: "boolean" }) }, { name: "pausar_campana_retencion" }, { name: "ver_flujos_chat" }, apagar];
+  assert.equal(herramientaDeFlujos(reales)?.name, "apagar_flujos_chat");
+  assert.equal(herramientaDeFlujos(reales.slice(0, 4)), null);
+  // Apagar es enabled=false; volver a prender, enabled=true.
+  assert.deepEqual(armarLlamadaFlujos(apagar, { conversacionId: 9, telefono: "", pausar: true, motivo: "m" }), { args: { conversation_id: 9, enabled: false, reason: "m" } });
+  assert.deepEqual(armarLlamadaFlujos(apagar, { conversacionId: 9, telefono: "", pausar: false, motivo: "m" }), { args: { conversation_id: 9, enabled: true, reason: "m" } });
+});
+

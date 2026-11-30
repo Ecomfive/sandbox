@@ -27,17 +27,23 @@ import {
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly } from "@/lib/tienda/icomfly";
 import { cargarOrdenTienda } from "@/lib/tienda/orden-detalle";
+import { telefonoCompleto } from "@/lib/tienda/por-atender";
 
 // Chat de WhatsApp del cliente con iComfly (13 nov 2026, prototipo aprobado): va en la ficha del pedido de tienda, sin apartado propio (pedido de Hernán).
 // Leer pide el módulo Pedidos de tienda; escribir, poder modificarlo. El teléfono del cliente nunca llega del navegador: sale del pedido.
+// Desde «Confirmación › Por atender» (30 nov 2026) se abre por la conversación de iComfly: pide el módulo Confirmación, la tienda tiene que ser de la persona y el teléfono sale de lo guardado o del propio conector.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULO = "tienda-pedidos";
 
-/** A quién se le habla: el cliente de un pedido (su tienda y su teléfono). */
-export type DestinoChat = { pedido: string };
+/** A quién se le habla: el cliente de un pedido (su tienda y su teléfono) o una conversación de una tienda (desde «Por atender»). */
+export type DestinoChat = { pedido: string } | { tienda: string; conversacion: number };
 
-type Resuelto = { tiendaId: string; tiendaNombre: string; telefono: string };
+type Resuelto = { tiendaId: string; tiendaNombre: string; telefono: string | null; conversacion: number | null };
+
+const esConversacion = (d: DestinoChat | null | undefined): d is { tienda: string; conversacion: number } => !!d && "conversacion" in d;
+const moduloDe = (d: DestinoChat) => (esConversacion(d) ? "tienda-confirmacion" : MODULO);
+const deDonde = (d: DestinoChat) => (esConversacion(d) ? "desde Por atender" : "desde la ficha del pedido");
 
 async function resolver(
   destino: DestinoChat,
@@ -50,6 +56,16 @@ async function resolver(
 > {
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
+  if (esConversacion(destino)) {
+    const conversacion = Number(destino.conversacion);
+    if (!UUID.test(String(destino.tienda)) || !Number.isSafeInteger(conversacion) || conversacion <= 0) return { estado: "no_existe" };
+    const { data: t } = await supabase.from("tiendas").select("id, nombre").eq("id", destino.tienda).eq("pais_id", pais.id).maybeSingle();
+    if (!t || (await sinAccesoATiendas(supabase, [t.id as string]))) return { estado: "no_existe" };
+    const con = await conexionesIcomfly(supabase, [t.id as string]);
+    if (!con?.get(t.id as string)?.conectado) return { estado: "sin_conexion", tiendaNombre: t.nombre as string };
+    const { data: guardado } = await supabase.from("tienda_chat_conversaciones").select("telefono").eq("tienda_id", t.id).eq("conversacion_id", conversacion).maybeSingle();
+    return { tiendaId: t.id as string, tiendaNombre: t.nombre as string, telefono: telefonoCompleto((guardado?.telefono as string | null) ?? null, pais.codigo), conversacion };
+  }
   if (!UUID.test(String(destino?.pedido))) return { estado: "no_existe" };
   const orden = await cargarOrdenTienda(supabase, destino.pedido, pais.id);
   if (!orden) return { estado: "no_existe" };
@@ -74,7 +90,18 @@ async function resolver(
     tiendaId: t.id as string,
     tiendaNombre: t.nombre as string,
     telefono,
+    conversacion: null,
   };
+}
+
+/** A quién preguntar por el chat: la conversación si se abrió por ella; si no, el teléfono del pedido. */
+const quienDe = (r: Resuelto) => (r.conversacion !== null ? { conversacion: r.conversacion } : (r.telefono as string));
+
+/** El teléfono para escribir: el que ya se sabe o, en una conversación, el que dé el conector (si no viene oculto). */
+async function telefonoPara(supabase: ReturnType<typeof createServiceClient>, r: Resuelto): Promise<string | null> {
+  if (r.telefono || r.conversacion === null) return r.telefono;
+  const c = await leerChat(supabase, r.tiendaId, { conversacion: r.conversacion });
+  return "error" in c ? null : telefonoCompleto(c.telefonoContacto, (await getPaisActual(supabase)).codigo);
 }
 
 export interface EstadoChat {
@@ -120,11 +147,12 @@ export async function leerChatTienda(
   destino: DestinoChat,
   leidoHasta: number | null = null,
 ): Promise<EstadoChat> {
-  const usuario = await requireModulo(MODULO);
+  const modulo = moduloDe(destino);
+  const usuario = await requireModulo(modulo);
   const r = await resolver(destino);
   if ("estado" in r) return vacio(r.estado, r.tiendaNombre ?? null);
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, r.tiendaId, r.telefono);
+  const c = await leerChat(supabase, r.tiendaId, quienDe(r));
   if ("error" in c)
     return vacio(
       "error",
@@ -137,7 +165,7 @@ export async function leerChatTienda(
     c.conversacionId !== null &&
     ultimo !== null &&
     ultimo !== marcado &&
-    !usuario.modulosSoloLectura.includes(MODULO)
+    !usuario.modulosSoloLectura.includes(modulo)
   ) {
     await marcarLeido(supabase, r.tiendaId, c.conversacionId).catch(
       () => undefined,
@@ -153,15 +181,15 @@ export async function leerChatTienda(
     pausadoPor: c.pausadoPor,
     flujosPausados: c.flujosPausados,
     flujosDisponibles: await puedePausarFlujos(supabase, r.tiendaId).catch(() => false),
-    puedeEnviar: true,
+    puedeEnviar: !!(r.telefono ?? (r.conversacion !== null ? telefonoCompleto(c.telefonoContacto, (await getPaisActual(supabase)).codigo) : null)),
     leidoHasta: marcado,
   };
 }
 
-/** Resuelve el destino para escribir. */
+/** Resuelve el destino para escribirle: hace falta su teléfono. */
 async function paraEscribir(
   destino: DestinoChat,
-): Promise<Resuelto | { error: string }> {
+): Promise<(Resuelto & { telefono: string }) | { error: string }> {
   const r = await resolver(destino);
   if ("estado" in r)
     return {
@@ -172,14 +200,16 @@ async function paraEscribir(
             ? "El pedido no tiene un teléfono válido."
             : "No se encontró.",
     };
-  return r;
+  const telefono = await telefonoPara(createServiceClient(), r);
+  if (!telefono) return { error: "iComfly no entrega el número de este chat: respóndelo en iComfly." };
+  return { ...r, telefono };
 }
 
 export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean }> {
-  const usuario = await requireModuloEscritura(MODULO);
+  const usuario = await requireModuloEscritura(moduloDe(destino));
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { error: "Escribe el mensaje." };
   if (limpio.length > 4000)
@@ -207,7 +237,7 @@ export async function enviarTextoChat(
     accion: "chat_tienda_mensaje",
     entidad: "tiendas",
     entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) desde la ficha del pedido`,
+    detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}`,
   });
   return {};
 }
@@ -215,7 +245,7 @@ export async function enviarTextoChat(
 export async function plantillasChat(
   destino: DestinoChat,
 ): Promise<{ plantillas: PlantillaChat[] } | { error: string }> {
-  await requireModulo(MODULO);
+  await requireModulo(moduloDe(destino));
   const r = await resolver(destino);
   if ("estado" in r) return { error: "La tienda no está conectada a iComfly." };
   const p = await plantillasAprobadas(createServiceClient(), r.tiendaId);
@@ -226,7 +256,7 @@ export async function enviarPlantillaChat(
   destino: DestinoChat,
   plantilla: { nombre: string; idioma: string; valores: string[] },
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(MODULO);
+  const usuario = await requireModuloEscritura(moduloDe(destino));
   const d = await paraEscribir(destino);
   if ("error" in d) return d;
   const supabase = createServiceClient();
@@ -266,11 +296,11 @@ export async function pausarBotChat(
   destino: DestinoChat,
   pausar: boolean,
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(MODULO);
+  const usuario = await requireModuloEscritura(moduloDe(destino));
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, d.telefono);
+  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
   const conversacionId = "error" in c ? null : c.conversacionId;
   const r = await pausarBot(
     supabase,
@@ -295,11 +325,11 @@ export async function pausarFlujosChat(
   destino: DestinoChat,
   pausar: boolean,
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(MODULO);
+  const usuario = await requireModuloEscritura(moduloDe(destino));
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, d.telefono);
+  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
   const conversacionId = "error" in c ? null : c.conversacionId;
   const r = await pausarFlujos(
     supabase,
@@ -323,7 +353,7 @@ export async function notaChat(
   destino: DestinoChat,
   texto: string,
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(MODULO);
+  const usuario = await requireModuloEscritura(moduloDe(destino));
   const limpio = String(texto ?? "")
     .trim()
     .slice(0, 1000);
@@ -331,7 +361,7 @@ export async function notaChat(
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, d.telefono);
+  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
   const conversacionId = "error" in c ? null : c.conversacionId;
   if (conversacionId === null)
     return { error: "El cliente todavía no tiene conversación." };
