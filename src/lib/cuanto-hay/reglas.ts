@@ -14,22 +14,40 @@ export const MAX_CANTIDAD = 1_000_000;
 export type TipoPregunta = "cantidad" | "fotos";
 export const TIPOS_PREGUNTA: { valor: TipoPregunta; etiqueta: string }[] = [
   { valor: "cantidad", etiqueta: "Cuánto hay" },
-  { valor: "fotos", etiqueta: "Fotos reales" },
+  { valor: "fotos", etiqueta: "Fotos o video reales" },
 ];
 export const leerTipo = (v: unknown): TipoPregunta => (v === "fotos" ? "fotos" : "cantidad");
 
 /** El almacén privado de las fotos reales (migración 0342). */
 export const BUCKET_FOTOS_CUANTO_HAY = "cuanto-hay-fotos";
 
-/** Cuántas fotos se suben a la vez y de cuánto pesa cada una (el almacén admite hasta 15 MB). */
+/** Cuántos archivos se suben a la vez, cuántos admite una petición y cuánto pesa cada uno: fotos hasta 15 MB y videos hasta 50 MB (30 nov 2026, migración 0375). */
 export const MAX_FOTOS_POR_SUBIDA = 8;
 export const MAX_FOTOS_POR_PEDIDO = 20;
 export const MAX_BYTES_FOTO = 15 * 1024 * 1024;
+export const MAX_BYTES_VIDEO = 50 * 1024 * 1024;
 
-/** Una foto subida por despacho, lista para mostrar (con su enlace firmado de una hora). */
+/** Un archivo que despacho puede subir: foto de hasta 15 MB o video de hasta 50 MB (el tipo que dice el navegador; el servidor lo revisa por su contenido). */
+export function archivoAdmitido(f: { size: number; type: string; name: string }): "foto" | "video" | null {
+  if (f.size <= 0) return null;
+  const video = f.type.startsWith("video/") || (f.type === "" && /\.(mp4|mov|m4v|webm)$/i.test(f.name));
+  if (video) return f.size <= MAX_BYTES_VIDEO ? "video" : null;
+  if (f.type === "" || f.type.startsWith("image/")) return f.size <= MAX_BYTES_FOTO ? "foto" : null;
+  return null;
+}
+
+/** «3 fotos y 1 video», «1 foto», «2 videos». */
+export function cuantosArchivos(fotos: number, videos: number): string {
+  const partes = [fotos ? (fotos === 1 ? "1 foto" : `${fotos} fotos`) : "", videos ? (videos === 1 ? "1 video" : `${videos} videos`) : ""].filter(Boolean);
+  return partes.join(" y ") || "0 fotos";
+}
+
+/** Una foto (o un video, desde el 30 nov 2026) subida por despacho, lista para mostrar (con su enlace firmado de una hora). */
 export interface FotoCuantoHay {
   id: string;
   url: string;
+  /** Es un video: se muestra con su reproductor. */
+  video?: boolean;
 }
 
 export interface PreguntaCuantoHay {
@@ -102,11 +120,12 @@ export function avisoPregunta(p: { producto: string; tienda: string; nota: strin
   };
 }
 
-/** El aviso «Para ti» de quien pidió las fotos: «Fotos reales · Extracto de ajo (3)». */
-export function avisoFotos(p: { producto: string; tienda: string }, fotos: number, quien: string): { titulo: string; texto: string } {
+/** El aviso «Para ti» de quien pidió las fotos: «Fotos reales · Extracto de ajo (3)»; con videos, «Fotos y video reales · …». */
+export function avisoFotos(p: { producto: string; tienda: string }, fotos: number, quien: string, videos = 0): { titulo: string; texto: string } {
+  const que = videos ? (fotos ? "Fotos y video reales" : "Video real") : "Fotos reales";
   return {
-    titulo: `Fotos reales · ${p.producto} (${fotos})`.slice(0, 300),
-    texto: `${quien} subió ${fotos === 1 ? "1 foto" : `${fotos} fotos`} de ${p.producto} para ${p.tienda}.`.slice(0, 600),
+    titulo: `${que} · ${p.producto} (${fotos + videos})`.slice(0, 300),
+    texto: `${quien} subió ${cuantosArchivos(fotos, videos)} de ${p.producto} para ${p.tienda}.`.slice(0, 600),
   };
 }
 

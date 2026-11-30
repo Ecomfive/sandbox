@@ -6,7 +6,7 @@ import { preguntarCuantoHay } from "@/app/(app)/inventario-pedidos-despacho/cuan
 import { fieldClass } from "@/components/ui/field";
 import { CampoSkuMaestro, ProveedorSkusMaestros, type OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
 import { useToast } from "@/components/ui/toast";
-import { VisorImagen } from "@/components/ui/visor-imagen";
+import { ArchivosReales } from "./archivos-reales";
 import { cuandoCorto, TIPOS_PREGUNTA, type PreguntaCuantoHay, type TipoPregunta } from "@/lib/cuanto-hay/reglas";
 
 /**
@@ -34,7 +34,6 @@ export function PreguntarCuantoHay({
   const [sku, setSku] = useState<OpcionSkuMaestro | null>(null);
   const [nota, setNota] = useState("");
   const [tipo, setTipo] = useState<TipoPregunta>("cantidad");
-  const [foto, setFoto] = useState<{ url: string; alt: string } | null>(null);
   const [enviando, iniciar] = useTransition();
 
   const preguntar = () =>
@@ -42,7 +41,7 @@ export function PreguntarCuantoHay({
       if (!sku) return mostrarToast("Elige el producto de la lista.", "destructive");
       const r = await preguntarCuantoHay(tiendaId, sku.id, nota, tipo).catch(() => ({ error: "No se pudo enviar la pregunta." }));
       if ("error" in r) return mostrarToast(r.error, "destructive");
-      mostrarToast(tipo === "fotos" ? "Listo: le llegó a Yiletsi. Te avisa en «Para ti» cuando suba las fotos." : "Listo: le llegó a Yiletsi. Te avisa en «Para ti» cuando responda.");
+      mostrarToast(tipo === "fotos" ? "Listo: le llegó a Yiletsi. Te avisa en «Para ti» cuando suba las fotos o el video." : "Listo: le llegó a Yiletsi. Te avisa en «Para ti» cuando responda.");
       setSku(null);
       setNota("");
       router.refresh();
@@ -106,14 +105,14 @@ export function PreguntarCuantoHay({
               <span className="font-medium">
                 Nota <span className="font-normal text-muted-foreground">(opcional)</span>
               </span>
-              <input type="text" value={nota} maxLength={300} onChange={(e) => setNota(e.target.value)} placeholder={tipo === "fotos" ? "Ej.: el envase por los dos lados y el frasco abierto" : "Ej.: es para un cambio, cliente esperando"} className={fieldClass} />
+              <input type="text" value={nota} maxLength={300} onChange={(e) => setNota(e.target.value)} placeholder={tipo === "fotos" ? "Ej.: el envase por los dos lados, o un video funcionando" : "Ej.: es para un cambio, cliente esperando"} className={fieldClass} />
             </label>
             <button
               type="submit"
               disabled={enviando || !sku || !tiendaId}
               className="inline-flex min-h-10 items-center rounded-md bg-primario px-4 text-sm font-semibold text-white disabled:opacity-50"
             >
-              {enviando ? "Enviando…" : tipo === "fotos" ? "Pedir fotos" : "Preguntar"}
+              {enviando ? "Enviando…" : tipo === "fotos" ? "Pedir fotos o video" : "Preguntar"}
             </button>
           </form>
         )
@@ -143,7 +142,7 @@ export function PreguntarCuantoHay({
                 <tr key={p.id} className="border-b border-border last:border-b-0">
                   <td className="px-4 py-2.5 font-medium">
                     {p.producto}
-                    {p.tipo === "fotos" && <span className="ml-2 rounded-full bg-primario-suave px-2 py-0.5 text-xs font-medium text-primario">Fotos reales</span>}
+                    {p.tipo === "fotos" && <span className="ml-2 rounded-full bg-primario-suave px-2 py-0.5 text-xs font-medium text-primario">Fotos o video</span>}
                   </td>
                   {verTienda && <td className="px-2 py-2.5">{p.tienda}</td>}
                   <td className="px-2 py-2.5 text-muted-foreground">{p.nota ?? "—"}</td>
@@ -153,16 +152,7 @@ export function PreguntarCuantoHay({
                       p.fotos.length === 0 ? (
                         <span className="text-xs whitespace-nowrap text-muted-foreground">Esperando a Yiletsi</span>
                       ) : (
-                        <ul role="list" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-                          {p.fotos.map((f, i) => (
-                            <li key={f.id}>
-                              <button type="button" onClick={() => setFoto({ url: f.url, alt: `Foto ${i + 1} de ${p.producto}` })} aria-label={`Ver la foto ${i + 1} de ${p.producto}`} className="block overflow-hidden rounded-md border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground">
-                                {/* eslint-disable-next-line @next/next/no-img-element -- foto real firmada del almacén */}
-                                <img src={f.url} alt="" loading="lazy" className="h-14 w-14 object-cover" />
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
+                        <ArchivosReales archivos={p.fotos} producto={p.producto} />
                       )
                     ) : p.cantidad === null ? (
                       <span className="text-xs whitespace-nowrap text-muted-foreground">Esperando a Yiletsi</span>
@@ -186,8 +176,7 @@ export function PreguntarCuantoHay({
           </tbody>
         </table>
       </div>
-      <p className="m-0 text-xs text-muted-foreground">Aquí ves solo lo que tú pediste, de los últimos 60 días. Cuando Yiletsi responde o sube las fotos, te llega el aviso en «Para ti».</p>
-      <VisorImagen src={foto?.url ?? null} alt={foto?.alt} onClose={() => setFoto(null)} />
+      <p className="m-0 text-xs text-muted-foreground">Aquí ves solo lo que tú pediste, de los últimos 60 días. Cuando Yiletsi responde o sube las fotos o el video, te llega el aviso en «Para ti».</p>
     </div>
   );
 }

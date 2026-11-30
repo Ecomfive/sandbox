@@ -4,13 +4,14 @@ import { revalidatePath } from "next/cache";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasCuantoHay } from "@/lib/cuanto-hay/datos";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { BUCKET_FOTOS_CUANTO_HAY, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, PROVEEDURIA, avisoFotos, avisoPregunta, avisoRespuesta, decidirConteoDespacho, leerCantidad, leerTipo, limpiarNota, motivoConteoDespacho, rutasDeFotosValidas, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
+import { BUCKET_FOTOS_CUANTO_HAY, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, PROVEEDURIA, avisoFotos, avisoPregunta, avisoRespuesta, cuantosArchivos, decidirConteoDespacho, leerCantidad, leerTipo, limpiarNota, motivoConteoDespacho, rutasDeFotosValidas, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
 import { SIN_ACCESO_TIENDA } from "@/lib/finanzas/acceso-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { alcanceInventario, estaACargoDelInventario, revisarLimite } from "@/lib/permisos/inventario";
 import { existenciasEnPais, NO_SE_PUDO_COMPROBAR } from "@/lib/wms/existencia-servidor";
 import { getPaisActual } from "@/lib/pais";
 import { detectarImagen } from "@/lib/seguridad/imagen";
+import { detectarVideo } from "@/lib/seguridad/video";
 import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -22,6 +23,7 @@ const RUTAS = ["/inventario-pedidos-despacho/cuanto-hay", "/inventario-despacho"
 const ES_UUID = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const SIN_MIGRACION = "Falta correr en Supabase la migración 0302 («¿Cuánto hay?»).";
 const SIN_MIGRACION_FOTOS = "Falta correr en Supabase la migración 0342 (fotos reales en «Cuánto hay»).";
+const SIN_MIGRACION_VIDEOS = "Falta correr en Supabase la migración 0375 (videos en «Cuánto hay»): por ahora sube solo fotos.";
 const nombreDe = (u: UsuarioActual) => (u.nombre || u.email || "Alguien").trim();
 
 /** Lo que pasó con el inventario de Despacho al responder: `ok` si quedó en la cantidad contada (o ya estaba), y el texto para mostrarlo. */
@@ -207,10 +209,42 @@ export async function prepararFotosCuantoHay(id: string, nombres: string[]): Pro
 }
 
 /**
- * Registra las fotos que despacho ya subió: **cada archivo se revisa por su contenido** (JPG, PNG, WebP o GIF; lo demás se borra), la petición queda atendida y a quien la pidió le llega el aviso con las fotos.
- * Solo se aceptan rutas de la carpeta de esa petición.
+ * Los primeros bytes de un archivo del almacén, para revisar qué es sin bajarlo entero (un video pesa hasta 50 MB): se pide con un enlace firmado de un
+ * minuto y un rango, y se corta la lectura al tener lo necesario. null si no se pudo leer.
  */
-export async function registrarFotosCuantoHay(id: string, rutas: string[]): Promise<{ ok: true; fotos: number; descartadas: number } | { error: string }> {
+async function primerosBytes(supabase: ReturnType<typeof createServiceClient>, ruta: string, cuantos = 64): Promise<Uint8Array | null> {
+  try {
+    const { data } = await supabase.storage.from(BUCKET_FOTOS_CUANTO_HAY).createSignedUrl(ruta, 60);
+    if (!data?.signedUrl) return null;
+    const r = await fetch(data.signedUrl, { headers: { Range: `bytes=0-${cuantos - 1}` }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok || !r.body) return null;
+    const lector = r.body.getReader();
+    const partes: Uint8Array[] = [];
+    let total = 0;
+    while (total < cuantos) {
+      const { done, value } = await lector.read();
+      if (done || !value) break;
+      partes.push(value);
+      total += value.length;
+    }
+    await lector.cancel().catch(() => undefined);
+    const bytes = new Uint8Array(total);
+    let i = 0;
+    for (const p of partes) {
+      bytes.set(p, i);
+      i += p.length;
+    }
+    return bytes.slice(0, cuantos);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Registra las fotos y videos que despacho ya subió: **cada archivo se revisa por su contenido** (fotos JPG, PNG, WebP o GIF; videos MP4, MOV o WebM desde
+ * el 30 nov 2026; lo demás se borra), la petición queda atendida y a quien la pidió le llega el aviso. Solo se aceptan rutas de la carpeta de esa petición.
+ */
+export async function registrarFotosCuantoHay(id: string, rutas: string[]): Promise<{ ok: true; fotos: number; videos: number; descartadas: number } | { error: string }> {
   return conPermiso(MODULO_DESPACHO, async (u) => {
     if (!ES_UUID(id)) return { error: "Petición no válida." };
     const supabase = createServiceClient();
@@ -227,29 +261,41 @@ export async function registrarFotosCuantoHay(id: string, rutas: string[]): Prom
       await borrar(candidatas);
       return { error: `Una petición admite hasta ${MAX_FOTOS_POR_PEDIDO} fotos.` };
     }
-    const buenas: string[] = [];
+    const buenas: { ruta: string; video: boolean }[] = [];
     const malas: string[] = [];
     for (const ruta of candidatas) {
-      const { data: archivo, error } = await supabase.storage.from(BUCKET_FOTOS_CUANTO_HAY).download(ruta);
-      if (error || !archivo || !detectarImagen(new Uint8Array(await archivo.slice(0, 64).arrayBuffer()))) malas.push(ruta);
-      else buenas.push(ruta);
+      const bytes = await primerosBytes(supabase, ruta);
+      if (bytes && detectarImagen(bytes)) buenas.push({ ruta, video: false });
+      else if (bytes && detectarVideo(bytes)) buenas.push({ ruta, video: true });
+      else malas.push(ruta);
     }
     await borrar(malas);
-    if (!buenas.length) return { error: "Los archivos no son imágenes (JPG, PNG o WebP)." };
-    const { error: e1 } = await supabase.from("tienda_cuanto_hay_fotos").insert(buenas.map((ruta) => ({ pregunta_id: id, ruta, subido_por: u.id, subido_por_nombre: nombreDe(u) })));
+    if (!buenas.length) return { error: "Los archivos no son fotos (JPG, PNG o WebP) ni videos (MP4 o MOV)." };
+    const videos = buenas.filter((b) => b.video).length;
+    const fotos = buenas.length - videos;
+    const filas = buenas.map((b) => ({ pregunta_id: id, ruta: b.ruta, subido_por: u.id, subido_por_nombre: nombreDe(u), es_video: b.video }));
+    let { error: e1 } = await supabase.from("tienda_cuanto_hay_fotos").insert(filas);
+    // Sin la migración 0375 no hay `es_video`: las fotos entran igual; un video no.
+    if (e1 && /es_video/.test(e1.message)) {
+      if (videos) {
+        await borrar(buenas.map((b) => b.ruta));
+        return { error: SIN_MIGRACION_VIDEOS };
+      }
+      ({ error: e1 } = await supabase.from("tienda_cuanto_hay_fotos").insert(filas.map(({ es_video: _v, ...resto }) => resto)));
+    }
     if (e1) {
-      await borrar(buenas);
-      return { error: "No se pudieron guardar las fotos." };
+      await borrar(buenas.map((b) => b.ruta));
+      return { error: "No se pudieron guardar los archivos." };
     }
     if (!p.respondido_en) await supabase.from("tienda_cuanto_hay").update({ respondido_por: u.id, respondido_por_nombre: nombreDe(u), respondido_en: new Date().toISOString() }).eq("id", id);
     if (p.pedido_por !== u.id) {
       const { data: t } = p.tienda_id ? await supabase.from("tiendas").select("nombre").eq("id", p.tienda_id).maybeSingle() : { data: { nombre: PROVEEDURIA.nombre } };
-      const aviso = avisoFotos({ producto: p.producto, tienda: (t?.nombre as string | undefined) ?? "tu tienda" }, buenas.length, nombreDe(u));
+      const aviso = avisoFotos({ producto: p.producto, tienda: (t?.nombre as string | undefined) ?? "tu tienda" }, fotos, nombreDe(u), videos);
       await supabase.from("notificaciones_usuario").insert({ usuario_id: p.pedido_por, tipo: "tarea", titulo: aviso.titulo, texto: aviso.texto, href: "/inventario-pedidos-despacho/cuanto-hay", autor_id: u.id, autor_nombre: nombreDe(u) });
     }
-    await registrarAuditoria({ accion: "subir_fotos_cuanto_hay", entidad: "tienda_cuanto_hay", entidadId: id, detalle: `${buenas.length} fotos de ${p.producto}${malas.length ? ` (${malas.length} descartadas)` : ""}` });
+    await registrarAuditoria({ accion: "subir_fotos_cuanto_hay", entidad: "tienda_cuanto_hay", entidadId: id, detalle: `${cuantosArchivos(fotos, videos)} de ${p.producto}${malas.length ? ` (${malas.length} descartadas)` : ""}` });
     for (const ruta of RUTAS) revalidatePath(ruta);
-    return { ok: true as const, fotos: buenas.length, descartadas: malas.length };
+    return { ok: true as const, fotos, videos, descartadas: malas.length };
   });
 }
 

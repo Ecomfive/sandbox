@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { prepararFotosCuantoHay, quitarFotoCuantoHay, registrarFotosCuantoHay, responderCuantoHay } from "@/app/(app)/inventario-pedidos-despacho/cuanto-hay/actions";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { VisorImagen } from "@/components/ui/visor-imagen";
 import { supabase } from "@/lib/supabase/client";
-import { BUCKET_FOTOS_CUANTO_HAY, MAX_BYTES_FOTO, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, cuandoCorto, type PreguntaCuantoHay } from "@/lib/cuanto-hay/reglas";
+import { BUCKET_FOTOS_CUANTO_HAY, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, archivoAdmitido, cuandoCorto, cuantosArchivos, type PreguntaCuantoHay } from "@/lib/cuanto-hay/reglas";
+import { ArchivosReales } from "./archivos-reales";
 
 /**
  * Una fila: quién pidió (su nombre y, debajo, cuándo), la cantidad en su propia columna con «Responder» al lado (en Respondidas, la cantidad dada
@@ -83,26 +83,27 @@ function Fila({ p, puedeResponder, ahora }: { p: PreguntaCuantoHay; puedeRespond
 }
 
 /**
- * Una petición de fotos reales (20 nov 2026): en vez de la cantidad, «Subir fotos» (varias a la vez, desde el celular o el computador) con sus miniaturas; cada una se puede ver en grande o quitar si se subió por error.
- * Las fotos suben directo al almacén y el servidor revisa cada archivo por su contenido.
+ * Una petición de fotos reales (20 nov 2026): en vez de la cantidad, «Subir fotos o video» (varios a la vez, desde el celular o el computador) con sus miniaturas; cada uno se puede ver en grande o
+ * quitar si se subió por error. Desde el 30 nov 2026 también videos (MP4 o MOV de hasta 50 MB; las fotos hasta 15 MB). Suben directo al almacén y el servidor revisa cada archivo por su contenido.
  */
 function FilaFotos({ p, puedeResponder, ahora }: { p: PreguntaCuantoHay; puedeResponder: boolean; ahora: Date }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const entrada = useRef<HTMLInputElement>(null);
   const [subiendo, setSubiendo] = useState<string | null>(null);
-  const [foto, setFoto] = useState<{ url: string; alt: string } | null>(null);
   const [quitando, iniciar] = useTransition();
 
   const subir = async (lista: FileList | null) => {
     const archivos = Array.from(lista ?? []);
     if (entrada.current) entrada.current.value = "";
     if (!archivos.length) return;
-    const buenos = archivos.filter((f) => f.size > 0 && f.size <= MAX_BYTES_FOTO && (f.type === "" || f.type.startsWith("image/")));
-    if (buenos.length < archivos.length) mostrarToast(`${archivos.length - buenos.length} archivo(s) no se subieron: solo fotos de hasta 15 MB.`, "destructive");
+    const buenos = archivos.filter((f) => archivoAdmitido(f) !== null);
+    if (buenos.length < archivos.length)
+      mostrarToast(`${archivos.length - buenos.length} archivo(s) no se subieron: solo fotos de hasta 15 MB y videos de hasta 50 MB (graba en la calidad normal del celular, 15 a 30 segundos).`, "destructive");
     if (!buenos.length) return;
-    if (p.fotos.length + buenos.length > MAX_FOTOS_POR_PEDIDO) return mostrarToast(`Una petición admite hasta ${MAX_FOTOS_POR_PEDIDO} fotos (ya tiene ${p.fotos.length}).`, "destructive");
+    if (p.fotos.length + buenos.length > MAX_FOTOS_POR_PEDIDO) return mostrarToast(`Una petición admite hasta ${MAX_FOTOS_POR_PEDIDO} fotos y videos (ya tiene ${p.fotos.length}).`, "destructive");
     let subidas = 0;
+    let videos = 0;
     for (let i = 0; i < buenos.length; i += MAX_FOTOS_POR_SUBIDA) {
       const lote = buenos.slice(i, i + MAX_FOTOS_POR_SUBIDA);
       setSubiendo(`Subiendo ${Math.min(i + lote.length, buenos.length)} de ${buenos.length}…`);
@@ -113,22 +114,23 @@ function FilaFotos({ p, puedeResponder, ahora }: { p: PreguntaCuantoHay; puedeRe
       }
       const rutas: string[] = [];
       for (let k = 0; k < lote.length; k++) {
-        const { error } = await supabase.storage.from(BUCKET_FOTOS_CUANTO_HAY).uploadToSignedUrl(permiso.permisos[k].ruta, permiso.permisos[k].token, lote[k], { contentType: lote[k].type || "image/jpeg" });
+        const { error } = await supabase.storage.from(BUCKET_FOTOS_CUANTO_HAY).uploadToSignedUrl(permiso.permisos[k].ruta, permiso.permisos[k].token, lote[k], { contentType: lote[k].type || (archivoAdmitido(lote[k]) === "video" ? "video/mp4" : "image/jpeg") });
         if (!error) rutas.push(permiso.permisos[k].ruta);
       }
       if (!rutas.length) {
-        mostrarToast("No se pudieron subir las fotos. Revisa la conexión e inténtalo de nuevo.", "destructive");
+        mostrarToast("No se pudieron subir los archivos. Revisa la conexión e inténtalo de nuevo.", "destructive");
         break;
       }
-      const r = await registrarFotosCuantoHay(p.id, rutas).catch(() => ({ error: "No se pudieron guardar las fotos." }));
+      const r = await registrarFotosCuantoHay(p.id, rutas).catch(() => ({ error: "No se pudieron guardar los archivos." }));
       if ("error" in r) {
         mostrarToast(r.error, "destructive");
         break;
       }
       subidas += r.fotos;
+      videos += r.videos;
     }
     setSubiendo(null);
-    if (subidas) mostrarToast(`Listo: ${subidas === 1 ? "1 foto" : `${subidas} fotos`}. Le llegó a ${p.pedidoPorNombre ?? "quien las pidió"}.`);
+    if (subidas || videos) mostrarToast(`Listo: ${cuantosArchivos(subidas, videos)}. Le llegó a ${p.pedidoPorNombre ?? "quien las pidió"}.`);
     router.refresh();
   };
 
@@ -143,7 +145,7 @@ function FilaFotos({ p, puedeResponder, ahora }: { p: PreguntaCuantoHay; puedeRe
     <tr className="border-b border-border last:border-b-0">
       <td className="px-4 py-2 font-medium">
         {p.producto}
-        <span className="ml-2 rounded-full bg-primario-suave px-2 py-0.5 text-xs font-medium text-primario">Fotos reales</span>
+        <span className="ml-2 rounded-full bg-primario-suave px-2 py-0.5 text-xs font-medium text-primario">Fotos o video</span>
         {p.pais && <span className="ml-1.5 rounded-full border border-border px-2 py-0.5 text-xs font-normal text-muted-foreground">{p.pais}</span>}
       </td>
       <td className="px-2 py-2 text-muted-foreground">{p.nota ?? "—"}</td>
@@ -155,35 +157,18 @@ function FilaFotos({ p, puedeResponder, ahora }: { p: PreguntaCuantoHay; puedeRe
       </td>
       <td className="px-2 py-2">
         <div className="flex flex-col gap-2">
-          {p.fotos.length > 0 && (
-            <ul role="list" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-              {p.fotos.map((f, i) => (
-                <li key={f.id} className="relative">
-                  <button type="button" onClick={() => setFoto({ url: f.url, alt: `Foto ${i + 1} de ${p.producto}` })} aria-label={`Ver la foto ${i + 1} de ${p.producto}`} className={`block overflow-hidden rounded-md border border-border ${anilloFoco}`}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- foto real firmada del almacén */}
-                    <img src={f.url} alt="" loading="lazy" className="h-14 w-14 object-cover" />
-                  </button>
-                  {puedeResponder && (
-                    <button type="button" onClick={() => quitar(f.id)} disabled={quitando} aria-label={`Quitar la foto ${i + 1} de ${p.producto}`} className={`absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-card text-xs font-semibold text-foreground shadow-sm hover:bg-muted disabled:opacity-50 ${anilloFoco}`}>
-                      ×
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          {p.fotos.length > 0 && <ArchivosReales archivos={p.fotos} producto={p.producto} onQuitar={puedeResponder ? quitar : undefined} quitando={quitando} />}
           {puedeResponder ? (
             <div className="flex flex-wrap items-center gap-2">
-              <input ref={entrada} type="file" accept="image/*" multiple className="sr-only" id={`fotos-${p.id}`} aria-label={`Fotos de ${p.producto}`} onChange={(e) => void subir(e.target.files)} disabled={!!subiendo} />
+              <input ref={entrada} type="file" accept="image/*,video/*" multiple className="sr-only" id={`fotos-${p.id}`} aria-label={`Fotos o video de ${p.producto}`} onChange={(e) => void subir(e.target.files)} disabled={!!subiendo} />
               <button type="button" onClick={() => entrada.current?.click()} disabled={!!subiendo} className={`inline-flex min-h-9 items-center rounded-md bg-primario px-3 text-sm font-semibold text-white disabled:opacity-50 ${anilloFoco}`}>
-                {subiendo ?? (p.fotos.length ? "Subir más fotos" : "Subir fotos")}
+                {subiendo ?? (p.fotos.length ? "Subir más" : "Subir fotos o video")}
               </button>
             </div>
           ) : (
             p.fotos.length === 0 && <span className="text-muted-foreground">—</span>
           )}
         </div>
-        <VisorImagen src={foto?.url ?? null} alt={foto?.alt} onClose={() => setFoto(null)} />
       </td>
       <td className="px-4 py-2">
         {p.respondidoEn ? (
@@ -243,7 +228,7 @@ export function ResponderCuantoHay({
           </tbody>
         </table>
       </div>
-      <p className="m-0 text-xs text-muted-foreground">Al responder o subir las fotos, le llega el aviso a quien lo pidió (en «Para ti») y pasa a «Respondidas».</p>
+      <p className="m-0 text-xs text-muted-foreground">Al responder o subir las fotos o el video, le llega el aviso a quien lo pidió (en «Para ti») y pasa a «Respondidas». Videos de hasta 50 MB: graba en la calidad normal del celular, de 15 a 30 segundos.</p>
     </div>
   );
 }

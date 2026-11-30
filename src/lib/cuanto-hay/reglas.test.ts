@@ -115,3 +115,19 @@ test("solo se registran rutas de la carpeta de ese pedido, sin repetir y con un 
   const muchas = Array.from({ length: 20 }, (_, i) => `fotos/${id}/f${i}.jpg`);
   assert.equal(rutasDeFotosValidas(muchas, id).length, MAX_FOTOS_POR_SUBIDA);
 });
+
+import { archivoAdmitido, avisoFotos as avisoArchivos, cuantosArchivos } from "./reglas";
+
+test("videos en «Cuánto hay» (30 nov 2026): fotos hasta 15 MB, videos hasta 50 MB", () => {
+  const MB = 1024 * 1024;
+  assert.equal(archivoAdmitido({ size: 3 * MB, type: "image/jpeg", name: "a.jpg" }), "foto");
+  assert.equal(archivoAdmitido({ size: 20 * MB, type: "image/jpeg", name: "a.jpg" }), null);
+  assert.equal(archivoAdmitido({ size: 40 * MB, type: "video/mp4", name: "a.mp4" }), "video");
+  assert.equal(archivoAdmitido({ size: 40 * MB, type: "", name: "IMG_0001.MOV" }), "video");
+  assert.equal(archivoAdmitido({ size: 60 * MB, type: "video/quicktime", name: "a.mov" }), null);
+  assert.equal(archivoAdmitido({ size: 1 * MB, type: "application/pdf", name: "a.pdf" }), null);
+  assert.equal(cuantosArchivos(3, 1), "3 fotos y 1 video");
+  assert.equal(cuantosArchivos(0, 2), "2 videos");
+  assert.equal(avisoArchivos({ producto: "Ajo", tienda: "Kenku" }, 0, "Yiletsi", 1).titulo, "Video real · Ajo (1)");
+  assert.equal(avisoArchivos({ producto: "Ajo", tienda: "Kenku" }, 2, "Yiletsi").titulo, "Fotos reales · Ajo (2)");
+});

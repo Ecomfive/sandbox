@@ -76,16 +76,22 @@ async function armar(supabase: SupabaseClient, filas: Fila[], tiendas: TiendaCua
     const idsPais = [...new Set(filas.map((f) => f.pais_id).filter((x): x is string => !!x))];
     const [{ data: ps }, { data: fs }] = await Promise.all([
       idsPais.length ? supabase.from("paises").select("id, nombre").in("id", idsPais) : Promise.resolve({ data: [] as { id: string; nombre: string }[] }),
-      supabase.from("tienda_cuanto_hay_fotos").select("id, pregunta_id, ruta").in("pregunta_id", ids).order("subido_en"),
+      // Con la 0375, si es video; sin ella, todo foto.
+      supabase
+        .from("tienda_cuanto_hay_fotos")
+        .select("id, pregunta_id, ruta, es_video")
+        .in("pregunta_id", ids)
+        .order("subido_en")
+        .then((r) => (r.error ? supabase.from("tienda_cuanto_hay_fotos").select("id, pregunta_id, ruta").in("pregunta_id", ids).order("subido_en") : r)),
     ]);
     for (const p of (ps ?? []) as { id: string; nombre: string }[]) paises.set(p.id, p.nombre);
-    const filasFoto = (fs ?? []) as { id: string; pregunta_id: string; ruta: string }[];
+    const filasFoto = (fs ?? []) as { id: string; pregunta_id: string; ruta: string; es_video?: boolean }[];
     if (filasFoto.length) {
       const { data: firmadas } = await supabase.storage.from(BUCKET_FOTOS_CUANTO_HAY).createSignedUrls(filasFoto.map((x) => x.ruta), 3600);
       const urlDe = new Map((firmadas ?? []).map((x) => [x.path, x.signedUrl] as const));
       for (const x of filasFoto) {
         const url = urlDe.get(x.ruta);
-        if (url) fotos.set(x.pregunta_id, [...(fotos.get(x.pregunta_id) ?? []), { id: x.id, url }]);
+        if (url) fotos.set(x.pregunta_id, [...(fotos.get(x.pregunta_id) ?? []), { id: x.id, url, video: x.es_video === true }]);
       }
     }
   }
