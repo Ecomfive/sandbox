@@ -43,3 +43,13 @@ test("unidades fuera de permiso: sin tienda o de otra tienda; sin límite, ningu
   assert.deepEqual(unidadesFueraDePermiso([a], [a, a]), []);
   assert.deepEqual(unidadesFueraDePermiso([a], [a, b, null, ""]), [b, null]);
 });
+
+import { limiteMasChico } from "./tiendas-permitidas";
+
+test("«Ver así» como otra persona: el límite más chico de los dos, nunca más que quien mira", () => {
+  assert.deepEqual(limiteMasChico(null, ["kenku"]), ["kenku"]);
+  assert.equal(limiteMasChico(null, null), null);
+  assert.deepEqual(limiteMasChico(["kenku", "nuvo"], null), ["kenku", "nuvo"]);
+  assert.deepEqual(limiteMasChico(["KENKU", "nuvo"], ["kenku", "oferfy"]), ["KENKU"]);
+  assert.deepEqual(limiteMasChico(["nuvo"], ["kenku"]), []);
+});

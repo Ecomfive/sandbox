@@ -66,3 +66,14 @@ export function modulosSegunTiendas(modulos: string[], permitidas: string[] | nu
   if (permitidas === null) return modulos;
   return modulos.filter((m) => !(MODULOS_TODA_LA_EMPRESA as readonly string[]).includes(m));
 }
+
+/**
+ * El límite más chico de dos (`null` = sin límite), para tiendas o países (30 nov 2026): «Ver así» como otra persona toma sus tiendas y países, pero nunca
+ * más de los que tiene quien mira.
+ */
+export function limiteMasChico(propio: string[] | null, otro: string[] | null): string[] | null {
+  if (propio === null) return otro;
+  if (otro === null) return propio;
+  const deOtro = new Set(otro.map((x) => x.toLowerCase()));
+  return propio.filter((x) => deOtro.has(x.toLowerCase()));
+}

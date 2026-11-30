@@ -347,7 +347,7 @@ convenciones técnicas del código.
   edición por módulo, mandan sobre el rol; igual al del rol no se guarda; **desde el 11 nov 2026 se editan en la misma matriz del rol**,
   `matriz-persona.tsx` con `fijarNivelPersonaLote` —botones por área y «Como el rol», marca «Propio» y «Volver al rol», filtro «Propios»—, pedido de
   Hernán para organizar Finanzas), países, puestos, alta y datos, y «Acceso efectivo»
-  (`src/lib/permisos/acceso.ts`: `nivelesEfectivos`, `diferencias`). «Ver así» ahora también va por persona (cookie `<dueno>:p-<persona>`).
+  (`src/lib/permisos/acceso.ts`: `nivelesEfectivos`, `diferencias`). «Ver así» ahora también va por persona (cookie `<dueno>:p-<persona>`). **Desde el 30 nov 2026 «Ver así» como persona usa también sus tiendas y países** (viendo como una asesora de Kenku salían todas las tiendas, que eran las de quien miraba): `getUsuarioActual` lee `tiendas_permitidas` y `paises_permitidos` de esa persona y toma `limiteMasChico` (tiendas-permitidas.ts, con prueba) con los propios: solo achica, nunca agranda. «Ver así» por rol sigue con las tiendas de quien mira.
   **Afinar** (`/usuarios/roles/[id]/afinar/[modulo]` y `/usuarios/personas/[id]/afinar/[modulo]`, `afinar/afinar-modulo.tsx`): dentro de un
   módulo que tiene catálogo (`CATALOGO_COMPRAS`; **solo Compras por ahora**; los demás módulos se dan o se quitan completos) se decide qué
   *pestañas* ve, qué *acciones* usa, qué *campos* ve/solo ve/oculta y qué *alcance* tiene (todas, solo las asignadas, solo las que creó). Se

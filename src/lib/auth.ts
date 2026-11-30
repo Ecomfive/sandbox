@@ -18,7 +18,7 @@ import {
 import { accionPermitida, contarAjustes, pestanaVisible, resolverAfinado, type Afinado, type FilaAfinada } from "@/lib/permisos/afinado";
 import { MODULOS_AFINABLES, catalogoDe } from "@/lib/permisos/catalogo";
 import { paginaInicialDe, primeraPestanaPermitida } from "@/lib/nav-data";
-import { leerTiendasPermitidas, modulosSegunTiendas } from "@/lib/finanzas/tiendas-permitidas";
+import { leerTiendasPermitidas, limiteMasChico, modulosSegunTiendas } from "@/lib/finanzas/tiendas-permitidas";
 import { RUTA_PORTAL_PROVEEDOR, cuentaDeProveedor } from "@/lib/proveedor/cuenta";
 import { RUTA_PANEL_REPARTIDOR, cuentaDeRepartidor } from "@/lib/despacho/cuenta-repartidor";
 
@@ -244,6 +244,9 @@ const cargarUsuario = cache(async (): Promise<{ usuario: UsuarioActual; administ
   let modulosSoloLectura = efectivo.modulosSoloLectura;
   let afinado = juntarAfinado(rol?.id ?? null, finos);
   let vistaPrevia: { rolId: string; rolNombre: string } | null = null;
+  // «Ver así» como una persona: también sus tiendas y países (30 nov 2026: viendo como una asesora de Kenku salían todas las tiendas, porque eran las de
+  // quien miraba). Solo pueden achicar lo que ve el administrador, nunca agrandarlo.
+  let limitesDeOtra: { tiendas: unknown; paises: unknown } | null = null;
   // Quién debe tener la verificación en dos pasos: lo que la persona puede de verdad, antes de «Ver así» y de las tiendas (seguridad · 19 nov 2026).
   const administraUsuarios = esAdministrador(efectivo);
 
@@ -260,15 +263,22 @@ const cargarUsuario = cache(async (): Promise<{ usuario: UsuarioActual; administ
     const idObjetivo = comoPersona ? objetivo.slice(2) : objetivo;
     if (duenoId === perfil.id && idObjetivo && ES_UUID.test(idObjetivo)) {
       if (comoPersona) {
-        const { data: otra } = await supabase.from("perfiles").select("id, nombre, email, rol_id, roles(id, nombre, permisos_rol(modulo, solo_lectura))").eq("id", idObjetivo).maybeSingle();
+        let { data: otra } = (await supabase
+          .from("perfiles")
+          .select("id, nombre, email, rol_id, paises_permitidos, tiendas_permitidas, roles(id, nombre, permisos_rol(modulo, solo_lectura))")
+          .eq("id", idObjetivo)
+          .maybeSingle()) as { data: Record<string, unknown> | null };
+        // Sin las columnas de países o tiendas (migraciones sin correr), como antes.
+        if (!otra) otra = (await supabase.from("perfiles").select("id, nombre, email, rol_id, roles(id, nombre, permisos_rol(modulo, solo_lectura))").eq("id", idObjetivo).maybeSingle()).data as Record<string, unknown> | null;
         if (otra) {
           const rolOtra = otra.roles as unknown as { id: string; nombre: string; permisos_rol?: Permiso[] } | null;
-          const finosOtra = await cargarPermisosFinos(supabase, otra.id);
+          const finosOtra = await cargarPermisosFinos(supabase, otra.id as string);
+          if ("tiendas_permitidas" in otra || "paises_permitidos" in otra) limitesDeOtra = { tiendas: otra.tiendas_permitidas ?? null, paises: otra.paises_permitidos ?? null };
           const plano = aAccesoPlano(nivelesEfectivos(rolOtra?.permisos_rol ?? [], finosOtra.propios));
           modulos = plano.modulos;
           modulosSoloLectura = plano.modulosSoloLectura;
           afinado = juntarAfinado(rolOtra?.id ?? null, { afinadosPersona: finosOtra.afinadosPersona, afinadosRoles: finos.afinadosRoles });
-          vistaPrevia = { rolId: rolOtra?.id ?? "", rolNombre: `${otra.nombre || otra.email}${rolOtra ? ` (${rolOtra.nombre})` : ""}` };
+          vistaPrevia = { rolId: rolOtra?.id ?? "", rolNombre: `${(otra.nombre as string) || (otra.email as string)}${rolOtra ? ` (${rolOtra.nombre})` : ""}` };
         }
       } else {
         const { data: rolPrevia } = await supabase
@@ -289,8 +299,9 @@ const cargarUsuario = cache(async (): Promise<{ usuario: UsuarioActual; administ
 
   // Con tiendas limitadas (gente de una tienda cliente), los módulos de toda la empresa no se tienen: no solo salen del menú,
   // el servidor tampoco los da, así que sus acciones y páginas los rechazan (auditoría de seguridad, 18 nov 2026). La lista de
-  // tiendas es la de la persona real, también en «Ver así».
-  const tiendasPermitidas = leerTiendasPermitidas((perfil as { tiendas_permitidas?: unknown }).tiendas_permitidas);
+  // tiendas es la de la persona real; en «Ver así» como otra persona, la que tenga menos de las dos (`limiteMasChico`).
+  const propias = leerTiendasPermitidas((perfil as { tiendas_permitidas?: unknown }).tiendas_permitidas);
+  const tiendasPermitidas = limitesDeOtra ? limiteMasChico(propias, leerTiendasPermitidas(limitesDeOtra.tiendas)) : propias;
   modulos = modulosSegunTiendas(modulos, tiendasPermitidas);
   modulosSoloLectura = modulosSegunTiendas(modulosSoloLectura, tiendasPermitidas);
 
@@ -306,7 +317,9 @@ const cargarUsuario = cache(async (): Promise<{ usuario: UsuarioActual; administ
     modulos,
     modulosSoloLectura,
     afinado,
-    paisesPermitidos: listaPaises((perfil as { paises_permitidos?: unknown }).paises_permitidos),
+    paisesPermitidos: limitesDeOtra
+      ? limiteMasChico(listaPaises((perfil as { paises_permitidos?: unknown }).paises_permitidos), listaPaises(limitesDeOtra.paises))
+      : listaPaises((perfil as { paises_permitidos?: unknown }).paises_permitidos),
     tiendasPermitidas,
   };
   return { usuario, administraUsuarios };
