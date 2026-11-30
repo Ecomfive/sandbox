@@ -17,11 +17,14 @@ import {
   venceProntoIcomfly,
   type TokensIcomfly,
 } from "./icomfly-oauth";
-import { formaDe, FUNCIONES_A_MIRAR, parametrosDe, primeraConversacion } from "./forma-conector";
+import { formaDe, primeraConversacion } from "./forma-conector";
+import { argumentosPara, codigosDe, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
 const TIEMPO = 25_000;
+/** El salto de línea entre el resumen de una prueba y su detalle. */
+const SALTO = String.fromCharCode(10);
 
 export interface ConexionIcomfly {
   tiendaId: string;
@@ -48,7 +51,8 @@ export async function conexionesIcomfly(supabase: SupabaseClient, tiendaIds: str
         mcpUrl: f.mcp_url as string,
         conectado: !!f.access_cifrado,
         conectadoEn: (f.conectado_en as string | null) ?? null,
-        ultimaPrueba: (f.ultima_prueba as string | null) ?? null,
+        // Solo el resumen: lo de debajo es el detalle técnico de la prueba y no va a la pantalla.
+        ultimaPrueba: (f.ultima_prueba as string | null)?.split(SALTO)[0] ?? null,
         ultimoError: (f.ultimo_error as string | null) ?? null,
       },
     ]),
@@ -293,27 +297,60 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   // Las funciones de pausa y de flujos, para ver con qué se pausa cada cosa en un chat (14 nov 2026).
   const pausa = lista.herramientas.map((h) => h.name).filter((n) => /paus|flujo|flow/i.test(n));
   const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}`;
-  // Debajo del resumen (no se muestra en pantalla) queda qué campos entrega el conector, sin ningún dato de clientes: hace falta para «Por atender» (30 nov 2026).
-  const detalle = await queEntrega(supabase, tiendaId, lista.herramientas).catch((): string => "No se pudo leer qué entrega.");
-  await supabase.from("tienda_icomfly").update({ ultima_prueba: `${resumen}\n${detalle}`.slice(0, 12_000), ultimo_error: null }).eq("tienda_id", tiendaId);
+  // Debajo del resumen (no se muestra en pantalla) queda qué dejan saber las funciones de lectura para «Por atender», sin datos de clientes (`prueba-conector.ts`, 30 nov 2026).
+  const detalle: string[] = [];
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([queEntrega(supabase, tiendaId, lista.herramientas, detalle).catch(() => detalle.push("No se pudo terminar la prueba.")), new Promise((listo) => (reloj = setTimeout(listo, TOPE_PRUEBA)))]);
+  clearTimeout(reloj);
+  await supabase.from("tienda_icomfly").update({ ultima_prueba: [resumen, ...detalle].join(SALTO).slice(0, 20_000), ultimo_error: null }).eq("tienda_id", tiendaId);
   return { resumen };
 }
 
-/** Los parámetros de las funciones de chats y los nombres de los campos de sus respuestas (`forma-conector.ts`). Solo lee. */
-async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramientas: HerramientaIcomfly[]): Promise<string> {
-  const lineas = FUNCIONES_A_MIRAR.map((n) => {
-    const h = herramientas.find((x) => x.name === n);
-    return h ? `${n}(${parametrosDe(h.inputSchema).join(", ")})` : `${n}: no está`;
-  });
-  const mirar = async (nombre: string, args: Record<string, unknown>) => {
+/** Las páginas que prueban la conexión tienen 60 segundos: la prueba se corta antes y queda lo que alcanzó a llegar. */
+const TOPE_PRUEBA = 40_000;
+
+/**
+ * ¿Alguna función deja saber qué chats piden un asesor o tienen el bot apagado? Llama solo funciones de lectura. Cada una escribe en su renglón de `lineas`, así que lo que no llegue a tiempo queda marcado.
+ */
+async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramientas: HerramientaIcomfly[], lineas: string[]): Promise<void> {
+  lineas.push(`funciones que interesan: ${nombresQueInteresan(herramientas.map((h) => h.name)).join(", ")}`);
+  const mirar = async (nombre: string, valores: Valores, fijar: Dato[], extra: (datos: unknown) => string = () => ""): Promise<unknown> => {
+    const h = herramientas.find((x) => x.name === nombre);
+    const i = lineas.push(`— ${nombre}: ${h ? "no respondió a tiempo" : "no está"}`) - 1;
+    if (!h) return null;
+    const firma = `— ${nombre}(${parametrosConObligatorios(h.inputSchema).join(", ")})`;
+    const args = argumentosPara(h.inputSchema, valores, fijar);
+    if (!args) {
+      lineas[i] = `${firma}: no se llamó, pide un dato que no se sabe llenar`;
+      return null;
+    }
     const r = await herramientaIcomfly(supabase, tiendaId, nombre, args);
-    lineas.push(`— ${nombre}: ${"error" in r ? "no respondió" : formaDe(r.datos).join(", ")}`);
-    return "error" in r ? null : r.datos;
+    if ("error" in r) {
+      lineas[i] = `${firma} con {${Object.keys(args).join(", ")}}: falló (${sinDatos(r.error).slice(0, 160)})`;
+      return null;
+    }
+    const mas = extra(r.datos);
+    lineas[i] = [`${firma} con {${Object.keys(args).join(", ")}}: ${resumenDeLista(r.datos)}`, mas, `campos: ${formaDe(r.datos).join(", ")}`].filter(Boolean).join(`${SALTO}  `);
+    return r.datos;
   };
-  const [recientes] = await Promise.all([mirar("listar_conversaciones_recientes", { limite: 100 }), mirar("mensajes_sin_responder", { limite: 100 })]);
-  const una = primeraConversacion(recientes);
-  if (una !== null) await mirar("ver_conversacion_whatsapp", { conversation_id: una, limite: 1 });
-  return lineas.join("\n");
+  const codigos = (datos: unknown) => `códigos: ${codigosDe(datos).join(", ") || "ninguno"}`;
+  const [etiquetas, recientes] = await Promise.all([
+    mirar("listar_etiquetas_chat", {}, [], (d) => {
+      const e = etiquetasDeAsesor(d);
+      return `${e.total} etiquetas; de asesor: ${e.deAsesor.map((x) => `«${x.nombre}» (id ${x.id ?? "?"}, chats ${x.chats ?? "?"})`).join(", ") || "ninguna"}`;
+    }),
+    mirar("listar_conversaciones_recientes", { limite: 50 }, ["limite"]),
+  ]);
+  const asesor = etiquetasDeAsesor(etiquetas).deAsesor.sort((a, b) => (b.chats ?? 0) - (a.chats ?? 0))[0];
+  const conversacion = primeraConversacion(recientes) ?? undefined;
+  await Promise.all([
+    mirar("listar_pedidos_por_etiqueta", { etiqueta: asesor?.nombre ?? "REQUERIMIENTO HUMANO", etiquetaId: asesor?.id ?? undefined, limite: 100, dias: 30 }, ["etiqueta", "etiquetaId", "limite", "dias"]),
+    mirar("get_bot_logs", { limite: 200, dias: 7, conversacion }, ["limite", "dias"], codigos),
+    mirar("buscar_en_chats", { texto: "asesor", limite: 100, dias: 30 }, ["texto", "limite", "dias"], (d) => `mensajes de la tienda que se repiten: ${mensajesRepetidos(d).join(" · ") || "ninguno"}`),
+    mirar("ver_reparto_chats", {}, [], codigos),
+    mirar("ver_reparto_de_un_chat", { conversacion }, ["conversacion"], codigos),
+    mirar("ver_estado_venta_chat", { conversacion }, ["conversacion"], codigos),
+  ]);
 }
 
 /** Desconecta: borra los tokens (la dirección del conector queda). */
