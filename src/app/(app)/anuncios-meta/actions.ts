@@ -28,7 +28,7 @@ import { leerCuentasMeta } from "@/lib/meta-ads/leer-cuentas";
 import { claveDeProducto, type Etapa } from "@/lib/meta-ads/nombre";
 import { normalizarActId } from "@/lib/meta-ads/normalizar";
 import { hoyEnPanama, probarAccesoMeta, restarDias, sincronizarCuenta } from "@/lib/meta-ads/sincronizar";
-import { DIAS_DE_DECISION } from "@/lib/meta-ads/sugerencias";
+import { vigenteHastaDe } from "@/lib/meta-ads/sugerencias";
 import { esHostDeVideoMeta } from "@/lib/meta-ads/video-angulo";
 import type { ActividadVista } from "@/lib/meta-ads/vistas";
 import { getPaisActual } from "@/lib/pais";
@@ -206,7 +206,7 @@ export async function soltarCorreccionMeta(id: string, campos: ("producto" | "an
   return { aviso: "En la próxima lectura vuelve a tomar lo que dice el nombre." };
 }
 
-/** Aceptar, rechazar (con porqué) o posponer una sugerencia. Queda recordado hasta que vence (aceptada 30 días, rechazada 90, pospuesta 7). */
+/** Aceptar, rechazar (con porqué) o posponer una sugerencia. Queda escondida hasta que vence (`DIAS_DE_DECISION`). */
 export async function decidirSugerenciaMeta(clave: string, estado: "aceptada" | "rechazada" | "pospuesta", nota?: string): Promise<Resultado> {
   const u = await requireModuloEscritura(MODULO);
   const k = String(clave ?? "").trim();
@@ -215,7 +215,7 @@ export async function decidirSugerenciaMeta(clave: string, estado: "aceptada" | 
   const texto = String(nota ?? "").trim().slice(0, 300);
   if (estado === "rechazada" && texto.length < 3) return { error: "Cuenta por qué la rechazas (así la próxima vez no se repite sin motivo)." };
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
-  const hasta = new Date(new Date(`${hoy}T00:00:00Z`).getTime() + DIAS_DE_DECISION[estado] * 86_400_000).toISOString().slice(0, 10);
+  const hasta = vigenteHastaDe(estado, hoy);
   const supabase = createServiceClient();
   const { error } = await supabase.from("meta_decisiones").upsert({ clave: k, estado, nota: texto || null, vigente_hasta: hasta, decidido_por: u.id, decidido_por_nombre: u.nombre ?? u.email ?? null, decidido_en: new Date().toISOString() }, { onConflict: "clave" });
   if (error) return { error: sinMigracion(error.message) ? MIGRACION : error.message };

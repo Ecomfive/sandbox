@@ -47,6 +47,9 @@ export function leerValorOfertas(valor: unknown): Record<string, OfertasProducto
 /** Dónde se guardan las páginas ya medidas (página sin parámetros → rasgos). */
 export const claveDePaginasMedidas = (paisId: string): string => `landing_rasgos:${paisId}`;
 
+/** Quita de lo medido y guardado lo que ya no se mide (el botón de compra, que salía mal: ver `rasgosDePagina`). */
+export const sinRasgosRetirados = (rasgos: readonly string[]): string[] => rasgos.filter((r) => !r.startsWith("Botones de compra:"));
+
 /** Las páginas ya medidas, sin las que fallaron al descargarse. */
 export function leerValorPaginas(valor: unknown): Record<string, string[]> {
   const crudo = valor && typeof valor === "object" ? (valor as { paginas?: unknown }).paginas : null;
@@ -54,7 +57,7 @@ export function leerValorPaginas(valor: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const [url, g] of Object.entries(crudo as Record<string, unknown>)) {
     const o = g as { rasgos?: unknown; error?: unknown } | null;
-    if (o && !o.error && Array.isArray(o.rasgos) && o.rasgos.length) out[url] = o.rasgos.map(String);
+    if (o && !o.error && Array.isArray(o.rasgos) && o.rasgos.length) out[url] = sinRasgosRetirados(o.rasgos.map(String));
   }
   return out;
 }
@@ -72,7 +75,6 @@ export function fallasDePagina(rasgos: readonly string[] | undefined): string[] 
   if (!tiene("muestra el precio")) out.push("no muestra el precio");
   if (!tiene("habla de garantía o devolución")) out.push("no habla de garantía ni devolución");
   if (!tiene("muestra reseñas o testimonios")) out.push("no muestra reseñas ni testimonios");
-  if (tiene("Botones de compra: ninguno visible")) out.push("no tiene un botón de compra visible");
   if (tiene("Velocidad de la página: lenta")) out.push("carga lenta (más de 2,5 segundos)");
   if (tiene("Peso de la página: pesada")) out.push("pesa más de 1,5 MB");
   return out;
