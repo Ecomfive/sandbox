@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepararContexto } from "../publicaciones/vincular";
 import { pedidosPorDia, productosVendidos, resumirPedidos, type LineaVendida, type PedidoResumen } from "./resumen";
-import { nombreVariante, sugerirParaVariante, textosDeSku, tituloVariante } from "./vincular-variante";
+import { buscadorPorSku, nombreVariante, sugerirParaVariante, textosDeSku, tituloVariante, unionesPorSku } from "./vincular-variante";
 
 const p = (estado: PedidoResumen["estado"], total: number, unidades = 1, creado = "2026-11-02T15:00:00Z"): PedidoResumen => ({ estado, total, unidades, creado });
 
@@ -90,4 +90,34 @@ test("sugerencia: un SKU de Shopify «N.º/CÓDIGO» (así está en Kenku) es ex
   const r = sugerirParaVariante({ productoTitulo: "Batana Oil Premium", varianteTitulo: "Default Title", sku: "0007/ACEITE/BATANA/ROMERO", huella: null }, ctx);
   assert.equal(r.tipo, "seguro");
   assert.equal(r.skuId, "ab");
+});
+
+test("con nuestro «N.º/SKU» la variante se une sola; un número ajeno o una decisión de alguien no", () => {
+  const p = (id: string, codigo: string, numero: number, padreId: string | null = null) => ({ id, codigo, numero, padreId });
+  const buscar = buscadorPorSku([
+    p("po", "CORTADORA/PASTO", 636),
+    p("cr", "CREATINA/FOR/WOMEN", 57),
+    p("ot", "OTRO", 12),
+    p("faja", "FAJA/PANTY", 295),
+    p("fajaL", "FAJA/PANTY/BEIGE/L", 1494, "faja"),
+    p("dos", "ADEUS", 2),
+  ]);
+  assert.equal(buscar("0636/CORTADORA/PASTO"), "po");
+  assert.equal(buscar(" cortadora/pasto "), "po");
+  assert.equal(buscar("9999/CORTADORA/PASTO"), "po", "un N.º que ya no existe (productos fusionados) no estorba: manda el SKU");
+  assert.equal(buscar("0012/CORTADORA/PASTO"), null, "el N.º es de otro producto");
+  assert.equal(buscar("0295/FAJA/PANTY/BEIGE/L"), "fajaL", "la variante con el N.º de su principal");
+  assert.equal(buscar("0636/PODADORA/VIEJA"), "po", "el SKU se renombró en el sistema: vale el N.º");
+  assert.equal(buscar("0295/FAJA/PANTY/ROJA"), null, "un principal con variantes: no se sabe cuál");
+  assert.equal(buscar("2/SUJETADORES/BEIGE"), null, "un número sin las 4 cifras no es el nuestro");
+  assert.equal(buscar("8888/NADA"), null);
+  assert.equal(buscar(null), null);
+  const v = (id: string, sku: string | null, skuMaestroId: string | null = null, decidida = false) => ({ id, sku, skuMaestroId, decidida });
+  assert.deepEqual(
+    unionesPorSku(
+      [v("a", "0636/CORTADORA/PASTO"), v("b", "0636/CORTADORA/PASTO", null, true), v("c", "0057/CREATINA/FOR/WOMEN", "pack"), v("d", "0057/CREATINA/FOR/WOMEN"), v("e", "KN-123"), v("f", null)],
+      buscar,
+    ),
+    [{ id: "a", skuId: "po" }],
+  );
 });

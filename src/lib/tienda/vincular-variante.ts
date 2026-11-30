@@ -1,6 +1,6 @@
-// Gestión de tienda › Productos de Shopify (3 nov 2026): la sugerencia del producto nuestro para cada variante de Shopify, con las mismas reglas que
-// Gestión de IDs Dropi (`sugerirSku` de publicaciones/vincular.ts: exacta por SKU o nombre, parecido por nombre o foto, y un pack va a su compuesto).
-// El SKU de Shopify cuenta para la coincidencia exacta. Una persona confirma siempre: aquí solo se sugiere. Sin base ni React.
+// Gestión de tienda › Productos de Shopify (3 nov 2026): el producto nuestro de cada variante de Shopify. Con nuestro SKU («N.º/CÓDIGO», el código o el N.º) se une solo
+// (30 nov 2026); lo demás se sugiere con las mismas reglas que Gestión de IDs Dropi (`sugerirSku` de publicaciones/vincular.ts: nombre igual, parecido por nombre
+// o foto, y un pack va a su compuesto) y lo confirma una persona. Sin base ni React.
 
 import { sugerirSku, type ContextoVincular, type Sugerencia } from "@/lib/publicaciones/vincular";
 
@@ -33,6 +33,66 @@ export function textosDeSku(sku: string | null | undefined): string[] {
   if (!s) return [];
   const m = /^\d{1,5}\/(.+)$/.exec(s);
   return m ? [s, m[1].trim()] : [s];
+}
+
+export interface ProductoConSku {
+  id: string;
+  codigo: string;
+  /** El N.º correlativo del producto. */
+  numero: number | null;
+  /** El producto principal, si es una variante. */
+  padreId: string | null;
+}
+
+const igualar = (s: string) => s.trim().toLowerCase();
+
+/**
+ * El producto nuestro de un SKU de Shopify (30 nov 2026, pedido de Jhokser: en las tiendas es «N.º correlativo/SKU», como «0636/CORTADORA/PASTO»). En orden:
+ *   · el texto entero o lo que va tras el N.º es exactamente nuestro SKU. Si el N.º es de otro producto no se adivina, salvo que sea el principal de esa variante;
+ *   · el SKU no existe (se renombró en el sistema) pero el N.º, escrito con sus 4 cifras, es de un producto sin variantes: vale el N.º.
+ * null = no se sabe.
+ */
+export function buscadorPorSku(productos: readonly ProductoConSku[]): (sku: string | null | undefined) => string | null {
+  const porCodigo = new Map(productos.map((p) => [igualar(p.codigo), p]));
+  const porNumero = new Map(productos.flatMap((p) => (p.numero === null ? [] : [[Number(p.numero), p] as const])));
+  const conVariantes = new Set(productos.flatMap((p) => (p.padreId ? [p.padreId] : [])));
+  return (sku) => {
+    const s = (sku ?? "").trim();
+    if (!s) return null;
+    const entero = porCodigo.get(igualar(s));
+    if (entero) return entero.id;
+    const m = /^(\d{1,5})\/(.+)$/.exec(s);
+    if (!m) return null;
+    const delCodigo = porCodigo.get(igualar(m[2]));
+    const delNumero = porNumero.get(Number(m[1]));
+    if (delCodigo) return !delNumero || delNumero.id === delCodigo.id || delNumero.id === delCodigo.padreId ? delCodigo.id : null;
+    // Solo con las 4 cifras de nuestro correlativo: un «2/…» de otro origen no es nuestro producto 2.
+    return delNumero && m[1].length >= 4 && !conVariantes.has(delNumero.id) ? delNumero.id : null;
+  };
+}
+
+export interface VarianteParaUnir {
+  id: string;
+  sku: string | null;
+  skuMaestroId: string | null;
+  /** Alguien ya decidió sobre ella (la desunió o la marcó «no sale de bodega»): no se toca. */
+  decidida: boolean;
+}
+
+/**
+ * Las variantes que se pueden unir solas: sin unir, sin una decisión de una persona y con un SKU que dice cuál es el producto. Si otra variante de la tienda con el mismo
+ * SKU está unida a un producto distinto (un 2x1 unido a su pack), tampoco: lo decide una persona.
+ */
+export function unionesPorSku(variantes: readonly VarianteParaUnir[], buscar: (sku: string | null) => string | null): { id: string; skuId: string }[] {
+  const unidas = new Map<string, Set<string>>();
+  for (const v of variantes) if (v.sku && v.skuMaestroId) unidas.set(igualar(v.sku), (unidas.get(igualar(v.sku)) ?? new Set()).add(v.skuMaestroId));
+  return variantes.flatMap((v) => {
+    if (v.skuMaestroId || v.decidida || !v.sku) return [];
+    const skuId = buscar(v.sku);
+    if (!skuId) return [];
+    const otras = unidas.get(igualar(v.sku));
+    return otras && [...otras].some((x) => x !== skuId) ? [] : [{ id: v.id, skuId }];
+  });
 }
 
 /** La sugerencia para una variante: primero con el nombre completo (producto y variante) y, si no da nada, con el del producto solo. */

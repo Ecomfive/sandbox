@@ -2225,13 +2225,14 @@ export const GUIAS: GuiaModulo[] = [
     modulo: "tienda-productos",
     titulo: "Productos de Shopify",
     ruta: "/tienda-tiendas/productos",
-    resumen: "Cada variante de Shopify unida a uno de nuestros productos, aunque su SKU sea distinto.",
+    resumen: "Cada variante de Shopify unida a uno de nuestros productos: sola si trae nuestro SKU, o a mano si es distinto.",
     secciones: [
       {
         titulo: "Uso",
         pasos: [
           "El SKU de Shopify puede ser distinto al nuestro. En vez de cambiarlo en Shopify, cada variante se une aquí con su producto de Producto, y con eso cada pedido sabe qué sale de bodega y lo vendido se cuenta por producto.",
-          "El sistema sugiere el producto con las mismas reglas de Gestión de IDs Dropi: SKU o nombre igual, nombre parecido o la misma foto. Un pack o combo va a su producto compuesto.",
+          "Si el SKU de Shopify es «N.º correlativo/SKU nuestro» (como «0636/CORTADORA/PASTO»), la variante se une sola al traer los productos, y un pedido recién llegado ya sale con su producto. También vale nuestro SKU sin el número; y si el SKU cambió en el sistema, basta el número de 4 cifras (salvo en un producto con variantes). No se une sola si el número es de otro producto distinto al del SKU, si alguien la desunió o la marcó «No sale de bodega», o si otra variante con el mismo SKU está unida a un producto distinto (un 2x1 unido a su pack): eso se decide a mano.",
+          "Para las demás, el sistema sugiere el producto con las reglas de Gestión de IDs Dropi: nombre igual o parecido, o la misma foto. Un pack o combo va a su producto compuesto.",
           "Tarjetas: Vinculadas, Por confirmar (con sugerencia), Sin vincular (sin sugerencia: se busca a mano) y No sale de bodega. Tocar una filtra la lista.",
           "En cada fila: «Confirmar» acepta la sugerencia, «Elegir otro» o «Buscar producto» abre el buscador de productos, «Quitar» deshace el vínculo y «No sale de bodega» marca lo que no es un producto físico (garantía extendida, envío prioritario), que no cuenta como vendido. Si hay sugerencias con SKU o nombre igual, un botón las confirma todas de una vez.",
           "Las variantes llegan de Shopify con «Traer de Shopify» (y solas cada 12 horas en la revisión de la tienda), siempre solo de lectura. Al unir una variante, los pedidos de la tienda toman ese producto: por el SKU de Shopify y, en los del Excel de Finanzas, por el nombre exacto del producto",
@@ -2434,6 +2435,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-11-30", titulo: "Pedidos de tienda: los productos con nuestro SKU se unen solos", texto: "Si el SKU de Shopify trae nuestro número y SKU (como «0636/CORTADORA/PASTO»), el producto se une solo y el pedido ya no sale «Sin vincular». Los pedidos que estaban sin unir se completan con «Traer de Shopify» o solos en la revisión de la tienda. Lo que alguien unió a mano no se cambia, y lo que se quite desde ahora no se vuelve a unir solo.", modulo: "tienda-productos", href: "/tienda-tiendas/productos" },
   { fecha: "2026-11-30", titulo: "Anuncios Meta: ahora se miran 8 días en vez de 7", texto: "El botón «7 días» pasó a «8 días» y es el que abre por defecto. Lo mismo en todo el módulo: las sugerencias y sus tarjetas (CPA de 8 días y de los 8 anteriores), lo que está en marcha, la frecuencia, Equipo y las vigilancias. «Por qué empeora» compara los últimos 8 días con los 8 anteriores, y las tendencias recientes de Hallazgos, los últimos 8 con los 24 anteriores. Lo ya guardado del historial y la frecuencia se ponen al día con la siguiente lectura.", modulo: "anuncios-meta", href: "/anuncios-meta" },
   { fecha: "2026-11-30", titulo: "Confirmación: chats por atender, ordenados por tiempo de espera", texto: "En Confirmación, el botón «Por atender» (junto a las tiendas) muestra los chats de WhatsApp sin responder y los que tienen el bot desactivado desde el sistema, del que más lleva esperando al que menos, y permite abrirlos ahí mismo. También se corrigió el interruptor de «Los flujos» del chat, que usaba una función equivocada de iComfly.", modulo: "tienda-confirmacion", href: "/tienda-pedidos/confirmacion/por-atender" },
   { fecha: "2026-11-30", titulo: "Pedidos de tienda: «Programados» para recuperar la venta", texto: "Cuando el cliente dice «para el 15», «para el 30» o «para enero», en la ficha «Novedad» ahora pide para cuándo lo quiere (con botones rápidos o una fecha). El pedido sigue vivo con «novedad» y sale en la nueva vista «Programados», ordenada de la fecha más próxima a la más lejana, para contactar al cliente cerca de esa fecha y confirmarlo. Arriba se ve cuánto suman y cuántos se recuperaron o se perdieron en el mes.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
