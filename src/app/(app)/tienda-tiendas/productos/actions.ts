@@ -28,7 +28,8 @@ export async function vincularVariante(varianteId: string, skuId: string | null)
   }
   const { error } = await supabase
     .from("tienda_variantes")
-    .update({ sku_maestro_id: skuId, no_fisico: false, vinculado_por: skuId ? usuario.id : null, vinculado_en: skuId ? new Date().toISOString() : null })
+    // Quitar la unión también se anota con quién: así el sistema no la vuelve a unir sola por el SKU.
+    .update({ sku_maestro_id: skuId, no_fisico: false, vinculado_por: usuario.id, vinculado_en: new Date().toISOString() })
     .eq("id", varianteId);
   if (error) return { error: "No se pudo guardar." };
   // Los pedidos de la tienda (12 nov 2026): sus líneas toman el producto unido, o lo pierden si se deshizo la unión.
@@ -95,7 +96,7 @@ export async function traerProductosShopify(tiendaId: string): Promise<{ error?:
     revalidatePath("/tienda-tiendas/productos");
     revalidatePath("/tienda-pedidos");
     return {
-      resumen: `${t.nombre}: ${r.productos} productos con ${r.variantes} variantes (${r.nuevas} nuevas${r.yaNoEstan ? `, ${r.yaNoEstan} ya no están en Shopify` : ""})${lineas ? ` · ${lineas} líneas de pedidos con su producto` : ""}.`,
+      resumen: `${t.nombre}: ${r.productos} productos con ${r.variantes} variantes (${r.nuevas} nuevas${r.yaNoEstan ? `, ${r.yaNoEstan} ya no están en Shopify` : ""})${r.unidas ? ` · ${r.unidas} unidas solas por su SKU` : ""}${lineas ? ` · ${lineas} líneas de pedidos con su producto` : ""}.`,
     };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudieron traer los productos." };

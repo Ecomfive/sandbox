@@ -22,8 +22,8 @@ export const maxDuration = 60;
 
 /**
  * Gestión de tienda › Productos de Shopify ↔ Producto (3 nov 2026): cada variante de Shopify de las tiendas del país se une a uno de nuestros productos.
- * El SKU de Shopify puede ser distinto al nuestro: la unión se guarda aquí y en Shopify no se cambia nada. El sistema sugiere (SKU o nombre igual,
- * nombre parecido o misma foto, con las reglas de Gestión de IDs Dropi) y una persona confirma. Con eso cada pedido sabe qué producto sale de bodega.
+ * La unión se guarda aquí y en Shopify no se cambia nada. Con nuestro SKU exacto se une sola; con un SKU distinto el sistema sugiere (nombre igual o
+ * parecido, o misma foto, con las reglas de Gestión de IDs Dropi) y una persona confirma. Con eso cada pedido sabe qué producto sale de bodega.
  */
 export default async function ProductosTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
   const usuario = await requireModulo("tienda-productos");

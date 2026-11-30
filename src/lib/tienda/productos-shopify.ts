@@ -1,7 +1,7 @@
 // Gestión de tienda › Productos de Shopify (12 nov 2026, punto 2 de la comparación con Mi Reto Digital): los productos y variantes de una tienda conectada
-// se traen de Shopify (solo lectura, GraphQL) a `tienda_variantes`, donde una persona los une con nuestros productos. Con la unión hecha, las líneas de los
-// pedidos de esa tienda (`ven_orden_lineas.sku_maestro_id`) saben qué producto nuestro salió: por el SKU de Shopify y, en las del Excel de Finanzas (que no
-// traen SKU), por el nombre exacto del producto. Solo servidor.
+// se traen de Shopify (solo lectura, GraphQL) a `tienda_variantes` y se unen con nuestros productos: solas las que traen nuestro «N.º/SKU» (30 nov 2026) y las
+// demás las confirma una persona. Las líneas de los pedidos (`ven_orden_lineas.sku_maestro_id`) saben así qué producto nuestro salió: por la unión del SKU de
+// Shopify, por nuestro «N.º/SKU» y, en las del Excel de Finanzas (que no traen SKU), por el nombre exacto del producto. Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { huellaFoto } from "@/lib/wms/huella-foto";
@@ -9,6 +9,7 @@ import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { mismaTiendaUnidad, nombreComparable } from "./ordenes-finanzas";
 import { accesoDeApp, appDeTienda } from "./shopify-app";
+import { buscadorPorSku, unionesPorSku } from "./vincular-variante";
 
 const VERSION_API = "2026-07";
 /** Cuántas fotos nuevas se miran por vez para la huella (la sugerencia por foto); las demás, en la próxima. */
@@ -48,9 +49,46 @@ export interface ResultadoProductos {
   nuevas: number;
   yaNoEstan: number;
   huellas: number;
+  /** Variantes que se unieron solas por traer nuestro SKU. */
+  unidas: number;
 }
 
-/** Trae todos los productos y variantes de la tienda desde Shopify a `tienda_variantes`. La unión con nuestros productos no se toca. */
+/** Nuestros productos, para buscar por el SKU de Shopify. */
+async function catalogoPorSku(supabase: SupabaseClient): Promise<(sku: string | null | undefined) => string | null> {
+  const filas = await traerTodasLasFilas<{ id: string; codigo: string; numero: number | null; padre_id: string | null }>((d, h) => supabase.from("skus_maestros").select("id, codigo, numero, padre_id").order("id").range(d, h));
+  return buscadorPorSku(filas.map((f) => ({ id: f.id, codigo: f.codigo, numero: f.numero, padreId: f.padre_id })));
+}
+
+/** Une las variantes de la tienda que traen nuestro SKU y sobre las que nadie había decidido (`unionesPorSku`). `vinculado_por` queda vacío: lo hizo el sistema. */
+async function unirVariantesPorSku(supabase: SupabaseClient, tiendaId: string): Promise<number> {
+  const vs = await traerTodasLasFilas<{ id: string; sku: string | null; sku_maestro_id: string | null; no_fisico: boolean; vinculado_por: string | null }>((d, h) =>
+    supabase.from("tienda_variantes").select("id, sku, sku_maestro_id, no_fisico, vinculado_por").eq("tienda_id", tiendaId).order("id").range(d, h),
+  );
+  if (!vs.some((v) => !v.sku_maestro_id && v.sku)) return 0;
+  const uniones = unionesPorSku(
+    vs.map((v) => ({ id: v.id, sku: v.sku, skuMaestroId: v.sku_maestro_id, decidida: v.no_fisico || !!v.vinculado_por })),
+    await catalogoPorSku(supabase),
+  );
+  const porProducto = new Map<string, string[]>();
+  for (const u of uniones) porProducto.set(u.skuId, [...(porProducto.get(u.skuId) ?? []), u.id]);
+  const ahora = new Date().toISOString();
+  let total = 0;
+  for (const [skuId, ids] of porProducto) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const { error, count } = await supabase
+        .from("tienda_variantes")
+        .update({ sku_maestro_id: skuId, vinculado_en: ahora }, { count: "exact" })
+        .in("id", ids.slice(i, i + 200))
+        .is("sku_maestro_id", null)
+        .is("vinculado_por", null)
+        .eq("no_fisico", false);
+      if (!error) total += count ?? 0;
+    }
+  }
+  return total;
+}
+
+/** Trae todos los productos y variantes de la tienda desde Shopify a `tienda_variantes`. Las uniones que ya hay no se tocan; las que traen nuestro SKU se unen solas. */
 export async function traerProductosTienda(supabase: SupabaseClient, tienda: { id: string; nombre: string }): Promise<ResultadoProductos> {
   const app = appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
@@ -104,8 +142,9 @@ export async function traerProductosTienda(supabase: SupabaseClient, tienda: { i
   const fotoCambio = filas.filter((f) => previas.has(f.shopify_variante_id) && previas.get(f.shopify_variante_id) !== f.foto_url).map((f) => f.shopify_variante_id);
   for (let i = 0; i < fotoCambio.length; i += 200)
     await supabase.from("tienda_variantes").update({ foto_huella: null }).eq("tienda_id", tienda.id).in("shopify_variante_id", fotoCambio.slice(i, i + 200));
+  const unidas = await unirVariantesPorSku(supabase, tienda.id);
   const huellas = await completarHuellas(supabase, tienda.id);
-  return { productos: productos.length, variantes: filas.length, nuevas: filas.filter((f) => !previas.has(f.shopify_variante_id)).length, yaNoEstan: yaNo.length, huellas };
+  return { productos: productos.length, variantes: filas.length, nuevas: filas.filter((f) => !previas.has(f.shopify_variante_id)).length, yaNoEstan: yaNo.length, huellas, unidas };
 }
 
 /** La huella de las fotos que todavía no la tienen (para sugerir por foto), unas pocas por vez. Nunca lanza. */
@@ -137,8 +176,9 @@ async function unidadDeTienda(supabase: SupabaseClient, tiendaId: string): Promi
 }
 
 /**
- * Pasa las uniones de la tienda a las líneas de sus pedidos (`ven_orden_lineas.sku_maestro_id`): por SKU de Shopify y, en las líneas sin SKU (el Excel),
- * por el nombre exacto del producto cuando ese producto de Shopify tiene una sola unión. Solo cambia las líneas cuyo producto no coincide. Devuelve cuántas.
+ * Pasa las uniones de la tienda a las líneas de sus pedidos (`ven_orden_lineas.sku_maestro_id`): por la unión del SKU de Shopify; si no la hay y la línea no
+ * tiene producto, por nuestro «N.º/SKU» (así el pedido de un producto recién creado no queda «Sin vincular»); y, en las líneas sin SKU (el Excel), por el
+ * nombre exacto del producto cuando ese producto de Shopify tiene una sola unión. Solo cambia las líneas cuyo producto no coincide. Devuelve cuántas.
  */
 export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId: string, soloOrdenes?: string[]): Promise<number> {
   const unidad = await unidadDeTienda(supabase, tiendaId);
@@ -154,9 +194,15 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
     const t = nombreComparable(v.producto_titulo as string);
     porTitulo.set(t, (porTitulo.get(t) ?? new Set()).add(v.sku_maestro_id as string));
   }
-  if (!porSku.size && !porTitulo.size) return 0;
+  // Los SKU que una persona dejó sin unir (o marcó «no sale de bodega»): sus líneas no se unen por el SKU.
+  const decididas = await traerTodasLasFilas<{ sku: string | null }>((d, h) =>
+    supabase.from("tienda_variantes").select("sku").eq("tienda_id", tiendaId).is("sku_maestro_id", null).not("vinculado_por", "is", null).order("id").range(d, h),
+  );
+  const sinUnir = new Set(decididas.flatMap((v) => (v.sku ? [skuLimpio(v.sku)] : [])));
+  // Nuestro catálogo solo se lee si hace falta.
+  let catalogo: ((sku: string | null | undefined) => string | null) | null = null;
   // Las líneas de la tienda (o solo las de esos pedidos), de a 1 000. Se agrupan por lo que las une (su SKU o el nombre del producto) y su destino.
-  const grupos = new Map<string, { destino: string; campo: "sku" | "producto"; valor: string; ordenes: Set<string> }>();
+  const grupos = new Map<string, { destino: string; campo: "sku" | "producto"; valor: string; soloVacias: boolean; ordenes: Set<string> }>();
   for (let desde = 0; ; desde += 1000) {
     let q = supabase.from("ven_orden_lineas").select("orden_id, linea, producto, sku, sku_maestro_id, ven_ordenes!inner(unidad_id)").eq("ven_ordenes.unidad_id", unidad);
     if (soloOrdenes) q = q.in("orden_id", soloOrdenes);
@@ -166,9 +212,16 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
       let destino: string | undefined;
       let campo: "sku" | "producto" = "sku";
       let valor = "";
+      let soloVacias = false;
       if (l.sku) {
         destino = porSku.get(skuLimpio(l.sku));
         valor = l.sku;
+      }
+      // Nuestro «N.º/SKU»: solo para una línea sin producto (lo ya unido no se cambia por esto).
+      if (!destino && l.sku && !l.sku_maestro_id && !sinUnir.has(skuLimpio(l.sku))) {
+        catalogo ??= await catalogoPorSku(supabase);
+        destino = catalogo(l.sku) ?? undefined;
+        soloVacias = !!destino;
       }
       // Sin SKU (el Excel) o con un SKU que ya no está en Shopify (el pedido guarda el SKU que tenía el producto ese día): por el nombre exacto.
       if (!destino && l.producto) {
@@ -178,23 +231,26 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
         valor = l.producto;
       }
       if (!destino || destino === l.sku_maestro_id) continue;
-      const clave = `${destino}|${campo}|${valor}`;
-      const g = grupos.get(clave) ?? { destino, campo, valor, ordenes: new Set<string>() };
+      const clave = `${destino}|${campo}|${valor}|${soloVacias}`;
+      const g = grupos.get(clave) ?? { destino, campo, valor, soloVacias, ordenes: new Set<string>() };
       g.ordenes.add(l.orden_id);
       grupos.set(clave, g);
     }
     if (data.length < 1000) break;
   }
   // Cada grupo se actualiza de a 150 pedidos (por su SKU o su nombre exacto dentro de esos pedidos), 8 consultas a la vez.
-  const tareas: { destino: string; campo: "sku" | "producto"; valor: string; ordenes: string[] }[] = [];
+  const tareas: { destino: string; campo: "sku" | "producto"; valor: string; soloVacias: boolean; ordenes: string[] }[] = [];
   for (const g of grupos.values()) {
     const ordenes = [...g.ordenes];
-    for (let i = 0; i < ordenes.length; i += 150) tareas.push({ destino: g.destino, campo: g.campo, valor: g.valor, ordenes: ordenes.slice(i, i + 150) });
+    for (let i = 0; i < ordenes.length; i += 150) tareas.push({ destino: g.destino, campo: g.campo, valor: g.valor, soloVacias: g.soloVacias, ordenes: ordenes.slice(i, i + 150) });
   }
   let total = 0;
   for (let i = 0; i < tareas.length; i += 8) {
     const hechas = await Promise.all(
-      tareas.slice(i, i + 8).map((t) => supabase.from("ven_orden_lineas").update({ sku_maestro_id: t.destino }, { count: "exact" }).eq(t.campo, t.valor).in("orden_id", t.ordenes)),
+      tareas.slice(i, i + 8).map((t) => {
+        const q = supabase.from("ven_orden_lineas").update({ sku_maestro_id: t.destino }, { count: "exact" }).eq(t.campo, t.valor).in("orden_id", t.ordenes);
+        return t.soloVacias ? q.is("sku_maestro_id", null) : q;
+      }),
     );
     for (const { error, count } of hechas) if (!error) total += count ?? 0;
   }
