@@ -42,6 +42,7 @@ const SUBPAGINAS: Record<string, string> = {
   // Gestión de tienda (17 nov 2026): lo que antes eran módulos sueltos ahora son pestañas de Pedidos, Envíos Delivery y Tiendas Shopify.
   "/tienda-pedidos/confirmacion": "Confirmación",
   "/tienda-pedidos/confirmacion/ia": "Confirmación con IA",
+  "/tienda-pedidos/confirmacion/por-atender": "Por atender",
   "/tienda-pedidos/logistica": "Logística",
   "/tienda-pedidos/asesores": "Asesores",
   "/inventario-pedidos-despacho/cuanto-hay": "Mercancía existente",

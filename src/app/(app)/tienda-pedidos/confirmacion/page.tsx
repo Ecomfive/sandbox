@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas } from "@/components/tienda/barra-tienda";
+import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
@@ -70,7 +70,14 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
         <SinTiendas pais={pais.nombre} />
       ) : (
         <>
-          <BarraTienda ruta="/tienda-pedidos/confirmacion" tiendas={tiendas} tiendaId={tienda?.id ?? null} periodo={periodo} sinTodas={limitado} />
+          <BarraTienda
+            ruta="/tienda-pedidos/confirmacion"
+            tiendas={tiendas}
+            tiendaId={tienda?.id ?? null}
+            periodo={periodo}
+            sinTodas={limitado}
+            enlaces={[{ texto: "Por atender", href: rutaCon("/tienda-pedidos/confirmacion/por-atender", { tienda: tienda?.id }), activo: false }]}
+          />
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <ConfirmacionTienda
             key={JSON.stringify(consulta)}
