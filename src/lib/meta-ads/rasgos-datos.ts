@@ -10,7 +10,7 @@ import { landingLimpia } from "./agrupar";
 import { leerTopes } from "./limite-datos";
 import { sinResultados, sumar, type Resultados } from "./metricas";
 import { claveDeProducto } from "./nombre";
-import { claveDeOfertas, claveDePaginasMedidas, leerValorOfertas, type OfertasProducto } from "./diagnostico-concreto";
+import { claveDeOfertas, claveDePaginasMedidas, leerValorOfertas, sinRasgosRetirados, type OfertasProducto } from "./diagnostico-concreto";
 import { cortarEnPunto } from "./interpretar-ia";
 import { claveDeRasgos, compararGanadores, rasgosDeCampana, rasgosDeCopy, rasgosDePagina, rasgosDeVideo, type Entidad, type RasgosDeGanadores } from "./rasgos-ganadores";
 
@@ -33,7 +33,8 @@ async function leerPaginas(supabase: SupabaseClient, paisId: string): Promise<Pa
   try {
     const { data } = await supabase.from("meta_ajustes").select("valor").eq("clave", claveDePaginas(paisId)).maybeSingle();
     const v = data?.valor as { paginas?: Paginas } | null;
-    return v?.paginas && typeof v.paginas === "object" ? v.paginas : {};
+    if (!v?.paginas || typeof v.paginas !== "object") return {};
+    return Object.fromEntries(Object.entries(v.paginas).map(([url, p]) => [url, { ...p, rasgos: sinRasgosRetirados(p.rasgos ?? []) }]));
   } catch {
     return {};
   }

@@ -39,7 +39,7 @@ function AnunciosPasados({ anuncios }: { anuncios: NonNullable<Sugerencia["anunc
         return (
           <div key={g.grupo} className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="font-medium">
-              {g.titulo} ({lista.length}):
+              {g.titulo} ({lista.length}, últimos 30 días):
             </span>
             <ul role="list" aria-label={`${g.titulo}, con lo de los últimos 30 días`} className="m-0 contents list-none p-0">
               {lista.slice(0, MAX_ANUNCIOS).map((a) => (

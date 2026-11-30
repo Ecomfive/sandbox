@@ -82,7 +82,10 @@ export interface PaginaMedida {
   html: string;
 }
 
-/** Los rasgos de una página de destino: de qué tipo es, qué trae (video, reseñas, precio, imágenes, botones) y cómo carga. */
+/**
+ * Los rasgos de una página de destino: de qué tipo es, qué trae (video, reseñas, precio, imágenes) y cómo carga. Se lee el código de la página **sin ejecutarlo**, así que lo que dibujan las
+ * aplicaciones al cargar no se ve. Por eso ya no se mide el botón de compra (30 nov 2026): «REALIZAR PEDIDO» lo pone la aplicación de pedidos y salía que no había ninguno.
+ */
 export function rasgosDePagina(url: string, p: PaginaMedida): string[] {
   const out: string[] = [];
   const h = p.html;
@@ -101,8 +104,6 @@ export function rasgosDePagina(url: string, p: PaginaMedida): string[] {
   if (/(\$|usd|balboas|₡)\s?\d+([.,]\d+)?/.test(n)) out.push(rasgo("La página", "muestra el precio"));
   if (/contra entrega|pago al recibir|paga al recibir|pagas (cuando|al) (te )?(llega|recib)/.test(n)) out.push(rasgo("La página", "dice que se paga contra entrega"));
   if (/garantia|devolucion/.test(n)) out.push(rasgo("La página", "habla de garantía o devolución"));
-  const botones = (h.match(/<(button|a)\b[^>]*>[^<]*(comprar|pedir|ordenar|agregar al carrito|añadir al carrito|haz tu pedido|quiero)/gi) ?? []).length;
-  out.push(rasgo("Botones de compra", botones === 0 ? "ninguno visible" : botones === 1 ? "uno" : "varios"));
   const palabras = h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/gi, " ").split(/\s+/).filter((x) => x.length > 2).length;
   out.push(rasgo("Texto de la página", palabras < 300 ? "corto (menos de 300 palabras)" : palabras <= 900 ? "medio (300 a 900 palabras)" : "largo (más de 900 palabras)"));
   out.push(rasgo("Velocidad de la página", p.ms < 1000 ? "rápida (menos de 1 segundo)" : p.ms <= 2500 ? "normal (1 a 2,5 segundos)" : "lenta (más de 2,5 segundos)"));

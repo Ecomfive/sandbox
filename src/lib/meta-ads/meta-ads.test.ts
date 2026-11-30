@@ -5,7 +5,7 @@ import { agrupar, copyLimpio, landingLimpia } from "./agrupar";
 import { clicAVisita, conSignoCompacto, conversion, cpa, hookRate, holdRate, llegaAlLlamado, resultado, retencion, sinResultados, type Resultados } from "./metricas";
 import { claveDeProducto, embellecer, etiquetasDeNombre, numeroDeVideo } from "./nombre";
 import { accion, actividadDe, anuncioDe, campanaDe, estructuraDe, mensajeDeErrorMeta, normalizarActId, presupuestoDe, pujaDe, resultadoDiaDe } from "./normalizar";
-import { faltanEtiquetas, pendientes, sugerir } from "./sugerencias";
+import { faltanEtiquetas, pendientes, sugerir, vigenteHastaDe } from "./sugerencias";
 import type { CampanaVista, VideoVista } from "./vistas";
 
 const r = (o: Partial<Resultados>): Resultados => ({ ...sinResultados(), ...o });
@@ -187,6 +187,17 @@ test("las campañas activas sin etiquetas se avisan juntas; lo decidido no vuelv
   assert.deepEqual(faltanEtiquetas({ producto: "Corrector", etapa: "escala" }), []);
   assert.deepEqual(pendientes(sin, [{ clave: "etiquetas_faltan:cuenta", estado: "pospuesta", vigenteHasta: "2026-11-25" }], "2026-11-18"), []);
   assert.equal(pendientes(sin, [{ clave: "etiquetas_faltan:cuenta", estado: "pospuesta", vigenteHasta: "2026-11-17" }], "2026-11-18").length, 1);
+});
+
+test("«Dejar para después» vuelve a los 2 días, «No aplica» a los 15 y «Ya lo hice» a los 30", () => {
+  const s = sugerir({ hoy: "2026-11-30", serie: new Map(), videos: [], campanas: [campana({ id: "q", etapa: null })] });
+  const ocultaEl = (estado: "aceptada" | "rechazada" | "pospuesta", dia: string) => pendientes(s, [{ clave: s[0].clave, estado, vigenteHasta: vigenteHastaDe(estado, "2026-11-30") }], dia).length === 0;
+  assert.ok(ocultaEl("pospuesta", "2026-12-01"));
+  assert.ok(!ocultaEl("pospuesta", "2026-12-02"));
+  assert.ok(ocultaEl("rechazada", "2026-12-14"));
+  assert.ok(!ocultaEl("rechazada", "2026-12-15"));
+  assert.ok(ocultaEl("aceptada", "2026-12-29"));
+  assert.ok(!ocultaEl("aceptada", "2026-12-30"));
 });
 
 test("detalleLegible: el presupuesto y el estado en palabras, y nunca JSON suelto", async () => {

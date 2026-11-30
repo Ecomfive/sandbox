@@ -139,6 +139,22 @@ export interface AnuncioParaDecidir {
   ultimoDia: Resultados;
   /** Frecuencia de los últimos 7 días, si se conoce. */
   frecuencia?: number | null;
+  /** Primer día con gasto dentro de lo acumulado (AAAA-MM-DD) y lo de los últimos 7 días: para decir de qué fechas son las cifras. */
+  desde?: string | null;
+  r7?: Resultados;
+}
+
+/** «18 nov» a partir de AAAA-MM-DD. */
+export function diaCorto(fecha: string): string {
+  const [, m, d] = fecha.split("-").map(Number);
+  return `${d} ${["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][m - 1]}`;
+}
+
+/** De qué fechas son las cifras de la decisión (30 nov 2026, pedido de Alcides: no le cuadraban con Meta, que muestra el rango que uno elija). Vacío si no se sabe. */
+export function periodoDelAnuncio(desde: string | null | undefined, r7: Resultados | undefined): string {
+  if (!desde) return "";
+  const semana = !r7 ? "" : r7.gasto > 0 ? `; en los últimos 7 días: ${dolares(r7.gasto)} y ${r7.compras} ${r7.compras === 1 ? "compra" : "compras"}` : "; en los últimos 7 días no ha gastado";
+  return `Son cifras desde el ${diaCorto(desde)} (hasta 30 días)${semana}.`;
 }
 
 /** La decisión de cada anuncio activo de las campañas activas (id del anuncio → decisión). */
@@ -152,7 +168,7 @@ export function decisionesDeAnuncios(anuncios: AnuncioParaDecidir[], campanas: {
     const otroCpa = umbralesDeAnuncio(factor).rebalancearOtroCpa;
     const hayOtroConCpaBajo = anuncios.some((x) => x.id !== a.id && x.campanaId === a.campanaId && x.activo && x.r.compras > 0 && (cpa(x.r) ?? Infinity) < otroCpa);
     const d = decisionDeAnuncio({ acumulado: a.r, ultimos2: a.ultimos2, ultimoDia: a.ultimoDia, presupuestoCampana: c.presupuestoDiario, esCbo: c.estructura === "CBO", hayOtroConCpaBajo, frecuencia: a.frecuencia, factor });
-    if (d) salida.set(a.id, d);
+    if (d) salida.set(a.id, { ...d, motivo: [d.motivo, periodoDelAnuncio(a.desde, a.r7)].filter(Boolean).join(" ") });
   }
   return salida;
 }
