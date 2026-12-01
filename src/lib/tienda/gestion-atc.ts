@@ -242,6 +242,8 @@ export interface PedidoAtc {
   creado: string;
   /** La guía de SISCORE que no entró sola en Shopify (o cuyo aviso al cliente no salió): el motivo. Sin el campo, nada. */
   guiaSinCargar?: string | null;
+  /** La novedad de Servientrega sin gestionar de su guía (1 dic 2026, migración 0382): lo que dice Servientrega. Sin el campo, nada. */
+  novedadServientrega?: string | null;
 }
 
 export interface VistaAtc {
@@ -276,6 +278,12 @@ export const VISTAS_ATC: VistaAtc[] = [
     etiqueta: "Anulados sin motivo",
     detalle: "falta el motivo o la zona (pedidos desde el 24 nov 2026)",
     incluye: (p) => (p.estado === "cancelado" || p.estado === "devuelto") && p.creado >= INICIO_ATC && (!motivoAtc(p.etiquetas ?? []) || !zonaAtc(p.etiquetas ?? [])),
+  },
+  {
+    id: "novedad-servientrega",
+    etiqueta: "Novedad Servientrega",
+    detalle: "Servientrega no pudo entregar (teléfono apagado, no hay quien reciba…): hablar con el cliente y marcarla «Ya la gestioné»",
+    incluye: (p) => !!p.novedadServientrega && !["cancelado", "entregado", "devuelto"].includes(p.estado),
   },
   { id: "guia-sin-cargar", etiqueta: "Guía sin cargar", detalle: "Servientrega generó la guía y no entró sola en Shopify (o el aviso al cliente no salió): el motivo está en la ficha", incluye: (p) => !!p.guiaSinCargar },
   { id: "sin-etiqueta", etiqueta: "Sin etiqueta", detalle: "ni zona, ni control, ni motivo", incluye: (p) => !["cancelado", "entregado", "devuelto"].includes(p.estado) && sinGestion(p.etiquetas ?? []) },
