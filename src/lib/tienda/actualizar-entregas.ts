@@ -134,18 +134,20 @@ export interface EntregaPorRevisar {
   filas: { estado: string | null; estado_grupo: string; estado_asesores?: string | null }[];
   guiaEntregada: boolean;
   tieneRemesa: boolean;
+  /** Finanzas confirmó el pago antes de esa entrega (pago por adelantado): el dinero no prueba que se entregó. */
+  acreditadoAntes?: boolean;
 }
 
 /**
  * Una entrega que puso Monday se deshace (1 dic 2026, pedido de Jhokser) si hoy ninguna de sus filas dice entregado: el repartidor la corrigió (POSPUESTO, FALLIDO…). No se deshace si no tiene ninguna
- * fila (se archivó o cambió de número: lo ve una persona), si Servientrega la da por entregada, si ya hay dinero (remesa o etiqueta «acreditado»), si está congelada o su mes está cerrado.
+ * fila (se archivó o cambió de número: lo ve una persona), si Servientrega la da por entregada, si hay remesa, si el pago se confirmó («acreditado») después de la entrega (uno confirmado antes, por adelantado, no la prueba), si está congelada o su mes está cerrado.
  * Devuelve lo que cambia, o null. Pura, con prueba.
  */
 export function entregaDeshecha(o: EntregaPorRevisar, mesesCerrados: Set<string>): { fase: Fase; set: Record<string, unknown>; detalle: string } | null {
   if (o.fase !== "entregada" || !o.faseAntes || !(FASES_ABIERTAS as readonly string[]).includes(o.faseAntes)) return null;
   if (o.congelada || mesesCerrados.has(String(o.fecha).slice(0, 7))) return null;
   if (!o.filas.length || o.filas.some((f) => f.estado_grupo === "entregado") || o.guiaEntregada || o.tieneRemesa) return null;
-  if (String(o.etiquetas ?? "").split(",").some((e) => e.trim().toLowerCase() === "acreditado")) return null;
+  if (!o.acreditadoAntes && String(o.etiquetas ?? "").split(",").some((e) => e.trim().toLowerCase() === "acreditado")) return null;
   const fase = o.faseAntes as Fase;
   const dice = [...new Set(o.filas.map((f) => [f.estado ?? "sin estado", f.estado_asesores].filter(Boolean).join(" · asesores: ")))].join(", ");
   return {
@@ -178,11 +180,12 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
     // Solo las que tienen filas y ninguna dice entregado.
     const dudosas = [...filas].filter(([, f]) => !f.some((x) => x.estado_grupo === "entregado")).map(([id]) => id);
     if (!dudosas.length) continue;
-    const [o, g, r, ev] = await Promise.all([
+    const [o, g, r, ev, ac] = await Promise.all([
       supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas").in("id", dudosas).eq("fase", "entregada"),
       supabase.from("tienda_guias").select("orden_id").in("orden_id", dudosas).eq("estado_grupo", "entregado"),
       supabase.from("ven_cod_remesa_ordenes").select("orden_id").in("orden_id", dudosas),
       supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "fase").in("orden_id", dudosas),
+      supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "etiqueta").contains("agregadas", ["acreditado"]).in("orden_id", dudosas),
     ]);
     // Ante la duda (una consulta que falla), no se deshace nada.
     if (o.error || g.error || r.error || ev.error) continue;
@@ -192,7 +195,15 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
       const entrega = entregas.get(orden.id)!;
       const despues = (ev.data ?? []).some((x) => x.orden_id === orden.id && String(x.creado_en) > entrega.en);
       const c = entregaDeshecha(
-        { ...orden, faseAntes: despues ? null : entrega.faseAntes, filas: filas.get(orden.id) ?? [], guiaEntregada: conGuia.has(orden.id), tieneRemesa: conRemesa.has(orden.id) },
+        {
+          ...orden,
+          faseAntes: despues ? null : entrega.faseAntes,
+          filas: filas.get(orden.id) ?? [],
+          guiaEntregada: conGuia.has(orden.id),
+          tieneRemesa: conRemesa.has(orden.id),
+          // Sin poder leerlo, se supone que el pago llegó después (no se deshace).
+          acreditadoAntes: !ac.error && (ac.data ?? []).some((x) => x.orden_id === orden.id && String(x.creado_en) < entrega.en),
+        },
         cerrados,
       );
       if (!c) continue;

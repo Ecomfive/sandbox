@@ -42,10 +42,19 @@ test("devuelto: «Volvió» en rojo con el motivo; cancelado con el suyo", () =>
   assert.deepEqual([c[1].tono, c[3].etiqueta, c[3].tono], ["malo", "Cancelado", "malo"]);
 });
 
-test("pagado: por Shopify o por lo cobrado contra entrega", () => {
-  assert.equal(pasosDelPedido(base({ estado_pago: "PAID" }))[4].tono, "hecho");
-  const cod = pasosDelPedido(base({ fase: "entregada", estado_entrega: "entregada", entregada_en: "2026-10-20T17:00:00.000Z", cod_esperado: 30, cod_cobrado: 30 }));
-  assert.deepEqual([cod[4].tono, cod[4].nota], ["hecho", "contra entrega"]);
+test("pagado: solo con el pago confirmado; lo cobrado, la prueba de la entrega o el reporte de la asesora son un pago previo", () => {
+  const pago = (o: Partial<DatosLineaTiempo>, previo = false) => {
+    const p = pasosDelPedido(base(o), null, previo)[4];
+    return [p.tono, p.nota];
+  };
+  assert.deepEqual(pago({ estado_pago: "PAID" }), ["hecho", "en Shopify"]);
+  assert.deepEqual(pago({ estado_pago: "PAID", etiquetas: "CIUDAD, acreditado" }), ["hecho", "en Shopify"]);
+  const entregado = { fase: "entregada", estado_entrega: "entregada", entregada_en: "2026-10-20T17:00:00.000Z", cod_esperado: 30 };
+  assert.deepEqual(pago({ ...entregado, cod_cobrado: 30 }), ["previo", "previo · por confirmar"]);
+  assert.deepEqual(pago(entregado, true), ["previo", "previo · por confirmar"]);
+  assert.deepEqual(pago({ ...entregado, etiquetas: "CIUDAD, no acreditado", estado_pago: "PAID" }), ["previo", "previo · por confirmar"]);
+  assert.deepEqual(pago(entregado), ["pendiente", null]);
+  assert.deepEqual(pago({ fase: "devuelta", estado_entrega: "devuelta" }, true), ["pendiente", null]);
 });
 
 test("despachado con Servientrega en camino lo dice en Entregado", () => {

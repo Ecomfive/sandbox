@@ -14,9 +14,10 @@ type Abierto = AccionAtc | PasoAtc | "fecha";
 /**
  * La barra de acciones del pedido (1 dic 2026, como la app de Jorge; reglas del manual ATC): Marcar confirmado, Marcar preparado, Marcar entregado, Marcar
  * pagado y Cancelar pedido; lo ya hecho se muestra con ✓ y se puede deshacer, menos «Pagado» (Shopify no lo permite) y lo anulado en Shopify.
- *  - Asesora: confirmar (elige la zona), preparado, entregado, pagado (solo pone «no acreditado»), cancelar (solo «ANULADO» y el motivo), novedad y guía.
- *  - Finanzas: marcar pagado, con el dinero en el banco.
- * Cada botón escribe en Shopify y deja su línea en la cronología (Notas del equipo).
+ *  - Asesora: confirmar (elige la zona), preparado, entregado (solo en el sistema), pagado (solo pone «no acreditado»), cancelar (solo «ANULADO» y el
+ *    motivo), novedad y guía.
+ *  - Finanzas: marcar pagado, con el dinero recibido; si ya está entregado, también lo marca «Entregado» en Shopify.
+ * Entregado no es pagado (1 dic 2026): Shopify e iComfly cambian la entrega solo con el pago confirmado. Cada botón deja su línea en la cronología.
  */
 export function GestionPedido({
   ordenId,
@@ -25,6 +26,8 @@ export function GestionPedido({
   estadoEntrega,
   estadoPago,
   entregadoShopify,
+  entregaManual,
+  pagoPrevio,
   guia,
   guiaSinCargar,
   programado,
@@ -37,8 +40,12 @@ export function GestionPedido({
   codigoPais: string;
   estadoEntrega: string | null;
   estadoPago: string | null;
-  /** El sistema o una asesora lo marcaron «Entregado» en Shopify. */
+  /** Está marcado «Entregado» en Shopify. */
   entregadoShopify: boolean;
+  /** La entrega la marcó una persona en el sistema (se puede deshacer aquí). */
+  entregaManual: boolean;
+  /** La prueba del pago que traen Monday o Servientrega: pago previo, por confirmar. */
+  pagoPrevio: string | null;
   guia: string | null;
   /** La guía de SISCORE que no entró sola en Shopify (o cuyo aviso al cliente no salió), con el motivo (24 nov 2026). */
   guiaSinCargar?: { guia: string; motivo: string } | null;
@@ -71,13 +78,15 @@ export function GestionPedido({
   const confirmado = !!zonaActual && !porConfirmar(etiquetas) && !conNovedad(etiquetas);
   const entregadoYa = entregado || entregadoShopify;
   const preparado = estadoEntrega === "en_transito" || estadoEntrega === "devuelta" || entregadoYa;
+  const acreditado = etiquetas.some((e) => e.trim().toLowerCase() === "acreditado");
+  const hayPrevio = !pagado && (!!pagoPrevio || pagoSinAcreditar(etiquetas));
   const interior = !!zonaActual && /^interior/i.test(zonaActual);
   const estado = anulado
     ? { texto: `Cancelado${motivoActual ? ` · ${motivoActual}` : " · falta el motivo"}`, tono: "peligro" as const }
     : entregadoYa
       ? pagado
         ? { texto: "Cerrado: entregado y pagado", tono: "exito" as const }
-        : { texto: "Entregado · falta el pago o acreditarlo", tono: "exito" as const }
+        : { texto: hayPrevio ? "Entregado · pago previo, por confirmar" : "Entregado · falta el pago", tono: "aviso" as const }
       : conNovedad(etiquetas)
         ? { texto: programado ? `Novedad: lo quiere para el ${textoFecha(programado.fecha, hoy)}` : "Novedad: el cliente pidió esperar", tono: "aviso" as const }
         : pagado || pagoSinAcreditar(etiquetas)
@@ -197,7 +206,12 @@ export function GestionPedido({
     );
     botones.push(
       entregadoYa
-        ? hecho("entregado", "Entregado", "Lo registran Monday o Servientrega: se corrige allá", !entregado ? "deshacer_entregado" : undefined)
+        ? hecho(
+            "entregado",
+            "Entregado",
+            entregaManual ? "Finanzas ya confirmó el pago: lo revisa Finanzas" : "Lo registran Monday o Servientrega: se corrige allá",
+            (entregado ? entregaManual && !acreditado : !pagado) ? "deshacer_entregado" : undefined,
+          )
         : boton("entregado", "Marcar entregado", preparado ? undefined : "Primero marca el pedido como preparado"),
     );
     if (pagarBoton) botones.push(pagarBoton);
@@ -258,8 +272,8 @@ export function GestionPedido({
     deshacer_confirmar: "Deshacer la confirmación",
     deshacer_anular: "Deshacer la cancelación",
     guia: "Cargar guía en Shopify",
-    entregado: "Marcar entregado en Shopify",
-    deshacer_entregado: "Quitar el «Entregado» en Shopify",
+    entregado: "Marcar entregado",
+    deshacer_entregado: "Quitar el «Entregado»",
     acreditar: "Marcar pagado en Shopify",
   };
 
@@ -402,7 +416,11 @@ export function GestionPedido({
             </>
           )}
 
-          {abierta === "entregado" && <p className="m-0 text-xs text-muted-foreground">Cuando Servientrega lo reporta entregado en su portal (o el reparto local confirma la entrega en CIUDAD). Solo marca «Entregado»: el pago va aparte, cuando quede registrado.</p>}
+          {abierta === "entregado" && (
+            <p className="m-0 text-xs text-muted-foreground">
+              Queda entregado solo en el sistema: en Shopify e iComfly no cambia nada {pagado ? "hasta que Monday o Servientrega registren la entrega." : "hasta que Finanzas confirme el pago."}
+            </p>
+          )}
           {abierta === "deshacer_entregado" && <p className="m-0 text-xs text-muted-foreground">Para un «Entregado» puesto por error. No cambia el pago.</p>}
           {abierta === "reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Pone la etiqueta «no acreditado» en Shopify, sin pasar el pedido a «Pagado»: eso lo hace Finanzas con el dinero en el banco.</p>}
           {abierta === "deshacer_reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Quita «no acreditado». El estado del pago en Shopify no cambia.</p>}
@@ -410,7 +428,13 @@ export function GestionPedido({
           {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él.</p>}
           {abierta === "deshacer_confirmar" && <p className="m-0 text-xs text-muted-foreground">Se quita la zona y vuelve a «por confirmar datos»: despacho no lo prepara.</p>}
           {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan «ANULADO» y el motivo, y vuelven las etiquetas que tenía.</p>}
-          {abierta === "acreditar" && <p className="m-0 text-xs text-muted-foreground">Solo con el dinero ya en el banco: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer.</p>}
+          {abierta === "acreditar" && (
+            <p className="m-0 text-xs text-muted-foreground">
+              Solo con el dinero ya recibido: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer.
+              {entregado && !entregadoShopify && " Como ya está entregado, también lo marca «Entregado» en Shopify y al cliente le llega el mensaje de iComfly (si se entregó hace 7 días o menos)."}
+              {pagoPrevio && <> Pago previo registrado — {pagoPrevio}.</>}
+            </p>
+          )}
 
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             {textoNota[abierta]}

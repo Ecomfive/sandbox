@@ -2,7 +2,10 @@
 // Despachado → Entregado (o Volvió / Cancelado) → Pagado. Cada paso sale de lo registrado (la orden, Monday o Servientrega, Shopify); lo que no está
 // registrado no se da por hecho (regla de Hernán: no se inventa nada). Un paso hecho sin fecha conocida dice «sin fecha». Sin base ni React, con prueba.
 
-export type TonoPaso = "hecho" | "pendiente" | "malo";
+import { cerradoPorFinanzas, pagoSinAcreditar } from "./gestion-atc";
+
+/** «previo»: registrado pero por confirmar (el pago que trae la entrega, antes de que Finanzas lo confirme). */
+export type TonoPaso = "hecho" | "previo" | "pendiente" | "malo";
 
 export interface PasoPedido {
   clave: "entro" | "confirmado" | "despachado" | "entregado" | "pagado";
@@ -44,8 +47,8 @@ export interface EntregaRegistrada {
 const confirmadaPorEtiqueta = (etiquetas: string | null) => (etiquetas ?? "").split(",").some((e) => /^\s*confirmad[ao]\s*$/i.test(e));
 const ORDEN_FASE: Record<string, number> = { por_confirmar: 0, confirmada: 1, despachada: 2, fallida: 2, entregada: 3, devuelta: 3, cancelada: 3 };
 
-/** Los cinco pasos del pedido con lo registrado. */
-export function pasosDelPedido(o: DatosLineaTiempo, entrega: EntregaRegistrada | null = null): PasoPedido[] {
+/** Los cinco pasos del pedido con lo registrado. `pagoPrevio`: Monday o Servientrega traen la prueba del pago (`pagoDeEntrega`). */
+export function pasosDelPedido(o: DatosLineaTiempo, entrega: EntregaRegistrada | null = null, pagoPrevio = false): PasoPedido[] {
   const fase = o.fase ?? (o.estado_entrega === "entregada" ? "entregada" : o.estado_entrega === "devuelta" ? "devuelta" : o.estado_entrega === "cancelada" || o.estado_entrega === "no_gestionada" ? "cancelada" : o.estado_entrega === "en_transito" ? "despachada" : null);
   const n = fase ? (ORDEN_FASE[fase] ?? 0) : 0;
   const cancelada = fase === "cancelada";
@@ -72,10 +75,19 @@ export function pasosDelPedido(o: DatosLineaTiempo, entrega: EntregaRegistrada |
   else if (entregada) pasos.push({ clave: "entregado", etiqueta: "Entregado", tono: "hecho", fecha: o.entregada_en ?? entrega?.fecha ?? null, nota: deFuente ?? (o.entregada_en ? null : "sin fecha") });
   else pasos.push({ clave: "entregado", etiqueta: "Entregado", tono: "pendiente", fecha: null, nota: despachado && entrega && !["entregado", "rechazado"].includes(entrega.grupo) ? `${deFuente}: en camino` : null });
 
-  // Pagado: lo dice Shopify (PAID) o lo cobrado contra entrega; si no, pendiente (aunque esté entregado: no se supone el cobro).
-  const pagadoShopify = /^paid$/i.test(o.estado_pago ?? "") || /^pagad/i.test(o.estado_pago ?? "");
+  // Pagado: solo con el pago confirmado (Finanzas, o Shopify sin «no acreditado»). Lo cobrado contra entrega, la prueba de la entrega o el reporte de
+  // atención al cliente son un pago previo, por confirmar (1 dic 2026). Sin nada, pendiente aunque esté entregado: no se supone el cobro.
+  const etiquetas = (o.etiquetas ?? "").split(",").map((e) => e.trim()).filter(Boolean);
+  const enShopify = /^paid$/i.test(o.estado_pago ?? "") || /^pagad/i.test(o.estado_pago ?? "");
+  const confirmadoPago = cerradoPorFinanzas(etiquetas, o.estado_pago) || (/^pagad/i.test(o.estado_pago ?? "") && !pagoSinAcreditar(etiquetas));
   const cobrado = o.cod_cobrado !== null && o.cod_cobrado !== undefined && Number(o.cod_esperado ?? 0) > 0;
-  if (cancelada || devuelta) pasos.push({ clave: "pagado", etiqueta: "Pagado", tono: pagadoShopify ? "hecho" : "pendiente", fecha: null, nota: pagadoShopify ? "en Shopify" : null });
-  else pasos.push({ clave: "pagado", etiqueta: "Pagado", tono: pagadoShopify || cobrado ? "hecho" : "pendiente", fecha: cobrado ? (o.entregada_en ?? null) : null, nota: pagadoShopify ? "en Shopify" : cobrado ? "contra entrega" : null });
+  const previo = !confirmadoPago && (pagoPrevio || cobrado || pagoSinAcreditar(etiquetas));
+  pasos.push({
+    clave: "pagado",
+    etiqueta: "Pagado",
+    tono: confirmadoPago ? "hecho" : previo && !cancelada && !devuelta ? "previo" : "pendiente",
+    fecha: null,
+    nota: confirmadoPago ? (enShopify ? "en Shopify" : "confirmado") : previo && !cancelada && !devuelta ? "previo · por confirmar" : null,
+  });
   return pasos;
 }

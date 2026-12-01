@@ -16,13 +16,14 @@ export const ETIQUETA_ANULADO = "ANULADO";
 export const ETIQUETA_ACREDITADO = "acreditado";
 /**
  * Lo pidió Beatriz (28 nov 2026): «Pagado» en Shopify no dice que el dinero esté en el banco. Un pedido que pasa a pagado lleva «no acreditado» hasta que Finanzas lo acredita (entonces se cambia por
- * «acreditado»). Desde el 1 dic 2026 entregado y pagado van por separado (`pago-entrega.ts`): la etiqueta se pone con el pago, no con la entrega.
+ * «acreditado»). Desde el 1 dic 2026 el sistema ya no pasa nada a «Pagado» solo: la etiqueta la pone una asesora al reportar un pago, sin tocar el estado del pago en Shopify.
  */
 export const ETIQUETA_NO_ACREDITADO = "no acreditado";
 
 /**
  * Desde cuándo el sistema marca «Entregado» en Shopify solo (pedido de Hernán, 28 nov 2026): cada marca dispara el WhatsApp «Entregado a destino» de
- * iComfly, y a pedidos ya viejos ese mensaje despierta reclamos. Antes de esta fecha no se marca nada solo.
+ * iComfly, y a pedidos ya viejos ese mensaje despierta reclamos. Antes de esta fecha no se marca nada solo. Desde el 1 dic 2026, además, solo con el
+ * pago confirmado (`cerradoPorFinanzas`): un pedido entregado sin pago confirmado queda solo en el sistema.
  */
 export const ENTREGADO_AUTOMATICO_DESDE = "2026-12-01T05:00:00Z";
 /** Solo se marcan solas las entregas de los últimos días: una entrega que se registra tarde (SISCORE leído días después) se marca a mano. */
@@ -32,6 +33,24 @@ export const DIAS_ENTREGADO_AUTOMATICO = 2;
 export function desdeEntregadoAutomatico(ahora: Date): string {
   const hace = new Date(ahora.getTime() - DIAS_ENTREGADO_AUTOMATICO * 86_400_000).toISOString();
   return hace > ENTREGADO_AUTOMATICO_DESDE ? hace : ENTREGADO_AUTOMATICO_DESDE;
+}
+
+/** Al confirmar el pago de un pedido ya entregado, hasta cuántos días después de la entrega se marca «Entregado» en Shopify (el mensaje al cliente no sale tarde). */
+export const DIAS_ENTREGADO_AL_CONFIRMAR = 7;
+
+/** ¿La entrega es reciente como para marcarla en Shopify al confirmar el pago? Sin fecha de entrega, no. */
+export function entregaReciente(entregadaEn: string | null, ahora: Date): boolean {
+  const en = Date.parse(entregadaEn ?? "");
+  return Number.isFinite(en) && ahora.getTime() - en <= DIAS_ENTREGADO_AL_CONFIRMAR * 86_400_000;
+}
+
+/** Cómo empieza la línea de una entrega que marcó una persona en el sistema: solo esas se deshacen desde la ficha. */
+export const ENTREGA_MANUAL = "Marcado como entregado en el sistema";
+
+/** ¿La entrega del pedido la marcó una persona? Mira el evento más reciente que lo pasó a entregado (los eventos vienen del más nuevo al más viejo). */
+export function entregaManual(eventos: readonly { tipo: string; fase_despues: string | null; detalle: string | null }[]): boolean {
+  const e = eventos.find((x) => x.tipo === "fase" && x.fase_despues === "entregada");
+  return !!e?.detalle?.startsWith(ENTREGA_MANUAL);
 }
 
 /**
@@ -363,9 +382,9 @@ export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string |
   if (paso === "deshacer_preparado") return `Se quitó el «Preparado» en Shopify${por}`;
   if (paso === "deshacer_confirmar") return `Se deshizo la confirmación: vuelve a «por confirmar datos»${por}`;
   if (paso === "deshacer_anular") return `Se deshizo la cancelación${por}`;
-  if (paso === "entregado") return `Marcado como entregado en Shopify${por}`;
-  if (paso === "deshacer_entregado") return `Se quitó el «Entregado» en Shopify${por}`;
-  return `Finanzas: marcado como pagado («acreditado») en Shopify${por}`;
+  if (paso === "entregado") return `${ENTREGA_MANUAL}${por}`;
+  if (paso === "deshacer_entregado") return `Se quitó el «Entregado»${por}`;
+  return `Finanzas confirmó el pago: marcado como pagado («acreditado») en Shopify${por}`;
 }
 
 /** Las metas del puesto (base de la bonificación mensual), del manual. */

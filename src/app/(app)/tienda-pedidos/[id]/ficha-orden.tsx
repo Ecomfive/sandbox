@@ -19,7 +19,7 @@ import { EtiquetasPedido } from "./etiquetas-pedido";
 import { GestionPedido } from "./gestion-pedido";
 import { NovedadServientrega } from "./novedad-servientrega";
 import { EditarDireccion } from "./editar-direccion";
-import { sugerenciaPermitida } from "@/lib/tienda/gestion-atc";
+import { sugerenciaPermitida, cerradoPorFinanzas, entregaManual } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
@@ -30,14 +30,14 @@ import { ChatTienda } from "@/components/tienda/chat-tienda";
 // pedido y «Confirmar pedido» (la etiqueta «Confirmada»), que van primero a Shopify. Los demás botones siguen apagados.
 
 const SECCIONES = [
-  { id: "asistente", titulo: "Asistente", icono: InteligenciaIcon },
-  { id: "cliente", titulo: "Cliente y dirección", icono: PersonaIcon },
-  { id: "productos", titulo: "Productos", icono: ProductoIcon },
-  { id: "costos", titulo: "Ingresos y costos", icono: MargenIcon },
-  { id: "entrega", titulo: "Entrega", icono: EnvioIcon },
-  { id: "postventa", titulo: "Cambios y reembolsos", icono: TransferirIcon },
-  { id: "notas", titulo: "Notas del equipo", icono: TareasIcon },
-  { id: "historial", titulo: "Historial", icono: HistorialIcon },
+  { id: "asistente", titulo: "Asistente", corto: "Asistente", icono: InteligenciaIcon },
+  { id: "cliente", titulo: "Cliente y dirección", corto: "Cliente", icono: PersonaIcon },
+  { id: "productos", titulo: "Productos", corto: "Productos", icono: ProductoIcon },
+  { id: "costos", titulo: "Ingresos y costos", corto: "Costos", icono: MargenIcon },
+  { id: "entrega", titulo: "Entrega", corto: "Entrega", icono: EnvioIcon },
+  { id: "postventa", titulo: "Cambios y reembolsos", corto: "Cambios", icono: TransferirIcon },
+  { id: "notas", titulo: "Notas del equipo", corto: "Notas", icono: TareasIcon },
+  { id: "historial", titulo: "Historial", corto: "Historial", icono: HistorialIcon },
 ] as const;
 
 const ACCIONES = ["Confirmar pedido", "Marcar preparado", "Marcar entregado", "Marcar pagado", "Cancelar pedido"];
@@ -52,7 +52,7 @@ const ETIQUETA_FASE: Record<string, string> = { por_confirmar: "Por confirmar", 
 
 function Seccion({ id, titulo, icono: Icono, extra, children }: { id: string; titulo: string; icono: (typeof SECCIONES)[number]["icono"]; extra?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-t`} className="flex min-w-0 scroll-mt-28 flex-col gap-3 border-b @2xl:scroll-mt-12 border-border px-5 py-4 last:border-b-0">
+    <section id={id} aria-labelledby={`${id}-t`} className="flex min-w-0 scroll-mt-28 flex-col gap-3 border-b @2xl:scroll-mt-24 border-border px-5 py-4 last:border-b-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${id}-t`} className="m-0 flex items-center gap-2 text-[15px] font-semibold">
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primario-suave text-primario">
@@ -151,14 +151,15 @@ function Campo({ etiqueta, campo, valor, enlace }: { etiqueta: string; campo: st
 
 /** La línea de tiempo: Entró → Confirmado → Despachado → Entregado (o Volvió / Cancelado) → Pagado. */
 function LineaTiempo({ pasos }: { pasos: PasoPedido[] }) {
-  const color = (t: PasoPedido["tono"]) => (t === "hecho" ? "bg-primario text-background" : t === "malo" ? "bg-destructive text-background" : "border-2 border-border-control bg-card");
+  const color = (t: PasoPedido["tono"]) =>
+    t === "hecho" ? "bg-primario text-background" : t === "malo" ? "bg-destructive text-background" : t === "previo" ? "border-2 border-warning bg-warning-soft text-warning" : "border-2 border-border-control bg-card";
   return (
     <ol className="m-0 grid list-none grid-cols-5 gap-0 px-5 pt-4 pb-3" aria-label="Recorrido del pedido">
       {pasos.map((p, i) => (
         <li key={p.clave} className="relative flex min-w-0 flex-col items-center text-center">
-          {i > 0 && <span aria-hidden="true" className={`absolute top-2.5 right-1/2 h-0.5 w-full ${pasos[i].tono === "pendiente" ? "bg-border" : pasos[i].tono === "malo" ? "bg-destructive" : "bg-primario"}`} />}
+          {i > 0 && <span aria-hidden="true" className={`absolute top-2.5 right-1/2 h-0.5 w-full ${pasos[i].tono === "pendiente" ? "bg-border" : pasos[i].tono === "malo" ? "bg-destructive" : pasos[i].tono === "previo" ? "bg-warning" : "bg-primario"}`} />}
           <span className={`relative z-10 flex h-5 w-5 items-center justify-center rounded-full ${color(p.tono)}`}>
-            {p.tono === "hecho" ? <CheckIcon className="h-3 w-3" aria-hidden="true" /> : p.tono === "malo" ? <span className="text-[11px] leading-none font-bold">!</span> : null}
+            {p.tono === "hecho" ? <CheckIcon className="h-3 w-3" aria-hidden="true" /> : p.tono === "malo" ? <span className="text-[11px] leading-none font-bold">!</span> : p.tono === "previo" ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" /> : null}
           </span>
           <span className={`mt-1.5 text-[13px] font-semibold ${p.tono === "malo" ? "text-destructive" : p.tono === "pendiente" ? "text-muted-foreground" : ""}`}>{p.etiqueta}</span>
           {p.fecha && (
@@ -274,7 +275,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
       router.refresh();
     });
   }
-  const pasos = pasosDelPedido(o, entrega ? { fuente: entrega.fuente, grupo: entrega.grupo, fecha: entrega.fecha, repartidor: entrega.repartidor, causa: entrega.causa } : null);
+  const pasos = pasosDelPedido(o, entrega ? { fuente: entrega.fuente, grupo: entrega.grupo, fecha: entrega.fecha, repartidor: entrega.repartidor, causa: entrega.causa } : null, !!orden.pagoPrevio);
   const c = orden.cuentas;
   const telefono = cliente?.telefono ?? null;
 
@@ -300,12 +301,19 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
           <LineaTiempo pasos={pasos} />
           {/* La novedad de Servientrega (1 dic 2026): en rojo hasta que la asesora la gestiona. */}
           {orden.novedadServientrega && <NovedadServientrega ordenId={orden.id} novedad={orden.novedadServientrega} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />}
-          {/* Las pestañas llevan a cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. */}
-          <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex gap-1 overflow-x-auto border-y @2xl:top-0 border-border bg-card px-3">
-            {SECCIONES.filter((s) => s.id !== "costos" || c).map((s) => (
-              <button key={s.id} type="button" onClick={() => ir(s.id)} className={`flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 py-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:border-primario hover:text-foreground ${anilloFoco}`}>
+          {/* Un botón por cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. `shrink-0`: sin él, la columna con altura fija
+              los aplastaba a cero y no se veían (1 dic 2026). En una ficha ancha van todos a la vista (en dos filas si hace falta). */}
+          <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex shrink-0 gap-1.5 overflow-x-auto border-y @2xl:top-0 @2xl:flex-wrap border-border bg-card px-5 py-2">
+            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente)).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => ir(s.id)}
+                aria-label={`Ir a ${s.titulo}`}
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-primario/30 bg-card px-2.5 text-xs font-semibold whitespace-nowrap text-primario hover:bg-primario-suave ${anilloFoco}`}
+              >
                 <s.icono className="h-3.5 w-3.5" aria-hidden="true" />
-                {s.titulo}
+                {s.corto}
               </button>
             ))}
           </nav>
@@ -408,6 +416,11 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
               </Dato>
               {(o.forma_pago_texto || o.metodo_pago) && <Dato etiqueta="Forma de pago">{o.forma_pago_texto ?? o.metodo_pago}</Dato>}
               {o.estado_pago && <Dato etiqueta="Pago en Shopify">{/^paid$/i.test(o.estado_pago) ? "Pagado" : /^pending$/i.test(o.estado_pago) ? "Pendiente" : o.estado_pago}</Dato>}
+              {orden.pagoPrevio && !cerradoPorFinanzas(etiquetas, o.estado_pago ?? null) && (
+                <Dato etiqueta="Pago previo">
+                  Por confirmar <span className="text-xs text-muted-foreground">({orden.pagoPrevio})</span>
+                </Dato>
+              )}
               {o.forma_pago_entrega && <Dato etiqueta="Pagó con">{PAGO_ENTREGA[o.forma_pago_entrega] ?? o.forma_pago_entrega} <span className="text-xs text-muted-foreground">(repartidor, Monday)</span></Dato>}
               {Number(o.cod_esperado ?? 0) > 0 && <Dato etiqueta="Contra entrega">{o.cod_cobrado !== null && o.cod_cobrado !== undefined ? `cobrado ${dinero(o.cod_cobrado)}` : `por cobrar ${dinero(o.cod_esperado)}`}</Dato>}
             </dl>
@@ -544,6 +557,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
                   estadoEntrega={o.estado_entrega ?? null}
                   estadoPago={o.estado_pago ?? null}
                   entregadoShopify={!!orden.entregadoShopify}
+                  entregaManual={entregaManual(orden.eventos)}
+                  pagoPrevio={orden.pagoPrevio ?? null}
                   guia={o.guia ?? null}
                   guiaSinCargar={orden.guiaSinCargar ?? null}
                   programado={orden.programado ?? null}
