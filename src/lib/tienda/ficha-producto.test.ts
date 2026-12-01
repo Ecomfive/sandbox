@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { conRespuestaDelEquipo, esDelEquipo, imagenesValidas, leerCandidatas, leerFichaProducto, pedidoInvestigarPregunta, leerRespuestaPregunta, limpiarPregunta, pedidoFichaProducto, pedidoPreguntaProducto, textoPlano, type FichaProducto } from "./ficha-producto";
+import { respuestaNatural, conRespuestaDelEquipo, esDelEquipo, imagenesValidas, leerCandidatas, leerFichaProducto, pedidoInvestigarPregunta, leerRespuestaPregunta, limpiarPregunta, pedidoFichaProducto, pedidoPreguntaProducto, textoPlano, type FichaProducto } from "./ficha-producto";
 
 test("la descripción de Shopify pasa a texto plano", () => {
   assert.equal(textoPlano("<p>Tomar <b>2 cápsulas</b> al día&nbsp;con agua.</p><ul><li>Sin gluten</li><li>Vegano</li></ul><script>x()</script>"), "Tomar 2 cápsulas al día con agua.\n Sin gluten\n Vegano");
@@ -96,5 +96,23 @@ test("las posibles respuestas de internet se limpian, sin repetir y con tope de 
     { respuesta: "Cuatro horas", fuente: "" },
   ]);
   for (const x of ["", "no sé", "{}", '{"candidatas": "nada"}']) assert.deepEqual(leerCandidatas(x), [], x);
+});
+
+test("una respuesta para el cliente no lleva enlaces ni citas y se corta al final de una frase", () => {
+  const cruda =
+    "La autonomía ronda los 40 minutos por carga, con 2 horas de carga. ([manualslib.tech](https://www.manualslib.tech/es-419/guide/327100/x.html?utm_source=openai)) Otro modelo requiere 1 hora y 50 minutos. ([manualslib.tech](https://www.manualslib.tech/es";
+  assert.equal(respuestaNatural(cruda, 350), "La autonomía ronda los 40 minutos por carga, con 2 horas de carga. Otro modelo requiere 1 hora y 50 minutos.");
+  assert.equal(respuestaNatural("Mira [la ficha](https://x.com/a) del fabricante.", 200), "Mira la ficha del fabricante.");
+  assert.equal(respuestaNatural("Dura 2 horas (). Sí.", 200), "Dura 2 horas. Sí.");
+  const larga = "Primera frase de prueba muy corta. " + "Segunda frase bastante más larga que sigue y sigue. ".repeat(10);
+  assert.equal(respuestaNatural(larga, 80), "Primera frase de prueba muy corta.");
+  assert.match(respuestaNatural("a ".repeat(300), 50), /…$/);
+  assert.equal(respuestaNatural(null, 10), "");
+});
+
+test("las posibles respuestas de internet salen limpias, sin enlaces y con la fuente corta", () => {
+  const t = JSON.stringify({ candidatas: [{ respuesta: "Unos 40 minutos por carga. ([sitio](https://sitio.com/x?utm=1))", fuente: "Manual del modelo X ([sitio](https://sitio.com/x))" }] });
+  assert.deepEqual(leerCandidatas(t), [{ respuesta: "Unos 40 minutos por carga.", fuente: "Manual del modelo X" }]);
+  assert.match(pedidoInvestigarPregunta({ nombre: "X", paisNombre: "Panamá", resumen: "", pregunta: "¿Cuánto dura?" }).instrucciones, /NUNCA pongas enlaces/);
 });
 

@@ -105,7 +105,7 @@ export function pedidoFichaProducto(d: { nombre: string; paisNombre: string; fue
     "- Cada respuesta lleva su origen: «tienda» si sale del texto de una tienda, «imagen» si sale de una imagen del producto, «icomfly» si sale del texto de iComfly.",
     "- Si una respuesta no está en las fuentes, NO la inventes ni la deduzcas: ponla en «faltan» (como la pregunta que el cliente haría). Esto vale sobre todo para dosis, frecuencia, tiempo de uso, pausas, precauciones y contraindicaciones de suplementos o productos de salud: solo si lo dicen las fuentes, tal cual.",
     "- No prometas resultados ni cures ni trates enfermedades: si la fuente lo dice, escríbelo como lo dice («según la tienda: …»), sin reforzarlo.",
-    "- Respuestas cortas y claras, en español, como se las diría una asesora a un cliente por WhatsApp. Sin viñetas largas.",
+    "- Respuestas cortas y claras, en español, como se las diría una asesora a un cliente por WhatsApp. Sin viñetas largas y sin enlaces.",
     `- Preguntas que sueles cubrir si hay información: ${ESTANDAR.join(" · ")}. Agrega las que tengan sentido para este producto. Máximo ${MAX_PREGUNTAS} preguntas y ${MAX_FALTAN} en «faltan».`,
     "- Las preguntas de la lista son una guía, no un formulario: SOLO las que tengan sentido para ESTE tipo de producto, tanto en «preguntas» como en «faltan». No preguntes cada cuánto se toma, cuándo se pausa o cuándo se ven resultados de algo que no se toma ni se aplica (una cortadora, un tapete, un irrigador); para esos productos pregunta lo que sí importa (cómo se monta, medidas, batería o energía, accesorios, garantía, cuidado). En «faltan» solo lo que un cliente de este producto de verdad podría preguntar y las fuentes no dicen.",
     "- Si dos fuentes se contradicen, di las dos en la respuesta y que la asesora confirme.",
@@ -116,6 +116,31 @@ export function pedidoFichaProducto(d: { nombre: string; paisNombre: string; fue
     .join("\n\n");
   const texto = [`Producto: ${d.nombre}`, fuentes || "(las tiendas no traen texto del producto: usa las imágenes)", d.imagenes.length ? `Imágenes del producto adjuntas: ${d.imagenes.length} (origen «imagen»).` : "No hay imágenes."].join("\n\n");
   return { instrucciones, texto, imagenes: [...d.imagenes] };
+}
+
+/**
+ * Una respuesta para decírsela al cliente: sin enlaces ni citas de la búsqueda en internet («([sitio](https://…))»), sin paréntesis vacíos y, si pasa del largo, cortada
+ * al final de una frase (1 dic 2026: la IA metía los enlaces dentro del texto y la respuesta salía larguísima).
+ */
+export function respuestaNatural(v: unknown, max: number): string {
+  let t = typeof v === "string" ? v : "";
+  t = t
+    .replace(/\(\s*\[[^\]]*\]\(\s*https?:\/\/[^)]*\)\s*\)/gi, " ")
+    .replace(/\[([^\]]+)\]\(\s*[^)]*\)/g, "$1")
+    .replace(/\(?\s*https?:\/\/\S+/gi, " ")
+    // Una cita que la respuesta dejó cortada al final.
+    .replace(/\(?\s*\[[^\]]*\]?\(?[^)]*$/, " ")
+    .replace(/\(\s*\)/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (t.length <= max) return t;
+  const corte = t.slice(0, max);
+  const punto = Math.max(corte.lastIndexOf(". "), corte.lastIndexOf("? "), corte.lastIndexOf("! "));
+  if (punto >= max * 0.4) return corte.slice(0, punto + 1).trim();
+  const espacio = corte.lastIndexOf(" ");
+  return `${corte.slice(0, espacio > 0 ? espacio : max).trim()}…`;
 }
 
 const limpiar = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, max) : "");
@@ -138,7 +163,7 @@ export function leerFichaProducto(texto: string): FichaProducto | null {
   for (const p of Array.isArray(j.preguntas) ? (j.preguntas as unknown[]) : []) {
     const o = (p && typeof p === "object" ? p : {}) as Record<string, unknown>;
     const pregunta = limpiar(o.pregunta, 200);
-    const respuesta = limpiar(o.respuesta, 700);
+    const respuesta = respuestaNatural(o.respuesta, 700);
     const origen = String(o.origen ?? "").toLowerCase() as OrigenRespuesta;
     if (!pregunta || !respuesta) continue;
     // Lo que la IA dice de otra forma («sugerida», «equipo»…) no cuenta como sacado de las fuentes: se vuelve «tienda» solo si es una de las tres; si no, se descarta.
@@ -156,6 +181,7 @@ export function pedidoPreguntaProducto(d: { nombre: string; ficha: FichaProducto
   const instrucciones = [
     "Eres una asesora de atención al cliente. Una compañera te hace una pregunta sobre un producto que un cliente quiere o ya compró.",
     "- Si la ficha del producto contesta la pregunta, contéstala con lo que dice («ficha»), corto, listo para decírselo al cliente por WhatsApp.",
+    "- Contesta directo a lo que preguntó, en una o dos frases, sin enlaces.",
     "- Si la ficha NO la contesta, sugiere una respuesta prudente y general («sugerida») y dilo claro: que no está confirmada. En dosis, frecuencia, pausas, precauciones o contraindicaciones NO des números ni indicaciones médicas: sugiere pedirle al cliente que siga lo que dice el empaque y, si tiene una condición de salud o toma medicamentos, que consulte a su médico, y deja la pregunta para que el equipo la confirme.",
     "- Nunca inventes datos del producto que no estén en la ficha (medidas, ingredientes, materiales).",
     "Responde SOLO un JSON, sin texto antes ni después: {\"respuesta\": \"…\", \"origen\": \"ficha|sugerida\"}",
@@ -183,7 +209,7 @@ export function leerRespuestaPregunta(texto: string): RespuestaPregunta | null {
   if (ini < 0 || fin <= ini) return null;
   try {
     const j = JSON.parse(t.slice(ini, fin + 1)) as Record<string, unknown>;
-    const respuesta = limpiar(j.respuesta, 900);
+    const respuesta = respuestaNatural(j.respuesta, 600);
     if (!respuesta) return null;
     // Ante la duda, sugerida: lo que no dice claro «ficha» necesita confirmación.
     return { respuesta, origen: String(j.origen ?? "").toLowerCase() === "ficha" ? "ficha" : "sugerida" };
@@ -233,7 +259,7 @@ export function pedidoInvestigarPregunta(d: { nombre: string; paisNombre: string
     `Eres una asesora de atención al cliente de una tienda en línea de ${d.paisNombre}. Una compañera necesita contestarle a un cliente algo sobre un producto y la ficha del producto no lo dice. Busca en internet (página del fabricante o del proveedor, tiendas serias, fichas técnicas) y propone hasta 3 posibles respuestas.`,
     "Reglas:",
     "- Cada respuesta debe salir de lo que encontraste: no inventes. Si las fuentes se contradicen, da una respuesta por cada versión. Si no encuentras nada confiable, devuelve la lista vacía.",
-    "- Respuestas cortas, listas para decírselas al cliente por WhatsApp, en español, sin viñetas largas. En «fuente» di de qué página sale.",
+    "- Cada respuesta contesta DIRECTAMENTE lo que pregunta el cliente, como lo diría una asesora por WhatsApp: una o dos frases cortas (máximo 300 caracteres), en español, sin explicar lo que no preguntó. Si la cifra cambia según el modelo, da el dato más usual o el rango en una frase. NUNCA pongas enlaces, URL, citas entre paréntesis ni nombres de páginas dentro de la respuesta: la página va solo en «fuente» (su nombre, corto, sin enlace).",
     "- En dosis, frecuencia, pausas, precauciones o contraindicaciones de suplementos o productos de salud, solo repite lo que diga una fuente seria (fabricante, etiqueta, ficha técnica), tal cual; no deduzcas ni des consejos médicos propios. No prometas resultados ni cures.",
     "- Si es el mismo producto que dice la ficha pero la fuente habla de otro modelo o marca, dilo en la respuesta.",
     'Responde SOLO un JSON, sin texto antes ni después: {"candidatas": [{"respuesta": "…", "fuente": "…"}]}',
@@ -252,9 +278,9 @@ export function leerCandidatas(texto: string): CandidataInvestigada[] {
     const salida: CandidataInvestigada[] = [];
     for (const c of Array.isArray(j.candidatas) ? (j.candidatas as unknown[]) : []) {
       const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
-      const respuesta = limpiar(o.respuesta, 600);
+      const respuesta = respuestaNatural(o.respuesta, 350);
       if (respuesta.length < 3 || salida.some((x) => x.respuesta.toLowerCase() === respuesta.toLowerCase())) continue;
-      salida.push({ respuesta, fuente: limpiar(o.fuente, 120) });
+      salida.push({ respuesta, fuente: respuestaNatural(o.fuente, 120) });
       if (salida.length >= 3) break;
     }
     return salida;
