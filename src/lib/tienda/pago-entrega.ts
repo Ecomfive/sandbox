@@ -58,3 +58,25 @@ export function mensajeEntregado(
   const pedido = ([...new Set(productos)].join(" y ") || "tu compra").replace(/\s+/g, " ").slice(0, 160);
   return { nombre: p.nombre, idioma: p.idioma, cuerpo: p.cuerpo, valores: [nombre.slice(0, 60), pedido] };
 }
+
+/** Cuántas horas sin cambios en Monday hacen falta para dar por entregado un pedido que ya está pagado. */
+export const HORAS_ENTREGA_PREPAGADA = 4;
+
+/**
+ * Un pedido **pagado por adelantado** y entregado en ciudad: el pago no sirve de prueba de la entrega, así que se espera unas horas a que Monday siga
+ * diciendo «Entregado» antes de marcarlo en Shopify (y de escribirle al cliente), por si fue un error que se corrige (1 dic 2026, pedido de Jhokser).
+ * Servientrega no espera: no entrega sin pago y su estado es de fiar.
+ */
+export function entregaPrepagadaEnEspera(
+  estadoPago: string | null,
+  filas: readonly { estado_grupo: string; forma_pago: string | null; actualizado_monday: string | null }[],
+  conGuiaEntregada: boolean,
+  ahora: number,
+): boolean {
+  if (conGuiaEntregada) return false;
+  const entregadas = filas.filter((f) => f.estado_grupo === "entregado");
+  const prepagado = /^paid$/i.test(estadoPago ?? "") || entregadas.some((f) => /previo\s*pago|adelantad/i.test(f.forma_pago ?? ""));
+  if (!prepagado) return false;
+  const ultimo = Math.max(...entregadas.map((f) => Date.parse(f.actualizado_monday ?? "")).filter((x) => Number.isFinite(x)));
+  return Number.isFinite(ultimo) && ahora - ultimo < HORAS_ENTREGA_PREPAGADA * 3_600_000;
+}

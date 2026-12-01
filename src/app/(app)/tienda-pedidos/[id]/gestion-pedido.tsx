@@ -2,20 +2,21 @@
 
 import { useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
+import { Tooltip } from "@/components/ui/tooltip";
+import { CheckIcon, DeshacerIcon } from "@/lib/nav-icons";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
-import { MOTIVOS_ANULACION, cerradoPorFinanzas, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MOTIVOS_ANULACION, anuladoPorEtiqueta, cerradoPorFinanzas, pagoSinAcreditar, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { gestionarPedidoAtc, pasoPedidoAtc, reprogramarPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
 import { atajosFecha, hoyPanama, textoFecha } from "@/lib/tienda/programados";
 
 type Abierto = AccionAtc | PasoAtc | "fecha";
 
 /**
- * Gestión del pedido con el manual ATC (24 nov 2026): el estado en palabras y los botones de cada rol, en el orden del recorrido.
- *  - Asesora: Confirmar (elige la zona), Novedad (el cliente pidió esperar), Anular (un solo motivo del árbol), Cargar guía (interior: Servientrega, con el
- *    enlace de rastreo armado con el número y el correo al cliente) y Entregado (también la coordinadora).
- *  - Finanzas: Acreditado y pagado, con el dinero en el banco.
- * Cada botón escribe en Shopify y deja su línea en la cronología (Notas del equipo). El sistema no deja anular sin motivo, borrar la zona al anular, poner
- * dos motivos ni inventar etiquetas.
+ * La barra de acciones del pedido (1 dic 2026, como la app de Jorge; reglas del manual ATC): Marcar confirmado, Marcar preparado, Marcar entregado, Marcar
+ * pagado y Cancelar pedido; lo ya hecho se muestra con ✓ y se puede deshacer, menos «Pagado» (Shopify no lo permite) y lo anulado en Shopify.
+ *  - Asesora: confirmar (elige la zona), preparado, entregado, pagado (solo pone «no acreditado»), cancelar (solo «ANULADO» y el motivo), novedad y guía.
+ *  - Finanzas: marcar pagado, con el dinero en el banco.
+ * Cada botón escribe en Shopify y deja su línea en la cronología (Notas del equipo).
  */
 export function GestionPedido({
   ordenId,
@@ -64,22 +65,26 @@ export function GestionPedido({
   const zonaActual = zonaAtc(etiquetas);
   const motivoActual = motivoAtc(etiquetas);
   const entregado = estadoEntrega === "entregada";
-  const anulado = !!motivoActual || estadoEntrega === "cancelada";
-  // Cerrado solo con «acreditado» de Finanzas: «Pagado» (con la prueba del pago) no dice que el dinero esté en el banco.
+  const anulado = anuladoPorEtiqueta(etiquetas) || estadoEntrega === "cancelada";
+  // «Pagado» con «acreditado» de Finanzas: el de la prueba de la entrega lleva «no acreditado» y todavía espera a Finanzas.
   const pagado = cerradoPorFinanzas(etiquetas, estadoPago);
   const confirmado = !!zonaActual && !porConfirmar(etiquetas) && !conNovedad(etiquetas);
+  const entregadoYa = entregado || entregadoShopify;
+  const preparado = estadoEntrega === "en_transito" || estadoEntrega === "devuelta" || entregadoYa;
   const interior = !!zonaActual && /^interior/i.test(zonaActual);
   const estado = anulado
-    ? { texto: `Anulado${motivoActual ? ` · ${motivoActual}` : " · falta el motivo"}`, tono: "peligro" as const }
-    : pagado
-      ? { texto: "Cerrado: pagado y acreditado", tono: "exito" as const }
-      : entregado
-        ? { texto: "Entregado · falta acreditar", tono: "exito" as const }
-        : conNovedad(etiquetas)
-          ? { texto: programado ? `Novedad: lo quiere para el ${textoFecha(programado.fecha, hoy)}` : "Novedad: el cliente pidió esperar", tono: "aviso" as const }
+    ? { texto: `Cancelado${motivoActual ? ` · ${motivoActual}` : " · falta el motivo"}`, tono: "peligro" as const }
+    : entregadoYa
+      ? pagado
+        ? { texto: "Cerrado: entregado y pagado", tono: "exito" as const }
+        : { texto: "Entregado · falta el pago o acreditarlo", tono: "exito" as const }
+      : conNovedad(etiquetas)
+        ? { texto: programado ? `Novedad: lo quiere para el ${textoFecha(programado.fecha, hoy)}` : "Novedad: el cliente pidió esperar", tono: "aviso" as const }
+        : pagado || pagoSinAcreditar(etiquetas)
+          ? { texto: pagado ? "Pagado por adelantado · falta entregar" : "Pago por acreditar · falta entregar", tono: "aviso" as const }
           : !confirmado
             ? { texto: "Por confirmar datos", tono: "aviso" as const }
-            : { texto: `Confirmado · ${zonaActual}${guia ? ` · guía ${guia}` : ""}`, tono: "neutro" as const };
+            : { texto: `${preparado ? "Preparado" : "Confirmado"} · ${zonaActual}${guia ? ` · guía ${guia}` : ""}`, tono: "neutro" as const };
 
   function abrir(a: Abierto) {
     setError(null);
@@ -111,34 +116,111 @@ export function GestionPedido({
     });
   }
 
-  const boton = (a: Abierto, texto: string) => (
-    <button
-      key={a}
-      type="button"
-      onClick={() => abrir(a)}
-      disabled={pendiente}
-      aria-expanded={abierta === a}
-      className={`inline-flex min-h-7 items-center rounded-md border px-2.5 text-xs font-semibold disabled:opacity-40 ${
-        abierta === a ? "border-primario bg-primario text-white" : "border-primario/40 bg-card text-primario hover:bg-primario-suave"
-      } ${anilloFoco}`}
-    >
-      {texto}
-    </button>
-  );
+  const base = `inline-flex min-h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold disabled:opacity-40 ${anilloFoco}`;
+  /** Un paso por hacer. Con `falta`, apagado y dice por qué. */
+  const boton = (a: Abierto, texto: string, falta?: string, secundario = false) => {
+    const b = (
+      <button
+        type="button"
+        onClick={() => !falta && abrir(a)}
+        disabled={pendiente}
+        aria-disabled={falta ? true : undefined}
+        aria-expanded={abierta === a}
+        className={`${base} ${
+          falta ? "cursor-not-allowed border-border bg-muted/50 text-muted-foreground" : abierta === a ? "border-primario bg-primario text-white" : secundario ? "border-border bg-card text-foreground hover:bg-muted" : "border-primario/40 bg-card text-primario hover:bg-primario-suave"
+        }`}
+      >
+        {texto}
+      </button>
+    );
+    return falta ? (
+      <Tooltip key={a} texto={falta}>
+        {b}
+      </Tooltip>
+    ) : (
+      <span key={a}>{b}</span>
+    );
+  };
+  /** Un paso ya hecho: con `deshacer`, al pulsarlo pregunta y lo revierte; sin él, dice por qué no se puede. */
+  const hecho = (clave: string, texto: string, porque: string, deshacer?: Abierto) =>
+    deshacer ? (
+      <Tooltip key={clave} texto="Deshacer">
+        <button
+          type="button"
+          onClick={() => abrir(deshacer)}
+          disabled={pendiente}
+          aria-expanded={abierta === deshacer}
+          aria-label={`${texto}. Deshacer`}
+          className={`${base} ${abierta === deshacer ? "border-primario bg-primario text-white" : "border-success/40 bg-success-soft text-success"}`}
+        >
+          <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          {texto}
+          <DeshacerIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    ) : (
+      <Tooltip key={clave} texto={porque}>
+        <span tabIndex={0} className={`${base} border-success/40 bg-success-soft text-success`}>
+          <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          {texto}
+        </span>
+      </Tooltip>
+    );
 
-  // Los botones que tocan, en el orden del recorrido del manual.
+  // Los cinco pasos, en el orden del recorrido; lo demás va aparte, debajo.
   const botones: React.ReactNode[] = [];
-  if (!soloFinanzas && !anulado && !entregado && !pagado) {
-    botones.push(boton("confirmar", confirmado ? "Cambiar zona" : "Confirmar"));
-    if (!conNovedad(etiquetas)) botones.push(boton("novedad", "Novedad"));
-    else botones.push(boton("fecha", programado ? "Cambiar fecha" : "Poner fecha"));
+  const otros: React.ReactNode[] = [];
+  // Finanzas pasa el pago a «Pagado» (y acredita). Atención al cliente solo lo reporta: pone «no acreditado», sin cambiar el estado en Shopify.
+  const reportado = pagoSinAcreditar(etiquetas);
+  const pagadoShopify = /^paid$/i.test(estadoPago ?? "");
+  const pagarBoton = pagado
+    ? hecho("pagado", "Pagado", "«Pagado» no se puede quitar en Shopify")
+    : finanzas
+      ? anulado
+        ? null
+        : boton("acreditar", "Marcar pagado")
+      : pagadoShopify
+        ? hecho("pagado", "Pagado · por acreditar", "«Pagado» no se puede quitar en Shopify")
+        : soloFinanzas || anulado
+          ? null
+          : reportado
+            ? hecho("pagado", "Pagado · por acreditar", "", "deshacer_reportar_pago")
+            : boton("reportar_pago", "Marcar pagado");
+  if (soloFinanzas) {
+    if (pagarBoton) botones.push(pagarBoton);
+  } else if (!anulado) {
+    botones.push(confirmado || preparado ? hecho("confirmado", "Confirmado", "Para deshacerlo, quita primero el «Preparado»", confirmado && !preparado ? "deshacer_confirmar" : undefined) : boton("confirmar", "Marcar confirmado"));
+    botones.push(
+      preparado
+        ? hecho("preparado", "Preparado", entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
+        : boton("preparado", "Marcar preparado", confirmado ? undefined : "Primero marca el pedido como confirmado"),
+    );
+    botones.push(
+      entregadoYa
+        ? hecho("entregado", "Entregado", "Lo registran Monday o Servientrega: se corrige allá", !entregado ? "deshacer_entregado" : undefined)
+        : boton("entregado", "Marcar entregado", preparado ? undefined : "Primero marca el pedido como preparado"),
+    );
+    if (pagarBoton) botones.push(pagarBoton);
+    if (!entregadoYa) botones.push(boton("anular", "Cancelar pedido", undefined, true));
+  } else {
+    if (pagarBoton && pagado) botones.push(pagarBoton);
+    botones.push(
+      estadoEntrega === "cancelada" ? (
+        <span key="anulado-shopify" className="text-xs text-muted-foreground">Anulado en Shopify: no se puede deshacer</span>
+      ) : (
+        boton("deshacer_anular", "Deshacer cancelación")
+      ),
+    );
+    otros.push(boton("anular", motivoActual ? "Cambiar motivo" : "Poner motivo", undefined, true));
   }
-  if (!soloFinanzas && !entregado && !pagado) botones.push(boton("anular", motivoActual ? "Cambiar motivo" : "Anular"));
-  if (!soloFinanzas && confirmado && interior && !anulado && !pagado) botones.push(boton("guia", guia ? "Cambiar guía" : "Cargar guía"));
-  if (!soloFinanzas && confirmado && !anulado && !pagado && !entregadoShopify) botones.push(boton("entregado", "Entregado"));
-  // Un «Entregado» puesto por error (1 dic 2026). Si Monday o Servientrega lo registran, se corrige allá.
-  if (!soloFinanzas && !pagado && !entregado && entregadoShopify) botones.push(boton("deshacer_entregado", "Quitar «Entregado»"));
-  if (finanzas && confirmado && !anulado && !pagado) botones.push(boton("acreditar", "Acreditado y pagado"));
+  // Lo demás del recorrido.
+  if (!soloFinanzas && finanzas && !anulado && reportado && !pagadoShopify) otros.push(boton("deshacer_reportar_pago", "Quitar «no acreditado»", undefined, true));
+  if (!soloFinanzas && !anulado && !entregadoYa) {
+    if (!conNovedad(etiquetas)) otros.push(boton("novedad", "Novedad", undefined, true));
+    else otros.push(boton("fecha", programado ? "Cambiar fecha" : "Poner fecha", undefined, true));
+    if (confirmado) otros.push(<span key="zona">{boton("confirmar", "Cambiar zona", undefined, true)}</span>);
+    if (confirmado && interior) otros.push(boton("guia", guia ? "Cambiar guía" : "Cargar guía", undefined, true));
+  }
 
   // El árbol del manual: se baja por las preguntas y se detiene en el primer sí.
   const grupos = MOTIVOS_ANULACION.reduce<{ pregunta: string; motivos: typeof MOTIVOS_ANULACION }[]>((acc, m) => {
@@ -149,6 +231,12 @@ export function GestionPedido({
   }, []);
 
   const textoNota: Record<Abierto, string> = {
+    reportar_pago: "Cómo pagó o la referencia (opcional, queda en la cronología)",
+    deshacer_reportar_pago: "Por qué se quita (opcional, queda en la cronología)",
+    preparado: "Nota para la cronología (opcional)",
+    deshacer_preparado: "Por qué se quita (opcional, queda en la cronología)",
+    deshacer_confirmar: "Por qué se deshace (opcional, queda en la cronología)",
+    deshacer_anular: "Por qué vuelve el pedido (opcional, queda en la cronología)",
     confirmar: "Nota para la cronología (opcional)",
     novedad: "Qué pidió el cliente (queda en la cronología)",
     fecha: "Qué dijo el cliente (opcional, queda en la cronología)",
@@ -162,19 +250,23 @@ export function GestionPedido({
     confirmar: "Confirmar en Shopify",
     novedad: fecha ? `Poner en novedad para el ${textoFecha(fecha, hoy)}` : "Poner en novedad",
     fecha: fecha ? `Guardar para el ${textoFecha(fecha, hoy)}` : "Guardar la fecha",
-    anular: "Anular en Shopify",
+    anular: "Cancelar el pedido",
+    reportar_pago: "Marcar pagado (por acreditar)",
+    deshacer_reportar_pago: "Quitar «no acreditado»",
+    preparado: "Marcar preparado en Shopify",
+    deshacer_preparado: "Quitar el «Preparado» en Shopify",
+    deshacer_confirmar: "Deshacer la confirmación",
+    deshacer_anular: "Deshacer la cancelación",
     guia: "Cargar guía en Shopify",
     entregado: "Marcar entregado en Shopify",
     deshacer_entregado: "Quitar el «Entregado» en Shopify",
-    acreditar: "Acreditar y pasar a «Pagado»",
+    acreditar: "Marcar pagado en Shopify",
   };
 
   return (
-    <section aria-label="Gestión del pedido" className="flex flex-col gap-2 border-b border-border bg-primario-suave/40 px-5 py-3" aria-busy={pendiente}>
+    <section aria-label="Gestión del pedido" className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto" aria-busy={pendiente}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Gestión</span>
         <Pastilla tono={estado.tono}>{estado.texto}</Pastilla>
-        {botones.length > 0 && <span className="ml-auto flex flex-wrap gap-1.5">{botones}</span>}
       </div>
 
       {guiaSinCargar && (
@@ -282,7 +374,7 @@ export function GestionPedido({
                   ))}
                 </select>
               </label>
-              <p className="m-0 text-xs text-muted-foreground">Se anula en Shopify sin avisar al cliente. Si ya había salido a ruta, Shopify lo cuenta como devolución.</p>
+              <p className="m-0 text-xs text-muted-foreground">Pone «ANULADO» y el motivo en Shopify. El pedido no se cancela allá, así se puede deshacer: avisa a despacho si ya lo estaba preparando.</p>
             </>
           )}
 
@@ -312,7 +404,13 @@ export function GestionPedido({
 
           {abierta === "entregado" && <p className="m-0 text-xs text-muted-foreground">Cuando Servientrega lo reporta entregado en su portal (o el reparto local confirma la entrega en CIUDAD). Solo marca «Entregado»: el pago va aparte, cuando quede registrado.</p>}
           {abierta === "deshacer_entregado" && <p className="m-0 text-xs text-muted-foreground">Para un «Entregado» puesto por error. No cambia el pago.</p>}
-          {abierta === "acreditar" && <p className="m-0 text-xs text-muted-foreground">Solo con el dinero ya en el banco: pone «acreditado» y pasa el pago de «Pendiente» a «Pagado» en Shopify. El pedido queda cerrado.</p>}
+          {abierta === "reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Pone la etiqueta «no acreditado» en Shopify, sin pasar el pedido a «Pagado»: eso lo hace Finanzas con el dinero en el banco.</p>}
+          {abierta === "deshacer_reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Quita «no acreditado». El estado del pago en Shopify no cambia.</p>}
+          {abierta === "preparado" && <p className="m-0 text-xs text-muted-foreground">Marca el pedido como preparado en Shopify, sin avisar al cliente.</p>}
+          {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él.</p>}
+          {abierta === "deshacer_confirmar" && <p className="m-0 text-xs text-muted-foreground">Se quita la zona y vuelve a «por confirmar datos»: despacho no lo prepara.</p>}
+          {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan «ANULADO» y el motivo, y vuelven las etiquetas que tenía.</p>}
+          {abierta === "acreditar" && <p className="m-0 text-xs text-muted-foreground">Solo con el dinero ya en el banco: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer.</p>}
 
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             {textoNota[abierta]}
@@ -336,12 +434,15 @@ export function GestionPedido({
             <button type="submit" disabled={pendiente} className="inline-flex min-h-8 items-center rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50">
               {pendiente ? "Guardando en Shopify…" : textoBoton[abierta]}
             </button>
-            <button type="button" onClick={() => setAbierta(null)} disabled={pendiente} className={`text-xs text-muted-foreground hover:text-foreground ${anilloFoco}`}>
-              Cancelar
+            <button type="button" onClick={() => setAbierta(null)} disabled={pendiente} className={`min-h-8 text-xs text-muted-foreground hover:text-foreground ${anilloFoco}`}>
+              Cerrar
             </button>
           </div>
         </form>
       )}
+
+      {botones.length > 0 && <div className="flex flex-wrap items-center gap-2">{botones}</div>}
+      {otros.length > 0 && <div className="flex flex-wrap items-center gap-2">{otros}</div>}
     </section>
   );
 }

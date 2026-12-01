@@ -39,7 +39,7 @@ const SECCIONES = [
   { id: "historial", titulo: "Historial", icono: HistorialIcon },
 ] as const;
 
-const ACCIONES = ["Confirmar pedido", "Marcar despachado", "Marcar entregado", "Marcar pagado", "Anular pedido"];
+const ACCIONES = ["Confirmar pedido", "Marcar preparado", "Marcar entregado", "Marcar pagado", "Cancelar pedido"];
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
 const esMomento = (v: string) => /T\d{2}:\d{2}/.test(v);
@@ -311,28 +311,6 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
             <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={sugeridas} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} onCambiar={cambiarEtiquetas} />
           )}
 
-          {/* Manual ATC (24 nov 2026): Confirmar, Novedad y Anular con las reglas del manual; cada uno escribe en Shopify y deja su línea en la cronología. */}
-          {conGestionAtc && (
-            <GestionPedido
-              ordenId={orden.id}
-              etiquetas={etiquetas}
-              codigoPais={codigoPais}
-              estadoEntrega={o.estado_entrega ?? null}
-              estadoPago={o.estado_pago ?? null}
-              entregadoShopify={!!orden.entregadoShopify}
-              guia={o.guia ?? null}
-              guiaSinCargar={orden.guiaSinCargar ?? null}
-              programado={orden.programado ?? null}
-              finanzas={!!esc.finanzas}
-              soloFinanzas={!!esc.soloFinanzas || !puedeEscribir}
-              alHecho={(r) => {
-                setEtiquetas(r.etiquetas);
-                mostrarToast(r.aviso ?? r.texto, r.aviso ? "destructive" : undefined);
-                router.refresh();
-              }}
-            />
-          )}
-
           {orden.asistente && (
             <Seccion id={sid("asistente")} titulo="Asistente de confirmación" icono={S("asistente").icono}>
               <AsistenteConfirmacion a={orden.asistente} />
@@ -551,8 +529,31 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
             </ol>
           </Seccion>
 
-          {/* Los botones de acción, como en la app de Jorge: apagados mientras Shopify sea de solo lectura (nada cambia de estado sin registro). */}
-          <div className="sticky bottom-0 z-[5] mt-auto flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-3">
+          {/* Los botones de acción, como en la app de Jorge. Con la gestión (manual ATC), cada uno escribe en Shopify y deja su línea en la cronología;
+              apagados mientras Shopify sea de solo lectura (nada cambia de estado sin registro). */}
+          <div className="sticky bottom-0 z-[5] mt-auto flex flex-wrap items-end gap-2 border-t border-border bg-card px-4 py-3">
+            {conGestionAtc && (
+              <div className="min-w-0 flex-1 basis-72">
+                <GestionPedido
+                  ordenId={orden.id}
+                  etiquetas={etiquetas}
+                  codigoPais={codigoPais}
+                  estadoEntrega={o.estado_entrega ?? null}
+                  estadoPago={o.estado_pago ?? null}
+                  entregadoShopify={!!orden.entregadoShopify}
+                  guia={o.guia ?? null}
+                  guiaSinCargar={orden.guiaSinCargar ?? null}
+                  programado={orden.programado ?? null}
+                  finanzas={!!esc.finanzas}
+                  soloFinanzas={!!esc.soloFinanzas || !puedeEscribir}
+                  alHecho={(r) => {
+                    setEtiquetas(r.etiquetas);
+                    mostrarToast(r.aviso ?? r.texto, r.aviso ? "destructive" : undefined);
+                    router.refresh();
+                  }}
+                />
+              </div>
+            )}
             {/* «Confirmar pedido» (19 nov 2026): pone la etiqueta «Confirmada» en Shopify, que es lo que el sistema lee como confirmado. */}
             {esc.activa &&
               !conGestionAtc &&
@@ -572,7 +573,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
                   {cambiando ? "Guardando…" : "Confirmar pedido"}
                 </button>
               ))}
-            {ACCIONES.filter((a) => (!esc.activa || a !== "Confirmar pedido") && (!conGestionAtc || a !== "Anular pedido")).map((a) => (
+            {!conGestionAtc && ACCIONES.filter((a) => !esc.activa || a !== "Confirmar pedido").map((a) => (
               <Tooltip key={a} texto="Todavía no: por ahora desde el sistema solo se cambian las etiquetas del pedido en Shopify (y «Confirmar pedido», si la tienda lo tiene encendido).">
                 <button type="button" aria-disabled="true" className="cursor-not-allowed rounded-md border border-border bg-muted/50 px-3 py-1.5 text-[13px] font-medium text-muted-foreground">
                   {a}

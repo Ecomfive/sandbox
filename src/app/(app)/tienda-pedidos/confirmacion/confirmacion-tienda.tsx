@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { Indicador, Pastilla, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { formatearMoneda } from "@/lib/formato";
-import { AlertaIcon, CalendarioIcon, CerrarIcon, CheckIcon, ChatIcon } from "@/lib/nav-icons";
+import { AlertaIcon, CalendarioIcon, CerrarIcon, CheckIcon, ChatIcon, ShopifyLogo, WhatsAppLogo } from "@/lib/nav-icons";
 import { ETAPAS_CONFIRMACION, META_CONFIRMACION, etapaConfirmacion, tiempoEsperando, type EtapaConfirmacion, type ResumenConfirmacion } from "@/lib/tienda/confirmacion";
 import type { PedidoFila } from "@/lib/tienda/datos";
+import type { CuentaOrigen } from "@/lib/tienda/origen-pedido";
 import { diasHasta } from "@/lib/tienda/programado";
 import { columnaProgramado } from "../columnas-extra";
 import { FichaPedido } from "../ficha-pedido";
@@ -58,6 +59,7 @@ export function ConfirmacionTienda({
   programados,
   resumen: r,
   totalPeriodo,
+  origen,
   porTienda,
   consulta,
   periodo,
@@ -74,8 +76,10 @@ export function ConfirmacionTienda({
   resumen: ResumenConfirmacion;
   /** Cuántos pedidos tiene el periodo. */
   totalPeriodo: number;
+  /** Los confirmados del periodo según por dónde entraron (la página o WhatsApp). */
+  origen: CuentaOrigen;
   /** La tasa de cada tienda, si se miran varias. */
-  porTienda: ({ id: string; nombre: string; pedidos: number } & ResumenConfirmacion)[];
+  porTienda: ({ id: string; nombre: string; pedidos: number; origen: CuentaOrigen } & ResumenConfirmacion)[];
   /** La tienda y el periodo de la dirección, para pedir las listas de confirmados y cancelados al pulsar su tarjeta. */
   consulta: ConsultaConfirmacion;
   periodo: string;
@@ -216,6 +220,8 @@ export function ConfirmacionTienda({
         )}
       </section>
 
+      <ConfirmadosPorOrigen origen={origen} porTienda={porTienda} periodo={periodo} />
+
       <TablaDatos
         def={def}
         filas={filas}
@@ -251,5 +257,58 @@ export function ConfirmacionTienda({
         alIr={abrir}
       />
     </div>
+  );
+}
+
+/**
+ * Los confirmados del periodo según por dónde entraron (1 dic 2026, como la app de Jorge): la página de la tienda (solo se mandan los mensajes de
+ * confirmación) o una conversación de WhatsApp que terminó en pedido (lo agendó el bot o una asesora). La regla está en `origen-pedido.ts`.
+ */
+function ConfirmadosPorOrigen({ origen, porTienda, periodo }: { origen: CuentaOrigen; porTienda: { id: string; nombre: string; origen: CuentaOrigen }[]; periodo: string }) {
+  const total = origen.whatsapp + origen.pagina;
+  if (!total) return null;
+  const n = (x: number) => x.toLocaleString("es-PA");
+  const parte = (x: number, de: number) => (de ? `${(Math.round((x / de) * 1000) / 10).toLocaleString("es-PA")} %` : "—");
+  const lados = [
+    { clave: "whatsapp", texto: "WhatsApp", detalle: "nacieron en una conversación", valor: origen.whatsapp, Icono: WhatsAppLogo, barra: "bg-success" },
+    { clave: "pagina", texto: "Shopify", detalle: "hechos en la página", valor: origen.pagina, Icono: ShopifyLogo, barra: "bg-primario" },
+  ];
+  return (
+    <section aria-label="Confirmados por dónde entraron" className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="m-0 text-sm font-semibold">Confirmados por dónde entraron</h2>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {n(total)} confirmados · {periodo}
+        </span>
+      </div>
+      <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2">
+        {lados.map((l) => (
+          <div key={l.clave} className="flex items-center gap-2">
+            <l.Icono className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <dt className="text-sm">
+              {l.texto} <span className="text-xs text-muted-foreground">({l.detalle})</span>
+            </dt>
+            <dd className="m-0 text-sm tabular-nums">
+              <b className="text-base">{n(l.valor)}</b> · {parte(l.valor, total)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        {lados.map((l) => (l.valor ? <div key={l.clave} className={`h-full ${l.barra}`} style={{ width: `${(l.valor / total) * 100}%` }} /> : null))}
+      </div>
+      {porTienda.length > 1 && (
+        <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-muted-foreground tabular-nums">
+          {porTienda.map((t) => {
+            const suma = t.origen.whatsapp + t.origen.pagina;
+            return (
+              <li key={t.id}>
+                <b className="text-foreground">{t.nombre}</b> · WhatsApp {n(t.origen.whatsapp)} ({parte(t.origen.whatsapp, suma)}) · Shopify {n(t.origen.pagina)} ({parte(t.origen.pagina, suma)})
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

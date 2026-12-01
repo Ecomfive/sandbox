@@ -11,8 +11,8 @@ import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { filasMondayDe } from "./entregas-monday";
 import { cambiarEtiquetasEnShopify, marcarEntregadoEnShopify, marcarPagadoEnShopify, quitarEntregadoEnShopify } from "./escribir-shopify";
-import { ENTREGADO_AUTOMATICO_DESDE, ETIQUETA_NO_ACREDITADO, desdeEntregadoAutomatico, etiquetasAlPagar } from "./gestion-atc";
-import { pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
+import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico, pagoSinAcreditar, etiquetasAlPagar } from "./gestion-atc";
+import { entregaPrepagadaEnEspera, pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { appDeTienda } from "./shopify-app";
 
@@ -66,7 +66,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     if (!unidadIds.length) continue;
     const { data: ordenes, error } = await supabase
       .from("ven_ordenes")
-      .select("id, numero, entregada_en, shopify_entregado_intento_en")
+      .select("id, numero, entregada_en, estado_pago, etiquetas, shopify_entregado_intento_en")
       .in("unidad_id", unidadIds)
       .eq("estado_entrega", "entregada")
       .is("shopify_entregado_en", null)
@@ -81,6 +81,16 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     const lista = (ordenes ?? []).filter((o) => !o.shopify_entregado_intento_en || ahora - Date.parse(String(o.shopify_entregado_intento_en)) > REINTENTO_MS);
     if (!lista.length) continue;
     const registro = await registrosDeEntrega(supabase, lista.map((o) => o.id as string));
+    // Lo de Monday, para esperar en los pagados por adelantado (`entregaPrepagadaEnEspera`).
+    const deMonday = new Map<string, { estado_grupo: string; forma_pago: string | null; actualizado_monday: string | null }[]>();
+    let sinMonday = false;
+    for (let i = 0; i < lista.length; i += 200) {
+      const m = await filasMondayDe(supabase, lista.slice(i, i + 200).map((o) => o.id as string), "orden_id, estado_grupo, forma_pago, actualizado_monday");
+      if (m.error) sinMonday = true;
+      for (const x of (m.data ?? []) as unknown as { orden_id: string; estado_grupo: string; forma_pago: string | null; actualizado_monday: string | null }[]) deMonday.set(x.orden_id, [...(deMonday.get(x.orden_id) ?? []), x]);
+    }
+    // Sin saber lo de Monday, no se marca nada en esta pasada.
+    if (sinMonday) continue;
     for (let i = 0; i < lista.length; i++) {
       if (Date.now() > hasta) {
         r.quedan += lista.length - i;
@@ -90,6 +100,9 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
       const fuente = registro.get(o.id as string);
       // Sin la guía de Servientrega ni la fila de Monday entregadas, no se toca Shopify (la entrega la registran ellos).
       if (!fuente || !o.numero) continue;
+      // Pagado por adelantado: en Shopify, o reportado por atención al cliente («no acreditado»).
+      const pagoAntes = pagoSinAcreditar(etiquetasDe((o.etiquetas as string | null) ?? null)) ? "PAID" : ((o.estado_pago as string | null) ?? null);
+      if (entregaPrepagadaEnEspera(pagoAntes, deMonday.get(o.id as string) ?? [], fuente.startsWith("Servientrega"), Date.now())) continue;
       try {
         await marcarEntregadoEnShopify(app, String(o.numero));
       } catch (e) {
@@ -153,7 +166,7 @@ export async function quitarEntregadosDeshechos(supabase: Supabase, hasta: numbe
     for (let i = 0; i < ids.length; i += 200) {
       const { data } = await supabase
         .from("ven_ordenes")
-        .select("id, numero, estado_pago, etiquetas, shopify_entregado_en, shopify_entregado_motivo, shopify_entregado_intento_en")
+        .select("id, numero, estado_pago, shopify_entregado_en, shopify_entregado_motivo, shopify_entregado_intento_en")
         .in("id", ids.slice(i, i + 200))
         .in("unidad_id", t.unidadIds)
         // Abiertas otra vez, o ya devueltas: cualquiera que el sistema no tenga entregada.
@@ -175,14 +188,8 @@ export async function quitarEntregadosDeshechos(supabase: Supabase, hasta: numbe
         continue;
       }
       const pagado = /^paid$/i.test(String(o.estado_pago ?? ""));
-      let etiquetas: string[] | null = null;
-      const sobra = pagado ? [] : etiquetasDe(o.etiquetas as string | null).filter((e) => e.toLowerCase() === ETIQUETA_NO_ACREDITADO);
-      if (sobra.length) {
-        const e = await cambiarEtiquetasEnShopify(t.app, String(o.numero), [], sobra).catch(() => null);
-        if (e && !e.error) etiquetas = e.etiquetas.map((x) => x.trim()).filter(Boolean);
-      }
       const linea = `Se quitó el «Entregado» en Shopify: Monday ya no la registra como entregada${pagado ? ". Sigue «Pagado»: Shopify no permite quitarlo" : ""}`;
-      await supabase.from("ven_ordenes").update({ shopify_entregado_en: null, shopify_entregado_motivo: null, shopify_entregado_intento_en: null, ...(etiquetas ? { etiquetas: etiquetas.join(", ") } : {}) }).eq("id", o.id as string);
+      await supabase.from("ven_ordenes").update({ shopify_entregado_en: null, shopify_entregado_motivo: null, shopify_entregado_intento_en: null }).eq("id", o.id as string);
       await supabase.from("ven_orden_notas").insert({ orden_id: o.id as string, texto: linea, autor: AUTOR });
       auditoria.push({ accion: "atc_deshacer_entregado", entidad: "ven_ordenes", entidadId: o.id as string, detalle: `${t.nombre} ${o.numero}: ${linea}`.slice(0, 500) });
       r.quitados++;

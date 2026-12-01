@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
+import { sincronizarMonday } from "@/lib/monday/sincronizar";
+import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
 import { avisarEntregadosPagados } from "@/lib/tienda/entregado-whatsapp";
 import { marcarEntregadosEnShopify, marcarPagadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
+import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +17,7 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
 
 /**
  * La carga programada de las guías y las entregas en Shopify (28 nov 2026, pedido de Hernán por lo que vio Beatriz). Vercel la corre cada 30 minutos;
- * solo la acepta con el secreto de los crons (`CRON_SECRET`). Con lo que ya está guardado de SISCORE y Monday, sin leer nada nuevo:
+ * solo la acepta con el secreto de los crons (`CRON_SECRET`). Lee lo que cambió en Monday y, con eso y lo guardado de SISCORE:
  *  1. pasa a «entregado» o «devuelto» los pedidos que Servientrega o Monday ya registraron (lo mismo que al terminar cada lectura);
  *  2. carga en Shopify las guías que faltan en cada tienda con «Escribir en Shopify» (las de los pedidos en camino, con aviso al cliente; las ya
  *     entregadas, sin aviso), sin el minuto de tope que tiene la lectura;
@@ -27,7 +30,13 @@ export async function GET(request: Request) {
   const fin = inicio + 280_000;
   const supabase = createServiceClient();
   try {
-    const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 30_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
+    // Primero lo que cambió en Monday (1 dic 2026): antes se leía solo a las 5:30 a. m. y una entrega, o su corrección, tardaba hasta un día en verse.
+    const monday = await sincronizarMonday(supabase, inicio + 40_000, null)
+      .then(async (x) => [x.resumen, await sincronizarTablerosExtra(supabase, inicio + 55_000)].filter(Boolean).join(" "))
+      .catch((e: unknown) => `Monday: ${e instanceof Error ? e.message : "falló"}`);
+    const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 80_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
+    // Antes que las guías: un pedido sin confirmar que no quedó «En espera» se puede estar preparando.
+    const esperas = await reintentarEsperas(supabase, Date.now() + 40_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     const { data: tiendas } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("estado", "conectada").eq("escribe_shopify", true).order("nombre");
     const guias: Record<string, ResultadoGuiasSolas | { error: string }> = {};
     // Las guías se llevan hasta 3/4 del tiempo que queda, repartido entre las tiendas; el resto es para «Entregado», el pago y su mensaje.
@@ -43,7 +52,7 @@ export async function GET(request: Request) {
     const entregados = await marcarEntregadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.5).catch(falla);
     const pagados = await marcarPagadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.6).catch(falla);
     const mensajes = await avisarEntregadosPagados(supabase, fin).catch(falla);
-    const resumen = { entregas, guias, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, entregas, esperas, guias, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {
