@@ -1,0 +1,155 @@
+// Carga de datos de servidor para «El equipo» y «Ritmo de confirmación» en Confirmación de tienda (1 dic 2026).
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { cambioDeTexto, type EventoEtiqueta } from "./asesores";
+import { resumirEquipoConfirmacion, type FilaEquipoConfirmacion, type PerfilEquipoConfirmacion } from "./confirmacion-equipo";
+import type { Tienda } from "./datos";
+import { sumarDias } from "./rango";
+
+type FilaEvento = {
+  orden_id: string;
+  usuario: string | null;
+  usuario_id?: string | null;
+  creado_en: string;
+  agregadas?: string[] | null;
+  quitadas?: string[] | null;
+  detalle: string | null;
+};
+
+/** Carga las filas de «El equipo» para las tiendas miradas en el rango `[desde, hasta]` (días de Panamá). */
+export async function cargarEquipoConfirmacion({
+  supabase,
+  miradas,
+  unidadDe,
+  desde,
+  hasta,
+  ahora,
+  programadosIds,
+}: {
+  supabase: SupabaseClient;
+  miradas: Tienda[];
+  unidadDe: Map<string, string>;
+  desde: string;
+  hasta: string;
+  ahora: number;
+  programadosIds: Set<string>;
+}): Promise<FilaEquipoConfirmacion[]> {
+  if (!miradas.length) return [];
+
+  const unidadesMiradas = new Set<string>();
+  for (const t of miradas) {
+    const u = unidadDe.get(t.id);
+    if (u) unidadesMiradas.add(u);
+  }
+  if (!unidadesMiradas.size) return [];
+
+  const leer = (de: string, a: string, columnas: string) =>
+    traerTodasLasFilas<FilaEvento>((d, h) =>
+      supabase
+        .from("ven_orden_eventos")
+        .select(columnas)
+        .eq("tipo", "etiqueta")
+        .gte("creado_en", `${de}T00:00:00-05:00`)
+        .lt("creado_en", `${a}T00:00:00-05:00`)
+        .order("creado_en")
+        .range(d, h) as unknown as PromiseLike<{ data: FilaEvento[] | null; error: unknown }>,
+    );
+  const leerConViejo = (de: string, a: string) =>
+    leer(de, a, "orden_id, usuario, usuario_id, creado_en, agregadas, quitadas, detalle").catch(() =>
+      leer(de, a, "orden_id, usuario, creado_en, detalle").catch(() => [] as FilaEvento[]),
+    );
+
+  const finExclusivo = sumarDias(hasta, 1);
+  const hace30 = sumarDias(hasta, -30);
+
+  // Eventos del rango elegido + muestra reciente de 30 días para incluir asesoras habituales aunque hoy lleven 0.
+  const [filas, recientesRes, perfilesRes] = await Promise.all([
+    leerConViejo(desde, finExclusivo),
+    supabase
+      .from("ven_orden_eventos")
+      .select("orden_id, usuario_id")
+      .eq("tipo", "etiqueta")
+      .gte("creado_en", `${hace30}T00:00:00-05:00`)
+      .not("usuario_id", "is", null)
+      .order("creado_en", { ascending: false })
+      .limit(1000),
+    supabase.from("perfiles").select("id, nombre, email, avatar_url, ultima_actividad_en, tiendas_permitidas").eq("activo", true),
+  ]);
+
+  const recientes = (recientesRes.data ?? []) as { orden_id: string; usuario_id: string | null }[];
+  const todosOrdenIds = [...new Set([...filas.map((f) => f.orden_id), ...recientes.map((r) => r.orden_id)])];
+  const ordenesMiradas = new Set<string>();
+  for (let i = 0; i < todosOrdenIds.length; i += 300) {
+    const tanda = todosOrdenIds.slice(i, i + 300);
+    const { data: ordenes } = await supabase.from("ven_ordenes").select("id, unidad_id").in("id", tanda);
+    for (const o of ordenes ?? []) {
+      if (unidadesMiradas.has(o.unidad_id as string)) ordenesMiradas.add(o.id as string);
+    }
+  }
+
+  // Quiénes gestionan estas tiendas: quienes tocaron pedidos de estas tiendas en el rango o últimos 30 días, o tienen su unidad asignada en tiendas_permitidas.
+  const usuariosEquipo = new Set<string>();
+  for (const f of filas) if (f.usuario_id && ordenesMiradas.has(f.orden_id)) usuariosEquipo.add(f.usuario_id);
+  for (const r of recientes) if (r.usuario_id && ordenesMiradas.has(r.orden_id)) usuariosEquipo.add(r.usuario_id);
+
+  const perfiles = new Map<string, PerfilEquipoConfirmacion>();
+  for (const p of (perfilesRes.data ?? []) as {
+    id: string;
+    nombre: string | null;
+    email: string;
+    avatar_url: string | null;
+    ultima_actividad_en: string | null;
+    tiendas_permitidas: string[] | null;
+  }[]) {
+    const asignadaAqui = Array.isArray(p.tiendas_permitidas) && p.tiendas_permitidas.some((u) => unidadesMiradas.has(u));
+    if (!usuariosEquipo.has(p.id) && !asignadaAqui) continue;
+    perfiles.set(p.id, {
+      id: p.id,
+      nombre: ((p.nombre ?? "").trim() || p.email).trim(),
+      email: p.email,
+      avatarUrl: p.avatar_url ?? null,
+      ultimaActividadEn: p.ultima_actividad_en ?? null,
+    });
+  }
+
+  // Minutos activos en el sistema dentro del rango elegido para las personas del equipo.
+  const idsParaMinutos = [...perfiles.keys()];
+  const minutosPorUsuario = new Map<string, number>();
+  if (idsParaMinutos.length) {
+    const filasMinutos = await traerTodasLasFilas<{ usuario_id: string; minuto: string }>((d, h) =>
+      supabase
+        .from("actividad_minutos")
+        .select("usuario_id, minuto")
+        .in("usuario_id", idsParaMinutos)
+        .gte("minuto", `${desde}T00:00:00-05:00`)
+        .lt("minuto", `${finExclusivo}T00:00:00-05:00`)
+        .order("minuto")
+        .range(d, h) as unknown as PromiseLike<{ data: { usuario_id: string; minuto: string }[] | null; error: unknown }>,
+    ).catch(() => []);
+    for (const m of filasMinutos) {
+      minutosPorUsuario.set(m.usuario_id, (minutosPorUsuario.get(m.usuario_id) ?? 0) + 1);
+    }
+  }
+
+  const eventos: EventoEtiqueta[] = filas.map((f) => {
+    const viejo = Array.isArray(f.agregadas) ? null : cambioDeTexto(f.detalle);
+    return {
+      ordenId: f.orden_id,
+      usuarioId: f.usuario_id ?? null,
+      usuario: f.usuario,
+      creadoEn: f.creado_en,
+      agregadas: viejo ? viejo.agregadas : (f.agregadas ?? []),
+      quitadas: viejo ? viejo.quitadas : (f.quitadas ?? []),
+    };
+  });
+
+  return resumirEquipoConfirmacion({
+    eventos,
+    ordenesMiradas,
+    programadosIds,
+    perfiles,
+    minutosPorUsuario,
+    ahora,
+  });
+}
