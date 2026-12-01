@@ -6,8 +6,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cambiarEtiquetasEnShopify, idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
-import { ETIQUETA_POR_CONFIRMAR, entraEnEspera, porConfirmar } from "./gestion-atc";
-import { appDeDominio } from "./shopify-app";
+import { ETIQUETA_POR_CONFIRMAR, entraEnEspera, porConfirmar, sigueSinConfirmar } from "./gestion-atc";
+import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
+import { appDeDominio, appDeTienda } from "./shopify-app";
 
 const AUTOR = "Sistema (pedido nuevo)";
 
@@ -51,4 +52,61 @@ export async function ponerEnEsperaAlEntrar(supabase: SupabaseClient, d: { domin
   } catch {
     return "error";
   }
+}
+
+/** Hasta cuántos días atrás se reintenta dejar en espera un pedido que falló al entrar. */
+const DIAS_REINTENTO = 7;
+/** Cómo empiezan las notas que dicen que un pedido ya quedó resuelto: con ellas no se vuelve a intentar. */
+const RESUELTO = /^(Entr\u00f3 |Qued\u00f3 )/;
+
+/**
+ * Los pedidos que no se pudieron dejar «En espera» al entrar y siguen sin confirmar ni preparar (1 dic 2026, pedido de Jhokser): se vuelve a intentar, ya
+ * con el pedido visible en Shopify. Solo en las tiendas con «Pedidos nuevos en espera». Lo corre la carga programada; si vuelve a fallar, no deja otra nota.
+ */
+export async function reintentarEsperas(supabase: SupabaseClient, hasta: number): Promise<{ puestas: number; sinPoner: number; quedan: number }> {
+  const r = { puestas: 0, sinPoner: 0, quedan: 0 };
+  const desde = new Date(Date.now() - DIAS_REINTENTO * 86_400_000).toISOString();
+  const { data: fallidas, error } = await supabase.from("ven_orden_notas").select("orden_id").eq("autor", AUTOR).like("texto", "No se pudo dejar en espera al entrar%").gte("creado_en", desde).order("creado_en", { ascending: false }).limit(1000);
+  if (error || !fallidas?.length) return r;
+  const ids = [...new Set(fallidas.map((n) => n.orden_id as string))];
+  const [{ data: tiendas }, { data: unidades }] = await Promise.all([
+    supabase.from("tiendas").select("id, nombre, estado, escribe_shopify, pone_en_espera"),
+    supabase.from("fin_unidades").select("id, nombre").eq("clase", "tienda"),
+  ]);
+  for (let i = 0; i < ids.length; i += 200) {
+    const parte = ids.slice(i, i + 200);
+    const [{ data: notas, error: eN }, { data: ordenes, error: eO }] = await Promise.all([
+      supabase.from("ven_orden_notas").select("orden_id, texto").eq("autor", AUTOR).in("orden_id", parte),
+      supabase.from("ven_ordenes").select("id, numero, unidad_id, etiquetas, estado_entrega").in("id", parte).eq("estado_entrega", "pendiente"),
+    ]);
+    if (eN || eO) continue;
+    const resueltos = new Set((notas ?? []).filter((n) => RESUELTO.test(String(n.texto))).map((n) => n.orden_id as string));
+    for (const o of ordenes ?? []) {
+      const etiquetas = etiquetasDe((o.etiquetas as string | null) ?? null);
+      if (resueltos.has(o.id as string) || !sigueSinConfirmar(etiquetas)) continue;
+      const unidad = (unidades ?? []).find((u) => u.id === o.unidad_id);
+      const tienda = (tiendas ?? []).find((t) => t.estado === "conectada" && t.escribe_shopify && t.pone_en_espera === true && unidad && mismaTiendaUnidad(t.nombre as string, unidad.nombre as string));
+      const app = tienda ? appDeTienda(tienda.nombre as string) : null;
+      if (!app || !o.numero) continue;
+      if (Date.now() > hasta) {
+        r.quedan++;
+        continue;
+      }
+      try {
+        const puestas = await ponerEnEsperaEnShopify(app, String(o.numero));
+        let texto = "Qued\u00f3 sin poner en espera: Shopify no tiene envíos abiertos (ya preparado o anulado).";
+        if (puestas) {
+          const c = porConfirmar(etiquetas) ? null : await cambiarEtiquetasEnShopify(app, String(o.numero), [ETIQUETA_POR_CONFIRMAR], []);
+          if (c?.error) throw new Error(c.error);
+          if (c) await supabase.from("ven_ordenes").update({ etiquetas: c.etiquetas.join(", ") }).eq("id", o.id as string);
+          texto = "Qued\u00f3 «En espera» y con «por confirmar datos» (se reintentó): despacho lo prepara cuando la asesora lo confirme.";
+          r.puestas++;
+        }
+        await supabase.from("ven_orden_notas").insert({ orden_id: o.id as string, texto, autor: AUTOR });
+      } catch {
+        r.sinPoner++;
+      }
+    }
+  }
+  return r;
 }

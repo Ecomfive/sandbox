@@ -21,7 +21,7 @@ import {
 } from "@/lib/tienda/escribir-shopify";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, etiquetasAlAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
@@ -40,7 +40,7 @@ const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
 const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
-const PASOS: PasoAtc[] = ["guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "deshacer_confirmar", "deshacer_anular"];
+const PASOS: PasoAtc[] = ["guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];
 const RUTAS = ["/tienda-pedidos", "/tienda-pedidos/confirmacion", "/tienda-pedidos/logistica", "/tienda-dashboard", "/tienda-pedidos/asesores"];
 
 export type ResultadoGestion = { ok: true; etiquetas: string[]; texto: string; aviso?: string } | { error: string };
@@ -223,6 +223,19 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       await registrar(ctx, ctx.orden.etiquetas, linea, "deshacer_preparado", { estado_entrega: "pendiente", fase: "confirmada", despachada_en: null });
       return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
     }
+    // El «pagado» de atención al cliente (1 dic 2026, pedido de Jhokser): solo pone o quita «no acreditado»; en Shopify el pago no cambia.
+    if (paso === "reportar_pago" || paso === "deshacer_reportar_pago") {
+      if (/^paid$/i.test(ctx.orden.estadoPago ?? "")) return { error: "El pedido ya está «Pagado» en Shopify: eso no se puede deshacer y lo confirma Finanzas." };
+      if (cerradoPorFinanzas(ctx.orden.etiquetas, null)) return { error: "Finanzas ya acreditó este pago." };
+      const poner = paso === "reportar_pago";
+      if (poner === pagoSinAcreditar(ctx.orden.etiquetas)) return { error: poner ? "El pago ya está reportado: falta que Finanzas lo confirme." : "El pedido no tiene un pago reportado." };
+      const plan = poner ? etiquetasAlPagar(ctx.orden.etiquetas) : { agregar: [], quitar: ctx.orden.etiquetas.filter((e) => e.toLowerCase() === ETIQUETA_NO_ACREDITADO) };
+      const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
+      const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
+      const linea = lineaPaso(paso, { nota });
+      await registrar(ctx, final, linea, paso);
+      return { ok: true, etiquetas: final, texto: linea, ...(r.error ? { aviso: `Una parte no entró: ${r.error}` } : {}) };
+    }
     if (paso === "guia") {
       const g = leerGuia({ numero: datosCrudos?.guia });
       if ("error" in g) return g;
@@ -257,18 +270,9 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       if (cerradoPorFinanzas(ctx.orden.etiquetas, ctx.orden.estadoPago)) return { error: "El pedido ya está pagado y acreditado: lo revisa Finanzas." };
       if (ctx.orden.estadoEntrega === "entregada") return { error: "El sistema lo tiene entregado porque Monday o Servientrega lo registran: corrígelo allí y se deshace solo." };
       if (!(await quitarEntregadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify no estaba marcado como entregado." };
-      // Sin pago, «no acreditado» no dice nada (la ponía el sistema al entregar hasta el 1 dic 2026).
-      let final = ctx.orden.etiquetas;
-      let aviso: string | undefined;
-      const quitar = /^paid$/i.test(ctx.orden.estadoPago ?? "") ? [] : final.filter((e) => e.toLowerCase() === ETIQUETA_NO_ACREDITADO);
-      if (quitar.length) {
-        const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, [], quitar);
-        final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
-        if (r.error) aviso = `Se quitó el «Entregado», pero no la etiqueta «no acreditado»: ${r.error}`;
-      }
       const linea = lineaPaso("deshacer_entregado", { nota });
-      await registrar(ctx, final, linea, "deshacer_entregado", { shopify_entregado_en: null });
-      return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
+      await registrar(ctx, ctx.orden.etiquetas, linea, "deshacer_entregado", { shopify_entregado_en: null });
+      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
     }
     await marcarPagadoEnShopify(ctx.app, ctx.orden.numero);
     const plan = etiquetasAlAcreditar(ctx.orden.etiquetas);

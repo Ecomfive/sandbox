@@ -34,6 +34,12 @@ export function desdeEntregadoAutomatico(ahora: Date): string {
   return hace > ENTREGADO_AUTOMATICO_DESDE ? hace : ENTREGADO_AUTOMATICO_DESDE;
 }
 
+/**
+ * ¿Pago reportado y sin acreditar? Es la etiqueta «no acreditado»: la pone el sistema al pasar a «Pagado» con la prueba de la entrega, o una asesora con
+ * «Marcar pagado» (1 dic 2026: la suya no cambia el estado en Shopify).
+ */
+export const pagoSinAcreditar = (etiquetas: string[]) => etiquetas.some((e) => e.trim().toLowerCase() === ETIQUETA_NO_ACREDITADO);
+
 /** Las etiquetas al marcar pagado: pone «no acreditado» si todavía no está acreditado. */
 export function etiquetasAlPagar(etiquetas: string[]): { agregar: string[]; quitar: string[] } {
   const tiene = (x: string) => etiquetas.some((e) => e.trim().toLowerCase() === x);
@@ -132,6 +138,9 @@ export const conNovedad = (etiquetas: string[]) => tiene(etiquetas, ETIQUETA_NOV
  * gestionó todavía: sin zona, sin motivo de anulación y sin novedad. La «confirmada» que pone el bot no cuenta: la asesora confirma igual.
  */
 export const entraEnEspera = (etiquetas: string[]) => !zonaAtc(etiquetas) && !motivoAtc(etiquetas) && !conNovedad(etiquetas);
+
+/** Para reintentar la espera de un pedido que falló al entrar: sin gestionar y sin ninguna confirmación (ni la del bot) ni cancelación. */
+export const sigueSinConfirmar = (etiquetas: string[]) => entraEnEspera(etiquetas) && !anuladoPorEtiqueta(etiquetas) && !etiquetas.some((e) => /^(confirmad[ao]|cancelad[oa])$/i.test(e.trim()));
 
 /** Lo mínimo y lo máximo de una dirección que se escribe a mano en la ficha (26 nov 2026). */
 export function leerDireccion(direccion: unknown, corregimiento: unknown): { direccion: string; corregimiento: string } | { error: string } {
@@ -277,7 +286,7 @@ export const ahoraMs = () => Date.now();
 
 // ── El resto del recorrido (24 nov 2026): guía y rastreo (asesora), entregado (coordinadora o asesora) y acreditado + pagado (Finanzas).
 
-export type PasoAtc = "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "deshacer_confirmar" | "deshacer_anular";
+export type PasoAtc = "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "reportar_pago" | "deshacer_reportar_pago" | "deshacer_confirmar" | "deshacer_anular";
 
 /** Las transportadoras de la guía. El manual: Servientrega para INTERIOR; si el enlace público no trae la guía, se registra la página de Servientrega. */
 export const TRANSPORTADORAS = [{ nombre: "Servientrega", rastreo: "https://servientrega.com.pa/Tracking/?guia=" }] as const;
@@ -340,6 +349,8 @@ function primerNombre(cliente: string | null | undefined): string {
 export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null }): string {
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
   if (paso === "guia") return `Guía cargada en Shopify: ${datos.guia} (Servientrega), ${datos.aviso ?? "con correo de seguimiento al cliente"}${por}`;
+  if (paso === "reportar_pago") return `Pago reportado por atención al cliente: queda «no acreditado» (en Shopify el pago no cambia) hasta que Finanzas lo confirme${por}`;
+  if (paso === "deshacer_reportar_pago") return `Se quitó el pago reportado («no acreditado»)${por}`;
   if (paso === "preparado") return `Marcado como preparado en Shopify${por}`;
   if (paso === "deshacer_preparado") return `Se quitó el «Preparado» en Shopify${por}`;
   if (paso === "deshacer_confirmar") return `Se deshizo la confirmación: vuelve a «por confirmar datos»${por}`;

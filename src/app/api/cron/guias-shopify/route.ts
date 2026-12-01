@@ -6,6 +6,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
 import { avisarEntregadosPagados } from "@/lib/tienda/entregado-whatsapp";
 import { marcarEntregadosEnShopify, marcarPagadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
+import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,8 @@ export async function GET(request: Request) {
       .then(async (x) => [x.resumen, await sincronizarTablerosExtra(supabase, inicio + 55_000)].filter(Boolean).join(" "))
       .catch((e: unknown) => `Monday: ${e instanceof Error ? e.message : "falló"}`);
     const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 80_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
+    // Antes que las guías: un pedido sin confirmar que no quedó «En espera» se puede estar preparando.
+    const esperas = await reintentarEsperas(supabase, Date.now() + 40_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     const { data: tiendas } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("estado", "conectada").eq("escribe_shopify", true).order("nombre");
     const guias: Record<string, ResultadoGuiasSolas | { error: string }> = {};
     // Las guías se llevan hasta 3/4 del tiempo que queda, repartido entre las tiendas; el resto es para «Entregado», el pago y su mensaje.
@@ -49,7 +52,7 @@ export async function GET(request: Request) {
     const entregados = await marcarEntregadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.5).catch(falla);
     const pagados = await marcarPagadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.6).catch(falla);
     const mensajes = await avisarEntregadosPagados(supabase, fin).catch(falla);
-    const resumen = { monday, entregas, guias, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, entregas, esperas, guias, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {

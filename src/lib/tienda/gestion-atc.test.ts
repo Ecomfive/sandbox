@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, sugerenciaPermitida, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar } from "./gestion-atc";
+import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, sugerenciaPermitida, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
 
 const PA = { codigoPais: "PA" };
 
@@ -200,4 +200,17 @@ test("deshacer la confirmación quita la zona y vuelve a «por confirmar datos»
   assert.deepEqual(planDeshacerConfirmar(["CIUDAD", "Confirmada", "chatbot"]), { agregar: ["por confirmar datos"], quitar: ["CIUDAD", "Confirmada"] });
   assert.ok("error" in planDeshacerConfirmar(["chatbot"]));
   assert.ok("error" in planDeshacerConfirmar(["CIUDAD", "ANULADO"]));
+});
+
+test("el pago que reporta atención al cliente queda por acreditar", () => {
+  assert.equal(pagoSinAcreditar(["CIUDAD", "No acreditado"]), true);
+  assert.equal(pagoSinAcreditar(["CIUDAD", "acreditado"]), false);
+  assert.equal(cerradoPorFinanzas(["no acreditado"], "PENDING"), false);
+  assert.match(lineaPaso("reportar_pago", { nota: "Yappy" }), /no acreditado.*Yappy/);
+});
+
+test("la espera se reintenta solo en lo que sigue sin confirmar", () => {
+  assert.equal(sigueSinConfirmar(["releasit_cod_form"]), true);
+  assert.equal(sigueSinConfirmar(["por confirmar datos"]), true);
+  for (const e of ["CIUDAD", "Confirmada", "novedad", "ANULADO/VERIFICADO", "Cancelado", "MOT-TIENDA-SIN-STOCK"]) assert.equal(sigueSinConfirmar([e]), false, e);
 });
