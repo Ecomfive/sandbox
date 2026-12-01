@@ -115,6 +115,9 @@ export async function obtenerCompetenciaProducto(skuId: string, codigoPais?: str
     const delID = delPais.filter((f) => f.es_nuestro && idsPublicados.has(Number(f.dropi_producto_id)));
     const nuestra = delID[0] ?? coincidencias.map((c) => porId.get(c.id)!).find((f) => f.es_nuestro) ?? null;
     const nuestrasIds = new Set([...delID.map((f) => f.id), ...(nuestra ? [nuestra.id] : [])]);
+    // Los veredictos a mano («Es el mismo» / «No es el mismo») también se guardan con el producto (su id de Producto) cuando no tenemos publicación activa
+    // en el catálogo de ese país (1 dic 2026: Blood Sugar de Panamá, con todas sus publicaciones archivadas, no se podía confirmar). Se leen los dos.
+    const claves = [...nuestrasIds, skuId];
     const elegidos = new Map<string, { porFoto: boolean; parecido: number }>();
     for (const c of coincidencias) if (!porId.get(c.id)!.es_nuestro) elegidos.set(c.id, { porFoto: c.porFoto, parecido: Math.round(c.parecido * 100) });
     // Los que ya están emparejados con nuestro producto de ECOMFIVE cuentan aunque el nombre de Producto sea distinto.
@@ -123,7 +126,7 @@ export async function obtenerCompetenciaProducto(skuId: string, codigoPais?: str
 
     const ids = [...elegidos.keys()];
     // Lo que se descartó como «No es el mismo» (a mano o por la IA, migración 0246; sin ella, nada) no cuenta.
-    const { data: verif } = ids.length && nuestrasIds.size ? await supabase.from("competencia_verificaciones").select("producto_id, nuestro_id, veredicto, motivo").eq("plataforma", "dropi").in("producto_id", ids).in("nuestro_id", [...nuestrasIds]) : { data: [] };
+    const { data: verif } = ids.length ? await supabase.from("competencia_verificaciones").select("producto_id, nuestro_id, veredicto, motivo").eq("plataforma", "dropi").in("producto_id", ids).in("nuestro_id", claves) : { data: [] };
     const distintas = clavesDistintas(verif ?? []);
     const motivoDe = new Map((verif ?? []).filter((v) => v.veredicto === "distinto").map((v) => [v.producto_id as string, (v.motivo as string | null) ?? null]));
     const cambios = new Map<string, CambioStock[]>();
@@ -155,7 +158,7 @@ export async function obtenerCompetenciaProducto(skuId: string, codigoPais?: str
           };
         })
         .sort((a, b) => (a.precio ?? 1e9) - (b.precio ?? 1e9));
-    const { cuentan, descartados } = separarDescartados(todos, [...nuestrasIds], distintas);
+    const { cuentan, descartados } = separarDescartados(todos, claves, distintas);
     // De los que cuentan, solo el mismo producto se compara: contra nuestra fila de Dropi, el nombre del producto y sus nombres en Dropi, con las fotos. Lo que
     // una persona o la IA ya confirmó («mismo») vale; lo que la IA dijo «parecido» queda dudoso con su motivo.
     const referencias = [...(nuestra ? [{ nombre: nuestra.nombre, huella: nuestra.foto_huella }] : []), ...nombres.map((nombre) => ({ nombre, huella: sku.foto_huella ?? null }))];
@@ -218,7 +221,7 @@ export async function descartarCompetidor(skuId: string, competidorId: string, n
   } catch {
     return { error: "No tienes permiso para esto." };
   }
-  if (!UUID.test(skuId) || !UUID.test(competidorId) || !Array.isArray(nuestrosIds) || !nuestrosIds.length || nuestrosIds.length > 10 || !nuestrosIds.every((i) => typeof i === "string" && UUID.test(i)))
+  if (!UUID.test(skuId) || !UUID.test(competidorId) || !Array.isArray(nuestrosIds) || nuestrosIds.length > 10 || !nuestrosIds.every((i) => typeof i === "string" && UUID.test(i)))
     return { error: "Datos no válidos." };
   const supabase = createServiceClient();
   const [{ data: otro }, { data: nuestras }, { data: sku }] = await Promise.all([
@@ -228,8 +231,9 @@ export async function descartarCompetidor(skuId: string, competidorId: string, n
   ]);
   if (!otro || otro.es_nuestro) return { error: "Ese producto de la competencia ya no existe." };
   if (!sku) return { error: "El producto ya no existe." };
-  const validas = (nuestras ?? []).filter((x) => x.pais_id === otro.pais_id).map((x) => x.id as string);
-  if (!validas.length) return { error: "Este producto no aparece como nuestro en el catálogo de Dropi de ese país." };
+  // El veredicto queda con nuestras publicaciones de ese país y también con el producto (1 dic 2026): así vale aunque las publicaciones se archiven
+  // (Blood Sugar de Panamá, con todas archivadas, no se podía confirmar).
+  const validas = [...(nuestras ?? []).filter((x) => x.pais_id === otro.pais_id).map((x) => x.id as string), skuId];
   if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, otro.pais_id))) return { error: "No es de tus países." };
 
   if (mismo) {

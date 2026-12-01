@@ -301,7 +301,7 @@ export function BloqueCompetencia({ skuId, descartar = false, pais }: { skuId: s
                           >
                             {abierto === c.id ? "Ocultar historial" : "Historial"}
                           </button>
-                          {descartar && d.nuestrosIds.length > 0 && (
+                          {descartar && (
                             <button
                               type="button"
                               disabled={ocupado === c.id}
@@ -342,7 +342,7 @@ export function BloqueCompetencia({ skuId, descartar = false, pais }: { skuId: s
                           </span>
                           {c.motivo && <span className="text-xs break-words text-muted-foreground">La IA: {c.motivo}</span>}
                         </span>
-                        {descartar && d.nuestrosIds.length > 0 && (
+                        {descartar && (
                           <span className="flex shrink-0 flex-col items-end gap-1">
                             <button
                               type="button"
@@ -390,7 +390,7 @@ export function BloqueCompetencia({ skuId, descartar = false, pais }: { skuId: s
                           <span className="text-xs break-words text-muted-foreground">«{c.nombre}» · {usd(c.precio)}</span>
                           {c.motivo && <span className="text-xs break-words text-muted-foreground">{c.motivo}</span>}
                         </span>
-                        {descartar && d.nuestrosIds.length > 0 && (
+                        {descartar && (
                           <button
                             type="button"
                             disabled={ocupado === c.id}

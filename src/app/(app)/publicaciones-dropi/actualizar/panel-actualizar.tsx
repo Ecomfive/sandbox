@@ -12,6 +12,7 @@ import {
   LECTORES_PAIS,
   PARTES,
   PRIMERA_LECTURA_DESDE,
+  VERSION_LECTOR,
   archivoSubido,
   diasPrimeraLectura,
   lectoresDe,
@@ -89,6 +90,10 @@ function textoAvance(lector: ClaveLector, a: AvanceLector | null): string {
     return "Leyendo en Drop…";
   }
   if (!a) return "Arrancando en la pestaña de Dropi…";
+  if (lector.startsWith("competencia")) {
+    if (a.fase === "subida") return "Pasando el catálogo de la competencia al sistema…";
+    return `Leyendo el catálogo de Dropi (competencia): ${n(a.productos)} productos…`;
+  }
   if (lector.startsWith("proveedor")) {
     if (a.fase === "pedidos") return `Leyendo pedidos en Dropi: ${n(a.pedidos)}…`;
     if (a.fase === "cartera") return `Leyendo la cartera: ${n(a.cartera)} movimientos…`;
@@ -247,6 +252,9 @@ export function PanelActualizarDropi({
       const pais = LECTORES[lector].pais as PaisProveedor;
       const sitio = sitioDe(lector);
       try {
+        // Un lector nuevo con una extensión vieja: la extensión no lo conoce. Se avisa qué hacer y siguen los demás (1 dic 2026, la competencia pide la 0.8.5).
+        const pide = VERSION_LECTOR[lector];
+        if (pide && versionAnterior(version, pide)) throw new Error(`Hace falta la extensión «Ecomfive · Dropi» ${pide} (tienes la ${version ?? "?"}): recárgala en chrome://extensions y vuelve a pulsar «Actualizar».`);
         // Effi no pasa por la extensión: el servidor lo lee por la API al guardar su parte.
         if (!yaLeido && !sinExtension(lector)) {
           // Al retomar: ¿la pestaña de Dropi sigue leyendo? Entonces se espera sin lanzar otra lectura.

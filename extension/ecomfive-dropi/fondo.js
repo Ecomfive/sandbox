@@ -30,6 +30,8 @@
 // el nombre del contenedor, sino la lista que trae pedidos, para que el próximo cambio de nombre no lo rompa.
 // 0.8.3 (18 nov 2026): el lector de SISCORE recibe `saltar` (guía → estado de las que el sistema ya tiene cerradas, con su rastreo) y no vuelve a abrir el
 // rastreo de las que siguen con ese estado: Oferfy pasa de ~2.500 rastreos por lectura a las nuevas y las abiertas.
+// 0.8.5 (1 dic 2026): lectores `competencia`, `competencia_cr` y `competencia_mx`: todo el catálogo de Dropi del país (Análisis de competencia) con la
+// sesión de proveedor de siempre, en «Actualizar Dropi». Solo lee.
 // 0.8.4 (24 nov 2026): lector `competencia_drop`: el Catálogo de Drop entero con la sesión de dropshipper (perfil aparte de Chrome), para Análisis de
 // competencia y «Bajar precio» de Gestión de IDs Drop. La pestaña va a /dropshipping antes de leer; con la sesión de proveedor avisa y no guarda nada.
 // 0.8.0 (12 nov 2026): «siscore» es la pestaña de servientrega-clientes.appsiscore.com (SISCORE, el portal de clientes de Servientrega Panamá) con la cuenta
@@ -61,6 +63,10 @@ const LECTORES = {
   proveedor_mx: { pais: "mx", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
   ventas_mx: { pais: "mx", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
   catalogo_mx: { pais: "mx", archivo: "lectores/catalogo.js", funcion: "leerCatalogo", estado: "__catalogo", archivos: ["catalogo"] },
+  // La competencia de Dropi (0.8.5): todo el catálogo del país con la sesión de proveedor, para Análisis de competencia.
+  competencia: { pais: "pa", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
+  competencia_cr: { pais: "cr", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
+  competencia_mx: { pais: "mx", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
   // Tu Winner (0.5.0): los ganadores de Panamá y México en la pestaña de app.tuwinner.com.
   tuwinner: { pais: "tw", archivo: "lectores/tuwinner.js", funcion: "leerTuWinner", estado: "__tuwinner", archivos: ["tuwinner"] },
   // SISCORE (0.8.0): las guías de Servientrega de la cuenta de la tienda, para Logística de tienda. Solo lectura.

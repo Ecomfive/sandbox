@@ -6,6 +6,7 @@ import {
   LECTORES,
   LECTORES_PAIS,
   MAX_DIAS_LECTURA,
+  VERSION_LECTOR,
   PARTES,
   archivoSubido,
   diasPrimeraLectura,
@@ -78,7 +79,7 @@ test("la sesión de Panamá tiene que ser la de proveedor ECOMFIVE y no estar po
 
 test("México en «Actualizar datos»: la cuenta de proveedor de app.dropi.mx, sus partes y sus archivos", () => {
   const mx = PARTES.filter((p) => p.pais === "mx");
-  assert.deepEqual(mx.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas"]);
+  assert.deepEqual(mx.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "competencia"]);
   assert.deepEqual(lectoresDe(mx.map((p) => p.clave)), LECTORES_PAIS.mx);
   assert.equal(CUENTAS.mx.origen, "https://app.dropi.mx");
   assert.equal(archivoSubido("proveedor_mx", "pedidos"), "pedidosmx");
@@ -94,7 +95,7 @@ test("México en «Actualizar datos»: la cuenta de proveedor de app.dropi.mx, s
 
 test("Costa Rica: sus partes, sus lectores en app.dropi.cr y sus archivos con otro nombre que los de Panamá", () => {
   const cr = PARTES.filter((p) => p.pais === "cr");
-  assert.deepEqual(cr.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "drop_productos", "drop_ventas", "dunamixfy_productos", "dunamixfy_ventas", "effi"]);
+  assert.deepEqual(cr.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "competencia", "drop_productos", "drop_ventas", "dunamixfy_productos", "dunamixfy_ventas", "effi"]);
   assert.deepEqual(lectoresDe(cr.map((p) => p.clave)), LECTORES_PAIS.cr);
   assert.deepEqual(lectoresDe(["ventas_cr", "pedidos"]), ["proveedor", "ventas_cr"]);
   assert.equal(CUENTAS.cr.origen, "https://app.dropi.cr");
@@ -119,7 +120,7 @@ test("Dunamixfy (9 nov 2026): su lector en dunamixfy.cr con la cuenta de proveed
 });
 
 test("Costa Rica también trae Drop (con la cuenta de proveedor de Drop) y Effi (por la API, sin extensión)", () => {
-  assert.deepEqual(LECTORES_PAIS.cr, ["proveedor_cr", "ventas_cr", "drop_cr", "dunamixfy_cr", "effi_cr"]);
+  assert.deepEqual(LECTORES_PAIS.cr, ["proveedor_cr", "ventas_cr", "competencia_cr", "drop_cr", "dunamixfy_cr", "effi_cr"]);
   assert.equal(sitioDe("drop_cr"), "drop");
   assert.equal(sitioDe("ventas_cr"), "cr");
   assert.ok(sinExtension("effi_cr"));
@@ -156,4 +157,20 @@ test("qué lectores corren según lo elegido, y quién ve el botón", () => {
   assert.ok(puedeActualizarDropi({ email: "Hernan@ecomfive.io " }));
   assert.ok(!puedeActualizarDropi({ email: "francis@ecomfive.io" }));
   assert.ok(!puedeActualizarDropi({ email: null }));
+});
+
+test("la competencia de Dropi (1 dic 2026): un lector por país con la sesión de proveedor, que solo lee y pide la extensión 0.8.5", () => {
+  for (const l of ["competencia", "competencia_cr", "competencia_mx"] as const) {
+    assert.equal(LECTORES[l].archivo, "lectores/competencia.js");
+    assert.equal(VERSION_LECTOR[l], "0.8.5");
+    assert.match(`${archivoSubido(l, "competencia")}.json`, /^[a-z]+\.json$/);
+  }
+  assert.equal(archivoSubido("competencia", "competencia"), "competencia");
+  assert.equal(archivoSubido("competencia_cr", "competencia"), "competenciacr");
+  assert.ok(ext("fondo.js").includes('competencia_mx: { pais: "mx", archivo: "lectores/competencia.js"'));
+  const lector = ext("lectores/competencia.js").replace(/^\s*\/\/.*$/gm, "");
+  // Solo consulta el catálogo y sube a la dirección firmada: no escribe nada en Dropi.
+  assert.ok(lector.includes("/api/products/v4/index"));
+  for (const x of ["/update", "/delete", "/create", "method: \"DELETE\""]) assert.ok(!lector.includes(x), x);
+  assert.equal(JSON.parse(ext("manifest.json")).version, "0.8.5");
 });

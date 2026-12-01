@@ -7,6 +7,8 @@
 import { montoDePais } from "@/lib/moneda/simbolo";
 import { revalidatePath } from "next/cache";
 import { requireModuloEscritura } from "@/lib/auth";
+import { guardarCompetencia, type LecturaCompetencia } from "@/lib/competencia/guardar-dropi";
+import { huellasCatalogo } from "@/lib/competencia/huellas-catalogo";
 import { ingerirCartera, type FilaCartera } from "@/lib/dropi-actualizar/ingerir-cartera";
 import { ingerirPedidos, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir-pedidos";
 import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-retiros";
@@ -179,6 +181,13 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
       const r = await guardarPedidosDunamixfy(supabase, await bajar<LecturaPedidosDunamixfy>(supabase, id, archivo("dunamixfyventas")), log);
       resumen = `${n(r.pedidos)} pedidos del ${r.desde} al ${r.hasta} · ${n(r.vendedores)} dropshippers${r.sinProducto ? ` · ${n(r.sinProducto)} productos sin vincular` : ""}`;
       datos = r as unknown as Record<string, unknown>;
+    } else if (p.tipo === "competencia") {
+      // Todo el catálogo de Dropi del país (1 dic 2026): precio, stock, nuevos y desaparecidos, emparejado con lo nuestro y con sus alertas. Las huellas de
+      // las fotos nuevas, hasta 90 s (lo que no alcance, en la próxima lectura).
+      const lectura = await bajar<LecturaCompetencia>(supabase, id, archivo("competencia"));
+      const r = await guardarCompetencia(supabase, { ...lectura, pais: p.pais }, huellasCatalogo(supabase, Date.now() + 90_000));
+      resumen = `${n(r.productos)} productos de ${n(r.proveedores)} proveedores · ${n(r.cambios)} cambios · ${n(r.alertas)} alertas`;
+      datos = { productos: r.productos, proveedores: r.proveedores, nuevos: r.nuevos, desaparecidos: r.desaparecidos, alertas: r.alertas };
     } else if (p.tipo === "effi") {
       // Effi va por su API desde el servidor: artículos (stock), nuestros precios del análisis de competencia y las ventas del cuadro.
       const r = await sincronizarEffi(supabase);
