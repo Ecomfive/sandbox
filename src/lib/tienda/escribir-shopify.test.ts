@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
+import { cambiarDireccionEnShopify, idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
 
 test("el id del aviso de Shopify: el de GraphQL o el número; nada raro", () => {
   assert.equal(idDeOrden({ admin_graphql_api_id: "gid://shopify/Order/6001", id: 6001 }), "gid://shopify/Order/6001");
@@ -50,4 +50,42 @@ test("sin id sigue buscando por número y lo dice si no está", async (t) => {
   const app = { tienda: "Prueba", dominio: "prueba-sin-id.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
   await assert.rejects(() => ponerEnEsperaEnShopify(app, "#102", null, 0), /No se encontró el pedido #102/);
   assert.deepEqual(pedidas, ["buscar", "buscar"]);
+});
+
+test("cambiarDireccionEnShopify reintenta sin provinceCode si Shopify rechaza ese campo auxiliar", async (t) => {
+  const original = globalThis.fetch;
+  const envios: Record<string, unknown>[] = [];
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders", expires_in: 3600 });
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { input?: { shippingAddress?: Record<string, unknown> } } };
+    if (query.includes("orders(first")) return responder({ data: { orders: { nodes: [{ id: "gid://shopify/Order/2148", name: "#2148", tags: [] }] } } });
+    if (query.includes("shippingAddress {")) {
+      return responder({
+        data: {
+          order: {
+            cancelledAt: null,
+            shippingAddress: { firstName: "Dori", lastName: "Peres", company: null, city: "David", provinceCode: "4", zip: null, phone: "+50763546752", countryCodeV2: "PA" },
+          },
+        },
+      });
+    }
+    const dir = variables.input?.shippingAddress ?? {};
+    envios.push(dir);
+    if ("provinceCode" in dir) {
+      return responder({ data: { orderUpdate: { userErrors: [{ field: ["shippingAddress", "provinceCode"], message: "Province is invalid" }] } } });
+    }
+    return responder({ data: { orderUpdate: { userErrors: [] } } });
+  }) as typeof fetch;
+
+  const app = { tienda: "Prueba", dominio: "prueba-dir.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  await cambiarDireccionEnShopify(app, "#2148", { direccion: "Jardines de la Riviera, casa 172", corregimiento: "David" });
+  assert.equal(envios.length, 2);
+  assert.equal("provinceCode" in envios[0], true);
+  assert.equal("provinceCode" in envios[1], false);
+  assert.equal(envios[1].address1, "Jardines de la Riviera, casa 172");
+  assert.equal(envios[1].address2, "David");
 });
