@@ -7,12 +7,16 @@ import { pedirIA, modeloDeTexto } from "@/lib/publicaciones/ia/proveedor";
 import { conexionesIcomfly, herramientaIcomfly, herramientasIcomfly } from "./icomfly";
 import {
   conRespuestaDelEquipo,
+  esDelEquipo,
   imagenesValidas,
+  leerCandidatas,
   leerFichaProducto,
   leerRespuestaPregunta,
   pedidoFichaProducto,
+  pedidoInvestigarPregunta,
   pedidoPreguntaProducto,
   textoPlano,
+  type CandidataInvestigada,
   type FichaProducto,
   type FuenteTexto,
   type RespuestaPregunta,
@@ -247,7 +251,7 @@ export async function generarFicha(supabase: SupabaseClient, skuId: string, pais
   // Lo que el equipo ya contestó se conserva, arriba.
   const { data: previa } = await supabase.from("producto_fichas_ia").select("contenido").eq("sku_maestro_id", skuId).maybeSingle();
   let ficha = nueva;
-  for (const p of ((previa?.contenido as Partial<FichaProducto> | undefined)?.preguntas ?? []).filter((x) => x.origen === "equipo").reverse()) ficha = conRespuestaDelEquipo(ficha, p.pregunta, p.respuesta);
+  for (const p of ((previa?.contenido as Partial<FichaProducto> | undefined)?.preguntas ?? []).filter(esDelEquipo).reverse()) ficha = conRespuestaDelEquipo(ficha, p.pregunta, p.respuesta, { origen: p.origen === "internet" ? "internet" : "equipo", por: p.por });
 
   const ahora = new Date().toISOString();
   const { error } = await supabase.from("producto_fichas_ia").upsert(
@@ -284,4 +288,14 @@ export async function preguntarProducto(
     if (error) return { error: esTablaFaltante(error.message) ? SIN_MIGRACION_FICHA : "No se pudo guardar la pregunta: " + error.message };
   }
   return { ...leida, guardada: true };
+}
+
+/** Investiga en internet una pregunta que la ficha no contesta y devuelve posibles respuestas (con las páginas que consultó). La persona elige o escribe la suya. */
+export async function investigarPregunta(
+  d: { nombre: string; paisNombre: string; resumen: string; pregunta: string },
+  quien: Persona,
+): Promise<{ candidatas: CandidataInvestigada[]; fuentes: { url: string; titulo: string }[] } | { error: string }> {
+  const r = await pedirIA(pedidoInvestigarPregunta(d), true, { operacion: "investigar_producto", modulo: "tienda-pedidos", usuario: { id: quien.id, nombre: quien.nombre, email: quien.email }, referencia: d.nombre.slice(0, 60) }, "general");
+  if ("error" in r) return { error: r.error };
+  return { candidatas: leerCandidatas(r.texto), fuentes: r.fuentes.filter((f) => /^https:\/\//i.test(f.url)).slice(0, 5) };
 }

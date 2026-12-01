@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { conRespuestaDelEquipo, imagenesValidas, leerFichaProducto, leerRespuestaPregunta, limpiarPregunta, pedidoFichaProducto, pedidoPreguntaProducto, textoPlano, type FichaProducto } from "./ficha-producto";
+import { conRespuestaDelEquipo, esDelEquipo, imagenesValidas, leerCandidatas, leerFichaProducto, pedidoInvestigarPregunta, leerRespuestaPregunta, limpiarPregunta, pedidoFichaProducto, pedidoPreguntaProducto, textoPlano, type FichaProducto } from "./ficha-producto";
 
 test("la descripción de Shopify pasa a texto plano", () => {
   assert.equal(textoPlano("<p>Tomar <b>2 cápsulas</b> al día&nbsp;con agua.</p><ul><li>Sin gluten</li><li>Vegano</li></ul><script>x()</script>"), "Tomar 2 cápsulas al día con agua.\n Sin gluten\n Vegano");
@@ -63,7 +63,38 @@ test("la pregunta se guarda sin teléfonos ni correos", () => {
 test("una respuesta del equipo se agrega arriba y quita la duda", () => {
   const ficha: FichaProducto = { resumen: "R", preguntas: [{ pregunta: "¿Es de hilo?", respuesta: "vieja", origen: "tienda" }], faltan: ["¿Cuánto se pausa?"] };
   const nueva = conRespuestaDelEquipo(ficha, "¿Cuánto se pausa?", "Una semana, dice el proveedor.");
-  assert.deepEqual(nueva.preguntas[0], { pregunta: "¿Cuánto se pausa?", respuesta: "Una semana, dice el proveedor.", origen: "equipo" });
+  assert.deepEqual(nueva.preguntas[0], { pregunta: "¿Cuánto se pausa?", respuesta: "Una semana, dice el proveedor.", origen: "equipo", por: null });
   assert.deepEqual(nueva.faltan, []);
   assert.equal(conRespuestaDelEquipo(nueva, "¿es de hilo?", "No, de hojilla.").preguntas.filter((p) => p.pregunta.toLowerCase() === "¿es de hilo?").length, 1);
 });
+
+test("una respuesta del equipo lleva su nombre y su origen; corregirla la reemplaza; la de internet se conserva igual", () => {
+  const ficha: FichaProducto = { resumen: "R", preguntas: [{ pregunta: "¿Dura la batería?", respuesta: "vieja", origen: "tienda" }], faltan: ["¿Cuánto dura la batería?", "¿Garantía?"] };
+  const a = conRespuestaDelEquipo(ficha, "¿Cuánto dura la batería?", "Unas 2 horas.", { origen: "internet", por: "Ana" });
+  assert.deepEqual(a.preguntas[0], { pregunta: "¿Cuánto dura la batería?", respuesta: "Unas 2 horas.", origen: "internet", por: "Ana" });
+  assert.deepEqual(a.faltan, ["¿Garantía?"]);
+  const b = conRespuestaDelEquipo(a, "¿cuánto dura la batería?", "2 horas, dice despacho.", { por: "Luis" });
+  assert.equal(b.preguntas.filter((p) => p.pregunta.toLowerCase() === "¿cuánto dura la batería?").length, 1);
+  assert.deepEqual([b.preguntas[0].origen, b.preguntas[0].por, b.preguntas[0].respuesta], ["equipo", "Luis", "2 horas, dice despacho."]);
+  assert.deepEqual(a.preguntas.filter(esDelEquipo).length, 1);
+  assert.equal(esDelEquipo({ origen: "tienda" }), false);
+});
+
+test("investigar en internet: el pedido pide fuentes, prohíbe inventar y no da consejos médicos", () => {
+  const p = pedidoInvestigarPregunta({ nombre: "Shilajit", paisNombre: "Panamá", resumen: "Resina natural.", pregunta: "¿Cuánto se pausa?" });
+  assert.match(p.texto, /Pregunta del cliente: ¿Cuánto se pausa\?/);
+  assert.match(p.instrucciones, /no inventes/);
+  assert.match(p.instrucciones, /fuente seria/);
+  assert.deepEqual(p.imagenes, []);
+});
+
+test("las posibles respuestas de internet se limpian, sin repetir y con tope de 3", () => {
+  const t = JSON.stringify({ candidatas: [{ respuesta: "  Dos   horas. ", fuente: "Fabricante" }, { respuesta: "dos horas.", fuente: "Blog" }, { respuesta: "x" }, { respuesta: "Tres horas", fuente: "" }, { respuesta: "Cuatro horas" }, { respuesta: "Cinco horas" }] });
+  assert.deepEqual(leerCandidatas("Aquí va " + t), [
+    { respuesta: "Dos horas.", fuente: "Fabricante" },
+    { respuesta: "Tres horas", fuente: "" },
+    { respuesta: "Cuatro horas", fuente: "" },
+  ]);
+  for (const x of ["", "no sé", "{}", '{"candidatas": "nada"}']) assert.deepEqual(leerCandidatas(x), [], x);
+});
+

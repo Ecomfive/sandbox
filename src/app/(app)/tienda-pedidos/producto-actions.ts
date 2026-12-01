@@ -6,7 +6,7 @@ import { limitar } from "@/lib/seguridad/limite";
 import { DEMASIADAS_ACCIONES, LIMITES, claveLimite } from "@/lib/seguridad/limite-reglas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { conRespuestaDelEquipo, limpiarPregunta, type FichaProducto } from "@/lib/tienda/ficha-producto";
-import { SIN_MIGRACION_FICHA, generarFicha, leerFichas, preguntarProducto, productosDeLaOrden, type FichaGuardada, type ProductoDeOrden } from "@/lib/tienda/ficha-producto-datos";
+import { SIN_MIGRACION_FICHA, generarFicha, investigarPregunta, leerFichas, preguntarProducto, productosDeLaOrden, type FichaGuardada, type ProductoDeOrden } from "@/lib/tienda/ficha-producto-datos";
 
 // «Sobre el producto» en la ficha del pedido (1 dic 2026, pedido de Jhokser): lo que la IA arma del producto con lo que dicen las tiendas, para que las asesoras contesten rápido.
 // Ver: quien abre Pedidos o Confirmación de tienda; preparar, preguntar, responder y confirmar: quien los edita. Todo se revisa contra el pedido (sus tiendas, su país) y contra
@@ -101,6 +101,61 @@ export async function responderPreguntaProducto(ordenId: string, preguntaId: str
     await supabase.from("producto_fichas_ia").update({ contenido: nueva, confirmada_por: null, confirmada_por_nombre: null, confirmada_en: null, actualizado_en: ahora }).eq("sku_maestro_id", q.sku_maestro_id);
   }
   await registrarAuditoria({ accion: "producto_respuesta", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Respondió una pregunta abierta del producto ${c.productos.find((p) => p.skuId === q.sku_maestro_id)?.codigo ?? ""}` });
+  return { ok: true };
+}
+
+/**
+ * Una pregunta de «Falta confirmar»: la IA la investiga en internet y propone hasta 3 posibles respuestas, con las páginas que consultó. No guarda nada: la persona elige una
+ * (o escribe la suya) y se guarda con `guardarRespuestaProducto`.
+ */
+export async function investigarPreguntaProducto(
+  ordenId: string,
+  skuId: string,
+  preguntaCruda: unknown,
+): Promise<{ ok: true; candidatas: { respuesta: string; fuente: string }[]; fuentes: { url: string; titulo: string }[] } | { error: string }> {
+  const pregunta = limpiarPregunta(preguntaCruda);
+  if (pregunta.length < 3) return { error: "Escribe la pregunta." };
+  const c = await contexto(ordenId, true);
+  if ("error" in c) return c;
+  const producto = c.productos.find((p) => p.skuId === skuId);
+  if (!producto) return { error: "Ese producto no está en el pedido." };
+  if (!(await limitar(claveLimite("ficha-producto-ia", c.usuario.id), LIMITES.fichaProductoIa))) return { error: DEMASIADAS_ACCIONES };
+  const fichas = await leerFichas(createServiceClient(), [skuId]);
+  const ficha = fichas?.get(skuId);
+  if (!ficha) return { error: "Todavía no hay ficha de este producto." };
+  const r = await investigarPregunta({ nombre: producto.nombre, paisNombre: c.paisNombre, resumen: ficha.ficha.resumen, pregunta }, c.usuario);
+  if ("error" in r) return r;
+  await registrarAuditoria({ accion: "producto_investigar", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Investigó en internet una pregunta del producto ${producto.codigo}` });
+  return { ok: true, candidatas: r.candidatas, fuentes: r.fuentes };
+}
+
+/**
+ * Pone o corrige la respuesta de una pregunta de la ficha (la que averiguó la persona, o una de las que encontró la IA en internet y ella eligió). Queda con su nombre, para todos;
+ * una ficha confirmada deja de estarlo, y la pregunta abierta igual, si la había, se da por respondida.
+ */
+export async function guardarRespuestaProducto(ordenId: string, skuId: string, preguntaCruda: unknown, respuestaCruda: unknown, origenCrudo: unknown): Promise<{ ok: true } | { error: string }> {
+  const pregunta = limpiarPregunta(preguntaCruda);
+  const respuesta = typeof respuestaCruda === "string" ? respuestaCruda.replace(/\s+/g, " ").trim().slice(0, 700) : "";
+  if (pregunta.length < 3) return { error: "Falta la pregunta." };
+  if (respuesta.length < 3) return { error: "Escribe la respuesta." };
+  const origen = origenCrudo === "internet" ? "internet" : "equipo";
+  const c = await contexto(ordenId, true);
+  if ("error" in c) return c;
+  const producto = c.productos.find((p) => p.skuId === skuId);
+  if (!producto) return { error: "Ese producto no está en el pedido." };
+  const supabase = createServiceClient();
+  const { data: f } = await supabase.from("producto_fichas_ia").select("contenido").eq("sku_maestro_id", skuId).maybeSingle();
+  if (!f) return { error: "Todavía no hay ficha de este producto." };
+  const ahora = new Date().toISOString();
+  const quien = (c.usuario.nombre || c.usuario.email).slice(0, 120);
+  const nueva = conRespuestaDelEquipo(f.contenido as FichaProducto, pregunta, respuesta, { origen, por: quien });
+  const { error } = await supabase.from("producto_fichas_ia").update({ contenido: nueva, confirmada_por: null, confirmada_por_nombre: null, confirmada_en: null, actualizado_en: ahora }).eq("sku_maestro_id", skuId);
+  if (error) return { error: "No se pudo guardar la respuesta." };
+  // Si alguien había dejado esa misma pregunta abierta, ya quedó contestada.
+  const { data: abiertas } = await supabase.from("producto_preguntas").select("id, pregunta").eq("sku_maestro_id", skuId).eq("estado", "abierta");
+  const iguales = (abiertas ?? []).filter((a) => String(a.pregunta).trim().toLowerCase() === pregunta.toLowerCase()).map((a) => a.id as string);
+  if (iguales.length) await supabase.from("producto_preguntas").update({ estado: "respondida", respuesta, respondido_por: c.usuario.id, respondido_por_nombre: quien, respondido_en: ahora }).in("id", iguales);
+  await registrarAuditoria({ accion: "producto_respuesta", entidad: "ven_ordenes", entidadId: ordenId, detalle: `${origen === "internet" ? "Eligió una respuesta investigada" : "Puso o corrigió una respuesta"} en la ficha del producto ${producto.codigo}` });
   return { ok: true };
 }
 
