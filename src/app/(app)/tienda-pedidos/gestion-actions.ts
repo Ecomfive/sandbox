@@ -8,18 +8,20 @@ import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import {
-  anularEnShopify,
   cambiarDireccionEnShopify,
   cambiarEtiquetasEnShopify,
   cargarGuiaEnShopify,
   liberarEsperaEnShopify,
   marcarEntregadoEnShopify,
   marcarPagadoEnShopify,
+  marcarPreparadoEnShopify,
+  ponerEnEsperaEnShopify,
   quitarEntregadoEnShopify,
+  quitarPreparadoEnShopify,
 } from "@/lib/tienda/escribir-shopify";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_NO_ACREDITADO, cerradoPorFinanzas, etiquetasAlAcreditar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, etiquetasAlAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
@@ -38,7 +40,7 @@ const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
 const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
-const PASOS: PasoAtc[] = ["guia", "entregado", "deshacer_entregado", "acreditar"];
+const PASOS: PasoAtc[] = ["guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "deshacer_confirmar", "deshacer_anular"];
 const RUTAS = ["/tienda-pedidos", "/tienda-pedidos/confirmacion", "/tienda-pedidos/logistica", "/tienda-dashboard", "/tienda-pedidos/asesores"];
 
 export type ResultadoGestion = { ok: true; etiquetas: string[]; texto: string; aviso?: string } | { error: string };
@@ -136,8 +138,7 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   let final: string[];
   let aviso: string | undefined;
   try {
-    // Anular: primero se anula en Shopify (si falla, no se tocan las etiquetas).
-    if (accion === "anular") await anularEnShopify(ctx.app, ctx.orden.numero, plan.agregar.at(-1) ?? "");
+    // Cancelar solo pone etiquetas (1 dic 2026): anular en Shopify no se podría deshacer.
     const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
     final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
     if (r.error) aviso = `Una parte no entró: ${r.error}`;
@@ -152,8 +153,8 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }
 
-  // Anulado sin haber salido: ya es cancelado en el sistema (el aviso de Shopify lo confirma después). Si ya había salido, Shopify lo cuenta como devolución.
-  const cambios = accion === "anular" && (ctx.orden.estadoEntrega === "pendiente" || ctx.orden.estadoEntrega === null) ? { estado_entrega: "cancelada" } : {};
+  // El estado «cancelado» sale de la etiqueta (`estadoDesdeFinanzas`): no se cambia lo que dice Shopify.
+  const cambios = {};
   const linea =
     fecha && "fecha" in fecha
       ? lineaProgramado(fecha.fecha, nota, hoy)
@@ -179,9 +180,49 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
   const nota = limpiarNota(datosCrudos?.nota);
   const ctx = await cargarContexto(ordenId, paso === "acreditar" ? MODULOS_FINANZAS : MODULOS_ASESORA);
   if ("error" in ctx) return paso === "acreditar" && /permiso/.test(ctx.error) ? { error: "Acreditar y pasar a «Pagado» lo hace Finanzas (quien edita Ventas por tienda o la Reportería de pedidos)." } : ctx;
-  if (/^mot-/i.test(ctx.orden.etiquetas.find((e) => /^mot-/i.test(e)) ?? "") || ctx.orden.estadoEntrega === "cancelada") return { error: "El pedido está anulado." };
+  if (ctx.orden.estadoEntrega === "cancelada" && paso !== "deshacer_anular") return { error: "El pedido está anulado." };
+
+  const anulado = anuladoPorEtiqueta(ctx.orden.etiquetas);
+  if (anulado && paso !== "deshacer_anular") return { error: "El pedido está cancelado." };
+  if (paso === "deshacer_anular" && ctx.orden.estadoEntrega === "cancelada") return { error: "El pedido está anulado en Shopify: eso no se puede deshacer." };
 
   try {
+    if (paso === "deshacer_anular" || paso === "deshacer_confirmar") {
+      if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó." };
+      if (paso === "deshacer_confirmar" && ctx.orden.estadoEntrega === "en_transito") return { error: "El pedido ya está preparado: quita primero el «Preparado»." };
+      let plan: ReturnType<typeof planDeshacerConfirmar>;
+      if (paso === "deshacer_anular") {
+        const { data: ev } = await createServiceClient().from("ven_orden_eventos").select("agregadas, quitadas").eq("orden_id", ctx.orden.id).eq("tipo", "etiqueta").contains("agregadas", [motivoAtc(ctx.orden.etiquetas) ?? ETIQUETA_ANULADO]).order("creado_en", { ascending: false }).limit(1).maybeSingle();
+        plan = planDeshacerAnular(ctx.orden.etiquetas, ev ? { agregadas: (ev.agregadas as string[] | null) ?? [], quitadas: (ev.quitadas as string[] | null) ?? [] } : null);
+      } else plan = planDeshacerConfirmar(ctx.orden.etiquetas);
+      if ("error" in plan) return { error: plan.error };
+      const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
+      const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
+      let aviso = r.error ? `Una parte no entró: ${r.error}` : undefined;
+      // Sin confirmar otra vez, el pedido vuelve a «En espera» en las tiendas que así lo usan: despacho no lo prepara.
+      if (paso === "deshacer_confirmar") {
+        const { data: t } = await createServiceClient().from("tiendas").select("pone_en_espera").eq("id", ctx.tiendaId).maybeSingle();
+        if (t?.pone_en_espera) await ponerEnEsperaEnShopify(ctx.app, ctx.orden.numero).catch((e: unknown) => (aviso = e instanceof Error ? e.message : "Shopify no lo dejó en espera."));
+      }
+      const linea = lineaPaso(paso, { nota });
+      await registrar(ctx, final, linea, paso);
+      return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
+    }
+    if (paso === "preparado") {
+      if (!confirmadoAtc(ctx.orden.etiquetas)) return { error: "Primero hay que confirmar el pedido (con su zona)." };
+      if (!(await marcarPreparadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify ya estaba preparado." };
+      const linea = lineaPaso("preparado", { nota });
+      const abierta = ctx.orden.estadoEntrega === "pendiente" || ctx.orden.estadoEntrega === null;
+      await registrar(ctx, ctx.orden.etiquetas, linea, "preparado", abierta ? { estado_entrega: "en_transito", fase: "despachada", despachada_en: new Date().toISOString() } : {});
+      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+    }
+    if (paso === "deshacer_preparado") {
+      if (ctx.orden.estadoEntrega === "entregada" || ctx.orden.estadoEntrega === "devuelta") return { error: "El pedido ya tiene un final registrado: no se le quita el «Preparado»." };
+      if (!(await quitarPreparadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify no estaba preparado." };
+      const linea = lineaPaso("deshacer_preparado", { nota });
+      await registrar(ctx, ctx.orden.etiquetas, linea, "deshacer_preparado", { estado_entrega: "pendiente", fase: "confirmada", despachada_en: null });
+      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+    }
     if (paso === "guia") {
       const g = leerGuia({ numero: datosCrudos?.guia });
       if ("error" in g) return g;

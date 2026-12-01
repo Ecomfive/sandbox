@@ -12,7 +12,7 @@ import type { createServiceClient } from "@/lib/supabase/server";
 import { filasMondayDe } from "./entregas-monday";
 import { cambiarEtiquetasEnShopify, marcarEntregadoEnShopify, marcarPagadoEnShopify, quitarEntregadoEnShopify } from "./escribir-shopify";
 import { ENTREGADO_AUTOMATICO_DESDE, ETIQUETA_NO_ACREDITADO, desdeEntregadoAutomatico, etiquetasAlPagar } from "./gestion-atc";
-import { pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
+import { entregaPrepagadaEnEspera, pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { appDeTienda } from "./shopify-app";
 
@@ -66,7 +66,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     if (!unidadIds.length) continue;
     const { data: ordenes, error } = await supabase
       .from("ven_ordenes")
-      .select("id, numero, entregada_en, shopify_entregado_intento_en")
+      .select("id, numero, entregada_en, estado_pago, shopify_entregado_intento_en")
       .in("unidad_id", unidadIds)
       .eq("estado_entrega", "entregada")
       .is("shopify_entregado_en", null)
@@ -81,6 +81,16 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     const lista = (ordenes ?? []).filter((o) => !o.shopify_entregado_intento_en || ahora - Date.parse(String(o.shopify_entregado_intento_en)) > REINTENTO_MS);
     if (!lista.length) continue;
     const registro = await registrosDeEntrega(supabase, lista.map((o) => o.id as string));
+    // Lo de Monday, para esperar en los pagados por adelantado (`entregaPrepagadaEnEspera`).
+    const deMonday = new Map<string, { estado_grupo: string; forma_pago: string | null; actualizado_monday: string | null }[]>();
+    let sinMonday = false;
+    for (let i = 0; i < lista.length; i += 200) {
+      const m = await filasMondayDe(supabase, lista.slice(i, i + 200).map((o) => o.id as string), "orden_id, estado_grupo, forma_pago, actualizado_monday");
+      if (m.error) sinMonday = true;
+      for (const x of (m.data ?? []) as unknown as { orden_id: string; estado_grupo: string; forma_pago: string | null; actualizado_monday: string | null }[]) deMonday.set(x.orden_id, [...(deMonday.get(x.orden_id) ?? []), x]);
+    }
+    // Sin saber lo de Monday, no se marca nada en esta pasada.
+    if (sinMonday) continue;
     for (let i = 0; i < lista.length; i++) {
       if (Date.now() > hasta) {
         r.quedan += lista.length - i;
@@ -90,6 +100,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
       const fuente = registro.get(o.id as string);
       // Sin la guía de Servientrega ni la fila de Monday entregadas, no se toca Shopify (la entrega la registran ellos).
       if (!fuente || !o.numero) continue;
+      if (entregaPrepagadaEnEspera((o.estado_pago as string | null) ?? null, deMonday.get(o.id as string) ?? [], fuente.startsWith("Servientrega"), Date.now())) continue;
       try {
         await marcarEntregadoEnShopify(app, String(o.numero));
       } catch (e) {

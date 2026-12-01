@@ -282,6 +282,49 @@ export async function marcarEntregadoEnShopify(app: AppTienda, numero: string): 
 }
 
 /**
+ * «Marcar preparado» (1 dic 2026): crea el envío (fulfillment) de lo que falta preparar, sin avisar al cliente. Con el pedido «En espera» no deja: primero
+ * se confirma. Devuelve false si ya estaba preparado.
+ */
+export async function marcarPreparadoEnShopify(app: AppTienda, numero: string): Promise<boolean> {
+  const token = await tokenCon(app, PERMISO_GUIA, "marcar el pedido como preparado");
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { cancelledAt: string | null; fulfillmentOrders: { nodes: { id: string; status: string }[] } } | null }>(
+    app,
+    token,
+    "query($id: ID!) { order(id: $id) { cancelledAt fulfillmentOrders(first: 10) { nodes { id status } } } }",
+    { id: pedido.id },
+  );
+  if (d.order?.cancelledAt) throw new Error("El pedido está anulado en Shopify.");
+  const todos = d.order?.fulfillmentOrders.nodes ?? [];
+  if (todos.some((f) => f.status === "ON_HOLD")) throw new Error("El pedido está «En espera» en Shopify: primero hay que confirmarlo.");
+  const abiertos = todos.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS");
+  if (!abiertos.length) return false;
+  const r = await graphql<{ fulfillmentCreate: { userErrors: { message: string }[] } | null }>(
+    app,
+    token,
+    "mutation($f: FulfillmentInput!) { fulfillmentCreate(fulfillment: $f) { userErrors { message } } }",
+    { f: { notifyCustomer: false, lineItemsByFulfillmentOrder: abiertos.map((f) => ({ fulfillmentOrderId: f.id })) } },
+  );
+  const errores = r.fulfillmentCreate?.userErrors ?? [];
+  if (errores.length) throw new Error(`Shopify no lo marcó como preparado: ${errores[0].message}`);
+  return true;
+}
+
+/** Quita el «Preparado»: cancela los envíos del pedido (vuelve a «No preparado»). No si ya se marcó entregado. Devuelve false si no estaba preparado. */
+export async function quitarPreparadoEnShopify(app: AppTienda, numero: string): Promise<boolean> {
+  const token = await tokenCon(app, PERMISO_GUIA, "quitar el «Preparado» del pedido");
+  const { envios } = await enviosDelPedido(app, token, numero);
+  if (!envios.length) return false;
+  if (envios.some((e) => e.displayStatus === "DELIVERED")) throw new Error("El pedido está «Entregado» en Shopify: quita primero el «Entregado».");
+  for (const e of envios) {
+    const r = await graphql<{ fulfillmentCancel: { userErrors: { message: string }[] } | null }>(app, token, "mutation($id: ID!) { fulfillmentCancel(id: $id) { userErrors { message } } }", { id: e.id });
+    const errores = r.fulfillmentCancel?.userErrors ?? [];
+    if (errores.length) throw new Error(`Shopify no quitó el «Preparado»: ${errores[0].message}`);
+  }
+  return true;
+}
+
+/**
  * Quita el «Entregado» de un pedido: borra los eventos DELIVERED de sus envíos (1 dic 2026, entregas puestas por error). Solo la API REST de Shopify borra un evento. No toca el pago: «Pagado» no se puede
  * quitar. Devuelve false si no estaba marcado como entregado.
  */

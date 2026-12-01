@@ -42,8 +42,8 @@ export const ICONOS: Record<string, IconoComp> = {
 };
 /** Por dónde entró el pedido, como en Mi Reto Digital: el ícono va antes del número. */
 const ENTRADA = {
-  bot: { texto: "Lo tomó el bot por WhatsApp", icono: WhatsAppLogo, clase: "" },
-  shopify: { texto: "Entró por Shopify", icono: ShopifyLogo, clase: "" },
+  bot: { texto: "Nació en WhatsApp (bot o asesora)", icono: WhatsAppLogo, clase: "" },
+  shopify: { texto: "Entró por la página", icono: ShopifyLogo, clase: "" },
 } as const;
 
 function NumeroPedido({ p }: { p: PedidoFila }) {

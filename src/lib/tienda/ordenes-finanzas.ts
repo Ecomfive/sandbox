@@ -5,7 +5,7 @@
 
 import type { EstadoPedido, Vendido } from "./resumen";
 import { unidadDeTienda } from "../ventas/matriz";
-import { confirmadoAtc } from "./gestion-atc";
+import { anuladoPorEtiqueta, confirmadoAtc } from "./gestion-atc";
 
 /**
  * El estado de un pedido a partir del estado de entrega del Excel de Finanzas y sus etiquetas de Shopify. Igual que el ciclo de Finanzas
@@ -24,6 +24,8 @@ export function estadoDesdeFinanzas(estadoEntrega: string | null, etiquetas: str
     case "no_gestionada":
       return "cancelado";
     default:
+      // «Cancelar pedido» solo pone la etiqueta (1 dic 2026): sin salir de Shopify, ya cuenta como cancelado.
+      if (anuladoPorEtiqueta(etiquetasDe(etiquetas))) return "cancelado";
       // Desde el 24 nov 2026 (manual ATC) también confirma la zona puesta por la asesora, si no tiene «por confirmar datos» ni «novedad».
       return confirmadoAtc(etiquetasDe(etiquetas)) ? "confirmado" : "nuevo";
   }
@@ -35,12 +37,6 @@ export function etiquetasDe(etiquetas: string | null): string[] {
     .split(",")
     .map((e) => e.trim())
     .filter(Boolean);
-}
-
-/** Por dónde entró una orden: «bot» si la tomó el bot por WhatsApp (etiqueta «chatbot», como la usa Mi Reto Digital), «shopify» si entró por la tienda; null si no vino de Shopify (el Excel). */
-export function entradaDeOrden(origen: string | null | undefined, etiquetas: string | null): "bot" | "shopify" | null {
-  if (origen !== "shopify") return null;
-  return etiquetasDe(etiquetas).some((e) => e.toLowerCase() === "chatbot") ? "bot" : "shopify";
 }
 
 /** La zona que dicen las etiquetas: «CIUDAD» o «INTERIOR» (también «INTERIOR/SERVIENTREGA» de Panamá y «CIUDAD-GAM» e «INTERIOR-ZONAS-ALEJADAS» de Costa Rica). Null si no dicen. */

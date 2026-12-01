@@ -11,7 +11,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { cargarPedidos, inicioPeriodo, type PedidoFila, type Tienda } from "./datos";
 import { riesgoCliente } from "@/lib/ventas/operacion";
-import { entradaDeOrden, estadoDesdeFinanzas, etiquetasDe, mismaTiendaUnidad, momentoDeFecha, nombreComparable, textoProductos, zonaDeEtiquetas, type LineaFinanzas } from "./ordenes-finanzas";
+import { DIAS_REEMPLAZO, marcaDeChat, origenDePedidos, type PedidoDeOrigen } from "./origen-pedido";
+import { estadoDesdeFinanzas, etiquetasDe, mismaTiendaUnidad, momentoDeFecha, nombreComparable, textoProductos, zonaDeEtiquetas, type LineaFinanzas } from "./ordenes-finanzas";
 import { periodoDe, sumarDias, type EleccionPeriodo, type Periodo } from "./rango";
 import type { EstadoPedido } from "./resumen";
 
@@ -197,6 +198,22 @@ export async function cargarPedidosFinanzas(
         .in("tienda_id", [...tiendaDeUnidad.values()])
         .not("foto_url", "is", null)
         .then((r) => (r.data ?? []) as { sku: string | null; producto_titulo: string | null; foto_url: string }[]);
+  // Por dónde entró cada pedido (`origen-pedido.ts`): las notas que el bot dejó y el sistema quitó, y los pedidos de los días anteriores (un reemplazo conserva el origen).
+  const margen = sumarDias(desde, -DIAS_REEMPLAZO);
+  const notasBot = traerTodasLasFilas<{ tienda_id: string; numero: string | null }>((d, h) =>
+    supabase.from("tienda_notas_bot").select("tienda_id, numero").in("tienda_id", [...tiendaDeUnidad.values()]).gte("creado_en", margen).order("creado_en").range(d, h),
+  ).catch(() => [] as { tienda_id: string; numero: string | null }[]);
+  const previas = traerTodasLasFilas<FilaOrden>(
+    (d, h) =>
+      supabase
+        .from("ven_ordenes")
+        .select("id, unidad_id, numero, fecha, estado_entrega, etiquetas, origen, ven_ordenes_clientes(telefono_clave, notas)")
+        .in("unidad_id", unidades)
+        .gte("fecha", margen)
+        .lt("fecha", desde)
+        .order("id")
+        .range(d, h) as unknown as PromiseLike<{ data: FilaOrden[] | null; error: unknown }>,
+  ).catch(() => [] as FilaOrden[]);
   const enUna = await pedidosYLineasEnUna(supabase, unidades, desde, hasta, abiertos);
   const [todas, variantesFoto] = await Promise.all([
     enUna ? Promise.resolve(enUna.ordenes) : traerTodasLasFilas<FilaOrden>(
@@ -243,6 +260,25 @@ export async function cargarPedidosFinanzas(
   const clienteDe = (o: (typeof ordenes)[number]) => (Array.isArray(o.ven_ordenes_clientes) ? (o.ven_ordenes_clientes[0] ?? null) : o.ven_ordenes_clientes);
   // El historial de cada cliente: cuántos pedidos tiene y su riesgo (la regla de Finanzas, `riesgoCliente`).
   const historial = liviano ? new Map<string, { total: number; entregadas: number; devueltas: number; canceladas: number }>() : await historialDeClientes(supabase, ordenes.map((o) => clienteDe(o)?.telefono_clave ?? ""));
+  const numeroLimpio = (n: string | null) => (n ?? "").replace(/^#/, "").trim().toLowerCase();
+  const conNotaBot = new Set((await notasBot).map((n) => `${n.tienda_id}|${numeroLimpio(n.numero)}`));
+  const entradas = origenDePedidos(
+    [...(await previas), ...todas]
+      .filter((o) => o.origen === "shopify")
+      .map((o): PedidoDeOrigen => {
+        const c = clienteDe(o);
+        const tienda = tiendaDeUnidad.get(o.unidad_id) ?? "";
+        const etiquetas = etiquetasDe(o.etiquetas);
+        return {
+          id: o.id,
+          tienda,
+          creado: o.creado_origen ?? momentoDeFecha(o.fecha),
+          cliente: c?.telefono_clave ?? null,
+          chat: marcaDeChat(etiquetas, c?.notas, conNotaBot.has(`${tienda}|${numeroLimpio(o.numero)}`)),
+          anulado: estadoDesdeFinanzas(o.estado_entrega, o.etiquetas) === "cancelado" || etiquetas.some((e) => /^(anulad|cancelad|mot-)/i.test(e)),
+        };
+      }),
+  );
   const pedidos = ordenes.map((o) => ({
     id: o.id,
     tiendaId: tiendaDeUnidad.get(o.unidad_id) ?? "",
@@ -254,7 +290,7 @@ export async function cargarPedidosFinanzas(
     foto: fotoDe.get(o.id) ?? null,
     direccion: clienteDe(o)?.direccion ?? null,
     etiquetas: etiquetasDe(o.etiquetas),
-    entrada: entradaDeOrden(o.origen, o.etiquetas),
+    entrada: entradas.get(o.id) ?? null,
     ...datosDelCliente(historial.get(clienteDe(o)?.telefono_clave ?? "")),
     // La fecha que pidió el cliente, de la nota del pedido (solo en los que llegan de Shopify: así la deja el equipo al confirmar).
     programado: o.origen === "shopify" ? fechaProgramada(clienteDe(o)?.notas, o.fecha) : null,
@@ -379,7 +415,9 @@ export async function pedidosDeTiendas(
       cargarPedidosFinanzas(supabase, fuente, ids, minimo, hoy, { liviano: opciones.liviano, abiertos }),
     ]);
     // Si un pedido está en los dos, vale el de la cola (va completo aunque el periodo sea liviano).
-    const cola = [...colaShopify.filter((p) => !p.sinHora && abiertos.includes(p.estado)), ...colaFinanzas.pedidos];
+    // El origen se toma del periodo, que va completo: la cola no trae los anulados y no vería un reemplazo.
+    const entradaDelPeriodo = new Map(deFinanzas.pedidos.map((p) => [p.id, p.entrada]));
+    const cola = [...colaShopify.filter((p) => !p.sinHora && abiertos.includes(p.estado)), ...colaFinanzas.pedidos.map((p) => ({ ...p, entrada: entradaDelPeriodo.get(p.id) ?? p.entrada }))];
     const enCola = new Set(cola.map((p) => p.id));
     const pedidos = [...[...deShopify, ...deFinanzas.pedidos].filter((p) => !enCola.has(p.id)), ...cola].sort((x, y) => y.creado.localeCompare(x.creado));
     const lineasFinanzas = [...deFinanzas.lineas.filter((l) => !enCola.has(l.pedidoId)), ...colaFinanzas.lineas];

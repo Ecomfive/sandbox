@@ -8,6 +8,11 @@
 /** Las etiquetas de control del manual (escritas exactamente así en Shopify). */
 export const ETIQUETA_POR_CONFIRMAR = "por confirmar datos";
 export const ETIQUETA_NOVEDAD = "novedad";
+/**
+ * «Cancelar pedido» (1 dic 2026, pedido de Jhokser): por ahora solo pone esta etiqueta y el motivo; el pedido **no se cancela en Shopify** (no se podría
+ * deshacer). Se revierte quitándolas.
+ */
+export const ETIQUETA_ANULADO = "ANULADO";
 export const ETIQUETA_ACREDITADO = "acreditado";
 /**
  * Lo pidió Beatriz (28 nov 2026): «Pagado» en Shopify no dice que el dinero esté en el banco. Un pedido que pasa a pagado lleva «no acreditado» hasta que Finanzas lo acredita (entonces se cambia por
@@ -182,10 +187,33 @@ export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: s
   if (motivo.supervision && !datos.supervision) return { error: "MOT-TIENDA-NO-GESTIONA solo lo pone la coordinadora." };
   const zona = zonaActual ?? zonas.find((z) => clave(z) === clave(datos.zona ?? ""));
   if (!zona) return { error: "Elige la zona: al anular la zona se deja (sin ella el pedido sale del cálculo de costos y del flete)." };
+  const agregar = [...(zonaActual ? [] : [zona]), ...(tiene(actuales, ETIQUETA_ANULADO) ? [] : [ETIQUETA_ANULADO]), motivo.etiqueta];
   return {
-    agregar: zonaActual ? [motivo.etiqueta] : [zona, motivo.etiqueta],
-    quitar: quitarSi((e) => control(e) || (ES_MOTIVO.test(e.trim()) && clave(e) !== clave(motivo.etiqueta))),
+    agregar,
+    quitar: quitarSi((e) => control(e) || (ES_MOTIVO.test(e.trim()) && clave(e) !== clave(motivo.etiqueta))).filter((e) => clave(e) !== clave(ETIQUETA_ANULADO)),
   };
+}
+
+/** ¿El pedido está cancelado por etiqueta? «ANULADO» (con o sin la coletilla de antes) o un motivo MOT-…. */
+export const anuladoPorEtiqueta = (etiquetas: string[]) => etiquetas.some((e) => ES_MOTIVO.test(e.trim()) || /^anulad[oa](?![a-z])/i.test(e.trim()));
+
+/**
+ * Deshacer una cancelación: se quitan «ANULADO» y el motivo, y vuelve lo que aquella acción había quitado (`quitadas`, del historial del pedido). Si no
+ * quedó en el historial, el pedido vuelve a «por confirmar datos».
+ */
+export function planDeshacerAnular(actuales: string[], anterior: { agregadas: string[]; quitadas: string[] } | null): PlanAtc {
+  const quitar = actuales.filter((e) => ES_MOTIVO.test(e.trim()) || /^anulad[oa](?![a-z])/i.test(e.trim()) || (anterior?.agregadas ?? []).some((a) => clave(a) === clave(e)));
+  if (!actuales.some((e) => ES_MOTIVO.test(e.trim()) || /^anulad[oa](?![a-z])/i.test(e.trim()))) return { error: "El pedido no está cancelado." };
+  const vuelven = anterior ? anterior.quitadas.filter((e) => !ES_MOTIVO.test(e.trim()) && !/^anulad[oa](?![a-z])/i.test(e.trim())) : [ETIQUETA_POR_CONFIRMAR];
+  return { agregar: vuelven.filter((e) => !tiene(actuales, e)), quitar };
+}
+
+/** Deshacer una confirmación: se quita la zona (y «Confirmada») y el pedido vuelve a «por confirmar datos». */
+export function planDeshacerConfirmar(actuales: string[]): PlanAtc {
+  if (anuladoPorEtiqueta(actuales)) return { error: "El pedido está cancelado." };
+  const quitar = actuales.filter((e) => ZONA_CUALQUIERA.test(e.trim()) || ES_CONFIRMADA.test(e.trim()));
+  if (!quitar.length) return { error: "El pedido no está confirmado." };
+  return { agregar: porConfirmar(actuales) ? [] : [ETIQUETA_POR_CONFIRMAR], quitar };
 }
 
 /** La línea de la cronología del pedido (Notas del equipo) que deja cada botón: el manual pide decir siempre por qué. */
@@ -193,7 +221,7 @@ export function lineaCronologia(accion: AccionAtc, datos: { zona?: string | null
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
   if (accion === "confirmar") return `Confirmado con el cliente · zona ${datos.zona}${por}`;
   if (accion === "novedad") return `Novedad: el cliente pidió esperar${por}`;
-  return `Anulado · ${datos.motivo}${por}`;
+  return `Cancelado con etiqueta · ${datos.motivo}${por}`;
 }
 
 // ── Las vistas del manual (en lugar de las pestañas del Sheet) y las que pidieron en la reunión.
@@ -249,7 +277,7 @@ export const ahoraMs = () => Date.now();
 
 // ── El resto del recorrido (24 nov 2026): guía y rastreo (asesora), entregado (coordinadora o asesora) y acreditado + pagado (Finanzas).
 
-export type PasoAtc = "guia" | "entregado" | "deshacer_entregado" | "acreditar";
+export type PasoAtc = "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "deshacer_confirmar" | "deshacer_anular";
 
 /** Las transportadoras de la guía. El manual: Servientrega para INTERIOR; si el enlace público no trae la guía, se registra la página de Servientrega. */
 export const TRANSPORTADORAS = [{ nombre: "Servientrega", rastreo: "https://servientrega.com.pa/Tracking/?guia=" }] as const;
@@ -312,9 +340,13 @@ function primerNombre(cliente: string | null | undefined): string {
 export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null }): string {
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
   if (paso === "guia") return `Guía cargada en Shopify: ${datos.guia} (Servientrega), ${datos.aviso ?? "con correo de seguimiento al cliente"}${por}`;
+  if (paso === "preparado") return `Marcado como preparado en Shopify${por}`;
+  if (paso === "deshacer_preparado") return `Se quitó el «Preparado» en Shopify${por}`;
+  if (paso === "deshacer_confirmar") return `Se deshizo la confirmación: vuelve a «por confirmar datos»${por}`;
+  if (paso === "deshacer_anular") return `Se deshizo la cancelación${por}`;
   if (paso === "entregado") return `Marcado como entregado en Shopify${por}`;
   if (paso === "deshacer_entregado") return `Se quitó el «Entregado» en Shopify${por}`;
-  return `Finanzas: dinero acreditado en el banco, pago pasado a «Pagado»${por}`;
+  return `Finanzas: marcado como pagado («acreditado») en Shopify${por}`;
 }
 
 /** Las metas del puesto (base de la bonificación mensual), del manual. */

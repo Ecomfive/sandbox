@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mensajeEntregado, pagoDeEntrega, type FilaPago } from "./pago-entrega";
+import { entregaPrepagadaEnEspera, mensajeEntregado, pagoDeEntrega, type FilaPago } from "./pago-entrega";
 
 const fila = (f: Partial<FilaPago> = {}): FilaPago => ({ estado_grupo: "entregado", forma_pago: "EFECTIVO", monto_cobrado: 34.99, comprobantes: [], ...f });
 
@@ -38,4 +38,15 @@ test("el mensaje de entregado: la plantilla que pregunta si llegó bien, con el 
   assert.deepEqual(m.valores, ["ana", "Aceite de Orégano"]);
   assert.deepEqual(mensajeEntregado(plantillas, null, [])!.valores, ["buen día", "tu compra"]);
   assert.equal(mensajeEntregado(plantillas.slice(0, 1), "Ana", []), null);
+});
+
+test("pagado por adelantado en ciudad: espera unas horas sin cambios en Monday", () => {
+  const ahora = Date.parse("2026-12-01T18:00:00Z");
+  const f = (actualizado_monday: string, forma_pago: string | null = null) => [{ estado_grupo: "entregado", forma_pago, actualizado_monday }];
+  assert.equal(entregaPrepagadaEnEspera("PAID", f("2026-12-01T17:00:00Z"), false, ahora), true);
+  assert.equal(entregaPrepagadaEnEspera("PAID", f("2026-12-01T13:00:00Z"), false, ahora), false, "ya pasaron las horas");
+  assert.equal(entregaPrepagadaEnEspera("PENDING", f("2026-12-01T17:00:00Z", "PREVIO PAGO"), false, ahora), true);
+  assert.equal(entregaPrepagadaEnEspera("PENDING", f("2026-12-01T17:00:00Z", "EFECTIVO"), false, ahora), false, "contra entrega no espera");
+  assert.equal(entregaPrepagadaEnEspera("PAID", f("2026-12-01T17:00:00Z"), true, ahora), false, "Servientrega no espera");
+  assert.equal(entregaPrepagadaEnEspera("PAID", [], false, ahora), false);
 });

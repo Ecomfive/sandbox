@@ -6,7 +6,8 @@ import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
-import { resumirConfirmacion } from "@/lib/tienda/confirmacion";
+import { etapaConfirmacion, resumirConfirmacion } from "@/lib/tienda/confirmacion";
+import { contarOrigen } from "@/lib/tienda/origen-pedido";
 import { periodoElegido, type PedidoFila } from "@/lib/tienda/datos";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
@@ -47,9 +48,11 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
   const grupos = new Map<string, PedidoFila[]>();
   for (const p of delPeriodo) grupos.set(p.tiendaId, [...(grupos.get(p.tiendaId) ?? []), p]);
   const nombreDe = new Map(tiendas.map((t) => [t.id, t.nombre]));
+  // Los confirmados, según por dónde entraron: la página de la tienda o una conversación de WhatsApp (1 dic 2026).
+  const confirmados = (ps: PedidoFila[]) => ps.filter((p) => etapaConfirmacion(p) === "confirmado");
   const porTienda =
     miradas.length > 1
-      ? [...grupos].map(([id, ps]) => ({ id, nombre: nombreDe.get(id) ?? "—", pedidos: ps.length, ...resumirConfirmacion(ps) })).sort((a, b) => b.pedidos - a.pedidos)
+      ? [...grupos].map(([id, ps]) => ({ id, nombre: nombreDe.get(id) ?? "—", pedidos: ps.length, ...resumirConfirmacion(ps), origen: contarOrigen(confirmados(ps)) })).sort((a, b) => b.pedidos - a.pedidos)
       : [];
   const texto = (x: string | string[] | undefined) => (typeof x === "string" && x ? x : null);
   const consulta = { tienda: tienda?.id ?? null, periodo: texto(sp.periodo), desde: texto(sp.desde), hasta: texto(sp.hasta) };
@@ -85,6 +88,7 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
             programados={programados}
             resumen={resumirConfirmacion(delPeriodo)}
             totalPeriodo={delPeriodo.length}
+            origen={contarOrigen(confirmados(delPeriodo))}
             porTienda={porTienda}
             consulta={consulta}
             periodo={periodo.etiqueta.toLowerCase()}
