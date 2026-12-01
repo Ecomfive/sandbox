@@ -67,7 +67,7 @@ async function leerPacks(supabase: SupabaseClient): Promise<PacksDeDos> {
 }
 
 /**
- * Lo que la base completa sola (`ven_completar_lineas`, migración 0378): las líneas sin producto cuyo SKU o nombre ya está unido a un único producto, y las unidades de los 2x1. Sin `ordenes`, todo.
+ * Lo que la base completa sola (`ven_completar_lineas`, migraciones 0378 y 0379): las líneas sin producto cuyo nombre exacto ya está unido a un único producto (3 líneas o más, nunca una variante) y las unidades de los 2x1. Sin `ordenes`, todo.
  * Nunca lanza (sin la migración no hace nada). Devuelve cuántas líneas cambiaron.
  */
 export async function completarLineas(supabase: SupabaseClient, ordenes: string[] | null): Promise<number> {

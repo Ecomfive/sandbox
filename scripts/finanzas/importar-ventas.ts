@@ -121,7 +121,7 @@ async function main() {
     // Las líneas reescritas vuelven a tomar el producto nuestro unido (Productos de Shopify): una vez por tienda, no por lote.
     const { data: ts } = await supabase.from("tiendas").select("id, nombre");
     for (const t of ts ?? []) console.log(`Productos unidos en ${t.nombre}: ${await aplicarVinculosDeTienda(supabase, t.id as string)} líneas`);
-    console.log(`Líneas completadas por SKU, nombre y unidades: ${await completarLineas(supabase, null)}`);
+    console.log(`Líneas completadas por nombre y unidades: ${await completarLineas(supabase, null)}`);
   }
   const mapeos = await guardarMapeoProductos(supabase, ORIGEN, mapeo);
   console.log(`\nNuevas: ${nuevas} · actualizadas: ${actualizadas} · sin cambios: ${sinCambios} · mapeo: ${mapeos}`);
