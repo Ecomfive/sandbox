@@ -18,6 +18,7 @@ export interface ReglaLimite {
  *    correo de un administrador lo dejaría afuera para siempre desde otra IP; a los 10 fallos se avisa. Se suma antes de probar la clave
  *    (sin carreras) y se devuelve si la clave era correcta o si Supabase no respondió: solo quedan los fallidos.
  *  - Asistente con IA: 30 preguntas por hora y 150 por día por persona (un uso normal no llega; cada pregunta cuesta).
+ *  - Ordenar una dirección con IA (ficha de un pedido de tienda): 60 por hora por persona; cada una cuesta unos centavos.
  *  - Enlace del mensajero: 60 acciones cada 10 minutos por enlace e IP (marcar entregada o fallida y subir fotos).
  *  - Avisos de seguridad: uno por asunto por hora y 20 en total por hora (no llenar la campana si alguien insiste).
  */
@@ -29,6 +30,7 @@ export const LIMITES = {
   loginCorreoAviso: { ventana: 15 * 60, maximo: 10 },
   asistenteHora: { ventana: 60 * 60, maximo: 30 },
   asistenteDia: { ventana: 24 * 60 * 60, maximo: 150 },
+  direccionIa: { ventana: 60 * 60, maximo: 60 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },
