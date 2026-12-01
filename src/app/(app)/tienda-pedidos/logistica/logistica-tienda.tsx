@@ -7,13 +7,38 @@ import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { formatearMoneda } from "@/lib/formato";
 import { AlertaIcon, CalendarioIcon, CerrarIcon, CheckIcon, EnvioIcon, InventarioIcon } from "@/lib/nav-icons";
 import type { PedidoFila } from "@/lib/tienda/datos";
-import { DIAS_DEMORA, anuladoPorEtiqueta, diasDesde, etapaConEntrega, etapaLogistica, listoParaPreparar } from "@/lib/tienda/logistica";
+import {
+  DIAS_DEMORA,
+  DIAS_SIN_MOVIMIENTO,
+  anuladoPorEtiqueta,
+  diasDesde,
+  diasSinMovimiento,
+  entregaPromedio,
+  estadosDeGuia,
+  etapaConEntrega,
+  etapaLogistica,
+  listoParaPreparar,
+  sinTransportista,
+} from "@/lib/tienda/logistica";
+import { fieldClassSm } from "@/components/ui/field";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { columnaProgramado } from "../columnas-extra";
 import { FichaPedido } from "../ficha-pedido";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 
-type Vista = "preparar_hoy" | "preparar_despues" | "en_ruta" | "novedad" | "demorados" | "entregados" | "devueltos" | "anulados" | "sin_zona" | "verificar";
+type Vista =
+  | "preparar_hoy"
+  | "preparar_despues"
+  | "en_ruta"
+  | "novedad"
+  | "sin_movimiento"
+  | "sin_transportista"
+  | "demorados"
+  | "entregados"
+  | "devueltos"
+  | "anulados"
+  | "sin_zona"
+  | "verificar";
 
 /** Una fila de Monday sin pedido en el sistema («A verificar»). */
 export interface SinPedidoMonday {
@@ -36,6 +61,19 @@ function columnasLogistica(hoy: string, multiTienda: boolean): ColumnaTabla<Pedi
     render: (p) => {
       const d = diasDesde(diaPanama(p.creado), hoy);
       return <span className={p.estado === "en_camino" && d >= DIAS_DEMORA ? "font-semibold text-destructive" : undefined}>{d}</span>;
+    },
+  };
+  // Días sin movimiento (1 dic 2026, como Mi Reto Digital): desde el último registro de la guía o de Monday; solo de los que siguen en ruta.
+  const sinMov: ColumnaTabla<PedidoFila, Contexto> = {
+    id: "sin_movimiento",
+    label: "Sin mov.",
+    descripcion: `Días desde el último movimiento de la guía (Servientrega) o de Monday; sin registro, desde que salió. En rojo, ${DIAS_SIN_MOVIMIENTO} días o más.`,
+    ocultable: true,
+    clase: "text-right tabular-nums whitespace-nowrap",
+    render: (p) => {
+      if (etapaConEntrega(p.estado, p.entrega) !== "en_ruta") return <span className="text-muted-foreground">—</span>;
+      const d = diasSinMovimiento(p, hoy);
+      return <span className={d >= DIAS_SIN_MOVIMIENTO ? "font-semibold text-destructive" : undefined}>{d} {d === 1 ? "día" : "días"}</span>;
     },
   };
   const etapa: ColumnaTabla<PedidoFila, Contexto> = {
@@ -86,7 +124,7 @@ function columnasLogistica(hoy: string, multiTienda: boolean): ColumnaTabla<Pedi
   const base = COLUMNAS.filter((c) => (multiTienda || c.id !== "tienda") && c.id !== "estado").map((c) => (c.id === "transportista" ? { ...c, oculta: false } : c));
   const i = base.findIndex((c) => c.id === "fecha") + 1;
   const j = base.findIndex((c) => c.id === "total") + 1;
-  return [...base.slice(0, i), dias, columnaProgramado(hoy), ...base.slice(i, j), etapa, ...base.slice(j)];
+  return [...base.slice(0, i), dias, sinMov, columnaProgramado(hoy), ...base.slice(i, j), etapa, ...base.slice(j)];
 }
 
 /**
@@ -108,6 +146,8 @@ export function LogisticaTienda({
 }) {
   const router = useRouter();
   const [vista, setVista] = useState<Vista>("preparar_hoy");
+  // Filtro por estado de la guía (o de Monday), dentro de la tarjeta elegida (1 dic 2026).
+  const [estadoGuia, setEstadoGuia] = useState<string>("");
   const [abierto, setAbierto] = useState<string | null>(null);
   const [orden, setOrden] = useState<string[]>([]);
   const multiTienda = Object.keys(tiendas).length > 1;
@@ -127,6 +167,9 @@ export function LogisticaTienda({
       preparar_despues: porPreparar.filter((p) => !listoParaPreparar(p.programado, p.provincia, hoy)).sort((a, b) => a.programado!.fecha.localeCompare(b.programado!.fecha)),
       en_ruta: enRuta,
       novedad: enRuta.filter((p) => p.entrega?.novedad || (p.entrega?.visitas ?? 0) > 0),
+      // Los más trabados primero.
+      sin_movimiento: enRuta.filter((p) => diasSinMovimiento(p, hoy) >= DIAS_SIN_MOVIMIENTO).sort((a, b) => diasSinMovimiento(b, hoy) - diasSinMovimiento(a, hoy)),
+      sin_transportista: enRuta.filter(sinTransportista),
       demorados: enRuta.filter((p) => diasDesde(diaPanama(p.creado), hoy) >= DIAS_DEMORA),
       // Los cerrados que llegan solo para verificarlos (pueden ser viejos) no cuentan en Entregados ni Rechazados.
       entregados: pedidos.filter((p) => etapaConEntrega(p.estado, p.entrega) === "entregado" && !p.aVerificar),
@@ -140,12 +183,22 @@ export function LogisticaTienda({
     const n = (z: string | null) => ps.filter((p) => p.provincia === z).length;
     return `${num(n("Ciudad"))} ciudad · ${num(n("Interior"))} interior · ${num(n(null))} sin zona`;
   };
-  const filas = grupos[vista];
+  const deLaVista = grupos[vista];
+  const estados = useMemo(() => estadosDeGuia(deLaVista), [deLaVista]);
+  const filas = useMemo(
+    () => (estadoGuia ? deLaVista.filter((p) => ((p.entrega?.estado ?? "").replace(/\s+/g, " ").trim() || "Sin registro") === estadoGuia) : deLaVista),
+    [deLaVista, estadoGuia],
+  );
+  const promedioCiudad = useMemo(() => entregaPromedio(grupos.entregados, "Ciudad"), [grupos.entregados]);
+  const promedioInterior = useMemo(() => entregaPromedio(grupos.entregados, "Interior"), [grupos.entregados]);
   const hayMonday = pedidos.some((p) => p.entrega);
   const columnas = useMemo(() => columnasLogistica(hoy, multiTienda), [hoy, multiTienda]);
   const def = useMemo(() => ({ ...defPedidos(tiendas), clave: "tienda-logistica" }), [tiendas]);
   const contexto = useMemo(() => ({ codigoPais, tiendas }), [codigoPais, tiendas]);
-  const alternar = (v: Vista) => setVista((x) => (x === v ? "preparar_hoy" : v));
+  const alternar = (v: Vista) => {
+    setEstadoGuia("");
+    setVista((x) => (x === v ? "preparar_hoy" : v));
+  };
 
   const marcarEnDireccion = useCallback((id: string | null) => {
     const u = new URL(window.location.href);
@@ -167,6 +220,8 @@ export function LogisticaTienda({
     en_ruta: "No hay pedidos en ruta.",
     demorados: `Ningún pedido lleva ${DIAS_DEMORA} días o más en ruta.`,
     novedad: "Ningún pedido en ruta con visitas sin entregar.",
+    sin_movimiento: `Ningún pedido en ruta lleva ${DIAS_SIN_MOVIMIENTO} días o más sin movimiento.`,
+    sin_transportista: "Todos los pedidos en ruta tienen guía de Servientrega o registro en Monday.",
     entregados: "Ninguna entrega registrada en Monday para estos pedidos.",
     devueltos: "Ningún rechazo registrado en Monday para estos pedidos.",
     anulados: "Ningún pedido abierto con la etiqueta ANULADO/VERIFICADO.",
@@ -206,6 +261,40 @@ export function LogisticaTienda({
           detalle="visitas sin entregar (Servientrega)"
           alPulsar={() => alternar("novedad")}
           activo={vista === "novedad"}
+        />
+        <Indicador
+          titulo={`Sin movimiento ${DIAS_SIN_MOVIMIENTO}+ días`}
+          icono={AlertaIcon}
+          color="rojo"
+          punto={grupos.sin_movimiento.length ? "peligro" : undefined}
+          valor={num(grupos.sin_movimiento.length)}
+          detalle="desde el último registro de la guía o de Monday"
+          alPulsar={() => alternar("sin_movimiento")}
+          activo={vista === "sin_movimiento"}
+        />
+        <Indicador
+          titulo="Sin transportista"
+          icono={AlertaIcon}
+          color="ambar"
+          punto={grupos.sin_transportista.length ? "aviso" : undefined}
+          valor={num(grupos.sin_transportista.length)}
+          detalle="en ruta sin guía ni registro en Monday"
+          alPulsar={() => alternar("sin_transportista")}
+          activo={vista === "sin_transportista"}
+        />
+        <Indicador
+          titulo="Entrega ciudad"
+          icono={EnvioIcon}
+          color="verde"
+          valor={promedioCiudad.dias === null ? "—" : `${promedioCiudad.dias.toLocaleString("es-PA")} días`}
+          detalle={promedioCiudad.pedidos ? `promedio desde que sale · ${num(promedioCiudad.pedidos)} entregados` : "sin entregas con fecha de salida"}
+        />
+        <Indicador
+          titulo="Entrega interior"
+          icono={EnvioIcon}
+          color="verde"
+          valor={promedioInterior.dias === null ? "—" : `${promedioInterior.dias.toLocaleString("es-PA")} días`}
+          detalle={promedioInterior.pedidos ? `promedio desde que sale · ${num(promedioInterior.pedidos)} entregados` : "sin entregas con fecha de salida"}
         />
         <Indicador
           titulo={`En ruta ${DIAS_DEMORA}+ días`}
@@ -268,7 +357,7 @@ export function LogisticaTienda({
       <p role="note" className="m-0 rounded-lg border border-primario/30 bg-primario-suave px-4 py-2 text-xs">
         Shopify no trae la guía, la fecha de despacho ni si el pedido se entregó: lo de ciudad se completa con Monday (entregado, rechazado y el
         repartidor); lo de interior, con la guía de Servientrega leída de SISCORE («Actualizar Servientrega»: estado, visitas sin entregar y
-        devoluciones). Los días se cuentan desde el pedido. La zona y la transportista salen de la
+        devoluciones). «Días» se cuenta desde el pedido y «Sin mov.», desde el último registro de la guía o de Monday. La zona y la transportista salen de la
         etiqueta (CIUDAD, INTERIOR/SERVIENTREGA) y la fecha programada, de la nota del pedido. Los etiquetados ANULADO/VERIFICADO (o Cancelado) no se
         preparan: van aparte en «Anulados» (mal etiquetados, dirección por mejorar, sin stock o reprogramados) y no cuentan en ruta.
       </p>
@@ -279,6 +368,20 @@ export function LogisticaTienda({
           camino sin ningún registro, pedidos cerrados que Monday o Servientrega contradicen (el motivo sale en la columna Logística) y filas de Monday
           que no tienen pedido en el sistema.
         </p>
+      )}
+
+      {estados.length > 1 && (
+        <label className="-mb-2 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+          Estado de la guía
+          <select value={estadoGuia} onChange={(e) => setEstadoGuia(e.target.value)} className={`${fieldClassSm} w-72 font-normal text-foreground`}>
+            <option value="">Todos ({num(deLaVista.length)})</option>
+            {estados.map((e) => (
+              <option key={e.estado} value={e.estado}>
+                {e.estado} ({num(e.n)})
+              </option>
+            ))}
+          </select>
+        </label>
       )}
 
       <TablaDatos
