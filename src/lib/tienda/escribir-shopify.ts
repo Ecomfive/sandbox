@@ -51,13 +51,29 @@ async function buscarPedido(app: AppTienda, token: string, numero: string): Prom
   throw new Error(`No se encontró el pedido #${n} en Shopify de ${app.tienda}.`);
 }
 
+/** El id del pedido que trae el aviso de Shopify («gid://shopify/Order/123»), o null. */
+export function idDeOrden(orden: Record<string, unknown>): string | null {
+  const g = typeof orden.admin_graphql_api_id === "string" ? orden.admin_graphql_api_id : typeof orden.id === "number" || typeof orden.id === "string" ? `gid://shopify/Order/${orden.id}` : "";
+  return /^gid:\/\/shopify\/Order\/\d+$/.test(g) ? g : null;
+}
+
+/**
+ * El pedido por su id si se sabe, o buscado por su número. El buscador de Shopify tarda en ver un pedido recién creado: con el número, un pedido nuevo salía
+ * «No se encontró» y no quedaba «En espera» (1 dic 2026: 324 de 382 desde el 28 nov).
+ */
+async function elPedido(app: AppTienda, token: string, numero: string, id?: string | null): Promise<{ id: string; tags: string[] }> {
+  if (!id) return buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { id: string; tags: string[] } | null }>(app, token, "query($id: ID!) { order(id: $id) { id tags } }", { id });
+  return d.order ?? buscarPedido(app, token, numero);
+}
+
 /**
  * Agrega y quita etiquetas de un pedido en Shopify. Lanza el error en palabras si no se pudo cambiar nada (sin permiso, pedido que no está): en ese caso
  * no cambió nada. Si una parte entró y la otra no (se agregó pero no se pudo quitar), devuelve cómo quedó allá y el error, para guardar lo que sí cambió.
  */
-export async function cambiarEtiquetasEnShopify(app: AppTienda, numero: string, agregar: string[], quitar: string[]): Promise<{ etiquetas: string[]; error: string | null }> {
+export async function cambiarEtiquetasEnShopify(app: AppTienda, numero: string, agregar: string[], quitar: string[], id?: string | null): Promise<{ etiquetas: string[]; error: string | null }> {
   const token = await tokenConEscritura(app);
-  const pedido = await buscarPedido(app, token, numero);
+  const pedido = await elPedido(app, token, numero, id);
   let tags = pedido.tags;
   let cambio = false;
   type Mut = { node: { tags?: string[] } | null; userErrors: { message: string }[] };
@@ -356,17 +372,24 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
  * sistema se levanta con `liberarEsperaEnShopify`). Pide el permiso de los envíos de la tienda. Devuelve cuántos envíos quedaron en espera (0 si ya
  * lo estaban o si el pedido ya salió).
  */
-export async function ponerEnEsperaEnShopify(app: AppTienda, numero: string): Promise<number> {
+export async function ponerEnEsperaEnShopify(app: AppTienda, numero: string, id?: string | null, pausaMs = 3_000): Promise<number> {
   const token = await tokenCon(app, PERMISO_GUIA, "dejar los pedidos nuevos en espera");
-  const pedido = await buscarPedido(app, token, numero);
-  const d = await graphql<{ order: { fulfillmentOrders: { nodes: { id: string; status: string }[] } } | null }>(
-    app,
-    token,
-    "query($id: ID!) { order(id: $id) { fulfillmentOrders(first: 10) { nodes { id status } } } }",
-    { id: pedido.id },
-  );
+  const pedido = await elPedido(app, token, numero, id);
+  let envios: { id: string; status: string }[] = [];
+  for (let intento = 0; ; intento++) {
+    const d = await graphql<{ order: { fulfillmentOrders: { nodes: { id: string; status: string }[] } } | null }>(
+      app,
+      token,
+      "query($id: ID!) { order(id: $id) { fulfillmentOrders(first: 10) { nodes { id status } } } }",
+      { id: pedido.id },
+    );
+    envios = d.order?.fulfillmentOrders.nodes ?? [];
+    // Shopify crea los envíos unos segundos después del pedido: en uno recién llegado se vuelve a mirar.
+    if (envios.length || !id || intento >= 4) break;
+    await new Promise((ok) => setTimeout(ok, pausaMs));
+  }
   let puestas = 0;
-  for (const fo of (d.order?.fulfillmentOrders.nodes ?? []).filter((x) => x.status === "OPEN")) {
+  for (const fo of envios.filter((x) => x.status === "OPEN")) {
     const r = await graphql<{ fulfillmentOrderHold: { userErrors: { message: string }[] } | null }>(
       app,
       token,

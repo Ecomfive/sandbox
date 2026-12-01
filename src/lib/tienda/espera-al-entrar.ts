@@ -5,7 +5,7 @@
 // cronología del pedido (Notas del equipo), también si no se pudo. Solo servidor; nunca lanza.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cambiarEtiquetasEnShopify, ponerEnEsperaEnShopify } from "./escribir-shopify";
+import { cambiarEtiquetasEnShopify, idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
 import { ETIQUETA_POR_CONFIRMAR, entraEnEspera, porConfirmar } from "./gestion-atc";
 import { appDeDominio } from "./shopify-app";
 
@@ -35,9 +35,11 @@ export async function ponerEnEsperaAlEntrar(supabase: SupabaseClient, d: { domin
       if (o) await supabase.from("ven_orden_notas").insert({ orden_id: o.id, texto, autor: AUTOR });
     };
     try {
-      const puestas = await ponerEnEsperaEnShopify(app, numero);
+      // Con el id del aviso: el buscador por número todavía no ve un pedido recién creado.
+      const id = idDeOrden(d.orden);
+      const puestas = await ponerEnEsperaEnShopify(app, numero, id);
       if (!porConfirmar(etiquetas)) {
-        const r = await cambiarEtiquetasEnShopify(app, numero, [ETIQUETA_POR_CONFIRMAR], []);
+        const r = await cambiarEtiquetasEnShopify(app, numero, [ETIQUETA_POR_CONFIRMAR], [], id);
         if (r.error) throw new Error(r.error);
       }
       await nota(puestas ? "Entró «En espera» y con «por confirmar datos»: despacho lo prepara cuando la asesora lo confirme." : "Entró con «por confirmar datos» (Shopify no tenía envíos abiertos para dejar en espera).");
