@@ -593,7 +593,7 @@ export interface Ejecucion {
 export async function ejecutarTarea(
   supabase: SupabaseClient,
   clave: ClaveTarea,
-  opciones: { disparo: "cron" | "manual"; usuarioId?: string | null; presupuestoMs?: number } = { disparo: "cron" },
+  opciones: { disparo: "cron" | "manual"; usuarioId?: string | null; presupuestoMs?: number; /** Una pasada más del día: no se omite aunque ya haya terminado hoy. */ repetir?: boolean } = { disparo: "cron" },
 ): Promise<Ejecucion> {
   const inicio = Date.now();
   const hoy = hoyPanama();
@@ -605,7 +605,7 @@ export async function ejecutarTarea(
   }
   const pendiente = pendienteDeHoy(ultima ?? null, hoy);
   // El segundo horario del cron solo sigue lo que quedó pendiente.
-  if (opciones.disparo === "cron" && TAREAS_CON_SEGUNDO_HORARIO.has(clave) && !pendiente && ultima?.ok && hoyPanama(new Date(ultima.inicio)) === hoy && ultima.fin) {
+  if (opciones.disparo === "cron" && !opciones.repetir && TAREAS_CON_SEGUNDO_HORARIO.has(clave) && !pendiente && ultima?.ok && hoyPanama(new Date(ultima.inicio)) === hoy && ultima.fin) {
     return { id: ultima.id, ok: true, resumen: "Ya corrió hoy y no quedó nada pendiente.", omitida: true };
   }
   const { data: fila, error: e1 } = await supabase

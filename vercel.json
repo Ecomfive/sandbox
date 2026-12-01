@@ -104,6 +104,10 @@
       "schedule": "5,35 * * * *"
     },
     {
+      "path": "/api/cron/monday-seguido",
+      "schedule": "15,45 12-23,0-2 * * *"
+    },
+    {
       "path": "/api/cron/meta-ads?solo=videos",
       "schedule": "*/10 * * * *"
     }

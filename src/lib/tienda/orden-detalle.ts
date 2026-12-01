@@ -73,6 +73,8 @@ export interface EntregaOrden {
   guia: string | null;
   destino?: string | null;
   visitas?: number;
+  /** Cuándo se leyó por última vez (SISCORE o Monday): lo que la asesora ve es de ese momento (1 dic 2026). */
+  leidoEn?: string | null;
   /** Servientrega: el rastreo de la guía, del primero al último. */
   rastreo?: { fecha: string | null; hora: string | null; estado: string }[];
 }
@@ -325,11 +327,11 @@ async function guiaSinCargarDeOrden(supabase: SupabaseClient, id: string): Promi
 /** Lo último que tienen Monday o Servientrega del pedido (la guía manda: es de interior). Sin sus tablas, null. */
 async function entregaDeOrden(supabase: SupabaseClient, id: string): Promise<EntregaOrden | null> {
   const [g, m] = await Promise.all([
-    supabase.from("tienda_guias").select("guia, estado, estado_grupo, fecha_estado, fecha_emision, ultimo_motivo, visitas_sin_entregar, destino, historial").eq("orden_id", id).order("fecha_emision", { ascending: false }).limit(1),
+    supabase.from("tienda_guias").select("guia, estado, estado_grupo, fecha_estado, fecha_emision, ultimo_motivo, visitas_sin_entregar, destino, historial, leida_en").eq("orden_id", id).order("fecha_emision", { ascending: false }).limit(1),
     // También la fila con varios pedidos que lo nombra (`otras_ordenes`, 0369); sin la migración, solo la suya.
     supabase
       .from("mon_despachos")
-      .select("estado, estado_grupo, courier, causa_rechazo, fecha_despacho, fecha_entrega, actualizado_monday")
+      .select("estado, estado_grupo, courier, causa_rechazo, fecha_despacho, fecha_entrega, actualizado_monday, leido_en")
       .or(`orden_id.eq.${id},otras_ordenes.cs.{${id}}`)
       .order("actualizado_monday", { ascending: false })
       .limit(1)
@@ -352,12 +354,13 @@ async function entregaDeOrden(supabase: SupabaseClient, id: string): Promise<Ent
       guia: String(guia.guia),
       destino: (guia.destino as string | null) ?? null,
       visitas: Number(guia.visitas_sin_entregar ?? 0),
+      leidoEn: (guia.leida_en as string | null) ?? null,
       rastreo: historial.slice(0, 80).map((h) => ({ fecha: typeof h.fecha === "string" ? h.fecha : null, hora: typeof h.hora === "string" ? h.hora : null, estado: String(h.estado ?? "") })),
     };
   }
   const d = m.error ? null : (m.data?.[0] as Record<string, string | null> | undefined);
   if (!d) return null;
-  return { fuente: "monday", grupo: String(d.estado_grupo), estado: d.estado, fecha: d.fecha_entrega ?? d.fecha_despacho, repartidor: d.courier, causa: d.causa_rechazo, guia: null };
+  return { fuente: "monday", grupo: String(d.estado_grupo), estado: d.estado, fecha: d.fecha_entrega ?? d.fecha_despacho, repartidor: d.courier, causa: d.causa_rechazo, guia: null, leidoEn: d.leido_en ?? null };
 }
 
 /**
