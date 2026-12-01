@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { editarDireccionPedido } from "../gestion-actions";
+import { InteligenciaIcon } from "@/lib/nav-icons";
+import { editarDireccionPedido, ordenarDireccionPedido, type ResultadoOrdenarDireccion } from "../gestion-actions";
 
 /**
  * «Editar dirección» en Datos del cliente (26 nov 2026, aviso de atención al cliente: el bot todavía no entiende las direcciones enredadas que escribe
@@ -18,19 +19,104 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
   const [corr, setCorr] = useState(corregimiento ?? "");
   const [pendiente, start] = useTransition();
 
+  const [ia, setIa] = useState<Extract<ResultadoOrdenarDireccion, { ok: true }> | null>(null);
+  const [errorIa, setErrorIa] = useState<string | null>(null);
+  const [ordenando, ordenar] = useTransition();
+
+  function pedirOrden() {
+    setErrorIa(null);
+    setIa(null);
+    ordenar(async () => {
+      const r = await ordenarDireccionPedido(ordenId);
+      if ("error" in r) setErrorIa(r.error);
+      else setIa(r);
+    });
+  }
+
+  /** «Usar dirección»: la propuesta de la IA se guarda como se guarda una a mano (Shopify primero). */
+  function usar() {
+    if (!ia) return;
+    start(async () => {
+      const r = await editarDireccionPedido(ordenId, ia.propuesta.direccion, ia.propuesta.corregimiento || corregimiento || "");
+      if ("error" in r) {
+        mostrarToast(r.error, "destructive");
+        return;
+      }
+      mostrarToast(r.texto);
+      setIa(null);
+      router.refresh();
+    });
+  }
+
   if (!abierto)
     return (
-      <button
-        type="button"
-        onClick={() => {
-          setDir(direccion ?? "");
-          setCorr(corregimiento ?? "");
-          setAbierto(true);
-        }}
-        className={`flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium hover:bg-muted ${anilloFoco}`}
-      >
-        Editar dirección
-      </button>
+      <div className="flex w-full flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDir(direccion ?? "");
+              setCorr(corregimiento ?? "");
+              setAbierto(true);
+            }}
+            className={`flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium hover:bg-muted ${anilloFoco}`}
+          >
+            Editar dirección
+          </button>
+          <button
+            type="button"
+            onClick={pedirOrden}
+            disabled={ordenando || pendiente}
+            aria-busy={ordenando}
+            className={`flex min-h-8 items-center gap-1.5 rounded-md border border-primario/40 bg-card px-2.5 text-xs font-semibold text-primario hover:bg-primario-suave disabled:opacity-50 ${anilloFoco}`}
+          >
+            <InteligenciaIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            {ordenando ? "Ordenando…" : ia ? "Ordenar otra vez" : "Ordenar con IA"}
+          </button>
+        </div>
+        {errorIa && (
+          <p role="alert" className="m-0 text-xs text-destructive">
+            {errorIa}
+          </p>
+        )}
+        {ia && (
+          <div role="status" className="flex flex-col gap-2 rounded-lg border border-primario/30 bg-primario-suave p-3 text-sm">
+            <p className="m-0 flex items-center gap-2 text-xs font-semibold">
+              <InteligenciaIcon className="h-3.5 w-3.5 text-primario" aria-hidden="true" />
+              Dirección ordenada para la guía
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${ia.propuesta.completa ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>{ia.propuesta.completa ? "Completa" : "Le falta algo"}</span>
+            </p>
+            {!ia.propuesta.completa && (
+              <p className="m-0 text-xs">
+                <b>Falta:</b> {ia.propuesta.falta.join(" · ")}. Pídeselo al cliente por el chat.
+              </p>
+            )}
+            <dl className="m-0 flex flex-col gap-1 text-sm">
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-xs text-muted-foreground">Corregimiento</dt>
+                <dd className="m-0 font-medium">{ia.propuesta.corregimiento || <span className="font-normal text-muted-foreground">sin deducir</span>}</dd>
+              </div>
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="text-xs text-muted-foreground">Dirección</dt>
+                <dd className="m-0 font-medium break-words">{ia.propuesta.direccion}</dd>
+              </div>
+            </dl>
+            {ia.propuesta.nota && <p className="m-0 text-xs text-muted-foreground">{ia.propuesta.nota}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              {ia.cambia ? (
+                <button type="button" onClick={usar} disabled={pendiente} aria-busy={pendiente} className={`min-h-8 rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50 ${anilloFoco}`}>
+                  {pendiente ? "Guardando en Shopify…" : "Usar dirección"}
+                </button>
+              ) : (
+                <span className="text-xs text-muted-foreground">Ya está así en el pedido: no hay nada que cambiar.</span>
+              )}
+              <button type="button" onClick={() => setIa(null)} disabled={pendiente} className={`min-h-8 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted ${anilloFoco}`}>
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     );
 
   function guardar(e: React.FormEvent) {

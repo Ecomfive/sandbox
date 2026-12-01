@@ -7,6 +7,10 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
+import { pedirIA } from "@/lib/publicaciones/ia/proveedor";
+import { DEMASIADAS_ACCIONES, LIMITES, claveLimite } from "@/lib/seguridad/limite-reglas";
+import { limitar } from "@/lib/seguridad/limite";
+import { cambiaDireccion, leerOrdenarDireccion, pedidoOrdenarDireccion, type DireccionOrdenada } from "@/lib/tienda/ordenar-direccion";
 import {
   cambiarDireccionEnShopify,
   cambiarEtiquetasEnShopify,
@@ -69,6 +73,7 @@ interface Contexto {
   tienda: string;
   tiendaId: string;
   codigoPais: string;
+  paisNombre: string;
   app: AppTienda;
 }
 
@@ -84,7 +89,7 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
   if (!puedeVerUnidad(await cargarTiendasPermitidas(), (o.unidad_id as string | null) ?? null)) return { error: "No se encontró el pedido." };
   const [{ data: tiendas, error: eT }, { data: pais }] = await Promise.all([
     supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("pais_id", unidad.pais_id),
-    supabase.from("paises").select("codigo").eq("id", unidad.pais_id).maybeSingle(),
+    supabase.from("paises").select("codigo, nombre").eq("id", unidad.pais_id).maybeSingle(),
   ]);
   if (eT) return { error: "No se pudo leer la tienda." };
   // Y solo en sus países: alguien limitado a Costa Rica no anula ni cambia pedidos de Panamá (revisión semanal de seguridad, 30 nov 2026).
@@ -112,6 +117,7 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
     tienda: tienda.nombre as string,
     tiendaId: tienda.id as string,
     codigoPais: String(pais?.codigo ?? "PA"),
+    paisNombre: String(pais?.nombre ?? "Panamá"),
     app,
   };
 }
@@ -421,6 +427,36 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío` });
   for (const ruta of RUTAS) revalidatePath(ruta);
   return { ok: true, texto: "Dirección cambiada en Shopify." };
+}
+
+export type ResultadoOrdenarDireccion = { ok: true; propuesta: DireccionOrdenada; cambia: boolean } | { error: string };
+
+/**
+ * «Ordenar con IA» (1 dic 2026, pedido de Jhokser, como la app de Jorge): la IA lee la dirección del pedido, dice qué le falta y propone el corregimiento
+ * y la dirección en el orden de la guía. **No cambia nada**: la asesora decide con «Usar dirección» (`editarDireccionPedido`). Solo manda la dirección, el
+ * corregimiento y la nota del cliente (nunca nombre ni teléfono), y se cuenta en Consumo de IA. Lee del pedido, no de lo que mande el navegador.
+ */
+export async function ordenarDireccionPedido(ordenId: string): Promise<ResultadoOrdenarDireccion> {
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó: la dirección no se cambia." };
+  if (!(await limitar(claveLimite("direccion-ia", ctx.usuario.id), LIMITES.direccionIa))) return { error: DEMASIADAS_ACCIONES };
+  const supabase = createServiceClient();
+  const { data: c } = await supabase.from("ven_ordenes_clientes").select("direccion, corregimiento, notas").eq("orden_id", ctx.orden.id).maybeSingle();
+  const actual = { direccion: (c?.direccion as string | null) ?? null, corregimiento: (c?.corregimiento as string | null) ?? null };
+  if (!actual.direccion?.trim() && !actual.corregimiento?.trim()) return { error: "El pedido no trae dirección para ordenar." };
+  const r = await pedirIA(
+    pedidoOrdenarDireccion({ paisNombre: ctx.paisNombre, codigoPais: ctx.codigoPais, corregimiento: actual.corregimiento, direccion: actual.direccion, notaCliente: (c?.notas as string | null) ?? null }),
+    false,
+    { operacion: "direccion_pedido", modulo: "tienda-pedidos", usuario: { id: ctx.usuario.id, nombre: ctx.usuario.nombre, email: ctx.usuario.email }, referencia: ctx.orden.numero },
+    "crm",
+  );
+  if ("error" in r) return { error: r.error };
+  const propuesta = leerOrdenarDireccion(r.texto);
+  if (!propuesta) return { error: "La IA no devolvió una dirección que se pueda usar. Inténtalo otra vez." };
+  // En la auditoría no va la dirección (es del cliente): solo que se pidió.
+  await registrarAuditoria({ accion: "atc_direccion_ia", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: pidió ordenar la dirección con IA` });
+  return { ok: true, propuesta, cambia: cambiaDireccion(actual, propuesta) };
 }
 
 /**
