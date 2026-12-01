@@ -9,7 +9,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mismaTiendaUnidad } from "./ordenes-finanzas";
 import { guiaAntesDelPedido } from "./siscore";
-import { formaDePago, esDesintegrado, prioridadDespacho } from "@/lib/monday/columnas";
+import { formaDePago, entregaConPago, esDesintegrado, prioridadDespacho } from "@/lib/monday/columnas";
+import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { filasMondayDe } from "./entregas-monday";
 
 export interface OrdenParaEntrega {
@@ -96,6 +97,8 @@ function cambioCerrado(o: OrdenParaEntrega, monday: DatoMonday | null, guia: Dat
   if (guia) return null; // interior todavía en camino o con novedad: Monday no manda sobre una guía
   if (!monday) return null;
   if (monday.estado_grupo === "entregado") {
+    // Sin forma de pago ni monto cobrado no es una entrega confirmada (`entregaConPago`); `undefined` = la lectura no trae esas columnas.
+    if (monday.forma_pago !== undefined && !entregaConPago(monday.forma_pago, monday.monto_cobrado)) return null;
     const set: Record<string, unknown> = { fase: "entregada", estado_entrega: "entregada", entregada_en: mediodia(monday.fecha) ?? new Date().toISOString() };
     if (!o.transportista && monday.courier) set.transportista = monday.courier.slice(0, 80);
     // Cómo pagó y cuánto cobró el repartidor (14 nov 2026): la «FORMA DE PAGO» de la Matriz.
@@ -117,12 +120,105 @@ function cambioCerrado(o: OrdenParaEntrega, monday: DatoMonday | null, guia: Dat
   return null;
 }
 
+/** Quien firma en la cronología lo que dice Monday. */
+const AUTOR_MONDAY = "Monday (entregas de ciudad)";
+/** Hasta cuántos días atrás se revisa si Monday quitó una entrega. */
+export const DIAS_PARA_DESHACER = 60;
+
+export interface EntregaPorRevisar {
+  fase: string | null;
+  fecha: string;
+  congelada: boolean | null;
+  etiquetas: string | null;
+  /** La fase que tenía antes de que Monday la diera por entregada; null si lo último que la movió no fue esa entrega. */
+  faseAntes: string | null;
+  /** Lo que dicen hoy sus filas de Monday. */
+  filas: { estado: string | null; estado_grupo: string; estado_asesores?: string | null }[];
+  guiaEntregada: boolean;
+  tieneRemesa: boolean;
+}
+
+/**
+ * Una entrega que puso Monday se deshace (1 dic 2026, pedido de Jhokser) si hoy ninguna de sus filas dice entregado: el repartidor la corrigió (POSPUESTO, FALLIDO…). No se deshace si no tiene ninguna
+ * fila (se archivó o cambió de número: lo ve una persona), si Servientrega la da por entregada, si ya hay dinero (remesa o etiqueta «acreditado»), si está congelada o su mes está cerrado.
+ * Devuelve lo que cambia, o null. Pura, con prueba.
+ */
+export function entregaDeshecha(o: EntregaPorRevisar, mesesCerrados: Set<string>): { fase: Fase; set: Record<string, unknown>; detalle: string } | null {
+  if (o.fase !== "entregada" || !o.faseAntes || !(FASES_ABIERTAS as readonly string[]).includes(o.faseAntes)) return null;
+  if (o.congelada || mesesCerrados.has(String(o.fecha).slice(0, 7))) return null;
+  if (!o.filas.length || o.filas.some((f) => f.estado_grupo === "entregado") || o.guiaEntregada || o.tieneRemesa) return null;
+  if (String(o.etiquetas ?? "").split(",").some((e) => e.trim().toLowerCase() === "acreditado")) return null;
+  const fase = o.faseAntes as Fase;
+  const dice = [...new Set(o.filas.map((f) => [f.estado ?? "sin estado", f.estado_asesores].filter(Boolean).join(" · asesores: ")))].join(", ");
+  return {
+    fase,
+    set: { fase, estado_entrega: ESTADO_DE_FASE[fase], entregada_en: null, cod_cobrado: null, forma_pago_entrega: null },
+    detalle: `Monday ya no la registra como entregada (dice ${dice}): se deshace la entrega`.slice(0, 300),
+  };
+}
+
+/** Deshace las entregas que Monday quitó (`entregaDeshecha`). Si ya se había marcado en Shopify, deja una nota para corregirlo allí: Shopify no se toca. */
+export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite = Number.POSITIVE_INFINITY): Promise<number> {
+  const desde = new Date(Date.now() - DIAS_PARA_DESHACER * 86_400_000).toISOString();
+  const entregas = new Map<string, { faseAntes: string | null; en: string }>();
+  for (let d = 0; ; d += 1000) {
+    const { data, error } = await supabase.from("ven_orden_eventos").select("orden_id, fase_antes, creado_en").eq("tipo", "fase").eq("fase_despues", "entregada").eq("usuario", AUTOR_MONDAY).gte("creado_en", desde).order("creado_en").order("orden_id").range(d, d + 999);
+    if (error) return 0;
+    for (const e of (data ?? []) as { orden_id: string; fase_antes: string | null; creado_en: string }[]) entregas.set(e.orden_id, { faseAntes: e.fase_antes, en: e.creado_en });
+    if ((data ?? []).length < 1000) break;
+  }
+  if (!entregas.size) return 0;
+  const { data: cierres } = await supabase.from("ven_cierres").select("periodo");
+  const cerrados = new Set(((cierres ?? []) as { periodo: string }[]).map((c) => String(c.periodo).slice(0, 7)));
+  const ids = [...entregas.keys()];
+  let hechas = 0;
+  for (let i = 0; i < ids.length && Date.now() <= limite; i += 200) {
+    const m = await filasMondayDe(supabase, ids.slice(i, i + 200), "orden_id, estado, estado_grupo, estado_asesores");
+    if (m.error) return hechas;
+    const filas = new Map<string, EntregaPorRevisar["filas"]>();
+    for (const x of (m.data ?? []) as unknown as (EntregaPorRevisar["filas"][number] & { orden_id: string })[]) filas.set(x.orden_id, [...(filas.get(x.orden_id) ?? []), x]);
+    // Solo las que tienen filas y ninguna dice entregado.
+    const dudosas = [...filas].filter(([, f]) => !f.some((x) => x.estado_grupo === "entregado")).map(([id]) => id);
+    if (!dudosas.length) continue;
+    const [o, g, r, ev] = await Promise.all([
+      supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas, shopify_entregado_en").in("id", dudosas).eq("fase", "entregada"),
+      supabase.from("tienda_guias").select("orden_id").in("orden_id", dudosas).eq("estado_grupo", "entregado"),
+      supabase.from("ven_cod_remesa_ordenes").select("orden_id").in("orden_id", dudosas),
+      supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "fase").in("orden_id", dudosas),
+    ]);
+    // Ante la duda (una consulta que falla), no se deshace nada.
+    if (o.error || g.error || r.error || ev.error) continue;
+    const conGuia = new Set((g.data ?? []).map((x) => String(x.orden_id)));
+    const conRemesa = new Set((r.data ?? []).map((x) => String(x.orden_id)));
+    for (const orden of (o.data ?? []) as { id: string; numero: string; fase: string; fecha: string; congelada: boolean | null; etiquetas: string | null; shopify_entregado_en: string | null }[]) {
+      const entrega = entregas.get(orden.id)!;
+      const despues = (ev.data ?? []).some((x) => x.orden_id === orden.id && String(x.creado_en) > entrega.en);
+      const c = entregaDeshecha(
+        { ...orden, faseAntes: despues ? null : entrega.faseAntes, filas: filas.get(orden.id) ?? [], guiaEntregada: conGuia.has(orden.id), tieneRemesa: conRemesa.has(orden.id) },
+        cerrados,
+      );
+      if (!c) continue;
+      const { data: hecho, error } = await supabase.from("ven_ordenes").update({ ...c.set, actualizado_en: new Date().toISOString() }).eq("id", orden.id).eq("fase", "entregada").select("id");
+      if (error) throw new Error(`Orden ${orden.numero}: ${error.message}`);
+      if (!hecho?.length) continue;
+      await supabase.from("ven_orden_eventos").insert({ orden_id: orden.id, tipo: "fase", fase_antes: "entregada", fase_despues: c.fase, detalle: c.detalle, usuario: AUTOR_MONDAY });
+      if (orden.shopify_entregado_en)
+        await supabase.from("ven_orden_notas").insert({ orden_id: orden.id, autor: "Sistema (entrega registrada)", texto: "Ojo: en Shopify quedó «Entregado» y «Pagado» por una entrega que Monday ya no registra. Hay que revisarlo en Shopify: el sistema no lo deshace allí." });
+      hechas++;
+    }
+  }
+  return hechas;
+}
+
 /**
  * Pasa a entregadas o devueltas las órdenes despachadas que Monday o Servientrega ya cerraron. Lee todas las órdenes despachadas (de todas las
  * tiendas), lo último de Monday y de SISCORE de cada una y aplica `cambioDeEntrega`. Cada cambio deja su evento en la orden. Si otra persona la movió
  * a la vez, no se pisa (la condición es que siga despachada).
  */
 export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sistema", limite = Number.POSITIVE_INFINITY): Promise<{ entregadas: number; devueltas: number; resumen: string }> {
+  // Primero se deshacen las entregas que Monday quitó, así las que ahora dice devueltas se mueven en esta misma pasada.
+  const deshechas = await deshacerEntregasDeMonday(supabase, limite);
+  const textoDeshechas = deshechas ? ` ${deshechas} entregas se deshicieron porque Monday ya no las registra.` : "";
   const ordenes: OrdenParaEntrega[] = [];
   for (let d = 0; ; d += 1000) {
     const { data, error } = await supabase
@@ -135,7 +231,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
     ordenes.push(...((data ?? []) as OrdenParaEntrega[]));
     if ((data ?? []).length < 1000) break;
   }
-  if (!ordenes.length) return { entregadas: 0, devueltas: 0, resumen: "No hay órdenes despachadas." };
+  if (!ordenes.length) return { entregadas: 0, devueltas: 0, resumen: `No hay órdenes despachadas.${textoDeshechas}` };
   const ids = ordenes.map((o) => o.id);
   const fechaDe = new Map(ordenes.map((o) => [o.id, o.fecha]));
   const monday = new Map<string, DatoMonday & { clave: string }>();
@@ -156,7 +252,9 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
     for (const x of (m.error ? [] : (m.data ?? [])) as Record<string, string | null>[]) {
       const fecha = x.fecha_entrega ?? x.fecha_despacho;
       // Manda un ENTREGADO, luego un DESINTEGRADO de los asesores y, entre lo demás, lo más reciente (`prioridadDespacho`).
-      const clave = `${prioridadDespacho(x.estado_grupo, x.estado_asesores)}|${fecha ?? ""}|${x.actualizado_monday ?? ""}`;
+      // Un ENTREGADO sin pago anotado no tiene prioridad: no tapa a otra fila.
+      const sinPago = x.estado_grupo === "entregado" && "forma_pago" in x && !entregaConPago(x.forma_pago, x.monto_cobrado);
+      const clave = `${prioridadDespacho(sinPago ? null : x.estado_grupo, x.estado_asesores)}|${fecha ?? ""}|${x.actualizado_monday ?? ""}`;
       const previa = monday.get(String(x.orden_id));
       if (previa && previa.clave >= clave) continue;
       // El tablero de devoluciones no tiene fecha: la de su última actualización en Monday (cuando los asesores decidieron).
@@ -170,7 +268,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
         fecha: dia,
         estado_asesores: x.estado_asesores,
         observaciones_asesores: x.observaciones_asesores,
-        forma_pago: x.forma_pago ?? null,
+        forma_pago: "forma_pago" in x ? (x.forma_pago ?? null) : undefined,
         monto_cobrado: x.monto_cobrado === null || x.monto_cobrado === undefined ? null : Number(x.monto_cobrado),
       });
     }
@@ -225,8 +323,8 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
       else if (f) devueltas++;
     }
   }
-  const resumen = `${entregadas} órdenes pasaron a entregadas y ${devueltas} a devueltas según Monday y Servientrega.${canceladas ? ` ${canceladas} sin despachar se cancelaron (Monday las cerró).` : ""}${pendientes ? ` Faltan ${pendientes}: siguen en la próxima lectura.` : ""}`;
-  if (entregadas + devueltas + canceladas > 0)
+  const resumen = `${entregadas} órdenes pasaron a entregadas y ${devueltas} a devueltas según Monday y Servientrega.${canceladas ? ` ${canceladas} sin despachar se cancelaron (Monday las cerró).` : ""}${pendientes ? ` Faltan ${pendientes}: siguen en la próxima lectura.` : ""}${textoDeshechas}`;
+  if (entregadas + devueltas + canceladas + deshechas > 0)
     await supabase.from("historial_auditoria").insert({ usuario_nombre: quien, accion: "entregas_monday_servientrega", entidad: "ven_ordenes", entidad_id: null, detalle: resumen });
   return { entregadas, devueltas, resumen };
 }

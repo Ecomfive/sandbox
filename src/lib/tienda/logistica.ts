@@ -88,6 +88,7 @@ export function razonAVerificar(p: {
   if (p.estado === "en_camino" && !e) return "Sin registro en Monday ni en Servientrega: preguntar al repartidor o buscar la guía";
   if (p.estado === "entregado" && e && (e.grupo === "rechazado" || e.grupo === "cancelado" || e.grupo === "devuelto"))
     return `El sistema lo tiene entregado y ${quien} dice ${e.estado ?? "devuelto"}`;
+  if (p.estado === "entregado" && e && quien === "Monday" && e.grupo === "en_ruta") return `El sistema lo tiene entregado y Monday dice ${e.estado ?? "en ruta"}`;
   if (p.estado === "devuelto" && e?.grupo === "entregado") return `El sistema lo tiene devuelto y ${quien} dice ${e.estado ?? "entregado"}`;
   return null;
 }

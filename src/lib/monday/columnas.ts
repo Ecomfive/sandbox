@@ -306,6 +306,12 @@ export function formaDePago(texto: string | null | undefined): "efectivo" | "yap
 }
 
 /**
+ * El repartidor anotó cómo se pagó o cuánto cobró (1 dic 2026): sin eso, un «ENTREGADO» de Monday no se toma como entrega (el #147807 se marcó sin pago, estaba pospuesto y llegó a Shopify como
+ * entregado y pagado). «PENDIENTE», «CANCELADO» o «NO GESTIONADO» no son un pago.
+ */
+export const entregaConPago = (forma: string | null | undefined, monto: number | string | null | undefined): boolean => formaDePago(forma) !== null || Number(monto ?? 0) > 0;
+
+/**
  * DESINTEGRADO o RECHAZADO: los asesores cerraron el pedido y el producto vuelve al inventario (Hernán, 13 nov 2026: «rechazado también es devuelto»).
  * Eso sí es una devolución (PROCESADO = reprogramado y PENDIENTE no lo son).
  */
