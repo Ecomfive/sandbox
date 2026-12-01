@@ -5,7 +5,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { costosDeProductos } from "@/lib/tienda/costos";
-import { economiaDe, pagoCadaOferta, precioDeOferta, unidadesDeLinea, unidadesPorNombre, type EconomiaProducto, type FuenteCosto, type PedidoEconomia } from "./rentabilidad";
+import { economiaDe, unidadesDeLinea, unidadesPorNombre, type EconomiaProducto, type FuenteCosto, type PedidoEconomia } from "./rentabilidad";
 
 /** Una línea de pedido, como la lee el análisis. */
 export interface LineaVenta {
@@ -52,10 +52,6 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
   } catch {
     // Sin catálogo, cada línea cuenta por su nombre.
   }
-  // Lo que vale una oferta de cada producto de la tienda (por su nombre), para saber si un pedido pagó una por cada unidad.
-  const totales = new Map<string, number[]>();
-  for (const l of solos) totales.set(l.producto, [...(totales.get(l.producto) ?? []), l.total ?? 0]);
-  const ofertas = new Map([...totales].map(([producto, t]) => [producto, precioDeOferta(t)]));
   /** De qué productos sueltos está hecha la línea: `veces` por lo que trae cada parte. */
   const partesDe = (l: LineaVenta): { partes: { id: string | null; cantidad: number }[]; veces: number } => {
     const comp = l.sku ? componentes.get(l.sku) : undefined;
@@ -63,7 +59,7 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
     if (comp && (comp.length > 1 || (comp.length === 1 && comp[0].cantidad < 2))) return { partes: comp, veces: l.cantidad };
     const suelto = comp?.[0];
     const porOferta = suelto ? suelto.cantidad : unidadesPorNombre(l.producto);
-    const veces = unidadesDeLinea(l.cantidad, porOferta, pagoCadaOferta(l.total ?? 0, l.cantidad, ofertas.get(l.producto) ?? null));
+    const veces = unidadesDeLinea(l.cantidad, porOferta, !!suelto);
     return { partes: [{ id: suelto ? suelto.id : l.sku, cantidad: 1 }], veces };
   };
 

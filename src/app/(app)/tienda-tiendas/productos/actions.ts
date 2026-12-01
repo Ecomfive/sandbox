@@ -4,7 +4,7 @@ import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { revalidatePath } from "next/cache";
 import { requireModuloEscritura } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
-import { aplicarVinculosDeTienda, quitarVinculoDeLineas, traerProductosTienda } from "@/lib/tienda/productos-shopify";
+import { aplicarVinculosDeTienda, completarLineas, quitarVinculoDeLineas, traerProductosTienda } from "@/lib/tienda/productos-shopify";
 
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
@@ -92,7 +92,7 @@ export async function traerProductosShopify(tiendaId: string): Promise<{ error?:
   if (sinAcceso) return { error: sinAcceso };
   try {
     const r = await traerProductosTienda(supabase, { id: t.id as string, nombre: t.nombre as string });
-    const lineas = await aplicarVinculosDeTienda(supabase, t.id as string);
+    const lineas = (await aplicarVinculosDeTienda(supabase, t.id as string)) + (await completarLineas(supabase, null));
     revalidatePath("/tienda-tiendas/productos");
     revalidatePath("/tienda-pedidos");
     return {
