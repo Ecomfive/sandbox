@@ -23,6 +23,7 @@ export function GestionPedido({
   codigoPais,
   estadoEntrega,
   estadoPago,
+  entregadoShopify,
   guia,
   guiaSinCargar,
   programado,
@@ -35,6 +36,8 @@ export function GestionPedido({
   codigoPais: string;
   estadoEntrega: string | null;
   estadoPago: string | null;
+  /** El sistema o una asesora lo marcaron «Entregado» en Shopify. */
+  entregadoShopify: boolean;
   guia: string | null;
   /** La guía de SISCORE que no entró sola en Shopify (o cuyo aviso al cliente no salió), con el motivo (24 nov 2026). */
   guiaSinCargar?: { guia: string; motivo: string } | null;
@@ -62,7 +65,7 @@ export function GestionPedido({
   const motivoActual = motivoAtc(etiquetas);
   const entregado = estadoEntrega === "entregada";
   const anulado = !!motivoActual || estadoEntrega === "cancelada";
-  // Cerrado solo con «acreditado» de Finanzas: Shopify pasa a «Pagado» al marcarse entregado (28 nov 2026).
+  // Cerrado solo con «acreditado» de Finanzas: «Pagado» (con la prueba del pago) no dice que el dinero esté en el banco.
   const pagado = cerradoPorFinanzas(etiquetas, estadoPago);
   const confirmado = !!zonaActual && !porConfirmar(etiquetas) && !conNovedad(etiquetas);
   const interior = !!zonaActual && /^interior/i.test(zonaActual);
@@ -132,7 +135,9 @@ export function GestionPedido({
   }
   if (!soloFinanzas && !entregado && !pagado) botones.push(boton("anular", motivoActual ? "Cambiar motivo" : "Anular"));
   if (!soloFinanzas && confirmado && interior && !anulado && !pagado) botones.push(boton("guia", guia ? "Cambiar guía" : "Cargar guía"));
-  if (!soloFinanzas && confirmado && !anulado && !pagado) botones.push(boton("entregado", "Entregado"));
+  if (!soloFinanzas && confirmado && !anulado && !pagado && !entregadoShopify) botones.push(boton("entregado", "Entregado"));
+  // Un «Entregado» puesto por error (1 dic 2026). Si Monday o Servientrega lo registran, se corrige allá.
+  if (!soloFinanzas && !pagado && !entregado && entregadoShopify) botones.push(boton("deshacer_entregado", "Quitar «Entregado»"));
   if (finanzas && confirmado && !anulado && !pagado) botones.push(boton("acreditar", "Acreditado y pagado"));
 
   // El árbol del manual: se baja por las preguntas y se detiene en el primer sí.
@@ -150,6 +155,7 @@ export function GestionPedido({
     anular: "Por qué se anula (queda en la cronología)",
     guia: "Nota para la cronología (opcional)",
     entregado: "Evidencia de la entrega (opcional): qué reportó Servientrega o el repartidor",
+    deshacer_entregado: "Por qué se quita (opcional, queda en la cronología)",
     acreditar: "Referencia del depósito (opcional)",
   };
   const textoBoton: Record<Abierto, string> = {
@@ -159,6 +165,7 @@ export function GestionPedido({
     anular: "Anular en Shopify",
     guia: "Cargar guía en Shopify",
     entregado: "Marcar entregado en Shopify",
+    deshacer_entregado: "Quitar el «Entregado» en Shopify",
     acreditar: "Acreditar y pasar a «Pagado»",
   };
 
@@ -303,7 +310,8 @@ export function GestionPedido({
             </>
           )}
 
-          {abierta === "entregado" && <p className="m-0 text-xs text-muted-foreground">Cuando Servientrega lo reporta entregado en su portal (o el reparto local confirma la entrega en CIUDAD). Después, avisa a Finanzas para que lo acredite.</p>}
+          {abierta === "entregado" && <p className="m-0 text-xs text-muted-foreground">Cuando Servientrega lo reporta entregado en su portal (o el reparto local confirma la entrega en CIUDAD). Solo marca «Entregado»: el pago va aparte, cuando quede registrado.</p>}
+          {abierta === "deshacer_entregado" && <p className="m-0 text-xs text-muted-foreground">Para un «Entregado» puesto por error. No cambia el pago.</p>}
           {abierta === "acreditar" && <p className="m-0 text-xs text-muted-foreground">Solo con el dinero ya en el banco: pone «acreditado» y pasa el pago de «Pendiente» a «Pagado» en Shopify. El pedido queda cerrado.</p>}
 
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">

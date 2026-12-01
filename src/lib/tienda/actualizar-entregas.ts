@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mismaTiendaUnidad } from "./ordenes-finanzas";
 import { guiaAntesDelPedido } from "./siscore";
-import { formaDePago, entregaConPago, esDesintegrado, prioridadDespacho } from "@/lib/monday/columnas";
+import { formaDePago, esDesintegrado, prioridadDespacho } from "@/lib/monday/columnas";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { filasMondayDe } from "./entregas-monday";
 
@@ -97,8 +97,6 @@ function cambioCerrado(o: OrdenParaEntrega, monday: DatoMonday | null, guia: Dat
   if (guia) return null; // interior todavía en camino o con novedad: Monday no manda sobre una guía
   if (!monday) return null;
   if (monday.estado_grupo === "entregado") {
-    // Sin forma de pago ni monto cobrado no es una entrega confirmada (`entregaConPago`); `undefined` = la lectura no trae esas columnas.
-    if (monday.forma_pago !== undefined && !entregaConPago(monday.forma_pago, monday.monto_cobrado)) return null;
     const set: Record<string, unknown> = { fase: "entregada", estado_entrega: "entregada", entregada_en: mediodia(monday.fecha) ?? new Date().toISOString() };
     if (!o.transportista && monday.courier) set.transportista = monday.courier.slice(0, 80);
     // Cómo pagó y cuánto cobró el repartidor (14 nov 2026): la «FORMA DE PAGO» de la Matriz.
@@ -157,7 +155,7 @@ export function entregaDeshecha(o: EntregaPorRevisar, mesesCerrados: Set<string>
   };
 }
 
-/** Deshace las entregas que Monday quitó (`entregaDeshecha`). Si ya se había marcado en Shopify, deja una nota para corregirlo allí: Shopify no se toca. */
+/** Deshace las entregas que Monday quitó (`entregaDeshecha`). El «Entregado» de Shopify lo quita después la carga programada (`quitarEntregadosDeshechos`). */
 export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite = Number.POSITIVE_INFINITY): Promise<number> {
   const desde = new Date(Date.now() - DIAS_PARA_DESHACER * 86_400_000).toISOString();
   const entregas = new Map<string, { faseAntes: string | null; en: string }>();
@@ -181,7 +179,7 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
     const dudosas = [...filas].filter(([, f]) => !f.some((x) => x.estado_grupo === "entregado")).map(([id]) => id);
     if (!dudosas.length) continue;
     const [o, g, r, ev] = await Promise.all([
-      supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas, shopify_entregado_en").in("id", dudosas).eq("fase", "entregada"),
+      supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas").in("id", dudosas).eq("fase", "entregada"),
       supabase.from("tienda_guias").select("orden_id").in("orden_id", dudosas).eq("estado_grupo", "entregado"),
       supabase.from("ven_cod_remesa_ordenes").select("orden_id").in("orden_id", dudosas),
       supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "fase").in("orden_id", dudosas),
@@ -190,7 +188,7 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
     if (o.error || g.error || r.error || ev.error) continue;
     const conGuia = new Set((g.data ?? []).map((x) => String(x.orden_id)));
     const conRemesa = new Set((r.data ?? []).map((x) => String(x.orden_id)));
-    for (const orden of (o.data ?? []) as { id: string; numero: string; fase: string; fecha: string; congelada: boolean | null; etiquetas: string | null; shopify_entregado_en: string | null }[]) {
+    for (const orden of (o.data ?? []) as { id: string; numero: string; fase: string; fecha: string; congelada: boolean | null; etiquetas: string | null }[]) {
       const entrega = entregas.get(orden.id)!;
       const despues = (ev.data ?? []).some((x) => x.orden_id === orden.id && String(x.creado_en) > entrega.en);
       const c = entregaDeshecha(
@@ -202,8 +200,6 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
       if (error) throw new Error(`Orden ${orden.numero}: ${error.message}`);
       if (!hecho?.length) continue;
       await supabase.from("ven_orden_eventos").insert({ orden_id: orden.id, tipo: "fase", fase_antes: "entregada", fase_despues: c.fase, detalle: c.detalle, usuario: AUTOR_MONDAY });
-      if (orden.shopify_entregado_en)
-        await supabase.from("ven_orden_notas").insert({ orden_id: orden.id, autor: "Sistema (entrega registrada)", texto: "Ojo: en Shopify quedó «Entregado» y «Pagado» por una entrega que Monday ya no registra. Hay que revisarlo en Shopify: el sistema no lo deshace allí." });
       hechas++;
     }
   }
@@ -252,9 +248,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
     for (const x of (m.error ? [] : (m.data ?? [])) as Record<string, string | null>[]) {
       const fecha = x.fecha_entrega ?? x.fecha_despacho;
       // Manda un ENTREGADO, luego un DESINTEGRADO de los asesores y, entre lo demás, lo más reciente (`prioridadDespacho`).
-      // Un ENTREGADO sin pago anotado no tiene prioridad: no tapa a otra fila.
-      const sinPago = x.estado_grupo === "entregado" && "forma_pago" in x && !entregaConPago(x.forma_pago, x.monto_cobrado);
-      const clave = `${prioridadDespacho(sinPago ? null : x.estado_grupo, x.estado_asesores)}|${fecha ?? ""}|${x.actualizado_monday ?? ""}`;
+      const clave = `${prioridadDespacho(x.estado_grupo, x.estado_asesores)}|${fecha ?? ""}|${x.actualizado_monday ?? ""}`;
       const previa = monday.get(String(x.orden_id));
       if (previa && previa.clave >= clave) continue;
       // El tablero de devoluciones no tiene fecha: la de su última actualización en Monday (cuando los asesores decidieron).
@@ -268,7 +262,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
         fecha: dia,
         estado_asesores: x.estado_asesores,
         observaciones_asesores: x.observaciones_asesores,
-        forma_pago: "forma_pago" in x ? (x.forma_pago ?? null) : undefined,
+        forma_pago: x.forma_pago ?? null,
         monto_cobrado: x.monto_cobrado === null || x.monto_cobrado === undefined ? null : Number(x.monto_cobrado),
       });
     }
