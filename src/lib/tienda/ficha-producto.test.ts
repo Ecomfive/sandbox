@@ -21,6 +21,7 @@ test("el pedido de la ficha lleva el producto, las fuentes con su origen y las i
   assert.deepEqual(p.imagenes, ["https://cdn.shopify.com/a.jpg"]);
   assert.match(p.instrucciones, /NO la inventes/);
   assert.match(p.instrucciones, /hojilla o de hilo/);
+  assert.match(p.instrucciones, /SOLO las que tengan sentido para ESTE tipo de producto/);
 });
 
 test("sin texto de las tiendas, el pedido manda a leer las imágenes", () => {
