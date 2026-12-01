@@ -7,6 +7,7 @@
 
 import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
+import { entregaConPago } from "@/lib/monday/columnas";
 import { cambiarEtiquetasEnShopify, marcarEntregadoEnShopify } from "./escribir-shopify";
 import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico, etiquetasAlEntregar } from "./gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
@@ -36,12 +37,14 @@ async function registrosDeEntrega(supabase: Supabase, ids: string[]): Promise<Ma
     const t = ids.slice(i, i + 200);
     const [g, m, m2] = await Promise.all([
       supabase.from("tienda_guias").select("orden_id, guia").in("orden_id", t).eq("estado_grupo", "entregado"),
-      supabase.from("mon_despachos").select("orden_id").in("orden_id", t).eq("estado_grupo", "entregado"),
-      supabase.from("mon_despachos").select("otras_ordenes").overlaps("otras_ordenes", t).eq("estado_grupo", "entregado"),
+      supabase.from("mon_despachos").select("orden_id, forma_pago, monto_cobrado").in("orden_id", t).eq("estado_grupo", "entregado"),
+      supabase.from("mon_despachos").select("otras_ordenes, forma_pago, monto_cobrado").overlaps("otras_ordenes", t).eq("estado_grupo", "entregado"),
     ]);
     for (const x of g.data ?? []) fuente.set(x.orden_id as string, `Servientrega (guía ${x.guia})`);
-    for (const x of m.data ?? []) if (!fuente.has(x.orden_id as string)) fuente.set(x.orden_id as string, "Monday");
-    for (const x of m2.data ?? []) for (const id of (x.otras_ordenes as string[] | null) ?? []) if (t.includes(id) && !fuente.has(id)) fuente.set(id, "Monday");
+    // De Monday solo cuenta una entrega con su pago anotado (`entregaConPago`).
+    const pagadas = <T extends { forma_pago: string | null; monto_cobrado: number | null }>(l: T[] | null) => (l ?? []).filter((x) => entregaConPago(x.forma_pago, x.monto_cobrado));
+    for (const x of pagadas(m.data)) if (!fuente.has(x.orden_id as string)) fuente.set(x.orden_id as string, "Monday");
+    for (const x of pagadas(m2.data)) for (const id of (x.otras_ordenes as string[] | null) ?? []) if (t.includes(id) && !fuente.has(id)) fuente.set(id, "Monday");
   }
   return fuente;
 }

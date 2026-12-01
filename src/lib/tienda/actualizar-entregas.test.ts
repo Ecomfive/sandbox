@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cambioDeEntrega, type DatoGuia, type DatoMonday, type OrdenParaEntrega } from "./actualizar-entregas";
+import { cambioDeEntrega, entregaDeshecha, type EntregaPorRevisar, type DatoGuia, type DatoMonday, type OrdenParaEntrega } from "./actualizar-entregas";
 
 const orden = (o: Partial<OrdenParaEntrega> = {}): OrdenParaEntrega => ({ id: "o1", numero: "#1006", fase: "despachada", fecha: "2026-10-15", congelada: false, cod_esperado: 32.9, transportista: null, guia: null, ...o });
 const monday = (m: Partial<DatoMonday> = {}): DatoMonday => ({ estado_grupo: "entregado", estado: "ENTREGADO", courier: "Aníbal Pérez", causa_rechazo: null, fecha: "2026-10-16", ...m });
@@ -79,4 +79,29 @@ test("sin despachar en el sistema (13 nov 2026, «si en Monday dice algo, lo asi
   assert.equal(cambioDeEntrega(orden({ fase: "por_confirmar" }), monday({ estado_grupo: "en_ruta" }), null, nada), null, "en ruta no cambia nada");
   assert.equal(cambioDeEntrega(orden({ fase: "cancelada" }), monday(), null, nada), null, "lo cancelado no se toca");
   assert.equal(cambioDeEntrega(orden({ fase: "devuelta" }), monday(), null, nada), null, "lo devuelto no se toca (va a «A verificar»)");
+});
+
+test("un ENTREGADO de Monday sin forma de pago ni monto cobrado no entrega la orden (caso #147807)", () => {
+  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: null }), null, nada), null);
+  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: "PENDIENTE" }), null, nada), null);
+  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: "EFECTIVO" }), null, nada)?.fase, "entregada");
+  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: null, monto_cobrado: 32.9 }), null, nada)?.fase, "entregada");
+});
+
+test("la entrega que Monday quita se deshace, salvo que haya dinero, guía, otra fila entregada o ninguna fila", () => {
+  const o: EntregaPorRevisar = { fase: "entregada", fecha: "2026-11-20", congelada: false, etiquetas: "CIUDAD, no acreditado", faseAntes: "despachada", filas: [{ estado: "POSPUESTO", estado_grupo: "en_ruta", estado_asesores: "PENDIENTE" }], guiaEntregada: false, tieneRemesa: false };
+  const c = entregaDeshecha(o, nada)!;
+  assert.equal(c.fase, "despachada");
+  assert.equal(c.set.estado_entrega, "en_transito");
+  assert.equal(c.set.entregada_en, null);
+  assert.equal(c.set.cod_cobrado, null);
+  assert.match(c.detalle, /POSPUESTO · asesores: PENDIENTE/);
+  assert.equal(entregaDeshecha({ ...o, filas: [] }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, filas: [...o.filas, { estado: "ENTREGADO", estado_grupo: "entregado" }] }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, guiaEntregada: true }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, tieneRemesa: true }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, etiquetas: "acreditado" }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, faseAntes: null }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, congelada: true }, nada), null);
+  assert.equal(entregaDeshecha(o, new Set(["2026-11"])), null);
 });

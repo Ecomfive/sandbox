@@ -70,3 +70,9 @@ test("A verificar (13 nov 2026): en camino sin registro y cerrados que Monday o 
   assert.equal(razonAVerificar({ estado: "devuelto", entrega: { grupo: "devuelto", estado: "DEVOLUCION ENTREGADA", fuente: "siscore" } }), null);
   assert.equal(razonAVerificar({ estado: "confirmado", entrega: null }), null);
 });
+
+test("entregado en el sistema y todavía en ruta en Monday: hay que verificarlo", async () => {
+  const { razonAVerificar } = await import("./logistica");
+  assert.match(String(razonAVerificar({ estado: "entregado", entrega: { grupo: "en_ruta", estado: "POSPUESTO" } })), /Monday dice POSPUESTO/);
+  assert.equal(razonAVerificar({ estado: "entregado", entrega: { grupo: "en_ruta", estado: "EN REPARTO", fuente: "siscore" } }), null);
+});
