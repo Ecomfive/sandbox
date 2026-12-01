@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasCuantoHay } from "@/lib/cuanto-hay/datos";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { BUCKET_FOTOS_CUANTO_HAY, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, PROVEEDURIA, avisoFotos, avisoPregunta, avisoRespuesta, cuantosArchivos, decidirConteoDespacho, leerCantidad, leerTipo, limpiarNota, motivoConteoDespacho, rutasDeFotosValidas, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
+import { BUCKET_FOTOS_CUANTO_HAY, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, PROVEEDURIA, avisoFotos, avisoMensaje, avisoPregunta, avisoRespuesta, cuantosArchivos, detalleVariantes, leerCantidadesVariantes, limpiarMensaje, nombreVariante, decidirConteoDespacho, leerCantidad, leerTipo, limpiarNota, motivoConteoDespacho, rutasDeFotosValidas, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
 import { SIN_ACCESO_TIENDA } from "@/lib/finanzas/acceso-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { alcanceInventario, estaACargoDelInventario, revisarLimite } from "@/lib/permisos/inventario";
@@ -79,13 +79,29 @@ export async function preguntarCuantoHay(tiendaId: string, skuId: string, nota: 
   });
 }
 
-/** Yiletsi responde con la cantidad que contó despacho (también corrige una respuesta). El aviso le llega a quien preguntó. */
-export async function responderCuantoHay(id: string, cantidadCruda: string): Promise<Resultado> {
+/**
+ * Yiletsi responde con la cantidad que contó despacho (también corrige una respuesta). El aviso le llega a quien preguntó. Un producto con variantes
+ * (1 dic 2026, migración 0380) se responde variante por variante (`porVariante`): se guarda el detalle y el total, y cada variante deja su inventario.
+ */
+export async function responderCuantoHay(id: string, cantidadCruda: string, porVariante?: { skuId: string; cantidad: string | number }[]): Promise<Resultado> {
   return conPermiso(MODULO_DESPACHO, async (u) => {
     if (!ES_UUID(id)) return { error: "Pregunta no válida." };
-    const cantidad = leerCantidad(cantidadCruda);
-    if (cantidad === null) return { error: "Escribe la cantidad (un número entero, 0 si no hay)." };
     const supabase = createServiceClient();
+    // Por variante: las variantes son las hijas del producto en el catálogo.
+    let detalle: { sku_id: string; variante: string; cantidad: number }[] | null = null;
+    let cantidad: number | null;
+    if (porVariante) {
+      const { data: preg } = await supabase.from("tienda_cuanto_hay").select("sku_id").eq("id", id).maybeSingle();
+      const padre = (preg?.sku_id as string | null) ?? null;
+      const { data: hijas } = padre ? await supabase.from("skus_maestros").select("id, nombre, opciones").eq("padre_id", padre) : { data: [] };
+      const validas = ((hijas ?? []) as { id: string; nombre: string; opciones: unknown }[]).map((h) => ({ skuId: h.id, variante: nombreVariante(h.opciones, h.nombre) }));
+      if (!validas.length) return { error: "Este producto ya no tiene variantes: recarga la página y responde el total." };
+      const r = leerCantidadesVariantes(porVariante, validas);
+      if ("error" in r) return { error: r.error };
+      detalle = r.lista;
+      cantidad = r.total;
+    } else cantidad = leerCantidad(cantidadCruda);
+    if (cantidad === null) return { error: "Escribe la cantidad (un número entero, 0 si no hay)." };
     let { data: p, error: e0 } = await supabase.from("tienda_cuanto_hay").select("id, tienda_id, sku_id, producto, pedido_por, pedido_por_nombre, tipo").eq("id", id).maybeSingle();
     if (e0) ({ data: p, error: e0 } = await supabase.from("tienda_cuanto_hay").select("id, tienda_id, sku_id, producto, pedido_por, pedido_por_nombre").eq("id", id).maybeSingle());
     // Las de Proveeduría no tienen tienda (migración 0336).
@@ -100,18 +116,27 @@ export async function responderCuantoHay(id: string, cantidadCruda: string): Pro
     }
     const { error } = await supabase
       .from("tienda_cuanto_hay")
-      .update({ cantidad, respondido_por: u.id, respondido_por_nombre: nombreDe(u), respondido_en: new Date().toISOString() })
+      .update({ cantidad, ...(detalle ? { cantidades: detalle } : {}), respondido_por: u.id, respondido_por_nombre: nombreDe(u), respondido_en: new Date().toISOString() })
       .eq("id", id);
-    if (error) return { error: "No se pudo guardar la respuesta." };
+    if (error) return { error: detalle && /cantidades/.test(error.message) ? "Falta correr en Supabase la migración 0380 (variantes en Mercancía existente)." : "No se pudo guardar la respuesta." };
     if (p.pedido_por !== u.id) {
       const { data: t } = p.tienda_id ? await supabase.from("tiendas").select("nombre").eq("id", p.tienda_id).maybeSingle() : { data: { nombre: PROVEEDURIA.nombre } };
-      const aviso = avisoRespuesta({ producto: p.producto as string, tienda: (t?.nombre as string | undefined) ?? "tu tienda" }, cantidad, nombreDe(u));
+      const base = avisoRespuesta({ producto: p.producto as string, tienda: (t?.nombre as string | undefined) ?? "tu tienda" }, cantidad, nombreDe(u));
+      const aviso = detalle ? { titulo: base.titulo, texto: `${base.texto} Por variante: ${detalleVariantes(detalle)}.`.slice(0, 600) } : base;
       await supabase
         .from("notificaciones_usuario")
         .insert({ usuario_id: p.pedido_por, tipo: "tarea", titulo: aviso.titulo, texto: aviso.texto, href: "/inventario-pedidos-despacho/cuanto-hay", autor_id: u.id, autor_nombre: nombreDe(u) });
     }
     // Al responder, el inventario de la bodega Despacho queda en lo contado (19 nov 2026, pedido de Hernán: no hacerlo doble). Si no se puede, la respuesta ya quedó guardada y se dice por qué.
-    const inventario = await ajustarInventarioDeDespacho(supabase, { skuId: (p.sku_id as string | null) ?? null, cantidad, u, pidio: (p.pedido_por_nombre as string | null) ?? null });
+    // Con variantes, cada una queda en lo suyo (el producto padre no guarda stock propio).
+    let inventario: EstadoInventario;
+    if (detalle) {
+      const partes = await Promise.all(detalle.map((d) => ajustarInventarioDeDespacho(supabase, { skuId: d.sku_id, cantidad: d.cantidad, u, pidio: (p.pedido_por_nombre as string | null) ?? null })));
+      const malas = partes.map((x, i) => ({ x, v: detalle![i].variante })).filter((y) => !y.x.ok);
+      inventario = malas.length
+        ? { ok: false, texto: `La respuesta quedó guardada, pero el inventario no se actualizó en ${malas.length === 1 ? `la variante ${malas[0].v}` : `${malas.length} variantes (${malas.slice(0, 4).map((m) => m.v).join(", ")}${malas.length > 4 ? "…" : ""})`}: ${malas[0].x.texto.replace(/^La respuesta quedó guardada, pero el inventario no se actualizó:?\s*/, "")}` }
+        : { ok: true, texto: `El inventario de Despacho quedó en lo contado de cada variante (${detalleVariantes(detalle)}).` };
+    } else inventario = await ajustarInventarioDeDespacho(supabase, { skuId: (p.sku_id as string | null) ?? null, cantidad, u, pidio: (p.pedido_por_nombre as string | null) ?? null });
     for (const r of RUTAS) revalidatePath(r);
     revalidatePath("/inventario");
     return { ok: true as const, inventario };
@@ -317,4 +342,57 @@ export async function quitarFotoCuantoHay(fotoId: string): Promise<Resultado> {
     for (const ruta of RUTAS) revalidatePath(ruta);
     return { ok: true as const };
   });
+}
+
+/**
+ * Observaciones de una solicitud (1 dic 2026, pedido de Yiletsi, migración 0380): un canal entre despacho y quien la pidió («solo hay talla M», «el empaque
+ * está golpeado», «¿te sirve el de otro color?»). Escribe despacho (quien responde Mercancía existente) o quien hizo la solicitud; a la otra parte le llega
+ * el aviso en «Para ti». Con tiendas limitadas, despacho solo escribe en las de sus tiendas.
+ */
+export async function escribirObservacionCuantoHay(id: string, textoCrudo: string): Promise<{ ok: true } | { error: string }> {
+  let u: UsuarioActual;
+  try {
+    u = await requireModuloEscritura(MODULO_TIENDA).catch(() => requireModuloEscritura(MODULO_DESPACHO));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No tienes permiso." };
+  }
+  if (!ES_UUID(id)) return { error: "Solicitud no válida." };
+  const texto = limpiarMensaje(textoCrudo);
+  if (!texto) return { error: "Escribe la observación." };
+  const supabase = createServiceClient();
+  const { data: p } = await supabase.from("tienda_cuanto_hay").select("id, tienda_id, producto, pedido_por").eq("id", id).maybeSingle();
+  if (!p) return { error: "Esa solicitud ya no existe." };
+  const esQuienPidio = p.pedido_por === u.id;
+  const esDespacho = u.modulos.includes(MODULO_DESPACHO) && !u.modulosSoloLectura.includes(MODULO_DESPACHO);
+  if (!esQuienPidio && !esDespacho) return { error: "Solo despacho o quien hizo la solicitud pueden escribir aquí." };
+  if (!esQuienPidio) {
+    const permitidas = await cargarTiendasPermitidas();
+    if (permitidas) {
+      const suyas = tiendasDePersona(await cargarTiendasCuantoHay(supabase), permitidas, (t) => t.unidadId);
+      if (!suyas.some((t) => t.id === p.tienda_id)) return { error: SIN_ACCESO_TIENDA };
+    }
+  }
+  // Quien pidió y además es de despacho (un administrador) escribe como quien pidió.
+  const deDespacho = !esQuienPidio;
+  const { error } = await supabase.from("tienda_cuanto_hay_mensajes").insert({ pregunta_id: id, autor_id: u.id, autor_nombre: nombreDe(u), de_despacho: deDespacho, texto });
+  if (error) return { error: /tienda_cuanto_hay_mensajes|schema cache/.test(error.message) ? "Falta correr en Supabase la migración 0380 (observaciones en Mercancía existente)." : "No se pudo guardar la observación." };
+  const aviso = avisoMensaje({ producto: p.producto as string }, texto, nombreDe(u), deDespacho);
+  const destinos = deDespacho
+    ? [p.pedido_por as string]
+    : (((await supabase.from("permisos_persona").select("perfil_id").eq("modulo", MODULO_DESPACHO).eq("nivel", "edicion")).data ?? []) as { perfil_id: string }[]).map((r) => r.perfil_id);
+  const para = [...new Set(destinos)].filter((x) => x && x !== u.id);
+  if (para.length)
+    await supabase.from("notificaciones_usuario").insert(
+      para.map((usuario_id) => ({
+        usuario_id,
+        tipo: "tarea",
+        titulo: aviso.titulo,
+        texto: aviso.texto,
+        href: deDespacho ? "/inventario-pedidos-despacho/cuanto-hay" : "/inventario-despacho",
+        autor_id: u.id,
+        autor_nombre: nombreDe(u),
+      })),
+    );
+  for (const r of RUTAS) revalidatePath(r);
+  return { ok: true as const };
 }

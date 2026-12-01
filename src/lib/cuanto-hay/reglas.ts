@@ -69,6 +69,10 @@ export interface PreguntaCuantoHay {
   pais: string | null;
   /** Las fotos que subió despacho (solo en las de fotos). */
   fotos: FotoCuantoHay[];
+  /** Las variantes del producto (tallas, colores) con lo contado de cada una; vacío si no tiene (1 dic 2026, migración 0380). */
+  variantes: VarianteCuantoHay[];
+  /** Las observaciones entre despacho y quien pidió, de la más vieja a la más nueva. */
+  mensajes: MensajeCuantoHay[];
 }
 
 /** La nota, limpia: sin espacios de más y hasta 300 caracteres; vacía = null. */
@@ -178,4 +182,77 @@ export function decidirConteoDespacho(p: { actual: number; cantidad: number; tip
 /** El motivo del ajuste en el historial del producto: «Conteo de despacho (¿Cuánto hay?) de Yiletsi, pedido por Nicol: 120 → 98». */
 export function motivoConteoDespacho(p: { quien: string; pidio: string | null; antes: number; despues: number }): string {
   return `Conteo de despacho (¿Cuánto hay?) de ${p.quien}${p.pidio ? `, pedido por ${p.pidio}` : ""}: ${p.antes.toLocaleString("es-PA")} → ${p.despues.toLocaleString("es-PA")}`.slice(0, 500);
+}
+
+// ── Variantes y observaciones (1 dic 2026, pedido de Yiletsi, migración 0380) ──
+
+/** Una variante del producto (talla, color) con lo que contó despacho (null = sin responder). */
+export interface VarianteCuantoHay {
+  skuId: string;
+  /** Corta: «2XL / Beige». */
+  variante: string;
+  cantidad: number | null;
+}
+
+/** Una observación de la solicitud: de despacho o de quien la pidió. */
+export interface MensajeCuantoHay {
+  id: string;
+  autor: string | null;
+  deDespacho: boolean;
+  texto: string;
+  creadoEn: string;
+}
+
+export const MAX_MENSAJE = 1000;
+
+/** El nombre corto de una variante: sus opciones («2XL / Beige») o, sin ellas, lo que sigue a « · » en el nombre («Faja Body Kim · M» → «M»). */
+export function nombreVariante(opciones: unknown, nombre: string): string {
+  if (opciones && typeof opciones === "object" && !Array.isArray(opciones)) {
+    const valores = Object.values(opciones as Record<string, unknown>)
+      .map((v) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : ""))
+      .filter(Boolean);
+    if (valores.length) return valores.join(" / ");
+  }
+  const i = nombre.lastIndexOf(" · ");
+  return (i >= 0 ? nombre.slice(i + 3) : nombre).trim() || nombre;
+}
+
+/**
+ * Las cantidades por variante que manda despacho: una por cada variante del producto (las de `validas`), cada una un entero de 0 a 1.000.000.
+ * Faltar una, repetir o mandar una que no es del producto es error. Devuelve la lista y el total.
+ */
+export function leerCantidadesVariantes(v: unknown, validas: { skuId: string; variante: string }[]): { lista: { sku_id: string; variante: string; cantidad: number }[]; total: number } | { error: string } {
+  if (!Array.isArray(v)) return { error: "Escribe la cantidad de cada variante." };
+  const por = new Map<string, number>();
+  for (const x of v) {
+    const id = x && typeof x === "object" ? (x as { skuId?: unknown }).skuId : null;
+    if (typeof id !== "string" || !validas.some((w) => w.skuId === id) || por.has(id)) return { error: "Una de las variantes no es de este producto: recarga la página." };
+    const n = leerCantidad((x as { cantidad?: unknown }).cantidad);
+    if (n === null) return { error: "Escribe la cantidad de cada variante (un número entero, 0 si no hay)." };
+    por.set(id, n);
+  }
+  const faltan = validas.filter((w) => !por.has(w.skuId));
+  if (faltan.length) return { error: `Falta la cantidad de ${faltan.slice(0, 3).map((f) => f.variante).join(", ")}${faltan.length > 3 ? "…" : ""} (0 si no hay).` };
+  const lista = validas.map((w) => ({ sku_id: w.skuId, variante: w.variante, cantidad: por.get(w.skuId)! }));
+  return { lista, total: lista.reduce((s, x) => s + x.cantidad, 0) };
+}
+
+/** «M 4 · L 2 · XL 0»: el detalle por variante para el aviso y la lista. */
+export function detalleVariantes(lista: { variante: string; cantidad: number | null }[]): string {
+  return lista.map((x) => `${x.variante} ${x.cantidad === null ? "—" : x.cantidad.toLocaleString("es-PA")}`).join(" · ");
+}
+
+/** La observación, limpia: sin espacios de más al principio y al final, hasta 1000 caracteres; vacía = null. */
+export function limpiarMensaje(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_MENSAJE);
+  return t || null;
+}
+
+/** El aviso «Para ti» de una observación: «Observación de Yiletsi · Body Viral» o «Nicol responde · Body Viral». */
+export function avisoMensaje(p: { producto: string }, texto: string, quien: string, deDespacho: boolean): { titulo: string; texto: string } {
+  return {
+    titulo: `${deDespacho ? `Observación de ${quien}` : `${quien} responde`} · ${p.producto}`.slice(0, 300),
+    texto: texto.slice(0, 600),
+  };
 }

@@ -3,7 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
-import { BUCKET_FOTOS_CUANTO_HAY, leerTipo, PROVEEDURIA, type FotoCuantoHay, type PreguntaCuantoHay } from "./reglas";
+import { BUCKET_FOTOS_CUANTO_HAY, leerTipo, nombreVariante, PROVEEDURIA, type FotoCuantoHay, type MensajeCuantoHay, type PreguntaCuantoHay, type VarianteCuantoHay } from "./reglas";
 
 export interface TiendaCuantoHay {
   id: string;
@@ -25,6 +25,8 @@ export async function cargarTiendasCuantoHay(supabase: SupabaseClient): Promise<
 const COLUMNAS = "id, tienda_id, producto, nota, pedido_por, pedido_por_nombre, creado_en, cantidad, respondido_por_nombre, respondido_en";
 /** Con la migración 0342, además qué se pidió y de qué país. */
 const COLUMNAS_CON_TIPO = `${COLUMNAS}, tipo, pais_id`;
+/** Con la migración 0380 (1 dic 2026), además el producto y lo contado por variante. */
+const COLUMNAS_CON_VARIANTES = `${COLUMNAS_CON_TIPO}, sku_id, cantidades`;
 
 type Fila = {
   id: string;
@@ -39,9 +41,18 @@ type Fila = {
   respondido_en: string | null;
   tipo?: string | null;
   pais_id?: string | null;
+  sku_id?: string | null;
+  cantidades?: { sku_id?: string; variante?: string; cantidad?: number }[] | null;
 };
 
-const aPregunta = (f: Fila, tiendas: TiendaCuantoHay[], paises: Map<string, string>, fotos: Map<string, FotoCuantoHay[]>): PreguntaCuantoHay => ({
+const aPregunta = (
+  f: Fila,
+  tiendas: TiendaCuantoHay[],
+  paises: Map<string, string>,
+  fotos: Map<string, FotoCuantoHay[]>,
+  variantes: Map<string, VarianteCuantoHay[]>,
+  mensajes: Map<string, MensajeCuantoHay[]>,
+): PreguntaCuantoHay => ({
   id: f.id,
   tiendaId: f.tienda_id ?? PROVEEDURIA.id,
   tienda: f.tienda_id ? (tiendas.find((t) => t.id === f.tienda_id)?.nombre ?? "Tienda") : PROVEEDURIA.nombre,
@@ -56,13 +67,21 @@ const aPregunta = (f: Fila, tiendas: TiendaCuantoHay[], paises: Map<string, stri
   tipo: leerTipo(f.tipo),
   pais: f.pais_id ? (paises.get(f.pais_id) ?? null) : null,
   fotos: fotos.get(f.id) ?? [],
+  // Las variantes del producto con lo contado de cada una (lo guardado manda: así se ve lo respondido aunque después cambien las variantes).
+  variantes: f.cantidades?.length
+    ? f.cantidades.map((c) => ({ skuId: String(c.sku_id ?? ""), variante: String(c.variante ?? ""), cantidad: typeof c.cantidad === "number" ? c.cantidad : null }))
+    : leerTipo(f.tipo) === "cantidad" && f.sku_id
+      ? (variantes.get(f.sku_id) ?? [])
+      : [],
+  mensajes: mensajes.get(f.id) ?? [],
 });
 
 type Consulta = (columnas: string) => PromiseLike<{ data: unknown[] | null; error: unknown }>;
 
 /** Lee las filas con las columnas de la 0342 y, si todavía no está, con las de antes. `error` solo si no se pudo ni así. */
 async function leerFilas(consulta: Consulta): Promise<{ filas: Fila[]; error: boolean }> {
-  let r = await consulta(COLUMNAS_CON_TIPO);
+  let r = await consulta(COLUMNAS_CON_VARIANTES);
+  if (r.error) r = await consulta(COLUMNAS_CON_TIPO);
   if (r.error) r = await consulta(COLUMNAS);
   return { filas: (r.data ?? []) as Fila[], error: !!r.error };
 }
@@ -95,7 +114,20 @@ async function armar(supabase: SupabaseClient, filas: Fila[], tiendas: TiendaCua
       }
     }
   }
-  return filas.map((f) => aPregunta(f, tiendas, paises, fotos));
+  // Las variantes de los productos por los que se pregunta cuánto hay (sus hijas en el catálogo) y las observaciones (sin la 0380, ninguna).
+  const variantes = new Map<string, VarianteCuantoHay[]>();
+  const skus = [...new Set(filas.filter((f) => leerTipo(f.tipo) === "cantidad" && f.sku_id && !f.cantidades?.length).map((f) => f.sku_id as string))];
+  const mensajes = new Map<string, MensajeCuantoHay[]>();
+  const todas = filas.map((f) => f.id);
+  const [hijas, notas] = await Promise.all([
+    skus.length ? supabase.from("skus_maestros").select("id, nombre, opciones, padre_id, codigo").in("padre_id", skus).order("codigo") : Promise.resolve({ data: [] as unknown[] }),
+    todas.length ? supabase.from("tienda_cuanto_hay_mensajes").select("id, pregunta_id, autor_nombre, de_despacho, texto, creado_en").in("pregunta_id", todas).order("creado_en") : Promise.resolve({ data: [] as unknown[] }),
+  ]);
+  for (const h of (hijas.data ?? []) as { id: string; nombre: string; opciones: unknown; padre_id: string }[])
+    variantes.set(h.padre_id, [...(variantes.get(h.padre_id) ?? []), { skuId: h.id, variante: nombreVariante(h.opciones, h.nombre), cantidad: null }]);
+  for (const m of (notas.data ?? []) as { id: string; pregunta_id: string; autor_nombre: string | null; de_despacho: boolean; texto: string; creado_en: string }[])
+    mensajes.set(m.pregunta_id, [...(mensajes.get(m.pregunta_id) ?? []), { id: m.id, autor: m.autor_nombre, deDespacho: m.de_despacho, texto: m.texto, creadoEn: m.creado_en }]);
+  return filas.map((f) => aPregunta(f, tiendas, paises, fotos, variantes, mensajes));
 }
 
 /** Si falta la migración 0302, `faltaMigracion`. */

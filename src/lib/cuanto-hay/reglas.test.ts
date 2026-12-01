@@ -131,3 +131,22 @@ test("videos en «Cuánto hay» (30 nov 2026): fotos hasta 15 MB, videos hasta 5
   assert.equal(avisoArchivos({ producto: "Ajo", tienda: "Kenku" }, 0, "Yiletsi", 1).titulo, "Video real · Ajo (1)");
   assert.equal(avisoArchivos({ producto: "Ajo", tienda: "Kenku" }, 2, "Yiletsi").titulo, "Fotos reales · Ajo (2)");
 });
+
+import { detalleVariantes, leerCantidadesVariantes, limpiarMensaje, nombreVariante } from "./reglas";
+
+test("variantes (1 dic 2026): nombre corto, cantidades por variante y detalle", () => {
+  assert.equal(nombreVariante({ Color: "Beige", Talla: "2XL" }, "Faja Body Kim · 2XL / Beige"), "Beige / 2XL");
+  assert.equal(nombreVariante(null, "Faja Body Kim · M"), "M");
+  assert.equal(nombreVariante({}, "Sin punto"), "Sin punto");
+  const validas = [{ skuId: "m", variante: "M" }, { skuId: "l", variante: "L" }];
+  assert.deepEqual(leerCantidadesVariantes([{ skuId: "l", cantidad: "2" }, { skuId: "m", cantidad: 4 }], validas), {
+    lista: [{ sku_id: "m", variante: "M", cantidad: 4 }, { sku_id: "l", variante: "L", cantidad: 2 }],
+    total: 6,
+  });
+  assert.ok("error" in leerCantidadesVariantes([{ skuId: "m", cantidad: 4 }], validas));
+  assert.ok("error" in leerCantidadesVariantes([{ skuId: "m", cantidad: 4 }, { skuId: "x", cantidad: 1 }], validas));
+  assert.ok("error" in leerCantidadesVariantes([{ skuId: "m", cantidad: -1 }, { skuId: "l", cantidad: 1 }], validas));
+  assert.equal(detalleVariantes([{ variante: "M", cantidad: 4 }, { variante: "L", cantidad: null }]), "M 4 · L —");
+  assert.equal(limpiarMensaje("  solo hay   talla M  "), "solo hay talla M");
+  assert.equal(limpiarMensaje("   "), null);
+});
