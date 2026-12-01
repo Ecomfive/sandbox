@@ -206,13 +206,15 @@ export function ConfirmacionTienda({
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         {/* La meta de confirmación (85 %, la de Mi Reto Digital): compacta y en un solo tono. */}
         <section aria-label="Meta de confirmación" className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <span>
-              <b className="text-lg tabular-nums text-primario">{pct(r.tasa)}</b> de {META_CONFIRMACION} % · {num(totalPeriodo)} pedidos
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="m-0 text-sm font-semibold text-foreground">Meta de confirmación</h2>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {num(totalPeriodo)} pedidos · Pendiente {pct(r.pendiente)} · Cancelado {pct(r.cancelacion)}
             </span>
-            <span className="text-xs text-muted-foreground">
-              Pendiente {pct(r.pendiente)} · Cancelado {pct(r.cancelacion)} · {periodo}
-            </span>
+          </div>
+          <div className="flex items-baseline gap-1.5">
+            <b className="text-xl tabular-nums text-primario">{pct(r.tasa)}</b>
+            <span className="text-sm text-muted-foreground">de {META_CONFIRMACION} %</span>
           </div>
           <div className="relative h-2 overflow-hidden rounded-full bg-primario-suave" role="img" aria-label={`Confirmado ${pct(r.tasa)} de una meta de ${META_CONFIRMACION} %`}>
             <div className="h-full rounded-full bg-primario" style={{ width: `${barra}%` }} />
