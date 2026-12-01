@@ -89,3 +89,39 @@ test("cambiarDireccionEnShopify reintenta sin provinceCode si Shopify rechaza es
   assert.equal(envios[1].address1, "Jardines de la Riviera, casa 172");
   assert.equal(envios[1].address2, "David");
 });
+
+test("cambiarDireccionEnShopify usa REST si GraphQL rechaza el país o región", async (t) => {
+  const original = globalThis.fetch;
+  let putBody: Record<string, unknown> | null = null;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+    const u = String(url);
+    if (u.includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders", expires_in: 3600 });
+    if (u.endsWith("/orders/2148.json") && init?.method === "PUT") {
+      putBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return responder({ order: { id: 2148 } });
+    }
+    const { query } = JSON.parse(String(init?.body)) as { query: string };
+    if (query.includes("orders(first")) return responder({ data: { orders: { nodes: [{ id: "gid://shopify/Order/2148", name: "#2148", tags: [] }] } } });
+    if (query.includes("shippingAddress {")) {
+      return responder({
+        data: {
+          order: {
+            cancelledAt: null,
+            shippingAddress: { firstName: "Dori", lastName: "Peres", company: null, city: "Bágala", provinceCode: null, zip: null, phone: "+50763546752", countryCodeV2: null },
+          },
+        },
+      });
+    }
+    return responder({ data: { orderUpdate: { userErrors: [{ field: ["shippingAddress"], message: "Country/region not supported" }] } } });
+  }) as typeof fetch;
+
+  const app = { tienda: "Prueba", dominio: "prueba-rest.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  await cambiarDireccionEnShopify(app, "#2148", { direccion: "Calle El Bosque 94", corregimiento: "Bágala" });
+  assert.deepEqual(putBody, {
+    order: { id: 2148, shipping_address: { address1: "Calle El Bosque 94", address2: "Bágala" } },
+  });
+});
