@@ -7,6 +7,7 @@ import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { formatearMoneda } from "@/lib/formato";
 import { AlertaIcon, CalendarioIcon, CerrarIcon, CheckIcon, ChatIcon, ShopifyLogo, WhatsAppLogo } from "@/lib/nav-icons";
 import { ETAPAS_CONFIRMACION, META_CONFIRMACION, etapaConfirmacion, tiempoEsperando, type EtapaConfirmacion, type ResumenConfirmacion } from "@/lib/tienda/confirmacion";
+import type { FilaEquipoConfirmacion, RitmoConfirmacion } from "@/lib/tienda/confirmacion-equipo";
 import type { PedidoFila } from "@/lib/tienda/datos";
 import type { CuentaOrigen } from "@/lib/tienda/origen-pedido";
 import { diasHasta } from "@/lib/tienda/programado";
@@ -14,6 +15,7 @@ import { columnaProgramado } from "../columnas-extra";
 import { FichaPedido } from "../ficha-pedido";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 import { pedidosDeEtapa, type ConsultaConfirmacion } from "./actions";
+import { DesglosePorTienda, RitmoConfirmacionTarjeta, TablaEquipoConfirmacion } from "./equipo-ritmo";
 
 const ETAPA = new Map(ETAPAS_CONFIRMACION.map((e) => [e.id, e]));
 const TONO: Record<EtapaConfirmacion, "aviso" | "neutro" | "exito" | "peligro"> = { por_confirmar: "aviso", esperando: "neutro", confirmado: "exito", cancelado: "peligro" };
@@ -65,6 +67,8 @@ export function ConfirmacionTienda({
   periodo,
   codigoPais,
   tiendas,
+  equipoInicial,
+  ritmo,
   ahora,
   hoy,
 }: {
@@ -85,6 +89,8 @@ export function ConfirmacionTienda({
   periodo: string;
   codigoPais: string;
   tiendas: Record<string, string>;
+  equipoInicial: FilaEquipoConfirmacion[];
+  ritmo: RitmoConfirmacion;
   ahora: number;
   /** Hoy en Panamá (AAAA-MM-DD). */
   hoy: string;
@@ -195,30 +201,32 @@ export function ConfirmacionTienda({
         <Indicador titulo="Cancelados" icono={CerrarIcon} color="rojo" valor={num(r.porEtapa.cancelado)} detalle={`${pct(r.cancelacion)} · ${periodo}`} alPulsar={() => alternar("cancelado")} activo={vista === "cancelado"} />
       </TableroIndicadores>
 
-      {/* La meta de confirmación (85 %, la de Mi Reto Digital): compacta y en un solo tono. */}
-      <section aria-label="Meta de confirmación" className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-          <span>
-            <b className="text-base tabular-nums text-primario">{pct(r.tasa)}</b> confirmado de {num(totalPeriodo)} pedidos · meta {META_CONFIRMACION} %
-          </span>
+      <DesglosePorTienda porTienda={porTienda} />
+
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        {/* La meta de confirmación (85 %, la de Mi Reto Digital): compacta y en un solo tono. */}
+        <section aria-label="Meta de confirmación" className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span>
+              <b className="text-lg tabular-nums text-primario">{pct(r.tasa)}</b> de {META_CONFIRMACION} % · {num(totalPeriodo)} pedidos
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Pendiente {pct(r.pendiente)} · Cancelado {pct(r.cancelacion)} · {periodo}
+            </span>
+          </div>
+          <div className="relative h-2 overflow-hidden rounded-full bg-primario-suave" role="img" aria-label={`Confirmado ${pct(r.tasa)} de una meta de ${META_CONFIRMACION} %`}>
+            <div className="h-full rounded-full bg-primario" style={{ width: `${barra}%` }} />
+            <div aria-hidden="true" className="absolute top-0 h-full w-0.5 bg-foreground/60" style={{ left: `${META_CONFIRMACION}%` }} />
+          </div>
           <span className="text-xs text-muted-foreground">
-            Pendiente {pct(r.pendiente)} · Cancelado {pct(r.cancelacion)} · {periodo}
+            {periodo} · {porTienda.length > 1 ? `${porTienda.length} tiendas` : Object.values(tiendas)[0] ?? "Todas"}
           </span>
-        </div>
-        <div className="relative h-2 overflow-hidden rounded-full bg-primario-suave" role="img" aria-label={`Confirmado ${pct(r.tasa)} de una meta de ${META_CONFIRMACION} %`}>
-          <div className="h-full rounded-full bg-primario" style={{ width: `${barra}%` }} />
-          <div aria-hidden="true" className="absolute top-0 h-full w-0.5 bg-foreground/60" style={{ left: `${META_CONFIRMACION}%` }} />
-        </div>
-        {porTienda.length > 1 && (
-          <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-muted-foreground">
-            {porTienda.map((t) => (
-              <li key={t.id}>
-                <b className="text-foreground">{t.nombre}</b> · {num(t.pedidos)} pedidos · confirmado {pct(t.tasa)} · cancelado {pct(t.cancelacion)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        </section>
+
+        <RitmoConfirmacionTarjeta ritmo={ritmo} />
+      </div>
+
+      <TablaEquipoConfirmacion equipoInicial={equipoInicial} consulta={consulta} hoy={hoy} />
 
       <ConfirmadosPorOrigen origen={origen} porTienda={porTienda} periodo={periodo} />
 

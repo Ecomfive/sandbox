@@ -7,6 +7,8 @@ import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
 import { etapaConfirmacion, resumirConfirmacion } from "@/lib/tienda/confirmacion";
+import { cargarEquipoConfirmacion } from "@/lib/tienda/confirmacion-datos";
+import { calcularRitmoConfirmacion } from "@/lib/tienda/confirmacion-equipo";
 import { contarOrigen } from "@/lib/tienda/origen-pedido";
 import { periodoElegido, type PedidoFila } from "@/lib/tienda/datos";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
@@ -62,6 +64,22 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
   const programados = pedidos
     .filter((p) => (p.estado === "nuevo" || p.estado === "confirmado") && p.programado)
     .sort((a, b) => a.programado!.fecha.localeCompare(b.programado!.fecha));
+  const ahora = ahoraMismo();
+  const hoy = diaPanama(new Date(ahora).toISOString());
+  const equipoHoy = await cargarEquipoConfirmacion({
+    supabase,
+    miradas,
+    unidadDe: fuente.unidadDe,
+    desde: hoy,
+    hasta: hoy,
+    ahora,
+    programadosIds: new Set(programados.map((p) => p.id)),
+  });
+  const ritmo = calcularRitmoConfirmacion({
+    pendientes: sinConfirmar.length,
+    confirmadosHoy: equipoHoy.reduce((s, f) => s + f.confirmados, 0),
+    minutosActivosHoy: equipoHoy.reduce((s, f) => s + f.minutosActivos, 0),
+  });
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Confirmación" oculto>
@@ -94,8 +112,10 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
             periodo={periodo.etiqueta.toLowerCase()}
             codigoPais={pais.codigo}
             tiendas={Object.fromEntries(tiendas.map((t) => [t.id, t.nombre]))}
-            ahora={ahoraMismo()}
-            hoy={diaPanama(new Date(ahoraMismo()).toISOString())}
+            equipoInicial={equipoHoy}
+            ritmo={ritmo}
+            ahora={ahora}
+            hoy={hoy}
           />
         </>
       )}
