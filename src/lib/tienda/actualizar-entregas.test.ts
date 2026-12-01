@@ -100,6 +100,7 @@ test("la entrega que Monday quita se deshace, salvo que haya dinero, guía, otra
   assert.equal(entregaDeshecha({ ...o, guiaEntregada: true }, nada), null);
   assert.equal(entregaDeshecha({ ...o, tieneRemesa: true }, nada), null);
   assert.equal(entregaDeshecha({ ...o, etiquetas: "acreditado" }, nada), null);
+  assert.equal(entregaDeshecha({ ...o, etiquetas: "acreditado", acreditadoAntes: true }, nada)?.fase, "despachada", "pagado por adelantado: el pago no prueba la entrega");
   assert.equal(entregaDeshecha({ ...o, faseAntes: null }, nada), null);
   assert.equal(entregaDeshecha({ ...o, congelada: true }, nada), null);
   assert.equal(entregaDeshecha(o, new Set(["2026-11"])), null);

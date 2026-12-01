@@ -4,8 +4,7 @@ import { sincronizarMonday } from "@/lib/monday/sincronizar";
 import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
-import { avisarEntregadosPagados } from "@/lib/tienda/entregado-whatsapp";
-import { marcarEntregadosEnShopify, marcarPagadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
+import { marcarEntregadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
 import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 
@@ -21,8 +20,8 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *  1. pasa a «entregado» o «devuelto» los pedidos que Servientrega o Monday ya registraron (lo mismo que al terminar cada lectura);
  *  2. carga en Shopify las guías que faltan en cada tienda con «Escribir en Shopify» (las de los pedidos en camino, con aviso al cliente; las ya
  *     entregadas, sin aviso), sin el minuto de tope que tiene la lectura;
- *  3. marca «Entregado» en Shopify los pedidos que Servientrega o Monday dan por entregados, y lo quita en los que el sistema deshizo;
- *  4. pasa a «Pagado» los entregados que traen la prueba del pago y, con el pago registrado, le manda al cliente «Entregado a destino».
+ *  3. marca «Entregado» en Shopify los pedidos **con el pago confirmado** que Servientrega o Monday dan por entregados, y lo quita en los que el sistema
+ *     deshizo. Sin el pago confirmado, la entrega y el pago previo quedan solo en el sistema (1 dic 2026).
  */
 export async function GET(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -39,7 +38,7 @@ export async function GET(request: Request) {
     const esperas = await reintentarEsperas(supabase, Date.now() + 40_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     const { data: tiendas } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("estado", "conectada").eq("escribe_shopify", true).order("nombre");
     const guias: Record<string, ResultadoGuiasSolas | { error: string }> = {};
-    // Las guías se llevan hasta 3/4 del tiempo que queda, repartido entre las tiendas; el resto es para «Entregado», el pago y su mensaje.
+    // Las guías se llevan hasta 3/4 del tiempo que queda, repartido entre las tiendas; el resto es para «Entregado».
     const lista = tiendas ?? [];
     for (let i = 0; i < lista.length; i++) {
       const parte = Math.max(20_000, ((fin - Date.now()) * 0.75) / (lista.length - i));
@@ -49,10 +48,8 @@ export async function GET(request: Request) {
     // Cada paso deja tiempo a los siguientes: lo que no alcance va en la próxima pasada.
     const queda = Math.max(0, fin - Date.now());
     const deshechos = await quitarEntregadosDeshechos(supabase, Date.now() + queda * 0.2).catch(falla);
-    const entregados = await marcarEntregadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.5).catch(falla);
-    const pagados = await marcarPagadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.6).catch(falla);
-    const mensajes = await avisarEntregadosPagados(supabase, fin).catch(falla);
-    const resumen = { monday, entregas, esperas, guias, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
+    const resumen = { monday, entregas, esperas, guias, deshechos, entregados, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {

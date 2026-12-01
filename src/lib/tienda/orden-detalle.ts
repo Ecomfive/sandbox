@@ -2,6 +2,8 @@
 // (12 nov 2026). Solo lectura. Solo órdenes de tiendas del país que se pide (si no, null).
 
 import { programadoDeOrden } from "./programados-datos";
+import { pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
+import { filasMondayDe } from "./entregas-monday";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { postventaDeOrdenes, type CasoPedido } from "./postventa-tienda";
 import { datosAsistente, evaluarAsistente, type Asistente } from "./asistente";
@@ -156,6 +158,8 @@ export interface OrdenTienda {
   escritura: EscrituraOrden;
   /** El pedido está marcado «Entregado» en Shopify desde el sistema (migración 0373). */
   entregadoShopify?: boolean;
+  /** La prueba del pago que traen Monday o Servientrega (`pagoDeEntrega`): pago previo, por confirmar. */
+  pagoPrevio?: string | null;
 }
 
 export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, paisId: string): Promise<OrdenTienda | null> {
@@ -247,6 +251,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     guiaSinCargar: await guiaSinCargarDeOrden(supabase, id),
     // Sin la migración 0373, sin la marca.
     entregadoShopify: await supabase.from("ven_ordenes").select("shopify_entregado_en").eq("id", id).maybeSingle().then((r) => !!r.data?.shopify_entregado_en),
+    pagoPrevio: await pagoPrevioDeOrden(supabase, id, Number(o.total) || 0),
     programado: await programadoDeOrden(supabase, id),
     postventa,
     whatsapp,
@@ -287,6 +292,16 @@ async function escrituraDeOrden(
     ? await supabase.from("ven_ordenes").select("etiquetas").eq("unidad_id", unidadId).not("etiquetas", "is", null).order("fecha", { ascending: false }).limit(500)
     : { data: [] };
   return { activa: true, motivo: null, sugeridas: etiquetasSugeridas((usadas ?? []).map((u) => etiquetasDe(u.etiquetas as string | null)), etiquetasDe(etiquetas), 15) };
+}
+
+/** La prueba del pago del pedido según Monday o Servientrega. Si no se puede leer, null. */
+async function pagoPrevioDeOrden(supabase: SupabaseClient, id: string, total: number): Promise<string | null> {
+  const [m, g] = await Promise.all([
+    filasMondayDe(supabase, [id], "orden_id, estado_grupo, forma_pago, monto_cobrado, comprobantes"),
+    supabase.from("tienda_guias").select("guia, estado, estado_grupo").eq("orden_id", id),
+  ]);
+  if (m.error || g.error) return null;
+  return pagoDeEntrega(total, (m.data ?? []) as unknown as FilaPago[], (g.data ?? []) as unknown as GuiaPago[]);
 }
 
 /** La guía de SISCORE del pedido que no entró sola en Shopify (o cuyo aviso no salió), con el motivo. Sin la migración 0361, null. */

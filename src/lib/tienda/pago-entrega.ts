@@ -1,11 +1,10 @@
-// Cuándo una entrega pasa sola a «Pagado» (1 dic 2026, regla de Jhokser). Entregado y pagado son cosas distintas: marcar «Entregado» no cobra nada (en iComfly se apagó «Marcar como pagado al entregar») y
-// «Pagado» en Shopify **no se puede quitar**, así que va al final y solo con prueba del pago:
+// La prueba del pago que trae una entrega (1 dic 2026, regla de Jhokser). Entregado y pagado son cosas distintas, y con esta prueba el pedido queda con
+// un **pago previo solo en el sistema**: en Shopify no cambia hasta que Finanzas confirma el dinero.
 //
 //   · Servientrega (interior): la guía en «Entrega App» (no entrega nada sin que se pague).
 //   · Monday (ciudad), según cómo pagó: en efectivo, el repartidor anotó «Efectivo» y el monto; por Yappy, transferencia o tarjeta, además la foto del comprobante.
 //
-// Pago por adelantado, cambios, retiros o un monto menor que el pedido los decide Finanzas («Acreditado y pagado»). Lo que pasa a pagado lleva «no acreditado» hasta que Finanzas confirme el dinero.
-// Lógica pura, con prueba.
+// Pago por adelantado, cambios, retiros o un monto menor que el pedido no dan prueba: los revisa Finanzas. Lógica pura, con prueba.
 
 import { formaDePago } from "@/lib/monday/columnas";
 
@@ -27,7 +26,7 @@ const TOLERANCIA = 0.5;
 
 const NOMBRE_FORMA = { yappy: "Yappy", transferencia: "transferencia", tarjeta: "tarjeta" } as const;
 
-/** Por qué la entrega de un pedido ya se puede marcar como pagada; null si todavía no. Con guía de Servientrega, Monday no cuenta. */
+/** La prueba del pago que trae la entrega (pago previo, por confirmar); null si no la hay. Con guía de Servientrega, Monday no cuenta. */
 export function pagoDeEntrega(total: number, filas: readonly FilaPago[], guias: readonly GuiaPago[]): string | null {
   if (guias.length) {
     const g = guias.find((x) => x.estado_grupo === "entregado" && /^\s*entrega\s+app\b/i.test(x.estado ?? ""));
@@ -44,28 +43,13 @@ export function pagoDeEntrega(total: number, filas: readonly FilaPago[], guias: 
   return null;
 }
 
-/** El mensaje «Entregado a destino» de la tienda, ya lleno: la plantilla aprobada que pregunta si el producto llegó bien. Null si no la tiene o cambió. */
-export function mensajeEntregado(
-  plantillas: readonly { nombre: string; idioma: string; cuerpo: string; variables: number[] }[],
-  cliente: string | null,
-  lineas: readonly { producto: string | null; es_servicio: boolean | null }[],
-): { nombre: string; idioma: string; cuerpo: string; valores: string[] } | null {
-  const p = plantillas.find((x) => /te lleg[oó] bien el producto/i.test(x.cuerpo) && x.variables.length === 2);
-  if (!p) return null;
-  const nombre = (cliente ?? "").trim().split(/\s+/)[0] || "buen día";
-  const productos = lineas.filter((l) => !l.es_servicio && l.producto).map((l) => String(l.producto).split("|")[0].trim()).filter(Boolean);
-  // WhatsApp no admite saltos de línea ni valores muy largos en una variable.
-  const pedido = ([...new Set(productos)].join(" y ") || "tu compra").replace(/\s+/g, " ").slice(0, 160);
-  return { nombre: p.nombre, idioma: p.idioma, cuerpo: p.cuerpo, valores: [nombre.slice(0, 60), pedido] };
-}
-
 /** Cuántas horas sin cambios en Monday hacen falta para dar por entregado un pedido que ya está pagado. */
 export const HORAS_ENTREGA_PREPAGADA = 4;
 
 /**
- * Un pedido **pagado por adelantado** y entregado en ciudad: el pago no sirve de prueba de la entrega, así que se espera unas horas a que Monday siga
- * diciendo «Entregado» antes de marcarlo en Shopify (y de escribirle al cliente), por si fue un error que se corrige (1 dic 2026, pedido de Jhokser).
- * Servientrega no espera: no entrega sin pago y su estado es de fiar.
+ * Un pedido **con el pago confirmado** y entregado en ciudad: el pago no sirve de prueba de la entrega, así que se espera unas horas a que Monday siga
+ * diciendo «Entregado» antes de marcarlo en Shopify (y de que iComfly le escriba al cliente), por si fue un error que se corrige (1 dic 2026, pedido de
+ * Jhokser). Servientrega no espera: su estado es de fiar.
  */
 export function entregaPrepagadaEnEspera(
   estadoPago: string | null,

@@ -21,17 +21,19 @@ import {
 } from "@/lib/tienda/escribir-shopify";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
+import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
 
 // Gestión de tienda › ficha del pedido: el recorrido del manual ATC (24 nov 2026, pedido de Hernán: «el trabajo de los asesores se va a llevar desde el
 // sistema para modificar en Shopify»).
 //  - `gestionarPedidoAtc`: Confirmar (pone la zona y levanta la espera), Novedad (quita la zona) y Anular (anula en Shopify, deja la zona, UN motivo).
-//  - `pasoPedidoAtc`: cargar la guía (con el correo de seguimiento al cliente), marcar entregado, y acreditado + pagado (solo Finanzas).
+//  - `pasoPedidoAtc`: cargar la guía (con el correo de seguimiento al cliente), marcar entregado (solo en el sistema), y acreditado + pagado (solo
+//    Finanzas, que además marca «Entregado» en Shopify si el pedido ya está entregado).
 // Primero Shopify; solo si lo aceptó cambia en el sistema, queda en el historial (de ahí el panel de Asesores) y deja su línea en la cronología del pedido
 // (Notas del equipo), que reemplaza al Sheet. Las reglas están en src/lib/tienda/gestion-atc.ts.
 
@@ -50,7 +52,18 @@ const limpiarNota = (n: unknown) => (typeof n === "string" ? n.replace(/\s+/g, "
 
 interface Contexto {
   usuario: UsuarioActual;
-  orden: { id: string; numero: string; etiquetas: string[]; estadoEntrega: string | null; estadoPago: string | null };
+  orden: {
+    id: string;
+    numero: string;
+    fecha: string;
+    etiquetas: string[];
+    estadoEntrega: string | null;
+    estadoPago: string | null;
+    fase: string | null;
+    congelada: boolean;
+    entregadaEn: string | null;
+    shopifyEntregadoEn: string | null;
+  };
   /** La tienda en Finanzas (`fin_unidades`): la de los programados. */
   unidadId: string | null;
   tienda: string;
@@ -65,7 +78,7 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
   if (!usuario || !edita(usuario, modulos)) return { error: "No tienes permiso para este paso del pedido." };
   if (!UUID.test(String(ordenId ?? ""))) return { error: "Pedido no válido." };
   const supabase = createServiceClient();
-  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, estado_entrega, estado_pago, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
+  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, fecha, etiquetas, estado_entrega, estado_pago, fase, congelada, entregada_en, shopify_entregado_en, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
   const unidad = (o ? (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) : null) as { nombre: string; pais_id: string; clase: string } | null;
   if (!o || !unidad || unidad.clase !== "tienda") return { error: "No se encontró el pedido." };
   if (!puedeVerUnidad(await cargarTiendasPermitidas(), (o.unidad_id as string | null) ?? null)) return { error: "No se encontró el pedido." };
@@ -83,7 +96,18 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
   if (!app) return { error: `Faltan las claves de ${tienda.nombre} en Vercel.` };
   return {
     usuario,
-    orden: { id: o.id as string, numero: String(o.numero ?? ""), etiquetas: etiquetasDe(o.etiquetas as string | null), estadoEntrega: (o.estado_entrega as string | null) ?? null, estadoPago: (o.estado_pago as string | null) ?? null },
+    orden: {
+      id: o.id as string,
+      numero: String(o.numero ?? ""),
+      fecha: String(o.fecha ?? ""),
+      etiquetas: etiquetasDe(o.etiquetas as string | null),
+      estadoEntrega: (o.estado_entrega as string | null) ?? null,
+      estadoPago: (o.estado_pago as string | null) ?? null,
+      fase: (o.fase as string | null) ?? null,
+      congelada: o.congelada === true,
+      entregadaEn: (o.entregada_en as string | null) ?? null,
+      shopifyEntregadoEn: (o.shopify_entregado_en as string | null) ?? null,
+    },
     unidadId: (o.unidad_id as string | null) ?? null,
     tienda: tienda.nombre as string,
     tiendaId: tienda.id as string,
@@ -170,9 +194,35 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
 }
 
+/** Por qué no se puede cambiar a mano la entrega de un pedido (congelado o de un mes ya cerrado en Finanzas); null si se puede. */
+async function entregaBloqueada(ctx: Contexto): Promise<string | null> {
+  if (ctx.orden.congelada) return "El pedido está congelado: su estado no se cambia.";
+  const { data, error } = await createServiceClient().from("ven_cierres").select("periodo");
+  if (error) return "No se pudo revisar si el mes está cerrado.";
+  return (data ?? []).some((c) => String(c.periodo).slice(0, 7) === ctx.orden.fecha.slice(0, 7)) ? "El mes de este pedido ya está cerrado en Finanzas." : null;
+}
+
 /**
- * Los pasos después de confirmar: «guia» (la asesora, con el enlace público y el correo al cliente), «entregado» (la coordinadora o la asesora, cuando
- * Servientrega o el reparto local lo reportan) y «acreditar» (Finanzas, con el dinero en el banco: pone «acreditado» y pasa el pago a «Pagado»).
+ * Cambia la fase del pedido en el sistema y deja su evento (así se sabe quién la movió y se puede deshacer). Solo si sigue como se leyó; devuelve el
+ * error en palabras o null.
+ */
+async function moverFaseEntrega(ctx: Contexto, estadoAntes: string, faseDespues: string, set: Record<string, unknown>, detalle: string): Promise<string | null> {
+  const supabase = createServiceClient();
+  const { data, error } = await supabase.from("ven_ordenes").update({ ...set, actualizado_en: new Date().toISOString() }).eq("id", ctx.orden.id).eq("estado_entrega", estadoAntes).select("id");
+  if (error) return "No se pudo guardar: " + error.message;
+  if (!data?.length) return "El pedido cambió mientras tanto: ábrelo de nuevo.";
+  const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+  const { error: eE } = await supabase.from("ven_orden_eventos").insert({ orden_id: ctx.orden.id, tipo: "fase", fase_antes: ctx.orden.fase, fase_despues: faseDespues, detalle, usuario: quien });
+  if (eE) {
+    await supabase.from("ven_ordenes").update({ fase: ctx.orden.fase, estado_entrega: ctx.orden.estadoEntrega, entregada_en: ctx.orden.entregadaEn }).eq("id", ctx.orden.id);
+    return "No se pudo guardar en el historial: " + eE.message;
+  }
+  return null;
+}
+
+/**
+ * Los pasos después de confirmar: «guia» (la asesora, con el enlace público y el correo al cliente), «entregado» (la asesora, **solo en el sistema**) y
+ * «acreditar» (Finanzas, con el dinero recibido: pone «acreditado», pasa el pago a «Pagado» y, si ya está entregado, lo marca «Entregado» en Shopify).
  */
 export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCrudos: { guia?: unknown; nota?: unknown }): Promise<ResultadoGestion> {
   const paso = PASOS.find((p) => p === pasoCrudo);
@@ -259,18 +309,41 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea, ...(wa?.aviso ? { aviso: wa.aviso } : {}) };
     }
     if (paso === "entregado") {
-      // Solo «Entregado»: el pago (y «no acreditado») va aparte, con la prueba del pago o con Finanzas.
-      await marcarEntregadoEnShopify(ctx.app, ctx.orden.numero);
-      // El estado del pedido en el sistema lo siguen dando Monday y Servientrega (nada se deduce): aquí queda el «Entregado» de Shopify en la cronología.
+      // Solo en el sistema (1 dic 2026, regla de Jhokser): en Shopify e iComfly no cambia nada hasta que el pago esté confirmado.
+      if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya está entregado." };
+      if (ctx.orden.estadoEntrega !== "en_transito") return { error: "Primero hay que marcar el pedido como preparado." };
+      const bloqueo = await entregaBloqueada(ctx);
+      if (bloqueo) return { error: bloqueo };
       const linea = lineaPaso("entregado", { nota });
-      await registrar(ctx, ctx.orden.etiquetas, linea, "entregado", { shopify_entregado_en: new Date().toISOString(), shopify_entregado_motivo: null });
+      const falla = await moverFaseEntrega(ctx, "en_transito", "entregada", { fase: "entregada", estado_entrega: "entregada", entregada_en: new Date().toISOString() }, linea);
+      if (falla) return { error: falla };
+      await registrar(ctx, ctx.orden.etiquetas, linea, "entregado");
       return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
     }
     if (paso === "deshacer_entregado") {
-      if (cerradoPorFinanzas(ctx.orden.etiquetas, ctx.orden.estadoPago)) return { error: "El pedido ya está pagado y acreditado: lo revisa Finanzas." };
-      if (ctx.orden.estadoEntrega === "entregada") return { error: "El sistema lo tiene entregado porque Monday o Servientrega lo registran: corrígelo allí y se deshace solo." };
-      if (!(await quitarEntregadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify no estaba marcado como entregado." };
       const linea = lineaPaso("deshacer_entregado", { nota });
+      if (ctx.orden.estadoEntrega === "entregada") {
+        const { data: ev, error: eEv } = await createServiceClient().from("ven_orden_eventos").select("tipo, fase_antes, fase_despues, detalle").eq("orden_id", ctx.orden.id).eq("tipo", "fase").eq("fase_despues", "entregada").order("creado_en", { ascending: false }).limit(1);
+        if (eEv || !entregaManual(ev ?? [])) return { error: "La entrega la registran Monday o Servientrega: corrígela allí y se deshace sola." };
+        if (ctx.orden.etiquetas.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO)) return { error: "Finanzas ya confirmó el pago: lo revisa Finanzas." };
+        const bloqueo = await entregaBloqueada(ctx);
+        if (bloqueo) return { error: bloqueo };
+        if (ctx.orden.shopifyEntregadoEn) await quitarEntregadoEnShopify(ctx.app, ctx.orden.numero);
+        const antes = ((ev![0].fase_antes as string | null) ?? null) as Fase | null;
+        const falla = await moverFaseEntrega(
+          { ...ctx, orden: { ...ctx.orden, fase: "entregada" } },
+          "entregada",
+          antes ?? "despachada",
+          { fase: antes, estado_entrega: antes ? ESTADO_DE_FASE[antes] : "en_transito", entregada_en: null, shopify_entregado_en: null },
+          linea,
+        );
+        if (falla) return { error: falla };
+        await registrar(ctx, ctx.orden.etiquetas, linea, "deshacer_entregado");
+        return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+      }
+      // Un «Entregado» que se puso solo en Shopify (antes de esta regla).
+      if (cerradoPorFinanzas(ctx.orden.etiquetas, ctx.orden.estadoPago)) return { error: "El pedido ya está pagado y acreditado: lo revisa Finanzas." };
+      if (!(await quitarEntregadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify no estaba marcado como entregado." };
       await registrar(ctx, ctx.orden.etiquetas, linea, "deshacer_entregado", { shopify_entregado_en: null });
       return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
     }
@@ -278,9 +351,24 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
     const plan = etiquetasAlAcreditar(ctx.orden.etiquetas);
     const r = plan.agregar.length || plan.quitar.length ? await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar) : { etiquetas: ctx.orden.etiquetas, error: null };
     const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
-    const linea = lineaPaso("acreditar", { nota });
-    await registrar(ctx, final, linea, "acreditar", { estado_pago: "paid" });
-    return { ok: true, etiquetas: final, texto: linea, ...(r.error ? { aviso: `Quedó pagado, pero la etiqueta «acreditado» no entró: ${r.error}` } : {}) };
+    const avisos = r.error ? [`La etiqueta «acreditado» no entró: ${r.error}`] : [];
+    // Con el pago confirmado, un pedido ya entregado se marca «Entregado» en Shopify (y iComfly le escribe al cliente), si la entrega es reciente.
+    const cambios: Record<string, unknown> = { estado_pago: "paid" };
+    let linea = lineaPaso("acreditar", { nota });
+    if (ctx.orden.estadoEntrega === "entregada" && !ctx.orden.shopifyEntregadoEn) {
+      if (!entregaReciente(ctx.orden.entregadaEn, new Date())) avisos.push("Se entregó hace más de 7 días: no se marcó «Entregado» en Shopify, para que el mensaje no le llegue tarde al cliente.");
+      else
+        try {
+          await marcarEntregadoEnShopify(ctx.app, ctx.orden.numero);
+          cambios.shopify_entregado_en = new Date().toISOString();
+          cambios.shopify_entregado_motivo = null;
+          linea += ". También quedó «Entregado» en Shopify";
+        } catch (e) {
+          avisos.push(`No quedó «Entregado» en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}`);
+        }
+    }
+    await registrar(ctx, final, linea, "acreditar", cambios);
+    return { ok: true, etiquetas: final, texto: linea, ...(avisos.length ? { aviso: `Quedó pagado. ${avisos.join(" ")}` } : {}) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }

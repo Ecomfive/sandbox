@@ -71,7 +71,7 @@ test("las etiquetas de antes del manual se quitan al gestionar y no se sugieren"
   assert.deepEqual(["Confirmada", "ANULADO/VERIFICADO", "Cancelado", "Pendiente", "CIUDAD", "MOT-CLIENTE-DUPLICA", "novedad", "Carrito recuperado", "Pedido Pagado"].filter(sugerenciaPermitida), ["Carrito recuperado", "Pedido Pagado"]);
 });
 
-import { cumplimientoMetas, leerGuia, lineaPaso, mensajeGuiaWhatsapp, plantillaGuia } from "./gestion-atc";
+import { cumplimientoMetas, leerGuia, lineaPaso, mensajeGuiaWhatsapp, plantillaGuia, ENTREGA_MANUAL, entregaManual, entregaReciente } from "./gestion-atc";
 
 test("la guía: número sin espacios y el enlace de rastreo de Servientrega armado con él", () => {
   assert.deepEqual(leerGuia({ numero: " 7224 1470 76 " }), { numero: "7224147076", url: "https://servientrega.com.pa/Tracking/?guia=7224147076", empresa: "Servientrega" });
@@ -214,3 +214,16 @@ test("la espera se reintenta solo en lo que sigue sin confirmar", () => {
   assert.equal(sigueSinConfirmar(["por confirmar datos"]), true);
   for (const e of ["CIUDAD", "Confirmada", "novedad", "ANULADO/VERIFICADO", "Cancelado", "MOT-TIENDA-SIN-STOCK"]) assert.equal(sigueSinConfirmar([e]), false, e);
 });
+
+test("entregado a mano: solo se deshace la entrega que marcó una persona; al confirmar el pago, solo una entrega reciente va a Shopify", () => {
+  const ev = (detalle: string, fase_despues = "entregada") => ({ tipo: "fase", fase_despues, detalle });
+  assert.equal(entregaManual([ev(lineaPaso("entregado", { nota: "lo confirmó" }))]), true);
+  assert.equal(entregaManual([ev("Monday: ENTREGADO"), ev(ENTREGA_MANUAL)]), false, "manda la entrega más reciente");
+  assert.equal(entregaManual([ev(ENTREGA_MANUAL, "despachada")]), false);
+  assert.equal(entregaManual([]), false);
+  const ahora = new Date("2026-12-10T12:00:00Z");
+  assert.equal(entregaReciente("2026-12-05T12:00:00Z", ahora), true);
+  assert.equal(entregaReciente("2026-12-01T12:00:00Z", ahora), false);
+  assert.equal(entregaReciente(null, ahora), false);
+});
+
