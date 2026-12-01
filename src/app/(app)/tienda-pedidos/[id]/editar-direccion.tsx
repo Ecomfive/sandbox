@@ -17,6 +17,7 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
   const [abierto, setAbierto] = useState(false);
   const [dir, setDir] = useState(direccion ?? "");
   const [corr, setCorr] = useState(corregimiento ?? "");
+  const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
   const [pendiente, start] = useTransition();
 
   const [ia, setIa] = useState<Extract<ResultadoOrdenarDireccion, { ok: true }> | null>(null);
@@ -36,9 +37,11 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
   /** «Usar dirección»: la propuesta de la IA se guarda como se guarda una a mano (Shopify primero). */
   function usar() {
     if (!ia) return;
+    setErrorGuardar(null);
     start(async () => {
       const r = await editarDireccionPedido(ordenId, ia.propuesta.direccion, ia.propuesta.corregimiento || corregimiento || "");
       if ("error" in r) {
+        setErrorGuardar(r.error);
         mostrarToast(r.error, "destructive");
         return;
       }
@@ -57,6 +60,7 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
             onClick={() => {
               setDir(direccion ?? "");
               setCorr(corregimiento ?? "");
+              setErrorGuardar(null);
               setAbierto(true);
             }}
             className={`flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium hover:bg-muted ${anilloFoco}`}
@@ -121,9 +125,11 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
 
   function guardar(e: React.FormEvent) {
     e.preventDefault();
+    setErrorGuardar(null);
     start(async () => {
       const r = await editarDireccionPedido(ordenId, dir, corr);
       if ("error" in r) {
+        setErrorGuardar(r.error);
         mostrarToast(r.error, "destructive");
         return;
       }
@@ -144,6 +150,11 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
         <textarea value={dir} onChange={(e) => setDir(e.target.value)} required minLength={5} maxLength={255} rows={2} className={`${fieldClassSm} h-auto py-1.5`} placeholder="Calle, casa o edificio, punto de referencia" />
       </label>
       <p className="m-0 text-xs text-muted-foreground">Se cambia en Shopify (así le sale a despacho en el ticket) y queda en la cronología del pedido.</p>
+      {errorGuardar && (
+        <p role="alert" className="m-0 rounded-md border border-destructive/30 bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
+          {errorGuardar}
+        </p>
+      )}
       <div className="flex gap-2">
         <button type="submit" disabled={pendiente} aria-busy={pendiente} className={`rounded-md bg-primario px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 ${anilloFoco}`}>
           {pendiente ? "Guardando…" : "Guardar en Shopify"}

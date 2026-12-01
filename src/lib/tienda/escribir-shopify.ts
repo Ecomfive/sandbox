@@ -392,7 +392,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     lastName: a.lastName,
     company: a.company,
     address1: cambio.direccion,
-    address2: cambio.corregimiento || null,
+    address2: cambio.corregimiento || "",
     city: a.city,
     provinceCode: a.provinceCode,
     zip: a.zip,
@@ -400,13 +400,37 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     countryCode: a.countryCodeV2,
   };
   const limpia = Object.fromEntries(Object.entries(entrada).filter(([k, v]) => v !== null || k === "address2"));
-  const r = await graphql<{ orderUpdate: { userErrors: { message: string }[] } | null }>(
-    app,
-    token,
-    "mutation($input: OrderInput!) { orderUpdate(input: $input) { userErrors { message } } }",
-    { input: { id: pedido.id, shippingAddress: limpia } },
-  );
-  const errores = r.orderUpdate?.userErrors ?? [];
+
+  const enviar = async (direccion: Record<string, unknown>) => {
+    const r = await graphql<{ orderUpdate: { userErrors: { field?: string[] | null; message: string }[] } | null }>(
+      app,
+      token,
+      "mutation($input: OrderInput!) { orderUpdate(input: $input) { userErrors { field message } } }",
+      { input: { id: pedido.id, shippingAddress: direccion } },
+    );
+    return r.orderUpdate?.userErrors ?? [];
+  };
+
+  let errores = await enviar(limpia);
+  if (errores.length) {
+    // Algunos pedidos de Panamá o bots traen `provinceCode`, `zip` o `phone` que `orderUpdate` rechaza al reenviar la dirección entera.
+    // Reintentamos quitando los campos auxiliares reportados (o todos los opcionales) para no bloquear el cambio de calle/corregimiento.
+    const camposError = new Set(errores.flatMap((e) => e.field ?? []).filter((f) => f !== "shippingAddress" && f !== "address1" && f !== "address2"));
+    const sinConflictivos = Object.fromEntries(
+      Object.entries(limpia).filter(([k]) => (camposError.size ? !camposError.has(k) : !["provinceCode", "zip", "phone", "company"].includes(k))),
+    );
+    if (Object.keys(sinConflictivos).length < Object.keys(limpia).length) {
+      errores = await enviar(sinConflictivos);
+    }
+    if (errores.length) {
+      const minima = Object.fromEntries(
+        Object.entries(limpia).filter(([k]) => ["firstName", "lastName", "address1", "address2"].includes(k)),
+      );
+      if (Object.keys(minima).length < Object.keys(sinConflictivos).length) {
+        errores = await enviar(minima);
+      }
+    }
+  }
   if (errores.length) throw new Error(`Shopify no cambió la dirección: ${errores[0].message}`);
 }
 
