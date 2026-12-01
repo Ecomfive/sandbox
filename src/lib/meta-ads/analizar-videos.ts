@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { conTtl } from "@/lib/cache-ttl";
 import { pedirMeta, tokenDeMeta } from "./api";
 import { buscarArchivoDeVideo, motivoSinArchivoDeVideo } from "./archivo-video";
 import { analizarSoloTextoConGemini, analizarVideoConGemini, geminiConectado } from "./gemini-video";
@@ -29,6 +30,14 @@ const hoyMenos = (dias: number) => new Date(Date.now() - dias * DIA).toLocaleDat
  * versión anterior (reglas en `elegirPendientes`). El gasto sale de `meta_gasto_por_anuncio` (migración 0327); sin ella se cuentan los últimos 30 días, como antes. El cron espera de uno a tres días antes de repetir
  * un intento; cuando una persona pulsa «Analizar los pendientes» (`ahora: true`) se repiten al momento, salvo lo intentado hace menos de 3 minutos.
  */
+/** El gasto de todo el historial por anuncio, guardado 5 minutos (rendimiento, 1 dic 2026: unas 14.500 llamadas de ~100 ms; solo cambia al leer Meta). */
+const gastoGuardado = conTtl(
+  300_000,
+  (clave: string) => clave,
+  (_clave: string, supabase: SupabaseClient, ids: string[]) =>
+    traerTodasLasFilas<{ anuncio_id: string; gasto: unknown }>((a, b) => supabase.rpc("meta_gasto_por_anuncio", { p_cuentas: ids }).range(a, b)),
+);
+
 export async function videosPorAnalizar(supabase: SupabaseClient, opciones: { max: number; ahora?: boolean }): Promise<{ pendientes: VideoPendiente[]; total: number; afinar: { pendientes: VideoPendiente[]; total: number } }> {
   const { data: cuentas } = await supabase.from("meta_cuentas").select("id").eq("activa", true);
   const ids = (cuentas ?? []).map((c) => c.id as string);
@@ -36,7 +45,7 @@ export async function videosPorAnalizar(supabase: SupabaseClient, opciones: { ma
   const gastoTotal = async (): Promise<Map<string, number>> => {
     const m = new Map<string, number>();
     try {
-      const filas = await traerTodasLasFilas<{ anuncio_id: string; gasto: unknown }>((a, b) => supabase.rpc("meta_gasto_por_anuncio", { p_cuentas: ids }).range(a, b));
+      const filas = await gastoGuardado(ids.slice().sort().join(","), supabase, ids);
       for (const f of filas) m.set(f.anuncio_id, Number(f.gasto) || 0);
       return m;
     } catch {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { restarDias } from "./ventas";
+import { conTtl } from "@/lib/cache-ttl";
 
 type Fila = Record<string, unknown>;
 
@@ -16,11 +17,23 @@ const faltaFuncion = (e: unknown) => {
  * gráfica por día de 90 días y las sumas por mes y totales). Antes se traían todas las filas (~19.000 en Panamá). Sin la migración, como
  * antes. Con `productos`, solo esos IDs de Dropi. Devuelve el error como valor, igual que `traerTodasConError`.
  */
+/**
+ * Las ventas compactas de TODO el país, guardadas 3 minutos (rendimiento, 1 dic 2026): Gestión de IDs, Compras › Reponer y Ventas Dropi las pedían en cada
+ * carga (unas 37.000 llamadas a la base) y solo cambian cuando se actualiza Dropi. Un error no se guarda.
+ */
+const compactasDelPais = conTtl(
+  180_000,
+  (clave: string) => clave,
+  (_clave: string, supabase: SupabaseClient, paisId: string, desde: string) =>
+    traerTodasConError<Fila>((d, h) => supabase.rpc("dropi_ventas_diarias_compactas", { p_pais: paisId, p_desde: desde, p_productos: null }).range(d, h)),
+  { esValido: (r) => !r.error },
+);
+
 export async function traerVentasDiarias(supabase: SupabaseClient, paisId: string, corte: string, productos?: number[]): Promise<{ data: Fila[] | null; error: unknown }> {
   const desde = restarDias(corte, 89);
-  const compactas = await traerTodasConError<Fila>((d, h) =>
-    supabase.rpc("dropi_ventas_diarias_compactas", { p_pais: paisId, p_desde: desde, p_productos: productos ?? null }).range(d, h),
-  );
+  const compactas = productos
+    ? await traerTodasConError<Fila>((d, h) => supabase.rpc("dropi_ventas_diarias_compactas", { p_pais: paisId, p_desde: desde, p_productos: productos }).range(d, h))
+    : await compactasDelPais(`${paisId}|${desde}`, supabase, paisId, desde).then((r) => ({ ...r, data: r.data ? [...r.data] : r.data }));
   if (!compactas.error) return compactas;
   if (!faltaFuncion(compactas.error)) return compactas;
   return traerTodasConError<Fila>((d, h) => {

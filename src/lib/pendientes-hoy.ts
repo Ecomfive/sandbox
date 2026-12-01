@@ -141,5 +141,6 @@ async function calcularPendientesHoy(supabase: SupabaseClient, paisId: string): 
  * avisos del menú y «Hoy» y «Avisos» los vuelven a pedir; son nueve consultas (una recorría todas las órdenes). Son del país, no de cada
  * persona (el menú se filtra después por sus módulos), así que se pueden compartir. Un aviso resuelto tarda hasta 45 s en bajar.
  */
-const pendientesPorPais = conTtl(45_000, (paisId: string) => paisId, (paisId: string, supabase: SupabaseClient) => calcularPendientesHoy(supabase, paisId));
+// 2 minutos (1 dic 2026, antes 45 s): el conteo de Novedad era de lo que más tiempo de base gastaba (18.000 llamadas) y es un aviso, no un dato al segundo.
+const pendientesPorPais = conTtl(120_000, (paisId: string) => paisId, (paisId: string, supabase: SupabaseClient) => calcularPendientesHoy(supabase, paisId));
 export const obtenerPendientesHoy = (supabase: SupabaseClient, paisId: string): Promise<PendientesHoy> => pendientesPorPais(paisId, supabase);
