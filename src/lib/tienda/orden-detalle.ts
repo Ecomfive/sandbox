@@ -154,6 +154,8 @@ export interface OrdenTienda {
    * «Escribir en Shopify»; si no, `motivo` en palabras. `sugeridas`: las etiquetas que más usa la tienda (para agregar sin escribir).
    */
   escritura: EscrituraOrden;
+  /** El pedido está marcado «Entregado» en Shopify desde el sistema (migración 0373). */
+  entregadoShopify?: boolean;
 }
 
 export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, paisId: string): Promise<OrdenTienda | null> {
@@ -243,6 +245,8 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     eventos,
     entrega,
     guiaSinCargar: await guiaSinCargarDeOrden(supabase, id),
+    // Sin la migración 0373, sin la marca.
+    entregadoShopify: await supabase.from("ven_ordenes").select("shopify_entregado_en").eq("id", id).maybeSingle().then((r) => !!r.data?.shopify_entregado_en),
     programado: await programadoDeOrden(supabase, id),
     postventa,
     whatsapp,

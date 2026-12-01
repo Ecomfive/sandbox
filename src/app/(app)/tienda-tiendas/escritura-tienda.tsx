@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { cambiarEscrituraShopify, cambiarIaPoneEtiqueta, cambiarPoneEnEspera, cambiarQuitarNotaBot } from "./actions";
+import { cambiarEscrituraShopify, cambiarIaPoneEtiqueta, cambiarMensajeEntregado, cambiarPoneEnEspera, cambiarQuitarNotaBot } from "./actions";
 
 /**
  * «Escribir en Shopify» de una tienda (19 nov 2026), solo para un administrador: encender revisa con Shopify que la tienda aprobó write_orders. Con la
@@ -19,6 +19,7 @@ export function EscrituraTienda({
   iaPoneEtiqueta,
   etiquetasIa,
   poneEnEspera,
+  mensajeEntregado,
 }: {
   tiendaId: string;
   escribe: boolean;
@@ -27,6 +28,7 @@ export function EscrituraTienda({
   iaPoneEtiqueta: boolean;
   etiquetasIa: { hoy: number; conError: number } | null;
   poneEnEspera: boolean;
+  mensajeEntregado: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -77,6 +79,20 @@ export function EscrituraTienda({
             }}
           />
           Pedidos nuevos en espera
+        </label>
+      )}
+      {escribe && (
+        <label className="flex items-center gap-1.5 text-xs" title="El sistema manda por iComfly el WhatsApp «Entregado a destino» cuando el pedido queda pagado. Antes de encenderlo, desactiva ese flujo en iComfly.">
+          <input
+            type="checkbox"
+            checked={mensajeEntregado}
+            disabled={pendiente}
+            onChange={(e) => {
+              if (e.target.checked && !window.confirm("¿Ya desactivaste en iComfly el flujo «Entregado a destino» de esta tienda? Si sigue activo, el cliente recibe el mensaje dos veces. ¿Encender?")) return;
+              hacer(() => cambiarMensajeEntregado(tiendaId, e.target.checked));
+            }}
+          />
+          Mensaje de entregado al quedar pagado
         </label>
       )}
       {etiquetasIa && (iaPoneEtiqueta || etiquetasIa.hoy > 0 || etiquetasIa.conError > 0) && (

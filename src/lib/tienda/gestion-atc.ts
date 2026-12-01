@@ -10,8 +10,8 @@ export const ETIQUETA_POR_CONFIRMAR = "por confirmar datos";
 export const ETIQUETA_NOVEDAD = "novedad";
 export const ETIQUETA_ACREDITADO = "acreditado";
 /**
- * Lo pidió Beatriz (28 nov 2026): al marcarse entregado, Shopify lo pasa a «Pagado», pero el dinero todavía no está en el banco. El pedido entregado lleva
- * «no acreditado» hasta que Finanzas lo acredita (entonces se cambia por «acreditado»).
+ * Lo pidió Beatriz (28 nov 2026): «Pagado» en Shopify no dice que el dinero esté en el banco. Un pedido que pasa a pagado lleva «no acreditado» hasta que Finanzas lo acredita (entonces se cambia por
+ * «acreditado»). Desde el 1 dic 2026 entregado y pagado van por separado (`pago-entrega.ts`): la etiqueta se pone con el pago, no con la entrega.
  */
 export const ETIQUETA_NO_ACREDITADO = "no acreditado";
 
@@ -29,8 +29,8 @@ export function desdeEntregadoAutomatico(ahora: Date): string {
   return hace > ENTREGADO_AUTOMATICO_DESDE ? hace : ENTREGADO_AUTOMATICO_DESDE;
 }
 
-/** Las etiquetas al marcar entregado: pone «no acreditado» si todavía no está acreditado. */
-export function etiquetasAlEntregar(etiquetas: string[]): { agregar: string[]; quitar: string[] } {
+/** Las etiquetas al marcar pagado: pone «no acreditado» si todavía no está acreditado. */
+export function etiquetasAlPagar(etiquetas: string[]): { agregar: string[]; quitar: string[] } {
   const tiene = (x: string) => etiquetas.some((e) => e.trim().toLowerCase() === x);
   return tiene(ETIQUETA_ACREDITADO) || tiene(ETIQUETA_NO_ACREDITADO) ? { agregar: [], quitar: [] } : { agregar: [ETIQUETA_NO_ACREDITADO], quitar: [] };
 }
@@ -42,7 +42,7 @@ export function etiquetasAlAcreditar(etiquetas: string[]): { agregar: string[]; 
 }
 
 /**
- * ¿El pedido está cerrado (acreditado por Finanzas)? Desde el manual ATC, «Pagado» en Shopify no alcanza: Shopify lo pone al marcarse entregado. Un
+ * ¿El pedido está cerrado (acreditado por Finanzas)? Desde el manual ATC, «Pagado» en Shopify no alcanza: lo pone el pago registrado en la entrega. Un
  * pedido con «no acreditado» sigue abierto aunque Shopify diga pagado.
  */
 export function cerradoPorFinanzas(etiquetas: string[], estadoPago: string | null): boolean {
@@ -249,7 +249,7 @@ export const ahoraMs = () => Date.now();
 
 // ── El resto del recorrido (24 nov 2026): guía y rastreo (asesora), entregado (coordinadora o asesora) y acreditado + pagado (Finanzas).
 
-export type PasoAtc = "guia" | "entregado" | "acreditar";
+export type PasoAtc = "guia" | "entregado" | "deshacer_entregado" | "acreditar";
 
 /** Las transportadoras de la guía. El manual: Servientrega para INTERIOR; si el enlace público no trae la guía, se registra la página de Servientrega. */
 export const TRANSPORTADORAS = [{ nombre: "Servientrega", rastreo: "https://servientrega.com.pa/Tracking/?guia=" }] as const;
@@ -313,6 +313,7 @@ export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string |
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
   if (paso === "guia") return `Guía cargada en Shopify: ${datos.guia} (Servientrega), ${datos.aviso ?? "con correo de seguimiento al cliente"}${por}`;
   if (paso === "entregado") return `Marcado como entregado en Shopify${por}`;
+  if (paso === "deshacer_entregado") return `Se quitó el «Entregado» en Shopify${por}`;
   return `Finanzas: dinero acreditado en el banco, pago pasado a «Pagado»${por}`;
 }
 

@@ -80,7 +80,10 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
   // Pedidos del bot de iComfly vistos en cada tienda y qué pasó con su nota (21 nov 2026: para elegir dónde probar «Quitar la nota del bot»). Sin la migración 0303, vacío.
   const notasBot = await traerTodasLasFilas<FilaNotaBot>((a, b) => supabase.from("tienda_notas_bot").select("tienda_id, dominio, estado, creado_en").gte("creado_en", haceDias(8)).order("creado_en").range(a, b)).catch(() => [] as FilaNotaBot[]);
   const resumenNotas = resumirNotasBot(notasBot, ahoraMismo(), tiendas.map((t) => ({ id: t.id, dominio: t.dominio })));
-  const escrituraDe = new Map((escrituras ?? []).map((e) => [e.id as string, { escribe: e.escribe_shopify === true, quitaNotaBot: e.quitar_nota_bot === true, iaPoneEtiqueta: e.ia_pone_etiqueta === true, poneEnEspera: e.pone_en_espera === true }]));
+  // En qué tiendas el sistema manda «Entregado a destino» (migración 0381; sin ella, en ninguna).
+  const { data: mensajes } = idsTiendas.length ? await supabase.from("tiendas").select("id, mensaje_entregado_desde").in("id", idsTiendas) : { data: [] };
+  const conMensaje = new Set((mensajes ?? []).filter((m) => m.mensaje_entregado_desde).map((m) => m.id as string));
+  const escrituraDe = new Map((escrituras ?? []).map((e) => [e.id as string, { escribe: e.escribe_shopify === true, quitaNotaBot: e.quitar_nota_bot === true, iaPoneEtiqueta: e.ia_pone_etiqueta === true, poneEnEspera: e.pone_en_espera === true, mensajeEntregado: conMensaje.has(e.id as string) }]));
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Tiendas Shopify" oculto>
@@ -142,7 +145,7 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
                     <div className="flex flex-col items-start gap-1.5">
                       {escrituraDe.get(t.id)?.escribe ? <Pastilla tono="exito">Escribe etiquetas</Pastilla> : <Pastilla>Solo lectura</Pastilla>}
                       {admin && t.estado === "conectada" && appDeTienda(t.nombre) && (
-                        <EscrituraTienda tiendaId={t.id} escribe={escrituraDe.get(t.id)?.escribe ?? false} quitaNotaBot={escrituraDe.get(t.id)?.quitaNotaBot ?? false} notasBot={resumenNotas.get(t.id) ?? null} iaPoneEtiqueta={escrituraDe.get(t.id)?.iaPoneEtiqueta ?? false} poneEnEspera={escrituraDe.get(t.id)?.poneEnEspera ?? false} etiquetasIa={etiquetasIaDe.get(t.id) ?? null} />
+                        <EscrituraTienda tiendaId={t.id} escribe={escrituraDe.get(t.id)?.escribe ?? false} quitaNotaBot={escrituraDe.get(t.id)?.quitaNotaBot ?? false} notasBot={resumenNotas.get(t.id) ?? null} iaPoneEtiqueta={escrituraDe.get(t.id)?.iaPoneEtiqueta ?? false} poneEnEspera={escrituraDe.get(t.id)?.poneEnEspera ?? false} etiquetasIa={etiquetasIaDe.get(t.id) ?? null} mensajeEntregado={escrituraDe.get(t.id)?.mensajeEntregado ?? false} />
                       )}
                     </div>
                   </td>
