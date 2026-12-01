@@ -33,6 +33,8 @@ export const LIMITES = {
   asistenteDia: { ventana: 24 * 60 * 60, maximo: 150 },
   direccionIa: { ventana: 60 * 60, maximo: 60 },
   fichaProductoIa: { ventana: 60 * 60, maximo: 40 },
+  /** «Actualizar este pedido» (1 dic 2026): Monday o SISCORE de un pedido; cada lectura usa dos o tres llamadas. */
+  actualizarPedido: { ventana: 60 * 60, maximo: 240 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },

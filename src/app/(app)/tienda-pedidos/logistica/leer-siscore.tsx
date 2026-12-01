@@ -14,7 +14,7 @@ export const VERSION_SISCORE_RAPIDA = "0.8.3";
 const avisoLenta = (version: string) =>
   `La extensión de este Chrome es la ${version}: lee todas las guías otra vez y tarda mucho. Recárgala en chrome://extensions (debe decir ${VERSION_SISCORE_RAPIDA} o más) y vuelve a cargar esta página: así salta las guías ya cerradas.`;
 /** Cada cuánto se vuelve a leer sola al abrir Logística (por navegador y por tienda). */
-const CADA_MS = 30 * 60_000;
+const CADA_MS = 15 * 60_000;
 const CLAVE_AUTO = "siscore-lectura-auto";
 
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -33,7 +33,7 @@ const textoAvance = (tienda: string, hechos: number, total: number) =>
  * espera a que la persona entre con la cuenta de la tienda), lee el informe de guías y el rastreo de cada una, y lo guarda. **Solo lectura de SISCORE.**
  * Desde el 14 nov 2026 va **por tienda**: lee la tienda elegida en Logística (si la cuenta abierta en SISCORE es de otra, avisa con cuál entrar), muestra
  * el porcentaje (guías con su rastreo leídas de cuántas) y también el de las lecturas de otras tiendas o de otras personas. Se lee sola al abrir Logística
- * si la última lectura de esa tienda en este navegador tiene más de 30 minutos (si la extensión y la sesión de esa tienda están). Solo para quien puede
+ * si la última lectura de esa tienda en este navegador tiene más de 15 minutos (si la extensión y la sesión de esa tienda están). Solo para quien puede
  * modificar Logística.
  */
 export function LeerSiscore({

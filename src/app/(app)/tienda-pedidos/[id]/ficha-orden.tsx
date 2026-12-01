@@ -20,6 +20,7 @@ import { GestionPedido } from "./gestion-pedido";
 import { NovedadServientrega } from "./novedad-servientrega";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
+import { ActualizarPedido } from "./actualizar-pedido";
 import { sugerenciaPermitida, cerradoPorFinanzas, entregaManual } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
@@ -454,6 +455,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
           )}
 
           <Seccion id={sid("entrega")} titulo={S("entrega").titulo} icono={S("entrega").icono} extra={zona ? <span className="text-xs text-muted-foreground">{zona === "Interior" ? "Interior · por transportadora" : "Ciudad · repartidor"}</span> : undefined}>
+            <ActualizarPedido key={orden.id} ordenId={orden.id} entrega={entrega} interior={zona === "Interior"} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />
             {entrega ? (
               <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">

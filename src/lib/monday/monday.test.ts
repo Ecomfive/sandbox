@@ -326,3 +326,11 @@ test("lectura en una vuelta (13 nov 2026): solo lo actualizado desde el día ant
   assert.match(q, /greater_than_or_equals/);
   assert.equal(consultaPrimeraDesde("2026-11-01T03:00:00Z").includes('"2026-10-31"'), true);
 });
+
+test("leerItems: los ítems de items(ids) con su tablero", async () => {
+  const { leerItems } = await import("./columnas");
+  const r = leerItems({ data: { items: [{ id: 5, name: "#1805", updated_at: "2026-12-01T10:00:00Z", group: { title: "1 dic" }, column_values: [{ id: "a", text: "x", value: null, type: "text" }], board: { id: "123" } }, { name: "sin id" }] } });
+  assert.equal(r.length, 1);
+  assert.deepEqual([r[0].id, r[0].grupo, r[0].tablero, r[0].column_values[0].text], ["5", "1 dic", "123", "x"]);
+  assert.deepEqual(leerItems(null), []);
+});

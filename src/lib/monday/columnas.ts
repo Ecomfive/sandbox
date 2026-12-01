@@ -58,6 +58,8 @@ const CAMPOS_ITEM = "id name updated_at group { title } column_values { id text 
 export const CONSULTA_COLUMNAS = "query ($ids: [ID!]) { boards(ids: $ids) { id name columns { id title type } } }";
 export const CONSULTA_PRIMERA = `query ($ids: [ID!], $limit: Int!) { boards(ids: $ids) { id name items_page(limit: $limit) { cursor items { ${CAMPOS_ITEM} } } } }`;
 export const CONSULTA_SIGUIENTE = `query ($cursor: String!, $limit: Int!) { next_items_page(cursor: $cursor, limit: $limit) { cursor items { ${CAMPOS_ITEM} } } }`;
+/** Ítems puntuales por su id (1 dic 2026: «Actualizar este pedido»), con el tablero donde están. */
+export const CONSULTA_ITEMS = `query ($ids: [ID!]) { items(ids: $ids) { ${CAMPOS_ITEM} board { id } } }`;
 
 /**
  * La primera página con solo los ítems actualizados desde el día anterior a `desde` (13 nov 2026): Monday filtra por «última actualización», así una
@@ -117,19 +119,27 @@ export interface ItemMonday {
 export function leerPagina(respuesta: unknown): { cursor: string | null; items: ItemMonday[] } {
   const d = obj(obj(respuesta).data);
   const pagina = d.next_items_page ? obj(d.next_items_page) : obj(obj(arr(d.boards)[0]).items_page);
-  const items = arr(pagina.items)
-    .map(obj)
-    .filter((i) => typeof i.id === "string" || typeof i.id === "number")
-    .map((i) => ({
-      id: String(i.id),
-      name: String(i.name ?? ""),
-      updated_at: typeof i.updated_at === "string" ? i.updated_at : null,
-      grupo: typeof obj(i.group).title === "string" ? (obj(i.group).title as string) : null,
-      column_values: arr(i.column_values)
-        .map(obj)
-        .map((c) => ({ id: String(c.id ?? ""), text: typeof c.text === "string" ? c.text : null, value: typeof c.value === "string" ? c.value : null, type: typeof c.type === "string" ? c.type : undefined })),
-    }));
+  const items = arr(pagina.items).map(obj).filter(tieneId).map(aItem);
   return { cursor: typeof pagina.cursor === "string" && pagina.cursor ? pagina.cursor : null, items };
+}
+
+const tieneId = (i: Obj) => typeof i.id === "string" || typeof i.id === "number";
+const aItem = (i: Obj): ItemMonday => ({
+  id: String(i.id),
+  name: String(i.name ?? ""),
+  updated_at: typeof i.updated_at === "string" ? i.updated_at : null,
+  grupo: typeof obj(i.group).title === "string" ? (obj(i.group).title as string) : null,
+  column_values: arr(i.column_values)
+    .map(obj)
+    .map((c) => ({ id: String(c.id ?? ""), text: typeof c.text === "string" ? c.text : null, value: typeof c.value === "string" ? c.value : null, type: typeof c.type === "string" ? c.type : undefined })),
+});
+
+/** Los ítems de `items(ids: …)` con el tablero donde está cada uno (1 dic 2026). */
+export function leerItems(respuesta: unknown): (ItemMonday & { tablero: string | null })[] {
+  return arr(obj(obj(respuesta).data).items)
+    .map(obj)
+    .filter(tieneId)
+    .map((i) => ({ ...aItem(i), tablero: obj(i.board).id !== undefined ? String(obj(i.board).id) : null }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
