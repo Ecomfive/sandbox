@@ -256,3 +256,49 @@ export function avisoMensaje(p: { producto: string }, texto: string, quien: stri
     texto: texto.slice(0, 600),
   };
 }
+
+// ── Variantes ordenadas por color y talla (1 dic 2026, pedido de Yiletsi: «Negro S, Negro M, Beige S, Beige M…») ──
+
+const ORDEN_TALLAS = ["XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"];
+/** XXL = 2XL, XXXL = 3XL. */
+const normalTalla = (t: string) => t.toUpperCase().replace(/^XXXL$/, "3XL").replace(/^XXL$/, "2XL");
+const esTalla = (t: string) => ORDEN_TALLAS.includes(normalTalla(t)) || /^\d{1,3}([.,]\d)?$/.test(t.trim());
+
+/** La talla y el color de una variante por su nombre corto («Negro / S», «2XL», «Beige / 2XL»): la parte que es talla y lo demás es el color. */
+export function partesVariante(variante: string): { color: string | null; talla: string | null } {
+  const partes = variante.split(" / ").map((p) => p.trim()).filter(Boolean);
+  const i = partes.findIndex(esTalla);
+  const talla = i >= 0 ? partes[i] : null;
+  const color = partes.filter((_, k) => k !== i).join(" / ") || null;
+  return { color, talla };
+}
+
+const posTalla = (t: string | null) => {
+  if (!t) return 999;
+  const k = ORDEN_TALLAS.indexOf(normalTalla(t));
+  if (k >= 0) return k;
+  const n = Number(t.replace(",", "."));
+  return Number.isFinite(n) ? 100 + n : 500;
+};
+
+/**
+ * Las variantes agrupadas por color (en orden alfabético; las que no tienen color, al final como «Sin color») y, dentro de cada color, por talla de menor
+ * a mayor (XS, S, M, L, XL, 2XL…; las numéricas por número). Sin tallas ni colores, un solo grupo en el orden de siempre.
+ */
+export function agruparVariantes<T extends { variante: string }>(lista: T[]): { color: string | null; variantes: T[] }[] {
+  const grupos = new Map<string, T[]>();
+  for (const v of lista) {
+    const { color } = partesVariante(v.variante);
+    const k = color ?? "";
+    grupos.set(k, [...(grupos.get(k) ?? []), v]);
+  }
+  return [...grupos.entries()]
+    .sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "es")))
+    .map(([k, vs]) => ({
+      color: k || null,
+      variantes: [...vs].sort((x, y) => posTalla(partesVariante(x.variante).talla) - posTalla(partesVariante(y.variante).talla) || x.variante.localeCompare(y.variante, "es")),
+    }));
+}
+
+/** Las variantes en el orden de `agruparVariantes`, una detrás de otra (para el detalle «Beige S 2 · Beige M 4…»). */
+export const ordenarVariantes = <T extends { variante: string }>(lista: T[]): T[] => agruparVariantes(lista).flatMap((g) => g.variantes);

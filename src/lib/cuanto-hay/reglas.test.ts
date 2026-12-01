@@ -150,3 +150,18 @@ test("variantes (1 dic 2026): nombre corto, cantidades por variante y detalle", 
   assert.equal(limpiarMensaje("  solo hay   talla M  "), "solo hay talla M");
   assert.equal(limpiarMensaje("   "), null);
 });
+
+import { agruparVariantes, partesVariante } from "./reglas";
+
+test("variantes por color y talla (1 dic 2026): «Negro S, Negro M…», las sin color al final", () => {
+  assert.deepEqual(partesVariante("Negro / S"), { color: "Negro", talla: "S" });
+  assert.deepEqual(partesVariante("Beige / 2XL"), { color: "Beige", talla: "2XL" });
+  assert.deepEqual(partesVariante("2XL"), { color: null, talla: "2XL" });
+  assert.deepEqual(partesVariante("Rojo"), { color: "Rojo", talla: null });
+  const lista = ["2XL", "Beige / 2XL", "Negro / 2XL", "L", "Beige / L", "Negro / L", "M", "Beige / M", "Negro / M", "Beige / S", "Negro / S", "XL", "Beige / XL", "Negro / XL", "Beige / XS", "Negro / XS"].map((variante) => ({ variante }));
+  const g = agruparVariantes(lista);
+  assert.deepEqual(g.map((x) => x.color), ["Beige", "Negro", null]);
+  assert.deepEqual(g[1].variantes.map((v) => v.variante), ["Negro / XS", "Negro / S", "Negro / M", "Negro / L", "Negro / XL", "Negro / 2XL"]);
+  assert.deepEqual(g[2].variantes.map((v) => v.variante), ["M", "L", "XL", "2XL"]);
+  assert.deepEqual(agruparVariantes([{ variante: "40" }, { variante: "38" }]).map((x) => x.variantes.map((v) => v.variante)), [["38", "40"]]);
+});

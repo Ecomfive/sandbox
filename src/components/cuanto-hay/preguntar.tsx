@@ -18,6 +18,7 @@ import {
   TIPOS_PREGUNTA,
   type PreguntaCuantoHay,
   type TipoPregunta,
+  ordenarVariantes,
 } from "@/lib/cuanto-hay/reglas";
 
 /**
@@ -253,7 +254,7 @@ export function PreguntarCuantoHay({
                           {/* Con variantes (1 dic 2026): cuánto de cada una. */}
                           {p.variantes.some((v) => v.cantidad !== null) && (
                             <span className="text-xs text-muted-foreground">
-                              {p.variantes
+                              {ordenarVariantes(p.variantes)
                                 .map(
                                   (v) => `${v.variante} ${v.cantidad ?? "—"}`,
                                 )

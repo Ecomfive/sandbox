@@ -19,6 +19,9 @@ import {
   cuandoCorto,
   cuantosArchivos,
   type PreguntaCuantoHay,
+  agruparVariantes,
+  ordenarVariantes,
+  partesVariante,
 } from "@/lib/cuanto-hay/reglas";
 import { ArchivosReales } from "./archivos-reales";
 import { Observaciones } from "./observaciones";
@@ -184,7 +187,7 @@ function Fila({
                 <span className="font-medium text-foreground">
                   Por variante:
                 </span>{" "}
-                {p.variantes
+                {ordenarVariantes(p.variantes)
                   .map((v) => `${v.variante} ${v.cantidad ?? "—"}`)
                   .join(" · ")}
               </p>
@@ -200,32 +203,43 @@ function Fila({
                 <span className="text-xs font-medium text-muted-foreground">
                   Cuánto hay de cada variante de {p.producto} (0 si no hay)
                 </span>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
-                  {p.variantes.map((v) => (
-                    <label
-                      key={v.skuId}
-                      className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1 text-xs"
+                {/* Una columna por color y, en cada una, las tallas de menor a mayor (1 dic 2026, pedido de Yiletsi). */}
+                <div className="flex flex-wrap items-start gap-3">
+                  {agruparVariantes(p.variantes).map((g) => (
+                    <fieldset
+                      key={g.color ?? "sin-color"}
+                      className="m-0 flex min-w-[9rem] flex-col gap-1 rounded-md border border-border bg-card p-2"
                     >
-                      <span className="truncate font-medium" title={v.variante}>
-                        {v.variante}
-                      </span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        step={1}
-                        value={porVariante[v.skuId] ?? ""}
-                        onChange={(e) =>
-                          setPorVariante((x) => ({
-                            ...x,
-                            [v.skuId]: e.target.value,
-                          }))
-                        }
-                        placeholder="0"
-                        aria-label={`Cantidad de ${v.variante}`}
-                        className={`${fieldClass} h-8 w-16 text-right text-sm tabular-nums`}
-                      />
-                    </label>
+                      <legend className="px-1 text-xs font-semibold text-primario">
+                        {g.color ?? "Sin color"}
+                      </legend>
+                      {g.variantes.map((v) => (
+                        <label
+                          key={v.skuId}
+                          className="flex items-center justify-between gap-3 text-xs"
+                        >
+                          <span className="font-medium" title={v.variante}>
+                            {partesVariante(v.variante).talla ?? v.variante}
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            step={1}
+                            value={porVariante[v.skuId] ?? ""}
+                            onChange={(e) =>
+                              setPorVariante((x) => ({
+                                ...x,
+                                [v.skuId]: e.target.value,
+                              }))
+                            }
+                            placeholder="0"
+                            aria-label={`Cantidad de ${v.variante}`}
+                            className={`${fieldClass} h-8 w-16 text-right text-sm tabular-nums`}
+                          />
+                        </label>
+                      ))}
+                    </fieldset>
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
