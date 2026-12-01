@@ -35,19 +35,19 @@ export function DesglosePorTienda({ porTienda }: { porTienda: TiendaResumen[] })
             <dl className="m-0 grid grid-cols-3 gap-2 text-xs tabular-nums">
               <div>
                 <dt className="text-muted-foreground">Confirmado</dt>
-                <dd className="m-0 mt-0.5">
+                <dd className="m-0 mt-0.5 flex items-baseline gap-1 whitespace-nowrap">
                   <b className="text-sm text-success">{pct(t.tasa)}</b> <span className="text-muted-foreground">{num(t.porEtapa.confirmado)}</span>
                 </dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Pendiente</dt>
-                <dd className="m-0 mt-0.5">
+                <dd className="m-0 mt-0.5 flex items-baseline gap-1 whitespace-nowrap">
                   <b className="text-sm text-warning">{pct(t.pendiente)}</b> <span className="text-muted-foreground">{num(pendientes)}</span>
                 </dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Cancelado</dt>
-                <dd className="m-0 mt-0.5">
+                <dd className="m-0 mt-0.5 flex items-baseline gap-1 whitespace-nowrap">
                   <b className="text-sm text-destructive">{pct(t.cancelacion)}</b> <span className="text-muted-foreground">{num(t.porEtapa.cancelado)}</span>
                 </dd>
               </div>
