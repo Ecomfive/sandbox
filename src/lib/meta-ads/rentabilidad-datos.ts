@@ -1,11 +1,11 @@
 // Anuncios Meta › la venta y el costo de cada producto de las campañas, desde los pedidos de la tienda y Compras (27 nov 2026, pedido de Hernán). Solo lee. La cuenta es de `rentabilidad.ts`.
 //
-// Se usan los pedidos **entregados** de un solo producto (así el total del pedido es lo que de verdad se cobró por ese producto). Un combo («PACK 2», «2x1») se cuenta con las unidades de sus componentes; si no tiene componentes
-// cargados, por su nombre (un 2x1 = 2). El costo por unidad es el promedio de Compras del producto suelto (`costosDeProductos`, el mismo de Gestión de tienda); si no hay, el costo de la Matriz de esa línea.
+// Se usan los pedidos **entregados** de un solo producto (así el total del pedido es lo que de verdad se cobró por ese producto). Las unidades de un «2x1» o un pack del mismo producto (por sus componentes o, sin ellos, por su nombre)
+// salen de `unidadesDeLinea`; un combo de productos distintos, de sus componentes por la cantidad. El costo por unidad es el promedio de Compras del producto suelto (`costosDeProductos`, el mismo de Gestión de tienda); si no hay, el costo de la Matriz de esa línea.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { costosDeProductos } from "@/lib/tienda/costos";
-import { economiaDe, unidadesPorNombre, type EconomiaProducto, type FuenteCosto, type PedidoEconomia } from "./rentabilidad";
+import { economiaDe, pagoCadaOferta, precioDeOferta, unidadesDeLinea, unidadesPorNombre, type EconomiaProducto, type FuenteCosto, type PedidoEconomia } from "./rentabilidad";
 
 /** Una línea de pedido, como la lee el análisis. */
 export interface LineaVenta {
@@ -52,14 +52,22 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
   } catch {
     // Sin catálogo, cada línea cuenta por su nombre.
   }
-  /** De qué productos sueltos está hecha una unidad de la línea, y cuántos de cada uno. */
-  const partesDe = (l: LineaVenta): { id: string | null; cantidad: number }[] => {
+  // Lo que vale una oferta de cada producto de la tienda (por su nombre), para saber si un pedido pagó una por cada unidad.
+  const totales = new Map<string, number[]>();
+  for (const l of solos) totales.set(l.producto, [...(totales.get(l.producto) ?? []), l.total ?? 0]);
+  const ofertas = new Map([...totales].map(([producto, t]) => [producto, precioDeOferta(t)]));
+  /** De qué productos sueltos está hecha la línea: `veces` por lo que trae cada parte. */
+  const partesDe = (l: LineaVenta): { partes: { id: string | null; cantidad: number }[]; veces: number } => {
     const comp = l.sku ? componentes.get(l.sku) : undefined;
-    if (comp?.length) return comp;
-    return [{ id: l.sku, cantidad: unidadesPorNombre(l.producto) }];
+    // Un combo de productos distintos: sus componentes, por la cantidad.
+    if (comp && (comp.length > 1 || (comp.length === 1 && comp[0].cantidad < 2))) return { partes: comp, veces: l.cantidad };
+    const suelto = comp?.[0];
+    const porOferta = suelto ? suelto.cantidad : unidadesPorNombre(l.producto);
+    const veces = unidadesDeLinea(l.cantidad, porOferta, pagoCadaOferta(l.total ?? 0, l.cantidad, ofertas.get(l.producto) ?? null));
+    return { partes: [{ id: suelto ? suelto.id : l.sku, cantidad: 1 }], veces };
   };
 
-  const sueltos = [...new Set(solos.flatMap((l) => partesDe(l).map((p) => p.id)).filter((s): s is string => !!s))];
+  const sueltos = [...new Set(solos.flatMap((l) => partesDe(l).partes.map((p) => p.id)).filter((s): s is string => !!s))];
   let costos = new Map<string, { costo: number; fuente: "promedio_pais" | "promedio_todos" }>();
   try {
     costos = await costosDeProductos(supabase, sueltos, paisId);
@@ -69,21 +77,21 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
 
   const porClave = new Map<string, PedidoEconomia[]>();
   for (const l of solos) {
-    const partes = partesDe(l);
-    const unidades = l.cantidad * partes.reduce((t, p) => t + p.cantidad, 0);
+    const { partes, veces } = partesDe(l);
+    const unidades = veces * partes.reduce((t, p) => t + p.cantidad, 0);
     let costo: number | null = null;
     let fuente: FuenteCosto | null = null;
     let costoUnitario: number | null = null;
     const deCompras = partes.map((p) => (p.id ? costos.get(p.id) : undefined));
     if (deCompras.every(Boolean)) {
-      costo = l.cantidad * partes.reduce((t, p, i) => t + p.cantidad * deCompras[i]!.costo, 0);
+      costo = veces * partes.reduce((t, p, i) => t + p.cantidad * deCompras[i]!.costo, 0);
       fuente = deCompras.some((c) => c!.fuente === "promedio_todos") ? "compras_todos" : "compras_pais";
       costoUnitario = partes.length === 1 ? Math.round(deCompras[0]!.costo * 100) / 100 : null;
     } else if (l.costoMatriz !== null && l.costoMatriz > 0) {
-      // La Matriz trae el costo de la línea por cada unidad vendida (por cada pack, en un combo).
-      costo = l.cantidad * l.costoMatriz;
+      // El costo de la Matriz es el de la línea entera (no se multiplica por la cantidad).
+      costo = l.costoMatriz;
       fuente = "matriz";
-      costoUnitario = unidades > 0 ? Math.round(((l.cantidad * l.costoMatriz) / unidades) * 100) / 100 : null;
+      costoUnitario = unidades > 0 ? Math.round((l.costoMatriz / unidades) * 100) / 100 : null;
     }
     porClave.set(l.clave, [...(porClave.get(l.clave) ?? []), { venta: l.total ?? 0, unidades, costo, fuente, costoUnitario }]);
   }

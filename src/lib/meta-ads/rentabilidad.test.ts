@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avisoRentabilidad, dejaCon, economiaDe, estadoRentable, limitesDeProductos, rentabilidadDe, unidadesPorNombre, type PedidoEconomia } from "./rentabilidad";
+import { avisoRentabilidad, dejaCon, economiaDe, estadoRentable, limitesDeProductos, rentabilidadDe, pagoCadaOferta, precioDeOferta, unidadesDeLinea, unidadesPorNombre, type PedidoEconomia } from "./rentabilidad";
 import { costoPorVenta } from "./costos-operacion";
 
 const C = { envio: 6.27, cod: 0, operativo: 2.25 };
@@ -15,6 +15,20 @@ test("un 2x1 o un pack cuenta las unidades del producto suelto", () => {
   assert.equal(unidadesPorNombre("Magnesio Complex 8en1"), 1);
   assert.equal(unidadesPorNombre("Proteína 240 cápsulas"), 1);
   assert.equal(unidadesPorNombre("Gafas +1.50"), 1);
+});
+
+test("las unidades de una línea de 2x1 o pack", () => {
+  assert.equal(unidadesDeLinea(1, 2), 2);
+  assert.equal(unidadesDeLinea(2, 2), 2);
+  assert.equal(unidadesDeLinea(3, 2), 3);
+  assert.equal(unidadesDeLinea(2, 3), 3);
+  assert.equal(unidadesDeLinea(2, 2, true), 4);
+  assert.equal(unidadesDeLinea(3, 1), 3);
+  const oferta = precioDeOferta([39.99, 39.99, 39.99, 79.98]);
+  assert.equal(oferta, 39.99);
+  assert.equal(pagoCadaOferta(39.99, 2, oferta), false);
+  assert.equal(pagoCadaOferta(79.98, 2, oferta), true);
+  assert.equal(precioDeOferta([39.99, 45]), null);
 });
 
 test("la venta y el costo por pedido, en promedio", () => {
