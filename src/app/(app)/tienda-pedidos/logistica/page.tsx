@@ -20,6 +20,8 @@ import { LogisticaTienda } from "./logistica-tienda";
 export const metadata = { title: "Logística de tienda" };
 
 export const dynamic = "force-dynamic";
+// Armar la ficha de un producto con IA desde la ficha del pedido (lee Shopify y las imágenes) puede tardar.
+export const maxDuration = 120;
 
 /** Hasta dónde se buscan pedidos por preparar y en ruta (todos los pendientes, como Mi Reto Digital). */
 const DIAS_LOGISTICA = 60;

@@ -17,6 +17,8 @@ import { NotaPedido } from "./nota-pedido";
 export const metadata = { title: "Pedido de tienda" };
 
 export const dynamic = "force-dynamic";
+// Armar la ficha de un producto con IA (lee Shopify y las imágenes) corre desde una acción de esta página y puede tardar.
+export const maxDuration = 120;
 
 function Tarjeta({ id, titulo, children }: { id: string; titulo: string; children: ReactNode }) {
   return (
