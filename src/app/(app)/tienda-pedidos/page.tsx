@@ -21,6 +21,8 @@ import { PedidosTienda } from "./pedidos-tienda";
 export const metadata = { title: "Pedidos de tienda" };
 
 export const dynamic = "force-dynamic";
+// Armar la ficha de un producto con IA (lee Shopify y las imágenes) corre desde una acción de esta página y puede tardar.
+export const maxDuration = 120;
 
 /**
  * Gestión de tienda › Pedidos (3 nov 2026): los pedidos de Shopify de las tiendas del país (todas o una), del periodo elegido, con el tablero de

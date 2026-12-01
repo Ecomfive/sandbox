@@ -157,5 +157,7 @@ export const ETIQUETA_OPERACION: Record<string, string> = {
   actividad_cliente_completo: "Análisis completo del cliente (WhatsApp)",
   actividad_cliente: "Actividad del cliente (WhatsApp)",
   direccion_pedido: "Dirección de un pedido de tienda",
+  ficha_producto: "Ficha de producto para asesoras",
+  pregunta_producto: "Pregunta sobre un producto (asesoras)",
 };
 export const etiquetaOperacion = (o: string) => ETIQUETA_OPERACION[o] ?? o;

@@ -1,0 +1,213 @@
+// «Sobre el producto» en la ficha del pedido (1 dic 2026, pedido de Jhokser): los asesores preguntan una y otra vez qué es el producto, cómo se usa, cada cuánto se toma, cuándo
+// se pausa, si la cortadora es de hojilla o de hilo… La IA lee lo que ya dicen del producto la tienda de Shopify (descripción e imágenes: Oferfy trabaja solo con imágenes) y iComfly,
+// y arma las preguntas que el cliente puede hacer con sus respuestas, una sola vez por producto; el asesor las ve junto a los productos del pedido. **No inventa**: lo que no está en
+// las fuentes (sobre todo dosis, frecuencia, pausas y precauciones de un suplemento) queda en «Falta confirmar»; si el asesor pregunta algo que no está, la IA le sugiere una
+// respuesta marcada como sugerida y la pregunta queda abierta para que alguien del equipo la confirme. Lógica pura (el pedido a la IA y la lectura de lo que contesta), con prueba;
+// la base y las llamadas viven en `ficha-producto-datos.ts`.
+
+import type { EntradaTexto } from "@/lib/publicaciones/ia/openai";
+
+/** De dónde sale cada respuesta de la ficha. */
+export type OrigenRespuesta = "tienda" | "imagen" | "icomfly" | "equipo" | "sugerida";
+
+export const ETIQUETA_ORIGEN: Record<OrigenRespuesta, string> = {
+  tienda: "Dice la tienda",
+  imagen: "Dice la imagen del producto",
+  icomfly: "Dice iComfly",
+  equipo: "Lo confirmó el equipo",
+  sugerida: "Sugerida: falta confirmarla",
+};
+
+export interface PreguntaProducto {
+  pregunta: string;
+  respuesta: string;
+  origen: OrigenRespuesta;
+}
+
+export interface FichaProducto {
+  /** Qué es el producto, en una o dos frases. */
+  resumen: string;
+  preguntas: PreguntaProducto[];
+  /** Lo que un cliente podría preguntar y las fuentes no dicen (por ejemplo, la dosis o cada cuánto pausar). */
+  faltan: string[];
+}
+
+/** Un texto con su origen, tal como se le pasa a la IA. */
+export interface FuenteTexto {
+  /** «Shopify · Kenku», «iComfly · Nuvo»… */
+  etiqueta: string;
+  texto: string;
+  /** El origen que se le anota a lo que salga de aquí. */
+  origen: Exclude<OrigenRespuesta, "equipo" | "sugerida">;
+}
+
+export const MAX_PREGUNTAS = 14;
+export const MAX_FALTAN = 8;
+const MAX_TEXTO_FUENTE = 3500;
+const MAX_IMAGENES = 8;
+
+/** El texto de una descripción de Shopify (HTML) como texto plano, sin etiquetas ni enlaces, para pasárselo a la IA. */
+export function textoPlano(html: string | null | undefined): string {
+  return String(html ?? "")
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(br|\/p|\/li|\/h[1-6]|\/div|\/tr)\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim();
+}
+
+/** Solo imágenes públicas de la red de archivos de Shopify; sin repetidas y con tope. */
+export function imagenesValidas(urls: readonly string[]): string[] {
+  const salida: string[] = [];
+  for (const u of urls) {
+    let url: URL;
+    try {
+      url = new URL(u);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "https:" || !/(^|\.)shopify\.com$|(^|\.)shopifycdn\.com$/i.test(url.hostname)) continue;
+    const limpia = `${url.origin}${url.pathname}${url.search}`;
+    if (!salida.includes(limpia)) salida.push(limpia);
+    if (salida.length >= MAX_IMAGENES) break;
+  }
+  return salida;
+}
+
+const ESTANDAR = [
+  "¿Qué es y para qué sirve?",
+  "¿Cómo se usa?",
+  "¿Cada cuánto y por cuánto tiempo se usa o se toma?",
+  "¿Cuándo se debe pausar y cuánto antes de volver a empezar?",
+  "¿Qué trae o qué incluye? (cantidad, medidas, tamaño, colores)",
+  "¿De qué tipo o material es? (por ejemplo, si una cortadora es de hojilla o de hilo, o si un producto es de tela o de plástico)",
+  "¿Precauciones o quién no debe usarlo?",
+  "¿Cuándo se ven resultados?",
+  "¿Cómo se guarda o se cuida?",
+];
+
+/** El pedido a la IA para armar la ficha de un producto. Solo van el nombre del producto, lo que dicen las fuentes y las imágenes (nada de clientes). */
+export function pedidoFichaProducto(d: { nombre: string; paisNombre: string; fuentes: readonly FuenteTexto[]; imagenes: readonly string[] }): EntradaTexto {
+  const instrucciones = [
+    `Eres una asesora de atención al cliente de una tienda en línea de ${d.paisNombre}. Vas a preparar la ficha de un producto para que las asesoras contesten rápido lo que los clientes preguntan.`,
+    "Reglas:",
+    "- Usa SOLO lo que dicen los textos y las imágenes que te paso (ahí puede haber información en la imagen: cómo tomarlo, modo de uso, características; léela). No uses lo que sepas del producto de otras fuentes.",
+    "- Cada respuesta lleva su origen: «tienda» si sale del texto de una tienda, «imagen» si sale de una imagen del producto, «icomfly» si sale del texto de iComfly.",
+    "- Si una respuesta no está en las fuentes, NO la inventes ni la deduzcas: ponla en «faltan» (como la pregunta que el cliente haría). Esto vale sobre todo para dosis, frecuencia, tiempo de uso, pausas, precauciones y contraindicaciones de suplementos o productos de salud: solo si lo dicen las fuentes, tal cual.",
+    "- No prometas resultados ni cures ni trates enfermedades: si la fuente lo dice, escríbelo como lo dice («según la tienda: …»), sin reforzarlo.",
+    "- Respuestas cortas y claras, en español, como se las diría una asesora a un cliente por WhatsApp. Sin viñetas largas.",
+    `- Preguntas que sueles cubrir si hay información: ${ESTANDAR.join(" · ")}. Agrega las que tengan sentido para este producto. Máximo ${MAX_PREGUNTAS} preguntas y ${MAX_FALTAN} en «faltan».`,
+    "- Si dos fuentes se contradicen, di las dos en la respuesta y que la asesora confirme.",
+    "Responde SOLO un JSON, sin texto antes ni después: {\"resumen\": \"qué es el producto en una o dos frases\", \"preguntas\": [{\"pregunta\": \"…\", \"respuesta\": \"…\", \"origen\": \"tienda|imagen|icomfly\"}], \"faltan\": [\"…\"]}",
+  ].join("\n");
+  const fuentes = d.fuentes
+    .map((f) => `--- ${f.etiqueta} (origen «${f.origen}») ---\n${f.texto.slice(0, MAX_TEXTO_FUENTE) || "(sin texto)"}`)
+    .join("\n\n");
+  const texto = [`Producto: ${d.nombre}`, fuentes || "(las tiendas no traen texto del producto: usa las imágenes)", d.imagenes.length ? `Imágenes del producto adjuntas: ${d.imagenes.length} (origen «imagen»).` : "No hay imágenes."].join("\n\n");
+  return { instrucciones, texto, imagenes: [...d.imagenes] };
+}
+
+const limpiar = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, max) : "");
+const ORIGENES_IA: OrigenRespuesta[] = ["tienda", "imagen", "icomfly"];
+
+/** Lee y valida lo que contesta la IA; null si no sirve. Todo se vuelve a limpiar y se limita. */
+export function leerFichaProducto(texto: string): FichaProducto | null {
+  const t = String(texto ?? "");
+  const ini = t.indexOf("{");
+  const fin = t.lastIndexOf("}");
+  if (ini < 0 || fin <= ini) return null;
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(t.slice(ini, fin + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const resumen = limpiar(j.resumen, 400);
+  const preguntas: PreguntaProducto[] = [];
+  for (const p of Array.isArray(j.preguntas) ? (j.preguntas as unknown[]) : []) {
+    const o = (p && typeof p === "object" ? p : {}) as Record<string, unknown>;
+    const pregunta = limpiar(o.pregunta, 200);
+    const respuesta = limpiar(o.respuesta, 700);
+    const origen = String(o.origen ?? "").toLowerCase() as OrigenRespuesta;
+    if (!pregunta || !respuesta) continue;
+    // Lo que la IA dice de otra forma («sugerida», «equipo»…) no cuenta como sacado de las fuentes: se vuelve «tienda» solo si es una de las tres; si no, se descarta.
+    if (!ORIGENES_IA.includes(origen)) continue;
+    if (!preguntas.some((x) => x.pregunta.toLowerCase() === pregunta.toLowerCase())) preguntas.push({ pregunta, respuesta, origen });
+    if (preguntas.length >= MAX_PREGUNTAS) break;
+  }
+  const faltan = (Array.isArray(j.faltan) ? (j.faltan as unknown[]) : []).map((x) => limpiar(x, 200)).filter(Boolean).slice(0, MAX_FALTAN);
+  if (!resumen && !preguntas.length) return null;
+  return { resumen, preguntas, faltan };
+}
+
+/** El pedido para contestar la pregunta de una asesora con lo que ya dice la ficha. */
+export function pedidoPreguntaProducto(d: { nombre: string; ficha: FichaProducto; pregunta: string }): EntradaTexto {
+  const instrucciones = [
+    "Eres una asesora de atención al cliente. Una compañera te hace una pregunta sobre un producto que un cliente quiere o ya compró.",
+    "- Si la ficha del producto contesta la pregunta, contéstala con lo que dice («ficha»), corto, listo para decírselo al cliente por WhatsApp.",
+    "- Si la ficha NO la contesta, sugiere una respuesta prudente y general («sugerida») y dilo claro: que no está confirmada. En dosis, frecuencia, pausas, precauciones o contraindicaciones NO des números ni indicaciones médicas: sugiere pedirle al cliente que siga lo que dice el empaque y, si tiene una condición de salud o toma medicamentos, que consulte a su médico, y deja la pregunta para que el equipo la confirme.",
+    "- Nunca inventes datos del producto que no estén en la ficha (medidas, ingredientes, materiales).",
+    "Responde SOLO un JSON, sin texto antes ni después: {\"respuesta\": \"…\", \"origen\": \"ficha|sugerida\"}",
+  ].join("\n");
+  const ficha = [
+    `Resumen: ${d.ficha.resumen || "(sin resumen)"}`,
+    ...d.ficha.preguntas.map((p) => `P: ${p.pregunta}\nR: ${p.respuesta}`),
+    d.ficha.faltan.length ? `Sin confirmar: ${d.ficha.faltan.join("; ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { instrucciones, texto: `Producto: ${d.nombre}\n\nFicha:\n${ficha}\n\nPregunta de la asesora: ${d.pregunta}`, imagenes: [] };
+}
+
+export interface RespuestaPregunta {
+  respuesta: string;
+  /** «ficha»: sale de la ficha; «sugerida»: la IA propone y falta confirmarla. */
+  origen: "ficha" | "sugerida";
+}
+
+export function leerRespuestaPregunta(texto: string): RespuestaPregunta | null {
+  const t = String(texto ?? "");
+  const ini = t.indexOf("{");
+  const fin = t.lastIndexOf("}");
+  if (ini < 0 || fin <= ini) return null;
+  try {
+    const j = JSON.parse(t.slice(ini, fin + 1)) as Record<string, unknown>;
+    const respuesta = limpiar(j.respuesta, 900);
+    if (!respuesta) return null;
+    // Ante la duda, sugerida: lo que no dice claro «ficha» necesita confirmación.
+    return { respuesta, origen: String(j.origen ?? "").toLowerCase() === "ficha" ? "ficha" : "sugerida" };
+  } catch {
+    return null;
+  }
+}
+
+/** Una pregunta que una asesora hizo, para limpiarla antes de guardarla (sin teléfonos ni correos: es del producto, no del cliente). */
+export function limpiarPregunta(v: unknown): string {
+  return limpiar(v, 300)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/** La ficha con una pregunta contestada por el equipo agregada (o puesta de nuevo si ya estaba). */
+export function conRespuestaDelEquipo(ficha: FichaProducto, pregunta: string, respuesta: string): FichaProducto {
+  const p = limpiar(pregunta, 200);
+  const r = limpiar(respuesta, 700);
+  const clave = p.toLowerCase();
+  const resto = ficha.preguntas.filter((x) => x.pregunta.toLowerCase() !== clave);
+  const nueva: PreguntaProducto = { pregunta: p, respuesta: r, origen: "equipo" };
+  return {
+    ...ficha,
+    preguntas: [nueva, ...resto].slice(0, MAX_PREGUNTAS + 10),
+    // Si estaba en «faltan» con palabras parecidas, ya no falta.
+    faltan: ficha.faltan.filter((f) => f.toLowerCase() !== clave),
+  };
+}

@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { conRespuestaDelEquipo, imagenesValidas, leerFichaProducto, leerRespuestaPregunta, limpiarPregunta, pedidoFichaProducto, pedidoPreguntaProducto, textoPlano, type FichaProducto } from "./ficha-producto";
+
+test("la descripción de Shopify pasa a texto plano", () => {
+  assert.equal(textoPlano("<p>Tomar <b>2 cápsulas</b> al día&nbsp;con agua.</p><ul><li>Sin gluten</li><li>Vegano</li></ul><script>x()</script>"), "Tomar 2 cápsulas al día con agua.\n Sin gluten\n Vegano");
+  assert.equal(textoPlano(null), "");
+});
+
+test("solo imágenes https de Shopify, sin repetir y con tope", () => {
+  const u = (n: number) => `https://cdn.shopify.com/s/files/1/${n}.jpg?v=1`;
+  assert.deepEqual(imagenesValidas([u(1), u(1), "http://cdn.shopify.com/a.jpg", "https://evil.com/a.jpg", "https://evil.com/cdn.shopify.com/a.jpg", "no es url", "https://shopifycdn.com/x.png"]), [u(1), "https://shopifycdn.com/x.png"]);
+  assert.equal(imagenesValidas(Array.from({ length: 20 }, (_, i) => u(i))).length, 8);
+});
+
+test("el pedido de la ficha lleva el producto, las fuentes con su origen y las imágenes, sin clientes", () => {
+  const p = pedidoFichaProducto({ nombre: "Shilajit", paisNombre: "Panamá", fuentes: [{ etiqueta: "Shopify · Kenku", texto: "Resina natural", origen: "tienda" }], imagenes: ["https://cdn.shopify.com/a.jpg"] });
+  assert.match(p.texto, /Producto: Shilajit/);
+  assert.match(p.texto, /Shopify · Kenku \(origen «tienda»\)/);
+  assert.match(p.texto, /Resina natural/);
+  assert.deepEqual(p.imagenes, ["https://cdn.shopify.com/a.jpg"]);
+  assert.match(p.instrucciones, /NO la inventes/);
+  assert.match(p.instrucciones, /hojilla o de hilo/);
+});
+
+test("sin texto de las tiendas, el pedido manda a leer las imágenes", () => {
+  const p = pedidoFichaProducto({ nombre: "X", paisNombre: "Panamá", fuentes: [], imagenes: ["https://cdn.shopify.com/a.jpg"] });
+  assert.match(p.texto, /usa las imágenes/);
+});
+
+test("lee la ficha, descarta lo que no viene de las fuentes y lo repetido", () => {
+  const f = leerFichaProducto(
+    'Va:\n{"resumen":"Cortadora de cabello eléctrica.","preguntas":[{"pregunta":"¿Es de hojilla o de hilo?","respuesta":"De hojilla, según la imagen.","origen":"imagen"},{"pregunta":"¿Es de hojilla o de hilo?","respuesta":"otra","origen":"tienda"},{"pregunta":"¿Dosis?","respuesta":"1 al día","origen":"sugerida"},{"pregunta":"","respuesta":"x","origen":"tienda"}],"faltan":["¿Cada cuánto se afila?","","¿Trae garantía?"]}',
+  );
+  assert.deepEqual(f, { resumen: "Cortadora de cabello eléctrica.", preguntas: [{ pregunta: "¿Es de hojilla o de hilo?", respuesta: "De hojilla, según la imagen.", origen: "imagen" }], faltan: ["¿Cada cuánto se afila?", "¿Trae garantía?"] });
+});
+
+test("una respuesta que no sirve se descarta", () => {
+  for (const t of ["", "no sé", "{}", '{"resumen":"","preguntas":[]}', '{"resumen":"x",']) assert.equal(leerFichaProducto(t), null, t);
+});
+
+test("la pregunta de la asesora: de la ficha o sugerida, y ante la duda es sugerida", () => {
+  assert.deepEqual(leerRespuestaPregunta('{"respuesta":"De hojilla.","origen":"ficha"}'), { respuesta: "De hojilla.", origen: "ficha" });
+  assert.equal(leerRespuestaPregunta('{"respuesta":"Quizá.","origen":"sugerida"}')?.origen, "sugerida");
+  assert.equal(leerRespuestaPregunta('{"respuesta":"Quizá."}')?.origen, "sugerida");
+  assert.equal(leerRespuestaPregunta('{"origen":"ficha"}'), null);
+});
+
+test("el pedido de la pregunta lleva la ficha y prohíbe dar dosis inventadas", () => {
+  const ficha: FichaProducto = { resumen: "Resina.", preguntas: [{ pregunta: "¿Cómo se usa?", respuesta: "Disuelta en agua.", origen: "tienda" }], faltan: ["¿Cuánto se pausa?"] };
+  const p = pedidoPreguntaProducto({ nombre: "Shilajit", ficha, pregunta: "¿cada cuánto lo pauso?" });
+  assert.match(p.texto, /P: ¿Cómo se usa\?\nR: Disuelta en agua\./);
+  assert.match(p.texto, /Sin confirmar: ¿Cuánto se pausa\?/);
+  assert.match(p.instrucciones, /NO des números ni indicaciones médicas/);
+});
+
+test("la pregunta se guarda sin teléfonos ni correos", () => {
+  assert.equal(limpiarPregunta("  ¿Sirve   para el pelo? escríbeme a ana@correo.com o al +507 6000-0000  "), "¿Sirve para el pelo? escríbeme a o al");
+  assert.equal(limpiarPregunta(null), "");
+});
+
+test("una respuesta del equipo se agrega arriba y quita la duda", () => {
+  const ficha: FichaProducto = { resumen: "R", preguntas: [{ pregunta: "¿Es de hilo?", respuesta: "vieja", origen: "tienda" }], faltan: ["¿Cuánto se pausa?"] };
+  const nueva = conRespuestaDelEquipo(ficha, "¿Cuánto se pausa?", "Una semana, dice el proveedor.");
+  assert.deepEqual(nueva.preguntas[0], { pregunta: "¿Cuánto se pausa?", respuesta: "Una semana, dice el proveedor.", origen: "equipo" });
+  assert.deepEqual(nueva.faltan, []);
+  assert.equal(conRespuestaDelEquipo(nueva, "¿es de hilo?", "No, de hojilla.").preguntas.filter((p) => p.pregunta.toLowerCase() === "¿es de hilo?").length, 1);
+});

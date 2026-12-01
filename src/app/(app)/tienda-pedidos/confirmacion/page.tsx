@@ -17,6 +17,8 @@ import { ConfirmacionTienda } from "./confirmacion-tienda";
 export const metadata = { title: "Confirmación de tienda" };
 
 export const dynamic = "force-dynamic";
+// Armar la ficha de un producto con IA desde la ficha del pedido (lee Shopify y las imágenes) puede tardar.
+export const maxDuration = 120;
 
 /** Hasta dónde se buscan pedidos sin confirmar, aunque el periodo elegido sea más corto (en Mi Reto Digital la cola es «todos los pendientes»). */
 const DIAS_COLA = 60;

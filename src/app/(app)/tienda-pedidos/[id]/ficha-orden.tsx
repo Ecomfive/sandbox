@@ -19,6 +19,7 @@ import { EtiquetasPedido } from "./etiquetas-pedido";
 import { GestionPedido } from "./gestion-pedido";
 import { NovedadServientrega } from "./novedad-servientrega";
 import { EditarDireccion } from "./editar-direccion";
+import { InfoProductos } from "./info-productos";
 import { sugerenciaPermitida, cerradoPorFinanzas, entregaManual } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
@@ -33,6 +34,7 @@ const SECCIONES = [
   { id: "asistente", titulo: "Asistente", corto: "Asistente", icono: InteligenciaIcon },
   { id: "cliente", titulo: "Cliente y dirección", corto: "Cliente", icono: PersonaIcon },
   { id: "productos", titulo: "Productos", corto: "Productos", icono: ProductoIcon },
+  { id: "info", titulo: "Sobre el producto", corto: "Info producto", icono: InteligenciaIcon },
   { id: "costos", titulo: "Ingresos y costos", corto: "Costos", icono: MargenIcon },
   { id: "entrega", titulo: "Entrega", corto: "Entrega", icono: EnvioIcon },
   { id: "postventa", titulo: "Cambios y reembolsos", corto: "Cambios", icono: TransferirIcon },
@@ -424,6 +426,10 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
               {o.forma_pago_entrega && <Dato etiqueta="Pagó con">{PAGO_ENTREGA[o.forma_pago_entrega] ?? o.forma_pago_entrega} <span className="text-xs text-muted-foreground">(repartidor, Monday)</span></Dato>}
               {Number(o.cod_esperado ?? 0) > 0 && <Dato etiqueta="Contra entrega">{o.cod_cobrado !== null && o.cod_cobrado !== undefined ? `cobrado ${dinero(o.cod_cobrado)}` : `por cobrar ${dinero(o.cod_esperado)}`}</Dato>}
             </dl>
+          </Seccion>
+
+          <Seccion id={sid("info")} titulo={S("info").titulo} icono={S("info").icono} extra={<span className="text-xs text-muted-foreground">armado con IA de lo que dicen las tiendas</span>}>
+            <InfoProductos key={orden.id} ordenId={orden.id} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />
           </Seccion>
 
           {c && (
