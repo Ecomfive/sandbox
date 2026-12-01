@@ -2,7 +2,7 @@
 // cada venta entregada y hasta qué CPA de Meta se puede pagar sin perder. Por ahora **solo informa**: no cambia el CPA tope ni lo que el sistema recomienda apagar.
 //
 //   Venta    = lo que se cobra por pedido (el total de los pedidos entregados de un solo producto, en promedio).
-//   Producto = costo por unidad × unidades del pedido. Un 2x1 o un «PACK 2» cuenta como 2 unidades. El costo es el promedio de Compras (primero el del país); si no hay, el de la Matriz. Sin flete ni IVA.
+//   Producto = costo por unidad × unidades del pedido. Un 2x1 o un «PACK 2» trae 2 unidades por oferta; con cantidad 2 o más, la cantidad ya cuenta unidades (`unidadesDeLinea`). El costo es el promedio de Compras (primero el del país); si no hay, el de la Matriz. Sin flete ni IVA.
 //   Queda para anuncios por venta entregada = venta − producto − envíos − operativo.
 //   CPA de Meta para no perder = eso × % de envío × % de entrega (el CPA real es el de Meta ÷ envío ÷ entrega).
 //   Ganancia por venta entregada = venta − producto − costo por venta entregada (CPA real + envíos + operativo).
@@ -47,6 +47,29 @@ export function unidadesPorNombre(nombre: string): number {
   const pack = /\bpack\s*(?:de\s*)?-?\s*(\d{1,2})\b/.exec(t) ?? /\bx\s*(\d{1,2})\b(?!\s*\d)/.exec(t);
   const n = pack ? Number(pack[1]) : 1;
   return n >= 2 && n <= 12 ? n : 1;
+}
+
+/**
+ * Las unidades del producto suelto de una línea de un «2x1» o de un pack del mismo producto (30 nov 2026, regla de Jhokser). `porOferta` es lo que trae una oferta (2 en un 2x1).
+ * Con cantidad 1 son las de la oferta; con 2 o más, la cantidad ya cuenta unidades (nunca menos que una oferta), salvo que el pedido haya pagado una oferta por cada una.
+ */
+export function unidadesDeLinea(cantidad: number, porOferta: number, pagaCadaOferta = false): number {
+  if (porOferta <= 1) return cantidad;
+  if (cantidad <= 1 || pagaCadaOferta) return cantidad * porOferta;
+  return Math.max(cantidad, porOferta);
+}
+
+/** El total que más se repite (en al menos 3 pedidos): lo que vale una oferta. Null si ninguno se repite tanto. */
+export function precioDeOferta(totales: readonly number[]): number | null {
+  const veces = new Map<number, number>();
+  for (const t of totales) veces.set(t, (veces.get(t) ?? 0) + 1);
+  const mas = [...veces].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  return mas && mas[1] >= 3 ? mas[0] : null;
+}
+
+/** El pedido pagó (casi) una oferta entera por cada una de la cantidad. */
+export function pagoCadaOferta(total: number, cantidad: number, oferta: number | null): boolean {
+  return oferta !== null && cantidad >= 2 && total >= 0.85 * cantidad * oferta;
 }
 
 /** Un pedido de un solo producto, ya con sus unidades contadas y su costo (null si no se sabe). */
