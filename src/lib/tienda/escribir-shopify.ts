@@ -328,6 +328,8 @@ export async function quitarPreparadoEnShopify(app: AppTienda, numero: string): 
  * Quita el «Entregado» de un pedido: borra los eventos DELIVERED de sus envíos (1 dic 2026, entregas puestas por error). Solo la API REST de Shopify borra un evento. No toca el pago: «Pagado» no se puede
  * quitar. Devuelve false si no estaba marcado como entregado.
  */
+const idDe = (gid: string) => String(gid).split("/").pop()!.split("?")[0];
+
 export async function quitarEntregadoEnShopify(app: AppTienda, numero: string): Promise<boolean> {
   const token = await tokenCon(app, "write_fulfillments", "quitar el «Entregado» del pedido");
   const pedido = await buscarPedido(app, token, numero);
@@ -337,7 +339,6 @@ export async function quitarEntregadoEnShopify(app: AppTienda, numero: string): 
     "query($id: ID!) { order(id: $id) { fulfillments(first: 10) { id status events(first: 50) { nodes { id status } } } } }",
     { id: pedido.id },
   );
-  const idDe = (gid: string) => String(gid).split("/").pop()!.split("?")[0];
   let quitado = false;
   for (const f of d.order?.fulfillments ?? []) {
     if (f.status === "CANCELLED" || f.status === "ERROR") continue;
