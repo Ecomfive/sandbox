@@ -76,3 +76,28 @@ test("entregado en el sistema y todavía en ruta en Monday: hay que verificarlo"
   assert.match(String(razonAVerificar({ estado: "entregado", entrega: { grupo: "en_ruta", estado: "POSPUESTO" } })), /Monday dice POSPUESTO/);
   assert.equal(razonAVerificar({ estado: "entregado", entrega: { grupo: "en_ruta", estado: "EN REPARTO", fuente: "siscore" } }), null);
 });
+
+import { diasSinMovimiento, entregaPromedio, estadosDeGuia, sinTransportista } from "./logistica";
+
+test("como Mi Reto Digital (1 dic 2026): días sin movimiento, sin transportista, entrega promedio y estados de guía", () => {
+  const hoy = "2026-12-01";
+  assert.equal(diasSinMovimiento({ entrega: { movidoEn: "2026-11-27" }, despachadoEn: "2026-11-20", creado: "2026-11-18T15:00:00Z" }, hoy), 4);
+  assert.equal(diasSinMovimiento({ entrega: null, despachadoEn: "2026-11-29T20:00:00Z", creado: "2026-11-18T15:00:00Z" }, hoy), 2);
+  assert.equal(diasSinMovimiento({ creado: "2026-11-30T12:00:00Z" }, hoy), 1);
+  assert.equal(sinTransportista({ entrega: null }), true);
+  assert.equal(sinTransportista({ entrega: { grupo: "en_ruta" } }), false);
+  const ps = [
+    { despachadoEn: "2026-11-20", entrega: { fuente: "monday", grupo: "entregado", fecha: "2026-11-22" } },
+    { despachadoEn: "2026-11-20", entrega: { fuente: "monday", grupo: "entregado", fecha: "2026-11-23" } },
+    { despachadoEn: "2026-11-20", entrega: { fuente: "siscore", grupo: "entregado", fecha: "2026-11-24" } },
+    { despachadoEn: null, entrega: { fuente: "siscore", grupo: "entregado", fecha: "2026-11-24" } },
+    { despachadoEn: "2026-11-20", entrega: { fuente: "siscore", grupo: "en_ruta", fecha: "2026-11-24" } },
+  ];
+  assert.deepEqual(entregaPromedio(ps, "Ciudad"), { dias: 2.5, pedidos: 2 });
+  assert.deepEqual(entregaPromedio(ps, "Interior"), { dias: 4, pedidos: 1 });
+  assert.deepEqual(entregaPromedio([], "Interior"), { dias: null, pedidos: 0 });
+  assert.deepEqual(estadosDeGuia([{ entrega: { estado: "Inventario CPL PANAMA" } }, { entrega: null }, { entrega: { estado: "Inventario  CPL PANAMA" } }]), [
+    { estado: "Inventario CPL PANAMA", n: 2 },
+    { estado: "Sin registro", n: 1 },
+  ]);
+});

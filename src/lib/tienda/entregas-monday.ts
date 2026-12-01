@@ -23,6 +23,11 @@ export interface EntregaMonday {
   novedad?: boolean;
   /** Monday, tablero de devoluciones: lo que decidieron los asesores (DESINTEGRADO, PROCESADO, PENDIENTE). */
   asesores?: string | null;
+  /**
+   * El día del último movimiento (AAAA-MM-DD, 1 dic 2026, «días sin movimiento» de Logística): en Servientrega, el día de su estado actual; en Monday,
+   * el último entre el día del reparto y la última actualización de la fila.
+   */
+  movidoEn?: string | null;
 }
 
 /**
@@ -102,7 +107,9 @@ export async function entregasDeOrdenes(supabase: SupabaseClient, ordenIds: stri
     const previa = mapa.get(d.orden_id);
     if (previa && previa.clave >= clave) continue;
     const causa = causaDespacho(d.causa_rechazo, d.estado_asesores, d.observaciones_asesores);
-    mapa.set(d.orden_id, { clave, grupo: d.estado_grupo, estado: d.estado, repartidor: d.courier, fecha, causa, asesores: d.estado_asesores ?? null });
+    const actualizado = d.actualizado_monday ? new Date(d.actualizado_monday).toLocaleDateString("en-CA", { timeZone: "America/Panama" }) : null;
+    const movidoEn = [fecha, actualizado].filter((x): x is string => !!x).sort().at(-1) ?? null;
+    mapa.set(d.orden_id, { clave, grupo: d.estado_grupo, estado: d.estado, repartidor: d.courier, fecha, causa, asesores: d.estado_asesores ?? null, movidoEn });
   }
   return new Map(
     [...mapa].map(([k, v]) => {
@@ -146,6 +153,7 @@ export async function guiasDeOrdenes(supabase: SupabaseClient, ordenIds: string[
       guia: g.guia,
       visitas: g.visitas_sin_entregar,
       novedad: g.estado_grupo === "novedad",
+      movidoEn: g.fecha_estado ? String(g.fecha_estado).slice(0, 10) : null,
     });
   }
   return new Map(

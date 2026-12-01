@@ -184,10 +184,17 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
       return (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <Pastilla tono={e.tono}>{e.etiqueta}</Pastilla>
-          {monday && (
-            <span className="max-w-[9rem] truncate text-xs font-medium text-primary" title={[monday, p.entrega?.repartidor, p.entrega?.causa].filter(Boolean).join(" · ")}>
-              {monday}
+          {/* La novedad de Servientrega sin gestionar va en rojo (1 dic 2026, pedido de Beatriz): la asesora tiene que hablar con el cliente. */}
+          {p.novedadServientrega && !["cancelado", "entregado", "devuelto"].includes(p.estado) ? (
+            <span className="max-w-[12rem] truncate text-xs font-semibold text-destructive" title={`Novedad de Servientrega: ${p.novedadServientrega}`}>
+              Servientrega: {p.novedadServientrega}
             </span>
+          ) : (
+            monday && (
+              <span className="max-w-[9rem] truncate text-xs font-medium text-primary" title={[monday, p.entrega?.repartidor, p.entrega?.causa].filter(Boolean).join(" · ")}>
+                {monday}
+              </span>
+            )
           )}
           {/* El caso de cambios y reembolsos de Monday (14 nov 2026), en cualquier estado del pedido. */}
           {p.postventa && (
@@ -354,6 +361,7 @@ export function PedidosTienda({
   abrirInicial = null,
   programados,
   hoy,
+  vistaInicial = null,
 }: {
   pedidos: PedidoFila[];
   codigoPais: string;
@@ -368,11 +376,13 @@ export function PedidosTienda({
   programados: ProgramadosDeTiendas;
   /** Hoy en Panamá (AAAA-MM-DD), para «cuánto falta». */
   hoy: string;
+  /** La vista que llega en la dirección (`?vista=`): el aviso de novedades de Servientrega abre «Novedad Servientrega» (1 dic 2026). */
+  vistaInicial?: string | null;
 }) {
   const router = useRouter();
   const [estado, setEstado] = useState<EstadoPedido | null>(null);
   // Las vistas del manual ATC (24 nov 2026): reemplazan las pestañas del Sheet de atención al cliente. Una vista y una tarjeta no se combinan.
-  const [vista, setVista] = useState<string | null>(null);
+  const [vista, setVista] = useState<string | null>(vistaInicial);
   const [ahora] = useState(ahoraMs);
   const [abierto, setAbierto] = useState<string | null>(abrirInicial);
   const [orden, setOrden] = useState<string[]>([]);

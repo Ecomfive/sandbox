@@ -17,6 +17,7 @@ import { etiquetasDe, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { NotasOrden } from "./notas-orden";
 import { EtiquetasPedido } from "./etiquetas-pedido";
 import { GestionPedido } from "./gestion-pedido";
+import { NovedadServientrega } from "./novedad-servientrega";
 import { EditarDireccion } from "./editar-direccion";
 import { sugerenciaPermitida, cerradoPorFinanzas, entregaManual } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
@@ -298,6 +299,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
       <div className="grid min-h-0 flex-1 grid-cols-1 @2xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] @2xl:grid-rows-[minmax(0,1fr)] @5xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         <div className="flex min-w-0 flex-col @2xl:min-h-0 @2xl:overflow-y-auto">
           <LineaTiempo pasos={pasos} />
+          {/* La novedad de Servientrega (1 dic 2026): en rojo hasta que la asesora la gestiona. */}
+          {orden.novedadServientrega && <NovedadServientrega ordenId={orden.id} novedad={orden.novedadServientrega} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />}
           {/* Un botón por cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. `shrink-0`: sin él, la columna con altura fija
               los aplastaba a cero y no se veían (1 dic 2026). En una ficha ancha van todos a la vista (en dos filas si hace falta). */}
           <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex shrink-0 gap-1.5 overflow-x-auto border-y @2xl:top-0 @2xl:flex-wrap border-border bg-card px-5 py-2">

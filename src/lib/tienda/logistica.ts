@@ -92,3 +92,53 @@ export function razonAVerificar(p: {
   if (p.estado === "devuelto" && e?.grupo === "entregado") return `El sistema lo tiene devuelto y ${quien} dice ${e.estado ?? "entregado"}`;
   return null;
 }
+
+// ── Como la Logística de Mi Reto Digital (1 dic 2026, pedido de Hernán): días sin movimiento, sin transportista y entrega promedio ──
+
+/** Desde cuántos días sin movimiento un pedido en ruta se marca (tarjeta «Sin movimiento 3+ días»). */
+export const DIAS_SIN_MOVIMIENTO = 3;
+
+/** El día (AAAA-MM-DD) de una fecha que puede venir como día o como momento (ISO): el momento, en hora de Panamá. */
+export const diaDe = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : new Date(x).toLocaleDateString("en-CA", { timeZone: "America/Panama" }));
+
+/**
+ * Días sin movimiento de un pedido: desde el último movimiento de la guía (Servientrega) o de la fila de Monday; sin registro, desde que salió y, sin
+ * eso, desde el pedido. Es lo que dice si un paquete está trabado (los días desde el pedido no lo dicen).
+ */
+export function diasSinMovimiento(p: { entrega?: { movidoEn?: string | null } | null; despachadoEn?: string | null; creado: string }, hoy: string): number {
+  const base = p.entrega?.movidoEn ?? p.despachadoEn ?? p.creado;
+  return diasDesde(diaDe(base), hoy);
+}
+
+/** En ruta sin transportista: no tiene guía de Servientrega ni fila en Monday (nadie lo registró como llevado). */
+export const sinTransportista = (p: { entrega?: unknown }) => !p.entrega;
+
+/**
+ * Cuánto tarda en entregarse, en días, de los entregados con fecha de salida y de entrega: el promedio con un decimal y cuántos se contaron
+ * (`null` sin ninguno). `zona`: «Ciudad» (Monday) o «Interior» (Servientrega), por la fuente de la entrega.
+ */
+export function entregaPromedio(
+  pedidos: { despachadoEn?: string | null; entrega?: { fuente?: string; grupo: string; fecha: string | null } | null }[],
+  zona: "Ciudad" | "Interior",
+): { dias: number | null; pedidos: number } {
+  const dias: number[] = [];
+  for (const p of pedidos) {
+    const e = p.entrega;
+    if (!e || e.grupo !== "entregado" || !e.fecha || !p.despachadoEn) continue;
+    if ((e.fuente === "siscore") !== (zona === "Interior")) continue;
+    const d = diasDesde(diaDe(p.despachadoEn), diaDe(e.fecha));
+    if (d <= 60) dias.push(d);
+  }
+  if (!dias.length) return { dias: null, pedidos: 0 };
+  return { dias: Math.round((dias.reduce((s, x) => s + x, 0) / dias.length) * 10) / 10, pedidos: dias.length };
+}
+
+/** Los estados de la guía (o de Monday) de esos pedidos, con cuántos hay de cada uno, del más común al menos (para el filtro de Logística). */
+export function estadosDeGuia(pedidos: { entrega?: { estado: string | null } | null }[]): { estado: string; n: number }[] {
+  const c = new Map<string, number>();
+  for (const p of pedidos) {
+    const e = (p.entrega?.estado ?? "").replace(/\s+/g, " ").trim() || "Sin registro";
+    c.set(e, (c.get(e) ?? 0) + 1);
+  }
+  return [...c].map(([estado, n]) => ({ estado, n })).sort((a, b) => b.n - a.n || a.estado.localeCompare(b.estado, "es"));
+}

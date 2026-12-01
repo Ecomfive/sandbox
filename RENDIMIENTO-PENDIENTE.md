@@ -108,3 +108,20 @@ cortadas en 1000 filas.
 
 Pendiente (tercera tanda): `crm_sincronizar_ordenes` solo lo nuevo (corre en la carga diaria, no al abrir páginas); los eventos de
 Compras y el historial de Scraping resumidos en SQL si crecen; límite a rangos personalizados (ya no urge: «Hoy» suma en la base).
+
+## Tercera tanda, 1 dic 2026 (memoria de la base al límite)
+
+Supabase (última hora, Small 2 GB): memoria usada 1,66 GB, «Memory commitment» 2,41 GB **PROBLEMATIC**, CPU 11 %, IOPS ~2, disco 0,65 de 2 GB.
+El aviso «Disk IO budget» que se vio era del 22 oct (cuando la base era Nano). Query Performance acumula semanas: la consulta de líneas de
+`ven_orden_lineas` con `ven_ordenes!inner` (16 %) ya se había cambiado a `.in("orden_id")`.
+
+Aplicado (menos llamadas repetidas, sin migración):
+1. `dropi_ventas_diarias_compactas` de todo el país guardada 3 min (`ventas-compactas.ts`): ~37.000 llamadas.
+2. `meta_gasto_por_anuncio` guardada 5 min (`analizar-videos.ts`): ~14.500 llamadas de ~100 ms.
+3. `obtenerPendientesHoy` (conteo de Novedad, ~18.000 llamadas de ~146 ms) de 45 s a 2 min.
+
+Revisado y descartado: `staging_ordenes_dropi` (41.328 filas, 49 MB) NO es una fuga: `ingerirPedidos` ya llama a
+`dropi_staging_ordenes_limpiar()` al final y queda una copia por pedido, que usa el resumen mensual (0340).
+
+Si la memoria sigue «PROBLEMATIC» en unos días, lo que queda es subir a Medium (4 GB): el «commitment» depende sobre todo de la
+configuración de Postgres y de las conexiones, no de una consulta. Para medir limpio conviene «Reset report» en Query Performance.
