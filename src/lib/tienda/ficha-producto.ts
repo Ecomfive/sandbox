@@ -8,13 +8,14 @@
 import type { EntradaTexto } from "@/lib/publicaciones/ia/openai";
 
 /** De dónde sale cada respuesta de la ficha. */
-export type OrigenRespuesta = "tienda" | "imagen" | "icomfly" | "equipo" | "sugerida";
+export type OrigenRespuesta = "tienda" | "imagen" | "icomfly" | "equipo" | "internet" | "sugerida";
 
 export const ETIQUETA_ORIGEN: Record<OrigenRespuesta, string> = {
   tienda: "Dice la tienda",
   imagen: "Dice la imagen del producto",
   icomfly: "Dice iComfly",
-  equipo: "Lo confirmó el equipo",
+  equipo: "Lo averiguó el equipo",
+  internet: "Investigada en internet y elegida por el equipo",
   sugerida: "Sugerida: falta confirmarla",
 };
 
@@ -22,6 +23,8 @@ export interface PreguntaProducto {
   pregunta: string;
   respuesta: string;
   origen: OrigenRespuesta;
+  /** Quién la puso o la corrigió (las que escribe el equipo). */
+  por?: string | null;
 }
 
 export interface FichaProducto {
@@ -38,7 +41,7 @@ export interface FuenteTexto {
   etiqueta: string;
   texto: string;
   /** El origen que se le anota a lo que salga de aquí. */
-  origen: Exclude<OrigenRespuesta, "equipo" | "sugerida">;
+  origen: Exclude<OrigenRespuesta, "equipo" | "internet" | "sugerida">;
 }
 
 export const MAX_PREGUNTAS = 14;
@@ -198,17 +201,64 @@ export function limpiarPregunta(v: unknown): string {
     .trim();
 }
 
-/** La ficha con una pregunta contestada por el equipo agregada (o puesta de nuevo si ya estaba). */
-export function conRespuestaDelEquipo(ficha: FichaProducto, pregunta: string, respuesta: string): FichaProducto {
+/** Las respuestas que puso una persona del equipo: se conservan al armar la ficha de nuevo. */
+export const esDelEquipo = (p: Pick<PreguntaProducto, "origen">) => p.origen === "equipo" || p.origen === "internet";
+
+/**
+ * La ficha con la respuesta de una persona del equipo (averiguada por ella o elegida entre las que encontró la IA en internet): se agrega arriba, o reemplaza la que ya había
+ * de esa pregunta (también para **corregir** una respuesta), y la pregunta deja de estar en «faltan».
+ */
+export function conRespuestaDelEquipo(ficha: FichaProducto, pregunta: string, respuesta: string, opciones: { origen?: "equipo" | "internet"; por?: string | null } = {}): FichaProducto {
   const p = limpiar(pregunta, 200);
   const r = limpiar(respuesta, 700);
   const clave = p.toLowerCase();
   const resto = ficha.preguntas.filter((x) => x.pregunta.toLowerCase() !== clave);
-  const nueva: PreguntaProducto = { pregunta: p, respuesta: r, origen: "equipo" };
+  const nueva: PreguntaProducto = { pregunta: p, respuesta: r, origen: opciones.origen ?? "equipo", por: opciones.por ? limpiar(opciones.por, 120) : null };
   return {
     ...ficha,
-    preguntas: [nueva, ...resto].slice(0, MAX_PREGUNTAS + 10),
-    // Si estaba en «faltan» con palabras parecidas, ya no falta.
+    preguntas: [nueva, ...resto].slice(0, MAX_PREGUNTAS + 20),
     faltan: ficha.faltan.filter((f) => f.toLowerCase() !== clave),
   };
+}
+
+export interface CandidataInvestigada {
+  respuesta: string;
+  /** De qué página salió, en una frase corta («Fabricante», «Blog de salud»). */
+  fuente: string;
+}
+
+/** El pedido para investigar en internet una pregunta que la ficha no contesta. La IA busca y propone posibles respuestas; la persona decide. */
+export function pedidoInvestigarPregunta(d: { nombre: string; paisNombre: string; resumen: string; pregunta: string }): EntradaTexto {
+  const instrucciones = [
+    `Eres una asesora de atención al cliente de una tienda en línea de ${d.paisNombre}. Una compañera necesita contestarle a un cliente algo sobre un producto y la ficha del producto no lo dice. Busca en internet (página del fabricante o del proveedor, tiendas serias, fichas técnicas) y propone hasta 3 posibles respuestas.`,
+    "Reglas:",
+    "- Cada respuesta debe salir de lo que encontraste: no inventes. Si las fuentes se contradicen, da una respuesta por cada versión. Si no encuentras nada confiable, devuelve la lista vacía.",
+    "- Respuestas cortas, listas para decírselas al cliente por WhatsApp, en español, sin viñetas largas. En «fuente» di de qué página sale.",
+    "- En dosis, frecuencia, pausas, precauciones o contraindicaciones de suplementos o productos de salud, solo repite lo que diga una fuente seria (fabricante, etiqueta, ficha técnica), tal cual; no deduzcas ni des consejos médicos propios. No prometas resultados ni cures.",
+    "- Si es el mismo producto que dice la ficha pero la fuente habla de otro modelo o marca, dilo en la respuesta.",
+    'Responde SOLO un JSON, sin texto antes ni después: {"candidatas": [{"respuesta": "…", "fuente": "…"}]}',
+  ].join("\n");
+  return { instrucciones, texto: `Producto: ${d.nombre}\nQué es (según la ficha): ${d.resumen || "(sin resumen)"}\n\nPregunta del cliente: ${d.pregunta}`, imagenes: [] };
+}
+
+/** Lee las posibles respuestas de la IA; lista vacía si no hay o no sirven. Todo se limpia y se limita. */
+export function leerCandidatas(texto: string): CandidataInvestigada[] {
+  const t = String(texto ?? "");
+  const ini = t.indexOf("{");
+  const fin = t.lastIndexOf("}");
+  if (ini < 0 || fin <= ini) return [];
+  try {
+    const j = JSON.parse(t.slice(ini, fin + 1)) as Record<string, unknown>;
+    const salida: CandidataInvestigada[] = [];
+    for (const c of Array.isArray(j.candidatas) ? (j.candidatas as unknown[]) : []) {
+      const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
+      const respuesta = limpiar(o.respuesta, 600);
+      if (respuesta.length < 3 || salida.some((x) => x.respuesta.toLowerCase() === respuesta.toLowerCase())) continue;
+      salida.push({ respuesta, fuente: limpiar(o.fuente, 120) });
+      if (salida.length >= 3) break;
+    }
+    return salida;
+  } catch {
+    return [];
+  }
 }
