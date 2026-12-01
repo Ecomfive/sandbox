@@ -104,6 +104,7 @@ export function pedidoFichaProducto(d: { nombre: string; paisNombre: string; fue
     "- No prometas resultados ni cures ni trates enfermedades: si la fuente lo dice, escríbelo como lo dice («según la tienda: …»), sin reforzarlo.",
     "- Respuestas cortas y claras, en español, como se las diría una asesora a un cliente por WhatsApp. Sin viñetas largas.",
     `- Preguntas que sueles cubrir si hay información: ${ESTANDAR.join(" · ")}. Agrega las que tengan sentido para este producto. Máximo ${MAX_PREGUNTAS} preguntas y ${MAX_FALTAN} en «faltan».`,
+    "- Las preguntas de la lista son una guía, no un formulario: SOLO las que tengan sentido para ESTE tipo de producto, tanto en «preguntas» como en «faltan». No preguntes cada cuánto se toma, cuándo se pausa o cuándo se ven resultados de algo que no se toma ni se aplica (una cortadora, un tapete, un irrigador); para esos productos pregunta lo que sí importa (cómo se monta, medidas, batería o energía, accesorios, garantía, cuidado). En «faltan» solo lo que un cliente de este producto de verdad podría preguntar y las fuentes no dicen.",
     "- Si dos fuentes se contradicen, di las dos en la respuesta y que la asesora confirme.",
     "Responde SOLO un JSON, sin texto antes ni después: {\"resumen\": \"qué es el producto en una o dos frases\", \"preguntas\": [{\"pregunta\": \"…\", \"respuesta\": \"…\", \"origen\": \"tienda|imagen|icomfly\"}], \"faltan\": [\"…\"]}",
   ].join("\n");
