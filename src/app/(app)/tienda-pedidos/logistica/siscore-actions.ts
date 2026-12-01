@@ -12,6 +12,7 @@ import { grupoDeEstadoGuia, guiaAntesDelPedido, leerLecturaSiscore, momentoEntre
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { actualizarEntregas, completarDatosEntrega } from "@/lib/tienda/actualizar-entregas";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
+import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
 
 const RUTA = "/tienda-pedidos/logistica";
 const BUCKET = "wms-compras";
@@ -276,6 +277,8 @@ export async function procesarLecturaSiscore(
     const shopify = tienda
       ? await cargarGuiasSolas(supabase, tienda.id, persona, Date.now() + 60_000).catch((e: unknown) => ({ cargadas: 0, yaTenian: 0, pendientes: 0, quedan: 0, aviso: e instanceof Error ? e.message : "No se pudieron cargar las guías en Shopify." }))
       : null;
+    // Las novedades nuevas de Servientrega se avisan al terminar la lectura (1 dic 2026), sin esperar la carga programada.
+    await avisarNovedadesServientrega(supabase).catch(() => null);
     revalidatePath(RUTA);
     revalidatePath("/tienda-pedidos");
     return { guias: resumen.guias, conPedido: resumen.conPedido, rastreadas: resumen.rastreadas, cliente: lectura.cliente, shopify };

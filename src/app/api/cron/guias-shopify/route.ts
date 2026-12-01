@@ -8,6 +8,7 @@ import { avisarEntregadosPagados } from "@/lib/tienda/entregado-whatsapp";
 import { marcarEntregadosEnShopify, marcarPagadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
 import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
+import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -22,7 +23,8 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *  2. carga en Shopify las guías que faltan en cada tienda con «Escribir en Shopify» (las de los pedidos en camino, con aviso al cliente; las ya
  *     entregadas, sin aviso), sin el minuto de tope que tiene la lectura;
  *  3. marca «Entregado» en Shopify los pedidos que Servientrega o Monday dan por entregados, y lo quita en los que el sistema deshizo;
- *  4. pasa a «Pagado» los entregados que traen la prueba del pago y, con el pago registrado, le manda al cliente «Entregado a destino».
+ *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382);
+ *  5. pasa a «Pagado» los entregados que traen la prueba del pago y, con el pago registrado, le manda al cliente «Entregado a destino».
  */
 export async function GET(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -46,13 +48,14 @@ export async function GET(request: Request) {
       guias[lista[i].nombre as string] = await cargarGuiasSolas(supabase, lista[i].id as string, SISTEMA, Date.now() + parte).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     }
     const falla = (e: unknown) => ({ error: e instanceof Error ? e.message : "falló" });
+    const novedades = await avisarNovedadesServientrega(supabase).catch(falla);
     // Cada paso deja tiempo a los siguientes: lo que no alcance va en la próxima pasada.
     const queda = Math.max(0, fin - Date.now());
     const deshechos = await quitarEntregadosDeshechos(supabase, Date.now() + queda * 0.2).catch(falla);
     const entregados = await marcarEntregadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.5).catch(falla);
     const pagados = await marcarPagadosEnShopify(supabase, Date.now() + Math.max(0, fin - Date.now()) * 0.6).catch(falla);
     const mensajes = await avisarEntregadosPagados(supabase, fin).catch(falla);
-    const resumen = { monday, entregas, esperas, guias, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, entregas, esperas, guias, novedades, deshechos, entregados, pagados, mensajes, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {
