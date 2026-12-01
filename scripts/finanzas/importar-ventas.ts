@@ -29,7 +29,7 @@ import { origenDeArchivo } from "../../src/lib/finanzas/guardar-libro";
 import { complementos, leerGuias, leerMapeoProductos, leerMatriz, leerMonday, resumirLeido } from "../../src/lib/ventas/matriz";
 import { TAMANO_LOTE_VENTAS, guardarLoteOrdenes, guardarMapeoProductos } from "../../src/lib/ventas/guardar";
 import { guardarLoteMatriz } from "../../src/lib/ventas/reporteria-importar";
-import { aplicarVinculosDeTienda } from "../../src/lib/tienda/productos-shopify";
+import { aplicarVinculosDeTienda, completarLineas } from "../../src/lib/tienda/productos-shopify";
 
 const APLICAR = process.argv.includes("--aplicar");
 const REPORTERIA = process.argv.includes("--reporteria");
@@ -121,6 +121,7 @@ async function main() {
     // Las líneas reescritas vuelven a tomar el producto nuestro unido (Productos de Shopify): una vez por tienda, no por lote.
     const { data: ts } = await supabase.from("tiendas").select("id, nombre");
     for (const t of ts ?? []) console.log(`Productos unidos en ${t.nombre}: ${await aplicarVinculosDeTienda(supabase, t.id as string)} líneas`);
+    console.log(`Líneas completadas por SKU, nombre y unidades: ${await completarLineas(supabase, null)}`);
   }
   const mapeos = await guardarMapeoProductos(supabase, ORIGEN, mapeo);
   console.log(`\nNuevas: ${nuevas} · actualizadas: ${actualizadas} · sin cambios: ${sinCambios} · mapeo: ${mapeos}`);

@@ -9,6 +9,7 @@ import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { mismaTiendaUnidad, nombreComparable } from "./ordenes-finanzas";
 import { accesoDeApp, appDeTienda } from "./shopify-app";
+import { packsDeDos, productoSegunUnidades, type PacksDeDos } from "./unidades-pack";
 import { buscadorPorSku, unionesPorSku } from "./vincular-variante";
 
 const VERSION_API = "2026-07";
@@ -57,6 +58,26 @@ export interface ResultadoProductos {
 async function catalogoPorSku(supabase: SupabaseClient): Promise<(sku: string | null | undefined) => string | null> {
   const filas = await traerTodasLasFilas<{ id: string; codigo: string; numero: number | null; padre_id: string | null }>((d, h) => supabase.from("skus_maestros").select("id, codigo, numero, padre_id").order("id").range(d, h));
   return buscadorPorSku(filas.map((f) => ({ id: f.id, codigo: f.codigo, numero: f.numero, padreId: f.padre_id })));
+}
+
+/** Los packs de 2 del catálogo (ver `unidades-pack.ts`). */
+async function leerPacks(supabase: SupabaseClient): Promise<PacksDeDos> {
+  const filas = await traerTodasLasFilas<{ combo_id: string; componente_id: string; cantidad: number }>((d, h) => supabase.from("sku_maestro_componentes").select("combo_id, componente_id, cantidad").order("id").range(d, h));
+  return packsDeDos(filas.map((f) => ({ comboId: f.combo_id, componenteId: f.componente_id, cantidad: Number(f.cantidad) })));
+}
+
+/**
+ * Lo que la base completa sola (`ven_completar_lineas`, migración 0378): las líneas sin producto cuyo SKU o nombre ya está unido a un único producto, y las unidades de los 2x1. Sin `ordenes`, todo.
+ * Nunca lanza (sin la migración no hace nada). Devuelve cuántas líneas cambiaron.
+ */
+export async function completarLineas(supabase: SupabaseClient, ordenes: string[] | null): Promise<number> {
+  try {
+    const { data, error } = await supabase.rpc("ven_completar_lineas", { p_ordenes: ordenes });
+    if (error || !data || typeof data !== "object") return 0;
+    return Object.values(data as Record<string, unknown>).reduce<number>((t, n) => t + (Number(n) || 0), 0);
+  } catch {
+    return 0;
+  }
 }
 
 /** Une las variantes de la tienda que traen nuestro SKU y sobre las que nadie había decidido (`unionesPorSku`). `vinculado_por` queda vacío: lo hizo el sistema. */
@@ -178,7 +199,8 @@ async function unidadDeTienda(supabase: SupabaseClient, tiendaId: string): Promi
 /**
  * Pasa las uniones de la tienda a las líneas de sus pedidos (`ven_orden_lineas.sku_maestro_id`): por la unión del SKU de Shopify; si no la hay y la línea no
  * tiene producto, por nuestro «N.º/SKU» (así el pedido de un producto recién creado no queda «Sin vincular»); y, en las líneas sin SKU (el Excel), por el
- * nombre exacto del producto cuando ese producto de Shopify tiene una sola unión. Solo cambia las líneas cuyo producto no coincide. Devuelve cuántas.
+ * nombre exacto del producto cuando ese producto de Shopify tiene una sola unión. En un 2x1 o pack de 2, la cantidad decide entre el pack y el individual (`productoSegunUnidades`).
+ * Solo cambia las líneas cuyo producto no coincide. Devuelve cuántas.
  */
 export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId: string, soloOrdenes?: string[]): Promise<number> {
   const unidad = await unidadDeTienda(supabase, tiendaId);
@@ -199,16 +221,18 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
     supabase.from("tienda_variantes").select("sku").eq("tienda_id", tiendaId).is("sku_maestro_id", null).not("vinculado_por", "is", null).order("id").range(d, h),
   );
   const sinUnir = new Set(decididas.flatMap((v) => (v.sku ? [skuLimpio(v.sku)] : [])));
+  const packs = await leerPacks(supabase);
   // Nuestro catálogo solo se lee si hace falta.
   let catalogo: ((sku: string | null | undefined) => string | null) | null = null;
   // Las líneas de la tienda (o solo las de esos pedidos), de a 1 000. Se agrupan por lo que las une (su SKU o el nombre del producto) y su destino.
-  const grupos = new Map<string, { destino: string; campo: "sku" | "producto"; valor: string; soloVacias: boolean; ordenes: Set<string> }>();
+  type Grupo = { destino: string; campo: "sku" | "producto"; valor: string; soloVacias: boolean; varias: boolean; nombre: string | null };
+  const grupos = new Map<string, Grupo & { ordenes: Set<string> }>();
   for (let desde = 0; ; desde += 1000) {
-    let q = supabase.from("ven_orden_lineas").select("orden_id, linea, producto, sku, sku_maestro_id, ven_ordenes!inner(unidad_id)").eq("ven_ordenes.unidad_id", unidad);
+    let q = supabase.from("ven_orden_lineas").select("orden_id, linea, producto, cantidad, sku, sku_maestro_id, ven_ordenes!inner(unidad_id)").eq("ven_ordenes.unidad_id", unidad);
     if (soloOrdenes) q = q.in("orden_id", soloOrdenes);
     const { data, error } = await q.order("orden_id").order("linea").range(desde, desde + 999);
     if (error || !data?.length) break;
-    for (const l of data as { orden_id: string; linea: number; producto: string | null; sku: string | null; sku_maestro_id: string | null }[]) {
+    for (const l of data as { orden_id: string; linea: number; producto: string | null; cantidad: number; sku: string | null; sku_maestro_id: string | null }[]) {
       let destino: string | undefined;
       let campo: "sku" | "producto" = "sku";
       let valor = "";
@@ -230,25 +254,31 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
         campo = "producto";
         valor = l.producto;
       }
-      if (!destino || destino === l.sku_maestro_id) continue;
-      const clave = `${destino}|${campo}|${valor}|${soloVacias}`;
-      const g = grupos.get(clave) ?? { destino, campo, valor, soloVacias, ordenes: new Set<string>() };
+      if (!destino) continue;
+      const cantidad = Number(l.cantidad);
+      destino = productoSegunUnidades(destino, cantidad, l.producto ?? "", packs);
+      if (destino === l.sku_maestro_id) continue;
+      const varias = cantidad >= 2;
+      const clave = JSON.stringify([destino, campo, valor, soloVacias, varias, l.producto]);
+      const g = grupos.get(clave) ?? { destino, campo, valor, soloVacias, varias, nombre: l.producto, ordenes: new Set<string>() };
       g.ordenes.add(l.orden_id);
       grupos.set(clave, g);
     }
     if (data.length < 1000) break;
   }
   // Cada grupo se actualiza de a 150 pedidos (por su SKU o su nombre exacto dentro de esos pedidos), 8 consultas a la vez.
-  const tareas: { destino: string; campo: "sku" | "producto"; valor: string; soloVacias: boolean; ordenes: string[] }[] = [];
+  const tareas: (Grupo & { ordenes: string[] })[] = [];
   for (const g of grupos.values()) {
     const ordenes = [...g.ordenes];
-    for (let i = 0; i < ordenes.length; i += 150) tareas.push({ destino: g.destino, campo: g.campo, valor: g.valor, soloVacias: g.soloVacias, ordenes: ordenes.slice(i, i + 150) });
+    for (let i = 0; i < ordenes.length; i += 150) tareas.push({ ...g, ordenes: ordenes.slice(i, i + 150) });
   }
   let total = 0;
   for (let i = 0; i < tareas.length; i += 8) {
     const hechas = await Promise.all(
       tareas.slice(i, i + 8).map((t) => {
-        const q = supabase.from("ven_orden_lineas").update({ sku_maestro_id: t.destino }, { count: "exact" }).eq(t.campo, t.valor).in("orden_id", t.ordenes);
+        let q = supabase.from("ven_orden_lineas").update({ sku_maestro_id: t.destino }, { count: "exact" }).eq(t.campo, t.valor).in("orden_id", t.ordenes);
+        q = t.varias ? q.gte("cantidad", 2) : q.lt("cantidad", 2);
+        if (t.campo === "sku" && t.nombre !== null) q = q.eq("producto", t.nombre);
         return t.soloVacias ? q.is("sku_maestro_id", null) : q;
       }),
     );
@@ -257,17 +287,19 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
   return total;
 }
 
-/** Cuando se deshace una unión: las líneas de la tienda con ese SKU que tenían ese producto lo pierden. */
+/** Cuando se deshace una unión: las líneas de la tienda con ese SKU que tenían ese producto (o su pack de 2, o su individual) lo pierden. */
 export async function quitarVinculoDeLineas(supabase: SupabaseClient, tiendaId: string, sku: string, anterior: string): Promise<void> {
   const unidad = await unidadDeTienda(supabase, tiendaId);
   if (!unidad) return;
-  const { data } = await supabase.from("ven_orden_lineas").select("orden_id, ven_ordenes!inner(unidad_id)").eq("ven_ordenes.unidad_id", unidad).eq("sku", sku).eq("sku_maestro_id", anterior).limit(5000);
+  const packs = await leerPacks(supabase);
+  const suyos = [anterior, packs.baseDe.get(anterior), packs.packDe.get(anterior)].filter((x): x is string => !!x);
+  const { data } = await supabase.from("ven_orden_lineas").select("orden_id, ven_ordenes!inner(unidad_id)").eq("ven_ordenes.unidad_id", unidad).eq("sku", sku).in("sku_maestro_id", suyos).limit(5000);
   const ordenes = [...new Set((data ?? []).map((l) => l.orden_id as string))];
   for (let i = 0; i < ordenes.length; i += 150)
-    await supabase.from("ven_orden_lineas").update({ sku_maestro_id: null }).eq("sku", sku).eq("sku_maestro_id", anterior).in("orden_id", ordenes.slice(i, i + 150));
+    await supabase.from("ven_orden_lineas").update({ sku_maestro_id: null }).eq("sku", sku).in("sku_maestro_id", suyos).in("orden_id", ordenes.slice(i, i + 150));
 }
 
-/** Para los pedidos recién guardados de Shopify (por su `origen_clave`): sus líneas toman el producto de las uniones de su tienda. Nunca lanza. */
+/** Para los pedidos recién guardados (por su `origen_clave`): sus líneas toman el producto de las uniones de su tienda y lo que la base completa sola. Nunca lanza. */
 export async function aplicarVinculosDeOrdenes(supabase: SupabaseClient, origenClaves: string[]): Promise<void> {
   try {
     if (!origenClaves.length) return;
@@ -281,6 +313,8 @@ export async function aplicarVinculosDeOrdenes(supabase: SupabaseClient, origenC
       const ids = unidad ? porUnidad.get(unidad) : undefined;
       if (ids?.length) await aplicarVinculosDeTienda(supabase, t.id as string, ids);
     }
+    // También los pedidos de unidades sin tienda conectada.
+    await completarLineas(supabase, (ords ?? []).map((o) => o.id as string));
   } catch {
     // La próxima revisión de la tienda lo completa.
   }
