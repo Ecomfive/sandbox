@@ -265,6 +265,33 @@ export async function marcarEntregadoEnShopify(app: AppTienda, numero: string): 
   if (errores.length) throw new Error(`Shopify no lo marcó como entregado: ${errores[0].message}`);
 }
 
+/**
+ * Quita el «Entregado» de un pedido: borra los eventos DELIVERED de sus envíos (1 dic 2026, entregas puestas por error). Solo la API REST de Shopify borra un evento. No toca el pago: «Pagado» no se puede
+ * quitar. Devuelve false si no estaba marcado como entregado.
+ */
+export async function quitarEntregadoEnShopify(app: AppTienda, numero: string): Promise<boolean> {
+  const token = await tokenCon(app, "write_fulfillments", "quitar el «Entregado» del pedido");
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { fulfillments: { id: string; status: string; events: { nodes: { id: string; status: string }[] } }[] } | null }>(
+    app,
+    token,
+    "query($id: ID!) { order(id: $id) { fulfillments(first: 10) { id status events(first: 50) { nodes { id status } } } } }",
+    { id: pedido.id },
+  );
+  const idDe = (gid: string) => String(gid).split("/").pop()!.split("?")[0];
+  let quitado = false;
+  for (const f of d.order?.fulfillments ?? []) {
+    if (f.status === "CANCELLED" || f.status === "ERROR") continue;
+    for (const ev of f.events.nodes.filter((x) => x.status === "DELIVERED")) {
+      const ruta = `https://${app.dominio}/admin/api/${VERSION_API}/orders/${idDe(pedido.id)}/fulfillments/${idDe(f.id)}/events/${idDe(ev.id)}.json`;
+      const r = await fetch(ruta, { method: "DELETE", headers: { "X-Shopify-Access-Token": token, Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) throw new Error(`Shopify no quitó el «Entregado» (HTTP ${r.status}).`);
+      quitado = true;
+    }
+  }
+  return quitado;
+}
+
 /** Pasa el pago de «Pendiente» a «Pagado» (Finanzas, con el dinero en el banco). Si ya está pagado, no hace nada. */
 export async function marcarPagadoEnShopify(app: AppTienda, numero: string): Promise<void> {
   const token = await tokenConEscritura(app);

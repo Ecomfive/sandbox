@@ -6,7 +6,7 @@ import { requireModuloEscritura } from "@/lib/auth";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { conectarTienda, registrarAvisos, revisarTienda, urlDelSistema } from "@/lib/tienda/conectar-shopify";
-import { desconectarIcomfly, guardarUrlConector, probarIcomfly } from "@/lib/tienda/icomfly";
+import { conexionesIcomfly, desconectarIcomfly, guardarUrlConector, probarIcomfly } from "@/lib/tienda/icomfly";
 import { leerUrlConector } from "@/lib/tienda/icomfly-oauth";
 import { accesoDeApp, appDeTienda, olvidarAcceso, permisosNoPermitidos, puedeEscribirPedidos, puedeManejarEspera } from "@/lib/tienda/shopify-app";
 
@@ -159,6 +159,28 @@ export async function cambiarQuitarNotaBot(tiendaId: string, encender: boolean):
   await registrarAuditoria({ accion: encender ? "encender_quitar_nota_bot" : "apagar_quitar_nota_bot", entidad: "tiendas", entidadId: tiendaId, detalle: `${t.nombre}: ${encender ? "se quita de Shopify la nota del bot" : "la nota del bot se deja en Shopify"}` });
   revalidatePath("/tienda-tiendas");
   return { resumen: encender ? `${t.nombre}: la nota del bot se quitará de los pedidos nuevos.` : `${t.nombre}: la nota del bot ya no se quita.` };
+}
+
+/**
+ * «Mensaje de entregado al quedar pagado» (1 dic 2026, pedido de Jhokser): el sistema manda por iComfly el WhatsApp «Entregado a destino» cuando el pedido queda pagado. Se enciende después de
+ * desactivar ese flujo en iComfly. Solo un administrador, con «Escribir en Shopify» y iComfly conectado (migración 0381).
+ */
+export async function cambiarMensajeEntregado(tiendaId: string, encender: boolean): Promise<{ error?: string; resumen?: string }> {
+  if (!(await soloAdmin())) return { error: "Solo un administrador cambia esto." };
+  if (!UUID.test(tiendaId)) return { error: "Tienda no válida." };
+  const supabase = createServiceClient();
+  const { data: t, error: e0 } = await supabase.from("tiendas").select("id, nombre, escribe_shopify").eq("id", tiendaId).maybeSingle();
+  if (e0 || !t) return { error: "No se pudo leer la tienda." };
+  if (encender) {
+    if (!t.escribe_shopify) return { error: "Primero enciende «Escribir en Shopify» en esta tienda." };
+    const conexiones = await conexionesIcomfly(supabase, [tiendaId]);
+    if (!conexiones?.get(tiendaId)?.conectado) return { error: "Primero conecta iComfly en esta tienda." };
+  }
+  const { error } = await supabase.from("tiendas").update({ mensaje_entregado_desde: encender ? new Date().toISOString() : null }).eq("id", tiendaId);
+  if (error) return { error: /mensaje_entregado_desde|schema cache/i.test(error.message) ? "Falta correr en Supabase la migración 0381." : "No se pudo guardar." };
+  await registrarAuditoria({ accion: encender ? "encender_mensaje_entregado" : "apagar_mensaje_entregado", entidad: "tiendas", entidadId: tiendaId, detalle: `${t.nombre}: ${encender ? "el sistema manda «Entregado a destino» cuando el pedido queda pagado" : "el sistema ya no manda «Entregado a destino»"}` });
+  revalidatePath("/tienda-tiendas");
+  return { resumen: encender ? `${t.nombre}: desde ahora el sistema manda «Entregado a destino» cuando el pedido queda pagado.` : `${t.nombre}: el sistema ya no manda ese mensaje.` };
 }
 
 /**

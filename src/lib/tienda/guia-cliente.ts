@@ -21,7 +21,7 @@ export interface PedidoDeGuia {
 }
 
 /** Reintenta (hasta 3 veces) cuando iComfly pide esperar unos segundos entre mensajes. */
-async function conEspera<T extends { error?: string | null }>(enviar: () => Promise<T>): Promise<T> {
+export async function conEspera<T extends { error?: string | null }>(enviar: () => Promise<T>): Promise<T> {
   let r = await enviar();
   for (let i = 0; i < 3; i++) {
     const ms = esperaDeIcomfly(r.error);

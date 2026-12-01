@@ -319,6 +319,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
               codigoPais={codigoPais}
               estadoEntrega={o.estado_entrega ?? null}
               estadoPago={o.estado_pago ?? null}
+              entregadoShopify={!!orden.entregadoShopify}
               guia={o.guia ?? null}
               guiaSinCargar={orden.guiaSinCargar ?? null}
               programado={orden.programado ?? null}

@@ -81,11 +81,10 @@ test("sin despachar en el sistema (13 nov 2026, «si en Monday dice algo, lo asi
   assert.equal(cambioDeEntrega(orden({ fase: "devuelta" }), monday(), null, nada), null, "lo devuelto no se toca (va a «A verificar»)");
 });
 
-test("un ENTREGADO de Monday sin forma de pago ni monto cobrado no entrega la orden (caso #147807)", () => {
-  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: null }), null, nada), null);
-  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: "PENDIENTE" }), null, nada), null);
-  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: "EFECTIVO" }), null, nada)?.fase, "entregada");
-  assert.equal(cambioDeEntrega(orden(), monday({ forma_pago: null, monto_cobrado: 32.9 }), null, nada)?.fase, "entregada");
+test("un ENTREGADO de Monday entrega la orden aunque todavía no tenga el pago: entregado y pagado van por separado", () => {
+  const c = cambioDeEntrega(orden(), monday({ forma_pago: null }), null, nada);
+  assert.equal(c?.fase, "entregada");
+  assert.equal(c?.set.cod_cobrado, undefined);
 });
 
 test("la entrega que Monday quita se deshace, salvo que haya dinero, guía, otra fila entregada o ninguna fila", () => {
