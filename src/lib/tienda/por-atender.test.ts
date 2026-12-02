@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ordenarPorEspera, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, urgenciaDeEspera } from "./por-atender";
+import { ordenarPorEspera, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -50,4 +50,11 @@ test("un teléfono oculto no sirve para escribir", () => {
 test("la espera en palabras y cuánto aprieta", () => {
   assert.deepEqual([12, 300, 1440, 4500].map(textoEspera), ["12 min", "5 h", "1 d", "3 d 3 h"]);
   assert.deepEqual([null, 59, 60, 1440].map(urgenciaDeEspera), ["normal", "normal", "atencion", "urgente"]);
+});
+
+test("sin responder suma los chats con el bot apagado que esperan, sin repetir ni sumar los que ya respondieron", () => {
+  const c = (conversacion: number, minutos: number | null, tiendaId = "t1") => ({ tiendaId, conversacion, minutos });
+  const r = unirEnEspera([c(1, 30), c(2, 600)], [c(2, 600), c(3, 90), c(4, null), c(1, 30, "t2")]);
+  assert.deepEqual(r.map((x) => `${x.tiendaId}:${x.conversacion}`), ["t1:2", "t1:3", "t1:1", "t2:1"]);
+  assert.deepEqual(unirEnEspera([], [c(9, null)]), []);
 });

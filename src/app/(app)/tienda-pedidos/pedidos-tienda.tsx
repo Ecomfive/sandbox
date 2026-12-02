@@ -20,7 +20,7 @@ import { etiquetaEntrega } from "@/lib/tienda/entregas-monday";
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 import { FichaPedido } from "./ficha-pedido";
 import { pendientesWhatsapp } from "./chat-actions";
-import { pendientesPorPedido, type ChatDelPedido, type ChatPendiente } from "@/lib/tienda/chat-tienda";
+import { idsConChatSinResponder, pendientesPorPedido, type ChatDelPedido, type ChatPendiente } from "@/lib/tienda/chat-tienda";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 
@@ -395,7 +395,7 @@ export function PedidosTienda({
   const r = useMemo(() => resumirPedidos(pedidos), [pedidos]);
   const conteoVistas = useMemo(() => VISTAS_ATC.map((v) => ({ ...v, n: pedidos.filter((p) => v.incluye(p, ahora)).length })), [pedidos, ahora]);
   const enProgramados = vista === "programados";
-  const filas = useMemo(() => {
+  const filasBase = useMemo(() => {
     const v = VISTAS_ATC.find((x) => x.id === vista);
     if (v) return pedidos.filter((p) => v.incluye(p, ahora));
     return estado ? pedidos.filter((p) => p.estado === estado) : pedidos;
@@ -417,6 +417,11 @@ export function PedidosTienda({
     };
   }, [tiendaUnica, abierto]);
   const whatsapp = useMemo(() => pendientesPorPedido(pedidos, chats), [pedidos, chats]);
+  // «WhatsApp sin responder» (2 dic 2026, pedido de Jhokser): se ven todos los pedidos y este botón deja solo los de clientes con un chat esperando (mensajes sin leer
+  // o leídos sin respuesta). Se combina con las tarjetas y las vistas de arriba.
+  const [soloChat, setSoloChat] = useState(false);
+  const conChatSinResponder = useMemo(() => idsConChatSinResponder(whatsapp), [whatsapp]);
+  const filas = useMemo(() => (soloChat ? filasBase.filter((p) => conChatSinResponder.has(p.id)) : filasBase), [filasBase, soloChat, conChatSinResponder]);
   const contexto = useMemo(() => ({ codigoPais, tiendas, whatsapp }), [codigoPais, tiendas, whatsapp]);
   const columnas = useMemo(() => (Object.keys(tiendas).length > 1 ? COLUMNAS : COLUMNAS.filter((c) => c.id !== "tienda")), [tiendas]);
   const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-PA")} %`);
@@ -481,6 +486,21 @@ export function PedidosTienda({
             <span className={`tabular-nums ${vista === v.id ? "text-white/80" : v.n ? "text-primario" : "text-muted-foreground"}`}>{num(v.n)}</span>
           </button>
         ))}
+        {tiendaUnica && (
+          <button
+            type="button"
+            onClick={() => setSoloChat((x) => !x)}
+            aria-pressed={soloChat}
+            title="Deja solo los pedidos de clientes con un chat de WhatsApp esperando respuesta (con mensajes sin leer o leídos sin contestar)"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+              soloChat ? "border-primario bg-primario text-white" : "border-border bg-card text-foreground hover:bg-primario-suave"
+            }`}
+          >
+            <WhatsAppLogo className="h-3 w-3" />
+            WhatsApp sin responder
+            <span className={`tabular-nums ${soloChat ? "text-white/80" : conChatSinResponder.size ? "text-primario" : "text-muted-foreground"}`}>{num(conChatSinResponder.size)}</span>
+          </button>
+        )}
       </nav>
 
       {enProgramados ? (

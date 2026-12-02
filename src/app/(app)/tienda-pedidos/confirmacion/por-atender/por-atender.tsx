@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
 import { Ventana } from "@/components/ui/ventana";
+import { FichaPedido } from "../../ficha-pedido";
+import { pedidosDeChat } from "./actions";
 import { textoEspera, urgenciaDeEspera, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import type { PorAtender } from "@/lib/tienda/por-atender-datos";
 
@@ -19,7 +21,7 @@ const PUNTO = { urgente: "bg-destructive", atencion: "bg-warning", normal: "bg-m
 
 const boton = `min-h-9 cursor-pointer rounded-md border border-border-control bg-card px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50 ${anilloFoco}`;
 
-function Fila({ c, conTienda, abrir }: { c: ChatPorAtender; conTienda: boolean; abrir: () => void }) {
+function Fila({ c, conTienda, abrir, buscando }: { c: ChatPorAtender; conTienda: boolean; abrir: () => void; buscando: boolean }) {
   const urgencia = urgenciaDeEspera(c.minutos);
   return (
     <li className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap">
@@ -63,8 +65,9 @@ function Fila({ c, conTienda, abrir }: { c: ChatPorAtender; conTienda: boolean; 
         </p>
         {c.noLlego && <p className="m-0 mt-0.5 break-words text-xs text-destructive">{c.noLlego}</p>}
       </div>
-      <button type="button" onClick={abrir} className={`${boton} shrink-0`}>
-        Abrir chat<span className="sr-only"> de {c.nombre || "este cliente"}</span>
+      <button type="button" onClick={abrir} disabled={buscando} aria-busy={buscando} className={`${boton} shrink-0`}>
+        {buscando ? "Abriendo…" : "Abrir chat"}
+        <span className="sr-only"> de {c.nombre || "este cliente"}</span>
       </button>
     </li>
   );
@@ -73,17 +76,29 @@ function Fila({ c, conTienda, abrir }: { c: ChatPorAtender; conTienda: boolean; 
 export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos: PorAtender; variasTiendas: boolean; puedeEscribir: boolean }) {
   const router = useRouter();
   const [vista, setVista] = useState<Vista>("sinResponder");
+  // Chat suelto (sin pedido) o ficha del pedido del cliente con su chat a un lado (2 dic 2026, pedido de Jhokser).
   const [abierto, setAbierto] = useState<ChatPorAtender | null>(null);
+  const [buscando, setBuscando] = useState<string | null>(null);
+  const [ficha, setFicha] = useState<{ id: string; ids: string[] } | null>(null);
+  const llaveDe = (c: ChatPorAtender) => `${c.tiendaId}:${c.conversacion}`;
+  async function abrirChat(c: ChatPorAtender) {
+    if (buscando) return;
+    setBuscando(llaveDe(c));
+    const pedidos = await pedidosDeChat(c.tiendaId, c.conversacion, c.nombre).catch(() => []);
+    setBuscando(null);
+    if (pedidos.length) setFicha({ id: pedidos[0].id, ids: pedidos.map((p) => p.id) });
+    else setAbierto(c);
+  }
   const [actualizando, empezar] = useTransition();
   const actualizar = () => empezar(() => router.refresh());
   // Se vuelve a leer solo mientras no haya un chat abierto.
   useEffect(() => {
-    if (abierto) return;
+    if (abierto || ficha || buscando) return;
     const t = setInterval(() => {
       if (document.visibilityState === "visible") router.refresh();
     }, CADA_MS);
     return () => clearInterval(t);
-  }, [abierto, router]);
+  }, [abierto, ficha, buscando, router]);
   const chats = datos[vista];
   const vistas: { id: Vista; texto: string; n: number }[] = [
     { id: "sinResponder", texto: "Sin responder", n: datos.sinResponder.length },
@@ -136,10 +151,20 @@ export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos
       ) : (
         <ul role="list" aria-label={vista === "sinResponder" ? "Chats sin responder" : "Chats con el bot desactivado"} className="m-0 flex list-none flex-col divide-y divide-border rounded-[10px] border border-border bg-card p-0">
           {chats.map((c) => (
-            <Fila key={`${c.tiendaId}:${c.conversacion}`} c={c} conTienda={variasTiendas} abrir={() => setAbierto(c)} />
+            <Fila key={llaveDe(c)} c={c} conTienda={variasTiendas} abrir={() => void abrirChat(c)} buscando={buscando === llaveDe(c)} />
           ))}
         </ul>
       )}
+
+      <FichaPedido
+        id={ficha?.id ?? null}
+        orden={ficha?.ids ?? []}
+        alCerrar={() => {
+          setFicha(null);
+          actualizar();
+        }}
+        alIr={(id) => setFicha((f) => (f ? { ...f, id } : f))}
+      />
 
       <Ventana
         abierto={!!abierto}
@@ -151,6 +176,7 @@ export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos
         lado="derecha"
         ancho="md"
       >
+        {abierto && <p className="m-0 border-b border-border px-4 py-2 text-xs text-muted-foreground">No se encontró un pedido de este cliente: solo se ve el chat.</p>}
         {abierto && (
           <div className="h-[75vh] min-h-96">
             <ChatTienda key={`${abierto.tiendaId}:${abierto.conversacion}`} destino={{ tienda: abierto.tiendaId, conversacion: abierto.conversacion }} nombreCliente={abierto.nombre || null} puedeEscribir={puedeEscribir} />
