@@ -207,6 +207,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "0994", que: "Confirmación con IA encendida por tienda (solo Kenku por ahora)", prueba: { tipo: "columna", nombre: "tiendas", columna: "ia_confirma" } },
   { migracion: "0995", que: "Costos de producto: comisiones fuera del costo, financiamiento a mano, productos quitados y precios a Kenku y ClickSi", prueba: { tipo: "tabla", nombre: "fin_precios_tienda" } },
   { migracion: "0996", que: "Financiamientos por país (país del financiamiento y que paga), cuentas entre países y CxC/CxP por segmento y país", prueba: { tipo: "columna", nombre: "fin_grupo_movimientos", columna: "pais_paga" } },
+  { migracion: "0997", que: "El libro de movimientos vuelve a leer la tienda (la tabla de reparto ya no confunde a la base)", prueba: { tipo: "funcion", nombre: "fin_movimiento_reparto_unidad_valida" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
