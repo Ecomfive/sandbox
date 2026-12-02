@@ -108,7 +108,6 @@ export function ImportarCostos() {
           </p>
           <div className="flex flex-wrap gap-3">
             <Link href="/costos-mercancia" className={`rounded-md bg-foreground px-3 py-1.5 font-medium text-background ${anilloFoco}`}>Ver costos</Link>
-            <Link href="/costos-mercancia/mapeo" className={`rounded-md border border-border px-3 py-1.5 ${anilloFoco}`}>Ver mapeo con Dropi</Link>
           </div>
         </section>
       )}

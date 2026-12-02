@@ -204,6 +204,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   // 0993 solo cambia el cuerpo de una función que existe desde la 0237 (y da un permiso propio): esta prueba no distingue si se corrió;
   // está para que la lista tenga todos los archivos. Su propia consulta final dice si quedó.
   { migracion: "0993", que: "Inventario: corregir lo recibido en una remisión sin autorización (permiso propio corregir-remision)", prueba: { tipo: "funcion", nombre: "wms_resolver_correccion_remision" } },
+  { migracion: "0994", que: "Confirmación con IA encendida por tienda (solo Kenku por ahora)", prueba: { tipo: "columna", nombre: "tiendas", columna: "ia_confirma" } },
+  { migracion: "0995", que: "Costos de producto: comisiones fuera del costo, financiamiento a mano, productos quitados y precios a Kenku y ClickSi", prueba: { tipo: "tabla", nombre: "fin_precios_tienda" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

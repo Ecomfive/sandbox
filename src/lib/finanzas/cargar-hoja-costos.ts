@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, productosSinCosto, resumirProductos, type CampoAsociado, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TipoFinanciamiento } from "./hoja-costos";
+import { COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
 
 export const SIN_MIGRACION_HOJA = "Falta correr la migración 0992 (Costos de producto) en Supabase.";
@@ -41,8 +41,25 @@ export interface ProductoSinCosto {
   sinCompra: boolean;
 }
 
+/** Un producto quitado de la hoja (0995). */
+export interface ProductoQuitado {
+  skuId: string;
+  numero: number | null;
+  sku: string;
+  producto: string;
+  motivo: string;
+  por: string | null;
+  en: string;
+}
+
+export type PreciosTienda = Record<string, Partial<Record<TiendaPrecio, number>>>;
+
 export interface DatosHojaCostos {
   filas: FilaHojaVista[];
+  /** Productos quitados de la hoja (sin la 0995, ninguno). */
+  quitados: ProductoQuitado[];
+  /** Precio de venta a Kenku y ClickSi por producto (sin la 0995, vacío). */
+  precios: PreciosTienda;
   resumen: Map<string, ResumenProducto>;
   sinCosto: ProductoSinCosto[];
   /** El último mes cerrado («AAAA-MM-01»), si hay. */
@@ -126,7 +143,32 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
     const { data } = await supabase.from("skus_maestros").select("id, numero").in("numero", numerosSinCompra.slice(0, 500));
     for (const s of data ?? []) idsSinCompra.set(String(s.id), Number(s.numero));
   }
-  const candidatos = productosSinCosto(new Set(stock.keys()), new Set(), new Set(idsSinCompra.keys()));
+  // Los quitados de la hoja (0995) y los precios a las tiendas. Sin la migración, ninguno.
+  const [excR, preR] = await Promise.all([
+    supabase.from("fin_costos_excluidos").select("sku_maestro_id, motivo, por_nombre, creado_en, skus_maestros(numero, codigo, nombre)"),
+    traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("fin_precios_tienda").select("sku_maestro_id, tienda, precio").order("sku_maestro_id").range(d, h)),
+  ]);
+  const quitados: ProductoQuitado[] = ((excR.error ? [] : excR.data) ?? []).map((r) => {
+    const x = uno(r.skus_maestros as unknown as { numero: number | null; codigo: string; nombre: string } | null);
+    return {
+      skuId: String(r.sku_maestro_id),
+      numero: x?.numero === null || x?.numero === undefined ? null : Number(x.numero),
+      sku: x?.codigo ?? "",
+      producto: x?.nombre ?? "",
+      motivo: String(r.motivo ?? ""),
+      por: (r.por_nombre as string | null) ?? null,
+      en: String(r.creado_en ?? ""),
+    };
+  });
+  quitados.sort((a, b) => (a.numero ?? 999999) - (b.numero ?? 999999));
+  const excluidos = new Set(quitados.map((q) => q.skuId));
+  const precios: PreciosTienda = {};
+  for (const r of preR.error ? [] : (preR.data ?? [])) {
+    if (!esTiendaPrecio(r.tienda)) continue;
+    (precios[String(r.sku_maestro_id)] ??= {})[r.tienda] = num(r.precio);
+  }
+
+  const candidatos = productosSinCosto(new Set(stock.keys()), new Set(), new Set(idsSinCompra.keys())).filter((c) => !excluidos.has(c));
   const faltan: string[] = [];
   // El padre de cada candidato (una variante puede tomar el costo de su principal).
   for (let i = 0; i < candidatos.length; i += 200) {
@@ -149,7 +191,7 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
       });
   }
   sinCosto.sort((a, b) => (a.numero ?? 999999) - (b.numero ?? 999999));
-  return { filas, resumen: resumirProductos(filas), sinCosto, ultimoCerrado };
+  return { filas, quitados, precios, resumen: resumirProductos(filas), sinCosto, ultimoCerrado };
 }
 
 /**

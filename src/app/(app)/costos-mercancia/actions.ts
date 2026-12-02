@@ -2,17 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { requireModuloEscritura } from "@/lib/auth";
-import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
+import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cerrarLotes, guardarLotes, guardarMapeo, validarLote, validarMapeo } from "@/lib/finanzas/guardar-costos";
 import { origenDeArchivo } from "@/lib/finanzas/guardar-libro";
 import type { LoteCosto, MapeoDropi } from "@/lib/finanzas/costos-excel";
-import { normalizar } from "@/lib/finanzas/clasificacion";
 import { sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
 
 const MODULO = "costos-mercancia";
 const IMPORTAR_DESACTIVADO = true;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLAVE = /^[0-9a-f]{24}#\d{1,5}$/;
 
 /** Guarda un lote de filas de costo (≤ 400). */
@@ -55,74 +53,6 @@ export async function terminarImportacionCostos(
     return { borrados, mapeos };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo terminar la importación." };
-  }
-}
-
-/** Une un nombre de Dropi con un producto de costo (o lo deja pendiente con `null`). */
-export async function mapearProductoDropi(productoDropi: string, productoClave: string | null): Promise<{ error?: string }> {
-  try {
-    await requireModuloEscritura(MODULO);
-    const dropi = String(productoDropi ?? "").trim().slice(0, 300);
-    if (!dropi) return { error: "Producto inválido." };
-    const clave = productoClave ? normalizar(String(productoClave)).slice(0, 300) : null;
-    const supabase = createServiceClient();
-    if (clave) {
-      const { count } = await supabase.from("fin_costos_lotes").select("id", { count: "exact", head: true }).eq("producto_clave", clave);
-      if (!count) return { error: "Ese producto no tiene costo cargado." };
-    }
-    const { error } = await supabase.from("fin_costos_mapeo").upsert(
-      { producto_dropi: dropi, producto_dropi_clave: normalizar(dropi), producto_clave: clave, estado: clave ? "mapeado" : "pendiente", actualizado_en: new Date().toISOString() },
-      { onConflict: "producto_dropi_clave" },
-    );
-    if (error) return { error: error.message };
-    await registrarAuditoria({ accion: "mapear_costo", entidad: "fin_costos_lotes", detalle: `${dropi} → ${clave ?? "sin producto"}` });
-    revalidatePath("/costos-mercancia/mapeo");
-    return {};
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "No se pudo guardar el mapeo." };
-  }
-}
-
-/**
- * Pone el costo real en Productos y márgenes (`productos.costo`) para las filas marcadas. Pide además poder modificar
- * Productos y márgenes. Queda en la auditoría de cada producto con el costo de antes y el de ahora.
- */
-export async function aplicarCostosAProductos(cambios: { id: string; costo: number }[]): Promise<{ error: string } | { aplicados: number }> {
-  try {
-    await requireModuloEscritura(MODULO);
-    await requireModuloEscritura("productos");
-    const limpios = (Array.isArray(cambios) ? cambios : [])
-      .filter((c) => c && typeof c.id === "string" && UUID.test(c.id) && Number.isFinite(Number(c.costo)) && Number(c.costo) > 0 && Number(c.costo) < 100_000)
-      .slice(0, 1000);
-    if (!limpios.length) return { error: "Nada que aplicar." };
-    const supabase = createServiceClient();
-    const { data: antes } = await supabase.from("productos").select("id, nombre, costo").in("id", limpios.map((c) => c.id));
-    const previo = new Map((antes ?? []).map((p) => [p.id as string, p]));
-    let aplicados = 0;
-    const auditorias: Parameters<typeof registrarAuditoria>[0][] = [];
-    for (const c of limpios) {
-      const p = previo.get(c.id);
-      if (!p) continue;
-      const costo = Math.round(Number(c.costo) * 100) / 100;
-      const { error } = await supabase.from("productos").update({ costo }).eq("id", c.id);
-      if (error) return { error: error.message };
-      aplicados++;
-      auditorias.push({
-        accion: "aplicar_costo_real",
-        entidad: "productos",
-        entidadId: c.id,
-        detalle: String(p.nombre),
-        antes: { Costo: p.costo === null ? "—" : String(p.costo) },
-        despues: { Costo: String(costo) },
-      });
-    }
-    await registrarAuditoriaLote(auditorias);
-    revalidatePath("/costos-mercancia/mapeo");
-    revalidatePath("/productos");
-    revalidatePath("/estado-resultados");
-    return { aplicados };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "No se pudieron aplicar los costos." };
   }
 }
 

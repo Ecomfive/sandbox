@@ -1,12 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calcularFila, cerradaPorCierre, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
+import { calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
 import type { CostoPuesto } from "./compras-costos";
 
 const asoc = (p: Partial<FilaHoja["asociados"]> = {}): FilaHoja["asociados"] => ({
-  asoc_comision_banco_1: 0,
-  asoc_comision_banco_2: 0,
-  asoc_comision_cambio: 0,
   asoc_impuesto: 0,
   asoc_envio: 0,
   asoc_otros: 0,
@@ -14,7 +11,7 @@ const asoc = (p: Partial<FilaHoja["asociados"]> = {}): FilaHoja["asociados"] => 
 });
 
 test("el costo total suma el de compra, los asociados por unidad y el financiamiento (como el disparador)", () => {
-  const c = calcularFila({ cantidad: 500, costoUnitario: 1, asociados: asoc({ asoc_comision_banco_1: 10, asoc_envio: 40 }), financiamiento: 0.02, costoFinalManual: null });
+  const c = calcularFila({ cantidad: 500, costoUnitario: 1, asociados: asoc({ asoc_otros: 10, asoc_envio: 40 }), financiamiento: 0.02, costoFinalManual: null });
   assert.equal(c.asociadosUnidad, 0.1);
   assert.equal(c.costoTotal, 1.12);
   assert.equal(c.pctFinanciamiento, 2);
@@ -132,4 +129,22 @@ test("la carga inicial se une con su fila de Compras por producto y código", ()
     [{ clave: "compra:c:s", skuId: "s", codigo: "ECOM01-0412" }, { clave: "compra:d:t", skuId: "t", codigo: "ECOM01-0999" }],
   );
   assert.deepEqual(pares.map((p) => [p.carga.id, p.compra.clave]), [["k1", "compra:c:s"]]);
+});
+
+test("las comisiones del banco y de cambio ya no son costos asociados (0995: gasto financiero)", async () => {
+  const { COSTOS_ASOCIADOS } = await import("./hoja-costos");
+  assert.deepEqual(COSTOS_ASOCIADOS.map((c) => c.id), ["asoc_impuesto", "asoc_envio", "asoc_otros"]);
+});
+
+test("el margen de un precio a tienda es sobre el precio; sin precio o sin costo no hay margen", () => {
+  assert.equal(margenSobrePrecio(10, 6), 40);
+  assert.equal(margenSobrePrecio(5, 6), -20);
+  assert.equal(margenSobrePrecio(null, 6), null);
+  assert.equal(margenSobrePrecio(10, null), null);
+});
+
+test("el aviso de revisar dice por qué la fila ya no viene de Compras", () => {
+  assert.match(motivoRevisar(false, "no_esta"), /ya no está En Bodega ni Completado/);
+  assert.match(motivoRevisar(true, "sin_monto"), /no tiene monto o unidades/);
+  assert.match(motivoRevisar(true, "no_esta"), /ya no está en la compra/);
 });

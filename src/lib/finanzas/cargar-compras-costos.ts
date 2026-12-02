@@ -128,7 +128,8 @@ export async function cargarComprasCostos(supabase: SupabaseClient, hoy: string,
       .from("wms_compra_items")
       .select("compra_id, sku_maestro_id, cantidad_pedida, cantidad_recibida, costo_unitario, skus_maestros(codigo, nombre)")
       .in("compra_id", ids.slice(i, i + 200));
-    if (error) break;
+    // Sin todos los productos, la hoja de costos creería que una compra se quedó sin líneas y las quitaría: mejor avisar.
+    if (error) return { error: "No se pudieron leer los productos de las compras." };
     for (const it of (data ?? []) as Record<string, unknown>[]) {
       const s = uno(it.skus_maestros as { codigo: string; nombre: string } | { codigo: string; nombre: string }[] | null);
       items.push({
