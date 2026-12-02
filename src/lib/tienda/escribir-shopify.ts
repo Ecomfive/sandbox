@@ -2,6 +2,7 @@
 // etiquetas con `tagsAdd`/`tagsRemove` (solo tocan las etiquetas nombradas: no pisa las que otra persona o una app pusieron mientras tanto) y devuelve
 // cómo quedaron en Shopify. Necesita que la tienda haya aprobado `write_orders` en su app; si no, lanza el error en palabras del equipo. Solo servidor.
 
+import { notaConCambioDeDireccion } from "./direccion-nota";
 import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
 
 const VERSION_API = "2026-07";
@@ -451,8 +452,42 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     // Qué respondió Shopify de verdad (2 dic 2026): antes, si `errors` no era un texto, se mostraba el error de GraphQL y se perdía el del respaldo REST, que es el que explica por qué no se pudo.
     const rest = typeof cuerpo.errors === "string" ? cuerpo.errors : cuerpo.errors ? JSON.stringify(cuerpo.errors).slice(0, 300) : "sin detalle";
     const campos = [...new Set(errores.flatMap((e) => e.field ?? []))].join(", ");
-    throw new Error(`Shopify no cambió la dirección: ${errores[0].message}${campos ? ` (campo: ${campos})` : ""}. Respaldo REST ${res.status}: ${rest}`);
+    throw new DireccionRechazada(`Shopify no cambió la dirección: ${errores[0].message}${campos ? ` (campo: ${campos})` : ""}. Respaldo REST ${res.status}: ${rest}`);
   }
+}
+
+/**
+ * Shopify revisó la dirección y la rechazó (Kenku: «Country/region not supported», 2 dic 2026). Es distinto de no tener permiso o de un pedido anulado: solo
+ * con este error el sistema usa el plan B y escribe la dirección en la nota del pedido.
+ */
+export class DireccionRechazada extends Error {
+  constructor(mensaje: string) {
+    super(mensaje);
+    this.name = "DireccionRechazada";
+  }
+}
+
+/**
+ * Plan B de la dirección: escribe «Cambio direccion, …» en la nota del pedido de Shopify. Lee la nota de hoy (otra persona pudo cambiarla), conserva lo que
+ * tenga y reemplaza solo la línea de un cambio anterior (`notaConCambioDeDireccion`). Vuelve a leer para comprobar que quedó. Devuelve la nota nueva; lanza
+ * el error en palabras si no se pudo (y entonces no cambió nada).
+ */
+export async function ponerDireccionEnNotaShopify(app: AppTienda, numero: string, linea: string): Promise<string> {
+  const token = await tokenConEscritura(app);
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { note: string | null; cancelledAt: string | null } | null }>(app, token, "query($id: ID!) { order(id: $id) { note cancelledAt } }", { id: pedido.id });
+  if (d.order?.cancelledAt) throw new Error("El pedido está anulado en Shopify: no se cambia la dirección.");
+  const nota = notaConCambioDeDireccion(d.order?.note, linea);
+  const r = await graphql<{ orderUpdate: { order: { note: string | null } | null; userErrors: { message: string }[] } | null }>(
+    app,
+    token,
+    "mutation($input: OrderInput!) { orderUpdate(input: $input) { order { note } userErrors { message } } }",
+    { input: { id: pedido.id, note: nota } },
+  );
+  const errores = r.orderUpdate?.userErrors ?? [];
+  if (errores.length) throw new Error(`Shopify no dejó la dirección en la nota: ${errores[0].message}`);
+  if ((r.orderUpdate?.order?.note ?? "").trim() !== nota.trim()) throw new Error("Shopify no dejó la nota como se pidió.");
+  return nota;
 }
 
 /**
