@@ -25,6 +25,7 @@ import {
 } from "@/lib/finanzas/cartera-actions";
 import { ESTADOS_ABIERTOS, ETIQUETA_ESTADO, ETIQUETA_TRAMO, METODOS, hoyPanama, type Clase, type Estado, type EstadoManual } from "@/lib/finanzas/cxc-cxp";
 import type { FilaCartera, Opcion } from "@/lib/finanzas/cargar-cartera";
+import { SEGMENTOS } from "@/lib/finanzas/financiamientos";
 
 export const TONO_ESTADO: Record<Estado, Tone> = {
   pendiente: "warning",
@@ -41,8 +42,11 @@ interface Formulario {
   unidadId: string;
   vencimiento: string;
   notas: string;
+  segmento: string;
+  pais: string;
 }
-const desde = (f: FilaCartera): Formulario => ({ unidadId: f.unidadId ?? "", vencimiento: f.vencimiento ?? "", notas: f.notas });
+const desde = (f: FilaCartera): Formulario => ({ unidadId: f.unidadId ?? "", vencimiento: f.vencimiento ?? "", notas: f.notas, segmento: f.segmentoEscrito ?? "", pais: f.paisEscrito ?? "" });
+const PAISES_CARTERA: [string, string][] = [["PA", "Panamá"], ["CR", "Costa Rica"], ["MX", "México"], ["VE", "Venezuela"], ["CO", "Colombia"], ["HN", "Honduras"]];
 
 /**
  * Ficha de un documento por cobrar o por pagar: el panel a la derecha que se abre al pulsar su fila. Arriba, las acciones
@@ -50,16 +54,16 @@ const desde = (f: FilaCartera): Formulario => ({ unidadId: f.unidadId ?? "", ven
  * las notas editables (la ficha ya es el formulario: «Guardar cambios» aparece solo con cambios); los abonos; la sección
  * de la acción elegida y, al final, la actividad.
  */
-export function FichaDocumento(props: { clase: Clase; fila: FilaCartera | undefined; unidades: Opcion[]; cuentas: Opcion[]; puedeEscribir: boolean; alCerrar: () => void }) {
+export function FichaDocumento(props: { clase: Clase; fila: FilaCartera | undefined; unidades: Opcion[]; cuentas: Opcion[]; puedeEscribir: boolean; conSegmentos?: boolean; alCerrar: () => void }) {
   if (!props.fila) return null;
   const f = props.fila;
   // Con otra `key` el formulario arranca con los datos del documento (al abrir otro o tras guardar).
-  return <Contenido key={`${f.id}-${f.unidadId}-${f.vencimiento}-${f.notas}`} {...props} fila={f} />;
+  return <Contenido key={`${f.id}-${f.unidadId}-${f.vencimiento}-${f.notas}-${f.segmentoEscrito}-${f.paisEscrito}`} {...props} fila={f} />;
 }
 
 type Panel = "abono" | "estado" | null;
 
-function Contenido({ clase, fila, unidades, cuentas, puedeEscribir, alCerrar }: { clase: Clase; fila: FilaCartera; unidades: Opcion[]; cuentas: Opcion[]; puedeEscribir: boolean; alCerrar: () => void }) {
+function Contenido({ clase, fila, unidades, cuentas, puedeEscribir, conSegmentos = false, alCerrar }: { clase: Clase; fila: FilaCartera; unidades: Opcion[]; cuentas: Opcion[]; puedeEscribir: boolean; conSegmentos?: boolean; alCerrar: () => void }) {
   const { mostrarToast } = useToast();
   const [d, setD] = useState<Formulario>(desde(fila));
   const [panel, setPanel] = useState<Panel>(null);
@@ -85,6 +89,10 @@ function Contenido({ clase, fila, unidades, cuentas, puedeEscribir, alCerrar }: 
     datos.set("unidad_id", d.unidadId);
     datos.set("vencimiento", d.vencimiento);
     datos.set("notas", d.notas);
+    if (conSegmentos) {
+      datos.set("segmento", d.segmento);
+      datos.set("pais", d.pais);
+    }
     empezar(async () => {
       const r = await actualizarDocumentoCartera(datos).catch(() => ({ error: "No se pudo guardar. Inténtalo de nuevo." }));
       if (r.error) setError(r.error);
@@ -223,6 +231,32 @@ function Contenido({ clase, fila, unidades, cuentas, puedeEscribir, alCerrar }: 
                   ))}
                 </select>
               </label>
+              {conSegmentos && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1">
+                    <span className={labelClassSm}>Segmento</span>
+                    <select value={d.segmento} onChange={(e) => setD({ ...d, segmento: e.target.value })} className={`${fieldClass} w-full`}>
+                      <option value="">Automático ({fila.segmentoNombre})</option>
+                      {SEGMENTOS.map((x) => (
+                        <option key={x.clave} value={x.clave}>
+                          {x.etiqueta}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className={labelClassSm}>País</span>
+                    <select value={d.pais} onChange={(e) => setD({ ...d, pais: e.target.value })} className={`${fieldClass} w-full`}>
+                      <option value="">Automático ({fila.pais})</option>
+                      {PAISES_CARTERA.map(([c, n]) => (
+                        <option key={c} value={c}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
               <label className="flex flex-col gap-1">
                 <span className={labelClassSm}>Notas</span>
                 <textarea value={d.notas} onChange={(e) => setD({ ...d, notas: e.target.value })} rows={2} maxLength={1000} className={`${fieldClass} w-full resize-y`} />

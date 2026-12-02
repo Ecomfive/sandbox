@@ -31,6 +31,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { AvisoTesoreria } from "../aviso";
 import { TasasFinancistas } from "./tasas-financistas";
 import { CrearParteGrupo, TablaMovimientosGrupo, type FilaMovGrupo } from "./vista-grupo";
+import { etiquetaSegmento, segmentoDeMovimiento } from "@/lib/finanzas/financiamientos";
 
 export const metadata = { title: "Préstamos del grupo" };
 
@@ -60,6 +61,7 @@ export default async function PrestamosGrupoPage() {
   const nombre = new Map(datos.partes.map((p) => [p.id, p.nombre]));
   const clase = new Map<string, ClaseParte>(datos.partes.map((p) => [p.id, p.clase]));
   const n = (id: string) => nombre.get(id) ?? "—";
+  const paisNombre = new Map([["PA", "Panamá"], ["CR", "Costa Rica"], ["MX", "México"], ["VE", "Venezuela"], ["CO", "Colombia"], ["HN", "Honduras"]]);
 
   const saldos = saldosPorPar(datos.movs);
   const netas = deudasNetas(saldos);
@@ -121,6 +123,9 @@ export default async function PrestamosGrupoPage() {
       medio: m.medio ?? "",
       origen: m.origen,
       naturaleza: m.naturaleza ?? "deuda",
+      segmento: etiquetaSegmento(segmentoDeMovimiento(m, clase.get(m.acreedorId), clase.get(m.deudorId))),
+      paisFinanciado: m.paisFinanciado ? (paisNombre.get(m.paisFinanciado) ?? m.paisFinanciado) : "",
+      paisPaga: m.paisPaga ? (paisNombre.get(m.paisPaga) ?? m.paisPaga) : "",
       soporte: m.soporte ?? "",
       historial: (() => {
         if (m.tipo !== "prestamo" || m.naturaleza === "aporte") return null;
@@ -287,10 +292,13 @@ export default async function PrestamosGrupoPage() {
       </MarcoAF4>
 
       <section aria-labelledby="titulo-movimientos" className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="titulo-movimientos" className="text-sm font-semibold">
             Movimientos
           </h2>
+          <Link href="/tesoreria/grupo/financiamientos" className={`ml-auto text-xs font-medium underline-offset-2 hover:underline ${anilloFoco} rounded`}>
+            Ver los financiamientos por orden y país
+          </Link>
           {puedeEscribir && <CrearParteGrupo />}
         </div>
         <TablaMovimientosGrupo filas={filas} partes={partesActivas} hoy={hoy} puedeEscribir={puedeEscribir} />

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { IconoComp } from "@/components/tabla/botones-vista";
@@ -18,6 +19,8 @@ import { alternarAtajo, atajoActivo, type AtajoFiltro } from "@/lib/tabla/atajos
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { ETIQUETA_ESTADO, ETIQUETA_TRAMO, type Clase, type ResumenCartera, type Tramo } from "@/lib/finanzas/cxc-cxp";
 import type { FilaCartera, Opcion } from "@/lib/finanzas/cargar-cartera";
+import { SEGMENTOS } from "@/lib/finanzas/financiamientos";
+import { Ventana } from "@/components/ui/ventana";
 import { CrearDocumentoPanel } from "./crear-documento-panel";
 import { VENCIDO, defDe } from "./def-cartera";
 import { FichaDocumento, TONO_ESTADO, usd } from "./ficha-documento";
@@ -37,6 +40,8 @@ const ICONOS: Record<string, IconoComp> = {
   fecha: CalendarioIcon,
   vence: CalendarioIcon,
   origen: ExtractoIcon,
+  segmento: ExtractoIcon,
+  pais: TiendaIcon,
 };
 
 const suma = (filas: FilaCartera[], k: "monto" | "abonado" | "saldo") => usd(filas.reduce((a, f) => a + f[k], 0));
@@ -59,6 +64,8 @@ function columnas(clase: Clase): ColumnaTabla<FilaCartera>[] {
     },
     { id: "contraparte", label: clase === "cobrar" ? "Cliente / deudor" : "Acreedor", ocultable: true, clase: "max-w-56 truncate", render: (f) => f.contraparte },
     { id: "motivo", label: "Motivo", ocultable: true, oculta: true, clase: "max-w-64 truncate text-muted-foreground", render: (f) => f.motivo || "—" },
+    { id: "segmento", label: "Segmento", ocultable: true, clase: "whitespace-nowrap", render: (f) => f.segmentoNombre },
+    { id: "pais", label: "País", ocultable: true, oculta: true, clase: "whitespace-nowrap", render: (f) => f.pais },
     { id: "unidad", label: "Tienda", ocultable: true, clase: "whitespace-nowrap text-muted-foreground", render: (f) => f.unidad },
     { id: "fecha", label: "Fecha", ocultable: true, clase: "whitespace-nowrap", render: (f) => (f.fecha ? fechaCorta(f.fecha) : "—") },
     { id: "vence", label: "Vence", ocultable: true, clase: "whitespace-nowrap text-muted-foreground", render: (f) => (f.vence ? fechaCorta(f.vence) : "—") },
@@ -84,6 +91,9 @@ export function VistaCartera({
   cuentas,
   contrapartes,
   puedeEscribir,
+  paises,
+  paisElegido,
+  conSegmentos,
 }: {
   clase: Clase;
   filas: FilaCartera[];
@@ -92,6 +102,9 @@ export function VistaCartera({
   cuentas: Opcion[];
   contrapartes: string[];
   puedeEscribir: boolean;
+  paises: { codigo: string; nombre: string; abiertos: number }[];
+  paisElegido: string | null;
+  conSegmentos: boolean;
 }) {
   const def = defDe(clase);
   const [abierta, setAbierta] = useState<string | null>(null);
@@ -107,9 +120,31 @@ export function VistaCartera({
     suma: true,
   });
   const vencidoPct = pctDelTotal(resumen.vencido);
+  const segmentos = SEGMENTOS.filter((x) => filas.some((f) => f.segmento === x.clave)).map(
+    (x): AtajoFiltro => ({ id: `segmento-${x.clave}`, etiqueta: x.etiqueta, ayuda: `Filtrar la tabla: ${x.etiqueta}`, filtro: { campo: "segmento", valor: { tipo: "seleccion", valores: [x.etiqueta] } }, suma: true }),
+  );
+  const abierta_ = filas.find((f) => f.id === abierta);
 
   return (
     <>
+      {conSegmentos && paises.length > 1 && (
+        <nav aria-label="País" className="flex flex-wrap items-center gap-1">
+          {[{ codigo: null as string | null, nombre: "Todos los países", abiertos: paises.reduce((a, p) => a + p.abiertos, 0) }, ...paises].map((p) => {
+            const activo = p.codigo === paisElegido;
+            return (
+              <Link
+                key={p.codigo ?? "todos"}
+                href={`?pais=${p.codigo ?? "todos"}`}
+                aria-current={activo ? "page" : undefined}
+                className={`h-8 rounded-md border px-3 text-sm font-medium leading-8 whitespace-nowrap ${anilloFoco} ${activo ? "border-foreground bg-foreground text-background" : "border-border-control bg-card hover:bg-accent"}`}
+              >
+                {p.nombre}
+                <span className={`ml-1.5 tabular-nums text-xs ${activo ? "text-background/80" : "text-muted-foreground"}`}>{entero(p.abiertos)}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
       <FilaKpiAF4>
         <KpiAF4
           titulo={clase === "cobrar" ? "Total por cobrar" : "Total por pagar"}
@@ -161,6 +196,8 @@ export function VistaCartera({
         <Concentracion clase={clase} resumen={resumen} />
       </div>
 
+      {conSegmentos && segmentos.length > 1 && <FiltrosRapidosAF4 def={def} atajos={segmentos} etiqueta="Filtrar la tabla por segmento" />}
+
       <TablaDatos
         def={def}
         filas={filas}
@@ -170,12 +207,16 @@ export function VistaCartera({
         claveFila={(f) => f.id}
         formatearTotal={usd}
         anchoMinimo="60rem"
-        accionPrincipal={puedeEscribir ? <CrearDocumentoPanel clase={clase} unidades={unidades} contrapartes={contrapartes} /> : undefined}
+        accionPrincipal={puedeEscribir ? <CrearDocumentoPanel clase={clase} unidades={unidades} contrapartes={contrapartes} pais={conSegmentos ? paisElegido : null} /> : undefined}
         abrirFila={{ etiqueta: (f) => `Abrir ${f.documento || "el documento"} de ${f.contraparte}`, alAbrir: (f) => setAbierta(f.id) }}
         ariaLabel={clase === "cobrar" ? "Cuentas por cobrar" : "Cuentas por pagar"}
         vacio={clase === "cobrar" ? "No hay cuentas por cobrar. Agrégalas o importa el Excel." : "No hay cuentas por pagar. Agrégalas o importa el Excel."}
       />
-      <FichaDocumento clase={clase} fila={filas.find((f) => f.id === abierta)} unidades={unidades} cuentas={cuentas} puedeEscribir={puedeEscribir} alCerrar={() => setAbierta(null)} />
+      {abierta_?.origen === "grupo" ? (
+        <FichaDelGrupo clase={clase} fila={abierta_} alCerrar={() => setAbierta(null)} />
+      ) : (
+        <FichaDocumento clase={clase} fila={abierta_} unidades={unidades} cuentas={cuentas} puedeEscribir={puedeEscribir} conSegmentos={conSegmentos} alCerrar={() => setAbierta(null)} />
+      )}
     </>
   );
 }
@@ -221,5 +262,80 @@ function Concentracion({ clase, resumen }: { clase: Clase; resumen: ResumenCarte
         </ul>
       )}
     </MarcoAF4>
+  );
+}
+
+/** Un documento que sale de Préstamos del grupo: se ve aquí, pero los abonos y los cambios se hacen allá. */
+function FichaDelGrupo({ clase, fila, alCerrar }: { clase: Clase; fila: FilaCartera; alCerrar: () => void }) {
+  return (
+    <Ventana
+      abierto
+      alCerrar={alCerrar}
+      lado="derecha"
+      ancho="lg"
+      titulo={
+        <>
+          <span className="text-lg font-semibold">{fila.documento}</span>
+          <Badge tone={TONO_ESTADO[fila.estado]}>{ETIQUETA_ESTADO[fila.estado]}</Badge>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4 p-5 text-sm">
+        <dl className="grid grid-cols-3 gap-3">
+          <div>
+            <dt className="text-xs text-muted-foreground">Monto</dt>
+            <dd className="font-medium tabular-nums">{usd(fila.monto)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Abonado</dt>
+            <dd className="tabular-nums">{usd(fila.abonado)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Saldo</dt>
+            <dd className="font-semibold tabular-nums">{usd(fila.saldo)}</dd>
+          </div>
+          <div className="col-span-3">
+            <dt className="text-xs text-muted-foreground">{clase === "cobrar" ? "Le debe" : "Se le debe a"}</dt>
+            <dd>{fila.contraparte}</dd>
+          </div>
+          <div className="col-span-3">
+            <dt className="text-xs text-muted-foreground">Concepto</dt>
+            <dd>{fila.motivo}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Segmento</dt>
+            <dd>{fila.segmentoNombre}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Fecha</dt>
+            <dd>{fila.fecha ? fechaCorta(fila.fecha) : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">País</dt>
+            <dd>{fila.pais}</dd>
+          </div>
+        </dl>
+        {fila.abonos.length > 0 && (
+          <div>
+            <h3 className="text-xs font-semibold">Abonos que lo pagaron</h3>
+            <ul className="mt-1 divide-y divide-border rounded-md border border-border">
+              {fila.abonos.map((a) => (
+                <li key={a.id} className="flex justify-between px-3 py-1.5">
+                  <span>{a.fecha ? fechaCorta(a.fecha) : "—"}</span>
+                  <span className="tabular-nums">{usd(a.monto)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-muted-foreground">Los abonos entre dos empresas pagan primero lo que vence antes.</p>
+          </div>
+        )}
+        <p className="text-muted-foreground">Sale de Préstamos del grupo: los abonos y los cambios se registran allá.</p>
+        <div className="flex flex-wrap gap-2">
+          <Link href={fila.segmento === "financiamientos" ? "/tesoreria/grupo/financiamientos" : "/tesoreria/grupo"} className={`rounded-md bg-foreground px-3 py-2 text-sm font-medium text-background ${anilloFoco}`}>
+            {fila.segmento === "financiamientos" ? "Ir a Financiamientos" : "Ir a Préstamos del grupo"}
+          </Link>
+        </div>
+      </div>
+    </Ventana>
   );
 }
