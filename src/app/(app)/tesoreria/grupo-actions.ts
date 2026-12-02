@@ -58,7 +58,7 @@ export async function eliminarMovimientoGrupo(id: string): Promise<{ error?: str
     const { data: m } = await supabase.from("fin_grupo_movimientos").select("tipo, monto, concepto, origen").eq("id", id).maybeSingle();
     if (!m) return { error: "El movimiento ya no existe." };
     if (m.origen === "libro") return { error: "Este movimiento viene del libro: se quita desde la ficha del gasto («Quién lo pagó»)." };
-    if (m.origen !== "manual" && m.origen !== "sistema") return { error: "Lo importado de ClickUp no se borra: corrígelo con otro movimiento (un abono o un costo)." };
+    if (m.origen !== "manual" && m.origen !== "sistema" && m.origen !== "excel") return { error: "Lo importado de ClickUp no se borra: corrígelo con otro movimiento (un abono o un costo)." };
     const { error } = await supabase.from("fin_grupo_movimientos").delete().eq("id", id);
     if (error) return { error: error.message };
     await registrarAuditoria({ accion: "eliminar_movimiento_grupo", entidad: "fin_grupo_movimientos", entidadId: id, detalle: `${etiquetaTipoGrupo(m.tipo)} ${usd(Number(m.monto))} · ${m.concepto}` });

@@ -11,6 +11,7 @@ import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoARegistros, sinAccesoAUnidades } from "./acceso-tienda";
+import { esSegmento } from "./financiamientos";
 import {
   CLASES,
   ESTADOS_MANUALES,
@@ -122,12 +123,15 @@ export async function crearDocumentoCartera(formData: FormData): Promise<{ error
     const accesoNuevo = await sinAccesoAUnidades([unidadId || null]);
     if (accesoNuevo) return { error: accesoNuevo };
     const documento = texto(formData.get("documento"), 80) || null;
+    // El país que se estaba viendo (migración 0996); sin país, el automático.
+    const pais = texto(formData.get("pais"), 2);
     const { data, error } = await createServiceClient()
       .from("fin_cartera")
       .insert({
         clase,
         contraparte,
         documento,
+        ...(/^[A-Z]{2}$/.test(pais) ? { pais } : {}),
         unidad_id: unidadId || null,
         fecha,
         vencimiento,
@@ -170,19 +174,27 @@ export async function actualizarDocumentoCartera(formData: FormData): Promise<{ 
     if (vencimientoTxt && !vencimiento) return { error: "El vencimiento no es una fecha válida." };
     if (vencimiento && antes.fecha && vencimiento < antes.fecha) return { error: "El vencimiento no puede ser anterior a la fecha." };
     const notas = textoLargo(formData.get("notas"), 1000) || null;
+    // Segmento y país (migración 0996): solo si vienen en el formulario; vacío = el automático.
+    const conSegmento = formData.has("segmento") || formData.has("pais");
+    const segmento = texto(formData.get("segmento"), 40) || null;
+    const pais = texto(formData.get("pais"), 2) || null;
+    if (segmento && !esSegmento(segmento)) return { error: "Segmento no válido." };
+    if (pais && !/^[A-Z]{2}$/.test(pais)) return { error: "País no válido." };
     const supabase = createServiceClient();
     const cambioTienda = (unidadId || null) !== antes.unidad_id;
+    const { data: previo } = conSegmento ? await supabase.from("fin_cartera").select("segmento, pais").eq("id", antes.id).maybeSingle() : { data: null };
     const { error } = await supabase
       .from("fin_cartera")
       .update({
         unidad_id: unidadId || null,
         vencimiento,
         notas,
+        ...(conSegmento ? { segmento, pais } : {}),
         ...(cambioTienda ? { editado_a_mano: true } : {}),
         actualizado_en: new Date().toISOString(),
       })
       .eq("id", antes.id);
-    if (error) return { error: error.message };
+    if (error) return { error: /segmento|pais/.test(error.message) ? "Falta correr la migración 0996 en Supabase para guardar el segmento y el país." : error.message };
     const nombres = new Map<string, string>();
     const idsTienda = [antes.unidad_id, unidadId].filter((x): x is string => !!x);
     if (idsTienda.length) {
@@ -194,8 +206,8 @@ export async function actualizarDocumentoCartera(formData: FormData): Promise<{ 
       accion: "editar_documento_cartera",
       entidad: entidad(clase),
       entidadId: antes.id,
-      antes: { Tienda: tienda(antes.unidad_id), Vencimiento: antes.vencimiento ?? "—", Notas: antes.notas ?? "—" },
-      despues: { Tienda: tienda(unidadId || null), Vencimiento: vencimiento ?? "—", Notas: notas ?? "—" },
+      antes: { Tienda: tienda(antes.unidad_id), Vencimiento: antes.vencimiento ?? "—", Notas: antes.notas ?? "—", ...(conSegmento ? { Segmento: (previo?.segmento as string | null) ?? "Automático", País: (previo?.pais as string | null) ?? "Automático" } : {}) },
+      despues: { Tienda: tienda(unidadId || null), Vencimiento: vencimiento ?? "—", Notas: notas ?? "—", ...(conSegmento ? { Segmento: segmento ?? "Automático", País: pais ?? "Automático" } : {}) },
     });
     refrescar(clase);
     return {};

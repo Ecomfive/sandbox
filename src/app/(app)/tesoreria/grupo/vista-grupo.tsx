@@ -32,8 +32,11 @@ export interface FilaMovGrupo {
   concepto: string;
   ordenes: string;
   medio: string;
-  origen: "manual" | "clickup" | "libro" | "sistema";
+  origen: "manual" | "clickup" | "libro" | "sistema" | "excel";
   naturaleza: "deuda" | "aporte";
+  segmento: string;
+  paisFinanciado: string;
+  paisPaga: string;
   soporte: string;
   /** Solo en los préstamos (mejora 70). */
   historial: HistorialFila | null;
@@ -48,7 +51,7 @@ export interface HistorialFila {
   costoPct: number | null;
 }
 
-const ORIGEN: Record<FilaMovGrupo["origen"], string> = { manual: "A mano", clickup: "ClickUp", libro: "Del libro", sistema: "Del portal (interés o neteo)" };
+const ORIGEN: Record<FilaMovGrupo["origen"], string> = { manual: "A mano", clickup: "ClickUp", libro: "Del libro", sistema: "Del portal (interés, neteo o pago de otro país)", excel: "Estado de cuenta (Excel)" };
 
 const DEF: DefTabla<FilaMovGrupo> = {
   clave: "tesoreria-grupo-movimientos",
@@ -57,12 +60,15 @@ const DEF: DefTabla<FilaMovGrupo> = {
     { id: "deudor", etiqueta: "Debe", tipo: "seleccion", valores: (r) => [r.deudor], agrupable: true },
     { id: "acreedor", etiqueta: "Le debe a", tipo: "seleccion", valores: (r) => [r.acreedor], agrupable: true },
     { id: "tipo", etiqueta: "Tipo", tipo: "seleccion", valores: (r) => [etiquetaTipoGrupo(r.tipo)], agrupable: true },
+    { id: "segmento", etiqueta: "Segmento", tipo: "seleccion", valores: (r) => [r.segmento], agrupable: true },
+    { id: "paisFinanciado", etiqueta: "País del financiamiento", tipo: "seleccion", valores: (r) => (r.paisFinanciado ? [r.paisFinanciado] : []), agrupable: true },
+    { id: "paisPaga", etiqueta: "País que paga", tipo: "seleccion", valores: (r) => (r.paisPaga ? [r.paisPaga] : []), agrupable: true },
     { id: "origen", etiqueta: "Origen", tipo: "seleccion", valores: (r) => [ORIGEN[r.origen]] },
     { id: "naturaleza", etiqueta: "Naturaleza", tipo: "seleccion", valores: (r) => [r.naturaleza === "aporte" ? "Aporte de capital" : "Deuda"] },
   ],
 };
 const NOMBRE: NombreFilas = { singular: "movimiento", plural: "movimientos" };
-const ICONOS: Record<string, IconoComp> = { naturaleza: GastoIcon, concepto: GastoIcon, deudor: PersonaIcon, acreedor: PersonaIcon, tipo: PedidoIcon, origen: CalendarioIcon };
+const ICONOS: Record<string, IconoComp> = { naturaleza: GastoIcon, concepto: GastoIcon, deudor: PersonaIcon, acreedor: PersonaIcon, tipo: PedidoIcon, origen: CalendarioIcon, segmento: PedidoIcon, paisFinanciado: PersonaIcon, paisPaga: PersonaIcon };
 
 const COLUMNAS: ColumnaTabla<FilaMovGrupo, null>[] = [
   { id: "fecha", label: "Fecha", ocultable: false, render: (r) => fechaCorta(r.fecha) },
@@ -73,6 +79,9 @@ const COLUMNAS: ColumnaTabla<FilaMovGrupo, null>[] = [
   { id: "vence", label: "Vence", ocultable: true, render: (r) => (r.vence ? fechaCorta(r.vence) : SIN_DATO) },
   { id: "concepto", label: "Concepto", ocultable: true, render: (r) => r.concepto },
   { id: "ordenes", label: "Órdenes", ocultable: true, render: (r) => r.ordenes || SIN_DATO },
+  { id: "segmento", label: "Segmento", ocultable: true, render: (r) => r.segmento },
+  { id: "paisFinanciado", label: "País del financiamiento", ocultable: true, oculta: true, render: (r) => r.paisFinanciado || SIN_DATO },
+  { id: "paisPaga", label: "País que paga", ocultable: true, oculta: true, render: (r) => r.paisPaga || SIN_DATO },
   { id: "medio", label: "Medio", ocultable: true, oculta: true, render: (r) => r.medio || SIN_DATO },
   { id: "soporte", label: "Soporte", ocultable: true, oculta: true, render: (r) => r.soporte || SIN_DATO },
 ];
@@ -178,7 +187,7 @@ export function CrearParteGrupo() {
 }
 
 function Eliminar({ fila }: { fila: FilaMovGrupo }) {
-  if (fila.origen !== "manual" && fila.origen !== "sistema") return null;
+  if (fila.origen !== "manual" && fila.origen !== "sistema" && fila.origen !== "excel") return null;
   return (
     <ConfirmarEnFila
       etiqueta="Eliminar"
