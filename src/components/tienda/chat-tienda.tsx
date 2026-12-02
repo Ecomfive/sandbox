@@ -26,6 +26,7 @@ import {
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
+import { respuestasEntregaChat } from "@/lib/tienda/chat-tienda-mensajes";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
 
@@ -242,11 +243,14 @@ function ElegirPlantilla({
 export function ChatTienda({
   destino,
   nombreCliente = null,
+  zona = null,
   respaldo,
   puedeEscribir,
 }: {
   destino: DestinoChat;
   nombreCliente?: string | null;
+  /** Zona del pedido (si se conoce), para priorizar la respuesta rápida de entrega correspondiente. */
+  zona?: "ciudad" | "interior" | null;
   respaldo?: ReactNode;
   puedeEscribir: boolean;
 }) {
@@ -433,6 +437,25 @@ export function ChatTienda({
               void leer();
             }}
           />
+        )}
+        {escribir && !nota && ventana !== "cerrada" && (
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Respuestas rápidas de tiempos de entrega">
+            {respuestasEntregaChat(zona, nombreCliente).map((r) => {
+              const destacada = (zona === "ciudad" && r.tipo === "ciudad") || (zona === "interior" && r.tipo === "servientrega");
+              return (
+                <button
+                  key={r.tipo}
+                  type="button"
+                  onClick={() => setTexto(r.texto)}
+                  className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition hover:bg-muted ${anilloFoco} ${
+                    destacada ? "border-primario/40 bg-primario-suave text-primario" : "border-border bg-card text-muted-foreground"
+                  }`}
+                >
+                  {r.etiqueta}
+                </button>
+              );
+            })}
+          </div>
         )}
         {escribir ? (
           <div className="flex items-end gap-1.5">
