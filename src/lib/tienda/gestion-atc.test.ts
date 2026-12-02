@@ -145,7 +145,7 @@ test("iComfly pide esperar: se espera lo que dice más un segundo; otro error no
   assert.equal(esperaDeIcomfly(null), null);
 });
 
-import { entraEnEspera, leerDireccion } from "./gestion-atc";
+import { entraEnEspera, leerDireccion, planLevantarEspera } from "./gestion-atc";
 
 test("pedido nuevo: entra en espera si nadie lo gestionó; la «confirmada» del bot no lo salva", () => {
   assert.equal(entraEnEspera([]), true);
@@ -227,3 +227,24 @@ test("entregado a mano: solo se deshace la entrega que marcó una persona; al co
   assert.equal(entregaReciente(null, ahora), false);
 });
 
+
+test("levantar la espera: confirma con la zona que ya tiene (quita «por confirmar datos» y la «Confirmada» del bot)", () => {
+  const r = planLevantarEspera(["CIUDAD", "por confirmar datos", "Confirmada", "easysell_cod_form"], "PA");
+  assert.ok(!("error" in r));
+  if ("error" in r) return;
+  assert.equal(r.zona, "CIUDAD");
+  assert.deepEqual(r.agregar, []);
+  assert.deepEqual([...r.quitar].sort(), ["Confirmada", "por confirmar datos"]);
+  // Ya confirmado con zona: no hay etiquetas que cambiar (solo se levanta la espera).
+  assert.deepEqual(planLevantarEspera(["INTERIOR/SERVIENTREGA"], "PA"), { zona: "INTERIOR/SERVIENTREGA", agregar: [], quitar: [] });
+});
+
+test("levantar la espera: sin zona, en novedad o cancelado no se puede", () => {
+  assert.match(String((planLevantarEspera(["por confirmar datos"], "PA") as { error: string }).error), /zona/);
+  assert.match(String((planLevantarEspera(["CIUDAD", "novedad"], "PA") as { error: string }).error), /novedad/i);
+  assert.ok("error" in planLevantarEspera(["CIUDAD", "ANULADO", "MOT-CLIENTE-NO-CONTESTA"], "PA"));
+});
+
+test("la línea de la cronología dice la zona", () => {
+  assert.match(lineaPaso("levantar_espera", { zona: "CIUDAD", nota: "ok" }), /^Levantó la espera en Shopify: revisó que la zona \(CIUDAD\) está bien.* — ok$/);
+});

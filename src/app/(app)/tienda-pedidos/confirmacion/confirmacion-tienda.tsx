@@ -15,6 +15,7 @@ import { columnaProgramado } from "../columnas-extra";
 import { FichaPedido } from "../ficha-pedido";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 import { pedidosDeEtapa, type ConsultaConfirmacion } from "./actions";
+import { BarraLevantarEspera, ResumenLevantar, type InformeLevantar } from "./barra-levantar-espera";
 import { DesglosePorTienda, RitmoConfirmacionTarjeta, TablaEquipoConfirmacion } from "./equipo-ritmo";
 
 const ETAPA = new Map(ETAPAS_CONFIRMACION.map((e) => [e.id, e]));
@@ -71,6 +72,7 @@ export function ConfirmacionTienda({
   ritmo,
   ahora,
   hoy,
+  puedeEscribir,
 }: {
   /** Los pedidos sin confirmar (de todo el tiempo que se mira), lo más viejo primero. */
   sinConfirmar: PedidoFila[];
@@ -94,11 +96,14 @@ export function ConfirmacionTienda({
   ahora: number;
   /** Hoy en Panamá (AAAA-MM-DD). */
   hoy: string;
+  /** Puede cambiar pedidos (levantar la espera de varios a la vez). */
+  puedeEscribir: boolean;
 }) {
   const router = useRouter();
   const [vista, setVista] = useState<Vista>("sin_confirmar");
   const [abierto, setAbierto] = useState<string | null>(null);
   const [orden, setOrden] = useState<string[]>([]);
+  const [informe, setInforme] = useState<InformeLevantar | null>(null);
   const multiTienda = Object.keys(tiendas).length > 1;
   const [listas, setListas] = useState<Partial<Record<"confirmado" | "cancelado", ListaPeriodo>>>({});
   // Los confirmados y cancelados del periodo se piden la primera vez que se abre su lista (18 nov 2026, velocidad).
@@ -232,6 +237,8 @@ export function ConfirmacionTienda({
 
       <ConfirmadosPorOrigen origen={origen} porTienda={porTienda} periodo={periodo} />
 
+      {informe && <ResumenLevantar informe={informe} alCerrar={() => setInforme(null)} />}
+
       <TablaDatos
         def={def}
         filas={filas}
@@ -249,6 +256,15 @@ export function ConfirmacionTienda({
             abrir(p.id);
           },
         }}
+        // Casillas y la barra de abajo para levantar la espera de varios pedidos a la vez (solo con permiso de escritura y en las listas de lo sin confirmar).
+        seleccion={
+          puedeEscribir && (vista === "sin_confirmar" || vista === "por_confirmar" || vista === "esperando")
+            ? {
+                etiqueta: (p) => `Seleccionar el pedido ${p.numero}`,
+                barra: (marcadas, quitar) => <BarraLevantarEspera filas={marcadas} alQuitar={quitar} alTerminar={(i) => { setInforme(i); quitar(); }} />,
+              }
+            : undefined
+        }
         ariaLabel="Pedidos por confirmar"
         anchoMinimo="64rem"
         aspecto="lista"

@@ -222,6 +222,22 @@ export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: s
   };
 }
 
+/**
+ * «Levantar la espera» (2 dic 2026, pedido de Jhokser: con la IA poniendo la etiqueta de zona, despacho no toma el pedido hasta que una asesora revise que
+ * la etiqueta está bien): confirma el pedido **con la zona que ya tiene** (quita «por confirmar datos» y la «Confirmada» del bot) y, aparte, se levanta la
+ * espera en Shopify. Sin zona no hay nada que dar por bueno: ahí se usa «Confirmar» y se elige. Devuelve solo lo que falta cambiar en las etiquetas.
+ */
+export function planLevantarEspera(actuales: string[], codigoPais: string): { zona: string; agregar: string[]; quitar: string[] } | { error: string } {
+  if (anuladoPorEtiqueta(actuales)) return { error: "El pedido está cancelado." };
+  if (conNovedad(actuales)) return { error: "El pedido está en novedad: el cliente pidió esperar. Confírmalo con «Marcar confirmado» cuando esté listo." };
+  const zona = zonaAtc(actuales);
+  if (!zona) return { error: "Todavía no tiene etiqueta de zona (CIUDAD o INTERIOR): usa «Marcar confirmado» y elige la zona." };
+  const plan = planAtc("confirmar", actuales, { zona, codigoPais });
+  if ("error" in plan) return plan;
+  const hay = (lista: string[], e: string) => lista.some((h) => h.trim().toLowerCase() === e.trim().toLowerCase());
+  return { zona, agregar: plan.agregar.filter((e) => !hay(actuales, e)), quitar: plan.quitar.filter((e) => hay(actuales, e)) };
+}
+
 /** ¿El pedido está cancelado por etiqueta? «ANULADO» (con o sin la coletilla de antes) o un motivo MOT-…. */
 export const anuladoPorEtiqueta = (etiquetas: string[]) => etiquetas.some((e) => ES_MOTIVO.test(e.trim()) || /^anulad[oa](?![a-z])/i.test(e.trim()));
 
@@ -313,7 +329,7 @@ export const ahoraMs = () => Date.now();
 
 // ── El resto del recorrido (24 nov 2026): guía y rastreo (asesora), entregado (coordinadora o asesora) y acreditado + pagado (Finanzas).
 
-export type PasoAtc = "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "reportar_pago" | "deshacer_reportar_pago" | "deshacer_confirmar" | "deshacer_anular";
+export type PasoAtc = "levantar_espera" | "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "reportar_pago" | "deshacer_reportar_pago" | "deshacer_confirmar" | "deshacer_anular";
 
 /** Las transportadoras de la guía. El manual: Servientrega para INTERIOR; si el enlace público no trae la guía, se registra la página de Servientrega. */
 export const TRANSPORTADORAS = [{ nombre: "Servientrega", rastreo: "https://servientrega.com.pa/Tracking/?guia=" }] as const;
@@ -373,8 +389,9 @@ function primerNombre(cliente: string | null | undefined): string {
 }
 
 /** La línea de la cronología de cada paso. */
-export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null }): string {
+export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null; zona?: string | null }): string {
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
+  if (paso === "levantar_espera") return `Levantó la espera en Shopify: revisó que la zona${datos.zona ? ` (${datos.zona})` : ""} está bien y despacho ya puede prepararlo${por}`;
   if (paso === "guia") return `Guía cargada en Shopify: ${datos.guia} (Servientrega), ${datos.aviso ?? "con correo de seguimiento al cliente"}${por}`;
   if (paso === "reportar_pago") return `Pago reportado por atención al cliente: queda «no acreditado» (en Shopify el pago no cambia) hasta que Finanzas lo confirme${por}`;
   if (paso === "deshacer_reportar_pago") return `Se quitó el pago reportado («no acreditado»)${por}`;

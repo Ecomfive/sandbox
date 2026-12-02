@@ -28,7 +28,7 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
@@ -49,7 +49,7 @@ const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
 const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
-const PASOS: PasoAtc[] = ["guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];
+const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];
 const RUTAS = ["/tienda-pedidos", "/tienda-pedidos/confirmacion", "/tienda-pedidos/logistica", "/tienda-dashboard", "/tienda-pedidos/asesores"];
 
 export type ResultadoGestion = { ok: true; etiquetas: string[]; texto: string; aviso?: string } | { error: string };
@@ -230,6 +230,64 @@ async function moverFaseEntrega(ctx: Contexto, estadoAntes: string, faseDespues:
 }
 
 /**
+ * «Levantar la espera» (2 dic 2026, pedido de Jhokser): la asesora revisó que la etiqueta de zona (la que pone la IA) está bien y le da el visto bueno a
+ * despacho. Confirma el pedido con la zona que ya tiene (quita «por confirmar datos» y la «Confirmada» del bot) y levanta la espera en Shopify. Primero
+ * Shopify; deja su línea en la cronología. Sin zona no se puede: ahí se usa «Confirmar» y se elige.
+ */
+async function levantarEsperaDe(ctx: Contexto, nota: string): Promise<ResultadoGestion> {
+  if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó." };
+  if (ctx.orden.estadoEntrega === "cancelada") return { error: "El pedido está anulado." };
+  const plan = planLevantarEspera(ctx.orden.etiquetas, ctx.codigoPais);
+  if ("error" in plan) return { error: plan.error };
+  let final = ctx.orden.etiquetas;
+  let aviso: string | undefined;
+  try {
+    if (plan.agregar.length || plan.quitar.length) {
+      const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
+      final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
+      if (r.error) aviso = `Una parte no entró: ${r.error}`;
+    }
+    const liberada = await liberarEsperaEnShopify(ctx.app, ctx.orden.numero).catch((e: unknown) => {
+      aviso = e instanceof Error ? e.message : "Shopify no levantó la espera.";
+      return true;
+    });
+    if (!liberada) aviso = "No se pudo levantar la espera: falta aprobar el permiso de envíos en la app de la tienda (se levanta en Shopify).";
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
+  }
+  const linea = lineaPaso("levantar_espera", { nota, zona: plan.zona });
+  await registrar(ctx, final, linea, "levantar_espera");
+  await cerrarProgramado(createServiceClient(), ctx.orden.id, "recuperado");
+  return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
+}
+
+export type ResultadoLevantarVarios = { resultados: { id: string; numero: string; ok: boolean; texto: string }[] } | { error: string };
+
+/** Hasta cuántos pedidos se levantan en una sola llamada (cada uno son 3 o 4 pedidos a Shopify): la pantalla los manda de a pocos. */
+const MAX_LEVANTAR_POR_LLAMADA = 8;
+
+/**
+ * Levanta la espera de varios pedidos a la vez (Confirmación, 2 dic 2026): uno por uno, con los controles de siempre en cada uno (sus tiendas, sus países,
+ * tienda conectada y con escritura). Uno que no se pueda (sin zona, en novedad…) no frena a los demás: se devuelve qué pasó con cada uno.
+ */
+export async function levantarEsperaVarios(ordenIds: unknown): Promise<ResultadoLevantarVarios> {
+  const ids = [...new Set(Array.isArray(ordenIds) ? ordenIds.map((x) => String(x)) : [])];
+  if (!ids.length) return { error: "No hay pedidos marcados." };
+  if (ids.length > MAX_LEVANTAR_POR_LLAMADA) return { error: `Se levantan hasta ${MAX_LEVANTAR_POR_LLAMADA} pedidos por vez.` };
+  const resultados: { id: string; numero: string; ok: boolean; texto: string }[] = [];
+  for (const id of ids) {
+    const ctx = await cargarContexto(id, MODULOS_ASESORA);
+    if ("error" in ctx) {
+      resultados.push({ id, numero: "", ok: false, texto: ctx.error });
+      continue;
+    }
+    const r = await levantarEsperaDe(ctx, "");
+    resultados.push({ id, numero: ctx.orden.numero, ok: !("error" in r), texto: "error" in r ? r.error : (r.aviso ?? r.texto) });
+  }
+  return { resultados };
+}
+
+/**
  * Los pasos después de confirmar: «guia» (la asesora, con el enlace público y el correo al cliente), «entregado» (la asesora, **solo en el sistema**) y
  * «acreditar» (Finanzas, con el dinero recibido: pone «acreditado», pasa el pago a «Pagado» y, si ya está entregado, lo marca «Entregado» en Shopify).
  */
@@ -267,6 +325,7 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       await registrar(ctx, final, linea, paso);
       return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
     }
+    if (paso === "levantar_espera") return await levantarEsperaDe(ctx, nota);
     if (paso === "preparado") {
       if (!confirmadoAtc(ctx.orden.etiquetas)) return { error: "Primero hay que confirmar el pedido (con su zona)." };
       if (!(await marcarPreparadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify ya estaba preparado." };
