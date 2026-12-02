@@ -13,7 +13,7 @@ type Abierto = AccionAtc | PasoAtc | "fecha";
 
 /**
  * La barra de acciones del pedido (1 dic 2026, como la app de Jorge; reglas del manual ATC): Marcar confirmado, Marcar preparado, Marcar entregado, Marcar
- * pagado y Cancelar pedido; lo ya hecho se muestra con ✓ y se puede deshacer, menos «Pagado» (Shopify no lo permite) y lo anulado en Shopify.
+ * pagado y Cancelar pedido (cancela también en Shopify, con una confirmación, y no se deshace); lo ya hecho se muestra con ✓ y se puede deshacer, menos «Pagado» (Shopify no lo permite) y lo anulado en Shopify.
  *  - Asesora: confirmar (elige la zona), preparado, entregado (solo en el sistema), pagado (solo pone «no acreditado»), cancelar (solo «ANULADO» y el
  *    motivo), novedad y guía.
  *  - Finanzas: marcar pagado, con el dinero recibido; si ya está entregado, también lo marca «Entregado» en Shopify.
@@ -66,6 +66,8 @@ export function GestionPedido({
   const [numeroGuia, setNumeroGuia] = useState("");
   const numeroLimpio = numeroGuia.replace(/\s+/g, "");
   const [error, setError] = useState<string | null>(null);
+  // Cancelar pide una segunda confirmación (2 dic 2026): cancela también en Shopify y no se puede deshacer.
+  const [confirmandoAnular, setConfirmandoAnular] = useState(false);
   const [pendiente, iniciar] = useTransition();
 
   const zonas = ZONAS_ATC[codigoPais] ?? ZONAS_ATC.PA;
@@ -97,6 +99,7 @@ export function GestionPedido({
 
   function abrir(a: Abierto) {
     setError(null);
+    setConfirmandoAnular(false);
     setNota("");
     setFecha(a === "fecha" ? (programado?.fecha ?? "") : "");
     setMotivo("");
@@ -109,6 +112,11 @@ export function GestionPedido({
     e.preventDefault();
     if (!abierta) return;
     setError(null);
+    // Primero «Cancelar el pedido» pregunta; solo con el sí se cancela en Shopify.
+    if (abierta === "anular" && !confirmandoAnular) {
+      setConfirmandoAnular(true);
+      return;
+    }
     iniciar(async () => {
       const r =
         abierta === "fecha"
@@ -118,9 +126,11 @@ export function GestionPedido({
             : await pasoPedidoAtc(ordenId, abierta, { guia: numeroGuia, nota });
       if ("error" in r) {
         setError(r.error);
+        setConfirmandoAnular(false);
         return;
       }
       setAbierta(null);
+      setConfirmandoAnular(false);
       alHecho(r);
     });
   }
@@ -393,7 +403,13 @@ export function GestionPedido({
                   ))}
                 </select>
               </label>
-              <p className="m-0 text-xs text-muted-foreground">Pone «ANULADO» y el motivo en Shopify. El pedido no se cancela allá, así se puede deshacer: avisa a despacho si ya lo estaba preparando.</p>
+              {confirmandoAnular ? (
+                <p role="alert" className="m-0 rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm font-medium text-destructive">
+                  ¿Seguro que quieres cancelar este pedido? Se cancela también en Shopify (el inventario vuelve, sin avisarle al cliente) y no se puede deshacer.
+                </p>
+              ) : (
+                <p className="m-0 text-xs text-muted-foreground">Cancela el pedido en Shopify (el inventario vuelve, sin avisarle al cliente) y pone «ANULADO» y el motivo. Antes de cancelar te pregunta una vez más. Queda a tu nombre en la cronología.</p>
+              )}
             </>
           )}
 
@@ -466,10 +482,10 @@ export function GestionPedido({
           )}
           <div className="flex items-center gap-2">
             <button type="submit" disabled={pendiente} className="inline-flex min-h-8 items-center rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50">
-              {pendiente ? "Guardando en Shopify…" : textoBoton[abierta]}
+              {pendiente ? "Guardando en Shopify…" : abierta === "anular" && confirmandoAnular ? "Sí, cancelar en Shopify" : textoBoton[abierta]}
             </button>
-            <button type="button" onClick={() => setAbierta(null)} disabled={pendiente} className={`min-h-8 text-xs text-muted-foreground hover:text-foreground ${anilloFoco}`}>
-              Cerrar
+            <button type="button" onClick={() => (confirmandoAnular ? setConfirmandoAnular(false) : setAbierta(null))} disabled={pendiente} className={`min-h-8 text-xs text-muted-foreground hover:text-foreground ${anilloFoco}`}>
+              {confirmandoAnular ? "No, volver" : "Cerrar"}
             </button>
           </div>
         </form>

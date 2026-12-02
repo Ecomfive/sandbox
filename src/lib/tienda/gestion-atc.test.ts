@@ -62,7 +62,7 @@ test("vistas: por confirmar, 48 h, novedades, anulados sin motivo y sin etiqueta
 });
 
 test("la línea de la cronología dice qué y por qué", () => {
-  assert.equal(lineaCronologia("anular", { motivo: "MOT-CLIENTE-SIN-DINERO", nota: "paga el viernes" }), "Cancelado con etiqueta · MOT-CLIENTE-SIN-DINERO — paga el viernes");
+  assert.equal(lineaCronologia("anular", { motivo: "MOT-CLIENTE-SIN-DINERO", nota: "paga el viernes" }), "Cancelado en Shopify · MOT-CLIENTE-SIN-DINERO — paga el viernes");
 });
 
 test("las etiquetas de antes del manual se quitan al gestionar y no se sugieren", () => {

@@ -265,7 +265,7 @@ export function lineaCronologia(accion: AccionAtc, datos: { zona?: string | null
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
   if (accion === "confirmar") return `Confirmado con el cliente · zona ${datos.zona}${por}`;
   if (accion === "novedad") return `Novedad: el cliente pidió esperar${por}`;
-  return `Cancelado con etiqueta · ${datos.motivo}${por}`;
+  return `Cancelado en Shopify · ${datos.motivo}${por}`;
 }
 
 // ── Las vistas del manual (en lugar de las pestañas del Sheet) y las que pidieron en la reunión.
