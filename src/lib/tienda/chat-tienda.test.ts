@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaTelefono, conLoNuestro, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
+import { colaTelefono, conLoNuestro, idsConChatSinResponder, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
 
 test("de quién es cada mensaje", () => {
   assert.equal(quienDe({ direction: "inbound", sender_type: "contact" }), "cliente");
@@ -76,4 +76,16 @@ test("el numerito de WhatsApp va con el pedido del cliente correcto", () => {
   assert.deepEqual(pendientesPorPedido(filas, [{ cola: "1111", nombre: "🙂", cuenta: 4 }]), {});
   // Leído pero el cliente espera respuesta: sin número, solo el punto (24 nov 2026).
   assert.deepEqual(pendientesPorPedido(filas, [{ cola: "2222", nombre: "Rosa", cuenta: 0, espera: true }]), { e: { sinLeer: 0, espera: true } });
+});
+
+test("los pedidos con chat esperando: sin leer o leído sin responder", () => {
+  const r = idsConChatSinResponder({ a: { sinLeer: 2, espera: false }, b: { sinLeer: 0, espera: true }, c: { sinLeer: 0, espera: false } });
+  assert.deepEqual([...r].sort(), ["a", "b"]);
+});
+
+test("dos nombres coinciden si comparten una palabra de 3 letras o más, sin acentos", () => {
+  assert.ok(nombresCoinciden("Dori Peres", "dori peres 🥰"));
+  assert.ok(nombresCoinciden("María José Pérez", "jose perez"));
+  assert.ok(!nombresCoinciden("Ana Ruiz", "Yoleth"));
+  assert.ok(!nombresCoinciden("", "Yoleth"));
 });

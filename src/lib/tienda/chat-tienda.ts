@@ -168,6 +168,17 @@ export function pendientesPorPedido(filas: { id: string; cliente: string | null;
   return res;
 }
 
+/** Los pedidos cuyo cliente tiene un chat esperando: con mensajes sin leer o leído sin responder (la misma regla del logo de WhatsApp de la lista). */
+export function idsConChatSinResponder(chats: Record<string, ChatDelPedido>): Set<string> {
+  return new Set(Object.entries(chats).filter(([, c]) => c.sinLeer > 0 || c.espera).map(([id]) => id));
+}
+
+/** ¿Los dos nombres comparten una palabra (de 3 letras o más, sin acentos)? Para no confundir dos clientes con los mismos 4 últimos dígitos. */
+export function nombresCoinciden(a: string | null | undefined, b: string | null | undefined): boolean {
+  const otras = palabras(b);
+  return [...palabras(a)].some((w) => otras.has(w));
+}
+
 /**
  * La ventana de 24 horas de WhatsApp: dentro de ella se escribe libre; fuera, solo plantillas. Con lo que se sabe: si el último mensaje del cliente se vio
  * hace menos de 24 h, abierta; si se vio hace más, cerrada; si no se sabe cuándo (iComfly no da la fecha), «sin_saber» (se deja escribir y, si WhatsApp lo

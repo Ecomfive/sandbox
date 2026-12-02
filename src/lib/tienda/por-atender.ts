@@ -41,6 +41,16 @@ export function ordenarPorEspera<T extends { minutos: number | null; apagadoEn?:
   });
 }
 
+/**
+ * «Sin responder» = todo chat que espera a una persona: lo que iComfly cuenta como pendiente más los chats con el bot desactivado cuyo último mensaje es del
+ * cliente y nadie contestó (iComfly no siempre los cuenta, 2 dic 2026). Sin repetir ninguno y del que más lleva esperando al que menos.
+ */
+export function unirEnEspera<T extends { tiendaId: string; conversacion: number; minutos: number | null; apagadoEn?: string | null }>(sinResponder: readonly T[], botApagado: readonly T[]): T[] {
+  const llave = (c: { tiendaId: string; conversacion: number }) => `${c.tiendaId}:${c.conversacion}`;
+  const ya = new Set(sinResponder.map(llave));
+  return ordenarPorEspera([...sinResponder, ...botApagado.filter((c) => c.minutos !== null && !ya.has(llave(c)))]);
+}
+
 /** Lo que responde `mensajes_sin_responder`: los pendientes y las respuestas que no llegaron (una sola fila por conversación). `total` es el que dice iComfly. */
 export function sinResponderDe(datos: unknown): { total: number; chats: EnEspera[] } {
   const d = (datos ?? {}) as Obj;

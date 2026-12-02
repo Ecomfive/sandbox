@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
-import { ordenarPorEspera, sinResponderDe, ultimoDeConversacion, type ChatPorAtender } from "./por-atender";
+import { ordenarPorEspera, sinResponderDe, ultimoDeConversacion, unirEnEspera, type ChatPorAtender } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -81,7 +81,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         }
       }),
   );
-  salida.sinResponder = ordenarPorEspera(salida.sinResponder);
   salida.botApagado = ordenarPorEspera(salida.botApagado);
+  salida.sinResponder = unirEnEspera(salida.sinResponder, salida.botApagado);
   return salida;
 }
