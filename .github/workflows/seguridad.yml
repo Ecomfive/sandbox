@@ -32,6 +32,9 @@ jobs:
       - name: Pruebas de seguridad
         run: npm run test:seguridad
       - name: Tipos
+        # tsc ya pide unos 4,4 GB (2 dic 2026) y Node corta en unos 4 GB: con 8 GB tiene aire (la máquina de GitHub tiene 16).
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           npx next typegen
           npx tsc --noEmit
