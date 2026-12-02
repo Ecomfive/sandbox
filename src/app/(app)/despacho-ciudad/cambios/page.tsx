@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { TableroCambios } from "@/components/despacho/tablero-cambios";
+import { CambiosProductoDespacho } from "@/components/despacho/cambios-producto-despacho";
+import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
+import { cambiosPendientes } from "@/lib/tienda/cambios-producto-datos";
 import { anilloFoco } from "@/components/ui/field";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -24,9 +27,16 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
   const usuario = await requireModulo("despacho-cambios");
   const sp = await searchParams;
   const archivados = sp.archivados === "1";
+  // Los cambios de producto de la ficha del pedido (2 dic 2026, migración 0384): imprimir el ticket, marcar la salida y recibir el retiro.
+  const deProducto = sp.vista === "producto";
   const vista = VISTAS.find((v) => v.id === sp.realizados) ?? VISTAS[0];
   const caso = typeof sp.caso === "string" ? sp.caso : null;
-  const { filas, personas, faltaMigracion, falta0365 } = await cargarCasos(createServiceClient(), { diasRealizados: vista.dias, archivados });
+  const supabase = createServiceClient();
+  const [{ filas, personas, faltaMigracion, falta0365 }, producto] = await Promise.all([
+    cargarCasos(supabase, { diasRealizados: vista.dias, archivados }),
+    cargarTiendasPermitidas().then((p) => cambiosPendientes(supabase, p)),
+  ]);
+  const puedeEscribir = !usuario.modulosSoloLectura.includes("despacho-cambios");
   const chip = (activo: boolean) =>
     `inline-flex min-h-9 items-center rounded-full border px-3.5 text-[13px] font-medium ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
   return (
@@ -47,15 +57,28 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
           )}
           <nav aria-label="Ver" className="flex flex-wrap gap-1.5">
             {VISTAS.map((v) => (
-              <Link key={v.id} href={`/despacho-ciudad/cambios?realizados=${v.id}`} aria-current={!archivados && v.id === vista.id ? "page" : undefined} className={chip(!archivados && v.id === vista.id)}>
+              <Link key={v.id} href={`/despacho-ciudad/cambios?realizados=${v.id}`} aria-current={!archivados && !deProducto && v.id === vista.id ? "page" : undefined} className={chip(!archivados && !deProducto && v.id === vista.id)}>
                 {v.etiqueta}
               </Link>
             ))}
+            <Link href="/despacho-ciudad/cambios?vista=producto" aria-current={deProducto ? "page" : undefined} className={chip(deProducto)}>
+              Cambios de producto{producto.cambios.length ? ` (${producto.cambios.length})` : ""}
+            </Link>
             <Link href="/despacho-ciudad/cambios?archivados=1" aria-current={archivados ? "page" : undefined} className={`${chip(archivados)} ml-auto`}>
               Archivados
             </Link>
           </nav>
-          <TableroCambios filas={filas} personas={personas} archivados={archivados} casoInicial={caso} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-cambios")} />
+          {deProducto ? (
+            producto.faltaMigracion ? (
+              <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
+                Falta correr en Supabase la migración 0384 (cambios de producto).
+              </p>
+            ) : (
+              <CambiosProductoDespacho cambios={producto.cambios} puedeEscribir={puedeEscribir} />
+            )
+          ) : (
+            <TableroCambios filas={filas} personas={personas} archivados={archivados && !deProducto} casoInicial={caso} puedeEscribir={puedeEscribir} />
+          )}
         </>
       )}
     </Pagina>

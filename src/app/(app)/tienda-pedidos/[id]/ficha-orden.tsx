@@ -18,6 +18,7 @@ import { NotasOrden } from "./notas-orden";
 import { EtiquetasPedido } from "./etiquetas-pedido";
 import { GestionPedido } from "./gestion-pedido";
 import { NovedadServientrega } from "./novedad-servientrega";
+import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
@@ -35,6 +36,7 @@ const SECCIONES = [
   { id: "asistente", titulo: "Asistente", corto: "Asistente", icono: InteligenciaIcon },
   { id: "cliente", titulo: "Cliente y dirección", corto: "Cliente", icono: PersonaIcon },
   { id: "productos", titulo: "Productos", corto: "Productos", icono: ProductoIcon },
+  { id: "cambio", titulo: "Cambio de producto", corto: "Cambio", icono: TransferirIcon },
   { id: "info", titulo: "Sobre el producto", corto: "Info producto", icono: InteligenciaIcon },
   { id: "costos", titulo: "Ingresos y costos", corto: "Costos", icono: MargenIcon },
   { id: "entrega", titulo: "Entrega", corto: "Entrega", icono: EnvioIcon },
@@ -281,6 +283,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
   const pasos = pasosDelPedido(o, entrega ? { fuente: entrega.fuente, grupo: entrega.grupo, fecha: entrega.fecha, repartidor: entrega.repartidor, causa: entrega.causa } : null, !!orden.pagoPrevio);
   const c = orden.cuentas;
   const telefono = cliente?.telefono ?? null;
+  const cambiosActivos = (orden.cambios ?? []).filter((c) => c.estadoBase !== "cancelado");
 
   const ir = (id: string) => document.getElementById(`${id}-${orden.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   async function copiarDatos() {
@@ -388,11 +391,20 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
                   </tr>
                 </thead>
                 <tbody>
-                  {lineas.map((l) => (
+                  {lineas.map((l) => {
+                    // Un cambio de producto (2 dic 2026): la línea queda en el historial, tachada si se cambió por otro.
+                    const cambio = cambiosActivos.find((c) => c.linea === l.linea);
+                    return (
                     <tr key={l.linea}>
                       <td className={`${claseTdLista} !whitespace-normal break-words`}>
-                        {l.producto ?? "(sin nombre)"}
+                        <span className={cambio && cambio.tipo !== "mismo" ? "text-muted-foreground line-through" : undefined}>{l.producto ?? "(sin nombre)"}</span>
                         {l.es_servicio ? <span className="text-muted-foreground"> · servicio</span> : null}
+                        {cambio && (
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <Pastilla>{cambio.tipo === "mismo" ? "Reenvío" : "Cambiado"}</Pastilla>
+                            {cambio.tipo === "mismo" ? `se reenvía en ${cambio.numero}` : `por ${cambio.nuevo} (${cambio.numero}) · queda en el historial`}
+                          </span>
+                        )}
                       </td>
                       <td className={`${claseTdLista} !whitespace-normal break-words`}>
                         {l.skus_maestros ? (
@@ -406,7 +418,24 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
                       <td className={`${claseTdLista} text-right tabular-nums`}>{l.cantidad ?? "—"}</td>
                       <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(l.precio)}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
+                  {cambiosActivos
+                    .filter((c) => c.tipo !== "mismo")
+                    .map((c) => (
+                      <tr key={c.id}>
+                        <td className={`${claseTdLista} !whitespace-normal break-words`}>
+                          {c.nuevo}
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <Pastilla>Producto vendido</Pastilla>
+                            por cambio ({c.numero})
+                          </span>
+                        </td>
+                        <td className={claseTdLista} />
+                        <td className={`${claseTdLista} text-right tabular-nums`}>{c.nuevoCantidad}</td>
+                        <td className={`${claseTdLista} text-right tabular-nums`}>{c.precio !== null ? dinero(c.precio) : "—"}</td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
@@ -427,6 +456,10 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
               {o.forma_pago_entrega && <Dato etiqueta="Pagó con">{PAGO_ENTREGA[o.forma_pago_entrega] ?? o.forma_pago_entrega} <span className="text-xs text-muted-foreground">(repartidor, Monday)</span></Dato>}
               {Number(o.cod_esperado ?? 0) > 0 && <Dato etiqueta="Contra entrega">{o.cod_cobrado !== null && o.cod_cobrado !== undefined ? `cobrado ${dinero(o.cod_cobrado)}` : `por cobrar ${dinero(o.cod_esperado)}`}</Dato>}
             </dl>
+          </Seccion>
+
+          <Seccion id={sid("cambio")} titulo={S("cambio").titulo} icono={S("cambio").icono} extra={<span className="text-xs text-muted-foreground">el pedido de Shopify no se toca</span>}>
+            <CambiosProducto ordenId={orden.id} numero={o.numero ?? ""} cambios={orden.cambios ?? []} puedeGenerar={puedeEscribir} entregado={o.estado_entrega === "entregada" || o.fase === "entregada"} />
           </Seccion>
 
           <Seccion id={sid("info")} titulo={S("info").titulo} icono={S("info").icono} extra={<span className="text-xs text-muted-foreground">armado con IA de lo que dicen las tiendas</span>}>
