@@ -2,6 +2,7 @@
 // (12 nov 2026). Solo lectura. Solo órdenes de tiendas del país que se pide (si no, null).
 
 import { novedadDeOrden, type NovedadDeOrden } from "./novedades-servientrega-datos";
+import { cambiosDeOrden, type CambioVista } from "./cambios-producto-datos";
 import { programadoDeOrden } from "./programados-datos";
 import { pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
 import { filasMondayDe } from "./entregas-monday";
@@ -152,6 +153,8 @@ export interface OrdenTienda {
   programado?: { fecha: string; dijo: string | null } | null;
   /** Los cambios, reembolsos, retiros y complementos del tablero «CAMBIOS Y REEMBOLSOS» de Monday, del más nuevo al más viejo (14 nov 2026). */
   postventa: CasoPedido[];
+  /** Los pedidos de cambio de producto (#1987-C1) creados desde la ficha (2 dic 2026, migración 0384). */
+  cambios?: CambioVista[];
   /** El chat de WhatsApp del cliente, si escribió a algún número del sistema. */
   whatsapp: WhatsappOrden | null;
   /** El asistente de confirmación (13 nov 2026): riesgo, dirección, transportadora y conversación, con lo registrado. */
@@ -259,6 +262,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     entregadoShopify: await supabase.from("ven_ordenes").select("shopify_entregado_en").eq("id", id).maybeSingle().then((r) => !!r.data?.shopify_entregado_en),
     pagoPrevio: await pagoPrevioDeOrden(supabase, id, Number(o.total) || 0),
     programado: await programadoDeOrden(supabase, id),
+    cambios: await cambiosDeOrden(supabase, id),
     postventa,
     whatsapp,
     asistente,
