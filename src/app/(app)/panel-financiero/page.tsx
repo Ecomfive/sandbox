@@ -91,7 +91,7 @@ export default async function PanelFinancieroPage({
   const conPanama = !vista.entidad || vista.entidad.codigo === ENTIDAD_BASE;
   const etiquetaVista = [vista.entidad?.razon_social ?? (ctx.opciones.length ? "Consolidado" : null), vista.moneda].filter(Boolean).join(" · ");
 
-  const [eerrR, flujoR, carteraR, nominaR, bienesR, sinTipoR, sinTiendaR, repartoR, mapeoR, vencidosR, cierreR, valoracion, pptoR, alertasR, hilos, actualizado] = await Promise.all([
+  const [eerrR, flujoR, carteraR, nominaR, bienesR, sinTipoR, sinTiendaR, repartoR, vencidosR, cierreR, valoracion, pptoR, alertasR, hilos, actualizado] = await Promise.all([
     si(puede("estado-resultados"), () => cargarEerr(supabase, null, ventana, { entidadId, local: vista.local, unidades: permitidas })),
     si(puede("flujo-caja"), () => cargarFlujo(supabase, { entidadId, monedaLocal: vista.local ? vista.moneda : null })),
     si(puede("cuentas-por-cobrar") || puede("cuentas-por-pagar"), () => leerCartera(supabase, entidadId)),
@@ -110,9 +110,6 @@ export default async function PanelFinancieroPage({
       entidadId
         ? supabase.from("fin_reparto_pendiente").select("periodo").eq("entidad_id", entidadId).gte("periodo", ventana[0])
         : supabase.from("fin_reparto_pendiente").select("periodo").gte("periodo", ventana[0]),
-    ),
-    si(puede("costos-mercancia"), () =>
-      supabase.from("fin_costos_mapeo").select("id", { count: "exact", head: true }).neq("estado", "mapeado"),
     ),
     si(puede("cuentas-por-cobrar"), () =>
       supabase.from("fin_cartera_saldos").select("id", { count: "exact", head: true }).eq("clase", "cobrar").eq("vencido", true),
@@ -242,15 +239,6 @@ export default async function PanelFinancieroPage({
       cantidad: vencidosR?.count ?? 0,
       href: "/cuentas-por-cobrar",
       accion: "Cobrar",
-    },
-    {
-      clave: "mapeo",
-      modulo: "costos-mercancia",
-      titulo: "Productos de Dropi sin costo confirmado",
-      descripcion: "Sus márgenes salen del costo puesto a mano",
-      cantidad: mapeoR?.count ?? 0,
-      href: "/costos-mercancia/mapeo",
-      accion: "Mapear",
     },
   ];
   const cola = colaCierre(pendientes, modulosVisibles);

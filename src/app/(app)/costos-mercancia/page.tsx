@@ -46,7 +46,7 @@ export default async function CostosProductoPage() {
       </Pagina>
     );
   }
-  const { filas, resumen, sinCosto, ultimoCerrado } = r;
+  const { filas, resumen, sinCosto, quitados, precios, ultimoCerrado } = r;
   const productos = resumen.size;
   const subieron = [...resumen.values()].filter((p) => p.compras > 1 && (p.variacion ?? 0) >= VARIACION_AVISO).length;
   const ultima = filas.map((f) => f.llegada).filter((x): x is string => !!x).sort().at(-1);
@@ -60,7 +60,7 @@ export default async function CostosProductoPage() {
         <KpiAF4 titulo="Con stock y sin costo" tono={sinCosto.length ? "destructive" : "neutral"} valor={entero(sinCosto.length)} subtexto="se marcan abajo" />
         <KpiAF4 titulo={`Última compra ${VARIACION_AVISO} % más cara`} tono={subieron ? "warning" : "neutral"} valor={entero(subieron)} subtexto="que su promedio" />
       </FilaKpiAF4>
-      <HojaCostos filas={filas} resumen={Object.fromEntries(resumen)} sinCosto={sinCosto} opciones={opciones} puedeEscribir={puedeEscribir} esAdmin={esAdministrador(usuario)} />
+      <HojaCostos filas={filas} resumen={Object.fromEntries(resumen)} sinCosto={sinCosto} quitados={quitados} precios={precios} opciones={opciones} puedeEscribir={puedeEscribir} esAdmin={esAdministrador(usuario)} />
     </Pagina>
   );
 }

@@ -141,7 +141,6 @@ const SUBPAGINAS: Record<string, string> = {
   "/cuentas-por-pagar/importar": "Importar Excel",
   "/utilidades/participaciones": "Participaciones",
   "/utilidades/retiros": "Retiros",
-  "/costos-mercancia/mapeo": "Mapeo con Dropi",
   "/libro-movimientos/pendientes": "Por clasificar",
   "/libro-movimientos/reglas": "Reglas",
   "/libro-movimientos/recurrentes": "Recurrentes",

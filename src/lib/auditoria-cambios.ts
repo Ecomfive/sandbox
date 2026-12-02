@@ -19,6 +19,9 @@ export function calcularCambios(
 export const ETIQUETA_ACCION: Record<string, string> = {
   editar_costo_producto: "Cambió el costo",
   crear_costo_producto: "Agregó un costo a mano",
+  precio_tienda_costos: "Cambió el precio a la tienda",
+  quitar_producto_costos: "Quitó un producto de la hoja de costos",
+  devolver_producto_costos: "Devolvió un producto a la hoja de costos",
   eliminar_costo_producto: "Quitó un costo a mano",
   traer_compras_costos: "Trajo las compras a la hoja de costos",
   aviso_inactividad: "Cambió el aviso de inactividad",

@@ -12,11 +12,12 @@ import { cargarComprasCostos } from "./cargar-compras-costos";
 import { normalizar } from "./clasificacion";
 import { costoPuestoCompras } from "./compras-costos";
 import { codigoOrden, financiamientoPorOrden, type FinanciamientoOrden } from "./financiamiento-orden";
-import { COSTOS_ASOCIADOS, ETAPAS_HOJA, ORIGEN_HOJA_COMPRAS, filasDesdeCompras, paresCargaInicial } from "./hoja-costos";
+import { COSTOS_ASOCIADOS, ETAPAS_HOJA, ORIGEN_HOJA_COMPRAS, filasDesdeCompras, motivoRevisar, paresCargaInicial } from "./hoja-costos";
 
 export const PAIS_HOJA_COSTOS = "PA";
 
-const COLS_ASOC = COSTOS_ASOCIADOS.map((c) => c.id);
+// Con las comisiones de antes de la 0995: ya no suman al costo, pero se conservan al unir o al decidir si una fila tiene datos.
+const COLS_ASOC = [...COSTOS_ASOCIADOS.map((c) => c.id), "asoc_comision_banco_1", "asoc_comision_banco_2", "asoc_comision_cambio"];
 
 type Existente = Record<string, unknown> & { id: string; origen_clave: string };
 
@@ -60,7 +61,9 @@ export async function sincronizarCostosCompras(
   // La clave de un producto que ya tenía lotes se respeta: así su historial y su mapeo con Dropi siguen.
   const claveSku = new Map<string, string>();
   for (const l of datos.lotes) if (l.skuId && !claveSku.has(l.skuId)) claveSku.set(l.skuId, l.productoClave);
-  const filas = filasDesdeCompras(costos, fechaEtapa, (sku, producto) => claveSku.get(sku) ?? normalizar(producto));
+  // Los productos quitados de la hoja (0995: duplicados, marcas que ya no se traen) no se vuelven a traer.
+  const excluidos = await productosExcluidos(supabase);
+  const filas = filasDesdeCompras(costos, fechaEtapa, (sku, producto) => claveSku.get(sku) ?? normalizar(producto)).filter((f) => !excluidos.has(f.sku_maestro_id));
 
   // Lo que ya está en la hoja (por páginas: Supabase entrega como mucho 1000 filas por consulta).
   const actualesR = await traerTodasConError<Existente>((d, h) =>
@@ -82,6 +85,9 @@ export async function sincronizarCostosCompras(
     const previa = porClave.get(f.origen_clave);
     let financiamiento = f.financiamiento;
     let fijado: string | null = null;
+    // El financiamiento escrito a mano en la hoja (0995) no se pisa.
+    if (previa?.financiamiento_tipo === "manual")
+      return { ...f, financiamiento: Number(previa.financiamiento ?? 0), financiamiento_tipo: "manual" as const, financiamiento_fijado_en: (previa.financiamiento_fijado_en as string | null) ?? null, origen: ORIGEN_HOJA_COMPRAS, actualizado_en: ahora };
     if (f.financiamiento_tipo === "estimado") {
       if (previa?.financiamiento_tipo === "estimado") {
         financiamiento = Number(previa.financiamiento ?? f.financiamiento);
@@ -112,6 +118,10 @@ export async function sincronizarCostosCompras(
       cambio.costo_final_excel = carga.fila.costo_final_excel === true;
       cambio.asoc_nota = carga.fila.asoc_nota ?? null;
     }
+    if (carga.fila.financiamiento_tipo === "manual" && previa?.financiamiento_tipo !== "manual") {
+      cambio.financiamiento = Number(carga.fila.financiamiento ?? 0);
+      cambio.financiamiento_tipo = "manual";
+    }
     if (Object.keys(cambio).length) {
       const { error } = await supabase.from("fin_costos_lotes").update(cambio).eq("origen_clave", compra.clave);
       if (error) continue;
@@ -127,14 +137,31 @@ export async function sincronizarCostosCompras(
   const revisar: string[] = [];
   for (const a of actuales) {
     if (a.origen !== ORIGEN_HOJA_COMPRAS || vigentes.has(a.origen_clave)) continue;
-    const conDatos = a.costo_final_manual !== null || COLS_ASOC.some((c) => Number(a[c]) > 0);
+    const conDatos = a.costo_final_manual !== null || a.financiamiento_tipo === "manual" || COLS_ASOC.some((c) => Number(a[c]) > 0);
     (conDatos ? revisar : borrar).push(a.id);
   }
   for (let i = 0; i < borrar.length; i += 200) {
     const { error } = await supabase.from("fin_costos_lotes").delete().in("id", borrar.slice(i, i + 200));
     if (!error) quitados += Math.min(200, borrar.length - i);
   }
-  for (let i = 0; i < revisar.length; i += 200)
-    await supabase.from("fin_costos_lotes").update({ estatus: "Revisar: la compra ya no está En Bodega ni Completado" }).in("id", revisar.slice(i, i + 200));
+  // El aviso dice por qué: la compra salió de la etapa, o la línea del producto cambió o se quedó sin monto en Compras.
+  const etapaDe = new Map(datos.compras.map((c) => [c.id, ETAPAS_HOJA.has(c.etapa) && !extra.get(c.id)?.importacion]));
+  const lineas = new Set(datos.items.map((it) => `${it.compraId}:${it.skuId}`));
+  const porMotivo = new Map<string, string[]>();
+  for (const id of revisar) {
+    const a = actuales.find((x) => x.id === id)!;
+    const [, compraId = "", skuId = ""] = a.origen_clave.split(":");
+    const motivo = motivoRevisar(etapaDe.get(compraId) === true, lineas.has(`${compraId}:${skuId}`) ? "sin_monto" : "no_esta");
+    porMotivo.set(motivo, [...(porMotivo.get(motivo) ?? []), id]);
+  }
+  for (const [motivo, ids] of porMotivo)
+    for (let i = 0; i < ids.length; i += 200) await supabase.from("fin_costos_lotes").update({ estatus: motivo }).in("id", ids.slice(i, i + 200));
   return { lotes: filas.length, quitados, unidas };
+}
+
+/** Los productos quitados de la hoja de costos (0995). Sin la migración, ninguno. */
+export async function productosExcluidos(supabase: SupabaseClient): Promise<Set<string>> {
+  const { data, error } = await supabase.from("fin_costos_excluidos").select("sku_maestro_id");
+  if (error) return new Set();
+  return new Set((data ?? []).map((r) => String(r.sku_maestro_id)));
 }

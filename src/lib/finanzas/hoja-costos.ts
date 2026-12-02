@@ -15,15 +15,40 @@ import type { FinanciamientoOrden } from "./financiamiento-orden";
 /** Las etapas de Compras con las que una compra entra a la hoja. */
 export const ETAPAS_HOJA = new Set(["en_bodega", "completado"]);
 
-/** Los costos asociados que se llenan a mano, como total de la compra en USD (columna de `fin_costos_lotes`). */
+/**
+ * Los costos asociados que se llenan a mano, como total de la compra en USD (columna de `fin_costos_lotes`). Las comisiones
+ * bancarias y de cambio de los pagos al proveedor no están (0995, pedido de María José, 2 dic 2026): una transferencia paga
+ * varias compras y se llevan como gasto financiero. Sus columnas (`asoc_comision_*`) siguen en la base, pero no suman.
+ */
 export const COSTOS_ASOCIADOS = [
-  { id: "asoc_comision_banco_1", etiqueta: "Comisión banco (pago 1)", corta: "Banco 1", ayuda: "Lo que cobró el banco por el primer pago al proveedor (anticipo)." },
-  { id: "asoc_comision_banco_2", etiqueta: "Comisión banco (pago 2)", corta: "Banco 2", ayuda: "Lo que cobró el banco por el segundo pago (saldo)." },
-  { id: "asoc_comision_cambio", etiqueta: "Comisión de cambio", corta: "Cambio", ayuda: "Diferencia o comisión por cambiar la moneda del pago." },
   { id: "asoc_impuesto", etiqueta: "Impuestos y aduana", corta: "Impuestos", ayuda: "Aranceles, ITBMS de importación y trámites de aduana." },
   { id: "asoc_envio", etiqueta: "Envío y desaduanaje", corta: "Envío", ayuda: "Flete internacional, agente de carga y entrega a la bodega." },
   { id: "asoc_otros", etiqueta: "Otros", corta: "Otros", ayuda: "Cualquier otro costo de esa compra (deja una nota de qué es)." },
 ] as const;
+
+/** Las tiendas a las que se les da un precio de venta en la hoja (0995). */
+export const TIENDAS_PRECIO = [
+  { id: "kenku", etiqueta: "Kenku" },
+  { id: "clicksi", etiqueta: "ClickSi" },
+] as const;
+export type TiendaPrecio = (typeof TIENDAS_PRECIO)[number]["id"];
+export const esTiendaPrecio = (v: unknown): v is TiendaPrecio => TIENDAS_PRECIO.some((t) => t.id === v);
+
+/** Margen sobre el precio de venta, en % (null sin precio o sin costo). */
+export function margenSobrePrecio(precio: number | null | undefined, costo: number | null | undefined): number | null {
+  if (!precio || precio <= 0 || costo === null || costo === undefined || costo <= 0) return null;
+  return r4(((precio - costo) / precio) * 100);
+}
+
+/**
+ * Por qué una fila de Compras ya no está en lo que trae la sincronización. Antes el aviso decía siempre «la compra ya no
+ * está En Bodega ni Completado», también cuando la compra sí lo estaba y lo que cambió fue la línea del producto.
+ */
+export function motivoRevisar(compraEnEtapa: boolean, lineaDelProducto: "no_esta" | "sin_monto" | "ok"): string {
+  if (!compraEnEtapa) return "Revisar: la compra ya no está En Bodega ni Completado";
+  if (lineaDelProducto === "sin_monto") return "Revisar: en Compras, la línea de este producto no tiene monto o unidades";
+  return "Revisar: este producto ya no está en la compra (se cambió por otro en Compras)";
+}
 
 export type CampoAsociado = (typeof COSTOS_ASOCIADOS)[number]["id"];
 
@@ -48,7 +73,7 @@ export interface FilaHoja {
   costoUnitario: number;
   asociados: Record<CampoAsociado, number>;
   nota: string | null;
-  /** Financiamiento por unidad (lo calcula el sistema desde Préstamos del grupo). */
+  /** Financiamiento por unidad (lo calcula el sistema desde Préstamos del grupo, o escrito a mano). */
   financiamiento: number;
   costoFinalManual: number | null;
   /** El costo final vino del Excel de la carga inicial (falta desglosarlo en costos asociados). */
@@ -62,11 +87,12 @@ export interface FilaHoja {
   editadoEn: string | null;
 }
 
-export type TipoFinanciamiento = "real" | "estimado" | "ninguno";
+export type TipoFinanciamiento = "real" | "estimado" | "ninguno" | "manual";
 export const ETIQUETA_FINANCIAMIENTO: Record<TipoFinanciamiento, string> = {
   real: "Cobrado por el financista",
   estimado: "Estimado (congelado al llegar)",
   ninguno: "Sin préstamo registrado",
+  manual: "Escrito a mano",
 };
 
 /** Una fila con el costo final del Excel y sin ningún costo asociado: falta desglosarla. */
