@@ -26,6 +26,7 @@ import { ProveedorZonasPais, useZonasPais } from "./zonas-pais";
 import {
   analizarPedidoAhora,
   analizarPendientesAhora,
+  cambiarIaConfirmaTienda,
   cambiarInterruptor,
   probarDireccion,
   revisarAnalisis,
@@ -86,6 +87,7 @@ export function ConfirmacionIA({
   puedeEscribir,
   filas,
   tiendas,
+  tiendasIa,
   tiendaElegida,
   ahora,
   apagadaPorFaltaDeIA,
@@ -104,6 +106,8 @@ export function ConfirmacionIA({
   puedeEscribir: boolean;
   filas: FilaAnalisis[];
   tiendas: { id: string; nombre: string }[];
+  /** Por tienda, si la IA analiza sus pedidos (0994); null si falta la migración. */
+  tiendasIa: Record<string, boolean> | null;
   tiendaElegida: string | null;
   ahora: number;
   /** Ninguna IA de texto tiene clave: sin ellas no se puede analizar. */
@@ -170,6 +174,15 @@ export function ConfirmacionIA({
       router.refresh();
     });
   }
+  // La IA en una tienda (solo administradores).
+  function cambiarTienda(t: { id: string; nombre: string }, valor: boolean) {
+    empezar(async () => {
+      const r = await cambiarIaConfirmaTienda(t.id, valor);
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast(valor ? `Encendida en ${t.nombre}.` : `Apagada en ${t.nombre}.`);
+      router.refresh();
+    });
+  }
   // Un administrador cambia directo; los demás escriben la contraseña.
   const pulsar = (campo: InterruptorConfirmacion, valor: boolean) => (esAdmin ? cambiar(campo, valor) : setPidiendoClave({ campo, valor }));
 
@@ -206,8 +219,25 @@ export function ConfirmacionIA({
             <Interruptor activo={config.activa} etiqueta="Confirmación automática" deshabilitado={pendiente} alCambiar={() => pulsar("activa", !config.activa)} />
           </span>
         }
-        ayuda={config.activa ? "Analiza la dirección de cada pedido que iComfly deja «Confirmada»." : "Apagada: no analiza ningún pedido. Enciéndela para que empiece."}
+        ayuda={config.activa ? (tiendasIa ? "Analiza la dirección de cada pedido que iComfly deja «Confirmada», solo en las tiendas encendidas aquí abajo." : "Analiza la dirección de cada pedido que iComfly deja «Confirmada».") : "Apagada: no analiza ningún pedido. Enciéndela para que empiece."}
       >
+        {tiendasIa && !sinTiendas && (
+          <div className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2.5">
+            <p className="m-0 text-sm font-medium">Tiendas en las que analiza</p>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+              {tiendas.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-3 text-sm">
+                  <span>{t.nombre}</span>
+                  <span className="flex items-center gap-2.5">
+                    <span className="text-xs text-muted-foreground">{tiendasIa[t.id] ? "Encendida" : "Apagada"}</span>
+                    <Interruptor activo={tiendasIa[t.id] === true} etiqueta={`Confirmación con IA en ${t.nombre}`} deshabilitado={pendiente || !esAdmin} alCambiar={() => cambiarTienda(t, !tiendasIa[t.id])} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-xs text-muted-foreground">Una tienda apagada no analiza sus pedidos ni gasta crédito de IA.</p>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
           <div className="min-w-0">
             <p className="m-0 text-sm font-medium">Pedir por WhatsApp el dato que falta</p>

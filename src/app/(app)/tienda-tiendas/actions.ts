@@ -182,6 +182,11 @@ export async function cambiarIaPoneEtiqueta(tiendaId: string, encender: boolean)
   if (encender) {
     const { data: cfg } = await supabase.from("confirmacion_ia_config").select("activa").eq("pais_id", t.pais_id as string).maybeSingle();
     if (cfg?.activa !== true) aviso = " Ojo: la «Confirmación automática» del país está apagada; enciéndela en Confirmación con IA para que analice los pedidos que se confirmen.";
+    else {
+      // Desde la 0994 la IA también se enciende por tienda; sin la columna este aviso no sale.
+      const { data: ia } = await supabase.from("tiendas").select("ia_confirma").eq("id", tiendaId).maybeSingle();
+      if (ia && ia.ia_confirma !== true) aviso = ` Ojo: la confirmación con IA está apagada en ${t.nombre}; enciéndela en Confirmación con IA › «Tiendas en las que analiza».`;
+    }
   }
   return { resumen: encender ? `${t.nombre}: la IA pondrá la etiqueta de zona en los pedidos que se confirmen desde ahora.${aviso}` : `${t.nombre}: la IA ya no pone etiquetas, solo las propone.` };
 }

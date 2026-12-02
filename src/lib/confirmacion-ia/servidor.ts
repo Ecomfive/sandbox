@@ -6,6 +6,7 @@
 // WhatsApp está encendido, se lo pide al cliente por iComfly. Solo en una tienda con «La IA pone la etiqueta de zona» encendido (`poner-etiqueta.ts`) la pone en Shopify; en las demás solo propone.
 
 import { createHash } from "node:crypto";
+import { unidadesConIa } from "./por-tienda";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pedirIA, pedirIAEn, proveedoresConectados, type ProveedorIA } from "@/lib/publicaciones/ia/proveedor";
 import { esErrorDeVentana, telefonoParaIcomfly, ventana24 } from "@/lib/tienda/chat-tienda";
@@ -287,6 +288,17 @@ export async function evaluarDireccion(
   return { combinado: combinar({ distingueZona: config.distingueZona, zonaReglas: porReglas.zona, modelos }), modelos, coinc };
 }
 
+/**
+ * ¿La IA analiza los pedidos de esta tienda? (migración 0994, 2 dic 2026). El interruptor del país es el general y este el de cada tienda: una tienda apagada no gasta crédito
+ * de IA. Sin la columna (migración sin correr) vale solo el del país, como antes; un pedido sin tienda reconocida no se analiza.
+ */
+export async function tiendaConIa(supabase: SupabaseClient, tiendaId: string | null): Promise<boolean> {
+  if (!tiendaId) return false;
+  const { data, error } = await supabase.from("tiendas").select("ia_confirma").eq("id", tiendaId).maybeSingle();
+  if (error) return /ia_confirma|schema cache/i.test(error.message);
+  return data?.ia_confirma === true;
+}
+
 export type ResultadoAnalisis = { resultado: "analizada"; estado: EstadoAnalisis } | { resultado: "omitida"; motivo: string };
 
 /**
@@ -301,6 +313,7 @@ export async function analizarOrden(supabase: SupabaseClient, ordenId: string, o
   if (faltaMigracion) return { resultado: "omitida", motivo: SIN_MIGRACION_CONFIRMACION };
   if (!opciones.forzar) {
     if (!config.activa) return { resultado: "omitida", motivo: "La confirmación automática está apagada." };
+    if (!(await tiendaConIa(supabase, o.tiendaId))) return { resultado: "omitida", motivo: `La confirmación con IA está apagada en ${o.tiendaNombre}.` };
     if (!tieneEtiquetaConfirmada(o.etiquetas)) return { resultado: "omitida", motivo: "Todavía no está confirmado." };
     if (tieneEtiquetaDeZona(o.etiquetas)) return { resultado: "omitida", motivo: "Ya tiene etiqueta de zona." };
   }
@@ -428,8 +441,12 @@ export async function dispararDesdeWebhook(supabase: SupabaseClient, origenClave
 export async function analizarPendientes(supabase: SupabaseClient, paisId: string, max: number, por?: string): Promise<{ analizadas: number; pendientes: number }> {
   const { config, faltaMigracion } = await cargarConfig(supabase, paisId);
   if (faltaMigracion || !config.activa) return { analizadas: 0, pendientes: 0 };
-  const { data: unidades } = await supabase.from("fin_unidades").select("id").eq("pais_id", paisId).eq("clase", "tienda");
-  const ids = (unidades ?? []).map((u) => u.id as string);
+  const { data: unidades } = await supabase.from("fin_unidades").select("id, nombre").eq("pais_id", paisId).eq("clase", "tienda");
+  // Solo las tiendas con la IA encendida (0994); sin la columna, todas las del país.
+  const { data: tiendasIa, error: errorIa } = await supabase.from("tiendas").select("nombre, ia_confirma").eq("pais_id", paisId);
+  const ids = errorIa
+    ? (unidades ?? []).map((u) => u.id as string)
+    : unidadesConIa((tiendasIa ?? []) as { nombre: string; ia_confirma?: boolean | null }[], (unidades ?? []) as { id: string; nombre: string }[]);
   if (!ids.length) return { analizadas: 0, pendientes: 0 };
   const desde = new Date(Date.now() - DIAS_PENDIENTES * 86_400_000).toISOString().slice(0, 10);
   const { data: ordenes } = await supabase.from("ven_ordenes").select("id, etiquetas").in("unidad_id", ids).eq("origen", "shopify").gte("fecha", desde).ilike("etiquetas", "%confirmad%").order("fecha", { ascending: false }).limit(300);
