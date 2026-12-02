@@ -5,6 +5,7 @@
 import type { DefTabla } from "@/lib/tabla/motor";
 import { ETIQUETA_ESTADO, ETIQUETA_TRAMO, TRAMOS, type Clase, type Estado } from "@/lib/finanzas/cxc-cxp";
 import type { FilaCartera } from "@/lib/finanzas/cargar-cartera";
+import { SEGMENTOS } from "@/lib/finanzas/financiamientos";
 
 export const ORDEN_ESTADOS: Estado[] = ["pendiente", "parcial", "pagado", "incobrable", "anulado"];
 const CERRADOS: Estado[] = ["pagado", "incobrable", "anulado"];
@@ -37,6 +38,8 @@ function definir(clase: Clase): DefTabla<FilaCartera> {
         ordenGrupos: TRAMOS.map((t) => t.etiqueta),
       },
       { id: "vencido", etiqueta: "Vencimiento", tipo: "seleccion", valores: (f) => [f.vencido ? VENCIDO : AL_DIA], agrupable: true },
+      { id: "segmento", etiqueta: "Segmento", tipo: "seleccion", valores: (f) => [f.segmentoNombre], opciones: () => SEGMENTOS.map((x) => ({ valor: x.etiqueta, etiqueta: x.etiqueta })), agrupable: true },
+      { id: "pais", etiqueta: "País", tipo: "seleccion", valores: (f) => [f.pais], agrupable: true },
       { id: "unidad", etiqueta: "Tienda", tipo: "seleccion", valores: (f) => [f.unidad], agrupable: true },
       { id: "documento", etiqueta: "Documento", tipo: "texto", valor: (f) => f.documento },
       { id: "motivo", etiqueta: "Motivo", tipo: "texto", valor: (f) => f.motivo },
@@ -45,7 +48,7 @@ function definir(clase: Clase): DefTabla<FilaCartera> {
       { id: "saldo", etiqueta: "Saldo", tipo: "numero", valor: (f) => f.saldo },
       { id: "fecha", etiqueta: "Fecha", tipo: "fecha", valor: (f) => f.fecha },
       { id: "vence", etiqueta: "Vence", tipo: "fecha", valor: (f) => f.vence },
-      { id: "origen", etiqueta: "Origen", tipo: "seleccion", valores: (f) => [f.origen === "excel" ? `Excel · ${f.origenHoja ?? ""}`.trim() : "Portal"] },
+      { id: "origen", etiqueta: "Origen", tipo: "seleccion", valores: (f) => [f.origen === "excel" ? `Excel · ${f.origenHoja ?? ""}`.trim() : f.origen === "grupo" ? "Préstamos del grupo" : "Portal"] },
     ],
     cerrados: {
       etiqueta: "Cerrados",

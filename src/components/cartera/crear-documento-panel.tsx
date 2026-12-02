@@ -10,7 +10,7 @@ import { hoyPanama, type Clase } from "@/lib/finanzas/cxc-cxp";
 import type { Opcion } from "@/lib/finanzas/cargar-cartera";
 
 /** «Agregar» de una cartera: un documento por cobrar o por pagar cargado a mano. */
-export function CrearDocumentoPanel({ clase, unidades, contrapartes }: { clase: Clase; unidades: Opcion[]; contrapartes: string[] }) {
+export function CrearDocumentoPanel({ clase, unidades, contrapartes, pais }: { clase: Clase; unidades: Opcion[]; contrapartes: string[]; pais?: string | null }) {
   const quien = clase === "cobrar" ? "Cliente o deudor" : "Acreedor";
   const lista = `contrapartes-${clase}`;
   return (
@@ -19,7 +19,7 @@ export function CrearDocumentoPanel({ clase, unidades, contrapartes }: { clase: 
       etiquetaCrear="Crear documento"
       action={crearDocumentoCartera}
       mensajeExito="Documento creado"
-      ocultos={{ clase }}
+      ocultos={pais ? { clase, pais } : { clase }}
       abrirConNuevo
     >
       {({ faltante, invalido }) => (

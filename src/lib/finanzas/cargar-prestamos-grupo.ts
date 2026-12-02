@@ -10,9 +10,15 @@ export const SIN_MIGRACION_GRUPO = "Falta correr la migración 0983 (préstamos 
 export interface MovGrupoVista extends MovGrupo {
   medio: string | null;
   nota: string | null;
-  origen: "manual" | "clickup" | "libro" | "sistema";
+  origen: "manual" | "clickup" | "libro" | "sistema" | "excel";
   soporte: string | null;
   origenClave: string | null;
+  /** Migración 0996: segmento, países de un financiamiento y el pago que originó una cuenta entre países. */
+  segmento: string | null;
+  financiamiento: string | null;
+  paisFinanciado: string | null;
+  paisPaga: string | null;
+  vinculoDe: string | null;
 }
 
 export interface DatosGrupo {
@@ -28,12 +34,12 @@ export async function cargarPrestamosGrupo(supabase: SupabaseClient): Promise<Da
       (desde, hasta) =>
         supabase.from("fin_grupo_movimientos").select(columnas).order("fecha").order("id").range(desde, hasta) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
     );
-  const [partes, conNaturaleza] = await Promise.all([
+  const [partes, completo] = await Promise.all([
     supabase.from("fin_grupo_partes").select("id, nombre, clase, activo, orden").order("orden").order("nombre"),
-    leer(`${COLUMNAS}, naturaleza, soporte`),
+    leer(`${COLUMNAS}, naturaleza, soporte, segmento, financiamiento, pais_financiado, pais_paga, vinculo_de`),
   ]);
-  // Sin la migración 0989, sin naturaleza ni soporte (todo es deuda).
-  const movs = conNaturaleza.error ? await leer(COLUMNAS) : conNaturaleza;
+  // Sin la migración 0996, sin países ni segmento; sin la 0989, sin naturaleza ni soporte (todo es deuda).
+  const movs = completo.error ? await leer(`${COLUMNAS}, naturaleza, soporte`).then((r) => (r.error ? leer(COLUMNAS) : r)) : completo;
   if (partes.error || movs.error) return null;
   return {
     partes: (partes.data ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string, clase: p.clase as ClaseParte, activo: p.activo !== false })),
@@ -53,6 +59,11 @@ export async function cargarPrestamosGrupo(supabase: SupabaseClient): Promise<Da
       naturaleza: m.naturaleza === "aporte" ? ("aporte" as const) : ("deuda" as const),
       soporte: (m.soporte as string | null) ?? null,
       origenClave: (m.origen_clave as string | null) ?? null,
+      segmento: (m.segmento as string | null) ?? null,
+      financiamiento: (m.financiamiento as string | null) ?? null,
+      paisFinanciado: (m.pais_financiado as string | null) ?? null,
+      paisPaga: (m.pais_paga as string | null) ?? null,
+      vinculoDe: (m.vinculo_de as string | null) ?? null,
     })),
   };
 }

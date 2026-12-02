@@ -4,6 +4,7 @@ export const metadata = { title: "Cuentas por cobrar" };
 
 export const dynamic = "force-dynamic";
 
-export default function CuentasPorCobrarPage() {
-  return <PaginaCartera clase="cobrar" />;
+export default async function CuentasPorCobrarPage({ searchParams }: { searchParams: Promise<{ pais?: string | string[] }> }) {
+  const sp = await searchParams;
+  return <PaginaCartera clase="cobrar" pais={typeof sp.pais === "string" ? sp.pais : undefined} />;
 }

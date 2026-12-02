@@ -220,10 +220,10 @@ export function costoFinanciero(movs: MovGrupo[], desde: string, hasta: string):
     .sort((a, b) => b.costo - a.costo);
 }
 
-/** Códigos de orden de compra escritos a mano: «ECOM03-0016, ECOM-0373». */
+/** Códigos de orden de compra escritos a mano: «ECOM03-0016, ECOM-0373» y los de antes de los ECOM («PA-00151», «CO-00005»). */
 export function leerOrdenes(texto: unknown): string[] {
   const s = typeof texto === "string" ? texto.toUpperCase() : "";
-  return [...new Set(s.match(/\bECOM\d{0,2}-\d{3,5}\b/g) ?? [])].slice(0, 60);
+  return [...new Set(s.match(/\b(?:ECOM\d{0,2}|PA|CR|MX|CO)-\d{3,5}\b/g) ?? [])].slice(0, 60);
 }
 
 export interface DatosMovGrupo {
