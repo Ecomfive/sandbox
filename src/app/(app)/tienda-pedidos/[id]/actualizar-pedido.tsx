@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { InstalarExtension } from "@/components/extension/instalar-extension";
 import { anilloFoco } from "@/components/ui/field";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import { formatearTiempoRelativo } from "@/lib/formato";
@@ -45,6 +46,8 @@ export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: 
   const router = useRouter();
   const [estado, setEstado] = useState<{ texto: string; tipo: "info" | "mal" | "bien" } | null>(null);
   const [leyendo, setLeyendo] = useState(false);
+  /** Lo que falta en este Chrome para leer SISCORE: la extensión (`falta`) o una versión vieja (`vieja`): se muestra cómo instalarla o ponerla al día. */
+  const [extension, setExtension] = useState<"falta" | "vieja" | null>(null);
   const corriendo = useRef(false);
   // De dónde sale lo que se ve: la guía de Servientrega manda (interior), después Monday; sin nada registrado, según la zona.
   const porSiscore = entrega ? entrega.fuente === "siscore" : interior;
@@ -63,11 +66,17 @@ export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: 
   async function siscore(sola: boolean) {
     const hola = await pedirExtension<{ version: string }>({ tipo: "hola" }, 2500).catch(() => null);
     if (!hola) {
-      if (!sola) setEstado({ texto: "Falta la extensión «Ecomfive · Dropi» en este Chrome (o hay que recargar la página).", tipo: "mal" });
+      if (!sola) {
+        setExtension("falta");
+        setEstado({ texto: "Falta la extensión «Ecomfive · Dropi» en este Chrome (o hay que recargar la página). Abajo está cómo instalarla.", tipo: "mal" });
+      }
       return;
     }
     if (anterior(hola.version, VERSION_MINIMA)) {
-      if (!sola) setEstado({ texto: `La extensión es la ${hola.version}: se necesita la ${VERSION_MINIMA} o más. Recárgala en chrome://extensions y vuelve a cargar esta página.`, tipo: "mal" });
+      if (!sola) {
+        setExtension("vieja");
+        setEstado({ texto: `La extensión es la ${hola.version}: se necesita la ${VERSION_MINIMA} o más. Abajo está cómo ponerla al día.`, tipo: "mal" });
+      }
       return;
     }
     if (!sola) setEstado({ texto: "Abriendo SISCORE…", tipo: "info" });
@@ -144,26 +153,29 @@ export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: 
   if (!puedeEscribir && !entrega?.leidoEn) return null;
   const vieja = lecturaVieja(entrega?.leidoEn);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-      {puedeEscribir && (
-        <button
-          type="button"
-          onClick={() => void actualizar(false)}
-          disabled={leyendo}
-          aria-busy={leyendo}
-          className={`min-h-8 rounded-md border border-primario/40 bg-card px-3 font-semibold text-primario hover:bg-primario-suave disabled:opacity-60 ${anilloFoco}`}
-        >
-          {leyendo ? "Actualizando…" : porSiscore ? "Actualizar este pedido (Servientrega)" : "Actualizar este pedido (Monday)"}
-        </button>
-      )}
-      <span className={vieja && abierta ? "text-warning" : "text-muted-foreground"}>
-        {entrega?.leidoEn ? `${porSiscore ? "Servientrega" : "Monday"} leído ${formatearTiempoRelativo(entrega.leidoEn)}` : "Sin lectura todavía"}
-      </span>
-      {estado && (
-        <span role="status" className={estado.tipo === "mal" ? "text-destructive" : estado.tipo === "bien" ? "text-success" : "text-muted-foreground"}>
-          {estado.texto}
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+        {puedeEscribir && (
+          <button
+            type="button"
+            onClick={() => void actualizar(false)}
+            disabled={leyendo}
+            aria-busy={leyendo}
+            className={`min-h-8 rounded-md border border-primario/40 bg-card px-3 font-semibold text-primario hover:bg-primario-suave disabled:opacity-60 ${anilloFoco}`}
+          >
+            {leyendo ? "Actualizando…" : porSiscore ? "Actualizar este pedido (Servientrega)" : "Actualizar este pedido (Monday)"}
+          </button>
+        )}
+        <span className={vieja && abierta ? "text-warning" : "text-muted-foreground"}>
+          {entrega?.leidoEn ? `${porSiscore ? "Servientrega" : "Monday"} leído ${formatearTiempoRelativo(entrega.leidoEn)}` : "Sin lectura todavía"}
         </span>
-      )}
+        {estado && (
+          <span role="status" className={estado.tipo === "mal" ? "text-destructive" : estado.tipo === "bien" ? "text-success" : "text-muted-foreground"}>
+            {estado.texto}
+          </span>
+        )}
+      </div>
+      {puedeEscribir && porSiscore && <InstalarExtension key={extension ?? "ninguna"} abierto={extension !== null} vieja={extension === "vieja"} />}
     </div>
   );
 }

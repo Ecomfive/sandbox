@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { InstalarExtension } from "@/components/extension/instalar-extension";
 import { Button } from "@/components/ui/button";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import type { ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
@@ -201,6 +202,9 @@ export function LeerSiscore({
           {avisoLenta(lenta)}
         </span>
       )}
+      <div className="w-full max-w-md text-left">
+        <InstalarExtension abierto={false} vieja={!!lenta} />
+      </div>
       {otras.map((o) => (
         <span key={o.id} className="text-muted-foreground">
           {textoAvance(o.tienda, o.hechos, o.total)}
