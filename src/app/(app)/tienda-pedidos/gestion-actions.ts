@@ -12,6 +12,7 @@ import { DEMASIADAS_ACCIONES, LIMITES, claveLimite } from "@/lib/seguridad/limit
 import { limitar } from "@/lib/seguridad/limite";
 import { cambiaDireccion, leerOrdenarDireccion, pedidoOrdenarDireccion, type DireccionOrdenada } from "@/lib/tienda/ordenar-direccion";
 import {
+  DireccionRechazada,
   cambiarDireccionEnShopify,
   cambiarEtiquetasEnShopify,
   cargarGuiaEnShopify,
@@ -19,10 +20,12 @@ import {
   marcarEntregadoEnShopify,
   marcarPagadoEnShopify,
   marcarPreparadoEnShopify,
+  ponerDireccionEnNotaShopify,
   ponerEnEsperaEnShopify,
   quitarEntregadoEnShopify,
   quitarPreparadoEnShopify,
 } from "@/lib/tienda/escribir-shopify";
+import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
@@ -411,22 +414,37 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
   if ("error" in ctx) return ctx;
   if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó: la dirección no se cambia." };
+  // Plan B (2 dic 2026): si Shopify rechaza la dirección (Kenku: «Country/region not supported»), se escribe en la nota del pedido como hacían las asesoras a
+  // mano. Solo con ese rechazo: sin permiso, anulado o sin respuesta sigue siendo un error y no se toca la nota.
+  let enNota: { nota: string; resumida: boolean; larga: boolean } | null = null;
   try {
     await cambiarDireccionEnShopify(ctx.app, ctx.orden.numero, leida);
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Shopify no cambió la dirección." };
+    if (!(e instanceof DireccionRechazada)) return { error: e instanceof Error ? e.message : "Shopify no cambió la dirección." };
+    const para = direccionParaNota(leida.direccion, leida.corregimiento);
+    try {
+      const nota = await ponerDireccionEnNotaShopify(ctx.app, ctx.orden.numero, lineaCambioDireccion(para));
+      enNota = { nota, resumida: para.resumida, larga: para.larga };
+    } catch (e2) {
+      return { error: `${e.message} Tampoco se pudo escribir en la nota: ${e2 instanceof Error ? e2.message : "Shopify no respondió."}` };
+    }
   }
   const supabase = createServiceClient();
   const { data: antes } = await supabase.from("ven_ordenes_clientes").select("direccion, corregimiento").eq("orden_id", ctx.orden.id).maybeSingle();
-  await supabase.from("ven_ordenes_clientes").update({ direccion: leida.direccion, corregimiento: leida.corregimiento || null }).eq("orden_id", ctx.orden.id);
+  await supabase
+    .from("ven_ordenes_clientes")
+    .update({ direccion: leida.direccion, corregimiento: leida.corregimiento || null, ...(enNota ? { notas: enNota.nota } : {}) })
+    .eq("orden_id", ctx.orden.id);
   const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   const texto = (d: string | null | undefined, c: string | null | undefined) => [c, d].map((x) => (x ?? "").trim()).filter(Boolean).join(" · ") || "sin dirección";
-  const linea = `Dirección cambiada: ${texto(leida.direccion, leida.corregimiento)} (antes: ${texto(antes?.direccion as string | null, antes?.corregimiento as string | null)})`.slice(0, 1000);
+  const linea = `${enNota ? "Dirección cambiada (en la nota de Shopify)" : "Dirección cambiada"}: ${texto(leida.direccion, leida.corregimiento)} (antes: ${texto(antes?.direccion as string | null, antes?.corregimiento as string | null)})`.slice(0, 1000);
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
   // En la auditoría no va la dirección (es del cliente): solo que se cambió.
-  await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío` });
+  await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío${enNota ? " (escrita en la nota: Shopify no acepta cambiarla)" : ""}` });
   for (const ruta of RUTAS) revalidatePath(ruta);
-  return { ok: true, texto: "Dirección cambiada en Shopify." };
+  if (!enNota) return { ok: true, texto: "Dirección cambiada en Shopify." };
+  const aviso = enNota.larga ? " Es larga: puede descuadrar el ticket, resúmela si puedes." : enNota.resumida ? " Se resumió para que quepa en el ticket." : "";
+  return { ok: true, texto: `Shopify no deja cambiar la dirección de esta tienda: quedó en el sistema y escrita en la nota del pedido («Cambio direccion, …»).${aviso}` };
 }
 
 export type ResultadoOrdenarDireccion = { ok: true; propuesta: DireccionOrdenada; cambia: boolean } | { error: string };
