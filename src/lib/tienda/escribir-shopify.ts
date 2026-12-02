@@ -388,6 +388,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
   if (d.order?.cancelledAt) throw new Error("El pedido está anulado en Shopify: no se cambia la dirección.");
   const a = d.order?.shippingAddress;
   if (!a) throw new Error("El pedido no tiene dirección de envío en Shopify (por ejemplo, retiro en tienda): no hay dirección que cambiar.");
+  const pais = a.countryCodeV2 || (a.phone?.replace(/\s+/g, "").startsWith("+507") ? "PA" : null);
   const entrada: Record<string, string | null> = {
     firstName: a.firstName,
     lastName: a.lastName,
@@ -398,7 +399,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     provinceCode: a.provinceCode,
     zip: a.zip,
     phone: a.phone,
-    countryCode: a.countryCodeV2,
+    countryCode: pais,
   };
   const limpia = Object.fromEntries(Object.entries(entrada).filter(([k, v]) => v !== null || k === "address2"));
 
@@ -433,22 +434,34 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     }
   }
   if (errores.length) {
-    // Respaldo por REST: actualiza solo address1 y address2 sin tocar ni revalidar country_code / province_code (útil cuando el pedido vino sin país o con región que GraphQL rechaza).
+    // Respaldo por REST: manda la dirección completa (REST PUT reemplaza `shipping_address`) sin `province_code` que suele rechazar GraphQL.
     const numId = idDe(pedido.id);
+    const dirRest = Object.fromEntries(
+      Object.entries({
+        first_name: a.firstName,
+        last_name: a.lastName,
+        address1: cambio.direccion,
+        address2: cambio.corregimiento || "",
+        city: a.city,
+        country_code: pais,
+        zip: a.zip,
+        phone: a.phone,
+      }).filter(([k, v]) => (v !== null && v !== "") || k === "address2"),
+    );
     const res = await fetch(`https://${app.dominio}/admin/api/${VERSION_API}/orders/${numId}.json`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token, Accept: "application/json" },
-      body: JSON.stringify({
-        order: {
-          id: Number(numId) || numId,
-          shipping_address: { address1: cambio.direccion, address2: cambio.corregimiento || "" },
-        },
-      }),
+      body: JSON.stringify({ order: { id: Number(numId) || numId, shipping_address: dirRest } }),
       signal: AbortSignal.timeout(20_000),
     });
     if (res.ok) return;
     const cuerpo = (await res.json().catch(() => ({}))) as { errors?: unknown };
-    const detalleRest = typeof cuerpo.errors === "string" ? cuerpo.errors : errores[0].message;
+    const detalleRest =
+      typeof cuerpo.errors === "string"
+        ? cuerpo.errors
+        : cuerpo.errors && typeof cuerpo.errors === "object"
+          ? JSON.stringify(cuerpo.errors)
+          : `HTTP ${res.status} (${errores[0].message})`;
     throw new Error(`Shopify no cambió la dirección: ${detalleRest}`);
   }
 }

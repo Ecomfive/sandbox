@@ -122,6 +122,17 @@ test("cambiarDireccionEnShopify usa REST si GraphQL rechaza el país o región",
   const app = { tienda: "Prueba", dominio: "prueba-rest.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
   await cambiarDireccionEnShopify(app, "#2148", { direccion: "Calle El Bosque 94", corregimiento: "Bágala" });
   assert.deepEqual(putBody, {
-    order: { id: 2148, shipping_address: { address1: "Calle El Bosque 94", address2: "Bágala" } },
+    order: {
+      id: 2148,
+      shipping_address: {
+        first_name: "Dori",
+        last_name: "Peres",
+        address1: "Calle El Bosque 94",
+        address2: "Bágala",
+        city: "Bágala",
+        country_code: "PA",
+        phone: "+50763546752",
+      },
+    },
   });
 });
