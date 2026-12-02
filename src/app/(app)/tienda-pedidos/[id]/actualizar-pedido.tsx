@@ -8,6 +8,7 @@ import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi
 import { formatearTiempoRelativo } from "@/lib/formato";
 import { entregaAbierta, lecturaVieja, MINUTOS_ENTRE_LECTURAS_SOLAS } from "@/lib/tienda/guia-rapida";
 import type { EntregaOrden } from "@/lib/tienda/orden-detalle";
+import { useRecargarFicha } from "./recargar-ficha";
 import { actualizarPedidoMonday, fallarActualizarGuia, prepararActualizarGuia, terminarActualizarGuia } from "../actualizar-pedido-actions";
 
 /** Desde la 0.8.3 la extensión salta las guías que se le dan como cerradas: sin ella, «Actualizar este pedido» rastrearía toda la tienda. */
@@ -44,6 +45,12 @@ const guardarLocal = (clave: string) => {
  */
 export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: { ordenId: string; entrega: EntregaOrden | null; interior: boolean; puedeEscribir: boolean }) {
   const router = useRouter();
+  const recargarFicha = useRecargarFicha();
+  /** Vuelve a leer el pedido (ficha lateral) o la página (pedido completo) para que se vea lo recién leído. */
+  const mostrarLoLeido = async () => {
+    if (recargarFicha) await recargarFicha();
+    else router.refresh();
+  };
   const [estado, setEstado] = useState<{ texto: string; tipo: "info" | "mal" | "bien" } | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   /** Lo que falta en este Chrome para leer SISCORE: la extensión (`falta`) o una versión vieja (`vieja`): se muestra cómo instalarla o ponerla al día. */
@@ -60,7 +67,7 @@ export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: 
       return;
     }
     if (!sola || r.filas > 0) setEstado({ texto: r.texto, tipo: "bien" });
-    router.refresh();
+    await mostrarLoLeido();
   }
 
   async function siscore(sola: boolean) {
@@ -114,7 +121,7 @@ export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: 
       const t = await terminarActualizarGuia(ordenId, r.id);
       if ("error" in t) throw new Error(t.error);
       setEstado({ texto: t.texto, tipo: "bien" });
-      router.refresh();
+      await mostrarLoLeido();
     } catch (e) {
       await fallarActualizarGuia(ordenId, r.id, e instanceof Error ? e.message : "No se pudo leer SISCORE.").catch(() => null);
       if (!lanzada && sola) return;
