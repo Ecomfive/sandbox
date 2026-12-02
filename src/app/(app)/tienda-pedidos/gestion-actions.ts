@@ -14,6 +14,7 @@ import { cambiaDireccion, leerOrdenarDireccion, pedidoOrdenarDireccion, type Dir
 import {
   DireccionRechazada,
   cambiarDireccionEnShopify,
+  anularEnShopify,
   cambiarEtiquetasEnShopify,
   cargarGuiaEnShopify,
   liberarEsperaEnShopify,
@@ -168,10 +169,21 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   const plan = planAtc(accion, ctx.orden.etiquetas, { zona, motivo, codigoPais: ctx.codigoPais, supervision });
   if ("error" in plan) return { error: plan.error };
 
+  // Cancelar ahora también cancela en Shopify (2 dic 2026, pedido de Jhokser; el 1 dic solo ponía las etiquetas): no se puede deshacer, así que un pedido ya
+  // preparado se rechaza antes de tocar nada (primero se quita el «Preparado») y quien cancela queda en la nota de Shopify.
+  const quienAnula = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+  if (accion === "anular") {
+    if (ctx.orden.estadoEntrega === "en_transito") return { error: "El pedido ya está preparado: quita primero el «Preparado» y después lo cancelas." };
+    try {
+      await anularEnShopify(ctx.app, ctx.orden.numero, `${plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo ?? "sin motivo"}${nota ? ` · ${nota}` : ""} · por ${quienAnula}`);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "Shopify no canceló el pedido." };
+    }
+  }
+
   let final: string[];
   let aviso: string | undefined;
   try {
-    // Cancelar solo pone etiquetas (1 dic 2026): anular en Shopify no se podría deshacer.
     const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
     final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
     if (r.error) aviso = `Una parte no entró: ${r.error}`;
@@ -186,8 +198,9 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }
 
-  // El estado «cancelado» sale de la etiqueta (`estadoDesdeFinanzas`): no se cambia lo que dice Shopify.
-  const cambios = {};
+  // Anulado en Shopify: el pedido queda cancelado también aquí (no se espera a la próxima lectura), sin dinero por cobrar y con su motivo. Con Shopify ya
+  // cancelado, «Deshacer cancelación» deja de ofrecerse.
+  const cambios: Record<string, unknown> = accion === "anular" ? { estado_entrega: "cancelada", fase: "cancelada", cod_esperado: null, motivo_cancelacion: `Anulado desde el sistema por ${quienAnula}: ${plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo ?? ""}${nota ? ` · ${nota}` : ""}`.slice(0, 500) } : {};
   const linea =
     fecha && "fecha" in fecha
       ? lineaProgramado(fecha.fecha, nota, hoy)
