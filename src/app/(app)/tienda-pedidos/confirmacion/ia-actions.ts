@@ -13,6 +13,7 @@ import type { PedidoMuestra, ResultadoPrueba } from "@/lib/confirmacion-ia/prueb
 import { listarMuestraHistorica, probarPedidoHistorico, analizarOrden, analizarPendientes, armarMensajeAdelanto, armarMensajeDato, cargarConfig, enviarMensajeDato as mandarMensajeDato, evaluarDireccion, MAX_MENSAJES, revisarChatDelPedido, SIN_MIGRACION_CONFIRMACION, type EstadoMensaje } from "@/lib/confirmacion-ia/servidor";
 import { errorDeRegla, normalizarTexto, permiteAdelanto, ZONAS, type Zona } from "@/lib/confirmacion-ia/zonas";
 import { getPaisActual } from "@/lib/pais";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
@@ -59,6 +60,28 @@ export async function cambiarInterruptor(campo: InterruptorConfirmacion, valor: 
     entidadId: pais.id,
     detalle: `${pais.nombre}: ${valor ? "encendió" : "apagó"} ${NOMBRE_INTERRUPTOR[campo]}${esAdministrador(usuario) ? "" : " (con la contraseña)"}`,
   });
+  revalidatePath("/tienda-pedidos/confirmacion/ia");
+  return {};
+}
+
+/**
+ * Enciende o apaga la confirmación con IA en UNA tienda (2 dic 2026, migración 0994, pedido de Jhokser: solo Kenku por ahora; las tiendas apagadas no gastan crédito de IA). El interruptor del
+ * país sigue siendo el general. Solo un administrador y solo de un país que pueda ver.
+ */
+export async function cambiarIaConfirmaTienda(tiendaId: string, encender: boolean): Promise<Resultado> {
+  const usuario = await requireModulo(MODULO);
+  if (!esAdministrador(usuario)) return { error: "Solo un administrador puede encender o apagar la confirmación con IA en una tienda." };
+  if (!UUID.test(String(tiendaId ?? ""))) return { error: "Tienda no válida." };
+  const supabase = createServiceClient();
+  const { data: t, error: e0 } = await supabase.from("tiendas").select("id, nombre, pais_id").eq("id", tiendaId).maybeSingle();
+  if (e0 || !t) return { error: "No se encontró la tienda." };
+  if (usuario.paisesPermitidos !== null) {
+    const { data: p } = await supabase.from("paises").select("codigo").eq("id", t.pais_id as string).maybeSingle();
+    if (!puedeVerPais(usuario.paisesPermitidos, (p?.codigo as string | undefined) ?? null)) return { error: "No se encontró la tienda." };
+  }
+  const { error } = await supabase.from("tiendas").update({ ia_confirma: encender === true, ia_confirma_por: usuario.id, ia_confirma_en: new Date().toISOString() }).eq("id", tiendaId);
+  if (error) return { error: "No se pudo guardar (¿falta la migración 0994?)." };
+  await registrarAuditoria({ accion: encender ? "encender_ia_confirma_tienda" : "apagar_ia_confirma_tienda", entidad: "tiendas", entidadId: tiendaId, detalle: `${t.nombre}: ${encender ? "la confirmación con IA analiza sus pedidos" : "la confirmación con IA ya no analiza sus pedidos"}` });
   revalidatePath("/tienda-pedidos/confirmacion/ia");
   return {};
 }

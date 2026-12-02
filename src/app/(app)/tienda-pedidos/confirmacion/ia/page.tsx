@@ -40,6 +40,9 @@ export default async function ConfirmacionIAPage({ searchParams }: { searchParam
     ? [{ filas: [] }, 0, { palabras: [] }, { metodos: [] }]
     : await Promise.all([cargarAnalisis(supabase, pais.id, ids, config), contarEjemplos(), listarPalabrasZona(), listarMetodosPago()]);
   if (config.activa) after(() => analizarPendientes(createServiceClient(), pais.id, 5));
+  // Qué tiendas tienen la IA encendida (0994). Sin la migración (la columna no existe), null: la pantalla no ofrece el interruptor por tienda.
+  const { data: filasIa, error: errorIa } = await supabase.from("tiendas").select("id, ia_confirma").eq("pais_id", pais.id);
+  const tiendasIa: Record<string, boolean> | null = errorIa ? null : Object.fromEntries((filasIa ?? []).map((t) => [t.id as string, t.ia_confirma === true]));
   const ahora = ahoraMismo();
 
   return (
@@ -67,6 +70,7 @@ export default async function ConfirmacionIAPage({ searchParams }: { searchParam
             puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-confirmacion")}
             filas={filas}
             tiendas={tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))}
+            tiendasIa={tiendasIa}
             tiendaElegida={tienda?.id ?? null}
             ahora={ahora}
             apagadaPorFaltaDeIA={proveedoresConectados().length === 0}
