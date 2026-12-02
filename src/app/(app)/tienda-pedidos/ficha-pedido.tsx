@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -10,6 +10,7 @@ import { CopiarIcon, FlechaAbajoIcon, FlechaArribaIcon } from "@/lib/nav-icons";
 import type { OrdenTienda } from "@/lib/tienda/orden-detalle";
 import { estadoDeOrden, subtituloOrden } from "./[id]/detalle-finanzas";
 import { FichaOrdenTienda } from "./[id]/ficha-orden";
+import { RecargarFichaContexto } from "./[id]/recargar-ficha";
 import { obtenerPedidoTienda } from "./ficha-actions";
 
 function BotonCabecera({ texto, icono: Icono, activo = true, alHacerClic }: { texto: string; icono: typeof FlechaArribaIcon; activo?: boolean; alHacerClic: () => void }) {
@@ -48,6 +49,13 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr }: { id: str
     return () => {
       vigente = false;
     };
+  }, [id]);
+
+  // Vuelve a leer este pedido sin cerrar la ficha ni dejar «Cargando…» (lo usa «Actualizar este pedido»).
+  const recargar = useCallback(async () => {
+    if (!id) return;
+    const r = await obtenerPedidoTienda(id).catch(() => null);
+    if (r && !("error" in r)) setDatos((d) => (d && d.id !== id ? d : { id, ...r }));
   }, [id]);
 
   // Alt + ↑ / ↓: el pedido de arriba o de abajo.
@@ -108,7 +116,9 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr }: { id: str
           {actual.error}
         </p>
       ) : (
-        <FichaOrdenTienda key={actual.id} orden={actual.orden} codigoPais={actual.codigoPais} puedeEscribir={actual.puedeEscribir} />
+        <RecargarFichaContexto.Provider value={recargar}>
+          <FichaOrdenTienda key={actual.id} orden={actual.orden} codigoPais={actual.codigoPais} puedeEscribir={actual.puedeEscribir} />
+        </RecargarFichaContexto.Provider>
       )}
     </Ventana>
   );
