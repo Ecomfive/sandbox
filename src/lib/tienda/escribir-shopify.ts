@@ -448,8 +448,10 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     });
     if (res.ok) return;
     const cuerpo = (await res.json().catch(() => ({}))) as { errors?: unknown };
-    const detalleRest = typeof cuerpo.errors === "string" ? cuerpo.errors : errores[0].message;
-    throw new Error(`Shopify no cambió la dirección: ${detalleRest}`);
+    // Qué respondió Shopify de verdad (2 dic 2026): antes, si `errors` no era un texto, se mostraba el error de GraphQL y se perdía el del respaldo REST, que es el que explica por qué no se pudo.
+    const rest = typeof cuerpo.errors === "string" ? cuerpo.errors : cuerpo.errors ? JSON.stringify(cuerpo.errors).slice(0, 300) : "sin detalle";
+    const campos = [...new Set(errores.flatMap((e) => e.field ?? []))].join(", ");
+    throw new Error(`Shopify no cambió la dirección: ${errores[0].message}${campos ? ` (campo: ${campos})` : ""}. Respaldo REST ${res.status}: ${rest}`);
   }
 }
 
