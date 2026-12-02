@@ -42,7 +42,10 @@ const centrales = [];
 let pos = 0;
 for (const ruta of archivos(origen)) {
   const nombre = Buffer.from(relative(origen, ruta).split("\\").join("/"), "utf8");
-  const datos = readFileSync(ruta);
+  // Los textos van con fin de línea LF: en Windows git los deja con CRLF y en GitHub con LF, y el zip tiene que salir igual en los dos
+  // (2 dic 2026: armado en Windows, la prueba fallaba en GitHub). Chrome carga la extensión igual con cualquiera de los dos.
+  const crudo = readFileSync(ruta);
+  const datos = /\.(js|json|html|css|txt|md)$/i.test(ruta) ? Buffer.from(crudo.toString("utf8").replace(/\r\n/g, "\n"), "utf8") : crudo;
   const comprimido = deflateRawSync(datos, { level: 9 });
   const crc = crc32(datos);
   const cab = Buffer.concat([u32(0x04034b50), u16(20), u16(0x0800), u16(8), u16(HORA), u16(FECHA), u32(crc), u32(comprimido.length), u32(datos.length), u16(nombre.length), u16(0), nombre]);

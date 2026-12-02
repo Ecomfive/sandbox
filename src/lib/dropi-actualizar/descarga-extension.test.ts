@@ -18,7 +18,9 @@ test("el .zip de la extensión trae lo mismo que la carpeta (si falla: node scri
     const nombre = basename(f);
     const dentro = zip.find((z) => z.nombre === nombre);
     assert.ok(dentro, `falta ${nombre} en el .zip`);
-    assert.ok(Buffer.from(dentro!.datos).equals(readFileSync(f)), `${nombre} cambió: vuelve a generar el .zip`);
+    // Los textos se comparan sin los CR: en Windows git los deja con CRLF y en GitHub con LF (el zip va siempre con LF).
+    const esperado = /\.(js|json|html|css|txt|md)$/i.test(f) ? Buffer.from(readFileSync(f, "utf8").replace(/\r\n/g, "\n"), "utf8") : readFileSync(f);
+    assert.ok(Buffer.from(dentro!.datos).equals(esperado), `${nombre} cambió: vuelve a generar el .zip`);
   }
 });
 
