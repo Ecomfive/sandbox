@@ -34,7 +34,7 @@ const ahoraMismo = () => Date.now();
  * equipo en Shopify con etiquetas. Programados: la fecha que pidió el cliente, leída de la nota del pedido (así la deja el equipo al confirmar).
  */
 export default async function ConfirmacionTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  await requireModulo("tienda-confirmacion");
+  const usuario = await requireModulo("tienda-confirmacion");
   const sp = await searchParams;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
@@ -118,6 +118,7 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
             ritmo={ritmo}
             ahora={ahora}
             hoy={hoy}
+            puedeEscribir={["tienda-pedidos", "tienda-confirmacion"].some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m))}
           />
         </>
       )}

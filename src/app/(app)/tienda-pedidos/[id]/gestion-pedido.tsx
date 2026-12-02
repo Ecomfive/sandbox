@@ -199,6 +199,9 @@ export function GestionPedido({
     if (pagarBoton) botones.push(pagarBoton);
   } else if (!anulado) {
     botones.push(confirmado || preparado ? hecho("confirmado", "Confirmado", "Para deshacerlo, quita primero el «Preparado»", confirmado && !preparado ? "deshacer_confirmar" : undefined) : boton("confirmar", "Marcar confirmado"));
+    // «Levantar espera» (2 dic 2026): la asesora revisó la etiqueta de zona que puso la IA y le da el visto bueno a despacho. Sin zona, apagado.
+    if (!preparado && !entregadoYa)
+      botones.push(boton("levantar_espera", "Levantar espera", conNovedad(etiquetas) ? "El pedido está en novedad: confírmalo con «Marcar confirmado»" : zonaActual ? undefined : "Todavía no tiene etiqueta de zona: usa «Marcar confirmado» y elige la zona"));
     botones.push(
       preparado
         ? hecho("preparado", "Preparado", entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
@@ -245,6 +248,7 @@ export function GestionPedido({
   }, []);
 
   const textoNota: Record<Abierto, string> = {
+    levantar_espera: "Nota para la cronología (opcional)",
     reportar_pago: "Cómo pagó o la referencia (opcional, queda en la cronología)",
     deshacer_reportar_pago: "Por qué se quita (opcional, queda en la cronología)",
     preparado: "Nota para la cronología (opcional)",
@@ -261,6 +265,7 @@ export function GestionPedido({
     acreditar: "Referencia del depósito (opcional)",
   };
   const textoBoton: Record<Abierto, string> = {
+    levantar_espera: "Levantar la espera en Shopify",
     confirmar: "Confirmar en Shopify",
     novedad: fecha ? `Poner en novedad para el ${textoFecha(fecha, hoy)}` : "Poner en novedad",
     fecha: fecha ? `Guardar para el ${textoFecha(fecha, hoy)}` : "Guardar la fecha",
@@ -426,6 +431,11 @@ export function GestionPedido({
           {abierta === "deshacer_reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Quita «no acreditado». El estado del pago en Shopify no cambia.</p>}
           {abierta === "preparado" && <p className="m-0 text-xs text-muted-foreground">Marca el pedido como preparado en Shopify, sin avisar al cliente.</p>}
           {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él.</p>}
+          {abierta === "levantar_espera" && (
+            <p className="m-0 text-xs text-muted-foreground">
+              Revisa que la etiqueta de zona ({zonaActual ?? "sin zona"}) sea la correcta: al levantar la espera, despacho ya puede imprimir el ticket y prepararlo. Se quita «por confirmar datos» y se levanta la espera en Shopify; la zona queda como está.
+            </p>
+          )}
           {abierta === "deshacer_confirmar" && <p className="m-0 text-xs text-muted-foreground">Se quita la zona y vuelve a «por confirmar datos»: despacho no lo prepara.</p>}
           {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan «ANULADO» y el motivo, y vuelven las etiquetas que tenía.</p>}
           {abierta === "acreditar" && (
