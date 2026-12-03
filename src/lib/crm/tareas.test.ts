@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { esFechaTarea, grupoDeTarea, llegoLoEsperado, textoAvisoTarea, tituloAvisoLlegada } from "./tareas";
+import { esFechaTarea, grupoDeTarea, llegoLoEsperado, textoAvisoTarea, tituloAvisoLlegada, tareasPorChat } from "./tareas";
 
 test("cada tarea va en su grupo según su estado y su fecha", () => {
   const hoy = "2026-12-23";
@@ -37,4 +37,21 @@ test("textos de la tarea y de sus avisos", () => {
   assert.equal(esFechaTarea("2026-12-23"), true);
   assert.equal(esFechaTarea("23/12/2026"), false);
   assert.equal(esFechaTarea("2026-13-40"), false);
+});
+
+test("las tareas abiertas de cada chat: las suyas y, de las sueltas del dropshipper, las que ve quien mira", () => {
+  const t = (o: Partial<import("./tareas").TareaAbierta>) => ({ conversacion_id: null, dropshipper_id: null, titulo: "x", vence: null, estado: "pendiente" as const, responsable_id: null, ...o });
+  const tareas = [
+    t({ conversacion_id: "c1", titulo: "Mandar ficha", vence: null }),
+    t({ conversacion_id: "c1", titulo: "Llamar", vence: "2026-12-01" }),
+    t({ conversacion_id: "c1", titulo: "Hecha", estado: "hecha" }),
+    t({ dropshipper_id: "d2", titulo: "Seguimiento comercial", responsable_id: "otra" }),
+    t({ dropshipper_id: "d2", titulo: "Mía", responsable_id: "yo" }),
+  ];
+  const chats = [{ id: "c1", dropshipperId: null }, { id: "c2", dropshipperId: "d2" }, { id: "c3", dropshipperId: null }];
+  const r = tareasPorChat(tareas, chats, { id: "yo", comercial: false }, "2026-12-03");
+  assert.deepEqual(r.get("c1"), { cuantas: 2, titulos: ["Llamar", "Mandar ficha"], urgente: true });
+  assert.deepEqual(r.get("c2"), { cuantas: 1, titulos: ["Mía"], urgente: false });
+  assert.equal(r.has("c3"), false);
+  assert.equal(tareasPorChat(tareas, chats, { id: "yo", comercial: true }, "2026-12-03").get("c2")?.cuantas, 2);
 });

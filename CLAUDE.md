@@ -1493,6 +1493,7 @@ convenciones técnicas del código.
   confirmación en cada etiqueta; solo la pasa `EtiquetasDropshipper`); `eliminarEtiquetaCrm` (`crm-dropshippers/etiquetas-actions.ts`) la
   quita de todos los dropshippers y chats y borra su color. La 0192 guardó las etiquetas que había en `dropshippers_etiquetas_respaldo` y
   las vació (la reversa las devuelve).
+  **Las tareas se ven en el chat** (3 dic 2026, pedido de Atención vía Jhokser: se pide una ficha de producto, mientras llega se cierra el chat y se olvida): `cargarBandeja` pone `ConversacionVista.tareas` (`tareasPorChat`, `src/lib/crm/tareas.ts`, con prueba: tareas abiertas del chat y, de las sueltas de un dropshipper, las que ve quien mira) ; la lista y el tablero la muestran (ámbar si es de hoy o atrasada), `PendientesDelChat` (`bandeja/tareas-chat.tsx`) las lista arriba de la conversación (se marcan ahí mismo y refrescan la ficha) y «Resolver»/«Archivar» con tareas abiertas pregunta antes (`alCerrarChat`, ventana «quedan tareas pendientes»; no bloquea). La pestaña Tareas sigue igual.
   **Tareas y VIP** (29 oct 2026, migración 0188): las tareas son `tareas_dropshipper` (la tabla de los seguimientos) con `conversacion_id`
   (puede no tener dropshipper), `sku_id`/`pais_id`/`compras_esperadas`/`llegada_estimada` y el estado nuevo `esperando`. «Tarea»
   (`BotonNuevaTarea`, `bandeja/tareas-chat.tsx`) y «Avisarme cuando llegue» (`ProductosDelChatFicha` → `avisarCuandoLlegue`: guarda las

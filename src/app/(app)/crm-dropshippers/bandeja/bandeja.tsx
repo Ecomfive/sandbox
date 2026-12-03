@@ -43,7 +43,9 @@ import { ImportarChat } from "./importar-chat";
 import { NuevoContacto } from "./nuevo-contacto";
 import { ConfirmarBorrado, type QueBorrar } from "./confirmar-borrado";
 import { MostrarTelefono } from "../mostrar-telefono";
-import { ActualizarIcon, ArchivarIcon, ChatIcon, CheckIcon, ConectadoIcon, DescargarIcon, NoLeidoIcon, PapeleraIcon, PersonaIcon, ReactivarIcon } from "@/lib/nav-icons";
+import { ActualizarIcon, ArchivarIcon, ChatIcon, CheckIcon, ConectadoIcon, DescargarIcon, NoLeidoIcon, PapeleraIcon, PersonaIcon, ReactivarIcon, TareasIcon } from "@/lib/nav-icons";
+import type { TareasDeUnChat } from "@/lib/crm/tareas";
+import { PendientesDelChat } from "./tareas-chat";
 import { Ventana } from "@/components/ui/ventana";
 import { etiquetaDeChatBorrado, textoDeMensajeBorrado, vistaPreviaTexto } from "@/lib/whatsapp/borrado";
 import { agruparReacciones, miReaccion, REACCIONES_RAPIDAS, type ReaccionVista } from "@/lib/whatsapp/reacciones";
@@ -613,6 +615,15 @@ export function Bandeja({
   // La ficha del CRM del dropshipper del chat abierto (29 oct 2026): se pide al abrirlo y otra vez cuando algo de ella se guarda.
   const [fichaCrm, setFichaCrm] = useState<{ id: string; datos: FichaCrmChat | "error" } | null>(null);
   const [versionCrm, setVersionCrm] = useState(0);
+  // Tareas pendientes del cliente (2 dic 2026, pedido de Atención): sube al marcar una arriba del chat para que la ficha las vuelva a leer; y la pregunta antes de cerrar un chat con pendientes.
+  const [versionTareasChat, setVersionTareasChat] = useState(0);
+  const [cambiosTareas, setCambiosTareas] = useState(0);
+  const [cierrePendiente, setCierrePendiente] = useState<{ nombre: string; tareas: TareasDeUnChat; verbo: "Resolver" | "Archivar"; hacer: () => void } | null>(null);
+  /** Cerrar un chat con tareas abiertas pregunta antes: así no se olvida lo que quedó pendiente. */
+  function alCerrarChat(c: ConversacionVista, verbo: "Resolver" | "Archivar", hacer: () => void) {
+    if (c.tareas?.cuantas) setCierrePendiente({ nombre: c.nombre, tareas: c.tareas, verbo, hacer });
+    else hacer();
+  }
   const idDropshipper = (chat && chat.id === elegido ? chat.dropshipper?.id : null) ?? null;
   useEffect(() => {
     if (!idDropshipper) return;
@@ -1130,6 +1141,14 @@ export function Bandeja({
               <span className={`min-w-0 flex-1 truncate text-[12px] tabular-nums ${espera ? `${espera.clase} ${vencido ? "font-bold" : "font-medium"}` : "font-medium text-[var(--wa-sec)]"}`}>{meta}</span>
               <BurbujaPersona nombre={c.asignadaA} />
             </span>
+            {c.tareas && (
+              <span className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium ${c.tareas.urgente ? "bg-warning-soft text-warning" : "bg-[var(--wa-panel)] text-[var(--wa-texto)]"}`} title={c.tareas.titulos.join(" · ")}>
+                <TareasIcon className="h-3.5 w-3.5 flex-none" />
+                <span className="sr-only">{c.tareas.cuantas === 1 ? "Tarea pendiente:" : `${c.tareas.cuantas} tareas pendientes:`}</span>
+                <span className="min-w-0 truncate">{c.tareas.titulos[0]}</span>
+                {c.tareas.cuantas > 1 && <span className="flex-none">+{c.tareas.cuantas - 1}</span>}
+              </span>
+            )}
           </button>
           <span className="flex flex-wrap gap-1.5">
             {columna === "por_atender" ? (
@@ -1142,7 +1161,7 @@ export function Bandeja({
                   Ver chat
                 </button>
                 {puedeCambiar && columna === "en_conversacion" && (
-                  <button type="button" disabled={enviando} onClick={() => cambiarDesdeTablero(c, "resuelta")} className={principal}>
+                  <button type="button" disabled={enviando} onClick={() => alCerrarChat(c, "Resolver", () => cambiarDesdeTablero(c, "resuelta"))} className={principal}>
                     Resolver
                   </button>
                 )}
@@ -1199,7 +1218,7 @@ export function Bandeja({
             </span>
           )}
         </span>
-        {(!c.dropshipperId || c.estado === "resuelta" || c.asignadaA || c.borradaEnApp || otroNumero || c.etiquetas.length > 0 || grupo || espera || c.paises.length > 0) && (
+        {(!c.dropshipperId || c.estado === "resuelta" || c.asignadaA || c.borradaEnApp || otroNumero || c.etiquetas.length > 0 || grupo || espera || c.paises.length > 0 || c.tareas) && (
           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--wa-sec)]">
             {grupo && c.motivo && (
               <span
@@ -1228,6 +1247,12 @@ export function Bandeja({
             {!c.dropshipperId && <span className="rounded-full bg-warning-soft px-2 py-px font-medium text-warning">No está en el CRM</span>}
             {c.borradaEnApp && <span className="rounded-full bg-warning-soft px-2 py-px font-medium text-warning">{etiquetaDeChatBorrado(c.borradaEnApp.sistema, c.borradaEnApp.por)}</span>}
             {c.estado === "resuelta" && <span className="rounded-full bg-success-soft px-2 py-px font-medium text-success">Resuelta</span>}
+            {c.tareas && (
+              <span title={c.tareas.titulos.join(" · ")} className={`inline-flex items-center gap-1 rounded-full px-2 py-px font-medium ${c.tareas.urgente ? "bg-warning-soft text-warning" : "border border-[var(--wa-borde)] text-[var(--wa-texto)]"}`}>
+                <TareasIcon className="h-3 w-3" />
+                {c.tareas.cuantas === 1 ? "1 tarea" : `${c.tareas.cuantas} tareas`}
+              </span>
+            )}
             <PastillasEtiquetas etiquetas={c.etiquetas} colores={manejoEtiquetas.colores} />
             {otroNumero && <span>Por {otroNumero}</span>}
             <BurbujaPersona nombre={c.asignadaA} className={ancha ? "lg:hidden" : undefined} />
@@ -1318,7 +1343,7 @@ export function Bandeja({
               texto="Marcar resuelta"
               corto="Resuelta"
               icono={CheckIcon}
-              alPulsar={() => accion(() => cambiarEstadoConversacion(sel.id, "resuelta"), "Marcada resuelta. Si vuelve a escribir, se reabre sola.")}
+              alPulsar={() => alCerrarChat(sel, "Resolver", () => accion(() => cambiarEstadoConversacion(sel.id, "resuelta"), "Marcada resuelta. Si vuelve a escribir, se reabre sola."))}
             />
           ) : (
             <BotonBarra
@@ -1337,12 +1362,15 @@ export function Bandeja({
               texto={sel.archivada ? "Sacar del archivo: vuelve a las listas" : "Archivar: sale de las listas hasta que el cliente vuelva a escribir"}
               corto={sel.archivada ? "Desarchivar" : "Archivar"}
               icono={ArchivarIcon}
-              alPulsar={() =>
-                accion(
-                  () => archivarConversacion(sel.id, !sel.archivada),
-                  sel.archivada ? "Salió del archivo." : "Archivado: si el cliente vuelve a escribir, regresa solo a la bandeja.",
-                )
-              }
+              alPulsar={() => {
+                const hacer = () =>
+                  accion(
+                    () => archivarConversacion(sel.id, !sel.archivada),
+                    sel.archivada ? "Salió del archivo." : "Archivado: si el cliente vuelve a escribir, regresa solo a la bandeja.",
+                  );
+                if (sel.archivada) hacer();
+                else alCerrarChat(sel, "Archivar", hacer);
+              }}
             />
           )}
         </>
@@ -1848,6 +1876,11 @@ export function Bandeja({
                   dropshipper={verDropshipper ?? null}
                   ficha={fichaDelChat}
                   alGuardarCrm={() => setVersionCrm((v) => v + 1)}
+                  versionTareasChat={versionTareasChat}
+                  alCambiarTareas={() => {
+                    setCambiosTareas((v) => v + 1);
+                    void refrescar(sel.id);
+                  }}
                   escribe={escribe}
                   mirando={mirando}
                   accionesChat={accionesChat}
@@ -1904,6 +1937,18 @@ export function Bandeja({
                     <span className="text-[17px] font-semibold">Suelta aquí para mandárselo a {sel.nombre}</span>
                     <span className="text-[13px] text-[var(--wa-sec)]">Una foto, captura, audio, video o documento. Antes de enviarlo lo ves y le puedes poner un texto.</span>
                   </div>
+                )}
+                {!sel.interno && (
+                  <PendientesDelChat
+                    key={`pendientes-${sel.id}`}
+                    conversacionId={sel.id}
+                    version={`${sel.tareas?.cuantas ?? 0}-${cambiosTareas}`}
+                    alAviso={(texto, error) => mostrarToast(texto, error ? "destructive" : undefined)}
+                    alCambio={() => {
+                      setVersionTareasChat((v) => v + 1);
+                      void refrescar(sel.id);
+                    }}
+                  />
                 )}
                 <div ref={chatRef} className="bandeja-wa-chat flex flex-1 flex-col overflow-y-auto px-[5%] pt-3 pb-2">
                   {enNavegador && (
@@ -2231,6 +2276,36 @@ export function Bandeja({
             />
           );
         })()}
+      <Ventana abierto={!!cierrePendiente} alCerrar={() => setCierrePendiente(null)} titulo={cierrePendiente ? `${cierrePendiente.nombre}: quedan tareas pendientes` : "Tareas pendientes"}>
+        {cierrePendiente && (
+          <div className="flex flex-col gap-3 p-4 text-sm">
+            <ul className="m-0 list-disc pl-5">
+              {cierrePendiente.tareas.titulos.slice(0, 8).map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+              {cierrePendiente.tareas.titulos.length > 8 && <li>y {cierrePendiente.tareas.titulos.length - 8} más</li>}
+            </ul>
+            <p className="m-0 text-muted-foreground">Si cierras el chat, las tareas siguen en Tareas y se ven en el chat; márcalas como hechas cuando las resuelvas.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setCierrePendiente(null)} className={`rounded-md border border-border px-3 py-1.5 text-[13px] hover:bg-muted ${anilloFoco}`}>
+                Dejar abierto
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const hacer = cierrePendiente.hacer;
+                  setCierrePendiente(null);
+                  hacer();
+                }}
+                className={`rounded-md bg-primario px-3 py-1.5 text-[13px] font-medium text-white hover:opacity-90 ${anilloFoco}`}
+              >
+                {cierrePendiente.verbo} de todas formas
+              </button>
+            </div>
+          </div>
+        )}
+      </Ventana>
+
       {verRapidas && <VentanaRapidas rapidas={rapidas} setRapidas={setRapidas} puedeEditar={escribe && !rapidas.some((r) => r.id.startsWith("base-"))} alCerrar={() => setVerRapidas(false)} />}
       {archivo && sel && (
         <EnviarArchivo
