@@ -3,6 +3,8 @@
 // qué riesgos hay, qué conviene probar y qué no se puede concluir todavía). Lógica pura, con prueba: cómo se arma el pedido y cómo se valida lo que contesta. La llamada vive en `actions.ts`.
 
 import { cualesParaIA } from "./angulo-detalle";
+import { COSTOS_DE_LA_HOJA, sumarPedidos, tasasDe } from "./costos-operacion";
+import { limitesDeProductos, margenBruto, reglasIncumplidas } from "./rentabilidad";
 import { hayAlgoEnMarcha, soloEnMarcha } from "./en-marcha";
 import { NOMBRE_CATEGORIA, type AnalisisHistorico } from "./historico";
 import { DIAS_RECIENTES } from "./ventana";
@@ -60,6 +62,10 @@ export function cortarEnPunto(t: string, max: number): string {
 export const REGLA_TACTICAS =
   "«Antes y después», «Testimonio de cliente» y «Experto o autoridad» son tácticas generales: nunca las nombres solas. Cada vez que las menciones di de qué son (campos «de_que_son», «deQue» o «detalle»: por ejemplo «antes y después de manchas en la cara») y, si lo tienes, qué videos y campañas son y qué tienen en común. Si un dato dice que faltan detalles, dilo. Un mismo ángulo puede haber empeorado en los últimos 8 días y mejorado en el último mes: di siempre de qué periodo hablas.";
 
+/** La regla para las dos IA: qué productos se venden (3 dic 2026). */
+export const REGLA_PRODUCTOS =
+  "REGLAS DE LOS PRODUCTOS QUE SE VENDEN (mandan sobre cualquier recomendación): precio de venta de $22.99 o más; utilidad bruta de $4 o más por venta entregada; margen bruto de 15 % o más; y utilidad bruta al menos igual a lo que cuesta el producto. La utilidad bruta es la venta menos el producto, los envíos y el costo operativo (sin los anuncios). Si un producto trae «no_cumple», nunca recomiendes escalarlo, subirle presupuesto ni montarle campañas nuevas, aunque su CPA vaya bien: dilo y di qué regla falla.";
+
 /** La regla para las dos IA: no se toca lo que va dentro de su tope. */
 export const REGLA_APRENDIZAJE =
   "APRENDIZAJE DE META: agregar o cambiar videos, subir el presupuesto más de un 20 % y cambiar la segmentación reinicia el aprendizaje de una campaña y puede dañarla. Nunca recomiendes eso sobre una campaña o producto cuyo CPA está por debajo del 90 % de su CPA tope, aunque haya subido (pasar de $5 a $7 con tope de $10 no es motivo): di que se deje correr. Solo se recomienda cuando pasa de su tope, o está cerca y no baja en unos 4 días; las ideas para probar mientras tanto van en una campaña nueva, sin tocar la que va bien.";
@@ -67,6 +73,20 @@ export const REGLA_APRENDIZAJE =
 /** La regla para las dos IA: qué pesa más al juzgar (decidido el 25 nov 2026). */
 export const REGLA_RELEVANCIA =
   "QUÉ PESA MÁS, en este orden: 1) el CPA frente al CPA tope de ese producto (el «cpa_tope» que recibes ya está ajustado por su porcentaje de envío y de entrega: un producto que entrega peor tiene un tope más bajo que el general de $10) y los dólares gastados por encima; 2) cuánto se envía y se entrega; 3) si el cambio se sostiene (8 días contra los anteriores y los últimos 4); 4) cuánto dato hay (certeza); 5) CTR, hook y conversión para explicar el porqué; 6) ángulo, gancho, formato y llamado de los videos para saber qué repetir. Contrasta unas cosas con otras antes de recomendar y no repitas como problema algo que va dentro de su tope. Cuando hables de un producto que trae «vigilar_desde» y «apagar_desde», dilo siempre: desde qué CPA vigilarlo, desde cuál apagarlo si en 4 días no baja, y que es porque envía o entrega menos que la tienda.";
+
+/** Los productos que no cumplen las reglas, para que la IA no recomiende escalarlos (con los costos de la hoja de la calculadora). */
+function productosQueNoCumplen(a: AnalisisHistorico) {
+  const tienda = tasasDe(a.pedidosDeLaTienda ?? (a.entrega.length ? sumarPedidos(a.entrega) : null));
+  const porClave = new Map(a.entrega.map((f) => [f.clave, f]));
+  const limites = limitesDeProductos(a.economia ?? [], (clave) => {
+    const t = tasasDe(porClave.get(clave));
+    return { envio: t.envio ?? tienda.envio, entrega: t.entrega ?? tienda.entrega };
+  }, COSTOS_DE_LA_HOJA);
+  return [...limites]
+    .map(([clave, l]) => ({ producto: porClave.get(clave)?.nombre ?? clave, venta_usd: l.venta, costo_usd: l.producto, utilidad_bruta_usd: l.paraAnuncios, margen_bruto: r1(margenBruto(l)), no_cumple: reglasIncumplidas(l) }))
+    .filter((p) => p.no_cumple.length)
+    .slice(0, 30);
+}
 
 export function pedidoInterpretacion(completo: AnalisisHistorico, investigaciones: readonly unknown[] = [], senalesCreativas: readonly unknown[] = [], rasgos: readonly unknown[] = []): { instrucciones: string; texto: string } {
   // La IA recibe los productos y campañas que siguen en marcha: sobre lo apagado no hay nada que recomendar.
@@ -80,6 +100,7 @@ export function pedidoInterpretacion(completo: AnalisisHistorico, investigacione
     "Da importancia a la tasa de entrega: un producto que vende bien en Meta pero entrega mal cuesta más por venta real.",
     "Escribe para quien monta las campañas, que no es analista: español claro, frases cortas, sin jerga. Cada punto lleva un título corto y un detalle con las cifras que lo respaldan y qué hacer.",
     REGLA_ALCANCE_DE_CAMPANAS,
+    REGLA_PRODUCTOS,
     REGLA_TACTICAS,
     REGLA_APRENDIZAJE,
     REGLA_RELEVANCIA,
@@ -111,6 +132,7 @@ export function pedidoInterpretacion(completo: AnalisisHistorico, investigacione
       porcentaje_que_funciono: r1(a.resumen.tasaFuncionaron),
     },
     hallazgos: a.hallazgos.slice(0, 30).map((h) => ({ tipo: NOMBRE_CATEGORIA[h.categoria], tono: h.tono, titulo: h.titulo, detalle: h.detalle, motivo: h.motivo ?? null, certeza: h.certeza, ...cualesParaIA(h) })),
+    productos_que_no_cumplen_las_reglas: productosQueNoCumplen(a),
     bandas: a.bandas.map((b) => ({ metrica: b.titulo, porcentaje_base_que_funciono: r1(b.tasaBase), bandas: b.filas.map((f) => ({ banda: f.etiqueta, campanas: f.campanas, funcionaron: f.funcionaron, cpa: r1(f.cpa) })) })),
     entrega_por_producto: a.entrega.slice(0, 15).map((f) => ({ producto: f.nombre, gasto_usd: Math.round(f.gasto), compras: f.compras, cpa: r1(f.cpa), cpa_tope: f.tope, tope_sin_ajustar: f.topeBase ?? f.tope, ...(f.guia ? { vigilar_desde: f.guia.vigilar, apagar_desde: f.guia.apagar, tope_mas_bajo_porque: f.guia.motivo } : {}), tasa_envio: r1(f.envio ?? null), tasa_entrega: r1(f.tasa), pedidos_resueltos: f.cerradas, cpa_por_compra_entregada: r1(f.cpaEntregado), veredicto: f.veredicto })),
     mas_ventas: {
