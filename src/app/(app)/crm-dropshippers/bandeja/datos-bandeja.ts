@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { esTelefonoInterno } from "@/lib/crm/chat-interno";
 import { accesoCrm, areasVisibles, escribeEnArea, MODULO_ATENCION, MODULO_COMERCIAL, MODULO_DIRECCION, numerosDeAreas, pierdeLoBorrado, type AreaCrm, type PermisosCrm } from "@/lib/crm/areas";
-import { tareasPorChat, type TareaAbierta, type TareasDeUnChat } from "@/lib/crm/tareas";
+import { chatsQueTraer, tareasPorChat, type TareaAbierta, type TareasDeUnChat } from "@/lib/crm/tareas";
 import { hoyPanama } from "@/lib/proveedor/fechas";
 import { chatVisibleParaAtencion, mensajeVisibleParaAtencion } from "@/lib/whatsapp/borrados-atencion";
 import { areaDeModulos, cargoDePersona } from "@/lib/crm/respondieron";
@@ -205,14 +205,20 @@ export async function cargarBandeja(supabase: SupabaseClient, usuario: PermisosC
   const { data: recientes } = await consulta.order("ultimo_mensaje_en", { ascending: false, nullsFirst: false }).limit(300);
   // Las tareas abiertas (migración 0188). Un chat con algo pendiente entra aunque no esté entre los 300 más recientes. Sin la migración, ninguna.
   const abiertas = await supabase.from("tareas_dropshipper").select("conversacion_id, dropshipper_id, titulo, vence, estado, responsable_id").neq("estado", "hecha").limit(5000);
+  // Todos, sin tope: los de la tarea por su chat y, si la tarea es solo del dropshipper (un seguimiento), los chats de ese dropshipper. De a 100 ids por consulta.
   const yaEstan = new Set((recientes ?? []).map((c) => c.id as string));
-  const faltan = [...new Set((abiertas.data ?? []).map((t) => t.conversacion_id as string | null).filter((id): id is string => !!id && !yaEstan.has(id)))].slice(0, 100);
-  let viejos: NonNullable<typeof recientes> = [];
-  if (faltan.length) {
-    let otra = supabase.from("whatsapp_conversaciones").select(COLUMNAS_CHAT).in("id", faltan).in("area", areas).in("numero_id", numeros.map((n) => n.id));
-    if (suyos) otra = otra.or(`asignada_a.is.null,asignada_a.eq.${suyos}`);
-    viejos = (await otra).data ?? [];
-  }
+  const { porChat: faltan, porDropshipper } = chatsQueTraer(abiertas.data ?? [], yaEstan);
+  const traer = async (columna: "id" | "dropshipper_id", ids: string[]) => {
+    const salida: NonNullable<typeof recientes> = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      let otra = supabase.from("whatsapp_conversaciones").select(COLUMNAS_CHAT).in(columna, ids.slice(i, i + 100)).in("area", areas).in("numero_id", numeros.map((n) => n.id));
+      if (suyos) otra = otra.or(`asignada_a.is.null,asignada_a.eq.${suyos}`);
+      salida.push(...((await otra).data ?? []));
+    }
+    return salida;
+  };
+  const [porId, porDs] = await Promise.all([traer("id", faltan), traer("dropshipper_id", porDropshipper)]);
+  const viejos = [...porId, ...porDs].filter((c) => !yaEstan.has(c.id as string) && !!yaEstan.add(c.id as string));
   const data = [...(recientes ?? []), ...viejos];
   // Los números de la empresa, en dígitos: un chat con uno de ellos es interno (el número de la otra área). El teléfono no viaja a la pantalla.
   const digitos = (t: unknown) => String(t ?? "").replace(/\D/g, "");
