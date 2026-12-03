@@ -122,11 +122,13 @@ export async function sincronizarEffi(supabase: SupabaseClient): Promise<Resumen
  * Se vuelve a escribir la ventana entera, así una remisión anulada después deja de contar. Pide el permiso de reportes en «Notas de remisión de venta» y «Devoluciones de venta».
  */
 export async function sincronizarVentasEffi(supabase: SupabaseClient, paisId: string, ahora = new Date()): Promise<{ dias: number; filas: number; historial?: boolean }> {
-  // La primera corrida (sin ninguna venta de Effi guardada) trae todo el historial; después, los últimos `DIAS_VENTAS_EFFI` días.
-  const { count: guardadas } = await supabase.from("plataforma_ventas_diarias").select("dia", { count: "exact", head: true }).eq("pais_id", paisId).eq("plataforma", "effi");
-  const historial = !guardadas;
+  // La primera corrida (sin ninguna venta de Effi guardada) trae todo el historial; después, los últimos `DIAS_VENTAS_EFFI` días, o desde el último
+  // día guardado si es anterior: tras un corte (2 dic 2026: sin el permiso de reportes, nada desde el 22 oct) se recupera el hueco solo.
+  const { data: ultima } = await supabase.from("plataforma_ventas_diarias").select("dia").eq("pais_id", paisId).eq("plataforma", "effi").order("dia", { ascending: false }).limit(1);
+  const ultimoDia = (ultima?.[0]?.dia as string | undefined)?.slice(0, 10);
+  const historial = !ultimoDia;
   const ventana = ventanaVentas(ahora, DIAS_VENTAS_EFFI);
-  const desde = historial ? INICIO_VENTAS_EFFI : ventana.desde;
+  const desde = !ultimoDia ? INICIO_VENTAS_EFFI : ultimoDia < ventana.desde ? ultimoDia : ventana.desde;
   const hasta = ventana.hasta;
   const filtros = { desde, hasta: `${hasta} 23:59:59`, vigente: 1 };
   const [remisiones, devoluciones, cabeceras] = await Promise.all([
