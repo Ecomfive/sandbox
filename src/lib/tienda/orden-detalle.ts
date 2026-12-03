@@ -213,7 +213,21 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   // Ingresos y costos: el costo de cada producto en el país (el costo promedio de compra del producto: del país o, si no hay, de todos), el fulfillment de la unidad y el flete del pedido.
   const lineasT = (lineas ?? []) as unknown as LineaOrdenFinanzas[];
   // La gente de una tienda cliente (tiendas limitadas) no ve el costo de compra ni el margen (17 nov 2026, Hernán: «no deben ver el costo del producto»).
-  const costos = permitidas ? new Map<string, CostoProducto>() : await costosDeProductos(supabase, lineasT.map((l) => l.sku_maestro_id ?? "").filter(Boolean), paisId);
+  const tiendaRef = tiendaSistema ? { id: tiendaSistema.id as string, nombre: tiendaSistema.nombre as string, estado: tiendaSistema.estado as string } : null;
+  // Lo que no depende de otra cosa sale junto (3 dic 2026, las asesoras: «al abrir un pedido se queda como pensando»): antes eran ~10 consultas una tras otra.
+  const [costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura] = await Promise.all([
+    permitidas ? Promise.resolve(new Map<string, CostoProducto>()) : costosDeProductos(supabase, lineasT.map((l) => l.sku_maestro_id ?? "").filter(Boolean), paisId),
+    // El chat del CRM es la bandeja de Ecomfive (de todas las tiendas y de los dropshippers): quien tiene tiendas limitadas no la ve.
+    permitidas ? Promise.resolve(null) : whatsappDeCliente(supabase, (cliente as { telefono?: string | null } | null)?.telefono ?? null, paisId).catch(() => null),
+    guiaSinCargarDeOrden(supabase, id),
+    novedadDeOrden(supabase, id),
+    // Sin la migración 0373, sin la marca.
+    supabase.from("ven_ordenes").select("shopify_entregado_en").eq("id", id).maybeSingle().then((r) => !!r.data?.shopify_entregado_en),
+    pagoPrevioDeOrden(supabase, id, Number(o.total) || 0),
+    programadoDeOrden(supabase, id),
+    cambiosDeOrden(supabase, id),
+    escrituraDeOrden(supabase, tiendaRef, (o as { unidad_id?: string }).unidad_id ?? null, paisId, o.numero, o.etiquetas),
+  ]);
   for (const l of lineasT) l.costo = l.sku_maestro_id ? (costos.get(l.sku_maestro_id) ?? null) : null;
   const flete = Number(o.costo_envio_real) > 0 ? Number(o.costo_envio_real) : Number(o.costo_envio) > 0 ? Number(o.costo_envio) : null;
   const cuentas = permitidas ? null : cuentasDelPedido(
@@ -230,8 +244,6 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   delete (orden as { unidad_id?: unknown }).unidad_id;
   const datosCliente: ClienteOrdenFinanzas & { telefono_clave?: string | null } = { ...((cliente ?? {}) as ClienteOrdenFinanzas & { telefono_clave?: string | null }) };
   delete datosCliente.telefono_clave;
-  // El chat del CRM es la bandeja de Ecomfive (de todas las tiendas y de los dropshippers): quien tiene tiendas limitadas no la ve.
-  const whatsapp = permitidas ? null : await whatsappDeCliente(supabase, (cliente as { telefono?: string | null } | null)?.telefono ?? null, paisId).catch(() => null);
   const unidadId = (o as { unidad_id?: string }).unidad_id ?? null;
   const ultimoDelCliente = whatsapp?.mensajes.filter((m) => m.entrante).at(-1)?.momento ?? null;
   const asistente = unidadId
@@ -257,18 +269,37 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     notas: (notas ?? []) as NotaOrden[],
     eventos,
     entrega,
-    guiaSinCargar: await guiaSinCargarDeOrden(supabase, id),
-    novedadServientrega: await novedadDeOrden(supabase, id),
-    // Sin la migración 0373, sin la marca.
-    entregadoShopify: await supabase.from("ven_ordenes").select("shopify_entregado_en").eq("id", id).maybeSingle().then((r) => !!r.data?.shopify_entregado_en),
-    pagoPrevio: await pagoPrevioDeOrden(supabase, id, Number(o.total) || 0),
-    programado: await programadoDeOrden(supabase, id),
-    cambios: await cambiosDeOrden(supabase, id),
+    guiaSinCargar,
+    novedadServientrega,
+    entregadoShopify,
+    pagoPrevio,
+    programado,
+    cambios,
     postventa,
     whatsapp,
     asistente,
-    escritura: await escrituraDeOrden(supabase, tiendaSistema ? { id: tiendaSistema.id as string, nombre: tiendaSistema.nombre as string, estado: tiendaSistema.estado as string } : null, unidadId, paisId, o.numero, o.etiquetas),
+    escritura,
   };
+}
+
+/**
+ * Lo mínimo del pedido para su chat de WhatsApp (3 dic 2026, las asesoras: «al mandar un mensaje se queda como pensando»): la tienda y el teléfono del
+ * cliente, con los mismos controles que la ficha (pedido de una tienda del país y de las tiendas de la persona). Antes el chat cargaba la ficha entera
+ * (~20 consultas) cada vez que se mandaba o se refrescaba.
+ */
+export async function pedidoParaChat(supabase: SupabaseClient, id: string, paisId: string): Promise<{ tienda: string; telefono: string | null } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [{ data: o }, { data: cliente }, { data: tiendasPais }, permitidas] = await Promise.all([
+    supabase.from("ven_ordenes").select("unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", id).maybeSingle(),
+    supabase.from("ven_ordenes_clientes").select("telefono").eq("orden_id", id).maybeSingle(),
+    supabase.from("tiendas").select("nombre").eq("pais_id", paisId),
+    cargarTiendasPermitidas(),
+  ]);
+  const unidad = (o ? (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) : null) as { nombre: string; pais_id: string; clase: string } | null;
+  if (!o || !unidad || unidad.clase !== "tienda" || unidad.pais_id !== paisId) return null;
+  if (!puedeVerUnidad(permitidas, (o.unidad_id as string | null) ?? null)) return null;
+  const tienda = (tiendasPais ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
+  return { tienda: ((tienda?.nombre as string | undefined) ?? unidad.nombre) as string, telefono: (cliente?.telefono as string | null) ?? null };
 }
 
 /** Quienes editan Pedidos o Confirmación de tienda cambian etiquetas (19 nov 2026); a los demás la ficha se las muestra sin poder tocarlas. */

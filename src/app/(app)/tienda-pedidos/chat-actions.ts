@@ -24,7 +24,7 @@ import {
   type PlantillaChat,
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly } from "@/lib/tienda/icomfly";
-import { cargarOrdenTienda } from "@/lib/tienda/orden-detalle";
+import { pedidoParaChat } from "@/lib/tienda/orden-detalle";
 import { telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
 
@@ -67,7 +67,8 @@ async function resolver(
     return { tiendaId: t.id as string, tiendaNombre: t.nombre as string, telefono: telefonoCompleto((guardado?.telefono as string | null) ?? null, pais.codigo), conversacion };
   }
   if (!UUID.test(String(destino?.pedido))) return { estado: "no_existe" };
-  const orden = await cargarOrdenTienda(supabase, destino.pedido, pais.id);
+  // Solo la tienda y el teléfono, no la ficha entera (3 dic 2026: el chat se sentía lento).
+  const orden = await pedidoParaChat(supabase, destino.pedido, pais.id);
   if (!orden) return { estado: "no_existe" };
   const { data: t } = await supabase
     .from("tiendas")
@@ -81,7 +82,7 @@ async function resolver(
   if (!con?.get(t.id as string)?.conectado)
     return { estado: "sin_conexion", tiendaNombre: t.nombre as string };
   const telefono = telefonoParaIcomfly(
-    orden.cliente?.telefono ?? null,
+    orden.telefono,
     pais.codigo,
   );
   if (!telefono)
