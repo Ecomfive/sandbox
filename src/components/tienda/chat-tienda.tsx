@@ -34,6 +34,7 @@ import {
   EnviarAdjuntoChat,
 } from "./enviar-adjunto-chat";
 import { GrabarVozChat } from "./grabar-voz-chat";
+import { SelectorEmojisChat } from "./selector-emojis-chat";
 
 // El chat de WhatsApp de un cliente en el número de su tienda, por iComfly (13 nov 2026; prototipo «Chat de tiendas con iComfly» aprobado). Se usa en la ficha
 // del pedido (sin apartado propio). Se vuelve a leer cada 8 segundos mientras está a la vista (iComfly no avisa de los mensajes nuevos).
@@ -268,6 +269,7 @@ export function ChatTienda({
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
   const inputArchivo = useRef<HTMLInputElement>(null);
+  const cajaTexto = useRef<HTMLTextAreaElement>(null);
   const capasArrastre = useRef(0);
   const ultimo = useRef<number | null>(null);
   const clave = JSON.stringify(destino);
@@ -616,7 +618,24 @@ export function ChatTienda({
               }
               alGrabado={(f) => setAdjunto(f)}
             />
+            <SelectorEmojisChat
+              deshabilitado={ocupado || (ventana === "cerrada" && !nota)}
+              alEmoji={(emoji) => {
+                const el = cajaTexto.current;
+                const inicio = el?.selectionStart ?? texto.length;
+                const fin = el?.selectionEnd ?? texto.length;
+                const nuevo = `${texto.slice(0, inicio)}${emoji}${texto.slice(fin)}`;
+                setTexto(nuevo);
+                requestAnimationFrame(() => {
+                  if (!el) return;
+                  const pos = inicio + emoji.length;
+                  el.focus();
+                  el.setSelectionRange(pos, pos);
+                });
+              }}
+            />
             <textarea
+              ref={cajaTexto}
               rows={1}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
