@@ -139,6 +139,13 @@ export async function probarConexionEffi(): Promise<{ ok: true; resumen: Resumen
   }));
   if (!articulos.ok) return { ok: false, error: articulos.error };
   const a = articulos.data[0];
+  // Los campos del artículo (2 dic 2026: el stock por bodega y las tarifas llegaron vacíos en los 127 artículos). Solo los nombres; los de
+  // stock, precio y bodega con el comienzo de su valor, para ver si Effi los cambió de nombre o de forma.
+  if (a)
+    campos.unshift({
+      lista: "articulo",
+      campos: Object.entries(a).map(([k, v]) => (/stock|precio|tarifa|bodega/i.test(k) ? `${k}=${(typeof v === "string" ? v : (JSON.stringify(v) ?? "null")).slice(0, 120)}` : k)),
+    });
   return {
     ok: true,
     resumen: {
