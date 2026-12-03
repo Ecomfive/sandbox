@@ -3,7 +3,7 @@
 // «ANULADO/VERIFICADO»…): el estado del pedido en el sistema sale de esas etiquetas (`estadoDesdeFinanzas`). Reglas puras, sin base ni Shopify; con prueba.
 
 /** La etiqueta con que la tienda da un pedido por confirmado (la misma que lee `estadoDesdeFinanzas`). */
-export const ETIQUETA_CONFIRMADA = "Confirmada";
+export const ETIQUETA_CONFIRMADA = "CONFIRMADO";
 
 /** Shopify no acepta etiquetas de más de 40 caracteres. */
 export const MAX_ETIQUETA = 40;
