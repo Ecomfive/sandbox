@@ -20,7 +20,7 @@ import { etiquetaEntrega } from "@/lib/tienda/entregas-monday";
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 import { FichaPedido } from "./ficha-pedido";
 import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
-import { BotonSinResponder, ListaSinResponder, LogoWhatsapp, MarcarWhatsappLista, usePendientesWhatsapp } from "./whatsapp-pendientes";
+import { BotonSinResponder, ChatSinPedido, LogoWhatsapp, MarcarWhatsappLista, useFilasSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
@@ -47,7 +47,11 @@ const ENTRADA = {
   shopify: { texto: "Entró por la página", icono: ShopifyLogo, clase: "" },
 } as const;
 
+/** Lo que no tiene una conversación sin pedido. */
+const vacio = <span className="text-muted-foreground">—</span>;
+
 function NumeroPedido({ p }: { p: PedidoFila }) {
+  if (p.sinPedido) return <span className="whitespace-nowrap pl-5 font-medium text-muted-foreground">Sin pedido</span>;
   const e = p.entrada ? ENTRADA[p.entrada] : null;
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
@@ -102,7 +106,7 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
       const n = c.whatsapp?.[p.id] ?? 0;
       return (
         <span className="flex max-w-[8.5rem] items-center gap-1.5" title={p.cliente ?? undefined}>
-          {(p.pedidosCliente != null || n > 0) && <LogoWhatsapp pedido={p} n={n} />}
+          {(p.pedidosCliente != null || n > 0 || !!p.chat) && <LogoWhatsapp pedido={p} n={n} />}
           <span className={`truncate ${n > 0 ? "ml-1 font-semibold" : ""}`}>{p.cliente ?? "—"}</span>
         </span>
       );
@@ -153,12 +157,13 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
       </span>
     ),
   },
-  { id: "total", label: "Total", ocultable: true, clase: "text-right tabular-nums whitespace-nowrap", render: (p, c) => formatearMoneda(p.total, c.codigoPais) },
+  { id: "total", label: "Total", ocultable: true, clase: "text-right tabular-nums whitespace-nowrap", render: (p, c) => (p.sinPedido ? vacio : formatearMoneda(p.total, c.codigoPais)) },
   {
     id: "estado",
     label: "Estado",
     ocultable: true,
     render: (p) => {
+      if (p.sinPedido) return vacio;
       const e = ESTADO.get(p.estado)!;
       // En camino: lo último que dice Monday (o SISCORE) del pedido, con el motivo al pasar el cursor.
       const monday = p.estado === "en_camino" ? etiquetaEntrega(p.entrega) : null;
@@ -230,7 +235,7 @@ export function defPedidos(tiendas: Record<string, string>): DefTabla<PedidoFila
         id: "estado",
         etiqueta: "Estado",
         tipo: "seleccion",
-        valores: (p) => [p.estado],
+        valores: (p) => (p.sinPedido ? [] : [p.estado]),
         opciones: () => ESTADOS_PEDIDO.map((e) => ({ valor: e.id, etiqueta: e.etiqueta })),
         agrupable: true,
       },
@@ -381,9 +386,22 @@ export function PedidosTienda({
     () => pendientesPorPedido(pedidos, pendientes.chats),
     [pedidos, pendientes.chats],
   );
+  // «WhatsApp sin responder» (3 dic 2026): la misma tabla, una fila por conversación pendiente con su pedido más reciente (aunque sea de otro periodo).
   const [soloChat, setSoloChat] = useState(false);
-  const filas = filasBase;
-  const contexto = useMemo(() => ({ codigoPais, tiendas, whatsapp }), [codigoPais, tiendas, whatsapp]);
+  const conversaciones = useFilasSinResponder(tiendasChat, soloChat, `${pendientes.chats.map((x) => `${x.conversacion}:${x.cuenta}`).join(",")}|${abierto ?? ""}`);
+  const [chatSuelto, setChatSuelto] = useState<PedidoFila | null>(null);
+  const filas = useMemo(() => {
+    if (!soloChat) return filasBase;
+    const todas = conversaciones?.filas ?? [];
+    // Las tarjetas y las vistas de arriba siguen valiendo; las conversaciones sin pedido solo salen sin ellas.
+    const v = VISTAS_ATC.find((x) => x.id === vista);
+    if (v) return todas.filter((p) => !p.sinPedido && v.incluye(p, ahora));
+    return estado ? todas.filter((p) => !p.sinPedido && p.estado === estado) : todas;
+  }, [soloChat, filasBase, conversaciones, vista, estado, ahora]);
+  const contexto = useMemo(
+    () => ({ codigoPais, tiendas, whatsapp: soloChat ? (conversaciones?.mensajes ?? {}) : whatsapp }),
+    [codigoPais, tiendas, whatsapp, soloChat, conversaciones],
+  );
   const columnas = useMemo(() => (Object.keys(tiendas).length > 1 ? COLUMNAS : COLUMNAS.filter((c) => c.id !== "tienda")), [tiendas]);
   const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-PA")} %`);
   const num = (n: number) => n.toLocaleString("es-PA");
@@ -450,9 +468,14 @@ export function PedidosTienda({
         <BotonSinResponder activo={soloChat} datos={pendientes} alPulsar={() => setSoloChat((x) => !x)} />
       </nav>
 
-      {soloChat ? (
-        <ListaSinResponder datos={pendientes} variasTiendas={tiendasChat.length > 1} alCerrar={pendientes.recargar} />
-      ) : enProgramados ? (
+      {soloChat &&
+        conversaciones?.avisos.map((a) => (
+          <p key={a} role="status" className="m-0 flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm">
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-warning" />
+            {a}
+          </p>
+        ))}
+      {enProgramados && !soloChat ? (
         <ProgramadosLista
           filas={programados.filas}
           recuperadosMes={programados.recuperadosMes}
@@ -477,11 +500,12 @@ export function PedidosTienda({
         claveFila={(p) => p.id}
         formatearTotal={(n) => formatearMoneda(n, codigoPais)}
         abrirFila={{
-          etiqueta: (p) => `Abrir el pedido ${p.numero}`,
+          etiqueta: (p) => (p.sinPedido ? `Abrir el chat de ${p.cliente}` : `Abrir el pedido ${p.numero}`),
           alAbrir: (p, ids) => {
+            if (p.sinPedido) return setChatSuelto(p);
             // Los pedidos que llegan por la conexión propia de Shopify (sin datos de Finanzas) siguen en su página.
             if (!p.productosLista) return router.push(`/tienda-pedidos/${p.id}`);
-            setOrden(ids);
+            setOrden(ids.filter((x) => !x.startsWith("chat:")));
             abrir(p.id);
           },
         }}
@@ -491,12 +515,20 @@ export function PedidosTienda({
         densa
         asaColumnas
         encabezadoMayusculas
-        vacio={conectada ? "No hay pedidos en este periodo." : "Los pedidos aparecen aquí al conectar la tienda a Shopify."}
+        vacio={soloChat ? (conversaciones ? "No hay chats esperando respuesta." : "Leyendo los chats…") : conectada ? "No hay pedidos en este periodo." : "Los pedidos aparecen aquí al conectar la tienda a Shopify."}
       />
       )}
 
       <EditorEtiquetasLista />
       <MarcarWhatsappLista alMarcar={pendientes.recargar} />
+      <ChatSinPedido
+        fila={chatSuelto}
+        puedeEscribir={pendientes.puedeEscribir}
+        alCerrar={() => {
+          setChatSuelto(null);
+          pendientes.recargar();
+        }}
+      />
 
       <FichaPedido
         id={abierto}

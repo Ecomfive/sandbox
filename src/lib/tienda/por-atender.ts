@@ -1,7 +1,7 @@
 // Confirmación › «Por atender» (30 nov 2026, pedido de Jhokser): los chats de WhatsApp de la tienda que esperan a una persona, primero el que lleva más tiempo. Dos listas: «Sin responder» (lo que el conector de iComfly da como
 // mensajes del cliente sin contestar) y «Bot desactivado» (los chats cuyo asistente de IA se apagó desde el sistema; iComfly no informa cuáles están apagados). Lógica pura, con prueba; lo que toca la red está en `por-atender-datos.ts`.
 
-import { colaTelefono, mensajesDeIcomfly, telefonoParaIcomfly } from "./chat-tienda";
+import { colaTelefono, mensajesDeIcomfly, nombresCoinciden, telefonoParaIcomfly } from "./chat-tienda";
 
 export interface ChatPorAtender {
   tiendaId: string;
@@ -144,6 +144,32 @@ export function conNoLeidos(chats: ChatPorAtender[], marcas: readonly MarcaNoLei
 /** Los 4 últimos dígitos del teléfono que da el chat (`ver_conversacion_whatsapp`). */
 export function colaDeConversacion(datos: unknown): string | null {
   return colaTelefono(texto((datos as { contacto?: Obj } | null)?.contacto?.phone_number, 40));
+}
+
+/** La llave de un chat: su tienda y su conversación. */
+export const llaveDeChat = (c: { tiendaId: string; conversacion: number }) => `${c.tiendaId}:${c.conversacion}`;
+
+export interface PedidoDeUnCliente {
+  id: string;
+  tiendaId: string;
+  nombre: string | null;
+  cola: string | null;
+  fecha: string;
+}
+
+/**
+ * El pedido más reciente del cliente de cada chat: el de su tienda cuyo teléfono termina en los mismos 4 dígitos y cuyo nombre comparte una palabra con el
+ * del contacto (la misma regla del número rojo de la lista). El chat sin teléfono o sin pedido así no aparece.
+ */
+export function pedidoDeCadaChat(chats: readonly Pick<ChatPorAtender, "tiendaId" | "conversacion" | "cola" | "nombre">[], pedidos: readonly PedidoDeUnCliente[]): Map<string, string> {
+  const porCola = new Map<string, PedidoDeUnCliente[]>();
+  for (const p of [...pedidos].sort((a, b) => b.fecha.localeCompare(a.fecha))) if (p.cola) porCola.set(`${p.tiendaId}:${p.cola}`, [...(porCola.get(`${p.tiendaId}:${p.cola}`) ?? []), p]);
+  const salida = new Map<string, string>();
+  for (const c of chats) {
+    const suyo = c.cola ? (porCola.get(`${c.tiendaId}:${c.cola}`) ?? []).find((p) => nombresCoinciden(p.nombre, c.nombre)) : undefined;
+    if (suyo) salida.set(llaveDeChat(c), suyo.id);
+  }
+  return salida;
 }
 
 /** Los más antiguos primero (los que no esperan, al final; entre ellos, el apagado más reciente arriba). */

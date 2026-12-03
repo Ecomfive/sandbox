@@ -176,7 +176,8 @@ export async function cargarPedidosFinanzas(
   tiendaIds: string[],
   desde: string,
   hasta: string,
-  { liviano = false, abiertos }: { liviano?: boolean; abiertos?: EstadoPedido[] } = {},
+  /** `soloIds`: solo esos pedidos (los de los chats sin responder), que deben caer entre `desde` y `hasta`. */
+  { liviano = false, abiertos, soloIds }: { liviano?: boolean; abiertos?: EstadoPedido[]; soloIds?: string[] } = {},
 ): Promise<{ pedidos: PedidoFila[]; lineas: LineaFinanzas[] }> {
   const tiendaDeUnidad = new Map<string, string>();
   for (const id of tiendaIds) {
@@ -218,9 +219,18 @@ export async function cargarPedidosFinanzas(
         .order("id")
         .range(d, h) as unknown as PromiseLike<{ data: FilaOrden[] | null; error: unknown }>,
   ).catch(() => [] as FilaOrden[]);
-  const enUna = await pedidosYLineasEnUna(supabase, unidades, desde, hasta, abiertos);
+  const enUna = soloIds ? null : await pedidosYLineasEnUna(supabase, unidades, desde, hasta, abiertos);
+  const elegidos = soloIds
+    ? supabase
+        .from("ven_ordenes")
+        .select(columnas)
+        .in("unidad_id", unidades)
+        .in("id", soloIds.slice(0, 500))
+        .order("fecha", { ascending: false })
+        .then((r) => (r.data ?? []) as unknown as FilaOrden[])
+    : null;
   const [todas, variantesFoto] = await Promise.all([
-    enUna ? Promise.resolve(enUna.ordenes) : traerTodasLasFilas<FilaOrden>(
+    elegidos ?? (enUna ? Promise.resolve(enUna.ordenes) : traerTodasLasFilas<FilaOrden>(
       (d, h) =>
         supabase
           .from("ven_ordenes")
@@ -232,7 +242,7 @@ export async function cargarPedidosFinanzas(
           .order("fecha", { ascending: false })
           .order("id")
           .range(d, h) as unknown as PromiseLike<{ data: FilaOrden[] | null; error: unknown }>,
-    ).catch(() => [] as FilaOrden[]),
+    ).catch(() => [] as FilaOrden[])),
     fotos,
   ]);
   // `abiertos` (18 nov 2026, la cola de Logística y Confirmación): solo los de Shopify en esos estados. La base ya los filtra (migración 0323); esto deja
