@@ -155,13 +155,18 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
       r.tiendaNombre,
       /tienda_chat|schema cache/i.test(c.error) ? SIN_MIGRACION_CHATS : c.error,
     );
-  // ¿El último mensaje es del cliente y nadie lo marcó? (sin la migración 0385, nadie lo ha marcado).
+  // ¿El último mensaje es del cliente y nadie lo marcó leído, o alguien lo dejó como no leído? (sin las migraciones 0385 y 0386, nadie ha marcado nada).
   const conversacion = c.mensajes.filter((m) => !/note|nota/i.test(m.tipo));
   const ultimo = conversacion.at(-1);
   let porResponder = ultimo?.de === "cliente";
   if (porResponder && c.conversacionId !== null) {
     const { data } = await supabase.from("tienda_chat_conversaciones").select("atendido_mensaje").eq("tienda_id", r.tiendaId).eq("conversacion_id", c.conversacionId).maybeSingle();
     porResponder = Number(data?.atendido_mensaje ?? 0) < ultimo!.id;
+  }
+  let noLeidoPor: string | null = null;
+  if (c.conversacionId !== null) {
+    const { data } = await supabase.from("tienda_chat_conversaciones").select("no_leido_en, no_leido_por").eq("tienda_id", r.tiendaId).eq("conversacion_id", c.conversacionId).maybeSingle();
+    if (data?.no_leido_en) noLeidoPor = (data.no_leido_por as string | null) ?? "Alguien";
   }
   return {
     estado: "ok",
@@ -173,38 +178,58 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
     flujosPausados: c.flujosPausados,
     flujosDisponibles: await puedePausarFlujos(supabase, r.tiendaId).catch(() => false),
     puedeEnviar: !!(r.telefono ?? (r.conversacion !== null ? telefonoCompleto(c.telefonoContacto, (await getPaisActual(supabase)).codigo) : null)),
-    porResponder,
+    porResponder: porResponder || noLeidoPor !== null,
   };
 }
 
-/** «Marcar como leído»: el chat sale de «sin responder» hasta que el cliente vuelva a escribir. Queda a nombre de quien lo pulsó. */
-export async function marcarChatLeidoTienda(destino: DestinoChat): Promise<{ error?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+/**
+ * «Marcar como leído» y «Marcar como no leído», desde el chat o desde las listas. Leído: sale de «sin responder» hasta que el cliente vuelva a escribir. No
+ * leído: vuelve a la lista aunque ya se le haya contestado, hasta que se marque leído o se le escriba. Queda a nombre de quien lo pulsó.
+ */
+export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nombreContacto?: string | null): Promise<{ error?: string }> {
+  const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS, true);
   const d = await resolver(destino);
-  if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
+  if ("estado" in d) return { error: d.estado === "sin_telefono" ? "El pedido no tiene un teléfono válido." : "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
   const c = await leerChat(supabase, d.tiendaId, quienDe(d));
   if ("error" in c) return { error: c.error };
   if (c.conversacionId === null) return { error: "El cliente todavía no tiene conversación." };
+  const quien = usuario.nombre || usuario.email;
+  const ahora = new Date().toISOString();
   const { error } = await supabase.from("tienda_chat_conversaciones").upsert(
     {
       tienda_id: d.tiendaId,
       conversacion_id: c.conversacionId,
-      atendido_en: new Date().toISOString(),
-      atendido_por: usuario.nombre || usuario.email,
-      atendido_mensaje: c.mensajes.at(-1)?.id ?? null,
+      atendido_en: leido ? ahora : null,
+      atendido_por: leido ? quien : null,
+      atendido_mensaje: leido ? (c.mensajes.at(-1)?.id ?? null) : null,
+      ...(d.telefono ? { telefono: d.telefono } : {}),
     },
     { onConflict: "tienda_id,conversacion_id" },
   );
   if (error) return { error: /atendido|schema cache/i.test(error.message) ? "Falta correr la migración 0385 (marcar como leído) en Supabase." : "No se pudo guardar." };
-  await marcarLeido(supabase, d.tiendaId, c.conversacionId).catch(() => undefined);
+  // Aparte: sin la migración 0386, marcar como leído sigue funcionando.
+  const nombre = String(nombreContacto ?? "").trim().slice(0, 80);
+  const { error: eN } = await supabase
+    .from("tienda_chat_conversaciones")
+    .update({ no_leido_en: leido === true ? null : ahora, no_leido_por: leido ? null : quien, ...(nombre ? { no_leido_nombre: nombre } : {}) })
+    .eq("tienda_id", d.tiendaId)
+    .eq("conversacion_id", c.conversacionId);
+  if (eN && !leido) return { error: /no_leido|schema cache/i.test(eN.message) ? "Falta correr la migración 0386 (marcar como no leído) en Supabase." : "No se pudo guardar." };
+  await marcarLeido(supabase, d.tiendaId, c.conversacionId, leido).catch(() => undefined);
   await registrarAuditoria({
-    accion: "chat_tienda_leido",
+    accion: leido ? "chat_tienda_leido" : "chat_tienda_no_leido",
     entidad: "tiendas",
     entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: marcó como leído un chat de WhatsApp ${deDonde(destino)}`,
+    detalle: `${d.tiendaNombre}: marcó como ${leido ? "leído" : "no leído"} un chat de WhatsApp ${deDonde(destino)}`,
   });
   return {};
+}
+
+/** Al escribirle desde el sistema, el chat deja de estar como no leído (sin la migración 0386 no hay nada que quitar). */
+async function yaNoEstaSinLeer(supabase: ReturnType<typeof createServiceClient>, d: Resuelto & { telefono: string }) {
+  const base = supabase.from("tienda_chat_conversaciones").update({ no_leido_en: null, no_leido_por: null }).eq("tienda_id", d.tiendaId);
+  await (d.conversacion !== null ? base.eq("conversacion_id", d.conversacion) : base.eq("telefono", d.telefono));
 }
 
 /** Resuelve el destino para escribirle: hace falta su teléfono. */
@@ -254,6 +279,7 @@ export async function enviarTextoChat(
         : r.error,
       necesitaPlantilla: esErrorDeVentana(r.error),
     };
+  await yaNoEstaSinLeer(createServiceClient(), d);
   await registrarAuditoria({
     accion: "chat_tienda_mensaje",
     entidad: "tiendas",
@@ -304,6 +330,7 @@ export async function enviarPlantillaChat(
     { id: usuario.id, nombre: usuario.nombre || usuario.email },
   );
   if (r.error) return r;
+  await yaNoEstaSinLeer(supabase, d);
   await registrarAuditoria({
     accion: "chat_tienda_plantilla",
     entidad: "tiendas",

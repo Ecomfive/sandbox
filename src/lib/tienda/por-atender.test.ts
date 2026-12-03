@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -100,4 +100,13 @@ test("marcado como leído: sale hasta que el cliente vuelva a escribir", () => {
 test("sin responder: dice cuántos entrega iComfly para avisar si faltan", () => {
   const r = sinResponderDe({ total: 80, pendientes: [{ conversation_id: 1, minutos_sin_respuesta: 5 }], respuestas_que_no_llegaron: [{ conversation_id: 2 }] });
   assert.deepEqual([r.total, r.entregados, r.chats.length], [80, 1, 2]);
+});
+
+test("marcado como no leído: vuelve a la lista aunque ya se le contestó, y el que ya esperaba solo se señala", () => {
+  const base = { tiendaId: "t1", tienda: "Kenku", conversacion: 1, nombre: "Ana", ultimo: "x", minutos: 5, desde: null, noLlego: null, cola: "1958", cuenta: 3, botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true };
+  const marca = (conversacion: number) => ({ tiendaId: "t1", tienda: "Kenku", conversacion, por: "Karelys", nombre: "Luis", telefono: "50760005732" });
+  const r = conNoLeidos([base], [marca(1), marca(2)], new Map());
+  assert.deepEqual(r.map((c) => [c.conversacion, c.noLeidoPor, c.cuenta, c.cola, c.nombre]), [[1, "Karelys", 3, "1958", "Ana"], [2, "Karelys", 1, "5732", "Luis"]]);
+  assert.equal(colaDeConversacion({ contacto: { phone_number: "•••••1958" } }), "1958");
+  assert.equal(colaDeConversacion({}), null);
 });

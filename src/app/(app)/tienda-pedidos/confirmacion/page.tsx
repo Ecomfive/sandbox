@@ -114,6 +114,7 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
             periodo={periodo.etiqueta.toLowerCase()}
             codigoPais={pais.codigo}
             tiendas={Object.fromEntries(tiendas.map((t) => [t.id, t.nombre]))}
+            tiendasChat={miradas.map((t) => t.id)}
             equipoInicial={equipoHoy}
             ritmo={ritmo}
             ahora={ahora}

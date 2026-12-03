@@ -15,7 +15,7 @@ import { columnaProgramado } from "../columnas-extra";
 import { EditorEtiquetasLista } from "../etiquetas-lista";
 import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
 import { FichaPedido } from "../ficha-pedido";
-import { BotonSinResponder, ListaSinResponder, usePendientesWhatsapp } from "../whatsapp-pendientes";
+import { BotonSinResponder, ListaSinResponder, MarcarWhatsappLista, usePendientesWhatsapp } from "../whatsapp-pendientes";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 import { pedidosDeEtapa, type ConsultaConfirmacion } from "./actions";
 import { BarraLevantarEspera, ResumenLevantar, type InformeLevantar } from "./barra-levantar-espera";
@@ -71,6 +71,7 @@ export function ConfirmacionTienda({
   periodo,
   codigoPais,
   tiendas,
+  tiendasChat,
   equipoInicial,
   ritmo,
   ahora,
@@ -94,6 +95,8 @@ export function ConfirmacionTienda({
   periodo: string;
   codigoPais: string;
   tiendas: Record<string, string>;
+  /** Las tiendas que se están mirando: de ellas son los chats sin responder. */
+  tiendasChat: string[];
   equipoInicial: FilaEquipoConfirmacion[];
   ritmo: RitmoConfirmacion;
   ahora: number;
@@ -134,7 +137,7 @@ export function ConfirmacionTienda({
   const paraHoy = programados.filter((p) => diasHasta(p.programado!.fecha, hoy) === 0).length;
   const def = useMemo(() => ({ ...defPedidos(tiendas), clave: "tienda-confirmacion" }), [tiendas]);
   // Las conversaciones sin responder de las tiendas de la página: el numerito de cada pedido y el filtro «WhatsApp sin responder».
-  const pendientes = usePendientesWhatsapp(Object.keys(tiendas), abierto);
+  const pendientes = usePendientesWhatsapp(tiendasChat, abierto);
   const [soloChat, setSoloChat] = useState(false);
   const whatsapp = useMemo(() => pendientesPorPedido(filas, pendientes.chats), [filas, pendientes.chats]);
   const contexto = useMemo(() => ({ codigoPais, tiendas, whatsapp }), [codigoPais, tiendas, whatsapp]);
@@ -251,7 +254,7 @@ export function ConfirmacionTienda({
       </div>
 
       {soloChat ? (
-        <ListaSinResponder datos={pendientes} variasTiendas={Object.keys(tiendas).length > 1} alCerrar={pendientes.recargar} />
+        <ListaSinResponder datos={pendientes} variasTiendas={tiendasChat.length > 1} alCerrar={pendientes.recargar} />
       ) : (
       <TablaDatos
         def={def}
@@ -290,6 +293,7 @@ export function ConfirmacionTienda({
       )}
 
       <EditorEtiquetasLista />
+      <MarcarWhatsappLista alMarcar={pendientes.recargar} />
 
       <FichaPedido
         id={abierto}

@@ -20,7 +20,7 @@ import { etiquetaEntrega } from "@/lib/tienda/entregas-monday";
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 import { FichaPedido } from "./ficha-pedido";
 import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
-import { BotonSinResponder, ListaSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
+import { BotonSinResponder, ListaSinResponder, LogoWhatsapp, MarcarWhatsappLista, usePendientesWhatsapp } from "./whatsapp-pendientes";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
@@ -100,19 +100,9 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
     // sin responder, cuántos son en rojo encima (3 dic 2026).
     render: (p, c) => {
       const n = c.whatsapp?.[p.id] ?? 0;
-      const pendientes = `${n} ${n === 1 ? "mensaje sin responder" : "mensajes sin responder"}`;
       return (
         <span className="flex max-w-[8.5rem] items-center gap-1.5" title={p.cliente ?? undefined}>
-          {(p.pedidosCliente != null || n > 0) && (
-            <span role="img" aria-label={n ? `WhatsApp: ${pendientes}` : "Tiene WhatsApp"} title={n ? `${pendientes} por WhatsApp` : "Tiene WhatsApp: su chat se ve en la ficha del pedido"} className="relative shrink-0">
-              <WhatsAppLogo className="h-3.5 w-3.5" />
-              {n > 0 && (
-                <span aria-hidden="true" className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
-                  {n > 99 ? "99+" : n}
-                </span>
-              )}
-            </span>
-          )}
+          {(p.pedidosCliente != null || n > 0) && <LogoWhatsapp pedido={p} n={n} />}
           <span className={`truncate ${n > 0 ? "ml-1 font-semibold" : ""}`}>{p.cliente ?? "—"}</span>
         </span>
       );
@@ -337,6 +327,7 @@ export function PedidosTienda({
   pedidos,
   codigoPais,
   tiendas,
+  tiendasChat,
   sinVincular,
   conectada,
   abrirInicial = null,
@@ -347,6 +338,8 @@ export function PedidosTienda({
   pedidos: PedidoFila[];
   codigoPais: string;
   tiendas: Record<string, string>;
+  /** Las tiendas que se están mirando: de ellas son los chats sin responder. */
+  tiendasChat: string[];
   /** Variantes de Shopify de esas tiendas que todavía no tienen producto nuestro. */
   sinVincular: number;
   /** Si alguna de las tiendas que se miran ya está conectada (sin eso, la lista vacía lo explica). */
@@ -383,7 +376,7 @@ export function PedidosTienda({
   }, [pedidos, estado, vista, ahora]);
   const def = useMemo(() => defPedidos(tiendas), [tiendas]);
   // Las conversaciones sin responder de las tiendas de la página: el numerito de cada pedido y el filtro «WhatsApp sin responder».
-  const pendientes = usePendientesWhatsapp(Object.keys(tiendas), abierto);
+  const pendientes = usePendientesWhatsapp(tiendasChat, abierto);
   const whatsapp = useMemo(
     () => pendientesPorPedido(pedidos, pendientes.chats),
     [pedidos, pendientes.chats],
@@ -458,7 +451,7 @@ export function PedidosTienda({
       </nav>
 
       {soloChat ? (
-        <ListaSinResponder datos={pendientes} variasTiendas={Object.keys(tiendas).length > 1} alCerrar={pendientes.recargar} />
+        <ListaSinResponder datos={pendientes} variasTiendas={tiendasChat.length > 1} alCerrar={pendientes.recargar} />
       ) : enProgramados ? (
         <ProgramadosLista
           filas={programados.filas}
@@ -503,6 +496,7 @@ export function PedidosTienda({
       )}
 
       <EditorEtiquetasLista />
+      <MarcarWhatsappLista alMarcar={pendientes.recargar} />
 
       <FichaPedido
         id={abierto}
