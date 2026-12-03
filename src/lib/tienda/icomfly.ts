@@ -18,7 +18,7 @@ import {
   type TokensIcomfly,
 } from "./icomfly-oauth";
 import { formaDe, primeraConversacion } from "./forma-conector";
-import { argumentosPara, codigosDe, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -300,10 +300,42 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   // Debajo del resumen (no se muestra en pantalla) queda qué dejan saber las funciones de lectura para «Por atender», sin datos de clientes (`prueba-conector.ts`, 30 nov 2026).
   const detalle: string[] = [];
   let reloj: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([queEntrega(supabase, tiendaId, lista.herramientas, detalle).catch(() => detalle.push("No se pudo terminar la prueba.")), new Promise((listo) => (reloj = setTimeout(listo, TOPE_PRUEBA)))]);
+  const canales: string[] = ["— canales y números: no respondió a tiempo"];
+  const pruebas = Promise.all([queEntrega(supabase, tiendaId, lista.herramientas, detalle).catch(() => detalle.push("No se pudo terminar la prueba.")), canalesDeLosChats(supabase, tiendaId, canales).catch(() => canales.push("No se pudo terminar el conteo."))]);
+  await Promise.race([pruebas, new Promise((listo) => (reloj = setTimeout(listo, TOPE_PRUEBA)))]);
   clearTimeout(reloj);
-  await supabase.from("tienda_icomfly").update({ ultima_prueba: [resumen, ...detalle].join(SALTO).slice(0, 20_000), ultimo_error: null }).eq("tienda_id", tiendaId);
+  await supabase.from("tienda_icomfly").update({ ultima_prueba: [resumen, ...canales, ...detalle].join(SALTO).slice(0, 20_000), ultimo_error: null }).eq("tienda_id", tiendaId);
   return { resumen };
+}
+
+/** Cuántos chats sin número se abren, como mucho, para ver si el detalle sí lo trae. */
+const MAX_SIN_NUMERO = 30;
+
+/** ¿Un chat sin número es de otro canal o iComfly no entrega el dato? Solo cuentas, sin nombres ni teléfonos. */
+async function canalesDeLosChats(supabase: SupabaseClient, tiendaId: string, lineas: string[]): Promise<void> {
+  const pedir = async (herramienta: string) => {
+    const r = await herramientaIcomfly(supabase, tiendaId, herramienta, { limite: 500 });
+    return "error" in r ? herramientaIcomfly(supabase, tiendaId, herramienta, { limite: 50 }) : r;
+  };
+  const [recientes, pendientes] = await Promise.all([pedir("listar_conversaciones_recientes"), pedir("mensajes_sin_responder")]);
+  if ("error" in recientes) {
+    lineas[0] = "— canales y números: iComfly no entregó las conversaciones";
+    return;
+  }
+  const r = canalesYNumeros(recientes.datos, "error" in pendientes ? null : pendientes.datos);
+  lineas.splice(0, lineas.length, "— canales y números", ...r.lineas.map((l) => `  ${l}`));
+  const abrir = r.sinNumero.slice(0, MAX_SIN_NUMERO);
+  const abiertos: { canal: string; contacto: unknown }[] = [];
+  const i = lineas.push(`  sin número en la lista: ${r.sinNumero.length}; sin abrir todavía`) - 1;
+  for (let n = 0; n < abrir.length; n += 5) {
+    await Promise.all(
+      abrir.slice(n, n + 5).map(async (c) => {
+        const v = await herramientaIcomfly(supabase, tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.id, limite: 1 });
+        if (!("error" in v)) abiertos.push({ canal: c.canal, contacto: (v.datos as { contacto?: unknown } | null)?.contacto });
+      }),
+    );
+    lineas[i] = `  sin número en la lista: ${r.sinNumero.length}; abiertos ${abiertos.length}: ${detalleSinNumero(abiertos)}`;
+  }
 }
 
 /** Las páginas que prueban la conexión tienen 60 segundos: la prueba se corta antes y queda lo que alcanzó a llegar. */

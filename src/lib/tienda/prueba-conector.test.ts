@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { argumentosPara, codigosDe, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, estadoDelNumero, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos } from "./prueba-conector";
 
 const esquema = { properties: { etiqueta: { type: "string" }, limite: { type: "integer" }, pais: { type: "string" } }, required: ["etiqueta"] };
 
@@ -46,4 +46,16 @@ test("solo los mensajes de la tienda que se repiten en tres chats o más, sin n�
 test("nombres de funciones y limpieza", () => {
   assert.deepEqual(nombresQueInteresan(["ver_pedido", "get_bot_logs", "configurar_aviso_traspaso_humano"]), ["get_bot_logs", "configurar_aviso_traspaso_humano"]);
   assert.equal(sinDatos("llama al +507 6000-0000 o a ana@correo.com en https://x.test/a?b=1"), "llama al # o a (correo) en (enlace)");
+});
+
+test("canal y número: solo cuentas, y primero se abren los pendientes sin número", () => {
+  assert.deepEqual(["+507 6000-0000", "•••1958", null, ""].map(estadoDelNumero), ["completo", "en parte", "sin número", "sin número"]);
+  const r = canalesYNumeros(
+    { conversaciones: [{ id: 1, platform: "whatsapp", phone_number: "•••1958", display_name: "Cliente Inventado" }, { id: 2, platform: "whatsapp", phone_number: null }, { id: 3, platform: "instagram" }] },
+    { pendientes: [{ conversation_id: 3 }, { conversation_id: 9 }] },
+  );
+  assert.deepEqual(r.sinNumero, [{ id: 3, canal: "instagram" }, { id: 2, canal: "whatsapp" }]);
+  assert.equal(r.lineas[1], "pendientes de respuesta (2): canal instagram, sin número: 1; no está entre las recientes: 1");
+  assert.ok(!r.lineas.join(" ").includes("Inventado") && !r.lineas.join(" ").includes("1958"));
+  assert.equal(detalleSinNumero([{ canal: "whatsapp", contacto: { phone_number: "+50760000000" } }]), "canal whatsapp, detalle completo: 1");
 });
