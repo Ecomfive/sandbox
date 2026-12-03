@@ -8,11 +8,11 @@ import { diagnosticoDeLanding } from "./diagnostico-concreto";
 import { pesoDeHallazgo, type Hallazgo } from "./historico";
 import type { CampanaVista, VideoVista } from "./vistas";
 import { ejemploDeAnuncio, type VideoEjemplo } from "./video-ejemplo";
-import { avisoRentabilidad, type AvisoRentabilidad, type LimiteProducto } from "./rentabilidad";
+import { avisoRentabilidad, margenBruto, productoDeHallazgo, reglasIncumplidas, textoDeIncumplidas, type AvisoRentabilidad, type LimiteProducto } from "./rentabilidad";
 import { claveDeProducto } from "./nombre";
 import { DIAS_COMPARADOS, DIAS_RECIENTES } from "./ventana";
 
-export type TipoSugerencia = "sin_compras" | "apagar_campana" | "cpa_alto" | "sumar_videos" | "en_recuperacion" | "escalar" | "cpa_subiendo" | "testing_sin_cierre" | "anuncio_apagar" | "anuncio_rotar" | "anuncio_rebalancear" | "video_ganador" | "video_hook_bajo" | "landing_floja" | "etiquetas_faltan" | "hallazgo" | "pierde_plata" | "margen_fino";
+export type TipoSugerencia = "sin_compras" | "apagar_campana" | "cpa_alto" | "sumar_videos" | "en_recuperacion" | "escalar" | "cpa_subiendo" | "testing_sin_cierre" | "anuncio_apagar" | "anuncio_rotar" | "anuncio_rebalancear" | "video_ganador" | "video_hook_bajo" | "landing_floja" | "etiquetas_faltan" | "hallazgo" | "pierde_plata" | "margen_fino" | "no_cumple_reglas";
 export type Severidad = "alta" | "media" | "info";
 /** En qué grupo de «Para decidir hoy» sale, de lo que no espera a lo que solo hay que mirar (25 nov 2026, pedido de Alcides: «los que necesitan más, primero; lo raro dentro del límite, de último»). */
 export type Prioridad = "apagar" | "actuar" | "oportunidad" | "observar" | "historial";
@@ -218,6 +218,11 @@ function accionLandingFloja(paginas: { url: string; rasgos: string[] }[] | undef
 }
 
 export function sugerir(e: EntradaSugerencias): Sugerencia[] {
+  /** Las reglas de producto que no cumple el producto de algo (vacío si las cumple o no se sabe). */
+  const incumpleDe = (producto: string | null | undefined): string[] => {
+    const l = e.rentabilidad?.get(claveDeProducto(producto ?? null));
+    return l ? reglasIncumplidas(l) : [];
+  };
   const s: Sugerencia[] = [];
   const U = UMBRALES;
   const todosAnuncios = e.anuncios ?? [];
@@ -303,7 +308,8 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
       }
     }
     if (c.etapa === "testing" && costo !== null && c.r.compras >= U.escalarCompras && confiable(c.r) && costo <= c.tope * U.escalarFactor) {
-      s.push({ clave: `escalar:${c.id}`, tipo: "escalar", severidad: "media", prioridad: "oportunidad", positiva: true, titulo: `${c.nombre}: lista para escalar`, detalle: `${c.r.compras} compras con CPA ${dolares(costo)} (tope ${dolares(c.tope)}) y ${dolares(gasto)} gastados en ${DIAS_RECIENTES} días.`, accion: "Subir el presupuesto de a 20 % como mucho, o duplicarla en una campaña de escala sin tocar esta: un cambio grande reinicia su aprendizaje.", objeto: { tipo: "campana", id: c.id }, gasto });
+      const falta = incumpleDe(c.producto);
+      s.push({ clave: `escalar:${c.id}`, tipo: "escalar", severidad: "media", prioridad: falta.length ? "actuar" : "oportunidad", positiva: !falta.length, titulo: falta.length ? `${c.nombre}: vende bien, pero su producto no cumple las reglas` : `${c.nombre}: lista para escalar`, detalle: `${c.r.compras} compras con CPA ${dolares(costo)} (tope ${dolares(c.tope)}) y ${dolares(gasto)} gastados en ${DIAS_RECIENTES} días.`, accion: falta.length ? `No la escales todavía: revisa el precio, la oferta o el costo del producto. ${textoDeIncumplidas(falta)}` : "Subir el presupuesto de a 20 % como mucho, o duplicarla en una campaña de escala sin tocar esta: un cambio grande reinicia su aprendizaje.", objeto: { tipo: "campana", id: c.id }, gasto });
     }
     // Una campaña de ventas se vigila como una de escala: si su CPA sube pero sigue lejos del tope, queda en observación (con los 8 días anteriores para ver el cambio de los últimos 16).
     if (!conTarjeta && (c.etapa === "escala" || c.etapa === "venta")) {
@@ -325,7 +331,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
     }
     const edad = c.creadaEn ? diasEntre(c.creadaEn.slice(0, 10), e.hoy) : 0;
     if (!conTarjeta && c.etapa === "testing" && costo !== null && edad >= U.testingDias && gasto >= U.testingGastoVeces * c.tope && costo <= c.tope * U.cpaAltoFactor && costo > c.tope * U.escalarFactor) {
-      s.push({ clave: `testing_sin_cierre:${c.id}`, tipo: "testing_sin_cierre", severidad: "info", prioridad: "observar", positiva: false, titulo: `${c.nombre}: lleva ${edad} días en testing sin decidirse`, detalle: `CPA ${dolares(costo)} en ${DIAS_RECIENTES} días contra tope ${dolares(c.tope)}: ni gana ni pierde.`, accion: "Decidir: escalarla con otro anuncio o apagarla.", objeto: { tipo: "campana", id: c.id }, gasto });
+      s.push({ clave: `testing_sin_cierre:${c.id}`, tipo: "testing_sin_cierre", severidad: "info", prioridad: "observar", positiva: false, titulo: `${c.nombre}: lleva ${edad} días en testing sin decidirse`, detalle: `CPA ${dolares(costo)} en ${DIAS_RECIENTES} días contra tope ${dolares(c.tope)}: ni gana ni pierde.`, accion: incumpleDe(c.producto).length ? `No la escales: apagarla o corregir antes el producto. ${textoDeIncumplidas(incumpleDe(c.producto))}` : "Decidir: escalarla con otro anuncio o apagarla.", objeto: { tipo: "campana", id: c.id }, gasto });
     }
     const porClic = ctr(c.r);
     const conv = conversion(c.r);
@@ -374,7 +380,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
     const h = hookRate(v.r);
     const costo = cpa(v.r);
     if (confiable(v.r) && h !== null && h >= U.hookBueno && costo !== null && costo <= v.tope && v.campanas <= 1) {
-      s.push({ clave: `video_ganador:${v.id}`, tipo: "video_ganador", severidad: "media", prioridad: "oportunidad", positiva: true, titulo: `Video «${v.nombre}»: gana y solo se usa en una campaña`, detalle: `Hook ${h.toFixed(0)} % y CPA ${dolares(costo)} (tope ${dolares(v.tope)}) con ${dolares(v.r.gasto)} gastados en 30 días.`, accion: `Usarlo en una campaña nueva o en una que ya pasó su tope (no agregarlo a una que va bien: reinicia su aprendizaje), o probar su ángulo${v.angulo ? ` («${v.angulo}»)` : ""} con otro producto.`, objeto: { tipo: "video", id: v.id }, gasto: v.r.gasto });
+      s.push({ clave: `video_ganador:${v.id}`, tipo: "video_ganador", severidad: "media", prioridad: "oportunidad", positiva: true, titulo: `Video «${v.nombre}»: gana y solo se usa en una campaña`, detalle: `Hook ${h.toFixed(0)} % y CPA ${dolares(costo)} (tope ${dolares(v.tope)}) con ${dolares(v.r.gasto)} gastados en 30 días.`, accion: incumpleDe(v.producto).length ? `No montes campañas nuevas de este producto: no cumple las reglas. Prueba su ángulo${v.angulo ? ` («${v.angulo}»)` : ""} con otro producto.` : `Usarlo en una campaña nueva o en una que ya pasó su tope (no agregarlo a una que va bien: reinicia su aprendizaje), o probar su ángulo${v.angulo ? ` («${v.angulo}»)` : ""} con otro producto.`, objeto: { tipo: "video", id: v.id }, gasto: v.r.gasto });
     } else if (v.anunciosDetalle.some((a) => a.activo) && v.r.gasto >= GASTO_MINIMO_CONFIABLE && h !== null && h < U.hookMalo) {
       s.push({ clave: `video_hook_bajo:${v.id}`, tipo: "video_hook_bajo", severidad: "media", prioridad: "observar", positiva: false, titulo: `Video «${v.nombre}»: casi nadie pasa los primeros 3 segundos`, detalle: `Hook ${h.toFixed(0)} % con ${dolares(v.r.gasto)} gastados en 30 días (lo bueno es sobre ${U.hookBueno} %).`, accion: v.anunciosDetalle.filter((a) => a.activo).every((a) => { const c = activas.get(a.campanaId); return !!c && zonaDe(c.r, c.tope) === "dentro"; }) ? "Sus campañas van dentro del tope: no lo cambies ahí (reiniciaría el aprendizaje). Arregla la apertura antes de usarlo en una campaña nueva." : "Cambiar la apertura del video o dejar de usarlo.", objeto: { tipo: "video", id: v.id }, gasto: v.r.gasto });
     }
@@ -418,6 +424,29 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
       const l = v ? e.rentabilidad.get(claveDeProducto(v.producto)) : undefined;
       const costo = v ? cpa(v.r) : null;
       if (v && l && costo !== null) x.rentabilidad = avisoRentabilidad(costo, v.tope, l, "30 días");
+    }
+  }
+
+  // Las reglas de los productos que se venden (3 dic 2026): una sugerencia por producto con campañas encendidas que no las cumple.
+  if (e.rentabilidad?.size) {
+    const porProducto = new Map<string, typeof e.campanas>();
+    for (const c of e.campanas) {
+      const k = claveDeProducto(c.producto);
+      if (c.activa && c.r.gasto > 0 && e.rentabilidad.has(k)) porProducto.set(k, [...(porProducto.get(k) ?? []), c]);
+    }
+    for (const [k, suyas] of porProducto) {
+      const l = e.rentabilidad.get(k)!;
+      const falta = reglasIncumplidas(l);
+      if (!falta.length) continue;
+      const mayor = [...suyas].sort((a, b) => b.r.gasto - a.r.gasto)[0];
+      const gasto = suyas.reduce((t, c) => t + c.r.gasto, 0);
+      s.push({
+        clave: `no_cumple_reglas:${k}`, tipo: "no_cumple_reglas", severidad: "alta", prioridad: "actuar", positiva: false,
+        titulo: `${mayor.producto}: no cumple las reglas de producto`,
+        detalle: `Se vende a ${dolares(l.venta)}, cuesta ${dolares(l.producto)} y deja ${l.paraAnuncios < 0 ? "−" : ""}${dolares(Math.abs(l.paraAnuncios))} de utilidad bruta (${Math.round(margenBruto(l) * 100)} %): ${falta.join("; ")}. Tiene ${suyas.length} ${suyas.length === 1 ? "campaña encendida" : "campañas encendidas"} con ${dolares(gasto)} gastados en ${DIAS_RECIENTES} días.`,
+        accion: "No subas presupuesto ni montes campañas nuevas de este producto hasta corregir el precio, la oferta o el costo.",
+        objeto: { tipo: "campana", id: mayor.id }, gasto,
+      });
     }
   }
 
@@ -484,7 +513,7 @@ const GASTO_URGENTE = 300;
  * Los hallazgos del historial (ya ordenados: primero los que piden atención) como sugerencias que se aceptan, rechazan o posponen igual que las demás. Entrega y tendencias a la baja con gasto alto son urgentes;
  * lo que nunca funcionó, importante; lo bueno, una buena noticia. La decisión se recuerda por su llave (`claveDeHallazgo`).
  */
-export function sugerenciasDeHallazgos(hallazgos: readonly Hallazgo[]): Sugerencia[] {
+export function sugerenciasDeHallazgos(hallazgos: readonly Hallazgo[], reglas: Readonly<Record<string, string[] | undefined>> = {}): Sugerencia[] {
   // Solo lo que el sistema está seguro de que es real (24 nov 2026, pedido de Alcides: «las que sean firmes»): primero los firmes y, si faltan, los probables; la «poca data» nunca llega al Resumen.
   const rango = (h: Hallazgo) => (h.certeza === "firme" ? 0 : h.certeza === "probable" ? 1 : 2);
   // Lo que la persona pidió vigilar manda: una vigilancia de prioridad alta va antes que cualquier hallazgo, la media entre los firmes y los probables, y la baja al final.
@@ -496,6 +525,10 @@ export function sugerenciasDeHallazgos(hallazgos: readonly Hallazgo[]): Sugerenc
       .slice(0, cuantos);
   const atencion = mejores("alerta", HALLAZGOS_COMO_SUGERENCIA.atencion);
   const buenas = mejores("bueno", HALLAZGOS_COMO_SUGERENCIA.buenas);
+  const faltaDe = (h: Hallazgo) => {
+    const p = productoDeHallazgo(h.id);
+    return p ? (reglas[claveDeProducto(p)] ?? []) : [];
+  };
   return [...atencion, ...buenas].map((h): Sugerencia => ({
     clave: claveDeDecision(h),
     ...(h.guia ? { guia: h.guia } : {}),
@@ -506,7 +539,7 @@ export function sugerenciasDeHallazgos(hallazgos: readonly Hallazgo[]): Sugerenc
     positiva: h.tono === "bueno",
     titulo: h.titulo,
     detalle: [h.detalle, h.quienes?.deQue, h.motivo ? `Por qué: ${h.motivo}` : ""].filter(Boolean).join(" "),
-    accion: h.accion ?? "Revisar los detalles en Hallazgos.",
+    accion: `${faltaDe(h).length ? `No escales este producto. ${textoDeIncumplidas(faltaDe(h))} ` : ""}${h.accion ?? "Revisar los detalles en Hallazgos."}`,
     objeto: { tipo: "cuenta", id: "historial" },
     gasto: h.gasto,
   }));

@@ -5,6 +5,7 @@ import type { DatosMeta } from "@/lib/meta-ads/datos";
 import { BarraMeta } from "./barra-meta";
 import { ProveedorDecisiones } from "./decidir";
 import { ProveedorEjemplos } from "./ver-video-ejemplo";
+import { ProveedorReglas } from "./reglas-producto";
 import { AvisoMigracion, SinCuentas } from "./piezas";
 
 /** El marco de cada pestaña de Anuncios Meta: título (solo para lectores), barra de periodo y cuenta, y los avisos de lo que falta antes de mostrar números. */
@@ -22,7 +23,9 @@ export function MarcoMeta({ titulo, datos, escribe, hayToken, pais, soloContenid
             <SinCuentas pais={pais} puedeAgregar={escribe} />
           ) : (
             <ProveedorDecisiones ocultas={datos.ocultas} vuelve={datos.vuelve} aprendido={datos.aprendido} escribe={escribe} guias={Object.fromEntries(Object.entries(datos.topesProductos).flatMap(([clave, t]) => (t.guia ? [[clave, t.guia]] : [])))}>
-              <ProveedorEjemplos candidatos={datos.ejemplosVideo ?? []}>{children}</ProveedorEjemplos>
+              <ProveedorReglas porProducto={datos.reglasPorProducto}>
+                <ProveedorEjemplos candidatos={datos.ejemplosVideo ?? []}>{children}</ProveedorEjemplos>
+              </ProveedorReglas>
             </ProveedorDecisiones>
           )}
         </>

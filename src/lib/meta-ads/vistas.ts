@@ -1,6 +1,7 @@
 // Anuncios Meta: lo que las pantallas reciben ya armado (serializable: cruza de servidor a cliente).
 
 import type { GuiaDeTope } from "./limite";
+import type { CuentaDeCampana, LimiteProducto } from "./rentabilidad";
 import type { Decision } from "./decision-anuncio";
 import type { Resultados } from "./metricas";
 import type { Pendiente } from "./prioridad";
@@ -52,6 +53,8 @@ export interface CampanaVista {
   /** El tope se bajó del general por el envío y la entrega del producto, y por qué. */
   topeAjustado?: boolean;
   guiaTope?: GuiaDeTope | null;
+  /** Lo que dejó en el periodo con su producto (venta, costo, envíos, utilidad bruta, ganancia) y las reglas que no cumple; o qué falta para saberlo. */
+  ganancia?: { limite: LimiteProducto; cuenta: CuentaDeCampana; incumple: string[] } | { falta: string } | null;
   /** Qué etiquetas se corrigieron a mano (la lectura de Meta no las pisa): `producto`, `angulo`, `etapa`. */
   manual: string[];
 }

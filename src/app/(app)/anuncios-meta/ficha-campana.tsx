@@ -18,6 +18,7 @@ import type { ActividadVista, AnuncioVista, CampanaVista } from "@/lib/meta-ads/
 import { corregirCampanaMeta, obtenerActividadCampanaMeta, soltarCorreccionMeta } from "./actions";
 import { NOMBRE_VEREDICTO, veredictoDe } from "./def-campanas";
 import { BarraApilada } from "./graficas";
+import { GananciaCampana } from "./ganancia-campana";
 import { Cifra, entero, InsigniaEstructura, InsigniaEtapa, MetricasEnLinea, nombreEstado, porcentaje, QueHacer, Resultado, textoFrecuencia, textoMetrica, textoTiempo } from "./piezas";
 import { AvisoDeTope } from "./aviso-tope";
 import { anguloDeLaCampana, textoDeMezcla } from "@/lib/meta-ads/atributos-video";
@@ -248,6 +249,10 @@ export function FichaCampana({ campana: c, colores, anuncios, actId, productos, 
             <p className="m-0 text-xs text-muted-foreground">
               Resultado = {r.compras} compras × {dolares(c.tope)} − {dolares(r.gasto)} = {dolares(resultado(r, c.tope))}
             </p>
+          </Seccion>
+
+          <Seccion icono={MargenIcon} titulo="Ganancia con este producto">
+            <GananciaCampana ganancia={c.ganancia} compras={r.compras} />
           </Seccion>
 
           <Seccion icono={AnunciosIcon} titulo="Cómo está montada">
