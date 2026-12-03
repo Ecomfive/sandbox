@@ -117,7 +117,8 @@ export function fechaBanco(v: Celda): string | null {
   const directa = leerFecha(v);
   if (directa) return directa;
   // Yappy escribe a veces el día de la semana adelante: «mar 15/09/2026».
-  const s = texto(v)?.replace(/^(lun|mar|mi[eé]|jue|vie|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-zá-ú]*\.?,?\s+/i, "");
+  // Si el CSV llegó con otra codificación, «mié» se ve «miÃ©»: se quita cualquier palabra sin números antes de la fecha.
+  const s = texto(v)?.replace(/^(lun|mar|mi[eé]|jue|vie|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)[a-zá-ú]*\.?,?\s+/i, "").replace(/^[^\d\s]{2,8}\.?,?\s+(?=\d)/, "");
   if (!s) return null;
   const iso = leerFecha(s);
   if (iso) return iso;
@@ -162,9 +163,15 @@ const monto = (v: Celda): number => montoBanco(v) ?? 0;
 
 type Indices = Record<string, number>;
 
-/** La fila de títulos (en las primeras 12) que tiene todas las columnas pedidas, con el índice de cada título. */
+/**
+ * Hasta qué fila se buscan los títulos. El Excel de movimientos de BAC trae 12 filas de encabezado (nombre, producto,
+ * saldos) antes de los títulos.
+ */
+const FILAS_TITULOS = 30;
+
+/** La fila de títulos (en las primeras `FILAS_TITULOS`) que tiene todas las columnas pedidas, con el índice de cada título. */
 function titulos(filas: Celda[][], requeridos: string[]): { fila: number; col: Indices } | null {
-  for (let i = 0; i < Math.min(filas.length, 12); i++) {
+  for (let i = 0; i < Math.min(filas.length, FILAS_TITULOS); i++) {
     const col: Indices = {};
     (filas[i] ?? []).forEach((c, j) => {
       const t = texto(c);
@@ -211,7 +218,7 @@ interface ColumnasExtracto {
 }
 
 function ubicarGenerico(filas: Celda[][]): ColumnasExtracto | null {
-  for (let i = 0; i < Math.min(filas.length, 12); i++) {
+  for (let i = 0; i < Math.min(filas.length, FILAS_TITULOS); i++) {
     const nombres = (filas[i] ?? []).map((c) => normal(texto(c) ?? ""));
     const idx = (...op: string[]) => {
       const j = nombres.findIndex((n) => op.some((o) => n === o || n.startsWith(`${o} `)));
@@ -221,7 +228,8 @@ function ubicarGenerico(filas: Celda[][]): ColumnasExtracto | null {
     const exacta = nombres.findIndex((n) => ["FECHA", "DATE", "FECHA VALOR", "FECHA DE TRANSACCION", "FECHA TRANSACCION", "FECHA OPERACION"].includes(n));
     const fecha = exacta >= 0 ? exacta : undefined;
     const debito = idx("DEBITO", "DEBITOS", "RETIRO", "RETIROS", "CARGO", "CARGOS");
-    const credito = idx("CREDITO", "CREDITOS", "DEPOSITO", "DEPOSITOS", "ABONO", "ABONOS");
+    // «Pagos (Cr)»: los pagos de una tarjeta de crédito (Banco General).
+    const credito = idx("CREDITO", "CREDITOS", "DEPOSITO", "DEPOSITOS", "ABONO", "ABONOS", "PAGO", "PAGOS");
     const montoCol = idx("MONTO", "IMPORTE", "VALOR", "AMOUNT");
     if (fecha === undefined || ((debito === undefined || credito === undefined) && montoCol === undefined)) continue;
     return {
@@ -254,7 +262,7 @@ function columnasExtracto(filas: Celda[][], formato: "banco_general" | "bac" | "
     codigo: una(col, "TRANSACCION", "CODIGO"),
     debito: una(col, "DEBITO", "DEBITOS"),
     credito: una(col, "CREDITO", "CREDITOS"),
-    saldo: una(col, "SALDO"),
+    saldo: una(col, "SALDO", "BALANCE*", "BALANCE"),
     estado: una(col, "ESTADO CONCILIACION"),
     tienda: una(col, "TIENDA DETECTADA"),
   };
@@ -296,6 +304,8 @@ function leerExtracto(hoja: string, filas: Celda[][], formato: "banco_general" |
   for (let i = c.fila + 1; i < filas.length; i++) {
     const f = filas[i] ?? [];
     if (f.every((x) => texto(x) === null)) continue;
+    // El Excel de BAC termina con un «Cuadro de Resumen» por código: no son movimientos.
+    if (normal(texto(f[0]) ?? "") === "CUADRO DE RESUMEN") break;
     const numeroFila = i + 1;
     const fecha = fechaBanco(f[c.fecha]);
     const valor =
