@@ -10,6 +10,7 @@ import type { CambioPrecio } from "./competencia-publicaciones";
 import type { DatosCrearDropi, FotoCrear } from "./crear-dropi";
 import { MAX_NOMBRE_DROPI } from "./dropi-guardado";
 import { normalizarDatosDevolver } from "./apagar-dropi";
+import { galeriaNueva, normalizarGaleria } from "./galeria-dropi";
 import { destinosDe, normalizarDatosPrivatizar, type DatosPrivatizar } from "./privatizar-dropi";
 import type { SumarAlRepublicar } from "./republicar-dropi";
 import { idsDeDropi } from "./sincronizar-dropi";
@@ -38,6 +39,8 @@ export interface CambioDropiVista {
   /** «cambio»: la descripción nueva y cuántas fotos se suben. */
   descripcion: string | null;
   fotos: number;
+  /** «cambio» de la galería desde la ficha (3 dic 2026): cuántas fotos deben quedar en Dropi; null si no la cambia. */
+  galeria: number | null;
   /** El ID del producto nuevo de una republicación, cuando Dropi ya lo creó. */
   nuevoDropiId: number | null;
   estado: EstadoCambioDropi;
@@ -67,6 +70,11 @@ export interface CambioDropi {
   descripcionAntes?: string | null;
   /** Fotos que se suman al producto en Dropi (migración 0151); si ya había otras esperando, se suman. */
   fotos?: FotoCrear[] | null;
+  /**
+   * La galería entera como debe quedar en Dropi, la principal primero (3 dic 2026, galeria-dropi.ts): va en `datos.galeria`. Reemplaza la que ya
+   * esperaba; las fotos que esperaban para sumarse van a su final, y las que se sumen después también.
+   */
+  galeria?: FotoCrear[];
 }
 
 /**
@@ -98,7 +106,8 @@ export async function encolarCambio(
   // Sin la migración 0151 no hay descripción ni fotos: un cambio normal sigue funcionando, uno con descripción o fotos avisa.
   const hayDescripcion = !(await supabase.from("dropi_cambios_pendientes").select("descripcion, fotos").limit(1)).error;
   if ((cambio.descripcion !== undefined || cambio.fotos !== undefined) && !hayDescripcion) return { error: "Falta correr en Supabase la migración 0151 para mandar descripciones y fotos a Dropi." };
-  const conDescripcion = hayDescripcion ? ", descripcion, descripcion_antes, fotos" : "";
+  if (cambio.galeria !== undefined && !hayDescripcion) return { error: "Falta correr en Supabase la migración 0151 para mandar fotos a Dropi." };
+  const conDescripcion = hayDescripcion ? ", descripcion, descripcion_antes, fotos, datos" : "";
   let previo = await leer(`id, nombre, nombre_guia, precio, precio_sugerido, precio_antes, precio_sugerido_antes${conNombreAntes}${conDescripcion}`);
   const hayPrecios = !previo.error;
   if (!hayPrecios) {
@@ -134,6 +143,15 @@ export async function encolarCambio(
     const nuevas = cambio.fotos === undefined ? [] : (cambio.fotos ?? []);
     const todas = [...previas, ...nuevas.filter((f) => !previas.some((x) => x.url === f.url))];
     fila.fotos = todas.length ? todas : null;
+    // Con una galería pedida (la nueva o la que ya esperaba), las fotos por sumar van a su final: una sola cosa que aplicar en Dropi.
+    const galeriaPrevia = normalizarGaleria(p?.datos);
+    if (cambio.galeria !== undefined) {
+      fila.datos = { galeria: galeriaNueva(cambio.galeria, todas) };
+      fila.fotos = null;
+    } else if (galeriaPrevia) {
+      fila.datos = { galeria: nuevas.length ? galeriaNueva(galeriaPrevia.fotos, nuevas) : galeriaPrevia };
+      fila.fotos = null;
+    }
   }
   if (p?.id) await supabase.from("dropi_cambios_pendientes").update({ estado: "reemplazado" }).eq("id", p.id as string);
   const { data, error } = await supabase.from("dropi_cambios_pendientes").insert(fila).select("id").single();
@@ -587,6 +605,7 @@ export async function cargarCambiosDropi(
       restaurar: f.restaurar === true,
       descripcion: (f.descripcion as string | null | undefined) ?? null,
       fotos: Array.isArray(f.fotos) ? f.fotos.length : 0,
+      galeria: f.tipo === "cambio" || f.tipo == null ? (normalizarGaleria(f.datos)?.fotos.length ?? null) : null,
       nuevoDropiId: f.nuevo_dropi_id === null || f.nuevo_dropi_id === undefined ? null : Number(f.nuevo_dropi_id),
       estado: f.estado as EstadoCambioDropi,
       nombre: (f.nombre as string | null) ?? null,

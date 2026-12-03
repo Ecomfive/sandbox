@@ -25,7 +25,7 @@ function productoBase(id: number, extra: Obj = {}): Obj {
 }
 
 /** Un Dropi de mentira con las rutas que usa el favorito. */
-function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<string, Obj>; fallaAsignar?: boolean; stockAlCrear?: boolean; noArchiva?: boolean; categorias?: Obj[]; fallaCrear?: boolean; respuestaCrear?: "sinId" | "anidado"; fotos?: "rechaza" | "soloXAuth" | "fallaLaPrincipal"; grandes?: boolean; maxSubida?: number; fallaNombre?: string; renombra?: boolean; cdnSinCache?: boolean; cdnBloqueado?: boolean; fallaPutDe?: number; quitarReservaSaca?: boolean; reservaLibre?: boolean } = {}) {
+function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<string, Obj>; fallaAsignar?: boolean; stockAlCrear?: boolean; noArchiva?: boolean; categorias?: Obj[]; fallaCrear?: boolean; respuestaCrear?: "sinId" | "anidado"; fotos?: "rechaza" | "soloXAuth" | "fallaLaPrincipal"; grandes?: boolean; maxSubida?: number; fallaNombre?: string; renombra?: boolean; cdnSinCache?: boolean; cdnBloqueado?: boolean; fallaPutDe?: number; quitarReservaSaca?: boolean; reservaLibre?: boolean; noBorraFotos?: boolean } = {}) {
   const productos = new Map<number, Obj>();
   const llamadas: string[] = [];
   const garantias = new Map<number, Obj[]>();
@@ -172,6 +172,19 @@ function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<stri
       }
       return responder(true);
     }
+    // Quitar una foto de la galería (lo que hace la pantalla de edición de Dropi: `deleteUploadPhoto`).
+    const borrada = ruta.match(/^\/product\/photos\/(\d+)$/);
+    if (metodo === "DELETE" && borrada) {
+      if (opciones.noBorraFotos) return responder({ isSuccess: false, message: "No se pudo eliminar" }, 500);
+      for (const p of productos.values()) {
+        const i = (p.gallery as Obj[]).findIndex((g) => g.id === Number(borrada[1]));
+        if (i >= 0) {
+          p.gallery.splice(i, 1);
+          return responder(true);
+        }
+      }
+      return responder({ isSuccess: false, message: "No existe la foto" }, 404);
+    }
     if (metodo === "POST" && ruta === "/products/photos/upload") {
       if (opciones.fotos === "rechaza") return responder({ isSuccess: false, message: "Formato no permitido" }, 422);
       if (opciones.fotos === "fallaLaPrincipal" && (init.body as FormData).get("main") === "true" && !fallo.hecho) {
@@ -189,7 +202,7 @@ function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<stri
       if (opciones.fallaNombre && !estado.arreglado && archivo.name.includes(opciones.fallaNombre)) throw new TypeError("Failed to fetch");
       // Dropi real: a veces la foto queda en la galería con otro nombre (sin el que se le dio al subirla).
       const nombreEnDropi = opciones.renombra ? `${1780000000 + p.gallery.length}${["a1b2", "c3d4", "e5f6", "0789"][p.gallery.length % 4]}.jpg` : `1779999999${archivo.name}`;
-      p.gallery.push({ id: p.gallery.length + 100, main: f.get("main") === "true", urlS3: `panama/products/${p.id}/${nombreEnDropi}`, url: null, variation_id: null });
+      p.gallery.push({ id: Math.max(100, ...(p.gallery as Obj[]).map((g) => Number(g.id))) + 1, main: f.get("main") === "true", urlS3: `panama/products/${p.id}/${nombreEnDropi}`, url: null, variation_id: null });
       return responder(true);
     }
     if (metodo === "POST" && ruta === "/productwarranty/create") {
@@ -1449,4 +1462,76 @@ test("republicar: si Dropi no deja archivar el viejo por órdenes en curso, term
   assert.equal(r.ok, true, String(r.error));
   assert.match(String(r.archivoPendiente), /PENDIENTE|GUIA GENERADA|SIN MOVIMIENTOS/);
   assert.deepEqual(d.stockDe(d.productos.get(10488)!), { 81: 0 }, "el viejo quedó sin stock");
+});
+
+// Cambiar la galería desde la ficha (3 dic 2026): quitar, subir, la principal y el orden.
+const galeriaDe = (p: Obj) => (p.gallery as Obj[]).map((g) => ({ id: g.id as number, nombre: String(g.urlS3).split("/").pop()!, main: g.main as boolean }));
+const conGaleria = (id: number) =>
+  productoBase(id, {
+    gallery: [
+      { id: 1, main: true, urlS3: `panama/products/${id}/1779000000base.jpg`, url: null, variation_id: null },
+      { id: 2, main: false, urlS3: `panama/products/${id}/1779000001detalle.jpg`, url: null, variation_id: null },
+      { id: 3, main: false, urlS3: `panama/products/${id}/1779000002uso.jpg`, url: null, variation_id: null },
+      { id: 4, main: false, urlS3: `panama/products/${id}/1779000003talla.jpg`, url: null, variation_id: 77 },
+    ],
+  });
+
+test("galería: con la misma principal y las nuevas al final, solo quita la que sobra y sube la nueva (sin tocar las demás ni las de variaciones)", async () => {
+  const d = crearDropi();
+  d.productos.set(8751, conGaleria(8751));
+  const galeria = { fotos: [foto("1779000000base.jpg"), foto("1779000002uso.jpg"), foto("nueva.png")] };
+  const [r] = await aplicar(d, [{ ...base, id: "g1", tipo: "cambio", producto: 8751, galeria }]);
+  assert.equal(r.ok, true, String(r.error));
+  assert.deepEqual(d.llamadas.filter((l) => l.startsWith("DELETE ")), ["DELETE /product/photos/2"]);
+  assert.deepEqual(d.subidas, ["nueva.png"]);
+  const g = galeriaDe(d.productos.get(8751)!);
+  assert.deepEqual(g.map((x) => x.id), [1, 3, 4, 101]);
+  assert.equal(g.filter((x) => x.main).map((x) => x.id).join(), "1", "la principal sigue siendo la misma");
+  assert.equal(r.galeria.modo, "quitar");
+  assert.equal(d.llamadas.filter((l) => l.startsWith("PUT ")).length, 0);
+});
+
+test("galería: otra principal u otro orden sube todas en el orden pedido (la primera como principal) y después quita las de antes", async () => {
+  const d = crearDropi();
+  d.productos.set(8751, conGaleria(8751));
+  const galeria = { fotos: [foto("1779000002uso.jpg"), foto("1779000000base.jpg")] };
+  const [r] = await aplicar(d, [{ ...base, id: "g1", tipo: "cambio", producto: 8751, galeria }]);
+  assert.equal(r.ok, true, String(r.error));
+  assert.equal(r.galeria.modo, "rehacer");
+  assert.deepEqual(d.subidas, ["uso.jpg", "base.jpg"], "en el orden pedido, sin el número que antepone Dropi");
+  // Lo primero que se borra va después de la última subida.
+  const ultimaSubida = d.llamadas.lastIndexOf("POST /products/photos/upload");
+  const primerBorrado = d.llamadas.findIndex((l) => l.startsWith("DELETE "));
+  assert.ok(primerBorrado > ultimaSubida);
+  const g = galeriaDe(d.productos.get(8751)!).filter((x) => x.id !== 4);
+  assert.equal(g.length, 2);
+  assert.deepEqual(g.filter((x) => x.main).map((x) => x.nombre), ["1779999999uso.jpg"]);
+  assert.ok(galeriaDe(d.productos.get(8751)!).some((x) => x.id === 4), "la foto de la variación no se toca");
+});
+
+test("galería: si una subida falla no quita nada, y el reintento sigue desde ahí sin repetir la foto que ya subió", async () => {
+  const d = crearDropi({ fallaNombre: "base" });
+  d.productos.set(8751, conGaleria(8751));
+  const cambio = { ...base, id: "g1", tipo: "cambio", producto: 8751, galeria: { fotos: [foto("1779000002uso.jpg"), foto("1779000000base.jpg")] } as Obj };
+  const [r1] = await aplicar(d, [cambio]);
+  assert.equal(r1.ok, false);
+  assert.match(String(r1.error), /Todavía no se quitó ninguna foto/);
+  assert.equal(d.llamadas.filter((l) => l.startsWith("DELETE ")).length, 0);
+  assert.equal(r1.galeria.modo, "rehacer");
+  assert.deepEqual(r1.galeria.borrar, [1, 2, 3]);
+  assert.equal(r1.galeria.subidas.length, 1);
+  // El sistema guarda lo que devolvió el favorito y lo manda en el reintento.
+  d.estado.arreglado = true;
+  const [r2] = await aplicar(d, [{ ...cambio, galeria: { ...cambio.galeria, ...r1.galeria } }]);
+  assert.equal(r2.ok, true, String(r2.error));
+  assert.equal(d.subidas.filter((n) => n === "uso.jpg").length, 1, "no vuelve a subir la que ya estaba");
+  assert.deepEqual(galeriaDe(d.productos.get(8751)!).filter((x) => x.id !== 4).length, 2);
+});
+
+test("galería: si Dropi no deja quitar una foto, queda con error y el motivo", async () => {
+  const d = crearDropi({ noBorraFotos: true });
+  d.productos.set(8751, conGaleria(8751));
+  const [r] = await aplicar(d, [{ ...base, id: "g1", tipo: "cambio", producto: 8751, galeria: { fotos: [foto("1779000000base.jpg")] } }]);
+  assert.equal(r.ok, false);
+  assert.match(String(r.error), /No se pudo quitar una foto de Dropi/);
 });

@@ -29,6 +29,7 @@ export function EstadoCambioDropi({ c }: { c: CambioDropiVista }) {
     c.precioSugerido !== null ? `sugerido ${monto(c.precioSugerido)}` : "",
     c.descripcion ? "descripción" : "",
     c.fotos > 0 ? `${c.fotos} ${c.fotos === 1 ? "foto" : "fotos"}` : "",
+    c.galeria !== null ? `galería de ${c.galeria} ${c.galeria === 1 ? "foto" : "fotos"}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
