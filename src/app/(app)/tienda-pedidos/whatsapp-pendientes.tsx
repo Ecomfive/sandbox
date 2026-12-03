@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ChatTienda } from "@/components/tienda/chat-tienda";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { WhatsAppLogo } from "@/lib/nav-icons";
 import type { PedidoFila } from "@/lib/tienda/datos";
 import type { ChatPorAtender } from "@/lib/tienda/por-atender";
-import { marcarChatTienda, pendientesWhatsapp } from "./chat-actions";
+import { marcarChatTienda, pendientesWhatsapp, type DestinoChat } from "./chat-actions";
 import { ChatsEnEspera } from "./chats-en-espera";
+import { filasSinResponder, type FilasSinResponder } from "./sin-responder-actions";
 
 // El numerito de WhatsApp y el filtro «WhatsApp sin responder» de Pedidos y de Confirmación (3 dic 2026, pedido de Jhokser): las mismas conversaciones en las
 // dos pantallas, estén o no en la lista de pedidos que se está mirando.
@@ -89,7 +91,7 @@ export function ListaSinResponder({ datos, variasTiendas, alCerrar }: { datos: P
 
 /** La celda de la tabla pide las opciones con este evento: la ventana vive fuera de la tabla. */
 const EVENTO = "marcar-whatsapp-pedido";
-type Elegido = { id: string; numero: string; cliente: string | null; n: number };
+type Elegido = { destino: DestinoChat; numero: string; cliente: string | null };
 
 /**
  * El logo de WhatsApp de un pedido en la lista: dice cuántos mensajes están sin responder y, al pulsarlo, deja marcar ese chat como leído o no leído sin
@@ -107,7 +109,9 @@ export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
       )}
     </>
   );
-  if (!pedido.productosLista)
+  // En «sin responder» la fila trae su conversación (también las que no tienen pedido); si no, se busca por el pedido.
+  const destino: DestinoChat | null = pedido.chat ? { tienda: pedido.tiendaId, conversacion: pedido.chat.conversacion } : pedido.productosLista ? { pedido: pedido.id } : null;
+  if (!destino)
     return (
       <span role="img" aria-label={texto} title={texto} className="relative shrink-0">
         {logo}
@@ -117,9 +121,9 @@ export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
     <button
       type="button"
       aria-haspopup="dialog"
-      aria-label={`${texto}. Marcar como leído o no leído (pedido ${pedido.numero})`}
+      aria-label={`${texto}. Marcar como leído o no leído (${pedido.cliente ?? `pedido ${pedido.numero}`})`}
       title={`${texto} · marcar como leído o no leído`}
-      onClick={() => window.dispatchEvent(new CustomEvent<Elegido>(EVENTO, { detail: { id: pedido.id, numero: pedido.numero, cliente: pedido.cliente ?? null, n } }))}
+      onClick={() => window.dispatchEvent(new CustomEvent<Elegido>(EVENTO, { detail: { destino, numero: pedido.numero, cliente: pedido.chat?.nombre || pedido.cliente || null } }))}
       className={`relative -m-1.5 shrink-0 cursor-pointer rounded p-1.5 hover:bg-muted ${anilloFoco}`}
     >
       <span className="relative block">{logo}</span>
@@ -141,7 +145,7 @@ export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
   async function marcar(leido: boolean) {
     if (!elegido) return;
     setGuardando(true);
-    const r = await marcarChatTienda({ pedido: elegido.id }, leido, elegido.cliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda(elegido.destino, leido, elegido.cliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setGuardando(false);
     if (r.error) return mostrarToast(r.error, "destructive");
     mostrarToast(leido ? "Marcado como leído." : "Marcado como no leído.");
@@ -159,6 +163,44 @@ export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
           Marcar como no leído
         </button>
       </div>
+    </Ventana>
+  );
+}
+
+/** Las conversaciones sin responder como filas de la lista de pedidos; solo se leen con el filtro encendido. Null mientras se lee la primera vez. */
+export function useFilasSinResponder(tiendaIds: string[], activo: boolean, senal: string): FilasSinResponder | null {
+  const clave = tiendaIds.join(",");
+  const [datos, setDatos] = useState<{ clave: string; filas: FilasSinResponder } | null>(null);
+  useEffect(() => {
+    if (!activo || !clave) return;
+    let vivo = true;
+    const t = setTimeout(
+      () =>
+        void filasSinResponder(clave.split(","))
+          .then((filas) => vivo && setDatos({ clave, filas }))
+          .catch(() => vivo && setDatos({ clave, filas: { filas: [], mensajes: {}, avisos: ["No se pudo leer los chats. Vuelve a pulsar el botón."] } })),
+      0,
+    );
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [clave, activo, senal]);
+  return datos?.clave === clave ? datos.filas : null;
+}
+
+/** El chat de una conversación que no tiene pedido. */
+export function ChatSinPedido({ fila, puedeEscribir, alCerrar }: { fila: PedidoFila | null; puedeEscribir: boolean; alCerrar: () => void }) {
+  return (
+    <Ventana abierto={!!fila} alCerrar={alCerrar} titulo={fila ? (fila.cliente ?? "Chat") : "Chat"} lado="derecha" ancho="md">
+      {fila?.chat && (
+        <>
+          <p className="m-0 border-b border-border px-4 py-2 text-xs text-muted-foreground">No se encontró un pedido de este cliente: solo se ve el chat.</p>
+          <div className="h-[75vh] min-h-96">
+            <ChatTienda key={fila.id} destino={{ tienda: fila.tiendaId, conversacion: fila.chat.conversacion }} nombreCliente={fila.chat.nombre || null} puedeEscribir={puedeEscribir} />
+          </div>
+        </>
+      )}
     </Ventana>
   );
 }

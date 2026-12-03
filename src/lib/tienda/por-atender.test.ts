@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, pedidoDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -109,4 +109,14 @@ test("marcado como no leído: vuelve a la lista aunque ya se le contestó, y el 
   assert.deepEqual(r.map((c) => [c.conversacion, c.noLeidoPor, c.cuenta, c.cola, c.nombre]), [[1, "Karelys", 3, "1958", "Ana"], [2, "Karelys", 1, "5732", "Luis"]]);
   assert.equal(colaDeConversacion({ contacto: { phone_number: "•••••1958" } }), "1958");
   assert.equal(colaDeConversacion({}), null);
+});
+
+test("el pedido de cada chat: el más reciente de su tienda con el mismo final de teléfono y nombre; si no coincide, ninguno", () => {
+  const chat = (conversacion: number, cola: string | null, nombre: string, tiendaId = "t1") => ({ tiendaId, conversacion, cola, nombre });
+  const pedido = (id: string, nombre: string, cola: string, fecha: string, tiendaId = "t1") => ({ id, tiendaId, nombre, cola, fecha });
+  const r = pedidoDeCadaChat(
+    [chat(1, "1958", "Ana"), chat(2, "1958", "🙂"), chat(3, null, "Ana"), chat(4, "5732", "Luis", "t2")],
+    [pedido("viejo", "Ana Ruiz", "1958", "2026-11-01"), pedido("nuevo", "Ana Ruiz", "1958", "2026-12-01"), pedido("otro", "Luis Paz", "5732", "2026-12-02")],
+  );
+  assert.deepEqual([...r], [["t1:1", "nuevo"]]);
 });
