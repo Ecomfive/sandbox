@@ -27,7 +27,7 @@ export interface FilasSinResponder {
 
 const NADA: FilasSinResponder = { filas: [], mensajes: {}, avisos: [] };
 
-export async function filasSinResponder(tiendaIds: string[]): Promise<FilasSinResponder> {
+export async function filasSinResponder(tiendaIds: string[], conLeidos = false): Promise<FilasSinResponder> {
   await requireAlgunModulo(["tienda-pedidos", "tienda-confirmacion"]);
   const ids = (Array.isArray(tiendaIds) ? tiendaIds : []).filter((x) => UUID.test(String(x))).slice(0, 10);
   if (!ids.length) return NADA;
@@ -38,10 +38,10 @@ export async function filasSinResponder(tiendaIds: string[]): Promise<FilasSinRe
   for (const t of (await cargarTiendas(supabase, pais.id)).tiendas) if (ids.includes(t.id) && !(await sinAccesoATiendas(supabase, [t.id]))) tiendas.push(t);
   if (!tiendas.length) return NADA;
   const [pendientes, fuente] = await Promise.all([cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo), fuenteFinanzas(supabase, tiendas, pais.codigo)]);
-  const chats = pendientes.sinResponder;
+  const chats = conLeidos === true ? [...pendientes.sinResponder, ...pendientes.leidos] : pendientes.sinResponder;
   const avisos = pendientes.avisos.filter((a) => !a.startsWith("Sin conectar"));
 
-  const { deChat, fechas } = await pedidosDeLosChats(supabase, chats, fuente.unidadDe, pais.codigo);
+  const { deChat, fechas, soloPorCita } = await pedidosDeLosChats(supabase, chats, fuente.unidadDe, pais.codigo);
   const elegidos = [...new Set([...deChat.values()].map((ids) => ids[0]))];
   const dias = elegidos.map((id) => fechas.get(id) ?? "").filter(Boolean).sort();
   const pedidos = elegidos.length && dias.length ? (await cargarPedidosFinanzas(supabase, fuente, tiendas.map((t) => t.id), dias[0], dias.at(-1)!, { soloIds: elegidos })).pedidos : [];
@@ -64,10 +64,11 @@ export async function filasSinResponder(tiendaIds: string[]): Promise<FilasSinRe
     }
     const fila: PedidoFila =
       pedido
-        ? { ...pedido, chat, entrega: guias?.get(pedido.id) ?? entregas?.get(pedido.id) ?? null, novedadServientrega: novedades.get(pedido.id) ?? null }
+        ? { ...pedido, chat, porCita: soloPorCita.has(llaveDeChat(c)), leidoPor: c.leidoPor ?? null, entrega: guias?.get(pedido.id) ?? entregas?.get(pedido.id) ?? null, novedadServientrega: novedades.get(pedido.id) ?? null }
         : {
             id: `chat:${llaveDeChat(c)}`,
             chat,
+            leidoPor: c.leidoPor ?? null,
             sinPedido: true,
             sinHora: !c.desde,
             tiendaId: c.tiendaId,

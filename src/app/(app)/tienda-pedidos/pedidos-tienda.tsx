@@ -20,7 +20,7 @@ import { etiquetaEntrega } from "@/lib/tienda/entregas-monday";
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 import { FichaPedido } from "./ficha-pedido";
 import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
-import { BotonSinResponder, ChatSinPedido, LogoWhatsapp, MarcarWhatsappLista, useFilasSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
+import { BotonSinResponder, CasillaLeidos, ChatSinPedido, LogoWhatsapp, MarcarWhatsappLista, useFilasSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
@@ -108,6 +108,16 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
         <span className="flex max-w-[8.5rem] items-center gap-1.5" title={p.cliente ?? undefined}>
           {(p.pedidosCliente != null || n > 0 || !!p.chat) && <LogoWhatsapp pedido={p} n={n} />}
           <span className={`truncate ${n > 0 ? "ml-1 font-semibold" : ""}`}>{p.cliente ?? "—"}</span>
+          {p.porCita && (
+            <span className="shrink-0 text-[11px] text-primario" title="Este chat es de otro número: el cliente nombró este pedido en la conversación">
+              por el chat
+            </span>
+          )}
+          {p.leidoPor && (
+            <span className="shrink-0 text-[11px] text-muted-foreground" title={`Marcado como leído por ${p.leidoPor}`}>
+              leído
+            </span>
+          )}
         </span>
       );
     },
@@ -388,8 +398,11 @@ export function PedidosTienda({
   );
   // «WhatsApp sin responder» (3 dic 2026): la misma tabla, una fila por conversación pendiente con su pedido más reciente (aunque sea de otro periodo).
   const [soloChat, setSoloChat] = useState(false);
-  const conversaciones = useFilasSinResponder(tiendasChat, soloChat, `${pendientes.chats.map((x) => `${x.conversacion}:${x.cuenta}`).join(",")}|${abierto ?? ""}`);
+  const [conLeidos, setConLeidos] = useState(false);
+  const conversaciones = useFilasSinResponder(tiendasChat, soloChat, `${pendientes.chats.map((x) => `${x.conversacion}:${x.cuenta}`).join(",")}|${pendientes.leidos.length}|${abierto ?? ""}`, conLeidos);
   const [chatSuelto, setChatSuelto] = useState<PedidoFila | null>(null);
+  // La conversación de la fila con que se abrió el pedido (puede ser de otro número).
+  const [chatInicial, setChatInicial] = useState<number | null>(null);
   const filas = useMemo(() => {
     if (!soloChat) return filasBase;
     const todas = conversaciones?.filas ?? [];
@@ -468,6 +481,7 @@ export function PedidosTienda({
         <BotonSinResponder activo={soloChat} datos={pendientes} alPulsar={() => setSoloChat((x) => !x)} />
       </nav>
 
+      {soloChat && <CasillaLeidos marcada={conLeidos} n={pendientes.leidos.length} alCambiar={setConLeidos} />}
       {soloChat &&
         conversaciones?.avisos.map((a) => (
           <p key={a} role="status" className="m-0 flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm">
@@ -503,6 +517,7 @@ export function PedidosTienda({
           etiqueta: (p) => (p.sinPedido ? `Abrir el chat de ${p.cliente}` : `Abrir el pedido ${p.numero}`),
           alAbrir: (p, ids) => {
             if (p.sinPedido) return setChatSuelto(p);
+            setChatInicial(p.chat?.conversacion ?? null);
             // Los pedidos que llegan por la conexión propia de Shopify (sin datos de Finanzas) siguen en su página.
             if (!p.productosLista) return router.push(`/tienda-pedidos/${p.id}`);
             setOrden(ids.filter((x) => !x.startsWith("chat:")));
@@ -531,6 +546,7 @@ export function PedidosTienda({
       />
 
       <FichaPedido
+        chatInicial={chatInicial}
         id={abierto}
         orden={orden.length ? orden : filas.map((p) => p.id)}
         alCerrar={() => {

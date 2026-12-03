@@ -25,7 +25,7 @@ import { ActualizarPedido } from "./actualizar-pedido";
 import { cerradoPorFinanzas, entregaManual, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
-import { ChatTienda } from "@/components/tienda/chat-tienda";
+import { ChatsDeLaOrden } from "./chats-de-la-orden";
 
 // La ficha de un pedido de tienda (13 nov 2026, pedido de Hernán: «como la ficha de pedido de la app de Jorge»): la línea de tiempo del pedido, las
 // pestañas que llevan a cada parte, el chat de WhatsApp del cliente al lado y los botones de acción abajo. Todo sale de lo registrado (la orden, Monday,
@@ -250,7 +250,7 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
   );
 }
 
-export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean }) {
+export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial = null }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
   const { o, lineas, cliente, anteriores, entrega } = orden;
   const deShopify = o.origen === "shopify";
@@ -648,7 +648,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
         {/* El chat del cliente (13 nov 2026, pedido de Hernán): a la derecha de la ficha, tenga o no chat; un solo chat montado (cada uno se lee cada 8 s).
             Solo en una ficha muy angosta (celular) baja al final. */}
         <aside aria-label="WhatsApp del cliente" className="flex h-[28rem] min-h-0 flex-col border-t border-border @2xl:h-auto @2xl:border-t-0 @2xl:border-l">
-          <ChatTienda destino={{ pedido: orden.id }} nombreCliente={orden.cliente?.nombre ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} />
+          <ChatsDeLaOrden key={orden.id} ordenId={orden.id} nombre={orden.cliente?.nombre ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} chatInicial={chatInicial} />
         </aside>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
 import type { PorAtender } from "@/lib/tienda/por-atender-datos";
 import { ChatsEnEspera } from "../../chats-en-espera";
+import { CasillaLeidos } from "../../whatsapp-pendientes";
 
 type Vista = "sinResponder" | "botApagado";
 
@@ -28,7 +29,8 @@ export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos
     }, CADA_MS);
     return () => clearInterval(t);
   }, [abierto, router]);
-  const chats = datos[vista];
+  const [conLeidos, setConLeidos] = useState(false);
+  const chats = vista === "sinResponder" && conLeidos ? [...datos.sinResponder, ...datos.leidos] : datos[vista];
   const vistas: { id: Vista; texto: string; n: number }[] = [
     { id: "sinResponder", texto: "Sin responder", n: datos.sinResponder.length },
     { id: "botApagado", texto: "Bot desactivado", n: datos.botApagado.length },
@@ -68,6 +70,7 @@ export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos
       ))}
       {vista === "botApagado" && <p className="m-0 text-xs text-muted-foreground">Salen los que se desactivaron desde este sistema: iComfly no informa los que se apagan en su panel.</p>}
 
+      {vista === "sinResponder" && <CasillaLeidos marcada={conLeidos} n={datos.leidos.length} alCambiar={setConLeidos} />}
       <ChatsEnEspera
         chats={chats}
         etiqueta={vista === "sinResponder" ? "Chats sin responder" : "Chats con el bot desactivado"}

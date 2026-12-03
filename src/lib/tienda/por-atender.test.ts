@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -119,4 +119,13 @@ test("los pedidos de cada chat: por el número completo sin mirar el nombre; sin
     [pedido("viejo", "Ana Ruiz", "68481958", "2026-11-01"), pedido("nuevo", "Ana Ruiz", "68481958", "2026-12-01"), pedido("otro", "Luis Paz", "60005732", "2026-12-02")],
   );
   assert.deepEqual([...r], [["t1:1", ["nuevo", "viejo"]], ["t1:5", ["nuevo", "viejo"]]]);
+});
+
+test("el pedido que se nombra en el chat: el más reciente, y solo si dice pedido u orden", () => {
+  const m = (...t: string[]) => t.map((texto) => ({ texto }));
+  assert.equal(pedidoCitado(m("Modificar mi pedido", "¡Hola! mi nombre es Vielka Vega, hice el pedido *#45054* desde la página.", "¿Cuándo llega?")), "45054");
+  assert.equal(pedidoCitado(m("Pedido #2306 confirmado", "mi orden es la 2310, no esa")), "2310");
+  assert.equal(pedidoCitado(m("Vivo en la casa #1234, calle 50", "son $32.90", "mi número es 6848-1958")), null);
+  assert.equal(pedidoCitado(m("quiero hacer un pedido, llamen al 68481958")), null);
+  assert.equal(pedidoCitado([]), null);
 });

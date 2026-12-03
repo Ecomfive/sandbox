@@ -50,8 +50,16 @@ export async function pedidosDeChat(tiendaId: string, conversacion: number, nomb
       if (!("error" in c) && c.telefonoContacto) bruto = c.telefonoContacto;
     }
   }
+  // El pedido que la conversación nombra («hice el pedido #45054»), aunque escriba desde otro número: va primero.
+  const citados: PedidoDeChat[] = [];
+  const { data: cita } = await supabase.from("tienda_chat_conversaciones").select("pedido_citado").eq("tienda_id", tienda.id).eq("conversacion_id", idConversacion).maybeSingle();
+  const numeroCitado = String(cita?.pedido_citado ?? "");
+  if (/^\d{3,7}$/.test(numeroCitado)) {
+    const { data: o } = await supabase.from("ven_ordenes").select("id, numero").eq("unidad_id", unidad).in("numero", [numeroCitado, `#${numeroCitado}`]).order("fecha", { ascending: false }).limit(1);
+    for (const x of o ?? []) citados.push({ id: x.id as string, numero: String(x.numero ?? "") });
+  }
   const cola = colaTelefono(bruto);
-  if (!cola || !/^\d{4}$/.test(cola)) return [];
+  if (!cola || !/^\d{4}$/.test(cola)) return citados;
   const completo = telefonoCompleto(bruto, pais.codigo);
   const pedidoPais = (["PA", "CR", "MX"].includes(pais.codigo) ? pais.codigo : "PA") as PaisOp;
   const clave = completo ? normalizarTelefono(pedidoPais, completo) : null;
@@ -66,8 +74,6 @@ export async function pedidosDeChat(tiendaId: string, conversacion: number, nomb
     .map((f) => ({ f, o: Array.isArray(f.ven_ordenes) ? f.ven_ordenes[0] : f.ven_ordenes }))
     .filter((x): x is { f: Fila; o: { id: string; numero: string; fecha: string | null } } => !!x.o)
     .filter(({ f }) => (clave?.valido && clave.clave ? f.telefono_clave === clave.clave : nombresCoinciden(f.nombre, nombre)));
-  return filas
-    .sort((a, b) => String(b.o.fecha ?? "").localeCompare(String(a.o.fecha ?? "")))
-    .slice(0, MAX_PEDIDOS)
-    .map(({ o }) => ({ id: o.id, numero: o.numero }));
+  const suyos = filas.sort((a, b) => String(b.o.fecha ?? "").localeCompare(String(a.o.fecha ?? ""))).map(({ o }) => ({ id: o.id, numero: o.numero }));
+  return [...citados, ...suyos.filter((x) => !citados.some((c) => c.id === x.id))].slice(0, MAX_PEDIDOS);
 }
