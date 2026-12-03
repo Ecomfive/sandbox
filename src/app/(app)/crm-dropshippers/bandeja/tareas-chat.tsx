@@ -139,7 +139,7 @@ export function BotonNuevaTarea({
 }
 
 /** Las tareas abiertas del chat (y de su dropshipper), en la pestaña «Resumen» de la ficha. `version` sube cuando se crea una. */
-export function TareasDelChat({ conversacionId, version, alAviso }: { conversacionId: string; version: number; alAviso: (texto: string, error?: boolean) => void }) {
+export function TareasDelChat({ conversacionId, version, alAviso, alCambio }: { conversacionId: string; version: number; alAviso: (texto: string, error?: boolean) => void; alCambio?: () => void }) {
   const [tareas, setTareas] = useState<TareaVista[] | "error" | null>(null);
   const [vuelta, setVuelta] = useState(0);
   useEffect(() => {
@@ -157,6 +157,7 @@ export function TareasDelChat({ conversacionId, version, alAviso }: { conversaci
     if ("error" in r) return alAviso(r.error, true);
     alAviso(hecha ? "Tarea hecha." : "Tarea abierta de nuevo.");
     setVuelta((v) => v + 1);
+    alCambio?.();
   };
 
   return (
@@ -175,6 +176,53 @@ export function TareasDelChat({ conversacionId, version, alAviso }: { conversaci
         <span className="text-[13px] text-[var(--wa-sec)]">Sin tareas pendientes. Crea una con «Tarea» o con «Avisarme cuando llegue» en un producto.</span>
       ) : (
         <ul className="m-0 list-none p-0">
+          {tareas.map((t) => (
+            <FilaTarea key={t.id} t={t} compacta alCambiar={(x, hecha) => void cambiar(x, hecha)} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Lo pendiente con este cliente, arriba de la conversación (2 dic 2026, pedido de Atención: piden una ficha de producto, se pide a bodega, entre tanto se
+ * cierra el chat y se olvida): sale solo si hay tareas abiertas, se marcan como hechas ahí mismo y se puede plegar.
+ */
+export function PendientesDelChat({ conversacionId, version, alAviso, alCambio }: { conversacionId: string; version: string; alAviso: (texto: string, error?: boolean) => void; alCambio: () => void }) {
+  const [tareas, setTareas] = useState<TareaVista[]>([]);
+  const [plegado, setPlegado] = useState(false);
+  const [vuelta, setVuelta] = useState(0);
+  useEffect(() => {
+    let vigente = true;
+    tareasDelChat(conversacionId)
+      .then((r) => vigente && !("error" in r) && setTareas(r.tareas))
+      .catch(() => undefined);
+    return () => {
+      vigente = false;
+    };
+  }, [conversacionId, version, vuelta]);
+
+  if (!tareas.length) return null;
+  const urgente = tareas.some((t) => t.grupo === "atrasada" || t.grupo === "hoy");
+  const cambiar = async (t: TareaVista, hecha: boolean) => {
+    const r = await completarTarea(t.id, hecha).catch(() => ({ error: "No se pudo actualizar la tarea." }));
+    if ("error" in r) return alAviso(r.error, true);
+    alAviso(hecha ? "Tarea hecha." : "Tarea abierta de nuevo.");
+    setVuelta((v) => v + 1);
+    alCambio();
+  };
+  return (
+    <section aria-label="Tareas pendientes con este cliente" className={`flex flex-none flex-col border-b border-[var(--wa-borde)] ${urgente ? "bg-warning-soft" : "bg-[var(--wa-panel)]"}`}>
+      <button type="button" onClick={() => setPlegado((x) => !x)} aria-expanded={!plegado} className={`flex min-h-9 items-center gap-2 px-4 py-1.5 text-left text-[13px] font-semibold ${anilloFoco}`}>
+        <TareasIcon className="h-4 w-4 flex-none" />
+        <span>
+          {tareas.length === 1 ? "1 tarea pendiente" : `${tareas.length} tareas pendientes`} con este cliente
+        </span>
+        <span className="ml-auto text-xs font-normal text-muted-foreground">{plegado ? "Ver" : "Ocultar"}</span>
+      </button>
+      {!plegado && (
+        <ul className="m-0 max-h-40 list-none overflow-y-auto px-4 pb-1.5">
           {tareas.map((t) => (
             <FilaTarea key={t.id} t={t} compacta alCambiar={(x, hecha) => void cambiar(x, hecha)} />
           ))}

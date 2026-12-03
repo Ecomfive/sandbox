@@ -233,6 +233,8 @@ export function FichaDelChat({
   alAbrirVincular,
   alVinculado,
   alAviso,
+  versionTareasChat,
+  alCambiarTareas,
 }: {
   sel: ConversacionVista;
   dropshipper: ResumenDropshipper | null;
@@ -253,6 +255,10 @@ export function FichaDelChat({
   alAbrirVincular: () => void;
   alVinculado: (mensaje: string) => void;
   alAviso: (texto: string, error?: boolean) => void;
+  /** Sube cuando una tarea se marca hecha arriba de la conversación: la ficha vuelve a leerlas. */
+  versionTareasChat: number;
+  /** Se creó o cambió una tarea desde la ficha: la bandeja refresca la franja y las etiquetas. */
+  alCambiarTareas: () => void;
 }) {
   const [pestana, setPestana] = useState<Pestana>("resumen");
   const irA = (id: Pestana) => {
@@ -307,7 +313,7 @@ export function FichaDelChat({
                     conversacionId={sel.id}
                     nombre={sel.nombre}
                     clase={claseBotonFicha}
-                    alCreada={() => setVersionTareas((v) => v + 1)}
+                    alCreada={() => { setVersionTareas((v) => v + 1); alCambiarTareas(); }}
                     alAviso={alAviso}
                     boton={(abrir) => <BotonBarra id="tarea" texto="Nueva tarea" corto="Tarea" icono={TareasIcon} alPulsar={abrir} />}
                   />
@@ -363,7 +369,7 @@ export function FichaDelChat({
                 </Link>
               </Seccion>
             )}
-            <TareasDelChat key={`tareas-${sel.id}`} conversacionId={sel.id} version={versionTareas} alAviso={alAviso} />
+            <TareasDelChat key={`tareas-${sel.id}`} conversacionId={sel.id} version={versionTareas + versionTareasChat} alAviso={alAviso} alCambio={alCambiarTareas} />
             <ActividadDelClienteFicha key={`actividad-${sel.id}`} conversacionId={sel.id} puedeAnalizar={escribe} />
             {cargando}
             {d && datos && acceso && (
@@ -393,7 +399,7 @@ export function FichaDelChat({
         )}
         {visibles.some((p) => p.id === "productos") && (
           <div id="ficha-chat-productos" className="scroll-mt-12">
-            <ProductosDelChatFicha key={sel.id} conversacionId={sel.id} escribe={escribe && !mirando} puedeAvisar={escribe} alAviso={alAviso} alCambio={() => setVersionTareas((v) => v + 1)} />
+            <ProductosDelChatFicha key={sel.id} conversacionId={sel.id} escribe={escribe && !mirando} puedeAvisar={escribe} alAviso={alAviso} alCambio={() => { setVersionTareas((v) => v + 1); alCambiarTareas(); }} />
             {d && acceso && (
               <Seccion titulo="Productos recomendados">
                 <RecomendacionesDropshipper key={`recomendaciones-${d.id}`} dropshipperId={d.id} version={version} puedeEscribir={acceso.escribeAtencion} />

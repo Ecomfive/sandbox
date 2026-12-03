@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { esTelefonoInterno } from "@/lib/crm/chat-interno";
 import { accesoCrm, areasVisibles, escribeEnArea, MODULO_ATENCION, MODULO_COMERCIAL, MODULO_DIRECCION, numerosDeAreas, pierdeLoBorrado, type AreaCrm, type PermisosCrm } from "@/lib/crm/areas";
+import { tareasPorChat, type TareaAbierta, type TareasDeUnChat } from "@/lib/crm/tareas";
+import { hoyPanama } from "@/lib/proveedor/fechas";
 import { chatVisibleParaAtencion, mensajeVisibleParaAtencion } from "@/lib/whatsapp/borrados-atencion";
 import { areaDeModulos, cargoDePersona } from "@/lib/crm/respondieron";
 import { personasConModulos } from "@/lib/whatsapp/personas-crm";
@@ -74,6 +76,8 @@ export interface ConversacionVista {
   esperandoDesde: string | null;
   /** El motivo del chat (migración 0189): lo lee la IA o lo corrige el equipo. Decide el plazo y el orden de la lista. */
   motivo: MotivoVista | null;
+  /** Lo que queda por hacer con este cliente (tareas abiertas): se ve en la lista, el tablero y arriba del chat, y al cerrarlo avisa. */
+  tareas: TareasDeUnChat | null;
 }
 
 export interface MotivoVista {
@@ -181,7 +185,7 @@ export async function numerosActivos(supabase: SupabaseClient): Promise<NumeroVi
  * Los números de la empresa y las conversaciones (las 300 más recientes) que esta persona puede ver: las de las áreas que ve. El área es
  * de cada conversación desde la migración 0168, así un solo número sirve a todo el equipo. `null` si falta la migración 0158.
  */
-export async function cargarBandeja(supabase: SupabaseClient, usuario: PermisosCrm & ConAfinado): Promise<DatosBandeja | null> {
+export async function cargarBandeja(supabase: SupabaseClient, usuario: PermisosCrm & ConAfinado & { id?: string }): Promise<DatosBandeja | null> {
   const areas = areasDe(usuario);
   const sinBorrados = pierdeLoBorrado(accesoCrm(usuario));
   const numeros = await numerosActivos(supabase);
@@ -237,6 +241,7 @@ export async function cargarBandeja(supabase: SupabaseClient, usuario: PermisosC
       etiquetas: d ? (d.etiquetas ?? []) : [],
       esperandoDesde: null,
       motivo: null,
+      tareas: null,
       interno: empresa.has(digitos(c.telefono)),
       vendeEn: dondeVende(cuentas, []),
       paises: paisesDondeVende((d?.dropshipper_paises ?? []).map((x) => uno(x.paises)?.codigo ?? null), cuentas.filter((x): x is { plataforma: string | null; pais: string } => !!x.pais)),
@@ -320,6 +325,12 @@ export async function cargarBandeja(supabase: SupabaseClient, usuario: PermisosC
       if (esGrupo(x.motivo_grupo))
         c.motivo = { grupo: x.motivo_grupo, resumen: (x.motivo_resumen as string | null) ?? null, por: x.motivo_por === "persona" ? "persona" : "ia", porNombre: (x.motivo_por_nombre as string | null) ?? null };
     }
+  }
+  // Las tareas abiertas de cada chat (migración 0188). Sin ella, ninguna.
+  const abiertas = await supabase.from("tareas_dropshipper").select("conversacion_id, dropshipper_id, titulo, vence, estado, responsable_id").neq("estado", "hecha").limit(5000);
+  if (!abiertas.error) {
+    const porChat = tareasPorChat((abiertas.data ?? []) as TareaAbierta[], conversaciones, { id: usuario.id ?? null, comercial: accesoCrm(usuario).comercial }, hoyPanama());
+    for (const c of conversaciones) c.tareas = porChat.get(c.id) ?? null;
   }
   // Lo que se ocultó con la autorización de la 0172 (desde la 0219 nada nuevo se oculta: se borra y Atención deja de verlo). Sin la migración, nada.
   const ocultas = await conversacionesOcultas(supabase);

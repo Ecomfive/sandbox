@@ -55,3 +55,51 @@ export function textoAvisoTarea(t: { titulo: string; cliente: string | null }, m
 
 /** Una fecha «AAAA-MM-DD» válida (la que se escribe al crear una tarea). */
 export const esFechaTarea = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+
+/** Una tarea abierta, con lo justo para saber en qué chat se ve. */
+export interface TareaAbierta {
+  conversacion_id: string | null;
+  dropshipper_id: string | null;
+  titulo: string;
+  vence: string | null;
+  estado: EstadoTarea;
+  responsable_id: string | null;
+}
+
+/** Lo pendiente de un chat, para el aviso en la lista, el tablero y el cierre. */
+export interface TareasDeUnChat {
+  cuantas: number;
+  /** Las que más urgen primero: atrasadas, de hoy, próximas, sin fecha y al final las que esperan una llegada. */
+  titulos: string[];
+  /** Alguna está atrasada o es para hoy. */
+  urgente: boolean;
+}
+
+const ORDEN_GRUPO: Record<GrupoTarea, number> = { atrasada: 0, hoy: 1, proxima: 2, sin_fecha: 3, esperando: 4, hecha: 5 };
+
+/**
+ * Las tareas abiertas de cada chat (2 dic 2026, pedido de Atención: «se cierra la conversación y se olvida la solicitud»): las del propio chat y, de las que
+ * solo tienen dropshipper (seguimientos comerciales), las suyas para quien ve lo comercial o las tiene a cargo.
+ */
+export function tareasPorChat(
+  tareas: readonly TareaAbierta[],
+  chats: readonly { id: string; dropshipperId: string | null }[],
+  yo: { id?: string | null; comercial: boolean },
+  hoy: string,
+): Map<string, TareasDeUnChat> {
+  const abiertas = tareas.filter((t) => t.estado !== "hecha");
+  const porChat = new Map<string, TareaAbierta[]>();
+  const sueltas = new Map<string, TareaAbierta[]>();
+  for (const t of abiertas) {
+    if (t.conversacion_id) porChat.set(t.conversacion_id, [...(porChat.get(t.conversacion_id) ?? []), t]);
+    else if (t.dropshipper_id && (yo.comercial || (!!yo.id && t.responsable_id === yo.id))) sueltas.set(t.dropshipper_id, [...(sueltas.get(t.dropshipper_id) ?? []), t]);
+  }
+  const salida = new Map<string, TareasDeUnChat>();
+  for (const c of chats) {
+    const suyas = [...(porChat.get(c.id) ?? []), ...(c.dropshipperId ? (sueltas.get(c.dropshipperId) ?? []) : [])];
+    if (!suyas.length) continue;
+    const ordenadas = suyas.map((t) => ({ t, g: grupoDeTarea(t, hoy) })).sort((a, b) => ORDEN_GRUPO[a.g] - ORDEN_GRUPO[b.g] || (a.t.vence ?? "").localeCompare(b.t.vence ?? ""));
+    salida.set(c.id, { cuantas: ordenadas.length, titulos: ordenadas.map((x) => x.t.titulo), urgente: ordenadas.some((x) => x.g === "atrasada" || x.g === "hoy") });
+  }
+  return salida;
+}
