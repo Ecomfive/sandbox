@@ -44,7 +44,11 @@ function Fila({
     <li className={`flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap ${leido ? "bg-muted/40" : ""}`}>
       <div className="flex w-28 shrink-0 items-center gap-2 pt-0.5">
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[urgencia]}`} />
-        {c.minutos !== null ? (
+        {c.leidoPor && !leido ? (
+          <span className="text-xs text-muted-foreground">Sin responder</span>
+        ) : leido && c.leidoPor ? (
+          <span className="text-xs text-muted-foreground">Leído</span>
+        ) : c.minutos !== null ? (
           <span className="text-sm font-semibold tabular-nums">
             {textoEspera(c.minutos)}
             <span className="sr-only"> esperando respuesta{urgencia === "urgente" ? " (más de un día)" : ""}</span>
@@ -57,7 +61,7 @@ function Fila({
         <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">{c.nombre || "Sin nombre"}</span>
           {leido ? (
-            <Badge tone="neutral">Marcado como leído</Badge>
+            <Badge tone="neutral">{c.leidoPor ? `Leído · ${c.leidoPor}` : "Marcado como leído"}</Badge>
           ) : c.cuenta > 0 && (
             <span className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-bold text-white tabular-nums">
               {c.cuenta > 99 ? "99+" : c.cuenta}
@@ -131,10 +135,11 @@ export function ChatsEnEspera({
   // Chat suelto (sin pedido) o ficha del pedido del cliente con su chat a un lado (2 dic 2026, pedido de Jhokser).
   const [abierto, setAbierto] = useState<ChatPorAtender | null>(null);
   const [buscando, setBuscando] = useState<string | null>(null);
-  const [ficha, setFicha] = useState<{ id: string; ids: string[] } | null>(null);
+  const [ficha, setFicha] = useState<{ id: string; ids: string[]; conversacion: number } | null>(null);
   const { mostrarToast } = useToast();
-  // Los que se marcaron aquí: siguen a la vista (con «Marcar como no leído») hasta la próxima lectura.
-  const [leidos, setLeidos] = useState<Set<string>>(new Set());
+  // Lo que se marcó aquí manda sobre lo que se leyó: la fila sigue a la vista, con el botón contrario, hasta la próxima lectura.
+  const [marcados, setMarcados] = useState<Map<string, boolean>>(new Map());
+  const estaLeido = (c: ChatPorAtender) => marcados.get(llaveDe(c)) ?? !!c.leidoPor;
   const [marcando, setMarcando] = useState<string | null>(null);
   async function marcar(c: ChatPorAtender, leido: boolean) {
     const llave = llaveDe(c);
@@ -142,12 +147,7 @@ export function ChatsEnEspera({
     const r = await marcarChatTienda({ tienda: c.tiendaId, conversacion: c.conversacion }, leido, c.nombre).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setMarcando(null);
     if (r.error) return mostrarToast(r.error, "destructive");
-    setLeidos((x) => {
-      const n = new Set(x);
-      if (leido) n.add(llave);
-      else n.delete(llave);
-      return n;
-    });
+    setMarcados((x) => new Map(x).set(llave, leido));
   }
   async function abrirChat(c: ChatPorAtender) {
     if (buscando) return;
@@ -155,7 +155,7 @@ export function ChatsEnEspera({
     alAbierto?.(true);
     const pedidos = await pedidosDeChat(c.tiendaId, c.conversacion, c.nombre).catch(() => []);
     setBuscando(null);
-    if (pedidos.length) setFicha({ id: pedidos[0].id, ids: pedidos.map((p) => p.id) });
+    if (pedidos.length) setFicha({ id: pedidos[0].id, ids: pedidos.map((p) => p.id), conversacion: c.conversacion });
     else setAbierto(c);
   }
   const cerrar = () => {
@@ -177,7 +177,7 @@ export function ChatsEnEspera({
               conTienda={variasTiendas}
               abrir={() => void abrirChat(c)}
               buscando={buscando === llaveDe(c)}
-              leido={leidos.has(llaveDe(c))}
+              leido={estaLeido(c)}
               marcando={marcando === llaveDe(c)}
               marcar={puedeEscribir ? (leido) => void marcar(c, leido) : null}
             />
@@ -185,7 +185,7 @@ export function ChatsEnEspera({
         </ul>
       )}
 
-      <FichaPedido id={ficha?.id ?? null} orden={ficha?.ids ?? []} alCerrar={cerrar} alIr={(id) => setFicha((f) => (f ? { ...f, id } : f))} />
+      <FichaPedido id={ficha?.id ?? null} orden={ficha?.ids ?? []} alCerrar={cerrar} alIr={(id) => setFicha((f) => (f ? { ...f, id } : f))} chatInicial={ficha?.conversacion ?? null} />
 
       <Ventana abierto={!!abierto} alCerrar={cerrar} titulo={abierto ? `${abierto.nombre || "Chat"} · ${abierto.tienda}` : "Chat"} lado="derecha" ancho="md">
         {abierto && <p className="m-0 border-b border-border px-4 py-2 text-xs text-muted-foreground">No se encontró un pedido de este cliente: solo se ve el chat.</p>}

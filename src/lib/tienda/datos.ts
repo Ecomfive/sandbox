@@ -110,6 +110,10 @@ export interface PedidoFila extends PedidoResumen {
   despachadoEn?: string | null;
   /** En «WhatsApp sin responder» (3 dic 2026): la conversación de iComfly de la fila. */
   chat?: { conversacion: number; nombre: string };
+  /** El pedido se encontró por el número que se nombra en el chat, que viene de otro teléfono. */
+  porCita?: boolean;
+  /** Quién marcó ese chat como leído (solo con «Ver también los leídos»). */
+  leidoPor?: string | null;
   /** Una conversación sin responder de la que no se encontró pedido: la fila solo dice quién escribió. */
   sinPedido?: boolean;
   tiendaId: string;

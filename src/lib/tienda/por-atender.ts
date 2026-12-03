@@ -25,6 +25,10 @@ export interface ChatPorAtender {
   cola: string | null;
   /** Cuántos mensajes del cliente esperan respuesta (0 si no espera). */
   cuenta: number;
+  /** El número de pedido que aparece en la conversación («hice el pedido #45054»), solo dígitos. */
+  citado?: string | null;
+  /** Quién lo marcó como leído (o null): ya no está pendiente; se ve solo con «Ver también los leídos». */
+  leidoPor?: string | null;
   /** Los pedidos de este cliente (por su número), para el número rojo de la lista. */
   pedidoIds?: string[];
   /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
@@ -146,6 +150,19 @@ export function conNoLeidos(chats: ChatPorAtender[], marcas: readonly MarcaNoLei
 /** Los 4 últimos dígitos del teléfono que da el chat (`ver_conversacion_whatsapp`). */
 export function colaDeConversacion(datos: unknown): string | null {
   return colaTelefono(texto((datos as { contacto?: Obj } | null)?.contacto?.phone_number, 40));
+}
+
+/**
+ * El número de pedido que se nombra en la conversación (el más reciente), solo dígitos. Solo cuenta si lo acompaña la palabra «pedido» u «orden»: así no se
+ * confunde con una casa «#12», un precio o un teléfono.
+ */
+export function pedidoCitado(mensajes: readonly { texto: string }[]): string | null {
+  const patron = /\b(?:pedido|orden|order)\b[^\d\n]{0,20}(\d{3,7})(?!\d)/gi;
+  for (const m of [...mensajes].reverse()) {
+    const hallados = [...m.texto.matchAll(patron)];
+    if (hallados.length) return hallados.at(-1)![1];
+  }
+  return null;
 }
 
 /** La llave de un chat: su tienda y su conversación. */

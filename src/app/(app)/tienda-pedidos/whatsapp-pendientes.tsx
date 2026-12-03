@@ -19,13 +19,25 @@ const CADA_MS = 60_000;
 
 export interface Pendientes {
   chats: ChatPorAtender[];
+  /** Los marcados como leídos de los últimos días. */
+  leidos: ChatPorAtender[];
   avisos: string[];
   puedeEscribir: boolean;
   /** Ya se leyó al menos una vez. */
   leido: boolean;
 }
 
-const NADA: Pendientes = { chats: [], avisos: [], puedeEscribir: false, leido: false };
+const NADA: Pendientes = { chats: [], leidos: [], avisos: [], puedeEscribir: false, leido: false };
+
+/** «Ver también los leídos»: junta en «sin responder» los que alguien ya marcó, por si se marcó uno sin querer. */
+export function CasillaLeidos({ marcada, n, alCambiar }: { marcada: boolean; n: number; alCambiar: (v: boolean) => void }) {
+  return (
+    <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 self-start text-sm">
+      <input type="checkbox" checked={marcada} onChange={(e) => alCambiar(e.target.checked)} className="h-4 w-4 accent-[var(--primario)]" />
+      Ver también los leídos <span className="tabular-nums text-muted-foreground">({n})</span>
+    </label>
+  );
+}
 
 /** Las conversaciones sin responder de esas tiendas, cada minuto con la página a la vista. Vuelve a leer cuando cambia `senal` (al abrir o cerrar una ficha). */
 export function usePendientesWhatsapp(tiendaIds: string[], senal: unknown): Pendientes & { recargar: () => void } {
@@ -70,8 +82,11 @@ export function BotonSinResponder({ activo, datos, alPulsar }: { activo: boolean
 }
 
 export function ListaSinResponder({ datos, variasTiendas, alCerrar }: { datos: Pendientes; variasTiendas: boolean; alCerrar: () => void }) {
+  const [conLeidos, setConLeidos] = useState(false);
+  const chats = conLeidos ? [...datos.chats, ...datos.leidos] : datos.chats;
   return (
     <section aria-label="Conversaciones sin responder" className="flex flex-col gap-3">
+      <CasillaLeidos marcada={conLeidos} n={datos.leidos.length} alCambiar={setConLeidos} />
       {datos.avisos.map((a) => (
         <p key={a} role="status" className="m-0 flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-warning" />
@@ -83,7 +98,7 @@ export function ListaSinResponder({ datos, variasTiendas, alCerrar }: { datos: P
           Leyendo los chats…
         </p>
       ) : (
-        <ChatsEnEspera chats={datos.chats} etiqueta="Chats sin responder" vacio="No hay chats esperando respuesta." variasTiendas={variasTiendas} puedeEscribir={datos.puedeEscribir} alCerrar={alCerrar} />
+        <ChatsEnEspera chats={chats} etiqueta="Chats sin responder" vacio="No hay chats esperando respuesta." variasTiendas={variasTiendas} puedeEscribir={datos.puedeEscribir} alCerrar={alCerrar} />
       )}
     </section>
   );
@@ -168,7 +183,7 @@ export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
 }
 
 /** Las conversaciones sin responder como filas de la lista de pedidos; solo se leen con el filtro encendido. Null mientras se lee la primera vez. */
-export function useFilasSinResponder(tiendaIds: string[], activo: boolean, senal: string): FilasSinResponder | null {
+export function useFilasSinResponder(tiendaIds: string[], activo: boolean, senal: string, conLeidos: boolean): FilasSinResponder | null {
   const clave = tiendaIds.join(",");
   const [datos, setDatos] = useState<{ clave: string; filas: FilasSinResponder } | null>(null);
   useEffect(() => {
@@ -176,7 +191,7 @@ export function useFilasSinResponder(tiendaIds: string[], activo: boolean, senal
     let vivo = true;
     const t = setTimeout(
       () =>
-        void filasSinResponder(clave.split(","))
+        void filasSinResponder(clave.split(","), conLeidos)
           .then((filas) => vivo && setDatos({ clave, filas }))
           .catch(() => vivo && setDatos({ clave, filas: { filas: [], mensajes: {}, avisos: ["No se pudo leer los chats. Vuelve a pulsar el botón."] } })),
       0,
@@ -185,7 +200,7 @@ export function useFilasSinResponder(tiendaIds: string[], activo: boolean, senal
       vivo = false;
       clearTimeout(t);
     };
-  }, [clave, activo, senal]);
+  }, [clave, activo, senal, conLeidos]);
   return datos?.clave === clave ? datos.filas : null;
 }
 
