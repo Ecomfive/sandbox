@@ -13,7 +13,7 @@ import { costosDeProductos, cuentasDelPedido, type CostoProducto, type IngresosY
 import { hayFormaPagoEntrega, hayHoraDeShopify } from "./datos-finanzas";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { etiquetasSugeridas } from "./etiquetas-shopify";
-import { etiquetasDeGestion } from "./gestion-atc";
+import { MODULOS_FINANZAS, etiquetasDeGestion } from "./gestion-atc";
 import { appDeTienda } from "./shopify-app";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
@@ -275,7 +275,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
 export function escrituraParaPersona(orden: OrdenTienda, u: { modulos: string[]; modulosSoloLectura: string[] }): OrdenTienda {
   const edita = (ms: string[]) => ms.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
   const puede = edita(["tienda-pedidos", "tienda-confirmacion"]);
-  const finanzas = edita(["ventas-tiendas", "tienda-reporteria"]);
+  const finanzas = edita(MODULOS_FINANZAS);
   if (!orden.escritura.activa) return orden;
   if (puede) return { ...orden, escritura: { ...orden.escritura, finanzas } };
   if (finanzas) return { ...orden, escritura: { ...orden.escritura, finanzas: true, soloFinanzas: true, sugeridas: [] } };

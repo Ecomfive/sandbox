@@ -29,7 +29,7 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
@@ -46,8 +46,6 @@ import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-da
 // (Notas del equipo), que reemplaza al Sheet. Las reglas están en src/lib/tienda/gestion-atc.ts.
 
 const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
-/** Finanzas: quien edita Ventas por tienda o la Reportería de pedidos. */
-const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
 const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];

@@ -22,7 +22,7 @@ import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
-import { cerradoPorFinanzas, entregaManual } from "@/lib/tienda/gestion-atc";
+import { cerradoPorFinanzas, entregaManual, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
@@ -324,7 +324,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
           </nav>
 
           {(etiquetas.length > 0 || esc.activa) && (
-            <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={esc.sugeridas} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} onCambiar={cambiarEtiquetas} />
+            <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={esc.sugeridas} fijas={etiquetasFijas(!!esc.finanzas, o.estado_pago ?? null)} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} onCambiar={cambiarEtiquetas} />
           )}
 
           {orden.asistente && (

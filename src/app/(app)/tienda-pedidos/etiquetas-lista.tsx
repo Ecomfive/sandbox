@@ -91,7 +91,7 @@ export function EditorEtiquetasLista() {
           {datos.error}
         </p>
       ) : (
-        <EtiquetasPedido ordenId={pedido.id} etiquetas={datos.etiquetas} sugeridas={datos.sugeridas} activa={datos.activa} motivo={datos.motivo} pendiente={cambiando} onCambiar={cambiar} />
+        <EtiquetasPedido ordenId={pedido.id} etiquetas={datos.etiquetas} sugeridas={datos.sugeridas} fijas={datos.fijas} activa={datos.activa} motivo={datos.motivo} pendiente={cambiando} onCambiar={cambiar} />
       )}
     </Ventana>
   );
