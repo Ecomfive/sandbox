@@ -203,6 +203,10 @@ export async function cargarPedidosFinanzas(
   const notasBot = traerTodasLasFilas<{ tienda_id: string; numero: string | null }>((d, h) =>
     supabase.from("tienda_notas_bot").select("tienda_id, numero").in("tienda_id", [...tiendaDeUnidad.values()]).gte("creado_en", margen).order("creado_en").range(d, h),
   ).catch(() => [] as { tienda_id: string; numero: string | null }[]);
+  // Al confirmar o cancelar se quitan las etiquetas del bot («chatbot», «icomfly»): el historial del pedido recuerda que las tuvo.
+  const marcaQuitada = traerTodasLasFilas<{ orden_id: string }>((d, h) =>
+    supabase.from("ven_orden_eventos").select("orden_id").eq("tipo", "etiqueta").overlaps("quitadas", ["chatbot", "icomfly", "Chatbot", "iComfly"]).gte("creado_en", margen).order("creado_en").range(d, h),
+  ).catch(() => [] as { orden_id: string }[]);
   const previas = traerTodasLasFilas<FilaOrden>(
     (d, h) =>
       supabase
@@ -262,6 +266,7 @@ export async function cargarPedidosFinanzas(
   const historial = liviano ? new Map<string, { total: number; entregadas: number; devueltas: number; canceladas: number }>() : await historialDeClientes(supabase, ordenes.map((o) => clienteDe(o)?.telefono_clave ?? ""));
   const numeroLimpio = (n: string | null) => (n ?? "").replace(/^#/, "").trim().toLowerCase();
   const conNotaBot = new Set((await notasBot).map((n) => `${n.tienda_id}|${numeroLimpio(n.numero)}`));
+  const tuvoMarca = new Set((await marcaQuitada).map((e) => e.orden_id));
   const entradas = origenDePedidos(
     [...(await previas), ...todas]
       .filter((o) => o.origen === "shopify")
@@ -274,7 +279,7 @@ export async function cargarPedidosFinanzas(
           tienda,
           creado: o.creado_origen ?? momentoDeFecha(o.fecha),
           cliente: c?.telefono_clave ?? null,
-          chat: marcaDeChat(etiquetas, c?.notas, conNotaBot.has(`${tienda}|${numeroLimpio(o.numero)}`)),
+          chat: tuvoMarca.has(o.id) || marcaDeChat(etiquetas, c?.notas, conNotaBot.has(`${tienda}|${numeroLimpio(o.numero)}`)),
           anulado: estadoDesdeFinanzas(o.estado_entrega, o.etiquetas) === "cancelado" || etiquetas.some((e) => /^(anulad|cancelad|mot-)/i.test(e)),
         };
       }),

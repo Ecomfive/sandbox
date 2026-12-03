@@ -78,9 +78,14 @@ export async function cambiarEtiquetasEnShopify(app: AppTienda, numero: string, 
   let tags = pedido.tags;
   let cambio = false;
   type Mut = { node: { tags?: string[] } | null; userErrors: { message: string }[] };
+  // Shopify no distingue mayúsculas: «Confirmado» hay que quitarla antes de poner «CONFIRMADO» (al revés se irían las dos). El resto se quita al final,
+  // para que un fallo a medias deje el pedido con etiquetas de más y no sin las suyas.
+  const nuevas = new Set(agregar.map((e) => e.trim().toLowerCase()));
+  const seRenombran = quitar.filter((e) => nuevas.has(e.trim().toLowerCase()));
   for (const [nombre, lista] of [
+    ["tagsRemove", seRenombran],
     ["tagsAdd", agregar],
-    ["tagsRemove", quitar],
+    ["tagsRemove", quitar.filter((e) => !seRenombran.includes(e))],
   ] as const) {
     if (!lista.length) continue;
     try {

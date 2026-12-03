@@ -14,8 +14,8 @@ type Abierto = AccionAtc | PasoAtc | "fecha";
 /**
  * La barra de acciones del pedido (1 dic 2026, como la app de Jorge; reglas del manual ATC): Marcar confirmado, Marcar preparado, Marcar entregado, Marcar
  * pagado y Cancelar pedido (cancela también en Shopify, con una confirmación, y no se deshace); lo ya hecho se muestra con ✓ y se puede deshacer, menos «Pagado» (Shopify no lo permite) y lo anulado en Shopify.
- *  - Asesora: confirmar (elige la zona), preparado, entregado (solo en el sistema), pagado (solo pone «no acreditado»), cancelar (solo «ANULADO» y el
- *    motivo), novedad y guía.
+ *  - Asesora: confirmar (elige la zona), preparado, entregado (solo en el sistema), pagado (solo pone «no acreditado»), cancelar (solo «ANULADO/VERIFICADO», el
+ *    motivo, con la zona), novedad y guía.
  *  - Finanzas: marcar pagado, con el dinero recibido; si ya está entregado, también lo marca «Entregado» en Shopify.
  * Entregado no es pagado (1 dic 2026): Shopify e iComfly cambian la entrega solo con el pago confirmado. Cada botón deja su línea en la cronología.
  */
@@ -408,7 +408,7 @@ export function GestionPedido({
                   ¿Seguro que quieres cancelar este pedido? Se cancela también en Shopify (el inventario vuelve, sin avisarle al cliente) y no se puede deshacer.
                 </p>
               ) : (
-                <p className="m-0 text-xs text-muted-foreground">Cancela el pedido en Shopify (el inventario vuelve, sin avisarle al cliente) y pone «ANULADO» y el motivo. Antes de cancelar te pregunta una vez más. Queda a tu nombre en la cronología.</p>
+                <p className="m-0 text-xs text-muted-foreground">Cancela el pedido en Shopify (el inventario vuelve, sin avisarle al cliente) y lo deja solo con la zona, «ANULADO/VERIFICADO» y el motivo. Antes de cancelar te pregunta una vez más. Queda a tu nombre en la cronología.</p>
               )}
             </>
           )}
@@ -449,11 +449,11 @@ export function GestionPedido({
           {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él.</p>}
           {abierta === "levantar_espera" && (
             <p className="m-0 text-xs text-muted-foreground">
-              Revisa que la etiqueta de zona ({zonaActual ?? "sin zona"}) sea la correcta: al levantar la espera, despacho ya puede imprimir el ticket y prepararlo. Se quita «por confirmar datos» y se levanta la espera en Shopify; la zona queda como está.
+              Revisa que la etiqueta de zona ({zonaActual ?? "sin zona"}) sea la correcta: al levantar la espera, despacho ya puede imprimir el ticket y prepararlo. El pedido queda solo con «CONFIRMADO» y su zona, y se levanta la espera en Shopify.
             </p>
           )}
           {abierta === "deshacer_confirmar" && <p className="m-0 text-xs text-muted-foreground">Se quita la zona y vuelve a «por confirmar datos»: despacho no lo prepara.</p>}
-          {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan «ANULADO» y el motivo, y vuelven las etiquetas que tenía.</p>}
+          {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan la etiqueta de cancelado y el motivo, y vuelven las etiquetas que tenía.</p>}
           {abierta === "acreditar" && (
             <p className="m-0 text-xs text-muted-foreground">
               Solo con el dinero ya recibido: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer.
