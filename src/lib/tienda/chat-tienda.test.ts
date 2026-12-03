@@ -75,6 +75,8 @@ test("el numerito de WhatsApp va con el pedido del cliente correcto", () => {
   assert.deepEqual(r, { c: 2 });
   assert.deepEqual(pendientesPorPedido(filas, [{ cola: "5732", nombre: "Tilsia", cuenta: 3 }]), { a: 3, b: 3 });
   assert.deepEqual(pendientesPorPedido(filas, [{ cola: "1111", nombre: "🙂", cuenta: 4 }]), {});
+  // Con los pedidos que el servidor encontró por el número, el nombre no importa.
+  assert.deepEqual(pendientesPorPedido(filas, [{ cola: "1111", nombre: "ACD", cuenta: 2, pedidoIds: ["d", "fuera"] }]), { d: 2 });
   // Un chat de una tienda no marca el pedido de otra.
   const dos = [{ id: "k", cliente: "Rosa", colaTel: "2222", tiendaId: "t1" }, { id: "n", cliente: "Rosa", colaTel: "2222", tiendaId: "t2" }];
   assert.deepEqual(pendientesPorPedido(dos, [{ cola: "2222", nombre: "Rosa", cuenta: 1, tiendaId: "t2" }]), { n: 1 });

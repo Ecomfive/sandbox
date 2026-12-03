@@ -7,8 +7,8 @@ import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { cargarTiendas, type PedidoFila } from "@/lib/tienda/datos";
 import { cargarPedidosFinanzas, fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { entregasDeOrdenes, guiasDeOrdenes } from "@/lib/tienda/entregas-monday";
-import { colaTelefono } from "@/lib/tienda/chat-tienda";
-import { llaveDeChat, pedidoDeCadaChat, type PedidoDeUnCliente } from "@/lib/tienda/por-atender";
+import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
+import { llaveDeChat } from "@/lib/tienda/por-atender";
 import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
 import { novedadesPendientes } from "@/lib/tienda/novedades-servientrega-datos";
 import { momentoDeFecha } from "@/lib/tienda/ordenes-finanzas";
@@ -37,34 +37,12 @@ export async function filasSinResponder(tiendaIds: string[]): Promise<FilasSinRe
   const tiendas = [];
   for (const t of (await cargarTiendas(supabase, pais.id)).tiendas) if (ids.includes(t.id) && !(await sinAccesoATiendas(supabase, [t.id]))) tiendas.push(t);
   if (!tiendas.length) return NADA;
-  const [pendientes, fuente] = await Promise.all([cargarPorAtender(supabase, tiendas, Date.now()), fuenteFinanzas(supabase, tiendas, pais.codigo)]);
+  const [pendientes, fuente] = await Promise.all([cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo), fuenteFinanzas(supabase, tiendas, pais.codigo)]);
   const chats = pendientes.sinResponder;
   const avisos = pendientes.avisos.filter((a) => !a.startsWith("Sin conectar"));
 
-  // Los pedidos de los clientes de esos chats, por los 4 últimos dígitos (son solo números: pueden ir en el filtro).
-  const tiendaDeUnidad = new Map([...fuente.unidadDe].map(([tienda, unidad]) => [unidad, tienda]));
-  const colas = [...new Set(chats.map((c) => c.cola ?? "").filter((c) => /^\d{4}$/.test(c)))];
-  const candidatos: PedidoDeUnCliente[] = [];
-  const fechas = new Map<string, string>();
-  if (colas.length && tiendaDeUnidad.size) {
-    for (let i = 0; i < colas.length; i += 60) {
-      const { data } = await supabase
-        .from("ven_ordenes_clientes")
-        .select("nombre, telefono, telefono_clave, ven_ordenes!inner(id, unidad_id, fecha, numero)")
-        .in("ven_ordenes.unidad_id", [...tiendaDeUnidad.keys()])
-        .or(colas.slice(i, i + 60).map((c) => `telefono_clave.like.*${c}`).join(","))
-        .limit(5000);
-      for (const f of (data ?? []) as unknown as { nombre: string | null; telefono: string | null; telefono_clave: string | null; ven_ordenes: { id: string; unidad_id: string; fecha: string; numero: string | null } | { id: string; unidad_id: string; fecha: string; numero: string | null }[] }[]) {
-        const o = Array.isArray(f.ven_ordenes) ? f.ven_ordenes[0] : f.ven_ordenes;
-        if (!o) continue;
-        fechas.set(o.id, o.fecha);
-        // El número desempata los pedidos del mismo día.
-        candidatos.push({ id: o.id, tiendaId: tiendaDeUnidad.get(o.unidad_id) ?? "", nombre: f.nombre, cola: colaTelefono(f.telefono ?? f.telefono_clave), fecha: `${o.fecha} ${(o.numero ?? "").padStart(12, "0")}` });
-      }
-    }
-  }
-  const deChat = pedidoDeCadaChat(chats, candidatos);
-  const elegidos = [...new Set(deChat.values())];
+  const { deChat, fechas } = await pedidosDeLosChats(supabase, chats, fuente.unidadDe, pais.codigo);
+  const elegidos = [...new Set([...deChat.values()].map((ids) => ids[0]))];
   const dias = elegidos.map((id) => fechas.get(id) ?? "").filter(Boolean).sort();
   const pedidos = elegidos.length && dias.length ? (await cargarPedidosFinanzas(supabase, fuente, tiendas.map((t) => t.id), dias[0], dias.at(-1)!, { soloIds: elegidos })).pedidos : [];
   const enCamino = pedidos.filter((p) => p.estado === "en_camino").map((p) => p.id);
@@ -78,7 +56,7 @@ export async function filasSinResponder(tiendaIds: string[]): Promise<FilasSinRe
   const salida: FilasSinResponder = { filas: [], mensajes: {}, avisos };
   for (const c of chats) {
     const chat = { conversacion: c.conversacion, nombre: c.nombre };
-    const pedido = porId.get(deChat.get(llaveDeChat(c)) ?? "");
+    const pedido = porId.get(deChat.get(llaveDeChat(c))?.[0] ?? "");
     // Dos chats del mismo pedido (el cliente escribe desde otro número): una sola fila, con los mensajes de los dos.
     if (pedido && salida.mensajes[pedido.id] !== undefined) {
       salida.mensajes[pedido.id] += c.cuenta;
