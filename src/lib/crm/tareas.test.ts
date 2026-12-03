@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { esFechaTarea, grupoDeTarea, llegoLoEsperado, textoAvisoTarea, tituloAvisoLlegada, tareasPorChat } from "./tareas";
+import { esFechaTarea, grupoDeTarea, llegoLoEsperado, textoAvisoTarea, tituloAvisoLlegada, tareasPorChat, chatsQueTraer } from "./tareas";
 
 test("cada tarea va en su grupo según su estado y su fecha", () => {
   const hoy = "2026-12-23";
@@ -54,4 +54,11 @@ test("las tareas abiertas de cada chat: las suyas y, de las sueltas del dropship
   assert.deepEqual(r.get("c2"), { cuantas: 1, titulos: ["Mía"], urgente: false });
   assert.equal(r.has("c3"), false);
   assert.equal(tareasPorChat(tareas, chats, { id: "yo", comercial: true }, "2026-12-03").get("c2")?.cuantas, 2);
+});
+
+test("los chats fuera de los recientes que hay que traer por sus tareas, sin tope", () => {
+  const tareas = [{ conversacion_id: "viejo", dropshipper_id: "d1" }, { conversacion_id: "viejo", dropshipper_id: null }, { conversacion_id: "cargado", dropshipper_id: null }, { conversacion_id: null, dropshipper_id: "d2" }];
+  assert.deepEqual(chatsQueTraer(tareas, new Set(["cargado"])), { porChat: ["viejo"], porDropshipper: ["d2"] });
+  const muchas = Array.from({ length: 250 }, (_, i) => ({ conversacion_id: `c${i}`, dropshipper_id: null }));
+  assert.equal(chatsQueTraer(muchas, new Set()).porChat.length, 250);
 });

@@ -103,3 +103,19 @@ export function tareasPorChat(
   }
   return salida;
 }
+
+/**
+ * Qué chats hay que traer además de los más recientes para que ninguno con una tarea abierta quede fuera de la bandeja: los de las tareas con chat que no estén ya
+ * y los dropshippers de las tareas sin chat (sus chats pueden ser viejos). `yaEstan`: los chats que la bandeja ya cargó.
+ */
+export function chatsQueTraer(tareas: readonly { conversacion_id?: unknown; dropshipper_id?: unknown }[], yaEstan: ReadonlySet<string>): { porChat: string[]; porDropshipper: string[] } {
+  const porChat = new Set<string>();
+  const porDropshipper = new Set<string>();
+  for (const t of tareas) {
+    const chat = typeof t.conversacion_id === "string" ? t.conversacion_id : null;
+    if (chat) {
+      if (!yaEstan.has(chat)) porChat.add(chat);
+    } else if (typeof t.dropshipper_id === "string") porDropshipper.add(t.dropshipper_id);
+  }
+  return { porChat: [...porChat], porDropshipper: [...porDropshipper] };
+}
