@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { Indicador, Pastilla, TableroIndicadores } from "@/components/panel/piezas-panel";
@@ -19,8 +19,8 @@ import { etiquetaEntrega } from "@/lib/tienda/entregas-monday";
 /** Cómo pagó al recibir (14 nov 2026). */
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 import { FichaPedido } from "./ficha-pedido";
-import { pendientesWhatsapp } from "./chat-actions";
-import { idsConChatSinResponder, pendientesPorPedido, type ChatDelPedido, type ChatPendiente } from "@/lib/tienda/chat-tienda";
+import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
+import { BotonSinResponder, ListaSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
@@ -83,8 +83,8 @@ function cuando(iso: string, sinHora = false): string {
 export interface Contexto {
   codigoPais: string;
   tiendas: Record<string, string>;
-  /** Mensajes de WhatsApp pendientes por pedido (iComfly): el numerito sobre el logo del cliente. Solo en Pedidos de tienda. */
-  whatsapp?: Record<string, ChatDelPedido>;
+  /** Mensajes de WhatsApp sin responder por pedido (iComfly): el numerito rojo sobre el logo del cliente. */
+  whatsapp?: Record<string, number>;
 }
 
 /** Las columnas, como en Mi Reto Digital: se ocultan y se reordenan desde «Columnas». */
@@ -97,30 +97,20 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
     label: "Cliente",
     ocultable: true,
     // El logo de WhatsApp si el cliente tiene teléfono (13 nov 2026, pedido de Hernán): su chat se ve a la derecha de la ficha del pedido. Con mensajes
-    // sin leer en iComfly, el numerito rojo encima; se borra al abrir su chat en la ficha. Si ya se leyó pero el cliente espera respuesta, solo un punto
-    // (24 nov 2026: antes salía «1» y atención decía que sí lo había leído).
+    // sin responder, cuántos son en rojo encima (3 dic 2026).
     render: (p, c) => {
-      const chat = c.whatsapp?.[p.id];
-      const n = chat?.sinLeer ?? 0;
-      const espera = !n && !!chat?.espera;
-      const pendientes = `${n} ${n === 1 ? "mensaje sin leer" : "mensajes sin leer"}`;
-      const texto = n ? `WhatsApp: ${pendientes}` : espera ? "WhatsApp: leído, el cliente espera respuesta" : "Tiene WhatsApp";
+      const n = c.whatsapp?.[p.id] ?? 0;
+      const pendientes = `${n} ${n === 1 ? "mensaje sin responder" : "mensajes sin responder"}`;
       return (
         <span className="flex max-w-[8.5rem] items-center gap-1.5" title={p.cliente ?? undefined}>
-          {p.pedidosCliente != null && (
-            <span
-              role="img"
-              aria-label={texto}
-              title={n ? `${pendientes} por WhatsApp: ábrelo para verlo` : espera ? "Leído: el último mensaje es del cliente y nadie le respondió" : "Tiene WhatsApp: su chat se ve en la ficha del pedido"}
-              className="relative shrink-0"
-            >
+          {(p.pedidosCliente != null || n > 0) && (
+            <span role="img" aria-label={n ? `WhatsApp: ${pendientes}` : "Tiene WhatsApp"} title={n ? `${pendientes} por WhatsApp` : "Tiene WhatsApp: su chat se ve en la ficha del pedido"} className="relative shrink-0">
               <WhatsAppLogo className="h-3.5 w-3.5" />
               {n > 0 && (
                 <span aria-hidden="true" className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
                   {n > 99 ? "99+" : n}
                 </span>
               )}
-              {espera && <span aria-hidden="true" className="absolute -top-1 -right-1 h-2 w-2 rounded-full border border-card bg-primario" />}
             </span>
           )}
           <span className={`truncate ${n > 0 ? "ml-1 font-semibold" : ""}`}>{p.cliente ?? "—"}</span>
@@ -392,27 +382,14 @@ export function PedidosTienda({
     return estado ? pedidos.filter((p) => p.estado === estado) : pedidos;
   }, [pedidos, estado, vista, ahora]);
   const def = useMemo(() => defPedidos(tiendas), [tiendas]);
-  // Los mensajes de WhatsApp pendientes (iComfly) de la tienda que se mira, cada 30 segundos con la página a la vista (y al abrir o cerrar una ficha).
-  const tiendaUnica = pedidos.length && pedidos.every((p) => p.tiendaId === pedidos[0].tiendaId) ? pedidos[0].tiendaId : null;
-  const [chats, setChats] = useState<ChatPendiente[]>([]);
-  useEffect(() => {
-    if (!tiendaUnica) return;
-    let vivo = true;
-    const leer = () => void pendientesWhatsapp(tiendaUnica).then((r) => vivo && setChats(r)).catch(() => undefined);
-    const primera = setTimeout(leer, 0);
-    const t = setInterval(() => document.visibilityState === "visible" && leer(), 30_000);
-    return () => {
-      vivo = false;
-      clearTimeout(primera);
-      clearInterval(t);
-    };
-  }, [tiendaUnica, abierto]);
-  const whatsapp = useMemo(() => pendientesPorPedido(pedidos, chats), [pedidos, chats]);
-  // «WhatsApp sin responder» (2 dic 2026, pedido de Jhokser): se ven todos los pedidos y este botón deja solo los de clientes con un chat esperando (mensajes sin leer
-  // o leídos sin respuesta). Se combina con las tarjetas y las vistas de arriba.
+  // Las conversaciones sin responder de las tiendas de la página: el numerito de cada pedido y el filtro «WhatsApp sin responder».
+  const pendientes = usePendientesWhatsapp(Object.keys(tiendas), abierto);
+  const whatsapp = useMemo(
+    () => pendientesPorPedido(pedidos, pendientes.chats),
+    [pedidos, pendientes.chats],
+  );
   const [soloChat, setSoloChat] = useState(false);
-  const conChatSinResponder = useMemo(() => idsConChatSinResponder(whatsapp), [whatsapp]);
-  const filas = useMemo(() => (soloChat ? filasBase.filter((p) => conChatSinResponder.has(p.id)) : filasBase), [filasBase, soloChat, conChatSinResponder]);
+  const filas = filasBase;
   const contexto = useMemo(() => ({ codigoPais, tiendas, whatsapp }), [codigoPais, tiendas, whatsapp]);
   const columnas = useMemo(() => (Object.keys(tiendas).length > 1 ? COLUMNAS : COLUMNAS.filter((c) => c.id !== "tienda")), [tiendas]);
   const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-PA")} %`);
@@ -477,24 +454,12 @@ export function PedidosTienda({
             <span className={`tabular-nums ${vista === v.id ? "text-white/80" : v.n ? "text-primario" : "text-muted-foreground"}`}>{num(v.n)}</span>
           </button>
         ))}
-        {tiendaUnica && (
-          <button
-            type="button"
-            onClick={() => setSoloChat((x) => !x)}
-            aria-pressed={soloChat}
-            title="Deja solo los pedidos de clientes con un chat de WhatsApp esperando respuesta (con mensajes sin leer o leídos sin contestar)"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-              soloChat ? "border-primario bg-primario text-white" : "border-border bg-card text-foreground hover:bg-primario-suave"
-            }`}
-          >
-            <WhatsAppLogo className="h-3 w-3" />
-            WhatsApp sin responder
-            <span className={`tabular-nums ${soloChat ? "text-white/80" : conChatSinResponder.size ? "text-primario" : "text-muted-foreground"}`}>{num(conChatSinResponder.size)}</span>
-          </button>
-        )}
+        <BotonSinResponder activo={soloChat} datos={pendientes} alPulsar={() => setSoloChat((x) => !x)} />
       </nav>
 
-      {enProgramados ? (
+      {soloChat ? (
+        <ListaSinResponder datos={pendientes} variasTiendas={Object.keys(tiendas).length > 1} alCerrar={pendientes.recargar} />
+      ) : enProgramados ? (
         <ProgramadosLista
           filas={programados.filas}
           recuperadosMes={programados.recuperadosMes}

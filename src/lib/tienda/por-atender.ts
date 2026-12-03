@@ -1,7 +1,7 @@
 // Confirmación › «Por atender» (30 nov 2026, pedido de Jhokser): los chats de WhatsApp de la tienda que esperan a una persona, primero el que lleva más tiempo. Dos listas: «Sin responder» (lo que el conector de iComfly da como
 // mensajes del cliente sin contestar) y «Bot desactivado» (los chats cuyo asistente de IA se apagó desde el sistema; iComfly no informa cuáles están apagados). Lógica pura, con prueba; lo que toca la red está en `por-atender-datos.ts`.
 
-import { telefonoParaIcomfly } from "./chat-tienda";
+import { colaTelefono, mensajesDeIcomfly, telefonoParaIcomfly } from "./chat-tienda";
 
 export interface ChatPorAtender {
   tiendaId: string;
@@ -21,6 +21,10 @@ export interface ChatPorAtender {
   noLlego: string | null;
   /** false = de este chat con el bot apagado no se alcanzó a mirar si espera respuesta. */
   comprobado: boolean;
+  /** Los 4 últimos dígitos del teléfono (para cruzarlo con su pedido); null si iComfly no lo dio. */
+  cola: string | null;
+  /** Cuántos mensajes del cliente esperan respuesta (0 si no espera). */
+  cuenta: number;
 }
 
 export type EnEspera = Pick<ChatPorAtender, "conversacion" | "nombre" | "ultimo" | "minutos" | "desde" | "noLlego">;
@@ -30,6 +34,64 @@ const texto = (v: unknown, max = 220) => (typeof v === "string" ? v.replace(/\s+
 const numero = (v: unknown) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 const lista = (v: unknown) => (Array.isArray(v) ? (v as Obj[]) : []);
 const fecha = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
+
+/** Un chat de `listar_conversaciones_recientes`: lo que sirve para saber si el cliente espera y cuántos mensajes tiene sin abrir. */
+export interface ChatReciente extends EnEspera {
+  cola: string | null;
+  sinLeer: number;
+  espera: boolean;
+}
+
+/**
+ * Los chats recientes de WhatsApp, uno por conversación. «Espera» = iComfly lo da como pendiente de respuesta o el último mensaje es del cliente; uno sin
+ * abrir que el bot ya contestó no espera a nadie.
+ */
+export function recientesDe(datos: unknown, ahora: number): Map<number, ChatReciente> {
+  const salida = new Map<number, ChatReciente>();
+  for (const c of lista((datos as Obj | null)?.conversaciones)) {
+    const conversacion = numero(c.id);
+    if (conversacion === null || conversacion <= 0) continue;
+    if (c.platform && texto(c.platform, 20).toLowerCase() !== "whatsapp") continue;
+    const desde = fecha(c.last_message_at);
+    const espera = c.pendiente_respuesta === true || texto(c.last_message_sender, 20).toLowerCase() === "contact";
+    salida.set(conversacion, {
+      conversacion,
+      nombre: texto(c.display_name, 80),
+      ultimo: texto(c.last_message_text),
+      minutos: espera && desde ? Math.max(0, Math.round((ahora - Date.parse(desde)) / 60_000)) : null,
+      desde,
+      noLlego: null,
+      cola: colaTelefono(texto(c.phone_number, 40)),
+      sinLeer: Math.max(0, numero(c.unread_count) ?? 0),
+      espera,
+    });
+  }
+  return salida;
+}
+
+/** Cuántos mensajes seguidos del cliente hay al final de un chat (`ver_conversacion_whatsapp`); las notas internas no cuentan como respuesta. */
+export function sinContestar(datos: unknown): number {
+  let n = 0;
+  for (const m of mensajesDeIcomfly(datos).reverse()) {
+    if (/note|nota/i.test(m.tipo)) continue;
+    if (m.de !== "cliente") break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras
+ * iComfly no cuente mensajes sin abrir.
+ */
+export function yaAtendido(c: { minutos: number | null; desde: string | null }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
+  const marca = Date.parse(atendidoEn ?? "");
+  if (!Number.isFinite(marca)) return false;
+  if (c.desde) return Date.parse(c.desde) <= marca;
+  // Los minutos vienen redondeados: medio minuto de margen.
+  if (c.minutos !== null) return ahora - c.minutos * 60_000 <= marca + 30_000;
+  return sinLeer === 0;
+}
 
 /** Los más antiguos primero (los que no esperan, al final; entre ellos, el apagado más reciente arriba). */
 export function ordenarPorEspera<T extends { minutos: number | null; apagadoEn?: string | null }>(chats: readonly T[]): T[] {
@@ -52,7 +114,7 @@ export function unirEnEspera<T extends { tiendaId: string; conversacion: number;
 }
 
 /** Lo que responde `mensajes_sin_responder`: los pendientes y las respuestas que no llegaron (una sola fila por conversación). `total` es el que dice iComfly. */
-export function sinResponderDe(datos: unknown): { total: number; chats: EnEspera[] } {
+export function sinResponderDe(datos: unknown): { total: number; entregados: number; chats: EnEspera[] } {
   const d = (datos ?? {}) as Obj;
   const porId = new Map<number, EnEspera>();
   const anota = (m: Obj, noLlego: string | null) => {
@@ -72,7 +134,8 @@ export function sinResponderDe(datos: unknown): { total: number; chats: EnEspera
   for (const m of lista(d.pendientes)) anota(m, null);
   for (const m of lista(d.respuestas_que_no_llegaron)) anota(m, texto(m.motivo_del_fallo, 160) || "WhatsApp rechazó la respuesta.");
   const chats = ordenarPorEspera([...porId.values()]);
-  return { total: Math.max(numero(d.total) ?? 0, lista(d.pendientes).length), chats };
+  const entregados = lista(d.pendientes).length;
+  return { total: Math.max(numero(d.total) ?? 0, entregados), entregados, chats };
 }
 
 /** Lo último de un chat, según `ver_conversacion_whatsapp`: si el último mensaje es del cliente, cuánto lleva esperando. */

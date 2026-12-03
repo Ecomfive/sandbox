@@ -1,6 +1,6 @@
 "use server";
 
-import { requireModulo } from "@/lib/auth";
+import { requireAlgunModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
@@ -29,7 +29,7 @@ type Fila = { orden_id: string; nombre: string | null; telefono_clave: string | 
  * el de otro cliente). Solo lectura. Del más reciente al más viejo; vacío si no se encuentra ninguno.
  */
 export async function pedidosDeChat(tiendaId: string, conversacion: number, nombre: string): Promise<PedidoDeChat[]> {
-  await requireModulo("tienda-confirmacion");
+  await requireAlgunModulo(["tienda-pedidos", "tienda-confirmacion"]);
   const idConversacion = Number(conversacion);
   if (!UUID.test(String(tiendaId)) || !Number.isSafeInteger(idConversacion) || idConversacion <= 0) return [];
   const supabase = createServiceClient();

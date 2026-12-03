@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ordenarPorEspera, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { ordenarPorEspera, recientesDe, sinContestar, yaAtendido, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -23,7 +23,7 @@ test("sin responder: el que más espera primero y una fila por chat", () => {
   assert.equal(r.chats[2].noLlego, "número bloqueado");
   assert.equal(r.chats[2].ultimo, "¿Llega hoy?");
   assert.equal(r.chats[1].noLlego, "WhatsApp rechazó la respuesta.");
-  assert.deepEqual(sinResponderDe(null), { total: 0, chats: [] });
+  assert.deepEqual(sinResponderDe(null), { total: 0, entregados: 0, chats: [] });
 });
 
 test("de un chat con el bot apagado: espera solo si el último mensaje es del cliente", () => {
@@ -57,4 +57,47 @@ test("sin responder suma los chats con el bot apagado que esperan, sin repetir n
   const r = unirEnEspera([c(1, 30), c(2, 600)], [c(2, 600), c(3, 90), c(4, null), c(1, 30, "t2")]);
   assert.deepEqual(r.map((x) => `${x.tiendaId}:${x.conversacion}`), ["t1:2", "t1:3", "t1:1", "t2:1"]);
   assert.deepEqual(unirEnEspera([], [c(9, null)]), []);
+});
+
+test("chats recientes: espera si el cliente escribió de último; uno sin abrir que el bot contestó no", () => {
+  const ahora = Date.parse("2026-12-03T15:00:00Z");
+  const r = recientesDe(
+    {
+      conversaciones: [
+        { id: 1, display_name: "Ana", phone_number: "•••1958", last_message_at: "2026-12-03T14:00:00Z", last_message_text: "¿Llega hoy?", last_message_sender: "contact", unread_count: 2, pendiente_respuesta: false, platform: "whatsapp" },
+        { id: 2, display_name: "Luis", last_message_sender: "bot", unread_count: 4, pendiente_respuesta: false },
+        { id: 3, display_name: "Eva", last_message_sender: null, unread_count: 0, pendiente_respuesta: true },
+        { id: 4, display_name: "Otro", platform: "instagram", pendiente_respuesta: true },
+      ],
+    },
+    ahora,
+  );
+  assert.deepEqual([...r.keys()], [1, 2, 3]);
+  assert.deepEqual([r.get(1)!.espera, r.get(1)!.minutos, r.get(1)!.sinLeer, r.get(1)!.cola], [true, 60, 2, "1958"]);
+  assert.equal(r.get(2)!.espera, false);
+  assert.equal(r.get(3)!.espera, true);
+});
+
+test("cuántos mensajes del cliente quedaron al final sin respuesta; una nota no cuenta como respuesta", () => {
+  const m = (id: number, direction: string, message_type = "text") => ({ id, direction, message_type, sender_type: direction === "inbound" ? "contact" : "bot", content: "x" });
+  assert.equal(sinContestar({ mensajes: [m(1, "inbound"), m(2, "outbound"), m(3, "inbound"), m(4, "outbound", "note"), m(5, "inbound")] }), 2);
+  assert.equal(sinContestar({ mensajes: [m(1, "inbound"), m(2, "outbound")] }), 0);
+  assert.equal(sinContestar(null), 0);
+});
+
+test("marcado como leído: sale hasta que el cliente vuelva a escribir", () => {
+  const ahora = Date.parse("2026-12-03T15:00:00Z");
+  const marca = "2026-12-03T14:30:00Z";
+  assert.equal(yaAtendido({ desde: "2026-12-03T14:00:00Z", minutos: 60 }, 0, marca, ahora), true);
+  assert.equal(yaAtendido({ desde: "2026-12-03T14:45:00Z", minutos: 15 }, 1, marca, ahora), false);
+  assert.equal(yaAtendido({ desde: null, minutos: 60 }, 0, marca, ahora), true);
+  assert.equal(yaAtendido({ desde: null, minutos: 10 }, 0, marca, ahora), false);
+  assert.equal(yaAtendido({ desde: null, minutos: null }, 2, marca, ahora), false);
+  assert.equal(yaAtendido({ desde: null, minutos: null }, 0, marca, ahora), true);
+  assert.equal(yaAtendido({ desde: "2026-12-03T14:00:00Z", minutos: 60 }, 0, null, ahora), false);
+});
+
+test("sin responder: dice cuántos entrega iComfly para avisar si faltan", () => {
+  const r = sinResponderDe({ total: 80, pendientes: [{ conversation_id: 1, minutos_sin_respuesta: 5 }], respuestas_que_no_llegaron: [{ conversation_id: 2 }] });
+  assert.deepEqual([r.total, r.entregados, r.chats.length], [80, 1, 2]);
 });

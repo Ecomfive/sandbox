@@ -4,12 +4,10 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  colaTelefono,
   conLoNuestro,
   mensajesDeIcomfly,
   rellenarPlantilla,
   variablesDePlantilla,
-  type ChatPendiente,
   type MensajeChat,
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
@@ -456,45 +454,7 @@ export async function notaInterna(
   return "error" in r ? r : {};
 }
 
-/**
- * Los chats de WhatsApp de la tienda con mensajes pendientes, para la lista de pedidos: los sin leer de cada chat (el numerito) y, aparte, si el cliente
- * espera respuesta aunque ya se leyó (un punto sin número). iComfly da el número oculto: va solo con sus 4 últimos dígitos y el nombre del contacto.
- */
-export async function chatsPendientes(
-  supabase: SupabaseClient,
-  tiendaId: string,
-): Promise<ChatPendiente[] | { error: string }> {
-  const [recientes, sinResponder] = await Promise.all([
-    herramientaIcomfly(supabase, tiendaId, "listar_conversaciones_recientes", {
-      limite: 100,
-    }),
-    herramientaIcomfly(supabase, tiendaId, "mensajes_sin_responder", {
-      limite: 100,
-    }),
-  ]);
-  if ("error" in recientes) return recientes;
-  const espera = new Set<number>();
-  if ("datos" in sinResponder)
-    for (const p of (
-      sinResponder.datos as { pendientes?: Record<string, unknown>[] }
-    )?.pendientes ?? [])
-      espera.add(Number(p.conversation_id));
-  const res: ChatPendiente[] = [];
-  for (const c of (
-    recientes.datos as { conversaciones?: Record<string, unknown>[] }
-  )?.conversaciones ?? []) {
-    if (c.platform && String(c.platform).toLowerCase() !== "whatsapp") continue;
-    const cola = colaTelefono(String(c.phone_number ?? ""));
-    // Los sin leer, y aparte si el cliente espera respuesta (24 nov 2026: un chat leído sin responder ya no cuenta como «sin leer»).
-    const cuenta = Number(c.unread_count ?? 0) || 0;
-    const esperaRespuesta = c.pendiente_respuesta === true || espera.has(Number(c.id));
-    if (cola && (cuenta > 0 || esperaRespuesta))
-      res.push({ cola, nombre: String(c.display_name ?? ""), cuenta, espera: esperaRespuesta });
-  }
-  return res;
-}
-
-/** Marca el chat como leído en iComfly (se abrió en el sistema), para que el numerito de la lista se borre. */
+/** Marca el chat como leído en iComfly (lo pide una persona con «Marcar como leído»). */
 export async function marcarLeido(
   supabase: SupabaseClient,
   tiendaId: string,
