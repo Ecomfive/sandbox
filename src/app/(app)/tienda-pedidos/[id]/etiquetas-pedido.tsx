@@ -15,6 +15,7 @@ export function EtiquetasPedido({
   ordenId,
   etiquetas,
   sugeridas,
+  fijas = [],
   activa,
   motivo,
   pendiente,
@@ -23,6 +24,8 @@ export function EtiquetasPedido({
   ordenId: string;
   etiquetas: string[];
   sugeridas: string[];
+  /** Las que esta persona no pone ni quita («acreditado» es de Finanzas): sin × y sin sugerirse. */
+  fijas?: string[];
   activa: boolean;
   motivo: string | null;
   pendiente: boolean;
@@ -30,7 +33,9 @@ export function EtiquetasPedido({
 }) {
   const [nueva, setNueva] = useState("");
   const tiene = new Set(etiquetas.map((e) => e.toLowerCase()));
-  const rapidas = sugeridas.filter((s) => !tiene.has(s.toLowerCase())).slice(0, 5);
+  const fija = (e: string) => fijas.includes(e.trim().toLowerCase());
+  const ofrecidas = sugeridas.filter((s) => !fija(s));
+  const rapidas = ofrecidas.filter((s) => !tiene.has(s.toLowerCase())).slice(0, 5);
   const listaId = `etiquetas-sugeridas-${ordenId}`;
 
   function agregar(e: React.FormEvent) {
@@ -49,7 +54,7 @@ export function EtiquetasPedido({
         {etiquetas.map((e) => (
           <span key={e} className="inline-flex items-center gap-1 rounded-full border border-primario/30 bg-primario-suave px-2 py-0.5 text-xs font-medium">
             {e}
-            {activa && (
+            {activa && !fija(e) && (
               <button
                 type="button"
                 disabled={pendiente}
@@ -85,7 +90,7 @@ export function EtiquetasPedido({
               className={`${fieldClassSm} w-44`}
             />
             <datalist id={listaId}>
-              {sugeridas.map((s) => (
+              {ofrecidas.map((s) => (
                 <option key={s} value={s} />
               ))}
             </datalist>

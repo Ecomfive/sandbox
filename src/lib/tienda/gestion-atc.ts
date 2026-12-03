@@ -145,6 +145,26 @@ export function dejarSolo(actuales: string[], quedan: string[]): { agregar: stri
   };
 }
 
+/** Finanzas: quien edita Ventas por tienda o la Reportería de pedidos. */
+export const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
+
+/**
+ * Las que quien no es de Finanzas no cambia a mano (3 dic 2026, pedido de Jhokser: «acreditado» solo lo pone Finanzas): «acreditado» ni se pone ni se
+ * quita, y «no acreditado» no se quita de un pedido que Shopify ya da por pagado, porque sin ella el pago cuenta como acreditado.
+ */
+export function etiquetasFijas(finanzas: boolean, estadoPago: string | null): string[] {
+  if (finanzas) return [];
+  return [ETIQUETA_ACREDITADO, ...(/^paid$/i.test(estadoPago ?? "") ? [ETIQUETA_NO_ACREDITADO] : [])];
+}
+
+/** El motivo por el que un cambio a mano no se puede hacer, o null si se puede. */
+export function cambioDeDineroBloqueado(agregar: string[], quitar: string[], finanzas: boolean, estadoPago: string | null): string | null {
+  const fijas = new Set(etiquetasFijas(finanzas, estadoPago).map(clave));
+  if ([...agregar, ...quitar].some((e) => clave(e) === clave(ETIQUETA_ACREDITADO) && fijas.has(clave(e)))) return "«acreditado» solo lo pone o lo quita Finanzas.";
+  if (quitar.some((e) => fijas.has(clave(e)))) return "Este pedido ya está pagado en Shopify: «no acreditado» solo lo quita Finanzas.";
+  return null;
+}
+
 /** Las de la gestión de un país y una tienda: siempre se ofrecen primero al agregar etiquetas a mano. */
 export function etiquetasDeGestion(codigoPais: string, tienda: string): string[] {
   return [ETIQUETA_CONFIRMADO, ...(ZONAS_ATC[codigoPais] ?? ZONAS_ATC.PA).map((z) => z.etiqueta), etiquetaAnulado(tienda)];

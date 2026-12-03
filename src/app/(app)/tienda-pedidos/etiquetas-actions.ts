@@ -8,6 +8,7 @@ import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cambiarEtiquetasEnShopify } from "@/lib/tienda/escribir-shopify";
+import { MODULOS_FINANZAS, cambioDeDineroBloqueado, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { escrituraDeOrden } from "@/lib/tienda/orden-detalle";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
@@ -27,7 +28,7 @@ export type ResultadoEtiquetas = { ok: true; etiquetas: string[]; aviso?: string
 async function pedidoVisible(usuario: UsuarioActual, ordenId: string) {
   if (!UUID.test(String(ordenId ?? ""))) return { error: "Pedido no válido." } as const;
   const supabase = createServiceClient();
-  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
+  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, estado_pago, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
   const unidad = (o ? (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) : null) as { nombre: string; pais_id: string; clase: string } | null;
   if (!o || !unidad || unidad.clase !== "tienda") return { error: "No se encontró el pedido." } as const;
   // Cada persona solo en sus tiendas (17 nov 2026): un pedido de otra tienda es como si no existiera.
@@ -41,7 +42,9 @@ async function pedidoVisible(usuario: UsuarioActual, ordenId: string) {
   return { supabase, o, unidad, tienda } as const;
 }
 
-export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; activa: boolean; motivo: string | null } | { error: string };
+const edita = (u: UsuarioActual, modulos: string[]) => modulos.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
+
+export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; fijas: string[]; activa: boolean; motivo: string | null } | { error: string };
 
 /** Las etiquetas de un pedido para editarlas desde la lista de Pedidos o de Confirmación (3 dic 2026), con lo que se sugiere agregar. */
 export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasParaEditar> {
@@ -56,8 +59,9 @@ export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasPar
   const actuales = (p.o.etiquetas as string | null) ?? null;
   const tienda = p.tienda ? { id: p.tienda.id as string, nombre: p.tienda.nombre as string, estado: p.tienda.estado as string } : null;
   const esc = await escrituraDeOrden(p.supabase, tienda, (p.o.unidad_id as string | null) ?? null, p.unidad.pais_id, (p.o.numero as string | null) ?? null, actuales);
-  const escribe = MODULOS.some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
-  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos." };
+  const escribe = edita(usuario, MODULOS);
+  const fijas = etiquetasFijas(edita(usuario, MODULOS_FINANZAS), (p.o.estado_pago as string | null) ?? null);
+  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos." };
 }
 
 export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unknown[], quitarCrudo: unknown[]): Promise<ResultadoEtiquetas> {
@@ -82,6 +86,8 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
 
   const plan = planCambio(etiquetasDe(o.etiquetas as string | null), agregar as string[], quitar);
   if (!plan.agregar.length && !plan.quitar.length) return { ok: true, etiquetas: plan.final };
+  const bloqueo = cambioDeDineroBloqueado(plan.agregar, plan.quitar, edita(usuario, MODULOS_FINANZAS), (o.estado_pago as string | null) ?? null);
+  if (bloqueo) return { error: bloqueo };
 
   let r: { etiquetas: string[]; error: string | null };
   try {

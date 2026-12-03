@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
+import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, cambioDeDineroBloqueado, etiquetasFijas, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
 
 const PA = { codigoPais: "PA" };
 
@@ -84,6 +84,18 @@ test("cada tienda escribe el cancelado como ya lo usa, y las de gestión se ofre
   assert.ok(!("error" in p) && p.agregar.includes("ANULADO VERIFICADO"));
   for (const e of ["ANULADO/VERIFICADO", "ANULADO VERIFICADO"]) assert.equal(anuladoPorEtiqueta(["CIUDAD", e]), true, e);
   assert.equal(confirmadoAtc(["CONFIRMADO", "CIUDAD"]), true);
+});
+
+test("«acreditado» solo lo cambia Finanzas; «no acreditado» no se quita de lo ya pagado", () => {
+  assert.match(String(cambioDeDineroBloqueado(["Acreditado"], [], false, null)), /Finanzas/);
+  assert.match(String(cambioDeDineroBloqueado([], ["acreditado"], false, "paid")), /Finanzas/);
+  assert.match(String(cambioDeDineroBloqueado([], ["no acreditado"], false, "paid")), /Finanzas/);
+  // Sin pago en Shopify, la asesora sí puede poner y quitar «no acreditado» (es su reporte de pago), y todo lo demás.
+  assert.equal(cambioDeDineroBloqueado(["CIUDAD"], ["no acreditado"], false, "pending"), null);
+  assert.equal(cambioDeDineroBloqueado(["no acreditado"], [], false, "paid"), null);
+  assert.equal(cambioDeDineroBloqueado(["acreditado"], ["no acreditado"], true, "paid"), null);
+  assert.deepEqual(etiquetasFijas(false, "PAID"), ["acreditado", "no acreditado"]);
+  assert.deepEqual(etiquetasFijas(true, "paid"), []);
 });
 
 import { cumplimientoMetas, leerGuia, lineaPaso, mensajeGuiaWhatsapp, plantillaGuia, ENTREGA_MANUAL, entregaManual, entregaReciente } from "./gestion-atc";
