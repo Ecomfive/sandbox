@@ -1,6 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { accesoCrm, supervisaArea, pierdeLoBorrado, type AccesoCrm, type AreaCrm } from "@/lib/crm/areas";
@@ -27,6 +28,7 @@ import type { FilaCaso, FilaDropshipper } from "../def-crm";
 import { areasDe, cargarBandeja, cargarConversacion, conversacionPermitida, usuarioBandeja, type DatosBandeja, type MensajeVista, type ResumenDropshipper, type VistaPreviaMensaje } from "./datos-bandeja";
 import { accionBandejaBloqueada, soloSuyosYLibres } from "@/lib/crm/permisos-bandeja";
 import { avisarPaseDeArea } from "@/lib/crm/aviso-pase-area";
+import { crearTareasDeChat } from "@/lib/crm/tareas-ia-servidor";
 
 /** WhatsApp acepta hasta 4096 caracteres por mensaje de texto. */
 const MAX_TEXTO = 4096;
@@ -286,6 +288,15 @@ export async function cambiarEstadoConversacion(id: string, estado: "abierta" | 
   const { error } = await supabase.from("whatsapp_conversaciones").update({ estado, ...(estado === "resuelta" ? { no_leidos: 0 } : {}) }).eq("id", id);
   if (error) return { error: "No se pudo cambiar." };
   await registrarAuditoria({ accion: estado === "resuelta" ? "resolver_chat_whatsapp" : "reabrir_chat_whatsapp", entidad: "whatsapp_conversaciones", entidadId: id });
+  // Al cerrar un chat, la IA revisa si quedó algo prometido o pedido sin entregar y lo anota como tarea (3 dic 2026), sin hacer esperar a la persona.
+  if (estado === "resuelta")
+    after(async () => {
+      const { data: c } = await supabase.from("whatsapp_conversaciones").select("id, dropshipper_id, asignada_a, area").eq("id", id).maybeSingle();
+      if (!c || c.area === "direccion") return;
+      // Se marca como leído (sin la migración 0999 la columna no existe: no pasa nada).
+      await supabase.from("whatsapp_conversaciones").update({ tareas_ia_en: new Date().toISOString() }).eq("id", id);
+      if ((await crearTareasDeChat(supabase, c)) > 0) await avisarBandeja();
+    });
   return { ok: true };
 }
 
