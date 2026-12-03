@@ -108,14 +108,22 @@ export async function consultarTodoEffi<T = Record<string, unknown>>(
   params: Record<string, string | number> = {},
   porPagina = 100,
 ): Promise<{ ok: true; data: T[] } | { ok: false; error: string; status: number }> {
-  const todo: T[] = [];
-  for (let pagina = 1; ; pagina++) {
-    const r = await consultarEffi<T>(recurso, { ...params, pagina, por_pagina: porPagina });
-    if (!r.ok) return r;
-    todo.push(...r.data);
-    const total = r.paginacion?.total_paginas ?? 1;
-    if (pagina >= total || r.data.length === 0) return { ok: true, data: todo };
+  // La primera página dice cuántas hay; las demás se piden de a 8 a la vez (2 dic 2026: las remisiones ahora vienen de 100 en 100 con sus líneas
+  // dentro, y una tras otra no entraban en el minuto de la lectura diaria). Effi deja 600 por minuto por llave.
+  const primera = await consultarEffi<T>(recurso, { ...params, pagina: 1, por_pagina: porPagina });
+  if (!primera.ok) return primera;
+  const todo: T[] = [...primera.data];
+  const total = primera.paginacion?.total_paginas ?? 1;
+  if (!primera.data.length) return { ok: true, data: todo };
+  for (let desde = 2; desde <= total; desde += 8) {
+    const paginas = Array.from({ length: Math.min(8, total - desde + 1) }, (_, i) => desde + i);
+    const tanda = await Promise.all(paginas.map((pagina) => consultarEffi<T>(recurso, { ...params, pagina, por_pagina: porPagina })));
+    for (const r of tanda) {
+      if (!r.ok) return r;
+      todo.push(...r.data);
+    }
   }
+  return { ok: true, data: todo };
 }
 
 export type ResumenConexionEffi = {
@@ -139,16 +147,25 @@ export async function probarConexionEffi(): Promise<{ ok: true; resumen: Resumen
   const [articulos, bodegas, ventas, ...listas] = await Promise.all([
     consultarEffi<Record<string, unknown>>("articulo", { pagina: 1, por_pagina: 1 }),
     consultarEffi<Record<string, unknown>>("bodega", { pagina: 1, por_pagina: 100 }),
-    consultarEffi<Record<string, unknown>>("detalle_remision_v", { desde: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10), pagina: 1, por_pagina: 1 }),
-    consultarEffi<Record<string, unknown>>("detalle_remision_v", { desde: hace30, pagina: 1, por_pagina: 1 }),
-    consultarEffi<Record<string, unknown>>("detalle_devolucion_v", { desde: hace30, pagina: 1, por_pagina: 1 }),
+    // Desde el 2 dic 2026 las líneas vienen dentro de cada remisión y devolución (`lista_detalles`): Effi quitó los servicios «detalle_…».
+    consultarEffi<Record<string, unknown>>("remision_v", { desde: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10), pagina: 1, por_pagina: 1 }),
+    consultarEffi<Record<string, unknown>>("remision_v", { desde: hace30, pagina: 1, por_pagina: 1 }),
     consultarEffi<Record<string, unknown>>("devolucion_v", { desde: hace30, pagina: 1, por_pagina: 1 }),
   ]);
-  const NOMBRES = ["detalle_remision_v", "detalle_devolucion_v", "devolucion_v"];
-  // Solo los campos de identificación y fecha, con su valor (números de documento), para ver cómo se enlazan.
+  const NOMBRES = ["remision_v", "devolucion_v"];
+  // Solo los campos de identificación y fecha, con su valor (números de documento), para ver cómo se enlazan, y cuántas líneas trae.
   const campos = listas.map((l, i) => ({
     lista: NOMBRES[i],
-    campos: !l.ok ? [`error: ${l.error}`] : !l.data[0] ? ["sin filas"] : Object.entries(l.data[0]).filter(([k]) => /^(id|id_[a-z_]*v|id_remision[a-z_]*|id_devolucion[a-z_]*|prefijo[a-z_]*|sucursal[a-z_]*|fecha_trans|vigente|nombre_bodega|articulo|cantidad|transaccion[a-z_]*)$/.test(k)).map(([k, v]) => `${k}=${String(v ?? "null").slice(0, 20)}`),
+    campos: !l.ok
+      ? [`error: ${l.error}`]
+      : !l.data[0]
+        ? ["sin filas"]
+        : [
+            ...Object.entries(l.data[0])
+              .filter(([k]) => /^(id|id_[a-z_]*v|id_remision[a-z_]*|id_devolucion[a-z_]*|prefijo[a-z_]*|sucursal[a-z_]*|fecha_trans|vigente|nombre_bodega)$/.test(k))
+              .map(([k, v]) => `${k}=${String(v ?? "null").slice(0, 20)}`),
+            `líneas en lista_detalles=${Array.isArray(l.data[0].lista_detalles) ? l.data[0].lista_detalles.length : typeof l.data[0].lista_detalles}`,
+          ],
   }));
   if (!articulos.ok) return { ok: false, error: articulos.error };
   const a = articulos.data[0];

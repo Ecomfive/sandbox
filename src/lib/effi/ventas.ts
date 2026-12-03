@@ -1,6 +1,6 @@
 /**
  * Las ventas de Effi por artículo y día (7 nov 2026, pedido de Hernán; migración 0244). Según la documentación de su API (Integraciones › Documentación API), una venta de un
- * dropshipper queda como **remisión de venta** y su devolución como **devolución de venta**; `detalle_remision_v` y `detalle_devolucion_v` traen una fila por artículo. Solo cuenta
+ * dropshipper queda como **remisión de venta** y su devolución como **devolución de venta**; desde el 2 dic 2026 cada una trae sus líneas por artículo en `lista_detalles` (antes venían aparte, en `detalle_remision_v` y `detalle_devolucion_v`). Solo cuenta
  * la bodega Principal: las bodegas con nombre de tienda son de cada dropshipper. Sin base ni red, con prueba.
  */
 
@@ -92,6 +92,49 @@ export function ventasPorDia(remisiones: readonly FilaDetalleEffi[], devolucione
     sumar(productoId, dia, cantidad, "devueltas");
   }
   return [...porClave.values()].sort((a, b) => (a.dia === b.dia ? a.productoId.localeCompare(b.productoId) : a.dia.localeCompare(b.dia)));
+}
+
+/** Una transacción de Effi (`remision_v` o `devolucion_v`) con sus líneas dentro. */
+export interface TransaccionEffi {
+  id?: unknown;
+  /** En una devolución: la remisión a la que se abona. */
+  id_remision_v?: unknown;
+  fecha_trans?: unknown;
+  vigente?: unknown;
+  nombre_bodega?: unknown;
+  /** Las líneas, `{ articulo, cantidad, … }`: arreglo o texto JSON. */
+  lista_detalles?: unknown;
+}
+
+const lista = (v: unknown): unknown[] => {
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string" && v.trim().startsWith("[")) {
+    try {
+      const j = JSON.parse(v);
+      return Array.isArray(j) ? j : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+/**
+ * Las filas por artículo de las remisiones o devoluciones de venta (2 dic 2026): Effi quitó `detalle_remision_v` y `detalle_devolucion_v` y ahora cada
+ * transacción trae sus líneas en `lista_detalles`. Cada línea lleva lo de su cabecera (fecha, vigencia, bodega y la remisión), igual que las filas de antes.
+ */
+export function filasDeTransacciones(transacciones: readonly TransaccionEffi[], tipo: "remision" | "devolucion"): FilaDetalleEffi[] {
+  const filas: FilaDetalleEffi[] = [];
+  for (const t of transacciones) {
+    if (!t || typeof t !== "object") continue;
+    const cabecera = { fecha_trans: t.fecha_trans, vigente: t.vigente, nombre_bodega: t.nombre_bodega };
+    const remision = tipo === "remision" ? t.id : t.id_remision_v;
+    for (const d of lista(t.lista_detalles) as { articulo?: unknown; cantidad?: unknown }[]) {
+      if (!d || typeof d !== "object") continue;
+      filas.push({ ...cabecera, articulo: d.articulo, cantidad: d.cantidad, id_remision_v: remision, ...(tipo === "devolucion" ? { id_devolucion_v: t.id } : {}) });
+    }
+  }
+  return filas;
 }
 
 /** El día de hoy y el de hace `dias`, en Costa Rica (la zona de la cuenta de Effi). */

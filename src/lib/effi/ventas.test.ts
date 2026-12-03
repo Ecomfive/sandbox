@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ventanaVentas, ventasPorDia } from "./ventas";
+import { filasDeTransacciones, ventanaVentas, ventasPorDia } from "./ventas";
 
 const fila = (articulo: string, cantidad: string, fecha: string, extra: Record<string, unknown> = {}) => ({ id_remision_v: "100", articulo, cantidad, fecha_trans: fecha, vigente: "1", nombre_bodega: "Principal", ...extra });
 
@@ -51,4 +51,25 @@ test("la remisión de una devolución sale de su cabecera (el detalle de Effi no
     [{ id: "5330", id_remision_v: "14414" }],
   );
   assert.deepEqual(r, [{ productoId: "42", dia: "2026-10-20", salidas: 3, devueltas: 2 }]);
+});
+
+test("la forma de Effi desde el 2 dic 2026: remision_v y devolucion_v con sus líneas en lista_detalles", () => {
+  const remisiones = [
+    { id: "900", fecha_trans: "2026-11-20 15:00:00", vigente: "1", nombre_bodega: "Principal", lista_detalles: [{ articulo: "34", cantidad: "2.000" }, { articulo: "42", cantidad: "1.000" }] },
+    { id: "901", fecha_trans: "2026-11-21 10:00:00", vigente: "1", nombre_bodega: "Conecta Shop", lista_detalles: [{ articulo: "34", cantidad: "5.000" }] },
+    { id: "902", fecha_trans: "2026-11-21 11:00:00", vigente: "0", nombre_bodega: "Principal", lista_detalles: [{ articulo: "34", cantidad: "9.000" }] },
+    { id: "903", fecha_trans: "2026-11-22 09:00:00", vigente: "1", nombre_bodega: "Principal", lista_detalles: JSON.stringify([{ articulo: "42", cantidad: "3.000" }]) },
+  ];
+  // La devolución 77 se abona a la 900 (en su cabecera) y cuenta el día de esa remisión.
+  const devoluciones = [{ id: "77", id_remision_v: "900", fecha_trans: "2026-11-28 08:00:00", vigente: "1", nombre_bodega: "Principal", lista_detalles: [{ articulo: "34", cantidad: "1.000" }] }];
+  const filasR = filasDeTransacciones(remisiones, "remision");
+  assert.equal(filasR.length, 5);
+  assert.deepEqual(filasR[0], { fecha_trans: "2026-11-20 15:00:00", vigente: "1", nombre_bodega: "Principal", articulo: "34", cantidad: "2.000", id_remision_v: "900" });
+  const v = ventasPorDia(filasR, filasDeTransacciones(devoluciones, "devolucion"));
+  assert.deepEqual(v, [
+    { productoId: "34", dia: "2026-11-20", salidas: 2, devueltas: 1 },
+    { productoId: "42", dia: "2026-11-20", salidas: 1, devueltas: 0 },
+    { productoId: "42", dia: "2026-11-22", salidas: 3, devueltas: 0 },
+  ]);
+  assert.deepEqual(filasDeTransacciones([{ id: "1", lista_detalles: null }], "remision"), []);
 });

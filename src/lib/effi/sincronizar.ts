@@ -4,7 +4,7 @@ import { prepararContexto, sugerirSku, type Sugerencia } from "@/lib/publicacion
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { consultarTodoEffi } from "./api";
 import { articulosDeLectura, type ArticuloEffi } from "./articulos";
-import { DIAS_VENTAS_EFFI, INICIO_VENTAS_EFFI, ventanaVentas, ventasPorDia, type CabeceraDevolucionEffi, type FilaDetalleEffi } from "./ventas";
+import { DIAS_VENTAS_EFFI, filasDeTransacciones, INICIO_VENTAS_EFFI, ventanaVentas, ventasPorDia, type TransaccionEffi } from "./ventas";
 import { cambiosPrecioNuestros } from "@/lib/competencia/effi-precios";
 
 /** Effi es de la cuenta de Costa Rica. */
@@ -131,16 +131,12 @@ export async function sincronizarVentasEffi(supabase: SupabaseClient, paisId: st
   const desde = !ultimoDia ? INICIO_VENTAS_EFFI : ultimoDia < ventana.desde ? ultimoDia : ventana.desde;
   const hasta = ventana.hasta;
   const filtros = { desde, hasta: `${hasta} 23:59:59`, vigente: 1 };
-  const [remisiones, devoluciones, cabeceras] = await Promise.all([
-    consultarTodoEffi<FilaDetalleEffi>("detalle_remision_v", filtros, 1000),
-    consultarTodoEffi<FilaDetalleEffi>("detalle_devolucion_v", filtros, 1000),
-    // La cabecera de cada devolución dice a qué remisión se abona (el detalle no lo trae).
-    consultarTodoEffi<CabeceraDevolucionEffi>("devolucion_v", filtros, 1000),
-  ]);
+  // Desde el 2 dic 2026 Effi ya no tiene `detalle_remision_v` ni `detalle_devolucion_v`: cada remisión y cada devolución trae sus líneas en
+  // `lista_detalles` (y la devolución, su remisión en la cabecera). De a 100, el máximo.
+  const [remisiones, devoluciones] = await Promise.all([consultarTodoEffi<TransaccionEffi>("remision_v", filtros, 100), consultarTodoEffi<TransaccionEffi>("devolucion_v", filtros, 100)]);
   if (!remisiones.ok) throw new Error(`Remisiones de venta: ${remisiones.error}`);
   if (!devoluciones.ok) throw new Error(`Devoluciones de venta: ${devoluciones.error}`);
-  if (!cabeceras.ok) throw new Error(`Devoluciones de venta (cabeceras): ${cabeceras.error}`);
-  const ventas = ventasPorDia(remisiones.data, devoluciones.data, cabeceras.data);
+  const ventas = ventasPorDia(filasDeTransacciones(remisiones.data, "remision"), filasDeTransacciones(devoluciones.data, "devolucion"));
   revisar(await supabase.from("plataforma_ventas_diarias").delete().eq("pais_id", paisId).eq("plataforma", "effi").gte("dia", desde), "Borrar la ventana de ventas de Effi");
   const filas = ventas.map((v) => ({ pais_id: paisId, plataforma: "effi", producto_id: v.productoId, dia: v.dia, salidas: v.salidas, devueltas: v.devueltas }));
   for (let i = 0; i < filas.length; i += 500) revisar(await supabase.from("plataforma_ventas_diarias").insert(filas.slice(i, i + 500)), "Guardar las ventas de Effi");
