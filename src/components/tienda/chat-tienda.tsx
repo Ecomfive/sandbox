@@ -13,7 +13,7 @@ import {
   enviarPlantillaChat,
   enviarTextoChat,
   leerChatTienda,
-  marcarChatLeidoTienda,
+  marcarChatTienda,
   notaChat,
   pausarBotChat,
   pausarFlujosChat,
@@ -335,12 +335,12 @@ export function ChatTienda({
     setNota(false);
     void leer();
   }
-  async function marcarLeido() {
+  async function marcar(leido: boolean) {
     setOcupado(true);
-    const r = await marcarChatLeidoTienda(destino).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda(destino, leido, nombreCliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setOcupado(false);
     if (r.error) return mostrarToast(r.error, "destructive");
-    mostrarToast("Marcado como leído: sale de «sin responder» hasta que el cliente vuelva a escribir.");
+    mostrarToast(leido ? "Marcado como leído: sale de «sin responder» hasta que el cliente vuelva a escribir." : "Marcado como no leído: queda en «sin responder».");
     void leer();
   }
   async function cambiarBot(pausar: boolean) {
@@ -385,15 +385,15 @@ export function ChatTienda({
             alCambiarIA={(p) => void cambiarBot(p)}
             alCambiarFlujos={(p) => void cambiarFlujos(p)}
           />
-          {chat.porResponder && puedeEscribir && chat.conversacionId !== null && (
+          {puedeEscribir && chat.conversacionId !== null && (
             <button
               type="button"
               disabled={ocupado}
-              onClick={() => void marcarLeido()}
-              title="No necesita respuesta: sale de «sin responder» hasta que el cliente vuelva a escribir"
+              onClick={() => void marcar(!!chat.porResponder)}
+              title={chat.porResponder ? "No necesita respuesta: sale de «sin responder» hasta que el cliente vuelva a escribir" : "Déjalo en «sin responder» para volver a él"}
               className={`inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-md border border-border-control bg-card px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`}
             >
-              Marcar como leído
+              {chat.porResponder ? "Marcar como leído" : "Marcar como no leído"}
             </button>
           )}
         </div>

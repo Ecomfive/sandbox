@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
-import { ordenarPorEspera, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, ordenarPorEspera, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -11,8 +11,8 @@ const A_LA_VEZ = 5;
 /** Se pide mucho más de lo que iComfly suele entregar, para no dejar chats por fuera; si no acepta el número, se pide el de siempre. */
 const LIMITE = 500;
 const LIMITE_SEGURO = 50;
-/** Cuántos chats ya abiertos (sin la cuenta de iComfly) se leen por vez para contar sus mensajes sin responder. */
-const MAX_A_CONTAR = 15;
+/** Cuántos chats se leen por vez para contar sus mensajes sin responder o saber su teléfono. */
+const MAX_A_LEER = 30;
 
 async function pedir(supabase: SupabaseClient, tiendaId: string, herramienta: string) {
   const r = await herramientaIcomfly(supabase, tiendaId, herramienta, { limite: LIMITE });
@@ -38,8 +38,49 @@ const ultimoDelChat = conTtl(
   { esValido: (r) => !("error" in r) },
 );
 
-/** La cuenta de un chat no cambia mientras no llegue otro mensaje (la llave lleva la hora del último). */
+/** La cuenta de un chat no cambia mientras no llegue otro mensaje (la llave lleva la hora del último), y su teléfono no cambia. */
 const CONTADOS = new Map<string, number>();
+const COLAS = new Map<string, string>();
+
+/**
+ * Completa lo que la lista de iComfly no trae: cuántos mensajes quedaron sin responder (si ya lo abrieron) y los 4 dígitos del teléfono (para cruzarlo con
+ * su pedido). Se lee cada chat una sola vez, de a pocos; los dígitos se guardan en la base.
+ */
+async function completar(supabase: SupabaseClient, chats: ChatPorAtender[]) {
+  if (!chats.length) return;
+  // Sin la migración 0386 no hay columna: se recuerdan solo en memoria.
+  const guardadas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, cola").in("tienda_id", [...new Set(chats.map((c) => c.tiendaId))]).not("cola", "is", null).limit(1000);
+  for (const g of (guardadas.data ?? []) as { tienda_id: string; conversacion_id: number; cola: string }[]) COLAS.set(`${g.tienda_id}:${Number(g.conversacion_id)}`, g.cola);
+  const nuevas: { tienda_id: string; conversacion_id: number; cola: string }[] = [];
+  const porLeer: { c: ChatPorAtender; llave: string; mensajes: string }[] = [];
+  for (const c of chats) {
+    const llave = `${c.tiendaId}:${c.conversacion}`;
+    const mensajes = `${llave}:${c.desde ?? c.ultimo}`;
+    c.cola ??= COLAS.get(llave) ?? null;
+    if (c.cuenta === 0) c.cuenta = CONTADOS.get(mensajes) ?? 0;
+    if ((c.cuenta === 0 || !c.cola) && porLeer.length < MAX_A_LEER) porLeer.push({ c, llave, mensajes });
+  }
+  for (let i = 0; i < porLeer.length; i += A_LA_VEZ) {
+    await Promise.all(
+      porLeer.slice(i, i + A_LA_VEZ).map(async ({ c, llave, mensajes }) => {
+        const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 15 });
+        if ("error" in v) return;
+        const n = Math.max(1, sinContestar(v.datos));
+        if (CONTADOS.size > 2000) CONTADOS.clear();
+        CONTADOS.set(mensajes, n);
+        if (c.cuenta === 0) c.cuenta = n;
+        const cola = colaDeConversacion(v.datos);
+        if (cola && !c.cola) {
+          c.cola = cola;
+          COLAS.set(llave, cola);
+          nuevas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, cola });
+        }
+      }),
+    );
+  }
+  if (nuevas.length) await supabase.from("tienda_chat_conversaciones").upsert(nuevas, { onConflict: "tienda_id,conversacion_id" });
+  for (const c of chats) c.cuenta = Math.max(1, c.cuenta);
+}
 
 export interface PorAtender {
   sinResponder: ChatPorAtender[];
@@ -63,8 +104,18 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     // Los que alguien marcó como leídos (sin la migración 0385, ninguno).
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
   ]);
+  // Los marcados como no leídos (sin la migración 0386, ninguno).
+  const marcados = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_por, no_leido_nombre, telefono").in("tienda_id", ids).not("no_leido_en", "is", null).limit(500);
+  const marcas: MarcaNoLeido[] = ((marcados.data ?? []) as { tienda_id: string; conversacion_id: number; no_leido_por: string | null; no_leido_nombre: string | null; telefono: string | null }[]).map((m) => ({
+    tiendaId: m.tienda_id,
+    tienda: tiendas.find((t) => t.id === m.tienda_id)?.nombre ?? "",
+    conversacion: Number(m.conversacion_id),
+    por: m.no_leido_por ?? "Alguien",
+    nombre: m.no_leido_nombre,
+    telefono: m.telefono,
+  }));
+  const deTodas = new Map<string, ChatReciente>();
   const atendido = new Map(((atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string }[]).map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_en]));
-  let porContar = MAX_A_CONTAR;
   if (guardados.error) salida.avisos.push("No se pudo leer cuáles chats tienen el bot desactivado.");
   const apagados = (guardados.data ?? []) as Apagado[];
   const sinConectar = tiendas.filter((t) => !conexiones?.get(t.id)?.conectado);
@@ -76,7 +127,8 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
       .map(async (t) => {
         const { sinResponder: r, recientes: rec } = await delConector(t.id, supabase);
         const pendientes = "error" in r ? null : sinResponderDe(r.datos);
-        const recientes = "error" in rec ? new Map<number, never>() : recientesDe(rec.datos, ahora);
+        const recientes = "error" in rec ? new Map<number, ChatReciente>() : recientesDe(rec.datos, ahora);
+        for (const c of recientes.values()) deTodas.set(`${t.id}:${c.conversacion}`, c);
         if (!pendientes) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats sin responder.`);
         else if (pendientes.total > pendientes.entregados) salida.avisos.push(`${t.nombre}: iComfly dice que hay ${pendientes.total} sin responder y solo entrega ${pendientes.entregados}.`);
         if ("error" in rec) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats recientes.`);
@@ -143,24 +195,9 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
       }),
   );
   salida.botApagado = ordenarPorEspera(salida.botApagado);
-  salida.sinResponder = unirEnEspera(salida.sinResponder, salida.botApagado).filter((c) => !yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora));
-  // Cuántos mensajes tiene cada uno sin responder: los sin abrir que cuenta iComfly; si ya lo abrieron, se cuentan en el chat.
-  await Promise.all(
-    salida.sinResponder.map(async (c) => {
-      if (c.cuenta > 0) return;
-      const llave = `${c.tiendaId}:${c.conversacion}:${c.desde ?? c.ultimo}`;
-      let n = CONTADOS.get(llave);
-      if (n === undefined && porContar > 0) {
-        porContar--;
-        const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 15 });
-        if (!("error" in v)) {
-          n = sinContestar(v.datos);
-          if (CONTADOS.size > 2000) CONTADOS.clear();
-          CONTADOS.set(llave, n);
-        }
-      }
-      c.cuenta = Math.max(1, n ?? 1);
-    }),
-  );
+  const enEsperaYa = unirEnEspera(salida.sinResponder, salida.botApagado).filter((c) => !yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora));
+  salida.sinResponder = ordenarPorEspera(conNoLeidos(enEsperaYa, marcas, deTodas));
+  // Cuántos mensajes tiene cada uno sin responder y de quién es.
+  await completar(supabase, salida.sinResponder);
   return salida;
 }

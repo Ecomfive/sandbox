@@ -5,8 +5,10 @@ import { ChatTienda } from "@/components/tienda/chat-tienda";
 import { Badge } from "@/components/ui/badge";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { textoEspera, urgenciaDeEspera, type ChatPorAtender } from "@/lib/tienda/por-atender";
+import { marcarChatTienda } from "./chat-actions";
 import { pedidosDeChat } from "./confirmacion/por-atender/actions";
 import { FichaPedido } from "./ficha-pedido";
 
@@ -18,10 +20,28 @@ const boton = `min-h-9 cursor-pointer rounded-md border border-border-control bg
 
 const llaveDe = (c: ChatPorAtender) => `${c.tiendaId}:${c.conversacion}`;
 
-function Fila({ c, conTienda, abrir, buscando }: { c: ChatPorAtender; conTienda: boolean; abrir: () => void; buscando: boolean }) {
+function Fila({
+  c,
+  conTienda,
+  abrir,
+  buscando,
+  leido,
+  marcando,
+  marcar,
+}: {
+  c: ChatPorAtender;
+  conTienda: boolean;
+  abrir: () => void;
+  buscando: boolean;
+  /** Se acaba de marcar como leído: queda a la vista para poder deshacerlo. */
+  leido: boolean;
+  marcando: boolean;
+  /** null = esta persona no puede marcar. */
+  marcar: ((leido: boolean) => void) | null;
+}) {
   const urgencia = urgenciaDeEspera(c.minutos);
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap">
+    <li className={`flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap ${leido ? "bg-muted/40" : ""}`}>
       <div className="flex w-28 shrink-0 items-center gap-2 pt-0.5">
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[urgencia]}`} />
         {c.minutos !== null ? (
@@ -36,7 +56,9 @@ function Fila({ c, conTienda, abrir, buscando }: { c: ChatPorAtender; conTienda:
       <div className="min-w-0 flex-1 basis-52">
         <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">{c.nombre || "Sin nombre"}</span>
-          {c.cuenta > 0 && (
+          {leido ? (
+            <Badge tone="neutral">Marcado como leído</Badge>
+          ) : c.cuenta > 0 && (
             <span className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-bold text-white tabular-nums">
               {c.cuenta > 99 ? "99+" : c.cuenta}
               <span className="sr-only"> {c.cuenta === 1 ? "mensaje sin responder" : "mensajes sin responder"}</span>
@@ -44,6 +66,7 @@ function Fila({ c, conTienda, abrir, buscando }: { c: ChatPorAtender; conTienda:
           )}
           {conTienda && <Badge tone="neutral">{c.tienda}</Badge>}
           {c.botApagado && <Badge tone="warning">Bot desactivado</Badge>}
+          {c.noLeidoPor && !leido && <Badge tone="warning">No leído · {c.noLeidoPor}</Badge>}
           {c.noLlego && <Badge tone="destructive">La respuesta no llegó</Badge>}
         </p>
         {c.ultimo && <p className="m-0 mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground">{c.ultimo}</p>}
@@ -68,10 +91,18 @@ function Fila({ c, conTienda, abrir, buscando }: { c: ChatPorAtender; conTienda:
         </p>
         {c.noLlego && <p className="m-0 mt-0.5 break-words text-xs text-destructive">{c.noLlego}</p>}
       </div>
-      <button type="button" onClick={abrir} disabled={buscando} aria-busy={buscando} className={`${boton} shrink-0`}>
-        {buscando ? "Abriendo…" : "Abrir chat"}
-        <span className="sr-only"> de {c.nombre || "este cliente"}</span>
-      </button>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        {marcar && (
+          <button type="button" onClick={() => marcar(!leido)} disabled={marcando} aria-busy={marcando} className={boton}>
+            {marcando ? "Guardando…" : leido ? "Marcar como no leído" : "Marcar como leído"}
+            <span className="sr-only"> el chat de {c.nombre || "este cliente"}</span>
+          </button>
+        )}
+        <button type="button" onClick={abrir} disabled={buscando} aria-busy={buscando} className={boton}>
+          {buscando ? "Abriendo…" : "Abrir chat"}
+          <span className="sr-only"> de {c.nombre || "este cliente"}</span>
+        </button>
+      </div>
     </li>
   );
 }
@@ -101,6 +132,23 @@ export function ChatsEnEspera({
   const [abierto, setAbierto] = useState<ChatPorAtender | null>(null);
   const [buscando, setBuscando] = useState<string | null>(null);
   const [ficha, setFicha] = useState<{ id: string; ids: string[] } | null>(null);
+  const { mostrarToast } = useToast();
+  // Los que se marcaron aquí: siguen a la vista (con «Marcar como no leído») hasta la próxima lectura.
+  const [leidos, setLeidos] = useState<Set<string>>(new Set());
+  const [marcando, setMarcando] = useState<string | null>(null);
+  async function marcar(c: ChatPorAtender, leido: boolean) {
+    const llave = llaveDe(c);
+    setMarcando(llave);
+    const r = await marcarChatTienda({ tienda: c.tiendaId, conversacion: c.conversacion }, leido, c.nombre).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    setMarcando(null);
+    if (r.error) return mostrarToast(r.error, "destructive");
+    setLeidos((x) => {
+      const n = new Set(x);
+      if (leido) n.add(llave);
+      else n.delete(llave);
+      return n;
+    });
+  }
   async function abrirChat(c: ChatPorAtender) {
     if (buscando) return;
     setBuscando(llaveDe(c));
@@ -123,7 +171,16 @@ export function ChatsEnEspera({
       ) : (
         <ul role="list" aria-label={etiqueta} className="m-0 flex list-none flex-col divide-y divide-border rounded-[10px] border border-border bg-card p-0">
           {chats.map((c) => (
-            <Fila key={llaveDe(c)} c={c} conTienda={variasTiendas} abrir={() => void abrirChat(c)} buscando={buscando === llaveDe(c)} />
+            <Fila
+              key={llaveDe(c)}
+              c={c}
+              conTienda={variasTiendas}
+              abrir={() => void abrirChat(c)}
+              buscando={buscando === llaveDe(c)}
+              leido={leidos.has(llaveDe(c))}
+              marcando={marcando === llaveDe(c)}
+              marcar={puedeEscribir ? (leido) => void marcar(c, leido) : null}
+            />
           ))}
         </ul>
       )}

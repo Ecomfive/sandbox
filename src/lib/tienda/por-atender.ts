@@ -25,6 +25,8 @@ export interface ChatPorAtender {
   cola: string | null;
   /** Cuántos mensajes del cliente esperan respuesta (0 si no espera). */
   cuenta: number;
+  /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
+  noLeidoPor?: string | null;
 }
 
 export type EnEspera = Pick<ChatPorAtender, "conversacion" | "nombre" | "ultimo" | "minutos" | "desde" | "noLlego">;
@@ -91,6 +93,57 @@ export function yaAtendido(c: { minutos: number | null; desde: string | null }, 
   // Los minutos vienen redondeados: medio minuto de margen.
   if (c.minutos !== null) return ahora - c.minutos * 60_000 <= marca + 30_000;
   return sinLeer === 0;
+}
+
+/** Lo que se guardó de un chat marcado como no leído. */
+export interface MarcaNoLeido {
+  tiendaId: string;
+  tienda: string;
+  conversacion: number;
+  por: string;
+  nombre: string | null;
+  telefono: string | null;
+}
+
+/**
+ * Los chats marcados como no leídos vuelven a la lista: el que ya estaba solo se señala; el que no (ya contestado o viejo) se agrega con lo que se sepa de
+ * él y cuenta como un mensaje.
+ */
+export function conNoLeidos(chats: ChatPorAtender[], marcas: readonly MarcaNoLeido[], recientes: ReadonlyMap<string, ChatReciente>): ChatPorAtender[] {
+  const llave = (c: { tiendaId: string; conversacion: number }) => `${c.tiendaId}:${c.conversacion}`;
+  const porLlave = new Map(marcas.map((m) => [llave(m), m]));
+  const salida = chats.map((c) => {
+    const m = porLlave.get(llave(c));
+    if (!m) return c;
+    porLlave.delete(llave(c));
+    return { ...c, noLeidoPor: m.por, cuenta: Math.max(1, c.cuenta) };
+  });
+  for (const m of porLlave.values()) {
+    const r = recientes.get(llave(m));
+    salida.push({
+      tiendaId: m.tiendaId,
+      tienda: m.tienda,
+      conversacion: m.conversacion,
+      nombre: r?.nombre || m.nombre || "",
+      ultimo: r?.ultimo ?? "",
+      minutos: null,
+      desde: r?.desde ?? null,
+      noLlego: null,
+      cola: r?.cola ?? colaTelefono(m.telefono),
+      cuenta: Math.max(1, r?.sinLeer ?? 0),
+      botApagado: false,
+      apagadoPor: null,
+      apagadoEn: null,
+      comprobado: true,
+      noLeidoPor: m.por,
+    });
+  }
+  return salida;
+}
+
+/** Los 4 últimos dígitos del teléfono que da el chat (`ver_conversacion_whatsapp`). */
+export function colaDeConversacion(datos: unknown): string | null {
+  return colaTelefono(texto((datos as { contacto?: Obj } | null)?.contacto?.phone_number, 40));
 }
 
 /** Los más antiguos primero (los que no esperan, al final; entre ellos, el apagado más reciente arriba). */

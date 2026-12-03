@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
+import { Ventana } from "@/components/ui/ventana";
 import { WhatsAppLogo } from "@/lib/nav-icons";
+import type { PedidoFila } from "@/lib/tienda/datos";
 import type { ChatPorAtender } from "@/lib/tienda/por-atender";
-import { pendientesWhatsapp } from "./chat-actions";
+import { marcarChatTienda, pendientesWhatsapp } from "./chat-actions";
 import { ChatsEnEspera } from "./chats-en-espera";
 
 // El numerito de WhatsApp y el filtro «WhatsApp sin responder» de Pedidos y de Confirmación (3 dic 2026, pedido de Jhokser): las mismas conversaciones en las
@@ -81,5 +84,81 @@ export function ListaSinResponder({ datos, variasTiendas, alCerrar }: { datos: P
         <ChatsEnEspera chats={datos.chats} etiqueta="Chats sin responder" vacio="No hay chats esperando respuesta." variasTiendas={variasTiendas} puedeEscribir={datos.puedeEscribir} alCerrar={alCerrar} />
       )}
     </section>
+  );
+}
+
+/** La celda de la tabla pide las opciones con este evento: la ventana vive fuera de la tabla. */
+const EVENTO = "marcar-whatsapp-pedido";
+type Elegido = { id: string; numero: string; cliente: string | null; n: number };
+
+/**
+ * El logo de WhatsApp de un pedido en la lista: dice cuántos mensajes están sin responder y, al pulsarlo, deja marcar ese chat como leído o no leído sin
+ * abrir el pedido.
+ */
+export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
+  const texto = n ? `${n} ${n === 1 ? "mensaje sin responder" : "mensajes sin responder"} por WhatsApp` : "Tiene WhatsApp";
+  const logo = (
+    <>
+      <WhatsAppLogo className="h-3.5 w-3.5" />
+      {n > 0 && (
+        <span aria-hidden="true" className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
+          {n > 99 ? "99+" : n}
+        </span>
+      )}
+    </>
+  );
+  if (!pedido.productosLista)
+    return (
+      <span role="img" aria-label={texto} title={texto} className="relative shrink-0">
+        {logo}
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={`${texto}. Marcar como leído o no leído (pedido ${pedido.numero})`}
+      title={`${texto} · marcar como leído o no leído`}
+      onClick={() => window.dispatchEvent(new CustomEvent<Elegido>(EVENTO, { detail: { id: pedido.id, numero: pedido.numero, cliente: pedido.cliente ?? null, n } }))}
+      className={`relative -m-1.5 shrink-0 cursor-pointer rounded p-1.5 hover:bg-muted ${anilloFoco}`}
+    >
+      <span className="relative block">{logo}</span>
+    </button>
+  );
+}
+
+/** Las dos opciones del chat del pedido elegido en la tabla. Una por lista, fuera de la tabla. */
+export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
+  const { mostrarToast } = useToast();
+  const [elegido, setElegido] = useState<Elegido | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => {
+    const abrir = (e: Event) => setElegido((e as CustomEvent<Elegido>).detail);
+    window.addEventListener(EVENTO, abrir);
+    return () => window.removeEventListener(EVENTO, abrir);
+  }, []);
+  if (!elegido) return null;
+  async function marcar(leido: boolean) {
+    if (!elegido) return;
+    setGuardando(true);
+    const r = await marcarChatTienda({ pedido: elegido.id }, leido, elegido.cliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    setGuardando(false);
+    if (r.error) return mostrarToast(r.error, "destructive");
+    mostrarToast(leido ? "Marcado como leído." : "Marcado como no leído.");
+    setElegido(null);
+    alMarcar();
+  }
+  const boton = `min-h-10 cursor-pointer rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-muted disabled:cursor-default disabled:opacity-50 ${anilloFoco}`;
+  return (
+    <Ventana abierto alCerrar={() => setElegido(null)} titulo={`WhatsApp de ${elegido.cliente || `pedido ${elegido.numero}`}`} ancho="sm">
+      <div className="flex flex-col gap-2 p-4" aria-busy={guardando}>
+        <button type="button" disabled={guardando} onClick={() => void marcar(true)} className={boton}>
+          Marcar como leído
+        </button>
+        <button type="button" disabled={guardando} onClick={() => void marcar(false)} className={boton}>
+          Marcar como no leído
+        </button>
+      </div>
+    </Ventana>
   );
 }

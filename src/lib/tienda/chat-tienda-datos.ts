@@ -454,14 +454,15 @@ export async function notaInterna(
   return "error" in r ? r : {};
 }
 
-/** Marca el chat como leído en iComfly (lo pide una persona con «Marcar como leído»). */
+/** Marca el chat como leído o no leído en iComfly (lo pide una persona). */
 export async function marcarLeido(
   supabase: SupabaseClient,
   tiendaId: string,
   conversacionId: number,
+  leido = true,
 ): Promise<void> {
   await herramientaIcomfly(supabase, tiendaId, "marcar_chat_leido", {
     conversation_id: conversacionId,
-    leido: true,
+    leido,
   });
 }
