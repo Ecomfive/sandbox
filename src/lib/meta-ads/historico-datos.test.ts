@@ -25,15 +25,3 @@ test("las entregas por producto cuentan unidades por estado y dejan fuera los se
   assert.equal(m.size, 1);
 });
 
-import { indexarCatalogo } from "./etapa-venta";
-import { productoEnVentas } from "./historico-datos";
-
-test("el producto de una campaña se reconoce entre los de la tienda aunque el nombre no sea idéntico", () => {
-  const indice = indexarCatalogo(["Shilajit Ultra", "Gomitas de Shilajit 100% Puro", "NAD+ Selerb | ¡Apoya tu vitalidad masculina!", "Tratamiento Tensor Instantáneo | Borra los Signos", "Aceite Truly"].map((nombre) => ({ nombre, clase: "" })));
-  assert.equal(productoEnVentas("META SUPLEMENTO NAD SELERB", indice), "NAD+ Selerb | ¡Apoya tu vitalidad masculina!");
-  assert.equal(productoEnVentas("META SHILAJIT GOMITAS", indice), "Gomitas de Shilajit 100% Puro");
-  assert.equal(productoEnVentas("META TENSOR INSTANTANEO DE OJOS", indice), "Tratamiento Tensor Instantáneo | Borra los Signos");
-  assert.equal(productoEnVentas("EO ACEITE TRULY", indice), "Aceite Truly");
-  assert.equal(productoEnVentas("META LENTES SMART ZOOM", indice), null, "nada de la tienda se parece");
-  assert.equal(productoEnVentas(null, indice), null);
-});

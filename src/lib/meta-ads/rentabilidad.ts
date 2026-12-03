@@ -35,6 +35,13 @@ export interface EconomiaProducto {
   /** De cuántos de esos pedidos se sabe el costo. */
   costeados: number;
   fuente: FuenteCosto | null;
+  /** Cuántos pedidos entregados hay, de qué fecha a qué fecha son los usados y si, por haber pocos entregados, se usaron también los que siguen en camino. Un análisis guardado antes no lo trae. */
+  entregados?: number;
+  desde?: string | null;
+  hasta?: string | null;
+  conPendientes?: boolean;
+  /** El precio publicado en la tienda, de un producto que todavía no tiene pedidos. */
+  precioCatalogo?: number | null;
 }
 
 /**
