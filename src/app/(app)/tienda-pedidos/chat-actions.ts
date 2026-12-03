@@ -4,13 +4,16 @@ import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
+import { nombreArchivoSeguro, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
+import { detectarArchivoWhatsapp, MAX_BYTES_ENVIO } from "@/lib/whatsapp/archivos";
 import {
   esErrorDeVentana,
   telefonoParaIcomfly,
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import {
+  enviarMedia,
   enviarPlantilla,
   enviarTexto,
   leerChat,
@@ -289,6 +292,122 @@ export async function enviarTextoChat(
     entidad: "tiendas",
     entidadId: d.tiendaId,
     detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}`,
+  });
+  return {};
+}
+
+const BUCKET_ADJUNTOS = "whatsapp-importados";
+const MAX_PIE_MEDIA = 1024;
+const SEGUNDOS_URL_MEDIA = 3600;
+
+/**
+ * Primer paso para mandar una imagen, video, audio o documento en el chat de tienda:
+ * entrega una URL firmada de subida directa a Storage (evita el límite de cuerpo de las Server Actions).
+ */
+export async function prepararAdjuntoChat(
+  destino: DestinoChat,
+  nombre: string,
+  tamano: number,
+): Promise<{ ruta: string; token: string } | { error: string }> {
+  await requireAlgunModulo(modulosDe(destino), true);
+  if (!Number.isFinite(tamano) || tamano <= 0) return { error: "El archivo está vacío." };
+  if (tamano > MAX_BYTES_ENVIO) {
+    return { error: `El archivo pesa más de ${MAX_BYTES_ENVIO / 1024 / 1024} MB.` };
+  }
+  const d = await paraEscribir(destino);
+  if ("error" in d) return d;
+  const supabase = createServiceClient();
+  const ruta = `tienda-chat/${d.tiendaId}/${crypto.randomUUID()}-${nombreArchivoSeguro(nombre)}`;
+  const pedir = () => supabase.storage.from(BUCKET_ADJUNTOS).createSignedUploadUrl(ruta);
+  let { data, error } = await pedir();
+  if (error) {
+    await supabase.storage.createBucket(BUCKET_ADJUNTOS, {
+      public: false,
+      fileSizeLimit: 25 * 1024 * 1024,
+    });
+    ({ data, error } = await pedir());
+  }
+  if (error || !data) {
+    return { error: "No se pudo preparar la subida del archivo." };
+  }
+  return { ruta, token: data.token };
+}
+
+/**
+ * Segundo paso: valida el contenido real del archivo subido, genera un enlace firmado temporal
+ * para que iComfly lo descargue y lo envía por WhatsApp al cliente.
+ */
+export async function enviarAdjuntoChat(
+  destino: DestinoChat,
+  ruta: string,
+  nombre: string,
+  pie: string,
+): Promise<{ error?: string; necesitaPlantilla?: boolean }> {
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+  const d = await paraEscribir(destino);
+  if ("error" in d) return d;
+  const carpeta = `tienda-chat/${d.tiendaId}/`;
+  if (!rutaEnCarpeta(ruta, carpeta)) return { error: "Archivo no válido." };
+  const supabase = createServiceClient();
+  const quitar = () => supabase.storage.from(BUCKET_ADJUNTOS).remove([ruta]).catch(() => undefined);
+
+  const { data: archivo, error: errorBajada } = await supabase.storage
+    .from(BUCKET_ADJUNTOS)
+    .download(ruta);
+  if (errorBajada || !archivo) return { error: "El archivo no llegó. Inténtalo de nuevo." };
+  if (archivo.size > MAX_BYTES_ENVIO) {
+    await quitar();
+    return { error: `El archivo pesa más de ${MAX_BYTES_ENVIO / 1024 / 1024} MB.` };
+  }
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  const nombreMostrado =
+    String(nombre ?? "")
+      .replace(/[\\/\u0000-\u001f]/g, "")
+      .trim()
+      .slice(-120) || "archivo";
+  const clase = detectarArchivoWhatsapp(bytes, nombreMostrado);
+  if ("error" in clase) {
+    await quitar();
+    return { error: clase.error };
+  }
+  const { data: firmada, error: errorUrl } = await supabase.storage
+    .from(BUCKET_ADJUNTOS)
+    .createSignedUrl(ruta, SEGUNDOS_URL_MEDIA);
+  if (errorUrl || !firmada?.signedUrl) {
+    await quitar();
+    return { error: "No se pudo generar el enlace temporal para enviar el archivo." };
+  }
+
+  const textoPie = String(pie ?? "").trim().slice(0, MAX_PIE_MEDIA);
+  const autor = usuario.nombre || usuario.email;
+  const r = await enviarMedia(
+    supabase,
+    d.tiendaId,
+    d.telefono,
+    {
+      url: firmada.signedUrl,
+      tipo: clase.tipo,
+      mime: clase.mime,
+      nombre: nombreMostrado,
+      pie: textoPie,
+    },
+    { id: usuario.id, nombre: autor },
+  );
+  if (r.error) {
+    await quitar();
+    return {
+      error: esErrorDeVentana(r.error)
+        ? "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja mandar una plantilla."
+        : r.error,
+      necesitaPlantilla: esErrorDeVentana(r.error),
+    };
+  }
+  await yaNoEstaSinLeer(supabase, d);
+  await registrarAuditoria({
+    accion: "chat_tienda_media",
+    entidad: "tiendas",
+    entidadId: d.tiendaId,
+    detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}`,
   });
   return {};
 }

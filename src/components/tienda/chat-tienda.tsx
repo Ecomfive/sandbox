@@ -29,6 +29,10 @@ import {
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
+import {
+  ACEPTAR_ADJUNTOS_CHAT,
+  EnviarAdjuntoChat,
+} from "./enviar-adjunto-chat";
 
 // El chat de WhatsApp de un cliente en el número de su tienda, por iComfly (13 nov 2026; prototipo «Chat de tiendas con iComfly» aprobado). Se usa en la ficha
 // del pedido (sin apartado propio). Se vuelve a leer cada 8 segundos mientras está a la vista (iComfly no avisa de los mensajes nuevos).
@@ -256,10 +260,12 @@ export function ChatTienda({
   const [texto, setTexto] = useState("");
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
+  const [adjunto, setAdjunto] = useState<File | null>(null);
   const [ocupado, setOcupado] = useState(false);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
+  const inputArchivo = useRef<HTMLInputElement>(null);
   const ultimo = useRef<number | null>(null);
   const clave = JSON.stringify(destino);
 
@@ -446,8 +452,36 @@ export function ChatTienda({
             }}
           />
         )}
+        {adjunto && escribir && (
+          <EnviarAdjuntoChat
+            destino={destino}
+            nombreCliente={nombreCliente}
+            archivo={adjunto}
+            alCerrar={() => setAdjunto(null)}
+            alNecesitarPlantilla={() => {
+              setAdjunto(null);
+              setPlantillas(true);
+            }}
+            alEnviado={() => {
+              setAdjunto(null);
+              mostrarToast("Archivo enviado por WhatsApp.");
+              void leer();
+            }}
+          />
+        )}
         {escribir ? (
           <div className="flex items-end gap-1.5">
+            <input
+              ref={inputArchivo}
+              type="file"
+              accept={ACEPTAR_ADJUNTOS_CHAT}
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) setAdjunto(f);
+              }}
+            />
             <button
               type="button"
               title="Plantillas"
@@ -467,10 +501,51 @@ export function ChatTienda({
             >
               📝
             </button>
+            <button
+              type="button"
+              disabled={ocupado || nota || ventana === "cerrada"}
+              title={
+                ventana === "cerrada"
+                  ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                  : nota
+                    ? "Las notas internas son solo de texto"
+                    : "Adjuntar imagen, video o documento"
+              }
+              aria-label="Adjuntar imagen, video o documento"
+              onClick={() => inputArchivo.current?.click()}
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 ${anilloFoco}`}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            </button>
             <textarea
               rows={1}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
+              onPaste={(e) => {
+                const pegado = e.clipboardData.files[0];
+                if (
+                  pegado &&
+                  !nota &&
+                  ventana !== "cerrada" &&
+                  !ocupado &&
+                  pegado.type.startsWith("image/")
+                ) {
+                  e.preventDefault();
+                  setAdjunto(pegado);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();

@@ -12,6 +12,8 @@ import {
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { herramientaIcomfly, herramientasIcomfly } from "./icomfly";
+import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
+import type { TipoEnvio } from "@/lib/whatsapp/archivos";
 
 export const SIN_MIGRACION_CHATS =
   "Falta correr la migración 0285 (chat de WhatsApp de tienda) en Supabase.";
@@ -274,14 +276,13 @@ async function anotarAutor(
     );
 }
 
-/** Manda un texto al cliente. Si el bot está activo en ese chat, primero lo pausa (contesta una persona). */
-export async function enviarTexto(
+/** Pausa el bot si todavía estaba activo en el chat de ese teléfono. */
+async function asegurarBotPausado(
   supabase: SupabaseClient,
   tiendaId: string,
   telefono: string,
-  texto: string,
-  persona: { id: string; nombre: string },
-): Promise<{ error?: string; botPausado?: boolean }> {
+  personaNombre: string,
+): Promise<boolean> {
   const leido = await leerChat(supabase, tiendaId, telefono);
   let botPausado = "error" in leido ? false : leido.botPausado;
   if (!botPausado) {
@@ -291,16 +292,49 @@ export async function enviarTexto(
       telefono,
       "error" in leido ? null : leido.conversacionId,
       true,
-      persona.nombre,
+      personaNombre,
     );
     botPausado = !p.error;
   }
+  return botPausado;
+}
+
+/** Manda un texto al cliente. Si el bot está activo en ese chat, primero lo pausa (contesta una persona). */
+export async function enviarTexto(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  telefono: string,
+  texto: string,
+  persona: { id: string; nombre: string },
+): Promise<{ error?: string; botPausado?: boolean }> {
+  const botPausado = await asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre);
   const r = await herramientaIcomfly(
     supabase,
     tiendaId,
     "enviar_mensaje_whatsapp",
     { telefono, mensaje: texto },
   );
+  if ("error" in r) return { error: r.error, botPausado };
+  await anotarAutor(supabase, tiendaId, telefono, persona);
+  return { botPausado };
+}
+
+/** Manda una imagen, video, audio o documento al cliente por iComfly usando una URL http(s) accesible. Pausa el bot si estaba activo. */
+export async function enviarMedia(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  telefono: string,
+  media: { url: string; tipo: TipoEnvio; mime: string; nombre: string; pie: string },
+  persona: { id: string; nombre: string },
+): Promise<{ error?: string; botPausado?: boolean }> {
+  const botPausado = await asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre);
+  const herramienta = herramientaDeMedia(await herramientasDeLaTienda(supabase, tiendaId));
+  if (!herramienta) {
+    return { error: "iComfly no tiene habilitado el envío de archivos multimedia en el conector de esta tienda.", botPausado };
+  }
+  const llamada = armarLlamadaMedia(herramienta, { telefono, ...media });
+  if ("error" in llamada) return { error: llamada.error, botPausado };
+  const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
   if ("error" in r) return { error: r.error, botPausado };
   await anotarAutor(supabase, tiendaId, telefono, persona);
   return { botPausado };
