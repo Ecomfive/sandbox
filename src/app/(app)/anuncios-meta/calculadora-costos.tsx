@@ -91,7 +91,7 @@ function Cuidado({ estado }: { estado: EstadoRentable | null }) {
 /** La ganancia de una venta entregada; «Sin costo» o «—» si falta el costo o la venta. */
 function Rentable({ f }: { f: FilaCosto }) {
   const r = f.rentabilidad;
-  if (!r) return <span className="text-muted-foreground">{f.economia && f.economia.costoProducto === null ? "Sin costo" : "—"}</span>;
+  if (!r) return <span className="text-muted-foreground">{f.economia && f.economia.pedidos > 0 && f.economia.costoProducto === null ? "Sin costo" : "—"}</span>;
   return (
     <span className="tabular-nums">
       <span className={`block font-semibold ${r.pierde ? "text-destructive" : ""}`}>{conSigno(r.ganancia)}</span>
@@ -325,7 +325,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                               <span className="block text-xs text-muted-foreground">{f.economia.fuente === "matriz" ? "de la Matriz" : `${f.economia.unidades ?? 1} ud. por pedido`}</span>
                             </>
                           ) : (
-                            <span className="text-muted-foreground">Sin costo</span>
+                            <span className="text-muted-foreground">{f.economia?.costoUnitario != null ? `${dolares(f.economia.costoUnitario)} por unidad` : "Sin costo"}</span>
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-right">

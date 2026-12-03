@@ -234,14 +234,19 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   const gananciaDe = (producto: string | null, r: Resultados): CampanaVista["ganancia"] => {
     const clave = claveDeProducto(producto);
     if (!clave) return { falta: "La campaña no tiene producto: ponlo en «Producto, ángulo y etapa»." };
-    const l = rentabilidad.get(clave);
-    if (l) return { limite: l, cuenta: cuentaDeCampana(r.gasto, r.compras, l, costos), incumple: reglasIncumplidas(l) };
-    if (!analisisRent?.economia) return { falta: "Sale con el siguiente análisis: «Actualizar el análisis ahora», en Hallazgos." };
     const e = economiaPorClave.get(clave);
-    if (!e) return { falta: "No hay pedidos entregados de solo este producto en 180 días, o su nombre no coincide con el de la tienda." };
-    if (e.costoProducto === null) return { falta: "El producto no tiene costo en Compras ni en la Matriz." };
-    if (e.pedidos < MIN_PEDIDOS_RENTABILIDAD) return { falta: `Solo hay ${e.pedidos} pedidos entregados de este producto: hacen falta ${MIN_PEDIDOS_RENTABILIDAD}.` };
-    return { falta: "Faltan sus porcentajes de envío y entrega: salen con el siguiente análisis." };
+    const origen = e ? { venta: e.venta, costoUnitario: e.costoUnitario, fuente: e.fuente, pedidos: e.pedidos, entregados: e.entregados ?? e.pedidos, desde: e.desde ?? null, hasta: e.hasta ?? null, conPendientes: e.conPendientes === true, precioCatalogo: e.precioCatalogo ?? null } : null;
+    const l = rentabilidad.get(clave);
+    if (l) {
+      const suyas = tasasDe(pedidosRent.get(clave));
+      return { limite: l, cuenta: cuentaDeCampana(r.gasto, r.compras, l, costos), incumple: reglasIncumplidas(l), origen, envioDeLaTienda: suyas.envio === null, entregaDeLaTienda: suyas.entrega === null };
+    }
+    if (!analisisRent?.economia) return { falta: "Sale con el siguiente análisis: «Actualizar el análisis ahora», en Hallazgos." };
+    if (!e) return { falta: "No hay pedidos de solo este producto en la tienda en los últimos 180 días." };
+    if (e.pedidos === 0) return { falta: `Todavía no hay pedidos de este producto en la tienda: la ganancia sale desde ${MIN_PEDIDOS_RENTABILIDAD}.`, origen };
+    if (e.pedidos < MIN_PEDIDOS_RENTABILIDAD) return { falta: `Solo hay ${e.pedidos} ${e.pedidos === 1 ? "pedido" : "pedidos"} de este producto: la ganancia sale desde ${MIN_PEDIDOS_RENTABILIDAD}.`, origen };
+    if (e.costoProducto === null) return { falta: "El producto no tiene costo en Compras ni en la Matriz.", origen };
+    return { falta: "Faltan sus porcentajes de envío y entrega: salen con el siguiente análisis.", origen };
   };
   // «Por qué empeora»: cada producto con su aviso de rentabilidad, con su CPA de 16 días.
   const senales = senalesGuardadas.map((x) => {
