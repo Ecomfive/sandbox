@@ -37,7 +37,7 @@ export function etapaConEntrega(estado: EstadoPedido, entrega: { grupo: string }
  */
 export function anuladoPorEtiqueta(etiquetas: string[] | string | null | undefined): boolean {
   const lista = Array.isArray(etiquetas) ? etiquetas : etiquetasDe(etiquetas ?? null);
-  return lista.some((e) => /^anulad[oa](\s*\/|\s*$)/i.test(e.trim()) || /^cancelad[oa]$/i.test(e.trim()));
+  return lista.some((e) => /^anulad[oa](?![a-z])/i.test(e.trim()) || /^cancelad[oa]$/i.test(e.trim()));
 }
 
 /** Desde cuántos días en ruta (contados desde el pedido) se marca como demorado. */

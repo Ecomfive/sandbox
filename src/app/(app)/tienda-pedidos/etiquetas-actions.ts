@@ -2,18 +2,20 @@
 
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { requireAlgunModulo } from "@/lib/auth";
+import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cambiarEtiquetasEnShopify } from "@/lib/tienda/escribir-shopify";
+import { MODULOS_FINANZAS, cambioDeDineroBloqueado, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
+import { escrituraDeOrden } from "@/lib/tienda/orden-detalle";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda } from "@/lib/tienda/shopify-app";
 
-// Gestión de tienda › ficha del pedido (19 nov 2026, etapa 1 de escribir en Shopify): agregar y quitar etiquetas del pedido, y «Confirmar pedido»
-// (= la etiqueta «Confirmada»). Primero se cambia en Shopify; solo si Shopify lo aceptó cambia en el sistema y queda en el historial del pedido.
+// Gestión de tienda › ficha del pedido y listas (19 nov 2026, etapa 1 de escribir en Shopify): agregar y quitar etiquetas del pedido, y «Confirmar pedido»
+// (= la etiqueta «CONFIRMADO»). Primero se cambia en Shopify; solo si Shopify lo aceptó cambia en el sistema y queda en el historial del pedido.
 // Pueden quienes editan Pedidos o Confirmación de tienda, y cada persona solo en sus tiendas (la de Nuvo en Nuvo: `tiendas_permitidas`).
 
 const MODULOS = ["tienda-pedidos", "tienda-confirmacion"];
@@ -22,6 +24,46 @@ const RUTAS = ["/tienda-pedidos", "/tienda-pedidos/confirmacion", "/tienda-pedid
 
 export type ResultadoEtiquetas = { ok: true; etiquetas: string[]; aviso?: string } | { error: string };
 
+/** El pedido y su tienda, solo si la persona puede verlos (sus tiendas y sus países). */
+async function pedidoVisible(usuario: UsuarioActual, ordenId: string) {
+  if (!UUID.test(String(ordenId ?? ""))) return { error: "Pedido no válido." } as const;
+  const supabase = createServiceClient();
+  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, estado_pago, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
+  const unidad = (o ? (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) : null) as { nombre: string; pais_id: string; clase: string } | null;
+  if (!o || !unidad || unidad.clase !== "tienda") return { error: "No se encontró el pedido." } as const;
+  // Cada persona solo en sus tiendas (17 nov 2026): un pedido de otra tienda es como si no existiera.
+  if (!puedeVerUnidad(await cargarTiendasPermitidas(), (o.unidad_id as string | null) ?? null)) return { error: "No se encontró el pedido." } as const;
+  // Y solo en sus países (revisión semanal de seguridad, 23 nov 2026): un pedido de otro país tampoco existe.
+  if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, unidad.pais_id))) return { error: "No se encontró el pedido." } as const;
+
+  const { data: tiendas, error: eT } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("pais_id", unidad.pais_id);
+  if (eT) return { error: /escribe_shopify/.test(eT.message) ? "Falta correr en Supabase la migración 0337 (escribir etiquetas en Shopify)." : "No se pudo leer la tienda." } as const;
+  const tienda = (tiendas ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
+  return { supabase, o, unidad, tienda } as const;
+}
+
+const edita = (u: UsuarioActual, modulos: string[]) => modulos.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
+
+export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; fijas: string[]; activa: boolean; motivo: string | null } | { error: string };
+
+/** Las etiquetas de un pedido para editarlas desde la lista de Pedidos o de Confirmación (3 dic 2026), con lo que se sugiere agregar. */
+export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasParaEditar> {
+  let usuario;
+  try {
+    usuario = await requireAlgunModulo(MODULOS);
+  } catch {
+    return { error: "No tienes acceso a los pedidos." };
+  }
+  const p = await pedidoVisible(usuario, ordenId);
+  if ("error" in p) return { error: p.error ?? "No se encontró el pedido." };
+  const actuales = (p.o.etiquetas as string | null) ?? null;
+  const tienda = p.tienda ? { id: p.tienda.id as string, nombre: p.tienda.nombre as string, estado: p.tienda.estado as string } : null;
+  const esc = await escrituraDeOrden(p.supabase, tienda, (p.o.unidad_id as string | null) ?? null, p.unidad.pais_id, (p.o.numero as string | null) ?? null, actuales);
+  const escribe = edita(usuario, MODULOS);
+  const fijas = etiquetasFijas(edita(usuario, MODULOS_FINANZAS), (p.o.estado_pago as string | null) ?? null);
+  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos." };
+}
+
 export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unknown[], quitarCrudo: unknown[]): Promise<ResultadoEtiquetas> {
   let usuario;
   try {
@@ -29,24 +71,14 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   } catch {
     return { error: "No tienes permiso para cambiar etiquetas de pedidos." };
   }
-  if (!UUID.test(String(ordenId ?? ""))) return { error: "Pedido no válido." };
   if (!Array.isArray(agregarCrudo) || !Array.isArray(quitarCrudo) || agregarCrudo.length + quitarCrudo.length > 10) return { error: "Cambio no válido." };
   const agregar = agregarCrudo.map(limpiarEtiqueta);
   if (agregar.some((e) => e === null)) return { error: "La etiqueta está vacía o es muy larga (máximo 40 letras)." };
   const quitar = quitarCrudo.map((e) => String(e ?? "").trim()).filter(Boolean);
 
-  const supabase = createServiceClient();
-  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
-  const unidad = (o ? (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) : null) as { nombre: string; pais_id: string; clase: string } | null;
-  if (!o || !unidad || unidad.clase !== "tienda") return { error: "No se encontró el pedido." };
-  // Cada persona solo en sus tiendas (17 nov 2026): un pedido de otra tienda es como si no existiera.
-  if (!puedeVerUnidad(await cargarTiendasPermitidas(), (o.unidad_id as string | null) ?? null)) return { error: "No se encontró el pedido." };
-  // Y solo en sus países (revisión semanal de seguridad, 23 nov 2026): un pedido de otro país tampoco existe.
-  if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, unidad.pais_id))) return { error: "No se encontró el pedido." };
-
-  const { data: tiendas, error: eT } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("pais_id", unidad.pais_id);
-  if (eT) return { error: /escribe_shopify/.test(eT.message) ? "Falta correr en Supabase la migración 0337 (escribir etiquetas en Shopify)." : "No se pudo leer la tienda." };
-  const tienda = (tiendas ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
+  const p = await pedidoVisible(usuario, ordenId);
+  if ("error" in p) return { error: p.error ?? "No se encontró el pedido." };
+  const { supabase, o, tienda } = p;
   if (!tienda || tienda.estado !== "conectada") return { error: "La tienda de este pedido no está conectada a Shopify." };
   if (!tienda.escribe_shopify) return { error: `${tienda.nombre} todavía no tiene encendido «Escribir en Shopify» (lo enciende un administrador en Tiendas Shopify).` };
   const app = appDeTienda(tienda.nombre as string);
@@ -54,6 +86,8 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
 
   const plan = planCambio(etiquetasDe(o.etiquetas as string | null), agregar as string[], quitar);
   if (!plan.agregar.length && !plan.quitar.length) return { ok: true, etiquetas: plan.final };
+  const bloqueo = cambioDeDineroBloqueado(plan.agregar, plan.quitar, edita(usuario, MODULOS_FINANZAS), (o.estado_pago as string | null) ?? null);
+  if (bloqueo) return { error: bloqueo };
 
   let r: { etiquetas: string[]; error: string | null };
   try {

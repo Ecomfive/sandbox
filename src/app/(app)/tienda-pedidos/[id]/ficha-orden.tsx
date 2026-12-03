@@ -22,7 +22,7 @@ import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
-import { sugerenciaPermitida, cerradoPorFinanzas, entregaManual } from "@/lib/tienda/gestion-atc";
+import { cerradoPorFinanzas, entregaManual, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
@@ -264,10 +264,9 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
   const zona = zonaDeEtiquetas(etiquetas.join(", "));
   const esc = orden.escritura;
   const confirmada = esConfirmada(etiquetas);
-  // Con el manual ATC (24 nov 2026) la gestión va por los botones de «Gestión»: abajo no sale el «Confirmar pedido» de antes y no se sugieren las
-  // etiquetas que el manual reemplaza (Confirmada, ANULADO/VERIFICADO, Cancelado, Pendiente, zona y motivos).
+  // Con el manual ATC (24 nov 2026) la gestión va por los botones de «Gestión»: abajo no sale el «Confirmar pedido» de antes. A mano se puede poner y
+  // quitar cualquier etiqueta (3 dic 2026).
   const conGestionAtc = esc.activa && deShopify && (puedeEscribir || !!esc.finanzas);
-  const sugeridas = conGestionAtc ? esc.sugeridas.filter(sugerenciaPermitida) : esc.sugeridas;
   function cambiarEtiquetas(agregar: string[], quitar: string[], hecho: string) {
     startCambio(async () => {
       const r = await cambiarEtiquetasPedido(orden.id, agregar, quitar);
@@ -325,7 +324,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
           </nav>
 
           {(etiquetas.length > 0 || esc.activa) && (
-            <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={sugeridas} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} onCambiar={cambiarEtiquetas} />
+            <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={esc.sugeridas} fijas={etiquetasFijas(!!esc.finanzas, o.estado_pago ?? null)} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} onCambiar={cambiarEtiquetas} />
           )}
 
           {orden.asistente && (
@@ -613,7 +612,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
                 />
               </div>
             )}
-            {/* «Confirmar pedido» (19 nov 2026): pone la etiqueta «Confirmada» en Shopify, que es lo que el sistema lee como confirmado. */}
+            {/* «Confirmar pedido» (19 nov 2026): pone la etiqueta «CONFIRMADO» en Shopify, que es lo que el sistema lee como confirmado. */}
             {esc.activa &&
               !conGestionAtc &&
               (confirmada ? (
@@ -625,7 +624,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir }: { orden: 
                 <button
                   type="button"
                   disabled={cambiando}
-                  onClick={() => cambiarEtiquetas([ETIQUETA_CONFIRMADA], [], "Pedido confirmado: la etiqueta «Confirmada» quedó en Shopify.")}
+                  onClick={() => cambiarEtiquetas([ETIQUETA_CONFIRMADA], [], "Pedido confirmado: la etiqueta «CONFIRMADO» quedó en Shopify.")}
                   className={`inline-flex items-center gap-1.5 rounded-md bg-primario px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50 ${anilloFoco}`}
                 >
                   <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />

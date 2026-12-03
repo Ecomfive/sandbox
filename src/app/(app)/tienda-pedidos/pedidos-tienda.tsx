@@ -23,6 +23,7 @@ import { pendientesWhatsapp } from "./chat-actions";
 import { idsConChatSinResponder, pendientesPorPedido, type ChatDelPedido, type ChatPendiente } from "@/lib/tienda/chat-tienda";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
+import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
 
 const ESTADO = new Map(ESTADOS_PEDIDO.map((e) => [e.id, e]));
 export const NOMBRE: NombreFilas = { singular: "pedido", plural: "pedidos" };
@@ -226,17 +227,7 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
     id: "etiquetas",
     label: "Etiquetas",
     ocultable: true,
-    render: (p) =>
-      p.etiquetas?.length ? (
-        <span className="flex max-w-[8rem] items-center gap-1 overflow-hidden whitespace-nowrap" title={p.etiquetas.join(", ")}>
-          {p.etiquetas.slice(0, 2).map((e) => (
-            <Pastilla key={e}>{e}</Pastilla>
-          ))}
-          {p.etiquetas.length > 2 && <span className="shrink-0 text-xs text-muted-foreground">+{p.etiquetas.length - 2}</span>}
-        </span>
-      ) : (
-        <span className="text-muted-foreground">—</span>
-      ),
+    render: (p) => <CeldaEtiquetas pedido={p} />,
   },
   {
     id: "transportista",
@@ -545,6 +536,8 @@ export function PedidosTienda({
         vacio={conectada ? "No hay pedidos en este periodo." : "Los pedidos aparecen aquí al conectar la tienda a Shopify."}
       />
       )}
+
+      <EditorEtiquetasLista />
 
       <FichaPedido
         id={abierto}

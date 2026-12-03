@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, sugerenciaPermitida, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
+import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, cambioDeDineroBloqueado, etiquetasFijas, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
 
 const PA = { codigoPais: "PA" };
 
@@ -10,28 +10,39 @@ test("los 12 motivos del manual más el de supervisión, todos MOT- y de menos d
   for (const m of MOTIVOS_ANULACION) assert.ok(/^MOT-[A-Z-]+$/.test(m.etiqueta) && m.etiqueta.length <= 40, m.etiqueta);
 });
 
-test("confirmar: quita por confirmar datos, la confirmada del bot y otra zona; pone la zona", () => {
-  const p = planAtc("confirmar", ["por confirmar datos", "confirmada", "chatbot", "CIUDAD"], { ...PA, zona: "INTERIOR/SERVIENTREGA" });
-  assert.deepEqual(p, { agregar: ["INTERIOR/SERVIENTREGA"], quitar: ["por confirmar datos", "confirmada", "CIUDAD"] });
-  assert.deepEqual(planAtc("confirmar", ["novedad"], { ...PA, zona: "ciudad" }), { agregar: ["CIUDAD"], quitar: ["novedad"] });
+test("confirmar: queda solo con CONFIRMADO y la zona", () => {
+  const p = planAtc("confirmar", ["por confirmar datos", "Confirmada", "chatbot", "CIUDAD"], { ...PA, zona: "INTERIOR/SERVIENTREGA" });
+  assert.deepEqual(p, { zona: "INTERIOR/SERVIENTREGA", agregar: ["CONFIRMADO", "INTERIOR/SERVIENTREGA"], quitar: ["por confirmar datos", "Confirmada", "chatbot", "CIUDAD"] });
+  assert.deepEqual(planAtc("confirmar", ["novedad"], { ...PA, zona: "ciudad" }), { zona: "CIUDAD", agregar: ["CONFIRMADO", "CIUDAD"], quitar: ["novedad"] });
   assert.ok("error" in planAtc("confirmar", [], { ...PA, zona: null }));
   assert.ok("error" in planAtc("confirmar", [], { ...PA, zona: "CIUDAD-GAM" }), "la zona de Costa Rica no vale en Panamá");
+});
+
+test("«confirmado» en minúscula se cambia por CONFIRMADO; las del dinero se quedan", () => {
+  assert.deepEqual(dejarSolo(["confirmado", "CIUDAD", "no acreditado", "easysell_cod_form"], ["CONFIRMADO", "CIUDAD"]), { agregar: ["CONFIRMADO"], quitar: ["confirmado", "easysell_cod_form"] });
+  assert.deepEqual(dejarSolo(["CONFIRMADO", "CIUDAD", "acreditado"], ["CONFIRMADO", "CIUDAD"]), { agregar: [], quitar: [] });
 });
 
 test("novedad: quita la zona y pone novedad", () => {
   assert.deepEqual(planAtc("novedad", ["CIUDAD", "chatbot"], PA), { agregar: ["novedad"], quitar: ["CIUDAD"] });
 });
 
-test("anular: deja la zona y pone un solo motivo; sin zona la pide; nunca dos motivos", () => {
-  assert.deepEqual(planAtc("anular", ["CIUDAD", "novedad"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA" }), { agregar: ["ANULADO", "MOT-CLIENTE-NO-CONTESTA"], quitar: ["novedad"] });
-  assert.ok("error" in planAtc("anular", ["por confirmar datos"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA" }), "sin zona no se anula");
-  assert.deepEqual(planAtc("anular", ["por confirmar datos"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA", zona: "CIUDAD" }), {
-    agregar: ["CIUDAD", "ANULADO", "MOT-CLIENTE-NO-CONTESTA"],
-    quitar: ["por confirmar datos"],
+test("anular: queda solo con la zona, ANULADO/VERIFICADO y un motivo; sin zona la pide", () => {
+  assert.deepEqual(planAtc("anular", ["CIUDAD", "CONFIRMADO", "novedad"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA" }), {
+    zona: "CIUDAD",
+    agregar: ["ANULADO/VERIFICADO", "MOT-CLIENTE-NO-CONTESTA"],
+    quitar: ["CONFIRMADO", "novedad"],
   });
-  assert.deepEqual(planAtc("anular", ["CIUDAD", "MOT-CLIENTE-SIN-DINERO"], { ...PA, motivo: "MOT-CLIENTE-RECHAZA-PRECIO" }), {
-    agregar: ["ANULADO", "MOT-CLIENTE-RECHAZA-PRECIO"],
-    quitar: ["MOT-CLIENTE-SIN-DINERO"],
+  assert.ok("error" in planAtc("anular", ["por confirmar datos"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA" }), "sin zona no se anula");
+  assert.deepEqual(planAtc("anular", ["por confirmar datos", "Confirmada"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA", zona: "CIUDAD" }), {
+    zona: "CIUDAD",
+    agregar: ["CIUDAD", "ANULADO/VERIFICADO", "MOT-CLIENTE-NO-CONTESTA"],
+    quitar: ["por confirmar datos", "Confirmada"],
+  });
+  assert.deepEqual(planAtc("anular", ["CIUDAD", "ANULADO", "MOT-CLIENTE-SIN-DINERO"], { ...PA, motivo: "MOT-CLIENTE-RECHAZA-PRECIO" }), {
+    zona: "CIUDAD",
+    agregar: ["ANULADO/VERIFICADO", "MOT-CLIENTE-RECHAZA-PRECIO"],
+    quitar: ["ANULADO", "MOT-CLIENTE-SIN-DINERO"],
   });
   assert.ok("error" in planAtc("anular", ["CIUDAD"], { ...PA, motivo: "INVENTADA" }));
   assert.ok("error" in planAtc("anular", ["CIUDAD"], { ...PA, motivo: "MOT-TIENDA-NO-GESTIONA" }), "solo supervisión");
@@ -65,10 +76,26 @@ test("la línea de la cronología dice qué y por qué", () => {
   assert.equal(lineaCronologia("anular", { motivo: "MOT-CLIENTE-SIN-DINERO", nota: "paga el viernes" }), "Cancelado en Shopify · MOT-CLIENTE-SIN-DINERO — paga el viernes");
 });
 
-test("las etiquetas de antes del manual se quitan al gestionar y no se sugieren", () => {
-  assert.deepEqual(planAtc("confirmar", ["easysell_cod_form", "Pendiente", "Modificar Dirección"], { ...PA, zona: "CIUDAD" }), { agregar: ["CIUDAD"], quitar: ["Pendiente", "Modificar Dirección"] });
-  assert.deepEqual(planAtc("anular", ["CIUDAD", "ANULADO/VERIFICADO"], { ...PA, motivo: "MOT-CLIENTE-NO-CONTESTA" }), { agregar: ["ANULADO", "MOT-CLIENTE-NO-CONTESTA"], quitar: ["ANULADO/VERIFICADO"] });
-  assert.deepEqual(["Confirmada", "ANULADO/VERIFICADO", "Cancelado", "Pendiente", "CIUDAD", "MOT-CLIENTE-DUPLICA", "novedad", "Carrito recuperado", "Pedido Pagado"].filter(sugerenciaPermitida), ["Carrito recuperado", "Pedido Pagado"]);
+test("cada tienda escribe el cancelado como ya lo usa, y las de gestión se ofrecen primero", () => {
+  assert.equal(etiquetaAnulado("Kenku"), "ANULADO/VERIFICADO");
+  assert.equal(etiquetaAnulado("Oferfy Panamá"), "ANULADO VERIFICADO");
+  assert.deepEqual(etiquetasDeGestion("PA", "Nuvo"), ["CONFIRMADO", "CIUDAD", "INTERIOR/SERVIENTREGA", "ANULADO/VERIFICADO"]);
+  const p = planAtc("anular", ["CIUDAD"], { ...PA, tienda: "Oferfy", motivo: "MOT-CLIENTE-NO-CONTESTA" });
+  assert.ok(!("error" in p) && p.agregar.includes("ANULADO VERIFICADO"));
+  for (const e of ["ANULADO/VERIFICADO", "ANULADO VERIFICADO"]) assert.equal(anuladoPorEtiqueta(["CIUDAD", e]), true, e);
+  assert.equal(confirmadoAtc(["CONFIRMADO", "CIUDAD"]), true);
+});
+
+test("«acreditado» solo lo cambia Finanzas; «no acreditado» no se quita de lo ya pagado", () => {
+  assert.match(String(cambioDeDineroBloqueado(["Acreditado"], [], false, null)), /Finanzas/);
+  assert.match(String(cambioDeDineroBloqueado([], ["acreditado"], false, "paid")), /Finanzas/);
+  assert.match(String(cambioDeDineroBloqueado([], ["no acreditado"], false, "paid")), /Finanzas/);
+  // Sin pago en Shopify, la asesora sí puede poner y quitar «no acreditado» (es su reporte de pago), y todo lo demás.
+  assert.equal(cambioDeDineroBloqueado(["CIUDAD"], ["no acreditado"], false, "pending"), null);
+  assert.equal(cambioDeDineroBloqueado(["no acreditado"], [], false, "paid"), null);
+  assert.equal(cambioDeDineroBloqueado(["acreditado"], ["no acreditado"], true, "paid"), null);
+  assert.deepEqual(etiquetasFijas(false, "PAID"), ["acreditado", "no acreditado"]);
+  assert.deepEqual(etiquetasFijas(true, "paid"), []);
 });
 
 import { cumplimientoMetas, leerGuia, lineaPaso, mensajeGuiaWhatsapp, plantillaGuia, ENTREGA_MANUAL, entregaManual, entregaReciente } from "./gestion-atc";
@@ -228,15 +255,14 @@ test("entregado a mano: solo se deshace la entrega que marcó una persona; al co
 });
 
 
-test("levantar la espera: confirma con la zona que ya tiene (quita «por confirmar datos» y la «Confirmada» del bot)", () => {
-  const r = planLevantarEspera(["CIUDAD", "por confirmar datos", "Confirmada", "easysell_cod_form"], "PA");
-  assert.ok(!("error" in r));
-  if ("error" in r) return;
-  assert.equal(r.zona, "CIUDAD");
-  assert.deepEqual(r.agregar, []);
-  assert.deepEqual([...r.quitar].sort(), ["Confirmada", "por confirmar datos"]);
-  // Ya confirmado con zona: no hay etiquetas que cambiar (solo se levanta la espera).
-  assert.deepEqual(planLevantarEspera(["INTERIOR/SERVIENTREGA"], "PA"), { zona: "INTERIOR/SERVIENTREGA", agregar: [], quitar: [] });
+test("levantar la espera: confirma con la zona que ya tiene y deja solo CONFIRMADO y la zona", () => {
+  assert.deepEqual(planLevantarEspera(["CIUDAD", "por confirmar datos", "Confirmada", "easysell_cod_form"], "PA"), {
+    zona: "CIUDAD",
+    agregar: ["CONFIRMADO"],
+    quitar: ["por confirmar datos", "Confirmada", "easysell_cod_form"],
+  });
+  // Ya confirmado así: no hay etiquetas que cambiar (solo se levanta la espera).
+  assert.deepEqual(planLevantarEspera(["CONFIRMADO", "INTERIOR/SERVIENTREGA"], "PA"), { zona: "INTERIOR/SERVIENTREGA", agregar: [], quitar: [] });
 });
 
 test("levantar la espera: sin zona, en novedad o cancelado no se puede", () => {

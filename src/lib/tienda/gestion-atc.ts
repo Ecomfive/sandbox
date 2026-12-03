@@ -13,6 +13,10 @@ export const ETIQUETA_NOVEDAD = "novedad";
  * deshacer). Se revierte quitándolas.
  */
 export const ETIQUETA_ANULADO = "ANULADO";
+/** Cómo queda confirmado un pedido (3 dic 2026, pedido de Jhokser): todo en mayúscula, distinta de la «Confirmada» que pone el bot de iComfly. */
+export const ETIQUETA_CONFIRMADO = "CONFIRMADO";
+/** Cómo queda cancelado, escrita como ya la usa cada tienda: Oferfy sin barra; Kenku, Nuvo y las demás con ella. */
+export const etiquetaAnulado = (tienda: string | null | undefined) => (/oferfy/i.test(tienda ?? "") ? "ANULADO VERIFICADO" : "ANULADO/VERIFICADO");
 export const ETIQUETA_ACREDITADO = "acreditado";
 /**
  * Lo pidió Beatriz (28 nov 2026): «Pagado» en Shopify no dice que el dinero esté en el banco. Un pedido que pasa a pagado lleva «no acreditado» hasta que Finanzas lo acredita (entonces se cambia por
@@ -126,14 +130,48 @@ const ES_MOTIVO = /^mot-/i;
 const ES_CONFIRMADA = /^confirmad[ao]$/i;
 const ZONA_CUALQUIERA = /^(ciudad|interior)([-/].*)?$/i;
 
+/** Las del dinero («acreditado» y «no acreditado») no se quitan al confirmar ni al cancelar: dicen si el pago ya llegó y las lee Finanzas. */
+const esDePago = (e: string) => clave(e) === clave(ETIQUETA_ACREDITADO) || clave(e) === clave(ETIQUETA_NO_ACREDITADO);
+
+/**
+ * Deja el pedido solo con esas etiquetas (3 dic 2026, pedido de Jhokser): quita todas las demás —las de las apps y las del bot incluidas— y pone las que
+ * falten, escritas exactamente así («Confirmado» se cambia por «CONFIRMADO»). Las del dinero se quedan.
+ */
+export function dejarSolo(actuales: string[], quedan: string[]): { agregar: string[]; quitar: string[] } {
+  const exactas = new Set(quedan);
+  return {
+    agregar: quedan.filter((q) => !actuales.some((e) => e.trim() === q)),
+    quitar: actuales.filter((e) => !exactas.has(e.trim()) && !esDePago(e)),
+  };
+}
+
+/** Finanzas: quien edita Ventas por tienda o la Reportería de pedidos. */
+export const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
+
+/**
+ * Las que quien no es de Finanzas no cambia a mano (3 dic 2026, pedido de Jhokser: «acreditado» solo lo pone Finanzas): «acreditado» ni se pone ni se
+ * quita, y «no acreditado» no se quita de un pedido que Shopify ya da por pagado, porque sin ella el pago cuenta como acreditado.
+ */
+export function etiquetasFijas(finanzas: boolean, estadoPago: string | null): string[] {
+  if (finanzas) return [];
+  return [ETIQUETA_ACREDITADO, ...(/^paid$/i.test(estadoPago ?? "") ? [ETIQUETA_NO_ACREDITADO] : [])];
+}
+
+/** El motivo por el que un cambio a mano no se puede hacer, o null si se puede. */
+export function cambioDeDineroBloqueado(agregar: string[], quitar: string[], finanzas: boolean, estadoPago: string | null): string | null {
+  const fijas = new Set(etiquetasFijas(finanzas, estadoPago).map(clave));
+  if ([...agregar, ...quitar].some((e) => clave(e) === clave(ETIQUETA_ACREDITADO) && fijas.has(clave(e)))) return "«acreditado» solo lo pone o lo quita Finanzas.";
+  if (quitar.some((e) => fijas.has(clave(e)))) return "Este pedido ya está pagado en Shopify: «no acreditado» solo lo quita Finanzas.";
+  return null;
+}
+
+/** Las de la gestión de un país y una tienda: siempre se ofrecen primero al agregar etiquetas a mano. */
+export function etiquetasDeGestion(codigoPais: string, tienda: string): string[] {
+  return [ETIQUETA_CONFIRMADO, ...(ZONAS_ATC[codigoPais] ?? ZONAS_ATC.PA).map((z) => z.etiqueta), etiquetaAnulado(tienda)];
+}
+
 /** Las etiquetas de gestión de antes del manual: en gestión («Pendiente», «Modificar…», «No contesta»…) y de anulación («ANULADO…», «Cancelado»). */
 const DEL_SISTEMA_ANTERIOR = /^(pendiente|modificar\b.*|no contesta.*|esperando.*|llamar.*|volver a llamar.*|anulad[oa](?![a-z]).*|cancelad[oa])$/i;
-
-/** Las que el manual reemplaza: no se sugieren como etiqueta suelta en la ficha (zona, control y motivo van por los botones de Gestión). */
-export function sugerenciaPermitida(etiqueta: string): boolean {
-  const t = etiqueta.trim();
-  return !DEL_SISTEMA_ANTERIOR.test(t) && !ES_CONFIRMADA.test(t) && !ZONA_CUALQUIERA.test(t) && !ES_MOTIVO.test(t) && clave(t) !== clave(ETIQUETA_POR_CONFIRMAR) && clave(t) !== clave(ETIQUETA_NOVEDAD) && clave(t) !== clave(ETIQUETA_ACREDITADO) && clave(t) !== clave(ETIQUETA_NO_ACREDITADO);
-}
 
 /** Desde cuándo se trabaja con el manual (24 nov 2026, Kenku): lo anulado o entregado antes no tiene motivo MOT-… ni «acreditado». */
 export const INICIO_ATC = "2026-11-24T05:00:00Z";
@@ -181,51 +219,41 @@ export function confirmadoAtc(etiquetas: string[]): boolean {
 
 export type AccionAtc = "confirmar" | "novedad" | "anular";
 
-/** Lo que una acción agrega y quita en Shopify, o el error en palabras del manual. */
-export type PlanAtc = { agregar: string[]; quitar: string[] } | { error: string };
+/** Lo que una acción agrega y quita en Shopify (con la zona con que queda el pedido, si aplica), o el error en palabras del manual. */
+export type PlanAtc = { agregar: string[]; quitar: string[]; zona?: string } | { error: string };
 
 /**
  * Cada botón de la ficha, como lo pide el manual:
- *  - confirmar: quita «por confirmar datos», «novedad», la «confirmada» del bot y otra zona; pone la zona elegida;
+ *  - confirmar: el pedido queda solo con «CONFIRMADO» y la zona elegida (todo lo demás se quita);
  *  - novedad: quita la zona y «por confirmar datos»; pone «novedad» (la espera no se puede volver a poner);
- *  - anular: deja la zona (si no tiene, la elegida) y pone UN motivo; quita «por confirmar datos», «novedad» y cualquier otro motivo.
+ *  - anular: queda solo con la zona (si no tiene, la elegida), «ANULADO/VERIFICADO» y UN motivo.
  */
-export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: string | null; motivo?: string | null; codigoPais: string; supervision?: boolean }): PlanAtc {
+export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: string | null; motivo?: string | null; codigoPais: string; tienda?: string; supervision?: boolean }): PlanAtc {
   const zonas = (ZONAS_ATC[datos.codigoPais] ?? ZONAS_ATC.PA).map((z) => z.etiqueta);
   const zonaActual = zonaAtc(actuales);
-  // Lo que usaba el equipo antes del manual («Pendiente», «Modificar…», «ANULADO/VERIFICADO», «Cancelado»…) también se quita: el manual no las usa.
-  const quitarSi = (pred: (e: string) => boolean) => actuales.filter((e) => pred(e) || DEL_SISTEMA_ANTERIOR.test(e.trim()));
-  const control = (e: string) => clave(e) === clave(ETIQUETA_POR_CONFIRMAR) || clave(e) === clave(ETIQUETA_NOVEDAD);
-
   if (accion === "confirmar") {
     const zona = zonas.find((z) => clave(z) === clave(datos.zona ?? ""));
     if (!zona) return { error: "Elige la zona del pedido: sin zona, despacho no lo prepara." };
     if (motivoAtc(actuales)) return { error: "El pedido tiene un motivo de anulación: está anulado." };
-    return {
-      agregar: [zona],
-      quitar: quitarSi((e) => control(e) || ES_CONFIRMADA.test(e.trim()) || (ZONA_CUALQUIERA.test(e.trim()) && clave(e) !== clave(zona))),
-    };
+    return { zona, ...dejarSolo(actuales, [ETIQUETA_CONFIRMADO, zona]) };
   }
   if (accion === "novedad") {
     if (motivoAtc(actuales)) return { error: "El pedido tiene un motivo de anulación: está anulado." };
-    return { agregar: [ETIQUETA_NOVEDAD], quitar: quitarSi((e) => clave(e) === clave(ETIQUETA_POR_CONFIRMAR) || ZONA_CUALQUIERA.test(e.trim()) || ES_CONFIRMADA.test(e.trim())) };
+    // Lo que usaba el equipo antes del manual («Pendiente», «Modificar…», «Cancelado»…) también se quita.
+    return { agregar: [ETIQUETA_NOVEDAD], quitar: actuales.filter((e) => DEL_SISTEMA_ANTERIOR.test(e.trim()) || clave(e) === clave(ETIQUETA_POR_CONFIRMAR) || ZONA_CUALQUIERA.test(e.trim()) || ES_CONFIRMADA.test(e.trim())) };
   }
   const motivo = MOTIVOS_ANULACION.find((m) => clave(m.etiqueta) === clave(datos.motivo ?? ""));
   if (!motivo) return { error: "Elige un motivo: anular sin motivo es una pérdida que nadie puede explicar." };
   if (motivo.supervision && !datos.supervision) return { error: "MOT-TIENDA-NO-GESTIONA solo lo pone la coordinadora." };
   const zona = zonaActual ?? zonas.find((z) => clave(z) === clave(datos.zona ?? ""));
   if (!zona) return { error: "Elige la zona: al anular la zona se deja (sin ella el pedido sale del cálculo de costos y del flete)." };
-  const agregar = [...(zonaActual ? [] : [zona]), ...(tiene(actuales, ETIQUETA_ANULADO) ? [] : [ETIQUETA_ANULADO]), motivo.etiqueta];
-  return {
-    agregar,
-    quitar: quitarSi((e) => control(e) || (ES_MOTIVO.test(e.trim()) && clave(e) !== clave(motivo.etiqueta))).filter((e) => clave(e) !== clave(ETIQUETA_ANULADO)),
-  };
+  return { zona, ...dejarSolo(actuales, [zona.trim(), etiquetaAnulado(datos.tienda), motivo.etiqueta]) };
 }
 
 /**
  * «Levantar la espera» (2 dic 2026, pedido de Jhokser: con la IA poniendo la etiqueta de zona, despacho no toma el pedido hasta que una asesora revise que
- * la etiqueta está bien): confirma el pedido **con la zona que ya tiene** (quita «por confirmar datos» y la «Confirmada» del bot) y, aparte, se levanta la
- * espera en Shopify. Sin zona no hay nada que dar por bueno: ahí se usa «Confirmar» y se elige. Devuelve solo lo que falta cambiar en las etiquetas.
+ * la etiqueta está bien): confirma el pedido **con la zona que ya tiene** y, aparte, se levanta la espera en Shopify. El pedido queda solo con «CONFIRMADO»
+ * y su zona (3 dic 2026). Sin zona no hay nada que dar por bueno: ahí se usa «Confirmar» y se elige.
  */
 export function planLevantarEspera(actuales: string[], codigoPais: string): { zona: string; agregar: string[]; quitar: string[] } | { error: string } {
   if (anuladoPorEtiqueta(actuales)) return { error: "El pedido está cancelado." };
@@ -234,8 +262,7 @@ export function planLevantarEspera(actuales: string[], codigoPais: string): { zo
   if (!zona) return { error: "Todavía no tiene etiqueta de zona (CIUDAD o INTERIOR): usa «Marcar confirmado» y elige la zona." };
   const plan = planAtc("confirmar", actuales, { zona, codigoPais });
   if ("error" in plan) return plan;
-  const hay = (lista: string[], e: string) => lista.some((h) => h.trim().toLowerCase() === e.trim().toLowerCase());
-  return { zona, agregar: plan.agregar.filter((e) => !hay(actuales, e)), quitar: plan.quitar.filter((e) => hay(actuales, e)) };
+  return { zona: plan.zona ?? zona, agregar: plan.agregar, quitar: plan.quitar };
 }
 
 /** ¿El pedido está cancelado por etiqueta? «ANULADO» (con o sin la coletilla de antes) o un motivo MOT-…. */

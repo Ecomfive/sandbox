@@ -12,6 +12,7 @@ import type { PedidoFila } from "@/lib/tienda/datos";
 import type { CuentaOrigen } from "@/lib/tienda/origen-pedido";
 import { diasHasta } from "@/lib/tienda/programado";
 import { columnaProgramado } from "../columnas-extra";
+import { EditorEtiquetasLista } from "../etiquetas-lista";
 import { FichaPedido } from "../ficha-pedido";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 import { pedidosDeEtapa, type ConsultaConfirmacion } from "./actions";
@@ -272,6 +273,8 @@ export function ConfirmacionTienda({
         encabezadoMayusculas
         vacio={vacio}
       />
+
+      <EditorEtiquetasLista />
 
       <FichaPedido
         id={abierto}

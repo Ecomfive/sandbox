@@ -29,7 +29,7 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
@@ -46,8 +46,6 @@ import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-da
 // (Notas del equipo), que reemplaza al Sheet. Las reglas están en src/lib/tienda/gestion-atc.ts.
 
 const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
-/** Finanzas: quien edita Ventas por tienda o la Reportería de pedidos. */
-const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
 const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];
@@ -166,7 +164,7 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
 
   const rol = (ctx.usuario.rolNombre ?? "").toLowerCase().trim();
   const supervision = ["admin", "ceo"].includes(rol) || rol.includes("coordin");
-  const plan = planAtc(accion, ctx.orden.etiquetas, { zona, motivo, codigoPais: ctx.codigoPais, supervision });
+  const plan = planAtc(accion, ctx.orden.etiquetas, { zona, motivo, codigoPais: ctx.codigoPais, tienda: ctx.tienda, supervision });
   if ("error" in plan) return { error: plan.error };
 
   // Cancelar ahora también cancela en Shopify (2 dic 2026, pedido de Jhokser; el 1 dic solo ponía las etiquetas): no se puede deshacer, así que un pedido ya
@@ -175,7 +173,7 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   if (accion === "anular") {
     if (ctx.orden.estadoEntrega === "en_transito") return { error: "El pedido ya está preparado: quita primero el «Preparado» y después lo cancelas." };
     try {
-      await anularEnShopify(ctx.app, ctx.orden.numero, `${plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo ?? "sin motivo"}${nota ? ` · ${nota}` : ""} · por ${quienAnula}`);
+      await anularEnShopify(ctx.app, ctx.orden.numero, `${motivo ?? "sin motivo"}${nota ? ` · ${nota}` : ""} · por ${quienAnula}`);
     } catch (e) {
       return { error: e instanceof Error ? e.message : "Shopify no canceló el pedido." };
     }
@@ -200,11 +198,11 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
 
   // Anulado en Shopify: el pedido queda cancelado también aquí (no se espera a la próxima lectura), sin dinero por cobrar y con su motivo. Con Shopify ya
   // cancelado, «Deshacer cancelación» deja de ofrecerse.
-  const cambios: Record<string, unknown> = accion === "anular" ? { estado_entrega: "cancelada", fase: "cancelada", cod_esperado: null, motivo_cancelacion: `Anulado desde el sistema por ${quienAnula}: ${plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo ?? ""}${nota ? ` · ${nota}` : ""}`.slice(0, 500) } : {};
+  const cambios: Record<string, unknown> = accion === "anular" ? { estado_entrega: "cancelada", fase: "cancelada", cod_esperado: null, motivo_cancelacion: `Anulado desde el sistema por ${quienAnula}: ${motivo ?? ""}${nota ? ` · ${nota}` : ""}`.slice(0, 500) } : {};
   const linea =
     fecha && "fecha" in fecha
       ? lineaProgramado(fecha.fecha, nota, hoy)
-      : lineaCronologia(accion, { zona: plan.agregar.find((e) => !/^mot-/i.test(e)) ?? zona, motivo: plan.agregar.find((e) => /^mot-/i.test(e)) ?? motivo, nota });
+      : lineaCronologia(accion, { zona: plan.zona ?? zona, motivo, nota });
   await registrar(ctx, final, linea, accion, cambios);
   // Programados: la fecha queda para la vista; al confirmar se recupera, al anular se pierde.
   const supabase = createServiceClient();
@@ -244,7 +242,7 @@ async function moverFaseEntrega(ctx: Contexto, estadoAntes: string, faseDespues:
 
 /**
  * «Levantar la espera» (2 dic 2026, pedido de Jhokser): la asesora revisó que la etiqueta de zona (la que pone la IA) está bien y le da el visto bueno a
- * despacho. Confirma el pedido con la zona que ya tiene (quita «por confirmar datos» y la «Confirmada» del bot) y levanta la espera en Shopify. Primero
+ * despacho. Confirma el pedido con la zona que ya tiene (queda solo con «CONFIRMADO» y la zona) y levanta la espera en Shopify. Primero
  * Shopify; deja su línea en la cronología. Sin zona no se puede: ahí se usa «Confirmar» y se elige.
  */
 async function levantarEsperaDe(ctx: Contexto, nota: string): Promise<ResultadoGestion> {

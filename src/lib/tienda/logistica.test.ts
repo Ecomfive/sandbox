@@ -42,6 +42,7 @@ test("anulado por la etiqueta del equipo", () => {
   assert.equal(anuladoPorEtiqueta(["ANULADO/VERIFICADO", "CIUDAD", "easysell_cod_form"]), true);
   assert.equal(anuladoPorEtiqueta("Cancelado, CIUDAD, easysell_cod_form"), true);
   assert.equal(anuladoPorEtiqueta(["anulado"]), true);
+  assert.equal(anuladoPorEtiqueta(["ANULADO VERIFICADO", "CIUDAD"]), true);
   assert.equal(anuladoPorEtiqueta(["CIUDAD", "Confirmada", "easysell_cod_form"]), false);
   assert.equal(anuladoPorEtiqueta(["Carrito recuperado", "easysell-abandoned-checkout"]), false);
   assert.equal(anuladoPorEtiqueta(null), false);

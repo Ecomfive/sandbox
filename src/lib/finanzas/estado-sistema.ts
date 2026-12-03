@@ -209,7 +209,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "0996", que: "Financiamientos por país (país del financiamiento y que paga), cuentas entre países y CxC/CxP por segmento y país", prueba: { tipo: "columna", nombre: "fin_grupo_movimientos", columna: "pais_paga" } },
   { migracion: "0997", que: "El libro de movimientos vuelve a leer la tienda (la tabla de reparto ya no confunde a la base)", prueba: { tipo: "funcion", nombre: "fin_movimiento_reparto_unidad_valida" } },
   { migracion: "0998", que: "No se puede borrar una tienda que tiene movimientos del libro repartidos", prueba: { tipo: "funcion", nombre: "fin_unidades_sin_repartos" } },
-  { migracion: "0999", que: "CRM: la IA anota las tareas pendientes de un chat (tareas con origen «ia»)", prueba: { tipo: "columna", nombre: "whatsapp_conversaciones", columna: "tareas_ia_en" } },
+  { migracion: "0999", que: "CRM: la IA crea las tareas pendientes de un chat de WhatsApp", prueba: { tipo: "columna", nombre: "whatsapp_conversaciones", columna: "tareas_ia_en" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
