@@ -25,6 +25,8 @@ export interface ChatPorAtender {
   cola: string | null;
   /** Cuántos mensajes del cliente esperan respuesta (0 si no espera). */
   cuenta: number;
+  /** Los pedidos de este cliente (por su número), para el número rojo de la lista. */
+  pedidoIds?: string[];
   /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
   noLeidoPor?: string | null;
 }
@@ -154,20 +156,31 @@ export interface PedidoDeUnCliente {
   tiendaId: string;
   nombre: string | null;
   cola: string | null;
+  /** El teléfono normalizado del cliente. */
+  clave: string | null;
   fecha: string;
 }
 
 /**
- * El pedido más reciente del cliente de cada chat: el de su tienda cuyo teléfono termina en los mismos 4 dígitos y cuyo nombre comparte una palabra con el
- * del contacto (la misma regla del número rojo de la lista). El chat sin teléfono o sin pedido así no aparece.
+ * Los pedidos del cliente de cada chat, del más reciente al más viejo. Con el número completo del chat (`clave`) manda el número: el nombre de WhatsApp no
+ * suele ser el del pedido («ACD», un emoji). Sin él, los de su tienda cuyo teléfono termina en los mismos 4 dígitos y cuyo nombre comparte una palabra con
+ * el del contacto. El chat sin pedidos no aparece.
  */
-export function pedidoDeCadaChat(chats: readonly Pick<ChatPorAtender, "tiendaId" | "conversacion" | "cola" | "nombre">[], pedidos: readonly PedidoDeUnCliente[]): Map<string, string> {
+export function pedidosDeCadaChat(chats: readonly (Pick<ChatPorAtender, "tiendaId" | "conversacion" | "cola" | "nombre"> & { clave?: string | null })[], pedidos: readonly PedidoDeUnCliente[]): Map<string, string[]> {
+  const porClave = new Map<string, string[]>();
   const porCola = new Map<string, PedidoDeUnCliente[]>();
-  for (const p of [...pedidos].sort((a, b) => b.fecha.localeCompare(a.fecha))) if (p.cola) porCola.set(`${p.tiendaId}:${p.cola}`, [...(porCola.get(`${p.tiendaId}:${p.cola}`) ?? []), p]);
-  const salida = new Map<string, string>();
+  for (const p of [...pedidos].sort((a, b) => b.fecha.localeCompare(a.fecha))) {
+    if (p.clave) porClave.set(`${p.tiendaId}:${p.clave}`, [...(porClave.get(`${p.tiendaId}:${p.clave}`) ?? []), p.id]);
+    if (p.cola) porCola.set(`${p.tiendaId}:${p.cola}`, [...(porCola.get(`${p.tiendaId}:${p.cola}`) ?? []), p]);
+  }
+  const salida = new Map<string, string[]>();
   for (const c of chats) {
-    const suyo = c.cola ? (porCola.get(`${c.tiendaId}:${c.cola}`) ?? []).find((p) => nombresCoinciden(p.nombre, c.nombre)) : undefined;
-    if (suyo) salida.set(llaveDeChat(c), suyo.id);
+    const suyos = c.clave
+      ? (porClave.get(`${c.tiendaId}:${c.clave}`) ?? [])
+      : c.cola
+        ? (porCola.get(`${c.tiendaId}:${c.cola}`) ?? []).filter((p) => nombresCoinciden(p.nombre, c.nombre)).map((p) => p.id)
+        : [];
+    if (suyos.length) salida.set(llaveDeChat(c), [...new Set(suyos)]);
   }
   return salida;
 }

@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
-import { colaDeConversacion, conNoLeidos, ordenarPorEspera, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, ordenarPorEspera, telefonoCompleto, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -41,44 +41,55 @@ const ultimoDelChat = conTtl(
 /** La cuenta de un chat no cambia mientras no llegue otro mensaje (la llave lleva la hora del último), y su teléfono no cambia. */
 const CONTADOS = new Map<string, number>();
 const COLAS = new Map<string, string>();
+/** Los chats que ya se abrieron para saber su teléfono (algunos no lo dan: no se insiste). */
+const LEIDOS = new Set<string>();
 
 /**
- * Completa lo que la lista de iComfly no trae: cuántos mensajes quedaron sin responder (si ya lo abrieron) y los 4 dígitos del teléfono (para cruzarlo con
- * su pedido). Se lee cada chat una sola vez, de a pocos; los dígitos se guardan en la base.
+ * Completa lo que la lista de iComfly no trae: cuántos mensajes quedaron sin responder (si ya lo abrieron) y el teléfono, que solo viene completo al abrir el
+ * chat (para cruzarlo con su pedido). Se lee cada chat una sola vez, de a pocos; el teléfono se guarda en la base y no sale al navegador.
  */
-async function completar(supabase: SupabaseClient, chats: ChatPorAtender[]) {
+async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codigoPais: string) {
   if (!chats.length) return;
-  // Sin la migración 0386 no hay columna: se recuerdan solo en memoria.
-  const guardadas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, cola").in("tienda_id", [...new Set(chats.map((c) => c.tiendaId))]).not("cola", "is", null).limit(1000);
-  for (const g of (guardadas.data ?? []) as { tienda_id: string; conversacion_id: number; cola: string }[]) COLAS.set(`${g.tienda_id}:${Number(g.conversacion_id)}`, g.cola);
-  const nuevas: { tienda_id: string; conversacion_id: number; cola: string }[] = [];
+  // Sin la migración 0386 no hay columna `cola`: se recuerda solo en memoria.
+  const guardadas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, cola, telefono").in("tienda_id", [...new Set(chats.map((c) => c.tiendaId))]).order("actualizado_en", { ascending: false }).limit(2000);
+  const conTelefono = new Set<string>();
+  for (const g of (guardadas.data ?? []) as { tienda_id: string; conversacion_id: number; cola: string | null; telefono: string | null }[]) {
+    const llave = `${g.tienda_id}:${Number(g.conversacion_id)}`;
+    if (g.cola) COLAS.set(llave, g.cola);
+    if (g.telefono) conTelefono.add(llave);
+  }
+  const nuevas: { tienda_id: string; conversacion_id: number; cola: string; telefono?: string }[] = [];
   const porLeer: { c: ChatPorAtender; llave: string; mensajes: string }[] = [];
   for (const c of chats) {
     const llave = `${c.tiendaId}:${c.conversacion}`;
     const mensajes = `${llave}:${c.desde ?? c.ultimo}`;
     c.cola ??= COLAS.get(llave) ?? null;
     if (c.cuenta === 0) c.cuenta = CONTADOS.get(mensajes) ?? 0;
-    if ((c.cuenta === 0 || !c.cola) && porLeer.length < MAX_A_LEER) porLeer.push({ c, llave, mensajes });
+    if ((c.cuenta === 0 || (!conTelefono.has(llave) && !LEIDOS.has(llave))) && porLeer.length < MAX_A_LEER) porLeer.push({ c, llave, mensajes });
   }
   for (let i = 0; i < porLeer.length; i += A_LA_VEZ) {
     await Promise.all(
       porLeer.slice(i, i + A_LA_VEZ).map(async ({ c, llave, mensajes }) => {
         const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 15 });
         if ("error" in v) return;
+        if (LEIDOS.size > 5000) LEIDOS.clear();
+        LEIDOS.add(llave);
         const n = Math.max(1, sinContestar(v.datos));
         if (CONTADOS.size > 2000) CONTADOS.clear();
         CONTADOS.set(mensajes, n);
         if (c.cuenta === 0) c.cuenta = n;
         const cola = colaDeConversacion(v.datos);
-        if (cola && !c.cola) {
-          c.cola = cola;
-          COLAS.set(llave, cola);
-          nuevas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, cola });
-        }
+        if (!cola) return;
+        c.cola ??= cola;
+        COLAS.set(llave, cola);
+        const telefono = telefonoCompleto((v.datos as { contacto?: { phone_number?: string } } | null)?.contacto?.phone_number, codigoPais);
+        if (!conTelefono.has(llave)) nuevas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, cola, ...(telefono ? { telefono } : {}) });
       }),
     );
   }
-  if (nuevas.length) await supabase.from("tienda_chat_conversaciones").upsert(nuevas, { onConflict: "tienda_id,conversacion_id" });
+  // En dos tandas: todas las filas de una escritura llevan las mismas columnas.
+  for (const tanda of [nuevas.filter((x) => x.telefono), nuevas.filter((x) => !x.telefono)])
+    if (tanda.length) await supabase.from("tienda_chat_conversaciones").upsert(tanda, { onConflict: "tienda_id,conversacion_id" });
   for (const c of chats) c.cuenta = Math.max(1, c.cuenta);
 }
 
@@ -94,7 +105,7 @@ export interface PorAtender {
 
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
-export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number): Promise<PorAtender> {
+export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
   const salida: PorAtender = { sinResponder: [], botApagado: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString() };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
@@ -198,6 +209,6 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const enEsperaYa = unirEnEspera(salida.sinResponder, salida.botApagado).filter((c) => !yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora));
   salida.sinResponder = ordenarPorEspera(conNoLeidos(enEsperaYa, marcas, deTodas));
   // Cuántos mensajes tiene cada uno sin responder y de quién es.
-  await completar(supabase, salida.sinResponder);
+  await completar(supabase, salida.sinResponder, codigoPais);
   return salida;
 }

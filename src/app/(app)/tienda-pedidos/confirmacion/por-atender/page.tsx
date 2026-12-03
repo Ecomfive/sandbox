@@ -26,7 +26,7 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
   const pais = await getPaisActual(supabase);
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const miradas = tienda ? [tienda] : tiendas;
-  const datos = faltaMigracion || !tiendas.length ? null : await cargarPorAtender(supabase, miradas, ahoraMismo());
+  const datos = faltaMigracion || !tiendas.length ? null : await cargarPorAtender(supabase, miradas, ahoraMismo(), pais.codigo);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Chats por atender" oculto>

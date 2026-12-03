@@ -132,6 +132,8 @@ export interface ChatPendiente {
   nombre: string;
   cuenta: number;
   tiendaId?: string;
+  /** Los pedidos de ese cliente, si el servidor los encontró por su número. */
+  pedidoIds?: string[];
 }
 
 /**
@@ -143,8 +145,15 @@ export function pendientesPorPedido(filas: { id: string; cliente: string | null;
   const porCola = new Map<string, { id: string; cliente: string | null; tiendaId?: string }[]>();
   for (const f of filas) if (f.colaTel) porCola.set(f.colaTel, [...(porCola.get(f.colaTel) ?? []), f]);
   const res: Record<string, number> = {};
+  const enPantalla = new Set(filas.map((f) => f.id));
   for (const ch of chats) {
-    if (!ch.cola || ch.cuenta <= 0) continue;
+    if (ch.cuenta <= 0) continue;
+    // Encontrados por el número completo: esos y ya, sin mirar el nombre.
+    if (ch.pedidoIds?.length) {
+      for (const id of ch.pedidoIds) if (enPantalla.has(id)) res[id] = Math.max(res[id] ?? 0, ch.cuenta);
+      continue;
+    }
+    if (!ch.cola) continue;
     const delContacto = palabras(ch.nombre);
     if (!delContacto.size) continue;
     for (const f of porCola.get(ch.cola) ?? [])

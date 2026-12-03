@@ -25,7 +25,10 @@ import {
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly } from "@/lib/tienda/icomfly";
 import { cargarOrdenTienda } from "@/lib/tienda/orden-detalle";
-import { telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
+import { llaveDeChat, telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
+import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
+import { cargarTiendas } from "@/lib/tienda/datos";
+import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
 
 // Chat de WhatsApp del cliente con iComfly (13 nov 2026, prototipo aprobado): va en la ficha del pedido de tienda, sin apartado propio (pedido de Hernán).
@@ -438,7 +441,9 @@ export async function pendientesWhatsapp(tiendaIds: string[]): Promise<{ chats: 
   const tiendas: { id: string; nombre: string }[] = [];
   // Solo de las tiendas de la persona.
   for (const t of data ?? []) if (!(await sinAccesoATiendas(supabase, [t.id as string]))) tiendas.push({ id: t.id as string, nombre: t.nombre as string });
-  const r = await cargarPorAtender(supabase, tiendas, Date.now());
+  const r = await cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo);
+  // Los pedidos de cada cliente (por su número), para el número rojo de la lista: al navegador van los pedidos, no el teléfono.
+  const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, (await fuenteFinanzas(supabase, (await cargarTiendas(supabase, pais.id)).tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)).unidadDe, pais.codigo);
   // Sin conectar a iComfly no es un aviso de esta lista: esas tiendas simplemente no tienen chats.
-  return { chats: r.sinResponder, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), puedeEscribir };
+  return { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), puedeEscribir };
 }
