@@ -548,7 +548,7 @@ export function ChatTienda({
           />
         )}
         {escribir ? (
-          <div className="flex items-end gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <input
               ref={inputArchivo}
               type="file"
@@ -560,124 +560,128 @@ export function ChatTienda({
                 if (f) setAdjunto(f);
               }}
             />
-            <button
-              type="button"
-              title="Plantillas"
-              aria-label="Plantillas"
-              onClick={() => setPlantillas((v) => !v)}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-muted ${anilloFoco}`}
-            >
-              📋
-            </button>
-            <button
-              type="button"
-              title="Nota interna (el cliente no la ve)"
-              aria-label="Nota interna"
-              aria-pressed={nota}
-              onClick={() => setNota((v) => !v)}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${nota ? "bg-warning-soft" : "hover:bg-muted"} ${anilloFoco}`}
-            >
-              📝
-            </button>
-            <button
-              type="button"
-              disabled={ocupado || nota || ventana === "cerrada"}
-              title={
-                ventana === "cerrada"
-                  ? "Fuera de las 24 h: solo puedes mandar una plantilla"
-                  : nota
-                    ? "Las notas internas son solo de texto"
-                    : "Adjuntar imagen, video o documento"
-              }
-              aria-label="Adjuntar imagen, video o documento"
-              onClick={() => inputArchivo.current?.click()}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 ${anilloFoco}`}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            <div className="flex items-end gap-1.5">
+              <textarea
+                ref={cajaTexto}
+                rows={2}
+                value={texto}
+                onChange={(e) => setTexto(e.target.value)}
+                onPaste={(e) => {
+                  const pegado = e.clipboardData.files[0];
+                  if (
+                    pegado &&
+                    !nota &&
+                    ventana !== "cerrada" &&
+                    !ocupado &&
+                    pegado.type.startsWith("image/")
+                  ) {
+                    e.preventDefault();
+                    setAdjunto(pegado);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void enviar();
+                  }
+                }}
+                disabled={ventana === "cerrada" && !nota}
+                placeholder={
+                  nota
+                    ? "Nota para el equipo…"
+                    : ventana === "cerrada"
+                      ? "Fuera de las 24 h: elige una plantilla 📋"
+                      : "Escribe un mensaje…"
+                }
+                aria-label={nota ? "Nota interna" : "Mensaje"}
+                className={`max-h-36 min-h-11 min-w-0 flex-1 resize-y rounded-2xl border border-border-control bg-card px-3 py-2 text-sm disabled:opacity-60 ${anilloFoco}`}
+              />
+              <button
+                type="button"
+                aria-label={nota ? "Guardar nota" : "Enviar"}
+                disabled={ocupado || !texto.trim()}
+                onClick={() => void enviar()}
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-success text-white disabled:opacity-50 ${anilloFoco}`}
               >
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
-            </button>
-            <GrabarVozChat
-              deshabilitado={ocupado || nota || ventana === "cerrada"}
-              motivoDeshabilitado={
-                ventana === "cerrada"
-                  ? "Fuera de las 24 h: solo puedes mandar una plantilla"
-                  : nota
-                    ? "Las notas internas son solo de texto"
-                    : "Grabar nota de voz"
-              }
-              alGrabado={(f) => setAdjunto(f)}
-            />
-            <SelectorEmojisChat
-              deshabilitado={ocupado || (ventana === "cerrada" && !nota)}
-              alEmoji={(emoji) => {
-                const el = cajaTexto.current;
-                const inicio = el?.selectionStart ?? texto.length;
-                const fin = el?.selectionEnd ?? texto.length;
-                const nuevo = `${texto.slice(0, inicio)}${emoji}${texto.slice(fin)}`;
-                setTexto(nuevo);
-                requestAnimationFrame(() => {
-                  if (!el) return;
-                  const pos = inicio + emoji.length;
-                  el.focus();
-                  el.setSelectionRange(pos, pos);
-                });
-              }}
-            />
-            <textarea
-              ref={cajaTexto}
-              rows={1}
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              onPaste={(e) => {
-                const pegado = e.clipboardData.files[0];
-                if (
-                  pegado &&
-                  !nota &&
-                  ventana !== "cerrada" &&
-                  !ocupado &&
-                  pegado.type.startsWith("image/")
-                ) {
-                  e.preventDefault();
-                  setAdjunto(pegado);
+                ➤
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                title="Plantillas"
+                aria-label="Plantillas"
+                onClick={() => setPlantillas((v) => !v)}
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-muted ${anilloFoco}`}
+              >
+                📋
+              </button>
+              <button
+                type="button"
+                title="Nota interna (el cliente no la ve)"
+                aria-label="Nota interna"
+                aria-pressed={nota}
+                onClick={() => setNota((v) => !v)}
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${nota ? "bg-warning-soft" : "hover:bg-muted"} ${anilloFoco}`}
+              >
+                📝
+              </button>
+              <button
+                type="button"
+                disabled={ocupado || nota || ventana === "cerrada"}
+                title={
+                  ventana === "cerrada"
+                    ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                    : nota
+                      ? "Las notas internas son solo de texto"
+                      : "Adjuntar imagen, video o documento"
                 }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void enviar();
+                aria-label="Adjuntar imagen, video o documento"
+                onClick={() => inputArchivo.current?.click()}
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 ${anilloFoco}`}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+              </button>
+              <GrabarVozChat
+                deshabilitado={ocupado || nota || ventana === "cerrada"}
+                motivoDeshabilitado={
+                  ventana === "cerrada"
+                    ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                    : nota
+                      ? "Las notas internas son solo de texto"
+                      : "Grabar nota de voz"
                 }
-              }}
-              disabled={ventana === "cerrada" && !nota}
-              placeholder={
-                nota
-                  ? "Nota para el equipo…"
-                  : ventana === "cerrada"
-                    ? "Fuera de las 24 h: elige una plantilla 📋"
-                    : "Escribe un mensaje…"
-              }
-              aria-label={nota ? "Nota interna" : "Mensaje"}
-              className={`max-h-32 min-h-9 flex-1 resize-none rounded-2xl border border-border-control bg-card px-3 py-2 text-sm disabled:opacity-60 ${anilloFoco}`}
-            />
-            <button
-              type="button"
-              aria-label={nota ? "Guardar nota" : "Enviar"}
-              disabled={ocupado || !texto.trim()}
-              onClick={() => void enviar()}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full bg-success text-white disabled:opacity-50 ${anilloFoco}`}
-            >
-              ➤
-            </button>
+                alGrabado={(f) => setAdjunto(f)}
+              />
+              <SelectorEmojisChat
+                deshabilitado={ocupado || (ventana === "cerrada" && !nota)}
+                alEmoji={(emoji) => {
+                  const el = cajaTexto.current;
+                  const inicio = el?.selectionStart ?? texto.length;
+                  const fin = el?.selectionEnd ?? texto.length;
+                  const nuevo = `${texto.slice(0, inicio)}${emoji}${texto.slice(fin)}`;
+                  setTexto(nuevo);
+                  requestAnimationFrame(() => {
+                    if (!el) return;
+                    const pos = inicio + emoji.length;
+                    el.focus();
+                    el.setSelectionRange(pos, pos);
+                  });
+                }}
+              />
+            </div>
           </div>
         ) : (
           <p className="m-0 text-[11px] text-muted-foreground">
