@@ -57,8 +57,19 @@ export async function consultarEffi<T = Record<string, unknown>>(
       await espera(segundos * 1000);
       continue;
     }
-    const cuerpo = (await res.json().catch(() => null)) as { ok?: boolean; data?: T[]; paginacion?: PaginacionEffi; mensaje?: string } | null;
-    if (!res.ok || !cuerpo?.ok) return { ok: false, status: res.status, error: mensajeErrorEffi(res.status, cuerpo?.mensaje) };
+    const crudo = await res.text().catch(() => "");
+    let cuerpo: { ok?: boolean; data?: T[]; paginacion?: PaginacionEffi; mensaje?: string } | null = null;
+    try {
+      cuerpo = JSON.parse(crudo);
+    } catch {
+      cuerpo = null;
+    }
+    if (!res.ok || !cuerpo?.ok) {
+      // Una respuesta 200 sin `ok` (2 dic 2026, los reportes de ventas): se dice qué forma trajo para ver si Effi la cambió. Solo los nombres de los
+      // campos (los reportes traen datos de clientes); si no es JSON, el comienzo del texto.
+      const forma = res.ok && !cuerpo?.mensaje ? (cuerpo && typeof cuerpo === "object" ? ` Trajo los campos: ${Object.keys(cuerpo).slice(0, 15).join(", ") || "ninguno"}.` : ` No trajo JSON: «${crudo.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}».`) : "";
+      return { ok: false, status: res.status, error: mensajeErrorEffi(res.status, cuerpo?.mensaje) + forma };
+    }
     return { ok: true, data: cuerpo.data ?? [], paginacion: cuerpo.paginacion ?? null };
   }
   return { ok: false, status: 429, error: mensajeErrorEffi(429) };
