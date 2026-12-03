@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
 import { colaTelefono, mensajesDeIcomfly } from "./chat-tienda";
-import { colaDeConversacion, conNoLeidos, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -149,6 +149,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     telefono: m.telefono,
   }));
   const deTodas = new Map<string, ChatReciente>();
+  const deOtros = new Set<string>();
   const filasAtendidas = (atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string; atendido_por: string | null }[];
   const atendido = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_en]));
   if (guardados.error) salida.avisos.push("No se pudo leer cuáles chats tienen el bot desactivado.");
@@ -161,13 +162,16 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
       .filter((t) => conexiones?.get(t.id)?.conectado)
       .map(async (t) => {
         const { sinResponder: r, recientes: rec } = await delConector(t.id, supabase);
-        const pendientes = "error" in r ? null : sinResponderDe(r.datos);
+        // Instagram y los demás canales no cuentan, ni como pendientes ni como bot apagado ni como leídos.
+        const otros = "error" in rec ? new Set<number>() : deOtroCanal(rec.datos);
+        for (const id of otros) deOtros.add(`${t.id}:${id}`);
+        const pendientes = "error" in r ? null : sinResponderDe(r.datos, otros);
         const recientes = "error" in rec ? new Map<number, ChatReciente>() : recientesDe(rec.datos, ahora);
         for (const c of recientes.values()) deTodas.set(`${t.id}:${c.conversacion}`, c);
         if (!pendientes) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats sin responder.`);
         else if (pendientes.total > pendientes.entregados) salida.avisos.push(`${t.nombre}: iComfly dice que hay ${pendientes.total} sin responder y solo entrega ${pendientes.entregados}.`);
         if ("error" in rec) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats recientes.`);
-        const suyos = apagados.filter((a) => a.tienda_id === t.id);
+        const suyos = apagados.filter((a) => a.tienda_id === t.id && !otros.has(Number(a.conversacion_id)));
         const apagado = new Map(suyos.map((a) => [Number(a.conversacion_id), a]));
         const base = { tiendaId: t.id, tienda: t.nombre, comprobado: true };
         // Todo el que espera: lo que iComfly da como sin responder y, además, los chats recientes en espera que no vengan ahí.
@@ -232,7 +236,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   salida.botApagado = ordenarPorEspera(salida.botApagado);
   const todosEnEspera = unirEnEspera(salida.sinResponder, salida.botApagado);
   const marcado = (c: ChatPorAtender) => yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora);
-  salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c)), marcas, deTodas));
+  salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c)), marcas.filter((m) => !deOtros.has(`${m.tiendaId}:${m.conversacion}`)), deTodas));
   // Los marcados como leídos de la última semana: los que siguen esperando y, si iComfly ya no los lista, lo guardado de ellos.
   const quien = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_por ?? "Alguien"]));
   const nombres = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_nombre, telefono").in("tienda_id", ids).not("atendido_en", "is", null).limit(1000);
@@ -241,7 +245,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const enLista = new Map(todosEnEspera.map((c) => [`${c.tiendaId}:${c.conversacion}`, c]));
   for (const a of filasAtendidas) {
     const llave = `${a.tienda_id}:${Number(a.conversacion_id)}`;
-    if (pendiente.has(llave) || ahora - Date.parse(a.atendido_en) > DIAS_LEIDOS * 86_400_000) continue;
+    if (pendiente.has(llave) || deOtros.has(llave) || ahora - Date.parse(a.atendido_en) > DIAS_LEIDOS * 86_400_000) continue;
     const c = enLista.get(llave);
     const r = deTodas.get(llave);
     const g = guardado.get(llave);
