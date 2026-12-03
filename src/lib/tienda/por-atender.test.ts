@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -136,4 +136,10 @@ test("otro canal (Instagram) no cuenta como WhatsApp sin responder", () => {
   const r = sinResponderDe({ total: 4, pendientes: [{ conversation_id: 1 }, { conversation_id: 2 }, { conversation_id: 3 }, { conversation_id: 9, platform: "messenger" }], respuestas_que_no_llegaron: [{ conversation_id: 2 }] }, otros);
   assert.deepEqual(r.chats.map((c) => c.conversacion).sort(), [1, 3]);
   assert.deepEqual([r.total, r.entregados], [2, 2]);
+});
+
+test("sin número y sin ser de WhatsApp según las recientes: sale; el que no se ha abierto se queda", () => {
+  const c = (conversacion: number, cola: string | null) => ({ tiendaId: "t1", conversacion, cola });
+  const r = sinOtrosCanales([c(1, "1958"), c(2, null), c(3, null), c(4, null)], new Set(["t1:1", "t1:2", "t1:4"]), new Set(["t1:4"]));
+  assert.deepEqual(r.map((x) => x.conversacion), [1, 3, 4]);
 });
