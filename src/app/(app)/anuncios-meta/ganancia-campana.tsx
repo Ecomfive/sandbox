@@ -3,7 +3,7 @@ import { margenBruto, NOMBRE_FUENTE } from "@/lib/meta-ads/rentabilidad";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
 
 export const conSigno = (n: number | null) => (n === null ? "—" : `${n < 0 ? "−" : ""}${dolares(Math.abs(n))}`);
-const pct = (n: number) => `${Math.round(n * 100)}00a0%`;
+const pct = (n: number) => `${Math.round(n * 100)}\u00a0%`;
 /** Lo que se resta va con su signo menos. */
 const resta = (n: number | null) => (n === null ? "—" : `−${dolares(n)}`);
 
