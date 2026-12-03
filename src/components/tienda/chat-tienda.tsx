@@ -33,6 +33,7 @@ import {
   ACEPTAR_ADJUNTOS_CHAT,
   EnviarAdjuntoChat,
 } from "./enviar-adjunto-chat";
+import { GrabarVozChat } from "./grabar-voz-chat";
 
 // El chat de WhatsApp de un cliente en el número de su tienda, por iComfly (13 nov 2026; prototipo «Chat de tiendas con iComfly» aprobado). Se usa en la ficha
 // del pedido (sin apartado propio). Se vuelve a leer cada 8 segundos mientras está a la vista (iComfly no avisa de los mensajes nuevos).
@@ -261,11 +262,13 @@ export function ChatTienda({
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
   const [adjunto, setAdjunto] = useState<File | null>(null);
+  const [arrastrando, setArrastrando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
   const inputArchivo = useRef<HTMLInputElement>(null);
+  const capasArrastre = useRef(0);
   const ultimo = useRef<number | null>(null);
   const clave = JSON.stringify(destino);
 
@@ -366,8 +369,81 @@ export function ChatTienda({
     void leer();
   }
 
+  const traeArchivos = (e: React.DragEvent) =>
+    e.dataTransfer.types.includes("Files");
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="relative flex h-full min-h-0 flex-col"
+      onDragEnter={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        e.preventDefault();
+        capasArrastre.current += 1;
+        setArrastrando(true);
+      }}
+      onDragOver={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect =
+          ventana === "cerrada" || nota || ocupado ? "none" : "copy";
+      }}
+      onDragLeave={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        capasArrastre.current = Math.max(0, capasArrastre.current - 1);
+        if (capasArrastre.current === 0) setArrastrando(false);
+      }}
+      onDrop={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        e.preventDefault();
+        capasArrastre.current = 0;
+        setArrastrando(false);
+        const archivo = e.dataTransfer.files[0];
+        if (!archivo) return;
+        if (ventana === "cerrada") {
+          mostrarToast(
+            "Fuera de las 24 h: solo puedes mandar una plantilla.",
+            "destructive",
+          );
+          return;
+        }
+        if (nota) {
+          mostrarToast(
+            "Desactiva «Nota interna» para enviar un archivo al cliente.",
+            "destructive",
+          );
+          return;
+        }
+        if (!ocupado) setAdjunto(archivo);
+      }}
+    >
+      {arrastrando && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primario bg-card/95 p-4 text-center shadow-sm"
+        >
+          <svg
+            width="36"
+            height="36"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-primario"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <span className="text-sm font-semibold text-foreground">
+            Suelta aquí para enviar al cliente
+          </span>
+          <span className="text-xs text-muted-foreground">
+            Imagen, captura, audio, video o documento
+          </span>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5 border-b border-border px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 text-sm font-semibold">
@@ -529,6 +605,17 @@ export function ChatTienda({
                 <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
               </svg>
             </button>
+            <GrabarVozChat
+              deshabilitado={ocupado || nota || ventana === "cerrada"}
+              motivoDeshabilitado={
+                ventana === "cerrada"
+                  ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                  : nota
+                    ? "Las notas internas son solo de texto"
+                    : "Grabar nota de voz"
+              }
+              alGrabado={(f) => setAdjunto(f)}
+            />
             <textarea
               rows={1}
               value={texto}
