@@ -257,6 +257,32 @@ const CODIGO = [
   // Sube a un producto las fotos que le falten; devuelve cuántas no se pudieron subir.
   // `reg` (opcional) es la lista de direcciones que Dropi ya recibió de un intento anterior: esas no se vuelven a subir y las que sí suben se anotan ahí. Dropi cambia el nombre
   // de cada archivo, así que `tiene` (por nombre) no basta para saber cuáles ya están (20 nov 2026, la Turmeric Curcumin llegó a 19 fotos repetidas).
+  // Las fotos de la galería del producto con su ID (sin las de las variaciones), la principal primero.
+  "function galIds(o){return(Array.isArray(o.gallery)?o.gallery:[]).filter(function(f){return!f.variation_id}).map(function(f){var s=String(f.urlS3!=null?f.urlS3:'').trim()||String(f.url!=null?f.url:'').trim();return{id:Number(f.id),nombre:s.split('/').pop()||'',main:f.main===true}}).sort(function(a,b){return Number(b.main)-Number(a.main)})}",
+  // Dejar la galería como se pidió desde la ficha (3 dic 2026, galeria-dropi.ts). Dropi solo deja borrar una foto y subir otra, y la principal es la que se sube marcada.
+  // Si la principal y el orden de las que quedan no cambian y las nuevas van al final («quitar»), se suben las nuevas y se borran las que sobran; si no («rehacer»), se
+  // suben todas en el orden pedido (la primera como principal) y después se borran todas las de antes. Nunca se borra nada antes de subir todo. Lo decidido en el
+  // primer intento (modo, IDs por borrar, direcciones por subir) y las ya subidas vuelven en `galeria` para que un reintento siga desde ahí.
+  "async function galeria(id,n,g){",
+  "var D=Array.isArray(g.fotos)?g.fotos:[],S=Array.isArray(g.subidas)?g.subidas.slice():[],modo=g.modo,B=modo&&Array.isArray(g.borrar)?g.borrar.slice():null,U=modo&&Array.isArray(g.subir)?g.subir.slice():null;",
+  "var st=function(){return{modo:modo,borrar:B,subir:U,subidas:S}},mal=function(e){return{ok:false,error:e,galeria:st()}};",
+  "if(!D.length)return mal('El cambio de fotos no trae ninguna foto.');",
+  "if(!modo||!B||!U){var G=galIds(n),us={},pos=D.map(function(f){var k=ck(f.nombre);for(var i=0;i<G.length;i++)if(!us[i]&&ck(G[i].nombre)===k){us[i]=1;return i}return -1});",
+  "var ex=pos.filter(function(p){return p>=0}),orden=ex.every(function(p,i){return!i||p>ex[i-1]}),alFinal=pos.every(function(p,i){return p>=0||pos.slice(i).every(function(q){return q<0})});",
+  "modo=pos[0]===0&&G[0].main&&orden&&alFinal?'quitar':'rehacer';",
+  "B=G.filter(function(x,i){return modo==='rehacer'||!us[i]}).map(function(x){return x.id});",
+  "U=D.filter(function(f,i){return modo==='rehacer'||pos[i]<0}).map(function(f){return f.url})}",
+  "for(var i=0;i<D.length;i++){var f=D[i];if(U.indexOf(f.url)<0||S.indexOf(f.url)>=0)continue;",
+  "if(await subir(id,{url:f.url,nombre:f.nombre,main:modo==='rehacer'&&i===0}))S.push(f.url);else return mal('No se pudo subir la foto '+f.nombre+porque()+'. Todavía no se quitó ninguna foto: al reintentar sigue desde ahí.')}",
+  "var a=await pedir('/products/'+id),w=a.j&&a.j.objects;if(!a.ok||!w)return mal('Se subieron las fotos, pero no se pudo volver a leer el producto antes de quitar las de antes: '+motivo(a));",
+  "var hay={};galIds(w).forEach(function(x){hay[x.id]=1});",
+  "for(var j=0;j<B.length;j++){if(!hay[B[j]])continue;var r=await pedir('/product/photos/'+B[j],'DELETE');if(!r.ok)return mal('No se pudo quitar una foto de Dropi: '+motivo(r))}",
+  "var v=await pedir('/products/'+id),z=v.j&&v.j.objects;if(!v.ok||!z)return mal('Se cambiaron las fotos, pero no se pudo comprobar en Dropi.');",
+  "var Z=galIds(z),qd=Z.filter(function(x){return B.indexOf(x.id)>=0}).length;",
+  "if(qd)return mal('Dropi sigue mostrando '+qd+' foto(s) que se pidió quitar.');",
+  "if(Z.length!==D.length)return mal('Dropi muestra '+Z.length+' foto(s) y se pidieron '+D.length+'.');",
+  "if(!Z.some(function(x){return x.main}))return mal('Dropi no muestra ninguna foto como principal.');",
+  "return{ok:true,galeria:st()}}",
   "async function subirFotos(id,n,fs,principal,reg){var mal=0;fs=unicas(fs);for(var i=0;i<fs.length;i++){if(reg&&reg.indexOf(fs[i].url)>=0)continue;if(tiene(n,fs[i].nombre)){if(reg)reg.push(fs[i].url);continue}if(await subir(id,{url:fs[i].url,nombre:fs[i].nombre,main:principal&&i===0})){if(reg)reg.push(fs[i].url)}else mal++}return mal}",
   // Archivar (o sacar de Archivados) un producto en Dropi: `archiveProduct` / `activateProduct` (las que llama el botón de «Mis productos»; se vuelve a leer para
   // comprobar). **No `unarchive`**: Dropi responde bien a esa ruta pero no desarchiva (28 oct 2026, el 8537 «Truly Jelly Booster» quedó archivado).
@@ -470,6 +496,7 @@ const CODIGO = [
   "if(c.sugerido!=null&&Math.abs(Number(n.suggested_price)-c.sugerido)>0.005)return{ok:false,error:'Dropi sigue mostrando el precio sugerido $'+n.suggested_price+'.'};",
   "if(c.guia!==null&&n.name_in_guide!==c.guia)return{ok:false,error:'Dropi sigue mostrando en la guía «'+n.name_in_guide+'».'};",
   "if(Array.isArray(c.fotos)&&c.fotos.length){var mal=await subirFotos(c.producto,n,c.fotos,false);if(mal)return{ok:false,error:'No se pudieron subir '+mal+' foto(s) a Dropi'+porque()+'.'}}",
+  "if(c.galeria&&Array.isArray(c.galeria.fotos)&&c.galeria.fotos.length)return galeria(c.producto,n,c.galeria);",
   "return{ok:true}}",
   // Un código por pulsación (20 nov 2026: el Shilajit y 7 productos nuevos se crearon dos y tres veces). Un favorito pulsado antes (uno viejo que la ventana
   // rechazó por desactualizado, o una pulsación repetida) se quedaba escuchando en la pestaña y, al pulsar «Aplicar» en la ventana, aplicaba también: la ventana

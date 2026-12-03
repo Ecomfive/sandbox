@@ -110,7 +110,7 @@ export function AplicarDropi({ puedeEscribir }: { puedeEscribir: boolean }) {
       {
         tipo: "aplicar",
         k,
-        cambios: cambios.map(({ id, tipo, quitarPrivados, restaurar, nuevo, producto, nombre, guia, precio, sugerido, descripcion, fotos, datos, privatizar, stock, devolver, reserva, republicar, sumar }) => ({
+        cambios: cambios.map(({ id, tipo, quitarPrivados, restaurar, nuevo, producto, nombre, guia, precio, sugerido, descripcion, fotos, galeria, datos, privatizar, stock, devolver, reserva, republicar, sumar }) => ({
           id,
           tipo,
           quitarPrivados,
@@ -123,6 +123,7 @@ export function AplicarDropi({ puedeEscribir }: { puedeEscribir: boolean }) {
           sugerido,
           descripcion,
           fotos,
+          galeria,
           datos: tipo === "privatizar" ? privatizar : tipo === "stock" ? stock : tipo === "reserva" ? reserva : tipo === "apagar" ? devolver : tipo === "republicar" ? (republicar ?? sumar) : datos,
         })),
       },
@@ -337,11 +338,15 @@ function DetalleCambio({ c }: { c: CambioParaDropi }) {
           {c.sugerido !== null && `Sugerido ${c.sugeridoAntes !== null ? `${montoUrl(c.sugeridoAntes)} → ` : ""}${montoUrl(c.sugerido)}`}
         </span>
       )}
-      {(c.descripcion || c.fotos.length > 0) && (
+      {(c.descripcion || c.fotos.length > 0 || c.galeria) && (
         <span className="text-xs">
-          {c.descripcion ? "Descripción nueva" : ""}
-          {c.descripcion && c.fotos.length > 0 ? " · " : ""}
-          {c.fotos.length > 0 ? `${c.fotos.length} ${c.fotos.length === 1 ? "foto" : "fotos"} por subir` : ""}
+          {[
+            c.descripcion ? "Descripción nueva" : "",
+            c.fotos.length > 0 ? `${c.fotos.length} ${c.fotos.length === 1 ? "foto" : "fotos"} por subir` : "",
+            c.galeria ? `Fotos nuevas en Dropi: quedan ${c.galeria.fotos.length}, la primera como principal` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       )}
       <span className="text-xs text-muted-foreground">

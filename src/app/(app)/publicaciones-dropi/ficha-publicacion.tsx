@@ -564,7 +564,7 @@ function ContenidoFicha({
 
           {!p.sinPublicar && (
             <Seccion icono={FotosIcon} titulo="Fotos">
-              <FotosPublicacion key={p.id} id={p.id} />
+              <FotosPublicacion key={p.id} id={p.id} puedeEscribir={puedeEscribir} />
             </Seccion>
           )}
 

@@ -9,6 +9,7 @@ import { requireModuloEscritura } from "@/lib/auth";
 import { normalizarDatosDevolver, normalizarUnidades, type DatosDevolver } from "@/lib/publicaciones/apagar-dropi";
 import { normalizarDatosCrear, unirSubidas, type DatosCrearDropi, type FotoCrear } from "@/lib/publicaciones/crear-dropi";
 import { unaPorFoto } from "@/lib/publicaciones/fotos-dropi";
+import { normalizarGaleria, unirEstadoGaleria, type GaleriaDropi } from "@/lib/publicaciones/galeria-dropi";
 import { destinosDe, normalizarDatosPrivatizar, quienesDe, type DatosPrivatizar } from "@/lib/publicaciones/privatizar-dropi";
 import type { VariacionLeida } from "@/lib/publicaciones/privatizar-variable";
 import { normalizarDatosStock, textoVariacion, type DatosStock } from "@/lib/publicaciones/stock-dropi";
@@ -52,6 +53,8 @@ export interface CambioParaDropi {
   /** «cambio»: la descripción nueva (null = no se cambia) y las fotos que se suben. */
   descripcion: string | null;
   fotos: FotoCrear[];
+  /** «cambio» de la galería desde la ficha (3 dic 2026): cómo deben quedar las fotos y cómo va (galeria-dropi.ts); null = no la cambia. */
+  galeria: GaleriaDropi | null;
   /** «crear»: todo lo que Dropi pide para publicar el producto. */
   datos: DatosCrearDropi | null;
   /** «privatizar»: a quién, cuántas unidades, de qué bodega y con qué nombre y precio (al favorito viaja como `datos`). */
@@ -454,6 +457,7 @@ export async function pendientesParaDropi(codigoPais: string): Promise<{ error?:
       restaurar: f.restaurar === true,
       descripcion: (f.descripcion as string | null | undefined) ?? null,
       fotos: f.tipo === "republicar" || f.tipo === "privatizar" ? (deSistema.get(f.publicacion_id as string) ?? []) : normalizarDatosCrear({ fotos: f.fotos }).fotos,
+      galeria: f.tipo === "cambio" || f.tipo == null ? normalizarGaleria(f.datos) : null,
       datos: f.tipo === "crear" ? normalizarDatosCrear(f.datos) : null,
       privatizar: f.tipo === "privatizar" ? normalizarDatosPrivatizar(f.datos) : null,
       quitarPrivados: f.quitar_privados === true,
@@ -483,7 +487,7 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
   if (!pais) return { error: "País no válido." };
   if (!Array.isArray(resultados) || resultados.length > MAX) return { error: "Resultados no válidos." };
   const limpios = resultados
-    .map((r) => r as { subidas?: unknown; id?: unknown; ok?: unknown; error?: unknown; nuevo?: unknown; archivado?: unknown; aviso?: unknown; salida?: unknown; antes?: unknown; stock?: unknown; bodegas?: unknown; variacion?: unknown; unidades?: unknown; devuelto?: unknown; reservas?: unknown; privado?: unknown; fotosFaltan?: unknown; archivoPendiente?: unknown; b280?: unknown })
+    .map((r) => r as { subidas?: unknown; id?: unknown; ok?: unknown; error?: unknown; nuevo?: unknown; archivado?: unknown; aviso?: unknown; salida?: unknown; antes?: unknown; stock?: unknown; bodegas?: unknown; variacion?: unknown; unidades?: unknown; devuelto?: unknown; reservas?: unknown; privado?: unknown; fotosFaltan?: unknown; archivoPendiente?: unknown; b280?: unknown; galeria?: unknown })
     .filter((r) => typeof r.id === "string" && UUID.test(r.id))
     .map((r) => ({
       id: r.id as string,
@@ -521,6 +525,8 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
       fotosFaltan: Array.isArray(r.fotosFaltan) ? (r.fotosFaltan as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 20).map((x) => x.slice(0, 120)) : [],
       // «crear»: las direcciones de las fotos que Dropi ya recibió (se vuelven a revisar contra las del cambio al guardarlas).
       subidas: Array.isArray(r.subidas) ? (r.subidas as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 20).map((x) => x.slice(0, 600)) : [],
+      // «cambio» de la galería: lo que decidió el favorito y lo que ya subió (se revisa contra la galería del cambio al guardarlo).
+      galeria: r.galeria && typeof r.galeria === "object" ? (r.galeria as Record<string, unknown>) : null,
       // El ID del producto que creó una republicación (aunque haya fallado un paso después).
       nuevo: Number.isInteger(r.nuevo) && (r.nuevo as number) > 0 && (r.nuevo as number) < 100_000_000 ? (r.nuevo as number) : null,
     }));
@@ -756,16 +762,20 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
       else errores++;
       continue;
     }
+    // La galería pedida desde la ficha: lo que ya hizo el favorito queda en el cambio, así un reintento sigue desde ahí (no vuelve a subir ni borra de más).
+    const galeria = normalizarGaleria(f.datos);
+    const conGaleria = galeria ? { datos: { ...(typeof f.datos === "object" && f.datos !== null ? (f.datos as Record<string, unknown>) : {}), galeria: unirEstadoGaleria(galeria, r.galeria) } } : {};
     await supabase
       .from("dropi_cambios_pendientes")
-      .update(r.ok ? { estado: "aplicado", aplicado_en: ahora, error: null, intentos: Number(f.intentos) + 1 } : { estado: "error", error: r.error, intentos: Number(f.intentos) + 1 })
+      .update({ ...(r.ok ? { estado: "aplicado", aplicado_en: ahora, error: null, intentos: Number(f.intentos) + 1 } : { estado: "error", error: r.error, intentos: Number(f.intentos) + 1 }), ...conGaleria })
       .eq("id", r.id);
+    if (r.ok && galeria) await galeriaAplicada(supabase, f.publicacion_id as string, Number(f.dropi_producto_id), galeria.fotos);
     auditoria.push({
       accion: r.ok ? "dropi_nombre_aplicado" : "dropi_nombre_error",
       entidad: "dropi_publicaciones",
       entidadId: f.publicacion_id as string,
       detalle: r.ok
-        ? `ID ${f.dropi_producto_id} · ${[f.nombre ? `«${f.nombre}»` : "", f.nombre_guia ? `guía «${f.nombre_guia}»` : "", f.precio != null ? `precio ${montoDePais(Number(f.precio), codigoPais)}` : "", f.precio_sugerido != null ? `sugerido ${montoDePais(Number(f.precio_sugerido), codigoPais)}` : "", f.descripcion ? "descripción" : ""].filter(Boolean).join(" · ")} (desde Dropi)`
+        ? `ID ${f.dropi_producto_id} · ${[f.nombre ? `«${f.nombre}»` : "", f.nombre_guia ? `guía «${f.nombre_guia}»` : "", f.precio != null ? `precio ${montoDePais(Number(f.precio), codigoPais)}` : "", f.precio_sugerido != null ? `sugerido ${montoDePais(Number(f.precio_sugerido), codigoPais)}` : "", f.descripcion ? "descripción" : "", galeria ? `galería de ${galeria.fotos.length} ${galeria.fotos.length === 1 ? "foto" : "fotos"}` : ""].filter(Boolean).join(" · ")} (desde Dropi)`
         : `ID ${f.dropi_producto_id} · ${r.error}`,
     });
     // Un precio aplicado es un cambio de precio de hoy (30 oct 2026): la ficha no espera a que lo vea la lectura del catálogo.
@@ -778,7 +788,7 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
     // de subir o bajar el precio; el nombre, la de optimizar el título; la descripción y las fotos, las suyas. Así nadie tiene que
     // pulsar «Ya lo hice» después de «Aplicar en Dropi».
     if (r.ok) {
-      const fotos = Array.isArray(f.fotos) ? f.fotos.length : 0;
+      const fotos = Array.isArray(f.fotos) ? f.fotos.length : galeria ? galeria.fotos.length : 0;
       const hechas: { tipos: string[]; nota: string }[] = [
         ...(f.precio != null ? [{ tipos: ["subir_precio", "igualar_precio"], nota: `Aplicado en Dropi: ${montoDePais(Number(f.precio), codigoPais)}` }] : []),
         ...(f.nombre ? [{ tipos: ["optimizar_titulo"], nota: `Aplicado en Dropi: «${f.nombre}»` }] : []),
@@ -800,4 +810,40 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
   await registrarAuditoriaLote(auditoria);
   revalidatePath("/publicaciones-dropi");
   return { aplicados, errores };
+}
+
+const TIPO_POR_EXTENSION: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+
+/**
+ * Cambiada la galería en Dropi (3 dic 2026), las fotos de la ficha quedan como Dropi sin esperar la copia de la mañana: las pedidas, en su orden y la
+ * primera como principal (las subidas desde la ficha se anotan con su archivo de Storage); las demás, fuera de Dropi (la copia se conserva). La copia de
+ * la mañana las vuelve a revisar contra Dropi.
+ */
+async function galeriaAplicada(supabase: ReturnType<typeof createServiceClient>, publicacionId: string, productoId: number, fotos: readonly FotoCrear[]) {
+  const { data, error } = await supabase.from("dropi_publicacion_fotos").select("id, nombre, url, en_dropi").eq("publicacion_id", publicacionId);
+  if (error) return;
+  const filas = (data ?? []) as { id: string; nombre: string; url: string; en_dropi: boolean }[];
+  const ahora = new Date().toISOString();
+  const usadas = new Set<string>();
+  for (const [i, f] of fotos.entries()) {
+    const fila = filas.find((x) => x.url === f.url && !usadas.has(x.id));
+    if (fila) {
+      usadas.add(fila.id);
+      await supabase.from("dropi_publicacion_fotos").update({ principal: i === 0, orden: i, en_dropi: true, actualizado_en: ahora }).eq("id", fila.id);
+      continue;
+    }
+    const ruta = /\/storage\/v1\/object\/public\/wms-productos\/(publicaciones\/[^?#]+)$/.exec(f.url)?.[1];
+    if (!ruta) continue;
+    const { data: nueva } = await supabase
+      .from("dropi_publicacion_fotos")
+      .upsert(
+        { publicacion_id: publicacionId, dropi_producto_id: Number.isInteger(productoId) && productoId > 0 ? productoId : null, nombre: f.nombre, origen_url: f.url, ruta, url: f.url, tipo: TIPO_POR_EXTENSION[f.nombre.split(".").pop()?.toLowerCase() ?? ""] ?? "image/jpeg", principal: i === 0, orden: i, en_dropi: true, actualizado_en: ahora },
+        { onConflict: "publicacion_id,nombre" },
+      )
+      .select("id")
+      .maybeSingle();
+    if (nueva) usadas.add(nueva.id as string);
+  }
+  const fuera = filas.filter((x) => x.en_dropi && !usadas.has(x.id)).map((x) => x.id);
+  if (fuera.length) await supabase.from("dropi_publicacion_fotos").update({ en_dropi: false, principal: false, actualizado_en: ahora }).in("id", fuera);
 }
