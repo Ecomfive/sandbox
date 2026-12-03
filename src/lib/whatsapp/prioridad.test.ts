@@ -115,3 +115,10 @@ test("tablero: Por atender por urgencia; En conversación y Cerrados con lo más
   assert.deepEqual(t.en_conversacion.map((x) => x.id), ["nuevo", "viejo"]);
   assert.deepEqual(t.cerrados.map((x) => x.id), ["cerrado"]);
 });
+
+test("tablero: un chat con tareas pendientes no se pierde aunque ya haya pasado su plazo", () => {
+  const base = { grupo: null, vip: false, esperandoDesde: null, ultimoMensajeEn: hace(60 * 24 * 30) };
+  assert.equal(columnaDelChat({ ...base, resuelta: true }, AHORA), null);
+  assert.equal(columnaDelChat({ ...base, resuelta: true, conTareas: true }, AHORA), "cerrados");
+  assert.equal(columnaDelChat({ ...base, resuelta: false, conTareas: true }, AHORA), "en_conversacion");
+});

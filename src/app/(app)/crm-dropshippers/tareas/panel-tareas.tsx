@@ -37,6 +37,7 @@ export function FilaTarea({ t, alCambiar, compacta = false }: { t: TareaVista; a
           {t.cliente && <span className="font-medium text-foreground">{t.cliente}</span>}
           {t.vip && <Pastilla tono="oscuro">VIP</Pastilla>}
           {t.producto && t.origen !== "llegada" && <span>· {t.producto}</span>}
+          {t.origen === "ia" && <span title="La creó la IA al leer el chat: si no hace falta, márcala como hecha">· Creada por la IA</span>}
           {fecha && <span className={t.grupo === "atrasada" ? "font-medium text-destructive" : t.grupo === "hoy" ? "font-medium text-foreground" : ""}>· {fecha}</span>}
           {!compacta && <span>· {t.responsable ? (t.esMia ? "Tú" : t.responsable) : "Sin responsable"}</span>}
         </span>

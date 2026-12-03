@@ -413,6 +413,8 @@ export function Bandeja({
   );
   const [datos, setDatos] = useState(inicial);
   const [filtro, setFiltro] = useState<Filtro>(abrirInicial ? "todas" : "sinResponder");
+  // «Con tareas» (3 dic 2026, pedido de Jhokser): solo los chats con algo por hacer, en la lista y en el tablero, también los resueltos y archivados.
+  const [conTareas, setConTareas] = useState(false);
   const [numero, setNumero] = useState<string>("todos");
   // El país del número por el que entró cada chat (migración 0209): «todos» o un código ISO.
   const [paisSel, setPaisSel] = useState<string>("todos");
@@ -750,7 +752,9 @@ export function Bandeja({
               (c) =>
                 // El chat abierto se queda en la lista aunque ya no cumpla el filtro (al leerlo deja de estar «Sin responder»), como en WhatsApp.
                 c.id === elegido ||
-                (filtro === "archivadas"
+                (conTareas
+                  ? !!c.tareas
+                  : filtro === "archivadas"
                   ? c.archivada
                   : !c.archivada && (filtro === "sinResponder" ? sinResponder(c) : filtro === "mias" ? c.asignadaAId === miId : filtro === "resueltas" ? c.estado === "resuelta" : true)),
             )
@@ -758,18 +762,18 @@ export function Bandeja({
         ),
       ]),
     );
-  }, [areas, delNumero, filtro, buscar, miId, elegido]);
+  }, [areas, delNumero, filtro, buscar, miId, elegido, conTareas]);
 
   // El tablero: los chats del área elegida (y, con «Mis chats», solo los tuyos) repartidos en sus columnas, cada una por urgencia.
   const tablero = useMemo(() => {
     const q = buscar.trim().toLowerCase();
     const chats = delNumero
-      .filter((c) => c.area === areaTablero && !c.archivada && (!soloMios || c.asignadaAId === miId))
+      .filter((c) => c.area === areaTablero && (conTareas ? !!c.tareas : !c.archivada) && (!soloMios || c.asignadaAId === miId))
       .filter((c) => !q || [c.nombre, c.nombrePerfil, c.codigo, ...c.tiendas].some((x) => x?.toLowerCase().includes(q)))
-      .map((c) => ({ c, esperandoDesde: esperandoDesde(c), grupo: c.motivo?.grupo ?? null, vip: c.vip, ultimoMensajeEn: c.ultimoMensajeEn, resuelta: c.estado === "resuelta" }));
+      .map((c) => ({ c, esperandoDesde: esperandoDesde(c), grupo: c.motivo?.grupo ?? null, vip: c.vip, ultimoMensajeEn: c.ultimoMensajeEn, resuelta: c.estado === "resuelta", conTareas: !!c.tareas }));
     const r = repartirTablero(chats);
     return COLUMNAS_TABLERO.map((col) => ({ ...col, chats: r[col.id].map((x) => x.c) }));
-  }, [delNumero, areaTablero, soloMios, miId, buscar]);
+  }, [delNumero, areaTablero, soloMios, miId, buscar, conTareas]);
   const enTablero = vistaBandeja === "tablero";
 
   const sel = datos.conversaciones.find((c) => c.id === elegido) ?? null;
@@ -1565,10 +1569,13 @@ export function Bandeja({
             <button
               key={o.id}
               type="button"
-              aria-pressed={filtro === o.id}
-              onClick={() => setFiltro(filtro === o.id && o.id !== "todas" ? "todas" : o.id)}
+              aria-pressed={!conTareas && filtro === o.id}
+              onClick={() => {
+                setConTareas(false);
+                setFiltro(!conTareas && filtro === o.id && o.id !== "todas" ? "todas" : o.id);
+              }}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] ${
-                filtro === o.id ? "bg-[var(--wa-acento-suave)] font-semibold text-[var(--wa-acento-suave-texto)]" : "bg-[var(--wa-panel)] text-[var(--wa-sec)] hover:bg-[var(--wa-borde)]"
+                !conTareas && filtro === o.id ? "bg-[var(--wa-acento-suave)] font-semibold text-[var(--wa-acento-suave-texto)]" : "bg-[var(--wa-panel)] text-[var(--wa-sec)] hover:bg-[var(--wa-borde)]"
               } ${anilloFoco}`}
             >
               {o.texto}
@@ -1576,6 +1583,19 @@ export function Bandeja({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-pressed={conTareas}
+          onClick={() => setConTareas((x) => !x)}
+          title="Solo los chats con tareas pendientes, también los resueltos y archivados"
+          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] ${
+            conTareas ? "bg-[var(--wa-acento-suave)] font-semibold text-[var(--wa-acento-suave-texto)]" : "bg-[var(--wa-panel)] text-[var(--wa-sec)] hover:bg-[var(--wa-borde)]"
+          } ${anilloFoco}`}
+        >
+          <TareasIcon className="h-3.5 w-3.5" />
+          Con tareas
+          <span className="tabular-nums">{delNumero.filter((c) => !!c.tareas).length}</span>
+        </button>
         {escribe && datos.numerosEmpresa.length > 1 && (
           <span className="ml-auto">
             <BotonWhatsappInterno numeros={datos.numerosEmpresa} areas={areas} alElegir={(d, h) => void abrirInterno(d, h)} ocupado={abriendoInterno} internos={chatsInternos} conTexto />
@@ -1753,7 +1773,7 @@ export function Bandeja({
               )}
               <ul className="m-0 flex-1 list-none overflow-y-auto p-0">
                 {chats.map((c) => filaChat(c, ancha))}
-                {!chats.length && <li className="px-4 py-10 text-center text-sm text-[var(--wa-sec)]">{filtro === "sinResponder" ? "Nada sin responder." : filtro === "resueltas" ? "No hay conversaciones resueltas." : filtro === "archivadas" ? "No hay chats archivados." : "No hay conversaciones con este filtro."}</li>}
+                {!chats.length && <li className="px-4 py-10 text-center text-sm text-[var(--wa-sec)]">{conTareas ? "Ningún chat con tareas pendientes." : filtro === "sinResponder" ? "Nada sin responder." : filtro === "resueltas" ? "No hay conversaciones resueltas." : filtro === "archivadas" ? "No hay chats archivados." : "No hay conversaciones con este filtro."}</li>}
               </ul>
               {a !== miArea && <p className="m-0 border-t border-[var(--wa-borde)] bg-[var(--wa-panel)] px-4 py-2 text-xs text-[var(--wa-sec)]">Supervisión: lo que abras aquí no se marca leído</p>}
             </section>

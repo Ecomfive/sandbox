@@ -148,6 +148,8 @@ export const HORAS_CERRADOS = 24;
 
 export interface ChatParaTablero extends ChatParaOrdenar {
   resuelta: boolean;
+  /** Tiene tareas pendientes: no sale del tablero aunque ya haya pasado su plazo (3 dic 2026: un chat cerrado con algo por hacer no se puede perder). */
+  conTareas?: boolean;
 }
 
 /**
@@ -157,8 +159,8 @@ export interface ChatParaTablero extends ChatParaOrdenar {
 export function columnaDelChat(c: ChatParaTablero, ahora = Date.now()): ColumnaTablero | null {
   if (c.esperandoDesde) return "por_atender";
   const hace = ahora - (c.ultimoMensajeEn ? new Date(c.ultimoMensajeEn).getTime() : 0);
-  if (c.resuelta) return hace <= HORAS_CERRADOS * 3_600_000 ? "cerrados" : null;
-  return hace <= HORAS_EN_CONVERSACION * 3_600_000 ? "en_conversacion" : null;
+  if (c.resuelta) return c.conTareas || hace <= HORAS_CERRADOS * 3_600_000 ? "cerrados" : null;
+  return c.conTareas || hace <= HORAS_EN_CONVERSACION * 3_600_000 ? "en_conversacion" : null;
 }
 
 /** Los chats repartidos en las columnas del tablero: «Por atender» por urgencia (lo vencido arriba), las demás con lo más reciente arriba. No cambia la lista original. */
