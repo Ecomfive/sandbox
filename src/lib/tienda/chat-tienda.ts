@@ -126,51 +126,31 @@ const palabras = (t: string | null | undefined) =>
       .filter((w) => w.length >= 3),
   );
 
-/** Un chat de iComfly con mensajes pendientes: los 4 dígitos que deja ver, el nombre del contacto y cuántos. */
+/** Un chat con mensajes sin responder: los 4 dígitos que deja ver iComfly, el nombre del contacto, cuántos son y de qué tienda es. */
 export interface ChatPendiente {
-  cola: string;
+  cola: string | null;
   nombre: string;
-  /** Los mensajes sin leer en iComfly. */
   cuenta: number;
-  /**
-   * Ya leído, pero el último mensaje es del cliente y nadie le respondió (24 nov 2026: antes contaba como «1 sin leer» y atención decía que sí los había
-   * leído). Se muestra aparte, sin número.
-   */
-  espera?: boolean;
-}
-
-/** Lo que lleva cada pedido de la lista: los sin leer (el número rojo) y si, ya leído, el cliente espera respuesta (un punto, sin número). */
-export interface ChatDelPedido {
-  sinLeer: number;
-  espera: boolean;
+  tiendaId?: string;
 }
 
 /**
- * El numerito de WhatsApp de cada pedido de la lista (13 nov 2026, pedido de Hernán). iComfly da el número oculto, así que un chat va con los pedidos cuyo
- * teléfono termina en esos 4 dígitos Y cuyo cliente comparte una palabra del nombre con el contacto (Hernán: que coincidan los dos). Si el nombre no coincide
- * («prd», «🙂»), ninguno: mejor sin numerito que en el cliente equivocado. Un mismo cliente con varios pedidos lo lleva en todos.
+ * El numerito rojo de WhatsApp de cada pedido de la lista: cuántos mensajes del cliente esperan respuesta. iComfly da el número oculto, así que un chat va
+ * con los pedidos (de su tienda) cuyo teléfono termina en esos 4 dígitos Y cuyo cliente comparte una palabra del nombre con el contacto (Hernán: que
+ * coincidan los dos). Si el nombre no coincide («prd», «🙂»), ninguno. Un mismo cliente con varios pedidos lo lleva en todos.
  */
-export function pendientesPorPedido(filas: { id: string; cliente: string | null; colaTel?: string | null }[], chats: ChatPendiente[]): Record<string, ChatDelPedido> {
-  const porCola = new Map<string, { id: string; cliente: string | null }[]>();
+export function pendientesPorPedido(filas: { id: string; cliente: string | null; colaTel?: string | null; tiendaId?: string }[], chats: ChatPendiente[]): Record<string, number> {
+  const porCola = new Map<string, { id: string; cliente: string | null; tiendaId?: string }[]>();
   for (const f of filas) if (f.colaTel) porCola.set(f.colaTel, [...(porCola.get(f.colaTel) ?? []), f]);
-  const res: Record<string, ChatDelPedido> = {};
+  const res: Record<string, number> = {};
   for (const ch of chats) {
-    const sinLeer = ch.cuenta > 0 ? ch.cuenta : 0;
-    if (!sinLeer && !ch.espera) continue;
+    if (!ch.cola || ch.cuenta <= 0) continue;
     const delContacto = palabras(ch.nombre);
     if (!delContacto.size) continue;
     for (const f of porCola.get(ch.cola) ?? [])
-      if ([...palabras(f.cliente)].some((w) => delContacto.has(w))) {
-        const antes = res[f.id] ?? { sinLeer: 0, espera: false };
-        res[f.id] = { sinLeer: Math.max(antes.sinLeer, sinLeer), espera: antes.espera || !!ch.espera };
-      }
+      if ((!ch.tiendaId || !f.tiendaId || ch.tiendaId === f.tiendaId) && [...palabras(f.cliente)].some((w) => delContacto.has(w))) res[f.id] = Math.max(res[f.id] ?? 0, ch.cuenta);
   }
   return res;
-}
-
-/** Los pedidos cuyo cliente tiene un chat esperando: con mensajes sin leer o leído sin responder (la misma regla del logo de WhatsApp de la lista). */
-export function idsConChatSinResponder(chats: Record<string, ChatDelPedido>): Set<string> {
-  return new Set(Object.entries(chats).filter(([, c]) => c.sinLeer > 0 || c.espera).map(([id]) => id));
 }
 
 /** ¿Los dos nombres comparten una palabra (de 3 letras o más, sin acentos)? Para no confundir dos clientes con los mismos 4 últimos dígitos. */

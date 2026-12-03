@@ -1,12 +1,45 @@
 // Confirmación › «Por atender»: lo que se pide a iComfly y a la base. Solo servidor y solo lectura; quien llama ya comprobó el permiso y pasa únicamente las tiendas de la persona.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
-import { ordenarPorEspera, sinResponderDe, ultimoDeConversacion, unirEnEspera, type ChatPorAtender } from "./por-atender";
+import { ordenarPorEspera, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
 const A_LA_VEZ = 5;
+/** Se pide mucho más de lo que iComfly suele entregar, para no dejar chats por fuera; si no acepta el número, se pide el de siempre. */
+const LIMITE = 500;
+const LIMITE_SEGURO = 50;
+/** Cuántos chats ya abiertos (sin la cuenta de iComfly) se leen por vez para contar sus mensajes sin responder. */
+const MAX_A_CONTAR = 15;
+
+async function pedir(supabase: SupabaseClient, tiendaId: string, herramienta: string) {
+  const r = await herramientaIcomfly(supabase, tiendaId, herramienta, { limite: LIMITE });
+  return "error" in r ? herramientaIcomfly(supabase, tiendaId, herramienta, { limite: LIMITE_SEGURO }) : r;
+}
+
+/** Lo que dice iComfly de una tienda, guardado unos segundos: varias asesoras y las dos listas piden lo mismo a la vez (los permisos se miran antes). */
+const delConector = conTtl(
+  45_000,
+  (tiendaId: string) => tiendaId,
+  async (tiendaId: string, supabase: SupabaseClient) => {
+    const [sinResponder, recientes] = await Promise.all([pedir(supabase, tiendaId, "mensajes_sin_responder"), pedir(supabase, tiendaId, "listar_conversaciones_recientes")]);
+    return { sinResponder, recientes };
+  },
+  { esValido: (r) => !("error" in r.sinResponder) && !("error" in r.recientes) },
+);
+
+/** El último mensaje de un chat con el bot apagado, guardado un par de minutos (son muchas lecturas y varias personas mirando). */
+const ultimoDelChat = conTtl(
+  120_000,
+  (llave: string) => llave,
+  (_llave: string, supabase: SupabaseClient, tiendaId: string, conversacion: number) => herramientaIcomfly(supabase, tiendaId, "ver_conversacion_whatsapp", { conversation_id: conversacion, limite: 1 }),
+  { esValido: (r) => !("error" in r) },
+);
+
+/** La cuenta de un chat no cambia mientras no llegue otro mensaje (la llave lleva la hora del último). */
+const CONTADOS = new Map<string, number>();
 
 export interface PorAtender {
   sinResponder: ChatPorAtender[];
@@ -24,10 +57,14 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const salida: PorAtender = { sinResponder: [], botApagado: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString() };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
-  const [conexiones, guardados] = await Promise.all([
+  const [conexiones, guardados, atendidos] = await Promise.all([
     conexionesIcomfly(supabase, ids),
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pausado_por, pausado_en").in("tienda_id", ids).eq("bot_pausado", true).order("pausado_en", { ascending: false }).limit(300),
+    // Los que alguien marcó como leídos (sin la migración 0385, ninguno).
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
   ]);
+  const atendido = new Map(((atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string }[]).map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_en]));
+  let porContar = MAX_A_CONTAR;
   if (guardados.error) salida.avisos.push("No se pudo leer cuáles chats tienen el bot desactivado.");
   const apagados = (guardados.data ?? []) as Apagado[];
   const sinConectar = tiendas.filter((t) => !conexiones?.get(t.id)?.conectado);
@@ -37,26 +74,47 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     tiendas
       .filter((t) => conexiones?.get(t.id)?.conectado)
       .map(async (t) => {
-        const r = await herramientaIcomfly(supabase, t.id, "mensajes_sin_responder", { limite: 100 });
+        const { sinResponder: r, recientes: rec } = await delConector(t.id, supabase);
         const pendientes = "error" in r ? null : sinResponderDe(r.datos);
+        const recientes = "error" in rec ? new Map<number, never>() : recientesDe(rec.datos, ahora);
         if (!pendientes) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats sin responder.`);
+        else if (pendientes.total > pendientes.entregados) salida.avisos.push(`${t.nombre}: iComfly dice que hay ${pendientes.total} sin responder y solo entrega ${pendientes.entregados}.`);
+        if ("error" in rec) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats recientes.`);
         const suyos = apagados.filter((a) => a.tienda_id === t.id);
         const apagado = new Map(suyos.map((a) => [Number(a.conversacion_id), a]));
         const base = { tiendaId: t.id, tienda: t.nombre, comprobado: true };
-        for (const c of pendientes?.chats ?? []) {
+        // Todo el que espera: lo que iComfly da como sin responder y, además, los chats recientes en espera que no vengan ahí.
+        const todos = new Map((pendientes?.chats ?? []).map((c) => [c.conversacion, c]));
+        for (const c of recientes.values()) if (c.espera && !todos.has(c.conversacion)) todos.set(c.conversacion, c);
+        for (const c of todos.values()) {
           const a = apagado.get(c.conversacion);
-          salida.sinResponder.push({ ...base, ...c, botApagado: !!a, apagadoPor: a?.pausado_por ?? null, apagadoEn: a?.pausado_en ?? null });
+          const reciente = recientes.get(c.conversacion);
+          const desde = c.desde ?? reciente?.desde ?? null;
+          salida.sinResponder.push({
+            ...base,
+            conversacion: c.conversacion,
+            nombre: c.nombre || reciente?.nombre || "",
+            ultimo: c.ultimo || reciente?.ultimo || "",
+            minutos: c.minutos ?? reciente?.minutos ?? null,
+            desde,
+            noLlego: c.noLlego,
+            cola: reciente?.cola ?? null,
+            cuenta: reciente?.sinLeer ?? 0,
+            botApagado: !!a,
+            apagadoPor: a?.pausado_por ?? null,
+            apagadoEn: a?.pausado_en ?? null,
+          });
         }
         salida.totalSinResponder += pendientes?.total ?? 0;
 
         // Los del bot apagado: si ya salen entre los pendientes se usa eso; si no, se mira su último mensaje.
-        const enEspera = new Map((pendientes?.chats ?? []).map((c) => [c.conversacion, c]));
+        const enEspera = todos;
         const porMirar = suyos.filter((a) => !enEspera.has(Number(a.conversacion_id)));
         const mirados = new Map<number, ReturnType<typeof ultimoDeConversacion>>();
         for (let i = 0; i < Math.min(porMirar.length, MAX_A_COMPROBAR); i += A_LA_VEZ) {
           await Promise.all(
             porMirar.slice(i, i + A_LA_VEZ).map(async (a) => {
-              const v = await herramientaIcomfly(supabase, t.id, "ver_conversacion_whatsapp", { conversation_id: Number(a.conversacion_id), limite: 1 });
+              const v = await ultimoDelChat(`${t.id}:${Number(a.conversacion_id)}`, supabase, t.id, Number(a.conversacion_id));
               if (!("error" in v)) mirados.set(Number(a.conversacion_id), ultimoDeConversacion(v.datos, ahora));
             }),
           );
@@ -65,9 +123,12 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
           const conversacion = Number(a.conversacion_id);
           const p = enEspera.get(conversacion);
           const m = p ?? mirados.get(conversacion);
+          const reciente = recientes.get(conversacion);
           salida.botApagado.push({
             ...base,
             conversacion,
+            cola: reciente?.cola ?? null,
+            cuenta: reciente?.sinLeer ?? 0,
             nombre: m?.nombre ?? "",
             ultimo: m?.ultimo ?? "",
             minutos: m?.minutos ?? null,
@@ -82,6 +143,24 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
       }),
   );
   salida.botApagado = ordenarPorEspera(salida.botApagado);
-  salida.sinResponder = unirEnEspera(salida.sinResponder, salida.botApagado);
+  salida.sinResponder = unirEnEspera(salida.sinResponder, salida.botApagado).filter((c) => !yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora));
+  // Cuántos mensajes tiene cada uno sin responder: los sin abrir que cuenta iComfly; si ya lo abrieron, se cuentan en el chat.
+  await Promise.all(
+    salida.sinResponder.map(async (c) => {
+      if (c.cuenta > 0) return;
+      const llave = `${c.tiendaId}:${c.conversacion}:${c.desde ?? c.ultimo}`;
+      let n = CONTADOS.get(llave);
+      if (n === undefined && porContar > 0) {
+        porContar--;
+        const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 15 });
+        if (!("error" in v)) {
+          n = sinContestar(v.datos);
+          if (CONTADOS.size > 2000) CONTADOS.clear();
+          CONTADOS.set(llave, n);
+        }
+      }
+      c.cuenta = Math.max(1, n ?? 1);
+    }),
+  );
   return salida;
 }

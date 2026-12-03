@@ -2,17 +2,15 @@
 
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { requireModulo, requireModuloEscritura } from "@/lib/auth";
+import { requireAlgunModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import {
   esErrorDeVentana,
   telefonoParaIcomfly,
-  type ChatPendiente,
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import {
-  chatsPendientes,
   enviarPlantilla,
   enviarTexto,
   leerChat,
@@ -27,11 +25,12 @@ import {
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly } from "@/lib/tienda/icomfly";
 import { cargarOrdenTienda } from "@/lib/tienda/orden-detalle";
-import { telefonoCompleto } from "@/lib/tienda/por-atender";
+import { telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
+import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
 
 // Chat de WhatsApp del cliente con iComfly (13 nov 2026, prototipo aprobado): va en la ficha del pedido de tienda, sin apartado propio (pedido de Hernán).
 // Leer pide el módulo Pedidos de tienda; escribir, poder modificarlo. El teléfono del cliente nunca llega del navegador: sale del pedido.
-// Desde «Confirmación › Por atender» (30 nov 2026) se abre por la conversación de iComfly: pide el módulo Confirmación, la tienda tiene que ser de la persona y el teléfono sale de lo guardado o del propio conector.
+// Desde «Por atender» y «WhatsApp sin responder» se abre por la conversación de iComfly: pide Confirmación o Pedidos de tienda, la tienda tiene que ser de la persona y el teléfono sale de lo guardado o del propio conector.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULO = "tienda-pedidos";
@@ -42,8 +41,9 @@ export type DestinoChat = { pedido: string } | { tienda: string; conversacion: n
 type Resuelto = { tiendaId: string; tiendaNombre: string; telefono: string | null; conversacion: number | null };
 
 const esConversacion = (d: DestinoChat | null | undefined): d is { tienda: string; conversacion: number } => !!d && "conversacion" in d;
-const moduloDe = (d: DestinoChat) => (esConversacion(d) ? "tienda-confirmacion" : MODULO);
-const deDonde = (d: DestinoChat) => (esConversacion(d) ? "desde Por atender" : "desde la ficha del pedido");
+const MODULOS_DE_LISTAS = ["tienda-pedidos", "tienda-confirmacion"];
+const modulosDe = (d: DestinoChat) => (esConversacion(d) ? MODULOS_DE_LISTAS : [MODULO]);
+const deDonde = (d: DestinoChat) => (esConversacion(d) ? "desde la lista de chats" : "desde la ficha del pedido");
 
 async function resolver(
   destino: DestinoChat,
@@ -117,8 +117,8 @@ export interface EstadoChat {
   flujosDisponibles: boolean;
   /** Se puede escribir (hay teléfono a quién mandar). */
   puedeEnviar: boolean;
-  /** El último mensaje con el que el chat quedó marcado leído en iComfly (lo devuelve el navegador en la siguiente lectura). */
-  leidoHasta?: number | null;
+  /** El cliente escribió de último y nadie lo ha marcado como leído. */
+  porResponder?: boolean;
   error?: string;
 }
 
@@ -140,15 +140,11 @@ const vacio = (
 });
 
 /**
- * El chat (se pide al abrir y cada pocos segundos mientras está abierto). Si hay un mensaje más nuevo que `leidoHasta` (el que el navegador ya marcó), lo marca
- * leído en iComfly: abrir el chat en el sistema borra el numerito de la lista. Solo quien puede escribir (marcar leído es un cambio en iComfly).
+ * El chat (se pide al abrir y cada pocos segundos mientras está abierto). Abrirlo no lo da por leído (3 dic 2026): sigue contando como sin responder hasta
+ * que se le conteste o alguien pulse «Marcar como leído».
  */
-export async function leerChatTienda(
-  destino: DestinoChat,
-  leidoHasta: number | null = null,
-): Promise<EstadoChat> {
-  const modulo = moduloDe(destino);
-  const usuario = await requireModulo(modulo);
+export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> {
+  await requireAlgunModulo(modulosDe(destino));
   const r = await resolver(destino);
   if ("estado" in r) return vacio(r.estado, r.tiendaNombre ?? null);
   const supabase = createServiceClient();
@@ -159,18 +155,13 @@ export async function leerChatTienda(
       r.tiendaNombre,
       /tienda_chat|schema cache/i.test(c.error) ? SIN_MIGRACION_CHATS : c.error,
     );
-  const ultimo = c.mensajes.at(-1)?.id ?? null;
-  let marcado = typeof leidoHasta === "number" ? leidoHasta : null;
-  if (
-    c.conversacionId !== null &&
-    ultimo !== null &&
-    ultimo !== marcado &&
-    !usuario.modulosSoloLectura.includes(modulo)
-  ) {
-    await marcarLeido(supabase, r.tiendaId, c.conversacionId).catch(
-      () => undefined,
-    );
-    marcado = ultimo;
+  // ¿El último mensaje es del cliente y nadie lo marcó? (sin la migración 0385, nadie lo ha marcado).
+  const conversacion = c.mensajes.filter((m) => !/note|nota/i.test(m.tipo));
+  const ultimo = conversacion.at(-1);
+  let porResponder = ultimo?.de === "cliente";
+  if (porResponder && c.conversacionId !== null) {
+    const { data } = await supabase.from("tienda_chat_conversaciones").select("atendido_mensaje").eq("tienda_id", r.tiendaId).eq("conversacion_id", c.conversacionId).maybeSingle();
+    porResponder = Number(data?.atendido_mensaje ?? 0) < ultimo!.id;
   }
   return {
     estado: "ok",
@@ -182,8 +173,38 @@ export async function leerChatTienda(
     flujosPausados: c.flujosPausados,
     flujosDisponibles: await puedePausarFlujos(supabase, r.tiendaId).catch(() => false),
     puedeEnviar: !!(r.telefono ?? (r.conversacion !== null ? telefonoCompleto(c.telefonoContacto, (await getPaisActual(supabase)).codigo) : null)),
-    leidoHasta: marcado,
+    porResponder,
   };
+}
+
+/** «Marcar como leído»: el chat sale de «sin responder» hasta que el cliente vuelva a escribir. Queda a nombre de quien lo pulsó. */
+export async function marcarChatLeidoTienda(destino: DestinoChat): Promise<{ error?: string }> {
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+  const d = await resolver(destino);
+  if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
+  const supabase = createServiceClient();
+  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
+  if ("error" in c) return { error: c.error };
+  if (c.conversacionId === null) return { error: "El cliente todavía no tiene conversación." };
+  const { error } = await supabase.from("tienda_chat_conversaciones").upsert(
+    {
+      tienda_id: d.tiendaId,
+      conversacion_id: c.conversacionId,
+      atendido_en: new Date().toISOString(),
+      atendido_por: usuario.nombre || usuario.email,
+      atendido_mensaje: c.mensajes.at(-1)?.id ?? null,
+    },
+    { onConflict: "tienda_id,conversacion_id" },
+  );
+  if (error) return { error: /atendido|schema cache/i.test(error.message) ? "Falta correr la migración 0385 (marcar como leído) en Supabase." : "No se pudo guardar." };
+  await marcarLeido(supabase, d.tiendaId, c.conversacionId).catch(() => undefined);
+  await registrarAuditoria({
+    accion: "chat_tienda_leido",
+    entidad: "tiendas",
+    entidadId: d.tiendaId,
+    detalle: `${d.tiendaNombre}: marcó como leído un chat de WhatsApp ${deDonde(destino)}`,
+  });
+  return {};
 }
 
 /** Resuelve el destino para escribirle: hace falta su teléfono. */
@@ -209,7 +230,7 @@ export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean }> {
-  const usuario = await requireModuloEscritura(moduloDe(destino));
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { error: "Escribe el mensaje." };
   if (limpio.length > 4000)
@@ -245,7 +266,7 @@ export async function enviarTextoChat(
 export async function plantillasChat(
   destino: DestinoChat,
 ): Promise<{ plantillas: PlantillaChat[] } | { error: string }> {
-  await requireModulo(moduloDe(destino));
+  await requireAlgunModulo(modulosDe(destino));
   const r = await resolver(destino);
   if ("estado" in r) return { error: "La tienda no está conectada a iComfly." };
   const p = await plantillasAprobadas(createServiceClient(), r.tiendaId);
@@ -256,7 +277,7 @@ export async function enviarPlantillaChat(
   destino: DestinoChat,
   plantilla: { nombre: string; idioma: string; valores: string[] },
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(moduloDe(destino));
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const d = await paraEscribir(destino);
   if ("error" in d) return d;
   const supabase = createServiceClient();
@@ -296,7 +317,7 @@ export async function pausarBotChat(
   destino: DestinoChat,
   pausar: boolean,
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(moduloDe(destino));
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
@@ -325,7 +346,7 @@ export async function pausarFlujosChat(
   destino: DestinoChat,
   pausar: boolean,
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(moduloDe(destino));
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
@@ -353,7 +374,7 @@ export async function notaChat(
   destino: DestinoChat,
   texto: string,
 ): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura(moduloDe(destino));
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const limpio = String(texto ?? "")
     .trim()
     .slice(0, 1000);
@@ -374,25 +395,23 @@ export async function notaChat(
   );
 }
 
-/** Los chats con mensajes pendientes de una tienda conectada, para el numerito de WhatsApp de la lista de pedidos (vacío si no está conectada). */
-export async function pendientesWhatsapp(
-  tiendaId: string,
-): Promise<ChatPendiente[]> {
-  await requireModulo(MODULO);
-  if (!UUID.test(String(tiendaId))) return [];
+/**
+ * Las conversaciones de WhatsApp sin responder de esas tiendas, para el numerito y el filtro de Pedidos y de Confirmación. Solo de las tiendas del país y de
+ * la persona.
+ */
+export async function pendientesWhatsapp(tiendaIds: string[]): Promise<{ chats: ChatPorAtender[]; avisos: string[]; puedeEscribir: boolean }> {
+  const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS);
+  const puedeEscribir = MODULOS_DE_LISTAS.some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
+  const nada = { chats: [], avisos: [], puedeEscribir };
+  const ids = (Array.isArray(tiendaIds) ? tiendaIds : []).filter((x) => UUID.test(String(x))).slice(0, 10);
+  if (!ids.length) return nada;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const { data: t } = await supabase
-    .from("tiendas")
-    .select("id")
-    .eq("id", tiendaId)
-    .eq("pais_id", pais.id)
-    .maybeSingle();
-  if (!t) return [];
-  // Solo de las tiendas de la persona (17 nov 2026).
-  if (await sinAccesoATiendas(supabase, [tiendaId])) return [];
-  const con = await conexionesIcomfly(supabase, [tiendaId]);
-  if (!con?.get(tiendaId)?.conectado) return [];
-  const r = await chatsPendientes(supabase, tiendaId);
-  return Array.isArray(r) ? r : [];
+  const { data } = await supabase.from("tiendas").select("id, nombre").in("id", ids).eq("pais_id", pais.id);
+  const tiendas: { id: string; nombre: string }[] = [];
+  // Solo de las tiendas de la persona.
+  for (const t of data ?? []) if (!(await sinAccesoATiendas(supabase, [t.id as string]))) tiendas.push({ id: t.id as string, nombre: t.nombre as string });
+  const r = await cargarPorAtender(supabase, tiendas, Date.now());
+  // Sin conectar a iComfly no es un aviso de esta lista: esas tiendas simplemente no tienen chats.
+  return { chats: r.sinResponder, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), puedeEscribir };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaTelefono, conLoNuestro, idsConChatSinResponder, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
+import { colaTelefono, conLoNuestro, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
 
 test("de quién es cada mensaje", () => {
   assert.equal(quienDe({ direction: "inbound", sender_type: "contact" }), "cliente");
@@ -69,18 +69,15 @@ test("el numerito de WhatsApp va con el pedido del cliente correcto", () => {
     { cola: "1111", nombre: "Ana", cuenta: 2 },
     { cola: "2222", nombre: "Rosa -", cuenta: 0 },
     { cola: "3333", nombre: "Nadie", cuenta: 5 },
+    { cola: null, nombre: "Ana", cuenta: 9 },
   ]);
-  // «🙂» no coincide con el nombre: aunque solo Tilsia termine en 5732, no lleva numerito.
-  assert.deepEqual(r, { c: { sinLeer: 2, espera: false } });
-  assert.deepEqual(pendientesPorPedido(filas, [{ cola: "5732", nombre: "Tilsia", cuenta: 3 }]), { a: { sinLeer: 3, espera: false }, b: { sinLeer: 3, espera: false } });
+  // «🙂» no coincide con el nombre: aunque solo Tilsia termine en 5732, no lleva numerito. Sin mensajes por responder, nada.
+  assert.deepEqual(r, { c: 2 });
+  assert.deepEqual(pendientesPorPedido(filas, [{ cola: "5732", nombre: "Tilsia", cuenta: 3 }]), { a: 3, b: 3 });
   assert.deepEqual(pendientesPorPedido(filas, [{ cola: "1111", nombre: "🙂", cuenta: 4 }]), {});
-  // Leído pero el cliente espera respuesta: sin número, solo el punto (24 nov 2026).
-  assert.deepEqual(pendientesPorPedido(filas, [{ cola: "2222", nombre: "Rosa", cuenta: 0, espera: true }]), { e: { sinLeer: 0, espera: true } });
-});
-
-test("los pedidos con chat esperando: sin leer o leído sin responder", () => {
-  const r = idsConChatSinResponder({ a: { sinLeer: 2, espera: false }, b: { sinLeer: 0, espera: true }, c: { sinLeer: 0, espera: false } });
-  assert.deepEqual([...r].sort(), ["a", "b"]);
+  // Un chat de una tienda no marca el pedido de otra.
+  const dos = [{ id: "k", cliente: "Rosa", colaTel: "2222", tiendaId: "t1" }, { id: "n", cliente: "Rosa", colaTel: "2222", tiendaId: "t2" }];
+  assert.deepEqual(pendientesPorPedido(dos, [{ cola: "2222", nombre: "Rosa", cuenta: 1, tiendaId: "t2" }]), { n: 1 });
 });
 
 test("dos nombres coinciden si comparten una palabra de 3 letras o más, sin acentos", () => {

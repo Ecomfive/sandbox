@@ -13,6 +13,7 @@ import {
   enviarPlantillaChat,
   enviarTextoChat,
   leerChatTienda,
+  marcarChatLeidoTienda,
   notaChat,
   pausarBotChat,
   pausarFlujosChat,
@@ -260,20 +261,12 @@ export function ChatTienda({
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
   const ultimo = useRef<number | null>(null);
-  // Hasta qué mensaje quedó marcado leído en iComfly (así no se marca en cada lectura, solo cuando llega uno nuevo).
-  const leidoHasta = useRef<number | null>(null);
   const clave = JSON.stringify(destino);
 
   const leer = useCallback(async () => {
-    const r = await leerChatTienda(
-      JSON.parse(clave) as DestinoChat,
-      leidoHasta.current,
-    ).catch(() => null);
+    const r = await leerChatTienda(JSON.parse(clave) as DestinoChat).catch(() => null);
     setAhora(Date.now());
-    if (r) {
-      if (r.leidoHasta !== undefined) leidoHasta.current = r.leidoHasta;
-      setChat(r);
-    }
+    if (r) setChat(r);
   }, [clave]);
 
   // Otro destino monta otro chat (la bandeja le pone `key`), así que aquí solo se lee y se repite.
@@ -342,6 +335,14 @@ export function ChatTienda({
     setNota(false);
     void leer();
   }
+  async function marcarLeido() {
+    setOcupado(true);
+    const r = await marcarChatLeidoTienda(destino).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    setOcupado(false);
+    if (r.error) return mostrarToast(r.error, "destructive");
+    mostrarToast("Marcado como leído: sale de «sin responder» hasta que el cliente vuelva a escribir.");
+    void leer();
+  }
   async function cambiarBot(pausar: boolean) {
     setOcupado(true);
     const r = await pausarBotChat(destino, pausar);
@@ -384,6 +385,17 @@ export function ChatTienda({
             alCambiarIA={(p) => void cambiarBot(p)}
             alCambiarFlujos={(p) => void cambiarFlujos(p)}
           />
+          {chat.porResponder && puedeEscribir && chat.conversacionId !== null && (
+            <button
+              type="button"
+              disabled={ocupado}
+              onClick={() => void marcarLeido()}
+              title="No necesita respuesta: sale de «sin responder» hasta que el cliente vuelva a escribir"
+              className={`inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-md border border-border-control bg-card px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`}
+            >
+              Marcar como leído
+            </button>
+          )}
         </div>
       </div>
 
