@@ -215,6 +215,15 @@ export function pedidosDeCadaChat(chats: readonly (Pick<ChatPorAtender, "tiendaI
   return salida;
 }
 
+/**
+ * Los pendientes viejos no vienen en las recientes y iComfly no dice su canal. Comprobado el 3 dic 2026 en las tres tiendas: 287 chats de WhatsApp, todos con
+ * número completo; los 13 sin número eran de Instagram o Facebook. Así que sale el que se abrió, no trae número (`sinNumero`) y las recientes no lo dan como
+ * de WhatsApp (`deWhatsapp`). El que aún no se ha abierto se queda.
+ */
+export function sinOtrosCanales<T extends { tiendaId: string; conversacion: number; cola: string | null }>(chats: readonly T[], sinNumero: ReadonlySet<string>, deWhatsapp: { has(llave: string): boolean }): T[] {
+  return chats.filter((c) => !!c.cola || deWhatsapp.has(llaveDeChat(c)) || !sinNumero.has(llaveDeChat(c)));
+}
+
 /** Los más antiguos primero (los que no esperan, al final; entre ellos, el apagado más reciente arriba). */
 export function ordenarPorEspera<T extends { minutos: number | null; apagadoEn?: string | null }>(chats: readonly T[]): T[] {
   return [...chats].sort((a, b) => {

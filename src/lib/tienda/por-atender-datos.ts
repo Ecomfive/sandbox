@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
 import { colaTelefono, mensajesDeIcomfly } from "./chat-tienda";
-import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, sinContestar, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, sinContestar, sinOtrosCanales, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -48,6 +48,8 @@ const CONTADOS = new Map<string, number>();
 const COLAS = new Map<string, string>();
 /** Los chats que ya se abrieron para saber su teléfono (algunos no lo dan: no se insiste). */
 const LEIDOS = new Set<string>();
+/** Los chats que se abrieron y no traen ningún número. */
+const SIN_NUMERO = new Set<string>();
 /** El pedido citado en cada chat, por hasta qué mensaje se miró. */
 const CITAS = new Map<string, string | null>();
 
@@ -70,9 +72,12 @@ async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codi
     if (g.telefono) conTelefono.add(llave);
   }
   // El pedido citado, aparte: sin la migración 0387 se recuerda solo en memoria.
-  const citas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pedido_citado, citado_hasta").in("tienda_id", tiendas).in("conversacion_id", conversaciones).not("citado_hasta", "is", null).limit(2000);
-  for (const g of (citas.data ?? []) as { tienda_id: string; conversacion_id: number; pedido_citado: string | null; citado_hasta: string }[]) {
+  const citas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pedido_citado, citado_hasta, cola, telefono").in("tienda_id", tiendas).in("conversacion_id", conversaciones).not("citado_hasta", "is", null).limit(2000);
+  for (const g of (citas.data ?? []) as { tienda_id: string; conversacion_id: number; pedido_citado: string | null; citado_hasta: string; cola: string | null; telefono: string | null }[]) {
     const llave = `${g.tienda_id}:${Number(g.conversacion_id)}`;
+    // Ya se abrió y no dejó número (así se recuerda aunque se reinicie el servidor).
+    if (!g.cola && !g.telefono) SIN_NUMERO.add(llave);
+    else SIN_NUMERO.delete(llave);
     CITAS.set(`${llave}:${g.citado_hasta}`, g.pedido_citado);
     if (g.pedido_citado) CITAS.set(llave, g.pedido_citado);
   }
@@ -115,7 +120,14 @@ async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codi
         CONTADOS.set(mensajes, n);
         if (c.cuenta === 0) c.cuenta = n;
         const cola = colaDeConversacion(v.datos) ?? c.cola;
-        if (!cola) return;
+        if (!cola) {
+          // Solo cuenta si iComfly sí entregó el contacto y venía sin número.
+          if (!(v.datos as { contacto?: unknown } | null)?.contacto) return;
+          if (SIN_NUMERO.size > 5000) SIN_NUMERO.clear();
+          SIN_NUMERO.add(llave);
+          return;
+        }
+        SIN_NUMERO.delete(llave);
         c.cola ??= cola;
         COLAS.set(llave, cola);
         const telefono = telefonoCompleto((v.datos as { contacto?: { phone_number?: string } } | null)?.contacto?.phone_number, codigoPais);
@@ -292,5 +304,8 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     .map(([llave, r]) => ({ ...r, tiendaId: llave.slice(0, llave.lastIndexOf(":")), tienda: "", botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true, cuenta: 0 }));
   await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais, demas);
   for (const c of salida.leidos) c.cuenta = 0;
+  salida.sinResponder = sinOtrosCanales(salida.sinResponder, SIN_NUMERO, deTodas);
+  salida.leidos = sinOtrosCanales(salida.leidos, SIN_NUMERO, deTodas);
+  salida.botApagado = sinOtrosCanales(salida.botApagado, SIN_NUMERO, deTodas);
   return salida;
 }
