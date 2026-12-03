@@ -47,6 +47,30 @@ test("reconoce la tarifa aunque se llame distinto o venga con otro separador", (
   assert.equal(a.precioSugerido, 19000);
 });
 
+test("la forma de Effi desde el 2 dic 2026: lista_stock_bodegas y lista_precios_venta (en arreglo o en texto JSON)", () => {
+  const { precios_venta: _p, stock_bodegas: _s, ...sinViejos } = articulo;
+  const lista_stock_bodegas = [
+    { sucursal: "1", nombre_sucursal: "Principal", bodega: "1", nombre_bodega: "Principal", stock: "356.00" },
+    { sucursal: "1", nombre_sucursal: "Principal", bodega: "2", nombre_bodega: "Garantías", stock: "2.00" },
+    { sucursal: "1", nombre_sucursal: "Principal", bodega: "3", nombre_bodega: "Conecta Shop", stock: "40.00" },
+  ];
+  const lista_precios_venta = [
+    { tarifa_precio: "1", nombre_tarifa_precio: "Tarifa Dropshipping", precio: "3199.0000" },
+    { tarifa_precio: "2", nombre_tarifa_precio: "Tarifa Sugerida", precio: "12900.0000" },
+    { tarifa_precio: "3", nombre_tarifa_precio: "Tarifa Garantías", precio: "0.0000" },
+  ];
+  for (const forma of [{ lista_stock_bodegas, lista_precios_venta }, { lista_stock_bodegas: JSON.stringify(lista_stock_bodegas), lista_precios_venta: JSON.stringify(lista_precios_venta) }]) {
+    const a = normalizarArticulo({ ...sinViejos, ...forma })!;
+    assert.equal(a.stockPrincipal, 356);
+    assert.equal(a.stockGarantias, 2);
+    assert.equal(a.precioDropshipping, 3199);
+    assert.equal(a.precioSugerido, 12900);
+  }
+  assert.equal(tarifasEffi(lista_precios_venta).get("tarifa garantias"), 0);
+  // Sin nuestra bodega en la lista, como antes: no hay registro (null).
+  assert.equal(normalizarArticulo({ ...sinViejos, lista_stock_bodegas: [], lista_precios_venta: [] })!.stockPrincipal, null);
+});
+
 test("solo cuenta nuestras bodegas: las de los dropshippers no entran", () => {
   const a = normalizarArticulo(articulo)!;
   assert.equal(a.stockPrincipal, 150);

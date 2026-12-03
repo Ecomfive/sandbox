@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { consultarEffi, modificarEffi } from "@/lib/effi/api";
-import { montoEffi, tarifasEffi } from "@/lib/effi/articulos";
+import { montoEffi, tarifasDeArticulo } from "@/lib/effi/articulos";
 import { armarPreciosEffi, precioValido, type CambioPreciosEffi } from "@/lib/effi/precios";
 import { PAIS_DE_EFFI, sincronizarEffi, type ResumenLecturaEffi } from "@/lib/effi/sincronizar";
 import { puedeVerPais } from "@/lib/paises-permitidos";
@@ -112,7 +112,7 @@ export async function cambiarPreciosEffi(
     .filter((t) => String(t.vigente ?? "1") !== "0")
     .map((t) => ({ id: Number(t.id), nombre: String(t.nombre ?? "") }))
     .filter((t) => Number.isInteger(t.id) && t.nombre);
-  const cuerpo = armarPreciosEffi(effiId, actual.precios_venta, vigentes, cambio);
+  const cuerpo = armarPreciosEffi(effiId, actual.lista_precios_venta ?? actual.precios_venta, vigentes, cambio);
   if ("error" in cuerpo) return cuerpo;
 
   const r = await modificarEffi("articulo", cuerpo);
@@ -121,7 +121,7 @@ export async function cambiarPreciosEffi(
   // Lo que quedó en Effi (no lo que se pidió): se vuelve a leer y se guarda aquí, igual que haría la lectura diaria.
   const despues = await consultarEffi<Record<string, unknown>>("articulo", { id: effiId, pagina: 1, por_pagina: 1 });
   const leido = despues.ok ? despues.data.find((a) => Number(a.id) === effiId) : undefined;
-  const tarifasDespues = tarifasEffi(leido?.precios_venta);
+  const tarifasDespues = tarifasDeArticulo(leido);
   const quedo = {
     precio: leido ? palabraEn(tarifasDespues, "dropshipping") : (cambio.precio ?? (pub.precio_dropshipping as number | null)),
     precioSugerido: leido ? palabraEn(tarifasDespues, "sugerid") : (cambio.precioSugerido ?? (pub.precio_sugerido as number | null)),

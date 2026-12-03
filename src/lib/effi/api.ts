@@ -11,6 +11,8 @@
  * - Hasta 100 por página (1000 en los «detalle_…») y 120 peticiones por minuto por llave (429 con `Retry-After`).
  */
 
+import { tarifasDeArticulo } from "./articulos";
+
 export const EFFI_API = "https://effi.com.co/api";
 
 export type PaginacionEffi = { pagina: number; por_pagina: number; total: number; total_paginas: number };
@@ -154,7 +156,7 @@ export async function probarConexionEffi(): Promise<{ ok: true; resumen: Resumen
       conCostos: !!a && "p_costo" in a,
       conStock: !!a && "stock_empresa" in a,
       ejemplo: a ? { id: String(a.id ?? ""), nombre: String(a.descripcion ?? "") } : null,
-      tarifas: typeof a?.precios_venta === "string" ? a.precios_venta.slice(0, 300) : null,
+      tarifas: a ? [...tarifasDeArticulo(a)].map(([nombre, monto]) => `${nombre}: ${monto}`).join("; ").slice(0, 300) || null : null,
       ventas: ventas.ok ? { total: ventas.paginacion?.total ?? ventas.data.length, error: null } : { total: null, error: ventas.error },
       campos,
     },

@@ -41,9 +41,36 @@ export function montoEffi(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** «Dropshipping: 5449; Sugerida: 19000; Garantías: 0» (también separadas por salto de línea o `<br>`) → cada tarifa, con su nombre sin tildes y en minúsculas. */
+/** Una lista de Effi que puede llegar como arreglo o como texto JSON; `null` si no es una lista. */
+function listaEffi(v: unknown): unknown[] | null {
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string" && v.trim().startsWith("[")) {
+    try {
+      const j = JSON.parse(v);
+      return Array.isArray(j) ? j : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Las tarifas de un artículo → cada una con su nombre sin tildes y en minúsculas. Effi las manda de dos formas:
+ * - desde el 2 dic 2026, `lista_precios_venta`: `[{ tarifa_precio: "1", nombre_tarifa_precio: "Tarifa Dropshipping", precio: "3199.0000" }]`
+ *   (antes de ver el cambio, el stock y los precios de los 127 artículos llegaron vacíos);
+ * - antes, `precios_venta`: «Dropshipping: 5449; Sugerida: 19000; Garantías: 0» (también separadas por salto de línea o `<br>`).
+ */
 export function tarifasEffi(v: unknown): Map<string, number> {
   const m = new Map<string, number>();
+  const lista = listaEffi(v);
+  if (lista) {
+    for (const t of lista as { nombre_tarifa_precio?: unknown; precio?: unknown }[]) {
+      const monto = montoEffi(t?.precio);
+      if (typeof t?.nombre_tarifa_precio === "string" && t.nombre_tarifa_precio.trim() && monto !== null) m.set(sinTildes(t.nombre_tarifa_precio), monto);
+    }
+    return m;
+  }
   if (typeof v !== "string") return m;
   for (const parte of v.split(/;|<br\s*\/?>|<hr[^>]*>|\n/i)) {
     const i = parte.lastIndexOf(":");
@@ -57,10 +84,14 @@ export function tarifasEffi(v: unknown): Map<string, number> {
 /** El monto de la tarifa cuyo nombre lleva esa palabra: la cuenta puede llamarla «Dropshipping» o «Tarifa Dropshipping». */
 const tarifaCon = (tarifas: Map<string, number>, palabra: string): number | null => [...tarifas].find(([nombre]) => nombre.includes(palabra))?.[1] ?? null;
 
-/** El stock de una de nuestras bodegas en `stock_bodegas`; `null` si Effi no la lista (combos, servicios o sin registro). */
+/** Las tarifas de un artículo tal como llegan: `lista_precios_venta` (desde el 2 dic 2026) o `precios_venta` (antes). */
+export const tarifasDeArticulo = (a: Record<string, unknown> | null | undefined): Map<string, number> => tarifasEffi(a?.lista_precios_venta ?? a?.precios_venta);
+
+/** El stock de una de nuestras bodegas en `lista_stock_bodegas` (desde el 2 dic 2026; antes `stock_bodegas`); `null` si Effi no la lista (combos, servicios o sin registro). */
 function stockDeBodega(bodegas: unknown, nombre: string): number | null {
-  if (!Array.isArray(bodegas)) return null;
-  const lista = (bodegas as { nombre_bodega?: unknown; stock?: unknown }[]).filter((b) => typeof b?.nombre_bodega === "string" && sinTildes(b.nombre_bodega) === nombre);
+  const todas = listaEffi(bodegas);
+  if (!todas) return null;
+  const lista = (todas as { nombre_bodega?: unknown; stock?: unknown }[]).filter((b) => typeof b?.nombre_bodega === "string" && sinTildes(b.nombre_bodega) === nombre);
   if (!lista.length) return null;
   return Math.round(lista.reduce((s, b) => s + (montoEffi(b.stock) ?? 0), 0));
 }
@@ -81,7 +112,8 @@ export function normalizarArticulo(o: unknown): ArticuloEffi | null {
   const effiId = texto(a.id, 20);
   const nombre = texto(a.descripcion);
   if (!effiId || !/^[0-9]+$/.test(effiId) || !nombre) return null;
-  const tarifas = tarifasEffi(a.precios_venta);
+  const tarifas = tarifasDeArticulo(a);
+  const bodegas = a.lista_stock_bodegas ?? a.stock_bodegas;
   const url = texto(a.url_foto, 1000);
   return {
     effiId,
@@ -94,8 +126,8 @@ export function normalizarArticulo(o: unknown): ArticuloEffi | null {
     precioSugerido: tarifaCon(tarifas, "sugerid"),
     precioMinimo: montoEffi(a.p_min_venta),
     costo: costoReal(a),
-    stockPrincipal: stockDeBodega(a.stock_bodegas, "principal"),
-    stockGarantias: stockDeBodega(a.stock_bodegas, "garantias"),
+    stockPrincipal: stockDeBodega(bodegas, "principal"),
+    stockGarantias: stockDeBodega(bodegas, "garantias"),
     compartido: String(a.dropshipping ?? a.dropshipping_proveedor ?? "0") === "1",
   };
 }
