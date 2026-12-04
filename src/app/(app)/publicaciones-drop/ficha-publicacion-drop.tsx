@@ -559,6 +559,30 @@ export function FichaPublicacionDrop({
               <span className="text-xs text-muted-foreground">No se edita: entra con «Gestionar inventario» (una solicitud de ingreso que la bodega aprueba).</span>
             </div>
           </div>
+          {/* Quién tiene el exclusivo (4 dic 2026, pedido de Hernán): lo que Drop le guarda aparte a cada cliente. */}
+          {p.exclusivos.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className={labelClassSm}>Exclusivo para</span>
+              <ul role="list" className="m-0 flex list-none flex-col gap-1 p-0">
+                {[...p.exclusivos]
+                  .sort((a, b) => Number(b.activo) - Number(a.activo) || b.cantidad - a.cantidad)
+                  .map((x, i) => (
+                    <li key={`${x.cliente}-${x.variante ?? ""}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-sm">
+                      <span className="min-w-0">
+                        <span className="font-medium">{x.cliente || "Cliente sin nombre"}</span>
+                        {x.variante && <span className="text-muted-foreground"> · {x.variante}</span>}
+                        {!x.activo && <span className="ml-1.5 rounded-full border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">inactivo</span>}
+                      </span>
+                      <span className={`tabular-nums ${x.activo ? "font-semibold" : "text-muted-foreground"}`}>{x.cantidad.toLocaleString("es-PA")} u.</span>
+                    </li>
+                  ))}
+              </ul>
+              <span className="text-xs text-muted-foreground">
+                Drop no dice qué cliente vendió cada unidad: las ventas de arriba son de la publicación completa.
+                {p.verificarDropshipper ? " Sin ventas en 30 días con exclusivo activo: hay que verificar con el cliente." : ""}
+              </span>
+            </div>
+          )}
         </Seccion>
 
         {/* Quien ve «Compras» ya tiene ahí cada compra con su llegada aprox. (9 nov 2026, pedido de Alcides). */}
