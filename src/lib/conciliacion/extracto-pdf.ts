@@ -14,6 +14,7 @@ export const INSTRUCCIONES_EXTRACTO = `Eres un asistente contable. El archivo ad
 {"banco": string|null, "cuenta": string|null, "moneda": "USD"|"CRC"|string|null, "saldo_inicial": number|null, "saldo_final": number|null, "lineas": [{"fecha": "AAAA-MM-DD", "descripcion": string, "referencia": string|null, "debito": number|null, "credito": number|null, "saldo": number|null}]}
 - Una entrada en "lineas" por cada movimiento, en el orden del extracto. No incluyas el saldo anterior, subtotales ni totales.
 - "debito": lo que sale de la cuenta (positivo). "credito": lo que entra (positivo). Uno de los dos, el otro null.
+- Si es una tarjeta de crédito (estado de cuenta o «movimientos recientes»), cada consumo, cargo o comisión es "debito" y cada pago recibido o devolución es "credito", aunque el banco los muestre con signo negativo. Las líneas de una tarjeta adicional (otro número o titular arriba de sus movimientos) también van.
 - "referencia": el número de referencia, documento o cheque si aparece; si no, null.
 - "saldo": el saldo después del movimiento si el extracto lo muestra.
 - "cuenta": solo los últimos 4 dígitos del número de cuenta.

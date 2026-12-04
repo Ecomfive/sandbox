@@ -7,9 +7,32 @@ export interface ExtractoParseado {
   filas: FilaCruda[];
 }
 
-/** Lee un CSV o XLSX (primera hoja) y separa encabezado de filas de datos. */
+/** Un .xlsx empieza con «PK» (zip) y un .xls viejo con D0 CF 11 E0: lo demás es texto (CSV o TXT). */
+function esTexto(bytes: Uint8Array): boolean {
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return false;
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return false;
+  return true;
+}
+
+/** El texto de un CSV: UTF-8 si lo es (Yappy lo baja así, sin BOM) y, si no, Windows-1252 (Excel en español). */
+export function textoDeCsv(bytes: Uint8Array): string {
+  let t: string;
+  try {
+    t = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    t = new TextDecoder("windows-1252").decode(bytes);
+  }
+  return t.replace(/^\uFEFF/, "");
+}
+
+/**
+ * Lee un CSV o XLSX (primera hoja) y separa encabezado de filas de datos. Un CSV se lee como texto tal cual
+ * (`raw: true`): sin eso, `xlsx` lo leía como Latin-1 («mié» → «miÃ©») y convertía a fecha lo que no lo era
+ * («mar 01/12/2026» de Yappy salía «2/29/12»: «mar» como marzo).
+ */
 export function parseExtracto(buffer: ArrayBuffer): ExtractoParseado {
-  const workbook = XLSX.read(buffer, { type: "array" });
+  const bytes = new Uint8Array(buffer);
+  const workbook = esTexto(bytes) ? XLSX.read(textoDeCsv(bytes), { type: "string", raw: true }) : XLSX.read(buffer, { type: "array" });
   const hoja = workbook.Sheets[workbook.SheetNames[0]];
   const filas = XLSX.utils.sheet_to_json<FilaCruda>(hoja, {
     header: 1,
