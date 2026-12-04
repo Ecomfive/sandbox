@@ -6,7 +6,7 @@ import { MAX_DIRECCION_EN_NOTA, direccionParaNota, esLineaDeCambioDireccion, lin
 const EJEMPLOS = [
   "Ph Times Square Center Diagonal al Town Center Av costa del Sol Costa del este Panamá",
   "Bar la reina Vía querebalo",
-  "Chitre Herrera brisas del sur Casa berjas blanca #44",
+  "Chitre Herrera brisas del sur Casa berjas blanca 44",
   "Policlinica de Betania",
   "Delta de Higueronal, Distrito de Chepo, corregimiento de Tortí",
 ];
@@ -50,13 +50,17 @@ test("si aun así no cabe, queda completa (nunca recortada) y se avisa que es la
   assert.ok(r.texto.includes("doña Marta"));
 });
 
-test("sin repetir ni sobrar signos al principio o al final", () => {
+test("sin repetir ni sobrar signos, emojis, barras ni #", () => {
   assert.equal(direccionParaNota("  ,Calle 50,, casa 12 . ", " ").texto, "Calle 50, casa 12");
+  assert.equal(
+    direccionParaNota("📍 Ciudad Judicial / Pme / Via El Coco... Casa #44", "").texto,
+    "Ciudad Judicial, Pme, Via El Coco. Casa 44",
+  );
 });
 
-test("la línea empieza con «Cambio direccion, »", () => {
-  assert.equal(lineaCambioDireccion("Bda San Roque"), "Cambio direccion, Bda San Roque");
-  assert.equal(lineaCambioDireccion(direccionParaNota("Bda San Roque", "Aguadulce")), "Cambio direccion, Aguadulce, Bda San Roque");
+test("la línea va limpia sin prefijo «Cambio direccion, »", () => {
+  assert.equal(lineaCambioDireccion("Bda San Roque"), "Bda San Roque");
+  assert.equal(lineaCambioDireccion(direccionParaNota("Bda San Roque", "Aguadulce")), "Aguadulce, Bda San Roque");
 });
 
 test("reconoce una línea de cambio de dirección, la nuestra o la que escribió una asesora", () => {

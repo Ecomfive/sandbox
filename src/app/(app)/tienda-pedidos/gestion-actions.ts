@@ -514,7 +514,7 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   for (const ruta of RUTAS) revalidatePath(ruta);
   if (!enNota) return { ok: true, texto: "Dirección cambiada en Shopify." };
   const aviso = enNota.larga ? " Es larga: puede descuadrar el ticket, resúmela si puedes." : enNota.resumida ? " Se resumió para que quepa en el ticket." : "";
-  return { ok: true, texto: `Shopify no deja cambiar la dirección de esta tienda: quedó en el sistema y escrita en la nota del pedido («Cambio direccion, …»).${aviso}` };
+  return { ok: true, texto: `Shopify no deja cambiar la dirección de esta tienda: quedó en el sistema y escrita limpia en la nota del pedido.${aviso}` };
 }
 
 export type ResultadoOrdenarDireccion = { ok: true; propuesta: DireccionOrdenada; cambia: boolean } | { error: string };

@@ -18,6 +18,11 @@ export interface TextoAviso {
   texto: string;
 }
 
+/**
+ * Los únicos a quienes les llegan los avisos de seguridad (4 dic 2026, pedido de Jhokser: a los demás no les deben salir): Jhokser y Hernán, por su id de `perfiles`. La bitácora (`alerta_seguridad`) los guarda igual.
+ */
+export const RECIBEN_AVISOS_SEGURIDAD: ReadonlySet<string> = new Set(["2abacbe8-669a-4927-9beb-fb941a97540b", "ffe79fe4-bb46-4522-b35a-7b3005719d58"]);
+
 /** La clave para no repetir un aviso (uno por motivo y asunto en la ventana de `LIMITES.avisoSeguridad`). */
 export const claveAviso = (motivo: MotivoAviso, ...partes: string[]): string => claveLimite(`aviso-${motivo.replace(/_/g, "-")}`, ...partes);
 
