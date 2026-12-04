@@ -59,3 +59,27 @@ test("la lectura se revisa: ids, cantidades y fechas raras no pasan; un pedido r
   assert.equal(p[1].despachado, null);
   assert.deepEqual(ventasPorDiaDrop(p), [{ producto_id: A, dia: "2026-11-07", salidas: 1, devueltas: 0 }]);
 });
+
+import { claveCliente, pedidosDeLectura as leerPedidos, ventas30PorCliente, ventasPorClienteDrop } from "./ventas";
+
+test("ventas por cliente (4 dic 2026): el vendedor de cada pedido, sin datos del comprador", () => {
+  const id = (n: number) => String(n).padStart(24, "a");
+  const pedidos = leerPedidos([
+    { id: id(1), estado: "delivered", despachado: "2026-12-01T15:00:00Z", linea: [], productos: [{ id: id(9), cantidad: 2 }], vendedor: { id: "s1", nombre: "  ClickSi   CR " } },
+    { id: id(2), estado: "8", despachado: "2026-12-01T15:00:00Z", linea: [{ estado: "8", en: "2026-12-03T15:00:00Z" }], productos: [{ id: id(9), cantidad: 1 }], vendedor: { id: "s2", nombre: "Tienda Dos" } },
+    { id: id(3), estado: "cancelled", despachado: null, linea: [], productos: [{ id: id(9), cantidad: 5 }], vendedor: { id: "s1", nombre: "ClickSi CR" } },
+    { id: id(4), estado: "delivered", despachado: "2026-12-02T15:00:00Z", linea: [], productos: [{ id: id(9), cantidad: 1 }] },
+  ]);
+  assert.deepEqual(pedidos[0].vendedor, { id: "s1", nombre: "ClickSi CR" });
+  assert.equal(pedidos[3].vendedor, null);
+  const filas = ventasPorClienteDrop(pedidos);
+  assert.deepEqual(
+    filas.map((f) => `${f.cliente} ${f.dia} +${f.salidas} -${f.devueltas}`),
+    ["ClickSi CR 2026-12-01 +2 -0", "Tienda Dos 2026-12-01 +1 -0", "Tienda Dos 2026-12-03 +0 -1"],
+  );
+  assert.deepEqual(ventas30PorCliente(filas, "2026-12-04").get(id(9)), [
+    { cliente: "ClickSi CR", netas30: 2 },
+    { cliente: "Tienda Dos", netas30: 0 },
+  ]);
+  assert.equal(claveCliente(" ClickSí  CR"), claveCliente("clicksi cr"));
+});

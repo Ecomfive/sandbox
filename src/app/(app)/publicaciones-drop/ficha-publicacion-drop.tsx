@@ -573,14 +573,36 @@ export function FichaPublicacionDrop({
                         {x.variante && <span className="text-muted-foreground"> · {x.variante}</span>}
                         {!x.activo && <span className="ml-1.5 rounded-full border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">inactivo</span>}
                       </span>
-                      <span className={`tabular-nums ${x.activo ? "font-semibold" : "text-muted-foreground"}`}>{x.cantidad.toLocaleString("es-PA")} u.</span>
+                      <span className="flex items-baseline gap-2">
+                        {x.ventas30 !== null && (
+                          <span className={`text-xs tabular-nums ${x.ventas30 <= 0 && x.activo ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
+                            {x.ventas30 <= 0 ? "sin ventas en 30 días" : `${x.ventas30.toLocaleString("es-PA")} ${x.ventas30 === 1 ? "venta" : "ventas"} en 30 días`}
+                          </span>
+                        )}
+                        <span className={`tabular-nums ${x.activo ? "font-semibold" : "text-muted-foreground"}`}>{x.cantidad.toLocaleString("es-PA")} u.</span>
+                      </span>
                     </li>
                   ))}
               </ul>
-              <span className="text-xs text-muted-foreground">
-                Drop no dice qué cliente vendió cada unidad: las ventas de arriba son de la publicación completa.
-                {p.verificarDropshipper ? " Sin ventas en 30 días con exclusivo activo: hay que verificar con el cliente." : ""}
-              </span>
+              {p.ventasPorCliente === null && (
+                <span className="text-xs text-muted-foreground">
+                  Las ventas por cliente salen con la próxima lectura de Drop (extensión «Ecomfive · Dropi» 0.8.6 o más nueva).
+                  {p.verificarDropshipper ? " Sin ventas en 30 días con exclusivo activo: hay que verificar con el cliente." : ""}
+                </span>
+              )}
+            </div>
+          )}
+          {/* Quiénes la venden (4 dic 2026): los clientes de Drop con ventas de esta publicación en 30 días, tengan o no exclusivo. */}
+          {p.ventasPorCliente && (
+            <div className="flex flex-col gap-1">
+              <span className={labelClassSm}>Quiénes la vendieron · 30 días</span>
+              {p.ventasPorCliente.length ? (
+                <span className="text-sm">
+                  {p.ventasPorCliente.map((c) => `${c.cliente} ${c.netas30.toLocaleString("es-PA")}`).join(" · ")}
+                </span>
+              ) : (
+                <span className="text-sm text-muted-foreground">Ningún cliente la vendió en los últimos 30 días.</span>
+              )}
             </div>
           )}
         </Seccion>
