@@ -1,9 +1,9 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { diaCorto, finSemanaPago, nombreTienda, TIENDAS_OCEANS, type ResumenDelivery } from "@/lib/despacho/control-envios";
 import type { SemanaGuardada } from "@/lib/despacho/datos-control";
 import { plata } from "@/lib/despacho/panel-repartidor";
 import { NavRepartidor } from "./piezas";
+import { VinculoPagos } from "./vinculo-pagos";
 
 // App del delivery › Mis pagos (25 nov 2026, pantalla 3 del prototipo aprobado https://claude.ai/artifact/8mbjcbJGELtkGhvmpSdKhX): el cierre de la
 // semana (por tienda, propinas y ajustes, lo que paga Oceans y lo que paga ClickSi aparte, los conteos y la nota de Despacho), «Firmar recibo de
@@ -113,13 +113,13 @@ export function MisPagos({
             {faltanDatos ? (
               <p className="m-0 rounded-[10px] bg-[#fef3c7] px-2.5 py-2 text-[13px] text-[#8a4b08]">Faltan tu nombre completo o tu cédula en el sistema: avísale a Despacho para poder firmar.</p>
             ) : (
-              <Link href={`/repartidor/pagos/firmar?semana=${porFirmar.id}`} className="flex min-h-12 items-center justify-center rounded-xl bg-primario text-[15px] font-bold text-white no-underline">
+              <VinculoPagos ruta={`/pagos/firmar?semana=${porFirmar.id}`} firma className="flex min-h-12 items-center justify-center rounded-xl bg-primario text-[15px] font-bold text-white no-underline">
                 Firmar recibo de Oceans
-              </Link>
+              </VinculoPagos>
             )}
-            <Link href={`/repartidor/pagos/detalle?semana=${porFirmar.semana}`} className="text-center text-[13px] text-primario">
+            <VinculoPagos ruta={`/pagos/detalle?semana=${porFirmar.semana}`} className="text-center text-[13px] text-primario">
               Ver el detalle día por día
-            </Link>
+            </VinculoPagos>
           </Tarjeta>
         )}
 
@@ -128,9 +128,9 @@ export function MisPagos({
             <Tiendas r={porCerrar.resumen} />
             <Conteos r={porCerrar.resumen} />
             <span className="text-xs text-[#636363]">Cuando Despacho la cierre te llega aquí para firmar el recibo.</span>
-            <Link href={`/repartidor/pagos/detalle?semana=${porCerrar.jueves}`} className="text-center text-[13px] text-primario">
+            <VinculoPagos ruta={`/pagos/detalle?semana=${porCerrar.jueves}`} className="text-center text-[13px] text-primario">
               Ver el detalle día por día
-            </Link>
+            </VinculoPagos>
           </Tarjeta>
         )}
 
@@ -138,9 +138,9 @@ export function MisPagos({
           <Tiendas r={enCurso.resumen} />
           <Conteos r={enCurso.resumen} />
           <span className="text-xs text-[#636363]">Solo cuentan los pedidos cerrados: entregados, cambios, retiros y fallidos con foto. Los pospuestos no se pagan.</span>
-          <Link href={`/repartidor/pagos/detalle?semana=${enCurso.jueves}`} className="text-center text-[13px] text-primario">
+          <VinculoPagos ruta={`/pagos/detalle?semana=${enCurso.jueves}`} className="text-center text-[13px] text-primario">
             Ver el detalle día por día
-          </Link>
+          </VinculoPagos>
         </Tarjeta>
 
         {anteriores.length > 0 && (
@@ -154,13 +154,13 @@ export function MisPagos({
                     Oceans {plata(s.totalOceans)} · ClickSi {plata(s.totalClicksi)}
                   </span>
                   {s.estado === "firmada" ? (
-                    <a href={`/repartidor/pagos/recibo/${s.id}`} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-primario">
+                    <VinculoPagos ruta={`/pagos/recibo/${s.id}`} firma nueva className="text-[13px] font-semibold text-primario">
                       Ver mi recibo
-                    </a>
+                    </VinculoPagos>
                   ) : (
-                    <Link href={`/repartidor/pagos/firmar?semana=${s.id}`} className="text-[13px] font-semibold text-primario">
+                    <VinculoPagos ruta={`/pagos/firmar?semana=${s.id}`} firma className="text-[13px] font-semibold text-primario">
                       Firmar recibo
-                    </Link>
+                    </VinculoPagos>
                   )}
                 </span>
                 <span className={`${chipClase} ${s.estado === "firmada" ? "bg-[#dcfce7] text-[#15803d]" : "bg-[#fef3c7] text-[#8a4b08]"}`}>{s.estado === "firmada" ? "Firmado" : "Por firmar"}</span>
