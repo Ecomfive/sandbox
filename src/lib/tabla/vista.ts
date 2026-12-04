@@ -116,6 +116,14 @@ export interface Grupo<F> {
 }
 
 /** Grupos en orden estable: el preferido del campo o las opciones en su orden; en descendente se invierte, y "Sin ..." queda siempre al final. */
+/** Las filas que la agrupación elegida deja ver (todas, salvo que su campo muestre solo algunos grupos). */
+export function filasDeLaAgrupacion<F>(def: DefTabla<F>, filas: F[], campo: string | null): F[] {
+  const definicion = campo ? campoDe(def, campo) : undefined;
+  if (definicion?.tipo !== "seleccion" || !definicion.soloGrupos) return filas;
+  const solo = definicion.soloGrupos;
+  return filas.filter((f) => solo.includes(definicion.valores(f)[0] ?? SIN_VALOR));
+}
+
 export function agruparFilas<F>(def: DefTabla<F>, filas: F[], campo: string, orden: OrdenGrupos = "asc"): Grupo<F>[] {
   const porClave = new Map<string, F[]>();
   for (const fila of filas) {
@@ -138,10 +146,13 @@ export function agruparFilas<F>(def: DefTabla<F>, filas: F[], campo: string, ord
     if (!conocidas.has(clave)) opciones.push({ valor: clave, etiqueta: clave });
   }
 
+  const solo = definicion?.tipo === "seleccion" ? definicion.soloGrupos : undefined;
+  const dentro = definicion?.tipo === "seleccion" ? definicion.ordenEnGrupo : undefined;
   const grupos = opciones
-    .filter((opcion) => porClave.has(opcion.valor))
+    .filter((opcion) => porClave.has(opcion.valor) && (!solo || solo.includes(opcion.valor)))
     .map((opcion) => {
-      const grupoFilas = porClave.get(opcion.valor)!;
+      const suyas = porClave.get(opcion.valor)!;
+      const grupoFilas = dentro ? dentro(suyas, orden) : suyas;
       return {
         clave: opcion.valor,
         etiqueta: opcion.etiqueta,

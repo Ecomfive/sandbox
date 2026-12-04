@@ -35,6 +35,12 @@ export interface CampoSeleccion<F> extends CampoComun {
   agrupable?: boolean;
   /** Orden preferido de los grupos (por valor); los que falten van después. */
   ordenGrupos?: string[];
+  /** Agrupando por este campo se muestran solo estos grupos: lo demás queda fuera de la lista (no de las tarjetas de resumen). */
+  soloGrupos?: string[];
+  /** El orden de las filas dentro de cada grupo según el orden elegido («Ascendente» o «Descendente»). Sin esto conservan el suyo. */
+  ordenEnGrupo?: (filas: F[], orden: "asc" | "desc") => F[];
+  /** Solo sirve para agrupar: no sale en «Filtros» (otro campo ya filtra ese dato). */
+  soloAgrupar?: boolean;
   /** El color de cada valor (la etapa y el estado de una compra): las opciones del filtro salen con él, como en la columna. */
   colorValor?: (valor: string) => string | undefined;
 }
