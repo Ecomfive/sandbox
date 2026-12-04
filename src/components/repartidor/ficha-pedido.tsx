@@ -6,8 +6,10 @@ import { useEffect, useMemo, useState } from "react";
 import { entregarPedido, noEntregarPedido } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
+import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
 import { FORMAS_PAGO, MOTIVOS, SIN_FECHA, plata, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
+import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
 import { AVISO_VISTA, EnlaceCliente, useVistaPanel } from "./vista";
 
@@ -199,7 +201,8 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
   const { mostrarToast } = useToast();
   const { soloVista } = useVistaPanel();
   const [tipo, setTipo] = useState(inicial);
-  const [motivo, setMotivo] = useState<string>(MOTIVOS[0]);
+  // Si viene de la llamada, el motivo ya va puesto («Pide otro día» → «Pidió otra fecha»; «No lo pidió» → «No lo quiso»).
+  const [motivo, setMotivo] = useState<string>(pedido.llamada?.resultado === "otro_dia" ? "Pidió otra fecha" : pedido.llamada?.resultado === "no_pidio" ? "No lo quiso" : MOTIVOS[0]);
   const [fecha, setFecha] = useState(fechas[0]?.iso ?? "");
   const [otra, setOtra] = useState(false);
   const [ninguna, setNinguna] = useState(false);
@@ -358,8 +361,25 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
 }
 
 /** La ficha del pedido (pantalla 2 del prototipo) con sus dos hojas. */
-export function FichaPedidoRepartidor({ pedido, fechas, volver, seMarca }: { pedido: PedidoRuta; fechas: { iso: string; texto: string }[]; volver: string; seMarca: boolean }) {
-  const [hoja, setHoja] = useState<null | "entregado" | "POSPUESTO" | "FALLIDO">(null);
+export function FichaPedidoRepartidor({
+  pedido,
+  fechas,
+  volver,
+  seMarca,
+  delivery,
+  marcar = null,
+}: {
+  pedido: PedidoRuta;
+  fechas: { iso: string; texto: string }[];
+  volver: string;
+  seMarca: boolean;
+  /** El nombre del delivery, para el guion de la llamada y el WhatsApp. */
+  delivery: string;
+  /** Viene de la llamada («Pide otro día» / «No lo pidió»): abre esa hoja de una vez. */
+  marcar?: "POSPUESTO" | "FALLIDO" | null;
+}) {
+  const [hoja, setHoja] = useState<null | "entregado" | "POSPUESTO" | "FALLIDO">(seMarca && pedido.seccion === "ruta" ? marcar : null);
+  const [llamando, setLlamando] = useState(false);
   const { soloVista } = useVistaPanel();
   const tel = telefonoLimpio(pedido.cliente?.telefono);
   const mapa = enlaceMapa(pedido.cliente?.direccion, pedido.cliente?.corregimiento);
@@ -408,13 +428,24 @@ export function FichaPedidoRepartidor({ pedido, fechas, volver, seMarca }: { ped
             <span className="text-[15px] font-semibold">{pedido.cliente?.nombre?.trim() || "Sin nombre en el pedido"}</span>
             <span className="text-[13px] text-[#3f3f46]">{pedido.cliente?.telefono ? (soloVista && tel ? `Tel. ${tel.corto.replace("tel. ", "")}` : `Tel. ${pedido.cliente.telefono}`) : "Sin teléfono"}</span>
           </div>
+          {pedido.llamada && (
+            <span className="text-xs text-[#636363]">
+              Llamada: {textoLlamada(pedido.llamada)}
+              {pedido.llamada.veces > 1 ? ` (${pedido.llamada.veces} llamadas)` : ""}
+            </span>
+          )}
           {tel && (
             <div className="grid grid-cols-2 gap-2">
-              <EnlaceCliente href={`tel:${tel.tel}`} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline">
+              <button type="button" onClick={() => setLlamando(true)} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386]">
                 Llamar
-              </EnlaceCliente>
-              <EnlaceCliente href={tel.wa} nueva className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline">
-                WhatsApp
+              </button>
+              {/* «Voy en camino» (4 dic 2026): el WhatsApp ya escrito, desde el WhatsApp del delivery. */}
+              <EnlaceCliente
+                href={conTexto(tel.wa, mensajeEnCamino({ cliente: pedido.cliente?.nombre, delivery, tienda: pedido.tiendaTitulo, lineas: pedido.lineas, cobrar: pedido.porCobrar, numero: pedido.numero }))}
+                nueva
+                className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline"
+              >
+                Voy en camino
               </EnlaceCliente>
             </div>
           )}
@@ -434,10 +465,27 @@ export function FichaPedidoRepartidor({ pedido, fechas, volver, seMarca }: { ped
           )}
         </section>
 
-        <section className="flex flex-col gap-1.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
+        {/* La foto y las unidades de cada producto (4 dic 2026, pantalla 10 del prototipo): el delivery revisa que lleva lo correcto. */}
+        <section className="flex flex-col gap-2.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
           <span className={seccion}>LLEVAS</span>
-          {pedido.productos.length ? pedido.productos.map((p, i) => <span key={i} className="text-sm">{p}</span>) : <span className="text-sm text-[#636363]">El pedido no tiene el detalle de productos en el sistema.</span>}
-          <span className="text-xs text-[#636363]">Revisa que sea este producto antes de entregar.</span>
+          {pedido.lineas.length ? (
+            pedido.lineas.map((l, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <FotoProducto src={l.foto} alt={l.nombre} tamano={pedido.lineas.length > 1 ? 64 : 88} />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm leading-snug font-semibold">{l.nombre}</span>
+                  <span className="text-[13px] text-[#3f3f46]">
+                    <b className="text-lg text-[#5b2386]">{l.cantidad}</b> unidad{l.cantidad === 1 ? "" : "es"}
+                  </span>
+                </div>
+              </div>
+            ))
+          ) : (
+            <span className="text-sm text-[#636363]">El pedido no tiene el detalle de productos en el sistema.</span>
+          )}
+          <span className="text-xs text-[#636363]">
+            {pedido.lineas.reduce((t, l) => t + l.cantidad, 0) > 1 ? "Revisa que vayan todas las unidades en la bolsa." : "Revisa que sea este producto antes de entregar."}
+          </span>
         </section>
 
         {/* La nota del pedido en Shopify: indicaciones del cliente o lo que anotan los asesores (25 nov 2026). */}
@@ -481,6 +529,18 @@ export function FichaPedidoRepartidor({ pedido, fechas, volver, seMarca }: { ped
         </button>
       </div>
 
+      {llamando && (
+        <HojaLlamada
+          pedido={pedido}
+          delivery={delivery}
+          ficha=""
+          alCerrar={() => setLlamando(false)}
+          alMarcar={(tipo) => {
+            setLlamando(false);
+            if (seMarca && pedido.seccion === "ruta") setHoja(tipo);
+          }}
+        />
+      )}
       {hoja && (
         <div role="dialog" aria-modal="true" aria-label={hoja === "entregado" ? "Marcar entregado" : "No se entregó"} className="fixed inset-0 z-50 flex justify-center bg-[rgba(24,24,27,0.45)]">
           <div className="mt-auto flex max-h-[92dvh] w-full max-w-[430px] flex-col gap-3.5 overflow-y-auto rounded-t-[22px] bg-white px-[18px] pt-2.5 pb-[18px]">

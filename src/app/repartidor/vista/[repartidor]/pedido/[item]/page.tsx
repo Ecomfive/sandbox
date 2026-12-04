@@ -9,7 +9,7 @@ import { baseVista, cuentaDeVista } from "../../cuenta";
 export const dynamic = "force-dynamic";
 
 /** Vista de demostración › ficha del pedido: las hojas de Entregado, Pospuesto y Fallido se abren, pero no guardan. */
-export default async function PaginaVistaPedido({ params }: { params: Promise<{ repartidor: string; item: string }> }) {
+export default async function PaginaVistaPedido({ params, searchParams }: { params: Promise<{ repartidor: string; item: string }>; searchParams: Promise<{ marcar?: string }> }) {
   const cuenta = await cuentaDeVista(params);
   const { item } = await params;
   if (!/^([0-9]{1,20}|S[0-9a-f]{32})$/.test(item)) notFound();
@@ -23,5 +23,15 @@ export default async function PaginaVistaPedido({ params }: { params: Promise<{ 
   const pedido = ruta.pedidos.find((p) => p.itemId === item);
   if (!pedido) notFound();
   const base = baseVista(cuenta.courier);
-  return <FichaPedidoRepartidor pedido={pedido} fechas={fechasRapidas(hoy)} volver={dia === hoy ? base : `${base}?dia=${dia}`} seMarca={puedeMarcar(dia, hoy)} />;
+  const { marcar } = await searchParams;
+  return (
+    <FichaPedidoRepartidor
+      pedido={pedido}
+      fechas={fechasRapidas(hoy)}
+      volver={dia === hoy ? base : `${base}?dia=${dia}`}
+      seMarca={puedeMarcar(dia, hoy)}
+      delivery={cuenta.nombre.split(/\s+/)[0] || cuenta.nombre}
+      marcar={marcar === "POSPUESTO" || marcar === "FALLIDO" ? marcar : null}
+    />
+  );
 }

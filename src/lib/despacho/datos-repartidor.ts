@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { aFila, COLUMNAS_DESPACHO, COLUMNAS_PANEL, tableroConsolidado } from "./datos";
 import { sinDuplicados } from "./etiquetas";
+import { esFranja, esResultado, type LlamadaPedido } from "./llamadas";
 import { nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type ResumenCierre, type Seccion } from "./panel-repartidor";
 import type { CuentaRepartidor } from "./cuenta-repartidor";
 import { enlazarOrden, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
@@ -25,6 +26,10 @@ export interface PedidoRuta {
   comprobantes: number;
   comentario: string | null;
   productos: string[];
+  /** Cada producto con su cantidad y la foto del producto en el sistema (Producto), si la tiene (4 dic 2026: ficha con el producto). */
+  lineas: { nombre: string; cantidad: number; foto: string | null }[];
+  /** La última llamada al cliente en el día (4 dic 2026: «Planear mi día»); null si todavía no lo llamó. */
+  llamada: LlamadaPedido | null;
   /** Del pedido de la tienda (Shopify o la Matriz): nombre, teléfono, dirección, corregimiento y la nota del pedido (indicaciones del cliente o de los asesores). */
   cliente: { nombre: string | null; telefono: string | null; direccion: string | null; corregimiento: string | null; notas: string | null } | null;
   /** «Ciudad» o «Interior», por las etiquetas del pedido. */
@@ -95,18 +100,31 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
   const [clientes, lineas, notas, etiquetas] = ordenes.length
     ? await Promise.all([
         supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, notas").in("orden_id", ordenes),
-        supabase.from("ven_orden_lineas").select("orden_id, linea, producto, cantidad, es_servicio").in("orden_id", ordenes).order("linea"),
+        supabase.from("ven_orden_lineas").select("orden_id, linea, producto, cantidad, es_servicio, sku_maestro_id").in("orden_id", ordenes).order("linea"),
         supabase.from("ven_orden_notas").select("orden_id, texto, creado_en").in("orden_id", ordenes).order("creado_en", { ascending: false }),
         supabase.from("ven_ordenes").select("id, etiquetas").in("id", ordenes),
       ])
     : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }];
   const clienteDe = new Map(((clientes.data ?? []) as Record<string, unknown>[]).map((c) => [String(c.orden_id), c]));
   const productosDe = new Map<string, string[]>();
+  const lineasDe = new Map<string, { nombre: string; cantidad: number; sku: string | null }[]>();
   for (const l of (lineas.data ?? []) as Record<string, unknown>[]) {
     if (l.es_servicio) continue;
     const k = String(l.orden_id);
-    productosDe.set(k, [...(productosDe.get(k) ?? []), `${Number(l.cantidad) || 1}× ${String(l.producto ?? "").trim()}`]);
+    const cantidad = Number(l.cantidad) || 1;
+    const nombre = String(l.producto ?? "").trim();
+    productosDe.set(k, [...(productosDe.get(k) ?? []), `${cantidad}× ${nombre}`]);
+    lineasDe.set(k, [...(lineasDe.get(k) ?? []), { nombre, cantidad, sku: (l.sku_maestro_id as string | null) ?? null }]);
   }
+  // La foto de cada producto (la de Producto, en el bucket público `wms-productos`).
+  const skus = [...new Set([...lineasDe.values()].flat().map((l) => l.sku).filter((x): x is string => !!x))];
+  const { data: fotos } = skus.length ? await supabase.from("skus_maestros").select("id, foto_url").in("id", skus) : { data: [] };
+  const fotoDe = new Map(((fotos ?? []) as { id: string; foto_url: string | null }[]).map((f) => [f.id, f.foto_url?.startsWith("https://") ? f.foto_url : null]));
+  const llamadaDe = await llamadasDelDia(
+    supabase,
+    filas.map((f) => f.itemId),
+    dia,
+  );
   const notaDe = new Map<string, string>();
   for (const n of (notas.data ?? []) as Record<string, unknown>[]) if (!notaDe.has(String(n.orden_id))) notaDe.set(String(n.orden_id), String(n.texto ?? ""));
 
@@ -129,6 +147,8 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       comprobantes: f.comprobantes,
       comentario: f.comentario,
       productos: orden ? (productosDe.get(orden) ?? []) : [],
+      lineas: orden ? (lineasDe.get(orden) ?? []).map((l) => ({ nombre: l.nombre, cantidad: l.cantidad, foto: l.sku ? (fotoDe.get(l.sku) ?? null) : null })) : [],
+      llamada: llamadaDe.get(f.itemId) ?? null,
       cliente: c ? { nombre: c.nombre ?? null, telefono: c.telefono ?? null, direccion: c.direccion ?? null, corregimiento: c.corregimiento ?? null, notas: c.notas ?? null } : null,
       zona: orden ? (zonaDe.get(orden) ?? null) : null,
       notaEquipo: orden ? (notaDe.get(orden) ?? null) : null,
@@ -154,4 +174,29 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       : null,
     faltaMigracion: false,
   };
+}
+
+/** La última llamada de cada pedido en el día, con cuántas van. Si falta la migración 1003, ninguna (el panel sigue funcionando). */
+async function llamadasDelDia(supabase: SupabaseClient, items: string[], dia: string): Promise<Map<string, LlamadaPedido>> {
+  const mapa = new Map<string, LlamadaPedido>();
+  if (!items.length) return mapa;
+  const { data, error } = await supabase
+    .from("despacho_llamadas")
+    .select("item_id, resultado, franja, hora, volver_a, creado_en")
+    .in("item_id", items.slice(0, 500))
+    .eq("dia", dia)
+    .order("creado_en", { ascending: false })
+    .limit(2000);
+  if (error) return mapa;
+  for (const l of (data ?? []) as Record<string, string | null>[]) {
+    const k = String(l.item_id);
+    const ya = mapa.get(k);
+    if (ya) {
+      ya.veces++;
+      continue;
+    }
+    if (!esResultado(l.resultado)) continue;
+    mapa.set(k, { resultado: l.resultado, franja: esFranja(l.franja) ? l.franja : null, hora: l.hora ?? null, volverA: l.volver_a ?? null, en: String(l.creado_en), veces: 1 });
+  }
+  return mapa;
 }

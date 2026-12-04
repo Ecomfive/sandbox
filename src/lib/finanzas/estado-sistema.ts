@@ -213,6 +213,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1000", que: "Effi: las bodegas de los dropshippers con su stock y sus ventas de 30 días (Verificar con dropshipper)", prueba: { tipo: "columna", nombre: "effi_publicaciones", columna: "ventas_dropshippers_en" } },
   { migracion: "1001", que: "Libro: registro de cada movimiento que se borra (quién, cuándo y desde dónde)", prueba: { tipo: "tabla", nombre: "fin_movimientos_borrados" } },
   { migracion: "1002", que: "Financiamientos: pagos por lote (PAG-0001, comprobante y comentario) y préstamos entre países sin interés", prueba: { tipo: "tabla", nombre: "fin_financiamiento_pagos" } },
+  { migracion: "1003", que: "Panel del repartidor: las llamadas al cliente y su resultado (me espera, no contestó, otro día)", prueba: { tipo: "tabla", nombre: "despacho_llamadas" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

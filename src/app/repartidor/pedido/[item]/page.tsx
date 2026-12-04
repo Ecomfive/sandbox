@@ -9,7 +9,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 /** Panel del repartidor › ficha del pedido (pantalla 2 del prototipo aprobado), con «Entregado», «Pospuesto» y «Fallido». Solo un pedido de su ruta. */
-export default async function PaginaPedidoRepartidor({ params }: { params: Promise<{ item: string }>; searchParams: Promise<{ dia?: string }> }) {
+export default async function PaginaPedidoRepartidor({ params, searchParams }: { params: Promise<{ item: string }>; searchParams: Promise<{ dia?: string; marcar?: string }> }) {
   const cuenta = await requireRepartidor();
   const { item } = await params;
   if (!/^([0-9]{1,20}|S[0-9a-f]{32})$/.test(item)) notFound();
@@ -23,5 +23,15 @@ export default async function PaginaPedidoRepartidor({ params }: { params: Promi
   const ruta = await cargarRuta(supabase, cuenta, dia);
   const pedido = ruta.pedidos.find((p) => p.itemId === item);
   if (!pedido) notFound();
-  return <FichaPedidoRepartidor pedido={pedido} fechas={fechasRapidas(hoy)} volver={dia === hoy ? "/repartidor" : `/repartidor?dia=${dia}`} seMarca={puedeMarcar(dia, hoy)} />;
+  const { marcar } = await searchParams;
+  return (
+    <FichaPedidoRepartidor
+      pedido={pedido}
+      fechas={fechasRapidas(hoy)}
+      volver={dia === hoy ? "/repartidor" : `/repartidor?dia=${dia}`}
+      seMarca={puedeMarcar(dia, hoy)}
+      delivery={cuenta.nombre.split(/\s+/)[0] || cuenta.nombre}
+      marcar={marcar === "POSPUESTO" || marcar === "FALLIDO" ? marcar : null}
+    />
+  );
 }
