@@ -19,7 +19,8 @@ export async function PaginaCartera({ clase, pais }: { clase: Clase; pais?: stri
   const usuario = await requireModulo(modulo);
   const titulo = clase === "cobrar" ? "Cuentas por cobrar" : "Cuentas por pagar";
   const hoy = hoyPanama();
-  const datos = await cargarCartera(createServiceClient(), clase, hoy, { conGrupo: true });
+  // Lo que se deben los países del grupo no va aquí (son las finanzas de Panamá): está en Tesorería › Préstamos del grupo › Entre países.
+  const datos = await cargarCartera(createServiceClient(), clase, hoy, { conGrupo: false });
   if ("error" in datos) {
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">

@@ -8,6 +8,9 @@ import { traerTodasConError } from "@/lib/supabase/paginar";
 import {
   claveCruce,
   claveFinanciamientoClickup,
+  codigoPago,
+  revisarPagoLote,
+  type LineaPago,
   cruceDePago,
   financiamientoParaPago,
   financiamientosDe,
@@ -91,9 +94,13 @@ const COLS = "id, acreedor_id, deudor_id, tipo, fecha, vence, monto, concepto, o
 
 /** Todos los movimientos del grupo con sus columnas de financiamiento. */
 export async function movimientosConFinanciamiento(supabase: SupabaseClient): Promise<(MovFin & { origen: string })[] | { error: string }> {
-  const r = await traerTodasConError<Record<string, unknown>>(
-    (d, h) => supabase.from("fin_grupo_movimientos").select(COLS).order("fecha").order("id").range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
-  );
+  const leer = (cols: string) =>
+    traerTodasConError<Record<string, unknown>>(
+      (d, h) => supabase.from("fin_grupo_movimientos").select(cols).order("fecha").order("id").range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
+    );
+  // Sin la migración 1002, sin pagos por lote.
+  const conPago = await leer(`${COLS}, pago_id`);
+  const r = conPago.error ? await leer(COLS) : conPago;
   if (r.error) return { error: SIN_MIGRACION_0996 };
   return (r.data ?? []).map((m) => ({
     id: String(m.id),
@@ -111,6 +118,7 @@ export async function movimientosConFinanciamiento(supabase: SupabaseClient): Pr
     paisPaga: (m.pais_paga as string | null) ?? null,
     vinculoDe: (m.vinculo_de as string | null) ?? null,
     origenClave: (m.origen_clave as string | null) ?? null,
+    pagoId: (m.pago_id as string | null | undefined) ?? null,
     origen: String(m.origen),
   }));
 }
@@ -342,7 +350,7 @@ async function filasDelFinanciamiento(supabase: SupabaseClient, clave: string) {
 export async function registrarPago(
   supabase: SupabaseClient,
   ctx: ContextoGrupo,
-  p: { financiamiento: string; fecha: string; monto: number; paisPaga: string; clave: string; origen: "manual" | "excel" | "sistema"; usuarioId: string | null; nota?: string | null },
+  p: { financiamiento: string; fecha: string; monto: number; paisPaga: string; clave: string; origen: "manual" | "excel" | "sistema"; usuarioId: string | null; nota?: string | null; pagoId?: string; codigoPago?: string },
 ): Promise<{ id: string } | { error: string }> {
   const r = await filasDelFinanciamiento(supabase, p.financiamiento);
   if ("error" in r) return { error: r.error ?? SIN_MIGRACION_0996 };
@@ -361,7 +369,7 @@ export async function registrarPago(
     fecha: p.fecha,
     vence: null,
     monto: r2(p.monto),
-    concepto: `Pago a ${financista} · ${nombre} (pagó ${ctx.nombres.get(p.paisPaga) ?? p.paisPaga})`.slice(0, 300),
+    concepto: `${p.codigoPago ? `${p.codigoPago} · ` : ""}Pago a ${financista} · ${nombre} (pagó ${ctx.nombres.get(p.paisPaga) ?? p.paisPaga})`.slice(0, 300),
     ordenes: capital.ordenes ?? [],
     pais_financiado: capital.pais_financiado,
     pais_paga: p.paisPaga,
@@ -369,21 +377,139 @@ export async function registrarPago(
     nota: p.nota ?? null,
     origen: p.origen,
     ...(p.usuarioId ? { creado_por: p.usuarioId } : {}),
+    ...(p.pagoId ? { pago_id: p.pagoId } : {}),
   };
   const { data, error } = await supabase.from("fin_grupo_movimientos").upsert(fila, { onConflict: "origen_clave" }).select("id").single();
   if (error || !data) return { error: error?.message ?? "No se pudo guardar el pago." };
-  // El financiamiento sin quién paga toma este país.
-  if (!capital.pais_paga) await supabase.from("fin_grupo_movimientos").update({ pais_paga: p.paisPaga }).eq("financiamiento", p.financiamiento).is("vinculo_de", null).neq("tipo", "abono");
+  // Quién pagó queda en el pago (no en el financiamiento): así quitar el pago lo deja otra vez «por confirmar».
   const rc = await rehacerCruces(supabase, ctx, [String(data.id)]);
   if ("error" in rc) return rc;
   return { id: String(data.id) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pagos por lote (migración 1002)
+// ---------------------------------------------------------------------------------------------
+export const SIN_MIGRACION_1002 = "Falta correr la migración 1002 (pagos de financiamientos por lote) en Supabase.";
+
+export interface PagoLote {
+  id: string;
+  numero: number;
+  codigo: string;
+  fecha: string;
+  monto: number;
+  paisPaga: string;
+  nota: string | null;
+  comprobanteRuta: string | null;
+  comprobanteNombre: string | null;
+  creadoPor: string | null;
+}
+
+/** Los pagos por lote (vacío sin la migración 1002). */
+export async function pagosLote(supabase: SupabaseClient): Promise<PagoLote[]> {
+  const r = await traerTodasConError<Record<string, unknown>>(
+    (d, h) =>
+      supabase
+        .from("fin_financiamiento_pagos")
+        .select("id, numero, fecha, monto, pais_paga, nota, comprobante_ruta, comprobante_nombre, creado_por")
+        .order("numero")
+        .range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
+  );
+  if (r.error) return [];
+  return (r.data ?? []).map((x) => ({
+    id: String(x.id),
+    numero: Number(x.numero),
+    codigo: codigoPago(Number(x.numero)),
+    fecha: String(x.fecha).slice(0, 10),
+    monto: Number(x.monto),
+    paisPaga: String(x.pais_paga),
+    nota: (x.nota as string | null) ?? null,
+    comprobanteRuta: (x.comprobante_ruta as string | null) ?? null,
+    comprobanteNombre: (x.comprobante_nombre as string | null) ?? null,
+    creadoPor: (x.creado_por as string | null) ?? null,
+  }));
+}
+
+/**
+ * Registra un pago al financista que cubre varias órdenes: un registro con su código, fecha, monto total, país que pagó,
+ * comprobante y comentario, y un abono por orden (con la cuenta entre países si pagó otro país). Si algo falla a medias,
+ * se quita el pago entero (los abonos y las cuentas caen con él).
+ */
+export async function registrarPagoLote(
+  supabase: SupabaseClient,
+  ctx: ContextoGrupo,
+  p: {
+    fecha: string;
+    paisPaga: string;
+    nota: string | null;
+    comprobante: { ruta: string; nombre: string; tipo: string } | null;
+    lineas: LineaPago[];
+    usuarioId: string | null;
+    hoy: string;
+  },
+): Promise<{ id: string; codigo: string; total: number; ordenes: string[] } | { error: string }> {
+  const act = await financiamientosActuales(supabase, ctx, p.hoy);
+  if ("error" in act) return act;
+  const rev = revisarPagoLote(p.lineas, act.fins);
+  if ("error" in rev) return rev;
+  const paga = await asegurarEmpresaPais(supabase, ctx, p.paisPaga);
+  if (typeof paga !== "string") return paga;
+  const { data: pago, error } = await supabase
+    .from("fin_financiamiento_pagos")
+    .insert({
+      fecha: p.fecha,
+      monto: rev.total,
+      pais_paga: p.paisPaga,
+      nota: p.nota,
+      comprobante_ruta: p.comprobante?.ruta ?? null,
+      comprobante_nombre: p.comprobante?.nombre ?? null,
+      comprobante_tipo: p.comprobante?.tipo ?? null,
+      ...(p.usuarioId ? { creado_por: p.usuarioId } : {}),
+    })
+    .select("id, numero")
+    .single();
+  if (error || !pago) return { error: error?.code === "42P01" || /fin_financiamiento_pagos/.test(error?.message ?? "") ? SIN_MIGRACION_1002 : (error?.message ?? "No se pudo guardar el pago.") };
+  const id = String(pago.id);
+  const codigo = codigoPago(Number(pago.numero));
+  const ordenes: string[] = [];
+  for (const l of rev.lineas) {
+    const f = act.fins.find((x) => x.clave === l.clave)!;
+    const r = await registrarPago(supabase, ctx, {
+      financiamiento: l.clave,
+      fecha: p.fecha,
+      monto: l.monto,
+      paisPaga: p.paisPaga,
+      clave: `pago:${id}:${l.clave}`.slice(0, 120),
+      origen: "manual",
+      usuarioId: p.usuarioId,
+      nota: p.nota,
+      pagoId: id,
+      codigoPago: codigo,
+    });
+    if ("error" in r) {
+      await supabase.from("fin_financiamiento_pagos").delete().eq("id", id);
+      return { error: `${f.nombre}: ${r.error}` };
+    }
+    ordenes.push(f.nombre);
+  }
+  return { id, codigo, total: rev.total, ordenes };
+}
+
+/** Quita un pago por lote: sus abonos y las cuentas entre países que dejaron caen con él. Devuelve lo que era. */
+export async function quitarPagoLote(supabase: SupabaseClient, id: string): Promise<{ codigo: string; monto: number; ruta: string | null } | { error: string }> {
+  const { data, error } = await supabase.from("fin_financiamiento_pagos").select("numero, monto, comprobante_ruta").eq("id", id).maybeSingle();
+  if (error) return { error: SIN_MIGRACION_1002 };
+  if (!data) return { error: "El pago ya no existe." };
+  const { error: e2 } = await supabase.from("fin_financiamiento_pagos").delete().eq("id", id);
+  if (e2) return { error: e2.message };
+  return { codigo: codigoPago(Number(data.numero)), monto: Number(data.monto), ruta: (data.comprobante_ruta as string | null) ?? null };
 }
 
 /**
  * Cambia el país de la compra y el que paga de un financiamiento: el financista pasa a cobrarle a la empresa del país de la
  * compra y las cuentas entre países de sus pagos se rehacen (el país que paga vale también para los pagos ya registrados).
  */
-export async function cambiarPaises(supabase: SupabaseClient, ctx: ContextoGrupo, clave: string, paisFinanciado: string, paisPaga: string | null): Promise<{ antes: { financiado: string | null; paga: string | null } } | { error: string }> {
+export async function cambiarPaises(supabase: SupabaseClient, ctx: ContextoGrupo, clave: string, paisFinanciado: string, paisPaga: string | null | undefined): Promise<{ antes: { financiado: string | null; paga: string | null } } | { error: string }> {
   const r = await filasDelFinanciamiento(supabase, clave);
   if ("error" in r) return { error: r.error ?? SIN_MIGRACION_0996 };
   const propias = r.filas.filter((f) => !f.vinculo_de);
@@ -401,8 +527,11 @@ export async function cambiarPaises(supabase: SupabaseClient, ctx: ContextoGrupo
   const ids = propias.filter((f) => financistas.has(String(f.acreedor_id))).map((f) => String(f.id));
   const { error } = await supabase.from("fin_grupo_movimientos").update({ pais_financiado: paisFinanciado, deudor_id: deudor }).in("id", ids);
   if (error) return { error: error.message };
-  const { error: e2 } = await supabase.from("fin_grupo_movimientos").update({ pais_paga: paisPaga }).in("id", ids);
-  if (e2) return { error: e2.message };
+  // `undefined` = no se toca quién paga (lo dicen los pagos).
+  if (paisPaga !== undefined) {
+    const { error: e2 } = await supabase.from("fin_grupo_movimientos").update({ pais_paga: paisPaga }).in("id", ids);
+    if (e2) return { error: e2.message };
+  }
   const pagos = propias.filter((f) => f.tipo === "abono").map((f) => String(f.id));
   if (pagos.length) {
     const rc = await rehacerCruces(supabase, ctx, pagos);
@@ -507,7 +636,7 @@ export async function importarEstadoCuenta(supabase: SupabaseClient, ctx: Contex
       pendientes2.set(f.clave, r2(Math.max(0, (pendientes2.get(f.clave) ?? f.pendiente) - p.monto)));
       // Un financiamiento sin país toma el del deudor del estado de cuenta; si ya tiene, se respeta.
       if (!f.paisFinanciado) {
-        const c = await cambiarPaises(supabase, ctx, f.clave, e.deudor, f.paisPaga ?? e.acreedor);
+        const c = await cambiarPaises(supabase, ctx, f.clave, e.deudor, undefined);
         if ("error" in c) return c;
       }
       const r = await registrarPago(supabase, ctx, { financiamiento: f.clave, fecha: p.fecha!, monto: p.monto, paisPaga: e.acreedor, clave: p.clave, origen: "excel", usuarioId, nota: archivo });
@@ -529,7 +658,8 @@ export async function importarEstadoCuenta(supabase: SupabaseClient, ctx: Contex
       ordenes: p.ordenes,
       pais_financiado: null,
       pais_paga: null,
-      segmento: p.tipo === "pago_financiamiento" || /financiamiento|retorno/i.test(p.seccion) ? "financiamientos" : "entre_paises",
+      // Entre dos países: préstamo sin interés, aunque la sección hable de financiamientos (María José, 4 dic 2026).
+      segmento: "entre_paises",
       nota: `${archivo} · ${p.seccion}`.slice(0, 1000),
     });
   }

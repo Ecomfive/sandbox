@@ -81,6 +81,7 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   fin_lineas_credito: "tesoreria",
   fin_prestamos: "tesoreria",
   fin_grupo_movimientos: "tesoreria",
+  fin_financiamiento_pagos: "tesoreria",
   fin_grupo_partes: "tesoreria",
   fin_financiamientos_ciclo: "tesoreria",
   fin_ofertas_refinanciamiento: "tesoreria",

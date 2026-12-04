@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { supabase } from "@/lib/supabase/client";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { claseCifra } from "@/components/af4/estilos-af4";
@@ -14,20 +15,44 @@ import { useToast } from "@/components/ui/toast";
 import { dinero2, SIN_DATO } from "@/lib/af4/formato";
 import { fechaCorta } from "@/lib/af4/fecha";
 import { CalendarioIcon, EstadoIcon, MundoIcon, PedidoIcon, PersonaIcon } from "@/lib/nav-icons";
-import { ETIQUETA_ESTADO_FIN, type EstadoFinanciamiento } from "@/lib/finanzas/financiamientos";
+import { ETIQUETA_ESTADO_FIN, DIAS_DEVOLUCION, prefijoDeOrden, venceSugerido, type EstadoFinanciamiento } from "@/lib/finanzas/financiamientos";
+import { leerOrdenes } from "@/lib/finanzas/prestamos-grupo";
 import type { DefTabla } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { ConfirmarEnFila } from "../../confirmar-en-fila";
-import { cambiarPaisesFinanciamiento, confirmarPagadores, crearFinanciamiento, eliminarPagoFinanciamiento, registrarPagoFinanciamiento } from "./actions";
+import {
+  cambiarPaisFinanciamiento,
+  crearFinanciamiento,
+  descartarComprobantePago,
+  eliminarPagoFinanciamiento,
+  prepararSubidaComprobantePago,
+  quitarPagoFinanciamientos,
+  registrarPagoFinanciamientos,
+  verComprobantePago,
+} from "./actions";
 import { ImportarClickup, ImportarEstadoCuenta } from "./importar-financiamientos";
+
+/** El pago por lote (PAG-0007) del que sale un pago de una orden: un comprobante que paga varias órdenes. */
+export interface LotePago {
+  id: string;
+  codigo: string;
+  fecha: string;
+  monto: number;
+  nota: string | null;
+  comprobante: string | null;
+  /** Las otras órdenes que se pagaron con el mismo comprobante. */
+  otras: string[];
+}
 
 export interface PagoFila {
   id: string;
+  pagoId: string | null;
   fecha: string;
   monto: number;
   paisPaga: string | null;
   paisPagaNombre: string | null;
   cruce: number;
+  lote: LotePago | null;
 }
 
 export interface FilaFinanciamiento {
@@ -76,7 +101,7 @@ function Estado({ estado }: { estado: EstadoFinanciamiento }) {
 const DEF: DefTabla<FilaFinanciamiento> = {
   clave: "tesoreria-financiamientos",
   campos: [
-    { id: "nombre", etiqueta: "Orden", tipo: "texto", valor: (r) => `${r.nombre} ${r.ordenes.join(" ")}` },
+    { id: "nombre", etiqueta: "Orden", tipo: "texto", valor: (r) => `${r.nombre} ${r.ordenes.join(" ")} ${r.pagos.map((p) => p.lote?.codigo ?? "").join(" ")}` },
     { id: "estado", etiqueta: "Estado", tipo: "seleccion", valores: (r) => [ETIQUETA_ESTADO_FIN[r.estado]], agrupable: true },
     { id: "pais", etiqueta: "País del financiamiento", tipo: "seleccion", valores: (r) => [r.paisFinanciadoNombre ?? "Sin país"], agrupable: true },
     { id: "paga", etiqueta: "País que paga", tipo: "seleccion", valores: (r) => [r.paisPagaNombre ?? "Por confirmar"], agrupable: true },
@@ -108,6 +133,8 @@ const COLUMNAS: ColumnaTabla<FilaFinanciamiento, null>[] = [
   { id: "retorno", label: "Retorno", ocultable: true, clase: `text-right ${claseCifra}`, render: (r) => dinero2(r.retorno), total: (f) => suma(f, (r) => r.retorno) },
   { id: "pendiente", label: "Pendiente", ocultable: false, clase: `text-right ${claseCifra}`, render: (r) => dinero2(r.pendiente), total: (f) => suma(f, (r) => r.pendiente) },
   { id: "estado", label: "Estado", ocultable: false, render: (r) => <Estado estado={r.estado} /> },
+  { id: "pago", label: "Pago", ocultable: true, render: (r) => <CeldaPago fila={r} /> },
+  { id: "pagadoCon", label: "Pagado con", ocultable: true, render: (r) => <CeldaPagadoCon fila={r} /> },
   { id: "financista", label: "Financista", ocultable: true, oculta: true, render: (r) => r.financista },
 ];
 
@@ -130,64 +157,273 @@ function ListaPaises({ id, name, paises, valor, vacio, requerido, alCambiar }: {
   );
 }
 
-function NuevoFinanciamiento({ paises, financistas, hoy }: { paises: Pais[]; financistas: Opcion[]; hoy: string }) {
+/** El último pago por lote de la orden: código, fecha y monto total del comprobante. */
+function ultimoLote(fila: FilaFinanciamiento): LotePago | null {
+  for (let i = fila.pagos.length - 1; i >= 0; i--) if (fila.pagos[i].lote) return fila.pagos[i].lote;
+  return null;
+}
+
+function CeldaPago({ fila }: { fila: FilaFinanciamiento }) {
+  const lote = ultimoLote(fila);
+  if (lote)
+    return (
+      <span className="whitespace-nowrap">
+        <span className="font-medium">{lote.codigo}</span>
+        <span className="block text-xs text-muted-foreground">
+          {fechaCorta(lote.fecha)} · <span className={claseCifra}>{dinero2(lote.monto)}</span>
+        </span>
+      </span>
+    );
+  const ultimo = fila.pagos.at(-1);
+  if (ultimo) return <span className="whitespace-nowrap text-xs text-muted-foreground">{fechaCorta(ultimo.fecha)} · {dinero2(ultimo.monto)}</span>;
+  return <>{SIN_DATO}</>;
+}
+
+function CeldaPagadoCon({ fila }: { fila: FilaFinanciamiento }) {
+  const lote = ultimoLote(fila);
+  if (!lote) return <>{SIN_DATO}</>;
+  if (!lote.otras.length) return <span className="text-xs text-muted-foreground">Solo esta orden</span>;
+  const lista = lote.otras.join(", ");
+  return (
+    <span className="block max-w-56 truncate text-xs" title={lista}>
+      {lote.otras.length} {lote.otras.length === 1 ? "orden" : "órdenes"}: {lista}
+    </span>
+  );
+}
+
+/** Los campos de un financiamiento nuevo: el país sale del código de la orden y la devolución, de la fecha + 70 días. */
+function CamposNuevo({ paises, financistas, prefijos, hoy, faltante, invalido }: { paises: Pais[]; financistas: Opcion[]; prefijos: Record<string, string>; hoy: string; faltante: string | null; invalido: (id: string) => true | undefined }) {
+  const [ordenes, setOrdenes] = useState("");
+  const [paisElegido, setPaisElegido] = useState<string | null>(null);
+  const [fecha, setFecha] = useState(hoy);
+  const [venceElegido, setVenceElegido] = useState<string | null>(null);
+  const paisDetectado = useMemo(() => {
+    for (const o of leerOrdenes(ordenes)) {
+      const p = prefijoDeOrden(o);
+      if (p && prefijos[p]) return prefijos[p];
+    }
+    return "";
+  }, [ordenes, prefijos]);
+  const pais = paisElegido ?? paisDetectado;
+  const vence = venceElegido ?? venceSugerido(fecha) ?? "";
+  const conPais = paises.some((p) => p.codigo === pais) || !pais ? paises : [...paises, { codigo: pais, nombre: pais }];
+  return (
+    <>
+      <Seccion icono={PedidoIcon} titulo="Qué se financió">
+        <Campo etiqueta="Financista" id="fin-financista" obligatorio faltante={faltante}>
+          <select id="fin-financista" name="financista_id" required defaultValue={financistas[0]?.id ?? ""} className={`${fieldClass} w-full`}>
+            {financistas.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.nombre}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo etiqueta="Órdenes de compra" id="fin-ordenes" obligatorio faltante={faltante}>
+          <input
+            id="fin-ordenes"
+            name="ordenes"
+            required
+            data-enfocar
+            value={ordenes}
+            onChange={(e) => setOrdenes(e.target.value)}
+            aria-invalid={invalido("fin-ordenes")}
+            placeholder="Ej: ECOM03-0016"
+            className={`${fieldClass} w-full`}
+          />
+        </Campo>
+        <Campo etiqueta="Inversión (USD)" id="fin-inversion" obligatorio faltante={faltante} mensaje="Debe ser mayor a cero">
+          <input id="fin-inversion" name="inversion" type="number" step="0.01" min="0.01" required inputMode="decimal" aria-invalid={invalido("fin-inversion")} placeholder="Ej: 1950.00" className={`${fieldClass} w-full tabular-nums`} />
+        </Campo>
+        <Campo etiqueta="Porcentaje que cobra" id="fin-pct" obligatorio faltante={faltante}>
+          <input id="fin-pct" name="porcentaje" type="number" step="0.01" min="0" max="500" required defaultValue="20" inputMode="decimal" className={`${fieldClass} w-full tabular-nums`} />
+        </Campo>
+      </Seccion>
+      <Seccion icono={MundoIcon} titulo="País">
+        <Campo etiqueta="País del financiamiento" id="fin-pais" obligatorio faltante={faltante}>
+          <ListaPaises id="fin-pais" name="pais_financiado" paises={conPais} valor={pais} vacio="Elegir" requerido alCambiar={(v) => setPaisElegido(v)} />
+        </Campo>
+        <p className="text-xs text-muted-foreground">
+          {paisElegido === null && paisDetectado ? "Sale del código de la orden; se puede cambiar." : "Se llena solo con el código de la orden (ECOM01 Panamá, ECOM02 México, ECOM03 Costa Rica…)."} Quién lo paga queda «por confirmar» y se elige al registrar el pago.
+        </p>
+      </Seccion>
+      <Seccion icono={CalendarioIcon} titulo="Fechas">
+        <Campo etiqueta="Pago al proveedor" id="fin-fecha" obligatorio faltante={faltante}>
+          <input id="fin-fecha" name="fecha" type="date" required value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${fieldClass} w-full`} />
+        </Campo>
+        <Campo etiqueta={`Devolverle el (pago al proveedor + ${DIAS_DEVOLUCION} días)`} id="fin-vence">
+          <input id="fin-vence" name="vence" type="date" value={vence} onChange={(e) => setVenceElegido(e.target.value)} className={`${fieldClass} w-full`} />
+        </Campo>
+      </Seccion>
+    </>
+  );
+}
+
+function NuevoFinanciamiento({ paises, financistas, prefijos, hoy }: { paises: Pais[]; financistas: Opcion[]; prefijos: Record<string, string>; hoy: string }) {
   return (
     <FichaCrear titulo="Nuevo financiamiento" etiquetaBoton="Nuevo financiamiento" etiquetaCrear="Guardar financiamiento" action={crearFinanciamiento} mensajeExito="Financiamiento guardado">
-      {({ faltante, invalido }) => (
-        <>
-          <Seccion icono={PedidoIcon} titulo="Qué se financió">
-            <Campo etiqueta="Financista" id="fin-financista" obligatorio faltante={faltante}>
-              <select id="fin-financista" name="financista_id" required defaultValue={financistas[0]?.id ?? ""} className={`${fieldClass} w-full`}>
-                {financistas.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.nombre}
-                  </option>
-                ))}
-              </select>
-            </Campo>
-            <Campo etiqueta="Órdenes de compra" id="fin-ordenes" obligatorio faltante={faltante}>
-              <input id="fin-ordenes" name="ordenes" required data-enfocar aria-invalid={invalido("fin-ordenes")} placeholder="Ej: ECOM03-0016" className={`${fieldClass} w-full`} />
-            </Campo>
-            <Campo etiqueta="Inversión (USD)" id="fin-inversion" obligatorio faltante={faltante} mensaje="Debe ser mayor a cero">
-              <input id="fin-inversion" name="inversion" type="number" step="0.01" min="0.01" required inputMode="decimal" aria-invalid={invalido("fin-inversion")} placeholder="Ej: 1950.00" className={`${fieldClass} w-full tabular-nums`} />
-            </Campo>
-            <Campo etiqueta="Porcentaje que cobra" id="fin-pct" obligatorio faltante={faltante}>
-              <input id="fin-pct" name="porcentaje" type="number" step="0.01" min="0" max="500" required defaultValue="20" inputMode="decimal" className={`${fieldClass} w-full tabular-nums`} />
-            </Campo>
-          </Seccion>
-          <Seccion icono={MundoIcon} titulo="Países">
-            <Campo etiqueta="País del financiamiento (vacío = el de la orden)" id="fin-pais">
-              <ListaPaises id="fin-pais" name="pais_financiado" paises={paises} vacio="El de la orden" />
-            </Campo>
-            <Campo etiqueta="País que paga" id="fin-paga">
-              <ListaPaises id="fin-paga" name="pais_paga" paises={paises} valor="PA" />
-            </Campo>
-          </Seccion>
-          <Seccion icono={CalendarioIcon} titulo="Fechas">
-            <Campo etiqueta="Pago al proveedor" id="fin-fecha" obligatorio faltante={faltante}>
-              <input id="fin-fecha" name="fecha" type="date" required defaultValue={hoy} className={`${fieldClass} w-full`} />
-            </Campo>
-            <Campo etiqueta="Devolverle el" id="fin-vence">
-              <input id="fin-vence" name="vence" type="date" className={`${fieldClass} w-full`} />
-            </Campo>
-          </Seccion>
-        </>
-      )}
+      {({ faltante, invalido }) => <CamposNuevo paises={paises} financistas={financistas} prefijos={prefijos} hoy={hoy} faltante={faltante} invalido={invalido} />}
     </FichaCrear>
   );
 }
 
-function FichaFinanciamiento({ fila, paises, hoy, puedeEscribir, alCerrar }: { fila: FilaFinanciamiento; paises: Pais[]; hoy: string; puedeEscribir: boolean; alCerrar: () => void }) {
+/** El comprobante de un pago: se abre con un enlace firmado de una hora. */
+function VerComprobante({ id, nombre }: { id: string; nombre: string }) {
+  const { mostrarToast } = useToast();
+  const [pendiente, start] = useTransition();
+  return (
+    <button
+      type="button"
+      disabled={pendiente}
+      onClick={() =>
+        start(async () => {
+          const r = await verComprobantePago(id);
+          if (r.error || !r.url) return mostrarToast(r.error ?? "No se pudo abrir.", "destructive");
+          window.open(r.url, "_blank", "noopener,noreferrer");
+        })
+      }
+      className={`rounded text-xs font-medium underline underline-offset-2 disabled:opacity-50 ${anilloFoco}`}
+    >
+      {pendiente ? "Abriendo…" : `Ver comprobante (${nombre})`}
+    </button>
+  );
+}
+
+/**
+ * Registrar un pago al financista: un solo comprobante paga una o varias órdenes. Al guardarlo, esas órdenes pasan a
+ * «Pagado» y, si pagó otro país, queda el préstamo entre países (sin interés).
+ */
+function PanelPago({ filas, paises, hoy, alCerrar }: { filas: FilaFinanciamiento[]; paises: Pais[]; hoy: string; alCerrar: () => void }) {
+  const router = useRouter();
+  const { mostrarToast } = useToast();
+  const [pendiente, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [fecha, setFecha] = useState(hoy);
+  const [pais, setPais] = useState("");
+  const [nota, setNota] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [montos, setMontos] = useState<Record<string, string>>(() => Object.fromEntries(filas.map((f) => [f.clave, f.pendiente.toFixed(2)])));
+  const archivoRef = useRef<HTMLInputElement>(null);
+  const total = filas.reduce((a, f) => a + (Number(montos[f.clave]) || 0), 0);
+  const paisesDistintos = [...new Set(filas.map((f) => f.paisFinanciado).filter((p): p is string => !!p && p !== pais))];
+  const nombre = (c: string) => paises.find((p) => p.codigo === c)?.nombre ?? c;
+
+  async function guardar() {
+    setError(null);
+    if (!pais) return setError("Elige el país que pagó.");
+    let comprobante: { ruta: string; nombre: string } | null = null;
+    if (archivo) {
+      if (archivo.size > 15 * 1024 * 1024) return setError("El comprobante pesa más de 15 MB.");
+      const permiso = await prepararSubidaComprobantePago(archivo.name);
+      if ("error" in permiso) return setError(permiso.error);
+      const { error: e } = await supabase.storage.from("fin-comprobantes").uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: archivo.type || "application/octet-stream" });
+      if (e) return setError(`No se pudo subir el comprobante: ${e.message}`);
+      comprobante = { ruta: permiso.ruta, nombre: archivo.name };
+    }
+    const r = await registrarPagoFinanciamientos({ fecha, paisPaga: pais, nota, comprobante, lineas: filas.map((f) => ({ clave: f.clave, monto: montos[f.clave] ?? "" })) });
+    if (r.error) {
+      if (comprobante) await descartarComprobantePago(comprobante.ruta);
+      return setError(r.error);
+    }
+    mostrarToast(`${r.codigo} registrado: ${r.ordenes} ${r.ordenes === 1 ? "orden pagada" : "órdenes pagadas"}`, "success");
+    router.refresh();
+    alCerrar();
+  }
+
+  return (
+    <Ventana abierto alCerrar={alCerrar} lado="derecha" ancho="lg" titulo={<span className="text-lg font-semibold">Registrar pago al financista</span>}>
+      <form
+        className="flex flex-col gap-5 p-5 text-sm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          start(guardar);
+        }}
+      >
+        <Seccion icono={PedidoIcon} titulo={`Órdenes que cubre (${filas.length})`}>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {filas.map((f) => (
+              <li key={f.clave} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium">{f.nombre}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {f.paisFinanciadoNombre ?? "Sin país"} · pendiente {dinero2(f.pendiente)}
+                  </span>
+                </span>
+                <label className="flex items-center gap-2">
+                  <span className="sr-only">Monto de {f.nombre}</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={f.pendiente.toFixed(2)}
+                    required
+                    inputMode="decimal"
+                    value={montos[f.clave] ?? ""}
+                    onChange={(e) => setMontos((m) => ({ ...m, [f.clave]: e.target.value }))}
+                    className={`${fieldClass} w-32 text-right tabular-nums`}
+                  />
+                </label>
+              </li>
+            ))}
+          </ul>
+          <p className="flex justify-between font-semibold">
+            <span>Monto total del pago</span>
+            <span className={claseCifra}>{dinero2(total)}</span>
+          </p>
+        </Seccion>
+        <Seccion icono={MundoIcon} titulo="Pago">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Campo etiqueta="Fecha del pago" id="lote-fecha" obligatorio>
+              <input id="lote-fecha" type="date" required max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${fieldClass} w-full`} />
+            </Campo>
+            <Campo etiqueta="País que pagó" id="lote-pais" obligatorio>
+              <ListaPaises id="lote-pais" paises={paises} valor={pais} vacio="Elegir" requerido alCambiar={setPais} />
+            </Campo>
+          </div>
+          {pais && paisesDistintos.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {nombre(pais)} pagó por {paisesDistintos.map(nombre).join(", ")}: queda como préstamo entre países (sin interés) en Préstamos del grupo › Entre países.
+            </p>
+          )}
+          <Campo etiqueta="Comprobante (imagen o PDF)" id="lote-comprobante">
+            <input
+              ref={archivoRef}
+              id="lote-comprobante"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+              onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
+              className={`${fieldClass} w-full`}
+            />
+          </Campo>
+          <Campo etiqueta="Comentarios" id="lote-nota">
+            <textarea id="lote-nota" rows={3} maxLength={1000} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej: Transferencia BAC del 3 dic, ref. 123456" className={`${fieldClass} w-full`} />
+          </Campo>
+        </Seccion>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={alCerrar} className={`rounded-md border border-border px-4 py-2 ${anilloFoco}`}>
+            Cancelar
+          </button>
+          <button type="submit" disabled={pendiente || !filas.length} className={`rounded-md bg-foreground px-4 py-2 font-medium text-background disabled:opacity-50 ${anilloFoco}`}>
+            {pendiente ? "Guardando…" : `Registrar pago de ${dinero2(total)}`}
+          </button>
+        </div>
+      </form>
+    </Ventana>
+  );
+}
+
+function FichaFinanciamiento({ fila, paises, puedeEscribir, alCerrar, alPagar }: { fila: FilaFinanciamiento; paises: Pais[]; puedeEscribir: boolean; alCerrar: () => void; alPagar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [paisFin, setPaisFin] = useState(fila.paisFinanciado ?? "");
-  const [paisPaga, setPaisPaga] = useState(fila.paisPaga ?? "");
-  const [pagoPais, setPagoPais] = useState(fila.paisPaga ?? "PA");
-  const fechaPago = fila.vence && fila.vence <= hoy ? fila.vence : hoy;
-  const cambioPaises = paisFin !== (fila.paisFinanciado ?? "") || paisPaga !== (fila.paisPaga ?? "");
-  const nombre = (c: string) => paises.find((p) => p.codigo === c)?.nombre ?? c;
+  const cambioPais = paisFin !== (fila.paisFinanciado ?? "");
 
   return (
     <Ventana abierto alCerrar={alCerrar} lado="derecha" ancho="lg" titulo={<span className="text-lg font-semibold">Financiamiento · {fila.nombre}</span>}>
@@ -211,12 +447,13 @@ function FichaFinanciamiento({ fila, paises, hoy, puedeEscribir, alCerrar }: { f
           </Dato>
           <Dato titulo="Pago al proveedor">{fechaCorta(fila.fecha)}</Dato>
           <Dato titulo="Devolverle el">{fila.vence ? fechaCorta(fila.vence) : SIN_DATO}</Dato>
-          <div className="col-span-2">
+          <Dato titulo="País que paga">{fila.paisPagaNombre ?? "Por confirmar"}</Dato>
+          <div>
             <dt className="text-xs text-muted-foreground">Órdenes de compra</dt>
             <dd>{fila.ordenes.join(", ") || SIN_DATO}</dd>
           </div>
         </dl>
-        <p className="text-xs text-muted-foreground">El costo entra solo al costo del producto de cada orden (Costos de producto · financiamiento).</p>
+        <p className="text-xs text-muted-foreground">El costo del financista entra solo al costo del producto de cada orden (Costos de producto · financiamiento).</p>
 
         {error && (
           <p role="alert" className="text-sm text-destructive">
@@ -226,41 +463,31 @@ function FichaFinanciamiento({ fila, paises, hoy, puedeEscribir, alCerrar }: { f
 
         <section aria-labelledby="fin-paises" className="flex flex-col gap-2">
           <h3 id="fin-paises" className="text-xs font-semibold">
-            Países
+            País del financiamiento
           </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Campo etiqueta="País del financiamiento" id="ficha-pais">
+          <div className="flex flex-wrap items-end gap-3">
+            <Campo etiqueta="País de la compra" id="ficha-pais">
               <ListaPaises id="ficha-pais" paises={paises} valor={paisFin} vacio="Elegir" alCambiar={setPaisFin} />
             </Campo>
-            <Campo etiqueta="País que paga" id="ficha-paga">
-              <ListaPaises id="ficha-paga" paises={paises} valor={paisPaga} vacio="Por confirmar" alCambiar={setPaisPaga} />
-            </Campo>
-          </div>
-          {paisFin && paisPaga && paisFin !== paisPaga && (
-            <p className="text-xs text-muted-foreground">
-              Cada pago lo cobra {nombre(paisPaga)} a {nombre(paisFin)}: queda en sus cuentas por cobrar y por pagar.
-            </p>
-          )}
-          {puedeEscribir && cambioPaises && (
-            <div className="flex justify-end">
+            {puedeEscribir && cambioPais && (
               <button
                 type="button"
                 disabled={pendiente || !paisFin}
                 onClick={() =>
                   start(async () => {
                     setError(null);
-                    const r = await cambiarPaisesFinanciamiento(fila.clave, paisFin, paisPaga);
+                    const r = await cambiarPaisFinanciamiento(fila.clave, paisFin);
                     if (r.error) return setError(r.error);
-                    mostrarToast("Países guardados", "success");
+                    mostrarToast("País guardado", "success");
                     router.refresh();
                   })
                 }
                 className={`rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50 ${anilloFoco}`}
               >
-                {pendiente ? "Guardando…" : "Guardar países"}
+                {pendiente ? "Guardando…" : "Guardar país"}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
         <section aria-labelledby="fin-pagos" className="flex flex-col gap-2">
@@ -270,14 +497,38 @@ function FichaFinanciamiento({ fila, paises, hoy, puedeEscribir, alCerrar }: { f
           {fila.pagos.length ? (
             <ul className="divide-y divide-border rounded-md border border-border">
               {fila.pagos.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-                  <span className="w-24 shrink-0 tabular-nums">{fechaCorta(p.fecha)}</span>
-                  <span className="min-w-0 flex-1">
-                    Pagó {p.paisPagaNombre ?? "—"}
-                    {p.cruce > 0 && <span className="block text-xs text-muted-foreground">Le cobra {dinero2(p.cruce)} a {fila.paisFinanciadoNombre ?? "el país de la compra"}</span>}
-                  </span>
-                  <span className={claseCifra}>{dinero2(p.monto)}</span>
-                  {puedeEscribir && <ConfirmarEnFila etiqueta="Quitar" ariaLabel={`Quitar el pago del ${fechaCorta(p.fecha)}`} hecho="Pago quitado" ejecutar={() => eliminarPagoFinanciamiento(p.id)} />}
+                <li key={p.id} className="flex flex-col gap-1 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="w-24 shrink-0 tabular-nums">{fechaCorta(p.fecha)}</span>
+                    <span className="min-w-0 flex-1">
+                      {p.lote && <span className="font-medium">{p.lote.codigo} · </span>}
+                      Pagó {p.paisPagaNombre ?? "—"}
+                      {p.cruce > 0 && <span className="block text-xs text-muted-foreground">Préstamo entre países: le cobra {dinero2(p.cruce)} a {fila.paisFinanciadoNombre ?? "el país de la compra"}</span>}
+                    </span>
+                    <span className={claseCifra}>{dinero2(p.monto)}</span>
+                    {puedeEscribir &&
+                      (p.lote ? (
+                        <ConfirmarEnFila
+                          etiqueta="Quitar pago"
+                          ariaLabel={`Quitar el pago ${p.lote.codigo}`}
+                          confirmar={p.lote.otras.length ? `Sí, quitar ${p.lote.codigo} de las ${p.lote.otras.length + 1} órdenes` : "Sí, quitar el pago"}
+                          hecho="Pago quitado"
+                          ejecutar={() => quitarPagoFinanciamientos(p.lote!.id)}
+                        />
+                      ) : (
+                        <ConfirmarEnFila etiqueta="Quitar" ariaLabel={`Quitar el pago del ${fechaCorta(p.fecha)}`} hecho="Pago quitado" ejecutar={() => eliminarPagoFinanciamiento(p.id)} />
+                      ))}
+                  </div>
+                  {p.lote && (
+                    <div className="flex flex-col gap-1 pl-[6.75rem] text-xs text-muted-foreground">
+                      <span>
+                        Pago total {dinero2(p.lote.monto)} del {fechaCorta(p.lote.fecha)}
+                        {p.lote.otras.length ? ` · también pagó ${p.lote.otras.join(", ")}` : " · solo esta orden"}
+                      </span>
+                      {p.lote.nota && <span className="whitespace-pre-line text-foreground">{p.lote.nota}</span>}
+                      {p.lote.comprobante && <VerComprobante id={p.lote.id} nombre={p.lote.comprobante} />}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -287,44 +538,11 @@ function FichaFinanciamiento({ fila, paises, hoy, puedeEscribir, alCerrar }: { f
         </section>
 
         {puedeEscribir && fila.pendiente > 0.005 && (
-          <form
-            className="flex flex-col gap-3 rounded-md border border-border p-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const datos = new FormData(e.currentTarget);
-              start(async () => {
-                setError(null);
-                const r = await registrarPagoFinanciamiento(fila.clave, String(datos.get("fecha") ?? ""), String(datos.get("monto") ?? ""), pagoPais);
-                if (r.error) return setError(r.error);
-                mostrarToast("Pago registrado", "success");
-                router.refresh();
-                alCerrar();
-              });
-            }}
-          >
-            <h3 className="text-xs font-semibold">Registrar un pago</h3>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Campo etiqueta="Fecha" id="pago-fecha" obligatorio>
-                <input id="pago-fecha" name="fecha" type="date" required defaultValue={fechaPago} className={`${fieldClass} w-full`} />
-              </Campo>
-              <Campo etiqueta="Monto (USD)" id="pago-monto" obligatorio>
-                <input id="pago-monto" name="monto" type="number" step="0.01" min="0.01" required defaultValue={fila.pendiente.toFixed(2)} inputMode="decimal" className={`${fieldClass} w-full tabular-nums`} />
-              </Campo>
-              <Campo etiqueta="Quién pagó" id="pago-pais" obligatorio>
-                <ListaPaises id="pago-pais" paises={paises} valor={pagoPais} alCambiar={setPagoPais} requerido />
-              </Campo>
-            </div>
-            {fila.paisFinanciado && pagoPais !== fila.paisFinanciado && (
-              <p className="text-xs text-muted-foreground">
-                {nombre(pagoPais)} pagó por {fila.paisFinanciadoNombre}: se crea la cuenta por cobrar de {nombre(pagoPais)} y la cuenta por pagar de {fila.paisFinanciadoNombre}.
-              </p>
-            )}
-            <div className="flex justify-end">
-              <button type="submit" disabled={pendiente} className={`rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-50 ${anilloFoco}`}>
-                {pendiente ? "Guardando…" : "Registrar pago"}
-              </button>
-            </div>
-          </form>
+          <div className="flex justify-end">
+            <button type="button" onClick={alPagar} className={`rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background ${anilloFoco}`}>
+              Registrar pago
+            </button>
+          </div>
         )}
       </div>
     </Ventana>
@@ -340,12 +558,8 @@ function Dato({ titulo, cifra, children }: { titulo: string; cifra?: boolean; ch
   );
 }
 
-/** La barra de lo marcado: confirmar quién pagó lo pendiente de varios financiamientos de una vez. */
-function BarraConfirmar({ marcadas, quitar, paises }: { marcadas: FilaFinanciamiento[]; quitar: () => void; paises: Pais[] }) {
-  const router = useRouter();
-  const { mostrarToast } = useToast();
-  const [pais, setPais] = useState("PA");
-  const [pendiente, start] = useTransition();
+/** La barra de lo marcado: registrar un solo pago (un comprobante) para varias órdenes. */
+function BarraPagar({ marcadas, quitar, alPagar }: { marcadas: FilaFinanciamiento[]; quitar: () => void; alPagar: (claves: string[]) => void }) {
   const abiertos = marcadas.filter((m) => m.pendiente > 0.005);
   const total = abiertos.reduce((a, m) => a + m.pendiente, 0);
   return (
@@ -353,34 +567,13 @@ function BarraConfirmar({ marcadas, quitar, paises }: { marcadas: FilaFinanciami
       <span className="font-medium">
         {marcadas.length} marcados · {abiertos.length} con pendiente ({dinero2(total)})
       </span>
-      <label className="flex items-center gap-2">
-        <span>Pagó</span>
-        <select value={pais} onChange={(e) => setPais(e.target.value)} className={`${fieldClass} w-40`} aria-label="País que pagó">
-          {paises.map((p) => (
-            <option key={p.codigo} value={p.codigo}>
-              {p.nombre}
-            </option>
-          ))}
-        </select>
-      </label>
       <button
         type="button"
-        disabled={pendiente || !abiertos.length}
-        onClick={() =>
-          start(async () => {
-            const r = await confirmarPagadores(
-              abiertos.map((m) => m.clave),
-              pais,
-            );
-            if (r.error) return mostrarToast(r.error, "destructive");
-            mostrarToast(`${r.hechos ?? 0} pagos registrados`, "success");
-            quitar();
-            router.refresh();
-          })
-        }
+        disabled={!abiertos.length}
+        onClick={() => alPagar(abiertos.map((m) => m.clave))}
         className={`rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background disabled:opacity-50 ${anilloFoco}`}
       >
-        {pendiente ? "Registrando…" : "Registrar el pago de lo pendiente"}
+        Registrar pago de {abiertos.length} {abiertos.length === 1 ? "orden" : "órdenes"}
       </button>
       <button type="button" onClick={quitar} className={`rounded-md border border-border px-3 py-1.5 ${anilloFoco}`}>
         Quitar selección
@@ -389,9 +582,25 @@ function BarraConfirmar({ marcadas, quitar, paises }: { marcadas: FilaFinanciami
   );
 }
 
-export function VistaFinanciamientos({ filas, paises, financistas, hoy, puedeEscribir }: { filas: FilaFinanciamiento[]; paises: Pais[]; financistas: Opcion[]; hoy: string; puedeEscribir: boolean }) {
+export function VistaFinanciamientos({
+  filas,
+  paises,
+  financistas,
+  prefijos,
+  hoy,
+  puedeEscribir,
+}: {
+  filas: FilaFinanciamiento[];
+  paises: Pais[];
+  financistas: Opcion[];
+  prefijos: Record<string, string>;
+  hoy: string;
+  puedeEscribir: boolean;
+}) {
   const [abierta, setAbierta] = useState<string | null>(null);
+  const [aPagar, setAPagar] = useState<string[] | null>(null);
   const fila = useMemo(() => filas.find((f) => f.clave === abierta) ?? null, [filas, abierta]);
+  const filasPago = useMemo(() => (aPagar ? filas.filter((f) => aPagar.includes(f.clave) && f.pendiente > 0.005) : []), [filas, aPagar]);
   return (
     <>
       {puedeEscribir && (
@@ -400,7 +609,10 @@ export function VistaFinanciamientos({ filas, paises, financistas, hoy, puedeEsc
           <ImportarEstadoCuenta />
         </div>
       )}
-      {fila && <FichaFinanciamiento key={fila.clave} fila={fila} paises={paises} hoy={hoy} puedeEscribir={puedeEscribir} alCerrar={() => setAbierta(null)} />}
+      {fila && !aPagar && (
+        <FichaFinanciamiento key={fila.clave} fila={fila} paises={paises} puedeEscribir={puedeEscribir} alCerrar={() => setAbierta(null)} alPagar={() => setAPagar([fila.clave])} />
+      )}
+      {aPagar && filasPago.length > 0 && <PanelPago key={aPagar.join("|")} filas={filasPago} paises={paises} hoy={hoy} alCerrar={() => setAPagar(null)} />}
       <TablaDatos
         def={DEF}
         filas={filas}
@@ -409,13 +621,28 @@ export function VistaFinanciamientos({ filas, paises, financistas, hoy, puedeEsc
         iconos={ICONOS}
         nombre={NOMBRE}
         claveFila={(r) => r.clave}
-        accionPrincipal={puedeEscribir && financistas.length ? <NuevoFinanciamiento paises={paises} financistas={financistas} hoy={hoy} /> : undefined}
+        accionPrincipal={puedeEscribir && financistas.length ? <NuevoFinanciamiento paises={paises} financistas={financistas} prefijos={prefijos} hoy={hoy} /> : undefined}
         abrirFila={{ etiqueta: (r) => `Ver el financiamiento ${r.nombre}`, alAbrir: (r) => setAbierta(r.clave) }}
-        seleccion={puedeEscribir ? { etiqueta: (r) => `Seleccionar el financiamiento ${r.nombre}`, barra: (m, quitar) => <BarraConfirmar marcadas={m} quitar={quitar} paises={paises} /> } : undefined}
+        seleccion={
+          puedeEscribir
+            ? {
+                etiqueta: (r) => `Seleccionar el financiamiento ${r.nombre}`,
+                barra: (m, quitar) => (
+                  <BarraPagar
+                    marcadas={m}
+                    quitar={quitar}
+                    alPagar={(claves) => {
+                      quitar();
+                      setAPagar(claves);
+                    }}
+                  />
+                ),
+              }
+            : undefined
+        }
         ariaLabel="Financiamientos"
         vacio="Todavía no hay financiamientos. Impórtalos de ClickUp o crea uno con «Nuevo financiamiento»."
       />
     </>
   );
 }
-

@@ -4,22 +4,26 @@
 // estados de cuenta entre países, registrar pagos con el país que pagó, cambiar los países de un financiamiento y crear uno
 // nuevo. Toda acción pide Tesorería (escritura para cambiar) y ver toda la empresa. Devuelven el error como valor.
 
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { createServiceClient } from "@/lib/supabase/server";
-import { leerEstadoCuenta, leerFinanciamientosClickup, paisDeOrdenes } from "@/lib/finanzas/financiamientos";
+import { leerEstadoCuenta, leerFinanciamientosClickup, paisDeOrdenes, venceSugerido } from "@/lib/finanzas/financiamientos";
+import { BUCKET_COMPROBANTES, revisarArchivoSubido } from "@/lib/finanzas/comprobantes-servidor";
+import { sincronizarCostosCompras } from "@/lib/finanzas/sincronizar-costos-compras";
+import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { leerOrdenes } from "@/lib/finanzas/prestamos-grupo";
 import {
   asegurarEmpresaPais,
   cambiarPaises,
   contextoGrupo,
-  financiamientosActuales,
   importarClickup,
   importarEstadoCuenta,
-  registrarPago,
+  quitarPagoLote,
+  registrarPagoLote,
   SIN_MIGRACION_0996,
   type ResumenClickup,
   type ResumenEstado,
@@ -32,7 +36,10 @@ const PAIS = /^[A-Z]{2}$/;
 const CLAVE = /^[A-Za-z0-9:_\-]{3,80}$/;
 const usd = (v: number) => `US$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** Lo que cambia en los financiamientos cambia el costo del producto: la hoja de Costos de producto se pone al día sola. */
 function revalidar() {
+  after(() => sincronizarCostosCompras(createServiceClient(), hoyPanama()).catch(() => undefined));
+  revalidatePath("/tesoreria/grupo/entre-paises");
   revalidatePath("/tesoreria/grupo");
   revalidatePath("/tesoreria/grupo/financiamientos");
   revalidatePath("/cuentas-por-cobrar");
@@ -155,77 +162,155 @@ export async function aplicarEstadoCuenta(hojas: unknown) {
 // ---------------------------------------------------------------------------------------------
 // Un financiamiento
 // ---------------------------------------------------------------------------------------------
-export async function registrarPagoFinanciamiento(clave: unknown, fecha: unknown, monto: unknown, paisPaga: unknown): Promise<{ error?: string }> {
+// ---------------------------------------------------------------------------------------------
+// Pago por lote: un comprobante paga varias órdenes (migración 1002)
+// ---------------------------------------------------------------------------------------------
+const CARPETA_PAGOS = "financiamientos/pagos/";
+const rutaDePago = (ruta: unknown): ruta is string =>
+  typeof ruta === "string" && ruta.startsWith(CARPETA_PAGOS) && !ruta.includes("..") && ruta.length <= 300 && /^[A-Za-z0-9._/-]+$/.test(ruta);
+
+/** Permiso para subir el comprobante de un pago (directo al bucket: las acciones no admiten archivos grandes). */
+export async function prepararSubidaComprobantePago(nombre: unknown): Promise<{ ruta: string; token: string } | { error: string }> {
   try {
     const a = await acceso(true);
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
-    if (typeof clave !== "string" || !CLAVE.test(clave)) return { error: "Financiamiento inválido." };
-    if (typeof fecha !== "string" || !FECHA.test(fecha)) return { error: "Elige la fecha del pago." };
-    if (typeof paisPaga !== "string" || !PAIS.test(paisPaga)) return { error: "Elige quién pagó." };
-    const m = typeof monto === "number" ? monto : Number(String(monto ?? "").replace(",", "."));
-    if (!Number.isFinite(m) || m <= 0 || m > 10_000_000) return { error: "El monto debe ser mayor a cero." };
+    const ruta = `${CARPETA_PAGOS}${randomUUID()}-${nombreArchivoSeguro(String(nombre ?? ""), "comprobante")}`;
+    const { data, error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES).createSignedUploadUrl(ruta);
+    if (error || !data) return { error: "No se pudo preparar la subida. ¿Está creado el bucket de comprobantes (migración 0925)?" };
+    return { ruta, token: data.token };
+  } catch (e) {
+    return atrapar(e, "No se pudo preparar la subida.");
+  }
+}
+
+/** Borra un comprobante subido que no se usó (solo de la carpeta de pagos y si ningún pago lo tiene). */
+export async function descartarComprobantePago(ruta: unknown): Promise<void> {
+  try {
+    const a = await acceso(true);
+    if (!a.usuario || !rutaDePago(ruta)) return;
+    const supabase = createServiceClient();
+    const { data, error } = await supabase.from("fin_financiamiento_pagos").select("id").eq("comprobante_ruta", ruta).maybeSingle();
+    if (error || data) return;
+    await supabase.storage.from(BUCKET_COMPROBANTES).remove([ruta]);
+  } catch {
+    // nada
+  }
+}
+
+export interface DatosPagoLote {
+  fecha: string;
+  paisPaga: string;
+  nota: string;
+  comprobante: { ruta: string; nombre: string } | null;
+  lineas: { clave: string; monto: number | string }[];
+}
+
+/** Registra un pago al financista que cubre varias órdenes, con su comprobante y comentario. Pasa esas órdenes a «Pagado». */
+export async function registrarPagoFinanciamientos(d: DatosPagoLote): Promise<{ error?: string; codigo?: string; ordenes?: number }> {
+  let ruta: string | null = null;
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (!d || typeof d !== "object") return { error: "Faltan los datos del pago." };
+    if (typeof d.fecha !== "string" || !FECHA.test(d.fecha)) return { error: "Elige la fecha del pago." };
+    if (d.fecha > hoyPanama()) return { error: "La fecha del pago no puede ser futura." };
+    if (typeof d.paisPaga !== "string" || !PAIS.test(d.paisPaga)) return { error: "Elige el país que pagó." };
+    const nota = typeof d.nota === "string" ? d.nota.trim().slice(0, 1000) || null : null;
+    if (!Array.isArray(d.lineas) || !d.lineas.length || d.lineas.length > 300) return { error: "Marca de 1 a 300 órdenes." };
+    const lineas: { clave: string; monto: number }[] = [];
+    for (const l of d.lineas) {
+      if (!l || typeof l.clave !== "string" || !CLAVE.test(l.clave)) return { error: "Una de las órdenes no es válida." };
+      const m = typeof l.monto === "number" ? l.monto : Number(String(l.monto ?? "").replace(",", "."));
+      if (!Number.isFinite(m) || m <= 0 || m > 10_000_000) return { error: "Cada orden necesita un monto mayor a cero." };
+      lineas.push({ clave: l.clave, monto: m });
+    }
+    let comprobante: { ruta: string; nombre: string; tipo: string } | null = null;
+    if (d.comprobante) {
+      if (!rutaDePago(d.comprobante.ruta)) return { error: "El comprobante no es válido." };
+      ruta = d.comprobante.ruta;
+      const rev = await revisarArchivoSubido(ruta);
+      if ("error" in rev) {
+        ruta = null;
+        return rev;
+      }
+      comprobante = { ruta, nombre: String(d.comprobante.nombre ?? "").trim().slice(0, 120) || "comprobante", tipo: rev.tipo };
+    }
     const supabase = createServiceClient();
     const ctx = await contextoGrupo(supabase);
     if ("error" in ctx) return ctx;
-    const r = await registrarPago(supabase, ctx, { financiamiento: clave, fecha, monto: m, paisPaga, clave: `pago:${randomUUID()}`, origen: "manual", usuarioId: a.usuario.id });
+    const r = await registrarPagoLote(supabase, ctx, { fecha: d.fecha, paisPaga: d.paisPaga, nota, comprobante, lineas, usuarioId: a.usuario.id, hoy: hoyPanama() });
     if ("error" in r) return r;
-    await registrarAuditoria({ accion: "pago_financiamiento", entidad: "fin_grupo_movimientos", entidadId: r.id, detalle: `${usd(m)} el ${fecha} · pagó ${ctx.nombres.get(paisPaga) ?? paisPaga} · ${clave}` });
+    ruta = null;
+    await registrarAuditoria({
+      accion: "pago_financiamiento",
+      entidad: "fin_financiamiento_pagos",
+      entidadId: r.id,
+      detalle: `${r.codigo} · ${usd(r.total)} el ${d.fecha} · pagó ${ctx.nombres.get(d.paisPaga) ?? d.paisPaga} · ${r.ordenes.length} órdenes: ${r.ordenes.join(", ")}`.slice(0, 1000),
+    });
+    revalidar();
+    return { codigo: r.codigo, ordenes: r.ordenes.length };
+  } catch (e) {
+    return atrapar(e, "No se pudo registrar el pago.");
+  } finally {
+    // Un comprobante subido que no quedó en ningún pago se borra.
+    if (ruta) await descartarComprobantePago(ruta);
+  }
+}
+
+/** Quita un pago por lote entero: sus órdenes vuelven a «Pendiente de pago» y se quitan las cuentas entre países que dejó. */
+export async function quitarPagoFinanciamientos(id: unknown): Promise<{ error?: string }> {
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (typeof id !== "string" || !UUID.test(id)) return { error: "Pago inválido." };
+    const supabase = createServiceClient();
+    const r = await quitarPagoLote(supabase, id);
+    if ("error" in r) return r;
+    if (r.ruta && rutaDePago(r.ruta)) await supabase.storage.from(BUCKET_COMPROBANTES).remove([r.ruta]);
+    await registrarAuditoria({ accion: "eliminar_pago_financiamiento", entidad: "fin_financiamiento_pagos", entidadId: id, detalle: `${r.codigo} · ${usd(r.monto)}` });
     revalidar();
     return {};
   } catch (e) {
-    return atrapar(e, "No se pudo registrar el pago.");
+    return atrapar(e, "No se pudo quitar el pago.");
   }
 }
 
-/** Confirmar quién pagó varios financiamientos ya devueltos: se registra el pago de lo pendiente en su fecha de vencimiento. */
-export async function confirmarPagadores(claves: unknown, paisPaga: unknown): Promise<{ error?: string; hechos?: number }> {
+/** Enlace firmado de una hora al comprobante de un pago (es una lectura: basta poder abrir Tesorería). */
+export async function verComprobantePago(id: unknown): Promise<{ error?: string; url?: string }> {
   try {
-    const a = await acceso(true);
+    const a = await acceso(false);
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
-    if (!Array.isArray(claves) || !claves.length || claves.length > 300 || !claves.every((c) => typeof c === "string" && CLAVE.test(c))) return { error: "Marca de 1 a 300 financiamientos." };
-    if (typeof paisPaga !== "string" || !PAIS.test(paisPaga)) return { error: "Elige quién pagó." };
+    if (typeof id !== "string" || !UUID.test(id)) return { error: "Pago inválido." };
     const supabase = createServiceClient();
-    const ctx = await contextoGrupo(supabase);
-    if ("error" in ctx) return ctx;
-    const hoy = hoyPanama();
-    const act = await financiamientosActuales(supabase, ctx, hoy);
-    if ("error" in act) return act;
-    let hechos = 0;
-    for (const clave of new Set(claves as string[])) {
-      const f = act.fins.find((x) => x.clave === clave);
-      if (!f || f.pendiente <= 0.005) continue;
-      const r = await registrarPago(supabase, ctx, { financiamiento: clave, fecha: f.vence && f.vence <= hoy ? f.vence : hoy, monto: f.pendiente, paisPaga, clave: `pago:${randomUUID()}`, origen: "manual", usuarioId: a.usuario.id });
-      if ("error" in r) return { error: `${f.nombre}: ${r.error}`, hechos };
-      hechos++;
-    }
-    await registrarAuditoria({ accion: "pago_financiamiento", entidad: "fin_grupo_movimientos", detalle: `Confirmado: pagó ${ctx.nombres.get(paisPaga) ?? paisPaga} ${hechos} financiamientos` });
-    revalidar();
-    return { hechos };
+    const { data, error } = await supabase.from("fin_financiamiento_pagos").select("comprobante_ruta").eq("id", id).maybeSingle();
+    if (error || !data?.comprobante_ruta || !rutaDePago(data.comprobante_ruta)) return { error: "Este pago no tiene comprobante." };
+    const { data: f, error: e2 } = await supabase.storage.from(BUCKET_COMPROBANTES).createSignedUrl(data.comprobante_ruta, 3600);
+    if (e2 || !f) return { error: "No se pudo abrir el comprobante." };
+    return { url: f.signedUrl };
   } catch (e) {
-    return atrapar(e, "No se pudo confirmar.");
+    return atrapar(e, "No se pudo abrir el comprobante.");
   }
 }
 
-export async function cambiarPaisesFinanciamiento(clave: unknown, paisFinanciado: unknown, paisPaga: unknown): Promise<{ error?: string }> {
+/** Cambia el país del financiamiento (quién pagó lo dicen sus pagos). */
+export async function cambiarPaisFinanciamiento(clave: unknown, paisFinanciado: unknown): Promise<{ error?: string }> {
   try {
     const a = await acceso(true);
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
     if (typeof clave !== "string" || !CLAVE.test(clave)) return { error: "Financiamiento inválido." };
     if (typeof paisFinanciado !== "string" || !PAIS.test(paisFinanciado)) return { error: "Elige el país del financiamiento." };
-    const paga = paisPaga === "" || paisPaga === null ? null : paisPaga;
-    if (paga !== null && (typeof paga !== "string" || !PAIS.test(paga))) return { error: "País que paga inválido." };
     const supabase = createServiceClient();
     const ctx = await contextoGrupo(supabase);
     if ("error" in ctx) return ctx;
-    const r = await cambiarPaises(supabase, ctx, clave, paisFinanciado, paga as string | null);
+    const r = await cambiarPaises(supabase, ctx, clave, paisFinanciado, undefined);
     if ("error" in r) return r;
     const n = (p: string | null) => (p ? (ctx.nombres.get(p) ?? p) : "—");
     await registrarAuditoria({
       accion: "paises_financiamiento",
       entidad: "fin_grupo_movimientos",
       detalle: clave,
-      antes: { "País del financiamiento": n(r.antes.financiado), "País que paga": n(r.antes.paga) },
-      despues: { "País del financiamiento": n(paisFinanciado), "País que paga": n(paga as string | null) },
+      antes: { "País del financiamiento": n(r.antes.financiado) },
+      despues: { "País del financiamiento": n(paisFinanciado) },
     });
     revalidar();
     return {};
@@ -241,9 +326,11 @@ export async function eliminarPagoFinanciamiento(id: unknown): Promise<{ error?:
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
     if (typeof id !== "string" || !UUID.test(id)) return { error: "Pago inválido." };
     const supabase = createServiceClient();
-    const { data: m, error } = await supabase.from("fin_grupo_movimientos").select("tipo, monto, concepto, origen, financiamiento").eq("id", id).maybeSingle();
+    const conPago = await supabase.from("fin_grupo_movimientos").select("tipo, monto, concepto, origen, financiamiento, pago_id").eq("id", id).maybeSingle();
+    const { data: m, error } = conPago.error ? await supabase.from("fin_grupo_movimientos").select("tipo, monto, concepto, origen, financiamiento").eq("id", id).maybeSingle() : conPago;
     if (error) return { error: SIN_MIGRACION_0996 };
     if (!m || m.tipo !== "abono" || !m.financiamiento) return { error: "El pago ya no existe." };
+    if ((m as { pago_id?: string | null }).pago_id) return { error: "Este pago cubre varias órdenes: quítalo entero desde su código de pago." };
     if (m.origen === "libro") return { error: "Este pago viene del libro: se quita desde la ficha del gasto." };
     const { error: e2 } = await supabase.from("fin_grupo_movimientos").delete().eq("id", id);
     if (e2) return { error: e2.message };
@@ -265,16 +352,16 @@ export async function crearFinanciamiento(formData: FormData): Promise<{ error?:
     const inversion = Number(String(formData.get("inversion") ?? "").replace(",", "."));
     const pct = Number(String(formData.get("porcentaje") ?? "").replace(",", ".").replace("%", ""));
     const fecha = String(formData.get("fecha") ?? "");
-    const vence = String(formData.get("vence") ?? "") || null;
+    const venceEscrito = String(formData.get("vence") ?? "") || null;
     const paisFin = String(formData.get("pais_financiado") ?? "");
-    const paisPaga = String(formData.get("pais_paga") ?? "") || null;
     if (!UUID.test(financistaId)) return { error: "Elige el financista." };
     if (!ordenes.length) return { error: "Escribe al menos una orden de compra (Ej: ECOM03-0016)." };
     if (!Number.isFinite(inversion) || inversion <= 0 || inversion > 10_000_000) return { error: "La inversión debe ser mayor a cero." };
     if (!Number.isFinite(pct) || pct < 0 || pct > 500) return { error: "El porcentaje va de 0 a 500." };
     if (!FECHA.test(fecha)) return { error: "Falta la fecha del pago al proveedor." };
+    // Sin fecha de devolución: la del pago al proveedor + 70 días.
+    const vence = venceEscrito ?? venceSugerido(fecha);
     if (vence !== null && (!FECHA.test(vence) || vence < fecha)) return { error: "La fecha de devolución no puede ser antes de la del pago." };
-    if (paisPaga !== null && !PAIS.test(paisPaga)) return { error: "País que paga inválido." };
     const supabase = createServiceClient();
     const ctx = await contextoGrupo(supabase);
     if ("error" in ctx) return ctx;
@@ -287,12 +374,12 @@ export async function crearFinanciamiento(formData: FormData): Promise<{ error?:
     const clave = `fin:${randomUUID()}`;
     const costo = Math.round(inversion * pct) / 100;
     const nombre = ordenes.join(", ");
-    const base = { financiamiento: clave, acreedor_id: financistaId, deudor_id: deudor, fecha, vence, ordenes, pais_financiado: pais, pais_paga: paisPaga ?? "PA", segmento: "financiamientos", origen: "manual", creado_por: a.usuario.id };
+    const base = { financiamiento: clave, acreedor_id: financistaId, deudor_id: deudor, fecha, vence, ordenes, pais_financiado: pais, pais_paga: null, segmento: "financiamientos", origen: "manual", creado_por: a.usuario.id };
     const filas = [{ ...base, origen_clave: `${clave}:1`, tipo: "prestamo", monto: Math.round(inversion * 100) / 100, concepto: `Financiamiento ${financista.nombre} · ${nombre}`.slice(0, 300) }];
     if (costo > 0) filas.push({ ...base, origen_clave: `${clave}:2`, tipo: "costo", monto: costo, concepto: `Costo del financiamiento (${pct} %) · ${nombre}`.slice(0, 300) });
     const { error } = await supabase.from("fin_grupo_movimientos").insert(filas);
     if (error) return { error: /financiamiento|pais_/.test(error.message) ? SIN_MIGRACION_0996 : error.message };
-    await registrarAuditoria({ accion: "crear_financiamiento", entidad: "fin_grupo_movimientos", detalle: `${financista.nombre} · ${nombre} · ${usd(inversion)} al ${pct} % · ${ctx.nombres.get(pais) ?? pais}${paisPaga && paisPaga !== pais ? ` · paga ${ctx.nombres.get(paisPaga) ?? paisPaga}` : ""}` });
+    await registrarAuditoria({ accion: "crear_financiamiento", entidad: "fin_grupo_movimientos", detalle: `${financista.nombre} · ${nombre} · ${usd(inversion)} al ${pct} % · ${ctx.nombres.get(pais) ?? pais} · devolver el ${vence ?? "—"} · paga por confirmar` });
     revalidar();
     return {};
   } catch (e) {
