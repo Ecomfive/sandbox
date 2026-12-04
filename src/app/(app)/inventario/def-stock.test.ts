@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SIN_VALOR } from "@/lib/tabla/motor";
 import { columnasDeDescarga } from "@/lib/tabla/csv";
+import { agruparFilas, camposAgrupables, filasDeLaAgrupacion } from "@/lib/tabla/vista";
 import { DEF_STOCK, conBodegas, type FilaStock } from "./def-stock";
 
 const BODEGAS = [
@@ -57,4 +58,17 @@ test("lo que se descarga trae una columna de unidades por cada bodega", () => {
 
 test("con una sola bodega no se agrega nada", () => {
   assert.equal(conBodegas(DEF_STOCK, [BODEGAS[0]]), DEF_STOCK);
+});
+
+test("agrupar por existencia deja solo lo que tiene stock, de menos a más en descendente; lo demás va en «Sin existencia»", () => {
+  const con = (id: string, fisico: number): FilaStock => ({ ...fila(fisico === 0 ? [] : [{ bodegaId: "b1", fisico }]), id });
+  // Como llegan a la lista: lo negativo, lo que tiene stock de mayor a menor y lo que está en cero.
+  const filas = [con("neg", -2), con("mucho", 50), con("poco", 3), con("cero", 0)];
+  const ids = (campo: string, orden: "asc" | "desc") => agruparFilas(DEF_STOCK, filas, campo, orden).map((g) => `${g.clave}:${g.filas.map((f) => f.id).join(",")}`);
+  assert.deepEqual(ids("existencia", "desc"), ["con_stock:poco,mucho"]);
+  assert.deepEqual(ids("existencia", "asc"), ["con_stock:mucho,poco"]);
+  assert.deepEqual(ids("sinExistencia", "asc"), ["negativo:neg", "sin_stock:cero"]);
+  assert.deepEqual(filasDeLaAgrupacion(DEF_STOCK, filas, "existencia").map((f) => f.id), ["mucho", "poco"]);
+  assert.equal(filasDeLaAgrupacion(DEF_STOCK, filas, null).length, 4);
+  assert.ok(camposAgrupables(DEF_STOCK).includes("sinExistencia"));
 });
