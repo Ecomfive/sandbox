@@ -14,7 +14,7 @@ import { SkuCopiable } from "@/components/ui/sku-copiable";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { formatearFechaHora } from "@/lib/formato";
-import { ComprasIcon, EffiIcon, InteligenciaIcon, InventarioIcon, MargenIcon, ProductoIcon, VentasIcon } from "@/lib/nav-icons";
+import { ComprasIcon, DropshipperIcon, EffiIcon, InteligenciaIcon, InventarioIcon, MargenIcon, ProductoIcon, VentasIcon } from "@/lib/nav-icons";
 import { margenEffi } from "@/lib/effi/articulos";
 import { formatoEnDolares, formatoMonto, type MonedaPublicaciones } from "@/lib/publicaciones/moneda";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
@@ -153,6 +153,54 @@ function PreciosEffi({ p, moneda, puedeEscribir }: { p: FilaPublicacionEffi; mon
         </div>
       </dl>
     </Seccion>
+  );
+}
+
+/**
+ * Las privatizaciones del artículo en Effi (4 dic 2026, pedido de Hernán): cada bodega de dropshipper con su stock y lo que vendió en 30 días. «Verificar» sale
+ * con la regla de Dropi: con stock, no es nueva y sin ventas netas en 30 días. Solo se muestran; el sistema no las toca.
+ */
+function BodegasDropshippers({ p }: { p: FilaPublicacionEffi }) {
+  if (!p.bodegasDropshippers.length)
+    return <p className="m-0 text-sm text-muted-foreground">Ningún dropshipper tiene unidades de este artículo en su bodega{p.ventasDropshippersLeidas ? " ni vendió desde una en 30 días" : ""}.</p>;
+  const total = p.bodegasDropshippers.reduce((s, b) => s + b.stock, 0);
+  return (
+    <div className="flex flex-col gap-2">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th className="py-1 pr-3 font-medium">Bodega</th>
+            <th className="py-1 pr-3 text-right font-medium">Stock</th>
+            <th className="py-1 pr-3 text-right font-medium">Ventas 30 días</th>
+            <th className="py-1 font-medium">
+              <span className="sr-only">Estado</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.bodegasDropshippers.map((b) => (
+            <tr key={b.bodega} className="border-t border-border">
+              <td className="py-1.5 pr-3">{b.nombre}</td>
+              <td className="py-1.5 pr-3 text-right tabular-nums">{b.stock.toLocaleString("es-PA")}</td>
+              <td className="py-1.5 pr-3 text-right tabular-nums">{b.netas30 === null ? "—" : b.netas30.toLocaleString("es-PA")}</td>
+              <td className="py-1.5">
+                {b.verificar ? (
+                  <Badge tone="destructive">Verificar con dropshipper</Badge>
+                ) : b.desde && b.stock > 0 && b.netas30 !== null && b.netas30 <= 0 ? (
+                  <span className="text-xs text-muted-foreground">Nueva desde {b.desde.split("-").reverse().join("/")}</span>
+                ) : b.stock === 0 ? (
+                  <span className="text-xs text-muted-foreground">Sin stock</span>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="m-0 text-xs text-muted-foreground">
+        {total.toLocaleString("es-PA")} unidades en bodegas de dropshippers: no cuentan en el stock de Principal.{" "}
+        {p.ventasDropshippersLeidas ? "Ventas netas (salidas menos devoluciones) de los últimos 30 días." : "Las ventas por bodega salen con la próxima lectura de Effi."}
+      </p>
+    </div>
   );
 }
 
@@ -362,6 +410,10 @@ export function FichaPublicacionEffi({
             </Dato>
             <Dato etiqueta="Bodega Garantías">{p.stockGarantias === null ? "—" : `${p.stockGarantias.toLocaleString("es-PA")} unidades`}</Dato>
           </div>
+        </Seccion>
+
+        <Seccion icono={DropshipperIcon} titulo="Bodegas de dropshippers">
+          <BodegasDropshippers p={p} />
         </Seccion>
 
         {/* Quien ve «Compras» ya tiene ahí cada compra con su llegada aprox. (9 nov 2026, pedido de Alcides). */}

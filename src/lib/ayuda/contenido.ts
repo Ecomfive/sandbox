@@ -1559,6 +1559,13 @@ export const GUIAS: GuiaModulo[] = [
         pasos: ["En el menú hay una sola entrada, «Gestión de IDs». Con Costa Rica elegida, arriba de la lista salen los logos de Dropi, Drop, Effi y Dunamixfy: pulsa el de la plataforma que quieres gestionar y se abre su gestión (solo salen las que tu rol puede abrir). Con otro país solo existe Dropi y no sale el selector."],
       },
       {
+        titulo: "Effi: bodegas de dropshippers y «Verificar con dropshipper»",
+        pasos: [
+          "En Effi, privatizar un producto es dejarle unidades en una bodega con el nombre de la tienda del dropshipper. En la ficha de un artículo de Effi, la sección «Bodegas de dropshippers» muestra cada una con su stock y lo que vendió en los últimos 30 días (salidas menos devoluciones). También salen las que vendieron aunque ya no tengan stock. Esas unidades no cuentan en el stock de Principal y el sistema no las toca: solo las lee de Effi cada mañana o con «Actualizar desde Effi».",
+          "La tarjeta «Verificar con dropshipper» del tablero cuenta los artículos con una bodega de dropshipper que tiene stock y no vendió nada en 30 días (la misma regla de Dropi). Una bodega que apareció hace menos de 30 días todavía no cuenta: sale como «Nueva desde…». Púlsala para filtrar la lista y pregúntale al dropshipper si sigue vendiendo. En la lista también está el filtro «Bodegas de dropshippers».",
+        ],
+      },
+      {
         titulo: "Calculadora de margen",
         pasos: [
           "Arriba de la lista, «Calculadora» abre la calculadora. Elige un producto por su SKU (la lista es por SKU, no por publicación ni por ID de Dropi; busca por el código o el nombre) para llenar sus datos con los de su publicación pública, o escribe un producto nuevo.",
@@ -2479,6 +2486,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-04", titulo: "Gestión de IDs Effi: bodegas de dropshippers y «Verificar con dropshipper»", texto: "En la ficha de un artículo de Effi, la sección nueva «Bodegas de dropshippers» muestra a qué dropshippers se les dejaron unidades (sus privatizaciones en Effi), cuántas tiene cada uno y cuánto vendió en 30 días. En el tablero, la tarjeta «Verificar con dropshipper» cuenta los artículos con una bodega de dropshipper con stock y sin ventas en 30 días, igual que en Dropi.", modulo: "publicaciones-effi", href: "/publicaciones-effi" },
   { fecha: "2026-12-03", titulo: "Gestión de IDs Dropi: cambiar las fotos de una publicación desde su ficha", texto: "En la ficha de una publicación, la sección «Fotos» tiene el botón «Cambiar fotos»: quitas las que sobran, subes fotos tuyas, eliges la principal y el orden, y queda pendiente para Dropi. «Aplicar en Dropi» lo hace desde la pestaña de Dropi. Como Dropi no deja reordenar, si cambias la principal o el orden se vuelven a subir todas en el orden pedido y después se quitan las de antes; si solo quitas o sumas al final, se toca solo eso.", modulo: "publicaciones-dropi", href: "/publicaciones-dropi" },
   { fecha: "2026-12-03", titulo: "Pedidos de tienda: «acreditado» solo lo pone Finanzas", texto: "Al editar las etiquetas de un pedido, «acreditado» ya no se puede poner ni quitar si no eres de Finanzas. Tampoco se puede quitar «no acreditado» de un pedido que Shopify ya da por pagado. Para reportar un pago, la asesora sigue usando «Marcar pagado».", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-03", titulo: "Pedidos de tienda: etiquetas limpias al confirmar o cancelar, y editables desde la lista", texto: "Al «Levantar espera» o «Marcar confirmado», el pedido queda en Shopify solo con «CONFIRMADO» y su zona. Al cancelarlo, solo con la zona, «ANULADO/VERIFICADO» y el motivo. Las demás etiquetas se quitan, menos «acreditado» y «no acreditado», que son del dinero. Además, en la lista de Pedidos y de Confirmación puedes pulsar las etiquetas de un pedido para poner o quitar cualquiera: cambia en Shopify al momento.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
