@@ -1,6 +1,7 @@
 import { nombreDeAngulo } from "@/lib/meta-ads/angulo-detalle";
 import { confiable, resultado, type Resultados } from "@/lib/meta-ads/metricas";
 import { NOMBRE_ETAPA, NOMBRE_PUJA } from "@/lib/meta-ads/nombre";
+import { margenBruto } from "@/lib/meta-ads/rentabilidad";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
 import type { DefTabla } from "@/lib/tabla/motor";
 import { campoPrioridad } from "./def-prioridad";
@@ -14,6 +15,11 @@ export const NOMBRE_VEREDICTO: Record<Veredicto, string> = { deja: "Deja gananci
 
 const SIN = "__sin_valor__";
 
+/** Lo que se sabe de la ganancia de una campaña con su producto; null si falta algún dato. */
+const conGanancia = (c: CampanaVista) => (c.ganancia && "limite" in c.ganancia ? c.ganancia : null);
+const NOMBRE_REGLAS = { no_cumple: "No cumple las reglas", cumple: "Cumple las reglas", sin_datos: "Sin datos del producto" } as const;
+const reglasDe = (c: CampanaVista): keyof typeof NOMBRE_REGLAS => (!conGanancia(c) ? "sin_datos" : conGanancia(c)!.incumple.length ? "no_cumple" : "cumple");
+
 export const DEF_CAMPANAS: DefTabla<CampanaVista> = {
   clave: "anuncios-meta-campanas",
   vistaInicial: { agrupar: "prioridad" },
@@ -21,6 +27,7 @@ export const DEF_CAMPANAS: DefTabla<CampanaVista> = {
     { id: "nombre", etiqueta: "Nombre", tipo: "texto", valor: (c) => c.nombre },
     campoPrioridad<CampanaVista>((c) => c.pendiente),
     { id: "veredicto", etiqueta: "Cómo le va", tipo: "seleccion", valores: (c) => [veredictoDe(c)], opciones: () => (Object.keys(NOMBRE_VEREDICTO) as Veredicto[]).map((v) => ({ valor: v, etiqueta: NOMBRE_VEREDICTO[v] })), agrupable: true, ordenGrupos: ["pierde", "deja", "poca_data", "sin_gasto"] },
+    { id: "reglas", etiqueta: "Reglas de producto", tipo: "seleccion", valores: (c) => [reglasDe(c)], opciones: () => (Object.keys(NOMBRE_REGLAS) as (keyof typeof NOMBRE_REGLAS)[]).map((v) => ({ valor: v, etiqueta: NOMBRE_REGLAS[v] })), agrupable: true, ordenGrupos: ["no_cumple", "cumple", "sin_datos"] },
     { id: "etapa", etiqueta: "Etapa", tipo: "seleccion", valores: (c) => [c.etapa ?? SIN], opciones: () => [...(Object.keys(NOMBRE_ETAPA) as (keyof typeof NOMBRE_ETAPA)[]).map((e) => ({ valor: e, etiqueta: NOMBRE_ETAPA[e] })), { valor: SIN, etiqueta: "Sin etapa" }], etiquetaSinValor: "Sin etapa", agrupable: true, ordenGrupos: ["testing", "escala", "retargeting"] },
     { id: "estado", etiqueta: "Estado en Meta", tipo: "seleccion", valores: (c) => [c.activa ? "activa" : "apagada"], opciones: () => [{ valor: "activa", etiqueta: "Activa" }, { valor: "apagada", etiqueta: "Pausada o archivada" }], agrupable: true },
     { id: "estructura", etiqueta: "CBO o ABO", tipo: "seleccion", valores: (c) => [c.estructura ?? SIN], etiquetaSinValor: "Sin dato", agrupable: true },
@@ -44,6 +51,13 @@ export const DEF_CAMPANAS: DefTabla<CampanaVista> = {
     { etiqueta: "CPA", valor: (c) => (c.r.compras > 0 ? Number((c.r.gasto / c.r.compras).toFixed(2)) : null) },
     { etiqueta: "CPA tope", valor: (c) => c.tope },
     { etiqueta: "Resultado estimado", valor: (c) => Number(resultado(c.r, c.tope).toFixed(2)) },
+    { etiqueta: "Venta por pedido", valor: (c) => conGanancia(c)?.limite.venta ?? null },
+    { etiqueta: "Costo del producto", valor: (c) => conGanancia(c)?.limite.producto ?? null },
+    { etiqueta: "% de envío", valor: (c) => (conGanancia(c) ? Math.round(conGanancia(c)!.limite.envio * 100) : null) },
+    { etiqueta: "% de entrega", valor: (c) => (conGanancia(c) ? Math.round(conGanancia(c)!.limite.entrega * 100) : null) },
+    { etiqueta: "Utilidad bruta por venta", valor: (c) => conGanancia(c)?.limite.paraAnuncios ?? null },
+    { etiqueta: "Margen bruto %", valor: (c) => (conGanancia(c) ? Math.round(margenBruto(conGanancia(c)!.limite) * 100) : null) },
+    { etiqueta: "Ganancia estimada del periodo", valor: (c) => conGanancia(c)?.cuenta.ganancia ?? null },
   ],
   pdf: ["Campaña", "Cómo le va", "Etapa", "Producto", "Gasto", "Compras", "CPA", "Resultado estimado"],
   total: (c) => c.r.gasto,

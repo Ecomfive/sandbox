@@ -9,7 +9,7 @@ import { anguloDominante, composicionDeAngulos, gruposDeVideos, type GruposDeVid
 import { guiaDeTope, textoDeGuia, zonaDe, type GuiaDeTope } from "./limite";
 import { calculadorDeTopes } from "./limite-datos";
 import { claveDeCostos, revisarCostos, sumarPedidos, tasasDe, COSTOS_DE_LA_HOJA } from "./costos-operacion";
-import { avisoRentabilidad, limitesDeProductos } from "./rentabilidad";
+import { avisoRentabilidad, cuentaDeCampana, limitesDeProductos, reglasIncumplidas, MIN_PEDIDOS_RENTABILIDAD } from "./rentabilidad";
 import type { VideoCandidato } from "./video-ejemplo";
 import { cpa, CPA_TOPE_PREDETERMINADO, sinResultados, sumar, type Resultados } from "./metricas";
 import { nombreDeAngulo, temasDe } from "./angulo-detalle";
@@ -102,6 +102,8 @@ export interface DatosMeta {
   decididas: number;
   /** El tope que usa cada producto de las campañas (por su llave) y, si se ajustó, por qué. */
   topesProductos: Record<string, { tope: number; texto: string | null; guia: GuiaDeTope | null }>;
+  /** Las reglas de producto que no cumple cada producto (por su llave); solo los que fallan alguna. */
+  reglasPorProducto: Record<string, string[]>;
   /** Las llaves con una decisión vigente: lo que ya no se muestra como pendiente en ninguna pantalla. */
   ocultas: string[];
   /** Hasta qué día queda escondida cada una (`NUNCA` si no vuelve). */
@@ -147,7 +149,7 @@ export interface DatosMeta {
 }
 
 const vacios = (periodo: Periodo, hoy: string): DatosMeta => ({
-  faltaMigracion: false, cuentas: [], cuentaId: null, periodo, desde: hoy, hasta: hoy, campanas: [], videos: [], anuncios: [], totales: sinResultados(), anteriores: sinResultados(), topes: [], productos: [], sugerencias: [], decididas: 0, topesProductos: {}, ocultas: [],
+  faltaMigracion: false, cuentas: [], cuentaId: null, periodo, desde: hoy, hasta: hoy, campanas: [], videos: [], anuncios: [], totales: sinResultados(), anteriores: sinResultados(), topes: [], productos: [], sugerencias: [], decididas: 0, topesProductos: {}, reglasPorProducto: {}, ocultas: [],
   ejemplosVideo: [],
   grupos: { campana: { "Ángulo": [], Estructura: [], Puja: [], Producto: [], Etapa: [] }, anuncio: { Copy: [], Landing: [] } }, serie: [], vuelve: {}, aprendido: {}, gruposVideo: gruposDeVideos([]), interpretacion: null, analisisGeneradoEn: null, analisisPendiente: false, vigilancias: [], senales: [], rasgos: [], historial: null, productosVista: [], enMarcha: { productos: [], campanas: [] }, creadasPorDia: [], creadasHoy: 0, actividad: resumirEquipo([], [], hoy), ganchosSinTipo: 0, videosSinAnalizar: 0, videosSinAngulo: 0, iaConectada: false, actividadDisponible: false,
 });
@@ -215,6 +217,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   // La rentabilidad de cada producto (27 nov 2026): venta y costo del último análisis, con su envío y entrega (o los de la tienda) y los costos de la calculadora. Solo informa.
   const costosGuardados = revisarCostos(valorDe(claveDeCostos(o.paisId)));
   const analisisRent = hallazgosGuardados?.analisis;
+  const costos = "costos" in costosGuardados ? costosGuardados.costos : COSTOS_DE_LA_HOJA;
   const pedidosRent = new Map((analisisRent?.entrega ?? []).map((f) => [f.clave, f]));
   const tasasTienda = tasasDe(analisisRent?.pedidosDeLaTienda ?? (analisisRent?.entrega?.length ? sumarPedidos(analisisRent.entrega) : null));
   const rentabilidad = limitesDeProductos(
@@ -223,8 +226,28 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       const t = tasasDe(pedidosRent.get(clave));
       return { envio: t.envio ?? tasasTienda.envio, entrega: t.entrega ?? tasasTienda.entrega };
     },
-    "costos" in costosGuardados ? costosGuardados.costos : COSTOS_DE_LA_HOJA,
+    costos,
   );
+  const reglasPorProducto = Object.fromEntries([...rentabilidad].map(([clave, l]) => [clave, reglasIncumplidas(l)]).filter(([, falta]) => falta.length));
+  const economiaPorClave = new Map((analisisRent?.economia ?? []).map((x) => [x.clave, x]));
+  /** Lo que dejó una campaña con su producto o, si no se puede saber, por qué. */
+  const gananciaDe = (producto: string | null, r: Resultados): CampanaVista["ganancia"] => {
+    const clave = claveDeProducto(producto);
+    if (!clave) return { falta: "La campaña no tiene producto: ponlo en «Producto, ángulo y etapa»." };
+    const e = economiaPorClave.get(clave);
+    const origen = e ? { venta: e.venta, costoUnitario: e.costoUnitario, fuente: e.fuente, pedidos: e.pedidos, entregados: e.entregados ?? e.pedidos, desde: e.desde ?? null, hasta: e.hasta ?? null, conPendientes: e.conPendientes === true, precioCatalogo: e.precioCatalogo ?? null } : null;
+    const l = rentabilidad.get(clave);
+    if (l) {
+      const suyas = tasasDe(pedidosRent.get(clave));
+      return { limite: l, cuenta: cuentaDeCampana(r.gasto, r.compras, l, costos), incumple: reglasIncumplidas(l), origen, envioDeLaTienda: suyas.envio === null, entregaDeLaTienda: suyas.entrega === null };
+    }
+    if (!analisisRent?.economia) return { falta: "Sale con el siguiente análisis: «Actualizar el análisis ahora», en Hallazgos." };
+    if (!e) return { falta: "No hay pedidos de solo este producto en la tienda en los últimos 180 días." };
+    if (e.pedidos === 0) return { falta: `Todavía no hay pedidos de este producto en la tienda: la ganancia sale desde ${MIN_PEDIDOS_RENTABILIDAD}.`, origen };
+    if (e.pedidos < MIN_PEDIDOS_RENTABILIDAD) return { falta: `Solo hay ${e.pedidos} ${e.pedidos === 1 ? "pedido" : "pedidos"} de este producto: la ganancia sale desde ${MIN_PEDIDOS_RENTABILIDAD}.`, origen };
+    if (e.costoProducto === null) return { falta: "El producto no tiene costo en Compras ni en la Matriz.", origen };
+    return { falta: "Faltan sus porcentajes de envío y entrega: salen con el siguiente análisis.", origen };
+  };
   // «Por qué empeora»: cada producto con su aviso de rentabilidad, con su CPA de 16 días.
   const senales = senalesGuardadas.map((x) => {
     const clave = claveDeProducto(x.producto);
@@ -357,6 +380,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     // El ángulo de la campaña: el que se corrigió a mano; si no, el que domina entre sus videos (o «Mezcla de ángulos»); si los videos no tienen ángulo, el que traía el nombre.
     const angulo = manual && delNombre ? delNombre : (delVideo ?? delNombre);
     return {
+      ganancia: gananciaDe(c.producto as string | null, r),
       id: c.id as string, cuentaId: c.cuenta_id as string, cuentaNombre: nombreCuenta.get(c.cuenta_id as string) ?? "", metaId: c.meta_id as string, nombre: c.nombre as string, estado: c.estado as string, activa: c.estado === "ACTIVE",
       frecuencia: frecuenciaDe.get(`campana|${c.cuenta_id as string}|${c.meta_id as string}`) ?? null,
       etapa: efectiva ? efectiva.etapa : delNombreEtapa, etapaMotivo: efectiva ? efectiva.motivo : null, estructura: (c.estructura as Estructura | null) ?? null, puja: (c.puja as Puja | null) ?? null, producto: (c.producto as string | null) ?? null, angulo, angulos: mezcla.angulos, videosTotal: mezcla.videosTotal, videosConAngulo: mezcla.videosConAngulo,
@@ -482,7 +506,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     .map((v) => ({ id: v.id, nombre: v.nombre, angulo: v.angulo, anguloNombre: nombreDeAngulo(v.angulo, v.analisis?.anguloDetalle), rasgos: [v.analisis?.ganchoTipo, v.analisis?.formato, v.analisis?.ctaTipo].filter((x): x is string => !!x), productoClave: claveDeProducto(v.producto), producto: v.producto, cpa: cpa(v.r), compras: v.r.compras, miniatura: v.miniatura }));
   const videosEnMarcha = videos30.filter((v) => productoEnMarcha(enMarcha, v.producto)).map((v) => ({ ...v, angulo: nombreDeAngulo(v.angulo, v.analisis?.anguloDetalle) }));
   const delHistorial = hallazgosEnVista(hallazgosGuardados?.analisis.hallazgos ?? [], enMarcha, "activos");
-  const todas = ordenarPorImportancia([...sugerir({ campanas: campanasRecientes, anuncios: anunciosSugerencia, serie, videos: videosEnMarcha, hoy: o.hoy, paginasPorCampana, rentabilidad }), ...sugerenciasDeHallazgos([...delHistorial, ...vigilancias.map(hallazgoDeVigilancia).filter((h): h is NonNullable<typeof h> => h !== null)])], aprendido);
+  const todas = ordenarPorImportancia([...sugerir({ campanas: campanasRecientes, anuncios: anunciosSugerencia, serie, videos: videosEnMarcha, hoy: o.hoy, paginasPorCampana, rentabilidad }), ...sugerenciasDeHallazgos([...delHistorial, ...vigilancias.map(hallazgoDeVigilancia).filter((h): h is NonNullable<typeof h> => h !== null)], reglasPorProducto)], aprendido);
   const sugerencias = pendientes(todas, decisiones, o.hoy);
   // La misma prioridad en cada lista (25 nov 2026): lo más urgente de cada campaña, video y producto.
   const dePorCampana = pendientesPorCampana(sugerencias);
@@ -525,7 +549,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   const productos = [...new Set(camp.map((c) => (c.producto as string | null)?.trim()).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, "es"));
   return {
     ...base, cuentas, cuentaId, desde, hasta: o.hoy, campanas: campanasConActividad, videos, anuncios, totales, anteriores, topes, productos, sugerencias, decididas: todas.length - sugerencias.length, ocultas, vuelve, aprendido, topesProductos: Object.fromEntries(productos.map((p) => { const t = topeDe(claveDeProducto(p)); const guia = guiaDeTope(t); return [claveDeProducto(p), { tope: t.tope, texto: guia ? textoDeGuia(guia) : null, guia }]; })), grupos,
-    ejemplosVideo, interpretacion, analisisGeneradoEn: hallazgosGuardados?.generadoEn ?? null, analisisPendiente: analisisViejo(hallazgosGuardados), vigilancias, senales, rasgos, historial: hallazgosGuardados ? seccionesDeAnalisis(hallazgosGuardados) : null,
+    reglasPorProducto, ejemplosVideo, interpretacion, analisisGeneradoEn: hallazgosGuardados?.generadoEn ?? null, analisisPendiente: analisisViejo(hallazgosGuardados), vigilancias, senales, rasgos, historial: hallazgosGuardados ? seccionesDeAnalisis(hallazgosGuardados) : null,
     serie: serieGlobal, gruposVideo, productosVista, enMarcha, creadasPorDia, creadasHoy: creadasPorDia[13]?.testing + creadasPorDia[13]?.venta + creadasPorDia[13]?.escala + creadasPorDia[13]?.retargeting + creadasPorDia[13]?.otras || 0, actividad, ganchosSinTipo, actividadDisponible: eventos.length > 0, videosSinAnalizar: videos.filter((v) => !v.analisis || v.analisis.estado !== "analizado" || v.analisis.version < VERSION_ANALISIS).length, videosSinAngulo, iaConectada: false,
   };
 }

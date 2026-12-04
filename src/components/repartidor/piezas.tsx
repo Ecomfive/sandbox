@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useVistaPanel } from "./vista";
 
 // Piezas del panel del repartidor (24 nov 2026), con los colores y medidas del prototipo aprobado: morado del sistema (#8a35c9), suave #f3ecfc, borde
 // suave #dcc6f3 y texto morado oscuro #5b2386; tarjetas blancas con borde #e3e3e3 y esquinas de 14 px; botones de al menos 44 px.
@@ -41,10 +42,11 @@ export const consultaDia = (dia: string, hoy: string) => (dia === hoy ? "" : `?d
 
 /** La barra de abajo: «Mi ruta» y «Cierre del día» (del día que se está mirando) y «Mis pagos» (25 nov 2026: la semana y el recibo para firmar). */
 export function NavRepartidor({ activa, consulta = "" }: { activa: "ruta" | "cierre" | "pagos"; consulta?: string }) {
+  const { base } = useVistaPanel();
   const clase = (a: boolean) => `flex min-h-14 items-center justify-center gap-1.5 text-[13px] no-underline ${a ? "font-semibold text-primario" : "font-medium text-[#636363]"}`;
   return (
     <nav aria-label="Secciones" className="sticky bottom-0 z-10 grid grid-cols-3 border-t border-[#e3e3e3] bg-white">
-      <Link href={`/repartidor${consulta}`} aria-current={activa === "ruta" ? "page" : undefined} className={clase(activa === "ruta")}>
+      <Link href={`${base}${consulta}`} aria-current={activa === "ruta" ? "page" : undefined} className={clase(activa === "ruta")}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3 7h13l5 5v5h-2" />
           <path d="M3 7v10h2" />
@@ -53,14 +55,14 @@ export function NavRepartidor({ activa, consulta = "" }: { activa: "ruta" | "cie
         </svg>
         Mi ruta
       </Link>
-      <Link href={`/repartidor/cierre${consulta}`} aria-current={activa === "cierre" ? "page" : undefined} className={clase(activa === "cierre")}>
+      <Link href={`${base}/cierre${consulta}`} aria-current={activa === "cierre" ? "page" : undefined} className={clase(activa === "cierre")}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="4" y="3" width="16" height="18" rx="2" />
           <path d="M8 8h8M8 12h8M8 16h5" />
         </svg>
         Cierre del día
       </Link>
-      <Link href="/repartidor/pagos" aria-current={activa === "pagos" ? "page" : undefined} className={clase(activa === "pagos")}>
+      <Link href={`${base}/pagos`} aria-current={activa === "pagos" ? "page" : undefined} className={clase(activa === "pagos")}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="3" y="6" width="18" height="13" rx="2" />
           <path d="M3 10h18M7 15h3" />

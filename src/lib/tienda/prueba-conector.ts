@@ -156,3 +156,47 @@ export function mensajesRepetidos(datos: unknown, maximo = 5): string[] {
     .slice(0, maximo)
     .map(([t, chats]) => `${chats.size} chats: «${t}»`);
 }
+
+/** El canal que dice iComfly de una conversación; «sin dato» si no lo dice. */
+const canalDe = (v: unknown) => (typeof v === "string" && /^[A-Za-z_ -]{1,30}$/.test(v.trim()) ? v.trim().toLowerCase() : "sin dato");
+
+/** Si el número llega completo, solo en parte («•••1958») o no llega. */
+export function estadoDelNumero(v: unknown): "completo" | "en parte" | "sin número" {
+  const t = String(v ?? "");
+  const digitos = t.replace(/\D/g, "").length;
+  return digitos >= 7 && !/[•*xX…]/.test(t) ? "completo" : digitos >= 2 ? "en parte" : "sin número";
+}
+
+const cuentaDe = (claves: string[]) => {
+  const n = new Map<string, number>();
+  for (const k of claves) n.set(k, (n.get(k) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`).join("; ") || "ninguno";
+};
+
+/**
+ * Cuántas conversaciones hay por canal y con o sin número, en las recientes y entre las pendientes de respuesta (3 dic 2026: para saber si un chat sin número
+ * es de otro canal o si iComfly simplemente no entrega el dato). Solo cuentas. `sinNumero`: las que habría que abrir para ver si el detalle sí lo trae,
+ * primero las pendientes.
+ */
+export function canalesYNumeros(recientes: unknown, pendientes: unknown): { lineas: string[]; sinNumero: { id: number; canal: string }[] } {
+  const chats = (primeraLista((recientes as Obj | null)?.conversaciones ?? recientes) ?? []).filter(esObjeto);
+  const porId = new Map(chats.map((c) => [Number(c.id), { canal: canalDe(c.platform), numero: estadoDelNumero(c.phone_number) }]));
+  const esperan = new Set(((esObjeto(pendientes) && Array.isArray(pendientes.pendientes) ? pendientes.pendientes : []) as unknown[]).filter(esObjeto).map((p) => Number(p.conversation_id)));
+  const sinNumero = [...porId]
+    .filter(([id, c]) => Number.isInteger(id) && id > 0 && c.numero === "sin número")
+    .sort((a, b) => Number(esperan.has(b[0])) - Number(esperan.has(a[0])))
+    .map(([id, c]) => ({ id, canal: c.canal }));
+  const frase = (c: { canal: string; numero: string }) => `canal ${c.canal}, ${c.numero}`;
+  return {
+    lineas: [
+      `recientes (${porId.size}): ${cuentaDe([...porId.values()].map(frase))}`,
+      `pendientes de respuesta (${esperan.size}): ${cuentaDe([...esperan].map((id) => (porId.has(id) ? frase(porId.get(id)!) : "no está entre las recientes")))}`,
+    ],
+    sinNumero,
+  };
+}
+
+/** Al abrir los chats que la lista da sin número: si el detalle sí lo trae, por canal. */
+export function detalleSinNumero(abiertos: readonly { canal: string; contacto: unknown }[]): string {
+  return cuentaDe(abiertos.map((a) => `canal ${a.canal}, detalle ${estadoDelNumero(esObjeto(a.contacto) ? a.contacto.phone_number : null)}`));
+}

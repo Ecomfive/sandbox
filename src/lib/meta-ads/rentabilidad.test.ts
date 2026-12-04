@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avisoRentabilidad, dejaCon, economiaDe, estadoRentable, limitesDeProductos, rentabilidadDe, unidadesDeLinea, unidadesPorNombre, type PedidoEconomia } from "./rentabilidad";
+import { avisoRentabilidad, cuentaDeCampana, productoDeHallazgo, reglasIncumplidas, dejaCon, economiaDe, estadoRentable, limitesDeProductos, rentabilidadDe, unidadesDeLinea, unidadesPorNombre, type PedidoEconomia } from "./rentabilidad";
 import { costoPorVenta } from "./costos-operacion";
 
 const C = { envio: 6.27, cod: 0, operativo: 2.25 };
@@ -84,4 +84,29 @@ test("el aviso de rentabilidad: pierde, margen fino, sobre el tope y bien", () =
   assert.match(avisoRentabilidad(8, 10, l).texto, /deja \$10\.57/);
   // Sin venta o sin porcentajes no hay límite.
   assert.equal(limitesDeProductos([{ clave: "Y", pedidos: 2, venta: 30, unidades: 1, costoUnitario: 5, costoProducto: 5, costeados: 2, fuente: "compras_pais" }], () => ({ envio: 0.8, entrega: 0.75 }), C).size, 0);
+});
+
+test("reglas de producto: precio, utilidad mínima, margen y utilidad al menos igual al costo", () => {
+  assert.deepEqual(reglasIncumplidas({ venta: 35, producto: 9, paraAnuncios: 16.54 }), []);
+  assert.deepEqual(reglasIncumplidas({ venta: 22.99, producto: 4, paraAnuncios: 4 }), []);
+  assert.equal(reglasIncumplidas({ venta: 19.99, producto: 2, paraAnuncios: 8 }).length, 1);
+  assert.equal(reglasIncumplidas({ venta: 40, producto: 9, paraAnuncios: 8.99 }).length, 1);
+  assert.equal(reglasIncumplidas({ venta: 40, producto: 1, paraAnuncios: 3 }).length, 2);
+  assert.equal(reglasIncumplidas({ venta: 20, producto: 12, paraAnuncios: -1 }).length, 4);
+});
+
+test("lo que deja una campaña con su producto cuadra con sus partes", () => {
+  const l = { venta: 35, producto: 9, paraAnuncios: 16.54, envio: 0.64, entrega: 0.85, cpaParaNoPerder: 9, fuente: "compras_pais" as const, unidades: 1 };
+  const c = cuentaDeCampana(340, 34, l, { envio: 6.27, cod: 0, operativo: 2.25 });
+  assert.equal(c.entregadas, 18.5);
+  assert.equal(c.ganancia, -34.08);
+  assert.ok(Math.abs(c.ingresos - c.costoProducto - c.costoEnvios - c.costoOperativo - c.anuncios - c.ganancia) < 0.2);
+  assert.equal(c.gananciaPorVenta, -1.84);
+  assert.equal(cuentaDeCampana(50, 0, l, { envio: 6.27, cod: 0, operativo: 2.25 }).cpaReal, null);
+});
+
+test("de qué producto habla un hallazgo", () => {
+  assert.equal(productoDeHallazgo("entrega:eoaceite:mala"), "eoaceite");
+  assert.equal(productoDeHallazgo("tendencia:Producto:EO Aceite:mes"), "EO Aceite");
+  assert.equal(productoDeHallazgo("banda:ctr:alto:no"), null);
 });

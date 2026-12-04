@@ -9,7 +9,7 @@ import { horaDeMeta } from "@/lib/meta-ads/hora";
 import { guiaDeTope, topeDeProducto, type TopeProducto } from "@/lib/meta-ads/limite";
 import { dolares } from "@/lib/meta-ads/metricas";
 import { ordenarPor, type CriterioOrden, type Orden } from "@/lib/meta-ads/orden";
-import { MARGEN_FINO, MIN_PEDIDOS_RENTABILIDAD, NOMBRE_FUENTE, NOMBRE_ESTADO_RENTABLE, type EstadoRentable } from "@/lib/meta-ads/rentabilidad";
+import { margenBruto, reglasIncumplidas, MARGEN_FINO, MIN_PEDIDOS_RENTABILIDAD, NOMBRE_FUENTE, NOMBRE_ESTADO_RENTABLE, type EstadoRentable } from "@/lib/meta-ads/rentabilidad";
 import type { ProductoVista } from "@/lib/meta-ads/vistas";
 import { guardarCostosMeta } from "./actions";
 import { ColumnaOrdenable } from "./columna-ordenable";
@@ -72,6 +72,17 @@ const CLASE_ESTADO: Record<EstadoRentable, string> = {
   bien: "bg-success-soft text-success",
 };
 
+/** «No cumple reglas», con cuáles al pasar el cursor y para lectores de pantalla. */
+function SinReglas({ f }: { f: FilaCosto }) {
+  const falta = f.rentabilidad ? reglasIncumplidas(f.rentabilidad) : [];
+  if (!falta.length) return null;
+  return (
+    <span title={falta.join("; ")} className="inline-block rounded-full bg-destructive-soft px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-destructive">
+      No cumple reglas<span className="sr-only">: {falta.join("; ")}</span>
+    </span>
+  );
+}
+
 function Cuidado({ estado }: { estado: EstadoRentable | null }) {
   if (!estado) return <span className="text-muted-foreground">—</span>;
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${CLASE_ESTADO[estado]}`}>{NOMBRE_ESTADO_RENTABLE[estado]}</span>;
@@ -80,7 +91,7 @@ function Cuidado({ estado }: { estado: EstadoRentable | null }) {
 /** La ganancia de una venta entregada; «Sin costo» o «—» si falta el costo o la venta. */
 function Rentable({ f }: { f: FilaCosto }) {
   const r = f.rentabilidad;
-  if (!r) return <span className="text-muted-foreground">{f.economia && f.economia.costoProducto === null ? "Sin costo" : "—"}</span>;
+  if (!r) return <span className="text-muted-foreground">{f.economia && f.economia.pedidos > 0 && f.economia.costoProducto === null ? "Sin costo" : "—"}</span>;
   return (
     <span className="tabular-nums">
       <span className={`block font-semibold ${r.pierde ? "text-destructive" : ""}`}>{conSigno(r.ganancia)}</span>
@@ -240,19 +251,20 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                     </p>
                     {f.rentabilidad && (
                       <p className={`m-0 ${f.rentabilidad.pierde ? "font-medium text-destructive" : "text-muted-foreground"}`}>
-                        Venta {dolares(f.rentabilidad.venta)} · producto {dolares(f.rentabilidad.producto)} · deja {conSigno(f.rentabilidad.ganancia)} por venta · no pierde hasta un CPA de {dolares(f.rentabilidad.cpaParaNoPerder)}
+                        Venta {dolares(f.rentabilidad.venta)} · producto {dolares(f.rentabilidad.producto)} · utilidad bruta {conSigno(f.rentabilidad.paraAnuncios)} ({pct(margenBruto(f.rentabilidad))}) · deja {conSigno(f.rentabilidad.ganancia)} por venta · no pierde hasta un CPA de {dolares(f.rentabilidad.cpaParaNoPerder)}
                       </p>
                     )}
                     <p className="m-0 flex flex-wrap items-baseline gap-1.5">
                       <span className="text-muted-foreground">CPA tope</span>
                       <TopeEnTabla t={topeDe(f.clave)} />
                       <Cuidado estado={estadoDeFila(f, topeDe(f.clave)?.tope ?? null)} />
+                      <SinReglas f={f} />
                     </p>
                   </li>
                 ))}
               </ul>
               <div className="hidden overflow-x-auto md:block">
-                <table className="tabla-datos w-full min-w-[92rem] border-collapse text-sm">
+                <table className="tabla-datos w-full min-w-[100rem] border-collapse text-sm">
                   <caption className="sr-only">Costo de cada venta entregada por producto, en el periodo elegido</caption>
                   <thead>
                     <tr className="border-b border-border text-left text-xs text-muted-foreground">
@@ -267,6 +279,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                       {columna("total", "Costo por venta entregada", "px-3 py-2 text-right")}
                       <th scope="col" className="px-3 py-2 text-right font-medium">Venta</th>
                       <th scope="col" className="px-3 py-2 text-right font-medium">Producto</th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">Utilidad bruta</th>
                       {columna("ganancia", "Ganancia por venta entregada", "px-3 py-2 text-right")}
                       {columna("noPerder", "CPA para no perder", "px-3 py-2 text-right")}
                       <th scope="col" className="px-3 py-2 text-right font-medium">CPA tope</th>
@@ -312,7 +325,17 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                               <span className="block text-xs text-muted-foreground">{f.economia.fuente === "matriz" ? "de la Matriz" : `${f.economia.unidades ?? 1} ud. por pedido`}</span>
                             </>
                           ) : (
-                            <span className="text-muted-foreground">Sin costo</span>
+                            <span className="text-muted-foreground">{f.economia?.costoUnitario != null ? `${dolares(f.economia.costoUnitario)} por unidad` : "Sin costo"}</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          {f.rentabilidad ? (
+                            <>
+                              <span className={`block font-semibold ${f.rentabilidad.paraAnuncios < 0 ? "text-destructive" : ""}`}>{conSigno(f.rentabilidad.paraAnuncios)}</span>
+                              <span className="block text-xs text-muted-foreground">margen {pct(margenBruto(f.rentabilidad))}</span>
+                            </>
+                          ) : (
+                            "—"
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-right">
@@ -325,7 +348,10 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                           <TopeEnTabla t={topeDe(f.clave)} />
                         </td>
                         <td className="px-4 py-2.5 text-left">
-                          <Cuidado estado={estadoDeFila(f, topeDe(f.clave)?.tope ?? null)} />
+                          <span className="flex flex-col items-start gap-1">
+                            <Cuidado estado={estadoDeFila(f, topeDe(f.clave)?.tope ?? null)} />
+                            <SinReglas f={f} />
+                          </span>
                         </td>
                       </tr>
                     ))}
@@ -351,6 +377,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
               <li>Envíos = envío + comisión × % de entrega + (1 − % de entrega) × envío.</li>
               <li>Costo por venta entregada = CPA real + envíos + costo operativo.</li>
               <li>Venta: lo que se cobra por pedido, con los pedidos entregados de solo ese producto de los últimos 180 días (hacen falta al menos 5). Producto: costo por unidad × unidades del pedido; un 2x1 o un «PACK 2» cuenta como 2 unidades. El costo es el promedio de Compras (primero el del país); si no hay, el de la Matriz, que puede estar desactualizado. Sin flete ni IVA.</li>
+              <li>Utilidad bruta = venta − producto − envíos − operativo (sin los anuncios). Reglas de producto: venta de $22.99 o más, utilidad bruta de $4 o más, margen bruto de 15 % o más y utilidad bruta al menos igual a lo que cuesta el producto.</li>
               <li>Ganancia por venta entregada = venta − producto − costo por venta entregada. En rojo y con «pierde»: con el CPA de ahora se pierde plata en cada venta.</li>
               <li>CPA para no perder = (venta − producto − envíos − operativo) × % de envío × % de entrega: el CPA de Meta más alto con el que una venta entregada todavía no pierde. Por ahora solo informa: no cambia el CPA tope ni lo que el sistema recomienda apagar.</li>
               <li>Cuidado: «Pierde» = con el CPA de ahora cada venta entregada pierde plata; «Margen fino» = el CPA ya va en el 85 % o más del límite para no perder; «Sobre el tope, rentable» = pasa del tope pero todavía deja ganancia. Los mismos avisos salen en las sugerencias, las fichas, «Por qué empeora» y el chat de Hallazgos.</li>

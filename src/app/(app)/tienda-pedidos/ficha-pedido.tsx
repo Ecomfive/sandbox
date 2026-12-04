@@ -33,7 +33,8 @@ function BotonCabecera({ texto, icono: Icono, activo = true, alHacerClic }: { te
  * La ficha de un pedido a un lado de la lista (12 nov 2026, como en Mi Reto Digital): se abre al tocar cualquier parte de la fila, sin salir de Pedidos.
  * Las flechas (o Alt + ↑ / ↓) pasan al pedido de arriba o de abajo en el orden en que se ve la lista; «Copiar enlace» copia la dirección que la abre.
  */
-export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr }: { id: string | null; orden: string[]; alCerrar: () => void; alIr: (id: string) => void }) {
+/** `chatInicial`: la conversación de WhatsApp desde la que se abrió el pedido, para mostrar esa (si es de otro número). */
+export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial = null }: { id: string | null; orden: string[]; alCerrar: () => void; alIr: (id: string) => void; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
   const [datos, setDatos] = useState<{ id: string; orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean } | { id: string; error: string } | null>(null);
   const indice = id ? ordenLista.indexOf(id) : -1;
@@ -117,7 +118,7 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr }: { id: str
         </p>
       ) : (
         <RecargarFichaContexto.Provider value={recargar}>
-          <FichaOrdenTienda key={actual.id} orden={actual.orden} codigoPais={actual.codigoPais} puedeEscribir={actual.puedeEscribir} />
+          <FichaOrdenTienda key={actual.id} orden={actual.orden} codigoPais={actual.codigoPais} puedeEscribir={actual.puedeEscribir} chatInicial={chatInicial} />
         </RecargarFichaContexto.Provider>
       )}
     </Ventana>

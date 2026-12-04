@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ordenarPorEspera, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -23,7 +23,7 @@ test("sin responder: el que más espera primero y una fila por chat", () => {
   assert.equal(r.chats[2].noLlego, "número bloqueado");
   assert.equal(r.chats[2].ultimo, "¿Llega hoy?");
   assert.equal(r.chats[1].noLlego, "WhatsApp rechazó la respuesta.");
-  assert.deepEqual(sinResponderDe(null), { total: 0, chats: [] });
+  assert.deepEqual(sinResponderDe(null), { total: 0, entregados: 0, chats: [] });
 });
 
 test("de un chat con el bot apagado: espera solo si el último mensaje es del cliente", () => {
@@ -57,4 +57,89 @@ test("sin responder suma los chats con el bot apagado que esperan, sin repetir n
   const r = unirEnEspera([c(1, 30), c(2, 600)], [c(2, 600), c(3, 90), c(4, null), c(1, 30, "t2")]);
   assert.deepEqual(r.map((x) => `${x.tiendaId}:${x.conversacion}`), ["t1:2", "t1:3", "t1:1", "t2:1"]);
   assert.deepEqual(unirEnEspera([], [c(9, null)]), []);
+});
+
+test("chats recientes: espera si el cliente escribió de último; uno sin abrir que el bot contestó no", () => {
+  const ahora = Date.parse("2026-12-03T15:00:00Z");
+  const r = recientesDe(
+    {
+      conversaciones: [
+        { id: 1, display_name: "Ana", phone_number: "•••1958", last_message_at: "2026-12-03T14:00:00Z", last_message_text: "¿Llega hoy?", last_message_sender: "contact", unread_count: 2, pendiente_respuesta: false, platform: "whatsapp" },
+        { id: 2, display_name: "Luis", last_message_sender: "bot", unread_count: 4, pendiente_respuesta: false },
+        { id: 3, display_name: "Eva", last_message_sender: null, unread_count: 0, pendiente_respuesta: true },
+        { id: 4, display_name: "Otro", platform: "instagram", pendiente_respuesta: true },
+      ],
+    },
+    ahora,
+  );
+  assert.deepEqual([...r.keys()], [1, 2, 3]);
+  assert.deepEqual([r.get(1)!.espera, r.get(1)!.minutos, r.get(1)!.sinLeer, r.get(1)!.cola], [true, 60, 2, "1958"]);
+  assert.equal(r.get(2)!.espera, false);
+  assert.equal(r.get(3)!.espera, true);
+});
+
+test("cuántos mensajes del cliente quedaron al final sin respuesta; una nota no cuenta como respuesta", () => {
+  const m = (id: number, direction: string, message_type = "text") => ({ id, direction, message_type, sender_type: direction === "inbound" ? "contact" : "bot", content: "x" });
+  assert.equal(sinContestar({ mensajes: [m(1, "inbound"), m(2, "outbound"), m(3, "inbound"), m(4, "outbound", "note"), m(5, "inbound")] }), 2);
+  assert.equal(sinContestar({ mensajes: [m(1, "inbound"), m(2, "outbound")] }), 0);
+  assert.equal(sinContestar(null), 0);
+});
+
+test("marcado como leído: sale hasta que el cliente vuelva a escribir", () => {
+  const ahora = Date.parse("2026-12-03T15:00:00Z");
+  const marca = "2026-12-03T14:30:00Z";
+  assert.equal(yaAtendido({ desde: "2026-12-03T14:00:00Z", minutos: 60 }, 0, marca, ahora), true);
+  assert.equal(yaAtendido({ desde: "2026-12-03T14:45:00Z", minutos: 15 }, 1, marca, ahora), false);
+  assert.equal(yaAtendido({ desde: null, minutos: 60 }, 0, marca, ahora), true);
+  assert.equal(yaAtendido({ desde: null, minutos: 10 }, 0, marca, ahora), false);
+  assert.equal(yaAtendido({ desde: null, minutos: null }, 2, marca, ahora), false);
+  assert.equal(yaAtendido({ desde: null, minutos: null }, 0, marca, ahora), true);
+  assert.equal(yaAtendido({ desde: "2026-12-03T14:00:00Z", minutos: 60 }, 0, null, ahora), false);
+});
+
+test("sin responder: dice cuántos entrega iComfly para avisar si faltan", () => {
+  const r = sinResponderDe({ total: 80, pendientes: [{ conversation_id: 1, minutos_sin_respuesta: 5 }], respuestas_que_no_llegaron: [{ conversation_id: 2 }] });
+  assert.deepEqual([r.total, r.entregados, r.chats.length], [80, 1, 2]);
+});
+
+test("marcado como no leído: vuelve a la lista aunque ya se le contestó, y el que ya esperaba solo se señala", () => {
+  const base = { tiendaId: "t1", tienda: "Kenku", conversacion: 1, nombre: "Ana", ultimo: "x", minutos: 5, desde: null, noLlego: null, cola: "1958", cuenta: 3, botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true };
+  const marca = (conversacion: number) => ({ tiendaId: "t1", tienda: "Kenku", conversacion, por: "Karelys", nombre: "Luis", telefono: "50760005732" });
+  const r = conNoLeidos([base], [marca(1), marca(2)], new Map());
+  assert.deepEqual(r.map((c) => [c.conversacion, c.noLeidoPor, c.cuenta, c.cola, c.nombre]), [[1, "Karelys", 3, "1958", "Ana"], [2, "Karelys", 1, "5732", "Luis"]]);
+  assert.equal(colaDeConversacion({ contacto: { phone_number: "•••••1958" } }), "1958");
+  assert.equal(colaDeConversacion({}), null);
+});
+
+test("los pedidos de cada chat: por el número completo sin mirar el nombre; sin él, por el final del teléfono y el nombre", () => {
+  const chat = (conversacion: number, cola: string | null, nombre: string, clave: string | null = null, tiendaId = "t1") => ({ tiendaId, conversacion, cola, nombre, clave });
+  const pedido = (id: string, nombre: string, clave: string, fecha: string, tiendaId = "t1") => ({ id, tiendaId, nombre, cola: clave.slice(-4), clave, fecha });
+  const r = pedidosDeCadaChat(
+    [chat(1, "1958", "Ana"), chat(2, "1958", "🙂"), chat(3, null, "Ana"), chat(4, "5732", "Luis", null, "t2"), chat(5, "1958", "ACD", "68481958"), chat(6, "1958", "Ana", "60001958")],
+    [pedido("viejo", "Ana Ruiz", "68481958", "2026-11-01"), pedido("nuevo", "Ana Ruiz", "68481958", "2026-12-01"), pedido("otro", "Luis Paz", "60005732", "2026-12-02")],
+  );
+  assert.deepEqual([...r], [["t1:1", ["nuevo", "viejo"]], ["t1:5", ["nuevo", "viejo"]]]);
+});
+
+test("el pedido que se nombra en el chat: el más reciente, y solo si dice pedido u orden", () => {
+  const m = (...t: string[]) => t.map((texto) => ({ texto }));
+  assert.equal(pedidoCitado(m("Modificar mi pedido", "¡Hola! mi nombre es Vielka Vega, hice el pedido *#45054* desde la página.", "¿Cuándo llega?")), "45054");
+  assert.equal(pedidoCitado(m("Pedido #2306 confirmado", "mi orden es la 2310, no esa")), "2310");
+  assert.equal(pedidoCitado(m("Vivo en la casa #1234, calle 50", "son $32.90", "mi número es 6848-1958")), null);
+  assert.equal(pedidoCitado(m("quiero hacer un pedido, llamen al 68481958")), null);
+  assert.equal(pedidoCitado([]), null);
+});
+
+test("otro canal (Instagram) no cuenta como WhatsApp sin responder", () => {
+  const otros = deOtroCanal({ conversaciones: [{ id: 1, platform: "whatsapp" }, { id: 2, platform: "instagram" }, { id: 3 }] });
+  assert.deepEqual([...otros], [2]);
+  const r = sinResponderDe({ total: 4, pendientes: [{ conversation_id: 1 }, { conversation_id: 2 }, { conversation_id: 3 }, { conversation_id: 9, platform: "messenger" }], respuestas_que_no_llegaron: [{ conversation_id: 2 }] }, otros);
+  assert.deepEqual(r.chats.map((c) => c.conversacion).sort(), [1, 3]);
+  assert.deepEqual([r.total, r.entregados], [2, 2]);
+});
+
+test("sin número y sin ser de WhatsApp según las recientes: sale; el que no se ha abierto se queda", () => {
+  const c = (conversacion: number, cola: string | null) => ({ tiendaId: "t1", conversacion, cola });
+  const r = sinOtrosCanales([c(1, "1958"), c(2, null), c(3, null), c(4, null)], new Set(["t1:1", "t1:2", "t1:4"]), new Set(["t1:4"]));
+  assert.deepEqual(r.map((x) => x.conversacion), [1, 3, 4]);
 });

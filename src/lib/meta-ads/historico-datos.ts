@@ -6,14 +6,16 @@ import { familiaDeProducto } from "@/lib/publicaciones/ia/fotos-base";
 import { conTtl } from "@/lib/cache-ttl";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { anguloDominante, composicionDeAngulos } from "./atributos-video";
-import { indexarCatalogo, palabrasDeProducto, type IndiceCatalogo } from "./etapa-venta";
 import { sumarPedidos, tasasDe } from "./costos-operacion";
 import { guiaDeTope, topeDeProducto, type TopeProducto } from "./limite";
 import { analizarHistorico, sinVentanas, type AnalisisHistorico, type CampanaHist, type EntregaProducto, type MesHist, type ProductoHist, type VideoHist, type Ventanas } from "./historico";
 import { CPA_TOPE_PREDETERMINADO, sinResultados, sumar, type Resultados } from "./metricas";
 import { claveDeProducto } from "./nombre";
 import { economiaDeProductos, type LineaVenta } from "./rentabilidad-datos";
+import { agruparVentas, grupoDeCampana, paginaDeProducto, skuDeShopify, type GrupoDeVenta, type SkuSistema } from "./emparejar-venta";
 import { DIAS_RECIENTES } from "./ventana";
+import type { EconomiaProducto } from "./rentabilidad";
+import { costosDeProductos } from "@/lib/tienda/costos";
 
 /** Cuántos días hacia atrás se miran los pedidos para la tasa de entrega: lo de hace más de medio año ya no dice cómo está hoy el producto. */
 export const DIAS_DE_ENTREGA = 180;
@@ -46,25 +48,6 @@ export interface HistoricoCargado {
   vacio: boolean;
 }
 
-/**
- * El producto de la tienda (el nombre de la línea del pedido) que es el de una campaña, o null. Las campañas se llaman «META SUPLEMENTO NAD SELERB» o «EO SHILAJIT» y en la tienda el producto es «NAD+ Selerb» o «Shilajit Ultra»,
- * así que la regla es más suelta que la de la etapa: al menos el 60 % de las palabras de la campaña (sin «META», «EO»…) tienen que estar en el nombre y alguna de 4 letras o más; gana el que cubre más palabras y, a igual, el
- * de nombre más corto. Es aproximado: la tabla de entrega dice con qué producto de la tienda se calculó, para que se pueda revisar.
- */
-export function productoEnVentas(nombre: string | null | undefined, indice: IndiceCatalogo): string | null {
-  const buscadas = palabrasDeProducto(nombre ?? "").filter((p) => p !== "meta");
-  if (!buscadas.length) return null;
-  const igual = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
-  let mejor: { nombre: string; cobertura: number; largo: number } | null = null;
-  for (const p of indice.productos) {
-    const aciertos = buscadas.filter((b) => p.palabras.some((q) => igual(b, q)));
-    if (!aciertos.some((w) => w.length >= 4) || aciertos.length / buscadas.length < 0.6) continue;
-    const cobertura = aciertos.length / buscadas.length;
-    if (!mejor || cobertura > mejor.cobertura || (cobertura === mejor.cobertura && p.palabras.length < mejor.largo)) mejor = { nombre: p.nombre, cobertura, largo: p.palabras.length };
-  }
-  return mejor?.nombre ?? null;
-}
-
 /** Las unidades (tiendas) de Finanzas que son las de las cuentas publicitarias: por el nombre de la tienda de cada cuenta. Sin tiendas anotadas, todas. */
 export function unidadesDeTiendas(unidades: { id: string; nombre: string }[], tiendas: string[]): { id: string; nombre: string }[] {
   const buscadas = tiendas.map((t) => sinTildes(t).trim()).filter(Boolean);
@@ -91,6 +74,40 @@ export function entregasPorProducto(lineas: { producto: string; cantidad: number
   return mapa;
 }
 
+/** Lo que se sabe, por el catálogo de la tienda, de un producto de las campañas sin pedidos: su costo (Compras) y su precio publicado. */
+async function economiaDeCatalogo(supabase: SupabaseClient, paisId: string, tiendas: string[], productos: [string, string][], paginas: ReadonlyMap<string, ReadonlyMap<string, number>>, sistema: ReadonlyMap<string, SkuSistema>): Promise<EconomiaProducto[]> {
+  const buscadas = tiendas.map((t) => sinTildes(t.trim())).filter(Boolean);
+  const filas = await traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("tienda_variantes").select("producto_titulo, sku, sku_maestro_id, precio, tiendas!inner(nombre)").order("id").range(a, b));
+  const porNumero = new Map([...sistema.values()].flatMap((x) => (x.numero === null ? [] : [[x.numero, x.id] as const])));
+  const porCodigo = new Map([...sistema.values()].flatMap((x) => (x.codigo ? [[sinTildes(x.codigo), x.id] as const] : [])));
+  const variantes = filas
+    .filter((f) => {
+      const t = (Array.isArray(f.tiendas) ? (f.tiendas as { nombre?: string }[])[0] : (f.tiendas as { nombre?: string } | null))?.nombre ?? "";
+      return !buscadas.length || buscadas.some((x) => sinTildes(t).includes(x));
+    })
+    .map((f) => {
+      const skuTienda = (f.sku as string | null) ?? null;
+      return { producto: String(f.producto_titulo ?? ""), skuTienda, base: (f.sku_maestro_id as string | null) ?? skuDeShopify(skuTienda, porNumero, porCodigo), precio: f.precio === null || f.precio === undefined ? null : num(f.precio) };
+    });
+  const { grupos, claveDe } = agruparVentas(variantes, sistema);
+  const hallados = productos.flatMap(([clave, nombre]) => {
+    const pagina = [...(paginas.get(clave) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const g = grupoDeCampana(nombre, pagina, grupos);
+    return g ? [{ clave, g }] : [];
+  });
+  const costos = await costosDeProductos(supabase, hallados.map((x) => x.g.clave).filter((id) => sistema.has(id)), paisId);
+  return hallados.map(({ clave, g }) => {
+    const costo = costos.get(g.clave);
+    const precios = variantes.filter((v) => claveDe(v) === g.clave && v.precio !== null && v.precio > 0).map((v) => v.precio as number);
+    return {
+      clave, pedidos: 0, venta: null, unidades: null, costoProducto: null, costeados: 0,
+      costoUnitario: costo ? Math.round(costo.costo * 100) / 100 : null,
+      fuente: costo ? (costo.fuente === "promedio_todos" ? "compras_todos" : "compras_pais") : null,
+      entregados: 0, desde: null, hasta: null, conPendientes: false, precioCatalogo: precios.length ? Math.min(...precios) : null,
+    };
+  });
+}
+
 export async function calcularHistorico(o: { paisId: string; cuentaId: string | null; hoy: string }, supabase: SupabaseClient): Promise<HistoricoCargado> {
   const vacio: HistoricoCargado = { analisis: analizarHistorico({ campanas: [], videos: [], productos: [], desde: null, hasta: null }), tiendas: [], pedidos: 0, vacio: true };
   const { data: filasCuentas, error } = await supabase.from("meta_cuentas").select("id, tienda, activa").eq("pais_id", o.paisId);
@@ -101,7 +118,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
 
   const [camp, anun, dia, analisis, topesF] = await Promise.all([
     traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("meta_campanas").select("id, nombre, estado, estructura, puja, producto, etapa").in("cuenta_id", ids).order("id").range(a, b)),
-    traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("meta_anuncios").select("id, campana_id, video_id, nombre, titulo").in("cuenta_id", ids).order("id").range(a, b)),
+    traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("meta_anuncios").select("id, campana_id, video_id, nombre, titulo, landing").in("cuenta_id", ids).order("id").range(a, b)),
     traerTodasLasFilas<FilaDia>((a, b) => supabase.from("meta_resultados_dia").select("anuncio_id, campana_id, fecha, gasto, impresiones, clics, video_3s, vio_landing, compras, valor").in("cuenta_id", ids).order("fecha").order("anuncio_id").range(a, b)),
     // Sin la migración 0338 no hay tipo de gancho, sin la 0326 no hay tipo de llamado: cada una cae a lo de antes.
     // Sin la migración 0357 no hay detalle del ángulo; sin la 0338, ni gancho: cada una cae a lo de antes.
@@ -120,12 +137,14 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
   const unidades = unidadesDeTiendas((unidadesF ?? []).map((u) => ({ id: u.id as string, nombre: String(u.nombre ?? "") })), cuentas.map((c) => String(c.tienda ?? "")));
   let entregas = new Map<string, EntregaProducto>();
   let lineasVenta: LineaVenta[] = [];
+  let grupos: GrupoDeVenta[] = [];
+  const sistema = new Map<string, SkuSistema>();
   let pedidos = 0;
   if (unidades.length) {
     const lineas = await traerTodasLasFilas<Record<string, unknown>>((a, b) =>
       supabase
         .from("ven_orden_lineas")
-        .select("orden_id, producto, cantidad, es_servicio, sku_maestro_id, costo_excel, ven_ordenes!inner(estado_entrega, fecha, unidad_id, total)")
+        .select("orden_id, producto, cantidad, es_servicio, sku, sku_maestro_id, costo_excel, ven_ordenes!inner(estado_entrega, fecha, unidad_id, total)")
         .in("ven_ordenes.unidad_id", unidades.map((u) => u.id))
         .gte("ven_ordenes.fecha", restar(hoy, DIAS_DE_ENTREGA))
         .order("orden_id")
@@ -133,35 +152,80 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
         .range(a, b),
     ).catch((): Record<string, unknown>[] => []);
     pedidos = lineas.length;
-    entregas = entregasPorProducto(
-      lineas.map((l) => {
-        const o2 = Array.isArray(l.ven_ordenes) ? (l.ven_ordenes as Record<string, unknown>[])[0] : (l.ven_ordenes as Record<string, unknown> | null);
-        return { producto: String(l.producto ?? ""), cantidad: num(l.cantidad), estado: (o2?.estado_entrega as string | null) ?? null, servicio: l.es_servicio === true };
-      }),
-    );
-    // Para la rentabilidad (27 nov 2026): lo que pagó el cliente por pedido, el producto de cada línea y su costo de la Matriz.
-    lineasVenta = lineas.map((l) => {
+    // Cada línea va al producto del sistema (por su unión o por el SKU de Shopify, que trae el correlativo y el código), y los packs de un solo producto, al suelto: así un producto vendido con varios nombres se cuenta entero.
+    const [skusF, componentesF] = lineas.length
+      ? await Promise.all([
+          traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("skus_maestros").select("id, nombre, codigo, numero").order("id").range(a, b)).catch((): Record<string, unknown>[] => []),
+          traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("sku_maestro_componentes").select("combo_id, componente_id").order("combo_id").order("componente_id").range(a, b)).catch((): Record<string, unknown>[] => []),
+        ])
+      : [[], []];
+    for (const x of skusF) sistema.set(String(x.id), { id: String(x.id), nombre: String(x.nombre ?? ""), codigo: (x.codigo as string | null) ?? null, numero: x.numero === null || x.numero === undefined ? null : num(x.numero) });
+    const porNumero = new Map([...sistema.values()].flatMap((x) => (x.numero === null ? [] : [[x.numero, x.id] as const])));
+    const porCodigo = new Map([...sistema.values()].flatMap((x) => (x.codigo ? [[sinTildes(x.codigo), x.id] as const] : [])));
+    const componentes = new Map<string, string[]>();
+    for (const c of componentesF) componentes.set(String(c.combo_id), [...(componentes.get(String(c.combo_id)) ?? []), String(c.componente_id)]);
+    const leidas = lineas.map((l) => {
       const o2 = Array.isArray(l.ven_ordenes) ? (l.ven_ordenes as Record<string, unknown>[])[0] : (l.ven_ordenes as Record<string, unknown> | null);
-      const total = o2?.total === null || o2?.total === undefined ? null : num(o2.total);
-      const costo = l.costo_excel === null || l.costo_excel === undefined ? null : num(l.costo_excel);
-      return { orden: String(l.orden_id ?? ""), producto: String(l.producto ?? ""), cantidad: Math.max(1, num(l.cantidad)), servicio: l.es_servicio === true, sku: (l.sku_maestro_id as string | null) ?? null, costoMatriz: costo, total, entregado: o2?.estado_entrega === "entregada" };
+      const skuTienda = (l.sku as string | null) ?? null;
+      const sku = (l.sku_maestro_id as string | null) ?? skuDeShopify(skuTienda, porNumero, porCodigo);
+      const partes = sku ? componentes.get(sku) : undefined;
+      return {
+        orden: String(l.orden_id ?? ""),
+        producto: String(l.producto ?? ""),
+        cantidad: num(l.cantidad),
+        servicio: l.es_servicio === true,
+        estado: (o2?.estado_entrega as string | null) ?? null,
+        fecha: (o2?.fecha as string | null) ?? null,
+        total: o2?.total === null || o2?.total === undefined ? null : num(o2.total),
+        costo: l.costo_excel === null || l.costo_excel === undefined ? null : num(l.costo_excel),
+        skuTienda,
+        sku,
+        base: partes?.length === 1 ? partes[0] : sku,
+      };
     });
+    const agrupadas = agruparVentas(leidas.filter((l) => !l.servicio && l.producto), sistema);
+    grupos = agrupadas.grupos;
+    entregas = entregasPorProducto(leidas.map((l) => ({ producto: l.producto ? agrupadas.claveDe(l) : "", cantidad: l.cantidad, estado: l.estado, servicio: l.servicio })));
+    for (const g of grupos) {
+      const e = entregas.get(g.clave);
+      if (e) e.nombre = g.nombre;
+    }
+    // Para la rentabilidad (27 nov 2026): lo que pagó el cliente por pedido, el producto de cada línea y su costo de la Matriz.
+    lineasVenta = leidas.map((l) => ({ orden: l.orden, producto: l.producto, grupo: l.producto ? agrupadas.claveDe(l) : "", cantidad: Math.max(1, l.cantidad), servicio: l.servicio, sku: l.sku, costoMatriz: l.costo, total: l.total, fecha: l.fecha, entregado: l.estado === "entregada", anulado: l.estado === "cancelada" || l.estado === "no_gestionada" }));
   }
-  const indiceVentas = indexarCatalogo([...entregas.keys()].map((nombre) => ({ nombre, clase: "" })));
-
   // El tope de cada producto: el general ($10) baja si envía o entrega peor que la tienda; uno escrito a mano se respeta.
   const pedidosDeLaTienda = entregas.size ? sumarPedidos([...entregas.values()]) : null;
   const tienda = tasasDe(pedidosDeLaTienda);
   const nombreDeClave = new Map(camp.map((c) => [claveDeProducto(((c.producto as string | null) ?? "").trim() || null), ((c.producto as string | null) ?? "").trim()]));
   const topes = new Map<string, TopeProducto>();
-  const claveDeVenta = new Map<string, string>();
-  for (const [clave, nombre] of nombreDeClave) {
-    const enTienda = nombre ? productoEnVentas(nombre, indiceVentas) : null;
-    if (enTienda && clave && !claveDeVenta.has(enTienda)) claveDeVenta.set(enTienda, clave);
-    topes.set(clave, topeDeProducto(topePorClave.get(clave), enTienda ? entregas.get(enTienda) : null, tienda));
+  // La página a la que más mandan los anuncios de cada producto de las campañas: ayuda a saber cuál es en la tienda.
+  const claveDeCampana = new Map(camp.map((c) => [c.id as string, claveDeProducto(((c.producto as string | null) ?? "").trim() || null)]));
+  const paginas = new Map<string, Map<string, number>>();
+  for (const a of anun) {
+    const clave = claveDeCampana.get(a.campana_id as string);
+    const pagina = paginaDeProducto(a.landing as string | null);
+    if (!clave || !pagina) continue;
+    const m = paginas.get(clave) ?? new Map<string, number>();
+    m.set(pagina, (m.get(pagina) ?? 0) + 1);
+    paginas.set(clave, m);
   }
-  // La venta y el costo de cada producto (Compras o la Matriz): solo informa, no mueve el tope.
-  const economia = lineasVenta.length ? await economiaDeProductos(supabase, o.paisId, lineasVenta, (producto) => claveDeVenta.get(producto) ?? null).catch(() => []) : [];
+  // Cada producto de las campañas con su grupo de ventas; varias campañas pueden ser del mismo.
+  const grupoDe = new Map<string, GrupoDeVenta>();
+  for (const [clave, nombre] of nombreDeClave) {
+    const pagina = [...(paginas.get(clave) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const g = clave && nombre ? grupoDeCampana(nombre, pagina, grupos) : null;
+    if (g) grupoDe.set(clave, g);
+    topes.set(clave, topeDeProducto(topePorClave.get(clave), g ? entregas.get(g.clave) : null, tienda));
+  }
+  // La venta y el costo del producto (Compras o la Matriz): solo informa, no mueve el tope.
+  const porGrupo = lineasVenta.length ? await economiaDeProductos(supabase, o.paisId, lineasVenta, new Set([...grupoDe.values()].map((g) => g.clave))).catch(() => new Map()) : new Map();
+  const economia = [...grupoDe].flatMap(([clave, g]) => {
+    const e = porGrupo.get(g.clave);
+    return e ? [{ ...e, clave }] : [];
+  });
+  // Un producto que todavía no tiene pedidos (campaña recién montada) se busca en el catálogo de la tienda: así se ven al menos su costo y su precio.
+  const sinPedidos = [...nombreDeClave].filter(([clave, nombre]) => clave && nombre && !grupoDe.has(clave));
+  if (sinPedidos.length && sistema.size) economia.push(...(await economiaDeCatalogo(supabase, o.paisId, cuentas.map((c) => String(c.tienda ?? "")), sinPedidos, paginas, sistema).catch(() => [])));
   const topeDe = (clave: string) => topes.get(clave)?.tope ?? topePorClave.get(clave) ?? CPA_TOPE_PREDETERMINADO;
   const guiaDe = (clave: string) => {
     const t = topes.get(clave);
@@ -285,7 +349,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
     porClave.set(c.clave, g);
   }
   const productos: ProductoHist[] = [...porClave].map(([clave, g]) => {
-    const enTienda = productoEnVentas(g.nombre, indiceVentas);
+    const suyo = grupoDe.get(clave);
     const v = g.campanas.reduce<Ventanas>(
       (t, c) => ({ mes: { rec: sumar(t.mes.rec, c.v.mes.rec), prev: sumar(t.mes.prev, c.v.mes.prev) }, semana: { rec: sumar(t.semana.rec, c.v.semana.rec), prev: sumar(t.semana.prev, c.v.semana.prev) } }),
       sinVentanas(),
@@ -300,7 +364,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
       campanas: g.campanas.length,
       total: g.campanas.reduce((t, c) => sumar(t, c.total), sinResultados()),
       v,
-      entrega: enTienda ? (entregas.get(enTienda) ?? null) : null,
+      entrega: suyo ? (entregas.get(suyo.clave) ?? null) : null,
     };
   });
 

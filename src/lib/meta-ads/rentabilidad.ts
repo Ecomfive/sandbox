@@ -35,6 +35,13 @@ export interface EconomiaProducto {
   /** De cuántos de esos pedidos se sabe el costo. */
   costeados: number;
   fuente: FuenteCosto | null;
+  /** Cuántos pedidos entregados hay, de qué fecha a qué fecha son los usados y si, por haber pocos entregados, se usaron también los que siguen en camino. Un análisis guardado antes no lo trae. */
+  entregados?: number;
+  desde?: string | null;
+  hasta?: string | null;
+  conPendientes?: boolean;
+  /** El precio publicado en la tienda, de un producto que todavía no tiene pedidos. */
+  precioCatalogo?: number | null;
 }
 
 /**
@@ -190,8 +197,15 @@ export interface AvisoRentabilidad {
 const usd = (n: number) => `$${Math.abs(n).toFixed(2)}`;
 const pct = (n: number) => `${Math.round(n * 100)} %`;
 
-/** El aviso de rentabilidad de algo con ese CPA de Meta (`periodo`: «8 días», «16 días»…). */
+/** El aviso de rentabilidad de algo con ese CPA de Meta (`periodo`: «8 días», «16 días»…), con la utilidad bruta y las reglas de producto que no cumple. */
 export function avisoRentabilidad(cpaMeta: number, tope: number, l: LimiteProducto, periodo = `${DIAS_RECIENTES} días`): AvisoRentabilidad {
+  const a = avisoDeCpa(cpaMeta, tope, l, periodo);
+  const incumple = reglasIncumplidas(l);
+  const utilidad = ` Utilidad bruta ${conSigno(l.paraAnuncios)} por venta entregada (${pct(margenBruto(l))}).`;
+  return { ...a, tono: incumple.length ? "alerta" : a.tono, texto: `${a.texto}${utilidad}${incumple.length ? ` ${textoDeIncumplidas(incumple)}` : ""}` };
+}
+
+function avisoDeCpa(cpaMeta: number, tope: number, l: LimiteProducto, periodo: string): AvisoRentabilidad {
   const estado = estadoRentable(cpaMeta, tope, l);
   const deja = dejaCon(l, cpaMeta);
   const base = `venta ${usd(l.venta)} · producto ${usd(l.producto)}${l.fuente === "matriz" ? " (Matriz)" : ""} · envía ${pct(l.envio)} · entrega ${pct(l.entrega)}`;
@@ -202,4 +216,72 @@ export function avisoRentabilidad(cpaMeta: number, tope: number, l: LimiteProduc
   if (estado === "margen_fino")
     return { estado, tono: "info", titulo: "Margen fino:", texto: `cada venta entregada deja solo ${usd(deja)}: ya va en el ${pct(cpaMeta / l.cpaParaNoPerder)} del límite para no perder (${usd(l.cpaParaNoPerder)}; ${base}).` };
   return { estado, tono: "info", titulo: "Rentabilidad:", texto: `con el CPA de ${periodo} cada venta entregada deja ${usd(deja)}. No pierde hasta un CPA de ${usd(l.cpaParaNoPerder)} (${base}).` };
+}
+
+// ───────────────────────── Las reglas de los productos que se venden (3 dic 2026) ─────────────────────────
+// Utilidad bruta por venta entregada = venta − producto − envíos (con las devoluciones) − costo operativo (`paraAnuncios`): los anuncios no se restan (decidido por Jhokser).
+
+export const REGLAS_DE_PRODUCTO = { margenMinimo: 0.15, utilidadMinima: 4, precioMinimo: 22.99 } as const;
+
+const conSigno = (n: number) => `${n < 0 ? "−" : ""}${usd(n)}`;
+
+type CifrasDeRegla = Pick<LimiteProducto, "venta" | "producto" | "paraAnuncios">;
+
+export const margenBruto = (l: CifrasDeRegla) => (l.venta > 0 ? l.paraAnuncios / l.venta : 0);
+
+/** Las reglas que un producto no cumple, en palabras; vacío si las cumple todas. */
+export function reglasIncumplidas(l: CifrasDeRegla): string[] {
+  const R = REGLAS_DE_PRODUCTO;
+  const centavo = 0.005;
+  const salida: string[] = [];
+  if (l.venta < R.precioMinimo - centavo) salida.push(`se vende a ${usd(l.venta)}, menos de ${usd(R.precioMinimo)}`);
+  if (l.paraAnuncios < R.utilidadMinima - centavo) salida.push(`deja ${conSigno(l.paraAnuncios)} de utilidad bruta, menos de $${R.utilidadMinima}`);
+  if (margenBruto(l) < R.margenMinimo - 1e-9) salida.push(`su margen bruto es ${pct(margenBruto(l))}, menos de ${pct(R.margenMinimo)}`);
+  if (l.paraAnuncios < l.producto - centavo) salida.push(`su utilidad bruta (${conSigno(l.paraAnuncios)}) no iguala lo que cuesta (${usd(l.producto)})`);
+  return salida;
+}
+
+export const textoDeIncumplidas = (incumple: readonly string[]) => `No cumple las reglas de producto: ${incumple.join("; ")}.`;
+
+/** Lo que dejó una campaña en el periodo con su producto. Las ventas entregadas son estimadas: compras de Meta × % de envío × % de entrega. */
+export interface CuentaDeCampana {
+  envios: number;
+  operativo: number;
+  entregadas: number;
+  ingresos: number;
+  costoProducto: number;
+  costoEnvios: number;
+  costoOperativo: number;
+  utilidadBruta: number;
+  anuncios: number;
+  ganancia: number;
+  /** El CPA de Meta repartido entre las ventas que de verdad llegan; null sin compras. */
+  cpaReal: number | null;
+  gananciaPorVenta: number | null;
+}
+
+export function cuentaDeCampana(gasto: number, compras: number, l: LimiteProducto, c: CostosOperacion): CuentaDeCampana {
+  const envios = c.envio + c.cod * l.entrega + (1 - l.entrega) * c.envio;
+  const entregadas = compras * l.envio * l.entrega;
+  const cpaReal = entregadas > 0 ? gasto / entregadas : null;
+  return {
+    envios: redondear(envios),
+    operativo: c.operativo,
+    entregadas: redondear(entregadas),
+    ingresos: redondear(entregadas * l.venta),
+    costoProducto: redondear(entregadas * l.producto),
+    costoEnvios: redondear(entregadas * envios),
+    costoOperativo: redondear(entregadas * c.operativo),
+    utilidadBruta: redondear(entregadas * l.paraAnuncios),
+    anuncios: redondear(gasto),
+    ganancia: redondear(entregadas * l.paraAnuncios - gasto),
+    cpaReal: cpaReal === null ? null : redondear(cpaReal),
+    gananciaPorVenta: cpaReal === null ? null : redondear(l.paraAnuncios - cpaReal),
+  };
+}
+
+/** El producto del que habla un hallazgo, según su llave («entrega:<producto>:mala», «tendencia:Producto:<nombre>:…»); null si no es de un producto. */
+export function productoDeHallazgo(id: string): string | null {
+  const m = /^(?:entrega:(.+):(?:mala|buena)|tendencia:Producto:(.+):[^:]+)$/.exec(id);
+  return m?.[1] ?? m?.[2] ?? null;
 }

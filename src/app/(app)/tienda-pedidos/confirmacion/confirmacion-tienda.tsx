@@ -13,7 +13,9 @@ import type { CuentaOrigen } from "@/lib/tienda/origen-pedido";
 import { diasHasta } from "@/lib/tienda/programado";
 import { columnaProgramado } from "../columnas-extra";
 import { EditorEtiquetasLista } from "../etiquetas-lista";
+import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
 import { FichaPedido } from "../ficha-pedido";
+import { BotonSinResponder, ListaSinResponder, MarcarWhatsappLista, usePendientesWhatsapp } from "../whatsapp-pendientes";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 import { pedidosDeEtapa, type ConsultaConfirmacion } from "./actions";
 import { BarraLevantarEspera, ResumenLevantar, type InformeLevantar } from "./barra-levantar-espera";
@@ -69,6 +71,7 @@ export function ConfirmacionTienda({
   periodo,
   codigoPais,
   tiendas,
+  tiendasChat,
   equipoInicial,
   ritmo,
   ahora,
@@ -92,6 +95,8 @@ export function ConfirmacionTienda({
   periodo: string;
   codigoPais: string;
   tiendas: Record<string, string>;
+  /** Las tiendas que se están mirando: de ellas son los chats sin responder. */
+  tiendasChat: string[];
   equipoInicial: FilaEquipoConfirmacion[];
   ritmo: RitmoConfirmacion;
   ahora: number;
@@ -131,7 +136,11 @@ export function ConfirmacionTienda({
   const sePasaron = programados.filter((p) => diasHasta(p.programado!.fecha, hoy) < 0).length;
   const paraHoy = programados.filter((p) => diasHasta(p.programado!.fecha, hoy) === 0).length;
   const def = useMemo(() => ({ ...defPedidos(tiendas), clave: "tienda-confirmacion" }), [tiendas]);
-  const contexto = useMemo(() => ({ codigoPais, tiendas }), [codigoPais, tiendas]);
+  // Las conversaciones sin responder de las tiendas de la página: el numerito de cada pedido y el filtro «WhatsApp sin responder».
+  const pendientes = usePendientesWhatsapp(tiendasChat, abierto);
+  const [soloChat, setSoloChat] = useState(false);
+  const whatsapp = useMemo(() => pendientesPorPedido(filas, pendientes.chats), [filas, pendientes.chats]);
+  const contexto = useMemo(() => ({ codigoPais, tiendas, whatsapp }), [codigoPais, tiendas, whatsapp]);
   const num = (n: number) => n.toLocaleString("es-PA");
   const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-PA")} %`);
   const alternar = (v: Vista) => {
@@ -240,6 +249,13 @@ export function ConfirmacionTienda({
 
       {informe && <ResumenLevantar informe={informe} alCerrar={() => setInforme(null)} />}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <BotonSinResponder activo={soloChat} datos={pendientes} alPulsar={() => setSoloChat((x) => !x)} />
+      </div>
+
+      {soloChat ? (
+        <ListaSinResponder datos={pendientes} variasTiendas={tiendasChat.length > 1} alCerrar={pendientes.recargar} />
+      ) : (
       <TablaDatos
         def={def}
         filas={filas}
@@ -274,7 +290,10 @@ export function ConfirmacionTienda({
         vacio={vacio}
       />
 
+      )}
+
       <EditorEtiquetasLista />
+      <MarcarWhatsappLista alMarcar={pendientes.recargar} />
 
       <FichaPedido
         id={abierto}

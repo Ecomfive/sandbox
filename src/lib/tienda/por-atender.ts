@@ -1,7 +1,7 @@
 // Confirmación › «Por atender» (30 nov 2026, pedido de Jhokser): los chats de WhatsApp de la tienda que esperan a una persona, primero el que lleva más tiempo. Dos listas: «Sin responder» (lo que el conector de iComfly da como
 // mensajes del cliente sin contestar) y «Bot desactivado» (los chats cuyo asistente de IA se apagó desde el sistema; iComfly no informa cuáles están apagados). Lógica pura, con prueba; lo que toca la red está en `por-atender-datos.ts`.
 
-import { telefonoParaIcomfly } from "./chat-tienda";
+import { colaTelefono, mensajesDeIcomfly, nombresCoinciden, telefonoParaIcomfly } from "./chat-tienda";
 
 export interface ChatPorAtender {
   tiendaId: string;
@@ -21,6 +21,18 @@ export interface ChatPorAtender {
   noLlego: string | null;
   /** false = de este chat con el bot apagado no se alcanzó a mirar si espera respuesta. */
   comprobado: boolean;
+  /** Los 4 últimos dígitos del teléfono (para cruzarlo con su pedido); null si iComfly no lo dio. */
+  cola: string | null;
+  /** Cuántos mensajes del cliente esperan respuesta (0 si no espera). */
+  cuenta: number;
+  /** El número de pedido que aparece en la conversación («hice el pedido #45054»), solo dígitos. */
+  citado?: string | null;
+  /** Quién lo marcó como leído (o null): ya no está pendiente; se ve solo con «Ver también los leídos». */
+  leidoPor?: string | null;
+  /** Los pedidos de este cliente (por su número), para el número rojo de la lista. */
+  pedidoIds?: string[];
+  /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
+  noLeidoPor?: string | null;
 }
 
 export type EnEspera = Pick<ChatPorAtender, "conversacion" | "nombre" | "ultimo" | "minutos" | "desde" | "noLlego">;
@@ -30,6 +42,187 @@ const texto = (v: unknown, max = 220) => (typeof v === "string" ? v.replace(/\s+
 const numero = (v: unknown) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 const lista = (v: unknown) => (Array.isArray(v) ? (v as Obj[]) : []);
 const fecha = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
+
+/** Un chat de `listar_conversaciones_recientes`: lo que sirve para saber si el cliente espera y cuántos mensajes tiene sin abrir. */
+export interface ChatReciente extends EnEspera {
+  cola: string | null;
+  sinLeer: number;
+  espera: boolean;
+}
+
+/** iComfly junta en la misma lista otros canales (Instagram, Messenger…). Sin el dato del canal, se toma como WhatsApp. */
+const esDeWhatsapp = (c: Obj) => !c.platform || texto(c.platform, 20).toLowerCase() === "whatsapp";
+
+/** Las conversaciones que iComfly dice que son de otro canal: no son «WhatsApp sin responder», aunque vengan entre los pendientes. */
+export function deOtroCanal(datos: unknown): Set<number> {
+  const salida = new Set<number>();
+  for (const c of lista((datos as Obj | null)?.conversaciones)) {
+    const id = numero(c.id);
+    if (id !== null && !esDeWhatsapp(c)) salida.add(id);
+  }
+  return salida;
+}
+
+/**
+ * Los chats recientes de WhatsApp, uno por conversación. «Espera» = iComfly lo da como pendiente de respuesta o el último mensaje es del cliente; uno sin
+ * abrir que el bot ya contestó no espera a nadie.
+ */
+export function recientesDe(datos: unknown, ahora: number): Map<number, ChatReciente> {
+  const salida = new Map<number, ChatReciente>();
+  for (const c of lista((datos as Obj | null)?.conversaciones)) {
+    const conversacion = numero(c.id);
+    if (conversacion === null || conversacion <= 0) continue;
+    if (!esDeWhatsapp(c)) continue;
+    const desde = fecha(c.last_message_at);
+    const espera = c.pendiente_respuesta === true || texto(c.last_message_sender, 20).toLowerCase() === "contact";
+    salida.set(conversacion, {
+      conversacion,
+      nombre: texto(c.display_name, 80),
+      ultimo: texto(c.last_message_text),
+      minutos: espera && desde ? Math.max(0, Math.round((ahora - Date.parse(desde)) / 60_000)) : null,
+      desde,
+      noLlego: null,
+      cola: colaTelefono(texto(c.phone_number, 40)),
+      sinLeer: Math.max(0, numero(c.unread_count) ?? 0),
+      espera,
+    });
+  }
+  return salida;
+}
+
+/** Cuántos mensajes seguidos del cliente hay al final de un chat (`ver_conversacion_whatsapp`); las notas internas no cuentan como respuesta. */
+export function sinContestar(datos: unknown): number {
+  let n = 0;
+  for (const m of mensajesDeIcomfly(datos).reverse()) {
+    if (/note|nota/i.test(m.tipo)) continue;
+    if (m.de !== "cliente") break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras
+ * iComfly no cuente mensajes sin abrir.
+ */
+export function yaAtendido(c: { minutos: number | null; desde: string | null }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
+  const marca = Date.parse(atendidoEn ?? "");
+  if (!Number.isFinite(marca)) return false;
+  if (c.desde) return Date.parse(c.desde) <= marca;
+  // Los minutos vienen redondeados: medio minuto de margen.
+  if (c.minutos !== null) return ahora - c.minutos * 60_000 <= marca + 30_000;
+  return sinLeer === 0;
+}
+
+/** Lo que se guardó de un chat marcado como no leído. */
+export interface MarcaNoLeido {
+  tiendaId: string;
+  tienda: string;
+  conversacion: number;
+  por: string;
+  nombre: string | null;
+  telefono: string | null;
+}
+
+/**
+ * Los chats marcados como no leídos vuelven a la lista: el que ya estaba solo se señala; el que no (ya contestado o viejo) se agrega con lo que se sepa de
+ * él y cuenta como un mensaje.
+ */
+export function conNoLeidos(chats: ChatPorAtender[], marcas: readonly MarcaNoLeido[], recientes: ReadonlyMap<string, ChatReciente>): ChatPorAtender[] {
+  const llave = (c: { tiendaId: string; conversacion: number }) => `${c.tiendaId}:${c.conversacion}`;
+  const porLlave = new Map(marcas.map((m) => [llave(m), m]));
+  const salida = chats.map((c) => {
+    const m = porLlave.get(llave(c));
+    if (!m) return c;
+    porLlave.delete(llave(c));
+    return { ...c, noLeidoPor: m.por, cuenta: Math.max(1, c.cuenta) };
+  });
+  for (const m of porLlave.values()) {
+    const r = recientes.get(llave(m));
+    salida.push({
+      tiendaId: m.tiendaId,
+      tienda: m.tienda,
+      conversacion: m.conversacion,
+      nombre: r?.nombre || m.nombre || "",
+      ultimo: r?.ultimo ?? "",
+      minutos: null,
+      desde: r?.desde ?? null,
+      noLlego: null,
+      cola: r?.cola ?? colaTelefono(m.telefono),
+      cuenta: Math.max(1, r?.sinLeer ?? 0),
+      botApagado: false,
+      apagadoPor: null,
+      apagadoEn: null,
+      comprobado: true,
+      noLeidoPor: m.por,
+    });
+  }
+  return salida;
+}
+
+/** Los 4 últimos dígitos del teléfono que da el chat (`ver_conversacion_whatsapp`). */
+export function colaDeConversacion(datos: unknown): string | null {
+  return colaTelefono(texto((datos as { contacto?: Obj } | null)?.contacto?.phone_number, 40));
+}
+
+/**
+ * El número de pedido que se nombra en la conversación (el más reciente), solo dígitos. Solo cuenta si lo acompaña la palabra «pedido» u «orden»: así no se
+ * confunde con una casa «#12», un precio o un teléfono.
+ */
+export function pedidoCitado(mensajes: readonly { texto: string }[]): string | null {
+  const patron = /\b(?:pedido|orden|order)\b[^\d\n]{0,20}(\d{3,7})(?!\d)/gi;
+  for (const m of [...mensajes].reverse()) {
+    const hallados = [...m.texto.matchAll(patron)];
+    if (hallados.length) return hallados.at(-1)![1];
+  }
+  return null;
+}
+
+/** La llave de un chat: su tienda y su conversación. */
+export const llaveDeChat = (c: { tiendaId: string; conversacion: number }) => `${c.tiendaId}:${c.conversacion}`;
+
+export interface PedidoDeUnCliente {
+  id: string;
+  tiendaId: string;
+  nombre: string | null;
+  cola: string | null;
+  /** El teléfono normalizado del cliente. */
+  clave: string | null;
+  fecha: string;
+}
+
+/**
+ * Los pedidos del cliente de cada chat, del más reciente al más viejo. Con el número completo del chat (`clave`) manda el número: el nombre de WhatsApp no
+ * suele ser el del pedido («ACD», un emoji). Sin él, los de su tienda cuyo teléfono termina en los mismos 4 dígitos y cuyo nombre comparte una palabra con
+ * el del contacto. El chat sin pedidos no aparece.
+ */
+export function pedidosDeCadaChat(chats: readonly (Pick<ChatPorAtender, "tiendaId" | "conversacion" | "cola" | "nombre"> & { clave?: string | null })[], pedidos: readonly PedidoDeUnCliente[]): Map<string, string[]> {
+  const porClave = new Map<string, string[]>();
+  const porCola = new Map<string, PedidoDeUnCliente[]>();
+  for (const p of [...pedidos].sort((a, b) => b.fecha.localeCompare(a.fecha))) {
+    if (p.clave) porClave.set(`${p.tiendaId}:${p.clave}`, [...(porClave.get(`${p.tiendaId}:${p.clave}`) ?? []), p.id]);
+    if (p.cola) porCola.set(`${p.tiendaId}:${p.cola}`, [...(porCola.get(`${p.tiendaId}:${p.cola}`) ?? []), p]);
+  }
+  const salida = new Map<string, string[]>();
+  for (const c of chats) {
+    const suyos = c.clave
+      ? (porClave.get(`${c.tiendaId}:${c.clave}`) ?? [])
+      : c.cola
+        ? (porCola.get(`${c.tiendaId}:${c.cola}`) ?? []).filter((p) => nombresCoinciden(p.nombre, c.nombre)).map((p) => p.id)
+        : [];
+    if (suyos.length) salida.set(llaveDeChat(c), [...new Set(suyos)]);
+  }
+  return salida;
+}
+
+/**
+ * Los pendientes viejos no vienen en las recientes y iComfly no dice su canal. Comprobado el 3 dic 2026 en las tres tiendas: 287 chats de WhatsApp, todos con
+ * número completo; los 13 sin número eran de Instagram o Facebook. Así que sale el que se abrió, no trae número (`sinNumero`) y las recientes no lo dan como
+ * de WhatsApp (`deWhatsapp`). El que aún no se ha abierto se queda.
+ */
+export function sinOtrosCanales<T extends { tiendaId: string; conversacion: number; cola: string | null }>(chats: readonly T[], sinNumero: ReadonlySet<string>, deWhatsapp: { has(llave: string): boolean }): T[] {
+  return chats.filter((c) => !!c.cola || deWhatsapp.has(llaveDeChat(c)) || !sinNumero.has(llaveDeChat(c)));
+}
 
 /** Los más antiguos primero (los que no esperan, al final; entre ellos, el apagado más reciente arriba). */
 export function ordenarPorEspera<T extends { minutos: number | null; apagadoEn?: string | null }>(chats: readonly T[]): T[] {
@@ -51,13 +244,17 @@ export function unirEnEspera<T extends { tiendaId: string; conversacion: number;
   return ordenarPorEspera([...sinResponder, ...botApagado.filter((c) => c.minutos !== null && !ya.has(llave(c)))]);
 }
 
-/** Lo que responde `mensajes_sin_responder`: los pendientes y las respuestas que no llegaron (una sola fila por conversación). `total` es el que dice iComfly. */
-export function sinResponderDe(datos: unknown): { total: number; chats: EnEspera[] } {
+/**
+ * Lo que responde `mensajes_sin_responder`: los pendientes y las respuestas que no llegaron (una sola fila por conversación). `total` es el que dice iComfly,
+ * sin los de otro canal (`otros`, o el que el mismo pendiente diga).
+ */
+export function sinResponderDe(datos: unknown, otros: ReadonlySet<number> = new Set()): { total: number; entregados: number; chats: EnEspera[] } {
   const d = (datos ?? {}) as Obj;
   const porId = new Map<number, EnEspera>();
+  const deWhatsapp = (m: Obj) => esDeWhatsapp(m) && !otros.has(numero(m.conversation_id) ?? 0);
   const anota = (m: Obj, noLlego: string | null) => {
     const conversacion = numero(m.conversation_id);
-    if (conversacion === null || conversacion <= 0) return;
+    if (conversacion === null || conversacion <= 0 || !deWhatsapp(m)) return;
     const antes = porId.get(conversacion);
     const minutos = numero(m.minutos_sin_respuesta);
     porId.set(conversacion, {
@@ -72,7 +269,10 @@ export function sinResponderDe(datos: unknown): { total: number; chats: EnEspera
   for (const m of lista(d.pendientes)) anota(m, null);
   for (const m of lista(d.respuestas_que_no_llegaron)) anota(m, texto(m.motivo_del_fallo, 160) || "WhatsApp rechazó la respuesta.");
   const chats = ordenarPorEspera([...porId.values()]);
-  return { total: Math.max(numero(d.total) ?? 0, lista(d.pendientes).length), chats };
+  const todos = lista(d.pendientes);
+  const entregados = todos.filter(deWhatsapp).length;
+  const fuera = todos.length - entregados;
+  return { total: Math.max((numero(d.total) ?? 0) - fuera, entregados), entregados, chats };
 }
 
 /** Lo último de un chat, según `ver_conversacion_whatsapp`: si el último mensaje es del cliente, cuánto lleva esperando. */

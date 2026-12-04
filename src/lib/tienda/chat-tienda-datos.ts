@@ -4,16 +4,16 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  colaTelefono,
   conLoNuestro,
   mensajesDeIcomfly,
   rellenarPlantilla,
   variablesDePlantilla,
-  type ChatPendiente,
   type MensajeChat,
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { herramientaIcomfly, herramientasIcomfly } from "./icomfly";
+import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
+import type { TipoEnvio } from "@/lib/whatsapp/archivos";
 
 export const SIN_MIGRACION_CHATS =
   "Falta correr la migración 0285 (chat de WhatsApp de tienda) en Supabase.";
@@ -276,14 +276,13 @@ async function anotarAutor(
     );
 }
 
-/** Manda un texto al cliente. Si el bot está activo en ese chat, primero lo pausa (contesta una persona). */
-export async function enviarTexto(
+/** Pausa el bot si todavía estaba activo en el chat de ese teléfono. */
+async function asegurarBotPausado(
   supabase: SupabaseClient,
   tiendaId: string,
   telefono: string,
-  texto: string,
-  persona: { id: string; nombre: string },
-): Promise<{ error?: string; botPausado?: boolean }> {
+  personaNombre: string,
+): Promise<boolean> {
   const leido = await leerChat(supabase, tiendaId, telefono);
   let botPausado = "error" in leido ? false : leido.botPausado;
   if (!botPausado) {
@@ -293,16 +292,49 @@ export async function enviarTexto(
       telefono,
       "error" in leido ? null : leido.conversacionId,
       true,
-      persona.nombre,
+      personaNombre,
     );
     botPausado = !p.error;
   }
+  return botPausado;
+}
+
+/** Manda un texto al cliente. Si el bot está activo en ese chat, primero lo pausa (contesta una persona). */
+export async function enviarTexto(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  telefono: string,
+  texto: string,
+  persona: { id: string; nombre: string },
+): Promise<{ error?: string; botPausado?: boolean }> {
+  const botPausado = await asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre);
   const r = await herramientaIcomfly(
     supabase,
     tiendaId,
     "enviar_mensaje_whatsapp",
     { telefono, mensaje: texto },
   );
+  if ("error" in r) return { error: r.error, botPausado };
+  await anotarAutor(supabase, tiendaId, telefono, persona);
+  return { botPausado };
+}
+
+/** Manda una imagen, video, audio o documento al cliente por iComfly usando una URL http(s) accesible. Pausa el bot si estaba activo. */
+export async function enviarMedia(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  telefono: string,
+  media: { url: string; tipo: TipoEnvio; mime: string; nombre: string; pie: string },
+  persona: { id: string; nombre: string },
+): Promise<{ error?: string; botPausado?: boolean }> {
+  const botPausado = await asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre);
+  const herramienta = herramientaDeMedia(await herramientasDeLaTienda(supabase, tiendaId));
+  if (!herramienta) {
+    return { error: "iComfly no tiene habilitado el envío de archivos multimedia en el conector de esta tienda.", botPausado };
+  }
+  const llamada = armarLlamadaMedia(herramienta, { telefono, ...media });
+  if ("error" in llamada) return { error: llamada.error, botPausado };
+  const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
   if ("error" in r) return { error: r.error, botPausado };
   await anotarAutor(supabase, tiendaId, telefono, persona);
   return { botPausado };
@@ -456,52 +488,15 @@ export async function notaInterna(
   return "error" in r ? r : {};
 }
 
-/**
- * Los chats de WhatsApp de la tienda con mensajes pendientes, para la lista de pedidos: los sin leer de cada chat (el numerito) y, aparte, si el cliente
- * espera respuesta aunque ya se leyó (un punto sin número). iComfly da el número oculto: va solo con sus 4 últimos dígitos y el nombre del contacto.
- */
-export async function chatsPendientes(
-  supabase: SupabaseClient,
-  tiendaId: string,
-): Promise<ChatPendiente[] | { error: string }> {
-  const [recientes, sinResponder] = await Promise.all([
-    herramientaIcomfly(supabase, tiendaId, "listar_conversaciones_recientes", {
-      limite: 100,
-    }),
-    herramientaIcomfly(supabase, tiendaId, "mensajes_sin_responder", {
-      limite: 100,
-    }),
-  ]);
-  if ("error" in recientes) return recientes;
-  const espera = new Set<number>();
-  if ("datos" in sinResponder)
-    for (const p of (
-      sinResponder.datos as { pendientes?: Record<string, unknown>[] }
-    )?.pendientes ?? [])
-      espera.add(Number(p.conversation_id));
-  const res: ChatPendiente[] = [];
-  for (const c of (
-    recientes.datos as { conversaciones?: Record<string, unknown>[] }
-  )?.conversaciones ?? []) {
-    if (c.platform && String(c.platform).toLowerCase() !== "whatsapp") continue;
-    const cola = colaTelefono(String(c.phone_number ?? ""));
-    // Los sin leer, y aparte si el cliente espera respuesta (24 nov 2026: un chat leído sin responder ya no cuenta como «sin leer»).
-    const cuenta = Number(c.unread_count ?? 0) || 0;
-    const esperaRespuesta = c.pendiente_respuesta === true || espera.has(Number(c.id));
-    if (cola && (cuenta > 0 || esperaRespuesta))
-      res.push({ cola, nombre: String(c.display_name ?? ""), cuenta, espera: esperaRespuesta });
-  }
-  return res;
-}
-
-/** Marca el chat como leído en iComfly (se abrió en el sistema), para que el numerito de la lista se borre. */
+/** Marca el chat como leído o no leído en iComfly (lo pide una persona). */
 export async function marcarLeido(
   supabase: SupabaseClient,
   tiendaId: string,
   conversacionId: number,
+  leido = true,
 ): Promise<void> {
   await herramientaIcomfly(supabase, tiendaId, "marcar_chat_leido", {
     conversation_id: conversacionId,
-    leido: true,
+    leido,
   });
 }
