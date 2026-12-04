@@ -76,7 +76,21 @@ export const DEF_STOCK: DefTabla<FilaStock> = {
       valores: (f) => [existenciaDe(f)],
       opciones: () => Object.entries(ETIQUETA_EXISTENCIA).map(([valor, etiqueta]) => ({ valor, etiqueta })),
       agrupable: true,
-      ordenGrupos: ["negativo", "con_stock", "sin_stock"],
+      // Agrupar por «Existencia» muestra solo lo que tiene stock (4 dic 2026, pedido de Jhokser); lo demás se ve con «Sin existencia». En «Descendente», de menos a más stock.
+      soloGrupos: ["con_stock"],
+      ordenEnGrupo: (filas, orden) => (orden === "desc" ? [...filas].reverse() : filas),
+    },
+    {
+      id: "sinExistencia",
+      etiqueta: "Sin existencia",
+      tipo: "seleccion",
+      sinCsv: true,
+      soloAgrupar: true,
+      valores: (f) => [existenciaDe(f)],
+      opciones: () => Object.entries(ETIQUETA_EXISTENCIA).map(([valor, etiqueta]) => ({ valor, etiqueta })),
+      agrupable: true,
+      soloGrupos: ["negativo", "sin_stock"],
+      ordenGrupos: ["negativo", "sin_stock"],
     },
     {
       id: "clase",

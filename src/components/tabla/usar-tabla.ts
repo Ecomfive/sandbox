@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { filtroActivo, normalizar, type DefTabla } from "@/lib/tabla/motor";
 import { tamanoDePagina } from "@/lib/tabla/filas-por-pagina";
 import { calcularPagina } from "@/lib/tabla/paginacion";
-import { agruparFilas, aplicarVista } from "@/lib/tabla/vista";
+import { agruparFilas, aplicarVista, filasDeLaAgrupacion } from "@/lib/tabla/vista";
 import { useFiltros, useVista } from "./ganchos";
 import { useFilasPorPagina } from "./usar-filas-por-pagina";
 
@@ -52,6 +52,8 @@ export function useTablaInteractiva<F>(
     return resultado;
   }, [def, filas, filtros, vista.mostrarCerrados, q, porImagen]);
   const { limiteSinFiltros, paginarSiempre = false } = opciones;
+  // Lo que se lista: agrupando por un campo que muestra solo algunos grupos, lo demás sale de la lista (las tarjetas siguen contando `resultado`).
+  const enLista = useMemo(() => filasDeLaAgrupacion(def, resultado.filas, vista.agrupar), [def, resultado.filas, vista.agrupar]);
   // Las filas por página las puede elegir cada persona (50, 100, 500 o todas); sin elección, las de la tabla.
   const [filasElegidas] = useFilasPorPagina();
   const porPagina = opciones.porPagina === undefined ? undefined : tamanoDePagina(filasElegidas, opciones.porPagina);
@@ -62,27 +64,27 @@ export function useTablaInteractiva<F>(
   const paginado = porPagina !== undefined && (paginarSiempre || (!hayFiltros && !agrupado));
   // Agrupada, las páginas siguen el orden de los grupos (una fila con varios valores cuenta una vez, en el primero).
   const ordenadas = useMemo(() => {
-    if (!paginado || !vista.agrupar) return resultado.filas;
+    if (!paginado || !vista.agrupar) return enLista;
     const vistas = new Set<F>();
-    return agruparFilas(def, resultado.filas, vista.agrupar, vista.orden)
+    return agruparFilas(def, enLista, vista.agrupar, vista.orden)
       .flatMap((g) => g.filas)
       .filter((f) => (vistas.has(f) ? false : (vistas.add(f), true)));
-  }, [paginado, def, resultado.filas, vista.agrupar, vista.orden]);
+  }, [paginado, def, enLista, vista.agrupar, vista.orden]);
   const paginacion = useMemo(
     () =>
       paginado
-        ? calcularPagina(resultado.filas.length, porPagina, paginaPedida.firma === firmaPagina ? paginaPedida.pagina : 1)
+        ? calcularPagina(enLista.length, porPagina, paginaPedida.firma === firmaPagina ? paginaPedida.pagina : 1)
         : null,
-    [paginado, porPagina, resultado.filas.length, paginaPedida, firmaPagina]
+    [paginado, porPagina, enLista.length, paginaPedida, firmaPagina]
   );
   const irAPagina = (pagina: number) => setPaginaPedida({ firma: firmaPagina, pagina });
 
   const visibles = useMemo(() => {
     if (paginacion) return ordenadas.slice(paginacion.inicio, paginacion.fin);
     return hayFiltros || agrupado || limiteSinFiltros === undefined
-      ? resultado.filas
-      : resultado.filas.slice(0, limiteSinFiltros);
-  }, [resultado.filas, ordenadas, paginacion, hayFiltros, agrupado, limiteSinFiltros]);
+      ? enLista
+      : enLista.slice(0, limiteSinFiltros);
+  }, [enLista, ordenadas, paginacion, hayFiltros, agrupado, limiteSinFiltros]);
   const grupos = useMemo(
     () => (vista.agrupar ? agruparFilas(def, visibles, vista.agrupar, vista.orden) : []),
     [def, visibles, vista.agrupar, vista.orden]
