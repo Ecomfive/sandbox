@@ -241,8 +241,10 @@ export async function cargarDatosDrop(supabase: SupabaseClient, pais: { id: stri
       etapaCotizacion: producto ? (etapasCotizando.get(producto.id) ?? null) : null,
       ...(() => {
         const v = ventas ? (ventas.get(f.drop_id) ?? { netas30: 0, netasAntes: 0 }) : null;
-        const clientesExclusivos = [...new Set((leerExclusivosDrop(f.exclusivos) ?? []).filter((x) => x.activo && x.cantidad > 0).map((x) => x.cliente).filter(Boolean))];
+        const exclusivos = leerExclusivosDrop(f.exclusivos) ?? [];
+        const clientesExclusivos = [...new Set(exclusivos.filter((x) => x.activo && x.cantidad > 0).map((x) => x.cliente).filter(Boolean))];
         return {
+          exclusivos,
           ventas30: v?.netas30 ?? null,
           ventasAntes30: v?.netasAntes ?? null,
           clientesExclusivos,
