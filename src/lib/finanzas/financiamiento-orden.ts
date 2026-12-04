@@ -8,6 +8,7 @@
 //    monto × tasa del ciclo × días ÷ días del ciclo. Los días van del préstamo a su vencimiento (o a hoy si no vence).
 //    Sin «días del ciclo», el ciclo es el plazo del propio préstamo (cobra una vez la tasa).
 // Cuando un préstamo fondea varias OC, se reparte por el FOB de cada una (si alguna no lo tiene, en partes iguales).
+// Una OC con varios financiamientos (primer y segundo pago) suma todos.
 // Lógica pura, con prueba en `financiamiento-orden.test.ts`.
 
 import type { MovGrupo } from "./prestamos-grupo";
@@ -67,7 +68,7 @@ export function costoEstimado(p: Pick<MovGrupo, "monto" | "fecha" | "vence">, ta
 
 /** El costo de financiamiento de cada OC (por código en mayúsculas). */
 export function financiamientoPorOrden(
-  movs: MovGrupo[],
+  movs: (MovGrupo & { financiamiento?: string | null })[],
   tasas: Map<string, TasaFinancista>,
   fob: Map<string, number>,
   hoy: string,
@@ -79,7 +80,10 @@ export function financiamientoPorOrden(
     if (!f) salida.set(codigo, (f = { codigo, capital: 0, real: 0, estimado: 0, total: 0 }));
     return f;
   };
-  const llave = (m: MovGrupo) => `${m.acreedorId}|${m.deudorId}|${[...new Set(m.ordenes.map(codigoOrden))].sort().join(",")}`;
+  // Una misma OC puede tener varios financiamientos (el primer pago al proveedor y, al llegar la mercancía, el segundo;
+  // María José, 4 dic 2026): con su clave de financiamiento, cada costo se empareja solo con su préstamo y todos suman.
+  const llave = (m: MovGrupo & { financiamiento?: string | null }) =>
+    m.financiamiento ? `f:${m.financiamiento}` : `${m.acreedorId}|${m.deudorId}|${[...new Set(m.ordenes.map(codigoOrden))].sort().join(",")}`;
   const conCosto = new Set<string>();
   for (const c of movs) {
     if (c.tipo !== "costo" || !c.ordenes.length) continue;
