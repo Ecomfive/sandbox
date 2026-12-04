@@ -211,6 +211,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "0998", que: "No se puede borrar una tienda que tiene movimientos del libro repartidos", prueba: { tipo: "funcion", nombre: "fin_unidades_sin_repartos" } },
   { migracion: "0999", que: "CRM: la IA crea las tareas pendientes de un chat de WhatsApp", prueba: { tipo: "columna", nombre: "whatsapp_conversaciones", columna: "tareas_ia_en" } },
   { migracion: "1000", que: "Effi: las bodegas de los dropshippers con su stock y sus ventas de 30 días (Verificar con dropshipper)", prueba: { tipo: "columna", nombre: "effi_publicaciones", columna: "ventas_dropshippers_en" } },
+  { migracion: "1001", que: "Libro: registro de cada movimiento que se borra (quién, cuándo y desde dónde)", prueba: { tipo: "tabla", nombre: "fin_movimientos_borrados" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
