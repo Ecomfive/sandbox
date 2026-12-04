@@ -10,6 +10,7 @@ import { ProgresoCarga } from "@/components/ui/progreso-carga";
 import { fechaCorta } from "@/lib/af4/fecha";
 import { cuentaSugerida, type FormatoHoja, type HojaLeida } from "@/lib/conciliacion/leer-excel";
 import { cargarConciliacion, esExtracto, leerConciliacion } from "@/lib/importar/cargas/conciliacion";
+import { hojasDesde } from "@/lib/conciliacion/desde-fecha";
 import { dinero, entero } from "@/lib/af4/formato";
 import { supabase } from "@/lib/supabase/client";
 import { leerExtractoPdf, prepararSubidaExtractoPdf } from "./actions";
@@ -41,7 +42,10 @@ const rango = (fechas: string[]) => {
 export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombre: string }[] }) {
   const [paso, setPaso] = useState<Paso>({ tipo: "elegir" });
   const [archivo, setArchivo] = useState("");
-  const [hojas, setHojas] = useState<HojaLeida[]>([]);
+  const [leidas, setHojas] = useState<HojaLeida[]>([]);
+  // «Cargar desde»: recorta lo anterior (un PDF de movimientos recientes trae también el mes ya cargado).
+  const [desde, setDesde] = useState("");
+  const hojas = hojasDesde(leidas, desde);
   // La cuenta de cada hoja de extracto ("" = no importar esa hoja).
   const [cuentaDe, setCuentaDe] = useState<Record<string, string>>({});
   // Lo que dijo un extracto en PDF: banco, cuenta y si cuadra con sus saldos.
@@ -70,6 +74,7 @@ export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombr
     }
     setPaso({ tipo: "leyendo" });
     setPdf(null);
+    setDesde("");
     if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) return leerPdf(f);
     try {
       const leidas = leerConciliacion(await f.arrayBuffer(), f.name);
@@ -119,7 +124,7 @@ export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombr
         </p>
       )}
 
-      {hojas.length > 0 && (paso.tipo === "revisar" || paso.tipo === "cargando") && (
+      {leidas.length > 0 && (paso.tipo === "revisar" || paso.tipo === "cargando") && (
         <>
           {pdf && (
             <p className="flex items-start gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm">
@@ -134,6 +139,23 @@ export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombr
               </span>
             </p>
           )}
+          <label className="flex w-fit flex-col gap-1">
+            <span className={labelClass}>Cargar desde</span>
+            <span className="flex items-center gap-2">
+              <input
+                type="date"
+                value={desde}
+                onChange={(e) => setDesde(e.target.value)}
+                disabled={paso.tipo === "cargando"}
+                className={`${fieldClassSm} w-44`}
+              />
+              {desde && (
+                <button type="button" onClick={() => setDesde("")} className={`rounded text-sm text-muted-foreground underline ${anilloFoco}`}>
+                  Cargar todo
+                </button>
+              )}
+            </span>
+          </label>
           <section aria-labelledby="titulo-hojas" className="rounded-xl border border-border bg-card">
             <h2 id="titulo-hojas" className="border-b border-border bg-muted px-4 py-1.5 text-xs font-medium text-muted-foreground">
               {archivo}
@@ -202,7 +224,7 @@ export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombr
             </div>
           ) : (
             <>
-            {hojas.length > 0 && <ComparacionImportacion key={archivo} comparar={() => compararConciliacion(archivo, hojas)} />}
+            {hojas.length > 0 && <ComparacionImportacion key={`${archivo}|${desde}`} comparar={() => compararConciliacion(archivo, hojas)} />}
             <div className="flex flex-wrap items-center gap-3">
               <Button type="button" onClick={cargar} disabled={!algoParaCargar}>
                 Cargar al portal
