@@ -17,6 +17,8 @@ export interface PedidoLeidoDrop {
   despachado: string | null;
   linea: { estado: string; en: string | null }[];
   productos: { id: string; variante: string | null; nombre: string; cantidad: number }[];
+  /** El cliente de Drop que lo vendió (su tienda); null en lecturas de la extensión anterior a la 0.8.6. */
+  vendedor: { id: string; nombre: string } | null;
 }
 
 export interface LecturaVentasDrop {
@@ -73,9 +75,65 @@ export function pedidosDeLectura(crudos: unknown[]): PedidoLeidoDrop[] {
       despachado: fecha(o.despachado),
       linea,
       productos,
+      vendedor: vendedorDe(o.vendedor),
     });
   }
   return salida;
+}
+
+/** El vendedor de un pedido, revisado: id y nombre de su tienda (texto corto, sin saltos); null si no vino o vino vacío. */
+function vendedorDe(v: unknown): { id: string; nombre: string } | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const limpio = (x: unknown, max: number) => (typeof x === "string" || typeof x === "number" ? String(x).replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const id = limpio(o.id, 60);
+  const nombre = limpio(o.nombre, 120);
+  return id || nombre ? { id, nombre } : null;
+}
+
+/** Las unidades por producto, cliente y día (4 dic 2026, migración 0389): lo mismo que `ventasPorDiaDrop`, separado por el cliente que vendió. */
+export interface VentaClienteDrop extends VentaDiaDrop {
+  cliente_id: string;
+  cliente: string;
+}
+
+export function ventasPorClienteDrop(pedidos: readonly PedidoLeidoDrop[]): VentaClienteDrop[] {
+  const filas = new Map<string, VentaClienteDrop>();
+  const sumar = (producto: string, v: { id: string; nombre: string }, dia: string, campo: "salidas" | "devueltas", n: number) => {
+    const k = `${producto}|${v.id}|${v.nombre}|${dia}`;
+    const f = filas.get(k) ?? { producto_id: producto, cliente_id: v.id, cliente: v.nombre, dia, salidas: 0, devueltas: 0 };
+    f[campo] += n;
+    filas.set(k, f);
+  };
+  for (const p of pedidos) {
+    if (!p.vendedor || !p.despachado || p.estado === "cancelled" || p.estado === "rejected") continue;
+    const diaSalida = diaCostaRica(p.despachado);
+    const noEntregado = p.estado === ESTADO_NO_ENTREGADO ? [...p.linea].reverse().find((s) => s.estado === ESTADO_NO_ENTREGADO && s.en)?.en ?? null : null;
+    for (const x of p.productos) {
+      sumar(x.id, p.vendedor, diaSalida, "salidas", x.cantidad);
+      if (noEntregado) sumar(x.id, p.vendedor, diaCostaRica(noEntregado), "devueltas", x.cantidad);
+    }
+  }
+  return [...filas.values()].sort((a, b) => a.dia.localeCompare(b.dia) || a.producto_id.localeCompare(b.producto_id) || a.cliente.localeCompare(b.cliente));
+}
+
+/** Para unir el nombre del cliente de un pedido con el de un exclusivo: sin mayúsculas, tildes ni espacios de más. */
+export const claveCliente = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Ventas netas de los últimos 30 días por producto de Drop y cliente (`hoy` = día de Costa Rica), del que más vendió al que menos. */
+export function ventas30PorCliente(filas: { producto_id: string; cliente: string; dia: string; salidas: number; devueltas: number }[], hoy: string): Map<string, { cliente: string; netas30: number }[]> {
+  const desde = restarDias(hoy, 29);
+  const por = new Map<string, Map<string, { cliente: string; netas30: number }>>();
+  for (const f of filas) {
+    if (f.dia > hoy || f.dia < desde) continue;
+    const m = por.get(f.producto_id) ?? new Map();
+    const k = claveCliente(f.cliente) || "(sin nombre)";
+    const v = m.get(k) ?? { cliente: f.cliente || "(sin nombre)", netas30: 0 };
+    v.netas30 += (Number(f.salidas) || 0) - (Number(f.devueltas) || 0);
+    m.set(k, v);
+    por.set(f.producto_id, m);
+  }
+  return new Map([...por].map(([k, m]) => [k, [...m.values()].sort((a, b) => b.netas30 - a.netas30 || a.cliente.localeCompare(b.cliente, "es"))]));
 }
 
 /** Las unidades por producto de Drop y día: salidas el día del despacho, devueltas el día en que quedó «No entregado». */
@@ -127,6 +185,17 @@ export async function guardarVentasDrop(
   const ahora = new Date().toISOString();
   const aGuardar = filas.map((f) => ({ pais_id: pais.id, plataforma: "drop", producto_id: f.producto_id, dia: f.dia, salidas: f.salidas, devueltas: f.devueltas, actualizado_en: ahora }));
   for (let i = 0; i < aGuardar.length; i += 500) revisar(await supabase.from("plataforma_ventas_diarias").insert(aGuardar.slice(i, i + 500)), "Guardar las ventas de Drop");
+
+  // Por cliente (migración 0389): solo si la lectura trajo vendedores (extensión 0.8.6). Sin la tabla, se avisa y lo demás queda guardado.
+  const porCliente = ventasPorClienteDrop(pedidos);
+  if (porCliente.length) {
+    const borrado = await supabase.from("drop_ventas_clientes").delete().eq("pais_id", pais.id).gte("dia", desde);
+    if (borrado.error) log(/drop_ventas_clientes|schema cache|does not exist/i.test(borrado.error.message) ? "Falta correr la migración 0389: las ventas por cliente de Drop no se guardaron." : `Ventas por cliente: ${borrado.error.message}`);
+    else {
+      const filasCliente = porCliente.filter((f) => f.dia >= desde).map((f) => ({ pais_id: pais.id, producto_id: f.producto_id, cliente_id: f.cliente_id, cliente: f.cliente, dia: f.dia, salidas: f.salidas, devueltas: f.devueltas, actualizado_en: ahora }));
+      for (let i = 0; i < filasCliente.length; i += 500) revisar(await supabase.from("drop_ventas_clientes").insert(filasCliente.slice(i, i + 500)), "Guardar las ventas por cliente de Drop");
+    }
+  } else log("La lectura no trajo el cliente de cada pedido: actualiza la extensión «Ecomfive · Dropi» a la 0.8.6 para ver las ventas por cliente.");
 
   // Los productos de Drop que no están en Gestión de IDs Drop no se pueden pasar a un producto en el cuadro: se avisa.
   const { data: pubs } = await supabase.from("drop_publicaciones").select("drop_id, sku_maestro_id").eq("pais_id", pais.id).limit(5000);

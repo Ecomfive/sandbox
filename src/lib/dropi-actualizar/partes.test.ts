@@ -172,5 +172,7 @@ test("la competencia de Dropi (1 dic 2026): un lector por país con la sesión d
   // Solo consulta el catálogo y sube a la dirección firmada: no escribe nada en Dropi.
   assert.ok(lector.includes("/api/products/v4/index"));
   for (const x of ["/update", "/delete", "/create", "method: \"DELETE\""]) assert.ok(!lector.includes(x), x);
-  assert.equal(JSON.parse(ext("manifest.json")).version, "0.8.5");
+  // La extensión es la 0.8.5 o una más nueva (la 0.8.6, 4 dic 2026, suma el vendedor de cada pedido de Drop).
+  const [ma, mi, pa] = String(JSON.parse(ext("manifest.json")).version).split(".").map(Number);
+  assert.ok(ma > 0 || mi > 8 || (mi === 8 && pa >= 5));
 });

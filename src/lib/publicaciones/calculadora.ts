@@ -39,9 +39,19 @@ export function precioParaMargen(costo: number, fulfillment: number, margen: num
 
 const usd = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
 
+/** Lo que se le cambia al precio en la calculadora (4 dic 2026, pedido del equipo): el precio nuevo y su resultado. */
+export interface PrecioNuevo {
+  precio: number;
+  resultado: ResultadoCalculo;
+}
+
+/** «US$1.00» → «US$1»: la diferencia de precio se escribe sin «.00» cuando es entera («Con $1 menos»). */
+const sinCentavosVacios = (s: string) => s.replace(/\.00(?!\d)/, "");
+
 /**
  * El cálculo como mensaje de WhatsApp: el nombre en negrita (con su ID de Dropi si lo tiene) y una línea por dato. El coste real (lo
- * que costó la última compra) va solo si se conoce.
+ * que costó la última compra) va solo si se conoce. Con un precio nuevo distinto del actual (4 dic 2026), en lugar de precio, utilidad y
+ * margen sueltos van dos líneas para comparar: «Precio actual: … → Utilidad: … · Margen: …» y «Con $1 menos: … → …» (o «más» si sube).
  */
 export function textoWhatsapp(
   p: { nombre: string; idDropi?: string | null; costeReal?: number | null },
@@ -49,6 +59,7 @@ export function textoWhatsapp(
   r: ResultadoCalculo,
   /** Cómo escribir los montos (Costa Rica: en dólares con los colones entre paréntesis, 31 oct 2026); en dólares por omisión. El coste real (de Compras) va siempre en dólares. */
   monto: (n: number) => string = usd,
+  nuevo: PrecioNuevo | null = null,
 ): string {
   const nombre = p.nombre.trim().replace(/\*/g, "");
   const lineas = [
@@ -56,10 +67,17 @@ export function textoWhatsapp(
     ...(p.costeReal != null ? [`Coste real: ${usd(p.costeReal)}`] : []),
     `Costo de mercancía: ${monto(d.costo)}`,
     `Fulfillment: ${monto(d.fulfillment)}`,
-    `Precio de venta: ${monto(d.precio)}`,
-    `Utilidad: ${monto(r.utilidad)}`,
-    `Margen: ${Math.round(r.margen * 100)} %`,
   ];
+  const diferencia = nuevo ? centavos(nuevo.precio - d.precio) : 0;
+  if (nuevo && diferencia !== 0) {
+    const resumen = (precio: number, x: ResultadoCalculo) => `${monto(precio)} → Utilidad: ${monto(x.utilidad)} · Margen: ${Math.round(x.margen * 100)} %`;
+    lineas.push(
+      `Precio actual: ${resumen(d.precio, r)}`,
+      `Con ${sinCentavosVacios(monto(Math.abs(diferencia)))} ${diferencia < 0 ? "menos" : "más"}: ${resumen(nuevo.precio, nuevo.resultado)}`,
+    );
+  } else {
+    lineas.push(`Precio de venta: ${monto(d.precio)}`, `Utilidad: ${monto(r.utilidad)}`, `Margen: ${Math.round(r.margen * 100)} %`);
+  }
   return lineas.join("\n");
 }
 

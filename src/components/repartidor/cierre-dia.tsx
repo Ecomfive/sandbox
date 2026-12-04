@@ -10,6 +10,7 @@ import { plata, type ResumenCierre } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { ElegirClave } from "./elegir-clave";
 import { NavRepartidor, consultaDia } from "./piezas";
+import { AVISO_VISTA, useVistaPanel } from "./vista";
 
 /**
  * «Cierre del día» (pantalla 5 del prototipo aprobado): lo que hay que resolver, el efectivo a depositar por tienda (cada una con la foto de su
@@ -37,6 +38,7 @@ export function CierreDia({
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
+  const { soloVista } = useVistaPanel();
   const [depositos, setDepositos] = useState<Record<string, File | null>>({});
   const [enviando, setEnviando] = useState(false);
   const [cambiarClave, setCambiarClave] = useState(false);
@@ -47,6 +49,7 @@ export function CierreDia({
   if (cambiarClave) return <ElegirClave temporal={false} nombre={nombre} alCancelar={() => setCambiarClave(false)} />;
 
   async function enviar() {
+    if (soloVista) return mostrarToast(AVISO_VISTA);
     setEnviando(true);
     try {
       const d = new FormData();
@@ -193,7 +196,7 @@ export function CierreDia({
           <span className="text-xs text-[#636363]">Los pospuestos no se pagan. Un fallido sin evidencia tampoco.</span>
         </section>
 
-        <p className="m-0 text-center text-xs text-[#636363]">
+        <p className={`m-0 text-center text-xs text-[#636363] ${soloVista ? "hidden" : ""}`}>
           <button type="button" onClick={() => setCambiarClave(true)} className="text-xs font-medium text-primario underline-offset-2 hover:underline">
             Cambiar clave
           </button>
