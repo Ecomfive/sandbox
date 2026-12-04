@@ -3,6 +3,7 @@
 import { getUsuarioActual } from "@/lib/auth";
 import { esAvisoDePantalla, HORAS_AVISOS_SIN_LEER, TIPOS_CON_AVISO_EN_PANTALLA, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
 import { hrefDeAviso } from "@/lib/compras/llegadas-avisos";
+import { RECIBEN_AVISOS_SEGURIDAD } from "@/lib/seguridad/avisos-seguridad-reglas";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -15,12 +16,16 @@ export async function avisosParaPantalla(desde: string | null): Promise<{ avisos
     const usuario = await getUsuarioActual();
     if (!usuario) return { avisos: [], hasta };
     const limite = desde && !Number.isNaN(Date.parse(desde)) ? desde : new Date(Date.now() - HORAS_AVISOS_SIN_LEER * 3_600_000).toISOString();
-    const { data } = await createServiceClient()
+    const supabase = createServiceClient();
+    const recibeSeguridad = RECIBEN_AVISOS_SEGURIDAD.has(usuario.id);
+    // A quien ya no recibe los de seguridad, los que le quedaron sin leer se dan por leídos: no le salen ni le suman en el menú (en «Ver así» no se toca nada).
+    if (!recibeSeguridad && !desde && !usuario.vistaPrevia) await supabase.from("notificaciones_usuario").update({ leida_en: hasta }).eq("usuario_id", usuario.id).eq("tipo", "seguridad").is("leida_en", null);
+    const { data } = await supabase
       .from("notificaciones_usuario")
       .select("id, tipo, titulo, texto, href, creado_en")
       .eq("usuario_id", usuario.id)
       .is("leida_en", null)
-      .in("tipo", [...TIPOS_CON_AVISO_EN_PANTALLA])
+      .in("tipo", TIPOS_CON_AVISO_EN_PANTALLA.filter((t) => t !== "seguridad" || recibeSeguridad))
       .gt("creado_en", limite)
       .order("creado_en", { ascending: true })
       .limit(10);

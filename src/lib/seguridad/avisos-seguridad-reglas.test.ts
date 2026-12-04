@@ -10,6 +10,7 @@ import {
   avisoRolConUsuarios,
   claveAviso,
   puedeModificarUsuarios,
+  RECIBEN_AVISOS_SEGURIDAD,
   textoSeguro,
 } from "./avisos-seguridad-reglas";
 import { LIMITES } from "./limite-reglas";
@@ -74,4 +75,9 @@ test("avisos de la verificación en dos pasos: activada y quitada", () => {
   assert.ok(avisoDosPasosQuitada({ nombre: null, email: "c@d.com", por: null }).texto.startsWith("Alguien le quitó"));
   assert.notEqual(claveAviso("dos_pasos_activada", "p1"), claveAviso("dos_pasos_quitada", "p1"));
   for (const a of [act, q]) assert.ok(a.titulo.length <= 200 && a.texto.length <= 500);
+});
+
+test("los avisos de seguridad le llegan solo a Jhokser y a Hernán", () => {
+  assert.equal(RECIBEN_AVISOS_SEGURIDAD.size, 2);
+  assert.ok(!RECIBEN_AVISOS_SEGURIDAD.has("a3e6cde5-006a-42a6-91df-db2ac88dffbb"));
 });

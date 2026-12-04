@@ -1,6 +1,6 @@
 // Avisos de seguridad al momento (seguridad · 19 nov 2026): cuando un correo o una IP llega al tope del login, cuando se crea una cuenta
 // y cuando a alguien le queda la edición de Usuarios y roles. Le llega un aviso «Para ti» (tipo «seguridad», sale también como tarjeta en
-// pantalla) a cada persona activa que puede MODIFICAR Usuarios y roles, y queda en la bitácora (`alerta_seguridad`). Uno por asunto por
+// pantalla) solo a quienes están en `RECIBEN_AVISOS_SEGURIDAD` (y pueden modificar Usuarios y roles), y queda en la bitácora (`alerta_seguridad`). Uno por asunto por
 // hora. Solo servidor: NO es un archivo "use server". Nada de esto lanza: un aviso que falla no frena lo que lo disparó.
 
 import "server-only";
@@ -17,6 +17,7 @@ import {
   avisoRolConUsuarios,
   claveAviso,
   puedeModificarUsuarios,
+  RECIBEN_AVISOS_SEGURIDAD,
   type MotivoAviso,
   type TextoAviso,
 } from "./avisos-seguridad-reglas";
@@ -62,7 +63,7 @@ export async function avisarSeguridad(aviso: AvisoSeguridad): Promise<void> {
     }
     const supabase = createServiceClient();
     const [personas, autor] = await Promise.all([personasConModulos(supabase, ["usuarios"]), autorActual()]);
-    const destinos = personas.filter((p) => !p.soloLectura).map((p) => p.id);
+    const destinos = personas.filter((p) => !p.soloLectura && RECIBEN_AVISOS_SEGURIDAD.has(p.id)).map((p) => p.id);
     if (destinos.length) {
       const filas = (tipo: string) =>
         destinos.map((usuario_id) => ({
@@ -79,7 +80,7 @@ export async function avisarSeguridad(aviso: AvisoSeguridad): Promise<void> {
       if (error?.code === "23514") ({ error } = await supabase.from("notificaciones_usuario").insert(filas("mencion")));
       if (error) console.error("[avisos-seguridad] no se pudo avisar", aviso.motivo, error);
     } else {
-      console.warn("[avisos-seguridad] nadie puede modificar Usuarios y roles: el aviso queda solo en la bitácora", aviso.motivo);
+      console.warn("[avisos-seguridad] nadie de los que reciben estos avisos está disponible: queda solo en la bitácora", aviso.motivo);
     }
     await registrarAuditoria({ accion: "alerta_seguridad", entidad: "seguridad", entidadId: aviso.entidadId, detalle: `${aviso.titulo}. ${aviso.texto}`.slice(0, 1000) });
   } catch (e) {
