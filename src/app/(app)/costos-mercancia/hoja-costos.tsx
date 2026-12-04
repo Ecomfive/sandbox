@@ -23,7 +23,7 @@ import { fechaCorta } from "@/lib/af4/fecha";
 import { dinero, entero, SIN_DATO } from "@/lib/af4/formato";
 import { usd4 } from "./formato";
 import { numeroProducto } from "@/lib/wms/codigos-producto";
-import { COSTOS_ASOCIADOS, ETIQUETA_FINANCIAMIENTO, TIENDAS_PRECIO, VARIACION_AVISO, calcularFila, codigoComparable, margenSobrePrecio, pendienteDesglosar, pesoDeFila, repartirPorPeso, sinFinanciamiento, type CampoAsociado, type ResumenProducto, type TiendaPrecio } from "@/lib/finanzas/hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, ETIQUETA_FINANCIAMIENTO, TIENDAS_PRECIO, VARIACION_AVISO, calcularFila, codigoComparable, esCampoAsociado, margenSobrePrecio, pendienteDesglosar, pesoDeFila, repartirPorPeso, sinFinanciamiento, type CampoAsociado, type CampoComision, type ResumenProducto, type TiendaPrecio } from "@/lib/finanzas/hoja-costos";
 import { KpiFiltro } from "@/components/ui/kpi-filtro";
 import { KpiGrid } from "@/components/ui/kpi-card";
 import { HistorialGenerico } from "@/components/ui/historial-generico";
@@ -37,6 +37,7 @@ const usd = (v: number) => dinero(v, "USD");
 const usdU = usd4;
 
 type Edicion = Partial<Record<CampoAsociado, number>> & {
+  comisiones?: Partial<Record<CampoComision, number>>;
   costoTotal?: number;
   nota?: string | null;
   costoFinalManual?: number | null;
@@ -398,6 +399,15 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
         }}
       >
         <p className="text-sm">{fila.producto}</p>
+        {COMISIONES_INFORMATIVAS.some((c) => (fila.comisiones?.[c.id] ?? 0) > 0) && (
+          <p className="text-xs text-muted-foreground">
+            Comisiones del pago al proveedor (informativo, no suman al costo):{" "}
+            {COMISIONES_INFORMATIVAS.filter((c) => (fila.comisiones?.[c.id] ?? 0) > 0)
+              .map((c) => `${c.corta} ${usd(fila.comisiones?.[c.id] ?? 0)}`)
+              .join(" · ")}
+            . Se cambian en «Costos de la compra».
+          </p>
+        )}
         {pendienteDesglosar(fila) && (
           <p className="flex items-start gap-2 rounded-md border border-border px-3 py-2 text-xs">
             <span aria-hidden="true" className="mt-1 h-2 w-2 shrink-0 rounded-full bg-warning" />
@@ -489,15 +499,18 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
 /** Los costos asociados de toda una compra: se escriben una vez y se reparten entre sus productos por su costo de compra. */
 function VentanaCompra({ filas, soloLectura, alCerrar, alGuardar }: { filas: FilaHojaVista[]; soloLectura: boolean; alCerrar: () => void; alGuardar: (id: string, e: Edicion) => void }) {
   const codigo = filas[0]?.codigoCompra ?? "";
-  const sumaDe = (c: CampoAsociado) => Math.round(filas.reduce((a, f) => a + (f.asociados[c] ?? 0), 0) * 100) / 100;
-  const [textos, setTextos] = useState<Record<string, string>>(() => Object.fromEntries(COSTOS_ASOCIADOS.map((c) => [c.id, sumaDe(c.id) > 0 ? String(sumaDe(c.id)) : ""])));
+  const sumaDe = (c: CampoAsociado | CampoComision) =>
+    Math.round(filas.reduce((a, f) => a + ((esCampoAsociado(c) ? f.asociados[c] : f.comisiones?.[c]) ?? 0), 0) * 100) / 100;
+  const [textos, setTextos] = useState<Record<string, string>>(() =>
+    Object.fromEntries([...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].map((c) => [c.id, sumaDe(c.id) > 0 ? String(sumaDe(c.id)) : ""])),
+  );
   const [error, setError] = useState<string | null>(null);
   const [pendiente, start] = useTransition();
   const [movs, setMovs] = useState<MovimientoLibro[] | null | undefined>(undefined);
   const { mostrarToast } = useToast();
   const verLibro = usePuedeAbrir("libro-movimientos") && !soloLectura;
   const pesos = filas.map(pesoDeFila);
-  const total = (c: CampoAsociado) => {
+  const total = (c: CampoAsociado | CampoComision) => {
     const n = Number(String(textos[c] ?? "").replace(/,/g, ""));
     return Number.isFinite(n) && n > 0 ? n : 0;
   };
@@ -505,7 +518,7 @@ function VentanaCompra({ filas, soloLectura, alCerrar, alGuardar }: { filas: Fil
     setMovs(null);
     void buscarMovimientosCompra(codigo).then((r) => setMovs("error" in r ? [] : r.movimientos));
   };
-  const usar = (campo: CampoAsociado, monto: number) => setTextos((p) => ({ ...p, [campo]: String(Math.round((total(campo) + monto) * 100) / 100) }));
+  const usar = (campo: CampoAsociado | CampoComision, monto: number) => setTextos((p) => ({ ...p, [campo]: String(Math.round((total(campo) + monto) * 100) / 100) }));
 
   return (
     <Ventana abierto alCerrar={alCerrar} titulo={`Costos de la compra ${codigo}`} ancho="lg">
@@ -517,14 +530,14 @@ function VentanaCompra({ filas, soloLectura, alCerrar, alGuardar }: { filas: Fil
           start(async () => {
             const r = await guardarAsociadosCompra(filas.map((f) => f.id), textos);
             if ("error" in r) return setError(r.error);
-            for (const f of r.filas) alGuardar(f.id, { ...f.asociados, costoTotal: f.costoTotal });
+            for (const f of r.filas) alGuardar(f.id, { ...f.asociados, comisiones: f.comisiones, costoTotal: f.costoTotal });
             mostrarToast("Costos de la compra repartidos", "success");
             alCerrar();
           });
         }}
       >
         <p className="text-sm text-muted-foreground">
-          Escribe el total de cada costo para toda la compra (USD). Se reparte entre {filas.length === 1 ? "su producto" : `sus ${filas.length} productos`} por su costo de compra. Las comisiones del banco y de cambio por pagar al proveedor no van aquí: son gasto financiero.
+          Escribe el total de cada costo para toda la compra (USD). Se reparte entre {filas.length === 1 ? "su producto" : `sus ${filas.length} productos`} por su costo de compra. Las comisiones del pago al proveedor se anotan aparte, abajo: no suman al costo.
         </p>
         <fieldset disabled={soloLectura} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {COSTOS_ASOCIADOS.map((c) => (
@@ -532,6 +545,17 @@ function VentanaCompra({ filas, soloLectura, alCerrar, alGuardar }: { filas: Fil
               <input id={`compra-${c.id}`} inputMode="decimal" className={fieldClass} placeholder="0.00" value={textos[c.id] ?? ""} onChange={(e) => setTextos((p) => ({ ...p, [c.id]: e.target.value }))} />
             </Campo>
           ))}
+        </fieldset>
+        <fieldset disabled={soloLectura} className="rounded-md border border-border p-3">
+          <legend className="px-1 text-sm font-semibold">Comisiones del pago al proveedor · informativo</legend>
+          <p className="mb-3 text-xs text-muted-foreground">No suman al costo del producto: en el Libro van como gasto financiero («Comisiones bancarias»).</p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {COMISIONES_INFORMATIVAS.map((c) => (
+              <Campo key={c.id} etiqueta={c.etiqueta} id={`compra-${c.id}`}>
+                <input id={`compra-${c.id}`} inputMode="decimal" className={fieldClass} placeholder="0.00" value={textos[c.id] ?? ""} onChange={(e) => setTextos((p) => ({ ...p, [c.id]: e.target.value }))} />
+              </Campo>
+            ))}
+          </div>
         </fieldset>
         {filas.length > 1 && (
           <div className="overflow-x-auto rounded-md border border-border">
@@ -592,14 +616,23 @@ function VentanaCompra({ filas, soloLectura, alCerrar, alGuardar }: { filas: Fil
                         aria-label={`Sumar ${usd(m.monto)} a un costo de la compra`}
                         className={`${fieldClass} w-auto py-1 text-xs`}
                         value=""
-                        onChange={(e) => e.target.value && usar(e.target.value as CampoAsociado, m.monto)}
+                        onChange={(e) => e.target.value && usar(e.target.value as CampoAsociado | CampoComision, m.monto)}
                       >
                         <option value="">Sumar a…</option>
-                        {COSTOS_ASOCIADOS.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.etiqueta}
-                          </option>
-                        ))}
+                        <optgroup label="Costo de la compra">
+                          {COSTOS_ASOCIADOS.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.etiqueta}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Comisiones (informativo)">
+                          {COMISIONES_INFORMATIVAS.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.etiqueta}
+                            </option>
+                          ))}
+                        </optgroup>
                       </select>
                     )}
                   </span>
@@ -822,6 +855,7 @@ export function HojaCostos({
         const base = {
           ...f,
           asociados,
+          comisiones: e.comisiones ? { ...f.comisiones, ...e.comisiones } : f.comisiones,
           nota: e.nota !== undefined ? e.nota : f.nota,
           costoFinalManual: e.costoFinalManual !== undefined ? e.costoFinalManual : f.costoFinalManual,
           costoFinalExcel: e.costoFinalExcel !== undefined ? e.costoFinalExcel : f.costoFinalExcel,
