@@ -15,6 +15,8 @@ import type { NombreFilas } from "@/lib/tabla/pie";
 import { DEF_CAMPANAS, NOMBRE_VEREDICTO, veredictoDe } from "./def-campanas";
 import { BarraApilada, coloresDeAngulos } from "./graficas";
 import { FichaCampana } from "./ficha-campana";
+import { conSigno } from "./ganancia-campana";
+import { Badge } from "@/components/ui/badge";
 import { CeldasColumnas, EncabezadoColumnas, estiloRejilla, SelectorColumnasMeta, useColumnasMeta } from "./columnas-meta";
 import { BarraOrden, useOrdenMeta } from "./orden-meta";
 import { GuiaEnLinea } from "./aviso-tope";
@@ -48,6 +50,14 @@ function FilaCampana({ c, alAbrir, colores, columnas }: { c: CampanaVista; alAbr
             {c.activa && faltanEtiquetas(c).length > 0 ? ` · falta ${faltanEtiquetas(c).join(" y ")}` : ""}
           </span>
         </span>
+        {c.ganancia && "limite" in c.ganancia && (
+          <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+            {c.ganancia.incumple.length > 0 && <Badge tone="destructive">No cumple reglas</Badge>}
+            <span className="tabular-nums">
+              Ganancia est. <b className={c.ganancia.cuenta.ganancia < 0 ? "text-destructive" : "text-foreground"}>{conSigno(c.ganancia.cuenta.ganancia)}</b> · utilidad bruta {conSigno(c.ganancia.limite.paraAnuncios)} por venta · entrega {Math.round(c.ganancia.limite.entrega * 100)} %
+            </span>
+          </span>
+        )}
         {c.guiaTope && <GuiaEnLinea guia={c.guiaTope} className="mt-0.5" />}
         {c.angulos.length > 0 && (
           <span className="mt-0.5 flex min-w-0 flex-col gap-0.5">

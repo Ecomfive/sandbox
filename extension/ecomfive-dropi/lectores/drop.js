@@ -1,8 +1,8 @@
 // Drop al sistema (pedido de Hernán, 7 nov 2026: «el botón de actualizar así como en Panamá» para Costa Rica). En app.soydrop.com, con la cuenta de
 // PROVEEDOR de Costa Rica, lee «Mis productos» (precio, estado, inventario: Gestión de IDs Drop e Inventario) y todos los pedidos (lo que salió de la
 // bodega de Drop por producto y día: Inventario › Cuadro), y lo sube a las direcciones firmadas que da el sistema. Solo lee: no cambia nada en Drop.
-// La sesión de Drop (una cookie) no sale de la página. De los pedidos solo se sube lo del producto: número, estado, fechas, producto y cantidad; nada del
-// cliente (nombre, teléfono, dirección).
+// La sesión de Drop (una cookie) no sale de la página. De los pedidos solo se sube lo del producto: número, estado, fechas, producto y cantidad, y el
+// vendedor (el cliente de Drop que lo vendió: su id y el nombre de su tienda, 4 dic 2026, 0.8.6); nada del comprador (nombre, teléfono, dirección).
 // Lo corre la extensión «Ecomfive · Dropi» (lector `drop_cr`) o, a mano, la consola:
 //   leerDropProveedor({ drop: "<dirección firmada>", dropventas: "<dirección firmada>" }); "iniciado"
 //   JSON.stringify(window.__leerDrop)
@@ -229,6 +229,8 @@ async function leerDropProveedor(subida) {
             despachado: info.dispatchedAt || linea.find((s) => s.estado === "fulfilled")?.en || null,
             linea,
             productos: (o.productSnapshots || []).map((p) => ({ id: String(p.productId || ""), variante: p.productVariantId ? String(p.productVariantId) : null, nombre: String(p.productName || ""), cantidad: Number(p.quantity) || 0 })),
+            // El cliente de Drop que vendió el pedido (su tienda), para saber qué cliente vende cada producto. Sin su apellido ni datos del comprador.
+            vendedor: o.seller ? { id: String(o.seller.sellerId || o.seller.id || "").slice(0, 60), nombre: String(o.seller.name || "").slice(0, 120) } : null,
           });
           nuevos++;
         }

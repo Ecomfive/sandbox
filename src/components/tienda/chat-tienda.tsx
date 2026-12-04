@@ -29,6 +29,12 @@ import {
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
+import {
+  ACEPTAR_ADJUNTOS_CHAT,
+  EnviarAdjuntoChat,
+} from "./enviar-adjunto-chat";
+import { GrabarVozChat } from "./grabar-voz-chat";
+import { SelectorEmojisChat } from "./selector-emojis-chat";
 
 // El chat de WhatsApp de un cliente en el número de su tienda, por iComfly (13 nov 2026; prototipo «Chat de tiendas con iComfly» aprobado). Se usa en la ficha
 // del pedido (sin apartado propio). Se vuelve a leer cada 8 segundos mientras está a la vista (iComfly no avisa de los mensajes nuevos).
@@ -256,10 +262,15 @@ export function ChatTienda({
   const [texto, setTexto] = useState("");
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
+  const [adjunto, setAdjunto] = useState<File | null>(null);
+  const [arrastrando, setArrastrando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
+  const inputArchivo = useRef<HTMLInputElement>(null);
+  const cajaTexto = useRef<HTMLTextAreaElement>(null);
+  const capasArrastre = useRef(0);
   const ultimo = useRef<number | null>(null);
   const clave = JSON.stringify(destino);
 
@@ -360,8 +371,81 @@ export function ChatTienda({
     void leer();
   }
 
+  const traeArchivos = (e: React.DragEvent) =>
+    e.dataTransfer.types.includes("Files");
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="relative flex h-full min-h-0 flex-col"
+      onDragEnter={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        e.preventDefault();
+        capasArrastre.current += 1;
+        setArrastrando(true);
+      }}
+      onDragOver={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect =
+          ventana === "cerrada" || nota || ocupado ? "none" : "copy";
+      }}
+      onDragLeave={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        capasArrastre.current = Math.max(0, capasArrastre.current - 1);
+        if (capasArrastre.current === 0) setArrastrando(false);
+      }}
+      onDrop={(e) => {
+        if (!escribir || !traeArchivos(e)) return;
+        e.preventDefault();
+        capasArrastre.current = 0;
+        setArrastrando(false);
+        const archivo = e.dataTransfer.files[0];
+        if (!archivo) return;
+        if (ventana === "cerrada") {
+          mostrarToast(
+            "Fuera de las 24 h: solo puedes mandar una plantilla.",
+            "destructive",
+          );
+          return;
+        }
+        if (nota) {
+          mostrarToast(
+            "Desactiva «Nota interna» para enviar un archivo al cliente.",
+            "destructive",
+          );
+          return;
+        }
+        if (!ocupado) setAdjunto(archivo);
+      }}
+    >
+      {arrastrando && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primario bg-card/95 p-4 text-center shadow-sm"
+        >
+          <svg
+            width="36"
+            height="36"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-primario"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <span className="text-sm font-semibold text-foreground">
+            Suelta aquí para enviar al cliente
+          </span>
+          <span className="text-xs text-muted-foreground">
+            Imagen, captura, audio, video o documento
+          </span>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5 border-b border-border px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 text-sm font-semibold">
@@ -446,57 +530,158 @@ export function ChatTienda({
             }}
           />
         )}
+        {adjunto && escribir && (
+          <EnviarAdjuntoChat
+            destino={destino}
+            nombreCliente={nombreCliente}
+            archivo={adjunto}
+            alCerrar={() => setAdjunto(null)}
+            alNecesitarPlantilla={() => {
+              setAdjunto(null);
+              setPlantillas(true);
+            }}
+            alEnviado={() => {
+              setAdjunto(null);
+              mostrarToast("Archivo enviado por WhatsApp.");
+              void leer();
+            }}
+          />
+        )}
         {escribir ? (
-          <div className="flex items-end gap-1.5">
-            <button
-              type="button"
-              title="Plantillas"
-              aria-label="Plantillas"
-              onClick={() => setPlantillas((v) => !v)}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-muted ${anilloFoco}`}
-            >
-              📋
-            </button>
-            <button
-              type="button"
-              title="Nota interna (el cliente no la ve)"
-              aria-label="Nota interna"
-              aria-pressed={nota}
-              onClick={() => setNota((v) => !v)}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${nota ? "bg-warning-soft" : "hover:bg-muted"} ${anilloFoco}`}
-            >
-              📝
-            </button>
-            <textarea
-              rows={1}
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void enviar();
-                }
+          <div className="flex flex-col gap-1.5">
+            <input
+              ref={inputArchivo}
+              type="file"
+              accept={ACEPTAR_ADJUNTOS_CHAT}
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) setAdjunto(f);
               }}
-              disabled={ventana === "cerrada" && !nota}
-              placeholder={
-                nota
-                  ? "Nota para el equipo…"
-                  : ventana === "cerrada"
-                    ? "Fuera de las 24 h: elige una plantilla 📋"
-                    : "Escribe un mensaje…"
-              }
-              aria-label={nota ? "Nota interna" : "Mensaje"}
-              className={`max-h-32 min-h-9 flex-1 resize-none rounded-2xl border border-border-control bg-card px-3 py-2 text-sm disabled:opacity-60 ${anilloFoco}`}
             />
-            <button
-              type="button"
-              aria-label={nota ? "Guardar nota" : "Enviar"}
-              disabled={ocupado || !texto.trim()}
-              onClick={() => void enviar()}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full bg-success text-white disabled:opacity-50 ${anilloFoco}`}
-            >
-              ➤
-            </button>
+            <div className="flex items-end gap-1.5">
+              <textarea
+                ref={cajaTexto}
+                rows={2}
+                value={texto}
+                onChange={(e) => setTexto(e.target.value)}
+                onPaste={(e) => {
+                  const pegado = e.clipboardData.files[0];
+                  if (
+                    pegado &&
+                    !nota &&
+                    ventana !== "cerrada" &&
+                    !ocupado &&
+                    pegado.type.startsWith("image/")
+                  ) {
+                    e.preventDefault();
+                    setAdjunto(pegado);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void enviar();
+                  }
+                }}
+                disabled={ventana === "cerrada" && !nota}
+                placeholder={
+                  nota
+                    ? "Nota para el equipo…"
+                    : ventana === "cerrada"
+                      ? "Fuera de las 24 h: elige una plantilla 📋"
+                      : "Escribe un mensaje…"
+                }
+                aria-label={nota ? "Nota interna" : "Mensaje"}
+                className={`max-h-36 min-h-11 min-w-0 flex-1 resize-y rounded-2xl border border-border-control bg-card px-3 py-2 text-sm disabled:opacity-60 ${anilloFoco}`}
+              />
+              <button
+                type="button"
+                aria-label={nota ? "Guardar nota" : "Enviar"}
+                disabled={ocupado || !texto.trim()}
+                onClick={() => void enviar()}
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-success text-white disabled:opacity-50 ${anilloFoco}`}
+              >
+                ➤
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                title="Plantillas"
+                aria-label="Plantillas"
+                onClick={() => setPlantillas((v) => !v)}
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-muted ${anilloFoco}`}
+              >
+                📋
+              </button>
+              <button
+                type="button"
+                title="Nota interna (el cliente no la ve)"
+                aria-label="Nota interna"
+                aria-pressed={nota}
+                onClick={() => setNota((v) => !v)}
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${nota ? "bg-warning-soft" : "hover:bg-muted"} ${anilloFoco}`}
+              >
+                📝
+              </button>
+              <button
+                type="button"
+                disabled={ocupado || nota || ventana === "cerrada"}
+                title={
+                  ventana === "cerrada"
+                    ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                    : nota
+                      ? "Las notas internas son solo de texto"
+                      : "Adjuntar imagen, video o documento"
+                }
+                aria-label="Adjuntar imagen, video o documento"
+                onClick={() => inputArchivo.current?.click()}
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 ${anilloFoco}`}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+              </button>
+              <GrabarVozChat
+                deshabilitado={ocupado || nota || ventana === "cerrada"}
+                motivoDeshabilitado={
+                  ventana === "cerrada"
+                    ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                    : nota
+                      ? "Las notas internas son solo de texto"
+                      : "Grabar nota de voz"
+                }
+                alGrabado={(f) => setAdjunto(f)}
+              />
+              <SelectorEmojisChat
+                deshabilitado={ocupado || (ventana === "cerrada" && !nota)}
+                alEmoji={(emoji) => {
+                  const el = cajaTexto.current;
+                  const inicio = el?.selectionStart ?? texto.length;
+                  const fin = el?.selectionEnd ?? texto.length;
+                  const nuevo = `${texto.slice(0, inicio)}${emoji}${texto.slice(fin)}`;
+                  setTexto(nuevo);
+                  requestAnimationFrame(() => {
+                    if (!el) return;
+                    const pos = inicio + emoji.length;
+                    el.focus();
+                    el.setSelectionRange(pos, pos);
+                  });
+                }}
+              />
+            </div>
           </div>
         ) : (
           <p className="m-0 text-[11px] text-muted-foreground">

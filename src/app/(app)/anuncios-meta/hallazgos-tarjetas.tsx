@@ -4,6 +4,8 @@ import { useState } from "react";
 import { NOMBRE_CATEGORIA, seccionDeHallazgo, type Hallazgo, type SeccionHallazgo, type TonoHallazgo } from "@/lib/meta-ads/historico";
 import { dolares } from "@/lib/meta-ads/metricas";
 import { claveDeDecision } from "@/lib/meta-ads/sugerencias";
+import { productoDeHallazgo, textoDeIncumplidas } from "@/lib/meta-ads/rentabilidad";
+import { useReglasDe } from "./reglas-producto";
 import { GuiaEnLinea } from "./aviso-tope";
 import { BotonesDecidir, Omitidas, useDecisiones } from "./decidir";
 import { InsigniaCerteza } from "./graficas";
@@ -37,6 +39,7 @@ function IconoTono({ tono }: { tono: TonoHallazgo }) {
  */
 export function TarjetaHallazgo({ h, conSeccion = false }: { h: Hallazgo; conSeccion?: boolean }) {
   const t = TONO[h.tono];
+  const falta = useReglasDe(productoDeHallazgo(h.id));
   const hayMas = Boolean(h.detalle || h.motivo || h.accion || h.quienes);
   return (
     <li className="rounded-lg border border-border bg-card">
@@ -48,6 +51,7 @@ export function TarjetaHallazgo({ h, conSeccion = false }: { h: Hallazgo; conSec
             {h.quienes?.deQue && <span className="mt-1 block text-xs">{h.quienes.deQue}</span>}
             <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <InsigniaCerteza certeza={h.certeza} />
+              {falta.length > 0 && <span className="rounded-full bg-destructive-soft px-2 py-0.5 font-medium text-destructive">No cumple reglas</span>}
               <span className={`rounded-full px-2 py-0.5 font-medium ${t.fondo} ${t.texto}`}>{t.etiqueta}</span>
               <span>{NOMBRE_CATEGORIA[h.categoria]}</span>
               {conSeccion && <span>· {NOMBRE_SECCION[seccionDeHallazgo(h)]}</span>}
@@ -63,6 +67,7 @@ export function TarjetaHallazgo({ h, conSeccion = false }: { h: Hallazgo; conSec
         </summary>
         <div className="flex flex-col gap-2 border-t border-border px-3 py-3 text-sm sm:pl-14">
           <p className="m-0 text-muted-foreground">{h.detalle}</p>
+          {falta.length > 0 && <p className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs leading-relaxed text-destructive">{textoDeIncumplidas(falta)} No lo escales.</p>}
           {h.motivo && (
             <p className="m-0 flex gap-2 rounded-md bg-muted px-2.5 py-1.5 text-xs">
               <span className="shrink-0 font-semibold">Por qué</span>

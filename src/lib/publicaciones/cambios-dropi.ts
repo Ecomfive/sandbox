@@ -153,9 +153,17 @@ export async function encolarCambio(
       fila.fotos = null;
     }
   }
-  if (p?.id) await supabase.from("dropi_cambios_pendientes").update({ estado: "reemplazado" }).eq("id", p.id as string);
+  // Primero el cambio nuevo y después se reemplaza el que esperaba (4 dic 2026): al revés, si el nuevo no se podía guardar, el que esperaba (un nombre o
+  // un precio por aplicar) quedaba «reemplazado» y se perdía.
   const { data, error } = await supabase.from("dropi_cambios_pendientes").insert(fila).select("id").single();
-  if (error || !data) return { error: /does not exist|schema cache/i.test(error?.message ?? "") ? "Falta correr en Supabase la migración 0137." : "No se pudo dejar el cambio para Dropi." };
+  if (error || !data) {
+    const msg = error?.message ?? "";
+    if (/does not exist|schema cache/i.test(msg)) return { error: "Falta correr en Supabase la migración 0137." };
+    // Un cambio solo de fotos (galería) sin la migración 0388: la regla de la cola no lo aceptaba.
+    if (/algo_check/i.test(msg) && fila.datos) return { error: "Falta correr en Supabase la migración 0388 para mandar las fotos a Dropi." };
+    return { error: "No se pudo dejar el cambio para Dropi." };
+  }
+  if (p?.id) await supabase.from("dropi_cambios_pendientes").update({ estado: "reemplazado" }).eq("id", p.id as string);
   // Un precio nuevo mientras la republicación espera (todavía no se creó el producto nuevo en Dropi) también es el del producto nuevo: la república sale con el precio más bajo
   // sin importar si se bajó antes o después de pedirla (7 nov 2026, pedido de Hernán). Si ya se creó, este cambio va al viejo, que se archiva.
   if (hayPrecios && cambio.precio !== undefined && cambio.precio !== null) {

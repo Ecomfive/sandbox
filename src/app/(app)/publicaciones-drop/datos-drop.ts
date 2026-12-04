@@ -4,7 +4,7 @@ import type { UsuarioActual } from "@/lib/auth";
 import { cargarEnCamino } from "@/lib/publicaciones/en-camino-datos";
 import { tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { leerExclusivosDrop, margenDrop } from "@/lib/publicaciones-drop/lectura";
-import { diaCostaRica, ventas30PorPublicacion, ventasEnCaidaDrop, verificarDropshipperDrop, type VentaDiaDrop } from "@/lib/publicaciones-drop/ventas";
+import { claveCliente, diaCostaRica, ventas30PorCliente, ventas30PorPublicacion, ventasEnCaidaDrop, verificarDropshipperDrop, type VentaDiaDrop } from "@/lib/publicaciones-drop/ventas";
 import { cargarReglas } from "@/lib/publicaciones/reglas-datos";
 import { cargarCompetenciaDrop, masBaratoDrop } from "@/lib/publicaciones-drop/competencia";
 import { monedaPublicaciones, type MonedaPublicaciones } from "@/lib/publicaciones/moneda";
@@ -193,6 +193,18 @@ export async function cargarDatosDrop(supabase: SupabaseClient, pais: { id: stri
   ]);
   // Sin ninguna venta leída no se sabe nada (las tarjetas siguen en «—»); con la lectura, una publicación sin filas vendió 0.
   const ventas = filasVentas && filasVentas.length ? ventas30PorPublicacion(filasVentas, hoy) : null;
+  // Las ventas por cliente de los últimos 30 días (4 dic 2026, migración 0389); sin la tabla o sin lectura con vendedores, null.
+  const desdeClientes = new Date(Date.parse(`${hoy}T12:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+  const filasClientes = await traerTodasLasFilas<{ producto_id: string; cliente: string; dia: string; salidas: number; devueltas: number }>((d, h) =>
+    supabase
+      .from("drop_ventas_clientes")
+      .select("producto_id, cliente, dia, salidas, devueltas")
+      .eq("pais_id", pais.id)
+      .gte("dia", desdeClientes)
+      .order("id")
+      .range(d, h) as unknown as PromiseLike<{ data: { producto_id: string; cliente: string; dia: string; salidas: number; devueltas: number }[] | null; error: unknown }>,
+  ).catch(() => null);
+  const porCliente = filasClientes && filasClientes.length ? ventas30PorCliente(filasClientes, hoy) : null;
 
   const publicaciones = filas.map((f): FilaPublicacionDrop => {
     const producto = aProducto(uno(f.producto));
@@ -241,8 +253,13 @@ export async function cargarDatosDrop(supabase: SupabaseClient, pais: { id: stri
       etapaCotizacion: producto ? (etapasCotizando.get(producto.id) ?? null) : null,
       ...(() => {
         const v = ventas ? (ventas.get(f.drop_id) ?? { netas30: 0, netasAntes: 0 }) : null;
-        const clientesExclusivos = [...new Set((leerExclusivosDrop(f.exclusivos) ?? []).filter((x) => x.activo && x.cantidad > 0).map((x) => x.cliente).filter(Boolean))];
+        const exclusivos = leerExclusivosDrop(f.exclusivos) ?? [];
+        const clientesExclusivos = [...new Set(exclusivos.filter((x) => x.activo && x.cantidad > 0).map((x) => x.cliente).filter(Boolean))];
+        // Cada exclusivo con lo que vendió ese cliente en 30 días (por el nombre de su tienda); `null` sin lectura de ventas por cliente.
+        const deEsta = porCliente ? (porCliente.get(f.drop_id) ?? []) : null;
         return {
+          exclusivos: exclusivos.map((x) => ({ ...x, ventas30: deEsta ? (deEsta.find((c) => claveCliente(c.cliente) === claveCliente(x.cliente))?.netas30 ?? 0) : null })),
+          ventasPorCliente: deEsta,
           ventas30: v?.netas30 ?? null,
           ventasAntes30: v?.netasAntes ?? null,
           clientesExclusivos,

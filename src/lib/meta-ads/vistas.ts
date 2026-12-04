@@ -1,10 +1,26 @@
 // Anuncios Meta: lo que las pantallas reciben ya armado (serializable: cruza de servidor a cliente).
 
 import type { GuiaDeTope } from "./limite";
+import type { CuentaDeCampana, FuenteCosto, LimiteProducto } from "./rentabilidad";
 import type { Decision } from "./decision-anuncio";
 import type { Resultados } from "./metricas";
 import type { Pendiente } from "./prioridad";
 import type { Estructura, Etapa, Puja } from "./nombre";
+
+/** De qué pedidos de la tienda sale la ganancia: lo que se sabe aunque todavía no alcance para calcularla. */
+export interface OrigenGanancia {
+  venta: number | null;
+  costoUnitario: number | null;
+  fuente: FuenteCosto | null;
+  pedidos: number;
+  entregados: number;
+  desde: string | null;
+  hasta: string | null;
+  /** Con pocos entregados se usaron también pedidos que siguen en camino. */
+  conPendientes: boolean;
+  /** El precio publicado en la tienda (producto sin pedidos todavía). */
+  precioCatalogo: number | null;
+}
 
 export interface CampanaVista {
   id: string;
@@ -52,6 +68,8 @@ export interface CampanaVista {
   /** El tope se bajó del general por el envío y la entrega del producto, y por qué. */
   topeAjustado?: boolean;
   guiaTope?: GuiaDeTope | null;
+  /** Lo que dejó en el periodo con su producto (venta, costo, envíos, utilidad bruta, ganancia) y las reglas que no cumple; o qué falta para saberlo. */
+  ganancia?: { limite: LimiteProducto; cuenta: CuentaDeCampana; incumple: string[]; origen: OrigenGanancia | null; envioDeLaTienda: boolean; entregaDeLaTienda: boolean } | { falta: string; origen?: OrigenGanancia | null } | null;
   /** Qué etiquetas se corrigieron a mano (la lectura de Meta no las pisa): `producto`, `angulo`, `etapa`. */
   manual: string[];
 }

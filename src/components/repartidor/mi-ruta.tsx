@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
+import { EnlaceCliente, useVistaPanel } from "./vista";
 import { EstadoConexion, NavRepartidor, PastillaEstado, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
 
 /**
@@ -28,6 +29,7 @@ export function MiRuta({
   pedidos: PedidoRuta[];
   resumen: ResumenCierre;
 }) {
+  const { base } = useVistaPanel();
   const consulta = consultaDia(dia, hoy);
   const seMarca = dias.find((d) => d.iso === dia)?.marca ?? false;
   const [pestana, setPestana] = useState<Seccion>("ruta");
@@ -72,7 +74,7 @@ export function MiRuta({
             {dias.map((d) => (
               <Link
                 key={d.iso}
-                href={d.iso === hoy ? "/repartidor" : `/repartidor?dia=${d.iso}`}
+                href={d.iso === hoy ? base : `${base}?dia=${d.iso}`}
                 aria-current={d.iso === dia ? "page" : undefined}
                 className={`flex min-h-9 shrink-0 items-center rounded-full border px-3 text-[13px] whitespace-nowrap no-underline ${d.iso === dia ? "border-primario bg-primario-suave font-semibold text-[#5b2386]" : "border-[#e3e3e3] bg-white font-medium text-[#3f3f46]"}`}
               >
@@ -139,7 +141,7 @@ export function MiRuta({
           const monto = p.seccion === "entregados" ? (p.cobrado ?? p.porCobrar) : p.porCobrar;
           return (
             <div key={p.itemId} className="flex flex-col gap-1.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3 py-2.5">
-              <Link href={`/repartidor/pedido/${p.itemId}${consulta}`} className="flex flex-col gap-1.5 text-[#18181b] no-underline">
+              <Link href={`${base}/pedido/${p.itemId}${consulta}`} className="flex flex-col gap-1.5 text-[#18181b] no-underline">
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2">
                     <b className="text-[15px]">#{p.numero}</b>
@@ -156,9 +158,9 @@ export function MiRuta({
                 </span>
                 <span className="flex shrink-0 gap-1.5">
                   {tel && (
-                    <a href={`tel:${tel.tel}`} className="rounded-lg border border-[#dcc6f3] px-2 py-1 text-xs font-semibold text-primario no-underline">
+                    <EnlaceCliente href={`tel:${tel.tel}`} className="rounded-lg border border-[#dcc6f3] px-2 py-1 text-xs font-semibold text-primario no-underline">
                       Llamar
-                    </a>
+                    </EnlaceCliente>
                   )}
                   {mapa && (
                     <a href={mapa} target="_blank" rel="noreferrer" className="rounded-lg border border-[#dcc6f3] px-2 py-1 text-xs font-semibold text-primario no-underline">

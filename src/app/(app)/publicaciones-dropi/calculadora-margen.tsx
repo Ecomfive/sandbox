@@ -65,6 +65,28 @@ function VentanaCalculadora({ publicaciones, reglas, alCerrar }: { publicaciones
   const [costo, setCosto] = useState("");
   const [fulfillment, setFulfillment] = useState("");
   const [precio, setPrecio] = useState("");
+  // Opcional (4 dic 2026, pedido del equipo): el precio que se propone, o cuánto se le baja. Se escribe uno y el otro se llena solo.
+  const [nuevoPrecio, setNuevoPrecio] = useState("");
+  const [baja, setBaja] = useState("");
+  const conCentavos = (n: number) => (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, "");
+  function cambiarNuevo(texto: string) {
+    setNuevoPrecio(texto);
+    const n = leerMonto(texto);
+    const p = leerMonto(precio);
+    setBaja(n !== null && p !== null && n < p ? conCentavos(p - n) : "");
+  }
+  function cambiarPrecio(texto: string) {
+    setPrecio(texto);
+    const n = leerMonto(nuevoPrecio);
+    const p = leerMonto(texto);
+    setBaja(n !== null && p !== null && n < p ? conCentavos(p - n) : "");
+  }
+  function cambiarBaja(texto: string) {
+    setBaja(texto);
+    const b = leerMonto(texto);
+    const p = leerMonto(precio);
+    setNuevoPrecio(b !== null && p !== null && b > 0 && b < p ? conCentavos(p - b) : "");
+  }
 
   function elegir(texto: string) {
     setBuscar(texto);
@@ -79,6 +101,8 @@ function VentanaCalculadora({ publicaciones, reglas, alCerrar }: { publicaciones
     setCosto(monto(deLaPublicacion(o.p.costoMercancia)));
     setFulfillment(monto(deLaPublicacion(o.p.fulfillment)));
     setPrecio(monto(deLaPublicacion(o.p.precioVenta)));
+    setNuevoPrecio("");
+    setBaja("");
   }
 
   const datos = { costo: leerMonto(costo) ?? 0, fulfillment: leerMonto(fulfillment) ?? 0, precio: leerMonto(precio) ?? 0 };
@@ -87,7 +111,19 @@ function VentanaCalculadora({ publicaciones, reglas, alCerrar }: { publicaciones
   const paraMinimo = precioParaMargen(datos.costo, datos.fulfillment, reglas.margen_minimo);
   // El coste real (lo que costó la última compra) solo se incluye si la publicación elegida lo tiene y no se cambió el producto.
   const costeReal = elegida && nombreElegido === nombre ? elegida.costeReal : null;
-  const mensaje = resultado ? textoWhatsapp({ nombre, idDropi, costeReal }, datos, resultado, (n) => (tasa ? `${dolares(n)} (${enLocal(n)})` : usd(n))) : null;
+  // El precio nuevo cuenta si es distinto del actual; con él sale la comparación aquí y en el mensaje.
+  const precioNuevo = leerMonto(nuevoPrecio);
+  const resultadoNuevo = resultado && precioNuevo !== null && Math.abs(precioNuevo - datos.precio) >= 0.005 ? calcularMargen({ ...datos, precio: precioNuevo }) : null;
+  const nivelNuevo = resultadoNuevo ? nivelMargen(resultadoNuevo.margen, reglas) : null;
+  const mensaje = resultado
+    ? textoWhatsapp(
+        { nombre, idDropi, costeReal },
+        datos,
+        resultado,
+        (n) => (tasa ? `${dolares(n)} (${enLocal(n)})` : usd(n)),
+        resultadoNuevo && precioNuevo !== null ? { precio: precioNuevo, resultado: resultadoNuevo } : null,
+      )
+    : null;
 
   async function copiar() {
     if (!mensaje) return;
@@ -140,7 +176,7 @@ function VentanaCalculadora({ publicaciones, reglas, alCerrar }: { publicaciones
             [
               ["costo", "Costo de mercancía", costo, setCosto],
               ["ful", "Fulfillment", fulfillment, setFulfillment],
-              ["precio", "Precio de venta", precio, setPrecio],
+              ["precio", "Precio de venta", precio, cambiarPrecio],
             ] as const
           ).map(([clave, etiqueta, valor, cambiar]) => (
             <div key={clave} className="flex flex-col gap-1.5">
@@ -171,6 +207,37 @@ function VentanaCalculadora({ publicaciones, reglas, alCerrar }: { publicaciones
           </p>
         )}
 
+        <fieldset className="m-0 grid grid-cols-1 gap-3 rounded-lg border border-dashed border-border-control px-3 pt-1 pb-3 sm:grid-cols-2">
+          <legend className="px-1 text-xs font-medium text-muted-foreground">Para proponer otro precio (opcional)</legend>
+          {(
+            [
+              ["nuevo", "Nuevo precio", nuevoPrecio, cambiarNuevo],
+              ["baja", "o cuánto le bajamos", baja, cambiarBaja],
+            ] as const
+          ).map(([clave, etiqueta, valor, cambiar]) => (
+            <div key={clave} className="flex flex-col gap-1.5">
+              <label htmlFor={`${id}-${clave}`} className={labelClass}>
+                {etiqueta}
+              </label>
+              <span className="flex items-center gap-1 rounded-md border border-border-control bg-card px-3 focus-within:border-foreground focus-within:ring-2 focus-within:ring-foreground">
+                <span aria-hidden="true" className="text-sm text-muted-foreground">
+                  {clave === "baja" ? "−" : ""}
+                  {tasa ? "US$" : simbolo}
+                </span>
+                <input
+                  id={`${id}-${clave}`}
+                  value={valor}
+                  onChange={(e) => cambiar(e.target.value)}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  aria-invalid={valor !== "" && leerMonto(valor) === null ? true : undefined}
+                  className="min-w-0 flex-1 bg-transparent py-2 text-sm tabular-nums outline-none"
+                />
+              </span>
+            </div>
+          ))}
+        </fieldset>
+
         <section aria-live="polite" aria-label="Resultado" className="rounded-lg bg-muted px-4 py-3">
           {resultado ? (
             <div className="flex flex-col gap-2">
@@ -194,6 +261,24 @@ function VentanaCalculadora({ publicaciones, reglas, alCerrar }: { publicaciones
                   </dd>
                 </div>
               </dl>
+              {resultadoNuevo && precioNuevo !== null && (
+                <dl className="m-0 grid grid-cols-2 gap-3 border-t border-border pt-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Utilidad con {usd(precioNuevo)}</dt>
+                    <dd className={`m-0 text-lg font-semibold tabular-nums ${resultadoNuevo.utilidad < 0 ? "text-destructive" : ""}`}>
+                      {usd(resultadoNuevo.utilidad)}
+                      {tasa && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{enLocal(resultadoNuevo.utilidad)}</span>}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Margen con {usd(precioNuevo)}</dt>
+                    <dd className={`m-0 text-lg font-semibold tabular-nums ${nivelNuevo ? COLOR_NIVEL[nivelNuevo] : ""}`}>
+                      {pct(resultadoNuevo.margen)}
+                      {nivelNuevo && <span className="ml-1.5 text-xs font-medium">{ETIQUETA_NIVEL[nivelNuevo]}</span>}
+                    </dd>
+                  </div>
+                </dl>
+              )}
               {paraMinimo !== null && resultado.margen < reglas.margen_minimo && (
                 <p className="m-0 text-xs text-muted-foreground">
                   Para llegar al margen mínimo ({pct(reglas.margen_minimo)}) el precio tendría que ser al menos <span className="font-semibold text-foreground tabular-nums">{usd(paraMinimo)}</span>
