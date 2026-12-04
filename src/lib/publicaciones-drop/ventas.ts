@@ -253,3 +253,24 @@ export function verificarDropshipperDrop(
   }
   return p.ventas.netas30 <= 0;
 }
+
+// ── Exclusivo por agotarse (4 dic 2026, pedido de Hernán: «que cuando una privatización se esté quedando sin stock sea más fácil identificarla») ──
+
+/** Con menos de estos días de stock (al ritmo de lo que vende ese cliente) el exclusivo está por agotarse. */
+export const DIAS_EXCLUSIVO_POR_AGOTARSE = 7;
+/** Un cliente que no vende: su exclusivo está por agotarse si le quedan estas unidades o menos. */
+export const UNIDADES_EXCLUSIVO_SIN_VENTAS = 10;
+
+/**
+ * Si el exclusivo de un cliente se está quedando sin stock y cuántos días le quedan: activo y, si el cliente vendió en 30 días, menos de 7 días de stock
+ * a su ritmo (unidades ÷ lo que vende por día); si no vendió (o no hay lectura de ventas), 10 unidades o menos. `dias` es null cuando no vende.
+ */
+export function exclusivoPorAgotarse(x: { cantidad: number; activo: boolean; ventas30: number | null }): { dias: number | null } | null {
+  if (!x.activo) return null;
+  const porDia = x.ventas30 && x.ventas30 > 0 ? x.ventas30 / 30 : 0;
+  if (porDia > 0) {
+    const dias = Math.round((x.cantidad / porDia) * 10) / 10;
+    return dias < DIAS_EXCLUSIVO_POR_AGOTARSE ? { dias } : null;
+  }
+  return x.cantidad <= UNIDADES_EXCLUSIVO_SIN_VENTAS ? { dias: null } : null;
+}

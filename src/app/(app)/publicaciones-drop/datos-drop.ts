@@ -4,7 +4,7 @@ import type { UsuarioActual } from "@/lib/auth";
 import { cargarEnCamino } from "@/lib/publicaciones/en-camino-datos";
 import { tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { leerExclusivosDrop, margenDrop } from "@/lib/publicaciones-drop/lectura";
-import { claveCliente, diaCostaRica, ventas30PorCliente, ventas30PorPublicacion, ventasEnCaidaDrop, verificarDropshipperDrop, type VentaDiaDrop } from "@/lib/publicaciones-drop/ventas";
+import { claveCliente, diaCostaRica, exclusivoPorAgotarse, ventas30PorCliente, ventas30PorPublicacion, ventasEnCaidaDrop, verificarDropshipperDrop, type VentaDiaDrop } from "@/lib/publicaciones-drop/ventas";
 import { cargarReglas } from "@/lib/publicaciones/reglas-datos";
 import { cargarCompetenciaDrop, masBaratoDrop } from "@/lib/publicaciones-drop/competencia";
 import { monedaPublicaciones, type MonedaPublicaciones } from "@/lib/publicaciones/moneda";
@@ -258,7 +258,10 @@ export async function cargarDatosDrop(supabase: SupabaseClient, pais: { id: stri
         // Cada exclusivo con lo que vendió ese cliente en 30 días (por el nombre de su tienda); `null` sin lectura de ventas por cliente.
         const deEsta = porCliente ? (porCliente.get(f.drop_id) ?? []) : null;
         return {
-          exclusivos: exclusivos.map((x) => ({ ...x, ventas30: deEsta ? (deEsta.find((c) => claveCliente(c.cliente) === claveCliente(x.cliente))?.netas30 ?? 0) : null })),
+          exclusivos: exclusivos.map((x) => {
+            const ventas30 = deEsta ? (deEsta.find((c) => claveCliente(c.cliente) === claveCliente(x.cliente))?.netas30 ?? 0) : null;
+            return { ...x, ventas30, porAgotarse: f.en_drop ? exclusivoPorAgotarse({ ...x, ventas30 }) : null };
+          }),
           ventasPorCliente: deEsta,
           ventas30: v?.netas30 ?? null,
           ventasAntes30: v?.netasAntes ?? null,

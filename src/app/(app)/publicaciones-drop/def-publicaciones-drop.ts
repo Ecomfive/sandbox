@@ -92,7 +92,7 @@ export interface FilaPublicacionDrop {
   /** Los clientes con exclusivo activo (lo que Drop les guarda aparte). */
   clientesExclusivos: string[];
   /** Cada exclusivo como lo da Drop: cliente, variante, unidades y si está activo (4 dic 2026, para la ficha). */
-  exclusivos: { cliente: string; variante: string | null; cantidad: number; activo: boolean; ventas30: number | null }[];
+  exclusivos: { cliente: string; variante: string | null; cantidad: number; activo: boolean; ventas30: number | null; porAgotarse: { dias: number | null } | null }[];
   /** Quiénes vendieron la publicación en los últimos 30 días y cuánto (netas), del que más al que menos (migración 0389); null sin esa lectura. */
   ventasPorCliente: { cliente: string; netas30: number }[] | null;
   /** «Ventas en caída» y «Verificar dropshipper», con las reglas de Gestión de IDs Dropi (`src/lib/publicaciones-drop/ventas.ts`). */
@@ -217,6 +217,17 @@ export const DEF_PUBLICACIONES_DROP: DefTabla<FilaPublicacionDrop> = {
         { valor: "verificar", etiqueta: "Verificar con el cliente (sin ventas en 30 días)" },
         { valor: "con_exclusivo", etiqueta: "Con exclusivo y vendiendo" },
         { valor: "sin_exclusivo", etiqueta: "Sin exclusivo" },
+      ],
+    },
+    {
+      id: "exclusivo_stock",
+      etiqueta: "Stock del exclusivo",
+      tipo: "seleccion",
+      valores: (f) => [f.exclusivos.some((x) => x.porAgotarse) ? "por_agotarse" : f.exclusivos.some((x) => x.activo) ? "con_stock" : "sin_exclusivo"],
+      opciones: () => [
+        { valor: "por_agotarse", etiqueta: "Exclusivo por agotarse" },
+        { valor: "con_stock", etiqueta: "Exclusivo con stock" },
+        { valor: "sin_exclusivo", etiqueta: "Sin exclusivo activo" },
       ],
     },
     {

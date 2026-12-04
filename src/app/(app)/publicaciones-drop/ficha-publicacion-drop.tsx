@@ -572,6 +572,15 @@ export function FichaPublicacionDrop({
                         <span className="font-medium">{x.cliente || "Cliente sin nombre"}</span>
                         {x.variante && <span className="text-muted-foreground"> · {x.variante}</span>}
                         {!x.activo && <span className="ml-1.5 rounded-full border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">inactivo</span>}
+                        {x.porAgotarse && (
+                          <span className="ml-1.5 rounded-full bg-destructive-soft px-1.5 py-0.5 text-[11px] font-semibold text-destructive">
+                            {x.cantidad <= 0
+                              ? "agotado"
+                              : x.porAgotarse.dias === null
+                                ? "por agotarse"
+                                : `por agotarse · ~${Math.max(0, Math.floor(x.porAgotarse.dias)).toLocaleString("es-PA")} ${Math.floor(x.porAgotarse.dias) === 1 ? "día" : "días"}`}
+                          </span>
+                        )}
                       </span>
                       <span className="flex items-baseline gap-2">
                         {x.ventas30 !== null && (

@@ -7,6 +7,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { alternarAtajo, atajoActivo, type AtajoFiltro } from "@/lib/tabla/atajos";
 import { AnalisisCompetenciaIcon, DesconectadoIcon, DropshipperIcon, EnlaceIcon, EstadoIcon, InventarioIcon, MargenIcon, SugerenciaIcon, TiendaIcon, VentasIcon } from "@/lib/nav-icons";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
+import { DIAS_EXCLUSIVO_POR_AGOTARSE, UNIDADES_EXCLUSIVO_SIN_VENTAS } from "@/lib/publicaciones-drop/ventas";
 import { DEF_PUBLICACIONES_DROP, POCO_STOCK_DROP, activaDrop, estadoVinculoDrop, margenBajoDrop, pocoStockDrop, sinStockDrop, type FilaPublicacionDrop } from "./def-publicaciones-drop";
 
 const seleccion = (campo: string, ...valores: string[]) => ({ campo, valor: { tipo: "seleccion" as const, valores } });
@@ -87,6 +88,16 @@ const tarjetasDrop = (conVentas: boolean, conCompetencia: boolean, r: { caida: n
         atajo: { id: "verificar-dropshipper", etiqueta: "Verificar dropshipper", ayuda: "Filtrar la lista: exclusivo sin ventas en 30 días", filtro: seleccion("dropshipper", "verificar") },
       }
     : { id: "verificar-dropshipper", titulo: "Verificar dropshipper", detalle: "Todavía sin las ventas de Drop", icono: DropshipperIcon, color: "azul" },
+  // Exclusivo por agotarse (4 dic 2026): un cliente con exclusivo al que le quedan menos de 7 días a su ritmo (o 10 u. o menos si no vende).
+  {
+    id: "exclusivo-agotarse",
+    titulo: "Exclusivo por agotarse",
+    detalle: `Un cliente con menos de ${DIAS_EXCLUSIVO_POR_AGOTARSE} días de su stock exclusivo, ya agotado, o con ${UNIDADES_EXCLUSIVO_SIN_VENTAS} u. o menos si no vende`,
+    icono: DropshipperIcon,
+    color: "rojo",
+    cuenta: (f) => f.exclusivos.some((x) => x.porAgotarse),
+    atajo: { id: "exclusivo-agotarse", etiqueta: "Exclusivo por agotarse", ayuda: "Filtrar la lista: exclusivos que se están quedando sin stock", filtro: seleccion("exclusivo_stock", "por_agotarse") },
+  },
   { id: "recomendaciones", titulo: "Recomendaciones", detalle: "Todavía sin datos de Drop", icono: SugerenciaIcon, color: "violeta" },
   { id: "por-optimizar", titulo: "Por optimizar", detalle: "Todavía sin datos de Drop", icono: EstadoIcon, color: "azul" },
   {

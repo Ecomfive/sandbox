@@ -83,3 +83,15 @@ test("ventas por cliente (4 dic 2026): el vendedor de cada pedido, sin datos del
   ]);
   assert.equal(claveCliente(" ClickSí  CR"), claveCliente("clicksi cr"));
 });
+
+import { exclusivoPorAgotarse } from "./ventas";
+
+test("exclusivo por agotarse (4 dic 2026): menos de 7 días al ritmo del cliente; sin ventas, 10 unidades o menos", () => {
+  assert.deepEqual(exclusivoPorAgotarse({ cantidad: 11, activo: true, ventas30: 80 }), { dias: 4.1 });
+  assert.equal(exclusivoPorAgotarse({ cantidad: 100, activo: true, ventas30: 80 }), null);
+  assert.deepEqual(exclusivoPorAgotarse({ cantidad: 0, activo: true, ventas30: 5 }), { dias: 0 });
+  assert.deepEqual(exclusivoPorAgotarse({ cantidad: 8, activo: true, ventas30: 0 }), { dias: null });
+  assert.deepEqual(exclusivoPorAgotarse({ cantidad: 10, activo: true, ventas30: null }), { dias: null });
+  assert.equal(exclusivoPorAgotarse({ cantidad: 50, activo: true, ventas30: 0 }), null);
+  assert.equal(exclusivoPorAgotarse({ cantidad: 2, activo: false, ventas30: 30 }), null);
+});
