@@ -171,6 +171,7 @@ export async function cargarComprasCostos(supabase: SupabaseClient, hoy: string,
     for (const s of data ?? []) nombres.set(String(s.id), { codigo: String(s.codigo ?? ""), producto: String(s.nombre ?? "") });
   }
   const sinMigracion = !!gastos.error || !!presupuesto.error || !!anticipos.error;
+  const financistas = new Set((grupo?.partes ?? []).filter((p) => p.clase === "financista").map((p) => p.id));
   return {
     compras: listaCompras,
     items,
@@ -181,7 +182,9 @@ export async function cargarComprasCostos(supabase: SupabaseClient, hoy: string,
     presupuestos: new Map(presupuesto.error ? [] : (presupuesto.data ?? []).map((p) => [String(p.mes).slice(0, 10), num(p.monto)])),
     anticipos: anticipos.error ? [] : ((anticipos.data ?? []) as Record<string, unknown>[]).map(leerAnticipo),
     ajustes,
-    movsGrupo: (grupo?.movs ?? []).filter((m) => m.ordenes.length > 0 && m.tipo !== "abono"),
+    // Solo lo del financista (Ortoped&Co) va al costo del producto: los préstamos entre países no llevan interés y no son
+    // costo de la mercancía, aunque nombren la orden (María José, 4 dic 2026).
+    movsGrupo: (grupo?.movs ?? []).filter((m) => m.ordenes.length > 0 && m.tipo !== "abono" && financistas.has(m.acreedorId)),
     tasas: new Map((tasasPartes ?? []).filter((t) => (t.tasaCiclo ?? 0) > 0).map((t) => [t.id, { tasaCiclo: t.tasaCiclo!, diasCiclo: t.diasCiclo }])),
     sinMigracion,
   };

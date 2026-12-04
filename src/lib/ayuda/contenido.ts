@@ -1236,7 +1236,7 @@ export const GUIAS: GuiaModulo[] = [
           "Pulsar una fila abre la ficha: «Registrar abono» (fecha, monto hasta el saldo, método, cuenta y referencia), tienda, vencimiento y notas. Los pagados, incobrables y anulados se ven con «Cerrados».",
           "«Importar Excel» lee la hoja CPC en tu navegador y muestra qué es nuevo, qué se actualiza, qué se borra y qué no cuadra con la hoja antes de guardar. Se puede repetir sin duplicar. Lo que tocaste en el portal (abonos, marcas, tienda, vencimiento y notas) no se pisa.",
           "Arriba se elige el país (cada documento es del país de su tienda o el que se le escriba en la ficha; sin dato, Panamá) y, con los botones de segmento, Financiamientos, Entre países, Intertiendas, Proveedores, Clientes, Socios u Otros. El segmento sale solo y se puede cambiar en la ficha.",
-          "Lo que otra empresa del grupo le debe a esta (un préstamo entre países, un financiamiento de Costa Rica o México que pagó Panamá) aparece solo, con el origen «Préstamos del grupo». Se ve aquí pero se trabaja allá: los abonos se registran en Préstamos del grupo.",
+          "Lo que se deben los países del grupo (préstamos entre países, financiamientos que pagó otro país) ya no sale aquí: son las finanzas de Panamá. Se ve y se trabaja en Tesorería › Préstamos del grupo › Entre países.",
         ],
       },
     ],
@@ -1254,7 +1254,7 @@ export const GUIAS: GuiaModulo[] = [
           "Las tarjetas filtran por vencido y por antigüedad; «Concentración» muestra los 5 acreedores con más saldo.",
           "«Importar Excel» lee la hoja CPP (un bloque por acreedor: las filas de DEUDA que vienen después de un abono son el saldo que va quedando, no deudas nuevas) y las listas como «CPP CALZADOS O. VZLA».",
           "Si el Excel tiene fechas con el día y el mes invertidos, el portal las corrige y lo anota en el documento. Las filas con errores (#VALUE!, abonos sin monto) aparecen en el resumen antes de cargar.",
-          "Por país y por segmento, igual que Cuentas por cobrar: lo que el grupo le debe a otra empresa (préstamos entre países, financiamientos que pagó otro país, financistas) sale solo, en el país que debe, y se trabaja en Préstamos del grupo.",
+          "Por país y por segmento, igual que Cuentas por cobrar. Lo que se deben los países del grupo y lo de Ortoped&Co no sale aquí: está en Tesorería › Préstamos del grupo (Entre países y Financiamientos).",
         ],
       },
     ],
@@ -1301,7 +1301,8 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Préstamos del grupo",
         pasos: [
-          "Lleva lo que se prestan los países entre sí, lo que pone Alcides (por ejemplo, órdenes pagadas con su tarjeta) y los financiamientos de Ortoped&Co: cada movimiento dice quién debe, a quién, el monto, las órdenes de compra y cuándo vence.",
+          "Son tres pestañas: «Préstamos del grupo» (lo que pone Alcides u otros socios, por ejemplo órdenes pagadas con su tarjeta), «Financiamientos» (los de Ortoped&Co, uno por orden de compra) y «Entre países» (lo que se prestan los países, sin interés). Cada movimiento dice quién debe, a quién, el monto, las órdenes de compra y cuándo vence.",
+          "La lista de «Movimientos» de la primera pestaña no trae los movimientos de los financiamientos (cada uno tiene capital, costo y pago) ni los de entre países: se ven en su pestaña.",
           "Tipos: «Préstamo» (la plata que se recibió), «Costo financiero» (comisión o interés que cobra quien prestó) y «Abono» (lo que se devolvió). Los abonos pagan primero lo que vence antes.",
           "«Quién le debe a quién» es el saldo neto de cada par (si los dos se deben, se resta). «Próximos vencimientos» lista lo pendiente con su fecha; lo vencido y lo que vence en 7 días sale como alerta en Tesorería y en el Panel.",
           "El costo financiero del año se mide con su tasa efectiva anual: un 20 % cada 70 días equivale a cerca de 159 % al año.",
@@ -1311,21 +1312,31 @@ export const GUIAS: GuiaModulo[] = [
           "Pulsa un préstamo en Movimientos para ver su historial: el costo con las mismas órdenes de compra, los abonos que lo pagaron, lo pendiente y su costo sobre el capital.",
           "«Estado de cuenta», en cada fila de «Quién le debe a quién», descarga en CSV todos los movimientos entre las dos partes con el saldo después de cada uno.",
           "«Se pueden netear» aparece cuando dos partes se deben en las dos direcciones: «Netear» registra un abono en cada lado por el menor de los dos saldos.",
-          "«Interés entre empresas»: si se decide cobrar interés, se pone la tasa anual de cada par. El portal calcula el interés del mes anterior sobre el saldo de cada día y «Registrar» lo deja como un costo (una sola vez por mes).",
-          "«Conciliación entre empresas»: «Registrar saldos» guarda lo que dice cada empresa que le debe la otra a una fecha de corte; se compara con el saldo del portal a esa fecha (punto verde si cuadra, ámbar si hay diferencia).",
+          "Entre países no se cobra interés: si un país presta 20.000, le devuelven 20.000.",
           "En «Próximos vencimientos», un préstamo de un financista con tasa muestra cuánto se ahorraría prepagándolo hoy, si cobra por días. El aviso sale 7 días antes y pasa a crítico 2 días antes.",
-          "Cada movimiento lleva su segmento (Financiamientos, Entre países…) y, en los financiamientos, «País del financiamiento» (para qué país es la compra) y «País que paga».",
+          "Cada movimiento lleva su segmento (Financiamientos, Entre países…) y, en los financiamientos, «País del financiamiento» (para qué país es la compra) y «País que paga». Entre dos empresas del grupo siempre es «Entre países».",
         ],
       },
       {
         titulo: "Financiamientos",
         pasos: [
-          "La pestaña «Financiamientos» lista cada financiamiento de Ortoped&Co con sus órdenes de compra, inversión, % del ciclo, costo, retorno, vencimiento, país del financiamiento, país que paga y estado (Pagado, Parcial, Por pagar, Vencido, Por confirmar quién pagó).",
-          "«Importar de ClickUp» lee el export de la lista de financiamientos y muestra lo que entra antes de guardar. El país del financiamiento sale del código de la compra (ECOM01 Panamá, ECOM02 México, ECOM03 Costa Rica). Lo de Panamá y lo que todavía no se pagó queda como pagado por Panamá; lo de Costa Rica pagado hasta el 24 sep 2026, también por Panamá; el resto ya pagado queda «Por confirmar quién pagó». Se puede repetir sin duplicar y no pisa lo que se cambió a mano.",
-          "«Nuevo financiamiento» registra uno nuevo; pulsar una fila abre su ficha para cambiar los países, ver los pagos y «Registrar un pago» eligiendo qué país pagó.",
-          "Cuando el país que paga no es el del financiamiento, el sistema crea solo la deuda entre los dos: si Panamá pagó uno de Costa Rica, queda una cuenta por cobrar de Panamá a Costa Rica y la cuenta por pagar en Costa Rica. Se ven en Cuentas por cobrar y por pagar (segmento Financiamientos) y en «Quién le debe a quién».",
-          "Para los que dicen «Por confirmar quién pagó», marcarlos y usar «Registrar el pago de lo pendiente» con el país que pagó.",
-          "«Importar estado de cuenta entre países» lee el Excel donde Francis lleva lo que un país le debe al otro (resumen, detalle y abonos): cada pago de un financiamiento se une a su financiamiento por la orden de compra, y los préstamos, comisiones y abonos entran como movimientos. Antes de guardar muestra lo que ya estaba y los posibles repetidos (mismo monto entre las mismas partes con menos de 5 días), y compara lo que dice el Excel con lo que suma el sistema.",
+          "La pestaña «Financiamientos» lista cada financiamiento de Ortoped&Co (el financista global, 20 % por ciclo) con sus órdenes de compra, inversión, %, costo, retorno, fecha de devolución, país del financiamiento, país que paga, estado (Pendiente de pago, Pagado en parte, Pagado, Vencido, Por confirmar quién pagó) y, a la derecha, el pago con el que se pagó (código PAG, fecha y monto) y con qué otras órdenes.",
+          "Solo el costo de Ortoped&Co va al costo del producto (Costos de producto · financiamiento). La hoja de Costos de producto se pone al día sola cada vez que se crea, paga o cambia un financiamiento.",
+          "«Nuevo financiamiento»: al escribir la orden (ECOM01 Panamá, ECOM02 México, ECOM03 Costa Rica, ECOM04 Venezuela, ECOM05 Guatemala, ECOM06 Honduras, ECOM07 Italia, ECOM08 Nicaragua, ECOM09 El Salvador, ECOM10 Colombia) el país se llena solo y se puede cambiar. La fecha de devolución sale sola: pago al proveedor + 70 días (si fue el 4 dic, el 12 feb), y se puede cambiar. Quién lo paga queda «por confirmar» hasta registrar el pago.",
+          "«Registrar pago»: un pago al financista es un registro propio (PAG-0001) con fecha, país que pagó, comprobante (imagen o PDF) y comentarios, y cubre una o varias órdenes. Marca las órdenes en la lista y pulsa «Registrar pago de N órdenes», o abre una orden y pulsa «Registrar pago». Cada orden lleva su monto (de entrada, lo pendiente); el total del pago es la suma. Al guardar, esas órdenes pasan a «Pagado».",
+          "Cuando el país que pagó no es el de la orden, queda solo el préstamo entre los dos países, sin interés (si Panamá pagó uno de Costa Rica, Costa Rica le debe a Panamá lo que Panamá le pagó a Ortoped&Co). Se ve en la pestaña «Entre países».",
+          "«Quitar pago», en la ficha de una orden, quita el pago entero (todas las órdenes que cubría vuelven a «Pendiente de pago» y se quitan los préstamos entre países que dejó). Pide confirmar.",
+          "«Importar de ClickUp» lee el export de la lista de financiamientos y muestra lo que entra antes de guardar. Lo de Panamá ya devuelto queda pagado por Panamá; lo de Costa Rica devuelto hasta el 24 sep 2026, también; el resto ya devuelto queda «Por confirmar quién pagó» y lo que no se ha devuelto, sin país que paga. Se puede repetir sin duplicar y no pisa lo que se cambió a mano.",
+          "«Importar estado de cuenta entre países» lee el Excel donde Francis lleva lo que un país le debe al otro (resumen, detalle y abonos): cada pago de un financiamiento se une a su financiamiento por la orden de compra, y los préstamos, comisiones y abonos entran como movimientos entre países (sin interés). Antes de guardar muestra lo que ya estaba y los posibles repetidos (mismo monto entre las mismas partes con menos de 5 días), y compara lo que dice el Excel con lo que suma el sistema.",
+        ],
+      },
+      {
+        titulo: "Entre países",
+        pasos: [
+          "Lo que se prestan los países del grupo: un país le presta liquidez a otro o le paga a Ortoped&Co un financiamiento de otro país. No lleva interés.",
+          "«Quién le debe a quién» es el saldo neto de cada par de países, con su «Estado de cuenta». «Conciliación entre países» compara lo que dice cada país con el saldo del portal; «Se pueden netear» aparece si dos países se deben en las dos direcciones.",
+          "Los préstamos que nacen de pagar un financiamiento de otro país se crean solos al registrar el pago en «Financiamientos» y se quitan con él. Un préstamo de liquidez o un abono se registra con «Agregar» en «Movimientos entre países».",
+          "No se mezcla con Cuentas por cobrar y por pagar, que son de las finanzas de Panamá.",
         ],
       },
       {
@@ -2490,6 +2501,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-04", titulo: "Financiamientos: pagos por lote, país por el código y entre países aparte", texto: "En Tesorería › Préstamos del grupo › Financiamientos: el país se llena solo con el código de la orden (ECOM01 a ECOM10), quién paga queda «por confirmar» y la devolución sale a 70 días. «Registrar pago» es ahora un pago propio (PAG-0001) con comprobante y comentarios que cubre varias órdenes, y la lista dice con qué pago y con qué otras órdenes se pagó cada una. La pestaña nueva «Entre países» lleva lo que se prestan los países, sin interés, y ya no sale en Cuentas por cobrar y por pagar. Costos de producto toma solo el costo de Ortoped&Co y se pone al día solo.", modulo: "tesoreria", href: "/tesoreria/grupo/financiamientos" },
   { fecha: "2026-12-04", titulo: "Calculadora de margen: «Nuevo precio» para comparar", texto: "En Gestión de IDs › Calculadora, el campo opcional «Nuevo precio» (o «cuánto le bajamos») muestra la utilidad y el margen con el precio propuesto, y «Copiar para WhatsApp» copia las dos líneas para comparar: el precio actual y «Con $1 menos». Sin precio nuevo, funciona como siempre.", modulo: "publicaciones-dropi" },
   { fecha: "2026-12-04", titulo: "Gestión de IDs Drop: ventas por cliente", texto: "En la ficha de una publicación de Drop, cada cliente con exclusivo dice cuánto vendió en los últimos 30 días (en rojo si no vendió nada), y debajo sale «Quiénes la vendieron · 30 días», con cada cliente que la vendió y cuánto. Sale con la próxima lectura de Drop, con la extensión «Ecomfive · Dropi» 0.8.6 (recárgala en Chrome). De cada pedido se guarda solo el cliente de Drop que lo vendió, nada del comprador.", modulo: "publicaciones-drop", href: "/publicaciones-drop" },
   { fecha: "2026-12-04", titulo: "Gestión de IDs Effi: bodegas de dropshippers y «Verificar con dropshipper»", texto: "En la ficha de un artículo de Effi, la sección nueva «Bodegas de dropshippers» muestra a qué dropshippers se les dejaron unidades (sus privatizaciones en Effi), cuántas tiene cada uno y cuánto vendió en 30 días. En el tablero, la tarjeta «Verificar con dropshipper» cuenta los artículos con una bodega de dropshipper con stock y sin ventas en 30 días, igual que en Dropi.", modulo: "publicaciones-effi", href: "/publicaciones-effi" },

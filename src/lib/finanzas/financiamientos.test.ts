@@ -11,6 +11,9 @@ import {
   movimientosDeFinanciamiento,
   paisDeOrdenes,
   paisPagaInicial,
+  revisarPagoLote,
+  codigoPago,
+  venceSugerido,
   segmentoDeCartera,
   segmentoDeMovimiento,
   type MovFin,
@@ -64,7 +67,9 @@ test("quién paga al importar: Panamá lo suyo y lo de Costa Rica hasta el corte
   assert.deepEqual(paisPagaInicial({ pagado: true, vence: "2026-09-24" }, "CR"), { pais: "PA", motivo: "francis_cr" });
   assert.deepEqual(paisPagaInicial({ pagado: true, vence: "2026-10-07" }, "CR"), { pais: null, motivo: "por_confirmar" });
   assert.deepEqual(paisPagaInicial({ pagado: true, vence: "2026-10-24" }, "MX"), { pais: null, motivo: "por_confirmar" });
-  assert.deepEqual(paisPagaInicial({ pagado: false, vence: "2027-01-05" }, "MX"), { pais: "PA", motivo: "transito" });
+  assert.deepEqual(paisPagaInicial({ pagado: false, vence: "2027-01-05" }, "MX"), { pais: null, motivo: "transito" });
+  // Al registrarlo, quién paga siempre queda por confirmar (también los de Panamá).
+  assert.deepEqual(paisPagaInicial({ pagado: false, vence: "2027-01-05" }, "PA"), { pais: null, motivo: "transito" });
 });
 
 const partePais = new Map([["PA", "pa"], ["CR", "cr"], ["MX", "mx"]]);
@@ -89,7 +94,7 @@ test("el pago hecho por otro país deja la cuenta entre países; el mismo país,
   assert.equal(c.acreedor_id, "pa");
   assert.equal(c.deudor_id, "cr");
   assert.equal(c.origen_clave, "cruce:clickup:t1:3");
-  assert.equal(c.segmento, "financiamientos");
+  assert.equal(c.segmento, "entre_paises");
   assert.equal(cruceDePago(pago, "CR", "CR", partePais, nombres), null);
   assert.equal(cruceDePago(pago, null, "CR", partePais, nombres), null);
 });
@@ -135,7 +140,7 @@ test("documentos de la cartera: el préstamo entre países es CxC del que pagó 
   const docs = documentosDelGrupo(movs, partes, abonosPorCargo(movs));
   const cxc = docs.filter((d) => d.clase === "cobrar" && d.pais === "PA");
   assert.equal(cxc.length, 2);
-  assert.equal(cxc.find((d) => d.movimientoId === "m1")?.segmento, "financiamientos");
+  assert.equal(cxc.find((d) => d.movimientoId === "m1")?.segmento, "entre_paises");
   assert.equal(cxc.find((d) => d.movimientoId === "m3")?.segmento, "entre_paises");
   const cxpCr = docs.filter((d) => d.clase === "pagar" && d.pais === "CR");
   assert.equal(cxpCr.length, 2);
@@ -239,4 +244,65 @@ test("estado de cuenta de Costa Rica: otros pagos con la fecha de corte, cada ab
   assert.deepEqual(e.partidas[2].ordenes, ["ECOM-0373", "ECOM-0372"]);
   assert.match(e.partidas[3].concepto, /^Abono 5 · Costa Rica pagó/);
   assert.equal(e.informativo[0].monto, 187615.2);
+});
+
+test("país por el código de la orden: ECOM01 a ECOM10 (lista de María José, 4 dic 2026); los de Compras mandan", () => {
+  const sin = new Map<string, string>();
+  const esperado: [string, string][] = [
+    ["ECOM01-0361", "PA"],
+    ["ECOM02-0029", "MX"],
+    ["ECOM03-0016", "CR"],
+    ["ECOM04-0001", "VE"],
+    ["ECOM05-0001", "GT"],
+    ["ECOM06-0001", "HN"],
+    ["ECOM07-0001", "IT"],
+    ["ECOM08-0001", "NI"],
+    ["ECOM09-0001", "SV"],
+    ["ECOM10-0001", "CO"],
+  ];
+  for (const [orden, pais] of esperado) assert.equal(paisDeOrdenes([orden], sin), pais, orden);
+  assert.equal(paisDeOrdenes(["ECOM05-0001"], new Map([["ECOM05", "PE"]])), "PE");
+  assert.equal(paisDeOrdenes(["ECOM99-0001"], sin), null);
+});
+
+test("devolución sugerida: fecha del pago al proveedor + 70 días", () => {
+  assert.equal(venceSugerido("2026-12-04"), "2027-02-12");
+  assert.equal(venceSugerido("2026-01-01"), "2026-03-12");
+  assert.equal(venceSugerido("4/12/2026"), null);
+});
+
+test("pago por lote: cada orden con monto entre cero y su pendiente, sin repetir; el total es la suma", () => {
+  const fins = [
+    { clave: "a", nombre: "ECOM01-0361", pendiente: 942 },
+    { clave: "b", nombre: "ECOM01-0300", pendiente: 888 },
+  ];
+  const ok = revisarPagoLote([{ clave: "a", monto: 942 }, { clave: "b", monto: 888.004 }], fins);
+  assert.ok(!("error" in ok));
+  if (!("error" in ok)) assert.equal(ok.total, 1830);
+  assert.match((revisarPagoLote([{ clave: "a", monto: 943 }], fins) as { error: string }).error, /pasa lo pendiente/);
+  assert.match((revisarPagoLote([{ clave: "a", monto: 0 }], fins) as { error: string }).error, /mayor a cero/);
+  assert.match((revisarPagoLote([{ clave: "a", monto: 1 }, { clave: "a", monto: 1 }], fins) as { error: string }).error, /repetida/);
+  assert.match((revisarPagoLote([{ clave: "z", monto: 1 }], fins) as { error: string }).error, /ya no existe/);
+  assert.match((revisarPagoLote([], fins) as { error: string }).error, /al menos una/);
+  assert.equal(codigoPago(7), "PAG-0007");
+});
+
+test("quién pagó lo dice el último pago; sin pagos queda lo anotado (o por confirmar)", () => {
+  const movs = [
+    mf({ paisPaga: null }),
+    mf({ id: "c", tipo: "costo", monto: 200, paisPaga: null, origenClave: "clickup:t1:2" }),
+    mf({ id: "ab", tipo: "abono", monto: 600, fecha: "2026-03-30", paisPaga: "MX", pagoId: "pag1", origenClave: "pago:pag1:clickup:t1" }),
+  ];
+  const [f] = financiamientosDe(movs, new Set(["ort"]), "2026-12-02");
+  assert.equal(f.paisPaga, "MX");
+  assert.equal(f.pagos[0].pagoId, "pag1");
+  assert.equal(f.estado, "parcial");
+  const [sinPago] = financiamientosDe(movs.slice(0, 2), new Set(["ort"]), "2026-01-20");
+  assert.equal(sinPago.paisPaga, null);
+  assert.equal(sinPago.estado, "por_pagar");
+});
+
+test("entre dos empresas del grupo siempre es «entre países» (sin interés), aunque se haya guardado como financiamiento", () => {
+  assert.equal(segmentoDeMovimiento({ segmento: "financiamientos", financiamiento: "clickup:t1", vinculoDe: "ab" }, "empresa", "empresa"), "entre_paises");
+  assert.equal(segmentoDeMovimiento({ financiamiento: "clickup:t1" }, "financista", "empresa"), "financiamientos");
 });

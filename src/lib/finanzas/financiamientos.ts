@@ -34,6 +34,9 @@ export function segmentoDeMovimiento(
   claseAcreedor: string | undefined,
   claseDeudor: string | undefined,
 ): Segmento {
+  // Entre dos empresas del grupo es siempre un préstamo entre países (sin interés), aunque venga de pagar el financiamiento
+  // de otro país o se haya guardado como «financiamientos» antes del 4 dic 2026.
+  if (claseAcreedor === "empresa" && claseDeudor === "empresa" && (!esSegmento(m.segmento) || m.segmento === "financiamientos")) return "entre_paises";
   if (esSegmento(m.segmento)) return m.segmento;
   if (m.financiamiento || claseAcreedor === "financista" || claseDeudor === "financista") return "financiamientos";
   if (claseAcreedor === "socio" || claseDeudor === "socio") return "socios";
@@ -52,7 +55,34 @@ export function segmentoDeCartera(d: { segmento?: string | null; origen?: string
 // Países
 // ---------------------------------------------------------------------------------------------
 /** Los prefijos de las órdenes de compra que no salen de Compras (los de antes de los ECOM, de ClickUp). */
-export const PREFIJOS_FIJOS: Record<string, string> = { ECOM01: "PA", ECOM02: "MX", ECOM03: "CR", PA: "PA", CR: "CR", MX: "MX", CO: "CO" };
+/** El país de cada prefijo de orden de compra (lista de María José, 4 dic 2026). Los de Compras mandan sobre estos. */
+export const PREFIJOS_FIJOS: Record<string, string> = {
+  ECOM01: "PA",
+  ECOM02: "MX",
+  ECOM03: "CR",
+  ECOM04: "VE",
+  ECOM05: "GT",
+  ECOM06: "HN",
+  ECOM07: "IT",
+  ECOM08: "NI",
+  ECOM09: "SV",
+  ECOM10: "CO",
+  PA: "PA",
+  CR: "CR",
+  MX: "MX",
+  CO: "CO",
+};
+
+/** Días que se le dan al financista para devolverle (fecha del pago al proveedor + 70: el 4 dic vence el 12 feb). */
+export const DIAS_DEVOLUCION = 70;
+
+/** La fecha de devolución sugerida para un financiamiento pagado al proveedor en `fecha` (AAAA-MM-DD). */
+export function venceSugerido(fecha: string, dias: number = DIAS_DEVOLUCION): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return null;
+  const t = Date.parse(`${fecha}T00:00:00Z`);
+  if (Number.isNaN(t)) return null;
+  return new Date(t + dias * 86_400_000).toISOString().slice(0, 10);
+}
 
 /** El prefijo de un código de orden: «ECOM03-0016» → «ECOM03», «PA-00151» → «PA». */
 export function prefijoDeOrden(codigo: string): string | null {
@@ -196,16 +226,17 @@ export const CORTE_RETORNOS_CR_PAGADOS_POR_PA = "2026-09-24";
 export type MotivoPaisPaga = "panama" | "francis_cr" | "transito" | "por_confirmar";
 
 /**
- * Quién paga un financiamiento al importarlo de ClickUp (se cambia en la pantalla):
- *  - Los de Panamá los paga Panamá.
+ * Quién paga un financiamiento al importarlo de ClickUp (se confirma al registrar el pago):
+ *  - Los que todavía no se devuelven quedan «por confirmar»: quién paga se sabe cerca de la fecha de pago (María José,
+ *    4 dic 2026).
+ *  - Los de Panamá ya devueltos los pagó Panamá.
  *  - Los de Costa Rica ya devueltos hasta el corte de Francis, Panamá.
- *  - Los que siguen en tránsito, Panamá (es quien suele pagar; se ajusta al registrar el pago).
  *  - Los demás ya devueltos (México, Costa Rica después del corte, otros países) quedan por confirmar: el pago no se
  *    registra hasta saber quién lo hizo. Los de México que pagó Panamá los marca el estado de cuenta de Francis al importarlo.
  */
 export function paisPagaInicial(f: Pick<FinanciamientoClickup, "pagado" | "vence">, paisFinanciado: string | null): { pais: string | null; motivo: MotivoPaisPaga } {
+  if (!f.pagado) return { pais: null, motivo: "transito" };
   if (paisFinanciado === "PA") return { pais: "PA", motivo: "panama" };
-  if (!f.pagado) return { pais: "PA", motivo: "transito" };
   if (paisFinanciado === "CR" && f.vence && f.vence <= CORTE_RETORNOS_CR_PAGADOS_POR_PA) return { pais: "PA", motivo: "francis_cr" };
   return { pais: null, motivo: "por_confirmar" };
 }
@@ -306,7 +337,9 @@ export function cruceDePago(
     ordenes: pago.ordenes,
     pais_financiado: paisFinanciado,
     pais_paga: paisPaga,
-    segmento: "financiamientos",
+    // Lo que un país le debe a otro por pagarle su financiamiento es un préstamo entre países, sin interés: no es del
+    // financista (María José, 4 dic 2026).
+    segmento: "entre_paises",
     nota: null,
   };
 }
@@ -320,13 +353,15 @@ export interface MovFin extends MovGrupo {
   paisPaga: string | null;
   vinculoDe: string | null;
   origenClave: string | null;
+  /** El pago por lote (migración 1002) del que sale un abono. */
+  pagoId?: string | null;
 }
 
 export type EstadoFinanciamiento = "pagado" | "parcial" | "por_pagar" | "vencido" | "por_confirmar";
 export const ETIQUETA_ESTADO_FIN: Record<EstadoFinanciamiento, string> = {
   pagado: "Pagado",
   parcial: "Pagado en parte",
-  por_pagar: "Por pagar",
+  por_pagar: "Pendiente de pago",
   vencido: "Vencido",
   por_confirmar: "Por confirmar quién pagó",
 };
@@ -347,7 +382,7 @@ export interface Financiamiento {
   retorno: number;
   pagado: number;
   pendiente: number;
-  pagos: { id: string; fecha: string; monto: number; paisPaga: string | null; cruce: number }[];
+  pagos: { id: string; pagoId: string | null; fecha: string; monto: number; paisPaga: string | null; cruce: number }[];
   estado: EstadoFinanciamiento;
   /** Lo que el país que pagó le cobra al de la compra por este financiamiento. */
   cruces: number;
@@ -370,6 +405,7 @@ export function financiamientosDe(movs: MovFin[], financistas: Set<string>, hoy:
     const cruces = lista.filter((m) => m.vinculoDe);
     const pagos = abonos.map((a) => ({
       id: a.id,
+      pagoId: a.pagoId ?? null,
       fecha: a.fecha,
       monto: a.monto,
       paisPaga: a.paisPaga,
@@ -387,7 +423,8 @@ export function financiamientosDe(movs: MovFin[], financistas: Set<string>, hoy:
       nombre: c0.concepto.replace(/^Financiamiento [^·]*·\s*/, ""),
       ordenes: [...new Set(lista.flatMap((m) => m.ordenes))],
       paisFinanciado: c0.paisFinanciado,
-      paisPaga: c0.paisPaga,
+      // Quién pagó lo dice el último pago; sin pagos, lo que se haya anotado (si no, «por confirmar»).
+      paisPaga: [...pagos].reverse().find((p) => p.paisPaga)?.paisPaga ?? c0.paisPaga,
       fecha: c0.fecha,
       vence: c0.vence,
       inversion,
@@ -415,6 +452,39 @@ export function financiamientoParaPago(fins: Financiamiento[], orden: string, mo
     .filter((f) => f.ordenes.some((x) => x.toUpperCase() === o) && f.pendiente > 0.005)
     .sort((a, b) => (a.vence ?? a.fecha).localeCompare(b.vence ?? b.fecha) || a.fecha.localeCompare(b.fecha));
   return candidatos.find((f) => f.pendiente + 0.01 >= monto) ?? candidatos[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pagos por lote (migración 1002)
+// ---------------------------------------------------------------------------------------------
+/** Código de un pago al financista: «PAG-0007». */
+export const codigoPago = (numero: number | null | undefined) => (numero ? `PAG-${String(numero).padStart(4, "0")}` : "PAG");
+
+export interface LineaPago {
+  clave: string;
+  monto: number;
+}
+
+/**
+ * Revisa las órdenes que cubre un pago por lote: cada una con un monto mayor a cero y no más que su pendiente (con un
+ * centavo de holgura), sin repetir. Devuelve las líneas limpias y el total, o el motivo por el que no se puede.
+ */
+export function revisarPagoLote(lineas: LineaPago[], fins: Pick<Financiamiento, "clave" | "nombre" | "pendiente">[]): { lineas: LineaPago[]; total: number } | { error: string } {
+  if (!lineas.length) return { error: "Marca al menos una orden." };
+  if (lineas.length > 300) return { error: "Un pago cubre como mucho 300 órdenes." };
+  const vistas = new Set<string>();
+  const salida: LineaPago[] = [];
+  for (const l of lineas) {
+    if (vistas.has(l.clave)) return { error: "Una orden está repetida." };
+    vistas.add(l.clave);
+    const f = fins.find((x) => x.clave === l.clave);
+    if (!f) return { error: "Una de las órdenes ya no existe." };
+    const monto = r2(l.monto);
+    if (!Number.isFinite(monto) || monto <= 0) return { error: `${f.nombre}: el monto debe ser mayor a cero.` };
+    if (monto > r2(f.pendiente) + 0.01) return { error: `${f.nombre}: el monto pasa lo pendiente (${f.pendiente.toFixed(2)}).` };
+    salida.push({ clave: l.clave, monto });
+  }
+  return { lineas: salida, total: r2(salida.reduce((a, l) => a + l.monto, 0)) };
 }
 
 // ---------------------------------------------------------------------------------------------
