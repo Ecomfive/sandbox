@@ -52,7 +52,7 @@ test("la extensión solo sube a la carpeta temporal del sistema en SU proyecto d
 
 test("el puente solo va en las páginas del sistema y la extensión solo entra a Dropi", () => {
   const m = JSON.parse(ext("manifest.json")) as { host_permissions: string[]; content_scripts: { matches: string[] }[]; permissions: string[] };
-  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*"]);
+  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*"]);
   // SISCORE (0.8.0, 12 nov 2026): el lector solo consulta (informe y rastreo); nunca las páginas que anulan o crean.
   const siscore = ext("lectores/siscore.js");
   for (const prohibida of ["guias_anular", "crea_recogida", "confirma_gestion", "credito_v2", "planilla.php"]) assert.ok(!siscore.includes(prohibida), prohibida);
@@ -79,7 +79,7 @@ test("la sesión de Panamá tiene que ser la de proveedor ECOMFIVE y no estar po
 
 test("México en «Actualizar datos»: la cuenta de proveedor de app.dropi.mx, sus partes y sus archivos", () => {
   const mx = PARTES.filter((p) => p.pais === "mx");
-  assert.deepEqual(mx.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "competencia"]);
+  assert.deepEqual(mx.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "competencia", "droplatam_productos", "droplatam_pedidos", "droplatam_cartera", "droplatam_retiros", "droplatam_ventas"]);
   assert.deepEqual(lectoresDe(mx.map((p) => p.clave)), LECTORES_PAIS.mx);
   assert.equal(CUENTAS.mx.origen, "https://app.dropi.mx");
   assert.equal(archivoSubido("proveedor_mx", "pedidos"), "pedidosmx");
@@ -175,4 +175,21 @@ test("la competencia de Dropi (1 dic 2026): un lector por país con la sesión d
   // La extensión es la 0.8.5 o una más nueva (la 0.8.6, 4 dic 2026, suma el vendedor de cada pedido de Drop).
   const [ma, mi, pa] = String(JSON.parse(ext("manifest.json")).version).split(".").map(Number);
   assert.ok(ma > 0 || mi > 8 || (mi === 8 && pa >= 5));
+});
+
+test("Droplatam (4 dic 2026): Dropi México con otra marca, con su cuenta de proveedor y sus archivos aparte", () => {
+  assert.equal(CUENTAS.dl.origen, "https://mx.droplatam.com.br");
+  assert.equal(sitioDe("droplatam_mx"), "dl");
+  assert.equal(sitioDe("droplatam_ventas_mx"), "dl");
+  assert.deepEqual(LECTORES_PAIS.mx.slice(-2), ["droplatam_mx", "droplatam_ventas_mx"]);
+  // Sus archivos no pisan los de Dropi México.
+  assert.equal(archivoSubido("droplatam_mx", "pedidos"), "pedidosdl");
+  assert.notEqual(archivoSubido("droplatam_mx", "pedidos"), archivoSubido("proveedor_mx", "pedidos"));
+  const ahora = Date.parse("2026-12-04T15:00:00Z");
+  assert.equal(sesionValida("dl", { hay: true, tipoUsuario: "SUPPLIER", tienda: "ECOMFIVE", vence: null }, ahora), "ok");
+  assert.equal(sesionValida("dl", { hay: true, tipoUsuario: "DROPSHIPPER", tienda: null, vence: null }, ahora), "otra_cuenta");
+  // El lector, en mx.droplatam.com.br, usa la API de Dropi México.
+  const lector = ext("lectores/dropi-diario.js");
+  assert.ok(lector.includes('location.hostname === "mx.droplatam.com.br"'));
+  assert.ok(lector.includes('"api.dropi.mx"'));
 });

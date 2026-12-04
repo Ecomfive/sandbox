@@ -28,7 +28,7 @@ export interface VentasEnPlataforma {
   corte: string | null;
 }
 
-const MODULOS = ["producto", "inventario", "publicaciones-dropi", "publicaciones-drop", "publicaciones-effi", "publicaciones-dunamixfy"];
+const MODULOS = ["producto", "inventario", "publicaciones-dropi", "publicaciones-drop", "publicaciones-effi", "publicaciones-dunamixfy", "publicaciones-droplatam"];
 
 /** De dónde sale cada plataforma: su tabla de publicaciones, cómo se nombra su ID y su stock. */
 const FUENTE: Record<PlataformaVentas, { tabla: string; columnas: string; id: (f: Record<string, unknown>) => string; etiqueta: (f: Record<string, unknown>) => string; stock: (f: Record<string, unknown>) => number; exclusivo?: (f: Record<string, unknown>) => number; activa: (f: Record<string, unknown>) => boolean }> = {
@@ -45,6 +45,7 @@ const FUENTE: Record<PlataformaVentas, { tabla: string; columnas: string; id: (f
   },
   effi: { tabla: "effi_publicaciones", columnas: "effi_id, stock_principal, en_effi", id: (f) => String(f.effi_id), etiqueta: (f) => `ID ${f.effi_id}`, stock: (f) => Number(f.stock_principal ?? 0), activa: (f) => f.en_effi !== false },
   dunamixfy: { tabla: "dunamixfy_publicaciones", columnas: "dunamixfy_id, stock, en_dunamixfy", id: (f) => String(f.dunamixfy_id), etiqueta: (f) => `#${f.dunamixfy_id}`, stock: (f) => Number(f.stock ?? 0), activa: (f) => f.en_dunamixfy !== false },
+  droplatam: { tabla: "droplatam_publicaciones", columnas: "dropi_id, stock, en_droplatam", id: (f) => String(f.dropi_id), etiqueta: (f) => `#${f.dropi_id}`, stock: (f) => Number(f.stock ?? 0), activa: (f) => f.en_droplatam !== false },
 };
 
 /**

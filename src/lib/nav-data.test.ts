@@ -188,9 +188,12 @@ test("Gestión de IDs es una sola entrada del menú que sigue a la plataforma el
   // Con otro país solo existe Dropi; sin el módulo de la elegida, la primera que pueda abrir.
   assert.equal(colapsarGestionDeIds(areas, { ...todos, codigoPais: "PA" }).flatMap((a) => a.items).find((i) => i.label === "Gestión de IDs")!.href, "/publicaciones-dropi");
   assert.equal(colapsarGestionDeIds(areas, { ...todos, modulos: ["publicaciones-effi"] }).flatMap((a) => a.items).find((i) => i.label === "Gestión de IDs")!.href, "/publicaciones-effi");
-  // El menú original no cambia: las migas y el buscador siguen viendo las cuatro páginas (Dropi, Drop, Effi y Dunamixfy).
-  assert.equal(areas.flatMap((a) => a.items).filter((i) => i.href?.startsWith("/publicaciones-")).length, 4);
+  // El menú original no cambia: las migas y el buscador siguen viendo las cinco páginas (Dropi, Drop, Effi, Dunamixfy y Droplatam).
+  assert.equal(areas.flatMap((a) => a.items).filter((i) => i.href?.startsWith("/publicaciones-")).length, 5);
   assert.equal(encontrarSeccionActiva("/publicaciones-dunamixfy", menu), "Operación");
+  assert.equal(encontrarSeccionActiva("/publicaciones-droplatam", menu), "Operación");
+  // Con México: Dropi, y Droplatam si es la elegida.
+  assert.equal(colapsarGestionDeIds(areas, { plataforma: "droplatam", codigoPais: "MX", modulos: null }).flatMap((a) => a.items).find((i) => i.label === "Gestión de IDs")!.href, "/publicaciones-droplatam");
 });
 
 test("Gestión de tienda: entradas con pestañas, cada pestaña con su permiso", () => {

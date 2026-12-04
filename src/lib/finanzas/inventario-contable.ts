@@ -76,7 +76,7 @@ export const claveProvision = (mes: string) => `provision-obsoleto:${mes.slice(0
 export const ajusteProvision = (provisionHoy: number, yaProvisionado: number) => r2(provisionHoy - yaProvisionado);
 
 // ---------------------------------------------------------------------------------------------
-// 74. Inventario en plataformas (Dropi, Drop, Effi, Dunamixfy) valorizado al costo
+// 74. Inventario en plataformas (Dropi, Drop, Effi, Dunamixfy, Droplatam) valorizado al costo
 // ---------------------------------------------------------------------------------------------
 
 export interface StockPlataformaSku {
@@ -84,6 +84,8 @@ export interface StockPlataformaSku {
   drop: number;
   effi: number;
   dunamixfy: number;
+  /** Droplatam (México, 4 dic 2026); opcional para las llamadas de antes. */
+  droplatam?: number;
 }
 
 export interface PlataformasValorizadas {
@@ -95,21 +97,21 @@ export interface PlataformasValorizadas {
 }
 
 export function valorizarPlataformas(stock: Map<string, StockPlataformaSku>, costo: Map<string, number>): PlataformasValorizadas {
-  const plataformas: (keyof StockPlataformaSku)[] = ["dropi", "drop", "effi", "dunamixfy"];
+  const plataformas: (keyof StockPlataformaSku)[] = ["dropi", "drop", "effi", "dunamixfy", "droplatam"];
   const acc = Object.fromEntries(plataformas.map((p) => [p, { unidades: 0, valor: 0 }])) as Record<keyof StockPlataformaSku, { unidades: number; valor: number }>;
   let sinCosto = 0;
   for (const [sku, s] of stock) {
     const c = costo.get(sku);
-    const unidades = plataformas.reduce((a, p) => a + Math.max(0, s[p]), 0);
+    const unidades = plataformas.reduce((a, p) => a + Math.max(0, s[p] ?? 0), 0);
     if (unidades <= 0) continue;
     if (c === undefined) {
       sinCosto++;
-      for (const p of plataformas) acc[p].unidades += Math.max(0, s[p]);
+      for (const p of plataformas) acc[p].unidades += Math.max(0, s[p] ?? 0);
       continue;
     }
     for (const p of plataformas) {
-      acc[p].unidades += Math.max(0, s[p]);
-      acc[p].valor += Math.max(0, s[p]) * c;
+      acc[p].unidades += Math.max(0, s[p] ?? 0);
+      acc[p].valor += Math.max(0, s[p] ?? 0) * c;
     }
   }
   const porPlataforma = plataformas.map((p) => ({ plataforma: p, unidades: acc[p].unidades, valor: r2(acc[p].valor) })).filter((x) => x.unidades > 0);

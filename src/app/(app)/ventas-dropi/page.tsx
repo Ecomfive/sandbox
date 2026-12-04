@@ -38,7 +38,7 @@ export default async function VentasDropiPage({ searchParams }: { searchParams: 
   const selector = <SelectorVistaVentas vista={vista} codigoPais={pais.codigo} />;
 
   // Drop y Effi: sus ventas leídas (salidas y devoluciones por artículo y día), en el mismo tablero.
-  if (vista === "drop" || vista === "effi" || vista === "dunamixfy") {
+  if (vista === "drop" || vista === "effi" || vista === "dunamixfy" || vista === "droplatam") {
     const datos = await cargarVentasPlataforma(supabase, pais.id, vista);
     if (!datos || !datos.ultimoDia) {
       return (
@@ -155,12 +155,12 @@ export default async function VentasDropiPage({ searchParams }: { searchParams: 
     rechazadas: Number(d.rechazadas),
     devueltas: Number(d.devueltas),
   }));
-  // «Todas» en un país con más plataformas (Costa Rica): se suman Drop, Effi y Dunamixfy, cada artículo con su número propio y su producto del sistema.
+  // «Todas» en un país con más plataformas (Costa Rica): se suman Drop, Effi, Dunamixfy y Droplatam (México), cada artículo con su número propio y su producto del sistema.
   const extras: { plataforma: PlataformaVentas; datos: VentasDePlataforma }[] = [];
   if (vista === "todas") {
     const otras = plataformasDePais(pais.codigo)
       .map((p) => p.id)
-      .filter((p): p is PlataformaVentas => p === "drop" || p === "effi" || p === "dunamixfy");
+      .filter((p): p is PlataformaVentas => p === "drop" || p === "effi" || p === "dunamixfy" || p === "droplatam");
     for (const plataforma of otras) {
       const datos = await cargarVentasPlataforma(supabase, pais.id, plataforma);
       if (datos?.ultimoDia) extras.push({ plataforma, datos });
@@ -252,9 +252,9 @@ export default async function VentasDropiPage({ searchParams }: { searchParams: 
         <p role="status" className="m-0 -mt-3 text-xs text-muted-foreground">
           «Todas» suma Dropi
           {extras.map(({ plataforma, datos }) => ` y ${NOMBRE_PLATAFORMA_VENTAS[plataforma]} (leído hasta el ${new Date(`${datos.ultimoDia}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "UTC" })})`).join("")}
-          {plataformasDePais(pais.codigo).some((p) => (p.id === "drop" || p.id === "effi" || p.id === "dunamixfy") && !extras.some((x) => x.plataforma === p.id)) &&
+          {plataformasDePais(pais.codigo).some((p) => (p.id === "drop" || p.id === "effi" || p.id === "dunamixfy" || p.id === "droplatam") && !extras.some((x) => x.plataforma === p.id)) &&
             `. Sin ventas leídas todavía: ${plataformasDePais(pais.codigo)
-              .filter((p) => (p.id === "drop" || p.id === "effi" || p.id === "dunamixfy") && !extras.some((x) => x.plataforma === p.id))
+              .filter((p) => (p.id === "drop" || p.id === "effi" || p.id === "dunamixfy" || p.id === "droplatam") && !extras.some((x) => x.plataforma === p.id))
               .map((p) => p.nombre)
               .join(" y ")}`}
           . Cada producto del sistema junta sus ventas de todas las plataformas en «Por producto».

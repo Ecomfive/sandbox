@@ -1171,6 +1171,33 @@ export function DunamixfyIcon({ marca = false, ...props }: SVGProps<SVGSVGElemen
   );
 }
 
+/**
+ * El logo de Droplatam (4 dic 2026): una gota dentro de un círculo. Por defecto (el menú) va relleno con el color del texto y la gota es transparente (una máscara), como
+ * Dunamixfy. Con `marca` va con su color: círculo azul y la gota en blanco, igual en los dos temas.
+ */
+const GOTA_DROPLATAM = "M12 4.6c-.3 0-.6.2-.8.5-1.6 2.3-4.4 5.8-4.4 8.6 0 2.9 2.3 5.3 5.2 5.3s5.2-2.4 5.2-5.3c0-2.8-2.8-6.3-4.4-8.6-.2-.3-.5-.5-.8-.5Z";
+export const AZUL_DROPLATAM = "#1d4ed8";
+export function DroplatamIcon({ marca = false, ...props }: SVGProps<SVGSVGElement> & { marca?: boolean }) {
+  if (marca)
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
+        <circle cx="12" cy="12" r="11" fill={AZUL_DROPLATAM} />
+        <path d={GOTA_DROPLATAM} fill="#ffffff" />
+      </svg>
+    );
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
+      <defs>
+        <mask id="icono-droplatam-mascara" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+          <rect width="24" height="24" fill="white" />
+          <path d={GOTA_DROPLATAM} fill="black" />
+        </mask>
+      </defs>
+      <circle cx="12" cy="12" r="10.5" fill="currentColor" mask="url(#icono-droplatam-mascara)" />
+    </svg>
+  );
+}
+
 /** Almacén con estantes: Bodegas. */
 export function BodegaIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -1295,6 +1322,7 @@ export const ICONOS_PAGINA: Record<string, (props: SVGProps<SVGSVGElement>) => R
   "/publicaciones-drop": DropIcon,
   "/publicaciones-effi": EffiIcon,
   "/publicaciones-dunamixfy": DunamixfyIcon,
+  "/publicaciones-droplatam": DroplatamIcon,
   "/productos-test": TestIcon,
   "/filtro-productos": FiltroIcon,
   "/crm-dropshippers": DropshipperIcon,

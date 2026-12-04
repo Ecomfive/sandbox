@@ -20,7 +20,7 @@ export const GRUPOS_FUENTE: { id: GrupoFuente; titulo: string; subtitulo: string
  * actualización de Dropi, Drop o Dunamixfy de esa cuenta (`sitio`; null = elegir), la lectura de Servientrega o de Tu Winner, o el cargador de un Excel.
  */
 export type VentanaFuente =
-  | { tipo: "dropi"; sitio: "pa" | "cr" | "mx" | "drop" | "duna" | null }
+  | { tipo: "dropi"; sitio: "pa" | "cr" | "mx" | "drop" | "duna" | "dl" | null }
   | { tipo: "siscore" }
   | { tipo: "tuwinner" }
   | { tipo: "competencia-drop" }

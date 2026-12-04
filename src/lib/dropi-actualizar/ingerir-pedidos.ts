@@ -24,10 +24,10 @@ function* enLotes<T>(items: T[], tamano: number): Generator<T[]> {
 }
 
 /** Guarda los pedidos de un país (`PA`, `CR`) y devuelve los números de la carga. `log` recibe los avisos. */
-export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: string, ordenes: PedidoDropi[], log: (texto: string) => void = () => {}) {
+export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: string, ordenes: PedidoDropi[], log: (texto: string) => void = () => {}, plataforma = "Dropi") {
   const { data: paisRow } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).single();
-  const { data: plataformaRow } = await supabase.from("plataformas").select("id").eq("nombre", "Dropi").single();
-  if (!paisRow || !plataformaRow) throw new Error("Falta el país o la plataforma Dropi. Corre las migraciones.");
+  const { data: plataformaRow } = await supabase.from("plataformas").select("id").eq("nombre", plataforma).single();
+  if (!paisRow || !plataformaRow) throw new Error(`Falta el país o la plataforma ${plataforma}. Corre las migraciones.`);
   const { data: cuentaRow } = await supabase
     .from("cuentas_extraccion")
     .select("id")
@@ -35,7 +35,7 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
     .eq("plataforma_id", plataformaRow.id)
     .eq("tipo", "proveedor")
     .single();
-  if (!cuentaRow) throw new Error("Falta la cuenta de extracción Dropi proveedor. Corre las migraciones.");
+  if (!cuentaRow) throw new Error(`Falta la cuenta de extracción ${plataforma} proveedor. Corre las migraciones.`);
   const paisId = paisRow.id as string;
   const plataformaId = plataformaRow.id as string;
 

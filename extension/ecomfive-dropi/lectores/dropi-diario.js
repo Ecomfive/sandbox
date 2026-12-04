@@ -19,12 +19,14 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }) {
     const token = JSON.parse(localStorage.getItem("DROPI_token") || "null");
     const usuario = JSON.parse(localStorage.getItem("DROPI_LoginResult") || "{}")?.objects;
     if (!token || !usuario?.id) throw new Error("No hay sesión de Dropi en esta página.");
-    const pais = location.hostname.split(".").pop();
+    // Droplatam (0.9.0, 4 dic 2026): mx.droplatam.com.br es Dropi México con otra marca: país «mx» y la API de Dropi México.
+    const droplatam = location.hostname === "mx.droplatam.com.br";
+    const pais = droplatam ? "mx" : location.hostname.split(".").pop();
     // Panamá: la cuenta de proveedor ECOMFIVE. Costa Rica (28 oct 2026): su cuenta de proveedor.
     if (usuario.type_user !== "SUPPLIER" || (pais === "pa" && usuario.store_name !== "ECOMFIVE"))
       throw new Error(pais === "pa" ? "Esta sesión no es la del proveedor ECOMFIVE." : "Esta sesión no es de una cuenta de proveedor.");
-    const api = location.hostname.replace(/^app\./, "api.");
-    const apiV2 = location.hostname.replace(/^app\./, "api-v2.");
+    const api = droplatam ? "api.dropi.mx" : location.hostname.replace(/^app\./, "api.");
+    const apiV2 = droplatam ? "api-v2.dropi.mx" : location.hostname.replace(/^app\./, "api-v2.");
     const cabeceras = { "X-Authorization": "Bearer " + token, Accept: "application/json" };
 
     // Fechas del país (la cartera llega en UTC y se pasa a la hora del país, como la da el Excel de Dropi): Panamá UTC−5, Costa Rica y

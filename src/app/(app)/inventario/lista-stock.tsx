@@ -52,7 +52,7 @@ function AvisoLecturas({ lecturas, fallaron, todas }: { lecturas: LecturasPlataf
   return (
     <p className="m-0 mt-3 text-xs text-muted-foreground">
       Plataformas, según su última lectura:{" "}
-      {(["dropi", "effi", "drop", "dunamixfy"] as Plataforma[]).filter((p) => lecturas[p] !== null || todas).map((p, i) => (
+      {(["dropi", "effi", "drop", "dunamixfy", "droplatam"] as Plataforma[]).filter((p) => lecturas[p] !== null || todas).map((p, i) => (
         <span key={p}>
           {i > 0 && " · "}
           <span className={lecturaVieja(lecturas[p]) ? "font-medium text-warning" : ""}>

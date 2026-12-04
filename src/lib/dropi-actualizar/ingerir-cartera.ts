@@ -22,10 +22,10 @@ function parsearFecha(raw: string): { fecha: string; fecha_hora: string } {
 }
 
 /** Guarda los movimientos de cartera de un país (`PA`, `CR`); devuelve cuántos guardó o actualizó. */
-export async function ingerirCartera(supabase: SupabaseClient, codigoPais: string, filas: FilaCartera[]) {
+export async function ingerirCartera(supabase: SupabaseClient, codigoPais: string, filas: FilaCartera[], plataforma = "Dropi") {
   const { data: paisRow } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).single();
-  const { data: plataformaRow } = await supabase.from("plataformas").select("id").eq("nombre", "Dropi").single();
-  if (!paisRow || !plataformaRow) throw new Error("Falta el país o la plataforma Dropi. Corre las migraciones.");
+  const { data: plataformaRow } = await supabase.from("plataformas").select("id").eq("nombre", plataforma).single();
+  if (!paisRow || !plataformaRow) throw new Error(`Falta el país o la plataforma ${plataforma}. Corre las migraciones.`);
   const registros = new Map(
     filas.map((f) => {
       const { fecha, fecha_hora } = parsearFecha(String(f.FECHA));

@@ -14,6 +14,8 @@ import { ingerirPedidos, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir
 import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-retiros";
 import { ingerirVentas, type MovimientosDropi, type ResumenDropi } from "@/lib/dropi-actualizar/ingerir-ventas";
 import { LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
+import { guardarProductosDroplatam, guardarVentasDroplatam } from "@/lib/droplatam/guardar";
+import type { LecturaProductosDroplatam } from "@/lib/droplatam/lectura";
 import { guardarPedidosDunamixfy, guardarProductosDunamixfy } from "@/lib/dunamixfy/guardar";
 import type { LecturaPedidosDunamixfy, LecturaProductosDunamixfy } from "@/lib/dunamixfy/lectura";
 import { textoLecturaEffi } from "@/lib/effi/resumen";
@@ -188,6 +190,28 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
       const r = await guardarCompetencia(supabase, { ...lectura, pais: p.pais }, huellasCatalogo(supabase, Date.now() + 90_000));
       resumen = `${n(r.productos)} productos de ${n(r.proveedores)} proveedores · ${n(r.cambios)} cambios · ${n(r.alertas)} alertas`;
       datos = { productos: r.productos, proveedores: r.proveedores, nuevos: r.nuevos, desaparecidos: r.desaparecidos, alertas: r.alertas };
+    } else if (p.tipo === "droplatam_productos") {
+      // México › Droplatam (4 dic 2026): los productos de la cuenta de proveedor de Droplatam (la lista de Dropi), con su stock y sus privatizaciones.
+      const r = await guardarProductosDroplatam(supabase, await bajar<LecturaProductosDroplatam>(supabase, id, archivo("stock")));
+      resumen = `${n(r.productos)} productos (${n(r.activos)} activos)${r.nuevos ? ` · ${n(r.nuevos)} nuevos` : ""}${r.yaNoEstan ? ` · ${n(r.yaNoEstan)} ya no están` : ""}${r.privatizados ? ` · ${n(r.privatizados)} privatizados` : ""}${r.productos - r.vinculados ? ` · ${n(r.productos - r.vinculados)} sin vincular` : ""}`;
+      datos = r as unknown as Record<string, unknown>;
+    } else if (p.tipo === "droplatam_pedidos") {
+      const l = await bajar<{ desde: string; hasta: string; pedidos: PedidoDropi[] }>(supabase, id, archivo("pedidos"));
+      const r = await ingerirPedidos(supabase, codigo, l.pedidos, log, "Droplatam");
+      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${r.crm !== null ? ` · ${n(r.crm)} del CRM al día` : ""}`;
+      datos = r;
+    } else if (p.tipo === "droplatam_cartera") {
+      const r = await ingerirCartera(supabase, codigo, await bajar<FilaCartera[]>(supabase, id, archivo("cartera")), "Droplatam");
+      resumen = `${n(r.movimientos)} movimientos`;
+      datos = r;
+    } else if (p.tipo === "droplatam_retiros") {
+      const r = await ingerirRetiros(supabase, codigo, await bajar<FilaRetiro[]>(supabase, id, archivo("retiros")), log, "Droplatam");
+      resumen = [`${n(r.vinculadosAhora)} vinculados ahora`, r.sinVincular ? `${n(r.sinVincular)} sin vincular` : "", r.saldo !== null ? `saldo ${montoDePais(r.saldo, codigo)}` : ""].filter(Boolean).join(" · ");
+      datos = r;
+    } else if (p.tipo === "droplatam_ventas") {
+      const r = await guardarVentasDroplatam(supabase, await bajar<MovimientosDropi>(supabase, id, archivo("movimientos")), await bajar<ResumenDropi>(supabase, id, archivo("resumen")), log);
+      resumen = `corte ${r.corte} · ${n(r.productos)} productos con ventas · ${n(r.vendedores)} dropshippers · ${n(r.movimientos)} movimientos`;
+      datos = r as unknown as Record<string, unknown>;
     } else if (p.tipo === "effi") {
       // Effi va por su API desde el servidor: artículos (stock), nuestros precios del análisis de competencia y las ventas del cuadro.
       const r = await sincronizarEffi(supabase);

@@ -1545,7 +1545,7 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Uso",
         pasos: [
-          "Con Costa Rica elegida, arriba salen «Todas», Dropi, Drop, Effi y Dunamixfy (el mismo botón de Análisis de competencia): «Todas» es el análisis general de las ventas y cada plataforma muestra solo las suyas. En los demás países solo hay Dropi y no sale el botón. Drop, Effi y Dunamixfy muestran lo que salió y lo que volvió de cada artículo (no dicen cancelaciones, rechazos ni dropshippers). «Todas» suma las tres plataformas y, en «Por producto», junta en una fila las ventas de un mismo producto del sistema en Dropi, Drop y Effi. Las ventas de Effi necesitan que el usuario del sistema en Effi tenga permiso de consulta de «Notas de remisión de venta» y «Devoluciones de venta».",
+          "Con Costa Rica elegida, arriba salen «Todas», Dropi, Drop, Effi y Dunamixfy (el mismo botón de Análisis de competencia): «Todas» es el análisis general de las ventas y cada plataforma muestra solo las suyas. Con México elegida salen «Todas», Dropi y Droplatam. En los demás países solo hay Dropi y no sale el botón. Drop, Effi y Dunamixfy muestran lo que salió y lo que volvió de cada artículo (no dicen cancelaciones, rechazos ni dropshippers). «Todas» suma las tres plataformas y, en «Por producto», junta en una fila las ventas de un mismo producto del sistema en Dropi, Drop y Effi. Las ventas de Effi necesitan que el usuario del sistema en Effi tenga permiso de consulta de «Notas de remisión de venta» y «Devoluciones de venta».",
           "Arriba: las unidades netas de los últimos 30 días contra los 30 anteriores, cuántos productos se venden y ya no tienen stock (y cuántos se acaban en menos de 15 días), el % cancelado y el % devuelto o rechazado de todo lo pedido, los productos sin ventas en 30 días y los dropshippers que pidieron en 30 días.",
           "Netas = unidades pedidas − canceladas − rechazadas − devueltas. Una orden que todavía va en camino cuenta como neta; si la devuelven, se descuenta ese día.",
           "«Unidades por mes» parte lo pedido en netas, canceladas y devueltas o rechazadas (el mes en curso lleva *); «Netas por día» muestra los últimos 90 días.",
@@ -1567,7 +1567,7 @@ export const GUIAS: GuiaModulo[] = [
     secciones: [
       {
         titulo: "Cambiar entre Dropi, Drop, Effi y Dunamixfy",
-        pasos: ["En el menú hay una sola entrada, «Gestión de IDs». Con Costa Rica elegida, arriba de la lista salen los logos de Dropi, Drop, Effi y Dunamixfy: pulsa el de la plataforma que quieres gestionar y se abre su gestión (solo salen las que tu rol puede abrir). Con otro país solo existe Dropi y no sale el selector."],
+        pasos: ["En el menú hay una sola entrada, «Gestión de IDs». Con Costa Rica elegida, arriba de la lista salen los logos de Dropi, Drop, Effi y Dunamixfy: pulsa el de la plataforma que quieres gestionar y se abre su gestión (solo salen las que tu rol puede abrir). Con México elegido salen Dropi y Droplatam. Con otro país solo existe Dropi y no sale el selector."],
       },
       {
         titulo: "Effi: bodegas de dropshippers y «Verificar con dropshipper»",
@@ -2368,6 +2368,26 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "publicaciones-droplatam",
+    titulo: "Gestión de IDs Droplatam",
+    ruta: "/publicaciones-droplatam",
+    resumen: "Los productos de ECOMFIVE en Droplatam (mx.droplatam.com.br, México, en pesos): precio, stock, privatizaciones, ventas, margen y el producto de cada uno.",
+    secciones: [
+      {
+        titulo: "Uso",
+        pasos: [
+          "Droplatam es Dropi México con otra marca: allí somos proveedor con la cuenta «ECOMFIVE», distinta de la de Dropi México. Elige México arriba: en Gestión de IDs sale con su logo, la gota azul, junto a Dropi. Lo de Dropi México se sigue leyendo aparte y no se mezcla.",
+          "Los datos se leen con la sesión del proveedor en mx.droplatam.com.br: en «Actualizar datos», «Actualizar México» (o «Elegir qué actualizar» › «Droplatam») usa esa pestaña. Si no hay sesión, te deja la pestaña al frente para que entres con la cuenta de proveedor y sigue sola. Lee productos y stock, pedidos y ventas, cartera y retiros. Solo lee: no cambia nada en Droplatam. Pide la extensión «Ecomfive · Dropi» 0.9.0 (recárgala en Chrome).",
+          "Cada producto sale con su número (#12345), si está activo o archivado, el precio que paga el dropshipper, el sugerido, el stock y las ventas de 30 días (pedidas menos canceladas, rechazadas y devueltas).",
+          "Privatizaciones: la ficha muestra a qué dropshippers se les reservaron unidades, cuántas tiene cada uno y cuánto vendió en 30 días. La tarjeta «Verificar con dropshipper» cuenta los productos con una privatización con stock y sin ventas en 30 días (los productos nuevos no cuentan), igual que en Dropi: hay que preguntarle al dropshipper.",
+          "Vincular: cada producto se une con su producto de Producto. La lectura sugiere uno (el mismo nombre en una publicación de Dropi México, o el parecido del nombre y la foto) y en la ficha se confirma con «Vincular» o se busca otro. Lo decide una persona.",
+          "Margen: precio al dropshipper − costo del producto − fulfillment. Se usa el costo de ese producto en Gestión de IDs Dropi de México. El fulfillment se pone en Configuración › Plataformas del país, en la fila «Droplatam».",
+          "Lo que se vincula aparece en Inventario (la tarjeta «En Droplatam», su columna y su bodega «Droplatam» de México), en el Cuadro de plataformas y en Ventas Proveeduría (la pestaña Droplatam y «Todas»). Los pedidos, la cartera y los retiros quedan en Proveeduría con la plataforma Droplatam. La competencia de México ya incluye los productos de Droplatam como nuestros.",
+        ],
+      },
+    ],
+  },
+  {
     modulo: "analisis-competencia",
     titulo: "Análisis de competencia",
     ruta: "/analisis-competencia",
@@ -2502,6 +2522,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-04", titulo: "Droplatam (México) conectado: Gestión de IDs, stock, ventas, cartera y retiros", texto: "Droplatam (mx.droplatam.com.br, la marca de Dropi en México donde somos proveedor «ECOMFIVE») ya está en el sistema como plataforma aparte, solo de lectura. Con México elegido, Gestión de IDs trae Droplatam: precio, stock, margen, privatizaciones con lo que vendió cada dropshipper y la tarjeta «Verificar con dropshipper». Su stock suma en Inventario (bodega «Droplatam») y sus ventas en Ventas Proveeduría. Se lee con «Actualizar México» en Datos, con la extensión «Ecomfive · Dropi» 0.9.0 (recárgala en Chrome) y la sesión de proveedor de Droplatam. Hace falta la migración 1004.", modulo: "publicaciones-droplatam", href: "/publicaciones-droplatam" },
   { fecha: "2026-12-04", titulo: "Gestión de IDs Drop: tarjeta «Exclusivo por agotarse»", texto: "Arriba de la lista de Drop hay una tarjeta nueva, «Exclusivo por agotarse»: las publicaciones donde un cliente con exclusivo tiene menos de 7 días de stock al ritmo de lo que vende, ya lo tiene agotado, o le quedan 10 unidades o menos y no vende. Al pulsarla filtra la lista, y en la ficha el cliente sale marcado «por agotarse · ~N días» o «agotado».", modulo: "publicaciones-drop", href: "/publicaciones-drop" },
   { fecha: "2026-12-04", titulo: "Panel del repartidor: Planear mi día, llamadas con guion y ruta en orden", texto: "Los deliverys llaman a sus clientes antes de salir desde «Planear mi día», con un guion en pantalla (tienda, producto y monto) para que el cliente recuerde que pidió. Marcan qué dijo: me espera (con la hora), no contestó (WhatsApp ya escrito y vuelve a salir en media hora), otro día o no lo pidió. «En ruta» queda en orden: primero los que esperan, numerados, con la ruta en Google Maps; la ficha muestra la foto del producto y las unidades, y «Voy en camino» avisa por WhatsApp. Cada llamada se ve en la actividad del pedido en Envíos Delivery. Hace falta la migración 1003.", modulo: "despacho-ciudad", href: "/despacho-ciudad/repartidores" },
   { fecha: "2026-12-04", titulo: "Avisos de seguridad: solo a Jhokser y Hernán, y se cierran de una vez", texto: "Las tarjetas «Seguridad: …» ya solo les salen a Jhokser y a Hernán. Al cerrarlas con la X quedan leídas y no vuelven a salir; siguen en Avisos y en la bitácora.", modulo: "usuarios", href: "/usuarios" },

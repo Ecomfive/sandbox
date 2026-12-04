@@ -15,11 +15,13 @@ export function AvisoSoloPais({ plataforma, nombre: nombreDado, paisPermitido = 
   const [pendiente, empezar] = useTransition();
   // Effi no es una plataforma del selector de arriba: llega con su nombre.
   const nombre = nombreDado ?? (plataforma ? plataformaDe(plataforma).nombre : "");
-  const pais = PAISES_NAV.find((p) => p.codigo === PAIS_DE_DROP)?.nombre ?? PAIS_DE_DROP;
+  // El país de la plataforma (Droplatam, 4 dic 2026, es solo de México); sin uno propio, Costa Rica.
+  const codigo = (plataforma && plataformaDe(plataforma).paises?.[0]) || PAIS_DE_DROP;
+  const pais = PAISES_NAV.find((p) => p.codigo === codigo)?.nombre ?? codigo;
   return (
     <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-6">
       <p className="m-0 flex items-center gap-2 text-sm">
-        <Bandera codigo={PAIS_DE_DROP} />
+        <Bandera codigo={codigo} />
         <span>
           {nombre} solo existe en <b className="font-semibold">{pais}</b>.
         </span>
@@ -28,7 +30,7 @@ export function AvisoSoloPais({ plataforma, nombre: nombreDado, paisPermitido = 
         <button
           type="button"
           disabled={pendiente}
-          onClick={() => empezar(() => setPaisActual(PAIS_DE_DROP))}
+          onClick={() => empezar(() => setPaisActual(codigo))}
           className={`inline-flex min-h-10 items-center rounded-lg bg-foreground px-4 text-sm font-semibold text-background hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}
         >
           {pendiente ? "Cambiando…" : `Ir a ${pais}`}

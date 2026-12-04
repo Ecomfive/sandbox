@@ -35,7 +35,7 @@ function lotes<T>(items: T[]): T[][] {
 }
 
 /** Concilia los retiros de un país (`PA`, `CR`) y guarda el saldo. `log` recibe los avisos (sin vincular, montos distintos). */
-export async function ingerirRetiros(supabase: SupabaseClient, codigoPais: string, filas: FilaRetiro[], log: (texto: string) => void = () => {}) {
+export async function ingerirRetiros(supabase: SupabaseClient, codigoPais: string, filas: FilaRetiro[], log: (texto: string) => void = () => {}, plataforma = "Dropi") {
   const pais = codigoPais.toUpperCase();
   const fechaLocal = (isoUtc: string) => {
     const f = new Date(isoUtc);
@@ -43,8 +43,8 @@ export async function ingerirRetiros(supabase: SupabaseClient, codigoPais: strin
     return f.toISOString().slice(0, 10);
   };
   const { data: paisRow } = await supabase.from("paises").select("id").eq("codigo", pais).single();
-  const { data: plataformaRow } = await supabase.from("plataformas").select("id").eq("nombre", "Dropi").single();
-  if (!paisRow || !plataformaRow) throw new Error("Falta el país o la plataforma Dropi. Corre las migraciones.");
+  const { data: plataformaRow } = await supabase.from("plataformas").select("id").eq("nombre", plataforma).single();
+  if (!paisRow || !plataformaRow) throw new Error(`Falta el país o la plataforma ${plataforma}. Corre las migraciones.`);
   const paisId = paisRow.id as string;
   const plataformaId = plataformaRow.id as string;
   if (filas.length === 0) return { vinculadosAhora: 0, actualizados: 0, sinVincular: 0, saldo: null as number | null };

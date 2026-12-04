@@ -2,7 +2,7 @@
 // Todo lo que se agregue de Drop (módulos, datos, búsquedas) es de Costa Rica; con otro país elegido en la barra se avisa y se ofrece pasar a Costa Rica. Sin base ni React, con prueba
 // (plataformas.test.ts).
 
-export type PlataformaId = "dropi" | "drop" | "effi" | "dunamixfy";
+export type PlataformaId = "dropi" | "drop" | "effi" | "dunamixfy" | "droplatam";
 
 export interface Plataforma {
   id: PlataformaId;
@@ -17,6 +17,8 @@ export const PLATAFORMAS: readonly Plataforma[] = [
   { id: "effi", nombre: "Effi", paises: ["CR"] },
   // Dunamixfy (9 nov 2026, pedido de Hernán): dunamixfy.cr, donde ECOMFIVE es proveedor. Tiene sitios en otros países, pero allí solo vendemos en Costa Rica.
   { id: "dunamixfy", nombre: "Dunamixfy", paises: ["CR"] },
+  // Droplatam (4 dic 2026, pedido de Hernán): mx.droplatam.com.br, la marca blanca de Dropi México, con otra cuenta de proveedor (ECOMFIVE). Solo México.
+  { id: "droplatam", nombre: "Droplatam", paises: ["MX"] },
 ];
 
 export const PLATAFORMA_POR_DEFECTO: PlataformaId = "dropi";
@@ -53,6 +55,7 @@ export const GESTION_IDS: Record<PlataformaId, { ruta: string; modulo: string }>
   drop: { ruta: "/publicaciones-drop", modulo: "publicaciones-drop" },
   effi: { ruta: "/publicaciones-effi", modulo: "publicaciones-effi" },
   dunamixfy: { ruta: "/publicaciones-dunamixfy", modulo: "publicaciones-dunamixfy" },
+  droplatam: { ruta: "/publicaciones-droplatam", modulo: "publicaciones-droplatam" },
 };
 
 /** Las gestiones de IDs que una persona puede abrir en un país, en el orden de las plataformas (`modulos` null = todos los módulos). */

@@ -7,10 +7,10 @@
 import { esBodegaDropi } from "@/lib/publicaciones/automatico";
 import { idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 
-export type Plataforma = "dropi" | "effi" | "drop" | "dunamixfy";
+export type Plataforma = "dropi" | "effi" | "drop" | "dunamixfy" | "droplatam";
 
 /** Drop es la bodega y Boxfull quien entrega: son lo mismo (Hernán, 6 nov 2026). */
-export const ETIQUETA_PLATAFORMA: Record<Plataforma, string> = { dropi: "Dropi", effi: "Effi", drop: "Drop", dunamixfy: "Dunamixfy" };
+export const ETIQUETA_PLATAFORMA: Record<Plataforma, string> = { dropi: "Dropi", effi: "Effi", drop: "Drop", dunamixfy: "Dunamixfy", droplatam: "Droplatam" };
 
 /** Una publicación con su stock, para la ficha del producto. */
 export interface LineaPlataforma {
@@ -30,6 +30,7 @@ export interface StockPlataformas {
   effi: number;
   drop: number;
   dunamixfy: number;
+  droplatam: number;
   total: number;
   lineas: LineaPlataforma[];
 }
@@ -76,6 +77,16 @@ export interface PublicacionDunamixfy {
   en_dunamixfy: boolean;
   ultima_vez: string | null;
 }
+/** Un producto de Droplatam (migración 1004, 4 dic 2026): su stock en la cuenta de proveedor ECOMFIVE de Droplatam (México). */
+export interface PublicacionDroplatam {
+  sku_maestro_id: string | null;
+  dropi_id: string;
+  nombre: string;
+  stock: number | null;
+  en_droplatam: boolean;
+  archivado?: boolean;
+  ultima_vez: string | null;
+}
 export interface PublicacionDrop {
   sku_maestro_id: string | null;
   codigo: string | null;
@@ -100,6 +111,7 @@ export function armarStockPlataformas(entrada: {
   effi: PublicacionEffi[];
   drop: PublicacionDrop[];
   dunamixfy?: PublicacionDunamixfy[];
+  droplatam?: PublicacionDroplatam[];
   vinculos?: VinculoVariacion[];
 }): {
   porProducto: Map<string, StockPlataformas>;
@@ -107,7 +119,7 @@ export function armarStockPlataformas(entrada: {
 } {
   const porProducto = new Map<string, StockPlataformas>();
   const agregar = (sku: string, l: LineaPlataforma) => {
-    const x = porProducto.get(sku) ?? { dropi: 0, effi: 0, drop: 0, dunamixfy: 0, total: 0, lineas: [] };
+    const x = porProducto.get(sku) ?? { dropi: 0, effi: 0, drop: 0, dunamixfy: 0, droplatam: 0, total: 0, lineas: [] };
     x[l.plataforma] += l.unidades;
     x.total += l.unidades;
     x.lineas.push(l);
@@ -156,6 +168,11 @@ export function armarStockPlataformas(entrada: {
     const unidades = Number(p.stock ?? 0);
     if (p.sku_maestro_id && p.en_dunamixfy && unidades) agregar(p.sku_maestro_id, { plataforma: "dunamixfy", id: `#${p.dunamixfy_id}`, nombre: p.nombre, unidades, aparte: 0 });
   }
+  // Droplatam (4 dic 2026): lo de la cuenta de proveedor ECOMFIVE allá; lo que ya no aparece no cuenta.
+  for (const p of entrada.droplatam ?? []) {
+    const unidades = Number(p.stock ?? 0);
+    if (p.sku_maestro_id && p.en_droplatam && unidades) agregar(p.sku_maestro_id, { plataforma: "droplatam", id: `#${p.dropi_id}`, nombre: p.nombre, unidades, aparte: 0 });
+  }
   return {
     porProducto,
     lecturas: {
@@ -163,6 +180,7 @@ export function armarStockPlataformas(entrada: {
       effi: masReciente(entrada.effi.map((p) => p.ultima_vez)),
       drop: masReciente(entrada.drop.map((p) => p.ultima_vez)),
       dunamixfy: masReciente((entrada.dunamixfy ?? []).map((p) => p.ultima_vez)),
+      droplatam: masReciente((entrada.droplatam ?? []).map((p) => p.ultima_vez)),
     },
   };
 }
@@ -174,7 +192,7 @@ export const lecturaVieja = (fecha: string | null, ahora = Date.now()) => !fecha
 /** «Dropi 120 · Drop 44»: lo que hay, solo las plataformas que tienen algo. */
 export function textoPlataformas(s: Pick<StockPlataformas, Plataforma> | null | undefined): string {
   if (!s) return "";
-  return (["dropi", "effi", "drop", "dunamixfy"] as const)
+  return (["dropi", "effi", "drop", "dunamixfy", "droplatam"] as const)
     .filter((p) => s[p] !== 0)
     .map((p) => `${ETIQUETA_PLATAFORMA[p]} ${s[p].toLocaleString("es-PA")}`)
     .join(" · ");

@@ -164,7 +164,7 @@ export function conBodegas(base: DefTabla<FilaStock>, bodegas: { id: string; nom
   };
 }
 
-export const PLATAFORMAS_STOCK: Plataforma[] = ["dropi", "effi", "drop", "dunamixfy"];
+export const PLATAFORMAS_STOCK: Plataforma[] = ["dropi", "effi", "drop", "dunamixfy", "droplatam"];
 
 /** Las plataformas donde el producto tiene unidades. */
 export const plataformasConStock = (f: Pick<FilaStock, "plataformas">): Plataforma[] => PLATAFORMAS_STOCK.filter((p) => (f.plataformas?.[p] ?? 0) > 0);
@@ -194,5 +194,6 @@ export const DEF_STOCK_PLATAFORMAS: DefTabla<FilaStock> = {
     { etiqueta: "Effi", valor: (f) => f.plataformas?.effi ?? 0 },
     { etiqueta: "Drop", valor: (f) => f.plataformas?.drop ?? 0 },
     { etiqueta: "Dunamixfy", valor: (f) => f.plataformas?.dunamixfy ?? 0 },
+    { etiqueta: "Droplatam", valor: (f) => f.plataformas?.droplatam ?? 0 },
   ],
 };

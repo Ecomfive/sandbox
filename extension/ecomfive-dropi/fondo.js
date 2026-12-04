@@ -30,6 +30,8 @@
 // el nombre del contenedor, sino la lista que trae pedidos, para que el próximo cambio de nombre no lo rompa.
 // 0.8.3 (18 nov 2026): el lector de SISCORE recibe `saltar` (guía → estado de las que el sistema ya tiene cerradas, con su rastreo) y no vuelve a abrir el
 // rastreo de las que siguen con ese estado: Oferfy pasa de ~2.500 rastreos por lectura a las nuevas y las abiertas.
+// 0.9.0 (4 dic 2026): «dl» es la pestaña de mx.droplatam.com.br (Droplatam, México: Dropi México con otra marca) con la cuenta de proveedor ECOMFIVE de allá,
+// con los lectores `droplatam_mx` y `droplatam_ventas_mx` (los mismos de Dropi, que en esa pestaña usan la API de Dropi México). Solo lee.
 // 0.8.5 (1 dic 2026): lectores `competencia`, `competencia_cr` y `competencia_mx`: todo el catálogo de Dropi del país (Análisis de competencia) con la
 // sesión de proveedor de siempre, en «Actualizar Dropi». Solo lee.
 // 0.8.4 (24 nov 2026): lector `competencia_drop`: el Catálogo de Drop entero con la sesión de dropshipper (perfil aparte de Chrome), para Análisis de
@@ -39,6 +41,8 @@
 // nunca anula, crea guías, recolecciones ni confirmaciones. Su sesión es una cookie: se ve si la página es la del cliente (no la de entrar).
 
 const ORIGEN = {
+  // Droplatam (0.9.0): la marca blanca de Dropi México, con la cuenta de proveedor ECOMFIVE de allá.
+  dl: "https://mx.droplatam.com.br",
   pa: "https://app.dropi.pa",
   cr: "https://app.dropi.cr",
   mx: "https://app.dropi.mx",
@@ -48,7 +52,7 @@ const ORIGEN = {
   siscore: "https://servientrega-clientes.appsiscore.com",
 };
 /** Dónde abrir una pestaña nueva de cada sitio. */
-const INICIO = { tw: "/dashboard/winners", drop: "/vendor/products", duna: "/inventory", siscore: "/app/app-cliente/index.php" };
+const INICIO = { dl: "/dashboard/products", tw: "/dashboard/winners", drop: "/vendor/products", duna: "/inventory", siscore: "/app/app-cliente/index.php" };
 const LECTORES = {
   proveedor: { pais: "pa", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
   ventas: { pais: "pa", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
@@ -63,6 +67,9 @@ const LECTORES = {
   proveedor_mx: { pais: "mx", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
   ventas_mx: { pais: "mx", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
   catalogo_mx: { pais: "mx", archivo: "lectores/catalogo.js", funcion: "leerCatalogo", estado: "__catalogo", archivos: ["catalogo"] },
+  // Droplatam (0.9.0, 4 dic 2026): los mismos lectores de Dropi en la pestaña de mx.droplatam.com.br (Dropi México con otra marca), con la cuenta de proveedor ECOMFIVE.
+  droplatam_mx: { pais: "dl", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
+  droplatam_ventas_mx: { pais: "dl", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
   // La competencia de Dropi (0.8.5): todo el catálogo del país con la sesión de proveedor, para Análisis de competencia.
   competencia: { pais: "pa", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
   competencia_cr: { pais: "cr", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
@@ -252,7 +259,7 @@ async function atender(m, remitente) {
       const guardada = (await chrome.storage.session.get(`pestana-${m.lector}`))[`pestana-${m.lector}`];
       // Si la extensión se recargó a medias, no recuerda la pestaña: se busca la de Dropi del país (27 oct 2026).
       const t = (guardada ? await chrome.tabs.get(guardada).catch(() => null) : null) || (await pestana(l.pais, false, false));
-      const nombre = l.pais === "drop" ? "Drop" : l.pais === "duna" ? "Dunamixfy" : l.pais === "tw" ? "Tu Winner" : l.pais === "siscore" ? "SISCORE" : "Dropi";
+      const nombre = l.pais === "dl" ? "Droplatam" : l.pais === "drop" ? "Drop" : l.pais === "duna" ? "Dunamixfy" : l.pais === "tw" ? "Tu Winner" : l.pais === "siscore" ? "SISCORE" : "Dropi";
       if (!t) throw new Error(`Se cerró la pestaña de ${nombre} mientras se leía.`);
       if (t.discarded) throw new Error(`Chrome cerró la pestaña de ${nombre} para ahorrar memoria y se perdió lo leído: vuelve a pulsar «Actualizar» y deja esa pestaña abierta.`);
       const a = await enPagina(

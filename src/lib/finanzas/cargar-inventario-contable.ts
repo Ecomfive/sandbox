@@ -40,7 +40,7 @@ export async function cargarInventarioContable(supabase: SupabaseClient, pais: s
   if (paisFila.data?.id) {
     const st = await leerStockPlataformas(supabase, paisFila.data.id as string).catch(() => null);
     if (st && st.porProducto.size) {
-      plataformas = valorizarPlataformas(new Map([...st.porProducto].map(([k, s]) => [k, { dropi: s.dropi, drop: s.drop, effi: s.effi, dunamixfy: s.dunamixfy }])), costo);
+      plataformas = valorizarPlataformas(new Map([...st.porProducto].map(([k, s]) => [k, { dropi: s.dropi, drop: s.drop, effi: s.effi, dunamixfy: s.dunamixfy, droplatam: s.droplatam }])), costo);
     }
   }
   const prov = provisiones.error ? [] : (provisiones.data ?? []);

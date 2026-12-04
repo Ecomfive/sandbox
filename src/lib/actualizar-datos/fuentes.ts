@@ -145,6 +145,7 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
       { sitio: "mx", nombre: "Dropi México", que: "Pedidos, cartera, retiros, stock y ventas", sesion: "Dropi México" },
       { sitio: "drop", nombre: "Drop proveedor (Costa Rica)", que: "Productos, precio, stock y ventas por día", sesion: "proveedor de Drop" },
       { sitio: "duna", nombre: "Dunamixfy (Costa Rica)", que: "Productos, precio, stock, ventas y dropshippers", sesion: "Dunamixfy" },
+      { sitio: "dl", nombre: "Droplatam (México)", que: "Productos, privatizaciones, pedidos, cartera, retiros y ventas", sesion: "proveedor de Droplatam" },
     ];
     for (const s of SITIOS) {
       const claves = PARTES.filter((p) => p.tipo !== "effi" && sitioDe(p.lector) === s.sitio).map((p) => p.clave) as ClaveParte[];

@@ -18,7 +18,7 @@ export type CodigoPaisDropi = "pa" | "cr" | "mx";
  * Dónde lee un lector: la pestaña de Dropi de un país o, desde el 7 nov 2026 (pedido de Hernán: «el botón de actualizar así como en Panamá» para Costa Rica),
  * la de Drop (app.soydrop.com) con la cuenta de proveedor de Costa Rica.
  */
-export type Sitio = CodigoPaisDropi | "drop" | "duna";
+export type Sitio = CodigoPaisDropi | "drop" | "duna" | "dl";
 
 /** Las cuentas de Dropi: cada país es un dominio distinto (app.dropi.pa, app.dropi.cr, app.dropi.mx), así que las sesiones conviven. Y la de Drop. */
 export const CUENTAS: Record<Sitio, { nombre: string; cuenta: string; tipoUsuario: string | null; tienda: string | null; origen: string }> = {
@@ -32,12 +32,15 @@ export const CUENTAS: Record<Sitio, { nombre: string; cuenta: string; tipoUsuari
   drop: { nombre: "Drop", cuenta: "cuenta de proveedor de Costa Rica", tipoUsuario: "VENDOR", tienda: null, origen: "https://app.soydrop.com" },
   // Dunamixfy (9 nov 2026): la sesión también es una cookie; la extensión pregunta el rol a /api/me («SUPPLIER» = la de proveedor). No dice cuándo vence.
   duna: { nombre: "Dunamixfy", cuenta: "cuenta de proveedor de Costa Rica", tipoUsuario: "SUPPLIER", tienda: null, origen: "https://dunamixfy.cr" },
+  // Droplatam (4 dic 2026): la marca blanca de Dropi México (mx.droplatam.com.br), con la cuenta de proveedor ECOMFIVE (otra que la de app.dropi.mx). La sesión es la
+  // de Dropi (DROPI_token en la página), así que se ve igual que la de un país de Dropi.
+  dl: { nombre: "Droplatam", cuenta: "cuenta de proveedor ECOMFIVE de Droplatam", tipoUsuario: "SUPPLIER", tienda: "ECOMFIVE", origen: "https://mx.droplatam.com.br" },
 };
 
 /** Cómo se nombra un sitio en los avisos: «Dropi Costa Rica» o «Drop». */
-export const nombreSitio = (s: Sitio) => (s === "drop" || s === "duna" ? CUENTAS[s].nombre : `Dropi ${CUENTAS[s].nombre}`);
+export const nombreSitio = (s: Sitio) => (s === "drop" || s === "duna" || s === "dl" ? CUENTAS[s].nombre : `Dropi ${CUENTAS[s].nombre}`);
 /** La plataforma de un sitio, sin el país: «Dropi», «Drop» o «Dunamixfy». */
-export const plataformaDeSitio = (s: Sitio) => (s === "drop" || s === "duna" ? CUENTAS[s].nombre : "Dropi");
+export const plataformaDeSitio = (s: Sitio) => (s === "drop" || s === "duna" || s === "dl" ? CUENTAS[s].nombre : "Dropi");
 
 /**
  * «Descubrir proveedores» (Scraping) lee el catálogo de México con una cuenta de **dropshipper** (una de proveedor no ve el catálogo).
@@ -58,7 +61,9 @@ export type ClaveLector =
   | "proveedor_mx"
   | "ventas_mx"
   | "competencia_mx"
-  | "catalogo_mx";
+  | "catalogo_mx"
+  | "droplatam_mx"
+  | "droplatam_ventas_mx";
 
 /**
  * Los lectores de la extensión (copias de scripts/dropi-diario-navegador.js y scripts/ventas-dropi-navegador.js, que siguen
@@ -84,20 +89,41 @@ export const LECTORES: Record<ClaveLector, { pais: CodigoPaisDropi; sitio?: Siti
   ventas_mx: { pais: "mx", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
   // «Descubrir proveedores» (Scraping de proveedores): todo el catálogo de México, con la sesión de dropshipper.
   catalogo_mx: { pais: "mx", archivo: "lectores/catalogo.js", funcion: "leerCatalogo", estado: "__catalogo", archivos: ["catalogo"] },
+  // Droplatam (4 dic 2026, extensión 0.9.0): los mismos lectores de Dropi (pedidos, cartera, retiros, productos; y el historial de existencias) en la pestaña de
+  // mx.droplatam.com.br, con la cuenta de proveedor ECOMFIVE de allá.
+  droplatam_mx: { pais: "mx", sitio: "dl", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
+  droplatam_ventas_mx: { pais: "mx", sitio: "dl", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
 };
 
 /**
  * Con qué nombre queda en Storage un archivo que sube un lector: los de Panamá como siempre («pedidos») y los de otro país con su
  * código pegado («pedidoscr»), para que una actualización de los dos países no pise un archivo con el otro.
  */
-export const archivoSubido = (lector: ClaveLector, archivo: string) => (LECTORES[lector].pais === "pa" ? archivo : `${archivo}${LECTORES[lector].pais}`);
+export const archivoSubido = (lector: ClaveLector, archivo: string) =>
+  LECTORES[lector].sitio === "dl" ? `${archivo}dl` : LECTORES[lector].pais === "pa" ? archivo : `${archivo}${LECTORES[lector].pais}`;
 
 /** Dónde lee un lector (la pestaña de su país en Dropi, o Drop). */
 export const sitioDe = (l: ClaveLector): Sitio => LECTORES[l].sitio ?? LECTORES[l].pais;
 /** El lector no usa la extensión: el servidor lee solo (Effi, por su API). */
 export const sinExtension = (l: ClaveLector) => !LECTORES[l].archivo;
 
-export type TipoParte = "pedidos" | "cartera" | "retiros" | "stock" | "ventas" | "competencia" | "drop_productos" | "drop_ventas" | "dunamixfy_productos" | "dunamixfy_ventas" | "effi";
+export type TipoParte =
+  | "pedidos"
+  | "cartera"
+  | "retiros"
+  | "stock"
+  | "ventas"
+  | "competencia"
+  | "drop_productos"
+  | "drop_ventas"
+  | "dunamixfy_productos"
+  | "dunamixfy_ventas"
+  | "effi"
+  | "droplatam_pedidos"
+  | "droplatam_cartera"
+  | "droplatam_retiros"
+  | "droplatam_productos"
+  | "droplatam_ventas";
 export type ClaveParte =
   | TipoParte
   | "pedidos_cr"
@@ -116,7 +142,12 @@ export type ClaveParte =
   | "retiros_mx"
   | "stock_mx"
   | "ventas_mx"
-  | "competencia_mx";
+  | "competencia_mx"
+  | "droplatam_pedidos_mx"
+  | "droplatam_cartera_mx"
+  | "droplatam_retiros_mx"
+  | "droplatam_productos_mx"
+  | "droplatam_ventas_mx";
 
 export interface Parte {
   clave: ClaveParte;
@@ -154,6 +185,12 @@ export const PARTES: Parte[] = [
   { clave: "stock_mx", tipo: "stock", etiqueta: "Stock por bodega", pais: "mx", donde: "Gestión de IDs Dropi", ruta: "/publicaciones-dropi", lector: "proveedor_mx" },
   { clave: "ventas_mx", tipo: "ventas", etiqueta: "Ventas (historial de existencias)", pais: "mx", donde: "Ventas Proveeduría · Reponer", ruta: "/ventas-dropi", lector: "ventas_mx" },
   { clave: "competencia_mx", tipo: "competencia", etiqueta: "Competencia (catálogo de Dropi)", pais: "mx", donde: "Análisis de competencia", ruta: "/analisis-competencia", lector: "competencia_mx" },
+  // Droplatam (4 dic 2026): primero los productos (las ventas solo cuentan los de la cuenta), después pedidos, cartera y retiros.
+  { clave: "droplatam_productos_mx", tipo: "droplatam_productos", etiqueta: "Droplatam: productos, precio, stock y privatizaciones", pais: "mx", donde: "Gestión de IDs Droplatam · Inventario", ruta: "/publicaciones-droplatam", lector: "droplatam_mx" },
+  { clave: "droplatam_pedidos_mx", tipo: "droplatam_pedidos", etiqueta: "Droplatam: pedidos y estados (30 días)", pais: "mx", donde: "CRM", ruta: "/publicaciones-droplatam", lector: "droplatam_mx" },
+  { clave: "droplatam_cartera_mx", tipo: "droplatam_cartera", etiqueta: "Droplatam: cartera (7 días)", pais: "mx", donde: "Finanzas", ruta: "/publicaciones-droplatam", lector: "droplatam_mx" },
+  { clave: "droplatam_retiros_mx", tipo: "droplatam_retiros", etiqueta: "Droplatam: retiros y saldo", pais: "mx", donde: "Conciliación de Retiros", ruta: "/retiros", lector: "droplatam_mx" },
+  { clave: "droplatam_ventas_mx", tipo: "droplatam_ventas", etiqueta: "Droplatam: ventas y dropshippers", pais: "mx", donde: "Gestión de IDs Droplatam · Ventas Proveeduría", ruta: "/publicaciones-droplatam", lector: "droplatam_ventas_mx" },
 ];
 
 export const esParte = (x: unknown): x is ClaveParte => typeof x === "string" && PARTES.some((p) => p.clave === x);
@@ -173,17 +210,19 @@ export const GRUPOS: { lector: ClaveLector; etiqueta: string; detalle: string }[
   { lector: "proveedor_mx", etiqueta: "Pedidos, cartera, retiros y stock", detalle: "México" },
   { lector: "ventas_mx", etiqueta: "Ventas", detalle: "México" },
   { lector: "competencia_mx", etiqueta: "Competencia", detalle: "México · todo el catálogo de Dropi · unos 3 minutos" },
+  { lector: "droplatam_mx", etiqueta: "Droplatam: productos, pedidos, cartera y retiros", detalle: "México · cuenta de proveedor de Droplatam" },
+  { lector: "droplatam_ventas_mx", etiqueta: "Droplatam: ventas", detalle: "México · historial de existencias de Droplatam" },
 ];
 
 /** Los lectores de cada país, en el orden en que corren. */
 export const LECTORES_PAIS: Record<CodigoPaisDropi, ClaveLector[]> = {
   pa: ["proveedor", "ventas", "competencia"],
   cr: ["proveedor_cr", "ventas_cr", "competencia_cr", "drop_cr", "dunamixfy_cr", "effi_cr"],
-  mx: ["proveedor_mx", "ventas_mx", "competencia_mx"],
+  mx: ["proveedor_mx", "ventas_mx", "competencia_mx", "droplatam_mx", "droplatam_ventas_mx"],
 };
 
 /** La versión de la extensión que pide cada lector nuevo (con una anterior, la extensión no lo conoce: se avisa en vez de fallar). */
-export const VERSION_LECTOR: Partial<Record<ClaveLector, string>> = { competencia: "0.8.5", competencia_cr: "0.8.5", competencia_mx: "0.8.5" };
+export const VERSION_LECTOR: Partial<Record<ClaveLector, string>> = { competencia: "0.8.5", competencia_cr: "0.8.5", competencia_mx: "0.8.5", droplatam_mx: "0.9.0", droplatam_ventas_mx: "0.9.0" };
 
 /** Los lectores que hacen falta para esas partes, en orden (Panamá primero). */
 export const lectoresDe = (partes: ClaveParte[]): ClaveLector[] =>

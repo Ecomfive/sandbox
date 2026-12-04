@@ -76,7 +76,7 @@ test("sin vincular, fuera de la plataforma o en cero no sale; las garantías no 
 
 test("la última lectura de cada plataforma, y cuándo está vieja", () => {
   const { lecturas } = armarStockPlataformas({ ...vacio, productosDropi: [prod(1, [], 0, "2026-11-01T10:00:00Z"), prod(2, [], 0, "2026-11-03T10:00:00Z"), prod(3, [], 0, null)] });
-  assert.deepEqual(lecturas, { dropi: "2026-11-03T10:00:00Z", effi: null, drop: null, dunamixfy: null });
+  assert.deepEqual(lecturas, { dropi: "2026-11-03T10:00:00Z", effi: null, drop: null, dunamixfy: null, droplatam: null });
   const ahora = Date.parse("2026-11-06T10:00:00Z");
   assert.equal(lecturaVieja("2026-11-05T10:00:00Z", ahora), false);
   assert.equal(lecturaVieja("2026-11-03T10:00:00Z", ahora), true);
@@ -84,8 +84,8 @@ test("la última lectura de cada plataforma, y cuándo está vieja", () => {
 });
 
 test("el texto solo dice las plataformas con algo", () => {
-  assert.equal(textoPlataformas({ dropi: 120, effi: 0, drop: 44, dunamixfy: 0 }), "Dropi 120 · Drop 44");
-  assert.equal(textoPlataformas({ dropi: 0, effi: 0, drop: 0, dunamixfy: 9 }), "Dunamixfy 9");
+  assert.equal(textoPlataformas({ dropi: 120, effi: 0, drop: 44, dunamixfy: 0, droplatam: 0 }), "Dropi 120 · Drop 44");
+  assert.equal(textoPlataformas({ dropi: 0, effi: 0, drop: 0, dunamixfy: 9, droplatam: 0 }), "Dunamixfy 9");
   assert.equal(textoPlataformas(null), "");
 });
 

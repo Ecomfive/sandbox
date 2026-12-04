@@ -16,7 +16,7 @@ import { ETIQUETA_PLATAFORMA, type Plataforma } from "@/lib/wms/stock-plataforma
 import { juntarConVariantes, sumarCubetas, type Cubetas } from "@/lib/wms/stock-con-variantes";
 
 /** De qué plataforma lee cada bodega externa su stock (por su código): la fila de la bodega muestra lo que dice la plataforma (11 nov 2026, Hernán). */
-const PLATAFORMA_DE_BODEGA: Record<string, Plataforma> = { dropi: "dropi", effi: "effi", boxfull: "drop", dunamixfy: "dunamixfy" };
+const PLATAFORMA_DE_BODEGA: Record<string, Plataforma> = { dropi: "dropi", effi: "effi", boxfull: "drop", dunamixfy: "dunamixfy", droplatam: "droplatam" };
 import { usePuedeAbrir } from "@/components/modulos-contexto";
 import { ComprasProducto } from "../producto/compras-producto";
 import { FichaProductoEmbebida } from "../producto/ficha-producto-embebida";

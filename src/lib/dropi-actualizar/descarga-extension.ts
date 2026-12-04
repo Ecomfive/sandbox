@@ -4,7 +4,7 @@
 
 export const RUTA_ZIP_EXTENSION = "/extensiones/ecomfive-dropi.zip";
 /** La versión que trae el .zip (la del manifiesto de la extensión). Al subirla, volver a correr `node scripts/generar-zip-extension.mjs`. */
-export const VERSION_EXTENSION_DESCARGA = "0.8.6";
+export const VERSION_EXTENSION_DESCARGA = "0.9.0";
 
 /** Cómo instalarla en Chrome (carga «descomprimida»: Chrome la lee de una carpeta). */
 export const PASOS_INSTALAR_EXTENSION: string[] = [

@@ -20,9 +20,11 @@ async function ventasDropi(subida) {
     const login = JSON.parse(localStorage.getItem("DROPI_LoginResult") || "{}");
     if (!token) throw new Error("No hay sesión de Dropi en esta página.");
     const uid = login?.objects?.id;
-    const api = location.hostname.replace(/^app\./, "api.");
-    const apiV2 = location.hostname.replace(/^app\./, "api-v2.");
-    const host = location.hostname.split(".").pop();
+    // Droplatam (0.9.0, 4 dic 2026): mx.droplatam.com.br es Dropi México con otra marca: la API de Dropi México.
+    const droplatam = location.hostname === "mx.droplatam.com.br";
+    const api = droplatam ? "api.dropi.mx" : location.hostname.replace(/^app\./, "api.");
+    const apiV2 = droplatam ? "api-v2.dropi.mx" : location.hostname.replace(/^app\./, "api-v2.");
+    const host = droplatam ? "mx" : location.hostname.split(".").pop();
 
     // 1. Los productos de la cuenta (lo mismo que «Activos» y «Archivados» de Productos).
     // Ojo: esta consulta de Dropi no es estable (21 oct 2026): a veces una página llega con 100 productos de OTRA cuenta (y su

@@ -43,6 +43,8 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   desvincular_publicacion_effi: "Desvinculó una publicación de Effi",
   vincular_publicacion_dunamixfy: "Vinculó un producto de Dunamixfy",
   desvincular_publicacion_dunamixfy: "Desvinculó un producto de Dunamixfy",
+  vincular_publicacion_droplatam: "Vinculó un producto de Droplatam",
+  desvincular_publicacion_droplatam: "Desvinculó un producto de Droplatam",
   decidir_producto_pais: "Decidió en Por país",
   cambiar_categoria_producto: "Cambió la categoría",
   confirmar_categoria_producto: "Confirmó la categoría",

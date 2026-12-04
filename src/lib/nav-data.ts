@@ -120,6 +120,7 @@ const AREAS: NavSection[] = [
       { label: "Gestión de IDs Drop", href: "/publicaciones-drop", frente: "proveeduria" },
       { label: "Gestión de IDs Effi", href: "/publicaciones-effi", frente: "proveeduria" },
       { label: "Gestión de IDs Dunamixfy", href: "/publicaciones-dunamixfy", frente: "proveeduria" },
+      { label: "Gestión de IDs Droplatam", href: "/publicaciones-droplatam", frente: "proveeduria" },
       // Gestión de tienda (17 nov 2026, pedido de Hernán: «que no esté todo repartido»): pocas entradas y lo demás son pestañas de ellas
       // (`PESTANAS_POR_MODULO`). Pedidos: Confirmación, Con IA, Logística y Cuánto hay. Envíos Delivery, como el panel de Monday: Devoluciones y
       // Cambios y reembolsos. Inventario despacho (aparte desde el 25 nov 2026): Mercancía existente, Solicitud de inventario y Archivos de solicitudes. Tiendas Shopify: Productos. Cada pestaña sigue con su propio permiso.
