@@ -6,14 +6,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
 
 export const SIN_MIGRACION_HOJA = "Falta correr la migración 0992 (Costos de producto) en Supabase.";
 
 const COLUMNAS: string =
   "id, sku_maestro_id, compra_id, linea, fecha_llegada, cantidad, costo_unitario, financiamiento, costo_total, costo_final_manual, costo_final_excel, cantidad_pedida, financiamiento_tipo, financiamiento_fijado_en, asoc_nota, origen, estatus, costos_por_nombre, costos_en, creado_en, " +
-  COSTOS_ASOCIADOS.map((c) => c.id).join(", ") +
+  [...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].map((c) => c.id).join(", ") +
   ", skus_maestros(numero, codigo, nombre)";
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -81,6 +81,7 @@ function aFila(r: Record<string, unknown>, ultimoCerrado: string | null): FilaHo
     cantidad: num(r.cantidad),
     costoUnitario: num(r.costo_unitario),
     asociados,
+    comisiones: Object.fromEntries(COMISIONES_INFORMATIVAS.map((c) => [c.id, num(r[c.id])])),
     nota: (r.asoc_nota as string | null) ?? null,
     financiamiento: num(r.financiamiento),
     costoFinalManual: r.costo_final_manual === null || r.costo_final_manual === undefined ? null : num(r.costo_final_manual),
