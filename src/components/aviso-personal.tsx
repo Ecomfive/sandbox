@@ -18,7 +18,7 @@ const CADA_MS = 30_000;
 /**
  * Los avisos personales que alguien tiene que atender salen en una tarjeta arriba a la derecha, en cualquier página (17 nov 2026, pedido de Hernán: Llegada a Puerto para Logística y En Bodega
  * para quien paga). La tarjeta no se va sola: se pulsa para ver todo el detalle y «Ir a gestionarlo» lleva a donde se resuelve (y lo marca como leído). Cerrarla no lo marca leído: sigue en
- * «Avisos › Para ti» y en el contador del menú. Qué tipos de aviso salen aquí: `TIPOS_CON_AVISO_EN_PANTALLA`.
+ * «Avisos › Para ti» y en el contador del menú; las de seguridad sí quedan leídas al cerrarlas (4 dic 2026). Qué tipos de aviso salen aquí: `TIPOS_CON_AVISO_EN_PANTALLA`.
  */
 export function AvisoPersonal() {
   const [tarjetas, setTarjetas] = useState<AvisoEnPantalla[]>([]);
@@ -85,6 +85,17 @@ export function AvisoPersonal() {
     setAbierta((a) => (a === id ? null : a));
   }
 
+  /** La X. Un aviso de seguridad cerrado queda leído: no vuelve a salir al recargar ni en otro equipo (sigue en «Avisos» y en la bitácora). */
+  function cerrar(t: AvisoEnPantalla) {
+    quitar(t.id);
+    if (t.tipo !== "seguridad") return;
+    void Promise.all((t.ids ?? [t.id]).map((id) => marcarAvisoLeido(id)))
+      .then(() => refrescarAhora.current())
+      .catch(() => {
+        // Sin red: el aviso volverá a salir y se podrá cerrar otra vez.
+      });
+  }
+
   if (!tarjetas.length) return null;
   return (
     <div aria-live="polite" className="fixed top-16 right-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2">
@@ -101,7 +112,7 @@ export function AvisoPersonal() {
                 {t.texto && <span className={`mt-0.5 block text-muted-foreground ${desplegada ? "whitespace-pre-wrap" : "line-clamp-2"}`}>{t.texto}</span>}
                 {!desplegada && <span className="mt-1 block text-xs font-medium text-primario">Ver el detalle</span>}
               </button>
-              <button type="button" aria-label={`Cerrar el aviso: ${t.titulo}`} onClick={() => quitar(t.id)} className={`shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted ${anilloFoco}`}>
+              <button type="button" aria-label={`Cerrar el aviso: ${t.titulo}`} onClick={() => cerrar(t)} className={`shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted ${anilloFoco}`}>
                 <CerrarIcon className="h-4 w-4" />
               </button>
             </div>

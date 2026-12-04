@@ -9,7 +9,7 @@
  *  - `adelanto`: un pedido confirmado de una zona de pago por adelantado (Confirmación con IA).
  *  - `novedad`: una novedad de Servientrega en la guía de un pedido de tienda (para las asesoras marcadas; 1 dic 2026).
  *  - `seguridad`: login frenado por muchas claves equivocadas, cuenta nueva o alguien más con la edición de Usuarios y roles (para quien
- *    administra Usuarios y roles; seguridad · 19 nov 2026).
+ *    administra Usuarios y roles; seguridad · 19 nov 2026). Solo les sale a `RECIBEN_AVISOS_SEGURIDAD` (4 dic 2026).
  */
 export const TIPOS_CON_AVISO_EN_PANTALLA: readonly string[] = ["llegada", "remision", "adelanto", "seguridad", "novedad"];
 
