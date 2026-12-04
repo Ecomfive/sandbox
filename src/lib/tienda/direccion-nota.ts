@@ -4,21 +4,25 @@
 // se quitan repeticiones y rótulos que sobran y, solo si aún no cabe, se abrevia. Lo más largo que escribieron las asesoras en Kenku fueron ~85
 // caracteres (#1840), así que el tope es 90. Puro y con prueba.
 
-/** La frase con la que empieza la línea, como la escribe el equipo. */
-export const PREFIJO_CAMBIO_DIRECCION = "Cambio direccion, ";
+/** Sin prefijo adelante (4 dic 2026, pedido de despacho): la dirección va limpia tal cual en la nota. */
+export const PREFIJO_CAMBIO_DIRECCION = "";
 /** Lo más largo que debe medir la dirección dentro de la nota para que el ticket no se descuadre. */
 export const MAX_DIRECCION_EN_NOTA = 90;
 
-/** ¿Esta línea de la nota es una de «Cambio direccion, …» (la nuestra o la que escribió una asesora a mano)? */
+/** ¿Esta línea de la nota es una de «Cambio direccion, …» (la que escribía antes el sistema o una asesora a mano)? */
 export const esLineaDeCambioDireccion = (linea: string) => /^\s*(cambio|cambi[oó]|modifico|modific[oó])\s+(de\s+)?direcci[oó]?n?\b/i.test(linea);
 
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 const limpiarTexto = (t: string) =>
   t
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ")
     .replace(/[\r\n\t]+/g, ", ")
+    .replace(/[/\\|•▪▸►◆★☆→←]+/g, ", ")
+    .replace(/[#*_~`^]+/g, " ")
+    .replace(/\.{2,}/g, ".")
     .replace(/\s+/g, " ")
-    .replace(/\s+,/g, ",")
+    .replace(/\s*,\s*/g, ", ")
     .replace(/,(\s*,)+/g, ",")
     .replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, "")
     .trim();
