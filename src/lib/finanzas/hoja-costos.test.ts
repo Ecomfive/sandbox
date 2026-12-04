@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
 import type { CostoPuesto } from "./compras-costos";
 
 const asoc = (p: Partial<FilaHoja["asociados"]> = {}): FilaHoja["asociados"] => ({
@@ -147,4 +147,11 @@ test("el aviso de revisar dice por qué la fila ya no viene de Compras", () => {
   assert.match(motivoRevisar(false, "no_esta"), /ya no está En Bodega ni Completado/);
   assert.match(motivoRevisar(true, "sin_monto"), /no tiene monto o unidades/);
   assert.match(motivoRevisar(true, "no_esta"), /ya no está en la compra/);
+});
+
+test("las comisiones del pago al proveedor son informativas: no cambian el costo (4 dic 2026)", () => {
+  const sin = calcularFila({ cantidad: 500, costoUnitario: 1, asociados: asoc({ asoc_envio: 40 }), financiamiento: 0.02, costoFinalManual: null });
+  const fila = { cantidad: 500, costoUnitario: 1, asociados: asoc({ asoc_envio: 40 }), comisiones: { asoc_comision_banco_1: 35, asoc_comision_cambio: 12 }, financiamiento: 0.02, costoFinalManual: null };
+  assert.deepEqual(calcularFila(fila), sin);
+  assert.ok(COMISIONES_INFORMATIVAS.every((c) => !COSTOS_ASOCIADOS.some((a) => a.id === (c.id as string))));
 });

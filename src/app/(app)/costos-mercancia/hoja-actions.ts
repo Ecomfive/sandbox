@@ -11,7 +11,7 @@ import { puedeVerPais } from "@/lib/paises-permitidos";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COSTOS_ASOCIADOS, TIENDAS_PRECIO, cerradaPorCierre, codigoComparable, esCampoAsociado, esTiendaPrecio, leerMontoAsociado, repartirPorPeso, type CampoAsociado } from "@/lib/finanzas/hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, TIENDAS_PRECIO, cerradaPorCierre, codigoComparable, esCampoAsociado, esTiendaPrecio, leerMontoAsociado, repartirPorPeso, type CampoAsociado, type CampoComision } from "@/lib/finanzas/hoja-costos";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { sincronizarCostosCompras } from "@/lib/finanzas/sincronizar-costos-compras";
@@ -22,7 +22,7 @@ const MODULO = "costos-mercancia";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const usd = (v: number) => `$${v.toFixed(2)}`;
-const etiquetaDe = (campo: string) => COSTOS_ASOCIADOS.find((c) => c.id === campo)?.etiqueta ?? campo;
+const etiquetaDe = (campo: string) => [...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].find((c) => c.id === campo)?.etiqueta ?? campo;
 
 type Resultado = { error: string } | { costoTotal: number };
 
@@ -43,7 +43,7 @@ async function leerTotal(id: string): Promise<number> {
   return Number(data?.costo_total ?? 0);
 }
 
-const COLUMNAS_FILA: string = `id, en_hoja_costos, origen, estatus, linea, producto, fecha_llegada, cantidad, cantidad_pedida, costo_unitario, financiamiento, financiamiento_tipo, costo_final_manual, asoc_nota, ${COSTOS_ASOCIADOS.map((c) => c.id).join(", ")}`;
+const COLUMNAS_FILA: string = `id, en_hoja_costos, origen, estatus, linea, producto, fecha_llegada, cantidad, cantidad_pedida, costo_unitario, financiamiento, financiamiento_tipo, costo_final_manual, asoc_nota, ${[...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].map((c) => c.id).join(", ")}`;
 
 async function filaDeHoja(id: string) {
   if (typeof id !== "string" || !UUID.test(id)) return { error: "Fila no válida." } as const;
@@ -256,20 +256,25 @@ export async function traerComprasAHoja(): Promise<{ error: string } | { lotes: 
  * Los costos asociados de toda una compra (los de sus productos juntos): se escriben una vez y se reparten entre los
  * productos por su costo de compra (FOB), con los centavos exactos. Un campo vacío no cambia lo que había.
  */
-export async function guardarAsociadosCompra(ids: string[], totales: Record<string, unknown>): Promise<{ error: string } | { filas: { id: string; asociados: Partial<Record<CampoAsociado, number>>; costoTotal: number }[] }> {
+export async function guardarAsociadosCompra(
+  ids: string[],
+  totales: Record<string, unknown>,
+): Promise<{ error: string } | { filas: { id: string; asociados: Partial<Record<CampoAsociado, number>>; comisiones: Partial<Record<CampoComision, number>>; costoTotal: number }[] }> {
   try {
     const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every((i) => typeof i === "string" && UUID.test(i))) return { error: "Compra no válida." };
-    const campos: { campo: CampoAsociado; total: number }[] = [];
-    for (const c of COSTOS_ASOCIADOS) {
+    // Los costos asociados suman al costo; las comisiones del pago al proveedor solo se guardan como dato (no suman).
+    const campos: { campo: CampoAsociado | CampoComision; total: number; informativo: boolean }[] = [];
+    for (const c of [...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS]) {
       const v = totales?.[c.id];
       if (v === undefined || v === null || String(v).trim() === "") continue;
       const m = leerMontoAsociado(v);
       if ("error" in m) return { error: `${c.etiqueta}: ${m.error}` };
-      campos.push({ campo: c.id, total: m.valor });
+      campos.push({ campo: c.id, total: m.valor, informativo: COMISIONES_INFORMATIVAS.some((x) => x.id === c.id) });
     }
-    if (!campos.length) return { error: "Escribe al menos un costo." };
+    if (!campos.length) return { error: "Escribe al menos un costo o una comisión." };
+    const cambiaCosto = campos.some((c) => !c.informativo);
     const supabase = createServiceClient();
     const { data, error } = await supabase.from("fin_costos_lotes").select(COLUMNAS_FILA).in("id", ids);
     if (error) return { error: SIN_MIGRACION_HOJA };
@@ -277,13 +282,16 @@ export async function guardarAsociadosCompra(ids: string[], totales: Record<stri
     if (filas.length !== new Set(ids).size) return { error: "Alguna fila ya no está en la hoja. Recarga la página." };
     const codigos = new Set(filas.map((f) => codigoComparable(String(f.linea ?? ""))));
     if (codigos.size !== 1) return { error: "Las filas no son de la misma compra." };
-    for (const f of filas) {
-      const bloqueo = await bloqueoPorCierre(f.fecha_llegada, acceso.usuario);
-      if (bloqueo) return { error: bloqueo };
+    // Una comisión informativa no cambia el costo de un mes cerrado: solo los costos asociados piden el candado.
+    if (cambiaCosto) {
+      for (const f of filas) {
+        const bloqueo = await bloqueoPorCierre(f.fecha_llegada, acceso.usuario);
+        if (bloqueo) return { error: bloqueo };
+      }
     }
     filas.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const pesos = filas.map((f) => (Number(f.cantidad_pedida ?? f.cantidad) || 0) * (Number(f.costo_unitario) || 0));
-    const cambios = filas.map(() => ({}) as Partial<Record<CampoAsociado, number>>);
+    const cambios = filas.map(() => ({}) as Partial<Record<CampoAsociado | CampoComision, number>>);
     for (const { campo, total } of campos) repartirPorPeso(total, pesos).forEach((v, i) => (cambios[i][campo] = v));
     const quien = { costos_por: acceso.usuario.id, costos_por_nombre: acceso.usuario.nombre || acceso.usuario.email, costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() };
     for (let i = 0; i < filas.length; i++) {
@@ -301,7 +309,10 @@ export async function guardarAsociadosCompra(ids: string[], totales: Record<stri
     const { data: despues } = await supabase.from("fin_costos_lotes").select("id, costo_total").in("id", ids);
     const total = new Map((despues ?? []).map((d) => [String(d.id), Number(d.costo_total)]));
     revalidatePath("/costos-mercancia");
-    return { filas: filas.map((f, i) => ({ id: String(f.id), asociados: cambios[i], costoTotal: total.get(String(f.id)) ?? 0 })) };
+    const solo = <K extends string>(c: Partial<Record<string, number>>, lista: readonly { id: K }[]) => Object.fromEntries(lista.filter((x) => c[x.id] !== undefined).map((x) => [x.id, c[x.id]])) as Partial<Record<K, number>>;
+    return {
+      filas: filas.map((f, i) => ({ id: String(f.id), asociados: solo(cambios[i], COSTOS_ASOCIADOS), comisiones: solo(cambios[i], COMISIONES_INFORMATIVAS), costoTotal: total.get(String(f.id)) ?? 0 })),
+    };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };
   }

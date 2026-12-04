@@ -26,6 +26,18 @@ export const COSTOS_ASOCIADOS = [
   { id: "asoc_otros", etiqueta: "Otros", corta: "Otros", ayuda: "Cualquier otro costo de esa compra (deja una nota de qué es)." },
 ] as const;
 
+/**
+ * Las comisiones bancarias y de cambio de los pagos al proveedor (Banco 1, Banco 2, cambio): solo informativas (4 dic 2026,
+ * María José). Se escriben como total de la compra y se reparten igual que los asociados, pero el disparador no las suma al
+ * costo (0995) y en el Libro van como gasto financiero («Comisiones bancarias», sección Finanzas).
+ */
+export const COMISIONES_INFORMATIVAS = [
+  { id: "asoc_comision_banco_1", etiqueta: "Comisión Banco 1", corta: "Banco 1" },
+  { id: "asoc_comision_banco_2", etiqueta: "Comisión Banco 2", corta: "Banco 2" },
+  { id: "asoc_comision_cambio", etiqueta: "Comisión de cambio", corta: "Cambio" },
+] as const;
+export type CampoComision = (typeof COMISIONES_INFORMATIVAS)[number]["id"];
+
 /** Las tiendas a las que se les da un precio de venta en la hoja (0995). */
 export const TIENDAS_PRECIO = [
   { id: "kenku", etiqueta: "Kenku" },
@@ -72,6 +84,8 @@ export interface FilaHoja {
   cantidad: number;
   costoUnitario: number;
   asociados: Record<CampoAsociado, number>;
+  /** Comisiones del pago al proveedor de esta fila: informativas, no suman al costo. */
+  comisiones?: Partial<Record<CampoComision, number>>;
   nota: string | null;
   /** Financiamiento por unidad (lo calcula el sistema desde Préstamos del grupo, o escrito a mano). */
   financiamiento: number;
