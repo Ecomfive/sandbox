@@ -7,6 +7,7 @@ import { getUsuarioSesion } from "@/lib/auth";
 import { cargarRuta } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { FORMAS_PAGO, MOTIVOS, SIN_FECHA, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
+import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
 import { cuentaRepartidorActual } from "@/lib/despacho/sesion-repartidor";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
@@ -224,6 +225,46 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   }
   actualizarPedidosDespues(cuenta);
   for (const p of RUTAS) revalidatePath(p);
+  return {};
+}
+
+/**
+ * Una llamada al cliente (4 dic 2026, «Planear mi día»): qué dijo. «Me espera» lleva la franja (o la hora exacta); «No contestó» vuelve a salir para
+ * llamar en media hora. No cambia el estado del pedido: «Pide otro día» y «No lo pidió» se marcan después como Pospuesto o Fallido, como siempre.
+ * Queda también en la actividad del pedido, que ve Soporte en Envíos Delivery.
+ */
+export async function registrarLlamada(itemId: string, datos: FormData): Promise<Resultado> {
+  const r = await filaDelRepartidor(itemId);
+  if ("error" in r) return r;
+  const { supabase, cuenta, fila } = r;
+  const resultado = datos.get("resultado");
+  if (!esResultado(resultado)) return { error: "Elige qué dijo el cliente." };
+  const franjaCruda = datos.get("franja");
+  const horaCruda = String(datos.get("hora") ?? "").trim();
+  let franja: string | null = null;
+  let hora: string | null = null;
+  if (resultado === "espera") {
+    if (!esFranja(franjaCruda)) return { error: "Elige a qué hora lo espera." };
+    franja = franjaCruda;
+    if (franja === "hora") {
+      if (!esHora(horaCruda)) return { error: "Escribe la hora (por ejemplo 14:30)." };
+      hora = horaCruda;
+    }
+  }
+  const volverA = resultado === "no_contesto" ? new Date(Date.now() + VOLVER_A_LLAMAR_MIN * 60_000).toISOString() : null;
+  const { error } = await supabase.from("despacho_llamadas").insert({
+    item_id: itemId,
+    courier: cuenta.courier,
+    repartidor_id: cuenta.id,
+    dia: fila.fecha_despacho,
+    resultado,
+    franja,
+    hora,
+    volver_a: volverA,
+  });
+  if (error) return { error: /despacho_llamadas/.test(error.message) ? "Falta correr en Supabase la migración 1003 (llamadas del panel)." : "No se pudo guardar la llamada. Vuelve a probar." };
+  await registrar(supabase, itemId, cuenta, `Llamada · ${textoLlamada({ resultado, franja: franja as never, hora, volverA, en: new Date().toISOString(), veces: 1 })}`);
+  for (const p of [...RUTAS, "/repartidor/llamadas"]) revalidatePath(p);
   return {};
 }
 
