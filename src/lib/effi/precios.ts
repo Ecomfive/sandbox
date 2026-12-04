@@ -70,3 +70,14 @@ export function armarPreciosEffi(effiId: number, textoTarifas: unknown, vigentes
   if (!cuerpo.precios && cuerpo.p_min_venta === undefined) return { error: "No hay ningún precio que cambiar." };
   return cuerpo;
 }
+
+/** Lo más largo que se deja como nombre de un artículo de Effi (4 dic 2026). */
+export const MAX_NOMBRE_EFFI = 150;
+
+/** El nombre nuevo de un artículo de Effi (su `descripcion`): sin espacios de más, de 3 a 150 caracteres. Si no, el error en palabras. */
+export function nombreEffiValido(v: unknown): { nombre: string } | { error: string } {
+  const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  if (t.length < 3) return { error: "Escribe el nombre (al menos 3 letras)." };
+  if (t.length > MAX_NOMBRE_EFFI) return { error: `El nombre es muy largo: máximo ${MAX_NOMBRE_EFFI} caracteres.` };
+  return { nombre: t };
+}

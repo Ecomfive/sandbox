@@ -47,3 +47,12 @@ test("precios escritos por la persona", () => {
   assert.equal(precioValido("abc"), null);
   assert.equal(precioValido(20_000_000), null);
 });
+
+import { nombreEffiValido } from "./precios";
+
+test("nombre de un artículo de Effi (4 dic 2026): sin espacios de más, de 3 a 150 caracteres", () => {
+  assert.deepEqual(nombreEffiValido("  Ashwagandha   300 cap "), { nombre: "Ashwagandha 300 cap" });
+  assert.ok("error" in nombreEffiValido("ab"));
+  assert.ok("error" in nombreEffiValido("x".repeat(151)));
+  assert.ok("error" in nombreEffiValido(null));
+});
