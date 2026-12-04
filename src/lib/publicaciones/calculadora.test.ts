@@ -34,6 +34,27 @@ test("el mensaje para WhatsApp: nombre en negrita con su ID y una línea por dat
   assert.equal(textoWhatsapp({ nombre: "" }, d, r).split("\n")[0], "*Cálculo de margen*");
 });
 
+test("con un precio nuevo, el mensaje compara el precio actual con el nuevo (pedido del equipo, 4 dic 2026)", () => {
+  const d = { costo: 1.68, fulfillment: 1.5, precio: 4.99 };
+  const r = calcularMargen(d)!;
+  const n = calcularMargen({ ...d, precio: 3.99 })!;
+  assert.equal(
+    textoWhatsapp({ nombre: "Wall Mold Remover Fiell", idDropi: "11329" }, d, r, undefined, { precio: 3.99, resultado: n }),
+    [
+      "*Wall Mold Remover Fiell* · ID 11329",
+      "Costo de mercancía: $1.68",
+      "Fulfillment: $1.50",
+      "Precio actual: $4.99 → Utilidad: $1.81 · Margen: 36 %",
+      "Con $1 menos: $3.99 → Utilidad: $0.81 · Margen: 20 %",
+    ].join("\n"),
+  );
+  // Si sube, «más»; con centavos, la diferencia los lleva.
+  const sube = calcularMargen({ ...d, precio: 5.49 })!;
+  assert.equal(textoWhatsapp({ nombre: "X" }, d, r, undefined, { precio: 5.49, resultado: sube }).split("\n").at(-1), "Con $0.50 más: $5.49 → Utilidad: $2.31 · Margen: 42 %");
+  // Igual al actual o sin precio nuevo: el mensaje de siempre.
+  assert.equal(textoWhatsapp({ nombre: "X" }, d, r, undefined, { precio: 4.99, resultado: r }), textoWhatsapp({ nombre: "X" }, d, r));
+});
+
 test("la lista de la calculadora es por SKU: un producto con público y privadas sale una vez, con los datos del público", () => {
   const sku = (id: string, codigo: string) => ({ id, codigo, nombre: `Producto ${codigo}` });
   const pub = (numero: number, dropiId: string, skuP: ReturnType<typeof sku> | null, extra: Partial<PublicacionParaCalculo> = {}): PublicacionParaCalculo => ({

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CuentasRepartidores } from "@/components/despacho/cuentas-repartidores";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
@@ -32,6 +33,12 @@ export default async function CuentasRepartidoresPage() {
         Una cuenta por delivery para entrar a su panel desde el celular: ve solo su ruta del día y lo que marca (entregado, pospuesto o fallido, con el cobro y
         las fotos) aparece al instante en Envíos Delivery. Entran por la misma página de inicio de sesión y llegan directo a su panel.
       </EncabezadoPagina>
+      <p className="m-0 text-sm">
+        <Link href="/repartidor/vista" className="font-semibold text-primario underline-offset-2 hover:underline">
+          Ver la app como un delivery (demostración)
+        </Link>
+        <span className="text-muted-foreground"> · la ruta real de cualquier repartidor, tal como la ve en el celular; no guarda nada.</span>
+      </p>
       {error ? (
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
           Falta correr en Supabase la migración 0362 (panel del repartidor).

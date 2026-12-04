@@ -9,6 +9,7 @@ import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { FORMAS_PAGO, MOTIVOS, SIN_FECHA, plata, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
+import { AVISO_VISTA, EnlaceCliente, useVistaPanel } from "./vista";
 
 /** La ubicación del celular, si la da en unos segundos (no frena la entrega si no). */
 function pedirUbicacion(): Promise<{ lat: number; lng: number } | null> {
@@ -80,6 +81,7 @@ function Foto({ id, foto, alElegir, texto, tieneGuardadas }: { id: string; foto:
 function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volver: string; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
+  const { soloVista } = useVistaPanel();
   const [forma, setForma] = useState<FormaPago>("efectivo");
   const [monto, setMonto] = useState(pedido.porCobrar !== null ? pedido.porCobrar.toFixed(2) : "");
   const [foto, setFoto] = useState<File | null>(null);
@@ -90,6 +92,10 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
   const igual = pedido.porCobrar !== null && Number.isFinite(montoN) && Math.abs(montoN - pedido.porCobrar) < 0.005;
 
   async function confirmar() {
+    if (soloVista) {
+      mostrarToast(AVISO_VISTA);
+      return alCerrar();
+    }
     setEnviando(true);
     try {
       const d = new FormData();
@@ -191,6 +197,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
 function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido: PedidoRuta; inicial: "POSPUESTO" | "FALLIDO"; fechas: { iso: string; texto: string }[]; volver: string; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
+  const { soloVista } = useVistaPanel();
   const [tipo, setTipo] = useState(inicial);
   const [motivo, setMotivo] = useState<string>(MOTIVOS[0]);
   const [fecha, setFecha] = useState(fechas[0]?.iso ?? "");
@@ -202,6 +209,10 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
   const producto = pedido.productos[0] ?? "";
 
   async function guardar() {
+    if (soloVista) {
+      mostrarToast(AVISO_VISTA);
+      return alCerrar();
+    }
     setEnviando(true);
     try {
       const d = new FormData();
@@ -349,6 +360,7 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
 /** La ficha del pedido (pantalla 2 del prototipo) con sus dos hojas. */
 export function FichaPedidoRepartidor({ pedido, fechas, volver, seMarca }: { pedido: PedidoRuta; fechas: { iso: string; texto: string }[]; volver: string; seMarca: boolean }) {
   const [hoja, setHoja] = useState<null | "entregado" | "POSPUESTO" | "FALLIDO">(null);
+  const { soloVista } = useVistaPanel();
   const tel = telefonoLimpio(pedido.cliente?.telefono);
   const mapa = enlaceMapa(pedido.cliente?.direccion, pedido.cliente?.corregimiento);
   const cobrar = pedido.porCobrar ?? 0;
@@ -394,16 +406,16 @@ export function FichaPedidoRepartidor({ pedido, fechas, volver, seMarca }: { ped
           <div className="flex flex-col gap-0.5">
             <span className={seccion}>CLIENTE</span>
             <span className="text-[15px] font-semibold">{pedido.cliente?.nombre?.trim() || "Sin nombre en el pedido"}</span>
-            <span className="text-[13px] text-[#3f3f46]">{pedido.cliente?.telefono ? `Tel. ${pedido.cliente.telefono}` : "Sin teléfono"}</span>
+            <span className="text-[13px] text-[#3f3f46]">{pedido.cliente?.telefono ? (soloVista && tel ? `Tel. ${tel.corto.replace("tel. ", "")}` : `Tel. ${pedido.cliente.telefono}`) : "Sin teléfono"}</span>
           </div>
           {tel && (
             <div className="grid grid-cols-2 gap-2">
-              <a href={`tel:${tel.tel}`} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline">
+              <EnlaceCliente href={`tel:${tel.tel}`} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline">
                 Llamar
-              </a>
-              <a href={tel.wa} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline">
+              </EnlaceCliente>
+              <EnlaceCliente href={tel.wa} nueva className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline">
                 WhatsApp
-              </a>
+              </EnlaceCliente>
             </div>
           )}
           <div className="h-px bg-[#e3e3e3]" />

@@ -4,7 +4,7 @@ import type { ComponentType } from "react";
 import { COLORES, type Color } from "@/components/panel/colores-tablero";
 import { useFiltros } from "@/components/tabla/ganchos";
 import { anilloFoco } from "@/components/ui/field";
-import { EnlaceIcon, InventarioIcon, MargenIcon, TiendaIcon } from "@/lib/nav-icons";
+import { DropshipperIcon, EnlaceIcon, InventarioIcon, MargenIcon, TiendaIcon } from "@/lib/nav-icons";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
 import { alternarAtajo, atajoActivo, type AtajoFiltro } from "@/lib/tabla/atajos";
 import { DEF_PUBLICACIONES_EFFI, POCO_STOCK_EFFI, estadoVinculoEffi, margenBajoEffi, pocoStockEffi, sinStockEffi, type FilaPublicacionEffi } from "./def-publicaciones-effi";
@@ -49,6 +49,15 @@ const TARJETAS: Tarjeta[] = [
     color: "rojo",
     cuenta: margenBajoEffi,
     atajo: { id: "margen-bajo", etiqueta: "Margen bajo", ayuda: "Filtrar la lista: margen bajo", filtro: seleccion("margenNivel", "bajo") },
+  },
+  {
+    id: "verificar-dropshipper",
+    titulo: "Verificar con dropshipper",
+    detalle: "Con stock en la bodega de un dropshipper y sin ventas en 30 días",
+    icono: DropshipperIcon,
+    color: "azul",
+    cuenta: (f) => f.verificarDropshipper,
+    atajo: { id: "verificar-dropshipper", etiqueta: "Verificar con dropshipper", ayuda: "Filtrar la lista: bodega de dropshipper sin ventas en 30 días", filtro: seleccion("dropshipper", "verificar") },
   },
   {
     id: "sin-stock",
