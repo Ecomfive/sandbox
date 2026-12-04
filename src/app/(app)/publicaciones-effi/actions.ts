@@ -5,7 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { consultarEffi, modificarEffi } from "@/lib/effi/api";
 import { montoEffi, tarifasDeArticulo } from "@/lib/effi/articulos";
-import { armarPreciosEffi, precioValido, type CambioPreciosEffi } from "@/lib/effi/precios";
+import { armarPreciosEffi, precioValido, type CambioPreciosEffi, nombreEffiValido } from "@/lib/effi/precios";
 import { PAIS_DE_EFFI, sincronizarEffi, type ResumenLecturaEffi } from "@/lib/effi/sincronizar";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
@@ -150,4 +150,44 @@ export async function cambiarPreciosEffi(
   });
   revalidatePath("/publicaciones-effi");
   return { ok: true, ...quedo };
+}
+
+/**
+ * «Cambiar nombre» de la ficha (4 dic 2026, pedido de Hernán): cambia en Effi el nombre del artículo (su `descripcion`) al instante por su API, como los
+ * precios: se manda solo ese campo, se vuelve a leer el artículo para guardar aquí lo que quedó en Effi y queda en la auditoría.
+ */
+export async function cambiarNombreEffi(id: string, nombreCrudo: unknown): Promise<{ ok: true; nombre: string } | { error: string }> {
+  const usuario = await requireModuloEscritura("publicaciones-effi");
+  if (typeof id !== "string" || !UUID.test(id)) return { error: "Datos no válidos." };
+  const leido = nombreEffiValido(nombreCrudo);
+  if ("error" in leido) return leido;
+  const supabase = createServiceClient();
+  const { data: pub, error: errorPub } = await supabase.from("effi_publicaciones").select("nombre, effi_id, en_effi, pais_id").eq("id", id).maybeSingle();
+  if (errorPub) return { error: /effi_publicaciones|schema cache|does not exist/i.test(errorPub.message) ? FALTA : "No se pudo leer el artículo." };
+  if (!pub) return { error: "Ese artículo ya no existe. Recarga la página." };
+  if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, pub.pais_id as string))) return { error: SIN_ACCESO_PAIS };
+  if (!pub.en_effi) return { error: "Este artículo ya no aparece en Effi: no se puede cambiar su nombre." };
+  const effiId = Number(pub.effi_id);
+  if (!Number.isInteger(effiId) || effiId <= 0) return { error: "El artículo no tiene un ID de Effi válido." };
+  if (leido.nombre === String(pub.nombre ?? "").replace(/\s+/g, " ").trim()) return { error: "El nombre es el mismo que ya tiene." };
+
+  const r = await modificarEffi("articulo", { id: effiId, descripcion: leido.nombre });
+  if (!r.ok) return { error: r.error };
+
+  // Lo que quedó en Effi (no lo que se pidió).
+  const despues = await consultarEffi<Record<string, unknown>>("articulo", { id: effiId, pagina: 1, por_pagina: 1 });
+  const actual = despues.ok ? despues.data.find((a) => Number(a.id) === effiId) : undefined;
+  const quedo = typeof actual?.descripcion === "string" && actual.descripcion.trim() ? actual.descripcion.replace(/\s+/g, " ").trim() : leido.nombre;
+  await supabase.from("effi_publicaciones").update({ nombre: quedo, actualizado_en: new Date().toISOString() }).eq("id", id);
+  await registrarAuditoria({
+    accion: "cambiar_nombre_effi",
+    entidad: "effi_publicaciones",
+    entidadId: id,
+    detalle: `ID ${pub.effi_id as string}: nombre cambiado en Effi`,
+    antes: { Nombre: String(pub.nombre ?? "") },
+    despues: { Nombre: quedo },
+  });
+  revalidatePath("/publicaciones-effi");
+  if (quedo !== leido.nombre) return { error: `Effi guardó otro nombre: «${quedo}».` };
+  return { ok: true, nombre: quedo };
 }

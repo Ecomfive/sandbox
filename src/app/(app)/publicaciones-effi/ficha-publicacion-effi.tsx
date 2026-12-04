@@ -23,7 +23,7 @@ import { ComprasProducto } from "../producto/compras-producto";
 import { EnCaminoProducto } from "../producto/en-camino-producto";
 import { FichaProductoEmbebida } from "../producto/ficha-producto-embebida";
 import { AvisoEnCamino } from "../publicaciones-dropi/ventas-publicacion";
-import { cambiarPreciosEffi, vincularPublicacionEffi } from "./actions";
+import { cambiarNombreEffi, cambiarPreciosEffi, vincularPublicacionEffi } from "./actions";
 import type { FilaPublicacionEffi, ProductoEffi } from "./def-publicaciones-effi";
 import { InsigniaConectadoEffi } from "./insignia-conectado-effi";
 import { plataformasDePais } from "@/lib/plataformas";
@@ -81,6 +81,66 @@ function CampoPrecio({ etiqueta, valor, alCambiar, moneda }: { etiqueta: string;
  * precio mínimo, y «Guardar precios en Effi» los cambia en Effi al instante (9 nov 2026, pedido de Hernán para Nicol). La utilidad
  * y el margen se recalculan mientras se escribe.
  */
+/**
+ * El nombre del artículo en Effi, que se puede cambiar desde aquí (4 dic 2026, pedido de Hernán): «Cambiar nombre» lo escribe en Effi al instante (su
+ * campo `descripcion`) y lo guarda como quedó allá.
+ */
+function NombreEffi({ p, puedeEscribir }: { p: FilaPublicacionEffi; puedeEscribir: boolean }) {
+  const { mostrarToast } = useToast();
+  const [guardando, empezar] = useTransition();
+  const [nombre, setNombre] = useState(p.nombre);
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState(p.nombre);
+  const editable = puedeEscribir && p.conectado;
+  const guardar = () =>
+    empezar(async () => {
+      const r = await cambiarNombreEffi(p.id, valor).catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
+      if ("error" in r) return mostrarToast(r.error, "destructive");
+      setNombre(r.nombre);
+      setValor(r.nombre);
+      setEditando(false);
+      mostrarToast("Nombre cambiado en Effi");
+    });
+  if (!editando)
+    return (
+      <Dato etiqueta="Nombre en Effi">
+        <span className="flex flex-wrap items-center gap-2">
+          <span>{nombre}</span>
+          {editable && (
+            <Button type="button" variant="ghost" onClick={() => setEditando(true)}>
+              Cambiar nombre
+            </Button>
+          )}
+        </span>
+      </Dato>
+    );
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className={labelClassSm} htmlFor={`nombre-effi-${p.id}`}>
+        Nombre en Effi
+      </label>
+      <input id={`nombre-effi-${p.id}`} value={valor} onChange={(e) => setValor(e.target.value)} maxLength={150} className={fieldClass} autoFocus />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" disabled={guardando || valor.trim().length < 3 || valor.trim() === nombre} onClick={guardar}>
+          {guardando ? "Guardando en Effi…" : "Guardar nombre en Effi"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={guardando}
+          onClick={() => {
+            setValor(nombre);
+            setEditando(false);
+          }}
+        >
+          Cancelar
+        </Button>
+        <span className="text-xs text-muted-foreground">Se cambia en Effi al instante.</span>
+      </div>
+    </div>
+  );
+}
+
 function PreciosEffi({ p, moneda, puedeEscribir }: { p: FilaPublicacionEffi; moneda: MonedaPublicaciones; puedeEscribir: boolean }) {
   const { mostrarToast } = useToast();
   const [guardando, empezar] = useTransition();
@@ -378,7 +438,7 @@ export function FichaPublicacionEffi({
           <div className="flex gap-4">
             <FotoAmpliable url={p.fotoUrl} nombre={p.nombre} tam="h-24 w-24" />
             <div className="grid min-w-0 flex-1 gap-3">
-              <Dato etiqueta="Nombre en Effi">{p.nombre}</Dato>
+              <NombreEffi key={p.id} p={p} puedeEscribir={puedeEscribir} />
               <div className="flex">
                 <InsigniaConectadoEffi conectado={p.conectado} />
               </div>
