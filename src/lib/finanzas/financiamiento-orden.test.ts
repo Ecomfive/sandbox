@@ -36,6 +36,18 @@ test("un costo cargado reemplaza el estimado del préstamo de las mismas OC", ()
   assert.equal(r.get("ECOM-4")?.total, 0, "un socio sin tasa no suma costo");
 });
 
+test("una OC con dos financiamientos (primer y segundo pago) suma los dos", () => {
+  const movs = [
+    { ...mov({ ordenes: ["ECOM01-0300"], vence: "2026-10-30", monto: 740 }), financiamiento: "clickup:a" },
+    { ...mov({ tipo: "costo", ordenes: ["ECOM01-0300"], monto: 148 }), financiamiento: "clickup:a" },
+    { ...mov({ ordenes: ["ECOM01-0300"], vence: "2026-10-30", monto: 740 }), financiamiento: "clickup:b" },
+  ];
+  const r = financiamientoPorOrden(movs, tasas, new Map(), "2026-11-19");
+  assert.equal(r.get("ECOM01-0300")?.capital, 1480);
+  assert.equal(r.get("ECOM01-0300")?.real, 148, "el costo del primero");
+  assert.ok((r.get("ECOM01-0300")?.estimado ?? 0) > 0, "el segundo, sin costo cargado, se estima");
+});
+
 test("suma el financiamiento al costo por unidad sin tocar el costo puesto", () => {
   const por = new Map([["ECOM-1", { codigo: "ECOM-1", capital: 500, real: 100, estimado: 0, total: 100 }]]);
   const [c, d] = conFinanciamiento([{ codigo: "ecom-1", total: 1000, unidades: 100 }, { codigo: "ECOM-9", total: 50, unidades: 10 }], por);
