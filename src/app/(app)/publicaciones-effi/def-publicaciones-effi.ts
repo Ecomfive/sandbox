@@ -1,4 +1,5 @@
 import type { EtapaCotizacion } from "@/lib/compras/en-camino";
+import type { BodegaConVentas } from "@/lib/effi/dropshippers";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
 import type { DefTabla } from "@/lib/tabla/motor";
 
@@ -59,6 +60,15 @@ export interface FilaPublicacionEffi {
   sinEnvioCamino: number;
   enCotizacion: number;
   etapaCotizacion: EtapaCotizacion | null;
+  /**
+   * Las bodegas de los dropshippers (sus privatizaciones en Effi, migración 1000, 4 dic 2026): las que tienen stock, con lo que vendieron en 30 días, y las que
+   * vendieron aunque ya no tengan. Solo se muestran: el sistema no las toca ni las cuenta en el stock.
+   */
+  bodegasDropshippers: BodegaConVentas[];
+  /** Si ya hay ventas por bodega leídas (sin ellas, «Verificar con dropshipper» no juzga). */
+  ventasDropshippersLeidas: boolean;
+  /** Alguna bodega de dropshipper con stock, que no es nueva, sin ventas netas en 30 días (la regla de Dropi). */
+  verificarDropshipper: boolean;
 }
 
 export const estadoVinculoEffi = (f: FilaPublicacionEffi): "vinculado" | "sugerido" | "sin_vincular" => (f.producto ? "vinculado" : f.sugerido ? "sugerido" : "sin_vincular");
@@ -115,6 +125,17 @@ export const DEF_PUBLICACIONES_EFFI: DefTabla<FilaPublicacionEffi> = {
         { valor: "sin_vincular", etiqueta: "Sin candidato" },
       ],
       agrupable: true,
+    },
+    {
+      id: "dropshipper",
+      etiqueta: "Bodegas de dropshippers",
+      tipo: "seleccion",
+      valores: (f) => [f.verificarDropshipper ? "verificar" : f.bodegasDropshippers.some((b) => b.stock > 0) ? "con_bodega" : "sin_bodega"],
+      opciones: () => [
+        { valor: "verificar", etiqueta: "Verificar con el dropshipper (sin ventas en 30 días)" },
+        { valor: "con_bodega", etiqueta: "Con stock en bodegas de dropshippers" },
+        { valor: "sin_bodega", etiqueta: "Sin bodegas de dropshippers" },
+      ],
     },
     {
       id: "stockNivel",

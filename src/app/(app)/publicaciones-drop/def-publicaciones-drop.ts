@@ -92,7 +92,9 @@ export interface FilaPublicacionDrop {
   /** Los clientes con exclusivo activo (lo que Drop les guarda aparte). */
   clientesExclusivos: string[];
   /** Cada exclusivo como lo da Drop: cliente, variante, unidades y si está activo (4 dic 2026, para la ficha). */
-  exclusivos: { cliente: string; variante: string | null; cantidad: number; activo: boolean }[];
+  exclusivos: { cliente: string; variante: string | null; cantidad: number; activo: boolean; ventas30: number | null }[];
+  /** Quiénes vendieron la publicación en los últimos 30 días y cuánto (netas), del que más al que menos (migración 0389); null sin esa lectura. */
+  ventasPorCliente: { cliente: string; netas30: number }[] | null;
   /** «Ventas en caída» y «Verificar dropshipper», con las reglas de Gestión de IDs Dropi (`src/lib/publicaciones-drop/ventas.ts`). */
   ventasEnCaida: boolean;
   verificarDropshipper: boolean;
