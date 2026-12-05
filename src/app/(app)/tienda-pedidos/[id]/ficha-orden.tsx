@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
@@ -54,6 +55,15 @@ const soloDia = (v: string) => /T17:00:00(\.0+)?(Z|\+00(:00)?)$/.test(v);
 /** Cómo pagó al recibir (14 nov 2026). */
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 const ETIQUETA_FASE: Record<string, string> = { por_confirmar: "Por confirmar", confirmada: "Confirmada", despachada: "Despachada", entregada: "Entregada", fallida: "Fallida", devuelta: "Devuelta", cancelada: "Cancelada" };
+const ESTADO_OTRO_PEDIDO: Record<string, { etiqueta: string; tono: "exito" | "neutro" | "aviso" | "peligro" }> = {
+  entregada: { etiqueta: "Entregado", tono: "exito" },
+  en_transito: { etiqueta: "En camino", tono: "neutro" },
+  preparada: { etiqueta: "Preparado", tono: "neutro" },
+  pendiente: { etiqueta: "Pendiente", tono: "aviso" },
+  devuelta: { etiqueta: "Devuelto", tono: "peligro" },
+  cancelada: { etiqueta: "Cancelado", tono: "peligro" },
+  no_gestionada: { etiqueta: "No gestionado", tono: "peligro" },
+};
 
 function Seccion({ id, titulo, icono: Icono, extra, children }: { id: string; titulo: string; icono: (typeof SECCIONES)[number]["icono"]; extra?: ReactNode; children: ReactNode }) {
   return (
@@ -252,7 +262,7 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
 
 export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial = null }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
-  const { o, lineas, cliente, anteriores, entrega } = orden;
+  const { o, lineas, cliente, anteriores, otrosPedidos, entrega } = orden;
   const deShopify = o.origen === "shopify";
   const entregados = anteriores.filter((e) => e === "entregada").length;
   const devueltos = anteriores.filter((e) => e === "devuelta").length;
@@ -364,10 +374,45 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                 <EditarDireccion key={`${cliente?.direccion ?? ""}|${cliente?.corregimiento ?? ""}`} ordenId={orden.id} direccion={cliente?.direccion ?? null} corregimiento={cliente?.corregimiento ?? null} />
               </div>
             )}
-            <p className="m-0 text-sm">
-              <span className="text-muted-foreground">Pedidos anteriores del cliente: </span>
-              {anteriores.length ? `${anteriores.length} · ${entregados} ${entregados === 1 ? "entregado" : "entregados"}${devueltos ? ` · ${devueltos} ${devueltos === 1 ? "devuelto" : "devueltos"}` : ""}` : "ninguno"}
-            </p>
+            <div className="flex flex-col gap-2">
+              <p className="m-0 text-sm">
+                <span className="text-muted-foreground">Pedidos anteriores del cliente: </span>
+                {anteriores.length ? `${anteriores.length} · ${entregados} ${entregados === 1 ? "entregado" : "entregados"}${devueltos ? ` · ${devueltos} ${devueltos === 1 ? "devuelto" : "devueltos"}` : ""}` : "ninguno"}
+              </p>
+              {otrosPedidos.length > 0 && (() => {
+                const renderFila = (op: (typeof otrosPedidos)[number]) => {
+                  const est = op.estadoEntrega ? ESTADO_OTRO_PEDIDO[op.estadoEntrega] : null;
+                  return (
+                    <li key={op.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <Link href={`/tienda-pedidos/${op.id}`} className={`font-semibold text-primario hover:underline ${anilloFoco}`}>
+                          {op.numero || "Sin número"}
+                        </Link>
+                        {op.tienda && <span className="text-muted-foreground">{op.tienda}</span>}
+                        {op.fecha && <span className="text-muted-foreground tabular-nums">{formatearFecha(op.fecha)}</span>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {est ? <Pastilla tono={est.tono}>{est.etiqueta}</Pastilla> : op.estadoEntrega ? <Pastilla>{op.estadoEntrega}</Pastilla> : null}
+                        <span className="font-medium text-foreground tabular-nums">{dinero(op.total)}</span>
+                      </div>
+                    </li>
+                  );
+                };
+                return (
+                  <div className="flex flex-col gap-1.5">
+                    <ul className="m-0 flex list-none flex-col gap-1 p-0">{otrosPedidos.slice(0, 3).map(renderFila)}</ul>
+                    {otrosPedidos.length > 3 && (
+                      <details className="text-xs">
+                        <summary className={`cursor-pointer select-none font-medium text-primario hover:underline ${anilloFoco}`}>
+                          Ver los {otrosPedidos.length} pedidos del cliente
+                        </summary>
+                        <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">{otrosPedidos.slice(3).map(renderFila)}</ul>
+                      </details>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </Seccion>
 
           <Seccion id={sid("productos")} titulo={S("productos").titulo} icono={S("productos").icono} extra={<span className="text-xs text-muted-foreground">{lineas.reduce((t, l) => t + (Number(l.cantidad) || 0), 0)} unidades</span>}>
