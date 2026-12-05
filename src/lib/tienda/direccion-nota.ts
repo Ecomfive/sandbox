@@ -14,26 +14,21 @@ export const esLineaDeCambioDireccion = (linea: string) => /^\s*(cambio|cambi[o�
 
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/** Deja solo letras, números y espacios normales (sin puntos, comas, barras, guiones, emojis ni símbolos). */
 const limpiarTexto = (t: string) =>
   t
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ")
-    .replace(/[\r\n\t]+/g, ", ")
-    .replace(/[/\\|•▪▸►◆★☆→←]+/g, ", ")
-    .replace(/[#*_~`^]+/g, " ")
-    .replace(/\.{2,}/g, ".")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
     .replace(/\s+/g, " ")
-    .replace(/\s*,\s*/g, ", ")
-    .replace(/,(\s*,)+/g, ",")
-    .replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, "")
     .trim();
 
-/** Parte la dirección en pedazos por comas, puntos y punto y coma, sin repetir ni dejar uno que ya está dicho dentro de otro. */
+/** Parte la dirección en pedazos por comas, puntos y barras para quitar repeticiones, y une con espacio normal. */
 function sinRepetidos(texto: string): string {
   const partes = texto
-    .split(/[,;]/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
+    .split(/[,.;:/\\|]+/)
+    .map((p) => limpiarTexto(p))
     .filter(Boolean);
-  // Para comparar: sin acentos, sin signos y con espacios a los lados, así «casa 1» no cuenta como parte de «casa 12».
+  // Para comparar: sin acentos y con espacios a los lados, así «casa 1» no cuenta como parte de «casa 12».
   const clave = (p: string) => ` ${sinAcentos(p).replace(/[^a-z0-9]+/g, " ").trim()} `;
   const vistas: string[] = [];
   for (const p of partes) {
@@ -41,58 +36,42 @@ function sinRepetidos(texto: string): string {
     vistas.push(p);
   }
   // Un pedazo que ya está completo dentro de otro más largo (el corregimiento que la dirección vuelve a decir) sobra.
-  return vistas.filter((p, i) => !vistas.some((o, j) => j !== i && clave(o).length > clave(p).length && clave(o).includes(clave(p)))).join(", ");
+  return vistas
+    .filter((p, i) => !vistas.some((o, j) => j !== i && clave(o).length > clave(p).length && clave(o).includes(clave(p))))
+    .join(" ");
 }
 
 /** Rótulos que no dicen nada: «Corregimiento de Tortí» → «Tortí». */
 function sinRotulos(texto: string): string {
-  return texto.replace(/\b(provincia|distrito|corregimiento|municipio)\s+(de\s+(la\s+|los\s+|las\s+)?)?/gi, "").replace(/\s+/g, " ").replace(/,\s*,/g, ",").trim();
+  return texto.replace(/\b(provincia|distrito|corregimiento|municipio)\s+(de\s+(la\s+|los\s+|las\s+)?)?/gi, "").replace(/\s+/g, " ").trim();
 }
 
-const ABREVIATURAS: [RegExp, string][] = [
-  [/\bavenida\b/gi, "Av."],
-  [/\bapartamento\b/gi, "Apto."],
-  [/\bedificio\b/gi, "Edif."],
-  [/\burbanizaci[oó]n\b/gi, "Urb."],
-  [/\bresidencial\b/gi, "Res."],
-  [/\bbarriada\b/gi, "Bda."],
-  [/\bdiagonal\b/gi, "Diag."],
-  [/\bcarretera\b/gi, "Carr."],
-  [/\btransversal\b/gi, "Transv."],
-  [/\bcalle\b/gi, "C."],
-  [/\bnumero\b|\bnúmero\b/gi, "N."],
-];
-
-function abreviado(texto: string): string {
-  let t = texto;
-  for (const [re, ab] of ABREVIATURAS) t = t.replace(re, ab);
-  return t.replace(/\s+/g, " ").trim();
-}
-
-/** El país al final sobra: la tienda ya es de ese país («…, Costa del Este, Panamá»). */
-const sinPais = (texto: string) => texto.replace(/[,\s]+(rep[uú]blica de\s+)?(panam[aá]|costa rica)\.?$/i, "").trim() || texto;
+/** El país al final sobra: la tienda ya es de ese país («… Costa del Este Panamá»). */
+const sinPais = (texto: string) => texto.replace(/\s+(rep[uú]blica de\s+)?(panam[aá]|costa rica)$/i, "").trim() || texto;
 
 export interface DireccionParaNota {
   /** La dirección ya resumida, sin cortar nada. */
   texto: string;
-  /** Se resumió para que cupiera (se quitaron repeticiones, rótulos, abreviaturas o el país). */
+  /** Se resumió para que cupiera (se quitaron repeticiones, rótulos o el país). */
   resumida: boolean;
   /** Aun resumida pasa de `MAX_DIRECCION_EN_NOTA`: se deja completa (no se corta) y la persona debe saberlo. */
   larga: boolean;
 }
 
 /**
- * La dirección para la nota: «corregimiento, dirección exacta» (de lo general a lo particular, como la escriben las asesoras). Siempre quita repeticiones;
- * si todavía no cabe en `max`, va quitando rótulos («Corregimiento de»), abreviando («Avenida» → «Av.») y, al final, el país. Nunca corta la dirección.
+ * La dirección para la nota: «corregimiento dirección exacta» solo con letras, números y espacios (sin puntos, comas, guiones, barras ni símbolos),
+ * respetando las palabras tal como las escribió la persona (sin abreviarlas). Siempre quita repeticiones; si todavía no cabe en `max`, quita rótulos y el país.
  */
 export function direccionParaNota(direccion: string, corregimiento: string, max: number = MAX_DIRECCION_EN_NOTA): DireccionParaNota {
-  const original = limpiarTexto([corregimiento, direccion].map((x) => (x ?? "").trim()).filter(Boolean).join(", "));
-  let t = sinRepetidos(original);
-  const pasos: ((x: string) => string)[] = [sinRotulos, abreviado, sinPais];
+  const conSeparadores = [corregimiento, direccion].map((x) => (x ?? "").trim()).filter(Boolean).join(", ");
+  const original = limpiarTexto(conSeparadores);
+  let t = sinRepetidos(conSeparadores);
+  const pasos: ((x: string) => string)[] = [sinRotulos, sinPais];
   for (const paso of pasos) {
     if (t.length <= max) break;
-    t = sinRepetidos(paso(t));
+    t = limpiarTexto(paso(t));
   }
+  t = limpiarTexto(t);
   return { texto: t, resumida: t !== original, larga: t.length > max };
 }
 

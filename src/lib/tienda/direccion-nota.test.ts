@@ -8,7 +8,7 @@ const EJEMPLOS = [
   "Bar la reina Vía querebalo",
   "Chitre Herrera brisas del sur Casa berjas blanca 44",
   "Policlinica de Betania",
-  "Delta de Higueronal, Distrito de Chepo, corregimiento de Tortí",
+  "Delta de Higueronal Distrito de Chepo corregimiento de Tortí",
 ];
 
 test("lo que las asesoras escribieron a mano cabe tal cual, sin tocarlo", () => {
@@ -21,24 +21,27 @@ test("lo que las asesoras escribieron a mano cabe tal cual, sin tocarlo", () => 
   }
 });
 
-test("el corregimiento va primero y se une con coma (de lo general a lo particular)", () => {
-  assert.equal(direccionParaNota("Casa 54, calle 3", "Juan Díaz").texto, "Juan Díaz, Casa 54, calle 3");
+test("el corregimiento va primero separado por espacio normal (sin comas)", () => {
+  assert.equal(direccionParaNota("Casa 54, calle 3", "Juan Díaz").texto, "Juan Díaz Casa 54 calle 3");
 });
 
 test("quita lo repetido sin perder nada más", () => {
   const r = direccionParaNota("Costa del este, Al final de la calle de Athanasiou, Costa del Este", "Costa del Este");
-  assert.equal(r.texto, "Costa del Este, Al final de la calle de Athanasiou");
+  assert.equal(r.texto, "Costa del Este Al final de la calle de Athanasiou");
   assert.equal(r.resumida, true);
   // «Casa 1» no es parte de «Casa 12»: no se descarta.
-  assert.equal(direccionParaNota("Casa 12, Casa 1", "").texto, "Casa 12, Casa 1");
+  assert.equal(direccionParaNota("Casa 12, Casa 1", "").texto, "Casa 12 Casa 1");
 });
 
-test("una dirección larga se resume sin cortarla: rótulos, abreviaturas y país", () => {
+test("una dirección larga se resume sin cortarla, sin signos y sin abreviar palabras", () => {
   const larga = "Provincia de Panamá, Distrito de San Miguelito, Corregimiento de Belisario Porras, Urbanización Los Andes número 2, Edificio Torre Azul, Apartamento 5B, Avenida Principal, Panamá";
   const r = direccionParaNota(larga, "");
   assert.ok(r.texto.length < larga.length);
-  for (const clave of ["San Miguelito", "Belisario Porras", "Los Andes", "Torre Azul", "5B", "Principal"]) assert.ok(r.texto.includes(clave), `falta ${clave}: ${r.texto}`);
+  for (const clave of ["San Miguelito", "Belisario Porras", "Urbanización Los Andes", "Edificio Torre Azul", "Apartamento 5B", "Avenida Principal"]) {
+    assert.ok(r.texto.includes(clave), `falta ${clave}: ${r.texto}`);
+  }
   assert.ok(!/\bProvincia\b|\bDistrito\b|\bCorregimiento\b/.test(r.texto));
+  assert.ok(!/[.,/-]/.test(r.texto), `no debe llevar signos: ${r.texto}`);
   assert.equal(r.resumida, true);
 });
 
@@ -50,17 +53,17 @@ test("si aun así no cabe, queda completa (nunca recortada) y se avisa que es la
   assert.ok(r.texto.includes("doña Marta"));
 });
 
-test("sin repetir ni sobrar signos, emojis, barras ni #", () => {
-  assert.equal(direccionParaNota("  ,Calle 50,, casa 12 . ", " ").texto, "Calle 50, casa 12");
+test("sin puntos, comas, guiones, barras, emojis ni #", () => {
+  assert.equal(direccionParaNota("  ,Calle 50,, casa 12 . ", " ").texto, "Calle 50 casa 12");
   assert.equal(
-    direccionParaNota("📍 Ciudad Judicial / Pme / Via El Coco... Casa #44", "").texto,
-    "Ciudad Judicial, Pme, Via El Coco. Casa 44",
+    direccionParaNota("📍 Ciudad Judicial / Pme / Via El Coco... Casa J-71 #44", "Vista Alegre").texto,
+    "Vista Alegre Ciudad Judicial Pme Via El Coco Casa J 71 44",
   );
 });
 
-test("la línea va limpia sin prefijo «Cambio direccion, »", () => {
+test("la línea va limpia sin prefijo «Cambio direccion, » ni comas", () => {
   assert.equal(lineaCambioDireccion("Bda San Roque"), "Bda San Roque");
-  assert.equal(lineaCambioDireccion(direccionParaNota("Bda San Roque", "Aguadulce")), "Aguadulce, Bda San Roque");
+  assert.equal(lineaCambioDireccion(direccionParaNota("Bda San Roque", "Aguadulce")), "Aguadulce Bda San Roque");
 });
 
 test("reconoce una línea de cambio de dirección, la nuestra o la que escribió una asesora", () => {
