@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { dispararDesdeWebhook } from "@/lib/confirmacion-ia/servidor";
 import { procesarNotaDelBot } from "@/lib/tienda/nota-bot-servidor";
+import { llenarDistritoAlEntrar } from "@/lib/tienda/distrito-al-entrar";
 import { ponerEnEsperaAlEntrar } from "@/lib/tienda/espera-al-entrar";
 import { createServiceClient } from "@/lib/supabase/server";
 import { guardarOrdenesShopify, tiendasConfiguradas } from "@/lib/finanzas/sincronizar-shopify";
@@ -55,6 +56,8 @@ export async function POST(request: Request) {
     after(() => procesarNotaDelBot(createServiceClient(), { dominio, orden }));
     // Manual ATC (26 nov 2026): el pedido nuevo queda «En espera» y con «por confirmar datos» si la tienda lo tiene encendido (Tiendas Shopify).
     if (tema === "orders/create") after(() => ponerEnEsperaAlEntrar(createServiceClient(), { dominio, orden, origenClave: o?.origen_clave ?? null }));
+    // El «Distrito» (5 dic 2026): se llena con la ciudad para que al editar el pedido en Shopify no lo pida.
+    if (tema === "orders/create") after(() => llenarDistritoAlEntrar(createServiceClient(), { dominio, orden }));
     // Gestión de tienda: la hora del último aviso, para la pantalla Tiendas (si la tienda es una de las del sistema).
     if (app) await supabase.from("tiendas").update({ ultimo_aviso_en: new Date().toISOString() }).eq("dominio", dominio);
     if (tienda.unidadId) {

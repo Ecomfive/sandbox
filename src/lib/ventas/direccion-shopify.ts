@@ -11,6 +11,17 @@ export function segundaLineaConDistrito(pais: string | null | undefined, ciudad:
   return pais === "PA" && c ? `${SEPARADOR}${c}` : "";
 }
 
+/**
+ * La segunda línea de un pedido que entra, con el distrito agregado: conserva lo que ya traía (apartamento o referencia). null si no hay nada que hacer: no es de
+ * Panamá, no tiene ciudad o ya trae distrito.
+ */
+export function agregarDistrito(pais: string | null | undefined, segunda: string | null | undefined, ciudad: string | null | undefined): string | null {
+  const antes = (segunda ?? "").trim();
+  const distrito = segundaLineaConDistrito(pais, ciudad);
+  if (!distrito || antes.includes(SEPARADOR)) return null;
+  return antes ? `${antes} ${distrito}` : distrito;
+}
+
 /** Lo que `address2` suma a la dirección al leerla: el apartamento o la referencia y el distrito, sin repetir la ciudad (que ya va aparte). */
 export function restoDeLaDireccion(segunda: unknown, ciudad: unknown): string {
   if (typeof segunda !== "string") return "";

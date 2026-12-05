@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cambiarDireccionEnShopify, idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
+import { cambiarDireccionEnShopify, idDeOrden, llenarDistritoEnShopify, ponerEnEsperaEnShopify } from "./escribir-shopify";
 
 test("el id del aviso de Shopify: el de GraphQL o el número; nada raro", () => {
   assert.equal(idDeOrden({ admin_graphql_api_id: "gid://shopify/Order/6001", id: 6001 }), "gid://shopify/Order/6001");
@@ -125,4 +125,25 @@ test("cambiarDireccionEnShopify usa REST si GraphQL rechaza el país o región",
   assert.deepEqual(putBody, {
     order: { id: 2148, shipping_address: { address1: "Calle El Bosque 94", address2: "", city: "Bágala" } },
   });
+});
+
+test("llenarDistritoEnShopify manda la dirección igual y solo agrega el distrito", async (t) => {
+  const original = globalThis.fetch;
+  const envios: Record<string, unknown>[] = [];
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const direccion = { firstName: "Ana", lastName: "Prueba", company: null, address1: "Calle 1", address2: "Casa 2", city: "David", provinceCode: "PA-4", zip: null, phone: "+50760000000", countryCodeV2: "PA" };
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders", expires_in: 3600 });
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { input?: { shippingAddress?: Record<string, unknown> } } };
+    if (query.includes("shippingAddress {")) return responder({ data: { order: { cancelledAt: null, shippingAddress: direccion } } });
+    envios.push(variables.input?.shippingAddress ?? {});
+    return responder({ data: { orderUpdate: { userErrors: [] } } });
+  }) as typeof fetch;
+
+  const app = { tienda: "Prueba", dominio: "prueba-distrito.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  assert.equal(await llenarDistritoEnShopify(app, "gid://shopify/Order/1"), true);
+  assert.deepEqual(envios, [{ firstName: "Ana", lastName: "Prueba", address1: "Calle 1", address2: "Casa 2 ⁠David", city: "David", provinceCode: "PA-4", phone: "+50760000000", countryCode: "PA" }]);
 });

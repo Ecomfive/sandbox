@@ -2,7 +2,7 @@
 // etiquetas con `tagsAdd`/`tagsRemove` (solo tocan las etiquetas nombradas: no pisa las que otra persona o una app pusieron mientras tanto) y devuelve
 // cómo quedaron en Shopify. Necesita que la tienda haya aprobado `write_orders` en su app; si no, lanza el error en palabras del equipo. Solo servidor.
 
-import { segundaLineaConDistrito } from "../ventas/direccion-shopify";
+import { agregarDistrito, segundaLineaConDistrito } from "../ventas/direccion-shopify";
 import { notaConCambioDeDireccion } from "./direccion-nota";
 import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
 
@@ -495,6 +495,33 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     const campos = [...new Set(errores.flatMap((e) => e.field ?? []))].join(", ");
     throw new DireccionRechazada(`Shopify no cambió la dirección: ${errores[0].message}${campos ? ` (campo: ${campos})` : ""}. Respaldo REST ${res.status}: ${rest}`);
   }
+}
+
+/**
+ * Llena el «Distrito» de la dirección de un pedido (5 dic 2026): lo mismo que la ciudad, para que al editarlo en Shopify no salga «Falta el distrito».
+ * `orderUpdate` reemplaza la dirección entera, así que se manda tal como está y solo cambia `address2`. Un solo intento: si Shopify la rechaza no se reintenta
+ * quitando campos (se perderían). Devuelve false si no había nada que llenar.
+ */
+export async function llenarDistritoEnShopify(app: AppTienda, id: string): Promise<boolean> {
+  const token = await tokenConEscritura(app);
+  const d = await graphql<{
+    order: {
+      cancelledAt: string | null;
+      shippingAddress: Record<"firstName" | "lastName" | "company" | "address1" | "address2" | "city" | "provinceCode" | "zip" | "phone" | "countryCodeV2", string | null> | null;
+    } | null;
+  }>(app, token, "query($id: ID!) { order(id: $id) { cancelledAt shippingAddress { firstName lastName company address1 address2 city provinceCode zip phone countryCodeV2 } } }", { id });
+  const a = d.order?.shippingAddress;
+  if (!a || d.order?.cancelledAt) return false;
+  const address2 = agregarDistrito(a.countryCodeV2, a.address2, a.city);
+  if (!address2) return false;
+  const { countryCodeV2, ...resto } = a;
+  const direccion = Object.fromEntries(Object.entries({ ...resto, address2, countryCode: countryCodeV2 }).filter(([, v]) => v !== null));
+  const r = await graphql<{ orderUpdate: { userErrors: { message: string }[] } | null }>(app, token, "mutation($input: OrderInput!) { orderUpdate(input: $input) { userErrors { field message } } }", {
+    input: { id, shippingAddress: direccion },
+  });
+  const error = r.orderUpdate?.userErrors[0];
+  if (error) throw new Error(error.message);
+  return true;
 }
 
 /**
