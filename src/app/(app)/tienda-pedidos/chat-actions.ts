@@ -469,7 +469,7 @@ async function validarYEnviarPlantilla(
     .map((v) =>
       String(v ?? "")
         .trim()
-        .slice(0, 300),
+        .slice(0, 900),
     );
   if (valores.length < p.variables.length || valores.some((v) => !v))
     return { error: "Completa todas las variables de la plantilla." };

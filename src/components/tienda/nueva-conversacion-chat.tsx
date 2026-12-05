@@ -8,7 +8,11 @@ import {
   iniciarConversacionChat,
   plantillasDeTiendaChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
-import { rellenarPlantilla } from "@/lib/tienda/chat-tienda";
+import {
+  buscarPlantillaPersonalizada,
+  esPlantillaPersonalizada,
+  rellenarPlantilla,
+} from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { CrearPlantillaChat } from "./crear-plantilla-chat";
 
@@ -132,6 +136,7 @@ export function NuevaConversacionChat({
     });
   }
 
+  const personalizada = buscarPlantillaPersonalizada(plantillas ?? []);
   const filtradas = (plantillas ?? []).filter((p) => {
     const q = busqueda.trim().toLowerCase();
     if (!q) return true;
@@ -257,6 +262,18 @@ export function NuevaConversacionChat({
                   </p>
                 ) : (
                   <ul className="m-0 flex max-h-56 list-none flex-col gap-1.5 overflow-y-auto p-0">
+                    {personalizada && !busqueda.trim() && (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => seleccionarPlantilla(personalizada)}
+                          className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-primario/30 bg-primario-suave px-3 py-2.5 text-left text-xs font-semibold text-primario hover:opacity-90 ${anilloFoco}`}
+                        >
+                          <span>Mensaje personalizado</span>
+                          <span aria-hidden="true" className="text-sm">»</span>
+                        </button>
+                      </li>
+                    )}
                     {filtradas.map((p) => (
                       <li key={`${p.nombre}:${p.idioma}`}>
                         <button
@@ -302,20 +319,39 @@ export function NuevaConversacionChat({
                     {elegida.etiquetas.map((et, i) => (
                       <label key={i} className="flex flex-col gap-1">
                         <span className="text-xs font-medium text-muted-foreground">
-                          Variable {i + 1} ({et})
+                          {esPlantillaPersonalizada(elegida)
+                            ? `Mensaje personalizado ({{${i + 1}}})`
+                            : `Variable ${i + 1} (${et})`}
                         </span>
-                        <input
-                          type="text"
-                          required
-                          disabled={enviando}
-                          value={valores[i] ?? ""}
-                          onChange={(e) =>
-                            setValores((v) =>
-                              v.map((x, j) => (j === i ? e.target.value : x)),
-                            )
-                          }
-                          className={fieldClass}
-                        />
+                        {esPlantillaPersonalizada(elegida) ? (
+                          <textarea
+                            rows={3}
+                            maxLength={900}
+                            required
+                            disabled={enviando}
+                            value={valores[i] ?? ""}
+                            onChange={(e) =>
+                              setValores((v) =>
+                                v.map((x, j) => (j === i ? e.target.value : x)),
+                              )
+                            }
+                            placeholder="Escribe aquí el mensaje completo para el cliente…"
+                            className={`${fieldClass} resize-y`}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            required
+                            disabled={enviando}
+                            value={valores[i] ?? ""}
+                            onChange={(e) =>
+                              setValores((v) =>
+                                v.map((x, j) => (j === i ? e.target.value : x)),
+                              )
+                            }
+                            className={fieldClass}
+                          />
+                        )}
                       </label>
                     ))}
                   </div>
