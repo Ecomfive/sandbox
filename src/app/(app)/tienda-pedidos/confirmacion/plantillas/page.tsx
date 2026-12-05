@@ -25,7 +25,7 @@ export default async function PlantillasConfirmacionPage({
   const sp = await searchParams;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(
+  const { tiendas, tienda, faltaMigracion } = await tiendasDeLaPersona(
     supabase,
     pais.id,
     sp.tienda,
@@ -54,12 +54,21 @@ export default async function PlantillasConfirmacionPage({
                 href: rutaCon("/tienda-pedidos/confirmacion/por-atender", {
                   tienda: elegida?.id,
                 }),
+                activo: false,
               },
               {
                 texto: "Confirmación",
                 href: rutaCon("/tienda-pedidos/confirmacion", {
                   tienda: elegida?.id,
                 }),
+                activo: false,
+              },
+              {
+                texto: "Plantillas",
+                href: rutaCon("/tienda-pedidos/confirmacion/plantillas", {
+                  tienda: elegida?.id,
+                }),
+                activo: true,
               },
             ]}
           />

@@ -21,9 +21,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULOS = ["tienda-pedidos", "tienda-confirmacion"];
 const BUCKET_MEDIA = "whatsapp-importados";
 
-async function validarTiendaConectada(tiendaId: string, escritura: boolean) {
+async function validarTiendaConectada(
+  tiendaId: string,
+  escritura: boolean,
+): Promise<
+  | { error: string }
+  | {
+      usuario: Awaited<ReturnType<typeof requireAlgunModulo>>;
+      supabase: ReturnType<typeof createServiceClient>;
+      tiendaId: string;
+      tiendaNombre: string;
+    }
+> {
   const usuario = await requireAlgunModulo(MODULOS, escritura);
-  if (!UUID.test(String(tiendaId))) return { error: "Tienda no válida." } as const;
+  if (!UUID.test(String(tiendaId))) return { error: "Tienda no válida." };
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const { data: t } = await supabase
@@ -33,11 +44,11 @@ async function validarTiendaConectada(tiendaId: string, escritura: boolean) {
     .eq("pais_id", pais.id)
     .maybeSingle();
   if (!t || (await sinAccesoATiendas(supabase, [t.id as string]))) {
-    return { error: "No tienes acceso a esa tienda." } as const;
+    return { error: "No tienes acceso a esa tienda." };
   }
   const con = await conexionesIcomfly(supabase, [t.id as string]);
   if (!con?.get(t.id as string)?.conectado) {
-    return { error: "La tienda no está conectada a iComfly." } as const;
+    return { error: "La tienda no está conectada a iComfly." };
   }
   return { usuario, supabase, tiendaId: t.id as string, tiendaNombre: t.nombre as string };
 }
