@@ -2,7 +2,6 @@
 // etiquetas con `tagsAdd`/`tagsRemove` (solo tocan las etiquetas nombradas: no pisa las que otra persona o una app pusieron mientras tanto) y devuelve
 // cómo quedaron en Shopify. Necesita que la tienda haya aprobado `write_orders` en su app; si no, lanza el error en palabras del equipo. Solo servidor.
 
-import { segundaLineaConDistrito } from "../ventas/direccion-shopify";
 import { notaConCambioDeDireccion } from "./direccion-nota";
 import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
 
@@ -413,7 +412,7 @@ export async function marcarPagadoEnShopify(app: AppTienda, numero: string): Pro
 // ── Avisos de atención al cliente (26 nov 2026): cambiar la dirección del pedido y dejar «En espera» los pedidos nuevos.
 
 /**
- * Cambia la dirección de envío del pedido: «Dirección exacta» (`address1`) y «Corregimiento» (`city`, que es de donde el sistema lo lee; en Panamá se repite como distrito en `address2`). El bot todavía no entiende las direcciones
+ * Cambia la dirección de envío del pedido: «Dirección exacta» (`address1`) y «Corregimiento» (`city`, que es de donde el sistema lo lee; `address2` queda vacía porque la referencia ya va en la dirección exacta). El bot todavía no entiende las direcciones
  * enredadas que escribe el cliente y la asesora la arregla al confirmar. `orderUpdate` reemplaza la dirección entera, así que se leen los demás datos
  * (nombre, teléfono, ciudad, provincia, país) y se mandan igual. Pide `write_orders`. Lanza el error en palabras; si lanza, no cambió nada.
  */
@@ -435,7 +434,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     lastName: a.lastName,
     company: a.company,
     address1: cambio.direccion,
-    address2: segundaLineaConDistrito(a.countryCodeV2, ciudad),
+    address2: "",
     city: ciudad,
     provinceCode: a.provinceCode,
     zip: a.zip,
@@ -483,7 +482,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
       body: JSON.stringify({
         order: {
           id: Number(numId) || numId,
-          shipping_address: { address1: cambio.direccion, address2: entrada.address2, ...(ciudad ? { city: ciudad } : {}) },
+          shipping_address: { address1: cambio.direccion, address2: "", ...(ciudad ? { city: ciudad } : {}) },
         },
       }),
       signal: AbortSignal.timeout(20_000),
