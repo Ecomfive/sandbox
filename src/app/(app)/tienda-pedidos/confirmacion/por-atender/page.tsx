@@ -43,7 +43,10 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
             tiendas={tiendas}
             tiendaId={tienda?.id ?? null}
             sinTodas={limitado}
-            enlaces={[{ texto: "Por atender", href: rutaCon("/tienda-pedidos/confirmacion", { tienda: tienda?.id }), activo: true }]}
+            enlaces={[
+              { texto: "Por atender", href: rutaCon("/tienda-pedidos/confirmacion", { tienda: tienda?.id }), activo: true },
+              { texto: "Plantillas", href: rutaCon("/tienda-pedidos/confirmacion/plantillas", { tienda: tienda?.id }) },
+            ]}
           />
           <PorAtenderLista
             datos={datos}

@@ -10,6 +10,7 @@ import {
 } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { rellenarPlantilla } from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
+import { CrearPlantillaChat } from "./crear-plantilla-chat";
 
 const PREFIJO_PAIS: Record<string, string> = {
   PA: "+507",
@@ -52,6 +53,8 @@ export function NuevaConversacionChat({
   const [elegida, setElegida] = useState<PlantillaChat | null>(null);
   const [valores, setValores] = useState<string[]>([]);
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
+  const [crearPlantilla, setCrearPlantilla] = useState(false);
+  const [recargarPlantillas, setRecargarPlantillas] = useState(0);
   const [enviando, empezar] = useTransition();
 
   useEffect(() => {
@@ -76,7 +79,7 @@ export function NuevaConversacionChat({
     return () => {
       vivo = false;
     };
-  }, [abierto, tiendaId]);
+  }, [abierto, tiendaId, recargarPlantillas]);
 
   const prefijo = PREFIJO_PAIS[codigoPais.toUpperCase()] ?? "+";
 
@@ -223,13 +226,22 @@ export function NuevaConversacionChat({
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={labelClass}>Plantilla aprobada (iComfly)</span>
-                  <input
-                    type="search"
-                    value={busqueda}
-                    onChange={(e) => setBusqueda(e.target.value)}
-                    placeholder="Buscar plantilla…"
-                    className="h-8 w-52 max-w-full rounded-lg border border-border-control bg-card px-2.5 text-xs"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      value={busqueda}
+                      onChange={(e) => setBusqueda(e.target.value)}
+                      placeholder="Buscar plantilla…"
+                      className="h-8 w-44 max-w-full rounded-lg border border-border-control bg-card px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCrearPlantilla(true)}
+                      className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-primario hover:bg-muted ${anilloFoco}`}
+                    >
+                      + Crear plantilla
+                    </button>
+                  </div>
                 </div>
                 {errorCarga ? (
                   <p role="alert" className="m-0 rounded-lg bg-destructive-soft px-3 py-2 text-xs text-destructive">
@@ -354,6 +366,16 @@ export function NuevaConversacionChat({
           </form>
         </Ventana>
       )}
+      <CrearPlantillaChat
+        tiendas={tiendas}
+        tiendaInicial={tiendaId}
+        abierto={crearPlantilla}
+        alCerrar={() => setCrearPlantilla(false)}
+        alCreada={(idT) => {
+          setTiendaId(idT);
+          setRecargarPlantillas((n) => n + 1);
+        }}
+      />
     </>
   );
 }
