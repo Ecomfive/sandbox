@@ -215,6 +215,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1002", que: "Financiamientos: pagos por lote (PAG-0001, comprobante y comentario) y préstamos entre países sin interés", prueba: { tipo: "tabla", nombre: "fin_financiamiento_pagos" } },
   { migracion: "1003", que: "Panel del repartidor: las llamadas al cliente y su resultado (me espera, no contestó, otro día)", prueba: { tipo: "tabla", nombre: "despacho_llamadas" } },
   { migracion: "1004", que: "Droplatam (México): plataforma aparte con sus productos, privatizaciones, dropshippers y ventas", prueba: { tipo: "tabla", nombre: "droplatam_publicaciones" } },
+  { migracion: "1005", que: "Compras: quién paga cada pago y Pagos asignados a Finanzas", prueba: { tipo: "tabla", nombre: "compras_pagos_finanzas" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
