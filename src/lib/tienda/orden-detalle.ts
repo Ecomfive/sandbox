@@ -129,8 +129,9 @@ export interface EscrituraOrden {
 export interface OtroPedidoCliente {
   id: string;
   numero: string | null;
+  tienda: string | null;
   fecha: string | null;
-  estado: string | null;
+  estadoEntrega: string | null;
   total: number | null;
 }
 
@@ -141,7 +142,7 @@ export interface OrdenTienda {
   cliente: ClienteOrdenFinanzas | null;
   /** El estado de entrega de los otros pedidos del mismo cliente. */
   anteriores: (string | null)[];
-  /** Los otros pedidos del mismo cliente, del más nuevo al más viejo (5 dic 2026, las asesoras: para ver cuántos pedidos tiene sin ir a Shopify). */
+  /** Detalle de los otros pedidos del mismo cliente (número, tienda, fecha, estado y total) para abrirlos sin ir a Shopify. */
   otrosPedidos: OtroPedidoCliente[];
   /** El pedido en el admin de Shopify (solo si llegó de Shopify y la tienda está conectada). */
   enShopify: string | null;
@@ -207,21 +208,44 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     entregaDeOrden(supabase, id),
     postventaDeOrdenes(supabase, [id]).then((m) => m.get(id) ?? []),
   ]);
-  // Los otros pedidos del mismo cliente (por su teléfono normalizado), como en Mi Reto Digital: cuántos y cuántos se entregaron.
+  // Los otros pedidos del mismo cliente (por su teléfono normalizado), con su detalle para verlos y abrirlos sin entrar a Shopify.
   const clave = (cliente as { telefono_clave?: string | null } | null)?.telefono_clave ?? null;
   const { data: otros } = clave
-    ? await supabase.from("ven_ordenes_clientes").select("orden_id, ven_ordenes(numero, fecha, total, estado_entrega, unidad_id)").eq("telefono_clave", clave).neq("orden_id", id).limit(200)
+    ? await supabase
+        .from("ven_ordenes_clientes")
+        .select("orden_id, ven_ordenes(id, numero, estado_entrega, unidad_id, fecha, creado_en, total, fin_unidades(nombre))")
+        .eq("telefono_clave", clave)
+        .neq("orden_id", id)
+        .limit(200)
     : { data: [] };
   // Con tiendas limitadas, solo los pedidos del cliente en sus tiendas: lo que compró en otra tienda no es de esa persona.
-  type OtraFila = { numero: string | null; fecha: string | null; total: number | null; estado_entrega: string | null; unidad_id: string | null };
   const otrosPedidos: OtroPedidoCliente[] = (otros ?? [])
     .flatMap((x) => {
-      const r = (Array.isArray(x.ven_ordenes) ? x.ven_ordenes[0] : x.ven_ordenes) as OtraFila | null;
-      if (!puedeVerUnidad(permitidas, r?.unidad_id ?? null)) return [];
-      return [{ id: x.orden_id as string, numero: r?.numero ?? null, fecha: r?.fecha ?? null, estado: r?.estado_entrega ?? null, total: r?.total === null || r?.total === undefined ? null : Number(r.total) }];
+      const r = (Array.isArray(x.ven_ordenes) ? x.ven_ordenes[0] : x.ven_ordenes) as {
+        id: string;
+        numero: string | null;
+        estado_entrega: string | null;
+        unidad_id: string | null;
+        fecha: string | null;
+        creado_en: string | null;
+        total: number | null;
+        fin_unidades?: { nombre?: string | null } | { nombre?: string | null }[] | null;
+      } | null;
+      if (!r || !puedeVerUnidad(permitidas, r.unidad_id ?? null)) return [];
+      const u = Array.isArray(r.fin_unidades) ? r.fin_unidades[0] : r.fin_unidades;
+      return [
+        {
+          id: r.id,
+          numero: r.numero ?? null,
+          tienda: u?.nombre ?? null,
+          fecha: r.fecha ?? r.creado_en ?? null,
+          estadoEntrega: r.estado_entrega ?? null,
+          total: r.total === null || r.total === undefined ? null : Number(r.total),
+        },
+      ];
     })
     .sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""));
-  const anteriores = otrosPedidos.map((x) => x.estado);
+  const anteriores = otrosPedidos.map((p) => p.estadoEntrega);
   const tiendaSistema = (tiendasPais ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
   const dominio = (tiendaSistema?.dominio as string | null | undefined) ?? null;
   const enShopify = o.origen === "shopify" && dominio && o.numero ? `https://${dominio}/admin/orders?query=${encodeURIComponent(String(o.numero).replace(/^#/, ""))}` : null;
