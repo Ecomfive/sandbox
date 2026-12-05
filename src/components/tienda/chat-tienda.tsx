@@ -500,9 +500,18 @@ export function ChatTienda({
       </div>
 
       {chat.mensajes.length === 0 ? (
-        <p className="m-0 flex flex-1 items-center justify-center bg-muted/30 px-6 py-10 text-center text-sm text-muted-foreground">
-          El cliente todavía no tiene chat con el número de la tienda.
-        </p>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-muted/30 px-6 py-10 text-center text-sm text-muted-foreground">
+          <p className="m-0">El cliente todavía no tiene chat con el número de la tienda.</p>
+          {escribir && (
+            <button
+              type="button"
+              onClick={() => setPlantillas(true)}
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-success px-3.5 text-xs font-semibold text-white hover:opacity-90 ${anilloFoco}`}
+            >
+              Iniciar chat con plantilla
+            </button>
+          )}
+        </div>
       ) : (
         <ol
           ref={lista}

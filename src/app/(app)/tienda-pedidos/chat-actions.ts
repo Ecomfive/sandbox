@@ -451,15 +451,14 @@ export async function plantillasChat(
   return Array.isArray(p) ? { plantillas: p } : p;
 }
 
-export async function enviarPlantillaChat(
-  destino: DestinoChat,
+async function validarYEnviarPlantilla(
+  supabase: ReturnType<typeof createServiceClient>,
+  tiendaId: string,
+  telefono: string,
   plantilla: { nombre: string; idioma: string; valores: string[] },
-): Promise<{ error?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
-  const d = await paraEscribir(destino);
-  if ("error" in d) return d;
-  const supabase = createServiceClient();
-  const lista = await plantillasAprobadas(supabase, d.tiendaId);
+  persona: { id: string; nombre: string },
+): Promise<{ nombre: string; error?: undefined } | { error: string }> {
+  const lista = await plantillasAprobadas(supabase, tiendaId);
   if (!Array.isArray(lista)) return lista;
   const p = lista.find(
     (x) => x.nombre === plantilla.nombre && x.idioma === plantilla.idioma,
@@ -476,20 +475,103 @@ export async function enviarPlantillaChat(
     return { error: "Completa todas las variables de la plantilla." };
   const r = await enviarPlantilla(
     supabase,
-    d.tiendaId,
-    d.telefono,
+    tiendaId,
+    telefono,
     { nombre: p.nombre, idioma: p.idioma, valores, cuerpo: p.cuerpo },
-    { id: usuario.id, nombre: usuario.nombre || usuario.email },
+    persona,
   );
-  if (r.error) return r;
+  if (r.error) return { error: r.error };
+  return { nombre: p.nombre };
+}
+
+export async function enviarPlantillaChat(
+  destino: DestinoChat,
+  plantilla: { nombre: string; idioma: string; valores: string[] },
+): Promise<{ error?: string }> {
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+  const d = await paraEscribir(destino);
+  if ("error" in d) return d;
+  const supabase = createServiceClient();
+  const res = await validarYEnviarPlantilla(supabase, d.tiendaId, d.telefono, plantilla, {
+    id: usuario.id,
+    nombre: usuario.nombre || usuario.email,
+  });
+  if ("error" in res) return res;
   await yaNoEstaSinLeer(supabase, d);
   await registrarAuditoria({
     accion: "chat_tienda_plantilla",
     entidad: "tiendas",
     entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: plantilla «${p.nombre}» por WhatsApp (iComfly)`,
+    detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)`,
   });
   return {};
+}
+
+/** Carga las plantillas aprobadas de una tienda para iniciar una conversación nueva. */
+export async function plantillasDeTiendaChat(
+  tiendaId: string,
+): Promise<{ plantillas: PlantillaChat[] } | { error: string }> {
+  await requireAlgunModulo(MODULOS_DE_LISTAS);
+  if (!UUID.test(String(tiendaId))) return { error: "Tienda no válida." };
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const { data: t } = await supabase
+    .from("tiendas")
+    .select("id")
+    .eq("id", tiendaId)
+    .eq("pais_id", pais.id)
+    .maybeSingle();
+  if (!t || (await sinAccesoATiendas(supabase, [t.id as string]))) {
+    return { error: "No tienes acceso a esa tienda." };
+  }
+  const con = await conexionesIcomfly(supabase, [t.id as string]);
+  if (!con?.get(t.id as string)?.conectado) {
+    return { error: "La tienda no está conectada a iComfly." };
+  }
+  const p = await plantillasAprobadas(supabase, t.id as string);
+  return Array.isArray(p) ? { plantillas: p } : p;
+}
+
+/** Inicia una conversación nueva de WhatsApp desde cero en iComfly enviando una plantilla aprobada. */
+export async function iniciarConversacionChat(datos: {
+  tiendaId: string;
+  telefono: string;
+  nombre?: string;
+  plantilla: { nombre: string; idioma: string; valores: string[] };
+}): Promise<{ ok: true; telefono: string } | { error: string }> {
+  const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS, true);
+  if (!UUID.test(String(datos?.tiendaId))) return { error: "Tienda no válida." };
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const { data: t } = await supabase
+    .from("tiendas")
+    .select("id, nombre")
+    .eq("id", datos.tiendaId)
+    .eq("pais_id", pais.id)
+    .maybeSingle();
+  if (!t || (await sinAccesoATiendas(supabase, [t.id as string]))) {
+    return { error: "No tienes acceso a esa tienda." };
+  }
+  const con = await conexionesIcomfly(supabase, [t.id as string]);
+  if (!con?.get(t.id as string)?.conectado) {
+    return { error: "La tienda no está conectada a iComfly." };
+  }
+  const telefono = telefonoParaIcomfly(datos.telefono, pais.codigo);
+  if (!telefono) {
+    return { error: "Escribe un número de WhatsApp válido (con código de país o número local)." };
+  }
+  const res = await validarYEnviarPlantilla(supabase, t.id as string, telefono, datos.plantilla, {
+    id: usuario.id,
+    nombre: usuario.nombre || usuario.email,
+  });
+  if ("error" in res) return res;
+  await registrarAuditoria({
+    accion: "chat_tienda_iniciar",
+    entidad: "tiendas",
+    entidadId: t.id as string,
+    detalle: `${t.nombre}: inició conversación por WhatsApp (iComfly) con plantilla «${res.nombre}»`,
+  });
+  return { ok: true, telefono };
 }
 
 export async function pausarBotChat(
