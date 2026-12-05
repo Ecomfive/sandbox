@@ -292,6 +292,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Compras", href: "/compras/lista" },
     { etiqueta: "Tablero de Shen Zhen", href: "/compras/tablero-chin" },
     { etiqueta: "Llegadas", href: "/compras/llegadas" },
+    { etiqueta: "Pagos asignados", href: "/compras/pagos-asignados" },
     { etiqueta: "Dashboard", href: "/compras/dashboard" },
     { etiqueta: "Informe", href: "/compras/informe" },
     { etiqueta: "Planificación", href: "/compras/planificacion" },

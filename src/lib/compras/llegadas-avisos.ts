@@ -3,6 +3,8 @@
 //  · «07 - En Bodega» (`en_bodega`) → quien paga (María José) recibe lo que hay que pagar del segundo pago, con el total de la llegada. Al registrar el pago la compra pasa a Completado.
 // Lógica pura, con prueba: qué etapa avisa a quién, cómo se arma la lista de una llegada y el texto del aviso. Lo que toca la base vive en `llegadas-servidor.ts`.
 
+import { esLlegadaPuerto } from "./etapas-puerto";
+
 export type TipoLlegada = "puerto" | "bodega";
 export type EventoAviso = "llegada_puerto" | "llegada_bodega" | "pago_adelantado" | "novedad_servientrega";
 
@@ -65,6 +67,37 @@ export interface FilaLlegada {
 /** Las que siguen pendientes de recibir (sin archivar) y las ya archivadas, cada una en el orden en que llegaron. */
 export const pendientesDeRecibir = <T extends { archivadaEn?: string | null }>(filas: readonly T[]): T[] => filas.filter((f) => !f.archivadaEn);
 export const yaArchivadas = <T extends { archivadaEn?: string | null }>(filas: readonly T[]): T[] => filas.filter((f) => !!f.archivadaEn);
+
+/**
+ * Lo que Logística tiene por recibir en puerto (5 dic 2026, pedido de Hernán): sin archivar y con la compra todavía en Llegada a Puerto. En cuanto Compras la pasa a
+ * «07 - En Bodega» (o más allá) sale sola de la lista, sin que nadie la archive.
+ */
+export const porRecibirEnPuerto = <T extends { archivadaEn?: string | null; etapa: string }>(filas: readonly T[]): T[] => filas.filter((f) => !f.archivadaEn && esLlegadaPuerto(f.etapa));
+/** Lo ya recibido: archivado a mano o que la compra ya pasó de Llegada a Puerto (a bodega o después). */
+export const yaRecibidasDePuerto = <T extends { archivadaEn?: string | null; etapa: string }>(filas: readonly T[]): T[] => filas.filter((f) => !!f.archivadaEn || !esLlegadaPuerto(f.etapa));
+
+/** El orden y el nombre de los lotes de puerto: la etapa en que Compras puso cada compra. */
+const LOTES_PUERTO: readonly { etapa: string; nombre: string }[] = [
+  { etapa: "llegada_puerto_lote_1", nombre: "Lote 1" },
+  { etapa: "llegada_puerto_lote_2", nombre: "Lote 2" },
+  { etapa: "llegada_puerto_lote_3", nombre: "Lote 3" },
+  { etapa: "arribo_mercancia", nombre: "Llegada a puerto (sin lote)" },
+];
+
+export interface LotePuerto<T> {
+  etapa: string;
+  /** «Lote 1». */
+  nombre: string;
+  filas: T[];
+}
+
+/**
+ * La lista de puerto por lote (5 dic 2026, pedido de Hernán: «que pueda ver cada lote de llegada a puerto por una lista»): Lote 1, Lote 2 y Lote 3, como los pone Compras en la etapa de cada
+ * compra, en ese orden y sin lotes vacíos. Dentro de cada lote, el orden en que vienen las filas. Una compra que ya no está en puerto no entra.
+ */
+export function agruparPorLotePuerto<T extends { etapa: string }>(filas: readonly T[]): LotePuerto<T>[] {
+  return LOTES_PUERTO.map((l) => ({ ...l, filas: filas.filter((f) => f.etapa === l.etapa) })).filter((l) => l.filas.length > 0);
+}
 
 /** Una compra se mueve a «Llegada a Puerto» de a una; las que pasan una tras otra en una misma tanda forman un lote. Más que esto sin moverse nada, empieza otro lote. */
 export const MINUTOS_ENTRE_LOTES = 20;

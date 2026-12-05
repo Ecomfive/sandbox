@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ContadorPestana } from "@/components/migas/contador-pestana";
 import { contarLlegadasEnBodega } from "./llegadas/actions";
+import { contarPagosAsignados } from "./pagos-asignados/actions";
 import { contarSinStockPorRevisar } from "./sin-stock/actions";
 
 /**
@@ -13,6 +14,7 @@ export default function ComprasLayout({ children }: { children: ReactNode }) {
     <>
       <ContadorPestana href="/compras/sin-stock" cargar={contarSinStockPorRevisar} />
       <ContadorPestana href="/compras/llegadas" cargar={contarLlegadasEnBodega} />
+      <ContadorPestana href="/compras/pagos-asignados" cargar={contarPagosAsignados} />
       {children}
     </>
   );

@@ -50,7 +50,8 @@ test("un campo oculto no llega a la pantalla, ni sus fechas ni su columna", () =
   assert.equal(c.montoTotal, null);
   assert.equal(c.segundoPago, 300);
   assert.equal(c.proveedor, "Shen Zhen");
-  assert.deepEqual(columnasOcultas(r).sort(), ["fechaPago1", "montoTotal", "primerPago", "valorUnitario"]);
+  // «Quién paga el 1.er pago» va con el primer pago (5 dic 2026).
+  assert.deepEqual(columnasOcultas(r).sort(), ["fechaPago1", "montoTotal", "pago1Quien", "primerPago", "valorUnitario"]);
   assert.ok(r.ocultos.includes("unitario"));
 });
 

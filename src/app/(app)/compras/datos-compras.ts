@@ -131,9 +131,12 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
           return q.order("creado_en", { ascending: false }).range(desde, hasta) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>;
         });
       // Sin la migración 0270 (`etapa_desde`) la lista se ve igual, sin el plazo de cada etapa.
-      filas = await leer(COLUMNAS).catch(() =>
-        // Sin las migraciones recientes (la fecha de llegada a puerto o `etapa_desde`) la lista carga igual, sin esas columnas.
-        leer(COLUMNAS.replace(" fecha_llegada_puerto,", "")).catch(() => leer(COLUMNAS.replace(" fecha_llegada_puerto,", "").replace(" etapa_desde,", ""))),
+      // Quién paga cada pago (migración 1005): sin ella la lista carga igual, sin esas dos columnas.
+      filas = await leer(`${COLUMNAS}, pago1_quien, pago2_quien`).catch(() =>
+        leer(COLUMNAS).catch(() =>
+          // Sin las migraciones recientes (la fecha de llegada a puerto o `etapa_desde`) la lista carga igual, sin esas columnas.
+          leer(COLUMNAS.replace(" fecha_llegada_puerto,", "")).catch(() => leer(COLUMNAS.replace(" fecha_llegada_puerto,", "").replace(" etapa_desde,", ""))),
+        ),
       );
     }
   } catch {
@@ -183,6 +186,8 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
       montoTotal: num(c.monto_total),
       primerPago: num(c.primer_pago),
       segundoPago: num(c.segundo_pago),
+      pago1Quien: txt(c.pago1_quien),
+      pago2Quien: txt(c.pago2_quien),
       pagadoAProveedor: num(c.pagado_a_proveedor),
       factura: c.factura === true,
       financiamiento: c.financiamiento === true,

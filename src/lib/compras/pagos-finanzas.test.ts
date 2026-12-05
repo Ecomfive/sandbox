@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { clavePago, montoPrimerPago, montoSegundoPago, pendientesDeFinanzas, revisarMarcarPagados, totalDePagos, type CompraParaPago } from "./pagos-finanzas";
+
+const compra = (o: Partial<CompraParaPago> = {}): CompraParaPago => ({
+  id: "00000000-0000-0000-0000-000000000001",
+  etapa: "tracking",
+  anulada: false,
+  montoTotal: 2780,
+  primerPago: null,
+  segundoPago: 1390,
+  pagadoAProveedor: 1390,
+  pago1Quien: null,
+  pago2Quien: null,
+  ...o,
+});
+
+test("el primer pago: el anotado; si no, total − segundo; si no, lo pagado al proveedor", () => {
+  assert.equal(montoPrimerPago(compra({ primerPago: 890 })), 890);
+  assert.equal(montoPrimerPago(compra()), 1390);
+  assert.equal(montoPrimerPago(compra({ montoTotal: null, segundoPago: null, pagadoAProveedor: 500 })), 500);
+  assert.equal(montoPrimerPago(compra({ montoTotal: null, segundoPago: null, pagadoAProveedor: null })), null);
+});
+
+test("el segundo pago: el anotado; si no, total − primero", () => {
+  assert.equal(montoSegundoPago(compra()), 1390);
+  assert.equal(montoSegundoPago(compra({ segundoPago: null, primerPago: 1000 })), 1780);
+  assert.equal(montoSegundoPago(compra({ segundoPago: null, montoTotal: null })), null);
+});
+
+test("a Finanzas le sale solo lo asignado a ella y sin marcar pagado; el segundo pago, solo con la mercancía en bodega", () => {
+  const a = compra({ id: "a", pago1Quien: "finanzas", pago2Quien: "finanzas" });
+  const b = compra({ id: "b", pago1Quien: "tarjeta", pago2Quien: "finanzas", etapa: "en_bodega" });
+  const c = compra({ id: "c", pago1Quien: "finanzas", etapa: "en_bodega" });
+  const d = compra({ id: "d", pago1Quien: "finanzas", anulada: true });
+  const e = compra({ id: "e", pago2Quien: "finanzas", etapa: "completado" });
+  const f = compra({ id: "f", pago1Quien: "finanzas", etapa: "descartado" });
+  const r = pendientesDeFinanzas([a, b, c, d, e, f], new Set([clavePago("c", 1)]));
+  assert.deepEqual(r.primeros.map((p) => p.compra.id), ["a"]);
+  assert.deepEqual(r.recibida.map((p) => [p.compra.id, p.monto]), [["b", 1390], ["e", 1390]]);
+});
+
+test("el total suma lo que tiene monto y cuenta lo que no", () => {
+  assert.deepEqual(totalDePagos([{ monto: 10.1 }, { monto: null }, { monto: 5.25 }]), { total: 15.35, sinMonto: 1 });
+});
+
+test("marcar pagados: día válido y no futuro, y cada pago con su monto", () => {
+  const id = "00000000-0000-0000-0000-00000000000a";
+  assert.deepEqual(revisarMarcarPagados([{ compraId: id, pago: 1, monto: 10.555 }], "2026-12-05", "2026-12-05"), { dia: "2026-12-05", pagos: [{ compraId: id, pago: 1, monto: 10.56 }] });
+  assert.ok("error" in revisarMarcarPagados([], "2026-12-05", "2026-12-05"));
+  assert.ok("error" in revisarMarcarPagados([{ compraId: id, pago: 1, monto: 10 }], "2026-12-06", "2026-12-05"));
+  assert.ok("error" in revisarMarcarPagados([{ compraId: id, pago: 3, monto: 10 }], "2026-12-05", "2026-12-05"));
+  assert.ok("error" in revisarMarcarPagados([{ compraId: id, pago: 2, monto: 0 }], "2026-12-05", "2026-12-05"));
+  assert.ok("error" in revisarMarcarPagados([{ compraId: "x", pago: 2, monto: 5 }], "2026-12-05", "2026-12-05"));
+});

@@ -1,6 +1,7 @@
 ﻿"use server";
 
 import { revalidatePath } from "next/cache";
+import { QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { after } from "next/server";
 import { activarTareasDeLlegada } from "@/lib/crm/tareas-servidor";
 import { rutaPropia, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
@@ -112,6 +113,8 @@ const textoOptativo = (formData: FormData, campo: string): string | null => {
 };
 
 const fechaOptativa = (formData: FormData, campo: string): string | null => (formData.get(campo) as string) || null;
+/** Un valor de «Quién lo paga» que está en la lista; cualquier otro, sin asignar. */
+const quienPagaDeLista = (v: string | null): string | null => (v && QUIEN_PAGA.some((q) => q.valor === v) ? v : null);
 
 /** Los campos comunes a crear y actualizar (todo lo que no sea el nombre, la etapa o el país). */
 function leerCambios(formData: FormData) {
@@ -128,6 +131,9 @@ function leerCambios(formData: FormData) {
     primer_pago: numeroOptativo(formData, "primer_pago"),
     segundo_pago: numeroOptativo(formData, "segundo_pago"),
     pagado_a_proveedor: numeroOptativo(formData, "pagado_a_proveedor"),
+    // Quién paga cada pago (migración 1005): solo viaja si la ficha lo mostró (sin la migración no se manda y no se toca).
+    ...(formData.has("pago1_quien") ? { pago1_quien: quienPagaDeLista(textoOptativo(formData, "pago1_quien")) } : {}),
+    ...(formData.has("pago2_quien") ? { pago2_quien: quienPagaDeLista(textoOptativo(formData, "pago2_quien")) } : {}),
     factura: formData.get("factura") === "on",
     financiamiento: formData.get("financiamiento") === "on",
     fecha_limite: fechaOptativa(formData, "fecha_limite"),

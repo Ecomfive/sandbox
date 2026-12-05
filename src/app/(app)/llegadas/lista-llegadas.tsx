@@ -7,7 +7,7 @@ import { BotonBarra } from "@/components/panel/piezas-panel";
 import { BOTON_ARCHIVAR, BOTON_DESARCHIVAR, BotonesListaPuerto } from "@/components/llegadas/botones-lista-puerto";
 import { useToast } from "@/components/ui/toast";
 import { VisorImagen } from "@/components/ui/visor-imagen";
-import { agruparEnLotes, nombreDeLote, totalesDeLlegada, type FilaLlegada } from "@/lib/compras/llegadas-avisos";
+import { agruparEnLotes, agruparPorLotePuerto, nombreDeLote, totalesDeLlegada, type FilaLlegada } from "@/lib/compras/llegadas-avisos";
 import { fotoParaPdf } from "@/lib/tabla/foto-pdf";
 import type { EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { Dato, FilaPuerto } from "./[id]/vista-llegada";
@@ -23,6 +23,8 @@ const claseVista = (activa: boolean) =>
  * Todo lo que llegó a puerto en un periodo, en una sola lista (17 nov 2026, pedido de Logística: «una lista completa de lo que llegó», no un aviso por compra): producto, unidades, cajas y etiqueta
  * de cada compra, y los totales. Desde el 24 nov 2026 va **separada por lotes** (cada tanda de compras que pasó a Llegada a Puerto, con sus propios totales, su lista en PDF y su archivo) y lo que ya se recibió se **archiva** (casillas + «Archivar lo recibido») y pasa a «Archivadas»; y se baja en PDF la hoja de recepción
  * («Descargar lista» / «Descargar lista con fotos») con lo que sigue por recibir.
+ * Desde el 5 dic 2026 (pedido de Hernán) lo que está por recibir va **por lote de Compras** (Lote 1, Lote 2, Lote 3: la etapa de cada compra), cada uno con su total de cajas, sus PDF (lista y con
+ * etiquetas) y su archivo; una compra que pasa a En Bodega sale sola. Lo archivado sigue agrupado por la hora en que llegó.
  */
 export function ListaLlegadas({
   filas,
@@ -54,7 +56,11 @@ export function ListaLlegadas({
   const [pendiente, start] = useTransition();
   const { mostrarToast } = useToast();
   const visibles = new Set(filas.map((f) => f.compraId));
-  const lotes = agruparEnLotes(filas);
+  // Por recibir: por lote de Compras (Lote 1, 2, 3). Archivadas: por la tanda en que llegaron, como antes.
+  const lotes = archivadas
+    ? agruparEnLotes(filas).map((l) => ({ clave: l.clave, titulo: `Llegada del ${nombreDeLote(l.desde, l.hasta)}`, desde: l.desde as string | undefined, filas: l.filas }))
+    : agruparPorLotePuerto(filas).map((l) => ({ clave: l.etapa, titulo: l.nombre, desde: undefined as string | undefined, filas: l.filas }));
+  const [armandoLote, setArmandoLote] = useState<string | null>(null);
   // Solo cuentan las marcadas que siguen en la lista (al cambiar de periodo o de vista, las demás se olvidan).
   const elegidas = [...marcadas].filter((id) => visibles.has(id));
 
@@ -80,17 +86,20 @@ export function ListaLlegadas({
     });
   }
 
-  async function descargarPdf() {
-    setArmando(true);
+  /** El PDF con foto, producto, unidades, cajas y etiqueta: de todo (sin `lote`) o de un lote (5 dic 2026, pedido de Hernán: «descargar PDF de lo que está por lote»). */
+  async function descargarPdf(lote?: { clave: string; titulo: string; filas: FilaLlegada[] }) {
+    if (lote) setArmandoLote(lote.clave);
+    else setArmando(true);
     try {
       const { llegadasAPdf, nombreArchivoLlegadas } = await import("@/lib/compras/llegadas-pdf");
       const ahora = new Date();
       // Más grande que en las tablas: la etiqueta lleva un código de barras.
-      const bytes = await llegadasAPdf(filas, etiquetas, periodo, ahora, (u) => fotoParaPdf(u, 320));
+      const bytes = await llegadasAPdf(lote ? lote.filas : filas, etiquetas, lote ? lote.titulo : periodo, ahora, (u) => fotoParaPdf(u, 320));
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
       const enlace = document.createElement("a");
       enlace.href = url;
-      enlace.download = nombreArchivoLlegadas(ahora);
+      const nombre = nombreArchivoLlegadas(ahora);
+      enlace.download = lote ? nombre.replace(".pdf", `-${lote.titulo.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.pdf`) : nombre;
       document.body.appendChild(enlace);
       enlace.click();
       enlace.remove();
@@ -100,6 +109,7 @@ export function ListaLlegadas({
       mostrarToast("No se pudo armar el PDF. Inténtalo de nuevo.", "destructive");
     } finally {
       setArmando(false);
+      setArmandoLote(null);
     }
   }
 
@@ -110,7 +120,7 @@ export function ListaLlegadas({
           <h2 className="m-0 text-base font-semibold tracking-tight">{archivadas ? "Archivadas: ya recibidas" : "Llegó a puerto: por recibir"}</h2>
           <div className="flex flex-wrap gap-2">
             {!archivadas && <BotonesListaPuerto filas={filas} todos />}
-            <BotonBarra onClick={descargarPdf} disabled={armando || filas.length === 0}>
+            <BotonBarra onClick={() => descargarPdf()} disabled={armando || filas.length === 0}>
               {armando ? "Armando el PDF…" : "PDF con etiquetas"}
             </BotonBarra>
           </div>
@@ -159,7 +169,7 @@ export function ListaLlegadas({
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border bg-muted px-4 py-3">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <h3 id={`lote-${lote.clave}`} className="m-0 text-sm font-semibold tracking-tight">
-                      Llegada del {nombreDeLote(lote.desde, lote.hasta)}
+                      {lote.titulo}
                     </h3>
                     <p className="m-0 text-xs text-muted-foreground">
                       {entero(tl.compras)} {tl.compras === 1 ? "compra" : "compras"} · {entero(tl.unidades)} unidades · {entero(tl.cajas)} cajas{tl.sinCajas ? ` (${entero(tl.sinCajas)} sin anotar)` : ""}
@@ -167,6 +177,9 @@ export function ListaLlegadas({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {!archivadas && <BotonesListaPuerto filas={lote.filas} desdeLote={lote.desde} />}
+                    <BotonBarra onClick={() => descargarPdf(lote)} disabled={armandoLote !== null}>
+                      {armandoLote === lote.clave ? "Armando el PDF…" : "PDF con etiquetas"}
+                    </BotonBarra>
                     {puedeArchivar && !sinArchivo && (
                       <button type="button" disabled={pendiente} onClick={() => archivar(idsLote)} className={archivadas ? BOTON_DESARCHIVAR : BOTON_ARCHIVAR}>
                         {archivadas ? "Sacar este lote del archivo" : "Archivar este lote"}

@@ -1,0 +1,115 @@
+// Compras › Pagos asignados (5 dic 2026, pedido de Hernán). Francis paga a los proveedores de varias formas (con lo que otros países nos deben, con tarjeta, con
+// financiamiento…) y solo algunos pagos le tocan a María José (Finanzas). En cada compra, junto al primer y al segundo pago, se elige «Quién lo paga»; los de
+// Finanzas le salen a ella en una lista, separada en «Primeros pagos» y «Mercancía recibida», y los marca pagados ella misma. Lógica pura, con prueba.
+
+/** Quién cubre un pago de la compra. Solo «finanzas» le sale a María José. */
+export const QUIEN_PAGA = [
+  { valor: "finanzas", etiqueta: "Finanzas (María José)" },
+  { valor: "deuda_pais", etiqueta: "Deuda de otro país" },
+  { valor: "tarjeta", etiqueta: "Tarjeta" },
+  { valor: "financiamiento", etiqueta: "Financiamiento" },
+  { valor: "otro", etiqueta: "Otro" },
+] as const;
+
+export const PAGA_FINANZAS = "finanzas";
+
+// Solo Finanzas lleva color (morado, el del sistema): es lo que hay que ver de un vistazo; las demás formas van sin color.
+const COLOR_QUIEN: Record<string, string> = { finanzas: "#7c3aed" };
+export const colorQuienPaga = (valor: string): string | undefined => COLOR_QUIEN[valor];
+export const etiquetaQuienPaga = (valor: string | null | undefined): string => QUIEN_PAGA.find((q) => q.valor === valor)?.etiqueta ?? "Sin asignar";
+
+/** Las etapas en que la mercancía ya llegó a bodega: su segundo pago es «Mercancía recibida». */
+export const ETAPAS_MERCANCIA_RECIBIDA: readonly string[] = ["en_bodega", "completado"];
+/** Las etapas que ya no piden ningún pago. */
+const ETAPAS_SIN_PAGO: readonly string[] = ["descartado"];
+
+export type NumeroPago = 1 | 2;
+
+/** Lo que hace falta de una compra para su lista de pagos. */
+export interface CompraParaPago {
+  id: string;
+  etapa: string;
+  anulada: boolean;
+  montoTotal: number | null;
+  primerPago: number | null;
+  segundoPago: number | null;
+  pagadoAProveedor: number | null;
+  pago1Quien: string | null;
+  pago2Quien: string | null;
+}
+
+const centavos = (n: number) => Math.round(n * 100) / 100;
+const positivo = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+
+/**
+ * Cuánto es el primer pago. Casi siempre «Primer Pago» está vacío y lo pagado al proveedor es la primera mitad (con el «Segundo Pago» anotado aparte), así que:
+ * el primer pago anotado; si no, el monto total menos el segundo pago; si no, lo pagado al proveedor. Sin nada de eso, null («sin monto»).
+ */
+export function montoPrimerPago(c: Pick<CompraParaPago, "montoTotal" | "primerPago" | "segundoPago" | "pagadoAProveedor">): number | null {
+  if (positivo(c.primerPago)) return centavos(c.primerPago);
+  if (positivo(c.montoTotal) && positivo(c.segundoPago) && c.montoTotal > c.segundoPago) return centavos(c.montoTotal - c.segundoPago);
+  if (positivo(c.pagadoAProveedor)) return centavos(c.pagadoAProveedor);
+  return null;
+}
+
+/** Cuánto es el segundo pago: el anotado; si no, el monto total menos el primer pago (si se sabe). */
+export function montoSegundoPago(c: Pick<CompraParaPago, "montoTotal" | "primerPago" | "segundoPago" | "pagadoAProveedor">): number | null {
+  if (positivo(c.segundoPago)) return centavos(c.segundoPago);
+  const primero = montoPrimerPago(c);
+  if (positivo(c.montoTotal) && primero !== null && c.montoTotal > primero) return centavos(c.montoTotal - primero);
+  return null;
+}
+
+export interface PendienteFinanzas<T extends CompraParaPago> {
+  compra: T;
+  pago: NumeroPago;
+  monto: number | null;
+}
+
+/**
+ * Lo que María José tiene por pagar: los pagos asignados a Finanzas que ella todavía no marcó pagados (`pagados`, claves «compraId:1» / «compraId:2»).
+ * Primeros pagos: el primer pago asignado, en cualquier etapa con pago. Mercancía recibida: el segundo pago asignado, solo cuando la compra ya está en bodega
+ * (antes no se paga). Una compra anulada o descartada no pide nada.
+ */
+export function pendientesDeFinanzas<T extends CompraParaPago>(compras: readonly T[], pagados: ReadonlySet<string>): { primeros: PendienteFinanzas<T>[]; recibida: PendienteFinanzas<T>[] } {
+  const vivas = compras.filter((c) => !c.anulada && !ETAPAS_SIN_PAGO.includes(c.etapa));
+  return {
+    primeros: vivas.filter((c) => c.pago1Quien === PAGA_FINANZAS && !pagados.has(clavePago(c.id, 1))).map((c) => ({ compra: c, pago: 1 as const, monto: montoPrimerPago(c) })),
+    recibida: vivas
+      .filter((c) => c.pago2Quien === PAGA_FINANZAS && ETAPAS_MERCANCIA_RECIBIDA.includes(c.etapa) && !pagados.has(clavePago(c.id, 2)))
+      .map((c) => ({ compra: c, pago: 2 as const, monto: montoSegundoPago(c) })),
+  };
+}
+
+export const clavePago = (compraId: string, pago: NumeroPago) => `${compraId}:${pago}`;
+
+/** Suma de lo que tiene monto y cuántos no lo tienen. */
+export function totalDePagos(filas: readonly { monto: number | null }[]): { total: number; sinMonto: number } {
+  return {
+    total: centavos(filas.reduce((s, f) => s + (f.monto ?? 0), 0)),
+    sinMonto: filas.filter((f) => f.monto === null).length,
+  };
+}
+
+/** Lo que llega para marcar pagado: compra y número de pago válidos, el día (no futuro) y cada monto mayor que cero. Devuelve el error en palabras o lo limpio. */
+export function revisarMarcarPagados(
+  pagos: unknown,
+  dia: unknown,
+  hoy: string,
+): { error: string } | { dia: string; pagos: { compraId: string; pago: NumeroPago; monto: number }[] } {
+  if (!Array.isArray(pagos) || pagos.length === 0) return { error: "Elige al menos un pago." };
+  if (pagos.length > 300) return { error: "Son demasiados pagos a la vez." };
+  const d = String(dia ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))) return { error: "Elige el día del pago." };
+  if (d > hoy) return { error: "El día del pago no puede ser futuro." };
+  const limpios: { compraId: string; pago: NumeroPago; monto: number }[] = [];
+  for (const p of pagos as { compraId?: unknown; pago?: unknown; monto?: unknown }[]) {
+    const compraId = String(p?.compraId ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(compraId)) return { error: "Hay un pago que no es válido." };
+    if (p.pago !== 1 && p.pago !== 2) return { error: "Hay un pago que no es válido." };
+    const monto = Number(p.monto);
+    if (!Number.isFinite(monto) || monto <= 0 || monto > 100_000_000) return { error: "Hay un pago sin monto: anótalo en la compra antes de marcarlo." };
+    limpios.push({ compraId, pago: p.pago, monto: centavos(monto) });
+  }
+  return { dia: d, pagos: limpios };
+}

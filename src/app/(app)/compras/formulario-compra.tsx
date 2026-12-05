@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { actualizarCompra, crearCompra, prepararSubidaFotoCompra, subirFotoCompraDesdeUrl, vistaPreviaCompra } from "./actions";
 import { numeroOC, otrosProductos } from "./def-compras";
@@ -434,9 +435,20 @@ export function FormularioCompra({
                 <input id="campo-primer-pago" type="number" step="0.01" min="0" name="primer_pago" defaultValue={compra?.primerPago ?? ""} className={`${fieldClass} tabular-nums`} />
               </Campo>
             </CampoGobernado>
+            {/* Quién cubre cada pago (5 dic 2026): «Finanzas (María José)» le sale a ella en Compras › Pagos asignados. */}
+            <CampoGobernado clave="pago1">
+              <Campo etiqueta={conEmoji("pago1Quien", "Quién paga el 1.er pago")} id="campo-pago1-quien">
+                <SelectorDeLista id="campo-pago1-quien" nombre="pago1_quien" opciones={QUIEN_PAGA} vacio="Sin asignar" valor={compra?.pago1Quien ?? ""} />
+              </Campo>
+            </CampoGobernado>
             <CampoGobernado clave="pago2">
               <Campo etiqueta={conEmoji("segundoPago", "Segundo Pago")} id="campo-segundo-pago">
                 <input id="campo-segundo-pago" type="number" step="0.01" min="0" name="segundo_pago" defaultValue={compra?.segundoPago ?? ""} className={`${fieldClass} tabular-nums`} />
+              </Campo>
+            </CampoGobernado>
+            <CampoGobernado clave="pago2">
+              <Campo etiqueta={conEmoji("pago2Quien", "Quién paga el 2.º pago")} id="campo-pago2-quien">
+                <SelectorDeLista id="campo-pago2-quien" nombre="pago2_quien" opciones={QUIEN_PAGA} vacio="Sin asignar" valor={compra?.pago2Quien ?? ""} />
               </Campo>
             </CampoGobernado>
             <CampoGobernado clave="pagado">

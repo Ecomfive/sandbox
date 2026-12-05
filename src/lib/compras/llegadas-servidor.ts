@@ -2,7 +2,7 @@
 // Nunca lanza: pasar una compra de etapa ya se guardó y un aviso que falla no debe deshacerlo.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { armarAviso, llegadaDeEtapa, RUTA_LISTA_PUERTO, unaPorCompra, type EventoAviso, type FilaLlegada, type TipoLlegada } from "./llegadas-avisos";
+import { armarAviso, llegadaDeEtapa, porRecibirEnPuerto, RUTA_LISTA_PUERTO, unaPorCompra, type EventoAviso, type FilaLlegada, type TipoLlegada } from "./llegadas-avisos";
 
 const num = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 export const numeroOrden = (n: unknown) => (num(n) == null ? "OC" : `OC-${String(num(n)).padStart(4, "0")}`);
@@ -114,6 +114,49 @@ export async function hayArchivoDeLlegadas(supabase: SupabaseClient): Promise<bo
   return !error;
 }
 
+/** Cuánto tiempo un aviso de puerto sin leer se sigue juntando con los nuevos. */
+export const HORAS_JUNTAR_AVISO_PUERTO = 12;
+
+/**
+ * El aviso de puerto, uno solo (5 dic 2026, pedido de Hernán: a Dinora le llegaba un aviso por producto, porque Compras pasa las compras a puerto de a una). Si la persona tiene avisos
+ * «Llega a puerto» sin leer de las últimas horas, se reemplazan por uno con todo lo que llegó desde el más viejo y sigue en puerto; si no, uno con lo de ahora. Nunca lanza.
+ */
+async function avisarPuertoEnUnSolo(supabase: SupabaseClient, personas: string[], autor: { id: string | null; nombre: string | null }): Promise<void> {
+  const ahora = Date.now();
+  const desdeJuntar = new Date(ahora - HORAS_JUNTAR_AVISO_PUERTO * 3_600_000).toISOString();
+  for (const usuario_id of personas) {
+    try {
+      const { data: previos } = await supabase
+        .from("notificaciones_usuario")
+        .select("id, creado_en")
+        .eq("usuario_id", usuario_id)
+        .eq("tipo", "llegada")
+        .like("titulo", "Llega a puerto%")
+        .is("leida_en", null)
+        .gte("creado_en", desdeJuntar);
+      const viejos = (previos ?? []) as { id: string; creado_en: string }[];
+      // La llegada se guarda un instante antes que su aviso: se busca desde un minuto antes del aviso más viejo (o de ahora).
+      const base = viejos.length ? Math.min(...viejos.map((v) => Date.parse(v.creado_en))) : ahora;
+      const filas = porRecibirEnPuerto(await cargarFilasDeLlegadas(supabase, "puerto", new Date(base - 60_000).toISOString()));
+      if (filas.length === 0) continue;
+      const aviso = armarAviso("puerto", filas);
+      const { error } = await supabase.from("notificaciones_usuario").insert({
+        usuario_id,
+        tipo: "llegada",
+        titulo: aviso.titulo.slice(0, 200),
+        texto: aviso.texto.slice(0, 500),
+        href: RUTA_LISTA_PUERTO,
+        autor_id: autor.id,
+        autor_nombre: autor.nombre ?? "Sistema",
+      });
+      // Solo si el nuevo quedó guardado se quitan los que reemplaza.
+      if (!error && viejos.length) await supabase.from("notificaciones_usuario").delete().in("id", viejos.map((v) => v.id));
+    } catch {
+      // Un aviso que falla no deshace el cambio de etapa.
+    }
+  }
+}
+
 /**
  * Una o varias compras acaban de pasar a esa etapa: si es Llegada a Puerto o En Bodega, se guarda la llegada (una por acción: un cambio suelto o un lote) y a quien le toca
  * le llega el aviso «Para ti» con su lista. Cualquier otra etapa no hace nada.
@@ -135,7 +178,9 @@ export async function avisarLlegada(
     const llegadaId = String(llegada.id);
     await supabase.from("compras_llegada_items").insert(ok.map((compra_id) => ({ llegada_id: llegadaId, compra_id })));
     const personas = await destinatariosDe(supabase, regla.evento);
-    if (personas.length > 0) {
+    if (personas.length > 0 && regla.tipo === "puerto") {
+      await avisarPuertoEnUnSolo(supabase, personas, d.autor);
+    } else if (personas.length > 0) {
       const aviso = armarAviso(regla.tipo, await cargarFilasLlegada(supabase, llegadaId));
       await supabase.from("notificaciones_usuario").insert(
         personas.map((usuario_id) => ({

@@ -1,3 +1,4 @@
+import { colorQuienPaga, QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { colorPrioridad, PRIORIDADES } from "@/lib/compras/plazos";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
 
@@ -46,6 +47,9 @@ export interface FilaCompra {
   montoTotal: number | null;
   primerPago: number | null;
   segundoPago: number | null;
+  /** Quién cubre cada pago (5 dic 2026): «finanzas» le sale a María José en Pagos asignados (`src/lib/compras/pagos-finanzas.ts`). null = sin asignar. */
+  pago1Quien: string | null;
+  pago2Quien: string | null;
   pagadoAProveedor: number | null;
   factura: boolean;
   financiamiento: boolean;
@@ -98,6 +102,8 @@ export const EMOJI_CAMPO: Record<string, string> = {
   valorUnitario: "💲",
   primerPago: "⚠️",
   segundoPago: "⚠️",
+  pago1Quien: "👤",
+  pago2Quien: "👤",
   pagadoAProveedor: "💲",
   factura: "✅",
   financiamiento: "💰",
@@ -461,6 +467,26 @@ export const DEF_COMPRAS: DefTabla<FilaCompra> = {
     { id: "valorUnitario", etiqueta: "Valor Unitario", tipo: "numero", valor: (c) => valorUnitario(c) },
     { id: "primerPago", etiqueta: "Primer Pago", tipo: "numero", valor: (c) => c.primerPago },
     { id: "segundoPago", etiqueta: "Segundo Pago", tipo: "numero", valor: (c) => c.segundoPago },
+    {
+      id: "pago1Quien",
+      etiqueta: "Quién paga el 1.er pago",
+      tipo: "seleccion",
+      valores: (c) => [c.pago1Quien ?? SIN_VALOR],
+      opciones: () => QUIEN_PAGA.map((q) => ({ valor: q.valor, etiqueta: q.etiqueta })),
+      etiquetaSinValor: "Sin asignar",
+      agrupable: true,
+      colorValor: (v) => colorQuienPaga(v),
+    },
+    {
+      id: "pago2Quien",
+      etiqueta: "Quién paga el 2.º pago",
+      tipo: "seleccion",
+      valores: (c) => [c.pago2Quien ?? SIN_VALOR],
+      opciones: () => QUIEN_PAGA.map((q) => ({ valor: q.valor, etiqueta: q.etiqueta })),
+      etiquetaSinValor: "Sin asignar",
+      agrupable: true,
+      colorValor: (v) => colorQuienPaga(v),
+    },
     { id: "pagadoAProveedor", etiqueta: "Pagado a Proveedor", tipo: "numero", valor: (c) => c.pagadoAProveedor },
     { id: "fechaLimite", etiqueta: "Fecha límite", tipo: "fecha", valor: (c) => c.fechaLimite },
     { id: "fechaLlegada", etiqueta: "Fecha de llegada", tipo: "fecha", valor: (c) => c.fechaLlegada },

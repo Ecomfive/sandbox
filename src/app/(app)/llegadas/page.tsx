@@ -4,7 +4,7 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { irAlInicio } from "@/lib/auth";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { DIAS_LISTA_LLEGADAS, desdeDeLista, diasDeLista, filaSinMontos, pendientesDeRecibir, yaArchivadas } from "@/lib/compras/llegadas-avisos";
+import { DIAS_LISTA_LLEGADAS, desdeDeLista, diasDeLista, filaSinMontos, porRecibirEnPuerto, yaRecibidasDePuerto } from "@/lib/compras/llegadas-avisos";
 import { cargarFilasDeLlegadas, hayArchivoDeLlegadas } from "@/lib/compras/llegadas-servidor";
 import { direccionesDeEtiquetas, type EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -17,6 +17,8 @@ export const metadata = { title: "Llegadas a puerto" };
 export const dynamic = "force-dynamic";
 
 const textoPeriodo = (dias: number) => (dias === 1 ? "Hoy" : `Últimos ${dias} días`);
+/** Hasta dónde se busca lo que sigue por recibir: una compra puede quedarse semanas en puerto (5 dic 2026: lo pendiente no depende del periodo). */
+const DIAS_POR_RECIBIR = 365;
 const claseOpcion = (activa: boolean) =>
   `rounded-md border px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
     activa ? "border-transparent bg-foreground text-background" : "border-border bg-card text-foreground hover:bg-muted"
@@ -35,15 +37,18 @@ export default async function LlegadasPage({ searchParams }: { searchParams: Pro
   if (!acceso.ve) irAlInicio(usuario);
 
   const dias = diasDeLista(sp.dias);
-  const todas = await cargarFilasDeLlegadas(supabase, "puerto", desdeDeLista(hoyPanama(), dias));
+  const hoy = hoyPanama();
+  const todas = await cargarFilasDeLlegadas(supabase, "puerto", desdeDeLista(hoy, DIAS_POR_RECIBIR));
   if (!acceso.esDestino && !acceso.admin) {
     const sinAcceso = await motivoSinAccesoAPuerto(supabase, usuario, todas.map((f) => f.compraId));
     if (sinAcceso) irAlInicio(usuario);
   }
   const sinArchivo = acceso.puedeArchivar ? !(await hayArchivoDeLlegadas(supabase)) : false;
   const vista = sp.vista === "archivadas" ? "archivadas" : "pendientes";
-  const pendientes = pendientesDeRecibir(todas);
-  const archivadas = yaArchivadas(todas);
+  // Por recibir: todo lo que sigue en puerto, sin importar cuándo llegó (al pasar a En Bodega sale solo). Ya recibidas: lo archivado o que ya pasó a bodega, del periodo elegido.
+  const pendientes = porRecibirEnPuerto(todas);
+  const desdePeriodo = Date.parse(desdeDeLista(hoy, dias));
+  const archivadas = yaRecibidasDePuerto(todas).filter((f) => !f.llegadaEn || Date.parse(f.llegadaEn) >= desdePeriodo);
   const filas = vista === "archivadas" ? archivadas : pendientes;
 
   const rutas = [...new Set(filas.flatMap((f) => f.etiquetasRutas))];
@@ -56,18 +61,20 @@ export default async function LlegadasPage({ searchParams }: { searchParams: Pro
     <Pagina ancho="media" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Llegadas a puerto" oculto />
       <AvisosVistos seccion="llegadas" />
-      <nav aria-label="Periodo" className="flex flex-wrap gap-2">
-        {DIAS_LISTA_LLEGADAS.map((d) => (
-          <Link key={d} href={`/llegadas?tipo=puerto&dias=${d}${vista === "archivadas" ? "&vista=archivadas" : ""}`} aria-current={d === dias ? "page" : undefined} className={claseOpcion(d === dias)}>
-            {textoPeriodo(d)}
-          </Link>
-        ))}
-      </nav>
+      {vista === "archivadas" && (
+        <nav aria-label="Periodo" className="flex flex-wrap gap-2">
+          {DIAS_LISTA_LLEGADAS.map((d) => (
+            <Link key={d} href={`/llegadas?tipo=puerto&dias=${d}&vista=archivadas`} aria-current={d === dias ? "page" : undefined} className={claseOpcion(d === dias)}>
+              {textoPeriodo(d)}
+            </Link>
+          ))}
+        </nav>
+      )}
       {/* La lista no muestra montos: no se mandan a la pantalla (auditoría de seguridad, 18 nov 2026). */}
       <ListaLlegadas
         filas={filas.map(filaSinMontos)}
         etiquetas={etiquetas}
-        periodo={textoPeriodo(dias)}
+        periodo={vista === "archivadas" ? textoPeriodo(dias) : "Todo lo que sigue en puerto"}
         vista={vista}
         conteos={{ pendientes: pendientes.length, archivadas: archivadas.length }}
         hrefVista={{ pendientes: `/llegadas?tipo=puerto&dias=${dias}`, archivadas: `/llegadas?tipo=puerto&dias=${dias}&vista=archivadas` }}

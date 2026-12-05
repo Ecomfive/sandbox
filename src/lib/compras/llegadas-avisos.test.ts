@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ETAPAS_COMPRA } from "../../app/(app)/compras/def-compras";
 import { ETAPAS_LLEGADA_PUERTO, ETAPAS_LLEGADA_PUERTO_LOTE, esLlegadaPuerto } from "./etapas-puerto";
-import { agruparEnLotes, hrefDeListaPuerto, nombreDeLote, armarAviso, pendientesDeRecibir, yaArchivadas, desdeDeLista, diasDeLista, llegadaDeEtapa, unaPorCompra, pagadoTrasSegundoPago, revisarPago, textoProductos, totalesDeLlegada, filaSinMontos, type FilaLlegada } from "./llegadas-avisos";
+import { agruparEnLotes, agruparPorLotePuerto, porRecibirEnPuerto, yaRecibidasDePuerto, hrefDeListaPuerto, nombreDeLote, armarAviso, pendientesDeRecibir, yaArchivadas, desdeDeLista, diasDeLista, llegadaDeEtapa, unaPorCompra, pagadoTrasSegundoPago, revisarPago, textoProductos, totalesDeLlegada, filaSinMontos, type FilaLlegada } from "./llegadas-avisos";
 
 const fila = (o: Partial<FilaLlegada> = {}): FilaLlegada => ({
   compraId: "c1",
@@ -183,4 +183,35 @@ test("el enlace a la lista usa el periodo que alcanza a todo lo que sigue por re
   assert.equal(hrefDeListaPuerto(hoy, [fila({ llegadaEn: "2026-11-24T12:00:00Z" })]), "/llegadas?tipo=puerto&dias=7");
   assert.equal(hrefDeListaPuerto(hoy, [fila({ llegadaEn: "2026-11-24T12:00:00Z" }), fila({ llegadaEn: "2026-11-10T12:00:00Z" })]), "/llegadas?tipo=puerto&dias=30");
   assert.equal(hrefDeListaPuerto(hoy, [fila({ llegadaEn: "2026-01-02T12:00:00Z" })]), "/llegadas?tipo=puerto&dias=90");
+});
+
+test("por recibir en puerto: sin archivar y todavía en puerto; al pasar a bodega sale sola (5 dic 2026)", () => {
+  const lista = [
+    fila({ compraId: "a", etapa: "llegada_puerto_lote_1" }),
+    fila({ compraId: "b", etapa: "llegada_puerto_lote_1", archivadaEn: "2026-12-01T10:00:00Z" }),
+    fila({ compraId: "c", etapa: "en_bodega" }),
+    fila({ compraId: "d", etapa: "llegada_puerto_lote_2" }),
+    fila({ compraId: "e", etapa: "completado" }),
+  ];
+  assert.deepEqual(porRecibirEnPuerto(lista).map((f) => f.compraId), ["a", "d"]);
+  assert.deepEqual(yaRecibidasDePuerto(lista).map((f) => f.compraId), ["b", "c", "e"]);
+});
+
+test("la lista de puerto va por lote, en orden Lote 1, 2, 3 y sin lotes vacíos", () => {
+  const lotes = agruparPorLotePuerto([
+    fila({ compraId: "x", etapa: "llegada_puerto_lote_3" }),
+    fila({ compraId: "a", etapa: "llegada_puerto_lote_1" }),
+    fila({ compraId: "b", etapa: "llegada_puerto_lote_1" }),
+    fila({ compraId: "g", etapa: "arribo_mercancia" }),
+    fila({ compraId: "z", etapa: "en_bodega" }),
+  ]);
+  assert.deepEqual(
+    lotes.map((l) => [l.nombre, l.filas.map((f) => f.compraId)]),
+    [
+      ["Lote 1", ["a", "b"]],
+      ["Lote 3", ["x"]],
+      ["Llegada a puerto (sin lote)", ["g"]],
+    ],
+  );
+  assert.deepEqual(agruparPorLotePuerto([]), []);
 });

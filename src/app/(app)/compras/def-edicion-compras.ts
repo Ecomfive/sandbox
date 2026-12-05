@@ -1,6 +1,7 @@
 // Qué datos de una compra se editan directo en su celda de la lista y cómo se validan. Es lógica pura (sin base ni React): la
 // usan la celda (para mostrar el cambio al instante) y la acción del servidor (que vuelve a validar, es la que manda).
 
+import { colorQuienPaga, QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { colorPrioridad, PRIORIDADES } from "@/lib/compras/plazos";
 import { AGENTES_ENVIO, colorAgente, colorEstado, colorEtapa, colorProveedor, ESTADOS_COMPRA, ETAPAS_COMPRA, PROVEEDORES_COMPRA, VIAS_ENVIO, type FilaCompra } from "./def-compras";
 
@@ -54,6 +55,9 @@ export const CAMPOS_EDITABLES: Record<string, CampoEditable> = {
   montoTotal: { etiqueta: "Monto Total", prop: "montoTotal", columna: "monto_total", tipo: "dinero", soloSinProductos: true },
   primerPago: { etiqueta: "Primer Pago", prop: "primerPago", columna: "primer_pago", tipo: "dinero" },
   segundoPago: { etiqueta: "Segundo Pago", prop: "segundoPago", columna: "segundo_pago", tipo: "dinero" },
+  // Quién cubre cada pago (5 dic 2026, pedido de Hernán): solo «Finanzas (María José)» le sale a ella en Pagos asignados.
+  pago1Quien: { etiqueta: "Quién paga el 1.er pago", prop: "pago1Quien", columna: "pago1_quien", tipo: "seleccion", opciones: QUIEN_PAGA, admiteVacio: true, color: colorQuienPaga },
+  pago2Quien: { etiqueta: "Quién paga el 2.º pago", prop: "pago2Quien", columna: "pago2_quien", tipo: "seleccion", opciones: QUIEN_PAGA, admiteVacio: true, color: colorQuienPaga },
   pagadoAProveedor: { etiqueta: "Pagado a Proveedor", prop: "pagadoAProveedor", columna: "pagado_a_proveedor", tipo: "dinero" },
   factura: { etiqueta: "Factura", prop: "factura", columna: "factura", tipo: "booleano" },
   financiamiento: { etiqueta: "Financiamiento", prop: "financiamiento", columna: "financiamiento", tipo: "booleano" },

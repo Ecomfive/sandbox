@@ -15,6 +15,7 @@ import { AdjuntoIcon, CalendarioIcon, ComprasIcon, EstadoIcon, EtiquetaIcon, Gas
 import { SIN_VALOR } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { combinarLista, type ModoLote } from "@/lib/compras/lote";
+import { colorQuienPaga, etiquetaQuienPaga } from "@/lib/compras/pagos-finanzas";
 import { actualizarCampoCompra, actualizarCampoComprasLote, guardarColorEtiqueta, guardarColorTienda, renombrarTienda } from "./actions";
 import { colorTiendaAutomatico, PastillaTienda, ProveedorTiendas, type GestionTiendas } from "./tiendas";
 import { BarraLoteCompras } from "./barra-lote-compras";
@@ -73,6 +74,8 @@ const ICONOS: Record<string, IconoComp> = {
   valorUnitario: GastoIcon,
   primerPago: GastoIcon,
   segundoPago: GastoIcon,
+  pago1Quien: GastoIcon,
+  pago2Quien: GastoIcon,
   pagadoAProveedor: GastoIcon,
   fechaLimite: CalendarioIcon,
   fechaLlegada: CalendarioIcon,
@@ -105,6 +108,13 @@ const fecha = (v: string | null) => (v ? formatearFecha(v) : "—");
 const siNo = (v: boolean) => (v ? "Sí" : <span className="text-muted-foreground">No</span>);
 const lista = (v: string[], f: (x: string) => string = (x) => x) => (v.length ? v.map(f).join(", ") : "—");
 /** Un valor de lista con su insignia de color (proveedor, agente); uno fuera de la lista, como texto. */
+/** Quién paga, con su nombre (Finanzas en morado). */
+const quienPaga = (v: string | null) => {
+  if (!v) return "—";
+  const c = colorQuienPaga(v);
+  return c ? <Badge color={c}>{etiquetaQuienPaga(v)}</Badge> : etiquetaQuienPaga(v);
+};
+
 const conColor = (v: string | null, color: (x: string) => string | undefined) => {
   if (!v) return "—";
   const c = color(v);
@@ -412,6 +422,8 @@ function columnas(
     col("montoTotal", "Monto Total", { ...resto, clase: "tabular-nums", total: (f) => sumar(f, (c) => c.montoTotal, usd), render: (c) => ed(c, "montoTotal", usd(c.montoTotal)) }),
     col("valorUnitario", "Valor Unitario", { ...resto, clase: "tabular-nums", render: (c) => usd(valorUnitario(c)) }),
     col("primerPago", "Primer Pago", { ...resto, clase: "tabular-nums", total: (f) => sumar(f, (c) => c.primerPago, usd), render: (c) => ed(c, "primerPago", usd(c.primerPago)) }),
+    col("pago1Quien", "Quién paga el 1.er pago", { ...resto, clase: "text-muted-foreground", render: (c) => ed(c, "pago1Quien", quienPaga(c.pago1Quien)) }),
+    col("pago2Quien", "Quién paga el 2.º pago", { ...resto, clase: "text-muted-foreground", render: (c) => ed(c, "pago2Quien", quienPaga(c.pago2Quien)) }),
     col("segundoPago", "Segundo Pago", { ...resto, clase: "tabular-nums", total: (f) => sumar(f, (c) => c.segundoPago, usd), render: (c) => ed(c, "segundoPago", usd(c.segundoPago)) }),
     col("factura", "Factura", { ...resto, render: (c) => ed(c, "factura", siNo(c.factura)) }),
     col("financiamiento", "Financiamiento", { ...resto, render: (c) => ed(c, "financiamiento", siNo(c.financiamiento)) }),

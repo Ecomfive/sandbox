@@ -1,5 +1,6 @@
 "use client";
 
+import { etiquetaQuienPaga } from "@/lib/compras/pagos-finanzas";
 import { useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
@@ -91,7 +92,9 @@ function DatosDeLaCompra({ compra, codigoPais }: { compra: FilaCompra; codigoPai
           <DatoGobernado clave="monto"><Dato etiqueta="Monto Total">{dinero(compra.montoTotal)}</Dato></DatoGobernado>
           <DatoGobernado clave="unitario"><Dato etiqueta="Valor Unitario">{dinero(valorUnitario(compra))}</Dato></DatoGobernado>
           <DatoGobernado clave="pago1"><Dato etiqueta="Primer Pago">{dinero(compra.primerPago)}</Dato></DatoGobernado>
+          <DatoGobernado clave="pago1"><Dato etiqueta="Quién paga el 1.er pago">{etiquetaQuienPaga(compra.pago1Quien)}</Dato></DatoGobernado>
           <DatoGobernado clave="pago2"><Dato etiqueta="Segundo Pago">{dinero(compra.segundoPago)}</Dato></DatoGobernado>
+          <DatoGobernado clave="pago2"><Dato etiqueta="Quién paga el 2.º pago">{etiquetaQuienPaga(compra.pago2Quien)}</Dato></DatoGobernado>
           <DatoGobernado clave="pagado"><Dato etiqueta="Pagado a Proveedor">{dinero(compra.pagadoAProveedor)}</Dato></DatoGobernado>
           <Dato etiqueta="Factura">{compra.factura ? "Sí" : "No"}</Dato>
           <Dato etiqueta="Financiamiento">{compra.financiamiento ? "Sí" : "No"}</Dato>

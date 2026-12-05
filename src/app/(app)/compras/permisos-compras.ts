@@ -13,8 +13,8 @@ const CAMPOS_DEL_CATALOGO = new Map(CATALOGO_COMPRAS.grupos.flatMap((g) => g.cam
 /** Qué propiedades de la compra que llega a la pantalla son de cada campo del catálogo. */
 const PROPIEDADES: Record<string, (keyof FilaCompra)[]> = {
   monto: ["montoTotal"],
-  pago1: ["primerPago", "fechaPago1"],
-  pago2: ["segundoPago", "fechaPago2"],
+  pago1: ["primerPago", "fechaPago1", "pago1Quien"],
+  pago2: ["segundoPago", "fechaPago2", "pago2Quien"],
   pagado: ["pagadoAProveedor"],
   proveedor: ["proveedor"],
   agente: ["agenteEnvio"],
@@ -27,8 +27,8 @@ const PROPIEDADES: Record<string, (keyof FilaCompra)[]> = {
 /** Qué columnas de la tabla son de cada campo del catálogo. El valor unitario sale del monto: si se oculta uno, se oculta el otro. */
 const COLUMNAS: Record<string, string[]> = {
   monto: ["montoTotal", "valorUnitario"],
-  pago1: ["primerPago", "fechaPago1"],
-  pago2: ["segundoPago", "fechaPago2"],
+  pago1: ["primerPago", "fechaPago1", "pago1Quien"],
+  pago2: ["segundoPago", "fechaPago2", "pago2Quien"],
   pagado: ["pagadoAProveedor"],
   unitario: ["valorUnitario"],
   proveedor: ["proveedor"],
@@ -50,6 +50,8 @@ const CAMPO_DE_CELDA: Record<string, string> = {
   montoTotal: "monto",
   primerPago: "pago1",
   segundoPago: "pago2",
+  pago1Quien: "pago1",
+  pago2Quien: "pago2",
   pagadoAProveedor: "pagado",
   fechaLimite: "limite",
   fechaPago1: "pago1",
@@ -64,6 +66,8 @@ const CAMPO_DE_COLUMNA: Record<string, string> = {
   monto_total: "monto",
   primer_pago: "pago1",
   segundo_pago: "pago2",
+  pago1_quien: "pago1",
+  pago2_quien: "pago2",
   pagado_a_proveedor: "pagado",
   fecha_pago_1: "pago1",
   fecha_pago_2: "pago2",

@@ -36,6 +36,8 @@ const ICONO: Record<string, IconoComp> = {
   montoTotal: GastoIcon,
   primerPago: GastoIcon,
   segundoPago: GastoIcon,
+  pago1Quien: GastoIcon,
+  pago2Quien: GastoIcon,
   pagadoAProveedor: GastoIcon,
   factura: EstadoIcon,
   financiamiento: GastoIcon,
