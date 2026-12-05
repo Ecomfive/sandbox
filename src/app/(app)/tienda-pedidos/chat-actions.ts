@@ -457,7 +457,7 @@ async function validarYEnviarPlantilla(
   telefono: string,
   plantilla: { nombre: string; idioma: string; valores: string[] },
   persona: { id: string; nombre: string },
-): Promise<{ nombre: string; error?: undefined } | { error: string }> {
+): Promise<{ nombre: string } | { error: string }> {
   const lista = await plantillasAprobadas(supabase, tiendaId);
   if (!Array.isArray(lista)) return lista;
   const p = lista.find(
