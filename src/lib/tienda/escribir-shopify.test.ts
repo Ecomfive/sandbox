@@ -87,7 +87,7 @@ test("cambiarDireccionEnShopify reintenta sin provinceCode si Shopify rechaza es
   assert.equal("provinceCode" in envios[0], true);
   assert.equal("provinceCode" in envios[1], false);
   assert.equal(envios[1].address1, "Jardines de la Riviera, casa 172");
-  assert.equal(envios[1].address2, "⁠David");
+  assert.equal(envios[1].address2, "");
   assert.equal(envios[1].city, "David");
 });
 
