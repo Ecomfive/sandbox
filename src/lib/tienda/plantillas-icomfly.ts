@@ -127,11 +127,14 @@ export function armarLlamadaCrearPlantilla(
   const kCuerpo = llave(["body", "cuerpo", "body_text", "texto", "content", "mensaje"]);
   if (kCuerpo) args[kCuerpo] = p.cuerpo.trim();
 
-  const kHeaderTipo = llave(["header_type", "tipo_encabezado", "header_format", "encabezado_tipo"]);
-  if (kHeaderTipo && p.encabezadoTipo !== "ninguno") {
-    args[kHeaderTipo] = elegirEnum(props[kHeaderTipo], SINONIMOS_ENCABEZADO[p.encabezadoTipo]);
+  const kHeaderTipo = llave(["header_tipo", "header_type", "tipo_encabezado", "header_format", "encabezado_tipo"]);
+  if (kHeaderTipo) {
+    args[kHeaderTipo] =
+      p.encabezadoTipo === "ninguno"
+        ? elegirEnum(props[kHeaderTipo], ["none", "NONE", "ninguno"])
+        : elegirEnum(props[kHeaderTipo], SINONIMOS_ENCABEZADO[p.encabezadoTipo]);
   }
-  const kHeaderTexto = llave(["header_text", "texto_encabezado", "encabezado_texto", "header"]);
+  const kHeaderTexto = llave(["header_texto", "header_text", "texto_encabezado", "encabezado_texto", "header"]);
   if (kHeaderTexto && p.encabezadoTipo === "texto" && (p.encabezadoTexto ?? "").trim()) {
     args[kHeaderTexto] = p.encabezadoTexto!.trim();
   }
@@ -149,20 +152,35 @@ export function armarLlamadaCrearPlantilla(
 
   const kBotones = llave(["buttons", "botones"]);
   if (kBotones && p.botones?.length) {
-    args[kBotones] = p.botones.map((b) => ({
-      type:
+    const itemsProps =
+      (props[kBotones] as { items?: { properties?: Record<string, unknown> } } | undefined)?.items?.properties ?? {};
+    const usaEspanol = "tipo" in itemsProps || "texto" in itemsProps || kBotones === "botones";
+    args[kBotones] = p.botones.map((b) => {
+      const tipoValor =
         b.tipo === "quick_reply"
           ? "QUICK_REPLY"
           : b.tipo === "url"
             ? "URL"
             : b.tipo === "phone"
               ? "PHONE_NUMBER"
-              : "COPY_CODE",
-      text: b.texto.trim(),
-      ...(b.tipo === "url" ? { url: (b.valor ?? "").trim() } : {}),
-      ...(b.tipo === "phone" ? { phone_number: (b.valor ?? "").trim() } : {}),
-      ...(b.tipo === "copy_code" ? { example: (b.valor ?? "").trim() } : {}),
-    }));
+              : "COPY_CODE";
+      if (usaEspanol) {
+        return {
+          tipo: tipoValor,
+          texto: b.texto.trim(),
+          ...(b.tipo === "url" ? { url: (b.valor ?? "").trim() } : {}),
+          ...(b.tipo === "phone" ? { telefono: (b.valor ?? "").trim() } : {}),
+          ...(b.tipo === "copy_code" ? { ejemplo: (b.valor ?? "").trim() } : {}),
+        };
+      }
+      return {
+        type: tipoValor,
+        text: b.texto.trim(),
+        ...(b.tipo === "url" ? { url: (b.valor ?? "").trim() } : {}),
+        ...(b.tipo === "phone" ? { phone_number: (b.valor ?? "").trim() } : {}),
+        ...(b.tipo === "copy_code" ? { example: (b.valor ?? "").trim() } : {}),
+      };
+    });
   }
 
   // Si el esquema espera `components` estilo Meta API y no trajo `body` suelto.
@@ -215,14 +233,17 @@ const LLAVES_ID = [
 export function extraerErrorHerramienta(datos: unknown): string | null {
   if (!datos) return null;
   if (typeof datos === "string") {
-    return /^(error|no se pudo|fall[oó]|inv[aá]lid)/i.test(datos.trim()) ? datos.trim().slice(0, 300) : null;
+    return /^(error|no se pudo|fall[oó]|inv[aá]lid|rechaz)/i.test(datos.trim()) ? datos.trim().slice(0, 300) : null;
   }
   if (typeof datos !== "object" || Array.isArray(datos)) return null;
   const o = datos as Record<string, unknown>;
-  if (o.ok === false || o.success === false || o.error) {
-    const msg = o.error ?? o.message ?? o.mensaje ?? o.detalle ?? o.detail;
+  if (Array.isArray(o.errores) && o.errores.length) {
+    return o.errores.map((e) => String(e)).join(" · ").slice(0, 300);
+  }
+  if (o.ok === false || o.success === false || o.valida === false || o.creada === false || o.guardada === false || o.enviada === false || o.error) {
+    const msg = o.error ?? o.message ?? o.mensaje ?? o.detalle ?? o.detail ?? o.motivo;
     if (typeof msg === "string" && msg.trim()) return msg.trim().slice(0, 300);
-    if (o.ok === false || o.success === false) return "iComfly rechazó la operación.";
+    return "iComfly rechazó la operación.";
   }
   return null;
 }

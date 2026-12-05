@@ -540,6 +540,27 @@ export async function crearPlantillaEnIcomfly(
   if (errCrear) return { error: errCrear };
   cachePlantillas.delete(tiendaId);
 
+  let id = extraerIdPlantilla(r.datos);
+  if (!id) {
+    const hBorr = herramientaPlantilla(hs, "listar_borradores_plantilla");
+    if (hBorr) {
+      const rBorr = await herramientaIcomfly(supabase, tiendaId, hBorr.name, { incluir_enviados: true });
+      if (!("error" in rBorr)) {
+        const nombreBuscado = datos.nombre.trim().toLowerCase();
+        const encontrada = normalizarListaPlantillasEstado(rBorr.datos).find(
+          (b) => b.nombre.trim().toLowerCase() === nombreBuscado && b.id,
+        );
+        if (encontrada?.id) id = encontrada.id;
+      }
+    }
+  }
+  if (!id) {
+    const detalle = typeof r.datos === "string" ? r.datos : JSON.stringify(r.datos ?? null);
+    return {
+      error: `iComfly no devolvió el borrador creado (${detalle.slice(0, 220)}).`,
+    };
+  }
+
   const esMultimedia =
     datos.encabezadoTipo === "imagen" ||
     datos.encabezadoTipo === "video" ||
@@ -553,20 +574,6 @@ export async function crearPlantillaEnIcomfly(
     };
   }
 
-  let id = extraerIdPlantilla(r.datos);
-  if (!id) {
-    const hBorr = herramientaPlantilla(hs, "listar_borradores_plantilla");
-    if (hBorr) {
-      const rBorr = await herramientaIcomfly(supabase, tiendaId, hBorr.name, {});
-      if (!("error" in rBorr)) {
-        const nombreBuscado = datos.nombre.trim().toLowerCase();
-        const encontrada = normalizarListaPlantillasEstado(rBorr.datos).find(
-          (b) => b.nombre.trim().toLowerCase() === nombreBuscado && b.id,
-        );
-        if (encontrada?.id) id = encontrada.id;
-      }
-    }
-  }
   const hEnviar = herramientaPlantilla(hs, "enviar_plantilla_a_aprobacion");
   if (!hEnviar) {
     return {
