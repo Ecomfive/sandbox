@@ -2,6 +2,7 @@
 // etiquetas con `tagsAdd`/`tagsRemove` (solo tocan las etiquetas nombradas: no pisa las que otra persona o una app pusieron mientras tanto) y devuelve
 // cómo quedaron en Shopify. Necesita que la tienda haya aprobado `write_orders` en su app; si no, lanza el error en palabras del equipo. Solo servidor.
 
+import { segundaLineaConDistrito } from "../ventas/direccion-shopify";
 import { notaConCambioDeDireccion } from "./direccion-nota";
 import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
 
@@ -412,7 +413,7 @@ export async function marcarPagadoEnShopify(app: AppTienda, numero: string): Pro
 // ── Avisos de atención al cliente (26 nov 2026): cambiar la dirección del pedido y dejar «En espera» los pedidos nuevos.
 
 /**
- * Cambia la dirección de envío del pedido: «Dirección exacta» (`address1`) y «Corregimiento» (`address2`). El bot todavía no entiende las direcciones
+ * Cambia la dirección de envío del pedido: «Dirección exacta» (`address1`) y «Corregimiento» (`city`, que es de donde el sistema lo lee; en Panamá se repite como distrito en `address2`). El bot todavía no entiende las direcciones
  * enredadas que escribe el cliente y la asesora la arregla al confirmar. `orderUpdate` reemplaza la dirección entera, así que se leen los demás datos
  * (nombre, teléfono, ciudad, provincia, país) y se mandan igual. Pide `write_orders`. Lanza el error en palabras; si lanza, no cambió nada.
  */
@@ -428,13 +429,14 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
   if (d.order?.cancelledAt) throw new Error("El pedido está anulado en Shopify: no se cambia la dirección.");
   const a = d.order?.shippingAddress;
   if (!a) throw new Error("El pedido no tiene dirección de envío en Shopify (por ejemplo, retiro en tienda): no hay dirección que cambiar.");
+  const ciudad = cambio.corregimiento || a.city;
   const entrada: Record<string, string | null> = {
     firstName: a.firstName,
     lastName: a.lastName,
     company: a.company,
     address1: cambio.direccion,
-    address2: cambio.corregimiento || "",
-    city: a.city,
+    address2: segundaLineaConDistrito(a.countryCodeV2, ciudad),
+    city: ciudad,
     provinceCode: a.provinceCode,
     zip: a.zip,
     phone: a.phone,
@@ -456,7 +458,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
   if (errores.length) {
     // Algunos pedidos de Panamá o bots traen `provinceCode`, `zip` o `phone` que `orderUpdate` rechaza al reenviar la dirección entera.
     // Reintentamos quitando los campos auxiliares reportados (o todos los opcionales) para no bloquear el cambio de calle/corregimiento.
-    const camposError = new Set(errores.flatMap((e) => e.field ?? []).filter((f) => f !== "shippingAddress" && f !== "address1" && f !== "address2"));
+    const camposError = new Set(errores.flatMap((e) => e.field ?? []).filter((f) => f !== "shippingAddress" && f !== "address1" && f !== "address2" && f !== "city"));
     const sinConflictivos = Object.fromEntries(
       Object.entries(limpia).filter(([k]) => (camposError.size ? !camposError.has(k) : !["provinceCode", "zip", "phone", "company"].includes(k))),
     );
@@ -465,7 +467,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     }
     if (errores.length) {
       const minima = Object.fromEntries(
-        Object.entries(limpia).filter(([k]) => ["firstName", "lastName", "address1", "address2", "countryCode"].includes(k)),
+        Object.entries(limpia).filter(([k]) => ["firstName", "lastName", "address1", "address2", "city", "countryCode"].includes(k)),
       );
       if (Object.keys(minima).length < Object.keys(sinConflictivos).length) {
         errores = await enviar(minima);
@@ -473,7 +475,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     }
   }
   if (errores.length) {
-    // Respaldo por REST: actualiza solo address1 y address2 sin tocar ni revalidar country_code / province_code (útil cuando el pedido vino sin país o con región que GraphQL rechaza).
+    // Respaldo por REST: actualiza solo la dirección (address1, address2 y city) sin tocar ni revalidar country_code / province_code (útil cuando el pedido vino sin país o con región que GraphQL rechaza).
     const numId = idDe(pedido.id);
     const res = await fetch(`https://${app.dominio}/admin/api/${VERSION_API}/orders/${numId}.json`, {
       method: "PUT",
@@ -481,7 +483,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
       body: JSON.stringify({
         order: {
           id: Number(numId) || numId,
-          shipping_address: { address1: cambio.direccion, address2: cambio.corregimiento || "" },
+          shipping_address: { address1: cambio.direccion, address2: entrada.address2, ...(ciudad ? { city: ciudad } : {}) },
         },
       }),
       signal: AbortSignal.timeout(20_000),

@@ -4,6 +4,7 @@
 //
 // Configuración (solo servidor): `SHOPIFY_TIENDAS` = JSON `[{"tienda":"OFERFY","dominio":"x.myshopify.com","token":"…"}]`.
 
+import { restoDeLaDireccion } from "../ventas/direccion-shopify";
 import { huella } from "./libro-excel";
 import { normalizar } from "./clasificacion";
 import { llaveOrden, unidadDeTienda, type EstadoEntrega, type MetodoPago, type OrdenVenta } from "../ventas/matriz";
@@ -126,7 +127,7 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     cliente: {
       nombre: txt([dir.first_name, dir.last_name].filter((x) => typeof x === "string").join(" "), 200),
       telefono: txt(dir.phone ?? o.phone, 40),
-      direccion: txt([dir.address1, dir.address2].filter((x) => typeof x === "string").join(", "), 500),
+      direccion: txt([dir.address1, restoDeLaDireccion(dir.address2, dir.city)].filter((x) => typeof x === "string" && x).join(", "), 500),
       corregimiento: txt(dir.city, 200),
       notas: txt(o.note, 500),
     },

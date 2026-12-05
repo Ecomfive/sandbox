@@ -376,7 +376,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <Campo etiqueta="Nombre completo" campo="name" valor={cliente?.nombre} />
               <Campo etiqueta="WhatsApp" campo="phone" valor={telefono} enlace={telefono ? `tel:${telefono.replace(/[^\d+]/g, "")}` : undefined} />
               <Campo etiqueta="Zona" campo="tags" valor={zona} />
-              <Campo etiqueta="Corregimiento" campo="address2" valor={cliente?.corregimiento} />
+              <Campo etiqueta="Corregimiento" campo="city" valor={cliente?.corregimiento} />
               <Campo etiqueta="Dirección exacta" campo="address1" valor={cliente?.direccion} />
               <Campo etiqueta="Nota del cliente" campo="note" valor={cliente?.notas} />
             </div>
