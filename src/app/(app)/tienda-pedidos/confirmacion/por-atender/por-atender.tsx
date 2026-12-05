@@ -7,6 +7,7 @@ import { anilloFoco } from "@/components/ui/field";
 import type { PorAtender } from "@/lib/tienda/por-atender-datos";
 import { ChatsEnEspera } from "../../chats-en-espera";
 import { CasillaLeidos } from "../../whatsapp-pendientes";
+import { NuevaConversacionChat } from "@/components/tienda/nueva-conversacion-chat";
 
 type Vista = "sinResponder" | "botApagado";
 
@@ -15,7 +16,21 @@ const CADA_MS = 2 * 60_000;
 
 const boton = `min-h-9 cursor-pointer rounded-md border border-border-control bg-card px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50 ${anilloFoco}`;
 
-export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos: PorAtender; variasTiendas: boolean; puedeEscribir: boolean }) {
+export function PorAtenderLista({
+  datos,
+  tiendas,
+  tiendaElegida,
+  codigoPais,
+  variasTiendas,
+  puedeEscribir,
+}: {
+  datos: PorAtender;
+  tiendas: { id: string; nombre: string }[];
+  tiendaElegida: string | null;
+  codigoPais: string;
+  variasTiendas: boolean;
+  puedeEscribir: boolean;
+}) {
   const router = useRouter();
   const [vista, setVista] = useState<Vista>("sinResponder");
   const [abierto, setAbierto] = useState(false);
@@ -59,6 +74,14 @@ export function PorAtenderLista({ datos, variasTiendas, puedeEscribir }: { datos
           <button type="button" onClick={actualizar} disabled={actualizando} className={boton}>
             {actualizando ? "Actualizando…" : "Actualizar"}
           </button>
+          {puedeEscribir && (
+            <NuevaConversacionChat
+              tiendas={tiendas}
+              tiendaInicial={tiendaElegida}
+              codigoPais={codigoPais}
+              alIniciada={actualizar}
+            />
+          )}
         </div>
       </div>
 

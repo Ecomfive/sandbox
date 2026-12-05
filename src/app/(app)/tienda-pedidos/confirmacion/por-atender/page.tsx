@@ -45,7 +45,14 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
             sinTodas={limitado}
             enlaces={[{ texto: "Por atender", href: rutaCon("/tienda-pedidos/confirmacion", { tienda: tienda?.id }), activo: true }]}
           />
-          <PorAtenderLista datos={datos} variasTiendas={miradas.length > 1} puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-confirmacion")} />
+          <PorAtenderLista
+            datos={datos}
+            tiendas={tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))}
+            tiendaElegida={tienda?.id ?? null}
+            codigoPais={pais.codigo}
+            variasTiendas={miradas.length > 1}
+            puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-confirmacion")}
+          />
         </>
       )}
     </Pagina>
