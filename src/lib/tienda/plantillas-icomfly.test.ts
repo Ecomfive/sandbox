@@ -78,6 +78,49 @@ test("arma llamada a crear_borrador_plantilla_whatsapp según su inputSchema", (
   );
 });
 
+test("arma llamada al esquema real de iComfly (header_tipo, header_texto, botones en español)", () => {
+  const h = {
+    name: "crear_borrador_plantilla_whatsapp",
+    inputSchema: esquema({
+      nombre: { type: "string" },
+      categoria: { type: "string", enum: ["UTILITY", "MARKETING", "AUTHENTICATION"] },
+      idioma: { type: "string" },
+      header_tipo: { type: "string", enum: ["none", "text", "image", "video", "document", "location"] },
+      header_texto: { type: "string" },
+      cuerpo: { type: "string" },
+      variables_ejemplo: { type: "array" },
+      pie: { type: "string" },
+      botones: { type: "array" },
+    }),
+  };
+
+  assert.deepEqual(
+    armarLlamadaCrearPlantilla(h, {
+      nombre: "aviso_envio",
+      categoria: "UTILITY",
+      idioma: "es",
+      encabezadoTipo: "texto",
+      encabezadoTexto: "Envío",
+      cuerpo: "Hola {{1}}, tu pedido salió.",
+      pie: "Oferfy",
+      botones: [{ tipo: "quick_reply", texto: "Gracias" }],
+    }),
+    {
+      args: {
+        nombre: "aviso_envio",
+        categoria: "UTILITY",
+        idioma: "es",
+        header_tipo: "text",
+        header_texto: "Envío",
+        cuerpo: "Hola {{1}}, tu pedido salió.",
+        variables_ejemplo: ["ejemplo_1"],
+        pie: "Oferfy",
+        botones: [{ tipo: "QUICK_REPLY", texto: "Gracias" }],
+      },
+    },
+  );
+});
+
 test("arma llamada a enviar_plantilla_a_aprobacion con id o nombre", () => {
   const h = {
     name: "enviar_plantilla_a_aprobacion",
