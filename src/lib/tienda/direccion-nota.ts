@@ -46,47 +46,27 @@ function sinRotulos(texto: string): string {
   return texto.replace(/\b(provincia|distrito|corregimiento|municipio)\s+(de\s+(la\s+|los\s+|las\s+)?)?/gi, "").replace(/\s+/g, " ").trim();
 }
 
-const ABREVIATURAS: [RegExp, string][] = [
-  [/\bavenida\b/gi, "Av"],
-  [/\bapartamento\b/gi, "Apto"],
-  [/\bedificio\b/gi, "Edif"],
-  [/\burbanizaci[oó]n\b/gi, "Urb"],
-  [/\bresidencial\b/gi, "Res"],
-  [/\bbarriada\b/gi, "Bda"],
-  [/\bdiagonal\b/gi, "Diag"],
-  [/\bcarretera\b/gi, "Carr"],
-  [/\btransversal\b/gi, "Transv"],
-  [/\bcalle\b/gi, "C"],
-  [/\bnumero\b|\bnúmero\b/gi, "N"],
-];
-
-function abreviado(texto: string): string {
-  let t = texto;
-  for (const [re, ab] of ABREVIATURAS) t = t.replace(re, ab);
-  return t.replace(/\s+/g, " ").trim();
-}
-
 /** El país al final sobra: la tienda ya es de ese país («… Costa del Este Panamá»). */
 const sinPais = (texto: string) => texto.replace(/\s+(rep[uú]blica de\s+)?(panam[aá]|costa rica)$/i, "").trim() || texto;
 
 export interface DireccionParaNota {
   /** La dirección ya resumida, sin cortar nada. */
   texto: string;
-  /** Se resumió para que cupiera (se quitaron repeticiones, rótulos, abreviaturas o el país). */
+  /** Se resumió para que cupiera (se quitaron repeticiones, rótulos o el país). */
   resumida: boolean;
   /** Aun resumida pasa de `MAX_DIRECCION_EN_NOTA`: se deja completa (no se corta) y la persona debe saberlo. */
   larga: boolean;
 }
 
 /**
- * La dirección para la nota: «corregimiento dirección exacta» solo con letras, números y espacios (sin puntos, comas, guiones, barras ni símbolos).
- * Siempre quita repeticiones; si todavía no cabe en `max`, va quitando rótulos, abreviando y, al final, el país. Nunca corta la dirección.
+ * La dirección para la nota: «corregimiento dirección exacta» solo con letras, números y espacios (sin puntos, comas, guiones, barras ni símbolos),
+ * respetando las palabras tal como las escribió la persona (sin abreviarlas). Siempre quita repeticiones; si todavía no cabe en `max`, quita rótulos y el país.
  */
 export function direccionParaNota(direccion: string, corregimiento: string, max: number = MAX_DIRECCION_EN_NOTA): DireccionParaNota {
   const conSeparadores = [corregimiento, direccion].map((x) => (x ?? "").trim()).filter(Boolean).join(", ");
   const original = limpiarTexto(conSeparadores);
   let t = sinRepetidos(conSeparadores);
-  const pasos: ((x: string) => string)[] = [sinRotulos, abreviado, sinPais];
+  const pasos: ((x: string) => string)[] = [sinRotulos, sinPais];
   for (const paso of pasos) {
     if (t.length <= max) break;
     t = limpiarTexto(paso(t));

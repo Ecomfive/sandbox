@@ -33,11 +33,13 @@ test("quita lo repetido sin perder nada más", () => {
   assert.equal(direccionParaNota("Casa 12, Casa 1", "").texto, "Casa 12 Casa 1");
 });
 
-test("una dirección larga se resume sin cortarla y sin puntos en abreviaturas", () => {
+test("una dirección larga se resume sin cortarla, sin signos y sin abreviar palabras", () => {
   const larga = "Provincia de Panamá, Distrito de San Miguelito, Corregimiento de Belisario Porras, Urbanización Los Andes número 2, Edificio Torre Azul, Apartamento 5B, Avenida Principal, Panamá";
   const r = direccionParaNota(larga, "");
   assert.ok(r.texto.length < larga.length);
-  for (const clave of ["San Miguelito", "Belisario Porras", "Los Andes", "Torre Azul", "5B", "Principal"]) assert.ok(r.texto.includes(clave), `falta ${clave}: ${r.texto}`);
+  for (const clave of ["San Miguelito", "Belisario Porras", "Urbanización Los Andes", "Edificio Torre Azul", "Apartamento 5B", "Avenida Principal"]) {
+    assert.ok(r.texto.includes(clave), `falta ${clave}: ${r.texto}`);
+  }
   assert.ok(!/\bProvincia\b|\bDistrito\b|\bCorregimiento\b/.test(r.texto));
   assert.ok(!/[.,/-]/.test(r.texto), `no debe llevar signos: ${r.texto}`);
   assert.equal(r.resumida, true);
