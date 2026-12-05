@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { numeroTraslado } from "@/lib/wms/traslado";
-import { esEstado, restarComprometido, type EstadoPedido, type PedidoInventario, type StockInventario, type StockPorBodegas } from "./reglas";
+import { conNombresDeHoy, esEstado, restarComprometido, type EstadoPedido, type PedidoInventario, type StockInventario, type StockPorBodegas } from "./reglas";
 
 export interface BodegaPedido {
   id: string;
@@ -126,6 +126,16 @@ export async function fichasDeProductos(
 
 const uno = <T,>(r: T | T[] | null): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 
+/** Cómo se llama hoy cada producto y su SKU. */
+async function nombresDeProductos(supabase: SupabaseClient, ids: string[]): Promise<Record<string, { nombre: string; codigo: string | null }>> {
+  const fuera: Record<string, { nombre: string; codigo: string | null }> = {};
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await supabase.from("skus_maestros").select("id, nombre, codigo").in("id", ids.slice(i, i + 200));
+    for (const s of data ?? []) fuera[s.id as string] = { nombre: s.nombre as string, codigo: (s.codigo as string | null) ?? null };
+  }
+  return fuera;
+}
+
 /**
  * Los pedidos: todos los abiertos (Solicitud, En proceso, Enviado) y los cerrados de los últimos 30 días, el más nuevo arriba.
  * Si falta la migración 0305, `faltaMigracion`; si falta la 0368, `sinConfirmacion`; si falta la 0371 (en proceso por producto), `sinEnProceso`.
@@ -169,7 +179,7 @@ export async function cargarPedidos(
   }
   if (error) return { pedidos: [], faltaMigracion: true, totalArchivados: 0, sinArchivo, sinConfirmacion, sinEnProceso };
   const { count } = sinArchivo ? { count: 0 } : await supabase.from("despacho_pedidos_inventario").select("id", { count: "exact", head: true }).not("archivado_en", "is", null);
-  const pedidos = ((data ?? []) as unknown as Record<string, unknown>[]).map((p) => {
+  const guardados = ((data ?? []) as unknown as Record<string, unknown>[]).map((p) => {
     const items = ((p.despacho_pedidos_inventario_items as Record<string, unknown>[] | null) ?? []).sort((a, b) => Number(a.orden) - Number(b.orden));
     const traslado = uno(p.traslado as { numero: number } | { numero: number }[] | null);
     const envios = ((p.despacho_pedidos_inventario_envios as Record<string, unknown>[] | null | undefined) ?? [])
@@ -221,5 +231,6 @@ export async function cargarPedidos(
       })),
     } satisfies PedidoInventario;
   });
+  const pedidos = conNombresDeHoy(guardados, await nombresDeProductos(supabase, [...new Set(guardados.flatMap((p) => p.items.map((it) => it.skuId)))]));
   return { pedidos, faltaMigracion: false, totalArchivados: count ?? 0, sinArchivo, sinConfirmacion, sinEnProceso };
 }

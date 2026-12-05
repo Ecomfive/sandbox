@@ -434,3 +434,11 @@ export function avisoPedido(p: { numero: number; items: number }, quien: string,
   }[paso];
   return { titulo: t[0].slice(0, 300), texto: t[1].slice(0, 600) };
 }
+
+/**
+ * Cada producto se muestra como se llama hoy en Producto, no como se llamaba cuando se pidió (5 dic 2026, pedido de Jhokser: las bolsas de burbujas salían con la medida después de pasarlas a talla).
+ * Un producto que ya no está conserva lo guardado en el pedido.
+ */
+export function conNombresDeHoy<T extends { items: { skuId: string; producto: string; codigo: string | null }[] }>(pedidos: T[], hoy: Record<string, { nombre: string; codigo: string | null }>): T[] {
+  return pedidos.map((p) => ({ ...p, items: p.items.map((it) => (hoy[it.skuId] ? { ...it, producto: hoy[it.skuId].nombre, codigo: hoy[it.skuId].codigo } : it)) }));
+}
