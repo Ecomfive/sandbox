@@ -188,7 +188,61 @@ export function armarLlamadaCrearPlantilla(
     args.components = comps;
   }
 
+  const vars = Array.from(p.cuerpo.matchAll(/\{\{(\d+)\}\}/g)).map((m) => `ejemplo_${m[1]}`);
+  const kEjemplos = llave(["body_examples", "examples", "ejemplos", "sample_values", "variables_ejemplo"]);
+  if (kEjemplos && vars.length) args[kEjemplos] = vars;
+
+  const kConfirmar = llave(["confirmar", "confirm", "confirmed", "confirmacion"]);
+  if (kConfirmar && props[kConfirmar]?.type === "boolean") args[kConfirmar] = true;
+
   return { args };
+}
+
+const LLAVES_ID = [
+  "id",
+  "borrador_id",
+  "draft_id",
+  "template_id",
+  "plantilla_id",
+  "borradorId",
+  "draftId",
+  "templateId",
+  "plantillaId",
+  "whatsapp_template_id",
+];
+
+/** Extrae un mensaje de error si la herramienta MCP lo devolvió dentro del JSON sin marcar `isError`. */
+export function extraerErrorHerramienta(datos: unknown): string | null {
+  if (!datos) return null;
+  if (typeof datos === "string") {
+    return /^(error|no se pudo|fall[oó]|inv[aá]lid)/i.test(datos.trim()) ? datos.trim().slice(0, 300) : null;
+  }
+  if (typeof datos !== "object" || Array.isArray(datos)) return null;
+  const o = datos as Record<string, unknown>;
+  if (o.ok === false || o.success === false || o.error) {
+    const msg = o.error ?? o.message ?? o.mensaje ?? o.detalle ?? o.detail;
+    if (typeof msg === "string" && msg.trim()) return msg.trim().slice(0, 300);
+    if (o.ok === false || o.success === false) return "iComfly rechazó la operación.";
+  }
+  return null;
+}
+
+/** Busca el identificador numérico o de texto en cualquier forma de respuesta de iComfly. */
+export function extraerIdPlantilla(datos: unknown): string | null {
+  if (!datos || typeof datos !== "object") return null;
+  const contenedores: Record<string, unknown>[] = [datos as Record<string, unknown>];
+  for (const sub of ["borrador", "draft", "template", "plantilla", "data", "resultado", "result"]) {
+    const val = (datos as Record<string, unknown>)[sub];
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      contenedores.push(val as Record<string, unknown>);
+    }
+  }
+  for (const c of contenedores) {
+    for (const k of LLAVES_ID) {
+      if (c[k] != null && String(c[k]).trim()) return String(c[k]).trim();
+    }
+  }
+  return null;
 }
 
 /** Construye los argumentos para `enviar_plantilla_a_aprobacion`. */
@@ -200,42 +254,56 @@ export function armarLlamadaEnviarAprobacion(
   const llave = (opciones: string[]) => opciones.find((k) => k in props);
   const args: Record<string, unknown> = {};
 
-  const kId = llave(["id", "borrador_id", "draft_id", "template_id", "plantilla_id"]);
+  const kId =
+    llave(LLAVES_ID) ??
+    Object.keys(props).find((k) => /id$/i.test(k) && !/(tienda|cuenta|waba|account|store)_?id/i.test(k));
   const kNombre = llave(["name", "nombre", "template_name"]);
   if (kId && p.id) args[kId] = Number.isFinite(Number(p.id)) ? Number(p.id) : p.id;
   if (kNombre) args[kNombre] = p.nombre;
   if (!Object.keys(args).length) {
-    return { error: "iComfly no indica qué identificador usar para enviar la plantilla a aprobación." };
+    const campos = Object.keys(props).join(", ") || "sin campos";
+    return {
+      error: `iComfly no indica qué identificador usar para enviar la plantilla a aprobación (espera: ${campos}; id recibido: ${p.id ?? "ninguno"}).`,
+    };
   }
   const kIdioma = llave(["language", "idioma", "lang"]);
   if (kIdioma) args[kIdioma] = p.idioma || "es";
+  const kConfirmar = llave(["confirmar", "confirm", "confirmed", "confirmacion"]);
+  if (kConfirmar && props[kConfirmar]?.type === "boolean") args[kConfirmar] = true;
   return { args };
 }
 
 /** Extrae listas de borradores o estados de plantillas de la respuesta de iComfly. */
 export function normalizarListaPlantillasEstado(datos: unknown): BorradorPlantilla[] {
   const d = datos as Record<string, unknown> | unknown[] | null;
-  const cruda = Array.isArray(d)
-    ? d
-    : Array.isArray(d?.borradores)
-      ? d.borradores
-      : Array.isArray(d?.plantillas)
-        ? d.plantillas
-        : Array.isArray(d?.templates)
-          ? d.templates
-          : Array.isArray(d?.drafts)
-            ? d.drafts
-            : [];
-  return (cruda as Record<string, unknown>[]).map((x) => ({
-    id: x.id != null ? String(x.id) : null,
-    nombre: String(x.name ?? x.nombre ?? x.template_name ?? ""),
-    idioma: String(x.language ?? x.idioma ?? "es"),
-    categoria: String(x.category ?? x.categoria ?? "UTILITY"),
-    estado: String(x.status ?? x.estado ?? "DRAFT").toUpperCase(),
-    motivoRechazo: (x.rejected_reason ?? x.motivo_rechazo ?? x.rejection_reason ?? x.reason ?? null)
-      ? String(x.rejected_reason ?? x.motivo_rechazo ?? x.rejection_reason ?? x.reason)
-      : null,
-    cuerpo: String(x.body ?? x.cuerpo ?? x.body_text ?? ""),
-    encabezadoTipo: (x.header_type ?? x.tipo_encabezado ?? null) ? String(x.header_type ?? x.tipo_encabezado) : null,
-  })).filter((x) => x.nombre);
+  let cruda: unknown[] = [];
+  if (Array.isArray(d)) {
+    cruda = d;
+  } else if (d && typeof d === "object") {
+    for (const k of ["borradores", "plantillas", "templates", "drafts", "data", "items", "results", "resultado"]) {
+      if (Array.isArray(d[k])) {
+        cruda = d[k] as unknown[];
+        break;
+      }
+    }
+    if (!cruda.length) {
+      const primerArreglo = Object.values(d).find((v) => Array.isArray(v));
+      if (Array.isArray(primerArreglo)) cruda = primerArreglo;
+    }
+  }
+  return (cruda as Record<string, unknown>[]).map((x) => {
+    const idCrudo = x.id ?? x.borrador_id ?? x.draft_id ?? x.template_id ?? x.plantilla_id ?? x.borradorId ?? x.draftId;
+    return {
+      id: idCrudo != null ? String(idCrudo) : null,
+      nombre: String(x.name ?? x.nombre ?? x.template_name ?? ""),
+      idioma: String(x.language ?? x.idioma ?? "es"),
+      categoria: String(x.category ?? x.categoria ?? "UTILITY"),
+      estado: String(x.status ?? x.estado ?? "DRAFT").toUpperCase(),
+      motivoRechazo: (x.rejected_reason ?? x.motivo_rechazo ?? x.rejection_reason ?? x.reason ?? null)
+        ? String(x.rejected_reason ?? x.motivo_rechazo ?? x.rejection_reason ?? x.reason)
+        : null,
+      cuerpo: String(x.body ?? x.cuerpo ?? x.body_text ?? ""),
+      encabezadoTipo: (x.header_type ?? x.tipo_encabezado ?? null) ? String(x.header_type ?? x.tipo_encabezado) : null,
+    };
+  }).filter((x) => x.nombre);
 }

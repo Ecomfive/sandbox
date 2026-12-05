@@ -16,6 +16,8 @@ import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
 import {
   armarLlamadaCrearPlantilla,
   armarLlamadaEnviarAprobacion,
+  extraerErrorHerramienta,
+  extraerIdPlantilla,
   herramientaPlantilla,
   normalizarListaPlantillasEstado,
   type BorradorPlantilla,
@@ -534,6 +536,8 @@ export async function crearPlantillaEnIcomfly(
   if ("error" in llamada) return llamada;
   const r = await herramientaIcomfly(supabase, tiendaId, hCrear.name, llamada.args);
   if ("error" in r) return { error: r.error };
+  const errCrear = extraerErrorHerramienta(r.datos);
+  if (errCrear) return { error: errCrear };
   cachePlantillas.delete(tiendaId);
 
   const esMultimedia =
@@ -549,8 +553,20 @@ export async function crearPlantillaEnIcomfly(
     };
   }
 
-  const creada = r.datos as Record<string, unknown> | null;
-  const id = creada?.id != null ? String(creada.id) : (creada?.borrador as Record<string, unknown> | undefined)?.id != null ? String((creada?.borrador as Record<string, unknown>).id) : null;
+  let id = extraerIdPlantilla(r.datos);
+  if (!id) {
+    const hBorr = herramientaPlantilla(hs, "listar_borradores_plantilla");
+    if (hBorr) {
+      const rBorr = await herramientaIcomfly(supabase, tiendaId, hBorr.name, {});
+      if (!("error" in rBorr)) {
+        const nombreBuscado = datos.nombre.trim().toLowerCase();
+        const encontrada = normalizarListaPlantillasEstado(rBorr.datos).find(
+          (b) => b.nombre.trim().toLowerCase() === nombreBuscado && b.id,
+        );
+        if (encontrada?.id) id = encontrada.id;
+      }
+    }
+  }
   const hEnviar = herramientaPlantilla(hs, "enviar_plantilla_a_aprobacion");
   if (!hEnviar) {
     return {
@@ -571,6 +587,14 @@ export async function crearPlantillaEnIcomfly(
       aviso: `Borrador creado en iComfly, pero no se pudo enviar directo a Meta (${rEnv.error}). Puedes enviarlo desde iComfly.`,
     };
   }
+  const errEnv = extraerErrorHerramienta(rEnv.datos);
+  if (errEnv) {
+    return {
+      ok: true,
+      enviadaAMeta: false,
+      aviso: `Borrador creado en iComfly, pero Meta/iComfly respondió: ${errEnv}`,
+    };
+  }
   return { ok: true, enviadaAMeta: true };
 }
 
@@ -589,6 +613,8 @@ export async function enviarBorradorAMetaEnIcomfly(
   if ("error" in llamada) return llamada;
   const r = await herramientaIcomfly(supabase, tiendaId, hEnviar.name, llamada.args);
   if ("error" in r) return { error: r.error };
+  const errEnv = extraerErrorHerramienta(r.datos);
+  if (errEnv) return { error: errEnv };
   cachePlantillas.delete(tiendaId);
   return { ok: true };
 }
