@@ -36,10 +36,26 @@ async function tokenConEscritura(app: AppTienda): Promise<string> {
 const sinNumeral = (n: string) => n.replace(/^#/, "").trim();
 
 /** El pedido en Shopify por su número, o lanza si no está. */
+/**
+ * El id de Shopify de cada pedido ya buscado (tienda + número), mientras viva el servidor: el id de un pedido no cambia, así que la segunda acción sobre el
+ * mismo pedido (confirmar y después levantar la espera, cambiar etiquetas otra vez) no lo vuelve a buscar (5 dic 2026, las asesoras: «tarda mucho en
+ * confirmar»). Las etiquetas no se guardan: se leen siempre.
+ */
+const idsPorNumero = new Map<string, string>();
+const MAX_IDS_GUARDADOS = 5000;
+
 async function buscarPedido(app: AppTienda, token: string, numero: string): Promise<{ id: string; tags: string[] }> {
   const n = sinNumeral(numero);
   if (!n || n.length > 40) throw new Error("El pedido no tiene número de Shopify.");
-  for (const q of [`name:${n}`, `name:#${n}`]) {
+  const llave = `${app.dominio}|${n}`;
+  const guardado = idsPorNumero.get(llave);
+  if (guardado) {
+    const d = await graphql<{ order: { id: string; tags: string[] } | null }>(app, token, "query($id: ID!) { order(id: $id) { id tags } }", { id: guardado });
+    if (d.order) return d.order;
+    idsPorNumero.delete(llave);
+  }
+  // Primero «#1001», que es como Shopify nombra los pedidos (antes se probaba primero «1001» y casi siempre hacían falta dos consultas).
+  for (const q of [`name:#${n}`, `name:${n}`]) {
     const d = await graphql<{ orders: { nodes: { id: string; name: string; tags: string[] }[] } }>(
       app,
       token,
@@ -47,9 +63,18 @@ async function buscarPedido(app: AppTienda, token: string, numero: string): Prom
       { q },
     );
     const p = d.orders.nodes.find((x) => sinNumeral(x.name) === n);
-    if (p) return { id: p.id, tags: p.tags };
+    if (p) {
+      if (idsPorNumero.size >= MAX_IDS_GUARDADOS) idsPorNumero.clear();
+      idsPorNumero.set(llave, p.id);
+      return { id: p.id, tags: p.tags };
+    }
   }
   throw new Error(`No se encontró el pedido #${n} en Shopify de ${app.tienda}.`);
+}
+
+/** El pedido en Shopify (su id y sus etiquetas de ahora), para hacer después varias cosas sin volver a buscarlo. */
+export async function pedidoEnShopify(app: AppTienda, numero: string): Promise<{ id: string; tags: string[] }> {
+  return buscarPedido(app, await tokenConEscritura(app), numero);
 }
 
 /** El id del pedido que trae el aviso de Shopify («gid://shopify/Order/123»), o null. */
@@ -62,7 +87,9 @@ export function idDeOrden(orden: Record<string, unknown>): string | null {
  * El pedido por su id si se sabe, o buscado por su número. El buscador de Shopify tarda en ver un pedido recién creado: con el número, un pedido nuevo salía
  * «No se encontró» y no quedaba «En espera» (1 dic 2026: 324 de 382 desde el 28 nov).
  */
-async function elPedido(app: AppTienda, token: string, numero: string, id?: string | null): Promise<{ id: string; tags: string[] }> {
+async function elPedido(app: AppTienda, token: string, numero: string, id?: string | null | { id: string; tags: string[] }): Promise<{ id: string; tags: string[] }> {
+  // Ya leído en esta misma acción (`pedidoEnShopify`): no se vuelve a pedir.
+  if (id && typeof id === "object") return id;
   if (!id) return buscarPedido(app, token, numero);
   const d = await graphql<{ order: { id: string; tags: string[] } | null }>(app, token, "query($id: ID!) { order(id: $id) { id tags } }", { id });
   return d.order ?? buscarPedido(app, token, numero);
@@ -72,7 +99,13 @@ async function elPedido(app: AppTienda, token: string, numero: string, id?: stri
  * Agrega y quita etiquetas de un pedido en Shopify. Lanza el error en palabras si no se pudo cambiar nada (sin permiso, pedido que no está): en ese caso
  * no cambió nada. Si una parte entró y la otra no (se agregó pero no se pudo quitar), devuelve cómo quedó allá y el error, para guardar lo que sí cambió.
  */
-export async function cambiarEtiquetasEnShopify(app: AppTienda, numero: string, agregar: string[], quitar: string[], id?: string | null): Promise<{ etiquetas: string[]; error: string | null }> {
+export async function cambiarEtiquetasEnShopify(
+  app: AppTienda,
+  numero: string,
+  agregar: string[],
+  quitar: string[],
+  id?: string | null | { id: string; tags: string[] },
+): Promise<{ etiquetas: string[]; error: string | null }> {
   const token = await tokenConEscritura(app);
   const pedido = await elPedido(app, token, numero, id);
   let tags = pedido.tags;
@@ -144,10 +177,11 @@ export async function anularEnShopify(app: AppTienda, numero: string, motivo: st
  * Levanta la espera del pedido (los envíos «En espera» pasan a «No preparado» y despacho ya los puede preparar). Necesita el permiso
  * `write_merchant_managed_fulfillment_orders`; sin él devuelve false y no hace nada (la espera se levanta en Shopify). Sin espera, true.
  */
-export async function liberarEsperaEnShopify(app: AppTienda, numero: string): Promise<boolean> {
+export async function liberarEsperaEnShopify(app: AppTienda, numero: string, id?: string | null): Promise<boolean> {
   const acceso = await accesoDeApp(app);
   if (!puedeManejarEspera(acceso.scope)) return false;
-  const pedido = await buscarPedido(app, acceso.token, numero);
+  // Con el id ya buscado en la misma acción, no se busca otra vez.
+  const pedido = id ? { id } : await buscarPedido(app, acceso.token, numero);
   const d = await graphql<{ order: { fulfillmentOrders: { nodes: { id: string; status: string }[] } } | null }>(
     app,
     acceso.token,

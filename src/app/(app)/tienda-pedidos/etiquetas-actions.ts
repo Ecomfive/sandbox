@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -20,7 +19,6 @@ import { appDeTienda } from "@/lib/tienda/shopify-app";
 
 const MODULOS = ["tienda-pedidos", "tienda-confirmacion"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const RUTAS = ["/tienda-pedidos", "/tienda-pedidos/confirmacion", "/tienda-pedidos/logistica", "/tienda-dashboard"];
 
 export type ResultadoEtiquetas = { ok: true; etiquetas: string[]; aviso?: string } | { error: string };
 
@@ -98,7 +96,6 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
 
   // Lo que quedó en Shopify es lo que vale (también lo que otra persona o una app pusieron mientras tanto). El aviso de Shopify lo vuelve a guardar igual.
   const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
-  await supabase.from("ven_ordenes").update({ etiquetas: final.join(", ") }).eq("id", o.id);
   const quien = (usuario.nombre || usuario.email || "Alguien").trim();
   // El historial dice lo que de verdad cambió (comparando con lo que había antes).
   const antes = etiquetasDe(o.etiquetas as string | null);
@@ -106,14 +103,20 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   const quitadas = antes.filter((h) => !final.some((e) => e.toLowerCase() === h.toLowerCase()));
   const detalle = textoCambio(agregadas, quitadas);
   const evento = { orden_id: o.id, tipo: "etiqueta", detalle, usuario: quien };
-  // Quién fue y qué etiquetas (20 nov 2026, migración 0345): de aquí sale el rendimiento de cada asesor (Pedidos de tienda › Asesores).
-  const { error: eE } = await supabase.from("ven_orden_eventos").insert({ ...evento, usuario_id: usuario.id, agregadas, quitadas });
-  // Sin la migración 0345, sin esas columnas; sin la 0337, el tipo «etiqueta» no existe y queda como nota del historial.
-  if (eE) {
-    const { error: e2 } = await supabase.from("ven_orden_eventos").insert(evento);
-    if (e2) await supabase.from("ven_orden_eventos").insert({ ...evento, tipo: "nota" });
-  }
-  await registrarAuditoria({ accion: "etiquetas_shopify", entidad: "ven_ordenes", entidadId: o.id as string, detalle: `${tienda.nombre} ${o.numero ?? ""}: ${detalle}`.slice(0, 500) });
-  for (const ruta of RUTAS) revalidatePath(ruta);
+  const guardarEvento = async () => {
+    // Quién fue y qué etiquetas (20 nov 2026, migración 0345): de aquí sale el rendimiento de cada asesor (Pedidos de tienda › Asesores).
+    const { error: eE } = await supabase.from("ven_orden_eventos").insert({ ...evento, usuario_id: usuario.id, agregadas, quitadas });
+    // Sin la migración 0345, sin esas columnas; sin la 0337, el tipo «etiqueta» no existe y queda como nota del historial.
+    if (eE) {
+      const { error: e2 } = await supabase.from("ven_orden_eventos").insert(evento);
+      if (e2) await supabase.from("ven_orden_eventos").insert({ ...evento, tipo: "nota" });
+    }
+  };
+  // Todo a la vez y sin re-armar las pantallas (5 dic 2026, las asesoras: «para borrar las etiquetas del bot dura mucho cargando»): la que llamó refresca sola.
+  await Promise.all([
+    supabase.from("ven_ordenes").update({ etiquetas: final.join(", ") }).eq("id", o.id),
+    guardarEvento(),
+    registrarAuditoria({ accion: "etiquetas_shopify", entidad: "ven_ordenes", entidadId: o.id as string, detalle: `${tienda.nombre} ${o.numero ?? ""}: ${detalle}`.slice(0, 500) }),
+  ]);
   return { ok: true, etiquetas: final, ...(r.error ? { aviso: `Una parte no entró: ${r.error}` } : {}) };
 }

@@ -108,28 +108,20 @@ export async function leerChat(
   const conversacionId =
     mensajes.find((m) => m.conversacionId !== null)?.conversacionId ?? pedida;
   const contacto = (r.datos as { contacto?: { phone_number?: unknown } } | null)?.contacto?.phone_number;
-  const nuestros = await anotarVistos(supabase, tiendaId, mensajes);
-  let botPausado = false;
-  let pausadoPor: string | null = null;
-  let flujosPausados = false;
-  if (conversacionId !== null) {
-    const { data } = await supabase
-      .from("tienda_chat_conversaciones")
-      .select("bot_pausado, pausado_por")
-      .eq("tienda_id", tiendaId)
-      .eq("conversacion_id", conversacionId)
-      .maybeSingle();
-    botPausado = data?.bot_pausado === true;
-    pausadoPor = (data?.pausado_por as string | null) ?? null;
-    // Aparte: sin la migración 0298 la columna no existe y los flujos se ven como activos.
-    const { data: f } = await supabase
-      .from("tienda_chat_conversaciones")
-      .select("flujos_pausados")
-      .eq("tienda_id", tiendaId)
-      .eq("conversacion_id", conversacionId)
-      .maybeSingle();
-    flujosPausados = f?.flujos_pausados === true;
-  }
+  // Lo nuestro de cada mensaje y cómo está la conversación (bot y flujos), a la vez y en una sola consulta (5 dic 2026, las asesoras: «el chat tarda en
+  // abrir»; antes eran tres consultas una tras otra).
+  const estadoConversacion = async (): Promise<{ bot_pausado?: boolean | null; pausado_por?: string | null; flujos_pausados?: boolean | null } | null> => {
+    if (conversacionId === null) return null;
+    const todo = await supabase.from("tienda_chat_conversaciones").select("bot_pausado, pausado_por, flujos_pausados").eq("tienda_id", tiendaId).eq("conversacion_id", conversacionId).maybeSingle();
+    if (!todo.error) return todo.data;
+    // Sin la migración 0298 la columna de los flujos no existe y se ven como activos.
+    const { data } = await supabase.from("tienda_chat_conversaciones").select("bot_pausado, pausado_por").eq("tienda_id", tiendaId).eq("conversacion_id", conversacionId).maybeSingle();
+    return data;
+  };
+  const [nuestros, estado] = await Promise.all([anotarVistos(supabase, tiendaId, mensajes), estadoConversacion()]);
+  const botPausado = estado?.bot_pausado === true;
+  const pausadoPor = (estado?.pausado_por as string | null | undefined) ?? null;
+  const flujosPausados = estado?.flujos_pausados === true;
   return {
     conversacionId,
     telefonoContacto: typeof contacto === "string" ? contacto : null,

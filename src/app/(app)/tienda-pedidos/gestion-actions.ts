@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -15,6 +14,7 @@ import {
   DireccionRechazada,
   cambiarDireccionEnShopify,
   anularEnShopify,
+  pedidoEnShopify,
   cambiarEtiquetasEnShopify,
   cargarGuiaEnShopify,
   liberarEsperaEnShopify,
@@ -49,7 +49,6 @@ const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
 const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];
-const RUTAS = ["/tienda-pedidos", "/tienda-pedidos/confirmacion", "/tienda-pedidos/logistica", "/tienda-dashboard", "/tienda-pedidos/asesores"];
 
 export type ResultadoGestion = { ok: true; etiquetas: string[]; texto: string; aviso?: string } | { error: string };
 
@@ -125,24 +124,31 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
 }
 
 /** Guarda lo que quedó en Shopify, el evento del historial (para Asesores), la línea de la cronología y la auditoría. */
+/**
+ * Guarda lo que quedó en Shopify, el evento del historial, la línea de la cronología y la auditoría, todo a la vez (5 dic 2026, las asesoras: «tarda
+ * mucho en confirmar»; antes era uno tras otro). No re-arma las pantallas: la que llamó refresca sola (`router.refresh()`) sin hacer esperar a la asesora.
+ */
 async function registrar(ctx: Contexto, final: string[], linea: string, accion: string, cambios: Record<string, unknown> = {}) {
   const supabase = createServiceClient();
-  await supabase.from("ven_ordenes").update({ etiquetas: final.join(", "), ...cambios }).eq("id", ctx.orden.id);
   const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   const antes = ctx.orden.etiquetas;
   const agregadas = final.filter((e) => !antes.some((h) => h.toLowerCase() === e.toLowerCase()));
   const quitadas = antes.filter((h) => !final.some((e) => e.toLowerCase() === h.toLowerCase()));
-  if (agregadas.length || quitadas.length) {
-    const evento = { orden_id: ctx.orden.id, tipo: "etiqueta", detalle: textoCambio(agregadas, quitadas), usuario: quien };
-    const { error: eE } = await supabase.from("ven_orden_eventos").insert({ ...evento, usuario_id: ctx.usuario.id, agregadas, quitadas });
+  const evento = async () => {
+    if (!agregadas.length && !quitadas.length) return;
+    const fila = { orden_id: ctx.orden.id, tipo: "etiqueta", detalle: textoCambio(agregadas, quitadas), usuario: quien };
+    const { error: eE } = await supabase.from("ven_orden_eventos").insert({ ...fila, usuario_id: ctx.usuario.id, agregadas, quitadas });
     if (eE) {
-      const { error: e2 } = await supabase.from("ven_orden_eventos").insert(evento);
-      if (e2) await supabase.from("ven_orden_eventos").insert({ ...evento, tipo: "nota" });
+      const { error: e2 } = await supabase.from("ven_orden_eventos").insert(fila);
+      if (e2) await supabase.from("ven_orden_eventos").insert({ ...fila, tipo: "nota" });
     }
-  }
-  await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
-  await registrarAuditoria({ accion: `atc_${accion}`, entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${linea}`.slice(0, 500) });
-  for (const ruta of RUTAS) revalidatePath(ruta);
+  };
+  await Promise.all([
+    supabase.from("ven_ordenes").update({ etiquetas: final.join(", "), ...cambios }).eq("id", ctx.orden.id),
+    evento(),
+    supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien }),
+    registrarAuditoria({ accion: `atc_${accion}`, entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${linea}`.slice(0, 500) }),
+  ]);
 }
 
 export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, datosCrudos: { zona?: unknown; motivo?: unknown; nota?: unknown; fecha?: unknown }): Promise<ResultadoGestion> {
@@ -182,16 +188,22 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   let final: string[];
   let aviso: string | undefined;
   try {
-    const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
+    // El pedido se busca una vez y las etiquetas y la espera se hacen a la vez (5 dic 2026: antes se buscaba dos veces y todo iba en fila).
+    const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
+    let avisoEspera: string | undefined;
+    const [r, liberada] = await Promise.all([
+      cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar, pedido),
+      accion === "confirmar"
+        ? liberarEsperaEnShopify(ctx.app, ctx.orden.numero, pedido.id).catch((e: unknown) => {
+            avisoEspera = e instanceof Error ? e.message : "Shopify no levantó la espera.";
+            return true;
+          })
+        : Promise.resolve(true),
+    ]);
     final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
     if (r.error) aviso = `Una parte no entró: ${r.error}`;
-    if (accion === "confirmar") {
-      const liberada = await liberarEsperaEnShopify(ctx.app, ctx.orden.numero).catch((e: unknown) => {
-        aviso = e instanceof Error ? e.message : "Shopify no levantó la espera.";
-        return true;
-      });
-      if (!liberada) aviso = "Si el pedido está «En espera», levántala en Shopify (falta aprobar el permiso de envíos en la app de la tienda).";
-    }
+    if (avisoEspera) aviso = avisoEspera;
+    if (!liberada) aviso = "Si el pedido está «En espera», levántala en Shopify (falta aprobar el permiso de envíos en la app de la tienda).";
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }
@@ -253,15 +265,20 @@ async function levantarEsperaDe(ctx: Contexto, nota: string): Promise<ResultadoG
   let final = ctx.orden.etiquetas;
   let aviso: string | undefined;
   try {
-    if (plan.agregar.length || plan.quitar.length) {
-      const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
+    const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
+    let avisoEspera: string | undefined;
+    const [r, liberada] = await Promise.all([
+      plan.agregar.length || plan.quitar.length ? cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar, pedido) : Promise.resolve(null),
+      liberarEsperaEnShopify(ctx.app, ctx.orden.numero, pedido.id).catch((e: unknown) => {
+        avisoEspera = e instanceof Error ? e.message : "Shopify no levantó la espera.";
+        return true;
+      }),
+    ]);
+    if (r) {
       final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
       if (r.error) aviso = `Una parte no entró: ${r.error}`;
     }
-    const liberada = await liberarEsperaEnShopify(ctx.app, ctx.orden.numero).catch((e: unknown) => {
-      aviso = e instanceof Error ? e.message : "Shopify no levantó la espera.";
-      return true;
-    });
+    if (avisoEspera) aviso = avisoEspera;
     if (!liberada) aviso = "No se pudo levantar la espera: falta aprobar el permiso de envíos en la app de la tienda (se levanta en Shopify).";
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
@@ -511,7 +528,7 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
   // En la auditoría no va la dirección (es del cliente): solo que se cambió.
   await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío${enNota ? " (escrita en la nota: Shopify no acepta cambiarla)" : ""}` });
-  for (const ruta of RUTAS) revalidatePath(ruta);
+  // Sin re-armar las pantallas: la que llamó refresca sola (5 dic 2026).
   if (!enNota) return { ok: true, texto: "Dirección cambiada en Shopify." };
   const aviso = enNota.larga ? " Es larga: puede descuadrar el ticket, resúmela si puedes." : enNota.resumida ? " Se resumió para que quepa en el ticket." : "";
   return { ok: true, texto: `Shopify no deja cambiar la dirección de esta tienda: quedó en el sistema y escrita limpia en la nota del pedido.${aviso}` };
@@ -566,6 +583,6 @@ export async function reprogramarPedidoAtc(ordenId: string, fechaCruda: unknown,
   const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
   await registrarAuditoria({ accion: "atc_programado", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${linea}`.slice(0, 500) });
-  for (const ruta of RUTAS) revalidatePath(ruta);
+  // Sin re-armar las pantallas: la que llamó refresca sola (5 dic 2026).
   return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
 }

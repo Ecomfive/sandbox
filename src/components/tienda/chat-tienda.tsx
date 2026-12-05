@@ -246,6 +246,17 @@ function ElegirPlantilla({
   );
 }
 
+/**
+ * Los últimos chats leídos en esta pestaña (por destino), para mostrarlos al instante al volver a abrirlos; enseguida se leen de nuevo de iComfly.
+ * Solo en la memoria de la página: no se guarda nada en el equipo.
+ */
+const chatsVistos = new Map<string, EstadoChat>();
+function guardarChatVisto(clave: string, c: EstadoChat) {
+  chatsVistos.delete(clave);
+  chatsVistos.set(clave, c);
+  if (chatsVistos.size > 60) chatsVistos.delete(chatsVistos.keys().next().value as string);
+}
+
 export function ChatTienda({
   destino,
   nombreCliente = null,
@@ -258,7 +269,9 @@ export function ChatTienda({
   puedeEscribir: boolean;
 }) {
   const { mostrarToast } = useToast();
-  const [chat, setChat] = useState<EstadoChat | null>(null);
+  const clave = JSON.stringify(destino);
+  // Lo último que se vio de este chat se muestra al instante mientras llega lo nuevo (5 dic 2026, las asesoras: «el chat tarda en abrir»).
+  const [chat, setChat] = useState<EstadoChat | null>(() => chatsVistos.get(clave) ?? null);
   const [texto, setTexto] = useState("");
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
@@ -272,12 +285,14 @@ export function ChatTienda({
   const cajaTexto = useRef<HTMLTextAreaElement>(null);
   const capasArrastre = useRef(0);
   const ultimo = useRef<number | null>(null);
-  const clave = JSON.stringify(destino);
 
   const leer = useCallback(async () => {
     const r = await leerChatTienda(JSON.parse(clave) as DestinoChat).catch(() => null);
     setAhora(Date.now());
-    if (r) setChat(r);
+    if (r) {
+      setChat(r);
+      guardarChatVisto(clave, r);
+    }
   }, [clave]);
 
   // Otro destino monta otro chat (la bandeja le pone `key`), así que aquí solo se lee y se repite.
@@ -348,7 +363,8 @@ export function ChatTienda({
   }
   async function marcar(leido: boolean) {
     setOcupado(true);
-    const r = await marcarChatTienda(destino, leido, nombreCliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    // El último mensaje que se ve: así el servidor no tiene que volver a pedirle la conversación a iComfly.
+    const r = await marcarChatTienda(destino, leido, nombreCliente, chat?.mensajes.at(-1)?.id ?? null).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setOcupado(false);
     if (r.error) return mostrarToast(r.error, "destructive");
     mostrarToast(leido ? "Marcado como leído: sale de «sin responder» hasta que el cliente vuelva a escribir." : "Marcado como no leído: queda en «sin responder».");

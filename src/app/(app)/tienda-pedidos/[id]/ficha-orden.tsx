@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
@@ -11,7 +12,7 @@ import { CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, Marg
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
 import { NOMBRE_FUENTE_COSTO } from "@/lib/tienda/costos";
 import { pasosDelPedido, type PasoPedido } from "@/lib/tienda/linea-tiempo";
-import type { OrdenTienda } from "@/lib/tienda/orden-detalle";
+import type { OrdenTienda, OtroPedidoCliente } from "@/lib/tienda/orden-detalle";
 import { casoAbierto, tipoPrincipal, type CasoPedido } from "@/lib/tienda/postventa-tienda";
 import { etiquetasDe, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { NotasOrden } from "./notas-orden";
@@ -250,12 +251,79 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
   );
 }
 
+/** El estado de entrega de otro pedido del cliente, con su tono. */
+const ESTADO_OTRO: Record<string, { texto: string; tono: "exito" | "aviso" | "peligro" | "neutro" }> = {
+  entregada: { texto: "Entregado", tono: "exito" },
+  en_transito: { texto: "En camino", tono: "aviso" },
+  devuelta: { texto: "Devuelto", tono: "peligro" },
+  cancelada: { texto: "Cancelado", tono: "peligro" },
+  no_gestionada: { texto: "Cancelado", tono: "peligro" },
+};
+
+/**
+ * Los otros pedidos del cliente (por su teléfono), con un clic para verlos (5 dic 2026, las asesoras: «para ver cuántos pedidos tiene un cliente hay que
+ * ir a Shopify»): número, fecha, estado y total; cada número abre su ficha.
+ */
+function PedidosDelCliente({ otros, abierto, onCambiar, dinero }: { otros: OtroPedidoCliente[]; abierto: boolean; onCambiar: (v: boolean) => void; dinero: (n: number | null) => string }) {
+  const entregados = otros.filter((e) => e.estado === "entregada").length;
+  const devueltos = otros.filter((e) => e.estado === "devuelta").length;
+  const resumen = otros.length
+    ? `${otros.length} · ${entregados} ${entregados === 1 ? "entregado" : "entregados"}${devueltos ? ` · ${devueltos} ${devueltos === 1 ? "devuelto" : "devueltos"}` : ""}`
+    : "ninguno";
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="m-0 flex flex-wrap items-center gap-x-2 text-sm">
+        <span className="text-muted-foreground">Pedidos anteriores del cliente:</span>
+        <span className="font-medium">{resumen}</span>
+        {otros.length > 0 && (
+          <button type="button" onClick={() => onCambiar(!abierto)} aria-expanded={abierto} className={`rounded-md px-1.5 py-0.5 text-xs font-semibold text-primario hover:bg-primario-suave ${anilloFoco}`}>
+            {abierto ? "Ocultar" : "Ver cuáles"}
+          </button>
+        )}
+      </p>
+      {abierto && otros.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th scope="col" className={claseThLista}>Pedido</th>
+                <th scope="col" className={claseThLista}>Fecha</th>
+                <th scope="col" className={claseThLista}>Estado</th>
+                <th scope="col" className={`${claseThLista} text-right`}>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {otros.map((x) => {
+                const e = x.estado ? ESTADO_OTRO[x.estado] : undefined;
+                return (
+                  <tr key={x.id} className="border-t border-border">
+                    <td className={claseTdLista}>
+                      <Link href={`/tienda-pedidos/${x.id}`} className={`font-semibold text-primario hover:underline ${anilloFoco}`}>
+                        {x.numero ?? "Sin número"}
+                      </Link>
+                    </td>
+                    <td className={`${claseTdLista} whitespace-nowrap text-muted-foreground`}>{x.fecha ? formatearFecha(x.fecha) : "—"}</td>
+                    <td className={claseTdLista}>
+                      <Pastilla tono={e?.tono ?? "neutro"}>{e?.texto ?? "Pendiente"}</Pastilla>
+                    </td>
+                    <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(x.total)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial = null }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
   const { o, lineas, cliente, anteriores, entrega } = orden;
   const deShopify = o.origen === "shopify";
   const entregados = anteriores.filter((e) => e === "entregada").length;
-  const devueltos = anteriores.filter((e) => e === "devuelta").length;
+  const [verOtros, setVerOtros] = useState(false);
   const dinero = (n: number | null | undefined) => (n === null || n === undefined ? "—" : formatearMoneda(Number(n), codigoPais));
   const router = useRouter();
   // Las etiquetas se cambian en Shopify desde aquí (19 nov 2026): lo que vuelve de Shopify es lo que se muestra.
@@ -321,6 +389,21 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                 {s.corto}
               </button>
             ))}
+            {/* Cuántos pedidos tiene el cliente, a la vista desde que se abre la ficha (5 dic 2026): un clic muestra cuáles. */}
+            {anteriores.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVerOtros(true);
+                  ir("cliente");
+                }}
+                title="Ver los otros pedidos del cliente"
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 rounded-md bg-primario-suave px-2.5 text-xs font-semibold whitespace-nowrap text-primario hover:bg-primario/15 ${anilloFoco}`}
+              >
+                <PersonaIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                {anteriores.length + 1} pedidos · {entregados} {entregados === 1 ? "entregado" : "entregados"}
+              </button>
+            )}
           </nav>
 
           {(etiquetas.length > 0 || esc.activa) && (
@@ -364,10 +447,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                 <EditarDireccion key={`${cliente?.direccion ?? ""}|${cliente?.corregimiento ?? ""}`} ordenId={orden.id} direccion={cliente?.direccion ?? null} corregimiento={cliente?.corregimiento ?? null} />
               </div>
             )}
-            <p className="m-0 text-sm">
-              <span className="text-muted-foreground">Pedidos anteriores del cliente: </span>
-              {anteriores.length ? `${anteriores.length} · ${entregados} ${entregados === 1 ? "entregado" : "entregados"}${devueltos ? ` · ${devueltos} ${devueltos === 1 ? "devuelto" : "devueltos"}` : ""}` : "ninguno"}
-            </p>
+            <PedidosDelCliente otros={orden.otrosPedidos ?? []} abierto={verOtros} onCambiar={setVerOtros} dinero={dinero} />
           </Seccion>
 
           <Seccion id={sid("productos")} titulo={S("productos").titulo} icono={S("productos").icono} extra={<span className="text-xs text-muted-foreground">{lineas.reduce((t, l) => t + (Number(l.cantidad) || 0), 0)} unidades</span>}>

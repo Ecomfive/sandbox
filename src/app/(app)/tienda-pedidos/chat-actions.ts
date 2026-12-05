@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
@@ -166,13 +167,12 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
   const conversacion = c.mensajes.filter((m) => !/note|nota/i.test(m.tipo));
   const ultimo = conversacion.at(-1);
   let porResponder = ultimo?.de === "cliente";
-  if (porResponder && c.conversacionId !== null) {
-    const { data } = await supabase.from("tienda_chat_conversaciones").select("atendido_mensaje").eq("tienda_id", r.tiendaId).eq("conversacion_id", c.conversacionId).maybeSingle();
-    porResponder = Number(data?.atendido_mensaje ?? 0) < ultimo!.id;
-  }
   let noLeidoPor: string | null = null;
   if (c.conversacionId !== null) {
-    const { data } = await supabase.from("tienda_chat_conversaciones").select("no_leido_en, no_leido_por").eq("tienda_id", r.tiendaId).eq("conversacion_id", c.conversacionId).maybeSingle();
+    // Una sola consulta para las dos marcas (5 dic 2026: antes eran dos, una tras otra).
+    const { data } = await supabase.from("tienda_chat_conversaciones").select("atendido_mensaje, atendido_en, no_leido_en, no_leido_por").eq("tienda_id", r.tiendaId).eq("conversacion_id", c.conversacionId).maybeSingle();
+    // Marcado leído desde la lista: mientras no se sabe cuál era el último mensaje (se completa por detrás), cuenta como atendido.
+    if (porResponder) porResponder = data?.atendido_mensaje != null ? Number(data.atendido_mensaje) < ultimo!.id : !data?.atendido_en;
     if (data?.no_leido_en) noLeidoPor = (data.no_leido_por as string | null) ?? "Alguien";
   }
   return {
@@ -193,14 +193,31 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
  * «Marcar como leído» y «Marcar como no leído», desde el chat o desde las listas. Leído: sale de «sin responder» hasta que el cliente vuelva a escribir. No
  * leído: vuelve a la lista aunque ya se le haya contestado, hasta que se marque leído o se le escriba. Queda a nombre de quien lo pulsó.
  */
-export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nombreContacto?: string | null): Promise<{ error?: string }> {
+/**
+ * Marca el chat como leído o no leído. Desde el 5 dic 2026 (las asesoras: «cuando le doy que ya lo leí, dura mucho») no le vuelve a pedir la
+ * conversación entera a iComfly para eso: la conversación ya se sabe (la lista la trae, o se busca guardada por el teléfono) y el último mensaje lo
+ * manda el chat abierto (`ultimoId`). Lo que falta (el último mensaje cuando se marca desde la lista, el aviso a iComfly) se hace por detrás.
+ */
+export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nombreContacto?: string | null, ultimoId?: number | null): Promise<{ error?: string }> {
   const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS, true);
   const d = await resolver(destino);
   if ("estado" in d) return { error: d.estado === "sin_telefono" ? "El pedido no tiene un teléfono válido." : "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
-  if ("error" in c) return { error: c.error };
-  if (c.conversacionId === null) return { error: "El cliente todavía no tiene conversación." };
+  // La conversación: la de la lista o, desde un pedido, la guardada para su teléfono. Solo si no se sabe, se le pregunta a iComfly.
+  let conversacionId: number | null = d.conversacion;
+  if (conversacionId === null && d.telefono) {
+    const { data: g } = await supabase.from("tienda_chat_conversaciones").select("conversacion_id").eq("tienda_id", d.tiendaId).eq("telefono", d.telefono).order("actualizado_en", { ascending: false }).limit(1).maybeSingle();
+    if (g?.conversacion_id) conversacionId = Number(g.conversacion_id);
+  }
+  let ultimoConocido = typeof ultimoId === "number" && Number.isSafeInteger(ultimoId) && ultimoId > 0 ? ultimoId : null;
+  if (conversacionId === null) {
+    const leidoAhora = await leerChat(supabase, d.tiendaId, quienDe(d));
+    if ("error" in leidoAhora) return { error: leidoAhora.error };
+    conversacionId = leidoAhora.conversacionId;
+    ultimoConocido = ultimoConocido ?? leidoAhora.mensajes.at(-1)?.id ?? null;
+  }
+  if (conversacionId === null) return { error: "El cliente todavía no tiene conversación." };
+  const c = { conversacionId };
   const quien = usuario.nombre || usuario.email;
   const ahora = new Date().toISOString();
   const { error } = await supabase.from("tienda_chat_conversaciones").upsert(
@@ -209,7 +226,7 @@ export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nom
       conversacion_id: c.conversacionId,
       atendido_en: leido ? ahora : null,
       atendido_por: leido ? quien : null,
-      atendido_mensaje: leido ? (c.mensajes.at(-1)?.id ?? null) : null,
+      atendido_mensaje: leido ? ultimoConocido : null,
       ...(d.telefono ? { telefono: d.telefono } : {}),
     },
     { onConflict: "tienda_id,conversacion_id" },
@@ -223,12 +240,24 @@ export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nom
     .eq("tienda_id", d.tiendaId)
     .eq("conversacion_id", c.conversacionId);
   if (eN && !leido) return { error: /no_leido|schema cache/i.test(eN.message) ? "Falta correr la migración 0386 (marcar como no leído) en Supabase." : "No se pudo guardar." };
-  await marcarLeido(supabase, d.tiendaId, c.conversacionId, leido).catch(() => undefined);
   await registrarAuditoria({
     accion: leido ? "chat_tienda_leido" : "chat_tienda_no_leido",
     entidad: "tiendas",
     entidadId: d.tiendaId,
     detalle: `${d.tiendaNombre}: marcó como ${leido ? "leído" : "no leído"} un chat de WhatsApp ${deDonde(destino)}`,
+  });
+  // Por detrás, sin hacer esperar a la asesora: el aviso a iComfly y, si se marcó desde la lista, cuál era el último mensaje (para que un mensaje nuevo
+  // del cliente lo vuelva a poner «sin responder»).
+  const tiendaId = d.tiendaId;
+  const conv = c.conversacionId;
+  after(async () => {
+    const sb = createServiceClient();
+    await marcarLeido(sb, tiendaId, conv, leido).catch(() => undefined);
+    if (leido && ultimoConocido === null) {
+      const leidoDespues = await leerChat(sb, tiendaId, { conversacion: conv }).catch(() => null);
+      const ultimo = leidoDespues && !("error" in leidoDespues) ? (leidoDespues.mensajes.at(-1)?.id ?? null) : null;
+      if (ultimo !== null) await sb.from("tienda_chat_conversaciones").update({ atendido_mensaje: ultimo }).eq("tienda_id", tiendaId).eq("conversacion_id", conv).is("atendido_mensaje", null).not("atendido_en", "is", null);
+    }
   });
   return {};
 }

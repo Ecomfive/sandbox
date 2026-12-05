@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 import { useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
@@ -45,6 +47,7 @@ export function CeldaEtiquetas({ pedido }: { pedido: PedidoFila }) {
 /** La ventana donde se ponen y se quitan las etiquetas del pedido elegido en la lista. Una por lista, fuera de la tabla. */
 export function EditorEtiquetasLista() {
   const { mostrarToast } = useToast();
+  const router = useRouter();
   const [pedido, setPedido] = useState<Elegido | null>(null);
   const [cargado, setCargado] = useState<{ id: string; datos: EtiquetasParaEditar } | null>(null);
   const [cambiando, startCambio] = useTransition();
@@ -77,6 +80,8 @@ export function EditorEtiquetasLista() {
       }
       setCargado({ id, datos: { ...antes, etiquetas: r.etiquetas } });
       mostrarToast(r.aviso ?? hecho, r.aviso ? "destructive" : undefined);
+      // La lista se pone al día por detrás (la acción ya no re-arma las pantallas antes de responder).
+      router.refresh();
     });
   }
 
