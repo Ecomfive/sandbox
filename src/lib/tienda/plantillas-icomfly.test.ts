@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   armarLlamadaCrearPlantilla,
   armarLlamadaEnviarAprobacion,
+  extraerErrorHerramienta,
+  extraerIdPlantilla,
   normalizarListaPlantillasEstado,
   validarDatosPlantilla,
 } from "./plantillas-icomfly";
@@ -95,4 +97,17 @@ test("normaliza borradores y estados devueltos por iComfly", () => {
   assert.equal(lista.length, 1);
   assert.equal(lista[0].estado, "REJECTED");
   assert.equal(lista[0].motivoRechazo, "Formato inválido");
+
+  const desdeData = normalizarListaPlantillasEstado({
+    data: [{ draft_id: "99", nombre: "prueba_cr", idioma: "es", categoria: "UTILITY", estado: "DRAFT" }],
+  });
+  assert.equal(desdeData[0].id, "99");
+  assert.equal(desdeData[0].nombre, "prueba_cr");
+});
+
+test("extrae errores ocultos e IDs anidados en respuestas de iComfly", () => {
+  assert.equal(extraerErrorHerramienta({ ok: false, error: "Falta ejemplo de variable" }), "Falta ejemplo de variable");
+  assert.equal(extraerErrorHerramienta({ ok: true, draft_id: 77 }), null);
+  assert.equal(extraerIdPlantilla({ data: { borrador_id: 88 } }), "88");
+  assert.equal(extraerIdPlantilla({ borrador: { id: "abc-1" } }), "abc-1");
 });
