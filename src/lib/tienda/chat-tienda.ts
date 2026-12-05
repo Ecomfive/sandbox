@@ -207,3 +207,16 @@ export function rellenarPlantilla(cuerpo: string, valores: string[]): string {
     (_, n) => valores[Number(n) - 1] || `{{${n}}}`,
   );
 }
+
+/** ¿Es la plantilla «personalizada» / «personalizado» donde el asesor escribe un mensaje libre? */
+export const esPlantillaPersonalizada = (p: { nombre: string } | null | undefined): boolean =>
+  !!p && /^personalizad[ao]/i.test(p.nombre.trim());
+
+/** Encuentra la plantilla «personalizada» (o «personalizado») aprobada dentro de una lista. */
+export function buscarPlantillaPersonalizada<T extends { nombre: string }>(lista: readonly T[]): T | null {
+  return (
+    lista.find((p) => /^personalizad[ao]$/i.test(p.nombre.trim())) ??
+    lista.find((p) => esPlantillaPersonalizada(p)) ??
+    null
+  );
+}

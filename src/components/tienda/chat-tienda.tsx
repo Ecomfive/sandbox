@@ -22,6 +22,8 @@ import {
   type EstadoChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
 import {
+  buscarPlantillaPersonalizada,
+  esPlantillaPersonalizada,
   rellenarPlantilla,
   ventana24,
   type MensajeChat,
@@ -159,9 +161,20 @@ function ElegirPlantilla({
         Cargando plantillas…
       </p>
     );
-  if (!elegida)
+  if (!elegida) {
+    const personalizada = buscarPlantillaPersonalizada(lista);
     return (
       <div className="flex max-h-56 flex-col overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-md">
+        {personalizada && (
+          <button
+            type="button"
+            onClick={() => elegir(personalizada)}
+            className={`mb-1 flex items-center justify-between rounded-md border border-primario/30 bg-primario-suave px-2.5 py-2 text-left text-xs font-semibold text-primario hover:opacity-90 ${anilloFoco}`}
+          >
+            <span>Mensaje personalizado</span>
+            <span aria-hidden="true">»</span>
+          </button>
+        )}
         {lista.length === 0 && (
           <p className="m-0 p-2 text-xs text-muted-foreground">
             La tienda no tiene plantillas aprobadas.
@@ -189,6 +202,8 @@ function ElegirPlantilla({
         </button>
       </div>
     );
+  }
+  const esPersonalizada = esPlantillaPersonalizada(elegida);
   return (
     <form
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2 shadow-md"
@@ -206,21 +221,37 @@ function ElegirPlantilla({
         alEnviar();
       }}
     >
-      <b className="text-xs">📋 {elegida.nombre}</b>
+      <b className="text-xs">
+        {esPersonalizada ? "Mensaje personalizado" : `📋 ${elegida.nombre}`}
+      </b>
       {elegida.variables.map((n, i) => (
         <label
           key={n}
           className="flex flex-col gap-0.5 text-[11px] text-muted-foreground"
         >
           {`{{${n}}}`} · {elegida.etiquetas[i]}
-          <input
-            value={valores[i] ?? ""}
-            onChange={(e) =>
-              setValores((v) => v.map((x, j) => (j === i ? e.target.value : x)))
-            }
-            className={`h-8 rounded-md border border-border-control bg-card px-2 text-xs text-foreground ${anilloFoco}`}
-            required
-          />
+          {esPersonalizada ? (
+            <textarea
+              rows={3}
+              maxLength={900}
+              value={valores[i] ?? ""}
+              onChange={(e) =>
+                setValores((v) => v.map((x, j) => (j === i ? e.target.value : x)))
+              }
+              placeholder="Escribe el mensaje personalizado para el cliente…"
+              className={`resize-y rounded-md border border-border-control bg-card p-2 text-xs text-foreground ${anilloFoco}`}
+              required
+            />
+          ) : (
+            <input
+              value={valores[i] ?? ""}
+              onChange={(e) =>
+                setValores((v) => v.map((x, j) => (j === i ? e.target.value : x)))
+              }
+              className={`h-8 rounded-md border border-border-control bg-card px-2 text-xs text-foreground ${anilloFoco}`}
+              required
+            />
+          )}
         </label>
       ))}
       <p className="m-0 rounded-md bg-muted px-2 py-1.5 text-xs whitespace-pre-wrap">
