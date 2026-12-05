@@ -87,7 +87,8 @@ test("cambiarDireccionEnShopify reintenta sin provinceCode si Shopify rechaza es
   assert.equal("provinceCode" in envios[0], true);
   assert.equal("provinceCode" in envios[1], false);
   assert.equal(envios[1].address1, "Jardines de la Riviera, casa 172");
-  assert.equal(envios[1].address2, "David");
+  assert.equal(envios[1].address2, "⁠David");
+  assert.equal(envios[1].city, "David");
 });
 
 test("cambiarDireccionEnShopify usa REST si GraphQL rechaza el país o región", async (t) => {
@@ -122,6 +123,6 @@ test("cambiarDireccionEnShopify usa REST si GraphQL rechaza el país o región",
   const app = { tienda: "Prueba", dominio: "prueba-rest.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
   await cambiarDireccionEnShopify(app, "#2148", { direccion: "Calle El Bosque 94", corregimiento: "Bágala" });
   assert.deepEqual(putBody, {
-    order: { id: 2148, shipping_address: { address1: "Calle El Bosque 94", address2: "Bágala" } },
+    order: { id: 2148, shipping_address: { address1: "Calle El Bosque 94", address2: "", city: "Bágala" } },
   });
 });
