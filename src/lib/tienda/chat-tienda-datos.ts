@@ -13,6 +13,14 @@ import {
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { herramientaIcomfly, herramientasIcomfly } from "./icomfly";
 import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
+import {
+  armarLlamadaCrearPlantilla,
+  armarLlamadaEnviarAprobacion,
+  herramientaPlantilla,
+  normalizarListaPlantillasEstado,
+  type BorradorPlantilla,
+  type DatosNuevaPlantilla,
+} from "./plantillas-icomfly";
 import type { TipoEnvio } from "@/lib/whatsapp/archivos";
 
 export const SIN_MIGRACION_CHATS =
@@ -491,4 +499,96 @@ export async function marcarLeido(
     conversation_id: conversacionId,
     leido,
   });
+}
+
+/** Lista los borradores locales y el estado en Meta de las plantillas enviadas desde iComfly. */
+export async function listarBorradoresYEstadosPlantillas(
+  supabase: SupabaseClient,
+  tiendaId: string,
+): Promise<{ borradores: BorradorPlantilla[]; estados: BorradorPlantilla[] } | { error: string }> {
+  const hs = await herramientasDeLaTienda(supabase, tiendaId);
+  const hBorr = herramientaPlantilla(hs, "listar_borradores_plantilla");
+  const hEst = herramientaPlantilla(hs, "estado_plantillas_enviadas");
+  const [rBorr, rEst] = await Promise.all([
+    hBorr ? herramientaIcomfly(supabase, tiendaId, hBorr.name, {}) : Promise.resolve({ datos: [] }),
+    hEst ? herramientaIcomfly(supabase, tiendaId, hEst.name, {}) : Promise.resolve({ datos: [] }),
+  ]);
+  const borradores = "datos" in rBorr ? normalizarListaPlantillasEstado(rBorr.datos) : [];
+  const estados = "datos" in rEst ? normalizarListaPlantillasEstado(rEst.datos) : [];
+  return { borradores, estados };
+}
+
+/** Crea un borrador de plantilla en iComfly (y opcionalmente lo envía a aprobación de Meta si es solo texto). */
+export async function crearPlantillaEnIcomfly(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  datos: DatosNuevaPlantilla,
+  enviarAMeta: boolean,
+): Promise<{ ok: true; enviadaAMeta: boolean; aviso?: string } | { error: string }> {
+  const hs = await herramientasDeLaTienda(supabase, tiendaId);
+  const hCrear = herramientaPlantilla(hs, "crear_borrador_plantilla_whatsapp");
+  if (!hCrear) {
+    return { error: "iComfly no tiene habilitada la creación de plantillas en el conector de esta tienda." };
+  }
+  const llamada = armarLlamadaCrearPlantilla(hCrear, datos);
+  if ("error" in llamada) return llamada;
+  const r = await herramientaIcomfly(supabase, tiendaId, hCrear.name, llamada.args);
+  if ("error" in r) return { error: r.error };
+  cachePlantillas.delete(tiendaId);
+
+  const esMultimedia =
+    datos.encabezadoTipo === "imagen" ||
+    datos.encabezadoTipo === "video" ||
+    datos.encabezadoTipo === "documento";
+  if (!enviarAMeta) return { ok: true, enviadaAMeta: false };
+  if (esMultimedia) {
+    return {
+      ok: true,
+      enviadaAMeta: false,
+      aviso: "Guardada como borrador en iComfly. Por regla de iComfly, las plantillas con imagen, video o PDF se envían a Meta desde el panel de iComfly.",
+    };
+  }
+
+  const creada = r.datos as Record<string, unknown> | null;
+  const id = creada?.id != null ? String(creada.id) : (creada?.borrador as Record<string, unknown> | undefined)?.id != null ? String((creada?.borrador as Record<string, unknown>).id) : null;
+  const hEnviar = herramientaPlantilla(hs, "enviar_plantilla_a_aprobacion");
+  if (!hEnviar) {
+    return {
+      ok: true,
+      enviadaAMeta: false,
+      aviso: "Borrador guardado en iComfly, pero el conector no expone «enviar_plantilla_a_aprobacion».",
+    };
+  }
+  const llamadaEnv = armarLlamadaEnviarAprobacion(hEnviar, { id, nombre: datos.nombre.trim(), idioma: datos.idioma });
+  if ("error" in llamadaEnv) {
+    return { ok: true, enviadaAMeta: false, aviso: llamadaEnv.error };
+  }
+  const rEnv = await herramientaIcomfly(supabase, tiendaId, hEnviar.name, llamadaEnv.args);
+  if ("error" in rEnv) {
+    return {
+      ok: true,
+      enviadaAMeta: false,
+      aviso: `Borrador creado en iComfly, pero no se pudo enviar directo a Meta (${rEnv.error}). Puedes enviarlo desde iComfly.`,
+    };
+  }
+  return { ok: true, enviadaAMeta: true };
+}
+
+/** Envía un borrador existente en iComfly a aprobación de Meta. */
+export async function enviarBorradorAMetaEnIcomfly(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  p: { id?: string | null; nombre: string; idioma: string },
+): Promise<{ ok: true } | { error: string }> {
+  const hs = await herramientasDeLaTienda(supabase, tiendaId);
+  const hEnviar = herramientaPlantilla(hs, "enviar_plantilla_a_aprobacion");
+  if (!hEnviar) {
+    return { error: "iComfly no tiene habilitado el envío a aprobación desde el conector de esta tienda." };
+  }
+  const llamada = armarLlamadaEnviarAprobacion(hEnviar, p);
+  if ("error" in llamada) return llamada;
+  const r = await herramientaIcomfly(supabase, tiendaId, hEnviar.name, llamada.args);
+  if ("error" in r) return { error: r.error };
+  cachePlantillas.delete(tiendaId);
+  return { ok: true };
 }
