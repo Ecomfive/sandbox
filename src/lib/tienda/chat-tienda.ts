@@ -46,8 +46,12 @@ export function quienDe(m: {
     : "equipo";
 }
 
+const textoSolo = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const fechaIso = (v: unknown) =>
+  typeof v === "string" && v.trim() && !Number.isNaN(Date.parse(v)) ? v.trim() : null;
+
 function extraerReaccion(m: Obj): string | null {
-  const directa = txt(m.reaccion ?? m.reaction).trim();
+  const directa = textoSolo(m.reaccion ?? m.reaction);
   if (directa) return directa;
   const lista = Array.isArray(m.reacciones)
     ? m.reacciones
@@ -58,7 +62,7 @@ function extraerReaccion(m: Obj): string | null {
   const ultima = lista[lista.length - 1];
   if (typeof ultima === "string") return ultima.trim() || null;
   if (ultima && typeof ultima === "object") {
-    return txt((ultima as Obj).emoji ?? (ultima as Obj).reaction ?? (ultima as Obj).reaccion).trim() || null;
+    return textoSolo((ultima as Obj).emoji ?? (ultima as Obj).reaction ?? (ultima as Obj).reaccion) || null;
   }
   return null;
 }
@@ -71,7 +75,12 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
   return lista
     .filter((m) => entero(m.id) !== null)
     .map((m) => {
-      const fecha = txt(m.created_at ?? m.timestamp ?? m.sent_at ?? m.fecha ?? m.enviado_en).trim() || null;
+      const fecha =
+        fechaIso(m.created_at) ??
+        fechaIso(m.timestamp) ??
+        fechaIso(m.sent_at) ??
+        fechaIso(m.fecha) ??
+        fechaIso(m.enviado_en);
       return {
         id: entero(m.id)!,
         conversacionId: entero(m.conversation_id),
