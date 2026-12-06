@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
-import { CrearPlantillaChat } from "@/components/tienda/crear-plantilla-chat";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -27,7 +26,6 @@ export function PlantillasVista({
   const [error, setError] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<FiltroEstado>("aprobadas");
   const [busqueda, setBusqueda] = useState("");
-  const [crearAbierto, setCrearAbierto] = useState(false);
   const [enviando, empezar] = useTransition();
 
   const cargar = useCallback(async () => {
@@ -134,14 +132,15 @@ export function PlantillasVista({
             Actualizar estados
           </button>
           {puedeEscribir && (
-            <button
-              type="button"
-              onClick={() => setCrearAbierto(true)}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md bg-primario px-3 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}
+            <a
+              href="https://www.icomfly.com/admin/plantillas-whatsapp"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-md bg-primario px-3 text-sm font-semibold text-white no-underline hover:opacity-90 ${anilloFoco}`}
             >
-              <span aria-hidden="true">+</span>
-              Crear plantilla
-            </button>
+              Crear en iComfly
+              <span aria-hidden="true">↗</span>
+            </a>
           )}
         </div>
       </div>
@@ -264,14 +263,6 @@ export function PlantillasVista({
           ))}
         </div>
       )}
-
-      <CrearPlantillaChat
-        tiendas={tiendas}
-        tiendaInicial={tiendaId}
-        abierto={crearAbierto}
-        alCerrar={() => setCrearAbierto(false)}
-        alCreada={() => void cargar()}
-      />
     </section>
   );
 }
