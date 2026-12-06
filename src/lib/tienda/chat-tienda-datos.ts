@@ -579,9 +579,15 @@ export async function crearPlantillaEnIcomfly(
     }
   }
   if (!id) {
+    const o = r.datos && typeof r.datos === "object" ? (r.datos as Record<string, unknown>) : null;
+    const nota = typeof o?.nota === "string" ? o.nota : null;
+    const confirms = hs.filter((h) => /confirm|aprob/i.test(h.name)).map((h) => h.name).join(", ");
+    if (nota) {
+      return { error: `${nota} [tools: ${confirms || "ninguna"}]` };
+    }
     const detalle = typeof r.datos === "string" ? r.datos : JSON.stringify(r.datos ?? null);
     return {
-      error: `iComfly no devolvió el borrador creado (${detalle.slice(0, 800)}).`,
+      error: `iComfly no devolvió el borrador creado (${detalle.slice(0, 1200)}).`,
     };
   }
 
