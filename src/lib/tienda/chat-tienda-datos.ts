@@ -374,13 +374,16 @@ const cachePlantillas = new Map<
   { vence: number; plantillas: PlantillaChat[] }
 >();
 
-/** Las plantillas aprobadas de la tienda, con su texto (guardadas 10 minutos). */
+/** Las plantillas aprobadas de la tienda, con su texto (guardadas 10 minutos, salvo si se pide `forzar`). */
 export async function plantillasAprobadas(
   supabase: SupabaseClient,
   tiendaId: string,
+  forzar = false,
 ): Promise<PlantillaChat[] | { error: string }> {
-  const c = cachePlantillas.get(tiendaId);
-  if (c && c.vence > Date.now()) return c.plantillas;
+  if (!forzar) {
+    const c = cachePlantillas.get(tiendaId);
+    if (c && c.vence > Date.now()) return c.plantillas;
+  }
   const r = await herramientaIcomfly(
     supabase,
     tiendaId,
@@ -501,6 +504,39 @@ export async function marcarLeido(
     conversation_id: conversacionId,
     leido,
   });
+}
+
+/** Envía o quita una reacción con emoji a un mensaje de WhatsApp en iComfly (`emoji=""` la quita). */
+export async function reaccionarMensaje(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  p: { mensajeId: number; conversacionId?: number | null; emoji: string },
+): Promise<{ error?: string }> {
+  const hs = await herramientasDeLaTienda(supabase, tiendaId);
+  const h = hs.find((x) => x.name === "reaccionar_mensaje");
+  if (!h) {
+    return { error: "iComfly no tiene habilitada la función de reaccionar mensajes en esta tienda." };
+  }
+  const props =
+    ((h.inputSchema as { properties?: Record<string, { type?: string }> } | undefined)?.properties) ?? {};
+  const llave = (opciones: string[]) => opciones.find((k) => k in props);
+  const args: Record<string, unknown> = {};
+
+  const kMsg =
+    llave(["mensaje_id", "message_id", "id", "whatsapp_message_id"]) ??
+    Object.keys(props).find((k) => /(mensaje|message|msg)/i.test(k) && !/convers/i.test(k));
+  const kEmoji = llave(["emoji", "reaccion", "reaction"]) ?? "emoji";
+  const kConv = llave(["conversation_id", "conversacion_id"]);
+
+  if (kMsg) args[kMsg] = props[kMsg]?.type === "string" ? String(p.mensajeId) : p.mensajeId;
+  else args.mensaje_id = p.mensajeId;
+  args[kEmoji] = p.emoji;
+  if (kConv && p.conversacionId) args[kConv] = p.conversacionId;
+
+  const r = await herramientaIcomfly(supabase, tiendaId, h.name, args);
+  if ("error" in r) return { error: r.error };
+  const err = extraerErrorHerramienta(r.datos);
+  return err ? { error: err } : {};
 }
 
 /** Lista los borradores locales y el estado en Meta de las plantillas enviadas desde iComfly. */

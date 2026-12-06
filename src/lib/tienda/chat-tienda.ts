@@ -15,10 +15,12 @@ export interface MensajeChat {
   mediaUrl: string | null;
   mediaTipo: string | null;
   transcripcion: string | null;
-  /** Cuándo lo vio el sistema (iComfly no da la fecha: ver la migración 0285); null si no se sabe. */
+  /** Cuándo se envió o recibió (si iComfly lo da o si lo vio el sistema); null si no se sabe. */
   vistoEn: string | null;
   /** Quién del equipo lo mandó desde el sistema. */
   autor: string | null;
+  /** Reacción con emoji (si existe en iComfly o se acaba de poner). */
+  reaccion?: string | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -44,26 +46,47 @@ export function quienDe(m: {
     : "equipo";
 }
 
-/** Los mensajes de `ver_conversacion_whatsapp`, del más viejo al más nuevo (por su id: iComfly no da la fecha). */
+function extraerReaccion(m: Obj): string | null {
+  const directa = txt(m.reaccion ?? m.reaction).trim();
+  if (directa) return directa;
+  const lista = Array.isArray(m.reacciones)
+    ? m.reacciones
+    : Array.isArray(m.reactions)
+      ? m.reactions
+      : null;
+  if (!lista?.length) return null;
+  const ultima = lista[lista.length - 1];
+  if (typeof ultima === "string") return ultima.trim() || null;
+  if (ultima && typeof ultima === "object") {
+    return txt((ultima as Obj).emoji ?? (ultima as Obj).reaction ?? (ultima as Obj).reaccion).trim() || null;
+  }
+  return null;
+}
+
+/** Los mensajes de `ver_conversacion_whatsapp`, del más viejo al más nuevo (por su id). */
 export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
   const lista = Array.isArray((datos as { mensajes?: unknown })?.mensajes)
     ? ((datos as { mensajes: unknown[] }).mensajes as Obj[])
     : [];
   return lista
     .filter((m) => entero(m.id) !== null)
-    .map((m) => ({
-      id: entero(m.id)!,
-      conversacionId: entero(m.conversation_id),
-      de: quienDe(m),
-      tipo: txt(m.message_type) || "text",
-      texto: txt(m.content),
-      estado: txt(m.status) || null,
-      mediaUrl: txt(m.media_url) || null,
-      mediaTipo: txt(m.media_type) || null,
-      transcripcion: txt(m.transcripcion) || null,
-      vistoEn: null,
-      autor: null,
-    }))
+    .map((m) => {
+      const fecha = txt(m.created_at ?? m.timestamp ?? m.sent_at ?? m.fecha ?? m.enviado_en).trim() || null;
+      return {
+        id: entero(m.id)!,
+        conversacionId: entero(m.conversation_id),
+        de: quienDe(m),
+        tipo: txt(m.message_type) || "text",
+        texto: txt(m.content),
+        estado: txt(m.status) || null,
+        mediaUrl: txt(m.media_url) || null,
+        mediaTipo: txt(m.media_type) || null,
+        transcripcion: txt(m.transcripcion) || null,
+        vistoEn: fecha,
+        autor: null,
+        reaccion: extraerReaccion(m),
+      };
+    })
     .sort((a, b) => a.id - b.id);
 }
 
@@ -74,7 +97,7 @@ export function conLoNuestro(
 ): MensajeChat[] {
   return mensajes.map((m) => {
     const n = nuestros.get(m.id);
-    return n ? { ...m, vistoEn: n.vistoEn || null, autor: n.autor } : m;
+    return n ? { ...m, vistoEn: n.vistoEn || m.vistoEn || null, autor: n.autor } : m;
   });
 }
 
