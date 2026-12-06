@@ -99,7 +99,10 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
             tiendaId={tienda?.id ?? null}
             periodo={periodo}
             sinTodas={limitado}
-            enlaces={[{ texto: "Por atender", href: rutaCon("/tienda-pedidos/confirmacion/por-atender", { tienda: tienda?.id }), activo: false }]}
+            enlaces={[
+              { texto: "Por atender", href: rutaCon("/tienda-pedidos/confirmacion/por-atender", { tienda: tienda?.id }), activo: false },
+              { texto: "Plantillas", href: rutaCon("/tienda-pedidos/confirmacion/plantillas", { tienda: tienda?.id }), activo: false },
+            ]}
           />
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <ConfirmacionTienda
