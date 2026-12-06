@@ -135,14 +135,14 @@ function Burbuja({
             onClick={() => setMenuReaccion((v) => !v)}
             aria-label="Reaccionar al mensaje"
             aria-expanded={menuReaccion}
-            title="Reaccionar"
-            className={`inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-70 transition hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 ${anilloFoco}`}
+            title="Reaccionar con emoji"
+            className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card/90 text-foreground/80 transition hover:bg-muted hover:text-foreground ${anilloFoco}`}
           >
-            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
               <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" strokeLinecap="round" />
-              <circle cx="9.5" cy="10" r="0.8" fill="currentColor" />
-              <circle cx="14.5" cy="10" r="0.8" fill="currentColor" />
+              <circle cx="9.5" cy="10" r="0.9" fill="currentColor" />
+              <circle cx="14.5" cy="10" r="0.9" fill="currentColor" />
             </svg>
           </button>
         )}
@@ -678,7 +678,7 @@ export function ChatTienda({
             <Burbuja
               key={m.id}
               m={m}
-              puedeReaccionar={escribir}
+              puedeReaccionar={puedeEscribir}
               alReaccionar={reaccionar}
             />
           ))}
