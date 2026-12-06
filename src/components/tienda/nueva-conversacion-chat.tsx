@@ -228,13 +228,30 @@ export function NuevaConversacionChat({
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={labelClass}>Plantilla aprobada (iComfly)</span>
-                  <input
-                    type="search"
-                    value={busqueda}
-                    onChange={(e) => setBusqueda(e.target.value)}
-                    placeholder="Buscar plantilla…"
-                    className="h-8 w-44 max-w-full rounded-lg border border-border-control bg-card px-2.5 text-xs"
-                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="search"
+                      value={busqueda}
+                      onChange={(e) => setBusqueda(e.target.value)}
+                      placeholder="Buscar plantilla…"
+                      className="h-8 w-44 max-w-full rounded-lg border border-border-control bg-card px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlantillas(null);
+                        setErrorCarga(null);
+                        plantillasDeTiendaChat(tiendaId, true)
+                          .then((r) =>
+                            "error" in r ? setErrorCarga(r.error) : setPlantillas(r.plantillas),
+                          )
+                          .catch(() => setErrorCarga("No se pudieron cargar las plantillas."));
+                      }}
+                      className={`inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-control bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted ${anilloFoco}`}
+                    >
+                      Actualizar
+                    </button>
+                  </div>
                 </div>
                 {errorCarga ? (
                   <p role="alert" className="m-0 rounded-lg bg-destructive-soft px-3 py-2 text-xs text-destructive">

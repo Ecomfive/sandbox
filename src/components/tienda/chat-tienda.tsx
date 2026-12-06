@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -18,6 +19,7 @@ import {
   pausarBotChat,
   pausarFlujosChat,
   plantillasChat,
+  reaccionarMensajeChat,
   type DestinoChat,
   type EstadoChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
@@ -42,16 +44,18 @@ import { SelectorEmojisChat } from "./selector-emojis-chat";
 // del pedido (sin apartado propio). Se vuelve a leer cada 8 segundos mientras está a la vista (iComfly no avisa de los mensajes nuevos).
 
 const CADA_MS = 8_000;
-const hora = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleTimeString("es-PA", {
-        hour: "numeric",
-        minute: "2-digit",
-        timeZone: "America/Panama",
-      })
-    : null;
+const REACCIONES_RAPIDAS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-function Burbuja({ m }: { m: MensajeChat }) {
+function Burbuja({
+  m,
+  puedeReaccionar,
+  alReaccionar,
+}: {
+  m: MensajeChat;
+  puedeReaccionar: boolean;
+  alReaccionar: (m: MensajeChat, emoji: string) => void;
+}) {
+  const [menuReaccion, setMenuReaccion] = useState(false);
   const lado =
     m.de === "cliente"
       ? "self-start bg-card"
@@ -67,7 +71,7 @@ function Burbuja({ m }: { m: MensajeChat }) {
   const media = m.mediaUrl && m.mediaTipo?.startsWith("image");
   return (
     <li
-      className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""}`}
+      className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""} ${m.reaccion ? "mb-2" : ""}`}
     >
       {quien && (
         <span
@@ -107,12 +111,89 @@ function Burbuja({ m }: { m: MensajeChat }) {
           «{m.transcripcion}»
         </p>
       )}
-      <span className="mt-0.5 block text-right text-[10px] text-muted-foreground tabular-nums">
-        {hora(m.vistoEn) ?? ""}
-        {m.de !== "cliente" && m.estado
-          ? ` · ${m.estado === "read" ? "✓✓ leído" : m.estado === "delivered" ? "✓✓" : m.estado === "failed" ? "⚠ no salió" : "✓"}`
-          : ""}
-      </span>
+      <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground tabular-nums">
+        {m.vistoEn && (
+          <span>
+            <FechaHora iso={m.vistoEn} />
+          </span>
+        )}
+        {m.de !== "cliente" && m.estado && (
+          <span>
+            {m.vistoEn ? "· " : ""}
+            {m.estado === "read"
+              ? "✓✓ leído"
+              : m.estado === "delivered"
+                ? "✓✓"
+                : m.estado === "failed"
+                  ? "⚠ no salió"
+                  : "✓"}
+          </span>
+        )}
+        {puedeReaccionar && (
+          <button
+            type="button"
+            onClick={() => setMenuReaccion((v) => !v)}
+            aria-label="Reaccionar al mensaje"
+            aria-expanded={menuReaccion}
+            title="Reaccionar"
+            className={`inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-70 transition hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 ${anilloFoco}`}
+          >
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" strokeLinecap="round" />
+              <circle cx="9.5" cy="10" r="0.8" fill="currentColor" />
+              <circle cx="14.5" cy="10" r="0.8" fill="currentColor" />
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {menuReaccion && puedeReaccionar && (
+        <div
+          role="toolbar"
+          aria-label="Elegir reacción"
+          className={`absolute top-full z-20 mt-1 flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-1 shadow-md ${m.de === "cliente" ? "left-0" : "right-0"}`}
+        >
+          {REACCIONES_RAPIDAS.map((e) => (
+            <button
+              key={e}
+              type="button"
+              onClick={() => {
+                setMenuReaccion(false);
+                alReaccionar(m, m.reaccion === e ? "" : e);
+              }}
+              aria-label={`Reaccionar con ${e}`}
+              className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-muted ${m.reaccion === e ? "bg-primario-suave" : ""} ${anilloFoco}`}
+            >
+              {e}
+            </button>
+          ))}
+          {m.reaccion && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuReaccion(false);
+                alReaccionar(m, "");
+              }}
+              aria-label="Quitar reacción"
+              className={`ml-0.5 cursor-pointer rounded-full px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted ${anilloFoco}`}
+            >
+              Quitar
+            </button>
+          )}
+        </div>
+      )}
+
+      {m.reaccion && (
+        <button
+          type="button"
+          onClick={() => puedeReaccionar && setMenuReaccion((v) => !v)}
+          aria-label={`Reacción ${m.reaccion}`}
+          className={`absolute -bottom-2.5 inline-flex items-center rounded-full border border-border bg-card px-1.5 py-0.5 text-xs leading-none shadow-sm ${m.de === "cliente" ? "left-2" : "right-2"} ${puedeReaccionar ? "cursor-pointer hover:bg-muted" : ""}`}
+        >
+          {m.reaccion}
+        </button>
+      )}
     </li>
   );
 }
@@ -165,6 +246,21 @@ function ElegirPlantilla({
     const personalizada = buscarPlantillaPersonalizada(lista);
     return (
       <div className="flex max-h-56 flex-col overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-md">
+        <div className="mb-1 flex items-center justify-between px-1.5 pt-0.5">
+          <span className="text-[11px] font-medium text-muted-foreground">Plantillas aprobadas</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLista(null);
+              plantillasChat(destino, true).then((r) =>
+                "error" in r ? setError(r.error) : setLista(r.plantillas),
+              );
+            }}
+            className={`cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-primario hover:bg-muted ${anilloFoco}`}
+          >
+            Actualizar
+          </button>
+        </div>
         {personalizada && (
           <button
             type="button"
@@ -370,6 +466,35 @@ export function ChatTienda({
 
   const ventana = ventana24(chat.mensajes, ahora);
   const escribir = puedeEscribir && chat.puedeEnviar;
+  async function reaccionar(m: MensajeChat, emoji: string) {
+    const anterior = m.reaccion ?? null;
+    setChat((prev) =>
+      prev
+        ? {
+            ...prev,
+            mensajes: prev.mensajes.map((x) =>
+              x.id === m.id ? { ...x, reaccion: emoji || null } : x,
+            ),
+          }
+        : prev,
+    );
+    const r = await reaccionarMensajeChat(destino, m.id, emoji).catch(() => ({
+      error: "No se pudo enviar la reacción.",
+    }));
+    if ("error" in r && r.error) {
+      setChat((prev) =>
+        prev
+          ? {
+              ...prev,
+              mensajes: prev.mensajes.map((x) =>
+                x.id === m.id ? { ...x, reaccion: anterior } : x,
+              ),
+            }
+          : prev,
+      );
+      mostrarToast(r.error, "error");
+    }
+  }
   async function enviar() {
     const t = texto.trim();
     if (!t || ocupado) return;
@@ -550,7 +675,12 @@ export function ChatTienda({
           aria-live="polite"
         >
           {chat.mensajes.map((m) => (
-            <Burbuja key={m.id} m={m} />
+            <Burbuja
+              key={m.id}
+              m={m}
+              puedeReaccionar={escribir}
+              alReaccionar={reaccionar}
+            />
           ))}
         </ol>
       )}

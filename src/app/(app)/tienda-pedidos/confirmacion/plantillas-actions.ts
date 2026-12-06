@@ -65,7 +65,7 @@ export async function cargarPlantillasTienda(
   const ctx = await validarTiendaConectada(tiendaId, false);
   if ("error" in ctx) return ctx;
   const [aprobadas, extra] = await Promise.all([
-    plantillasAprobadas(ctx.supabase, ctx.tiendaId),
+    plantillasAprobadas(ctx.supabase, ctx.tiendaId, true),
     listarBorradoresYEstadosPlantillas(ctx.supabase, ctx.tiendaId),
   ]);
   if (!Array.isArray(aprobadas)) return aprobadas;

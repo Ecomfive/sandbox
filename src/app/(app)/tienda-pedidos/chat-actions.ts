@@ -24,6 +24,7 @@ import {
   pausarFlujos,
   plantillasAprobadas,
   puedePausarFlujos,
+  reaccionarMensaje,
   SIN_MIGRACION_CHATS,
   type PlantillaChat,
 } from "@/lib/tienda/chat-tienda-datos";
@@ -443,11 +444,12 @@ export async function enviarAdjuntoChat(
 
 export async function plantillasChat(
   destino: DestinoChat,
+  forzar = false,
 ): Promise<{ plantillas: PlantillaChat[] } | { error: string }> {
   await requireAlgunModulo(modulosDe(destino));
   const r = await resolver(destino);
   if ("estado" in r) return { error: "La tienda no está conectada a iComfly." };
-  const p = await plantillasAprobadas(createServiceClient(), r.tiendaId);
+  const p = await plantillasAprobadas(createServiceClient(), r.tiendaId, forzar);
   return Array.isArray(p) ? { plantillas: p } : p;
 }
 
@@ -510,6 +512,7 @@ export async function enviarPlantillaChat(
 /** Carga las plantillas aprobadas de una tienda para iniciar una conversación nueva. */
 export async function plantillasDeTiendaChat(
   tiendaId: string,
+  forzar = false,
 ): Promise<{ plantillas: PlantillaChat[] } | { error: string }> {
   await requireAlgunModulo(MODULOS_DE_LISTAS);
   if (!UUID.test(String(tiendaId))) return { error: "Tienda no válida." };
@@ -528,7 +531,7 @@ export async function plantillasDeTiendaChat(
   if (!con?.get(t.id as string)?.conectado) {
     return { error: "La tienda no está conectada a iComfly." };
   }
-  const p = await plantillasAprobadas(supabase, t.id as string);
+  const p = await plantillasAprobadas(supabase, t.id as string, forzar);
   return Array.isArray(p) ? { plantillas: p } : p;
 }
 
@@ -654,6 +657,25 @@ export async function notaChat(
     limpio,
     usuario.nombre || usuario.email,
   );
+}
+
+/** Envía o quita una reacción con emoji a un mensaje de WhatsApp del chat (`emoji = ""` la quita). */
+export async function reaccionarMensajeChat(
+  destino: DestinoChat,
+  mensajeId: number,
+  emoji: string,
+): Promise<{ error?: string }> {
+  await requireAlgunModulo(modulosDe(destino), true);
+  const id = Number(mensajeId);
+  if (!Number.isSafeInteger(id) || id <= 0) return { error: "Mensaje no válido." };
+  const limpio = String(emoji ?? "").trim().slice(0, 16);
+  const d = await resolver(destino);
+  if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
+  return reaccionarMensaje(createServiceClient(), d.tiendaId, {
+    mensajeId: id,
+    conversacionId: d.conversacion,
+    emoji: limpio,
+  });
 }
 
 /**
