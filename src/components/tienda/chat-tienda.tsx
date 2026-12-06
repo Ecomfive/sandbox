@@ -492,7 +492,7 @@ export function ChatTienda({
             }
           : prev,
       );
-      mostrarToast(r.error, "error");
+      mostrarToast(r.error, "destructive");
     }
   }
   async function enviar() {
