@@ -520,6 +520,30 @@ export async function listarBorradoresYEstadosPlantillas(
   return { borradores, estados };
 }
 
+function requiereConfirmacion(datos: unknown): boolean {
+  if (!datos || typeof datos !== "object" || Array.isArray(datos)) return false;
+  const o = datos as Record<string, unknown>;
+  if (o.pending_confirm === true) return true;
+  const live = o.live as Record<string, unknown> | undefined;
+  return live?.pending_confirm === true;
+}
+
+/**
+ * Algunas herramientas sensibles de iComfly devuelven `pending_confirm: true` en la primera llamada como confirmación de seguridad. Como aquí la persona
+ * ya pulsó el botón en la interfaz, confirmamos automáticamente con una segunda llamada idéntica.
+ */
+async function llamarConfirmandoIcomfly(
+  supabase: SupabaseClient,
+  tiendaId: string,
+  nombre: string,
+  args: Record<string, unknown>,
+): Promise<{ datos: unknown } | { error: string }> {
+  const r = await herramientaIcomfly(supabase, tiendaId, nombre, args);
+  if ("error" in r) return r;
+  if (!requiereConfirmacion(r.datos)) return r;
+  return herramientaIcomfly(supabase, tiendaId, nombre, args);
+}
+
 /** Crea un borrador de plantilla en iComfly (y opcionalmente lo envía a aprobación de Meta si es solo texto). */
 export async function crearPlantillaEnIcomfly(
   supabase: SupabaseClient,
@@ -534,7 +558,7 @@ export async function crearPlantillaEnIcomfly(
   }
   const llamada = armarLlamadaCrearPlantilla(hCrear, datos);
   if ("error" in llamada) return llamada;
-  const r = await herramientaIcomfly(supabase, tiendaId, hCrear.name, llamada.args);
+  const r = await llamarConfirmandoIcomfly(supabase, tiendaId, hCrear.name, llamada.args);
   if ("error" in r) return { error: r.error };
   const errCrear = extraerErrorHerramienta(r.datos);
   if (errCrear) return { error: errCrear };
@@ -557,7 +581,7 @@ export async function crearPlantillaEnIcomfly(
   if (!id) {
     const detalle = typeof r.datos === "string" ? r.datos : JSON.stringify(r.datos ?? null);
     return {
-      error: `iComfly no devolvió el borrador creado (${detalle.slice(0, 220)}).`,
+      error: `iComfly no devolvió el borrador creado (${detalle.slice(0, 800)}).`,
     };
   }
 
@@ -586,7 +610,7 @@ export async function crearPlantillaEnIcomfly(
   if ("error" in llamadaEnv) {
     return { ok: true, enviadaAMeta: false, aviso: llamadaEnv.error };
   }
-  const rEnv = await herramientaIcomfly(supabase, tiendaId, hEnviar.name, llamadaEnv.args);
+  const rEnv = await llamarConfirmandoIcomfly(supabase, tiendaId, hEnviar.name, llamadaEnv.args);
   if ("error" in rEnv) {
     return {
       ok: true,
@@ -618,7 +642,7 @@ export async function enviarBorradorAMetaEnIcomfly(
   }
   const llamada = armarLlamadaEnviarAprobacion(hEnviar, p);
   if ("error" in llamada) return llamada;
-  const r = await herramientaIcomfly(supabase, tiendaId, hEnviar.name, llamada.args);
+  const r = await llamarConfirmandoIcomfly(supabase, tiendaId, hEnviar.name, llamada.args);
   if ("error" in r) return { error: r.error };
   const errEnv = extraerErrorHerramienta(r.datos);
   if (errEnv) return { error: errEnv };
