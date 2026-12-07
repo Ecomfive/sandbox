@@ -589,6 +589,7 @@ export function ChatTienda({
   const ventana = ventana24(chat.mensajes, ahora);
   const escribir = puedeEscribir && chat.puedeEnviar;
   async function reaccionar(m: MensajeChat, emoji: string) {
+    setError(null);
     const anterior = m.reaccion ?? null;
     // Lo que venía en camino todavía no trae la reacción.
     aplicado.current = ++turnos;
@@ -616,6 +617,7 @@ export function ChatTienda({
             }
           : prev,
       );
+      setError(r.error);
       mostrarToast(r.error, "destructive");
     }
   }
@@ -628,6 +630,7 @@ export function ChatTienda({
       : await enviarTextoChat(destino, t);
     setOcupado(false);
     if (r.error) {
+      setError(r.error);
       mostrarToast(r.error, "destructive");
       if ("necesitaPlantilla" in r && r.necesitaPlantilla) setPlantillas(true);
       return;
