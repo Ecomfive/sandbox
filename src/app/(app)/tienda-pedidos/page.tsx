@@ -46,8 +46,11 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   after(() => revisarSiHaceFalta(createServiceClient(), miradas));
   const ids = miradas.map((t) => t.id);
   // Las tiendas sin conectar muestran las órdenes que cargó Finanzas (11 nov 2026; ver src/lib/tienda/ordenes-finanzas.ts).
-  const [{ pedidos, fuente, periodo }, sinVincular] = await Promise.all([
-    pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion),
+  // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes iban una detrás de otra después de los pedidos.
+  const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion);
+  const hoy = hoyPanama();
+  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados] = await Promise.all([
+    leyendoPedidos,
     ids.length
       ? supabase
           .from("tienda_variantes")
@@ -58,29 +61,35 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
           .eq("en_shopify", true)
           .then((r) => r.count ?? 0)
       : Promise.resolve(0),
+    // Lo que dice Monday (ciudad) o SISCORE (interior) de los que van en camino (13 nov 2026): el pedido sale «En camino · POSPUESTO», etc.
+    leyendoPedidos.then((r) => {
+      const enCamino = r.pedidos.filter((p) => p.estado === "en_camino").map((p) => p.id);
+      return enCamino.length ? Promise.all([entregasDeOrdenes(supabase, enCamino), guiasDeOrdenes(supabase, enCamino)]) : null;
+    }),
+    // Las guías de SISCORE que no entraron solas en Shopify (24 nov 2026): la vista «Guía sin cargar».
+    guiasSinCargar(supabase, ids),
+    // Las novedades de Servientrega sin gestionar (1 dic 2026, migración 0382): en rojo y en la vista «Novedad Servientrega».
+    novedadesPendientes(supabase, ids),
+    // Los cambios, reembolsos, retiros y complementos de Monday (14 nov 2026): la etiqueta del caso más reciente de cada pedido.
+    leyendoPedidos.then((r) => postventaDePedidos(supabase, r.pedidos.map((p) => p.id))),
+    // «Programados» (30 nov 2026, migración 0376): los de «novedad» con la fecha que pidió el cliente, de las tiendas que se miran; no dependen del periodo.
+    leyendoPedidos.then((r) =>
+      programadosDeTiendas(
+        supabase,
+        miradas.flatMap((t) => {
+          const u = r.fuente.unidadDe.get(t.id);
+          return u ? [{ id: u, nombre: t.nombre }] : [];
+        }),
+        `${hoy.slice(0, 8)}01`,
+      ),
+    ),
   ]);
-  // Lo que dice Monday (ciudad) o SISCORE (interior) de los que van en camino (13 nov 2026): el pedido sale «En camino · POSPUESTO», etc.
-  const enCamino = pedidos.filter((p) => p.estado === "en_camino").map((p) => p.id);
-  if (enCamino.length) {
-    const [entregas, guias] = await Promise.all([entregasDeOrdenes(supabase, enCamino), guiasDeOrdenes(supabase, enCamino)]);
-    for (const p of pedidos) if (p.estado === "en_camino") p.entrega = guias.get(p.id) ?? entregas.get(p.id) ?? null;
+  for (const p of pedidos) {
+    if (p.estado === "en_camino" && entregas) p.entrega = entregas[1].get(p.id) ?? entregas[0].get(p.id) ?? null;
+    p.guiaSinCargar = sinCargar.get(p.id) ?? null;
+    p.novedadServientrega = novedades.get(p.id) ?? null;
+    p.postventa = etiquetaPostventa(casos.get(p.id));
   }
-  // Las guías de SISCORE que no entraron solas en Shopify (24 nov 2026): la vista «Guía sin cargar».
-  const sinCargar = await guiasSinCargar(supabase, ids);
-  for (const p of pedidos) p.guiaSinCargar = sinCargar.get(p.id) ?? null;
-  // Las novedades de Servientrega sin gestionar (1 dic 2026, migración 0382): en rojo y en la vista «Novedad Servientrega».
-  const novedades = await novedadesPendientes(supabase, ids);
-  for (const p of pedidos) p.novedadServientrega = novedades.get(p.id) ?? null;
-  // Los cambios, reembolsos, retiros y complementos de Monday (14 nov 2026): la etiqueta del caso más reciente de cada pedido.
-  const casos = await postventaDePedidos(supabase, pedidos.map((p) => p.id));
-  for (const p of pedidos) p.postventa = etiquetaPostventa(casos.get(p.id));
-  // «Programados» (30 nov 2026, migración 0376): los de «novedad» con la fecha que pidió el cliente, de las tiendas que se miran; no dependen del periodo.
-  const hoy = hoyPanama();
-  const unidadesMiradas = miradas.flatMap((t) => {
-    const u = fuente.unidadDe.get(t.id);
-    return u ? [{ id: u, nombre: t.nombre }] : [];
-  });
-  const programados = await programadosDeTiendas(supabase, unidadesMiradas, `${hoy.slice(0, 8)}01`);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Pedidos de tienda" oculto>
