@@ -233,8 +233,8 @@ function Burbuja({
                     key={g.id}
                     type="button"
                     onClick={() => setGrupoEmoji(g.id)}
-                    aria-label={g.nombre}
-                    title={g.nombre}
+                    aria-label={g.etiqueta}
+                    title={g.etiqueta}
                     className={`cursor-pointer rounded-md px-1.5 py-0.5 text-sm ${grupoEmoji === g.id ? "bg-primario-suave" : "hover:bg-muted"} ${anilloFoco}`}
                   >
                     {g.icono}
