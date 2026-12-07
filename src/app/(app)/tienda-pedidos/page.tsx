@@ -16,6 +16,7 @@ import { etiquetaPostventa, postventaDePedidos } from "@/lib/tienda/postventa-ti
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
 import { hoyPanama } from "@/lib/tienda/programados";
 import { programadosDeTiendas } from "@/lib/tienda/programados-datos";
+import { ActualizarEstadosPedidos } from "./actualizar-estados";
 import { PedidosTienda } from "./pedidos-tienda";
 
 export const metadata = { title: "Pedidos de tienda" };
@@ -109,6 +110,13 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
             sinTodas
             enlaces={usuario.modulos.includes("tienda-asesores") ? [{ texto: "Asesores", href: rutaCon("/tienda-pedidos/asesores", { periodo: texto(sp.periodo), desde: texto(sp.desde), hasta: texto(sp.hasta) }), activo: false }] : []}
           />
+          {!usuario.modulosSoloLectura.includes("tienda-pedidos") && (
+            <ActualizarEstadosPedidos
+              tiendaId={tienda?.id ?? null}
+              tiendaNombre={tienda?.nombre ?? null}
+              ultimaSiscore={null}
+            />
+          )}
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <PedidosTienda
             pedidos={pedidos}
