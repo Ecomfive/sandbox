@@ -27,6 +27,7 @@ export function GestionPedido({
   estadoPago,
   entregadoShopify,
   entregaManual,
+  esperaLevantada = false,
   pagoPrevio,
   guia,
   guiaSinCargar,
@@ -44,6 +45,8 @@ export function GestionPedido({
   entregadoShopify: boolean;
   /** La entrega la marcó una persona en el sistema (se puede deshacer aquí). */
   entregaManual: boolean;
+  /** Ya se levantó la espera en Shopify para que despacho pueda prepararlo. */
+  esperaLevantada?: boolean;
   /** La prueba del pago que traen Monday o Servientrega: pago previo, por confirmar. */
   pagoPrevio: string | null;
   guia: string | null;
@@ -68,6 +71,7 @@ export function GestionPedido({
   const [error, setError] = useState<string | null>(null);
   // Cancelar pide una segunda confirmación (2 dic 2026): cancela también en Shopify y no se puede deshacer.
   const [confirmandoAnular, setConfirmandoAnular] = useState(false);
+  const [levantadaLocal, setLevantadaLocal] = useState(false);
   const [pendiente, iniciar] = useTransition();
 
   const zonas = ZONAS_ATC[codigoPais] ?? ZONAS_ATC.PA;
@@ -129,6 +133,7 @@ export function GestionPedido({
         setConfirmandoAnular(false);
         return;
       }
+      if (abierta === "levantar_espera") setLevantadaLocal(true);
       setAbierta(null);
       setConfirmandoAnular(false);
       alHecho(r);
@@ -210,8 +215,22 @@ export function GestionPedido({
   } else if (!anulado) {
     botones.push(confirmado || preparado ? hecho("confirmado", "Confirmado", "Para deshacerlo, quita primero el «Preparado»", confirmado && !preparado ? "deshacer_confirmar" : undefined) : boton("confirmar", "Marcar confirmado"));
     // «Levantar espera» (2 dic 2026): la asesora revisó la etiqueta de zona que puso la IA y le da el visto bueno a despacho. Sin zona, apagado.
-    if (!preparado && !entregadoYa)
-      botones.push(boton("levantar_espera", "Levantar espera", conNovedad(etiquetas) ? "El pedido está en novedad: confírmalo con «Marcar confirmado»" : zonaActual ? undefined : "Todavía no tiene etiqueta de zona: usa «Marcar confirmado» y elige la zona"));
+    if (!preparado && !entregadoYa) {
+      const yaLevantada = (esperaLevantada || levantadaLocal) && !conNovedad(etiquetas);
+      botones.push(
+        yaLevantada
+          ? hecho("levantar_espera", "Espera levantada", "Ya se levantó la espera en Shopify")
+          : boton(
+              "levantar_espera",
+              "Levantar espera",
+              conNovedad(etiquetas)
+                ? "El pedido está en novedad: confírmalo con «Marcar confirmado»"
+                : zonaActual
+                  ? undefined
+                  : "Todavía no tiene etiqueta de zona: usa «Marcar confirmado» y elige la zona",
+            ),
+      );
+    }
     botones.push(
       preparado
         ? hecho("preparado", "Preparado", entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
