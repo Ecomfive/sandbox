@@ -214,3 +214,15 @@ export function nivelesDeMetricas(r: Resultados, etapa: string | null, tope: num
     cvr: valor(cvr(r), nivelCvr),
   };
 }
+
+/** Si el costo por compra mejoró o empeoró frente al periodo anterior (menos de 5 % de diferencia es «igual»); null sin con qué comparar. */
+export function cambioDeCpa(antes: Resultados | null | undefined, ahora: Resultados): "mejoro" | "empeoro" | "igual" | null {
+  if (!antes || antes.gasto <= 0 || ahora.gasto <= 0) return null;
+  const a = cpa(antes);
+  const b = cpa(ahora);
+  if (a === null && b === null) return null;
+  if (a === null) return "mejoro";
+  if (b === null) return "empeoro";
+  const cambio = (b - a) / a;
+  return Math.abs(cambio) < 0.05 ? "igual" : cambio < 0 ? "mejoro" : "empeoro";
+}

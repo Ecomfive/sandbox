@@ -304,6 +304,7 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
   const porAnuncioDia = new Map<string, Map<string, Resultados>>();
   let totales = sinResultados();
   let anteriores = sinResultados();
+  const porCampanaAnterior = new Map<string, Resultados>();
   const porDiaPeriodo = new Map<string, { gasto: number; compras: number }>();
   const desdeReciente = restar(o.hoy, DIAS_RECIENTES - 1);
   const desde2 = restar(o.hoy, 1);
@@ -321,7 +322,10 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       d.gasto += r.gasto;
       d.compras += r.compras;
       porDiaPeriodo.set(f.fecha, d);
-    } else if (f.fecha >= anteriorDesde) anteriores = sumar(anteriores, r);
+    } else if (f.fecha >= anteriorDesde) {
+      anteriores = sumar(anteriores, r);
+      porCampanaAnterior.set(f.campana_id, sumar(porCampanaAnterior.get(f.campana_id) ?? sinResultados(), r));
+    }
     if (f.fecha >= desdeReciente) {
       porCampanaReciente.set(f.campana_id, sumar(porCampanaReciente.get(f.campana_id) ?? sinResultados(), r));
       porAnuncioReciente.set(f.anuncio_id, sumar(porAnuncioReciente.get(f.anuncio_id) ?? sinResultados(), r));
@@ -393,7 +397,12 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       r, tope: topeDe(clave).tope, topeDefinido: topeDe(clave).definido, topeAjustado: topeDe(clave).ajustado, guiaTope: guiaDeTope(topeDe(clave)), manual: (c.manual as string[] | null) ?? [],
     };
   };
-  const campanas = camp.map((c) => armar(c, porCampana.get(c.id as string) ?? sinResultados()));
+  const campanas = camp.map((c) => {
+    // Con más de 3 meses el periodo anterior no se carga completo: no se compara.
+    const antes = dias > 90 ? undefined : porCampanaAnterior.get(c.id as string);
+    const v = armar(c, porCampana.get(c.id as string) ?? sinResultados());
+    return antes && antes.gasto > 0 ? { ...v, antes } : v;
+  });
   // Con un periodo corto (hoy), no se llena la lista de campañas que no gastaron ni se montaron en él.
   const campanasConActividad = campanas.filter((c) => c.r.gasto > 0 || c.activa || (c.creadaEn ?? "") >= desde);
   const campanasDe = new Map(campanas.map((c) => [c.id, c]));

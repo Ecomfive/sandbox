@@ -11,8 +11,7 @@ import { Cifra, entero, InsigniaEtapa, porcentaje, Resultado, valorCpa } from ".
 import { temasPorTactica } from "@/lib/meta-ads/angulo-detalle";
 import { TemasDeTacticas } from "./cuales";
 import { TopesMasBajos } from "./topes-mas-bajos";
-
-const COLOR_VEREDICTO: Record<Veredicto, string> = { deja: "var(--success)", pierde: "var(--destructive)", poca_data: "var(--warning)", sin_gasto: "var(--grafica-5)" };
+import { COLOR_VEREDICTO, LeyendaDeVeredictos } from "./campanas-por-veredicto";
 
 /** El contenido de la pestaña Resumen (separado de la página para poder armarlo con datos de ejemplo). */
 export function ContenidoResumen({ datos }: { datos: DatosMeta }) {
@@ -104,19 +103,9 @@ export function ContenidoResumen({ datos }: { datos: DatosMeta }) {
                   </>
                 }
               />
-              <ul role="list" className="m-0 flex min-w-[10rem] flex-1 list-none flex-col gap-2 p-0 text-sm">
-                {(Object.keys(veredictos) as Veredicto[]).map((v) => (
-                  <li key={v} className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-2">
-                      <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ background: COLOR_VEREDICTO[v] }} />
-                      {NOMBRE_VEREDICTO[v]}
-                    </span>
-                    <span className="font-semibold tabular-nums">
-                      {veredictos[v]} <span className="text-xs font-normal text-muted-foreground">{Math.round((veredictos[v] / totalVeredictos) * 100)} %</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="min-w-[10rem] flex-1">
+                <LeyendaDeVeredictos campanas={datos.campanas.filter((x) => x.enMarcha)} conPorcentaje />
+              </div>
             </div>
           )}
         </TarjetaMeta>

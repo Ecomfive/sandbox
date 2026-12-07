@@ -72,6 +72,8 @@ export interface CampanaVista {
   ganancia?: { limite: LimiteProducto; cuenta: CuentaDeCampana; incumple: string[]; origen: OrigenGanancia | null; envioDeLaTienda: boolean; entregaDeLaTienda: boolean } | { falta: string; origen?: OrigenGanancia | null } | null;
   /** Qué etiquetas se corrigieron a mano (la lectura de Meta no las pisa): `producto`, `angulo`, `etapa`. */
   manual: string[];
+  /** Resultados del periodo anterior, del mismo largo; solo hasta 3 meses y si gastó entonces. */
+  antes?: Resultados;
 }
 
 /** Un producto con lo que sumaron sus campañas en el periodo (vista por producto). */
