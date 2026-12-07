@@ -305,6 +305,24 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
 };
 
 /** Pestañas del módulo (vacío si no tiene subpáginas: entonces no se dibuja la franja). */
+/**
+ * Lo elegido en la dirección que se conserva al cambiar de pestaña dentro de un módulo (7 dic 2026): en Anuncios Meta, la cuenta publicitaria y el periodo. Cambiar de sección no vuelve a «Todas».
+ */
+const SIGUEN_ENTRE_PESTANAS: Record<string, readonly string[]> = { "/anuncios-meta": ["cuenta", "periodo"] };
+
+export const parametrosQueSiguen = (moduloHref: string | null | undefined): readonly string[] => SIGUEN_ENTRE_PESTANAS[moduloHref ?? ""] ?? [];
+
+/** El enlace de una pestaña con lo que sigue de la dirección actual. */
+export function hrefDePestana(href: string, moduloHref: string | null | undefined, actual: URLSearchParams): string {
+  const p = new URLSearchParams();
+  for (const clave of parametrosQueSiguen(moduloHref)) {
+    const valor = actual.get(clave);
+    if (valor) p.set(clave, valor);
+  }
+  const t = p.toString();
+  return t ? `${href}?${t}` : href;
+}
+
 export function pestanasDe(moduloHref: string | null): Pestana[] {
   return (moduloHref && PESTANAS_POR_MODULO[moduloHref]) || [];
 }

@@ -8,7 +8,8 @@ import { diagnosticoDeLanding } from "./diagnostico-concreto";
 import { pesoDeHallazgo, type Hallazgo } from "./historico";
 import type { CampanaVista, VideoVista } from "./vistas";
 import { ejemploDeAnuncio, type VideoEjemplo } from "./video-ejemplo";
-import { avisoRentabilidad, margenBruto, productoDeHallazgo, reglasIncumplidas, textoDeIncumplidas, type AvisoRentabilidad, type LimiteProducto } from "./rentabilidad";
+import { avisoRentabilidad, margenBruto, precioMasBajo, precioMinimoDe, productoDeHallazgo, REBAJA_QUE_CUENTA, reglasIncumplidas, textoDeIncumplidas, type AvisoRentabilidad, type LimiteProducto } from "./rentabilidad";
+import { esSuplementoDeCampana } from "./suplementos";
 import { claveDeProducto } from "./nombre";
 import { DIAS_COMPARADOS, DIAS_RECIENTES } from "./ventana";
 
@@ -210,11 +211,20 @@ function accionSinCompras(paginas: { url: string; rasgos: string[] }[] | undefin
   return d.fallas.length ? `Pausarla o corregir su landing (${d.url}), que ${d.fallas.join(", ")}.` : `Su landing (${d.url}) ya dice lo básico (precio, pago contra entrega, garantía y reseñas): lo más probable es que falle el anuncio; cambiar su ángulo o su video, o pausarla.`;
 }
 
+/** Lo que se puede probar con el precio de un producto: hasta dónde baja, o que no baja. */
+export function consejoDePrecio(l: LimiteProducto | undefined, producto: string | null | undefined, tope: number): string {
+  if (l) {
+    const piso = precioMasBajo(l, l.envio, l.entrega, tope);
+    return piso <= l.venta - REBAJA_QUE_CUENTA ? `si pruebas otro precio, no bajes de ${dolares(piso)} por pedido` : "el precio no tiene margen para bajar";
+  }
+  return esSuplementoDeCampana(producto) ? `el precio de un suplemento no baja de ${dolares(precioMinimoDe(true))}` : "antes de bajar el precio, revisa que el producto lo aguante";
+}
+
 /** Qué hacer cuando el anuncio atrae y la landing no convierte: lo que le falta a esa página, medido. */
-function accionLandingFloja(paginas: { url: string; rasgos: string[] }[] | undefined): string {
+function accionLandingFloja(paginas: { url: string; rasgos: string[] }[] | undefined, precio: string): string {
   const d = diagnosticoDeLanding(paginas);
-  if (!d) return "Revisar la landing: oferta, velocidad, precio o confianza.";
-  return d.fallas.length ? `La landing ${d.url} ${d.fallas.join(", ")}: completarlo en ese orden.` : `La landing ${d.url} ya dice lo básico (precio, pago contra entrega, garantía y reseñas) y carga bien: probar otra oferta, otro precio mostrado o una versión más corta de la página.`;
+  if (!d) return `Revisar la landing: oferta, velocidad o confianza (${precio}).`;
+  return d.fallas.length ? `La landing ${d.url} ${d.fallas.join(", ")}: completarlo en ese orden.` : `La landing ${d.url} ya dice lo básico (precio, pago contra entrega, garantía y reseñas) y carga bien: probar otra oferta o una versión más corta de la página (${precio}).`;
 }
 
 export function sugerir(e: EntradaSugerencias): Sugerencia[] {
@@ -337,7 +347,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
     const conv = conversion(c.r);
     if (!apagadas.has(c.id) && porClic !== null && conv !== null && c.r.clics >= U.landingClicsMinimos && porClic >= U.landingCtr && conv < U.landingConversion) {
       const dentro = zonaDe(c.r, c.tope) === "dentro";
-      const mejorar = accionLandingFloja(e.paginasPorCampana?.get(c.id));
+      const mejorar = accionLandingFloja(e.paginasPorCampana?.get(c.id), consejoDePrecio(e.rentabilidad?.get(claveDeProducto(c.producto)), c.producto, c.tope));
       s.push({ clave: `landing_floja:${c.id}`, tipo: "landing_floja", severidad: "media", prioridad: dentro ? "observar" : "actuar", positiva: false, titulo: `${c.nombre}: el anuncio atrae pero la landing no convierte`, detalle: `En ${DIAS_RECIENTES} días: CTR ${porClic.toFixed(1)} % (bueno) y solo ${conv.toFixed(1)} % de las visitas compran.`, accion: dentro ? `${mejorar} La campaña va dentro de su tope: cambia el contenido de la misma página, sin cambiar el enlace del anuncio (eso reinicia su aprendizaje).` : mejorar, objeto: { tipo: "campana", id: c.id }, gasto });
     }
   }
@@ -444,7 +454,7 @@ export function sugerir(e: EntradaSugerencias): Sugerencia[] {
         clave: `no_cumple_reglas:${k}`, tipo: "no_cumple_reglas", severidad: "alta", prioridad: "actuar", positiva: false,
         titulo: `${mayor.producto}: no cumple las reglas de producto`,
         detalle: `Se vende a ${dolares(l.venta)}, cuesta ${dolares(l.producto)} y deja ${l.paraAnuncios < 0 ? "−" : ""}${dolares(Math.abs(l.paraAnuncios))} de utilidad bruta (${Math.round(margenBruto(l) * 100)} %): ${falta.join("; ")}. Tiene ${suyas.length} ${suyas.length === 1 ? "campaña encendida" : "campañas encendidas"} con ${dolares(gasto)} gastados en ${DIAS_RECIENTES} días.`,
-        accion: "No subas presupuesto ni montes campañas nuevas de este producto hasta corregir el precio, la oferta o el costo.",
+        accion: `No subas presupuesto ni montes campañas nuevas de este producto hasta corregir el precio, la oferta o el costo.${l.venta < precioMinimoDe(l.suplemento) ? ` El precio tiene que ser de ${dolares(precioMinimoDe(l.suplemento))} o más.` : ""}`,
         objeto: { tipo: "campana", id: mayor.id }, gasto,
       });
     }

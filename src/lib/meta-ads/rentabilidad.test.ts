@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avisoRentabilidad, cuentaDeCampana, productoDeHallazgo, reglasIncumplidas, dejaCon, economiaDe, estadoRentable, limitesDeProductos, rentabilidadDe, unidadesDeLinea, unidadesPorNombre, type PedidoEconomia } from "./rentabilidad";
+import { avisoRentabilidad, cuentaDeCampana, precioMasBajo, productoDeHallazgo, reglasIncumplidas, dejaCon, economiaDe, estadoRentable, limitesDeProductos, rentabilidadDe, unidadesDeLinea, unidadesPorNombre, type PedidoEconomia } from "./rentabilidad";
 import { costoPorVenta } from "./costos-operacion";
 
 const C = { envio: 6.27, cod: 0, operativo: 2.25 };
@@ -109,4 +109,21 @@ test("de qué producto habla un hallazgo", () => {
   assert.equal(productoDeHallazgo("entrega:eoaceite:mala"), "eoaceite");
   assert.equal(productoDeHallazgo("tendencia:Producto:EO Aceite:mes"), "EO Aceite");
   assert.equal(productoDeHallazgo("banda:ctr:alto:no"), null);
+});
+
+test("un suplemento no baja de $29.99, cueste lo que cueste", () => {
+  const barato = { venta: 27, producto: 2, paraAnuncios: 16 };
+  assert.deepEqual(reglasIncumplidas(barato), []);
+  const incumple = reglasIncumplidas({ ...barato, suplemento: true });
+  assert.equal(incumple.length, 1);
+  assert.match(incumple[0], /menos de \$29\.99/);
+  // Aunque con sus costos aguantaría menos, el precio más bajo de un suplemento sigue siendo $29.99.
+  assert.equal(precioMasBajo({ venta: 45, producto: 2, paraAnuncios: 36, suplemento: true }, 1, 1, 10), 29.99);
+});
+
+test("el precio más bajo deja pagar un CPA igual al tope sin perder", () => {
+  // Cuesta $14 sin anuncios; con 64 % de envío y 85 % de entrega, un CPA de $10 pide $18.39 por venta entregada.
+  const piso = precioMasBajo({ venta: 40, producto: 5, paraAnuncios: 26 }, 0.64, 0.85, 10);
+  assert.equal(piso, 32.39);
+  assert.ok(Math.abs((piso - 14) * 0.64 * 0.85 - 10) < 0.01);
 });

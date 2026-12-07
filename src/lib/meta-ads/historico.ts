@@ -898,7 +898,7 @@ const ACCION_POR_METRICA: Record<string, string> = {
   ctr: "El anuncio atrae menos clics: subir 2 o 3 anuncios nuevos con otro gancho y bajar el gasto de los que ya se cansaron.",
   hook: "El inicio del video perdió fuerza: subir 2 o 3 variantes del mismo video con otros primeros 3 segundos.",
   efectividad: "Se pierden clics antes de ver la página: probar el enlace desde el celular y aligerar la landing para que cargue más rápido.",
-  cvr: "El clic llega pero no compra: cambiar la oferta o el precio que muestra la landing, o probar otra página.",
+  cvr: "El clic llega pero no compra: cambiar la oferta de la landing o probar otra página. El precio solo se baja si el producto lo aguanta (un suplemento nunca baja de $29.99).",
 };
 const ACCION_SIN_METRICA = "Las métricas del anuncio casi no se movieron: no tocar el creativo todavía; si el CPA sigue arriba la próxima semana, bajar el presupuesto.";
 const dolR = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
