@@ -2,15 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { InstalarExtension } from "@/components/extension/instalar-extension";
 import { Button } from "@/components/ui/button";
+import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { actualizarMondayPedidos } from "./actualizar-estados-actions";
 import { LeerSiscore } from "./logistica/leer-siscore";
 
 /**
- * Controles para actualizar manualmente los estados de entrega desde Pedidos de tienda:
- * - Monday (en la nube, con enfriamiento de 2 min en servidor).
- * - Servientrega / SISCORE (usando la extensión de Chrome y la pestaña de SISCORE de la tienda).
+ * Barra compacta para actualizar manualmente Monday y Servientrega (SISCORE) desde Pedidos de tienda,
+ * con la explicación e instrucciones de Chrome desplegables/replegables para no ocupar espacio.
  */
 export function ActualizarEstadosPedidos({
   tiendaId,
@@ -25,6 +26,7 @@ export function ActualizarEstadosPedidos({
   const { mostrarToast } = useToast();
   const [leyendoMonday, empezarMonday] = useTransition();
   const [avisoMonday, setAvisoMonday] = useState<string | null>(null);
+  const [guiaAbierta, setGuiaAbierta] = useState(false);
 
   function actualizarMonday() {
     setAvisoMonday(null);
@@ -44,30 +46,58 @@ export function ActualizarEstadosPedidos({
   }
 
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-      <div className="flex flex-col gap-1">
-        <span className="text-xs font-semibold text-foreground">Actualizar estados de pedidos</span>
-        <p className="m-0 text-xs text-muted-foreground">
-          <b>Monday</b> se actualiza directo en la nube. Para <b>Servientrega (SISCORE)</b>, instala la extensión de Chrome y mantén abierta la pestaña de SISCORE con la cuenta de {tiendaNombre ?? "la tienda"}.
-        </p>
-        {avisoMonday && (
-          <p role="status" className="m-0 text-xs font-medium text-primario">
-            {avisoMonday}
+    <div className="-mt-2 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium text-foreground">Actualizar estados:</span>
+          <button
+            type="button"
+            onClick={() => setGuiaAbierta((v) => !v)}
+            aria-expanded={guiaAbierta}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-primario hover:bg-muted ${anilloFoco}`}
+          >
+            <span aria-hidden="true">{guiaAbierta ? "▾" : "▸"}</span>
+            {guiaAbierta ? "Ocultar instrucciones" : "¿Cómo actualizar?"}
+          </button>
+          {avisoMonday && (
+            <span role="status" className="text-xs font-medium text-primario">
+              · {avisoMonday}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={actualizarMonday}
+            disabled={leyendoMonday}
+            className="h-8 px-3 text-xs"
+          >
+            {leyendoMonday ? "Actualizando Monday…" : "Actualizar Monday"}
+          </Button>
+          <LeerSiscore
+            key={tiendaId ?? "todas"}
+            ultima={ultimaSiscore}
+            tiendaId={tiendaId}
+            tiendaNombre={tiendaNombre}
+            automatico={false}
+            ocultarGuia
+          />
+        </div>
+      </div>
+
+      {guiaAbierta && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
+          <p className="m-0">
+            <b className="text-foreground">Monday:</b> se actualiza directo en la nube al pulsar el botón (cada 2 minutos máximo).
           </p>
-        )}
-      </div>
-      <div className="flex flex-wrap items-start justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={actualizarMonday} disabled={leyendoMonday}>
-          {leyendoMonday ? "Actualizando Monday…" : "Actualizar Monday"}
-        </Button>
-        <LeerSiscore
-          key={tiendaId ?? "todas"}
-          ultima={ultimaSiscore}
-          tiendaId={tiendaId}
-          tiendaNombre={tiendaNombre}
-          automatico={false}
-        />
-      </div>
+          <p className="m-0">
+            <b className="text-foreground">Servientrega (SISCORE):</b> requiere instalar la extensión de Chrome y tener abierta la pestaña de SISCORE con la cuenta de <b className="text-foreground">{tiendaNombre ?? "la tienda"}</b>.
+          </p>
+          <InstalarExtension abierto={false} />
+        </div>
+      )}
     </div>
   );
 }
