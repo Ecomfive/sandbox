@@ -57,6 +57,18 @@ export function entregaManual(eventos: readonly { tipo: string; fase_despues: st
   return !!e?.detalle?.startsWith(ENTREGA_MANUAL);
 }
 
+/** Cómo empieza la línea cuando una persona levantó la espera de Shopify desde el sistema. */
+export const ESPERA_LEVANTADA = "Levantó la espera en Shopify";
+
+/** ¿Ya se levantó la espera del pedido en Shopify? Mira los eventos del más nuevo al más viejo. */
+export function esperaLevantada(eventos: readonly { tipo: string; detalle: string | null }[]): boolean {
+  for (const x of eventos) {
+    if (x.tipo === "levantar_espera" || x.detalle?.startsWith(ESPERA_LEVANTADA)) return true;
+    if (x.tipo === "novedad" || x.tipo === "deshacer_confirmar") return false;
+  }
+  return false;
+}
+
 /**
  * ¿Pago reportado y sin acreditar? Es la etiqueta «no acreditado»: la pone el sistema al pasar a «Pagado» con la prueba de la entrega, o una asesora con
  * «Marcar pagado» (1 dic 2026: la suya no cambia el estado en Shopify).

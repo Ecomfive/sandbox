@@ -23,7 +23,7 @@ import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
-import { cerradoPorFinanzas, entregaManual, etiquetasFijas } from "@/lib/tienda/gestion-atc";
+import { cerradoPorFinanzas, entregaManual, esperaLevantada, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { ChatsDeLaOrden } from "./chats-de-la-orden";
@@ -655,6 +655,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   estadoPago={o.estado_pago ?? null}
                   entregadoShopify={!!orden.entregadoShopify}
                   entregaManual={entregaManual(orden.eventos)}
+                  esperaLevantada={esperaLevantada(orden.eventos)}
                   pagoPrevio={orden.pagoPrevio ?? null}
                   guia={o.guia ?? null}
                   guiaSinCargar={orden.guiaSinCargar ?? null}
