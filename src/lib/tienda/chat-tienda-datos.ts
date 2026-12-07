@@ -49,26 +49,34 @@ async function anotarVistos(
   supabase: SupabaseClient,
   tiendaId: string,
   mensajes: MensajeChat[],
-): Promise<Map<number, { vistoEn: string | null; autor: string | null }>> {
+): Promise<Map<number, { vistoEn: string | null; autor: string | null; reaccion?: string | null }>> {
   const ids = mensajes.map((m) => m.id);
   const nuestros = new Map<
     number,
-    { vistoEn: string | null; autor: string | null }
+    { vistoEn: string | null; autor: string | null; reaccion?: string | null }
   >();
   if (!ids.length) return nuestros;
-  const { data, error } = await supabase
+  const conReaccion = await supabase
     .from("tienda_chat_mensajes")
-    .select("mensaje_id, visto_en, autor_nombre")
+    .select("mensaje_id, visto_en, autor_nombre, reaccion")
     .eq("tienda_id", tiendaId)
     .in("mensaje_id", ids);
-  if (error) return nuestros;
+  const res = conReaccion.error
+    ? await supabase
+        .from("tienda_chat_mensajes")
+        .select("mensaje_id, visto_en, autor_nombre")
+        .eq("tienda_id", tiendaId)
+        .in("mensaje_id", ids)
+    : conReaccion;
+  if (res.error) return nuestros;
   const ya = new Set<number>();
-  for (const f of data ?? []) {
+  for (const f of (res.data ?? []) as { mensaje_id: unknown; visto_en?: unknown; autor_nombre?: unknown; reaccion?: unknown }[]) {
     ya.add(Number(f.mensaje_id));
-    if (f.visto_en || f.autor_nombre)
+    if (f.visto_en || f.autor_nombre || f.reaccion)
       nuestros.set(Number(f.mensaje_id), {
         vistoEn: (f.visto_en as string | null) ?? null,
         autor: (f.autor_nombre as string | null) ?? null,
+        reaccion: (f.reaccion as string | null) ?? null,
       });
   }
   const nuevos = mensajes.filter((m) => !ya.has(m.id));
@@ -536,7 +544,20 @@ export async function reaccionarMensaje(
   const r = await herramientaIcomfly(supabase, tiendaId, h.name, args);
   if ("error" in r) return { error: r.error };
   const err = extraerErrorHerramienta(r.datos);
-  return err ? { error: err } : {};
+  if (err) return { error: err };
+  await supabase
+    .from("tienda_chat_mensajes")
+    .upsert(
+      {
+        tienda_id: tiendaId,
+        mensaje_id: p.mensajeId,
+        conversacion_id: p.conversacionId ?? null,
+        reaccion: p.emoji || null,
+      },
+      { onConflict: "tienda_id,mensaje_id" },
+    )
+    .then(() => undefined, () => undefined);
+  return {};
 }
 
 /** Lista los borradores locales y el estado en Meta de las plantillas enviadas desde iComfly. */

@@ -99,14 +99,21 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
     .sort((a, b) => a.id - b.id);
 }
 
-/** Les pone a los mensajes cuándo los vio el sistema y quién los mandó desde aquí. */
+/** Les pone a los mensajes cuándo los vio el sistema, quién los mandó y su reacción guardada. */
 export function conLoNuestro(
   mensajes: MensajeChat[],
-  nuestros: Map<number, { vistoEn: string | null; autor: string | null }>,
+  nuestros: Map<number, { vistoEn: string | null; autor: string | null; reaccion?: string | null }>,
 ): MensajeChat[] {
   return mensajes.map((m) => {
     const n = nuestros.get(m.id);
-    return n ? { ...m, vistoEn: n.vistoEn || m.vistoEn || null, autor: n.autor } : m;
+    return n
+      ? {
+          ...m,
+          vistoEn: n.vistoEn || m.vistoEn || null,
+          autor: n.autor,
+          reaccion: m.reaccion ?? n.reaccion ?? null,
+        }
+      : m;
   });
 }
 
