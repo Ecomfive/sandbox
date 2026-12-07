@@ -122,3 +122,9 @@ test("vende poco: «Esperar un mes» la saca hasta el día elegido sin cambiar e
   assert.ok("error" in revisarNotaEspera("x".repeat(301)));
   assert.deepEqual(revisarNotaEspera("  esperando   la temporada "), { nota: "esperando la temporada" });
 });
+
+test("las bodegas que se ofrecen aunque estén en 0 son nuestras, no la de Dropi: Costa Rica publica con la B36", async () => {
+  const { BODEGAS_CONOCIDAS_POR_PAIS, esBodegaDropi } = await import("./automatico");
+  assert.deepEqual(BODEGAS_CONOCIDAS_POR_PAIS.CR.map((b) => b.id), [36]);
+  for (const bodegas of Object.values(BODEGAS_CONOCIDAS_POR_PAIS)) for (const b of bodegas) assert.equal(esBodegaDropi(b.id), false);
+});
