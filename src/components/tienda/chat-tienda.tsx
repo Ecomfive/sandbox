@@ -524,6 +524,8 @@ export function ChatTienda({
   const [adjunto, setAdjunto] = useState<File | null>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  // Lo que falló al enviar o al reaccionar, escrito también dentro del chat.
+  const [error, setError] = useState<string | null>(null);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
@@ -832,6 +834,11 @@ export function ChatTienda({
           )}
           {nota && <b className="text-warning">Nota interna</b>}
         </p>
+        {error && (
+          <p role="alert" className="m-0 text-xs text-destructive">
+            {error}
+          </p>
+        )}
         {plantillas && escribir && (
           <ElegirPlantilla
             destino={destino}
