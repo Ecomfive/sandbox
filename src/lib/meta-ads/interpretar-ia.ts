@@ -4,7 +4,7 @@
 
 import { cualesParaIA } from "./angulo-detalle";
 import { COSTOS_DE_LA_HOJA, sumarPedidos, tasasDe } from "./costos-operacion";
-import { limitesDeProductos, margenBruto, reglasIncumplidas } from "./rentabilidad";
+import { limitesDeProductos, margenBruto, precioMasBajo, reglasIncumplidas } from "./rentabilidad";
 import { hayAlgoEnMarcha, soloEnMarcha } from "./en-marcha";
 import { NOMBRE_CATEGORIA, type AnalisisHistorico } from "./historico";
 import { DIAS_RECIENTES } from "./ventana";
@@ -64,7 +64,7 @@ export const REGLA_TACTICAS =
 
 /** La regla para las dos IA: qué productos se venden (3 dic 2026). */
 export const REGLA_PRODUCTOS =
-  "REGLAS DE LOS PRODUCTOS QUE SE VENDEN (mandan sobre cualquier recomendación): precio de venta de $22.99 o más; utilidad bruta de $4 o más por venta entregada; margen bruto de 15 % o más; y utilidad bruta al menos igual a lo que cuesta el producto. La utilidad bruta es la venta menos el producto, los envíos y el costo operativo (sin los anuncios). Si un producto trae «no_cumple», nunca recomiendes escalarlo, subirle presupuesto ni montarle campañas nuevas, aunque su CPA vaya bien: dilo y di qué regla falla.";
+  "REGLAS DE LOS PRODUCTOS QUE SE VENDEN (mandan sobre cualquier recomendación): precio de venta de $22.99 o más, y de $29.99 o más si es un suplemento (un suplemento NUNCA baja de $29.99, cueste lo que cueste); utilidad bruta de $4 o más por venta entregada; margen bruto de 15 % o más; y utilidad bruta al menos igual a lo que cuesta el producto. La utilidad bruta es la venta menos el producto, los envíos y el costo operativo (sin los anuncios). Si un producto trae «no_cumple», nunca recomiendes escalarlo, subirle presupuesto ni montarle campañas nuevas, aunque su CPA vaya bien: dilo y di qué regla falla. Solo sugiere bajar un precio de un producto que traiga «precio_mas_bajo» menor que su venta, nunca por debajo de esa cifra; si no la traes, no sugieras bajarlo.";
 
 /** La regla para las dos IA: no se toca lo que va dentro de su tope. */
 export const REGLA_APRENDIZAJE =
@@ -85,6 +85,20 @@ function productosQueNoCumplen(a: AnalisisHistorico) {
   return [...limites]
     .map(([clave, l]) => ({ producto: porClave.get(clave)?.nombre ?? clave, venta_usd: l.venta, costo_usd: l.producto, utilidad_bruta_usd: l.paraAnuncios, margen_bruto: r1(margenBruto(l)), no_cumple: reglasIncumplidas(l) }))
     .filter((p) => p.no_cumple.length)
+    .slice(0, 30);
+}
+
+/** Los productos cuyo precio puede bajar sin dejar de cumplir las reglas ni perder con un CPA igual a su tope: la IA no sugiere rebajas fuera de esta lista. */
+function preciosQueAguantanRebaja(a: AnalisisHistorico) {
+  const tienda = tasasDe(a.pedidosDeLaTienda ?? (a.entrega.length ? sumarPedidos(a.entrega) : null));
+  const porClave = new Map(a.entrega.map((f) => [f.clave, f]));
+  const limites = limitesDeProductos(a.economia ?? [], (clave) => {
+    const t = tasasDe(porClave.get(clave));
+    return { envio: t.envio ?? tienda.envio, entrega: t.entrega ?? tienda.entrega };
+  }, COSTOS_DE_LA_HOJA);
+  return [...limites]
+    .map(([clave, l]) => ({ producto: porClave.get(clave)?.nombre ?? clave, suplemento: !!l.suplemento, venta_usd: l.venta, precio_mas_bajo: precioMasBajo(l, l.envio, l.entrega, porClave.get(clave)?.tope ?? 10) }))
+    .filter((p) => p.precio_mas_bajo <= p.venta_usd - 1)
     .slice(0, 30);
 }
 
@@ -133,6 +147,7 @@ export function pedidoInterpretacion(completo: AnalisisHistorico, investigacione
     },
     hallazgos: a.hallazgos.slice(0, 30).map((h) => ({ tipo: NOMBRE_CATEGORIA[h.categoria], tono: h.tono, titulo: h.titulo, detalle: h.detalle, motivo: h.motivo ?? null, certeza: h.certeza, ...cualesParaIA(h) })),
     productos_que_no_cumplen_las_reglas: productosQueNoCumplen(a),
+    precios_que_aguantan_una_rebaja: preciosQueAguantanRebaja(a),
     bandas: a.bandas.map((b) => ({ metrica: b.titulo, porcentaje_base_que_funciono: r1(b.tasaBase), bandas: b.filas.map((f) => ({ banda: f.etiqueta, campanas: f.campanas, funcionaron: f.funcionaron, cpa: r1(f.cpa) })) })),
     entrega_por_producto: a.entrega.slice(0, 15).map((f) => ({ producto: f.nombre, gasto_usd: Math.round(f.gasto), compras: f.compras, cpa: r1(f.cpa), cpa_tope: f.tope, tope_sin_ajustar: f.topeBase ?? f.tope, ...(f.guia ? { vigilar_desde: f.guia.vigilar, apagar_desde: f.guia.apagar, tope_mas_bajo_porque: f.guia.motivo } : {}), tasa_envio: r1(f.envio ?? null), tasa_entrega: r1(f.tasa), pedidos_resueltos: f.cerradas, cpa_por_compra_entregada: r1(f.cpaEntregado), veredicto: f.veredicto })),
     mas_ventas: {
