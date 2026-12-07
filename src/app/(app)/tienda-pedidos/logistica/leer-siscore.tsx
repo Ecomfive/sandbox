@@ -43,6 +43,7 @@ export function LeerSiscore({
   tiendaNombre,
   iniciar = false,
   automatico = true,
+  ocultarGuia = false,
 }: {
   ultima: string | null;
   tiendaId: string | null;
@@ -51,6 +52,8 @@ export function LeerSiscore({
   iniciar?: boolean;
   /** Si debe intentar leer solo al abrir la pantalla (en Logística sí; en Pedidos solo cuando lo pulsan). */
   automatico?: boolean;
+  /** Oculta el desplegable inferior de instalar extensión (cuando el contenedor ya ofrece su propia guía desplegable). */
+  ocultarGuia?: boolean;
 }) {
   const router = useRouter();
   const [estado, setEstado] = useState<{ texto: string; tipo: "info" | "mal" | "bien" } | null>(null);
@@ -206,9 +209,11 @@ export function LeerSiscore({
           {avisoLenta(lenta)}
         </span>
       )}
-      <div className="w-full max-w-md text-left">
-        <InstalarExtension abierto={false} vieja={!!lenta} />
-      </div>
+      {!ocultarGuia && (
+        <div className="w-full max-w-md text-left">
+          <InstalarExtension abierto={false} vieja={!!lenta} />
+        </div>
+      )}
       {otras.map((o) => (
         <span key={o.id} className="text-muted-foreground">
           {textoAvance(o.tienda, o.hechos, o.total)}
