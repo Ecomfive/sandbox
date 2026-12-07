@@ -4,7 +4,7 @@ import { BotonPlantilla } from "@/components/importar/boton-plantilla";
 import { anilloFoco } from "@/components/ui/field";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
-import { getUsuarioActual } from "@/lib/auth";
+import { getUsuarioActual, irSinPerfil } from "@/lib/auth";
 import { mesesCerrados } from "@/lib/finanzas/guardar-libro";
 import { modulosImportables } from "@/lib/importar/reconocer";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function ImportarPage() {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   const modulos = modulosImportables(usuario.modulos, usuario.modulosSoloLectura);
   if (!modulos.length) redirect("/sin-acceso");
   const supabase = createServiceClient();

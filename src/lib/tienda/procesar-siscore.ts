@@ -4,10 +4,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { cargarTiendas, type Tienda } from "@/lib/tienda/datos";
-import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { actualizarEntregas, completarDatosEntrega } from "@/lib/tienda/actualizar-entregas";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
+import { guiaDeOtraTienda, soloLasDelPedido, type GuiaGuardada } from "@/lib/tienda/siscore-guias-ajenas";
 import { grupoDeEstadoGuia, guiaAntesDelPedido, leerLecturaSiscore, momentoEntrega, pedidoDeFactura, sinLoDelRastreo, tiendaDeClienteSiscore, visitasSinEntregar } from "@/lib/tienda/siscore";
 
 export const BUCKET_SISCORE = "wms-compras";
@@ -36,6 +37,8 @@ export interface ResumenLecturaSiscore {
   guias: number;
   conPedido: number;
   rastreadas: number;
+  /** Guías del archivo que ya son de pedidos de otra tienda (o de una tienda de otro país): no se guardaron (auditoría de seguridad, 7 dic 2026). */
+  rechazadas: number;
   cliente: string;
   shopify: ResultadoGuiasSolas | null;
 }
@@ -44,13 +47,16 @@ export interface ResumenLecturaSiscore {
  * Guarda la lectura `id` (cada guía con su tienda —el cliente de SISCORE, «KENKU» = Kenku— y su pedido —la «Factura» es el número de Shopify—, el grupo de
  * su estado, las visitas sin entregar, cuándo se entregó y el rastreo) y borra el archivo temporal. `tiendaEsperada`: la tienda para la que se pidió la
  * lectura; si la cuenta de SISCORE es de otra, no se guarda nada. `rapida` (una sola guía): topes de tiempo más cortos, porque alguien espera.
+ * `soloGuias` («Actualizar este pedido»): solo se guardan esas guías (las del pedido); el resto del archivo se ignora.
+ * Auditoría de seguridad, 7 dic 2026: el archivo lo sube el navegador. Una guía que ya es de otra tienda (guardada con otra tienda, o sin tienda pero
+ * unida a un pedido de otra unidad) no se pisa ni cambia de tienda: se salta y se cuenta en `rechazadas` (`guiaDeOtraTienda`).
  */
 export async function guardarLecturaSiscore(
   supabase: SupabaseClient,
   id: string,
   persona: { id: string; nombre: string },
   paisesPermitidos: string[] | null,
-  opciones: { tiendaEsperada?: string | null; rapida?: boolean } = {},
+  opciones: { tiendaEsperada?: string | null; rapida?: boolean; soloGuias?: ReadonlySet<string> | null } = {},
 ): Promise<ResumenLecturaSiscore | { error: string }> {
   const ruta = `${CARPETA_SISCORE}/${id}/siscore.json`;
   const fallar = async (msg: string) => {
@@ -76,16 +82,44 @@ export async function guardarLecturaSiscore(
     if (!tienda) return fallar(`No se reconoció la tienda de la cuenta «${lectura.cliente}» de SISCORE: no se guardó nada. Avísale a Hernán.`);
     if (opciones.tiendaEsperada && tienda.id !== opciones.tiendaEsperada) return fallar(`La cuenta de SISCORE es de ${tienda.nombre}, no de la tienda de este pedido: no se guardó nada.`);
     const codigoPais = todas.find((x) => x.tienda.id === tienda.id)?.codigoPais ?? "PA";
-    const unidad = (await fuenteFinanzas(supabase, [tienda], codigoPais)).unidadDe.get(tienda.id) ?? null;
+    // Las unidades de Finanzas activas de la tienda (puede coincidir con dos). Si la consulta falla, no se guarda nada: sin saber la unidad no se
+    // puede ubicar el pedido de cada guía (revisión de la auditoría de seguridad, 7 dic 2026).
+    const { data: filasUnidad, error: eUnidad } = await supabase.from("fin_unidades").select("id, nombre").eq("pais", codigoPais).eq("clase", "tienda").eq("activo", true);
+    if (eUnidad) return fallar(`No se pudo revisar la unidad de Finanzas de ${tienda.nombre}: ${eUnidad.message}. No se guardó nada; vuelve a leer en un momento.`);
+    const unidades = new Set((filasUnidad ?? []).filter((x) => mismaTiendaUnidad(tienda.nombre, String(x.nombre))).map((x) => String(x.id)));
+    // Lo que ya está guardado de cada guía del archivo (su tienda, su pedido y la unidad de ese pedido), para no pisar las de otra tienda
+    // (auditoría de seguridad, 7 dic 2026).
+    const delArchivo = soloLasDelPedido(lectura.guias, opciones.soloGuias);
+    const guardadas = new Map<string, GuiaGuardada>();
+    const nombresGuias = [...new Set(delArchivo.map((g) => g.guia))];
+    for (let i = 0; i < nombresGuias.length; i += 200) {
+      const { data, error: e } = await supabase.from("tienda_guias").select("guia, tienda_id, orden_id").in("guia", nombresGuias.slice(i, i + 200));
+      if (e) return fallar(`No se pudieron revisar las guías guardadas: ${e.message}`);
+      for (const x of data ?? []) guardadas.set(String(x.guia), { tiendaId: (x.tienda_id as string | null) ?? null, ordenId: (x.orden_id as string | null) ?? null, unidadOrden: null });
+    }
+    const ordenesGuardadas = [...new Set([...guardadas.values()].map((x) => x.ordenId).filter((x): x is string => !!x))];
+    const unidadDeOrden = new Map<string, string | null>();
+    for (let i = 0; i < ordenesGuardadas.length; i += 200) {
+      const { data, error: e } = await supabase.from("ven_ordenes").select("id, unidad_id").in("id", ordenesGuardadas.slice(i, i + 200));
+      if (e) return fallar(`No se pudieron revisar los pedidos de las guías: ${e.message}`);
+      for (const o of data ?? []) unidadDeOrden.set(String(o.id), (o.unidad_id as string | null) ?? null);
+    }
+    for (const g of guardadas.values()) g.unidadOrden = g.ordenId ? (unidadDeOrden.get(g.ordenId) ?? null) : null;
+    const guias = delArchivo.filter((g) => !guiaDeOtraTienda(guardadas.get(g.guia), tienda.id, unidades));
+    const rechazadas = delArchivo.length - guias.length;
     // Los pedidos de esas guías, por su número en esa unidad.
-    const numeros = [...new Set(lectura.guias.map((g) => pedidoDeFactura(g.factura)).filter((n): n is string => !!n))];
-    const ordenDe = new Map<string, { id: string; fecha: string | null }>();
-    if (unidad)
+    const numeros = [...new Set(guias.map((g) => pedidoDeFactura(g.factura)).filter((n): n is string => !!n))];
+    // Con dos unidades, un número que aparece en las dos no se sabe de cuál es: queda sin pedido.
+    const ordenDe = new Map<string, { id: string; fecha: string | null } | null>();
+    if (unidades.size)
       for (let i = 0; i < numeros.length; i += 200) {
-        const { data } = await supabase.from("ven_ordenes").select("id, numero, fecha").eq("unidad_id", unidad).in("numero", numeros.slice(i, i + 200));
-        for (const o of data ?? []) ordenDe.set(String(o.numero).toUpperCase(), { id: o.id as string, fecha: (o.fecha as string | null) ?? null });
+        const { data } = await supabase.from("ven_ordenes").select("id, numero, fecha").in("unidad_id", [...unidades]).in("numero", numeros.slice(i, i + 200));
+        for (const o of data ?? []) {
+          const k = String(o.numero).toUpperCase();
+          ordenDe.set(k, ordenDe.has(k) && ordenDe.get(k)?.id !== o.id ? null : { id: o.id as string, fecha: (o.fecha as string | null) ?? null });
+        }
       }
-    const filas = lectura.guias.map((g) => {
+    const filas = guias.map((g) => {
       const numero = pedidoDeFactura(g.factura);
       const { visitas, motivo } = visitasSinEntregar(g.historial);
       // Una guía emitida antes que el pedido es de otro (la factura se escribió mal): queda sin pedido, a la vista en Logística.
@@ -113,21 +147,20 @@ export async function guardarLecturaSiscore(
     });
     // Una guía a la que la lectura no le encuentra pedido conserva el que ya tenía (25 nov 2026): la que se unió a mano porque su factura venía mal
     // escrita (la 7224151768 decía 1916 y era del #1619) no se suelta en la próxima lectura.
-    const sinPedido = filas.filter((f) => !f.orden_id).map((f) => f.guia);
-    for (let i = 0; i < sinPedido.length; i += 200) {
-      const { data } = await supabase.from("tienda_guias").select("guia, orden_id").in("guia", sinPedido.slice(i, i + 200)).not("orden_id", "is", null);
-      const ya = new Map((data ?? []).map((x) => [String(x.guia), String(x.orden_id)]));
-      for (const f of filas) if (!f.orden_id && ya.has(f.guia)) f.orden_id = ya.get(f.guia)!;
+    // Las que quedan aquí ya pasaron `guiaDeOtraTienda`: no es claro que el pedido que conservan sea de otra tienda.
+    for (const f of filas) {
+      const ya = f.orden_id ? null : (guardadas.get(f.guia)?.ordenId ?? null);
+      if (ya) f.orden_id = ya;
     }
     // Las guías saltadas (ya cerradas, sin abrir su rastreo) se guardan sin lo del rastreo: su historial, visitas y recaudo quedan como estaban.
-    const rastreadas = filas.filter((_, i) => !lectura.guias[i].saltada);
-    const saltadas = filas.filter((_, i) => lectura.guias[i].saltada).map(sinLoDelRastreo);
+    const rastreadas = filas.filter((_, i) => !guias[i].saltada);
+    const saltadas = filas.filter((_, i) => guias[i].saltada).map(sinLoDelRastreo);
     for (const grupo of [rastreadas, saltadas])
       for (let i = 0; i < grupo.length; i += 200) {
         const { error: e } = await supabase.from("tienda_guias").upsert(grupo.slice(i, i + 200), { onConflict: "guia" });
         if (e) return fallar(`No se pudieron guardar las guías: ${e.message}`);
       }
-    const resumen = { cliente: lectura.cliente, guias: filas.length, conPedido: filas.filter((f) => f.orden_id).length, rastreadas: rastreadas.length, desde: lectura.desde, hasta: lectura.hasta };
+    const resumen = { cliente: lectura.cliente, guias: filas.length, conPedido: filas.filter((f) => f.orden_id).length, rastreadas: rastreadas.length, rechazadas, desde: lectura.desde, hasta: lectura.hasta };
     await supabase.from("tienda_guias_lecturas").update({ estado: "listo", fin: new Date().toISOString(), cliente: lectura.cliente, resumen, error: null, ...(tienda ? { tienda_id: tienda.id, hechos: resumen.guias, total: resumen.guias } : {}) }).eq("id", id);
     await supabase.storage.from(BUCKET_SISCORE).remove([ruta]);
     // Las órdenes despachadas que Servientrega (o Monday) ya dan por entregadas o devueltas pasan a esa fase (12 nov 2026, pedido de Hernán).
@@ -142,7 +175,7 @@ export async function guardarLecturaSiscore(
       : null;
     // Las novedades nuevas de Servientrega se avisan al terminar la lectura (1 dic 2026), sin esperar la carga programada.
     await avisarNovedadesServientrega(supabase).catch(() => null);
-    return { guias: resumen.guias, conPedido: resumen.conPedido, rastreadas: resumen.rastreadas, cliente: lectura.cliente, shopify };
+    return { guias: resumen.guias, conPedido: resumen.conPedido, rastreadas: resumen.rastreadas, rechazadas, cliente: lectura.cliente, shopify };
   } catch (e) {
     return fallar(e instanceof Error ? e.message : "No se pudo guardar la lectura de SISCORE.");
   }

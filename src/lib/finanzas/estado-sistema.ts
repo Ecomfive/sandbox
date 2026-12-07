@@ -4,6 +4,7 @@
 
 import { estadoSecretoPropio, LARGO_MINIMO_SECRETO, type EstadoSecretoPropio } from "@/lib/seguridad/secretos-propios";
 import type { DefTareaProgramada } from "@/lib/tareas/definiciones";
+import { estadoClavesWebhook360, LARGO_MINIMO_CLAVE_PROPIA_360 } from "@/lib/whatsapp/webhook-360";
 
 /** La clave de la guía «Operación y contingencia» del Centro de ayuda (`/ayuda/guias/<clave>`). */
 export const CLAVE_GUIA_OPERACION = "operacion-contingencia";
@@ -103,6 +104,28 @@ export function estadoSecretosPropios(env: Record<string, string | undefined>, l
           : `${s.para} · pendiente: sin ella se usa la clave de servicio de Supabase. ${s.alPonerla}`;
     return { ...s, estado, detalle };
   });
+}
+
+/**
+ * La palabra propia del webhook de cada número de 360dialog (auditoría de seguridad, 7 dic 2026): mientras falte, sus avisos siguen entrando por la
+ * dirección compartida (`D360_WEBHOOK_CLAVE`) y aquí queda pendiente. Mismo formato que `estadoSecretosPropios` (nunca el valor).
+ */
+export function estadoSecretosWebhook360(env: Record<string, string | undefined>): ((typeof SECRETOS_PROPIOS)[number] & { estado: EstadoSecretoPropio; detalle: string })[] {
+  const para = "Webhook de 360dialog de ese número";
+  const alPonerla = "Después de ponerla, pulsa «Conectar el webhook de 360dialog» en la bandeja del CRM: hasta entonces ese número no recibe mensajes.";
+  return estadoClavesWebhook360(env).map((c) => ({
+    nombre: c.nombre,
+    para,
+    alPonerla,
+    cortaSeUsa: false,
+    estado: c.estado,
+    detalle:
+      c.estado === "propio"
+        ? `${para} · con su propia palabra`
+        : c.estado === "corto"
+          ? `${para} · pendiente: tiene menos de ${LARGO_MINIMO_CLAVE_PROPIA_360} caracteres y no se usa (sigue la palabra compartida D360_WEBHOOK_CLAVE). ${alPonerla}`
+          : `${para} · pendiente: sin ella sus avisos entran por la palabra compartida (D360_WEBHOOK_CLAVE). ${alPonerla}`,
+  }));
 }
 
 /**

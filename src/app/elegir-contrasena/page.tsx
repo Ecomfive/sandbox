@@ -1,20 +1,33 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { cerrarSesion } from "@/app/login/actions";
-import { getUsuarioSesion } from "@/lib/auth";
-import { tieneContrasenaTemporal } from "@/lib/cuenta/contrasena";
+import { getCuentaParaCambiarContrasena, getUsuarioIdSesion, irADosPasosSiFalta } from "@/lib/auth";
+import { RUTA_PANEL_REPARTIDOR, cuentaDeRepartidor } from "@/lib/despacho/cuenta-repartidor";
+import { RUTA_PORTAL_PROVEEDOR, cuentaDeProveedor } from "@/lib/proveedor/cuenta";
 import { ElegirContrasena } from "./elegir-contrasena";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Quien entra con la contraseña temporal que le dio un administrador (Usuarios y roles) llega aquí desde cualquier página del sistema
- * (el layout de `(app)` lo manda) y elige la suya antes de seguir. Sin la marca de temporal, va al inicio.
+ * (el layout de `(app)` y `requireModulo` lo mandan) y elige la suya antes de seguir. Sin la marca de temporal, va al inicio.
+ *
+ * Auditoría de seguridad, 7 dic 2026: hasta elegirla, `getUsuarioActual` no le da ningún módulo (tampoco en rutas de API ni acciones), así
+ * que esta página no pide módulo: usa `getCuentaParaCambiarContrasena` (perfil activo y dos pasos al día). Primero los dos pasos, después
+ * la contraseña; una cuenta del portal del proveedor o de repartidor vuelve a lo suyo (cambian su clave allí).
  */
 export default async function ElegirContrasenaPage() {
-  const usuario = await getUsuarioSesion();
-  if (!usuario) redirect("/login");
-  if (!tieneContrasenaTemporal(usuario)) redirect("/");
+  const usuarioId = await getUsuarioIdSesion();
+  if (!usuarioId) redirect("/login");
+  const cuenta = await getCuentaParaCambiarContrasena();
+  if (!cuenta) {
+    await irADosPasosSiFalta();
+    if (await cuentaDeProveedor(usuarioId)) redirect(RUTA_PORTAL_PROVEEDOR);
+    if (await cuentaDeRepartidor(usuarioId)) redirect(RUTA_PANEL_REPARTIDOR);
+    // Suspendida o sin perfil: a entrar (la página de entrada no manda a nadie de vuelta aquí).
+    redirect("/login");
+  }
+  if (!cuenta.claveTemporal) redirect("/");
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted px-4 py-10">

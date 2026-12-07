@@ -41,15 +41,20 @@ const GUARDIAS: { modulo: string; nombres: string[]; clase: Clase }[] = [
   // Mandar algo por WhatsApp desde el CRM: usuarioBandeja(true) + lo afinado + la conversación del área de la persona.
   { modulo: "src/app/(app)/crm-dropshippers/bandeja/enviar-medio", nombres: ["chatParaEnviar"], clase: "derivada" },
   // El portal del proveedor (Shen Zhen): la cuenta sale de la sesión, nunca del navegador.
-  { modulo: "src/lib/proveedor/sesion", nombres: ["cuentaProveedorActual", "requireProveedor"], clase: "derivada" },
+  // `…ParaCambiarClave` (auditoría de seguridad, 7 dic 2026): la misma cuenta aunque tenga la clave temporal, solo para cambiar la clave.
+  { modulo: "src/lib/proveedor/sesion", nombres: ["cuentaProveedorActual", "requireProveedor", "cuentaProveedorParaCambiarClave"], clase: "derivada" },
   // El panel del repartidor (24 nov 2026): la cuenta y su nombre en Despacho ciudad salen de la sesión, nunca del navegador.
-  { modulo: "src/lib/despacho/sesion-repartidor", nombres: ["cuentaRepartidorActual", "requireRepartidor"], clase: "derivada" },
+  { modulo: "src/lib/despacho/sesion-repartidor", nombres: ["cuentaRepartidorActual", "requireRepartidor", "cuentaRepartidorParaCambiarClave"], clase: "derivada" },
   // Los crons de Vercel: `Authorization: Bearer <CRON_SECRET>` comparado en tiempo constante.
   { modulo: "src/lib/seguridad/cron", nombres: ["esPeticionDeCron"], clase: "cron" },
   { modulo: "src/lib/tareas/ruta", nombres: ["manejarCron"], clase: "derivada" },
   // Webhooks con firma HMAC (Meta: WhatsApp e Instagram; Shopify; Chatmaid) o con la palabra secreta de la dirección.
   { modulo: "src/lib/instagram/firma", nombres: ["firmaValida", "tokenDeVerificacionValido"], clase: "firma" },
-  { modulo: "src/lib/ventas/shopify-webhook", nombres: ["firmaShopifyValida"], clase: "firma" },
+  // `appDelAviso` (auditoría de seguridad, 7 dic 2026): el HMAC de Shopify con el secreto de la app fijada al dominio (llama a firmaShopifyValida).
+  { modulo: "src/lib/ventas/shopify-webhook", nombres: ["firmaShopifyValida", "appDelAviso"], clase: "firma" },
+  // `puerta360` (auditoría de seguridad, 7 dic 2026): la palabra secreta de la dirección de 360dialog, la propia del número o la compartida,
+  // comparada en tiempo constante (360dialog no firma los avisos).
+  { modulo: "src/lib/whatsapp/webhook-360", nombres: ["puerta360"], clase: "firma" },
   { modulo: "src/lib/ventas/chatmaid", nombres: ["firmaChatmaidValida"], clase: "firma" },
   // La extensión «Ecomfive · Uso»: llave firmada con el secreto del servidor que dice de quién es.
   { modulo: "src/lib/rendimiento/llave-uso", nombres: ["leerLlaveUso"], clase: "firma" },

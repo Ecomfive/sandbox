@@ -1,7 +1,6 @@
 "use server";
 
-import { registrarAuditoria } from "@/lib/auditoria";
-import { getUsuarioActual, getUsuarioSesion } from "@/lib/auth";
+import { getCuentaParaCambiarContrasena, getUsuarioSesion } from "@/lib/auth";
 import { cuentaDeProveedor } from "@/lib/proveedor/cuenta";
 import { cerrarIntento, revisarIngreso } from "@/lib/seguridad/limite-ingreso";
 import { DEMASIADOS_INTENTOS } from "@/lib/seguridad/limite-reglas";
@@ -20,8 +19,11 @@ export async function cambiarMiContrasena(actual: string, nueva: string, repetid
   if (!usuario?.email) return { error: "Tu sesión terminó. Vuelve a iniciar sesión." };
   // Una cuenta del portal de Shen Zhen cambia su clave en su portal.
   if (await cuentaDeProveedor(usuario.id)) return { error: "Cambia tu clave desde tu portal." };
-  // Una cuenta suspendida no cambia su contraseña aunque su sesión siga viva (auditoría de seguridad, 18 nov 2026).
-  if (!(await getUsuarioActual())) return { error: "Tu cuenta no está activa. Habla con quien administra el sistema." };
+  // Una cuenta suspendida no cambia su contraseña aunque su sesión siga viva (auditoría de seguridad, 18 nov 2026). Desde el 7 dic 2026
+  // `getUsuarioActual` es null mientras la contraseña es temporal (no da módulos hasta elegirla), así que aquí se usa
+  // `getCuentaParaCambiarContrasena`: perfil activo y verificación en dos pasos al día, tenga o no la temporal. Sin módulos.
+  const cuenta = await getCuentaParaCambiarContrasena();
+  if (!cuenta || cuenta.id !== usuario.id) return { error: "Tu cuenta no está activa. Habla con quien administra el sistema." };
   const claveActual = String(actual ?? "");
   const claveNueva = String(nueva ?? "");
   const falla = errorContrasenaNueva(claveActual, claveNueva, String(repetida ?? ""));
@@ -40,6 +42,10 @@ export async function cambiarMiContrasena(actual: string, nueva: string, repetid
   if (error) return { error: "No se pudo cambiar la contraseña. Intenta de nuevo." };
   // Con la contraseña nueva, la sesión de este navegador se renueva para que no se cierre.
   await (await createSessionClient()).auth.signInWithPassword({ email: usuario.email, password: claveNueva });
-  await registrarAuditoria({ accion: "cambiar_contrasena", entidad: "perfiles", entidadId: usuario.id, detalle: "Cambió su contraseña" });
+  // Directo al historial, no con `registrarAuditoria`: en esta petición `getUsuarioActual` sigue en null si la contraseña era temporal
+  // (lo leyó antes del cambio) y la fila quedaría sin persona.
+  await createServiceClient()
+    .from("historial_auditoria")
+    .insert({ usuario_id: cuenta.id, usuario_nombre: cuenta.nombre ?? cuenta.email, accion: "cambiar_contrasena", entidad: "perfiles", entidad_id: cuenta.id, detalle: "Cambió su contraseña" });
   return {};
 }

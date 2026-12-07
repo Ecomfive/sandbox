@@ -17,9 +17,8 @@ import { NavBar } from "@/components/nav";
 import { Sidebar } from "@/components/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { TransicionPagina } from "@/components/transicion-pagina";
-import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, getUsuarioSesion, irADosPasosSiFalta } from "@/lib/auth";
+import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, irAElegirContrasenaSiFalta } from "@/lib/auth";
 import { AvisoDosPasos } from "@/components/cuenta/aviso-dos-pasos";
-import { tieneContrasenaTemporal } from "@/lib/cuenta/contrasena";
 import { getPaisActual } from "@/lib/pais";
 import { PAISES_CON_RECEPCION, PAISES_QUE_RECIBEN_COMPRAS } from "@/lib/wms/recepcion";
 import { obtenerPlataformasPais } from "@/lib/pais-plataformas";
@@ -88,12 +87,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       id ? supabase.from("perfiles").select("aviso_inactividad").eq("id", id).maybeSingle().then((r) => !r.error && r.data?.aviso_inactividad === true) : false,
     ),
   ]);
-  // Quien entra con la contraseña temporal que le dio un administrador elige la suya antes de usar el sistema (31 oct 2026).
-  if (usuario && tieneContrasenaTemporal(await getUsuarioSesion())) redirect("/elegir-contrasena");
   // Una cuenta del portal del proveedor no tiene perfil: no ve ni el menú del sistema, vuelve a su portal.
   if (!usuario) {
     // Le falta la verificación en dos pasos (seguridad · 19 nov 2026): sin módulos hasta escribir el código; va a /dos-pasos.
     await irADosPasosSiFalta();
+    // Quien entra con la contraseña temporal que le dio un administrador elige la suya antes de usar el sistema (31 oct 2026). Desde el
+    // 7 dic 2026 (auditoría de seguridad) `getUsuarioActual` ya no le da módulos hasta entonces; aquí solo se le lleva a elegirla.
+    await irAElegirContrasenaSiFalta();
     const usuarioId = await getUsuarioIdSesion();
     if (usuarioId && (await cuentaDeProveedor(usuarioId))) redirect(RUTA_PORTAL_PROVEEDOR);
     // Una cuenta de repartidor (24 nov 2026) tampoco tiene perfil: vuelve a su panel.

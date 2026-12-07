@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** Panel del repartidor › Planear mi día (4 dic 2026, pantalla 7 del prototipo aprobado): las llamadas de hoy a los clientes en ruta. */
 export default async function PaginaLlamadas() {
-  const cuenta = await requireRepartidor();
+  const cuenta = await requireRepartidor({ conClaveTemporal: true });
   const nombre = cuenta.nombre.split(/\s+/)[0] || cuenta.nombre;
   if (await repartidorConClaveTemporal()) return <ElegirClave temporal nombre={nombre} />;
   const { hoy } = diaDelPanel(undefined);

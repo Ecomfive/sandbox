@@ -119,7 +119,7 @@ export function LeerSiscore({
       }
       const saltadas = g.guias - (g.rastreadas ?? g.guias);
       setEstado({
-        texto: `Listo: ${g.guias} guías de ${g.cliente}, ${g.conPedido} unidas a su pedido.${saltadas > 0 ? ` Se rastrearon ${g.rastreadas}; las otras ${saltadas} ya estaban cerradas.` : ""}${textoShopify(g.shopify)}`,
+        texto: `Listo: ${g.guias} guías de ${g.cliente}, ${g.conPedido} unidas a su pedido.${saltadas > 0 ? ` Se rastrearon ${g.rastreadas}; las otras ${saltadas} ya estaban cerradas.` : ""}${g.rechazadas > 0 ? ` No se guardaron ${g.rechazadas} guías que ya son de pedidos de otra tienda.` : ""}${textoShopify(g.shopify)}`,
         tipo: g.shopify?.aviso ? "mal" : "bien",
       });
       router.refresh();

@@ -6,6 +6,14 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { huellaFoto } from "@/lib/wms/huella-foto";
+import { descargarPublico } from "@/lib/seguridad/url-externa";
+
+/**
+ * Tope de una foto del catálogo (auditoría de seguridad, 7 dic 2026). Las direcciones vienen del catálogo de Dropi, Drop o Effi, que escriben
+ * sus proveedores (datos de terceros): se bajan solo con `descargarPublico` (http(s) a un host público, puertos 80/443, cada redirección
+ * revisada, 10 s y este tamaño máximo), nunca con un `fetch` directo que seguía redirecciones a la red interna y leía todo el cuerpo.
+ */
+const MAX_BYTES_FOTO = 10 * 1024 * 1024;
 
 /** Calcula y guarda la huella de las fotos sin huella de esa tabla (filtradas por `columna = filtro`), de 8 en 8, hasta `hastaMs`. Devuelve cuántas guardó. */
 export function huellasCatalogo(supabase: SupabaseClient, hastaMs: number) {
@@ -22,9 +30,10 @@ export function huellasCatalogo(supabase: SupabaseClient, hastaMs: number) {
       Array.from({ length: 8 }, async () => {
         for (let f = cola.shift(); f && Date.now() < hastaMs; f = cola.shift()) {
           try {
-            const r = await fetch(f.foto_url!, { signal: AbortSignal.timeout(15_000) });
-            if (!r.ok) continue;
-            const huella = await huellaFoto(new Uint8Array(await r.arrayBuffer()));
+            if (!f.foto_url) continue;
+            const descarga = await descargarPublico(f.foto_url, MAX_BYTES_FOTO);
+            if ("error" in descarga) continue;
+            const huella = await huellaFoto(descarga.bytes);
             if (huella && !(await supabase.from(tabla).update({ foto_huella: huella }).eq("id", f.id)).error) hechas++;
           } catch {
             // Una foto que no baja se intenta en la próxima lectura.

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** Panel del repartidor › Cierre del día (pantalla 5 del prototipo aprobado). */
 export default async function PaginaCierreRepartidor({ searchParams }: { searchParams: Promise<{ dia?: string }> }) {
-  const cuenta = await requireRepartidor();
+  const cuenta = await requireRepartidor({ conClaveTemporal: true });
   const nombre = cuenta.nombre.split(/\s+/)[0] || cuenta.nombre;
   if (await repartidorConClaveTemporal()) return <ElegirClave temporal nombre={nombre} />;
   const { dia, hoy } = diaDelPanel((await searchParams).dia);

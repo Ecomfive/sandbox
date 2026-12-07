@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
+import { getUsuarioActual, type UsuarioActual, irSinPerfil } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { glosarioPara, guiasPara } from "@/lib/ayuda/contenido";
 import { cursosPara } from "@/lib/ayuda/cursos";
@@ -8,7 +7,7 @@ import type { EntradaIndice } from "@/lib/ayuda/indice";
 /** Toda la Ayuda es para cualquiera con sesión; lo que muestra depende de sus módulos. */
 export async function requireSesion(): Promise<UsuarioActual> {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   return usuario;
 }
 

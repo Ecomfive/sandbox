@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** Panel del repartidor › Mi ruta de hoy (24 nov 2026, pantalla 1 del prototipo aprobado). */
 export default async function PaginaRepartidor({ searchParams }: { searchParams: Promise<{ dia?: string }> }) {
-  const cuenta = await requireRepartidor();
+  const cuenta = await requireRepartidor({ conClaveTemporal: true });
   const nombre = cuenta.nombre.split(/\s+/)[0] || cuenta.nombre;
   if (await repartidorConClaveTemporal()) return <ElegirClave temporal nombre={nombre} />;
   const { dia, hoy } = diaDelPanel((await searchParams).dia);

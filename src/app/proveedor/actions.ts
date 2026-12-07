@@ -10,7 +10,7 @@ import { guardarCeldaRegistro } from "@/lib/proveedor/registro-datos";
 import { traducirTextos } from "@/lib/proveedor/traducir";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
-import { cuentaProveedorActual } from "@/lib/proveedor/sesion";
+import { cuentaProveedorActual, cuentaProveedorParaCambiarClave } from "@/lib/proveedor/sesion";
 import { BUCKET_PROVEEDOR, rutaEtiqueta, rutaFotoReal } from "@/lib/proveedor/rutas";
 import { cerrarIntento, revisarIngreso } from "@/lib/seguridad/limite-ingreso";
 import { DEMASIADOS_INTENTOS } from "@/lib/seguridad/limite-reglas";
@@ -146,7 +146,8 @@ export async function cambiarIdiomaProveedor(idioma: string): Promise<{ error?: 
  * las sesiones abiertas, así que la de este navegador se vuelve a abrir con la clave nueva (sigue en su portal).
  */
 export async function cambiarClaveProveedor(actual: string, nueva: string, repetida: string): Promise<{ error?: string }> {
-  const cuenta = await cuentaProveedorActual();
+  // Con la clave temporal, `cuentaProveedorActual` es null (auditoría de seguridad, 7 dic 2026): esta es la única acción que la acepta.
+  const cuenta = await cuentaProveedorParaCambiarClave();
   const usuario = await getUsuarioSesion();
   if (!cuenta || !usuario?.email || usuario.id !== cuenta.usuarioId) return SIN_SESION;
   const claveActual = String(actual ?? "");

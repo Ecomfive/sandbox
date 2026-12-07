@@ -1,8 +1,7 @@
-import { redirect } from "next/navigation";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getUsuarioActual, irAlInicio } from "@/lib/auth";
+import { getUsuarioActual, irAlInicio, irSinPerfil } from "@/lib/auth";
 import { cobertura, nivelesEfectivos, type PermisoPropio, type PermisoRol } from "@/lib/permisos/acceso";
 import { CrearUsuarioPanel } from "./crear-usuario-panel";
 import { consultarRoles, consultaSegura } from "./datos-usuarios";
@@ -21,7 +20,8 @@ export default async function UsuariosPage() {
 
   if (!usuario) {
     // Solo con 0 perfiles confirmados (sin error) se ofrece crear el primero.
-    if (errorConteo || totalPerfiles !== 0) redirect("/login");
+    // Con perfiles, a lo suyo (`irSinPerfil`): con la contraseña temporal, a elegir la suya en vez de volver a entrar (auditoría de seguridad, 7 dic 2026).
+    if (errorConteo || totalPerfiles !== 0) return irSinPerfil();
 
     // Bootstrap: todavía no existe ningún usuario, se permite crear el primero.
     const roles = await consultarRoles(supabase);

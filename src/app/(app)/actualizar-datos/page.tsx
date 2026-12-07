@@ -1,8 +1,7 @@
-import { redirect } from "next/navigation";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { cargarFuentes, veAlgunaFuente } from "@/lib/actualizar-datos/fuentes";
-import { getUsuarioActual, irAlInicio } from "@/lib/auth";
+import { getUsuarioActual, irAlInicio, irSinPerfil } from "@/lib/auth";
 import { cargarEntidades } from "@/lib/finanzas/cargar-entidades";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cargarPanel } from "../publicaciones-dropi/actualizar/datos";
@@ -22,7 +21,7 @@ export const maxDuration = 300;
  */
 export default async function ActualizarDatosPage() {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   if (!veAlgunaFuente(usuario.modulos)) irAlInicio(usuario);
   const supabase = createServiceClient();
   const fuentes = await cargarFuentes(supabase, usuario);

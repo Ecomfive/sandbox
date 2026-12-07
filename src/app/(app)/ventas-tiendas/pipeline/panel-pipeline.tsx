@@ -408,17 +408,6 @@ function FormRemesa({ grupo, saldos, cuentas, pendiente, alCerrar, alEnviar }: {
 
 const salud = (t: DatosPipeline["tiendas"][number]) => saludConexion(t);
 
-function DireccionWebhook() {
-  const [url, setUrl] = useState("/api/shopify/webhooks");
-  useEffect(() => setUrl(`${window.location.origin}/api/shopify/webhooks`), []);
-  return (
-    <span className="mt-1 flex flex-wrap items-center gap-2">
-      <code className="break-all rounded bg-muted px-1.5 py-0.5">{url}</code>
-      <button type="button" className={botonSecundario} onClick={() => navigator.clipboard?.writeText(url)}>Copiar</button>
-    </span>
-  );
-}
-
 function Tiendas({ datos, pendiente, alConectar, alDesconectar, alSincronizar }: {
   datos: DatosPipeline; pendiente: boolean;
   alConectar: (d: { unidadId?: string; nombre?: string; pais: string; dominio: string; token: string }) => void; alDesconectar: (id: string) => void; alSincronizar: (id: string, dias?: number) => void;
@@ -437,7 +426,8 @@ function Tiendas({ datos, pendiente, alConectar, alDesconectar, alSincronizar }:
         <ol className="mt-3 list-decimal space-y-2 pl-5">
           <li>En Shopify: Configuración › Apps › Desarrollar apps › Crear una app. Dale permisos de lectura de pedidos y productos (<code>read_orders</code>, <code>read_products</code>; si las órdenes de más de 60 días no aparecen, también <code>read_all_orders</code>), instálala y copiá el token de acceso.</li>
           <li>Acá: «Conectar tienda», elegí la tienda y el país, pegá la dirección <code>mi-tienda.myshopify.com</code> y el token. El sistema prueba la conexión antes de guardarla.</li>
-          <li>Para que las órdenes entren al instante, en Shopify: Configuración › Notificaciones › Webhooks, creá uno por cada evento de pedido (creación, actualización, cancelación, pago) en formato JSON con esta dirección: <DireccionWebhook /></li>
+          {/* Auditoría de seguridad, 7 dic 2026: los avisos creados a mano en Shopify › Notificaciones firman con otro secreto y se rechazan; solo entran los de la app propia de la tienda. */}
+          <li>Para que las órdenes entren al instante: los avisos de pedidos los pide el sistema con la app propia de la tienda al pulsar «Conectar» (o «Revisar ahora») en Tiendas Shopify. No crees webhooks a mano en Shopify › Notificaciones: se rechazan.</li>
         </ol>
       </details>
       {datos.puedeConectar && <div><button className={botonPrimario} onClick={() => setAbierta(true)}>Conectar tienda</button></div>}

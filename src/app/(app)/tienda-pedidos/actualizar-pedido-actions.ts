@@ -107,9 +107,15 @@ export async function terminarActualizarGuia(ordenId: string, lecturaId: string)
   // Solo la lectura que esta persona empezó y que sigue en curso.
   const { data: l } = await supabase.from("tienda_guias_lecturas").select("id, tienda_id, estado, iniciado_por").eq("id", lecturaId).maybeSingle();
   if (!l || l.iniciado_por !== ctx.usuario.id || l.estado !== "corriendo") return { error: "Esta lectura ya no está en curso." };
+  // Solo se guardan las guías de ESTE pedido (el que se pidió actualizar, ya revisado por tienda y país); lo demás del archivo se ignora. Antes se
+  // guardaba todo lo que trajera el archivo y alguien con una sola tienda podía pisar guías de otras tiendas y cerrar sus pedidos (auditoría de
+  // seguridad, 7 dic 2026).
+  const { data: propias, error: eGuias } = await supabase.from("tienda_guias").select("guia").eq("orden_id", ordenId);
+  if (eGuias) return { error: "No se pudo revisar la guía de este pedido." };
   const r = await guardarLecturaSiscore(supabase, lecturaId, { id: ctx.usuario.id, nombre: (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim() }, ctx.usuario.paisesPermitidos, {
     tiendaEsperada: (l.tienda_id as string | null) ?? null,
     rapida: true,
+    soloGuias: new Set((propias ?? []).map((x) => String(x.guia))),
   });
   if ("error" in r) return r;
   revalidatePath("/tienda-pedidos");
