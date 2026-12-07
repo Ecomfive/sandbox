@@ -3043,6 +3043,9 @@ convenciones técnicas del código.
   `src/app/api/lecturas/route.ts` (solo lecturas, y cada función revisa ella misma módulo y tienda). Escribir sigue siendo con acciones. El chat de tienda se
   precarga al abrir el pedido (`precargarChat`) y cada respuesta lleva su turno para que una vieja no pise a una nueva; los esqueletos están en
   `components/tienda/esqueletos-pedido.tsx`.
+  Dentro de `/api/lecturas` la sesión y los permisos se leen una sola vez (`conMemoDeLectura` / `unaVezPorLectura`, `src/lib/seguridad/memo-lectura.ts`:
+  `cache()` de React no sirve en una ruta). **Solo para peticiones de lectura**: nunca envolver una que cambie la sesión. En «Por atender» las lecturas
+  chat por chat a iComfly esperan como mucho `ESPERA_DETALLES_MS`; lo demás se completa después (`faltan`) y la pantalla vuelve a pedir.
 
 ## Dónde vive cada cosa
 

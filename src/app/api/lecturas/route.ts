@@ -6,6 +6,7 @@ import { fichasDelPedido } from "@/app/(app)/tienda-pedidos/producto-actions";
 import { getUsuarioActual } from "@/lib/auth";
 import { avisosParaPantalla } from "@/lib/avisos-pantalla-actions";
 import { empacar } from "@/lib/lecturas/paquete";
+import { conMemoDeLectura } from "@/lib/seguridad/memo-lectura";
 import { pendientesPersonales } from "@/lib/pendientes-vivos-actions";
 import { quienesEnLinea } from "@/lib/presencia-actions";
 
@@ -32,6 +33,11 @@ const LECTURAS = {
 export type Lecturas = typeof LECTURAS;
 
 export async function POST(request: Request) {
+  // La sesión y los permisos se leen una sola vez por petición, no una por cada función que los revisa.
+  return conMemoDeLectura(() => atender(request));
+}
+
+async function atender(request: Request) {
   const origen = request.headers.get("origin");
   if (!origen || new URL(origen).host !== request.headers.get("host")) return NextResponse.json({ error: "Origen no permitido." }, { status: 403 });
   if (!(await getUsuarioActual())) return NextResponse.json({ error: "Sin sesión." }, { status: 401 });

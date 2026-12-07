@@ -26,6 +26,8 @@ export interface Pendientes {
   puedeEscribir: boolean;
   /** Ya se leyó al menos una vez. */
   leido: boolean;
+  /** Cuántos había la última vez, para mostrarlo mientras llega la lectura nueva. */
+  antes?: number | null;
 }
 
 const NADA: Pendientes = { chats: [], leidos: [], avisos: [], puedeEscribir: false, leido: false };
@@ -40,6 +42,26 @@ export function CasillaLeidos({ marcada, n, alCambiar }: { marcada: boolean; n: 
   );
 }
 
+/** Lo último que se leyó en esta pestaña (en memoria), para no empezar de cero al pasar de una pantalla a otra. */
+const vistos = new Map<string, Pendientes>();
+/** Para después de recargar la página se guarda en el equipo solo el número: nada de los chats ni de los clientes. */
+const LLAVE_NUMERO = "whatsapp-sin-responder:";
+const numeroGuardado = (clave: string): number | null => {
+  try {
+    const v = window.localStorage.getItem(LLAVE_NUMERO + clave);
+    return v !== null && /^\d{1,5}$/.test(v) ? Number(v) : null;
+  } catch {
+    return null;
+  }
+};
+const guardarNumero = (clave: string, n: number) => {
+  try {
+    window.localStorage.setItem(LLAVE_NUMERO + clave, String(n));
+  } catch {
+    // Sin almacenamiento: solo se pierde el número de antes.
+  }
+};
+
 /** Las conversaciones sin responder de esas tiendas, cada minuto con la página a la vista. Vuelve a leer cuando cambia `senal` (al abrir o cerrar una ficha). */
 export function usePendientesWhatsapp(tiendaIds: string[], senal: unknown): Pendientes & { recargar: () => void } {
   const clave = tiendaIds.join(",");
@@ -49,15 +71,33 @@ export function usePendientesWhatsapp(tiendaIds: string[], senal: unknown): Pend
   useEffect(() => {
     if (!clave) return;
     let vivo = true;
+    let enseguida: ReturnType<typeof setTimeout> | undefined;
+    let seguidas = 0;
     const leer = () =>
       void leerDelServidor("pendientesWhatsapp", clave.split(","))
-        .then((r) => vivo && setDatos({ ...r, leido: true, clave }))
+        .then((r) => {
+          const nuevo = { ...r, leido: true };
+          vistos.set(clave, nuevo);
+          guardarNumero(clave, r.chats.length);
+          if (!vivo) return;
+          setDatos({ ...nuevo, clave });
+          // Quedaron chats por mirar: se vuelve a pedir en unos segundos, sin esperar el minuto.
+          clearTimeout(enseguida);
+          seguidas = r.faltan ? seguidas + 1 : 0;
+          if (r.faltan && seguidas <= 3) enseguida = setTimeout(leer, 8_000);
+        })
         .catch(() => undefined);
-    const primera = setTimeout(leer, 0);
+    const primera = setTimeout(() => {
+      // Mientras llega lo nuevo, lo último que se vio (o al menos el número).
+      const visto = vistos.get(clave);
+      setDatos((d) => (d.clave === clave && d.leido ? d : visto ? { ...visto, clave } : { ...NADA, antes: numeroGuardado(clave), clave }));
+      leer();
+    }, 0);
     const t = setInterval(() => document.visibilityState === "visible" && leer(), CADA_MS);
     return () => {
       vivo = false;
       clearTimeout(primera);
+      clearTimeout(enseguida);
       clearInterval(t);
     };
   }, [clave, senal, vez]);
@@ -77,7 +117,9 @@ export function BotonSinResponder({ activo, datos, alPulsar }: { activo: boolean
     >
       <WhatsAppLogo className="h-3 w-3" />
       WhatsApp sin responder
-      <span className={`min-w-5 rounded-full px-1.5 text-center leading-4 font-bold tabular-nums ${n ? "bg-destructive text-white" : "text-muted-foreground"}`}>{datos.leido ? n : "…"}</span>
+      <span className={`min-w-5 rounded-full px-1.5 text-center leading-4 font-bold tabular-nums ${n || (!datos.leido && datos.antes) ? "bg-destructive text-white" : "text-muted-foreground"} ${datos.leido ? "" : "animate-pulse motion-reduce:animate-none"}`}>
+        {datos.leido ? n : (datos.antes ?? "…")}
+      </span>
     </button>
   );
 }

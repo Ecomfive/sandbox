@@ -7,6 +7,7 @@ import { programadoDeOrden } from "./programados-datos";
 import { pagoDeEntrega, type FilaPago, type GuiaPago } from "./pago-entrega";
 import { filasMondayDe } from "./entregas-monday";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { conTtl } from "@/lib/cache-ttl";
 import { postventaDeOrdenes, type CasoPedido } from "./postventa-tienda";
 import { datosAsistente, evaluarAsistente, type Asistente } from "./asistente";
 import { costosDeProductos, cuentasDelPedido, type CostoProducto, type IngresosYCostos } from "./costos";
@@ -193,10 +194,77 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   // Solo pedidos de las tiendas de la persona (17 nov 2026): con tiendas limitadas, un pedido de otra tienda es como si no existiera.
   const permitidas = await cargarTiendasPermitidas();
   if (!puedeVerUnidad(permitidas, (o as { unidad_id?: string | null }).unidad_id ?? null)) return null;
-  const [{ data: lineas }, { data: tiendasPais }, { data: cliente }, { data: notas }, eventos, entrega, postventa] = await Promise.all([
-    supabase.from("ven_orden_lineas").select("linea, producto, cantidad, precio, es_servicio, sku_maestro_id, skus_maestros(codigo, nombre)").eq("orden_id", id).order("linea"),
-    supabase.from("tiendas").select("id, nombre, dominio, estado").eq("pais_id", paisId),
-    supabase.from("ven_ordenes_clientes").select("nombre, telefono, direccion, corregimiento, notas, telefono_clave").eq("orden_id", id).maybeSingle(),
+  // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes esperaban en tres grupos, uno detrás de otro.
+  const leyendoLineas = Promise.resolve(supabase.from("ven_orden_lineas").select("linea, producto, cantidad, precio, es_servicio, sku_maestro_id, skus_maestros(codigo, nombre)").eq("orden_id", id).order("linea"));
+  const leyendoTiendas = Promise.resolve(supabase.from("tiendas").select("id, nombre, dominio, estado").eq("pais_id", paisId));
+  const leyendoCliente = Promise.resolve(supabase.from("ven_ordenes_clientes").select("nombre, telefono, direccion, corregimiento, notas, telefono_clave").eq("orden_id", id).maybeSingle());
+  // Los otros pedidos del mismo cliente (por su teléfono normalizado), con su detalle para verlos y abrirlos sin entrar a Shopify.
+  const leyendoOtros = leyendoCliente.then(async ({ data: cliente }) => {
+    const clave = (cliente as { telefono_clave?: string | null } | null)?.telefono_clave ?? null;
+    const { data: otros } = clave
+      ? await supabase
+          .from("ven_ordenes_clientes")
+          .select("orden_id, ven_ordenes(id, numero, estado_entrega, unidad_id, fecha, creado_en, total, fin_unidades(nombre))")
+          .eq("telefono_clave", clave)
+          .neq("orden_id", id)
+          .limit(200)
+      : { data: [] };
+    // Con tiendas limitadas, solo los pedidos del cliente en sus tiendas: lo que compró en otra tienda no es de esa persona.
+    const otrosPedidos: OtroPedidoCliente[] = (otros ?? [])
+      .flatMap((x) => {
+        const r = (Array.isArray(x.ven_ordenes) ? x.ven_ordenes[0] : x.ven_ordenes) as {
+          id: string;
+          numero: string | null;
+          estado_entrega: string | null;
+          unidad_id: string | null;
+          fecha: string | null;
+          creado_en: string | null;
+          total: number | null;
+          fin_unidades?: { nombre?: string | null } | { nombre?: string | null }[] | null;
+        } | null;
+        if (!r || !puedeVerUnidad(permitidas, r.unidad_id ?? null)) return [];
+        const u = Array.isArray(r.fin_unidades) ? r.fin_unidades[0] : r.fin_unidades;
+        return [
+          {
+            id: r.id,
+            numero: r.numero ?? null,
+            tienda: u?.nombre ?? null,
+            fecha: r.fecha ?? r.creado_en ?? null,
+            estadoEntrega: r.estado_entrega ?? null,
+            total: r.total === null || r.total === undefined ? null : Number(r.total),
+          },
+        ];
+      })
+      .sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""));
+    return otrosPedidos;
+  });
+  const tiendaDelSistema = leyendoTiendas.then(({ data }) => (data ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre)));
+  const refDe = (t: Awaited<typeof tiendaDelSistema>) => (t ? { id: t.id as string, nombre: t.nombre as string, estado: t.estado as string } : null);
+  // La gente de una tienda cliente (tiendas limitadas) no ve el costo de compra ni el margen (17 nov 2026, Hernán: «no deben ver el costo del producto»).
+  const leyendoCostos = permitidas
+    ? Promise.resolve(new Map<string, CostoProducto>())
+    : leyendoLineas.then(({ data }) => costosDeProductos(supabase, ((data ?? []) as unknown as LineaOrdenFinanzas[]).map((l) => l.sku_maestro_id ?? "").filter(Boolean), paisId));
+  // El chat del CRM es la bandeja de Ecomfive (de todas las tiendas y de los dropshippers): quien tiene tiendas limitadas no la ve.
+  const leyendoWhatsapp = permitidas
+    ? Promise.resolve(null)
+    : leyendoCliente.then(({ data }) => whatsappDeCliente(supabase, (data as { telefono?: string | null } | null)?.telefono ?? null, paisId)).catch(() => null);
+  const leyendoEscritura = tiendaDelSistema.then((t) => escrituraDeOrden(supabase, refDe(t), (o as { unidad_id?: string }).unidad_id ?? null, paisId, o.numero, o.etiquetas));
+  const leyendoAsistente = Promise.all([leyendoCliente, leyendoOtros, leyendoWhatsapp]).then(([{ data: cliente }, otrosPedidos, whatsapp]) => {
+    const unidadId = (o as { unidad_id?: string }).unidad_id ?? null;
+    if (!unidadId) return null;
+    return datosAsistente(supabase, unidadId, {
+      fase: o.fase ?? null,
+      etiquetas: o.etiquetas,
+      cliente: cliente ? { nombre: cliente.nombre as string | null, telefono: cliente.telefono as string | null, direccion: cliente.direccion as string | null, corregimiento: cliente.corregimiento as string | null } : null,
+      anteriores: otrosPedidos.map((p) => p.estadoEntrega),
+      whatsapp: { existe: !!whatsapp, ultimoDelCliente: whatsapp?.mensajes.filter((m) => m.entrante).at(-1)?.momento ?? null },
+    })
+      .then(evaluarAsistente)
+      .catch(() => null);
+  });
+  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente] = await Promise.all([
+    leyendoLineas,
+    leyendoCliente,
     supabase.from("ven_orden_notas").select("id, texto, autor, creado_en").eq("orden_id", id).order("creado_en").limit(200),
     supabase
       .from("ven_orden_eventos")
@@ -207,57 +275,10 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .then((r) => (r.error ? [] : ((r.data ?? []) as EventoOrden[]))),
     entregaDeOrden(supabase, id),
     postventaDeOrdenes(supabase, [id]).then((m) => m.get(id) ?? []),
-  ]);
-  // Los otros pedidos del mismo cliente (por su teléfono normalizado), con su detalle para verlos y abrirlos sin entrar a Shopify.
-  const clave = (cliente as { telefono_clave?: string | null } | null)?.telefono_clave ?? null;
-  const { data: otros } = clave
-    ? await supabase
-        .from("ven_ordenes_clientes")
-        .select("orden_id, ven_ordenes(id, numero, estado_entrega, unidad_id, fecha, creado_en, total, fin_unidades(nombre))")
-        .eq("telefono_clave", clave)
-        .neq("orden_id", id)
-        .limit(200)
-    : { data: [] };
-  // Con tiendas limitadas, solo los pedidos del cliente en sus tiendas: lo que compró en otra tienda no es de esa persona.
-  const otrosPedidos: OtroPedidoCliente[] = (otros ?? [])
-    .flatMap((x) => {
-      const r = (Array.isArray(x.ven_ordenes) ? x.ven_ordenes[0] : x.ven_ordenes) as {
-        id: string;
-        numero: string | null;
-        estado_entrega: string | null;
-        unidad_id: string | null;
-        fecha: string | null;
-        creado_en: string | null;
-        total: number | null;
-        fin_unidades?: { nombre?: string | null } | { nombre?: string | null }[] | null;
-      } | null;
-      if (!r || !puedeVerUnidad(permitidas, r.unidad_id ?? null)) return [];
-      const u = Array.isArray(r.fin_unidades) ? r.fin_unidades[0] : r.fin_unidades;
-      return [
-        {
-          id: r.id,
-          numero: r.numero ?? null,
-          tienda: u?.nombre ?? null,
-          fecha: r.fecha ?? r.creado_en ?? null,
-          estadoEntrega: r.estado_entrega ?? null,
-          total: r.total === null || r.total === undefined ? null : Number(r.total),
-        },
-      ];
-    })
-    .sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""));
-  const anteriores = otrosPedidos.map((p) => p.estadoEntrega);
-  const tiendaSistema = (tiendasPais ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
-  const dominio = (tiendaSistema?.dominio as string | null | undefined) ?? null;
-  const enShopify = o.origen === "shopify" && dominio && o.numero ? `https://${dominio}/admin/orders?query=${encodeURIComponent(String(o.numero).replace(/^#/, ""))}` : null;
-  // Ingresos y costos: el costo de cada producto en el país (el costo promedio de compra del producto: del país o, si no hay, de todos), el fulfillment de la unidad y el flete del pedido.
-  const lineasT = (lineas ?? []) as unknown as LineaOrdenFinanzas[];
-  // La gente de una tienda cliente (tiendas limitadas) no ve el costo de compra ni el margen (17 nov 2026, Hernán: «no deben ver el costo del producto»).
-  const tiendaRef = tiendaSistema ? { id: tiendaSistema.id as string, nombre: tiendaSistema.nombre as string, estado: tiendaSistema.estado as string } : null;
-  // Lo que no depende de otra cosa sale junto (3 dic 2026, las asesoras: «al abrir un pedido se queda como pensando»): antes eran ~10 consultas una tras otra.
-  const [costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura] = await Promise.all([
-    permitidas ? Promise.resolve(new Map<string, CostoProducto>()) : costosDeProductos(supabase, lineasT.map((l) => l.sku_maestro_id ?? "").filter(Boolean), paisId),
-    // El chat del CRM es la bandeja de Ecomfive (de todas las tiendas y de los dropshippers): quien tiene tiendas limitadas no la ve.
-    permitidas ? Promise.resolve(null) : whatsappDeCliente(supabase, (cliente as { telefono?: string | null } | null)?.telefono ?? null, paisId).catch(() => null),
+    leyendoOtros,
+    tiendaDelSistema,
+    leyendoCostos,
+    leyendoWhatsapp,
     guiaSinCargarDeOrden(supabase, id),
     novedadDeOrden(supabase, id),
     // Sin la migración 0373, sin la marca.
@@ -265,8 +286,14 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     pagoPrevioDeOrden(supabase, id, Number(o.total) || 0),
     programadoDeOrden(supabase, id),
     cambiosDeOrden(supabase, id),
-    escrituraDeOrden(supabase, tiendaRef, (o as { unidad_id?: string }).unidad_id ?? null, paisId, o.numero, o.etiquetas),
+    leyendoEscritura,
+    leyendoAsistente,
   ]);
+  const anteriores = otrosPedidos.map((p) => p.estadoEntrega);
+  const dominio = (tiendaSistema?.dominio as string | null | undefined) ?? null;
+  const enShopify = o.origen === "shopify" && dominio && o.numero ? `https://${dominio}/admin/orders?query=${encodeURIComponent(String(o.numero).replace(/^#/, ""))}` : null;
+  // Ingresos y costos: el costo de cada producto en el país (el costo promedio de compra del producto: del país o, si no hay, de todos), el fulfillment de la unidad y el flete del pedido.
+  const lineasT = (lineas ?? []) as unknown as LineaOrdenFinanzas[];
   for (const l of lineasT) l.costo = l.sku_maestro_id ? (costos.get(l.sku_maestro_id) ?? null) : null;
   const flete = Number(o.costo_envio_real) > 0 ? Number(o.costo_envio_real) : Number(o.costo_envio) > 0 ? Number(o.costo_envio) : null;
   const cuentas = permitidas ? null : cuentasDelPedido(
@@ -283,19 +310,6 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   delete (orden as { unidad_id?: unknown }).unidad_id;
   const datosCliente: ClienteOrdenFinanzas & { telefono_clave?: string | null } = { ...((cliente ?? {}) as ClienteOrdenFinanzas & { telefono_clave?: string | null }) };
   delete datosCliente.telefono_clave;
-  const unidadId = (o as { unidad_id?: string }).unidad_id ?? null;
-  const ultimoDelCliente = whatsapp?.mensajes.filter((m) => m.entrante).at(-1)?.momento ?? null;
-  const asistente = unidadId
-    ? await datosAsistente(supabase, unidadId, {
-        fase: o.fase ?? null,
-        etiquetas: o.etiquetas,
-        cliente: cliente ? { nombre: cliente.nombre as string | null, telefono: cliente.telefono as string | null, direccion: cliente.direccion as string | null, corregimiento: cliente.corregimiento as string | null } : null,
-        anteriores,
-        whatsapp: { existe: !!whatsapp, ultimoDelCliente },
-      })
-        .then(evaluarAsistente)
-        .catch(() => null)
-    : null;
   return {
     id,
     o: orden,
@@ -353,6 +367,17 @@ export function escrituraParaPersona(orden: OrdenTienda, u: { modulos: string[];
   return { ...orden, escritura: { activa: false, motivo: "Tu rol solo puede leer los pedidos.", sugeridas: [] } };
 }
 
+/** Las etiquetas de los últimos pedidos de una tienda, para sugerirlas: guardadas unos minutos (son 500 filas y cambian poco). */
+const etiquetasUsadas = conTtl(
+  5 * 60_000,
+  (unidadId: string) => unidadId,
+  async (unidadId: string, supabase: SupabaseClient) => {
+    const { data, error } = await supabase.from("ven_ordenes").select("etiquetas").eq("unidad_id", unidadId).not("etiquetas", "is", null).order("fecha", { ascending: false }).limit(500);
+    if (error) throw new Error("No se pudieron leer las etiquetas de la tienda.");
+    return (data ?? []).map((f) => f.etiquetas as string);
+  },
+);
+
 /**
  * Si se pueden cambiar las etiquetas de este pedido en Shopify (19 nov 2026) y cuáles sugerir. Sin la migración 0337, apagado. Se sugieren primero las
  * de gestión (CONFIRMADO, las zonas y la de cancelado) y después las que más usa la tienda en sus últimos 500 pedidos.
@@ -371,14 +396,14 @@ export async function escrituraDeOrden(
   const { data, error } = await supabase.from("tiendas").select("escribe_shopify").eq("id", tienda.id).maybeSingle();
   if (error || !data?.escribe_shopify) return no(`${tienda.nombre} todavía no escribe en Shopify: lo enciende un administrador en Tiendas Shopify.`);
   if (!appDeTienda(tienda.nombre)) return no(`Faltan las claves de ${tienda.nombre} en Vercel.`);
-  const { data: usadas } = unidadId
-    ? await supabase.from("ven_ordenes").select("etiquetas").eq("unidad_id", unidadId).not("etiquetas", "is", null).order("fecha", { ascending: false }).limit(500)
-    : { data: [] };
-  const { data: pais } = await supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle();
+  const [usadas, { data: pais }] = await Promise.all([
+    unidadId ? etiquetasUsadas(unidadId, supabase) : Promise.resolve([] as string[]),
+    supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle(),
+  ]);
   const actuales = etiquetasDe(etiquetas);
   const gestion = etiquetasDeGestion(String(pais?.codigo ?? "PA"), tienda.nombre);
   const puestas = new Set(actuales.map((e) => e.toLowerCase()));
-  const otras = etiquetasSugeridas((usadas ?? []).map((u) => etiquetasDe(u.etiquetas as string | null)), [...actuales, ...gestion], 20);
+  const otras = etiquetasSugeridas(usadas.map((e) => etiquetasDe(e)), [...actuales, ...gestion], 20);
   return { activa: true, motivo: null, sugeridas: [...gestion.filter((e) => !puestas.has(e.toLowerCase())), ...otras] };
 }
 

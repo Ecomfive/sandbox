@@ -10,6 +10,15 @@ import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoC
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
 const A_LA_VEZ = 5;
+/** Cuánto se espera a las lecturas chat por chat antes de contestar; lo que falte se lee después (7 dic 2026: la primera vez tardaba 8 s). */
+const ESPERA_DETALLES_MS = 1_500;
+
+/** Corre las tareas de a `A_LA_VEZ` mientras haya tiempo y devuelve las que quedaron sin hacer. */
+async function enTandas<T>(cosas: T[], hasta: number, hacer: (cosa: T) => Promise<unknown>): Promise<T[]> {
+  let i = 0;
+  for (; i < cosas.length && Date.now() < hasta; i += A_LA_VEZ) await Promise.all(cosas.slice(i, i + A_LA_VEZ).map(hacer));
+  return cosas.slice(i);
+}
 /** Se pide mucho más de lo que iComfly suele entregar, para no dejar chats por fuera; si no acepta el número, se pide el de siempre. */
 const LIMITE = 500;
 const LIMITE_SEGURO = 50;
@@ -59,21 +68,22 @@ const CITAS = new Map<string, string | null>();
  * chat (para cruzarlo con su pedido). Se lee cada chat una sola vez, de a pocos; el teléfono se guarda en la base y no sale al navegador.
  * `demas` son los que no esperan respuesta: se miran por si el cliente nombra su pedido escribiendo desde otro número.
  */
-async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codigoPais: string, demas: ChatPorAtender[] = []) {
+async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codigoPais: string, demas: ChatPorAtender[] = [], hasta = Infinity): Promise<boolean> {
   const todos = [...chats, ...demas];
-  if (!todos.length) return;
+  if (!todos.length) return false;
   const tiendas = [...new Set(todos.map((c) => c.tiendaId))];
   const conversaciones = [...new Set(todos.map((c) => c.conversacion))].slice(0, 800);
-  // Sin la migración 0386 no hay columna `cola`: se recuerda solo en memoria.
-  const guardadas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, cola, telefono").in("tienda_id", tiendas).in("conversacion_id", conversaciones).limit(2000);
+  // Sin la migración 0386 no hay columna `cola`: se recuerda solo en memoria. El pedido citado va aparte: sin la 0387, también solo en memoria.
+  const [guardadas, citas] = await Promise.all([
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, cola, telefono").in("tienda_id", tiendas).in("conversacion_id", conversaciones).limit(2000),
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pedido_citado, citado_hasta, cola, telefono").in("tienda_id", tiendas).in("conversacion_id", conversaciones).not("citado_hasta", "is", null).limit(2000),
+  ]);
   const conTelefono = new Set<string>();
   for (const g of (guardadas.data ?? []) as { tienda_id: string; conversacion_id: number; cola: string | null; telefono: string | null }[]) {
     const llave = `${g.tienda_id}:${Number(g.conversacion_id)}`;
     if (g.cola) COLAS.set(llave, g.cola);
     if (g.telefono) conTelefono.add(llave);
   }
-  // El pedido citado, aparte: sin la migración 0387 se recuerda solo en memoria.
-  const citas = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pedido_citado, citado_hasta, cola, telefono").in("tienda_id", tiendas).in("conversacion_id", conversaciones).not("citado_hasta", "is", null).limit(2000);
   for (const g of (citas.data ?? []) as { tienda_id: string; conversacion_id: number; pedido_citado: string | null; citado_hasta: string; cola: string | null; telefono: string | null }[]) {
     const llave = `${g.tienda_id}:${Number(g.conversacion_id)}`;
     // Ya se abrió y no dejó número (así se recuerda aunque se reinicie el servidor).
@@ -103,44 +113,52 @@ async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codi
     c.citado = CITAS.get(mensajes) ?? CITAS.get(llave) ?? null;
     if ((c.cuenta === 0 || (!conTelefono.has(llave) && !LEIDOS.has(llave)) || !CITAS.has(mensajes)) && porLeer.length < MAX_A_LEER + extras) porLeer.push({ c, llave, mensajes });
   }
-  for (let i = 0; i < porLeer.length; i += A_LA_VEZ) {
-    await Promise.all(
-      porLeer.slice(i, i + A_LA_VEZ).map(async ({ c, llave, mensajes }) => {
-        const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 60 });
-        if ("error" in v) return;
-        const citado = pedidoCitado(mensajesDeIcomfly(v.datos));
-        if (CITAS.size > 5000) CITAS.clear();
-        CITAS.set(mensajes, citado);
-        if (citado) CITAS.set(llave, citado);
-        c.citado = citado ?? c.citado;
-        nuevasCitas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, pedido_citado: c.citado ?? null, citado_hasta: c.desde ?? c.ultimo });
-        if (LEIDOS.size > 5000) LEIDOS.clear();
-        LEIDOS.add(llave);
-        const n = Math.max(1, sinContestar(v.datos));
-        if (CONTADOS.size > 2000) CONTADOS.clear();
-        CONTADOS.set(mensajes, n);
-        if (c.cuenta === 0) c.cuenta = n;
-        const cola = colaDeConversacion(v.datos) ?? c.cola;
-        if (!cola) {
-          // Solo cuenta si iComfly sí entregó el contacto y venía sin número.
-          if (!(v.datos as { contacto?: unknown } | null)?.contacto) return;
-          if (SIN_NUMERO.size > 5000) SIN_NUMERO.clear();
-          SIN_NUMERO.add(llave);
-          return;
-        }
-        SIN_NUMERO.delete(llave);
-        c.cola ??= cola;
-        COLAS.set(llave, cola);
-        const telefono = telefonoCompleto((v.datos as { contacto?: { phone_number?: string } } | null)?.contacto?.phone_number, codigoPais);
-        if (!conTelefono.has(llave)) nuevas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, cola, ...(telefono ? { telefono } : {}) });
-      }),
-    );
-  }
-  // En dos tandas: todas las filas de una escritura llevan las mismas columnas.
-  for (const tanda of [nuevas.filter((x) => x.telefono), nuevas.filter((x) => !x.telefono)])
-    if (tanda.length) await supabase.from("tienda_chat_conversaciones").upsert(tanda, { onConflict: "tienda_id,conversacion_id" });
-  if (nuevasCitas.length) await supabase.from("tienda_chat_conversaciones").upsert(nuevasCitas, { onConflict: "tienda_id,conversacion_id" });
+  const leerUno = async ({ c, llave, mensajes }: (typeof porLeer)[number]) => {
+    const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 60 });
+    if ("error" in v) return;
+    const citado = pedidoCitado(mensajesDeIcomfly(v.datos));
+    if (CITAS.size > 5000) CITAS.clear();
+    CITAS.set(mensajes, citado);
+    if (citado) CITAS.set(llave, citado);
+    c.citado = citado ?? c.citado;
+    nuevasCitas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, pedido_citado: c.citado ?? null, citado_hasta: c.desde ?? c.ultimo });
+    if (LEIDOS.size > 5000) LEIDOS.clear();
+    LEIDOS.add(llave);
+    const n = Math.max(1, sinContestar(v.datos));
+    if (CONTADOS.size > 2000) CONTADOS.clear();
+    CONTADOS.set(mensajes, n);
+    if (c.cuenta === 0) c.cuenta = n;
+    const cola = colaDeConversacion(v.datos) ?? c.cola;
+    if (!cola) {
+      // Solo cuenta si iComfly sí entregó el contacto y venía sin número.
+      if (!(v.datos as { contacto?: unknown } | null)?.contacto) return;
+      if (SIN_NUMERO.size > 5000) SIN_NUMERO.clear();
+      SIN_NUMERO.add(llave);
+      return;
+    }
+    SIN_NUMERO.delete(llave);
+    c.cola ??= cola;
+    COLAS.set(llave, cola);
+    const telefono = telefonoCompleto((v.datos as { contacto?: { phone_number?: string } } | null)?.contacto?.phone_number, codigoPais);
+    if (!conTelefono.has(llave)) nuevas.push({ tienda_id: c.tiendaId, conversacion_id: c.conversacion, cola, ...(telefono ? { telefono } : {}) });
+  };
+  const guardar = async () => {
+    const filas = nuevas.splice(0);
+    const citados = nuevasCitas.splice(0);
+    // En dos tandas: todas las filas de una escritura llevan las mismas columnas.
+    for (const tanda of [filas.filter((x) => x.telefono), filas.filter((x) => !x.telefono)])
+      if (tanda.length) await supabase.from("tienda_chat_conversaciones").upsert(tanda, { onConflict: "tienda_id,conversacion_id" });
+    if (citados.length) await supabase.from("tienda_chat_conversaciones").upsert(citados, { onConflict: "tienda_id,conversacion_id" });
+  };
+  const resto = await enTandas(porLeer, hasta, leerUno);
+  await guardar();
+  if (resto.length)
+    despues(async () => {
+      await enTandas(resto, Infinity, leerUno);
+      await guardar();
+    });
   for (const c of chats) c.cuenta = Math.max(1, c.cuenta);
+  return resto.length > 0;
 }
 
 export interface PorAtender {
@@ -153,6 +171,8 @@ export interface PorAtender {
   /** Lo que no se pudo leer, en palabras. */
   avisos: string[];
   leidoEn: string;
+  /** Quedaron chats por mirar: se están leyendo y conviene volver a pedir la lista enseguida. */
+  faltan: boolean;
 }
 
 /** Deja algo para después de contestar; fuera de una petición (un guion) se hace sin esperarlo. */
@@ -168,17 +188,17 @@ function despues(tarea: () => Promise<unknown>) {
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
 export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
-  const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString() };
+  const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
-  const [conexiones, guardados, atendidos] = await Promise.all([
+  const [conexiones, guardados, atendidos, marcados] = await Promise.all([
     conexionesIcomfly(supabase, ids),
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pausado_por, pausado_en").in("tienda_id", ids).eq("bot_pausado", true).order("pausado_en", { ascending: false }).limit(300),
     // Los que alguien marcó como leídos (sin la migración 0385, ninguno).
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en, atendido_por").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
+    // Los marcados como no leídos (sin la migración 0386, ninguno).
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_por, no_leido_nombre, telefono").in("tienda_id", ids).not("no_leido_en", "is", null).limit(500),
   ]);
-  // Los marcados como no leídos (sin la migración 0386, ninguno).
-  const marcados = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_por, no_leido_nombre, telefono").in("tienda_id", ids).not("no_leido_en", "is", null).limit(500);
   const marcas: MarcaNoLeido[] = ((marcados.data ?? []) as { tienda_id: string; conversacion_id: number; no_leido_por: string | null; no_leido_nombre: string | null; telefono: string | null }[]).map((m) => ({
     tiendaId: m.tienda_id,
     tienda: tiendas.find((t) => t.id === m.tienda_id)?.nombre ?? "",
@@ -241,13 +261,14 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         const enEspera = todos;
         const porMirar = suyos.filter((a) => !enEspera.has(Number(a.conversacion_id)));
         const mirados = new Map<number, ReturnType<typeof ultimoDeConversacion>>();
-        for (let i = 0; i < Math.min(porMirar.length, MAX_A_COMPROBAR); i += A_LA_VEZ) {
-          await Promise.all(
-            porMirar.slice(i, i + A_LA_VEZ).map(async (a) => {
-              const v = await ultimoDelChat(`${t.id}:${Number(a.conversacion_id)}`, supabase, t.id, Number(a.conversacion_id));
-              if (!("error" in v)) mirados.set(Number(a.conversacion_id), ultimoDeConversacion(v.datos, ahora));
-            }),
-          );
+        const mirar = async (a: Apagado) => {
+          const v = await ultimoDelChat(`${t.id}:${Number(a.conversacion_id)}`, supabase, t.id, Number(a.conversacion_id));
+          if (!("error" in v)) mirados.set(Number(a.conversacion_id), ultimoDeConversacion(v.datos, ahora));
+        };
+        const sinMirar = await enTandas(porMirar.slice(0, MAX_A_COMPROBAR), Date.now() + ESPERA_DETALLES_MS, mirar);
+        if (sinMirar.length) {
+          salida.faltan = true;
+          despues(() => enTandas(sinMirar, Infinity, mirar));
         }
         for (const a of suyos) {
           const conversacion = Number(a.conversacion_id);
@@ -313,7 +334,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const demas: ChatPorAtender[] = [...deTodas]
     .filter(([llave]) => !yaEstan.has(llave))
     .map(([llave, r]) => ({ ...r, tiendaId: llave.slice(0, llave.lastIndexOf(":")), tienda: "", botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true, cuenta: 0 }));
-  await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais);
+  if (await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais, [], Date.now() + ESPERA_DETALLES_MS)) salida.faltan = true;
   // Los que no esperan respuesta no salen en esta lista (solo se miran por si nombran un pedido): se leen después de contestar (7 dic 2026, velocidad).
   despues(() => completar(supabase, [], codigoPais, demas));
   for (const c of salida.leidos) c.cuenta = 0;
