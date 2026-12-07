@@ -1,6 +1,7 @@
 // Confirmación › «Por atender»: lo que se pide a iComfly y a la base. Solo servidor y solo lectura; quien llama ya comprobó el permiso y pasa únicamente las tiendas de la persona.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { after } from "next/server";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
 import { colaTelefono, mensajesDeIcomfly } from "./chat-tienda";
@@ -154,6 +155,16 @@ export interface PorAtender {
   leidoEn: string;
 }
 
+/** Deja algo para después de contestar; fuera de una petición (un guion) se hace sin esperarlo. */
+function despues(tarea: () => Promise<unknown>) {
+  const sinFallar = () => tarea().catch((e) => console.error("Por atender: no se pudo completar después", (e as Error).message));
+  try {
+    after(sinFallar);
+  } catch {
+    void sinFallar();
+  }
+}
+
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
 export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
@@ -302,7 +313,9 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const demas: ChatPorAtender[] = [...deTodas]
     .filter(([llave]) => !yaEstan.has(llave))
     .map(([llave, r]) => ({ ...r, tiendaId: llave.slice(0, llave.lastIndexOf(":")), tienda: "", botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true, cuenta: 0 }));
-  await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais, demas);
+  await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais);
+  // Los que no esperan respuesta no salen en esta lista (solo se miran por si nombran un pedido): se leen después de contestar (7 dic 2026, velocidad).
+  despues(() => completar(supabase, [], codigoPais, demas));
   for (const c of salida.leidos) c.cuenta = 0;
   salida.sinResponder = sinOtrosCanales(salida.sinResponder, SIN_NUMERO, deTodas);
   salida.leidos = sinOtrosCanales(salida.leidos, SIN_NUMERO, deTodas);

@@ -2,16 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
+import { ChatTienda, precargarChat } from "@/components/tienda/chat-tienda";
+import { EsqueletoChat, EsqueletoDatosPedido } from "@/components/tienda/esqueletos-pedido";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Ventana } from "@/components/ui/ventana";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { CopiarIcon, FlechaAbajoIcon, FlechaArribaIcon } from "@/lib/nav-icons";
 import type { OrdenTienda } from "@/lib/tienda/orden-detalle";
 import { estadoDeOrden, subtituloOrden } from "./[id]/detalle-finanzas";
 import { FichaOrdenTienda } from "./[id]/ficha-orden";
 import { RecargarFichaContexto } from "./[id]/recargar-ficha";
-import { obtenerPedidoTienda } from "./ficha-actions";
 
 function BotonCabecera({ texto, icono: Icono, activo = true, alHacerClic }: { texto: string; icono: typeof FlechaArribaIcon; activo?: boolean; alHacerClic: () => void }) {
   return (
@@ -44,7 +46,9 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial
   useEffect(() => {
     if (!id) return;
     let vigente = true;
-    obtenerPedidoTienda(id)
+    // El chat se pide a la vez que el pedido y no cuando la ficha ya está armada (7 dic 2026: era lo que más se esperaba).
+    precargarChat({ pedido: id });
+    leerDelServidor("pedido", id)
       .then((r) => vigente && setDatos("error" in r ? { id, error: r.error } : { id, ...r }))
       .catch(() => vigente && setDatos({ id, error: "No se pudo cargar el pedido." }));
     return () => {
@@ -55,7 +59,7 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial
   // Vuelve a leer este pedido sin cerrar la ficha ni dejar «Cargando…» (lo usa «Actualizar este pedido»).
   const recargar = useCallback(async () => {
     if (!id) return;
-    const r = await obtenerPedidoTienda(id).catch(() => null);
+    const r = await leerDelServidor("pedido", id).catch(() => null);
     if (r && !("error" in r)) setDatos((d) => (d && d.id !== id ? d : { id, ...r }));
   }, [id]);
 
@@ -76,6 +80,14 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial
   const actual = datos && datos.id === id ? datos : null;
   const orden = actual && "orden" in actual ? actual.orden : null;
   const estado = orden ? estadoDeOrden(orden.o) : null;
+
+  // Con este ya abierto, se adelanta el chat del de abajo, que es el que casi siempre se abre después.
+  const abierto = !!orden;
+  useEffect(() => {
+    if (!abierto || !siguiente) return;
+    const t = setTimeout(() => precargarChat({ pedido: siguiente }), 1_000);
+    return () => clearTimeout(t);
+  }, [abierto, siguiente]);
 
   async function copiarEnlace() {
     if (!id) return;
@@ -111,7 +123,17 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial
       }
     >
       {!actual ? (
-        <p className="m-0 p-5 text-sm text-muted-foreground">Cargando el pedido…</p>
+        // La misma forma de la ficha: el chat sale apenas llega, sin esperar al resto.
+        <div className="@container flex min-h-0 flex-1 flex-col">
+          <div className="grid min-h-0 flex-1 grid-cols-1 @2xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] @2xl:grid-rows-[minmax(0,1fr)] @5xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
+            <EsqueletoDatosPedido />
+            <aside aria-label="WhatsApp del cliente" className="flex h-[28rem] min-h-0 flex-col border-t border-border @2xl:h-auto @2xl:border-t-0 @2xl:border-l">
+              <div className="min-h-0 flex-1">
+                {id && chatInicial === null ? <ChatTienda key={id} destino={{ pedido: id }} puedeEscribir={false} soloVista /> : <EsqueletoChat />}
+              </div>
+            </aside>
+          </div>
+        </div>
       ) : "error" in actual ? (
         <p role="alert" className="m-0 p-5 text-sm text-destructive">
           {actual.error}

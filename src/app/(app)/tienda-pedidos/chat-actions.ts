@@ -157,7 +157,8 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
   const r = await resolver(destino);
   if ("estado" in r) return vacio(r.estado, r.tiendaNombre ?? null);
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, r.tiendaId, quienDe(r));
+  // Lo que se puede hacer con los flujos se pregunta a la vez que la conversación (7 dic 2026: iba después y alargaba la apertura del chat).
+  const [c, flujosDisponibles] = await Promise.all([leerChat(supabase, r.tiendaId, quienDe(r)), puedePausarFlujos(supabase, r.tiendaId).catch(() => false)]);
   if ("error" in c)
     return vacio(
       "error",
@@ -184,7 +185,7 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
     botPausado: c.botPausado,
     pausadoPor: c.pausadoPor,
     flujosPausados: c.flujosPausados,
-    flujosDisponibles: await puedePausarFlujos(supabase, r.tiendaId).catch(() => false),
+    flujosDisponibles,
     puedeEnviar: !!(r.telefono ?? (r.conversacion !== null ? telefonoCompleto(c.telefonoContacto, (await getPaisActual(supabase)).codigo) : null)),
     porResponder: porResponder || noLeidoPor !== null,
   };

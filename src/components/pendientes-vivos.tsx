@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { pendientesPersonales } from "@/lib/pendientes-vivos-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 import { CADA_PENDIENTES_MS, type PendientesPersonales } from "@/lib/pendientes-vivos";
 
@@ -21,7 +21,7 @@ export function ProveedorPendientesVivos({ children }: { children: ReactNode }) 
   const [vivos, setVivos] = useState<PendientesPersonales | null>(null);
   const refrescar = useCallback(() => {
     if (document.visibilityState !== "visible") return;
-    pendientesPersonales()
+    leerDelServidor("pendientes")
       .then((r) => r && setVivos(r))
       .catch(() => {});
   }, []);

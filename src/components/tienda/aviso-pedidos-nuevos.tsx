@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 import { anilloFoco } from "@/components/ui/field";
 import { Tooltip } from "@/components/ui/tooltip";
-import { pedidosNuevos, type PedidoNuevo } from "@/app/(app)/tienda-pedidos/avisos-actions";
+import type { PedidoNuevo } from "@/app/(app)/tienda-pedidos/avisos-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { formatearMoneda } from "@/lib/formato";
 import { CerrarIcon, PedidoIcon, SilencioIcon, SonidoIcon } from "@/lib/nav-icons";
 
@@ -116,7 +117,7 @@ export function AvisoPedidosNuevos({ codigoPais, sonidoPorDefecto }: { codigoPai
     async function revisar() {
       if (document.visibilityState !== "visible") return;
       try {
-        const r = await pedidosNuevos(desde.current);
+        const r = await leerDelServidor("pedidosNuevos", desde.current);
         if (!vivo || "error" in r) return;
         desde.current = r.hasta;
         const nuevos = r.pedidos.filter((p) => !vistos.current.has(p.id));

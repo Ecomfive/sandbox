@@ -8,12 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { FechaHora } from "@/components/ui/fecha-hora";
+import { EsqueletoChat, EsqueletoEscribir } from "@/components/tienda/esqueletos-pedido";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import {
   enviarPlantillaChat,
   enviarTextoChat,
-  leerChatTienda,
   marcarChatTienda,
   notaChat,
   pausarBotChat,
@@ -23,6 +23,7 @@ import {
   type DestinoChat,
   type EstadoChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import {
   buscarPlantillaPersonalizada,
   esPlantillaPersonalizada,
@@ -463,16 +464,55 @@ function guardarChatVisto(clave: string, c: EstadoChat) {
   if (chatsVistos.size > 60) chatsVistos.delete(chatsVistos.keys().next().value as string);
 }
 
+/**
+ * Las lecturas de los chats (7 dic 2026): van por `/api/lecturas`, que no hace fila, y la que se pidió al tocar el pedido la aprovecha el chat al
+ * montarse. Cada una lleva su turno para que una respuesta vieja no pise a una más nueva.
+ */
+let turnos = 0;
+const enCurso = new Map<string, { turno: number; promesa: Promise<EstadoChat | null> }>();
+const guardados = new Map<string, { turno: number; en: number }>();
+/** Lo leído hace menos de esto no se vuelve a pedir al abrir (lo trae el repaso de cada 8 s). */
+const RECIEN_MS = 3_000;
+const esReciente = (clave: string) => Date.now() - (guardados.get(clave)?.en ?? 0) < RECIEN_MS;
+
+function pedirChat(clave: string, nueva = false) {
+  const ya = enCurso.get(clave);
+  if (ya && !nueva) return ya;
+  const turno = ++turnos;
+  const promesa = leerDelServidor("chat", JSON.parse(clave) as DestinoChat)
+    .catch(() => null)
+    .then((r) => {
+      if (enCurso.get(clave)?.turno === turno) enCurso.delete(clave);
+      if (r && turno > (guardados.get(clave)?.turno ?? 0)) {
+        guardados.set(clave, { turno, en: Date.now() });
+        guardarChatVisto(clave, r);
+      }
+      return r;
+    });
+  const pedida = { turno, promesa };
+  enCurso.set(clave, pedida);
+  return pedida;
+}
+
+/** Empieza a leer un chat antes de que se monte (al tocar su pedido, y el del pedido de abajo). */
+export function precargarChat(destino: DestinoChat) {
+  const clave = JSON.stringify(destino);
+  if (!esReciente(clave)) pedirChat(clave);
+}
+
 export function ChatTienda({
   destino,
   nombreCliente = null,
   respaldo,
   puedeEscribir,
+  soloVista = false,
 }: {
   destino: DestinoChat;
   nombreCliente?: string | null;
   respaldo?: ReactNode;
   puedeEscribir: boolean;
+  /** Mientras la ficha del pedido carga todavía no se sabe si la persona puede escribir: se ven los mensajes y el cuadro de escribir va cargando. */
+  soloVista?: boolean;
 }) {
   const { mostrarToast } = useToast();
   const clave = JSON.stringify(destino);
@@ -484,6 +524,8 @@ export function ChatTienda({
   const [adjunto, setAdjunto] = useState<File | null>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  // Lo que falló al enviar o al reaccionar, escrito también dentro del chat.
+  const [error, setError] = useState<string | null>(null);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
@@ -492,26 +534,36 @@ export function ChatTienda({
   const capasArrastre = useRef(0);
   const ultimo = useRef<number | null>(null);
 
-  const leer = useCallback(async () => {
-    const r = await leerChatTienda(JSON.parse(clave) as DestinoChat).catch(() => null);
-    setAhora(Date.now());
-    if (r) {
-      setChat(r);
-      guardarChatVisto(clave, r);
-    }
-  }, [clave]);
+  // El turno de lo que se está mostrando: lo que se pidió antes ya no entra.
+  const aplicado = useRef(0);
+  const leer = useCallback(
+    async (nueva = true) => {
+      const { turno, promesa } = pedirChat(clave, nueva);
+      const r = await promesa;
+      setAhora(Date.now());
+      if (r && turno >= aplicado.current) {
+        aplicado.current = turno;
+        setChat(r);
+      }
+    },
+    [clave],
+  );
 
   // Otro destino monta otro chat (la bandeja le pone `key`), así que aquí solo se lee y se repite.
   useEffect(() => {
-    const primera = setTimeout(() => void leer(), 0);
+    const primera = setTimeout(() => {
+      const visto = esReciente(clave) ? chatsVistos.get(clave) : null;
+      if (visto) setChat(visto);
+      else void leer(false);
+    }, 0);
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") void leer();
+      if (document.visibilityState === "visible") void leer(false);
     }, CADA_MS);
     return () => {
       clearTimeout(primera);
       clearInterval(t);
     };
-  }, [leer]);
+  }, [leer, clave]);
 
   // Baja al último mensaje cuando llega uno nuevo.
   useEffect(() => {
@@ -522,14 +574,7 @@ export function ChatTienda({
     }
   }, [chat]);
 
-  if (!chat)
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <p className="m-0 flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-          Cargando el chat…
-        </p>
-      </div>
-    );
+  if (!chat) return <EsqueletoChat />;
   if (chat.estado === "sin_conexion" && respaldo) return <>{respaldo}</>;
   if (chat.estado !== "ok")
     return (
@@ -548,6 +593,8 @@ export function ChatTienda({
   async function reaccionar(m: MensajeChat, emoji: string) {
     setError(null);
     const anterior = m.reaccion ?? null;
+    // Lo que venía en camino todavía no trae la reacción.
+    aplicado.current = ++turnos;
     setChat((prev) =>
       prev
         ? {
@@ -787,6 +834,11 @@ export function ChatTienda({
           )}
           {nota && <b className="text-warning">Nota interna</b>}
         </p>
+        {error && (
+          <p role="alert" className="m-0 text-xs text-destructive">
+            {error}
+          </p>
+        )}
         {plantillas && escribir && (
           <ElegirPlantilla
             destino={destino}
@@ -815,7 +867,9 @@ export function ChatTienda({
             }}
           />
         )}
-        {escribir ? (
+        {soloVista ? (
+          <EsqueletoEscribir />
+        ) : escribir ? (
           <div className="flex flex-col gap-1.5">
             <input
               ref={inputArchivo}

@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
 import { anilloFoco } from "@/components/ui/field";
-import { chatsDelPedido, type OtroChatDelPedido } from "../chat-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
+import type { OtroChatDelPedido } from "../chat-actions";
 
 /**
  * El chat del pedido y, cuando el cliente escribió desde otro número nombrando este pedido, ese otro: se cambia entre los dos arriba (3 dic 2026, pedido de
@@ -27,7 +28,7 @@ export function ChatsDeLaOrden({
   const [elegido, setElegido] = useState<number | null>(null);
   useEffect(() => {
     let vivo = true;
-    chatsDelPedido(ordenId)
+    leerDelServidor("chatsDelPedido", ordenId)
       .then((r) => {
         if (!vivo) return;
         setOtros(r);

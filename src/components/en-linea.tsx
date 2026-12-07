@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AvatarPersona } from "@/components/ui/avatar-persona";
 import { anilloFoco } from "@/components/ui/field";
 import type { PersonaEnLinea } from "@/lib/en-linea";
-import { quienesEnLinea } from "@/lib/presencia-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 
 const CADA_MS = 60_000;
@@ -23,7 +23,7 @@ export function EnLinea() {
     let vigente = true;
     const traer = () => {
       if (document.visibilityState !== "visible") return;
-      quienesEnLinea()
+      leerDelServidor("enLinea")
         .then((r) => vigente && setPersonas(r))
         .catch(() => {});
     };
