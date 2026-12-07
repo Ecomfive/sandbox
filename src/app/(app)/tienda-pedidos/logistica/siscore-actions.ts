@@ -1,8 +1,8 @@
 "use server";
 
-import { soloSinLimite } from "@/lib/tienda/acceso";
+import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { revalidatePath } from "next/cache";
-import { requireModulo, requireModuloEscritura } from "@/lib/auth";
+import { requireAlgunModulo } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { tiendaDeClienteSiscore } from "@/lib/tienda/siscore";
 import { traerTodasConError } from "@/lib/supabase/paginar";
@@ -52,18 +52,22 @@ async function lecturasVivas(supabase: ReturnType<typeof createServiceClient>): 
   return vivas;
 }
 
+const MODULOS_SISCORE = ["tienda-logistica", "tienda-pedidos"];
+
 /** Lo que se está leyendo ahora en SISCORE, con su avance (lo pide la pantalla cada pocos segundos). */
 export async function lecturasSiscoreEnCurso(): Promise<LecturaEnCurso[]> {
   try {
-    await requireModulo("tienda-logistica");
+    await requireAlgunModulo(MODULOS_SISCORE, false);
   } catch {
     return [];
   }
-  // Leer SISCORE es del equipo de Ecomfive (17 nov 2026): quien tiene tiendas limitadas no ve las lecturas de otras tiendas.
-  if (await soloSinLimite()) {
-    return [];
+  const supabase = createServiceClient();
+  const vivas = (await lecturasVivas(supabase)) ?? [];
+  const visibles: LecturaEnCurso[] = [];
+  for (const v of vivas) {
+    if (v.tiendaId && !(await sinAccesoATiendas(supabase, [v.tiendaId]))) visibles.push(v);
   }
-  return (await lecturasVivas(createServiceClient())) ?? [];
+  return visibles;
 }
 
 /**
@@ -77,13 +81,11 @@ export async function empezarLecturaSiscore(
   clienteSesion: string | null,
   tiendaElegida: string | null,
 ): Promise<{ id: string; tienda: string | null; subida: { siscore: string }; saltar: Record<string, string> } | { error: string }> {
-  const limite = await soloSinLimite();
-  if (limite) return { error: limite };
   let u;
   try {
-    u = await requireModuloEscritura("tienda-logistica");
+    u = await requireAlgunModulo(MODULOS_SISCORE, true);
   } catch {
-    return { error: "Tu rol solo puede ver Logística." };
+    return { error: "Tu rol no tiene permiso para actualizar Servientrega." };
   }
   const supabase = createServiceClient();
   const tiendas = (await tiendasDeTodosLosPaises(supabase, u.paisesPermitidos)).map((x) => x.tienda);
@@ -92,6 +94,9 @@ export async function empezarLecturaSiscore(
   if (elegida && clienteSesion && deSesion?.id !== elegida.id)
     return { error: `La sesión abierta en SISCORE es de ${clienteSesion}. Para ${elegida.nombre}, cierra sesión en SISCORE y entra con la cuenta de ${elegida.nombre}.` };
   const tienda = deSesion ?? elegida;
+  if (!tienda) return { error: "Elige una tienda antes de actualizar Servientrega." };
+  const sinAcceso = await sinAccesoATiendas(supabase, [tienda.id]);
+  if (sinAcceso) return { error: sinAcceso };
   const vivas = await lecturasVivas(supabase);
   if (!vivas) return { error: FALTA_AVANCE };
   const misma = vivas.find((v) => v.tiendaId === (tienda?.id ?? null));
@@ -132,9 +137,8 @@ async function guiasCerradas(supabase: ReturnType<typeof createServiceClient>, t
 
 /** El avance de una lectura (guías con su rastreo leídas de cuántas): lo manda la pantalla que lee, para que cualquiera vea el porcentaje. */
 export async function avanceLecturaSiscore(id: string, hechos: number, total: number): Promise<{ ok: true }> {
-  if (await soloSinLimite()) return { ok: true };
   try {
-    await requireModuloEscritura("tienda-logistica");
+    await requireAlgunModulo(MODULOS_SISCORE, true);
   } catch {
     return { ok: true };
   }
@@ -152,13 +156,11 @@ export async function avanceLecturaSiscore(id: string, hechos: number, total: nu
 export async function procesarLecturaSiscore(
   id: string,
 ): Promise<ResumenLecturaSiscore | { error: string }> {
-  const limite = await soloSinLimite();
-  if (limite) return { error: limite };
   let u;
   try {
-    u = await requireModuloEscritura("tienda-logistica");
+    u = await requireAlgunModulo(MODULOS_SISCORE, true);
   } catch {
-    return { error: "Tu rol solo puede ver Logística." };
+    return { error: "Tu rol no tiene permiso para actualizar Servientrega." };
   }
   if (!UUID.test(String(id))) return { error: "Lectura no válida." };
   const r = await guardarLecturaSiscore(createServiceClient(), id, { id: u.id, nombre: (u.nombre || u.email || "Alguien").trim() }, u.paisesPermitidos);
@@ -170,9 +172,8 @@ export async function procesarLecturaSiscore(
 
 /** La lectura falló en la pestaña de SISCORE (sesión vencida, SISCORE no respondió…): queda anotada con el motivo. */
 export async function fallarLecturaSiscore(id: string, motivo: string): Promise<{ ok: true }> {
-  if (await soloSinLimite()) return { ok: true };
   try {
-    await requireModuloEscritura("tienda-logistica");
+    await requireAlgunModulo(MODULOS_SISCORE, true);
   } catch {
     return { ok: true };
   }
