@@ -1,14 +1,13 @@
 import { MEZCLA_DE_ANGULOS } from "@/lib/meta-ads/atributos-video";
 import Link from "next/link";
-import { Tooltip } from "@/components/ui/tooltip";
 import { conSigno, conSignoCompacto, CPA_TOPE_PREDETERMINADO, dolaresEnteros, GASTO_MINIMO_CONFIABLE, resultado } from "@/lib/meta-ads/metricas";
 import { NOMBRE_ETAPA, type Etapa } from "@/lib/meta-ads/nombre";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
 import { NOMBRE_VEREDICTO, veredictoDe, type Veredicto } from "./def-campanas";
 import { Anillo, BarraApilada, coloresDeAngulos, Leyenda, TarjetaMeta } from "./graficas";
 import { TemasDeTacticas } from "./cuales";
+import { COLOR_VEREDICTO, LeyendaDeVeredictos } from "./campanas-por-veredicto";
 
-const COLOR_VEREDICTO: Record<Veredicto, string> = { deja: "var(--success)", pierde: "var(--destructive)", poca_data: "var(--warning)", sin_gasto: "var(--grafica-5)" };
 const EXPLICA_VEREDICTO: Record<Veredicto, string> = {
   deja: `Gastó $${GASTO_MINIMO_CONFIABLE} o más y, con el CPA tope de su producto, las compras que trajo valen más de lo que se gastó.`,
   pierde: `Gastó $${GASTO_MINIMO_CONFIABLE} o más y, con el CPA tope de su producto, las compras que trajo valen menos de lo que se gastó.`,
@@ -70,21 +69,7 @@ export function ResumenCampanas({ campanas }: { campanas: CampanaVista[] }) {
             }
           />
           <div className="flex min-w-[10rem] flex-1 flex-col gap-2">
-            <ul role="list" className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-              {tipos.map((v) => (
-                <li key={v} className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2">
-                    <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ background: COLOR_VEREDICTO[v] }} />
-                    <Tooltip texto={EXPLICA_VEREDICTO[v]}>
-                      <span tabIndex={0} className="cursor-help rounded underline decoration-dotted decoration-muted-foreground underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">
-                        {NOMBRE_VEREDICTO[v]}
-                      </span>
-                    </Tooltip>
-                  </span>
-                  <span className="font-semibold tabular-nums">{veredictos[v]}</span>
-                </li>
-              ))}
-            </ul>
+            <LeyendaDeVeredictos campanas={campanas} explica={EXPLICA_VEREDICTO} enCampanas />
             <p className="m-0 text-xs text-muted-foreground tabular-nums">
               {dolaresEnteros(gasto)} gastados · {compras} compras
             </p>

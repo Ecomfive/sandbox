@@ -12,6 +12,7 @@ import type { CuentaVista } from "@/lib/meta-ads/datos";
 import { faltanEtiquetas } from "@/lib/meta-ads/sugerencias";
 import type { AnuncioVista, CampanaVista } from "@/lib/meta-ads/vistas";
 import type { NombreFilas } from "@/lib/tabla/pie";
+import { EVENTO_ABRIR_CAMPANA } from "./campanas-por-veredicto";
 import { DEF_CAMPANAS, NOMBRE_VEREDICTO, veredictoDe } from "./def-campanas";
 import { BarraApilada, coloresDeAngulos } from "./graficas";
 import { FichaCampana } from "./ficha-campana";
@@ -82,6 +83,19 @@ export function CampanasLista({ campanas: todas, anuncios, cuentas, productos, e
   const [soloFaltan, setSoloFaltan] = useState(soloFaltanInicial);
   const campanas = soloFaltan ? todas.filter((c) => c.activa && faltanEtiquetas(c).length > 0) : todas;
   const [abierta, setAbierta] = useState<string | null>(() => (abrirInicial && todas.some((c) => c.id === abrirInicial) ? abrirInicial : null));
+  const [orden, setOrden] = useState<string[]>([]);
+  // Tocar una campaña en el panel de «Cómo van» abre su ficha encima, aunque la lista esté recortada a las que faltan por etiquetar.
+  useEffect(() => {
+    const abrirDesdeResumen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id !== "string") return;
+      setSoloFaltan(false);
+      setOrden([]);
+      setAbierta(id);
+    };
+    window.addEventListener(EVENTO_ABRIR_CAMPANA, abrirDesdeResumen);
+    return () => window.removeEventListener(EVENTO_ABRIR_CAMPANA, abrirDesdeResumen);
+  }, []);
   useEffect(() => {
     const url = new URL(window.location.href);
     if (abierta) url.searchParams.set("abrir", abierta);
@@ -90,7 +104,6 @@ export function CampanasLista({ campanas: todas, anuncios, cuentas, productos, e
     else url.searchParams.delete("faltan");
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [abierta, soloFaltan]);
-  const [orden, setOrden] = useState<string[]>([]);
   const [columnas, guardarColumnas, restablecerColumnas] = useColumnasMeta("campanas", COLUMNAS_CAMPANAS);
   const colores = useMemo(() => coloresDeAngulos(todas), [todas]);
   const [ordenes, guardarOrdenes] = useOrdenMeta("campanas", CRITERIOS_CAMPANAS, ORDEN_CAMPANAS);
