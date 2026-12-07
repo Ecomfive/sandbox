@@ -118,12 +118,20 @@ test("un suplemento no baja de $29.99, cueste lo que cueste", () => {
   assert.equal(incumple.length, 1);
   assert.match(incumple[0], /menos de \$29\.99/);
   // Aunque con sus costos aguantaría menos, el precio más bajo de un suplemento sigue siendo $29.99.
-  assert.equal(precioMasBajo({ venta: 45, producto: 2, paraAnuncios: 36, suplemento: true }, 1, 1, 10), 29.99);
+  assert.equal(precioMasBajo({ venta: 33, producto: 2, paraAnuncios: 24, suplemento: true }, 1, 1, 10), 29.99);
 });
 
 test("el precio más bajo deja pagar un CPA igual al tope sin perder", () => {
   // Cuesta $14 sin anuncios; con 64 % de envío y 85 % de entrega, un CPA de $10 pide $18.39 por venta entregada.
-  const piso = precioMasBajo({ venta: 40, producto: 5, paraAnuncios: 26 }, 0.64, 0.85, 10);
+  const piso = precioMasBajo({ venta: 38, producto: 5, paraAnuncios: 24 }, 0.64, 0.85, 10);
   assert.equal(piso, 32.39);
   assert.ok(Math.abs((piso - 14) * 0.64 * 0.85 - 10) < 0.01);
+});
+
+test("el piso va por el rango de precio: $35 desde $40 y $29.99 desde $30", () => {
+  const barato = { producto: 2, paraAnuncios: 30 };
+  assert.equal(precioMasBajo({ venta: 44, ...barato }, 1, 1, 10), 35);
+  assert.equal(precioMasBajo({ venta: 44, ...barato, suplemento: true }, 1, 1, 10), 35);
+  assert.equal(precioMasBajo({ venta: 34, producto: 2, paraAnuncios: 24 }, 1, 1, 10), 29.99);
+  assert.equal(precioMasBajo({ venta: 28, producto: 2, paraAnuncios: 18 }, 1, 1, 10), 22.99);
 });

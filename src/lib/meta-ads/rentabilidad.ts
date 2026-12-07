@@ -257,6 +257,17 @@ export const textoDeIncumplidas = (incumple: readonly string[]) => `No cumple la
 export const REBAJA_QUE_CUENTA = 1;
 
 /**
+ * El piso según a cuánto se vende hoy (7 dic 2026, regla del equipo): lo que se vende a $40 o más no baja de $35, y lo que se vende como un suplemento ($30 a $39) no baja de $29.99, sea o no suplemento.
+ * `desde` deja medio dólar de holgura porque la venta es el promedio por pedido.
+ */
+export const PISOS_POR_PRECIO = [
+  { desde: 39.5, piso: 35 },
+  { desde: 29.5, piso: 29.99 },
+] as const;
+
+export const pisoPorPrecio = (venta: number, suplemento?: boolean) => Math.max(PISOS_POR_PRECIO.find((r) => venta >= r.desde)?.piso ?? 0, precioMinimoDe(suplemento));
+
+/**
  * El precio por pedido más bajo con el que el producto sigue cumpliendo las reglas y todavía paga un CPA de Meta igual a su tope sin perder (7 dic 2026). Supone las mismas unidades por pedido y los mismos
  * costos, envío y entrega de hoy.
  */
@@ -264,7 +275,7 @@ export function precioMasBajo(l: CifrasDeRegla, envio: number, entrega: number, 
   const R = REGLAS_DE_PRODUCTO;
   // Lo que cuesta cada venta entregada sin anuncios: producto, envíos y operativo.
   const costos = l.venta - l.paraAnuncios;
-  const piso = Math.max(precioMinimoDe(l.suplemento), costos + Math.max(R.utilidadMinima, l.producto), costos / (1 - R.margenMinimo), costos + tope / (envio * entrega));
+  const piso = Math.max(pisoPorPrecio(l.venta, l.suplemento), costos + Math.max(R.utilidadMinima, l.producto), costos / (1 - R.margenMinimo), costos + tope / (envio * entrega));
   return Math.ceil(piso * 100 - 1e-6) / 100;
 }
 
