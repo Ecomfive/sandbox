@@ -100,7 +100,7 @@ function Burbuja({
   return (
     <li
       ref={burbujaRef}
-      className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""} ${m.reaccion ? "mb-2" : ""}`}
+      className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""} ${m.reaccion ? "mb-3.5" : ""}`}
     >
       {quien && (
         <span
@@ -269,7 +269,7 @@ function Burbuja({
           type="button"
           onClick={() => puedeReaccionar && setMenuReaccion((v) => !v)}
           aria-label={`Reacción ${m.reaccion}`}
-          className={`absolute -bottom-2.5 inline-flex items-center rounded-full border border-border bg-card px-1.5 py-0.5 text-xs leading-none shadow-sm ${m.de === "cliente" ? "left-2" : "right-2"} ${puedeReaccionar ? "cursor-pointer hover:bg-muted" : ""}`}
+          className={`absolute -bottom-3 z-10 inline-flex items-center rounded-full border border-border bg-card px-2 py-0.5 text-sm leading-none shadow ${m.de === "cliente" ? "left-2" : "right-2"} ${puedeReaccionar ? "cursor-pointer hover:bg-muted" : ""}`}
         >
           {m.reaccion}
         </button>
@@ -543,7 +543,19 @@ export function ChatTienda({
       setAhora(Date.now());
       if (r && turno >= aplicado.current) {
         aplicado.current = turno;
-        setChat(r);
+        setChat((prev) => {
+          if (!prev) return r;
+          const prevReacciones = new Map(
+            prev.mensajes.filter((x) => x.reaccion).map((x) => [x.id, x.reaccion!]),
+          );
+          return {
+            ...r,
+            mensajes: r.mensajes.map((m) => ({
+              ...m,
+              reaccion: m.reaccion ?? prevReacciones.get(m.id) ?? null,
+            })),
+          };
+        });
       }
     },
     [clave],
