@@ -31,6 +31,7 @@ import {
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
+import { GRUPOS_EMOJIS } from "@/lib/whatsapp/emojis";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
 import {
@@ -56,6 +57,32 @@ function Burbuja({
   alReaccionar: (m: MensajeChat, emoji: string) => void;
 }) {
   const [menuReaccion, setMenuReaccion] = useState(false);
+  const [masEmojis, setMasEmojis] = useState(false);
+  const [grupoEmoji, setGrupoEmoji] = useState(GRUPOS_EMOJIS[0].id);
+  const burbujaRef = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    if (!menuReaccion) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuReaccion(false);
+        setMasEmojis(false);
+      }
+    };
+    const alPulsar = (e: PointerEvent) => {
+      if (burbujaRef.current && !burbujaRef.current.contains(e.target as Node)) {
+        setMenuReaccion(false);
+        setMasEmojis(false);
+      }
+    };
+    document.addEventListener("keydown", alTeclear);
+    document.addEventListener("pointerdown", alPulsar);
+    return () => {
+      document.removeEventListener("keydown", alTeclear);
+      document.removeEventListener("pointerdown", alPulsar);
+    };
+  }, [menuReaccion]);
+
   const lado =
     m.de === "cliente"
       ? "self-start bg-card"
@@ -71,6 +98,7 @@ function Burbuja({
   const media = m.mediaUrl && m.mediaTipo?.startsWith("image");
   return (
     <li
+      ref={burbujaRef}
       className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""} ${m.reaccion ? "mb-2" : ""}`}
     >
       {quien && (
@@ -150,36 +178,87 @@ function Burbuja({
 
       {menuReaccion && puedeReaccionar && (
         <div
-          role="toolbar"
-          aria-label="Elegir reacción"
-          className={`absolute top-full z-20 mt-1 flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-1 shadow-md ${m.de === "cliente" ? "left-0" : "right-0"}`}
+          className={`absolute top-full z-20 mt-1 flex flex-col gap-1 ${m.de === "cliente" ? "left-0 items-start" : "right-0 items-end"}`}
         >
-          {REACCIONES_RAPIDAS.map((e) => (
+          <div
+            role="toolbar"
+            aria-label="Elegir reacción"
+            className="flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-1 shadow-md"
+          >
+            {REACCIONES_RAPIDAS.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => {
+                  setMenuReaccion(false);
+                  setMasEmojis(false);
+                  alReaccionar(m, m.reaccion === e ? "" : e);
+                }}
+                aria-label={`Reaccionar con ${e}`}
+                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-muted ${m.reaccion === e ? "bg-primario-suave" : ""} ${anilloFoco}`}
+              >
+                {e}
+              </button>
+            ))}
             <button
-              key={e}
               type="button"
-              onClick={() => {
-                setMenuReaccion(false);
-                alReaccionar(m, m.reaccion === e ? "" : e);
-              }}
-              aria-label={`Reaccionar con ${e}`}
-              className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-muted ${m.reaccion === e ? "bg-primario-suave" : ""} ${anilloFoco}`}
+              onClick={() => setMasEmojis((v) => !v)}
+              aria-label="Más emojis"
+              aria-expanded={masEmojis}
+              title="Más emojis"
+              className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-base font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground ${masEmojis ? "bg-muted text-foreground" : ""} ${anilloFoco}`}
             >
-              {e}
+              +
             </button>
-          ))}
-          {m.reaccion && (
-            <button
-              type="button"
-              onClick={() => {
-                setMenuReaccion(false);
-                alReaccionar(m, "");
-              }}
-              aria-label="Quitar reacción"
-              className={`ml-0.5 cursor-pointer rounded-full px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted ${anilloFoco}`}
-            >
-              Quitar
-            </button>
+            {m.reaccion && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuReaccion(false);
+                  setMasEmojis(false);
+                  alReaccionar(m, "");
+                }}
+                aria-label="Quitar reacción"
+                className={`ml-0.5 cursor-pointer rounded-full px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted ${anilloFoco}`}
+              >
+                Quitar
+              </button>
+            )}
+          </div>
+          {masEmojis && (
+            <div className="w-64 rounded-xl border border-border bg-card p-2 shadow-lg">
+              <div className="mb-1.5 flex gap-1 overflow-x-auto pb-1">
+                {GRUPOS_EMOJIS.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setGrupoEmoji(g.id)}
+                    aria-label={g.nombre}
+                    title={g.nombre}
+                    className={`cursor-pointer rounded-md px-1.5 py-0.5 text-sm ${grupoEmoji === g.id ? "bg-primario-suave" : "hover:bg-muted"} ${anilloFoco}`}
+                  >
+                    {g.icono}
+                  </button>
+                ))}
+              </div>
+              <div className="grid max-h-36 grid-cols-7 gap-0.5 overflow-y-auto">
+                {(GRUPOS_EMOJIS.find((g) => g.id === grupoEmoji) ?? GRUPOS_EMOJIS[0]).emojis.map((e) => (
+                  <button
+                    key={e}
+                    type="button"
+                    onClick={() => {
+                      setMenuReaccion(false);
+                      setMasEmojis(false);
+                      alReaccionar(m, m.reaccion === e ? "" : e);
+                    }}
+                    aria-label={`Reaccionar con ${e}`}
+                    className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-base hover:bg-muted ${m.reaccion === e ? "bg-primario-suave" : ""} ${anilloFoco}`}
+                  >
+                    {e}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}
