@@ -9,7 +9,8 @@ import { horaDeMeta } from "@/lib/meta-ads/hora";
 import { guiaDeTope, topeDeProducto, type TopeProducto } from "@/lib/meta-ads/limite";
 import { dolares } from "@/lib/meta-ads/metricas";
 import { ordenarPor, type CriterioOrden, type Orden } from "@/lib/meta-ads/orden";
-import { margenBruto, reglasIncumplidas, MARGEN_FINO, MIN_PEDIDOS_RENTABILIDAD, NOMBRE_FUENTE, NOMBRE_ESTADO_RENTABLE, type EstadoRentable } from "@/lib/meta-ads/rentabilidad";
+import { margenBruto, precioMasBajo, precioMinimoDe, reglasIncumplidas, MARGEN_FINO, MIN_PEDIDOS_RENTABILIDAD, NOMBRE_FUENTE, NOMBRE_ESTADO_RENTABLE, REBAJA_QUE_CUENTA, type EstadoRentable } from "@/lib/meta-ads/rentabilidad";
+import { esSuplementoDeCampana } from "@/lib/meta-ads/suplementos";
 import type { ProductoVista } from "@/lib/meta-ads/vistas";
 import { guardarCostosMeta } from "./actions";
 import { ColumnaOrdenable } from "./columna-ordenable";
@@ -81,6 +82,26 @@ function SinReglas({ f }: { f: FilaCosto }) {
       No cumple reglas<span className="sr-only">: {falta.join("; ")}</span>
     </span>
   );
+}
+
+/** Hasta dónde puede bajar el precio por pedido sin dejar de cumplir las reglas ni perder con un CPA igual al tope. */
+function PrecioMasBajo({ f, tope }: { f: FilaCosto; tope: number | null }) {
+  const r = f.rentabilidad;
+  if (!r || f.envio === null || f.entrega === null || tope === null) return <span className="text-muted-foreground">—</span>;
+  const piso = precioMasBajo(r, f.envio, f.entrega, tope);
+  const baja = piso <= r.venta - REBAJA_QUE_CUENTA;
+  return (
+    <span className="tabular-nums">
+      <span className={`block font-semibold ${baja ? "" : "text-muted-foreground"}`}>{baja ? dolares(piso) : "No bajar"}</span>
+      {!baja && piso > r.venta && <span className="block text-xs text-muted-foreground">necesita {dolares(piso)}</span>}
+    </span>
+  );
+}
+
+/** Marca los suplementos: su precio no baja de $29.99. */
+function Suplemento({ clave }: { clave: string }) {
+  if (!esSuplementoDeCampana(clave)) return null;
+  return <span className="block text-xs font-normal text-muted-foreground">Suplemento · mínimo {dolares(precioMinimoDe(true))}</span>;
 }
 
 function Cuidado({ estado }: { estado: EstadoRentable | null }) {
@@ -237,7 +258,10 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                 {visibles.map((f) => (
                   <li key={f.clave} className="flex flex-col gap-1.5 px-4 py-3 text-xs tabular-nums">
                     <p className="m-0 flex items-baseline justify-between gap-3">
-                      <span className="min-w-0 break-words text-sm font-medium">{f.nombre}</span>
+                      <span className="min-w-0 break-words text-sm font-medium">
+                        {f.nombre}
+                        <Suplemento clave={f.clave} />
+                      </span>
                       <span className="shrink-0 text-sm font-semibold">{plata(f.costo?.total)}</span>
                     </p>
                     {f.costo && <BarraApilada partes={desglose(f)} alto={5} etiqueta={etiquetaDe(f)} />}
@@ -252,6 +276,12 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                     {f.rentabilidad && (
                       <p className={`m-0 ${f.rentabilidad.pierde ? "font-medium text-destructive" : "text-muted-foreground"}`}>
                         Venta {dolares(f.rentabilidad.venta)} · producto {dolares(f.rentabilidad.producto)} · utilidad bruta {conSigno(f.rentabilidad.paraAnuncios)} ({pct(margenBruto(f.rentabilidad))}) · deja {conSigno(f.rentabilidad.ganancia)} por venta · no pierde hasta un CPA de {dolares(f.rentabilidad.cpaParaNoPerder)}
+                      </p>
+                    )}
+                    {f.rentabilidad && (
+                      <p className="m-0 flex flex-wrap items-baseline gap-1.5">
+                        <span className="text-muted-foreground">Precio más bajo</span>
+                        <PrecioMasBajo f={f} tope={topeDe(f.clave)?.tope ?? null} />
                       </p>
                     )}
                     <p className="m-0 flex flex-wrap items-baseline gap-1.5">
@@ -278,6 +308,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                       <th scope="col" className="px-3 py-2 text-right font-medium">Operativo</th>
                       {columna("total", "Costo por venta entregada", "px-3 py-2 text-right")}
                       <th scope="col" className="px-3 py-2 text-right font-medium">Venta</th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">Precio más bajo</th>
                       <th scope="col" className="px-3 py-2 text-right font-medium">Producto</th>
                       <th scope="col" className="px-3 py-2 text-right font-medium">Utilidad bruta</th>
                       {columna("ganancia", "Ganancia por venta entregada", "px-3 py-2 text-right")}
@@ -293,6 +324,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                           <span className="block truncate" title={f.nombre}>
                             {f.nombre}
                           </span>
+                          <Suplemento clave={f.clave} />
                         </th>
                         <td className="px-3 py-2.5 text-right">{dolares(f.gasto)}</td>
                         <td className="px-3 py-2.5 text-right">{f.cpa === null ? "Sin compras" : dolares(f.cpa)}</td>
@@ -317,6 +349,9 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                         </td>
                         <td className="px-3 py-2.5 text-right" title={origenDe(f)}>
                           {plata(f.economia && f.economia.pedidos >= MIN_PEDIDOS_RENTABILIDAD ? f.economia.venta : null)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <PrecioMasBajo f={f} tope={topeDe(f.clave)?.tope ?? null} />
                         </td>
                         <td className="px-3 py-2.5 text-right" title={origenDe(f)}>
                           {f.economia?.costoProducto != null ? (

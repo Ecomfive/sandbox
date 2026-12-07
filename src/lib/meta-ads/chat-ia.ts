@@ -7,7 +7,7 @@ import { cualesParaIA } from "./angulo-detalle";
 import { CLAVES_FILTRO, DIMENSIONES, METRICAS } from "./analisis-pedido";
 import { NOMBRE_CATEGORIA, type AnalisisHistorico, type FilaVentas } from "./historico";
 import { COSTOS_DE_LA_HOJA, sumarPedidos, tasasDe } from "./costos-operacion";
-import { dejaCon, estadoRentable, limitesDeProductos, margenBruto, reglasIncumplidas } from "./rentabilidad";
+import { dejaCon, estadoRentable, limitesDeProductos, margenBruto, precioMasBajo, reglasIncumplidas } from "./rentabilidad";
 import { cortarEnPunto, recortarTexto, REGLA_ALCANCE_DE_CAMPANAS, REGLA_APRENDIZAJE, REGLA_PRODUCTOS, REGLA_RELEVANCIA, REGLA_TACTICAS } from "./interpretar-ia";
 import { DIAS_RECIENTES } from "./ventana";
 
@@ -65,7 +65,7 @@ function rentabilidadParaChat(a: AnalisisHistorico) {
   return [...limites].slice(0, 60).map(([clave, l]) => {
     const f = porClave.get(clave);
     const cpaHoy = f?.cpa ?? null;
-    return { producto: f?.nombre ?? clave, venta_usd: l.venta, producto_usd: l.producto, unidades_por_pedido: l.unidades, costo_de: l.fuente, utilidad_bruta: l.paraAnuncios, margen_bruto: r(margenBruto(l)), no_cumple: reglasIncumplidas(l), cpa: r(cpaHoy), deja_por_venta_entregada: cpaHoy === null ? null : dejaCon(l, cpaHoy), cpa_para_no_perder: l.cpaParaNoPerder, cpa_tope: f?.tope ?? null, cuidado: cpaHoy === null ? null : estadoRentable(cpaHoy, f?.tope ?? 10, l) };
+    return { producto: f?.nombre ?? clave, venta_usd: l.venta, producto_usd: l.producto, unidades_por_pedido: l.unidades, costo_de: l.fuente, utilidad_bruta: l.paraAnuncios, margen_bruto: r(margenBruto(l)), no_cumple: reglasIncumplidas(l), suplemento: !!l.suplemento, precio_mas_bajo: precioMasBajo(l, l.envio, l.entrega, f?.tope ?? 10), cpa: r(cpaHoy), deja_por_venta_entregada: cpaHoy === null ? null : dejaCon(l, cpaHoy), cpa_para_no_perder: l.cpaParaNoPerder, cpa_tope: f?.tope ?? null, cuidado: cpaHoy === null ? null : estadoRentable(cpaHoy, f?.tope ?? 10, l) };
   });
 }
 
@@ -86,7 +86,7 @@ export function contextoDeChat(a: AnalisisHistorico, tiendas: readonly string[],
       porcentaje_que_funciono: r(a.resumen.tasaFuncionaron),
       tiendas_de_las_cuentas: tiendas,
     },
-    como_se_calcula: "«funcionó» = al menos $100 gastados, alguna compra y CPA dentro del CPA tope del producto. Tasa de entrega = entregados ÷ (entregados + devueltos) de los pedidos de 180 días. El «cpa_tope» de cada producto es el general ($10) o uno escrito a mano; el general baja cuando el producto envía o entrega peor que la tienda. cpa_por_compra_entregada = gasto ÷ (compras × tasa de envío × tasa de entrega). rentabilidad_por_producto: venta = lo cobrado por pedido entregado; producto = costo de Compras (o de la Matriz) × unidades (un 2x1 cuenta 2), sin flete ni IVA; deja_por_venta_entregada = lo que queda con su CPA; cpa_para_no_perder = el CPA de Meta más alto con el que no se pierde; cuidado = pierde, margen_fino (ya va en el 85 % del límite), sobre_tope_rentable o bien. utilidad_bruta = venta − producto − envíos − operativo (sin anuncios); no_cumple = las reglas de producto que falla. Úsala para decir si algo es rentable y dónde hay que tener más cuidado.",
+    como_se_calcula: "«funcionó» = al menos $100 gastados, alguna compra y CPA dentro del CPA tope del producto. Tasa de entrega = entregados ÷ (entregados + devueltos) de los pedidos de 180 días. El «cpa_tope» de cada producto es el general ($10) o uno escrito a mano; el general baja cuando el producto envía o entrega peor que la tienda. cpa_por_compra_entregada = gasto ÷ (compras × tasa de envío × tasa de entrega). rentabilidad_por_producto: venta = lo cobrado por pedido entregado; producto = costo de Compras (o de la Matriz) × unidades (un 2x1 cuenta 2), sin flete ni IVA; deja_por_venta_entregada = lo que queda con su CPA; cpa_para_no_perder = el CPA de Meta más alto con el que no se pierde; cuidado = pierde, margen_fino (ya va en el 85 % del límite), sobre_tope_rentable o bien. utilidad_bruta = venta − producto − envíos − operativo (sin anuncios); no_cumple = las reglas de producto que falla. precio_mas_bajo = el precio por pedido más bajo con el que sigue cumpliendo las reglas y no pierde con un CPA igual a su tope; si es mayor o casi igual que venta_usd, el precio no se puede bajar. Úsala para decir si algo es rentable y dónde hay que tener más cuidado.",
     ...(investigaciones.length ? { investigaciones_de_entrega: investigaciones } : {}),
     ...(senales.length ? { senales_de_creativos: senales } : {}),
     ...(rasgos.length ? { rasgos_de_ganadores: rasgos } : {}),

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, type ComponentProps } from "react";
 import { BotonAccesos } from "@/components/accesos/boton-accesos";
 import { BotonTareaModulo } from "@/components/tareas/boton-tarea-modulo";
 import { FavoritoToggle } from "@/components/favorito-toggle";
@@ -14,7 +14,7 @@ import { MODULOS_CON_GUIA } from "@/lib/ayuda/guias-indice";
 import { construirMigas } from "@/lib/migas";
 import { moduloDeHref, type NavSection } from "@/lib/nav-data";
 import { textoContador, textoPendientes } from "@/lib/contadores-menu";
-import { gruposDePestanas, pestanaActiva, pestanasDe, type Pestana } from "@/lib/pestanas";
+import { gruposDePestanas, hrefDePestana, parametrosQueSiguen, pestanaActiva, pestanasDe, type Pestana } from "@/lib/pestanas";
 import { ChevronRightIcon, FlechaIzquierdaIcon } from "@/lib/nav-icons";
 
 /** La API de navegación solo cuenta entradas del mismo sitio; sin ella se cae al largo del historial. */
@@ -22,6 +22,23 @@ function hayPaginaAnteriorDeLaApp(): boolean {
   const navegacion = (window as unknown as { navigation?: { canGoBack?: boolean } }).navigation;
   if (navegacion && typeof navegacion.canGoBack === "boolean") return navegacion.canGoBack;
   return window.history.length > 1;
+}
+
+type EnlaceProps = Omit<ComponentProps<typeof Link>, "href"> & { href: string; modulo: string | null };
+
+function EnlaceConParametros({ href, modulo, ...resto }: EnlaceProps) {
+  const actual = useSearchParams();
+  return <Link href={hrefDePestana(href, modulo, new URLSearchParams(actual.toString()))} {...resto} />;
+}
+
+/** El enlace de una pestaña; donde algo de la dirección sigue entre pestañas (la cuenta publicitaria en Anuncios Meta), lo lleva consigo. */
+function EnlacePestana({ href, modulo, ...resto }: EnlaceProps) {
+  if (parametrosQueSiguen(modulo).length === 0) return <Link href={href} {...resto} />;
+  return (
+    <Suspense fallback={<Link href={href} {...resto} />}>
+      <EnlaceConParametros href={href} modulo={modulo} {...resto} />
+    </Suspense>
+  );
 }
 
 /**
@@ -166,8 +183,9 @@ export function BarraMigas({
                   const activa = pestana.href === activaHref;
                   return (
                     <li key={pestana.href} className="shrink-0">
-                      <Link
+                      <EnlacePestana
                         href={pestana.href}
+                        modulo={moduloHref}
                         aria-current={activa ? (grupo ? "true" : "page") : undefined}
                         className={`relative inline-flex items-center whitespace-nowrap transition-colors ${chica ? "min-h-8 px-2.5 text-[13px]" : "min-h-9 px-3 text-sm"} ${anilloFoco} ${
                           activa
@@ -187,7 +205,7 @@ export function BarraMigas({
                             <span className="sr-only">, {textoPendientes(contadores[pestana.href])}</span>
                           </>
                         )}
-                      </Link>
+                      </EnlacePestana>
                     </li>
                   );
                 })}

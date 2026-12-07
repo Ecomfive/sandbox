@@ -9,6 +9,7 @@
 // Lógica pura, con prueba.
 
 import type { CostoDeVenta, CostosOperacion } from "./costos-operacion";
+import { esSuplementoDeCampana } from "./suplementos";
 import { DIAS_RECIENTES } from "./ventana";
 
 export type FuenteCosto = "compras_pais" | "compras_todos" | "matriz";
@@ -114,6 +115,8 @@ export interface Rentabilidad {
   ganancia: number | null;
   /** El CPA de ahora pasa del límite para no perder. */
   pierde: boolean;
+  /** Un suplemento no se vende por debajo de $29.99. */
+  suplemento?: boolean;
 }
 
 /** Cuánto deja cada venta entregada y hasta qué CPA de Meta no se pierde. Null si faltan la venta, el costo, el % de envío o el de entrega, o si hay muy pocos pedidos. */
@@ -131,6 +134,7 @@ export function rentabilidadDe(e: EconomiaProducto | null | undefined, envio: nu
     cpaParaNoPerder: redondear(cpaParaNoPerder),
     ganancia: ganancia === null ? null : redondear(ganancia),
     pierde: ganancia !== null && ganancia < 0,
+    suplemento: esSuplementoDeCampana(e.clave),
   };
 }
 
@@ -150,6 +154,8 @@ export interface LimiteProducto {
   fuente: FuenteCosto | null;
   /** Unidades por pedido (un 2x1 cuenta 2). */
   unidades: number | null;
+  /** Un suplemento no se vende por debajo de $29.99. */
+  suplemento?: boolean;
 }
 
 /** Desde esta parte del límite para no perder, el margen es fino. */
@@ -166,7 +172,7 @@ export function limitesDeProductos(
     const t = tasasDe(e.clave);
     const r = rentabilidadDe(e, t.envio, t.entrega, c, null);
     if (!r || t.envio === null || t.entrega === null) continue;
-    salida.set(e.clave, { venta: r.venta, producto: r.producto, paraAnuncios: r.paraAnuncios, envio: t.envio, entrega: t.entrega, cpaParaNoPerder: r.cpaParaNoPerder, fuente: e.fuente, unidades: e.unidades });
+    salida.set(e.clave, { venta: r.venta, producto: r.producto, paraAnuncios: r.paraAnuncios, envio: t.envio, entrega: t.entrega, cpaParaNoPerder: r.cpaParaNoPerder, fuente: e.fuente, unidades: e.unidades, suplemento: r.suplemento });
   }
   return salida;
 }
@@ -221,11 +227,14 @@ function avisoDeCpa(cpaMeta: number, tope: number, l: LimiteProducto, periodo: s
 // ───────────────────────── Las reglas de los productos que se venden (3 dic 2026) ─────────────────────────
 // Utilidad bruta por venta entregada = venta − producto − envíos (con las devoluciones) − costo operativo (`paraAnuncios`): los anuncios no se restan (decidido por Jhokser).
 
-export const REGLAS_DE_PRODUCTO = { margenMinimo: 0.15, utilidadMinima: 4, precioMinimo: 22.99 } as const;
+export const REGLAS_DE_PRODUCTO = { margenMinimo: 0.15, utilidadMinima: 4, precioMinimo: 22.99, precioMinimoSuplemento: 29.99 } as const;
 
 const conSigno = (n: number) => `${n < 0 ? "−" : ""}${usd(n)}`;
 
-type CifrasDeRegla = Pick<LimiteProducto, "venta" | "producto" | "paraAnuncios">;
+type CifrasDeRegla = Pick<LimiteProducto, "venta" | "producto" | "paraAnuncios" | "suplemento">;
+
+/** El precio por debajo del cual no se vende: $29.99 un suplemento (cueste lo que cueste), $22.99 lo demás. */
+export const precioMinimoDe = (suplemento: boolean | undefined) => (suplemento ? REGLAS_DE_PRODUCTO.precioMinimoSuplemento : REGLAS_DE_PRODUCTO.precioMinimo);
 
 export const margenBruto = (l: CifrasDeRegla) => (l.venta > 0 ? l.paraAnuncios / l.venta : 0);
 
@@ -234,7 +243,8 @@ export function reglasIncumplidas(l: CifrasDeRegla): string[] {
   const R = REGLAS_DE_PRODUCTO;
   const centavo = 0.005;
   const salida: string[] = [];
-  if (l.venta < R.precioMinimo - centavo) salida.push(`se vende a ${usd(l.venta)}, menos de ${usd(R.precioMinimo)}`);
+  const minimo = precioMinimoDe(l.suplemento);
+  if (l.venta < minimo - centavo) salida.push(`se vende a ${usd(l.venta)}, menos de ${usd(minimo)}${l.suplemento ? " (mínimo de un suplemento)" : ""}`);
   if (l.paraAnuncios < R.utilidadMinima - centavo) salida.push(`deja ${conSigno(l.paraAnuncios)} de utilidad bruta, menos de $${R.utilidadMinima}`);
   if (margenBruto(l) < R.margenMinimo - 1e-9) salida.push(`su margen bruto es ${pct(margenBruto(l))}, menos de ${pct(R.margenMinimo)}`);
   if (l.paraAnuncios < l.producto - centavo) salida.push(`su utilidad bruta (${conSigno(l.paraAnuncios)}) no iguala lo que cuesta (${usd(l.producto)})`);
@@ -242,6 +252,21 @@ export function reglasIncumplidas(l: CifrasDeRegla): string[] {
 }
 
 export const textoDeIncumplidas = (incumple: readonly string[]) => `No cumple las reglas de producto: ${incumple.join("; ")}.`;
+
+/** Con menos de esta diferencia entre la venta de hoy y el precio más bajo posible, no hay nada que bajar. */
+export const REBAJA_QUE_CUENTA = 1;
+
+/**
+ * El precio por pedido más bajo con el que el producto sigue cumpliendo las reglas y todavía paga un CPA de Meta igual a su tope sin perder (7 dic 2026). Supone las mismas unidades por pedido y los mismos
+ * costos, envío y entrega de hoy.
+ */
+export function precioMasBajo(l: CifrasDeRegla, envio: number, entrega: number, tope: number): number {
+  const R = REGLAS_DE_PRODUCTO;
+  // Lo que cuesta cada venta entregada sin anuncios: producto, envíos y operativo.
+  const costos = l.venta - l.paraAnuncios;
+  const piso = Math.max(precioMinimoDe(l.suplemento), costos + Math.max(R.utilidadMinima, l.producto), costos / (1 - R.margenMinimo), costos + tope / (envio * entrega));
+  return Math.ceil(piso * 100 - 1e-6) / 100;
+}
 
 /** Lo que dejó una campaña en el periodo con su producto. Las ventas entregadas son estimadas: compras de Meta × % de envío × % de entrega. */
 export interface CuentaDeCampana {
