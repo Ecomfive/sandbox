@@ -12,7 +12,7 @@ import { calcularRitmoConfirmacion } from "@/lib/tienda/confirmacion-equipo";
 import { contarOrigen } from "@/lib/tienda/origen-pedido";
 import { periodoElegido, type PedidoFila } from "@/lib/tienda/datos";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
-import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
+import { fuenteFinanzas, pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { ConfirmacionTienda } from "./confirmacion-tienda";
 
@@ -46,7 +46,16 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
   after(() => revisarSiHaceFalta(createServiceClient(), miradas));
   // De los 60 días, solo los de Shopify sin confirmar o confirmados (18 nov 2026, velocidad: eran ~140 de 9.146); el periodo elegido va completo pero
   // liviano: de él solo se cuentan confirmados y cancelados (sus listas se piden al pulsar la tarjeta, `pedidosDeEtapa`).
-  const { pedidos, fuente, periodo } = await pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion, { minDias: DIAS_COLA, abiertos: ["nuevo", "confirmado"], periodoLiviano: true });
+  const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion, { minDias: DIAS_COLA, abiertos: ["nuevo", "confirmado"], periodoLiviano: true });
+  const ahora = ahoraMismo();
+  const hoy = diaPanama(new Date(ahora).toISOString());
+  // «El equipo» se lee a la vez que los pedidos y no después (7 dic 2026, velocidad); de ellos solo necesita saber cuáles están programados.
+  const programadosIds = leyendoPedidos.then((r) => new Set(r.pedidos.filter((p) => (p.estado === "nuevo" || p.estado === "confirmado") && p.programado).map((p) => p.id)));
+  programadosIds.catch(() => undefined);
+  const leyendoEquipo = fuenteFinanzas(supabase, miradas, pais.codigo).then((f) =>
+    cargarEquipoConfirmacion({ supabase, miradas, unidadDe: f.unidadDe, desde: hoy, hasta: hoy, ahora, programadosIds }),
+  );
+  const [{ pedidos, fuente, periodo }, equipoHoy] = await Promise.all([leyendoPedidos, leyendoEquipo]);
   const delPeriodo = pedidos.filter((p) => diaPanama(p.creado) >= periodo.desde && diaPanama(p.creado) <= periodo.hasta);
   // La tasa del periodo y, si se miran varias tiendas, la de cada una (como Mi Reto Digital la da por país).
   const grupos = new Map<string, PedidoFila[]>();
@@ -66,17 +75,6 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
   const programados = pedidos
     .filter((p) => (p.estado === "nuevo" || p.estado === "confirmado") && p.programado)
     .sort((a, b) => a.programado!.fecha.localeCompare(b.programado!.fecha));
-  const ahora = ahoraMismo();
-  const hoy = diaPanama(new Date(ahora).toISOString());
-  const equipoHoy = await cargarEquipoConfirmacion({
-    supabase,
-    miradas,
-    unidadDe: fuente.unidadDe,
-    desde: hoy,
-    hasta: hoy,
-    ahora,
-    programadosIds: new Set(programados.map((p) => p.id)),
-  });
   const ritmo = calcularRitmoConfirmacion({
     pendientes: sinConfirmar.length,
     confirmadosHoy: equipoHoy.reduce((s, f) => s + f.confirmados, 0),

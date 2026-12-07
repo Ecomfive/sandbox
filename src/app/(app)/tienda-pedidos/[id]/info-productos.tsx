@@ -1,5 +1,6 @@
 "use client";
 
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -9,7 +10,6 @@ import type { PreguntaAbierta } from "@/lib/tienda/ficha-producto-datos";
 import {
   confirmarFichaProducto,
   descartarPreguntaProducto,
-  fichasDelPedido,
   guardarRespuestaProducto,
   investigarPreguntaProducto,
   preguntarSobreProducto,
@@ -33,7 +33,7 @@ export function InfoProductos({ ordenId, puedeEscribir }: { ordenId: string; pue
   const iniciado = useRef(false);
 
   const refrescar = async () => {
-    const r = await fichasDelPedido(ordenId);
+    const r = await leerDelServidor("fichasDelPedido", ordenId).catch(() => ({ error: "No se pudieron leer los productos." }));
     if ("error" in r) {
       setError(r.error);
       return null;

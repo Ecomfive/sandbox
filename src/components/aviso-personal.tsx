@@ -5,10 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { usePendientesVivos } from "@/components/pendientes-vivos";
 import { sonar } from "@/components/tienda/aviso-pedidos-nuevos";
 import { anilloFoco } from "@/components/ui/field";
-import { avisosParaPantalla } from "@/lib/avisos-pantalla-actions";
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 import { RUTA_LISTA_PUERTO } from "@/lib/compras/llegadas-avisos";
 import { juntarAvisosDePuerto, MAX_TARJETAS, rutaInterna, sinMostrar, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { marcarAvisoLeido } from "@/lib/menciones-actions";
 import { CerrarIcon, NotificacionesIcon } from "@/lib/nav-icons";
 
@@ -39,7 +39,7 @@ export function AvisoPersonal() {
     async function revisar() {
       if (document.visibilityState !== "visible") return;
       try {
-        const r = await avisosParaPantalla(desde.current);
+        const r = await leerDelServidor("avisos", desde.current);
         if (!vivo) return;
         desde.current = r.hasta;
         const nuevos = sinMostrar(r.avisos, vistos.current);

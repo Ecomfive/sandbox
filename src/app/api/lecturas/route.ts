@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { chatsDelPedido, leerChatTienda, pendientesWhatsapp } from "@/app/(app)/tienda-pedidos/chat-actions";
+import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
+import { obtenerPedidoTienda } from "@/app/(app)/tienda-pedidos/ficha-actions";
+import { fichasDelPedido } from "@/app/(app)/tienda-pedidos/producto-actions";
+import { getUsuarioActual } from "@/lib/auth";
+import { avisosParaPantalla } from "@/lib/avisos-pantalla-actions";
+import { empacar } from "@/lib/lecturas/paquete";
+import { pendientesPersonales } from "@/lib/pendientes-vivos-actions";
+import { quienesEnLinea } from "@/lib/presencia-actions";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/**
+ * Las lecturas que la pantalla pide sola o al abrir algo (7 dic 2026, pedido de Jhokser: «el chat tarda en cargar»). Como acciones del servidor iban
+ * en fila, una detrás de otra: al abrir un pedido el chat esperaba al conteo de WhatsApp y a los avisos, y tardaba más de 8 segundos. Por esta ruta
+ * van a la vez. Solo entran las de esta lista y cada una revisa por su cuenta el módulo y la tienda de la persona.
+ */
+const LECTURAS = {
+  chat: leerChatTienda,
+  pedido: obtenerPedidoTienda,
+  chatsDelPedido,
+  fichasDelPedido,
+  pendientesWhatsapp,
+  pedidosNuevos,
+  avisos: avisosParaPantalla,
+  enLinea: quienesEnLinea,
+  pendientes: pendientesPersonales,
+};
+
+export type Lecturas = typeof LECTURAS;
+
+export async function POST(request: Request) {
+  const origen = request.headers.get("origin");
+  if (!origen || new URL(origen).host !== request.headers.get("host")) return NextResponse.json({ error: "Origen no permitido." }, { status: 403 });
+  if (!(await getUsuarioActual())) return NextResponse.json({ error: "Sin sesión." }, { status: 401 });
+  const cuerpo = (await request.json().catch(() => null)) as { que?: unknown; con?: unknown } | null;
+  const que = typeof cuerpo?.que === "string" && Object.hasOwn(LECTURAS, cuerpo.que) ? (cuerpo.que as keyof Lecturas) : null;
+  if (!que || !Array.isArray(cuerpo?.con) || cuerpo.con.length > 1) return NextResponse.json({ error: "Lectura no válida." }, { status: 400 });
+  const empezo = performance.now();
+  const dato = await (LECTURAS[que] as (...con: unknown[]) => Promise<unknown>)(...cuerpo.con);
+  return new Response(empacar(dato), {
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Server-Timing": `${que};dur=${Math.round(performance.now() - empezo)}` },
+  });
+}

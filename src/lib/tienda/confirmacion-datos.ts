@@ -33,7 +33,8 @@ export async function cargarEquipoConfirmacion({
   desde: string;
   hasta: string;
   ahora: number;
-  programadosIds: Set<string>;
+  /** Puede venir todavía en camino: así esto se lee a la vez que los pedidos. */
+  programadosIds: Set<string> | Promise<Set<string>>;
 }): Promise<FilaEquipoConfirmacion[]> {
   if (!miradas.length) return [];
 
@@ -80,13 +81,13 @@ export async function cargarEquipoConfirmacion({
   const recientes = (recientesRes.data ?? []) as { orden_id: string; usuario_id: string | null }[];
   const todosOrdenIds = [...new Set([...filas.map((f) => f.orden_id), ...recientes.map((r) => r.orden_id)])];
   const ordenesMiradas = new Set<string>();
-  for (let i = 0; i < todosOrdenIds.length; i += 300) {
-    const tanda = todosOrdenIds.slice(i, i + 300);
-    const { data: ordenes } = await supabase.from("ven_ordenes").select("id, unidad_id").in("id", tanda);
+  const tandas: string[][] = [];
+  for (let i = 0; i < todosOrdenIds.length; i += 300) tandas.push(todosOrdenIds.slice(i, i + 300));
+  const encontradas = await Promise.all(tandas.map((tanda) => supabase.from("ven_ordenes").select("id, unidad_id").in("id", tanda)));
+  for (const { data: ordenes } of encontradas)
     for (const o of ordenes ?? []) {
       if (unidadesMiradas.has(o.unidad_id as string)) ordenesMiradas.add(o.id as string);
     }
-  }
 
   // Quiénes gestionan estas tiendas: quienes tocaron pedidos de estas tiendas en el rango o últimos 30 días, o tienen su unidad asignada en tiendas_permitidas.
   const usuariosEquipo = new Set<string>();
@@ -147,7 +148,7 @@ export async function cargarEquipoConfirmacion({
   return resumirEquipoConfirmacion({
     eventos,
     ordenesMiradas,
-    programadosIds,
+    programadosIds: await programadosIds,
     perfiles,
     minutosPorUsuario,
     ahora,

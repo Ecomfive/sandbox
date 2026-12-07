@@ -5,10 +5,11 @@ import { ChatTienda } from "@/components/tienda/chat-tienda";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { WhatsAppLogo } from "@/lib/nav-icons";
 import type { PedidoFila } from "@/lib/tienda/datos";
 import type { ChatPorAtender } from "@/lib/tienda/por-atender";
-import { marcarChatTienda, pendientesWhatsapp, type DestinoChat } from "./chat-actions";
+import { marcarChatTienda, type DestinoChat } from "./chat-actions";
 import { ChatsEnEspera } from "./chats-en-espera";
 import { filasSinResponder, type FilasSinResponder } from "./sin-responder-actions";
 
@@ -49,7 +50,7 @@ export function usePendientesWhatsapp(tiendaIds: string[], senal: unknown): Pend
     if (!clave) return;
     let vivo = true;
     const leer = () =>
-      void pendientesWhatsapp(clave.split(","))
+      void leerDelServidor("pendientesWhatsapp", clave.split(","))
         .then((r) => vivo && setDatos({ ...r, leido: true, clave }))
         .catch(() => undefined);
     const primera = setTimeout(leer, 0);

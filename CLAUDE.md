@@ -3037,6 +3037,13 @@ convenciones técnicas del código.
 
   **Una fuente nueva que se actualice a mano va también aquí**, con su fila en `cargarFuentes` y su módulo en `modulos.ts`.
 
+- **Las lecturas automáticas van por `/api/lecturas`, no como acciones del servidor** (7 dic 2026, pedido de Jhokser: el chat de un pedido tardaba más de 8 s).
+  Next.js ejecuta las acciones de una página **una detrás de otra**, así que el chat esperaba al conteo de WhatsApp y a los avisos. Lo que la pantalla pide sola
+  (repasos cada tantos segundos) o al abrir algo (pedido, chat, productos) va con `leerDelServidor("…")` (`src/lib/lecturas/leer.ts`): se agrega a `LECTURAS` en
+  `src/app/api/lecturas/route.ts` (solo lecturas, y cada función revisa ella misma módulo y tienda). Escribir sigue siendo con acciones. El chat de tienda se
+  precarga al abrir el pedido (`precargarChat`) y cada respuesta lleva su turno para que una vieja no pise a una nueva; los esqueletos están en
+  `components/tienda/esqueletos-pedido.tsx`.
+
 ## Dónde vive cada cosa
 
 - `supabase/migrations/` — cambios de esquema, en orden numerado. Correr

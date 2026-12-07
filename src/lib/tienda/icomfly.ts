@@ -224,9 +224,21 @@ async function rpc(url: string, token: string, metodo: string, params: unknown, 
   return { status: r.status, sesion: r.headers.get("mcp-session-id"), respuesta: notificacion ? null : respuestaRpc(texto, id) };
 }
 
+/** Las sesiones que se están abriendo: dos llamadas a la vez comparten una en vez de abrir dos. */
+const abriendo = new Map<string, Promise<string | null>>();
+
 async function sesionDe(tiendaId: string, url: string, token: string, nueva = false): Promise<string | null> {
   const s = sesiones.get(tiendaId);
   if (!nueva && s && s.vence > Date.now()) return s.id;
+  let apertura = abriendo.get(tiendaId);
+  if (!apertura) {
+    apertura = abrirSesion(tiendaId, url, token).finally(() => abriendo.delete(tiendaId));
+    abriendo.set(tiendaId, apertura);
+  }
+  return apertura;
+}
+
+async function abrirSesion(tiendaId: string, url: string, token: string): Promise<string | null> {
   const ini = await rpc(url, token, "initialize", { protocolVersion: PROTOCOLO, capabilities: {}, clientInfo: { name: "Ecomfive Sistema", version: "1.0" } }, null);
   if (ini.status === 401) throw new Error("iComfly rechazó el acceso: vuelve a conectar la tienda.");
   if (!ini.respuesta || ini.respuesta.error) throw new Error(`iComfly no inició la conexión (${ini.status}${ini.respuesta?.error?.message ? `: ${ini.respuesta.error.message}` : ""}).`);
