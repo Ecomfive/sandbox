@@ -1,3 +1,4 @@
+import { unaVezPorLectura } from "@/lib/seguridad/memo-lectura";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import type { User } from "@supabase/supabase-js";
@@ -127,7 +128,9 @@ export const getUsuarioSesion = cache(async () => (await getSesionComprobada())?
  * (`getUser(token)`, que le pregunta al servidor de Auth): un token inventado o alterado no pasa esa comprobación, así que el `aal` no
  * se puede falsificar desde el navegador. Los factores (`user.factors`) también vienen de esa respuesta, no de la cookie.
  */
-const getSesionComprobada = cache(async (): Promise<{ user: User; nivel: NivelSesion | null } | null> => {
+const getSesionComprobada = cache((): Promise<{ user: User; nivel: NivelSesion | null } | null> => unaVezPorLectura("sesion", comprobarSesion));
+
+async function comprobarSesion(): Promise<{ user: User; nivel: NivelSesion | null } | null> {
   const cliente = await createSessionClient();
   // `getSession` lee la cookie (y la renueva si venció, como hacía `getUser()`); el token se comprueba enseguida con el servidor.
   const {
@@ -139,7 +142,7 @@ const getSesionComprobada = cache(async (): Promise<{ user: User; nivel: NivelSe
   } = await cliente.auth.getUser(session.access_token);
   if (!user) return null;
   return { user, nivel: nivelDelToken(session.access_token) };
-});
+}
 
 /**
  * Usuario con sesión activa, su rol y los módulos a los que ese rol tiene acceso (una vez por petición). Es la puerta de todo:
@@ -197,7 +200,9 @@ export const getDosPasos = cache(async (): Promise<DosPasosSesion | null> => {
  * La persona y sus permisos, SIN mirar la verificación en dos pasos. No se exporta a propósito: todo lo de afuera pasa por
  * `getUsuarioActual`, que sí la mira. `administraUsuarios` son sus permisos reales (antes de «Ver así» y de las tiendas).
  */
-const cargarUsuario = cache(async (): Promise<{ usuario: UsuarioActual; administraUsuarios: boolean } | null> => {
+const cargarUsuario = cache((): Promise<{ usuario: UsuarioActual; administraUsuarios: boolean } | null> => unaVezPorLectura("usuario", leerUsuario));
+
+async function leerUsuario(): Promise<{ usuario: UsuarioActual; administraUsuarios: boolean } | null> {
   const userId = await getUsuarioIdSesion();
   if (!userId) return null;
 
@@ -323,7 +328,7 @@ const cargarUsuario = cache(async (): Promise<{ usuario: UsuarioActual; administ
     tiendasPermitidas,
   };
   return { usuario, administraUsuarios };
-});
+}
 
 /** `null` = todos los países; si no, los códigos que la persona puede ver (y «importacion»). */
 function listaPaises(v: unknown): string[] | null {

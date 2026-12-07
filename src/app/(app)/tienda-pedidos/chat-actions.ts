@@ -683,23 +683,26 @@ export async function reaccionarMensajeChat(
  * Las conversaciones de WhatsApp sin responder de esas tiendas, para el numerito y el filtro de Pedidos y de Confirmación. Solo de las tiendas del país y de
  * la persona.
  */
-export async function pendientesWhatsapp(tiendaIds: string[]): Promise<{ chats: ChatPorAtender[]; leidos: ChatPorAtender[]; avisos: string[]; puedeEscribir: boolean }> {
+export async function pendientesWhatsapp(tiendaIds: string[]): Promise<{ chats: ChatPorAtender[]; leidos: ChatPorAtender[]; avisos: string[]; puedeEscribir: boolean; faltan: boolean }> {
   const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS);
   const puedeEscribir = MODULOS_DE_LISTAS.some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
-  const nada = { chats: [], leidos: [], avisos: [], puedeEscribir };
+  const nada = { chats: [], leidos: [], avisos: [], puedeEscribir, faltan: false };
   const ids = (Array.isArray(tiendaIds) ? tiendaIds : []).filter((x) => UUID.test(String(x))).slice(0, 10);
   if (!ids.length) return nada;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const { data } = await supabase.from("tiendas").select("id, nombre").in("id", ids).eq("pais_id", pais.id);
-  const tiendas: { id: string; nombre: string }[] = [];
   // Solo de las tiendas de la persona.
-  for (const t of data ?? []) if (!(await sinAccesoATiendas(supabase, [t.id as string]))) tiendas.push({ id: t.id as string, nombre: t.nombre as string });
-  const r = await cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo);
+  const conAcceso = await Promise.all((data ?? []).map(async (t) => ((await sinAccesoATiendas(supabase, [t.id as string])) ? null : { id: t.id as string, nombre: t.nombre as string })));
+  const tiendas = conAcceso.filter((t) => t !== null);
+  const [r, fuente] = await Promise.all([
+    cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo),
+    cargarTiendas(supabase, pais.id).then((c) => fuenteFinanzas(supabase, c.tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)),
+  ]);
   // Los pedidos de cada cliente (por su número), para el número rojo de la lista: al navegador van los pedidos, no el teléfono.
-  const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, (await fuenteFinanzas(supabase, (await cargarTiendas(supabase, pais.id)).tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)).unidadDe, pais.codigo);
+  const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, fuente.unidadDe, pais.codigo);
   // Sin conectar a iComfly no es un aviso de esta lista: esas tiendas simplemente no tienen chats.
-  return { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), leidos: r.leidos, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), puedeEscribir };
+  return { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), leidos: r.leidos, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), puedeEscribir, faltan: r.faltan };
 }
 
 export interface OtroChatDelPedido {

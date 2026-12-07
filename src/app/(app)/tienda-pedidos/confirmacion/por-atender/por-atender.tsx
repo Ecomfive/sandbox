@@ -44,6 +44,12 @@ export function PorAtenderLista({
     }, CADA_MS);
     return () => clearInterval(t);
   }, [abierto, router]);
+  // Quedaron chats por mirar al armar la lista: se vuelve a pedir en unos segundos.
+  useEffect(() => {
+    if (abierto || !datos.faltan) return;
+    const t = setTimeout(() => router.refresh(), 8_000);
+    return () => clearTimeout(t);
+  }, [abierto, datos, router]);
   const [conLeidos, setConLeidos] = useState(false);
   const chats = vista === "sinResponder" && conLeidos ? [...datos.sinResponder, ...datos.leidos] : datos[vista];
   const vistas: { id: Vista; texto: string; n: number }[] = [
