@@ -233,8 +233,8 @@ function Burbuja({
                     key={g.id}
                     type="button"
                     onClick={() => setGrupoEmoji(g.id)}
-                    aria-label={g.nombre}
-                    title={g.nombre}
+                    aria-label={g.etiqueta}
+                    title={g.etiqueta}
                     className={`cursor-pointer rounded-md px-1.5 py-0.5 text-sm ${grupoEmoji === g.id ? "bg-primario-suave" : "hover:bg-muted"} ${anilloFoco}`}
                   >
                     {g.icono}
@@ -546,6 +546,7 @@ export function ChatTienda({
   const ventana = ventana24(chat.mensajes, ahora);
   const escribir = puedeEscribir && chat.puedeEnviar;
   async function reaccionar(m: MensajeChat, emoji: string) {
+    setError(null);
     const anterior = m.reaccion ?? null;
     setChat((prev) =>
       prev
@@ -571,6 +572,7 @@ export function ChatTienda({
             }
           : prev,
       );
+      setError(r.error);
       mostrarToast(r.error, "destructive");
     }
   }
@@ -583,6 +585,7 @@ export function ChatTienda({
       : await enviarTextoChat(destino, t);
     setOcupado(false);
     if (r.error) {
+      setError(r.error);
       mostrarToast(r.error, "destructive");
       if ("necesitaPlantilla" in r && r.necesitaPlantilla) setPlantillas(true);
       return;
