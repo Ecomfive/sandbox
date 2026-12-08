@@ -43,7 +43,14 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
               Archivados
             </Link>
           </nav>
-          <TableroDespacho clase="devolucion" filas={filas} hoy={hoy} archivados={archivados} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-devoluciones")} />
+          <TableroDespacho
+            clase="devolucion"
+            filas={filas}
+            hoy={hoy}
+            archivados={archivados}
+            puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-devoluciones")}
+            puedeEstadoAsesores={usuario.modulos.includes("despacho-devoluciones-asesores") && !usuario.modulosSoloLectura.includes("despacho-devoluciones-asesores")}
+          />
         </>
       )}
     </Pagina>
