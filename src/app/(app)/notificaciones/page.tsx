@@ -1,8 +1,7 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { createServiceClient } from "@/lib/supabase/server";
-import { getUsuarioActual } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { getUsuarioActual, irSinPerfil } from "@/lib/auth";
 import { esAvisoDePuerto, hrefDeAviso, hrefDeListaPuerto, porRecibirEnPuerto, totalesDeLlegada } from "@/lib/compras/llegadas-avisos";
 import { cargarFilasDeLlegadas } from "@/lib/compras/llegadas-servidor";
 import { motivoSinAccesoAPuerto } from "../llegadas/acceso-llegadas";
@@ -33,7 +32,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function NotificacionesPage() {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   const supabase = createServiceClient();
   const { data: propios } = await supabase
     .from("notificaciones_usuario")

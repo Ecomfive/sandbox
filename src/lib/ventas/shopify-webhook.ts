@@ -2,6 +2,7 @@
 // Prueba en `shopify-webhook.test.ts`.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { unidadDeTienda } from "./matriz";
 
 export const TEMAS_ORDEN = ["orders/create", "orders/updated", "orders/cancelled", "orders/paid", "orders/edited"] as const;
 
@@ -12,6 +13,35 @@ export function firmaShopifyValida(cuerpo: string, cabecera: string | null, secr
   let recibido: Buffer;
   try { recibido = Buffer.from(cabecera.trim(), "base64"); } catch { return false; }
   return recibido.length === esperado.length && timingSafeEqual(recibido, esperado);
+}
+
+/** Lo mínimo de una app de tienda que hace falta para atar un aviso a su tienda (`AppTienda` de `src/lib/tienda/shopify-app.ts`). */
+export interface AppFirmante { tienda: string; dominio: string; clientSecret: string }
+
+const DOMINIO_AVISO = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
+
+export type AppDelAviso<A extends AppFirmante> =
+  | { ok: true; app: A }
+  | { ok: false; motivo: "dominio_invalido" | "dominio_desconocido" | "dominio_ambiguo" | "firma_invalida" };
+
+/**
+ * Qué app (y por lo tanto qué tienda) manda un aviso de Shopify (auditoría de seguridad, 7 dic 2026).
+ * Cada tienda tiene su propia app y sus variables `SHOPIFY_<TIENDA>_CLIENT_ID|_CLIENT_SECRET|_DOMINIO`: un dominio solo se acepta
+ * si la firma vale con el secreto de una app fijada a ese dominio. La tienda en la que se escribe es la de esa app, nunca otra elegida
+ * por la cabecera. Ya no hay secreto compartido (`SHOPIFY_WEBHOOK_SECRET`) ni se usa el de landings (`SHOPIFY_CLIENT_SECRET`): un
+ * dominio sin app propia se rechaza sin procesar nada.
+ * Dos apps fijadas al mismo dominio (por ejemplo, la app vieja y la nueva mientras se cambia): entra si la firma vale con cualquiera de
+ * ellas y todas son de la misma unidad de la tienda; si son de tiendas distintas no se sabe dónde escribir y no entra (`dominio_ambiguo`).
+ */
+export function appDelAviso<A extends AppFirmante>(dominio: string, cuerpo: string, firma: string | null, apps: readonly A[]): AppDelAviso<A> {
+  const d = dominio.trim().toLowerCase();
+  if (!DOMINIO_AVISO.test(d)) return { ok: false, motivo: "dominio_invalido" };
+  const deEseDominio = apps.filter((a) => a.dominio.trim().toLowerCase() === d && a.clientSecret);
+  if (deEseDominio.length === 0) return { ok: false, motivo: "dominio_desconocido" };
+  if (new Set(deEseDominio.map((a) => unidadDeTienda(a.tienda))).size > 1) return { ok: false, motivo: "dominio_ambiguo" };
+  const app = deEseDominio.find((a) => firmaShopifyValida(cuerpo, firma, a.clientSecret));
+  if (!app) return { ok: false, motivo: "firma_invalida" };
+  return { ok: true, app };
 }
 
 export type TonoSalud = "ok" | "aviso" | "error";

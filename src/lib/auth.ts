@@ -22,6 +22,8 @@ import { paginaInicialDe, primeraPestanaPermitida } from "@/lib/nav-data";
 import { leerTiendasPermitidas, limiteMasChico, modulosSegunTiendas } from "@/lib/finanzas/tiendas-permitidas";
 import { RUTA_PORTAL_PROVEEDOR, cuentaDeProveedor } from "@/lib/proveedor/cuenta";
 import { RUTA_PANEL_REPARTIDOR, cuentaDeRepartidor } from "@/lib/despacho/cuenta-repartidor";
+import { tieneContrasenaTemporal } from "@/lib/cuenta/contrasena";
+import { RUTA_ELEGIR_CONTRASENA, bloqueoDeSesion, type BloqueoSesion } from "@/lib/seguridad/bloqueo-sesion";
 
 /** Cookie de "Ver así": el id del rol que Usuarios y roles está probando, o nada. Vive solo en el
  * navegador de quien la prende (ver `src/lib/vista-previa-actions.ts`), nunca en la base. */
@@ -152,18 +154,50 @@ async function comprobarSesion(): Promise<{ user: User; nivel: NivelSesion | nul
  * obligatoria), devuelve null igual que sin sesión. Así ninguna página, acción del servidor ni ruta le da nada aunque se llame directo:
  * la regla está aquí, no en el menú ni en el layout. Las páginas la llevan a `/dos-pasos` (`irSinPerfil` y el layout de `(app)`).
  *
+ * Contraseña temporal (auditoría de seguridad, 7 dic 2026): con la verificación al día pero la contraseña temporal sin cambiar, también
+ * devuelve null; las páginas la llevan a `/elegir-contrasena` (`irAElegirContrasenaSiFalta`). Ver `getAccesoSesion`.
+ *
  * Si quien administra perdió el celular y no hay otra persona que pueda quitarle la verificación desde Usuarios y roles: en el panel de
  * Supabase, Authentication › Users › esa persona › «MFA factors», borrar el factor (apagar `DOS_PASOS_ADMIN` en Vercel no alcanza:
  * solo deja de exigirla a quien no la activó). Al volver a entrar, la activa de nuevo con el celular nuevo.
  */
 export const getUsuarioActual = cache(async (): Promise<UsuarioActual | null> => {
+  const acceso = await getAccesoSesion();
+  // Con algo pendiente (dos pasos o contraseña temporal) no se abre nada: null, como sin sesión.
+  return acceso && acceso.bloqueo === null ? acceso.usuario : null;
+});
+
+/**
+ * La persona con perfil activo y lo que le falta antes de abrir algo (`bloqueoDeSesion`), una vez por petición; null sin sesión o sin
+ * perfil activo (las cuentas del portal del proveedor y de repartidor no tienen perfil: siguen con sus propias pantallas).
+ *
+ * Contraseña temporal (auditoría de seguridad, 7 dic 2026): quien entra con la contraseña que le dio un administrador
+ * (`app_metadata.clave_temporal`, leída de la respuesta de Supabase a `getUser`, no de la cookie) no tiene módulos hasta elegir la suya.
+ * Antes solo lo frenaba el redirect del layout de `(app)` y una ruta de API o una acción del servidor llamada directo le daba todo su rol.
+ * Lo único que puede usar es `/elegir-contrasena` y `cambiarMiContrasena` (con `getCuentaParaCambiarContrasena`), y cerrar sesión.
+ */
+const getAccesoSesion = cache(async (): Promise<{ usuario: UsuarioActual; bloqueo: BloqueoSesion } | null> => {
   const base = await cargarUsuario();
   if (!base) return null;
-  // Sin poder leer el estado (no debería pasar: sale de la misma sesión) no se abre: null, como sin sesión.
-  const dos = await getDosPasos();
-  if (!dos || bloqueaPorDosPasos(dos.estado)) return null;
-  return base.usuario;
+  // `getDosPasos` ya es null si la sesión no es de la cuenta del perfil (entonces `bloqueoDeSesion` da "dos-pasos": no se abre).
+  const [dos, sesion] = await Promise.all([getDosPasos(), getUsuarioSesion()]);
+  const bloqueo = bloqueoDeSesion({ dosPasos: dos?.estado, claveTemporal: tieneContrasenaTemporal(sesion) });
+  return { usuario: base.usuario, bloqueo };
 });
+
+/**
+ * Solo para cambiar la contraseña propia (`/elegir-contrasena` y `cambiarMiContrasena`; auditoría de seguridad, 7 dic 2026): la cuenta
+ * de la sesión con perfil ACTIVO y la verificación en dos pasos al día, tenga o no la contraseña temporal. No da módulos ni permisos.
+ * Null sin sesión, sin perfil activo (suspendida, portal del proveedor, repartidor) o con los dos pasos pendientes.
+ */
+export const getCuentaParaCambiarContrasena = cache(
+  async (): Promise<{ id: string; email: string; nombre: string | null; claveTemporal: boolean } | null> => {
+    const acceso = await getAccesoSesion();
+    if (!acceso || acceso.bloqueo === "dos-pasos") return null;
+    const { id, email, nombre } = acceso.usuario;
+    return { id, email, nombre, claveTemporal: acceso.bloqueo === "clave-temporal" };
+  },
+);
 
 /** Lo de la verificación en dos pasos de la persona con sesión (ver `getDosPasos`). */
 export interface DosPasosSesion {
@@ -353,12 +387,24 @@ export async function irADosPasosSiFalta(): Promise<void> {
 }
 
 /**
- * Sin perfil del equipo: una cuenta del portal del proveedor (Shen Zhen) vuelve a su portal, que es lo único que puede abrir; sin
- * sesión, a entrar.
+ * Si la persona con sesión entró con la contraseña temporal (y ya tiene los dos pasos al día), la lleva a `/elegir-contrasena`. Si no,
+ * no hace nada (auditoría de seguridad, 7 dic 2026). Va siempre DESPUÉS de `irADosPasosSiFalta`.
  */
-async function irSinPerfil(): Promise<never> {
+export async function irAElegirContrasenaSiFalta(): Promise<void> {
+  if ((await getAccesoSesion())?.bloqueo !== "clave-temporal") return;
+  redirect(RUTA_ELEGIR_CONTRASENA);
+}
+
+/**
+ * Sin perfil del equipo: una cuenta del portal del proveedor (Shen Zhen) vuelve a su portal, que es lo único que puede abrir; sin
+ * sesión, a entrar. Con los dos pasos o la contraseña temporal pendientes, a esa pantalla. Para una página que recibió null de
+ * `getUsuarioActual` (en vez de `redirect("/login")`, que con la contraseña temporal la mandaba a entrar otra vez).
+ */
+export async function irSinPerfil(): Promise<never> {
   // Le falta la verificación en dos pasos: a escribir el código (o activarla), y después vuelve a la página que pidió.
   await irADosPasosSiFalta();
+  // Entró con la contraseña temporal: a elegir la suya (auditoría de seguridad, 7 dic 2026).
+  await irAElegirContrasenaSiFalta();
   const usuarioId = await getUsuarioIdSesion();
   if (usuarioId && (await cuentaDeProveedor(usuarioId))) redirect(RUTA_PORTAL_PROVEEDOR);
   // Una cuenta de repartidor (24 nov 2026) vuelve a su panel.

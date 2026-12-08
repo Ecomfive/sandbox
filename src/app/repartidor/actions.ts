@@ -8,7 +8,7 @@ import { cargarRuta } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { FORMAS_PAGO, MOTIVOS, SIN_FECHA, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
-import { cuentaRepartidorActual } from "@/lib/despacho/sesion-repartidor";
+import { cuentaRepartidorActual, cuentaRepartidorParaCambiarClave } from "@/lib/despacho/sesion-repartidor";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
 import { hechoDesdeDespacho } from "@/lib/postventa/servidor";
@@ -320,7 +320,8 @@ export async function enviarCierre(dia: string, datos: FormData): Promise<Result
 
 /** El repartidor cambia su clave (la temporal que le dio un administrador, o la suya), como la cuenta del proveedor. */
 export async function cambiarClaveRepartidor(actual: string, nueva: string, repetida: string): Promise<Resultado> {
-  const cuenta = await cuentaRepartidorActual();
+  // Con la clave temporal, `cuentaRepartidorActual` es null (auditoría de seguridad, 7 dic 2026): esta es la única acción que la acepta.
+  const cuenta = await cuentaRepartidorParaCambiarClave();
   const usuario = await getUsuarioSesion();
   if (!cuenta || !usuario?.email || usuario.id !== cuenta.usuarioId) return SIN_SESION;
   const claveActual = String(actual ?? "");

@@ -21,6 +21,7 @@ import { corteDeBorradoEnApp, mensajesEliminadosEnWhatsapp, mensajesOcultos } fr
 import { etiquetaDeVariable, rellenar, resolverVariables } from "@/lib/whatsapp/plantillas";
 import { COLUMNAS_PLANTILLA, type PlantillaGuardada } from "@/lib/whatsapp/plantillas-servidor";
 import { claves360, urlWebhook360 } from "@/lib/whatsapp/proveedor";
+import { claveWebhookParaVariable } from "@/lib/whatsapp/webhook-360";
 import { minutosVentana } from "@/lib/whatsapp/ventana";
 import { avisoSupervision, BUCKET_ARCHIVOS, chatParaEnviar, mandarMedioGuardado, MAX_PIE, NOMBRE_AREA, permisoDeSubida } from "./enviar-medio";
 import { obtenerDatosCrm } from "../datos-crm";
@@ -457,8 +458,9 @@ export async function intervenirConversacion(id: string): Promise<{ ok: true } |
 }
 
 /**
- * Registra en 360dialog la dirección del webhook del sistema (`/api/whatsapp/360dialog/<D360_WEBHOOK_CLAVE>`), para que le mande los
- * mensajes: en cada número con su clave cargada (`D360_API_KEY` y las `D360_API_KEY_<número>`), la misma dirección para todos. Solo quien administra el sistema (Usuarios y roles, con edición). La dirección es la del sitio desde donde se pulsa
+ * Registra en 360dialog la dirección del webhook del sistema (`/api/whatsapp/360dialog/<clave>`), para que le mande los
+ * mensajes: en cada número con su clave cargada (`D360_API_KEY` y las `D360_API_KEY_<número>`). Auditoría de seguridad, 7 dic 2026: un número
+ * con su palabra propia (`D360_WEBHOOK_CLAVE_<número>`) se registra con ella; los demás, con la compartida (`D360_WEBHOOK_CLAVE`). Solo quien administra el sistema (Usuarios y roles, con edición). La dirección es la del sitio desde donde se pulsa
  * el botón, o `D360_WEBHOOK_BASE` si está puesta.
  */
 export async function conectarWebhook360(): Promise<{ ok: true } | { error: string }> {
@@ -466,14 +468,15 @@ export async function conectarWebhook360(): Promise<{ ok: true } | { error: stri
   if (!u || !esAdministrador(u)) return { error: "Solo quien administra el sistema puede conectar el webhook." };
   const claves = claves360();
   if (!claves.length) return { error: "Falta la clave de 360dialog (D360_API_KEY) en el servidor." };
-  const clave = process.env.D360_WEBHOOK_CLAVE;
-  if (!clave || clave.length < 16) return { error: "Falta la palabra secreta del webhook (D360_WEBHOOK_CLAVE, de 16 caracteres o más) en el servidor." };
+  const palabras = new Map(claves.map(({ variable }) => [variable, claveWebhookParaVariable(variable)]));
+  if ([...palabras.values()].some((p) => !p)) return { error: "Falta la palabra secreta del webhook (D360_WEBHOOK_CLAVE, de 16 caracteres o más) en el servidor." };
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host");
   const base = process.env.D360_WEBHOOK_BASE?.replace(/\/+$/, "") || (host ? `https://${host}` : null);
   if (!base || !/^https:\/\//.test(base)) return { error: "No se pudo saber la dirección del sistema." };
   const fallas: string[] = [];
   for (const { variable, config } of claves) {
+    const clave = palabras.get(variable)!.clave;
     let r: Response;
     try {
       r = await fetch(urlWebhook360(config), {

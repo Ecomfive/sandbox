@@ -9,7 +9,7 @@ export const metadata = { title: "Mis pagos" };
 
 /** App del delivery › Mis pagos (25 nov 2026, pantalla 3 del prototipo aprobado). */
 export default async function PaginaMisPagos() {
-  const cuenta = await requireRepartidor();
+  const cuenta = await requireRepartidor({ conClaveTemporal: true });
   const nombre = cuenta.nombre.split(/\s+/)[0] || cuenta.nombre;
   if (await repartidorConClaveTemporal()) return <ElegirClave temporal nombre={nombre} />;
   const datos = await datosPagos(cuenta);

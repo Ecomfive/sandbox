@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { linkClass } from "@/components/ui/link";
-import { getUsuarioActual, irAlInicio } from "@/lib/auth";
+import { getUsuarioActual, irAlInicio, irSinPerfil } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Cuenta sin áreas" };
@@ -12,7 +11,7 @@ export const metadata = { title: "Cuenta sin áreas" };
  */
 export default async function SinAccesoPage() {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   if (usuario.modulos.length > 0) irAlInicio(usuario);
   return (
     <main className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-6 py-24 text-center">

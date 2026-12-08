@@ -1,13 +1,12 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { armarPersonasConAcceso, type PerfilConRol, type PermisoDeRol, type PermisoPropioDeModulo } from "@/lib/acceso-seccion";
-import { getUsuarioActual, irAlInicio } from "@/lib/auth";
+import { getUsuarioActual, irAlInicio, irSinPerfil } from "@/lib/auth";
 import { claveNovedad, REVISAN_CAMBIOS } from "@/lib/ayuda/actualizaciones";
 import { NOVEDADES } from "@/lib/ayuda/contenido";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { etiquetaDeModulo } from "@/lib/permisos/catalogo";
-import { redirect } from "next/navigation";
 import { ListaActualizaciones, type LecturaNovedad } from "./lista-actualizaciones";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +19,7 @@ export const metadata = { title: "Actualizaciones del sistema" };
  */
 export default async function ActualizacionesPage() {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   if (!REVISAN_CAMBIOS.has(usuario.id)) irAlInicio(usuario);
 
   const modulos = [...new Set(NOVEDADES.map((n) => n.modulo).filter((m): m is string => !!m))]

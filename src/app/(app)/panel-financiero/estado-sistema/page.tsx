@@ -20,6 +20,7 @@ import {
   diasDesde,
   enlaceManual,
   estadoSecretosPropios,
+  estadoSecretosWebhook360,
   estadoTarea,
   estadoVariables,
   ultimaPor,
@@ -108,7 +109,8 @@ export default async function EstadoSistemaPage() {
   const imps = [...ultimaPor((importaciones.data ?? []) as Imp[], (i) => i.modulo).values()];
   const variables = estadoVariables(process.env);
   // Secretos propios en vez de derivados de la clave de servicio (auditoría de seguridad, 18 nov 2026): solo sí, no o corta; nunca el valor.
-  const secretos = estadoSecretosPropios(process.env);
+  // Y la palabra propia del webhook de cada número de 360dialog (auditoría de seguridad, 7 dic 2026).
+  const secretos = [...estadoSecretosPropios(process.env), ...estadoSecretosWebhook360(process.env)];
   const faltanMigraciones = MIGRACIONES_CLAVE.filter((_, i) => migraciones.ok[i] === false);
   const ultimoRespaldo = (respaldo.data?.[0] as { ruta: string; tablas: Record<string, number>; creado_en: string } | undefined) ?? null;
   const diasRespaldo = diasDesde(ultimoRespaldo?.creado_en, ahora);

@@ -6,6 +6,8 @@
 //   D360_API_KEY_<n>   la clave de otro número, con sus dígitos en el nombre: D360_API_KEY_50761234567 para el +507 6123-4567.
 //   D360_SANDBOX       «1» mientras se prueba con el sandbox (otro dominio; no entrega archivos; solo se le escribe al propio teléfono).
 //   D360_WEBHOOK_CLAVE una palabra larga inventada: va en la dirección del webhook, porque 360dialog no firma los avisos.
+//   D360_WEBHOOK_CLAVE_<n> la palabra propia del webhook de un número (32 caracteres o más; auditoría de seguridad, 7 dic 2026): con ella,
+//                      ese número solo entra por su dirección y la compartida ya no le sirve (ver `webhook-360.ts`).
 
 export interface Config360 {
   clave: string;

@@ -3,9 +3,11 @@
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { revalidatePath } from "next/cache";
 import { requireAlgunModulo } from "@/lib/auth";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { tiendaDeClienteSiscore } from "@/lib/tienda/siscore";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { BUCKET_SISCORE as BUCKET, CARPETA_SISCORE as CARPETA, guardarLecturaSiscore, tiendasDeTodosLosPaises, type ResumenLecturaSiscore } from "@/lib/tienda/procesar-siscore";
 
 const RUTA = "/tienda-pedidos/logistica";
@@ -28,17 +30,35 @@ export interface LecturaEnCurso {
 
 const porcentaje = (hechos: number, total: number) => (total > 0 ? Math.min(99, Math.floor((hechos / total) * 100)) : 0);
 
-/** Las lecturas de SISCORE que siguen avanzando (de cualquier tienda), para mostrar su porcentaje. Las que dejaron de avanzar se cierran. */
-async function lecturasVivas(supabase: ReturnType<typeof createServiceClient>): Promise<LecturaEnCurso[] | null> {
+/** Quien pide: su id y sus países (`paisesPermitidos` null = todos). */
+type Quien = { id: string; paisesPermitidos: string[] | null };
+
+/** Los ids de las tiendas de los países de la persona (null = todas, sin límite de país). */
+async function tiendasDeSusPaises(supabase: ReturnType<typeof createServiceClient>, permitidos: string[] | null): Promise<Set<string> | null> {
+  if (permitidos === null) return null;
+  const { data: paises } = await supabase.from("paises").select("id, codigo");
+  const ids = (paises ?? []).filter((p) => puedeVerPais(permitidos, String(p.codigo))).map((p) => p.id as string);
+  if (!ids.length) return new Set();
+  const { data: tiendas } = await supabase.from("tiendas").select("id").in("pais_id", ids);
+  return new Set((tiendas ?? []).map((t) => String(t.id)));
+}
+
+/**
+ * Las lecturas de SISCORE que siguen avanzando, para mostrar su porcentaje. Las que dejaron de avanzar se cierran. Solo las de tiendas de los países
+ * de la persona (o las que ella empezó): alguien limitado a Panamá no ve ni cierra las lecturas de Costa Rica (auditoría de seguridad, 7 dic 2026).
+ */
+async function lecturasVivas(supabase: ReturnType<typeof createServiceClient>, quien: Quien): Promise<LecturaEnCurso[] | null> {
   const { data, error } = await supabase
     .from("tienda_guias_lecturas")
-    .select("id, tienda_id, hechos, total, inicio, avance_en, iniciado_por_nombre, tiendas(nombre)")
+    .select("id, tienda_id, hechos, total, inicio, avance_en, iniciado_por, iniciado_por_nombre, tiendas(nombre)")
     .eq("estado", "corriendo")
     .gte("inicio", new Date(Date.now() - 6 * 60 * 60_000).toISOString());
   if (error) return null;
+  const deSusPaises = await tiendasDeSusPaises(supabase, quien.paisesPermitidos);
   const vivas: LecturaEnCurso[] = [];
   const muertas: string[] = [];
   for (const x of (data ?? []) as Record<string, unknown>[]) {
+    if (deSusPaises && x.iniciado_por !== quien.id && !(typeof x.tienda_id === "string" && deSusPaises.has(x.tienda_id))) continue;
     const ultimo = Date.parse(String(x.avance_en ?? x.inicio));
     if (Date.now() - ultimo > VIVA_MS) {
       muertas.push(String(x.id));
@@ -56,13 +76,14 @@ const MODULOS_SISCORE = ["tienda-logistica", "tienda-pedidos"];
 
 /** Lo que se está leyendo ahora en SISCORE, con su avance (lo pide la pantalla cada pocos segundos). */
 export async function lecturasSiscoreEnCurso(): Promise<LecturaEnCurso[]> {
+  let u;
   try {
-    await requireAlgunModulo(MODULOS_SISCORE, false);
+    u = await requireAlgunModulo(MODULOS_SISCORE, false);
   } catch {
     return [];
   }
   const supabase = createServiceClient();
-  const vivas = (await lecturasVivas(supabase)) ?? [];
+  const vivas = (await lecturasVivas(supabase, u)) ?? [];
   const visibles: LecturaEnCurso[] = [];
   for (const v of vivas) {
     if (v.tiendaId && !(await sinAccesoATiendas(supabase, [v.tiendaId]))) visibles.push(v);
@@ -94,10 +115,11 @@ export async function empezarLecturaSiscore(
   if (elegida && clienteSesion && deSesion?.id !== elegida.id)
     return { error: `La sesión abierta en SISCORE es de ${clienteSesion}. Para ${elegida.nombre}, cierra sesión en SISCORE y entra con la cuenta de ${elegida.nombre}.` };
   const tienda = deSesion ?? elegida;
+  // De quien la pide: solo lecturas de sus países o las que empezó (auditoría de seguridad, 7 dic 2026).
   if (!tienda) return { error: "Elige una tienda antes de actualizar Servientrega." };
   const sinAcceso = await sinAccesoATiendas(supabase, [tienda.id]);
   if (sinAcceso) return { error: sinAcceso };
-  const vivas = await lecturasVivas(supabase);
+  const vivas = await lecturasVivas(supabase, u);
   if (!vivas) return { error: FALTA_AVANCE };
   const misma = vivas.find((v) => v.tiendaId === (tienda?.id ?? null));
   if (misma) return { error: `Ya se está leyendo Servientrega de ${misma.tienda}: ${porcentaje(misma.hechos, misma.total)} %${misma.total ? ` (${misma.hechos} de ${misma.total} guías)` : ""}. Espera a que termine.` };
@@ -137,15 +159,18 @@ async function guiasCerradas(supabase: ReturnType<typeof createServiceClient>, t
 
 /** El avance de una lectura (guías con su rastreo leídas de cuántas): lo manda la pantalla que lee, para que cualquiera vea el porcentaje. */
 export async function avanceLecturaSiscore(id: string, hechos: number, total: number): Promise<{ ok: true }> {
+  let u;
   try {
-    await requireAlgunModulo(MODULOS_SISCORE, true);
+    u = await requireAlgunModulo(MODULOS_SISCORE, true);
   } catch {
     return { ok: true };
   }
   if (!UUID.test(String(id))) return { ok: true };
   const h = Math.max(0, Math.floor(Number(hechos) || 0));
   const t = Math.max(h, Math.floor(Number(total) || 0));
-  await createServiceClient().from("tienda_guias_lecturas").update({ hechos: h, total: t, avance_en: new Date().toISOString() }).eq("id", id).eq("estado", "corriendo");
+  // Solo la lectura que esta persona empezó (la pantalla que lee manda su propio avance): nadie mantiene viva ni toca la de otro país
+  // (auditoría de seguridad, 7 dic 2026).
+  await createServiceClient().from("tienda_guias_lecturas").update({ hechos: h, total: t, avance_en: new Date().toISOString() }).eq("id", id).eq("estado", "corriendo").eq("iniciado_por", u.id);
   return { ok: true };
 }
 
@@ -163,7 +188,20 @@ export async function procesarLecturaSiscore(
     return { error: "Tu rol no tiene permiso para actualizar Servientrega." };
   }
   if (!UUID.test(String(id))) return { error: "Lectura no válida." };
-  const r = await guardarLecturaSiscore(createServiceClient(), id, { id: u.id, nombre: (u.nombre || u.email || "Alguien").trim() }, u.paisesPermitidos);
+  const supabase = createServiceClient();
+  // La lectura tiene que existir, seguir en curso y haberla empezado esta persona. Si se empezó para una tienda, tiene que ser de sus países y se guarda
+  // solo para esa tienda (`tiendaEsperada`). Antes se guardaba cualquier id con la tienda que dijera el archivo (auditoría de seguridad, 7 dic 2026).
+  // Una lectura sin tienda (desde «Datos» o con «todas» en Logística) sigue tomando la tienda del cliente del archivo, solo entre las tiendas de los
+  // países de la persona (`tiendasDeTodosLosPaises` en `guardarLecturaSiscore`).
+  const { data: l } = await supabase.from("tienda_guias_lecturas").select("id, tienda_id, estado, iniciado_por, tiendas(pais_id)").eq("id", id).maybeSingle();
+  if (!l || l.iniciado_por !== u.id || l.estado !== "corriendo") return { error: "Esta lectura ya no está en curso." };
+  let tiendaEsperada: string | null = null;
+  if (l.tienda_id) {
+    const deLaTienda = (Array.isArray(l.tiendas) ? l.tiendas[0] : l.tiendas) as { pais_id?: string } | null;
+    if (!deLaTienda || !(await puedeVerPaisId(supabase, u.paisesPermitidos, deLaTienda.pais_id ?? null))) return { error: SIN_ACCESO_PAIS };
+    tiendaEsperada = l.tienda_id as string;
+  }
+  const r = await guardarLecturaSiscore(supabase, id, { id: u.id, nombre: (u.nombre || u.email || "Alguien").trim() }, u.paisesPermitidos, { tiendaEsperada });
   if ("error" in r) return r;
   revalidatePath(RUTA);
   revalidatePath("/tienda-pedidos");
@@ -172,16 +210,19 @@ export async function procesarLecturaSiscore(
 
 /** La lectura falló en la pestaña de SISCORE (sesión vencida, SISCORE no respondió…): queda anotada con el motivo. */
 export async function fallarLecturaSiscore(id: string, motivo: string): Promise<{ ok: true }> {
+  let u;
   try {
-    await requireAlgunModulo(MODULOS_SISCORE, true);
+    u = await requireAlgunModulo(MODULOS_SISCORE, true);
   } catch {
     return { ok: true };
   }
   if (!UUID.test(String(id))) return { ok: true };
+  // Solo la lectura que esta persona empezó, como en «Actualizar este pedido» (auditoría de seguridad, 7 dic 2026).
   await createServiceClient()
     .from("tienda_guias_lecturas")
     .update({ estado: "error", fin: new Date().toISOString(), error: String(motivo ?? "").slice(0, 500) || "No se pudo leer SISCORE." })
     .eq("id", id)
-    .eq("estado", "corriendo");
+    .eq("estado", "corriendo")
+    .eq("iniciado_por", u.id);
   return { ok: true };
 }

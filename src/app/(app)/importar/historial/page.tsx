@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
 import { Pagina } from "@/components/ui/pagina";
-import { getUsuarioActual } from "@/lib/auth";
+import { getUsuarioActual, irSinPerfil } from "@/lib/auth";
 import { NOMBRE_MODULO, ORDEN_CARGA } from "@/lib/importar/reconocer";
 import { createServiceClient } from "@/lib/supabase/server";
 import { TablaHistorial, type FilaImportacion } from "./tabla-historial";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function HistorialImportacionesPage() {
   const usuario = await getUsuarioActual();
-  if (!usuario) redirect("/login");
+  if (!usuario) return irSinPerfil();
   const modulos = ORDEN_CARGA.filter((m) => usuario.modulos.includes(m));
   if (!modulos.length) redirect("/sin-acceso");
   const { data, error } = await createServiceClient()

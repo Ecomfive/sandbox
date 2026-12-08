@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
  * pantalla salen del diccionario y lo escrito por personas se traduce con Gemini (`traducirTextos`, guardado en `traducciones`).
  */
 export default async function PortalProveedorPage() {
-  const cuenta = await requireProveedor();
+  const cuenta = await requireProveedor({ conClaveTemporal: true });
   // Con la clave temporal que le dio un administrador, primero elige la suya.
   if (await tieneClaveTemporal()) return <ElegirClave idioma={await idiomaDeCuenta(cuenta.cuentaId)} nombre={cuenta.nombre} />;
   const supabase = createServiceClient();
