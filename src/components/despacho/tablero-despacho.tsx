@@ -75,6 +75,7 @@ export function TableroDespacho({
   clase,
   filas: iniciales,
   puedeEscribir: puedeArchivar,
+  puedeEstadoAsesores = false,
   hoy,
   archivados = false,
   mostrarHoy = true,
@@ -82,6 +83,8 @@ export function TableroDespacho({
   clase: Clase;
   filas: FilaTablero[];
   puedeEscribir: boolean;
+  /** Permite editar solo la columna «Estado asesores» en devoluciones sin habilitar el resto del tablero. */
+  puedeEstadoAsesores?: boolean;
   hoy: string;
   /** Si el grupo de hoy sale aunque esté vacío (no, cuando se mira un día o un rango del pasado para un cierre). */
   mostrarHoy?: boolean;
@@ -89,6 +92,7 @@ export function TableroDespacho({
   archivados?: boolean;
 }) {
   const puedeEscribir = puedeArchivar && !archivados;
+  const puedeEditarAsesores = (puedeEscribir || puedeEstadoAsesores) && !archivados;
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [guardando, empezar] = useTransition();
@@ -231,16 +235,17 @@ export function TableroDespacho({
     const valor = f[VALOR_ETIQUETA[col]] as string | null;
     const color = colorDe(col, valor);
     const abierto = menu === `${f.itemId}:${col}`;
+    const editable = puedeEscribir || (col === "estado_asesores" && puedeEditarAsesores);
     return (
       <>
         <button
           type="button"
-          disabled={!puedeEscribir}
+          disabled={!editable}
           onClick={() => setMenu(abierto ? null : `${f.itemId}:${col}`)}
           aria-haspopup="listbox"
           aria-expanded={abierto}
           aria-label={`${ETIQUETAS[col].titulo}: ${valor ?? "vacío"}`}
-          className={`block h-[38px] w-full px-2 text-xs font-semibold tracking-wide ${anilloFoco} ${puedeEscribir ? "cursor-pointer" : "cursor-default"}`}
+          className={`block h-[38px] w-full px-2 text-xs font-semibold tracking-wide ${anilloFoco} ${editable ? "cursor-pointer" : "cursor-default"}`}
           style={color ? { background: color, color: textoSobre(color) } : { background: "var(--muted)", color: "var(--muted-foreground)" }}
         >
           {valor ?? ""}
