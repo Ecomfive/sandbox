@@ -270,11 +270,12 @@ export function TableroDespacho({
     const esNum = campo in VALOR_NUMERO;
     const actual = f[(esNum ? VALOR_NUMERO[campo as CampoNumero] : VALOR_TEXTO[campo as CampoTexto]) as keyof FilaTablero] as string | number | null;
     const texto = actual === null || actual === undefined ? "" : String(actual);
+    const editable = puedeEscribir || (campo === "obs_asesores" && puedeEditarAsesores);
     return (
       <input
         key={`${f.itemId}:${campo}:${texto}`}
         defaultValue={texto}
-        readOnly={!puedeEscribir}
+        readOnly={!editable}
         inputMode={esNum ? "decimal" : undefined}
         aria-label={`${etiquetaAria} de ${f.numero ?? "la fila"}`}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}

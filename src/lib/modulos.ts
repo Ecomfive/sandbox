@@ -67,7 +67,7 @@ export const MODULOS: Modulo[] = [
   { clave: "tienda-logistica", etiqueta: "Logística (Gestión de tienda)" },
   { clave: "despacho-ciudad", etiqueta: "Envíos Delivery (Gestión de tienda)" },
   { clave: "despacho-devoluciones", etiqueta: "Devoluciones de ciudad (Gestión de tienda)" },
-  { clave: "despacho-devoluciones-asesores", etiqueta: "Devoluciones: cambiar estado asesores" },
+  { clave: "despacho-devoluciones-asesores", etiqueta: "Devoluciones: estado y observaciones de asesores" },
   { clave: "despacho-cambios", etiqueta: "Cambios y reembolsos (Gestión de tienda)" },
   { clave: "despacho-cambios-cuentas", etiqueta: "Cambios y reembolsos: ver los datos para reembolsar" },
   { clave: "tienda-cuanto-hay", etiqueta: "Mercancía existente: preguntar (Comunicación despacho)" },

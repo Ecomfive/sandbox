@@ -405,29 +405,21 @@ function ElegirPlantilla({
           key={n}
           className="flex flex-col gap-0.5 text-[11px] text-muted-foreground"
         >
-          {`{{${n}}}`} · {elegida.etiquetas[i]}
-          {esPersonalizada ? (
-            <textarea
-              rows={3}
-              maxLength={900}
-              value={valores[i] ?? ""}
-              onChange={(e) =>
-                setValores((v) => v.map((x, j) => (j === i ? e.target.value : x)))
-              }
-              placeholder="Escribe el mensaje personalizado para el cliente…"
-              className={`resize-y rounded-md border border-border-control bg-card p-2 text-xs text-foreground ${anilloFoco}`}
-              required
-            />
-          ) : (
-            <input
-              value={valores[i] ?? ""}
-              onChange={(e) =>
-                setValores((v) => v.map((x, j) => (j === i ? e.target.value : x)))
-              }
-              className={`h-8 rounded-md border border-border-control bg-card px-2 text-xs text-foreground ${anilloFoco}`}
-              required
-            />
-          )}
+          <span className="flex items-center justify-between gap-2">
+            <span>{`{{${n}}}`} · {elegida.etiquetas[i]}</span>
+            <span className="tabular-nums">{(valores[i] ?? "").length}/1000</span>
+          </span>
+          <textarea
+            rows={esPersonalizada ? 3 : 2}
+            maxLength={1000}
+            value={valores[i] ?? ""}
+            onChange={(e) =>
+              setValores((v) => v.map((x, j) => (j === i ? e.target.value : x)))
+            }
+            placeholder={esPersonalizada ? "Escribe el mensaje personalizado para el cliente…" : "Escribe el texto para esta variable…"}
+            className={`resize-y rounded-md border border-border-control bg-card p-2 text-xs text-foreground ${anilloFoco}`}
+            required
+          />
         </label>
       ))}
       <p className="m-0 rounded-md bg-muted px-2 py-1.5 text-xs whitespace-pre-wrap">

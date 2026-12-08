@@ -99,7 +99,7 @@ const sello = (usuario: UsuarioActual) => {
  * de pago, cobrado) actualiza el pedido al terminar. En devoluciones, «Estado asesores» en DESINTEGRADO pasa la fila a Rechazados / cancelados.
  */
 export async function cambiarCelda(itemId: string, campo: string, valor: string): Promise<Resultado> {
-  const r = await filaConPermiso(itemId, false, campo === "estado_asesores");
+  const r = await filaConPermiso(itemId, false, campo === "estado_asesores" || campo === "obs_asesores");
   if ("error" in r) return r;
   const { supabase, usuario, fila } = r;
   const set: Record<string, unknown> = sello(usuario);
