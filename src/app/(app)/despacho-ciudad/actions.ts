@@ -5,9 +5,10 @@ import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { SIN_ACCESO_TIENDA } from "@/lib/finanzas/acceso-tienda";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
+import { getUsuarioActual, requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { esColumnaEtiqueta, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, type Columna } from "@/lib/despacho/etiquetas";
 import { enlazarOrden, esDesintegrado, grupoDeEstado, leerReglasEstado, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
+import { sincronizarCambioEnMonday } from "@/lib/monday/escribir";
 import { archivosVisibles, copiarPendientes, type ArchivoVisible } from "@/lib/monday/comprobantes";
 import { hechoDesdeDespacho } from "@/lib/postventa/servidor";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -44,13 +45,20 @@ const TEXTOS: Record<string, { columna: string; titulo: string; max: number }> =
   obs_asesores: { columna: "observaciones_asesores", titulo: "Observaciones asesores", max: 500 },
 };
 
-/** La fila, con permiso de escritura en el módulo de su tablero. */
-async function filaConPermiso(itemId: string, esArchivo = false): Promise<{ supabase: Supabase; usuario: UsuarioActual; fila: Record<string, unknown> } | { error: string }> {
+const MODULO_ESTADO_ASESORES = "despacho-devoluciones-asesores";
+
+/** La fila, con permiso de escritura en el módulo de su tablero (o el permiso exclusivo de «Estado asesores» en devoluciones). */
+async function filaConPermiso(itemId: string, esArchivo = false, soloEstadoAsesores = false): Promise<{ supabase: Supabase; usuario: UsuarioActual; fila: Record<string, unknown> } | { error: string }> {
   if (!esItem(itemId)) return { error: "Fila no válida." };
   const supabase = createServiceClient();
   const { data: fila, error } = await supabase.from("mon_despachos").select("*").eq("item_id", itemId).maybeSingle();
   if (error || !fila) return { error: "Esa fila ya no existe." };
-  const usuario = await requireModuloEscritura(modulo(String(fila.clase)));
+  const usuarioSesion = soloEstadoAsesores && fila.clase === "devolucion" ? await getUsuarioActual() : null;
+  const tienePermisoAsesores =
+    !!usuarioSesion &&
+    usuarioSesion.modulos.includes(MODULO_ESTADO_ASESORES) &&
+    !usuarioSesion.modulosSoloLectura.includes(MODULO_ESTADO_ASESORES);
+  const usuario = tienePermisoAsesores ? usuarioSesion : await requireModuloEscritura(modulo(String(fila.clase)));
   // Solo filas de las tiendas de la persona (17 nov 2026: la gente de Nuvo, solo lo de Nuvo).
   if (!puedeVerUnidad(await cargarTiendasPermitidas(), (fila.unidad_id as string | null) ?? null)) return { error: SIN_ACCESO_TIENDA };
   if (fila.archivado_en && !esArchivo) return { error: "Esa fila está archivada: restáurala para cambiarla." };
@@ -92,7 +100,7 @@ const sello = (usuario: UsuarioActual) => {
  * de pago, cobrado) actualiza el pedido al terminar. En devoluciones, «Estado asesores» en DESINTEGRADO pasa la fila a Rechazados / cancelados.
  */
 export async function cambiarCelda(itemId: string, campo: string, valor: string): Promise<Resultado> {
-  const r = await filaConPermiso(itemId);
+  const r = await filaConPermiso(itemId, false, campo === "estado_asesores" || campo === "obs_asesores");
   if ("error" in r) return r;
   const { supabase, usuario, fila } = r;
   const set: Record<string, unknown> = sello(usuario);
@@ -143,10 +151,18 @@ export async function cambiarCelda(itemId: string, campo: string, valor: string)
   const { error } = await supabase.from("mon_despachos").update(set).eq("item_id", itemId);
   if (error) return { error: "No se pudo guardar." };
   await registrar(supabase, itemId, usuario, `${titulo}: ${antes ?? "vacío"} → ${nuevo ?? "vacío"}${set.grupo ? ` (pasa a ${set.grupo})` : ""}`);
+  const sync = await sincronizarCambioEnMonday(supabase, {
+    itemId,
+    tableroId: fila.tablero_id as string | null | undefined,
+    campo,
+    valor: nuevo,
+    grupoDestino: (set.grupo as string | undefined) ?? null,
+  });
   // Un reparto de Cambios y reembolsos (migración 0972) entregado pasa su solicitud a Hecho.
   if (campo === "estado" && nuevo === "ENTREGADO") await hechoDesdeDespacho(supabase, itemId, { id: usuario.id, nombre: quien(usuario) }).catch(() => null);
   if (["estado", "estado_asesores", "forma_pago", "cobrado"].includes(campo) || set.orden_id) actualizarPedidosDespues(usuario);
   for (const p of RUTAS) revalidatePath(p);
+  if ("error" in sync) return { error: `Se guardó en Ecomfive, pero Monday no respondió: ${sync.error}` };
   return {};
 }
 
@@ -172,7 +188,13 @@ export async function moverFila(itemId: string, destino: string): Promise<Result
   const { error } = await supabase.from("mon_despachos").update(set).eq("item_id", itemId);
   if (error) return { error: "No se pudo mover." };
   await registrar(supabase, itemId, usuario, texto);
+  const sync = await sincronizarCambioEnMonday(supabase, {
+    itemId,
+    tableroId: fila.tablero_id as string | null | undefined,
+    grupoDestino: destino,
+  });
   for (const p of RUTAS) revalidatePath(p);
+  if ("error" in sync) return { error: `Se movió en Ecomfive, pero Monday no respondió: ${sync.error}` };
   return {};
 }
 

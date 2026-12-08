@@ -9,7 +9,7 @@ import { horaDeMeta } from "@/lib/meta-ads/hora";
 import { guiaDeTope, topeDeProducto, type TopeProducto } from "@/lib/meta-ads/limite";
 import { dolares } from "@/lib/meta-ads/metricas";
 import { ordenarPor, type CriterioOrden, type Orden } from "@/lib/meta-ads/orden";
-import { margenBruto, precioMasBajo, precioMinimoDe, reglasIncumplidas, MARGEN_FINO, MIN_PEDIDOS_RENTABILIDAD, NOMBRE_FUENTE, NOMBRE_ESTADO_RENTABLE, REBAJA_QUE_CUENTA, type EstadoRentable } from "@/lib/meta-ads/rentabilidad";
+import { margenBruto, precioMasBajo, reglasIncumplidas, MARGEN_FINO, MIN_PEDIDOS_RENTABILIDAD, NOMBRE_FUENTE, NOMBRE_ESTADO_RENTABLE, REBAJA_QUE_CUENTA, type EstadoRentable } from "@/lib/meta-ads/rentabilidad";
 import { esSuplementoDeCampana } from "@/lib/meta-ads/suplementos";
 import type { ProductoVista } from "@/lib/meta-ads/vistas";
 import { guardarCostosMeta } from "./actions";
@@ -98,10 +98,10 @@ function PrecioMasBajo({ f, tope }: { f: FilaCosto; tope: number | null }) {
   );
 }
 
-/** Marca los suplementos: su precio no baja de $29.99. */
-function Suplemento({ clave }: { clave: string }) {
-  if (!esSuplementoDeCampana(clave)) return null;
-  return <span className="block text-xs font-normal text-muted-foreground">Suplemento · mínimo {dolares(precioMinimoDe(true))}</span>;
+/** Marca los suplementos: nunca bajan de $29.99. */
+function Suplemento({ nombre }: { nombre: string }) {
+  if (!esSuplementoDeCampana(nombre)) return null;
+  return <span className="block text-xs font-normal text-muted-foreground">Suplemento</span>;
 }
 
 function Cuidado({ estado }: { estado: EstadoRentable | null }) {
@@ -260,7 +260,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                     <p className="m-0 flex items-baseline justify-between gap-3">
                       <span className="min-w-0 break-words text-sm font-medium">
                         {f.nombre}
-                        <Suplemento clave={f.clave} />
+                        <Suplemento nombre={f.nombre} />
                       </span>
                       <span className="shrink-0 text-sm font-semibold">{plata(f.costo?.total)}</span>
                     </p>
@@ -324,7 +324,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                           <span className="block truncate" title={f.nombre}>
                             {f.nombre}
                           </span>
-                          <Suplemento clave={f.clave} />
+                          <Suplemento nombre={f.nombre} />
                         </th>
                         <td className="px-3 py-2.5 text-right">{dolares(f.gasto)}</td>
                         <td className="px-3 py-2.5 text-right">{f.cpa === null ? "Sin compras" : dolares(f.cpa)}</td>

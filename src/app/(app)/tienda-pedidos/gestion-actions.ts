@@ -407,11 +407,24 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
     if (paso === "entregado") {
       // Solo en el sistema (1 dic 2026, regla de Jhokser): en Shopify e iComfly no cambia nada hasta que el pago esté confirmado.
       if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya está entregado." };
-      if (ctx.orden.estadoEntrega !== "en_transito") return { error: "Primero hay que marcar el pedido como preparado." };
+      if (ctx.orden.estadoEntrega !== "en_transito" && ctx.orden.estadoEntrega !== "devuelta")
+        return { error: "Primero hay que marcar el pedido como preparado." };
       const bloqueo = await entregaBloqueada(ctx);
       if (bloqueo) return { error: bloqueo };
       const linea = lineaPaso("entregado", { nota });
-      const falla = await moverFaseEntrega(ctx, "en_transito", "entregada", { fase: "entregada", estado_entrega: "entregada", entregada_en: new Date().toISOString() }, linea);
+      const desdeDevuelta = ctx.orden.estadoEntrega === "devuelta";
+      const falla = await moverFaseEntrega(
+        ctx,
+        ctx.orden.estadoEntrega,
+        "entregada",
+        {
+          fase: "entregada",
+          estado_entrega: "entregada",
+          entregada_en: new Date().toISOString(),
+          ...(desdeDevuelta ? { motivo_cancelacion: null, fecha_devolucion: null } : {}),
+        },
+        linea,
+      );
       if (falla) return { error: falla };
       await registrar(ctx, ctx.orden.etiquetas, linea, "entregado");
       return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
