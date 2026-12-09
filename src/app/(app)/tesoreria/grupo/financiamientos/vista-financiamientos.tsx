@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase/client";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { claseCifra } from "@/components/af4/estilos-af4";
+import { Badge } from "@/components/ui/badge";
 import { Campo } from "@/components/ui/campo-ficha";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { FichaCrear } from "@/components/ui/ficha-crear";
@@ -22,6 +23,7 @@ import type { NombreFilas } from "@/lib/tabla/pie";
 import { ConfirmarEnFila } from "../../confirmar-en-fila";
 import {
   cambiarPaisFinanciamiento,
+  cambiarPaisFinanciamientos,
   crearFinanciamiento,
   descartarComprobantePago,
   eliminarPagoFinanciamiento,
@@ -81,21 +83,22 @@ export interface FilaFinanciamiento {
 export type Pais = { codigo: string; nombre: string };
 type Opcion = { id: string; nombre: string };
 
-const PUNTO: Record<EstadoFinanciamiento, string> = {
-  pagado: "bg-success",
-  parcial: "bg-info",
-  por_pagar: "bg-muted-foreground",
-  vencido: "bg-destructive",
-  por_confirmar: "bg-warning",
+/**
+ * El color de cada estado (9 dic 2026, pedido de Hernán: «agregarle colorcito… se ve muy triste»), los mismos tonos que los estados de Compras: verde lo pagado,
+ * azul lo pagado en parte, naranja lo pendiente, rojo lo vencido y amarillo lo que falta confirmar quién pagó. Se usa en el título de cada grupo y en la celda.
+ */
+const COLOR_ESTADO: Record<EstadoFinanciamiento, string> = {
+  pagado: "#299764",
+  parcial: "#0880EA",
+  por_pagar: "#ED5F00",
+  vencido: "#CE2C31",
+  por_confirmar: "#FFC53D",
 };
+/** El color por la etiqueta del grupo («Pagado», «Pendiente de pago»…). */
+const COLOR_POR_ETIQUETA = new Map(Object.entries(ETIQUETA_ESTADO_FIN).map(([estado, etiqueta]) => [etiqueta, COLOR_ESTADO[estado as EstadoFinanciamiento]]));
 
 function Estado({ estado }: { estado: EstadoFinanciamiento }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${PUNTO[estado]}`} />
-      {ETIQUETA_ESTADO_FIN[estado]}
-    </span>
-  );
+  return <Badge color={COLOR_ESTADO[estado]}>{ETIQUETA_ESTADO_FIN[estado]}</Badge>;
 }
 
 const DEF: DefTabla<FilaFinanciamiento> = {
@@ -558,24 +561,76 @@ function Dato({ titulo, cifra, children }: { titulo: string; cifra?: boolean; ch
   );
 }
 
-/** La barra de lo marcado: registrar un solo pago (un comprobante) para varias órdenes. */
-function BarraPagar({ marcadas, quitar, alPagar }: { marcadas: FilaFinanciamiento[]; quitar: () => void; alPagar: (claves: string[]) => void }) {
+/**
+ * La barra de lo marcado, fija abajo mientras se baja por la tabla (9 dic 2026): cambiar el país del financiamiento de todos a la vez y registrar un solo pago (un
+ * comprobante) para varias órdenes.
+ */
+function BarraPagar({ marcadas, paises, quitar, alPagar }: { marcadas: FilaFinanciamiento[]; paises: Pais[]; quitar: () => void; alPagar: (claves: string[]) => void }) {
+  const router = useRouter();
+  const { mostrarToast } = useToast();
+  const [pendiente, start] = useTransition();
   const abiertos = marcadas.filter((m) => m.pendiente > 0.005);
   const total = abiertos.reduce((a, m) => a + m.pendiente, 0);
+
+  function cambiarPais(codigo: string) {
+    if (!codigo) return;
+    const nombrePais = paises.find((p) => p.codigo === codigo)?.nombre ?? codigo;
+    start(async () => {
+      const r = await cambiarPaisFinanciamientos(
+        marcadas.map((m) => m.clave),
+        codigo,
+      );
+      if (r.error) {
+        mostrarToast(r.error, "destructive");
+        return;
+      }
+      const saltados = r.saltados ?? [];
+      const hechos = r.cambiados === 1 ? "1 financiamiento" : `${r.cambiados} financiamientos`;
+      mostrarToast(
+        saltados.length
+          ? `${hechos} a ${nombrePais}. No se cambiaron ${saltados.length}: ${saltados.slice(0, 2).join(" · ")}${saltados.length > 2 ? "…" : ""}`
+          : `Listo: ${hechos} a ${nombrePais}.`,
+        saltados.length ? "destructive" : undefined,
+      );
+      router.refresh();
+    });
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-lg">
-      <span className="font-medium">
-        {marcadas.length} marcados · {abiertos.length} con pendiente ({dinero2(total)})
+    <div
+      role="region"
+      aria-label="Financiamientos marcados"
+      aria-busy={pendiente}
+      className="sticky bottom-4 z-30 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border-control bg-card px-3 py-2 text-sm shadow-lg"
+    >
+      <span role="status" className="font-medium tabular-nums">
+        {marcadas.length} {marcadas.length === 1 ? "marcado" : "marcados"} · {abiertos.length} con pendiente ({dinero2(total)})
       </span>
+      <label className="flex items-center gap-1.5">
+        <span className="sr-only">Cambiar el país del financiamiento de los marcados</span>
+        <select
+          value=""
+          disabled={pendiente}
+          onChange={(e) => cambiarPais(e.target.value)}
+          className={`min-h-8 rounded-lg border border-border bg-card px-2 text-[13px] hover:bg-muted disabled:opacity-50 ${anilloFoco}`}
+        >
+          <option value="">{pendiente ? "Cambiando…" : "País del financiamiento…"}</option>
+          {paises.map((p) => (
+            <option key={p.codigo} value={p.codigo}>
+              {p.nombre}
+            </option>
+          ))}
+        </select>
+      </label>
       <button
         type="button"
-        disabled={!abiertos.length}
+        disabled={!abiertos.length || pendiente}
         onClick={() => alPagar(abiertos.map((m) => m.clave))}
-        className={`rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background disabled:opacity-50 ${anilloFoco}`}
+        className={`rounded-md bg-primario px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}
       >
         Registrar pago de {abiertos.length} {abiertos.length === 1 ? "orden" : "órdenes"}
       </button>
-      <button type="button" onClick={quitar} className={`rounded-md border border-border px-3 py-1.5 ${anilloFoco}`}>
+      <button type="button" onClick={quitar} disabled={pendiente} className={`rounded-md border border-border px-3 py-1.5 hover:bg-muted ${anilloFoco}`}>
         Quitar selección
       </button>
     </div>
@@ -621,6 +676,10 @@ export function VistaFinanciamientos({
         iconos={ICONOS}
         nombre={NOMBRE}
         claveFila={(r) => r.clave}
+        // Al agrupar por estado, cada grupo lleva el color de su estado (como en Compras).
+        etiquetaGrupo={(campo, grupo) =>
+          campo === "estado" && COLOR_POR_ETIQUETA.has(grupo.clave) ? <Badge color={COLOR_POR_ETIQUETA.get(grupo.clave)}>{grupo.etiqueta}</Badge> : <span className="font-semibold">{grupo.etiqueta}</span>
+        }
         accionPrincipal={puedeEscribir && financistas.length ? <NuevoFinanciamiento paises={paises} financistas={financistas} prefijos={prefijos} hoy={hoy} /> : undefined}
         abrirFila={{ etiqueta: (r) => `Ver el financiamiento ${r.nombre}`, alAbrir: (r) => setAbierta(r.clave) }}
         seleccion={
@@ -630,6 +689,7 @@ export function VistaFinanciamientos({
                 barra: (m, quitar) => (
                   <BarraPagar
                     marcadas={m}
+                    paises={paises}
                     quitar={quitar}
                     alPagar={(claves) => {
                       quitar();

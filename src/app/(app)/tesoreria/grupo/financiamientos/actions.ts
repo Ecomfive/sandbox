@@ -319,6 +319,43 @@ export async function cambiarPaisFinanciamiento(clave: unknown, paisFinanciado: 
   }
 }
 
+/**
+ * Cambia el país del financiamiento de varios a la vez (la barra de lo marcado, pedido de Hernán del 9 dic 2026). Va uno por uno con la misma regla que la ficha;
+ * los que vienen del libro (o fallan) se saltan y se dicen. Devuelve cuántos cambió.
+ */
+export async function cambiarPaisFinanciamientos(claves: unknown, paisFinanciado: unknown): Promise<{ error?: string; cambiados?: number; saltados?: string[] }> {
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (!Array.isArray(claves) || claves.length === 0) return { error: "Marca al menos un financiamiento." };
+    if (claves.length > 500) return { error: "Son demasiados a la vez (máximo 500)." };
+    if (claves.some((c) => typeof c !== "string" || !CLAVE.test(c))) return { error: "Financiamiento inválido." };
+    if (typeof paisFinanciado !== "string" || !PAIS.test(paisFinanciado)) return { error: "Elige el país del financiamiento." };
+    const supabase = createServiceClient();
+    const ctx = await contextoGrupo(supabase);
+    if ("error" in ctx) return ctx;
+    const n = (p: string | null) => (p ? (ctx.nombres.get(p) ?? p) : "—");
+    const cambiados: string[] = [];
+    const saltados: string[] = [];
+    for (const clave of [...new Set(claves as string[])]) {
+      const r = await cambiarPaises(supabase, ctx, clave, paisFinanciado, undefined);
+      if ("error" in r) saltados.push(`${clave}: ${r.error}`);
+      else if (r.antes.financiado !== paisFinanciado) cambiados.push(`${clave} (${n(r.antes.financiado)})`);
+    }
+    if (cambiados.length) {
+      await registrarAuditoria({
+        accion: "paises_financiamiento",
+        entidad: "fin_grupo_movimientos",
+        detalle: `País del financiamiento → ${n(paisFinanciado)} en ${cambiados.length}: ${cambiados.join(", ")}`.slice(0, 2000),
+      });
+    }
+    revalidar();
+    return { cambiados: cambiados.length, saltados };
+  } catch (e) {
+    return atrapar(e, "No se pudo cambiar.");
+  }
+}
+
 /** Quita un pago de un financiamiento (y la cuenta entre países que dejó). */
 export async function eliminarPagoFinanciamiento(id: unknown): Promise<{ error?: string }> {
   try {
