@@ -60,6 +60,8 @@ test("republicar: 30 días sin ninguna venta, activa y de nuestra bodega (nunca 
   assert.equal(r({ ...base, hayVentas: false }, hoy), false, "sin datos de Dropi no se sabe");
   assert.equal(r(base, hoy, { dias_republicar: 60 }), false, "el plazo sale de las reglas");
   assert.equal(r({ ...base, stock: 29 }, hoy), false, "con menos de 30 unidades no se invita a republicar");
+  assert.equal(r({ ...base, esperaHasta: "2027-01-08" }, hoy), false, "esperando un mes: no sale");
+  assert.equal(r({ ...base, esperaHasta: "2026-10-22" }, hoy), true, "pasada la espera, vuelve sola");
   assert.equal(r({ ...base, stock: 30 }, hoy), true, "30 ya alcanza");
   assert.equal(r({ ...base, stock: 10 }, hoy, { dias_republicar: 30, stock_minimo_republicar: 0 }), true, "en 0 no hay mínimo");
   assert.equal(r({ ...base, stock: 40 }, hoy, { dias_republicar: 30, stock_minimo_republicar: 50 }), false, "el mínimo sale de las reglas");

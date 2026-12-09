@@ -179,10 +179,12 @@ export const esBodegaDropi = (id: number | null | undefined): boolean => id !== 
  * bodega conocida o sin datos de ventas de Dropi, no se sabe: no sale.
  */
 export function necesitaRepublicar(
-  p: { archivada: boolean; enDropi: EnDropi; bodegaId: number | null; hayVentas: boolean; ultimaVenta: string | null; publicadaDesde: string | null; privada?: boolean; stock?: number | null; netas30?: number | null },
+  p: { archivada: boolean; enDropi: EnDropi; bodegaId: number | null; hayVentas: boolean; ultimaVenta: string | null; publicadaDesde: string | null; privada?: boolean; stock?: number | null; netas30?: number | null; esperaHasta?: string | null },
   hoy: string,
   reglas: Pick<Reglas, "dias_republicar"> & Partial<Pick<Reglas, "stock_minimo_republicar">> = REGLAS_DEFECTO,
 ): boolean {
+  // «Esperar un mes» (9 dic 2026, PUB-0674): mientras dura la espera la publicación tampoco sale en «Republicar»; pasado ese día, si sigue sin vender, vuelve sola.
+  if (p.esperaHasta && p.esperaHasta.slice(0, 10) > hoy) return false;
   // Una privada no se republica (pedido de Alcides, 25 oct 2026): es de un solo dropshipper y republicarla le cambia el ID.
   // Sin stock no se republica (25 oct 2026, pedido de Alcides): no vende porque no hay qué vender, no porque esté vieja.
   if (p.stock != null && p.stock <= 0) return false;

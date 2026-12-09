@@ -24,9 +24,10 @@ export function VendePocoEspera({ p, puedeEscribir }: { p: FilaPublicacion; pued
   const [nota, setNota] = useState("");
   const idNota = useId();
   const vende = p.acciones.includes("vende_poco");
+  const republica = p.acciones.includes("republicar");
   const espera = p.vendePocoEspera;
-  // Solo se ve cuando sale en «Vende poco» o cuando alguien eligió esperar (la espera por un cambio de precio ya la dice la tarjeta).
-  if (!vende && !espera) return null;
+  // Solo se ve cuando sale en «Vende poco» o «Republicar», o cuando alguien eligió esperar (la espera por un cambio de precio ya la dice la tarjeta).
+  if (!vende && !republica && !espera) return null;
 
   const guardar = (valor: string | null) =>
     empezar(async () => {
@@ -46,14 +47,14 @@ export function VendePocoEspera({ p, puedeEscribir }: { p: FilaPublicacion; pued
         <p className="m-0 min-w-0 flex-1">
           {espera ? (
             <>
-              <span className="font-semibold">Esperando hasta el {dia(espera.hasta)}</span> sin cambiar el precio
+              <span className="font-semibold">Esperando hasta el {dia(espera.hasta)}</span> sin cambiar el precio ni republicar
               {espera.nota ? <>: {espera.nota}</> : "."}
               {espera.por && <span className="text-muted-foreground"> · {espera.por}</span>}
               {vende && " Ya vuelve a salir en «Vende poco»."}
             </>
           ) : (
             <>
-              <span className="font-semibold">Vende poco</span>
+              <span className="font-semibold">{vende ? "Vende poco" : "Sin ventas para republicar"}</span>
               {ventas != null && <>: {ventas.toLocaleString("es-PA")} ventas en los últimos 30 días</>}.
             </>
           )}
@@ -86,7 +87,7 @@ export function VendePocoEspera({ p, puedeEscribir }: { p: FilaPublicacion; pued
             <button type="button" className={botonClaro} disabled={pendiente} onClick={() => setAbierto(false)}>
               Cancelar
             </button>
-            <span className="text-xs text-muted-foreground">Sale de «Vende poco» por 30 días; si sigue vendiendo poco, vuelve sola.</span>
+            <span className="text-xs text-muted-foreground">Sale de «Vende poco» y «Republicar» por 30 días; si sigue igual, vuelve sola.</span>
           </div>
         </div>
       )}
