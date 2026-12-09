@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ProductoProveedor } from "./sincronizar-dropi";
-import { enDropiSinPublicacion, esServicioDropi, parecidasA, type PublicacionParaCruzar } from "./sin-publicacion";
+import { enDropiSinPublicacion, esServicioDropi, parecidasA, puedeRecibirIdDeDropi, type PublicacionParaCruzar } from "./sin-publicacion";
 
 const prod = (id: number, nombre: string, extra: Partial<ProductoProveedor> = {}): ProductoProveedor => ({
   id,
@@ -74,4 +74,11 @@ test("parecidasA: pide dos palabras en común y ordena por parecido, las activas
   // «Crema» sola no hace parecidas.
   assert.deepEqual(parecidasA("Crema de Manos", pubs), []);
   assert.deepEqual(parecidasA("", pubs), []);
+});
+
+test("el ID de un producto que ya está en Dropi se le puede poner a un borrador, salvo que espere publicarse", () => {
+  assert.equal(puedeRecibirIdDeDropi({ sinId: true, estadoPublicacion: "borrador", cambioCrearPendiente: false }), true, "el borrador al que se le subió el producto a mano");
+  assert.equal(puedeRecibirIdDeDropi({ sinId: true, estadoPublicacion: "borrador", cambioCrearPendiente: true }), false, "crearía el producto otra vez");
+  assert.equal(puedeRecibirIdDeDropi({ sinId: true, estadoPublicacion: "activo", cambioCrearPendiente: false }), true);
+  assert.equal(puedeRecibirIdDeDropi({ sinId: false, estadoPublicacion: "activo", cambioCrearPendiente: false }), false, "ya tiene ID");
 });

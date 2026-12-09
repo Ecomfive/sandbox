@@ -26,7 +26,7 @@ import { CalculadoraMargen } from "./calculadora-margen";
 import { ProveedorMoneda } from "./moneda-contexto";
 import { MONEDA_DOLAR, type MonedaPublicaciones } from "@/lib/publicaciones/moneda";
 import { AvisoSinPublicacion } from "./sin-publicacion";
-import type { ProductoSinPublicacion } from "@/lib/publicaciones/sin-publicacion";
+import { puedeRecibirIdDeDropi, type ProductoSinPublicacion } from "@/lib/publicaciones/sin-publicacion";
 import { idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 
 const NOMBRE: NombreFilas = { singular: "publicación", plural: "publicaciones" };
@@ -140,9 +140,12 @@ export function TablaPublicaciones({
     return actual?.sku ? publicaciones.filter((p) => p.id !== actual.id && p.sku?.id === actual.sku!.id) : [];
   }, [abierta, publicaciones]);
   const i = abierta ? orden.indexOf(abierta) : -1;
-  // A qué publicación se le puede poner el ID de un producto que está en Dropi sin publicación: las que aún no tienen ID (no un borrador).
+  // A qué publicación se le puede poner el ID de un producto que está en Dropi sin publicación: las que aún no tienen ID, también un borrador (si no espera «Publicar en Dropi»).
   const sinId = useMemo(
-    () => publicaciones.filter((p) => !idsDeDropi(p.dropiId).length && p.estadoPublicacion !== "borrador").map((p) => ({ id: p.id, numero: p.numero, nombre: p.nombre })),
+    () =>
+      publicaciones
+        .filter((p) => puedeRecibirIdDeDropi({ sinId: !idsDeDropi(p.dropiId).length, estadoPublicacion: p.estadoPublicacion, cambioCrearPendiente: p.cambioDropi?.tipo === "crear" && p.cambioDropi.estado !== "aplicado" }))
+        .map((p) => ({ id: p.id, numero: p.numero, nombre: p.nombre })),
     [publicaciones],
   );
   // La ficha se dibuja en `<body>` (portal): con `?abrir=` arranca abierta, así que solo se monta ya en el navegador (en el
