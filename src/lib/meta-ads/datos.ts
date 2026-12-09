@@ -31,6 +31,7 @@ import { claveDeResultados, leerValorResultados } from "./vigilancias";
 import { claveDeInterpretacion, leerValorInterpretacion, type InterpretacionGuardada } from "./interpretacion-guardada";
 import { agruparProductos } from "./productos";
 import type { ActividadVista, AnalisisVideoVista, AnuncioVista, CampanaVista, Grupo, ProductoVista, VideoVista } from "./vistas";
+import { creadorDeTeamIA, esTeamIA } from "./team-ia";
 import { DIAS_COMPARADOS, DIAS_RECIENTES } from "./ventana";
 
 export const SIN_MIGRACION_META = "Falta correr la migración 0320 (Anuncios Meta) en Supabase.";
@@ -424,7 +425,9 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
     if (!g.miniatura && a.miniatura) g.miniatura = a.miniatura as string;
     // El número del video («V3») sale del nombre del anuncio: así se sabe cuál de la tanda es.
     g.numero ??= numeroDeVideo(`${a.nombre as string} ${(a.titulo as string | null) ?? ""}`);
-    g.detalle.push({ id: a.id as string, nombre: a.nombre as string, activo: a.estado === "ACTIVE", campanaId: a.campana_id as string, campanaNombre: c?.nombre ?? "", etapa: c?.etapa ?? null, r: sinResultados() });
+    // «TEAM IA» en el nombre del anuncio o de su campaña: los videos generados con IA que se están probando (y, si lo dice, quién los hizo).
+    const teamIA = esTeamIA(a.nombre as string, c?.nombre);
+    g.detalle.push({ id: a.id as string, nombre: a.nombre as string, activo: a.estado === "ACTIVE", campanaId: a.campana_id as string, campanaNombre: c?.nombre ?? "", etapa: c?.etapa ?? null, r: sinResultados(), teamIA, creador: teamIA ? creadorDeTeamIA(a.nombre as string, c?.nombre) : null, campanaR: c?.r });
     videosMapa.set(v, g);
   }
   const masFrecuente = (m: Map<string, number>) => [...m].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
@@ -434,7 +437,8 @@ export async function cargarAnunciosMeta(supabase: SupabaseClient, o: { paisId: 
       .map(([id, g]) => {
         const producto = masFrecuente(g.productos);
         const detalle = g.detalle.map((d) => ({ ...d, r: porAnuncioMapa.get(d.id) ?? sinResultados() })).sort((x, y) => y.r.gasto - x.r.gasto);
-        return { id, nombre: g.nombre, miniatura: g.miniatura, producto, angulo: analisisDe.get(id)?.angulo ?? masFrecuente(g.angulos), analisis: analisisDe.get(id) ?? null, campanas: g.campanas.size, anuncios: g.anuncios, numero: g.numero, anunciosDetalle: detalle, r: porVideo.get(id) ?? sinResultados(), tope: topePorClave.get(claveDeProducto(producto)) ?? CPA_TOPE_PREDETERMINADO };
+        const creadores = [...new Set(detalle.map((d) => d.creador).filter((x): x is string => !!x))];
+        return { id, nombre: g.nombre, miniatura: g.miniatura, producto, angulo: analisisDe.get(id)?.angulo ?? masFrecuente(g.angulos), analisis: analisisDe.get(id) ?? null, campanas: g.campanas.size, anuncios: g.anuncios, numero: g.numero, anunciosDetalle: detalle, r: porVideo.get(id) ?? sinResultados(), tope: topePorClave.get(claveDeProducto(producto)) ?? CPA_TOPE_PREDETERMINADO, teamIA: detalle.some((d) => d.teamIA), creadorIA: creadores.length === 1 ? creadores[0] : null };
       })
       .filter((v) => v.r.gasto > 0)
       .sort((a, b) => b.r.gasto - a.r.gasto);

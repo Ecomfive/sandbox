@@ -30,13 +30,15 @@ import { anguloDeVideo, DEF_VIDEOS } from "./def-videos";
 import { EstructuraYLlamado } from "./estructura-video";
 import { ReproductorVideo } from "./reproductor-video";
 import { TarjetaVideo } from "./tarjeta-video";
-import { AVISO_POCA_DATA, Cifra, InsigniaEtapa, InsigniaPrioridad, MetricasEnLinea, QueHacer } from "./piezas";
+import { AVISO_POCA_DATA, Cifra, InsigniaEtapa, InsigniaPrioridad, InsigniaTeamIA, MetricasEnLinea, QueHacer } from "./piezas";
+import { pesoEnCampana } from "@/lib/meta-ads/team-ia";
+import { cpa as cpaDe } from "@/lib/meta-ads/metricas";
 import { nombreDeAngulo } from "@/lib/meta-ads/angulo-detalle";
 
 const urlSegura = (u: string | null) => (u && /^https:\/\//i.test(u) ? u : null);
 
 const NOMBRE: NombreFilas = { singular: "video", plural: "videos" };
-const ICONOS: Record<string, IconoComp> = { nombre: AnunciosIcon, campanaTexto: AnunciosIcon, angulo: EtiquetaIcon, producto: ProductoIcon, campana: AnunciosIcon, etapa: EtiquetaIcon, veredicto: MargenIcon, datos: FiltroIcon, analisis: RobotIcon, gancho: FiltroIcon, formato: FiltroIcon, ctaTipo: FiltroIcon, recurso: FiltroIcon, llegaCta: MargenIcon, activo: EstadoIcon, gasto: MargenIcon, compras: MargenIcon, cpa: MargenIcon, hook: MargenIcon, hold: MargenIcon, ctr: MargenIcon, campanas: AnunciosIcon, anuncios: AnunciosIcon };
+const ICONOS: Record<string, IconoComp> = { nombre: AnunciosIcon, origen: RobotIcon, campanaTexto: AnunciosIcon, angulo: EtiquetaIcon, producto: ProductoIcon, campana: AnunciosIcon, etapa: EtiquetaIcon, veredicto: MargenIcon, datos: FiltroIcon, analisis: RobotIcon, gancho: FiltroIcon, formato: FiltroIcon, ctaTipo: FiltroIcon, recurso: FiltroIcon, llegaCta: MargenIcon, activo: EstadoIcon, gasto: MargenIcon, compras: MargenIcon, cpa: MargenIcon, hook: MargenIcon, hold: MargenIcon, ctr: MargenIcon, campanas: AnunciosIcon, anuncios: AnunciosIcon };
 
 /** Las columnas que ve cada persona en Videos (se eligen con «Columnas»): por defecto las de siempre. */
 const COLUMNAS_VIDEOS: ClaveColumna[] = PRESETS_COLUMNAS.find((p) => p.id === "basico")!.columnas;
@@ -61,9 +63,10 @@ function FilaVideo({ x, alAbrir, columnas }: { x: VideoVista; alAbrir: () => voi
             {x.numero && <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-xs font-semibold">{x.numero}</span>}
             {x.nombre}
           </span>
-          {x.pendiente && (
-            <span className="flex">
+          {(x.pendiente || x.teamIA) && (
+            <span className="flex flex-wrap gap-1.5">
               <InsigniaPrioridad pendiente={x.pendiente} />
+              {x.teamIA && <InsigniaTeamIA creador={x.creadorIA} />}
             </span>
           )}
           <span className="truncate text-xs text-muted-foreground">
@@ -289,6 +292,11 @@ export function ListaVideos({ videos, escribe, iaConectada, sinAnalizar, abrirIn
             <span className="min-w-0 break-words text-lg font-semibold">
               {v.numero ? `${v.numero} · ` : ""}
               {v.nombre}
+              {v.teamIA && (
+                <span className="ml-2 align-middle">
+                  <InsigniaTeamIA creador={v.creadorIA} />
+                </span>
+              )}
             </span>
           )
         }
@@ -331,6 +339,11 @@ export function ListaVideos({ videos, escribe, iaConectada, sinAnalizar, abrirIn
                       {a.nombre}
                       {!a.activo && <span className="ml-2 text-xs font-normal text-muted-foreground">apagado</span>}
                     </p>
+                    {a.teamIA && (
+                      <p className="m-0">
+                        <InsigniaTeamIA creador={a.creador} />
+                      </p>
+                    )}
                     <p className="m-0 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <InsigniaEtapa etapa={a.etapa} />
                       <Link href={`/anuncios-meta/campanas?abrir=${a.campanaId}`} className="min-w-0 truncate underline underline-offset-2 hover:text-foreground">
@@ -342,6 +355,7 @@ export function ListaVideos({ videos, escribe, iaConectada, sinAnalizar, abrirIn
                       <span>{a.r.compras} compras</span>
                     </p>
                     {a.r.gasto > 0 && <MetricasEnLinea r={a.r} tope={v.tope} />}
+                    {a.r.gasto > 0 && a.campanaR && a.campanaR.gasto > 0 && <PesoEnCampana anuncio={a.r} campana={a.campanaR} />}
                   </li>
                 ))}
               </ul>
@@ -350,6 +364,26 @@ export function ListaVideos({ videos, escribe, iaConectada, sinAnalizar, abrirIn
         )}
       </Ventana>
     </>
+  );
+}
+
+/** Cuánto pesó este anuncio en su campaña: qué parte del gasto y de las compras fue suyo y cómo habría quedado el CPA de la campaña sin él. */
+function PesoEnCampana({ anuncio, campana }: { anuncio: VideoVista["r"]; campana: VideoVista["r"] }) {
+  const p = pesoEnCampana(anuncio, campana);
+  if (p.gastoPct === null) return null;
+  const redondo = (n: number) => `${Math.round(n)} %`;
+  if (p.gastoPct >= 99.5) return <p className="m-0 text-xs text-muted-foreground">Es lo único que gastó esa campaña en el periodo.</p>;
+  return (
+    <p className="m-0 text-xs text-muted-foreground">
+      En su campaña: {redondo(p.gastoPct)} del gasto{p.comprasPct !== null ? ` y ${redondo(p.comprasPct)} de las compras` : ""}.
+      {p.cpaSinEl !== null && p.cpaCampana !== null && (
+        <>
+          {" "}
+          Sin este anuncio la campaña tendría CPA {dolares(p.cpaSinEl)} (con él, {dolares(p.cpaCampana)}).
+        </>
+      )}
+      {anuncio.compras === 0 && anuncio.gasto > 0 && cpaDe(campana) !== null ? " Gastó sin traer compras." : ""}
+    </p>
   );
 }
 

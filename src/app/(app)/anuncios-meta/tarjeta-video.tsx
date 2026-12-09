@@ -6,7 +6,7 @@ import { confiable, dolares } from "@/lib/meta-ads/metricas";
 import { formatoDuracion } from "@/lib/meta-ads/duracion";
 import type { VideoVista } from "@/lib/meta-ads/vistas";
 import { anguloDeVideo } from "./def-videos";
-import { InsigniaPrioridad, Nivel } from "./piezas";
+import { InsigniaPrioridad, InsigniaTeamIA, Nivel } from "./piezas";
 import { BotonPlay } from "./reproductor-video";
 import { nombreDeAngulo } from "@/lib/meta-ads/angulo-detalle";
 
@@ -55,6 +55,7 @@ export function TarjetaVideo({ x, columnas, posicion, alAbrir, alReproducir }: {
         <span className="line-clamp-2 text-sm font-semibold text-foreground">{x.nombre}</span>
         <span className="flex flex-wrap gap-1.5">
           <InsigniaPrioridad pendiente={x.pendiente} />
+          {x.teamIA && <InsigniaTeamIA creador={x.creadorIA} />}
           {x.numero && <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium">{x.numero}</span>}
           <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">{angulo ? `${nombreDeAngulo(angulo, x.analisis?.anguloDetalle)}${x.analisis?.estado === "sin_archivo" ? " (provisional)" : ""}` : "Sin analizar"}</span>
           {x.analisis?.ganchoTipo && <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">Gancho: {x.analisis.ganchoTipo}</span>}
