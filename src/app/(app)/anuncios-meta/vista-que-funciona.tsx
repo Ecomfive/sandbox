@@ -249,7 +249,7 @@ export function QueFunciona({ productos, productoActual, ver, grupos, gruposVide
   );
 }
 
-function Chip({ activo, texto, ayuda, alPulsar }: { activo: boolean; texto: string; ayuda: string; alPulsar: () => void }) {
+export function Chip({ activo, texto, ayuda, alPulsar }: { activo: boolean; texto: string; ayuda: string; alPulsar: () => void }) {
   return (
     <Tooltip texto={ayuda}>
       <button type="button" aria-pressed={activo} onClick={alPulsar} className={`min-h-9 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground ${activo ? "border-foreground bg-foreground text-background" : "border-border-control bg-card text-muted-foreground hover:bg-muted"}`}>
@@ -351,7 +351,7 @@ function UsoDelTope({ g, firme }: { g: Grupo; firme: boolean }) {
 }
 
 /** Los grupos de una dimensión: la comparación de CPA con su promedio y la tabla completa. */
-function TablaDeGrupos({ grupos, filas, alElegir, dimension, unidad, sinDato, porVideo }: { grupos: Grupo[]; /** Las filas de la tabla si son menos que los grupos (una búsqueda): los promedios y las barras siguen midiendo todos. */ filas?: Grupo[]; /** Si viene, el nombre de cada fila se puede tocar (abre ese producto). */ alElegir?: (g: Grupo) => void; dimension: string; unidad: string; sinDato: number; porVideo: boolean }) {
+export function TablaDeGrupos({ grupos, filas, alElegir, dimension, unidad, sinDato, porVideo }: { grupos: Grupo[]; /** Las filas de la tabla si son menos que los grupos (una búsqueda): los promedios y las barras siguen midiendo todos. */ filas?: Grupo[]; /** Si viene, el nombre de cada fila se puede tocar (abre ese producto). */ alElegir?: (g: Grupo) => void; dimension: string; unidad: string; sinDato: number; porVideo: boolean }) {
   const total = sumaDeGrupos(grupos);
   const promedio = total.r.compras > 0 ? total.r.gasto / total.r.compras : null;
   const conCompras = grupos.filter((g) => g.r.compras > 0).slice(0, 10);

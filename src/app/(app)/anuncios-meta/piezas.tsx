@@ -73,6 +73,11 @@ export function InsigniaEtapa({ etapa }: { etapa: Etapa | null }) {
   return etapa ? <Badge tone={TONO_ETAPA[etapa]}>{NOMBRE_ETAPA[etapa]}</Badge> : <Badge tone="neutral">Sin etapa</Badge>;
 }
 
+/** Un video generado con IA de los que se están probando (el nombre de su anuncio o campaña dice «TEAM IA»); con el creador si el nombre lo dice. */
+export function InsigniaTeamIA({ creador }: { creador?: string | null }) {
+  return <Badge tone="azul">{creador ? `Team IA · ${creador}` : "Team IA"}</Badge>;
+}
+
 export function InsigniaEstructura({ estructura, puja }: { estructura: Estructura | null; puja: Puja | null }) {
   if (!estructura && !puja) return <Badge tone="neutral">Sin datos</Badge>;
   return (

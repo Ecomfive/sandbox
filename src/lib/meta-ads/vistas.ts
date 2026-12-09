@@ -179,9 +179,27 @@ export interface VideoVista {
   /** El análisis de la IA, si ya se hizo. */
   analisis: AnalisisVideoVista | null;
   /** Los anuncios que usan este video y a qué campaña pertenece cada uno (últimos 30 días). */
-  anunciosDetalle: { id: string; nombre: string; activo: boolean; campanaId: string; campanaNombre: string; etapa: Etapa | null; r: Resultados }[];
+  anunciosDetalle: {
+    id: string;
+    nombre: string;
+    activo: boolean;
+    campanaId: string;
+    campanaNombre: string;
+    etapa: Etapa | null;
+    r: Resultados;
+    /** El anuncio o su campaña dicen «TEAM IA»: es uno de los videos generados con IA que se están probando. */
+    teamIA?: boolean;
+    /** Quién generó el video, si el nombre lo dice (Luis o Jesús). */
+    creador?: string | null;
+    /** Lo que sacó la campaña entera en el periodo, para medir cuánto pesó este anuncio en ella. */
+    campanaR?: Resultados;
+  }[];
   r: Resultados;
   tope: number;
+  /** Alguno de sus anuncios es de Team IA (los videos generados con IA que se están probando). */
+  teamIA?: boolean;
+  /** Quién lo generó (Luis o Jesús), si los nombres de sus anuncios lo dicen; null si no. */
+  creadorIA?: string | null;
 }
 
 export interface Grupo {
