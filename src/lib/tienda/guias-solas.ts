@@ -12,7 +12,9 @@ import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { cargarGuiaSiFalta } from "./escribir-shopify";
 import { MOTIVOS_GUIA_SIN_CARGAR, desdeGuiasSolas, esperaDeIcomfly, guiaSolaSinShopify, leerGuia, lineaPaso } from "./gestion-atc";
-import { guiaPorWhatsapp } from "./guia-cliente";
+import { guiaConPlantilla, guiaPorWhatsapp } from "./guia-cliente";
+import { avisoDeGuia, telefonoParaIcomfly } from "./chat-tienda";
+import { leerChat } from "./chat-tienda-datos";
 import { etiquetasDe } from "./ordenes-finanzas";
 import { appDeTienda } from "./shopify-app";
 
@@ -28,6 +30,8 @@ export interface ResultadoGuiasSolas {
   aviso: string | null;
   /** Los WhatsApp de la guía que iComfly había frenado por ir muy rápido y salieron ahora. */
   reenviados?: number;
+  /** Los WhatsApp de la guía que WhatsApp rechazó por pasar de 24 h y se volvieron a mandar con la plantilla. */
+  porPlantilla?: number;
 }
 
 const AUTOR = "Sistema (guía de SISCORE)";
@@ -44,6 +48,8 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
   const codigoPais = String(pais?.codigo ?? "PA");
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
   const reenviados = await reintentarAvisosFrenados(supabase, { tiendaId, nombre, codigoPais, persona, desde: desdeGuiasSolas(hoy), hasta: Math.min(hasta, Date.now() + 20_000) });
+  // Las guías que se mandaron por WhatsApp como texto y WhatsApp rechazó (pasadas las 24 h) se vuelven a mandar con la plantilla.
+  const porPlantilla = await repararAvisosFallidos(supabase, { tiendaId, nombre, codigoPais, persona, hasta: Math.min(hasta, Date.now() + 40_000) }).catch(() => 0);
 
   const { data: guias, error } = await supabase
     .from("tienda_guias")
@@ -55,7 +61,7 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
     .or("shopify_estado.is.null,shopify_estado.eq.pendiente")
     .limit(500);
   if (error) return vacio(/shopify_estado/.test(error.message) ? "Falta correr en Supabase la migración 0361 (guías solas en Shopify)." : `No se pudieron leer las guías: ${error.message}`);
-  if (!guias?.length) return { ...vacio(null), reenviados };
+  if (!guias?.length) return { ...vacio(null), reenviados, porPlantilla };
   // Primero las que van en camino (al cliente le sirve el aviso), y dentro de ellas las que nunca se intentaron, de la más nueva a la más vieja.
   const entregada = (g: { estado_grupo: unknown }) => g.estado_grupo === "entregado";
   const lista = [...guias].sort(
@@ -73,7 +79,7 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
       ordenes.set(o.id as string, { numero: String(o.numero ?? ""), etiquetas: etiquetasDe(o.etiquetas as string | null), estadoEntrega: (o.estado_entrega as string | null) ?? null, guia: (o.guia as string | null) ?? null });
   }
 
-  const r: ResultadoGuiasSolas = { ...vacio(null), reenviados };
+  const r: ResultadoGuiasSolas = { ...vacio(null), reenviados, porPlantilla };
   const auditoria: EntradaAuditoria[] = [];
   const marcar = (guia: string, cambios: Record<string, unknown>) => supabase.from("tienda_guias").update({ ...cambios, shopify_en: new Date().toISOString() }).eq("guia", guia);
   const pendiente = async (guia: string, motivo: string) => {
@@ -191,6 +197,47 @@ async function reintentarAvisosFrenados(
     }
     await supabase.from("tienda_guias").update({ aviso_cliente: "whatsapp", shopify_motivo: null, shopify_en: new Date().toISOString() }).eq("guia", g.numero);
     await supabase.from("ven_orden_notas").insert({ orden_id: fila.orden_id as string, texto: `Guía ${g.numero}: ${wa.linea} (reintento, iComfly lo había frenado por ir muy rápido)`, autor: AUTOR });
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Revisa los WhatsApp de guía de los últimos días (10 dic 2026, pedido de Hernán: #148860 de Oferfy, el texto quedó «no salió» por pasar de 24 h): si iComfly marcó fallido el mensaje con la guía, se manda la plantilla
+ * aprobada de la guía. Lo que se ve entregado queda como `whatsapp_ok` y no se vuelve a mirar; lo que no se ve en el chat se vuelve a mirar hasta que pasen `DIAS_VERIFICAR` días. Hasta 30 por pasada.
+ */
+const DIAS_VERIFICAR = 7;
+async function repararAvisosFallidos(
+  supabase: Supabase,
+  t: { tiendaId: string; nombre: string; codigoPais: string; persona: { id: string | null; nombre: string }; hasta: number },
+): Promise<number> {
+  const desde = new Date(Date.now() - DIAS_VERIFICAR * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  const { data } = await supabase.from("tienda_guias").select("guia, orden_id").eq("tienda_id", t.tiendaId).eq("aviso_cliente", "whatsapp").gte("fecha_emision", desde).not("orden_id", "is", null).order("fecha_emision", { ascending: false }).limit(30);
+  let n = 0;
+  for (const fila of data ?? []) {
+    if (Date.now() > t.hasta) break;
+    const [{ data: o }, { data: cli }] = await Promise.all([
+      supabase.from("ven_ordenes").select("numero").eq("id", fila.orden_id as string).maybeSingle(),
+      supabase.from("ven_ordenes_clientes").select("nombre, telefono").eq("orden_id", fila.orden_id as string).maybeSingle(),
+    ]);
+    const telefono = telefonoParaIcomfly((cli?.telefono as string | null) ?? null, t.codigoPais);
+    const g = leerGuia({ numero: fila.guia });
+    if (!o?.numero || !telefono || "error" in g) continue;
+    const chat = await leerChat(supabase, t.tiendaId, telefono);
+    if ("error" in chat) continue;
+    const estado = avisoDeGuia(chat.mensajes, g.numero);
+    if (estado === "sin_mensaje") continue;
+    if (estado === "ok") {
+      await supabase.from("tienda_guias").update({ aviso_cliente: "whatsapp_ok" }).eq("guia", g.numero);
+      continue;
+    }
+    const pl = await guiaConPlantilla(supabase, { ordenId: fila.orden_id as string, numero: String(o.numero), tienda: t.nombre, tiendaId: t.tiendaId, codigoPais: t.codigoPais, persona: t.persona }, g, (cli?.nombre as string | null) ?? null, telefono);
+    if ("error" in pl) {
+      await supabase.from("tienda_guias").update({ aviso_cliente: "a_mano", shopify_motivo: `el WhatsApp de la guía no salió (pasaron más de 24 h) y la plantilla tampoco (${pl.error}): mandarla a mano`.slice(0, 300), shopify_en: new Date().toISOString() }).eq("guia", g.numero);
+      continue;
+    }
+    await supabase.from("tienda_guias").update({ aviso_cliente: "whatsapp_ok" }).eq("guia", g.numero);
+    await supabase.from("ven_orden_notas").insert({ orden_id: fila.orden_id as string, texto: `Guía ${g.numero}: el WhatsApp normal no salió (pasaron más de 24 h); se mandó con la plantilla «${pl.nombre}»`, autor: AUTOR });
     n++;
   }
   return n;

@@ -218,6 +218,16 @@ export function nombresCoinciden(a: string | null | undefined, b: string | null 
 
 const DIA = 24 * 3_600_000;
 
+/**
+ * Cómo quedó en el chat el WhatsApp de una guía (10 dic 2026, pedido de Hernán): iComfly acepta el mensaje escrito aunque ya pasaron las 24 h y WhatsApp lo rechaza después («no salió»), así que no basta
+ * mirar la respuesta al enviar. `fallido`: lo que se mandó con ese número de guía quedó rechazado; `ok`: algún mensaje con la guía (texto o plantilla) salió; `sin_mensaje`: no se ve ninguno.
+ */
+export function avisoDeGuia(mensajes: MensajeChat[], guia: string): "ok" | "fallido" | "sin_mensaje" {
+  const suyos = mensajes.filter((m) => m.de !== "cliente" && guia && m.texto.includes(guia));
+  if (!suyos.length) return "sin_mensaje";
+  return suyos.some((m) => !/^(failed|error|undelivered)$/i.test(m.estado ?? "")) ? "ok" : "fallido";
+}
+
 /** Un mensaje nuestro que no es plantilla y que iComfly marcó como fallido: WhatsApp lo rechazó (lo normal, por pasar las 24 h). */
 const fallido = (m: MensajeChat) => m.de !== "cliente" && m.tipo.toLowerCase() !== "template" && /^(failed|error|undelivered)$/i.test(m.estado ?? "");
 
