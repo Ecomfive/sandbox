@@ -58,6 +58,9 @@ export function situacionDeEntrega(e: EntregaParaClasificar): ResultadoSituacion
   return { situacion: "en_ruta", etiqueta: estado.charAt(0) + estado.slice(1).toLowerCase(), gestion: null };
 }
 
+/** Lo que registran Monday o Servientrega contradice un pedido que el sistema tiene entregado (el repartidor lo dejó en RECOLECTADO, POSPUESTO, devuelto…). */
+export const contradiceEntrega = (e: EntregaParaClasificar | null | undefined): boolean => !!e && situacionDeEntrega(e).situacion !== "entregado";
+
 /** Si la entrega es un rechazo o una devolución (el pedido ya no va en ruta: lo gestionan las asesoras). */
 export const esCierreSinEntrega = (e: EntregaParaClasificar): boolean => {
   const s = situacionDeEntrega(e).situacion;

@@ -670,6 +670,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   estadoPago={o.estado_pago ?? null}
                   entregadoShopify={!!orden.entregadoShopify}
                   entregaManual={entregaManual(orden.eventos)}
+                  entregaContradicha={(o.estado_entrega === "entregada" || o.fase === "entregada") && !!sit && sit.situacion !== "entregado"}
                   esperaLevantada={esperaLevantada(orden.eventos)}
                   pagoPrevio={orden.pagoPrevio ?? null}
                   guia={o.guia ?? null}

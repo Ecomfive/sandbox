@@ -27,6 +27,7 @@ export function GestionPedido({
   estadoPago,
   entregadoShopify,
   entregaManual,
+  entregaContradicha = false,
   esperaLevantada = false,
   pagoPrevio,
   guia,
@@ -45,6 +46,8 @@ export function GestionPedido({
   entregadoShopify: boolean;
   /** La entrega la marcó una persona en el sistema (se puede deshacer aquí). */
   entregaManual: boolean;
+  /** El sistema lo tiene entregado pero Monday o Servientrega dicen otra cosa (10 dic 2026): la asesora lo revisa y, si de verdad no se entregó, quita el «Entregado» aquí. */
+  entregaContradicha?: boolean;
   /** Ya se levantó la espera en Shopify para que despacho pueda prepararlo. */
   esperaLevantada?: boolean;
   /** La prueba del pago que traen Monday o Servientrega: pago previo, por confirmar. */
@@ -241,8 +244,8 @@ export function GestionPedido({
         ? hecho(
             "entregado",
             "Entregado",
-            entregaManual ? "Finanzas ya confirmó el pago: lo revisa Finanzas" : "Lo registran Monday o Servientrega: se corrige allá",
-            (entregado ? entregaManual && !acreditado : !pagado) ? "deshacer_entregado" : undefined,
+            entregaManual ? "Finanzas ya confirmó el pago: lo revisa Finanzas" : "Lo registran Monday o Servientrega: se corrige allá (si dicen otra cosa, aparece «Quitar el Entregado»)",
+            (entregado ? (entregaManual && !acreditado) || entregaContradicha : !pagado) ? "deshacer_entregado" : undefined,
           )
         : boton("entregado", "Marcar entregado", preparado ? undefined : "Primero marca el pedido como preparado"),
     );
