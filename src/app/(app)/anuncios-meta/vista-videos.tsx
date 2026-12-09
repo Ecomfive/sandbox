@@ -44,7 +44,7 @@ export function VistaVideos({ videos, senales, historial, enMarcha, escribe, iaC
           {vista === "activos" ? `En anuncios activos de campañas que gastaron en los últimos ${DIAS_RECIENTES} días. Primero los que piden atención.` : "Salen los que gastaron en el periodo elegido arriba."}
         </p>
       </div>
-      {origen === "team_ia" && <PanelTeamIA videos={visibles} />}
+      {origen === "team_ia" && <PanelTeamIA videos={videos} />}
       {origen === "todos" && <AvisoTeamIA videos={visibles} alVer={() => elegirOrigen("team_ia")} />}
       <ResumenVideos videos={visibles} escribe={escribe} iaConectada={iaConectada} />
       {historial && (
