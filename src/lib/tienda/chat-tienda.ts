@@ -19,11 +19,9 @@ export interface MensajeChat {
   vistoEn: string | null;
   /**
    * La hora es la de la primera vez que el sistema vio el mensaje, no la de iComfly (9 dic 2026): si nadie abrió el chat mientras tanto, el mensaje pudo llegar mucho antes
-   * (un mensaje del 7 de diciembre visto el 9 salía «del 9» y la ventana de 24 h salía abierta sin estarlo).
+   * (un mensaje del 7 de diciembre visto el 9 salía «del 9» y la ventana de 24 h salía abierta sin estarlo). Con una hora así no se decide la ventana.
    */
   aprox?: boolean;
-  /** Con hora aproximada: lo último que se sabía del chat antes de verlo (el mensaje llegó después de esto). */
-  desde?: string | null;
   /** Quién del equipo lo mandó desde el sistema. */
   autor: string | null;
   /** Reacción con emoji (si existe en iComfly o se acaba de poner). */
@@ -114,7 +112,7 @@ export function conLoNuestro(
   mensajes: MensajeChat[],
   nuestros: Map<number, { vistoEn: string | null; autor: string | null; reaccion?: string | null }>,
 ): MensajeChat[] {
-  const unidos = mensajes.map((m) => {
+  return mensajes.map((m) => {
     const n = nuestros.get(m.id);
     if (!n) return m;
     const deIcomfly = m.vistoEn;
@@ -125,17 +123,6 @@ export function conLoNuestro(
       autor: n.autor,
       reaccion: m.reaccion ?? n.reaccion ?? null,
     };
-  });
-  return unidos.map((m) => {
-    if (!m.aprox || !m.vistoEn) return m;
-    const t = Date.parse(m.vistoEn);
-    let cota: number | null = null;
-    for (const o of unidos) {
-      if (o.id >= m.id || !o.vistoEn) continue;
-      const to = Date.parse(o.vistoEn);
-      if (Number.isFinite(to) && to < t && (cota === null || to > cota)) cota = to;
-    }
-    return { ...m, desde: cota === null ? null : new Date(cota).toISOString() };
   });
 }
 
@@ -229,39 +216,27 @@ export function nombresCoinciden(a: string | null | undefined, b: string | null 
   return [...palabras(a)].some((w) => otras.has(w));
 }
 
-const HORA = 3_600_000;
-const DIA = 24 * HORA;
+const DIA = 24 * 3_600_000;
 
 /** Un mensaje nuestro que no es plantilla y que iComfly marcó como fallido: WhatsApp lo rechazó (lo normal, por pasar las 24 h). */
 const fallido = (m: MensajeChat) => m.de !== "cliente" && m.tipo.toLowerCase() !== "template" && /^(failed|error|undelivered)$/i.test(m.estado ?? "");
 
 /**
- * La ventana de 24 horas de WhatsApp: dentro de ella se escribe libre; fuera, solo plantillas. Se decide con lo que se sabe del último mensaje del cliente:
- * - Si iComfly dio su hora, esa manda.
- * - Si no, se usa la de cuando lo vio el sistema, pero esa puede ser tarde (9 dic 2026: un mensaje del 7 visto el 9). Si entre lo último que se sabía del chat y ese momento pasó más de una hora y desde lo
- *   último que se sabía ya van 24 h, no se puede afirmar que siga abierta: «sin_saber».
- * - Si después de él se mandó algo que no es plantilla y iComfly lo marcó fallido, WhatsApp ya dijo que está cerrada.
- * Sin hora de ningún lado, «sin_saber» (se deja escribir y, si WhatsApp lo rechaza, el chat se cierra solo).
+ * La ventana de 24 horas de WhatsApp: dentro de ella se escribe libre; fuera, solo plantillas. Solo se decide con la hora **exacta** del último mensaje del cliente (la de iComfly): si no se tiene, «sin_hora»
+ * y el chat deja solo plantillas (10 dic 2026: la hora «vista por el sistema» dejó abierta una ventana que llevaba 2 días cerrada y el primer mensaje escrito no salió). Si después de ese mensaje se mandó algo que no es
+ * plantilla y iComfly lo marcó fallido, WhatsApp ya dijo que está cerrada. Sin mensaje del cliente, cerrada.
  */
 export function ventana24(
   mensajes: MensajeChat[],
   ahora: number,
-): "abierta" | "cerrada" | "sin_saber" {
+): "abierta" | "cerrada" | "sin_hora" {
   const ultimo = [...mensajes].reverse().find((m) => m.de === "cliente");
   if (!ultimo) return "cerrada";
   if (mensajes.some((m) => m.id > ultimo.id && fallido(m))) return "cerrada";
-  if (!ultimo.vistoEn) return "sin_saber";
+  if (!ultimo.vistoEn || ultimo.aprox) return "sin_hora";
   const t = Date.parse(ultimo.vistoEn);
-  if (!Number.isFinite(t)) return "sin_saber";
-  if (ahora - t >= DIA) return "cerrada";
-  if (ultimo.aprox) {
-    // Algo posterior con hora exacta (iComfly o nosotros) dice hasta cuándo pudo llegar.
-    const techos = mensajes.filter((m) => m.id > ultimo.id && !m.aprox && m.vistoEn).map((m) => Date.parse(m.vistoEn!)).filter(Number.isFinite);
-    if (techos.length && ahora - Math.min(...techos) >= DIA) return "cerrada";
-    const d = ultimo.desde ? Date.parse(ultimo.desde) : NaN;
-    if (Number.isFinite(d) && t - d > HORA && ahora - d >= DIA) return "sin_saber";
-  }
-  return "abierta";
+  if (!Number.isFinite(t)) return "sin_hora";
+  return ahora - t < DIA ? "abierta" : "cerrada";
 }
 
 /** Si un error de iComfly al mandar texto es por la ventana de 24 h (entonces hace falta una plantilla). */
