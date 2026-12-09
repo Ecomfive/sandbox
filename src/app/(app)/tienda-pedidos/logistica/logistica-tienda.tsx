@@ -20,6 +20,7 @@ import {
   listoParaPreparar,
   sinTransportista,
 } from "@/lib/tienda/logistica";
+import { situacionDeEntrega } from "@/lib/tienda/estado-entrega";
 import { fieldClassSm } from "@/components/ui/field";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { columnaProgramado } from "../columnas-extra";
@@ -101,7 +102,7 @@ function columnasLogistica(hoy: string, multiTienda: boolean): ColumnaTabla<Pedi
       if (e === "devuelto")
         return (
           <span title={monday}>
-            <Pastilla tono="peligro">Rechazado</Pastilla>
+            <Pastilla tono="peligro">{p.entrega ? situacionDeEntrega(p.entrega).etiqueta : "Rechazado"}</Pastilla>
           </span>
         );
       if (anuladoPorEtiqueta(p.etiquetas))
@@ -112,7 +113,7 @@ function columnasLogistica(hoy: string, multiTienda: boolean): ColumnaTabla<Pedi
         );
       return etapaLogistica(p.estado) === "en_ruta" ? (
         <span title={monday}>
-          <Pastilla tono={p.entrega?.novedad ? "aviso" : undefined}>{p.entrega?.estado ? `En ruta · ${p.entrega.estado.toLowerCase()}` : "En ruta"}</Pastilla>
+          <Pastilla tono={p.entrega && situacionDeEntrega(p.entrega).gestion ? "aviso" : undefined}>{p.entrega?.estado ? situacionDeEntrega(p.entrega).etiqueta : "En ruta"}</Pastilla>
         </span>
       ) : listoParaPreparar(p.programado, p.provincia, hoy) ? (
         <Pastilla tono="aviso">Por preparar</Pastilla>
@@ -320,7 +321,7 @@ export function LogisticaTienda({
           icono={CerrarIcon}
           color="rojo"
           valor={num(grupos.devueltos.length)}
-          detalle={hayMonday ? "últimos 7 días · fallidos o devueltos" : "llegan con Monday y SISCORE"}
+          detalle={hayMonday ? "rechazados y devueltos: cancelar o contactar" : "llegan con Monday y SISCORE"}
           alPulsar={() => alternar("devueltos")}
           activo={vista === "devueltos"}
         />

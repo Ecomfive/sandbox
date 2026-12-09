@@ -11,6 +11,7 @@ import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/forma
 import { CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TransferirIcon } from "@/lib/nav-icons";
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
 import { NOMBRE_FUENTE_COSTO } from "@/lib/tienda/costos";
+import { situacionDeEntrega } from "@/lib/tienda/estado-entrega";
 import { pasosDelPedido, type PasoPedido } from "@/lib/tienda/linea-tiempo";
 import type { OrdenTienda } from "@/lib/tienda/orden-detalle";
 import { casoAbierto, tipoPrincipal, type CasoPedido } from "@/lib/tienda/postventa-tienda";
@@ -264,6 +265,7 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
 export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial = null }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
   const { o, lineas, cliente, anteriores, otrosPedidos, entrega } = orden;
+  const sit = entrega ? situacionDeEntrega({ ...entrega, asesores: null, novedad: !!entrega.visitas }) : null;
   const deShopify = o.origen === "shopify";
   const entregados = anteriores.filter((e) => e === "entregada").length;
   const devueltos = anteriores.filter((e) => e === "devuelta").length;
@@ -550,7 +552,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <b>{entrega.fuente === "siscore" ? `Servientrega · guía ${entrega.guia}` : `Monday${entrega.repartidor ? ` · ${entrega.repartidor}` : ""}`}</b>
-                  <Pastilla tono={entrega.grupo === "entregado" ? "exito" : entrega.grupo === "rechazado" || entrega.grupo === "devuelto" ? "peligro" : entrega.grupo === "novedad" ? "aviso" : "neutro"}>{entrega.estado ?? entrega.grupo}</Pastilla>
+                  <Pastilla tono={sit?.situacion === "entregado" ? "exito" : sit?.situacion === "rechazado" || sit?.situacion === "devuelto" ? "peligro" : sit?.gestion ? "aviso" : "neutro"}>{entrega.estado ?? entrega.grupo}</Pastilla>
+                  {sit?.gestion && <span className="text-xs font-medium text-warning">{sit?.etiqueta}</span>}
                   {entrega.fecha && <span className="text-muted-foreground">{formatearFecha(entrega.fecha)}</span>}
                   {entrega.fuente === "siscore" && entrega.guia && (
                     <span className="ml-auto">
@@ -558,6 +561,12 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                     </span>
                   )}
                 </div>
+                {(o.estado_entrega === "entregada" || o.fase === "entregada") && sit?.situacion !== "entregado" && (
+                  <p role="alert" className="m-0 rounded-md border border-destructive/40 px-2.5 py-1.5 text-xs text-destructive">
+                    El sistema lo tiene entregado pero {entrega.fuente === "siscore" ? "Servientrega" : "Monday"} dice «{entrega.estado ?? entrega.grupo}»
+                    {sit?.situacion === "con_delivery" ? " (RECOLECTADO es que el delivery ya tiene el paquete, no que lo entregó)" : ""}: confírmalo con el repartidor antes de darlo por cerrado.
+                  </p>
+                )}
                 {entrega.destino && <span className="text-xs text-muted-foreground">Destino: {entrega.destino}</span>}
                 {entrega.causa && <span className="text-xs text-muted-foreground">Último motivo: {entrega.causa}</span>}
                 {!!entrega.visitas && <span className="text-xs text-warning">{entrega.visitas} {entrega.visitas === 1 ? "visita" : "visitas"} sin entregar</span>}
