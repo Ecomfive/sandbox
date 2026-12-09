@@ -13,6 +13,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 export const metadata = { title: "Envíos Delivery" };
 
 export const dynamic = "force-dynamic";
+// Los cambios en lote (varios pedidos a la vez, cada uno también en Monday) corren aquí: con el límite por defecto se cortaban a medias.
+export const maxDuration = 300;
 
 const RANGOS = [
   { id: "3", etiqueta: "Últimos 3 días", dias: 3 },

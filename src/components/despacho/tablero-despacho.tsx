@@ -81,6 +81,7 @@ export function TableroDespacho({
   hoy,
   archivados = false,
   mostrarHoy = true,
+  todasLasTiendas = true,
 }: {
   clase: Clase;
   filas: FilaTablero[];
@@ -94,6 +95,8 @@ export function TableroDespacho({
   mostrarHoy?: boolean;
   /** La vista de archivados: nada se edita, solo se restaura desde el panel. */
   archivados?: boolean;
+  /** Sin tiendas limitadas: la pestaña de Kenku sale siempre. Con tiendas limitadas solo salen las tiendas que la persona tiene en sus filas. */
+  todasLasTiendas?: boolean;
 }) {
   const puedeEscribir = puedeArchivar && !archivados;
   const puedeEditarAsesores = (puedeEscribir || puedeEstadoAsesores) && !archivados;
@@ -112,7 +115,7 @@ export function TableroDespacho({
     setFilas(iniciales);
   }
   const esCiudad = clase === "ciudad";
-  const [vista, setVista] = useState<string>(esCiudad ? "TODOS" : "KENKU");
+  const [vistaElegida, setVista] = useState<string | null>(null);
   // Varios estados a la vez (24 nov 2026, pedido de Soporte para los cierres de pago a los mensajeros: «Entregados» y «Fallidos» juntos); vacío = todos.
   const [estados, setEstados] = useState<string[]>([]);
   const alternarEstado = (id: string) => setEstados((es) => (id === "" ? [] : es.includes(id) ? es.filter((x) => x !== id) : [...es, id]));
@@ -164,10 +167,12 @@ export function TableroDespacho({
   }, [filas]);
 
   const vistas = useMemo(() => {
-    if (!esCiudad) return ETIQUETAS.tienda.opciones.map((o) => o.nombre).filter((t) => t === "KENKU" || filas.some((f) => f.tienda === t));
+    if (!esCiudad) return ETIQUETAS.tienda.opciones.map((o) => o.nombre).filter((t) => (todasLasTiendas && t === "KENKU") || filas.some((f) => f.tienda === t));
     const presentes = new Set(filas.map((f) => f.courier).filter(Boolean) as string[]);
     return ["TODOS", ...ETIQUETAS.courier.opciones.map((o) => o.nombre).filter((n) => presentes.has(n)), ...[...presentes].filter((p) => !ETIQUETAS.courier.opciones.some((o) => o.nombre === p))];
-  }, [filas, esCiudad]);
+  }, [filas, esCiudad, todasLasTiendas]);
+  // Lo que se mira: en devoluciones, Kenku si la persona ve todas las tiendas; con tiendas limitadas, la primera suya (nunca una tienda ajena).
+  const vista = vistaElegida && (esCiudad || vistas.includes(vistaElegida)) ? vistaElegida : esCiudad ? "TODOS" : vistas.includes("KENKU") ? "KENKU" : (vistas[0] ?? "KENKU");
 
   const visibles = useMemo(() => {
     const q = normal(busqueda.trim());
@@ -235,13 +240,36 @@ export function TableroDespacho({
     if (!ids.length) return;
     setMenuMasivo(null);
     empezar(async () => {
-      const r = await cambiarCeldaMasivo(ids, campo, valor);
-      if (r.error) mostrarToast(r.error, "destructive");
-      else {
-        const texto = `${r.actualizadas ?? 0} pedido${r.actualizadas === 1 ? "" : "s"} actualizado${r.actualizadas === 1 ? "" : "s"}${r.fallidas ? ` (${r.fallidas} con error)` : ""}.`;
-        mostrarToast(texto, r.fallidas ? "destructive" : "success");
-        setSeleccionados([]);
+      // De a 10 por llamada: una sola con todas tardaba más de lo que el servidor aguanta y se cortaba a medias, sin avisar.
+      let actualizadas = 0;
+      let fallidas = 0;
+      let primerError: string | undefined;
+      const hechos = new Set<string>();
+      try {
+        for (let i = 0; i < ids.length; i += 10) {
+          const lote = ids.slice(i, i + 10);
+          const r = await cambiarCeldaMasivo(lote, campo, valor);
+          if (r.error && !r.actualizadas) {
+            fallidas += lote.length;
+            primerError ??= r.error;
+            continue;
+          }
+          actualizadas += r.actualizadas ?? 0;
+          fallidas += r.fallidas ?? 0;
+          primerError ??= r.primerError;
+          for (const id of r.exitosos ?? lote) hechos.add(id);
+        }
+      } catch {
+        primerError ??= "No se pudo terminar: vuelve a intentarlo con los que quedaron marcados.";
+        fallidas = ids.length - actualizadas;
       }
+      if (!actualizadas) mostrarToast(primerError ?? "No se pudo cambiar ningún pedido.", "destructive");
+      else {
+        const texto = `${actualizadas} pedido${actualizadas === 1 ? "" : "s"} actualizado${actualizadas === 1 ? "" : "s"}${fallidas ? ` · ${fallidas} con error${primerError ? `: ${primerError}` : ""}` : ""}.`;
+        mostrarToast(texto, fallidas ? "destructive" : "success");
+      }
+      // Los que se cambiaron salen de la selección; los que fallaron quedan marcados para volver a intentarlo.
+      setSeleccionados((prev) => (fallidas ? prev.filter((id) => !hechos.has(id)) : []));
       router.refresh();
     });
   };

@@ -99,7 +99,7 @@ const sello = (usuario: UsuarioActual) => {
  * Cambia una celda: una etiqueta (con su lista de Monday), un monto o un texto. Lo que cambia la entrega del pedido (estado, estado de los asesores, forma
  * de pago, cobrado) actualiza el pedido al terminar. En devoluciones, «Estado asesores» en DESINTEGRADO pasa la fila a Rechazados / cancelados.
  */
-async function aplicarCambioCelda(itemId: string, campo: string, valor: string, revalidar = true): Promise<Resultado> {
+async function aplicarCambioCelda(itemId: string, campo: string, valor: string, revalidar = true, actualizarPedidos = true): Promise<Resultado> {
   const r = await filaConPermiso(itemId, false, campo === "estado_asesores" || campo === "obs_asesores");
   if ("error" in r) return r;
   const { supabase, usuario, fila } = r;
@@ -160,7 +160,8 @@ async function aplicarCambioCelda(itemId: string, campo: string, valor: string, 
   });
   // Un reparto de Cambios y reembolsos (migración 0972) entregado pasa su solicitud a Hecho.
   if (campo === "estado" && nuevo === "ENTREGADO") await hechoDesdeDespacho(supabase, itemId, { id: usuario.id, nombre: quien(usuario) }).catch(() => null);
-  if (["estado", "estado_asesores", "forma_pago", "cobrado"].includes(campo) || set.orden_id) actualizarPedidosDespues(usuario);
+  // En un cambio en lote los pedidos se actualizan una sola vez al final (no una por fila: eran decenas de lecturas a la vez).
+  if (actualizarPedidos && (["estado", "estado_asesores", "forma_pago", "cobrado"].includes(campo) || set.orden_id)) actualizarPedidosDespues(usuario);
   if (revalidar) for (const p of RUTAS) revalidatePath(p);
   if ("error" in sync) return { error: `Se guardó en Ecomfive, pero Monday no respondió: ${sync.error}` };
   return {};
@@ -175,26 +176,33 @@ export async function cambiarCeldaMasivo(
   itemIds: string[],
   campo: string,
   valor: string,
-): Promise<{ error?: string; actualizadas?: number; fallidas?: number; primerError?: string }> {
+): Promise<{ error?: string; actualizadas?: number; fallidas?: number; primerError?: string; exitosos?: string[] }> {
   const unicos = Array.isArray(itemIds) ? [...new Set(itemIds.filter(esItem))].slice(0, 100) : [];
   if (!unicos.length) return { error: "Selecciona al menos un pedido." };
   let actualizadas = 0;
   let fallidas = 0;
   let primerError: string | undefined;
+  const exitosos: string[] = [];
   for (let i = 0; i < unicos.length; i += 5) {
-    const res = await Promise.all(unicos.slice(i, i + 5).map((id) => aplicarCambioCelda(id, campo, valor, false)));
-    for (const r of res) {
+    const lote = unicos.slice(i, i + 5);
+    const res = await Promise.all(lote.map((id) => aplicarCambioCelda(id, campo, valor, false, false)));
+    res.forEach((r, k) => {
       if (r.error) {
         fallidas++;
         if (!primerError) primerError = r.error;
       } else {
         actualizadas++;
+        exitosos.push(lote[k]);
       }
-    }
+    });
   }
   for (const p of RUTAS) revalidatePath(p);
+  if (actualizadas > 0 && ["estado", "estado_asesores", "forma_pago", "cobrado"].includes(campo)) {
+    const usuario = await getUsuarioActual();
+    if (usuario) actualizarPedidosDespues(usuario);
+  }
   if (actualizadas === 0 && primerError) return { error: primerError };
-  return { actualizadas, fallidas, primerError };
+  return { actualizadas, fallidas, primerError, exitosos };
 }
 
 /** Mueve una fila a otro día (ciudad) o a otro grupo (devoluciones), como arrastrarla en Monday. */
