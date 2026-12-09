@@ -41,7 +41,7 @@ test("la ventana de 24 horas", () => {
   const m = (de: "cliente" | "bot", vistoEn: string | null) => ({ id: 1, conversacionId: 1, de, tipo: "text", texto: "", estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn, autor: null });
   assert.equal(ventana24([m("cliente", "2026-11-13T10:00:00Z"), m("bot", null)], ahora), "abierta");
   assert.equal(ventana24([m("cliente", "2026-11-11T10:00:00Z")], ahora), "cerrada");
-  assert.equal(ventana24([m("cliente", null)], ahora), "sin_saber");
+  assert.equal(ventana24([m("cliente", null)], ahora), "sin_hora");
   assert.equal(ventana24([m("bot", null)], ahora), "cerrada");
   assert.equal(esErrorDeVentana("Message failed: outside the 24h window"), true);
   assert.equal(esErrorDeVentana("Teléfono no válido"), false);
@@ -69,26 +69,24 @@ test("caso del pedido #148635: un mensaje del 7 de diciembre visto el 9 ya no de
   ]);
   const ms = conLoNuestro(crudos, nuestros);
   assert.equal(ms[1].aprox, true);
-  assert.equal(ms[1].desde, "2026-12-07T16:38:00.000Z");
-  // El 9 a las 3 p. m.: la hora «vista» dice 6 horas, pero pudo llegar el 7: no se afirma que esté abierta.
-  assert.equal(ventana24(ms, Date.parse("2026-12-09T15:00:00Z")), "sin_saber");
+  // El 9 a las 3 p. m.: la hora «vista» dice 6 horas, pero pudo llegar el 7: sin la hora de iComfly no se afirma que esté abierta y solo se deja una plantilla.
+  assert.equal(ventana24(ms, Date.parse("2026-12-09T15:00:00Z")), "sin_hora");
   // Un mensaje nuestro (sin plantilla) que WhatsApp no entregó la cierra.
   const conFallo = [...ms, { ...base, id: 4, de: "equipo" as const, tipo: "text", texto: "Saludos Carlos", estado: "failed", vistoEn: "2026-12-09T14:14:00Z", autor: "Ana" }];
   assert.equal(ventana24(conFallo, Date.parse("2026-12-09T15:00:00Z")), "cerrada");
   // Una plantilla fallida por otra causa no la cierra.
   const conPlantilla = [...ms, { ...base, id: 4, de: "equipo" as const, tipo: "template", texto: "x", estado: "failed", vistoEn: null, autor: "Ana" }];
-  assert.equal(ventana24(conPlantilla, Date.parse("2026-12-09T15:00:00Z")), "sin_saber");
+  assert.equal(ventana24(conPlantilla, Date.parse("2026-12-09T15:00:00Z")), "sin_hora");
 });
 
-test("si el sistema estaba mirando el chat, la hora «vista» sí vale", () => {
+test("con la hora exacta de iComfly la ventana se decide por ella, y sin hora exacta solo hay plantillas", () => {
   const base = { conversacionId: 1, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, autor: null };
-  const crudos = [
-    { ...base, id: 1, de: "bot" as const, tipo: "text", texto: "a", vistoEn: null },
-    { ...base, id: 2, de: "cliente" as const, tipo: "text", texto: "b", vistoEn: null },
-  ];
-  const ms = conLoNuestro(crudos, new Map([[1, { vistoEn: "2026-12-09T13:00:00Z", autor: null }], [2, { vistoEn: "2026-12-09T13:05:00Z", autor: null }]]));
-  assert.equal(ventana24(ms, Date.parse("2026-12-10T10:00:00Z")), "abierta");
-  assert.equal(ventana24(ms, Date.parse("2026-12-10T14:00:00Z")), "cerrada");
+  const exacto = mensajesDeIcomfly({ mensajes: [{ id: 1, content: "Hola", direction: "inbound", created_at: "2026-12-09T13:05:00Z" }] });
+  assert.equal(ventana24(exacto, Date.parse("2026-12-10T10:00:00Z")), "abierta");
+  assert.equal(ventana24(exacto, Date.parse("2026-12-10T14:00:00Z")), "cerrada");
+  // Una hora puesta por el sistema (aunque sea reciente) no basta.
+  const visto = conLoNuestro([{ ...base, id: 1, de: "cliente" as const, tipo: "text", texto: "b", vistoEn: null }], new Map([[1, { vistoEn: "2026-12-09T13:05:00Z", autor: null }]]));
+  assert.equal(ventana24(visto, Date.parse("2026-12-09T14:00:00Z")), "sin_hora");
 });
 
 test("plantillas: sus variables y cómo se ven rellenas", () => {

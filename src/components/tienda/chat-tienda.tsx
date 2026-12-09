@@ -48,9 +48,6 @@ import { SelectorEmojisChat } from "./selector-emojis-chat";
 const CADA_MS = 8_000;
 const REACCIONES_RAPIDAS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-/** La hora del mensaje es la de cuando el sistema lo vio y entre lo último que se sabía del chat y ese momento pasó más de una hora: pudo llegar antes. */
-const dudosa = (m: MensajeChat) => !!m.aprox && !!m.vistoEn && !!m.desde && Date.parse(m.vistoEn) - Date.parse(m.desde) > 3_600_000;
-
 function Burbuja({
   m,
   puedeReaccionar,
@@ -145,8 +142,8 @@ function Burbuja({
       )}
       <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground tabular-nums">
         {m.vistoEn && (
-          <span title={dudosa(m) ? "Hora aproximada: iComfly no da la hora de este mensaje; es cuando el sistema lo vio, y pudo llegar antes." : undefined}>
-            {dudosa(m) ? "≈ " : ""}
+          <span title={m.aprox ? "Hora aproximada: iComfly no dio la hora de este mensaje; es cuando el sistema lo vio, y pudo llegar antes." : undefined}>
+            {m.aprox ? "≈ " : ""}
             <FechaHora iso={m.vistoEn} />
           </span>
         )}
@@ -696,7 +693,7 @@ export function ChatTienda({
         if (!escribir || !traeArchivos(e)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect =
-          ventana === "cerrada" || nota || ocupado ? "none" : "copy";
+          ventana !== "abierta" || nota || ocupado ? "none" : "copy";
       }}
       onDragLeave={(e) => {
         if (!escribir || !traeArchivos(e)) return;
@@ -710,9 +707,9 @@ export function ChatTienda({
         setArrastrando(false);
         const archivo = e.dataTransfer.files[0];
         if (!archivo) return;
-        if (ventana === "cerrada") {
+        if (ventana !== "abierta") {
           mostrarToast(
-            "Fuera de las 24 h: solo puedes mandar una plantilla.",
+            "Solo puedes mandar una plantilla.",
             "destructive",
           );
           return;
@@ -836,9 +833,9 @@ export function ChatTienda({
             </span>
           ) : (
             <span>
-              No se sabe con certeza cuándo escribió el cliente por última vez:
-              si pasaron más de 24 h, WhatsApp solo deja mandar una plantilla
-              (si no sale, el chat pasa solo a plantillas).
+              <b className="text-warning">● Sin la hora exacta</b> del último
+              mensaje del cliente · por seguridad solo se puede mandar una
+              plantilla
             </span>
           )}
           {nota && <b className="text-warning">Nota interna</b>}
@@ -902,7 +899,7 @@ export function ChatTienda({
                   if (
                     pegado &&
                     !nota &&
-                    ventana !== "cerrada" &&
+                    ventana === "abierta" &&
                     !ocupado &&
                     pegado.type.startsWith("image/")
                   ) {
@@ -916,13 +913,15 @@ export function ChatTienda({
                     void enviar();
                   }
                 }}
-                disabled={ventana === "cerrada" && !nota}
+                disabled={ventana !== "abierta" && !nota}
                 placeholder={
                   nota
                     ? "Nota para el equipo…"
                     : ventana === "cerrada"
                       ? "Fuera de las 24 h: elige una plantilla 📋"
-                      : "Escribe un mensaje…"
+                      : ventana === "sin_hora"
+                        ? "Sin la hora exacta del cliente: elige una plantilla 📋"
+                        : "Escribe un mensaje…"
                 }
                 aria-label={nota ? "Nota interna" : "Mensaje"}
                 className={`max-h-36 min-h-11 min-w-0 flex-1 resize-y rounded-2xl border border-border-control bg-card px-3 py-2 text-sm disabled:opacity-60 ${anilloFoco}`}
@@ -959,10 +958,10 @@ export function ChatTienda({
               </button>
               <button
                 type="button"
-                disabled={ocupado || nota || ventana === "cerrada"}
+                disabled={ocupado || nota || ventana !== "abierta"}
                 title={
-                  ventana === "cerrada"
-                    ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                  ventana !== "abierta"
+                    ? "Solo puedes mandar una plantilla"
                     : nota
                       ? "Las notas internas son solo de texto"
                       : "Adjuntar imagen, video o documento"
@@ -986,10 +985,10 @@ export function ChatTienda({
                 </svg>
               </button>
               <GrabarVozChat
-                deshabilitado={ocupado || nota || ventana === "cerrada"}
+                deshabilitado={ocupado || nota || ventana !== "abierta"}
                 motivoDeshabilitado={
-                  ventana === "cerrada"
-                    ? "Fuera de las 24 h: solo puedes mandar una plantilla"
+                  ventana !== "abierta"
+                    ? "Solo puedes mandar una plantilla"
                     : nota
                       ? "Las notas internas son solo de texto"
                       : "Grabar nota de voz"
@@ -997,7 +996,7 @@ export function ChatTienda({
                 alGrabado={(f) => setAdjunto(f)}
               />
               <SelectorEmojisChat
-                deshabilitado={ocupado || (ventana === "cerrada" && !nota)}
+                deshabilitado={ocupado || (ventana !== "abierta" && !nota)}
                 alEmoji={(emoji) => {
                   const el = cajaTexto.current;
                   const inicio = el?.selectionStart ?? texto.length;

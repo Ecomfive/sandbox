@@ -192,7 +192,8 @@ async function pedirDatoPorWhatsapp(supabase: SupabaseClient, o: OrdenParaAnaliz
   const chat = await leerChat(supabase, o.tiendaId, telefono);
   if ("error" in chat) return { estado: "error", error: chat.error };
   if (!chat.mensajes.length) return { estado: "sin_chat" };
-  if (ventana24(chat.mensajes, Date.now()) === "cerrada") return { estado: "pendiente_plantilla" };
+  // Sin la hora exacta del último mensaje del cliente tampoco se escribe solo: se pide una plantilla.
+  if (ventana24(chat.mensajes, Date.now()) !== "abierta") return { estado: "pendiente_plantilla" };
   // Escribir solo (el análisis automático): antes se mira la conversación y, si el bot o un asesor ya se lo pidió, o no se puede saber, no se manda nada (21 nov 2026).
   if (antes) {
     const v = await juzgarChat(chat.mensajes, antes, o.numero);
