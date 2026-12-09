@@ -110,6 +110,19 @@ export async function crearPedidoInventario(lineas: unknown): Promise<Resultado>
  * como al hacer un pedido; lo que no cambia no se vuelve a revisar. Si inventario ya lo tenía, le llega un aviso con lo que cambió.
  * Desde el 27 nov 2026 (pedido de Hernán) también lo edita inventario (Dinora): entonces el aviso le llega a quien lo pidió.
  */
+/**
+ * Si ya no queda nada por entregar ni por recibir (todos los productos entregados y todo con su traslado), el pedido se cierra («Entregado»). Lo usa «Recibido» y también quitar un producto de un pedido:
+ * PED-0010 (9 dic 2026) se quedó en «En proceso» con sus 6 productos recibidos porque el que faltaba se quitó después de editarlo y nada volvía a revisar si ya estaba completo.
+ */
+async function cerrarSiTodoRecibido(supabase: Supa, id: string, u: UsuarioActual): Promise<boolean> {
+  const { data: items } = await supabase.from("despacho_pedidos_inventario_items").select("id, cantidad_entregada").eq("pedido_id", id);
+  if (!items?.length || items.some((it) => it.cantidad_entregada === null)) return false;
+  const { data: sinTraslado } = await supabase.from("despacho_pedidos_inventario_envios").select("id").eq("pedido_id", id).is("traslado_id", null).limit(1);
+  if (sinTraslado?.length) return false;
+  const { data: c } = await supabase.from("despacho_pedidos_inventario").update({ estado: "recibido", recibido_en: new Date().toISOString(), recibido_por: u.id, recibido_por_nombre: nombreDe(u) }).eq("id", id).in("estado", ["solicitud", "en_proceso"]).select("id");
+  return !!c?.length;
+}
+
 export async function editarPedidoInventario(id: string, lineas: unknown): Promise<Resultado> {
   const hacer = async (u: UsuarioActual, lado: "inventario" | "despacho"): Promise<Resultado> => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
@@ -156,6 +169,8 @@ export async function editarPedidoInventario(id: string, lineas: unknown): Promi
       const { error } = await supabase.from("despacho_pedidos_inventario_items").delete().eq("pedido_id", id).in("id", cambios.quitar);
       if (error) return { error: "No se pudo quitar el producto del pedido." };
     }
+    // Quitar el último producto que faltaba puede dejar el pedido completo: entonces queda entregado (y se puede archivar).
+    const cerrado = cambios.quitar.length ? await cerrarSiTodoRecibido(supabase, id, u) : false;
     for (const l of cambios.cambiar) {
       const { error } = await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_pedida: l.cantidad, nota: l.nota }).eq("id", l.id!).eq("pedido_id", id);
       if (error) return { error: "No se pudo guardar un cambio del pedido. Revisa cómo quedó y vuelve a intentarlo." };
@@ -175,7 +190,7 @@ export async function editarPedidoInventario(id: string, lineas: unknown): Promi
     // La otra parte se entera de lo que cambió: inventario si lo editó despacho, y quien lo pidió si lo editó inventario.
     if (lado === "despacho") await avisar(supabase, await quienesAtienden(supabase), u, avisoEdicion(p.numero as number, nombreDe(u), cambios.resumen), "/inventario-pedidos-despacho");
     else await avisar(supabase, [p.pedido_por as string], u, avisoEdicion(p.numero as number, nombreDe(u), cambios.resumen), "/inventario-despacho/solicitudes");
-    return { ok: true, mensaje: `${n} editado.` };
+    return { ok: true, mensaje: cerrado ? `${n} editado: ya estaba todo entregado, así que quedó «Entregado».` : `${n} editado.` };
   };
   // Quien tiene edición en inventario o en despacho.
   const deInventario = await conPermiso(MODULO_INVENTARIO, (u) => hacer(u, "inventario"));
