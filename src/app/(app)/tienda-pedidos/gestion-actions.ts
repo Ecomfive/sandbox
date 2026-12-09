@@ -6,6 +6,8 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
+import { contradiceEntrega } from "@/lib/tienda/estado-entrega";
+import { entregasDeOrdenes, guiasDeOrdenes } from "@/lib/tienda/entregas-monday";
 import { pedirIA } from "@/lib/publicaciones/ia/proveedor";
 import { DEMASIADAS_ACCIONES, LIMITES, claveLimite } from "@/lib/seguridad/limite-reglas";
 import { limitar } from "@/lib/seguridad/limite";
@@ -433,8 +435,18 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       const linea = lineaPaso("deshacer_entregado", { nota });
       if (ctx.orden.estadoEntrega === "entregada") {
         const { data: ev, error: eEv } = await createServiceClient().from("ven_orden_eventos").select("tipo, fase_antes, fase_despues, detalle").eq("orden_id", ctx.orden.id).eq("tipo", "fase").eq("fase_despues", "entregada").order("creado_en", { ascending: false }).limit(1);
-        if (eEv || !entregaManual(ev ?? [])) return { error: "La entrega la registran Monday o Servientrega: corrígela allí y se deshace sola." };
-        if (ctx.orden.etiquetas.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO)) return { error: "Finanzas ya confirmó el pago: lo revisa Finanzas." };
+        const manual = !eEv && entregaManual(ev ?? []);
+        if (manual) {
+          if (ctx.orden.etiquetas.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO)) return { error: "Finanzas ya confirmó el pago: lo revisa Finanzas." };
+        } else {
+          // La entrega la dio Monday o Servientrega (10 dic 2026, pedido de Hernán): solo se quita si hoy dicen otra cosa (el repartidor lo dejó en RECOLECTADO, POSPUESTO, devuelto…) y no hay
+          // dinero de por medio. Si Monday sigue diciendo ENTREGADO, se corrige allí. No cambia el pago.
+          const db = createServiceClient();
+          const [m, g, remesa] = await Promise.all([entregasDeOrdenes(db, [ctx.orden.id]), guiasDeOrdenes(db, [ctx.orden.id]), db.from("ven_cod_remesa_ordenes").select("orden_id").eq("orden_id", ctx.orden.id).limit(1)]);
+          const hoy = g.get(ctx.orden.id) ?? m.get(ctx.orden.id) ?? null;
+          if (!contradiceEntrega(hoy)) return { error: "La entrega la registran Monday o Servientrega y siguen diciendo entregado: si no es así, corrígela allí." };
+          if (remesa.error || (remesa.data ?? []).length) return { error: "Ese pedido ya tiene una remesa de efectivo: lo revisa Finanzas." };
+        }
         const bloqueo = await entregaBloqueada(ctx);
         if (bloqueo) return { error: bloqueo };
         if (ctx.orden.shopifyEntregadoEn) await quitarEntregadoEnShopify(ctx.app, ctx.orden.numero);

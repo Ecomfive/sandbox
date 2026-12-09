@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { esCierreSinEntrega, esRechazoEnTexto, situacionDeEntrega } from "./estado-entrega";
+import { contradiceEntrega, esCierreSinEntrega, esRechazoEnTexto, situacionDeEntrega } from "./estado-entrega";
 
 test("RECOLECTADO es que el delivery tiene el paquete: nunca entregado", () => {
   const r = situacionDeEntrega({ grupo: "en_ruta", estado: "RECOLECTADO" });
@@ -35,4 +35,12 @@ test("Servientrega: devuelta es devuelto; «destinatario rechaza el envío» es 
   const n = situacionDeEntrega({ grupo: "en_ruta", novedad: true, estado: "CLIENTE NO LOCALIZADO", fuente: "siscore" });
   assert.deepEqual([n.situacion, n.gestion], ["novedad", "contactar"]);
   assert.equal(situacionDeEntrega({ grupo: "entregado", estado: "ENTREGADO" }).situacion, "entregado");
+});
+
+test("un pedido que el sistema tiene entregado se puede revisar si Monday o Servientrega dicen otra cosa", () => {
+  assert.equal(contradiceEntrega({ grupo: "en_ruta", estado: "RECOLECTADO" }), true);
+  assert.equal(contradiceEntrega({ grupo: "en_ruta", estado: "POSPUESTO" }), true);
+  assert.equal(contradiceEntrega({ grupo: "rechazado", estado: "DEVUELTO" }), true);
+  assert.equal(contradiceEntrega({ grupo: "entregado", estado: "ENTREGADO" }), false);
+  assert.equal(contradiceEntrega(null), false, "sin registro no hay contradicción");
 });
