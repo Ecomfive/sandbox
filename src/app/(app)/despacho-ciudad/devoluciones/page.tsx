@@ -51,7 +51,6 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
             puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-devoluciones")}
             puedeEstadoAsesores={usuario.modulos.includes("despacho-devoluciones-asesores") && !usuario.modulosSoloLectura.includes("despacho-devoluciones-asesores")}
             veChat={usuario.modulos.includes("tienda-pedidos")}
-            puedeChat={usuario.modulos.includes("tienda-pedidos") && !usuario.modulosSoloLectura.includes("tienda-pedidos")}
           />
         </>
       )}
