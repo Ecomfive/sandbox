@@ -79,7 +79,16 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
               </Link>
             </p>
           )}
-          <TableroDespacho clase="ciudad" filas={filas} hoy={hoy} archivados={archivados} mostrarHoy={!elegido || (elegido.desde <= hoy && hoy <= elegido.hasta)} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")} />
+          <TableroDespacho
+            clase="ciudad"
+            filas={filas}
+            hoy={hoy}
+            archivados={archivados}
+            mostrarHoy={!elegido || (elegido.desde <= hoy && hoy <= elegido.hasta)}
+            puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")}
+            veChat={usuario.modulos.includes("tienda-pedidos")}
+            puedeChat={usuario.modulos.includes("tienda-pedidos") && !usuario.modulosSoloLectura.includes("tienda-pedidos")}
+          />
         </>
       )}
     </Pagina>

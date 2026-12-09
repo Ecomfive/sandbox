@@ -8,6 +8,8 @@ import { archivarFila, cambiarCelda, comentarFila, crearFila, detalleFila, mover
 import { colorDe, diaTexto, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, sumasGrupo, textoSobre, type Columna } from "@/lib/despacho/etiquetas";
 import type { Clase, FilaTablero } from "@/lib/despacho/datos";
 import { FechaHora } from "@/components/ui/fecha-hora";
+import { ChatTienda } from "@/components/tienda/chat-tienda";
+import { Ventana } from "@/components/ui/ventana";
 import { VisorArchivos } from "./visor-archivos";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
 import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icons";
@@ -76,6 +78,8 @@ export function TableroDespacho({
   filas: iniciales,
   puedeEscribir: puedeArchivar,
   puedeEstadoAsesores = false,
+  veChat = false,
+  puedeChat = false,
   hoy,
   archivados = false,
   mostrarHoy = true,
@@ -85,6 +89,9 @@ export function TableroDespacho({
   puedeEscribir: boolean;
   /** Permite editar solo la columna «Estado asesores» en devoluciones sin habilitar el resto del tablero. */
   puedeEstadoAsesores?: boolean;
+  /** Si la persona puede ver/responder el chat de WhatsApp del pedido (módulo `tienda-pedidos`). */
+  veChat?: boolean;
+  puedeChat?: boolean;
   hoy: string;
   /** Si el grupo de hoy sale aunque esté vacío (no, cuando se mira un día o un rango del pasado para un cierre). */
   mostrarHoy?: boolean;
@@ -93,6 +100,7 @@ export function TableroDespacho({
 }) {
   const puedeEscribir = puedeArchivar && !archivados;
   const puedeEditarAsesores = (puedeEscribir || puedeEstadoAsesores) && !archivados;
+  const [chatFila, setChatFila] = useState<FilaTablero | null>(null);
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [guardando, empezar] = useTransition();
@@ -513,6 +521,11 @@ export function TableroDespacho({
                                     desde su panel
                                   </span>
                                 )}
+                                {veChat && f.ordenId && (
+                                  <button type="button" onClick={() => setChatFila(f)} className={`rounded px-1.5 py-1 text-xs font-medium text-success hover:bg-muted ${anilloFoco}`} aria-label={`Abrir chat de ${f.numero ?? "la fila"}`}>
+                                    Chat
+                                  </button>
+                                )}
                                 <button type="button" onClick={() => setSel(f.itemId)} className={`rounded px-1.5 py-1 text-xs font-medium text-primario hover:bg-primario-suave ${anilloFoco}`} aria-label={`Abrir ${f.numero ?? "la fila"}`}>
                                   Abrir
                                 </button>
@@ -600,8 +613,19 @@ export function TableroDespacho({
             );
           })}
         </div>
-        {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} alCerrar={() => setSel(null)} />}
+        {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} onAbrirChat={veChat && filaSel.ordenId ? () => setChatFila(filaSel) : undefined} alCerrar={() => setSel(null)} />}
       </div>
+      {chatFila?.ordenId && (
+        <Ventana
+          abierto
+          alCerrar={() => setChatFila(null)}
+          lado="derecha"
+          ancho="md"
+          titulo={<span className="text-base font-semibold">Chat · Pedido {chatFila.numero ?? ""}</span>}
+        >
+          <ChatTienda key={chatFila.ordenId} destino={{ pedido: chatFila.ordenId }} puedeEscribir={puedeChat} />
+        </Ventana>
+      )}
       {menu && <button type="button" aria-label="Cerrar la lista" onClick={() => setMenu(null)} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
     </div>
   );
@@ -613,12 +637,14 @@ function PanelFila({
   puedeEscribir,
   puedeArchivar,
   archivada,
+  onAbrirChat,
   alCerrar,
 }: {
   fila: FilaTablero;
   puedeEscribir: boolean;
   puedeArchivar: boolean;
   archivada: boolean;
+  onAbrirChat?: () => void;
   alCerrar: () => void;
 }) {
   const { mostrarToast } = useToast();
@@ -652,9 +678,16 @@ function PanelFila({
     <aside aria-label={`Pedido ${fila.numero ?? ""}`} className="flex w-full flex-col gap-4 rounded-2xl border border-border bg-card p-4 min-[1300px]:sticky min-[1300px]:top-4 min-[1300px]:w-[380px]">
       <div className="flex items-center justify-between gap-2">
         <h2 className="m-0 text-lg font-bold">Pedido {fila.numero ?? "sin número"}</h2>
-        <button type="button" onClick={alCerrar} className={`rounded-md border border-border px-3 py-1.5 text-sm ${anilloFoco}`}>
-          Cerrar
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onAbrirChat && (
+            <button type="button" onClick={onAbrirChat} className={`rounded-md border border-border px-3 py-1.5 text-sm font-medium text-primario hover:bg-primario-suave ${anilloFoco}`}>
+              Abrir chat
+            </button>
+          )}
+          <button type="button" onClick={alCerrar} className={`rounded-md border border-border px-3 py-1.5 text-sm ${anilloFoco}`}>
+            Cerrar
+          </button>
+        </div>
       </div>
       <p className="m-0 text-[13px] text-muted-foreground">{[fila.tienda, fila.courier, fila.estado ?? "sin estado", fila.dia ? diaTexto(fila.dia) : fila.grupo].filter(Boolean).join(" · ")}</p>
       {!fila.ordenId && fila.numero && <p className="m-0 rounded-md bg-warning-soft px-3 py-2 text-xs">No se encontró este pedido en el sistema: revisa el número y la tienda.</p>}
