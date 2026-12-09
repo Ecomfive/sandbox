@@ -87,7 +87,6 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
             mostrarHoy={!elegido || (elegido.desde <= hoy && hoy <= elegido.hasta)}
             puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")}
             veChat={usuario.modulos.includes("tienda-pedidos")}
-            puedeChat={usuario.modulos.includes("tienda-pedidos") && !usuario.modulosSoloLectura.includes("tienda-pedidos")}
           />
         </>
       )}
