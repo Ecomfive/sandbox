@@ -85,9 +85,30 @@ const leerPendiente = (v: unknown): Pendiente | null => {
 /** Las columnas de la migración 0970 (Envíos Delivery): sin ella, se guarda sin ellas. */
 const COLUMNAS_0970 = ["grupo", "edo_pago", "por_cobrar", "coste_envio", "turno", "comentario", "comprobantes", "clase"] as const;
 
+/** Margen en ms para no re-sobrescribir un cambio que Ecomfive acaba de enviar a Monday. */
+const MARGEN_EDICION_MONDAY_MS = 15_000;
+
+/**
+ * Decide si una fila leída de Monday debe actualizar `mon_despachos`.
+ * Si nunca se editó en Ecomfive, siempre entra. Si ya se editó en Ecomfive (`editado_en`),
+ * solo entra cuando Monday tiene una edición posterior (+15 s de margen por el propio push a Monday).
+ */
+export function debeActualizarDesdeMonday(
+  local: { editado_en: string | null; actualizado_monday?: string | null } | undefined,
+  actualizadoMonday: string | null,
+): boolean {
+  if (!local?.editado_en) return true;
+  if (!actualizadoMonday) return false;
+  if (local.actualizado_monday && local.actualizado_monday === actualizadoMonday) return false;
+  const tMonday = Date.parse(actualizadoMonday);
+  const tLocal = Date.parse(local.editado_en);
+  if (!Number.isFinite(tMonday) || !Number.isFinite(tLocal)) return false;
+  return tMonday > tLocal + MARGEN_EDICION_MONDAY_MS;
+}
+
 /**
  * Enlaza y guarda un lote de despachos. `clase`: de qué tablero son (los repartos de ciudad o las devoluciones). Lo que ya se editó en el sistema
- * (Envíos Delivery, migración 0970: `editado_en`) no se pisa: desde ahí manda el sistema.
+ * (Envíos Delivery, migración 0970: `editado_en`) no se pisa con cambios viejos, pero sí se actualiza si Monday fue editado después.
  */
 export async function guardarDespachos(
   supabase: SupabaseClient,
@@ -99,13 +120,22 @@ export async function guardarDespachos(
   prueba = false,
 ): Promise<number> {
   if (!todo.length) return 0;
-  const editados = new Set<string>();
+  const editados = new Map<string, { editado_en: string | null; actualizado_monday: string | null }>();
   for (let i = 0; i < todo.length; i += 200) {
-    const { data, error } = await supabase.from("mon_despachos").select("item_id").in("item_id", todo.slice(i, i + 200).map((d) => d.item_id)).not("editado_en", "is", null);
+    const { data, error } = await supabase
+      .from("mon_despachos")
+      .select("item_id, editado_en, actualizado_monday")
+      .in("item_id", todo.slice(i, i + 200).map((d) => d.item_id))
+      .not("editado_en", "is", null);
     if (error) break;
-    for (const x of data ?? []) editados.add(String(x.item_id));
+    for (const x of data ?? []) {
+      editados.set(String(x.item_id), {
+        editado_en: (x.editado_en as string | null) ?? null,
+        actualizado_monday: (x.actualizado_monday as string | null) ?? null,
+      });
+    }
   }
-  const lote = todo.filter((d) => !editados.has(d.item_id));
+  const lote = todo.filter((d) => debeActualizarDesdeMonday(editados.get(d.item_id), d.actualizado_monday));
   if (!lote.length) return 0;
   const variantes = prueba ? [] : [...new Set(lote.flatMap((d) => variantesPedido(d.numero_pedido)))];
   const candidatas: OrdenCandidata[] = [];

@@ -334,3 +334,18 @@ test("leerItems: los ítems de items(ids) con su tablero", async () => {
   assert.deepEqual([r[0].id, r[0].grupo, r[0].tablero, r[0].column_values[0].text], ["5", "1 dic", "123", "x"]);
   assert.deepEqual(leerItems(null), []);
 });
+
+test("debeActualizarDesdeMonday: trae cambios posteriores de Monday sin pisar el propio envío", async () => {
+  const { debeActualizarDesdeMonday } = await import("./sincronizar");
+  assert.equal(debeActualizarDesdeMonday(undefined, "2026-12-09T10:00:00Z"), true);
+  assert.equal(debeActualizarDesdeMonday({ editado_en: null }, null), true);
+  // Dentro de los 15 s del envío desde Ecomfive: no re-sobrescribe.
+  assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z", actualizado_monday: "2026-12-09T10:00:00Z" }, "2026-12-09T10:00:05Z"), false);
+  // Si ya tenemos exactamente ese updated_at: no vuelve a escribir.
+  assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z", actualizado_monday: "2026-12-09T10:05:00Z" }, "2026-12-09T10:05:00Z"), false);
+  // Si despacho editó después en Monday (ej. DESINTEGRADO o PROCESADO): sí actualiza Ecomfive.
+  assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z", actualizado_monday: "2026-12-09T10:00:00Z" }, "2026-12-09T10:02:00Z"), true);
+  // Si Monday no trae fecha o es anterior: protege la edición local.
+  assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z" }, null), false);
+  assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z" }, "2026-12-09T09:59:00Z"), false);
+});
