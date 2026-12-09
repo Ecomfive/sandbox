@@ -308,15 +308,18 @@ const CODIGO = [
   "id=idCreado(g.j);if(!id)return{ok:false,error:sinId(g)};recien=true}",
   "var f=function(e){return{ok:false,nuevo:id,error:e,subidas:SUB}};",
   "var b=await pedir('/products/'+id),n=b.j&&b.j.objects;if(!b.ok||!n)return f('Se creó el '+id+', pero no se pudo leer: '+motivo(b));",
-  "var mal=await subirFotos(id,n,d.fotos,true,SUB);if(mal)return f('Se creó el '+id+', pero no se pudieron subir '+mal+' foto(s)'+porque()+'.');",
+  // Un reintento sobre un producto ya creado (9 dic 2026, PUB-0723 y PUB-0776 en Panamá: 43 y 25 intentos): si Dropi ya tiene todas las fotos —alguien completó a mano la que
+  // fallaba, y Dropi les cambia el nombre—, no se sube ninguna más. El stock inicial solo se pone en una bodega que sigue en 0 (Dropi no lo tomó al crear): nunca se
+  // «completa» hasta las unidades de la creación, porque el producto ya vende y eso sumaría unidades que no existen. Y el nombre no se exige igual: pudo cambiarse después.
+  "var esp=unicas(d.fotos).length,mal=!recien&&fotosDe(n).length>=esp?0:await subirFotos(id,n,d.fotos,true,SUB);if(mal)return f('Se creó el '+id+', pero no se pudieron subir '+mal+' foto(s)'+porque()+'.');",
   "var aviso=null;if(recien){var gw=await pedir('/productwarranty/create','POST',{id:id,warranties:GARANTIAS});if(!gw.ok)aviso='Las garantías no se pudieron poner: '+motivo(gw)+' Revísalas en Dropi.'}",
-  "var sn=stockDe(n),en={},hay=false;d.bodegas.forEach(function(x){var t=sn[String(x.id)]||0;if(t<x.unidades){en[String(x.id)]=x.unidades-t;hay=true}});",
+  "var sn=stockDe(n),en={},hay=false;d.bodegas.forEach(function(x){var t=sn[String(x.id)]||0;if(recien?t<x.unidades:!t&&x.unidades>0){en[String(x.id)]=x.unidades-t;hay=true}});",
   "if(hay){var me=mover(n,bp,en,'Stock inicial');if(me.error)return f(me.error);",
   "var pe=await pedir('/products/'+id,'PUT',me.cuerpo);if(!pe.ok)return f('Se creó el '+id+', pero no se le pudo poner el stock: '+motivo(pe))}",
   "var v=await pedir('/products/'+id),w=v.j&&v.j.objects;if(!v.ok||!w)return f('Se creó el '+id+', pero no se pudo comprobar en Dropi.');",
   "var tn=0,sw=stockDe(w);for(k in sw)tn+=sw[k];var nf=fotosDe(w).length;",
-  "if(w.name!==d.nombre)return f('Dropi muestra el nombre «'+w.name+'» en el '+id+'.');",
-  "var esp=unicas(d.fotos).length;if(nf<esp)return f('El '+id+' tiene '+nf+' foto(s) en Dropi y se esperaban '+esp+'.');",
+  "if(recien&&w.name!==d.nombre)return f('Dropi muestra el nombre «'+w.name+'» en el '+id+'.');",
+  "if(nf<esp)return f('El '+id+' tiene '+nf+' foto(s) en Dropi y se esperaban '+esp+'.');",
   // Dejar el stock en 0 (24 nov 2026): es lo último, con todo lo demás ya comprobado. Solo se saca lo que se puso para poder crear (`d.bodegas`), nunca más. Si Dropi no deja, no se
   // reintenta (un reintento volvería a ponerlo): el producto queda publicado y el aviso dice que se saque a mano. Con `quitarTemporal` en false se deja el stock tal cual.
   "if(d.quitarTemporal!==false){var sq={},hq=false;d.bodegas.forEach(function(x){var t=Number(sw[String(x.id)])||0,m=Math.min(t,Number(x.unidades)||0);if(m>0){sq[String(x.id)]=-m;hq=true}});",

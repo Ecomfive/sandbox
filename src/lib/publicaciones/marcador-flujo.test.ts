@@ -555,6 +555,39 @@ test("publicar: si una foto falla, el reintento solo sube la que faltó aunque D
   assert.deepEqual([...(r2.subidas as string[])].sort(), completo.fotos.map((f) => f.url).sort());
 });
 
+test("publicar: un reintento sobre un producto que ya se completó a mano en Dropi termina sin subir fotos ni sumar stock (9 dic 2026, PUB-0723: 43 intentos)", async () => {
+  const d = crearDropi({ fallaNombre: "2.jpg", renombra: true });
+  const [r1] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: completo }]);
+  assert.equal(r1.ok, false);
+  const p = d.productos.get(9001)!;
+  // En Dropi alguien subió a mano la que faltaba (con otro nombre), le cambió el nombre al producto y ya se vendieron 50 de las 120.
+  p.gallery.push({ id: 99, main: false, urlS3: "panama/products/9001/0f3c2a1b-hecha-a-mano.jpg", url: null, variation_id: null });
+  p.name = "Crema Hidratante 50g";
+  p.warehouse_product = [{ warehouse_id: 81, stock: 70, warehouse: BODEGA }];
+  const antes = d.llamadas.length;
+  const subidasAntes = d.subidas.length;
+  // La foto 2 sigue fallando en Dropi: el reintento no debe intentarla.
+  const [r2] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 9001, nuevo: 9001, datos: { ...completo, subidas: r1.subidas } }]);
+  assert.equal(r2.ok, true, String(r2.error));
+  assert.equal(r2.nuevo, 9001);
+  assert.equal(d.subidas.length, subidasAntes, "no se sube ninguna foto");
+  assert.equal(p.gallery.length, 3, "sin fotos repetidas");
+  assert.deepEqual(d.stockDe(p), { 81: 70 }, "el stock queda como está: no se completa hasta 120");
+  assert.ok(!d.llamadas.slice(antes).includes("PUT /products/9001"), "no se mueve el stock");
+  assert.equal(d.llamadas.filter((l) => l === "POST /products").length, 1);
+});
+
+test("publicar: un reintento con una bodega que quedó en 0 sí le pone el stock inicial", async () => {
+  const d = crearDropi({ fallaNombre: "2.jpg", stockAlCrear: false });
+  const [r1] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: completo }]);
+  assert.equal(r1.ok, false);
+  d.estado.arreglado = true;
+  const [r2] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 9001, nuevo: 9001, datos: { ...completo, subidas: r1.subidas } }]);
+  assert.equal(r2.ok, true, String(r2.error));
+  assert.deepEqual(d.stockDe(d.productos.get(9001)!), { 81: 120 });
+  assert.equal(d.productos.get(9001)!.gallery.length, 3);
+});
+
 test("fotos: una foto de más de 1 MB se reduce a JPG antes de subirla (Dropi corta la subida pesada sin responder: «Failed to fetch»)", async () => {
   const g = globalThis as Obj;
   g.createImageBitmap = async () => ({ width: 3000, height: 2000, close() {} });
