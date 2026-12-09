@@ -103,7 +103,8 @@ export function TableroDespacho({
   const puedeSeleccionar = puedeEscribir || puedeEditarAsesores;
   const [fichaOrdenId, setFichaOrdenId] = useState<string | null>(null);
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
-  const [menuMasivo, setMenuMasivo] = useState<"estado_asesores" | "estado" | null>(null);
+  const [menuMasivo, setMenuMasivo] = useState<"estado_asesores" | "estado" | "obs_asesores" | null>(null);
+  const [obsMasiva, setObsMasiva] = useState("");
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [guardando, empezar] = useTransition();
@@ -129,13 +130,16 @@ export function TableroDespacho({
   const [arrastrando, setArrastrando] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!menu && !menuMasivo) return;
     const alTeclar = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
+      if (e.key === "Escape") {
+        setMenu(null);
+        setMenuMasivo(null);
+      }
     };
     window.addEventListener("keydown", alTeclar);
     return () => window.removeEventListener("keydown", alTeclar);
-  }, [menu]);
+  }, [menu, menuMasivo]);
 
   /** Cambio en pantalla al instante; si el servidor no lo acepta, se avisa y se vuelve a leer. */
   const guardar = (itemId: string, local: Partial<FilaTablero>, accion: () => Promise<{ error?: string }>) => {
@@ -244,10 +248,21 @@ export function TableroDespacho({
     const todos = ids.length > 0 && ids.every((id) => seleccionados.includes(id));
     setSeleccionados((prev) => (todos ? prev.filter((id) => !ids.includes(id)) : [...new Set([...prev, ...ids])]));
   };
-  const aplicarMasivo = (campo: "estado_asesores" | "estado", valor: string) => {
+  const aplicarMasivo = (campo: "estado_asesores" | "estado" | "obs_asesores", valor: string) => {
     const ids = [...seleccionados];
     if (!ids.length) return;
     setMenuMasivo(null);
+    if (campo === "obs_asesores") setObsMasiva("");
+    const vLimpio = valor.trim() || null;
+    const cambioLocal: Partial<FilaTablero> =
+      campo === "estado_asesores"
+        ? { estadoAsesores: vLimpio, ...( !esCiudad && grupoPorAsesores(valor) ? { grupo: grupoPorAsesores(valor)! } : {} ) }
+        : campo === "estado"
+          ? { estado: vLimpio }
+          : { obsAsesores: vLimpio };
+    const idSet = new Set(ids);
+    const ahora = new Date().toISOString();
+    setFilas((fs) => fs.map((f) => (idSet.has(f.itemId) ? { ...f, ...cambioLocal, editadoEn: ahora } : f)));
     empezar(async () => {
       // De a 10 por llamada: una sola con todas tardaba más de lo que el servidor aguanta y se cortaba a medias, sin avisar.
       let actualizadas = 0;
@@ -359,6 +374,10 @@ export function TableroDespacho({
         onBlur={(e) => {
           const v = e.target.value.trim();
           if (v === texto) return;
+          if (campo === "obs_asesores" && seleccionados.length > 1 && seleccionados.includes(f.itemId)) {
+            aplicarMasivo("obs_asesores", v);
+            return;
+          }
           const local = esNum ? { [VALOR_NUMERO[campo as CampoNumero]]: v === "" ? null : Number(v.replace(",", ".")) } : { [VALOR_TEXTO[campo as CampoTexto]]: v || null };
           guardar(f.itemId, local as Partial<FilaTablero>, () => cambiarCelda(f.itemId, campo, v));
         }}
@@ -531,33 +550,73 @@ export function TableroDespacho({
       </p>
 
       {puedeSeleccionar && seleccionados.length > 0 && (
-        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-primario/40 bg-card px-3 py-2 text-xs shadow-md">
+        <div className="sticky top-2 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-primario/40 bg-card px-3 py-2 text-xs shadow-md">
           <span className="font-semibold text-primario">
             {seleccionados.length} seleccionado{seleccionados.length === 1 ? "" : "s"}
           </span>
+          {guardando && <span className="text-muted-foreground">Guardando…</span>}
           {!esCiudad && puedeEditarAsesores && (
-            <div className="relative">
-              <button
-                type="button"
-                disabled={guardando}
-                onClick={() => setMenuMasivo((m) => (m === "estado_asesores" ? null : "estado_asesores"))}
-                className={`rounded-md border border-border bg-muted px-2.5 py-1.5 font-medium hover:bg-muted/80 disabled:opacity-50 ${anilloFoco}`}
-              >
-                Cambiar Estado asesores ▾
-              </button>
-              {menuMasivo === "estado_asesores" && (
-                <div role="listbox" aria-label="Estado asesores masivo" className="absolute top-9 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
-                  {ETIQUETAS.estado_asesores.opciones.map((o) => (
-                    <button key={o.nombre} type="button" onClick={() => aplicarMasivo("estado_asesores", o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
-                      {o.nombre}
+            <>
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => setMenuMasivo((m) => (m === "estado_asesores" ? null : "estado_asesores"))}
+                  className={`rounded-md border border-border bg-muted px-2.5 py-1.5 font-medium hover:bg-muted/80 disabled:opacity-50 ${anilloFoco}`}
+                >
+                  Cambiar Estado asesores ▾
+                </button>
+                {menuMasivo === "estado_asesores" && (
+                  <div role="listbox" aria-label="Estado asesores masivo" className="absolute top-9 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
+                    {ETIQUETAS.estado_asesores.opciones.map((o) => (
+                      <button key={o.nombre} type="button" onClick={() => aplicarMasivo("estado_asesores", o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
+                        {o.nombre}
+                      </button>
+                    ))}
+                    <button type="button" onClick={() => aplicarMasivo("estado_asesores", "")} className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}>
+                      Dejar vacío
                     </button>
-                  ))}
-                  <button type="button" onClick={() => aplicarMasivo("estado_asesores", "")} className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}>
-                    Dejar vacío
-                  </button>
-                </div>
-              )}
-            </div>
+                  </div>
+                )}
+              </div>
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => setMenuMasivo((m) => (m === "obs_asesores" ? null : "obs_asesores"))}
+                  className={`rounded-md border border-border bg-muted px-2.5 py-1.5 font-medium hover:bg-muted/80 disabled:opacity-50 ${anilloFoco}`}
+                >
+                  Cambiar Observaciones ▾
+                </button>
+                {menuMasivo === "obs_asesores" && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      aplicarMasivo("obs_asesores", obsMasiva);
+                    }}
+                    className="absolute top-9 left-0 z-30 grid w-64 gap-2 rounded-lg border border-border bg-card p-2.5 shadow-lg"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={obsMasiva}
+                      onChange={(e) => setObsMasiva(e.target.value)}
+                      placeholder="Ej. 2 o 3er msj"
+                      aria-label="Observación para los pedidos seleccionados"
+                      className={`${fieldClass} w-full`}
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button type="submit" className={`boton-neon flex-1 rounded-md px-2.5 py-1.5 text-xs font-semibold text-white ${anilloFoco}`}>
+                        Aplicar
+                      </button>
+                      <button type="button" onClick={() => aplicarMasivo("obs_asesores", "")} className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}>
+                        Vaciar
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </>
           )}
           {puedeEscribir && (
             <div className="relative">
