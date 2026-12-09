@@ -88,3 +88,11 @@ export function enDropiSinPublicacion(productos: Iterable<ProductoProveedor>, pu
   }
   return out.sort((a, b) => b.stock - a.stock || b.dropiId - a.dropiId);
 }
+
+/**
+ * A qué publicación se le puede poner el ID de un producto que ya está en Dropi (10 dic 2026, Nicol, Costa Rica: 12 productos subidos a mano a Dropi mientras sus borradores esperaban): una sin ID de Dropi, también un
+ * borrador (ese es justo el caso), salvo que ese borrador esté esperando «Publicar en Dropi»: ahí el producto se crearía otra vez. El servidor lo vuelve a comprobar en `vincularADropi`.
+ */
+export function puedeRecibirIdDeDropi(p: { sinId: boolean; estadoPublicacion: string | null; cambioCrearPendiente: boolean }): boolean {
+  return p.sinId && !(p.estadoPublicacion === "borrador" && p.cambioCrearPendiente);
+}
