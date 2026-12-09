@@ -23,6 +23,7 @@ import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
+import { BotonAbrirSiscore } from "./abrir-siscore";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
@@ -551,6 +552,11 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   <b>{entrega.fuente === "siscore" ? `Servientrega · guía ${entrega.guia}` : `Monday${entrega.repartidor ? ` · ${entrega.repartidor}` : ""}`}</b>
                   <Pastilla tono={entrega.grupo === "entregado" ? "exito" : entrega.grupo === "rechazado" || entrega.grupo === "devuelto" ? "peligro" : entrega.grupo === "novedad" ? "aviso" : "neutro"}>{entrega.estado ?? entrega.grupo}</Pastilla>
                   {entrega.fecha && <span className="text-muted-foreground">{formatearFecha(entrega.fecha)}</span>}
+                  {entrega.fuente === "siscore" && entrega.guia && (
+                    <span className="ml-auto">
+                      <BotonAbrirSiscore guia={entrega.guia} variante="entrega" />
+                    </span>
+                  )}
                 </div>
                 {entrega.destino && <span className="text-xs text-muted-foreground">Destino: {entrega.destino}</span>}
                 {entrega.causa && <span className="text-xs text-muted-foreground">Último motivo: {entrega.causa}</span>}
