@@ -4,12 +4,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { archivarFila, cambiarCelda, comentarFila, crearFila, detalleFila, moverFila, restaurarFila, subirComprobante, type DetalleFila } from "@/app/(app)/despacho-ciudad/actions";
+import { archivarFila, cambiarCelda, cambiarCeldaMasivo, comentarFila, crearFila, detalleFila, moverFila, restaurarFila, subirComprobante, type DetalleFila } from "@/app/(app)/despacho-ciudad/actions";
 import { colorDe, diaTexto, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, sumasGrupo, textoSobre, type Columna } from "@/lib/despacho/etiquetas";
 import type { Clase, FilaTablero } from "@/lib/despacho/datos";
 import { FechaHora } from "@/components/ui/fecha-hora";
-import { ChatTienda } from "@/components/tienda/chat-tienda";
-import { Ventana } from "@/components/ui/ventana";
+import { FichaPedido } from "@/app/(app)/tienda-pedidos/ficha-pedido";
 import { VisorArchivos } from "./visor-archivos";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
 import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icons";
@@ -79,7 +78,6 @@ export function TableroDespacho({
   puedeEscribir: puedeArchivar,
   puedeEstadoAsesores = false,
   veChat = false,
-  puedeChat = false,
   hoy,
   archivados = false,
   mostrarHoy = true,
@@ -89,9 +87,8 @@ export function TableroDespacho({
   puedeEscribir: boolean;
   /** Permite editar solo la columna «Estado asesores» en devoluciones sin habilitar el resto del tablero. */
   puedeEstadoAsesores?: boolean;
-  /** Si la persona puede ver/responder el chat de WhatsApp del pedido (módulo `tienda-pedidos`). */
+  /** Si la persona puede ver la ficha completa y el chat del pedido (módulo `tienda-pedidos`). */
   veChat?: boolean;
-  puedeChat?: boolean;
   hoy: string;
   /** Si el grupo de hoy sale aunque esté vacío (no, cuando se mira un día o un rango del pasado para un cierre). */
   mostrarHoy?: boolean;
@@ -100,7 +97,10 @@ export function TableroDespacho({
 }) {
   const puedeEscribir = puedeArchivar && !archivados;
   const puedeEditarAsesores = (puedeEscribir || puedeEstadoAsesores) && !archivados;
-  const [chatFila, setChatFila] = useState<FilaTablero | null>(null);
+  const puedeSeleccionar = puedeEscribir || puedeEditarAsesores;
+  const [fichaOrdenId, setFichaOrdenId] = useState<string | null>(null);
+  const [seleccionados, setSeleccionados] = useState<string[]>([]);
+  const [menuMasivo, setMenuMasivo] = useState<"estado_asesores" | "estado" | null>(null);
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [guardando, empezar] = useTransition();
@@ -219,6 +219,32 @@ export function TableroDespacho({
   const resumen = sumasGrupo(visibles);
   const fallidos = visibles.filter((f) => f.estado === "FALLIDO").length;
   const hayFiltros = estados.length > 0 || !!tienda || !!tipo || !!busqueda || (esCiudad && vista !== "TODOS");
+  const ordenesVisibles = useMemo(() => {
+    const ids: string[] = [];
+    for (const g of grupos) for (const f of g.filas) if (f.ordenId && !ids.includes(f.ordenId)) ids.push(f.ordenId);
+    return ids;
+  }, [grupos]);
+  const alternarSeleccion = (id: string) =>
+    setSeleccionados((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const alternarGrupo = (ids: string[]) => {
+    const todos = ids.length > 0 && ids.every((id) => seleccionados.includes(id));
+    setSeleccionados((prev) => (todos ? prev.filter((id) => !ids.includes(id)) : [...new Set([...prev, ...ids])]));
+  };
+  const aplicarMasivo = (campo: "estado_asesores" | "estado", valor: string) => {
+    const ids = [...seleccionados];
+    if (!ids.length) return;
+    setMenuMasivo(null);
+    empezar(async () => {
+      const r = await cambiarCeldaMasivo(ids, campo, valor);
+      if (r.error) mostrarToast(r.error, "destructive");
+      else {
+        const texto = `${r.actualizadas ?? 0} pedido${r.actualizadas === 1 ? "" : "s"} actualizado${r.actualizadas === 1 ? "" : "s"}${r.fallidas ? ` (${r.fallidas} con error)` : ""}.`;
+        mostrarToast(texto, r.fallidas ? "destructive" : "success");
+        setSeleccionados([]);
+      }
+      router.refresh();
+    });
+  };
   const limpiar = () => {
     setEstados([]);
     setTienda("");
@@ -461,6 +487,65 @@ export function TableroDespacho({
         </span>
       </p>
 
+      {puedeSeleccionar && seleccionados.length > 0 && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-primario/40 bg-card px-3 py-2 text-xs shadow-md">
+          <span className="font-semibold text-primario">
+            {seleccionados.length} seleccionado{seleccionados.length === 1 ? "" : "s"}
+          </span>
+          {!esCiudad && puedeEditarAsesores && (
+            <div className="relative">
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={() => setMenuMasivo((m) => (m === "estado_asesores" ? null : "estado_asesores"))}
+                className={`rounded-md border border-border bg-muted px-2.5 py-1.5 font-medium hover:bg-muted/80 disabled:opacity-50 ${anilloFoco}`}
+              >
+                Cambiar Estado asesores ▾
+              </button>
+              {menuMasivo === "estado_asesores" && (
+                <div role="listbox" aria-label="Estado asesores masivo" className="absolute top-9 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
+                  {ETIQUETAS.estado_asesores.opciones.map((o) => (
+                    <button key={o.nombre} type="button" onClick={() => aplicarMasivo("estado_asesores", o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
+                      {o.nombre}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => aplicarMasivo("estado_asesores", "")} className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}>
+                    Dejar vacío
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {puedeEscribir && (
+            <div className="relative">
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={() => setMenuMasivo((m) => (m === "estado" ? null : "estado"))}
+                className={`rounded-md border border-border bg-muted px-2.5 py-1.5 font-medium hover:bg-muted/80 disabled:opacity-50 ${anilloFoco}`}
+              >
+                Cambiar Estado ▾
+              </button>
+              {menuMasivo === "estado" && (
+                <div role="listbox" aria-label="Estado masivo" className="absolute top-9 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
+                  {ETIQUETAS.estado.opciones.map((o) => (
+                    <button key={o.nombre} type="button" onClick={() => aplicarMasivo("estado", o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
+                      {o.nombre}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => aplicarMasivo("estado", "")} className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}>
+                    Dejar vacío
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          <button type="button" disabled={guardando} onClick={() => { setSeleccionados([]); setMenuMasivo(null); }} className={`ml-auto rounded-md px-2 py-1 text-muted-foreground hover:text-foreground ${anilloFoco}`}>
+            Limpiar
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 items-start gap-4 min-[1300px]:grid-cols-[minmax(0,1fr)_auto]">
         <div className="flex min-w-0 flex-col gap-5">
           {grupos.map((g) => {
@@ -480,7 +565,20 @@ export function TableroDespacho({
                     <table className="w-full border-separate border-spacing-0 text-[13px]">
                       <thead>
                         <tr>
-                          <th scope="col" className={`${th} min-w-32`}>Pedido</th>
+                          <th scope="col" className={`${th} min-w-36`}>
+                            <div className="flex items-center gap-1.5">
+                              {puedeSeleccionar && g.filas.length > 0 && (
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Seleccionar todos los pedidos de ${g.titulo}`}
+                                  checked={g.filas.every((f) => seleccionados.includes(f.itemId))}
+                                  onChange={() => alternarGrupo(g.filas.map((f) => f.itemId))}
+                                  className="h-3.5 w-3.5 accent-primario"
+                                />
+                              )}
+                              <span>Pedido</span>
+                            </div>
+                          </th>
                           {esCiudad && <th scope="col" className={`${th} min-w-24`}>Tienda</th>}
                           <th scope="col" className={`${th} min-w-24`}>Actualizado</th>
                           <th scope="col" className={`${th} min-w-36`}>Repartidor</th>
@@ -507,6 +605,15 @@ export function TableroDespacho({
                           <tr key={f.itemId} draggable={puedeEscribir} onDragStart={() => setArrastrando(f.itemId)} onDragEnd={() => setArrastrando(null)} className={sel === f.itemId ? "[&>td]:bg-primario-suave" : "hover:[&>td]:bg-muted/60"}>
                             <td className={td} style={{ borderLeft: `4px solid ${g.color}` }}>
                               <div className="flex items-center gap-1 pr-1">
+                                {puedeSeleccionar && (
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Seleccionar ${f.numero ?? "la fila"}`}
+                                    checked={seleccionados.includes(f.itemId)}
+                                    onChange={() => alternarSeleccion(f.itemId)}
+                                    className="ml-1.5 h-3.5 w-3.5 shrink-0 accent-primario"
+                                  />
+                                )}
                                 {puedeEscribir && (
                                   <span aria-hidden="true" className="cursor-grab pl-1 text-muted-foreground">
                                     ⋮⋮
@@ -516,8 +623,8 @@ export function TableroDespacho({
                                   {!puedeEscribir && veChat && f.ordenId ? (
                                     <button
                                       type="button"
-                                      onClick={() => setChatFila(f)}
-                                      title="Abrir chat del pedido"
+                                      onClick={() => setFichaOrdenId(f.ordenId)}
+                                      title="Abrir ficha del pedido y chat"
                                       className={`h-[38px] w-full cursor-pointer truncate px-2 text-left text-[13px] font-semibold hover:text-primario hover:underline ${anilloFoco}`}
                                     >
                                       {f.numero ?? "—"}
@@ -533,7 +640,7 @@ export function TableroDespacho({
                                   </span>
                                 )}
                                 {veChat && f.ordenId && (
-                                  <button type="button" onClick={() => setChatFila(f)} className={`rounded px-1.5 py-1 text-xs font-medium text-success hover:bg-muted ${anilloFoco}`} aria-label={`Abrir chat de ${f.numero ?? "la fila"}`}>
+                                  <button type="button" onClick={() => setFichaOrdenId(f.ordenId)} className={`rounded px-1.5 py-1 text-xs font-medium text-success hover:bg-muted ${anilloFoco}`} aria-label={`Abrir pedido y chat de ${f.numero ?? "la fila"}`}>
                                     Chat
                                   </button>
                                 )}
@@ -624,20 +731,10 @@ export function TableroDespacho({
             );
           })}
         </div>
-        {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} onAbrirChat={veChat && filaSel.ordenId ? () => setChatFila(filaSel) : undefined} alCerrar={() => setSel(null)} />}
+        {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} onAbrirChat={veChat && filaSel.ordenId ? () => setFichaOrdenId(filaSel.ordenId) : undefined} alCerrar={() => setSel(null)} />}
       </div>
-      {chatFila?.ordenId && (
-        <Ventana
-          abierto
-          alCerrar={() => setChatFila(null)}
-          lado="derecha"
-          ancho="md"
-          titulo={<span className="text-base font-semibold">Chat · Pedido {chatFila.numero ?? ""}</span>}
-        >
-          <ChatTienda key={chatFila.ordenId} destino={{ pedido: chatFila.ordenId }} puedeEscribir={puedeChat} />
-        </Ventana>
-      )}
-      {menu && <button type="button" aria-label="Cerrar la lista" onClick={() => setMenu(null)} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
+      <FichaPedido id={fichaOrdenId} orden={ordenesVisibles} alCerrar={() => setFichaOrdenId(null)} alIr={(id) => setFichaOrdenId(id)} />
+      {(menu || menuMasivo) && <button type="button" aria-label="Cerrar la lista" onClick={() => { setMenu(null); setMenuMasivo(null); }} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
     </div>
   );
 }
