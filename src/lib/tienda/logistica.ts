@@ -4,6 +4,7 @@
 // despachado queda en ruta hasta que se sepa más. Sin base: con prueba.
 
 import type { EstadoPedido } from "./resumen";
+import { esCierreSinEntrega, type EntregaParaClasificar } from "./estado-entrega";
 import { etiquetasDe } from "./ordenes-finanzas";
 import { diasHasta, type Programado } from "./programado";
 
@@ -22,11 +23,12 @@ export function etapaLogistica(estado: EstadoPedido): EtapaLogistica | null {
  * La etapa con lo que dice Monday (las entregas de ciudad): un pedido despachado que Monday marca entregado está entregado; rechazado o
  * cancelado, devuelto. Sin Monday, lo de Shopify.
  */
-export function etapaConEntrega(estado: EstadoPedido, entrega: { grupo: string } | null | undefined): EtapaLogistica | null {
+export function etapaConEntrega(estado: EstadoPedido, entrega: EntregaParaClasificar | null | undefined): EtapaLogistica | null {
   const e = etapaLogistica(estado);
   if (e !== "en_ruta" || !entrega) return e;
   if (entrega.grupo === "entregado") return "entregado";
-  if (entrega.grupo === "rechazado" || entrega.grupo === "cancelado") return "devuelto";
+  // Rechazado o devuelto, también cuando el repartidor dejó el estado en POSPUESTO/FALLIDO pero su comentario dice que el cliente lo rechazó (10 dic 2026): no sigue «en ruta».
+  if (entrega.grupo === "rechazado" || entrega.grupo === "cancelado" || esCierreSinEntrega(entrega)) return "devuelto";
   return "en_ruta";
 }
 
