@@ -48,6 +48,9 @@ import { SelectorEmojisChat } from "./selector-emojis-chat";
 const CADA_MS = 8_000;
 const REACCIONES_RAPIDAS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
+/** La hora del mensaje es la de cuando el sistema lo vio y entre lo último que se sabía del chat y ese momento pasó más de una hora: pudo llegar antes. */
+const dudosa = (m: MensajeChat) => !!m.aprox && !!m.vistoEn && !!m.desde && Date.parse(m.vistoEn) - Date.parse(m.desde) > 3_600_000;
+
 function Burbuja({
   m,
   puedeReaccionar,
@@ -142,7 +145,8 @@ function Burbuja({
       )}
       <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground tabular-nums">
         {m.vistoEn && (
-          <span>
+          <span title={dudosa(m) ? "Hora aproximada: iComfly no da la hora de este mensaje; es cuando el sistema lo vio, y pudo llegar antes." : undefined}>
+            {dudosa(m) ? "≈ " : ""}
             <FechaHora iso={m.vistoEn} />
           </span>
         )}
@@ -832,8 +836,9 @@ export function ChatTienda({
             </span>
           ) : (
             <span>
-              Si pasaron más de 24 h desde el último mensaje del cliente,
-              WhatsApp solo deja mandar una plantilla.
+              No se sabe con certeza cuándo escribió el cliente por última vez:
+              si pasaron más de 24 h, WhatsApp solo deja mandar una plantilla
+              (si no sale, el chat pasa solo a plantillas).
             </span>
           )}
           {nota && <b className="text-warning">Nota interna</b>}

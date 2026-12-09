@@ -47,6 +47,50 @@ test("la ventana de 24 horas", () => {
   assert.equal(esErrorDeVentana("Teléfono no válido"), false);
 });
 
+test("la hora de iComfly manda sobre la de cuando el sistema vio el mensaje", () => {
+  const m = mensajesDeIcomfly({ mensajes: [{ id: 5, content: "Hola", direction: "inbound", created_at: "2026-12-07T22:17:00Z" }] });
+  const [con] = conLoNuestro(m, new Map([[5, { vistoEn: "2026-12-09T14:10:00Z", autor: null }]]));
+  assert.equal(con.vistoEn, "2026-12-07T22:17:00Z");
+  assert.equal(con.aprox, false);
+});
+
+test("caso del pedido #148635: un mensaje del 7 de diciembre visto el 9 ya no deja la ventana abierta", () => {
+  // El chat se leyó el 7 a las 12:38; el cliente escribió ese día a las 5:17 p. m. y nadie volvió a abrirlo hasta el 9 a las 9:10 a. m.
+  const base = { conversacionId: 1, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, autor: null };
+  const crudos = [
+    { ...base, id: 1, de: "bot" as const, tipo: "text", texto: "…quedo atenta", vistoEn: null },
+    { ...base, id: 2, de: "cliente" as const, tipo: "text", texto: "Si después de las 5pm", vistoEn: null },
+    { ...base, id: 3, de: "bot" as const, tipo: "text", texto: "Perfecto, Carlos", vistoEn: null },
+  ];
+  const nuestros = new Map([
+    [1, { vistoEn: "2026-12-07T16:38:00Z", autor: null }],
+    [2, { vistoEn: "2026-12-09T13:10:00Z", autor: null }],
+    [3, { vistoEn: "2026-12-09T13:10:00Z", autor: null }],
+  ]);
+  const ms = conLoNuestro(crudos, nuestros);
+  assert.equal(ms[1].aprox, true);
+  assert.equal(ms[1].desde, "2026-12-07T16:38:00.000Z");
+  // El 9 a las 3 p. m.: la hora «vista» dice 6 horas, pero pudo llegar el 7: no se afirma que esté abierta.
+  assert.equal(ventana24(ms, Date.parse("2026-12-09T15:00:00Z")), "sin_saber");
+  // Un mensaje nuestro (sin plantilla) que WhatsApp no entregó la cierra.
+  const conFallo = [...ms, { ...base, id: 4, de: "equipo" as const, tipo: "text", texto: "Saludos Carlos", estado: "failed", vistoEn: "2026-12-09T14:14:00Z", autor: "Ana" }];
+  assert.equal(ventana24(conFallo, Date.parse("2026-12-09T15:00:00Z")), "cerrada");
+  // Una plantilla fallida por otra causa no la cierra.
+  const conPlantilla = [...ms, { ...base, id: 4, de: "equipo" as const, tipo: "template", texto: "x", estado: "failed", vistoEn: null, autor: "Ana" }];
+  assert.equal(ventana24(conPlantilla, Date.parse("2026-12-09T15:00:00Z")), "sin_saber");
+});
+
+test("si el sistema estaba mirando el chat, la hora «vista» sí vale", () => {
+  const base = { conversacionId: 1, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, autor: null };
+  const crudos = [
+    { ...base, id: 1, de: "bot" as const, tipo: "text", texto: "a", vistoEn: null },
+    { ...base, id: 2, de: "cliente" as const, tipo: "text", texto: "b", vistoEn: null },
+  ];
+  const ms = conLoNuestro(crudos, new Map([[1, { vistoEn: "2026-12-09T13:00:00Z", autor: null }], [2, { vistoEn: "2026-12-09T13:05:00Z", autor: null }]]));
+  assert.equal(ventana24(ms, Date.parse("2026-12-10T10:00:00Z")), "abierta");
+  assert.equal(ventana24(ms, Date.parse("2026-12-10T14:00:00Z")), "cerrada");
+});
+
 test("plantillas: sus variables y cómo se ven rellenas", () => {
   assert.deepEqual(variablesDePlantilla("Hola {{1}}, tu pedido {{2}} va con {{ 3 }} y {{1}}"), [1, 2, 3]);
   assert.equal(rellenarPlantilla("Hola {{1}}, tu pedido {{2}}", ["Ana"]), "Hola Ana, tu pedido {{2}}");
