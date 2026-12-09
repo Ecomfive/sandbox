@@ -1053,7 +1053,7 @@ export async function esperarVendePoco(id: string, nota: string | null): Promise
     despues: { "Espera en «Vende poco»": cambio.vende_poco_espera_hasta ? `Hasta el ${fecha(cambio.vende_poco_espera_hasta)}` : "No" },
   });
   revalidatePath(RUTA);
-  return { detalle: cambio.vende_poco_espera_hasta ? `Sale de «Vende poco» hasta el ${fecha(cambio.vende_poco_espera_hasta)}.` : "Quitaste la espera: si vende poco, vuelve a salir." };
+  return { detalle: cambio.vende_poco_espera_hasta ? `Sale de «Vende poco» y «Republicar» hasta el ${fecha(cambio.vende_poco_espera_hasta)}.` : "Quitaste la espera: si vende poco o no vende, vuelve a salir." };
 }
 
 /**

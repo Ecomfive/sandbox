@@ -507,7 +507,7 @@ export async function cargarPublicaciones(supabase: SupabaseClient, paisId: stri
   const cumplidas: { d: DecisionVista; nombre: string }[] = [];
   for (const f of filas) {
     // Republicar: necesita la bodega de la fila (se conoce después de armarla).
-    if (necesitaRepublicar({ archivada: f.archivada, enDropi: f.enDropi, bodegaId: f.bodega?.id ?? null, hayVentas: !!f.ventas, ultimaVenta: f.ventas?.ultimaVenta ?? null, publicadaDesde: f.fechaPublicacion ?? f.ventas?.primeraVenta ?? null, privada: f.tipoDropi === "privado", stock: f.stockProveedor ?? f.ventas?.stock ?? null, netas30: f.ventas?.netas30 ?? null }, hoy, r))
+    if (necesitaRepublicar({ archivada: f.archivada, enDropi: f.enDropi, bodegaId: f.bodega?.id ?? null, hayVentas: !!f.ventas, ultimaVenta: f.ventas?.ultimaVenta ?? null, publicadaDesde: f.fechaPublicacion ?? f.ventas?.primeraVenta ?? null, privada: f.tipoDropi === "privado", stock: f.stockProveedor ?? f.ventas?.stock ?? null, netas30: f.ventas?.netas30 ?? null, esperaHasta: f.vendePocoEspera?.hasta ?? null }, hoy, r))
       f.acciones = [...f.acciones, "republicar"];
     // Vende poco: también necesita el stock de la lectura de «Mis productos». Con un cambio de precio de menos de 30 días o «Esperar un mes», espera.
     if (!f.apagadoPendiente && !f.duplicadaDe && !f.sinPublicar) {
