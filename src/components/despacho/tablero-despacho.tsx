@@ -513,7 +513,18 @@ export function TableroDespacho({
                                   </span>
                                 )}
                                 <div className="min-w-0 flex-1 font-semibold">
-                                  {celda(f, "numero", "Número de pedido")}
+                                  {!puedeEscribir && veChat && f.ordenId ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setChatFila(f)}
+                                      title="Abrir chat del pedido"
+                                      className={`h-[38px] w-full cursor-pointer truncate px-2 text-left text-[13px] font-semibold hover:text-primario hover:underline ${anilloFoco}`}
+                                    >
+                                      {f.numero ?? "—"}
+                                    </button>
+                                  ) : (
+                                    celda(f, "numero", "Número de pedido")
+                                  )}
                                 </div>
                                 {/* Marcado por el repartidor desde su panel (24 nov 2026): se ve aquí al instante. */}
                                 {f.desdePanel && (
