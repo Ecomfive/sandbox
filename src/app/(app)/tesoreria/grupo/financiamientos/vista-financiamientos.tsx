@@ -601,7 +601,8 @@ function BarraPagar({ marcadas, paises, quitar, alPagar }: { marcadas: FilaFinan
       role="region"
       aria-label="Financiamientos marcados"
       aria-busy={pendiente}
-      className="sticky bottom-4 z-30 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border-control bg-card px-3 py-2 text-sm shadow-lg"
+      // Por encima de la fila de Total, que también queda pegada abajo.
+      className="sticky bottom-16 z-30 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border-control bg-card px-3 py-2 text-sm shadow-lg"
     >
       <span role="status" className="font-medium tabular-nums">
         {marcadas.length} {marcadas.length === 1 ? "marcado" : "marcados"} · {abiertos.length} con pendiente ({dinero2(total)})
