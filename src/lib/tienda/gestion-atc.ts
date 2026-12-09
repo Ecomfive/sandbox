@@ -70,6 +70,20 @@ export function esperaLevantada(eventos: readonly { tipo: string; detalle: strin
 }
 
 /**
+ * ¿Ya se levantó la espera en Shopify? Con las notas del pedido (de la más vieja a la más nueva), que es donde queda la línea de cada acción (10 dic 2026,
+ * Dalys Navarro: «Espera levantada» se veía al pulsar y desaparecía al recargar, porque la línea es una nota y no un evento). Cuenta «Levantar espera» y
+ * «Marcar confirmado» (los dos levantan la espera); una novedad, deshacer la confirmación o cancelar la vuelven a poner en pendiente.
+ */
+export function esperaLevantadaEnNotas(notas: readonly { texto: string }[]): boolean {
+  for (let i = notas.length - 1; i >= 0; i--) {
+    const t = notas[i].texto;
+    if (t.startsWith(ESPERA_LEVANTADA) || t.startsWith("Confirmado con el cliente")) return true;
+    if (t.startsWith("Novedad:") || t.startsWith("Se deshizo la confirmación") || t.startsWith("Cancelado en Shopify")) return false;
+  }
+  return false;
+}
+
+/**
  * ¿Pago reportado y sin acreditar? Es la etiqueta «no acreditado»: la pone el sistema al pasar a «Pagado» con la prueba de la entrega, o una asesora con
  * «Marcar pagado» (1 dic 2026: la suya no cambia el estado en Shopify).
  */

@@ -194,6 +194,23 @@ export function GestionPedido({
       </Tooltip>
     );
 
+  /** Lo cancelado, en rojo: con `deshacer`, al pulsarlo pregunta y lo revierte. */
+  const cancelado = (texto: string, deshacer: Abierto) => (
+    <Tooltip key="cancelado" texto="Deshacer">
+      <button
+        type="button"
+        onClick={() => abrir(deshacer)}
+        disabled={pendiente}
+        aria-expanded={abierta === deshacer}
+        aria-label={`${texto}. Deshacer`}
+        className={`${base} ${abierta === deshacer ? "border-primario bg-primario text-white" : "border-destructive/40 bg-destructive-soft text-destructive"}`}
+      >
+        {texto}
+        <DeshacerIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+
   // Los cinco pasos, en el orden del recorrido; lo demás va aparte, debajo.
   const botones: React.ReactNode[] = [];
   const otros: React.ReactNode[] = [];
@@ -255,9 +272,9 @@ export function GestionPedido({
     if (pagarBoton && pagado) botones.push(pagarBoton);
     botones.push(
       estadoEntrega === "cancelada" ? (
-        <span key="anulado-shopify" className="text-xs text-muted-foreground">Anulado en Shopify: no se puede deshacer</span>
+        <Tooltip key="anulado-shopify" texto="Ya está cancelado en Shopify: no se puede deshacer"><span tabIndex={0} className={`${base} border-destructive/40 bg-destructive-soft text-destructive`}>Cancelado en Shopify</span></Tooltip>
       ) : (
-        boton("deshacer_anular", "Deshacer cancelación")
+        cancelado("Cancelado", "deshacer_anular")
       ),
     );
     otros.push(boton("anular", motivoActual ? "Cambiar motivo" : "Poner motivo", undefined, true));
