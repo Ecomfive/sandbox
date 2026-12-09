@@ -242,6 +242,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1006", que: "Chat de tienda: la reacción con emoji queda guardada en el mensaje", prueba: { tipo: "columna", nombre: "tienda_chat_mensajes", columna: "reaccion" } },
   { migracion: "1007", que: "Compras: «Quién paga» es Finanzas PA (María José), MX (Andreina) o CR (Yanixia)", prueba: { tipo: "check", nombre: "wms_compras_pago1_quien_check", valor: "finanzas_mx" } },
   { migracion: "1008", que: "Finanzas: Droplatam aparte de Dropi México (una fila por mes, país y plataforma)", prueba: { tipo: "columna", nombre: "fin_dropi_mensual", columna: "plataforma" } },
+  { migracion: "1009", que: "Compras: el pago de Finanzas guarda su comprobante y las órdenes que cubre", prueba: { tipo: "columna", nombre: "compras_pagos_finanzas", columna: "comprobante_id" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useToast } from "@/components/ui/toast";
+import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
 import { clavePago, cortoQuienPaga, QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
-import { deshacerPagoFinanzas, marcarPagadosFinanzas } from "./actions";
-import type { FilaPago, FilaPagado, PanelPagos } from "./datos";
+import { AdjuntoIcon, CerrarIcon } from "@/lib/nav-icons";
+import { supabase } from "@/lib/supabase/client";
+import { adjuntarComprobantePago, deshacerPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante } from "./actions";
+import type { FilaPago, FilaPagado, PagoComprobante, PanelPagos } from "./datos";
 
 type Vista = "primeros" | "recibida" | "pagados";
 
@@ -15,6 +18,53 @@ const dinero = (n: number | null) => (n === null ? "—" : `$${n.toLocaleString(
 const dia = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
 const claseQuien = (activa: boolean) =>
   `inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${anilloFoco} ${activa ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
+const claseSecundario = `inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
+const TIPOS_COMPROBANTE = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+
+/** Revisa en el navegador el archivo elegido (el servidor vuelve a revisar el contenido). null si está bien. */
+function motivoComprobante(f: File): string | null {
+  if (!TIPOS_COMPROBANTE.includes(f.type) && !/\.pdf$/i.test(f.name)) return "El comprobante tiene que ser una imagen (foto o captura) o un PDF.";
+  if (f.size <= 0) return "El archivo está vacío.";
+  if (f.size > MAX_BYTES_ADJUNTO) return "El comprobante pesa más de 25 MB.";
+  return null;
+}
+
+/** Sube el comprobante al almacenamiento privado con un permiso firmado; devuelve su ruta para guardarlo con el pago. */
+async function subirComprobante(f: File): Promise<{ ruta: string; nombre: string } | { error: string }> {
+  const nombre = f.name || (f.type === "application/pdf" ? "comprobante.pdf" : "comprobante.png");
+  const permiso = await prepararSubidaComprobante(nombre);
+  if ("error" in permiso) return permiso;
+  const { error } = await supabase.storage.from("wms-compras").uploadToSignedUrl(permiso.ruta, permiso.token, f, { contentType: f.type || "application/octet-stream" });
+  if (error) return { error: "No se pudo subir el comprobante." };
+  return { ruta: permiso.ruta, nombre };
+}
+
+/** El botón que abre el selector de archivos para el comprobante (imagen o PDF). */
+function ElegirComprobante({ alElegir, texto, deshabilitado }: { alElegir: (f: File) => void; texto: string; deshabilitado?: boolean }) {
+  const entrada = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={entrada}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
+        aria-label="Elegir el comprobante de pago"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) alElegir(f);
+        }}
+      />
+      <button type="button" disabled={deshabilitado} onClick={() => entrada.current?.click()} className={claseSecundario}>
+        <AdjuntoIcon className="h-3.5 w-3.5" />
+        {texto}
+      </button>
+    </>
+  );
+}
+
 const claseVista = (activa: boolean) =>
   `inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium ${anilloFoco} ${activa ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
 
@@ -22,6 +72,7 @@ const claseVista = (activa: boolean) =>
  * Compras › Pagos asignados (5 dic 2026, pedido de Hernán): lo que Francis le asignó a Finanzas (Panamá, México o Costa Rica desde el 9 dic 2026), en una lista y no compra por compra, separada en «Primeros pagos» (de la mercancía en
  * producción o en camino) y «Mercancía recibida» (el segundo pago de lo que ya llegó a bodega). Se eligen uno o varios y «Marcar pagado» con el día; lo pagado pasa a «Pagados», donde se puede
  * deshacer. Arriba se elige de quién de Finanzas ver (todas, PA, MX o CR). Un solo tono, compacto.
+ * Desde el 9 dic 2026 (pedido de Hernán), lo marcado de una vez es UN pago con su comprobante: en «Pagados» se ve agrupado, con las órdenes que cubrió.
  */
 export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
   const [quien, setQuien] = useState<string>("todas");
@@ -58,12 +109,20 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
           ? "El primer pago de las compras que Francis asignó a Finanzas (mercancía en producción o en camino)."
           : vista === "recibida"
             ? "El segundo pago de lo que ya llegó a bodega y Francis asignó a Finanzas."
-            : "Lo marcado pagado en los últimos 60 días."}
+            : "Lo marcado pagado en los últimos 60 días, agrupado por pago: las órdenes que se pagaron juntas y su comprobante."}
       </p>
       {vista === "pagados" ? (
-        <ListaPagados filas={panel.pagados} verMontos={panel.verMontos} />
+        <ListaPagados filas={panel.pagados} comprobantes={completo.comprobantes} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar && !completo.sinComprobantes} />
       ) : (
-        <ListaPorPagar key={`${vista}-${quien}`} filas={vista === "primeros" ? panel.primeros : panel.recibida} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar} hoy={panel.hoy} recibida={vista === "recibida"} />
+        <ListaPorPagar
+          key={`${vista}-${quien}`}
+          filas={vista === "primeros" ? panel.primeros : panel.recibida}
+          verMontos={panel.verMontos}
+          puedeMarcar={panel.puedeMarcar}
+          conComprobante={!completo.sinComprobantes}
+          hoy={panel.hoy}
+          recibida={vista === "recibida"}
+        />
       )}
     </div>
   );
@@ -94,11 +153,28 @@ function Producto({ f }: { f: FilaPago }) {
   );
 }
 
-function ListaPorPagar({ filas, verMontos, puedeMarcar, hoy, recibida }: { filas: FilaPago[]; verMontos: boolean; puedeMarcar: boolean; hoy: string; recibida: boolean }) {
+function ListaPorPagar({
+  filas,
+  verMontos,
+  puedeMarcar,
+  conComprobante,
+  hoy,
+  recibida,
+}: {
+  filas: FilaPago[];
+  verMontos: boolean;
+  puedeMarcar: boolean;
+  conComprobante: boolean;
+  hoy: string;
+  recibida: boolean;
+}) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   const [diaPago, setDiaPago] = useState(hoy);
+  const [registrando, setRegistrando] = useState(false);
+  const [referencia, setReferencia] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
   const [pendiente, start] = useTransition();
   const elegibles = filas.filter((f) => f.monto !== null);
   const elegidas = filas.filter((f) => marcadas.has(clavePago(f.compraId, f.pago)));
@@ -106,6 +182,12 @@ function ListaPorPagar({ filas, verMontos, puedeMarcar, hoy, recibida }: { filas
   const todas = elegibles.length > 0 && elegidas.length === elegibles.length;
 
   if (filas.length === 0) return <p className="m-0 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">{recibida ? "No hay mercancía recibida por pagar." : "No hay primeros pagos por hacer."}</p>;
+
+  const elegirArchivo = (f: File) => {
+    const motivo = motivoComprobante(f);
+    if (motivo) mostrarToast(motivo, "destructive");
+    else setArchivo(f);
+  };
 
   const alternar = (f: FilaPago) =>
     setMarcadas((antes) => {
@@ -116,18 +198,31 @@ function ListaPorPagar({ filas, verMontos, puedeMarcar, hoy, recibida }: { filas
       return nuevo;
     });
 
-  function marcar() {
+  function guardarPago() {
     start(async () => {
+      let subido: { ruta: string; nombre: string } | null = null;
+      if (archivo) {
+        const r = await subirComprobante(archivo);
+        if ("error" in r) {
+          mostrarToast(r.error, "destructive");
+          return;
+        }
+        subido = r;
+      }
       const r = await marcarPagadosFinanzas(
         elegidas.map((f) => ({ compraId: f.compraId, pago: f.pago, monto: f.monto })),
         diaPago,
+        { referencia, ruta: subido?.ruta ?? null, nombre: subido?.nombre ?? null },
       );
       if (r.error) {
         mostrarToast(r.error, "destructive");
         return;
       }
-      mostrarToast(r.marcados === 1 ? "Un pago marcado pagado." : `${r.marcados} pagos marcados pagados.`);
+      mostrarToast(r.marcados === 1 ? "Pago guardado: 1 orden." : `Pago guardado: ${r.marcados} órdenes${subido ? " con su comprobante" : ""}.`);
       setMarcadas(new Set());
+      setRegistrando(false);
+      setReferencia("");
+      setArchivo(null);
       router.refresh();
     });
   }
@@ -142,15 +237,72 @@ function ListaPorPagar({ filas, verMontos, puedeMarcar, hoy, recibida }: { filas
             {todas ? "Quitar la selección" : "Elegir todos"}
           </label>
           <span className="ml-auto flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5">
-              <span className="text-muted-foreground">Pagado el</span>
-              <input type="date" value={diaPago} max={hoy} onChange={(e) => setDiaPago(e.target.value)} className={fieldClassSm} />
-            </label>
-            <button type="button" disabled={pendiente || elegidas.length === 0 || !diaPago} onClick={marcar} className={`inline-flex min-h-9 items-center rounded-md bg-primario px-3.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}>
-              {pendiente ? "Guardando…" : `Marcar pagado${elegidas.length ? ` (${elegidas.length}${verMontos ? ` · ${dinero(t.total)}` : ""})` : ""}`}
+            <button
+              type="button"
+              disabled={pendiente || elegidas.length === 0}
+              aria-expanded={registrando}
+              onClick={() => setRegistrando(true)}
+              className={`inline-flex min-h-9 items-center rounded-md bg-primario px-3.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}
+            >
+              {`Marcar pagado${elegidas.length ? ` (${elegidas.length}${verMontos ? ` · ${dinero(t.total)}` : ""})` : ""}`}
             </button>
           </span>
         </div>
+      )}
+      {puedeMarcar && registrando && elegidas.length > 0 && (
+        <section aria-label="Registrar el pago" className="flex flex-col gap-3 rounded-lg border border-primario/40 bg-card p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="m-0 text-sm font-semibold">
+              Un pago para {elegidas.length === 1 ? "1 orden" : `${elegidas.length} órdenes`}
+              {verMontos && <span className="tabular-nums"> · {dinero(t.total)}</span>}
+            </h3>
+            <span className="text-xs text-muted-foreground">Todas quedan pagadas con el mismo comprobante.</span>
+          </div>
+          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+            {elegidas.map((f) => (
+              <li key={clavePago(f.compraId, f.pago)} className="rounded-full bg-primario-suave px-2.5 py-1 text-xs tabular-nums text-primario">
+                {f.orden}
+                {verMontos && f.monto !== null ? ` · ${dinero(f.monto)}` : ""}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-end gap-3 text-sm">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">Pagado el</span>
+              <input type="date" value={diaPago} max={hoy} onChange={(e) => setDiaPago(e.target.value)} className={fieldClassSm} />
+            </label>
+            <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
+              <span className="text-xs text-muted-foreground">Referencia (opcional)</span>
+              <input type="text" value={referencia} maxLength={200} onChange={(e) => setReferencia(e.target.value)} placeholder="N.º de transferencia, banco…" className={fieldClassSm} />
+            </label>
+            {conComprobante && (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground">Comprobante</span>
+                {archivo ? (
+                  <span className="inline-flex min-h-9 max-w-[18rem] items-center gap-1.5 rounded-md border border-primario/40 bg-primario-suave px-2.5 text-xs text-primario">
+                    <AdjuntoIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{archivo.name}</span>
+                    <button type="button" onClick={() => setArchivo(null)} disabled={pendiente} className={`rounded p-0.5 hover:bg-primario/10 ${anilloFoco}`}>
+                      <CerrarIcon className="h-3.5 w-3.5" />
+                      <span className="sr-only">Quitar el comprobante</span>
+                    </button>
+                  </span>
+                ) : (
+                  <ElegirComprobante alElegir={elegirArchivo} texto="Adjuntar comprobante" deshabilitado={pendiente} />
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {conComprobante && !archivo && <span className="mr-auto text-xs text-muted-foreground">Sin comprobante se puede subir después, en «Pagados».</span>}
+            <button type="button" disabled={pendiente} onClick={() => setRegistrando(false)} className={claseSecundario}>
+              Cancelar
+            </button>
+            <button type="button" disabled={pendiente || !diaPago} onClick={guardarPago} className={`inline-flex min-h-9 items-center rounded-md bg-primario px-3.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}>
+              {pendiente ? "Guardando…" : "Guardar pago"}
+            </button>
+          </div>
+        </section>
       )}
       <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-lg border border-border bg-card p-0">
         {filas.map((f) => {
@@ -185,43 +337,107 @@ function ListaPorPagar({ filas, verMontos, puedeMarcar, hoy, recibida }: { filas
   );
 }
 
-function ListaPagados({ filas, verMontos }: { filas: FilaPagado[]; verMontos: boolean }) {
+/** Lo pagado, agrupado por pago: cada pago con su día, quién lo marcó, la referencia, el comprobante y las órdenes que cubrió. */
+function ListaPagados({ filas, comprobantes, verMontos, puedeMarcar }: { filas: FilaPagado[]; comprobantes: Record<string, PagoComprobante>; verMontos: boolean; puedeMarcar: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
   if (filas.length === 0) return <p className="m-0 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Todavía no hay pagos marcados.</p>;
+
+  // Un grupo por pago; lo marcado antes de los comprobantes va cada uno solo.
+  const grupos: { clave: string; pago: PagoComprobante | null; comprobanteId: string | null; filas: FilaPagado[] }[] = [];
+  const indice = new Map<string, number>();
+  for (const f of filas) {
+    const clave = f.comprobanteId ?? `solo-${f.id}`;
+    const i = indice.get(clave);
+    if (i === undefined) {
+      indice.set(clave, grupos.length);
+      grupos.push({ clave, pago: f.comprobanteId ? (comprobantes[f.comprobanteId] ?? null) : null, comprobanteId: f.comprobanteId, filas: [f] });
+    } else grupos[i].filas.push(f);
+  }
 
   function deshacer(id: string) {
     start(async () => {
       const r = await deshacerPagoFinanzas(id);
       if (r.error) mostrarToast(r.error, "destructive");
       else {
-        mostrarToast("Listo: el pago volvió a su lista.");
+        mostrarToast("Listo: la orden volvió a su lista.");
+        router.refresh();
+      }
+    });
+  }
+
+  function adjuntar(comprobanteId: string, f: File) {
+    const motivo = motivoComprobante(f);
+    if (motivo) {
+      mostrarToast(motivo, "destructive");
+      return;
+    }
+    start(async () => {
+      const subido = await subirComprobante(f);
+      if ("error" in subido) {
+        mostrarToast(subido.error, "destructive");
+        return;
+      }
+      const r = await adjuntarComprobantePago(comprobanteId, subido.ruta, subido.nombre);
+      if (r.error) mostrarToast(r.error, "destructive");
+      else {
+        mostrarToast("Comprobante guardado.");
         router.refresh();
       }
     });
   }
 
   return (
-    <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-lg border border-border bg-card p-0">
-      {filas.map((f) => (
-        <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_10rem_7rem_auto]">
-          <Producto f={f} />
-          <span className="hidden text-xs text-muted-foreground sm:block">{f.pago === 1 ? "Primer pago" : "Mercancía recibida"}</span>
-          <span className="hidden text-xs text-muted-foreground sm:block">
-            {dia(f.dia)}
-            {f.pagadoPor ? ` · ${f.pagadoPor}` : ""}
-          </span>
-          <span className="text-right text-sm font-semibold tabular-nums">{verMontos ? dinero(f.monto) : "—"}</span>
-          {f.puedeDeshacer ? (
-            <button type="button" disabled={pendiente} onClick={() => deshacer(f.id)} className={`min-h-9 rounded-md px-2 text-xs font-medium text-primario underline-offset-2 hover:underline disabled:opacity-50 ${anilloFoco}`}>
-              Deshacer
-            </button>
-          ) : (
-            <span className="hidden sm:block" />
-          )}
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      {grupos.map((g) => {
+        const primera = g.filas[0];
+        const t = totalDePagos(g.filas);
+        return (
+          <section key={g.clave} aria-label={`Pago del ${dia(primera.dia)}`} className="overflow-hidden rounded-lg border border-border bg-card">
+            <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-primario-suave px-3 py-2">
+              <div className="min-w-0 text-sm">
+                <span className="font-semibold">Pago del {dia(g.pago?.dia ?? primera.dia)}</span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {g.filas.length === 1 ? "1 orden" : `${g.filas.length} órdenes`}
+                  {(g.pago?.creadoPor ?? primera.pagadoPor) ? ` · ${g.pago?.creadoPor ?? primera.pagadoPor}` : ""}
+                  {g.pago?.referencia ? ` · Ref. ${g.pago.referencia}` : ""}
+                </span>
+              </div>
+              <span className="ml-auto flex flex-wrap items-center gap-2">
+                {verMontos && <span className="text-sm font-semibold tabular-nums">{dinero(t.total)}</span>}
+                {g.pago?.url && (
+                  <a href={g.pago.url} target="_blank" rel="noopener noreferrer" className={claseSecundario} title={g.pago.nombreArchivo ?? undefined}>
+                    <AdjuntoIcon className="h-3.5 w-3.5" />
+                    Ver comprobante
+                  </a>
+                )}
+                {g.comprobanteId && puedeMarcar && (
+                  <ElegirComprobante alElegir={(f) => adjuntar(g.comprobanteId!, f)} texto={g.pago?.nombreArchivo ? "Cambiar" : "Adjuntar comprobante"} deshabilitado={pendiente} />
+                )}
+                {g.comprobanteId && !g.pago?.nombreArchivo && !puedeMarcar && <span className="text-xs text-muted-foreground">Sin comprobante</span>}
+              </span>
+            </header>
+            <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+              {g.filas.map((f) => (
+                <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_auto]">
+                  <Producto f={f} />
+                  <span className="hidden text-xs text-muted-foreground sm:block">{f.pago === 1 ? "Primer pago" : "Mercancía recibida"}</span>
+                  <span className="text-right text-sm font-semibold tabular-nums">{verMontos ? dinero(f.monto) : "—"}</span>
+                  {f.puedeDeshacer ? (
+                    <button type="button" disabled={pendiente} onClick={() => deshacer(f.id)} className={`min-h-9 rounded-md px-2 text-xs font-medium text-primario underline-offset-2 hover:underline disabled:opacity-50 ${anilloFoco}`}>
+                      Deshacer
+                    </button>
+                  ) : (
+                    <span className="hidden sm:block" />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
   );
 }
