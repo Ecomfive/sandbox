@@ -435,7 +435,7 @@ export function FormularioCompra({
                 <input id="campo-primer-pago" type="number" step="0.01" min="0" name="primer_pago" defaultValue={compra?.primerPago ?? ""} className={`${fieldClass} tabular-nums`} />
               </Campo>
             </CampoGobernado>
-            {/* Quién cubre cada pago (5 dic 2026): «Finanzas (María José)» le sale a ella en Compras › Pagos asignados. */}
+            {/* Quién cubre cada pago (5 dic 2026): Finanzas PA, MX o CR (9 dic 2026): a esa persona le sale en Compras › Pagos asignados. */}
             <CampoGobernado clave="pago1">
               <Campo etiqueta={conEmoji("pago1Quien", "Quién paga el 1.er pago")} id="campo-pago1-quien">
                 <SelectorDeLista id="campo-pago1-quien" nombre="pago1_quien" opciones={QUIEN_PAGA} vacio="Sin asignar" valor={compra?.pago1Quien ?? ""} />

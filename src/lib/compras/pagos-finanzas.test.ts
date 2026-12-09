@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clavePago, montoPrimerPago, montoSegundoPago, pendientesDeFinanzas, revisarMarcarPagados, totalDePagos, type CompraParaPago } from "./pagos-finanzas";
+import { clavePago, esPagoFinanzas, etiquetaQuienPaga, montoPrimerPago, montoSegundoPago, pendientesDeFinanzas, revisarMarcarPagados, totalDePagos, type CompraParaPago } from "./pagos-finanzas";
 
 const compra = (o: Partial<CompraParaPago> = {}): CompraParaPago => ({
   id: "00000000-0000-0000-0000-000000000001",
@@ -29,15 +29,26 @@ test("el segundo pago: el anotado; si no, total − primero", () => {
 });
 
 test("a Finanzas le sale solo lo asignado a ella y sin marcar pagado; el segundo pago, solo con la mercancía en bodega", () => {
-  const a = compra({ id: "a", pago1Quien: "finanzas", pago2Quien: "finanzas" });
-  const b = compra({ id: "b", pago1Quien: "tarjeta", pago2Quien: "finanzas", etapa: "en_bodega" });
-  const c = compra({ id: "c", pago1Quien: "finanzas", etapa: "en_bodega" });
-  const d = compra({ id: "d", pago1Quien: "finanzas", anulada: true });
-  const e = compra({ id: "e", pago2Quien: "finanzas", etapa: "completado" });
-  const f = compra({ id: "f", pago1Quien: "finanzas", etapa: "descartado" });
+  const a = compra({ id: "a", pago1Quien: "finanzas_pa", pago2Quien: "finanzas_pa" });
+  const b = compra({ id: "b", pago1Quien: null, pago2Quien: "finanzas_mx", etapa: "en_bodega" });
+  const c = compra({ id: "c", pago1Quien: "finanzas_cr", etapa: "en_bodega" });
+  const d = compra({ id: "d", pago1Quien: "finanzas_pa", anulada: true });
+  const e = compra({ id: "e", pago2Quien: "finanzas_cr", etapa: "completado" });
+  const f = compra({ id: "f", pago1Quien: "finanzas_mx", etapa: "descartado" });
   const r = pendientesDeFinanzas([a, b, c, d, e, f], new Set([clavePago("c", 1)]));
   assert.deepEqual(r.primeros.map((p) => p.compra.id), ["a"]);
   assert.deepEqual(r.recibida.map((p) => [p.compra.id, p.monto]), [["b", 1390], ["e", 1390]]);
+});
+
+test("quién paga: las tres de Finanzas, una por país (9 dic 2026, pedido de Francis); lo demás queda sin asignar", () => {
+  assert.equal(etiquetaQuienPaga("finanzas_pa"), "Finanzas PA (María José)");
+  assert.equal(etiquetaQuienPaga("finanzas_mx"), "Finanzas MX (Andreina)");
+  assert.equal(etiquetaQuienPaga("finanzas_cr"), "Finanzas CR (Yanixia)");
+  assert.equal(etiquetaQuienPaga("tarjeta"), "Sin asignar");
+  assert.equal(etiquetaQuienPaga(null), "Sin asignar");
+  assert.ok(esPagoFinanzas("finanzas_mx"));
+  assert.ok(!esPagoFinanzas("finanzas"));
+  assert.ok(!esPagoFinanzas(null));
 });
 
 test("el total suma lo que tiene monto y cuenta lo que no", () => {

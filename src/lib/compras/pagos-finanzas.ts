@@ -1,22 +1,26 @@
-// Compras › Pagos asignados (5 dic 2026, pedido de Hernán). Francis paga a los proveedores de varias formas (con lo que otros países nos deben, con tarjeta, con
-// financiamiento…) y solo algunos pagos le tocan a María José (Finanzas). En cada compra, junto al primer y al segundo pago, se elige «Quién lo paga»; los de
-// Finanzas le salen a ella en una lista, separada en «Primeros pagos» y «Mercancía recibida», y los marca pagados ella misma. Lógica pura, con prueba.
+// Compras › Pagos asignados (5 dic 2026, pedido de Hernán). En cada compra, junto al primer y al segundo pago, Francis elige «Quién lo paga»: Finanzas de Panamá
+// (María José), de México (Andreina) o de Costa Rica (Yanixia) (9 dic 2026). A cada una le sale lo suyo en una lista, separada en «Primeros pagos» y «Mercancía
+// recibida», y lo marca pagado ella misma. Lógica pura, con prueba.
 
-/** Quién cubre un pago de la compra. Solo «finanzas» le sale a María José. */
+/**
+ * Quién cubre un pago de la compra. Desde el 9 dic 2026 (pedido de Francis) son las tres personas de Finanzas, una por país: a cada una le sale lo suyo en Pagos asignados.
+ * Antes había «Deuda de otro país», «Tarjeta», «Financiamiento» y «Otro»; ninguna compra los usaba y se quitaron (migración 1007).
+ */
 export const QUIEN_PAGA = [
-  { valor: "finanzas", etiqueta: "Finanzas (María José)" },
-  { valor: "deuda_pais", etiqueta: "Deuda de otro país" },
-  { valor: "tarjeta", etiqueta: "Tarjeta" },
-  { valor: "financiamiento", etiqueta: "Financiamiento" },
-  { valor: "otro", etiqueta: "Otro" },
+  { valor: "finanzas_pa", etiqueta: "Finanzas PA (María José)", corto: "Finanzas PA" },
+  { valor: "finanzas_mx", etiqueta: "Finanzas MX (Andreina)", corto: "Finanzas MX" },
+  { valor: "finanzas_cr", etiqueta: "Finanzas CR (Yanixia)", corto: "Finanzas CR" },
 ] as const;
 
-export const PAGA_FINANZAS = "finanzas";
+export type QuienPaga = (typeof QUIEN_PAGA)[number]["valor"];
 
-// Solo Finanzas lleva color (morado, el del sistema): es lo que hay que ver de un vistazo; las demás formas van sin color.
-const COLOR_QUIEN: Record<string, string> = { finanzas: "#7c3aed" };
-export const colorQuienPaga = (valor: string): string | undefined => COLOR_QUIEN[valor];
+/** Si ese pago le toca a Finanzas (cualquiera de los tres países): sale en Pagos asignados. */
+export const esPagoFinanzas = (valor: string | null | undefined): valor is QuienPaga => QUIEN_PAGA.some((q) => q.valor === valor);
+
+// Las tres van en morado, el tono del sistema: es lo que hay que ver de un vistazo.
+export const colorQuienPaga = (valor: string): string | undefined => (esPagoFinanzas(valor) ? "#7c3aed" : undefined);
 export const etiquetaQuienPaga = (valor: string | null | undefined): string => QUIEN_PAGA.find((q) => q.valor === valor)?.etiqueta ?? "Sin asignar";
+export const cortoQuienPaga = (valor: string | null | undefined): string => QUIEN_PAGA.find((q) => q.valor === valor)?.corto ?? "Sin asignar";
 
 /** Las etapas en que la mercancía ya llegó a bodega: su segundo pago es «Mercancía recibida». */
 export const ETAPAS_MERCANCIA_RECIBIDA: readonly string[] = ["en_bodega", "completado"];
@@ -67,16 +71,16 @@ export interface PendienteFinanzas<T extends CompraParaPago> {
 }
 
 /**
- * Lo que María José tiene por pagar: los pagos asignados a Finanzas que ella todavía no marcó pagados (`pagados`, claves «compraId:1» / «compraId:2»).
+ * Lo que Finanzas tiene por pagar: los pagos asignados a Finanzas (de cualquier país) que todavía no se marcaron pagados (`pagados`, claves «compraId:1» / «compraId:2»).
  * Primeros pagos: el primer pago asignado, en cualquier etapa con pago. Mercancía recibida: el segundo pago asignado, solo cuando la compra ya está en bodega
  * (antes no se paga). Una compra anulada o descartada no pide nada.
  */
 export function pendientesDeFinanzas<T extends CompraParaPago>(compras: readonly T[], pagados: ReadonlySet<string>): { primeros: PendienteFinanzas<T>[]; recibida: PendienteFinanzas<T>[] } {
   const vivas = compras.filter((c) => !c.anulada && !ETAPAS_SIN_PAGO.includes(c.etapa));
   return {
-    primeros: vivas.filter((c) => c.pago1Quien === PAGA_FINANZAS && !pagados.has(clavePago(c.id, 1))).map((c) => ({ compra: c, pago: 1 as const, monto: montoPrimerPago(c) })),
+    primeros: vivas.filter((c) => esPagoFinanzas(c.pago1Quien) && !pagados.has(clavePago(c.id, 1))).map((c) => ({ compra: c, pago: 1 as const, monto: montoPrimerPago(c) })),
     recibida: vivas
-      .filter((c) => c.pago2Quien === PAGA_FINANZAS && ETAPAS_MERCANCIA_RECIBIDA.includes(c.etapa) && !pagados.has(clavePago(c.id, 2)))
+      .filter((c) => esPagoFinanzas(c.pago2Quien) && ETAPAS_MERCANCIA_RECIBIDA.includes(c.etapa) && !pagados.has(clavePago(c.id, 2)))
       .map((c) => ({ compra: c, pago: 2 as const, monto: montoSegundoPago(c) })),
   };
 }

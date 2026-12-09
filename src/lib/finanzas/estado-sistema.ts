@@ -240,6 +240,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1004", que: "Droplatam (México): plataforma aparte con sus productos, privatizaciones, dropshippers y ventas", prueba: { tipo: "tabla", nombre: "droplatam_publicaciones" } },
   { migracion: "1005", que: "Compras: quién paga cada pago y Pagos asignados a Finanzas", prueba: { tipo: "tabla", nombre: "compras_pagos_finanzas" } },
   { migracion: "1006", que: "Chat de tienda: la reacción con emoji queda guardada en el mensaje", prueba: { tipo: "columna", nombre: "tienda_chat_mensajes", columna: "reaccion" } },
+  { migracion: "1007", que: "Compras: «Quién paga» es Finanzas PA (María José), MX (Andreina) o CR (Yanixia)", prueba: { tipo: "check", nombre: "wms_compras_pago1_quien_check", valor: "finanzas_mx" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

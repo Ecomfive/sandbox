@@ -55,7 +55,7 @@ export const CAMPOS_EDITABLES: Record<string, CampoEditable> = {
   montoTotal: { etiqueta: "Monto Total", prop: "montoTotal", columna: "monto_total", tipo: "dinero", soloSinProductos: true },
   primerPago: { etiqueta: "Primer Pago", prop: "primerPago", columna: "primer_pago", tipo: "dinero" },
   segundoPago: { etiqueta: "Segundo Pago", prop: "segundoPago", columna: "segundo_pago", tipo: "dinero" },
-  // Quién cubre cada pago (5 dic 2026, pedido de Hernán): solo «Finanzas (María José)» le sale a ella en Pagos asignados.
+  // Quién cubre cada pago (5 dic 2026, pedido de Hernán): Finanzas PA (María José), MX (Andreina) o CR (Yanixia) desde el 9 dic 2026; a cada una le sale lo suyo en Pagos asignados.
   pago1Quien: { etiqueta: "Quién paga el 1.er pago", prop: "pago1Quien", columna: "pago1_quien", tipo: "seleccion", opciones: QUIEN_PAGA, admiteVacio: true, color: colorQuienPaga },
   pago2Quien: { etiqueta: "Quién paga el 2.º pago", prop: "pago2Quien", columna: "pago2_quien", tipo: "seleccion", opciones: QUIEN_PAGA, admiteVacio: true, color: colorQuienPaga },
   pagadoAProveedor: { etiqueta: "Pagado a Proveedor", prop: "pagadoAProveedor", columna: "pagado_a_proveedor", tipo: "dinero" },

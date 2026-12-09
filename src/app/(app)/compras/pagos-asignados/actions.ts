@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual } from "@/lib/auth";
-import { PAGA_FINANZAS, revisarMarcarPagados } from "@/lib/compras/pagos-finanzas";
+import { esPagoFinanzas, revisarMarcarPagados } from "@/lib/compras/pagos-finanzas";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -16,7 +16,7 @@ const RUTA = "/compras/pagos-asignados";
 const dinero = (n: number) => `$${n.toLocaleString("es-PA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**
- * María José marca pagados uno o varios pagos de su lista (5 dic 2026, pedido de Hernán: «Majo lo marca pagado»): cada uno con su monto y todos el mismo día. Solo los que siguen asignados a
+ * Finanzas (María José, Andreina o Yanixia) marca pagados uno o varios pagos de su lista (5 dic 2026, pedido de Hernán: «Majo lo marca pagado»): cada uno con su monto y todos el mismo día. Solo los que siguen asignados a
  * Finanzas; uno que ya estaba marcado no se repite. No cambia la etapa ni «Pagado a Proveedor» de la compra. Devuelve el error como valor.
  */
 export async function marcarPagadosFinanzas(pagos: unknown, dia: unknown): Promise<{ error?: string; marcados?: number }> {
@@ -39,7 +39,7 @@ export async function marcarPagadosFinanzas(pagos: unknown, dia: unknown): Promi
   for (const p of revisado.pagos) {
     const c = porId.get(p.compraId);
     if (!c || c.anulada_en) return { error: "Una de las compras ya no existe o está anulada." };
-    if ((p.pago === 1 ? c.pago1_quien : c.pago2_quien) !== PAGA_FINANZAS) return { error: `El ${p.pago === 1 ? "primer" : "segundo"} pago de ${c.numero == null ? "una compra" : numeroOC(c.numero)} ya no está asignado a Finanzas.` };
+    if (!esPagoFinanzas(p.pago === 1 ? c.pago1_quien : c.pago2_quien)) return { error: `El ${p.pago === 1 ? "primer" : "segundo"} pago de ${c.numero == null ? "una compra" : numeroOC(c.numero)} ya no está asignado a Finanzas.` };
   }
 
   const nombre = usuario.nombre || usuario.email;

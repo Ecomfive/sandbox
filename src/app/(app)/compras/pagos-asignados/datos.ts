@@ -5,11 +5,14 @@ import { hoyPanama } from "@/lib/af4/fecha";
 import type { UsuarioActual } from "@/lib/auth";
 import { EVENTO_DE_TIPO } from "@/lib/compras/llegadas-avisos";
 import { destinatariosDe } from "@/lib/compras/llegadas-servidor";
-import { PAGA_FINANZAS, pendientesDeFinanzas, type CompraParaPago, type NumeroPago } from "@/lib/compras/pagos-finanzas";
+import { pendientesDeFinanzas, QUIEN_PAGA, type CompraParaPago, type NumeroPago } from "@/lib/compras/pagos-finanzas";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { sinAccesoACompras } from "../acceso-compras";
 import { etiquetaEtapa, numeroOC } from "../def-compras";
 import { restriccionesDe, vePagosProveedor } from "../permisos-compras";
+
+/** Los valores de «Quién paga» que son de Finanzas, para la consulta. */
+const FINANZAS = QUIEN_PAGA.map((q) => q.valor).join(",");
 
 /** Cuántos días de lo ya pagado se muestran en «Pagados». */
 export const DIAS_PAGADOS = 60;
@@ -35,6 +38,8 @@ export interface FilaPago {
   foto: string | null;
   unidades: number | null;
   etapa: string;
+  /** A quién de Finanzas le toca: «finanzas_pa», «finanzas_mx» o «finanzas_cr» (9 dic 2026). */
+  quien: string | null;
   /** El día de referencia: el del primer pago al proveedor, o el de llegada de la mercancía. */
   fecha: string | null;
   monto: number | null;
@@ -111,6 +116,7 @@ function aFila(c: CompraPago, pago: NumeroPago, monto: number | null, verMontos:
     foto: c.foto,
     unidades: c.unidades,
     etapa: etiquetaEtapa(c.etapa),
+    quien: pago === 1 ? c.pago1Quien : c.pago2Quien,
     fecha: pago === 1 ? c.fechaPago1 : c.fechaLlegada,
     // Sin ver los pagos al proveedor, el dinero no se manda a la pantalla.
     monto: verMontos ? monto : null,
@@ -132,7 +138,7 @@ export async function cargarPanelPagos(supabase: SupabaseClient, usuario: Usuari
   const { data, error } = await supabase
     .from("wms_compras")
     .select(COLUMNAS)
-    .or(`pago1_quien.eq.${PAGA_FINANZAS},pago2_quien.eq.${PAGA_FINANZAS}`)
+    .or(`pago1_quien.in.(${FINANZAS}),pago2_quien.in.(${FINANZAS})`)
     .is("anulada_en", null)
     .order("numero", { ascending: true })
     .limit(2000);

@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Compras › Pagos asignados (5 dic 2026, pedido de Hernán). Francis cubre los pagos a proveedores de varias formas y en cada compra elige «Quién paga» el primer y el segundo pago; lo asignado a
- * «Finanzas (María José)» sale aquí, en una lista y no compra por compra: «Primeros pagos» y «Mercancía recibida» (el segundo pago, cuando la compra ya está en bodega). María José lo marca
- * pagado ella misma. No cambia la etapa ni «Pagado a Proveedor» de la compra: eso sigue en Compras y en Llegadas.
+ * Finanzas sale aquí (PA María José, MX Andreina, CR Yanixia desde el 9 dic 2026), en una lista y no compra por compra: «Primeros pagos» y «Mercancía recibida» (el segundo pago, cuando la
+ * compra ya está en bodega). Cada una lo marca pagado ella misma. No cambia la etapa ni «Pagado a Proveedor» de la compra: eso sigue en Compras y en Llegadas.
  */
 export default async function PagosAsignadosPage() {
   const usuario = await requirePestana("compras", "pagos-asignados");

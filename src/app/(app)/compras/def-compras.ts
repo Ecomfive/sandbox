@@ -47,7 +47,7 @@ export interface FilaCompra {
   montoTotal: number | null;
   primerPago: number | null;
   segundoPago: number | null;
-  /** Quién cubre cada pago (5 dic 2026): «finanzas» le sale a María José en Pagos asignados (`src/lib/compras/pagos-finanzas.ts`). null = sin asignar. */
+  /** Quién cubre cada pago (5 dic 2026): Finanzas PA, MX o CR (9 dic 2026) le sale a esa persona en Pagos asignados (`src/lib/compras/pagos-finanzas.ts`). null = sin asignar. */
   pago1Quien: string | null;
   pago2Quien: string | null;
   pagadoAProveedor: number | null;

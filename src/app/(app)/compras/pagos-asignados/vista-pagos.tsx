@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useToast } from "@/components/ui/toast";
-import { clavePago, totalDePagos } from "@/lib/compras/pagos-finanzas";
+import { clavePago, cortoQuienPaga, QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
 import { deshacerPagoFinanzas, marcarPagadosFinanzas } from "./actions";
 import type { FilaPago, FilaPagado, PanelPagos } from "./datos";
 
@@ -13,22 +13,35 @@ type Vista = "primeros" | "recibida" | "pagados";
 
 const dinero = (n: number | null) => (n === null ? "—" : `$${n.toLocaleString("es-PA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const dia = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
+const claseQuien = (activa: boolean) =>
+  `inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${anilloFoco} ${activa ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
 const claseVista = (activa: boolean) =>
   `inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium ${anilloFoco} ${activa ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
 
 /**
- * Compras › Pagos asignados (5 dic 2026, pedido de Hernán): lo que Francis le asignó a María José, en una lista y no compra por compra, separada en «Primeros pagos» (de la mercancía en
+ * Compras › Pagos asignados (5 dic 2026, pedido de Hernán): lo que Francis le asignó a Finanzas (Panamá, México o Costa Rica desde el 9 dic 2026), en una lista y no compra por compra, separada en «Primeros pagos» (de la mercancía en
  * producción o en camino) y «Mercancía recibida» (el segundo pago de lo que ya llegó a bodega). Se eligen uno o varios y «Marcar pagado» con el día; lo pagado pasa a «Pagados», donde se puede
- * deshacer. Un solo tono, compacto.
+ * deshacer. Arriba se elige de quién de Finanzas ver (todas, PA, MX o CR). Un solo tono, compacto.
  */
-export function VistaPagos({ panel }: { panel: PanelPagos }) {
-  const [vista, setVista] = useState<Vista>(panel.primeros.length === 0 && panel.recibida.length > 0 ? "recibida" : "primeros");
+export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
+  const [quien, setQuien] = useState<string>("todas");
+  const deQuien = <T extends FilaPago>(filas: T[]) => (quien === "todas" ? filas : filas.filter((f) => f.quien === quien));
+  const panel = { ...completo, primeros: deQuien(completo.primeros), recibida: deQuien(completo.recibida), pagados: deQuien(completo.pagados) };
+  const [vista, setVista] = useState<Vista>(completo.primeros.length === 0 && completo.recibida.length > 0 ? "recibida" : "primeros");
   const tPrimeros = totalDePagos(panel.primeros);
   const tRecibida = totalDePagos(panel.recibida);
+  const pendientesDe = (valor: string) => [...completo.primeros, ...completo.recibida].filter((f) => valor === "todas" || f.quien === valor).length;
   const resumen = (n: number, t: { total: number }) => `${n}${panel.verMontos && n > 0 ? ` · ${dinero(t.total)}` : ""}`;
 
   return (
     <div className="flex flex-col gap-4">
+      <nav aria-label="De quién de Finanzas" className="flex flex-wrap gap-1.5">
+        {[{ valor: "todas", corto: "Todas" }, ...QUIEN_PAGA].map((q) => (
+          <button key={q.valor} type="button" onClick={() => setQuien(q.valor)} aria-pressed={quien === q.valor} className={claseQuien(quien === q.valor)}>
+            {"etiqueta" in q ? q.etiqueta : q.corto} <span className="tabular-nums text-muted-foreground">{pendientesDe(q.valor)}</span>
+          </button>
+        ))}
+      </nav>
       <nav aria-label="Qué pagos ver" className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setVista("primeros")} aria-pressed={vista === "primeros"} className={claseVista(vista === "primeros")}>
           Primeros pagos <span className="tabular-nums">({resumen(panel.primeros.length, tPrimeros)})</span>
@@ -42,15 +55,15 @@ export function VistaPagos({ panel }: { panel: PanelPagos }) {
       </nav>
       <p className="m-0 text-sm text-muted-foreground">
         {vista === "primeros"
-          ? "El primer pago de las compras que Francis te asignó (mercancía en producción o en camino)."
+          ? "El primer pago de las compras que Francis asignó a Finanzas (mercancía en producción o en camino)."
           : vista === "recibida"
-            ? "El segundo pago de lo que ya llegó a bodega y Francis te asignó."
-            : "Lo que marcaste pagado en los últimos 60 días."}
+            ? "El segundo pago de lo que ya llegó a bodega y Francis asignó a Finanzas."
+            : "Lo marcado pagado en los últimos 60 días."}
       </p>
       {vista === "pagados" ? (
         <ListaPagados filas={panel.pagados} verMontos={panel.verMontos} />
       ) : (
-        <ListaPorPagar key={vista} filas={vista === "primeros" ? panel.primeros : panel.recibida} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar} hoy={panel.hoy} recibida={vista === "recibida"} />
+        <ListaPorPagar key={`${vista}-${quien}`} filas={vista === "primeros" ? panel.primeros : panel.recibida} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar} hoy={panel.hoy} recibida={vista === "recibida"} />
       )}
     </div>
   );
@@ -74,6 +87,7 @@ function Producto({ f }: { f: FilaPago }) {
           {f.codigo ? ` · ${f.codigo}` : ""}
           {f.pais ? ` · ${f.pais}` : ""}
           {f.unidades != null ? ` · ${f.unidades.toLocaleString("es-PA")} u.` : ""}
+          {f.quien ? ` · ${cortoQuienPaga(f.quien)}` : ""}
         </p>
       </div>
     </div>
