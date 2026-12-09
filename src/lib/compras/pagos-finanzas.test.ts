@@ -44,7 +44,14 @@ test("quién paga: las tres de Finanzas, una por país (9 dic 2026, pedido de Fr
   assert.equal(etiquetaQuienPaga("finanzas_pa"), "Finanzas PA (María José)");
   assert.equal(etiquetaQuienPaga("finanzas_mx"), "Finanzas MX (Andreina)");
   assert.equal(etiquetaQuienPaga("finanzas_cr"), "Finanzas CR (Yanixia)");
-  assert.equal(etiquetaQuienPaga("tarjeta"), "Sin asignar");
+  assert.equal(etiquetaQuienPaga("finanzas_ve"), "Finanzas VE");
+  assert.equal(etiquetaQuienPaga("deuda_pais"), "Pago deuda de otro país");
+  assert.equal(etiquetaQuienPaga("prestamo_pais"), "Préstamo de otro país");
+  assert.equal(etiquetaQuienPaga("tarjeta"), "Tarjeta");
+  assert.equal(etiquetaQuienPaga("inventado"), "Sin asignar");
+  assert.ok(esPagoFinanzas("finanzas_hn"));
+  assert.ok(!esPagoFinanzas("financiamiento"));
+  assert.ok(!esPagoFinanzas("tarjeta"));
   assert.equal(etiquetaQuienPaga(null), "Sin asignar");
   assert.ok(esPagoFinanzas("finanzas_mx"));
   assert.ok(!esPagoFinanzas("finanzas"));

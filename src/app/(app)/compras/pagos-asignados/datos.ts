@@ -5,14 +5,14 @@ import { hoyPanama } from "@/lib/af4/fecha";
 import type { UsuarioActual } from "@/lib/auth";
 import { EVENTO_DE_TIPO } from "@/lib/compras/llegadas-avisos";
 import { destinatariosDe } from "@/lib/compras/llegadas-servidor";
-import { pendientesDeFinanzas, QUIEN_PAGA, type CompraParaPago, type NumeroPago } from "@/lib/compras/pagos-finanzas";
+import { FINANZAS_QUIEN_PAGA, pendientesDeFinanzas, type CompraParaPago, type NumeroPago } from "@/lib/compras/pagos-finanzas";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { sinAccesoACompras } from "../acceso-compras";
 import { etiquetaEtapa, numeroOC } from "../def-compras";
 import { restriccionesDe, vePagosProveedor } from "../permisos-compras";
 
 /** Los valores de «Quién paga» que son de Finanzas, para la consulta. */
-const FINANZAS = QUIEN_PAGA.map((q) => q.valor).join(",");
+const FINANZAS = FINANZAS_QUIEN_PAGA.map((q) => q.valor).join(",");
 
 /** Cuántos días de lo ya pagado se muestran en «Pagados». */
 export const DIAS_PAGADOS = 60;

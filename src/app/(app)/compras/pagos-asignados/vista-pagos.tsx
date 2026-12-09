@@ -6,7 +6,7 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useToast } from "@/components/ui/toast";
 import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
-import { clavePago, cortoQuienPaga, QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
+import { clavePago, cortoQuienPaga, FINANZAS_QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
 import { AdjuntoIcon, CerrarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
 import { adjuntarComprobantePago, deshacerPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante } from "./actions";
@@ -87,7 +87,7 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label="De quién de Finanzas" className="flex flex-wrap gap-1.5">
-        {[{ valor: "todas", corto: "Todas" }, ...QUIEN_PAGA].map((q) => (
+        {[{ valor: "todas", corto: "Todas" }, ...FINANZAS_QUIEN_PAGA].map((q) => (
           <button key={q.valor} type="button" onClick={() => setQuien(q.valor)} aria-pressed={quien === q.valor} className={claseQuien(quien === q.valor)}>
             {"etiqueta" in q ? q.etiqueta : q.corto} <span className="tabular-nums text-muted-foreground">{pendientesDe(q.valor)}</span>
           </button>

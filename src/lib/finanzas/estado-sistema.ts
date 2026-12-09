@@ -243,6 +243,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1007", que: "Compras: «Quién paga» es Finanzas PA (María José), MX (Andreina) o CR (Yanixia)", prueba: { tipo: "check", nombre: "wms_compras_pago1_quien_check", valor: "finanzas_mx" } },
   { migracion: "1008", que: "Finanzas: Droplatam aparte de Dropi México (una fila por mes, país y plataforma)", prueba: { tipo: "columna", nombre: "fin_dropi_mensual", columna: "plataforma" } },
   { migracion: "1009", que: "Compras: el pago de Finanzas guarda su comprobante y las órdenes que cubre", prueba: { tipo: "columna", nombre: "compras_pagos_finanzas", columna: "comprobante_id" } },
+  { migracion: "1010", que: "Compras: «Quién paga» suma Finanzas VE, NI y HN y vuelven las demás formas de pago", prueba: { tipo: "check", nombre: "wms_compras_pago1_quien_check", valor: "prestamo_pais" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

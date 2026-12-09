@@ -1,23 +1,38 @@
-// Compras › Pagos asignados (5 dic 2026, pedido de Hernán). En cada compra, junto al primer y al segundo pago, Francis elige «Quién lo paga»: Finanzas de Panamá
-// (María José), de México (Andreina) o de Costa Rica (Yanixia) (9 dic 2026). A cada una le sale lo suyo en una lista, separada en «Primeros pagos» y «Mercancía
-// recibida», y lo marca pagado ella misma. Lógica pura, con prueba.
+// Compras › Pagos asignados (5 dic 2026, pedido de Hernán). En cada compra, junto al primer y al segundo pago, Francis elige «Quién lo paga». Lo que le toca a Finanzas de un
+// país (PA María José, MX Andreina, CR Yanixia, VE, NI, HN) le sale a esa persona en una lista, separada en «Primeros pagos» y «Mercancía recibida», y lo marca pagado
+// ella misma. Lógica pura, con prueba.
 
-/**
- * Quién cubre un pago de la compra. Desde el 9 dic 2026 (pedido de Francis) son las tres personas de Finanzas, una por país: a cada una le sale lo suyo en Pagos asignados.
- * Antes había «Deuda de otro país», «Tarjeta», «Financiamiento» y «Otro»; ninguna compra los usaba y se quitaron (migración 1007).
- */
-export const QUIEN_PAGA = [
+/** Finanzas de cada país: lo asignado a una de estas sale en Pagos asignados (9 dic 2026, pedido de Francis). */
+export const FINANZAS_QUIEN_PAGA = [
   { valor: "finanzas_pa", etiqueta: "Finanzas PA (María José)", corto: "Finanzas PA" },
   { valor: "finanzas_mx", etiqueta: "Finanzas MX (Andreina)", corto: "Finanzas MX" },
   { valor: "finanzas_cr", etiqueta: "Finanzas CR (Yanixia)", corto: "Finanzas CR" },
+  { valor: "finanzas_ve", etiqueta: "Finanzas VE", corto: "Finanzas VE" },
+  { valor: "finanzas_ni", etiqueta: "Finanzas NI", corto: "Finanzas NI" },
+  { valor: "finanzas_hn", etiqueta: "Finanzas HN", corto: "Finanzas HN" },
 ] as const;
 
-export type QuienPaga = (typeof QUIEN_PAGA)[number]["valor"];
+/**
+ * Las demás formas de cubrir un pago (no salen en Pagos asignados). Francis aclaró el 9 dic 2026 que se quedan: «Deuda de otro país» pasó a llamarse «Pago deuda de otro
+ * país» y se sumó «Préstamo de otro país».
+ */
+export const OTRAS_QUIEN_PAGA = [
+  { valor: "deuda_pais", etiqueta: "Pago deuda de otro país", corto: "Pago deuda de otro país" },
+  { valor: "prestamo_pais", etiqueta: "Préstamo de otro país", corto: "Préstamo de otro país" },
+  { valor: "financiamiento", etiqueta: "Financiamiento", corto: "Financiamiento" },
+  { valor: "tarjeta", etiqueta: "Tarjeta", corto: "Tarjeta" },
+  { valor: "otro", etiqueta: "Otro", corto: "Otro" },
+] as const;
 
-/** Si ese pago le toca a Finanzas (cualquiera de los tres países): sale en Pagos asignados. */
-export const esPagoFinanzas = (valor: string | null | undefined): valor is QuienPaga => QUIEN_PAGA.some((q) => q.valor === valor);
+/** Todas las opciones de «Quién paga», en el orden en que se eligen. Los valores deben coincidir con la regla de la base (migración 1010). */
+export const QUIEN_PAGA = [...FINANZAS_QUIEN_PAGA, ...OTRAS_QUIEN_PAGA] as const;
 
-// Las tres van en morado, el tono del sistema: es lo que hay que ver de un vistazo.
+export type QuienPaga = (typeof FINANZAS_QUIEN_PAGA)[number]["valor"];
+
+/** Si ese pago le toca a Finanzas de algún país: sale en Pagos asignados. */
+export const esPagoFinanzas = (valor: string | null | undefined): valor is QuienPaga => FINANZAS_QUIEN_PAGA.some((q) => q.valor === valor);
+
+// Finanzas va en morado, el tono del sistema: es lo que hay que ver de un vistazo. Las demás, sin color.
 export const colorQuienPaga = (valor: string): string | undefined => (esPagoFinanzas(valor) ? "#7c3aed" : undefined);
 export const etiquetaQuienPaga = (valor: string | null | undefined): string => QUIEN_PAGA.find((q) => q.valor === valor)?.etiqueta ?? "Sin asignar";
 export const cortoQuienPaga = (valor: string | null | undefined): string => QUIEN_PAGA.find((q) => q.valor === valor)?.corto ?? "Sin asignar";
