@@ -25,7 +25,7 @@ import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
 import { BotonAbrirSiscore } from "./abrir-siscore";
-import { cerradoPorFinanzas, entregaManual, esperaLevantada, etiquetasFijas } from "@/lib/tienda/gestion-atc";
+import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { ChatsDeLaOrden } from "./chats-de-la-orden";
@@ -671,7 +671,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   entregadoShopify={!!orden.entregadoShopify}
                   entregaManual={entregaManual(orden.eventos)}
                   entregaContradicha={(o.estado_entrega === "entregada" || o.fase === "entregada") && !!sit && sit.situacion !== "entregado"}
-                  esperaLevantada={esperaLevantada(orden.eventos)}
+                  esperaLevantada={esperaLevantadaEnNotas(orden.notas) || esperaLevantada(orden.eventos)}
                   pagoPrevio={orden.pagoPrevio ?? null}
                   guia={o.guia ?? null}
                   guiaSinCargar={orden.guiaSinCargar ?? null}

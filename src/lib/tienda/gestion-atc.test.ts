@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTIVOS_ANULACION, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, cambioDeDineroBloqueado, etiquetasFijas, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
+import { MOTIVOS_ANULACION, esperaLevantadaEnNotas, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, cambioDeDineroBloqueado, etiquetasFijas, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
 
 const PA = { codigoPais: "PA" };
 
@@ -273,4 +273,14 @@ test("levantar la espera: sin zona, en novedad o cancelado no se puede", () => {
 
 test("la línea de la cronología dice la zona", () => {
   assert.match(lineaPaso("levantar_espera", { zona: "CIUDAD", nota: "ok" }), /^Levantó la espera en Shopify: revisó que la zona \(CIUDAD\) está bien.* — ok$/);
+});
+
+test("la espera levantada se lee de las notas y se pierde con una novedad, deshacer la confirmación o cancelar", () => {
+  const n = (...t: string[]) => t.map((texto) => ({ texto }));
+  assert.equal(esperaLevantadaEnNotas(n("Entró «En espera» y con «por confirmar datos»: despacho lo prepara cuando la asesora lo confirme.")), false);
+  assert.equal(esperaLevantadaEnNotas(n("Entró «En espera»", "Levantó la espera en Shopify: revisó que la zona (CIUDAD) está bien y despacho ya puede prepararlo")), true);
+  assert.equal(esperaLevantadaEnNotas(n("Entró «En espera»", "Confirmado con el cliente · zona CIUDAD")), true, "confirmar también levanta la espera");
+  assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Se deshizo la confirmación: vuelve a «por confirmar datos»")), false);
+  assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Novedad: el cliente pidió esperar")), false);
+  assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Cancelado en Shopify · MOT-CLIENTE-NO-CONTESTA")), false);
 });
