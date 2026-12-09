@@ -4,12 +4,15 @@ import { anilloFoco } from "@/components/ui/field";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { cargarDevoluciones, rangoDespacho } from "@/lib/despacho/datos";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Devoluciones" };
 
 export const dynamic = "force-dynamic";
+// Los cambios en lote (varios pedidos a la vez, cada uno también en Monday) corren aquí: con el límite por defecto se cortaban a medias.
+export const maxDuration = 300;
 
 /**
  * Gestión de tienda › Devoluciones (15 nov 2026): los pedidos de ciudad que volvieron, por tienda, como los tableros «GESTION DEVOLUCION» de Monday: sus
@@ -51,6 +54,7 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
             puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-devoluciones")}
             puedeEstadoAsesores={usuario.modulos.includes("despacho-devoluciones-asesores") && !usuario.modulosSoloLectura.includes("despacho-devoluciones-asesores")}
             veChat={usuario.modulos.includes("tienda-pedidos")}
+            todasLasTiendas={!(await cargarTiendasPermitidas())}
           />
         </>
       )}
