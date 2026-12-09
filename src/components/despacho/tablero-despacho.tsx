@@ -124,9 +124,18 @@ export function TableroDespacho({
   const [busqueda, setBusqueda] = useState("");
   const [agrupar, setAgrupar] = useState<Agrupar>("dia");
   const [cerrados, setCerrados] = useState<Record<string, boolean>>({});
-  const [menu, setMenu] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ fila: FilaTablero; col: Columna; left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [arrastrando, setArrastrando] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const alTeclar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(null);
+    };
+    window.addEventListener("keydown", alTeclar);
+    return () => window.removeEventListener("keydown", alTeclar);
+  }, [menu]);
 
   /** Cambio en pantalla al instante; si el servidor no lo acepta, se avisa y se vuelve a leer. */
   const guardar = (itemId: string, local: Partial<FilaTablero>, accion: () => Promise<{ error?: string }>) => {
@@ -296,35 +305,41 @@ export function TableroDespacho({
   const pill = (f: FilaTablero, col: Columna) => {
     const valor = f[VALOR_ETIQUETA[col]] as string | null;
     const color = colorDe(col, valor);
-    const abierto = menu === `${f.itemId}:${col}`;
+    const abierto = menu?.fila.itemId === f.itemId && menu.col === col;
     const editable = puedeEscribir || (col === "estado_asesores" && puedeEditarAsesores);
     return (
-      <>
-        <button
-          type="button"
-          disabled={!editable}
-          onClick={() => setMenu(abierto ? null : `${f.itemId}:${col}`)}
-          aria-haspopup="listbox"
-          aria-expanded={abierto}
-          aria-label={`${ETIQUETAS[col].titulo}: ${valor ?? "vacío"}`}
-          className={`block h-[38px] w-full px-2 text-xs font-semibold tracking-wide ${anilloFoco} ${editable ? "cursor-pointer" : "cursor-default"}`}
-          style={color ? { background: color, color: textoSobre(color) } : { background: "var(--muted)", color: "var(--muted-foreground)" }}
-        >
-          {valor ?? ""}
-        </button>
-        {abierto && (
-          <div role="listbox" aria-label={ETIQUETAS[col].titulo} className="absolute top-10 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
-            {ETIQUETAS[col].opciones.map((o) => (
-              <button key={o.nombre} type="button" role="option" aria-selected={o.nombre === valor} onClick={() => etiqueta(f, col, o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
-                {o.nombre}
-              </button>
-            ))}
-            <button type="button" onClick={() => etiqueta(f, col, "")} className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}>
-              Dejar vacío
-            </button>
-          </div>
-        )}
-      </>
+      <button
+        type="button"
+        disabled={!editable}
+        onClick={(e) => {
+          if (abierto) {
+            setMenu(null);
+            return;
+          }
+          const rect = e.currentTarget.getBoundingClientRect();
+          const margen = 8;
+          const espacioAbajo = window.innerHeight - rect.bottom - margen;
+          const espacioArriba = rect.top - margen;
+          // Si no hay suficiente espacio debajo (como en la última fila) y arriba cabe mejor, abre hacia arriba.
+          const abrirArriba = espacioAbajo < 220 && espacioArriba > espacioAbajo;
+          const left = Math.max(margen, Math.min(rect.left, window.innerWidth - 200));
+          setMenu({
+            fila: f,
+            col,
+            left,
+            ...(abrirArriba
+              ? { bottom: window.innerHeight - rect.top + 4, maxHeight: Math.max(120, espacioArriba - 4) }
+              : { top: rect.bottom + 4, maxHeight: Math.max(120, espacioAbajo - 4) }),
+          });
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={abierto}
+        aria-label={`${ETIQUETAS[col].titulo}: ${valor ?? "vacío"}`}
+        className={`block h-[38px] w-full px-2 text-xs font-semibold tracking-wide ${anilloFoco} ${editable ? "cursor-pointer" : "cursor-default"}`}
+        style={color ? { background: color, color: textoSobre(color) } : { background: "var(--muted)", color: "var(--muted-foreground)" }}
+      >
+        {valor ?? ""}
+      </button>
     );
   };
 
@@ -763,6 +778,38 @@ export function TableroDespacho({
       </div>
       <FichaPedido id={fichaOrdenId} orden={ordenesVisibles} alCerrar={() => setFichaOrdenId(null)} alIr={(id) => setFichaOrdenId(id)} />
       {(menu || menuMasivo) && <button type="button" aria-label="Cerrar la lista" onClick={() => { setMenu(null); setMenuMasivo(null); }} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
+      {menu && (
+        <div
+          role="listbox"
+          aria-label={ETIQUETAS[menu.col].titulo}
+          style={{ left: menu.left, top: menu.top, bottom: menu.bottom, maxHeight: menu.maxHeight }}
+          className="fixed z-30 grid min-w-48 gap-1 overflow-y-auto rounded-lg border border-border bg-card p-2 shadow-lg"
+        >
+          {ETIQUETAS[menu.col].opciones.map((o) => {
+            const valor = menu.fila[VALOR_ETIQUETA[menu.col]] as string | null;
+            return (
+              <button
+                key={o.nombre}
+                type="button"
+                role="option"
+                aria-selected={o.nombre === valor}
+                onClick={() => etiqueta(menu.fila, menu.col, o.nombre)}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`}
+                style={{ background: o.color, color: textoSobre(o.color) }}
+              >
+                {o.nombre}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => etiqueta(menu.fila, menu.col, "")}
+            className={`rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground-soft ${anilloFoco}`}
+          >
+            Dejar vacío
+          </button>
+        </div>
+      )}
     </div>
   );
 }
