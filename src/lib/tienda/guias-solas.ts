@@ -206,7 +206,8 @@ async function reintentarAvisosFrenados(
  * Revisa los WhatsApp de guía de los últimos días (10 dic 2026, pedido de Hernán: #148860 de Oferfy, el texto quedó «no salió» por pasar de 24 h): si iComfly marcó fallido el mensaje con la guía, se manda la plantilla
  * aprobada de la guía. Lo que se ve entregado queda como `whatsapp_ok` y no se vuelve a mirar; lo que no se ve en el chat se vuelve a mirar hasta que pasen `DIAS_VERIFICAR` días. Hasta 30 por pasada.
  */
-const DIAS_VERIFICAR = 7;
+// 14 días (10 dic 2026, pedido de Hernán): las guías del 29 y 30 de nov se mandaron como texto normal y quedaron fuera de los 7 días; solo se reenvían las que el chat muestra fallidas.
+const DIAS_VERIFICAR = 14;
 async function repararAvisosFallidos(
   supabase: Supabase,
   t: { tiendaId: string; nombre: string; codigoPais: string; persona: { id: string | null; nombre: string }; hasta: number },
@@ -217,12 +218,17 @@ async function repararAvisosFallidos(
   for (const fila of data ?? []) {
     if (Date.now() > t.hasta) break;
     const [{ data: o }, { data: cli }] = await Promise.all([
-      supabase.from("ven_ordenes").select("numero").eq("id", fila.orden_id as string).maybeSingle(),
+      supabase.from("ven_ordenes").select("numero, estado_entrega").eq("id", fila.orden_id as string).maybeSingle(),
       supabase.from("ven_ordenes_clientes").select("nombre, telefono").eq("orden_id", fila.orden_id as string).maybeSingle(),
     ]);
     const telefono = telefonoParaIcomfly((cli?.telefono as string | null) ?? null, t.codigoPais);
     const g = leerGuia({ numero: fila.guia });
     if (!o?.numero || !telefono || "error" in g) continue;
+    // Un pedido que ya se entregó, se devolvió o se canceló no necesita que le lleguen la guía ni su seguimiento.
+    if (["entregada", "devuelta", "cancelada"].includes(String(o.estado_entrega))) {
+      await supabase.from("tienda_guias").update({ aviso_cliente: "sin_aviso_entregada" }).eq("guia", g.numero);
+      continue;
+    }
     const chat = await leerChat(supabase, t.tiendaId, telefono);
     if ("error" in chat) continue;
     const estado = avisoDeGuia(chat.mensajes, g.numero);
