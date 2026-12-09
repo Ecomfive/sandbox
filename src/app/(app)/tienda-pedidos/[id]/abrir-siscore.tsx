@@ -4,6 +4,8 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 
 const URL_SISCORE_BUSQUEDA = "https://servientrega-clientes.appsiscore.com/app/app-cliente/busqueda.php";
+/** La pantalla de «Confirmación Servientrega» de SISCORE (donde se gestionan las novedades que deja el repartidor). */
+export const URL_SISCORE_CONFIRMACION = "https://servientrega-clientes.appsiscore.com/app/app-cliente/logistica/confirma_gestion.php";
 
 /**
  * Botón reutilizable para abrir SISCORE en otra pestaña con el número de guía ya copiado al portapapeles,
@@ -29,7 +31,8 @@ export function BotonAbrirSiscore({
     mostrarToast(
       copiada ? `Guía ${guia} copiada · pégala en SISCORE` : `Abriendo SISCORE para la guía ${guia}`,
     );
-    window.open(URL_SISCORE_BUSQUEDA, "_blank", "noopener,noreferrer");
+    // Una novedad se gestiona en la pantalla de confirmación; lo demás (ver el rastreo de la guía) abre la búsqueda.
+    window.open(variante === "novedad" ? URL_SISCORE_CONFIRMACION : URL_SISCORE_BUSQUEDA, "_blank", "noopener,noreferrer");
   }
 
   const clase =
@@ -41,10 +44,10 @@ export function BotonAbrirSiscore({
     <button
       type="button"
       onClick={() => void abrir()}
-      title={`Copiar guía ${guia} y abrir SISCORE en nueva pestaña`}
+      title={variante === "novedad" ? `Copiar guía ${guia} y abrir la confirmación de Servientrega en SISCORE (pestaña nueva)` : `Copiar guía ${guia} y abrir SISCORE en nueva pestaña`}
       className={clase}
     >
-      Abrir en SISCORE ↗
+      {variante === "novedad" ? "Gestionar en SISCORE ↗" : "Abrir en SISCORE ↗"}
     </button>
   );
 }
