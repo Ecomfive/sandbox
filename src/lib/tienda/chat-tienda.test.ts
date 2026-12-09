@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaTelefono, conLoNuestro, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
+import { avisoDeGuia, colaTelefono, conLoNuestro, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
 
 test("de quién es cada mensaje", () => {
   assert.equal(quienDe({ direction: "inbound", sender_type: "contact" }), "cliente");
@@ -129,4 +129,16 @@ test("dos nombres coinciden si comparten una palabra de 3 letras o más, sin ace
   assert.ok(nombresCoinciden("María José Pérez", "jose perez"));
   assert.ok(!nombresCoinciden("Ana Ruiz", "Yoleth"));
   assert.ok(!nombresCoinciden("", "Yoleth"));
+});
+
+test("el WhatsApp de la guía: fallido si WhatsApp lo rechazó, ok si algún mensaje con la guía salió", () => {
+  const base = { conversacionId: 1, mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn: null, autor: null };
+  const guia = "7224190381";
+  const texto = { ...base, id: 1, de: "bot" as const, tipo: "text", texto: `Hola 👋 Número de guía: ${guia}`, estado: "failed" };
+  assert.equal(avisoDeGuia([texto], guia), "fallido");
+  assert.equal(avisoDeGuia([{ ...texto, estado: "delivered" }], guia), "ok");
+  // Si el texto falló pero después salió la plantilla con la guía, está bien.
+  assert.equal(avisoDeGuia([texto, { ...base, id: 2, de: "bot" as const, tipo: "template", texto: `guía ${guia}`, estado: "sent" }], guia), "ok");
+  assert.equal(avisoDeGuia([{ ...base, id: 3, de: "cliente" as const, tipo: "text", texto: guia, estado: null }], guia), "sin_mensaje", "lo que dice el cliente no cuenta");
+  assert.equal(avisoDeGuia([], guia), "sin_mensaje");
 });
