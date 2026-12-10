@@ -7,6 +7,7 @@ import {
   compararFotografia,
   cuadraVentas,
   evaluarTareas,
+  fuenteDeIngreso,
   fuenteDeOrigen,
   filaPanel,
   finDeMes,
@@ -53,6 +54,10 @@ const AL_DIA: DatosMes = {
   retirosBanco: { cerrados: 3, sinVincular: 0 },
   costosCompras: { filas: 5, sinAsociados: 0 },
   origenLibro: { excel: 10, manual: 30, sistema: 60 },
+  fuentesIngresos: [
+    { tienda: "TIENDA A", fuentes: ["excel"] },
+    { tienda: "TIENDA B", fuentes: ["excel"] },
+  ],
 };
 
 const NADA: DatosMes = {
@@ -171,6 +176,7 @@ test("checklist: cada problema en su tarea", () => {
     "retiros-banco": "ok",
     "costos-compras": "ok",
     "origen-libro": "ok",
+    "ingresos-fuente": "ok",
   });
   const conc = evaluarTareas("2026-07-01", { ...AL_DIA, conciliacion: [{ cuenta: "BANCO 2", lineas: 0, porConciliar: 0 }] }).find((t) => t.clave === "conciliacion")!;
   assert.match(conc.detalle, /BANCO 2: sin extracto del mes/);
@@ -368,4 +374,20 @@ test("de dónde salió un movimiento, y la tarea que solo informa nunca frena el
   const origen = tareas.find((t) => t.clave === "origen-libro")!;
   assert.equal(origen.resultado, "no_disponible");
   assert.equal(origen.bloquea, false);
+});
+
+test("ingresos de cada tienda con una sola fuente: avisa la tienda que mezcla dos", () => {
+  const de = (fuentesIngresos: DatosMes["fuentesIngresos"]) => evaluarTareas("2026-12-01", { ...AL_DIA, fuentesIngresos }).find((t) => t.clave === "ingresos-fuente")!;
+  assert.equal(de([{ tienda: "KENKU", fuentes: ["excel"] }]).resultado, "ok");
+  const mezcla = de([
+    { tienda: "KENKU", fuentes: ["excel", "shopify"] },
+    { tienda: "NUVO", fuentes: ["excel"] },
+  ]);
+  assert.equal(mezcla.resultado, "revisar");
+  assert.equal(mezcla.detalle, "KENKU: Excel y Shopify (automático)");
+  assert.equal(de([]).resultado, "revisar");
+  assert.equal(de(null).resultado, "no_disponible");
+  assert.equal(evaluarTareas("2026-11-01", { ...AL_DIA, fuentesIngresos: undefined }).some((t) => t.clave === "ingresos-fuente"), false);
+  assert.equal(fuenteDeIngreso("ordenes_shopify"), "shopify");
+  assert.equal(fuenteDeIngreso("Libro DIC.xlsx"), "excel");
 });
