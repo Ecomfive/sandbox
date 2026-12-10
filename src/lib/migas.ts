@@ -149,6 +149,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/libro-movimientos/revisar": "Revisar",
   "/libro-movimientos/proveedores": "Proveedores",
   "/libro-movimientos/salud": "Salud de datos",
+  "/libro-movimientos/borrados": "Borrados",
   "/importar/historial": "Historial de importaciones",
   "/compras/dashboard": "Dashboard",
   "/compras/informe": "Informe",
