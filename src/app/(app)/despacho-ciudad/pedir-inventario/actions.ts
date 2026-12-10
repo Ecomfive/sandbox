@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarBodegasPedido, cargarComprometido, cargarStock, cargarStockLibre, stockInventario } from "@/lib/pedidos-inventario/datos";
-import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, limpiarTexto, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, revisarEnvio, revisarLineas, revisarQuedan, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
+import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroTraslado } from "@/lib/wms/traslado";
@@ -704,6 +704,43 @@ export async function confirmarLineaPedido(envioId: string, recibida: unknown, n
       .is("traslado_id", null);
     if (error) return { error: "No se pudo guardar la confirmación." };
     return { ok: true };
+  });
+}
+
+/**
+ * Despacho corrige o borra la nota de lo que recibió (10 dic 2026, pedido de Yiletsi: dejó una nota en el producto equivocado y el pedido ya estaba recibido). Solo cambia el
+ * texto: la cantidad y el inventario no se tocan, así que se puede en cualquier estado (también recibido o archivado). Si llegó distinto de lo entregado, la nota no puede quedar
+ * vacía (dice qué pasó). Queda en la auditoría con el texto de antes y el de ahora.
+ */
+export async function corregirNotaRecibida(envioId: string, nota: unknown): Promise<Resultado> {
+  return conPermiso(MODULO_DESPACHO, async (u) => {
+    if (!ES_UUID(envioId)) return { error: "Producto no válido." };
+    const supabase = createServiceClient();
+    const { data: e, error: eLeer } = await supabase
+      .from("despacho_pedidos_inventario_envios")
+      .select("id, item_id, cantidad_enviada, cantidad_recibida, nota, pedido:despacho_pedidos_inventario!inner(id, numero, bodega_destino_id)")
+      .eq("id", envioId)
+      .maybeSingle();
+    if (eLeer) return { error: errorDeBase(eLeer.message, "No se pudo leer el pedido.") };
+    if (!e) return { error: "Ese producto ya no está en el pedido: recarga la página." };
+    const pedido = (Array.isArray(e.pedido) ? e.pedido[0] : e.pedido) as { id: string; numero: number; bodega_destino_id: string };
+    if (!(await puedeVerBodega(supabase, u.paisesPermitidos, pedido.bodega_destino_id))) return { error: "No tienes acceso al país de ese pedido." };
+    if (e.cantidad_recibida === null) return { error: "Ese producto todavía no está confirmado: usa «Recibir»." };
+    const texto = limpiarTexto(nota);
+    if (!texto && Number(e.cantidad_recibida) !== Number(e.cantidad_enviada))
+      return { error: `Inventario entregó ${Number(e.cantidad_enviada).toLocaleString("es-PA")} y llegaron ${Number(e.cantidad_recibida).toLocaleString("es-PA")}: la nota tiene que decir qué pasó.` };
+    const antes = (e.nota as string | null) ?? null;
+    if (antes === texto) return { ok: true };
+    const { error } = await supabase.from("despacho_pedidos_inventario_envios").update({ nota: texto }).eq("id", envioId);
+    if (error) return { error: "No se pudo guardar la nota." };
+    const { data: it } = await supabase.from("despacho_pedidos_inventario_items").select("producto").eq("id", e.item_id as string).maybeSingle();
+    await registrarAuditoria({
+      accion: "nota_recibida_pedido_inventario",
+      entidad: "despacho_pedidos_inventario",
+      entidadId: pedido.id,
+      detalle: `${numeroPedido(pedido.numero)} · ${(it?.producto as string | undefined) ?? "producto"}: nota «${antes ?? ""}» → ${texto ? `«${texto}»` : "borrada"}`.slice(0, 500),
+    });
+    return { ok: true, mensaje: texto ? "Nota corregida." : "Nota borrada." };
   });
 }
 
