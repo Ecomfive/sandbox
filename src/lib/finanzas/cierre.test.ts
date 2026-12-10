@@ -7,6 +7,7 @@ import {
   compararFotografia,
   cuadraVentas,
   evaluarTareas,
+  fuenteDeOrigen,
   filaPanel,
   finDeMes,
   juevesDelMes,
@@ -48,6 +49,10 @@ const AL_DIA: DatosMes = {
   cuadreDropi: { cuadre: { libros: 300, sistema: 100, diferencia: 200, explicacion: "Retiro en tránsito" }, tolerancia: 50 },
   variaciones: { superan: 2, sinExplicar: 0 },
   quickbooks: { portal: 10000, qbo: 10050, desviacion: -0.5 },
+  pagosCompras: { total: 4, sinConciliar: 0 },
+  retirosBanco: { cerrados: 3, sinVincular: 0 },
+  costosCompras: { filas: 5, sinAsociados: 0 },
+  origenLibro: { excel: 10, manual: 30, sistema: 60 },
 };
 
 const NADA: DatosMes = {
@@ -162,6 +167,10 @@ test("checklist: cada problema en su tarea", () => {
     "cuadre-dropi": "revisar",
     variaciones: "falta",
     quickbooks: "revisar",
+    "pagos-compras": "ok",
+    "retiros-banco": "ok",
+    "costos-compras": "ok",
+    "origen-libro": "ok",
   });
   const conc = evaluarTareas("2026-07-01", { ...AL_DIA, conciliacion: [{ cuenta: "BANCO 2", lineas: 0, porConciliar: 0 }] }).find((t) => t.clave === "conciliacion")!;
   assert.match(conc.detalle, /BANCO 2: sin extracto del mes/);
@@ -334,4 +343,29 @@ test("QuickBooks: sin conectar la tarea no aparece; conectado se marca sola bajo
   assert.equal(de({ portal: 100, qbo: 110, desviacion: -9.1 }).resultado, "revisar");
   assert.equal(de({ portal: 100, qbo: null, desviacion: null }).resultado, "falta");
   assert.equal(de(null).resultado, "no_disponible");
+});
+
+test("tareas del mes de control: no existen en los meses anteriores y evalúan pagos, retiros, costos y origen del libro", () => {
+  const anteriores = evaluarTareas("2026-11-01", NADA).map((t) => t.clave);
+  for (const clave of ["pagos-compras", "retiros-banco", "costos-compras", "origen-libro"]) assert.equal(anteriores.includes(clave), false, clave);
+  const de = (d: Partial<DatosMes>, clave: string) => evaluarTareas("2026-12-01", { ...AL_DIA, ...d }).find((t) => t.clave === clave)!;
+  assert.equal(de({ pagosCompras: { total: 4, sinConciliar: 2 } }, "pagos-compras").resultado, "falta");
+  assert.match(de({ pagosCompras: { total: 4, sinConciliar: 2 } }, "pagos-compras").detalle, /2 de 4 pagos/);
+  assert.equal(de({ pagosCompras: { total: 0, sinConciliar: 0 } }, "pagos-compras").resultado, "ok");
+  assert.equal(de({ retirosBanco: { cerrados: 3, sinVincular: 1 } }, "retiros-banco").resultado, "revisar");
+  assert.equal(de({ costosCompras: { filas: 5, sinAsociados: 2 } }, "costos-compras").resultado, "revisar");
+  assert.equal(de({ pagosCompras: null }, "pagos-compras").resultado, "no_disponible");
+  assert.match(de({}, "origen-libro").detalle, /100 movimientos: 60 % del sistema · 30 % a mano · 10 % de Excel/);
+});
+
+test("de dónde salió un movimiento, y la tarea que solo informa nunca frena el cierre", () => {
+  assert.equal(fuenteDeOrigen("manual"), "manual");
+  assert.equal(fuenteDeOrigen(null), "manual");
+  assert.equal(fuenteDeOrigen("Libro DIC.xlsx"), "excel");
+  assert.equal(fuenteDeOrigen("pegado"), "excel");
+  assert.equal(fuenteDeOrigen("conciliacion"), "sistema");
+  const tareas = combinarTareas(evaluarTareas("2026-12-01", { ...AL_DIA, origenLibro: null }), []);
+  const origen = tareas.find((t) => t.clave === "origen-libro")!;
+  assert.equal(origen.resultado, "no_disponible");
+  assert.equal(origen.bloquea, false);
 });
