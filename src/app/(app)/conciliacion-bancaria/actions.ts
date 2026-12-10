@@ -531,7 +531,7 @@ export async function registrarIngresos(ids: unknown): Promise<Resultado<{ regis
 // ---------------------------------------------------------------------------------------------
 
 export interface ParteDetalle {
-  clase: "movimiento" | "cobro" | "orden" | "delivery";
+  clase: "movimiento" | "cobro" | "orden" | "delivery" | "retiro";
   fecha: string | null;
   texto: string;
   monto: number;
@@ -567,11 +567,14 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
     const supabase = createServiceClient();
     const { data: pares, error } = await supabase
       .from("conc_pares")
-      .select("grupo, detalle, puntaje, metodo, estado, auto, clase, movimiento_id, cobro_id, orden_id, orden_fuente, del_repartidor_id, del_semana, del_unidad_id, monto, comision")
+      .select("*")
       .eq("linea_id", id)
       .neq("estado", "descartado")
       .limit(400);
     if (error) return { error: "No se pudieron leer las propuestas." };
+    // Retiros de plataforma vinculados (migración 1011): su número y cuándo se pidió.
+    const retiroIds = [...new Set((pares ?? []).map((p) => (p as { retiro_id?: string | null }).retiro_id).filter((x): x is string => !!x))];
+    const retirosDb = retiroIds.length ? await supabase.from("retiros").select("id, numero_correlativo, fecha, monto, plataformas(nombre)").in("id", retiroIds) : { data: [] as never[] };
     const ids = (c: string) => [...new Set((pares ?? []).map((p) => p[c as keyof typeof p] as string | null).filter((x): x is string => !!x))];
     const [movs, cobros, ordenes, repartidores, unidades, plan] = await Promise.all([
       ids("movimiento_id").length
@@ -597,6 +600,12 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
     for (const o of (ordenes.data ?? []) as Record<string, unknown>[]) {
       textoDe.set(o.id as string, { fecha: (o.fecha as string | null) ?? null, texto: [`Orden ${o.numero as string}`, o.tienda, o.repartidor].filter(Boolean).join(" · ") });
     }
+    for (const r of (retirosDb.data ?? []) as Record<string, unknown>[]) {
+      textoDe.set(r.id as string, {
+        fecha: (r.fecha as string | null) ?? null,
+        texto: [`Retiro #${String(r.numero_correlativo ?? "").padStart(4, "0")}`, nombre(r.plataformas) === "—" ? null : nombre(r.plataformas), `pedido por ${Number(r.monto).toFixed(2)}`, "no crea nada en el libro"].filter(Boolean).join(" · "),
+      });
+    }
     const grupos = new Map<string, PropuestaDetalle>();
     const clasesDe = new Map<string, { clase: string; orden_fuente: string | null }[]>();
     for (const p of pares ?? []) clasesDe.set(p.grupo as string, [...(clasesDe.get(p.grupo as string) ?? []), { clase: p.clase as string, orden_fuente: p.orden_fuente as string | null }]);
@@ -611,7 +620,7 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
         fuente: etiquetaFuente(clasesDe.get(p.grupo as string) ?? []),
         partes: [],
       };
-      const id = (p.movimiento_id ?? p.cobro_id ?? p.orden_id) as string | null;
+      const id = (p.movimiento_id ?? p.cobro_id ?? p.orden_id ?? p.retiro_id ?? null) as string | null;
       const t = id
         ? textoDe.get(id)
         : {

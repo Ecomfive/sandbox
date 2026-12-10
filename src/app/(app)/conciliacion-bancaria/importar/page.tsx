@@ -28,7 +28,7 @@ export default async function ImportarConciliacionPage() {
       {error ? (
         <EstadoVacioAF4 titulo="Falta el libro de movimientos">Correr la migración 0901 en Supabase.</EstadoVacioAF4>
       ) : (
-        <ImportarConciliacion cuentas={(data ?? []).filter((c) => c.clase !== "tarjeta").map((c) => ({ id: c.id as string, nombre: c.nombre as string }))} />
+        <ImportarConciliacion cuentas={(data ?? []).map((c) => ({ id: c.id as string, nombre: c.nombre as string, clase: c.clase as string }))} puedeCrearCuenta />
       )}
     </Pagina>
   );

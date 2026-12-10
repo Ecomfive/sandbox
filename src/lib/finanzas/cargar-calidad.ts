@@ -3,6 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { mesControlado } from "./control-desde";
 import { detectarAtipicos, posiblesDuplicados, type Atipico, type ParDuplicado } from "./duplicados";
 import { armarCatalogo, proveedorDe, type CatalogoProveedores } from "./proveedores";
 
@@ -126,7 +127,17 @@ export interface Calidad {
 }
 
 /** Duplicados (sin los anulados ni los marcados «no es duplicado») y atípicos de los últimos meses. */
-export async function cargarCalidad(supabase: SupabaseClient, desde: string | null, unidades: string[] | null = null): Promise<{ error: string } | Calidad> {
+/**
+ * `control` (9 dic 2026): solo cuentan los duplicados y atípicos de meses que se controlan (de `desde` en adelante y sin
+ * cerrar). Los atípicos se siguen midiendo contra toda la historia de su tipo; un duplicado cuenta si alguno de los dos
+ * movimientos es de un mes controlado.
+ */
+export async function cargarCalidad(
+  supabase: SupabaseClient,
+  desde: string | null,
+  unidades: string[] | null = null,
+  control: { desde: string; cerrados: ReadonlySet<string> } | null = null,
+): Promise<{ error: string } | Calidad> {
   const [prov, rev] = await Promise.all([leerProveedores(supabase), leerRevisados(supabase)]);
   const movs = await leerMovimientosCalidad(supabase, desde, prov.catalogo, unidades);
   if ("error" in movs) return movs;
@@ -137,6 +148,8 @@ export async function cargarCalidad(supabase: SupabaseClient, desde: string | nu
     { descartados },
   );
   const atipicos = detectarAtipicos(vivos.map((m) => ({ id: m.id, tipo_id: m.tipo_id, periodo: m.periodo, monto: m.monto })));
-  const atipicosPendientes = [...atipicos.values()].filter((a) => !rev.claves.has(`atip:${a.id}`));
-  return { falta: prov.falta || rev.falta, movimientos: movs, duplicados, atipicos, atipicosPendientes, proveedores: prov.proveedores, alias: prov.alias, catalogo: prov.catalogo };
+  const periodoDe = new Map(movs.map((m) => [m.id, m.periodo]));
+  const vivo = (id: string) => !control || mesControlado(periodoDe.get(id) ?? "", control.desde, control.cerrados);
+  const atipicosPendientes = [...atipicos.values()].filter((a) => !rev.claves.has(`atip:${a.id}`) && vivo(a.id));
+  return { falta: prov.falta || rev.falta, movimientos: movs, duplicados: duplicados.filter((p) => vivo(p.a) || vivo(p.b)), atipicos, atipicosPendientes, proveedores: prov.proveedores, alias: prov.alias, catalogo: prov.catalogo };
 }

@@ -193,3 +193,28 @@ export async function leerExtractoPdf(ruta: string, nombre: string): Promise<{ e
     }
   }
 }
+
+/**
+ * Agrega una cuenta de banco o una tarjeta de crédito para poder cargar su extracto (9 dic 2026, pedido de María José: las
+ * tarjetas no estaban en la lista). El nombre es único sin importar mayúsculas; si ya existe, se devuelve esa.
+ */
+export async function crearCuentaConciliacion(nombre: string, clase: string): Promise<{ error: string } | { id: string; nombre: string; clase: string }> {
+  try {
+    await requireModuloEscritura(MODULO);
+    const limpio = String(nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (limpio.length < 3) return { error: "Escribe el nombre de la cuenta." };
+    if (clase !== "tarjeta" && clase !== "banco") return { error: "Elige si es una tarjeta o una cuenta de banco." };
+    const supabase = createServiceClient();
+    const todas = await supabase.from("fin_cuentas").select("id, nombre, clase");
+    if (todas.error) return { error: "No se pudieron leer las cuentas." };
+    const igual = (todas.data ?? []).find((c) => String(c.nombre).trim().toLowerCase() === limpio.toLowerCase());
+    if (igual) return { error: `Ya existe la cuenta «${igual.nombre}».` };
+    const { data, error } = await supabase.from("fin_cuentas").insert({ nombre: limpio, clase }).select("id, nombre, clase").single();
+    if (error || !data) return { error: "No se pudo agregar la cuenta." };
+    await registrarAuditoria({ accion: "crear_cuenta_finanzas", entidad: "fin_cuentas", entidadId: data.id as string, detalle: `${limpio} (${clase})` });
+    revalidatePath("/conciliacion-bancaria/importar");
+    return { id: data.id as string, nombre: data.nombre as string, clase: data.clase as string };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo agregar la cuenta." };
+  }
+}

@@ -129,6 +129,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   reabrir_semana_delivery: "Volvió a abrir la semana de un repartidor",
   pagar_cierre_delivery: "Registró el pago de un cierre",
   importar_conciliacion: "Importó extractos y cobros para conciliar",
+  crear_cuenta_finanzas: "Agregó una cuenta o tarjeta para conciliar",
   conciliar_linea_banco: "Concilió una línea del banco",
   descartar_propuesta_banco: "Descartó una propuesta de conciliación",
   ignorar_linea_banco: "Ignoró una línea del banco",

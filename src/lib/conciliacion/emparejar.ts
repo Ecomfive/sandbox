@@ -135,7 +135,23 @@ export interface SemanaDel {
   pago?: { fecha: string; monto: number } | null;
 }
 
-export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery";
+/** Un retiro de una plataforma (Dropi) ya cerrado en Conciliación de Retiros, todavía sin vincular con el banco. */
+export interface RetiroEmp {
+  id: string;
+  /** «#0156». */
+  numero: string;
+  /** El día en que se pidió. */
+  fecha: string;
+  /** El día en que se anotó recibido (si se sabe). */
+  fechaRecibido: string | null;
+  /** Lo que llegó al banco (lo recibido o, si no se anotó, lo pedido menos la comisión). */
+  recibido: number;
+  /** Lo pedido, antes de la comisión. */
+  pedido: number;
+  plataforma: string | null;
+}
+
+export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro";
 export type Metodo = "exacto" | "suma" | "corte" | "referencia" | "comision";
 
 export interface Parte {
@@ -671,6 +687,40 @@ function propuestasDelivery(l: LineaEmp, semanas: SemanaDel[], o: Opciones): Pro
   return salida;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Retiros de plataformas (Dropi): el depósito es un retiro ya cerrado en Conciliación de Retiros
+// ---------------------------------------------------------------------------------------------
+
+/** Días que puede tardar en llegar al banco un retiro desde que se pidió. */
+export const DIAS_RETIRO = 12;
+
+/**
+ * Un crédito del banco contra un retiro cerrado: lo recibido al centavo y el depósito entre el día en que se pidió y
+ * `DIAS_RETIRO` días después. Vincularlo no crea nada en el libro (el ingreso ya está): solo deja la línea conciliada. Nunca
+ * se confirma solo (9 dic 2026, pedido de María José).
+ */
+function propuestasRetiro(l: LineaEmp, retiros: RetiroEmp[]): Propuesta[] {
+  if (l.monto <= 0 || !retiros.length) return [];
+  const nombraDropi = /\bDROPI\b/.test(normal(l.descripcion));
+  const salida: Propuesta[] = [];
+  for (const r of retiros) {
+    if (!iguales(r.recibido, l.monto)) continue;
+    const dias = diasEntre(r.fecha, l.fecha);
+    const cerca = r.fechaRecibido ? Math.abs(diasEntre(r.fechaRecibido, l.fecha)) <= 3 : false;
+    if (!cerca && (dias < -1 || dias > DIAS_RETIRO)) continue;
+    salida.push({
+      lineaId: l.id,
+      grupo: "",
+      metodo: "exacto",
+      puntaje: Math.max(50, (nombraDropi ? 92 : 72) + (cerca ? 4 : 0) - Math.max(0, dias - 5)),
+      auto: false,
+      partes: [{ clase: "retiro", id: r.id, monto: l.monto }],
+      detalle: `Retiro ${r.numero}${r.plataforma ? ` de ${r.plataforma}` : ""} · pedido el ${fechaCorta(r.fecha)}${iguales(r.pedido, r.recibido) ? "" : ` por ${r.pedido.toFixed(2)}`}`,
+    });
+  }
+  return salida;
+}
+
 function propuestasLibro(l: LineaEmp, movs: MovEmp[], o: Opciones): Propuesta[] {
   const mismoSigno = movs.filter((m) => m.fecha && Math.sign(m.efecto) === Math.sign(l.monto) && Math.abs(diasEntre(m.fecha, l.fecha)) <= o.diasLibro);
   const bonoFecha = (m: MovEmp) => [20, 15, 10, 5][Math.abs(diasEntre(m.fecha!, l.fecha))] ?? 0;
@@ -751,7 +801,7 @@ function marcasDe(p: Parte): { ocupa: string[]; choca: string[] } {
  */
 export function emparejar(
   lineas: LineaEmp[],
-  datos: { movimientos: MovEmp[]; cobros: CobroEmp[]; ordenes: OrdenEmp[]; semanas?: SemanaDel[] },
+  datos: { movimientos: MovEmp[]; cobros: CobroEmp[]; ordenes: OrdenEmp[]; semanas?: SemanaDel[]; retiros?: RetiroEmp[] },
   opciones: Partial<Opciones> = {},
   /** Grupos que una persona ya descartó: no se vuelven a proponer. */
   descartados: Set<string> = new Set(),
@@ -770,6 +820,7 @@ export function emparejar(
       ...propuestasMipos(l, datos.cobros, o, montoDe),
       ...propuestasOrdenes(l, indice, o),
       ...propuestasDelivery(l, semanas, o),
+      ...propuestasRetiro(l, datos.retiros ?? []),
       ...propuestasLibro(l, datos.movimientos, o),
     ];
     for (const p of propias) {

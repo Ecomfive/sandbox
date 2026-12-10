@@ -13,7 +13,7 @@ import { cargarConciliacion, esExtracto, leerConciliacion } from "@/lib/importar
 import { hojasDesde } from "@/lib/conciliacion/desde-fecha";
 import { dinero, entero } from "@/lib/af4/formato";
 import { supabase } from "@/lib/supabase/client";
-import { leerExtractoPdf, prepararSubidaExtractoPdf } from "./actions";
+import { crearCuentaConciliacion, leerExtractoPdf, prepararSubidaExtractoPdf } from "./actions";
 const MAX_BYTES = 30 * 1024 * 1024;
 
 const ETIQUETA_FORMATO: Record<FormatoHoja, string> = {
@@ -39,7 +39,50 @@ const rango = (fechas: string[]) => {
   return `${fechaCorta(orden[0])} a ${fechaCorta(orden[orden.length - 1])}`;
 };
 
-export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombre: string }[] }) {
+type CuentaImportar = { id: string; nombre: string; clase?: string };
+
+/** «BAC Oceans 1234 (tarjeta)»: una tarjeta de crédito se distingue de la cuenta del mismo banco. */
+const nombreCuenta = (c: CuentaImportar) => (c.clase === "tarjeta" ? `${c.nombre} (tarjeta)` : c.nombre);
+
+/** Agregar una cuenta o tarjeta que todavía no está en la lista (9 dic 2026, pedido de María José: las tarjetas de crédito). */
+function NuevaCuenta({ alCrear }: { alCrear: (c: CuentaImportar) => void }) {
+  const [nombre, setNombre] = useState("");
+  const [clase, setClase] = useState("tarjeta");
+  const [estado, setEstado] = useState<{ error?: string; guardando?: boolean }>({});
+  async function crear() {
+    setEstado({ guardando: true });
+    const r = await crearCuentaConciliacion(nombre, clase).catch(() => ({ error: "Se cortó la conexión." }));
+    if ("error" in r) return setEstado({ error: r.error });
+    alCrear(r);
+    setNombre("");
+    setEstado({});
+  }
+  return (
+    <details className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+      <summary className={`cursor-pointer rounded font-medium ${anilloFoco}`}>¿No está la cuenta o la tarjeta? Agrégala</summary>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1">
+          <span className={labelClass}>Nombre</span>
+          <input className={`${fieldClassSm} w-64`} value={nombre} maxLength={80} placeholder="Ej: TDC Banco General 0000" onChange={(e) => setNombre(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className={labelClass}>Qué es</span>
+          <select className={fieldClassSm} value={clase} onChange={(e) => setClase(e.target.value)}>
+            <option value="tarjeta">Tarjeta de crédito</option>
+            <option value="banco">Cuenta de banco</option>
+          </select>
+        </label>
+        <Button type="button" disabled={estado.guardando || nombre.trim().length < 3} onClick={crear}>
+          {estado.guardando ? "Agregando…" : "Agregar"}
+        </Button>
+      </div>
+      {estado.error && <p role="alert" className="mt-2 text-destructive">{estado.error}</p>}
+    </details>
+  );
+}
+
+export function ImportarConciliacion({ cuentas: iniciales, puedeCrearCuenta = false }: { cuentas: CuentaImportar[]; puedeCrearCuenta?: boolean }) {
+  const [cuentas, setCuentas] = useState<CuentaImportar[]>(iniciales);
   const [paso, setPaso] = useState<Paso>({ tipo: "elegir" });
   const [archivo, setArchivo] = useState("");
   const [leidas, setHojas] = useState<HojaLeida[]>([]);
@@ -198,7 +241,7 @@ export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombr
                                 <option value="">No importar</option>
                                 {cuentas.map((c) => (
                                   <option key={c.id} value={c.id}>
-                                    {c.nombre}
+                                    {nombreCuenta(c)}
                                   </option>
                                 ))}
                               </select>
@@ -214,6 +257,7 @@ export function ImportarConciliacion({ cuentas }: { cuentas: { id: string; nombr
               </table>
             </div>
           </section>
+          {puedeCrearCuenta && <NuevaCuenta alCrear={(c) => setCuentas((l) => [...l, c].sort((a, b) => a.nombre.localeCompare(b.nombre)))} />}
 
           {paso.tipo === "cargando" ? (
             <div className="flex flex-col gap-2" aria-live="polite">
