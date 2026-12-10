@@ -1,16 +1,16 @@
 import { MEZCLA_DE_ANGULOS } from "@/lib/meta-ads/atributos-video";
 import Link from "next/link";
-import { conSigno, conSignoCompacto, CPA_TOPE_PREDETERMINADO, dolaresEnteros, GASTO_MINIMO_CONFIABLE, resultado } from "@/lib/meta-ads/metricas";
+import { conSigno, conSignoCompacto, CPA_TOPE_PREDETERMINADO, dolaresEnteros, GASTO_MINIMO_CONFIABLE } from "@/lib/meta-ads/metricas";
 import { NOMBRE_ETAPA, type Etapa } from "@/lib/meta-ads/nombre";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
-import { NOMBRE_VEREDICTO, veredictoDe, type Veredicto } from "./def-campanas";
+import { NOMBRE_VEREDICTO, resultadoDe, veredictoDe, type Veredicto } from "./def-campanas";
 import { Anillo, BarraApilada, coloresDeAngulos, Leyenda, TarjetaMeta } from "./graficas";
 import { TemasDeTacticas } from "./cuales";
 import { COLOR_VEREDICTO, LeyendaDeVeredictos } from "./campanas-por-veredicto";
 
 const EXPLICA_VEREDICTO: Record<Veredicto, string> = {
-  deja: `Gastó $${GASTO_MINIMO_CONFIABLE} o más y, con el CPA tope de su producto, las compras que trajo valen más de lo que se gastó.`,
-  pierde: `Gastó $${GASTO_MINIMO_CONFIABLE} o más y, con el CPA tope de su producto, las compras que trajo valen menos de lo que se gastó.`,
+  deja: `Gastó $${GASTO_MINIMO_CONFIABLE} o más y dejó más de lo que se gastó en anuncios: con los costos reales de su producto (venta, producto, envíos y operativo de lo que llega) o, si todavía no se conocen, contra su CPA tope.`,
+  pierde: `Gastó $${GASTO_MINIMO_CONFIABLE} o más y dejó menos de lo que se gastó en anuncios: con los costos reales de su producto o, si todavía no se conocen, contra su CPA tope.`,
   poca_data: `Gastó menos de $${GASTO_MINIMO_CONFIABLE} en estas fechas: todavía no alcanza para decir si funciona. Elige un periodo más largo (30 días, 3 meses…) para que sumen más datos.`,
   sin_gasto: "Existe en la cuenta pero no gastó nada en estas fechas (pausada, archivada o sin entregas).",
 };
@@ -26,7 +26,9 @@ export function ResumenCampanas({ campanas }: { campanas: CampanaVista[] }) {
   const gasto = campanas.reduce((s, c) => s + c.r.gasto, 0);
   const sinTope = campanas.filter((c) => !c.topeDefinido && c.r.gasto > 0).length;
   const compras = campanas.reduce((s, c) => s + c.r.compras, 0);
-  const total = campanas.reduce((s, c) => s + resultado(c.r, c.tope), 0);
+  const total = campanas.reduce((s, c) => s + resultadoDe(c).valor, 0);
+  const conCostos = campanas.filter((c) => c.r.gasto > 0 && resultadoDe(c).base === "costos").length;
+  const conGasto = campanas.filter((c) => c.r.gasto > 0).length;
   const etapas: Record<Etapa | "sin", number> = { testing: 0, venta: 0, escala: 0, retargeting: 0, sin: 0 };
   for (const c of campanas) etapas[c.etapa ?? "sin"]++;
   const partesEtapa = (Object.keys(etapas) as (Etapa | "sin")[]).filter((k) => etapas[k] > 0).map((k) => ({ nombre: k === "sin" ? "Sin etapa" : NOMBRE_ETAPA[k], valor: etapas[k], color: COLOR_ETAPA[k] }));
@@ -73,6 +75,11 @@ export function ResumenCampanas({ campanas }: { campanas: CampanaVista[] }) {
             <p className="m-0 text-xs text-muted-foreground tabular-nums">
               {dolaresEnteros(gasto)} gastados · {compras} compras
             </p>
+            {conGasto > 0 && (
+              <p className="m-0 text-xs text-muted-foreground">
+                {conCostos === conGasto ? "Todas" : `${conCostos} de ${conGasto}`} con los costos reales de su producto{conCostos === conGasto ? "." : "; el resto, contra su CPA tope."}
+              </p>
+            )}
             {sinTope > 0 && (
               <p className="m-0 flex items-start gap-2 text-xs text-muted-foreground">
                 <span aria-hidden="true" className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--warning)" }} />

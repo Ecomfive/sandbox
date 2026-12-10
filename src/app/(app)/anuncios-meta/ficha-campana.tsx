@@ -10,13 +10,13 @@ import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { horaDeMeta } from "@/lib/meta-ads/hora";
 import { AnunciosIcon, CalendarioIcon, EnlaceIcon, EtiquetaIcon, FlechaAbajoIcon, FlechaArribaIcon, HistorialIcon, MargenIcon, PersonaIcon } from "@/lib/nav-icons";
-import { METRICAS_CAMPANA, dolares, holdRate, nivelesDeMetricas, nivelFrecuencia, nivelTiempo, resultado, tiempoPromedio, type ClaveMetrica, type Resultados } from "@/lib/meta-ads/metricas";
+import { METRICAS_CAMPANA, conSigno, dolares, holdRate, nivelesDeMetricas, nivelFrecuencia, nivelTiempo, resultado, tiempoPromedio, type ClaveMetrica, type Resultados } from "@/lib/meta-ads/metricas";
 import { nombreEvento } from "@/lib/meta-ads/actividad-equipo";
 import { NOMBRE_DECISION, type Decision } from "@/lib/meta-ads/decision-anuncio";
 import { NOMBRE_ETAPA, type Etapa } from "@/lib/meta-ads/nombre";
 import type { ActividadVista, AnuncioVista, CampanaVista } from "@/lib/meta-ads/vistas";
 import { corregirCampanaMeta, obtenerActividadCampanaMeta, soltarCorreccionMeta } from "./actions";
-import { NOMBRE_VEREDICTO, veredictoDe } from "./def-campanas";
+import { NOMBRE_VEREDICTO, resultadoDe, veredictoDe } from "./def-campanas";
 import { BarraApilada } from "./graficas";
 import { GananciaCampana } from "./ganancia-campana";
 import { Cifra, entero, InsigniaEstructura, InsigniaEtapa, MetricasEnLinea, nombreEstado, porcentaje, QueHacer, Resultado, textoFrecuencia, textoMetrica, textoTiempo } from "./piezas";
@@ -235,7 +235,14 @@ export function FichaCampana({ campana: c, colores, anuncios, actId, productos, 
           )}
           <Seccion icono={MargenIcon} titulo="Cómo le va en el periodo">
             <p className="m-0 text-sm">
-              <span className="font-medium">{NOMBRE_VEREDICTO[veredicto]}.</span> <Resultado r={r} tope={c.tope} /> estimado con un CPA tope de {dolares(c.tope)}
+              <span className="font-medium">{NOMBRE_VEREDICTO[veredicto]}.</span>{" "}
+              {resultadoDe(c).base === "costos" && (
+                <>
+                  <span className={`font-semibold tabular-nums ${resultadoDe(c).valor >= 0 ? "text-success" : "text-destructive"}`}>{conSigno(resultadoDe(c).valor)}</span> estimado con los costos reales de su producto (el detalle está en
+                  «Ganancia con este producto»). Contra el tope:{" "}
+                </>
+              )}
+              <Resultado r={r} tope={c.tope} /> estimado con un CPA tope de {dolares(c.tope)}
               {c.topeDefinido || c.topeAjustado ? "" : " (el general; se puede cambiar en Cuentas)"}.
             </p>
             {c.guiaTope && <AvisoDeTope guia={c.guiaTope} />}

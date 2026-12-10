@@ -6,12 +6,12 @@ import { useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Ventana } from "@/components/ui/ventana";
 import { diaCorto } from "@/lib/meta-ads/decision-anuncio";
-import { cambioDeCpa, cpa, dolares, resultado } from "@/lib/meta-ads/metricas";
+import { cambioDeCpa, cpa, dolares } from "@/lib/meta-ads/metricas";
 import { NUNCA } from "@/lib/meta-ads/sugerencias";
 import { hrefDePestana } from "@/lib/pestanas";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
 import { useDecisiones } from "./decidir";
-import { NOMBRE_VEREDICTO, veredictoDe, type Veredicto } from "./def-campanas";
+import { NOMBRE_VEREDICTO, resultadoDe, veredictoDe, type Veredicto } from "./def-campanas";
 import { InsigniaPrioridad, Resultado } from "./piezas";
 
 export const COLOR_VEREDICTO: Record<Veredicto, string> = { deja: "var(--success)", pierde: "var(--destructive)", poca_data: "var(--warning)", sin_gasto: "var(--grafica-5)" };
@@ -23,7 +23,7 @@ const diaSiguiente = (fecha: string) => new Date(new Date(`${fecha}T00:00:00Z`).
 
 /** Las campañas de un grupo, lo que más importa primero: la que más pierde, la que más deja o la que más gastó. */
 function ordenar(campanas: CampanaVista[], v: Veredicto) {
-  const valor = (c: CampanaVista) => (v === "pierde" ? -resultado(c.r, c.tope) : v === "deja" ? resultado(c.r, c.tope) : c.r.gasto);
+  const valor = (c: CampanaVista) => (v === "pierde" ? -resultadoDe(c).valor : v === "deja" ? resultadoDe(c).valor : c.r.gasto);
   return [...campanas].sort((a, b) => valor(b) - valor(a));
 }
 
