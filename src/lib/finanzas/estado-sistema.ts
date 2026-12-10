@@ -248,7 +248,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1012", que: "Conciliación bancaria: un pago de Compras › Pagos asignados se concilia y se desglosa en el libro", prueba: { tipo: "columna", nombre: "conc_pares", columna: "pago_financiamiento_id" } },
   { migracion: "1013", que: "Cambios y reembolsos: lo creado en el sistema se manda al tablero de Monday", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "monday_id" } },
   { migracion: "1014", que: "Cambios y reembolsos: lo cambiado en Monday vuelve al sistema, y los asesores pueden crearlos", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "monday_valores" } },
-  { migracion: "1015", que: "Compras: la factura de cada compra como archivo, enlazada a su línea del libro", prueba: { tipo: "columna", nombre: "wms_compras", columna: "factura_ruta" } },
+  { migracion: "1016", que: "Compras: la factura de cada compra como archivo, enlazada a su línea del libro", prueba: { tipo: "columna", nombre: "wms_compras", columna: "factura_ruta" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

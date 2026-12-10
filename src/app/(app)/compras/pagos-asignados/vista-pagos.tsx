@@ -358,7 +358,7 @@ function ListaPagados({
   comprobantes: Record<string, PagoComprobante>;
   verMontos: boolean;
   puedeMarcar: boolean;
-  /** Puede subir la factura de cada compra (migración 1015). */
+  /** Puede subir la factura de cada compra (migración 1016). */
   puedeFacturar: boolean;
   hoy: string;
 }) {
