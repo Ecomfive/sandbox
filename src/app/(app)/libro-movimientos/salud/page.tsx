@@ -12,6 +12,7 @@ import { mesEnCursoPanama } from "@/lib/af4/fecha";
 import { entero } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
 import { cargarCalidad } from "@/lib/finanzas/cargar-calidad";
+import { leerControlDesde } from "@/lib/finanzas/control-desde";
 import { mesesCerrados } from "@/lib/finanzas/guardar-libro";
 import { UNIDAD_SIN_ASIGNAR } from "@/lib/finanzas/libro-excel";
 import { indicadoresSalud, resumenSalud, type EstadoSalud, type TablaCritica } from "@/lib/finanzas/salud-datos";
@@ -52,21 +53,26 @@ export default async function SaludDatosPage() {
     { tabla: "fin_bienes_uso", nombre: "Bienes de uso", href: "/bienes-de-uso/importar", accion: "Importar", modulo: "bienes-de-uso" },
   ].filter((t) => puede(t.modulo));
 
-  const [calidad, total, sinTipo, sinTienda, pendientes, lineas, resueltas, cerrados, sinTasa, fallidas, filasCriticas, actualizado] = await Promise.all([
-    cargarCalidad(supabase, null),
-    contar("fin_movimientos"),
-    supabase.from("fin_movimientos").select("id", { count: "exact", head: true }).is("tipo_id", null).then((r) => r.count ?? 0),
-    supabase.from("fin_movimientos").select("id, fin_unidades!inner(nombre)", { count: "exact", head: true }).eq("fin_unidades.nombre", UNIDAD_SIN_ASIGNAR),
+  // «Borrón y cuenta nueva» (9 dic 2026, pedido de María José): lo anterior a `desde` se concilió y cerró en el Sheet, así que
+  // los indicadores del libro y del banco miden de ese mes en adelante.
+  const [desde, cerrados] = await Promise.all([leerControlDesde(supabase), mesesCerrados(supabase)]);
+  const libro = () => supabase.from("fin_movimientos").select("id", { count: "exact", head: true }).gte("periodo", desde);
+  const banco = () => supabase.from("conc_lineas").select("id", { count: "exact", head: true }).gte("fecha", desde);
+
+  const [calidad, total, sinTipo, sinTienda, pendientes, lineas, resueltas, sinTasa, fallidas, filasCriticas, actualizado] = await Promise.all([
+    cargarCalidad(supabase, null, null, { desde, cerrados }),
+    libro().then((r) => (r.error ? null : (r.count ?? 0))),
+    libro().is("tipo_id", null).then((r) => r.count ?? 0),
+    supabase.from("fin_movimientos").select("id, fin_unidades!inner(nombre)", { count: "exact", head: true }).eq("fin_unidades.nombre", UNIDAD_SIN_ASIGNAR).gte("periodo", desde),
     supabase.from("fin_unidades").select("id").eq("nombre", UNIDAD_SIN_ASIGNAR).maybeSingle().then(async ({ data }) => {
       const filtro = data?.id ? `tipo_id.is.null,unidad_id.eq.${data.id}` : "tipo_id.is.null";
-      const { count } = await supabase.from("fin_movimientos").select("id", { count: "exact", head: true }).or(filtro);
+      const { count } = await libro().or(filtro);
       return count ?? 0;
     }),
-    puede("conciliacion-bancaria") ? contar("conc_lineas") : Promise.resolve(null),
+    puede("conciliacion-bancaria") ? banco().then((r) => (r.error ? null : (r.count ?? 0))) : Promise.resolve(null),
     puede("conciliacion-bancaria")
-      ? supabase.from("conc_lineas").select("id", { count: "exact", head: true }).in("estado", ["conciliada", "ignorada"]).then((r) => (r.error ? null : (r.count ?? 0)))
+      ? banco().in("estado", ["conciliada", "ignorada"]).then((r) => (r.error ? null : (r.count ?? 0)))
       : Promise.resolve(null),
-    mesesCerrados(supabase),
     supabase.from("fin_movimientos").select("id", { count: "exact", head: true }).neq("moneda", "USD").is("tasa_usd", null).then((r) => (r.error ? null : (r.count ?? 0))),
     supabase.from("fin_importaciones").select("id", { count: "exact", head: true }).eq("estado", "fallida").gte("creado_en", hace30).then((r) => (r.error ? null : (r.count ?? 0))),
     Promise.all(criticas.map((t) => contar(t.tabla))),
@@ -89,7 +95,7 @@ export default async function SaludDatosPage() {
     pendientes,
     lineasBanco: lineas,
     lineasResueltas: resueltas,
-    mesesConMovimientos: calidad.movimientos.map((m) => m.periodo),
+    mesesConMovimientos: calidad.movimientos.map((m) => m.periodo).filter((p) => p >= desde),
     mesesCerrados: [...cerrados],
     mesActual: mesEnCursoPanama(),
     duplicados: calidad.duplicados.length,
@@ -103,6 +109,7 @@ export default async function SaludDatosPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoAF4 titulo="Salud de datos" actualizado={actualizado} imprimir={false} />
+      <p className="text-sm text-muted-foreground">Se mide desde {desde.slice(5, 7)}/{desde.slice(0, 4)}: lo anterior se cerró fuera del portal.</p>
       <FilaKpiAF4>
         <KpiAF4 titulo="Indicadores bien" tono={r.problemas ? "destructive" : r.bien === r.total ? "success" : "warning"} valor={`${entero(r.bien)} de ${entero(r.total)}`} />
         {indicadores.slice(0, 2).map((x) => (

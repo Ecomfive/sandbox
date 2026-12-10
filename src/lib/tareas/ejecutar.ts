@@ -46,6 +46,7 @@ import { sincronizarPostventa } from "../monday/postventa";
 import { copiarComprobantesRecientes } from "../monday/comprobantes";
 import { actualizarEntregas, completarDatosEntrega } from "../tienda/actualizar-entregas";
 import { CORRIENDO_MS, PRESUPUESTO_MS, hoyPanama, mesesAbiertos, pendienteDeHoy, resumenCorto, type ClaveTarea } from "./definiciones";
+import { leerIngresosShopifyActivos, retirarIngresosShopify } from "../finanzas/ingresos-shopify";
 
 export interface Contexto {
   supabase: SupabaseClient;
@@ -501,25 +502,34 @@ async function tareaDropi(c: Contexto): Promise<Resultado> {
   const tiendas = t.error
     ? /fin_sincronizar_tiendas/.test(t.error.message) ? "Tiendas: falta correr la migración 0962." : `Tiendas: ${t.error.message}`
     : `${ft?.meses ?? 0} meses-tienda al día; ${ft?.documentos ?? 0} saldos de efectivo contra entrega en Cuentas por cobrar.`;
-  // Las ventas entregadas de Shopify pasan al libro como Ingresos (EERR por canal); sin la migración 0964 solo se avisa.
-  const g = await c.supabase.rpc("fin_ingresos_desde_ordenes");
-  const fg = (Array.isArray(g.data) ? g.data[0] : g.data) as { asentados?: number; omitidos?: number; retirados?: number } | null;
-  const ingresos = g.error
-    ? /fin_ingresos_desde_ordenes/.test(g.error.message) ? "Ingresos de Shopify: falta correr la migración 0964." : `Ingresos de Shopify: ${g.error.message}`
-    : `${fg?.asentados ?? 0} ingresos de tienda asentados en el libro (${fg?.omitidos ?? 0} meses ya traían ingresos del Excel).`;
-  // El costo de lo entregado en Shopify, junto a sus ingresos (0967); sin la migración solo se avisa.
-  const k = await c.supabase.rpc("fin_costos_desde_ordenes");
-  const fk = (Array.isArray(k.data) ? k.data[0] : k.data) as { asentados?: number; omitidos?: number } | null;
-  const costos = k.error
-    ? /fin_costos_desde_ordenes/.test(k.error.message) ? "Costo de Shopify: falta correr la migración 0967." : `Costo de Shopify: ${k.error.message}`
-    : `${fk?.asentados ?? 0} costos de tienda asentados (${fk?.omitidos ?? 0} meses ya traían costo del Excel).`;
+  // Ingresos y costo de Shopify al libro: apagados hasta que haya conexión real (9 dic 2026, pedido de María José). Mientras
+  // estén apagados, se retira lo que ya se había asentado en meses abiertos (nunca lo conciliado ni lo cerrado).
+  let ingresos: string;
+  let costos = "";
+  if (await leerIngresosShopifyActivos(c.supabase)) {
+    const g = await c.supabase.rpc("fin_ingresos_desde_ordenes");
+    const fg = (Array.isArray(g.data) ? g.data[0] : g.data) as { asentados?: number; omitidos?: number; retirados?: number } | null;
+    ingresos = g.error
+      ? /fin_ingresos_desde_ordenes/.test(g.error.message) ? "Ingresos de Shopify: falta correr la migración 0964." : `Ingresos de Shopify: ${g.error.message}`
+      : `${fg?.asentados ?? 0} ingresos de tienda asentados en el libro (${fg?.omitidos ?? 0} meses ya traían ingresos del Excel).`;
+    const k = await c.supabase.rpc("fin_costos_desde_ordenes");
+    const fk = (Array.isArray(k.data) ? k.data[0] : k.data) as { asentados?: number; omitidos?: number } | null;
+    costos = k.error
+      ? /fin_costos_desde_ordenes/.test(k.error.message) ? "Costo de Shopify: falta correr la migración 0967." : `Costo de Shopify: ${k.error.message}`
+      : `${fk?.asentados ?? 0} costos de tienda asentados (${fk?.omitidos ?? 0} meses ya traían costo del Excel).`;
+  } else {
+    const quitados = await retirarIngresosShopify(c.supabase).catch((e) => (e instanceof Error ? e.message : "falló"));
+    ingresos = typeof quitados === "number"
+      ? `Ingresos de Shopify apagados${quitados ? ` (se quitaron ${quitados} del libro)` : ""}.`
+      : `Ingresos de Shopify apagados; no se pudo quitar lo asentado: ${quitados}.`;
+  }
   // Clientes de fulfillment (Clicksi): tarifa por orden como ingreso y por cobrar, y su efectivo como por pagar (0966).
   const ff = await c.supabase.rpc("fin_sincronizar_fulfillment");
   const fff = (Array.isArray(ff.data) ? ff.data[0] : ff.data) as { ingresos?: number; por_cobrar?: number; por_pagar?: number } | null;
   const fulfillment = ff.error
     ? /fin_sincronizar_fulfillment|cliente_fulfillment/.test(ff.error.message) ? "Fulfillment: falta correr las migraciones 0965 y 0966." : `Fulfillment: ${ff.error.message}`
     : `Fulfillment: ${fff?.por_cobrar ?? 0} meses por cobrar, ${fff?.por_pagar ?? 0} de efectivo por remitir.`;
-  return { resumen: `${f?.meses ?? 0} meses-país de Dropi al día; ${f?.documentos ?? 0} saldos de billetera en Cuentas por cobrar. ${tiendas} ${ingresos} ${costos} ${fulfillment}` };
+  return { resumen: `${f?.meses ?? 0} meses-país de Dropi al día; ${f?.documentos ?? 0} saldos de billetera en Cuentas por cobrar. ${tiendas} ${ingresos}${costos ? ` ${costos}` : ""} ${fulfillment}` };
 }
 
 async function tareaShopify(c: Contexto): Promise<Resultado> {
