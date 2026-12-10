@@ -206,3 +206,27 @@ test("estado de la línea según lo confirmado", () => {
   assert.equal(faltaCubrir(100, [{ monto: 60 }]), 40);
   assert.ok(parecido("TRANSFERENCIA A 0421017099565 PERSONA DEMO", "REEMBOLSO 23775 TRANSFERENCIA A 0421017") > 0);
 });
+
+test("retiros: el depósito de Dropi se propone contra su retiro cerrado y no se confirma solo", () => {
+  const linea = { id: "l-dropi", fecha: "2026-12-02", monto: 31812, descripcion: "I001564363 DROPI SAS", referencia: null, clase: "otro" as const };
+  const retiros = [
+    { id: "r156", numero: "#0156", fecha: "2026-11-30", fechaRecibido: "2026-12-02", recibido: 31812, pedido: 32000, plataforma: "Dropi" },
+    { id: "r157", numero: "#0157", fecha: "2026-12-01", fechaRecibido: null, recibido: 21500, pedido: 21500, plataforma: "Dropi" },
+  ];
+  const r = emparejar([linea], { movimientos: [], cobros: [], ordenes: [], retiros });
+  assert.equal(r.elegidas.length, 1);
+  assert.deepEqual(r.elegidas[0].partes, [{ clase: "retiro", id: "r156", monto: 31812 }]);
+  assert.equal(r.elegidas[0].auto, false);
+  assert.match(r.elegidas[0].detalle, /Retiro #0156/);
+});
+
+test("retiros: otro monto, un débito o un retiro de hace meses no se proponen", () => {
+  const retiros = [{ id: "r1", numero: "#0001", fecha: "2026-08-01", fechaRecibido: null, recibido: 500, pedido: 500, plataforma: "Dropi" }];
+  const base = { referencia: null, clase: "otro" as const, descripcion: "DROPI SAS" };
+  const lineas = [
+    { ...base, id: "a", fecha: "2026-12-02", monto: 500 },
+    { ...base, id: "b", fecha: "2026-08-03", monto: -500 },
+    { ...base, id: "c", fecha: "2026-08-03", monto: 499 },
+  ];
+  assert.equal(emparejar(lineas, { movimientos: [], cobros: [], ordenes: [], retiros }).elegidas.length, 0);
+});

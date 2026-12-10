@@ -7,6 +7,8 @@ import { ultimaActualizacionLibro } from "@/lib/af4/cargar-contexto";
 import { dineroKpi, entero } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
 import { cargarCalidad } from "@/lib/finanzas/cargar-calidad";
+import { leerControlDesde } from "@/lib/finanzas/control-desde";
+import { mesesCerrados } from "@/lib/finanzas/guardar-libro";
 import { createServiceClient } from "@/lib/supabase/server";
 import { VistaRevisar, type MovRevisar } from "./vista-revisar";
 
@@ -20,8 +22,10 @@ export default async function RevisarPage() {
   const supabase = createServiceClient();
   // Permisos por tienda (mejora 99): solo los movimientos de sus tiendas.
   const permitidas = await cargarTiendasPermitidas();
+  // Solo lo que se controla en el portal: de diciembre de 2026 en adelante y sin los meses cerrados (pedido de María José).
+  const [desde, cerrados] = await Promise.all([leerControlDesde(supabase), mesesCerrados(supabase)]);
   const [calidad, unidades, tipos, actualizado] = await Promise.all([
-    cargarCalidad(supabase, null, permitidas),
+    cargarCalidad(supabase, null, permitidas, { desde, cerrados }),
     supabase.from("fin_unidades").select("id, nombre"),
     supabase.from("fin_tipos").select("id, nombre"),
     ultimaActualizacionLibro(supabase),
@@ -70,7 +74,7 @@ export default async function RevisarPage() {
       {calidad.falta && <EstadoVacioAF4 compacto titulo="Falta la migración 0925">Sin ella no se recuerda «no es duplicado» ni se puede anular.</EstadoVacioAF4>}
       <FilaKpiAF4>
         <KpiAF4 titulo="Posibles duplicados" tono={calidad.duplicados.length ? "warning" : "success"} valor={entero(calidad.duplicados.length)} subtexto={`${dineroKpi(montoDuplicado)} en juego`} />
-        <KpiAF4 titulo="Montos atípicos" tono={calidad.atipicosPendientes.length ? "warning" : "success"} valor={entero(calidad.atipicosPendientes.length)} subtexto="más de 3× la mediana de su tipo" />
+        <KpiAF4 titulo="Montos atípicos" tono={calidad.atipicosPendientes.length ? "warning" : "success"} valor={entero(calidad.atipicosPendientes.length)} subtexto={`más de 3× la mediana de su tipo · desde ${desde.slice(0, 7)}, sin meses cerrados`} />
       </FilaKpiAF4>
       <VistaRevisar pares={pares} atipicos={atipicos.map((a) => ({ mov: a.mov, veces: a.veces, mediana: a.mediana, z: a.z }))} puedeEscribir={!usuario.modulosSoloLectura.includes("libro-movimientos")} />
     </Pagina>
