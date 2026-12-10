@@ -504,7 +504,7 @@ async function tareaDropi(c: Contexto): Promise<Resultado> {
     ? /fin_sincronizar_tiendas/.test(t.error.message) ? "Tiendas: falta correr la migración 0962." : `Tiendas: ${t.error.message}`
     : `${ft?.meses ?? 0} meses-tienda al día; ${ft?.documentos ?? 0} saldos de efectivo contra entrega en Cuentas por cobrar.`;
   // Ingresos y costo de Shopify al libro: apagados hasta que haya conexión real (9 dic 2026, pedido de María José). Mientras
-  // estén apagados, se retira lo que ya se había asentado en meses abiertos (nunca lo conciliado ni lo cerrado).
+  // estén apagados, se retira lo ya asentado solo desde el mes de control (diciembre) y en meses abiertos; sep–nov no se tocan.
   let ingresos: string;
   let costos = "";
   if (await leerIngresosShopifyActivos(c.supabase)) {
@@ -521,7 +521,7 @@ async function tareaDropi(c: Contexto): Promise<Resultado> {
   } else {
     const quitados = await retirarIngresosShopify(c.supabase).catch((e) => (e instanceof Error ? e.message : "falló"));
     ingresos = typeof quitados === "number"
-      ? `Ingresos de Shopify apagados${quitados ? ` (se quitaron ${quitados} del libro)` : ""}.`
+      ? `Ingresos de Shopify apagados${quitados ? ` (se quitaron ${quitados} del libro, de diciembre en adelante)` : ""}.`
       : `Ingresos de Shopify apagados; no se pudo quitar lo asentado: ${quitados}.`;
   }
   // Clientes de fulfillment (Clicksi): tarifa por orden como ingreso y por cobrar, y su efectivo como por pagar (0966).
