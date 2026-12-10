@@ -245,6 +245,48 @@ export async function adjuntarComprobantePago(comprobanteId: string, ruta: unkno
   return {};
 }
 
+/**
+ * Corrige el día o la referencia de un pago ya marcado (10 dic 2026, pedido de Hernán: María José se equivocó en la referencia). Quien puede marcar pagos y ve todas las
+ * órdenes de ese pago. El día cambia también en cada orden del pago. Queda en la auditoría con lo de antes y lo de después.
+ */
+export async function editarPagoFinanzas(comprobanteId: string, dia: unknown, referencia: unknown): Promise<{ error?: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario) return { error: "Vuelve a iniciar sesión." };
+  if (!esUuid(comprobanteId)) return { error: "Datos no válidos." };
+  const d = String(dia ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))) return { error: "Elige el día del pago." };
+  if (d > hoyPanama()) return { error: "El día del pago no puede ser futuro." };
+  const ref = typeof referencia === "string" ? referencia.trim().slice(0, 200) || null : null;
+  const supabase = createServiceClient();
+  const permisos = await permisosDePagos(supabase, usuario);
+  if (!permisos.puedeMarcar) return { error: "No puedes cambiar pagos." };
+  const { data: pago } = await supabase.from("compras_pagos_comprobantes").select("id, dia, referencia").eq("id", comprobanteId).maybeSingle();
+  const { data: ordenes } = await supabase.from("compras_pagos_finanzas").select("compra_id").eq("comprobante_id", comprobanteId);
+  const ids = [...new Set(((ordenes ?? []) as { compra_id: string }[]).map((o) => o.compra_id))];
+  if (!pago || ids.length === 0) return { error: "Ese pago ya no existe." };
+  if (!permisos.todas) {
+    const sinAcceso = await sinAccesoACompras(ids, usuario);
+    if (sinAcceso) return { error: sinAcceso };
+  }
+  if (pago.dia === d && (pago.referencia ?? null) === ref) return {};
+  const { error } = await supabase.from("compras_pagos_comprobantes").update({ dia: d, referencia: ref }).eq("id", comprobanteId);
+  if (error) return { error: "No se pudo guardar el cambio." };
+  if (pago.dia !== d) {
+    const { error: errDia } = await supabase.from("compras_pagos_finanzas").update({ dia: d }).eq("comprobante_id", comprobanteId);
+    if (errDia) return { error: "Se cambió la referencia, pero no el día de las órdenes. Inténtalo de nuevo." };
+  }
+  const { data: compras } = await supabase.from("wms_compras").select("numero").in("id", ids);
+  await registrarAuditoria({
+    accion: "editar_pago_finanzas",
+    entidad: "wms_compras",
+    detalle: `Pago de Finanzas corregido: ${((compras ?? []) as { numero: number | null }[]).map((c) => (c.numero == null ? "OC" : numeroOC(c.numero))).join(", ")}`.slice(0, 2000),
+    antes: { Día: pago.dia, Referencia: pago.referencia ?? "—" },
+    despues: { Día: d, Referencia: ref ?? "—" },
+  });
+  revalidatePath(RUTA);
+  return {};
+}
+
 /** Cuántos pagos asignados a Finanzas esperan (el globo de la pestaña «Pagos asignados»). null si la persona no tiene Compras o no ve los montos. */
 export async function contarPagosAsignados(): Promise<number | null> {
   const usuario = await getUsuarioActual();
