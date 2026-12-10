@@ -9,7 +9,7 @@ import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
 import { clavePago, cortoQuienPaga, FINANZAS_QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
 import { AdjuntoIcon, CerrarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
-import { adjuntarComprobantePago, deshacerPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante } from "./actions";
+import { adjuntarComprobantePago, deshacerPagoFinanzas, editarPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante } from "./actions";
 import type { FilaPago, FilaPagado, PagoComprobante, PanelPagos } from "./datos";
 
 type Vista = "primeros" | "recibida" | "pagados";
@@ -112,7 +112,7 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
             : "Lo marcado pagado en los últimos 60 días, agrupado por pago: las órdenes que se pagaron juntas y su comprobante."}
       </p>
       {vista === "pagados" ? (
-        <ListaPagados filas={panel.pagados} comprobantes={completo.comprobantes} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar && !completo.sinComprobantes} />
+        <ListaPagados filas={panel.pagados} comprobantes={completo.comprobantes} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar && !completo.sinComprobantes} hoy={panel.hoy} />
       ) : (
         <ListaPorPagar
           key={`${vista}-${quien}`}
@@ -261,7 +261,8 @@ function ListaPorPagar({
           <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
             {elegidas.map((f) => (
               <li key={clavePago(f.compraId, f.pago)} className="rounded-full bg-primario-suave px-2.5 py-1 text-xs tabular-nums text-primario">
-                {f.orden}
+                {/* El código de compra (ECOM01-0418), que es como Finanzas las conoce; sin él, la OC. */}
+                {f.codigo ?? f.orden}
                 {verMontos && f.monto !== null ? ` · ${dinero(f.monto)}` : ""}
               </li>
             ))}
@@ -338,10 +339,24 @@ function ListaPorPagar({
 }
 
 /** Lo pagado, agrupado por pago: cada pago con su día, quién lo marcó, la referencia, el comprobante y las órdenes que cubrió. */
-function ListaPagados({ filas, comprobantes, verMontos, puedeMarcar }: { filas: FilaPagado[]; comprobantes: Record<string, PagoComprobante>; verMontos: boolean; puedeMarcar: boolean }) {
+function ListaPagados({
+  filas,
+  comprobantes,
+  verMontos,
+  puedeMarcar,
+  hoy,
+}: {
+  filas: FilaPagado[];
+  comprobantes: Record<string, PagoComprobante>;
+  verMontos: boolean;
+  puedeMarcar: boolean;
+  hoy: string;
+}) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
+  // El pago que se está corrigiendo (día y referencia).
+  const [editando, setEditando] = useState<{ id: string; dia: string; referencia: string } | null>(null);
   if (filas.length === 0) return <p className="m-0 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Todavía no hay pagos marcados.</p>;
 
   // Un grupo por pago; lo marcado antes de los comprobantes va cada uno solo.
@@ -362,6 +377,20 @@ function ListaPagados({ filas, comprobantes, verMontos, puedeMarcar }: { filas: 
       if (r.error) mostrarToast(r.error, "destructive");
       else {
         mostrarToast("Listo: la orden volvió a su lista.");
+        router.refresh();
+      }
+    });
+  }
+
+  function guardarEdicion() {
+    if (!editando) return;
+    const e = editando;
+    start(async () => {
+      const r = await editarPagoFinanzas(e.id, e.dia, e.referencia);
+      if (r.error) mostrarToast(r.error, "destructive");
+      else {
+        mostrarToast("Pago corregido.");
+        setEditando(null);
         router.refresh();
       }
     });
@@ -413,12 +442,49 @@ function ListaPagados({ filas, comprobantes, verMontos, puedeMarcar }: { filas: 
                     Ver comprobante
                   </a>
                 )}
+                {g.comprobanteId && puedeMarcar && editando?.id !== g.comprobanteId && (
+                  <button
+                    type="button"
+                    disabled={pendiente}
+                    onClick={() => setEditando({ id: g.comprobanteId!, dia: g.pago?.dia ?? primera.dia, referencia: g.pago?.referencia ?? "" })}
+                    className={claseSecundario}
+                  >
+                    Editar
+                  </button>
+                )}
                 {g.comprobanteId && puedeMarcar && (
                   <ElegirComprobante alElegir={(f) => adjuntar(g.comprobanteId!, f)} texto={g.pago?.nombreArchivo ? "Cambiar" : "Adjuntar comprobante"} deshabilitado={pendiente} />
                 )}
                 {g.comprobanteId && !g.pago?.nombreArchivo && !puedeMarcar && <span className="text-xs text-muted-foreground">Sin comprobante</span>}
               </span>
             </header>
+            {editando && editando.id === g.comprobanteId && (
+              <div className="flex flex-wrap items-end gap-3 border-b border-border px-3 py-2.5 text-sm">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">Pagado el</span>
+                  <input type="date" value={editando.dia} max={hoy} onChange={(e) => setEditando({ ...editando, dia: e.target.value })} className={fieldClassSm} />
+                </label>
+                <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">Referencia</span>
+                  <input
+                    type="text"
+                    value={editando.referencia}
+                    maxLength={200}
+                    onChange={(e) => setEditando({ ...editando, referencia: e.target.value })}
+                    placeholder="N.º de transferencia, banco…"
+                    className={fieldClassSm}
+                  />
+                </label>
+                <span className="ml-auto flex gap-2">
+                  <button type="button" disabled={pendiente} onClick={() => setEditando(null)} className={claseSecundario}>
+                    Cancelar
+                  </button>
+                  <button type="button" disabled={pendiente || !editando.dia} onClick={guardarEdicion} className={`inline-flex min-h-9 items-center rounded-md bg-primario px-3.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}>
+                    {pendiente ? "Guardando…" : "Guardar cambios"}
+                  </button>
+                </span>
+              </div>
+            )}
             <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
               {g.filas.map((f) => (
                 <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_auto]">

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TableroCambios } from "@/components/despacho/tablero-cambios";
 import { CambiosProductoDespacho } from "@/components/despacho/cambios-producto-despacho";
+import { LeerMonday } from "@/components/despacho/leer-monday";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { cambiosPendientes } from "@/lib/tienda/cambios-producto-datos";
 import { anilloFoco } from "@/components/ui/field";
@@ -37,6 +38,8 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
     cargarTiendasPermitidas().then((p) => cambiosPendientes(supabase, p)),
   ]);
   const puedeEscribir = !usuario.modulosSoloLectura.includes("despacho-cambios");
+  // Marcar la salida o el retiro de un cambio de producto mueve inventario: es de despacho, no de quien solo pide cambios (10 dic 2026).
+  const puedeDespachar = ["despacho-ciudad", "tienda-logistica"].some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
   const chip = (activo: boolean) =>
     `inline-flex min-h-9 items-center rounded-full border px-3.5 text-[13px] font-medium ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
   return (
@@ -67,6 +70,7 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
             <Link href="/despacho-ciudad/cambios?archivados=1" aria-current={archivados ? "page" : undefined} className={`${chip(archivados)} ml-auto`}>
               Archivados
             </Link>
+            <LeerMonday />
           </nav>
           {deProducto ? (
             producto.faltaMigracion ? (
@@ -74,7 +78,7 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
                 Falta correr en Supabase la migración 0384 (cambios de producto).
               </p>
             ) : (
-              <CambiosProductoDespacho cambios={producto.cambios} puedeEscribir={puedeEscribir} />
+              <CambiosProductoDespacho cambios={producto.cambios} puedeEscribir={puedeDespachar} />
             )
           ) : (
             <TableroCambios filas={filas} personas={personas} archivados={archivados && !deProducto} casoInicial={caso} puedeEscribir={puedeEscribir} />

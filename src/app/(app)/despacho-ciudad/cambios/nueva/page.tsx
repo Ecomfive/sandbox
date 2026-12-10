@@ -18,7 +18,7 @@ export default async function NuevaSolicitudPage() {
       <EncabezadoPagina titulo="Nueva solicitud de cambio o reembolso">
         Elige la tienda y el pedido, marca qué hay que hacer y listo: queda en el tablero con el formato de siempre.
       </EncabezadoPagina>
-      <FormularioSolicitud personas={personas} hoy={hoyPanama()} puedeCuentas={usuario.modulos.includes("despacho-cambios-cuentas")} usuarioId={usuario.id} />
+      <FormularioSolicitud personas={personas} hoy={hoyPanama()} usuarioId={usuario.id} />
     </Pagina>
   );
 }

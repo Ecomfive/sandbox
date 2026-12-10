@@ -7,6 +7,7 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { enlazarOrden, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
+import { camposReflejados, comentarEnMonday, crearCasoEnMonday, despues as enMonday, reflejarCasoEnMonday } from "@/lib/monday/postventa-escribir";
 import { archivosVisibles, copiarPendientes, type ArchivoVisible } from "@/lib/monday/comprobantes";
 import { hoyPanama } from "@/lib/postventa/datos";
 import {
@@ -188,6 +189,7 @@ export async function cambiarCaso(itemId: string, campo: string, valor: string):
   const { error } = await supabase.from("mon_postventa").update(set).eq("item_id", itemId);
   if (error) return { error: campo === "causa" && /column/i.test(error.message) ? FALTA_0365 : "No se pudo guardar." };
   await registrarCaso(supabase, itemId, autor, `${titulo}: ${antes ?? "vacío"} → ${despues ?? "vacío"}`);
+  enMonday(() => reflejarCasoEnMonday(supabase, itemId, camposReflejados(set)));
   if (campo === "valor_envio" && fila.orden_id) await envioEnReporteria(supabase, String(fila.orden_id), despues as number | null, usuario);
   if (campo === "responsable" && set.responsable_id) {
     await avisarCaso(supabase, { ...fila, responsable_id: set.responsable_id }, [{ a: "responsable", titulo: `Te asignaron: ${fila.nombre}`, texto: "Quedaste como responsable de esta solicitud." }], autor);
@@ -228,6 +230,7 @@ export async function moverCaso(itemId: string, grupo: string): Promise<Resultad
   const { error } = await r.supabase.from("mon_postventa").update({ grupo, ...selloCaso(autorDe(r.usuario)) }).eq("item_id", itemId);
   if (error) return { error: "No se pudo mover." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), `Movida a ${grupo}`);
+  enMonday(() => reflejarCasoEnMonday(r.supabase, itemId, ["grupo"]));
   revalidar();
   return {};
 }
@@ -238,9 +241,10 @@ export async function comentarCaso(itemId: string, texto: string): Promise<Resul
   if ("error" in r) return r;
   const t = String(texto ?? "").trim().slice(0, 3000);
   if (!t) return { error: "Escribe la actualización." };
-  const { error } = await r.supabase.from("postventa_notas").insert({ item_id: itemId, texto: t, autor_id: r.usuario.id, autor_nombre: autorDe(r.usuario).nombre });
+  const { data: nota, error } = await r.supabase.from("postventa_notas").insert({ item_id: itemId, texto: t, autor_id: r.usuario.id, autor_nombre: autorDe(r.usuario).nombre }).select("id").single();
   if (error) return { error: "No se pudo guardar." };
   await r.supabase.from("mon_postventa").update(selloCaso(autorDe(r.usuario))).eq("item_id", itemId);
+  enMonday(() => comentarEnMonday(r.supabase, itemId, `${autorDe(r.usuario).nombre}: ${t}`, (nota?.id as string | undefined) ?? null));
   return {};
 }
 
@@ -276,6 +280,7 @@ export async function subirAdjuntoCaso(itemId: string, datos: FormData): Promise
   }
   if (e2) return { error: "No se pudo guardar el archivo." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), esComprobante ? "Subió el comprobante para el cliente" : "Subió un adjunto");
+  enMonday(() => reflejarCasoEnMonday(r.supabase, itemId, ["adjuntos"]));
   revalidar();
   return {};
 }
@@ -317,21 +322,31 @@ export async function avisarClienteCaso(itemId: string): Promise<{ error: string
   const { error } = await supabase.from("mon_postventa").update({ notificar: "Hecho", fecha_notificacion: hoyPanama(), ...selloCaso(autor) }).eq("item_id", itemId);
   if (error) return { error: "No se pudo guardar." };
   await registrarCaso(supabase, itemId, autor, `Le mandó al cliente ${comprobante ? "el comprobante " : ""}por WhatsApp (tel. ••${wa.slice(-2)}); Notificar al cliente: ${fila.notificar ?? "vacío"} → Hecho`);
+  enMonday(() => reflejarCasoEnMonday(supabase, itemId, ["notificar", "fecha_notificacion"]));
   revalidar();
   return { url: `https://wa.me/${wa}?text=${encodeURIComponent(texto)}` };
 }
 
-/** Guarda (o borra, con texto vacío) los datos para hacer el reembolso. Solo con el permiso «despacho-cambios-cuentas». */
+/**
+ * Guarda los datos para hacer el reembolso. Quien puede modificar el módulo los anota cuando todavía no hay (los asesores, 10 dic 2026); verlos,
+ * cambiarlos o borrarlos (texto vacío) pide el permiso «despacho-cambios-cuentas»: así nadie reemplaza a ciegas la cuenta que otra persona escribió.
+ */
 export async function guardarCuentaCaso(itemId: string, datos: string): Promise<Resultado> {
   const r = await casoConPermiso(itemId);
   if ("error" in r) return r;
-  if (!puedeVerCuentas(r.usuario)) return { error: "No tienes permiso para los datos del reembolso." };
+  const completo = puedeVerCuentas(r.usuario);
   const t = String(datos ?? "").trim().slice(0, 1000);
-  const { error } = t
-    ? await r.supabase.from("postventa_cuentas").upsert({ item_id: itemId, datos: t, escrito_por: r.usuario.id, escrito_en: new Date().toISOString() }, { onConflict: "item_id" })
-    : await r.supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
-  if (error) return { error: "No se pudo guardar." };
+  if (!completo && !t) return { error: "Escribe los datos para el reembolso." };
+  if (!completo && r.fila.estado === "Hecho") return { error: "La solicitud ya está hecha." };
+  const nueva = { item_id: itemId, datos: t, escrito_por: r.usuario.id, escrito_en: new Date().toISOString() };
+  const { error } = !completo
+    ? await r.supabase.from("postventa_cuentas").insert(nueva)
+    : t
+      ? await r.supabase.from("postventa_cuentas").upsert(nueva, { onConflict: "item_id" })
+      : await r.supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
+  if (error) return { error: error.code === "23505" ? "Ya hay datos anotados: solo Finanzas puede cambiarlos." : "No se pudo guardar." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), t ? "Anotó los datos para el reembolso" : "Borró los datos para el reembolso");
+  enMonday(() => reflejarCasoEnMonday(r.supabase, itemId, ["cuenta"]));
   return {};
 }
 
@@ -383,6 +398,7 @@ async function programar(supabase: Supabase, fila: Record<string, unknown>, dia:
   const diaTexto = `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
   await supabase.from("mon_postventa").update({ despacho_item_id: despachoId, seguimiento: `Programado en Envíos Delivery ${diaTexto}`, ...selloCaso(autor) }).eq("item_id", itemId);
   await registrarCaso(supabase, itemId, autor, `Programada en Envíos Delivery para el ${diaTexto}`);
+  enMonday(() => reflejarCasoEnMonday(supabase, itemId, ["seguimiento"]));
   revalidar();
   return {};
 }
@@ -398,6 +414,8 @@ export async function archivarCaso(itemId: string): Promise<Resultado> {
     .eq("item_id", itemId);
   if (error) return { error: "No se pudo archivar." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), "Archivada");
+  // En Monday no se borra ni se archiva: queda dicho en la solicitud. Una que nunca salió, ya no sale.
+  if (r.fila.monday_id || r.fila.origen !== "sistema") enMonday(() => comentarEnMonday(r.supabase, itemId, `${autorDe(r.usuario).nombre} archivó esta solicitud en el sistema.`));
   revalidar();
   return {};
 }
@@ -409,6 +427,7 @@ export async function restaurarCaso(itemId: string): Promise<Resultado> {
   const { error } = await r.supabase.from("mon_postventa").update({ archivado_en: null, archivado_por: null, ...selloCaso(autorDe(r.usuario)) }).eq("item_id", itemId);
   if (error) return { error: "No se pudo restaurar." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), "Restaurada desde Archivados");
+  enMonday(() => comentarEnMonday(r.supabase, itemId, `${autorDe(r.usuario).nombre} restauró esta solicitud en el sistema.`));
   revalidar();
   return {};
 }
@@ -582,7 +601,11 @@ export async function crearSolicitud(d: NuevaSolicitud): Promise<Resultado & { i
   if (error && causa && /causa/.test(error.message)) ({ error } = await supabase.from("mon_postventa").insert(fila));
   if (error) return { error: /column|relation/.test(error.message) ? "Falta correr en Supabase la migración 0972." : "No se pudo crear la solicitud." };
   await registrarCaso(supabase, itemId, autor, "Creada en el sistema");
-  if (d.cuenta && puedeVerCuentas(usuario)) await supabase.from("postventa_cuentas").insert({ item_id: itemId, datos: String(d.cuenta).trim().slice(0, 1000), escrito_por: usuario.id });
+  // La cuenta la anota quien crea la solicitud, aunque después no la pueda ver (los asesores, 10 dic 2026).
+  const cuenta = tipos.includes("reembolso") ? String(d.cuenta ?? "").trim().slice(0, 1000) : "";
+  if (cuenta) await supabase.from("postventa_cuentas").insert({ item_id: itemId, datos: cuenta, escrito_por: usuario.id });
+  // A Monday, como se escribía a mano (10 dic 2026). Si falla, la tarea `monday` la reintenta.
+  enMonday(() => crearCasoEnMonday(supabase, itemId));
   if (fila.responsable_id && fila.responsable_id !== usuario.id)
     await avisarCaso(supabase, fila, [{ a: "responsable", titulo: `Nueva solicitud: ${fila.nombre}`, texto: "Quedaste como responsable de esta solicitud." }], autor);
   if (d.programar && d.fecha) {

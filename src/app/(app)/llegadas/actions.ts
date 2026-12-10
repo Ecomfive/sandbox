@@ -159,7 +159,8 @@ export async function archivarLlegadasPuerto(compraIds: string[], archivar: bool
   if (errLeer) return { error: errLeer.message.includes("archivado") ? "Falta correr la migración 0360 (archivo de llegadas)." : "No se pudo leer las llegadas." };
   const itemIds = ((items ?? []) as { id: string }[]).map((i) => i.id);
   if (itemIds.length === 0) return { error: "Esas compras no están en llegadas a puerto." };
-  const marca = archivar ? { archivado_en: new Date().toISOString(), archivado_por: usuario.id, archivado_por_nombre: usuario.nombre || usuario.email } : { archivado_en: null, archivado_por: null, archivado_por_nombre: null };
+  // Sin fecha de archivo pero con quién: se sacó del archivo a mano y vuelve a «Por recibir» aunque la compra ya esté en bodega o más allá (`devuelta`).
+  const marca = { archivado_en: archivar ? new Date().toISOString() : null, archivado_por: usuario.id, archivado_por_nombre: usuario.nombre || usuario.email };
   const { error } = await supabase.from("compras_llegada_items").update(marca).in("id", itemIds);
   if (error) return { error: error.message.includes("archivado") ? "Falta correr la migración 0360 (archivo de llegadas)." : "No se pudo guardar el cambio." };
   await registrarAuditoria({

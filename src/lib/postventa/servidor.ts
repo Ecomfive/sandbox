@@ -3,6 +3,7 @@
 // reglas de cada mañana. Las decisiones son puras (`reglas.ts`); aquí solo se lee y se escribe.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { camposReflejados, despues, reflejarCasoEnMonday } from "../monday/postventa-escribir";
 import { efectosDeEstado, reglasDelDia, type Aviso } from "./reglas";
 import { hoyPanama } from "./datos";
 
@@ -46,6 +47,10 @@ export async function aplicarEstado(supabase: SupabaseClient, fila: Record<strin
   if (efectos.borrarCuenta) await supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
   await registrarCaso(supabase, itemId, autor, `Estado: ${antes ?? "vacío"} → ${nuevo ?? "vacío"}${set.grupo ? ` (pasa a ${set.grupo})` : ""}`);
   await avisarCaso(supabase, fila, efectos.avisos, autor);
+  // A Monday (10 dic 2026). Los datos del reembolso que el sistema borra al terminar se quitan de allá solo si los puso el sistema.
+  const campos = camposReflejados(set);
+  if (efectos.borrarCuenta && fila.origen === "sistema") campos.push("cuenta");
+  despues(() => reflejarCasoEnMonday(supabase, itemId, campos));
   return { set };
 }
 
@@ -88,6 +93,7 @@ export async function correrReglasDelDia(supabase: SupabaseClient): Promise<numb
     if (e) continue;
     await registrarCaso(supabase, c.itemId, autor, c.texto);
     await avisarCaso(supabase, fila, c.avisos, autor);
+    despues(() => reflejarCasoEnMonday(supabase, c.itemId, camposReflejados(c.set)));
   }
   return cambios.length;
 }
