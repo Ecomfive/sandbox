@@ -44,6 +44,10 @@ const ETIQUETA_METODO: Record<string, string> = {
   comision: "Neto de comisión",
 };
 
+/** Una propuesta contra un pago de compras o al financista: al confirmarla se puede indicar la comisión del banco. */
+const esDePago = (p: PropuestaDetalle) => p.partes.some((x) => x.clase === "pago_compra" || x.clase === "pago_financiamiento");
+const numerosDe = (c: { comision: string; itbms: string }) => ({ comision: Number(c.comision) || 0, itbms: Number(c.itbms) || 0 });
+
 function BotonNavegar({ texto, icono: Icono, activo, alHacerClic }: { texto: string; icono: typeof FlechaArribaIcon; activo: boolean; alHacerClic: () => void }) {
   return (
     <Tooltip texto={texto}>
@@ -116,6 +120,8 @@ function Contenido({
   const [ignorando, setIgnorando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // La comisión y el ITBMS que la persona escribe en una propuesta de pago de compras, por propuesta.
+  const [cargos, setCargos] = useState<Record<string, { comision: string; itbms: string }>>({});
 
   useEffect(() => {
     let vigente = true;
@@ -276,7 +282,7 @@ function Contenido({
                           <button
                             type="button"
                             disabled={pendiente}
-                            onClick={() => hacer(() => confirmarPropuestas([{ lineaId: l.id, grupo: p.grupo }]), "Línea conciliada")}
+                            onClick={() => hacer(() => confirmarPropuestas([{ lineaId: l.id, grupo: p.grupo, ...(esDePago(p) && cargos[p.grupo] ? { cargos: numerosDe(cargos[p.grupo]) } : {}) }]), "Línea conciliada")}
                             className={`inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background hover:bg-foreground/85 disabled:opacity-50 ${anilloFoco}`}
                           >
                             <CheckIcon className="h-3.5 w-3.5" />
@@ -293,6 +299,38 @@ function Contenido({
                         </span>
                       )}
                     </div>
+                    {puedeEscribir && p.estado === "sugerido" && abierta && esDePago(p) && (
+                      <fieldset className="flex flex-wrap items-end gap-3 border-b border-border px-3 py-2">
+                        <legend className="sr-only">Comisión que el banco descontó en esta transferencia</legend>
+                        <label className="flex flex-col gap-1">
+                          <span className={labelClassSm}>Comisión del banco</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.01"
+                            placeholder="Ej: 35.00"
+                            value={cargos[p.grupo]?.comision ?? ""}
+                            onChange={(e) => setCargos((c) => ({ ...c, [p.grupo]: { comision: e.target.value, itbms: c[p.grupo]?.itbms ?? "" } }))}
+                            className={`${fieldClass} w-32`}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className={labelClassSm}>ITBMS de la comisión</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.01"
+                            placeholder="Ej: 2.45"
+                            value={cargos[p.grupo]?.itbms ?? ""}
+                            onChange={(e) => setCargos((c) => ({ ...c, [p.grupo]: { comision: c[p.grupo]?.comision ?? "", itbms: e.target.value } }))}
+                            className={`${fieldClass} w-32`}
+                          />
+                        </label>
+                        <p className="basis-full text-xs text-muted-foreground">Solo si el banco la descontó dentro de esta misma transferencia. Vacío = todo lo que sobra va a diferencia de cambio.</p>
+                      </fieldset>
+                    )}
                     <table className="w-full text-sm">
                       <caption className="sr-only">Partes de la propuesta «{p.detalle}»</caption>
                       <tbody>
