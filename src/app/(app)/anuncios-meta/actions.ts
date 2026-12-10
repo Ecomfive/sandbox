@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { claveDeCostos, revisarCostos, sumarPedidos, tasasDe, type EntregasMeta } from "@/lib/meta-ads/costos-operacion";
+import { claveDeCostos, revisarCostos, sumarPedidos, tasasDe, COSTOS_EXTRA, type CostosOperacion, type EntregasMeta } from "@/lib/meta-ads/costos-operacion";
 import { AJUSTE_ANALISIS_AUTOMATICO } from "@/lib/meta-ads/ajustes";
 import { iasParaInterpretar, leerAnalisisGuardado, refrescarAnalisisMeta } from "@/lib/meta-ads/analisis-guardado";
 import { claveDeTema, ejecutarAnalisis, validarAnalisis, validarPrioridad, validarVigilancia, vigilanciaDeAnalisis, type Prioridad } from "@/lib/meta-ads/analisis-pedido";
@@ -501,7 +501,12 @@ export async function guardarCostosMeta(valores: unknown): Promise<Resultado> {
     .upsert({ clave, valor: revisados.costos, actualizado_por: u.id, actualizado_por_nombre: u.nombre ?? u.email ?? null, actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
   if (error) return { error: /meta_ajustes|schema cache|does not exist/i.test(error.message) ? "Falta correr la migración 0347 (ajustes de Anuncios Meta) en Supabase." : error.message };
   const antes = revisarCostos(previo?.valor);
-  const texto = (c: { envio: number; cod: number; operativo: number }) => ({ Envío: `$${c.envio.toFixed(2)}`, "Comisión contra entrega": `$${c.cod.toFixed(2)}`, "Costo operativo": `$${c.operativo.toFixed(2)}` });
+  const texto = (c: CostosOperacion) => ({
+    Envío: `$${c.envio.toFixed(2)}`,
+    "Comisión contra entrega": `$${c.cod.toFixed(2)}`,
+    "Costo operativo": `$${c.operativo.toFixed(2)}`,
+    ...Object.fromEntries(COSTOS_EXTRA.map((x) => [x.nombre, c[x.clave] === undefined ? "sin definir" : x.porcentaje ? `${c[x.clave]} %` : `$${(c[x.clave] as number).toFixed(2)}`])),
+  });
   await registrarAuditoria({ accion: "guardar_costos_meta", entidad: "meta_ajustes", detalle: pais.nombre, antes: "costos" in antes ? texto(antes.costos) : undefined, despues: texto(revisados.costos) });
   revalidatePath("/anuncios-meta", "layout");
   return {};

@@ -57,3 +57,24 @@ test("lo que se escribe en la pantalla se revisa", () => {
   assert.match((revisarCostos({ envio: 1, cod: "", operativo: 1 }) as { error: string }).error, /contra entrega/);
   assert.match((revisarCostos({ envio: 1, cod: 0, operativo: 9999 }) as { error: string }).error, /operativo/);
 });
+
+test("costos de Finanzas (10 dic 2026): vacíos no cambian nada; escritos, cada uno suma lo suyo", async () => {
+  const { enviosPorVenta, envioDe, impuestoDe, revisarCostos: revisar } = await import("./costos-operacion");
+  const base = { envio: 6.27, cod: 0, operativo: 2.25 };
+  // Sin extras: la fórmula de la hoja.
+  assert.equal(Math.round(enviosPorVenta(base, 0.75, { venta: 30, producto: 6, ciudad: 0.5 }) * 100) / 100, 7.84);
+  // Envío por zona: 60 % ciudad a $3.65 y 40 % interior a $7 = $4.99; sin saber la zona, el único.
+  const zonas = { ...base, envioCiudad: 3.65, envioInterior: 7 };
+  assert.equal(Math.round(envioDe(zonas, 0.6) * 100) / 100, 4.99);
+  assert.equal(envioDe(zonas, null), 6.27);
+  // Cobro 2 % de $30 = $0.60; por cada entregado vuelven 1/3: (flete $3 + 50 % del producto de $6) ÷ 3 = $2.
+  const extras = { ...base, cobro: 2, devolucion: 3, dano: 50 };
+  assert.equal(Math.round(enviosPorVenta(extras, 0.75, { venta: 30, producto: 6 }) * 100) / 100, 10.44);
+  // ITBMS 7 % incluido en $32.10 = $2.10.
+  assert.equal(Math.round(impuestoDe({ ...base, itbms: 7 }, 32.1) * 100) / 100, 2.1);
+  assert.equal(impuestoDe(base, 32.1), 0);
+  // Lo vacío o en cero no se guarda; un solo envío por zona no vale; un porcentaje no pasa de 100.
+  assert.deepEqual(revisar({ ...base, cobro: "", reserva: "4", dano: 0 }), { costos: { ...base, reserva: 4 } });
+  assert.ok("error" in revisar({ ...base, envioCiudad: 3.65 }));
+  assert.ok("error" in revisar({ ...base, cobro: 150 }));
+});

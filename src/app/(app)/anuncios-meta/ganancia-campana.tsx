@@ -109,11 +109,12 @@ export function GananciaCampana({ ganancia, compras }: { ganancia: CampanaVista[
           ["Costo por unidad", origen?.costoUnitario == null ? "—" : dolares(origen.costoUnitario)],
           ["Ventas entregadas", `${Math.round(c.entregadas)} de ${compras} compras (estimado)`],
           ["CPA para no perder", dolares(l.cpaParaNoPerder)],
+          ...(l.cpaMaximo !== undefined ? [["CPA máximo (con la utilidad mínima)", dolares(l.cpaMaximo)] as [string, string]] : []),
         ]}
       />
       <p className="m-0 text-xs text-muted-foreground">
         {origen ? `Venta: promedio de ${textoDePedidos(origen)}` : "Venta: promedio cobrado por pedido entregado"}
-        {l.fuente ? `. Producto: ${NOMBRE_FUENTE[l.fuente]}` : ""}. Sin flete ni IVA.
+        {l.fuente ? `. Producto: ${NOMBRE_FUENTE[l.fuente]}` : ""}.
       </p>
     </div>
   );

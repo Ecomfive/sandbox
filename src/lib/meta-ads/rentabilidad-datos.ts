@@ -23,6 +23,63 @@ export interface LineaVenta {
   fecha: string | null;
   /** El producto al que pertenece la línea (`agruparVentas`). */
   grupo: string;
+  /** A dónde va el pedido, por su etiqueta de zona. */
+  zona?: "ciudad" | "interior" | null;
+}
+
+/** Con menos pedidos con zona que estos, no se sabe a dónde va un producto y se usa el envío único. */
+export const MIN_PEDIDOS_CON_ZONA = 10;
+
+/**
+ * El costo puesto por unidad de cada producto (10 dic 2026): el de la última compra que llegó, de la hoja de Costos de producto (compra + impuestos + envío + otros + financiamiento). Solo Panamá, que es donde
+ * existe la hoja; una variante toma el de su principal. Nunca lanza: lo que no esté en la hoja sigue con el costo de Compras.
+ */
+export async function costosPuestos(supabase: SupabaseClient, skuIds: readonly string[], paisId: string): Promise<Map<string, number>> {
+  const salida = new Map<string, number>();
+  const ids = [...new Set(skuIds)].filter(Boolean);
+  if (!ids.length) return salida;
+  try {
+    const { data: pais } = await supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle();
+    if (String(pais?.codigo ?? "").toUpperCase() !== "PA") return salida;
+    const hoy = new Date().toISOString().slice(0, 10);
+    const leer = async (lista: string[]) => {
+      const vistos = new Map<string, number>();
+      for (const parte of trozos(lista, 150)) {
+        const { data } = await supabase
+          .from("fin_costos_lotes")
+          .select("sku_maestro_id, fecha_llegada, costo_total")
+          .eq("en_hoja_costos", true)
+          .in("sku_maestro_id", parte)
+          .lte("fecha_llegada", hoy)
+          .order("fecha_llegada", { ascending: false })
+          .limit(1000);
+        // Vienen de la más nueva a la más vieja: la primera de cada producto es la vigente.
+        for (const f of data ?? []) {
+          const id = String(f.sku_maestro_id ?? "");
+          const costo = Number(f.costo_total);
+          if (id && !vistos.has(id) && Number.isFinite(costo) && costo > 0) vistos.set(id, costo);
+        }
+      }
+      return vistos;
+    };
+    for (const [id, costo] of await leer(ids)) salida.set(id, costo);
+    const faltan = ids.filter((id) => !salida.has(id));
+    if (faltan.length) {
+      const padreDe = new Map<string, string>();
+      for (const parte of trozos(faltan, 150)) {
+        const { data } = await supabase.from("skus_maestros").select("id, padre_id").in("id", parte).not("padre_id", "is", null);
+        for (const f of data ?? []) padreDe.set(String(f.id), String(f.padre_id));
+      }
+      const dePadres = padreDe.size ? await leer([...new Set(padreDe.values())]) : new Map<string, number>();
+      for (const [id, padre] of padreDe) {
+        const costo = dePadres.get(padre);
+        if (costo !== undefined) salida.set(id, costo);
+      }
+    }
+  } catch {
+    // Sin la hoja, sigue el costo de Compras.
+  }
+  return salida;
 }
 
 const trozos = <T>(l: T[], n: number): T[][] => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
@@ -68,14 +125,16 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
   };
 
   const sueltos = [...new Set(solos.flatMap((l) => partesDe(l).partes.map((p) => p.id)).filter((s): s is string => !!s))];
-  let costos = new Map<string, { costo: number; fuente: "promedio_pais" | "promedio_todos" }>();
+  let costos = new Map<string, { costo: number; fuente: "promedio_pais" | "promedio_todos" | "hoja" }>();
   try {
     costos = await costosDeProductos(supabase, sueltos, paisId);
   } catch {
     // Sin Compras, queda el costo de la Matriz.
   }
+  // El costo puesto de la hoja de Costos de producto manda sobre el promedio de Compras (que no trae flete, impuestos ni financiamiento).
+  for (const [id, costo] of await costosPuestos(supabase, sueltos, paisId)) costos.set(id, { costo, fuente: "hoja" });
 
-  const porClave = new Map<string, (PedidoEconomia & { entregado: boolean; fecha: string | null })[]>();
+  const porClave = new Map<string, (PedidoEconomia & { entregado: boolean; fecha: string | null; zona: "ciudad" | "interior" | null })[]>();
   for (const l of solos) {
     const { partes, veces } = partesDe(l);
     const unidades = veces * partes.reduce((t, p) => t + p.cantidad, 0);
@@ -85,7 +144,8 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
     const deCompras = partes.map((p) => (p.id ? costos.get(p.id) : undefined));
     if (deCompras.every(Boolean)) {
       costo = veces * partes.reduce((t, p, i) => t + p.cantidad * deCompras[i]!.costo, 0);
-      fuente = deCompras.some((c) => c!.fuente === "promedio_todos") ? "compras_todos" : "compras_pais";
+      // Con un solo componente sin costo puesto, se dice la fuente más floja.
+      fuente = deCompras.some((c) => c!.fuente === "promedio_todos") ? "compras_todos" : deCompras.every((c) => c!.fuente === "hoja") ? "hoja" : "compras_pais";
       costoUnitario = partes.length === 1 ? Math.round(deCompras[0]!.costo * 100) / 100 : null;
     } else if (l.costoMatriz !== null && l.costoMatriz > 0) {
       // El costo de la Matriz es el de la línea entera (no se multiplica por la cantidad).
@@ -93,7 +153,7 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
       fuente = "matriz";
       costoUnitario = unidades > 0 ? Math.round((l.costoMatriz / unidades) * 100) / 100 : null;
     }
-    porClave.set(l.clave, [...(porClave.get(l.clave) ?? []), { venta: l.total ?? 0, unidades, costo, fuente, costoUnitario, entregado: l.entregado, fecha: l.fecha }]);
+    porClave.set(l.clave, [...(porClave.get(l.clave) ?? []), { venta: l.total ?? 0, unidades, costo, fuente, costoUnitario, entregado: l.entregado, fecha: l.fecha, zona: l.zona ?? null }]);
   }
   // Con 5 entregados o más, solo ellos; un producto nuevo todavía no los tiene y se calcula con sus pedidos sin anular, avisándolo.
   return new Map(
@@ -101,7 +161,10 @@ export async function economiaDeProductos(supabase: SupabaseClient, paisId: stri
       const entregados = todos.filter((p) => p.entregado);
       const usados = entregados.length >= MIN_PEDIDOS_RENTABILIDAD ? entregados : todos;
       const fechas = usados.map((p) => p.fecha).filter((f): f is string => !!f).sort();
-      return [clave, { ...economiaDe(clave, usados), entregados: entregados.length, desde: fechas[0] ?? null, hasta: fechas.at(-1) ?? null, conPendientes: usados !== entregados }];
+      // A dónde van sus pedidos (todos los no anulados, no solo los entregados: el envío se paga igual).
+      const conZona = todos.filter((p) => p.zona !== null);
+      const ciudad = conZona.length >= MIN_PEDIDOS_CON_ZONA ? Math.round((conZona.filter((p) => p.zona === "ciudad").length / conZona.length) * 100) / 100 : null;
+      return [clave, { ...economiaDe(clave, usados), entregados: entregados.length, desde: fechas[0] ?? null, hasta: fechas.at(-1) ?? null, conPendientes: usados !== entregados, ciudad }];
     }),
   );
 }

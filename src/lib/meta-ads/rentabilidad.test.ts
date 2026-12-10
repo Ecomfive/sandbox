@@ -135,3 +135,18 @@ test("el piso va por el rango de precio: $35 desde $40 y $29.99 desde $30", () =
   assert.equal(precioMasBajo({ venta: 34, producto: 2, paraAnuncios: 24 }, 1, 1, 10), 29.99);
   assert.equal(precioMasBajo({ venta: 28, producto: 2, paraAnuncios: 18 }, 1, 1, 10), 22.99);
 });
+
+test("CPA máximo con utilidad mínima e ITBMS (10 dic 2026)", () => {
+  const e = { clave: "X", pedidos: 40, venta: 32.1, unidades: 1, costoUnitario: 6, costoProducto: 6, costeados: 40, fuente: "hoja" as const };
+  // Sin extras no hay CPA máximo y la cuenta es la de siempre.
+  const antes = rentabilidadDe(e, 0.8, 0.75, C, null)!;
+  assert.equal(antes.cpaMaximo, undefined);
+  assert.equal(antes.paraAnuncios, 16.01);
+  // Con ITBMS 7 % la venta neta es $30: quedan 30 − 6 − 7.84 − 2.25 = 13.91; para no perder 13.91 × 0.6 = 8.35; dejando $4, (13.91 − 4) × 0.6 = 5.95.
+  const r = rentabilidadDe(e, 0.8, 0.75, { ...C, itbms: 7, reserva: 4 }, null)!;
+  assert.deepEqual([r.paraAnuncios, r.cpaParaNoPerder, r.cpaMaximo], [13.91, 8.35, 5.95]);
+  // Pasar del máximo sin perder es margen fino.
+  const l = { venta: 32.1, producto: 6, paraAnuncios: 13.91, envio: 0.8, entrega: 0.75, cpaParaNoPerder: 8.35, cpaMaximo: 5.95, fuente: "hoja" as const, unidades: 1 };
+  assert.equal(estadoRentable(6.5, 10, l), "margen_fino");
+  assert.equal(estadoRentable(5, 10, l), "bien");
+});

@@ -140,9 +140,9 @@ function FichaProducto({ p, campanas, videos, alCerrar, entrega, costos }: { p: 
                     <Cifra titulo="Venta por pedido" valor={dolares(venta.rentabilidad.venta)} apoyo={venta.economia ? `${venta.economia.pedidos} pedidos entregados` : undefined} />
                     <Cifra titulo="Producto" valor={dolares(venta.rentabilidad.producto)} apoyo={venta.economia?.fuente === "matriz" ? "costo de la Matriz" : `${venta.economia?.unidades ?? 1} ud. · costo de Compras`} />
                     <Cifra titulo="Deja por venta entregada" valor={`${(venta.rentabilidad.ganancia ?? 0) < 0 ? "−" : ""}${venta.rentabilidad.ganancia === null ? "—" : dolares(Math.abs(venta.rentabilidad.ganancia))}`} nivel={venta.rentabilidad.pierde ? "malo" : "bueno"} apoyo="con el CPA de ahora" />
-                    <Cifra titulo="CPA para no perder" valor={dolares(venta.rentabilidad.cpaParaNoPerder)} nivel={venta.cpa !== null && venta.cpa > venta.rentabilidad.cpaParaNoPerder ? "malo" : undefined} apoyo={venta.cpa !== null ? `ahora ${dolares(venta.cpa)}` : undefined} />
+                    <Cifra titulo="CPA para no perder" valor={dolares(venta.rentabilidad.cpaParaNoPerder)} nivel={venta.cpa !== null && venta.cpa > venta.rentabilidad.cpaParaNoPerder ? "malo" : undefined} apoyo={[venta.rentabilidad.cpaMaximo !== undefined ? `máximo con utilidad mínima ${dolares(venta.rentabilidad.cpaMaximo)}` : null, venta.cpa !== null ? `ahora ${dolares(venta.cpa)}` : null].filter(Boolean).join(" · ") || undefined} />
                   </div>
-                  <p className="m-0 text-xs text-muted-foreground">Con el costo de Compras (sin flete ni IVA). Solo informa: no cambia el CPA tope.</p>
+                  <p className="m-0 text-xs text-muted-foreground">{venta.economia?.fuente === "hoja" ? "Con el costo puesto de Costos de producto" : "Con el costo de Compras (sin flete ni impuestos)"}. Solo informa: no cambia el CPA tope.</p>
                 </>
               )}
             </Seccion>

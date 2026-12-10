@@ -11,7 +11,8 @@ import { guiaDeTope, topeDeProducto, type TopeProducto } from "./limite";
 import { analizarHistorico, sinVentanas, type AnalisisHistorico, type CampanaHist, type EntregaProducto, type MesHist, type ProductoHist, type VideoHist, type Ventanas } from "./historico";
 import { CPA_TOPE_PREDETERMINADO, sinResultados, sumar, type Resultados } from "./metricas";
 import { claveDeProducto } from "./nombre";
-import { economiaDeProductos, type LineaVenta } from "./rentabilidad-datos";
+import { costosPuestos, economiaDeProductos, type LineaVenta } from "./rentabilidad-datos";
+import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { agruparVentas, grupoDeCampana, paginaDeProducto, skuDeShopify, type GrupoDeVenta, type SkuSistema } from "./emparejar-venta";
 import { DIAS_RECIENTES } from "./ventana";
 import type { EconomiaProducto } from "./rentabilidad";
@@ -22,6 +23,10 @@ export const DIAS_DE_ENTREGA = 180;
 
 const restar = (fecha: string, n: number) => new Date(new Date(`${fecha}T00:00:00Z`).getTime() - n * 86_400_000).toISOString().slice(0, 10);
 const num = (v: unknown) => Number(v ?? 0) || 0;
+const zonaDe = (etiquetas: string | null): "ciudad" | "interior" | null => {
+  const z = zonaDeEtiquetas(etiquetas);
+  return z === "Ciudad" ? "ciudad" : z === "Interior" ? "interior" : null;
+};
 const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 interface FilaDia {
@@ -95,14 +100,16 @@ async function economiaDeCatalogo(supabase: SupabaseClient, paisId: string, tien
     const g = grupoDeCampana(nombre, pagina, grupos);
     return g ? [{ clave, g }] : [];
   });
-  const costos = await costosDeProductos(supabase, hallados.map((x) => x.g.clave).filter((id) => sistema.has(id)), paisId);
+  const conProducto = hallados.map((x) => x.g.clave).filter((id) => sistema.has(id));
+  const costos = new Map<string, { costo: number; fuente: string }>(await costosDeProductos(supabase, conProducto, paisId));
+  for (const [id, costo] of await costosPuestos(supabase, conProducto, paisId)) costos.set(id, { costo, fuente: "hoja" });
   return hallados.map(({ clave, g }) => {
     const costo = costos.get(g.clave);
     const precios = variantes.filter((v) => claveDe(v) === g.clave && v.precio !== null && v.precio > 0).map((v) => v.precio as number);
     return {
       clave, pedidos: 0, venta: null, unidades: null, costoProducto: null, costeados: 0,
       costoUnitario: costo ? Math.round(costo.costo * 100) / 100 : null,
-      fuente: costo ? (costo.fuente === "promedio_todos" ? "compras_todos" : "compras_pais") : null,
+      fuente: costo ? (costo.fuente === "hoja" ? "hoja" : costo.fuente === "promedio_todos" ? "compras_todos" : "compras_pais") : null,
       entregados: 0, desde: null, hasta: null, conPendientes: false, precioCatalogo: precios.length ? Math.min(...precios) : null,
     };
   });
@@ -144,7 +151,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
     const lineas = await traerTodasLasFilas<Record<string, unknown>>((a, b) =>
       supabase
         .from("ven_orden_lineas")
-        .select("orden_id, producto, cantidad, es_servicio, sku, sku_maestro_id, costo_excel, ven_ordenes!inner(estado_entrega, fecha, unidad_id, total)")
+        .select("orden_id, producto, cantidad, es_servicio, sku, sku_maestro_id, costo_excel, ven_ordenes!inner(estado_entrega, fecha, unidad_id, total, etiquetas)")
         .in("ven_ordenes.unidad_id", unidades.map((u) => u.id))
         .gte("ven_ordenes.fecha", restar(hoy, DIAS_DE_ENTREGA))
         .order("orden_id")
@@ -177,6 +184,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
         estado: (o2?.estado_entrega as string | null) ?? null,
         fecha: (o2?.fecha as string | null) ?? null,
         total: o2?.total === null || o2?.total === undefined ? null : num(o2.total),
+        zona: zonaDe((o2?.etiquetas as string | null) ?? null),
         costo: l.costo_excel === null || l.costo_excel === undefined ? null : num(l.costo_excel),
         skuTienda,
         sku,
@@ -191,7 +199,7 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
       if (e) e.nombre = g.nombre;
     }
     // Para la rentabilidad (27 nov 2026): lo que pagó el cliente por pedido, el producto de cada línea y su costo de la Matriz.
-    lineasVenta = leidas.map((l) => ({ orden: l.orden, producto: l.producto, grupo: l.producto ? agrupadas.claveDe(l) : "", cantidad: Math.max(1, l.cantidad), servicio: l.servicio, sku: l.sku, costoMatriz: l.costo, total: l.total, fecha: l.fecha, entregado: l.estado === "entregada", anulado: l.estado === "cancelada" || l.estado === "no_gestionada" }));
+    lineasVenta = leidas.map((l) => ({ orden: l.orden, producto: l.producto, grupo: l.producto ? agrupadas.claveDe(l) : "", cantidad: Math.max(1, l.cantidad), servicio: l.servicio, sku: l.sku, costoMatriz: l.costo, total: l.total, fecha: l.fecha, zona: l.zona, entregado: l.estado === "entregada", anulado: l.estado === "cancelada" || l.estado === "no_gestionada" }));
   }
   // El tope de cada producto: el general ($10) baja si envía o entrega peor que la tienda; uno escrito a mano se respeta.
   const pedidosDeLaTienda = entregas.size ? sumarPedidos([...entregas.values()]) : null;
