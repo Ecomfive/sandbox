@@ -48,6 +48,12 @@ export interface ItemPedido {
   /** Ya se está preparando (27 nov 2026, migración 0371): cuándo y quién lo marcó; null = pendiente. */
   enProcesoEn?: string | null;
   enProcesoPorNombre?: string | null;
+  /** Novedades (10 dic 2026, migración 1015): lo que se dijo cuando llegaron 0 y qué hizo inventario con la novedad. */
+  novedadCero?: { bodega: string; nota: string | null } | null;
+  novedadGestion?: string | null;
+  novedadGestionadaEn?: string | null;
+  novedadGestionadaPor?: string | null;
+  novedadHuella?: string | null;
 }
 
 /** Lo que inventario manda de un producto desde una bodega y lo que despacho confirma que llegó (migración 0368). */

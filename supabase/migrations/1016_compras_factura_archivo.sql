@@ -1,5 +1,5 @@
--- 1015 · Compras: la factura de cada compra como archivo, para enlazarla a su línea del libro (10 dic 2026).
--- Reversa: supabase/rollbacks/1015_rollback.sql. Se puede correr dos veces.
+-- 1016 · Compras: la factura de cada compra como archivo, para enlazarla a su línea del libro (10 dic 2026).
+-- Reversa: supabase/rollbacks/1016_rollback.sql. Se puede correr dos veces.
 --
 -- Hasta hoy la factura de una compra era solo una casilla. Ahora Finanzas la sube en Compras › Pagos asignados (imagen o
 -- PDF, bucket privado «wms-compras», carpeta «facturas-compras/<compra>/») y el sistema la copia como comprobante a la
