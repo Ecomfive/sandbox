@@ -8,6 +8,7 @@ import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numero
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroTraslado } from "@/lib/wms/traslado";
+import { novedadDeItem } from "@/lib/pedidos-inventario/novedades";
 
 // Pedir a inventario (16 nov 2026, migración 0305): despacho pide, inventario pone en proceso y envía, despacho confirma lo que llegó y lo recibe.
 // Desde el 26 nov 2026 (migración 0368) «Enviar» solo anota de qué bodega sale cada producto: el inventario se mueve cuando despacho confirma y recibe.
@@ -51,6 +52,82 @@ async function avisar(supabase: Supa, a: (string | null | undefined)[], u: Usuar
 async function quienesAtienden(supabase: Supa): Promise<string[]> {
   const { data } = await supabase.from("permisos_persona").select("perfil_id").eq("modulo", MODULO_INVENTARIO).eq("nivel", "edicion");
   return ((data ?? []) as { perfil_id: string }[]).map((r) => r.perfil_id);
+}
+
+/** Un producto de un pedido con sus envíos, para revisar su novedad en el servidor (10 dic 2026). */
+async function leerNovedad(supabase: Supa, u: UsuarioActual, itemId: string) {
+  if (!ES_UUID(itemId)) return { error: "Producto no válido." as const };
+  const { data: it, error } = await supabase
+    .from("despacho_pedidos_inventario_items")
+    .select("id, sku_id, producto, codigo, cantidad_pedida, cantidad_entregada, novedad_cero, novedad_gestion, novedad_gestionada_en, novedad_huella, pedido:despacho_pedidos_inventario!inner(id, numero, estado, creado_en, pedido_por, pedido_por_nombre, bodega_destino_id)")
+    .eq("id", itemId)
+    .maybeSingle();
+  if (error) return { error: /novedad_/.test(error.message) ? "Falta correr en Supabase la migración 1015 (Novedades)." : errorDeBase(error.message, "No se pudo leer el producto.") };
+  if (!it) return { error: "Ese producto ya no está en el pedido: recarga la página." };
+  const pedido = (Array.isArray(it.pedido) ? it.pedido[0] : it.pedido) as { id: string; numero: number; estado: string; creado_en: string; pedido_por: string; pedido_por_nombre: string | null; bodega_destino_id: string };
+  if (!(await puedeVerBodega(supabase, u.paisesPermitidos, pedido.bodega_destino_id))) return { error: "No tienes acceso al país de ese pedido." };
+  return { it, pedido };
+}
+
+/** Inventario anota qué hizo con lo que llegó distinto o con el comentario de despacho; queda en el historial y le avisa a quien pidió. */
+export async function gestionarNovedadPedido(itemId: string, texto: unknown): Promise<Resultado> {
+  return conPermiso(MODULO_INVENTARIO, async (u) => {
+    const hecho = limpiarTexto(texto);
+    if (!hecho) return { error: "Escribe qué se hizo." };
+    const supabase = createServiceClient();
+    const r = await leerNovedad(supabase, u, itemId);
+    if ("error" in r) return { error: r.error as string };
+    const { it, pedido } = r;
+    const { data: envios } = await supabase.from("despacho_pedidos_inventario_envios").select("id, item_id, bodega_id, cantidad_enviada, cantidad_recibida, nota, bodega:wms_bodegas(nombre)").eq("item_id", itemId);
+    const novedad = novedadDeItem(
+      { id: pedido.id, numero: pedido.numero, estado: pedido.estado as EstadoPedido, creadoEn: pedido.creado_en, pedidoPorNombre: pedido.pedido_por_nombre },
+      {
+        id: it.id as string,
+        skuId: it.sku_id as string,
+        producto: it.producto as string,
+        codigo: (it.codigo as string | null) ?? null,
+        cantidadPedida: Number(it.cantidad_pedida),
+        nota: null,
+        cantidadEntregada: it.cantidad_entregada === null ? null : Number(it.cantidad_entregada),
+        observacion: null,
+        novedadCero: (it.novedad_cero as { bodega: string; nota: string | null } | null) ?? null,
+      },
+      (envios ?? []).map((e) => ({
+        id: e.id as string,
+        itemId: e.item_id as string,
+        bodegaId: e.bodega_id as string,
+        bodega: ((Array.isArray(e.bodega) ? e.bodega[0] : e.bodega) as { nombre: string } | null)?.nombre ?? "Bodega",
+        cantidadEnviada: Number(e.cantidad_enviada),
+        cantidadRecibida: e.cantidad_recibida === null ? null : Number(e.cantidad_recibida),
+        nota: (e.nota as string | null) ?? null,
+        confirmadoPorNombre: null,
+        traslado: null,
+      })),
+    );
+    if (!novedad) return { error: "Ese producto ya no tiene novedad: recarga la página." };
+    const { error } = await supabase
+      .from("despacho_pedidos_inventario_items")
+      .update({ novedad_gestion: hecho, novedad_gestionada_en: new Date().toISOString(), novedad_gestionada_por_nombre: nombreDe(u), novedad_huella: novedad.huella })
+      .eq("id", itemId);
+    if (error) return { error: "No se pudo guardar." };
+    const n = numeroPedido(pedido.numero);
+    await registrarAuditoria({ accion: "gestionar_novedad_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: pedido.id, detalle: `${n}: «${it.producto}»: ${hecho}`.slice(0, 1000) });
+    await avisar(supabase, [pedido.pedido_por], u, { titulo: `${n}: novedad atendida`, texto: `${nombreDe(u)} · ${it.producto}: ${hecho}`.slice(0, 600) }, "/inventario-despacho/solicitudes");
+    return { ok: true, mensaje: "Novedad gestionada." };
+  });
+}
+
+/** La novedad vuelve a quedar por gestionar. */
+export async function reabrirNovedadPedido(itemId: string): Promise<Resultado> {
+  return conPermiso(MODULO_INVENTARIO, async (u) => {
+    const supabase = createServiceClient();
+    const r = await leerNovedad(supabase, u, itemId);
+    if ("error" in r) return { error: r.error as string };
+    const { error } = await supabase.from("despacho_pedidos_inventario_items").update({ novedad_gestion: null, novedad_gestionada_en: null, novedad_gestionada_por_nombre: null, novedad_huella: null }).eq("id", itemId);
+    if (error) return { error: "No se pudo guardar." };
+    await registrarAuditoria({ accion: "reabrir_novedad_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: r.pedido.id, detalle: `${numeroPedido(r.pedido.numero)}: «${r.it.producto}» vuelve a quedar por gestionar` });
+    return { ok: true, mensaje: "Vuelve a quedar por gestionar." };
+  });
 }
 
 /** Despacho hace una lista (productos del catálogo, con su cantidad y una nota) y salen uno o varios pedidos: uno por bodega, según dónde haya (26 nov 2026). Le llega el aviso a inventario. */
@@ -413,6 +490,11 @@ async function recibirEntregados(supabase: Supa, u: UsuarioActual, p: { id: stri
   // Lo que no llegó (0) se borra; cada producto queda con lo que de verdad recibió despacho.
   const enCero = pendientes.filter((e) => Number(e.cantidad_recibida) === 0).map((e) => e.id);
   if (enCero.length) await supabase.from("despacho_pedidos_inventario_envios").delete().in("id", enCero);
+  // Lo que llegó en 0 y se acaba de borrar queda dicho en el producto, para «Novedades» (10 dic 2026). Sin la migración 1015, no se guarda.
+  for (const e of pendientes.filter((x) => Number(x.cantidad_recibida) === 0)) {
+    const bodega = ((Array.isArray(e.bodega) ? e.bodega[0] : e.bodega) as { nombre: string } | null)?.nombre ?? "bodega";
+    await supabase.from("despacho_pedidos_inventario_items").update({ novedad_cero: { bodega, nota: e.nota } }).eq("id", e.item_id);
+  }
   const tocados = [...new Set(pendientes.map((e) => e.item_id))];
   const { data: quedan } = await supabase.from("despacho_pedidos_inventario_envios").select("item_id, cantidad_recibida").in("item_id", tocados);
   for (const itemId of tocados) {
