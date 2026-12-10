@@ -316,3 +316,22 @@ export function claseDeCuenta(nombre: string): "banco" | "tarjeta" | "billetera"
 
 /** Nombre canónico para comparar catálogos («Comisiones Bancarias» = «Comisiones bancarias»). */
 export const claveCatalogo = normal;
+
+/**
+ * Tipos que cambiaron de nombre (10 dic 2026, pedido de María José; migración 1012): el nombre de antes → el de ahora. Un
+ * Excel o un pegado con el nombre viejo sigue encontrando su tipo.
+ */
+export const TIPOS_RENOMBRADOS: [antes: string, ahora: string][] = [
+  ["Importación - Compra de mercancia", "Importación - Pago directo al proveedor"],
+  ["Importación - Compra de mercancia FINANCIAMIENTO", "Importación - Pagado por financista"],
+  ["Importación - Compra de mercancia PAGO PRESTAMO", "Importación - Devolución al financista"],
+];
+
+/** Le suma a un catálogo de tipos (por `claveCatalogo`) el nombre de antes de los que se renombraron. */
+export function conTiposRenombrados<V>(mapa: Map<string, V>): Map<string, V> {
+  for (const [antes, ahora] of TIPOS_RENOMBRADOS) {
+    const v = mapa.get(claveCatalogo(ahora));
+    if (v !== undefined && !mapa.has(claveCatalogo(antes))) mapa.set(claveCatalogo(antes), v);
+  }
+  return mapa;
+}
