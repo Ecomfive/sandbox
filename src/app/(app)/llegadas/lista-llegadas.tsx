@@ -119,7 +119,7 @@ export function ListaLlegadas({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="m-0 text-base font-semibold tracking-tight">{archivadas ? "Archivadas: ya recibidas" : "Llegó a puerto: por recibir"}</h2>
           <div className="flex flex-wrap gap-2">
-            {!archivadas && <BotonesListaPuerto filas={filas} todos />}
+            <BotonesListaPuerto filas={filas} todos />
             <BotonBarra onClick={() => descargarPdf()} disabled={armando || filas.length === 0}>
               {armando ? "Armando el PDF…" : "PDF con etiquetas"}
             </BotonBarra>
@@ -176,7 +176,7 @@ export function ListaLlegadas({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {!archivadas && <BotonesListaPuerto filas={lote.filas} desdeLote={lote.desde} />}
+                    <BotonesListaPuerto filas={lote.filas} desdeLote={lote.desde} />
                     <BotonBarra onClick={() => descargarPdf(lote)} disabled={armandoLote !== null}>
                       {armandoLote === lote.clave ? "Armando el PDF…" : "PDF con etiquetas"}
                     </BotonBarra>

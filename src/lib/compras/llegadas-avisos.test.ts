@@ -197,6 +197,24 @@ test("por recibir en puerto: sin archivar y todavía en puerto; al pasar a bodeg
   assert.deepEqual(yaRecibidasDePuerto(lista).map((f) => f.compraId), ["b", "c", "e"]);
 });
 
+test("lo que se saca del archivo vuelve a «por recibir» aunque la compra ya esté en bodega o completada", () => {
+  const lista = [
+    fila({ compraId: "a", etapa: "completado", devuelta: true }),
+    fila({ compraId: "b", etapa: "en_bodega" }),
+    fila({ compraId: "c", etapa: "llegada_puerto_lote_1", devuelta: true }),
+    fila({ compraId: "d", etapa: "completado", devuelta: true, archivadaEn: "2026-12-10T10:00:00Z" }),
+  ];
+  assert.deepEqual(porRecibirEnPuerto(lista).map((f) => f.compraId), ["a", "c"]);
+  assert.deepEqual(yaRecibidasDePuerto(lista).map((f) => f.compraId), ["b", "d"]);
+  assert.deepEqual(
+    agruparPorLotePuerto(porRecibirEnPuerto(lista)).map((l) => [l.nombre, l.filas.map((f) => f.compraId)]),
+    [
+      ["Lote 1", ["c"]],
+      ["Devueltas del archivo", ["a"]],
+    ],
+  );
+});
+
 test("la lista de puerto va por lote, en orden Lote 1, 2, 3 y sin lotes vacíos", () => {
   const lotes = agruparPorLotePuerto([
     fila({ compraId: "x", etapa: "llegada_puerto_lote_3" }),

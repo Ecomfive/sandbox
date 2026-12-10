@@ -62,19 +62,24 @@ export interface FilaLlegada {
   llegadaEn?: string;
   /** Cuándo se archivó (ya se recibió); null = pendiente de recibir (migración 0360). */
   archivadaEn?: string | null;
+  /** Se sacó del archivo a mano: vuelve a «Por recibir» aunque la compra ya haya pasado de Llegada a Puerto, hasta que se archive otra vez. */
+  devuelta?: boolean;
 }
 
 /** Las que siguen pendientes de recibir (sin archivar) y las ya archivadas, cada una en el orden en que llegaron. */
 export const pendientesDeRecibir = <T extends { archivadaEn?: string | null }>(filas: readonly T[]): T[] => filas.filter((f) => !f.archivadaEn);
 export const yaArchivadas = <T extends { archivadaEn?: string | null }>(filas: readonly T[]): T[] => filas.filter((f) => !!f.archivadaEn);
 
+type FilaDePuerto = { archivadaEn?: string | null; devuelta?: boolean; etapa: string };
+const siguePorRecibir = (f: FilaDePuerto) => !f.archivadaEn && (!!f.devuelta || esLlegadaPuerto(f.etapa));
+
 /**
  * Lo que Logística tiene por recibir en puerto (5 dic 2026, pedido de Hernán): sin archivar y con la compra todavía en Llegada a Puerto. En cuanto Compras la pasa a
- * «07 - En Bodega» (o más allá) sale sola de la lista, sin que nadie la archive.
+ * «07 - En Bodega» (o más allá) sale sola de la lista, sin que nadie la archive. Lo que alguien saca del archivo a mano vuelve a esta lista esté en la etapa que esté.
  */
-export const porRecibirEnPuerto = <T extends { archivadaEn?: string | null; etapa: string }>(filas: readonly T[]): T[] => filas.filter((f) => !f.archivadaEn && esLlegadaPuerto(f.etapa));
-/** Lo ya recibido: archivado a mano o que la compra ya pasó de Llegada a Puerto (a bodega o después). */
-export const yaRecibidasDePuerto = <T extends { archivadaEn?: string | null; etapa: string }>(filas: readonly T[]): T[] => filas.filter((f) => !!f.archivadaEn || !esLlegadaPuerto(f.etapa));
+export const porRecibirEnPuerto = <T extends FilaDePuerto>(filas: readonly T[]): T[] => filas.filter(siguePorRecibir);
+/** Lo ya recibido: archivado a mano o que la compra ya pasó de Llegada a Puerto (a bodega o después) y nadie la devolvió. */
+export const yaRecibidasDePuerto = <T extends FilaDePuerto>(filas: readonly T[]): T[] => filas.filter((f) => !siguePorRecibir(f));
 
 /** El orden y el nombre de los lotes de puerto: la etapa en que Compras puso cada compra. */
 const LOTES_PUERTO: readonly { etapa: string; nombre: string }[] = [
@@ -93,10 +98,12 @@ export interface LotePuerto<T> {
 
 /**
  * La lista de puerto por lote (5 dic 2026, pedido de Hernán: «que pueda ver cada lote de llegada a puerto por una lista»): Lote 1, Lote 2 y Lote 3, como los pone Compras en la etapa de cada
- * compra, en ese orden y sin lotes vacíos. Dentro de cada lote, el orden en que vienen las filas. Una compra que ya no está en puerto no entra.
+ * compra, en ese orden y sin lotes vacíos. Dentro de cada lote, el orden en que vienen las filas. Una compra que ya no está en puerto solo entra si se sacó del archivo a mano, al final.
  */
-export function agruparPorLotePuerto<T extends { etapa: string }>(filas: readonly T[]): LotePuerto<T>[] {
-  return LOTES_PUERTO.map((l) => ({ ...l, filas: filas.filter((f) => f.etapa === l.etapa) })).filter((l) => l.filas.length > 0);
+export function agruparPorLotePuerto<T extends { etapa: string; devuelta?: boolean }>(filas: readonly T[]): LotePuerto<T>[] {
+  const lotes = LOTES_PUERTO.map((l) => ({ ...l, filas: filas.filter((f) => f.etapa === l.etapa) }));
+  const devueltas = { etapa: "devueltas", nombre: "Devueltas del archivo", filas: filas.filter((f) => f.devuelta && !esLlegadaPuerto(f.etapa)) };
+  return [...lotes, devueltas].filter((l) => l.filas.length > 0);
 }
 
 /** Una compra se mueve a «Llegada a Puerto» de a una; las que pasan una tras otra en una misma tanda forman un lote. Más que esto sin moverse nada, empieza otro lote. */
