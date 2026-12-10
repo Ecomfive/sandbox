@@ -335,7 +335,7 @@ async function asentarPagosDeCompras(
       // Sin comprobante copiado: sigue en Compras › Pagos asignados.
     }
   }
-  // La factura de cada compra (migración 1015), en la línea de su orden. Sin facturas subidas no hace nada.
+  // La factura de cada compra (migración 1016), en la línea de su orden. Sin facturas subidas no hace nada.
   await enlazarFacturasAlLibro(supabase, { pagoIds: idsDe("compra") }, quien);
   await registrarAuditoriaLote(
     creados.map((c) => ({ accion: "desglosar_pago_compras", entidad: "fin_movimientos", entidadId: c.id as string, detalle: "Creado al conciliar un pago de compras o al financista" })),

@@ -1,7 +1,7 @@
--- Reversa de la 1015: quita el archivo de la factura de cada compra. Los archivos ya subidos quedan en Storage
--- («wms-compras/facturas-compras/») y las copias ya hechas al libro siguen en sus movimientos.
-alter table wms_compras drop column if exists factura_ruta;
-alter table wms_compras drop column if exists factura_nombre;
-alter table wms_compras drop column if exists factura_subida_en;
-alter table wms_compras drop column if exists factura_subida_por_nombre;
+-- Reversa de 1015 · Novedades de los pedidos de despacho. Se pierde lo anotado en las gestiones; los pedidos y sus confirmaciones no cambian.
+alter table despacho_pedidos_inventario_items drop column if exists novedad_cero;
+alter table despacho_pedidos_inventario_items drop column if exists novedad_gestion;
+alter table despacho_pedidos_inventario_items drop column if exists novedad_gestionada_en;
+alter table despacho_pedidos_inventario_items drop column if exists novedad_gestionada_por_nombre;
+alter table despacho_pedidos_inventario_items drop column if exists novedad_huella;
 notify pgrst, 'reload schema';
