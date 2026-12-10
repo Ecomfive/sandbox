@@ -12,7 +12,7 @@ import { estadoDeLinea, redondeoPendiente, type EstadoLinea } from "@/lib/concil
 import { ORIGEN_CONCILIACION, enTrozos, leerToleranciaCent, planIngresos, recalcularCuentaMes, SIN_MIGRACION_V2 } from "@/lib/conciliacion/guardar";
 import { PREFIJO_INGRESO, movimientosIngreso } from "@/lib/conciliacion/ingreso";
 import { etiquetaFuente } from "@/lib/conciliacion/cargar";
-import { PREFIJO_PAGO_COMPRA, TIPOS_DESGLOSE, UNIDAD_DESGLOSE, desglosePago, type ClaveTipoDesglose, type OrdenDelPago, type OrigenPago } from "@/lib/conciliacion/pago-compra";
+import { PREFIJO_PAGO_COMPRA, TIPOS_DESGLOSE, UNIDAD_DESGLOSE, desglosePago, revisarCargos, type CargosDelBanco, type ClaveTipoDesglose, type OrdenDelPago, type OrigenPago } from "@/lib/conciliacion/pago-compra";
 import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { BUCKET_COMPROBANTES, tipoComprobante } from "@/lib/finanzas/comprobantes-servidor";
 import { hoyPanama } from "@/lib/af4/fecha";
@@ -248,7 +248,7 @@ async function pagosConOrdenes(supabase: ReturnType<typeof createServiceClient>,
  */
 async function asentarPagosDeCompras(
   supabase: ReturnType<typeof createServiceClient>,
-  pedidos: { linea: LineaBase; pagoId: string; origen: OrigenPago }[],
+  pedidos: { linea: LineaBase; pagoId: string; origen: OrigenPago; cargos?: unknown }[],
   quien: string,
 ): Promise<{ error: string } | { creados: number }> {
   if (!pedidos.length) return { creados: 0 };
@@ -267,10 +267,13 @@ async function asentarPagosDeCompras(
   const hoy = hoyPanama();
   const filas: Record<string, unknown>[] = [];
   const primeraClave = new Map<string, string>();
-  for (const { linea: l, pagoId } of pedidos) {
+  for (const { linea: l, pagoId, cargos: pedidos_cargos } of pedidos) {
     const pago = pagos.get(pagoId);
     if (!pago?.ordenes.length) return { error: "El pago de compras ya no tiene órdenes (¿se deshizo en Pagos asignados?). Vuelve a buscar coincidencias." };
-    const desglose = desglosePago(pagoId, Number(l.monto), pago.ordenes, pago.origen, pago.referencia);
+    const revisados = revisarCargos(Number(l.monto), pago.ordenes, pedidos_cargos);
+    if ("error" in revisados) return revisados;
+    const cargos: CargosDelBanco | null = revisados.cargos;
+    const desglose = desglosePago(pagoId, Number(l.monto), pago.ordenes, pago.origen, pago.referencia, cargos);
     if (!desglose.length) return { error: "El pago no tiene órdenes con monto. Revísalo en su pantalla y vuelve a buscar coincidencias." };
     const sinUnidad = desglose.find((d) => !idUnidad.has(d.unidad));
     if (sinUnidad) return { error: `Falta la unidad «${sinUnidad.unidad}» en el libro: sin ella no se puede clasificar el desglose.` };
@@ -291,6 +294,7 @@ async function asentarPagosDeCompras(
         regla_id: null,
         descripcion: d.descripcion,
         monto: d.monto,
+        itbms: d.itbms ?? null,
         en_eerr: d.enEerr,
         en_flujo: d.enFlujo,
         cuenta_id: l.cuenta_id,
@@ -405,7 +409,7 @@ export async function buscarCoincidencias(cuentaId: string, mes: string): Promis
  * Confirma una propuesta de una línea (o, sin `grupo`, la de más puntaje de cada línea). Las demás propuestas de esas
  * líneas se descartan. Una parte que otra línea ya tiene confirmada no se puede confirmar dos veces (lo impide la base).
  */
-export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: string }[]): Promise<Resultado<{ confirmadas: number; sinPropuesta: number }>> {
+export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: string; cargos?: { comision: number; itbms: number } }[]): Promise<Resultado<{ confirmadas: number; sinPropuesta: number }>> {
   try {
     const usuario = await requireModuloEscritura(MODULO);
     if (!Array.isArray(seleccion) || !seleccion.length || seleccion.length > MAX_LOTE) return { error: "Selección inválida." };
@@ -448,7 +452,7 @@ export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: 
       const lineasPago = new Map((await leerLineas([...new Set(dePago.map((p) => p.linea_id))])).map((l) => [l.id, l]));
       const r = await asentarPagosDeCompras(
         supabase,
-        dePago.filter((p) => lineasPago.has(p.linea_id)).map((p) => ({ linea: lineasPago.get(p.linea_id)!, pagoId: p.pagoId, origen: p.origen })),
+        dePago.filter((p) => lineasPago.has(p.linea_id)).map((p) => ({ linea: lineasPago.get(p.linea_id)!, pagoId: p.pagoId, origen: p.origen, cargos: pedidos.find((s) => s.lineaId === p.linea_id)?.cargos })),
         usuario.id,
       );
       if ("error" in r) return r;
@@ -850,7 +854,7 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
         texto: [
           p.origen === "financiamiento" ? `Pago al financista${p.referencia ? ` ${p.referencia}` : ""}` : `Pago de compras${p.referencia ? ` (${p.referencia})` : ""}`,
           codigos.slice(0, 12).join(", ") + (codigos.length > 12 ? ` y ${codigos.length - 12} más` : ""),
-          "al confirmar crea en el libro el total del banco, una línea por orden ya clasificada y la diferencia de cambio",
+          "al confirmar crea en el libro el total del banco, una línea por orden ya clasificada, la comisión de la transferencia si la indicas y la diferencia de cambio",
         ].join(" · "),
       });
     }
