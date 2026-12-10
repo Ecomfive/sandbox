@@ -8,6 +8,7 @@ import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { GRUPO_ABIERTOS, nombreSolicitud, textoSolicitud, TIENDAS } from "@/lib/postventa/reglas";
 import { registrarCaso, selloCaso, type Autor } from "@/lib/postventa/servidor";
+import { comentarEnMonday, crearCasoEnMonday, despues } from "@/lib/monday/postventa-escribir";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cobroCambio, esDelCliente, esMotivo, esTipoCambio, lineaCronologiaCambio, numeroCambio, siguienteCambio, textoMotivo, TEXTO_RETIRO, type RetiroEstado } from "@/lib/tienda/cambios-producto";
 import { bodegaDeTienda, datosGenerarCambio, type DatosGenerarCambio } from "@/lib/tienda/cambios-producto-datos";
@@ -227,6 +228,7 @@ export async function crearCambio(d: NuevoCambio): Promise<Resultado & { cambioI
   else {
     await registrarCaso(supabase, itemId, autor, `Creada desde la ficha del pedido ${orden.numero} (Generar cambio ${numero})`);
     await supabase.from("ven_cambios").update({ postventa_item_id: itemId }).eq("id", cambioId);
+    despues(() => crearCasoEnMonday(supabase, itemId));
   }
 
   const linea0 = lineaCronologiaCambio({ numero, tipo: d.tipo, original: `${cantidad} × ${linea.producto}`, nuevo: `${cantidad} × ${opcion.nombre}`, motivo, abierto: !!d.abierto, retira: !!d.retira, cobro: cobro.total });
@@ -373,6 +375,9 @@ export async function cancelarCambio(cambioId: string, motivoCrudo: unknown): Pr
   if (cambio.postventa_item_id) {
     await supabase.from("mon_postventa").update({ archivado_en: new Date().toISOString(), archivado_por: usuario.id, ...selloCaso(autor) }).eq("item_id", cambio.postventa_item_id).is("archivado_en", null);
     await registrarCaso(supabase, cambio.postventa_item_id, autor, `Archivada: se canceló el cambio ${cambio.numero} (${motivo})`);
+    const item = cambio.postventa_item_id;
+    // En Monday no se borra: queda dicho que se canceló (una que todavía no salió, ya no sale por estar archivada).
+    despues(() => comentarEnMonday(supabase, item, `${autor.nombre} canceló el cambio ${cambio.numero} en el sistema: ${motivo}`));
   }
   const linea = `Cambio ${cambio.numero} cancelado: ${motivo}`;
   await nota(supabase, cambio.orden_id, linea, autor.nombre);

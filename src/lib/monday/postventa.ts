@@ -365,6 +365,9 @@ async function guardarCasos(supabase: SupabaseClient, tableroId: string, items: 
     const { data, error } = await supabase.from("mon_postventa").select("item_id").in("item_id", items.slice(i, i + 200).map((x) => x.id)).not("editado_en", "is", null);
     if (error) break;
     for (const d of data ?? []) propias.add(d.item_id as string);
+    // Las solicitudes del sistema que ya están en Monday (migración 1013) no se traen como otra; sin ella, no hay ninguna.
+    const { data: enviadas } = await supabase.from("mon_postventa").select("monday_id").in("monday_id", items.slice(i, i + 200).map((x) => x.id));
+    for (const d of enviadas ?? []) propias.add(d.monday_id as string);
   }
   const deMonday = items.filter((x) => !propias.has(x.id));
   const casos = deMonday.map(casoDeItem);
