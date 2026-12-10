@@ -9,7 +9,7 @@ import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
 import { clavePago, cortoQuienPaga, FINANZAS_QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
 import { AdjuntoIcon, CerrarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
-import { adjuntarComprobantePago, deshacerPagoFinanzas, editarPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante } from "./actions";
+import { adjuntarComprobantePago, adjuntarFacturaCompra, deshacerPagoFinanzas, editarPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante, prepararSubidaFactura } from "./actions";
 import type { FilaPago, FilaPagado, PagoComprobante, PanelPagos } from "./datos";
 
 type Vista = "primeros" | "recibida" | "pagados";
@@ -40,7 +40,7 @@ async function subirComprobante(f: File): Promise<{ ruta: string; nombre: string
 }
 
 /** El botón que abre el selector de archivos para el comprobante (imagen o PDF). */
-function ElegirComprobante({ alElegir, texto, deshabilitado }: { alElegir: (f: File) => void; texto: string; deshabilitado?: boolean }) {
+function ElegirComprobante({ alElegir, texto, deshabilitado, etiqueta = "Elegir el comprobante de pago" }: { alElegir: (f: File) => void; texto: string; deshabilitado?: boolean; etiqueta?: string }) {
   const entrada = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -48,7 +48,7 @@ function ElegirComprobante({ alElegir, texto, deshabilitado }: { alElegir: (f: F
         ref={entrada}
         type="file"
         accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
-        aria-label="Elegir el comprobante de pago"
+        aria-label={etiqueta}
         className="sr-only"
         tabIndex={-1}
         onChange={(e) => {
@@ -112,7 +112,14 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
             : "Lo marcado pagado en los últimos 60 días, agrupado por pago: las órdenes que se pagaron juntas y su comprobante."}
       </p>
       {vista === "pagados" ? (
-        <ListaPagados filas={panel.pagados} comprobantes={completo.comprobantes} verMontos={panel.verMontos} puedeMarcar={panel.puedeMarcar && !completo.sinComprobantes} hoy={panel.hoy} />
+        <ListaPagados
+          filas={panel.pagados}
+          comprobantes={completo.comprobantes}
+          verMontos={panel.verMontos}
+          puedeMarcar={panel.puedeMarcar && !completo.sinComprobantes}
+          puedeFacturar={panel.puedeMarcar && !completo.sinFacturas}
+          hoy={panel.hoy}
+        />
       ) : (
         <ListaPorPagar
           key={`${vista}-${quien}`}
@@ -344,12 +351,15 @@ function ListaPagados({
   comprobantes,
   verMontos,
   puedeMarcar,
+  puedeFacturar,
   hoy,
 }: {
   filas: FilaPagado[];
   comprobantes: Record<string, PagoComprobante>;
   verMontos: boolean;
   puedeMarcar: boolean;
+  /** Puede subir la factura de cada compra (migración 1015). */
+  puedeFacturar: boolean;
   hoy: string;
 }) {
   const router = useRouter();
@@ -412,6 +422,33 @@ function ListaPagados({
       if (r.error) mostrarToast(r.error, "destructive");
       else {
         mostrarToast("Comprobante guardado.");
+        router.refresh();
+      }
+    });
+  }
+
+  function adjuntarFactura(compraId: string, f: File) {
+    const motivo = motivoComprobante(f);
+    if (motivo) {
+      mostrarToast(motivo.replace("El comprobante", "La factura"), "destructive");
+      return;
+    }
+    start(async () => {
+      const nombre = f.name || (f.type === "application/pdf" ? "factura.pdf" : "factura.png");
+      const permiso = await prepararSubidaFactura(compraId, nombre);
+      if ("error" in permiso) {
+        mostrarToast(permiso.error, "destructive");
+        return;
+      }
+      const { error } = await supabase.storage.from("wms-compras").uploadToSignedUrl(permiso.ruta, permiso.token, f, { contentType: f.type || "application/octet-stream" });
+      if (error) {
+        mostrarToast("No se pudo subir la factura.", "destructive");
+        return;
+      }
+      const r = await adjuntarFacturaCompra(compraId, permiso.ruta, nombre);
+      if (r.error) mostrarToast(r.error, "destructive");
+      else {
+        mostrarToast(r.enlazadas ? "Factura guardada y enlazada a su línea del libro." : "Factura guardada. Se enlaza al libro cuando el pago se concilie con el banco.");
         router.refresh();
       }
     });
@@ -487,9 +524,22 @@ function ListaPagados({
             )}
             <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
               {g.filas.map((f) => (
-                <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_7rem_auto]">
+                <li key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto_7rem_auto]">
                   <Producto f={f} />
                   <span className="hidden text-xs text-muted-foreground sm:block">{f.pago === 1 ? "Primer pago" : "Mercancía recibida"}</span>
+                  <span className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1">
+                    {f.facturaUrl && (
+                      <a href={f.facturaUrl} target="_blank" rel="noopener noreferrer" className={claseSecundario} title={f.facturaNombre ?? undefined}>
+                        <AdjuntoIcon className="h-3.5 w-3.5" />
+                        Ver factura
+                      </a>
+                    )}
+                    {puedeFacturar ? (
+                      <ElegirComprobante alElegir={(a) => adjuntarFactura(f.compraId, a)} texto={f.facturaNombre ? "Cambiar factura" : "Subir factura"} deshabilitado={pendiente} etiqueta={`Elegir la factura de ${f.orden}`} />
+                    ) : (
+                      !f.facturaNombre && <span className="text-xs text-muted-foreground">Sin factura</span>
+                    )}
+                  </span>
                   <span className="text-right text-sm font-semibold tabular-nums">{verMontos ? dinero(f.monto) : "—"}</span>
                   {f.puedeDeshacer ? (
                     <button type="button" disabled={pendiente} onClick={() => deshacer(f.id)} className={`min-h-9 rounded-md px-2 text-xs font-medium text-primario underline-offset-2 hover:underline disabled:opacity-50 ${anilloFoco}`}>
