@@ -134,6 +134,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   descartar_propuesta_banco: "Descartó una propuesta de conciliación",
   ignorar_linea_banco: "Ignoró una línea del banco",
   reabrir_linea_banco: "Volvió a pendiente una línea del banco",
+  desglosar_pago_compras: "Creó en el libro el desglose de un pago de compras",
   crear_movimiento_desde_banco: "Creó en el libro una línea del banco",
   cambiar_ajuste_finanzas: "Cambió un ajuste de Finanzas",
   guardar_nota_estados: "Escribió las notas a los estados financieros",

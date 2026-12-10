@@ -151,7 +151,21 @@ export interface RetiroEmp {
   plataforma: string | null;
 }
 
-export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro";
+/**
+ * Un pago de Compras › Pagos asignados (una transferencia que cubre varias órdenes), todavía sin vincular con el banco
+ * (10 dic 2026, idea de María José).
+ */
+export interface PagoCompraEmp {
+  id: string;
+  /** El día en que se marcó pagado. */
+  dia: string;
+  /** La suma de lo pagado de sus órdenes. */
+  total: number;
+  ordenes: number;
+  referencia: string | null;
+}
+
+export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra";
 export type Metodo = "exacto" | "suma" | "corte" | "referencia" | "comision";
 
 export interface Parte {
@@ -721,6 +735,47 @@ function propuestasRetiro(l: LineaEmp, retiros: RetiroEmp[]): Propuesta[] {
   return salida;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Pagos de compras: una transferencia del banco que cubre varias órdenes (Compras › Pagos asignados)
+// ---------------------------------------------------------------------------------------------
+
+/** Días entre el día en que se marcó pagado en Compras y el débito del banco. */
+export const DIAS_PAGO_COMPRA = 5;
+
+/** Diferencia (cambio o comisión) que se acepta entre el banco y la suma de las órdenes: 3 % o 50, lo que sea mayor. */
+export const diferenciaMaxPagoCompra = (total: number) => Math.max(50, Math.abs(total) * 0.03);
+
+/**
+ * Un débito del banco contra un pago de Compras: la suma de sus órdenes, con una diferencia pequeña de cambio o comisión.
+ * Al confirmarla se crea en el libro una línea por orden y otra por la diferencia. Nunca se confirma sola.
+ */
+function propuestasPagoCompra(l: LineaEmp, pagos: PagoCompraEmp[]): Propuesta[] {
+  if (l.monto >= 0 || !pagos.length) return [];
+  const banco = Math.abs(l.monto);
+  const salida: Propuesta[] = [];
+  for (const p of pagos) {
+    if (p.total <= 0) continue;
+    const dias = Math.abs(diasEntre(p.dia, l.fecha));
+    if (dias > DIAS_PAGO_COMPRA) continue;
+    const diferencia = Math.round((banco - p.total) * 100) / 100;
+    if (Math.abs(diferencia) > diferenciaMaxPagoCompra(p.total)) continue;
+    const exacto = Math.abs(diferencia) < 0.005;
+    const castigo = exacto ? 0 : 6 + Math.round((Math.abs(diferencia) / diferenciaMaxPagoCompra(p.total)) * 20);
+    salida.push({
+      lineaId: l.id,
+      grupo: "",
+      metodo: exacto ? "exacto" : "suma",
+      puntaje: Math.max(50, 94 - castigo - dias * 2),
+      auto: false,
+      partes: [{ clase: "pago_compra", id: p.id, monto: l.monto }],
+      detalle: `Pago de compras del ${fechaCorta(p.dia)} · ${p.ordenes} ${p.ordenes === 1 ? "orden" : "órdenes"} · ${p.total.toFixed(2)}${
+        exacto ? "" : ` · diferencia de ${Math.abs(diferencia).toFixed(2)} ${diferencia > 0 ? "de más" : "de menos"} en el banco`
+      }`,
+    });
+  }
+  return salida;
+}
+
 function propuestasLibro(l: LineaEmp, movs: MovEmp[], o: Opciones): Propuesta[] {
   const mismoSigno = movs.filter((m) => m.fecha && Math.sign(m.efecto) === Math.sign(l.monto) && Math.abs(diasEntre(m.fecha, l.fecha)) <= o.diasLibro);
   const bonoFecha = (m: MovEmp) => [20, 15, 10, 5][Math.abs(diasEntre(m.fecha!, l.fecha))] ?? 0;
@@ -801,7 +856,7 @@ function marcasDe(p: Parte): { ocupa: string[]; choca: string[] } {
  */
 export function emparejar(
   lineas: LineaEmp[],
-  datos: { movimientos: MovEmp[]; cobros: CobroEmp[]; ordenes: OrdenEmp[]; semanas?: SemanaDel[]; retiros?: RetiroEmp[] },
+  datos: { movimientos: MovEmp[]; cobros: CobroEmp[]; ordenes: OrdenEmp[]; semanas?: SemanaDel[]; retiros?: RetiroEmp[]; pagosCompra?: PagoCompraEmp[] },
   opciones: Partial<Opciones> = {},
   /** Grupos que una persona ya descartó: no se vuelven a proponer. */
   descartados: Set<string> = new Set(),
@@ -821,6 +876,7 @@ export function emparejar(
       ...propuestasOrdenes(l, indice, o),
       ...propuestasDelivery(l, semanas, o),
       ...propuestasRetiro(l, datos.retiros ?? []),
+      ...propuestasPagoCompra(l, datos.pagosCompra ?? []),
       ...propuestasLibro(l, datos.movimientos, o),
     ];
     for (const p of propias) {
