@@ -52,7 +52,7 @@ export interface FilaPagado extends FilaPago {
   puedeDeshacer: boolean;
   /** El pago (la transferencia) en que se pagó, con las demás órdenes de ese mismo comprobante (9 dic 2026). null = marcado antes de la migración 1009. */
   comprobanteId: string | null;
-  /** La factura de la compra (migración 1015): su nombre y un enlace firmado de una hora, solo para quien ve los montos. */
+  /** La factura de la compra (migración 1016): su nombre y un enlace firmado de una hora, solo para quien ve los montos. */
   facturaNombre: string | null;
   facturaUrl: string | null;
 }
@@ -76,7 +76,7 @@ export interface PanelPagos {
   comprobantes: Record<string, PagoComprobante>;
   /** Falta correr la migración 1009 (comprobantes): se puede marcar pagado, pero sin comprobante. */
   sinComprobantes: boolean;
-  /** Falta correr la migración 1015: no se pueden subir facturas. */
+  /** Falta correr la migración 1016: no se pueden subir facturas. */
   sinFacturas: boolean;
   verMontos: boolean;
   puedeMarcar: boolean;
@@ -195,7 +195,7 @@ export async function cargarPanelPagos(supabase: SupabaseClient, usuario: Usuari
       facturaUrl: null as string | null,
     }));
 
-  // La factura de cada compra pagada (migración 1015). Sin la migración, la página sigue igual, sin facturas.
+  // La factura de cada compra pagada (migración 1016). Sin la migración, la página sigue igual, sin facturas.
   const idsCompras = [...new Set(pagados.map((f) => f.compraId))];
   let sinFacturas = false;
   if (idsCompras.length) {

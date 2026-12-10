@@ -289,7 +289,7 @@ export async function editarPagoFinanzas(comprobanteId: string, dia: unknown, re
 }
 
 /**
- * Factura de una compra (10 dic 2026, migración 1015): permiso firmado para subirla directo al bucket privado, a la carpeta
+ * Factura de una compra (10 dic 2026, migración 1016): permiso firmado para subirla directo al bucket privado, a la carpeta
  * de esa compra. El contenido se revisa al guardarla (`adjuntarFacturaCompra`).
  */
 export async function prepararSubidaFactura(compraId: string, nombreArchivo: string): Promise<{ ruta: string; token: string } | { error: string }> {
@@ -333,7 +333,7 @@ export async function adjuntarFacturaCompra(compraId: string, ruta: unknown, nom
     if (sinAcceso) return fallar(sinAcceso);
   }
   const { data: compra, error: errCompra } = await supabase.from("wms_compras").select("id, numero, anulada_en, factura_ruta").eq("id", compraId).maybeSingle();
-  if (errCompra) return fallar(/factura_ruta|column|schema cache/i.test(errCompra.message) ? "Falta correr la migración 1015 en Supabase." : "No se pudo leer la compra.");
+  if (errCompra) return fallar(/factura_ruta|column|schema cache/i.test(errCompra.message) ? "Falta correr la migración 1016 en Supabase." : "No se pudo leer la compra.");
   if (!compra || compra.anulada_en) return fallar("Esa compra ya no existe o está anulada.");
   const { data, error } = await storage.download(ruta);
   if (error || !data) return fallar("No se encontró la factura. Vuelve a adjuntarla.");

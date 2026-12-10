@@ -1,4 +1,4 @@
-// La factura de una compra, enlazada a su línea del libro (10 dic 2026, migración 1015). La línea es la que crea la
+// La factura de una compra, enlazada a su línea del libro (10 dic 2026, migración 1016). La línea es la que crea la
 // conciliación bancaria al desglosar un pago de Compras › Pagos asignados: clave `conc-pago:<pago>:<marca>`.
 // Aquí va lo puro (con prueba) y la copia del archivo, que usan la conciliación y «Pagos asignados».
 
