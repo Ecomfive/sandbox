@@ -42,7 +42,8 @@ import { sincronizarShopify } from "../finanzas/sincronizar-shopify";
 import { sincronizarQuickbooks } from "../quickbooks/cliente";
 import { enlazarSinPedido, sincronizarMonday } from "../monday/sincronizar";
 import { sincronizarTablerosExtra } from "../monday/tableros-extra";
-import { sincronizarPostventa } from "../monday/postventa";
+import { traerCambiosDeMonday } from "../monday/postventa-traer";
+import { enviarPendientesAMonday } from "../monday/postventa-escribir";
 import { copiarComprobantesRecientes } from "../monday/comprobantes";
 import { actualizarEntregas, completarDatosEntrega } from "../tienda/actualizar-entregas";
 import { CORRIENDO_MS, PRESUPUESTO_MS, hoyPanama, mesesAbiertos, pendienteDeHoy, resumenCorto, type ClaveTarea } from "./definiciones";
@@ -548,7 +549,9 @@ async function tareaMonday(c: Contexto): Promise<Resultado> {
   // dan por entregados o devueltos pasan a esa fase (12 nov 2026, pedido de Hernán). Si algo de esto falla, la lectura del consolidado ya quedó.
   const extra = await sincronizarTablerosExtra(c.supabase, c.limite).catch((e) => `Tableros de repartidores: ${e instanceof Error ? e.message : "falló"}.`);
   // Los cambios, reembolsos, retiros y complementos (tablero «CAMBIOS Y REEMBOLSOS», migración 0290; 14 nov 2026).
-  const postventa = await sincronizarPostventa(c.supabase, c.limite).catch((e) => `Cambios y reembolsos: ${e instanceof Error ? e.message : "falló"}.`);
+  const postventa = await traerCambiosDeMonday(c.supabase, c.limite).catch((e) => `Cambios y reembolsos: ${e instanceof Error ? e.message : "falló"}.`);
+  // Y lo creado en el sistema que todavía no está en ese tablero (10 dic 2026): después de leerlo, para no repetir lo que alguien ya escribió a mano.
+  const enviadas = await enviarPendientesAMonday(c.supabase, Math.min(Math.max(c.limite, Date.now() + 6_000), Date.now() + 20_000)).catch((e) => `Envío a Monday: ${e instanceof Error ? e.message : "falló"}.`);
   // Las filas de Monday que se guardaron antes de que su pedido entrara al sistema (14 nov 2026): se vuelven a enlazar antes de asignar entregas.
   const reenlazadas = await enlazarSinPedido(c.supabase).catch(() => 0);
   const entregas = await actualizarEntregas(c.supabase, "Monday (tarea diaria)", Math.max(c.limite, Date.now() + 8_000)).then((x) => x.resumen).catch((e) => `Entregas: ${e instanceof Error ? e.message : "falló"}.`);
@@ -559,7 +562,7 @@ async function tareaMonday(c: Contexto): Promise<Resultado> {
   const datos = completados ? `${completados} pedidos completaron su forma de pago o su fecha de despacho.` : "";
   // Los comprobantes de los repartos de los últimos 30 días se copian al sistema, para verlos sin Monday (16 nov 2026). Solo con el tiempo que quede.
   const comprobantes = await copiarComprobantesRecientes(c.supabase, c.limite).catch(() => "");
-  return { resumen: [r.resumen, extra, postventa, enlazadas, entregas, datos, comprobantes].filter(Boolean).join(" "), pendiente: null };
+  return { resumen: [r.resumen, extra, postventa, enviadas, enlazadas, entregas, datos, comprobantes].filter(Boolean).join(" "), pendiente: null };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 // Recibe el cliente de Supabase: no decide permisos (eso lo hace quien lo llama).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { claseDeCuenta, claveCatalogo, UNIDAD_SIN_ASIGNAR, type BaseExcel, type MovimientoExcel } from "./libro-excel";
+import { claseDeCuenta, claveCatalogo, conTiposRenombrados, UNIDAD_SIN_ASIGNAR, type BaseExcel, type MovimientoExcel } from "./libro-excel";
 import { reglaPara, type Regla } from "./clasificacion";
 import { mesesDeMovimiento, separarPorCierre } from "./cierre";
 import { planMesCompleto, type MovimientoDelMes, type PlanMesCompleto } from "./mes-completo";
@@ -91,7 +91,8 @@ async function editadosAMano(supabase: SupabaseClient, claves: string[]): Promis
 async function leerCatalogo(supabase: SupabaseClient, tabla: "fin_unidades" | "fin_tipos" | "fin_cuentas"): Promise<Catalogo> {
   const { data, error } = await supabase.from(tabla).select("id, nombre");
   if (error) throw new Error(`${tabla}: ${error.message}`);
-  return new Map((data ?? []).map((r) => [claveCatalogo(r.nombre as string), r.id as string]));
+  const mapa = new Map((data ?? []).map((r) => [claveCatalogo(r.nombre as string), r.id as string]));
+  return tabla === "fin_tipos" ? conTiposRenombrados(mapa) : mapa;
 }
 
 async function asegurar(

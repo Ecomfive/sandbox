@@ -245,7 +245,9 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1009", que: "Compras: el pago de Finanzas guarda su comprobante y las órdenes que cubre", prueba: { tipo: "columna", nombre: "compras_pagos_finanzas", columna: "comprobante_id" } },
   { migracion: "1010", que: "Compras: «Quién paga» suma Finanzas VE, NI y HN y vuelven las demás formas de pago", prueba: { tipo: "check", nombre: "wms_compras_pago1_quien_check", valor: "prestamo_pais" } },
   { migracion: "1011", que: "Conciliación bancaria: un depósito de Dropi se vincula con su retiro cerrado", prueba: { tipo: "columna", nombre: "conc_pares", columna: "retiro_id" } },
-  { migracion: "1012", que: "Conciliación bancaria: un pago de Compras › Pagos asignados se concilia y se desglosa en el libro", prueba: { tipo: "columna", nombre: "conc_pares", columna: "pago_compra_id" } },
+  { migracion: "1012", que: "Conciliación bancaria: un pago de Compras › Pagos asignados se concilia y se desglosa en el libro", prueba: { tipo: "columna", nombre: "conc_pares", columna: "pago_financiamiento_id" } },
+  { migracion: "1013", que: "Cambios y reembolsos: lo creado en el sistema se manda al tablero de Monday", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "monday_id" } },
+  { migracion: "1014", que: "Cambios y reembolsos: lo cambiado en Monday vuelve al sistema, y los asesores pueden crearlos", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "monday_valores" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

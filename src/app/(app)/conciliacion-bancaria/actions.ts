@@ -12,7 +12,8 @@ import { estadoDeLinea, redondeoPendiente, type EstadoLinea } from "@/lib/concil
 import { ORIGEN_CONCILIACION, enTrozos, leerToleranciaCent, planIngresos, recalcularCuentaMes, SIN_MIGRACION_V2 } from "@/lib/conciliacion/guardar";
 import { PREFIJO_INGRESO, movimientosIngreso } from "@/lib/conciliacion/ingreso";
 import { etiquetaFuente } from "@/lib/conciliacion/cargar";
-import { PREFIJO_PAGO_COMPRA, TIPO_DIFERENCIA_COMPRA, desglosePago, type OrdenDelPago } from "@/lib/conciliacion/pago-compra";
+import { PREFIJO_PAGO_COMPRA, TIPOS_DESGLOSE, UNIDAD_DESGLOSE, desglosePago, type ClaveTipoDesglose, type OrdenDelPago, type OrigenPago } from "@/lib/conciliacion/pago-compra";
+import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { BUCKET_COMPROBANTES, tipoComprobante } from "@/lib/finanzas/comprobantes-servidor";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { dinero } from "@/lib/af4/formato";
@@ -157,21 +158,32 @@ async function asentarRedondeos(ids: string[], quien: string): Promise<number> {
   return hechos;
 }
 
+/** Un pago (de Compras o de Financiamientos) con las órdenes que cubre. */
+interface PagoConOrdenes {
+  dia: string;
+  referencia: string | null;
+  ruta: string | null;
+  /** Dónde está su comprobante. */
+  bucket: string;
+  origen: OrigenPago;
+  ordenes: OrdenDelPago[];
+}
+
 const ocDe = (numero: unknown) => (numero === null || numero === undefined ? "OC" : `OC-${String(numero).padStart(4, "0")}`);
 
 /** Las órdenes que cubre cada pago de Compras › Pagos asignados, con el código, el proveedor y el producto de su compra. */
 async function ordenesDePagos(
   supabase: ReturnType<typeof createServiceClient>,
   pagoIds: string[],
-): Promise<Map<string, { dia: string; referencia: string | null; ruta: string | null; ordenes: OrdenDelPago[] }>> {
-  const salida = new Map<string, { dia: string; referencia: string | null; ruta: string | null; ordenes: OrdenDelPago[] }>();
+): Promise<Map<string, PagoConOrdenes>> {
+  const salida = new Map<string, PagoConOrdenes>();
   if (!pagoIds.length) return salida;
   const [pagos, marcas] = await Promise.all([
     supabase.from("compras_pagos_comprobantes").select("id, dia, referencia, ruta").in("id", pagoIds),
     supabase.from("compras_pagos_finanzas").select("id, comprobante_id, pago, monto, wms_compras(numero, codigo, nombre, proveedor)").in("comprobante_id", pagoIds).order("creado_en"),
   ]);
   if (pagos.error || marcas.error) throw new Error("No se pudieron leer los pagos de Compras (¿falta la migración 1009?).");
-  for (const p of pagos.data ?? []) salida.set(p.id as string, { dia: String(p.dia).slice(0, 10), referencia: (p.referencia as string | null) ?? null, ruta: (p.ruta as string | null) ?? null, ordenes: [] });
+  for (const p of pagos.data ?? []) salida.set(p.id as string, { dia: String(p.dia).slice(0, 10), referencia: (p.referencia as string | null) ?? null, ruta: (p.ruta as string | null) ?? null, bucket: "wms-compras", origen: "compra", ordenes: [] });
   for (const m of (marcas.data ?? []) as Record<string, unknown>[]) {
     const c = (Array.isArray(m.wms_compras) ? m.wms_compras[0] : m.wms_compras) as { numero: number | null; codigo: string | null; nombre: string | null; proveedor: string | null } | null;
     salida.get(m.comprobante_id as string)?.ordenes.push({
@@ -187,6 +199,47 @@ async function ordenesDePagos(
   return salida;
 }
 
+/** Las órdenes que cubre cada pago por lote de Financiamientos (PAG-0002): sus abonos al financista, sin las cuentas entre países. */
+async function ordenesDePagosFinanciamiento(supabase: ReturnType<typeof createServiceClient>, pagoIds: string[]): Promise<Map<string, PagoConOrdenes>> {
+  const salida = new Map<string, PagoConOrdenes>();
+  if (!pagoIds.length) return salida;
+  const [pagos, abonos] = await Promise.all([
+    supabase.from("fin_financiamiento_pagos").select("id, numero, fecha, comprobante_ruta").in("id", pagoIds),
+    supabase.from("fin_grupo_movimientos").select("id, pago_id, monto, concepto, ordenes").in("pago_id", pagoIds).eq("tipo", "abono").is("vinculo_de", null).order("creado_en"),
+  ]);
+  if (pagos.error || abonos.error) throw new Error("No se pudieron leer los pagos de Financiamientos (¿falta la migración 1002?).");
+  for (const p of pagos.data ?? [])
+    salida.set(p.id as string, {
+      dia: String(p.fecha).slice(0, 10),
+      referencia: codigoPago(Number(p.numero)),
+      ruta: (p.comprobante_ruta as string | null) ?? null,
+      bucket: BUCKET_COMPROBANTES,
+      origen: "financiamiento",
+      ordenes: [],
+    });
+  for (const a of (abonos.data ?? []) as Record<string, unknown>[]) {
+    const pago = salida.get(a.pago_id as string);
+    if (!pago) continue;
+    const ordenes = ((a.ordenes as string[] | null) ?? []).filter(Boolean);
+    pago.ordenes.push({
+      id: a.id as string,
+      pago: 2,
+      monto: Number(a.monto),
+      codigo: ordenes.length ? ordenes.join(", ") : null,
+      orden: pago.referencia ?? "PAG",
+      proveedor: null,
+      producto: ordenes.length ? null : ((a.concepto as string | null) ?? null),
+    });
+  }
+  return salida;
+}
+
+/** Los pagos de las dos fuentes por su id (los ids no se repiten entre tablas). */
+async function pagosConOrdenes(supabase: ReturnType<typeof createServiceClient>, deCompras: string[], deFinanciamientos: string[]): Promise<Map<string, PagoConOrdenes>> {
+  const [a, b] = await Promise.all([ordenesDePagos(supabase, deCompras), ordenesDePagosFinanciamiento(supabase, deFinanciamientos)]);
+  return new Map([...a, ...b]);
+}
+
 /**
  * Pagos de compras (10 dic 2026, idea de María José): un débito conciliado con un pago de Compras › Pagos asignados se
  * desglosa en el libro en una línea por orden (código ECOM, orden, proveedor) y otra por la diferencia de cambio o comisión,
@@ -195,41 +248,51 @@ async function ordenesDePagos(
  */
 async function asentarPagosDeCompras(
   supabase: ReturnType<typeof createServiceClient>,
-  pedidos: { linea: LineaBase; pagoId: string }[],
+  pedidos: { linea: LineaBase; pagoId: string; origen: OrigenPago }[],
   quien: string,
 ): Promise<{ error: string } | { creados: number }> {
   if (!pedidos.length) return { creados: 0 };
-  const [sinAsignar, reglas, tipos, pagos] = await Promise.all([
-    supabase.from("fin_unidades").select("id").eq("nombre", UNIDAD_SIN_ASIGNAR).maybeSingle(),
-    leerReglas(supabase),
-    supabase.from("fin_tipos").select("id, nombre").in("nombre", Object.values(TIPO_DIFERENCIA_COMPRA)),
-    ordenesDePagos(supabase, [...new Set(pedidos.map((p) => p.pagoId))]),
+  const idsDe = (o: OrigenPago) => [...new Set(pedidos.filter((p) => p.origen === o).map((p) => p.pagoId))];
+  const [unidades, tipos, pagos] = await Promise.all([
+    supabase.from("fin_unidades").select("id, nombre").in("nombre", Object.values(UNIDAD_DESGLOSE)).order("orden"),
+    supabase.from("fin_tipos").select("id, nombre").in("nombre", Object.values(TIPOS_DESGLOSE).flat()),
+    pagosConOrdenes(supabase, idsDe("compra"), idsDe("financiamiento")),
   ]);
-  if (!sinAsignar.data) return { error: `Falta la unidad «${UNIDAD_SIN_ASIGNAR}» del libro (migración 0901).` };
-  const idTipo = new Map((tipos.data ?? []).map((t) => [t.nombre as string, t.id as string]));
+  // Cada línea sale ya clasificada (definido por María José): la unidad y el tipo son fijos, no los decide una regla.
+  const idUnidad = new Map<string, string>();
+  for (const u of unidades.data ?? []) if (!idUnidad.has(u.nombre as string)) idUnidad.set(u.nombre as string, u.id as string);
+  const porNombre = new Map((tipos.data ?? []).map((t) => [t.nombre as string, t.id as string]));
+  // De cada tipo vale el nombre nuevo o el de antes de renombrarlo.
+  const idTipo = (clave: ClaveTipoDesglose) => TIPOS_DESGLOSE[clave].map((n) => porNombre.get(n)).find(Boolean) ?? null;
   const hoy = hoyPanama();
   const filas: Record<string, unknown>[] = [];
   const primeraClave = new Map<string, string>();
   for (const { linea: l, pagoId } of pedidos) {
     const pago = pagos.get(pagoId);
     if (!pago?.ordenes.length) return { error: "El pago de compras ya no tiene órdenes (¿se deshizo en Pagos asignados?). Vuelve a buscar coincidencias." };
-    const desglose = desglosePago(pagoId, Number(l.monto), pago.ordenes);
-    if (desglose.some((d) => d.tipo && !idTipo.has(TIPO_DIFERENCIA_COMPRA[d.tipo]))) return { error: "Falta correr la migración 1012 (tipos de diferencia en pagos de compras) en Supabase." };
+    const desglose = desglosePago(pagoId, Number(l.monto), pago.ordenes, pago.origen, pago.referencia);
+    if (!desglose.length) return { error: "El pago no tiene órdenes con monto. Revísalo en su pantalla y vuelve a buscar coincidencias." };
+    const sinUnidad = desglose.find((d) => !idUnidad.has(d.unidad));
+    if (sinUnidad) return { error: `Falta la unidad «${sinUnidad.unidad}» en el libro: sin ella no se puede clasificar el desglose.` };
+    const sinTipo = desglose.find((d) => !idTipo(d.tipo));
+    if (sinTipo) return { error: `Falta el tipo «${TIPOS_DESGLOSE[sinTipo.tipo][0]}» en el libro (migración 1012).` };
     primeraClave.set(pagoId, desglose[0].clave);
-    const nota = [`Pago de compras del ${pago.dia}`, pago.referencia ? `referencia ${pago.referencia}` : null, "comprobante en Compras › Pagos asignados"].filter(Boolean).join(" · ");
+    const nota =
+      pago.origen === "financiamiento"
+        ? [`Pago al financista ${pago.referencia ?? ""} del ${pago.dia}`.replace("  ", " "), "comprobante en Tesorería › Financiamientos"].join(" · ")
+        : [`Pago de compras del ${pago.dia}`, pago.referencia ? `referencia ${pago.referencia}` : null, "comprobante en Compras › Pagos asignados"].filter(Boolean).join(" · ");
     for (const d of desglose) {
-      const regla = d.tipo ? null : reglaPara(d.descripcion, reglas);
       filas.push({
         periodo: `${String(l.fecha).slice(0, 7)}-01`,
         fecha_registro: hoy,
         fecha_pago: String(l.fecha).slice(0, 10),
-        unidad_id: regla?.unidad_id ?? (sinAsignar.data.id as string),
-        tipo_id: d.tipo ? idTipo.get(TIPO_DIFERENCIA_COMPRA[d.tipo])! : (regla?.tipo_id ?? null),
-        regla_id: regla?.id ?? null,
+        unidad_id: idUnidad.get(d.unidad)!,
+        tipo_id: idTipo(d.tipo)!,
+        regla_id: null,
         descripcion: d.descripcion,
         monto: d.monto,
-        en_eerr: true,
-        en_flujo: true,
+        en_eerr: d.enEerr,
+        en_flujo: d.enFlujo,
         cuenta_id: l.cuenta_id,
         nota_interna: nota.slice(0, 1000),
         origen: ORIGEN_CONCILIACION,
@@ -246,11 +309,12 @@ async function asentarPagosDeCompras(
   // El comprobante del pago, en el primer movimiento de cada pago. Si no se puede copiar, el desglose queda igual.
   const movDe = new Map(creados.map((c) => [c.origen_clave as string, c.id as string]));
   for (const [pagoId, clave] of primeraClave) {
-    const ruta = pagos.get(pagoId)?.ruta;
+    const pago = pagos.get(pagoId);
+    const ruta = pago?.ruta;
     const movId = movDe.get(clave);
     if (!ruta || !movId) continue;
     try {
-      const { data: archivo } = await supabase.storage.from("wms-compras").download(ruta);
+      const { data: archivo } = await supabase.storage.from(pago?.bucket ?? "wms-compras").download(ruta);
       if (!archivo) continue;
       const bytes = new Uint8Array(await archivo.arrayBuffer());
       const tipo = tipoComprobante(bytes);
@@ -267,7 +331,7 @@ async function asentarPagosDeCompras(
     }
   }
   await registrarAuditoriaLote(
-    creados.map((c) => ({ accion: "desglosar_pago_compras", entidad: "fin_movimientos", entidadId: c.id as string, detalle: "Creado al conciliar un pago de Compras › Pagos asignados" })),
+    creados.map((c) => ({ accion: "desglosar_pago_compras", entidad: "fin_movimientos", entidadId: c.id as string, detalle: "Creado al conciliar un pago de compras o al financista" })),
   );
   return { creados: creados.length };
 }
@@ -349,7 +413,7 @@ export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: 
     if (pedidos.length !== seleccion.length) return { error: "Selección inválida." };
     const ids = [...new Set(pedidos.map((s) => s.lineaId))];
     const supabase = createServiceClient();
-    const pares = await enTrozos<{ id: string; linea_id: string; grupo: string; puntaje: number; detalle: string | null; estado: string; principal: boolean; clase: string; pago_compra_id?: string | null }>(
+    const pares = await enTrozos<{ id: string; linea_id: string; grupo: string; puntaje: number; detalle: string | null; estado: string; principal: boolean; clase: string; pago_compra_id?: string | null; pago_financiamiento_id?: string | null }>(
       ids,
       (t) => supabase.from("conc_pares").select("*").in("linea_id", t).eq("estado", "sugerido"),
     );
@@ -365,17 +429,26 @@ export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: 
     // El redondeo y el desglose de un pago de compras escriben en el libro: solo si además se puede modificar el Libro.
     const escribeLibro = usuario.modulos.includes("libro-movimientos") && !usuario.modulosSoloLectura.includes("libro-movimientos");
     // Un pago de compras se desglosa en el libro ANTES de confirmarlo: si el desglose falla, no queda nada a medias.
-    const dePago = (pares ?? []).filter((p) => p.clase === "pago_compra" && p.pago_compra_id && elegido.get(p.linea_id)?.grupo === p.grupo);
+    const dePago = (pares ?? [])
+      .filter((p) => (p.clase === "pago_compra" || p.clase === "pago_financiamiento") && elegido.get(p.linea_id)?.grupo === p.grupo)
+      .map((p) => ({ linea_id: p.linea_id, origen: (p.clase === "pago_compra" ? "compra" : "financiamiento") as OrigenPago, pagoId: (p.clase === "pago_compra" ? p.pago_compra_id : p.pago_financiamiento_id) ?? null }))
+      .filter((p): p is { linea_id: string; origen: OrigenPago; pagoId: string } => !!p.pagoId);
     let desglosados = 0;
     if (dePago.length) {
-      if (!escribeLibro) return { error: "Conciliar un pago de compras crea su desglose en el libro: necesitas poder modificar el Libro de movimientos." };
-      const pagoIds = [...new Set(dePago.map((p) => p.pago_compra_id!))];
-      const { data: yaUsados } = await supabase.from("conc_pares").select("pago_compra_id").eq("clase", "pago_compra").eq("estado", "confirmado").in("pago_compra_id", pagoIds);
-      if (yaUsados?.length || pagoIds.length !== dePago.length) return { error: "Ese pago de compras ya está conciliado con otra línea del banco. Vuelve a buscar coincidencias." };
+      if (!escribeLibro) return { error: "Conciliar un pago de compras o al financista crea su desglose en el libro: necesitas poder modificar el Libro de movimientos." };
+      const pagoIds = [...new Set(dePago.map((p) => p.pagoId))];
+      const idsDe = (o: OrigenPago) => dePago.filter((p) => p.origen === o).map((p) => p.pagoId);
+      const [usadosCompra, usadosFin] = await Promise.all([
+        idsDe("compra").length ? supabase.from("conc_pares").select("id").eq("clase", "pago_compra").eq("estado", "confirmado").in("pago_compra_id", idsDe("compra")) : Promise.resolve({ data: [] as { id: string }[] }),
+        idsDe("financiamiento").length
+          ? supabase.from("conc_pares").select("id").eq("clase", "pago_financiamiento").eq("estado", "confirmado").in("pago_financiamiento_id", idsDe("financiamiento"))
+          : Promise.resolve({ data: [] as { id: string }[] }),
+      ]);
+      if (usadosCompra.data?.length || usadosFin.data?.length || pagoIds.length !== dePago.length) return { error: "Ese pago ya está conciliado con otra línea del banco. Vuelve a buscar coincidencias." };
       const lineasPago = new Map((await leerLineas([...new Set(dePago.map((p) => p.linea_id))])).map((l) => [l.id, l]));
       const r = await asentarPagosDeCompras(
         supabase,
-        dePago.filter((p) => lineasPago.has(p.linea_id)).map((p) => ({ linea: lineasPago.get(p.linea_id)!, pagoId: p.pago_compra_id! })),
+        dePago.filter((p) => lineasPago.has(p.linea_id)).map((p) => ({ linea: lineasPago.get(p.linea_id)!, pagoId: p.pagoId, origen: p.origen })),
         usuario.id,
       );
       if ("error" in r) return r;
@@ -385,7 +458,7 @@ export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: 
       const r = await cambiarEnTrozos(confirmar, (t) => supabase.from("conc_pares").update({ estado: "confirmado", confirmado_en: ahora(), confirmado_por: usuario.id }).in("id", t));
       if (r) {
         // Nada quedó confirmado: el desglose recién creado en el libro tampoco se queda.
-        if (dePago.length) await borrarDesgloseDePagos(supabase, [...new Set(dePago.map((p) => p.pago_compra_id!))]);
+        if (dePago.length) await borrarDesgloseDePagos(supabase, [...new Set(dePago.map((p) => p.pagoId))]);
         return {
           error: r.code === "23505" ? "Una de las partes ya está conciliada con otra línea. Vuelve a buscar coincidencias." : "No se pudo confirmar.",
         };
@@ -477,12 +550,12 @@ export async function reabrirLineas(ids: unknown): Promise<Resultado<{ reabierta
     if (!lineas.length) return { ok: true, reabiertas: 0 };
     const deshacer = lineas.map((l) => l.id);
     // Los pagos de compras de estas líneas: su desglose del libro sale de lo conciliado y se borra con él (sin la 1012, ninguno).
-    const pagosCompra = await enTrozos<{ pago_compra_id: string | null }>(deshacer, (t) =>
-      supabase.from("conc_pares").select("pago_compra_id").in("linea_id", t).eq("estado", "confirmado").eq("clase", "pago_compra"),
-    ).catch(() => [] as { pago_compra_id: string | null }[]);
+    const pagosCompra = await enTrozos<Record<string, string | null>>(deshacer, (t) =>
+      supabase.from("conc_pares").select("*").in("linea_id", t).eq("estado", "confirmado").in("clase", ["pago_compra", "pago_financiamiento"]),
+    ).catch(() => [] as Record<string, string | null>[]);
     const borrar = await cambiarEnTrozos(deshacer, (t) => supabase.from("conc_pares").delete().in("linea_id", t).eq("estado", "confirmado"));
     if (borrar) return { error: "No se pudo deshacer la conciliación." };
-    const pagoIds = [...new Set(pagosCompra.map((p) => p.pago_compra_id).filter((x): x is string => !!x))];
+    const pagoIds = [...new Set(pagosCompra.map((p) => p.pago_compra_id ?? p.pago_financiamiento_id).filter((x): x is string => !!x))];
     if (pagoIds.length) {
       const e = await borrarDesgloseDePagos(supabase, pagoIds);
       if (e) return { error: e };
@@ -693,7 +766,7 @@ export async function registrarIngresos(ids: unknown): Promise<Resultado<{ regis
 // ---------------------------------------------------------------------------------------------
 
 export interface ParteDetalle {
-  clase: "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra";
+  clase: "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra" | "pago_financiamiento";
   fecha: string | null;
   texto: string;
   monto: number;
@@ -769,12 +842,16 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
       });
     }
     // Pagos de compras (migración 1012): las órdenes que cubre.
-    const pagosCompra = await ordenesDePagos(supabase, ids("pago_compra_id")).catch(() => new Map<string, { dia: string; referencia: string | null; ruta: string | null; ordenes: OrdenDelPago[] }>());
+    const pagosCompra = await pagosConOrdenes(supabase, ids("pago_compra_id"), ids("pago_financiamiento_id")).catch(() => new Map<string, PagoConOrdenes>());
     for (const [pagoId, p] of pagosCompra) {
       const codigos = p.ordenes.map((o) => `${o.codigo ?? o.orden} ${o.monto.toFixed(2)}`);
       textoDe.set(pagoId, {
         fecha: p.dia,
-        texto: [`Pago de compras${p.referencia ? ` (${p.referencia})` : ""}`, codigos.slice(0, 12).join(", ") + (codigos.length > 12 ? ` y ${codigos.length - 12} más` : ""), "al confirmar crea en el libro una línea por orden y la diferencia"].join(" · "),
+        texto: [
+          p.origen === "financiamiento" ? `Pago al financista${p.referencia ? ` ${p.referencia}` : ""}` : `Pago de compras${p.referencia ? ` (${p.referencia})` : ""}`,
+          codigos.slice(0, 12).join(", ") + (codigos.length > 12 ? ` y ${codigos.length - 12} más` : ""),
+          "al confirmar crea en el libro el total del banco, una línea por orden ya clasificada y la diferencia de cambio",
+        ].join(" · "),
       });
     }
     const grupos = new Map<string, PropuestaDetalle>();
@@ -791,7 +868,7 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
         fuente: etiquetaFuente(clasesDe.get(p.grupo as string) ?? []),
         partes: [],
       };
-      const id = (p.movimiento_id ?? p.cobro_id ?? p.orden_id ?? p.retiro_id ?? p.pago_compra_id ?? null) as string | null;
+      const id = (p.movimiento_id ?? p.cobro_id ?? p.orden_id ?? p.retiro_id ?? p.pago_compra_id ?? p.pago_financiamiento_id ?? null) as string | null;
       const t = id
         ? textoDe.get(id)
         : {

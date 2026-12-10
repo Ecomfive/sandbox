@@ -79,6 +79,7 @@ export function etiquetaFuente(partes: { clase: string; orden_fuente?: string | 
   const clases = new Set(partes.map((p) => p.clase));
   if (clases.has("retiro")) return "Retiros de Dropi";
   if (clases.has("pago_compra")) return "Pagos de compras";
+  if (clases.has("pago_financiamiento")) return "Pagos al financista";
   if (clases.has("delivery")) return "Deliverys";
   if (clases.has("orden")) return partes.some((p) => p.clase === "orden" && p.orden_fuente === FUENTE_VENTAS) ? "Órdenes de las tiendas" : "Cruce del Excel";
   if (clases.has("cobro")) return "Cobros";

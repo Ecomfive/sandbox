@@ -40,6 +40,10 @@ export interface FilaCaso {
   costoEnvio: string | null;
   observacion: string | null;
   despachoItemId: string | null;
+  /** Si está en el tablero de Monday (migración 1013). null si no se sabe (falta la migración). */
+  enMonday: boolean | null;
+  /** Por qué no ha salido a Monday o no se actualizó allá. */
+  mondayError: string | null;
 }
 
 export interface Persona {
@@ -51,6 +55,8 @@ const COLUMNAS =
   "item_id, origen, editado_en, nombre, tienda_texto, numero_pedido, orden_id, tipos, responsable_id, responsable_texto, estado, grupo, fecha, seguimiento, valor_envio, reembolso, adjuntos, notificar, fecha_notificacion, creado_monday, retirar, enviar, motivo, costo_envio, observacion, despacho_item_id";
 /** Las de la migración 0365 (Responsable = Cliente o Tienda, y el comprobante): sin ella, el tablero se lee sin estas. */
 const COLUMNAS_0365 = `${COLUMNAS}, causa, comprobante`;
+/** Y las de la 1013 (en Monday). */
+const COLUMNAS_1013 = `${COLUMNAS_0365}, monday_id, monday_error`;
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
 /** El orden en que se elige el tipo principal: «Reembolso y retiro» se pinta como Reembolso. */
@@ -90,6 +96,8 @@ export function aFilaCaso(r: Record<string, unknown>, personas: Map<string, stri
     costoEnvio: (r.costo_envio as string | null) ?? null,
     observacion: (r.observacion as string | null) ?? null,
     despachoItemId: (r.despacho_item_id as string | null) ?? null,
+    enMonday: /^[0-9]+$/.test(String(r.item_id)) || r.monday_id ? true : r.monday_id === null ? false : null,
+    mondayError: (r.monday_error as string | null) ?? null,
   };
 }
 
@@ -122,7 +130,8 @@ export async function cargarCasos(
       // Los realizados de hace poco: por cuándo se abrieron o cuándo se cambiaron por última vez.
       return (desde ? base.or(`grupo.is.null,grupo.neq.${GRUPO_REALIZADOS},creado_monday.gte.${desde},actualizado_monday.gte.${desde}`) : base).order("item_id").range(d, h);
     });
-  const crudas = await leer(COLUMNAS_0365)
+  const crudas = await leer(COLUMNAS_1013)
+    .catch(() => leer(COLUMNAS_0365))
     .catch(() => {
       falta0365 = true;
       return leer(COLUMNAS);
