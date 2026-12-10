@@ -8,13 +8,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { normalizar } from "../finanzas/clasificacion";
 import { grupoDe } from "../postventa/reglas";
-import { columnasPostventa, type ColumnasPostventa } from "./postventa";
+import { URL_API_MONDAY, VERSION_API_MONDAY } from "./columnas";
+import { columnasPostventa, leerPaginaPostventa, type ColumnasPostventa } from "./postventa";
+import { nombreArchivo, valoresDeItem, type BaseMonday, type CampoSincronizado } from "./postventa-sync";
 import { consultarMonday, mondayConfigurado } from "./sincronizar";
 
 /** Los campos de `mon_postventa` que tienen su columna (o su lugar) en el tablero. */
-export const CAMPOS_REFLEJADOS = ["nombre", "grupo", "estado", "reembolso", "valor_envio", "fecha", "seguimiento", "notificar", "fecha_notificacion", "cuenta"] as const;
+export const CAMPOS_REFLEJADOS = ["nombre", "grupo", "estado", "reembolso", "valor_envio", "fecha", "seguimiento", "notificar", "fecha_notificacion", "responsable", "cuenta", "adjuntos"] as const;
 export type CampoReflejado = (typeof CAMPOS_REFLEJADOS)[number];
-export const camposReflejados = (set: Record<string, unknown>): CampoReflejado[] => CAMPOS_REFLEJADOS.filter((c) => c in set);
+export const camposReflejados = (set: Record<string, unknown>): CampoReflejado[] =>
+  CAMPOS_REFLEJADOS.filter((c) => c in set || (c === "responsable" && ("responsable_id" in set || "responsable_texto" in set)));
 
 const COLUMNA_DE: Partial<Record<CampoReflejado, keyof ColumnasPostventa>> = {
   estado: "estado",
@@ -25,6 +28,7 @@ const COLUMNA_DE: Partial<Record<CampoReflejado, keyof ColumnasPostventa>> = {
   notificar: "notificar",
   fecha_notificacion: "fechaNotificacion",
   cuenta: "cuenta",
+  responsable: "responsable",
 };
 
 export interface MetaTablero {
@@ -53,6 +57,8 @@ export function etiquetasDe(settings: string | null | undefined): string[] {
  */
 export function valorColumna(col: { tipo: string; etiquetas: string[] }, valor: unknown): unknown {
   const vacio = valor === null || valor === undefined || valor === "";
+  // El Encargado: `valor` es el id de la persona en Monday.
+  if (col.tipo === "people" || col.tipo === "multiple-person") return vacio ? {} : { personsAndTeams: [{ id: Number(valor), kind: "person" }] };
   const t = vacio ? "" : String(valor);
   if (col.tipo === "status" || col.tipo === "color") {
     if (vacio) return {};
@@ -69,7 +75,10 @@ export function valorColumna(col: { tipo: string; etiquetas: string[] }, valor: 
 export function columnasParaMonday(meta: MetaTablero, caso: Record<string, unknown>, campos?: readonly CampoReflejado[]): Record<string, unknown> {
   const salida: Record<string, unknown> = {};
   for (const campo of campos ?? CAMPOS_REFLEJADOS) {
-    const valor = caso[campo];
+    if (campo === "adjuntos") continue;
+    const valor = campo === "responsable" ? caso.responsable_monday : caso[campo];
+    // Sin saber quién es en Monday, no se toca la columna (solo se vacía si en el sistema tampoco hay nadie).
+    if (campo === "responsable" && valor === undefined) continue;
     if (!campos && (valor === null || valor === undefined || valor === "")) continue;
     if (campo === "nombre") {
       if (typeof valor === "string" && valor) salida.name = valor;
@@ -132,8 +141,9 @@ const motivoDe = (e: unknown) => (e instanceof Error ? e.message : "No se pudo e
 
 const CONSULTA_TABLERO = "query ($ids: [ID!]) { boards(ids: $ids) { columns { id title type settings_str } groups { id title } } }";
 const CREAR_ITEM = "mutation ($boardId: ID!, $groupId: String, $name: String!) { create_item(board_id: $boardId, group_id: $groupId, item_name: $name) { id } }";
-const CAMBIAR_COLUMNAS = "mutation ($boardId: ID!, $itemId: ID!, $valores: JSON!) { change_multiple_column_values(board_id: $boardId, item_id: $itemId, column_values: $valores) { id } }";
-const MOVER_ITEM = "mutation ($itemId: ID!, $groupId: String!) { move_item_to_group(item_id: $itemId, group_id: $groupId) { id } }";
+const CAMBIAR_COLUMNAS =
+  "mutation ($boardId: ID!, $itemId: ID!, $valores: JSON!) { change_multiple_column_values(board_id: $boardId, item_id: $itemId, column_values: $valores) { id name group { title } column_values { id type text } } }";
+const MOVER_ITEM = "mutation ($itemId: ID!, $groupId: String!) { move_item_to_group(item_id: $itemId, group_id: $groupId) { id name group { title } column_values { id type text } } }";
 const CREAR_ACTUALIZACION = "mutation ($itemId: ID!, $body: String!) { create_update(item_id: $itemId, body: $body) { id } }";
 
 /** El tablero de cambios y reembolsos con sus columnas y grupos, o null si no está configurado. */
@@ -151,34 +161,155 @@ async function metaDelTablero(supabase: SupabaseClient): Promise<MetaTablero | n
   };
 }
 
-/** Escribe las columnas; si Monday rechaza el conjunto, una por una, para que una columna mala no deje sin las demás. Devuelve el error o null. */
-async function escribirColumnas(tableroId: string, itemId: string, valores: Record<string, unknown>): Promise<string | null> {
+/** Los valores de un ítem que devolvió una escritura, leídos igual que al sincronizar. */
+function valoresDeRespuesta(meta: MetaTablero, crudo: unknown) {
+  const item = leerPaginaPostventa({ data: { boards: [{ items_page: { items: [crudo] } }] } }, meta.columnas).items[0];
+  return item ? valoresDeItem(item) : null;
+}
+
+/** Lee y cambia lo que se recuerda de Monday. Sin la migración 1014, no hace nada. */
+async function recordar(supabase: SupabaseClient, itemId: string, cambiar: (base: BaseMonday) => void) {
+  const { data, error } = await supabase.from("mon_postventa").select("monday_valores").eq("item_id", itemId).maybeSingle();
+  if (error || !data) return;
+  const base = { ...((data.monday_valores as BaseMonday | null) ?? {}) };
+  cambiar(base);
+  await supabase.from("mon_postventa").update({ monday_valores: base }).eq("item_id", itemId);
+}
+
+/**
+ * Escribe las columnas; si Monday rechaza el conjunto, una por una, para que una columna mala no deje sin las demás. Devuelve el último ítem que
+ * respondió (para recordar cómo quedó), las columnas escritas y el error.
+ */
+async function escribirColumnas(tableroId: string, itemId: string, valores: Record<string, unknown>): Promise<{ item: unknown; escritas: string[]; error: string | null }> {
   const claves = Object.keys(valores);
-  if (!claves.length) return null;
-  const escribir = (v: Record<string, unknown>) => consultarMonday(CAMBIAR_COLUMNAS, { boardId: tableroId, itemId, valores: JSON.stringify(v) });
+  if (!claves.length) return { item: null, escritas: [], error: null };
+  const escribir = async (v: Record<string, unknown>) =>
+    obj(obj(await consultarMonday(CAMBIAR_COLUMNAS, { boardId: tableroId, itemId, valores: JSON.stringify(v) })).data).change_multiple_column_values;
   try {
-    await escribir(valores);
-    return null;
+    return { item: await escribir(valores), escritas: claves, error: null };
   } catch (e) {
-    if (claves.length === 1) return motivoDe(e);
+    if (claves.length === 1) return { item: null, escritas: [], error: motivoDe(e) };
+    let item: unknown = null;
     let error: string | null = null;
+    const escritas: string[] = [];
     for (const k of claves) {
       try {
-        await escribir({ [k]: valores[k] });
+        item = await escribir({ [k]: valores[k] });
+        escritas.push(k);
       } catch (e2) {
         error = motivoDe(e2);
       }
     }
-    return error;
+    return { item, escritas, error };
   }
 }
 
-const actualizacion = (itemId: string, texto: string) => consultarMonday(CREAR_ACTUALIZACION, { itemId, body: htmlActualizacion(texto) });
+/** Los campos que de verdad quedaron escritos, según las columnas que Monday aceptó. */
+const camposEscritos = (meta: MetaTablero, escritas: string[]): CampoSincronizado[] =>
+  (CAMPOS_REFLEJADOS.filter((c) => c !== "adjuntos" && c !== "grupo") as CampoSincronizado[]).filter((c) => {
+    const id = c === "nombre" ? "name" : meta.columnas[COLUMNA_DE[c]!];
+    return !!id && escritas.includes(id);
+  });
 
-/** La fila con los datos para el reembolso (la columna «Cuenta Reembolso»), si los hay. */
-async function conCuenta(supabase: SupabaseClient, fila: Obj): Promise<Obj> {
+/** Escribe unos campos y recuerda cómo quedaron, para que la lectura no los confunda con un cambio hecho en Monday. */
+async function escribirCampos(supabase: SupabaseClient, meta: MetaTablero, itemId: string, mondayId: string, fila: Obj, campos?: readonly CampoReflejado[]): Promise<string | null> {
+  const columnas = columnasParaMonday(meta, fila, campos);
+  const r = await escribirColumnas(meta.tableroId, mondayId, columnas);
+  let item = r.item;
+  const escritos = camposEscritos(meta, r.escritas);
+  const grupo = (!campos || campos.includes("grupo")) ? grupoMonday(meta.grupos, fila.grupo as string | null) : undefined;
+  if (grupo && campos) {
+    item = obj(obj(await consultarMonday(MOVER_ITEM, { itemId: mondayId, groupId: grupo })).data).move_item_to_group;
+    escritos.push("grupo");
+  }
+  const vistos = item ? valoresDeRespuesta(meta, item) : null;
+  if (vistos) {
+    await recordar(supabase, itemId, (base) => {
+      // Al crear (sin `campos`) se recuerda todo; después, solo lo que se escribió, para no tragarse un cambio hecho allá en otra columna.
+      base.campos = campos ? { ...base.campos, ...Object.fromEntries(escritos.map((c) => [c, vistos[c] ?? null])) } : vistos;
+    });
+  }
+  return r.error;
+}
+
+/** Sube un archivo a la columna Adjunto de un ítem (la API de archivos de Monday va aparte y en `multipart`). */
+async function subirArchivo(mondayId: string, columnaId: string, archivo: Blob, nombre: string) {
+  const token = process.env.MONDAY_API_TOKEN?.trim();
+  if (!token || !/^[0-9]{1,20}$/.test(mondayId) || !/^[A-Za-z0-9_]+$/.test(columnaId)) throw new Error("No se puede subir el archivo a Monday.");
+  const cuerpo = new FormData();
+  cuerpo.append("query", `mutation ($file: File!) { add_file_to_column(item_id: ${mondayId}, column_id: "${columnaId}", file: $file) { id } }`);
+  cuerpo.append("variables[file]", archivo, nombre);
+  const r = await fetch(`${URL_API_MONDAY}/file`, { method: "POST", headers: { Authorization: token, "API-Version": VERSION_API_MONDAY }, body: cuerpo, signal: AbortSignal.timeout(25_000) });
+  const json = (await r.json().catch(() => null)) as { errors?: { message?: string }[]; error_message?: string } | null;
+  const error = json?.errors?.[0]?.message ?? json?.error_message;
+  if (error || !r.ok) throw new Error(error ? `Monday: ${error}`.slice(0, 300) : `Monday no recibió el archivo (${r.status}).`);
+}
+
+/** Sube a Monday los archivos del sistema que todavía no están allá. Sin la migración 1014 no sube (no sabría cuáles ya subió). */
+async function subirAdjuntos(supabase: SupabaseClient, meta: MetaTablero, itemId: string, mondayId: string): Promise<string | null> {
+  const columna = meta.columnas.adjunto;
+  if (!columna) return null;
+  const { data, error } = await supabase.from("mon_postventa").select("adjuntos, comprobante, monday_valores").eq("item_id", itemId).maybeSingle();
+  if (error || !data) return null;
+  const enviados = new Set((data.monday_valores as BaseMonday | null)?.enviados ?? []);
+  let falla: string | null = null;
+  for (const ruta of ((data.adjuntos as string[] | null) ?? []).filter((a) => a.startsWith("storage:") && !enviados.has(a))) {
+    try {
+      const { data: archivo } = await supabase.storage.from("postventa-adjuntos").download(ruta.slice("storage:".length));
+      if (!archivo) continue;
+      // Se anota antes de subir: dos procesos a la vez no lo suben dos veces.
+      await recordar(supabase, itemId, (b) => (b.enviados = [...new Set([...(b.enviados ?? []), ruta])]));
+      await subirArchivo(mondayId, columna, archivo, nombreArchivo(ruta, data.comprobante as string | null));
+    } catch (e) {
+      falla = motivoDe(e);
+      await recordar(supabase, itemId, (b) => (b.enviados = (b.enviados ?? []).filter((x) => x !== ruta)));
+    }
+  }
+  return falla;
+}
+
+/** Escribe una actualización en Monday y devuelve su id. */
+async function actualizacion(itemId: string, texto: string): Promise<string | null> {
+  const r = await consultarMonday(CREAR_ACTUALIZACION, { itemId, body: htmlActualizacion(texto) });
+  const id = obj(obj(obj(r).data).create_update).id;
+  return id === undefined || id === null ? null : String(id);
+}
+
+/** Una actualización que escribe el propio sistema (no una nota de alguien): se recuerda para no traerla de vuelta. */
+async function actualizacionDelSistema(supabase: SupabaseClient, itemId: string, mondayId: string, texto: string) {
+  const id = await actualizacion(mondayId, texto);
+  if (id) await recordar(supabase, itemId, (b) => (b.propias = [...(b.propias ?? []), id].slice(-100)));
+}
+
+/** Una nota del sistema escrita en Monday queda unida a su actualización, para que la lectura no la traiga como otra. */
+async function enviarNota(supabase: SupabaseClient, mondayId: string, notaId: string, texto: string) {
+  const id = await actualizacion(mondayId, texto);
+  if (!id) return;
+  const { error } = await supabase.from("postventa_notas").update({ monday_id: id }).eq("id", notaId);
+  if (error) {
+    await supabase.from("postventa_notas").delete().eq("monday_id", id).neq("id", notaId);
+    await supabase.from("postventa_notas").update({ monday_id: id }).eq("id", notaId);
+  }
+}
+
+/** La fila con lo que viaja aparte: los datos para el reembolso y quién es el Encargado en Monday. */
+async function paraEnviar(supabase: SupabaseClient, fila: Obj, conEncargado: boolean): Promise<Obj> {
   const { data } = await supabase.from("postventa_cuentas").select("datos").eq("item_id", String(fila.item_id)).maybeSingle();
-  return { ...fila, cuenta: (data?.datos as string | undefined) ?? null };
+  const salida: Obj = { ...fila, cuenta: (data?.datos as string | undefined) ?? null };
+  if (!conEncargado) return salida;
+  if (!fila.responsable_id) {
+    // Sin persona del sistema: si hay un nombre escrito (venido de Monday) no se toca; si no hay nadie, se vacía.
+    if (!fila.responsable_texto) salida.responsable_monday = null;
+    return salida;
+  }
+  const { data: p } = await supabase.from("perfiles").select("nombre, email").eq("id", fila.responsable_id as string).maybeSingle();
+  const r = await consultarMonday("query { users(limit: 500) { id name email } }", {}).catch(() => null);
+  const usuarios = arr(obj(obj(r).data).users).map(obj);
+  const correo = String(p?.email ?? "").toLowerCase();
+  const nombre = normalizar(String(p?.nombre ?? ""));
+  const u = usuarios.find((x) => correo && String(x.email ?? "").toLowerCase() === correo) ?? usuarios.find((x) => nombre && normalizar(String(x.name ?? "")) === nombre);
+  if (u) salida.responsable_monday = String(u.id);
+  return salida;
 }
 
 export type ResultadoMonday = { ok: true } | { error: string } | { omitido: true };
@@ -231,8 +362,9 @@ export async function crearCasoEnMonday(supabase: SupabaseClient, itemId: string
       if (e) return fallar("No se pudo unir con la solicitud que ya estaba en Monday.");
       await supabase.from("mon_postventa").update({ archivado_en: ahora }).eq("item_id", repetida);
       await supabase.from("postventa_actividad").insert({ item_id: itemId, texto: "Unida con la solicitud que ya estaba escrita a mano en Monday", autor_nombre: "Monday" });
-      if (fila.solicitud) await actualizacion(repetida, `Unida con la solicitud del sistema:\n\n${String(fila.solicitud)}`);
-      return { ok: true };
+      if (fila.solicitud) await actualizacionDelSistema(supabase, itemId, repetida, `Unida con la solicitud del sistema:\n\n${String(fila.solicitud)}`);
+      const falla = await subirAdjuntos(supabase, meta, itemId, repetida);
+      return falla ? fallar(falla) : { ok: true };
     }
 
     const creado = await consultarMonday(CREAR_ITEM, { boardId: meta.tableroId, groupId: grupoMonday(meta.grupos, fila.grupo as string | null), name: String(fila.nombre) });
@@ -245,15 +377,16 @@ export async function crearCasoEnMonday(supabase: SupabaseClient, itemId: string
 
     // Se relee: lo que se haya cambiado mientras se creaba también va.
     const { data: nueva } = await supabase.from("mon_postventa").select("*").eq("item_id", itemId).maybeSingle();
-    const actual = await conCuenta(supabase, (nueva as Obj | null) ?? fila);
-    const errorColumnas = await escribirColumnas(meta.tableroId, mondayId, columnasParaMonday(meta, { ...actual, nombre: null }));
+    const actual = await paraEnviar(supabase, (nueva as Obj | null) ?? fila, true);
+    const errorColumnas = await escribirCampos(supabase, meta, itemId, mondayId, { ...actual, nombre: null });
     const autor = fila.creado_por ? (await supabase.from("perfiles").select("nombre, email").eq("id", fila.creado_por as string).maybeSingle()).data : null;
     const quien = (autor?.nombre as string | null) ?? (autor?.email as string | undefined) ?? null;
-    await actualizacion(mondayId, [String(actual.solicitud ?? actual.nombre), "", `Creada en el sistema${quien ? ` por ${quien}` : ""}.`].join("\n"));
-    const { data: notas } = await supabase.from("postventa_notas").select("texto, autor_nombre").eq("item_id", itemId).is("monday_id", null).order("creado_en").limit(20);
-    for (const n of notas ?? []) await actualizacion(mondayId, `${n.autor_nombre ?? "Alguien del equipo"}: ${n.texto}`);
-    if (errorColumnas) return fallar(errorColumnas);
-    return { ok: true };
+    await actualizacionDelSistema(supabase, itemId, mondayId, [String(actual.solicitud ?? actual.nombre), "", `Creada en el sistema${quien ? ` por ${quien}` : ""}.`].join("\n"));
+    const { data: notas } = await supabase.from("postventa_notas").select("id, texto, autor_nombre").eq("item_id", itemId).is("monday_id", null).order("creado_en").limit(20);
+    for (const n of notas ?? []) await enviarNota(supabase, mondayId, n.id as string, `${n.autor_nombre ?? "Alguien del equipo"}: ${n.texto}`);
+    const errorArchivos = await subirAdjuntos(supabase, meta, itemId, mondayId);
+    const falla = errorColumnas ?? errorArchivos;
+    return falla ? fallar(falla) : { ok: true };
   } catch (e) {
     return fallar(motivoDe(e));
   }
@@ -265,32 +398,41 @@ const itemDeMonday = (fila: Obj): string | null => {
   return /^[0-9]{1,20}$/.test(id) ? id : null;
 };
 
+/** Anota cómo quedó el envío: el error para mostrarlo y lo que falta para reintentarlo. */
+async function anotarEnvio(supabase: SupabaseClient, fila: Obj, campos: readonly string[], error: string | null) {
+  const itemId = String(fila.item_id);
+  if (!("monday_error" in fila)) return;
+  await supabase.from("mon_postventa").update({ monday_error: error }).eq("item_id", itemId);
+  await recordar(supabase, itemId, (b) => {
+    const otros = (b.pendientes ?? []).filter((c) => !campos.includes(c));
+    b.pendientes = error ? [...otros, ...campos] : otros;
+  });
+}
+
 /** Lleva a Monday lo que cambió de una solicitud. Una del sistema que todavía no está allá, se crea con todo. */
 export async function reflejarCasoEnMonday(supabase: SupabaseClient, itemId: string, campos: CampoReflejado[]): Promise<ResultadoMonday> {
   if (!mondayConfigurado() || !campos.length) return { omitido: true };
   const { data } = await supabase.from("mon_postventa").select("*").eq("item_id", itemId).maybeSingle();
   if (!data) return { omitido: true };
-  let fila = data as Obj;
+  const fila = data as Obj;
   const mondayId = itemDeMonday(fila);
   if (!mondayId) return crearCasoEnMonday(supabase, itemId);
   try {
     const meta = await metaDelTablero(supabase);
     if (!meta) return { omitido: true };
-    if (campos.includes("cuenta")) fila = await conCuenta(supabase, fila);
-    let error = await escribirColumnas(meta.tableroId, mondayId, columnasParaMonday(meta, fila, campos.filter((c) => c !== "grupo")));
-    const grupo = campos.includes("grupo") ? grupoMonday(meta.grupos, fila.grupo as string | null) : undefined;
-    if (grupo) await consultarMonday(MOVER_ITEM, { itemId: mondayId, groupId: grupo });
-    if ("monday_error" in fila) await supabase.from("mon_postventa").update({ monday_error: error }).eq("item_id", itemId);
+    let error = await escribirCampos(supabase, meta, itemId, mondayId, await paraEnviar(supabase, fila, campos.includes("responsable")), campos);
+    if (campos.includes("adjuntos")) error = (await subirAdjuntos(supabase, meta, itemId, mondayId)) ?? error;
+    await anotarEnvio(supabase, fila, campos, error);
     return error ? { error } : { ok: true };
   } catch (e) {
     const motivo = motivoDe(e);
-    if ("monday_error" in fila) await supabase.from("mon_postventa").update({ monday_error: motivo }).eq("item_id", itemId);
+    await anotarEnvio(supabase, fila, campos, motivo);
     return { error: motivo };
   }
 }
 
-/** Una actualización escrita en el sistema, como actualización del ítem en Monday. */
-export async function comentarEnMonday(supabase: SupabaseClient, itemId: string, texto: string): Promise<ResultadoMonday> {
+/** Una actualización escrita en el sistema, como actualización del ítem en Monday. `notaId`: la nota del sistema, para no traerla de vuelta. */
+export async function comentarEnMonday(supabase: SupabaseClient, itemId: string, texto: string, notaId?: string | null): Promise<ResultadoMonday> {
   if (!mondayConfigurado()) return { omitido: true };
   const { data } = await supabase.from("mon_postventa").select("*").eq("item_id", itemId).maybeSingle();
   if (!data) return { omitido: true };
@@ -298,27 +440,38 @@ export async function comentarEnMonday(supabase: SupabaseClient, itemId: string,
   // Sin ítem todavía: al crearlo se mandan las actualizaciones guardadas.
   if (!mondayId) return crearCasoEnMonday(supabase, itemId);
   try {
-    await actualizacion(mondayId, texto);
+    if (notaId) await enviarNota(supabase, mondayId, notaId, texto);
+    else await actualizacionDelSistema(supabase, itemId, mondayId, texto);
     return { ok: true };
   } catch (e) {
     return { error: motivoDe(e) };
   }
 }
 
-/** Las solicitudes del sistema que todavía no están en Monday (las de antes y las que fallaron). Devuelve qué hizo, o "". Sin la 1013, nada. */
+/** Las solicitudes del sistema que todavía no están en Monday y los cambios que fallaron. Devuelve qué hizo, o "". Sin la 1013, nada. */
 export async function enviarPendientesAMonday(supabase: SupabaseClient, limite: number): Promise<string> {
   if (!mondayConfigurado()) return "";
   const { data, error } = await supabase.from("mon_postventa").select("item_id").eq("origen", "sistema").is("monday_id", null).is("archivado_en", null).order("creado_monday").limit(200);
-  if (error || !data?.length) return "";
+  if (error) return "";
   let enviadas = 0;
+  let reintentadas = 0;
   let falla: string | null = null;
-  for (const { item_id } of data) {
+  for (const { item_id } of data ?? []) {
     if (Date.now() > limite) break;
     const r = await crearCasoEnMonday(supabase, item_id as string);
     if ("ok" in r) enviadas++;
     else if ("error" in r) falla = r.error;
   }
-  const partes = [enviadas ? `${enviadas} solicitudes enviadas a Monday` : null, falla ? `no se pudo enviar alguna: ${falla}` : null].filter(Boolean);
+  const { data: conError } = await supabase.from("mon_postventa").select("item_id, monday_valores").not("monday_error", "is", null).is("archivado_en", null).limit(50);
+  for (const f of conError ?? []) {
+    if (Date.now() > limite) break;
+    const campos = ((f.monday_valores as BaseMonday | null)?.pendientes ?? []).filter((c): c is CampoReflejado => (CAMPOS_REFLEJADOS as readonly string[]).includes(c));
+    if (!campos.length) continue;
+    const r = await reflejarCasoEnMonday(supabase, f.item_id as string, campos);
+    if ("ok" in r) reintentadas++;
+    else if ("error" in r) falla = r.error;
+  }
+  const partes = [enviadas ? `${enviadas} solicitudes enviadas a Monday` : null, reintentadas ? `${reintentadas} cambios que faltaban llegaron a Monday` : null, falla ? `no se pudo enviar algo: ${falla}` : null].filter(Boolean);
   return partes.length ? `${partes.join("; ")}.` : "";
 }
 

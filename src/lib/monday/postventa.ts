@@ -358,7 +358,16 @@ export function extrasDeItem(item: ItemPostventa) {
 /** Las columnas de la migración 0972 (sin ella, se guarda lo de siempre). */
 const COLUMNAS_0972 = ["responsable_texto", "fecha", "seguimiento", "valor_envio", "notificar", "fecha_notificacion", "adjuntos"] as const;
 
-async function guardarCasos(supabase: SupabaseClient, tableroId: string, items: ItemPostventa[], unidades: UnidadSimple[]): Promise<{ guardados: number; enlazados: number }> {
+/** Cómo se juntan las solicitudes que ya se cambiaron en el sistema o salieron de él con lo que dice Monday (`postventa-traer.ts`). */
+export type Fusionar = (supabase: SupabaseClient, items: ItemPostventa[], inicio: number) => Promise<unknown>;
+
+async function guardarCasos(
+  supabase: SupabaseClient,
+  tableroId: string,
+  items: ItemPostventa[],
+  unidades: UnidadSimple[],
+  fusion?: { fusionar: Fusionar; inicio: number },
+): Promise<{ guardados: number; enlazados: number }> {
   // Lo que ya se cambió en el sistema (Cambios y reembolsos, migración 0972) manda: Monday no lo pisa.
   const propias = new Set<string>();
   for (let i = 0; i < items.length; i += 200) {
@@ -369,6 +378,8 @@ async function guardarCasos(supabase: SupabaseClient, tableroId: string, items: 
     const { data: enviadas } = await supabase.from("mon_postventa").select("monday_id").in("monday_id", items.slice(i, i + 200).map((x) => x.id));
     for (const d of enviadas ?? []) propias.add(d.monday_id as string);
   }
+  // Esas no se pisan: se juntan campo por campo (lo cambiado en Monday entra; lo del sistema se queda).
+  if (fusion && propias.size) await fusion.fusionar(supabase, items.filter((x) => propias.has(x.id)), fusion.inicio).catch((e) => console.error("[monday-postventa] no se pudo juntar", e));
   const deMonday = items.filter((x) => !propias.has(x.id));
   const casos = deMonday.map(casoDeItem);
   if (!casos.length) return { guardados: 0, enlazados: 0 };
@@ -471,7 +482,7 @@ async function traerHistorial(supabase: SupabaseClient, tableroId: string, colum
 }
 
 /** Lee los tableros de cambios y reembolsos (clase «postventa») antes de `limite`. Sin la migración 0290 o sin tableros, no hace nada. */
-export async function sincronizarPostventa(supabase: SupabaseClient, limite: number): Promise<string> {
+export async function sincronizarPostventa(supabase: SupabaseClient, limite: number, fusionar?: Fusionar): Promise<string> {
   if (!mondayConfigurado()) return "";
   const { data: tableros, error } = await supabase.from("mon_tableros_extra").select("tablero_id, nombre, cursor_actualizado").eq("activo", true).eq("clase", "postventa");
   if (error || !tableros?.length) return "";
@@ -492,10 +503,11 @@ export async function sincronizarPostventa(supabase: SupabaseClient, limite: num
       let enlazados = 0;
       while (primera || cursor) {
         if (!primera && Date.now() > limite) break;
+        const inicio = Date.now();
         const json = primera ? await consultarMonday(consultaPostventa(t.cursor_actualizado, hoy), { ids: [t.tablero_id], limit: POR_PAGINA }) : await consultarMonday(CONSULTA_SIGUIENTE_POSTVENTA, { cursor, limit: POR_PAGINA });
         primera = false;
         const pagina = leerPaginaPostventa(json, columnas);
-        const r = await guardarCasos(supabase, t.tablero_id, pagina.items, unidades);
+        const r = await guardarCasos(supabase, t.tablero_id, pagina.items, unidades, fusionar ? { fusionar, inicio } : undefined);
         guardados += r.guardados;
         enlazados += r.enlazados;
         leidos += pagina.items.length;

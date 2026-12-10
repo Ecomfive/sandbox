@@ -42,7 +42,9 @@ test("al cambiar van los campos pedidos, también para vaciarlos", () => {
 });
 
 test("solo se reflejan los campos del tablero", () => {
-  assert.deepEqual(camposReflejados({ estado: "Hecho", editado_en: "x", responsable_id: "y", grupo: "Realizados" }), ["grupo", "estado"]);
+  assert.deepEqual(camposReflejados({ estado: "Hecho", editado_en: "x", causa: "Cliente", grupo: "Realizados" }), ["grupo", "estado"]);
+  assert.deepEqual(camposReflejados({ responsable_id: "y", responsable_texto: null }), ["responsable"]);
+  assert.deepEqual(valorColumna({ tipo: "people", etiquetas: [] }, "77"), { personsAndTeams: [{ id: 77, kind: "person" }] });
 });
 
 test("el grupo se busca por lo que dice su título", () => {

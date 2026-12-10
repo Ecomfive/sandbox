@@ -241,10 +241,10 @@ export async function comentarCaso(itemId: string, texto: string): Promise<Resul
   if ("error" in r) return r;
   const t = String(texto ?? "").trim().slice(0, 3000);
   if (!t) return { error: "Escribe la actualización." };
-  const { error } = await r.supabase.from("postventa_notas").insert({ item_id: itemId, texto: t, autor_id: r.usuario.id, autor_nombre: autorDe(r.usuario).nombre });
+  const { data: nota, error } = await r.supabase.from("postventa_notas").insert({ item_id: itemId, texto: t, autor_id: r.usuario.id, autor_nombre: autorDe(r.usuario).nombre }).select("id").single();
   if (error) return { error: "No se pudo guardar." };
   await r.supabase.from("mon_postventa").update(selloCaso(autorDe(r.usuario))).eq("item_id", itemId);
-  enMonday(() => comentarEnMonday(r.supabase, itemId, `${autorDe(r.usuario).nombre}: ${t}`));
+  enMonday(() => comentarEnMonday(r.supabase, itemId, `${autorDe(r.usuario).nombre}: ${t}`, (nota?.id as string | undefined) ?? null));
   return {};
 }
 
@@ -280,6 +280,7 @@ export async function subirAdjuntoCaso(itemId: string, datos: FormData): Promise
   }
   if (e2) return { error: "No se pudo guardar el archivo." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), esComprobante ? "Subió el comprobante para el cliente" : "Subió un adjunto");
+  enMonday(() => reflejarCasoEnMonday(r.supabase, itemId, ["adjuntos"]));
   revalidar();
   return {};
 }

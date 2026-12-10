@@ -21,7 +21,8 @@ type Supabase = ReturnType<typeof createServiceClient>;
 type Resultado = { ok: true; texto: string } | { error: string };
 
 const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
-const MODULOS_DESPACHO = ["despacho-cambios", "despacho-ciudad", "tienda-logistica"];
+// «despacho-cambios» no basta: desde el 10 dic 2026 lo tienen los asesores para pedir cambios y reembolsos, y marcar la salida mueve inventario.
+const MODULOS_DESPACHO = ["despacho-ciudad", "tienda-logistica"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIN_PERMISO = "No tienes permiso para gestionar cambios de este pedido.";
 const NO_ENCONTRADO = "No se encontró el pedido.";
