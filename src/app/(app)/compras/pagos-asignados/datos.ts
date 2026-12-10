@@ -52,6 +52,9 @@ export interface FilaPagado extends FilaPago {
   puedeDeshacer: boolean;
   /** El pago (la transferencia) en que se pagó, con las demás órdenes de ese mismo comprobante (9 dic 2026). null = marcado antes de la migración 1009. */
   comprobanteId: string | null;
+  /** La factura de la compra (migración 1015): su nombre y un enlace firmado de una hora, solo para quien ve los montos. */
+  facturaNombre: string | null;
+  facturaUrl: string | null;
 }
 
 /** Un pago de Finanzas: el día, la referencia y el comprobante con que se pagaron varias órdenes juntas. */
@@ -73,6 +76,8 @@ export interface PanelPagos {
   comprobantes: Record<string, PagoComprobante>;
   /** Falta correr la migración 1009 (comprobantes): se puede marcar pagado, pero sin comprobante. */
   sinComprobantes: boolean;
+  /** Falta correr la migración 1015: no se pueden subir facturas. */
+  sinFacturas: boolean;
   verMontos: boolean;
   puedeMarcar: boolean;
   hoy: string;
@@ -150,7 +155,7 @@ async function visibles<T extends { id: string }>(compras: T[], usuario: Usuario
 export async function cargarPanelPagos(supabase: SupabaseClient, usuario: UsuarioActual): Promise<PanelPagos> {
   const hoy = hoyPanama();
   const permisos = await permisosDePagos(supabase, usuario);
-  const vacio: PanelPagos = { primeros: [], recibida: [], pagados: [], comprobantes: {}, sinComprobantes: false, verMontos: permisos.verMontos, puedeMarcar: permisos.puedeMarcar, hoy, sinMigracion: false };
+  const vacio: PanelPagos = { primeros: [], recibida: [], pagados: [], comprobantes: {}, sinComprobantes: false, sinFacturas: false, verMontos: permisos.verMontos, puedeMarcar: permisos.puedeMarcar, hoy, sinMigracion: false };
 
   const { data, error } = await supabase
     .from("wms_compras")
@@ -186,7 +191,27 @@ export async function cargarPanelPagos(supabase: SupabaseClient, usuario: Usuari
       pagadoPor: m.pagado_por_nombre,
       puedeDeshacer: permisos.puedeMarcar && (admin || m.pagado_por === usuario.id),
       comprobanteId: m.comprobante_id ?? null,
+      facturaNombre: null as string | null,
+      facturaUrl: null as string | null,
     }));
+
+  // La factura de cada compra pagada (migración 1015). Sin la migración, la página sigue igual, sin facturas.
+  const idsCompras = [...new Set(pagados.map((f) => f.compraId))];
+  let sinFacturas = false;
+  if (idsCompras.length) {
+    const { data: conFactura, error: errFactura } = await supabase.from("wms_compras").select("id, factura_ruta, factura_nombre").in("id", idsCompras).not("factura_ruta", "is", null);
+    sinFacturas = !!errFactura;
+    const leidas = (conFactura ?? []) as { id: string; factura_ruta: string; factura_nombre: string | null }[];
+    const firmadas = permisos.verMontos && leidas.length ? ((await supabase.storage.from("wms-compras").createSignedUrls(leidas.map((c) => c.factura_ruta), 3600)).data ?? []) : [];
+    const urlDe = new Map(firmadas.map((f) => [f.path, f.signedUrl]));
+    const deCompra = new Map(leidas.map((c) => [c.id, c]));
+    for (const f of pagados) {
+      const c = deCompra.get(f.compraId);
+      if (!c) continue;
+      f.facturaNombre = c.factura_nombre ?? "Factura";
+      f.facturaUrl = urlDe.get(c.factura_ruta) ?? null;
+    }
+  }
 
   const comprobantes: Record<string, PagoComprobante> = {};
   const idsPagos = [...new Set(pagados.map((f) => f.comprobanteId).filter((x): x is string => !!x))];
@@ -207,5 +232,6 @@ export async function cargarPanelPagos(supabase: SupabaseClient, usuario: Usuari
     pagados,
     comprobantes,
     sinComprobantes,
+    sinFacturas,
   };
 }
