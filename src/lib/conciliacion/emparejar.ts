@@ -163,9 +163,13 @@ export interface PagoCompraEmp {
   total: number;
   ordenes: number;
   referencia: string | null;
+  /** Un pago por lote de Financiamientos (devolución al financista) en vez de uno de Compras. */
+  origen?: "compra" | "financiamiento";
+  /** «PAG-0002» si es de Financiamientos. */
+  codigo?: string | null;
 }
 
-export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra";
+export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra" | "pago_financiamiento";
 export type Metodo = "exacto" | "suma" | "corte" | "referencia" | "comision";
 
 export interface Parte {
@@ -767,8 +771,8 @@ function propuestasPagoCompra(l: LineaEmp, pagos: PagoCompraEmp[]): Propuesta[] 
       metodo: exacto ? "exacto" : "suma",
       puntaje: Math.max(50, 94 - castigo - dias * 2),
       auto: false,
-      partes: [{ clase: "pago_compra", id: p.id, monto: l.monto }],
-      detalle: `Pago de compras del ${fechaCorta(p.dia)} · ${p.ordenes} ${p.ordenes === 1 ? "orden" : "órdenes"} · ${p.total.toFixed(2)}${
+      partes: [{ clase: p.origen === "financiamiento" ? "pago_financiamiento" : "pago_compra", id: p.id, monto: l.monto }],
+      detalle: `${p.origen === "financiamiento" ? `Pago al financista${p.codigo ? ` ${p.codigo}` : ""}` : "Pago de compras"} del ${fechaCorta(p.dia)} · ${p.ordenes} ${p.ordenes === 1 ? "orden" : "órdenes"} · ${p.total.toFixed(2)}${
         exacto ? "" : ` · diferencia de ${Math.abs(diferencia).toFixed(2)} ${diferencia > 0 ? "de más" : "de menos"} en el banco`
       }`,
     });

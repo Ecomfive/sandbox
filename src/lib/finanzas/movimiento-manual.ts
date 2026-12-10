@@ -2,7 +2,7 @@
 // filas desde Excel». Lógica pura (sin Supabase): la usan las acciones de `libro-movimientos/movimiento-actions.ts` y el
 // panel de pegar. Prueba en `movimiento-manual.test.ts`.
 
-import { claveCatalogo, leerLibro, leerPeriodo, ubicarColumnas, UNIDAD_SIN_ASIGNAR, type Celda, type MovimientoExcel } from "./libro-excel";
+import { claveCatalogo, conTiposRenombrados, leerLibro, leerPeriodo, ubicarColumnas, UNIDAD_SIN_ASIGNAR, type Celda, type MovimientoExcel } from "./libro-excel";
 
 /** El origen de lo que se pega desde Excel: no es un archivo, así que reimportar un libro nunca lo borra. */
 export const ORIGEN_PEGADO = "pegado";
@@ -211,7 +211,7 @@ export function prepararPegado(textoPegado: string, catalogos: Catalogos): Resul
   const crudas = filas;
   const { movimientos, descartadas } = leerLibro(filas, ORIGEN_PEGADO);
   const tiendas = new Set(catalogos.tiendas.map(claveCatalogo));
-  const tipos = new Set(catalogos.tipos.map(claveCatalogo));
+  const tipos = new Set(conTiposRenombrados(new Map(catalogos.tipos.map((t) => [claveCatalogo(t), true]))).keys());
   const cuentas = new Set(catalogos.cuentas.map(claveCatalogo));
   const ubic = ubicarColumnas(crudas)!;
   const celda = (f: Celda[], campo: keyof typeof ubic.columnas) => {
