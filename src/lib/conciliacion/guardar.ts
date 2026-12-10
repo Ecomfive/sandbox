@@ -7,6 +7,7 @@ import { UNIDAD_SIN_ASIGNAR, huella } from "@/lib/finanzas/libro-excel";
 import { semanasDelivery, type FilaCierre, type FilaRepartidor, type FilaTiendaSemana } from "./delivery";
 import { DIAS_PAGO_COMPRA, DIAS_RETIRO, FUENTE_VENTAS, clasificarLinea, emparejar, sumarDias, type CobroEmp, type LineaEmp, type MovEmp, type OrdenEmp, type PagoCompraEmp, type Propuesta, type RetiroEmp, type SemanaDel } from "./emparejar";
 import { PREFIJO_PAGO_COMPRA } from "./pago-compra";
+import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { puedeRegistrarIngreso, repartirIngreso, type Reparto, type UnidadIngreso } from "./ingreso";
 import type { CobroLeido, FormatoHoja, LineaLeida, MetodoOrden, OrdenLeida } from "./leer-excel";
 
@@ -320,6 +321,35 @@ export async function leerPagosCompraLibres(supabase: SupabaseClient, desde: str
     .filter((p) => p.ordenes > 0 && p.total > 0);
 }
 
+/**
+ * Los pagos por lote de Financiamientos (PAG-0002: una transferencia al financista que cubre varias órdenes) entre dos
+ * fechas que ningún débito del banco tiene vinculado. Sin las migraciones 1002 o 1012 no hay ninguno.
+ */
+export async function leerPagosFinanciamientoLibres(supabase: SupabaseClient, desde: string, hasta: string): Promise<PagoCompraEmp[]> {
+  const usados = await supabase.from("conc_pares").select("pago_financiamiento_id").eq("clase", "pago_financiamiento").eq("estado", "confirmado").limit(5000);
+  if (usados.error) return [];
+  const { data, error } = await supabase.from("fin_financiamiento_pagos").select("id, numero, fecha, monto").gte("fecha", desde).lte("fecha", hasta).order("fecha").limit(1000);
+  if (error || !data?.length) return [];
+  const tomados = new Set((usados.data ?? []).map((u) => u.pago_financiamiento_id as string));
+  const libres = data.filter((p) => !tomados.has(p.id as string));
+  if (!libres.length) return [];
+  // Las órdenes que cubre cada pago: sus abonos, sin las cuentas entre países que dejan (`vinculo_de`).
+  const abonos = await supabase.from("fin_grupo_movimientos").select("pago_id").in("pago_id", libres.map((p) => p.id as string)).eq("tipo", "abono").is("vinculo_de", null).limit(5000);
+  const cuantas = new Map<string, number>();
+  for (const a of abonos.data ?? []) cuantas.set(a.pago_id as string, (cuantas.get(a.pago_id as string) ?? 0) + 1);
+  return libres
+    .map((p) => ({
+      id: p.id as string,
+      dia: String(p.fecha).slice(0, 10),
+      total: Math.round(Number(p.monto) * 100) / 100,
+      ordenes: cuantas.get(p.id as string) ?? 0,
+      referencia: null,
+      origen: "financiamiento" as const,
+      codigo: codigoPago(Number(p.numero)),
+    }))
+    .filter((p) => p.ordenes > 0 && p.total > 0);
+}
+
 export const SIN_MIGRACION_V2 = "Falta correr la migración 0916 (conciliación bancaria v2) en Supabase.";
 
 /**
@@ -456,7 +486,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
   });
 
   const propias = new Set(ids);
-  const [movsUsados, cobrosUsados, ordenesDeOtras, clientes, semanas, retiros, pagosCompra] = await Promise.all([
+  const [movsUsados, cobrosUsados, ordenesDeOtras, clientes, semanas, retiros, pagosDeCompras, pagosDeFinanciamientos] = await Promise.all([
     confirmadosDe(supabase, "movimiento_id", movsDb.map((m) => m.id)),
     confirmadosDe(supabase, "cobro_id", cobrosDb.map((c) => c.id)),
     // Las órdenes son de todas las cuentas: la que ya es la propuesta elegida de una línea de otra cuenta u otro mes no
@@ -472,6 +502,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
     leerSemanasDelivery(supabase, sumarDias(desde, -21), hasta),
     leerRetirosLibres(supabase, sumarDias(desde, -DIAS_RETIRO - 3), hasta),
     leerPagosCompraLibres(supabase, sumarDias(inicio, -DIAS_PAGO_COMPRA), sumarDias(fin, DIAS_PAGO_COMPRA)),
+    leerPagosFinanciamientoLibres(supabase, sumarDias(inicio, -DIAS_PAGO_COMPRA), sumarDias(fin, DIAS_PAGO_COMPRA)),
   ]);
   const clienteDe = new Map(clientes.map((c) => [c.orden_id, c.nombre]));
   const movimientos: MovEmp[] = movsDb
@@ -509,6 +540,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
   }));
 
   const toleranciaCent = await leerToleranciaCent(supabase);
+  const pagosCompra = [...pagosDeCompras, ...pagosDeFinanciamientos];
   const r = emparejar(lineas, { movimientos, cobros, ordenes, semanas, retiros, pagosCompra }, { toleranciaCent }, new Set(descartadosDb.map((d) => d.grupo)));
 
   // Se borran las sugerencias anteriores de estas líneas y se guardan las nuevas.
@@ -530,6 +562,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
       del_unidad_id: x.clase === "delivery" ? (x.delivery?.unidadId ?? null) : null,
       ...(x.clase === "retiro" ? { retiro_id: x.id } : {}),
       ...(x.clase === "pago_compra" ? { pago_compra_id: x.id } : {}),
+      ...(x.clase === "pago_financiamiento" ? { pago_financiamiento_id: x.id } : {}),
       monto: x.monto,
       comision: x.comision ?? 0,
       puntaje: p.puntaje,
