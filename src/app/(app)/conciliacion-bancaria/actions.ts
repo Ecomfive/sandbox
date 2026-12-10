@@ -12,6 +12,7 @@ import { estadoDeLinea, redondeoPendiente, type EstadoLinea } from "@/lib/concil
 import { ORIGEN_CONCILIACION, enTrozos, leerToleranciaCent, planIngresos, recalcularCuentaMes, SIN_MIGRACION_V2 } from "@/lib/conciliacion/guardar";
 import { PREFIJO_INGRESO, movimientosIngreso } from "@/lib/conciliacion/ingreso";
 import { etiquetaFuente } from "@/lib/conciliacion/cargar";
+import { enlazarFacturasAlLibro } from "@/lib/compras/factura-libro";
 import { PREFIJO_PAGO_COMPRA, TIPOS_DESGLOSE, UNIDAD_DESGLOSE, desglosePago, revisarCargos, type CargosDelBanco, type ClaveTipoDesglose, type OrdenDelPago, type OrigenPago } from "@/lib/conciliacion/pago-compra";
 import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { BUCKET_COMPROBANTES, tipoComprobante } from "@/lib/finanzas/comprobantes-servidor";
@@ -334,6 +335,8 @@ async function asentarPagosDeCompras(
       // Sin comprobante copiado: sigue en Compras › Pagos asignados.
     }
   }
+  // La factura de cada compra (migración 1015), en la línea de su orden. Sin facturas subidas no hace nada.
+  await enlazarFacturasAlLibro(supabase, { pagoIds: idsDe("compra") }, quien);
   await registrarAuditoriaLote(
     creados.map((c) => ({ accion: "desglosar_pago_compras", entidad: "fin_movimientos", entidadId: c.id as string, detalle: "Creado al conciliar un pago de compras o al financista" })),
   );
