@@ -36,7 +36,7 @@ const ESTADO_PEDIDO: Record<string, string> = { entregada: "entregado", devuelta
 type LineaForm = Linea & { marcado: boolean };
 
 /** Cambios y reembolsos › Nueva solicitud (16 nov 2026): el formulario con la vista previa del texto de siempre. */
-export function FormularioSolicitud({ personas, hoy, puedeCuentas, usuarioId }: { personas: Persona[]; hoy: string; puedeCuentas: boolean; usuarioId: string }) {
+export function FormularioSolicitud({ personas, hoy, usuarioId }: { personas: Persona[]; hoy: string; usuarioId: string }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [ocupado, empezar] = useTransition();
@@ -107,7 +107,7 @@ export function FormularioSolicitud({ personas, hoy, puedeCuentas, usuarioId }: 
         responsableId: responsable || null,
         causa,
         fecha: fecha || null,
-        cuenta: puedeCuentas && t("reembolso") ? cuenta.trim() || null : null,
+        cuenta: t("reembolso") ? cuenta.trim() || null : null,
         programar: programar && conReparto,
       });
       if (r.error) mostrarToast(r.error, "destructive");
@@ -261,14 +261,10 @@ export function FormularioSolicitud({ personas, hoy, puedeCuentas, usuarioId }: 
                   </select>
                 </label>
               </div>
-              {puedeCuentas ? (
-                <label className={etiqueta}>
-                  Datos para el reembolso <span className="text-xs font-normal text-muted-foreground">(solo los ve Finanzas; se borran al marcar Hecho)</span>
-                  <textarea value={cuenta} onChange={(e) => setCuenta(e.target.value)} rows={3} maxLength={1000} placeholder="Titular, banco, tipo y número de cuenta (o Yappy)" className={`${fieldClass} resize-y font-normal`} />
-                </label>
-              ) : (
-                <p className="m-0 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Los datos bancarios del cliente los anota Finanzas en la solicitud.</p>
-              )}
+              <label className={etiqueta}>
+                Datos para el reembolso <span className="text-xs font-normal text-muted-foreground">(al guardar solo los ve Finanzas; se borran al marcar Hecho)</span>
+                <textarea value={cuenta} onChange={(e) => setCuenta(e.target.value)} rows={3} maxLength={1000} placeholder="Titular, banco, tipo y número de cuenta (o Yappy)" className={`${fieldClass} resize-y font-normal`} />
+              </label>
             </div>
           )}
           <label className={etiqueta}>

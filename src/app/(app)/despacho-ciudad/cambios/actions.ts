@@ -327,16 +327,24 @@ export async function avisarClienteCaso(itemId: string): Promise<{ error: string
   return { url: `https://wa.me/${wa}?text=${encodeURIComponent(texto)}` };
 }
 
-/** Guarda (o borra, con texto vacío) los datos para hacer el reembolso. Solo con el permiso «despacho-cambios-cuentas». */
+/**
+ * Guarda los datos para hacer el reembolso. Quien puede modificar el módulo los anota cuando todavía no hay (los asesores, 10 dic 2026); verlos,
+ * cambiarlos o borrarlos (texto vacío) pide el permiso «despacho-cambios-cuentas»: así nadie reemplaza a ciegas la cuenta que otra persona escribió.
+ */
 export async function guardarCuentaCaso(itemId: string, datos: string): Promise<Resultado> {
   const r = await casoConPermiso(itemId);
   if ("error" in r) return r;
-  if (!puedeVerCuentas(r.usuario)) return { error: "No tienes permiso para los datos del reembolso." };
+  const completo = puedeVerCuentas(r.usuario);
   const t = String(datos ?? "").trim().slice(0, 1000);
-  const { error } = t
-    ? await r.supabase.from("postventa_cuentas").upsert({ item_id: itemId, datos: t, escrito_por: r.usuario.id, escrito_en: new Date().toISOString() }, { onConflict: "item_id" })
-    : await r.supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
-  if (error) return { error: "No se pudo guardar." };
+  if (!completo && !t) return { error: "Escribe los datos para el reembolso." };
+  if (!completo && r.fila.estado === "Hecho") return { error: "La solicitud ya está hecha." };
+  const nueva = { item_id: itemId, datos: t, escrito_por: r.usuario.id, escrito_en: new Date().toISOString() };
+  const { error } = !completo
+    ? await r.supabase.from("postventa_cuentas").insert(nueva)
+    : t
+      ? await r.supabase.from("postventa_cuentas").upsert(nueva, { onConflict: "item_id" })
+      : await r.supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
+  if (error) return { error: error.code === "23505" ? "Ya hay datos anotados: solo Finanzas puede cambiarlos." : "No se pudo guardar." };
   await registrarCaso(r.supabase, itemId, autorDe(r.usuario), t ? "Anotó los datos para el reembolso" : "Borró los datos para el reembolso");
   enMonday(() => reflejarCasoEnMonday(r.supabase, itemId, ["cuenta"]));
   return {};
@@ -593,7 +601,9 @@ export async function crearSolicitud(d: NuevaSolicitud): Promise<Resultado & { i
   if (error && causa && /causa/.test(error.message)) ({ error } = await supabase.from("mon_postventa").insert(fila));
   if (error) return { error: /column|relation/.test(error.message) ? "Falta correr en Supabase la migración 0972." : "No se pudo crear la solicitud." };
   await registrarCaso(supabase, itemId, autor, "Creada en el sistema");
-  if (d.cuenta && puedeVerCuentas(usuario)) await supabase.from("postventa_cuentas").insert({ item_id: itemId, datos: String(d.cuenta).trim().slice(0, 1000), escrito_por: usuario.id });
+  // La cuenta la anota quien crea la solicitud, aunque después no la pueda ver (los asesores, 10 dic 2026).
+  const cuenta = tipos.includes("reembolso") ? String(d.cuenta ?? "").trim().slice(0, 1000) : "";
+  if (cuenta) await supabase.from("postventa_cuentas").insert({ item_id: itemId, datos: cuenta, escrito_por: usuario.id });
   // A Monday, como se escribía a mano (10 dic 2026). Si falla, la tarea `monday` la reintenta.
   enMonday(() => crearCasoEnMonday(supabase, itemId));
   if (fila.responsable_id && fila.responsable_id !== usuario.id)

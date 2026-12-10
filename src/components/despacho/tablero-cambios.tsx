@@ -540,7 +540,28 @@ function PanelCaso({
             Datos para el reembolso
           </h3>
           {detalle.cuenta === undefined ? (
-            <p className="m-0 text-xs text-muted-foreground">{detalle.hayCuenta ? "Hay datos guardados: solo los ve Finanzas." : "Sin datos guardados. Solo Finanzas los ve y los escribe."}</p>
+            // Sin permiso de verlos: se anotan si todavía no hay, y después no se muestran.
+            detalle.hayCuenta || !puedeEscribir || fila.estado === "Hecho" ? (
+              <p className="m-0 text-xs text-muted-foreground">{detalle.hayCuenta ? "Ya están anotados: solo los ve Finanzas." : "Sin datos guardados."}</p>
+            ) : (
+              <>
+                <textarea
+                  value={cuenta ?? ""}
+                  onChange={(e) => setCuenta(e.target.value)}
+                  rows={3}
+                  maxLength={1000}
+                  aria-label="Titular, banco y cuenta"
+                  placeholder="Titular, banco, tipo y número de cuenta (o Yappy)"
+                  className={`${fieldClass} resize-y`}
+                />
+                <p className="m-0 text-[11px] text-muted-foreground">Al guardar solo los ve Finanzas. Se borran cuando la solicitud pasa a Hecho.</p>
+                {cuenta?.trim() && (
+                  <button type="button" disabled={ocupado} onClick={() => correr(() => guardarCuentaCaso(fila.itemId, cuenta), "Datos guardados.", () => setCuenta(null))} className={`self-start rounded-md border border-border px-3 py-1.5 text-xs font-medium ${anilloFoco}`}>
+                    Guardar datos
+                  </button>
+                )}
+              </>
+            )
           ) : (
             <>
               <textarea
