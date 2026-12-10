@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { filasDeCostos, revisarCostos, type CostosGuardados, type CostosOperacion, type EntregasMeta, type FilaCosto } from "@/lib/meta-ads/costos-operacion";
+import { filasDeCostos, revisarCostos, type CostoExtra, type CostosGuardados, type CostosOperacion, type EntregasMeta, type FilaCosto } from "@/lib/meta-ads/costos-operacion";
 import { horaDeMeta } from "@/lib/meta-ads/hora";
 import { guiaDeTope, topeDeProducto, type TopeProducto } from "@/lib/meta-ads/limite";
 import { dolares } from "@/lib/meta-ads/metricas";
@@ -33,6 +33,17 @@ const CAMPOS: { clave: keyof CostosOperacion; nombre: string }[] = [
   { clave: "cod", nombre: "Comisión contra entrega (US$)" },
   { clave: "operativo", nombre: "Costo operativo por venta (US$)" },
 ];
+/** Los costos que define Finanzas (10 dic 2026): vacíos no cambian la cuenta. */
+const CAMPOS_FINANZAS: { clave: CostoExtra; nombre: string }[] = [
+  { clave: "envioCiudad", nombre: "Envío en ciudad (US$)" },
+  { clave: "envioInterior", nombre: "Envío al interior (US$)" },
+  { clave: "devolucion", nombre: "Pedido no entregado: flete de regreso o fallido (US$)" },
+  { clave: "dano", nombre: "Producto que se pierde en una devolución (%)" },
+  { clave: "cobro", nombre: "Comisión de cobro (% de la venta)" },
+  { clave: "itbms", nombre: "ITBMS incluido en el precio (%)" },
+  { clave: "reserva", nombre: "Utilidad mínima por venta entregada (US$)" },
+];
+const TODOS_LOS_CAMPOS = [...CAMPOS.map((c) => c.clave), ...CAMPOS_FINANZAS.map((c) => c.clave)] as (keyof CostosOperacion)[];
 
 const criterio = (valor: string, etiqueta: string, sentido: "asc" | "desc", de: (f: FilaCosto) => number | string | null): CriterioOrden<FilaCosto> => ({ valor, etiqueta, grupo: "Costos", sentido, de });
 const CRITERIOS: CriterioOrden<FilaCosto>[] = [
@@ -63,6 +74,7 @@ function estadoDeFila(f: FilaCosto, tope: number | null): EstadoRentable | null 
   if (f.cpa > r.cpaParaNoPerder) return "pierde";
   if (tope !== null && f.cpa > tope) return "sobre_tope_rentable";
   if (r.cpaParaNoPerder > 0 && f.cpa >= r.cpaParaNoPerder * MARGEN_FINO) return "margen_fino";
+  if (r.cpaMaximo !== undefined && f.cpa > r.cpaMaximo) return "margen_fino";
   return "bien";
 }
 
@@ -164,13 +176,25 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [guardando, iniciar] = useTransition();
-  const aTexto = (c: CostosOperacion) => ({ envio: String(c.envio), cod: String(c.cod), operativo: String(c.operativo) });
+  const aTexto = (c: CostosOperacion): Record<keyof CostosOperacion, string> => ({
+    envio: String(c.envio),
+    cod: String(c.cod),
+    operativo: String(c.operativo),
+    envioCiudad: c.envioCiudad === undefined ? "" : String(c.envioCiudad),
+    envioInterior: c.envioInterior === undefined ? "" : String(c.envioInterior),
+    devolucion: c.devolucion === undefined ? "" : String(c.devolucion),
+    dano: c.dano === undefined ? "" : String(c.dano),
+    cobro: c.cobro === undefined ? "" : String(c.cobro),
+    itbms: c.itbms === undefined ? "" : String(c.itbms),
+    reserva: c.reserva === undefined ? "" : String(c.reserva),
+  });
   const [escrito, setEscrito] = useState(() => aTexto(costos));
   const [orden, setOrden] = useState<Orden | null>(null);
   const [todas, setTodas] = useState(false);
   const revisado = revisarCostos(escrito);
   const usados = "costos" in revisado ? revisado.costos : costos;
-  const cambiado = "costos" in revisado && CAMPOS.some((c) => revisado.costos[c.clave] !== costos[c.clave]);
+  const cambiado = "costos" in revisado && TODOS_LOS_CAMPOS.some((c) => revisado.costos[c] !== costos[c]);
+  const conFinanzas = CAMPOS_FINANZAS.some((c) => usados[c.clave] !== undefined);
 
   const filas = entrega ? filasDeCostos(productos.map((p) => ({ clave: p.clave, nombre: p.nombre, gasto: p.r.gasto, compras: p.r.compras })), entrega.productos, entrega.tienda, usados, entrega.economia) : [];
   // Un análisis guardado antes del 27 nov 2026 no trae la venta ni el costo del producto: salen con el siguiente.
@@ -196,7 +220,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
     });
 
   return (
-    <SeccionPlegable titulo="Costo de cada venta entregada" resumen={`Envío ${dolares(usados.envio)} · Operativo ${dolares(usados.operativo)}`} derecha={<span className="hidden sm:inline">Con el costo del producto de Compras · sin flete ni IVA</span>} sinRelleno>
+    <SeccionPlegable titulo="Costo de cada venta entregada" resumen={`Envío ${dolares(usados.envio)} · Operativo ${dolares(usados.operativo)}`} derecha={<span className="hidden sm:inline">Con el costo puesto del producto (Costos de producto) o, si falta, el de Compras</span>} sinRelleno>
       <form
         className="flex flex-wrap items-end gap-3 border-b border-border px-4 py-3"
         onSubmit={(e) => {
@@ -210,6 +234,17 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
             <input type="number" inputMode="decimal" min="0" max="500" step="0.01" value={escrito[c.clave]} onChange={(e) => setEscrito((x) => ({ ...x, [c.clave]: e.target.value }))} className={`${fieldClassSm} w-44 text-foreground`} />
           </label>
         ))}
+        <details className="basis-full text-xs" open={conFinanzas || undefined}>
+          <summary className="min-h-6 cursor-pointer font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground">Costos de Finanzas{conFinanzas ? "" : " (sin definir: la cuenta es la de siempre)"}</summary>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            {CAMPOS_FINANZAS.map((c) => (
+              <label key={c.clave} className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                {c.nombre}
+                <input type="number" inputMode="decimal" min="0" max="500" step="0.01" placeholder="Sin definir" value={escrito[c.clave]} onChange={(e) => setEscrito((x) => ({ ...x, [c.clave]: e.target.value }))} className={`${fieldClassSm} w-44 text-foreground`} />
+              </label>
+            ))}
+          </div>
+        </details>
         {escribe && cambiado && (
           <>
             <button type="submit" disabled={guardando} className="min-h-9 cursor-pointer rounded-md bg-foreground px-4 py-1.5 text-xs font-medium text-background hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 disabled:opacity-60">
@@ -357,7 +392,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                           {f.economia?.costoProducto != null ? (
                             <>
                               <span className="block">{dolares(f.economia.costoProducto)}</span>
-                              <span className="block text-xs text-muted-foreground">{f.economia.fuente === "matriz" ? "de la Matriz" : `${f.economia.unidades ?? 1} ud. por pedido`}</span>
+                              <span className="block text-xs text-muted-foreground">{f.economia.fuente === "matriz" ? "de la Matriz" : f.economia.fuente === "hoja" ? `costo puesto · ${f.economia.unidades ?? 1} ud.` : `${f.economia.unidades ?? 1} ud. por pedido`}</span>
                             </>
                           ) : (
                             <span className="text-muted-foreground">{f.economia?.costoUnitario != null ? `${dolares(f.economia.costoUnitario)} por unidad` : "Sin costo"}</span>
@@ -378,6 +413,7 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
                         </td>
                         <td className="px-3 py-2.5 text-right">
                           {f.rentabilidad ? <span className={`font-semibold ${f.cpa !== null && f.cpa > f.rentabilidad.cpaParaNoPerder ? "text-destructive" : ""}`}>{dolares(f.rentabilidad.cpaParaNoPerder)}</span> : "—"}
+                          {f.rentabilidad?.cpaMaximo !== undefined && <span className="block text-xs text-muted-foreground">máximo {dolares(f.rentabilidad.cpaMaximo)}</span>}
                         </td>
                         <td className="px-3 py-2.5 text-right">
                           <TopeEnTabla t={topeDe(f.clave)} />
@@ -410,8 +446,10 @@ export function CalculadoraCostos({ productos, entrega, costos, guardados, escri
               <li>% de envío: pedidos enviados entre los ya decididos (enviados, cancelados o sin gestionar). % de entrega: entregados entre entregados y devueltos. Pedidos de la tienda de los últimos 180 días.</li>
               <li>CPA real = CPA de Meta ÷ (% de envío × % de entrega).</li>
               <li>Envíos = envío + comisión × % de entrega + (1 − % de entrega) × envío.</li>
+              <li>Costos de Finanzas (opcionales; vacíos no cambian nada). Con el envío en ciudad y al interior, el envío de cada producto es la mezcla según a dónde van sus pedidos (por la etiqueta de zona; con menos de 10 pedidos con zona, el envío único). A los envíos se suman la comisión de cobro (% de la venta) y, por cada pedido que no se entrega, el flete de regreso o fallido y la parte del producto que se pierde. Con el ITBMS, la venta cuenta sin el impuesto (precio ÷ (1 + %)).</li>
+              <li>CPA máximo = (utilidad bruta − utilidad mínima) × % de envío × % de entrega: el CPA de Meta más alto que todavía deja la utilidad mínima por venta entregada. Solo sale si se escribe la utilidad mínima; pasar de él cuenta como «Margen fino».</li>
               <li>Costo por venta entregada = CPA real + envíos + costo operativo.</li>
-              <li>Venta: lo que se cobra por pedido, con los pedidos entregados de solo ese producto de los últimos 180 días (hacen falta al menos 5). Producto: costo por unidad × unidades del pedido; un 2x1 o un «PACK 2» cuenta como 2 unidades. El costo es el promedio de Compras (primero el del país); si no hay, el de la Matriz, que puede estar desactualizado. Sin flete ni IVA.</li>
+              <li>Venta: lo que se cobra por pedido, con los pedidos entregados de solo ese producto de los últimos 180 días (hacen falta al menos 5). Producto: costo por unidad × unidades del pedido; un 2x1 o un «PACK 2» cuenta como 2 unidades. El costo es el costo puesto de Costos de producto (compra, impuestos, envío y financiamiento de la última compra que llegó; solo Panamá); si no está ahí, el promedio de Compras (primero el del país); si no hay, el de la Matriz, que puede estar desactualizado. Sin flete ni IVA.</li>
               <li>Utilidad bruta = venta − producto − envíos − operativo (sin los anuncios). Reglas de producto: venta de $22.99 o más, utilidad bruta de $4 o más, margen bruto de 15 % o más y utilidad bruta al menos igual a lo que cuesta el producto.</li>
               <li>Ganancia por venta entregada = venta − producto − costo por venta entregada. En rojo y con «pierde»: con el CPA de ahora se pierde plata en cada venta.</li>
               <li>CPA para no perder = (venta − producto − envíos − operativo) × % de envío × % de entrega: el CPA de Meta más alto con el que una venta entregada todavía no pierde. Por ahora solo informa: no cambia el CPA tope ni lo que el sistema recomienda apagar.</li>

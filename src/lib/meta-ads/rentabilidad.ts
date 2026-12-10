@@ -8,13 +8,14 @@
 //   Ganancia por venta entregada = venta − producto − costo por venta entregada (CPA real + envíos + operativo).
 // Lógica pura, con prueba.
 
-import type { CostoDeVenta, CostosOperacion } from "./costos-operacion";
+import { enviosPorVenta, impuestoDe, type CostoDeVenta, type CostosOperacion } from "./costos-operacion";
 import { esSuplementoDeCampana } from "./suplementos";
 import { DIAS_RECIENTES } from "./ventana";
 
-export type FuenteCosto = "compras_pais" | "compras_todos" | "matriz";
+export type FuenteCosto = "hoja" | "compras_pais" | "compras_todos" | "matriz";
 
 export const NOMBRE_FUENTE: Record<FuenteCosto, string> = {
+  hoja: "costo puesto de Costos de producto (compra, impuestos, envío y financiamiento)",
   compras_pais: "costo promedio de Compras del país",
   compras_todos: "costo promedio de Compras (todos los países)",
   matriz: "costo de la Matriz (puede estar desactualizado)",
@@ -43,6 +44,8 @@ export interface EconomiaProducto {
   conPendientes?: boolean;
   /** El precio publicado en la tienda, de un producto que todavía no tiene pedidos. */
   precioCatalogo?: number | null;
+  /** De sus pedidos con zona, la parte que va a ciudad (0 a 1); null si casi ninguno la trae. */
+  ciudad?: number | null;
 }
 
 /**
@@ -117,16 +120,25 @@ export interface Rentabilidad {
   pierde: boolean;
   /** Un suplemento no se vende por debajo de $29.99. */
   suplemento?: boolean;
+  /** El CPA de Meta más alto que todavía deja la utilidad mínima por venta entregada; solo si Finanzas escribió una. */
+  cpaMaximo?: number;
+}
+
+/** El CPA de Meta más alto que deja la utilidad mínima (`reserva`) por venta entregada; undefined si no se escribió una. */
+export function cpaMaximoDe(paraAnuncios: number, envio: number, entrega: number, c: CostosOperacion): number | undefined {
+  return (c.reserva ?? 0) > 0 ? redondear(Math.max(0, (paraAnuncios - (c.reserva ?? 0)) * envio * entrega)) : undefined;
 }
 
 /** Cuánto deja cada venta entregada y hasta qué CPA de Meta no se pierde. Null si faltan la venta, el costo, el % de envío o el de entrega, o si hay muy pocos pedidos. */
 export function rentabilidadDe(e: EconomiaProducto | null | undefined, envio: number | null, entrega: number | null, c: CostosOperacion, costoVenta: CostoDeVenta | null): Rentabilidad | null {
   if (!e || e.pedidos < MIN_PEDIDOS_RENTABILIDAD || e.venta === null || e.costoProducto === null) return null;
   if (envio === null || entrega === null || envio <= 0 || entrega <= 0) return null;
-  const envios = c.envio + c.cod * entrega + (1 - entrega) * c.envio;
-  const paraAnuncios = e.venta - e.costoProducto - envios - c.operativo;
+  const envios = enviosPorVenta(c, entrega, { venta: e.venta, producto: e.costoProducto, ciudad: e.ciudad });
+  const impuesto = impuestoDe(c, e.venta);
+  const paraAnuncios = e.venta - impuesto - e.costoProducto - envios - c.operativo;
   const cpaParaNoPerder = Math.max(0, paraAnuncios * envio * entrega);
-  const ganancia = costoVenta ? e.venta - e.costoProducto - costoVenta.total : null;
+  const ganancia = costoVenta ? e.venta - impuesto - e.costoProducto - costoVenta.total : null;
+  const cpaMaximo = cpaMaximoDe(paraAnuncios, envio, entrega, c);
   return {
     venta: e.venta,
     producto: e.costoProducto,
@@ -135,6 +147,7 @@ export function rentabilidadDe(e: EconomiaProducto | null | undefined, envio: nu
     ganancia: ganancia === null ? null : redondear(ganancia),
     pierde: ganancia !== null && ganancia < 0,
     suplemento: esSuplementoDeCampana(e.clave),
+    ...(cpaMaximo === undefined ? {} : { cpaMaximo }),
   };
 }
 
@@ -156,6 +169,10 @@ export interface LimiteProducto {
   unidades: number | null;
   /** Un suplemento no se vende por debajo de $29.99. */
   suplemento?: boolean;
+  /** El CPA de Meta más alto que deja la utilidad mínima; solo si Finanzas escribió una. */
+  cpaMaximo?: number;
+  /** La parte de sus pedidos que va a ciudad. */
+  ciudad?: number | null;
 }
 
 /** Desde esta parte del límite para no perder, el margen es fino. */
@@ -172,7 +189,7 @@ export function limitesDeProductos(
     const t = tasasDe(e.clave);
     const r = rentabilidadDe(e, t.envio, t.entrega, c, null);
     if (!r || t.envio === null || t.entrega === null) continue;
-    salida.set(e.clave, { venta: r.venta, producto: r.producto, paraAnuncios: r.paraAnuncios, envio: t.envio, entrega: t.entrega, cpaParaNoPerder: r.cpaParaNoPerder, fuente: e.fuente, unidades: e.unidades, suplemento: r.suplemento });
+    salida.set(e.clave, { venta: r.venta, producto: r.producto, paraAnuncios: r.paraAnuncios, envio: t.envio, entrega: t.entrega, cpaParaNoPerder: r.cpaParaNoPerder, fuente: e.fuente, unidades: e.unidades, suplemento: r.suplemento, ...(r.cpaMaximo === undefined ? {} : { cpaMaximo: r.cpaMaximo }), ciudad: e.ciudad ?? null });
   }
   return salida;
 }
@@ -189,6 +206,8 @@ export function estadoRentable(cpaMeta: number, tope: number, l: LimiteProducto)
   if (cpaMeta > l.cpaParaNoPerder) return "pierde";
   if (cpaMeta > tope) return "sobre_tope_rentable";
   if (l.cpaParaNoPerder > 0 && cpaMeta >= l.cpaParaNoPerder * MARGEN_FINO) return "margen_fino";
+  // Con utilidad mínima escrita, pasar del CPA máximo ya es margen fino aunque no se pierda.
+  if (l.cpaMaximo !== undefined && cpaMeta > l.cpaMaximo) return "margen_fino";
   return "bien";
 }
 
@@ -220,7 +239,7 @@ function avisoDeCpa(cpaMeta: number, tope: number, l: LimiteProducto, periodo: s
   if (estado === "sobre_tope_rentable")
     return { estado, tono: "info", titulo: "Ojo con la rentabilidad:", texto: `aunque pasa del tope, cada venta entregada todavía deja ${usd(deja)} (no pierde hasta un CPA de ${usd(l.cpaParaNoPerder)}; ${base}). La regla del tope sigue; antes de cortar, mira si conviene rescatar lo que vende.` };
   if (estado === "margen_fino")
-    return { estado, tono: "info", titulo: "Margen fino:", texto: `cada venta entregada deja solo ${usd(deja)}: ya va en el ${pct(cpaMeta / l.cpaParaNoPerder)} del límite para no perder (${usd(l.cpaParaNoPerder)}; ${base}).` };
+    return { estado, tono: "info", titulo: "Margen fino:", texto: `cada venta entregada deja solo ${usd(deja)}: ya va en el ${pct(cpaMeta / l.cpaParaNoPerder)} del límite para no perder (${usd(l.cpaParaNoPerder)}${l.cpaMaximo !== undefined ? `; el CPA máximo con la utilidad mínima es ${usd(l.cpaMaximo)}` : ""}; ${base}).` };
   return { estado, tono: "info", titulo: "Rentabilidad:", texto: `con el CPA de ${periodo} cada venta entregada deja ${usd(deja)}. No pierde hasta un CPA de ${usd(l.cpaParaNoPerder)} (${base}).` };
 }
 
@@ -297,7 +316,7 @@ export interface CuentaDeCampana {
 }
 
 export function cuentaDeCampana(gasto: number, compras: number, l: LimiteProducto, c: CostosOperacion): CuentaDeCampana {
-  const envios = c.envio + c.cod * l.entrega + (1 - l.entrega) * c.envio;
+  const envios = enviosPorVenta(c, l.entrega, { venta: l.venta, producto: l.producto, ciudad: l.ciudad });
   const entregadas = compras * l.envio * l.entrega;
   const cpaReal = entregadas > 0 ? gasto / entregadas : null;
   return {
