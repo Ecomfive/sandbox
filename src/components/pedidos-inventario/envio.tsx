@@ -301,7 +301,7 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
             {ocupado ? "Guardando…" : `Llegaron ${num(envio.cantidadEnviada)}`}
           </button>
           <button type="button" disabled={ocupado} onClick={corregir} className={`${BOTON_PEDIDO.secundario} min-h-11 flex-1 sm:flex-none`}>
-            Llegó otra cantidad
+            Otra cantidad o comentario
           </button>
         </div>
       )}

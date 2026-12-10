@@ -446,6 +446,8 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   enviar_pedido_inventario: "Envió un pedido a despacho (queda por confirmar)",
   en_proceso_productos_pedido: "Marcó productos de un pedido de despacho en proceso (o los volvió a pendientes)",
   recibir_pedido_inventario: "Despacho recibió un pedido y se hizo el traslado",
+  gestionar_novedad_pedido_inventario: "Inventario gestionó una novedad de un pedido",
+  reabrir_novedad_pedido_inventario: "Una novedad de un pedido volvió a quedar por gestionar",
   traslado_nota: "Cambió la nota de un traslado",
   levantamiento_inventario: "Registró un levantamiento de inventario",
   crear_producto: "Creó el producto",

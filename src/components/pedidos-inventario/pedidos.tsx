@@ -26,7 +26,7 @@ import { CampoSkuMaestro, ProveedorSkusMaestros, type OpcionSkuMaestro } from "@
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { usePlegado } from "@/app/(app)/crm-dropshippers/bandeja/usar-plegado";
-import { CalendarioIcon, CheckIcon, DescargarIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InventarioIcon, PedidoIcon } from "@/lib/nav-icons";
+import { AlertaIcon, CalendarioIcon, CheckIcon, DescargarIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InventarioIcon, PedidoIcon } from "@/lib/nav-icons";
 import {
   cambiosDeEdicion,
   agruparPorBodega,
@@ -1260,21 +1260,26 @@ export function TableroPedidos({
   cuenta,
   total,
   elegido,
+  novedades = null,
+  viendoNovedades = false,
 }: {
   modo: "despacho" | "inventario";
   ruta: string;
   cuenta: Record<EstadoPedido, number>;
   total: number;
   elegido: EstadoPedido | null;
+  /** Novedades por gestionar (10 dic 2026); null = esta pantalla no las tiene. La tarjeta va antes de «Entregado». */
+  novedades?: number | null;
+  viendoNovedades?: boolean;
 }) {
   const num = (n: number) => n.toLocaleString("es-PA");
   return (
     <TableroIndicadores etiqueta="Pedidos por estado">
-      <Indicador titulo="Total pedidos" icono={InventarioIcon} color="violeta" valor={num(total)} detalle="abiertos y cerrados de 30 días" href={ruta} activo={elegido === null} />
+      <Indicador titulo="Total pedidos" icono={InventarioIcon} color="violeta" valor={num(total)} detalle="abiertos y cerrados de 30 días" href={ruta} activo={elegido === null && !viendoNovedades} />
       {ESTADOS.filter((e) => e.clave !== "cancelado" && (e.clave !== "enviado" || cuenta.enviado > 0)).map((e) => {
         const t = TARJETA_ESTADO[e.clave as keyof typeof TARJETA_ESTADO];
         const n = cuenta[e.clave];
-        return (
+        const tarjeta = (
           <Indicador
             key={e.clave}
             titulo={modo === "inventario" && e.clave === "solicitud" ? "Por atender (Solicitud)" : e.etiqueta}
@@ -1286,6 +1291,22 @@ export function TableroPedidos({
             href={elegido === e.clave ? ruta : `${ruta}?estado=${e.clave}`}
             activo={elegido === e.clave}
           />
+        );
+        if (e.clave !== "recibido" || novedades === null) return tarjeta;
+        return (
+          <Fragment key="novedades">
+            <Indicador
+              titulo="Novedades"
+              icono={AlertaIcon}
+              color="rojo"
+              punto={novedades ? "aviso" : undefined}
+              valor={num(novedades)}
+              detalle="llegó distinto o con comentario"
+              href={viendoNovedades ? ruta : `${ruta}?estado=novedades`}
+              activo={viendoNovedades}
+            />
+            {tarjeta}
+          </Fragment>
         );
       })}
     </TableroIndicadores>

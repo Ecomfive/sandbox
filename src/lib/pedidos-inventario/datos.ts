@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { numeroTraslado } from "@/lib/wms/traslado";
+import { DIAS_NOVEDADES } from "./novedades";
 import { conNombresDeHoy, esEstado, restarComprometido, type EstadoPedido, type PedidoInventario, type StockInventario, type StockPorBodegas } from "./reglas";
 
 export interface BodegaPedido {
@@ -142,20 +143,25 @@ async function nombresDeProductos(supabase: SupabaseClient, ids: string[]): Prom
  */
 export async function cargarPedidos(
   supabase: SupabaseClient,
-  opciones: { archivados?: boolean } = {},
+  opciones: { archivados?: boolean; novedades?: boolean } = {},
 ): Promise<{ pedidos: PedidoInventario[]; faltaMigracion: boolean; totalArchivados: number; sinArchivo: boolean; sinConfirmacion: boolean; sinEnProceso: boolean }> {
   const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const campos =
-    "id, numero, estado, pedido_por, pedido_por_nombre, creado_en, responsable_nombre, enviado_en, en_proceso_en, recibido_por_nombre, recibido_en, origen:wms_bodegas!despacho_pedidos_inventario_bodega_origen_id_fkey(nombre), traslado:wms_traslados!despacho_pedidos_inventario_traslado_id_fkey(numero), despacho_pedidos_inventario_items(id, orden, sku_id, producto, codigo, cantidad_pedida, nota, cantidad_entregada, observacion__EN_PROCESO__)";
+    "id, numero, estado, pedido_por, pedido_por_nombre, creado_en, responsable_nombre, enviado_en, en_proceso_en, recibido_por_nombre, recibido_en, origen:wms_bodegas!despacho_pedidos_inventario_bodega_origen_id_fkey(nombre), traslado:wms_traslados!despacho_pedidos_inventario_traslado_id_fkey(numero), despacho_pedidos_inventario_items(id, orden, sku_id, producto, codigo, cantidad_pedida, nota, cantidad_entregada, observacion__EN_PROCESO____NOVEDAD__)";
   // De qué bodega sale cada producto y lo confirmado (migración 0368).
   const conEnvios = "solicitud_grupo, bodega_asignada_id, asignada:wms_bodegas!despacho_pedidos_inventario_bodega_asignada_id_fkey(nombre), despacho_pedidos_inventario_envios(id, item_id, bodega_id, cantidad_enviada, cantidad_recibida, nota, confirmado_por_nombre, bodega:wms_bodegas(nombre), traslado:wms_traslados(numero))";
   let sinConfirmacion = false;
   let sinEnProceso = false;
+  let sinNovedades = false;
   // Los archivados (migración 0354, 23 nov 2026) salen de la lista de siempre y se ven aparte, sin el límite de 30 días.
   const consulta = (conArchivo: boolean) => {
-    const base = campos.replace("__EN_PROCESO__", sinEnProceso ? "" : ", en_proceso_en, en_proceso_por_nombre");
+    const base = campos
+      .replace("__EN_PROCESO__", sinEnProceso ? "" : ", en_proceso_en, en_proceso_por_nombre")
+      .replace("__NOVEDAD__", sinNovedades ? "" : ", novedad_cero, novedad_gestion, novedad_gestionada_en, novedad_gestionada_por_nombre, novedad_huella");
     const pedir = sinConfirmacion ? base : `${base}, ${conEnvios}`;
     const q = supabase.from("despacho_pedidos_inventario").select(conArchivo ? `${pedir}, archivado_en` : pedir);
+    // Las novedades miran más atrás y también lo archivado: archivar un pedido no da por atendido lo que llegó mal.
+    if (opciones.novedades) return q.gte("creado_en", new Date(Date.now() - DIAS_NOVEDADES * 86_400_000).toISOString()).order("creado_en", { ascending: false }).limit(1000);
     if (!conArchivo) return q.or(`estado.in.(solicitud,en_proceso,enviado),creado_en.gte.${desde}`).order("creado_en", { ascending: false }).limit(500);
     return (opciones.archivados ? q.not("archivado_en", "is", null) : q.is("archivado_en", null).or(`estado.in.(solicitud,en_proceso,enviado),creado_en.gte.${desde}`))
       .order("creado_en", { ascending: false })
@@ -163,6 +169,11 @@ export async function cargarPedidos(
   };
   let sinArchivo = false;
   let { data, error } = await consulta(true);
+  if (error && /novedad_/.test(error.message)) {
+    // Sin la migración 1015 todo carga como antes: se ven las novedades, pero no se pueden gestionar.
+    sinNovedades = true;
+    ({ data, error } = await consulta(true));
+  }
   if (error && /en_proceso_por_nombre|items(_\d+)?\.en_proceso_en/.test(error.message)) {
     // Sin la migración 0371 todo carga como antes, sin «En proceso» por producto.
     sinEnProceso = true;
@@ -228,6 +239,11 @@ export async function cargarPedidos(
         observacion: (it.observacion as string | null) ?? null,
         enProcesoEn: (it.en_proceso_en as string | null | undefined) ?? null,
         enProcesoPorNombre: (it.en_proceso_por_nombre as string | null | undefined) ?? null,
+        novedadCero: (it.novedad_cero as { bodega: string; nota: string | null } | null | undefined) ?? null,
+        novedadGestion: (it.novedad_gestion as string | null | undefined) ?? null,
+        novedadGestionadaEn: (it.novedad_gestionada_en as string | null | undefined) ?? null,
+        novedadGestionadaPor: (it.novedad_gestionada_por_nombre as string | null | undefined) ?? null,
+        novedadHuella: (it.novedad_huella as string | null | undefined) ?? null,
       })),
     } satisfies PedidoInventario;
   });
