@@ -155,12 +155,44 @@ export const TAREAS: DefTarea[] = [
   { clave: "cuadre-inventario", titulo: "Inventario contable contra el WMS", modulo: "cierre-mes", href: (p) => `/cierre-mes/${p.slice(0, 7)}#cuadres`, migracion: "0927" },
   { clave: "cuadre-dropi", titulo: "Cartera por cobrar contra Dropi", modulo: "cierre-mes", href: (p) => `/cierre-mes/${p.slice(0, 7)}#cuadres`, migracion: "0927" },
   { clave: "variaciones", titulo: "Variaciones contra el mes anterior explicadas", modulo: "cierre-mes", href: (p) => `/cierre-mes/${p.slice(0, 7)}#variaciones`, migracion: "0927" },
+  // Control desde diciembre de 2026 (10 dic 2026): solo aparecen del mes de control en adelante.
+  { clave: "pagos-compras", titulo: "Pagos de compras y al financista conciliados con el banco", modulo: "conciliacion-bancaria", href: () => "/conciliacion-bancaria", migracion: "1012" },
+  { clave: "retiros-banco", titulo: "Retiros de Dropi vinculados con su depósito", modulo: "conciliacion-bancaria", href: () => "/conciliacion-bancaria", migracion: "1011" },
+  { clave: "costos-compras", titulo: "Compras llegadas con sus costos asociados", modulo: "costos-mercancia", href: () => "/costos-mercancia", migracion: "0992" },
+  { clave: "ingresos-fuente", titulo: "Ingresos de cada tienda con una sola fuente", modulo: "libro-movimientos", href: () => "/libro-movimientos", migracion: "0901" },
+  { clave: "origen-libro", titulo: "De dónde salió el libro del mes", modulo: "libro-movimientos", href: () => "/libro-movimientos", migracion: "0901" },
   // QuickBooks Online (migración 0950): solo aparece con QuickBooks conectado o con algo leído.
   { clave: "quickbooks", titulo: "Ventas conciliadas con QuickBooks (< 1 %)", modulo: "cierre-mes", href: (p) => `/cierre-mes/quickbooks?mes=${p.slice(0, 7)}`, migracion: "0950" },
 ];
 
 /** Tareas que solo existen si su fuente está conectada (`DatosMes[campo]` distinto de `undefined`). */
-const TAREAS_OPCIONALES: Record<string, keyof DatosMes> = { quickbooks: "quickbooks" };
+const TAREAS_OPCIONALES: Record<string, keyof DatosMes> = {
+  quickbooks: "quickbooks",
+  "pagos-compras": "pagosCompras",
+  "retiros-banco": "retirosBanco",
+  "costos-compras": "costosCompras",
+  "origen-libro": "origenLibro",
+  "ingresos-fuente": "fuentesIngresos",
+};
+
+/** Cómo se le dice a cada fuente de los ingresos de una tienda. */
+export const ETIQUETA_FUENTE_INGRESO: Record<string, string> = { excel: "Excel", manual: "a mano", shopify: "Shopify (automático)", sistema: "el sistema" };
+
+/** La fuente de un ingreso de tienda: como `fuenteDeOrigen`, con Shopify aparte (es el que se apagó en diciembre). */
+export function fuenteDeIngreso(origen: string | null): "excel" | "manual" | "shopify" | "sistema" {
+  return origen === "ordenes_shopify" ? "shopify" : fuenteDeOrigen(origen);
+}
+
+/** Tareas que solo informan: nunca piden marcarse ni frenan el cierre. */
+export const TAREAS_INFORMATIVAS = new Set(["origen-libro"]);
+
+/** De dónde viene un movimiento del libro, por su origen: un Excel (o pegado desde Excel), escrito a mano o creado por el sistema. */
+export function fuenteDeOrigen(origen: string | null): "excel" | "manual" | "sistema" {
+  const o = (origen ?? "").trim().toLowerCase();
+  if (o === "manual" || o === "") return "manual";
+  if (o === "pegado" || /\.(xlsx|xlsm|xls|csv)$/.test(o)) return "excel";
+  return "sistema";
+}
 
 /**
  * Tareas que no se marcan a mano: se resuelven solo con los datos (las variaciones, escribiendo la explicación de cada
@@ -203,6 +235,16 @@ export interface DatosMes {
   cuadreDropi: { cuadre: CuadreGuardado | null; tolerancia: number } | null;
   /** Líneas del EERR que superan el umbral contra el mes anterior y cuántas siguen sin explicar. */
   variaciones: { superan: number; sinExplicar: number } | null;
+  /** Pagos de Compras › Pagos asignados y pagos por lote al financista del mes, y cuántos faltan por conciliar con el banco (`undefined` = mes anterior al control). */
+  pagosCompras?: { total: number; sinConciliar: number } | null;
+  /** Retiros de Dropi cerrados que se pidieron en el mes y cuántos no están vinculados con su depósito en el banco. */
+  retirosBanco?: { cerrados: number; sinVincular: number } | null;
+  /** Filas de Costos de producto que llegaron en el mes y cuántas siguen sin impuestos, envío ni otros (ni costo final puesto). */
+  costosCompras?: { filas: number; sinAsociados: number } | null;
+  /** Por tienda con ingresos en el EERR del mes: de qué fuentes vienen (más de una = riesgo de contarlos dos veces). */
+  fuentesIngresos?: { tienda: string; fuentes: string[] }[] | null;
+  /** Movimientos del libro del mes según de dónde salieron. */
+  origenLibro?: { excel: number; manual: number; sistema: number } | null;
   /** Ventas netas del EERR contra QuickBooks (`undefined` = QuickBooks sin conectar: la tarea no se muestra; `qbo` null = sin lectura del mes). */
   quickbooks?: { portal: number; qbo: number | null; desviacion: number | null } | null;
 }
@@ -312,6 +354,44 @@ const EVALUAR: Record<string, (d: DatosMes) => Evaluacion | null> = {
   "cuadre-inventario": (d) => (d.cuadreInventario ? evaluarCuadre(d.cuadreInventario.cuadre, d.cuadreInventario.tolerancia) : null),
   "cuadre-dropi": (d) => (d.cuadreDropi ? evaluarCuadre(d.cuadreDropi.cuadre, d.cuadreDropi.tolerancia) : null),
   variaciones: (d) => (d.variaciones ? evaluarVariaciones(d.variaciones) : null),
+  "pagos-compras": (d) => {
+    if (!d.pagosCompras) return null;
+    const { total, sinConciliar } = d.pagosCompras;
+    if (total === 0) return { resultado: "ok", detalle: "Sin pagos de compras en el mes" };
+    if (sinConciliar > 0) return { resultado: "falta", detalle: `${sinConciliar} de ${plural(total, "pago", "pagos")} sin conciliar con el banco` };
+    return { resultado: "ok", detalle: plural(total, "pago conciliado", "pagos conciliados") };
+  },
+  "retiros-banco": (d) => {
+    if (!d.retirosBanco) return null;
+    const { cerrados, sinVincular } = d.retirosBanco;
+    if (cerrados === 0) return { resultado: "ok", detalle: "Sin retiros cerrados en el mes" };
+    if (sinVincular > 0) return { resultado: "revisar", detalle: `${sinVincular} de ${plural(cerrados, "retiro cerrado", "retiros cerrados")} sin vincular con su depósito` };
+    return { resultado: "ok", detalle: plural(cerrados, "retiro vinculado", "retiros vinculados") };
+  },
+  "costos-compras": (d) => {
+    if (!d.costosCompras) return null;
+    const { filas, sinAsociados } = d.costosCompras;
+    if (filas === 0) return { resultado: "ok", detalle: "Ninguna compra llegó en el mes" };
+    if (sinAsociados > 0) return { resultado: "revisar", detalle: `${sinAsociados} de ${plural(filas, "fila", "filas")} sin impuestos, envío ni otros costos` };
+    return { resultado: "ok", detalle: `${plural(filas, "fila", "filas")} con sus costos` };
+  },
+  "ingresos-fuente": (d) => {
+    if (!d.fuentesIngresos) return null;
+    if (!d.fuentesIngresos.length) return { resultado: "revisar", detalle: "Ninguna tienda tiene ingresos en el libro del mes" };
+    const mezcladas = d.fuentesIngresos.filter((t) => t.fuentes.length > 1);
+    if (mezcladas.length)
+      return { resultado: "revisar", detalle: mezcladas.map((t) => `${t.tienda}: ${t.fuentes.map((f) => ETIQUETA_FUENTE_INGRESO[f] ?? f).join(" y ")}`).join(" · ") };
+    const fuentes = [...new Set(d.fuentesIngresos.flatMap((t) => t.fuentes))].map((f) => ETIQUETA_FUENTE_INGRESO[f] ?? f);
+    return { resultado: "ok", detalle: `${plural(d.fuentesIngresos.length, "tienda", "tiendas")}, cada una con una fuente (${fuentes.join(", ")})` };
+  },
+  "origen-libro": (d) => {
+    if (!d.origenLibro) return null;
+    const { excel, manual, sistema } = d.origenLibro;
+    const total = excel + manual + sistema;
+    if (total === 0) return { resultado: "ok", detalle: "Sin movimientos en el mes" };
+    const parte = (n: number) => `${Math.round((n / total) * 100)} %`;
+    return { resultado: "ok", detalle: `${plural(total, "movimiento", "movimientos")}: ${parte(sistema)} del sistema · ${parte(manual)} a mano · ${parte(excel)} de Excel` };
+  },
   quickbooks: (d) => {
     if (!d.quickbooks) return null;
     const { portal, qbo, desviacion } = d.quickbooks;
@@ -372,8 +452,9 @@ export function combinarTareas(evaluadas: TareaEvaluada[], marcas: MarcaTarea[])
     const m = porClave.get(t.clave);
     const manual = m?.aMano && m.estado !== "pendiente" && !(TAREAS_SIN_MARCA.has(t.clave) && t.resultado !== "no_disponible") ? m : null;
     const justificada = manual ? validarMarca(manual.estado, manual.comentario, t.resultado) === null : false;
+    // Una tarea que solo informa nunca frena el cierre.
     const color: ColorTarea =
-      t.resultado === "ok" || justificada ? "verde" : t.resultado === "falta" ? "rojo" : "ambar";
+      t.resultado === "ok" || justificada || TAREAS_INFORMATIVAS.has(t.clave) ? "verde" : t.resultado === "falta" ? "rojo" : "ambar";
     return {
       ...t,
       estado: manual ? manual.estado : t.resultado === "ok" ? "hecho" : "pendiente",

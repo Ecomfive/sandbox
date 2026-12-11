@@ -5,6 +5,7 @@ import { confirmarLineaPedido, recibirPedidoInventario } from "@/app/(app)/despa
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco, fieldClass, fieldClassSm } from "@/components/ui/field";
 import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
+import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { CheckIcon } from "@/lib/nav-icons";
 import { numeroPedido, type EnvioPedido, type GrupoBodega, type ItemPedido, type Parte, type PedidoInventario, type StockPorBodegas } from "@/lib/pedidos-inventario/reglas";
@@ -240,6 +241,7 @@ export function PorBodega({ grupos, titulo = true, seleccion, enProceso }: { gru
 /** Un producto por confirmar: «Llegó completo» o escribir cuánto llegó y qué pasó. */
 function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPedido; foto: string | null }) {
   const { ocupado, correr } = useAccion();
+  const { mostrarToast } = useToast();
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [cantidad, setCantidad] = useState("");
   const [nota, setNota] = useState("");
@@ -268,7 +270,11 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            correr(() => confirmarLineaPedido(envio.id, cantidad, nota), () => setCorrigiendo(false));
+            // El aviso dice el producto (10 dic 2026, Yiletsi dejó una nota en la fila de al lado sin darse cuenta).
+            correr(() => confirmarLineaPedido(envio.id, cantidad, nota), () => {
+              setCorrigiendo(false);
+              mostrarToast(`Guardado: ${item.producto} · llegaron ${num(Number(cantidad) || 0)}${nota.trim() ? " · con nota" : ""}`);
+            });
           }}
         >
           <label className="flex w-28 flex-col gap-1 text-xs font-semibold">
@@ -296,12 +302,12 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={ocupado} onClick={() => correr(() => confirmarLineaPedido(envio.id, envio.cantidadEnviada, ""))} className={`${BOTON_PEDIDO.principal} min-h-11 flex-1 gap-1.5 sm:flex-none`}>
+          <button type="button" disabled={ocupado} onClick={() => correr(() => confirmarLineaPedido(envio.id, envio.cantidadEnviada, ""), () => mostrarToast(`Guardado: ${item.producto} · llegaron ${num(envio.cantidadEnviada)}`))} className={`${BOTON_PEDIDO.principal} min-h-11 flex-1 gap-1.5 sm:flex-none`}>
             <CheckIcon className="h-4 w-4" aria-hidden="true" />
             {ocupado ? "Guardando…" : `Llegaron ${num(envio.cantidadEnviada)}`}
           </button>
           <button type="button" disabled={ocupado} onClick={corregir} className={`${BOTON_PEDIDO.secundario} min-h-11 flex-1 sm:flex-none`}>
-            Llegó otra cantidad
+            Otra cantidad o comentario
           </button>
         </div>
       )}

@@ -16,6 +16,7 @@ import {
   marcarEnProcesoItems,
   ponerEnProcesoPedido,
   recibirPedidoInventario,
+  corregirNotaRecibida,
 } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
 import { Indicador, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +27,7 @@ import { CampoSkuMaestro, ProveedorSkusMaestros, type OpcionSkuMaestro } from "@
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { usePlegado } from "@/app/(app)/crm-dropshippers/bandeja/usar-plegado";
-import { CalendarioIcon, CheckIcon, DescargarIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InventarioIcon, PedidoIcon } from "@/lib/nav-icons";
+import { AlertaIcon, CalendarioIcon, CheckIcon, DescargarIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InventarioIcon, PedidoIcon } from "@/lib/nav-icons";
 import {
   cambiosDeEdicion,
   agruparPorBodega,
@@ -49,6 +50,7 @@ import {
   puedeVolverASolicitud,
   estadoAntesDeEnviar,
   estadoItem,
+  type EnvioPedido,
   type EstadoPedido,
   type ItemPedido,
   type GrupoBodega,
@@ -832,6 +834,17 @@ function FilasPedido({
                     />
                   </label>
                 </div>
+              ) : modo === "despacho" && puedeEscribir && suyos.some((e) => e.nota) ? (
+                // Despacho corrige o borra la nota de lo recibido (10 dic 2026, pedido de Yiletsi), también con el pedido recibido o archivado.
+                <div className="flex flex-col gap-1">
+                  {[it.nota, it.observacion].filter(Boolean).length > 0 && <span>{[it.nota, it.observacion].filter(Boolean).join(" · ")}</span>}
+                  {suyos
+                    .filter((e) => e.nota)
+                    .map((e) => (
+                      <NotaRecibida key={e.id} envio={e} producto={it.producto} />
+                    ))}
+                  {ultima && p.traslado && <span>{p.traslado}</span>}
+                </div>
               ) : (
                 obs || "—"
               )}
@@ -1242,6 +1255,60 @@ const ESTADO_ITEM = {
 } as const;
 
 /** Lo que despacho anotó al confirmar un producto. */
+/** La nota de despacho de un producto recibido, con «Editar» para corregirla o borrarla (10 dic 2026). Solo cambia el texto: la cantidad y el inventario quedan igual. */
+function NotaRecibida({ envio, producto }: { envio: EnvioPedido; producto: string }) {
+  const { ocupado, correr } = useAccion();
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState("");
+  const igual = envio.cantidadRecibida === envio.cantidadEnviada;
+  if (!editando)
+    return (
+      <span className="flex flex-wrap items-baseline gap-x-1.5">
+        <span>
+          Despacho ({envio.bodega}): {envio.nota}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setTexto(envio.nota ?? "");
+            setEditando(true);
+          }}
+          aria-label={`Editar la nota de ${producto}`}
+          className={`rounded text-xs font-semibold text-primario underline-offset-2 hover:underline ${anilloFoco}`}
+        >
+          Editar
+        </button>
+      </span>
+    );
+  return (
+    <form
+      className="flex flex-col gap-1.5"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        correr(() => corregirNotaRecibida(envio.id, texto), () => setEditando(false));
+      }}
+    >
+      <span className="text-xs font-semibold text-foreground">
+        Nota de {producto} ({envio.bodega})
+      </span>
+      <input type="text" maxLength={300} autoFocus value={texto} onChange={(ev) => setTexto(ev.target.value)} required={!igual} placeholder={igual ? "Vacía = se borra la nota" : "Qué pasó"} className={fieldClass} />
+      <span className="flex flex-wrap gap-1.5">
+        <button type="submit" disabled={ocupado} className={`${SECUNDARIO} min-h-8`}>
+          {ocupado ? "Guardando…" : "Guardar"}
+        </button>
+        {igual && (
+          <button type="button" disabled={ocupado} onClick={() => correr(() => corregirNotaRecibida(envio.id, ""), () => setEditando(false))} className={`${DESHACER} min-h-8`}>
+            Borrar nota
+          </button>
+        )}
+        <button type="button" disabled={ocupado} onClick={() => setEditando(false)} className={`${SECUNDARIO} min-h-8`}>
+          Cancelar
+        </button>
+      </span>
+    </form>
+  );
+}
+
 const notasDeDespacho = (p: PedidoInventario, itemId: string): string[] => (p.envios ?? []).filter((e) => e.itemId === itemId && e.nota).map((e) => `Despacho (${e.bodega}): ${e.nota}`);
 
 /** La tabla de pedidos, igual para los dos lados: despacho ve «Recibido» y «Cancelar»; inventario, lo que hay y «Enviar». */
@@ -1260,21 +1327,26 @@ export function TableroPedidos({
   cuenta,
   total,
   elegido,
+  novedades = null,
+  viendoNovedades = false,
 }: {
   modo: "despacho" | "inventario";
   ruta: string;
   cuenta: Record<EstadoPedido, number>;
   total: number;
   elegido: EstadoPedido | null;
+  /** Novedades por gestionar (10 dic 2026); null = esta pantalla no las tiene. La tarjeta va antes de «Entregado». */
+  novedades?: number | null;
+  viendoNovedades?: boolean;
 }) {
   const num = (n: number) => n.toLocaleString("es-PA");
   return (
     <TableroIndicadores etiqueta="Pedidos por estado">
-      <Indicador titulo="Total pedidos" icono={InventarioIcon} color="violeta" valor={num(total)} detalle="abiertos y cerrados de 30 días" href={ruta} activo={elegido === null} />
+      <Indicador titulo="Total pedidos" icono={InventarioIcon} color="violeta" valor={num(total)} detalle="abiertos y cerrados de 30 días" href={ruta} activo={elegido === null && !viendoNovedades} />
       {ESTADOS.filter((e) => e.clave !== "cancelado" && (e.clave !== "enviado" || cuenta.enviado > 0)).map((e) => {
         const t = TARJETA_ESTADO[e.clave as keyof typeof TARJETA_ESTADO];
         const n = cuenta[e.clave];
-        return (
+        const tarjeta = (
           <Indicador
             key={e.clave}
             titulo={modo === "inventario" && e.clave === "solicitud" ? "Por atender (Solicitud)" : e.etiqueta}
@@ -1286,6 +1358,22 @@ export function TableroPedidos({
             href={elegido === e.clave ? ruta : `${ruta}?estado=${e.clave}`}
             activo={elegido === e.clave}
           />
+        );
+        if (e.clave !== "recibido" || novedades === null) return tarjeta;
+        return (
+          <Fragment key="novedades">
+            <Indicador
+              titulo="Novedades"
+              icono={AlertaIcon}
+              color="rojo"
+              punto={novedades ? "aviso" : undefined}
+              valor={num(novedades)}
+              detalle="llegó distinto o con comentario"
+              href={viendoNovedades ? ruta : `${ruta}?estado=novedades`}
+              activo={viendoNovedades}
+            />
+            {tarjeta}
+          </Fragment>
         );
       })}
     </TableroIndicadores>

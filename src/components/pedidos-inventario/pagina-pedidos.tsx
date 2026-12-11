@@ -3,9 +3,11 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import type { UsuarioActual } from "@/lib/auth";
 import { cargarBodegasPedido, cargarComprometido, cargarPedidos, cargarStock, fichasDeProductos, fotosDeProductos, stockInventario } from "@/lib/pedidos-inventario/datos";
+import { novedadesDe } from "@/lib/pedidos-inventario/novedades";
 import { contarPorEstado, esEstado, restarComprometido } from "@/lib/pedidos-inventario/reglas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { obtenerOpcionesSkuMaestro } from "@/lib/wms/skus-maestros";
+import { NovedadesPedidos } from "./novedades";
 import { LeyendaPedidos, NuevoPedido, TablaPedidos, TableroPedidos } from "./pedidos";
 
 /**
@@ -23,6 +25,11 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
   const elegido = esEstado(estado) ? estado : null;
   const visibles = elegido ? pedidos.filter((p) => p.estado === elegido) : pedidos;
   const cuenta = contarPorEstado(pedidos);
+  // Novedades (10 dic 2026): solo en Comunicación despacho, mirando también pedidos más viejos y archivados.
+  const deNovedades = modo === "inventario" && !archivados;
+  const paraNovedades = deNovedades ? (await cargarPedidos(supabase, { novedades: true })).pedidos : [];
+  const novedades = novedadesDe(paraNovedades);
+  const verNovedades = deNovedades && estado === "novedades";
 
   // Despacho elige de la lista del catálogo: sin combos y sin el producto «padre» de unas variantes (se pide la variante exacta). Desde el 27 nov 2026 inventario también
   // edita los pedidos, así que también la recibe quien escribe en inventario.
@@ -37,8 +44,9 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
   const hayEnInventario = puedeEscribir ? await stockInventario(supabase, bodegas.origenes, undefined, comprometido) : {};
   // Comunicación despacho (20 nov 2026): al tocar el producto se abre su ficha de stock, para ver cómo está repartido. Solo con el permiso de Inventario
   // (la ficha lo pide para leer el stock).
-  const fotos = await fotosDeProductos(supabase, [...new Set(pedidos.flatMap((p) => p.items.map((it) => it.skuId)).filter(Boolean))]);
-  const fichas = modo === "inventario" && usuario.modulos.includes("inventario") ? await fichasDeProductos(supabase, [...new Set(pedidos.flatMap((p) => p.items.map((it) => it.skuId)).filter(Boolean))]) : null;
+  const skus = [...new Set([...pedidos.flatMap((p) => p.items.map((it) => it.skuId)), ...novedades.map((n) => n.skuId)].filter(Boolean))];
+  const fotos = await fotosDeProductos(supabase, skus);
+  const fichas = modo === "inventario" && usuario.modulos.includes("inventario") ? await fichasDeProductos(supabase, skus) : null;
   // Inventario ve cuánto hay hoy en cada bodega de origen de los productos de sus pedidos (también los ya enviados o cerrados: la columna «Stock por bodega» ya no sale en blanco), sin lo que va en camino.
   const deLaLista = pedidos;
   const stock =
@@ -86,9 +94,13 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
               </Link>
             </div>
           ) : (
-            <TableroPedidos modo={modo} ruta={ruta} cuenta={cuenta} total={pedidos.length} elegido={elegido} />
+            <TableroPedidos modo={modo} ruta={ruta} cuenta={cuenta} total={pedidos.length} elegido={elegido} novedades={deNovedades ? novedades.filter((n) => !n.gestion).length : null} viendoNovedades={verNovedades} />
           )}
+          {verNovedades ? (
+            <NovedadesPedidos novedades={novedades} puedeEscribir={puedeEscribir} fotos={fotos} fichas={fichas} />
+          ) : (
           <TablaPedidos pedidos={archivados ? pedidos : visibles} modo={modo} puedeEscribir={puedeEscribir} origenes={bodegas.origenes} stock={stock} fichas={fichas} fotos={fotos} opciones={opciones} hayEnInventario={hayEnInventario} sinConfirmacion={sinConfirmacion} sinEnProceso={sinEnProceso} soloEnProceso={!archivados && elegido === "en_proceso"} reducida={modo === "inventario" && !archivados && (elegido === "en_proceso" || elegido === "recibido")} />
+          )}
           {!archivados && !sinArchivo && (
             <p className="m-0 text-sm">
               <Link href={rutaArchivo} className="font-medium text-primario underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -99,7 +111,7 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
           <p className="m-0 text-xs text-muted-foreground">
             Se ven todos los pedidos abiertos y los cerrados de los últimos 30 días que no estén archivados. {bodegas.destino ? `Lo enviado llega a ${bodegas.destino.nombre}.` : ""}
           </p>
-          <LeyendaPedidos />
+          {!verNovedades && <LeyendaPedidos />}
         </>
       )}
     </Pagina>
