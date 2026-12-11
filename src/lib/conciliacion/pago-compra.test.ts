@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emparejar, type LineaEmp, type PagoCompraEmp } from "./emparejar";
-import { TIPOS_DESGLOSE, clavePagoCompra, descripcionDeOrden, desglosePago, pagosDeClaves, type OrdenDelPago } from "./pago-compra";
+import { TIPOS_DESGLOSE, clavePagoCompra, descripcionDeOrden, desglosePago, pagosDeClaves, revisarCargos, type OrdenDelPago } from "./pago-compra";
 
 const orden = (id: string, monto: number, extra: Partial<OrdenDelPago> = {}): OrdenDelPago => ({
   id,
@@ -88,4 +88,31 @@ test("acepta una diferencia pequeña y la dice; rechaza una grande, otro día le
 test("el exacto gana a uno con diferencia", () => {
   const [p] = proponer(linea(-1000), [{ ...pago(990), id: "otro" }, pago(1000)]);
   assert.equal(p.partes[0].id, "p1");
+});
+
+test("comisión de la transferencia: sale en su línea de Comisiones bancarias con su ITBMS y el resto queda como diferencia", () => {
+  const ordenes = [orden("300", 5000), orden("301", 4716)];
+  const d = desglosePago("p1", 9758.3, ordenes, "compra", null, { comision: 35, itbms: 2.45 });
+  const comision = d.find((x) => x.parte === "comision")!;
+  assert.deepEqual([comision.monto, comision.itbms, comision.tipo, comision.unidad, comision.enEerr, comision.enFlujo], [37.45, 2.45, "comision", "ECOMFIVE", true, true]);
+  assert.equal(comision.clave, clavePagoCompra("p1", "comision"));
+  const dif = d.find((x) => x.parte === "en_contra")!;
+  assert.equal(dif.monto, 4.85);
+  // Órdenes + comisión + diferencia dan exactamente lo del banco.
+  assert.equal(Math.round(d.filter((x) => x.parte !== "total").reduce((a, x) => a + x.monto * 100, 0)), 975830);
+  // Si la comisión explica todo lo que sobra, no hay línea de diferencia.
+  assert.equal(desglosePago("p1", 9753.45, ordenes, "compra", null, { comision: 35, itbms: 2.45 }).some((x) => x.parte === "en_contra" || x.parte === "a_favor"), false);
+  assert.deepEqual(TIPOS_DESGLOSE.comision, ["Comisiones bancarias"]);
+});
+
+test("revisar la comisión: vacío no cambia nada, no pasa de lo que sobra y el ITBMS pide comisión", () => {
+  const ordenes = [{ monto: 5000 }, { monto: 4716 }];
+  assert.deepEqual(revisarCargos(9758.3, ordenes, undefined), { cargos: null });
+  assert.deepEqual(revisarCargos(9758.3, ordenes, { comision: 0, itbms: 0 }), { cargos: null });
+  assert.deepEqual(revisarCargos(9758.3, ordenes, { comision: 35, itbms: 2.45 }), { cargos: { comision: 35, itbms: 2.45 } });
+  assert.ok("error" in revisarCargos(9758.3, ordenes, { comision: 50, itbms: 0 }));
+  assert.ok("error" in revisarCargos(9716, ordenes, { comision: 1, itbms: 0 }));
+  assert.ok("error" in revisarCargos(9758.3, ordenes, { comision: 0, itbms: 2 }));
+  assert.ok("error" in revisarCargos(9758.3, ordenes, { comision: -1, itbms: 0 }));
+  assert.ok("error" in revisarCargos(9758.3, ordenes, { comision: "x", itbms: 0 }));
 });
