@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alcanceInventario, aumentoDeConteo, bloqueoDeBodega, esBodegaDeDespacho, estaACargoDelInventario, faltanteDeCompras, margenDeCompras, repartirFaltante, revisarLimite, SOLO_A_CARGO, SOLO_BODEGA_DESPACHO } from "./inventario";
+import { alcanceInventario, aumentoDeConteo, bloqueoDeBodega, esBodegaDeDespacho, estaACargoDelInventario, faltanteDeCompras, margenDeCompras, repartirFaltante, revisarDevolucion, revisarLimite, SOLO_A_CARGO, SOLO_BODEGA_DESPACHO } from "./inventario";
 
 const persona = (modulos: string[], soloLectura: string[] = []) => ({ modulos, modulosSoloLectura: soloLectura });
 
@@ -68,6 +68,18 @@ test("quien está a cargo puede subir escribiendo el motivo", () => {
   assert.match(sin ?? "", /^CODIGO\/A: La existencia de este producto es de 1 unidad,/);
   assert.match(sin ?? "", /escribe el motivo en «Referencia»\./);
   assert.equal(revisarLimite({ pais: "PA", existencia: 1, aumento: 5, aCargo: true, motivo: "Conteo físico" }), null);
+});
+
+test("las devoluciones piden decir de qué son", () => {
+  assert.match(revisarDevolucion("  ") ?? "", /de qué devoluciones son/);
+  assert.equal(revisarDevolucion("semana del 1 al 7"), null);
+});
+
+test("al pasar el límite se dice cómo marcar las devoluciones", () => {
+  const base = { pais: "PA", existencia: 381, aumento: 25, aCargo: false, motivo: "actualizado" };
+  assert.match(revisarLimite({ ...base, devoluciones: "casilla" }) ?? "", /marca «Son devoluciones de clientes»/);
+  assert.match(revisarLimite({ ...base, devoluciones: "ficha" }) ?? "", /desde la ficha del producto/);
+  assert.doesNotMatch(revisarLimite(base) ?? "", /devoluciones/);
 });
 
 test("fuera de Panamá no hay límite", () => {

@@ -6,6 +6,7 @@ import { fieldClassSm, labelClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { LapizIcon } from "@/lib/nav-icons";
+import { CASILLA_DEVOLUCION } from "@/lib/permisos/inventario";
 import { MAX_NOTA_CORRECCION, revisarCorreccionStock, textoDiferencia } from "@/lib/wms/correccion-stock";
 import { corregirStock, type LoteStock } from "./stock-actions";
 
@@ -46,6 +47,7 @@ export function CorregirStock({
   const [lote, setLote] = useState("");
   const [correcto, setCorrecto] = useState("");
   const [nota, setNota] = useState("");
+  const [devolucion, setDevolucion] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
   const bodega = bodegas.find((b) => b.bodegaId === bodegaId) ?? null;
@@ -54,6 +56,8 @@ export function CorregirStock({
   const actual = !bodega ? null : manejaVencimiento ? (elegido?.cantidad ?? null) : bodega.fisico;
   const revision = actual === null || correcto.trim() === "" ? null : revisarCorreccionStock({ actual, correcto, nota: nota || "---" });
   const diferencia = revision && "diferencia" in revision ? revision.diferencia : null;
+  // La casilla solo cuenta cuando la corrección sube.
+  const esDevolucion = devolucion && (diferencia ?? 0) > 0;
 
   function elegirBodega(id: string) {
     setBodegaId(id);
@@ -65,6 +69,7 @@ export function CorregirStock({
     elegirBodega(bodegas.length === 1 ? bodegas[0].bodegaId : "");
     setCorrecto("");
     setNota("");
+    setDevolucion(false);
     setError(null);
     setAbierto(true);
   }
@@ -75,7 +80,7 @@ export function CorregirStock({
     const r = revisarCorreccionStock({ actual, correcto, nota });
     if ("error" in r) return setError(r.error);
     empezar(async () => {
-      const res = await corregirStock({ skuId, bodegaId: bodega.bodegaId, loteId: elegido?.loteId ?? null, visto: actual, correcto, nota }).catch(() => ({ error: "No se pudo guardar la corrección." }));
+      const res = await corregirStock({ skuId, bodegaId: bodega.bodegaId, loteId: elegido?.loteId ?? null, visto: actual, correcto, nota, devolucion: esDevolucion }).catch(() => ({ error: "No se pudo guardar la corrección." }));
       if (res.error) return setError(res.error);
       mostrarToast("Corrección guardada");
       setAbierto(false);
@@ -158,15 +163,29 @@ export function CorregirStock({
           <p role="status" className={`m-0 min-h-5 text-[13px] ${diferencia ? "font-medium text-primario" : "text-muted-foreground"}`}>
             {diferencia ? textoDiferencia(diferencia) : "Escribe la cantidad que de verdad hay en esta bodega."}
           </p>
+          {(diferencia ?? 0) > 0 && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={devolucion}
+                onChange={(e) => {
+                  setDevolucion(e.target.checked);
+                  setError(null);
+                }}
+                className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--primario)]"
+              />
+              {CASILLA_DEVOLUCION}
+            </label>
+          )}
           <label className="flex flex-col gap-1">
-            <span className={labelClassSm}>¿Por qué lo corriges?</span>
+            <span className={labelClassSm}>{esDevolucion ? "¿De qué devoluciones son?" : "¿Por qué lo corriges?"}</span>
             <textarea
               value={nota}
               onChange={(e) => setNota(e.target.value)}
               required
               rows={3}
               maxLength={MAX_NOTA_CORRECCION}
-              placeholder="Ej.: al cargar puse 438 y eran 430; conté mal la caja 3"
+              placeholder={esDevolucion ? "Ej.: devoluciones de la semana del 1 al 7 de diciembre" : "Ej.: al cargar puse 438 y eran 430; conté mal la caja 3"}
               className={`${fieldClassSm} h-auto py-1.5`}
             />
             <span className="text-xs text-muted-foreground">Queda en el historial del producto con tu nombre y la hora.</span>

@@ -6,6 +6,7 @@ import { Campo } from "@/components/ui/campo-ficha";
 import { fieldClass } from "@/components/ui/field";
 import { FichaCrear } from "@/components/ui/ficha-crear";
 import { Seccion } from "@/components/ui/seccion-ficha";
+import { CASILLA_DEVOLUCION } from "@/lib/permisos/inventario";
 import { FlechaAbajoIcon, FlechaArribaIcon, InventarioIcon, LapizIcon } from "@/lib/nav-icons";
 import { registrarMovimientoStock, type LoteStock } from "./stock-actions";
 import { PEDIR_CODIGO_LOTE } from "@/lib/wms/vencimiento";
@@ -61,6 +62,8 @@ export function PanelMovimiento({
   const lotesDeBodega = lotes.filter((l) => l.bodegaId === bodega);
   // En una entrada se puede escribir un lote nuevo o repetir uno existente; en una salida o ajuste se elige uno existente.
   const lotePorTexto = tipo === "entrada";
+  const [devolucion, setDevolucion] = useState(false);
+  const pideDeQue = devolucion || motivoObligatorio;
   return (
     <FichaCrear
       titulo={c.titulo}
@@ -70,6 +73,7 @@ export function PanelMovimiento({
       ocultos={{ sku_id: skuId, tipo }}
       puedeExtra={bodegas.length > 0}
       alGuardar={alGuardar}
+      alAbrir={() => setDevolucion(false)}
       boton={(abrir) => (
         <BotonAccion icono={c.icono} onClick={abrir} aria-haspopup="dialog">
           {c.boton}
@@ -153,18 +157,24 @@ export function PanelMovimiento({
               className={`${fieldClass} w-full`}
             />
           </Campo>
+          {tipo !== "salida" && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium">
+              <input type="checkbox" name="devolucion" value="si" checked={devolucion} onChange={(e) => setDevolucion(e.target.checked)} className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--primario)]" />
+              {CASILLA_DEVOLUCION}
+            </label>
+          )}
           <Campo etiqueta="Referencia" id="campo-referencia-mov">
             <input id="campo-referencia-mov" type="text" name="referencia" autoComplete="off" maxLength={200} placeholder="Ej: Compra #0012" className={`${fieldClass} w-full`} />
           </Campo>
-          <Campo etiqueta={motivoObligatorio ? "Motivo" : "Motivo (opcional)"} id="campo-motivo-mov" obligatorio={motivoObligatorio} faltante={faltante}>
+          <Campo etiqueta={devolucion ? "¿De qué devoluciones son?" : motivoObligatorio ? "Motivo" : "Motivo (opcional)"} id="campo-motivo-mov" obligatorio={pideDeQue} faltante={faltante}>
             <textarea
               id="campo-motivo-mov"
               name="motivo"
               rows={2}
               maxLength={500}
-              required={motivoObligatorio}
-              aria-invalid={motivoObligatorio ? invalido("campo-motivo-mov") : undefined}
-              placeholder="Ej: Conteo del inventario inicial"
+              required={pideDeQue}
+              aria-invalid={pideDeQue ? invalido("campo-motivo-mov") : undefined}
+              placeholder={devolucion ? "Ej: Devoluciones de la semana del 1 al 7 de diciembre" : "Ej: Conteo del inventario inicial"}
               className={`${fieldClass} w-full resize-y`}
             />
           </Campo>

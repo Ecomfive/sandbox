@@ -71,6 +71,7 @@ async function revisarLimiteDeConteo(
     dondeVaElMotivo: "en «Referencia»",
     producto: (producto?.codigo as string | undefined) ?? undefined,
     compras: comprasDe(faltantes, ultimas, primero.sku),
+    devoluciones: "ficha",
   });
   if (!mensaje) return { suben, faltantes };
   return { mensaje: pasan.length > 1 ? `${mensaje} Hay ${pasan.length - 1} más en la misma situación.` : mensaje };

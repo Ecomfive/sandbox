@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { revisarCorreccionStock } from "@/lib/wms/correccion-stock";
 import { createServiceClient } from "@/lib/supabase/server";
-import { alcanceInventario, bloqueoDeBodega, estaACargoDelInventario, revisarLimite, SOLO_A_CARGO } from "@/lib/permisos/inventario";
+import { alcanceInventario, bloqueoDeBodega, estaACargoDelInventario, revisarDevolucion, revisarLimite, SOLO_A_CARGO } from "@/lib/permisos/inventario";
 import { autorizadaParaSalidaManual } from "@/lib/permisos/salida-manual";
 import { comprasDe, completarCompras, existenciasEnPais, faltantesDeCompras, leerBodega, NO_SE_PUDO_COMPROBAR, ultimasCompras } from "@/lib/wms/existencia-servidor";
 import { pideMotivo, puedeMoverAMano, SOLO_ADMIN_MOVIMIENTO } from "@/lib/wms/recepcion";
@@ -271,12 +271,18 @@ export async function registrarMovimientoStock(formData: FormData): Promise<{ er
   if (!maestro.maneja_vencimiento && (loteId || loteCodigo || vencimiento)) return { error: "Este producto no maneja vencimiento." };
 
   // Lo que sube la existencia a mano pasa por el límite: la mercancía nueva entra por Recepción. Lo que faltó al recibir sus compras se suma sin motivo y completa la compra (27 nov 2026).
-  const sube = tipo !== "salida" && cantidad > 0;
+  // Las devoluciones de clientes no son mercancía nueva: suben sin límite y sin completar compras, diciendo de qué son (11 dic 2026).
+  const devolucion = tipo !== "salida" && cantidad > 0 && texto(formData, "devolucion") === "si";
+  if (devolucion) {
+    const falta = revisarDevolucion(motivo);
+    if (falta) return { error: falta };
+  }
+  const sube = tipo !== "salida" && cantidad > 0 && !devolucion;
   const faltantes = sube ? await faltantesDeCompras(supabase, [sku], datosBodega.paisId, datosBodega.pais) : new Map();
   if (sube) {
     const [existencias, ultimas] = await Promise.all([existenciasEnPais(supabase, [sku], datosBodega.paisId), ultimasCompras(supabase, [sku], datosBodega.paisId, datosBodega.pais)]);
     if (!existencias || !faltantes || !ultimas) return { error: NO_SE_PUDO_COMPROBAR };
-    const limite = revisarLimite({ pais: datosBodega.pais, existencia: existencias.get(sku) ?? 0, aumento: cantidad, aCargo: estaACargoDelInventario(usuario), motivo, dondeVaElMotivo: "en «Motivo»", compras: comprasDe(faltantes, ultimas, sku) });
+    const limite = revisarLimite({ pais: datosBodega.pais, existencia: existencias.get(sku) ?? 0, aumento: cantidad, aCargo: estaACargoDelInventario(usuario), motivo, dondeVaElMotivo: "en «Motivo»", compras: comprasDe(faltantes, ultimas, sku), devoluciones: "casilla" });
     if (limite) return { error: limite };
   }
 
@@ -287,7 +293,7 @@ export async function registrarMovimientoStock(formData: FormData): Promise<{ er
     p_cantidad: cantidad,
     p_ubicacion: ubicacion,
     p_origen: "manual",
-    p_referencia: referencia,
+    p_referencia: devolucion ? ["Devolución", referencia].filter(Boolean).join(" · ") : referencia,
     p_motivo: motivo,
     p_usuario: usuario.id,
     p_lote: loteId,
@@ -300,7 +306,7 @@ export async function registrarMovimientoStock(formData: FormData): Promise<{ er
     accion: "movimiento_inventario",
     entidad: "skus_maestros",
     entidadId: sku,
-    detalle: `${tipo} ${cantidad} de ${maestro.codigo}${loteCodigo ? ` lote ${loteCodigo}` : ""}${referencia ? ` (${referencia})` : ""}${nombrePais ? ` · ${nombrePais}` : ""}`,
+    detalle: `${tipo} ${cantidad} de ${maestro.codigo}${devolucion ? " por devoluciones de clientes" : ""}${loteCodigo ? ` lote ${loteCodigo}` : ""}${referencia ? ` (${referencia})` : ""}${nombrePais ? ` · ${nombrePais}` : ""}`,
   });
   if (sube && faltantes?.has(sku) && (await completarCompras(supabase, faltantes.get(sku), cantidad, "Inventario")) > 0) revalidatePath("/compras", "layout");
   revalidatePath("/inventario");
@@ -506,7 +512,7 @@ export async function recibirEnvioDropi(envioId: string, recibida: number, motiv
  * Corrige el físico de un producto en una bodega propia escribiendo el valor correcto (7 nov 2026, pedido de Hernán): se guarda como ajuste por la diferencia, con la nota en el
  * motivo, en todos los países. `visto` es lo que la persona tenía en pantalla: si cambió mientras corregía, no se guarda y se le avisa, así nunca corrige sobre un número viejo.
  */
-export async function corregirStock(datos: { skuId: unknown; bodegaId: unknown; loteId: unknown; visto: unknown; correcto: unknown; nota: unknown }): Promise<{ error?: string }> {
+export async function corregirStock(datos: { skuId: unknown; bodegaId: unknown; loteId: unknown; visto: unknown; correcto: unknown; nota: unknown; devolucion?: unknown }): Promise<{ error?: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   if (!ES_ID(datos.skuId as string)) return { error: "SKU no válido." };
   if (!ES_ID(datos.bodegaId as string)) return { error: "Bodega no válida." };
@@ -540,11 +546,14 @@ export async function corregirStock(datos: { skuId: unknown; bodegaId: unknown; 
   const r = revisarCorreccionStock({ actual, correcto: datos.correcto, nota: datos.nota });
   if ("error" in r) return r;
 
-  const faltantes = r.diferencia > 0 ? await faltantesDeCompras(supabase, [sku], bodegaFila.paisId, bodegaFila.pais) : new Map();
-  if (r.diferencia > 0) {
+  // Lo que sube por devoluciones de clientes no pasa por el límite ni completa compras (11 dic 2026); el motivo ya es obligatorio en toda corrección.
+  const devolucion = datos.devolucion === true && r.diferencia > 0;
+  const sube = r.diferencia > 0 && !devolucion;
+  const faltantes = sube ? await faltantesDeCompras(supabase, [sku], bodegaFila.paisId, bodegaFila.pais) : new Map();
+  if (sube) {
     const [existencias, ultimas] = await Promise.all([existenciasEnPais(supabase, [sku], bodegaFila.paisId), ultimasCompras(supabase, [sku], bodegaFila.paisId, bodegaFila.pais)]);
     if (!existencias || !faltantes || !ultimas) return { error: NO_SE_PUDO_COMPROBAR };
-    const limite = revisarLimite({ pais: bodegaFila.pais, existencia: existencias.get(sku) ?? 0, aumento: r.diferencia, aCargo: estaACargoDelInventario(usuario), motivo: r.motivo, compras: comprasDe(faltantes, ultimas, sku) });
+    const limite = revisarLimite({ pais: bodegaFila.pais, existencia: existencias.get(sku) ?? 0, aumento: r.diferencia, aCargo: estaACargoDelInventario(usuario), motivo: r.motivo, compras: comprasDe(faltantes, ultimas, sku), devoluciones: "casilla" });
     if (limite) return { error: limite };
   }
 
@@ -554,7 +563,7 @@ export async function corregirStock(datos: { skuId: unknown; bodegaId: unknown; 
     p_tipo: "ajuste",
     p_cantidad: r.diferencia,
     p_origen: "manual",
-    p_referencia: "Corrección",
+    p_referencia: devolucion ? "Devolución · corrección" : "Corrección",
     p_motivo: r.motivo,
     p_usuario: usuario.id,
     p_lote: lote,
@@ -566,11 +575,11 @@ export async function corregirStock(datos: { skuId: unknown; bodegaId: unknown; 
     accion: "correccion_inventario",
     entidad: "skus_maestros",
     entidadId: sku,
-    detalle: `${maestro.codigo} en ${bodegaFila.nombre}: ${r.motivo}${pais ? ` · ${pais}` : ""}`,
+    detalle: `${maestro.codigo} en ${bodegaFila.nombre}${devolucion ? " (devoluciones de clientes)" : ""}: ${r.motivo}${pais ? ` · ${pais}` : ""}`,
     antes: { Físico: String(actual) },
     despues: { Físico: String(actual + r.diferencia) },
   });
-  if (r.diferencia > 0 && faltantes?.has(sku) && (await completarCompras(supabase, faltantes.get(sku), r.diferencia, "Inventario")) > 0) revalidatePath("/compras", "layout");
+  if (sube && faltantes?.has(sku) && (await completarCompras(supabase, faltantes.get(sku), r.diferencia, "Inventario")) > 0) revalidatePath("/compras", "layout");
   revalidatePath("/inventario");
   return {};
 }
