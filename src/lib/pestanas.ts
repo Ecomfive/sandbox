@@ -224,6 +224,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Revisar", href: "/libro-movimientos/revisar" },
     { etiqueta: "Proveedores", href: "/libro-movimientos/proveedores" },
     { etiqueta: "Salud de datos", href: "/libro-movimientos/salud" },
+    { etiqueta: "Borrados", href: "/libro-movimientos/borrados" },
     { etiqueta: "Importar Excel", href: "/libro-movimientos/importar" },
   ],
   "/extractos": [

@@ -270,6 +270,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   revisar_atipico: "Revisó un monto atípico",
   anular_movimiento_libro: "Anuló un movimiento del libro",
   restaurar_movimiento_libro: "Restauró un movimiento anulado",
+  restaurar_borrado_libro: "Devolvió al libro un movimiento borrado",
   crear_proveedor: "Creó un proveedor",
   editar_proveedor: "Editó un proveedor",
   unificar_proveedores: "Unificó proveedores",
