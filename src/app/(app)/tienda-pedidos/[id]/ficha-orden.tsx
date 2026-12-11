@@ -24,6 +24,7 @@ import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
+import { VerificarDevolucion } from "./verificar-devolucion";
 import { BotonAbrirSiscore } from "./abrir-siscore";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
@@ -589,6 +590,10 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
             ) : (
               <p className="m-0 text-sm text-muted-foreground">Ni Monday ni Servientrega tienen registrado este pedido todavía.</p>
             )}
+            {/* Verificado o rechazado sin salir de la ficha (11 dic 2026): es «Estado asesores» y «Observaciones asesores» de Devoluciones. */}
+            {orden.devoluciones?.map((d) => (
+              <VerificarDevolucion key={`${d.itemId}|${d.nota ?? ""}`} fila={d} puede={!!orden.puedeVerificar} />
+            ))}
             <dl className="m-0 flex flex-col gap-1.5">
               <Dato etiqueta="Transportista">{o.transportista ?? "—"}</Dato>
               {o.guia && <Dato etiqueta="Guía">{o.guia}</Dato>}
