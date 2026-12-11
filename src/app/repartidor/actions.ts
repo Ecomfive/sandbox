@@ -11,6 +11,7 @@ import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from
 import { cuentaRepartidorActual, cuentaRepartidorParaCambiarClave } from "@/lib/despacho/sesion-repartidor";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
+import { sincronizarCambioEnMonday } from "@/lib/monday/escribir";
 import { hechoDesdeDespacho } from "@/lib/postventa/servidor";
 import { ipDeLaPeticion, limitar } from "@/lib/seguridad/limite";
 import { cerrarIntento, revisarIngreso } from "@/lib/seguridad/limite-ingreso";
@@ -106,6 +107,26 @@ const sello = () => {
   return { editado_en: ahora, editado_por: null, actualizado_monday: ahora, marcado_desde: "panel", marcado_en: ahora };
 };
 
+/**
+ * Lo que marca el delivery se copia también a su fila de Monday (11 dic 2026, Hernán: mientras el equipo siga usando Monday, que no quede atrasado; como
+ * Envíos Delivery desde el 8 dic). Va por detrás, sin hacer esperar al delivery; si Monday no responde, queda en la actividad del pedido para Soporte.
+ * Las filas creadas por el sistema (un pospuesto al día nuevo) no están en Monday y no se copian.
+ */
+function copiarAMonday(fila: Record<string, unknown>, cuenta: CuentaRepartidor, cambios: [campo: string, valor: string | number | null][]) {
+  const itemId = String(fila.item_id ?? "");
+  const tableroId = (fila.tablero_id as string | null | undefined) ?? null;
+  after(async () => {
+    const supabase = createServiceClient();
+    for (const [campo, valor] of cambios) {
+      const r = await sincronizarCambioEnMonday(supabase, { itemId, tableroId, campo, valor }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "sin respuesta" }));
+      if ("error" in r) {
+        await registrar(supabase, itemId, cuenta, `No se pudo copiar a Monday (${campo}): ${r.error}`).catch(() => null);
+        return;
+      }
+    }
+  });
+}
+
 function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
   after(async () => {
     await actualizarEntregas(createServiceClient(), `${quien(cuenta)} (Envíos Delivery)`, Date.now() + 25_000).catch(() => null);
@@ -146,6 +167,13 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
     })
     .eq("item_id", itemId);
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  copiarAMonday(fila, cuenta, [
+    ["estado", "ENTREGADO"],
+    ["edo_pago", "PAGADO"],
+    ["forma_pago", etiqueta],
+    ["cobrado", Math.round(monto * 100) / 100],
+    ...(comentario ? ([["comentario", comentario]] as [string, string][]) : []),
+  ]);
   await registrar(supabase, itemId, cuenta, `Entregado · ${etiqueta} · $${monto.toFixed(2)}${comentario ? ` · ${comentario}` : ""}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
   // Un reparto de Cambios y reembolsos entregado pasa su solicitud a Hecho (como en el tablero).
   await hechoDesdeDespacho(supabase, itemId, { id: null, nombre: quien(cuenta) }).catch(() => null);
@@ -191,6 +219,10 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
     })
     .eq("item_id", itemId);
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  copiarAMonday(fila, cuenta, [
+    ["estado", tipo],
+    ["comentario", texto.slice(0, 1000)],
+  ]);
   await registrar(supabase, itemId, cuenta, `${tipo === "POSPUESTO" ? "Pospuesto" : "Fallido"}: ${texto}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
   if (tipo === "POSPUESTO" && !sinFecha) {
     // El pedido sigue en la ruta del día nuevo (mismo repartidor y pedido), salvo que ya esté ahí.
