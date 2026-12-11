@@ -8,9 +8,20 @@
 // de cada país, con la misma sesión de proveedor (Dropi ya no le responde 401), para Análisis de competencia. Se guarda con `guardarCompetencia`.
 // Sin base ni red.
 
-/** Quién ve «Actualizar Dropi» mientras se prueba («que solo me aparezca a mí por ahora», Hernán, 26 oct 2026). */
-export const CORREOS_ACTUALIZAR_DROPI = ["hernan@ecomfive.io"];
-export const puedeActualizarDropi = (u: { email: string | null | undefined }) => CORREOS_ACTUALIZAR_DROPI.includes(String(u.email ?? "").trim().toLowerCase());
+/**
+ * Quién actualiza Dropi, Drop, Dunamixfy y Droplatam: quien edita Gestión de IDs Dropi (11 dic 2026, Hernán: «que la persona encargada de ese panel se encargue de
+ * actualizar el sistema en la mañana… así no tengo que hacerlo yo»; antes, del 26 oct, solo él mientras se probaba). Cada quien, solo las cuentas de sus países
+ * (`paisesDropiDe`).
+ */
+export const puedeActualizarDropi = (u: { modulos: readonly string[]; modulosSoloLectura: readonly string[] }) =>
+  u.modulos.includes("publicaciones-dropi") && !u.modulosSoloLectura.includes("publicaciones-dropi");
+
+/** De qué país es cada cuenta: Drop y Dunamixfy son de Costa Rica; Droplatam, de México. */
+export const paisDeSitio = (s: Sitio): CodigoPaisDropi => (s === "drop" || s === "duna" ? "cr" : s === "dl" ? "mx" : s);
+
+/** Los países de Dropi que la persona puede actualizar (sus países permitidos; null = todos). */
+export const paisesDropiDe = (paisesPermitidos: readonly string[] | null): CodigoPaisDropi[] =>
+  (["pa", "cr", "mx"] as const).filter((p) => paisesPermitidos === null || paisesPermitidos.includes(p.toUpperCase()));
 
 export type CodigoPaisDropi = "pa" | "cr" | "mx";
 

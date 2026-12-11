@@ -13,6 +13,8 @@ import {
   lectoresDe,
   nombreSitio,
   puedeActualizarDropi,
+  paisesDropiDe,
+  paisDeSitio,
   sesionCatalogoMx,
   sesionValida,
   sinExtension,
@@ -154,9 +156,15 @@ test("qué lectores corren según lo elegido, y quién ve el botón", () => {
   assert.deepEqual(lectoresDe(["stock", "ventas", "pedidos"]), ["proveedor", "ventas"]);
   assert.deepEqual(lectoresDe([]), []);
   assert.equal(PARTES.filter((p) => p.lector === "proveedor").length, LECTORES.proveedor.archivos.length);
-  assert.ok(puedeActualizarDropi({ email: "Hernan@ecomfive.io " }));
-  assert.ok(!puedeActualizarDropi({ email: "francis@ecomfive.io" }));
-  assert.ok(!puedeActualizarDropi({ email: null }));
+  // Quien edita Gestión de IDs Dropi (11 dic 2026), solo en sus países.
+  assert.ok(puedeActualizarDropi({ modulos: ["publicaciones-dropi"], modulosSoloLectura: [] }));
+  assert.ok(!puedeActualizarDropi({ modulos: ["publicaciones-dropi"], modulosSoloLectura: ["publicaciones-dropi"] }));
+  assert.ok(!puedeActualizarDropi({ modulos: ["inventario"], modulosSoloLectura: [] }));
+  assert.deepEqual(paisesDropiDe(null), ["pa", "cr", "mx"]);
+  assert.deepEqual(paisesDropiDe(["PA", "CR"]), ["pa", "cr"]);
+  assert.equal(paisDeSitio("drop"), "cr");
+  assert.equal(paisDeSitio("duna"), "cr");
+  assert.equal(paisDeSitio("dl"), "mx");
 });
 
 test("la competencia de Dropi (1 dic 2026): un lector por país con la sesión de proveedor, que solo lee y pide la extensión 0.8.5", () => {

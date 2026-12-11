@@ -4,7 +4,7 @@ import { AvisoSoloPais } from "@/components/plataformas/aviso-solo-pais";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
+import { paisesDropiDe, puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
 import { PAIS_DE_DROPLATAM } from "@/lib/droplatam/lectura";
 import { formatearFechaHora } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
@@ -60,7 +60,7 @@ export default async function PublicacionesDroplatamPage({ searchParams }: { sea
             : `Margen con el costo de cada producto en Gestión de IDs Dropi y el fulfillment de Droplatam (${formatoMonto(datos.fulfillment, datos.moneda)}).`}{" "}
           El stock es el de la cuenta ECOMFIVE en Droplatam.
         </p>
-        {puedeActualizarDropi(usuario) && (
+        {puedeActualizarDropi(usuario) && paisesDropiDe(usuario.paisesPermitidos).includes("mx") && (
           <Link href="/publicaciones-dropi/actualizar" className="text-sm font-medium text-azul hover:underline">
             Actualizar desde Droplatam
           </Link>

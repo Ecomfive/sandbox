@@ -21,7 +21,7 @@ import { ImportarVentas } from "../ventas-tiendas/importar/importar-ventas";
 
 /** Lo que la página carga para las ventanas que lo necesitan (solo si alguna fila las usa). */
 export interface ExtrasVentanas {
-  dropi: { disponible: boolean; corridas: Corrida[]; ultima: Partial<Record<string, UltimaParte>> } | null;
+  dropi: { disponible: boolean; corridas: Corrida[]; ultima: Partial<Record<string, UltimaParte>>; paises?: ("pa" | "cr" | "mx")[] | null } | null;
   entidades: { codigo: string; razon_social: string; moneda: string }[] | null;
   cuentas: { id: string; nombre: string }[] | null;
 }

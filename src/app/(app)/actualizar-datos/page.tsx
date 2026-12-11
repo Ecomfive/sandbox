@@ -1,6 +1,7 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { cargarFuentes, veAlgunaFuente } from "@/lib/actualizar-datos/fuentes";
+import { paisesDropiDe } from "@/lib/dropi-actualizar/partes";
 import { getUsuarioActual, irAlInicio, irSinPerfil } from "@/lib/auth";
 import { cargarEntidades } from "@/lib/finanzas/cargar-entidades";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -41,7 +42,7 @@ export default async function ActualizarDatosPage() {
           .then(({ data }) => (data ?? []).filter((c) => c.clase !== "tarjeta").map((c) => ({ id: c.id as string, nombre: c.nombre as string })))
       : null,
   ]);
-  const extras: ExtrasVentanas = { dropi: dropi as ExtrasVentanas["dropi"], entidades, cuentas };
+  const extras: ExtrasVentanas = { dropi: (dropi ? { ...dropi, paises: paisesDropiDe(usuario.paisesPermitidos) } : null) as ExtrasVentanas["dropi"], entidades, cuentas };
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Actualizar datos" oculto />

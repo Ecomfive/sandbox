@@ -2,7 +2,7 @@
 
 // «Actualizar Dropi» (migración 0154): el panel pide las direcciones de subida, la extensión lee Dropi desde su pestaña y sube los
 // archivos, y el panel pide procesar cada parte aquí, una por una (cada llamada tiene los 5 minutos de la página). Por ahora solo
-// para quien está en CORREOS_ACTUALIZAR_DROPI. Panamá y, desde el 28 oct 2026, Costa Rica: cada parte sabe de qué país es.
+// para quien edita Gestión de IDs Dropi (desde el 11 dic 2026; antes solo Hernán), en sus países. Panamá y, desde el 28 oct 2026, Costa Rica: cada parte sabe de qué país es.
 
 import { montoDePais } from "@/lib/moneda/simbolo";
 import { revalidatePath } from "next/cache";
@@ -13,7 +13,7 @@ import { ingerirCartera, type FilaCartera } from "@/lib/dropi-actualizar/ingerir
 import { ingerirPedidos, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir-pedidos";
 import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-retiros";
 import { ingerirVentas, type MovimientosDropi, type ResumenDropi } from "@/lib/dropi-actualizar/ingerir-ventas";
-import { LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
+import { LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, paisesDropiDe, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
 import { guardarProductosDroplatam, guardarVentasDroplatam } from "@/lib/droplatam/guardar";
 import type { LecturaProductosDroplatam } from "@/lib/droplatam/lectura";
 import { guardarPedidosDunamixfy, guardarProductosDunamixfy } from "@/lib/dunamixfy/guardar";
@@ -33,7 +33,7 @@ const FOTOS_POR_VEZ = 40;
 
 async function usuarioPermitido() {
   const usuario = await requireModuloEscritura("publicaciones-dropi");
-  if (!puedeActualizarDropi(usuario)) throw new Error("«Actualizar Dropi» todavía no está disponible para tu usuario.");
+  if (!puedeActualizarDropi(usuario)) throw new Error("Para actualizar Dropi hace falta editar Gestión de IDs Dropi.");
   return usuario;
 }
 
@@ -46,6 +46,9 @@ export async function empezarActualizacion(partes: unknown): Promise<{ error?: s
   if (!pedidas.length) return { error: "Elige al menos una parte." };
   // Cada país se actualiza por separado (28 oct 2026, Hernán: juntos es mucha carga y tarda mucho más).
   if (new Set(pedidas.map((p) => parteDe(p).pais)).size > 1) return { error: "Cada país se actualiza por separado: elige las partes de un solo país." };
+  // Solo las cuentas de sus países (11 dic 2026: ya no es solo Hernán).
+  const permitidos = paisesDropiDe(usuario.paisesPermitidos);
+  if (pedidas.some((p) => !permitidos.includes(parteDe(p).pais))) return { error: "No tienes acceso a ese país." };
   const supabase = createServiceClient();
   // Una sola a la vez (26 oct 2026: un doble clic arrancó dos y el CRM no alcanzó). Una que quedó «corriendo» hace más de 40
   // minutos (se cerró la pestaña a medias) ya no bloquea.

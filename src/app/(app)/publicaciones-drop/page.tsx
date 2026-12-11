@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { BarraAplicarPrecios } from "@/components/publicaciones/barra-aplicar-precios";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { paisesDropiDe, puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
 import { formatearFechaHora } from "@/lib/formato";
 import { formatoMonto } from "@/lib/publicaciones/moneda";
 import { getPaisActual } from "@/lib/pais";
@@ -53,6 +55,12 @@ export default async function PublicacionesDropPage({ searchParams }: { searchPa
             ? "El margen se calcula sin fulfillment: ponlo en Configuración › Plataformas del país, en la fila «Drop»."
             : `Margen con el costo de cada producto en Gestión de IDs Dropi y el fulfillment de Drop (${formatoMonto(datos.fulfillment, datos.moneda)}).`}
         </p>
+      )}
+      {/* Quien edita Gestión de IDs Dropi y ve Costa Rica actualiza Drop desde aquí (11 dic 2026, como Dunamixfy y Droplatam). */}
+      {puedeActualizarDropi(usuario) && paisesDropiDe(usuario.paisesPermitidos).includes("cr") && (
+        <Link href="/publicaciones-dropi/actualizar" className="-mt-3 text-sm font-medium text-azul hover:underline">
+          Actualizar desde Drop
+        </Link>
       )}
       <ListaPublicacionesDrop
         publicaciones={datos.publicaciones}

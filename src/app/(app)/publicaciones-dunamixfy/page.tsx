@@ -4,7 +4,7 @@ import { BarraAplicarPrecios } from "@/components/publicaciones/barra-aplicar-pr
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
+import { paisesDropiDe, puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
 import { PAIS_DE_DUNAMIXFY } from "@/lib/dunamixfy/guardar";
 import { formatearFechaHora } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
@@ -60,7 +60,7 @@ export default async function PublicacionesDunamixfyPage({ searchParams }: { sea
             : `Margen con el costo de cada producto en Gestión de IDs Dropi y el fulfillment de Dunamixfy (${formatoMonto(datos.fulfillment, datos.moneda)}).`}{" "}
           El stock es el de nuestra bodega en Dunamixfy.
         </p>
-        {puedeActualizarDropi(usuario) && (
+        {puedeActualizarDropi(usuario) && paisesDropiDe(usuario.paisesPermitidos).includes("cr") && (
           <Link href="/publicaciones-dropi/actualizar" className="text-sm font-medium text-azul hover:underline">
             Actualizar desde Dunamixfy
           </Link>

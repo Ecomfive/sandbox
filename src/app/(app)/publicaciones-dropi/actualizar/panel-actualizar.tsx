@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import {
@@ -10,6 +10,7 @@ import {
   GRUPOS,
   LECTORES,
   LECTORES_PAIS,
+  paisDeSitio,
   PARTES,
   PRIMERA_LECTURA_DESDE,
   VERSION_LECTOR,
@@ -122,7 +123,10 @@ export function PanelActualizarDropi({
   ultima,
   iniciar = null,
   alCambiarEnMarcha,
+  paises = null,
 }: {
+  /** Los países que la persona puede actualizar (11 dic 2026: ya no es solo Hernán); null = todos. Las demás cuentas no salen. */
+  paises?: PaisProveedor[] | null;
   disponible: boolean;
   corridas: Corrida[];
   ultima: Partial<Record<ClaveParte, UltimaParte>>;
@@ -132,6 +136,9 @@ export function PanelActualizarDropi({
   alCambiarEnMarcha?: (enMarcha: boolean) => void;
 }) {
   const router = useRouter();
+  const clavePaises = (paises ?? PAISES).join(",");
+  const paisesVis = useMemo(() => PAISES.filter((p) => clavePaises.split(",").includes(p)), [clavePaises]);
+  const sitiosVis = useMemo(() => SITIOS.filter((s) => paisesVis.includes(paisDeSitio(s))), [paisesVis]);
   const [extension, setExtension] = useState<EstadoExtension>("buscando");
   const [version, setVersion] = useState<string | null>(null);
   const [sesiones, setSesiones] = useState<Record<Sitio, SesionDropi | null>>({ pa: null, cr: null, mx: null, drop: null, duna: null, dl: null });
@@ -139,7 +146,7 @@ export function PanelActualizarDropi({
   const [fallos, setFallos] = useState<Record<Sitio, string | null>>({ pa: null, cr: null, mx: null, drop: null, duna: null, dl: null });
   const [corriendo, setCorriendo] = useState<Corriendo | null>(null);
   const [eligiendo, setEligiendo] = useState(false);
-  const [elegidos, setElegidos] = useState<ClaveLector[]>([...LECTORES_PAIS.pa, ...LECTORES_PAIS.cr, ...LECTORES_PAIS.mx]);
+  const [elegidos, setElegidos] = useState<ClaveLector[]>(() => paisesVis.flatMap((p) => LECTORES_PAIS[p]));
   const [error, setError] = useState<string | null>(null);
   const detener = useRef(false);
   // Mientras arranca (antes de que el servidor responda) los botones ya no sirven: un doble clic arrancaba dos.
@@ -171,7 +178,7 @@ export function PanelActualizarDropi({
           if (!vivo) return;
           setVersion(r.version);
           setExtension("lista");
-          for (const p of SITIOS) await revisarSesion(p, false).catch(() => null);
+          for (const p of sitiosVis) await revisarSesion(p, false).catch(() => null);
           return;
         } catch (e) {
           // La extensión se recargó con esta página abierta: el puente viejo ya no llega a ella.
@@ -187,7 +194,7 @@ export function PanelActualizarDropi({
     return () => {
       vivo = false;
     };
-  }, [revisarSesion]);
+  }, [revisarSesion, sitiosVis]);
 
   const ponerPaso = (clave: ClaveParte, paso: Paso) => setCorriendo((c) => (c ? { ...c, pasos: { ...c.pasos, [clave]: paso } } : c));
   const ponerAvance = (avance: string, esperandoSesion: Sitio | null = null) => setCorriendo((c) => (c ? { ...c, avance, esperandoSesion } : c));
@@ -412,7 +419,7 @@ export function PanelActualizarDropi({
               <button type="button" className={botonSecundario} aria-expanded={eligiendo} onClick={() => setEligiendo((v) => !v)} disabled={extension !== "lista"}>
                 Elegir qué actualizar
               </button>
-              {PAISES.map((p, i) => (
+              {paisesVis.map((p, i) => (
                 <button key={p} type="button" className={i === 0 ? botonPrincipal : botonSecundario} onClick={() => void actualizar(LECTORES_PAIS[p])} disabled={extension !== "lista"}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 12a9 9 0 1 1-3-6.7" />
@@ -455,7 +462,7 @@ export function PanelActualizarDropi({
 
       {eligiendo && !ocupado && (
         <div className="flex flex-col gap-3">
-          {PAISES.map((p) => {
+          {paisesVis.map((p) => {
             const suyos = elegidos.filter((l) => LECTORES[l].pais === p);
             return (
               <fieldset key={p} className="m-0 flex flex-wrap items-end gap-4 rounded-2xl border border-border bg-card px-5 py-4">
@@ -517,7 +524,7 @@ export function PanelActualizarDropi({
       )}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {SITIOS.map((p) => (
+        {sitiosVis.map((p) => (
           <TarjetaCuenta
             key={p}
             sigla={p === "drop" || p === "duna" ? "CR" : p === "dl" ? "MX" : p.toUpperCase()}

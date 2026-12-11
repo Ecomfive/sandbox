@@ -6,7 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cargarPanel } from "@/app/(app)/publicaciones-dropi/actualizar/datos";
 import type { UsuarioActual } from "@/lib/auth";
-import { PARTES, sitioDe, puedeActualizarDropi, type ClaveParte, type Sitio } from "@/lib/dropi-actualizar/partes";
+import { PARTES, sitioDe, paisDeSitio, paisesDropiDe, puedeActualizarDropi, type ClaveParte, type Sitio } from "@/lib/dropi-actualizar/partes";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { NOMBRE_MODULO, ORDEN_CARGA, type ModuloImportable } from "@/lib/importar/reconocer";
 import { getPaisActual } from "@/lib/pais";
@@ -155,6 +155,8 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
       const corrida = dropi.corridas.find((c) => claves.some((k) => c.partes[k]?.fin));
       const enCurso = dropi.corridas.find((c) => c.estado === "corriendo" && reciente(c.inicio, VIGENCIA_CORRIENDO_MS) && c.pedidas.some((k) => claves.includes(k)));
       const porTarea = ultimas.find((x) => x.fecha === fecha)?.porTarea;
+      // Cada quien actualiza solo las cuentas de sus países (11 dic 2026).
+      const puedeSitio = puede && paisesDropiDe(u.paisesPermitidos).includes(paisDeSitio(s.sitio));
       agregar(
         {
           clave: `dropi-${s.sitio}`,
@@ -166,8 +168,8 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
           error: conError ? (ultimas.find((x) => x.estado === "error")?.detalle ?? "Falló") : null,
           automatica: null,
           requisito: `Con la extensión y la sesión de ${s.sesion}`,
-          donde: { texto: "Gestión de IDs", href: puede ? "/publicaciones-dropi/actualizar" : "/publicaciones-dropi" },
-          accion: puede ? { tipo: "ventana", ventana: { tipo: "dropi", sitio: s.sitio }, titulo: `Actualizar ${s.nombre}`, texto: "Actualizar" } : null,
+          donde: { texto: "Gestión de IDs", href: puedeSitio ? "/publicaciones-dropi/actualizar" : "/publicaciones-dropi" },
+          accion: puedeSitio ? { tipo: "ventana", ventana: { tipo: "dropi", sitio: s.sitio }, titulo: `Actualizar ${s.nombre}`, texto: "Actualizar" } : null,
           corriendo: Boolean(enCurso),
           conError,
         },
