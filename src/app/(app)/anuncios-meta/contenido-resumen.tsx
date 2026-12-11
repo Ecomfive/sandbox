@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { conSigno, confiable, CPA_TOPE_PREDETERMINADO, cpa, ctr, dolares, dolaresEnteros, hookRate, nivelDeCtr, nivelDeHook, resultado } from "@/lib/meta-ads/metricas";
+import { conSigno, confiable, CPA_TOPE_PREDETERMINADO, cpa, ctr, dolares, dolaresEnteros, hookRate, nivelDeCtr, nivelDeHook } from "@/lib/meta-ads/metricas";
 import { NOMBRE_ETAPA } from "@/lib/meta-ads/nombre";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
 import type { DatosMeta } from "@/lib/meta-ads/datos";
-import { NOMBRE_VEREDICTO, veredictoDe, type Veredicto } from "./def-campanas";
+import { NOMBRE_VEREDICTO, resultadoDe, veredictoDe, type Veredicto } from "./def-campanas";
 import { Anillo, BarraProgreso, ColumnasApiladas, Columnas, Leyenda, partesConColor, TarjetaMeta, Tendencia, Variacion } from "./graficas";
 import { InterpretacionVista } from "./interpretacion-vista";
 import { ListaSugerencias } from "./lista-sugerencias";
@@ -18,12 +18,12 @@ export function ContenidoResumen({ datos }: { datos: DatosMeta }) {
   const t = datos.totales;
   const ant = datos.anteriores;
   const activas = datos.campanas.filter((c) => c.activa).length;
-  const resultadoTotal = datos.campanas.reduce((s, c) => s + resultado(c.r, c.tope), 0);
+  const resultadoTotal = datos.campanas.reduce((s, c) => s + resultadoDe(c).valor, 0);
   const conGasto = datos.campanas.filter((c) => c.r.gasto > 0);
   // Cómo van y cuáles dejan o pierden: solo las que están en marcha (de una apagada no hay nada que decidir). Las cifras de arriba son de todo el periodo.
-  const confiables = conGasto.filter((c) => c.enMarcha && confiable(c.r)).sort((a, b) => resultado(b.r, b.tope) - resultado(a.r, a.tope));
-  const mejores = confiables.filter((c) => resultado(c.r, c.tope) > 0).slice(0, 5);
-  const peores = [...confiables].reverse().filter((c) => resultado(c.r, c.tope) < 0).slice(0, 5);
+  const confiables = conGasto.filter((c) => c.enMarcha && confiable(c.r)).sort((a, b) => resultadoDe(b).valor - resultadoDe(a).valor);
+  const mejores = confiables.filter((c) => resultadoDe(c).valor > 0).slice(0, 5);
+  const peores = [...confiables].reverse().filter((c) => resultadoDe(c).valor < 0).slice(0, 5);
   const sinTope = [...new Set(conGasto.filter((c) => !c.topeDefinido).map((c) => c.producto ?? "sin producto"))];
   const pasos: { nombre: string; valor: number }[] = [
     { nombre: "Impresiones", valor: t.impresiones },
@@ -216,7 +216,7 @@ function Hero({ titulo, valor, extra, apoyo, tendencia, color, etiqueta }: { tit
 }
 
 function ListaCampanas({ titulo, vacio, campanas, color }: { titulo: string; vacio: string; campanas: CampanaVista[]; color: string }) {
-  const maximo = Math.max(1, ...campanas.map((c) => Math.abs(resultado(c.r, c.tope))));
+  const maximo = Math.max(1, ...campanas.map((c) => Math.abs(resultadoDe(c).valor)));
   return (
     <TarjetaMeta titulo={titulo}>
       {campanas.length === 0 ? (
@@ -230,11 +230,17 @@ function ListaCampanas({ titulo, vacio, campanas, color }: { titulo: string; vac
                   {c.nombre}
                 </Link>
                 <InsigniaEtapa etapa={c.etapa} />
-                <Resultado r={c.r} tope={c.tope} />
+                {resultadoDe(c).base === "costos" ? (
+                  <span className={`text-sm font-semibold tabular-nums ${resultadoDe(c).valor >= 0 ? "text-success" : "text-destructive"}`} title="Con los costos reales de su producto">
+                    {conSigno(resultadoDe(c).valor)}
+                  </span>
+                ) : (
+                  <Resultado r={c.r} tope={c.tope} />
+                )}
               </div>
-              <BarraProgreso valor={Math.abs(resultado(c.r, c.tope))} maximo={maximo} color={color} />
+              <BarraProgreso valor={Math.abs(resultadoDe(c).valor)} maximo={maximo} color={color} />
               <p className="m-0 text-xs text-muted-foreground tabular-nums">
-                {dolares(c.r.gasto)} · {c.r.compras} compras · CPA {cpa(c.r) === null ? "—" : dolares(cpa(c.r) as number)}
+                {dolares(c.r.gasto)} · {c.r.compras} compras · CPA {cpa(c.r) === null ? "—" : dolares(cpa(c.r) as number)} · {resultadoDe(c).base === "costos" ? "con costos reales" : "contra su CPA tope"}
               </p>
             </li>
           ))}

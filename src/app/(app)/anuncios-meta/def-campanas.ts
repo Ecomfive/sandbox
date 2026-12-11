@@ -1,5 +1,6 @@
 import { nombreDeAngulo } from "@/lib/meta-ads/angulo-detalle";
-import { confiable, resultado, type Resultados } from "@/lib/meta-ads/metricas";
+import { resultado, type Resultados } from "@/lib/meta-ads/metricas";
+import { resultadoDeCampana, veredictoCon, type Veredicto } from "@/lib/meta-ads/veredicto";
 import { NOMBRE_ETAPA, NOMBRE_PUJA } from "@/lib/meta-ads/nombre";
 import { margenBruto } from "@/lib/meta-ads/rentabilidad";
 import type { CampanaVista } from "@/lib/meta-ads/vistas";
@@ -7,10 +8,14 @@ import type { DefTabla } from "@/lib/tabla/motor";
 import { campoPrioridad } from "./def-prioridad";
 import { nombreEstado } from "./piezas";
 
-/** Cómo le va a una campaña en el periodo: deja, pierde, o todavía no hay datos para decirlo. */
-export type Veredicto = "deja" | "pierde" | "poca_data" | "sin_gasto";
-export const veredictoDeResultados = (r: Resultados, tope: number): Veredicto => (r.gasto === 0 ? "sin_gasto" : !confiable(r) ? "poca_data" : resultado(r, tope) >= 0 ? "deja" : "pierde");
-export const veredictoDe = (c: CampanaVista): Veredicto => veredictoDeResultados(c.r, c.tope);
+/** Cómo le va a una campaña en el periodo: deja, pierde, o todavía no hay datos para decirlo (`src/lib/meta-ads/veredicto.ts`). */
+export type { Veredicto } from "@/lib/meta-ads/veredicto";
+export const veredictoDeResultados = (r: Resultados, tope: number): Veredicto => veredictoCon(r, tope);
+/** La ganancia de la campaña con los costos reales de su producto; null si falta algún dato (entonces se mide contra el tope). */
+export const gananciaRealDe = (c: CampanaVista): number | null => (c.ganancia && "limite" in c.ganancia ? c.ganancia.cuenta.ganancia : null);
+/** Lo que dejó la campaña y con qué se calculó: los costos reales de su producto o, si faltan, su CPA tope. */
+export const resultadoDe = (c: CampanaVista) => resultadoDeCampana(c.r, c.tope, gananciaRealDe(c));
+export const veredictoDe = (c: CampanaVista): Veredicto => veredictoCon(c.r, c.tope, gananciaRealDe(c));
 export const NOMBRE_VEREDICTO: Record<Veredicto, string> = { deja: "Deja ganancia", pierde: "Está perdiendo", poca_data: "Poca data", sin_gasto: "Sin gasto en el periodo" };
 
 const SIN = "__sin_valor__";
@@ -51,6 +56,7 @@ export const DEF_CAMPANAS: DefTabla<CampanaVista> = {
     { etiqueta: "CPA", valor: (c) => (c.r.compras > 0 ? Number((c.r.gasto / c.r.compras).toFixed(2)) : null) },
     { etiqueta: "CPA tope", valor: (c) => c.tope },
     { etiqueta: "Resultado estimado", valor: (c) => Number(resultado(c.r, c.tope).toFixed(2)) },
+    { etiqueta: "Ganancia con costos reales", valor: (c) => { const g = gananciaRealDe(c); return g == null ? "" : Number(g.toFixed(2)); } },
     { etiqueta: "Venta por pedido", valor: (c) => conGanancia(c)?.limite.venta ?? null },
     { etiqueta: "Costo del producto", valor: (c) => conGanancia(c)?.limite.producto ?? null },
     { etiqueta: "% de envío", valor: (c) => (conGanancia(c) ? Math.round(conGanancia(c)!.limite.envio * 100) : null) },
