@@ -159,6 +159,7 @@ export const TAREAS: DefTarea[] = [
   { clave: "pagos-compras", titulo: "Pagos de compras y al financista conciliados con el banco", modulo: "conciliacion-bancaria", href: () => "/conciliacion-bancaria", migracion: "1012" },
   { clave: "retiros-banco", titulo: "Retiros de Dropi vinculados con su depósito", modulo: "conciliacion-bancaria", href: () => "/conciliacion-bancaria", migracion: "1011" },
   { clave: "costos-compras", titulo: "Compras llegadas con sus costos asociados", modulo: "costos-mercancia", href: () => "/costos-mercancia", migracion: "0992" },
+  { clave: "ingresos-fuente", titulo: "Ingresos de cada tienda con una sola fuente", modulo: "libro-movimientos", href: () => "/libro-movimientos", migracion: "0901" },
   { clave: "origen-libro", titulo: "De dónde salió el libro del mes", modulo: "libro-movimientos", href: () => "/libro-movimientos", migracion: "0901" },
   // QuickBooks Online (migración 0950): solo aparece con QuickBooks conectado o con algo leído.
   { clave: "quickbooks", titulo: "Ventas conciliadas con QuickBooks (< 1 %)", modulo: "cierre-mes", href: (p) => `/cierre-mes/quickbooks?mes=${p.slice(0, 7)}`, migracion: "0950" },
@@ -171,7 +172,16 @@ const TAREAS_OPCIONALES: Record<string, keyof DatosMes> = {
   "retiros-banco": "retirosBanco",
   "costos-compras": "costosCompras",
   "origen-libro": "origenLibro",
+  "ingresos-fuente": "fuentesIngresos",
 };
+
+/** Cómo se le dice a cada fuente de los ingresos de una tienda. */
+export const ETIQUETA_FUENTE_INGRESO: Record<string, string> = { excel: "Excel", manual: "a mano", shopify: "Shopify (automático)", sistema: "el sistema" };
+
+/** La fuente de un ingreso de tienda: como `fuenteDeOrigen`, con Shopify aparte (es el que se apagó en diciembre). */
+export function fuenteDeIngreso(origen: string | null): "excel" | "manual" | "shopify" | "sistema" {
+  return origen === "ordenes_shopify" ? "shopify" : fuenteDeOrigen(origen);
+}
 
 /** Tareas que solo informan: nunca piden marcarse ni frenan el cierre. */
 export const TAREAS_INFORMATIVAS = new Set(["origen-libro"]);
@@ -231,6 +241,8 @@ export interface DatosMes {
   retirosBanco?: { cerrados: number; sinVincular: number } | null;
   /** Filas de Costos de producto que llegaron en el mes y cuántas siguen sin impuestos, envío ni otros (ni costo final puesto). */
   costosCompras?: { filas: number; sinAsociados: number } | null;
+  /** Por tienda con ingresos en el EERR del mes: de qué fuentes vienen (más de una = riesgo de contarlos dos veces). */
+  fuentesIngresos?: { tienda: string; fuentes: string[] }[] | null;
   /** Movimientos del libro del mes según de dónde salieron. */
   origenLibro?: { excel: number; manual: number; sistema: number } | null;
   /** Ventas netas del EERR contra QuickBooks (`undefined` = QuickBooks sin conectar: la tarea no se muestra; `qbo` null = sin lectura del mes). */
@@ -362,6 +374,15 @@ const EVALUAR: Record<string, (d: DatosMes) => Evaluacion | null> = {
     if (filas === 0) return { resultado: "ok", detalle: "Ninguna compra llegó en el mes" };
     if (sinAsociados > 0) return { resultado: "revisar", detalle: `${sinAsociados} de ${plural(filas, "fila", "filas")} sin impuestos, envío ni otros costos` };
     return { resultado: "ok", detalle: `${plural(filas, "fila", "filas")} con sus costos` };
+  },
+  "ingresos-fuente": (d) => {
+    if (!d.fuentesIngresos) return null;
+    if (!d.fuentesIngresos.length) return { resultado: "revisar", detalle: "Ninguna tienda tiene ingresos en el libro del mes" };
+    const mezcladas = d.fuentesIngresos.filter((t) => t.fuentes.length > 1);
+    if (mezcladas.length)
+      return { resultado: "revisar", detalle: mezcladas.map((t) => `${t.tienda}: ${t.fuentes.map((f) => ETIQUETA_FUENTE_INGRESO[f] ?? f).join(" y ")}`).join(" · ") };
+    const fuentes = [...new Set(d.fuentesIngresos.flatMap((t) => t.fuentes))].map((f) => ETIQUETA_FUENTE_INGRESO[f] ?? f);
+    return { resultado: "ok", detalle: `${plural(d.fuentesIngresos.length, "tienda", "tiendas")}, cada una con una fuente (${fuentes.join(", ")})` };
   },
   "origen-libro": (d) => {
     if (!d.origenLibro) return null;

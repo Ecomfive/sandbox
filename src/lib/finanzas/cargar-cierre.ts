@@ -18,6 +18,7 @@ import {
   combinarTareas,
   evaluarTareas,
   finDeMes,
+  fuenteDeIngreso,
   fuenteDeOrigen,
   juevesDelMes,
   mesDe,
@@ -103,7 +104,7 @@ const sumarPor = <T>(filas: T[], clave: (f: T) => string, valor: (f: T) => numbe
   return m;
 };
 
-type DatosDeControl = Pick<DatosMes, "pagosCompras" | "retirosBanco" | "costosCompras" | "origenLibro">;
+type DatosDeControl = Pick<DatosMes, "pagosCompras" | "retirosBanco" | "costosCompras" | "origenLibro" | "fuentesIngresos">;
 
 /**
  * Las tareas que existen desde el mes de control (diciembre de 2026): pagos de compras y retiros contra el banco, costos
@@ -117,7 +118,7 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
   if (!controlados.length) return salida;
   const desde = controlados[0];
   const hasta = finDeMes(controlados[controlados.length - 1]);
-  const [pagos, pagosFin, paresPago, retiros, paresRetiro, costos, origenes] = await Promise.all([
+  const [pagos, pagosFin, paresPago, retiros, paresRetiro, costos, origenes, ingresos, unidades] = await Promise.all([
     supabase.from("compras_pagos_comprobantes").select("id, dia").gte("dia", desde).lte("dia", hasta).limit(5000),
     supabase.from("fin_financiamiento_pagos").select("id, fecha").gte("fecha", desde).lte("fecha", hasta).limit(5000),
     supabase.from("conc_pares").select("pago_compra_id, pago_financiamiento_id").in("clase", ["pago_compra", "pago_financiamiento"]).eq("estado", "confirmado").limit(5000),
@@ -131,7 +132,21 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
       .lte("fecha_llegada", hasta)
       .limit(5000),
     traerTodasConError<{ periodo: string; origen: string | null }>((d, h) => supabase.from("fin_movimientos").select("periodo, origen").gte("periodo", desde).lte("periodo", hasta).order("id").range(d, h)),
+    // Los ingresos que cuentan en el EERR, con su tienda y su origen.
+    traerTodasConError<{ periodo: string; unidad_id: string; origen: string | null }>((d, h) =>
+      supabase
+        .from("fin_movimientos")
+        .select("periodo, unidad_id, origen, fin_tipos!inner(seccion)")
+        .eq("fin_tipos.seccion", "ingresos")
+        .eq("en_eerr", true)
+        .gte("periodo", desde)
+        .lte("periodo", hasta)
+        .order("id")
+        .range(d, h) as unknown as PromiseLike<Lectura<{ periodo: string; unidad_id: string; origen: string | null }>>,
+    ),
+    supabase.from("fin_unidades").select("id, nombre"),
   ]);
+  const nombreUnidad = new Map((unidades.data ?? []).map((u) => [u.id as string, u.nombre as string]));
   const conciliados = paresPago.error ? null : new Set((paresPago.data ?? []).flatMap((p) => [p.pago_compra_id as string | null, p.pago_financiamiento_id as string | null]).filter((x): x is string => !!x));
   const vinculados = paresRetiro.error ? null : new Set((paresRetiro.data ?? []).map((p) => p.retiro_id as string));
   for (const m of controlados) {
@@ -143,7 +158,15 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
     const origenMes = origenes.error ? null : (origenes.data ?? []).filter((o) => mes(o.periodo) === m);
     const cuenta = { excel: 0, manual: 0, sistema: 0 };
     for (const o of origenMes ?? []) cuenta[fuenteDeOrigen(o.origen)]++;
+    const fuentesDeTienda = new Map<string, Set<string>>();
+    for (const i of ingresos.error ? [] : (ingresos.data ?? [])) {
+      if (mes(i.periodo) !== m) continue;
+      fuentesDeTienda.set(i.unidad_id, (fuentesDeTienda.get(i.unidad_id) ?? new Set()).add(fuenteDeIngreso(i.origen)));
+    }
     salida.set(m, {
+      fuentesIngresos: ingresos.error
+        ? null
+        : [...fuentesDeTienda].map(([unidadId, f]) => ({ tienda: nombreUnidad.get(unidadId) ?? "—", fuentes: [...f].sort() })).sort((a, b) => a.tienda.localeCompare(b.tienda)),
       pagosCompras: pagosMes ? { total: pagosMes.length, sinConciliar: pagosMes.filter((p) => !conciliados!.has(p.id as string)).length } : null,
       retirosBanco: retirosMes ? { cerrados: retirosMes.length, sinVincular: retirosMes.filter((r) => !vinculados!.has(r.id as string)).length } : null,
       costosCompras: costosMes
