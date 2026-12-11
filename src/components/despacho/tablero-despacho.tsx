@@ -102,6 +102,16 @@ export function TableroDespacho({
   const puedeEditarAsesores = (puedeEscribir || puedeEstadoAsesores) && !archivados;
   const puedeSeleccionar = puedeEscribir || puedeEditarAsesores;
   const [fichaOrdenId, setFichaOrdenId] = useState<string | null>(null);
+  // El último pedido visto en la ficha (11 dic 2026, las asesoras: «cuando me salgo se me pierde»): queda marcado en la lista y, al cerrar, a la vista.
+  const [ultimaFicha, setUltimaFicha] = useState<string | null>(null);
+  const abrirFicha = (id: string | null) => {
+    setFichaOrdenId(id);
+    if (id) setUltimaFicha(id);
+  };
+  useEffect(() => {
+    if (fichaOrdenId || !ultimaFicha) return;
+    document.querySelector(`tr[data-orden="${ultimaFicha}"]`)?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [fichaOrdenId, ultimaFicha]);
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
   const [menuMasivo, setMenuMasivo] = useState<"estado_asesores" | "estado" | "obs_asesores" | null>(null);
   const [obsMasiva, setObsMasiva] = useState("");
@@ -704,7 +714,7 @@ export function TableroDespacho({
                       </thead>
                       <tbody>
                         {g.filas.map((f) => (
-                          <tr key={f.itemId} draggable={puedeEscribir} onDragStart={() => setArrastrando(f.itemId)} onDragEnd={() => setArrastrando(null)} className={sel === f.itemId ? "[&>td]:bg-primario-suave" : "hover:[&>td]:bg-muted/60"}>
+                          <tr key={f.itemId} data-orden={f.ordenId ?? undefined} aria-current={f.ordenId && f.ordenId === ultimaFicha ? "true" : undefined} draggable={puedeEscribir} onDragStart={() => setArrastrando(f.itemId)} onDragEnd={() => setArrastrando(null)} className={sel === f.itemId || (f.ordenId && f.ordenId === ultimaFicha) ? "[&>td]:bg-primario-suave" : "hover:[&>td]:bg-muted/60"}>
                             <td className={td} style={{ borderLeft: `4px solid ${g.color}` }}>
                               <div className="flex items-center gap-1 pr-1">
                                 {puedeSeleccionar && (
@@ -725,7 +735,7 @@ export function TableroDespacho({
                                   {!puedeEscribir && veChat && f.ordenId ? (
                                     <button
                                       type="button"
-                                      onClick={() => setFichaOrdenId(f.ordenId)}
+                                      onClick={() => abrirFicha(f.ordenId)}
                                       title="Abrir ficha del pedido y chat"
                                       className={`h-[38px] w-full cursor-pointer truncate px-2 text-left text-[13px] font-semibold hover:text-primario hover:underline ${anilloFoco}`}
                                     >
@@ -742,7 +752,7 @@ export function TableroDespacho({
                                   </span>
                                 )}
                                 {veChat && f.ordenId && (
-                                  <button type="button" onClick={() => setFichaOrdenId(f.ordenId)} className={`rounded px-1.5 py-1 text-xs font-medium text-success hover:bg-muted ${anilloFoco}`} aria-label={`Abrir pedido y chat de ${f.numero ?? "la fila"}`}>
+                                  <button type="button" onClick={() => abrirFicha(f.ordenId)} className={`rounded px-1.5 py-1 text-xs font-medium text-success hover:bg-muted ${anilloFoco}`} aria-label={`Abrir pedido y chat de ${f.numero ?? "la fila"}`}>
                                     Chat
                                   </button>
                                 )}
@@ -833,9 +843,9 @@ export function TableroDespacho({
             );
           })}
         </div>
-        {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} onAbrirChat={veChat && filaSel.ordenId ? () => setFichaOrdenId(filaSel.ordenId) : undefined} alCerrar={() => setSel(null)} />}
+        {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} onAbrirChat={veChat && filaSel.ordenId ? () => abrirFicha(filaSel.ordenId) : undefined} alCerrar={() => setSel(null)} />}
       </div>
-      <FichaPedido id={fichaOrdenId} orden={ordenesVisibles} alCerrar={() => setFichaOrdenId(null)} alIr={(id) => setFichaOrdenId(id)} />
+      <FichaPedido id={fichaOrdenId} orden={ordenesVisibles} alCerrar={() => setFichaOrdenId(null)} alIr={abrirFicha} />
       {(menu || menuMasivo) && <button type="button" aria-label="Cerrar la lista" onClick={() => { setMenu(null); setMenuMasivo(null); }} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
       {menu && (
         <div

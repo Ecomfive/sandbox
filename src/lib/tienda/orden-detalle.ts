@@ -136,6 +136,15 @@ export interface OtroPedidoCliente {
   total: number | null;
 }
 
+/** La fila del pedido en el tablero de Devoluciones: lo que el asesor marca ahí («Estado asesores» y «Observaciones asesores»). */
+export interface DevolucionOrden {
+  itemId: string;
+  repartidor: string | null;
+  estado: string | null;
+  asesores: string | null;
+  nota: string | null;
+}
+
 export interface OrdenTienda {
   id: string;
   o: OrdenFinanzas;
@@ -181,6 +190,10 @@ export interface OrdenTienda {
   entregadoShopify?: boolean;
   /** La prueba del pago que traen Monday o Servientrega (`pagoDeEntrega`): pago previo, por confirmar. */
   pagoPrevio?: string | null;
+  /** Sus filas sin archivar en Devoluciones (11 dic 2026), para marcar Verificado o Rechazado desde la ficha. */
+  devoluciones?: DevolucionOrden[];
+  /** Esta persona puede marcarlas (modifica Devoluciones o tiene «Estado asesores»); lo comprueba de nuevo el servidor al guardar. */
+  puedeVerificar?: boolean;
 }
 
 export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, paisId: string): Promise<OrdenTienda | null> {
@@ -262,7 +275,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .then(evaluarAsistente)
       .catch(() => null);
   });
-  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente] = await Promise.all([
+  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones] = await Promise.all([
     leyendoLineas,
     leyendoCliente,
     supabase.from("ven_orden_notas").select("id, texto, autor, creado_en").eq("orden_id", id).order("creado_en").limit(200),
@@ -288,6 +301,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     cambiosDeOrden(supabase, id),
     leyendoEscritura,
     leyendoAsistente,
+    devolucionesDeOrden(supabase, id),
   ]);
   const anteriores = otrosPedidos.map((p) => p.estadoEntrega);
   const dominio = (tiendaSistema?.dominio as string | null | undefined) ?? null;
@@ -333,7 +347,24 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     whatsapp,
     asistente,
     escritura,
+    devoluciones,
   };
+}
+
+/** Las filas del pedido en Devoluciones, también la fila con varios pedidos que lo nombra (`otras_ordenes`, 0369). Si no se pueden leer, ninguna. */
+async function devolucionesDeOrden(supabase: SupabaseClient, id: string): Promise<DevolucionOrden[]> {
+  const leer = () =>
+    supabase.from("mon_despachos").select("item_id, courier, estado, estado_asesores, observaciones_asesores").eq("clase", "devolucion").is("archivado_en", null).order("actualizado_monday", { ascending: false }).limit(3);
+  let r = await leer().or(`orden_id.eq.${id},otras_ordenes.cs.{${id}}`);
+  if (r.error && /otras_ordenes/.test(r.error.message)) r = await leer().eq("orden_id", id);
+  if (r.error) return [];
+  return ((r.data ?? []) as Record<string, string | null>[]).map((f) => ({
+    itemId: String(f.item_id),
+    repartidor: f.courier,
+    estado: f.estado,
+    asesores: f.estado_asesores,
+    nota: f.observaciones_asesores,
+  }));
 }
 
 /**
@@ -361,6 +392,8 @@ export function escrituraParaPersona(orden: OrdenTienda, u: { modulos: string[];
   const edita = (ms: string[]) => ms.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
   const puede = edita(["tienda-pedidos", "tienda-confirmacion"]);
   const finanzas = edita(MODULOS_FINANZAS);
+  // Marcar la devolución no depende de que la tienda escriba en Shopify: es del tablero (los mismos permisos que su «Estado asesores»).
+  orden = { ...orden, puedeVerificar: edita(["despacho-devoluciones", "despacho-devoluciones-asesores"]) };
   if (!orden.escritura.activa) return orden;
   if (puede) return { ...orden, escritura: { ...orden.escritura, finanzas } };
   if (finanzas) return { ...orden, escritura: { ...orden.escritura, finanzas: true, soloFinanzas: true, sugeridas: [] } };
