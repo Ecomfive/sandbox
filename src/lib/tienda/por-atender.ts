@@ -107,15 +107,39 @@ export function sinContestar(datos: unknown): number {
   return n;
 }
 
+/** Lo que se dice para cerrar una conversación: no hay nada que responder. */
+const CORTESIA = new Set(
+  [
+    "gracias", "gracia", "muchas", "mil", "ok", "okey", "okay", "oki", "listo", "lista", "perfecto", "perfecta", "vale", "dale", "genial", "excelente", "entendido", "enterado", "recibido",
+    "bien", "bueno", "buenisimo", "claro", "de", "acuerdo", "a", "ti", "usted", "ustedes", "igual", "igualmente", "nada", "por", "todo", "dios", "te", "le", "los", "bendiga", "bendiciones",
+    "bendecido", "bendecida", "hasta", "luego", "pronto", "buen", "buena", "buenas", "dia", "dias", "tarde", "tardes", "noche", "noches", "saludos", "atenta", "atento", "mi", "amor",
+  ].map((p) => p),
+);
+const SIN_TILDES = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/**
+ * ¿El mensaje es solo de cortesía («gracias», «ok», «listo», «muchas gracias», «dios le bendiga», un emoji)? Sin nada más: una pregunta o un dato («gracias, y cuándo llega») no cuenta.
+ * Para no volver a poner en «sin responder» un chat que ya se atendió (11 dic 2026, pedido de Jhokser).
+ */
+export function esCortesia(mensaje: string | null | undefined): boolean {
+  const t = SIN_TILDES(String(mensaje ?? "")).toLowerCase().trim();
+  if (!t || t.length > 60) return false;
+  if (/^[\p{Extended_Pictographic}\u200d\ufe0f\s!.]+$/u.test(t)) return true;
+  const palabras = t.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, " ").split(/[^a-z]+/).filter(Boolean);
+  return palabras.length > 0 && palabras.length <= 8 && palabras.every((p) => CORTESIA.has(p)) && /gracia|ok|oki|listo|lista|perfect|vale|dale|genial|excelente|entendido|enterado|recibido|bien|bueno|claro|acuerdo|bendi|saludos|hasta|buen/.test(t);
+}
+
 /**
  * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras
  * iComfly no cuente mensajes sin abrir. Un mensaje nuestro o del bot que WhatsApp no entregó (los recordatorios automáticos) no es el cliente escribiendo: no
  * vuelve a poner en la lista un chat que ya se marcó (11 dic 2026: pasaba cada vez que el flujo reintentaba y fallaba).
  */
-export function yaAtendido(c: { minutos: number | null; desde: string | null; noLlego?: string | null; delCliente?: boolean }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
+export function yaAtendido(c: { minutos: number | null; desde: string | null; noLlego?: string | null; delCliente?: boolean; ultimo?: string }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
   const marca = Date.parse(atendidoEn ?? "");
   if (!Number.isFinite(marca)) return false;
   if (c.noLlego && c.delCliente === false) return true;
+  // Un chat ya marcado como leído que el cliente cierra con «gracias» u «ok» no vuelve a la lista.
+  if (c.delCliente !== false && c.ultimo && esCortesia(c.ultimo)) return true;
   if (c.desde) return Date.parse(c.desde) <= marca;
   // Los minutos vienen redondeados: medio minuto de margen.
   if (c.minutos !== null) return ahora - c.minutos * 60_000 <= marca + 30_000;
