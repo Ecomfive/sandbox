@@ -16,6 +16,7 @@ import { etiquetaPostventa, postventaDePedidos } from "@/lib/tienda/postventa-ti
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
 import { hoyPanama } from "@/lib/tienda/programados";
 import { programadosDeTiendas } from "@/lib/tienda/programados-datos";
+import { pedidosEnServientrega } from "@/lib/tienda/en-servientrega-datos";
 import { ActualizarEstadosPedidos } from "./actualizar-estados";
 import { PedidosTienda } from "./pedidos-tienda";
 
@@ -50,7 +51,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes iban una detrás de otra después de los pedidos.
   const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion);
   const hoy = hoyPanama();
-  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados] = await Promise.all([
+  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega] = await Promise.all([
     leyendoPedidos,
     ids.length
       ? supabase
@@ -84,6 +85,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
         `${hoy.slice(0, 8)}01`,
       ),
     ),
+    // «En Servientrega sin entregar» (11 dic 2026): con guía y sin entregar, de las tiendas que se miran; no depende del periodo.
+    pedidosEnServientrega(supabase, ids, hoy),
   ]);
   for (const p of pedidos) {
     if (p.estado === "en_camino" && entregas) p.entrega = entregas[1].get(p.id) ?? entregas[0].get(p.id) ?? null;
@@ -127,8 +130,9 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
             conectada={miradas.some((t) => t.estado === "conectada" || fuente.unidadDe.has(t.id))}
             abrirInicial={typeof sp.pedido === "string" && /^[0-9a-f-]{36}$/i.test(sp.pedido) ? sp.pedido : null}
             programados={programados}
+            enServientrega={enServientrega}
             hoy={hoy}
-            vistaInicial={typeof sp.vista === "string" && VISTAS_ATC.some((v) => v.id === sp.vista) ? sp.vista : null}
+            vistaInicial={typeof sp.vista === "string" && (sp.vista === "servientrega" || VISTAS_ATC.some((v) => v.id === sp.vista)) ? sp.vista : null}
           />
         </>
       )}

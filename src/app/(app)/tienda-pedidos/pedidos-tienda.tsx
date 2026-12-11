@@ -6,6 +6,7 @@ import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { Indicador, Pastilla, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { formatearMoneda } from "@/lib/formato";
+import { anilloFoco } from "@/components/ui/field";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
 import { AlertaIcon, CalendarioIcon, CerrarIcon, ChatIcon, CheckIcon, ShopifyLogo, WhatsAppLogo, DeshacerIcon, EnvioIcon, EtiquetaIcon, InventarioIcon, MargenIcon, PedidoIcon, ProductoIcon, TiendaIcon } from "@/lib/nav-icons";
@@ -23,6 +24,8 @@ import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
 import { BotonSinResponder, CasillaLeidos, ChatSinPedido, LogoWhatsapp, MarcarWhatsappLista, useFilasSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
+import type { FilaServientrega } from "@/lib/tienda/en-servientrega";
+import { EnServientregaLista } from "./en-servientrega-lista";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
 
 const ESTADO = new Map(ESTADOS_PEDIDO.map((e) => [e.id, e]));
@@ -347,6 +350,7 @@ export function PedidosTienda({
   conectada,
   abrirInicial = null,
   programados,
+  enServientrega,
   hoy,
   vistaInicial = null,
 }: {
@@ -363,6 +367,8 @@ export function PedidosTienda({
   abrirInicial?: string | null;
   /** La vista «Programados» (30 nov 2026): no depende del periodo. */
   programados: ProgramadosDeTiendas;
+  /** Con guía de Servientrega y sin entregar, del que lleva más tiempo al que menos: no depende del periodo. */
+  enServientrega: FilaServientrega[];
   /** Hoy en Panamá (AAAA-MM-DD), para «cuánto falta». */
   hoy: string;
   /** La vista que llega en la dirección (`?vista=`): el aviso de novedades de Servientrega abre «Novedad Servientrega» (1 dic 2026). */
@@ -384,6 +390,7 @@ export function PedidosTienda({
   const r = useMemo(() => resumirPedidos(pedidos), [pedidos]);
   const conteoVistas = useMemo(() => VISTAS_ATC.map((v) => ({ ...v, n: pedidos.filter((p) => v.incluye(p, ahora)).length })), [pedidos, ahora]);
   const enProgramados = vista === "programados";
+  const viendoServientrega = vista === "servientrega";
   const filasBase = useMemo(() => {
     const v = VISTAS_ATC.find((x) => x.id === vista);
     if (v) return pedidos.filter((p) => v.incluye(p, ahora));
@@ -396,6 +403,7 @@ export function PedidosTienda({
     () => pendientesPorPedido(pedidos, pendientes.chats),
     [pedidos, pendientes.chats],
   );
+  const whatsappServientrega = useMemo(() => pendientesPorPedido(enServientrega, pendientes.chats), [enServientrega, pendientes.chats]);
   // «WhatsApp sin responder» (3 dic 2026): la misma tabla, una fila por conversación pendiente con su pedido más reciente (aunque sea de otro periodo).
   const [soloChat, setSoloChat] = useState(false);
   const [conLeidos, setConLeidos] = useState(false);
@@ -478,6 +486,21 @@ export function PedidosTienda({
             <span className={`tabular-nums ${vista === v.id ? "text-white/80" : v.n ? "text-primario" : "text-muted-foreground"}`}>{num(v.n)}</span>
           </button>
         ))}
+        {/* «En Servientrega sin entregar» (11 dic 2026, pedido de Jhokser): para gestionarlos del más atrasado al más nuevo. */}
+        <button
+          type="button"
+          onClick={() => {
+            setSoloChat(false);
+            alternarVista("servientrega");
+          }}
+          aria-pressed={viendoServientrega && !soloChat}
+          title="Con guía de Servientrega y sin entregar, del que lleva más tiempo al que menos"
+          className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${anilloFoco} ${viendoServientrega && !soloChat ? "border-primario bg-primario text-white" : "border-border bg-card text-foreground hover:bg-primario-suave"}`}
+        >
+          <EnvioIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          En Servientrega sin entregar
+          <span className={`tabular-nums ${viendoServientrega && !soloChat ? "text-white/80" : enServientrega.length ? "font-bold text-primario" : "text-muted-foreground"}`}>{num(enServientrega.length)}</span>
+        </button>
         <BotonSinResponder activo={soloChat} datos={pendientes} alPulsar={() => setSoloChat((x) => !x)} />
       </nav>
 
@@ -489,7 +512,19 @@ export function PedidosTienda({
             {a}
           </p>
         ))}
-      {enProgramados && !soloChat ? (
+      {viendoServientrega && !soloChat ? (
+        <EnServientregaLista
+          filas={enServientrega}
+          codigoPais={codigoPais}
+          hoy={hoy}
+          whatsapp={whatsappServientrega}
+          alAbrir={(id, ids) => {
+            setChatInicial(null);
+            setOrden(ids);
+            abrir(id);
+          }}
+        />
+      ) : enProgramados && !soloChat ? (
         <ProgramadosLista
           filas={programados.filas}
           recuperadosMes={programados.recuperadosMes}

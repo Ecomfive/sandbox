@@ -151,27 +151,32 @@ export function ListaSinResponder({ datos, variasTiendas, alCerrar }: { datos: P
 const EVENTO = "marcar-whatsapp-pedido";
 type Elegido = { destino: DestinoChat; numero: string; cliente: string | null };
 
+/** El logo de WhatsApp con cuántos mensajes están sin responder encima (el mismo en Pedidos, Devoluciones y Servientrega). */
+export function LogoConCuenta({ n }: { n: number }) {
+  return (
+    <span aria-hidden="true" className="relative block">
+      <WhatsAppLogo className="h-3.5 w-3.5" />
+      {n > 0 && (
+        <span className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
+          {n > 99 ? "99+" : n}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /**
  * El logo de WhatsApp de un pedido en la lista: dice cuántos mensajes están sin responder y, al pulsarlo, deja marcar ese chat como leído o no leído sin
  * abrir el pedido.
  */
 export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
   const texto = n ? `${n} ${n === 1 ? "mensaje sin responder" : "mensajes sin responder"} por WhatsApp` : "Tiene WhatsApp";
-  const logo = (
-    <>
-      <WhatsAppLogo className="h-3.5 w-3.5" />
-      {n > 0 && (
-        <span aria-hidden="true" className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
-          {n > 99 ? "99+" : n}
-        </span>
-      )}
-    </>
-  );
+  const logo = <LogoConCuenta n={n} />;
   // En «sin responder» la fila trae su conversación (también las que no tienen pedido); si no, se busca por el pedido.
   const destino: DestinoChat | null = pedido.chat ? { tienda: pedido.tiendaId, conversacion: pedido.chat.conversacion } : pedido.productosLista ? { pedido: pedido.id } : null;
   if (!destino)
     return (
-      <span role="img" aria-label={texto} title={texto} className="relative shrink-0">
+      <span role="img" aria-label={texto} title={texto} className="shrink-0">
         {logo}
       </span>
     );
@@ -184,7 +189,7 @@ export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
       onClick={() => window.dispatchEvent(new CustomEvent<Elegido>(EVENTO, { detail: { destino, numero: pedido.numero, cliente: pedido.chat?.nombre || pedido.cliente || null } }))}
       className={`relative -m-1.5 shrink-0 cursor-pointer rounded p-1.5 hover:bg-muted ${anilloFoco}`}
     >
-      <span className="relative block">{logo}</span>
+      {logo}
     </button>
   );
 }
