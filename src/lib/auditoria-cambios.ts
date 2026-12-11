@@ -17,6 +17,8 @@ export function calcularCambios(
 }
 
 export const ETIQUETA_ACCION: Record<string, string> = {
+  comprobante_shopify: "Subió un comprobante a Shopify",
+  quitar_comprobante_shopify: "Quitó un comprobante de Shopify",
   editar_costo_producto: "Cambió el costo",
   crear_costo_producto: "Agregó un costo a mano",
   precio_tienda_costos: "Cambió el precio a la tienda",

@@ -9,7 +9,7 @@ const VERSION_API = "2026-07";
 
 type Respuesta<T> = { data?: T; errors?: { message: string; extensions?: { code?: string } }[] };
 
-async function graphql<T>(app: AppTienda, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
+export async function graphql<T>(app: AppTienda, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
   const r = await fetch(`https://${app.dominio}/admin/api/${VERSION_API}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token, Accept: "application/json" },
@@ -44,7 +44,7 @@ const sinNumeral = (n: string) => n.replace(/^#/, "").trim();
 const idsPorNumero = new Map<string, string>();
 const MAX_IDS_GUARDADOS = 5000;
 
-async function buscarPedido(app: AppTienda, token: string, numero: string): Promise<{ id: string; tags: string[] }> {
+export async function buscarPedido(app: AppTienda, token: string, numero: string): Promise<{ id: string; tags: string[] }> {
   const n = sinNumeral(numero);
   if (!n || n.length > 40) throw new Error("El pedido no tiene número de Shopify.");
   const llave = `${app.dominio}|${n}`;
@@ -207,7 +207,7 @@ export async function liberarEsperaEnShopify(app: AppTienda, numero: string, id?
  * El token con un permiso de escritura dado; si falta, el error dice cuál aprobar y qué permisos tiene hoy la app (los nombres de los permisos no son
  * secretos: sirven para ver si la versión nueva quedó activa).
  */
-async function tokenCon(app: AppTienda, permiso: string, para: string): Promise<string> {
+export async function tokenCon(app: AppTienda, permiso: string, para: string): Promise<string> {
   let acceso = await accesoDeApp(app);
   const tiene = (scope: string) => scope.split(",").map((s) => s.trim()).includes(permiso);
   if (tiene(acceso.scope)) return acceso.token;
