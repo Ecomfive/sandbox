@@ -319,34 +319,141 @@ export async function cambiarPaisFinanciamiento(clave: unknown, paisFinanciado: 
   }
 }
 
+/** Los datos que se cambian de varios financiamientos a la vez desde la barra de lo marcado (11 dic 2026, pedido de Hernán). */
+export type CampoLoteFinanciamiento = "pais" | "paga" | "fecha" | "vence" | "porcentaje";
+const ETIQUETA_CAMPO_LOTE: Record<CampoLoteFinanciamiento, string> = {
+  pais: "País del financiamiento",
+  paga: "País que paga",
+  fecha: "Pago al proveedor",
+  vence: "Devolver el",
+  porcentaje: "%",
+};
+
 /**
- * Cambia el país del financiamiento de varios a la vez (la barra de lo marcado, pedido de Hernán del 9 dic 2026). Va uno por uno con la misma regla que la ficha;
- * los que vienen del libro (o fallan) se saltan y se dicen. Devuelve cuántos cambió.
+ * Cambia un mismo dato en varios financiamientos a la vez (la barra de lo marcado). Va uno por uno con las reglas de la ficha; los que no se pueden (vienen del libro, la
+ * fecha de devolución quedaría antes del pago, «País que paga» de uno que ya tiene pagos —ese lo dice cada pago—) se saltan y se dicen. Devuelve cuántos cambió.
+ * - pais: el país del financiamiento (rehace los préstamos entre países de sus pagos).
+ * - paga: quién va a pagar (vacío = por confirmar). Solo en los que todavía no tienen pagos.
+ * - fecha / vence: la fecha del pago al proveedor y la de devolución, en el capital y el costo.
+ * - porcentaje: el costo pasa a ser inversión × % (0 lo quita); el costo del producto se pone al día solo.
  */
-export async function cambiarPaisFinanciamientos(claves: unknown, paisFinanciado: unknown): Promise<{ error?: string; cambiados?: number; saltados?: string[] }> {
+export async function editarFinanciamientosLote(claves: unknown, campo: unknown, valor: unknown): Promise<{ error?: string; cambiados?: number; saltados?: string[] }> {
   try {
     const a = await acceso(true);
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
     if (!Array.isArray(claves) || claves.length === 0) return { error: "Marca al menos un financiamiento." };
     if (claves.length > 500) return { error: "Son demasiados a la vez (máximo 500)." };
     if (claves.some((c) => typeof c !== "string" || !CLAVE.test(c))) return { error: "Financiamiento inválido." };
-    if (typeof paisFinanciado !== "string" || !PAIS.test(paisFinanciado)) return { error: "Elige el país del financiamiento." };
+    if (typeof campo !== "string" || !(campo in ETIQUETA_CAMPO_LOTE)) return { error: "Elige qué cambiar." };
+    const c = campo as CampoLoteFinanciamiento;
+    const texto = typeof valor === "string" ? valor.trim() : "";
+    let pct = 0;
+    if (c === "pais" && !PAIS.test(texto)) return { error: "Elige el país del financiamiento." };
+    if (c === "paga" && texto && !PAIS.test(texto)) return { error: "Elige el país que paga." };
+    if ((c === "fecha" || c === "vence") && !FECHA.test(texto)) return { error: "Elige la fecha." };
+    if (c === "porcentaje") {
+      pct = Number(texto.replace(",", ".").replace("%", ""));
+      if (!texto || !Number.isFinite(pct) || pct < 0 || pct > 500) return { error: "El porcentaje va de 0 a 500." };
+    }
     const supabase = createServiceClient();
     const ctx = await contextoGrupo(supabase);
     if ("error" in ctx) return ctx;
-    const n = (p: string | null) => (p ? (ctx.nombres.get(p) ?? p) : "—");
+    if ((c === "pais" || (c === "paga" && texto)) && typeof (await asegurarEmpresaPais(supabase, ctx, texto)) !== "string") return { error: "Ese país no está en el grupo." };
+    const financistas = new Set(ctx.financistas.map((f) => f.id));
+    const n = (p: string | null) => (p ? (ctx.nombres.get(p) ?? p) : "por confirmar");
     const cambiados: string[] = [];
     const saltados: string[] = [];
+
     for (const clave of [...new Set(claves as string[])]) {
-      const r = await cambiarPaises(supabase, ctx, clave, paisFinanciado, undefined);
-      if ("error" in r) saltados.push(`${clave}: ${r.error}`);
-      else if (r.antes.financiado !== paisFinanciado) cambiados.push(`${clave} (${n(r.antes.financiado)})`);
+      const { data, error } = await supabase
+        .from("fin_grupo_movimientos")
+        .select("id, acreedor_id, deudor_id, tipo, monto, concepto, ordenes, pais_financiado, pais_paga, vinculo_de, origen, origen_clave, fecha, vence")
+        .eq("financiamiento", clave);
+      if (error) return { error: SIN_MIGRACION_0996 };
+      const propias = ((data ?? []) as Record<string, unknown>[]).filter((f) => !f.vinculo_de && financistas.has(String(f.acreedor_id)));
+      const capital = propias.find((f) => f.tipo === "prestamo");
+      const nombre = String(capital?.concepto ?? clave).replace(/^Financiamiento [^·]*·\s*/, "");
+      const saltar = (motivo: string) => saltados.push(`${nombre}: ${motivo}`);
+      if (!capital) {
+        saltar("ya no existe");
+        continue;
+      }
+      if (propias.some((f) => f.origen === "libro")) {
+        saltar("viene del libro (se cambia desde la ficha del gasto)");
+        continue;
+      }
+      const deCapital = propias.filter((f) => f.tipo === "prestamo" || f.tipo === "costo").map((f) => String(f.id));
+
+      if (c === "pais") {
+        const r = await cambiarPaises(supabase, ctx, clave, texto, undefined);
+        if ("error" in r) saltar(r.error);
+        else if (r.antes.financiado !== texto) cambiados.push(`${nombre} (${n(r.antes.financiado)} → ${n(texto)})`);
+        continue;
+      }
+      if (c === "paga") {
+        if (propias.some((f) => f.tipo === "abono")) {
+          saltar("ya tiene pagos: el país lo dice cada pago");
+          continue;
+        }
+        const antes = (capital.pais_paga as string | null) ?? null;
+        if (antes === (texto || null)) continue;
+        const { error: e } = await supabase.from("fin_grupo_movimientos").update({ pais_paga: texto || null }).in("id", deCapital);
+        if (e) saltar(e.message);
+        else cambiados.push(`${nombre} (${n(antes)} → ${n(texto || null)})`);
+        continue;
+      }
+      if (c === "fecha" || c === "vence") {
+        const fecha = c === "fecha" ? texto : String(capital.fecha);
+        const vence = c === "vence" ? texto : ((capital.vence as string | null) ?? null);
+        if (vence && vence < fecha) {
+          saltar(c === "fecha" ? "la devolución quedaría antes del pago al proveedor" : "sería antes del pago al proveedor");
+          continue;
+        }
+        const antes = c === "fecha" ? String(capital.fecha) : ((capital.vence as string | null) ?? "—");
+        if (antes === texto) continue;
+        const { error: e } = await supabase.from("fin_grupo_movimientos").update(c === "fecha" ? { fecha: texto } : { vence: texto }).in("id", deCapital);
+        if (e) saltar(e.message);
+        else cambiados.push(`${nombre} (${antes} → ${texto})`);
+        continue;
+      }
+      // porcentaje
+      const inversion = Number(capital.monto);
+      const costo = Math.round(inversion * pct) / 100;
+      const filaCosto = propias.find((f) => f.tipo === "costo");
+      const antes = filaCosto && inversion > 0 ? `${Math.round((Number(filaCosto.monto) / inversion) * 10000) / 100} %` : "0 %";
+      if (filaCosto && Math.abs(Number(filaCosto.monto) - costo) < 0.005) continue;
+      if (!filaCosto && costo <= 0) continue;
+      const concepto = `Costo del financiamiento (${pct} %) · ${nombre}`.slice(0, 300);
+      const r = filaCosto
+        ? costo > 0
+          ? await supabase.from("fin_grupo_movimientos").update({ monto: costo, concepto }).eq("id", String(filaCosto.id))
+          : await supabase.from("fin_grupo_movimientos").delete().eq("id", String(filaCosto.id))
+        : await supabase.from("fin_grupo_movimientos").insert({
+            financiamiento: clave,
+            origen_clave: `${clave}:costo`,
+            acreedor_id: capital.acreedor_id,
+            deudor_id: capital.deudor_id,
+            tipo: "costo",
+            fecha: capital.fecha,
+            vence: capital.vence,
+            monto: costo,
+            concepto,
+            ordenes: capital.ordenes ?? [],
+            pais_financiado: capital.pais_financiado,
+            pais_paga: capital.pais_paga,
+            segmento: "financiamientos",
+            origen: "manual",
+            creado_por: a.usuario.id,
+          });
+      if (r.error) saltar(r.error.message);
+      else cambiados.push(`${nombre} (${antes} → ${pct} %)`);
     }
+
     if (cambiados.length) {
       await registrarAuditoria({
-        accion: "paises_financiamiento",
+        accion: "financiamientos_lote",
         entidad: "fin_grupo_movimientos",
-        detalle: `País del financiamiento → ${n(paisFinanciado)} en ${cambiados.length}: ${cambiados.join(", ")}`.slice(0, 2000),
+        detalle: `${ETIQUETA_CAMPO_LOTE[c]} en ${cambiados.length}: ${cambiados.join(", ")}`.slice(0, 2000),
       });
     }
     revalidar();

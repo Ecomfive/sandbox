@@ -23,7 +23,8 @@ import type { NombreFilas } from "@/lib/tabla/pie";
 import { ConfirmarEnFila } from "../../confirmar-en-fila";
 import {
   cambiarPaisFinanciamiento,
-  cambiarPaisFinanciamientos,
+  editarFinanciamientosLote,
+  type CampoLoteFinanciamiento,
   crearFinanciamiento,
   descartarComprobantePago,
   eliminarPagoFinanciamiento,
@@ -561,24 +562,45 @@ function Dato({ titulo, cifra, children }: { titulo: string; cifra?: boolean; ch
   );
 }
 
+/** Los datos que se cambian desde la barra, en el orden de las columnas. Lo demás (costo, retorno, pendiente, estado, pagos) sale de estos y de los pagos. */
+const CAMPOS_LOTE: { campo: CampoLoteFinanciamiento; etiqueta: string }[] = [
+  { campo: "pais", etiqueta: "País del financiamiento" },
+  { campo: "paga", etiqueta: "País que paga" },
+  { campo: "fecha", etiqueta: "Pago al proveedor" },
+  { campo: "vence", etiqueta: "Devolver el" },
+  { campo: "porcentaje", etiqueta: "%" },
+];
+const claseBotonLote = (activo: boolean) =>
+  `inline-flex min-h-8 items-center rounded-lg border px-2.5 text-[13px] disabled:opacity-50 ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card hover:bg-muted"}`;
+
 /**
- * La barra de lo marcado, fija abajo mientras se baja por la tabla (9 dic 2026): cambiar el país del financiamiento de todos a la vez y registrar un solo pago (un
- * comprobante) para varias órdenes.
+ * La barra de lo marcado, fija abajo mientras se baja por la tabla: cambiar un mismo dato de todos los marcados a la vez (país del financiamiento, país que paga, pago al
+ * proveedor, devolver el y %; 11 dic 2026, pedido de Hernán) y registrar un solo pago (un comprobante) para varias órdenes.
  */
 function BarraPagar({ marcadas, paises, quitar, alPagar }: { marcadas: FilaFinanciamiento[]; paises: Pais[]; quitar: () => void; alPagar: (claves: string[]) => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
+  const [campo, setCampo] = useState<CampoLoteFinanciamiento | null>(null);
+  const [valor, setValor] = useState("");
   const abiertos = marcadas.filter((m) => m.pendiente > 0.005);
   const total = abiertos.reduce((a, m) => a + m.pendiente, 0);
+  const etiqueta = CAMPOS_LOTE.find((c) => c.campo === campo)?.etiqueta ?? "";
 
-  function cambiarPais(codigo: string) {
-    if (!codigo) return;
-    const nombrePais = paises.find((p) => p.codigo === codigo)?.nombre ?? codigo;
+  function abrir(c: CampoLoteFinanciamiento) {
+    setCampo(campo === c ? null : c);
+    setValor(c === "porcentaje" ? "20" : "");
+  }
+
+  function aplicar() {
+    if (!campo) return;
+    const c = campo;
+    const v = valor;
     start(async () => {
-      const r = await cambiarPaisFinanciamientos(
+      const r = await editarFinanciamientosLote(
         marcadas.map((m) => m.clave),
-        codigo,
+        c,
+        v,
       );
       if (r.error) {
         mostrarToast(r.error, "destructive");
@@ -588,13 +610,34 @@ function BarraPagar({ marcadas, paises, quitar, alPagar }: { marcadas: FilaFinan
       const hechos = r.cambiados === 1 ? "1 financiamiento" : `${r.cambiados} financiamientos`;
       mostrarToast(
         saltados.length
-          ? `${hechos} a ${nombrePais}. No se cambiaron ${saltados.length}: ${saltados.slice(0, 2).join(" · ")}${saltados.length > 2 ? "…" : ""}`
-          : `Listo: ${hechos} a ${nombrePais}.`,
+          ? `${etiqueta}: ${hechos} cambiados. No se cambiaron ${saltados.length}: ${saltados.slice(0, 2).join(" · ")}${saltados.length > 2 ? "…" : ""}`
+          : `Listo: ${etiqueta} en ${hechos}.`,
         saltados.length ? "destructive" : undefined,
       );
+      setCampo(null);
       router.refresh();
     });
   }
+
+  const control =
+    campo === "pais" || campo === "paga" ? (
+      <select value={valor} onChange={(e) => setValor(e.target.value)} aria-label={etiqueta} className={`${fieldClass} min-h-8 py-1 text-[13px]`}>
+        <option value="">{campo === "paga" ? "Por confirmar" : "Elegir país"}</option>
+        {paises.map((p) => (
+          <option key={p.codigo} value={p.codigo}>
+            {p.nombre}
+          </option>
+        ))}
+      </select>
+    ) : campo === "fecha" || campo === "vence" ? (
+      <input type="date" value={valor} onChange={(e) => setValor(e.target.value)} aria-label={etiqueta} className={`${fieldClass} min-h-8 py-1 text-[13px]`} />
+    ) : campo === "porcentaje" ? (
+      <span className="flex items-center gap-1">
+        <input type="number" min={0} max={500} step="0.5" value={valor} onChange={(e) => setValor(e.target.value)} aria-label="Porcentaje" className={`${fieldClass} min-h-8 w-20 py-1 text-[13px]`} />
+        <span className="text-muted-foreground">%</span>
+      </span>
+    ) : null;
+  const listo = campo === "paga" || (campo === "porcentaje" ? valor.trim() !== "" : !!valor);
 
   return (
     <div
@@ -602,38 +645,45 @@ function BarraPagar({ marcadas, paises, quitar, alPagar }: { marcadas: FilaFinan
       aria-label="Financiamientos marcados"
       aria-busy={pendiente}
       // Por encima de la fila de Total, que también queda pegada abajo.
-      className="sticky bottom-16 z-30 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border-control bg-card px-3 py-2 text-sm shadow-lg"
+      className="sticky bottom-16 z-30 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-col gap-2 rounded-xl border border-border-control bg-card px-3 py-2 text-sm shadow-lg"
     >
-      <span role="status" className="font-medium tabular-nums">
-        {marcadas.length} {marcadas.length === 1 ? "marcado" : "marcados"} · {abiertos.length} con pendiente ({dinero2(total)})
-      </span>
-      <label className="flex items-center gap-1.5">
-        <span className="sr-only">Cambiar el país del financiamiento de los marcados</span>
-        <select
-          value=""
-          disabled={pendiente}
-          onChange={(e) => cambiarPais(e.target.value)}
-          className={`min-h-8 rounded-lg border border-border bg-card px-2 text-[13px] hover:bg-muted disabled:opacity-50 ${anilloFoco}`}
+      {campo && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
+          <span className="font-medium">
+            {etiqueta} de los {marcadas.length}:
+          </span>
+          {control}
+          <button type="button" disabled={pendiente || !listo} onClick={aplicar} className={`rounded-md bg-primario px-3 py-1.5 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}>
+            {pendiente ? "Aplicando…" : "Aplicar"}
+          </button>
+          <button type="button" disabled={pendiente} onClick={() => setCampo(null)} className={`rounded-md border border-border px-3 py-1.5 text-[13px] hover:bg-muted ${anilloFoco}`}>
+            Cancelar
+          </button>
+          {campo === "paga" && <span className="text-xs text-muted-foreground">Solo en los que aún no tienen pagos.</span>}
+          {campo === "porcentaje" && <span className="text-xs text-muted-foreground">El costo pasa a ser inversión × %.</span>}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <span role="status" className="mr-1 font-medium tabular-nums">
+          {marcadas.length} {marcadas.length === 1 ? "marcado" : "marcados"} · {abiertos.length} con pendiente ({dinero2(total)})
+        </span>
+        {CAMPOS_LOTE.map((c) => (
+          <button key={c.campo} type="button" disabled={pendiente} aria-pressed={campo === c.campo} onClick={() => abrir(c.campo)} className={claseBotonLote(campo === c.campo)}>
+            {c.etiqueta}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={!abiertos.length || pendiente}
+          onClick={() => alPagar(abiertos.map((m) => m.clave))}
+          className={`rounded-md bg-primario px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}
         >
-          <option value="">{pendiente ? "Cambiando…" : "País del financiamiento…"}</option>
-          {paises.map((p) => (
-            <option key={p.codigo} value={p.codigo}>
-              {p.nombre}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        type="button"
-        disabled={!abiertos.length || pendiente}
-        onClick={() => alPagar(abiertos.map((m) => m.clave))}
-        className={`rounded-md bg-primario px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}
-      >
-        Registrar pago de {abiertos.length} {abiertos.length === 1 ? "orden" : "órdenes"}
-      </button>
-      <button type="button" onClick={quitar} disabled={pendiente} className={`rounded-md border border-border px-3 py-1.5 hover:bg-muted ${anilloFoco}`}>
-        Quitar selección
-      </button>
+          Registrar pago de {abiertos.length} {abiertos.length === 1 ? "orden" : "órdenes"}
+        </button>
+        <button type="button" onClick={quitar} disabled={pendiente} className={`rounded-md border border-border px-3 py-1.5 hover:bg-muted ${anilloFoco}`}>
+          Quitar selección
+        </button>
+      </div>
     </div>
   );
 }
