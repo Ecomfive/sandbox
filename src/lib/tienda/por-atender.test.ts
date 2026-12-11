@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, esCortesia, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -95,6 +95,21 @@ test("marcado como leído: sale hasta que el cliente vuelva a escribir", () => {
   assert.equal(yaAtendido({ desde: null, minutos: null }, 2, marca, ahora), false);
   assert.equal(yaAtendido({ desde: null, minutos: null }, 0, marca, ahora), true);
   assert.equal(yaAtendido({ desde: "2026-12-03T14:00:00Z", minutos: 60 }, 0, null, ahora), false);
+});
+
+test("cortesía: solo lo que cierra la conversación", () => {
+  for (const t of ["Gracias", "Okey gracias", "Muchas gracias!", "ok", "Listo, gracias 🙏", "Dios le bendiga", "Perfecto gracias", "👍", "Buenas tardes, gracias", "Gracia"]) assert.equal(esCortesia(t), true, t);
+  for (const t of ["Gracias, y cuándo llega?", "Gracia ya llego", "Para saber", "Barriada billa isabella segunda etapa casa 4", "Sí", "No me ha llegado", "", null]) assert.equal(esCortesia(t), false, String(t));
+});
+
+test("marcado como leído y el cliente solo cierra con una cortesía: no vuelve", () => {
+  const ahora = Date.parse("2026-12-03T15:00:00Z");
+  const marca = "2026-12-03T14:30:00Z";
+  const nuevo = { desde: "2026-12-03T14:50:00Z", minutos: 10 };
+  assert.equal(yaAtendido({ ...nuevo, ultimo: "Okey gracias" }, 2, marca, ahora), true);
+  assert.equal(yaAtendido({ ...nuevo, ultimo: "Okey gracias, pero no me llegó" }, 2, marca, ahora), false);
+  // Sin marca de leído, una cortesía sigue pendiente: nadie lo atendió.
+  assert.equal(yaAtendido({ ...nuevo, ultimo: "Gracias" }, 1, null, ahora), false);
 });
 
 test("un recordatorio del bot que no llegó no vuelve a poner en la lista un chat ya marcado", () => {
