@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, esCortesia, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -102,14 +102,20 @@ test("cortesía: solo lo que cierra la conversación", () => {
   for (const t of ["Gracias, y cuándo llega?", "Gracia ya llego", "Para saber", "Barriada billa isabella segunda etapa casa 4", "Sí", "No me ha llegado", "", null]) assert.equal(esCortesia(t), false, String(t));
 });
 
-test("marcado como leído y el cliente solo cierra con una cortesía: no vuelve", () => {
-  const ahora = Date.parse("2026-12-03T15:00:00Z");
-  const marca = "2026-12-03T14:30:00Z";
-  const nuevo = { desde: "2026-12-03T14:50:00Z", minutos: 10 };
-  assert.equal(yaAtendido({ ...nuevo, ultimo: "Okey gracias" }, 2, marca, ahora), true);
-  assert.equal(yaAtendido({ ...nuevo, ultimo: "Okey gracias, pero no me llegó" }, 2, marca, ahora), false);
-  // Sin marca de leído, una cortesía sigue pendiente: nadie lo atendió.
-  assert.equal(yaAtendido({ ...nuevo, ultimo: "Gracias" }, 1, null, ahora), false);
+test("después de la marca se miran todos los mensajes del cliente, no solo el último", () => {
+  const m = (id: number, de: "cliente" | "equipo", texto: string, vistoEn: string | null = null) => ({ id, conversacionId: 1, de, tipo: "text", texto, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn, autor: null }) as Parameters<typeof soloCortesiaDesde>[0][number];
+  const antes = [m(1, "cliente", "Hola, ¿cuándo llega mi pedido?"), m(2, "equipo", "Mañana")];
+  // Con el id del último mensaje visto: solo cuentan los que llegaron después.
+  assert.equal(soloCortesiaDesde([...antes, m(3, "cliente", "Okey gracias")], { en: "2026-12-03T14:30:00Z", mensaje: 2 }), true);
+  assert.equal(soloCortesiaDesde([...antes, m(3, "cliente", "No me ha llegado nada"), m(4, "cliente", "Gracias")], { en: "2026-12-03T14:30:00Z", mensaje: 2 }), false);
+  assert.equal(soloCortesiaDesde([...antes, m(3, "cliente", "Gracias"), m(4, "cliente", "")], { en: "2026-12-03T14:30:00Z", mensaje: 2 }), false);
+  // Sin id, por la hora de cada mensaje.
+  const h = (min: number) => `2026-12-03T14:${String(min).padStart(2, "0")}:00Z`;
+  assert.equal(soloCortesiaDesde([m(1, "cliente", "¿Me ayudan?", h(10)), m(2, "equipo", "Claro", h(20)), m(3, "cliente", "Gracias", h(40)), m(4, "cliente", "Listo", h(41))], { en: h(30), mensaje: null }), true);
+  assert.equal(soloCortesiaDesde([m(1, "cliente", "Gracias", h(40)), m(2, "cliente", "¿Y mi guía?", h(41))], { en: h(30), mensaje: null }), false);
+  // Sin id ni horas: los que esperan al final del chat.
+  assert.equal(soloCortesiaDesde([m(1, "cliente", "¿Cuándo llega?"), m(2, "equipo", "Mañana"), m(3, "cliente", "Gracias")], { en: "2026-12-03T14:30:00Z", mensaje: null }), true);
+  assert.equal(soloCortesiaDesde([m(1, "equipo", "Mañana")], { en: null, mensaje: null }), false);
 });
 
 test("un recordatorio del bot que no llegó no vuelve a poner en la lista un chat ya marcado", () => {
