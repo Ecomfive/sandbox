@@ -1,0 +1,40 @@
+import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
+import { Pagina } from "@/components/ui/pagina";
+import { createServiceClient } from "@/lib/supabase/server";
+import { ListaRetiros, type FilaRetiro } from "./lista-retiros";
+
+/** La pantalla de «Retiros de bodega» de las dos entradas (Comunicación despacho e Inventario despacho): lee los retiros y los muestra; solo `puedeSubir` ve «Agregar» y «Quitar». */
+export async function PaginaRetiros({ puedeSubir }: { puedeSubir: boolean }) {
+  const { data, error } = await createServiceClient()
+    .from("despacho_retiros_bodega")
+    .select("id, numero, tipo, titulo, nota, fecha, archivo_nombre, archivo_tipo, creado_por_nombre, creado_en")
+    .is("quitado_en", null)
+    .order("creado_en", { ascending: false })
+    .limit(1000);
+  const filas: FilaRetiro[] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    id: r.id as string,
+    numero: Number(r.numero),
+    tipo: r.tipo as string,
+    titulo: (r.titulo as string | null) ?? null,
+    nota: (r.nota as string | null) ?? null,
+    fecha: r.fecha ? String(r.fecha).slice(0, 10) : null,
+    archivoNombre: r.archivo_nombre as string,
+    archivoTipo: r.archivo_tipo === "pdf" ? "pdf" : "imagen",
+    creadoPor: (r.creado_por_nombre as string | null) ?? null,
+    creadoEn: r.creado_en as string,
+  }));
+  return (
+    <Pagina ancho="ancha" className="flex flex-col gap-4">
+      <EncabezadoPagina titulo="Retiros de bodega" oculto>
+        Las órdenes de retiro de la mercancía que despacho va a recibir: ábrelas o descárgalas aquí.
+      </EncabezadoPagina>
+      {error ? (
+        <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
+          Falta correr en Supabase la migración 1017 (Retiros de bodega).
+        </p>
+      ) : (
+        <ListaRetiros filas={filas} puedeSubir={puedeSubir} />
+      )}
+    </Pagina>
+  );
+}

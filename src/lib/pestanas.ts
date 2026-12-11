@@ -23,6 +23,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
   "/inventario-pedidos-despacho": [
     { etiqueta: "Solicitud de inventario", href: "/inventario-pedidos-despacho" },
     { etiqueta: "Mercancía existente", href: "/inventario-pedidos-despacho/cuanto-hay" },
+    { etiqueta: "Retiros de bodega", href: "/inventario-pedidos-despacho/retiros" },
     { etiqueta: "Archivos de solicitudes", href: "/inventario-pedidos-despacho/archivo" },
   ],
   // Envíos Delivery: la gestión de los repartos; el día de hoy y, al lado, devoluciones, cambios y reembolsos.
@@ -38,6 +39,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
   "/inventario-despacho": [
     { etiqueta: "Mercancía existente", href: "/inventario-despacho" },
     { etiqueta: "Solicitud de inventario", href: "/inventario-despacho/solicitudes" },
+    { etiqueta: "Retiros de bodega", href: "/inventario-despacho/retiros" },
     { etiqueta: "Archivos de solicitudes", href: "/inventario-despacho/archivo" },
   ],
   // Pedidos Dropi › Resumen (20 nov 2026, pedido de María José): la pestaña RESUMEN de su sheet «ECOMFIVE DROPI 2026», un mes por columna.

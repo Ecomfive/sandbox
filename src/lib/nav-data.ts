@@ -294,6 +294,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
   "/inventario-pedidos-despacho": [
     { href: "/inventario-pedidos-despacho", modulo: "inventario-pedidos-despacho" },
     { href: "/inventario-pedidos-despacho/cuanto-hay", modulo: "tienda-cuanto-hay" },
+    { href: "/inventario-pedidos-despacho/retiros", modulo: "inventario-pedidos-despacho" },
     { href: "/inventario-pedidos-despacho/archivo", modulo: "inventario-pedidos-despacho" },
   ],
   "/despacho-ciudad": [
@@ -306,6 +307,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
   "/inventario-despacho": [
     { href: "/inventario-despacho", modulo: "despacho-cuanto-hay" },
     { href: "/inventario-despacho/solicitudes", modulo: "despacho-pedir-inventario" },
+    { href: "/inventario-despacho/retiros", modulo: "despacho-pedir-inventario" },
     { href: "/inventario-despacho/archivo", modulo: "despacho-pedir-inventario" },
   ],
   "/tienda-tiendas": [
