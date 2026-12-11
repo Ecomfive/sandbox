@@ -9,11 +9,11 @@ import { colorDe, diaTexto, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, suma
 import type { Clase, FilaTablero } from "@/lib/despacho/datos";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaPedido } from "@/app/(app)/tienda-pedidos/ficha-pedido";
-import { BotonSinResponder, usePendientesWhatsapp } from "@/app/(app)/tienda-pedidos/whatsapp-pendientes";
+import { BotonSinResponder, LogoConCuenta, usePendientesWhatsapp } from "@/app/(app)/tienda-pedidos/whatsapp-pendientes";
 import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
 import { VisorArchivos } from "./visor-archivos";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
-import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon, WhatsAppLogo } from "@/lib/nav-icons";
+import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icons";
 
 type Agrupar = "dia" | "courier" | "tienda";
 type CampoNumero = "por_cobrar" | "cobrado" | "coste_envio";
@@ -781,14 +781,7 @@ export function TableroDespacho({
                                     className={`inline-flex shrink-0 items-center gap-2 rounded px-1.5 py-1 text-xs whitespace-nowrap text-success ${sinResponder[f.ordenId] ? "bg-success-soft font-bold" : "font-medium hover:bg-muted"} ${anilloFoco}`}
                                     aria-label={`Abrir pedido y chat de ${f.numero ?? "la fila"}${sinResponder[f.ordenId] ? `: ${sinResponder[f.ordenId]} ${sinResponder[f.ordenId] === 1 ? "mensaje sin responder" : "mensajes sin responder"} por WhatsApp` : ""}`}
                                   >
-                                    {!!sinResponder[f.ordenId] && (
-                                      <span aria-hidden="true" className="relative">
-                                        <WhatsAppLogo className="h-3.5 w-3.5" />
-                                        <span className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
-                                          {sinResponder[f.ordenId] > 99 ? "99+" : sinResponder[f.ordenId]}
-                                        </span>
-                                      </span>
-                                    )}
+                                    {!!sinResponder[f.ordenId] && <LogoConCuenta n={sinResponder[f.ordenId]} />}
                                     Chat
                                   </button>
                                 )}
