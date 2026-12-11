@@ -5,6 +5,7 @@ import { hoyPanama } from "@/lib/af4/fecha";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { detectarAdjunto, MAX_BYTES_ADJUNTO, nombreSeguro } from "@/lib/compras/adjuntos";
 import { getUsuarioActual } from "@/lib/auth";
+import { CARPETA_FACTURAS, enlazarFacturasAlLibro, rutaEsFacturaDeCompra } from "@/lib/compras/factura-libro";
 import { esPagoFinanzas, revisarMarcarPagados } from "@/lib/compras/pagos-finanzas";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { esUuid, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
@@ -285,6 +286,83 @@ export async function editarPagoFinanzas(comprobanteId: string, dia: unknown, re
   });
   revalidatePath(RUTA);
   return {};
+}
+
+/**
+ * Factura de una compra (10 dic 2026, migración 1016): permiso firmado para subirla directo al bucket privado, a la carpeta
+ * de esa compra. El contenido se revisa al guardarla (`adjuntarFacturaCompra`).
+ */
+export async function prepararSubidaFactura(compraId: string, nombreArchivo: string): Promise<{ ruta: string; token: string } | { error: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario) return { error: "Vuelve a iniciar sesión." };
+  const supabase = createServiceClient();
+  const permisos = await permisosDePagos(supabase, usuario);
+  if (!permisos.puedeMarcar) return { error: "No puedes subir facturas." };
+  if (!esUuid(compraId) || typeof nombreArchivo !== "string" || !nombreArchivo.trim()) return { error: "Datos no válidos." };
+  if (!permisos.todas) {
+    const sinAcceso = await sinAccesoACompras([compraId], usuario);
+    if (sinAcceso) return { error: sinAcceso };
+  }
+  const ruta = `${CARPETA_FACTURAS}${compraId}/${crypto.randomUUID().slice(0, 8)}-${nombreSeguro(nombreArchivo)}`;
+  if (!rutaEsFacturaDeCompra(ruta, compraId)) return { error: "El nombre del archivo es demasiado largo." };
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUploadUrl(ruta);
+  if (error || !data) return { error: "No se pudo preparar la subida." };
+  return { ruta, token: data.token };
+}
+
+/**
+ * Guarda (o cambia) la factura de una compra: imagen o PDF por su contenido, de la carpeta de esa compra. Marca la casilla
+ * «Factura» de la compra y, si el pago de esa compra ya se concilió con el banco, copia la factura a su línea del libro.
+ * Quien puede marcar pagos y ve la compra. La anterior se borra del almacenamiento.
+ */
+export async function adjuntarFacturaCompra(compraId: string, ruta: unknown, nombre: unknown): Promise<{ error?: string; enlazadas?: number }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario) return { error: "Vuelve a iniciar sesión." };
+  const supabase = createServiceClient();
+  const storage = supabase.storage.from(BUCKET);
+  const esSuya = esUuid(compraId) && rutaEsFacturaDeCompra(ruta, compraId);
+  const fallar = async (error: string) => {
+    if (esSuya) await storage.remove([ruta as string]).catch(() => undefined);
+    return { error };
+  };
+  const permisos = await permisosDePagos(supabase, usuario);
+  if (!permisos.puedeMarcar) return fallar("No puedes subir facturas.");
+  if (!esSuya) return { error: "La factura no es válida. Vuelve a adjuntarla." };
+  if (!permisos.todas) {
+    const sinAcceso = await sinAccesoACompras([compraId], usuario);
+    if (sinAcceso) return fallar(sinAcceso);
+  }
+  const { data: compra, error: errCompra } = await supabase.from("wms_compras").select("id, numero, anulada_en, factura_ruta").eq("id", compraId).maybeSingle();
+  if (errCompra) return fallar(/factura_ruta|column|schema cache/i.test(errCompra.message) ? "Falta correr la migración 1016 en Supabase." : "No se pudo leer la compra.");
+  if (!compra || compra.anulada_en) return fallar("Esa compra ya no existe o está anulada.");
+  const { data, error } = await storage.download(ruta);
+  if (error || !data) return fallar("No se encontró la factura. Vuelve a adjuntarla.");
+  if (data.size > MAX_BYTES_ADJUNTO) return fallar("La factura pesa más de 25 MB.");
+  const contenido = new Uint8Array(await data.arrayBuffer());
+  const nombreLimpio = String(nombre ?? "").trim().slice(0, 120) || "factura";
+  const tipo = detectarAdjunto(contenido, nombreLimpio);
+  if (!tipo || (tipo.clase !== "foto" && tipo.extension !== "pdf")) return fallar("La factura tiene que ser una imagen (foto o captura) o un PDF.");
+  if ((data.type || "").split(";")[0] !== tipo.tipo) {
+    const { error: errTipo } = await storage.update(ruta, contenido, { contentType: tipo.tipo, upsert: true });
+    if (errTipo) return fallar("No se pudo guardar la factura.");
+  }
+  const nombrePersona = usuario.nombre || usuario.email;
+  const { error: errGuardar } = await supabase
+    .from("wms_compras")
+    .update({ factura_ruta: ruta, factura_nombre: nombreLimpio, factura_subida_en: new Date().toISOString(), factura_subida_por_nombre: nombrePersona, factura: true })
+    .eq("id", compraId);
+  if (errGuardar) return fallar("No se pudo guardar la factura.");
+  const anterior = compra.factura_ruta as string | null;
+  if (anterior && anterior !== ruta && rutaEsFacturaDeCompra(anterior, compraId)) await storage.remove([anterior]).catch(() => undefined);
+  const enlazadas = await enlazarFacturasAlLibro(supabase, { compraId }, usuario.id);
+  await registrarAuditoria({
+    accion: "factura_compra",
+    entidad: "wms_compras",
+    entidadId: compraId,
+    detalle: `${anterior ? "Cambió" : "Subió"} la factura de ${compra.numero == null ? "la compra" : numeroOC(compra.numero as number)}${enlazadas ? " y quedó en su línea del libro" : ""}`,
+  });
+  revalidatePath(RUTA);
+  return { enlazadas };
 }
 
 /** Cuántos pagos asignados a Finanzas esperan (el globo de la pestaña «Pagos asignados»). null si la persona no tiene Compras o no ve los montos. */
