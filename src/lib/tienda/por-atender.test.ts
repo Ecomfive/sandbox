@@ -97,6 +97,18 @@ test("marcado como leído: sale hasta que el cliente vuelva a escribir", () => {
   assert.equal(yaAtendido({ desde: "2026-12-03T14:00:00Z", minutos: 60 }, 0, null, ahora), false);
 });
 
+test("un recordatorio del bot que no llegó no vuelve a poner en la lista un chat ya marcado", () => {
+  const ahora = Date.parse("2026-12-03T15:00:00Z");
+  const marca = "2026-12-03T14:30:00Z";
+  const fallido = { desde: "2026-12-03T14:50:00Z", minutos: 10, noLlego: "Message undeliverable" };
+  assert.equal(yaAtendido({ ...fallido, delCliente: false }, 1, marca, ahora), true);
+  // Si el último mensaje es del cliente, o no se sabe, manda la hora como siempre.
+  assert.equal(yaAtendido({ ...fallido, delCliente: true }, 1, marca, ahora), false);
+  assert.equal(yaAtendido(fallido, 1, marca, ahora), false);
+  // Sin marca, sigue pendiente: la asesora tiene que verlo.
+  assert.equal(yaAtendido({ ...fallido, delCliente: false }, 1, null, ahora), false);
+});
+
 test("sin responder: dice cuántos entrega iComfly para avisar si faltan", () => {
   const r = sinResponderDe({ total: 80, pendientes: [{ conversation_id: 1, minutos_sin_respuesta: 5 }], respuestas_que_no_llegaron: [{ conversation_id: 2 }] });
   assert.deepEqual([r.total, r.entregados, r.chats.length], [80, 1, 2]);

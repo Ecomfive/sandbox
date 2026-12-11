@@ -29,6 +29,8 @@ export interface ChatPorAtender {
   citado?: string | null;
   /** Quién lo marcó como leído (o null): ya no está pendiente; se ve solo con «Ver también los leídos». */
   leidoPor?: string | null;
+  /** El último mensaje del chat es del cliente (false: es nuestro o del bot; undefined: no se sabe). */
+  delCliente?: boolean;
   /** Los pedidos de este cliente (por su número), para el número rojo de la lista. */
   pedidoIds?: string[];
   /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
@@ -48,6 +50,8 @@ export interface ChatReciente extends EnEspera {
   cola: string | null;
   sinLeer: number;
   espera: boolean;
+  /** El último mensaje es del cliente. */
+  delCliente: boolean;
 }
 
 /** iComfly junta en la misma lista otros canales (Instagram, Messenger…). Sin el dato del canal, se toma como WhatsApp. */
@@ -74,7 +78,8 @@ export function recientesDe(datos: unknown, ahora: number): Map<number, ChatReci
     if (conversacion === null || conversacion <= 0) continue;
     if (!esDeWhatsapp(c)) continue;
     const desde = fecha(c.last_message_at);
-    const espera = c.pendiente_respuesta === true || texto(c.last_message_sender, 20).toLowerCase() === "contact";
+    const delCliente = texto(c.last_message_sender, 20).toLowerCase() === "contact";
+    const espera = c.pendiente_respuesta === true || delCliente;
     salida.set(conversacion, {
       conversacion,
       nombre: texto(c.display_name, 80),
@@ -85,6 +90,7 @@ export function recientesDe(datos: unknown, ahora: number): Map<number, ChatReci
       cola: colaTelefono(texto(c.phone_number, 40)),
       sinLeer: Math.max(0, numero(c.unread_count) ?? 0),
       espera,
+      delCliente,
     });
   }
   return salida;
@@ -103,11 +109,13 @@ export function sinContestar(datos: unknown): number {
 
 /**
  * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras
- * iComfly no cuente mensajes sin abrir.
+ * iComfly no cuente mensajes sin abrir. Un mensaje nuestro o del bot que WhatsApp no entregó (los recordatorios automáticos) no es el cliente escribiendo: no
+ * vuelve a poner en la lista un chat que ya se marcó (11 dic 2026: pasaba cada vez que el flujo reintentaba y fallaba).
  */
-export function yaAtendido(c: { minutos: number | null; desde: string | null }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
+export function yaAtendido(c: { minutos: number | null; desde: string | null; noLlego?: string | null; delCliente?: boolean }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
   const marca = Date.parse(atendidoEn ?? "");
   if (!Number.isFinite(marca)) return false;
+  if (c.noLlego && c.delCliente === false) return true;
   if (c.desde) return Date.parse(c.desde) <= marca;
   // Los minutos vienen redondeados: medio minuto de margen.
   if (c.minutos !== null) return ahora - c.minutos * 60_000 <= marca + 30_000;
