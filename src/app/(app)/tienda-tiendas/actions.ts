@@ -115,7 +115,7 @@ async function revisarPermisoDeEscritura(nombre: string): Promise<string | null>
     return e instanceof Error ? e.message : "Shopify no dio acceso.";
   }
   const otros = permisosNoPermitidos(scope);
-  if (otros.length) return `La app de ${nombre} tiene permisos de escritura que el sistema no usa (${otros.join(", ")}): quítaselos en el Dev Dashboard (solo debe quedar write_orders).`;
+  if (otros.length) return `La app de ${nombre} tiene permisos de escritura que el sistema no usa (${otros.join(", ")}): quítaselos en el Dev Dashboard (pueden quedar los de pedidos, envíos y write_files).`;
   if (!puedeEscribirPedidos(scope)) return `La tienda ${nombre} todavía no aprobó el permiso write_orders: agrégalo en una versión nueva de la app (Dev Dashboard → Versions → Scopes → Release) y apruébalo en el admin de la tienda.`;
   return null;
 }

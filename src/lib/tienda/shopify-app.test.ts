@@ -47,6 +47,8 @@ test("una app con permisos de escritura no se conecta", () => {
 test("solo write_orders se acepta (etiquetas del pedido, 19 nov 2026)", () => {
   assert.deepEqual(permisosNoPermitidos("read_orders,write_orders"), []);
   assert.deepEqual(permisosNoPermitidos("read_orders, write_orders,write_products"), ["write_products"]);
+  // 11 dic 2026: los comprobantes de la ficha.
+  assert.deepEqual(permisosNoPermitidos("write_orders,write_files"), []);
   assert.equal(puedeEscribirPedidos("read_orders, write_orders"), true);
   assert.equal(puedeEscribirPedidos("read_orders"), false);
 });

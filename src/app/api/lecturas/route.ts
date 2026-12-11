@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatsDelPedido, leerChatTienda, pendientesWhatsapp } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
+import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
 import { obtenerPedidoTienda } from "@/app/(app)/tienda-pedidos/ficha-actions";
 import { fichasDelPedido } from "@/app/(app)/tienda-pedidos/producto-actions";
 import { getUsuarioActual } from "@/lib/auth";
@@ -23,6 +24,7 @@ const LECTURAS = {
   pedido: obtenerPedidoTienda,
   chatsDelPedido,
   fichasDelPedido,
+  comprobantesPedido,
   pendientesWhatsapp,
   pedidosNuevos,
   avisos: avisosParaPantalla,
