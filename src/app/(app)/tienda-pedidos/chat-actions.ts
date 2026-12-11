@@ -24,7 +24,6 @@ import {
   pausarFlujos,
   plantillasAprobadas,
   puedePausarFlujos,
-  reaccionarMensaje,
   SIN_MIGRACION_CHATS,
   type PlantillaChat,
 } from "@/lib/tienda/chat-tienda-datos";
@@ -658,25 +657,6 @@ export async function notaChat(
     limpio,
     usuario.nombre || usuario.email,
   );
-}
-
-/** Envía o quita una reacción con emoji a un mensaje de WhatsApp del chat (`emoji = ""` la quita). */
-export async function reaccionarMensajeChat(
-  destino: DestinoChat,
-  mensajeId: number,
-  emoji: string,
-): Promise<{ error?: string }> {
-  await requireAlgunModulo(modulosDe(destino), true);
-  const id = Number(mensajeId);
-  if (!Number.isSafeInteger(id) || id <= 0) return { error: "Mensaje no válido." };
-  const limpio = String(emoji ?? "").trim().slice(0, 16);
-  const d = await resolver(destino);
-  if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
-  return reaccionarMensaje(createServiceClient(), d.tiendaId, {
-    mensajeId: id,
-    conversacionId: d.conversacion,
-    emoji: limpio,
-  });
 }
 
 /**

@@ -19,7 +19,6 @@ import {
   pausarBotChat,
   pausarFlujosChat,
   plantillasChat,
-  reaccionarMensajeChat,
   type DestinoChat,
   type EstadoChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
@@ -32,7 +31,6 @@ import {
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
-import { GRUPOS_EMOJIS } from "@/lib/whatsapp/emojis";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
 import {
@@ -46,44 +44,8 @@ import { SelectorEmojisChat } from "./selector-emojis-chat";
 // del pedido (sin apartado propio). Se vuelve a leer cada 8 segundos mientras está a la vista (iComfly no avisa de los mensajes nuevos).
 
 const CADA_MS = 8_000;
-const REACCIONES_RAPIDAS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-function Burbuja({
-  m,
-  puedeReaccionar,
-  alReaccionar,
-}: {
-  m: MensajeChat;
-  puedeReaccionar: boolean;
-  alReaccionar: (m: MensajeChat, emoji: string) => void;
-}) {
-  const [menuReaccion, setMenuReaccion] = useState(false);
-  const [masEmojis, setMasEmojis] = useState(false);
-  const [grupoEmoji, setGrupoEmoji] = useState(GRUPOS_EMOJIS[0].id);
-  const burbujaRef = useRef<HTMLLIElement>(null);
-
-  useEffect(() => {
-    if (!menuReaccion) return;
-    const alTeclear = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMenuReaccion(false);
-        setMasEmojis(false);
-      }
-    };
-    const alPulsar = (e: PointerEvent) => {
-      if (burbujaRef.current && !burbujaRef.current.contains(e.target as Node)) {
-        setMenuReaccion(false);
-        setMasEmojis(false);
-      }
-    };
-    document.addEventListener("keydown", alTeclear);
-    document.addEventListener("pointerdown", alPulsar);
-    return () => {
-      document.removeEventListener("keydown", alTeclear);
-      document.removeEventListener("pointerdown", alPulsar);
-    };
-  }, [menuReaccion]);
-
+function Burbuja({ m }: { m: MensajeChat }) {
   const lado =
     m.de === "cliente"
       ? "self-start bg-card"
@@ -99,8 +61,7 @@ function Burbuja({
   const media = m.mediaUrl && m.mediaTipo?.startsWith("image");
   return (
     <li
-      ref={burbujaRef}
-      className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""} ${m.reaccion ? "mb-3.5" : ""}`}
+      className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""}`}
     >
       {quien && (
         <span
@@ -159,122 +120,7 @@ function Burbuja({
                   : "✓"}
           </span>
         )}
-        {puedeReaccionar && (
-          <button
-            type="button"
-            onClick={() => setMenuReaccion((v) => !v)}
-            aria-label="Reaccionar al mensaje"
-            aria-expanded={menuReaccion}
-            title="Reaccionar con emoji"
-            className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card/90 text-foreground/80 transition hover:bg-muted hover:text-foreground ${anilloFoco}`}
-          >
-            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" strokeLinecap="round" />
-              <circle cx="9.5" cy="10" r="0.9" fill="currentColor" />
-              <circle cx="14.5" cy="10" r="0.9" fill="currentColor" />
-            </svg>
-          </button>
-        )}
       </div>
-
-      {menuReaccion && puedeReaccionar && (
-        <div
-          className={`absolute top-full z-20 mt-1 flex flex-col gap-1 ${m.de === "cliente" ? "left-0 items-start" : "right-0 items-end"}`}
-        >
-          <div
-            role="toolbar"
-            aria-label="Elegir reacción"
-            className="flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-1 shadow-md"
-          >
-            {REACCIONES_RAPIDAS.map((e) => (
-              <button
-                key={e}
-                type="button"
-                onClick={() => {
-                  setMenuReaccion(false);
-                  setMasEmojis(false);
-                  alReaccionar(m, m.reaccion === e ? "" : e);
-                }}
-                aria-label={`Reaccionar con ${e}`}
-                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-base transition hover:scale-110 hover:bg-muted ${m.reaccion === e ? "bg-primario-suave" : ""} ${anilloFoco}`}
-              >
-                {e}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setMasEmojis((v) => !v)}
-              aria-label="Más emojis"
-              aria-expanded={masEmojis}
-              title="Más emojis"
-              className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-base font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground ${masEmojis ? "bg-muted text-foreground" : ""} ${anilloFoco}`}
-            >
-              +
-            </button>
-            {m.reaccion && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuReaccion(false);
-                  setMasEmojis(false);
-                  alReaccionar(m, "");
-                }}
-                aria-label="Quitar reacción"
-                className={`ml-0.5 cursor-pointer rounded-full px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted ${anilloFoco}`}
-              >
-                Quitar
-              </button>
-            )}
-          </div>
-          {masEmojis && (
-            <div className="w-64 rounded-xl border border-border bg-card p-2 shadow-lg">
-              <div className="mb-1.5 flex gap-1 overflow-x-auto pb-1">
-                {GRUPOS_EMOJIS.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setGrupoEmoji(g.id)}
-                    aria-label={g.etiqueta}
-                    title={g.etiqueta}
-                    className={`cursor-pointer rounded-md px-1.5 py-0.5 text-sm ${grupoEmoji === g.id ? "bg-primario-suave" : "hover:bg-muted"} ${anilloFoco}`}
-                  >
-                    {g.icono}
-                  </button>
-                ))}
-              </div>
-              <div className="grid max-h-36 grid-cols-7 gap-0.5 overflow-y-auto">
-                {(GRUPOS_EMOJIS.find((g) => g.id === grupoEmoji) ?? GRUPOS_EMOJIS[0]).emojis.map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    onClick={() => {
-                      setMenuReaccion(false);
-                      setMasEmojis(false);
-                      alReaccionar(m, m.reaccion === e ? "" : e);
-                    }}
-                    aria-label={`Reaccionar con ${e}`}
-                    className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-base hover:bg-muted ${m.reaccion === e ? "bg-primario-suave" : ""} ${anilloFoco}`}
-                  >
-                    {e}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {m.reaccion && (
-        <button
-          type="button"
-          onClick={() => puedeReaccionar && setMenuReaccion((v) => !v)}
-          aria-label={`Reacción ${m.reaccion}`}
-          className={`absolute -bottom-3 z-10 inline-flex items-center rounded-full border border-border bg-card px-2 py-0.5 text-sm leading-none shadow ${m.de === "cliente" ? "left-2" : "right-2"} ${puedeReaccionar ? "cursor-pointer hover:bg-muted" : ""}`}
-        >
-          {m.reaccion}
-        </button>
-      )}
     </li>
   );
 }
@@ -517,7 +363,7 @@ export function ChatTienda({
   const [adjunto, setAdjunto] = useState<File | null>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  // Lo que falló al enviar o al reaccionar, escrito también dentro del chat.
+  // Lo que falló al enviar, escrito también dentro del chat.
   const [error, setError] = useState<string | null>(null);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
@@ -536,19 +382,7 @@ export function ChatTienda({
       setAhora(Date.now());
       if (r && turno >= aplicado.current) {
         aplicado.current = turno;
-        setChat((prev) => {
-          if (!prev) return r;
-          const prevReacciones = new Map(
-            prev.mensajes.filter((x) => x.reaccion).map((x) => [x.id, x.reaccion!]),
-          );
-          return {
-            ...r,
-            mensajes: r.mensajes.map((m) => ({
-              ...m,
-              reaccion: m.reaccion ?? prevReacciones.get(m.id) ?? null,
-            })),
-          };
-        });
+        setChat(r);
       }
     },
     [clave],
@@ -595,39 +429,6 @@ export function ChatTienda({
 
   const ventana = ventana24(chat.mensajes, ahora);
   const escribir = puedeEscribir && chat.puedeEnviar;
-  async function reaccionar(m: MensajeChat, emoji: string) {
-    setError(null);
-    const anterior = m.reaccion ?? null;
-    // Lo que venía en camino todavía no trae la reacción.
-    aplicado.current = ++turnos;
-    setChat((prev) =>
-      prev
-        ? {
-            ...prev,
-            mensajes: prev.mensajes.map((x) =>
-              x.id === m.id ? { ...x, reaccion: emoji || null } : x,
-            ),
-          }
-        : prev,
-    );
-    const r = await reaccionarMensajeChat(destino, m.id, emoji).catch(() => ({
-      error: "No se pudo enviar la reacción.",
-    }));
-    if ("error" in r && r.error) {
-      setChat((prev) =>
-        prev
-          ? {
-              ...prev,
-              mensajes: prev.mensajes.map((x) =>
-                x.id === m.id ? { ...x, reaccion: anterior } : x,
-              ),
-            }
-          : prev,
-      );
-      setError(r.error);
-      mostrarToast(r.error, "destructive");
-    }
-  }
   async function enviar() {
     const t = texto.trim();
     if (!t || ocupado) return;
@@ -809,12 +610,7 @@ export function ChatTienda({
           aria-live="polite"
         >
           {chat.mensajes.map((m) => (
-            <Burbuja
-              key={m.id}
-              m={m}
-              puedeReaccionar={puedeEscribir}
-              alReaccionar={reaccionar}
-            />
+            <Burbuja key={m.id} m={m} />
           ))}
         </ol>
       )}
