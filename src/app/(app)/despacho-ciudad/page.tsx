@@ -9,6 +9,8 @@ import { diaTexto, rangoElegido } from "@/lib/despacho/etiquetas";
 import { cargarCierres } from "@/lib/despacho/cierres";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { getPaisActual } from "@/lib/pais";
+import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 
 export const metadata = { title: "Envíos Delivery" };
 
@@ -38,6 +40,10 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
   const supabase = createServiceClient();
   const archivados = sp.archivados === "1";
   const [{ filas, faltaMigracion }, cierres] = await Promise.all([cargarCiudad(supabase, desde, hasta, archivados), archivados ? Promise.resolve([]) : cargarCierres(supabase, desde, hasta)]);
+  // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat).
+  const tiendasChat = usuario.modulos.includes("tienda-pedidos")
+    ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
+    : [];
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Envíos Delivery" oculto>
@@ -89,6 +95,7 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
             mostrarHoy={!elegido || (elegido.desde <= hoy && hoy <= elegido.hasta)}
             puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")}
             veChat={usuario.modulos.includes("tienda-pedidos")}
+            tiendasChat={tiendasChat}
           />
         </>
       )}

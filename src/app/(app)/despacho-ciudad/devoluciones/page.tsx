@@ -7,6 +7,8 @@ import { requireModulo } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { cargarDevoluciones, rangoDespacho } from "@/lib/despacho/datos";
 import { createServiceClient } from "@/lib/supabase/server";
+import { getPaisActual } from "@/lib/pais";
+import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 
 export const metadata = { title: "Devoluciones" };
 
@@ -27,6 +29,10 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
   const { hoy } = rangoDespacho(1);
   const chip = (activo: boolean) =>
     `inline-flex min-h-9 items-center rounded-full border px-3.5 text-[13px] font-medium ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
+  // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat).
+  const tiendasChat = usuario.modulos.includes("tienda-pedidos")
+    ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
+    : [];
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Devoluciones" oculto>
@@ -55,6 +61,7 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
             puedeEstadoAsesores={usuario.modulos.includes("despacho-devoluciones-asesores") && !usuario.modulosSoloLectura.includes("despacho-devoluciones-asesores")}
             veChat={usuario.modulos.includes("tienda-pedidos")}
             todasLasTiendas={!(await cargarTiendasPermitidas())}
+            tiendasChat={tiendasChat}
           />
         </>
       )}

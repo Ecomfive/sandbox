@@ -13,10 +13,11 @@ import { RecargarFichaContexto } from "./recargar-ficha";
 const MARCAS = [
   { valor: "VERIFICADO", texto: "Verificado", puesta: "border-success bg-success-soft text-success" },
   { valor: "RECHAZADO", texto: "Rechazado", puesta: "border-destructive bg-destructive-soft text-destructive" },
+  { valor: "PENDIENTE", texto: "Pendiente", puesta: "border-warning bg-warning-soft text-warning" },
 ] as const;
 
 /**
- * Verificado o rechazado desde la ficha, con la nota para despacho (11 dic 2026, las asesoras: al salir a marcarlo en la lista perdían el pedido). Guarda lo
+ * Verificado, rechazado o pendiente desde la ficha, con la nota para despacho (11 dic 2026, las asesoras: al salir a marcarlo en la lista perdían el pedido). Guarda lo
  * mismo que las columnas «Estado asesores» y «Observaciones asesores» de Devoluciones, así que llega también a Monday. Volver a tocar la marca puesta la
  * deja en PENDIENTE.
  */
@@ -47,7 +48,7 @@ export function VerificarDevolucion({ fila, puede }: { fila: DevolucionOrden; pu
     <div className="flex flex-col gap-2 rounded-lg border border-border p-3" aria-busy={guardando}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <b>Devolución{fila.repartidor ? ` · ${fila.repartidor}` : ""}</b>
-        <Pastilla tono={fila.asesores === "VERIFICADO" ? "exito" : fila.asesores === "RECHAZADO" ? "peligro" : "neutro"}>{fila.asesores ?? "Sin revisar"}</Pastilla>
+        <Pastilla tono={fila.asesores === "VERIFICADO" ? "exito" : fila.asesores === "RECHAZADO" ? "peligro" : fila.asesores === "PENDIENTE" ? "aviso" : "neutro"}>{fila.asesores ?? "Sin revisar"}</Pastilla>
       </div>
       {puede ? (
         <>

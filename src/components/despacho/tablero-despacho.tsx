@@ -9,9 +9,11 @@ import { colorDe, diaTexto, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, suma
 import type { Clase, FilaTablero } from "@/lib/despacho/datos";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaPedido } from "@/app/(app)/tienda-pedidos/ficha-pedido";
+import { BotonSinResponder, usePendientesWhatsapp } from "@/app/(app)/tienda-pedidos/whatsapp-pendientes";
+import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
 import { VisorArchivos } from "./visor-archivos";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
-import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icons";
+import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon, WhatsAppLogo } from "@/lib/nav-icons";
 
 type Agrupar = "dia" | "courier" | "tienda";
 type CampoNumero = "por_cobrar" | "cobrado" | "coste_envio";
@@ -82,6 +84,7 @@ export function TableroDespacho({
   archivados = false,
   mostrarHoy = true,
   todasLasTiendas = true,
+  tiendasChat = [],
 }: {
   clase: Clase;
   filas: FilaTablero[];
@@ -95,6 +98,8 @@ export function TableroDespacho({
   mostrarHoy?: boolean;
   /** La vista de archivados: nada se edita, solo se restaura desde el panel. */
   archivados?: boolean;
+  /** Las tiendas (de `tiendas`) cuyos chats de WhatsApp se miran para decir quién respondió. */
+  tiendasChat?: { id: string; nombre: string }[];
   /** Sin tiendas limitadas: la pestaña de Kenku sale siempre. Con tiendas limitadas solo salen las tiendas que la persona tiene en sus filas. */
   todasLasTiendas?: boolean;
 }) {
@@ -197,17 +202,32 @@ export function TableroDespacho({
   // Lo que se mira: en devoluciones, Kenku si la persona ve todas las tiendas; con tiendas limitadas, la primera suya (nunca una tienda ajena).
   const vista = vistaElegida && (esCiudad || vistas.includes(vistaElegida)) ? vistaElegida : esCiudad ? "TODOS" : vistas.includes("KENKU") ? "KENKU" : (vistas[0] ?? "KENKU");
 
+  // Quién respondió por WhatsApp (11 dic 2026, las asesoras revisaban pedido por pedido): los mismos chats sin responder de Pedidos de tienda, de las
+  // tiendas que se miran, cada minuto y al cerrar una ficha.
+  const idsChat = useMemo(() => {
+    const buscada = esCiudad ? tienda : vista;
+    return veChat && !archivados ? tiendasChat.filter((t) => !buscada || t.nombre.toUpperCase() === buscada).map((t) => t.id) : [];
+  }, [veChat, archivados, tiendasChat, esCiudad, tienda, vista]);
+  const whatsapp = usePendientesWhatsapp(idsChat, fichaOrdenId);
+  const [soloRespondieron, setSoloRespondieron] = useState(false);
+  const sinResponder = useMemo(() => pendientesPorPedido(filas.flatMap((f) => (f.ordenId ? [{ id: f.ordenId, cliente: null }] : [])), whatsapp.chats), [filas, whatsapp.chats]);
+  const chatsDelTablero = useMemo(() => {
+    const enVista = new Set(filas.filter((f) => (esCiudad ? vista === "TODOS" || f.courier === vista : f.tienda === vista)).map((f) => f.ordenId));
+    return whatsapp.chats.filter((c) => c.pedidoIds?.some((id) => enVista.has(id)));
+  }, [filas, esCiudad, vista, whatsapp.chats]);
+
   const visibles = useMemo(() => {
     const q = normal(busqueda.trim());
     return filas.filter(
       (f) =>
         (esCiudad ? vista === "TODOS" || f.courier === vista : f.tienda === vista) &&
+        (!soloRespondieron || (!!f.ordenId && !!sinResponder[f.ordenId])) &&
         (!estados.length || estados.some((e) => (e === "SIN" ? !f.estado : f.estado === e))) &&
         (!tienda || f.tienda === tienda) &&
         (!tipo || (tipo === "TODOS" ? TIPOS_VIAJE.includes(f.formaPago ?? "") : f.formaPago === tipo)) &&
         (!q || normal(`${f.numero ?? ""} ${f.comentario ?? ""} ${f.obsAsesores ?? ""}`).includes(q)),
     );
-  }, [filas, vista, estados, tienda, tipo, busqueda, esCiudad]);
+  }, [filas, vista, estados, tienda, tipo, busqueda, esCiudad, soloRespondieron, sinResponder]);
 
   const grupos = useMemo(() => {
     const modo: Agrupar | "grupo" = esCiudad ? agrupar : "grupo";
@@ -246,7 +266,7 @@ export function TableroDespacho({
   // El resumen de lo que se ve con todos los filtros juntos: para el cierre y el pago de cada mensajero.
   const resumen = sumasGrupo(visibles);
   const fallidos = visibles.filter((f) => f.estado === "FALLIDO").length;
-  const hayFiltros = estados.length > 0 || !!tienda || !!tipo || !!busqueda || (esCiudad && vista !== "TODOS");
+  const hayFiltros = soloRespondieron || estados.length > 0 || !!tienda || !!tipo || !!busqueda || (esCiudad && vista !== "TODOS");
   const ordenesVisibles = useMemo(() => {
     const ids: string[] = [];
     for (const g of grupos) for (const f of g.filas) if (f.ordenId && !ids.includes(f.ordenId)) ids.push(f.ordenId);
@@ -308,6 +328,7 @@ export function TableroDespacho({
     });
   };
   const limpiar = () => {
+    setSoloRespondieron(false);
     setEstados([]);
     setTienda("");
     setTipo("");
@@ -317,6 +338,7 @@ export function TableroDespacho({
   const cuantosFiltros = estados.length + (tienda ? 1 : 0) + (tipo ? 1 : 0);
   // Lo que se está filtrando, en etiquetas que se quitan con ✕ (como los filtros de Monday).
   const activos: { clave: string; texto: string; quitar: () => void }[] = [
+    ...(soloRespondieron ? [{ clave: "whatsapp", texto: "WhatsApp sin responder", quitar: () => setSoloRespondieron(false) }] : []),
     ...(esCiudad && vista !== "TODOS" ? [{ clave: "vista", texto: `Repartidor: ${vista}`, quitar: () => setVista("TODOS") }] : []),
     ...(busqueda.trim() ? [{ clave: "busqueda", texto: `Buscar: «${busqueda.trim()}»`, quitar: () => setBusqueda("") }] : []),
     ...(estados.length
@@ -409,6 +431,7 @@ export function TableroDespacho({
           <BuscarIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" />
           <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar pedido o comentario" className={`${fieldClass} w-full pl-8`} />
         </label>
+        {idsChat.length > 0 && <BotonSinResponder activo={soloRespondieron} datos={{ ...whatsapp, chats: chatsDelTablero, antes: null }} alPulsar={() => setSoloRespondieron((v) => !v)} />}
         <MenuDesplegable
           etiqueta={esCiudad ? "Repartidor" : "Tienda"}
           alineacion="izquierda"
@@ -752,7 +775,20 @@ export function TableroDespacho({
                                   </span>
                                 )}
                                 {veChat && f.ordenId && (
-                                  <button type="button" onClick={() => abrirFicha(f.ordenId)} className={`rounded px-1.5 py-1 text-xs font-medium text-success hover:bg-muted ${anilloFoco}`} aria-label={`Abrir pedido y chat de ${f.numero ?? "la fila"}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirFicha(f.ordenId)}
+                                    className={`inline-flex shrink-0 items-center gap-2 rounded px-1.5 py-1 text-xs whitespace-nowrap text-success ${sinResponder[f.ordenId] ? "bg-success-soft font-bold" : "font-medium hover:bg-muted"} ${anilloFoco}`}
+                                    aria-label={`Abrir pedido y chat de ${f.numero ?? "la fila"}${sinResponder[f.ordenId] ? `: ${sinResponder[f.ordenId]} ${sinResponder[f.ordenId] === 1 ? "mensaje sin responder" : "mensajes sin responder"} por WhatsApp` : ""}`}
+                                  >
+                                    {!!sinResponder[f.ordenId] && (
+                                      <span aria-hidden="true" className="relative">
+                                        <WhatsAppLogo className="h-3.5 w-3.5" />
+                                        <span className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
+                                          {sinResponder[f.ordenId] > 99 ? "99+" : sinResponder[f.ordenId]}
+                                        </span>
+                                      </span>
+                                    )}
                                     Chat
                                   </button>
                                 )}
