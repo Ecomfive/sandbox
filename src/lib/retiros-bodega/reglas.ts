@@ -1,0 +1,45 @@
+// Comunicación despacho › Retiros de bodega (11 dic 2026, migración 1017): reglas puras, con prueba. Quien pide los retiros sube la orden (PDF o imagen) y despacho la ve y la descarga.
+
+export const BUCKET_RETIROS = "despacho-retiros";
+export const MAX_BYTES_RETIRO = 15 * 1024 * 1024;
+export const MAX_TITULO = 120;
+export const MAX_NOTA = 500;
+
+export type TipoRetiro = "deposito_externo" | "propio";
+export const TIPOS_RETIRO: { valor: TipoRetiro; etiqueta: string }[] = [
+  { valor: "deposito_externo", etiqueta: "Depósito externo" },
+  { valor: "propio", etiqueta: "Nuestro" },
+];
+export const leerTipoRetiro = (v: unknown): TipoRetiro | null => (v === "deposito_externo" || v === "propio" ? v : null);
+export const etiquetaTipo = (t: string): string => TIPOS_RETIRO.find((x) => x.valor === t)?.etiqueta ?? t;
+
+/** Texto de una línea, sin espacios de más y con su largo máximo. */
+export const limpiarTexto = (v: unknown, max: number): string | null => {
+  const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  return t || null;
+};
+
+/** El día elegido (AAAA-MM-DD) si es una fecha real. */
+export const leerFecha = (v: unknown): string | null => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  return Number.isNaN(Date.parse(`${v}T00:00:00Z`)) || new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v ? null : v;
+};
+
+/** Qué es un archivo según su contenido: PDF (empieza por «%PDF-») o imagen (JPG, PNG, WebP o GIF). Lo demás, null. */
+export function claseDeArchivo(bytes: Uint8Array, imagen: (b: Uint8Array) => unknown): "pdf" | "imagen" | null {
+  if (bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-") return "pdf";
+  return imagen(bytes) ? "imagen" : null;
+}
+
+/** La ruta de un archivo de retiro: una sola carpeta («retiros/<uuid>-nombre»), sin trucos de ruta. */
+export function rutaDeRetiroValida(ruta: unknown): ruta is string {
+  if (typeof ruta !== "string" || ruta.length > 300 || !ruta.startsWith("retiros/")) return false;
+  const resto = ruta.slice("retiros/".length);
+  return resto.length > 0 && !/[\\?#\u0000-\u001f]/.test(ruta) && !/%(2e|2f|5c)/i.test(ruta) && !resto.includes("/") && !ruta.includes("..");
+}
+
+/** Un archivo que se puede subir desde el navegador (el servidor lo revisa por su contenido). */
+export function archivoAdmitido(f: { size: number; type: string; name: string }): boolean {
+  if (f.size <= 0 || f.size > MAX_BYTES_RETIRO) return false;
+  return f.type === "application/pdf" || f.type.startsWith("image/") || (f.type === "" && /\.(pdf|jpe?g|png|webp|gif)$/i.test(f.name));
+}

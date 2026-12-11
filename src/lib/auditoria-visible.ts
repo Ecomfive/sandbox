@@ -13,6 +13,7 @@ import type { Afinado } from "@/lib/permisos/afinado";
  */
 export const MODULO_DE_ENTIDAD: Record<string, string> = {
   despacho_pedidos_inventario: "despacho-pedir-inventario",
+  despacho_retiros_bodega: "despacho-pedir-inventario",
   fin_movimientos: "libro-movimientos",
   fin_reparto_plantillas: "libro-movimientos",
   fin_reglas: "libro-movimientos",

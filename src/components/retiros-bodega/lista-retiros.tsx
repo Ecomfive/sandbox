@@ -1,0 +1,211 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
+import type { IconoComp } from "@/components/tabla/botones-vista";
+import { Campo } from "@/components/ui/campo-ficha";
+import { anilloFoco, fieldClass } from "@/components/ui/field";
+import { FechaHora } from "@/components/ui/fecha-hora";
+import { FichaCrear } from "@/components/ui/ficha-crear";
+import { Seccion } from "@/components/ui/seccion-ficha";
+import { useToast } from "@/components/ui/toast";
+import { enlacesDeRetiro, prepararSubidaRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
+import { CalendarioIcon, EnvioIcon, InventarioIcon } from "@/lib/nav-icons";
+import { archivoAdmitido, BUCKET_RETIROS, etiquetaTipo, MAX_NOTA, MAX_TITULO, TIPOS_RETIRO } from "@/lib/retiros-bodega/reglas";
+import { supabase } from "@/lib/supabase/client";
+import type { DefTabla } from "@/lib/tabla/motor";
+import type { NombreFilas } from "@/lib/tabla/pie";
+
+export interface FilaRetiro {
+  id: string;
+  numero: number;
+  tipo: string;
+  titulo: string | null;
+  nota: string | null;
+  /** El día del retiro (AAAA-MM-DD), si se puso. */
+  fecha: string | null;
+  archivoNombre: string;
+  archivoTipo: "pdf" | "imagen";
+  creadoPor: string | null;
+  creadoEn: string;
+}
+
+const num = (n: number) => `RET-${String(n).padStart(4, "0")}`;
+const dia = (f: string) => new Date(`${f}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Ver, descargar y (quien sube) quitar. El enlace se pide al pulsar: vale una hora. */
+function Acciones({ f, puedeSubir }: { f: FilaRetiro; puedeSubir: boolean }) {
+  const { mostrarToast } = useToast();
+  const router = useRouter();
+  const [trabajando, empezar] = useTransition();
+  const [confirmando, setConfirmando] = useState(false);
+  const boton = `inline-flex min-h-8 cursor-pointer items-center rounded-md border border-border-control bg-card px-2.5 text-xs font-semibold hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
+  const abrir = (como: "ver" | "descargar") => {
+    // La pestaña se abre antes de pedir el enlace: después de una espera el navegador la bloquearía.
+    const ventana = como === "ver" ? window.open("", "_blank") : null;
+    empezar(async () => {
+      const r = await enlacesDeRetiro(f.id).catch(() => ({ error: "No se pudo abrir el archivo." }));
+      if ("error" in r) {
+        ventana?.close();
+        return mostrarToast(r.error, "destructive");
+      }
+      if (como === "ver" && ventana) {
+        ventana.opener = null;
+        ventana.location.href = r.ver;
+      } else window.location.href = r.descargar;
+    });
+  };
+  return (
+    <span className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <button type="button" disabled={trabajando} onClick={() => abrir("ver")} aria-label={`Ver ${num(f.numero)}`} className={boton}>
+        Ver
+      </button>
+      <button type="button" disabled={trabajando} onClick={() => abrir("descargar")} aria-label={`Descargar ${num(f.numero)}`} className={boton}>
+        Descargar
+      </button>
+      {puedeSubir &&
+        (confirmando ? (
+          <>
+            <button
+              type="button"
+              disabled={trabajando}
+              onClick={() =>
+                empezar(async () => {
+                  const r = await quitarRetiro(f.id).catch(() => ({ error: "No se pudo quitar." }));
+                  if ("error" in r) mostrarToast(r.error, "destructive");
+                  else mostrarToast("Retiro quitado");
+                  setConfirmando(false);
+                  router.refresh();
+                })
+              }
+              className={`${boton} !border-destructive text-destructive`}
+            >
+              Sí, quitar
+            </button>
+            <button type="button" onClick={() => setConfirmando(false)} className={boton}>
+              No
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => setConfirmando(true)} aria-label={`Quitar ${num(f.numero)}`} className={boton}>
+            Quitar
+          </button>
+        ))}
+    </span>
+  );
+}
+
+const columnas = (puedeSubir: boolean): ColumnaTabla<FilaRetiro>[] => [
+  { id: "numero", label: "Retiro", ocultable: false, clase: "font-semibold text-primario whitespace-nowrap", render: (f) => num(f.numero) },
+  {
+    id: "fecha",
+    label: "Fecha",
+    ocultable: true,
+    clase: "whitespace-nowrap",
+    render: (f) => (f.fecha ? dia(f.fecha) : <span className="text-muted-foreground">Subido <FechaHora iso={f.creadoEn} /></span>),
+  },
+  { id: "tipo", label: "De", ocultable: true, clase: "whitespace-nowrap", render: (f) => etiquetaTipo(f.tipo) },
+  {
+    id: "detalle",
+    label: "Detalle",
+    ocultable: true,
+    render: (f) => (
+      <span className="flex max-w-[22rem] flex-col leading-tight">
+        <span className="truncate font-medium" title={f.titulo ?? undefined}>{f.titulo ?? "Sin título"}</span>
+        {f.nota && <span className="truncate text-[11px] text-muted-foreground" title={f.nota}>{f.nota}</span>}
+      </span>
+    ),
+  },
+  {
+    id: "archivo",
+    label: "Archivo",
+    ocultable: true,
+    render: (f) => (
+      <span className="flex max-w-[14rem] flex-col leading-tight">
+        <span className="truncate" title={f.archivoNombre}>{f.archivoNombre}</span>
+        <span className="text-[11px] text-muted-foreground">{f.archivoTipo === "pdf" ? "PDF" : "Imagen"}</span>
+      </span>
+    ),
+  },
+  { id: "por", label: "Lo subió", ocultable: true, clase: "whitespace-nowrap text-muted-foreground", render: (f) => f.creadoPor ?? "—" },
+  { id: "acciones", label: "Archivo", ocultable: false, render: (f) => <Acciones f={f} puedeSubir={puedeSubir} /> },
+];
+
+const DEF: DefTabla<FilaRetiro> = {
+  clave: "retiros-bodega",
+  campos: [
+    { id: "buscar", etiqueta: "Buscar", tipo: "texto", sinCsv: true, valor: (f) => [num(f.numero), f.titulo, f.nota, f.archivoNombre, f.creadoPor].filter(Boolean).join(" ") },
+    { id: "tipo", etiqueta: "De", tipo: "seleccion", valores: (f) => [f.tipo], opciones: () => TIPOS_RETIRO.map((t) => ({ valor: t.valor, etiqueta: t.etiqueta })), agrupable: true },
+    { id: "fecha", etiqueta: "Fecha del retiro", tipo: "fecha", valor: (f) => f.fecha },
+  ],
+};
+const ICONOS: Record<string, IconoComp> = { tipo: EnvioIcon, fecha: CalendarioIcon };
+const NOMBRE: NombreFilas = { singular: "retiro", plural: "retiros" };
+
+/** Sube el archivo directo al almacén con un permiso firmado y después registra el retiro (el servidor lo revisa por su contenido). */
+async function subir(datos: FormData): Promise<{ error?: string }> {
+  const archivo = datos.get("archivo");
+  if (!(archivo instanceof File) || archivo.size === 0) return { error: "Elige el PDF o la imagen de la orden." };
+  if (!archivoAdmitido(archivo)) return { error: "Tiene que ser un PDF o una imagen de hasta 15 MB." };
+  const permiso = await prepararSubidaRetiro(archivo.name);
+  if ("error" in permiso) return permiso;
+  const { error } = await supabase.storage.from(BUCKET_RETIROS).uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: archivo.type || undefined });
+  if (error) return { error: "No se pudo subir el archivo. Revisa la conexión e inténtalo de nuevo." };
+  const r = await registrarRetiro({ ruta: permiso.ruta, nombre: archivo.name, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota") });
+  return "error" in r ? { error: r.error } : {};
+}
+
+/**
+ * Comunicación despacho › Retiros de bodega (11 dic 2026, pedido de Jhokser): quien pide los retiros sube la orden (PDF o imagen) y despacho la ve y la descarga, sin
+ * mandarla por WhatsApp. Es solo la orden: no mueve inventario.
+ */
+export function ListaRetiros({ filas, puedeSubir }: { filas: FilaRetiro[]; puedeSubir: boolean }) {
+  const router = useRouter();
+  return (
+    <TablaDatos
+      def={DEF}
+      filas={filas}
+      columnas={columnas(puedeSubir)}
+      iconos={ICONOS}
+      nombre={NOMBRE}
+      claveFila={(f) => f.id}
+      ariaLabel="Retiros de bodega"
+      anchoMinimo="56rem"
+      aspecto="lista"
+      densa
+      encabezadoMayusculas
+      vacio={puedeSubir ? "Todavía no hay retiros. Pulsa «Agregar» para subir la orden." : "Todavía no hay retiros."}
+      accionPrincipal={
+        puedeSubir ? (
+          <FichaCrear titulo="Subir un retiro" etiquetaCrear="Subir retiro" action={subir} mensajeExito="Retiro subido" alGuardar={() => router.refresh()}>
+            {({ faltante, invalido }) => (
+              <Seccion icono={InventarioIcon} titulo="Orden de retiro">
+                <Campo etiqueta="De dónde" id="campo-tipo-retiro" obligatorio faltante={faltante}>
+                  <select id="campo-tipo-retiro" name="tipo" required data-enfocar defaultValue="" aria-invalid={invalido("campo-tipo-retiro")} className={`${fieldClass} w-full`}>
+                    <option value="" disabled>Elige una opción</option>
+                    {TIPOS_RETIRO.map((t) => (
+                      <option key={t.valor} value={t.valor}>{t.etiqueta}</option>
+                    ))}
+                  </select>
+                </Campo>
+                <Campo etiqueta="PDF o imagen de la orden" id="campo-archivo-retiro" obligatorio faltante={faltante}>
+                  <input id="campo-archivo-retiro" name="archivo" type="file" required accept="application/pdf,image/*" aria-invalid={invalido("campo-archivo-retiro")} className={`${fieldClass} w-full`} />
+                </Campo>
+                <Campo etiqueta="Título (opcional)" id="campo-titulo-retiro">
+                  <input id="campo-titulo-retiro" name="titulo" type="text" maxLength={MAX_TITULO} autoComplete="off" placeholder="Ej.: Retiro de la semana del 15" className={`${fieldClass} w-full`} />
+                </Campo>
+                <Campo etiqueta="Fecha del retiro (opcional)" id="campo-fecha-retiro">
+                  <input id="campo-fecha-retiro" name="fecha" type="date" className={`${fieldClass} w-full`} />
+                </Campo>
+                <Campo etiqueta="Nota para despacho (opcional)" id="campo-nota-retiro">
+                  <textarea id="campo-nota-retiro" name="nota" rows={2} maxLength={MAX_NOTA} placeholder="Ej.: Son 12 cajas; preguntar por Luis" className={`${fieldClass} w-full resize-y`} />
+                </Campo>
+              </Seccion>
+            )}
+          </FichaCrear>
+        ) : undefined
+      }
+    />
+  );
+}
