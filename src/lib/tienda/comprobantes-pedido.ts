@@ -23,10 +23,13 @@ export function detectarComprobante(bytes: Uint8Array): ArchivoComprobante | nul
   return { mime: imagen.tipo, extension: imagen.extension as "jpg" | "png" | "webp", esImagen: true };
 }
 
-/** El nombre del archivo en Shopify: dice de qué pedido es, así se encuentra también en Contenido › Archivos. */
-export function nombreEnShopify(numero: string, extension: string, ahora = new Date()): string {
+/**
+ * El nombre del archivo en Shopify: dice de qué pedido es, así se encuentra también en Contenido › Archivos. Lleva además una parte al azar: los archivos
+ * de Shopify se abren sin iniciar sesión, y con solo el número de pedido y la hora un tercero podría adivinar la dirección del comprobante de otro.
+ */
+export function nombreEnShopify(numero: string, extension: string, ahora = new Date(), azar: string = crypto.randomUUID()): string {
   const pedido = numero.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 30) || "pedido";
-  return `comprobante-${pedido}-${ahora.toISOString().replace(/\D/g, "").slice(0, 14)}.${extension}`;
+  return `comprobante-${pedido}-${ahora.toISOString().replace(/\D/g, "").slice(0, 14)}-${azar.replace(/-/g, "")}.${extension}`;
 }
 
 export const rutaTemporal = (ordenId: string, uuid = crypto.randomUUID()) => `${ordenId}/${uuid}`;

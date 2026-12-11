@@ -11,9 +11,12 @@ test("un comprobante es una foto o un PDF según su contenido, no según su nomb
   assert.equal(detectarComprobante(new TextEncoder().encode("<svg onload=alert(1)>")), null);
 });
 
-test("el nombre en Shopify dice el pedido y la hora, sin símbolos", () => {
-  assert.equal(nombreEnShopify("#148899", "jpg", new Date("2026-12-11T15:04:05Z")), "comprobante-148899-20261211150405.jpg");
-  assert.equal(nombreEnShopify("../#", "pdf", new Date("2026-12-11T15:04:05Z")), "comprobante-pedido-20261211150405.pdf");
+test("el nombre en Shopify dice el pedido y la hora, sin símbolos, y no se puede adivinar", () => {
+  const hora = new Date("2026-12-11T15:04:05Z");
+  assert.equal(nombreEnShopify("#148899", "jpg", hora, "ab-cd"), "comprobante-148899-20261211150405-abcd.jpg");
+  assert.equal(nombreEnShopify("../#", "pdf", hora, "ab"), "comprobante-pedido-20261211150405-ab.pdf");
+  assert.match(nombreEnShopify("#1", "jpg", hora), /^comprobante-1-20261211150405-[0-9a-f]{32}\.jpg$/);
+  assert.notEqual(nombreEnShopify("#1", "jpg", hora), nombreEnShopify("#1", "jpg", hora));
 });
 
 test("solo se acepta una subida de la carpeta del mismo pedido", () => {
