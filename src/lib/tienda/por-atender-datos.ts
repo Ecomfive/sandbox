@@ -250,6 +250,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
             noLlego: c.noLlego,
             cola: reciente?.cola ?? null,
             cuenta: reciente?.sinLeer ?? 0,
+            delCliente: reciente?.delCliente,
             botApagado: !!a,
             apagadoPor: a?.pausado_por ?? null,
             apagadoEn: a?.pausado_en ?? null,
