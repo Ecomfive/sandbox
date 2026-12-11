@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
 import { colaTelefono, mensajesDeIcomfly } from "./chat-tienda";
-import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, sinContestar, sinOtrosCanales, sinResponderDe, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
+import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, esCortesia, sinContestar, sinOtrosCanales, sinResponderDe, soloCortesiaDesde, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -52,6 +52,42 @@ const ultimoDelChat = conTtl(
   (_llave: string, supabase: SupabaseClient, tiendaId: string, conversacion: number) => herramientaIcomfly(supabase, tiendaId, "ver_conversacion_whatsapp", { conversation_id: conversacion, limite: 1 }),
   { esValido: (r) => !("error" in r) },
 );
+
+/**
+ * Si lo que escribió el cliente después de la marca de leído es solo cortesía (11 dic 2026): se lee el chat una vez por marca y último mensaje, y se recuerda. Lo que no se alcanza a leer a
+ * tiempo se lee después y, mientras tanto, el chat se muestra (más vale uno de más que perder una pregunta).
+ */
+const CORTESIAS = new Map<string, boolean>();
+async function soloCortesia(
+  supabase: SupabaseClient,
+  candidatos: ChatPorAtender[],
+  marcas: ReadonlyMap<string, { en: string; mensaje: number | null }>,
+  hasta: number,
+): Promise<{ ocultar: Set<string>; faltan: boolean }> {
+  const ocultar = new Set<string>();
+  const porLeer: { c: ChatPorAtender; llave: string; clave: string; marca: { en: string; mensaje: number | null } }[] = [];
+  for (const c of candidatos) {
+    const llave = `${c.tiendaId}:${c.conversacion}`;
+    const marca = marcas.get(llave);
+    if (!marca) continue;
+    const clave = `${llave}:${c.desde ?? c.ultimo}:${marca.en}`;
+    const antes = CORTESIAS.get(clave);
+    if (antes === true) ocultar.add(llave);
+    else if (antes === undefined) porLeer.push({ c, llave, clave, marca });
+  }
+  const leerUno = async ({ c, llave, clave, marca }: (typeof porLeer)[number]) => {
+    const v = await herramientaIcomfly(supabase, c.tiendaId, "ver_conversacion_whatsapp", { conversation_id: c.conversacion, limite: 40 });
+    if ("error" in v) return;
+    const ok = soloCortesiaDesde(mensajesDeIcomfly(v.datos), marca);
+    if (CORTESIAS.size > 5000) CORTESIAS.clear();
+    CORTESIAS.set(clave, ok);
+    if (ok) ocultar.add(llave);
+  };
+  const lote = porLeer.slice(0, MAX_A_LEER);
+  const resto = await enTandas(lote, hasta, leerUno);
+  if (resto.length) despues(() => enTandas(resto, Infinity, leerUno));
+  return { ocultar, faltan: resto.length > 0 || porLeer.length > lote.length };
+}
 
 /** La cuenta de un chat no cambia mientras no llegue otro mensaje (la llave lleva la hora del último), y su teléfono no cambia. */
 const CONTADOS = new Map<string, number>();
@@ -195,7 +231,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     conexionesIcomfly(supabase, ids),
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pausado_por, pausado_en").in("tienda_id", ids).eq("bot_pausado", true).order("pausado_en", { ascending: false }).limit(300),
     // Los que alguien marcó como leídos (sin la migración 0385, ninguno).
-    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en, atendido_por").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en, atendido_por, atendido_mensaje").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
     // Los marcados como no leídos (sin la migración 0386, ninguno).
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_por, no_leido_nombre, telefono").in("tienda_id", ids).not("no_leido_en", "is", null).limit(500),
   ]);
@@ -209,7 +245,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   }));
   const deTodas = new Map<string, ChatReciente>();
   const deOtros = new Set<string>();
-  const filasAtendidas = (atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string; atendido_por: string | null }[];
+  const filasAtendidas = (atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string; atendido_por: string | null; atendido_mensaje?: number | null }[];
   const atendido = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_en]));
   if (guardados.error) salida.avisos.push("No se pudo leer cuáles chats tienen el bot desactivado.");
   const apagados = (guardados.data ?? []) as Apagado[];
@@ -297,7 +333,12 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   salida.botApagado = ordenarPorEspera(salida.botApagado);
   const todosEnEspera = unirEnEspera(salida.sinResponder, salida.botApagado);
   const marcado = (c: ChatPorAtender) => yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora);
-  salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c)), marcas.filter((m) => !deOtros.has(`${m.tiendaId}:${m.conversacion}`)), deTodas));
+  // Ya marcados como leídos que el cliente volvió a escribir, pero con un último mensaje de cortesía: se leen todos sus mensajes nuevos; solo si todos son cortesía salen.
+  const marcasDeLeido = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, { en: a.atendido_en, mensaje: a.atendido_mensaje == null ? null : Number(a.atendido_mensaje) }]));
+  const candidatosCortesia = todosEnEspera.filter((c) => !marcado(c) && marcasDeLeido.has(`${c.tiendaId}:${c.conversacion}`) && c.delCliente !== false && esCortesia(c.ultimo));
+  const cortesia = await soloCortesia(supabase, candidatosCortesia, marcasDeLeido, Date.now() + ESPERA_DETALLES_MS);
+  if (cortesia.faltan) salida.faltan = true;
+  salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c) && !cortesia.ocultar.has(`${c.tiendaId}:${c.conversacion}`)), marcas.filter((m) => !deOtros.has(`${m.tiendaId}:${m.conversacion}`)), deTodas));
   // Los marcados como leídos de la última semana: los que siguen esperando y, si iComfly ya no los lista, lo guardado de ellos.
   const quien = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_por ?? "Alguien"]));
   const nombres = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_nombre, telefono").in("tienda_id", ids).not("atendido_en", "is", null).limit(1000);

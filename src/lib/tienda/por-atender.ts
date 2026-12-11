@@ -1,7 +1,7 @@
 // Confirmación › «Por atender» (30 nov 2026, pedido de Jhokser): los chats de WhatsApp de la tienda que esperan a una persona, primero el que lleva más tiempo. Dos listas: «Sin responder» (lo que el conector de iComfly da como
 // mensajes del cliente sin contestar) y «Bot desactivado» (los chats cuyo asistente de IA se apagó desde el sistema; iComfly no informa cuáles están apagados). Lógica pura, con prueba; lo que toca la red está en `por-atender-datos.ts`.
 
-import { colaTelefono, mensajesDeIcomfly, nombresCoinciden, telefonoParaIcomfly } from "./chat-tienda";
+import { colaTelefono, mensajesDeIcomfly, nombresCoinciden, telefonoParaIcomfly, type MensajeChat } from "./chat-tienda";
 
 export interface ChatPorAtender {
   tiendaId: string;
@@ -130,16 +130,36 @@ export function esCortesia(mensaje: string | null | undefined): boolean {
 }
 
 /**
+ * Con el chat ya marcado como leído: ¿lo que el cliente escribió **después** de la marca es solo cortesía? Se miran todos sus mensajes nuevos, no solo el último: si alguno merece
+ * respuesta (una pregunta, un dato, una foto, un audio), el chat vuelve. Los nuevos son los de id mayor al último que se había visto (`mensaje`); si no se sabe, los de hora
+ * posterior a la marca; y si tampoco hay hora, los del cliente seguidos al final del chat (los que esperan respuesta).
+ */
+export function soloCortesiaDesde(mensajes: readonly MensajeChat[], marca: { en: string | null; mensaje: number | null }): boolean {
+  const delCliente = mensajes.filter((m) => m.de === "cliente" && !/note|nota/i.test(m.tipo));
+  const enMs = Date.parse(marca.en ?? "");
+  let nuevos: MensajeChat[];
+  if (marca.mensaje !== null) nuevos = delCliente.filter((m) => m.id > marca.mensaje!);
+  else if (Number.isFinite(enMs) && delCliente.every((m) => m.vistoEn && Number.isFinite(Date.parse(m.vistoEn)))) nuevos = delCliente.filter((m) => Date.parse(m.vistoEn!) > enMs);
+  else {
+    nuevos = [];
+    for (const m of [...mensajes].reverse()) {
+      if (/note|nota/i.test(m.tipo)) continue;
+      if (m.de !== "cliente") break;
+      nuevos.unshift(m);
+    }
+  }
+  return nuevos.length > 0 && nuevos.every((m) => esCortesia(m.texto));
+}
+
+/**
  * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras
  * iComfly no cuente mensajes sin abrir. Un mensaje nuestro o del bot que WhatsApp no entregó (los recordatorios automáticos) no es el cliente escribiendo: no
  * vuelve a poner en la lista un chat que ya se marcó (11 dic 2026: pasaba cada vez que el flujo reintentaba y fallaba).
  */
-export function yaAtendido(c: { minutos: number | null; desde: string | null; noLlego?: string | null; delCliente?: boolean; ultimo?: string }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
+export function yaAtendido(c: { minutos: number | null; desde: string | null; noLlego?: string | null; delCliente?: boolean }, sinLeer: number, atendidoEn: string | null | undefined, ahora: number): boolean {
   const marca = Date.parse(atendidoEn ?? "");
   if (!Number.isFinite(marca)) return false;
   if (c.noLlego && c.delCliente === false) return true;
-  // Un chat ya marcado como leído que el cliente cierra con «gracias» u «ok» no vuelve a la lista.
-  if (c.delCliente !== false && c.ultimo && esCortesia(c.ultimo)) return true;
   if (c.desde) return Date.parse(c.desde) <= marca;
   // Los minutos vienen redondeados: medio minuto de margen.
   if (c.minutos !== null) return ahora - c.minutos * 60_000 <= marca + 30_000;
