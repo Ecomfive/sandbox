@@ -87,9 +87,10 @@ export async function accesoDeApp(app: AppTienda, ahora = Date.now()): Promise<{
 /**
  * Lo único que el sistema escribe en Shopify. 19 nov 2026: etiquetas del pedido (`write_orders`, también anular y marcar pagado). 24 nov 2026, manual ATC:
  * la espera de los pedidos nuevos y levantarla al confirmar (`write_merchant_managed_fulfillment_orders`), la guía (también `write_merchant_managed_fulfillment_orders`, por `fulfillmentTrackingInfoUpdate`) y el «Entregado» (`write_fulfillments`).
+ * 11 dic 2026: los comprobantes de pago que se adjuntan en la ficha (`write_files`, comprobantes-shopify.ts).
  * Otro `write_…` hace que la tienda no se conecte.
  */
-export const ESCRITURA_PERMITIDA: readonly string[] = ["write_orders", "write_merchant_managed_fulfillment_orders", "write_fulfillments"];
+export const ESCRITURA_PERMITIDA: readonly string[] = ["write_orders", "write_merchant_managed_fulfillment_orders", "write_fulfillments", "write_files"];
 
 /** Los permisos de escritura que la app tiene y el sistema no usa (no deben estar: una clave filtrada podría hacer más daño). */
 export function permisosNoPermitidos(scope: string | null | undefined): string[] {

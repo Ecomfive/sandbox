@@ -8,7 +8,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
-import { CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TransferirIcon } from "@/lib/nav-icons";
+import { AdjuntoIcon, CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TransferirIcon } from "@/lib/nav-icons";
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
 import { NOMBRE_FUENTE_COSTO } from "@/lib/tienda/costos";
 import { situacionDeEntrega } from "@/lib/tienda/estado-entrega";
@@ -24,6 +24,8 @@ import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
+import { VerificarDevolucion } from "./verificar-devolucion";
+import { ComprobantesPedido } from "./comprobantes-pedido";
 import { BotonAbrirSiscore } from "./abrir-siscore";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
@@ -45,6 +47,7 @@ const SECCIONES = [
   { id: "entrega", titulo: "Entrega", corto: "Entrega", icono: EnvioIcon },
   { id: "postventa", titulo: "Cambios y reembolsos", corto: "Cambios", icono: TransferirIcon },
   { id: "notas", titulo: "Notas del equipo", corto: "Notas", icono: TareasIcon },
+  { id: "comprobantes", titulo: "Comprobantes", corto: "Comprobantes", icono: AdjuntoIcon },
   { id: "historial", titulo: "Historial", corto: "Historial", icono: HistorialIcon },
 ] as const;
 
@@ -322,7 +325,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {/* Un botón por cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. `shrink-0`: sin él, la columna con altura fija
               los aplastaba a cero y no se veían (1 dic 2026). En una ficha ancha van todos a la vista (en dos filas si hace falta). */}
           <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex shrink-0 gap-1.5 overflow-x-auto border-y @2xl:top-0 @2xl:flex-wrap border-border bg-card px-5 py-2">
-            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente)).map((s) => (
+            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify)).map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -589,6 +592,10 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
             ) : (
               <p className="m-0 text-sm text-muted-foreground">Ni Monday ni Servientrega tienen registrado este pedido todavía.</p>
             )}
+            {/* Verificado o rechazado sin salir de la ficha (11 dic 2026): es «Estado asesores» y «Observaciones asesores» de Devoluciones. */}
+            {orden.devoluciones?.map((d) => (
+              <VerificarDevolucion key={`${d.itemId}|${d.nota ?? ""}`} fila={d} puede={!!orden.puedeVerificar} />
+            ))}
             <dl className="m-0 flex flex-col gap-1.5">
               <Dato etiqueta="Transportista">{o.transportista ?? "—"}</Dato>
               {o.guia && <Dato etiqueta="Guía">{o.guia}</Dato>}
@@ -610,6 +617,12 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           <Seccion id={sid("notas")} titulo={S("notas").titulo} icono={S("notas").icono} extra={<span className="text-xs text-muted-foreground">quedan en el sistema, no en Shopify</span>}>
             <NotasOrden key={`${orden.id}-${orden.notas.length}`} ordenId={orden.id} notas={orden.notas} puedeEscribir={puedeEscribir} />
           </Seccion>
+
+          {deShopify && (
+            <Seccion id={sid("comprobantes")} titulo={S("comprobantes").titulo} icono={S("comprobantes").icono} extra={<span className="text-xs text-muted-foreground">quedan en el pedido de Shopify</span>}>
+              <ComprobantesPedido key={orden.id} ordenId={orden.id} />
+            </Seccion>
+          )}
 
           <Seccion id={sid("historial")} titulo={S("historial").titulo} icono={S("historial").icono} extra={<span className="text-xs text-muted-foreground">del más nuevo al más viejo</span>}>
             <ol className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm">

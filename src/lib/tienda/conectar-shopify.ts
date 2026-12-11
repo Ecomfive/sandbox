@@ -101,7 +101,7 @@ export async function conectarTienda(supabase: SupabaseClient, tiendaId: string,
   const { token, scope } = await accesoDeApp(app);
   // Solo se acepta `write_orders` (etiquetas del pedido, 19 nov 2026); cualquier otro permiso de escritura no se usa y no debe estar.
   const escritura = permisosNoPermitidos(scope);
-  if (escritura.length) throw new Error(`La app de ${t.nombre} tiene permisos de escritura que el sistema no usa (${escritura.join(", ")}). Quítaselos en el Dev Dashboard (solo puede quedar write_orders) y vuelve a conectar.`);
+  if (escritura.length) throw new Error(`La app de ${t.nombre} tiene permisos de escritura que el sistema no usa (${escritura.join(", ")}). Quítaselos en el Dev Dashboard (pueden quedar los de pedidos, envíos y write_files) y vuelve a conectar.`);
   const faltan = PERMISOS_NECESARIOS.filter((p) => !scope.split(",").map((s) => s.trim()).includes(p));
   if (faltan.length) throw new Error(`La app de ${t.nombre} no tiene permiso para ${faltan.join(", ")}.`);
   const avisos = await registrarAvisos(app, token, urlBase);

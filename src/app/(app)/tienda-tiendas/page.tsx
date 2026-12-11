@@ -9,7 +9,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { type Tienda } from "@/lib/tienda/datos";
 import { tiendasVisibles } from "@/lib/confirmacion-ia/acceso";
-import { appDeTienda } from "@/lib/tienda/shopify-app";
+import { appDeTienda, olvidarAcceso } from "@/lib/tienda/shopify-app";
+import { puedeSubirArchivos } from "@/lib/tienda/comprobantes-shopify";
 import { ConectarTienda } from "./conectar-tienda";
 import { ConectarIcomfly } from "./conectar-icomfly";
 import { EscrituraTienda } from "./escritura-tienda";
@@ -80,6 +81,17 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
   // Pedidos del bot de iComfly vistos en cada tienda y qué pasó con su nota (21 nov 2026: para elegir dónde probar «Quitar la nota del bot»). Sin la migración 0303, vacío.
   const notasBot = await traerTodasLasFilas<FilaNotaBot>((a, b) => supabase.from("tienda_notas_bot").select("tienda_id, dominio, estado, creado_en").gte("creado_en", haceDias(8)).order("creado_en").range(a, b)).catch(() => [] as FilaNotaBot[]);
   const resumenNotas = resumirNotasBot(notasBot, ahoraMismo(), tiendas.map((t) => ({ id: t.id, dominio: t.dominio })));
+  // Quién puede recibir comprobantes (11 dic 2026): se pregunta a Shopify con un token nuevo, así sale al momento un permiso recién aprobado.
+  const archivosDe = new Map<string, boolean | null>(
+    await Promise.all(
+      (admin ? tiendas : []).flatMap((t) => {
+        const app = t.estado === "conectada" ? appDeTienda(t.nombre) : null;
+        if (!app) return [];
+        olvidarAcceso(app);
+        return [puedeSubirArchivos(app).catch(() => null).then((si) => [t.id, si] as [string, boolean | null])];
+      }),
+    ),
+  );
   const escrituraDe = new Map((escrituras ?? []).map((e) => [e.id as string, { escribe: e.escribe_shopify === true, quitaNotaBot: e.quitar_nota_bot === true, iaPoneEtiqueta: e.ia_pone_etiqueta === true, poneEnEspera: e.pone_en_espera === true }]));
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
@@ -141,6 +153,14 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
                   <td className={claseTdLista}>
                     <div className="flex flex-col items-start gap-1.5">
                       {escrituraDe.get(t.id)?.escribe ? <Pastilla tono="exito">Escribe etiquetas</Pastilla> : <Pastilla>Solo lectura</Pastilla>}
+                      {archivosDe.has(t.id) &&
+                        (archivosDe.get(t.id) === null ? (
+                          <Pastilla tono="aviso">Comprobantes: Shopify no respondió</Pastilla>
+                        ) : archivosDe.get(t.id) ? (
+                          <Pastilla tono="exito">Comprobantes: con permiso</Pastilla>
+                        ) : (
+                          <Pastilla tono="aviso">Comprobantes: falta write_files</Pastilla>
+                        ))}
                       {admin && t.estado === "conectada" && appDeTienda(t.nombre) && (
                         <EscrituraTienda tiendaId={t.id} escribe={escrituraDe.get(t.id)?.escribe ?? false} quitaNotaBot={escrituraDe.get(t.id)?.quitaNotaBot ?? false} notasBot={resumenNotas.get(t.id) ?? null} iaPoneEtiqueta={escrituraDe.get(t.id)?.iaPoneEtiqueta ?? false} poneEnEspera={escrituraDe.get(t.id)?.poneEnEspera ?? false} etiquetasIa={etiquetasIaDe.get(t.id) ?? null} />
                       )}
@@ -192,7 +212,7 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
               su nombre en lugar de KENKU). Luego, «Redeploy».
             </li>
             <li>
-              <b>Un administrador pulsa «Conectar»</b>: se prueba el acceso (si la app tiene un permiso de escritura distinto de write_orders, no se conecta) y se
+              <b>Un administrador pulsa «Conectar»</b>: se prueba el acceso (si la app tiene un permiso de escritura que el sistema no usa, no se conecta) y se
               piden a Shopify los avisos de pedidos.
             </li>
             <li>
@@ -210,6 +230,7 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
               <b>Escribir en Shopify</b> (cuando se quiera gestionar desde el sistema): en el Dev Dashboard se agrega write_orders en una versión nueva de la app
               (Versions → Create version → Scopes → Release) y se aprueba en el admin de la tienda. Luego un administrador pulsa aquí «Encender escritura»: se
               revisa con Shopify que el permiso esté y, desde ahí, atención al cliente cambia las etiquetas y confirma pedidos desde la ficha.
+              Para adjuntar comprobantes desde la ficha, la app necesita además write_files.
             </li>
           </ol>
           <p className="m-0 text-xs text-muted-foreground">Primero Kenku (Panamá). Al caer un pedido nuevo, a quien tenga Pedidos de tienda le sale un aviso.</p>
@@ -238,7 +259,8 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
             </ul>
             <p className="m-0 text-xs text-muted-foreground">
               Lo único que puede escribir, si un administrador lo enciende en la tienda: las etiquetas del pedido (y «Confirmar pedido», que es la etiqueta
-              «Confirmada») y quitar la nota del bot. La app solo puede tener el permiso write_orders: con cualquier otro, no se conecta.
+              «Confirmada»), quitar la nota del bot y los comprobantes que se adjuntan en la ficha. La app solo puede tener permisos de pedidos, envíos y
+              archivos (write_files): con cualquier otro, no se conecta.
             </p>
           </section>
         </div>
