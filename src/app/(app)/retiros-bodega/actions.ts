@@ -74,6 +74,27 @@ export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; t
     return { error: /despacho_retiros_bodega|schema cache|does not exist/i.test(error?.message ?? "") ? SIN_MIGRACION : "No se pudo guardar el retiro." };
   }
   await registrarAuditoria({ accion: "subir_retiro_bodega", entidad: "despacho_retiros_bodega", entidadId: data.id as string, detalle: `Retiro ${etiquetaTipo(tipo)}${titulo ? `: ${titulo}` : ""} (${nombre})` });
+  // Le llega a Yiletsi (despacho) en «Para ti» y como tarjeta en pantalla (tipo «remision»); si no se la encuentra o falla, el retiro ya quedó subido.
+  try {
+    const { data: personas } = await supabase.from("perfiles").select("id").ilike("nombre", "Yiletsi%").eq("activo", true);
+    const destinos = ((personas ?? []) as { id: string }[]).map((p) => p.id).filter((id) => id !== usuario.id);
+    if (destinos.length) {
+      const quien = (usuario.nombre || usuario.email || "Alguien").trim();
+      await supabase.from("notificaciones_usuario").insert(
+        destinos.map((usuario_id) => ({
+          usuario_id,
+          tipo: "remision",
+          titulo: `Nueva orden de retiro: ${titulo ?? nombre}`,
+          texto: `${quien} subió una orden de retiro (${etiquetaTipo(tipo)}). Ábrela o descárgala en Retiros de bodega.`.slice(0, 500),
+          href: "/inventario-despacho/retiros",
+          autor_id: usuario.id,
+          autor_nombre: quien,
+        })),
+      );
+    }
+  } catch {
+    // El aviso no debe deshacer lo subido.
+  }
   for (const r of RUTAS) revalidatePath(r);
   return { ok: true };
 }
