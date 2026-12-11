@@ -49,34 +49,19 @@ async function anotarVistos(
   supabase: SupabaseClient,
   tiendaId: string,
   mensajes: MensajeChat[],
-): Promise<Map<number, { vistoEn: string | null; autor: string | null; reaccion?: string | null }>> {
+): Promise<Map<number, { vistoEn: string | null; autor: string | null }>> {
   const ids = mensajes.map((m) => m.id);
-  const nuestros = new Map<
-    number,
-    { vistoEn: string | null; autor: string | null; reaccion?: string | null }
-  >();
+  const nuestros = new Map<number, { vistoEn: string | null; autor: string | null }>();
   if (!ids.length) return nuestros;
-  const conReaccion = await supabase
-    .from("tienda_chat_mensajes")
-    .select("mensaje_id, visto_en, autor_nombre, reaccion")
-    .eq("tienda_id", tiendaId)
-    .in("mensaje_id", ids);
-  const res = conReaccion.error
-    ? await supabase
-        .from("tienda_chat_mensajes")
-        .select("mensaje_id, visto_en, autor_nombre")
-        .eq("tienda_id", tiendaId)
-        .in("mensaje_id", ids)
-    : conReaccion;
+  const res = await supabase.from("tienda_chat_mensajes").select("mensaje_id, visto_en, autor_nombre").eq("tienda_id", tiendaId).in("mensaje_id", ids);
   if (res.error) return nuestros;
   const ya = new Set<number>();
-  for (const f of (res.data ?? []) as { mensaje_id: unknown; visto_en?: unknown; autor_nombre?: unknown; reaccion?: unknown }[]) {
+  for (const f of (res.data ?? []) as { mensaje_id: unknown; visto_en?: unknown; autor_nombre?: unknown }[]) {
     ya.add(Number(f.mensaje_id));
-    if (f.visto_en || f.autor_nombre || f.reaccion)
+    if (f.visto_en || f.autor_nombre)
       nuestros.set(Number(f.mensaje_id), {
         vistoEn: (f.visto_en as string | null) ?? null,
         autor: (f.autor_nombre as string | null) ?? null,
-        reaccion: (f.reaccion as string | null) ?? null,
       });
   }
   const nuevos = mensajes.filter((m) => !ya.has(m.id));
@@ -512,56 +497,6 @@ export async function marcarLeido(
     conversation_id: conversacionId,
     leido,
   });
-}
-
-/** Envía o quita una reacción con emoji a un mensaje de WhatsApp en iComfly (`emoji=""` la quita). */
-export async function reaccionarMensaje(
-  supabase: SupabaseClient,
-  tiendaId: string,
-  p: { mensajeId: number; conversacionId?: number | null; emoji: string },
-): Promise<{ error?: string }> {
-  const hs = await herramientasDeLaTienda(supabase, tiendaId);
-  const h = hs.find((x) => x.name === "reaccionar_mensaje");
-  if (!h) {
-    return { error: "iComfly no tiene habilitada la función de reaccionar mensajes en esta tienda." };
-  }
-  const props =
-    ((h.inputSchema as { properties?: Record<string, { type?: string }> } | undefined)?.properties) ?? {};
-  const llave = (opciones: string[]) => opciones.find((k) => k in props);
-  const args: Record<string, unknown> = {};
-
-  const kMsg =
-    llave(["mensaje_id", "message_id", "id", "whatsapp_message_id"]) ??
-    Object.keys(props).find((k) => /(mensaje|message|msg)/i.test(k) && !/convers/i.test(k));
-  const kEmoji = llave(["emoji", "reaccion", "reaction"]) ?? "emoji";
-  const kConv = llave(["conversation_id", "conversacion_id"]);
-
-  if (kMsg) args[kMsg] = props[kMsg]?.type === "string" ? String(p.mensajeId) : p.mensajeId;
-  else args.mensaje_id = p.mensajeId;
-  args[kEmoji] = p.emoji;
-  if (kConv && p.conversacionId) args[kConv] = p.conversacionId;
-
-  // iComfly puede pedir confirmar antes de actuar (como con las plantillas): sin la segunda llamada la reacción se veía aquí y no salía en WhatsApp.
-  const r = await llamarConfirmandoIcomfly(supabase, tiendaId, h.name, args);
-  if ("error" in r) return { error: r.error };
-  const err = extraerErrorHerramienta(r.datos);
-  if (err) return { error: err };
-  // Solo se guarda lo que de verdad salió: si sigue sin hacerla (por ejemplo, la tienda con las reacciones apagadas), se avisa.
-  if (requiereConfirmacion(r.datos)) return { error: "iComfly no envió la reacción: pidió confirmarla otra vez." };
-  if (typeof r.datos === "string" && /desactivad|inactiv|reacciones activas|no (est[aá]|tiene|permite|se envi)/i.test(r.datos)) return { error: r.datos.trim().slice(0, 300) };
-  await supabase
-    .from("tienda_chat_mensajes")
-    .upsert(
-      {
-        tienda_id: tiendaId,
-        mensaje_id: p.mensajeId,
-        conversacion_id: p.conversacionId ?? null,
-        reaccion: p.emoji || null,
-      },
-      { onConflict: "tienda_id,mensaje_id" },
-    )
-    .then(() => undefined, () => undefined);
-  return {};
 }
 
 /** Lista los borradores locales y el estado en Meta de las plantillas enviadas desde iComfly. */

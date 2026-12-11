@@ -24,8 +24,6 @@ export interface MensajeChat {
   aprox?: boolean;
   /** Quién del equipo lo mandó desde el sistema. */
   autor: string | null;
-  /** Reacción con emoji (si existe en iComfly o se acaba de poner). */
-  reaccion?: string | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -51,26 +49,8 @@ export function quienDe(m: {
     : "equipo";
 }
 
-const textoSolo = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const fechaIso = (v: unknown) =>
   typeof v === "string" && v.trim() && !Number.isNaN(Date.parse(v)) ? v.trim() : null;
-
-function extraerReaccion(m: Obj): string | null {
-  const directa = textoSolo(m.reaccion ?? m.reaction);
-  if (directa) return directa;
-  const lista = Array.isArray(m.reacciones)
-    ? m.reacciones
-    : Array.isArray(m.reactions)
-      ? m.reactions
-      : null;
-  if (!lista?.length) return null;
-  const ultima = lista[lista.length - 1];
-  if (typeof ultima === "string") return ultima.trim() || null;
-  if (ultima && typeof ultima === "object") {
-    return textoSolo((ultima as Obj).emoji ?? (ultima as Obj).reaction ?? (ultima as Obj).reaccion) || null;
-  }
-  return null;
-}
 
 /** Los mensajes de `ver_conversacion_whatsapp`, del más viejo al más nuevo (por su id). */
 export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
@@ -98,19 +78,18 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         transcripcion: txt(m.transcripcion) || null,
         vistoEn: fecha,
         autor: null,
-        reaccion: extraerReaccion(m),
       };
     })
     .sort((a, b) => a.id - b.id);
 }
 
 /**
- * Les pone a los mensajes quién los mandó y su reacción guardada, y la hora: **la de iComfly manda** y, si no la da, la de cuando el sistema vio el mensaje (o la de cuando lo mandó una persona desde aquí,
+ * Les pone a los mensajes quién los mandó y la hora: **la de iComfly manda** y, si no la da, la de cuando el sistema vio el mensaje (o la de cuando lo mandó una persona desde aquí,
  * que sí es exacta). Una hora «de cuando se vio» queda marcada como aproximada y con lo último que se sabía antes de verlo.
  */
 export function conLoNuestro(
   mensajes: MensajeChat[],
-  nuestros: Map<number, { vistoEn: string | null; autor: string | null; reaccion?: string | null }>,
+  nuestros: Map<number, { vistoEn: string | null; autor: string | null }>,
 ): MensajeChat[] {
   return mensajes.map((m) => {
     const n = nuestros.get(m.id);
@@ -121,7 +100,6 @@ export function conLoNuestro(
       vistoEn: deIcomfly || n.vistoEn || null,
       aprox: !deIcomfly && !!n.vistoEn && n.autor === null,
       autor: n.autor,
-      reaccion: m.reaccion ?? n.reaccion ?? null,
     };
   });
 }
