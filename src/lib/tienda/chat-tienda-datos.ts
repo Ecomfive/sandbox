@@ -541,10 +541,14 @@ export async function reaccionarMensaje(
   args[kEmoji] = p.emoji;
   if (kConv && p.conversacionId) args[kConv] = p.conversacionId;
 
-  const r = await herramientaIcomfly(supabase, tiendaId, h.name, args);
+  // iComfly puede pedir confirmar antes de actuar (como con las plantillas): sin la segunda llamada la reacción se veía aquí y no salía en WhatsApp.
+  const r = await llamarConfirmandoIcomfly(supabase, tiendaId, h.name, args);
   if ("error" in r) return { error: r.error };
   const err = extraerErrorHerramienta(r.datos);
   if (err) return { error: err };
+  // Solo se guarda lo que de verdad salió: si sigue sin hacerla (por ejemplo, la tienda con las reacciones apagadas), se avisa.
+  if (requiereConfirmacion(r.datos)) return { error: "iComfly no envió la reacción: pidió confirmarla otra vez." };
+  if (typeof r.datos === "string" && /desactivad|inactiv|reacciones activas|no (est[aá]|tiene|permite|se envi)/i.test(r.datos)) return { error: r.datos.trim().slice(0, 300) };
   await supabase
     .from("tienda_chat_mensajes")
     .upsert(
