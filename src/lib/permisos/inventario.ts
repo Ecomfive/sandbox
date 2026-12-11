@@ -44,6 +44,18 @@ export function bloqueoDeBodega(alcance: AlcanceInventario, bodega: { codigo: st
   return alcance === "despacho" ? SOLO_BODEGA_DESPACHO : SOLO_A_CARGO;
 }
 
+/** La casilla que dice que lo que sube es mercancía devuelta (11 dic 2026, pedido de Jhokser). */
+export const CASILLA_DEVOLUCION = "Son devoluciones de clientes";
+export const FALTA_MOTIVO_DEVOLUCION = "Escribe de qué devoluciones son (por ejemplo, la semana o los pedidos).";
+
+/**
+ * Lo que el cliente devolvió vuelve a la bodega: no es mercancía nueva, así que no pasa por el límite ni completa compras. A cambio hay que decir de qué devoluciones son y queda anotado
+ * como devolución en el historial. Devuelve el mensaje si falta, o `null`.
+ */
+export function revisarDevolucion(motivo: string | null | undefined): string | null {
+  return (motivo ?? "").trim().length >= 3 ? null : FALTA_MOTIVO_DEVOLUCION;
+}
+
 /** Los países donde la mercancía nueva entra por Recepción y una existencia no se sube a mano sin más. Costa Rica sigue como estaba. */
 export const PAISES_CON_LIMITE = ["PA"];
 
@@ -63,6 +75,8 @@ export function revisarLimite(p: {
   producto?: string;
   /** Lo que dicen sus compras (27 nov 2026, pedido de Hernán: guiarse por la orden de compra y por lo que se recibió). Ver `margenDeCompras`. */
   compras?: ComprasDelProducto;
+  /** Cómo decir ahí mismo que son devoluciones: con la casilla de esa pantalla, o (en el levantamiento) desde la ficha del producto. */
+  devoluciones?: "casilla" | "ficha";
 }): string | null {
   if (!PAISES_CON_LIMITE.includes(p.pais ?? "") || p.aumento <= 0) return null;
   const margen = margenDeCompras(p.compras, p.existencia);
@@ -77,7 +91,9 @@ export function revisarLimite(p: {
     faltante ? ` Al recibir sus compras faltaron ${n(faltante)}.` : "",
     margen ? ` Sin motivo se suman hasta ${n(margen)}; lo demás no.` : "",
   ].join("");
-  const base = `${p.producto ? `${p.producto}: ` : ""}La existencia de este producto es de ${unidades}, estás superando el límite.${deLaCompra}`;
+  const siSonDevueltas =
+    p.devoluciones === "casilla" ? ` Si son devoluciones, marca «${CASILLA_DEVOLUCION}».` : p.devoluciones === "ficha" ? ` Si son devoluciones, súmalas desde la ficha del producto marcando «${CASILLA_DEVOLUCION}».` : "";
+  const base = `${p.producto ? `${p.producto}: ` : ""}La existencia de este producto es de ${unidades}, estás superando el límite.${deLaCompra}${siSonDevueltas}`;
   if (p.aCargo) return `${base} Para guardarlo igual, escribe el motivo${p.dondeVaElMotivo ? ` ${p.dondeVaElMotivo}` : ""}.`;
   return `${base} La mercancía nueva entra por Recepción; si el conteo encontró más, pídeselo a la persona a cargo del inventario.`;
 }
