@@ -10,7 +10,8 @@ import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { entregasDeOrdenes, guiasDeOrdenes } from "@/lib/tienda/entregas-monday";
-import { etapaLogistica, razonAVerificar } from "@/lib/tienda/logistica";
+import { etapaConEntrega, etapaLogistica, razonAVerificar } from "@/lib/tienda/logistica";
+import { gestionVigente, huellaGestion, type RegistroGestion } from "@/lib/tienda/logistica-gestion";
 import { tipoPrincipal } from "@/lib/tienda/postventa-tienda";
 import type { SinPedidoMonday } from "./logistica-tienda";
 import { diaPanama } from "@/lib/tienda/resumen";
@@ -53,9 +54,10 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
   const candidatos = pedidos.filter((p) => !p.sinHora && etapaLogistica(p.estado) !== null).sort((a, b) => a.creado.localeCompare(b.creado));
   // Las entregas: de interior, la guía de Servientrega leída de SISCORE; de ciudad, lo registrado en Monday (entregado, rechazado, el repartidor).
   const ids = candidatos.map((p) => p.id);
-  const [entregas, guias, sinPedido, { data: lecturas }] = await Promise.all([
+  const [entregas, guias, registros, sinPedido, { data: lecturas }] = await Promise.all([
     entregasDeOrdenes(supabase, ids),
     guiasDeOrdenes(supabase, ids),
+    gestionesDe(supabase, ids),
     mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
     // La última lectura de SISCORE de la tienda que se mira (14 nov 2026: van por tienda); con «Todas», la última de cualquiera.
     (tienda ? supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo").eq("tienda_id", tienda.id) : supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo"))
@@ -73,6 +75,8 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
   const desde = new Date(ahoraMismo() - DIAS_CERRADOS * 86_400_000).toISOString().slice(0, 10);
   // A verificar (13 nov 2026): lo que Monday o Servientrega no dejan asignar solo (en camino sin registro, cerrados que contradicen); van aunque sean viejos.
   for (const p of candidatos) p.aVerificar = razonAVerificar(p);
+  // Gestionados (12 dic 2026): lo que una persona marcó (mientras el pedido siga como estaba) o lo que ya trae una etiqueta de motivo MOT-….
+  for (const p of candidatos) p.gestion = gestionVigente(registros.get(p.id), huellaGestion(etapaConEntrega(p.estado, p.entrega), p.entrega?.estado), p.etiquetas);
   const activos = candidatos.filter((p) => {
     const e = etapaLogistica(p.estado);
     return e === "por_preparar" || e === "en_ruta" || !!p.aVerificar || (!!p.entrega?.fecha && p.entrega.fecha >= desde);
@@ -102,11 +106,24 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
             tiendas={Object.fromEntries(tiendas.map((t) => [t.id, t.nombre]))}
             hoy={diaPanama(new Date(ahoraMismo()).toISOString())}
             sinPedido={sinPedido}
+            puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-logistica")}
           />
         </>
       )}
     </Pagina>
   );
+}
+
+/** Las marcas «Gestionado» de esos pedidos (migración 0392), de 200 en 200. Sin la tabla, ninguna. */
+async function gestionesDe(supabase: ReturnType<typeof createServiceClient>, ids: string[]): Promise<Map<string, RegistroGestion>> {
+  const mapa = new Map<string, RegistroGestion>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase.from("tienda_logistica_gestion").select("orden_id, gestionada_en, gestionada_por_nombre, nota, huella").in("orden_id", ids.slice(i, i + 200));
+    if (error) return mapa;
+    for (const g of (data ?? []) as { orden_id: string; gestionada_en: string; gestionada_por_nombre: string | null; nota: string | null; huella: string | null }[])
+      mapa.set(g.orden_id, { en: g.gestionada_en, por: g.gestionada_por_nombre, nota: g.nota, huella: g.huella });
+  }
+  return mapa;
 }
 
 /** Cuántos días atrás se buscan filas de Monday sin pedido (por la última actualización del ítem). */
