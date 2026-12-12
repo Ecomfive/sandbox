@@ -24,6 +24,7 @@ import { situacionDeEntrega } from "@/lib/tienda/estado-entrega";
 import { fieldClassSm } from "@/components/ui/field";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { columnaProgramado } from "../columnas-extra";
+import { GestionLogistica } from "./gestion-logistica";
 import { FichaPedido } from "../ficha-pedido";
 import { COLUMNAS, ICONOS, NOMBRE, defPedidos, type Contexto } from "../pedidos-tienda";
 
@@ -39,7 +40,8 @@ type Vista =
   | "devueltos"
   | "anulados"
   | "sin_zona"
-  | "verificar";
+  | "verificar"
+  | "gestionados";
 
 /** Una fila de Monday sin pedido en el sistema («A verificar»). */
 export interface SinPedidoMonday {
@@ -52,7 +54,7 @@ export interface SinPedidoMonday {
 }
 
 /** Las columnas de Pedidos, con «Días» (desde el pedido), «Programado» y «Logística» en lugar de «Estado»; la transportista, visible. */
-function columnasLogistica(hoy: string, multiTienda: boolean): ColumnaTabla<PedidoFila, Contexto>[] {
+function columnasLogistica(hoy: string, multiTienda: boolean, puedeEscribir: boolean): ColumnaTabla<PedidoFila, Contexto>[] {
   const dias: ColumnaTabla<PedidoFila, Contexto> = {
     id: "dias",
     label: "Días",
@@ -122,10 +124,19 @@ function columnasLogistica(hoy: string, multiTienda: boolean): ColumnaTabla<Pedi
       );
     },
   };
+  // Gestionado (12 dic 2026): saca el pedido de las listas de pendientes aunque no se haya recibido (cancelado, rechazado, no salió…).
+  const gestion: ColumnaTabla<PedidoFila, Contexto> = {
+    id: "gestion",
+    label: "Gestión",
+    descripcion: "«Gestionado» saca el pedido de las listas de pendientes (queda en «Gestionados»). Un pedido con etiqueta de motivo MOT-… ya cuenta como gestionado.",
+    ocultable: true,
+    render: (p) =>
+      etapaConEntrega(p.estado, p.entrega) === "entregado" && !p.gestion ? <span className="text-muted-foreground">—</span> : <GestionLogistica pedido={p} puedeEscribir={puedeEscribir} />,
+  };
   const base = COLUMNAS.filter((c) => (multiTienda || c.id !== "tienda") && c.id !== "estado").map((c) => (c.id === "transportista" ? { ...c, oculta: false } : c));
   const i = base.findIndex((c) => c.id === "fecha") + 1;
   const j = base.findIndex((c) => c.id === "total") + 1;
-  return [...base.slice(0, i), dias, sinMov, columnaProgramado(hoy), ...base.slice(i, j), etapa, ...base.slice(j)];
+  return [...base.slice(0, i), dias, sinMov, columnaProgramado(hoy), ...base.slice(i, j), etapa, gestion, ...base.slice(j)];
 }
 
 /**
@@ -138,12 +149,14 @@ export function LogisticaTienda({
   tiendas,
   hoy,
   sinPedido = [],
+  puedeEscribir = false,
 }: {
   pedidos: PedidoFila[];
   codigoPais: string;
   tiendas: Record<string, string>;
   hoy: string;
   sinPedido?: SinPedidoMonday[];
+  puedeEscribir?: boolean;
 }) {
   const router = useRouter();
   const [vista, setVista] = useState<Vista>("preparar_hoy");
@@ -155,7 +168,9 @@ export function LogisticaTienda({
 
   const grupos = useMemo(() => {
     // Los que el equipo etiquetó ANULADO/VERIFICADO (o Cancelado) no se preparan ni van en ruta: aparte, salvo que Monday o Servientrega registren la entrega.
-    const abiertos = pedidos.filter((p) => {
+    // Gestionados (12 dic 2026): los que una persona marcó, o que ya traen una etiqueta de motivo MOT-…, salen de todas las listas de pendientes.
+    const pendientes = pedidos.filter((p) => !p.gestion);
+    const abiertos = pendientes.filter((p) => {
       const e = etapaConEntrega(p.estado, p.entrega);
       return e === "por_preparar" || e === "en_ruta";
     });
@@ -174,10 +189,11 @@ export function LogisticaTienda({
       demorados: enRuta.filter((p) => diasDesde(diaPanama(p.creado), hoy) >= DIAS_DEMORA),
       // Los cerrados que llegan solo para verificarlos (pueden ser viejos) no cuentan en Entregados ni Rechazados.
       entregados: pedidos.filter((p) => etapaConEntrega(p.estado, p.entrega) === "entregado" && !p.aVerificar),
-      devueltos: pedidos.filter((p) => etapaConEntrega(p.estado, p.entrega) === "devuelto" && !p.aVerificar),
-      verificar: pedidos.filter((p) => !!p.aVerificar),
+      devueltos: pendientes.filter((p) => etapaConEntrega(p.estado, p.entrega) === "devuelto" && !p.aVerificar),
+      verificar: pendientes.filter((p) => !!p.aVerificar),
       anulados,
       sin_zona: vigentes.filter((p) => !p.provincia),
+      gestionados: pedidos.filter((p) => !!p.gestion && etapaConEntrega(p.estado, p.entrega) !== "entregado"),
     } satisfies Record<Vista, PedidoFila[]>;
   }, [pedidos, hoy]);
   const zonas = (ps: PedidoFila[]) => {
@@ -193,7 +209,7 @@ export function LogisticaTienda({
   const promedioCiudad = useMemo(() => entregaPromedio(grupos.entregados, "Ciudad"), [grupos.entregados]);
   const promedioInterior = useMemo(() => entregaPromedio(grupos.entregados, "Interior"), [grupos.entregados]);
   const hayMonday = pedidos.some((p) => p.entrega);
-  const columnas = useMemo(() => columnasLogistica(hoy, multiTienda), [hoy, multiTienda]);
+  const columnas = useMemo(() => columnasLogistica(hoy, multiTienda, puedeEscribir), [hoy, multiTienda, puedeEscribir]);
   const def = useMemo(() => ({ ...defPedidos(tiendas), clave: "tienda-logistica" }), [tiendas]);
   const contexto = useMemo(() => ({ codigoPais, tiendas }), [codigoPais, tiendas]);
   const alternar = (v: Vista) => {
@@ -227,6 +243,7 @@ export function LogisticaTienda({
     devueltos: "Ningún rechazo registrado en Monday para estos pedidos.",
     anulados: "Ningún pedido abierto con la etiqueta ANULADO/VERIFICADO.",
     sin_zona: "Todos los pedidos tienen zona.",
+    gestionados: "Ningún pedido gestionado todavía: los que marques con «Gestionado» salen de las listas y quedan aquí.",
     verificar: sinPedido.length ? "Ningún pedido del sistema por verificar (abajo, lo de Monday sin pedido)." : "Nada por verificar: todo lo que dice Monday y Servientrega está asignado.",
   };
 
@@ -353,6 +370,15 @@ export function LogisticaTienda({
           alPulsar={() => alternar("sin_zona")}
           activo={vista === "sin_zona"}
         />
+        <Indicador
+          titulo="Gestionados"
+          icono={CheckIcon}
+          color="verde"
+          valor={num(grupos.gestionados.length)}
+          detalle="ya atendidos: salen de las listas de pendientes"
+          alPulsar={() => alternar("gestionados")}
+          activo={vista === "gestionados"}
+        />
       </TableroIndicadores>
 
       <p role="note" className="m-0 rounded-lg border border-primario/30 bg-primario-suave px-4 py-2 text-xs">
@@ -360,7 +386,9 @@ export function LogisticaTienda({
         repartidor); lo de interior, con la guía de Servientrega leída de SISCORE («Actualizar Servientrega»: estado, visitas sin entregar y
         devoluciones). «Días» se cuenta desde el pedido y «Sin mov.», desde el último registro de la guía o de Monday. La zona y la transportista salen de la
         etiqueta (CIUDAD, INTERIOR/SERVIENTREGA) y la fecha programada, de la nota del pedido. Los etiquetados ANULADO/VERIFICADO (o Cancelado) no se
-        preparan: van aparte en «Anulados» (mal etiquetados, dirección por mejorar, sin stock o reprogramados) y no cuentan en ruta.
+        preparan: van aparte en «Anulados» (mal etiquetados, dirección por mejorar, sin stock o reprogramados) y no cuentan en ruta. Cuando un pedido ya se
+        atendió (cancelado, rechazado, que no salió…) se marca «Gestionado» en la columna Gestión: sale de las listas de pendientes y queda en «Gestionados»;
+        si Monday o Servientrega lo cambian después, vuelve a la lista. Un pedido con etiqueta de motivo MOT-… cuenta como gestionado solo.
       </p>
 
       {vista === "verificar" && (

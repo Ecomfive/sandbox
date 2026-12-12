@@ -98,6 +98,8 @@ export interface PedidoFila extends PedidoResumen {
   entrega?: EntregaMonday | null;
   /** Logística (13 nov 2026): por qué hay que verificar el pedido (`razonAVerificar`); sin el campo, nada. */
   aVerificar?: string | null;
+  /** Logística (12 dic 2026): el pedido ya se gestionó (lo marcó una persona o ya trae una etiqueta de motivo MOT-…) y sale de las listas de pendientes. */
+  gestion?: import("./logistica-gestion").GestionLogistica | null;
   /** Monday «CAMBIOS Y REEMBOLSOS» (14 nov 2026): la etiqueta del caso más reciente del pedido («Reembolso · Hecho»); sin el campo, ninguno. */
   postventa?: string | null;
   /** Cómo pagó el cliente al recibir (efectivo, yappy, transferencia, tarjeta, otro), según el repartidor en Monday (14 nov 2026). */
