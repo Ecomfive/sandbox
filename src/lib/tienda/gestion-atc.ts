@@ -134,7 +134,10 @@ export interface MotivoAnulacion {
   supervision?: boolean;
 }
 
-/** Los 12 motivos del manual, en el orden del árbol, más MOT-TIENDA-NO-GESTIONA (solo supervisión). No se crea ninguna otra. */
+/**
+ * Los 12 motivos del manual, en el orden del árbol, más MOT-TIENDA-NO-GESTIONA (solo supervisión). Desde el 12 dic 2026 el equipo puede sumar otros
+ * (los crea desde la ficha del pedido o los pone en Shopify): ver `motivosCon` en motivos-extra.ts.
+ */
 export const MOTIVOS_ANULACION: MotivoAnulacion[] = [
   { etiqueta: "MOT-CLIENTE-DUPLICA", pregunta: "¿El pedido ya existe?", cuando: "El cliente lo cargó dos veces" },
   { etiqueta: "MOT-TIENDA-REEMPLAZA", pregunta: "¿El pedido ya existe?", cuando: "Lo reemitimos corregido" },
@@ -254,7 +257,7 @@ export type PlanAtc = { agregar: string[]; quitar: string[]; zona?: string } | {
  *  - novedad: quita la zona y «por confirmar datos»; pone «novedad» (la espera no se puede volver a poner);
  *  - anular: queda solo con la zona (si no tiene, la elegida), «ANULADO/VERIFICADO» y UN motivo.
  */
-export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: string | null; motivo?: string | null; codigoPais: string; tienda?: string; supervision?: boolean }): PlanAtc {
+export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: string | null; motivo?: string | null; codigoPais: string; tienda?: string; supervision?: boolean; motivos?: MotivoAnulacion[] }): PlanAtc {
   const zonas = (ZONAS_ATC[datos.codigoPais] ?? ZONAS_ATC.PA).map((z) => z.etiqueta);
   const zonaActual = zonaAtc(actuales);
   if (accion === "confirmar") {
@@ -268,7 +271,8 @@ export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: s
     // Lo que usaba el equipo antes del manual («Pendiente», «Modificar…», «Cancelado»…) también se quita.
     return { agregar: [ETIQUETA_NOVEDAD], quitar: actuales.filter((e) => DEL_SISTEMA_ANTERIOR.test(e.trim()) || clave(e) === clave(ETIQUETA_POR_CONFIRMAR) || ZONA_CUALQUIERA.test(e.trim()) || ES_CONFIRMADA.test(e.trim())) };
   }
-  const motivo = MOTIVOS_ANULACION.find((m) => clave(m.etiqueta) === clave(datos.motivo ?? ""));
+  // Los del manual y, desde el 12 dic 2026, los que el equipo creó o puso en Shopify (`motivosCon`, motivos-extra.ts): el servidor los pasa ya mezclados.
+  const motivo = (datos.motivos ?? MOTIVOS_ANULACION).find((m) => clave(m.etiqueta) === clave(datos.motivo ?? ""));
   if (!motivo) return { error: "Elige un motivo: anular sin motivo es una pérdida que nadie puede explicar." };
   if (motivo.supervision && !datos.supervision) return { error: "MOT-TIENDA-NO-GESTIONA solo lo pone la coordinadora." };
   const zona = zonaActual ?? zonas.find((z) => clave(z) === clave(datos.zona ?? ""));

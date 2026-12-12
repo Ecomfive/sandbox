@@ -3,6 +3,7 @@ import { chatsDelPedido, leerChatTienda, pendientesWhatsapp } from "@/app/(app)/
 import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
 import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
 import { obtenerPedidoTienda } from "@/app/(app)/tienda-pedidos/ficha-actions";
+import { motivosDeAnulacion } from "@/app/(app)/tienda-pedidos/gestion-actions";
 import { fichasDelPedido } from "@/app/(app)/tienda-pedidos/producto-actions";
 import { getUsuarioActual } from "@/lib/auth";
 import { avisosParaPantalla } from "@/lib/avisos-pantalla-actions";
@@ -24,6 +25,7 @@ const LECTURAS = {
   pedido: obtenerPedidoTienda,
   chatsDelPedido,
   fichasDelPedido,
+  motivosDeAnulacion,
   comprobantesPedido,
   pendientesWhatsapp,
   pedidosNuevos,

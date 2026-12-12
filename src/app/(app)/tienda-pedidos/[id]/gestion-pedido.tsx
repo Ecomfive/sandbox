@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { Tooltip } from "@/components/ui/tooltip";
 import { CheckIcon, DeshacerIcon } from "@/lib/nav-icons";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
-import { MOTIVOS_ANULACION, anuladoPorEtiqueta, cerradoPorFinanzas, pagoSinAcreditar, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
-import { gestionarPedidoAtc, pasoPedidoAtc, reprogramarPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
+import { anuladoPorEtiqueta, cerradoPorFinanzas, pagoSinAcreditar, TRANSPORTADORAS, ZONAS_ATC, conNovedad, enlaceRastreo, motivoAtc, porConfirmar, zonaAtc, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { crearMotivoAnulacion, gestionarPedidoAtc, pasoPedidoAtc, reprogramarPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
+import { motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
 import { atajosFecha, hoyPanama, textoFecha } from "@/lib/tienda/programados";
 
 type Abierto = AccionAtc | PasoAtc | "fecha";
@@ -76,6 +78,23 @@ export function GestionPedido({
   const [confirmandoAnular, setConfirmandoAnular] = useState(false);
   const [levantadaLocal, setLevantadaLocal] = useState(false);
   const [pendiente, iniciar] = useTransition();
+  // Motivos de cancelación que no son del manual (12 dic 2026): los creados por el equipo y los que ya están puestos en Shopify. Se leen al abrir «Cancelar».
+  const [extras, setExtras] = useState<MotivoExtra[] | null>(null);
+  const [creandoMotivo, setCreandoMotivo] = useState(false);
+  const [nuevoNombre, setNuevoNombre] = useState("");
+  const [nuevoCuando, setNuevoCuando] = useState("");
+  const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
+  const [guardandoMotivo, iniciarMotivo] = useTransition();
+  useEffect(() => {
+    if (abierta !== "anular") return;
+    let vigente = true;
+    leerDelServidor("motivosDeAnulacion")
+      .then((m) => vigente && setExtras(m))
+      .catch(() => vigente && setExtras((x) => x ?? []));
+    return () => {
+      vigente = false;
+    };
+  }, [abierta]);
 
   const zonas = ZONAS_ATC[codigoPais] ?? ZONAS_ATC.PA;
   const zonaActual = zonaAtc(etiquetas);
@@ -110,9 +129,27 @@ export function GestionPedido({
     setNota("");
     setFecha(a === "fecha" ? (programado?.fecha ?? "") : "");
     setMotivo("");
+    setCreandoMotivo(false);
+    setErrorMotivo(null);
     setNumeroGuia(guia ?? guiaSinCargar?.guia ?? "");
     setZona(zonaActual ?? "");
     setAbierta((x) => (x === a ? null : a));
+  }
+
+  function crearMotivo() {
+    setErrorMotivo(null);
+    iniciarMotivo(async () => {
+      const r = await crearMotivoAnulacion(nuevoNombre, nuevoCuando);
+      if ("error" in r) {
+        setErrorMotivo(r.error);
+        return;
+      }
+      setExtras((x) => [...(x ?? []).filter((m) => m.etiqueta.toLowerCase() !== r.motivo.etiqueta.toLowerCase()), r.motivo]);
+      setMotivo(r.motivo.etiqueta);
+      setCreandoMotivo(false);
+      setNuevoNombre("");
+      setNuevoCuando("");
+    });
   }
 
   function enviar(e: React.FormEvent) {
@@ -289,7 +326,8 @@ export function GestionPedido({
   }
 
   // El árbol del manual: se baja por las preguntas y se detiene en el primer sí.
-  const grupos = MOTIVOS_ANULACION.reduce<{ pregunta: string; motivos: typeof MOTIVOS_ANULACION }[]>((acc, m) => {
+  const todosLosMotivos = motivosCon(extras ?? []);
+  const grupos = todosLosMotivos.reduce<{ pregunta: string; motivos: typeof todosLosMotivos }[]>((acc, m) => {
     const g = acc.find((x) => x.pregunta === m.pregunta);
     if (g) g.motivos.push(m);
     else acc.push({ pregunta: m.pregunta, motivos: [m] });
@@ -442,6 +480,83 @@ export function GestionPedido({
                   ))}
                 </select>
               </label>
+              {creandoMotivo ? (
+                <fieldset className="m-0 flex flex-col gap-2 rounded-md border border-border bg-card p-3">
+                  <legend className="px-1 text-xs font-medium text-muted-foreground">Motivo nuevo</legend>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Nombre
+                    <input
+                      value={nuevoNombre}
+                      onChange={(e) => setNuevoNombre(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        if (!guardandoMotivo) crearMotivo();
+                      }}
+                      maxLength={40}
+                      placeholder="Ej: cliente ya compró en otra tienda"
+                      className={`${fieldClassSm} w-full max-w-md`}
+                      autoFocus
+                    />
+                  </label>
+                  {nuevoNombre.trim() !== "" && (() => {
+                    const n = normalizarMotivoNuevo(nuevoNombre);
+                    return "etiqueta" in n ? (
+                      <p className="m-0 text-xs text-muted-foreground">
+                        Etiqueta en Shopify: <b className="text-foreground">{n.etiqueta}</b>
+                      </p>
+                    ) : null;
+                  })()}
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Cuándo se usa
+                    <input
+                      value={nuevoCuando}
+                      onChange={(e) => setNuevoCuando(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        if (!guardandoMotivo) crearMotivo();
+                      }}
+                      maxLength={160}
+                      placeholder="Ej: El cliente dijo que ya lo compró en otra tienda"
+                      className={`${fieldClassSm} w-full`}
+                    />
+                  </label>
+                  {errorMotivo && (
+                    <p role="alert" className="m-0 text-xs font-medium text-destructive">
+                      {errorMotivo}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={crearMotivo}
+                      disabled={guardandoMotivo}
+                      className={`inline-flex min-h-8 items-center rounded-md border border-foreground bg-foreground px-3 text-xs font-medium text-background disabled:opacity-60 ${anilloFoco}`}
+                    >
+                      {guardandoMotivo ? "Guardando…" : "Guardar motivo"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreandoMotivo(false);
+                        setErrorMotivo(null);
+                      }}
+                      className={`inline-flex min-h-8 items-center rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-primario-suave ${anilloFoco}`}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </fieldset>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCreandoMotivo(true)}
+                  className={`inline-flex min-h-8 w-fit items-center rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-primario-suave ${anilloFoco}`}
+                >
+                  + Crear un motivo nuevo
+                </button>
+              )}
               {confirmandoAnular ? (
                 <p role="alert" className="m-0 rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm font-medium text-destructive">
                   ¿Seguro que quieres cancelar este pedido? Se cancela también en Shopify (el inventario vuelve, sin avisarle al cliente) y no se puede deshacer.

@@ -31,13 +31,15 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
+import { cargarMotivosExtra } from "@/lib/tienda/motivos-datos";
+import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
 
 // Gestión de tienda › ficha del pedido: el recorrido del manual ATC (24 nov 2026, pedido de Hernán: «el trabajo de los asesores se va a llevar desde el
 // sistema para modificar en Shopify»).
@@ -153,6 +155,40 @@ async function registrar(ctx: Contexto, final: string[], linea: string, accion: 
   ]);
 }
 
+/**
+ * Los motivos de anulación que se suman a los del manual (12 dic 2026): los que el equipo creó y las etiquetas «MOT-…» que ya están en pedidos de Shopify.
+ * Es una lectura (va por `/api/lecturas`); quien no edita Pedidos ni Confirmación recibe la lista vacía.
+ */
+export async function motivosDeAnulacion(): Promise<MotivoExtra[]> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !edita(usuario, MODULOS_ASESORA)) return [];
+  return cargarMotivosExtra(createServiceClient());
+}
+
+/**
+ * Crea un motivo de anulación nuevo (12 dic 2026, pedido de Jhokser): para cuando ninguno de los del manual coincide con la cancelación. Queda para todo el equipo;
+ * en Shopify la etiqueta aparece al cancelar un pedido con él (Shopify no guarda una lista de etiquetas). Si ya existe, lo devuelve para que se elija.
+ */
+export async function crearMotivoAnulacion(nombre: unknown, cuando: unknown): Promise<{ ok: true; motivo: MotivoExtra } | { error: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !edita(usuario, MODULOS_ASESORA)) return { error: "No tienes permiso para crear motivos." };
+  const n = normalizarMotivoNuevo(nombre);
+  if ("error" in n) return n;
+  const descripcion = typeof cuando === "string" ? cuando.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+  if (descripcion.length < 5) return { error: "Escribe cuándo se usa este motivo (al menos 5 letras): así el resto del equipo sabe cuándo elegirlo." };
+  if (MOTIVOS_ANULACION.some((m) => m.etiqueta.toLowerCase() === n.etiqueta.toLowerCase())) return { error: `${n.etiqueta} ya es un motivo del manual: elígelo de la lista.` };
+  const supabase = createServiceClient();
+  const existentes = await cargarMotivosExtra(supabase);
+  const ya = existentes.find((m) => m.etiqueta.toLowerCase() === n.etiqueta.toLowerCase());
+  if (ya) return { ok: true, motivo: ya };
+  if (existentes.filter((m) => m.origen === "sistema").length >= MAX_MOTIVOS_PROPIOS) return { error: `Ya hay ${MAX_MOTIVOS_PROPIOS} motivos propios: usa uno de la lista.` };
+  const por = (usuario.nombre || usuario.email || "").trim() || null;
+  const { error } = await supabase.from("tienda_motivos_anulacion").insert({ etiqueta: n.etiqueta, cuando: descripcion, creado_por: usuario.id, creado_por_nombre: por });
+  if (error) return { error: /tienda_motivos_anulacion/.test(error.message) ? "Falta correr la migración 0391 (motivos de anulación) en Supabase." : "No se pudo crear el motivo. Intenta de nuevo." };
+  await registrarAuditoria({ accion: "crear_motivo_anulacion", entidad: "tienda_motivos_anulacion", detalle: `${n.etiqueta}: ${descripcion}` });
+  return { ok: true, motivo: { etiqueta: n.etiqueta, cuando: descripcion, origen: "sistema", por } };
+}
+
 export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, datosCrudos: { zona?: unknown; motivo?: unknown; nota?: unknown; fecha?: unknown }): Promise<ResultadoGestion> {
   const accion = ACCIONES.find((a) => a === accionCruda);
   if (!accion) return { error: "Acción no válida." };
@@ -172,7 +208,9 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
 
   const rol = (ctx.usuario.rolNombre ?? "").toLowerCase().trim();
   const supervision = ["admin", "ceo"].includes(rol) || rol.includes("coordin");
-  const plan = planAtc(accion, ctx.orden.etiquetas, { zona, motivo, codigoPais: ctx.codigoPais, tienda: ctx.tienda, supervision });
+  // Los motivos del manual y, para cancelar, también los que el equipo creó o puso en Shopify (12 dic 2026): se vuelven a leer aquí, no se confía en la pantalla.
+  const motivos = accion === "anular" ? motivosCon(await cargarMotivosExtra(createServiceClient())) : undefined;
+  const plan = planAtc(accion, ctx.orden.etiquetas, { zona, motivo, codigoPais: ctx.codigoPais, tienda: ctx.tienda, supervision, motivos });
   if ("error" in plan) return { error: plan.error };
 
   // Cancelar ahora también cancela en Shopify (2 dic 2026, pedido de Jhokser; el 1 dic solo ponía las etiquetas): no se puede deshacer, así que un pedido ya
