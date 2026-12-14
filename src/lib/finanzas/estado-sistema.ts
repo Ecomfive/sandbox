@@ -260,6 +260,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1024", que: "Jornada de asesores: los asesores (de los permisos) y los horarios de arranque", prueba: { tipo: "tabla", nombre: "jornada_horarios" } },
   { migracion: "1025", que: "Jornada de asesores: horario de la coordinadora logística de Nuvo", prueba: { tipo: "tabla", nombre: "jornada_horarios" } },
   { migracion: "1026", que: "Jornada de asesores: horario nuevo desde una fecha (el anterior rige antes)", prueba: { tipo: "columna", nombre: "jornada_asesores", columna: "cambio_desde" } },
+  { migracion: "1027", que: "Rendimiento para quien supervisa la jornada de los asesores (solo ve a los asesores)", prueba: { tipo: "tabla", nombre: "jornada_asesores" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
