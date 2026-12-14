@@ -49,7 +49,7 @@ export const CAMPOS_EDITABLES: Record<string, CampoEditable> = {
     siNo: { si: "Venta de importación", no: "Proveeduría" },
   },
   // Una o varias tiendas por orden, como etiquetas (pedido de Hernán, 24 nov 2026; del 9 oct al 24 nov fue una sola).
-  tienda: { etiqueta: "Tienda", prop: "tiendas", columna: "tiendas", tipo: "lista" },
+  tienda: { etiqueta: "Destino", prop: "tiendas", columna: "tiendas", tipo: "lista" },
   etiquetas: { etiqueta: "Etiquetas", prop: "etiquetas", columna: "etiquetas", tipo: "lista" },
   qtyTotal: { etiqueta: "Cantidad total", prop: "qtyTotal", columna: "qty_total", tipo: "entero", soloSinProductos: true },
   montoTotal: { etiqueta: "Monto Total", prop: "montoTotal", columna: "monto_total", tipo: "dinero", soloSinProductos: true },

@@ -5,7 +5,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { actualizarCompra, crearCompra, prepararSubidaFotoCompra, subirFotoCompraDesdeUrl, vistaPreviaCompra } from "./actions";
 import { numeroOC, otrosProductos } from "./def-compras";
 import { SelectorPais } from "./selector-pais";
-import { PastillaTienda, useTiendas } from "./tiendas";
+import { PastillaTienda, useGestionEtiquetas, useTiendas } from "./tiendas";
 import { useRouter } from "next/navigation";
 import { EstimacionEnvio } from "./estimacion-envio";
 import { PlanificacionAutomatica } from "./planificacion-automatica";
@@ -106,6 +106,7 @@ export function FormularioCompra({
 }) {
   const [modificado, setModificado] = useState(false);
   const gestionTiendas = useTiendas();
+  const gestionEtiquetas = useGestionEtiquetas();
   const router = useRouter();
   // Los países para elegir, con los que se agreguen desde aquí mismo.
   const [listaPaises, setListaPaises] = useState(paises);
@@ -252,6 +253,7 @@ export function FormularioCompra({
                   inicial={compra?.etiquetas ?? []}
                   todas={etiquetas}
                   renderValor={(n) => <PastillaEtiqueta nombre={n} color={colores[n]} />}
+                  gestion={gestionEtiquetas}
                 />
               </Campo>
             </CampoGobernado>
@@ -383,11 +385,11 @@ export function FormularioCompra({
               </Campo>
             </CampoGobernado>
             <CampoGobernado clave="tienda">
-              <Campo etiqueta={conEmoji("tienda", "Tienda")} id="campo-tienda">
+              <Campo etiqueta={conEmoji("tienda", "Destino")} id="campo-tienda">
                 <CampoLista
                   id="campo-tienda"
                   nombre="tiendas"
-                  etiqueta="tienda"
+                  etiqueta="destino"
                   inicial={compra?.tiendas ?? []}
                   todas={tiendas}
                   renderValor={(n) => <PastillaTienda nombre={n} />}

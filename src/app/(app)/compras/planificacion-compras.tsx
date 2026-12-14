@@ -299,12 +299,12 @@ export function PlanificacionCompras({
           ))}
         </select>
         <select
-          aria-label="Tienda"
+          aria-label="Destino"
           value={tienda}
           onChange={(e) => setTienda(e.target.value as GrupoTienda | "")}
           className={claseSelect}
         >
-          <option value="">Todas las tiendas</option>
+          <option value="">Todos los destinos</option>
           {GRUPOS_TIENDA.map((p) => (
             <option key={p}>{p}</option>
           ))}

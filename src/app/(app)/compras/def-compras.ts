@@ -403,10 +403,10 @@ export const DEF_COMPRAS: DefTabla<FilaCompra> = {
     },
     {
       id: "tienda",
-      etiqueta: "Tienda",
+      etiqueta: "Destino",
       tipo: "seleccion",
       valores: (c) => (c.tiendas.length ? c.tiendas : [SIN_VALOR]),
-      etiquetaSinValor: "Sin tienda",
+      etiquetaSinValor: "Sin destino",
       agrupable: true,
     },
     {

@@ -15,14 +15,14 @@ const DIMENSIONES: { valor: Dimension; etiqueta: string }[] = [
   { valor: "proveedor", etiqueta: "Proveedor" },
   { valor: "via", etiqueta: "Vía" },
   { valor: "pais", etiqueta: "País" },
-  { valor: "tienda", etiqueta: "Tienda" },
+  { valor: "tienda", etiqueta: "Destino" },
   { valor: "responsable", etiqueta: "Responsable" },
 ];
 const CLAVE: Record<Dimension, (c: FilaCompra) => string[]> = {
   proveedor: (c) => [c.proveedor ?? "Sin proveedor"],
   via: (c) => (c.viaEnvio.length ? c.viaEnvio.map(etiquetaVia) : ["Sin vía"]),
   pais: (c) => [c.paisCodigo ?? "Importadora"],
-  tienda: (c) => (c.tiendas.length ? c.tiendas : ["Sin tienda"]),
+  tienda: (c) => (c.tiendas.length ? c.tiendas : ["Sin destino"]),
   responsable: (c) => [c.asignadoNombre ?? "Sin responsable"],
 };
 
