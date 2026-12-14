@@ -7,7 +7,7 @@ import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useToast } from "@/components/ui/toast";
 import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
 import { clavePago, cortoQuienPaga, FINANZAS_QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
-import { AdjuntoIcon, CerrarIcon } from "@/lib/nav-icons";
+import { AdjuntoIcon, CerrarIcon, DescargarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
 import { adjuntarComprobantePago, adjuntarFacturaCompra, deshacerPagoFinanzas, editarPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante, prepararSubidaFactura } from "./actions";
 import type { FilaPago, FilaPagado, PagoComprobante, PanelPagos } from "./datos";
@@ -346,6 +346,47 @@ function ListaPorPagar({
 }
 
 /** Lo pagado, agrupado por pago: cada pago con su día, quién lo marcó, la referencia, el comprobante y las órdenes que cubrió. */
+/** «Descargar PDF» de un pago por lote (14 dic 2026, pedido de Hernán): la hoja imprimible con las órdenes de ese pago, el total, la referencia y las firmas. Se arma en el navegador. */
+function BotonPdfPago({ pago, filas }: { pago: PagoComprobante | null; filas: FilaPagado[] }) {
+  const { mostrarToast } = useToast();
+  const [armando, setArmando] = useState(false);
+
+  async function descargar() {
+    setArmando(true);
+    try {
+      const { pagoLoteAPdf, nombreArchivoPagoLote } = await import("@/lib/compras/pago-lote-pdf");
+      const diaPago = pago?.dia ?? filas[0].dia;
+      const bytes = await pagoLoteAPdf({
+        dia: diaPago,
+        referencia: pago?.referencia ?? null,
+        registradoPor: pago?.creadoPor ?? filas[0].pagadoPor,
+        comprobante: pago?.nombreArchivo ?? null,
+        filas: filas.map((f) => ({ orden: f.orden, codigo: f.codigo, productos: f.productos, pais: f.pais, unidades: f.unidades, pago: f.pago, quien: f.quien, monto: f.monto })),
+      });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      const enlace = document.createElement("a");
+      enlace.href = url;
+      enlace.download = nombreArchivoPagoLote(diaPago, pago?.referencia ?? null);
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      mostrarToast("PDF descargado");
+    } catch {
+      mostrarToast("No se pudo armar el PDF. Inténtalo de nuevo.", "destructive");
+    } finally {
+      setArmando(false);
+    }
+  }
+
+  return (
+    <button type="button" onClick={descargar} disabled={armando} className={claseSecundario} aria-label={`Descargar el PDF del pago${pago?.referencia ? ` ${pago.referencia}` : ""}`}>
+      <DescargarIcon className="h-3.5 w-3.5" />
+      {armando ? "Armando…" : "Descargar PDF"}
+    </button>
+  );
+}
+
 function ListaPagados({
   filas,
   comprobantes,
@@ -479,6 +520,7 @@ function ListaPagados({
                     Ver comprobante
                   </a>
                 )}
+                {verMontos && <BotonPdfPago pago={g.pago} filas={g.filas} />}
                 {g.comprobanteId && puedeMarcar && editando?.id !== g.comprobanteId && (
                   <button
                     type="button"
