@@ -57,7 +57,7 @@ const NOMBRE_FILTRO: Record<keyof Filtros, string> = {
   pais: "País",
   proveedor: "Proveedor",
   via: "Vía",
-  tienda: "Tienda",
+  tienda: "Destino",
   responsable: "Responsable",
   etapa: "Etapa",
   abiertas: "Solo abiertas",
@@ -65,7 +65,7 @@ const NOMBRE_FILTRO: Record<keyof Filtros, string> = {
 };
 const DIMENSIONES: { valor: Dimension; etiqueta: string; filtro: keyof Filtros }[] = [
   { valor: "proveedor", etiqueta: "Proveedor", filtro: "proveedor" },
-  { valor: "tienda", etiqueta: "Tienda", filtro: "tienda" },
+  { valor: "tienda", etiqueta: "Destino", filtro: "tienda" },
   { valor: "pais", etiqueta: "País", filtro: "pais" },
   { valor: "responsable", etiqueta: "Responsable", filtro: "responsable" },
   { valor: "via", etiqueta: "Vía", filtro: "via" },
@@ -73,7 +73,7 @@ const DIMENSIONES: { valor: Dimension; etiqueta: string; filtro: keyof Filtros }
 ];
 const CLAVE: Record<Dimension, (c: FilaCompra) => string[]> = {
   proveedor: (c) => [c.proveedor ?? "Sin proveedor"],
-  tienda: (c) => (c.tiendas.length ? c.tiendas : ["Sin tienda"]),
+  tienda: (c) => (c.tiendas.length ? c.tiendas : ["Sin destino"]),
   pais: (c) => [c.paisCodigo ?? "Importadora"],
   responsable: (c) => [c.asignadoNombre ?? "Sin responsable"],
   via: (c) => (c.viaEnvio.length ? c.viaEnvio : ["sin"]),
@@ -241,7 +241,7 @@ export function DashboardCompras({
           (!f.pais || (c.paisCodigo ?? "Importadora") === f.pais) &&
           (!f.proveedor || (c.proveedor ?? "Sin proveedor") === f.proveedor) &&
           (!f.via || (f.via === "sin" ? c.viaEnvio.length === 0 : c.viaEnvio.includes(f.via))) &&
-          (!f.tienda || (c.tiendas.length ? c.tiendas : ["Sin tienda"]).includes(f.tienda)) &&
+          (!f.tienda || (c.tiendas.length ? c.tiendas : ["Sin destino"]).includes(f.tienda)) &&
           (!f.responsable || (c.asignadoNombre ?? "Sin responsable") === f.responsable) &&
           (!f.etapa || c.etapa === f.etapa) &&
           (!f.abiertas || estaAbierta(c)) &&
@@ -344,8 +344,8 @@ export function DashboardCompras({
           <option value="tierra">{etiquetaVia("tierra")}</option>
           <option value="sin">Sin vía</option>
         </select>
-        <select aria-label="Tienda" value={f.tienda} onChange={(e) => setF((x) => ({ ...x, tienda: e.target.value }))} className={claseSelect}>
-          <option value="">Todas las tiendas</option>
+        <select aria-label="Destino" value={f.tienda} onChange={(e) => setF((x) => ({ ...x, tienda: e.target.value }))} className={claseSelect}>
+          <option value="">Todos los destinos</option>
           {opciones.tienda.map((p) => (
             <option key={p}>{p}</option>
           ))}

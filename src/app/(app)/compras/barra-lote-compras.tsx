@@ -15,7 +15,7 @@ import { useRestricciones } from "./restricciones-contexto";
 import { claseOpcionPanel, PanelCelda, type MotivoCierre } from "./panel-celda";
 import { PastillaEtiqueta } from "./selector-etiquetas";
 import { PanelLista } from "./selector-lista";
-import { PastillaTienda, useTiendas } from "./tiendas";
+import { PastillaTienda, useGestionEtiquetas, useTiendas } from "./tiendas";
 
 /** Lo que la barra le pide a la lista: guardar un dato en todas las compras marcadas. */
 export type AplicarEnLote = (campo: string, valor: unknown, modo?: ModoLote) => void;
@@ -365,6 +365,7 @@ function EditorListaLote({
   const def = CAMPOS_EDITABLES[campo];
   const listas = filas.map((f) => f[def.prop] as string[]);
   const tiendas = useTiendas();
+  const gestionEtiquetas = useGestionEtiquetas();
   return (
     <PanelLista
       ancla={ancla}
@@ -375,7 +376,7 @@ function EditorListaLote({
         return p === "todas" ? "si" : p === "algunas" ? "algunas" : "no";
       }}
       renderOpcion={colores ? (n) => <PastillaEtiqueta nombre={n} color={colores[n]} /> : campo === "tienda" ? (n) => <PastillaTienda nombre={n} /> : undefined}
-      gestion={campo === "tienda" ? tiendas : null}
+      gestion={campo === "tienda" ? tiendas : campo === "etiquetas" ? gestionEtiquetas : null}
       placeholder={campo === "etiquetas" ? "Buscar o añadir etiquetas…" : `Buscar o añadir ${def.etiqueta.toLowerCase()}…`}
       // Una sola: elegir una la pone en todas en lugar de la que tenían (o la quita si ya la tenían todas) y cierra.
       alAlternar={(n) => {

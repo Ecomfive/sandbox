@@ -8,6 +8,7 @@ import { productoDeCompra } from "@/lib/compras/foto-producto";
 import { cargarFotosDeProductos, type FotosDeProductos } from "@/lib/compras/fotos-productos-datos";
 import type { FilaCompra } from "./def-compras";
 import { SIN_RESTRICCIONES, dentroDelAlcance, enmascarar, restriccionesDe, type RestriccionesCompras } from "./permisos-compras";
+import type { DestinoCatalogo } from "./tiendas";
 
 /** La cookie con la última vista elegida (todos, un país o Importadora), para que se mantenga al cambiar de pestaña. */
 export const COOKIE_VISTA_COMPRAS = "compras-vista";
@@ -249,18 +250,37 @@ export async function cargarEventos(ids?: Set<string>): Promise<{ compraId: stri
   }
 }
 
-/** El color elegido para cada etiqueta de Compras (por su nombre). Sin la tabla todavía (migración 0082), ninguno. */
-/** El color elegido de cada tienda (migración 0091; sin ella, todas con su color automático). */
+/** El color elegido de cada destino —antes «tienda»— (migración 0091; sin color, el automático). */
 export async function cargarColoresTiendas(): Promise<Record<string, string>> {
   const { data, error } = await createServiceClient().from("wms_compras_tiendas").select("nombre, color");
   if (error) return {};
-  return Object.fromEntries((data ?? []).map((e) => [e.nombre as string, e.color as string]));
+  return Object.fromEntries((data ?? []).filter((e) => e.color).map((e) => [e.nombre as string, e.color as string]));
 }
 
+/** El color elegido para cada etiqueta de Compras (por su nombre). Sin la tabla todavía (migración 0082), ninguno. */
 export async function cargarColoresEtiquetas(): Promise<Record<string, string>> {
   const { data, error } = await createServiceClient().from("wms_compras_etiquetas").select("nombre, color");
   if (error) return {};
-  return Object.fromEntries((data ?? []).map((e) => [e.nombre as string, e.color as string]));
+  return Object.fromEntries((data ?? []).filter((e) => e.color).map((e) => [e.nombre as string, e.color as string]));
+}
+
+/**
+ * El catálogo de Destino y de Etiquetas (migración 1021): las opciones que se ofrecen aunque ninguna compra las tenga. Sin
+ * la migración todavía, los destinos van sin países ni lugar (todos «Generales», por nombre).
+ */
+export async function cargarCatalogoCompras(): Promise<{ destinos: DestinoCatalogo[]; etiquetas: string[] }> {
+  const supabase = createServiceClient();
+  const [conPaises, etiquetas] = await Promise.all([supabase.from("wms_compras_tiendas").select("nombre, color, paises, orden"), supabase.from("wms_compras_etiquetas").select("nombre")]);
+  const filas = conPaises.error ? ((await supabase.from("wms_compras_tiendas").select("nombre, color")).data ?? []) : (conPaises.data ?? []);
+  return {
+    destinos: (filas as Record<string, unknown>[]).map((d) => ({
+      nombre: String(d.nombre),
+      color: (d.color as string | null) ?? null,
+      paises: (d.paises as string[] | undefined) ?? [],
+      orden: d.orden == null ? 1000 : Number(d.orden),
+    })),
+    etiquetas: (etiquetas.data ?? []).map((e) => String(e.nombre)),
+  };
 }
 
 /** El plazo de tránsito prometido por agente, país y vía (Compras › Envíos), para el plazo de las compras en Tracking. */
