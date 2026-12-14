@@ -258,6 +258,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
   ],
   "/productos-test": [
     { etiqueta: "Productos", href: "/productos-test/productos" },
+    { etiqueta: "En curso", href: "/productos-test/en-curso" },
     { etiqueta: "Informe", href: "/productos-test/informe" },
     { etiqueta: "Dashboard", href: "/productos-test/dashboard" },
   ],

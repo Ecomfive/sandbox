@@ -10,6 +10,7 @@ import { normalizar } from "@/lib/tabla/motor";
 import { AgregarProductoTest } from "./agregar-producto-test";
 import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
 import type { OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
+import { ETIQUETA_PRIORIDAD, prioridadDe } from "@/lib/productos-test/automatico";
 import { DEF_PRODUCTOS_TEST, ESTADOS, etiquetaEstado, etiquetaTestNumero, TEST_NUMEROS, type FilaProductoTest } from "./def-productos-test";
 import { FichaLateralTest } from "./ficha-lateral-test";
 import { FichaProductoTest } from "./ficha-producto-test";
@@ -258,7 +259,13 @@ export function ListaProductosTest({
                       </div>
                     </td>
                     <td className={claseTd}>{p.testNumero ? etiquetaTestNumero(p.testNumero) : "—"}</td>
-                    <td className={claseTd}><Pastilla tono={tonoEstado(p.estado)}>{etiquetaEstado(p.estado)}</Pastilla></td>
+                    <td className={claseTd}>
+                      <Pastilla tono={tonoEstado(p.estado)}>{etiquetaEstado(p.estado)}</Pastilla>
+                      {/* La prioridad del winner por su CPA (14 dic 2026): ALTA con menos de $2, Normal de $2 a $4. */}
+                      {resultadoDe(p.estado) === "ganador" && prioridadDe(p.metricaCpa) && (
+                        <span className={`ml-1.5 text-[11px] font-semibold ${prioridadDe(p.metricaCpa) === "alta" ? "text-privado" : "text-muted-foreground"}`}>{ETIQUETA_PRIORIDAD[prioridadDe(p.metricaCpa)!]}</span>
+                      )}
+                    </td>
                     <td className={claseTd}>{p.fechaTest ? formatearFecha(p.fechaTest) : "—"}</td>
                     <td className={`${claseTd} text-right tabular-nums`}>{p.metricaOferta === null ? "—" : usd(p.metricaOferta)}</td>
                     <td className={`${claseTd} text-right tabular-nums`}>{p.metricaGasto === null ? "—" : usd(p.metricaGasto)}</td>

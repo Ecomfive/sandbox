@@ -1,4 +1,5 @@
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
+import { prioridadDe } from "@/lib/productos-test/automatico";
 
 export interface FilaProductoTest {
   id: string;
@@ -97,6 +98,23 @@ export const DEF_PRODUCTOS_TEST: DefTabla<FilaProductoTest> = {
       opciones: () => ESTADOS.map((e) => ({ valor: e.valor, etiqueta: e.etiqueta })),
       agrupable: true,
       ordenGrupos: ESTADOS.map((e) => e.valor),
+    },
+    {
+      // La prioridad del winner por su CPA (14 dic 2026, Hernán): ALTA con menos de $2, Normal de $2 a $4.
+      id: "prioridad",
+      etiqueta: "Prioridad",
+      tipo: "seleccion",
+      valores: (f) => {
+        const p = f.estado === "winner" || f.estado === "enviado_a_compras" ? prioridadDe(f.metricaCpa) : null;
+        return [p ?? SIN_VALOR];
+      },
+      opciones: () => [
+        { valor: "alta", etiqueta: "ALTA" },
+        { valor: "normal", etiqueta: "Normal" },
+      ],
+      etiquetaSinValor: "Sin prioridad",
+      agrupable: true,
+      ordenGrupos: ["alta", "normal"],
     },
     {
       id: "testNumero",
