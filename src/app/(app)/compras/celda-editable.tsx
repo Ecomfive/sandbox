@@ -9,7 +9,7 @@ import { numeroOC, type FilaCompra } from "./def-compras";
 import { CAMPOS_EDITABLES, type CampoEditable } from "./def-edicion-compras";
 import { claseCampoPanel, claseOpcionPanel, PanelCelda, type MotivoCierre } from "./panel-celda";
 import { PanelLista } from "./selector-lista";
-import { PastillaTienda, useTiendas } from "./tiendas";
+import { PastillaTienda, useGestionEtiquetas, useTiendas } from "./tiendas";
 
 export type GuardarCelda = (compra: FilaCompra, campo: string, valor: unknown) => void;
 
@@ -50,6 +50,7 @@ export function CeldaEditable({
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const tiendas = useTiendas();
+  const etiquetasGestion = useGestionEtiquetas();
 
   if (!puedeEscribir || !def || (def.soloSinProductos && compra.productos > 0)) return <>{children}</>;
 
@@ -110,7 +111,7 @@ export function CeldaEditable({
             }}
             alCerrar={cerrar}
             renderOpcion={campo === "tienda" ? (n) => <PastillaTienda nombre={n} /> : undefined}
-            gestion={campo === "tienda" ? tiendas : null}
+            gestion={campo === "tienda" ? tiendas : campo === "etiquetas" ? etiquetasGestion : null}
           />
         ) : def.tipo === "multiple" && def.unica ? (
           // Una sola opción aunque se guarde como lista (la vía de envío): elegir guarda y cierra; «Sin …» la deja vacía.

@@ -1501,11 +1501,11 @@ export async function quitarProductoCompra(itemId: string): Promise<{ error?: st
   return {};
 }
 
-/** Elige el color de una tienda de Compras (como el de las etiquetas): vale para todas las compras que la tengan. */
+/** Elige el color de un destino de Compras (antes «tienda»; como el de las etiquetas): vale para todas las compras que lo tengan. */
 export async function guardarColorTienda(nombre: string, color: string): Promise<{ error?: string }> {
   await requireModuloEscritura("compras");
   const limpio = String(nombre ?? "").trim().slice(0, 60);
-  if (!limpio) return { error: "Tienda no válida." };
+  if (!limpio) return { error: "Destino no válido." };
   if (!/^#[0-9a-fA-F]{6}$/.test(String(color))) return { error: "Color no válido." };
   const { error } = await createServiceClient()
     .from("wms_compras_tiendas")
@@ -1514,64 +1514,143 @@ export async function guardarColorTienda(nombre: string, color: string): Promise
   return {};
 }
 
+/** Destino (columna `tiendas`, catálogo `wms_compras_tiendas`) o Etiqueta (columna `etiquetas`, catálogo `wms_compras_etiquetas`). */
+type OpcionCatalogo = "destino" | "etiqueta";
+const CATALOGO: Record<OpcionCatalogo, { tabla: string; columna: "tiendas" | "etiquetas"; campo: string; nombre: string; largo: number }> = {
+  destino: { tabla: "wms_compras_tiendas", columna: "tiendas", campo: "tienda", nombre: "destino", largo: 60 },
+  etiqueta: { tabla: "wms_compras_etiquetas", columna: "etiquetas", campo: "etiquetas", nombre: "etiqueta", largo: 40 },
+};
+
 /**
- * Cambia el nombre de una tienda **en todas las compras** que la tienen (de todos los países), con su color. Si el nombre
- * nuevo ya es otra tienda, se juntan. Como toca compras de todos los países, solo lo hace quien ve todos. Cada compra deja
- * la línea en su Actividad. Devuelve cuántas compras cambiaron.
+ * Lo que pide cambiar o eliminar una opción del catálogo (toca compras de todos los países): poder editar ese dato, poder
+ * «Cambiar varias a la vez» y ver todas las compras (auditoría del 27 oct 2026). Devuelve el error, o nada si puede.
  */
-export async function renombrarTienda(antes: string, despues: string): Promise<{ error?: string; compras?: number; nombre?: string }> {
-  await requireModuloEscritura("compras");
-  if ((await getUsuarioActual())?.paisesPermitidos != null) return { error: "Renombrar una tienda cambia las compras de todos los países: pídeselo a quien los ve todos." };
-  // Cambia la tienda de muchas compras a la vez: pide poder editar «Tienda», poder «Cambiar varias a la vez» y ver todas las compras
-  // (auditoría del 27 oct 2026: antes no se revisaba nada de esto).
-  {
-    const r = await restriccionesActuales();
-    if (!celdaEditable(r, "tienda")) return { error: SIN_PERMISO_DATO };
-    if (!accionPermitidaEnCompras(r, "lote")) return { error: MENSAJE_ACCION_BLOQUEADA };
-    if (ES_ALCANCE_LIMITADO(r.alcance)) return { error: "Renombrar una tienda cambia compras que no son tuyas: pídeselo a quien ve todas." };
-  }
-  const viejo = String(antes ?? "").trim();
-  const escrito = String(despues ?? "").replace(/,/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
-  if (!viejo || !escrito) return { error: "Escribe el nombre nuevo de la tienda." };
-  if (viejo === escrito) return { compras: 0, nombre: viejo };
+async function sinPermisoCatalogo(tipo: OpcionCatalogo): Promise<string | null> {
+  if ((await getUsuarioActual())?.paisesPermitidos != null) return `Cambiar un ${CATALOGO[tipo].nombre} toca las compras de todos los países: pídeselo a quien los ve todos.`;
+  const r = await restriccionesActuales();
+  if (!celdaEditable(r, CATALOGO[tipo].campo)) return SIN_PERMISO_DATO;
+  if (!accionPermitidaEnCompras(r, "lote")) return MENSAJE_ACCION_BLOQUEADA;
+  if (ES_ALCANCE_LIMITADO(r.alcance)) return `Cambiar un ${CATALOGO[tipo].nombre} toca compras que no son tuyas: pídeselo a quien ve todas.`;
+  return null;
+}
+
+/** Cambia la lista de varias compras (de 20 en 20) y deja la línea en la Actividad de cada una. */
+async function reescribirListaEnCompras(
+  tipo: OpcionCatalogo,
+  filas: { id: string; lista: string[] }[],
+  nueva: (lista: string[]) => string[],
+): Promise<{ error?: string }> {
+  const { columna, campo } = CATALOGO[tipo];
   const supabase = createServiceClient();
-
-  const filas = await traerTodasLasFilas<{ id: string; tiendas: string[] }>((desde, hasta) =>
-    supabase.from("wms_compras").select("id, tiendas").contains("tiendas", [viejo]).order("id").range(desde, hasta),
-  );
-  // Si ya existe una tienda con ese nombre (sin importar mayúsculas), se usa como está escrita: se juntan.
-  const { data: conColor } = await supabase.from("wms_compras_tiendas").select("nombre, color");
-  const colores = (conColor ?? []) as { nombre: string; color: string }[];
-  const nombre = colores.find((c) => c.nombre !== viejo && c.nombre.toLowerCase() === escrito.toLowerCase())?.nombre ?? escrito;
-
-  const nuevas = (t: string[]) => [...new Set(t.map((x) => (x === viejo ? nombre : x)))];
   for (let i = 0; i < filas.length; i += 20) {
     const tramo = filas.slice(i, i + 20);
-    const r = await Promise.all(tramo.map((f) => supabase.from("wms_compras").update({ tiendas: nuevas(f.tiendas), actualizado_en: new Date().toISOString() }).eq("id", f.id)));
-    if (r.some((x) => x.error)) return { error: "No se pudo cambiar el nombre en todas las compras; vuelve a intentarlo." };
+    const r = await Promise.all(tramo.map((f) => supabase.from("wms_compras").update({ [columna]: nueva(f.lista), actualizado_en: new Date().toISOString() }).eq("id", f.id)));
+    if (r.some((x) => x.error)) return { error: "No se pudo cambiar en todas las compras; vuelve a intentarlo." };
   }
-
-  const color = colores.find((c) => c.nombre === viejo)?.color;
-  if (color) await supabase.from("wms_compras_tiendas").upsert({ nombre, color }, { onConflict: "nombre", ignoreDuplicates: true });
-  await supabase.from("wms_compras_tiendas").delete().eq("nombre", viejo);
-
   if (filas.length) {
     const usuario = await getUsuarioActual();
     const base = Date.now();
     await supabase.from("wms_compra_eventos").insert(
       filas.map((f, i) => ({
         compra_id: f.id,
-        campo: "tienda",
-        valor_antes: textoSimple(f.tiendas),
-        valor_despues: textoSimple(nuevas(f.tiendas)),
+        campo,
+        valor_antes: textoSimple(f.lista),
+        valor_despues: textoSimple(nueva(f.lista)),
         ocurrido_en: new Date(base + i).toISOString(),
         autor: usuario?.nombre || usuario?.email || null,
         origen: "sistema",
       })),
     );
   }
-  await registrarAuditoria({ accion: "renombrar_tienda", entidad: "wms_compras", detalle: `${viejo} → ${nombre} (${filas.length} compras)` });
+  return {};
+}
+
+/** Las compras que tienen esa opción puesta. */
+async function comprasConOpcion(tipo: OpcionCatalogo, nombre: string) {
+  const { columna } = CATALOGO[tipo];
+  const supabase = createServiceClient();
+  const filas = await traerTodasLasFilas<Record<string, unknown>>((desde, hasta) =>
+    supabase.from("wms_compras").select(`id, ${columna}`).contains(columna, [nombre]).order("id").range(desde, hasta),
+  );
+  return filas.map((f) => ({ id: String(f.id), lista: (f[columna] as string[] | null) ?? [] }));
+}
+
+/** Cuántas compras (de todos los países) tienen ese destino o esa etiqueta: se avisa antes de eliminarla. */
+export async function contarComprasConOpcion(tipo: OpcionCatalogo, nombre: string): Promise<number> {
+  await requireModulo("compras");
+  if (tipo !== "destino" && tipo !== "etiqueta") return 0;
+  const { count } = await createServiceClient()
+    .from("wms_compras")
+    .select("id", { count: "exact", head: true })
+    .contains(CATALOGO[tipo].columna, [String(nombre ?? "").trim()]);
+  return count ?? 0;
+}
+
+/**
+ * Cambia el nombre de un destino o una etiqueta **en todas las compras** que lo tienen (de todos los países) y en su catálogo,
+ * con su color, sus países y su lugar. Si el nombre nuevo ya existe, se juntan. Cada compra deja la línea en su Actividad.
+ * Devuelve cuántas compras cambiaron.
+ */
+export async function renombrarOpcionCompras(tipo: OpcionCatalogo, antes: string, despues: string): Promise<{ error?: string; compras?: number; nombre?: string }> {
+  await requireModuloEscritura("compras");
+  if (tipo !== "destino" && tipo !== "etiqueta") return { error: "Opción no válida." };
+  const bloqueo = await sinPermisoCatalogo(tipo);
+  if (bloqueo) return { error: bloqueo };
+  const { tabla, largo, nombre: queEs } = CATALOGO[tipo];
+  const viejo = String(antes ?? "").trim();
+  const escrito = String(despues ?? "").replace(/,/g, " ").trim().replace(/\s+/g, " ").slice(0, largo);
+  if (!viejo || !escrito) return { error: `Escribe el nombre nuevo del ${queEs}.` };
+  if (viejo === escrito) return { compras: 0, nombre: viejo };
+  const supabase = createServiceClient();
+
+  // Si ya existe otra con ese nombre (sin importar mayúsculas), se usa como está escrita: se juntan.
+  const { data: catalogo } = await supabase.from(tabla).select("*");
+  const filasCat = (catalogo ?? []) as Record<string, unknown>[];
+  const existente = filasCat.find((c) => c.nombre !== viejo && String(c.nombre).toLowerCase() === escrito.toLowerCase());
+  const nombre = existente ? String(existente.nombre) : escrito;
+  const previa = filasCat.find((c) => c.nombre === viejo);
+
+  // Primero el catálogo (así el nombre nuevo conserva color, países y lugar), luego las compras.
+  if (previa && !existente) {
+    const { error } = await supabase.from(tabla).update({ nombre, actualizado_en: new Date().toISOString() }).eq("nombre", viejo);
+    if (error) return { error: "No se pudo cambiar el nombre." };
+  } else if (previa && existente) {
+    if (!existente.color && previa.color) await supabase.from(tabla).update({ color: previa.color }).eq("nombre", nombre);
+    await supabase.from(tabla).delete().eq("nombre", viejo);
+  } else if (!existente) {
+    await supabase.from(tabla).upsert({ nombre }, { onConflict: "nombre", ignoreDuplicates: true });
+  }
+
+  const filas = await comprasConOpcion(tipo, viejo);
+  const r = await reescribirListaEnCompras(tipo, filas, (l) => [...new Set(l.map((x) => (x === viejo ? nombre : x)))]);
+  if (r.error) return r;
+  await registrarAuditoria({ accion: tipo === "destino" ? "renombrar_tienda" : "renombrar_etiqueta_compras", entidad: "wms_compras", detalle: `${viejo} → ${nombre} (${filas.length} compras)` });
   return { compras: filas.length, nombre };
+}
+
+/** Cambia el nombre de un destino (antes «tienda») en todas las compras. Se mantiene por compatibilidad. */
+export async function renombrarTienda(antes: string, despues: string) {
+  return renombrarOpcionCompras("destino", antes, despues);
+}
+
+/**
+ * Elimina un destino o una etiqueta: la quita de todas las compras que la tienen (cada una deja la línea en su Actividad) y
+ * la borra del catálogo, así deja de ofrecerse. Lo confirma quien lo pide antes de llamar. Devuelve cuántas compras cambiaron.
+ */
+export async function eliminarOpcionCompras(tipo: OpcionCatalogo, nombre: string): Promise<{ error?: string; compras?: number }> {
+  await requireModuloEscritura("compras");
+  if (tipo !== "destino" && tipo !== "etiqueta") return { error: "Opción no válida." };
+  const bloqueo = await sinPermisoCatalogo(tipo);
+  if (bloqueo) return { error: bloqueo };
+  const viejo = String(nombre ?? "").trim();
+  if (!viejo) return { error: "Opción no válida." };
+  const filas = await comprasConOpcion(tipo, viejo);
+  const r = await reescribirListaEnCompras(tipo, filas, (l) => l.filter((x) => x !== viejo));
+  if (r.error) return r;
+  const { error } = await createServiceClient().from(CATALOGO[tipo].tabla).delete().eq("nombre", viejo);
+  if (error) return { error: "Se quitó de las compras, pero no se pudo borrar del catálogo; vuelve a intentarlo." };
+  await registrarAuditoria({ accion: tipo === "destino" ? "eliminar_destino_compras" : "eliminar_etiqueta_compras", entidad: "wms_compras", detalle: `${viejo} (${filas.length} compras)` });
+  return { compras: filas.length };
 }
 
 /** Elige el color de una etiqueta de Compras (como en ClickUp): vale para todas las compras que la tengan. */

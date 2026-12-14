@@ -6,10 +6,10 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { combinarLista } from "@/lib/compras/lote";
 import { CerrarIcon, MasIcon } from "@/lib/nav-icons";
 import { PanelLista } from "./selector-lista";
-import type { GestionTiendas } from "./tiendas";
+import type { GestionOpciones } from "./tiendas";
 
 /**
- * Una lista de nombres dentro de la ficha de una compra (la tienda): los nombres puestos como pastillas, cada una con su ✕, y
+ * Una lista de nombres dentro de la ficha de una compra (el destino, las etiquetas): los nombres puestos como pastillas, cada una con su ✕, y
  * un botón «Añadir» que abre el mismo panel de la columna (se busca, se pulsa para poner o quitar, y lo que no existe se crea
  * ahí mismo). Va con el resto del formulario: viaja en un campo con `nombre` (los nombres separados por comas) y mover algo
  * enciende «Guardar cambios». `todas` son los nombres que ya existen en otras compras.
@@ -28,14 +28,14 @@ export function CampoLista({
   id: string;
   /** El `name` con que viaja al guardar. */
   nombre: string;
-  /** Cómo se llama lo que se añade («tienda»), para el botón y los avisos. */
+  /** Cómo se llama lo que se añade («destino»), para el botón y los avisos. */
   etiqueta: string;
   inicial: string[];
   todas: string[];
   /** Cómo se dibuja cada nombre, en la ficha y en el panel (las etiquetas, con su color); por defecto, el texto. */
   renderValor?: (nombre: string) => ReactNode;
-  /** Las tiendas: color y nombre editables desde el panel. */
-  gestion?: GestionTiendas | null;
+  /** Destino y Etiquetas: color, nombre y eliminar desde el lápiz de cada opción. */
+  gestion?: GestionOpciones | null;
   /** Se elige uno solo: elegir otro lo cambia y cierra el panel. */
   unica?: boolean;
 }) {
@@ -141,6 +141,7 @@ export function CampoLista({
           }}
           gestion={gestion}
           alRenombrado={(antes, despues) => setValores((a) => (a.includes(antes) ? combinarLista(a.filter((x) => x !== antes), "agregar", [despues]) : a))}
+          alEliminado={(n) => setValores((a) => a.filter((x) => x !== n))}
         />
       )}
     </div>

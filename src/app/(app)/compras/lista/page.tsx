@@ -1,7 +1,7 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requirePestana } from "@/lib/auth";
-import { cargarColoresEtiquetas, cargarColoresTiendas, cargarCompras, cargarPlazosTransito } from "../datos-compras";
+import { cargarCatalogoCompras, cargarColoresEtiquetas, cargarColoresTiendas, cargarCompras, cargarPlazosTransito } from "../datos-compras";
 import type { Grupo } from "../calculos-compras";
 import { TablaCompras } from "../tabla-compras";
 
@@ -28,7 +28,13 @@ export default async function ListaComprasPage({ searchParams }: { searchParams:
   const reponerInicial = leerReponer(reponer);
   // Solo letras, números y espacios (lo pone el enlace del Portal del proveedor).
   const proveedorInicial = typeof proveedor === "string" && /^[\p{L}\p{N} .-]{1,60}$/u.test(proveedor) ? proveedor : null;
-  const [{ compras, paises, vista, error, restricciones }, coloresEtiquetas, coloresTiendas, plazosTransito] = await Promise.all([cargarCompras(ver), cargarColoresEtiquetas(), cargarColoresTiendas(), cargarPlazosTransito()]);
+  const [{ compras, paises, vista, error, restricciones }, coloresEtiquetas, coloresTiendas, plazosTransito, catalogo] = await Promise.all([
+    cargarCompras(ver),
+    cargarColoresEtiquetas(),
+    cargarColoresTiendas(),
+    cargarPlazosTransito(),
+    cargarCatalogoCompras(),
+  ]);
   const grupoInicial = typeof grupo === "string" && (GRUPOS as string[]).includes(grupo) ? (grupo as Grupo) : null;
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
@@ -42,7 +48,6 @@ export default async function ListaComprasPage({ searchParams }: { searchParams:
           key={`${vista}-${grupoInicial ?? ""}-${typeof etapa === "string" ? etapa : ""}-${typeof abrir === "string" ? abrir : ""}-${typeof comentario === "string" ? comentario : ""}-${reponerInicial ? `${reponerInicial.skuId}.${reponerInicial.cantidad}` : ""}-${proveedorInicial ?? ""}`}
           compras={compras}
           vista={vista}
-         
           paises={paises}
           puedeEscribir={!usuario.modulosSoloLectura.includes("compras")}
           restricciones={restricciones}
@@ -52,6 +57,7 @@ export default async function ListaComprasPage({ searchParams }: { searchParams:
           abrirInicial={typeof abrir === "string" ? abrir : null}
           coloresEtiquetas={coloresEtiquetas}
           coloresTiendas={coloresTiendas}
+          catalogo={catalogo}
           comentarioInicial={typeof comentario === "string" ? comentario : null}
           reponerInicial={reponerInicial}
           proveedorInicial={proveedorInicial}

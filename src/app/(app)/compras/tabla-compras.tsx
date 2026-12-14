@@ -16,13 +16,13 @@ import { SIN_VALOR } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { combinarLista, type ModoLote } from "@/lib/compras/lote";
 import { colorQuienPaga, etiquetaQuienPaga } from "@/lib/compras/pagos-finanzas";
-import { actualizarCampoCompra, actualizarCampoComprasLote, guardarColorEtiqueta, guardarColorTienda, renombrarTienda } from "./actions";
-import { colorTiendaAutomatico, PastillaTienda, ProveedorTiendas, type GestionTiendas } from "./tiendas";
+import { actualizarCampoCompra, actualizarCampoComprasLote, contarComprasConOpcion, eliminarOpcionCompras, guardarColorEtiqueta, guardarColorTienda, renombrarOpcionCompras } from "./actions";
+import { colorTiendaAutomatico, gruposDeDestino, ORDEN_GRUPOS_DESTINO, PastillaTienda, ProveedorEtiquetas, ProveedorTiendas, type DestinoCatalogo, type GestionOpciones } from "./tiendas";
 import { BarraLoteCompras } from "./barra-lote-compras";
 import { SIN_RESTRICCIONES, accionPermitidaEnCompras, campoOculto, celdaEditable, columnasOcultas, type RestriccionesCompras } from "./permisos-compras";
 import { ProveedorRestricciones } from "./restricciones-contexto";
 import { CeldaEditable, type GuardarCelda } from "./celda-editable";
-import { EtiquetasCompra, PastillaEtiqueta } from "./selector-etiquetas";
+import { colorEtiqueta, EtiquetasCompra, PastillaEtiqueta } from "./selector-etiquetas";
 import { CrearCompraPanel } from "./crear-compra-panel";
 import { campoEditable, normalizarValor } from "./def-edicion-compras";
 import { SelectorVista } from "./selector-vista";
@@ -54,6 +54,7 @@ import { etiquetaPrioridad, ordenPrioridad, plazoDeCompra, plazoTransitoDe, text
 
 const NOMBRE: NombreFilas = { singular: "compra", plural: "compras" };
 const SIN_PLAZOS: Record<string, number> = {};
+const SIN_CATALOGO: { destinos: DestinoCatalogo[]; etiquetas: string[] } = { destinos: [], etiquetas: [] };
 const ICONOS: Record<string, IconoComp> = {
   pais: ComprasIcon,
   etapa: EstadoIcon,
@@ -398,7 +399,7 @@ function columnas(
       render: (c) => ed(c, "ventaImportacion", c.ventaImportacion ? <Badge tone="info">🌍 Venta de importación</Badge> : <span className="text-muted-foreground">Proveeduría</span>),
     }),
     col("agenteEnvio", "Agente de envío", { ...resto, clase: "text-muted-foreground", render: (c) => ed(c, "agenteEnvio", conColor(c.agenteEnvio, colorAgente)) }),
-    col("tienda", "Tienda", {
+    col("tienda", "Destino", {
       ...resto,
       clase: "text-muted-foreground",
       // Una o varias tiendas, cada una en su línea; al pulsar se elige o se crea una nueva, como las etiquetas.
@@ -456,6 +457,7 @@ export function TablaCompras({
   proveedorInicial = null,
   coloresEtiquetas = {},
   coloresTiendas: coloresTiendasServidor = {},
+  catalogo = SIN_CATALOGO,
   restricciones = SIN_RESTRICCIONES,
   plazosTransito = SIN_PLAZOS,
 }: {
@@ -482,8 +484,10 @@ export function TablaCompras({
   proveedorInicial?: string | null;
   /** El color elegido de cada etiqueta (por su nombre). */
   coloresEtiquetas?: Record<string, string>;
-  /** El color elegido de cada tienda (por su nombre). */
+  /** El color elegido de cada destino (antes «tienda»), por su nombre. */
   coloresTiendas?: Record<string, string>;
+  /** Las opciones de Destino y Etiquetas guardadas en la base (migración 1021), aunque ninguna compra las tenga. */
+  catalogo?: { destinos: DestinoCatalogo[]; etiquetas: string[] };
 }) {
   const { mostrarToast } = useToast();
   // Un enlace viejo con «cotizando» abre «Por cotizar», que es la mayor parte de lo que juntaba.
@@ -600,8 +604,23 @@ export function TablaCompras({
     },
     [mostrarToast],
   );
-  // Todas las etiquetas que existen en las compras, para el selector de etiquetas (como en ClickUp).
-  const todasEtiquetas = useMemo(() => [...new Set(comprasServidor.flatMap((c) => c.etiquetas))].sort((a, b) => a.localeCompare(b, "es")), [comprasServidor]);
+  // El catálogo de Destino y Etiquetas (migración 1021): las opciones se ofrecen aunque ninguna compra las tenga; lo que se
+  // elimina o renombra aquí se ve al instante.
+  const [destinosCat, setDestinosCat] = useState(catalogo.destinos);
+  const [etiquetasCat, setEtiquetasCat] = useState(catalogo.etiquetas);
+  const destinoPorNombre = useMemo(() => new Map(destinosCat.map((d) => [d.nombre, d])), [destinosCat]);
+  /** Cambia la lista (destinos o etiquetas) de las compras que tienen ese nombre, como ya quedó en el servidor. */
+  const reescribirEnCompras = useCallback(
+    (prop: "tiendas" | "etiquetas", tiene: string, nueva: (lista: string[]) => string[]) =>
+      setCambios((o) => {
+        const siguiente = { ...o };
+        for (const c of compras) if (c[prop].includes(tiene)) siguiente[c.id] = { ...siguiente[c.id], [prop]: nueva(c[prop]) };
+        return siguiente;
+      }),
+    [compras],
+  );
+  // Todas las etiquetas para el selector: las del catálogo y las que ya están en alguna compra.
+  const todasEtiquetas = useMemo(() => [...new Set([...etiquetasCat, ...compras.flatMap((c) => c.etiquetas)])].sort((a, b) => a.localeCompare(b, "es")), [etiquetasCat, compras]);
   // El color de cada etiqueta: se ve al instante al elegirlo; si el servidor lo rechaza, vuelve al de antes.
   const [colores, setColores] = useState(coloresEtiquetas);
   const cambiarColor = useCallback(
@@ -621,13 +640,52 @@ export function TablaCompras({
     },
     [colores, mostrarToast],
   );
-  // Las tiendas que ya existen en alguna compra (con lo recién creado, que se ve al instante), para elegir.
-  const todasTiendas = useMemo(() => [...new Set(compras.flatMap((c) => c.tiendas))].sort((a, b) => a.localeCompare(b, "es")), [compras]);
-  // Las tiendas, como las etiquetas: su color (se ve al instante; si el servidor lo rechaza, vuelve) y su nombre, que se cambia
-  // en todas las compras a la vez.
-  const [coloresTiendas, setColoresTiendas] = useState(coloresTiendasServidor);
-  const gestionTiendas = useMemo<GestionTiendas>(
+  const gestionEtiquetas = useMemo<GestionOpciones>(
     () => ({
+      nombreDe: "etiqueta",
+      colorDe: (nombre) => colores[nombre] ?? colorEtiqueta(nombre).texto,
+      cambiarColor,
+      usos: (nombre) => contarComprasConOpcion("etiqueta", nombre),
+      renombrar: async (antes, despues) => {
+        const r = await renombrarOpcionCompras("etiqueta", antes, despues).catch(() => ({ error: "No se pudo cambiar el nombre." }) as { error?: string; compras?: number; nombre?: string });
+        if (r.error) {
+          mostrarToast(r.error, "destructive");
+          return false;
+        }
+        const nombre = r.nombre ?? despues;
+        reescribirEnCompras("etiquetas", antes, (l) => [...new Set(l.map((x) => (x === antes ? nombre : x)))]);
+        setEtiquetasCat((e) => [...new Set(e.map((x) => (x === antes ? nombre : x)))]);
+        setColores((c) => {
+          const siguiente = { ...c };
+          if (siguiente[antes] && !siguiente[nombre]) siguiente[nombre] = siguiente[antes];
+          delete siguiente[antes];
+          return siguiente;
+        });
+        mostrarToast(`Etiqueta renombrada en ${r.compras ?? 0} ${r.compras === 1 ? "compra" : "compras"}`);
+        return true;
+      },
+      eliminar: async (nombre) => {
+        const r = await eliminarOpcionCompras("etiqueta", nombre).catch(() => ({ error: "No se pudo eliminar." }) as { error?: string; compras?: number });
+        if (r.error) {
+          mostrarToast(r.error, "destructive");
+          return false;
+        }
+        reescribirEnCompras("etiquetas", nombre, (l) => l.filter((x) => x !== nombre));
+        setEtiquetasCat((e) => e.filter((x) => x !== nombre));
+        mostrarToast(`Etiqueta «${nombre}» eliminada${r.compras ? ` (se quitó de ${r.compras} ${r.compras === 1 ? "compra" : "compras"})` : ""}`);
+        return true;
+      },
+    }),
+    [colores, cambiarColor, mostrarToast, reescribirEnCompras],
+  );
+  // Los destinos (antes «tiendas»): los del catálogo y los que ya están en alguna compra, para elegir.
+  const todasTiendas = useMemo(() => [...new Set([...destinosCat.map((d) => d.nombre), ...compras.flatMap((c) => c.tiendas)])].sort((a, b) => a.localeCompare(b, "es")), [destinosCat, compras]);
+  // Los destinos, como las etiquetas: su color (se ve al instante; si el servidor lo rechaza, vuelve), su nombre, que se cambia
+  // en todas las compras a la vez, y eliminarlo. Se ofrecen por grupos (Generales y cada país) en el orden del catálogo.
+  const [coloresTiendas, setColoresTiendas] = useState(coloresTiendasServidor);
+  const gestionTiendas = useMemo<GestionOpciones>(
+    () => ({
+      nombreDe: "destino",
       colorDe: (nombre) => coloresTiendas[nombre] ?? colorTiendaAutomatico(nombre),
       cambiarColor: (nombre, color) => {
         const antes = coloresTiendas[nombre];
@@ -643,17 +701,22 @@ export function TablaCompras({
           });
         });
       },
+      usos: (nombre) => contarComprasConOpcion("destino", nombre),
+      orden: (nombre) => destinoPorNombre.get(nombre)?.orden ?? 1000,
+      grupos: (nombre) => gruposDeDestino(destinoPorNombre.get(nombre)),
+      ordenGrupos: ORDEN_GRUPOS_DESTINO,
       renombrar: async (antes, despues) => {
-        const r = await renombrarTienda(antes, despues).catch(() => ({ error: "No se pudo cambiar el nombre." }) as { error?: string; compras?: number; nombre?: string });
+        const r = await renombrarOpcionCompras("destino", antes, despues).catch(() => ({ error: "No se pudo cambiar el nombre." }) as { error?: string; compras?: number; nombre?: string });
         if (r.error) {
           mostrarToast(r.error, "destructive");
           return false;
         }
         const nombre = r.nombre ?? despues;
-        setCambios((o) => {
-          const siguiente = { ...o };
-          for (const c of compras) if (c.tiendas.includes(antes)) siguiente[c.id] = { ...siguiente[c.id], tiendas: [...new Set(c.tiendas.map((t) => (t === antes ? nombre : t)))] };
-          return siguiente;
+        reescribirEnCompras("tiendas", antes, (l) => [...new Set(l.map((t) => (t === antes ? nombre : t)))]);
+        setDestinosCat((ds) => {
+          const previa = ds.find((d) => d.nombre === antes);
+          const resto = ds.filter((d) => d.nombre !== antes);
+          return previa && !resto.some((d) => d.nombre === nombre) ? [...resto, { ...previa, nombre }] : resto;
         });
         setColoresTiendas((c) => {
           const siguiente = { ...c };
@@ -661,11 +724,27 @@ export function TablaCompras({
           delete siguiente[antes];
           return siguiente;
         });
-        mostrarToast(`Tienda renombrada en ${r.compras ?? 0} ${r.compras === 1 ? "compra" : "compras"}`);
+        mostrarToast(`Destino renombrado en ${r.compras ?? 0} ${r.compras === 1 ? "compra" : "compras"}`);
+        return true;
+      },
+      eliminar: async (nombre) => {
+        const r = await eliminarOpcionCompras("destino", nombre).catch(() => ({ error: "No se pudo eliminar." }) as { error?: string; compras?: number });
+        if (r.error) {
+          mostrarToast(r.error, "destructive");
+          return false;
+        }
+        reescribirEnCompras("tiendas", nombre, (l) => l.filter((x) => x !== nombre));
+        setDestinosCat((ds) => ds.filter((d) => d.nombre !== nombre));
+        setColoresTiendas((c) => {
+          const siguiente = { ...c };
+          delete siguiente[nombre];
+          return siguiente;
+        });
+        mostrarToast(`Destino «${nombre}» eliminado${r.compras ? ` (se quitó de ${r.compras} ${r.compras === 1 ? "compra" : "compras"})` : ""}`);
         return true;
       },
     }),
-    [coloresTiendas, compras, mostrarToast],
+    [coloresTiendas, destinoPorNombre, mostrarToast, reescribirEnCompras],
   );
   const edicion = useMemo(
     () => ({
@@ -714,6 +793,7 @@ export function TablaCompras({
   return (
     <ProveedorRestricciones value={restricciones}>
     <ProveedorTiendas value={gestionTiendas}>
+    <ProveedorEtiquetas value={gestionEtiquetas}>
     <div className="flex flex-col">
       <div className="flex min-w-0 flex-col gap-3">
         {/* El tablero de arriba, como el de Gestión de IDs (30 oct 2026): cada tarjeta cuenta y filtra la lista. */}
@@ -851,6 +931,7 @@ export function TablaCompras({
         />
       )}
     </div>
+    </ProveedorEtiquetas>
     </ProveedorTiendas>
     </ProveedorRestricciones>
   );

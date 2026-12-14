@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
 import type { DiaDeVentas } from "@/lib/tuwinner/tuwinner";
 import type { Ganador } from "./datos";
-import { iniciales, n, NOMBRE_PAIS } from "./formato";
+import { iniciales, n, NOMBRE_PAIS, testBueno, type TestGanador } from "./formato";
 
 // Piezas del panel Tu Winner, iguales a las del boceto aprobado: números, la foto, la línea de ventas por día y las etiquetas de cada ganador.
 
@@ -71,6 +71,17 @@ export function Spark({ dias }: { dias: DiaDeVentas[] }) {
 const PREFIJO_REF = { producto: "En Producto", publicacion: "Lo vendemos", compra: "Comprado", test: "Testeado" } as const;
 
 /** Las etiquetas de un ganador: si es nuestro, si ya lo tenemos (y dónde), privado o no lo tenemos; en cuántos canales; y nuestras ventas. */
+const cpaTexto = (t: TestGanador) => (t.cpa !== null ? ` · CPA $${t.cpa.toFixed(2)}` : "");
+
+/** Cómo le fue en nuestro test (14 dic 2026): winner, falló, testeando… o «Sin testear». */
+function EtiquetaTest({ g }: { g: Ganador }) {
+  const t = g.test;
+  if (!t) return g.estado === "privado" ? null : <span className="et no">Sin testear</span>;
+  if (testBueno(t)) return <span className="et tenemos">{t.estado === "winner" ? "Test winner" : "Test winner · en Compras"}{cpaTexto(t)}</span>;
+  if (t.estado === "fallido" || t.estado === "descartado") return <span className="et alerta">Test {t.estado === "fallido" ? "falló" : "descartado"}{cpaTexto(t)}</span>;
+  return <span className="et canal">{t.estado === "testeando" ? "Testeando" : `Test ${t.estado.replace(/_/g, " ")}`}</span>;
+}
+
 export function EtiquetasGanador({ g }: { g: Ganador }) {
   const pais = NOMBRE_PAIS[g.pais];
   let principal: React.ReactNode;
@@ -98,6 +109,7 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
     <>
       <div className="etiquetas">
         {principal}
+        <EtiquetaTest g={g} />
         {g.canales >= 3 && <span className="et canal">En {g.canales} canales</span>}
         {g.enSeleccion && <span className="et canal">En Selección · {g.enSeleccion}</span>}
       </div>

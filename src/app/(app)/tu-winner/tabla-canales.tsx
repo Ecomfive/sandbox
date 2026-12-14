@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { enviarTuWinnerASeleccion } from "./actions";
+import { PAISES_TUWINNER } from "@/lib/tuwinner/tuwinner";
 import type { FilaCanales } from "./datos";
 import { n } from "./formato";
 
-const COLUMNAS = ["Tu Winner PA", "Tu Winner MX", "Competencia Dropi", "Scraping de proveedores", "Biblioteca de anuncios", "Drop Killer", "Sugerencias de clientes"];
+const COLUMNAS = [...PAISES_TUWINNER.map((p) => `Tu Winner ${p}`), "Competencia Dropi", "Scraping de proveedores", "Biblioteca de anuncios", "Drop Killer", "Sugerencias de clientes"];
 
 function Celda({ v, texto }: { v: number; texto?: string }) {
   return <td className="c">{v ? <span className="si">{texto ?? n(v)}</span> : <span className="vacio">—</span>}</td>;
@@ -57,8 +58,9 @@ export function TablaCanales({ filas, puedeSeleccion }: { filas: FilaCanales[]; 
                     </span>{" "}
                     <span className="meta">{f.canales}</span>
                   </td>
-                  <Celda v={f.ventas.PA} />
-                  <Celda v={f.ventas.MX} />
+                  {PAISES_TUWINNER.map((p) => (
+                    <Celda key={p} v={f.ventas[p]} />
+                  ))}
                   <Celda v={f.competencia} texto={`${n(f.competencia)} prov.`} />
                   <Celda v={f.scraping} texto={`${n(f.scraping)} prov.`} />
                   <Celda v={f.anuncios} />

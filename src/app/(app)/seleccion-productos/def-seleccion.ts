@@ -31,6 +31,10 @@ export interface FilaSeleccion {
   /** El costo en la moneda del proveedor, si vino de Scraping (el de arriba ya está en dólares). */
   precioOriginal: number | null;
   monedaOriginal: string | null;
+  /** Probabilidad de winner (0 a 100) por su categoría y precio, comparados con los tests ya hechos (14 dic 2026); null sin historia suficiente. */
+  probWinner: number | null;
+  /** Qué explica esa probabilidad, en palabras. */
+  probMotivos: string[];
 }
 
 export const numeroSeleccion = (n: number) => `SEL-${String(n).padStart(4, "0")}`;
@@ -89,6 +93,7 @@ export const DEF_SELECCION: DefTabla<FilaSeleccion> = {
     { id: "categoria", etiqueta: "Categoría", tipo: "seleccion", valores: (f) => [f.categoria ?? SIN_VALOR], etiquetaSinValor: "Sin categoría", agrupable: true },
     { id: "responsable", etiqueta: "Responsable", tipo: "seleccion", valores: (f) => [f.responsableNombre ?? SIN_VALOR], etiquetaSinValor: "Sin responsable", agrupable: true },
     { id: "fechaCaptacion", etiqueta: "Fecha de captación", tipo: "fecha", valor: (f) => f.fechaCaptacion },
+    { id: "probWinner", etiqueta: "Prob. winner (%)", tipo: "numero", valor: (f) => f.probWinner },
     { id: "costoProveedor", etiqueta: "Costo proveedor", tipo: "numero", valor: (f) => f.costoProveedor },
     { id: "precioVenta", etiqueta: "Precio de venta", tipo: "numero", valor: (f) => f.precioVenta },
     { id: "notas", etiqueta: "Notas", tipo: "texto", valor: (f) => f.notas ?? "" },

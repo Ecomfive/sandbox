@@ -266,7 +266,7 @@ export const CATALOGO_COMPRAS: CatalogoModulo = {
         { clave: "proveedor", etiqueta: "Proveedor", editable: true, ocultable: true },
         { clave: "agente", etiqueta: "Agente de envío", editable: true, ocultable: true },
         { clave: "via", etiqueta: "Vía de envío", editable: true, ocultable: true },
-        { clave: "tienda", etiqueta: "Tienda", editable: true, ocultable: true },
+        { clave: "tienda", etiqueta: "Destino", editable: true, ocultable: true },
       ],
     },
     {

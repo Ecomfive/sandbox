@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { cargarRepetidos } from "@/lib/scraping/referencias";
 import { createServiceClient } from "@/lib/supabase/server";
+import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
 import type { FilaSeleccion } from "./def-seleccion";
 import { TablaSeleccion } from "./tabla-seleccion";
 
@@ -21,7 +23,7 @@ export default async function SeleccionProductosPage() {
   const usuario = await requireModulo("seleccion-productos");
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn] = await Promise.all([
+  const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn, testsHechos] = await Promise.all([
     supabase
       .from("wms_seleccion_productos")
       .select("id, numero, nombre, estado, fuente, codigo_fuente, fecha_captacion, foto_url, url_pagina, url_ad_library, costo_proveedor, precio_venta, categoria, responsable_id, notas, creado_en, motivo_descarte, precio_original, moneda_original, perfiles!wms_seleccion_productos_responsable_id_fkey(nombre, email)")
@@ -33,7 +35,12 @@ export default async function SeleccionProductosPage() {
     supabase.from("wms_productos_test").select("categoria").not("categoria", "is", null).limit(1000),
     supabase.from("wms_seleccion_ofertas").select("seleccion_id"),
     cargarRepetidos(supabase),
+    // Los tests ya terminados del país: de ahí sale la probabilidad de winner de cada candidato (14 dic 2026).
+    traerTodasLasFilas<{ estado: string; categoria: string | null; metrica_oferta: number | string | null }>((desde, hasta) =>
+      supabase.from("wms_productos_test").select("estado, categoria, metrica_oferta").eq("pais_id", pais.id).in("estado", ["winner", "enviado_a_compras", "fallido"]).order("id").range(desde, hasta),
+    ).catch(() => []),
   ]);
+  const tasas = tasasHistoricas(testsHechos.map((t) => ({ estado: t.estado, categoria: t.categoria, oferta: num(t.metrica_oferta) })));
   const ofertasDe = new Map<string, number>();
   for (const o of ofertasR.data ?? []) ofertasDe.set(o.seleccion_id, (ofertasDe.get(o.seleccion_id) ?? 0) + 1);
 
@@ -49,6 +56,7 @@ export default async function SeleccionProductosPage() {
   }
 
   const filas: FilaSeleccion[] = (filasR.data ?? []).map((f) => {
+    const estimacion = probabilidadWinner({ categoria: f.categoria, precioVenta: num(f.precio_venta) }, tasas);
     const r = (Array.isArray(f.perfiles) ? f.perfiles[0] : f.perfiles) as { nombre: string | null; email: string } | null;
     return {
       id: f.id,
@@ -73,6 +81,8 @@ export default async function SeleccionProductosPage() {
       ofertas: ofertasDe.get(f.id) ?? 0,
       precioOriginal: num(f.precio_original),
       monedaOriginal: f.moneda_original,
+      probWinner: estimacion?.porcentaje ?? null,
+      probMotivos: estimacion?.motivos ?? [],
     };
   });
   const responsables = (perfilesR.data ?? []).map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string) }));

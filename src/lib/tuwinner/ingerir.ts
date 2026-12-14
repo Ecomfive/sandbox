@@ -16,6 +16,16 @@ export async function ingerirLectura(supabase: SupabaseClient, lectura: LecturaT
   const resumen: Partial<Record<PaisTuWinner, number>> = {};
   let totalEventos = 0;
   const hoy = diaPanama(lectura.leido_en);
+  // Una lectura sin ganadores no es real (14 dic 2026: tres veces Tu Winner devolvió 0 y 0 con la sesión dormida y el sistema dejó a todos como «salieron»):
+  // Tu Winner siempre tiene ganadores. Si un país llega vacío y tenía ganadores, o llegan todos vacíos, no se guarda nada.
+  const entradas = Object.entries(lectura.paises) as [PaisTuWinner, unknown[]][];
+  const aviso = "Tu Winner devolvió 0 ganadores (suele ser la sesión dormida): recarga la pestaña de Tu Winner y vuelve a pulsar «Leer ahora». No se cambió nada.";
+  if (!entradas.length || entradas.every(([, items]) => !items.length)) throw new Error(aviso);
+  for (const [pais, items] of entradas) {
+    if (items.length) continue;
+    const { count } = await supabase.from("tuwinner_productos").select("dropi_id", { count: "exact", head: true }).eq("pais", pais).eq("ganador", true);
+    if ((count ?? 0) > 0) throw new Error(aviso);
+  }
   for (const [pais, items] of Object.entries(lectura.paises) as [PaisTuWinner, NonNullable<LecturaTuWinner["paises"][PaisTuWinner]>][]) {
     const { data: antesR, error: errAntes } = await supabase.from("tuwinner_productos").select("dropi_id, ganador, ganador_desde, precio, proveedor").eq("pais", pais);
     if (errAntes) throw new Error(/does not exist|schema cache/i.test(errAntes.message) ? "Falta correr la migración 0223 (Tu Winner) en la base." : `No se pudo leer lo anterior: ${errAntes.message}`);

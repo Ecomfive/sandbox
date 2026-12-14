@@ -3,8 +3,11 @@
 // reabasteció. Aquí: cómo leer lo que sube el lector (`scripts/tuwinner-navegador.js`), las ventas por día, la foto, qué cambió entre lecturas y cuántos
 // días seguidos lleva ganando. Lo usan la carga (`ingerir.ts`), el panel y las pruebas.
 
-export type PaisTuWinner = "PA" | "MX";
-export const PAISES_TUWINNER: PaisTuWinner[] = ["PA", "MX"];
+// Colombia, Ecuador y Guatemala desde el 14 dic 2026 (pedido de Hernán). Costa Rica no está en Tu Winner.
+export type PaisTuWinner = "PA" | "MX" | "CO" | "EC" | "GT";
+export const PAISES_TUWINNER: PaisTuWinner[] = ["PA", "MX", "CO", "EC", "GT"];
+/** Un registro vacío con todos los países. */
+export const porPais = <T,>(crear: () => T): Record<PaisTuWinner, T> => Object.fromEntries(PAISES_TUWINNER.map((p) => [p, crear()])) as Record<PaisTuWinner, T>;
 
 /** Un producto tal como lo sube el lector. */
 export interface ProductoLeido {
@@ -30,9 +33,15 @@ export interface LecturaTuWinner {
 }
 
 const num = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+/**
+ * Un stock, unas ventas o un precio creíble (14 dic 2026: un producto de Colombia trajo 3.148.897.911 de stock, un relleno que no cabe en la base y frenaba
+ * toda la lectura). Lo que pasa de mil millones no es real: queda vacío.
+ */
+const TOPE_CREIBLE = 1_000_000_000;
+const creible = (v: number | null): number | null => (v === null || Math.abs(v) > TOPE_CREIBLE ? null : v);
 const txt = (v: unknown, max = 300): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 
-/** Valida lo que subió el lector: solo Panamá y México, productos con ID de Dropi y nombre, días con fecha y stock. Lo que no sirve se descarta. */
+/** Valida lo que subió el lector: solo los países de Tu Winner, productos con ID de Dropi y nombre, días con fecha y stock. Lo que no sirve se descarta. */
 export function leerLectura(dato: unknown): LecturaTuWinner | null {
   if (!dato || typeof dato !== "object") return null;
   const d = dato as { leido_en?: unknown; paises?: Record<string, unknown> };
@@ -49,17 +58,17 @@ export function leerLectura(dato: unknown): LecturaTuWinner | null {
         tw_id: String(x.tw_id),
         dropi_id: String(x.dropi_id),
         nombre: txt(x.nombre, 200)!,
-        precio: num(x.precio),
-        sugerido: num(x.sugerido),
+        precio: creible(num(x.precio)),
+        sugerido: creible(num(x.sugerido)),
         proveedor: txt(x.proveedor, 120),
         proveedor_id: /^\d{1,9}$/.test(String(x.proveedor_id ?? "")) ? String(x.proveedor_id) : null,
         plataforma: txt(x.plataforma, 60),
         categoria: txt(x.categoria, 120),
-        stock: num(x.stock),
-        ventas7: num(x.ventas7),
+        stock: creible(num(x.stock)),
+        ventas7: creible(num(x.ventas7)),
         imagen_v: Math.max(0, Math.trunc(num(x.imagen_v) ?? 0)),
         dias: (Array.isArray(x.dias) ? x.dias : [])
-          .filter((e): e is [string, number] => Array.isArray(e) && /^\d{4}-\d{2}-\d{2}$/.test(String(e[0])) && Number.isFinite(Number(e[1])))
+          .filter((e): e is [string, number] => Array.isArray(e) && /^\d{4}-\d{2}-\d{2}$/.test(String(e[0])) && Number.isFinite(Number(e[1])) && Math.abs(Number(e[1])) <= TOPE_CREIBLE)
           .map((e) => [String(e[0]), Math.trunc(Number(e[1]))] as [string, number])
           .slice(-31),
       }));
@@ -70,7 +79,7 @@ export function leerLectura(dato: unknown): LecturaTuWinner | null {
 
 /** La miniatura del producto en Tu Winner (la misma que muestra su página). */
 export function fotoTuWinner(pais: PaisTuWinner, twId: string, version: number): string {
-  const sub = pais === "PA" ? "pa" : "mx";
+  const sub = pais.toLowerCase();
   return `https://${sub}.imgtuwinner.xyz/file/images${pais}/${twId}${version > 0 ? `_${version}` : ""}_thumb.webp`;
 }
 

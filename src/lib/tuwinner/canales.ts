@@ -4,7 +4,7 @@
 // Sin base ni React: lo usan el panel y las pruebas.
 
 import { palabrasClave, parecidoNombre } from "@/lib/wms/duplicados";
-import type { PaisTuWinner } from "./tuwinner";
+import { porPais, type PaisTuWinner } from "./tuwinner";
 
 export const UMBRAL_MISMO = 0.85;
 
@@ -42,7 +42,7 @@ export function agruparGanadores(items: readonly GanadorParaAgrupar[]): Grupo[] 
       g.ventas[it.pais] += it.ventas7;
       if (!g.skuId && it.skuId) g.skuId = it.skuId;
     } else
-      grupos.push({ clave: it.skuId ? `sku:${it.skuId}` : `${it.pais}:${it.dropiId}`, nombre: it.nombre, skuId: it.skuId, ventas: { PA: it.pais === "PA" ? it.ventas7 : 0, MX: it.pais === "MX" ? it.ventas7 : 0 }, miembros: [it], palabras });
+      grupos.push({ clave: it.skuId ? `sku:${it.skuId}` : `${it.pais}:${it.dropiId}`, nombre: it.nombre, skuId: it.skuId, ventas: { ...porPais(() => 0), [it.pais]: it.ventas7 }, miembros: [it], palabras });
   }
   return grupos.map(({ palabras: _p, ...g }) => {
     void _p;

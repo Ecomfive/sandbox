@@ -4,7 +4,8 @@ import { cargarReferencias } from "@/lib/scraping/referencias";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
 import { diaPanama } from "@/lib/tuwinner/ingerir";
-import { diasGanando, esPrivado, PAISES_TUWINNER, ventasPorDia, type DiaDeVentas, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
+import { testBueno, type TestGanador } from "./formato";
+import { diasGanando, esPrivado, PAISES_TUWINNER, porPais, ventasPorDia, type DiaDeVentas, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 
 /** Cómo está un ganador en el sistema: es nuestro (misma publicación de Dropi), ya lo tenemos (Producto, publicado, comprado o testeado), privado o no lo tenemos. */
 export type EstadoGanador = "nuestro" | "tenemos" | "privado" | "no";
@@ -36,7 +37,10 @@ export interface Ganador {
   canales: number;
   /** Su código en Selección de productos (TW-0001) si ya se mandó. */
   enSeleccion: string | null;
+  /** Nuestro test de ese producto (Test productos), el mejor si hay varios: un winner antes que el último. null si no se ha testeado. */
+  test: TestGanador | null;
 }
+
 
 export interface LecturaVista {
   id: string;
@@ -94,7 +98,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
     .order("posicion");
   if (error) return null;
   const filas = (data ?? []) as FilaProducto[];
-  const vacio: Record<PaisTuWinner, Ganador[]> = { PA: [], MX: [] };
+  const vacio: Record<PaisTuWinner, Ganador[]> = porPais(() => []);
   if (!filas.length) return vacio;
   const hoy = hoyPanama();
 
@@ -191,6 +195,30 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
     }
   }
 
+  // Nuestro test (14 dic 2026, pedido de Hernán: ver de un vistazo lo que no hemos testeado y lo que rindió bien): por el SKU o, si salió por el nombre, ese test.
+  const testIds = [...porNombre.values()].filter((x) => x.tipo === "test").map((x) => x.id);
+  const testsR =
+    skuIds.length || testIds.length
+      ? await supabase
+          .from("wms_productos_test")
+          .select("id, sku_maestro_id, estado, metrica_cpa, test_numero, fecha_test")
+          .or([skuIds.length ? `sku_maestro_id.in.(${skuIds.join(",")})` : "", testIds.length ? `id.in.(${testIds.join(",")})` : ""].filter(Boolean).join(","))
+      : { data: [] };
+  type FilaTest = { id: string; sku_maestro_id: string | null; estado: string | null; metrica_cpa: number | null; test_numero: string | null; fecha_test: string | null };
+  const aTest = (t: FilaTest): TestGanador => ({ estado: t.estado ?? "pendiente", cpa: t.metrica_cpa === null ? null : Number(t.metrica_cpa), numero: t.test_numero, fecha: t.fecha_test });
+  const mejor = (a: TestGanador | undefined, b: TestGanador): TestGanador =>
+    !a ? b : testBueno(b) !== testBueno(a) ? (testBueno(b) ? b : a) : String(b.fecha ?? "") > String(a.fecha ?? "") ? b : a;
+  const testPorSku = new Map<string, TestGanador>();
+  const testPorId = new Map<string, TestGanador>();
+  for (const t of ((testsR.data ?? []) as FilaTest[])) {
+    testPorId.set(t.id, aTest(t));
+    if (t.sku_maestro_id) testPorSku.set(t.sku_maestro_id, mejor(testPorSku.get(t.sku_maestro_id), aTest(t)));
+  }
+  const testDe = (f: FilaProducto, skuId: string | null): TestGanador | null => {
+    const n = porNombre.get(clave(f.pais, f.dropi_id));
+    return (skuId ? testPorSku.get(skuId) : undefined) ?? (n?.tipo === "test" ? testPorId.get(n.id) : undefined) ?? null;
+  };
+
   const diasDe = new Map<string, { dia: string; stock: number }[]>();
   for (const d of diasR.data ?? []) {
     const k = clave(d.pais as string, d.dropi_id as string);
@@ -198,7 +226,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
   }
   const enSeleccion = new Map((selR.error ? [] : (selR.data ?? [])).map((s) => [s.tuwinner_clave as string, s.codigo_fuente as string]));
 
-  const salida: Record<PaisTuWinner, Ganador[]> = { PA: [], MX: [] };
+  const salida: Record<PaisTuWinner, Ganador[]> = porPais(() => []);
   for (const f of filas) {
     const k = clave(f.pais, f.dropi_id);
     const pub = nuestra.get(k);
@@ -234,6 +262,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       nos: skuId ? (nosDe.get(clave(f.pais, skuId)) ?? { ventas: 0, pubs: 0 }) : null,
       canales: 0,
       enSeleccion: enSeleccion.get(k) ?? null,
+      test: testDe(f, skuId),
     });
   }
   if (conCanales) {
@@ -248,7 +277,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
 
 /** Los días de ventas que cubre la última lectura («del 25 oct al 1 nov»). */
 export function rangoDeVentas(ganadores: Record<PaisTuWinner, Ganador[]> | null): { desde: string; hasta: string } | null {
-  const dias = ganadores ? [...ganadores.PA, ...ganadores.MX].flatMap((g) => g.dias.map((d) => d.dia)).sort() : [];
+  const dias = ganadores ? Object.values(ganadores).flat().flatMap((g) => g.dias.map((d) => d.dia)).sort() : [];
   return dias.length ? { desde: dias[0], hasta: dias[dias.length - 1] } : null;
 }
 
@@ -272,12 +301,12 @@ export interface FilaCanales {
 }
 
 /**
- * «Se repite en varios canales»: los ganadores juntados por producto (Panamá y México) y cuántas veces los nombra cada fuente del Testing Lab: la competencia
+ * «Se repite en varios canales»: los ganadores juntados por producto (todos los países) y cuántas veces los nombra cada fuente del Testing Lab: la competencia
  * de Dropi (productos de otros proveedores), Scraping de proveedores, la Biblioteca de anuncios (capturas de Instagram) y Sugerencias de clientes. Drop Killer
  * todavía no está en el sistema. Ordena por cantidad de canales y, a igual cantidad, por ventas.
  */
 export async function cargarCanales(supabase: SupabaseClient, ganadores: Record<PaisTuWinner, Ganador[]>): Promise<FilaCanales[]> {
-  const todos = [...ganadores.PA, ...ganadores.MX];
+  const todos = Object.values(ganadores).flat();
   const grupos = agruparGanadores(todos.filter((g) => g.estado !== "privado").map((g) => ({ pais: g.pais, dropiId: g.dropiId, nombre: g.nombre, ventas7: g.ventas7, skuId: g.skuId })));
   const nombres = grupos.flatMap((g) => g.miembros.map((m) => ({ clave: g.clave, nombre: m.nombre })));
   const seguro = async <T,>(f: () => Promise<T[]>): Promise<T[]> => {
@@ -322,11 +351,13 @@ export async function cargarCanales(supabase: SupabaseClient, ganadores: Record<
         enSeleccion: miembros.map((m) => m.enSeleccion).find(Boolean) ?? null,
         miembros: g.miembros.map((m) => ({ pais: m.pais, dropiId: m.dropiId })),
       };
-      fila.canales = [fila.ventas.PA, fila.ventas.MX, fila.competencia, fila.scraping, fila.anuncios, fila.dropKiller, fila.sugerencias].filter((x) => x > 0).length;
+      fila.canales = [...PAISES_TUWINNER.map((p) => fila.ventas[p]), fila.competencia, fila.scraping, fila.anuncios, fila.dropKiller, fila.sugerencias].filter((x) => x > 0).length;
       return fila;
     })
-    .sort((a, b) => b.canales - a.canales || b.ventas.PA + b.ventas.MX - (a.ventas.PA + a.ventas.MX));
+    .sort((a, b) => b.canales - a.canales || totalVentas(b) - totalVentas(a));
 }
+
+const totalVentas = (f: FilaCanales) => PAISES_TUWINNER.reduce((a, p) => a + f.ventas[p], 0);
 
 export interface Seguimiento {
   ganador: Ganador | null;

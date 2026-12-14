@@ -98,6 +98,22 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
       ),
     },
     {
+      id: "probWinner",
+      label: "Prob. winner",
+      ocultable: true,
+      clase: "text-right tabular-nums whitespace-nowrap",
+      render: (f) =>
+        f.probWinner === null ? (
+          "—"
+        ) : (
+          <Tooltip texto={f.probMotivos.join(" · ")}>
+            <span tabIndex={0} className={f.probWinner >= 35 ? "font-semibold text-privado" : f.probWinner < 20 ? "text-muted-foreground" : undefined}>
+              {f.probWinner} %
+            </span>
+          </Tooltip>
+        ),
+    },
+    {
       id: "ofertas",
       label: "Ofertas",
       ocultable: true,
