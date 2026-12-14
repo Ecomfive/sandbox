@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cambioDeEntrega, entregaDeshecha, type EntregaPorRevisar, type DatoGuia, type DatoMonday, type OrdenParaEntrega } from "./actualizar-entregas";
+import { cambioDeEntrega, correccionPorServientrega, entregaDeshecha, type OrdenParaCorregir, type EntregaPorRevisar, type DatoGuia, type DatoMonday, type OrdenParaEntrega } from "./actualizar-entregas";
 
 const orden = (o: Partial<OrdenParaEntrega> = {}): OrdenParaEntrega => ({ id: "o1", numero: "#1006", fase: "despachada", fecha: "2026-10-15", congelada: false, cod_esperado: 32.9, transportista: null, guia: null, ...o });
 const monday = (m: Partial<DatoMonday> = {}): DatoMonday => ({ estado_grupo: "entregado", estado: "ENTREGADO", courier: "Aníbal Pérez", causa_rechazo: null, fecha: "2026-10-16", ...m });
@@ -104,4 +104,43 @@ test("la entrega que Monday quita se deshace, salvo que haya dinero, guía, otra
   assert.equal(entregaDeshecha({ ...o, faseAntes: null }, nada), null);
   assert.equal(entregaDeshecha({ ...o, congelada: true }, nada), null);
   assert.equal(entregaDeshecha(o, new Set(["2026-11"])), null);
+});
+
+// ── Servientrega corrige lo ya cerrado (14 dic 2026) ──
+const corregir = (o: Partial<OrdenParaCorregir> = {}): OrdenParaCorregir => ({ fase: "devuelta", fecha: "2026-12-01", congelada: false, etiquetas: "INTERIOR/SERVIENTREGA", faseAntes: "despachada", tieneRemesa: false, ...o });
+
+test("una devuelta que Servientrega sacó otra vez a ruta o a confirmación se reabre a despachada (#2194)", () => {
+  for (const estado_grupo of ["en_ruta", "novedad"]) {
+    const c = correccionPorServientrega(corregir(), guia({ estado_grupo, estado: "Ingreso a Confirmacion CPL DAVID", recaudo: 32.9 }), nada);
+    assert.equal(c?.fase, "despachada");
+    assert.equal(c?.set.estado_entrega, "en_transito");
+    assert.equal(c?.set.motivo_cancelacion, null);
+    assert.equal(c?.set.fecha_devolucion, null);
+    assert.equal(c?.set.cod_esperado, 32.9);
+  }
+});
+
+test("no se reabre si la guía sigue devuelta, si otra cosa movió la orden después, si está congelada o su mes cerró", () => {
+  assert.equal(correccionPorServientrega(corregir(), guia({ estado_grupo: "devuelto" }), nada), null);
+  assert.equal(correccionPorServientrega(corregir({ faseAntes: null }), guia({ estado_grupo: "novedad" }), nada), null);
+  assert.equal(correccionPorServientrega(corregir({ congelada: true }), guia({ estado_grupo: "novedad" }), nada), null);
+  assert.equal(correccionPorServientrega(corregir(), guia({ estado_grupo: "novedad" }), new Set(["2026-12"])), null);
+  assert.equal(correccionPorServientrega(corregir(), null, nada), null);
+});
+
+test("una entregada cuya guía dice «DEVOLUCION ENTREGADA» pasa a devuelta (#2157)", () => {
+  const c = correccionPorServientrega(corregir({ fase: "entregada", faseAntes: null }), guia({ estado_grupo: "devuelto", estado: "DEVOLUCION ENTREGADA", ultimo_motivo: "NO HAY QUIEN RECIBA EN DOMICILIO", fecha_estado: "2026-12-11" }), nada);
+  assert.equal(c?.fase, "devuelta");
+  assert.equal(c?.set.estado_entrega, "devuelta");
+  assert.equal(c?.set.cod_esperado, null);
+  assert.equal(c?.set.entregada_en, null);
+  assert.equal(c?.set.fecha_devolucion, "2026-12-11");
+  assert.match(String(c?.set.motivo_cancelacion), /DEVOLUCION ENTREGADA/);
+});
+
+test("una entregada no pasa a devuelta si ya hay remesa o Finanzas confirmó el pago", () => {
+  const g = guia({ estado_grupo: "devuelto", estado: "DEVOLUCION ENTREGADA" });
+  assert.equal(correccionPorServientrega(corregir({ fase: "entregada", tieneRemesa: true }), g, nada), null);
+  assert.equal(correccionPorServientrega(corregir({ fase: "entregada", etiquetas: "INTERIOR/SERVIENTREGA, acreditado" }), g, nada), null);
+  assert.equal(correccionPorServientrega(corregir({ fase: "entregada" }), guia({ estado_grupo: "entregado" }), nada), null);
 });

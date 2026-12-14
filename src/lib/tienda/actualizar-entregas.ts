@@ -217,6 +217,123 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
   return hechas;
 }
 
+/** Quien firma en la cronología lo que dice Servientrega. */
+const AUTOR_SERVIENTREGA = "Servientrega (SISCORE)";
+
+export interface OrdenParaCorregir {
+  fase: string | null;
+  fecha: string;
+  congelada: boolean | null;
+  etiquetas: string | null;
+  /** Para reabrir una devuelta: la fase que tenía cuando Servientrega la dio por devuelta; null si otra cosa la movió después. */
+  faseAntes: string | null;
+  tieneRemesa: boolean;
+}
+
+/**
+ * Servientrega corrige lo que ya se cerró (14 dic 2026, pedido de Jhokser). (1) Una orden **devuelta** por Servientrega cuya guía volvió a la ruta o a
+ * confirmación (SISCORE: «Ingreso a Confirmacion CPL», «Asignado a Ruta») se reabre a despachada: sigue en novedad, no en devueltos. (2) Una orden
+ * **entregada** (a mano o por otra fuente) cuya guía hoy dice «DEVOLUCION ENTREGADA» o cualquier devolución pasa a devuelta; no si ya hay remesa de efectivo
+ * ni si Finanzas confirmó el pago («acreditado»: ahí lo decide una persona y la ficha lo avisa). Nunca en una orden congelada o de un mes cerrado.
+ * Devuelve lo que cambia, o null. Pura, con prueba.
+ */
+export function correccionPorServientrega(o: OrdenParaCorregir, guia: DatoGuia | null, mesesCerrados: Set<string>): { fase: Fase; set: Record<string, unknown>; detalle: string } | null {
+  if (!guia || o.congelada || mesesCerrados.has(String(o.fecha).slice(0, 7))) return null;
+  if (o.fase === "devuelta") {
+    if (!o.faseAntes || !(FASES_ABIERTAS as readonly string[]).includes(o.faseAntes)) return null;
+    if (guia.estado_grupo !== "en_ruta" && guia.estado_grupo !== "novedad") return null;
+    const set: Record<string, unknown> = { fase: "despachada", estado_entrega: ESTADO_DE_FASE.despachada, motivo_cancelacion: null, fecha_devolucion: null };
+    // La devolución le quitó el contra entrega esperado: vuelve con lo que Servientrega dice que debe cobrar.
+    if (guia.recaudo !== null && guia.recaudo > 0) set.cod_esperado = Math.round(guia.recaudo * 100) / 100;
+    return { fase: "despachada", set, detalle: `Servientrega la sacó otra vez a ruta (${guia.estado ?? "en ruta"}, guía ${guia.guia}): vuelve a despachada` .slice(0, 300) };
+  }
+  if (o.fase === "entregada") {
+    if (guia.estado_grupo !== "devuelto" || o.tieneRemesa) return null;
+    if (String(o.etiquetas ?? "").split(",").some((e) => e.trim().toLowerCase() === "acreditado")) return null;
+    const motivo = `Servientrega: ${guia.estado ?? "devuelta"}${guia.ultimo_motivo ? ` (${guia.ultimo_motivo})` : ""} · guía ${guia.guia}`.slice(0, 300);
+    return {
+      fase: "devuelta",
+      set: { fase: "devuelta", estado_entrega: "devuelta", motivo_cancelacion: motivo, cod_esperado: null, cod_cobrado: null, entregada_en: null, fecha_devolucion: guia.fecha_estado },
+      detalle: `Estaba entregada y ${motivo}`.slice(0, 300),
+    };
+  }
+  return null;
+}
+
+/** Hasta cuántos días atrás se revisa lo que Servientrega corrigió. */
+export const DIAS_PARA_CORREGIR = 60;
+
+/** Aplica `correccionPorServientrega` a las órdenes devueltas por Servientrega que volvieron a ruta y a las entregadas que Servientrega dice devueltas. Devuelve cuántas movió. */
+export async function corregirPorServientrega(supabase: SupabaseClient, limite = Number.POSITIVE_INFINITY): Promise<{ reabiertas: number; devueltas: number }> {
+  const desde = new Date(Date.now() - DIAS_PARA_CORREGIR * 86_400_000).toISOString();
+  // Las que Servientrega dio por devueltas: su evento (la fase de antes) …
+  const devolvio = new Map<string, { faseAntes: string | null; en: string }>();
+  for (let d = 0; ; d += 1000) {
+    const { data, error } = await supabase.from("ven_orden_eventos").select("orden_id, fase_antes, creado_en").eq("tipo", "fase").eq("fase_despues", "devuelta").eq("usuario", AUTOR_SERVIENTREGA).gte("creado_en", desde).order("creado_en").order("orden_id").range(d, d + 999);
+    if (error) return { reabiertas: 0, devueltas: 0 };
+    for (const e of (data ?? []) as { orden_id: string; fase_antes: string | null; creado_en: string }[]) devolvio.set(e.orden_id, { faseAntes: e.fase_antes, en: e.creado_en });
+    if ((data ?? []).length < 1000) break;
+  }
+  // … y las guías que hoy dicen devuelto (para las entregadas).
+  const conGuiaDevuelta = new Set<string>();
+  for (let d = 0; ; d += 1000) {
+    const { data, error } = await supabase.from("tienda_guias").select("orden_id").eq("estado_grupo", "devuelto").not("orden_id", "is", null).gte("fecha_estado", desde.slice(0, 10)).order("orden_id").range(d, d + 999);
+    if (error) break;
+    for (const x of (data ?? []) as { orden_id: string }[]) conGuiaDevuelta.add(String(x.orden_id));
+    if ((data ?? []).length < 1000) break;
+  }
+  const candidatos = [...new Set([...devolvio.keys(), ...conGuiaDevuelta])];
+  if (!candidatos.length) return { reabiertas: 0, devueltas: 0 };
+  const { data: cierres } = await supabase.from("ven_cierres").select("periodo");
+  const cerrados = new Set(((cierres ?? []) as { periodo: string }[]).map((c) => String(c.periodo).slice(0, 7)));
+  let reabiertas = 0;
+  let devueltas = 0;
+  for (let i = 0; i < candidatos.length && Date.now() <= limite; i += 200) {
+    const parte = candidatos.slice(i, i + 200);
+    const [o, g, r, ev] = await Promise.all([
+      supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas").in("id", parte).in("fase", ["devuelta", "entregada"]),
+      supabase.from("tienda_guias").select("orden_id, guia, estado, estado_grupo, fecha_estado, fecha_emision, recaudo, ultimo_motivo").in("orden_id", parte),
+      supabase.from("ven_cod_remesa_ordenes").select("orden_id").in("orden_id", parte),
+      supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "fase").in("orden_id", parte),
+    ]);
+    // Ante la duda (una consulta que falla), no se mueve nada.
+    if (o.error || g.error || r.error || ev.error) continue;
+    const ordenes = (o.data ?? []) as { id: string; numero: string; fase: string; fecha: string; congelada: boolean | null; etiquetas: string | null }[];
+    const fechaDe = new Map(ordenes.map((x) => [x.id, x.fecha]));
+    const guias = new Map<string, DatoGuia & { clave: string }>();
+    for (const x of (g.data ?? []) as Record<string, unknown>[]) {
+      if (guiaAntesDelPedido(x.fecha_emision as string | null, fechaDe.get(String(x.orden_id)))) continue;
+      const clave = `${x.fecha_emision ?? ""}|${x.fecha_estado ?? ""}`;
+      const previa = guias.get(String(x.orden_id));
+      if (previa && previa.clave >= clave) continue;
+      guias.set(String(x.orden_id), {
+        clave,
+        guia: String(x.guia),
+        estado_grupo: String(x.estado_grupo),
+        estado: (x.estado as string | null) ?? null,
+        fecha_estado: (x.fecha_estado as string | null) ?? null,
+        recaudo: x.recaudo === null || x.recaudo === undefined ? null : Number(x.recaudo),
+        ultimo_motivo: (x.ultimo_motivo as string | null) ?? null,
+      });
+    }
+    const conRemesa = new Set((r.data ?? []).map((x) => String(x.orden_id)));
+    for (const orden of ordenes) {
+      const previo = devolvio.get(orden.id);
+      // Si otra cosa la movió después de lo de Servientrega, no se reabre.
+      const despues = !!previo && (ev.data ?? []).some((x) => x.orden_id === orden.id && String(x.creado_en) > previo.en);
+      const c = correccionPorServientrega({ ...orden, faseAntes: despues ? null : (previo?.faseAntes ?? null), tieneRemesa: conRemesa.has(orden.id) }, guias.get(orden.id) ?? null, cerrados);
+      if (!c) continue;
+      const { data: hecho, error } = await supabase.from("ven_ordenes").update({ ...c.set, actualizado_en: new Date().toISOString() }).eq("id", orden.id).eq("fase", orden.fase).select("id");
+      if (error) throw new Error(`Orden ${orden.numero}: ${error.message}`);
+      if (!hecho?.length) continue;
+      await supabase.from("ven_orden_eventos").insert({ orden_id: orden.id, tipo: "fase", fase_antes: orden.fase, fase_despues: c.fase, detalle: c.detalle, usuario: AUTOR_SERVIENTREGA });
+      if (c.fase === "despachada") reabiertas++;
+      else devueltas++;
+    }
+  }
+  return { reabiertas, devueltas };
+}
+
 /**
  * Pasa a entregadas o devueltas las órdenes despachadas que Monday o Servientrega ya cerraron. Lee todas las órdenes despachadas (de todas las
  * tiendas), lo último de Monday y de SISCORE de cada una y aplica `cambioDeEntrega`. Cada cambio deja su evento en la orden. Si otra persona la movió
@@ -226,6 +343,9 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
   // Primero se deshacen las entregas que Monday quitó, así las que ahora dice devueltas se mueven en esta misma pasada.
   const deshechas = await deshacerEntregasDeMonday(supabase, limite);
   const textoDeshechas = deshechas ? ` ${deshechas} entregas se deshicieron porque Monday ya no las registra.` : "";
+  // Y lo que Servientrega corrigió: una devuelta que volvió a ruta se reabre y una entregada que ya dice devolución pasa a devuelta.
+  const corregidas = await corregirPorServientrega(supabase, limite);
+  const textoCorregidas = `${corregidas.reabiertas ? ` ${corregidas.reabiertas} devueltas volvieron a ruta en Servientrega.` : ""}${corregidas.devueltas ? ` ${corregidas.devueltas} entregadas pasaron a devueltas porque Servientrega dice devolución.` : ""}`;
   const ordenes: OrdenParaEntrega[] = [];
   for (let d = 0; ; d += 1000) {
     const { data, error } = await supabase
@@ -238,7 +358,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
     ordenes.push(...((data ?? []) as OrdenParaEntrega[]));
     if ((data ?? []).length < 1000) break;
   }
-  if (!ordenes.length) return { entregadas: 0, devueltas: 0, resumen: `No hay órdenes despachadas.${textoDeshechas}` };
+  if (!ordenes.length) return { entregadas: 0, devueltas: 0, resumen: `No hay órdenes despachadas.${textoDeshechas}${textoCorregidas}` };
   const ids = ordenes.map((o) => o.id);
   const fechaDe = new Map(ordenes.map((o) => [o.id, o.fecha]));
   const monday = new Map<string, DatoMonday & { clave: string }>();
@@ -328,8 +448,8 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
       else if (f) devueltas++;
     }
   }
-  const resumen = `${entregadas} órdenes pasaron a entregadas y ${devueltas} a devueltas según Monday y Servientrega.${canceladas ? ` ${canceladas} sin despachar se cancelaron (Monday las cerró).` : ""}${pendientes ? ` Faltan ${pendientes}: siguen en la próxima lectura.` : ""}${textoDeshechas}`;
-  if (entregadas + devueltas + canceladas + deshechas > 0)
+  const resumen = `${entregadas} órdenes pasaron a entregadas y ${devueltas} a devueltas según Monday y Servientrega.${canceladas ? ` ${canceladas} sin despachar se cancelaron (Monday las cerró).` : ""}${pendientes ? ` Faltan ${pendientes}: siguen en la próxima lectura.` : ""}${textoDeshechas}${textoCorregidas}`;
+  if (entregadas + devueltas + canceladas + deshechas + corregidas.reabiertas + corregidas.devueltas > 0)
     await supabase.from("historial_auditoria").insert({ usuario_nombre: quien, accion: "entregas_monday_servientrega", entidad: "ven_ordenes", entidad_id: null, detalle: resumen });
   return { entregadas, devueltas, resumen };
 }
