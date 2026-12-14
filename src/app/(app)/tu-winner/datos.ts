@@ -4,6 +4,7 @@ import { cargarReferencias } from "@/lib/scraping/referencias";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
 import { diaPanama } from "@/lib/tuwinner/ingerir";
+import { testBueno, type TestGanador } from "./formato";
 import { diasGanando, esPrivado, PAISES_TUWINNER, ventasPorDia, type DiaDeVentas, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 
 /** Cómo está un ganador en el sistema: es nuestro (misma publicación de Dropi), ya lo tenemos (Producto, publicado, comprado o testeado), privado o no lo tenemos. */
@@ -36,7 +37,10 @@ export interface Ganador {
   canales: number;
   /** Su código en Selección de productos (TW-0001) si ya se mandó. */
   enSeleccion: string | null;
+  /** Nuestro test de ese producto (Test productos), el mejor si hay varios: un winner antes que el último. null si no se ha testeado. */
+  test: TestGanador | null;
 }
+
 
 export interface LecturaVista {
   id: string;
@@ -191,6 +195,30 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
     }
   }
 
+  // Nuestro test (14 dic 2026, pedido de Hernán: ver de un vistazo lo que no hemos testeado y lo que rindió bien): por el SKU o, si salió por el nombre, ese test.
+  const testIds = [...porNombre.values()].filter((x) => x.tipo === "test").map((x) => x.id);
+  const testsR =
+    skuIds.length || testIds.length
+      ? await supabase
+          .from("wms_productos_test")
+          .select("id, sku_maestro_id, estado, metrica_cpa, test_numero, fecha_test")
+          .or([skuIds.length ? `sku_maestro_id.in.(${skuIds.join(",")})` : "", testIds.length ? `id.in.(${testIds.join(",")})` : ""].filter(Boolean).join(","))
+      : { data: [] };
+  type FilaTest = { id: string; sku_maestro_id: string | null; estado: string | null; metrica_cpa: number | null; test_numero: string | null; fecha_test: string | null };
+  const aTest = (t: FilaTest): TestGanador => ({ estado: t.estado ?? "pendiente", cpa: t.metrica_cpa === null ? null : Number(t.metrica_cpa), numero: t.test_numero, fecha: t.fecha_test });
+  const mejor = (a: TestGanador | undefined, b: TestGanador): TestGanador =>
+    !a ? b : testBueno(b) !== testBueno(a) ? (testBueno(b) ? b : a) : String(b.fecha ?? "") > String(a.fecha ?? "") ? b : a;
+  const testPorSku = new Map<string, TestGanador>();
+  const testPorId = new Map<string, TestGanador>();
+  for (const t of ((testsR.data ?? []) as FilaTest[])) {
+    testPorId.set(t.id, aTest(t));
+    if (t.sku_maestro_id) testPorSku.set(t.sku_maestro_id, mejor(testPorSku.get(t.sku_maestro_id), aTest(t)));
+  }
+  const testDe = (f: FilaProducto, skuId: string | null): TestGanador | null => {
+    const n = porNombre.get(clave(f.pais, f.dropi_id));
+    return (skuId ? testPorSku.get(skuId) : undefined) ?? (n?.tipo === "test" ? testPorId.get(n.id) : undefined) ?? null;
+  };
+
   const diasDe = new Map<string, { dia: string; stock: number }[]>();
   for (const d of diasR.data ?? []) {
     const k = clave(d.pais as string, d.dropi_id as string);
@@ -234,6 +262,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       nos: skuId ? (nosDe.get(clave(f.pais, skuId)) ?? { ventas: 0, pubs: 0 }) : null,
       canales: 0,
       enSeleccion: enSeleccion.get(k) ?? null,
+      test: testDe(f, skuId),
     });
   }
   if (conCanales) {

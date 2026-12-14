@@ -13,3 +13,13 @@ export const iniciales = (t: string) =>
 export const NOMBRE_PAIS = { PA: "Panamá", MX: "México" } as const;
 /** «25 oct» de un día AAAA-MM-DD. */
 export const fechaCorta = (dia: string) => new Date(`${dia.slice(0, 10)}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Nuestro test de un ganador de Tu Winner (Test productos). */
+export interface TestGanador {
+  estado: string;
+  cpa: number | null;
+  numero: string | null;
+  fecha: string | null;
+}
+/** Buen rendimiento en nuestro test: winner o ya mandado a Compras (14 dic 2026). */
+export const testBueno = (t: TestGanador | null): boolean => !!t && (t.estado === "winner" || t.estado === "enviado_a_compras");
