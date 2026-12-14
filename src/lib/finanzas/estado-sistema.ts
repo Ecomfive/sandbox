@@ -255,6 +255,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1019", que: "Test productos: los tests en curso se leen solos de Meta y el cupo del mes (tests y gasto)", prueba: { tipo: "tabla", nombre: "testing_topes" } },
   { migracion: "1020", que: "Tu Winner: Colombia, Ecuador y Guatemala", prueba: { tipo: "check", nombre: "tuwinner_productos_pais_check", valor: "GT" } },
   { migracion: "1021", que: "Compras: Destino (antes Tienda) y Etiquetas en catálogo", prueba: { tipo: "columna", nombre: "wms_compras_tiendas", columna: "paises" } },
+  { migracion: "1022", que: "Selección: banco de videos por producto (Ads Library y TikTok) y señales de Ads Library", prueba: { tipo: "tabla", nombre: "testing_videos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
