@@ -1,0 +1,12 @@
+// Pedidos de tienda › Jornada de asesores: las personas de la jornada que alguien puede ver (las de las tiendas que tiene permitidas). Solo servidor.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
+
+/** Los ids de los asesores de la jornada en las tiendas del país que la persona puede ver. Vacío si falta la migración 1023. */
+export async function asesoresVisibles(supabase: SupabaseClient, paisId: string): Promise<Set<string>> {
+  const { tiendas } = await tiendasDeLaPersona(supabase, paisId, undefined);
+  if (!tiendas.length) return new Set();
+  const { data, error } = await supabase.from("jornada_asesores").select("usuario_id").in("tienda_id", tiendas.map((t) => t.id));
+  return new Set(error ? [] : (data ?? []).map((f) => f.usuario_id as string));
+}
