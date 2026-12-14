@@ -6,7 +6,7 @@ import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { TAMANO_LOTE, guardarLoteMovimientos, validarMovimiento } from "@/lib/finanzas/guardar-libro";
-import { claveCatalogo, type MovimientoExcel } from "@/lib/finanzas/libro-excel";
+import { UNIDAD_SIN_ASIGNAR, claveCatalogo, type MovimientoExcel } from "@/lib/finanzas/libro-excel";
 import {
   ORIGEN_MANUAL,
   ORIGEN_PEGADO,
@@ -24,6 +24,8 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 
 const MODULO = "libro-movimientos";
+/** «SIN ASIGNAR» y su par de otra empresa («SIN ASIGNAR CR»). */
+const esSinAsignar = (nombre: string) => nombre === UNIDAD_SIN_ASIGNAR || nombre.startsWith(`${UNIDAD_SIN_ASIGNAR} `);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const usd = (v: number) => dinero(v, "USD", { decimales: 2 });
 
@@ -179,6 +181,65 @@ export async function actualizarMovimiento(formData: FormData): Promise<{ error?
     await registrarAuditoria({ accion: "editar_movimiento_libro", entidad: "fin_movimientos", entidadId: id, ...cambios });
     revalidar();
     return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo guardar el movimiento." };
+  }
+}
+
+/**
+ * Quita la tienda, el tipo o los dos de un movimiento ya clasificado, para que vuelva a quedar pendiente (pedido de
+ * María José, 14 dic 2026: con dudas o sin información no se podía volver a «SIN ASIGNAR» ni a «Elegir tipo»). La tienda
+ * pasa a la unidad «SIN ASIGNAR» de su misma empresa; el tipo queda vacío. No se toca un mes cerrado ni un movimiento del
+ * sistema que ya está conciliado con el banco.
+ */
+export async function quitarClasificacionMovimiento(id: string, que: { tienda?: boolean; tipo?: boolean }): Promise<{ error?: string; unidadId?: string }> {
+  try {
+    const usuario = await requireModuloEscritura(MODULO);
+    if (!UUID.test(id)) return { error: "Movimiento inválido." };
+    if (!que?.tienda && !que?.tipo) return {};
+    const supabase = createServiceClient();
+    const acceso = await sinAccesoARegistros(supabase, "fin_movimientos", [id]);
+    if (acceso) return { error: acceso };
+    const { data: m } = await supabase
+      .from("fin_movimientos")
+      .select("periodo, unidad_id, tipo_id, tipo_texto, anulado_en, fin_unidades(nombre, entidad_id), fin_tipos(nombre)")
+      .eq("id", id)
+      .maybeSingle();
+    if (!m) return { error: "El movimiento ya no existe." };
+    if (m.anulado_en) return { error: "El movimiento está anulado: restáuralo antes de cambiarlo." };
+    const uno = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
+    const unidad = uno(m.fin_unidades as { nombre: string; entidad_id: string | null } | { nombre: string; entidad_id: string | null }[] | null);
+    const tipo = uno(m.fin_tipos as { nombre: string } | { nombre: string }[] | null);
+    const { data: cierre } = await supabase.from("fin_cierres").select("id").eq("periodo", m.periodo as string).eq("estado", "cerrado").limit(1);
+    if (cierre?.length) return { error: "El mes de este movimiento ya está cerrado." };
+    const cambio: Record<string, unknown> = {};
+    const antes: Record<string, string> = {};
+    const despues: Record<string, string> = {};
+    if (que.tienda && unidad && !esSinAsignar(unidad.nombre)) {
+      const { data: candidatas } = await supabase.from("fin_unidades").select("id, nombre, entidad_id").like("nombre", `${UNIDAD_SIN_ASIGNAR}%`);
+      const lista = (candidatas ?? []).filter((u) => esSinAsignar(u.nombre as string));
+      const destino = lista.find((u) => (u.entidad_id ?? null) === (unidad.entidad_id ?? null)) ?? lista.find((u) => u.nombre === UNIDAD_SIN_ASIGNAR);
+      if (!destino) return { error: `Falta la unidad «${UNIDAD_SIN_ASIGNAR}» en el libro.` };
+      cambio.unidad_id = destino.id;
+      antes.Tienda = unidad.nombre;
+      despues.Tienda = destino.nombre as string;
+    }
+    if (que.tipo && m.tipo_id) {
+      cambio.tipo_id = null;
+      cambio.regla_id = null;
+      antes.Tipo = tipo?.nombre ?? "";
+      despues.Tipo = "Sin tipo";
+    }
+    if (!Object.keys(cambio).length) return {};
+    const ahora = new Date().toISOString();
+    const { error } = await supabase
+      .from("fin_movimientos")
+      .update({ ...cambio, editado_a_mano: true, editado_por: usuario.id, editado_en: ahora, actualizado_en: ahora })
+      .eq("id", id);
+    if (error) return { error: `No se pudo guardar: ${error.message}` };
+    await registrarAuditoria({ accion: "editar_movimiento_libro", entidad: "fin_movimientos", entidadId: id, antes, despues, detalle: "Volvió a quedar pendiente de clasificar" });
+    revalidar();
+    return typeof cambio.unidad_id === "string" ? { unidadId: cambio.unidad_id } : {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar el movimiento." };
   }

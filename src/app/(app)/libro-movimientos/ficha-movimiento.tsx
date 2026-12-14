@@ -16,7 +16,7 @@ import { ActualizarIcon, CalendarioIcon, CerrarIcon, CheckIcon, ExtractoIcon, Fl
 import type { Opcion } from "@/lib/finanzas/cargar-pendientes";
 import { ORIGEN_MANUAL, ORIGEN_PEGADO, ORIGEN_RECURRENTE, ORIGENES_ELIMINABLES } from "@/lib/finanzas/movimiento-manual";
 import type { FilaMovimiento } from "./def-movimientos";
-import { actualizarMovimiento, eliminarMovimiento, obtenerHistorialMovimiento } from "./movimiento-actions";
+import { quitarClasificacionMovimiento, actualizarMovimiento, eliminarMovimiento, obtenerHistorialMovimiento } from "./movimiento-actions";
 import { anularMovimiento, restaurarMovimiento } from "./calidad-actions";
 import { ComprobantesMovimiento } from "./comprobantes-movimiento";
 import { VinculosMovimiento } from "./vinculos-movimiento";
@@ -200,6 +200,21 @@ function Contenido({
     });
   }
 
+  /** Deja el movimiento sin tienda o sin tipo, para que vuelva a quedar pendiente. */
+  function quitar(que: { tienda?: boolean; tipo?: boolean }) {
+    if (sinGuardar && !confirm("Hay cambios sin guardar que se van a perder. ¿Seguir?")) return;
+    setError(null);
+    empezar(async () => {
+      const r: { error?: string; unidadId?: string } = await quitarClasificacionMovimiento(m.id, que).catch(() => ({ error: "No se pudo quitar." }));
+      if (r.error) setError(r.error);
+      else {
+        mostrarToast(que.tienda ? "Quedó sin tienda asignada" : "Quedó sin tipo");
+        setD({ ...desde(m), ...(r.unidadId ? { unidad_id: r.unidadId } : {}), ...(que.tipo ? { tipo_id: "" } : {}) });
+        setVersion((v) => v + 1);
+      }
+    });
+  }
+
   function eliminar() {
     setError(null);
     empezar(async () => {
@@ -242,7 +257,8 @@ function Contenido({
   const rucValidado = d.ruc.trim() ? validarRucDv(d.ruc) : null;
 
   // Una tienda o un tipo que ya no está en la lista (SIN ASIGNAR, uno fuera del catálogo) se sigue mostrando.
-  const opcionesTienda = tiendas.some((t) => t.id === m.unidadId) ? tiendas : [{ id: m.unidadId, nombre: m.tienda }, ...tiendas];
+  const conLaSuya = tiendas.some((t) => t.id === m.unidadId) ? tiendas : [{ id: m.unidadId, nombre: m.tienda }, ...tiendas];
+  const opcionesTienda = conLaSuya.some((t) => t.id === d.unidad_id) ? conLaSuya : [{ id: d.unidad_id, nombre: "SIN ASIGNAR" }, ...conLaSuya];
   const opcionesCuenta = !m.cuentaId || cuentas.some((c) => c.id === m.cuentaId) ? cuentas : [{ id: m.cuentaId, nombre: m.cuenta }, ...cuentas];
 
   return (
@@ -368,6 +384,11 @@ function Contenido({
                 ))}
               </select>
             </label>
+            {puedeEscribir && !m.anulado && !m.tienda.toUpperCase().startsWith("SIN ASIGNAR") && (
+              <button type="button" disabled={pendiente} onClick={() => quitar({ tienda: true })} className={`-mt-1 self-start text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50 ${anilloFoco}`}>
+                Quitar la tienda (dejar sin asignar)
+              </button>
+            )}
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>Tipo</span>
               <select value={d.tipo_id} onChange={(e) => cambiar({ tipo_id: e.target.value })} required className={`${fieldClass} w-full`}>
@@ -383,6 +404,11 @@ function Contenido({
                 ))}
               </select>
             </label>
+            {puedeEscribir && !m.anulado && !!m.tipoId && (
+              <button type="button" disabled={pendiente} onClick={() => quitar({ tipo: true })} className={`-mt-1 self-start text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50 ${anilloFoco}`}>
+                Quitar el tipo (dejar pendiente)
+              </button>
+            )}
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>Descripción</span>
               <textarea value={d.descripcion} onChange={(e) => cambiar({ descripcion: e.target.value })} required rows={2} maxLength={500} className={`${fieldClass} w-full resize-y`} />

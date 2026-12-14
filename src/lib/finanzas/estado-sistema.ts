@@ -250,6 +250,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1014", que: "Cambios y reembolsos: lo cambiado en Monday vuelve al sistema, y los asesores pueden crearlos", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "monday_valores" } },
   { migracion: "1015", que: "Comunicación despacho: Novedades de los pedidos (lo que llegó distinto) y su gestión", prueba: { tipo: "columna", nombre: "despacho_pedidos_inventario_items", columna: "novedad_huella" } },
   { migracion: "1016", que: "Compras: la factura de cada compra como archivo, enlazada a su línea del libro", prueba: { tipo: "columna", nombre: "wms_compras", columna: "factura_ruta" } },
+  { migracion: "1022", que: "Conciliación: el pago de una tarjeta se concilia con su débito del banco", prueba: { tipo: "columna", nombre: "conc_pares", columna: "linea_par_id" } },
   { migracion: "1017", que: "Comunicación despacho: Retiros de bodega (la orden de retiro en PDF o imagen, para despacho)", prueba: { tipo: "columna", nombre: "despacho_retiros_bodega", columna: "archivo_ruta" } },
   { migracion: "1018", que: "Confirmación con IA de Costa Rica afinada con los pedidos reales (solo datos: instrucciones, ejemplos y palabras de zona)", prueba: { tipo: "tabla", nombre: "confirmacion_ia_ejemplos" } },
   { migracion: "1019", que: "Test productos: los tests en curso se leen solos de Meta y el cupo del mes (tests y gasto)", prueba: { tipo: "tabla", nombre: "testing_topes" } },

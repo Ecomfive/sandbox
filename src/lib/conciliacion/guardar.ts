@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { UNIDAD_SIN_ASIGNAR, huella } from "@/lib/finanzas/libro-excel";
 import { semanasDelivery, type FilaCierre, type FilaRepartidor, type FilaTiendaSemana } from "./delivery";
-import { DIAS_PAGO_COMPRA, DIAS_RETIRO, FUENTE_VENTAS, clasificarLinea, emparejar, sumarDias, type CobroEmp, type LineaEmp, type MovEmp, type OrdenEmp, type PagoCompraEmp, type Propuesta, type RetiroEmp, type SemanaDel } from "./emparejar";
+import { DIAS_PAGO_COMPRA, DIAS_PAGO_TARJETA, DIAS_RETIRO, FUENTE_VENTAS, clasificarLinea, emparejar, sumarDias, type CobroEmp, type LineaEmp, type LineaParEmp, type MovEmp, type OrdenEmp, type PagoCompraEmp, type Propuesta, type RetiroEmp, type SemanaDel } from "./emparejar";
 import { PREFIJO_PAGO_COMPRA } from "./pago-compra";
 import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { puedeRegistrarIngreso, repartirIngreso, type Reparto, type UnidadIngreso } from "./ingreso";
@@ -419,6 +419,48 @@ export async function leerToleranciaCent(supabase: SupabaseClient): Promise<numb
   return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 1), 500) : 1;
 }
 
+/**
+ * Las líneas sin conciliar de «la otra clase» de cuenta entre dos fechas: las de las tarjetas si `cuentaId` es un banco, y
+ * las de los bancos (solo débitos) si es una tarjeta. Son las candidatas a pareja de un pago de tarjeta. Sin la migración
+ * 1022 no hay ninguna: la conciliación sigue con lo demás.
+ */
+export async function leerLineasParTarjeta(supabase: SupabaseClient, cuentaId: string, desde: string, hasta: string): Promise<LineaParEmp[]> {
+  const usadas = await supabase.from("conc_pares").select("linea_par_id").eq("clase", "tarjeta").eq("estado", "confirmado").limit(5000);
+  if (usadas.error) return [];
+  const { data: cuentas, error: e1 } = await supabase.from("fin_cuentas").select("id, nombre, clase");
+  if (e1 || !cuentas) return [];
+  const esTarjeta = (c: { clase?: unknown }) => c.clase === "tarjeta";
+  const propia = cuentas.find((c) => c.id === cuentaId);
+  if (!propia) return [];
+  const otras = cuentas.filter((c) => c.id !== cuentaId && esTarjeta(c) !== esTarjeta(propia));
+  if (!otras.length) return [];
+  let q = supabase
+    .from("conc_lineas")
+    .select("id, cuenta_id, fecha, monto, descripcion, referencia")
+    .in("cuenta_id", otras.map((c) => c.id as string))
+    .gte("fecha", desde)
+    .lte("fecha", hasta)
+    .in("estado", ["pendiente", "sugerida"])
+    .order("fecha")
+    .limit(3000);
+  // Del banco solo sirven los débitos (el pago sale de la cuenta).
+  if (esTarjeta(propia)) q = q.lt("monto", 0);
+  const { data, error } = await q;
+  if (error) return [];
+  const tomadas = new Set((usadas.data ?? []).map((u) => u.linea_par_id as string));
+  const nombre = new Map(otras.map((c) => [c.id as string, c.nombre as string]));
+  return (data ?? [])
+    .filter((l) => !tomadas.has(l.id as string))
+    .map((l) => ({
+      id: l.id as string,
+      fecha: String(l.fecha).slice(0, 10),
+      monto: Number(l.monto),
+      cuenta: nombre.get(l.cuenta_id as string) ?? "otra cuenta",
+      descripcion: (l.descripcion as string) ?? "",
+      referencia: (l.referencia as string | null) ?? null,
+    }));
+}
+
 export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: string, mes: string): Promise<ResultadoRecalculo> {
   const inicio = `${mes.slice(0, 7)}-01`;
   const fin = sumarDias(`${new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 1)).toISOString().slice(0, 10)}`, -1);
@@ -486,7 +528,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
   });
 
   const propias = new Set(ids);
-  const [movsUsados, cobrosUsados, ordenesDeOtras, clientes, semanas, retiros, pagosDeCompras, pagosDeFinanciamientos] = await Promise.all([
+  const [movsUsados, cobrosUsados, ordenesDeOtras, clientes, semanas, retiros, pagosDeCompras, pagosDeFinanciamientos, lineasPar] = await Promise.all([
     confirmadosDe(supabase, "movimiento_id", movsDb.map((m) => m.id)),
     confirmadosDe(supabase, "cobro_id", cobrosDb.map((c) => c.id)),
     // Las órdenes son de todas las cuentas: la que ya es la propuesta elegida de una línea de otra cuenta u otro mes no
@@ -503,6 +545,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
     leerRetirosLibres(supabase, sumarDias(desde, -DIAS_RETIRO - 3), hasta),
     leerPagosCompraLibres(supabase, sumarDias(inicio, -DIAS_PAGO_COMPRA), sumarDias(fin, DIAS_PAGO_COMPRA)),
     leerPagosFinanciamientoLibres(supabase, sumarDias(inicio, -DIAS_PAGO_COMPRA), sumarDias(fin, DIAS_PAGO_COMPRA)),
+    leerLineasParTarjeta(supabase, cuentaId, sumarDias(inicio, -DIAS_PAGO_TARJETA), sumarDias(fin, DIAS_PAGO_TARJETA)),
   ]);
   const clienteDe = new Map(clientes.map((c) => [c.orden_id, c.nombre]));
   const movimientos: MovEmp[] = movsDb
@@ -541,7 +584,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
 
   const toleranciaCent = await leerToleranciaCent(supabase);
   const pagosCompra = [...pagosDeCompras, ...pagosDeFinanciamientos];
-  const r = emparejar(lineas, { movimientos, cobros, ordenes, semanas, retiros, pagosCompra }, { toleranciaCent }, new Set(descartadosDb.map((d) => d.grupo)));
+  const r = emparejar(lineas, { movimientos, cobros, ordenes, semanas, retiros, pagosCompra, lineasPar }, { toleranciaCent }, new Set(descartadosDb.map((d) => d.grupo)));
 
   // Se borran las sugerencias anteriores de estas líneas y se guardan las nuevas.
   for (let i = 0; i < ids.length; i += TROZO) {
@@ -563,6 +606,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
       ...(x.clase === "retiro" ? { retiro_id: x.id } : {}),
       ...(x.clase === "pago_compra" ? { pago_compra_id: x.id } : {}),
       ...(x.clase === "pago_financiamiento" ? { pago_financiamiento_id: x.id } : {}),
+      ...(x.clase === "tarjeta" ? { linea_par_id: x.id } : {}),
       monto: x.monto,
       comision: x.comision ?? 0,
       puntaje: p.puntaje,

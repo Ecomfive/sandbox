@@ -169,7 +169,7 @@ export interface PagoCompraEmp {
   codigo?: string | null;
 }
 
-export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra" | "pago_financiamiento";
+export type ClaseParte = "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra" | "pago_financiamiento" | "tarjeta";
 export type Metodo = "exacto" | "suma" | "corte" | "referencia" | "comision";
 
 export interface Parte {
@@ -740,6 +740,52 @@ function propuestasRetiro(l: LineaEmp, retiros: RetiroEmp[]): Propuesta[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Pago de una tarjeta: el débito «PAGO TDC» del banco y el «pago recibido» del extracto de la tarjeta
+// ---------------------------------------------------------------------------------------------
+
+/** Días entre que el banco debita el pago y la tarjeta lo muestra recibido. */
+export const DIAS_PAGO_TARJETA = 4;
+
+/** Una línea sin conciliar de la otra cuenta (la tarjeta si se concilia el banco, y al revés). */
+export interface LineaParEmp {
+  id: string;
+  fecha: string;
+  /** Con el signo con que vino en su extracto. */
+  monto: number;
+  cuenta: string;
+  descripcion: string;
+  referencia: string | null;
+}
+
+/**
+ * El pago de una tarjeta es un traspaso entre dos cuentas propias: el mismo monto, a pocos días, en el extracto del banco
+ * (un débito) y en el de la tarjeta (el pago recibido). Vincularlos deja conciliadas las dos líneas sin crear nada en el
+ * libro. Nunca se confirma solo (14 dic 2026, pedido de María José).
+ */
+function propuestasTarjeta(l: LineaEmp, pares: LineaParEmp[]): Propuesta[] {
+  if (!pares.length || !l.monto) return [];
+  const nombra = (t: string) => /\b(TDC|TARJETA|PAGO RECIBIDO|PAGO DE TARJETA|ABONO|SU PAGO|GRACIAS)\b/.test(normal(t));
+  const salida: Propuesta[] = [];
+  for (const p of pares) {
+    if (cent(Math.abs(p.monto)) !== cent(Math.abs(l.monto))) continue;
+    const dias = Math.abs(diasEntre(p.fecha, l.fecha));
+    if (dias > DIAS_PAGO_TARJETA) continue;
+    // Sin que alguna de las dos diga que es un pago de tarjeta no se propone: un débito y un consumo del mismo monto no son pareja.
+    if (!nombra(l.descripcion) && !nombra(p.descripcion)) continue;
+    salida.push({
+      lineaId: l.id,
+      grupo: "",
+      metodo: "exacto",
+      puntaje: 90 - dias * 3,
+      auto: false,
+      partes: [{ clase: "tarjeta", id: p.id, monto: l.monto }],
+      detalle: [`Pago de tarjeta · ${p.cuenta}`, fechaCorta(p.fecha), p.referencia ? `ref. ${p.referencia}` : null, p.descripcion.slice(0, 60)].filter(Boolean).join(" · "),
+    });
+  }
+  return salida;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Pagos de compras: una transferencia del banco que cubre varias órdenes (Compras › Pagos asignados)
 // ---------------------------------------------------------------------------------------------
 
@@ -860,7 +906,7 @@ function marcasDe(p: Parte): { ocupa: string[]; choca: string[] } {
  */
 export function emparejar(
   lineas: LineaEmp[],
-  datos: { movimientos: MovEmp[]; cobros: CobroEmp[]; ordenes: OrdenEmp[]; semanas?: SemanaDel[]; retiros?: RetiroEmp[]; pagosCompra?: PagoCompraEmp[] },
+  datos: { movimientos: MovEmp[]; cobros: CobroEmp[]; ordenes: OrdenEmp[]; semanas?: SemanaDel[]; retiros?: RetiroEmp[]; pagosCompra?: PagoCompraEmp[]; lineasPar?: LineaParEmp[] },
   opciones: Partial<Opciones> = {},
   /** Grupos que una persona ya descartó: no se vuelven a proponer. */
   descartados: Set<string> = new Set(),
@@ -881,6 +927,7 @@ export function emparejar(
       ...propuestasDelivery(l, semanas, o),
       ...propuestasRetiro(l, datos.retiros ?? []),
       ...propuestasPagoCompra(l, datos.pagosCompra ?? []),
+      ...propuestasTarjeta(l, datos.lineasPar ?? []),
       ...propuestasLibro(l, datos.movimientos, o),
     ];
     for (const p of propias) {
