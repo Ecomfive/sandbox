@@ -79,7 +79,7 @@ export async function avisarSeguridad(aviso: AvisoSeguridad): Promise<void> {
       // Sin la migración 0331 la regla de la tabla no conoce «seguridad»: sale como un aviso común, pero sale.
       if (error?.code === "23514") ({ error } = await supabase.from("notificaciones_usuario").insert(filas("mencion")));
       if (error) console.error("[avisos-seguridad] no se pudo avisar", aviso.motivo, error);
-    } else {
+    } else if (RECIBEN_AVISOS_SEGURIDAD.size) {
       console.warn("[avisos-seguridad] nadie de los que reciben estos avisos está disponible: queda solo en la bitácora", aviso.motivo);
     }
     await registrarAuditoria({ accion: "alerta_seguridad", entidad: "seguridad", entidadId: aviso.entidadId, detalle: `${aviso.titulo}. ${aviso.texto}`.slice(0, 1000) });

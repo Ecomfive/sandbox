@@ -78,6 +78,6 @@ test("avisos de la verificación en dos pasos: activada y quitada", () => {
 });
 
 test("los avisos de seguridad le llegan solo a Jhokser y a Hernán", () => {
-  assert.equal(RECIBEN_AVISOS_SEGURIDAD.size, 2);
+  assert.equal(RECIBEN_AVISOS_SEGURIDAD.size, 0); // 14 dic 2026: ya no le salen a nadie (quedan en la bitácora)
   assert.ok(!RECIBEN_AVISOS_SEGURIDAD.has("a3e6cde5-006a-42a6-91df-db2ac88dffbb"));
 });
