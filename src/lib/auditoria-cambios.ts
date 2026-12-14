@@ -18,6 +18,12 @@ export function calcularCambios(
 
 export const ETIQUETA_ACCION: Record<string, string> = {
   atc_nota_shopify: "Cambió la nota del pedido en Shopify",
+  editar_reglas_jornada: "Cambió las reglas de la jornada de asesores",
+  agregar_asesor_jornada: "Agregó un asesor a la jornada",
+  quitar_asesor_jornada: "Quitó un asesor de la jornada",
+  editar_horario_jornada: "Cambió el horario de un asesor",
+  editar_rotacion_jornada: "Cambió la rotación de un asesor",
+  anotar_extra_jornada: "Anotó la hora extra que reportó un asesor",
   comprobante_shopify: "Subió un comprobante a Shopify",
   quitar_comprobante_shopify: "Quitó un comprobante de Shopify",
   editar_costo_producto: "Cambió el costo",

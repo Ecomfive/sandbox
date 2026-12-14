@@ -98,6 +98,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "uso-sistema", etiqueta: "Uso del sistema (IDs Dropi)" },
       { clave: "tienda-pedidos", etiqueta: "Pedidos de tienda" },
       { clave: "tienda-asesores", etiqueta: "Asesores de tienda (rendimiento)" },
+      { clave: "tienda-jornada", etiqueta: "Jornada de asesores (horarios y horas)" },
       { clave: "tienda-reporteria", etiqueta: "Reportería de pedidos" },
       { clave: "tienda-confirmacion", etiqueta: "Confirmación de tienda" },
       { clave: "tienda-logistica", etiqueta: "Logística de tienda" },

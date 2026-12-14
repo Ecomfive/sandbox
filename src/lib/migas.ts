@@ -45,6 +45,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/tienda-pedidos/confirmacion/por-atender": "Por atender",
   "/tienda-pedidos/logistica": "Logística",
   "/tienda-pedidos/asesores": "Asesores",
+  "/tienda-pedidos/jornada": "Jornada de asesores",
   "/inventario-pedidos-despacho/cuanto-hay": "Mercancía existente",
   "/despacho-ciudad/devoluciones": "Devoluciones",
   "/despacho-ciudad/cambios": "Cambios y reembolsos",
