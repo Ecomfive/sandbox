@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { after } from "next/server";
+import { leerAlAbrir, soloLoTocado } from "@/lib/compras/cambios-ficha";
 import { activarTareasDeLlegada } from "@/lib/crm/tareas-servidor";
 import { rutaPropia, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -375,7 +376,7 @@ export async function vistaPreviaCompra(clave: string): Promise<{ codigo: string
 }
 
 /** Edita cualquier dato de una compra ya creada — todo junto, desde su ficha. */
-export async function actualizarCompra(formData: FormData): Promise<{ error?: string }> {
+export async function actualizarCompra(formData: FormData): Promise<{ error?: string; aviso?: string }> {
   const usuario = await requireModuloEscritura("compras");
   // Si con esto llega una compra (fecha de llegada o completada), se activan las tareas del CRM que la esperaban (29 oct 2026).
   after(() => activarTareasDeLlegada(createServiceClient()));
@@ -393,23 +394,45 @@ export async function actualizarCompra(formData: FormData): Promise<{ error?: st
 
   if (puedeEstado && !ESTADOS_VALIDOS.has(estadoDelFormulario)) return { error: "Elige un estado válido." };
 
-  const tipoYPais = await leerTipoYPais(formData);
-  if ("error" in tipoYPais) return tipoYPais;
-
   const supabase = createServiceClient();
   const { data: actualCompleta } = await supabase.from("wms_compras").select("*").eq("id", id).single();
   const actual = actualCompleta as Record<string, unknown> & { foto_url: string | null; etapa: string; estado: string } | null;
-  const etapa = puedeEtapa ? etapaDelFormulario : String(actual?.etapa ?? etapaDelFormulario);
-  const estado = puedeEstado ? estadoDelFormulario : String(actual?.estado ?? estadoDelFormulario);
+  // Cómo estaba la ficha al abrirse (14 dic 2026): lo que la persona no tocó no se escribe, así no pisa lo que otra persona
+  // cambió mientras la tenía abierta. Sin esto (una ficha abierta antes de publicar), se guarda todo como antes.
+  const alAbrir = actual ? leerAlAbrir(formData.get("_inicial")) : null;
+  const tocado = (campo: string) => !alAbrir || String(formData.get(campo) ?? "").trim() !== String(alAbrir.get(campo) ?? "").trim();
+  const choques: string[] = [];
+
+  const tocoTipoPais = !alAbrir || ["tipo", "pais", "paises_destino"].some(tocado);
+  const tipoYPaisLeido = tocoTipoPais ? await leerTipoYPais(formData) : null;
+  if (tipoYPaisLeido && "error" in tipoYPaisLeido) return tipoYPaisLeido;
+  const tipoYPais = tipoYPaisLeido ?? {
+    tipo: String(actual?.tipo ?? "pais"),
+    pais_id: (actual?.pais_id as string | null) ?? null,
+    paises_destino: (actual?.paises_destino as string[] | null) ?? [],
+  };
+  const etapa = puedeEtapa && tocado("etapa") ? etapaDelFormulario : String(actual?.etapa ?? etapaDelFormulario);
+  const estado = puedeEstado && tocado("estado") ? estadoDelFormulario : String(actual?.estado ?? estadoDelFormulario);
+  if (alAbrir && actual) {
+    if (etapa !== actual.etapa && actual.etapa !== alAbrir.get("etapa")) choques.push("etapa");
+    if (estado !== actual.estado && actual.estado !== alAbrir.get("estado")) choques.push("estado");
+  }
   // Una compra que sigue en una etapa que ya no se elige (la migración 0098 las mueve) puede guardarse sin cambiarla.
   if (!ETAPAS_VALIDAS.has(etapa) && etapa !== actual?.etapa) return { error: "Elige una etapa válida." };
   // Sin nombre se conserva el que tenía (el nombre es opcional: el título sale del N.º OC o del código).
-  const nombre = nombreEscrito || String(actual?.nombre ?? "") || String(actual?.codigo ?? "") || "Orden de compra";
+  const nombre = (tocado("nombre") ? nombreEscrito : "") || String(actual?.nombre ?? "") || String(actual?.codigo ?? "") || "Orden de compra";
   // Lo que la persona no puede cambiar (un dato oculto o de solo ver) no se toca: un campo oculto no viaja en el formulario y se guardaría vacío.
-  const { qty_total, monto_total, ...resto } = sinColumnasBloqueadas(leerCambios(formData), limites);
+  const leidos = sinColumnasBloqueadas(leerCambios(formData), limites);
+  let tocados: Partial<typeof leidos> = leidos;
+  if (alAbrir && actual) {
+    const r = soloLoTocado(leidos, sinColumnasBloqueadas(leerCambios(alAbrir), limites), actual);
+    tocados = r.cambios;
+    choques.push(...r.choques);
+  }
+  const { qty_total, monto_total, ...resto } = tocados;
   // Con productos vinculados, la cantidad y el monto los calcula el bloque «Productos»: el formulario no los pisa.
   const { count: lineas } = await supabase.from("wms_compra_items").select("id", { count: "exact", head: true }).eq("compra_id", id);
-  const sinPlanificar = (lineas ?? 0) > 0 ? resto : { ...resto, qty_total, ...(monto_total !== undefined ? { monto_total } : {}) };
+  const sinPlanificar = (lineas ?? 0) > 0 ? resto : { ...resto, ...(qty_total !== undefined ? { qty_total } : {}), ...(monto_total !== undefined ? { monto_total } : {}) };
   // Lo que mueve la planificación (la fecha de envío y la vía), con lo que ya tenía si la persona no puede cambiar la vía.
   const fechaEnvioNueva = resto.fecha_envio !== undefined ? resto.fecha_envio : ((actual?.fecha_envio as string | null) ?? null);
   const viasNuevas: string[] = resto.via_envio !== undefined ? resto.via_envio : ((actual?.via_envio as string[] | null) ?? []);
@@ -450,10 +473,33 @@ export async function actualizarCompra(formData: FormData): Promise<{ error?: st
     ]);
   }
 
-  if (actual && actual.foto_url !== cambios.foto_url) await borrarFotoSiEsNuestra(actual.foto_url);
+  if (actual && cambios.foto_url !== undefined && actual.foto_url !== cambios.foto_url) await borrarFotoSiEsNuestra(actual.foto_url);
 
   revalidatePath("/compras");
+  if (choques.length) {
+    const nombres = [...new Set(choques.map(nombreDeColumna))];
+    return { aviso: `Mientras tenías la ficha abierta, otra persona también cambió ${nombres.join(", ")}. Quedó lo que pusiste tú.` };
+  }
   return {};
+}
+
+/** El nombre de un dato de la compra para los avisos (por su columna). */
+function nombreDeColumna(columna: string): string {
+  const def = Object.values(CAMPOS_EDITABLES).find((d) => d.columna === columna);
+  if (def) return `«${def.etiqueta}»`;
+  const otros: Record<string, string> = {
+    etapa: "la etapa",
+    estado: "el estado",
+    nombre: "el nombre",
+    descripcion: "la descripción",
+    url_producto: "la URL del producto",
+    nota_proveedor: "la nota para Shen Zhen",
+    foto_url: "la foto",
+    paises_destino: "los países de destino",
+    pago1_quien: "quién paga el 1.er pago",
+    pago2_quien: "quién paga el 2.º pago",
+  };
+  return otros[columna] ?? columna;
 }
 
 /**

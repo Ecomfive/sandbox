@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { actualizarCompra, crearCompra, prepararSubidaFotoCompra, subirFotoCompraDesdeUrl, vistaPreviaCompra } from "./actions";
 import { numeroOC, otrosProductos } from "./def-compras";
 import { SelectorPais } from "./selector-pais";
@@ -20,6 +20,7 @@ import { Campo } from "@/components/ui/campo-ficha";
 import { fieldClass, labelClass } from "@/components/ui/field";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useFaltantes } from "@/components/ui/usar-faltantes";
+import { paresDeFormulario } from "@/lib/compras/cambios-ficha";
 import { CampoLista } from "./campo-lista";
 import { PastillaEtiqueta } from "./selector-etiquetas";
 import { CampoGobernado } from "./restricciones-contexto";
@@ -119,6 +120,14 @@ export function FormularioCompra({
   }, [pending, alCambiarGuardando]);
   const [error, setError] = useState<string | null>(null);
   const editando = !!compra;
+  // Cómo estaba la ficha al abrirse: al guardar viaja junto, y el servidor escribe solo lo que se tocó (no pisa lo que otra
+  // persona cambió mientras tanto). Después de guardar, lo guardado pasa a ser el punto de partida.
+  const alAbrir = useRef<string | null>(null);
+  useEffect(() => {
+    if (editando && formRef.current) alAbrir.current = paresDeFormulario(new FormData(formRef.current));
+    // Solo al abrirse: la ficha se vuelve a montar al cambiar de compra o de versión.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const esImportacion = compra ? compra.tipo === "importacion" : vista === "importacion";
   const paisInicial = compra?.paisCodigo ?? (vista !== "todos" && vista !== "importacion" ? vista : "");
   const { mostrarToast } = useToast();
@@ -138,6 +147,7 @@ export function FormularioCompra({
   function alEnviar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
+    if (editando && alAbrir.current) formData.set("_inicial", alAbrir.current);
     setError(null);
     startTransition(async () => {
       try {
@@ -149,6 +159,9 @@ export function FormularioCompra({
           if (creado && previa?.codigo && creado !== previa.codigo) mostrarToast(`La compra quedó como ${creado}: ${previa.codigo} ya lo había tomado otra compra.`, "info");
           const idNueva = editando ? null : ((resultado as { id?: string }).id ?? null);
           if (idNueva && alCreada) await alCreada(idNueva);
+          if (editando) alAbrir.current = paresDeFormulario(formData);
+          const aviso = "aviso" in resultado ? resultado.aviso : undefined;
+          if (aviso) mostrarToast(aviso, "info");
           setModificado(false);
           alGuardar();
         }
