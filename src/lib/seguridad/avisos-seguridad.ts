@@ -17,6 +17,7 @@ import {
   avisoRolConUsuarios,
   claveAviso,
   puedeModificarUsuarios,
+  MOTIVOS_QUE_AVISAN,
   RECIBEN_AVISOS_SEGURIDAD,
   type MotivoAviso,
   type TextoAviso,
@@ -63,7 +64,8 @@ export async function avisarSeguridad(aviso: AvisoSeguridad): Promise<void> {
     }
     const supabase = createServiceClient();
     const [personas, autor] = await Promise.all([personasConModulos(supabase, ["usuarios"]), autorActual()]);
-    const destinos = personas.filter((p) => !p.soloLectura && RECIBEN_AVISOS_SEGURIDAD.has(p.id)).map((p) => p.id);
+    // Desde el 14 dic 2026 solo avisan los intentos de ingreso frenados (`MOTIVOS_QUE_AVISAN`); lo demás va directo a la bitácora.
+    const destinos = MOTIVOS_QUE_AVISAN.has(aviso.motivo) ? personas.filter((p) => !p.soloLectura && RECIBEN_AVISOS_SEGURIDAD.has(p.id)).map((p) => p.id) : [];
     if (destinos.length) {
       const filas = (tipo: string) =>
         destinos.map((usuario_id) => ({
@@ -79,7 +81,7 @@ export async function avisarSeguridad(aviso: AvisoSeguridad): Promise<void> {
       // Sin la migración 0331 la regla de la tabla no conoce «seguridad»: sale como un aviso común, pero sale.
       if (error?.code === "23514") ({ error } = await supabase.from("notificaciones_usuario").insert(filas("mencion")));
       if (error) console.error("[avisos-seguridad] no se pudo avisar", aviso.motivo, error);
-    } else if (RECIBEN_AVISOS_SEGURIDAD.size) {
+    } else if (MOTIVOS_QUE_AVISAN.has(aviso.motivo)) {
       console.warn("[avisos-seguridad] nadie de los que reciben estos avisos está disponible: queda solo en la bitácora", aviso.motivo);
     }
     await registrarAuditoria({ accion: "alerta_seguridad", entidad: "seguridad", entidadId: aviso.entidadId, detalle: `${aviso.titulo}. ${aviso.texto}`.slice(0, 1000) });

@@ -9,6 +9,7 @@ import {
   avisoPuedeModificarUsuarios,
   avisoRolConUsuarios,
   claveAviso,
+  MOTIVOS_QUE_AVISAN,
   puedeModificarUsuarios,
   RECIBEN_AVISOS_SEGURIDAD,
   textoSeguro,
@@ -78,6 +79,11 @@ test("avisos de la verificación en dos pasos: activada y quitada", () => {
 });
 
 test("los avisos de seguridad le llegan solo a Jhokser y a Hernán", () => {
-  assert.equal(RECIBEN_AVISOS_SEGURIDAD.size, 0); // 14 dic 2026: ya no le salen a nadie (quedan en la bitácora)
+  assert.equal(RECIBEN_AVISOS_SEGURIDAD.size, 2);
   assert.ok(!RECIBEN_AVISOS_SEGURIDAD.has("a3e6cde5-006a-42a6-91df-db2ac88dffbb"));
+});
+
+test("solo avisan los intentos de ingreso frenados; lo demás queda en la bitácora (14 dic 2026)", () => {
+  assert.deepEqual([...MOTIVOS_QUE_AVISAN].sort(), ["ingreso_correo", "ingreso_ip"]);
+  for (const m of ["cuenta_nueva", "puede_modificar_usuarios", "rol_con_usuarios", "dos_pasos_activada", "dos_pasos_quitada"] as const) assert.ok(!MOTIVOS_QUE_AVISAN.has(m));
 });

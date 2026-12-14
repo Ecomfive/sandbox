@@ -19,11 +19,16 @@ export interface TextoAviso {
 }
 
 /**
- * A quiénes les llegan los avisos de seguridad como aviso y tarjeta en pantalla. Desde el 14 dic 2026, a nadie (pedido de Hernán: «no quiero que salgan
- * más», también salían al crear un usuario). Antes: Jhokser y Hernán (4 dic 2026). Se siguen guardando en la bitácora de Usuarios y roles
- * (`alerta_seguridad`). Para volver a recibirlos, poner aquí el id de `perfiles` de quien deba recibirlos.
+ * Los únicos a quienes les llegan los avisos de seguridad (4 dic 2026, pedido de Jhokser: a los demás no les deben salir): Jhokser y Hernán, por su id de `perfiles`. La bitácora (`alerta_seguridad`) los guarda igual.
  */
-export const RECIBEN_AVISOS_SEGURIDAD: ReadonlySet<string> = new Set<string>([]);
+export const RECIBEN_AVISOS_SEGURIDAD: ReadonlySet<string> = new Set(["2abacbe8-669a-4927-9beb-fb941a97540b", "ffe79fe4-bb46-4522-b35a-7b3005719d58"]);
+
+/**
+ * Los únicos motivos que salen como aviso y tarjeta (14 dic 2026, pedido de Hernán: «no quiero que salgan más», salían también al crear un usuario):
+ * los intentos de ingreso frenados (muchas claves equivocadas en un correo o desde una IP). Cuenta nueva, quién puede modificar Usuarios y roles,
+ * rol con usuarios y la verificación en dos pasos ya no avisan: quedan solo en la bitácora de Usuarios y roles (`alerta_seguridad`).
+ */
+export const MOTIVOS_QUE_AVISAN: ReadonlySet<MotivoAviso> = new Set<MotivoAviso>(["ingreso_correo", "ingreso_ip"]);
 
 /** La clave para no repetir un aviso (uno por motivo y asunto en la ventana de `LIMITES.avisoSeguridad`). */
 export const claveAviso = (motivo: MotivoAviso, ...partes: string[]): string => claveLimite(`aviso-${motivo.replace(/_/g, "-")}`, ...partes);
