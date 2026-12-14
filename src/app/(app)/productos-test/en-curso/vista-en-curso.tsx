@@ -93,7 +93,8 @@ export function VistaEnCurso({
   const [editandoTope, setEditandoTope] = useState(false);
   const restante = cupoRestante(uso, tope);
   const nombreMes = MESES[Number(mes.slice(5, 7)) - 1] ?? mes;
-  const paraPausar = enCurso.filter((t) => t.gasto !== null && alertaCorte({ gasto: t.gasto, compras: t.compras ?? 0, cpa: t.cpa, ctr: t.ctr }));
+  // Los olvidados (más de DIAS_LECTURA_TEST días en «Testeando») no cuentan: ya no se leen ni se pausan.
+  const paraPausar = enCurso.filter((t) => !esTestOlvidado(t.fechaTest, hoy) && t.gasto !== null && alertaCorte({ gasto: t.gasto, compras: t.compras ?? 0, cpa: t.cpa, ctr: t.ctr }));
 
   function leer() {
     iniciarLectura(async () => {
@@ -221,7 +222,7 @@ export function VistaEnCurso({
               </thead>
               <tbody>
                 {enCurso.map((t) => {
-                  const alerta = t.gasto === null ? null : alertaCorte({ gasto: t.gasto, compras: t.compras ?? 0, cpa: t.cpa, ctr: t.ctr });
+                  const alerta = t.gasto === null || esTestOlvidado(t.fechaTest, hoy) ? null : alertaCorte({ gasto: t.gasto, compras: t.compras ?? 0, cpa: t.cpa, ctr: t.ctr });
                   return (
                     <tr key={t.id} className={alerta ? "bg-privado/5" : undefined}>
                       <td className={celda}>
