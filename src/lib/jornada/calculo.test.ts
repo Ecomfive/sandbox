@@ -107,3 +107,25 @@ test("las sumas y las tendencias", () => {
   assert.equal(tendenciasDe([tarde("a"), bien("b")], [bien("c")], R).length, 0);
   assert.equal(tendenciasDe([tarde("a"), tarde("b")], [tarde("c"), tarde("d")], R).length, 1);
 });
+
+test("una hora seguida lejos de su hora es el almuerzo, tomado fuera de horario", () => {
+  // Turno de 7 a 15 con almuerzo a las 11:00; se fue a almorzar a las 13:32 y volvió a las 14:33.
+  const d = calc(calcularDia({ fecha: "2026-12-14", horario: { entra: h("7:00"), sale: h("15:00"), almuerzo: h("11:00") }, tramos: [tr("7:00", "13:32"), tr("14:33", "15:00")], reportado: null, momento: "pasado", ahora: null }, R));
+  assert.deepEqual(d.almuerzo, [h("13:32"), h("14:33")]);
+  assert.equal(d.sinActividad, 0);
+  assert.equal(d.almuerzoDeMas, 1); // 61 min: un minuto de más no se marca
+  assert.equal(d.almuerzoDesfase, 152);
+  const marcas = marcasDelDia(d, R);
+  assert.equal(marcas.length, 1);
+  assert.equal(marcas[0].tipo, "almuerzo_hora");
+  assert.ok(marcas[0].severidad <= 2, "es un aviso, no llega a grave");
+  const e = estadoDia(d, R);
+  assert.equal(e.etiqueta, "Almuerzo fuera de hora");
+  assert.ok(e.severidad <= 2);
+});
+
+test("un hueco de otro largo lejos de su hora sigue siendo una pausa", () => {
+  const d = calc(calcularDia({ fecha: "2026-12-14", horario: { entra: h("7:00"), sale: h("15:00"), almuerzo: h("11:00") }, tramos: [tr("7:00", "13:32"), tr("14:12", "15:00")], reportado: null, momento: "pasado", ahora: null }, R));
+  assert.equal(d.almuerzo, null);
+  assert.equal(d.sinActividad, 40);
+});
