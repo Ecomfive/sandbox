@@ -22,6 +22,7 @@ import { GestionPedido } from "./gestion-pedido";
 import { NovedadServientrega } from "./novedad-servientrega";
 import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
+import { EditarNota } from "./editar-nota";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
 import { VerificarDevolucion } from "./verificar-devolucion";
@@ -390,6 +391,12 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
             {conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "entregada" && (
               <div className="flex">
                 <EditarDireccion key={`${cliente?.direccion ?? ""}|${cliente?.corregimiento ?? ""}`} ordenId={orden.id} direccion={cliente?.direccion ?? null} corregimiento={cliente?.corregimiento ?? null} />
+              </div>
+            )}
+            {/* La nota de Shopify también se corrige desde aquí (14 dic 2026), en cualquier estado del pedido: corregir una nota no mueve nada. */}
+            {conGestionAtc && puedeEscribir && !esc.soloFinanzas && (
+              <div className="flex">
+                <EditarNota ordenId={orden.id} />
               </div>
             )}
             <div className="flex flex-col gap-2">
