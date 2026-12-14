@@ -100,3 +100,15 @@ test("la extensión conoce el lector de Tu Winner y lo corre igual que la consol
   const m = JSON.parse(ext("manifest.json")) as { host_permissions: string[] };
   assert.ok(m.host_permissions.includes("https://app.tuwinner.com/*"));
 });
+
+test("un stock de relleno (más de mil millones) queda vacío y no frena la lectura", () => {
+  const l = leerLectura({
+    leido_en: "2026-12-14T18:00:00Z",
+    paises: { CO: [{ tw_id: "abc12345", dropi_id: "1640456", nombre: "Producto de Colombia", precio: 100000, stock: 3148897911, ventas7: 12, dias: [["2026-12-13", 3148897911], ["2026-12-14", 40]] }] },
+  });
+  const p = l!.paises.CO![0];
+  assert.equal(p.stock, null);
+  assert.equal(p.precio, 100000);
+  assert.equal(p.ventas7, 12);
+  assert.deepEqual(p.dias, [["2026-12-14", 40]]);
+});
