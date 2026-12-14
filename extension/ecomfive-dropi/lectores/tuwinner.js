@@ -4,7 +4,8 @@
 // Lo corre la extensión «Ecomfive · Dropi» (lector `tuwinner`, copia exacta en extension/ecomfive-dropi/lectores/tuwinner.js) o, a mano, la consola:
 //   leerTuWinner({ tuwinner: "<dirección firmada>" }); "iniciado"
 //   JSON.stringify(window.__tuwinner)
-// México va por la ruta «mex» de su API (no «mx»). Costa Rica no está en Tu Winner.
+// México va por la ruta «mex» de su API (no «mx») y Colombia por «col». Costa Rica no está en Tu Winner.
+// 14 dic 2026 (pedido de Hernán): también Colombia, Ecuador y Guatemala; de cada país, los 300 que más venden (Colombia tiene más de 2.000).
 
 async function leerTuWinner(subida) {
   const estado = (window.__tuwinner = { fase: "inicio", productos: 0, inicio: new Date().toISOString(), fin: null, resultado: null, error: null });
@@ -12,7 +13,8 @@ async function leerTuWinner(subida) {
   try {
     const token = localStorage.getItem("old_user_t");
     if (!token || location.pathname.startsWith("/auth")) throw new Error("No hay sesión de Tu Winner en esta página: entra con la cuenta de Ecomfive.");
-    const RUTAS = { PA: "pa", MX: "mex" };
+    const RUTAS = { PA: "pa", MX: "mex", CO: "col", EC: "ec", GT: "gt" };
+    const TOPE = 300;
     const salida = { leido_en: new Date().toISOString(), paises: {} };
     for (const [pais, ruta] of Object.entries(RUTAS)) {
       estado.fase = pais;
@@ -49,10 +51,10 @@ async function leerTuWinner(subida) {
           });
         }
         estado.productos += (j.items || []).length;
-        if (pagina >= (j.totalPages || 1)) break;
+        if (pagina >= (j.totalPages || 1) || items.length >= TOPE) break;
         await espera(700);
       }
-      salida.paises[pais] = items;
+      salida.paises[pais] = items.slice(0, TOPE);
     }
     estado.fase = "subida";
     const r = await fetch(subida.tuwinner, { method: "PUT", headers: { "x-upsert": "true", "content-type": "application/json" }, body: new Blob([JSON.stringify(salida)], { type: "application/json" }) });

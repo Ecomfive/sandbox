@@ -3,14 +3,14 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { diasDeStock, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 import { cargarGanadores, cargarLecturas, cargarSeguimiento, rangoDeVentas, type Seguimiento } from "../datos";
 import { EncabezadoTuWinner } from "../encabezado";
-import { fechaCorta, n, NOMBRE_PAIS } from "../formato";
+import { fechaCorta, n, NOMBRE_PAIS, precioPais } from "../formato";
 import { ElegirProducto } from "./elegir-producto";
 
 export const metadata = { title: "Seguimiento · Tu Winner" };
 
 export const dynamic = "force-dynamic";
 
-const PRODUCTO = /^(PA|MX)-(\d{1,9})$/;
+const PRODUCTO = /^(PA|MX|CO|EC|GT)-(\d{1,9})$/;
 
 /** Las ventas de cada día en barras (con los reabastecimientos en verde detrás), como en el boceto. */
 function Grafica({ s }: { s: Seguimiento }) {
@@ -66,7 +66,7 @@ function Grafica({ s }: { s: Seguimiento }) {
   );
 }
 
-const precio = (pais: PaisTuWinner, v: number | null) => (v === null ? "—" : pais === "PA" ? `$${v.toFixed(2)}` : `MX$${n(v)}`);
+const precio = (pais: PaisTuWinner, v: number | null) => (v === null ? "—" : precioPais(pais, v));
 
 /** El historial: cuándo entró a los ganadores, los reabastecimientos, los cambios de precio o de proveedor, los días seguidos, el stock y lo nuestro. */
 function Historial({ s }: { s: Seguimiento }) {
@@ -171,7 +171,7 @@ export default async function SeguimientoPage({ searchParams }: { searchParams: 
   const supabase = createServiceClient();
   const [ganadores, lecturas] = await Promise.all([cargarGanadores(supabase, false), cargarLecturas(supabase, 1)]);
   const escribe = !u.modulosSoloLectura.includes("tu-winner");
-  const todos = ganadores ? [...ganadores.PA, ...ganadores.MX] : [];
+  const todos = ganadores ? Object.values(ganadores).flat() : [];
   const elegido = PRODUCTO.exec(String(p ?? "")) ?? (todos[0] ? PRODUCTO.exec(`${todos[0].pais}-${todos[0].dropiId}`) : null);
   const s = elegido && ganadores ? await cargarSeguimiento(supabase, elegido[1] as PaisTuWinner, elegido[2], ganadores) : null;
   const opciones = todos.map((g) => ({ valor: `${g.pais}-${g.dropiId}`, etiqueta: `${NOMBRE_PAIS[g.pais]} · ${g.nombre}${g.proveedor ? ` · ${g.proveedor}` : ""}` }));

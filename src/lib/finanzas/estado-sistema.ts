@@ -253,6 +253,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1017", que: "Comunicación despacho: Retiros de bodega (la orden de retiro en PDF o imagen, para despacho)", prueba: { tipo: "columna", nombre: "despacho_retiros_bodega", columna: "archivo_ruta" } },
   { migracion: "1018", que: "Confirmación con IA de Costa Rica afinada con los pedidos reales (solo datos: instrucciones, ejemplos y palabras de zona)", prueba: { tipo: "tabla", nombre: "confirmacion_ia_ejemplos" } },
   { migracion: "1019", que: "Test productos: los tests en curso se leen solos de Meta y el cupo del mes (tests y gasto)", prueba: { tipo: "tabla", nombre: "testing_topes" } },
+  { migracion: "1020", que: "Tu Winner: Colombia, Ecuador y Guatemala", prueba: { tipo: "check", nombre: "tuwinner_productos_pais_check", valor: "GT" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

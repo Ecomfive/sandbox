@@ -2,6 +2,7 @@ import { requireModulo } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cargarGanadores, cargarLecturas, rangoDeVentas } from "../datos";
 import { EncabezadoTuWinner } from "../encabezado";
+import { textoResumen } from "../formato";
 
 export const metadata = { title: "Cómo se actualiza · Tu Winner" };
 
@@ -52,7 +53,7 @@ export default async function ComoPage() {
                   <span className="f">{fechaHora(l.inicio)}</span>
                   <span>
                     {l.estado === "listo"
-                      ? `${l.resumen?.PA ?? 0} ganadores de Panamá y ${l.resumen?.MX ?? 0} de México`
+                      ? textoResumen(l.resumen)
                       : l.estado === "corriendo"
                         ? "Leyendo…"
                         : `No se pudo: ${l.error ?? "sin detalle"}`}

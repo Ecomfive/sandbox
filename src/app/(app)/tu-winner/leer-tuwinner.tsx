@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
-import { VERSION_EXTENSION_TUWINNER } from "@/lib/tuwinner/lector";
+import { VERSION_EXTENSION_TUWINNER, VERSION_EXTENSION_TUWINNER_PAISES } from "@/lib/tuwinner/lector";
 import { empezarLecturaTuWinner, fallarLecturaTuWinner, procesarLecturaTuWinner } from "./actions";
+import { textoResumen } from "./formato";
 
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const anterior = (tiene: string, pide: string) => {
@@ -57,7 +58,7 @@ export function LeerTuWinner({ leidoHoy, auto, iniciar = false }: { leidoHoy: bo
       for (let i = 0; i < 150; i++) {
         await esperar(2000);
         a = await pedirExtension<(AvanceLector & { productos?: number }) | null>({ tipo: "avance", lector: "tuwinner" }).catch(() => a);
-        if (a?.productos) setEstado({ texto: `Leyendo los ganadores de Panamá y México: ${a.productos}…`, tipo: "info" });
+        if (a?.productos) setEstado({ texto: `Leyendo los ganadores de Tu Winner: ${a.productos}…`, tipo: "info" });
         if (a?.fin) break;
       }
       if (!a?.fin) throw new Error("Tu Winner tardó demasiado en responder.");
@@ -68,7 +69,7 @@ export function LeerTuWinner({ leidoHoy, auto, iniciar = false }: { leidoHoy: bo
         id = null;
         throw new Error(g.error);
       }
-      setEstado({ texto: `Listo: ${g.resumen.PA ?? 0} ganadores de Panamá y ${g.resumen.MX ?? 0} de México.`, tipo: "bien" });
+      setEstado({ texto: `Listo: ${textoResumen(g.resumen)}.${anterior(hola.version, VERSION_EXTENSION_TUWINNER_PAISES) ? ` Para leer también Colombia, Ecuador y Guatemala, actualiza la extensión a la ${VERSION_EXTENSION_TUWINNER_PAISES}.` : ""}`, tipo: "bien" });
       router.refresh();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "No se pudo leer Tu Winner.";

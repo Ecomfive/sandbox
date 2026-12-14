@@ -12,11 +12,11 @@ test("el mismo producto en Panamá y México se junta por su SKU o por el nombre
   ]);
   assert.equal(g.length, 3);
   const drenaje = g.find((x) => x.skuId === "sku-drenaje")!;
-  assert.deepEqual(drenaje.ventas, { PA: 1621, MX: 2468 });
+  assert.deepEqual(drenaje.ventas, { PA: 1621, MX: 2468, CO: 0, EC: 0, GT: 0 });
   // El nombre del grupo es el del que más vende.
   assert.equal(drenaje.nombre, "Drenaje Linfático Gota D Apoyo Linfático");
   const tobillera = g.find((x) => x.nombre.startsWith("Tobillera"))!;
-  assert.deepEqual(tobillera.ventas, { PA: 40, MX: 597 });
+  assert.deepEqual(tobillera.ventas, { PA: 40, MX: 597, CO: 0, EC: 0, GT: 0 });
   assert.equal(tobillera.miembros.length, 2);
 });
 

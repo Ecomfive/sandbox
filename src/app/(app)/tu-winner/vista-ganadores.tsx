@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Bandera } from "@/components/paises/bandera";
-import type { PaisTuWinner } from "@/lib/tuwinner/tuwinner";
+import { PAISES_TUWINNER, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 import type { EstadoGanador, Ganador } from "./datos";
-import { n, testBueno } from "./formato";
+import { n, NOMBRE_PAIS, precioPais, testBueno } from "./formato";
 import { ConFotoGrande, EtiquetasGanador, FotoProducto, Spark } from "./piezas";
 
 type Filtro = "todos" | EstadoGanador | "sin_test" | "buen_test";
@@ -22,24 +22,20 @@ const pasaFiltro = (x: Ganador, f: Filtro) =>
 type Vista = "todos" | PaisTuWinner;
 
 /**
- * «Ganadores» de Tu Winner (igual al boceto): el país (Panamá, México; Costa Rica no está en Tu Winner), el resumen, los filtros y la lista ordenada por
+ * «Ganadores» de Tu Winner (igual al boceto): el país (Panamá, México, Colombia, Ecuador y Guatemala; Costa Rica no está en Tu Winner), el resumen, los filtros y la lista ordenada por
  * ventas de 7 días con su línea de ventas por día, stock y cómo está cada uno en el sistema.
  */
 export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, Ganador[]> }) {
   // 14 dic 2026 (pedido de Hernán): todos los países juntos por defecto, para no tener que ir país por país.
   const [vista, setVista] = useState<Vista>("todos");
   const [filtro, setFiltro] = useState<Filtro>("todos");
-  const todos = vista === "todos" ? [...ganadores.PA, ...ganadores.MX].sort((a, b) => b.ventas7 - a.ventas7) : ganadores[vista];
+  // Todos juntos: por ventas de 7 días (Colombia vende más unidades; el puesto de cada país va junto a la bandera).
+  const todos = vista === "todos" ? Object.values(ganadores).flat().sort((a, b) => b.ventas7 - a.ventas7) : ganadores[vista];
   const cuenta = (f: Filtro) => todos.filter((x) => pasaFiltro(x, f)).length;
   const tot = todos.reduce((a, x) => a + x.ventas7, 0);
   const lista = todos.filter((x) => pasaFiltro(x, filtro));
-  const precio = (x: Ganador) => {
-    if (x.precio === null) return null;
-    const moneda = x.pais === "PA" ? "$" : "MX$";
-    return x.pais === "PA"
-      ? `${moneda}${x.precio.toFixed(2)}${x.sugerido !== null ? ` · sugerido ${moneda}${x.sugerido.toFixed(2)}` : ""}`
-      : `${moneda}${n(x.precio)}${x.sugerido !== null && x.sugerido !== x.precio ? ` · sugerido ${moneda}${n(x.sugerido)}` : ""}`;
-  };
+  const precio = (x: Ganador) =>
+    x.precio === null ? null : `${precioPais(x.pais, x.precio)}${x.sugerido !== null && x.sugerido !== x.precio ? ` · sugerido ${precioPais(x.pais, x.sugerido)}` : ""}`;
   const elegir = (v: Vista) => {
     setVista(v);
     setFiltro("todos");
@@ -49,11 +45,11 @@ export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, 
     <section style={{ display: "grid", gap: 16 }}>
       <div className="paises">
         <button type="button" className="pais" aria-pressed={vista === "todos"} onClick={() => elegir("todos")}>
-          Todos los países <span className="n">{n(ganadores.PA.length + ganadores.MX.length)} ganadores</span>
+          Todos los países <span className="n">{n(Object.values(ganadores).reduce((a, l) => a + l.length, 0))} ganadores</span>
         </button>
-        {(["PA", "MX"] as const).map((c) => (
+        {PAISES_TUWINNER.map((c) => (
           <button key={c} type="button" className="pais" aria-pressed={vista === c} onClick={() => elegir(c)}>
-            <Bandera codigo={c} /> {c === "PA" ? "Panamá" : "México"} <span className="n">{n(ganadores[c].length)} ganadores</span>
+            <Bandera codigo={c} /> {NOMBRE_PAIS[c]} <span className="n">{n(ganadores[c].length)} ganadores</span>
           </button>
         ))}
         <button type="button" className="pais" disabled title="Tu Winner no tiene Costa Rica">
@@ -103,7 +99,7 @@ export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, 
         {lista.length ? (
           lista.map((x) => (
             <div key={`${x.pais}-${x.dropiId}`} className="fila">
-              <span className="rank" title={`N.º ${x.posicion} de ${x.pais === "PA" ? "Panamá" : "México"} en Tu Winner`}>
+              <span className="rank" title={`N.º ${x.posicion} de ${NOMBRE_PAIS[x.pais]} en Tu Winner`}>
                 {vista === "todos" && <Bandera codigo={x.pais} className="mr-1 inline-block align-[-2px]" />}
                 {x.posicion}
               </span>
