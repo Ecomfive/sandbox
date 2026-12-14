@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { NOMBRE_CATEGORIA } from "@/lib/jornada/acciones";
-import { horasDelDia, marcasDelDia, NOMBRE_SEVERIDAD, severidad, veredictoDelDia, type DiaJornada, type Reglas, type Severidad } from "@/lib/jornada/calculo";
+import { DESFASE_ALMUERZO, horasDelDia, marcasDelDia, NOMBRE_SEVERIDAD, severidad, veredictoDelDia, type DiaJornada, type Reglas, type Severidad } from "@/lib/jornada/calculo";
 import type { DetalleDia, HoraDetalle } from "@/lib/jornada/detalle";
 import { dur, fechaCorta, hm } from "@/lib/jornada/zona";
 import { detalleDelDia } from "./actions";
@@ -59,7 +59,8 @@ export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEdit
   const entrada: [string, Severidad] = d.tarde >= 2 ? [`+${Math.round(d.tarde)} min tarde`, severidad(d.tarde, reglas)] : d.entro !== null && d.entro <= d.ini - 2 ? [`${d.ini - d.entro} min antes`, 0] : ["A tiempo", 0];
   const finalizado = d.momento === "pasado" || (d.salio !== null && d.salio >= d.fin);
   const salida: [string, Severidad] = d.antes >= 2 ? [`${Math.round(d.antes)} min antes`, severidad(d.antes, reglas)] : d.salio !== null && d.salio >= d.fin + 2 ? [`+${d.salio - d.fin} min después`, 0] : finalizado ? ["A su hora", 0] : ["En curso", 0];
-  const almuerzo: [string, Severidad] = d.almuerzoDeMas >= 2 ? [`+${Math.round(d.almuerzoDeMas)} min de más`, severidad(d.almuerzoDeMas, reglas)] : d.almuerzo ? ["Dentro de la hora", 0] : ["Sin almuerzo registrado", 1];
+  const fueraDeHora = d.almuerzo !== null && Math.abs(d.almuerzoDesfase) >= DESFASE_ALMUERZO;
+  const almuerzo: [string, Severidad] = d.almuerzoDeMas >= 2 ? [`+${Math.round(d.almuerzoDeMas)} min de más`, severidad(d.almuerzoDeMas, reglas)] : fueraDeHora ? ["Fuera de su hora", Math.min(2, severidad(Math.abs(d.almuerzoDesfase), reglas)) as Severidad] : d.almuerzo ? ["Dentro de la hora", 0] : ["Sin almuerzo registrado", 1];
 
   const accionesTotal = detalle ? detalle.conteo.conf + detalle.conteo.etq + detalle.conteo.msj + detalle.conteo.otra : 0;
   const mejor = detalle?.horas.reduce<HoraDetalle | null>((m, h) => (h.acciones.length > (m?.acciones.length ?? 0) ? h : m), null) ?? null;
