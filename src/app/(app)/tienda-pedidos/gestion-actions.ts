@@ -24,6 +24,9 @@ import {
   marcarPagadoEnShopify,
   marcarPreparadoEnShopify,
   ponerDireccionEnNotaShopify,
+  cambiarNotaEnShopify,
+  leerNotaEnShopify,
+  NotaCambiada,
   ponerEnEsperaEnShopify,
   quitarEntregadoEnShopify,
   quitarPreparadoEnShopify,
@@ -37,6 +40,7 @@ import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
+import { leerNotaNueva, lineaCambioNota, normalizarNota } from "@/lib/tienda/nota-shopify";
 import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
 import { cargarMotivosExtra } from "@/lib/tienda/motivos-datos";
 import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
@@ -595,6 +599,50 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   if (!enNota) return { ok: true, texto: "Dirección cambiada en Shopify." };
   const aviso = enNota.larga ? " Es larga: puede descuadrar el ticket, resúmela si puedes." : enNota.resumida ? " Se resumió para que quepa en el ticket." : "";
   return { ok: true, texto: `Shopify no deja cambiar la dirección de esta tienda: quedó en el sistema y escrita limpia en la nota del pedido.${aviso}` };
+}
+
+/** La nota del pedido tal como está hoy en Shopify, para abrir el editor (14 dic 2026): no la copia de 500 caracteres que guarda el sistema. */
+export async function leerNotaShopifyPedido(ordenId: string): Promise<{ nota: string } | { error: string }> {
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  try {
+    return { nota: normalizarNota(await leerNotaEnShopify(ctx.app, ctx.orden.numero)) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo leer la nota en Shopify." };
+  }
+}
+
+export type ResultadoEditarNota = { ok: true; texto: string } | { cambio: true; actual: string } | { error: string };
+
+/**
+ * Cambia la nota del pedido en Shopify (14 dic 2026, pedido de Jhokser: la nota de Shopify sale en el ticket de despacho y solo se podía cambiar en Shopify).
+ * Primero Shopify; si lo aceptó, la copia del sistema (`ven_ordenes_clientes.notas`) y una línea en la cronología con lo de antes. También en un pedido
+ * entregado o cancelado. `vista` es la nota que la persona vio al abrir el editor: si en Shopify es otra, devuelve `{ cambio, actual }` sin escribir; con
+ * `null` (la persona eligió guardar la suya de todos modos) no se comprueba. Las notas del equipo no cambian y nunca se mandan a Shopify.
+ */
+export async function editarNotaPedido(ordenId: string, notaCruda: unknown, vistaCruda: unknown): Promise<ResultadoEditarNota> {
+  const leida = leerNotaNueva(notaCruda);
+  if ("error" in leida) return leida;
+  if (vistaCruda !== null && typeof vistaCruda !== "string") return { error: "La nota que viste no es válida." };
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  let antes: string;
+  try {
+    const r = await cambiarNotaEnShopify(ctx.app, ctx.orden.numero, leida.nota, vistaCruda);
+    if (!r.cambio) return { ok: true, texto: "La nota ya estaba así en Shopify." };
+    antes = r.antes;
+  } catch (e) {
+    if (e instanceof NotaCambiada) return { cambio: true, actual: normalizarNota(e.actual) };
+    return { error: e instanceof Error ? e.message : "Shopify no cambió la nota." };
+  }
+  const supabase = createServiceClient();
+  // La copia del sistema guarda como mucho 500 caracteres, como cuando llega de Shopify.
+  await supabase.from("ven_ordenes_clientes").update({ notas: leida.nota.slice(0, 500) || null }).eq("orden_id", ctx.orden.id);
+  const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+  await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: lineaCambioNota(antes, leida.nota).slice(0, 1000), autor: quien });
+  // En la auditoría no va el texto (puede traer datos del cliente): solo que se cambió.
+  await registrarAuditoria({ accion: "atc_nota_shopify", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${leida.nota ? "cambió" : "borró"} la nota del pedido en Shopify` });
+  return { ok: true, texto: leida.nota ? "Nota cambiada en Shopify." : "Nota borrada en Shopify." };
 }
 
 export type ResultadoOrdenarDireccion = { ok: true; propuesta: DireccionOrdenada; cambia: boolean } | { error: string };

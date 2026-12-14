@@ -3,6 +3,7 @@
 // cómo quedaron en Shopify. Necesita que la tienda haya aprobado `write_orders` en su app; si no, lanza el error en palabras del equipo. Solo servidor.
 
 import { notaConCambioDeDireccion } from "./direccion-nota";
+import { mismaNota } from "./nota-shopify";
 import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
 
 const VERSION_API = "2026-07";
@@ -528,6 +529,48 @@ export async function ponerDireccionEnNotaShopify(app: AppTienda, numero: string
   if (errores.length) throw new Error(`Shopify no dejó la dirección en la nota: ${errores[0].message}`);
   if ((r.orderUpdate?.order?.note ?? "").trim() !== nota.trim()) throw new Error("Shopify no dejó la nota como se pidió.");
   return nota;
+}
+
+/** La nota de Shopify cambió mientras la persona la editaba: trae la que hay hoy (14 dic 2026). */
+export class NotaCambiada extends Error {
+  constructor(readonly actual: string) {
+    super("La nota cambió en Shopify mientras la editabas.");
+    this.name = "NotaCambiada";
+  }
+}
+
+/** La nota del pedido tal como está hoy en Shopify (no la copia de 500 caracteres del sistema). */
+export async function leerNotaEnShopify(app: AppTienda, numero: string): Promise<string> {
+  const token = await tokenConEscritura(app);
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { note: string | null } | null }>(app, token, "query($id: ID!) { order(id: $id) { note } }", { id: pedido.id });
+  if (!d.order) throw new Error("Shopify no encontró el pedido.");
+  return d.order.note ?? "";
+}
+
+/**
+ * Cambia la nota del pedido en Shopify (14 dic 2026, pedido de Jhokser). Funciona también en un pedido entregado o cancelado: corregir una nota no mueve nada.
+ * `vista` es la nota que la persona vio al abrir el editor: si hoy es otra (alguien la cambió en Shopify), lanza `NotaCambiada` y no escribe; con `null` se
+ * escribe sin comprobarlo. Vuelve a leer para confirmar que quedó. Devuelve la nota de antes y si cambió algo (la misma nota no escribe nada).
+ */
+export async function cambiarNotaEnShopify(app: AppTienda, numero: string, nota: string, vista: string | null): Promise<{ antes: string; cambio: boolean }> {
+  const token = await tokenConEscritura(app);
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { note: string | null } | null }>(app, token, "query($id: ID!) { order(id: $id) { note } }", { id: pedido.id });
+  if (!d.order) throw new Error("Shopify no encontró el pedido.");
+  const antes = d.order.note ?? "";
+  if (vista !== null && !mismaNota(antes, vista)) throw new NotaCambiada(antes);
+  if (mismaNota(antes, nota)) return { antes, cambio: false };
+  const r = await graphql<{ orderUpdate: { order: { note: string | null } | null; userErrors: { message: string }[] } | null }>(
+    app,
+    token,
+    "mutation($input: OrderInput!) { orderUpdate(input: $input) { order { note } userErrors { message } } }",
+    { input: { id: pedido.id, note: nota } },
+  );
+  const errores = r.orderUpdate?.userErrors ?? [];
+  if (errores.length) throw new Error(`Shopify no cambió la nota: ${errores[0].message}`);
+  if (!mismaNota(r.orderUpdate?.order?.note, nota)) throw new Error("Shopify no dejó la nota como se pidió.");
+  return { antes, cambio: true };
 }
 
 /**
