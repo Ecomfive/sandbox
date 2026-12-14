@@ -23,6 +23,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   quitar_asesor_jornada: "Quitó un asesor de la jornada",
   editar_horario_jornada: "Cambió el horario de un asesor",
   editar_rotacion_jornada: "Cambió la rotación de un asesor",
+  editar_cambio_horario_jornada: "Cambió la fecha desde la que rige el horario de un asesor",
   anotar_extra_jornada: "Anotó la hora extra que reportó un asesor",
   comprobante_shopify: "Subió un comprobante a Shopify",
   quitar_comprobante_shopify: "Quitó un comprobante de Shopify",

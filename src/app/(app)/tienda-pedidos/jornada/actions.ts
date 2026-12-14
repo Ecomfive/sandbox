@@ -113,7 +113,7 @@ export interface HorarioDia {
 export async function guardarHorarios(usuarioId: string, ciclo: number, dias: HorarioDia[]): Promise<{ error?: string }> {
   const acceso = await exigirAcceso({ modulo: "tienda-jornada", escritura: true });
   if (acceso.error) return { error: acceso.error };
-  if (entero(ciclo, 0, 1) === null || !Array.isArray(dias) || dias.length < 1 || dias.length > 7) return { error: "El horario no es válido." };
+  if (entero(ciclo, 0, 2) === null || !Array.isArray(dias) || dias.length < 1 || dias.length > 7) return { error: "El horario no es válido." };
   const filas: { usuario_id: string; ciclo: number; dia: number; entra: number | null; sale: number | null; almuerzo: number | null }[] = [];
   for (const d of dias) {
     const dia = entero(d?.dia, 0, 6);
@@ -135,7 +135,7 @@ export async function guardarHorarios(usuarioId: string, ciclo: number, dias: Ho
   const supabase = createServiceClient();
   const { error } = await supabase.from("jornada_horarios").upsert(filas, { onConflict: "usuario_id,ciclo,dia" });
   if (error) return { error: "No se pudo guardar el horario." };
-  await registrarAuditoria({ accion: "editar_horario_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: `Cambió el horario de ${filas.length} día${filas.length === 1 ? "" : "s"} (${ciclo === 0 ? "semana A" : "semana B"})` });
+  await registrarAuditoria({ accion: "editar_horario_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: `Cambió el horario de ${filas.length} día${filas.length === 1 ? "" : "s"} (${ciclo === 0 ? "semana A" : ciclo === 1 ? "semana B" : "horario anterior"})` });
   revalidatePath(RUTA);
   return {};
 }
@@ -174,6 +174,21 @@ export async function guardarReporte(usuarioId: string, fecha: string, minutos: 
     if (error) return { error: "No se pudo anotar." };
   }
   await registrarAuditoria({ accion: "anotar_extra_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: minutos === null ? `Quitó la hora extra anotada del ${fecha}` : `Anotó ${minutos} min de hora extra reportada el ${fecha}` });
+  revalidatePath(RUTA);
+  return {};
+}
+
+/** Desde qué día rige el horario actual de un asesor (antes de esa fecha se usa su «horario anterior»); null = siempre el mismo. */
+export async function guardarCambioDeHorario(usuarioId: string, desde: string | null): Promise<{ error?: string }> {
+  const acceso = await exigirAcceso({ modulo: "tienda-jornada", escritura: true });
+  if (acceso.error) return { error: acceso.error };
+  if (desde !== null && !FECHA.test(desde)) return { error: "La fecha no es válida." };
+  const t = await tiendaDelAsesor(usuarioId);
+  if ("error" in t) return t;
+  const supabase = createServiceClient();
+  const { error } = await supabase.from("jornada_asesores").update({ cambio_desde: desde }).eq("usuario_id", usuarioId);
+  if (error) return { error: error.code === "42703" ? "Falta correr la migración 1026 (cambio de horario)." : "No se pudo guardar la fecha." };
+  await registrarAuditoria({ accion: "editar_cambio_horario_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: desde ? `El horario actual rige desde el ${desde}; antes, el horario anterior` : "Un solo horario, sin fecha de cambio" });
   revalidatePath(RUTA);
   return {};
 }

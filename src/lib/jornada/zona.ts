@@ -115,3 +115,11 @@ export function etiquetaSemana(lunes: string): string {
   const domingo = sumarDias(lunes, 6);
   return lunes.slice(5, 7) === domingo.slice(5, 7) ? `${Number(lunes.slice(8, 10))} – ${fechaCorta(domingo)}` : `${fechaCorta(lunes)} – ${fechaCorta(domingo)}`;
 }
+
+/**
+ * Qué horario toca un día: antes de `cambioDesde` rige el «horario anterior» (ciclo 2); desde esa fecha, el actual, que si rota es el ciclo 0 o 1 de su semana.
+ */
+export function cicloDelDia(fecha: string, lunes: string, ancla: string | null, ciclos: number, cambioDesde: string | null): 0 | 1 | 2 {
+  if (cambioDesde !== null && fecha < cambioDesde) return 2;
+  return cicloDeSemana(lunes, ancla, ciclos);
+}
