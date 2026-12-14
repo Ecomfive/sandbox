@@ -47,6 +47,7 @@
   --serie-dropi: #d74c81;
   /* El aro que parpadea en la foto de quien está trabajando en un chat. */
   --presencia: #22c55e;
+  --jornada-fuera: #2a9d8f;
   --primario-suave: #f3ecfc;
   /* Los niveles de acceso de Usuarios y roles cuando están elegidos (relleno sólido con texto blanco, ≥ 4,5:1 en los dos temas). */
   --nivel-lectura: #1d4ed8;
@@ -135,6 +136,7 @@
   --serie-sistema: #8b74f0;
   --serie-dropi: #d74c81;
   --presencia: #4ade80;
+  --jornada-fuera: #4fc4b5;
   --primario-suave: #2c2140;
   --success: #4ade80;
   --success-soft: #14532d;
@@ -543,3 +545,11 @@ table.tabla-datos :is(td, th).tabular-nums {
     font-size: 10px;
   }
 }
+
+/* Jornada de asesores: los tramos de un día (trabajo, fuera del horario, almuerzo, sin actividad y sin conexión). Las rayas distinguen sin actividad y sin conexión sin depender del color. */
+.jornada-plan { background: color-mix(in oklab, var(--primario) 14%, var(--card)); }
+.jornada-trab { background: var(--primario); }
+.jornada-fuera { background: var(--jornada-fuera); }
+.jornada-alm { background: color-mix(in oklab, var(--muted-foreground) 30%, var(--card)); box-shadow: inset 0 0 0 1px var(--muted-foreground); }
+.jornada-aus { background-color: #d9a21b; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(255 255 255 / 0.55) 3px 5px); }
+.jornada-mal { background-color: var(--destructive); background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(255 255 255 / 0.55) 3px 5px); }
