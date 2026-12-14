@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { REGLAS_POR_DEFECTO, type DatosDia, type Horario, type Reglas } from "./calculo";
-import { cicloDeSemana, esZona, fechaEnZona, inicioDelDia, lunesDe, minutoDelDia, partirTramos, sumarDias, ZONA_POR_DEFECTO, type ZonaHorarios } from "./zona";
+import { cicloDelDia, esZona, fechaEnZona, inicioDelDia, lunesDe, minutoDelDia, partirTramos, sumarDias, ZONA_POR_DEFECTO, type ZonaHorarios } from "./zona";
 
 export interface AsesorJornada {
   id: string;
@@ -13,7 +13,9 @@ export interface AsesorJornada {
   tienda: string;
   ciclos: 1 | 2;
   ancla: string | null;
-  /** [ciclo 0 o 1][día 0–6]. */
+  /** Desde qué día rige el horario actual; antes se usa el «horario anterior» (ciclo 2). Null = siempre. */
+  cambioDesde: string | null;
+  /** [ciclo 0 o 1 de la rotación, 2 = horario anterior al cambio][día 0–6]. */
   horarios: Horario[][];
   /** 14 días: los 7 de la semana anterior y los 7 de la elegida. */
   dias: DatosDia[];
@@ -68,7 +70,7 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
 
   const { data: filas, error } = await supabase
     .from("jornada_asesores")
-    .select("usuario_id, tienda_id, ciclos, ancla, perfiles(nombre, email), tiendas(nombre)")
+    .select("usuario_id, tienda_id, ciclos, ancla, cambio_desde, perfiles(nombre, email), tiendas(nombre)")
     .in("tienda_id", tiendas.length ? tiendas.map((t) => t.id) : ["00000000-0000-0000-0000-000000000000"]);
   if (error) return null;
   const lista = (filas ?? []).map((f) => ({
@@ -76,6 +78,7 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
     tiendaId: f.tienda_id as string,
     ciclos: (f.ciclos === 2 ? 2 : 1) as 1 | 2,
     ancla: (f.ancla as string | null) ?? null,
+    cambioDesde: (f.cambio_desde as string | null) ?? null,
     nombre: uno(f.perfiles as { nombre: string | null; email: string } | { nombre: string | null; email: string }[] | null)?.nombre || uno(f.perfiles as { nombre: string | null; email: string } | { nombre: string | null; email: string }[] | null)?.email || "Sin nombre",
     tienda: uno(f.tiendas as { nombre: string } | { nombre: string }[] | null)?.nombre ?? "—",
   }));
@@ -106,8 +109,8 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
       const porDia = partirTramos(tramosDe.get(a.id) ?? [], zona);
       const dias = fechas.map((fecha, i): DatosDia => {
         const lunes = i < 7 ? anterior : semana;
-        const ciclo = cicloDeSemana(lunes, a.ancla, a.ciclos);
         const dia = i % 7;
+        const ciclo = cicloDelDia(fecha, lunes, a.ancla, a.ciclos, a.cambioDesde);
         return {
           fecha,
           horario: horarioDe.get(`${a.id}|${ciclo}|${dia}`) ?? LIBRE,
@@ -117,7 +120,7 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
           ahora: fecha === hoy ? ahoraMin : null,
         };
       });
-      return { ...a, horarios: [0, 1].map((c) => Array.from({ length: 7 }, (_, d) => horarioDe.get(`${a.id}|${c}|${d}`) ?? LIBRE)), dias };
+      return { ...a, horarios: [0, 1, 2].map((c) => Array.from({ length: 7 }, (_, d) => horarioDe.get(`${a.id}|${c}|${d}`) ?? LIBRE)), dias };
     })
     .sort((x, y) => x.tienda.localeCompare(y.tienda) || x.nombre.localeCompare(y.nombre));
   return { zona, reglas, hoy, semana, anterior, semanas, tiendas, asesores };

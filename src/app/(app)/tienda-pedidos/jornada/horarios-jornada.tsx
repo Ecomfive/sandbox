@@ -6,7 +6,7 @@ import { anilloFoco, fieldClass, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import type { DatosJornada, AsesorJornada } from "@/lib/jornada/datos";
 import { cicloDeSemana, esZona, horaDeMinutos, minutosDeHora, NOMBRE_ZONA, type ZonaHorarios } from "@/lib/jornada/zona";
-import { agregarAsesor, guardarHorarios, guardarReglas, guardarRotacion, quitarAsesor, type HorarioDia } from "./actions";
+import { agregarAsesor, guardarCambioDeHorario, guardarHorarios, guardarReglas, guardarRotacion, quitarAsesor, type HorarioDia } from "./actions";
 import { DIAS, DIAS_LARGOS, Tarjeta } from "./piezas-jornada";
 
 export interface Candidato {
@@ -179,13 +179,13 @@ function EditorAsesor({ asesor, datos, puedeEditar }: { asesor: AsesorJornada; d
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, empezar] = useTransition();
-  const [ciclo, setCiclo] = useState<0 | 1>(asesor.ciclos === 2 ? cicloDeSemana(datos.semana, asesor.ancla, 2) : 0);
+  const [ciclo, setCiclo] = useState<0 | 1 | 2>(asesor.ciclos === 2 ? cicloDeSemana(datos.semana, asesor.ancla, 2) : 0);
   const [filas, setFilas] = useState<Fila[][]>(() => asesor.horarios.map((c) => c.map(filaDe)));
   const [quitar, setQuitar] = useState(false);
   const original = asesor.horarios[ciclo].map(filaDe);
   const actual = filas[ciclo];
   const sucio = JSON.stringify(original) !== JSON.stringify(actual);
-  const sucioOtro = (c: 0 | 1) => JSON.stringify(asesor.horarios[c].map(filaDe)) !== JSON.stringify(filas[c]);
+  const sucioOtro = (c: 0 | 1 | 2) => JSON.stringify(asesor.horarios[c].map(filaDe)) !== JSON.stringify(filas[c]);
 
   const poner = (dia: number, cambio: Partial<Fila>) => setFilas((f) => f.map((c, i) => (i === ciclo ? c.map((x, d) => (d === dia ? { ...x, ...cambio } : x)) : c)));
   const aplicar = (p: (typeof PRESETS)[number]) => {
@@ -209,6 +209,18 @@ function EditorAsesor({ asesor, datos, puedeEditar }: { asesor: AsesorJornada; d
       }
     });
   }
+  function cambio(desde: string | null) {
+    empezar(async () => {
+      const r = await guardarCambioDeHorario(asesor.id, desde);
+      if (r.error) mostrarToast(r.error, "destructive");
+      else {
+        if (desde === null && ciclo === 2) setCiclo(0);
+        router.refresh();
+      }
+    });
+  }
+  const pestanas: (0 | 1 | 2)[] = [...(asesor.ciclos === 2 ? ([0, 1] as const) : ([0] as const)), ...(asesor.cambioDesde ? ([2] as const) : ([] as const))];
+  const nombreCiclo = (c: 0 | 1 | 2) => (c === 2 ? "Horario anterior" : asesor.ciclos === 2 ? `Semana ${c === 0 ? "A" : "B"}` : "Horario actual");
   function rotacion(ciclos: 1 | 2, ancla: string | null) {
     empezar(async () => {
       const r = await guardarRotacion(asesor.id, ciclos, ancla);
@@ -254,14 +266,24 @@ function EditorAsesor({ asesor, datos, puedeEditar }: { asesor: AsesorJornada; d
               <span>Esta semana toca la {cicloDeSemana(datos.semana, asesor.ancla, 2) === 0 ? "A" : "B"}; cada lunes se invierten.</span>
             </>
           )}
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={asesor.cambioDesde !== null} disabled={pendiente} onChange={(e) => cambio(e.target.checked ? datos.semana : null)} />
+            Antes de una fecha tenía otro horario
+          </label>
+          {asesor.cambioDesde !== null && (
+            <label className="flex items-center gap-2">
+              El horario actual rige desde el
+              <input type="date" value={asesor.cambioDesde} disabled={pendiente} onChange={(e) => e.target.value && cambio(e.target.value)} className={fieldClassSm} />
+            </label>
+          )}
         </div>
       )}
 
-      {asesor.ciclos === 2 && (
-        <div className="mt-2.5 inline-flex overflow-hidden rounded-[10px] border border-border" role="group" aria-label="Semana de la rotación">
-          {([0, 1] as const).map((c) => (
+      {pestanas.length > 1 && (
+        <div className="mt-2.5 inline-flex overflow-hidden rounded-[10px] border border-border" role="group" aria-label="Horario que se edita">
+          {pestanas.map((c) => (
             <button key={c} type="button" aria-pressed={ciclo === c} onClick={() => setCiclo(c)} className={`min-h-9 px-3.5 text-sm font-semibold ${ciclo === c ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted"}`}>
-              Semana {c === 0 ? "A" : "B"}
+              {nombreCiclo(c)}
               {sucioOtro(c) ? " •" : ""}
             </button>
           ))}

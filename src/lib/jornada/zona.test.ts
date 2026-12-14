@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cicloDeSemana, diaDeSemana, dur, fechaEnZona, hm, horaDeMinutos, inicioDelDia, lunesDe, minutoDelDia, minutosDeHora, partirTramos, sumarDias } from "./zona";
+import { cicloDeSemana, cicloDelDia, diaDeSemana, dur, fechaEnZona, hm, horaDeMinutos, inicioDelDia, lunesDe, minutoDelDia, minutosDeHora, partirTramos, sumarDias } from "./zona";
 
 test("la hora de Venezuela va una hora más adelante que la de Panamá", () => {
   // 13:00 UTC = 9:00 en Venezuela (UTC−4) y 8:00 en Panamá (UTC−5).
@@ -44,4 +44,13 @@ test("horas y duraciones", () => {
   assert.equal(minutosDeHora("25:00"), null);
   assert.equal(minutosDeHora("7"), null);
   assert.equal(horaDeMinutos(450), "07:30");
+});
+
+test("antes del cambio rige el horario anterior", () => {
+  // La rotación de Nuvo empieza el lunes 14 dic 2026.
+  assert.equal(cicloDelDia("2026-12-11", "2026-12-07", "2026-12-14", 2, "2026-12-14"), 2);
+  assert.equal(cicloDelDia("2026-12-13", "2026-12-07", "2026-12-14", 2, "2026-12-14"), 2);
+  assert.equal(cicloDelDia("2026-12-14", "2026-12-14", "2026-12-14", 2, "2026-12-14"), 0);
+  assert.equal(cicloDelDia("2026-12-21", "2026-12-21", "2026-12-14", 2, "2026-12-14"), 1);
+  assert.equal(cicloDelDia("2026-12-11", "2026-12-07", null, 1, null), 0);
 });
