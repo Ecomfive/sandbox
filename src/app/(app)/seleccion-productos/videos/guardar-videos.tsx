@@ -8,7 +8,7 @@ import { decodificarLectura } from "@/lib/instagram/marcador";
 import { diasDesde, ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, validarLecturaVideos, type LecturaVideos, type VideoLeido } from "@/lib/testing/banco-videos";
 import { crearSeleccion } from "../actions";
 import { FavoritoVideos } from "../favorito-videos";
-import { cerrarGuardadoVideos, guardarVideoBanco, videosYaGuardados } from "../videos-actions";
+import { cerrarGuardadoVideos, guardarVideoBanco, revisarVideoBanco, videosYaGuardados } from "../videos-actions";
 
 const caja = "rounded-lg border border-border bg-card px-4 py-3 text-sm";
 const NUEVO = "__nuevo__";
@@ -23,6 +23,11 @@ interface Resultado {
   sinArchivo: { anunciante: string | null; motivo: string }[];
   repetidos: number;
   errores: string[];
+  /** La revisión de los guardados con archivo (sin país, precio, oferta ni otra tienda). */
+  aptos: number;
+  noAptos: number;
+  sinRevisar: number;
+  avisoRevision: string | null;
 }
 
 /**
@@ -35,7 +40,7 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
   const [nombreNuevo, setNombreNuevo] = useState("");
   const [ya, setYa] = useState<Set<string>>(new Set());
   const [quitados, setQuitados] = useState<Set<string>>(new Set());
-  const [avance, setAvance] = useState<{ hecho: number; total: number } | null>(null);
+  const [avance, setAvance] = useState<{ hecho: number; total: number; revisando?: boolean } | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const iniciada = useRef(false);
@@ -114,7 +119,8 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
     }
     if (!id) return setAviso("Elige a qué producto van los videos.");
     const lista = aGuardar;
-    const res: Resultado = { seleccionId: id, guardados: 0, sinArchivo: [], repetidos: 0, errores: [] };
+    const res: Resultado = { seleccionId: id, guardados: 0, sinArchivo: [], repetidos: 0, errores: [], aptos: 0, noAptos: 0, sinRevisar: 0, avisoRevision: null };
+    const porRevisar: string[] = [];
     setAvance({ hecho: 0, total: lista.length });
     for (let i = 0; i < lista.length; i++) {
       const v = lista[i];
@@ -122,6 +128,7 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
       if ("ok" in r) {
         res.guardados++;
         if (r.sinArchivo) res.sinArchivo.push({ anunciante: v.anunciante, motivo: r.sinArchivo });
+        else porRevisar.push(r.id);
       } else if ("repetido" in r) res.repetidos++;
       else {
         res.errores.push(r.error);
@@ -131,6 +138,21 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
       setAvance({ hecho: i + 1, total: lista.length });
     }
     await cerrarGuardadoVideos(id, { origen: l.origen, guardados: res.guardados, sinArchivo: res.sinArchivo.length, senales: l.senales }).catch(() => null);
+    // Después, la IA revisa cada video guardado: los que nombran un país, un precio, una oferta u otra tienda quedan no aptos.
+    res.sinRevisar = porRevisar.length;
+    setAvance({ hecho: 0, total: porRevisar.length, revisando: true });
+    for (let i = 0; i < porRevisar.length; i++) {
+      const r = await revisarVideoBanco(porRevisar[i]).catch(() => ({ error: "Se cortó la conexión." }));
+      if ("error" in r) {
+        res.avisoRevision = r.error;
+        if (/migración/i.test(r.error)) break;
+      } else {
+        res.sinRevisar--;
+        if (r.revision === "apto") res.aptos++;
+        else res.noAptos++;
+      }
+      setAvance({ hecho: i + 1, total: porRevisar.length, revisando: true });
+    }
     setResultado(res);
   }
 
@@ -144,6 +166,17 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
           {resultado.repetidos ? ` · ${plural(resultado.repetidos, "ya estaba", "ya estaban")}` : ""}
           {l.senales ? ` · Ads Library: ${plural(l.senales.anunciantes, "anunciante", "anunciantes")}${l.senales.diasMax !== null ? `, el anuncio más viejo lleva ${l.senales.diasMax} días` : ""}` : ""}.
         </p>
+        {resultado.aptos + resultado.noAptos + resultado.sinRevisar > 0 && (
+          <p className={`${caja} m-0`}>
+            Revisión: <span className="font-semibold text-privado">{plural(resultado.aptos, "apto", "aptos")}</span>
+            {resultado.noAptos ? <span className="font-semibold text-destructive">{` · ${plural(resultado.noAptos, "no apto", "no aptos")}`}</span> : ""}
+            {resultado.sinRevisar ? ` · ${plural(resultado.sinRevisar, "sin revisar", "sin revisar")}` : ""}
+            <span className="block text-muted-foreground">
+              {resultado.noAptos ? "Los no aptos nombran un país, un precio, una oferta u otra tienda: en la ficha se ve qué dicen y no se pueden elegir para el test. " : ""}
+              {resultado.sinRevisar ? `${resultado.avisoRevision ? `${resultado.avisoRevision} ` : ""}Los que quedaron sin revisar se revisan desde la ficha.` : ""}
+            </span>
+          </p>
+        )}
         {resultado.sinArchivo.length > 0 && (
           <div className={caja}>
             <p className="m-0 mb-1 font-medium">Quedó el enlace, sin el archivo:</p>
@@ -263,7 +296,7 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
         </p>
       )}
       {guardando ? (
-        <BarraAvance hecho={avance.hecho} total={avance.total} texto={`Guardando ${avance.hecho} de ${avance.total}: se baja cada video y se sube al banco`} etiqueta="Guardando videos" unidad="videos" />
+        <BarraAvance hecho={avance.hecho} total={avance.total} texto={avance.revisando ? `Revisando ${avance.hecho} de ${avance.total}: la IA mira que no nombre un país, un precio, una oferta ni otra tienda` : `Guardando ${avance.hecho} de ${avance.total}: se baja cada video y se sube al banco`} etiqueta={avance.revisando ? "Revisando videos" : "Guardando videos"} unidad="videos" />
       ) : (
         puedeEscribir && (
           <div className="flex flex-wrap items-center gap-3">

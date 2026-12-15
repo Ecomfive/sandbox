@@ -11,7 +11,8 @@ export const metadata = { title: "Guardar videos" };
 
 export const dynamic = "force-dynamic";
 // Cada video se baja y se sube en su propia llamada; uno largo de TikTok puede tardar.
-export const maxDuration = 120;
+// Guardar baja cada video (hasta 100 MB) y revisarlo con IA tarda hasta un par de minutos.
+export const maxDuration = 300;
 
 /**
  * Donde llega lo que leyó el favorito «Guardar videos» en Ads Library o TikTok (banco de videos de Selección, 14 dic 2026): la

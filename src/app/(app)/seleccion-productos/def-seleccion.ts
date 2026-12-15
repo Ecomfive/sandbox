@@ -38,6 +38,8 @@ export interface FilaSeleccion {
   /** Banco de videos (14 dic 2026): cuántos tiene y cuántos se eligieron para el test. */
   videos: number;
   videosElegidos: number;
+  /** Los que pasaron la revisión (sin país, precio, oferta ni otra tienda): solo esos cuentan para testear. */
+  videosAptos: number;
   /** De la última lectura de Ads Library con «Guardar videos»: anunciantes activos y días del anuncio más viejo. */
   adsAnunciantes: number | null;
   adsDiasMax: number | null;

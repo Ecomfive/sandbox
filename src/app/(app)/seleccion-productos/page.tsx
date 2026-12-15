@@ -7,12 +7,16 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
 import { ajusteAdsLibrary } from "@/lib/testing/banco-videos";
+import { esApto } from "@/lib/testing/revision-video";
 import type { FilaSeleccion } from "./def-seleccion";
 import { TablaSeleccion } from "./tabla-seleccion";
 
 export const metadata = { title: "Selección de productos" };
 
 export const dynamic = "force-dynamic";
+
+// La revisión de un video con IA (desde la ficha) tarda hasta un par de minutos: Gemini sube, procesa y mira el video.
+export const maxDuration = 300;
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -43,14 +47,22 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     ).catch(() => []),
     // Banco de videos (migración 1022): las señales de Ads Library y los videos de cada fila. Sin la migración, la tabla sale igual.
     supabase.from("wms_seleccion_productos").select("id, ads_anunciantes, ads_dias_max").eq("pais_id", pais.id).not("ads_leido_en", "is", null).limit(1000),
-    traerTodasLasFilas<{ seleccion_id: string; elegido: boolean }>((desde, hasta) => supabase.from("testing_videos").select("seleccion_id, elegido").order("id").range(desde, hasta)).catch(() => []),
+    // Con la revisión (migración 1030) se cuentan los aptos; sin ella, todos los que tienen archivo cuentan como sin revisar.
+    traerTodasLasFilas<{ seleccion_id: string; elegido: boolean; archivo_ruta: string | null; revision?: string | null }>((desde, hasta) =>
+      supabase.from("testing_videos").select("seleccion_id, elegido, archivo_ruta, revision").order("id").range(desde, hasta),
+    ).catch(() =>
+      traerTodasLasFilas<{ seleccion_id: string; elegido: boolean; archivo_ruta: string | null; revision?: string | null }>((desde, hasta) =>
+        supabase.from("testing_videos").select("seleccion_id, elegido, archivo_ruta").order("id").range(desde, hasta),
+      ).catch(() => []),
+    ),
   ]);
   const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
-  const videosDe = new Map<string, { total: number; elegidos: number }>();
+  const videosDe = new Map<string, { total: number; elegidos: number; aptos: number }>();
   for (const v of videosBanco) {
-    const c = videosDe.get(v.seleccion_id) ?? { total: 0, elegidos: 0 };
+    const c = videosDe.get(v.seleccion_id) ?? { total: 0, elegidos: 0, aptos: 0 };
     c.total++;
     if (v.elegido) c.elegidos++;
+    if (v.archivo_ruta && esApto(v.revision)) c.aptos++;
     videosDe.set(v.seleccion_id, c);
   }
   const tasas = tasasHistoricas(testsHechos.map((t) => ({ estado: t.estado, categoria: t.categoria, oferta: num(t.metrica_oferta) })));
@@ -103,6 +115,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       probMotivos: estimacion?.motivos ?? [],
       videos: banco?.total ?? 0,
       videosElegidos: banco?.elegidos ?? 0,
+      videosAptos: banco?.aptos ?? 0,
       adsAnunciantes: ads?.anunciantes ?? null,
       adsDiasMax: ads?.diasMax ?? null,
     };

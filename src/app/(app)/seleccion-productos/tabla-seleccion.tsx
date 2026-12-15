@@ -123,10 +123,10 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
         <span className="flex flex-col leading-tight">
           <span>
             <span className="font-semibold">{f.videos}</span>
-            <span className="text-xs text-muted-foreground"> · {f.videosElegidos ? `${f.videosElegidos} para el test` : "ninguno elegido"}</span>
+            <span className="text-xs text-muted-foreground"> · {f.videosAptos} aptos · {f.videosElegidos ? `${f.videosElegidos} para el test` : "ninguno elegido"}</span>
           </span>
-          {f.videos < VIDEOS_MIN_TEST && f.estado !== "descartado" && (
-            <span className="text-xs font-semibold text-privado">{f.videos === 0 ? "Sin videos: búscalos" : `Faltan ${VIDEOS_MIN_TEST - f.videos} para testear`}</span>
+          {f.videosAptos < VIDEOS_MIN_TEST && f.estado !== "descartado" && (
+            <span className="text-xs font-semibold text-privado">{f.videos === 0 ? "Sin videos: búscalos" : `Faltan ${VIDEOS_MIN_TEST - f.videosAptos} aptos para testear`}</span>
           )}
         </span>
       ),

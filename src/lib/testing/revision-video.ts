@@ -1,0 +1,93 @@
+// Banco de videos › revisión antes del test (15 dic 2026, pedido de Hernán). Los videos del banco son de otras tiendas y de otros
+// países: un video que dice «envío a todo México», muestra «$499» o «2x1», o da el WhatsApp de otra tienda no sirve para un test
+// en Panamá. La IA mira el video entero (texto en pantalla, subtítulos, voz y empaque) y dice qué encontró; sin hallazgos es apto.
+// Lógica pura, con prueba: el pedido a Gemini y la lectura de su respuesta.
+
+export const TIPOS_HALLAZGO = ["pais", "precio", "oferta", "contacto", "marca"] as const;
+export type TipoHallazgo = (typeof TIPOS_HALLAZGO)[number];
+
+export const ETIQUETA_HALLAZGO: Record<TipoHallazgo, string> = {
+  pais: "País o ciudad",
+  precio: "Precio o moneda",
+  oferta: "Oferta",
+  contacto: "Contacto",
+  marca: "Otra tienda",
+};
+
+export type RevisionVideo = "apto" | "no_apto" | "apto_a_mano";
+
+export interface Hallazgo {
+  tipo: TipoHallazgo;
+  /** Lo que se ve o se oye, tal cual: «envío gratis a todo México». */
+  texto: string;
+  /** Dónde: «texto en pantalla», «voz», «empaque»… */
+  donde: string | null;
+  /** El segundo del video en que aparece. */
+  segundo: number | null;
+}
+
+/** Se puede elegir para el test: lo revisó la IA sin hallazgos, o alguien lo dio por bueno. */
+export const esApto = (r: string | null | undefined): boolean => r === "apto" || r === "apto_a_mano";
+
+/** El pedido a Gemini: qué buscar y cómo contestar (JSON). */
+export function pedidoRevisionVideo(producto: string | null): string {
+  return [
+    `Este video se va a usar como anuncio de prueba en Panamá${producto ? ` para el producto «${producto.slice(0, 120)}»` : ""}. Es de otra tienda, así que puede traer cosas que no sirven aquí.`,
+    "Mira el video COMPLETO, de principio a fin: el texto en pantalla, los subtítulos, lo que dice la voz y lo que se lee en empaques, carteles o en la pantalla de un celular.",
+    "Anota cada vez que aparezca algo de esto:",
+    "- pais: el nombre de un país, ciudad, estado, provincia o región, o una nacionalidad (México, CDMX, Bogotá, «todo Colombia», «mexicanos», «aquí en Perú»).",
+    "- precio: cualquier precio, monto de dinero o moneda ($, pesos, soles, USD, «solo 499», «a mitad de precio»).",
+    "- oferta: una promoción o condición de venta (2x1, 3x2, descuento, %, envío gratis, paga al recibir, contra entrega, solo hoy, últimas unidades, regalo, cupón).",
+    "- contacto: un teléfono, WhatsApp, página web, @usuario, código QR o «escríbenos al…».",
+    "- marca: el nombre, logo o marca de agua de otra tienda, vendedor o creador (incluye la marca de agua de TikTok o CapCut con un @usuario). La marca del fabricante impresa en el propio producto NO cuenta.",
+    "No anotes nada más. Si dudas si algo es un país o una oferta, anótalo.",
+    'Contesta SOLO con JSON, sin texto fuera de él: {"hallazgos":[{"tipo":"pais|precio|oferta|contacto|marca","texto":"lo que se ve o se oye, literal y corto","donde":"texto en pantalla|subtítulos|voz|empaque","segundo":4}]}. Si no hay nada, {"hallazgos":[]}.',
+  ].join("\n");
+}
+
+const limpiar = (x: unknown, max: number): string | null => {
+  if (typeof x !== "string") return null;
+  const t = x.replace(/\s+/g, " ").trim();
+  return t ? t.slice(0, max) : null;
+};
+
+/** Lee la respuesta de Gemini. null si no se entiende (se reintenta o queda el error). */
+export function leerRevision(texto: string): { revision: "apto" | "no_apto"; hallazgos: Hallazgo[] } | null {
+  let json: unknown;
+  try {
+    const limpio = texto.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    json = JSON.parse(limpio);
+  } catch {
+    return null;
+  }
+  const lista = Array.isArray(json) ? json : json && typeof json === "object" ? (json as { hallazgos?: unknown }).hallazgos : undefined;
+  if (!Array.isArray(lista)) return null;
+  const hallazgos: Hallazgo[] = [];
+  const vistos = new Set<string>();
+  for (const h of lista) {
+    if (!h || typeof h !== "object") continue;
+    const o = h as Record<string, unknown>;
+    const tipo = typeof o.tipo === "string" ? o.tipo.trim().toLowerCase() : "";
+    if (!(TIPOS_HALLAZGO as readonly string[]).includes(tipo)) continue;
+    const t = limpiar(o.texto, 120);
+    if (!t) continue;
+    const clave = `${tipo}:${t.toLowerCase()}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    const s = typeof o.segundo === "number" ? o.segundo : typeof o.segundo === "string" ? Number(o.segundo) : NaN;
+    hallazgos.push({ tipo: tipo as TipoHallazgo, texto: t, donde: limpiar(o.donde, 40), segundo: Number.isFinite(s) && s >= 0 && s < 36000 ? Math.round(s) : null });
+    if (hallazgos.length >= 20) break;
+  }
+  return { revision: hallazgos.length ? "no_apto" : "apto", hallazgos };
+}
+
+/** Los hallazgos guardados (jsonb), revisados otra vez al leerlos. */
+export function hallazgosGuardados(x: unknown): Hallazgo[] {
+  if (!Array.isArray(x)) return [];
+  return leerRevision(JSON.stringify({ hallazgos: x }))?.hallazgos ?? [];
+}
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/** «País o ciudad: «México» (0:04)». */
+export const textoHallazgo = (h: Hallazgo): string => `${ETIQUETA_HALLAZGO[h.tipo]}: «${h.texto}»${h.segundo !== null ? ` (${mmss(h.segundo)})` : ""}`;

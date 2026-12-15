@@ -199,7 +199,8 @@ export function videoDePaginaTiktok(html: string): VideoTiktok | null {
     const d = JSON.parse(m[1]);
     const it = d?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
     if (!it?.video) return null;
-    const archivos = [it.video.downloadAddr, it.video.playAddr].filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u));
+    // Primero playAddr: es el video sin la marca de agua de TikTok (con su @usuario), que haría no apto al video (15 dic 2026).
+    const archivos = [it.video.playAddr, it.video.downloadAddr].filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u));
     if (!archivos.length) return null;
     const dur = Number(it.video.duration);
     const vistas = Number(it.stats?.playCount ?? it.statsV2?.playCount);

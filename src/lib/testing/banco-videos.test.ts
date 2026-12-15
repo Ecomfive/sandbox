@@ -113,7 +113,7 @@ test("la página de un video de TikTok da el archivo, el autor y las vistas", ()
   const datos = { __DEFAULT_SCOPE__: { "webapp.video-detail": { itemInfo: { itemStruct: { createTime: 1796940658, author: { uniqueId: "tiktok" }, stats: { playCount: 1234 }, video: { duration: 51, playAddr: "https://v16-webapp-prime.tiktok.com/p", downloadAddr: "https://v16-webapp-prime.tiktok.com/d" } } } } } };
   const html = `<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(datos)}</script></html>`;
   assert.deepEqual(videoDePaginaTiktok(html), {
-    archivos: ["https://v16-webapp-prime.tiktok.com/d", "https://v16-webapp-prime.tiktok.com/p"],
+    archivos: ["https://v16-webapp-prime.tiktok.com/p", "https://v16-webapp-prime.tiktok.com/d"],
     autor: "@tiktok",
     duracionSeg: 51,
     vistas: 1234,
