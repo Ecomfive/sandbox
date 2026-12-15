@@ -12,7 +12,11 @@ import { interpretarTarjeta } from "@/lib/instagram/biblioteca-lectura";
  */
 
 /** Cuántos videos hacen falta para armar un test (prototipo aprobado, 14 dic 2026). */
-export const VIDEOS_POR_TEST = 5;
+/** Videos por test (Hernán, 15 dic 2026): de 7 a 10 por producto. Con menos de 7 no se testea; más de 10 no se eligen. */
+export const VIDEOS_MIN_TEST = 7;
+export const VIDEOS_MAX_TEST = 10;
+/** «de 7 a 10», para los textos. */
+export const TEXTO_VIDEOS_TEST = `de ${VIDEOS_MIN_TEST} a ${VIDEOS_MAX_TEST}`;
 /** Tope de videos por lectura: una página de la Biblioteca muestra ~30 y TikTok algo más al bajar. */
 export const MAX_VIDEOS_LECTURA = 60;
 
@@ -195,7 +199,8 @@ export function videoDePaginaTiktok(html: string): VideoTiktok | null {
     const d = JSON.parse(m[1]);
     const it = d?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
     if (!it?.video) return null;
-    const archivos = [it.video.downloadAddr, it.video.playAddr].filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u));
+    // Primero playAddr: es el video sin la marca de agua de TikTok (con su @usuario), que haría no apto al video (15 dic 2026).
+    const archivos = [it.video.playAddr, it.video.downloadAddr].filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u));
     if (!archivos.length) return null;
     const dur = Number(it.video.duration);
     const vistas = Number(it.stats?.playCount ?? it.statsV2?.playCount);

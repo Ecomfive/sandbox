@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { requireModuloEscritura } from "@/lib/auth";
+import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { MOTIVO_A_MANO } from "@/lib/competencia/descartar";
 import { getPaisActual } from "@/lib/pais";
 import { getPlataformaActual } from "@/lib/plataforma-actual";
@@ -12,6 +12,10 @@ import { pedirIA, proveedorTexto } from "@/lib/publicaciones/ia/proveedor";
 import { cargarDatosCompetencia, TABLAS } from "./datos-competencia";
 import type { ProductoC } from "./def-competencia";
 import { createServiceClient } from "@/lib/supabase/server";
+import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
+import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
+import { cargarReferencias } from "@/lib/scraping/referencias";
+import { esSuplemento } from "@/lib/testing/suplementos";
 import { PAIS_DE_EFFI, sincronizarEffi, type ResumenLecturaEffi } from "@/lib/effi/sincronizar";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,4 +139,86 @@ export async function decidirParCompetencia(productoId: string, nuestroId: strin
   return {
     detalle: veredicto === "mismo" ? `«${otro.nombre}» cuenta como el mismo producto.` : veredicto === "distinto" ? `«${otro.nombre}» ya no cuenta como competencia de «${nuestro.nombre}».` : `«${otro.nombre}» vuelve a la regla de nombres y fotos.`,
   };
+}
+
+/**
+ * «A Selección» (15 dic 2026, pedido de Hernán): un producto de la competencia que no tenemos pasa a Selección de productos como candidato
+ * para testear, con su código CO-0001. Lo que ya tenemos (igual a uno nuestro, en Producto, comprado, publicado o testeado) no entra:
+ * dice dónde está. Si ya se mandó, devuelve su código.
+ */
+export async function enviarCompetenciaASeleccion(productoId: string): Promise<{ codigo: string } | { error: string }> {
+  const u = await requireModuloEscritura("analisis-competencia");
+  if (!u.modulos.includes("seleccion-productos") || u.modulosSoloLectura.includes("seleccion-productos")) return { error: "Tu rol no puede agregar a Selección de productos." };
+  if (!UUID.test(productoId)) return { error: "Producto no válido." };
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const plataforma = await getPlataformaActual(pais.codigo);
+  const t = TABLAS[plataforma];
+  if (!t) return { error: "Plataforma no válida." };
+  const clave = `${plataforma}|${productoId}`;
+  const { data: ya, error: errYa } = await supabase.from("wms_seleccion_productos").select("codigo_fuente").eq("competencia_clave", clave).maybeSingle();
+  if (errYa) return { error: "Falta correr en Supabase la migración 1031." };
+  if (ya) return { codigo: ya.codigo_fuente as string };
+  const { data: p } = await supabase
+    .from(t.productos)
+    .select("nombre, proveedor_nombre, precio, stock, categoria, foto_url, foto_huella, es_nuestro, igual_a, pais_id")
+    .eq("id", productoId)
+    .eq("pais_id", pais.id)
+    .maybeSingle<{ nombre: string; proveedor_nombre: string | null; precio: number | null; stock: number | null; categoria: string | null; foto_url: string | null; foto_huella: string | null; es_nuestro: boolean; igual_a: string | null; pais_id: string }>();
+  if (!p) return { error: "Ese producto ya no está en la competencia de este país." };
+  if (p.es_nuestro) return { error: "Ese producto es nuestro." };
+  if (p.igual_a) return { error: "Ya lo tenemos: es igual a uno de nuestros productos. Solo van a Selección los que no tenemos." };
+  const [indice, { porUsd }, { data: codigo, error: errCodigo }] = await Promise.all([cargarReferencias(supabase), tasasUsd(supabase), supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "competencia" })]);
+  const visto = yaVisto(p.nombre, p.foto_huella, indice);
+  if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
+  if (errCodigo || !codigo) return { error: "No se pudo dar el código CO. ¿Ya se corrió la migración 1031?" };
+  const moneda = monedaDePais(pais.codigo);
+  const nombrePlataforma = { dropi: "Dropi", drop: "Drop", effi: "Effi", dunamixfy: "Dunamixfy" }[plataforma as string] ?? plataforma;
+  const { data: fila, error: errCrear } = await supabase
+    .from("wms_seleccion_productos")
+    .insert({
+      pais_id: pais.id,
+      nombre: p.nombre,
+      estado: "seleccionado",
+      fuente: "competencia",
+      codigo_fuente: codigo as string,
+      foto_url: p.foto_url,
+      costo_proveedor: aDolares(p.precio === null ? null : Number(p.precio), moneda, porUsd),
+      precio_original: p.precio,
+      moneda_original: moneda,
+      categoria: p.categoria?.split(",")[0]?.trim().slice(0, 80) || null,
+      notas: `Competencia en ${nombrePlataforma} ${pais.codigo}: proveedor ${p.proveedor_nombre ?? "—"} · stock ${Number(p.stock ?? 0).toLocaleString("es-PA")}`,
+      competencia_clave: clave,
+      creado_por: u.id,
+    })
+    .select("id, codigo_fuente")
+    .single();
+  if (errCrear || !fila) return { error: errCrear?.code === "23505" ? "Ese producto ya está en Selección." : "No se pudo crear la fila en Selección." };
+  await registrarAuditoria({ accion: "crear_seleccion", entidad: "wms_seleccion_productos", entidadId: fila.id as string, detalle: `${fila.codigo_fuente} · ${p.nombre} (desde la competencia en ${nombrePlataforma} ${pais.codigo})` });
+  revalidatePath("/seleccion-productos");
+  return { codigo: fila.codigo_fuente as string };
+}
+
+/**
+ * Los suplementos de la competencia que ya tenemos por el nombre (15 dic 2026): el filtro «Suplementos que no tenemos» los saca con el mismo
+ * cruce de Tu Winner y de «A Selección» (en Producto, comprado, publicado o testeado). Devuelve id del producto → dónde lo tenemos.
+ */
+export async function suplementosQueYaTenemos(): Promise<{ tenemos: Record<string, string> } | { error: string }> {
+  await requireModulo("analisis-competencia");
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const plataforma = await getPlataformaActual(pais.codigo);
+  const t = TABLAS[plataforma];
+  if (!t) return { error: "Plataforma no válida." };
+  const [{ data }, indice] = await Promise.all([
+    supabase.from(t.productos).select("id, nombre, categoria, foto_huella").eq("pais_id", pais.id).eq("es_nuestro", false).eq("estado", "activo").limit(10000),
+    cargarReferencias(supabase),
+  ]);
+  const tenemos: Record<string, string> = {};
+  for (const p of (data ?? []) as { id: string; nombre: string; categoria: string | null; foto_huella: string | null }[]) {
+    if (!esSuplemento(p.nombre, p.categoria)) continue;
+    const v = yaVisto(p.nombre, p.foto_huella, indice);
+    if (v) tenemos[p.id] = motivoYaVisto(v);
+  }
+  return { tenemos };
 }

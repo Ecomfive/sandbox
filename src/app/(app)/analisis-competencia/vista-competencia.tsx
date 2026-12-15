@@ -1,5 +1,7 @@
 "use client";
 
+import { BotonASeleccion } from "./boton-a-seleccion";
+import { esSuplemento } from "@/lib/testing/suplementos";
 import Link from "next/link";
 import { plataformaDe } from "@/lib/plataformas";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -14,7 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { useMonedaCompetencia } from "@/components/competencia/moneda-competencia";
 import { formatearFechaHoraCompleta } from "@/lib/formato";
 import { ActualizarIcon, AlertaIcon, AnalisisCompetenciaIcon, EnlaceIcon, ProveedorIcon, TiendaIcon, VentasIcon } from "@/lib/nav-icons";
-import { marcarAlertasVistas } from "./actions";
+import { marcarAlertasVistas, suplementosQueYaTenemos } from "./actions";
 import { DecisionPar } from "./decision-par";
 import { RevisarDudosos } from "./revisar-dudosos";
 import { decisionesDeHoy, posicionPrecio, precioEquivalente, type Decision, type EstadoPosicion, type Posicion, type TipoDecision } from "@/lib/competencia/analisis";
@@ -472,16 +474,33 @@ function Novedades({ alertas, alAbrir, puedeEscribir, busquedas }: { alertas: Al
 
 // ---------- Un competidor (se abre en su sitio) ----------
 
-function ProductosDelCompetidor({ productos, nuestros, busqueda, puedeEscribir }: { productos: ProductoC[]; nuestros: Map<string, ProductoC>; busqueda: string; puedeEscribir: boolean }) {
+/** Suplementos de la competencia que no tenemos (15 dic 2026: el foco del Testing Lab): no iguales a uno nuestro ni nuestros por el nombre (`tenemos`). */
+const esSuplementoQueNoTenemos = (p: ProductoC, tenemos: Record<string, string>) => !p.esNuestro && !p.igualA && p.estado === "activo" && !tenemos[p.id] && esSuplemento(p.nombre, p.categoria);
+
+function ProductosDelCompetidor({
+  productos,
+  nuestros,
+  busqueda,
+  puedeEscribir,
+  soloSuplementos = false,
+  tenemos = {},
+}: {
+  productos: ProductoC[];
+  nuestros: Map<string, ProductoC>;
+  busqueda: string;
+  puedeEscribir: boolean;
+  soloSuplementos?: boolean;
+  tenemos?: Record<string, string>;
+}) {
   const { moneda, precio: usd } = useMonedaCompetencia();
   const [abierto, setAbierto] = useState<string | null>(null);
   const [todos, setTodos] = useState(false);
   const orden = useMemo(
     () =>
       productos
-        .filter((p) => !busqueda || p.nombre.toLowerCase().includes(busqueda))
+        .filter((p) => (!busqueda || p.nombre.toLowerCase().includes(busqueda)) && (!soloSuplementos || esSuplementoQueNoTenemos(p, tenemos)))
         .sort((a, b) => Number(!!b.igualA) - Number(!!a.igualA) || b.bajo7 - a.bajo7 || b.bajo30 - a.bajo30 || (b.ventasTotal ?? 0) - (a.ventasTotal ?? 0) || (b.stock ?? 0) - (a.stock ?? 0)),
-    [productos, busqueda],
+    [productos, busqueda, soloSuplementos, tenemos],
   );
   const visibles = todos ? orden : orden.slice(0, PRIMEROS);
   const conVentas = productos.some((p) => p.ventasTotal !== null);
@@ -559,6 +578,8 @@ function ProductosDelCompetidor({ productos, nuestros, busqueda, puedeEscribir }
                           </span>
                           {puedeEscribir && <DecisionPar productoId={p.id} nuestroId={p.descartadoDe} nombre={p.nombre} modo="decidido" />}
                         </span>
+                      ) : puedeEscribir && p.estado === "activo" ? (
+                        <BotonASeleccion productoId={p.id} />
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
@@ -598,6 +619,8 @@ function TarjetaCompetidor({
   alAlternar,
   busqueda,
   puedeEscribir,
+  soloSuplementos,
+  tenemos,
 }: {
   c: CompetidorFila;
   productos: ProductoC[];
@@ -606,6 +629,8 @@ function TarjetaCompetidor({
   alAlternar: () => void;
   busqueda: string;
   puedeEscribir: boolean;
+  soloSuplementos: boolean;
+  tenemos: Record<string, string>;
 }) {
   return (
     <article id={`competidor-${c.id}`} className={`overflow-hidden rounded-[10px] border bg-card ${abierto ? "border-primario shadow-[0_0_0_1px_var(--primario)]" : "border-border"}`}>
@@ -623,6 +648,7 @@ function TarjetaCompetidor({
             <span className="font-semibold">{c.nombre}</span>
             {c.vigilado && <Badge tone="warning">Vigilado · {c.vigilado}</Badge>}
             {c.nuevo && <Badge>Nuevo</Badge>}
+            {soloSuplementos && <Badge tone="info">{productos.filter((p) => esSuplementoQueNoTenemos(p, tenemos)).length} suplementos que no tenemos</Badge>}
           </span>
           <span className="text-xs text-muted-foreground">{c.cambiosHoy ? `${c.cambiosHoy} ${c.cambiosHoy === 1 ? "cambio" : "cambios"} en la última búsqueda` : "sin cambios en la última búsqueda"}</span>
         </span>
@@ -635,12 +661,12 @@ function TarjetaCompetidor({
       {abierto && (
         <div className="flex flex-col gap-2 border-t border-border bg-muted/50 px-3.5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Los iguales a los nuestros primero; luego lo que más vendió.</span>
+            <span>{soloSuplementos ? "Solo sus suplementos que no son iguales a uno nuestro, lo que más vendió primero. «A Selección» revisa además que no lo tengamos por el nombre." : "Los iguales a los nuestros primero; luego lo que más vendió."}</span>
             <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-primario underline-offset-2 hover:underline">
               {c.enlace}
             </a>
           </div>
-          <ProductosDelCompetidor productos={productos} nuestros={nuestros} busqueda={busqueda} puedeEscribir={puedeEscribir} />
+          <ProductosDelCompetidor productos={productos} nuestros={nuestros} busqueda={busqueda} puedeEscribir={puedeEscribir} soloSuplementos={soloSuplementos} tenemos={tenemos} />
         </div>
       )}
     </article>
@@ -681,6 +707,20 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
     return esIdTarjeta(t) ? t : null;
   });
   const [orden, setOrden] = useState<Orden>("vendido");
+  const [soloSuplementos, setSoloSuplementos] = useState(false);
+  // Los suplementos que ya tenemos por el nombre: se piden al encender el filtro (null = todavía no se saben).
+  const [tenemos, setTenemos] = useState<Record<string, string> | null>(null);
+  const [revisandoNuestros, setRevisandoNuestros] = useState(false);
+  const alternarSuplementos = async () => {
+    const encender = !soloSuplementos;
+    setSoloSuplementos(encender);
+    if (!encender || tenemos) return;
+    setRevisandoNuestros(true);
+    const r = await suplementosQueYaTenemos().catch(() => ({ error: "x" }));
+    setRevisandoNuestros(false);
+    setTenemos("tenemos" in r ? r.tenemos : {});
+  };
+  const yaTenemos = tenemos ?? {};
   const busqueda = texto.trim().toLowerCase();
 
   const nuestros = useMemo(() => new Map(datos.productos.filter((p) => p.esNuestro).map((p) => [p.id, p])), [datos.productos]);
@@ -694,12 +734,13 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
         .filter(
           (c) =>
             (!tarjeta || FILTRO_TARJETA[tarjeta](c)) &&
+            (!soloSuplementos || (porCompetidor.get(c.id) ?? []).some((p) => esSuplementoQueNoTenemos(p, yaTenemos))) &&
             (!busqueda || c.nombre.toLowerCase().includes(busqueda) || !!c.vigilado?.toLowerCase().includes(busqueda) || (porCompetidor.get(c.id) ?? []).some((p) => p.nombre.toLowerCase().includes(busqueda))),
         )
         .sort((a, b) =>
           orden === "vendido" ? b.bajo7 - a.bajo7 || b.bajo30 - a.bajo30 || (b.ventasTotal ?? 0) - (a.ventasTotal ?? 0) || b.productos - a.productos : orden === "iguales" ? b.igualesN - a.igualesN || b.bajo7 - a.bajo7 : b.productos - a.productos,
         ),
-    [conDatos, porCompetidor, tarjeta, busqueda, orden],
+    [conDatos, porCompetidor, tarjeta, busqueda, orden, soloSuplementos, yaTenemos],
   );
 
   const posiciones = useMemo(() => posicionesNuestras(datos.productos), [datos.productos]);
@@ -752,6 +793,14 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
           <option value="iguales">Más productos iguales a los nuestros</option>
           <option value="productos">Más productos</option>
         </select>
+        <button
+          type="button"
+          aria-pressed={soloSuplementos}
+          onClick={() => void alternarSuplementos()}
+          className={`h-[34px] rounded-lg border px-3 text-[13px] font-medium ${soloSuplementos ? "border-privado bg-privado/10 text-privado" : "border-border-control bg-card"} ${anilloFoco}`}
+        >
+          Suplementos que no tenemos{revisandoNuestros ? " · revisando lo nuestro…" : tenemos ? ` · ${datos.productos.filter((p) => esSuplementoQueNoTenemos(p, yaTenemos)).length}` : ""}
+        </button>
       </div>
 
       <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
@@ -776,6 +825,8 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
             alAlternar={() => setAbierto(abierto === c.id ? null : c.id)}
             busqueda={busqueda && !c.nombre.toLowerCase().includes(busqueda) ? busqueda : ""}
             puedeEscribir={puedeEscribir}
+            soloSuplementos={soloSuplementos}
+            tenemos={yaTenemos}
           />
         ))}
         {!competidores.length && <p className="rounded-[10px] border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Ningún competidor con estos filtros.</p>}

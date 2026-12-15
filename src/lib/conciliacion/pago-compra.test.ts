@@ -116,3 +116,15 @@ test("revisar la comisión: vacío no cambia nada, no pasa de lo que sobra y el 
   assert.ok("error" in revisarCargos(9758.3, ordenes, { comision: -1, itbms: 0 }));
   assert.ok("error" in revisarCargos(9758.3, ordenes, { comision: "x", itbms: 0 }));
 });
+
+test("desglose: cada línea (órdenes, comisión y diferencia) lleva la referencia del pago y la del banco, sin repetirlas", () => {
+  const d = desglosePago("p1", 320, [orden("300", 100), orden("301", 200)], "financiamiento", "PAG-0002", { comision: 5, itbms: 0.35 }, "S54585");
+  for (const x of d) {
+    assert.match(x.descripcion, /PAG-0002/, x.parte);
+    assert.match(x.descripcion, /S54585/, x.parte);
+    assert.equal(x.descripcion.match(/PAG-0002/g)?.length, 1, x.parte);
+    assert.ok(x.descripcion.length <= 500);
+  }
+  // Sin referencias no agrega nada.
+  assert.doesNotMatch(desglosePago("p1", 300, [orden("300", 300)])[1].descripcion, /ref\./);
+});

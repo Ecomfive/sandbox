@@ -11,6 +11,7 @@ import { candidatosDe, leerNombre, type MovLote } from "@/lib/finanzas/comproban
 import { AdjuntoIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
 import { descartarComprobanteSubido, guardarComprobante, prepararSubidaComprobante } from "./comprobantes-actions";
+import { descartarFactura, leerFactura, prepararSubidaFactura } from "./factura-actions";
 
 const ACEPTA = "image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf";
 const MAX = 15 * 1024 * 1024;
@@ -25,6 +26,23 @@ interface Fila {
   elegido: string;
   estado: "pendiente" | "subiendo" | "listo" | "error";
   error?: string;
+  /** Lo que la persona escribe para acotar la lista de movimientos (monto, fecha o texto). */
+  buscar?: string;
+  /** De dónde salieron el monto y la fecha: del nombre del archivo o de leer su contenido con IA. */
+  leido?: "ia";
+  /** A quién le pagaron, según el contenido leído. */
+  proveedor?: string | null;
+  leyendo?: boolean;
+}
+
+/** Los movimientos que calzan con lo escrito: cada palabra en el monto, la fecha o la descripción. */
+function filtrar(movs: MovLote[], buscar: string): MovLote[] {
+  const palabras = buscar.toLowerCase().replace(/[$,]/g, "").split(/\s+/).filter(Boolean);
+  if (!palabras.length) return movs;
+  return movs.filter((m) => {
+    const texto = `${m.monto.toFixed(2)} ${m.fecha ?? ""} ${m.fecha ? fechaCorta(m.fecha) : ""} ${m.descripcion}`.toLowerCase();
+    return palabras.every((p) => texto.includes(p));
+  });
 }
 
 /**
@@ -87,7 +105,39 @@ export function ComprobantesLote({ movimientos }: { movimientos: MovLote[] }) {
     if (listos) mostrarToast(`${listos} ${listos === 1 ? "comprobante adjuntado" : "comprobantes adjuntados"}`);
   }
 
+  /**
+   * Abre con IA los archivos que no tienen pareja (el nombre no dice el monto, o ningún movimiento calza) y los empareja
+   * por el total y la fecha que trae el comprobante. Uno por uno: cada lectura gasta crédito de IA.
+   */
+  async function leerContenido() {
+    setTrabajando(true);
+    let leidos = 0;
+    for (let i = 0; i < filas.length; i++) {
+      const f = filas[i];
+      if (f.estado !== "pendiente" || f.elegido || f.leido) continue;
+      cambiar(i, { leyendo: true, error: undefined });
+      try {
+        const permiso = await prepararSubidaFactura(f.archivo.name);
+        if ("error" in permiso) throw new Error(permiso.error);
+        const { error } = await supabase.storage.from("fin-comprobantes").uploadToSignedUrl(permiso.ruta, permiso.token, f.archivo, { contentType: f.archivo.type || "application/octet-stream" });
+        if (error) throw new Error("No se pudo subir el archivo para leerlo.");
+        const r = await leerFactura(permiso.ruta);
+        await descartarFactura(permiso.ruta);
+        if ("error" in r) throw new Error(r.error);
+        const lectura = { monto: r.factura.total, fecha: r.factura.fecha };
+        const { candidatos, sugerido } = candidatosDe(lectura, movimientos);
+        cambiar(i, { ...lectura, candidatos, elegido: sugerido ?? "", leido: "ia", proveedor: r.factura.proveedor, leyendo: false });
+        leidos++;
+      } catch (e) {
+        cambiar(i, { leyendo: false, leido: "ia", error: e instanceof Error ? e.message : "No se pudo leer el contenido." });
+      }
+    }
+    setTrabajando(false);
+    if (leidos) mostrarToast(`${leidos} ${leidos === 1 ? "comprobante leído" : "comprobantes leídos"}: revisa la pareja antes de adjuntar`);
+  }
+
   const listosParaSubir = filas.filter((f) => f.estado === "pendiente" && f.elegido).length;
+  const sinPareja = filas.filter((f) => f.estado === "pendiente" && !f.elegido && !f.leido).length;
 
   return (
     <>
@@ -124,8 +174,9 @@ export function ComprobantesLote({ movimientos }: { movimientos: MovLote[] }) {
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="min-w-0 truncate font-medium">{f.archivo.name}</span>
                       <span className={`text-muted-foreground ${claseCifra}`}>
-                        {f.monto !== null ? usd(f.monto) : "Sin monto en el nombre"}
+                        {f.leyendo ? "Leyendo el contenido…" : f.monto !== null ? usd(f.monto) : f.leido ? "No se pudo leer el monto" : "Sin monto en el nombre"}
                         {f.fecha ? ` · ${fechaCorta(f.fecha)}` : ""}
+                        {f.leido && f.monto !== null ? ` · leído del contenido${f.proveedor ? ` · ${f.proveedor.slice(0, 40)}` : ""}` : ""}
                       </span>
                     </div>
                     {f.estado === "listo" ? (
@@ -134,6 +185,19 @@ export function ComprobantesLote({ movimientos }: { movimientos: MovLote[] }) {
                         Adjuntado
                       </p>
                     ) : (
+                      <label className="flex flex-col gap-1">
+                        <span className="sr-only">Buscar el movimiento de {f.archivo.name}</span>
+                        <input
+                          type="search"
+                          value={f.buscar ?? ""}
+                          disabled={trabajando}
+                          onChange={(e) => cambiar(i, { buscar: e.target.value })}
+                          placeholder="Buscar por monto, fecha o texto. Ej: 3000 o 01/12"
+                          className={`${fieldClass} w-full`}
+                        />
+                      </label>
+                    )}
+                    {f.estado === "listo" ? null : (
                       <label className="flex flex-col gap-1">
                         <span className="sr-only">Movimiento para {f.archivo.name}</span>
                         <select
@@ -153,10 +217,11 @@ export function ComprobantesLote({ movimientos }: { movimientos: MovLote[] }) {
                               ))}
                             </optgroup>
                           )}
-                          <optgroup label="Todos los del mes">
-                            {porMonto.map((m) => (
+                          <optgroup label={f.buscar?.trim() ? "Los que calzan con lo buscado" : "Todos los que se ven en el libro"}>
+                            {filtrar(porMonto, f.buscar ?? "").map((m) => (
                               <option key={m.id} value={m.id}>
-                                {usd(m.monto)} · {m.descripcion.slice(0, 50)}
+                                {usd(m.monto)} · {m.fecha ? `${fechaCorta(m.fecha)} · ` : ""}
+                                {m.descripcion.slice(0, 50)}
                               </option>
                             ))}
                           </optgroup>
@@ -182,6 +247,16 @@ export function ComprobantesLote({ movimientos }: { movimientos: MovLote[] }) {
                 >
                   {trabajando ? "Adjuntando…" : `Adjuntar ${listosParaSubir}`}
                 </button>
+                {sinPareja > 0 && (
+                  <button
+                    type="button"
+                    disabled={trabajando}
+                    onClick={leerContenido}
+                    className="rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                  >
+                    {trabajando ? "Trabajando…" : `Leer el contenido de ${sinPareja} sin pareja (IA)`}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={trabajando}

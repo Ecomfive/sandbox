@@ -292,15 +292,20 @@ function BloqueReparto({ id, monto, datos, puedeEscribir, alGuardar }: { id: str
 /** «Lo pagó otra empresa»: genera la deuda en Préstamos del grupo y lo saca del flujo de la dueña. */
 function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: number; datos: Datos; alGuardar: () => void }) {
   const { mostrarToast } = useToast();
-  const [elegido, setElegido] = useState(datos.pagador?.id ?? "");
+  // El valor del selector dice si es una tienda («t:») o una empresa o socio («p:»).
+  const actual = datos.pagadorTienda ? `t:${datos.pagadorTienda.id}` : datos.pagador ? `p:${datos.pagador.id}` : "";
+  const [elegido, setElegido] = useState(actual);
   const [error, setError] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
   if (!datos.duena) return null;
+  const empresas = [...new Set(datos.tiendasPagadoras.map((t) => t.empresa))];
 
   function guardar(pagador: string | null) {
     setError(null);
     empezar(async () => {
-      const r = await marcarPagadoPorOtra(id, pagador).catch(() => ({ error: "No se pudo guardar." }));
+      const esTienda = pagador?.startsWith("t:") ?? false;
+      const valor = pagador ? pagador.slice(2) : null;
+      const r = await marcarPagadoPorOtra(id, esTienda ? null : valor, esTienda ? valor : null).catch(() => ({ error: "No se pudo guardar." }));
       if (r.error) setError(r.error);
       else {
         mostrarToast(pagador ? "Quedó en Préstamos del grupo" : "Se quitó de Préstamos del grupo");
@@ -313,7 +318,7 @@ function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: num
     <Seccion icono={TransferirIcon} titulo="Quién lo pagó">
       {datos.pagador ? (
         <p className="text-sm">
-          Lo pagó <strong className="font-medium">{datos.pagador.nombre}</strong>: {datos.duena.nombre} le debe {dinero(monto, "USD", { decimales: 2 })} en{" "}
+          Lo pagó <strong className="font-medium">{datos.pagadorTienda ? `${datos.pagadorTienda.nombre} (${datos.pagador.nombre})` : datos.pagador.nombre}</strong>: {datos.duena.nombre} le debe {dinero(monto, "USD", { decimales: 2 })} en{" "}
           <a href="/tesoreria/grupo" className="underline">Préstamos del grupo</a>. No entra al flujo de {datos.duena.nombre}.
         </p>
       ) : (
@@ -322,17 +327,30 @@ function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: num
       {datos.puedeEmpresas && (
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">
-            <span className={labelClassSm}>{datos.pagador ? "Cambiar quién lo pagó" : "Lo pagó otra empresa"}</span>
-            <select value={elegido} onChange={(e) => setElegido(e.target.value)} className={`${fieldClass} w-56`}>
-              <option value="">Elegir empresa o socio</option>
-              {datos.pagadores.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nombre}
-                </option>
+            <span className={labelClassSm}>{datos.pagador ? "Cambiar quién lo pagó" : "Lo pagó otra tienda o empresa"}</span>
+            <select value={elegido} onChange={(e) => setElegido(e.target.value)} className={`${fieldClass} w-64`}>
+              <option value="">Elegir tienda, empresa o socio</option>
+              {empresas.map((e) => (
+                <optgroup key={e} label={`Tiendas de ${e}`}>
+                  {datos.tiendasPagadoras
+                    .filter((t) => t.empresa === e)
+                    .map((t) => (
+                      <option key={t.id} value={`t:${t.id}`}>
+                        {t.nombre}
+                      </option>
+                    ))}
+                </optgroup>
               ))}
+              <optgroup label="Empresas y socios">
+                {datos.pagadores.map((p) => (
+                  <option key={p.id} value={`p:${p.id}`}>
+                    {p.nombre}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
-          <button type="button" className={botonFuerte} disabled={pendiente || !elegido || elegido === datos.pagador?.id} onClick={() => guardar(elegido)}>
+          <button type="button" className={botonFuerte} disabled={pendiente || !elegido || elegido === actual} onClick={() => guardar(elegido)}>
             {pendiente ? "Guardando…" : "Guardar"}
           </button>
           {datos.pagador && (

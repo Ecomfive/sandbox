@@ -9,6 +9,7 @@ import { entero } from "@/lib/af4/formato";
 import { CerrarIcon } from "@/lib/nav-icons";
 import type { Opcion } from "@/lib/finanzas/cargar-pendientes";
 import { clasificarMovimientos, type Asignacion } from "./clasificar-actions";
+import { borrarAnulados } from "./movimiento-actions";
 
 const botonBarra = `inline-flex min-h-8 items-center gap-1.5 !rounded-md border border-border bg-card px-2.5 text-sm font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-40 ${anilloFoco}`;
 
@@ -19,6 +20,8 @@ export interface Marcable {
   sugTipoId?: string | null;
   /** Confianza de la sugerencia (0 a 100), en la bandeja «Por clasificar». */
   confianza?: number | null;
+  /** En el libro: el movimiento está anulado (se puede borrar). */
+  anulado?: boolean;
 }
 
 /**
@@ -33,6 +36,25 @@ export function BarraClasificar({ marcadas, quitar, tiendas, tipos }: { marcadas
   const [tipo, setTipo] = useState("");
   const conSugerencia = marcadas.filter((f) => f.sugTiendaId || f.sugTipoId);
   const altas = conSugerencia.filter((f) => (f.confianza ?? 0) >= 80);
+  const anulados = marcadas.filter((f) => f.anulado);
+  const [confirmaBorrar, setConfirmaBorrar] = useState(false);
+
+  function borrar() {
+    iniciar(async () => {
+      const r = await borrarAnulados(anulados.map((f) => f.id)).catch(() => ({ error: "No se pudieron borrar." }));
+      setConfirmaBorrar(false);
+      if ("error" in r) {
+        mostrarToast(r.error, "destructive");
+        return;
+      }
+      mostrarToast(
+        r.omitidos ? `${entero(r.borrados)} borrados; ${entero(r.omitidos)} no se pudieron: ${r.motivo ?? ""}` : `${entero(r.borrados)} borrados (quedan en Borrados)`,
+        r.omitidos ? "destructive" : undefined,
+      );
+      quitar();
+      router.refresh();
+    });
+  }
 
   function enviar(asignaciones: Asignacion[], hecho: string) {
     iniciar(async () => {
@@ -113,6 +135,25 @@ export function BarraClasificar({ marcadas, quitar, tiendas, tipos }: { marcadas
       >
         Asignar
       </button>
+      {anulados.length > 0 && !confirmaBorrar && (
+        <button type="button" className={botonBarra} disabled={pendiente} onClick={() => setConfirmaBorrar(true)}>
+          Borrar anulados ({anulados.length})
+        </button>
+      )}
+      {confirmaBorrar && (
+        <span role="group" aria-label="Confirmar borrado" className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-destructive" />
+            ¿Borrar {anulados.length} del libro?
+          </span>
+          <button type="button" onClick={borrar} disabled={pendiente} className={`min-h-8 !rounded-md bg-destructive px-2.5 text-sm font-medium text-background hover:bg-destructive/85 disabled:opacity-50 ${anilloFoco}`}>
+            Sí, borrar
+          </button>
+          <button type="button" onClick={() => setConfirmaBorrar(false)} disabled={pendiente} className={botonBarra}>
+            No
+          </button>
+        </span>
+      )}
       {pendiente && <span className="text-muted-foreground">Guardando…</span>}
       <Tooltip texto="Quitar selección">
         <button type="button" onClick={quitar} aria-label="Quitar la selección" className={`flex min-h-8 min-w-8 items-center justify-center !rounded-md text-muted-foreground hover:bg-muted ${anilloFoco}`}>

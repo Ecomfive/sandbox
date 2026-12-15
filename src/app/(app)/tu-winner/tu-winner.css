@@ -32,7 +32,7 @@
 .tw .pais[aria-pressed="true"] { border-color: var(--primario); background: var(--primario-suave); font-weight: 600; }
 .tw .pais .n { font-variant-numeric: tabular-nums; color: var(--tw-muted); font-weight: 500; }
 .tw .pais:disabled { opacity: 0.55; cursor: default; }
-.tw .cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tw .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .tw .cifra { background: var(--tw-card); border: 1px solid var(--tw-line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 2px; }
 .tw .cifra .t { font-size: 12px; color: var(--tw-muted); }
 .tw .cifra .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }

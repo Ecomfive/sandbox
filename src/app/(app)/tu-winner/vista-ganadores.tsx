@@ -1,31 +1,53 @@
 "use client";
 
 import { useState } from "react";
+import { esSuplemento } from "@/lib/testing/suplementos";
+import { useToast } from "@/components/ui/toast";
+import { enviarTuWinnerASeleccion } from "./actions";
 import { Bandera } from "@/components/paises/bandera";
 import { PAISES_TUWINNER, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 import type { EstadoGanador, Ganador } from "./datos";
 import { n, NOMBRE_PAIS, precioPais, testBueno } from "./formato";
 import { ConFotoGrande, EtiquetasGanador, FotoProducto, Spark } from "./piezas";
 
-type Filtro = "todos" | EstadoGanador | "sin_test" | "buen_test";
+type Filtro = "todos" | EstadoGanador | "ya" | "buen_test" | "suplementos";
 const FILTROS: [Filtro, string][] = [
   ["todos", "Todos"],
-  ["sin_test", "Sin testear"],
+  ["no", "Candidatos: no los tenemos"],
+  ["suplementos", "Suplementos que no tenemos"],
+  ["ya", "Ya los tenemos"],
   ["buen_test", "Buen rendimiento"],
-  ["no", "No los tenemos"],
-  ["tenemos", "Ya en Producto"],
   ["nuestro", "Nuestros"],
 ];
-/** «Sin testear»: no hay test nuestro (los privados no cuentan, no se sabe qué son). «Buen rendimiento»: nuestro test fue winner o pasó a Compras. */
+/**
+ * 15 dic 2026 (Hernán): lo que ya tenemos (nuestro, en Producto, comprado, publicado o testeado) cuenta como testeado o comprado; los candidatos para
+ * Selección son solo los que no tenemos. «Buen rendimiento»: nuestro test fue winner o pasó a Compras.
+ */
 const pasaFiltro = (x: Ganador, f: Filtro) =>
-  f === "todos" ? true : f === "sin_test" ? !x.test && x.estado !== "privado" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
+  f === "todos" ? true : f === "suplementos" ? x.estado === "no" && esSuplemento(x.nombre) : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
 type Vista = "todos" | PaisTuWinner;
 
 /**
  * «Ganadores» de Tu Winner (igual al boceto): el país (Panamá, México, Colombia, Ecuador y Guatemala; Costa Rica no está en Tu Winner), el resumen, los filtros y la lista ordenada por
  * ventas de 7 días con su línea de ventas por día, stock y cómo está cada uno en el sistema.
  */
-export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, Ganador[]> }) {
+export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Record<PaisTuWinner, Ganador[]>; puedeSeleccion: boolean }) {
+  const { mostrarToast } = useToast();
+  const [enviando, setEnviando] = useState<string | null>(null);
+  const [enviadas, setEnviadas] = useState<Record<string, string>>({});
+  const [tenemos, setTenemos] = useState<Record<string, string>>({});
+  async function aSeleccion(x: Ganador) {
+    const k = `${x.pais}|${x.dropiId}`;
+    setEnviando(k);
+    const r = await enviarTuWinnerASeleccion(x.pais, x.dropiId).catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
+    setEnviando(null);
+    if ("codigo" in r) {
+      setEnviadas((e) => ({ ...e, [k]: r.codigo }));
+      return mostrarToast(`${r.codigo} quedó en Selección de productos.`);
+    }
+    if (/^Ya /.test(r.error)) return setTenemos((e) => ({ ...e, [k]: r.error }));
+    mostrarToast(r.error, "destructive");
+  }
   // 14 dic 2026 (pedido de Hernán): todos los países juntos por defecto, para no tener que ir país por país.
   const [vista, setVista] = useState<Vista>("todos");
   const [filtro, setFiltro] = useState<Filtro>("todos");
@@ -61,9 +83,10 @@ export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, 
         {(
           [
             ["Ganadores", n(todos.length), `${n(tot)} ventas en 7 días`],
-            ["Sin testear", n(cuenta("sin_test")), "Ganadores que todavía no pasaron por Test productos"],
+            ["Candidatos", n(cuenta("no")), "No los tenemos: para evaluar en Selección de productos"],
+            ["Suplementos", n(cuenta("suplementos")), "Candidatos que son suplementos: el foco, para no dejarle ese mercado a la competencia"],
+            ["Ya los tenemos", n(cuenta("ya")), "En Producto, comprados, publicados o testeados: no se vuelven a testear"],
             ["Buen rendimiento", n(cuenta("buen_test")), "Nuestro test fue winner o ya pasó a Compras"],
-            ["No los tenemos", n(cuenta("no")), "Candidatos para Selección de productos"],
           ] as const
         ).map(([t, v, d]) => (
           <div key={t} className="cifra">
@@ -127,6 +150,21 @@ export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, 
               </span>
               <span className="col-et" style={{ minWidth: 0 }}>
                 <EtiquetasGanador g={x} />
+                {x.estado === "no" &&
+                  !x.enSeleccion &&
+                  (enviadas[`${x.pais}|${x.dropiId}`] ? (
+                    <div className="etiquetas">
+                      <span className="et canal">En Selección · {enviadas[`${x.pais}|${x.dropiId}`]}</span>
+                    </div>
+                  ) : tenemos[`${x.pais}|${x.dropiId}`] ? (
+                    <div className="comparar">{tenemos[`${x.pais}|${x.dropiId}`]}</div>
+                  ) : (
+                    puedeSeleccion && (
+                      <button className="btn" type="button" style={{ minHeight: 28, marginTop: 4 }} disabled={enviando === `${x.pais}|${x.dropiId}`} onClick={() => void aSeleccion(x)}>
+                        {enviando === `${x.pais}|${x.dropiId}` ? "Revisando…" : "A Selección"}
+                      </button>
+                    )
+                  ))}
               </span>
             </div>
           ))
@@ -140,7 +178,7 @@ export function VistaGanadores({ ganadores }: { ganadores: Record<PaisTuWinner, 
       </div>
       <p className="nota">
         <b>«Ventas»</b> es lo que bajó el stock en Dropi en 7 días, como lo calcula Tu Winner; en verde, los días en que el proveedor reabasteció. <b>«Nosotros»</b> son nuestras
-        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando) o «Sin testear». Costa
+        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
         Rica no está en Tu Winner.
       </p>
     </section>

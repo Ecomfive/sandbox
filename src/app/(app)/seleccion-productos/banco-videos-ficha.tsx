@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { diasDesde, ETIQUETA_ORIGEN, VIDEOS_POR_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
+import { diasDesde, ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, VIDEOS_MAX_TEST, VIDEOS_MIN_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
+import { esApto, textoHallazgo } from "@/lib/testing/revision-video";
 import { FavoritoVideos } from "./favorito-videos";
 import type { FilaSeleccion } from "./def-seleccion";
-import { elegirVideoBanco, quitarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
+import { segundoDeCorte } from "@/lib/testing/cortar-video";
+import { cortarFinalVideoBanco, elegirVideoBanco, marcarVideoApto, quitarVideoBanco, revisarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
 
 const hoyLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 const duracion = (s: number | null) => (s === null ? null : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
@@ -16,14 +18,20 @@ type Filtro = "todos" | OrigenVideo;
 
 /**
  * El banco de videos de un producto de Selección (prototipo aprobado, 14 dic 2026): los videos guardados con «Guardar videos»
- * desde Ads Library o TikTok, filtrables por origen, y «Usar en el test» para elegir los que van al test (hacen falta 5).
+ * desde Ads Library o TikTok, filtrables por origen, y «Usar en el test» para elegir los que van al test (hacen falta de 7 a 10).
+ * Cada video se revisa antes (15 dic 2026): sin país, precio, oferta, contacto ni marca de otra tienda. Solo los aptos se eligen.
  */
+/** Un no apto cuyo hallazgo está al final (la oferta de otra tienda): se puede cortar y revisar otra vez. */
+const sePuedeCortar = (v: VideoBanco) => !!v.url && v.revision === "no_apto" && segundoDeCorte(v.hallazgos, v.duracionSeg) !== null;
+
 export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: FilaSeleccion; puedeEscribir: boolean; alCambiar: () => void }) {
   const { mostrarToast } = useToast();
   const [videos, setVideos] = useState<VideoBanco[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [revisando, setRevisando] = useState<Set<string>>(new Set());
+  const [cola, setCola] = useState<{ hecho: number; total: number } | null>(null);
 
   const cargar = useCallback(async () => {
     const r = await videosDeSeleccion(fila.id).catch(() => ({ error: "No se pudieron leer los videos." }));
@@ -57,6 +65,8 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   }, [fila.id]);
 
   async function elegir(v: VideoBanco) {
+    if (!v.elegido && elegidos >= VIDEOS_MAX_TEST) return mostrarToast(`Ya hay ${VIDEOS_MAX_TEST} elegidos: quita uno para elegir otro.`, "destructive");
+    if (!v.elegido && !v.url) return mostrarToast("Este video no tiene archivo: no puede ir al test.", "destructive");
     setOcupado(v.id);
     setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, elegido: !v.elegido } : x)) ?? vs);
     const r = await elegirVideoBanco(v.id, !v.elegido).catch(() => ({ error: "No se pudo cambiar." }));
@@ -64,6 +74,87 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
       mostrarToast(r.error, "destructive");
       await cargar();
     } else alCambiar();
+    setOcupado(null);
+  }
+
+  /** Revisa un video y deja el resultado en su tarjeta. Devuelve si salió apto. */
+  async function revisarUno(v: VideoBanco): Promise<boolean | null> {
+    setRevisando((s) => new Set(s).add(v.id));
+    const r = await revisarVideoBanco(v.id).catch(() => ({ error: "No se pudo revisar." }));
+    setRevisando((s) => {
+      const n = new Set(s);
+      n.delete(v.id);
+      return n;
+    });
+    if ("error" in r) {
+      setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, revisionError: r.error } : x)) ?? vs);
+      return null;
+    }
+    setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, revision: r.revision, hallazgos: r.hallazgos, revisionError: null, elegido: r.revision === "no_apto" ? false : x.elegido } : x)) ?? vs);
+    return r.revision === "apto";
+  }
+
+  async function revisar(v: VideoBanco) {
+    const r = await revisarUno(v);
+    if (r === null) mostrarToast("No se pudo revisar el video: el motivo quedó en su tarjeta.", "destructive");
+    alCambiar();
+  }
+
+  /** Revisa uno por uno los videos con archivo que siguen sin revisar. */
+  async function revisarPendientes() {
+    const lista = (videos ?? []).filter((v) => v.url && !v.revision);
+    setCola({ hecho: 0, total: lista.length });
+    for (let i = 0; i < lista.length; i++) {
+      await revisarUno(lista[i]);
+      setCola({ hecho: i + 1, total: lista.length });
+    }
+    setCola(null);
+    alCambiar();
+  }
+
+  /** Corta el final de un video no apto (la oferta de otra tienda al final) y lo revisa otra vez. Devuelve si quedó apto. */
+  async function cortarUno(v: VideoBanco): Promise<boolean | null> {
+    setOcupado(v.id);
+    const r = await cortarFinalVideoBanco(v.id).catch(() => ({ error: "No se pudo cortar." }));
+    setOcupado(null);
+    if ("error" in r) {
+      mostrarToast(r.error, "destructive");
+      return null;
+    }
+    setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, duracionSeg: r.duracionSeg, revision: null, hallazgos: [], revisionError: null } : x)) ?? vs);
+    const apto = await revisarUno({ ...v, duracionSeg: r.duracionSeg, revision: null });
+    // El enlace firmado apunta al archivo nuevo: se vuelve a leer el banco.
+    await cargar();
+    return apto;
+  }
+
+  async function cortar(v: VideoBanco) {
+    const apto = await cortarUno(v);
+    if (apto === false) mostrarToast("Cortado, pero la revisión encontró algo más: mira qué dice su tarjeta.", "destructive");
+    alCambiar();
+  }
+
+  /** Corta y revisa, uno por uno, todos los no aptos que se pueden cortar. */
+  async function cortarPendientes() {
+    const lista = (videos ?? []).filter(sePuedeCortar);
+    setCola({ hecho: 0, total: lista.length });
+    for (let i = 0; i < lista.length; i++) {
+      await cortarUno(lista[i]);
+      setCola({ hecho: i + 1, total: lista.length });
+    }
+    setCola(null);
+    alCambiar();
+  }
+
+  async function darPorApto(v: VideoBanco) {
+    if (!confirm("¿Lo viste y no nombra un país, un precio, una oferta ni otra tienda? Queda como apto con tu nombre.")) return;
+    setOcupado(v.id);
+    const r = await marcarVideoApto(v.id).catch(() => ({ error: "No se pudo cambiar." }));
+    if (r.error) mostrarToast(r.error, "destructive");
+    else {
+      setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, revision: "apto_a_mano", revisadoPor: "ti" } : x)) ?? vs);
+      alCambiar();
+    }
     setOcupado(null);
   }
 
@@ -82,6 +173,9 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   const todos = videos ?? [];
   const vistos = todos.filter((v) => filtro === "todos" || v.origen === filtro);
   const elegidos = todos.filter((v) => v.elegido).length;
+  const aptos = todos.filter((v) => v.url && esApto(v.revision)).length;
+  const sinRevisar = todos.filter((v) => v.url && !v.revision).length;
+  const porCortar = todos.filter(sePuedeCortar).length;
   const hoy = hoyLocal();
   const chips: [Filtro, string][] = [
     ["todos", "Todos"],
@@ -175,15 +269,56 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
                     )}
                   </span>
                   <span className="text-muted-foreground">{detalle || " "}</span>
+                  {v.url && (
+                    <span className="mt-0.5 flex flex-col gap-0.5">
+                      {revisando.has(v.id) ? (
+                        <span className="text-muted-foreground">Revisando el video…</span>
+                      ) : v.revision === "apto" ? (
+                        <span className="font-semibold text-privado">✓ Apto: sin país, precio ni oferta</span>
+                      ) : v.revision === "apto_a_mano" ? (
+                        <span className="font-semibold text-privado">✓ Apto{v.revisadoPor ? ` (lo dio por bueno ${v.revisadoPor})` : " (a mano)"}</span>
+                      ) : v.revision === "no_apto" ? (
+                        <>
+                          <span className="font-semibold text-destructive">No apto</span>
+                          {v.hallazgos.slice(0, 3).map((h, i) => (
+                            <span key={i} className="text-destructive">
+                              {textoHallazgo(h)}
+                            </span>
+                          ))}
+                          {v.hallazgos.length > 3 && <span className="text-destructive">y {v.hallazgos.length - 3} más</span>}
+                          {puedeEscribir && sePuedeCortar(v) && (
+                            <button type="button" disabled={ocupado === v.id || !!cola} onClick={() => void cortar(v)} className={`self-start font-semibold text-privado underline underline-offset-2 ${anilloFoco}`}>
+                              {ocupado === v.id ? "Cortando…" : `Cortar desde ${duracion(Math.floor(segundoDeCorte(v.hallazgos, v.duracionSeg) as number))} y revisar`}
+                            </button>
+                          )}
+                          {puedeEscribir && (
+                            <button type="button" disabled={ocupado === v.id} onClick={() => void darPorApto(v)} className={`self-start text-muted-foreground underline underline-offset-2 hover:text-foreground ${anilloFoco}`}>
+                              Es apto igual
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <span className="flex flex-wrap items-center gap-x-2">
+                          <span className="text-muted-foreground">{v.revisionError ? `Sin revisar: ${v.revisionError}` : "Sin revisar"}</span>
+                          {puedeEscribir && !cola && (
+                            <button type="button" onClick={() => void revisar(v)} className={`font-semibold text-privado underline underline-offset-2 ${anilloFoco}`}>
+                              Revisar
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </div>
                 {puedeEscribir && (
                   <div className="mt-auto flex border-t border-border">
                     <button
                       type="button"
-                      disabled={ocupado === v.id}
+                      disabled={ocupado === v.id || (!v.elegido && !(v.url && esApto(v.revision)))}
+                      title={!v.elegido && !(v.url && esApto(v.revision)) ? (v.revision === "no_apto" ? "No apto para el test" : v.url ? "Primero hay que revisarlo" : "Sin archivo") : undefined}
                       onClick={() => void elegir(v)}
                       aria-pressed={v.elegido}
-                      className={`min-h-9 flex-1 px-2 font-semibold ${v.elegido ? "bg-privado text-white" : "text-privado hover:bg-privado/5"} ${anilloFoco}`}
+                      className={`min-h-9 flex-1 px-2 font-semibold disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent ${v.elegido ? "bg-privado text-white" : "text-privado hover:bg-privado/5"} ${anilloFoco}`}
                     >
                       {v.elegido ? "Elegido para el test" : "Usar en el test"}
                     </button>
@@ -207,9 +342,21 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
       {todos.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>
-            <b className={elegidos >= VIDEOS_POR_TEST ? "text-privado" : undefined}>{elegidos}</b> de {VIDEOS_POR_TEST} elegidos para el test
-            {todos.length < VIDEOS_POR_TEST && <span className="ml-2 text-xs font-semibold text-privado">Faltan {VIDEOS_POR_TEST - todos.length} videos en el banco</span>}
+            <b className={elegidos >= VIDEOS_MIN_TEST ? "text-privado" : undefined}>{elegidos}</b> elegidos para el test ({TEXTO_VIDEOS_TEST})
+            <span className="ml-2 text-xs text-muted-foreground">· {aptos} aptos</span>
+            {elegidos < VIDEOS_MIN_TEST && aptos >= VIDEOS_MIN_TEST && <span className="ml-2 text-xs font-semibold text-privado">Elige {VIDEOS_MIN_TEST - elegidos} más</span>}
+            {aptos < VIDEOS_MIN_TEST && <span className="ml-2 text-xs font-semibold text-privado">Faltan {VIDEOS_MIN_TEST - aptos} videos aptos</span>}
           </span>
+          {puedeEscribir && sinRevisar > 0 && (
+            <button type="button" disabled={!!cola} onClick={() => void revisarPendientes()} className={`rounded-md border border-privado px-3 py-1.5 text-sm font-semibold text-privado hover:bg-privado/5 disabled:opacity-60 ${anilloFoco}`}>
+              {cola ? `Revisando ${cola.hecho} de ${cola.total}…` : `Revisar ${sinRevisar === 1 ? "1 sin revisar" : `${sinRevisar} sin revisar`}`}
+            </button>
+          )}
+          {puedeEscribir && porCortar > 0 && (
+            <button type="button" disabled={!!cola} onClick={() => void cortarPendientes()} className={`rounded-md border border-privado px-3 py-1.5 text-sm font-semibold text-privado hover:bg-privado/5 disabled:opacity-60 ${anilloFoco}`}>
+              {cola ? `Cortando y revisando ${cola.hecho} de ${cola.total}…` : `Cortar el final y revisar ${porCortar === 1 ? "1 video" : `${porCortar} videos`}`}
+            </button>
+          )}
           <a href="/creacion-ofertas" className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>
             Ir a Creación de ofertas
           </a>

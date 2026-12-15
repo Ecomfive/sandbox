@@ -73,10 +73,11 @@ const PREFIJO_REF = { producto: "En Producto", publicacion: "Lo vendemos", compr
 /** Las etiquetas de un ganador: si es nuestro, si ya lo tenemos (y dónde), privado o no lo tenemos; en cuántos canales; y nuestras ventas. */
 const cpaTexto = (t: TestGanador) => (t.cpa !== null ? ` · CPA $${t.cpa.toFixed(2)}` : "");
 
-/** Cómo le fue en nuestro test (14 dic 2026): winner, falló, testeando… o «Sin testear». */
+/** Cómo le fue en nuestro test (14 dic 2026): winner, falló, testeando. Sin test no dice nada (15 dic 2026): lo que ya tenemos cuenta como
+ * testeado o comprado, y lo que no tenemos ya dice «No lo tenemos». */
 function EtiquetaTest({ g }: { g: Ganador }) {
   const t = g.test;
-  if (!t) return g.estado === "privado" ? null : <span className="et no">Sin testear</span>;
+  if (!t) return null;
   if (testBueno(t)) return <span className="et tenemos">{t.estado === "winner" ? "Test winner" : "Test winner · en Compras"}{cpaTexto(t)}</span>;
   if (t.estado === "fallido" || t.estado === "descartado") return <span className="et alerta">Test {t.estado === "fallido" ? "falló" : "descartado"}{cpaTexto(t)}</span>;
   return <span className="et canal">{t.estado === "testeando" ? "Testeando" : `Test ${t.estado.replace(/_/g, " ")}`}</span>;
@@ -113,6 +114,7 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
         {g.canales >= 3 && <span className="et canal">En {g.canales} canales</span>}
         {g.enSeleccion && <span className="et canal">En Selección · {g.enSeleccion}</span>}
       </div>
+      {g.pareceA && <div className="comparar">Se parece a lo nuestro: {g.pareceA}. Revísalo antes de mandarlo.</div>}
       {comparar}
     </>
   );

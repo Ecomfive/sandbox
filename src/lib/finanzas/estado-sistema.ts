@@ -261,6 +261,10 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1025", que: "Jornada de asesores: horario de la coordinadora logística de Nuvo", prueba: { tipo: "tabla", nombre: "jornada_horarios" } },
   { migracion: "1026", que: "Jornada de asesores: horario nuevo desde una fecha (el anterior rige antes)", prueba: { tipo: "columna", nombre: "jornada_asesores", columna: "cambio_desde" } },
   { migracion: "1027", que: "Rendimiento para quien supervisa la jornada de los asesores (solo ve a los asesores)", prueba: { tipo: "tabla", nombre: "jornada_asesores" } },
+  { migracion: "1028", que: "Conciliación: el pago de una tarjeta se concilia con su débito del banco", prueba: { tipo: "columna", nombre: "conc_pares", columna: "linea_par_id" } },
+  { migracion: "1029", que: "Libro › Quién lo pagó: la tienda que pagó y la tienda dueña del gasto en Préstamos del grupo", prueba: { tipo: "columna", nombre: "fin_grupo_movimientos", columna: "acreedor_unidad_id" } },
+  { migracion: "1030", que: "Selección: revisión con IA de cada video del test (país, precio, oferta, contacto, otra tienda)", prueba: { tipo: "columna", nombre: "testing_videos", columna: "revision" } },
+  { migracion: "1031", que: "Selección recibe productos de la competencia que no tenemos (código CO-)", prueba: { tipo: "columna", nombre: "wms_seleccion_productos", columna: "competencia_clave" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

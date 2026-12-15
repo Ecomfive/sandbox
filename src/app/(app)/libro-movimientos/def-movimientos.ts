@@ -72,6 +72,15 @@ export const DEF_MOVIMIENTOS: DefTabla<FilaMovimiento> = {
     { id: "fecha", etiqueta: "Fecha de pago", tipo: "fecha", valor: (m) => m.fecha ?? "" },
     seleccion("origen", "Archivo", false),
   ],
+  // Los anulados no salen en el listado (15 dic 2026, pedido de María José): se ven con el botón «Anulados».
+  cerrados: {
+    etiqueta: "Anulados",
+    esCerrado: (m) => m.anulado,
+    campoEstado: "estado",
+    valoresCerrados: ["Anulado"],
+    ocultosPorDefecto: true,
+    exclusivo: true,
+  },
   total: (m) => m.monto,
 };
 

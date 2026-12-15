@@ -78,6 +78,7 @@ const ETIQUETA_EXCEL: Record<string, string> = { conciliado: "Conciliado", no_co
 export function etiquetaFuente(partes: { clase: string; orden_fuente?: string | null }[]): string {
   const clases = new Set(partes.map((p) => p.clase));
   if (clases.has("retiro")) return "Retiros de Dropi";
+  if (clases.has("tarjeta")) return "Pago de tarjeta";
   if (clases.has("pago_compra")) return "Pagos de compras";
   if (clases.has("pago_financiamiento")) return "Pagos al financista";
   if (clases.has("delivery")) return "Deliverys";

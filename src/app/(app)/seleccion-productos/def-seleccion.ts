@@ -38,6 +38,8 @@ export interface FilaSeleccion {
   /** Banco de videos (14 dic 2026): cuántos tiene y cuántos se eligieron para el test. */
   videos: number;
   videosElegidos: number;
+  /** Los que pasaron la revisión (sin país, precio, oferta ni otra tienda): solo esos cuentan para testear. */
+  videosAptos: number;
   /** De la última lectura de Ads Library con «Guardar videos»: anunciantes activos y días del anuncio más viejo. */
   adsAnunciantes: number | null;
   adsDiasMax: number | null;
@@ -67,6 +69,7 @@ export const FUENTES = [
   { valor: "scraping_proveedores", etiqueta: "Scraping de proveedores", prefijo: "SP", color: "#0880EA" },
   { valor: "manual", etiqueta: "Manual", prefijo: "MAN", color: "#8D8D8D" },
   { valor: "sugerencia_cliente", etiqueta: "Sugerencia de cliente", prefijo: "SUG", color: "#b12a97" },
+  { valor: "competencia", etiqueta: "Competencia", prefijo: "CO", color: "#8a35c9" },
 ] as const;
 
 export const etiquetaFuente = (v: string) => FUENTES.find((f) => f.valor === v)?.etiqueta ?? v;
