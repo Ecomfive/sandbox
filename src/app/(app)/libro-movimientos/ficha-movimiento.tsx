@@ -14,7 +14,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Ventana } from "@/components/ui/ventana";
 import { ActualizarIcon, CalendarioIcon, CerrarIcon, CheckIcon, ExtractoIcon, FlechaAbajoIcon, FlechaArribaIcon, GastoIcon, LapizIcon as NotaIcon, PapeleraIcon, TiendaIcon } from "@/lib/nav-icons";
 import type { Opcion } from "@/lib/finanzas/cargar-pendientes";
-import { ORIGEN_MANUAL, ORIGEN_PEGADO, ORIGEN_RECURRENTE, ORIGENES_ELIMINABLES } from "@/lib/finanzas/movimiento-manual";
+import { ORIGEN_MANUAL, ORIGEN_PEGADO, ORIGEN_RECURRENTE, ORIGENES_ELIMINABLES, anuladoBorrable } from "@/lib/finanzas/movimiento-manual";
 import type { FilaMovimiento } from "./def-movimientos";
 import { quitarClasificacionMovimiento, actualizarMovimiento, eliminarMovimiento, obtenerHistorialMovimiento } from "./movimiento-actions";
 import { anularMovimiento, restaurarMovimiento } from "./calidad-actions";
@@ -164,7 +164,7 @@ function Contenido({
   const sinGuardar = JSON.stringify(d) !== JSON.stringify(desde(m));
   const cambiar = (c: Partial<Formulario>) => setD((a) => ({ ...a, ...c }));
   // Se borra lo cargado en el portal y cualquier movimiento anulado (queda en Libro › Borrados).
-  const eliminable = ORIGENES_ELIMINABLES.includes(m.origen) || m.anulado;
+  const eliminable = ORIGENES_ELIMINABLES.includes(m.origen) || (m.anulado && anuladoBorrable(m.origen));
 
   const indice = orden.indexOf(m.id);
   const anterior = indice > 0 ? orden[indice - 1] : null;

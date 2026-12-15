@@ -11,6 +11,8 @@ import {
   ORIGEN_MANUAL,
   ORIGEN_PEGADO,
   ORIGENES_ELIMINABLES,
+  anuladoBorrable,
+  MOTIVO_ANULADO_DE_SINCRONIZACION,
   cambiosMovimiento,
   leerDatosMovimiento,
   type DatosMovimiento,
@@ -247,7 +249,7 @@ export async function quitarClasificacionMovimiento(id: string, que: { tienda?: 
 
 /**
  * Por qué no se puede borrar un movimiento, o null. Se borra lo cargado en el portal (a mano, pegado, recurrente) y, desde
- * el 15 dic 2026 (pedido de María José), cualquier movimiento ANULADO, venga de donde venga. Nunca lo conciliado con el
+ * el 15 dic 2026 (pedido de María José), un movimiento ANULADO que cargó una persona (a mano o de un archivo; no los de una sincronización, que volverían activos). Nunca lo conciliado con el
  * banco, lo de un mes cerrado ni lo que tiene una deuda en Préstamos del grupo.
  */
 async function motivoNoBorra(
@@ -255,8 +257,11 @@ async function motivoNoBorra(
   m: { id: string; origen: string; anulado_en: string | null; periodo: string; fecha_pago: string | null },
 ): Promise<string | null> {
   if (!m.anulado_en && !ORIGENES_ELIMINABLES.includes(m.origen)) {
-    return "Un movimiento importado o creado por el sistema no se elimina directo: anúlalo primero y después bórralo.";
+    return anuladoBorrable(m.origen)
+      ? "Un movimiento importado no se elimina directo: anúlalo primero y después bórralo."
+      : "Un movimiento creado por el sistema no se elimina: anúlalo y queda fuera del listado.";
   }
+  if (m.anulado_en && !anuladoBorrable(m.origen)) return MOTIVO_ANULADO_DE_SINCRONIZACION;
   const { data: par } = await supabase.from("conc_pares").select("id").eq("movimiento_id", m.id).eq("estado", "confirmado").limit(1);
   if (par?.length) return "Está conciliado con el banco: reabre esa línea en Conciliación bancaria antes de borrarlo.";
   const { data: deuda } = await supabase.from("fin_grupo_movimientos").select("id").eq("movimiento_id", m.id).limit(1);
