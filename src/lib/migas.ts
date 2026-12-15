@@ -191,6 +191,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/inventario/remisiones": "Remisiones",
   "/crm-dropshippers/vinculos": "Vínculos",
   "/productos-test/productos": "Productos",
+  "/productos-test/por-lanzar": "Por lanzar",
   "/productos-test/en-curso": "En curso",
   "/analisis-competencia/resumen": "Resumen",
   "/instagram/biblioteca": "Biblioteca de anuncios",
