@@ -44,6 +44,13 @@ const CAMPOS_CONJUNTO = "id,name,campaign_id,status,effective_status,daily_budge
 const CAMPOS_ANUNCIO = "id,name,campaign_id,adset_id,status,effective_status,creative{video_id,thumbnail_url,body,title,link_url,object_story_spec}";
 const CAMPOS_RESULTADOS = "ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,spend,impressions,inline_link_clicks,actions,action_values,video_thruplay_watched_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p95_watched_actions,video_play_actions,video_avg_time_watched_actions";
 
+/**
+ * Meta no entrega en los resultados (insights) los anuncios archivados ni borrados si no se le pide: el equipo archiva las campañas viejas y por eso faltaban casi todas
+ * las de meses atrás (15 dic 2026: 2 archivadas de 748 y solo 17 montadas en agosto). Con este filtro entran todas.
+ */
+export const ESTADOS_DE_ANUNCIO = ["ACTIVE", "PAUSED", "ARCHIVED", "DELETED", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "IN_PROCESS", "WITH_ISSUES"];
+export const filtroDeEstados = (): string => JSON.stringify([{ field: "ad.effective_status", operator: "IN", value: ESTADOS_DE_ANUNCIO }]);
+
 const TROZO = 200;
 async function guardarPorTrozos<T>(filas: T[], guardar: (trozo: T[]) => PromiseLike<{ error: { message: string } | null }>): Promise<string | null> {
   for (let i = 0; i < filas.length; i += TROZO) {
@@ -74,7 +81,7 @@ export async function sincronizarCuenta(supabase: SupabaseClient, cuenta: Cuenta
   if (!token) return terminar("Falta el acceso a Meta (META_ADS_ACCESS_TOKEN) en el servidor: ver «Cuentas».");
 
   // 1. Resultados por anuncio y día.
-  const resultados = await pedirTodo(`/${cuenta.act_id}/insights`, { level: "ad", time_increment: 1, time_range: JSON.stringify({ since: desde, until: hasta }), fields: CAMPOS_RESULTADOS, limit: 500 }, token, 60, finResultados);
+  const resultados = await pedirTodo(`/${cuenta.act_id}/insights`, { level: "ad", time_increment: 1, time_range: JSON.stringify({ since: desde, until: hasta }), filtering: filtroDeEstados(), fields: CAMPOS_RESULTADOS, limit: 500 }, token, 60, finResultados);
   if (resultados.error && !resultados.filas.length) {
     if (opciones.rango && /tardó demasiado|esperar/i.test(resultados.error)) r.partir = true;
     return terminar(resultados.error);
