@@ -183,6 +183,7 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
             {l.senales.diasMax !== null ? ` · el anuncio más viejo lleva ${l.senales.diasMax} días` : ""}
           </p>
         )}
+        <p className="m-0 text-muted-foreground">Los videos se ven en la ficha del producto una vez guardados; aquí cada uno abre su anuncio o su video original.</p>
       </div>
 
       {!puedeEscribir ? (
@@ -227,13 +228,12 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
           const dias = diasDesde(v.activoDesde, hoy);
           return (
             <li key={k} className={`flex flex-col overflow-hidden rounded-lg border bg-card text-xs ${enBanco || fuera ? "border-border opacity-50" : "border-privado/40"}`}>
-              {v.urlArchivo ? (
-                <video src={v.urlArchivo} preload="metadata" controls muted playsInline className="h-40 w-full bg-black object-contain" />
-              ) : (
-                <a href={v.urlOrigen} target="_blank" rel="noopener noreferrer" className={`flex h-40 items-center justify-center bg-muted text-muted-foreground underline ${anilloFoco}`}>
-                  Ver en TikTok
-                </a>
-              )}
+              {/* Facebook no deja reproducir sus videos dentro de otro sitio (Cross-Origin-Resource-Policy):
+                  aquí va el enlace al anuncio; el video se ve en la ficha una vez guardado en el banco. */}
+              <a href={v.urlOrigen} target="_blank" rel="noopener noreferrer" className={`flex h-24 flex-col items-center justify-center gap-0.5 bg-privado/5 text-privado underline underline-offset-2 hover:bg-privado/10 ${anilloFoco}`}>
+                <span className="font-medium">Ver en {ETIQUETA_ORIGEN[v.origen]}</span>
+                {v.origen === "ads_library" && <span className="text-[11px] text-muted-foreground no-underline">anuncio {v.idExterno}</span>}
+              </a>
               <div className="flex flex-col gap-0.5 px-2 py-1.5">
                 <span className="truncate font-semibold">{v.anunciante ?? "Sin anunciante"}</span>
                 <span className="text-muted-foreground">
