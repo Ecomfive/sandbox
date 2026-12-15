@@ -31,6 +31,18 @@ test("lo nuestro con 75 % del nombre y 3 palabras en común también cuenta (Neo
   assert.equal(yaVisto("Collagen Protein Neocell Sabor", null, indexar([{ tipo: "producto", id: "x", nombre: "Neocell Collagen Serum Facial Noche", huella: null, detalle: "" }])), null);
 });
 
+test("la marca junta en un nombre y separada en el otro (NEURA ZENX)", () => {
+  const i = indexar([
+    { tipo: "producto", id: "z1", nombre: "NeuraZenx Nerve Support (Alpha Lipoic Acid 1200) 90Cap", huella: null, detalle: "SKU NEURAZENX" },
+    { tipo: "compra", id: "c2", nombre: "Glow Riche Serum", huella: null, detalle: "OC-1" },
+  ]);
+  assert.equal(yaVisto("NEURA ZENX", null, i)?.id, "z1");
+  assert.equal(yaVisto("GlowRiche Serum Facial", null, i)?.id, "c2");
+  assert.equal(yaVisto("Neura Calm Gomitas", null, i), null);
+  // La misma marca con otro producto no cuenta.
+  assert.equal(yaVisto("Neura Zenx Gomitas Melatonina Niños", null, i), null);
+});
+
 test("marca como repetido lo que aparece en otro proveedor o fuente, no en el mismo", () => {
   const r = repetidos([
     { id: "a", grupo: "HYPER", nombre: "Desbrazadora Podadora Recargable", huella: null },

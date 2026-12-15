@@ -114,6 +114,7 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
         {g.canales >= 3 && <span className="et canal">En {g.canales} canales</span>}
         {g.enSeleccion && <span className="et canal">En Selección · {g.enSeleccion}</span>}
       </div>
+      {g.pareceA && <div className="comparar">Se parece a lo nuestro: {g.pareceA}. Revísalo antes de mandarlo.</div>}
       {comparar}
     </>
   );

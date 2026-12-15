@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { yaVisto, type TipoReferencia } from "@/lib/scraping/cruces";
+import { ETIQUETA_REFERENCIA, parecidos, yaVisto, type TipoReferencia } from "@/lib/scraping/cruces";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
@@ -35,6 +35,8 @@ export interface Ganador {
   nos: { ventas: number; pubs: number } | null;
   /** En cuántas fuentes del Testing Lab aparece (Tu Winner de cada país cuenta como una). */
   canales: number;
+  /** Lo nuestro a lo que se parece un candidato sin ser seguro que sea lo mismo («Ya comprado: «Parches para Uñas con Hongos»»), para mirarlo antes de mandarlo a Selección. */
+  pareceA: string | null;
   /** Su código en Selección de productos (TW-0001) si ya se mandó. */
   enSeleccion: string | null;
   /** Nuestro test de ese producto (Test productos), el mejor si hay varios: un winner antes que el último. null si no se ha testeado. */
@@ -146,11 +148,16 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
   // Por el nombre, como Testing Lab (solo los que no se resolvieron antes y no son privados).
   const faltan = filas.filter((f) => !nuestra.has(clave(f.pais, f.dropi_id)) && !skuPorCompetencia.has(clave(f.pais, f.dropi_id)) && !esPrivado(f.nombre));
   const porNombre = new Map<string, { tipo: TipoReferencia; id: string; detalle: string }>();
+  const pareceA = new Map<string, string>();
   if (faltan.length) {
     const indice = await cargarReferencias(supabase);
     for (const f of faltan) {
       const c = yaVisto(f.nombre, null, indice);
       if (c) porNombre.set(clave(f.pais, f.dropi_id), { tipo: c.tipo, id: c.id, detalle: c.detalle });
+      else {
+        const p = parecidos(f.nombre, null, indice, 1)[0];
+        if (p) pareceA.set(clave(f.pais, f.dropi_id), `${ETIQUETA_REFERENCIA[p.tipo]}: «${p.nombre}»`);
+      }
     }
   }
   // El SKU de lo que salió por el nombre: un producto es su SKU; una publicación, el SKU que tiene vinculado.
@@ -261,6 +268,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       skuId,
       nos: skuId ? (nosDe.get(clave(f.pais, skuId)) ?? { ventas: 0, pubs: 0 }) : null,
       canales: 0,
+      pareceA: estado === "no" ? (pareceA.get(k) ?? null) : null,
       enSeleccion: enSeleccion.get(k) ?? null,
       test: testDe(f, skuId),
     });

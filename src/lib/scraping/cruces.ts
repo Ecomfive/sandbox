@@ -62,20 +62,27 @@ export interface Coincidencia {
 export interface IndiceReferencias {
   refs: (Referencia & { palabras: string[] })[];
   porPalabra: Map<string, number[]>;
+  /** Dos palabras seguidas unidas («neura zenx» → «neurazenx»), de 7 letras o más: la marca escrita junta o separada. */
+  porUnion: Map<string, number[]>;
 }
+
+/** Las uniones de dos palabras seguidas de 7 letras o más («NEURA ZENX» → «neurazenx»). */
+const uniones = (palabras: string[]) => palabras.slice(1).map((p, i) => palabras[i] + p).filter((u) => u.length >= 7);
 
 /** Prepara las referencias una vez (sus palabras y un índice por palabra) para cruzar muchos candidatos rápido. */
 export function indexar(refs: Referencia[]): IndiceReferencias {
   const conPalabras = refs.map((r) => ({ ...r, palabras: palabrasClave(r.nombre) }));
   const porPalabra = new Map<string, number[]>();
+  const porUnion = new Map<string, number[]>();
   conPalabras.forEach((r, i) => {
     for (const p of r.palabras) {
       const lista = porPalabra.get(p) ?? [];
       lista.push(i);
       porPalabra.set(p, lista);
     }
+    for (const u of uniones(r.palabras)) porUnion.set(u, [...(porUnion.get(u) ?? []), i]);
   });
-  return { refs: conPalabras, porPalabra };
+  return { refs: conPalabras, porPalabra, porUnion };
 }
 
 const comunes = (a: string[], b: string[], parecido: number) => Math.round(parecido * Math.min(a.length, b.length));
@@ -119,10 +126,48 @@ export function yaVisto(nombre: string, huella: string | null, indice: IndiceRef
     const puntos = (porFoto ? 2 : 0) + parecido + PREFERENCIA[r.tipo];
     if (!mejor || puntos > mejor.puntos) mejor = { tipo: r.tipo, id: r.id, nombre: r.nombre, detalle: r.detalle, porFoto, parecido, puntos };
   }
-  if (!mejor) return null;
+  if (!mejor) return porMarcaUnida(palabras, indice);
   const { puntos: _p, ...coincidencia } = mejor;
   void _p;
   return coincidencia;
+}
+
+/** Junta dos palabras seguidas cuando la unión es una palabra del otro nombre («neura», «zenx» → «neurazenx»). */
+function juntar(palabras: string[], otras: Set<string>): string[] {
+  const salida: string[] = [];
+  for (let i = 0; i < palabras.length; i++) {
+    const u = palabras[i] + (palabras[i + 1] ?? "");
+    if (i + 1 < palabras.length && u.length >= 7 && otras.has(u)) {
+      salida.push(u);
+      i++;
+    } else salida.push(palabras[i]);
+  }
+  return salida;
+}
+
+/**
+ * La marca escrita junta en un nombre y separada en el otro (15 dic 2026): Tu Winner trae «NEURA ZENX» y nosotros tenemos «NeuraZenx Nerve
+ * Support». Se juntan y se vuelve a comparar como siempre; un nombre que es solo la marca («NEURA ZENX», «MAX CALM») basta. Una marca con
+ * otro producto («Micro Ingredients Nattokinase» y nuestro colágeno MicroIngredients) no cuenta. Se prefiere lo comprado y lo publicado.
+ */
+function porMarcaUnida(palabras: string[], indice: IndiceReferencias): Coincidencia | null {
+  const hallados = new Set<number>();
+  for (const u of uniones(palabras)) if (!GENERICAS.has(u)) for (const i of indice.porPalabra.get(u) ?? []) hallados.add(i);
+  for (const p of palabras) if (p.length >= 7 && !GENERICAS.has(p)) for (const i of indice.porUnion.get(p) ?? []) hallados.add(i);
+  let mejor: (Coincidencia & { puntos: number }) | null = null;
+  for (const i of hallados) {
+    const r = indice.refs[i];
+    const a = juntar(palabras, new Set(r.palabras));
+    const b = juntar(r.palabras, new Set(palabras));
+    const parecido = parecidoNombre(a, b);
+    if (!(a.length === 1 && parecido === 1) && !mismoPorNombre(parecido, comunes(a, b, parecido))) continue;
+    const puntos = parecido + PREFERENCIA[r.tipo];
+    if (!mejor || puntos > mejor.puntos) mejor = { tipo: r.tipo, id: r.id, nombre: r.nombre, detalle: r.detalle, porFoto: false, parecido, puntos };
+  }
+  if (!mejor) return null;
+  const { puntos: _p, ...c } = mejor;
+  void _p;
+  return c;
 }
 
 /** La nota de un descarte por haberse visto antes. */
