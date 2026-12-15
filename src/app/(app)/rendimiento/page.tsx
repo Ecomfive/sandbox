@@ -2,8 +2,12 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { irAlInicio, requireModulo } from "@/lib/auth";
 import { esAdministrador } from "@/lib/permisos/acceso";
+import { asesoresVisibles } from "@/lib/jornada/alcance";
+import { getPaisActual } from "@/lib/pais";
+import { alcanceDeRendimiento } from "@/lib/rendimiento/alcance";
 import { cargarDia } from "@/lib/rendimiento/datos";
 import { diaPanama } from "@/lib/rendimiento/jornada";
+import { createServiceClient } from "@/lib/supabase/server";
 import { PanelRendimiento, type FilaEquipo } from "./panel-rendimiento";
 
 export const metadata = { title: "Rendimiento" };
@@ -14,16 +18,23 @@ const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Equipo › Rendimiento (pedido de Alcides, 27 oct 2026; migración 0166): la jornada de cada persona en un día. Pulsar a alguien despliega su ficha en la misma fila
- * (pedido de Hernán, 6 nov 2026): en qué área estuvo, cuánto tiempo, desde qué dispositivo y qué hizo, con la hora de cada cosa. Solo lo ven los administradores.
+ * (pedido de Hernán, 6 nov 2026): en qué área estuvo, cuánto tiempo, desde qué dispositivo y qué hizo, con la hora de cada cosa. Lo ven los administradores; quien supervisa la
+ * jornada de los asesores y tiene Rendimiento ve solo a esos asesores (`alcanceDeRendimiento`).
  */
 export default async function RendimientoPage({ searchParams }: { searchParams: Promise<{ dia?: string; persona?: string; hora?: string }> }) {
   const usuario = await requireModulo("rendimiento");
-  if (!esAdministrador(usuario)) irAlInicio(usuario, "rendimiento");
+  const alcance = alcanceDeRendimiento(esAdministrador(usuario), usuario.modulos);
+  if (alcance === "ninguno") irAlInicio(usuario, "rendimiento");
   const { dia: diaPedido, persona, hora: horaPedida } = await searchParams;
   const horaInicial = typeof horaPedida === "string" && /^\d{1,2}$/.test(horaPedida) && Number(horaPedida) < 24 ? Number(horaPedida) : null;
   const hoy = diaPanama();
   const dia = typeof diaPedido === "string" && DIA.test(diaPedido) && diaPedido <= hoy ? diaPedido : hoy;
-  const equipo = await cargarDia(dia);
+  const todos = await cargarDia(dia);
+  let equipo = todos;
+  if (todos && alcance === "asesores") {
+    const permitidos = await asesoresVisibles(createServiceClient(), (await getPaisActual(createServiceClient())).id);
+    equipo = todos.filter((p) => permitidos.has(p.id));
+  }
 
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">

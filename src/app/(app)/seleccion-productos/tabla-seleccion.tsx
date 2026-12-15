@@ -18,6 +18,7 @@ import { colorEstadoSeleccion, colorFuente, DEF_SELECCION, etiquetaFuente, numer
 import { FichaSeleccion } from "./ficha-seleccion";
 import type { Responsable } from "./formulario-seleccion";
 import { SelectorEstado } from "./selector-estado";
+import { VIDEOS_POR_TEST } from "@/lib/testing/banco-videos";
 
 const NOMBRE: NombreFilas = { singular: "producto", plural: "productos" };
 const ICONOS: Record<string, IconoComp> = {
@@ -114,6 +115,31 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
         ),
     },
     {
+      id: "videos",
+      label: "Videos",
+      ocultable: true,
+      clase: "whitespace-nowrap tabular-nums",
+      render: (f) => (
+        <span className="flex flex-col leading-tight">
+          <span>
+            <span className="font-semibold">{f.videos}</span>
+            <span className="text-xs text-muted-foreground"> · {f.videosElegidos ? `${f.videosElegidos} para el test` : "ninguno elegido"}</span>
+          </span>
+          {f.videos < VIDEOS_POR_TEST && f.estado !== "descartado" && (
+            <span className="text-xs font-semibold text-privado">{f.videos === 0 ? "Sin videos: búscalos" : `Faltan ${VIDEOS_POR_TEST - f.videos} para testear`}</span>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "adsLibrary",
+      label: "En Ads Library",
+      ocultable: true,
+      clase: "whitespace-nowrap text-xs text-muted-foreground",
+      render: (f) =>
+        f.adsAnunciantes === null ? "—" : `${f.adsAnunciantes} ${f.adsAnunciantes === 1 ? "anunciante" : "anunciantes"}${f.adsDiasMax !== null ? ` · ${f.adsDiasMax} días el más viejo` : ""}`,
+    },
+    {
       id: "ofertas",
       label: "Ofertas",
       ocultable: true,
@@ -150,15 +176,18 @@ export function TablaSeleccion({
   puedeEscribir,
   responsables,
   categorias,
+  abrirId = null,
 }: {
   filas: FilaSeleccion[];
   codigoPais: string;
   puedeEscribir: boolean;
   responsables: Responsable[];
   categorias: string[];
+  /** La ficha que se abre al llegar (`?abrir=`), p. ej. desde «Guardar videos». */
+  abrirId?: string | null;
 }) {
   const { mostrarToast } = useToast();
-  const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(null);
+  const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(() => (abrirId ? { id: abrirId, orden: filas.map((f) => f.id) } : null));
   // Los estados cambiados que el servidor todavía no devolvió (se ven al instante).
   const [cambios, setCambios] = useState<Record<string, string>>({});
   const [guardandoLote, setGuardandoLote] = useState(false);

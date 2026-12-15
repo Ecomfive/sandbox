@@ -6,6 +6,7 @@ import { cargarRepetidos } from "@/lib/scraping/referencias";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
+import { ajusteAdsLibrary } from "@/lib/testing/banco-videos";
 import type { FilaSeleccion } from "./def-seleccion";
 import { TablaSeleccion } from "./tabla-seleccion";
 
@@ -19,11 +20,12 @@ const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
  * Testing Lab › Selección: el tablero donde caen los candidatos de las fuentes (o los que se crean a mano) y se decide
  * cuáles se testean. Va por el país de la barra de arriba, como Test productos y Filtro de productos.
  */
-export default async function SeleccionProductosPage() {
+export default async function SeleccionProductosPage({ searchParams }: { searchParams: Promise<{ abrir?: string }> }) {
+  const { abrir } = await searchParams;
   const usuario = await requireModulo("seleccion-productos");
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn, testsHechos] = await Promise.all([
+  const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn, testsHechos, adsR, videosBanco] = await Promise.all([
     supabase
       .from("wms_seleccion_productos")
       .select("id, numero, nombre, estado, fuente, codigo_fuente, fecha_captacion, foto_url, url_pagina, url_ad_library, costo_proveedor, precio_venta, categoria, responsable_id, notas, creado_en, motivo_descarte, precio_original, moneda_original, perfiles!wms_seleccion_productos_responsable_id_fkey(nombre, email)")
@@ -39,7 +41,18 @@ export default async function SeleccionProductosPage() {
     traerTodasLasFilas<{ estado: string; categoria: string | null; metrica_oferta: number | string | null }>((desde, hasta) =>
       supabase.from("wms_productos_test").select("estado, categoria, metrica_oferta").eq("pais_id", pais.id).in("estado", ["winner", "enviado_a_compras", "fallido"]).order("id").range(desde, hasta),
     ).catch(() => []),
+    // Banco de videos (migración 1022): las señales de Ads Library y los videos de cada fila. Sin la migración, la tabla sale igual.
+    supabase.from("wms_seleccion_productos").select("id, ads_anunciantes, ads_dias_max").eq("pais_id", pais.id).not("ads_leido_en", "is", null).limit(1000),
+    traerTodasLasFilas<{ seleccion_id: string; elegido: boolean }>((desde, hasta) => supabase.from("testing_videos").select("seleccion_id, elegido").order("id").range(desde, hasta)).catch(() => []),
   ]);
+  const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
+  const videosDe = new Map<string, { total: number; elegidos: number }>();
+  for (const v of videosBanco) {
+    const c = videosDe.get(v.seleccion_id) ?? { total: 0, elegidos: 0 };
+    c.total++;
+    if (v.elegido) c.elegidos++;
+    videosDe.set(v.seleccion_id, c);
+  }
   const tasas = tasasHistoricas(testsHechos.map((t) => ({ estado: t.estado, categoria: t.categoria, oferta: num(t.metrica_oferta) })));
   const ofertasDe = new Map<string, number>();
   for (const o of ofertasR.data ?? []) ofertasDe.set(o.seleccion_id, (ofertasDe.get(o.seleccion_id) ?? 0) + 1);
@@ -56,7 +69,12 @@ export default async function SeleccionProductosPage() {
   }
 
   const filas: FilaSeleccion[] = (filasR.data ?? []).map((f) => {
-    const estimacion = probabilidadWinner({ categoria: f.categoria, precioVenta: num(f.precio_venta) }, tasas);
+    const base = probabilidadWinner({ categoria: f.categoria, precioVenta: num(f.precio_venta) }, tasas);
+    const ads = adsDe.get(f.id) ?? null;
+    // La señal de Ads Library ajusta la estimación (si hay historia para estimar).
+    const ajuste = ads ? ajusteAdsLibrary(ads) : null;
+    const estimacion = base && ajuste && ajuste.factor !== 1 ? { porcentaje: Math.round(Math.min(90, Math.max(2, base.porcentaje * ajuste.factor))), motivos: [...base.motivos, ...ajuste.motivos] } : base ? { ...base, motivos: [...base.motivos, ...(ajuste?.motivos ?? [])] } : null;
+    const banco = videosDe.get(f.id);
     const r = (Array.isArray(f.perfiles) ? f.perfiles[0] : f.perfiles) as { nombre: string | null; email: string } | null;
     return {
       id: f.id,
@@ -83,6 +101,10 @@ export default async function SeleccionProductosPage() {
       monedaOriginal: f.moneda_original,
       probWinner: estimacion?.porcentaje ?? null,
       probMotivos: estimacion?.motivos ?? [],
+      videos: banco?.total ?? 0,
+      videosElegidos: banco?.elegidos ?? 0,
+      adsAnunciantes: ads?.anunciantes ?? null,
+      adsDiasMax: ads?.diasMax ?? null,
     };
   });
   const responsables = (perfilesR.data ?? []).map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string) }));
@@ -97,6 +119,7 @@ export default async function SeleccionProductosPage() {
         puedeEscribir={!usuario.modulosSoloLectura.includes("seleccion-productos")}
         responsables={responsables}
         categorias={categorias}
+        abrirId={abrir && filas.some((f) => f.id === abrir) ? abrir : null}
       />
     </Pagina>
   );

@@ -12,6 +12,7 @@ import type { Afinado } from "@/lib/permisos/afinado";
  * historial completo en /usuarios/auditoria.
  */
 export const MODULO_DE_ENTIDAD: Record<string, string> = {
+  jornada_asesores: "tienda-jornada",
   despacho_pedidos_inventario: "despacho-pedir-inventario",
   despacho_retiros_bodega: "despacho-pedir-inventario",
   fin_movimientos: "libro-movimientos",

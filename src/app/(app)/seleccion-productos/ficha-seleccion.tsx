@@ -11,6 +11,7 @@ import { Ventana } from "@/components/ui/ventana";
 import { formatearFecha } from "@/lib/formato";
 import { EnlaceIcon, FlechaAbajoIcon, FlechaArribaIcon, GastoIcon, SeleccionIcon } from "@/lib/nav-icons";
 import { obtenerHistorialSeleccion } from "./actions";
+import { BancoVideosFicha } from "./banco-videos-ficha";
 import { colorFuente, etiquetaFuente, numeroSeleccion, type FilaSeleccion } from "./def-seleccion";
 import { FormularioSeleccion, type Responsable } from "./formulario-seleccion";
 import { SelectorEstado } from "./selector-estado";
@@ -201,6 +202,7 @@ export function FichaSeleccion({
       {fila && (
         <div ref={raiz} className="flex flex-1 flex-col">
           <AvisosFila fila={fila} />
+          <BancoVideosFicha fila={fila} puedeEscribir={puedeEscribir} alCambiar={() => setVersionHistorial((v) => v + 1)} />
           {puedeEscribir ? (
             <FormularioSeleccion
               key={`${fila.id}-${version}`}

@@ -123,7 +123,7 @@ async function leerDatos(formData: FormData) {
  * «Seleccionado», en el país de la barra de arriba; si ya se testeó o ya está en Producto arranca «Descartado» con el motivo. Devuelve el error como valor: en producción Next.js oculta el mensaje de
  * una excepción.
  */
-export async function crearSeleccion(formData: FormData): Promise<{ error?: string }> {
+export async function crearSeleccion(formData: FormData): Promise<{ error?: string; id?: string; descartado?: boolean }> {
   const usuario = await requireModuloEscritura(MODULO);
   const fuente = "manual";
   const leido = await leerDatos(formData);
@@ -157,7 +157,7 @@ export async function crearSeleccion(formData: FormData): Promise<{ error?: stri
     detalle: `${codigo} · ${leido.datos.nombre}${visto ? ` (descartado: ${motivoYaVisto(visto)})` : ""}`,
   });
   revalidatePath(RUTA);
-  return {};
+  return { id: data.id, descartado: !!visto };
 }
 
 /** Guarda la ficha de una fila (todo menos el estado, la fuente y su código). */

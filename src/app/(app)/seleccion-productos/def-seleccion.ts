@@ -35,6 +35,12 @@ export interface FilaSeleccion {
   probWinner: number | null;
   /** Qué explica esa probabilidad, en palabras. */
   probMotivos: string[];
+  /** Banco de videos (14 dic 2026): cuántos tiene y cuántos se eligieron para el test. */
+  videos: number;
+  videosElegidos: number;
+  /** De la última lectura de Ads Library con «Guardar videos»: anunciantes activos y días del anuncio más viejo. */
+  adsAnunciantes: number | null;
+  adsDiasMax: number | null;
 }
 
 export const numeroSeleccion = (n: number) => `SEL-${String(n).padStart(4, "0")}`;
@@ -94,6 +100,8 @@ export const DEF_SELECCION: DefTabla<FilaSeleccion> = {
     { id: "responsable", etiqueta: "Responsable", tipo: "seleccion", valores: (f) => [f.responsableNombre ?? SIN_VALOR], etiquetaSinValor: "Sin responsable", agrupable: true },
     { id: "fechaCaptacion", etiqueta: "Fecha de captación", tipo: "fecha", valor: (f) => f.fechaCaptacion },
     { id: "probWinner", etiqueta: "Prob. winner (%)", tipo: "numero", valor: (f) => f.probWinner },
+    { id: "videos", etiqueta: "Videos en el banco", tipo: "numero", valor: (f) => f.videos },
+    { id: "adsAnunciantes", etiqueta: "Anunciantes en Ads Library", tipo: "numero", valor: (f) => f.adsAnunciantes },
     { id: "costoProveedor", etiqueta: "Costo proveedor", tipo: "numero", valor: (f) => f.costoProveedor },
     { id: "precioVenta", etiqueta: "Precio de venta", tipo: "numero", valor: (f) => f.precioVenta },
     { id: "notas", etiqueta: "Notas", tipo: "texto", valor: (f) => f.notas ?? "" },
