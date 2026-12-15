@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { esSuplemento } from "@/lib/testing/suplementos";
 import { useToast } from "@/components/ui/toast";
 import { enviarTuWinnerASeleccion } from "./actions";
 import { Bandera } from "@/components/paises/bandera";
@@ -9,10 +10,11 @@ import type { EstadoGanador, Ganador } from "./datos";
 import { n, NOMBRE_PAIS, precioPais, testBueno } from "./formato";
 import { ConFotoGrande, EtiquetasGanador, FotoProducto, Spark } from "./piezas";
 
-type Filtro = "todos" | EstadoGanador | "ya" | "buen_test";
+type Filtro = "todos" | EstadoGanador | "ya" | "buen_test" | "suplementos";
 const FILTROS: [Filtro, string][] = [
   ["todos", "Todos"],
   ["no", "Candidatos: no los tenemos"],
+  ["suplementos", "Suplementos que no tenemos"],
   ["ya", "Ya los tenemos"],
   ["buen_test", "Buen rendimiento"],
   ["nuestro", "Nuestros"],
@@ -22,7 +24,7 @@ const FILTROS: [Filtro, string][] = [
  * Selección son solo los que no tenemos. «Buen rendimiento»: nuestro test fue winner o pasó a Compras.
  */
 const pasaFiltro = (x: Ganador, f: Filtro) =>
-  f === "todos" ? true : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
+  f === "todos" ? true : f === "suplementos" ? x.estado === "no" && esSuplemento(x.nombre) : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
 type Vista = "todos" | PaisTuWinner;
 
 /**
@@ -82,6 +84,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
           [
             ["Ganadores", n(todos.length), `${n(tot)} ventas en 7 días`],
             ["Candidatos", n(cuenta("no")), "No los tenemos: para evaluar en Selección de productos"],
+            ["Suplementos", n(cuenta("suplementos")), "Candidatos que son suplementos: el foco, para no dejarle ese mercado a la competencia"],
             ["Ya los tenemos", n(cuenta("ya")), "En Producto, comprados, publicados o testeados: no se vuelven a testear"],
             ["Buen rendimiento", n(cuenta("buen_test")), "Nuestro test fue winner o ya pasó a Compras"],
           ] as const
