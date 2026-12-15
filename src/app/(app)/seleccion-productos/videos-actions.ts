@@ -7,7 +7,7 @@ import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { filaDePaisPermitida } from "@/lib/seguridad/fila-pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { bajarVideo } from "@/lib/testing/bajar-video";
-import { ETIQUETA_ORIGEN, validarSenales, validarVideoLeido, type OrigenVideo } from "@/lib/testing/banco-videos";
+import { ETIQUETA_ORIGEN, validarSenales, validarVideoLeido, VIDEOS_MAX_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
 
 /**
  * El banco de videos de Selección (14 dic 2026): guardar los videos que leyó el favorito «Guardar videos», verlos en la ficha,
@@ -202,6 +202,11 @@ export async function elegirVideoBanco(id: string, elegido: boolean): Promise<{ 
   const v = await videoPermitido(usuario.paisesPermitidos, id);
   if (!v) return { error: "El video ya no existe." };
   if (v.elegido === !!elegido) return {};
+  if (elegido) {
+    if (!v.archivo_ruta) return { error: "Este video no tiene archivo: no puede ir al test." };
+    const { count } = await createServiceClient().from(TABLA).select("id", { count: "exact", head: true }).eq("seleccion_id", v.seleccion_id).eq("elegido", true);
+    if ((count ?? 0) >= VIDEOS_MAX_TEST) return { error: `Ya hay ${VIDEOS_MAX_TEST} elegidos: quita uno para elegir otro.` };
+  }
   const { error } = await createServiceClient().from(TABLA).update({ elegido: !!elegido }).eq("id", id);
   if (error) return { error: "No se pudo cambiar." };
   await registrarAuditoria({

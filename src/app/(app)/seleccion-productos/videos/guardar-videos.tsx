@@ -5,7 +5,7 @@ import { BarraAvance } from "@/components/ui/barra-avance";
 import { Button } from "@/components/ui/button";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { decodificarLectura } from "@/lib/instagram/marcador";
-import { diasDesde, ETIQUETA_ORIGEN, VIDEOS_POR_TEST, validarLecturaVideos, type LecturaVideos, type VideoLeido } from "@/lib/testing/banco-videos";
+import { diasDesde, ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, validarLecturaVideos, type LecturaVideos, type VideoLeido } from "@/lib/testing/banco-videos";
 import { crearSeleccion } from "../actions";
 import { FavoritoVideos } from "../favorito-videos";
 import { cerrarGuardadoVideos, guardarVideoBanco, videosYaGuardados } from "../videos-actions";
@@ -270,7 +270,7 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
             <Button type="button" disabled={!producto || aGuardar.length === 0} onClick={() => void guardar()}>
               Guardar {plural(aGuardar.length, "video", "videos")}
             </Button>
-            <span className="text-xs text-muted-foreground">Un test necesita {VIDEOS_POR_TEST} videos.</span>
+            <span className="text-xs text-muted-foreground">Un test necesita {TEXTO_VIDEOS_TEST} videos.</span>
           </div>
         )
       )}

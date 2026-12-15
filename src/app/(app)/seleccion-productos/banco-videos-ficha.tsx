@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { diasDesde, ETIQUETA_ORIGEN, VIDEOS_POR_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
+import { diasDesde, ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, VIDEOS_MAX_TEST, VIDEOS_MIN_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
 import { FavoritoVideos } from "./favorito-videos";
 import type { FilaSeleccion } from "./def-seleccion";
 import { elegirVideoBanco, quitarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
@@ -16,7 +16,7 @@ type Filtro = "todos" | OrigenVideo;
 
 /**
  * El banco de videos de un producto de Selección (prototipo aprobado, 14 dic 2026): los videos guardados con «Guardar videos»
- * desde Ads Library o TikTok, filtrables por origen, y «Usar en el test» para elegir los que van al test (hacen falta 5).
+ * desde Ads Library o TikTok, filtrables por origen, y «Usar en el test» para elegir los que van al test (hacen falta de 7 a 10).
  */
 export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: FilaSeleccion; puedeEscribir: boolean; alCambiar: () => void }) {
   const { mostrarToast } = useToast();
@@ -57,6 +57,8 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   }, [fila.id]);
 
   async function elegir(v: VideoBanco) {
+    if (!v.elegido && elegidos >= VIDEOS_MAX_TEST) return mostrarToast(`Ya hay ${VIDEOS_MAX_TEST} elegidos: quita uno para elegir otro.`, "destructive");
+    if (!v.elegido && !v.url) return mostrarToast("Este video no tiene archivo: no puede ir al test.", "destructive");
     setOcupado(v.id);
     setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, elegido: !v.elegido } : x)) ?? vs);
     const r = await elegirVideoBanco(v.id, !v.elegido).catch(() => ({ error: "No se pudo cambiar." }));
@@ -207,8 +209,9 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
       {todos.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>
-            <b className={elegidos >= VIDEOS_POR_TEST ? "text-privado" : undefined}>{elegidos}</b> de {VIDEOS_POR_TEST} elegidos para el test
-            {todos.length < VIDEOS_POR_TEST && <span className="ml-2 text-xs font-semibold text-privado">Faltan {VIDEOS_POR_TEST - todos.length} videos en el banco</span>}
+            <b className={elegidos >= VIDEOS_MIN_TEST ? "text-privado" : undefined}>{elegidos}</b> elegidos para el test ({TEXTO_VIDEOS_TEST})
+            {elegidos < VIDEOS_MIN_TEST && todos.length >= VIDEOS_MIN_TEST && <span className="ml-2 text-xs font-semibold text-privado">Elige {VIDEOS_MIN_TEST - elegidos} más</span>}
+            {todos.length < VIDEOS_MIN_TEST && <span className="ml-2 text-xs font-semibold text-privado">Faltan {VIDEOS_MIN_TEST - todos.length} videos en el banco</span>}
           </span>
           <a href="/creacion-ofertas" className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>
             Ir a Creación de ofertas

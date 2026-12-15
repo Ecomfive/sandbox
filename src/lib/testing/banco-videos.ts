@@ -12,7 +12,11 @@ import { interpretarTarjeta } from "@/lib/instagram/biblioteca-lectura";
  */
 
 /** Cuántos videos hacen falta para armar un test (prototipo aprobado, 14 dic 2026). */
-export const VIDEOS_POR_TEST = 5;
+/** Videos por test (Hernán, 15 dic 2026): de 7 a 10 por producto. Con menos de 7 no se testea; más de 10 no se eligen. */
+export const VIDEOS_MIN_TEST = 7;
+export const VIDEOS_MAX_TEST = 10;
+/** «de 7 a 10», para los textos. */
+export const TEXTO_VIDEOS_TEST = `de ${VIDEOS_MIN_TEST} a ${VIDEOS_MAX_TEST}`;
 /** Tope de videos por lectura: una página de la Biblioteca muestra ~30 y TikTok algo más al bajar. */
 export const MAX_VIDEOS_LECTURA = 60;
 
