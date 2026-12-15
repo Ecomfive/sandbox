@@ -200,9 +200,11 @@ export async function cargarLineas(supabase: SupabaseClient, cuentaId: string, m
     );
   const base = "id, fecha, descripcion, referencia, clase, monto, estado, motivo, estado_excel";
   const pares = "grupo, detalle, puntaje, metodo, estado, auto, principal, monto, comision, clase, orden_fuente";
-  let r = await leer(`${base}, ingreso_en, conc_pares(${pares})`);
+  // `!linea_id`: desde la migración 1028 conc_pares apunta dos veces a conc_lineas (linea_id y linea_par_id) y sin decir
+  // cuál, PostgREST rechaza la consulta («más de una relación»): así se rompió la lista el 15 dic 2026.
+  let r = await leer(`${base}, ingreso_en, conc_pares!linea_id(${pares})`);
   // Sin la migración 0916 todavía: sin «Registrar ingreso».
-  if (r.error) r = await leer(`${base}, conc_pares(${pares})`);
+  if (r.error) r = await leer(`${base}, conc_pares!linea_id(${pares})`);
   if (r.error) return { error: "No se pudieron leer las líneas del banco." };
   return (r.data ?? []).map((l) => {
     const propuestas = propuestasDe(l.conc_pares ?? []);
@@ -347,7 +349,7 @@ export async function cargarCobros(
     traerTodasConError<ParCobroDb>((a, b) =>
       supabase
         .from("conc_pares")
-        .select("cobro_id, monto, comision, conc_lineas(id, fecha, monto, cuenta_id, descripcion)")
+        .select("cobro_id, monto, comision, conc_lineas!linea_id(id, fecha, monto, cuenta_id, descripcion)")
         .eq("estado", "confirmado")
         .eq("clase", "cobro")
         .order("id")

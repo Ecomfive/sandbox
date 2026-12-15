@@ -304,7 +304,8 @@ export async function marcarPagadoPorOtra(id: string, pagadorId: string | null, 
     if (!duena) return { error: "La empresa de esta tienda no está en Préstamos del grupo." };
     const ahora = new Date().toISOString();
 
-    if (pagadorId === null) {
+    // Quitar: sin empresa NI tienda. (Con una tienda elegida `pagadorId` llega null: la empresa sale de la tienda.)
+    if (pagadorId === null && tiendaId === null) {
       if (!actual) return {};
       const { error } = await supabase.from("fin_grupo_movimientos").delete().eq("id", actual.id).eq("origen", "libro");
       if (error) return { error: error.message };

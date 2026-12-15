@@ -70,7 +70,7 @@ export function VinculosMovimiento({
   return (
     <div className="flex flex-col divide-y divide-border">
       <BloqueReparto key={`r-${version}`} id={movimientoId} monto={monto} datos={datos} puedeEscribir={puedeEscribir} alGuardar={recargar} />
-      <BloqueEmpresa key={`e-${version}`} id={movimientoId} monto={monto} datos={datos} alGuardar={recargar} />
+      <BloqueEmpresa key={`e-${version}-${datos.pagadorTienda?.id ?? datos.pagador?.id ?? ""}`} id={movimientoId} monto={monto} datos={datos} alGuardar={recargar} />
       {(esBien || datos.bien) && <BloqueBien key={`b-${version}`} id={movimientoId} datos={datos} alGuardar={recargar} />}
     </div>
   );
