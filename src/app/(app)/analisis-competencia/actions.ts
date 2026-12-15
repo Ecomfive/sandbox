@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { requireModuloEscritura } from "@/lib/auth";
+import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { MOTIVO_A_MANO } from "@/lib/competencia/descartar";
 import { getPaisActual } from "@/lib/pais";
 import { getPlataformaActual } from "@/lib/plataforma-actual";
@@ -15,6 +15,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
 import { cargarReferencias } from "@/lib/scraping/referencias";
+import { esSuplemento } from "@/lib/testing/suplementos";
 import { PAIS_DE_EFFI, sincronizarEffi, type ResumenLecturaEffi } from "@/lib/effi/sincronizar";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -196,4 +197,28 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
   await registrarAuditoria({ accion: "crear_seleccion", entidad: "wms_seleccion_productos", entidadId: fila.id as string, detalle: `${fila.codigo_fuente} · ${p.nombre} (desde la competencia en ${nombrePlataforma} ${pais.codigo})` });
   revalidatePath("/seleccion-productos");
   return { codigo: fila.codigo_fuente as string };
+}
+
+/**
+ * Los suplementos de la competencia que ya tenemos por el nombre (15 dic 2026): el filtro «Suplementos que no tenemos» los saca con el mismo
+ * cruce de Tu Winner y de «A Selección» (en Producto, comprado, publicado o testeado). Devuelve id del producto → dónde lo tenemos.
+ */
+export async function suplementosQueYaTenemos(): Promise<{ tenemos: Record<string, string> } | { error: string }> {
+  await requireModulo("analisis-competencia");
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const plataforma = await getPlataformaActual(pais.codigo);
+  const t = TABLAS[plataforma];
+  if (!t) return { error: "Plataforma no válida." };
+  const [{ data }, indice] = await Promise.all([
+    supabase.from(t.productos).select("id, nombre, categoria, foto_huella").eq("pais_id", pais.id).eq("es_nuestro", false).eq("estado", "activo").limit(10000),
+    cargarReferencias(supabase),
+  ]);
+  const tenemos: Record<string, string> = {};
+  for (const p of (data ?? []) as { id: string; nombre: string; categoria: string | null; foto_huella: string | null }[]) {
+    if (!esSuplemento(p.nombre, p.categoria)) continue;
+    const v = yaVisto(p.nombre, p.foto_huella, indice);
+    if (v) tenemos[p.id] = motivoYaVisto(v);
+  }
+  return { tenemos };
 }
