@@ -1,4 +1,4 @@
--- 1022 · Conciliación bancaria: el «pago recibido» de una tarjeta se concilia con el débito «PAGO TDC» del banco
+-- 1028 · Conciliación bancaria: el «pago recibido» de una tarjeta se concilia con el débito «PAGO TDC» del banco
 -- (pedido de María José, 14 dic 2026). Reversa: supabase/rollbacks/1022_rollback.sql. Se puede correr dos veces. Necesita la 1012.
 --
 -- Es un traspaso entre dos cuentas propias: la pareja de una línea es OTRA línea (`linea_par_id`), clase `tarjeta`. Al

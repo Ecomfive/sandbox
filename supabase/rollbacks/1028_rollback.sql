@@ -1,4 +1,4 @@
--- Reversa de la 1022: quita la pareja línea ↔ línea (pagos de tarjeta). Las líneas conciliadas así vuelven a pendiente.
+-- Reversa de la 1028: quita la pareja línea ↔ línea (pagos de tarjeta). Las líneas conciliadas así vuelven a pendiente.
 update conc_lineas set estado = 'pendiente', conciliada_en = null, conciliada_por = null
   where id in (select linea_id from conc_pares where clase = 'tarjeta' and estado = 'confirmado');
 delete from conc_pares where clase = 'tarjeta';

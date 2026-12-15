@@ -606,7 +606,7 @@ export async function reabrirLineas(ids: unknown): Promise<Resultado<{ reabierta
     const pagosCompra = await enTrozos<Record<string, string | null>>(deshacer, (t) =>
       supabase.from("conc_pares").select("*").in("linea_id", t).eq("estado", "confirmado").in("clase", ["pago_compra", "pago_financiamiento"]),
     ).catch(() => [] as Record<string, string | null>[]);
-    // Pago de tarjeta: la otra línea de la pareja también vuelve a pendiente (sin la 1022, ninguna).
+    // Pago de tarjeta: la otra línea de la pareja también vuelve a pendiente (sin la 1028, ninguna).
     const espejo = await enTrozos<{ linea_id: string }>(deshacer, (t) =>
       supabase.from("conc_pares").select("linea_id").in("linea_par_id", t).eq("clase", "tarjeta").eq("estado", "confirmado"),
     ).catch(() => [] as { linea_id: string }[]);
@@ -905,7 +905,7 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
         texto: [`Retiro #${String(r.numero_correlativo ?? "").padStart(4, "0")}`, nombre(r.plataformas) === "—" ? null : nombre(r.plataformas), `pedido por ${Number(r.monto).toFixed(2)}`, "no crea nada en el libro"].filter(Boolean).join(" · "),
       });
     }
-    // Pago de una tarjeta (migración 1022): la línea de la otra cuenta.
+    // Pago de una tarjeta (migración 1028): la línea de la otra cuenta.
     const parIds = [...new Set((pares ?? []).map((p) => (p as { linea_par_id?: string | null }).linea_par_id).filter((x): x is string => !!x))];
     const paresDb = parIds.length ? await supabase.from("conc_lineas").select("id, fecha, descripcion, referencia, monto, fin_cuentas(nombre)").in("id", parIds) : { data: [] as never[] };
     for (const r of (paresDb.data ?? []) as Record<string, unknown>[]) {

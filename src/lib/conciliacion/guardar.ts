@@ -422,7 +422,7 @@ export async function leerToleranciaCent(supabase: SupabaseClient): Promise<numb
 /**
  * Las líneas sin conciliar de «la otra clase» de cuenta entre dos fechas: las de las tarjetas si `cuentaId` es un banco, y
  * las de los bancos (solo débitos) si es una tarjeta. Son las candidatas a pareja de un pago de tarjeta. Sin la migración
- * 1022 no hay ninguna: la conciliación sigue con lo demás.
+ * 1028 no hay ninguna: la conciliación sigue con lo demás.
  */
 export async function leerLineasParTarjeta(supabase: SupabaseClient, cuentaId: string, desde: string, hasta: string): Promise<LineaParEmp[]> {
   const usadas = await supabase.from("conc_pares").select("linea_par_id").eq("clase", "tarjeta").eq("estado", "confirmado").limit(5000);

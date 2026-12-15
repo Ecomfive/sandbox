@@ -38,7 +38,7 @@ export interface VinculosMovimiento {
   pagadores: Opcion[];
   /** Tiendas de las OTRAS empresas del grupo (15 dic 2026): elegir una deja la deuda a nombre de su empresa, con la tienda anotada. */
   tiendasPagadoras: { id: string; nombre: string; empresa: string }[];
-  /** La tienda que lo pagó, si se eligió una (migración 1023). */
+  /** La tienda que lo pagó, si se eligió una (migración 1029). */
   pagadorTienda: Opcion | null;
   /** Se puede marcar «lo pagó otra empresa»: escribe en Tesorería y ve toda la empresa. */
   puedeEmpresas: boolean;
@@ -151,7 +151,7 @@ export async function obtenerVinculosMovimiento(id: string): Promise<{ error: st
     const duenaFila = m.entidad_id ? listaPartes.find((p) => p.entidad_id === m.entidad_id) : undefined;
     const pagadorFila = grupo.data ? listaPartes.find((p) => p.id === grupo.data!.acreedor_id) : undefined;
     const tiendasPagadoras = await tiendasDeOtrasEmpresas(supabase, m.entidad_id, listaPartes);
-    // La tienda que pagó va en una consulta aparte: sin la migración 1023 no hay columna y todo lo demás carga igual.
+    // La tienda que pagó va en una consulta aparte: sin la migración 1029 no hay columna y todo lo demás carga igual.
     let pagadorTienda: Opcion | null = null;
     if (grupo.data) {
       const t = await supabase.from("fin_grupo_movimientos").select("acreedor_unidad_id").eq("id", grupo.data.id).maybeSingle();
@@ -348,7 +348,7 @@ export async function marcarPagadoPorOtra(id: string, pagadorId: string | null, 
       movimiento_id: m.id,
       creado_por: usuario.id,
     };
-    // Las tiendas de cada lado (migración 1023). Sin la columna se guarda igual: la tienda queda escrita en el concepto.
+    // Las tiendas de cada lado (migración 1029). Sin la columna se guarda igual: la tienda queda escrita en el concepto.
     const conTiendas = { ...fila, acreedor_unidad_id: tienda?.id ?? null, deudor_unidad_id: m.unidad_id };
     const guardar = (f: Record<string, unknown>) =>
       actual ? supabase.from("fin_grupo_movimientos").update(f).eq("id", actual.id) : supabase.from("fin_grupo_movimientos").insert(f);

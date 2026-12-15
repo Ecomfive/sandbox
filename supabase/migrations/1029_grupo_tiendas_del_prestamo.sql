@@ -1,4 +1,4 @@
--- 1023 · Préstamos del grupo: la tienda de cada lado (15 dic 2026, pedido de María José, Oceans).
+-- 1029 · Préstamos del grupo: la tienda de cada lado (15 dic 2026, pedido de María José, Oceans).
 -- «Quién lo pagó» del libro ya deja elegir una TIENDA de otra empresa del grupo (los gastos de la VISA de Wilmer son de
 -- Nuvo Costa Rica y los paga Nuvo Panamá). La deuda sigue siendo entre las dos empresas (acreedor_id / deudor_id), y
 -- estas dos columnas guardan qué tienda pagó y de qué tienda es el gasto. Se puede correr más de una vez.
