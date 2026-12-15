@@ -7,7 +7,8 @@ import { diasDesde, ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, VIDEOS_MAX_TEST, VIDEOS_
 import { esApto, textoHallazgo } from "@/lib/testing/revision-video";
 import { FavoritoVideos } from "./favorito-videos";
 import type { FilaSeleccion } from "./def-seleccion";
-import { elegirVideoBanco, marcarVideoApto, quitarVideoBanco, revisarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
+import { segundoDeCorte } from "@/lib/testing/cortar-video";
+import { cortarFinalVideoBanco, elegirVideoBanco, marcarVideoApto, quitarVideoBanco, revisarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
 
 const hoyLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 const duracion = (s: number | null) => (s === null ? null : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
@@ -20,6 +21,9 @@ type Filtro = "todos" | OrigenVideo;
  * desde Ads Library o TikTok, filtrables por origen, y «Usar en el test» para elegir los que van al test (hacen falta de 7 a 10).
  * Cada video se revisa antes (15 dic 2026): sin país, precio, oferta, contacto ni marca de otra tienda. Solo los aptos se eligen.
  */
+/** Un no apto cuyo hallazgo está al final (la oferta de otra tienda): se puede cortar y revisar otra vez. */
+const sePuedeCortar = (v: VideoBanco) => !!v.url && v.revision === "no_apto" && segundoDeCorte(v.hallazgos, v.duracionSeg) !== null;
+
 export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: FilaSeleccion; puedeEscribir: boolean; alCambiar: () => void }) {
   const { mostrarToast } = useToast();
   const [videos, setVideos] = useState<VideoBanco[] | null>(null);
@@ -108,6 +112,40 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
     alCambiar();
   }
 
+  /** Corta el final de un video no apto (la oferta de otra tienda al final) y lo revisa otra vez. Devuelve si quedó apto. */
+  async function cortarUno(v: VideoBanco): Promise<boolean | null> {
+    setOcupado(v.id);
+    const r = await cortarFinalVideoBanco(v.id).catch(() => ({ error: "No se pudo cortar." }));
+    setOcupado(null);
+    if ("error" in r) {
+      mostrarToast(r.error, "destructive");
+      return null;
+    }
+    setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, duracionSeg: r.duracionSeg, revision: null, hallazgos: [], revisionError: null } : x)) ?? vs);
+    const apto = await revisarUno({ ...v, duracionSeg: r.duracionSeg, revision: null });
+    // El enlace firmado apunta al archivo nuevo: se vuelve a leer el banco.
+    await cargar();
+    return apto;
+  }
+
+  async function cortar(v: VideoBanco) {
+    const apto = await cortarUno(v);
+    if (apto === false) mostrarToast("Cortado, pero la revisión encontró algo más: mira qué dice su tarjeta.", "destructive");
+    alCambiar();
+  }
+
+  /** Corta y revisa, uno por uno, todos los no aptos que se pueden cortar. */
+  async function cortarPendientes() {
+    const lista = (videos ?? []).filter(sePuedeCortar);
+    setCola({ hecho: 0, total: lista.length });
+    for (let i = 0; i < lista.length; i++) {
+      await cortarUno(lista[i]);
+      setCola({ hecho: i + 1, total: lista.length });
+    }
+    setCola(null);
+    alCambiar();
+  }
+
   async function darPorApto(v: VideoBanco) {
     if (!confirm("¿Lo viste y no nombra un país, un precio, una oferta ni otra tienda? Queda como apto con tu nombre.")) return;
     setOcupado(v.id);
@@ -137,6 +175,7 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   const elegidos = todos.filter((v) => v.elegido).length;
   const aptos = todos.filter((v) => v.url && esApto(v.revision)).length;
   const sinRevisar = todos.filter((v) => v.url && !v.revision).length;
+  const porCortar = todos.filter(sePuedeCortar).length;
   const hoy = hoyLocal();
   const chips: [Filtro, string][] = [
     ["todos", "Todos"],
@@ -247,6 +286,11 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
                             </span>
                           ))}
                           {v.hallazgos.length > 3 && <span className="text-destructive">y {v.hallazgos.length - 3} más</span>}
+                          {puedeEscribir && sePuedeCortar(v) && (
+                            <button type="button" disabled={ocupado === v.id || !!cola} onClick={() => void cortar(v)} className={`self-start font-semibold text-privado underline underline-offset-2 ${anilloFoco}`}>
+                              {ocupado === v.id ? "Cortando…" : `Cortar desde ${duracion(Math.floor(segundoDeCorte(v.hallazgos, v.duracionSeg) as number))} y revisar`}
+                            </button>
+                          )}
                           {puedeEscribir && (
                             <button type="button" disabled={ocupado === v.id} onClick={() => void darPorApto(v)} className={`self-start text-muted-foreground underline underline-offset-2 hover:text-foreground ${anilloFoco}`}>
                               Es apto igual
@@ -306,6 +350,11 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
           {puedeEscribir && sinRevisar > 0 && (
             <button type="button" disabled={!!cola} onClick={() => void revisarPendientes()} className={`rounded-md border border-privado px-3 py-1.5 text-sm font-semibold text-privado hover:bg-privado/5 disabled:opacity-60 ${anilloFoco}`}>
               {cola ? `Revisando ${cola.hecho} de ${cola.total}…` : `Revisar ${sinRevisar === 1 ? "1 sin revisar" : `${sinRevisar} sin revisar`}`}
+            </button>
+          )}
+          {puedeEscribir && porCortar > 0 && (
+            <button type="button" disabled={!!cola} onClick={() => void cortarPendientes()} className={`rounded-md border border-privado px-3 py-1.5 text-sm font-semibold text-privado hover:bg-privado/5 disabled:opacity-60 ${anilloFoco}`}>
+              {cola ? `Cortando y revisando ${cola.hecho} de ${cola.total}…` : `Cortar el final y revisar ${porCortar === 1 ? "1 video" : `${porCortar} videos`}`}
             </button>
           )}
           <a href="/creacion-ofertas" className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>

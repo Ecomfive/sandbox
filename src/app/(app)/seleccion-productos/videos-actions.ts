@@ -9,6 +9,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { bajarVideo } from "@/lib/testing/bajar-video";
 import { analizarVideoConGemini } from "@/lib/meta-ads/gemini-video";
 import { ETIQUETA_ORIGEN, validarSenales, validarVideoLeido, VIDEOS_MAX_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
+import { cortarFinal, DURACION_MIN_CORTE, MARGEN_CORTE, segundoDeCorte } from "@/lib/testing/cortar-video";
 import { esApto, hallazgosGuardados, leerRevision, pedidoRevisionVideo, textoHallazgo, type Hallazgo, type RevisionVideo } from "@/lib/testing/revision-video";
 
 /**
@@ -339,4 +340,49 @@ export async function marcarVideoApto(id: string): Promise<{ error?: string }> {
   });
   revalidatePath("/seleccion-productos");
   return {};
+}
+
+/**
+ * «Cortar el final» (Hernán, 15 dic 2026): un video no apto porque termina con la oferta de otra tienda («envío gratis, pago contra
+ * entrega, 50 %») no se descarta: se deja hasta un poco antes del primer hallazgo, sin recodificar, y queda sin revisar para que la
+ * ficha lo revise otra vez. Solo si lo que queda dura 10 segundos o más.
+ */
+export async function cortarFinalVideoBanco(id: string): Promise<{ ok: true; duracionSeg: number } | { error: string }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  const v = await videoPermitido(usuario.paisesPermitidos, id);
+  if (!v) return { error: "El video ya no existe." };
+  if (!v.archivo_ruta) return { error: "Este video no tiene archivo: no se puede cortar." };
+  if (v.revision !== "no_apto") return { error: "Solo se corta un video que la revisión dio por no apto." };
+  const supabase = createServiceClient();
+  const { data: fila } = await supabase.from(TABLA).select("hallazgos, duracion_seg").eq("id", id).maybeSingle();
+  const hasta = segundoDeCorte(hallazgosGuardados(fila?.hallazgos), (fila?.duracion_seg as number | null) ?? null);
+  if (hasta === null) return { error: `No se puede cortar: lo que encontró la revisión está antes del segundo ${DURACION_MIN_CORTE + MARGEN_CORTE} o no tiene segundo.` };
+  const { data: archivo, error: errorArchivo } = await supabase.storage.from(BUCKET).download(v.archivo_ruta);
+  if (errorArchivo || !archivo) return { error: "No se pudo abrir el archivo del video." };
+  let cortado: { bytes: Uint8Array; duracionSeg: number };
+  try {
+    cortado = await cortarFinal(new Uint8Array(await archivo.arrayBuffer()), hasta);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message.slice(0, 200) : "No se pudo cortar el video." };
+  }
+  const ruta = v.archivo_ruta.replace(/(-corte)?\.(mp4|webm)$/i, "") + "-corte.mp4";
+  const subida = await supabase.storage.from(BUCKET).upload(ruta, cortado.bytes, { contentType: "video/mp4", upsert: true });
+  if (subida.error) return { error: "No se pudo guardar el video cortado." };
+  const { error } = await supabase
+    .from(TABLA)
+    .update({ archivo_ruta: ruta, tamano_bytes: cortado.bytes.byteLength, duracion_seg: cortado.duracionSeg, revision: null, hallazgos: null, revisado_en: null, revision_error: null, revisado_por_nombre: null })
+    .eq("id", id);
+  if (error) {
+    if (ruta !== v.archivo_ruta) await supabase.storage.from(BUCKET).remove([ruta]);
+    return { error: "No se pudo guardar el video cortado." };
+  }
+  if (ruta !== v.archivo_ruta) await supabase.storage.from(BUCKET).remove([v.archivo_ruta]);
+  await registrarAuditoria({
+    accion: "cortar_video_seleccion",
+    entidad: SELECCION,
+    entidadId: v.seleccion_id,
+    detalle: `Cortó el final del video de ${ETIQUETA_ORIGEN[v.origen as OrigenVideo] ?? v.origen}${v.anunciante ? ` (${v.anunciante})` : ""}: queda hasta el segundo ${hasta} (${cortado.duracionSeg} s) para revisarlo otra vez`,
+  });
+  revalidatePath("/seleccion-productos");
+  return { ok: true, duracionSeg: cortado.duracionSeg };
 }
