@@ -20,7 +20,7 @@ export default async function TuWinnerPage() {
   return (
     <div className="tw-pagina">
       <EncabezadoTuWinner ultima={lecturas?.[0] ?? null} rango={rangoDeVentas(ganadores)} escribe={escribe && !!lecturas} />
-      {!ganadores || !lecturas ? <p className="aviso mal">Falta correr en Supabase la migración 0223 (Tu Winner).</p> : <VistaGanadores ganadores={ganadores} />}
+      {!ganadores || !lecturas ? <p className="aviso mal">Falta correr en Supabase la migración 0223 (Tu Winner).</p> : <VistaGanadores ganadores={ganadores} puedeSeleccion={escribe && u.modulos.includes("seleccion-productos") && !u.modulosSoloLectura.includes("seleccion-productos")} />}
     </div>
   );
 }

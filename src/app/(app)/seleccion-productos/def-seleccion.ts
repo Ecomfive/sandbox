@@ -69,6 +69,7 @@ export const FUENTES = [
   { valor: "scraping_proveedores", etiqueta: "Scraping de proveedores", prefijo: "SP", color: "#0880EA" },
   { valor: "manual", etiqueta: "Manual", prefijo: "MAN", color: "#8D8D8D" },
   { valor: "sugerencia_cliente", etiqueta: "Sugerencia de cliente", prefijo: "SUG", color: "#b12a97" },
+  { valor: "competencia", etiqueta: "Competencia", prefijo: "CO", color: "#8a35c9" },
 ] as const;
 
 export const etiquetaFuente = (v: string) => FUENTES.find((f) => f.valor === v)?.etiqueta ?? v;

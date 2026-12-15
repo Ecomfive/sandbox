@@ -1,5 +1,6 @@
 "use client";
 
+import { BotonASeleccion } from "./boton-a-seleccion";
 import Link from "next/link";
 import { plataformaDe } from "@/lib/plataformas";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -559,6 +560,8 @@ function ProductosDelCompetidor({ productos, nuestros, busqueda, puedeEscribir }
                           </span>
                           {puedeEscribir && <DecisionPar productoId={p.id} nuestroId={p.descartadoDe} nombre={p.nombre} modo="decidido" />}
                         </span>
+                      ) : puedeEscribir && p.estado === "activo" ? (
+                        <BotonASeleccion productoId={p.id} />
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

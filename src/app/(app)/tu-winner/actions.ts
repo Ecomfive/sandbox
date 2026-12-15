@@ -117,14 +117,15 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   if (!paisFila) return { error: `El país ${pais} no está en Configuración › Países.` };
   if (errCodigo || !codigo) return { error: "No se pudo dar el código TW. ¿Ya se corrió la migración 0104?" };
   const moneda = monedaDePais(pais);
+  // 15 dic 2026 (Hernán): a Selección solo va lo que no tenemos; lo que ya está en Producto, se compró, se publica o se testeó no entra.
   const visto = yaVisto(p.nombre as string, null, indice);
+  if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")
     .insert({
       pais_id: paisFila.id,
       nombre: p.nombre,
-      estado: visto ? "descartado" : "seleccionado",
-      motivo_descarte: visto ? motivoYaVisto(visto) : null,
+      estado: "seleccionado",
       fuente: "tu_winner",
       codigo_fuente: codigo as string,
       foto_url: p.foto_url,
@@ -145,9 +146,9 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
     accion: "crear_seleccion",
     entidad: "wms_seleccion_productos",
     entidadId: fila.id as string,
-    detalle: `${fila.codigo_fuente} · ${p.nombre} (desde Tu Winner ${pais}${visto ? ", descartado: ya visto" : ""})`,
+    detalle: `${fila.codigo_fuente} · ${p.nombre} (desde Tu Winner ${pais})`,
   });
   revalidar();
   revalidatePath("/seleccion-productos");
-  return { codigo: fila.codigo_fuente as string, descartado: !!visto };
+  return { codigo: fila.codigo_fuente as string, descartado: false };
 }
