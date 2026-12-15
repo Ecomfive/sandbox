@@ -36,6 +36,10 @@ export interface VinculosMovimiento {
   pagador: Opcion | null;
   /** Empresas y socios del grupo que pueden haberlo pagado (sin la dueña). */
   pagadores: Opcion[];
+  /** Tiendas de las OTRAS empresas del grupo (15 dic 2026): elegir una deja la deuda a nombre de su empresa, con la tienda anotada. */
+  tiendasPagadoras: { id: string; nombre: string; empresa: string }[];
+  /** La tienda que lo pagó, si se eligió una (migración 1023). */
+  pagadorTienda: Opcion | null;
   /** Se puede marcar «lo pagó otra empresa»: escribe en Tesorería y ve toda la empresa. */
   puedeEmpresas: boolean;
   bien: Opcion | null;
@@ -95,6 +99,33 @@ async function tiendasDeEntidad(supabase: ReturnType<typeof createServiceClient>
   return (data ?? []).filter((u) => puedeVerUnidad(permitidas, u.id as string)).map((u) => ({ id: u.id as string, nombre: u.nombre as string }));
 }
 
+type ParteGrupo = { id: unknown; nombre: unknown; clase: unknown; entidad_id: unknown };
+
+/**
+ * Las tiendas de las demás empresas del grupo (las de la misma empresa no: entre ellas no hay préstamo entre empresas).
+ * Cada una con la empresa a la que pertenece, que es quien queda como acreedora en Préstamos del grupo.
+ */
+async function tiendasDeOtrasEmpresas(
+  supabase: ReturnType<typeof createServiceClient>,
+  entidadId: string | null,
+  partes: ParteGrupo[],
+): Promise<{ id: string; nombre: string; empresa: string; parteId: string }[]> {
+  const empresaDe = new Map<string, { id: string; nombre: string }>();
+  for (const p of partes) if (p.clase === "empresa" && p.entidad_id) empresaDe.set(String(p.entidad_id), { id: String(p.id), nombre: String(p.nombre) });
+  const { data, error } = await supabase.from("fin_unidades").select("id, nombre, entidad_id").eq("clase", "tienda").order("orden").order("nombre");
+  if (error) return [];
+  const salida: { id: string; nombre: string; empresa: string; parteId: string }[] = [];
+  for (const u of data ?? []) {
+    const ent = u.entidad_id ? String(u.entidad_id) : null;
+    if (!ent || ent === entidadId) continue;
+    const empresa = empresaDe.get(ent);
+    if (!empresa) continue;
+    if (String(u.nombre).toUpperCase().startsWith("SIN ASIGNAR")) continue;
+    salida.push({ id: String(u.id), nombre: String(u.nombre), empresa: empresa.nombre, parteId: empresa.id });
+  }
+  return salida;
+}
+
 /** Lo que muestra el bloque «Reparto, empresas y bienes» de la ficha. */
 export async function obtenerVinculosMovimiento(id: string): Promise<{ error: string } | VinculosMovimiento> {
   try {
@@ -114,17 +145,28 @@ export async function obtenerVinculosMovimiento(id: string): Promise<{ error: st
       supabase.from("fin_reparto_plantillas").select("id, nombre, partes").order("nombre"),
     ]);
     if (reparto.error || grupo.error || bien.error) {
-      return { tiendas, reparto: [], duena: null, pagador: null, pagadores: [], puedeEmpresas: false, bien: null, bienesSueltos: [], puedeBienes: false, faltaMigracion: true, plantillas: [] };
+      return { tiendas, reparto: [], duena: null, pagador: null, pagadores: [], tiendasPagadoras: [], pagadorTienda: null, puedeEmpresas: false, bien: null, bienesSueltos: [], puedeBienes: false, faltaMigracion: true, plantillas: [] };
     }
     const listaPartes = (partes.data ?? []).filter((p) => p.clase === "empresa" || p.clase === "socio");
     const duenaFila = m.entidad_id ? listaPartes.find((p) => p.entidad_id === m.entidad_id) : undefined;
     const pagadorFila = grupo.data ? listaPartes.find((p) => p.id === grupo.data!.acreedor_id) : undefined;
+    const tiendasPagadoras = await tiendasDeOtrasEmpresas(supabase, m.entidad_id, listaPartes);
+    // La tienda que pagó va en una consulta aparte: sin la migración 1023 no hay columna y todo lo demás carga igual.
+    let pagadorTienda: Opcion | null = null;
+    if (grupo.data) {
+      const t = await supabase.from("fin_grupo_movimientos").select("acreedor_unidad_id").eq("id", grupo.data.id).maybeSingle();
+      const tid = t.error ? null : ((t.data?.acreedor_unidad_id as string | null) ?? null);
+      const encontrada = tid ? tiendasPagadoras.find((x) => x.id === tid) : undefined;
+      if (encontrada) pagadorTienda = { id: encontrada.id, nombre: encontrada.nombre };
+    }
     return {
       tiendas,
       reparto: (reparto.data ?? []).map((r) => ({ unidadId: r.unidad_id as string, porcentaje: Number(r.porcentaje) })),
       duena: duenaFila ? { id: duenaFila.id as string, nombre: duenaFila.nombre as string } : null,
       pagador: pagadorFila ? { id: pagadorFila.id as string, nombre: pagadorFila.nombre as string } : null,
       pagadores: listaPartes.filter((p) => p.id !== duenaFila?.id).map((p) => ({ id: p.id as string, nombre: p.nombre as string })),
+      tiendasPagadoras: duenaFila ? tiendasPagadoras : [],
+      pagadorTienda,
       puedeEmpresas: escribe(MODULO) && escribe("tesoreria") && todaLaEmpresa,
       bien: bien.data ? { id: bien.data.id as string, nombre: bien.data.descripcion as string } : null,
       bienesSueltos: (sueltos.data ?? []).map((b) => ({ id: b.id as string, nombre: `${b.descripcion} · ${String(b.fecha_alta).slice(0, 7)}` })),
@@ -246,7 +288,7 @@ export async function guardarRepartoMovimiento(id: string, partes: unknown): Pro
  * del grupo ligado al movimiento. El movimiento sale del flujo de caja de la dueña (la plata salió de otra caja); al
  * quitarlo vuelve al flujo. `pagadorId` null lo quita.
  */
-export async function marcarPagadoPorOtra(id: string, pagadorId: string | null): Promise<{ error?: string }> {
+export async function marcarPagadoPorOtra(id: string, pagadorId: string | null, tiendaId: string | null = null): Promise<{ error?: string }> {
   try {
     const usuario = await requireModuloEscritura(MODULO);
     await requireModuloEscritura("tesoreria");
@@ -279,32 +321,46 @@ export async function marcarPagadoPorOtra(id: string, pagadorId: string | null):
       return {};
     }
 
+    // Con una tienda elegida, la empresa acreedora es la de esa tienda (se lee de la base, no del navegador).
+    let tienda: { id: string; nombre: string; parteId: string } | null = null;
+    if (tiendaId !== null) {
+      if (typeof tiendaId !== "string" || !UUID.test(tiendaId)) return { error: "Elige quién lo pagó." };
+      tienda = (await tiendasDeOtrasEmpresas(supabase, m.entidad_id, lista)).find((t) => t.id === tiendaId) ?? null;
+      if (!tienda) return { error: "Esa tienda es de la misma empresa que el gasto o su empresa no está en Préstamos del grupo." };
+      pagadorId = tienda.parteId;
+    }
     if (typeof pagadorId !== "string" || !UUID.test(pagadorId)) return { error: "Elige quién lo pagó." };
     const pagador = lista.find((p) => p.id === pagadorId);
     if (!pagador || pagador.id === duena.id) return { error: "Elige otra empresa o un socio del grupo." };
+    const { data: propia } = await supabase.from("fin_unidades").select("nombre").eq("id", m.unidad_id).maybeSingle();
+    const tiendaDelGasto = String(propia?.nombre ?? "").trim();
+    const quien = tienda ? `${tienda.nombre} pagó un gasto de ${tiendaDelGasto || duena.nombre}` : "Pagó un gasto del libro";
     const fila = {
       acreedor_id: pagador.id,
       deudor_id: duena.id,
       tipo: "prestamo",
       fecha: m.fecha_pago ?? String(m.periodo).slice(0, 10),
       monto: m.monto,
-      concepto: `Pagó un gasto del libro: ${m.descripcion || "sin descripción"}`.slice(0, 300),
+      concepto: `${quien}: ${m.descripcion || "sin descripción"}`.slice(0, 300),
       medio: "Pago de un gasto",
       origen: "libro",
       origen_clave: `libro:${m.id}`,
       movimiento_id: m.id,
       creado_por: usuario.id,
     };
-    const { error } = actual
-      ? await supabase.from("fin_grupo_movimientos").update(fila).eq("id", actual.id)
-      : await supabase.from("fin_grupo_movimientos").insert(fila);
+    // Las tiendas de cada lado (migración 1023). Sin la columna se guarda igual: la tienda queda escrita en el concepto.
+    const conTiendas = { ...fila, acreedor_unidad_id: tienda?.id ?? null, deudor_unidad_id: m.unidad_id };
+    const guardar = (f: Record<string, unknown>) =>
+      actual ? supabase.from("fin_grupo_movimientos").update(f).eq("id", actual.id) : supabase.from("fin_grupo_movimientos").insert(f);
+    let { error } = await guardar(conTiendas);
+    if (error && /acreedor_unidad_id|deudor_unidad_id|schema cache/i.test(error.message)) ({ error } = await guardar(fila));
     if (error) return { error: `No se pudo guardar: ${error.message}` };
     if (m.en_flujo) await supabase.from("fin_movimientos").update({ en_flujo: false, actualizado_en: ahora }).eq("id", m.id);
     await registrarAuditoria({
       accion: "pagado_por_otra_libro",
       entidad: "fin_movimientos",
       entidadId: m.id,
-      detalle: `${duena.nombre} debe ${usd(m.monto)} a ${pagador.nombre} (Préstamos del grupo); sale del flujo de ${duena.nombre}`,
+      detalle: `${duena.nombre} debe ${usd(m.monto)} a ${pagador.nombre}${tienda ? ` (lo pagó ${tienda.nombre}${tiendaDelGasto ? `; el gasto es de ${tiendaDelGasto}` : ""})` : ""} en Préstamos del grupo; sale del flujo de ${duena.nombre}`,
     });
     revalidar();
     revalidatePath("/tesoreria/grupo");

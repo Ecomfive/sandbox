@@ -163,7 +163,8 @@ function Contenido({
   const [version, setVersion] = useState(0);
   const sinGuardar = JSON.stringify(d) !== JSON.stringify(desde(m));
   const cambiar = (c: Partial<Formulario>) => setD((a) => ({ ...a, ...c }));
-  const eliminable = ORIGENES_ELIMINABLES.includes(m.origen);
+  // Se borra lo cargado en el portal y cualquier movimiento anulado (queda en Libro › Borrados).
+  const eliminable = ORIGENES_ELIMINABLES.includes(m.origen) || m.anulado;
 
   const indice = orden.indexOf(m.id);
   const anterior = indice > 0 ? orden[indice - 1] : null;
@@ -344,7 +345,7 @@ function Contenido({
               )}
               {eliminable && !sinGuardar && !confirmando && motivoAnular === null && (
                 <BotonAccion icono={PapeleraIcon} tono="peligro" disabled={pendiente} onClick={() => setConfirmando(true)}>
-                  Eliminar
+                  {m.anulado ? "Borrar del libro" : "Eliminar"}
                 </BotonAccion>
               )}
               {confirmando && (
