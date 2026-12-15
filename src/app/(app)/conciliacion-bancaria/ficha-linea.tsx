@@ -122,6 +122,8 @@ function Contenido({
   const [error, setError] = useState<string | null>(null);
   // La comisión y el ITBMS que la persona escribe en una propuesta de pago de compras, por propuesta.
   const [cargos, setCargos] = useState<Record<string, { comision: string; itbms: string }>>({});
+  // La comisión solo se pide si la persona dice que vino dentro del mismo débito (en BAC viene en líneas aparte).
+  const [conComision, setConComision] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let vigente = true;
@@ -282,7 +284,7 @@ function Contenido({
                           <button
                             type="button"
                             disabled={pendiente}
-                            onClick={() => hacer(() => confirmarPropuestas([{ lineaId: l.id, grupo: p.grupo, ...(esDePago(p) && cargos[p.grupo] ? { cargos: numerosDe(cargos[p.grupo]) } : {}) }]), "Línea conciliada")}
+                            onClick={() => hacer(() => confirmarPropuestas([{ lineaId: l.id, grupo: p.grupo, ...(esDePago(p) && conComision[p.grupo] && cargos[p.grupo] ? { cargos: numerosDe(cargos[p.grupo]) } : {}) }]), "Línea conciliada")}
                             className={`inline-flex items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background hover:bg-foreground/85 disabled:opacity-50 ${anilloFoco}`}
                           >
                             <CheckIcon className="h-3.5 w-3.5" />
@@ -299,7 +301,18 @@ function Contenido({
                         </span>
                       )}
                     </div>
-                    {puedeEscribir && p.estado === "sugerido" && abierta && esDePago(p) && (
+                    {puedeEscribir && p.estado === "sugerido" && abierta && esDePago(p) && !conComision[p.grupo] && (
+                      <div className="border-b border-border px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => setConComision((c) => ({ ...c, [p.grupo]: true }))}
+                          className={`text-xs text-muted-foreground underline hover:text-foreground ${anilloFoco}`}
+                        >
+                          El banco descontó la comisión dentro de este mismo débito
+                        </button>
+                      </div>
+                    )}
+                    {puedeEscribir && p.estado === "sugerido" && abierta && esDePago(p) && conComision[p.grupo] && (
                       <fieldset className="flex flex-wrap items-end gap-3 border-b border-border px-3 py-2">
                         <legend className="sr-only">Comisión que el banco descontó en esta transferencia</legend>
                         <label className="flex flex-col gap-1">
@@ -328,7 +341,13 @@ function Contenido({
                             className={`${fieldClass} w-32`}
                           />
                         </label>
-                        <p className="basis-full text-xs text-muted-foreground">Solo si el banco la descontó dentro de esta misma transferencia. Vacío = todo lo que sobra va a diferencia de cambio.</p>
+                        <button
+                          type="button"
+                          onClick={() => setConComision((c) => ({ ...c, [p.grupo]: false }))}
+                          className={`rounded-md border border-border bg-card px-2.5 py-2 text-xs font-medium hover:bg-muted ${anilloFoco}`}
+                        >
+                          No lleva comisión
+                        </button>
                       </fieldset>
                     )}
                     <table className="w-full text-sm">

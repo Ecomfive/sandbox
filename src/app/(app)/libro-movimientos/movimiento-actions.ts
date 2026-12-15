@@ -6,7 +6,7 @@ import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { TAMANO_LOTE, guardarLoteMovimientos, validarMovimiento } from "@/lib/finanzas/guardar-libro";
-import { claveCatalogo, type MovimientoExcel } from "@/lib/finanzas/libro-excel";
+import { UNIDAD_SIN_ASIGNAR, claveCatalogo, type MovimientoExcel } from "@/lib/finanzas/libro-excel";
 import {
   ORIGEN_MANUAL,
   ORIGEN_PEGADO,
@@ -24,6 +24,8 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 
 const MODULO = "libro-movimientos";
+/** «SIN ASIGNAR» y su par de otra empresa («SIN ASIGNAR CR»). */
+const esSinAsignar = (nombre: string) => nombre === UNIDAD_SIN_ASIGNAR || nombre.startsWith(`${UNIDAD_SIN_ASIGNAR} `);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const usd = (v: number) => dinero(v, "USD", { decimales: 2 });
 
@@ -184,7 +186,101 @@ export async function actualizarMovimiento(formData: FormData): Promise<{ error?
   }
 }
 
-/** Elimina un movimiento cargado en el portal (a mano o pegado). Lo importado de un archivo no se borra. */
+/**
+ * Quita la tienda, el tipo o los dos de un movimiento ya clasificado, para que vuelva a quedar pendiente (pedido de
+ * María José, 14 dic 2026: con dudas o sin información no se podía volver a «SIN ASIGNAR» ni a «Elegir tipo»). La tienda
+ * pasa a la unidad «SIN ASIGNAR» de su misma empresa; el tipo queda vacío. No se toca un mes cerrado ni un movimiento del
+ * sistema que ya está conciliado con el banco.
+ */
+export async function quitarClasificacionMovimiento(id: string, que: { tienda?: boolean; tipo?: boolean }): Promise<{ error?: string; unidadId?: string }> {
+  try {
+    const usuario = await requireModuloEscritura(MODULO);
+    if (!UUID.test(id)) return { error: "Movimiento inválido." };
+    if (!que?.tienda && !que?.tipo) return {};
+    const supabase = createServiceClient();
+    const acceso = await sinAccesoARegistros(supabase, "fin_movimientos", [id]);
+    if (acceso) return { error: acceso };
+    const { data: m } = await supabase
+      .from("fin_movimientos")
+      .select("periodo, unidad_id, tipo_id, tipo_texto, anulado_en, fin_unidades(nombre, entidad_id), fin_tipos(nombre)")
+      .eq("id", id)
+      .maybeSingle();
+    if (!m) return { error: "El movimiento ya no existe." };
+    if (m.anulado_en) return { error: "El movimiento está anulado: restáuralo antes de cambiarlo." };
+    const uno = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
+    const unidad = uno(m.fin_unidades as { nombre: string; entidad_id: string | null } | { nombre: string; entidad_id: string | null }[] | null);
+    const tipo = uno(m.fin_tipos as { nombre: string } | { nombre: string }[] | null);
+    const { data: cierre } = await supabase.from("fin_cierres").select("id").eq("periodo", m.periodo as string).eq("estado", "cerrado").limit(1);
+    if (cierre?.length) return { error: "El mes de este movimiento ya está cerrado." };
+    const cambio: Record<string, unknown> = {};
+    const antes: Record<string, string> = {};
+    const despues: Record<string, string> = {};
+    if (que.tienda && unidad && !esSinAsignar(unidad.nombre)) {
+      const { data: candidatas } = await supabase.from("fin_unidades").select("id, nombre, entidad_id").like("nombre", `${UNIDAD_SIN_ASIGNAR}%`);
+      const lista = (candidatas ?? []).filter((u) => esSinAsignar(u.nombre as string));
+      const destino = lista.find((u) => (u.entidad_id ?? null) === (unidad.entidad_id ?? null)) ?? lista.find((u) => u.nombre === UNIDAD_SIN_ASIGNAR);
+      if (!destino) return { error: `Falta la unidad «${UNIDAD_SIN_ASIGNAR}» en el libro.` };
+      cambio.unidad_id = destino.id;
+      antes.Tienda = unidad.nombre;
+      despues.Tienda = destino.nombre as string;
+    }
+    if (que.tipo && m.tipo_id) {
+      cambio.tipo_id = null;
+      cambio.regla_id = null;
+      antes.Tipo = tipo?.nombre ?? "";
+      despues.Tipo = "Sin tipo";
+    }
+    if (!Object.keys(cambio).length) return {};
+    const ahora = new Date().toISOString();
+    const { error } = await supabase
+      .from("fin_movimientos")
+      .update({ ...cambio, editado_a_mano: true, editado_por: usuario.id, editado_en: ahora, actualizado_en: ahora })
+      .eq("id", id);
+    if (error) return { error: `No se pudo guardar: ${error.message}` };
+    await registrarAuditoria({ accion: "editar_movimiento_libro", entidad: "fin_movimientos", entidadId: id, antes, despues, detalle: "Volvió a quedar pendiente de clasificar" });
+    revalidar();
+    return typeof cambio.unidad_id === "string" ? { unidadId: cambio.unidad_id } : {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo guardar el movimiento." };
+  }
+}
+
+/**
+ * Por qué no se puede borrar un movimiento, o null. Se borra lo cargado en el portal (a mano, pegado, recurrente) y, desde
+ * el 15 dic 2026 (pedido de María José), cualquier movimiento ANULADO, venga de donde venga. Nunca lo conciliado con el
+ * banco, lo de un mes cerrado ni lo que tiene una deuda en Préstamos del grupo.
+ */
+async function motivoNoBorra(
+  supabase: ReturnType<typeof createServiceClient>,
+  m: { id: string; origen: string; anulado_en: string | null; periodo: string; fecha_pago: string | null },
+): Promise<string | null> {
+  if (!m.anulado_en && !ORIGENES_ELIMINABLES.includes(m.origen)) {
+    return "Un movimiento importado o creado por el sistema no se elimina directo: anúlalo primero y después bórralo.";
+  }
+  const { data: par } = await supabase.from("conc_pares").select("id").eq("movimiento_id", m.id).eq("estado", "confirmado").limit(1);
+  if (par?.length) return "Está conciliado con el banco: reabre esa línea en Conciliación bancaria antes de borrarlo.";
+  const { data: deuda } = await supabase.from("fin_grupo_movimientos").select("id").eq("movimiento_id", m.id).limit(1);
+  if (deuda?.length) return "Tiene una deuda en Préstamos del grupo («Quién lo pagó»): quítala antes de borrarlo.";
+  const meses = [String(m.periodo).slice(0, 7), m.fecha_pago ? String(m.fecha_pago).slice(0, 7) : null].filter((x): x is string => !!x).map((x) => `${x}-01`);
+  const { data: cerrados } = await supabase.from("fin_cierres").select("periodo").in("periodo", meses).eq("estado", "cerrado").limit(1);
+  if (cerrados?.length) return "Su mes está cerrado.";
+  return null;
+}
+
+type FilaBorrar = { id: string; origen: string; anulado_en: string | null; periodo: string; fecha_pago: string | null; descripcion: string; monto: number | string };
+
+async function leerParaBorrar(supabase: ReturnType<typeof createServiceClient>, ids: string[]): Promise<FilaBorrar[]> {
+  const con = await supabase.from("fin_movimientos").select("id, origen, anulado_en, periodo, fecha_pago, descripcion, monto").in("id", ids);
+  if (!con.error) return (con.data ?? []) as FilaBorrar[];
+  // Sin la migración 0925 no hay anulados.
+  const sin = await supabase.from("fin_movimientos").select("id, origen, periodo, fecha_pago, descripcion, monto").in("id", ids);
+  return ((sin.data ?? []) as Omit<FilaBorrar, "anulado_en">[]).map((f) => ({ ...f, anulado_en: null }));
+}
+
+/**
+ * Elimina un movimiento: uno cargado en el portal (a mano, pegado o recurrente) o uno anulado. Queda en Libro › Borrados
+ * (migración 1001), desde donde se puede devolver.
+ */
 export async function eliminarMovimiento(id: string): Promise<{ error?: string }> {
   try {
     await requireModuloEscritura(MODULO);
@@ -192,23 +288,68 @@ export async function eliminarMovimiento(id: string): Promise<{ error?: string }
     const supabase = createServiceClient();
     const acceso = await sinAccesoARegistros(supabase, "fin_movimientos", [id]);
     if (acceso) return { error: acceso };
-    const { data: m } = await supabase.from("fin_movimientos").select("origen, descripcion, monto, periodo").eq("id", id).maybeSingle();
+    const [m] = await leerParaBorrar(supabase, [id]);
     if (!m) return { error: "El movimiento ya no existe." };
-    if (!ORIGENES_ELIMINABLES.includes(m.origen as string)) {
-      return { error: "Un movimiento importado de un Excel no se elimina: corrígelo o sácalo del EERR." };
-    }
-    const { error } = await supabase.from("fin_movimientos").delete().eq("id", id).in("origen", ORIGENES_ELIMINABLES);
+    const motivo = await motivoNoBorra(supabase, m);
+    if (motivo) return { error: motivo };
+    const { error } = await supabase.from("fin_movimientos").delete().eq("id", id);
     if (error) return { error: error.message };
     await registrarAuditoria({
       accion: "eliminar_movimiento_libro",
       entidad: "fin_movimientos",
       entidadId: id,
-      detalle: `${m.descripcion} · ${usd(Number(m.monto))} (${String(m.periodo).slice(0, 7)})`,
+      detalle: `${m.descripcion} · ${usd(Number(m.monto))} (${String(m.periodo).slice(0, 7)})${m.anulado_en ? " · estaba anulado" : ""}`,
     });
     revalidar();
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo eliminar." };
+  }
+}
+
+/**
+ * Borra de una vez varios movimientos ANULADOS (la barra de los seleccionados). Los que no se pueden borrar se cuentan
+ * aparte con su motivo; los demás quedan en Libro › Borrados.
+ */
+export async function borrarAnulados(ids: unknown): Promise<{ error: string } | { borrados: number; omitidos: number; motivo: string | null }> {
+  try {
+    await requireModuloEscritura(MODULO);
+    if (!Array.isArray(ids) || !ids.length) return { error: "Marca los movimientos anulados que quieres borrar." };
+    const lista = [...new Set(ids.filter((x): x is string => typeof x === "string" && UUID.test(x)))].slice(0, 200);
+    if (!lista.length) return { error: "Movimientos inválidos." };
+    const supabase = createServiceClient();
+    const acceso = await sinAccesoARegistros(supabase, "fin_movimientos", lista);
+    if (acceso) return { error: acceso };
+    const filas = (await leerParaBorrar(supabase, lista)).filter((f) => !!f.anulado_en);
+    if (!filas.length) return { error: "Ninguno de los marcados está anulado." };
+    let borrados = 0;
+    let omitidos = 0;
+    let motivo: string | null = null;
+    for (const m of filas) {
+      const no = await motivoNoBorra(supabase, m);
+      if (no) {
+        omitidos++;
+        motivo ??= no;
+        continue;
+      }
+      const { error } = await supabase.from("fin_movimientos").delete().eq("id", m.id);
+      if (error) {
+        omitidos++;
+        motivo ??= error.message;
+        continue;
+      }
+      borrados++;
+      await registrarAuditoria({
+        accion: "eliminar_movimiento_libro",
+        entidad: "fin_movimientos",
+        entidadId: m.id,
+        detalle: `${m.descripcion} · ${usd(Number(m.monto))} (${String(m.periodo).slice(0, 7)}) · estaba anulado`,
+      });
+    }
+    revalidar();
+    return { borrados, omitidos, motivo };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudieron borrar." };
   }
 }
 

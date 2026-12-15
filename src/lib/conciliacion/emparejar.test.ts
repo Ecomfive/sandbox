@@ -230,3 +230,22 @@ test("retiros: otro monto, un débito o un retiro de hace meses no se proponen",
   ];
   assert.equal(emparejar(lineas, { movimientos: [], cobros: [], ordenes: [], retiros }).elegidas.length, 0);
 });
+
+test("pago de tarjeta: el débito PAGO TDC del banco se propone contra el pago recibido de la tarjeta y no se confirma solo", () => {
+  const debito = linea("l-banco", "2026-12-01", -3000, "PAGO TDC BANCA EN LINEA", "VT2633501");
+  const lineasPar = [
+    { id: "t-pago", fecha: "2026-12-01", monto: 3000, cuenta: "TDC Banco General", descripcion: "PAGO RECIBIDO GRACIAS", referencia: null },
+    { id: "t-otro", fecha: "2026-12-02", monto: 2999, cuenta: "TDC Banco General", descripcion: "PAGO RECIBIDO GRACIAS", referencia: null },
+  ];
+  const r = emparejar([debito], { ...sinNada, lineasPar });
+  assert.equal(r.elegidas.length, 1);
+  assert.deepEqual(r.elegidas[0].partes, [{ clase: "tarjeta", id: "t-pago", monto: -3000 }]);
+  assert.equal(r.elegidas[0].auto, false);
+  assert.match(r.elegidas[0].detalle, /Pago de tarjeta · TDC Banco General/);
+});
+
+test("pago de tarjeta: lejos en fecha, o sin que ninguna línea diga que es un pago de tarjeta, no se propone", () => {
+  const par = (fecha: string, descripcion: string) => [{ id: "t1", fecha, monto: 3000, cuenta: "AMEX", descripcion, referencia: null }];
+  assert.equal(emparejar([linea("l1", "2026-12-01", -3000, "PAGO TDC")], { ...sinNada, lineasPar: par("2026-12-10", "PAGO RECIBIDO") }).elegidas.length, 0);
+  assert.equal(emparejar([linea("l1", "2026-12-01", -3000, "COMPRA FERRETERIA")], { ...sinNada, lineasPar: par("2026-12-01", "SUPERMERCADO") }).elegidas.length, 0);
+});

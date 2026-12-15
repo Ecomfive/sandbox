@@ -111,12 +111,21 @@ export function desglosePago(
   origen: OrigenPago = "compra",
   referencia: string | null = null,
   cargos: CargosDelBanco | null = null,
+  /** La referencia de la línea del banco («S54585»): va en cada línea del desglose junto a la del pago. */
+  referenciaBanco: string | null = null,
 ): LineaDesglose[] {
+  // Las referencias del pago y del banco, sin repetir, al final de cada descripción (pedido de María José, 14 dic 2026).
+  const refs = [...new Set([referencia, referenciaBanco].map((r) => (r ?? "").trim()).filter(Boolean))];
+  const conRef = (texto: string) => {
+    const faltan = refs.filter((r) => !texto.toUpperCase().includes(r.toUpperCase()));
+    const cola = faltan.length ? ` · ref. ${faltan.join(" · ")}` : "";
+    return `${texto.slice(0, 500 - cola.length)}${cola}`;
+  };
   const deOrdenes: LineaDesglose[] = ordenes
     .filter((o) => o.monto > 0)
     .map((o) => ({
       clave: clavePagoCompra(pagoId, o.id),
-      descripcion: descripcionDeOrden(o, origen),
+      descripcion: conRef(descripcionDeOrden(o, origen)),
       monto: centavos(o.monto) / 100,
       parte: "orden" as const,
       tipo: origen,
@@ -129,10 +138,11 @@ export function desglosePago(
   const lineas: LineaDesglose[] = [
     {
       clave: clavePagoCompra(pagoId, "total"),
-      descripcion: [origen === "financiamiento" ? "Transferencia al financista" : "Transferencia a proveedor", referencia, `${deOrdenes.length} ${deOrdenes.length === 1 ? "orden" : "órdenes"}`, codigos]
-        .filter((x): x is string => !!x && !!x.trim())
-        .join(" · ")
-        .slice(0, 500),
+      descripcion: conRef(
+        [origen === "financiamiento" ? "Transferencia al financista" : "Transferencia a proveedor", referencia, `${deOrdenes.length} ${deOrdenes.length === 1 ? "orden" : "órdenes"}`, codigos]
+          .filter((x): x is string => !!x && !!x.trim())
+          .join(" · "),
+      ),
       monto: centavos(Math.abs(montoBanco)) / 100,
       parte: "total",
       tipo: "total",
@@ -147,7 +157,7 @@ export function desglosePago(
   if (cargos && deCargos > 0) {
     lineas.push({
       clave: clavePagoCompra(pagoId, "comision"),
-      descripcion: `Comisión de la transferencia${cargos.itbms > 0 ? " con ITBMS" : ""} · pago de ${codigos}`.slice(0, 500),
+      descripcion: conRef(`Comisión de la transferencia${cargos.itbms > 0 ? " con ITBMS" : ""} · pago de ${codigos}`),
       monto: deCargos / 100,
       parte: "comision",
       tipo: "comision",
@@ -162,7 +172,7 @@ export function desglosePago(
     const parte = diferencia > 0 ? ("en_contra" as const) : ("a_favor" as const);
     lineas.push({
       clave: clavePagoCompra(pagoId, "dif"),
-      descripcion: `Diferencia de cambio · pago de ${codigos}`.slice(0, 500),
+      descripcion: conRef(`Diferencia de cambio · pago de ${codigos}`),
       monto: Math.abs(diferencia) / 100,
       parte,
       tipo: parte,

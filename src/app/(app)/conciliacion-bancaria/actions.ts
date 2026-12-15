@@ -44,6 +44,7 @@ interface LineaBase {
   cuenta_id: string;
   fecha: string;
   descripcion: string;
+  referencia?: string | null;
   monto: number | string;
   estado: EstadoLinea;
   huella: string;
@@ -51,7 +52,7 @@ interface LineaBase {
 
 async function leerLineas(ids: string[]): Promise<LineaBase[]> {
   const supabase = createServiceClient();
-  return enTrozos<LineaBase>(ids, (t) => supabase.from("conc_lineas").select("id, cuenta_id, fecha, descripcion, monto, estado, huella").in("id", t));
+  return enTrozos<LineaBase>(ids, (t) => supabase.from("conc_lineas").select("id, cuenta_id, fecha, descripcion, referencia, monto, estado, huella").in("id", t));
 }
 
 /** Un cambio a muchas filas, de a trozos (devuelve el primer error o null). */
@@ -274,7 +275,7 @@ async function asentarPagosDeCompras(
     const revisados = revisarCargos(Number(l.monto), pago.ordenes, pedidos_cargos);
     if ("error" in revisados) return revisados;
     const cargos: CargosDelBanco | null = revisados.cargos;
-    const desglose = desglosePago(pagoId, Number(l.monto), pago.ordenes, pago.origen, pago.referencia, cargos);
+    const desglose = desglosePago(pagoId, Number(l.monto), pago.ordenes, pago.origen, pago.referencia, cargos, l.referencia ?? null);
     if (!desglose.length) return { error: "El pago no tiene órdenes con monto. Revísalo en su pantalla y vuelve a buscar coincidencias." };
     const sinUnidad = desglose.find((d) => !idUnidad.has(d.unidad));
     if (sinUnidad) return { error: `Falta la unidad «${sinUnidad.unidad}» en el libro: sin ella no se puede clasificar el desglose.` };
@@ -380,7 +381,7 @@ async function crearPorReglas(
   const fin = `${new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0)).toISOString().slice(0, 10)}`;
   const { data: pendientes } = await supabase
     .from("conc_lineas")
-    .select("id, cuenta_id, fecha, descripcion, monto, estado, huella")
+    .select("id, cuenta_id, fecha, descripcion, referencia, monto, estado, huella")
     .eq("cuenta_id", cuentaId)
     .eq("estado", "pendiente")
     .gte("fecha", mes)
@@ -409,6 +410,45 @@ export async function buscarCoincidencias(cuentaId: string, mes: string): Promis
 }
 
 /**
+ * El espejo de un pago de tarjeta: por cada pareja confirmada línea A → línea B, deja en B la pareja B → A confirmada y
+ * quita sus sugerencias. Devuelve las líneas B (hay que recalcular su estado). Si algo falla, A queda conciliada igual y B
+ * se concilia desde su cuenta.
+ */
+async function conciliarLineasPar(
+  supabase: ReturnType<typeof createServiceClient>,
+  pares: { linea_id: string; linea_par_id?: string | null; puntaje: number; detalle: string | null }[],
+  quien: string,
+): Promise<string[]> {
+  const lista = pares.filter((p): p is typeof p & { linea_par_id: string } => !!p.linea_par_id);
+  if (!lista.length) return [];
+  const otras = new Map((await leerLineas([...new Set(lista.map((p) => p.linea_par_id))])).map((l) => [l.id, l]));
+  const hechas: string[] = [];
+  for (const p of lista) {
+    const b = otras.get(p.linea_par_id);
+    if (!b || b.estado === "conciliada" || b.estado === "ignorada") continue;
+    await supabase.from("conc_pares").delete().eq("linea_id", b.id).eq("estado", "sugerido");
+    const { error } = await supabase.from("conc_pares").insert({
+      linea_id: b.id,
+      clase: "tarjeta",
+      linea_par_id: p.linea_id,
+      monto: Number(b.monto),
+      comision: 0,
+      puntaje: p.puntaje,
+      metodo: "exacto",
+      grupo: `${b.id}|exacto|tarjeta::${p.linea_id}`,
+      detalle: "Pago de tarjeta · conciliado desde la otra cuenta",
+      estado: "confirmado",
+      auto: false,
+      principal: true,
+      confirmado_en: ahora(),
+      confirmado_por: quien,
+    });
+    if (!error) hechas.push(b.id);
+  }
+  return hechas;
+}
+
+/**
  * Confirma una propuesta de una línea (o, sin `grupo`, la de más puntaje de cada línea). Las demás propuestas de esas
  * líneas se descartan. Una parte que otra línea ya tiene confirmada no se puede confirmar dos veces (lo impide la base).
  */
@@ -420,7 +460,7 @@ export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: 
     if (pedidos.length !== seleccion.length) return { error: "Selección inválida." };
     const ids = [...new Set(pedidos.map((s) => s.lineaId))];
     const supabase = createServiceClient();
-    const pares = await enTrozos<{ id: string; linea_id: string; grupo: string; puntaje: number; detalle: string | null; estado: string; principal: boolean; clase: string; pago_compra_id?: string | null; pago_financiamiento_id?: string | null }>(
+    const pares = await enTrozos<{ id: string; linea_id: string; grupo: string; puntaje: number; detalle: string | null; estado: string; principal: boolean; clase: string; pago_compra_id?: string | null; pago_financiamiento_id?: string | null; linea_par_id?: string | null }>(
       ids,
       (t) => supabase.from("conc_pares").select("*").in("linea_id", t).eq("estado", "sugerido"),
     );
@@ -472,9 +512,15 @@ export async function confirmarPropuestas(seleccion: { lineaId: string; grupo?: 
       }
     }
     await cambiarEnTrozos(descartar, (t) => supabase.from("conc_pares").update({ estado: "descartado" }).in("id", t));
+    // Pago de tarjeta: la otra línea (la de la tarjeta o la del banco) queda conciliada con esta, sin pasar por su pantalla.
+    const espejos = await conciliarLineasPar(
+      supabase,
+      (pares ?? []).filter((p) => p.clase === "tarjeta" && elegido.get(p.linea_id)?.grupo === p.grupo),
+      usuario.id,
+    );
     const conciliadas = [...elegido.keys()];
     const redondeos = escribeLibro ? await asentarRedondeos(conciliadas, usuario.id) : 0;
-    if (conciliadas.length) await actualizarEstados(conciliadas, usuario.id);
+    if (conciliadas.length) await actualizarEstados([...conciliadas, ...espejos], usuario.id);
     if (redondeos || desglosados) revalidatePath("/libro-movimientos", "layout");
     const lineas = await leerLineas(conciliadas);
     await registrarAuditoriaLote(
@@ -560,8 +606,19 @@ export async function reabrirLineas(ids: unknown): Promise<Resultado<{ reabierta
     const pagosCompra = await enTrozos<Record<string, string | null>>(deshacer, (t) =>
       supabase.from("conc_pares").select("*").in("linea_id", t).eq("estado", "confirmado").in("clase", ["pago_compra", "pago_financiamiento"]),
     ).catch(() => [] as Record<string, string | null>[]);
+    // Pago de tarjeta: la otra línea de la pareja también vuelve a pendiente (sin la 1028, ninguna).
+    const espejo = await enTrozos<{ linea_id: string }>(deshacer, (t) =>
+      supabase.from("conc_pares").select("linea_id").in("linea_par_id", t).eq("clase", "tarjeta").eq("estado", "confirmado"),
+    ).catch(() => [] as { linea_id: string }[]);
+    const lineasEspejo = [...new Set(espejo.map((e) => e.linea_id))].filter((id) => !deshacer.includes(id));
     const borrar = await cambiarEnTrozos(deshacer, (t) => supabase.from("conc_pares").delete().in("linea_id", t).eq("estado", "confirmado"));
     if (borrar) return { error: "No se pudo deshacer la conciliación." };
+    if (lineasEspejo.length) {
+      await cambiarEnTrozos(deshacer, (t) => supabase.from("conc_pares").delete().in("linea_par_id", t).eq("clase", "tarjeta"));
+      await cambiarEnTrozos(lineasEspejo, (t) =>
+        supabase.from("conc_lineas").update({ estado: "pendiente", motivo: null, conciliada_en: null, conciliada_por: null, actualizado_en: ahora() }).in("id", t),
+      );
+    }
     const pagoIds = [...new Set(pagosCompra.map((p) => p.pago_compra_id ?? p.pago_financiamiento_id).filter((x): x is string => !!x))];
     if (pagoIds.length) {
       const e = await borrarDesgloseDePagos(supabase, pagoIds);
@@ -773,7 +830,7 @@ export async function registrarIngresos(ids: unknown): Promise<Resultado<{ regis
 // ---------------------------------------------------------------------------------------------
 
 export interface ParteDetalle {
-  clase: "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra" | "pago_financiamiento";
+  clase: "movimiento" | "cobro" | "orden" | "delivery" | "retiro" | "pago_compra" | "pago_financiamiento" | "tarjeta";
   fecha: string | null;
   texto: string;
   monto: number;
@@ -848,6 +905,15 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
         texto: [`Retiro #${String(r.numero_correlativo ?? "").padStart(4, "0")}`, nombre(r.plataformas) === "—" ? null : nombre(r.plataformas), `pedido por ${Number(r.monto).toFixed(2)}`, "no crea nada en el libro"].filter(Boolean).join(" · "),
       });
     }
+    // Pago de una tarjeta (migración 1028): la línea de la otra cuenta.
+    const parIds = [...new Set((pares ?? []).map((p) => (p as { linea_par_id?: string | null }).linea_par_id).filter((x): x is string => !!x))];
+    const paresDb = parIds.length ? await supabase.from("conc_lineas").select("id, fecha, descripcion, referencia, monto, fin_cuentas(nombre)").in("id", parIds) : { data: [] as never[] };
+    for (const r of (paresDb.data ?? []) as Record<string, unknown>[]) {
+      textoDe.set(r.id as string, {
+        fecha: (r.fecha as string | null) ?? null,
+        texto: [nombre(r.fin_cuentas), r.descripcion, r.referencia ? `ref. ${r.referencia as string}` : null, "concilia las dos líneas y no crea nada en el libro"].filter(Boolean).join(" · "),
+      });
+    }
     // Pagos de compras (migración 1012): las órdenes que cubre.
     const pagosCompra = await pagosConOrdenes(supabase, ids("pago_compra_id"), ids("pago_financiamiento_id")).catch(() => new Map<string, PagoConOrdenes>());
     for (const [pagoId, p] of pagosCompra) {
@@ -875,7 +941,7 @@ export async function obtenerPropuestasLinea(id: string): Promise<{ error: strin
         fuente: etiquetaFuente(clasesDe.get(p.grupo as string) ?? []),
         partes: [],
       };
-      const id = (p.movimiento_id ?? p.cobro_id ?? p.orden_id ?? p.retiro_id ?? p.pago_compra_id ?? p.pago_financiamiento_id ?? null) as string | null;
+      const id = (p.movimiento_id ?? p.cobro_id ?? p.orden_id ?? p.retiro_id ?? p.pago_compra_id ?? p.pago_financiamiento_id ?? p.linea_par_id ?? null) as string | null;
       const t = id
         ? textoDe.get(id)
         : {
