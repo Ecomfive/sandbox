@@ -24,6 +24,13 @@ test("reconoce un producto ya testeado o ya en Producto por el nombre o la foto"
   assert.equal(yaVisto("Lámpara solar", null, indice), null);
 });
 
+test("lo nuestro con 75 % del nombre y 3 palabras en común también cuenta (NeoCell, 15 dic 2026)", () => {
+  const i = indexar([{ tipo: "producto", id: "n1", nombre: "Collageno Bio-Peptides en polvo NEOCELL", huella: null, detalle: "SKU COLLAGENO/NEOCELL" }]);
+  assert.equal(yaVisto("NeoCell Collagen Bio-Peptides Protein", null, i)?.id, "n1");
+  // 75 % con solo 2 palabras en común no alcanza.
+  assert.equal(yaVisto("Collagen Protein Neocell Sabor", null, indexar([{ tipo: "producto", id: "x", nombre: "Neocell Collagen Serum Facial Noche", huella: null, detalle: "" }])), null);
+});
+
 test("marca como repetido lo que aparece en otro proveedor o fuente, no en el mismo", () => {
   const r = repetidos([
     { id: "a", grupo: "HYPER", nombre: "Desbrazadora Podadora Recargable", huella: null },
@@ -62,7 +69,9 @@ test("parecidos: lo que se parece sin ser igual (lo igual no sale aquí)", () =>
     { tipo: "producto", id: "p1", nombre: "Magnesio Complex 12 en 1 Totaria 120 capsulas", huella: null, detalle: "SKU MAG-120" },
     { tipo: "compra", id: "c1", nombre: "Gomitas de colágeno sabor fresa", huella: null, detalle: "OC-1300" },
   ]);
-  const p = parecidos("Magnesio Complex Totaria 90 cp", null, idx);
+  // El mismo en otro tamaño (75 % y 3 palabras) ya es «lo tenemos» (15 dic 2026): lo da yaVisto, no parecidos.
+  assert.equal(yaVisto("Magnesio Complex Totaria 90 cp", null, idx)?.id, "p1");
+  const p = parecidos("Magnesio Complex Gomitas", null, idx);
   assert.equal(p.length, 1);
   assert.equal(p[0].nombre, "Magnesio Complex 12 en 1 Totaria 120 capsulas");
   assert.deepEqual(parecidos("Magnesio Complex 12 en 1 Totaria 120 capsulas", null, idx), []); // es igual: lo da yaVisto

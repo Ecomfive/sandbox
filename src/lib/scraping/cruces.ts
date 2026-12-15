@@ -16,6 +16,14 @@ import { palabrasParaVincular } from "./comparar";
  * 14 oct 2026: «Truly Glass Skin» con «Truly Glass Skin After Shave Oil», un espejo con luces LED con otras luces).
  */
 export const UMBRAL_YA_VISTO = 0.85;
+/**
+ * O 75 % con 3 palabras en común o más (15 dic 2026, Hernán: «no deben salir los que ya tenemos»): «NeoCell Collagen Bio-Peptides
+ * Protein» comparte 4 de 5 palabras con nuestro «Collageno Bio-Peptides en polvo NEOCELL» y con 85 % no se reconocía. Con 3 palabras
+ * no pasa lo de «Truly Glass Skin» (2 palabras de una misma marca).
+ */
+export const UMBRAL_YA_VISTO_LARGO = 0.75;
+/** Si dos nombres son del mismo producto para «ya lo tenemos». */
+const mismoPorNombre = (parecido: number, enComun: number) => (parecido >= UMBRAL_YA_VISTO && enComun >= 2) || (parecido >= UMBRAL_YA_VISTO_LARGO && enComun >= 3);
 /** Para decir que es el mismo producto en otro proveedor se pide más: 85 % y 2 palabras en común, o la misma foto. */
 export const UMBRAL_REPETIDO = 0.85;
 /** Para «se parece a algo nuestro» (no descarta: avisa): 60 % del nombre y 2 palabras en común, o una foto algo cercana. */
@@ -103,7 +111,7 @@ export function yaVisto(nombre: string, huella: string | null, indice: IndiceRef
   for (const i of candidatos) {
     const r = indice.refs[i];
     const parecido = parecidoNombre(palabras, r.palabras);
-    const porNombre = parecido >= UMBRAL_YA_VISTO && comunes(palabras, r.palabras, parecido) >= 2;
+    const porNombre = mismoPorNombre(parecido, comunes(palabras, r.palabras, parecido));
     // La foto sola no basta: muchas fotos de Dropi se parecen (fondo blanco, plantilla del proveedor) y daban un tónico
     // facial igual a un suplemento. Cuenta si además comparten alguna palabra del nombre.
     const porFoto = !!huella && !!r.huella && parecido > 0 && distanciaHuella(huella, r.huella) <= UMBRAL_FOTO;
@@ -140,7 +148,7 @@ export function parecidos(nombre: string, huella: string | null, indice: IndiceR
     const parecido = parecidoNombre(palabras, r.palabras);
     const enComun = comunes(palabras, r.palabras, parecido);
     const distancia = huella && r.huella ? distanciaHuella(huella, r.huella) : 64;
-    const igual = (parecido >= UMBRAL_YA_VISTO && enComun >= 2) || (parecido > 0 && distancia <= UMBRAL_FOTO);
+    const igual = mismoPorNombre(parecido, enComun) || (parecido > 0 && distancia <= UMBRAL_FOTO);
     if (igual) continue;
     // Además, alguna palabra en común de 5 letras o más: «Pro Max» o «Viral» solas juntaban un dron con un suplemento.
     const fuerte = palabras.some((x) => x.length >= 5 && !GENERICAS.has(x) && r.palabras.some((y) => x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x)))));
@@ -206,7 +214,7 @@ export function todasLasCoincidencias(nombre: string, huella: string | null, ind
   for (const i of candidatos) {
     const r = indice.refs[i];
     const parecido = parecidoNombre(palabras, r.palabras);
-    const porNombre = parecido >= UMBRAL_YA_VISTO && comunes(palabras, r.palabras, parecido) >= 2;
+    const porNombre = mismoPorNombre(parecido, comunes(palabras, r.palabras, parecido));
     const porFoto = !!huella && !!r.huella && parecido > 0 && distanciaHuella(huella, r.huella) <= UMBRAL_FOTO;
     if (porNombre || porFoto) salida.push({ tipo: r.tipo, id: r.id, nombre: r.nombre, detalle: r.detalle, porFoto, parecido, puntos: (porFoto ? 2 : 0) + parecido });
   }
