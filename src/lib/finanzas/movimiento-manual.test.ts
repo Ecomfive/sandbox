@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { leerFecha } from "./libro-excel";
-import { cambiosMovimiento, leerDatosMovimiento, leerTextoPegado, prepararPegado, type VistaMovimiento } from "./movimiento-manual";
+import { anuladoBorrable, cambiosMovimiento, leerDatosMovimiento, leerTextoPegado, prepararPegado, type VistaMovimiento } from "./movimiento-manual";
 
 const U = "11111111-1111-4111-8111-111111111111";
 const T = "22222222-2222-4222-8222-222222222222";
@@ -75,4 +75,10 @@ test("pegar filas sin títulos usa el orden de la hoja", () => {
   assert.equal(r.filas[0].mov?.en_flujo, false);
   assert.match(prepararPegado("hola\tmundo", CATALOGOS).error ?? "", /títulos/);
   assert.equal(prepararPegado("   ", CATALOGOS).error, "No hay nada pegado.");
+});
+
+test("un anulado solo se borra si lo cargó una persona", () => {
+  for (const o of ["manual", "pegado", "recurrente", "GASTOS_PANAMA_2026.xlsx", "libro.CSV"]) assert.equal(anuladoBorrable(o), true, o);
+  // Lo de una sincronización volvería a crearse activo.
+  for (const o of ["ordenes_shopify", "costo_ordenes_shopify", "dropi", "droplatam", "nomina", "conciliacion", "remesa_cod", "ajuste_cierre", ""]) assert.equal(anuladoBorrable(o), false, o);
 });
