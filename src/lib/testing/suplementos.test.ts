@@ -8,7 +8,7 @@ test("reconoce suplementos por el nombre", () => {
 });
 
 test("no confunde cremas, sérums, parches ni cosas de cocina", () => {
-  for (const n of ["Parrilla 5 Quemadores Vidrio Shorbull", "Medicube Egf Nad Firming Serum 30ml", "Labial Magico Gloss Flor Encapsulada", "PARCHES DE COLAGENO ROSAS", "CELULITIS OIL OF COLLAGEN", "spray aceite de magnesio puro", "ORGANIZADOR ESQUINERO DE BAÑO", "Luces Con Panel Solar"])
+  for (const n of ["Parrilla 5 Quemadores Vidrio Shorbull", "Medicube Egf Nad Firming Serum 30ml", "Labial Magico Gloss Flor Encapsulada", "PARCHES DE COLAGENO ROSAS", "CELULITIS OIL OF COLLAGEN", "spray aceite de magnesio puro", "ORGANIZADOR ESQUINERO DE BAÑO", "Luces Con Panel Solar", "Limpiador facial Colágeno"])
     assert.equal(esSuplemento(n), false, n);
 });
 

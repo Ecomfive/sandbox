@@ -37,6 +37,9 @@ test("la marca junta en un nombre y separada en el otro (NEURA ZENX)", () => {
     { tipo: "compra", id: "c2", nombre: "Glow Riche Serum", huella: null, detalle: "OC-1" },
   ]);
   assert.equal(yaVisto("NEURA ZENX", null, i)?.id, "z1");
+  assert.equal(yaVisto("NEURA ZENX 120 CAPSULAS", null, i)?.id, "z1");
+  // Sin las palabras genéricas: «pastillas» y «suplemento» no cuentan.
+  assert.equal(yaVisto("PASTILLAS SELERB NAD", null, indexar([{ tipo: "test", id: "s1", nombre: "Suplemento NAD Selerb", huella: null, detalle: "" }]))?.id, "s1");
   assert.equal(yaVisto("GlowRiche Serum Facial", null, i)?.id, "c2");
   assert.equal(yaVisto("Neura Calm Gomitas", null, i), null);
   // La misma marca con otro producto no cuenta.

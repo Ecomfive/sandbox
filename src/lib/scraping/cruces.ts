@@ -30,7 +30,7 @@ export const UMBRAL_REPETIDO = 0.85;
 export const UMBRAL_PARECIDO = 0.6;
 const UMBRAL_FOTO_PARECIDA = UMBRAL_FOTO + 4;
 /** Palabras que no dicen qué producto es (no alcanzan solas para «se parece»). */
-const GENERICAS = new Set(["suplemento", "suplementos", "capsulas", "capsula", "crema", "aceite", "viral", "natural", "naturales", "original", "combo", "unidades", "gramos", "tabletas", "gomitas"]);
+const GENERICAS = new Set(["suplemento", "suplementos", "capsulas", "capsula", "crema", "aceite", "viral", "natural", "naturales", "original", "combo", "unidades", "gramos", "tabletas", "gomitas", "pastillas", "caps", "cap", "cp", "softgel", "softgels", "gummies", "tabs"]);
 
 /** De dónde sale lo nuestro: Test productos, Producto, Compras o Gestión de IDs Dropi. */
 export type TipoReferencia = "test" | "producto" | "compra" | "publicacion";
@@ -88,6 +88,22 @@ export function indexar(refs: Referencia[]): IndiceReferencias {
 const comunes = (a: string[], b: string[], parecido: number) => Math.round(parecido * Math.min(a.length, b.length));
 
 /**
+ * Si dos nombres son el mismo producto para «ya lo tenemos»: como siempre, o sin las palabras de relleno («pastillas», «suplemento»,
+ * «natural»…) cuando a los dos les quedan 2 o más (15 dic 2026: «PASTILLAS SELERB NAD» y nuestro «Suplemento NAD Selerb»). La
+ * presentación (cápsulas, gomitas) sí cuenta: unas gomitas de magnesio no son las cápsulas.
+ */
+const RELLENO = new Set(["suplemento", "suplementos", "pastillas", "natural", "naturales", "original", "viral", "combo"]);
+function igualPorNombre(a: string[], b: string[]): { igual: boolean; parecido: number } {
+  const parecido = parecidoNombre(a, b);
+  if (mismoPorNombre(parecido, comunes(a, b, parecido))) return { igual: true, parecido };
+  const af = a.filter((p) => !RELLENO.has(p));
+  const bf = b.filter((p) => !RELLENO.has(p));
+  if (af.length < 2 || bf.length < 2 || (af.length === a.length && bf.length === b.length)) return { igual: false, parecido };
+  const p2 = parecidoNombre(af, bf);
+  return mismoPorNombre(p2, comunes(af, bf, p2)) ? { igual: true, parecido: p2 } : { igual: false, parecido };
+}
+
+/**
  * Lo nuestro que comparte con el nombre alguna **palabra distintiva** (6 letras o más, no genérica) aunque el resto no se parezca
  * (3 nov 2026, competidores vigilados: «Spray Veneno Abeja Verrugas» de Oferfly y nuestro «Spray Bee Venom para Eliminar Verrugas»).
  * Más suelto que `parecidos`: es una pista («puede ser»), no un vínculo. Gana la que comparte más palabras; a igual número, lo comprado
@@ -117,8 +133,7 @@ export function yaVisto(nombre: string, huella: string | null, indice: IndiceRef
   let mejor: (Coincidencia & { puntos: number }) | null = null;
   for (const i of candidatos) {
     const r = indice.refs[i];
-    const parecido = parecidoNombre(palabras, r.palabras);
-    const porNombre = mismoPorNombre(parecido, comunes(palabras, r.palabras, parecido));
+    const { igual: porNombre, parecido } = igualPorNombre(palabras, r.palabras);
     // La foto sola no basta: muchas fotos de Dropi se parecen (fondo blanco, plantilla del proveedor) y daban un tónico
     // facial igual a un suplemento. Cuenta si además comparten alguna palabra del nombre.
     const porFoto = !!huella && !!r.huella && parecido > 0 && distanciaHuella(huella, r.huella) <= UMBRAL_FOTO;
@@ -160,7 +175,9 @@ function porMarcaUnida(palabras: string[], indice: IndiceReferencias): Coinciden
     const a = juntar(palabras, new Set(r.palabras));
     const b = juntar(r.palabras, new Set(palabras));
     const parecido = parecidoNombre(a, b);
-    if (!(a.length === 1 && parecido === 1) && !mismoPorNombre(parecido, comunes(a, b, parecido))) continue;
+    // Solo la marca, sin contar «cápsulas», «pastillas» y parecidas («NEURA ZENX 120 CAPSULAS»).
+    const marcaSola = a.filter((p) => !GENERICAS.has(p));
+    if (!(marcaSola.length === 1 && b.includes(marcaSola[0])) && !mismoPorNombre(parecido, comunes(a, b, parecido))) continue;
     const puntos = parecido + PREFERENCIA[r.tipo];
     if (!mejor || puntos > mejor.puntos) mejor = { tipo: r.tipo, id: r.id, nombre: r.nombre, detalle: r.detalle, porFoto: false, parecido, puntos };
   }
@@ -193,7 +210,7 @@ export function parecidos(nombre: string, huella: string | null, indice: IndiceR
     const parecido = parecidoNombre(palabras, r.palabras);
     const enComun = comunes(palabras, r.palabras, parecido);
     const distancia = huella && r.huella ? distanciaHuella(huella, r.huella) : 64;
-    const igual = mismoPorNombre(parecido, enComun) || (parecido > 0 && distancia <= UMBRAL_FOTO);
+    const igual = igualPorNombre(palabras, r.palabras).igual || (parecido > 0 && distancia <= UMBRAL_FOTO);
     if (igual) continue;
     // Además, alguna palabra en común de 5 letras o más: «Pro Max» o «Viral» solas juntaban un dron con un suplemento.
     const fuerte = palabras.some((x) => x.length >= 5 && !GENERICAS.has(x) && r.palabras.some((y) => x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x)))));
@@ -258,8 +275,7 @@ export function todasLasCoincidencias(nombre: string, huella: string | null, ind
   const salida: (Coincidencia & { puntos: number })[] = [];
   for (const i of candidatos) {
     const r = indice.refs[i];
-    const parecido = parecidoNombre(palabras, r.palabras);
-    const porNombre = mismoPorNombre(parecido, comunes(palabras, r.palabras, parecido));
+    const { igual: porNombre, parecido } = igualPorNombre(palabras, r.palabras);
     const porFoto = !!huella && !!r.huella && parecido > 0 && distanciaHuella(huella, r.huella) <= UMBRAL_FOTO;
     if (porNombre || porFoto) salida.push({ tipo: r.tipo, id: r.id, nombre: r.nombre, detalle: r.detalle, porFoto, parecido, puntos: (porFoto ? 2 : 0) + parecido });
   }

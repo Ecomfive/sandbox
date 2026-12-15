@@ -7,7 +7,7 @@ const SI =
 
 /** Lo que no es suplemento aunque nombre un ingrediente: cremas, sérums, aceites, parches, cosméticos y cosas de cocina. */
 const NO =
-  /\bcrema|\bcream\b|serum|s[eé]rum|gloss|labial|parrilla|quemadores|parches?\b|patch|\boil\b|aceite|spray|mascarilla|firming|\bbalm\b|shampoo|champ[uú]|plantilla|jab[oó]n|\bgel\b|loci[oó]n|t[oó]nico|maquillaje|gotero deluxe/i;
+  /\bcrema|\bcream\b|serum|s[eé]rum|gloss|labial|parrilla|quemadores|parches?\b|patch|\boil\b|aceite|spray|mascarilla|firming|\bbalm\b|shampoo|champ[uú]|plantilla|jab[oó]n|\bgel\b|loci[oó]n|t[oó]nico|maquillaje|gotero deluxe|limpiador|desodorante|perfume/i;
 
 /** Si un producto es un suplemento, por su nombre (y su categoría si la trae). */
 export function esSuplemento(nombre: string, categoria?: string | null): boolean {
