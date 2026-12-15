@@ -61,6 +61,7 @@ export const MODULOS: Modulo[] = [
   { clave: "tienda-dashboard", etiqueta: "Dashboard de tienda (Gestión de tienda)" },
   { clave: "tienda-tablero", etiqueta: "Tablero de tiendas (Desempeño)" },
   { clave: "tienda-asesores", etiqueta: "Asesores de tienda (Pedidos de tienda)" },
+  { clave: "tienda-jornada", etiqueta: "Jornada de asesores (Pedidos de tienda)" },
   { clave: "tienda-pedidos", etiqueta: "Pedidos de tienda (Gestión de tienda)" },
   { clave: "tienda-reporteria", etiqueta: "Reportería de pedidos (Gestión de tienda)" },
   { clave: "tienda-confirmacion", etiqueta: "Confirmación (Gestión de tienda)" },
