@@ -35,7 +35,7 @@ export function pedidoRevisionVideo(producto: string | null): string {
     `Este video se va a usar como anuncio de prueba en Panamá${producto ? ` para el producto «${producto.slice(0, 120)}»` : ""}. Es de otra tienda, así que puede traer cosas que no sirven aquí.`,
     "Mira el video COMPLETO, de principio a fin: el texto en pantalla, los subtítulos, lo que dice la voz y lo que se lee en empaques, carteles o en la pantalla de un celular.",
     "Anota cada vez que aparezca algo de esto:",
-    "- pais: el nombre de un país, ciudad, estado, provincia o región, o una nacionalidad (México, CDMX, Bogotá, «todo Colombia», «mexicanos», «aquí en Perú»).",
+    "- pais: el nombre de un país, ciudad, estado, provincia o región, o una nacionalidad, que diga dónde se vende o a dónde se envía (México, CDMX, Bogotá, «todo Colombia», «mexicanos», «aquí en Perú»). NO cuenta el país de origen del producto: «USA» o «Made in USA» impreso en el empaque, ni «importado de Estados Unidos» o «fórmula americana» dichos en la voz o en pantalla.",
     "- precio: cualquier precio, monto de dinero o moneda ($, pesos, soles, USD, «solo 499», «a mitad de precio»).",
     "- oferta: una promoción o condición de venta (2x1, 3x2, descuento, %, envío gratis, paga al recibir, contra entrega, solo hoy, últimas unidades, regalo, cupón).",
     "- contacto: un teléfono, WhatsApp, página web, @usuario, código QR o «escríbenos al…».",

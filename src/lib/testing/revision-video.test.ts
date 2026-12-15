@@ -41,4 +41,6 @@ test("el pedido nombra el producto y los cinco tipos", () => {
   const p = pedidoRevisionVideo("Masajeador de cuello");
   assert.ok(p.includes("Masajeador de cuello"));
   for (const t of ["pais:", "precio:", "oferta:", "contacto:", "marca:"]) assert.ok(p.includes(t), t);
+  // El país de origen del producto (el «USA» del empaque) no cuenta (Hernán, 15 dic 2026).
+  assert.match(p, /NO cuenta el país de origen/);
 });
