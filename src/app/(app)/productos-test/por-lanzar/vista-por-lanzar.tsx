@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
-import { GASTO_TEST_COMPLETO, PRESUPUESTO_DIARIO_TEST, type Requisito } from "@/lib/productos-test/por-lanzar";
+import { CONFIG_TEST, GASTO_TEST_COMPLETO, PRESUPUESTO_DIARIO_TEST, conjuntosTest, type Requisito } from "@/lib/productos-test/por-lanzar";
 import { ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
 
 export interface TestPorLanzar {
@@ -29,7 +29,7 @@ const etiqueta = "block text-[11px] uppercase tracking-wide text-muted-foregroun
  * Por lanzar (prototipo de la fase 4 llevado al sistema, 15 dic 2026): la lista de productos enviados a Test sin campaña, con lo
  * que les falta, y a la derecha lo que se va a crear en Meta. El botón de crear queda apagado hasta conectar Meta con escritura.
  */
-export function VistaPorLanzar({ tests }: { tests: TestPorLanzar[] }) {
+export function VistaPorLanzar({ tests, pais }: { tests: TestPorLanzar[]; pais: string }) {
   const [selId, setSelId] = useState<string | null>(tests.find((t) => t.listo)?.id ?? tests[0]?.id ?? null);
   const sel = tests.find((t) => t.id === selId) ?? null;
   const listos = tests.filter((t) => t.listo).length;
@@ -95,12 +95,25 @@ export function VistaPorLanzar({ tests }: { tests: TestPorLanzar[] }) {
                 {sel.campana}
               </div>
               <div>
-                <span className={etiqueta}>Presupuesto</span>
-                {PRESUPUESTO_DIARIO_TEST} USD al día · el test termina a los {GASTO_TEST_COMPLETO} USD (unas 12 h)
+                <span className={etiqueta}>Objetivo y presupuesto</span>
+                {CONFIG_TEST.objetivo} · CBO de {PRESUPUESTO_DIARIO_TEST} USD al día ({CONFIG_TEST.puja.toLowerCase()}) · el test termina a los {GASTO_TEST_COMPLETO} USD (unas 12 h)
               </div>
               <div>
-                <span className={etiqueta}>Cuenta, píxel y público</span>
-                <span className="text-muted-foreground">Como la campaña modelo del equipo (se confirma con Jhokser)</span>
+                <span className={etiqueta}>Conversión</span>
+                {CONFIG_TEST.evento} con el píxel de la tienda · atribución de {CONFIG_TEST.atribucion}
+              </div>
+              <div>
+                <span className={etiqueta}>Público</span>
+                {pais} · {CONFIG_TEST.publico} · ubicaciones: {CONFIG_TEST.ubicaciones}
+              </div>
+              <div className="sm:col-span-2">
+                <span className={etiqueta}>Conjuntos ({conjuntosTest().length}): los mismos videos en cada uno</span>
+                {conjuntosTest().map((c) => (
+                  <span key={c.nombre} className="mr-3 inline-block">
+                    {c.nombre}
+                    <span className="text-muted-foreground"> · {c.intereses ? `intereses ${CONFIG_TEST.intereses}` : "sin intereses"}</span>
+                  </span>
+                ))}
               </div>
               <div>
                 <span className={etiqueta}>Landing</span>
@@ -128,7 +141,9 @@ export function VistaPorLanzar({ tests }: { tests: TestPorLanzar[] }) {
             </div>
 
             <div className="flex flex-wrap items-baseline justify-between gap-2 px-4">
-              <h3 className="m-0 text-sm font-semibold">Anuncios: uno por video elegido</h3>
+              <h3 className="m-0 text-sm font-semibold">
+                Videos: cada uno es una publicación de la página con el título «{CONFIG_TEST.titulo}» y el botón «{CONFIG_TEST.boton}»
+              </h3>
               <span className="text-xs">
                 <b className={sel.requisitos[0].ok ? "text-privado" : "text-destructive"}>{sel.requisitos[0].texto}</b>
                 <span className="text-muted-foreground"> · {sel.aptosEnBanco} aptos en el banco · </span>
@@ -164,7 +179,7 @@ export function VistaPorLanzar({ tests }: { tests: TestPorLanzar[] }) {
             <div className={`mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 ${sel.listo ? "bg-privado/5" : ""}`}>
               <p className="m-0 max-w-xl text-sm">
                 {sel.listo
-                  ? `Listo: se crearía 1 campaña con ${sel.videos.length} anuncios y ${PRESUPUESTO_DIARIO_TEST} USD al día, en pausa, para revisarla antes de activarla. Crearla desde aquí se habilita al conectar Meta con permiso de escritura.`
+                  ? `Listo: se crearía 1 campaña con ${conjuntosTest().length} conjuntos y ${sel.videos.length} videos en cada uno (${sel.videos.length * conjuntosTest().length} anuncios), ${PRESUPUESTO_DIARIO_TEST} USD al día, en pausa, para revisarla antes de activarla. Crearla desde aquí se habilita al conectar Meta con permiso de escritura.`
                   : `Falta: ${sel.requisitos
                       .filter((r) => !r.ok)
                       .map((r) => r.texto.toLowerCase())

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nombreCampanaTest, requisitosLanzar, urlLanding } from "./por-lanzar";
+import { conjuntosTest, nombreCampanaTest, requisitosLanzar, urlLanding } from "./por-lanzar";
 
 const base = { videosListos: 8, videosQueNoSirven: 0, landingUrl: "https://kenku.shop/products/x", ofertasConPrecio: 2 };
 
@@ -23,9 +23,16 @@ test("sin landing o sin oferta no está listo", () => {
   assert.equal(requisitosLanzar({ ...base, ofertasConPrecio: 0 }).requisitos[2].texto, "Sin oferta con precio");
 });
 
-test("nombre de la campaña", () => {
-  assert.equal(nombreCampanaTest(41, "  Masajeador   de cuello ", "2026-12-15"), "TEST · SEL-0041 Masajeador de cuello · 15 dic");
-  assert.equal(nombreCampanaTest(null, "Lámpara", "2026-01-03"), "TEST · Lámpara · 3 ene");
+test("nombre de la campaña como la del equipo", () => {
+  assert.equal(nombreCampanaTest("  Masajeador   de cuello ", "pa", 7, "Luis Pérez"), "Masajeador de cuello| ALL PA | CBO TEST | V1 AL V7| LUIS");
+  assert.equal(nombreCampanaTest("Lámpara", "CR", 10, null), "Lámpara| ALL CR | CBO TEST | V1 AL V10");
+});
+
+test("6 conjuntos: 5 con intereses y 1 libre", () => {
+  const c = conjuntosTest();
+  assert.equal(c.length, 6);
+  assert.equal(c.filter((x) => x.intereses).length, 5);
+  assert.deepEqual(c.at(-1), { nombre: "LIBRE", intereses: false });
 });
 
 test("la landing publicada manda; si no, la página del test", () => {

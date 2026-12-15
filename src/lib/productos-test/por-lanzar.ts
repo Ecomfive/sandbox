@@ -44,14 +44,37 @@ export function requisitosLanzar(e: EstadoParaLanzar): { listo: boolean; requisi
   return { listo: requisitos.every((r) => r.ok), requisitos };
 }
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+/**
+ * Cómo arma el equipo cada campaña de test (leído de la campaña modelo «Organizador de Pastillas Semanal…», 15 dic 2026):
+ * una campaña CBO de Ventas con 6 conjuntos (5 con intereses de compras y 1 libre) y los mismos videos en cada conjunto,
+ * usados como publicaciones de la página para que junten interacción entre conjuntos.
+ */
+export const CONFIG_TEST = {
+  objetivo: "Ventas",
+  puja: "Volumen más alto",
+  evento: "Compra (sitio web)",
+  atribucion: "1 día tras clic, vista o interacción",
+  conjuntosIntereses: 5,
+  intereses: "Compras o Compras online (comercio minorista)",
+  publico: "18 a 65+, todos los sexos, público Advantage+",
+  ubicaciones: "Advantage+ desactivado",
+  titulo: "🚚 Envío GRATIS. 💵 Pago Contra Entrega.",
+  boton: "Comprar",
+} as const;
 
-/** «TEST · SEL-0041 Masajeador de cuello · 15 dic»: el nombre de la campaña (el cron la encuentra por su id, no por el nombre). */
-export function nombreCampanaTest(numeroSeleccion: number | null, nombre: string, hoy: string): string {
-  const [, m, d] = hoy.split("-").map(Number);
-  const codigo = numeroSeleccion !== null ? `SEL-${String(numeroSeleccion).padStart(4, "0")} ` : "";
-  const fecha = m >= 1 && m <= 12 && d ? ` · ${d} ${MESES[m - 1]}` : "";
-  return `TEST · ${codigo}${nombre.replace(/\s+/g, " ").trim().slice(0, 80)}${fecha}`;
+/** Conjuntos de la campaña: 5 «COMPRAS + COMPRAS ONLINE» (con intereses) y 1 «LIBRE» (solo el país). */
+export function conjuntosTest(): { nombre: string; intereses: boolean }[] {
+  return [
+    ...Array.from({ length: CONFIG_TEST.conjuntosIntereses }, (_, i) => ({ nombre: i ? `COMPRAS + COMPRAS ONLINE ${i + 1}` : "COMPRAS + COMPRAS ONLINE", intereses: true })),
+    { nombre: "LIBRE", intereses: false },
+  ];
+}
+
+/** «Masajeador de cuello| ALL PA | CBO TEST | V1 AL V7| LUIS»: el nombre como lo pone el equipo (el cron la encuentra por su id). */
+export function nombreCampanaTest(nombre: string, pais: string, videos: number, responsable: string | null): string {
+  const quien = (responsable ?? "").trim().split(/\s+/)[0]?.toUpperCase() ?? "";
+  const partes = [nombre.replace(/\s+/g, " ").trim().slice(0, 90), ` ALL ${pais.toUpperCase()} `, " CBO TEST ", ` V1 AL V${Math.max(videos, 1)}`];
+  return (quien ? [...partes, ` ${quien}`] : partes).join("|");
 }
 
 /** La dirección de la landing: la publicada en Shopify desde el Generador o, si no, la página que tenga el test. */

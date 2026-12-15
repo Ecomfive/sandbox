@@ -1,7 +1,6 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { hoyEnPanama } from "@/lib/meta-ads/sincronizar";
 import { getPaisActual } from "@/lib/pais";
 import { nombreCampanaTest, requisitosLanzar, urlLanding } from "@/lib/productos-test/por-lanzar";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -31,10 +30,9 @@ interface FilaVideo {
  * crear en Meta. Todavía no escribe en Meta: el botón queda apagado hasta tener el permiso y la configuración de Jhokser.
  */
 export default async function PorLanzarPage() {
-  await requireModulo("productos-test");
+  const usuario = await requireModulo("productos-test");
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const hoy = hoyEnPanama();
 
   const { data: tests } = await supabase
     .from("wms_productos_test")
@@ -86,7 +84,7 @@ export default async function PorLanzarPage() {
       nombre: String(t.nombre),
       categoria: (t.categoria as string | null) ?? null,
       foto: (sel?.foto_url as string | null) ?? null,
-      campana: nombreCampanaTest(sel ? Number(sel.numero) : null, String(t.nombre), hoy),
+      campana: nombreCampanaTest(String(t.nombre), pais.codigo, Math.max(listos.length, 1), usuario.nombre),
       landingUrl,
       ofertas: susOfertas.map((o) => ({ nombre: String(o.nombre ?? ""), unidades: num(o.unidades), precio: num(o.precio) })),
       aptosEnBanco,
@@ -106,7 +104,7 @@ export default async function PorLanzarPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo={`Por lanzar ${pais.codigo}`} oculto />
-      <VistaPorLanzar tests={lista} />
+      <VistaPorLanzar tests={lista} pais={pais.nombre} />
     </Pagina>
   );
 }
