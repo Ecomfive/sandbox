@@ -211,7 +211,7 @@ export function detalleSinNumero(abiertos: readonly { canal: string; contacto: u
 }
 
 /** Los campos de una respuesta que dicen en qué va un pedido (estado, transportadora, recaudo, acreditado…). */
-const CAMPO_DE_ESTADO = /estado|status|situacion|state|recaudo|acredit|novedad|transportadora|courier|carrier|logist|entrega|despacho|guia_estado/i;
+const CAMPO_DE_ESTADO = /estado|status|situacion|state|recaudo|acredit|novedad|transportadora|courier|carrier|logist|entrega|despacho|guia_estado|evento|event/i;
 
 /**
  * Qué valores toman los campos de estado de una lista de pedidos, con cuántas veces sale cada uno («estado=ENTREGADO (3)»): solo textos cortos que no parezcan una

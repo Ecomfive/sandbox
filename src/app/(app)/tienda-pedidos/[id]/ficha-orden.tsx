@@ -8,6 +8,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { EnvioDrop } from "@/lib/tienda/envio-drop";
+import type { EstadoIcomfly } from "@/lib/tienda/estado-icomfly";
 import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
 import { AdjuntoIcon, CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TransferirIcon } from "@/lib/nav-icons";
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
@@ -267,24 +268,75 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
   );
 }
 
-/** Costa Rica (16 dic 2026): lo que Drop cargó en Shopify del envío del pedido (transportadora, guía y estado), en vez de Monday o SISCORE. */
-function EnvioDropBloque({ envio, motivo }: { envio: EnvioDrop | null; motivo: string | null }) {
-  if (!envio)
-    return <p className="m-0 text-sm text-muted-foreground">{motivo ?? "Drop todavía no ha cargado la guía de este pedido en Shopify."}</p>;
+/**
+ * Costa Rica (16 dic 2026): lo que Drop cargó en Shopify del envío del pedido (transportadora, guía y estado) y lo que iComfly sabe del pedido (donde queda lo que marca Drop:
+ * entregado, estado de la guía, distrito), en vez de Monday o SISCORE. Si iComfly lo da por entregado y Shopify todavía no, lo avisa: la coordinadora lo pasa a mano.
+ */
+function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo }: { envio: EnvioDrop | null; motivo: string | null; icomfly: EstadoIcomfly | null; icomflyMotivo: string | null }) {
+  const tono = (s: EnvioDrop["situacion"]) => (s === "entregado" ? "exito" : s === "fallido" ? "peligro" : s === "en_camino" ? "aviso" : "neutro");
+  const faltaEnShopify = !!icomfly?.entregado && envio?.situacion !== "entregado";
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <b>{envio.transportadora ?? "Transportadora sin nombre"}</b>
-        <Pastilla tono={envio.situacion === "entregado" ? "exito" : envio.situacion === "fallido" ? "peligro" : envio.situacion === "en_camino" ? "aviso" : "neutro"}>{envio.estado}</Pastilla>
-        {envio.fecha && <span className="text-muted-foreground">{formatearFecha(envio.fecha.slice(0, 10))}</span>}
-        {envio.url && (
-          <a href={envio.url} target="_blank" rel="noopener noreferrer" className="ml-auto text-xs font-medium text-primario underline-offset-2 hover:underline">
-            Rastrear la guía<span className="sr-only"> (se abre en una pestaña nueva)</span>
-          </a>
-        )}
-      </div>
-      {envio.guia && <span className="text-xs text-muted-foreground">Guía {envio.guia}</span>}
-      {envio.envios > 1 && <span className="text-xs text-warning">Este pedido tiene {envio.envios} envíos: se muestra el más nuevo.</span>}
+    <div className="flex flex-col gap-2">
+      {envio ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <b>{envio.transportadora ?? "Transportadora sin nombre"}</b>
+            <Pastilla tono={tono(envio.situacion)}>{envio.estado}</Pastilla>
+            <span className="text-xs text-muted-foreground">en Shopify</span>
+            {envio.fecha && <span className="text-muted-foreground">{formatearFecha(envio.fecha.slice(0, 10))}</span>}
+            {envio.url && (
+              <a href={envio.url} target="_blank" rel="noopener noreferrer" className="ml-auto text-xs font-medium text-primario underline-offset-2 hover:underline">
+                Rastrear la guía<span className="sr-only"> (se abre en una pestaña nueva)</span>
+              </a>
+            )}
+          </div>
+          {envio.guia && <span className="text-xs text-muted-foreground">Guía {envio.guia}</span>}
+          {envio.envios > 1 && <span className="text-xs text-warning">Este pedido tiene {envio.envios} envíos: se muestra el más nuevo.</span>}
+        </div>
+      ) : (
+        <p className="m-0 text-sm text-muted-foreground">{motivo ?? "Drop todavía no ha cargado la guía de este pedido en Shopify."}</p>
+      )}
+      {icomfly ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <b>iComfly</b>
+            <Pastilla tono={icomfly.entregado ? "exito" : icomfly.cancelado ? "peligro" : "neutro"}>{icomfly.estado ?? "Sin estado"}</Pastilla>
+            {icomfly.guiaEstado && <Pastilla tono={icomfly.entregado ? "exito" : "aviso"}>Guía: {icomfly.guiaEstado}</Pastilla>}
+            {icomfly.transportadora && <span className="text-muted-foreground">{icomfly.transportadora}</span>}
+          </div>
+          {icomfly.guia && !envio?.guia && <span className="text-xs text-muted-foreground">Guía {icomfly.guia}</span>}
+          {(icomfly.distrito || icomfly.ciudad) && (
+            <span className="text-xs text-muted-foreground">
+              Destino en Drop: {[icomfly.departamento, icomfly.ciudad, icomfly.distrito].filter(Boolean).join(" · ")}
+              {!icomfly.distrito && " · sin distrito"}
+            </span>
+          )}
+          {icomfly.recaudo && (
+            <span className="text-xs text-muted-foreground">{icomfly.recaudo === "con_recaudo" ? "Contra entrega" : icomfly.recaudo.replace(/_/g, " ")}{icomfly.valorARecaudar ? ` · cobrar ${icomfly.valorARecaudar.toLocaleString("es-CR")}` : ""}</span>
+          )}
+          {icomfly.cancelado && icomfly.motivoCancelacion && <span className="text-xs text-muted-foreground">Motivo de la cancelación: {icomfly.motivoCancelacion}</span>}
+          {faltaEnShopify && (
+            <p role="alert" className="m-0 rounded-md border border-warning/50 px-2.5 py-1.5 text-xs text-warning">
+              iComfly (Drop) lo tiene entregado y en Shopify todavía no: la coordinadora logística lo marca «Entregado» allá (con acreditado, también queda pagado).
+            </p>
+          )}
+          {icomfly.linea.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-xs font-medium text-primario">Ver lo que pasó con el pedido ({icomfly.linea.length})</summary>
+              <ol className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
+                {icomfly.linea.map((e, i) => (
+                  <li key={i} className="flex gap-3 text-xs">
+                    <span className="w-28 shrink-0 text-muted-foreground tabular-nums">{e.fecha ? formatearFechaHora(e.fecha) : ""}</span>
+                    <span>{e.evento}</span>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </div>
+      ) : (
+        icomflyMotivo && <p className="m-0 text-xs text-muted-foreground">{icomflyMotivo}</p>
+      )}
     </div>
   );
 }
@@ -582,7 +634,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           <Seccion id={sid("entrega")} titulo={S("entrega").titulo} icono={S("entrega").icono} extra={orden.esDrop ? <span className="text-xs text-muted-foreground">Drop · la transportadora la elige Drop</span> : zona ? <span className="text-xs text-muted-foreground">{zona === "Interior" ? "Interior · por transportadora" : "Ciudad · repartidor"}</span> : undefined}>
             {!orden.esDrop && <ActualizarPedido key={orden.id} ordenId={orden.id} entrega={entrega} interior={zona === "Interior"} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />}
             {orden.esDrop ? (
-              <EnvioDropBloque envio={orden.envioDrop ?? null} motivo={orden.envioDropMotivo ?? null} />
+              <EnvioDropBloque envio={orden.envioDrop ?? null} motivo={orden.envioDropMotivo ?? null} icomfly={orden.icomfly ?? null} icomflyMotivo={orden.icomflyMotivo ?? null} />
             ) : entrega ? (
               <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
