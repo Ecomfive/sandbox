@@ -266,6 +266,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1030", que: "Selección: revisión con IA de cada video del test (país, precio, oferta, contacto, otra tienda)", prueba: { tipo: "columna", nombre: "testing_videos", columna: "revision" } },
   { migracion: "1031", que: "Selección recibe productos de la competencia que no tenemos (código CO-)", prueba: { tipo: "columna", nombre: "wms_seleccion_productos", columna: "competencia_clave" } },
   { migracion: "1032", que: "Costos de producto: aprobar o no el costo calculado de cada compra", prueba: { tipo: "columna", nombre: "fin_costos_lotes", columna: "aprobacion" } },
+  { migracion: "1033", que: "Facturas del equipo: correos conectados, facturas leídas y suscripciones con su día de cobro", prueba: { tipo: "tabla", nombre: "fac_facturas" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
