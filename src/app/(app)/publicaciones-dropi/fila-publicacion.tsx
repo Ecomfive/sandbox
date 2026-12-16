@@ -15,7 +15,7 @@ import { codigoBodega } from "@/lib/publicaciones/sincronizar-dropi";
 import { textoVariacion } from "@/lib/publicaciones/stock-dropi";
 import { detalleCompuesto } from "@/lib/compras/en-camino";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
-import { archivarPublicacion, pausarPublicacion, republicarPublicacion } from "./actions";
+import { archivarPublicacion, pausarPublicacion, republicarEnPackX2, republicarPublicacion } from "./actions";
 import { BotonIconoFila } from "./boton-icono-fila";
 import { motivoArchivar, motivoPausar, motivoRepublicar } from "@/lib/publicaciones/botones-fila";
 import { BotonApagarFila } from "./apagar-dropi";
@@ -144,9 +144,16 @@ function BotonRepublicarFila({ f }: { f: FilaPublicacion }) {
       if (!r.error) setConfirmando(false);
     });
   }
+  function packX2(precio: number, nombre: string) {
+    empezar(async () => {
+      const r = await republicarEnPackX2(f.id, precio, nombre).catch(() => ({ error: "No se pudo. Inténtalo de nuevo.", detalle: undefined }));
+      mostrarToast(r.error ?? r.detalle ?? "Pack x2 pendiente", r.error ? "destructive" : undefined);
+      if (!r.error) setConfirmando(false);
+    });
+  }
   return (
     <>
-      {confirmando && <ConfirmarRepublicar p={f} enviando={enviando} alCerrar={() => setConfirmando(false)} alConfirmar={republicar} />}
+      {confirmando && <ConfirmarRepublicar p={f} enviando={enviando} alCerrar={() => setConfirmando(false)} alConfirmar={republicar} alConfirmarPack={packX2} />}
       <BotonIconoFila
         texto={yaPendiente ? "Republicación pendiente" : "Republicar en Dropi"}
         motivo={yaPendiente ? null : motivoRepublicar(estadoBotones(f))}

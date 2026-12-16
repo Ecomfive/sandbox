@@ -12,6 +12,7 @@ import { MAX_NOMBRE_DROPI } from "./dropi-guardado";
 import { normalizarDatosDevolver } from "./apagar-dropi";
 import { galeriaNueva, normalizarGaleria } from "./galeria-dropi";
 import { destinosDe, normalizarDatosPrivatizar, type DatosPrivatizar } from "./privatizar-dropi";
+import { normalizarDatosPackX2, type DatosPackX2 } from "./pack-x2";
 import type { SumarAlRepublicar } from "./republicar-dropi";
 import { idsDeDropi } from "./sincronizar-dropi";
 import { normalizarDatosReserva, type DatosReserva } from "./reservas-dropi";
@@ -43,6 +44,8 @@ export interface CambioDropiVista {
   galeria: number | null;
   /** El ID del producto nuevo de una republicación, cuando Dropi ya lo creó. */
   nuevoDropiId: number | null;
+  /** «republicar» en Pack x2 (16 dic 2026): el nombre del pack; null = una republicación de siempre. */
+  pack: { nombre: string } | null;
   estado: EstadoCambioDropi;
   /** null si el cambio no toca el nombre (solo el precio). */
   nombre: string | null;
@@ -192,6 +195,8 @@ export async function encolarRepublicar(
   b280?: { temporal: number; unidades: number; variable?: boolean },
   /** «Sumar unidades al republicar» (20 nov 2026): las que llegaron, en qué bodega de ECOMFIVE. null = ninguna (también quita las de una republicación que esperaba). */
   sumar?: SumarAlRepublicar | null,
+  /** «Republicar en Pack x2» (16 dic 2026): el producto suelto no se toca y en Dropi nace un pack de dos unidades con otro nombre y su precio. */
+  pack?: DatosPackX2 | null,
 ): Promise<{ id: string; yaEstaba: boolean } | { error: string }> {
   const productoId = idsDeDropi(pub.dropi_id)[0];
   if (!productoId) return { error: "La publicación no tiene ID de Dropi." };
@@ -199,6 +204,14 @@ export async function encolarRepublicar(
   const previo = await supabase.from("dropi_cambios_pendientes").select("id, datos").eq("publicacion_id", pub.id).eq("tipo", "republicar").in("estado", ["pendiente", "error"]).limit(1).maybeSingle();
   if (previo.error) return { error: falta(previo.error.message) ? "Falta correr en Supabase la migración 0145." : "No se pudo dejar la republicación para Dropi." };
   const precios = precio ? { precio: precio.precio, precio_sugerido: precio.precio, precio_antes: precio.precioAntes } : {};
+  // Una republicación de siempre y una de pack x2 no se mezclan: una de las dos espera y hay que deshacerla antes de pedir la otra.
+  const previoEsPack = !!(previo.data?.datos && typeof previo.data.datos === "object" && (previo.data.datos as Record<string, unknown>).pack);
+  if (previo.data && previoEsPack !== !!pack) return { error: previoEsPack ? "Ya hay un Pack x2 esperando «Aplicar en Dropi»: deshazlo en la lista de cambios pendientes antes de republicar." : "Ya hay una republicación esperando «Aplicar en Dropi»: deshazla en la lista de cambios pendientes antes de republicar en Pack x2." };
+  if (previo.data && pack) {
+    // Un Pack x2 que todavía no se creó en Dropi toma los valores nuevos.
+    await supabase.from("dropi_cambios_pendientes").update({ ...precios, datos: pack }).eq("id", previo.data.id as string).is("nuevo_dropi_id", null);
+    return { id: previo.data.id as string, yaEstaba: true };
+  }
   if (previo.data) {
     // Ya esperaba: si ahora se eligió un precio (y las unidades que llegaron), se le ponen (todavía no se creó el producto nuevo).
     if (precio) {
@@ -221,7 +234,7 @@ export async function encolarRepublicar(
       dropi_producto_id: productoId,
       tipo: "republicar",
       ...precios,
-      ...(b280 ? { datos: { b280: true, temporal: b280.temporal, unidadesB280: b280.unidades, variable: b280.variable === true } } : sumar ? { datos: sumar } : {}),
+      ...(pack ? { datos: pack } : b280 ? { datos: { b280: true, temporal: b280.temporal, unidadesB280: b280.unidades, variable: b280.variable === true } } : sumar ? { datos: sumar } : {}),
       creado_por: por.id,
       creado_por_nombre: por.nombre,
     })
@@ -615,6 +628,10 @@ export async function cargarCambiosDropi(
       fotos: Array.isArray(f.fotos) ? f.fotos.length : 0,
       galeria: f.tipo === "cambio" || f.tipo == null ? (normalizarGaleria(f.datos)?.fotos.length ?? null) : null,
       nuevoDropiId: f.nuevo_dropi_id === null || f.nuevo_dropi_id === undefined ? null : Number(f.nuevo_dropi_id),
+      pack: (() => {
+        const p = f.tipo === "republicar" ? normalizarDatosPackX2(f.datos) : null;
+        return p ? { nombre: p.nombre } : null;
+      })(),
       estado: f.estado as EstadoCambioDropi,
       nombre: (f.nombre as string | null) ?? null,
       nombreGuia: (f.nombre_guia as string | null) ?? null,

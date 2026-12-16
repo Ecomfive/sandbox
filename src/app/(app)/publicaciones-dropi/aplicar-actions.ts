@@ -17,6 +17,7 @@ import { normalizarDatosReserva, reservasDeDropi, type DatosReserva } from "@/li
 import { codigoBodega } from "@/lib/publicaciones/sincronizar-dropi";
 import { mensajeTrasladoDropi, normalizarDatosRepublicar, type DatosRepublicar } from "@/lib/publicaciones/traslado-b280";
 import { normalizarSumar, type SumarAlRepublicar } from "@/lib/publicaciones/republicar-dropi";
+import { normalizarDatosPackX2, type DatosPackX2 } from "@/lib/publicaciones/pack-x2";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -69,6 +70,8 @@ export interface CambioParaDropi {
   republicar: DatosRepublicar | null;
   /** «Sumar unidades al republicar» (20 nov 2026): las que llegaron y en qué bodega; null = ninguna (o una republicación de la B280). */
   sumar: SumarAlRepublicar | null;
+  /** «Republicar en Pack x2» (16 dic 2026): el pack nace aparte con otro nombre y el suelto no se toca (al favorito viaja como `datos`); null = no es uno. */
+  pack: DatosPackX2 | null;
   producto: number;
   /** null = no se cambia el nombre. */
   nombre: string | null;
@@ -330,7 +333,7 @@ async function crearRepublicada(
   nuevo: number,
   usuario: { id: string },
   /** «Republicar (B280)»: la vieja sigue activa (vende hasta que Dropi traslade su stock) y se archiva en un mes. */
-  opciones: { archivarVieja: boolean } = { archivarVieja: true },
+  opciones: { archivarVieja: boolean; pack?: DatosPackX2 | null } = { archivarVieja: true },
 ): Promise<{ id: string } | { error: string }> {
   if (typeof fila.nueva_publicacion_id === "string") return { id: fila.nueva_publicacion_id };
   const { data: vieja } = await supabase.from("dropi_publicaciones").select("*").eq("id", fila.publicacion_id as string).maybeSingle();
@@ -347,6 +350,17 @@ async function crearRepublicada(
       datos.precio_venta = precioElegido;
     }
     const relacionados = [...new Set([...((vieja.relacionados as string[] | null) ?? []), vieja.id as string])];
+    // «Republicar en Pack x2» (16 dic 2026): la publicación del pack lleva su nombre, el costo del suelto × 2 y un solo fulfillment, y se vincula al compuesto x2 de
+    // Producto (si no existe, sin vínculo: la ficha ofrece crear el producto). No hereda el último cambio de precio ni la competencia del suelto.
+    if (opciones.pack) {
+      datos.nombre = opciones.pack.nombre;
+      datos.costo_mercancia = opciones.pack.costo;
+      datos.fulfillment = opciones.pack.fulfillment;
+      datos.sku_maestro_id = opciones.pack.comboId;
+      datos.ultimo_cambio_precio = null;
+      datos.coste_real = null;
+      datos.competencia = null;
+    }
     const { data, error } = await supabase
       .from("dropi_publicaciones")
       .insert({
@@ -463,7 +477,8 @@ export async function pendientesParaDropi(codigoPais: string): Promise<{ error?:
       quitarPrivados: f.quitar_privados === true,
       devolver: f.tipo === "apagar" ? normalizarDatosDevolver(f.datos) : null,
       republicar: f.tipo === "republicar" ? normalizarDatosRepublicar(f.datos) : null,
-      sumar: f.tipo === "republicar" && !normalizarDatosRepublicar(f.datos) ? normalizarSumar(f.datos) : null,
+      pack: f.tipo === "republicar" ? normalizarDatosPackX2(f.datos) : null,
+      sumar: f.tipo === "republicar" && !normalizarDatosRepublicar(f.datos) && !normalizarDatosPackX2(f.datos) ? normalizarSumar(f.datos) : null,
       nuevo: num(f.nuevo_dropi_id),
       producto: f.dropi_producto_id == null ? 0 : Number(f.dropi_producto_id),
       nombre: (f.nombre as string | null) ?? null,
@@ -724,8 +739,9 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
     if (f.tipo === "republicar") {
       const nuevo = r.nuevo ?? (f.nuevo_dropi_id == null ? null : Number(f.nuevo_dropi_id));
       const b280 = normalizarDatosRepublicar(f.datos);
-      // Terminó en Dropi: la publicación nueva en el sistema (una sola vez) y la vieja archivada (la de la B280 sigue activa hasta que Dropi traslade).
-      const creada = r.ok && nuevo ? await crearRepublicada(supabase, f, nuevo, usuario, { archivarVieja: !b280 }) : null;
+      const pack = normalizarDatosPackX2(f.datos);
+      // Terminó en Dropi: la publicación nueva en el sistema (una sola vez) y la vieja archivada (la de la B280 sigue activa hasta que Dropi traslade; la del suelto de un Pack x2 no se toca).
+      const creada = r.ok && nuevo ? await crearRepublicada(supabase, f, nuevo, usuario, { archivarVieja: !b280 && !pack, pack }) : null;
       const ok = r.ok && !!nuevo && !!creada && !("error" in creada);
       const error = !r.ok ? r.error : !nuevo ? "Dropi no devolvió el ID del producto nuevo." : creada && "error" in creada ? creada.error : "Sin detalle";
       await supabase
@@ -755,7 +771,7 @@ export async function guardarResultadosDropi(codigoPais: string, resultados: unk
         entidad: "dropi_publicaciones",
         entidadId: f.publicacion_id as string,
         detalle: ok
-          ? `ID ${f.dropi_producto_id} → ID nuevo ${nuevo}: ${b280 ? `de la bodega de Dropi: el nuevo nació con ${b280.temporal} u. temporales y quedó en 0; el viejo sigue activo con ${r.b280 ?? b280.unidadesB280 ?? "sus"} u. hasta que Dropi las traslade (tareas: pedir el traslado y archivarlo en un mes)` : r.archivoPendiente ? "sin stock; Dropi no dejó archivarlo por órdenes en curso (tarea para archivarlo en un mes)" : "archivada en Dropi sin stock"}${r.fotosFaltan.length ? ` · faltan ${r.fotosFaltan.length} foto(s) por subir (tarea creada)` : ""} (desde Dropi)`
+          ? `ID ${f.dropi_producto_id} → ID nuevo ${nuevo}: ${pack ? `Pack x${pack.pack} «${pack.nombre}» creado (nació con ${pack.temporal} u. temporales y quedó en 0); el ID ${f.dropi_producto_id} sigue activo con su stock` : b280 ? `de la bodega de Dropi: el nuevo nació con ${b280.temporal} u. temporales y quedó en 0; el viejo sigue activo con ${r.b280 ?? b280.unidadesB280 ?? "sus"} u. hasta que Dropi las traslade (tareas: pedir el traslado y archivarlo en un mes)` : r.archivoPendiente ? "sin stock; Dropi no dejó archivarlo por órdenes en curso (tarea para archivarlo en un mes)" : "archivada en Dropi sin stock"}${r.fotosFaltan.length ? ` · faltan ${r.fotosFaltan.length} foto(s) por subir (tarea creada)` : ""} (desde Dropi)`
           : `ID ${f.dropi_producto_id}${nuevo ? ` · ID nuevo ${nuevo}` : ""} · ${error}`,
       });
       if (ok) aplicados++;

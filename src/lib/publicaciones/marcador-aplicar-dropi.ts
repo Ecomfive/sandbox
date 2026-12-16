@@ -141,19 +141,21 @@ const CODIGO = [
   // `temporal` unidades (100) en una bodega de ECOMFIVE, porque Dropi no deja publicar con 0; se le copian fotos y garantías; se le sacan esas unidades y queda en 0.
   // El viejo NO se toca: sigue vendiendo hasta que Dropi traslada a mano el stock de la B280 al ID nuevo, y se archiva un mes después (tareas del sistema).
   // Un reintento (`c.nuevo`) sigue desde el ID ya creado. Devuelve en `b280` las unidades que el viejo tiene en la bodega de Dropi (para el mensaje a Dropi).
+  // «Republicar en Pack x2» (16 dic 2026) usa el mismo camino (`d.pack`): el producto suelto NO se toca y el pack nace con otro nombre, otro nombre de guía y su precio;
+  // no hace falta que el suelto tenga stock en la bodega de Dropi y un producto con variaciones se rechaza (`nuevo280` lo dice antes de crear nada).
   "async function republicar280(c,bp,o){",
-  "var d=c.datos,bo=bod280(bp),t=Number(d.temporal)||100,id=Number(c.nuevo)||0,k,pr={},ex=0;if(!bo)return{ok:false,error:'No hay una bodega de ECOMFIVE en Dropi para las unidades temporales.'};",
+  "var d=c.datos,pk=d.pack?1:0,bo=bod280(bp),t=Number(d.temporal)||100,id=Number(c.nuevo)||0,k,pr={},ex=0;if(!bo)return{ok:false,error:'No hay una bodega de ECOMFIVE en Dropi para las unidades temporales.'};",
   "bp.forEach(function(x){pr[Number(x.id)]=1});",
   // Con variaciones (12 nov 2026) las unidades de la bodega de Dropi se cuentan por variación; el nuevo nace con las temporales en cada variación.
-  "var vr=esV(o),nuestras=function(x){var m=esV(x)?unidadesV(x):stockDe(x),s=0,kk;for(kk in m){var bb=Number(String(kk).split('|')[0]);if(pr[bb])s+=m[kk]}return s};",
+  "var vr=!pk&&esV(o),nuestras=function(x){var m=esV(x)?unidadesV(x):stockDe(x),s=0,kk;for(kk in m){var bb=Number(String(kk).split('|')[0]);if(pr[bb])s+=m[kk]}return s};",
   "var uo=vr?unidadesV(o):stockDe(o);for(k in uo)if(!pr[Number(String(k).split('|')[0])])ex+=uo[k];",
-  "if(!id){if(!ex)return{ok:false,error:'El ID '+c.producto+' no tiene stock en la bodega de Dropi (B280): usa «Republicar».'};",
-  "var r=vr?nuevoV(o,bp,{precio:c.precio,precioSugerido:c.sugerido},{bodega:bo,temporal:t}):nuevo280(o,bp,bo,t,{precio:c.precio,precioSugerido:c.sugerido});if(r.error)return{ok:false,error:r.error};",
+  "if(!id){if(!ex&&!pk)return{ok:false,error:'El ID '+c.producto+' no tiene stock en la bodega de Dropi (B280): usa «Republicar».'};",
+  "var r=vr?nuevoV(o,bp,{precio:c.precio,precioSugerido:c.sugerido},{bodega:bo,temporal:t}):nuevo280(o,bp,bo,t,{precio:c.precio,precioSugerido:c.sugerido,nombre:pk?d.nombre:null,nombreGuia:pk?d.nombreGuia:null});if(r.error)return{ok:false,error:r.error};",
   "var g=await pedir('/products','POST',r.cuerpo);if(!g.ok)return{ok:false,error:motivo(g)};id=idCreado(g.j);if(!id)return{ok:false,error:sinId(g)}}",
   "var f=function(e){return{ok:false,nuevo:id,error:e}};",
   "var b=await pedir('/products/'+id),n=b.j&&b.j.objects;if(!b.ok||!n)return f('Se creó el '+id+', pero no se pudo leer: '+motivo(b));",
   ...FOTOS_GARANTIAS_JS,
-  "var q=nuestras(n),cp='Unidades temporales de la republicación desde el ID '+c.producto;if(q>0){var me;",
+  "var q=nuestras(n),cp=(pk?'Unidades temporales del Pack x2 creado desde el ID ':'Unidades temporales de la republicación desde el ID ')+c.producto;if(q>0){var me;",
   "if(esV(n)){var en=await entradasV(n);if(en.error)return f('Se creó el '+id+', pero '+en.error);me=apagadoV(n,bp,false,en.ent,cp)}else{var mm={};mm[String(bo)]=-(stockDe(n)[String(bo)]||0);me=mover(n,bp,mm,cp)}",
   "if(me.error)return f(me.error);if(me.cuerpo){var pe=await pedir('/products/'+id,'PUT',me.cuerpo);if(!pe.ok)return f('Se creó el '+id+', pero no se le pudieron sacar las '+q+' unidades temporales: '+motivo(pe))}}",
   "var v=await pedir('/products/'+id),w=v.j&&v.j.objects,rest=w?nuestras(w):0;",
@@ -164,12 +166,12 @@ const CODIGO = [
   "var o=a.j&&a.j.objects;if(!o||Number(o.id)!==Number(c.producto))return{ok:false,error:'Dropi no devolvió el producto.'};",
   "if(Number(o.user_id)!==Number(L.id))return{ok:false,error:'Ese producto no es de este proveedor en Dropi.'};",
   // «Republicar (B280)» (12 nov 2026, proceso de Nicol): el stock está en la bodega de Dropi; se republica aparte (`republicar280`).
-  "if(c.datos&&c.datos.b280)return republicar280(c,bp,o);",
+  "if(c.datos&&(c.datos.b280||c.datos.pack))return republicar280(c,bp,o);",
   // Con variaciones (1 nov 2026) las unidades se cuentan por bodega y variación y el producto nuevo se arma con sus atributos y variaciones (el precio de cada una se copia igual).
   "var vr=esV(o),id=Number(c.nuevo)||0,st=vr?unidadesV(o):stockDe(o),k;",
   // «Sumar unidades al republicar» (20 nov 2026): las que llegaron van al ID nuevo, además de las que pasan del viejo, en una sola entrada. La meta (`mt`) es
   // lo del viejo más esas: un reintento con el viejo ya vacío no las vuelve a sumar (el nuevo ya tiene más que la meta).
-  "var su=c.datos&&!c.datos.b280&&Number(c.datos.sumar)>0?c.datos:null,mt=Object.assign({},st);",
+  "var su=c.datos&&!c.datos.b280&&!c.datos.pack&&Number(c.datos.sumar)>0?c.datos:null,mt=Object.assign({},st);",
   "if(su){if(vr)return{ok:false,nuevo:id||undefined,error:'Tiene variaciones: las unidades que llegaron súmalas con el lápiz de stock del ID nuevo.'};var bs=Number(su.bodega);",
   "if(!bp.some(function(x){return Number(x.id)===bs}))return{ok:false,nuevo:id||undefined,error:'La bodega para sumar las unidades no es de ECOMFIVE en Dropi.'};mt[String(bs)]=(mt[String(bs)]||0)+Number(su.sumar)}",
   "var cr='Republicado desde el ID '+c.producto+(su?' + '+Number(su.sumar)+' u. que llegaron':'');",

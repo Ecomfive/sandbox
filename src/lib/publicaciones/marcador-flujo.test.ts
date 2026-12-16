@@ -91,7 +91,7 @@ function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<stri
       }
       const id = siguiente++;
       productos.set(id, productoBase(id, {
-        privated_product: cuerpo!.privated_product === true, name: cuerpo!.name, description: cuerpo!.description, sale_price: String(cuerpo!.sale_price), suggested_price: String(cuerpo!.suggested_price), categories: cuerpo!.categories, sku: cuerpo!.sku,
+        privated_product: cuerpo!.privated_product === true, name: cuerpo!.name, description: cuerpo!.description, sale_price: String(cuerpo!.sale_price), suggested_price: String(cuerpo!.suggested_price), categories: cuerpo!.categories, sku: cuerpo!.sku, name_in_guide: String(cuerpo!.name_in_guide ?? ""),
         weight: String(cuerpo!.weight), length: String(cuerpo!.length), width: String(cuerpo!.width), height: String(cuerpo!.height), gallery: [],
         warehouse_product: opciones.stockAlCrear === false ? [] : (cuerpo!.warehouselected as Obj[]).map((w) => ({ warehouse_id: w.warehouse_id, stock: w.stock, warehouse: BODEGA })),
       }));
@@ -691,6 +691,40 @@ test("republicar (B280): crea el nuevo con 100 temporales en la B81 y lo deja en
   const [r2] = await aplicar(d, [{ ...base, id: "b1", tipo: "republicar", producto: 8946, nuevo: 9001, datos }]);
   assert.equal(r2.ok, true, String(r2.error));
   assert.equal(d.llamadas.filter((l) => l === "POST /products").length, posts);
+});
+
+test("republicar en Pack x2: crea el pack con otro nombre y precio, 100 temporales que se sacan; el suelto no se toca y no hace falta stock en la B280", async () => {
+  const d = crearDropi();
+  d.productos.set(8751, productoBase(8751, { name_in_guide: "ACEITE/VEGANIC" }));
+  d.garantias.set(8751, GARANTIAS_DROPI.map((g) => ({ name: g.name, time: "DIAS", quantity_time: 15, description: "NULL" })));
+  const datos = { pack: 2, nombre: "Pack x2 Aceite Veganic", nombreGuia: "PACK/ACEITE/VEGANIC", costo: 5, fulfillment: 1.5, comboId: null, temporal: 100 };
+  const [r] = await aplicar(d, [{ ...base, id: "p1", tipo: "republicar", producto: 8751, precio: 10.3, sugerido: 10.3, datos }]);
+  assert.equal(r.ok, true, String(r.error));
+  assert.equal(r.nuevo, 9001);
+  const nuevo = d.productos.get(9001)!;
+  assert.equal(nuevo.name, "Pack x2 Aceite Veganic");
+  assert.equal(nuevo.name_in_guide, "PACK/ACEITE/VEGANIC");
+  assert.equal(Number(nuevo.sale_price), 10.3);
+  assert.deepEqual(d.stockDe(nuevo), { 81: 0 }, "las 100 temporales salieron: nace en 0");
+  assert.equal(d.garantias.get(9001)!.length, GARANTIAS_DROPI.length);
+  const suelto = d.productos.get(8751)!;
+  assert.notEqual(suelto.archived, true, "el suelto no se archiva");
+  assert.equal(suelto.name, "Aceite Veganic", "el suelto conserva su nombre");
+  assert.deepEqual(d.stockDe(suelto), { 81: 224 }, "el suelto conserva su stock");
+  // Un reintento sigue desde el ID creado: no crea otro.
+  const posts = d.llamadas.filter((l) => l === "POST /products").length;
+  const [r2] = await aplicar(d, [{ ...base, id: "p1", tipo: "republicar", producto: 8751, nuevo: 9001, precio: 10.3, sugerido: 10.3, datos }]);
+  assert.equal(r2.ok, true, String(r2.error));
+  assert.equal(d.llamadas.filter((l) => l === "POST /products").length, posts);
+});
+
+test("republicar en Pack x2: un producto con variaciones se rechaza antes de crear nada", async () => {
+  const d = crearDropi();
+  d.productos.set(8751, productoBase(8751, { type: "VARIABLE" }));
+  const [r] = await aplicar(d, [{ ...base, id: "p2", tipo: "republicar", producto: 8751, precio: 10.3, datos: { pack: 2, nombre: "Pack x2 Aceite Veganic", nombreGuia: null, costo: 5, fulfillment: 1.5, comboId: null, temporal: 100 } }]);
+  assert.equal(r.ok, false);
+  assert.match(String(r.error), /Tiene variaciones/);
+  assert.equal(d.productos.has(9001), false);
 });
 
 test("republicar (B280): si el viejo ya no tiene stock en la B280, no crea nada", async () => {

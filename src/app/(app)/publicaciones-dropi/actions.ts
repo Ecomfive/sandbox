@@ -12,6 +12,7 @@ import { ESTADOS_PUBLICACION, TIPOS, UBICACIONES, etiqueta, numeroPublicacion, t
 import { codigoBodega, idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 import { unidadesEnBodegaDropi } from "@/lib/publicaciones/traslado-b280";
 import { MAX_SUMAR_REPUBLICAR, UNIDADES_TEMPORALES_B280 } from "@/lib/publicaciones/republicar-dropi";
+import { guiaDelPack, nombrePackX2, UNIDADES_PACK, UNIDADES_TEMPORALES_PACK, valoresPackX2, yaEsPack, type DatosPackX2 } from "@/lib/publicaciones/pack-x2";
 import { grupoDe, nombreDelPublico } from "@/lib/publicaciones/apagar-dropi";
 import { encolarApagar, encolarArchivar, encolarCrear, encolarPrivatizar, encolarRepublicar, encolarReserva, encolarStock, enviarNombreADropi, enviarPrecioADropi } from "@/lib/publicaciones/cambios-dropi";
 import { faltantesReserva, normalizarDatosReserva, reservasGuardadas } from "@/lib/publicaciones/reservas-dropi";
@@ -916,6 +917,82 @@ export async function republicarPublicacion(
   });
   revalidatePath(RUTA);
   return { detalle: r.yaEstaba ? "Ya estaba pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." : "Republicación pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." };
+}
+
+/** El compuesto de Producto que es exactamente «2 unidades de este producto» (el pack x2), si existe: su id y su SKU. */
+async function packX2DeProducto(supabase: ReturnType<typeof createServiceClient>, skuId: string): Promise<{ id: string; codigo: string } | null> {
+  const { data: filas } = await supabase.from("sku_maestro_componentes").select("combo_id").eq("componente_id", skuId).eq("cantidad", UNIDADES_PACK);
+  const candidatos = [...new Set((filas ?? []).map((f) => f.combo_id as string))];
+  if (!candidatos.length) return null;
+  const { data: todas } = await supabase.from("sku_maestro_componentes").select("combo_id").in("combo_id", candidatos);
+  const cuenta = new Map<string, number>();
+  for (const f of todas ?? []) cuenta.set(f.combo_id as string, (cuenta.get(f.combo_id as string) ?? 0) + 1);
+  const solo = candidatos.filter((c) => cuenta.get(c) === 1);
+  if (!solo.length) return null;
+  const { data } = await supabase.from("skus_maestros").select("id, codigo").in("id", solo).limit(1);
+  return data?.[0] ? { id: data[0].id as string, codigo: String(data[0].codigo ?? "") } : null;
+}
+
+/**
+ * «Republicar en Pack x2» (pedido del equipo, 16 dic 2026): deja pendiente para «Aplicar en Dropi» un producto nuevo en Dropi que es el pack de dos unidades de
+ * esta publicación, con el costo del suelto × 2, un solo fulfillment y el precio del suelto × 2 menos ese fulfillment (`valoresPackX2`). El producto suelto no se
+ * toca (sigue activo y con su stock); el pack nace con unidades temporales que enseguida se sacan, como en «Republicar (B280)». Al terminar, el sistema crea la
+ * publicación del pack (`crearRepublicada`), vinculada al compuesto x2 de Producto si ya existe. `precio` y `nombre` son los que la persona confirmó (por
+ * defecto, los calculados); todo lo demás se vuelve a calcular aquí.
+ */
+export async function republicarEnPackX2(id: string, precio: number, nombre: string): Promise<{ error?: string; detalle?: string }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (typeof precio !== "number" || !Number.isFinite(precio) || precio <= 0 || precio >= 100_000) return { error: "Pon el precio de venta del pack." };
+  const precioPack = Math.round(precio * 100) / 100;
+  const antes = await publicacionPermitida(id, usuario.paisesPermitidos);
+  if (!antes) return { error: "La publicación ya no existe o no es de tus países." };
+  if (antes.estado === "archivado" || antes.estado_publicacion === "archivado") return { error: "Está archivada: sácala de Archivados antes." };
+  if (antes.estado_publicacion === "borrador") return { error: "Todavía no está en Dropi: publícala primero." };
+  if (await esPrivada(antes)) return { error: "Es una publicación privada: las privadas no tienen Pack x2." };
+  if (yaEsPack(antes.nombre)) return { error: "Ya es un pack o combo: el Pack x2 se hace desde el producto suelto." };
+  const supabase = createServiceClient();
+  const primerId = idsDeDropi((antes.dropi_id as string | null) ?? null)[0];
+  if (!primerId) return { error: "La publicación no tiene ID de Dropi." };
+  const { data: lectura } = await supabase.from("dropi_productos_proveedor").select("tipo").eq("pais_id", antes.pais_id).eq("dropi_producto_id", primerId).maybeSingle();
+  if (lectura?.tipo === "VARIABLE") return { error: "Tiene variaciones (tallas, colores…): el Pack x2 se crea a mano en Dropi." };
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const valores = valoresPackX2({ precio: num(antes.precio_venta), costo: num(antes.costo_mercancia), fulfillment: num(antes.fulfillment) ?? (await fulfillmentDelPais(supabase, antes.pais_id)) });
+  if (!valores) return { error: "Faltan el precio, el costo de mercancía o el fulfillment de esta publicación: complétalos en la ficha para calcular el pack." };
+  const nombreLimpio = String(nombre ?? "").replace(/\s+/g, " ").trim();
+  const nombrePack = nombreLimpio && nombreLimpio.length <= MAX_NOMBRE_DROPI ? nombreLimpio : nombreLimpio ? "" : nombrePackX2(antes.nombre);
+  if (!nombrePack) return { error: `El nombre del pack admite hasta ${MAX_NOMBRE_DROPI} caracteres.` };
+  // El producto suelto y su compuesto x2 en Producto (si existen): el SKU del pack va en la guía de envío y la publicación nueva queda vinculada al compuesto.
+  let codigoSuelto: string | null = null;
+  let combo: { id: string; codigo: string } | null = null;
+  if (antes.sku_maestro_id) {
+    const { data: sku } = await supabase.from("skus_maestros").select("codigo, tipo").eq("id", antes.sku_maestro_id as string).maybeSingle();
+    if (sku?.tipo === "simple") {
+      codigoSuelto = String(sku.codigo ?? "") || null;
+      combo = await packX2DeProducto(supabase, antes.sku_maestro_id as string);
+    }
+  }
+  const datos: DatosPackX2 = {
+    pack: UNIDADES_PACK,
+    nombre: nombrePack,
+    nombreGuia: guiaDelPack(codigoSuelto, combo?.codigo ?? null),
+    costo: valores.costo,
+    fulfillment: valores.fulfillment,
+    comboId: combo?.id ?? null,
+    temporal: UNIDADES_TEMPORALES_PACK,
+  };
+  const precioAntes = antes.precio_venta === null || antes.precio_venta === undefined ? null : Number(antes.precio_venta);
+  const r = await encolarRepublicar(supabase, { id, pais_id: antes.pais_id, dropi_id: (antes.dropi_id as string | null) ?? null }, { id: usuario.id, nombre: usuario.nombre || usuario.email }, { precio: precioPack, precioAntes }, undefined, null, datos);
+  if ("error" in r) return { error: r.error };
+  const codigoPais = await codigoDePais(antes.pais_id);
+  const m = (n: number) => montoDePais(n, codigoPais);
+  await registrarAuditoria({
+    accion: "dropi_republicar_pendiente",
+    entidad: "dropi_publicaciones",
+    entidadId: id,
+    detalle: `${antes.nombre} · ID Dropi ${antes.dropi_id}: Pack x${UNIDADES_PACK} «${nombrePack}» pendiente para «Aplicar en Dropi» · precio ${m(precioPack)} (suelto ${precioAntes !== null ? m(precioAntes) : "—"} × ${UNIDADES_PACK} − fulfillment ${m(valores.fulfillment)}), costo ${m(valores.costo)}, un solo fulfillment${combo ? ` · vinculado al compuesto ${combo.codigo}` : " · sin compuesto x2 en Producto todavía"} · el ID ${antes.dropi_id} no se toca`,
+  });
+  revalidatePath(RUTA);
+  return { detalle: r.yaEstaba ? "El Pack x2 ya estaba pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." : "Pack x2 pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." };
 }
 
 /**
