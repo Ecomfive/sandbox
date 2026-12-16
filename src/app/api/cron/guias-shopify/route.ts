@@ -5,6 +5,7 @@ import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
 import { marcarEntregadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
+import { sincronizarEntregadosDeLasTiendas } from "@/lib/tienda/drop-icomfly";
 import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
@@ -23,7 +24,8 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *     entregadas, sin aviso), sin el minuto de tope que tiene la lectura;
  *  3. marca «Entregado» en Shopify los pedidos **con el pago confirmado** que Servientrega o Monday dan por entregados, y lo quita en los que el sistema
  *     deshizo. Sin el pago confirmado, la entrega y el pago previo quedan solo en el sistema (1 dic 2026);
- *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382).
+ *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382);
+ *  5. pasa a «entregado» en el sistema (Costa Rica) lo que iComfly da por entregado por Drop (16 dic 2026).
  */
 export async function GET(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -52,7 +54,9 @@ export async function GET(request: Request) {
     const queda = Math.max(0, fin - Date.now());
     const deshechos = await quitarEntregadosDeshechos(supabase, Date.now() + queda * 0.2).catch(falla);
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
-    const resumen = { monday, entregas, esperas, guias, novedades, deshechos, entregados, segundos: Math.round((Date.now() - inicio) / 1000) };
+    // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
+    const entregadosDrop = await sincronizarEntregadosDeLasTiendas(supabase).catch(falla);
+    const resumen = { monday, entregas, esperas, guias, novedades, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {
