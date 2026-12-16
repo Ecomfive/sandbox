@@ -179,6 +179,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Préstamos del grupo", href: "/tesoreria/grupo" },
     { etiqueta: "Financiamientos", href: "/tesoreria/grupo/financiamientos" },
     { etiqueta: "Entre países", href: "/tesoreria/grupo/entre-paises" },
+    { etiqueta: "Entre tiendas", href: "/tesoreria/grupo/entre-tiendas" },
     { etiqueta: "Optimizar deuda", href: "/tesoreria/optimizar" },
     { etiqueta: "Refinanciamiento", href: "/tesoreria/refinanciamiento" },
     { etiqueta: "Covenants", href: "/tesoreria/covenants" },
