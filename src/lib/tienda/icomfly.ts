@@ -421,6 +421,8 @@ const DESCRIPCIONES_DE_PEDIDOS = [
   "listar_estados_pedido",
   "detalle_pedido",
   "tasa_entrega",
+  "actividad_hoy",
+  "desempeno_transportadora",
 ] as const;
 
 /**
@@ -446,9 +448,16 @@ async function pedidosYEnvios(
     mirar("ver_cola_envio_automatico", { limite: 10 }, ["limite"], estados),
     mirar("listar_pedidos_recientes", { limite: 20 }, ["limite"], estados),
   ]);
-  const pedido = primerPedido(recientes) ?? undefined;
+  // Un pedido entregado (si hay) y uno en camino: su detalle trae la línea de tiempo de estados (cuándo se confirmó, salió y se entregó).
+  const [entregados, enCamino] = await Promise.all([
+    mirar("listar_pedidos_recientes", { limite: 3, estado: "Entregado" }, ["limite", "estado"], estados),
+    Promise.resolve(recientes),
+  ]);
+  const pedido = primerPedido(entregados) ?? primerPedido(enCamino) ?? undefined;
   await Promise.all([
     mirar("detalle_pedido", { pedido }, ["pedido"], estados),
+    mirar("actividad_hoy", {}, [], estados),
+    mirar("desempeno_transportadora", { limite: 10 }, ["limite"], estados),
     mirar("pedidos_por_estado", { limite: 20 }, ["limite"], estados),
     mirar("pedidos_en_logistica", { limite: 20 }, ["limite"], estados),
     mirar("stats_envio_automatico", {}, [], estados),
