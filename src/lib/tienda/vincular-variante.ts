@@ -95,6 +95,17 @@ export function unionesPorSku(variantes: readonly VarianteParaUnir[], buscar: (s
   });
 }
 
+/**
+ * ¿Es un servicio y no un producto de bodega (envío prioritario, garantía extendida)? (16 dic 2026: «CR000-ENVIO-PRIORITARIO» de Nuvo Costa Rica quedaba «sin vincular» para siempre.) Solo se
+ * reconoce por palabras muy claras en el SKU o al comienzo del título; todo lo demás lo decide una persona.
+ */
+export function esVarianteDeServicio(sku: string | null | undefined, titulo: string | null | undefined): boolean {
+  const limpio = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  const s = limpio(sku);
+  if (s && /(^|[^A-Z])(ENVIO|GARANTIA)([^A-Z]|$)/.test(s)) return true;
+  return /^\s*(ENVIO|GARANTIA)\b/.test(limpio(titulo));
+}
+
 /** La sugerencia para una variante: primero con el nombre completo (producto y variante) y, si no da nada, con el del producto solo. */
 export function sugerirParaVariante(v: VarianteShopify, ctx: ContextoVincular): Sugerencia {
   const textos = textosDeSku(v.sku);

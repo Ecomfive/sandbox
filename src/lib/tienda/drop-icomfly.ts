@@ -44,7 +44,7 @@ export function pedidoDeIcomfly(p: unknown): PedidoIcomfly | null {
   };
 }
 
-export type ClaveSituacion = "entregado" | "devolucion" | "novedad" | "reparto" | "transito" | "guia" | "sin_guia";
+export type ClaveSituacion = "entregado" | "devolucion" | "novedad" | "reparto" | "transito" | "guia" | "sin_guia" | "sin_datos";
 
 export interface SituacionDrop {
   clave: ClaveSituacion;
@@ -67,7 +67,9 @@ export function situacionDeDrop(p: Pick<PedidoIcomfly, "estado" | "guiaEstado" |
   const estado = SIN_TILDES(p?.estado ?? "").toUpperCase();
   const g = guiaEstado || (p?.guia ? "GUIA" : "");
   if (/DEVOL|RETORN|RECHAZ/.test(g) || /DEVOL/.test(estado)) return { clave: "devolucion", texto: "En devolución o rechazado", atencion: true, orden: 0 };
-  if (/NOVEDAD|INCIDEN|FALLID|NO ENTREG|NO_ENTREG|PROBLEMA|REPROGRAM|AUSENTE|MODIFICAR/.test(g) || /NOVEDAD|MODIFICAR/.test(estado)) return { clave: "novedad", texto: guiaEstado ? bonito(guiaEstado) : "Con novedad", atencion: true, orden: 1 };
+  // «Modificar Dirección» es un estado del pedido (la dirección tiene que corregirse antes de entregar): se dice así aunque la guía ya esté generada.
+  if (/MODIFICAR/.test(estado)) return { clave: "novedad", texto: bonito(p?.estado ?? "Modificar dirección"), atencion: true, orden: 1 };
+  if (/NOVEDAD|INCIDEN|FALLID|NO ENTREG|NO_ENTREG|PROBLEMA|REPROGRAM|AUSENTE/.test(g) || /NOVEDAD/.test(estado)) return { clave: "novedad", texto: guiaEstado ? bonito(guiaEstado) : "Con novedad", atencion: true, orden: 1 };
   if (/^ENTREG|ENTREGADO|DELIVERED/.test(g) || /^ENTREGADO|COMPLETADO/.test(estado)) return { clave: "entregado", texto: "Entregado", atencion: false, orden: 5 };
   if (/REPARTO|DISTRIBU|OUT_FOR|OUT FOR/.test(g)) return { clave: "reparto", texto: "En reparto", atencion: false, orden: 2 };
   if (/TRANSIT|RUTA|RECOLECT|ADMITID|CENTRO|BODEGA|ENVIADO/.test(g) || (!g && /ENVIADO/.test(estado))) return { clave: "transito", texto: guiaEstado && !/TRANSIT/.test(guiaEstado) ? bonito(guiaEstado) : "En tránsito", atencion: false, orden: 3 };
