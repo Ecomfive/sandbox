@@ -5,7 +5,7 @@
 import { notaConCambioDeDireccion } from "./direccion-nota";
 import { mismaNota } from "./nota-shopify";
 import type { EnvioShopify } from "./envio-drop";
-import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
+import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, type AppTienda } from "./shopify-app";
 
 const VERSION_API = "2026-07";
 
@@ -179,28 +179,38 @@ export async function anularEnShopify(app: AppTienda, numero: string, motivo: st
  * Levanta la espera del pedido (los envíos «En espera» pasan a «No preparado» y despacho ya los puede preparar). Necesita el permiso
  * `write_merchant_managed_fulfillment_orders`; sin él devuelve false y no hace nada (la espera se levanta en Shopify). Sin espera, true.
  */
-export async function liberarEsperaEnShopify(app: AppTienda, numero: string, id?: string | null): Promise<boolean> {
-  const acceso = await accesoDeApp(app);
-  if (!puedeManejarEspera(acceso.scope)) return false;
+export async function liberarEsperaEnShopify(app: AppTienda, numero: string, id?: string | null, pausaMs = 1_500): Promise<boolean> {
+  // Antes, sin el permiso devolvía false y el aviso se perdía; ahora se vuelve a pedir el acceso (por si se aprobó después) y, si de verdad falta, el error lo dice (16 dic 2026).
+  const token = await tokenCon(app, PERMISO_GUIA, "levantar la espera");
   // Con el id ya buscado en la misma acción, no se busca otra vez.
-  const pedido = id ? { id } : await buscarPedido(app, acceso.token, numero);
-  const d = await graphql<{ order: { fulfillmentOrders: { nodes: { id: string; status: string }[] } } | null }>(
-    app,
-    acceso.token,
-    "query($id: ID!) { order(id: $id) { fulfillmentOrders(first: 10) { nodes { id status } } } }",
-    { id: pedido.id },
-  );
-  for (const fo of (d.order?.fulfillmentOrders.nodes ?? []).filter((x) => x.status === "ON_HOLD")) {
+  const pedido = id ? { id } : await buscarPedido(app, token, numero);
+  const envios = async () => {
+    const d = await graphql<{ order: { fulfillmentOrders: { nodes: { id: string; status: string }[] } } | null }>(
+      app,
+      token,
+      "query($id: ID!) { order(id: $id) { fulfillmentOrders(first: 10) { nodes { id status } } } }",
+      { id: pedido.id },
+    );
+    return d.order?.fulfillmentOrders.nodes ?? [];
+  };
+  const enEspera = (await envios()).filter((x) => x.status === "ON_HOLD");
+  for (const fo of enEspera) {
     const r = await graphql<{ fulfillmentOrderReleaseHold: { userErrors: { message: string }[] } | null }>(
       app,
-      acceso.token,
+      token,
       "mutation($id: ID!) { fulfillmentOrderReleaseHold(id: $id) { userErrors { message } } }",
       { id: fo.id },
     );
     const errores = r.fulfillmentOrderReleaseHold?.userErrors ?? [];
     if (errores.length) throw new Error(`Shopify no levantó la espera: ${errores[0].message}`);
   }
-  return true;
+  if (!enEspera.length) return true;
+  // Shopify puede tardar unos segundos en soltar la retención: se comprueba que de verdad quedó sin espera (16 dic 2026: antes se daba por hecho sin mirar).
+  for (let intento = 0; intento < 3; intento++) {
+    await new Promise((ok) => setTimeout(ok, pausaMs));
+    if (!(await envios()).some((x) => x.status === "ON_HOLD")) return true;
+  }
+  throw new Error("Shopify sigue con el pedido «En espera»: si la espera la puso otra app o una persona, hay que levantarla en Shopify.");
 }
 
 // ── Manual ATC, el resto del recorrido (24 nov 2026): la guía de la asesora, el «Entregado» de la coordinadora y el «Pagado» de Finanzas.

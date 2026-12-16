@@ -126,3 +126,49 @@ test("cambiarDireccionEnShopify usa REST si GraphQL rechaza el país o región",
     order: { id: 2148, shipping_address: { address1: "Calle El Bosque 94", address2: "", city: "Bágala" } },
   });
 });
+
+/** Un Shopify donde el pedido tiene un envío en espera y la retención se suelta (o no) según `sueltaEn` (número de mirada en que deja de estar ON_HOLD; 0 = nunca). */
+function shopifyConEspera(t: { after: (f: () => void) => void }, hold: boolean, sueltaEn: number) {
+  const original = globalThis.fetch;
+  let miradas = 0;
+  const liberadas: string[] = [];
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders,write_merchant_managed_fulfillment_orders", expires_in: 3600 });
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, string> };
+    if (query.includes("fulfillmentOrders(first")) {
+      miradas++;
+      const sigue = hold && (sueltaEn === 0 || miradas < sueltaEn);
+      return responder({ data: { order: { fulfillmentOrders: { nodes: [{ id: "gid://shopify/FulfillmentOrder/7", status: sigue ? "ON_HOLD" : "CLOSED_OR_OPEN" }] } } } });
+    }
+    liberadas.push(variables.id);
+    return responder({ data: { fulfillmentOrderReleaseHold: { userErrors: [] } } });
+  }) as typeof fetch;
+  return liberadas;
+}
+
+test("levantar la espera comprueba que Shopify de verdad la soltó", async (t) => {
+  const { liberarEsperaEnShopify } = await import("./escribir-shopify");
+  const app = { tienda: "Prueba", dominio: "prueba-liberar.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  const liberadas = shopifyConEspera(t, true, 3);
+  assert.equal(await liberarEsperaEnShopify(app, "#201", "gid://shopify/Order/201", 0), true);
+  assert.deepEqual(liberadas, ["gid://shopify/FulfillmentOrder/7"]);
+});
+
+test("si el pedido sigue «En espera» después de liberar, lo dice en vez de dar la espera por levantada", async (t) => {
+  const { liberarEsperaEnShopify } = await import("./escribir-shopify");
+  const app = { tienda: "Prueba", dominio: "prueba-sigue.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  shopifyConEspera(t, true, 0);
+  await assert.rejects(() => liberarEsperaEnShopify(app, "#202", "gid://shopify/Order/202", 0), /sigue con el pedido «En espera»/);
+});
+
+test("un pedido sin espera no necesita nada más", async (t) => {
+  const { liberarEsperaEnShopify } = await import("./escribir-shopify");
+  const app = { tienda: "Prueba", dominio: "prueba-sinespera.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  const liberadas = shopifyConEspera(t, false, 0);
+  assert.equal(await liberarEsperaEnShopify(app, "#203", "gid://shopify/Order/203", 0), true);
+  assert.deepEqual(liberadas, []);
+});
