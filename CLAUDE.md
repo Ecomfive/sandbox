@@ -1575,7 +1575,7 @@ convenciones técnicas del código.
   solo con `D360_SANDBOX=1`. Los avisos de plantillas y de la cuenta (sin número) siguen entrando con cualquiera de las dos; el límite del
   número, solo si es de esa puerta. Lo descartado no se guarda (una línea en los registros con cuántos). Estado del sistema › Secretos
   propios muestra como pendiente cada número con `D360_API_KEY_<n>` sin su palabra; al ponerla hay que pulsar «Conectar el webhook de
-  360dialog» (registra cada número con su palabra) o ese número deja de recibir. 360dialog no documenta una cabecera de firma. El botón «Conectar el webhook de 360dialog» (`conectarWebhook360`, solo
+  360dialog» (registra cada número con su palabra) o ese número deja de recibir. **Desde el 16 dic 2026** ese botón está también al pie de la ventana «Números» (`numeros-pais.tsx`), no solo con la bandeja vacía: un número agregado después (el nuevo de Atención de Costa Rica, +506 8754 3212, que reemplaza al +506 8569 3612, línea vendida) se conecta desde ahí. 360dialog no documenta una cabecera de firma. El botón «Conectar el webhook de 360dialog» (`conectarWebhook360`, solo
   administradores, `esAdministrador`) registra la dirección; la bandeja vacía les dice si faltan `D360_API_KEY` o `D360_WEBHOOK_CLAVE`.
   **Los chats no se borran** (28 oct 2026, pedido de Jhokser; migración 0171): aunque se borre una conversación en la app de WhatsApp Business, en el sistema se queda. Dos
   disparadores (`whatsapp_no_borrar`) hacen fallar cualquier DELETE o TRUNCATE sobre `whatsapp_conversaciones` y `whatsapp_mensajes` (también desde un script o el editor SQL, como
