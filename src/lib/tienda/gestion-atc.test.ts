@@ -284,3 +284,12 @@ test("la espera levantada se lee de las notas y se pierde con una novedad, desha
   assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Novedad: el cliente pidió esperar")), false);
   assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Cancelado en Shopify · MOT-CLIENTE-NO-CONTESTA")), false);
 });
+
+test("si Shopify no levantó la espera, la línea no cuenta como espera levantada", async () => {
+  const { lineaSinEsperaLevantada, lineaPaso, esperaLevantadaEnNotas } = await import("./gestion-atc");
+  const base = lineaPaso("levantar_espera", { zona: "CIUDAD" });
+  const mala = lineaSinEsperaLevantada(base, "Shopify sigue con el pedido «En espera».");
+  assert.match(mala, /^Etiquetas puestas, pero Shopify NO levantó la espera: Shopify sigue con el pedido «En espera»\. \(Levantó la espera/);
+  assert.equal(esperaLevantadaEnNotas([{ texto: base }]), true);
+  assert.equal(esperaLevantadaEnNotas([{ texto: mala }]), false);
+});

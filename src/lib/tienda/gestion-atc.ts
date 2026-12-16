@@ -445,6 +445,14 @@ function primerNombre(cliente: string | null | undefined): string {
   return /^[\p{L}'-]{2,30}$/u.test(n) ? `${n[0].toLocaleUpperCase("es")}${n.slice(1).toLocaleLowerCase("es")}` : "";
 }
 
+/**
+ * La línea de la cronología cuando las etiquetas se pusieron pero Shopify **no** levantó la espera (16 dic 2026: antes se anotaba «Levantó la espera…» igual y el botón salía
+ * en verde aunque el pedido siguiera «En espera»). No empieza como las que cuentan por espera levantada, así el botón sigue pidiendo levantarla.
+ */
+export function lineaSinEsperaLevantada(lineaBase: string, motivo: string): string {
+  return `Etiquetas puestas, pero Shopify NO levantó la espera: ${motivo.trim().replace(/\.$/, "")}. (${lineaBase})`;
+}
+
 /** La línea de la cronología de cada paso. */
 export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null; zona?: string | null }): string {
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
