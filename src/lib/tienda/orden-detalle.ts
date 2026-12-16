@@ -19,6 +19,8 @@ import { appDeTienda } from "./shopify-app";
 import { envioDeDrop, type EnvioDrop } from "./envio-drop";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { leerEnviosShopify } from "./escribir-shopify";
+import { estadoDeIcomfly, type EstadoIcomfly } from "./estado-icomfly";
+import { herramientaIcomfly } from "./icomfly";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { telefonosDeChatPosibles } from "@/lib/crm/telefono";
@@ -198,6 +200,9 @@ export interface OrdenTienda {
   esDrop?: boolean;
   envioDrop?: EnvioDrop | null;
   envioDropMotivo?: string | null;
+  /** Costa Rica: el estado del pedido en iComfly (donde queda lo que marca Drop: entregado, guía…), leído en vivo con `detalle_pedido`; null si no se pudo. */
+  icomfly?: EstadoIcomfly | null;
+  icomflyMotivo?: string | null;
   /** La prueba del pago que traen Monday o Servientrega (`pagoDeEntrega`): pago previo, por confirmar. */
   pagoPrevio?: string | null;
   /** Sus filas sin archivar en Devoluciones (11 dic 2026), para marcar Verificado o Rechazado desde la ficha. */
@@ -316,7 +321,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   ]);
   // Costa Rica: el envío lo carga Drop y llega a Shopify; se lee en vivo (solo lectura). Un fallo no tumba la ficha.
   const esDrop = String(paisFila.data?.codigo ?? "") === PAIS_DE_DROP;
-  const drop = esDrop ? await envioDropDeOrden(tiendaSistema ? String(tiendaSistema.nombre) : null, o.origen === "shopify" ? String(o.numero ?? "") : "") : null;
+  const drop = esDrop ? await envioDropDeOrden(supabase, tiendaSistema ? { id: String(tiendaSistema.id), nombre: String(tiendaSistema.nombre) } : null, o.origen === "shopify" ? String(o.numero ?? "") : "") : null;
   const anteriores = otrosPedidos.map((p) => p.estadoEntrega);
   const dominio = (tiendaSistema?.dominio as string | null | undefined) ?? null;
   const enShopify = o.origen === "shopify" && dominio && o.numero ? `https://${dominio}/admin/orders?query=${encodeURIComponent(String(o.numero).replace(/^#/, ""))}` : null;
@@ -357,6 +362,8 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     esDrop,
     envioDrop: drop?.envio ?? null,
     envioDropMotivo: drop?.motivo ?? null,
+    icomfly: drop?.icomfly ?? null,
+    icomflyMotivo: drop?.icomflyMotivo ?? null,
     pagoPrevio,
     programado,
     cambios,
@@ -369,15 +376,26 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
 }
 
 /** El envío de Drop del pedido, leído de Shopify; si no se puede, el motivo en palabras. */
-async function envioDropDeOrden(tienda: string | null, numero: string): Promise<{ envio: EnvioDrop | null; motivo: string | null }> {
-  if (!tienda || !numero) return { envio: null, motivo: "El pedido no viene de Shopify." };
-  const app = appDeTienda(tienda);
-  if (!app) return { envio: null, motivo: `Faltan las claves de ${tienda} en Vercel.` };
-  try {
-    return { envio: envioDeDrop(await leerEnviosShopify(app, numero)), motivo: null };
-  } catch {
-    return { envio: null, motivo: "No se pudo leer el envío en Shopify. Inténtalo de nuevo en un momento." };
-  }
+async function envioDropDeOrden(
+  supabase: SupabaseClient,
+  tienda: { id: string; nombre: string } | null,
+  numero: string,
+): Promise<{ envio: EnvioDrop | null; motivo: string | null; icomfly: EstadoIcomfly | null; icomflyMotivo: string | null }> {
+  if (!tienda || !numero) return { envio: null, motivo: "El pedido no viene de Shopify.", icomfly: null, icomflyMotivo: null };
+  const app = appDeTienda(tienda.nombre);
+  // Shopify (el envío que cargó Drop) e iComfly (lo que marca Drop: entregado, guía…) a la vez; si uno falla, el otro se muestra igual.
+  const [shopify, icomfly] = await Promise.all([
+    app
+      ? leerEnviosShopify(app, numero).then(
+          (e) => ({ envio: envioDeDrop(e), motivo: null as string | null }),
+          () => ({ envio: null, motivo: "No se pudo leer el envío en Shopify. Inténtalo de nuevo en un momento." }),
+        )
+      : Promise.resolve({ envio: null, motivo: `Faltan las claves de ${tienda.nombre} en Vercel.` }),
+    herramientaIcomfly(supabase, tienda.id, "detalle_pedido", { identificador: numero.replace(/^#/, "") })
+      .then((r) => ("error" in r ? { estado: null, motivo: "iComfly no respondió: " + r.error.slice(0, 120) } : { estado: estadoDeIcomfly(r.datos), motivo: null as string | null }))
+      .catch(() => ({ estado: null, motivo: "No se pudo leer iComfly." })),
+  ]);
+  return { ...shopify, icomfly: icomfly.estado, icomflyMotivo: icomfly.estado ? null : (icomfly.motivo ?? "iComfly no encontró este pedido.") };
 }
 
 /** Las filas del pedido en Devoluciones, también la fila con varios pedidos que lo nombra (`otras_ordenes`, 0369). Si no se pueden leer, ninguna. */
