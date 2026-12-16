@@ -10,6 +10,7 @@ import { dinero2, SIN_DATO } from "@/lib/af4/formato";
 import { decidirFactura, verificarFactura } from "../actions";
 import { ETIQUETA_ESTADO, type FilaFactura } from "../datos";
 import { BotonPdf } from "../lector-correos";
+import { EncabezadoFecha, ordenarPorFecha, useOrdenFecha } from "../orden-fecha";
 
 interface Opcion {
   id: string;
@@ -55,7 +56,11 @@ export function Bandeja({
 }) {
   const [filtro, setFiltro] = useState<Filtro>("por_revisar");
   const [quien, setQuien] = useState("");
-  const lista = useMemo(() => facturas.filter((f) => (filtro === "todas" || f.estado === filtro) && (!quien || f.usuarioNombre === quien)), [facturas, filtro, quien]);
+  const orden = useOrdenFecha();
+  const lista = useMemo(
+    () => ordenarPorFecha(facturas.filter((f) => (filtro === "todas" || f.estado === filtro) && (!quien || f.usuarioNombre === quien)), orden),
+    [facturas, filtro, quien, orden],
+  );
   const [elegida, setElegida] = useState<string | null>(null);
   const actual = lista.find((f) => f.id === elegida) ?? lista[0] ?? null;
   const personas = [...new Set(facturas.map((f) => f.usuarioNombre).filter(Boolean))].sort();
@@ -101,7 +106,9 @@ export function Bandeja({
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-muted text-left text-xs text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">Fecha</th>
+                  <th className="px-3 py-1 font-medium" aria-sort={orden === "desc" ? "descending" : "ascending"}>
+                    <EncabezadoFecha />
+                  </th>
                   <th className="px-3 py-2 font-medium">De</th>
                   <th className="px-3 py-2 font-medium">Servicio</th>
                   <th className="px-3 py-2 text-right font-medium">Monto</th>
