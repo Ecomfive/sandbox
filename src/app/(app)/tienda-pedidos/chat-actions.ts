@@ -127,6 +127,8 @@ export interface EstadoChat {
   puedeEnviar: boolean;
   /** El cliente escribió de último y nadie lo ha marcado como leído. */
   porResponder?: boolean;
+  /** Alguien lo dejó a propósito como «no leído»: no se vuelve a marcar leído solo (16 dic 2026). */
+  dejadoNoLeido?: boolean;
   error?: string;
 }
 
@@ -187,6 +189,7 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
     flujosDisponibles,
     puedeEnviar: !!(r.telefono ?? (r.conversacion !== null ? telefonoCompleto(c.telefonoContacto, (await getPaisActual(supabase)).codigo) : null)),
     porResponder: porResponder || noLeidoPor !== null,
+    dejadoNoLeido: noLeidoPor !== null,
   };
 }
 
