@@ -9,6 +9,7 @@ import {
   VERSION_LECTOR,
   PARTES,
   archivoSubido,
+  cargaDeUnaCorrida,
   diasPrimeraLectura,
   lectoresDe,
   nombreSitio,
@@ -200,4 +201,14 @@ test("Droplatam (4 dic 2026): Dropi México con otra marca, con su cuenta de pro
   const lector = ext("lectores/dropi-diario.js");
   assert.ok(lector.includes('location.hostname === "mx.droplatam.com.br"'));
   assert.ok(lector.includes('"api.dropi.mx"'));
+});
+
+test("una carga de ventas o stock de una actualización a mano no se muestra como «Automática» (16 dic 2026)", () => {
+  const corridas = [{ partes: { ventas: { fin: "2026-12-16T02:52:11.958Z" }, stock: { fin: "2026-12-16T02:33:46.492Z" } } }];
+  assert.equal(cargaDeUnaCorrida("2026-12-16T02:53:53.025+00:00", "ventas", corridas), true);
+  assert.equal(cargaDeUnaCorrida("2026-12-16T02:33:44.339+00:00", "stock", corridas), true);
+  assert.equal(cargaDeUnaCorrida("2026-12-16T12:00:00Z", "ventas", corridas), false);
+  assert.equal(cargaDeUnaCorrida("2026-12-16T02:53:53Z", "cartera", corridas), false);
+  assert.equal(cargaDeUnaCorrida("no es fecha", "ventas", corridas), false);
+  assert.equal(cargaDeUnaCorrida("2026-12-16T02:53:53Z", "ventas", []), false);
 });

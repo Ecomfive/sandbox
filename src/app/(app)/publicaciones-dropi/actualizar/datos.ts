@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PARTES, type ClaveParte } from "@/lib/dropi-actualizar/partes";
+import { PARTES, cargaDeUnaCorrida, type ClaveParte } from "@/lib/dropi-actualizar/partes";
 
 export interface ResultadoParte {
   estado: "listo" | "error";
@@ -62,8 +62,15 @@ export async function cargarPanel(supabase: SupabaseClient): Promise<{ disponibl
   const masNueva = (clave: ClaveParte, u: UltimaParte | null) => {
     if (u && (!ultima[clave] || u.fecha > ultima[clave]!.fecha)) ultima[clave] = u;
   };
-  if (ventas.data?.corte) masNueva("ventas", { fecha: ventas.data.corte as string, estado: "listo", detalle: `${Number(ventas.data.productos ?? 0).toLocaleString("es-PA")} productos`, porTarea: true });
-  if (stock.data?.leido_en) masNueva("stock", { fecha: stock.data.leido_en as string, estado: "listo", detalle: `${Number(stock.data.productos ?? 0).toLocaleString("es-PA")} productos`, porTarea: true });
+  // La carga de ventas o stock que guardó una actualización a mano no es «Automática» (16 dic 2026): es de quien la hizo.
+  if (ventas.data?.corte) {
+    const fecha = ventas.data.corte as string;
+    masNueva("ventas", { fecha, estado: "listo", detalle: `${Number(ventas.data.productos ?? 0).toLocaleString("es-PA")} productos`, porTarea: !cargaDeUnaCorrida(fecha, "ventas", corridas) });
+  }
+  if (stock.data?.leido_en) {
+    const fecha = stock.data.leido_en as string;
+    masNueva("stock", { fecha, estado: "listo", detalle: `${Number(stock.data.productos ?? 0).toLocaleString("es-PA")} productos`, porTarea: !cargaDeUnaCorrida(fecha, "stock", corridas) });
+  }
   if (sesion.data?.renovada_en && /diaria/i.test(String(sesion.data.mensaje ?? "")))
     for (const clave of ["pedidos", "cartera", "retiros"] as ClaveParte[])
       masNueva(clave, { fecha: sesion.data.renovada_en as string, estado: sesion.data.ok ? "listo" : "error", detalle: String(sesion.data.mensaje ?? ""), porTarea: true });

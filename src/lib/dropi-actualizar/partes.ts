@@ -204,6 +204,21 @@ export const PARTES: Parte[] = [
   { clave: "droplatam_ventas_mx", tipo: "droplatam_ventas", etiqueta: "Droplatam: ventas y dropshippers", pais: "mx", donde: "Gestión de IDs Droplatam · Ventas Proveeduría", ruta: "/publicaciones-droplatam", lector: "droplatam_ventas_mx" },
 ];
 
+/**
+ * Si una carga de ventas o de stock salió de una actualización hecha con «Actualizar» (16 dic 2026: Datos decía «Automática» a las 9:53 p. m.
+ * y fue María Ángeles): esa parte de una corrida terminó a menos de 10 minutos de la carga. Si no, la carga es de una tarea programada.
+ */
+export const VENTANA_CARGA_DE_CORRIDA_MS = 10 * 60_000;
+export function cargaDeUnaCorrida(fecha: string, clave: ClaveParte, corridas: readonly { partes: Partial<Record<ClaveParte, { fin?: string }>> }[]): boolean {
+  const t = Date.parse(fecha);
+  if (Number.isNaN(t)) return false;
+  return corridas.some((c) => {
+    const fin = c.partes[clave]?.fin;
+    const f = fin ? Date.parse(fin) : NaN;
+    return !Number.isNaN(f) && Math.abs(t - f) <= VENTANA_CARGA_DE_CORRIDA_MS;
+  });
+}
+
 export const esParte = (x: unknown): x is ClaveParte => typeof x === "string" && PARTES.some((p) => p.clave === x);
 export const parte = (clave: ClaveParte): Parte => PARTES.find((p) => p.clave === clave)!;
 

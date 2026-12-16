@@ -3059,7 +3059,7 @@ convenciones técnicas del código.
 - **Actualizar datos** (`/actualizar-datos`, 19 nov 2026, pedido de Hernán; prototipo aprobado https://claude.ai/artifact/1ZUNXf8dTbszZpskenPs6X): una sola
   entrada con todo lo que el sistema trae de otras plataformas. En el riel va como «Datos», arriba de Avisos, y en el celular, como su propia sección. **No es un
   módulo propio:** cada fuente sale si la persona tiene el módulo de su pantalla de siempre (`cargarFuentes`, `src/lib/actualizar-datos/fuentes.ts`). La entrada sale
-  con alguno de esos módulos (`veAlgunaFuente`, `modulos.ts`). Las reglas, sin base, están en `estado.ts` (con prueba):
+  con alguno de esos módulos (`veAlgunaFuente`, `modulos.ts`). **Quién en Dropi** (16 dic 2026): la carga de ventas (`dropi_ventas_cargas.corte`) o de stock (`dropi_productos_proveedor_lecturas.leido_en`) de Panamá cuenta como «Automática» solo si ninguna corrida de «Actualizar Dropi» terminó esa parte a menos de 10 minutos (`cargaDeUnaCorrida`, `partes.ts`, con prueba); si no, sale quien hizo la corrida. Las reglas, sin base, están en `estado.ts` (con prueba):
   - Estados: al día, atrasada (pasado su plazo: 26 h lo diario y 35 días los Excel; el conteo de inventario no se atrasa), falló, sin registro (no cuenta como
     atrasada, porque los Excel cargados con script no dejaron `fin_importaciones`) y actualizándose.
   - Las tarjetas son filtros.
