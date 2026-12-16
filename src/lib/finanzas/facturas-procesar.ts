@@ -11,6 +11,7 @@ import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { BUCKET_COMPROBANTES, registrarArchivo } from "./comprobantes-servidor";
 import {
   claveServicio,
+  suscripcionDelCobro,
   consultaGmail,
   correoDe,
   INSTRUCCIONES_CORREO,
@@ -91,8 +92,11 @@ export async function actualizarRitmo(supabase: SupabaseClient, suscripcionId: s
   const { data } = await supabase.from("fac_facturas").select("fecha, total, periodicidad, tarjeta4").eq("suscripcion_id", suscripcionId).neq("estado", "descartada").order("fecha");
   const filas = (data ?? []) as { fecha: string | null; total: number | string | null; periodicidad: CobroLeido["periodicidad"]; tarjeta4: string | null }[];
   if (!filas.length) return;
-  const ultima = filas[filas.length - 1];
-  const ritmo = ritmoDeCobro(filas.map((f) => f.fecha), ultima.periodicidad);
+  // Un cargo suelto (un ajuste prorrateado al sumar asientos) no marca el ritmo ni el monto de cada mes, si hay cobros del plan.
+  const delPlan = filas.filter((f) => f.periodicidad !== "unica");
+  const base = delPlan.length ? delPlan : filas;
+  const ultima = base[base.length - 1];
+  const ritmo = ritmoDeCobro(base.map((f) => f.fecha), ultima.periodicidad);
   await supabase
     .from("fac_suscripciones")
     .update({
@@ -107,17 +111,18 @@ export async function actualizarRitmo(supabase: SupabaseClient, suscripcionId: s
     .eq("id", suscripcionId);
 }
 
-/** La suscripción del servicio en esa cuenta de correo (la crea si no existe). */
+/** La suscripción del servicio (y su plan) en esa cuenta de correo (la crea si no existe). */
 async function suscripcionDe(supabase: SupabaseClient, cobro: CobroLeido, correoCuenta: string, persona: Persona) {
-  const clave = claveServicio(cobro.servicio ?? cobro.proveedor);
-  if (!clave) return null;
+  const cual = suscripcionDelCobro(cobro);
+  if (!cual) return null;
+  const { clave } = cual;
   const { data: hay } = await supabase.from("fac_suscripciones").select("id, unidad_id, tipo_id, cuenta_id, en_eerr, en_flujo, registrar_solo, registrar_solo_por, monto_habitual").eq("clave", clave).eq("correo_cuenta", correoCuenta).maybeSingle();
   if (hay) return hay;
   const { data } = await supabase
     .from("fac_suscripciones")
     .insert({
       clave,
-      servicio: (cobro.servicio ?? cobro.proveedor ?? clave).slice(0, 120),
+      servicio: cual.nombre,
       proveedor: cobro.proveedor,
       correo_cuenta: correoCuenta,
       responsable_id: persona.id,

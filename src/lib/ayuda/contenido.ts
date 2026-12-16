@@ -1498,12 +1498,13 @@ export const GUIAS: GuiaModulo[] = [
           "«Leer mis correos» busca los correos con factura, recibo o cobro de los últimos 12 meses (la primera vez) y la IA decide cuáles son un cobro de verdad: un recibo de pago sí, una promoción o un aviso de envío no. Va por tandas y muestra cuántos lleva; «Parar» lo deja para después. Los correos que no son cobros no se guardan.",
           "De cada cobro guarda el servicio, el monto, la fecha, el número, la tarjeta (últimos 4) y el PDF si venía adjunto. Abajo ves todo lo que encontró y en qué quedó: «Por revisar», «En el libro», «Devuelta» (con la nota de María José) o «Descartada».",
           "La misma factura que llega a dos personas se guarda una sola vez.",
+          "La lista sale de la más reciente a la más antigua. La flecha junto a «Fecha» invierte el orden; tu elección se recuerda en ese navegador y vale también para la Bandeja.",
         ],
       },
       {
         titulo: "Bandeja de revisión (María José)",
         pasos: [
-          "La bandeja junta las facturas de todo el equipo. Filtra por estado y por persona; arriba sale cuánto suma lo que está por revisar.",
+          "La bandeja junta las facturas de todo el equipo. Filtra por estado y por persona; arriba sale cuánto suma lo que está por revisar. Se ordena por fecha con la flecha de «Fecha», igual que «Mis facturas».",
           "Pulsa una fila para ver su ficha y el PDF. Elige la tienda, el tipo, el mes y la forma de pago, revisa el monto en dólares y pulsa «Verificar y pasar al libro»: se crea el movimiento con el número de factura, el ITBMS y el PDF como comprobante. Un mes cerrado no se puede tocar.",
           "La tienda, el tipo y la forma de pago quedan guardados en el servicio: la próxima factura del mismo servicio ya viene con eso elegido.",
           "«Las próximas de este servicio entran solas al libro»: desde ahí, cada factura nueva de ese servicio se registra sola si es en dólares y está cerca del monto de siempre (±20 %). Si no, queda por revisar como siempre.",
@@ -1513,8 +1514,10 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Suscripciones",
         pasos: [
-          "Cada servicio en cada cuenta de correo es una suscripción (Shopify en un correo y Shopify en otro son dos). Se arman solas al leer las facturas.",
+          "Cada servicio con su plan, en cada cuenta de correo, es una suscripción: Claude Team y Claude Max son dos, cada una con su día de cobro, y Shopify en un correo y Shopify en otro también son dos. Se arman solas al leer las facturas.",
+          "Un cargo suelto de un plan (por ejemplo, el ajuste prorrateado al sumar un usuario) queda en su suscripción, pero no cambia el día de cobro ni el monto de cada mes.",
           "El ritmo (mensual, anual, semanal o irregular) sale del tiempo entre una factura y otra, y el día de cobro es el día que más se repite entre las últimas. Con eso calcula el próximo cobro.",
+          "La lista va por fecha: primero la que cobra antes. Las que todavía no tienen próximo cobro van al final.",
           "Arriba: cuántas hay activas, cuánto cuestan al mes en dólares (las anuales divididas entre 12), cuántas cobran en los próximos 7 días y cuántas entran solas al libro.",
           "«No llegó» avisa cuando pasó la fecha del próximo cobro y no apareció la factura. «Dar de baja» la saca de las cuentas cuando ya no se usa.",
           "Quien no revisa ve solo las suscripciones de su correo.",
@@ -2613,6 +2616,7 @@ export interface Novedad {
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
   { fecha: "2026-12-16", titulo: "Costa Rica: la transportadora y la guía de Drop en la ficha del pedido", texto: "En los pedidos de Costa Rica, la sección «Entrega» de la ficha ahora muestra lo que Drop cargó en Shopify: la transportadora que eligió Drop (hoy Win), el número de guía, el estado del envío (en tránsito, en reparto, entregado, intento fallido…), la fecha y el enlace para rastrear la guía. Se lee en vivo de Shopify, solo lectura. Ya no sale «Ni Monday ni Servientrega» ni «Ciudad · repartidor / Interior» en esos pedidos, porque en Costa Rica la misma transportadora entrega en todas partes. Si Drop todavía no cargó la guía, la ficha lo dice.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
+  { fecha: "2026-12-16", titulo: "Facturas del equipo: cada plan es su propia suscripción y las listas se ordenan por fecha", texto: "Dos planes del mismo servicio ya no se mezclan: Claude Team y Claude Max quedan como dos suscripciones, cada una con su día de cobro y su próximo cobro. Un ajuste suelto de un plan (un prorrateo al sumar usuarios) queda en su suscripción sin mover el día de cobro. En «Mis facturas» y en la «Bandeja de revisión» la flecha junto a «Fecha» cambia entre más recientes y más antiguas primero; Suscripciones va por el próximo cobro.", modulo: "facturas-equipo", href: "/facturas-equipo/suscripciones" },
   { fecha: "2026-12-16", titulo: "Dropi Panamá se actualiza solo cada 3 horas", texto: "Con la extensión «Ecomfive · Dropi» 0.10.0, si en tu Chrome está abierto Dropi Panamá con la sesión de ECOMFIVE, el sistema se actualiza solo cada 3 horas, de 7 a. m. a 10 p. m.: abre «Actualizar Dropi» en una pestaña de fondo, trae pedidos, cartera, retiros, stock, ventas y competencia, y la cierra al terminar. Si varias personas tienen la sesión abierta, corre una sola vez. En Datos sale como «Automática · tu nombre». Si la sesión de Dropi venció o Dropi no está abierto, no hace nada: sigue funcionando el botón «Actualizar».", modulo: "actualizar-datos", href: "/actualizar-datos" },
   { fecha: "2026-12-16", titulo: "Facturas del equipo: las facturas llegan solas desde el correo", texto: "Nueva entrada en Contabilidad y cierre. Cada quien conecta su correo de @ecomfive.io (solo lectura) y pulsa «Leer mis correos»: la IA busca las facturas y recibos de las apps y servicios que pagamos en los últimos 12 meses y guarda cada una con su PDF. María José las verifica en «Bandeja de revisión» y pasan al libro con el PDF de comprobante; puede dejar que las próximas de un servicio entren solas. «Suscripciones» muestra cada servicio con su día de cobro, el próximo y cuánto cuestan al mes. Hace falta la migración 1033.", modulo: "facturas-equipo", href: "/facturas-equipo" },
   { fecha: "2026-12-16", titulo: "Retiros de bodega: lo más reciente arriba y flecha para ordenar", texto: "La lista de «Retiros de bodega» ahora muestra primero los retiros más recientes (por la fecha de la orden o, si no la trae, la de subida). Junto al título «Fecha» hay una flecha: pulsándola cambias entre «más recientes primero» y «más antiguos primero», y tu elección se recuerda en ese navegador.", modulo: "inventario-pedidos-despacho", href: "/inventario-pedidos-despacho/retiros" },

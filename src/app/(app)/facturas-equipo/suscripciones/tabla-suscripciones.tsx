@@ -33,7 +33,13 @@ export function TablaSuscripciones({
     () =>
       filas
         .filter((s) => verBajas || s.activa)
-        .sort((a, b) => (a.proximoCobro ?? "9999").localeCompare(b.proximoCobro ?? "9999") || a.servicio.localeCompare(b.servicio)),
+        // Por fecha: primero la que cobra antes; las que no tienen próximo cobro, al final, de la que cobró último a la más vieja.
+        .sort(
+          (a, b) =>
+            (a.proximoCobro ?? "9999").localeCompare(b.proximoCobro ?? "9999") ||
+            (b.ultimoCobro ?? "").localeCompare(a.ultimoCobro ?? "") ||
+            a.servicio.localeCompare(b.servicio),
+        ),
     [filas, verBajas],
   );
   const activas = filas.filter((s) => s.activa);
