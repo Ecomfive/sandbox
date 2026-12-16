@@ -296,7 +296,7 @@ export async function herramientaIcomfly(supabase: SupabaseClient, tiendaId: str
   const r = await llamar(supabase, tiendaId, "tools/call", { name: nombre, arguments: args });
   if ("error" in r) return r;
   const c = contenidoHerramienta(r.result);
-  if (c.esError) return { error: typeof c.datos === "string" ? c.datos.slice(0, 300) : `iComfly no pudo hacer «${nombre}».` };
+  if (c.esError) return { error: typeof c.datos === "string" ? c.datos.slice(0, 700) : `iComfly no pudo hacer «${nombre}».` };
   return { datos: c.datos };
 }
 

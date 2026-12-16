@@ -61,11 +61,11 @@ const CORTESIAS = new Map<string, boolean>();
 async function soloCortesia(
   supabase: SupabaseClient,
   candidatos: ChatPorAtender[],
-  marcas: ReadonlyMap<string, { en: string; mensaje: number | null }>,
+  marcas: ReadonlyMap<string, { en: string | null; mensaje: number | null }>,
   hasta: number,
 ): Promise<{ ocultar: Set<string>; faltan: boolean }> {
   const ocultar = new Set<string>();
-  const porLeer: { c: ChatPorAtender; llave: string; clave: string; marca: { en: string; mensaje: number | null } }[] = [];
+  const porLeer: { c: ChatPorAtender; llave: string; clave: string; marca: { en: string | null; mensaje: number | null } }[] = [];
   for (const c of candidatos) {
     const llave = `${c.tiendaId}:${c.conversacion}`;
     const marca = marcas.get(llave);
@@ -335,8 +335,25 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const marcado = (c: ChatPorAtender) => yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora);
   // Ya marcados como leídos que el cliente volvió a escribir, pero con un último mensaje de cortesía: se leen todos sus mensajes nuevos; solo si todos son cortesía salen.
   const marcasDeLeido = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, { en: a.atendido_en, mensaje: a.atendido_mensaje == null ? null : Number(a.atendido_mensaje) }]));
-  const candidatosCortesia = todosEnEspera.filter((c) => !marcado(c) && marcasDeLeido.has(`${c.tiendaId}:${c.conversacion}`) && c.delCliente !== false && esCortesia(c.ultimo));
-  const cortesia = await soloCortesia(supabase, candidatosCortesia, marcasDeLeido, Date.now() + ESPERA_DETALLES_MS);
+  // Y, desde el 16 dic 2026 (pedido de Jhokser), también los que **nunca** se marcaron: si lo único que el cliente escribió sin respuesta es cortesía («ok gracias»), no es un chat por responder.
+  // Con un solo mensaje sin leer y de cortesía no hace falta abrir el chat; con varios, se leen los del final (todos tienen que ser cortesía).
+  const sinMarca = (c: ChatPorAtender) => !marcasDeLeido.has(`${c.tiendaId}:${c.conversacion}`);
+  const candidatosCortesia = todosEnEspera.filter((c) => !marcado(c) && c.delCliente !== false && esCortesia(c.ultimo));
+  const marcasParaCortesia = new Map<string, { en: string | null; mensaje: number | null }>(marcasDeLeido);
+  const cortesiaDirecta = new Set<string>();
+  const porLeerCortesia: ChatPorAtender[] = [];
+  for (const c of candidatosCortesia) {
+    const llave = `${c.tiendaId}:${c.conversacion}`;
+    if (sinMarca(c)) {
+      if (c.cuenta === 1) cortesiaDirecta.add(llave);
+      else {
+        marcasParaCortesia.set(llave, { en: null, mensaje: null });
+        porLeerCortesia.push(c);
+      }
+    } else porLeerCortesia.push(c);
+  }
+  const cortesia = await soloCortesia(supabase, porLeerCortesia, marcasParaCortesia, Date.now() + ESPERA_DETALLES_MS);
+  for (const llave of cortesiaDirecta) cortesia.ocultar.add(llave);
   if (cortesia.faltan) salida.faltan = true;
   salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c) && !cortesia.ocultar.has(`${c.tiendaId}:${c.conversacion}`)), marcas.filter((m) => !deOtros.has(`${m.tiendaId}:${m.conversacion}`)), deTodas));
   // Los marcados como leídos de la última semana: los que siguen esperando y, si iComfly ya no los lista, lo guardado de ellos.

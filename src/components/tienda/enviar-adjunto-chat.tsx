@@ -11,6 +11,7 @@ import {
   type DestinoChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { supabase } from "@/lib/supabase/client";
+import { limiteDeIcomfly, textoLimiteIcomfly } from "@/lib/tienda/chat-tienda";
 import { motivoDeRechazoEnvio } from "@/lib/whatsapp/archivos";
 
 /** Tipos de archivo que WhatsApp acepta por iComfly (el servidor vuelve a validar los bytes). */
@@ -100,7 +101,8 @@ export function EnviarAdjuntoChat({
       ).catch(() => ({ error: "No se pudo enviar. Inténtalo de nuevo." }));
       setPaso(null);
       if (r.error) {
-        setError(r.error);
+        const limite = limiteDeIcomfly(r.error);
+        setError(limite ? textoLimiteIcomfly(limite.esperaSeg) : r.error);
         if ("necesitaPlantilla" in r && r.necesitaPlantilla) {
           alNecesitarPlantilla();
         }

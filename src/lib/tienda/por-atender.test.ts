@@ -176,3 +176,11 @@ test("sin número y sin ser de WhatsApp según las recientes: sale; el que no se
   const r = sinOtrosCanales([c(1, "1958"), c(2, null), c(3, null), c(4, null)], new Set(["t1:1", "t1:2", "t1:4"]), new Set(["t1:4"]));
   assert.deepEqual(r.map((x) => x.conversacion), [1, 3, 4]);
 });
+
+test("soloCortesiaAlFinal: un «ok gracias» al final no pide respuesta; una pregunta sí", async () => {
+  const { soloCortesiaAlFinal } = await import("./por-atender");
+  const m = (id: number, de: "cliente" | "tienda", texto: string) => ({ id, de, texto, tipo: "text", vistoEn: null } as never);
+  assert.equal(soloCortesiaAlFinal([m(1, "tienda", "¡Qué dicha! Que la disfrutes"), m(2, "cliente", "Ok gracias")]), true);
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "¿cuándo llega?"), m(2, "cliente", "gracias")]), false);
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "gracias"), m(2, "tienda", "de nada")]), false);
+});

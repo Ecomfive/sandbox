@@ -13,7 +13,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function pedidoVisible(usuario: UsuarioActual, ordenId: string) {
   if (!UUID.test(String(ordenId ?? ""))) return { error: "Pedido no válido." } as const;
   const supabase = createServiceClient();
-  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, estado_pago, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
+  const { data: o } = await supabase.from("ven_ordenes").select("id, numero, etiquetas, estado_pago, estado_entrega, unidad_id, fin_unidades(nombre, pais_id, clase)").eq("id", ordenId).maybeSingle();
   const unidad = (o ? (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) : null) as { nombre: string; pais_id: string; clase: string } | null;
   if (!o || !unidad || unidad.clase !== "tienda") return { error: "No se encontró el pedido." } as const;
   // Cada persona solo en sus tiendas (17 nov 2026): un pedido de otra tienda es como si no existiera.
