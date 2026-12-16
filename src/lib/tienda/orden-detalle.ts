@@ -16,6 +16,9 @@ import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { etiquetasSugeridas } from "./etiquetas-shopify";
 import { MODULOS_FINANZAS, etiquetasDeGestion } from "./gestion-atc";
 import { appDeTienda } from "./shopify-app";
+import { envioDeDrop, type EnvioDrop } from "./envio-drop";
+import { PAIS_DE_DROP } from "@/lib/plataformas";
+import { leerEnviosShopify } from "./escribir-shopify";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { telefonosDeChatPosibles } from "@/lib/crm/telefono";
@@ -188,6 +191,13 @@ export interface OrdenTienda {
   escritura: EscrituraOrden;
   /** El pedido está marcado «Entregado» en Shopify desde el sistema (migración 0373). */
   entregadoShopify?: boolean;
+  /**
+   * Costa Rica despacha todo por Drop (16 dic 2026): `esDrop` dice que la tienda es de ahí (no hay Monday ni SISCORE ni «ciudad o interior» de reparto) y `envioDrop` es el
+   * envío que Drop cargó en Shopify (transportadora, guía y estado), leído en vivo. `envioDropMotivo` explica por qué no hay envío cuando no se pudo leer.
+   */
+  esDrop?: boolean;
+  envioDrop?: EnvioDrop | null;
+  envioDropMotivo?: string | null;
   /** La prueba del pago que traen Monday o Servientrega (`pagoDeEntrega`): pago previo, por confirmar. */
   pagoPrevio?: string | null;
   /** Sus filas sin archivar en Devoluciones (11 dic 2026), para marcar Verificado o Rechazado desde la ficha. */
@@ -275,7 +285,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .then(evaluarAsistente)
       .catch(() => null);
   });
-  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones] = await Promise.all([
+  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones, paisFila] = await Promise.all([
     leyendoLineas,
     leyendoCliente,
     supabase.from("ven_orden_notas").select("id, texto, autor, creado_en").eq("orden_id", id).order("creado_en").limit(200),
@@ -302,7 +312,11 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     leyendoEscritura,
     leyendoAsistente,
     devolucionesDeOrden(supabase, id),
+    supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle(),
   ]);
+  // Costa Rica: el envío lo carga Drop y llega a Shopify; se lee en vivo (solo lectura). Un fallo no tumba la ficha.
+  const esDrop = String(paisFila.data?.codigo ?? "") === PAIS_DE_DROP;
+  const drop = esDrop ? await envioDropDeOrden(tiendaSistema ? String(tiendaSistema.nombre) : null, o.origen === "shopify" ? String(o.numero ?? "") : "") : null;
   const anteriores = otrosPedidos.map((p) => p.estadoEntrega);
   const dominio = (tiendaSistema?.dominio as string | null | undefined) ?? null;
   const enShopify = o.origen === "shopify" && dominio && o.numero ? `https://${dominio}/admin/orders?query=${encodeURIComponent(String(o.numero).replace(/^#/, ""))}` : null;
@@ -340,6 +354,9 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     guiaSinCargar,
     novedadServientrega,
     entregadoShopify,
+    esDrop,
+    envioDrop: drop?.envio ?? null,
+    envioDropMotivo: drop?.motivo ?? null,
     pagoPrevio,
     programado,
     cambios,
@@ -349,6 +366,18 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     escritura,
     devoluciones,
   };
+}
+
+/** El envío de Drop del pedido, leído de Shopify; si no se puede, el motivo en palabras. */
+async function envioDropDeOrden(tienda: string | null, numero: string): Promise<{ envio: EnvioDrop | null; motivo: string | null }> {
+  if (!tienda || !numero) return { envio: null, motivo: "El pedido no viene de Shopify." };
+  const app = appDeTienda(tienda);
+  if (!app) return { envio: null, motivo: `Faltan las claves de ${tienda} en Vercel.` };
+  try {
+    return { envio: envioDeDrop(await leerEnviosShopify(app, numero)), motivo: null };
+  } catch {
+    return { envio: null, motivo: "No se pudo leer el envío en Shopify. Inténtalo de nuevo en un momento." };
+  }
 }
 
 /** Las filas del pedido en Devoluciones, también la fila con varios pedidos que lo nombra (`otras_ordenes`, 0369). Si no se pueden leer, ninguna. */

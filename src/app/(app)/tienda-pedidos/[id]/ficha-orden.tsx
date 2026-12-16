@@ -7,6 +7,7 @@ import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
+import type { EnvioDrop } from "@/lib/tienda/envio-drop";
 import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
 import { AdjuntoIcon, CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TransferirIcon } from "@/lib/nav-icons";
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
@@ -262,6 +263,28 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
         </ol>
       )}
       <p className="m-0 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">Solo lectura: se responde desde la Bandeja del CRM.</p>
+    </div>
+  );
+}
+
+/** Costa Rica (16 dic 2026): lo que Drop cargó en Shopify del envío del pedido (transportadora, guía y estado), en vez de Monday o SISCORE. */
+function EnvioDropBloque({ envio, motivo }: { envio: EnvioDrop | null; motivo: string | null }) {
+  if (!envio)
+    return <p className="m-0 text-sm text-muted-foreground">{motivo ?? "Drop todavía no ha cargado la guía de este pedido en Shopify."}</p>;
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <b>{envio.transportadora ?? "Transportadora sin nombre"}</b>
+        <Pastilla tono={envio.situacion === "entregado" ? "exito" : envio.situacion === "fallido" ? "peligro" : envio.situacion === "en_camino" ? "aviso" : "neutro"}>{envio.estado}</Pastilla>
+        {envio.fecha && <span className="text-muted-foreground">{formatearFecha(envio.fecha.slice(0, 10))}</span>}
+        {envio.url && (
+          <a href={envio.url} target="_blank" rel="noopener noreferrer" className="ml-auto text-xs font-medium text-primario underline-offset-2 hover:underline">
+            Rastrear la guía<span className="sr-only"> (se abre en una pestaña nueva)</span>
+          </a>
+        )}
+      </div>
+      {envio.guia && <span className="text-xs text-muted-foreground">Guía {envio.guia}</span>}
+      {envio.envios > 1 && <span className="text-xs text-warning">Este pedido tiene {envio.envios} envíos: se muestra el más nuevo.</span>}
     </div>
   );
 }
@@ -556,9 +579,11 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           </Seccion>
           )}
 
-          <Seccion id={sid("entrega")} titulo={S("entrega").titulo} icono={S("entrega").icono} extra={zona ? <span className="text-xs text-muted-foreground">{zona === "Interior" ? "Interior · por transportadora" : "Ciudad · repartidor"}</span> : undefined}>
-            <ActualizarPedido key={orden.id} ordenId={orden.id} entrega={entrega} interior={zona === "Interior"} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />
-            {entrega ? (
+          <Seccion id={sid("entrega")} titulo={S("entrega").titulo} icono={S("entrega").icono} extra={orden.esDrop ? <span className="text-xs text-muted-foreground">Drop · la transportadora la elige Drop</span> : zona ? <span className="text-xs text-muted-foreground">{zona === "Interior" ? "Interior · por transportadora" : "Ciudad · repartidor"}</span> : undefined}>
+            {!orden.esDrop && <ActualizarPedido key={orden.id} ordenId={orden.id} entrega={entrega} interior={zona === "Interior"} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />}
+            {orden.esDrop ? (
+              <EnvioDropBloque envio={orden.envioDrop ?? null} motivo={orden.envioDropMotivo ?? null} />
+            ) : entrega ? (
               <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <b>{entrega.fuente === "siscore" ? `Servientrega · guía ${entrega.guia}` : `Monday${entrega.repartidor ? ` · ${entrega.repartidor}` : ""}`}</b>
@@ -604,8 +629,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <VerificarDevolucion key={`${d.itemId}|${d.nota ?? ""}`} fila={d} puede={!!orden.puedeVerificar} />
             ))}
             <dl className="m-0 flex flex-col gap-1.5">
-              <Dato etiqueta="Transportista">{o.transportista ?? "—"}</Dato>
-              {o.guia && <Dato etiqueta="Guía">{o.guia}</Dato>}
+              <Dato etiqueta="Transportista">{orden.envioDrop?.transportadora ?? o.transportista ?? "—"}</Dato>
+              {(orden.envioDrop?.guia ?? o.guia) && <Dato etiqueta="Guía">{orden.envioDrop?.guia ?? o.guia}</Dato>}
               {(o.despachada_en || o.fecha_envio) && <Dato etiqueta="Despachado">{formatearFecha((o.despachada_en ?? o.fecha_envio)!.slice(0, 10))}</Dato>}
               {o.entregada_en && <Dato etiqueta="Entregado">{formatearFecha(o.entregada_en.slice(0, 10))}</Dato>}
               {o.fecha_devolucion && <Dato etiqueta="Devuelto">{formatearFecha(o.fecha_devolucion)}</Dato>}
