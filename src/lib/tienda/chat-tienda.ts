@@ -228,6 +228,22 @@ export function ventana24(
 }
 
 /** Si un error de iComfly al mandar texto es por la ventana de 24 h (entonces hace falta una plantilla). */
+/**
+ * El límite de seguridad del conector de iComfly (16 dic 2026, una asesora de Oferfy: «Límite de seguridad del conector (no es una falla ni una caída de iComfly)… cada 2 min al mismo
+ * número. Espera ~38s…»). Lo pone iComfly, no el sistema: frena los mensajes seguidos al mismo cliente y el cupo del conector. Devuelve cuántos segundos esperar (por defecto 30, entre 1 y
+ * 180) o null si el error es otro.
+ */
+export function limiteDeIcomfly(error: string | null | undefined): { esperaSeg: number } | null {
+  const e = error ?? "";
+  if (!/l[ií]mite de seguridad|vas muy r[aá]pido/i.test(e)) return null;
+  const s = Number(e.match(/espera\s*~?\s*(\d+)\s*s/i)?.[1] ?? 30);
+  return { esperaSeg: Math.min(Math.max(Number.isFinite(s) ? s : 30, 1), 180) };
+}
+
+/** El aviso de ese límite para una persona, con los segundos que faltan. */
+export const textoLimiteIcomfly = (segundos: number) =>
+  `iComfly limita los mensajes seguidos al mismo cliente (no es una falla del sistema ni de iComfly). Podrás enviar de nuevo en ${segundos} s; lo escrito queda en el cuadro.`;
+
 export const esErrorDeVentana = (error: string) =>
   /24 ?h|ventana|window|re-?engagement|131047|fuera de la ventana|plantilla/i.test(
     error,
