@@ -142,3 +142,15 @@ test("el WhatsApp de la guía: fallido si WhatsApp lo rechazó, ok si algún men
   assert.equal(avisoDeGuia([{ ...base, id: 3, de: "cliente" as const, tipo: "text", texto: guia, estado: null }], guia), "sin_mensaje", "lo que dice el cliente no cuenta");
   assert.equal(avisoDeGuia([], guia), "sin_mensaje");
 });
+
+test("el límite de seguridad del conector de iComfly: segundos de espera o null si es otro error", async () => {
+  const { limiteDeIcomfly, textoLimiteIcomfly } = await import("./chat-tienda");
+  const real = "Límite de seguridad del conector (no es una falla ni una caída de iComfly): máximo 3 mensajes cada 2 min al mismo número. Espera ~38s. Cupo del conector en las últimas 24 h: 40 de 100.";
+  assert.deepEqual(limiteDeIcomfly(real), { esperaSeg: 38 });
+  assert.deepEqual(limiteDeIcomfly("Vas muy rápido. Espera ~7s antes del siguiente mensaje"), { esperaSeg: 7 });
+  assert.deepEqual(limiteDeIcomfly("Límite de seguridad del conector"), { esperaSeg: 30 });
+  assert.deepEqual(limiteDeIcomfly("Límite de seguridad. Espera ~900s"), { esperaSeg: 180 });
+  assert.equal(limiteDeIcomfly("Teléfono no válido"), null);
+  assert.equal(limiteDeIcomfly(undefined), null);
+  assert.match(textoLimiteIcomfly(38), /Podrás enviar de nuevo en 38 s/);
+});
