@@ -110,7 +110,7 @@ export function AplicarDropi({ puedeEscribir }: { puedeEscribir: boolean }) {
       {
         tipo: "aplicar",
         k,
-        cambios: cambios.map(({ id, tipo, quitarPrivados, restaurar, nuevo, producto, nombre, guia, precio, sugerido, descripcion, fotos, galeria, datos, privatizar, stock, devolver, reserva, republicar, sumar }) => ({
+        cambios: cambios.map(({ id, tipo, quitarPrivados, restaurar, nuevo, producto, nombre, guia, precio, sugerido, descripcion, fotos, galeria, datos, privatizar, stock, devolver, reserva, republicar, pack, sumar }) => ({
           id,
           tipo,
           quitarPrivados,
@@ -124,7 +124,7 @@ export function AplicarDropi({ puedeEscribir }: { puedeEscribir: boolean }) {
           descripcion,
           fotos,
           galeria,
-          datos: tipo === "privatizar" ? privatizar : tipo === "stock" ? stock : tipo === "reserva" ? reserva : tipo === "apagar" ? devolver : tipo === "republicar" ? (republicar ?? sumar) : datos,
+          datos: tipo === "privatizar" ? privatizar : tipo === "stock" ? stock : tipo === "reserva" ? reserva : tipo === "apagar" ? devolver : tipo === "republicar" ? (pack ?? republicar ?? sumar) : datos,
         })),
       },
       origen,
@@ -189,7 +189,9 @@ export function AplicarDropi({ puedeEscribir }: { puedeEscribir: boolean }) {
                     ? `Sin stock en Dropi, pero no deja archivarlo por órdenes en curso: quedó una tarea para archivarlo en un mes`
                     : r
                     ? r.ok
-                      ? c.tipo === "republicar" && c.republicar
+                      ? c.tipo === "republicar" && c.pack
+                        ? `Pack x${c.pack.pack} creado: ID nuevo ${r.nuevo ?? "—"} en 0 (las ${c.pack.temporal} temporales ya salieron). El ID ${c.producto} sigue activo con su stock${r.aviso ? `. ${r.aviso}` : ""}`
+                        : c.tipo === "republicar" && c.republicar
                         ? `Republicada: ID nuevo ${r.nuevo ?? "—"} en 0 (las ${c.republicar.temporal} temporales ya salieron). El ID ${c.producto} sigue activo con su stock de la bodega de Dropi: quedó la tarea de pedirle a Dropi el traslado${r.b280 ? ` de ${r.b280} u.` : ""} (con el mensaje listo) y la de archivarlo en un mes${r.aviso ? `. ${r.aviso}` : ""}`
                         : c.tipo === "republicar"
                         ? `Republicada: ID nuevo ${r.nuevo ?? "—"}; la vieja quedó ${r.archivoPendiente ? "sin stock (Dropi no deja archivarla por órdenes en curso: quedó una tarea para archivarla en un mes)" : "archivada y sin stock"}${r.aviso ? `. ${r.aviso} Quedó una tarea para hacerlo.` : ""}`
@@ -316,9 +318,11 @@ function DetalleCambio({ c }: { c: CambioParaDropi }) {
   if (c.tipo === "republicar")
     return (
       <>
-        <span className="font-medium">Republicar{c.republicar ? " (bodega de Dropi)" : ""}: {c.publicacion}</span>
+        <span className="font-medium">{c.pack ? `Pack x${c.pack.pack} «${c.pack.nombre}»` : `Republicar${c.republicar ? " (bodega de Dropi)" : ""}`}: {c.publicacion}</span>
         <span className="text-xs">
-          {c.republicar
+          {c.pack
+            ? `Un producto nuevo en Dropi con los datos y fotos de este, a ${c.precio != null ? c.precio.toLocaleString("es-PA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "su precio"}, creado con ${c.pack.temporal} unidades temporales en nuestra bodega que enseguida se sacan (queda en 0). El ID ${c.producto} no se toca: sigue activo con su stock.`
+            : c.republicar
             ? `Un producto nuevo en Dropi con los mismos datos y fotos, creado con ${c.republicar.temporal} unidades temporales en nuestra bodega que enseguida se sacan (queda en 0). El ID ${c.producto} no se toca: Dropi traslada su stock al nuevo.`
             : `Un producto nuevo en Dropi con los mismos datos, fotos y stock${c.sumar ? `, más ${c.sumar.sumar.toLocaleString("es-PA")} u. que llegaron en ${c.sumar.nombreBodega}` : ""}; el ID ${c.producto} queda archivado y sin stock.`}
         </span>
@@ -389,7 +393,7 @@ function ElegirCambios({ cambios, alAplicar, cerrar }: { cambios: CambioParaDrop
               <button
                 type="button"
                 aria-pressed={pospuesto}
-                aria-label={`${pospuesto ? "Incluir de nuevo" : "Posponer"}: ${c.tipo === "republicar" ? `republicar ${c.publicacion}` : c.tipo === "archivar" ? `${c.restaurar ? "sacar de Archivados" : "archivar"} ${c.publicacion}` : c.tipo === "crear" ? `publicar ${c.datos?.nombre || c.publicacion}` : c.tipo === "privatizar" ? `privatizar ${c.publicacion} a ${c.privatizar?.dropshipper || c.privatizar?.correo}` : c.tipo === "stock" ? `stock de ${c.publicacion}` : c.tipo === "reserva" ? `reserva de ${c.publicacion} para ${c.reserva?.correo}` : (c.nombre ?? c.publicacion)}`}
+                aria-label={`${pospuesto ? "Incluir de nuevo" : "Posponer"}: ${c.tipo === "republicar" ? `${c.pack ? "pack x2 de" : "republicar"} ${c.publicacion}` : c.tipo === "archivar" ? `${c.restaurar ? "sacar de Archivados" : "archivar"} ${c.publicacion}` : c.tipo === "crear" ? `publicar ${c.datos?.nombre || c.publicacion}` : c.tipo === "privatizar" ? `privatizar ${c.publicacion} a ${c.privatizar?.dropshipper || c.privatizar?.correo}` : c.tipo === "stock" ? `stock de ${c.publicacion}` : c.tipo === "reserva" ? `reserva de ${c.publicacion} para ${c.reserva?.correo}` : (c.nombre ?? c.publicacion)}`}
                 onClick={() => alternar(c.id)}
                 className={`inline-flex min-h-9 shrink-0 items-center rounded-md border px-3 py-1.5 text-xs font-medium ${anilloFoco} ${pospuesto ? "border-foreground bg-accent text-foreground" : "border-border bg-card hover:bg-muted"}`}
               >

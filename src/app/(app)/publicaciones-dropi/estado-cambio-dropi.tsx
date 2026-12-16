@@ -185,7 +185,9 @@ function EstadoRepublicar({ c }: { c: CambioDropiVista }) {
     return (
       <span className="flex items-center gap-1.5 text-xs text-success">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
-        Republicada en Dropi el {fecha(c.aplicadoEn ?? c.creadoEn)}{c.nuevoDropiId ? ` como ID ${c.nuevoDropiId}` : ""}: esta quedó archivada y sin stock.
+        {c.pack
+          ? `Pack x2 «${c.pack.nombre}» creado en Dropi el ${fecha(c.aplicadoEn ?? c.creadoEn)}${c.nuevoDropiId ? ` como ID ${c.nuevoDropiId}` : ""}: nació en 0 y esta publicación sigue activa.`
+          : `Republicada en Dropi el ${fecha(c.aplicadoEn ?? c.creadoEn)}${c.nuevoDropiId ? ` como ID ${c.nuevoDropiId}` : ""}: esta quedó archivada y sin stock.`}
       </span>
     );
   return (
@@ -194,8 +196,10 @@ function EstadoRepublicar({ c }: { c: CambioDropiVista }) {
       {c.estado === "error" && republicacionSinTocarDropi(c.error, c.nuevoDropiId)
         ? `Esta no se republica desde el sistema: ${c.error} Dropi no se tocó. Republícala a mano en Dropi y quítala de la cola con «Deshacer» en «Cambios pendientes para Dropi»; la nueva aparece en «Sin publicación», donde se crea copiando los datos de esta.`
         : c.estado === "error"
-          ? `No se pudo republicar en Dropi: ${c.error ?? "sin detalle"} Se sigue desde ahí al pulsar «Aplicar en Dropi».`
-          : "Republicación pendiente: pulsa «Aplicar en Dropi» con Dropi abierto."}
+          ? `No se pudo ${c.pack ? "crear el Pack x2" : "republicar"} en Dropi: ${c.error ?? "sin detalle"} Se sigue desde ahí al pulsar «Aplicar en Dropi».`
+          : c.pack
+            ? `Pack x2 «${c.pack.nombre}» pendiente: pulsa «Aplicar en Dropi» con Dropi abierto.`
+            : "Republicación pendiente: pulsa «Aplicar en Dropi» con Dropi abierto."}
     </span>
   );
 }
