@@ -41,6 +41,8 @@ export interface ColumnaTabla<F, C = undefined> extends ColumnaDef {
    * además, cada grupo cierra con una fila de subtotal que suma solo sus filas.
    */
   total?: (filas: F[]) => ReactNode;
+  /** Lo que se dibuja en el encabezado de la columna en vez de su nombre (p. ej. un botón para ordenar). El nombre sigue siendo `label` en el menú «Columnas». */
+  encabezado?: ReactNode;
 }
 
 /** Las clases de la alineación de una columna: centrada (y del ancho de su contenido) o a la derecha. */
@@ -307,7 +309,7 @@ export function TablaDatos<F, C = undefined>({
   const encabezadoFijo: CeldaFija[] | undefined = fijarEncabezado
     ? [
         ...(seleccion ? [{ contenido: null, clase: claseEncabezadoCasilla }] : []),
-        ...visibles_.map((c) => ({ contenido: c.label, clase: `${claseEncabezadoColumna} ${claseAlinear(c.alinear)}` })),
+        ...visibles_.map((c) => ({ contenido: c.encabezado ?? c.label, clase: `${claseEncabezadoColumna} ${claseAlinear(c.alinear)}` })),
         ...(accion ? [{ contenido: accion.fija ? accion.etiqueta : null, clase: claseEncabezadoColumna }] : []),
       ]
     : undefined;
@@ -405,7 +407,9 @@ export function TablaDatos<F, C = undefined>({
                   }`}
                 >
                   {asaColumnas && <ArrastrarIcon className="mr-1 -ml-1.5 inline-block h-3.5 w-3.5 align-[-2px] text-muted-foreground/70" />}
-                  {c.descripcion ? (
+                  {c.encabezado ? (
+                    c.encabezado
+                  ) : c.descripcion ? (
                     <Tooltip texto={c.descripcion}>
                       <span tabIndex={0} className="cursor-help border-b border-dotted border-muted-foreground/60">
                         {c.label}
