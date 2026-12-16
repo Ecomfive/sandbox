@@ -152,6 +152,12 @@ export function soloCortesiaDesde(mensajes: readonly MensajeChat[], marca: { en:
 }
 
 /**
+ * ¿Lo que el cliente escribió sin respuesta (sus mensajes seguidos al final del chat) es solo cortesía («ok gracias»)? Para marcar el chat como leído solo al abrirlo (16 dic 2026,
+ * pedido de Jhokser): una pregunta, un dato, una foto o un audio no cuentan, ahí manda una persona.
+ */
+export const soloCortesiaAlFinal = (mensajes: readonly MensajeChat[]): boolean => soloCortesiaDesde(mensajes, { en: null, mensaje: null });
+
+/**
  * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras
  * iComfly no cuente mensajes sin abrir. Un mensaje nuestro o del bot que WhatsApp no entregó (los recordatorios automáticos) no es el cliente escribiendo: no
  * vuelve a poner en la lista un chat que ya se marcó (11 dic 2026: pasaba cada vez que el flujo reintentaba y fallaba).
