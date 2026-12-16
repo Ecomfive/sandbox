@@ -6,7 +6,8 @@ import { COOKIE_STATE_GMAIL, firmarStateGmail, MINUTOS_STATE_GMAIL, nuevoNonceGm
 export const dynamic = "force-dynamic";
 
 /**
- * «Conectar mi correo» (Facturas del equipo): quien puede modificar `facturas-equipo` conecta SU Gmail. Arma un `state`
+ * «Conectar mi correo» (Facturas del equipo): quien puede modificar `facturas-equipo` conecta SU Gmail. Con `?otro=1`
+ * («Agregar otro correo») Google pide elegir la cuenta en vez de proponer la de la persona. Arma un `state`
  * firmado (persona + número de una vez + vencimiento), deja el número en una cookie httpOnly y manda a la pantalla de Google.
  */
 export async function GET(req: NextRequest) {
@@ -17,7 +18,8 @@ export async function GET(req: NextRequest) {
   if (!cfg) return NextResponse.redirect(new URL("/facturas-equipo?gmail=sin-variables", req.url));
   const nonce = nuevoNonceGmail();
   const state = firmarStateGmail({ usuarioId: usuario.id, nonce, vence: Date.now() + MINUTOS_STATE_GMAIL * 60_000 }, cfg.clave);
-  const r = NextResponse.redirect(urlAutorizacionGmail(cfg, state, usuario.email));
+  const otro = req.nextUrl.searchParams.get("otro") === "1";
+  const r = NextResponse.redirect(urlAutorizacionGmail(cfg, state, otro ? null : usuario.email));
   r.cookies.set(COOKIE_STATE_GMAIL, nonce, { httpOnly: true, secure: true, sameSite: "lax", path: "/api/facturas/gmail", maxAge: MINUTOS_STATE_GMAIL * 60 });
   return r;
 }

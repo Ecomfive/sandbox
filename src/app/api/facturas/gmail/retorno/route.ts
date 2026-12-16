@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUsuarioActual, motivoSinModulo } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { configGmail, correoDeLaCuenta, guardarConexionGmail, intercambiarCodigoGmail } from "@/lib/finanzas/facturas-gmail";
+import { configGmail, CORREO_DE_OTRA_PERSONA, correoDeLaCuenta, guardarConexionGmail, intercambiarCodigoGmail } from "@/lib/finanzas/facturas-gmail";
 import { ALCANCE_GMAIL, COOKIE_STATE_GMAIL, verificarStateGmail } from "@/lib/finanzas/facturas-gmail-oauth";
 import { inicioHistorial } from "@/lib/finanzas/facturas-procesar";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     if (!tokens.alcances.includes(ALCANCE_GMAIL)) return volver("sin-permiso");
     correo = await correoDeLaCuenta(tokens.accessToken);
     const g = await guardarConexionGmail(createServiceClient(), cfg, usuario.id, correo, tokens, inicioHistorial());
-    if (g.error) return volver("error");
+    if (g.error) return volver(g.error === CORREO_DE_OTRA_PERSONA ? "de-otra-persona" : "error");
   } catch {
     return volver("error");
   }

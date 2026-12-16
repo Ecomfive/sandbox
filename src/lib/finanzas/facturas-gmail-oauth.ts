@@ -75,7 +75,8 @@ export function verificarStateGmail(
 
 /**
  * La pantalla de Google. `access_type=offline` + `prompt=consent` para que siempre devuelva el refresh token; `hd` sugiere la
- * cuenta de la empresa (la app interna rechaza las demás de todos modos).
+ * cuenta de la empresa (la app interna rechaza las demás de todos modos). Con `correoSugerido` propone esa cuenta; sin él
+ * («Agregar otro correo») Google pide elegir la cuenta.
  */
 export function urlAutorizacionGmail(cfg: Pick<ConfigGmail, "clientId" | "redirectUri">, state: string, correoSugerido?: string | null): string {
   const p = new URLSearchParams({
@@ -90,6 +91,7 @@ export function urlAutorizacionGmail(cfg: Pick<ConfigGmail, "clientId" | "redire
     state,
   });
   if (correoSugerido && /^[^\s@]+@ecomfive\.io$/i.test(correoSugerido)) p.set("login_hint", correoSugerido);
+  else p.set("prompt", "consent select_account");
   return `${URL_AUTORIZACION_GOOGLE}?${p.toString()}`;
 }
 

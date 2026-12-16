@@ -1495,6 +1495,7 @@ export const GUIAS: GuiaModulo[] = [
         titulo: "Mis facturas",
         pasos: [
           "«Conectar mi correo» abre la pantalla de Google: entra con tu cuenta de @ecomfive.io y acepta el permiso de leer. El sistema solo lee: nunca envía, borra ni cambia nada de tu correo, y puedes desconectarlo cuando quieras.",
+          "¿Usas otra cuenta @ecomfive.io (por ejemplo, una de compras)? «+ Agregar otro correo» la suma: Google te pide elegir la cuenta. Cada correo tiene su propio «Leer mis correos» y «Desconectar este correo». Un correo se conecta una sola vez: si ya lo conectó otra persona, el sistema te lo dice.",
           "«Leer mis correos» busca los correos con factura, recibo o cobro de los últimos 12 meses (la primera vez) y la IA decide cuáles son un cobro de verdad: un recibo de pago sí, una promoción o un aviso de envío no. Va por tandas y muestra cuántos lleva; «Parar» lo deja para después. Los correos que no son cobros no se guardan.",
           "De cada cobro guarda el servicio, el monto, la fecha, el número, la tarjeta (últimos 4) y el PDF si venía adjunto. Abajo ves todo lo que encontró y en qué quedó: «Por revisar», «En el libro», «Devuelta» (con la nota de María José) o «Descartada».",
           "La misma factura que llega a dos personas se guarda una sola vez.",
@@ -1521,6 +1522,14 @@ export const GUIAS: GuiaModulo[] = [
           "Arriba: cuántas hay activas, cuánto cuestan al mes en dólares (las anuales divididas entre 12), cuántas cobran en los próximos 7 días y cuántas entran solas al libro.",
           "«No llegó» avisa cuando pasó la fecha del próximo cobro y no apareció la factura. «Dar de baja» la saca de las cuentas cuando ya no se usa.",
           "Quien no revisa ve solo las suscripciones de su correo.",
+        ],
+      },
+      {
+        titulo: "Equipo (María José)",
+        pasos: [
+          "Lista a todas las personas con acceso a Facturas del equipo: qué correos conectó cada una, cuándo leyó por última vez, cuántas facturas salieron de su correo y cuántas siguen por revisar. Primero aparece quien todavía no conectó su correo, para avisarle.",
+          "Para sumar a alguien: Usuarios y roles › la persona › Permisos propios › «Facturas del equipo» con «Puede modificar». Después esa persona entra a «Mis facturas» y conecta su correo.",
+          "Solo se pueden conectar cuentas @ecomfive.io. Las facturas que llegan a un Gmail personal se reenvían a un correo @ecomfive.io ya conectado.",
         ],
       },
     ],
@@ -2615,6 +2624,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-16", titulo: "Facturas del equipo: más de un correo por persona y pestaña «Equipo»", texto: "En «Mis facturas», «+ Agregar otro correo» suma otra cuenta @ecomfive.io (por ejemplo, una de compras) y cada correo se lee por separado. La nueva pestaña «Equipo» (para quien revisa) muestra quién tiene acceso, quién ya conectó su correo, cuándo leyó y cuántas facturas salieron de cada uno.", modulo: "facturas-equipo", href: "/facturas-equipo/equipo" },
   { fecha: "2026-12-16", titulo: "Facturas del equipo: cada plan es su propia suscripción y las listas se ordenan por fecha", texto: "Dos planes del mismo servicio ya no se mezclan: Claude Team y Claude Max quedan como dos suscripciones, cada una con su día de cobro y su próximo cobro. Un ajuste suelto de un plan (un prorrateo al sumar usuarios) queda en su suscripción sin mover el día de cobro. En «Mis facturas» y en la «Bandeja de revisión» la flecha junto a «Fecha» cambia entre más recientes y más antiguas primero; Suscripciones va por el próximo cobro.", modulo: "facturas-equipo", href: "/facturas-equipo/suscripciones" },
   { fecha: "2026-12-16", titulo: "Dropi Panamá se actualiza solo cada 3 horas", texto: "Con la extensión «Ecomfive · Dropi» 0.10.0, si en tu Chrome está abierto Dropi Panamá con la sesión de ECOMFIVE, el sistema se actualiza solo cada 3 horas, de 7 a. m. a 10 p. m.: abre «Actualizar Dropi» en una pestaña de fondo, trae pedidos, cartera, retiros, stock, ventas y competencia, y la cierra al terminar. Si varias personas tienen la sesión abierta, corre una sola vez. En Datos sale como «Automática · tu nombre». Si la sesión de Dropi venció o Dropi no está abierto, no hace nada: sigue funcionando el botón «Actualizar».", modulo: "actualizar-datos", href: "/actualizar-datos" },
   { fecha: "2026-12-16", titulo: "Facturas del equipo: las facturas llegan solas desde el correo", texto: "Nueva entrada en Contabilidad y cierre. Cada quien conecta su correo de @ecomfive.io (solo lectura) y pulsa «Leer mis correos»: la IA busca las facturas y recibos de las apps y servicios que pagamos en los últimos 12 meses y guarda cada una con su PDF. María José las verifica en «Bandeja de revisión» y pasan al libro con el PDF de comprobante; puede dejar que las próximas de un servicio entren solas. «Suscripciones» muestra cada servicio con su día de cobro, el próximo y cuánto cuestan al mes. Hace falta la migración 1033.", modulo: "facturas-equipo", href: "/facturas-equipo" },
