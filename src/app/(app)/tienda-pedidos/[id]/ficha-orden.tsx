@@ -388,6 +388,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
   }
   const sid = (id: string) => `${id}-${orden.id}`;
   const S = (id: (typeof SECCIONES)[number]["id"]) => SECCIONES.find((x) => x.id === id)!;
+  // Costa Rica (16 dic 2026): los cambios y reembolsos se manejan por el grupo de WhatsApp con Drop, no por el tablero de Monday: sin casos, la sección no se dibuja.
+  const sinPostventaDeMonday = !!orden.esDrop && !orden.postventa.length;
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
@@ -401,7 +403,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {/* Un botón por cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. `shrink-0`: sin él, la columna con altura fija
               los aplastaba a cero y no se veían (1 dic 2026). En una ficha ancha van todos a la vista (en dos filas si hace falta). */}
           <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex shrink-0 gap-1.5 overflow-x-auto border-y @2xl:top-0 @2xl:flex-wrap border-border bg-card px-5 py-2">
-            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify)).map((s) => (
+            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify) && (s.id !== "postventa" || !sinPostventaDeMonday)).map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -690,6 +692,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
             </dl>
           </Seccion>
 
+          {!sinPostventaDeMonday && (
           <Seccion id={sid("postventa")} titulo={S("postventa").titulo} icono={S("postventa").icono} extra={<span className="text-xs text-muted-foreground">del tablero de Monday</span>}>
             {orden.postventa.length ? (
               orden.postventa.map((c, i) => <CasoPostventa key={i} c={c} codigoPais={codigoPais} />)
@@ -697,6 +700,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <p className="m-0 text-sm text-muted-foreground">Monday no tiene cambios, reembolsos ni complementos de este pedido.</p>
             )}
           </Seccion>
+          )}
 
           <Seccion id={sid("notas")} titulo={S("notas").titulo} icono={S("notas").icono} extra={<span className="text-xs text-muted-foreground">quedan en el sistema, no en Shopify</span>}>
             <NotasOrden key={`${orden.id}-${orden.notas.length}`} ordenId={orden.id} notas={orden.notas} puedeEscribir={puedeEscribir} />

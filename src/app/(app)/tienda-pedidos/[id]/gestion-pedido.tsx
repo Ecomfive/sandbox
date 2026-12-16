@@ -1,5 +1,6 @@
 "use client";
 
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -288,10 +289,12 @@ export function GestionPedido({
             ),
       );
     }
+    // Costa Rica (16 dic 2026): lo prepara Drop (carga la guía en Shopify); aquí no se marca ni se deshace.
+    const deDrop = codigoPais === PAIS_DE_DROP;
     botones.push(
       preparado
-        ? hecho("preparado", "Preparado", entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
-        : boton("preparado", "Marcar preparado", confirmado ? undefined : "Primero marca el pedido como confirmado"),
+        ? hecho("preparado", "Preparado", deDrop ? "Lo preparó Drop" : entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", !deDrop && estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
+        : boton("preparado", "Marcar preparado", deDrop ? "En Costa Rica lo prepara Drop: se marca solo cuando Drop carga la guía" : confirmado ? undefined : "Primero marca el pedido como confirmado"),
     );
     botones.push(
       entregadoYa

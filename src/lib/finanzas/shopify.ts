@@ -133,7 +133,7 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     },
     origen_clave: huella(`ventas|${llave}`),
   };
-  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o) };
+  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
 }
 
 /** Cuándo se preparó en Shopify: el primer «fulfillment» que no se canceló (14 nov 2026); null si no hay. */
@@ -145,6 +145,21 @@ export function despachoDeShopify(o: Record<string, unknown>): string | null {
     .filter((t) => Number.isFinite(t))
     .sort((a, b) => a - b);
   return fechas.length ? new Date(fechas[0]).toISOString() : null;
+}
+
+/**
+ * ¿En esta tienda Shopify es la fuente de la entrega? (16 dic 2026) En Costa Rica el despacho es Drop: no hay Monday ni SISCORE y quien marca «Entregado» es la coordinadora logística
+ * en Shopify, así que el estado entregado se toma de ahí. En Panamá lo sigue poniendo Monday o Servientrega (y el sistema lo escribe en Shopify), por eso no se lee al revés.
+ */
+export const entregaDeShopify = (tienda: string) => /COSTA RICA/i.test(tienda);
+
+/** Cuándo se entregó según Shopify: el envío más reciente que no se canceló y que dice `delivered`; null si ninguno. */
+export function entregaEnShopify(o: Record<string, unknown>): string | null {
+  const fs = Array.isArray(o.fulfillments) ? (o.fulfillments as Record<string, unknown>[]) : [];
+  const vivos = fs.filter((f) => f && f.status !== "cancelled" && f.status !== "error");
+  if (!vivos.length || !vivos.every((f) => String(f.shipment_status ?? "").toLowerCase() === "delivered")) return null;
+  const cuando = vivos.map((f) => Date.parse(String(f.updated_at ?? f.created_at ?? ""))).filter((t) => Number.isFinite(t));
+  return new Date(cuando.length ? Math.max(...cuando) : Date.now()).toISOString();
 }
 
 /** La página siguiente del encabezado `Link` de Shopify (`<…page_info=…>; rel="next"`), o null. */
