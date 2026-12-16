@@ -92,3 +92,11 @@ test("nombres de lista y primer pedido", async () => {
   assert.deepEqual(argumentosPara(esquema, { pedido: "abc", limite: 5 }, []), { pedido_id: "abc" });
   assert.equal(argumentosPara(esquema, {}, []), null);
 });
+
+test("«identificador» es el pedido y «estado» se llena; el número de orden va primero", async () => {
+  const { argumentosPara, primerPedido } = await import("./prueba-conector");
+  const esquema = { properties: { identificador: { type: "string" }, ver_envio_effi: { type: "boolean" } }, required: ["identificador"] };
+  assert.deepEqual(argumentosPara(esquema, { pedido: "CR-1001" }, []), { identificador: "CR-1001" });
+  assert.deepEqual(argumentosPara({ properties: { estado: { type: "string" }, limite: { type: "number" } } }, { estado: "Entregado", limite: 3 }, ["estado", "limite"]), { estado: "Entregado", limite: 3 });
+  assert.equal(primerPedido({ pedidos: [{ id: 99, order_number: "CR-1001" }] }), "CR-1001");
+});

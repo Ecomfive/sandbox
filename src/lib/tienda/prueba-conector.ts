@@ -28,7 +28,7 @@ export const sinDatos = (t: string) =>
     .trim();
 
 /** Qué valor se le da a un parámetro, según cómo se llame. */
-export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion" | "pedido";
+export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion" | "pedido" | "estado";
 export type Valores = Partial<Record<Dato, string | number>>;
 
 function datoDe(nombre: string, tipo: string): Dato | null {
@@ -36,7 +36,8 @@ function datoDe(nombre: string, tipo: string): Dato | null {
   if (/^(limite|limit|top|cantidad|max|n)$/.test(n)) return "limite";
   if (/^(dias|days|ultimos_dias|rango_dias)$/.test(n)) return "dias";
   if (/conversa|conversation|chat_id/.test(n)) return "conversacion";
-  if (/^(pedido|order|orden|pedido_id|order_id|orden_id|id_pedido|numero_pedido|order_number|pedidoid|orderid)$/.test(n)) return "pedido";
+  if (/^(pedido|order|orden|pedido_id|order_id|orden_id|id_pedido|numero_pedido|order_number|pedidoid|orderid|identificador)$/.test(n)) return "pedido";
+  if (/^(estado|status)$/.test(n)) return "estado";
   if (/etiqueta|label|tag/.test(n)) return /(^|_)id$/.test(n) || tipo === "integer" || tipo === "number" ? "etiquetaId" : "etiqueta";
   if (/^(texto|query|busqueda|buscar|q|palabra|frase|termino|search|keyword)$/.test(n)) return "texto";
   return null;
@@ -246,7 +247,8 @@ export function primerPedido(datos: unknown): string | number | null {
   const lista = primeraLista(datos);
   const x = lista?.find(esObjeto);
   if (!x) return null;
-  for (const k of ["id", "pedido_id", "order_id", "numero", "number", "pedido"]) {
+  // El número de orden primero (es lo que el equipo ve); el detalle también acepta el ID interno.
+  for (const k of ["order_number", "numero", "number", "id", "pedido_id", "order_id", "pedido"]) {
     const v = x[k];
     if ((typeof v === "string" && v.length <= 60) || typeof v === "number") return v;
   }
