@@ -483,7 +483,7 @@ export const GUIAS: GuiaModulo[] = [
           "Si en Inventario › Recepción se anotó que llegó otra cantidad (pides 1.000 y llegan 960), el costo por unidad se divide por lo que llegó y la celda dice «de 1.000 pedidas».",
           "Una compra de la carga inicial que no encontró su orden de compra se une sola con su fila de Compras cuando esa compra aparece (mismo producto y mismo código), con lo que ya se le había cargado: no se cuenta dos veces.",
           "«Traer compras» trae las compras ahora (pasa solo al cambiar la etapa en Compras y cada día).",
-          "La hoja empezó con los productos que tienen stock en Panamá y sus compras (el Excel que revisó técnica): esas filas traen el costo final del Excel de María José como «costo final manual» (punto ámbar junto al costo). Lo que ya no tiene stock queda en el Excel histórico.",
+          "La hoja empezó con los productos que tienen stock en Panamá y sus compras (el Excel que revisó técnica): esas filas traen el costo final de ese archivo (lo armó técnica el 26 nov 2026 con las compras que tenían stock ese día; no es el Excel de María José) como «costo final manual» (punto ámbar junto al costo). Lo que ya no tiene stock queda en el Excel histórico.",
         ],
       },
       {
@@ -513,7 +513,9 @@ export const GUIAS: GuiaModulo[] = [
         titulo: "Alertas",
         pasos: [
           "«Con stock y sin costo» lista los productos con unidades en las bodegas de Panamá (y los de la lista «sin compra vinculada» de la carga inicial) que no tienen ningún costo en la hoja. «Cargar costo» abre «Agregar a mano» con ese producto.",
-          "«Por completar» cuenta las filas sin costos asociados ni costo final.",
+          "Cada compra nueva entra «Por aprobar» con su costo ya calculado: costo de compra + impuestos + envío + otros + financiamiento. En la columna «Estado», «Aprobar» deja ese costo como el costo de la fila, redondeado a 2 decimales; «No aprobar» la marca para revisarla (el costo sigue siendo el calculado) y «Deshacer» la devuelve a por aprobar. No hace falta escribir el costo final a mano.",
+          "Un costo aprobado queda fijo. Si después cargas impuestos, envío u otros, o cambias el financiamiento, la fila vuelve a «por aprobar» con el costo nuevo. Si lo que cambió fue una lectura de Compras o de Financiamientos, el costo aprobado no se mueve solo: la fila avisa «El cálculo cambió» y trae «Aprobar» con el costo nuevo.",
+          "Las tarjetas de arriba cuentan lo que falta: por aprobar sin costos asociados, por aprobar con costos asociados, no aprobadas y aprobadas cuyo cálculo cambió. El costo final escrito a mano sigue mandando sobre todo.",
           "«Quitar de la lista» (en «Con stock y sin costo») y «Quitar el producto de la hoja» (en el lápiz de una fila) sacan un producto que no va en la hoja (duplicado, marca que ya no se trae, inventario mal cargado), con su motivo. Sus filas no se borran, no vuelve a entrar desde Compras y se devuelve desde «Quitados de la hoja». Si el stock estaba mal cargado, hay que corregirlo también en Inventario.",
           "Las columnas «Precio Kenku» y «Precio ClickSi» guardan el precio de venta que se le da a cada tienda por producto (el mismo en todas sus filas) y debajo el margen sobre ese precio con el costo vigente.",
         ],
@@ -2573,6 +2575,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-16", titulo: "Costos de producto: aprobar el costo de cada compra", texto: "Cada compra nueva entra con su costo ya calculado (compra + impuestos + envío + otros + financiamiento) y, en la columna «Estado», los botones «Aprobar» y «No aprobar». Al aprobar queda ese costo, redondeado a 2 decimales, sin escribirlo a mano. Si después cambia el cálculo, la fila avisa para aprobarlo de nuevo.", modulo: "costos-mercancia", href: "/costos-mercancia" },
   { fecha: "2026-12-15", titulo: "Retiros de bodega: de la fecha más antigua a la más nueva", texto: "La lista de «Retiros de bodega» ahora va ordenada por la fecha de la orden, del retiro más antiguo al más reciente. Si un retiro no trae fecha, cuenta el día en que se subió.", modulo: "inventario-pedidos-despacho", href: "/inventario-pedidos-despacho/retiros" },
   { fecha: "2026-12-15", titulo: "Banco de videos: «Cortar el final y revisar»", texto: "Muchos videos buenos del producto terminan con la oferta de otra tienda («envío gratis, pago contra entrega, 50 % de descuento»). Ya no se descartan: en la ficha, un video no apto por algo del final muestra «Cortar desde 0:16 y revisar». Lo deja hasta un poco antes de lo que encontró la revisión, sin perder calidad, y la IA lo revisa otra vez. El botón «Cortar el final y revisar N videos», junto a «Revisar», lo hace con todos. Solo se corta si quedan 10 segundos o más.", modulo: "seleccion-productos", href: "/seleccion-productos" },
   { fecha: "2026-12-15", titulo: "Revisión de videos: el país de origen del producto no cuenta", texto: "La revisión con IA del banco de videos ya no marca no apto un video porque el frasco diga «USA» o «Made in USA», o porque la voz diga «importado de Estados Unidos»: eso es el origen del producto. Sigue contando el país o la ciudad donde lo vende otra tienda («envío a todo el Perú», «aquí en Ecuador»).", modulo: "seleccion-productos", href: "/seleccion-productos" },
