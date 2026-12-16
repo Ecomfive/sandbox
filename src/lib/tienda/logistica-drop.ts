@@ -1,7 +1,9 @@
 // Gestión de tienda › Logística de Costa Rica (16 dic 2026, pedido de Jhokser): el despacho es Drop, así que en vez de Monday y SISCORE se ven los pedidos del sistema que todavía no se
 // entregan con lo que iComfly sabe de su guía (transportadora, guía, estado). Lo puro (armar y ordenar las filas) tiene prueba; la lectura de iComfly vive en `drop-icomfly.ts`.
 
-import { situacionDeDrop, type PedidoIcomfly, type SituacionDrop } from "./drop-icomfly";
+import { buscarEnIcomfly, indexarPorNumero, situacionDeDrop, type PedidoIcomfly, type SituacionDrop } from "./drop-icomfly";
+
+export { buscarEnIcomfly, indexarPorNumero };
 
 /** Un pedido del sistema sin entregar, en la forma mínima que necesita esta pantalla. */
 export interface PedidoSinEntregar {
@@ -23,30 +25,6 @@ export interface FilaDrop extends PedidoSinEntregar {
   estadoIcomfly: string | null;
   /** Días desde que entró el pedido. */
   dias: number;
-}
-
-const SOLO_DIGITOS = (n: string) => (/^[A-Z]{0,4}\d{3,}$/.test(n) ? n.replace(/\D/g, "") : null);
-
-/**
- * Un mapa para buscar un pedido de iComfly por cualquiera de sus números. Primero el número de Shopify tal cual, luego el propio de iComfly y, al final, solo por los dígitos (16 dic 2026: iComfly puede
- * dar «1985» donde el sistema dice «NV1985»); un número exacto siempre gana a uno por dígitos.
- */
-export function indexarPorNumero(pedidos: readonly PedidoIcomfly[]): Map<string, PedidoIcomfly> {
-  const m = new Map<string, PedidoIcomfly>();
-  const poner = (k: string, p: PedidoIcomfly) => {
-    if (!m.has(k)) m.set(k, p);
-  };
-  for (const p of pedidos) poner(p.numero, p);
-  for (const p of pedidos) for (const n of p.numeros) poner(n, p);
-  for (const p of pedidos) for (const n of p.numeros) { const d = SOLO_DIGITOS(n); if (d) poner(`d:${d}`, p); }
-  return m;
-}
-
-/** El pedido de iComfly de un número del sistema («NV1985»): exacto y, si no, por los dígitos. */
-export function buscarEnIcomfly(indice: ReadonlyMap<string, PedidoIcomfly>, numero: string): PedidoIcomfly | null {
-  const n = numero.replace(/^#+/, "").trim().toUpperCase();
-  const d = SOLO_DIGITOS(n);
-  return indice.get(n) ?? (d ? indice.get(`d:${d}`) : null) ?? null;
 }
 
 const diasEntre = (desde: string, ahora: number) => Math.max(0, Math.floor((ahora - Date.parse(desde)) / 86_400_000));

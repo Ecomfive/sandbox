@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
-import { leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarEntregadosDeIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
+import { buscarEnIcomfly, indexarEstricto, leerCerradosIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
 import { TablaDrop } from "./tabla-drop";
 import { armarFilasDrop, contarSituaciones, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
@@ -18,26 +18,39 @@ const ULTIMA = new Map<string, number>();
 export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]; codigoPais: string }) {
   const supabase = createServiceClient();
   const { pedidos, fuente } = await pedidosDeTiendas(supabase, miradas, codigoPais, { tipo: "atajo", id: "hoy" }, { minDias: 60, abiertos: ["confirmado", "en_camino"] });
-  const sinEntregar: PedidoSinEntregar[] = pedidos
+  const abiertos: PedidoSinEntregar[] = pedidos
     .filter((p) => !p.sinHora && (p.estado === "confirmado" || p.estado === "en_camino"))
     .map((p) => ({ id: p.id, numero: p.numero, cliente: p.cliente, creado: p.creado, total: p.total, estado: p.estado }));
   // Lo que iComfly sabe de esos pedidos: los que van en camino con guía (`pedidos_en_logistica`) y los confirmados o con la dirección por corregir que todavía no salen. Lo que va en camino manda.
   const lista: PedidoIcomfly[] = [];
+  const cerrados: PedidoIcomfly[] = [];
   const avisos: string[] = [];
   await Promise.all(
     miradas.map(async (t) => {
-      const [enLogistica, confirmados, porCorregir] = await Promise.all([leerEnLogisticaIcomfly(supabase, t.id, 6), leerPedidosIcomfly(supabase, t.id, "Confirmada", 3), leerPedidosIcomfly(supabase, t.id, "Modificar Dirección", 2)]);
-      for (const r of [porCorregir, confirmados, enLogistica]) {
+      const [enLogistica, confirmados, porCorregir, pendientes, cerradosDeLaTienda] = await Promise.all([
+        leerEnLogisticaIcomfly(supabase, t.id, 6),
+        leerPedidosIcomfly(supabase, t.id, "Confirmada", 3),
+        leerPedidosIcomfly(supabase, t.id, "Modificar Dirección", 2),
+        leerPedidosIcomfly(supabase, t.id, "Pendiente", 3),
+        leerCerradosIcomfly(supabase, t.id),
+      ]);
+      for (const r of [pendientes, porCorregir, confirmados, enLogistica]) {
         if ("error" in r) avisos.push(`${t.nombre}: ${r.error}`);
         else lista.push(...r.pedidos);
       }
+      if (cerradosDeLaTienda.error) avisos.push(`${t.nombre}: ${cerradosDeLaTienda.error}`);
+      else cerrados.push(...cerradosDeLaTienda.entregados, ...cerradosDeLaTienda.cancelados);
       const unidad = fuente.unidadDe.get(t.id);
       if (unidad && Date.now() - (ULTIMA.get(t.id) ?? 0) > ENTRE_SINCRONIZACIONES_MS) {
         ULTIMA.set(t.id, Date.now());
-        after(() => sincronizarEntregadosDeIcomfly(createServiceClient(), t.id, unidad).catch(() => undefined));
+        after(() => sincronizarConIcomfly(createServiceClient(), t.id, unidad).catch(() => undefined));
       }
     }),
   );
+  // Lo que iComfly ya cerró (entregado o cancelado) no es de Logística: sale de la lista y el sistema se pone al día solo (`sincronizarConIcomfly`).
+  const indiceCerrados = indexarEstricto(cerrados);
+  const sinEntregar = abiertos.filter((p) => !buscarEnIcomfly(indiceCerrados, p.numero));
+  const yaCerrados = abiertos.length - sinEntregar.length;
   const indice = indexarPorNumero(lista.reverse());
   const filas = armarFilasDrop(sinEntregar, indice, Date.now());
   const n = contarSituaciones(filas);
@@ -57,6 +70,11 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
         {tarjeta("Sin guía de Drop", n.sinGuia, "confirmados que todavía no salen")}
         {tarjeta("iComfly no los lista", n.sinDatos, "el sistema los tiene en camino")}
       </div>
+      {yaCerrados > 0 && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {yaCerrados.toLocaleString("es-PA")} pedidos que el sistema tenía abiertos ya están entregados o cancelados en iComfly: no se listan aquí y el sistema los pone al día solo.
+        </p>
+      )}
       {n.sinDatos > 0 && (
         <p className="m-0 text-xs text-muted-foreground">
           Para comprobar el cruce — de iComfly: {[...new Set(lista.map((p) => p.numero))].slice(0, 4).join(", ") || "ninguno"} · del sistema: {sinEntregar.slice(0, 4).map((p) => p.numero).join(", ") || "ninguno"}.

@@ -7,6 +7,7 @@ import { cargarTiendasCuantoHay } from "@/lib/cuanto-hay/datos";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { FASES_ABIERTAS, ESTADO_DE_FASE } from "@/lib/ventas/ciclo";
 import { mesCerrado } from "@/lib/ventas/operacion";
+import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { herramientaIcomfly } from "./icomfly";
 
 type Obj = Record<string, unknown>;
@@ -74,7 +75,7 @@ export function situacionDeDrop(p: Pick<PedidoIcomfly, "estado" | "guiaEstado" |
   if (/REPARTO|DISTRIBU|OUT_FOR|OUT FOR/.test(g)) return { clave: "reparto", texto: "En reparto", atencion: false, orden: 2 };
   if (/TRANSIT|RUTA|RECOLECT|ADMITID|CENTRO|BODEGA|ENVIADO/.test(g) || (!g && /ENVIADO/.test(estado))) return { clave: "transito", texto: guiaEstado && !/TRANSIT/.test(guiaEstado) ? bonito(guiaEstado) : "En tránsito", atencion: false, orden: 3 };
   if (g) return { clave: "guia", texto: /GUIA|GENERAD/.test(g) ? "Guía generada" : bonito(guiaEstado), atencion: false, orden: 4 };
-  return { clave: "sin_guia", texto: "Todavía sin guía de Drop", atencion: false, orden: 6 };
+  return { clave: "sin_guia", texto: p?.estado ? `Sin guía · iComfly: ${p.estado}` : "Todavía sin guía de Drop", atencion: false, orden: 6 };
 }
 
 /** Los números de pedido y si hay otra página de una respuesta de `listar_pedidos_recientes`. */
@@ -111,44 +112,123 @@ export function leerEnLogisticaIcomfly(supabase: SupabaseClient, tiendaId: strin
   return leerListaIcomfly(supabase, tiendaId, "pedidos_en_logistica", { limite: 200 }, maxPaginas);
 }
 
+const SOLO_DIGITOS = (n: string) => (/^[A-Z]{0,4}\d{3,}$/.test(n) ? n.replace(/\D/g, "") : null);
+
 /**
- * Pasa a «entregado» en el sistema los pedidos que iComfly (Drop) da por entregados (16 dic 2026, pedido de Jhokser: en Costa Rica no había ninguno entregado porque Shopify lo marca la
- * coordinadora a mano). Solo cambia el sistema, nunca Shopify; no toca pedidos congelados, de un mes cerrado ni los ya cerrados. `unidadId` es la tienda de Finanzas de los pedidos.
+ * Un mapa para buscar un pedido de iComfly por cualquiera de sus números. Primero el número de Shopify tal cual, luego el propio de iComfly y, al final, solo por los dígitos (16 dic 2026: iComfly puede
+ * dar «1985» donde el sistema dice «NV1985»); un número exacto siempre gana a uno por dígitos. Es para **mostrar**: para cambiar el estado de un pedido se usa `indexarEstricto`.
  */
-export async function sincronizarEntregadosDeIcomfly(supabase: SupabaseClient, tiendaId: string, unidadId: string): Promise<{ marcados: number; revisados: number } | { error: string }> {
-  // «Completado» también es un pedido que ya llegó (entregado y cerrado en iComfly).
-  const [entregados, completados] = await Promise.all([leerPedidosIcomfly(supabase, tiendaId, "Entregado"), leerPedidosIcomfly(supabase, tiendaId, "Completado", 3)]);
-  if ("error" in entregados) return entregados;
-  const todos = [...entregados.pedidos, ...("error" in completados ? [] : completados.pedidos)];
-  const numeros = [...new Set(todos.flatMap((p) => p.numeros))];
-  if (!numeros.length) return { marcados: 0, revisados: 0 };
+export function indexarPorNumero(pedidos: readonly PedidoIcomfly[]): Map<string, PedidoIcomfly> {
+  const m = new Map<string, PedidoIcomfly>();
+  const poner = (k: string, p: PedidoIcomfly) => {
+    if (!m.has(k)) m.set(k, p);
+  };
+  for (const p of pedidos) poner(p.numero, p);
+  for (const p of pedidos) for (const n of p.numeros) poner(n, p);
+  for (const p of pedidos) for (const n of p.numeros) {
+    const d = SOLO_DIGITOS(n);
+    if (d) poner(`d:${d}`, p);
+  }
+  return m;
+}
+
+/** Como `indexarPorNumero`, pero solo con el número de Shopify de cada pedido (y sus dígitos), nunca el propio de iComfly: un número interno de iComfly no debe cambiar el estado de otro pedido. */
+export function indexarEstricto(pedidos: readonly PedidoIcomfly[]): Map<string, PedidoIcomfly> {
+  const m = new Map<string, PedidoIcomfly>();
+  for (const p of pedidos) {
+    if (!m.has(p.numero)) m.set(p.numero, p);
+    const d = SOLO_DIGITOS(p.numero);
+    if (d && !m.has(`d:${d}`)) m.set(`d:${d}`, p);
+  }
+  return m;
+}
+
+/** El pedido de iComfly de un número del sistema («NV1985»): exacto y, si no, por los dígitos. */
+export function buscarEnIcomfly<T>(indice: ReadonlyMap<string, T>, numero: string): T | null {
+  const n = numero.replace(/^#+/, "").trim().toUpperCase();
+  const d = SOLO_DIGITOS(n);
+  return indice.get(n) ?? (d ? indice.get(`d:${d}`) : null) ?? null;
+}
+
+export interface CerradosIcomfly {
+  entregados: PedidoIcomfly[];
+  cancelados: PedidoIcomfly[];
+  /** Si alguna lista no se pudo leer entera (no se cambia nada con una lectura incompleta de entregados o cancelados). */
+  error: string | null;
+}
+
+const CACHE_CERRADOS = new Map<string, { en: number; datos: CerradosIcomfly }>();
+const VIGENCIA_CERRADOS_MS = 5 * 60_000;
+/** Páginas de 100 de cada estado cerrado: lo más reciente (unos 1.000 pedidos por estado, más de 60 días de una tienda de este tamaño). */
+const PAGINAS_CERRADOS = 10;
+
+/** Los pedidos que iComfly da por entregados («Entregado», «Completado») o cancelados. Se guarda 5 minutos por tienda (la pantalla y la carga programada lo piden seguido). */
+export async function leerCerradosIcomfly(supabase: SupabaseClient, tiendaId: string): Promise<CerradosIcomfly> {
+  const hit = CACHE_CERRADOS.get(tiendaId);
+  if (hit && Date.now() - hit.en < VIGENCIA_CERRADOS_MS) return hit.datos;
+  const [e, c, x] = await Promise.all([leerPedidosIcomfly(supabase, tiendaId, "Entregado", PAGINAS_CERRADOS), leerPedidosIcomfly(supabase, tiendaId, "Completado", PAGINAS_CERRADOS), leerPedidosIcomfly(supabase, tiendaId, "Cancelado", PAGINAS_CERRADOS)]);
+  // «Completado» puede no existir en una tienda: su error no frena nada (con «Entregado» y «Cancelado» alcanza).
+  const falla = [e, x].find((r) => "error" in r);
+  const datos: CerradosIcomfly = {
+    entregados: [...("pedidos" in e ? e.pedidos : []), ...("pedidos" in c ? c.pedidos : [])],
+    cancelados: "pedidos" in x ? x.pedidos : [],
+    error: falla && "error" in falla ? falla.error : null,
+  };
+  if (!datos.error) CACHE_CERRADOS.set(tiendaId, { en: Date.now(), datos });
+  return datos;
+}
+
+export interface ResultadoSincronizacion {
+  entregados: number;
+  cancelados: number;
+  revisados: number;
+}
+
+/**
+ * Pone el sistema al día con lo que iComfly (Drop) ya cerró (16 dic 2026, pedido de Jhokser: Logística de Costa Rica tenía pedidos «en camino» de 45 días que en realidad ya estaban entregados o
+ * cancelados): los pedidos abiertos que iComfly da por entregados pasan a «entregada» y los que da por cancelados, a «cancelada». Solo cambia el sistema, nunca Shopify ni iComfly; no toca pedidos
+ * congelados ni de un mes cerrado, y solo cruza por el número de Shopify (`indexarEstricto`). Una lectura incompleta de iComfly no cambia nada. `unidadId` es la tienda de Finanzas de los pedidos.
+ */
+export async function sincronizarConIcomfly(supabase: SupabaseClient, tiendaId: string, unidadId: string): Promise<ResultadoSincronizacion | { error: string }> {
+  const cerrados = await leerCerradosIcomfly(supabase, tiendaId);
+  if (cerrados.error) return { error: cerrados.error };
+  const entregados = indexarEstricto(cerrados.entregados);
+  const cancelados = indexarEstricto(cerrados.cancelados);
+  if (!entregados.size && !cancelados.size) return { entregados: 0, cancelados: 0, revisados: 0 };
+  const abiertas = await traerTodasLasFilas<{ id: string; numero: string; fase: string; fecha: string; congelada: boolean | null }>((d, h) =>
+    supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada").eq("unidad_id", unidadId).in("fase", FASES_ABIERTAS).order("id").range(d, h),
+  );
   const { data: cierres } = await supabase.from("ven_cierres").select("periodo");
   const periodos = ((cierres ?? []) as { periodo: string }[]).map((c) => c.periodo);
-  let marcados = 0;
-  for (let i = 0; i < numeros.length; i += 100) {
-    const { data } = await supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada").eq("unidad_id", unidadId).in("numero", numeros.slice(i, i + 100)).in("fase", FASES_ABIERTAS).limit(200);
-    for (const o of (data ?? []) as { id: string; numero: string; fase: string; fecha: string; congelada: boolean | null }[]) {
-      if (o.congelada || mesCerrado(String(o.fecha), periodos)) continue;
-      const ahora = new Date().toISOString();
-      const { data: h, error } = await supabase.from("ven_ordenes").update({ fase: "entregada", estado_entrega: ESTADO_DE_FASE.entregada, entregada_en: ahora, actualizado_en: ahora }).eq("id", o.id).eq("fase", o.fase).select("id");
-      if (error || !h?.length) continue;
-      marcados++;
-      await supabase.from("ven_orden_eventos").insert({ orden_id: o.id, tipo: "fase", fase_antes: o.fase, fase_despues: "entregada", detalle: "Entregada: iComfly (Drop) la da por entregada", usuario: "iComfly" });
-    }
+  const resultado: ResultadoSincronizacion = { entregados: 0, cancelados: 0, revisados: abiertas.length };
+  for (const o of abiertas) {
+    if (o.congelada || mesCerrado(String(o.fecha), periodos)) continue;
+    const entregado = buscarEnIcomfly(entregados, o.numero);
+    const cancelado = entregado ? null : buscarEnIcomfly(cancelados, o.numero);
+    if (!entregado && !cancelado) continue;
+    const ahora = new Date().toISOString();
+    const cambio = entregado
+      ? { fase: "entregada", estado_entrega: ESTADO_DE_FASE.entregada, entregada_en: ahora, actualizado_en: ahora }
+      : { fase: "cancelada", estado_entrega: ESTADO_DE_FASE.cancelada, cod_esperado: null, actualizado_en: ahora };
+    const { data: h, error } = await supabase.from("ven_ordenes").update(cambio).eq("id", o.id).eq("fase", o.fase).select("id");
+    if (error || !h?.length) continue;
+    if (entregado) resultado.entregados++;
+    else resultado.cancelados++;
+    await supabase.from("ven_orden_eventos").insert({ orden_id: o.id, tipo: "fase", fase_antes: o.fase, fase_despues: entregado ? "entregada" : "cancelada", detalle: entregado ? "Entregada: iComfly (Drop) la da por entregada" : "Cancelada: iComfly la da por cancelada", usuario: "iComfly" });
   }
-  return { marcados, revisados: numeros.length };
+  return resultado;
 }
 
 /** Hace lo anterior para las tiendas conectadas del país de Drop (la usa la carga programada). Una tienda sin iComfly o que falla no frena a las demás. */
-export async function sincronizarEntregadosDeLasTiendas(supabase: SupabaseClient): Promise<Record<string, { marcados: number; revisados: number } | { error: string }>> {
-  const salida: Record<string, { marcados: number; revisados: number } | { error: string }> = {};
+export async function sincronizarConIcomflyDeLasTiendas(supabase: SupabaseClient): Promise<Record<string, ResultadoSincronizacion | { error: string }>> {
+  const salida: Record<string, ResultadoSincronizacion | { error: string }> = {};
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", PAIS_DE_DROP).maybeSingle();
   if (!pais) return salida;
   const [{ data: tiendas }, conUnidad] = await Promise.all([supabase.from("tiendas").select("id, nombre").eq("pais_id", pais.id as string).eq("estado", "conectada"), cargarTiendasCuantoHay(supabase)]);
   for (const t of (tiendas ?? []) as { id: string; nombre: string }[]) {
     const unidadId = conUnidad.find((x) => x.id === t.id)?.unidadId;
     if (!unidadId) continue;
-    salida[t.nombre] = await sincronizarEntregadosDeIcomfly(supabase, t.id, unidadId).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
+    salida[t.nombre] = await sincronizarConIcomfly(supabase, t.id, unidadId).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
   }
   return salida;
 }
