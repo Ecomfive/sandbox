@@ -18,6 +18,8 @@
 // más), abre en una pestaña de fondo «Actualizar Dropi» del sistema con `?auto=pa`, que corre lo mismo que el botón con la sesión del sistema de esta persona.
 // El servidor decide si de verdad toca (la última de Panamá, de quien sea, fue hace 3 horas o más), así varios Chrome no la corren dos veces. Al terminar, la
 // página le avisa («auto-fin») y la pestaña se cierra; si en una hora no avisó, se cierra igual. Nunca inicia sesión en Dropi ni en el sistema.
+// 0.10.1 (16 dic 2026): la primera no arrancó con Dropi abierto y la sesión activa (Chrome había dormido la pestaña para ahorrar memoria y solo se aceptaba
+// una despierta): ahora la despierta como «Actualizar». Y cada revisión anota cuándo fue y qué pasó (`autoRevision`, `autoMotivo`), que sale en la ventanita.
 //
 // Tu Winner (0.5.0, 2 nov 2026): «tw» es la pestaña de app.tuwinner.com, con el lector `tuwinner` (Testing Lab › Tu Winner). Su sesión se ve por el
 // token de Tu Winner en la página (nunca sale de ahí); no tiene tipo de cuenta ni vencimiento.
@@ -317,25 +319,30 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "auto-dropi") revisarAuto().catch(() => null);
 });
 
+const anotar = (motivo) => chrome.storage.local.set({ autoRevision: Date.now(), autoMotivo: motivo });
+
 async function revisarAuto() {
   const g = await chrome.storage.local.get(["autoTab", "autoDesde", "autoProxima"]);
   // Hay una en curso: se espera; si pasó una hora sin avisar, se cierra y se vuelve a intentar en media hora.
   if (g.autoTab) {
     const t = await chrome.tabs.get(g.autoTab).catch(() => null);
-    if (t && Date.now() - (g.autoDesde || 0) < AUTO_MAX_MS) return;
+    if (t && Date.now() - (g.autoDesde || 0) < AUTO_MAX_MS) return anotar("Actualizando ahora.");
     if (t) await chrome.tabs.remove(t.id).catch(() => null);
     await chrome.storage.local.set({ autoTab: null, autoProxima: Date.now() + 30 * MIN });
-    return;
+    return anotar("La anterior no terminó en una hora: se cerró y se reintenta en 30 minutos.");
   }
   const h = horaPanama();
-  if (h < 7 || h >= 22) return;
-  if (g.autoProxima && Date.now() < g.autoProxima) return;
-  // Solo con Dropi Panamá abierto en este Chrome y la sesión de proveedor ECOMFIVE con tiempo para leer. Nunca abre Dropi ni inicia sesión.
-  const abiertas = await chrome.tabs.query({ url: `${ORIGEN.pa}/*` });
-  const dropi = abiertas.find((x) => !x.discarded && x.status === "complete");
-  if (!dropi) return;
+  if (h < 7 || h >= 22) return anotar("Fuera de horario (7 a. m. a 10 p. m. de Panamá).");
+  if (g.autoProxima && Date.now() < g.autoProxima) return anotar("Todavía no toca.");
+  // Solo con Dropi Panamá abierto en este Chrome (si Chrome la durmió, se despierta) y la sesión de proveedor ECOMFIVE con tiempo para leer.
+  // Nunca abre Dropi ni inicia sesión.
+  const dropi = await pestana("pa", false, false).catch(() => null);
+  if (!dropi) return anotar("Dropi Panamá no está abierto en este Chrome.");
   const s = await enPagina(dropi.id, leerSesion).catch(() => null);
-  if (!s || !s.hay || s.tipoUsuario !== "SUPPLIER" || s.tienda !== "ECOMFIVE" || (s.vence && Date.parse(s.vence) < Date.now() + 45 * MIN)) return;
+  if (!s || !s.hay) return anotar("Dropi Panamá no tiene la sesión abierta.");
+  if (s.tipoUsuario !== "SUPPLIER" || s.tienda !== "ECOMFIVE") return anotar("Dropi Panamá tiene otra cuenta (no la de proveedor ECOMFIVE).");
+  if (s.vence && Date.parse(s.vence) < Date.now() + 45 * MIN) return anotar("La sesión de Dropi Panamá vence en menos de 45 minutos.");
+  await anotar("Abrió «Actualizar Dropi» en una pestaña de fondo.");
   const nueva = await chrome.tabs.create({ url: AUTO_URL, active: false });
   await chrome.storage.local.set({ autoTab: nueva.id, autoDesde: Date.now() });
   await cargada(nueva.id);
@@ -344,6 +351,7 @@ async function revisarAuto() {
   if (!c || !String(c.url || "").startsWith(`${SISTEMA}${AUTO_RUTA}`)) {
     if (c) await chrome.tabs.remove(c.id).catch(() => null);
     await chrome.storage.local.set({ autoTab: null, autoProxima: Date.now() + 60 * MIN });
+    await anotar("El sistema pidió iniciar sesión: se reintenta en una hora.");
   }
 }
 
@@ -353,7 +361,7 @@ async function finAuto(m, remitente) {
   if (!remitente || !remitente.tab || remitente.tab.id !== g.autoTab) return { ok: false };
   const p = Date.parse((m && m.proxima) || "");
   const proxima = Number.isFinite(p) && p > Date.now() && p < Date.now() + 24 * 60 * MIN ? p : Date.now() + 3 * 60 * MIN;
-  await chrome.storage.local.set({ autoTab: null, autoProxima: proxima });
+  await chrome.storage.local.set({ autoTab: null, autoProxima: proxima, autoRevision: Date.now(), autoMotivo: "Terminó la última automática." });
   const id = remitente.tab.id;
   setTimeout(() => chrome.tabs.remove(id).catch(() => null), 2000);
   return { ok: true };
