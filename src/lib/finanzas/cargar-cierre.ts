@@ -118,7 +118,7 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
   if (!controlados.length) return salida;
   const desde = controlados[0];
   const hasta = finDeMes(controlados[controlados.length - 1]);
-  const [pagos, pagosFin, paresPago, retiros, paresRetiro, costos, origenes, ingresos, unidades] = await Promise.all([
+  const [pagos, pagosFin, paresPago, retiros, paresRetiro, costos, origenes, ingresos, unidades, aprobados] = await Promise.all([
     supabase.from("compras_pagos_comprobantes").select("id, dia").gte("dia", desde).lte("dia", hasta).limit(5000),
     supabase.from("fin_financiamiento_pagos").select("id, fecha").gte("fecha", desde).lte("fecha", hasta).limit(5000),
     supabase.from("conc_pares").select("pago_compra_id, pago_financiamiento_id").in("clase", ["pago_compra", "pago_financiamiento"]).eq("estado", "confirmado").limit(5000),
@@ -126,7 +126,7 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
     supabase.from("conc_pares").select("retiro_id").eq("clase", "retiro").eq("estado", "confirmado").limit(5000),
     supabase
       .from("fin_costos_lotes")
-      .select("fecha_llegada, asoc_impuesto, asoc_envio, asoc_otros, costo_final_manual")
+      .select("id, fecha_llegada, asoc_impuesto, asoc_envio, asoc_otros, costo_final_manual")
       .eq("en_hoja_costos", true)
       .gte("fecha_llegada", desde)
       .lte("fecha_llegada", hasta)
@@ -145,7 +145,10 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
         .range(d, h) as unknown as PromiseLike<Lectura<{ periodo: string; unidad_id: string; origen: string | null }>>,
     ),
     supabase.from("fin_unidades").select("id, nombre"),
+    // Las filas con el costo aprobado (1032): sin la migración da error y no hay ninguna.
+    supabase.from("fin_costos_lotes").select("id").eq("en_hoja_costos", true).eq("aprobacion", "aprobado").gte("fecha_llegada", desde).lte("fecha_llegada", hasta).limit(5000),
   ]);
+  const costoAprobado = new Set((aprobados.error ? [] : (aprobados.data ?? [])).map((a) => a.id as string));
   const nombreUnidad = new Map((unidades.data ?? []).map((u) => [u.id as string, u.nombre as string]));
   const conciliados = paresPago.error ? null : new Set((paresPago.data ?? []).flatMap((p) => [p.pago_compra_id as string | null, p.pago_financiamiento_id as string | null]).filter((x): x is string => !!x));
   const vinculados = paresRetiro.error ? null : new Set((paresRetiro.data ?? []).map((p) => p.retiro_id as string));
@@ -170,7 +173,7 @@ async function cargarDatosDeControl(supabase: SupabaseClient, meses: string[]): 
       pagosCompras: pagosMes ? { total: pagosMes.length, sinConciliar: pagosMes.filter((p) => !conciliados!.has(p.id as string)).length } : null,
       retirosBanco: retirosMes ? { cerrados: retirosMes.length, sinVincular: retirosMes.filter((r) => !vinculados!.has(r.id as string)).length } : null,
       costosCompras: costosMes
-        ? { filas: costosMes.length, sinAsociados: costosMes.filter((c) => c.costo_final_manual === null && Number(c.asoc_impuesto) + Number(c.asoc_envio) + Number(c.asoc_otros) === 0).length }
+        ? { filas: costosMes.length, sinAsociados: costosMes.filter((c) => c.costo_final_manual === null && !costoAprobado.has(c.id as string) && Number(c.asoc_impuesto) + Number(c.asoc_envio) + Number(c.asoc_otros) === 0).length }
         : null,
       origenLibro: origenMes ? cuenta : null,
     });
