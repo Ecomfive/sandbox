@@ -18,7 +18,7 @@ import {
   type TokensIcomfly,
 } from "./icomfly-oauth";
 import { formaDe, primeraConversacion } from "./forma-conector";
-import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -308,7 +308,9 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   const nombre = d ? String(d.nombre ?? d.name ?? d.tienda ?? "").trim() : "";
   // Las funciones de pausa y de flujos, para ver con qué se pausa cada cosa en un chat (14 nov 2026).
   const pausa = lista.herramientas.map((h) => h.name).filter((n) => /paus|flujo|flow/i.test(n));
-  const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}`;
+  // Y las de pedidos, guías, envíos y Drop (solo nombres), para ver qué se puede leer de ahí (16 dic 2026).
+  const deEnvios = funcionesDePedidos(lista.herramientas.map((h) => h.name));
+  const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}${deEnvios.length ? ` · pedidos y envíos: ${deEnvios.join(", ")}` : ""}`;
   // Debajo del resumen (no se muestra en pantalla) queda qué dejan saber las funciones de lectura para «Por atender», sin datos de clientes (`prueba-conector.ts`, 30 nov 2026).
   const detalle: string[] = [];
   let reloj: ReturnType<typeof setTimeout> | undefined;

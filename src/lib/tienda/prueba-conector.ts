@@ -12,6 +12,13 @@ const NOMBRE_QUE_INTERESA = /humano|human|handoff|requer|traspas|etiqueta|log|re
 export const nombresQueInteresan = (nombres: readonly string[]) => nombres.filter((n) => NOMBRE_QUE_INTERESA.test(n)).slice(0, 80);
 
 /** Sin números largos, correos ni enlaces. */
+/**
+ * Las funciones del conector que hablan de pedidos, guías, envíos, entregas, cancelaciones o de Drop (16 dic 2026, Costa Rica: Drop es el despacho y está conectado a
+ * iComfly; hay que ver si por ahí se lee el estado de cada pedido). Solo los nombres, nunca datos. Sin límite de largo en el nombre; hasta 60 nombres.
+ */
+export const FUNCIONES_DE_PEDIDOS = /pedido|orden|order|guia|envio|drop|entreg|acredit|cancel|transport|despach|courier|fulfil|shipment|venta/i;
+export const funcionesDePedidos = (nombres: readonly string[]) => nombres.filter((n) => FUNCIONES_DE_PEDIDOS.test(n)).slice(0, 60);
+
 export const sinDatos = (t: string) =>
   t
     .replace(/https?:\/\/\S+/gi, "(enlace)")
