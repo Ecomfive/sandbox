@@ -1,8 +1,9 @@
 // Facturas del equipo › «Conectar mi correo» (OAuth 2.0 de Google, solo lectura de Gmail; migración 1033). Lógica pura: la
 // configuración (variables de servidor), la dirección de autorización, el `state` firmado contra CSRF (HMAC con la clave
 // `FACTURAS_TOKEN_KEY`, con vencimiento, atado a la persona y a un número de una sola vez que también va en una cookie
-// httpOnly) y la lectura de la respuesta de tokens. La app de Google es «Interna» del Workspace de ecomfive.io: solo se
-// conectan cuentas @ecomfive.io y el permiso no vence. La conexión vive en `facturas-gmail.ts`. Prueba en
+// httpOnly) y la lectura de la respuesta de tokens. La app de Google es «Externa» y publicada sin verificar (16 dic 2026): se
+// conectan cuentas @ecomfive.io y también Gmail de trabajo (p. ej. el de marketing); Google muestra una vez el aviso «app no
+// verificada», el permiso no vence y el proyecto admite hasta 100 cuentas en toda su vida. La conexión vive en `facturas-gmail.ts`. Prueba en
 // `facturas-gmail-oauth.test.ts`.
 
 import { randomBytes } from "node:crypto";
@@ -74,9 +75,9 @@ export function verificarStateGmail(
 }
 
 /**
- * La pantalla de Google. `access_type=offline` + `prompt=consent` para que siempre devuelva el refresh token; `hd` sugiere la
- * cuenta de la empresa (la app interna rechaza las demás de todos modos). Con `correoSugerido` propone esa cuenta; sin él
- * («Agregar otro correo») Google pide elegir la cuenta.
+ * La pantalla de Google. `access_type=offline` + `prompt=consent` para que siempre devuelva el refresh token. Siempre pide
+ * elegir la cuenta (`select_account`): el correo del perfil no siempre es el que se quiere conectar (Gmail de marketing). Con
+ * `correoSugerido` lo deja marcado como sugerencia; sin él («Agregar otro correo») no sugiere ninguno.
  */
 export function urlAutorizacionGmail(cfg: Pick<ConfigGmail, "clientId" | "redirectUri">, state: string, correoSugerido?: string | null): string {
   const p = new URLSearchParams({
@@ -85,13 +86,11 @@ export function urlAutorizacionGmail(cfg: Pick<ConfigGmail, "clientId" | "redire
     response_type: "code",
     scope: ALCANCE_GMAIL,
     access_type: "offline",
-    prompt: "consent",
+    prompt: "consent select_account",
     include_granted_scopes: "true",
-    hd: "ecomfive.io",
     state,
   });
-  if (correoSugerido && /^[^\s@]+@ecomfive\.io$/i.test(correoSugerido)) p.set("login_hint", correoSugerido);
-  else p.set("prompt", "consent select_account");
+  if (correoSugerido && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoSugerido)) p.set("login_hint", correoSugerido);
   return `${URL_AUTORIZACION_GOOGLE}?${p.toString()}`;
 }
 
