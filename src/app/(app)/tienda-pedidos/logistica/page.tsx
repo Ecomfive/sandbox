@@ -17,6 +17,8 @@ import type { SinPedidoMonday } from "./logistica-tienda";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { LeerSiscore } from "./leer-siscore";
 import { LogisticaTienda } from "./logistica-tienda";
+import { LogisticaDrop } from "./logistica-drop";
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 
 export const metadata = { title: "Logística de tienda" };
 
@@ -46,6 +48,27 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
   const miradas = tienda ? [tienda] : tiendas;
   // Solo la tienda que se mira (14 nov 2026: «si abro Kenku, que se actualice Kenku»); con «Todas», todas.
   after(() => revisarSiHaceFalta(createServiceClient(), miradas));
+  // Costa Rica (16 dic 2026): el despacho es Drop, sin Monday ni SISCORE. Se ven los pedidos sin entregar con lo que iComfly sabe de su guía.
+  if (pais.codigo === PAIS_DE_DROP) {
+    return (
+      <Pagina ancho="ancha" className="flex flex-col gap-5">
+        <EncabezadoPagina titulo="Logística" oculto>
+          Los pedidos de las tiendas de {pais.nombre} en Drop, sin entregar.
+        </EncabezadoPagina>
+        {faltaMigracion ? (
+          <FaltaMigracionTienda />
+        ) : !tiendas.length ? (
+          <SinTiendas pais={pais.nombre} />
+        ) : (
+          <>
+            <BarraTienda ruta="/tienda-pedidos/logistica" tiendas={tiendas} tiendaId={tienda?.id ?? null} sinTodas={limitado} />
+            <AvisoConexion tiendas={miradas} />
+            <LogisticaDrop miradas={miradas} codigoPais={pais.codigo} />
+          </>
+        )}
+      </Pagina>
+    );
+  }
   // Solo los que pueden estar en Logística (18 nov 2026, velocidad): de Shopify, confirmados, en ruta o cerrados por la entrega (no los cancelados ni el Excel).
   const { pedidos, fuente } = await pedidosDeTiendas(supabase, miradas, pais.codigo, { tipo: "atajo", id: "hoy" }, { minDias: DIAS_LOGISTICA, abiertos: ["confirmado", "en_camino", "entregado", "devuelto"] });
   // Lo que se gestiona: los que llegaron de Shopify (los del Excel de Finanzas son una foto vieja), por preparar o en ruta, lo más viejo arriba.
