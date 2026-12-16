@@ -53,7 +53,7 @@ async function leerTotal(id: string): Promise<number> {
   return Number(data?.costo_total ?? 0);
 }
 
-const COLUMNAS_FILA: string = `id, en_hoja_costos, origen, estatus, linea, producto, fecha_llegada, cantidad, cantidad_pedida, costo_unitario, financiamiento, financiamiento_tipo, costo_final_manual, asoc_nota, ${[...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].map((c) => c.id).join(", ")}`;
+const COLUMNAS_FILA: string = `id, en_hoja_costos, origen, estatus, linea, producto, fecha_llegada, cantidad, cantidad_pedida, costo_unitario, financiamiento, financiamiento_tipo, costo_final_manual, costo_final_excel, asoc_nota, ${[...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].map((c) => c.id).join(", ")}`;
 
 async function filaDeHoja(id: string) {
   if (typeof id !== "string" || !UUID.test(id)) return { error: "Fila no válida." } as const;
@@ -470,7 +470,7 @@ export async function guardarDesgloseFila(id: string, costoCompra: unknown, fina
 }
 
 export type DecisionCosto = "aprobar" | "no_aprobar" | "quitar";
-type ResultadoDecision = { error: string } | { costoTotal: number; aprobacion: Aprobacion | null; costoAprobado: number | null; aprobadoPor: string | null };
+type ResultadoDecision = { error: string } | { costoTotal: number; aprobacion: Aprobacion | null; costoAprobado: number | null; aprobadoPor: string | null; quitoFinal?: boolean };
 
 /**
  * Aprobar o no el costo calculado de una fila (pedido de María José, 16 dic 2026; migración 1032). Aprobar guarda el costo de
@@ -486,7 +486,9 @@ export async function decidirCostoFila(id: string, decision: DecisionCosto): Pro
     if ("error" in f) return { error: f.error ?? "Fila no válida." };
     const bloqueo = await bloqueoPorCierre(f.fila.fecha_llegada, acceso.usuario);
     if (bloqueo) return { error: bloqueo };
-    if (decision !== "quitar" && f.fila.costo_final_manual !== null)
+    // El costo final de la carga inicial (26 nov 2026) no bloquea: al aprobar se cambia por el calculado (regla del 16 dic 2026).
+    const deCarga = f.fila.costo_final_manual !== null && f.fila.costo_final_excel === true;
+    if (decision !== "quitar" && f.fila.costo_final_manual !== null && !deCarga)
       return { error: "Esta fila tiene un costo final escrito a mano, que manda sobre el cálculo. Quítalo (lápiz) para aprobar el costo calculado." };
 
     const supabase = createServiceClient();
@@ -507,7 +509,7 @@ export async function decidirCostoFila(id: string, decision: DecisionCosto): Pro
     if (decision === "aprobar") {
       const costo = r2(calculado);
       if (!(costo > 0)) return { error: "El costo calculado es cero: carga el costo de compra o los costos asociados antes de aprobar." };
-      cambio = { aprobacion: "aprobado", costo_aprobado: costo, aprobado_por: acceso.usuario.id, aprobado_por_nombre: nombre, aprobado_en: new Date().toISOString() };
+      cambio = { ...(deCarga ? { costo_final_manual: null, costo_final_excel: false } : {}), aprobacion: "aprobado", costo_aprobado: costo, aprobado_por: acceso.usuario.id, aprobado_por_nombre: nombre, aprobado_en: new Date().toISOString() };
       despues = `Aprobado ${usd(costo)}`;
     } else if (decision === "no_aprobar") {
       cambio = { aprobacion: "no_aprobado", costo_aprobado: null, aprobado_por: acceso.usuario.id, aprobado_por_nombre: nombre, aprobado_en: new Date().toISOString() };
@@ -520,7 +522,7 @@ export async function decidirCostoFila(id: string, decision: DecisionCosto): Pro
       accion: "aprobar_costo_producto",
       entidad: "fin_costos_lotes",
       entidadId: id,
-      detalle: `${String(f.fila.producto)} · ${String(f.fila.linea)} · calculado ${calculado}`,
+      detalle: `${String(f.fila.producto)} · ${String(f.fila.linea)} · calculado ${calculado}${deCarga && decision === "aprobar" ? ` · reemplaza el costo final de la carga inicial (${Number(f.fila.costo_final_manual)})` : ""}`,
       antes: { Aprobación: antes },
       despues: { Aprobación: despues },
     });
@@ -530,6 +532,7 @@ export async function decidirCostoFila(id: string, decision: DecisionCosto): Pro
       aprobacion: decision === "aprobar" ? "aprobado" : decision === "no_aprobar" ? "no_aprobado" : null,
       costoAprobado: decision === "aprobar" ? r2(calculado) : null,
       aprobadoPor: decision === "quitar" ? null : nombre,
+      quitoFinal: deCarga && decision === "aprobar",
     };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };

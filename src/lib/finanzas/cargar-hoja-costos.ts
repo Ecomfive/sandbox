@@ -128,6 +128,27 @@ async function idPais(supabase: SupabaseClient): Promise<string | null> {
   return (data?.id as string | undefined) ?? null;
 }
 
+/** Lo que Recepción anotó de cada fila de Compras, cuando no son las unidades compradas. Si no se puede leer, ninguna. */
+async function ponerRecibidas(supabase: SupabaseClient, filas: FilaHojaVista[]): Promise<void> {
+  const deCompra = filas.filter((f) => f.compraId);
+  const ids = [...new Set(deCompra.map((f) => f.compraId as string))];
+  const trozos: string[][] = [];
+  for (let i = 0; i < ids.length; i += 200) trozos.push(ids.slice(i, i + 200));
+  const partes = await Promise.all(
+    trozos.map((t) => traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("wms_compra_items").select("id, compra_id, sku_maestro_id, cantidad_recibida").in("compra_id", t).not("cantidad_recibida", "is", null).order("id").range(d, h))),
+  );
+  const recibida = new Map<string, number>();
+  for (const p of partes)
+    for (const r of p.error ? [] : (p.data ?? [])) {
+      const k = `${String(r.compra_id)}|${String(r.sku_maestro_id)}`;
+      recibida.set(k, (recibida.get(k) ?? 0) + num(r.cantidad_recibida));
+    }
+  for (const f of deCompra) {
+    const v = recibida.get(`${f.compraId}|${f.skuId}`);
+    if (v !== undefined && v !== f.cantidad) f.recibida = v;
+  }
+}
+
 export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosHojaCostos | { error: string }> {
   const ultimoCerrado = await ultimoMesCerrado(supabase);
   const filasR = await traerTodasConError<Record<string, unknown>>((d, h) =>
@@ -136,6 +157,7 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
   if (filasR.error) return { error: SIN_MIGRACION_HOJA };
   const aprobaciones = await leerAprobaciones(supabase);
   const filas = (filasR.data ?? []).map((r) => aFila(r, ultimoCerrado, aprobaciones.get(String(r.id)))).filter((f) => f.skuId);
+  await ponerRecibidas(supabase, filas);
   filas.sort((a, b) => (a.numero ?? 999999) - (b.numero ?? 999999) || (b.llegada ?? "").localeCompare(a.llegada ?? ""));
 
   // Stock físico en las bodegas propias de Panamá, y la lista de la carga inicial sin compra vinculada.
