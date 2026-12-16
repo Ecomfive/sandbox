@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claveServicio, consultaGmail, correoDe, htmlATexto, leerMensajeGmail, leerRespuestaCobro, ritmoDeCobro, sumarMesesDia } from "./facturas-correo";
+import { claveServicio, consultaGmail, correoDe, htmlATexto, leerMensajeGmail, leerRespuestaCobro, palabraPlan, ritmoDeCobro, sumarMesesDia, suscripcionDelCobro } from "./facturas-correo";
 import { firmarStateGmail, leerConfigGmail, leerTokensGmail, urlAutorizacionGmail, variablesGmailFaltantes, verificarStateGmail } from "./facturas-gmail-oauth";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
@@ -122,4 +122,33 @@ test("tokens de Google", () => {
   assert.equal(t?.accessExpira, new Date(3599 * 1000).toISOString());
   assert.equal(leerTokensGmail({ access_token: "a", expires_in: 10 }, 0)?.refreshToken, null);
   assert.equal(leerTokensGmail({ expires_in: 10 }, 0), null);
+});
+
+test("el plan sale de la respuesta y separa dos suscripciones de la misma marca", () => {
+  const r = leerRespuestaCobro('{"es_cobro": true, "servicio": "Claude", "total": 100, "plan": "Team"}');
+  assert.ok(!("error" in r));
+  assert.equal(r.plan, "Team");
+  const sinPlan = leerRespuestaCobro('{"es_cobro": true, "servicio": "Meta Ads", "total": 40, "plan": null}');
+  assert.ok(!("error" in sinPlan));
+  assert.equal(sinPlan.plan, null);
+
+  assert.deepEqual(suscripcionDelCobro({ servicio: "Claude", proveedor: "Anthropic", plan: "Team" }), { clave: "claude-team", nombre: "Claude Team" });
+  assert.deepEqual(suscripcionDelCobro({ servicio: "Claude", proveedor: "Anthropic", plan: "Claude Max" }), { clave: "claude-max", nombre: "Claude Max" });
+  assert.deepEqual(suscripcionDelCobro({ servicio: "Meta Ads", proveedor: "Meta", plan: null }), { clave: "meta-ads", nombre: "Meta Ads" });
+  assert.deepEqual(suscripcionDelCobro({ servicio: null, proveedor: "Supabase Pte. Ltd.", plan: "Pro" }), { clave: "supabase-pte-ltd-pro", nombre: "Supabase Pte. Ltd. Pro" });
+  assert.equal(suscripcionDelCobro({ servicio: null, proveedor: null, plan: "Pro" }), null);
+});
+
+test("la palabra del plan salta relleno, números y la marca", () => {
+  assert.equal(palabraPlan("Claude", "Team plan - Standard"), "Team");
+  assert.equal(palabraPlan("Claude", "Max plan - 5x"), "Max");
+  assert.equal(palabraPlan("Claude", "Claude MAX"), "Max");
+  assert.equal(palabraPlan("Supabase", "Pro Plan"), "Pro");
+  assert.equal(palabraPlan("Vercel", "Plan Pro"), "Pro");
+  assert.equal(palabraPlan("Google Workspace", "Business Starter"), "Business");
+  assert.equal(palabraPlan("Claude", "Standard x3 usuarios"), null);
+  assert.equal(palabraPlan("Claude", null), null);
+  // Una clave larga no pasa de 60 caracteres ni pierde el plan.
+  const larga = suscripcionDelCobro({ servicio: "Servicio con un nombre larguísimo que no cabe entero en la clave", proveedor: null, plan: "Premium" });
+  assert.ok(larga && larga.clave.length <= 60 && larga.clave.endsWith("-premium") && /^[a-z0-9-]+$/.test(larga.clave));
 });

@@ -122,8 +122,8 @@ export function leerMensajeGmail(m: MensajeGmail): CorreoLeido | null {
 export const INSTRUCCIONES_CORREO = `Eres un asistente contable de Ecomfive, una empresa de comercio electrónico en Panamá. Te paso un correo (y su PDF, si trae) que llegó al buzón de una persona del equipo. Decide si es la factura, el recibo o la confirmación de un COBRO QUE ECOMFIVE (o esa persona por la empresa) YA PAGÓ como cliente: apps y software (Claude, Shopify, Google Workspace, Vercel, Supabase, Canva…), publicidad (Meta, Google Ads, TikTok), dominios, hosting, servicios, envíos, compras a proveedores.
 NO es un cobro: una venta que hicimos a un cliente, un pedido de una tienda nuestra, un aviso de que se va a cobrar sin monto cobrado, una factura por pagar que todavía no se pagó, una promoción, un estado de cuenta del banco o de la tarjeta, una cotización.
 Responde SOLO un objeto JSON, sin texto antes ni después, con estas claves:
-{"es_cobro": boolean, "servicio": string|null, "proveedor": string|null, "fecha": "AAAA-MM-DD"|null, "total": number|null, "moneda": string|null, "itbms": number|null, "numero": string|null, "concepto": string|null, "periodicidad": "mensual"|"anual"|"semanal"|"unica"|null, "tarjeta4": string|null, "cuenta_del_servicio": string|null}
-- "servicio": la marca del producto, corta y sin el plan («Claude», «Shopify», «Google Workspace», «Meta Ads»). El plan va en "concepto".
+{"es_cobro": boolean, "servicio": string|null, "proveedor": string|null, "fecha": "AAAA-MM-DD"|null, "total": number|null, "moneda": string|null, "itbms": number|null, "numero": string|null, "concepto": string|null, "periodicidad": "mensual"|"anual"|"semanal"|"unica"|null, "tarjeta4": string|null, "cuenta_del_servicio": string|null, "plan": string|null}
+- "servicio": la marca del producto, corta y sin el plan («Claude», «Shopify», «Google Workspace», «Meta Ads»). El plan va en "plan" y en "concepto".
 - "proveedor": la empresa que emite la factura («Anthropic», «Shopify Inc.», «Google LLC»).
 - "fecha": el día del cobro o de la factura.
 - "total": lo cobrado en total, con impuestos. Números con punto decimal, sin símbolos.
@@ -133,6 +133,7 @@ Responde SOLO un objeto JSON, sin texto antes ni después, con estas claves:
 - "periodicidad": cada cuánto se repite el cobro si el correo lo deja ver (plan mensual, anual…); "unica" si es una compra suelta.
 - "tarjeta4": los últimos 4 dígitos de la tarjeta con que se pagó, si aparecen.
 - "cuenta_del_servicio": a qué cuenta, tienda o espacio de trabajo corresponde el cobro, si aparece (por ejemplo, el nombre de la tienda de Shopify).
+- "plan": el nombre corto del plan contratado, en una palabra y tal como lo llama el servicio («Team», «Max», «Pro», «Basic», «Plus»), sin la palabra «plan», sin la marca, sin la cantidad de usuarios o asientos y sin el período. Un ajuste o prorrateo de un plan lleva el nombre de ese plan. null si el cobro no es de un plan (publicidad, compras, envíos) o si no se ve.
 - Si "es_cobro" es false, todo lo demás va en null.
 - Si un dato no aparece o no se lee, pon null. No inventes.`;
 
@@ -149,6 +150,8 @@ export interface CobroLeido {
   periodicidad: "mensual" | "anual" | "semanal" | "unica" | null;
   tarjeta4: string | null;
   cuentaDelServicio: string | null;
+  /** El plan del servicio («Team», «Max»): con él se separan dos suscripciones de la misma marca. */
+  plan: string | null;
 }
 
 /** El texto que acompaña al PDF: los datos del correo y su cuerpo. */
@@ -197,6 +200,7 @@ export function leerRespuestaCobro(texto: string): CobroLeido | { error: string 
     periodicidad: per === "mensual" || per === "anual" || per === "semanal" || per === "unica" ? per : null,
     tarjeta4: t4 && t4.length === 4 ? t4 : null,
     cuentaDelServicio: limpio(d.cuenta_del_servicio, 120),
+    plan: limpio(d.plan, 40),
   };
 }
 
@@ -211,6 +215,37 @@ export function claveServicio(nombre: string | null | undefined): string | null 
     .slice(0, 60)
     .replace(/-+$/g, "");
   return c || null;
+}
+
+// Palabras que no dicen qué plan es: se saltan al buscar la palabra del plan.
+const RELLENO_PLAN = new Set(["plan", "plans", "the", "el", "de", "del", "la", "subscription", "suscripcion", "standard", "estandar", "seat", "seats", "asiento", "asientos", "usuario", "usuarios", "user", "users"]);
+
+/**
+ * La palabra del plan, si la hay: la primera que no sea relleno, número («5x», «x3», «4») ni parte de la marca.
+ * «Team plan - Standard» → «Team»; «Claude Max» → «Max»; «Max plan - 5x» → «Max»; «Pro Plan» → «Pro».
+ */
+export function palabraPlan(servicio: string | null | undefined, plan: string | null | undefined): string | null {
+  const marca = new Set((claveServicio(servicio) ?? "").split("-").filter(Boolean));
+  for (const w of String(plan ?? "").split(/[^\p{L}\p{N}]+/u)) {
+    const k = claveServicio(w);
+    if (!k || RELLENO_PLAN.has(k) || marca.has(k) || /^(x?\d+x?)$/.test(k)) continue;
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  }
+  return null;
+}
+
+/**
+ * Cómo se agrupa un cobro en Suscripciones: la marca y, si tiene, su plan. Dos planes de la misma marca (Claude Team y
+ * Claude Max) son dos suscripciones, cada una con su día de cobro. «Claude» + «Team» → clave «claude-team», nombre «Claude Team».
+ */
+export function suscripcionDelCobro(c: Pick<CobroLeido, "servicio" | "proveedor" | "plan">): { clave: string; nombre: string } | null {
+  const marca = c.servicio ?? c.proveedor;
+  const base = claveServicio(marca);
+  if (!base || !marca) return null;
+  const plan = palabraPlan(marca, c.plan);
+  const clavePlan = plan ? claveServicio(plan) : null;
+  const clave = clavePlan ? `${base.slice(0, 59 - clavePlan.length).replace(/-+$/g, "")}-${clavePlan}`.slice(0, 60) : base;
+  return { clave, nombre: (plan ? `${marca} ${plan}` : marca).slice(0, 120) };
 }
 
 /** El correo de una cabecera «Nombre <correo@x.com>», en minúsculas. */

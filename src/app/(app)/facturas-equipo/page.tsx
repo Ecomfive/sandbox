@@ -1,6 +1,5 @@
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
-import { claseCifra } from "@/components/af4/estilos-af4";
 import { Pagina } from "@/components/ui/pagina";
 import { fechaCorta } from "@/lib/af4/fecha";
 import { dinero2, SIN_DATO } from "@/lib/af4/formato";
@@ -8,8 +7,9 @@ import { requireModulo } from "@/lib/auth";
 import { configGmail, leerConexionGmail } from "@/lib/finanzas/facturas-gmail";
 import { variablesGmailFaltantes } from "@/lib/finanzas/facturas-gmail-oauth";
 import { createServiceClient } from "@/lib/supabase/server";
-import { ETIQUETA_ESTADO, leerFacturas } from "./datos";
-import { BotonPdf, LectorCorreos } from "./lector-correos";
+import { leerFacturas } from "./datos";
+import { LectorCorreos } from "./lector-correos";
+import { TablaMisFacturas } from "./tabla-mis-facturas";
 
 export const metadata = { title: "Facturas del equipo" };
 export const dynamic = "force-dynamic";
@@ -103,39 +103,7 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
         {facturas.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">{conexion ? "Todavía no hay facturas: pulsa «Leer mis correos»." : "Conecta tu correo para empezar."}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th className="px-4 py-2 font-medium">Fecha</th>
-                  <th className="px-3 py-2 font-medium">Servicio</th>
-                  <th className="px-3 py-2 font-medium">Detalle</th>
-                  <th className="px-3 py-2 text-right font-medium">Monto</th>
-                  <th className="px-3 py-2 font-medium">Estado</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {facturas.map((f) => (
-                  <tr key={f.id} className="border-t border-border/60">
-                    <td className="whitespace-nowrap px-4 py-1.5">{f.fecha ? fechaCorta(f.fecha) : SIN_DATO}</td>
-                    <td className="px-3 py-1.5 font-medium">{f.servicio ?? f.proveedor ?? SIN_DATO}</td>
-                    <td className="max-w-md truncate px-3 py-1.5 text-muted-foreground" title={f.asunto ?? undefined}>
-                      {f.concepto ?? f.asunto ?? SIN_DATO}
-                    </td>
-                    <td className={`whitespace-nowrap px-3 py-1.5 text-right ${claseCifra}`}>{dinero2(f.total, f.moneda)}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5">
-                      <span className={`rounded px-1.5 py-0.5 text-xs ${f.estado === "por_revisar" ? "bg-accent text-accent-foreground" : f.estado === "devuelta" ? "text-destructive" : "text-muted-foreground"}`}>
-                        {ETIQUETA_ESTADO[f.estado]}
-                        {f.automatica ? " (sola)" : ""}
-                      </span>
-                    </td>
-                    <td className="px-3 py-1.5 text-right">{f.tienePdf && <BotonPdf id={f.id} />}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TablaMisFacturas facturas={facturas} />
         )}
       </section>
     </Pagina>
