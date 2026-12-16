@@ -23,6 +23,9 @@ export async function PaginaRetiros({ puedeSubir }: { puedeSubir: boolean }) {
     creadoPor: (r.creado_por_nombre as string | null) ?? null,
     creadoEn: r.creado_en as string,
   }));
+  // De la fecha más antigua a la más nueva (la de la columna «Fecha»: la del retiro o, si no la trae, la de subida); a igual fecha, por número.
+  const diaDe = (f: FilaRetiro) => f.fecha ?? f.creadoEn.slice(0, 10);
+  filas.sort((a, b) => diaDe(a).localeCompare(diaDe(b)) || a.numero - b.numero);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Retiros de bodega" oculto>
