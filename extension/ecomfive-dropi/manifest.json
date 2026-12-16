@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Ecomfive · Dropi",
-  "version": "0.9.1",
-  "description": "Trae de Dropi al sistema Ecomfive los pedidos, la cartera, los retiros, el stock y las ventas («Actualizar Dropi»), de Drop y de Dunamixfy (Costa Rica) los productos y los pedidos. Y los ganadores de Tu Winner para el Testing Lab, y las guías de Servientrega de SISCORE para Logística de tienda. Solo lee.",
-  "permissions": ["scripting", "storage"],
+  "version": "0.10.0",
+  "description": "Trae de Dropi al sistema Ecomfive los pedidos, la cartera, los retiros, el stock y las ventas («Actualizar Dropi»), de Drop y de Dunamixfy (Costa Rica) los productos y los pedidos. Cada 3 horas (7 a. m. a 10 p. m.) actualiza sola Dropi Panamá si su sesión está abierta. Y los ganadores de Tu Winner para el Testing Lab, y las guías de Servientrega de SISCORE para Logística de tienda. Solo lee.",
+  "permissions": ["scripting", "storage", "alarms"],
   "host_permissions": ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*"],
   "background": { "service_worker": "fondo.js" },
   "content_scripts": [

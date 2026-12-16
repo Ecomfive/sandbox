@@ -7,6 +7,13 @@ document.getElementById("version").textContent = `Versión ${chrome.runtime.getM
 document.getElementById("panel").addEventListener("click", () => chrome.tabs.create({ url: PANEL }));
 document.getElementById("abrir-pa").addEventListener("click", () => pedir({ tipo: "mostrar", pais: "pa" }).then(() => window.close()));
 
+// La actualización automática (0.10.0): si está corriendo o cuándo vuelve a revisar.
+chrome.storage.local.get(["autoTab", "autoProxima"]).then((g) => {
+  const el = document.getElementById("auto");
+  if (g.autoTab) el.textContent = "Actualizando Dropi Panamá sola ahora (pestaña de fondo).";
+  else if (g.autoProxima && g.autoProxima > Date.now()) el.textContent = `Actualización automática: la próxima, ${hora(new Date(g.autoProxima).toISOString())} (si Dropi Panamá está abierto con la sesión).`;
+});
+
 pedir({ tipo: "sesion", pais: "pa", abrir: false }).then((s) => {
   const detalle = document.getElementById("detalle-pa");
   const estado = document.getElementById("estado-pa");

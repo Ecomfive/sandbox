@@ -45,7 +45,8 @@ export async function cargarPanel(supabase: SupabaseClient): Promise<{ disponibl
   ]);
   const corridas: Corrida[] = (r.data ?? []).map((c) => ({
     id: c.id as string,
-    quien: (c.iniciado_por_nombre as string | null) ?? "Automática",
+    // La automática de la extensión (16 dic 2026) dice desde qué Chrome: «Automática · Solmaira».
+    quien: c.origen === "automatica" ? `Automática · ${(c.iniciado_por_nombre as string | null) ?? "?"}` : ((c.iniciado_por_nombre as string | null) ?? "Automática"),
     origen: c.origen as Corrida["origen"],
     estado: c.estado as Corrida["estado"],
     pedidas: (c.pedidas as ClaveParte[]) ?? [],

@@ -11,6 +11,13 @@
 //   { tipo: "lanzar", lector, subida, dias, saltar } → arranca el lector en la pestaña (sin esperarlo); `dias` solo en la primera lectura
 //                                                   de un país ({ pedidos, cartera }: Costa Rica trae desde el 1 de septiembre)
 //   { tipo: "avance", lector }                    → lo que lleva el lector (window.__dropiDiario / __ventasDropi, sin el detalle)
+//   { tipo: "auto-fin", proxima }                 → la actualización automática terminó o no tocaba: cierra su pestaña y anota la próxima
+//
+// 0.10.0 (16 dic 2026, Hernán: «si la sesión está abierta, automatiza la actualización»): cada 15 minutos revisa si toca la actualización automática de Dropi
+// Panamá (de 7 a. m. a 10 p. m. de Panamá, cada 3 horas). Si en este Chrome está abierto Dropi Panamá con la sesión de ECOMFIVE (y le quedan 45 minutos o
+// más), abre en una pestaña de fondo «Actualizar Dropi» del sistema con `?auto=pa`, que corre lo mismo que el botón con la sesión del sistema de esta persona.
+// El servidor decide si de verdad toca (la última de Panamá, de quien sea, fue hace 3 horas o más), así varios Chrome no la corren dos veces. Al terminar, la
+// página le avisa («auto-fin») y la pestaña se cierra; si en una hora no avisó, se cierra igual. Nunca inicia sesión en Dropi ni en el sistema.
 //
 // Tu Winner (0.5.0, 2 nov 2026): «tw» es la pestaña de app.tuwinner.com, con el lector `tuwinner` (Testing Lab › Tu Winner). Su sesión se ve por el
 // token de Tu Winner en la página (nunca sale de ahí); no tiene tipo de cuenta ni vencimiento.
@@ -205,6 +212,8 @@ async function atender(m, remitente) {
   switch (m && m.tipo) {
     case "hola":
       return { version: chrome.runtime.getManifest().version };
+    case "auto-fin":
+      return finAuto(m, remitente);
     case "sesion": {
       const t = await pestana(validarPais(m.pais), !!m.abrir, false);
       if (!t) return { pestana: false, hay: false, tipoUsuario: null, tienda: null, vence: null };
@@ -288,6 +297,67 @@ async function atender(m, remitente) {
 
 // La única página que puede hablarle a la extensión (por el puente). La ventanita de la extensión también puede.
 const SISTEMA = "https://mom-beta-proveduria.vercel.app";
+
+// ── Actualización automática de Dropi Panamá (0.10.0) ──
+const AUTO_RUTA = "/publicaciones-dropi/actualizar";
+const AUTO_URL = `${SISTEMA}${AUTO_RUTA}?auto=pa`;
+const AUTO_MAX_MS = 60 * 60000;
+const MIN = 60000;
+const horaPanama = () => new Date(Date.now() - 5 * 60 * MIN).getUTCHours();
+
+function programarAuto() {
+  chrome.alarms.get("auto-dropi", (a) => {
+    if (!a) chrome.alarms.create("auto-dropi", { delayInMinutes: 1, periodInMinutes: 15 });
+  });
+}
+chrome.runtime.onInstalled.addListener(programarAuto);
+chrome.runtime.onStartup.addListener(programarAuto);
+programarAuto();
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "auto-dropi") revisarAuto().catch(() => null);
+});
+
+async function revisarAuto() {
+  const g = await chrome.storage.local.get(["autoTab", "autoDesde", "autoProxima"]);
+  // Hay una en curso: se espera; si pasó una hora sin avisar, se cierra y se vuelve a intentar en media hora.
+  if (g.autoTab) {
+    const t = await chrome.tabs.get(g.autoTab).catch(() => null);
+    if (t && Date.now() - (g.autoDesde || 0) < AUTO_MAX_MS) return;
+    if (t) await chrome.tabs.remove(t.id).catch(() => null);
+    await chrome.storage.local.set({ autoTab: null, autoProxima: Date.now() + 30 * MIN });
+    return;
+  }
+  const h = horaPanama();
+  if (h < 7 || h >= 22) return;
+  if (g.autoProxima && Date.now() < g.autoProxima) return;
+  // Solo con Dropi Panamá abierto en este Chrome y la sesión de proveedor ECOMFIVE con tiempo para leer. Nunca abre Dropi ni inicia sesión.
+  const abiertas = await chrome.tabs.query({ url: `${ORIGEN.pa}/*` });
+  const dropi = abiertas.find((x) => !x.discarded && x.status === "complete");
+  if (!dropi) return;
+  const s = await enPagina(dropi.id, leerSesion).catch(() => null);
+  if (!s || !s.hay || s.tipoUsuario !== "SUPPLIER" || s.tienda !== "ECOMFIVE" || (s.vence && Date.parse(s.vence) < Date.now() + 45 * MIN)) return;
+  const nueva = await chrome.tabs.create({ url: AUTO_URL, active: false });
+  await chrome.storage.local.set({ autoTab: nueva.id, autoDesde: Date.now() });
+  await cargada(nueva.id);
+  const c = await chrome.tabs.get(nueva.id).catch(() => null);
+  // Sin sesión en el sistema (la página manda a entrar): se cierra y se vuelve a intentar en una hora.
+  if (!c || !String(c.url || "").startsWith(`${SISTEMA}${AUTO_RUTA}`)) {
+    if (c) await chrome.tabs.remove(c.id).catch(() => null);
+    await chrome.storage.local.set({ autoTab: null, autoProxima: Date.now() + 60 * MIN });
+  }
+}
+
+/** La página automática terminó (o no tocaba): se anota la próxima (entre ahora y 24 horas; si no, en 3 horas) y se cierra su pestaña. */
+async function finAuto(m, remitente) {
+  const g = await chrome.storage.local.get(["autoTab"]);
+  if (!remitente || !remitente.tab || remitente.tab.id !== g.autoTab) return { ok: false };
+  const p = Date.parse((m && m.proxima) || "");
+  const proxima = Number.isFinite(p) && p > Date.now() && p < Date.now() + 24 * 60 * MIN ? p : Date.now() + 3 * 60 * MIN;
+  await chrome.storage.local.set({ autoTab: null, autoProxima: proxima });
+  const id = remitente.tab.id;
+  setTimeout(() => chrome.tabs.remove(id).catch(() => null), 2000);
+  return { ok: true };
+}
 
 chrome.runtime.onMessage.addListener((msg, remitente, responder) => {
   // Solo de esta misma extensión, y si viene del puente, solo desde una página del sistema (auditoría 27 oct 2026).

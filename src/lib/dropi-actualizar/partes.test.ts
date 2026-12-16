@@ -8,6 +8,7 @@ import {
   MAX_DIAS_LECTURA,
   VERSION_LECTOR,
   PARTES,
+  AUTO_DROPI,
   archivoSubido,
   cargaDeUnaCorrida,
   diasPrimeraLectura,
@@ -19,6 +20,7 @@ import {
   sesionCatalogoMx,
   sesionValida,
   sinExtension,
+  tocaAutomatica,
   sitioDe,
 } from "./partes";
 
@@ -211,4 +213,20 @@ test("una carga de ventas o stock de una actualización a mano no se muestra com
   assert.equal(cargaDeUnaCorrida("2026-12-16T02:53:53Z", "cartera", corridas), false);
   assert.equal(cargaDeUnaCorrida("no es fecha", "ventas", corridas), false);
   assert.equal(cargaDeUnaCorrida("2026-12-16T02:53:53Z", "ventas", []), false);
+});
+
+test("la actualización automática de Dropi Panamá: de 7 a. m. a 10 p. m. de Panamá, cada 3 horas (16 dic 2026)", () => {
+  assert.equal(AUTO_DROPI.pais, "pa");
+  const t = (iso: string) => Date.parse(iso);
+  // 8:00 a. m. de Panamá = 13:00 UTC. Sin ninguna antes: toca.
+  assert.equal(tocaAutomatica(t("2026-12-16T13:00:00Z"), null).toca, true);
+  // La última fue a las 6:00 a. m. (11:00 UTC): a las 8:00 todavía no; a las 8:52 sí (margen de 10 minutos).
+  assert.deepEqual(tocaAutomatica(t("2026-12-16T13:00:00Z"), "2026-12-16T11:00:00Z"), { toca: false, proxima: "2026-12-16T14:00:00.000Z" });
+  assert.equal(tocaAutomatica(t("2026-12-16T13:52:00Z"), "2026-12-16T11:00:00Z").toca, true);
+  // 6:30 a. m. de Panamá: espera a las 7:00.
+  assert.deepEqual(tocaAutomatica(t("2026-12-16T11:30:00Z"), null), { toca: false, proxima: "2026-12-16T12:00:00.000Z" });
+  // 10:30 p. m. de Panamá (03:30 UTC del día siguiente): espera a las 7:00 del día siguiente de Panamá.
+  assert.deepEqual(tocaAutomatica(t("2026-12-17T03:30:00Z"), "2026-12-17T01:00:00Z"), { toca: false, proxima: "2026-12-17T12:00:00.000Z" });
+  // 9:59 p. m. de Panamá todavía entra.
+  assert.equal(tocaAutomatica(t("2026-12-17T02:59:00Z"), "2026-12-16T22:00:00Z").toca, true);
 });
