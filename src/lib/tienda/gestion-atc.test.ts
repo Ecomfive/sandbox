@@ -293,3 +293,17 @@ test("si Shopify no levantó la espera, la línea no cuenta como espera levantad
   assert.equal(esperaLevantadaEnNotas([{ texto: base }]), true);
   assert.equal(esperaLevantadaEnNotas([{ texto: mala }]), false);
 });
+
+test("al editar etiquetas a mano, la espera se levanta solo cuando el pedido pasa a confirmado", async () => {
+  const { debeLevantarEsperaAlEtiquetar } = await import("./gestion-atc");
+  const sinConfirmar = ["CIUDAD", "por confirmar datos", "Confirmada"];
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "CONFIRMADO"], "pendiente"), true);
+  // Ya estaba confirmado: no se vuelve a tocar (ahí manda «Levantar espera»).
+  assert.equal(debeLevantarEsperaAlEtiquetar(["CIUDAD", "CONFIRMADO"], ["CIUDAD", "CONFIRMADO", "VIP"], "pendiente"), false);
+  // Sigue sin confirmar (falta la zona o sigue «por confirmar datos»).
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["por confirmar datos", "CIUDAD", "x"], "pendiente"), false);
+  // Anulado, entregado o cancelado: nunca.
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "MOT-CLIENTE-NO-CONTESTA"], "pendiente"), false);
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "CONFIRMADO"], "entregada"), false);
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "CONFIRMADO"], "cancelada"), false);
+});

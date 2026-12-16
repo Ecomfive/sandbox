@@ -246,6 +246,17 @@ export function confirmadoAtc(etiquetas: string[]): boolean {
   return !!zonaAtc(etiquetas) || etiquetas.some((e) => ES_CONFIRMADA.test(e.trim()));
 }
 
+/**
+ * ¿Al cambiar las etiquetas a mano hay que levantar también la espera de Shopify? (16 dic 2026: las asesoras de Kenku quitaban «por confirmar datos» y dejaban CONFIRMADO con el editor
+ * de etiquetas; el pedido salía «Confirmado» en verde pero seguía «En espera» en Shopify.) Sí cuando el pedido **pasa a** confirmado (antes no lo estaba y ahora sí: zona, sin «por
+ * confirmar datos» ni novedad) y no está anulado, entregado ni cancelado. Lo que ya estaba confirmado no se toca: ahí manda «Levantar espera».
+ */
+export function debeLevantarEsperaAlEtiquetar(antes: string[], despues: string[], estadoEntrega: string | null | undefined): boolean {
+  if (estadoEntrega === "entregada" || estadoEntrega === "cancelada") return false;
+  if (motivoAtc(despues)) return false;
+  return !confirmadoAtc(antes) && confirmadoAtc(despues);
+}
+
 export type AccionAtc = "confirmar" | "novedad" | "anular";
 
 /** Lo que una acción agrega y quita en Shopify (con la zona con que queda el pedido, si aplica), o el error en palabras del manual. */
