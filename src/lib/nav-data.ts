@@ -166,6 +166,7 @@ const AREAS: NavSection[] = [
       { label: "Balance general", href: "/balance-general", grupo: "Contabilidad y cierre" },
       { label: "Costos de producto", href: "/costos-mercancia", grupo: "Contabilidad y cierre" },
       { label: "Bienes de uso", href: "/bienes-de-uso", grupo: "Contabilidad y cierre" },
+      { label: "Facturas del equipo", href: "/facturas-equipo", grupo: "Contabilidad y cierre" },
       { label: "Ventas por tienda", href: "/ventas-tiendas", grupo: "Comercial" },
       { label: "Clientes y marketing", href: "/clientes-marketing", grupo: "Comercial" },
       { label: "Conciliación de Retiros", href: "/retiros", dropi: true, grupo: "Proveeduría Dropi" },
@@ -281,6 +282,12 @@ const MODULO_DE_ENTRADA: Record<string, string> = { "/inventario-despacho": "des
  * La entrada sale en el menú si la persona tiene cualquiera de ellos, y la lleva a la primera pestaña que puede abrir.
  */
 export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string }[]> = {
+  // Facturas del equipo (16 dic 2026): la bandeja de revisión es solo de quien revisa (María José).
+  "/facturas-equipo": [
+    { href: "/facturas-equipo", modulo: "facturas-equipo" },
+    { href: "/facturas-equipo/bandeja", modulo: "revisar-facturas" },
+    { href: "/facturas-equipo/suscripciones", modulo: "facturas-equipo" },
+  ],
   "/pedidos-dropi": [
     { href: "/pedidos-dropi", modulo: "pedidos-dropi" },
     { href: "/pedidos-dropi/resumen", modulo: "pedidos-dropi-resumen" },
