@@ -1486,6 +1486,43 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "facturas-equipo",
+    titulo: "Facturas del equipo",
+    ruta: "/facturas-equipo",
+    resumen: "Las facturas de las apps y servicios que paga el equipo, leídas de los correos de cada quien: María José las verifica y pasan al libro con su PDF, y cada suscripción muestra su día de cobro.",
+    secciones: [
+      {
+        titulo: "Mis facturas",
+        pasos: [
+          "«Conectar mi correo» abre la pantalla de Google: entra con tu cuenta de @ecomfive.io y acepta el permiso de leer. El sistema solo lee: nunca envía, borra ni cambia nada de tu correo, y puedes desconectarlo cuando quieras.",
+          "«Leer mis correos» busca los correos con factura, recibo o cobro de los últimos 12 meses (la primera vez) y la IA decide cuáles son un cobro de verdad: un recibo de pago sí, una promoción o un aviso de envío no. Va por tandas y muestra cuántos lleva; «Parar» lo deja para después. Los correos que no son cobros no se guardan.",
+          "De cada cobro guarda el servicio, el monto, la fecha, el número, la tarjeta (últimos 4) y el PDF si venía adjunto. Abajo ves todo lo que encontró y en qué quedó: «Por revisar», «En el libro», «Devuelta» (con la nota de María José) o «Descartada».",
+          "La misma factura que llega a dos personas se guarda una sola vez.",
+        ],
+      },
+      {
+        titulo: "Bandeja de revisión (María José)",
+        pasos: [
+          "La bandeja junta las facturas de todo el equipo. Filtra por estado y por persona; arriba sale cuánto suma lo que está por revisar.",
+          "Pulsa una fila para ver su ficha y el PDF. Elige la tienda, el tipo, el mes y la forma de pago, revisa el monto en dólares y pulsa «Verificar y pasar al libro»: se crea el movimiento con el número de factura, el ITBMS y el PDF como comprobante. Un mes cerrado no se puede tocar.",
+          "La tienda, el tipo y la forma de pago quedan guardados en el servicio: la próxima factura del mismo servicio ya viene con eso elegido.",
+          "«Las próximas de este servicio entran solas al libro»: desde ahí, cada factura nueva de ese servicio se registra sola si es en dólares y está cerca del monto de siempre (±20 %). Si no, queda por revisar como siempre.",
+          "«Devolver» la regresa a quien la recibió con una nota de qué falta. «Descartar» es para lo que no es un gasto nuestro. Las dos se pueden deshacer con «Volver a Por revisar».",
+        ],
+      },
+      {
+        titulo: "Suscripciones",
+        pasos: [
+          "Cada servicio en cada cuenta de correo es una suscripción (Shopify en un correo y Shopify en otro son dos). Se arman solas al leer las facturas.",
+          "El ritmo (mensual, anual, semanal o irregular) sale del tiempo entre una factura y otra, y el día de cobro es el día que más se repite entre las últimas. Con eso calcula el próximo cobro.",
+          "Arriba: cuántas hay activas, cuánto cuestan al mes en dólares (las anuales divididas entre 12), cuántas cobran en los próximos 7 días y cuántas entran solas al libro.",
+          "«No llegó» avisa cuando pasó la fecha del próximo cobro y no apareció la factura. «Dar de baja» la saca de las cuentas cuando ya no se usa.",
+          "Quien no revisa ve solo las suscripciones de su correo.",
+        ],
+      },
+    ],
+  },
+  {
     modulo: "balance-general",
     titulo: "Balance general",
     ruta: "/balance-general",
@@ -2575,6 +2612,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-16", titulo: "Facturas del equipo: las facturas llegan solas desde el correo", texto: "Nueva entrada en Contabilidad y cierre. Cada quien conecta su correo de @ecomfive.io (solo lectura) y pulsa «Leer mis correos»: la IA busca las facturas y recibos de las apps y servicios que pagamos en los últimos 12 meses y guarda cada una con su PDF. María José las verifica en «Bandeja de revisión» y pasan al libro con el PDF de comprobante; puede dejar que las próximas de un servicio entren solas. «Suscripciones» muestra cada servicio con su día de cobro, el próximo y cuánto cuestan al mes. Hace falta la migración 1033.", modulo: "facturas-equipo", href: "/facturas-equipo" },
   { fecha: "2026-12-16", titulo: "Datos: Dropi dice quién actualizó, no «Automática»", texto: "En Datos › Plataformas, cuando alguien actualiza Dropi Panamá con «Actualizar», la fila ya muestra su nombre. Antes, la carga de ventas o de stock que esa misma actualización guardaba aparecía como «Automática».", modulo: "actualizar-datos", href: "/actualizar-datos" },
   { fecha: "2026-12-17", titulo: "«Republicar en Pack x2» crea el producto compuesto", texto: "Al confirmar «Pack x2», el sistema busca el producto compuesto x2 del producto en Producto y, si todavía no existe, lo crea en el mismo paso: «Pack x2 …», con el SKU que sugiere Producto (como «PACK/…», o «PACKS/…» si ya hay otra promoción), 2 unidades del producto como componente y su misma foto. La publicación del pack queda vinculada a él y su nombre de guía de envío es ese SKU. El aviso dice si se creó. Si el producto de la publicación no está vinculado en Producto, el pack queda sin producto y se crea desde su ficha. Si después deshaces el Pack x2 pendiente, el compuesto queda creado y se reutiliza la próxima vez.", modulo: "publicaciones-dropi", href: "/publicaciones-dropi" },
   { fecha: "2026-12-16", titulo: "Gestión de IDs Dropi: «Republicar en Pack x2»", texto: "Al pulsar «Republicar en Dropi» (en la fila o en la ficha) ahora arriba puedes elegir entre «Republicar igual» y «Pack x2». Con Pack x2 el sistema calcula solo el pack de dos unidades: costo de mercancía = el del producto × 2, un solo fulfillment y precio de venta = el del producto × 2 menos ese fulfillment (a $9.99 con fulfillment de $1.50: $18.48). Se ve el desglose, el nombre («Pack x2 …») y el precio se pueden ajustar y muestra la utilidad y el margen. Al confirmar queda pendiente para «Aplicar en Dropi»: crea en Dropi un producto nuevo con los datos y fotos del actual, que nace en 0 (el ID de siempre no se toca y sigue activo con su stock), y el sistema crea su publicación con esos valores, vinculada al compuesto x2 de Producto si ya existe. No se ofrece en packs, combos ni productos con variaciones. Para que funcione, vuelve a arrastrar el favorito «Aplicar en Dropi» (Gestión de IDs Dropi › «Cómo aplicar en Dropi»): el viejo avisa que está desactualizado y no aplica nada.", modulo: "publicaciones-dropi", href: "/publicaciones-dropi" },

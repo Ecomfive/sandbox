@@ -218,6 +218,12 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Costos de producto", href: "/costos-mercancia" },
     { etiqueta: "Histórico (Excel)", href: "/costos-mercancia/lotes" },
   ],
+  // Facturas del equipo (16 dic 2026, migración 1033): lo de cada quien, la bandeja de María José y las suscripciones.
+  "/facturas-equipo": [
+    { etiqueta: "Mis facturas", href: "/facturas-equipo" },
+    { etiqueta: "Bandeja de revisión", href: "/facturas-equipo/bandeja" },
+    { etiqueta: "Suscripciones", href: "/facturas-equipo/suscripciones" },
+  ],
   "/libro-movimientos": [
     { etiqueta: "Movimientos", href: "/libro-movimientos" },
     { etiqueta: "Por clasificar", href: "/libro-movimientos/pendientes" },

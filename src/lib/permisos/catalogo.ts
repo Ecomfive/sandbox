@@ -143,6 +143,8 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "balance-general", etiqueta: "Balance general" },
       { clave: "costos-mercancia", etiqueta: "Costos de producto" },
       { clave: "bienes-de-uso", etiqueta: "Bienes de uso" },
+      { clave: "facturas-equipo", etiqueta: "Facturas del equipo (conectar su correo y ver lo suyo)" },
+      { clave: "revisar-facturas", etiqueta: "Revisar las facturas del equipo y pasarlas al libro" },
       { clave: "ventas-tiendas", etiqueta: "Ventas por tienda" },
       { clave: "clientes-marketing", etiqueta: "Clientes y marketing" },
       { clave: "nomina", etiqueta: "Nómina (datos sensibles)" },
@@ -168,7 +170,7 @@ export const MODULOS_ACCESO: ModuloAcceso[] = AREAS_ACCESO.flatMap((a) => a.modu
 export const etiquetaDeModulo = (clave: string): string => MODULOS_ACCESO.find((m) => m.clave === clave)?.etiqueta ?? clave;
 
 /** Los módulos con datos sensibles (nómina, bancos, retiros, márgenes) y los que dan poder de administración: llevan su marca en la matriz. */
-export const MODULOS_SENSIBLES: ReadonlySet<string> = new Set(["retiros", "conciliaciones", "extractos", "productos", "usuarios", "configuracion", "rendimiento", "unir-productos", "encargado-inventario", "salida-manual", "anular-remision", "corregir-remision", "nomina", "utilidades", "tesoreria", "conciliacion-bancaria", "libro-movimientos"]);
+export const MODULOS_SENSIBLES: ReadonlySet<string> = new Set(["retiros", "conciliaciones", "extractos", "productos", "usuarios", "configuracion", "rendimiento", "unir-productos", "encargado-inventario", "salida-manual", "anular-remision", "corregir-remision", "nomina", "utilidades", "tesoreria", "conciliacion-bancaria", "libro-movimientos", "revisar-facturas"]);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Lo que se puede afinar dentro de un módulo
