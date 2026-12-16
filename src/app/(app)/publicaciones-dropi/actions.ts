@@ -12,6 +12,7 @@ import { ESTADOS_PUBLICACION, TIPOS, UBICACIONES, etiqueta, numeroPublicacion, t
 import { codigoBodega, idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 import { unidadesEnBodegaDropi } from "@/lib/publicaciones/traslado-b280";
 import { MAX_SUMAR_REPUBLICAR, UNIDADES_TEMPORALES_B280 } from "@/lib/publicaciones/republicar-dropi";
+import { crearProducto, sugerirSkuLibre } from "../producto/actions";
 import { guiaDelPack, nombrePackX2, UNIDADES_PACK, UNIDADES_TEMPORALES_PACK, valoresPackX2, yaEsPack, type DatosPackX2 } from "@/lib/publicaciones/pack-x2";
 import { grupoDe, nombreDelPublico } from "@/lib/publicaciones/apagar-dropi";
 import { encolarApagar, encolarArchivar, encolarCrear, encolarPrivatizar, encolarRepublicar, encolarReserva, encolarStock, enviarNombreADropi, enviarPrecioADropi } from "@/lib/publicaciones/cambios-dropi";
@@ -934,6 +935,28 @@ async function packX2DeProducto(supabase: ReturnType<typeof createServiceClient>
 }
 
 /**
+ * Si el producto suelto todavía no tiene su compuesto x2 en Producto, lo crea (17 dic 2026, pedido del equipo: «se crea de una vez»): «Pack x2 » + su nombre, con el SKU
+ * que sugiere Producto (`PACK/<SKU>`, o `PACKS/…` si ya hay otra promoción) y 2 unidades del suelto como único componente; `crearProducto` le copia la foto del suelto.
+ * Devuelve el error como texto: un compuesto que no se pudo crear no frena el pack (queda sin producto y la ficha ofrece crearlo).
+ */
+async function crearPackX2EnProducto(supabase: ReturnType<typeof createServiceClient>, skuId: string, nombreSuelto: string, clase: string): Promise<{ id: string; codigo: string } | { error: string }> {
+  const nombre = `Pack x${UNIDADES_PACK} ${nombreSuelto}`.slice(0, 200);
+  const { codigo } = await sugerirSkuLibre(nombre, true, [{ id: skuId, cantidad: UNIDADES_PACK }]);
+  if (!codigo) return { error: "no se pudo armar el SKU del pack" };
+  const f = new FormData();
+  f.set("nombre", nombre);
+  f.set("codigo", codigo);
+  f.set("tipo", "combo");
+  f.set("clase", clase === "test" ? "test" : "fisico");
+  f.set("barras_origen", "ninguno");
+  f.append("componente_id", skuId);
+  f.append("cantidad", String(UNIDADES_PACK));
+  const r = await crearProducto(f);
+  if (r.error || !r.id) return { error: r.error ?? "no se pudo crear" };
+  return { id: r.id, codigo };
+}
+
+/**
  * «Republicar en Pack x2» (pedido del equipo, 16 dic 2026): deja pendiente para «Aplicar en Dropi» un producto nuevo en Dropi que es el pack de dos unidades de
  * esta publicación, con el costo del suelto × 2, un solo fulfillment y el precio del suelto × 2 menos ese fulfillment (`valoresPackX2`). El producto suelto no se
  * toca (sigue activo y con su stock); el pack nace con unidades temporales que enseguida se sacan, como en «Republicar (B280)». Al terminar, el sistema crea la
@@ -964,13 +987,24 @@ export async function republicarEnPackX2(id: string, precio: number, nombre: str
   // El producto suelto y su compuesto x2 en Producto (si existen): el SKU del pack va en la guía de envío y la publicación nueva queda vinculada al compuesto.
   let codigoSuelto: string | null = null;
   let combo: { id: string; codigo: string } | null = null;
+  let creoCompuesto = false;
+  let avisoCompuesto: string | null = null;
   if (antes.sku_maestro_id) {
-    const { data: sku } = await supabase.from("skus_maestros").select("codigo, tipo").eq("id", antes.sku_maestro_id as string).maybeSingle();
+    const { data: sku } = await supabase.from("skus_maestros").select("codigo, tipo, nombre, clase").eq("id", antes.sku_maestro_id as string).maybeSingle();
     if (sku?.tipo === "simple") {
       codigoSuelto = String(sku.codigo ?? "") || null;
       combo = await packX2DeProducto(supabase, antes.sku_maestro_id as string);
-    }
-  }
+      // Si no existe, se crea de una vez; lo ya creado se reutiliza aunque después se deshaga el cambio.
+      if (!combo) {
+        const nuevo = await crearPackX2EnProducto(supabase, antes.sku_maestro_id as string, String(sku.nombre ?? antes.nombre), String(sku.clase ?? "fisico"));
+        if ("error" in nuevo) avisoCompuesto = `No se pudo crear el producto compuesto (${nuevo.error}): créalo desde la ficha del pack.`;
+        else {
+          combo = nuevo;
+          creoCompuesto = true;
+        }
+      }
+    } else avisoCompuesto = "El producto vinculado no es simple: el pack queda sin producto en el sistema.";
+  } else avisoCompuesto = "No tiene un producto vinculado: el pack queda sin producto en el sistema (vincula el producto y crea el pack desde su ficha).";
   const datos: DatosPackX2 = {
     pack: UNIDADES_PACK,
     nombre: nombrePack,
@@ -989,10 +1023,11 @@ export async function republicarEnPackX2(id: string, precio: number, nombre: str
     accion: "dropi_republicar_pendiente",
     entidad: "dropi_publicaciones",
     entidadId: id,
-    detalle: `${antes.nombre} · ID Dropi ${antes.dropi_id}: Pack x${UNIDADES_PACK} «${nombrePack}» pendiente para «Aplicar en Dropi» · precio ${m(precioPack)} (suelto ${precioAntes !== null ? m(precioAntes) : "—"} × ${UNIDADES_PACK} − fulfillment ${m(valores.fulfillment)}), costo ${m(valores.costo)}, un solo fulfillment${combo ? ` · vinculado al compuesto ${combo.codigo}` : " · sin compuesto x2 en Producto todavía"} · el ID ${antes.dropi_id} no se toca`,
+    detalle: `${antes.nombre} · ID Dropi ${antes.dropi_id}: Pack x${UNIDADES_PACK} «${nombrePack}» pendiente para «Aplicar en Dropi» · precio ${m(precioPack)} (suelto ${precioAntes !== null ? m(precioAntes) : "—"} × ${UNIDADES_PACK} − fulfillment ${m(valores.fulfillment)}), costo ${m(valores.costo)}, un solo fulfillment${combo ? ` · ${creoCompuesto ? "se creó y quedó vinculado al compuesto" : "vinculado al compuesto"} ${combo.codigo}` : " · sin compuesto x2 en Producto todavía"} · el ID ${antes.dropi_id} no se toca`,
   });
   revalidatePath(RUTA);
-  return { detalle: r.yaEstaba ? "El Pack x2 ya estaba pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." : "Pack x2 pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." };
+  const producto = creoCompuesto && combo ? ` Se creó el producto compuesto ${combo.codigo} en Producto.` : avisoCompuesto ? ` ${avisoCompuesto}` : "";
+  return { detalle: `${r.yaEstaba ? "El Pack x2 ya estaba pendiente: pulsa «Aplicar en Dropi» con Dropi abierto." : "Pack x2 pendiente: pulsa «Aplicar en Dropi» con Dropi abierto."}${producto}` };
 }
 
 /**
