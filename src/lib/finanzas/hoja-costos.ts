@@ -96,10 +96,26 @@ export interface FilaHoja {
   cantidadPedida?: number | null;
   /** De dónde sale el financiamiento: cobrado por el financista, estimado (congelado al llegar) o sin préstamo registrado. */
   financiamientoTipo?: TipoFinanciamiento | null;
+  /** La decisión de quien revisa el costo calculado (1032): aprobado, no aprobado o sin revisar (null). */
+  aprobacion?: Aprobacion | null;
+  /** El costo que se aprobó, a 2 decimales: queda fijo aunque el cálculo cambie después. */
+  costoAprobado?: number | null;
+  aprobadoPor?: string | null;
+  aprobadoEn?: string | null;
   origen: string;
   editadoPor: string | null;
   editadoEn: string | null;
 }
+
+export type Aprobacion = "aprobado" | "no_aprobado";
+export const esAprobacion = (v: unknown): v is Aprobacion => v === "aprobado" || v === "no_aprobado";
+
+/** A 2 decimales: así queda el costo que se aprueba. */
+export const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+
+/** El costo aprobado que vale (null si la fila no está aprobada). */
+export const costoAprobadoDe = (f: Pick<FilaHoja, "aprobacion" | "costoAprobado">): number | null =>
+  f.aprobacion === "aprobado" && f.costoAprobado && f.costoAprobado > 0 ? f.costoAprobado : null;
 
 export type TipoFinanciamiento = "real" | "estimado" | "ninguno" | "manual";
 export const ETIQUETA_FINANCIAMIENTO: Record<TipoFinanciamiento, string> = {
@@ -183,20 +199,24 @@ export interface CalculoFila {
   pctFinanciamiento: number | null;
   /** Costo de compra + asociados por unidad + financiamiento por unidad. */
   costoCalculado: number;
-  /** El que vale: el manual si lo tiene, si no el calculado. */
+  /** El que vale: el manual si lo tiene; si no, el aprobado; si no, el calculado. */
   costoTotal: number;
+  /** Está aprobado y el cálculo de hoy (a 2 decimales) ya no es el que se aprobó: hay que aprobarlo de nuevo. */
+  aprobadoDesfasado: boolean;
 }
 
-/** Lo mismo que el disparador `fin_costos_hoja_calcular` (0992). */
-export function calcularFila(f: Pick<FilaHoja, "cantidad" | "costoUnitario" | "asociados" | "financiamiento" | "costoFinalManual">): CalculoFila {
+/** Lo mismo que el disparador `fin_costos_hoja_calcular` (0992, con la aprobación de la 1032). */
+export function calcularFila(f: Pick<FilaHoja, "cantidad" | "costoUnitario" | "asociados" | "financiamiento" | "costoFinalManual" | "aprobacion" | "costoAprobado">): CalculoFila {
   const suma = COSTOS_ASOCIADOS.reduce((a, c) => a + (f.asociados[c.id] ?? 0), 0);
   const asociadosUnidad = f.cantidad > 0 ? r6(suma / f.cantidad) : 0;
   const costoCalculado = r6(f.costoUnitario + asociadosUnidad + f.financiamiento);
+  const aprobado = costoAprobadoDe(f);
   return {
     asociadosUnidad,
     pctFinanciamiento: f.costoUnitario > 0 ? r4((f.financiamiento / f.costoUnitario) * 100) : null,
     costoCalculado,
-    costoTotal: f.costoFinalManual && f.costoFinalManual > 0 ? f.costoFinalManual : costoCalculado,
+    costoTotal: f.costoFinalManual && f.costoFinalManual > 0 ? f.costoFinalManual : (aprobado ?? costoCalculado),
+    aprobadoDesfasado: !(f.costoFinalManual && f.costoFinalManual > 0) && aprobado !== null && r2(costoCalculado) !== aprobado,
   };
 }
 
@@ -304,7 +324,7 @@ export function resumirProductos(filas: (FilaHoja & { costoTotal: number })[]): 
       llegada: ultima?.llegada ?? null,
       promedio,
       variacion: vigente !== null && promedio ? r4(((vigente - promedio) / promedio) * 100) : null,
-      porCompletar: fs.filter((f) => !f.costoFinalManual && COSTOS_ASOCIADOS.every((c) => !(f.asociados[c.id] > 0))).length,
+      porCompletar: fs.filter((f) => !f.costoFinalManual && f.aprobacion !== "aprobado" && COSTOS_ASOCIADOS.every((c) => !(f.asociados[c.id] > 0))).length,
     });
   }
   return salida;

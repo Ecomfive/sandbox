@@ -155,3 +155,29 @@ test("las comisiones del pago al proveedor son informativas: no cambian el costo
   assert.deepEqual(calcularFila(fila), sin);
   assert.ok(COMISIONES_INFORMATIVAS.every((c) => !COSTOS_ASOCIADOS.some((a) => a.id === (c.id as string))));
 });
+
+test("aprobar deja el costo calculado a 2 decimales; el manual manda y un cálculo que cambia se avisa (1032)", () => {
+  const base = { cantidad: 300, costoUnitario: 2.953333, asociados: asoc({}), financiamiento: 0, costoFinalManual: null };
+  // Sin aprobar: el calculado, con sus decimales.
+  assert.equal(calcularFila(base).costoTotal, 2.953333);
+  // Aprobado: queda el costo que se aprobó.
+  const aprobada = { ...base, aprobacion: "aprobado" as const, costoAprobado: 2.95 };
+  assert.equal(calcularFila(aprobada).costoTotal, 2.95);
+  assert.equal(calcularFila(aprobada).aprobadoDesfasado, false);
+  // Llega el envío después: el costo sigue siendo el aprobado y la fila avisa que el cálculo cambió.
+  const conEnvio = calcularFila({ ...aprobada, asociados: asoc({ asoc_envio: 60 }) });
+  assert.equal(conEnvio.costoTotal, 2.95);
+  assert.equal(conEnvio.costoCalculado, 3.153333);
+  assert.equal(conEnvio.aprobadoDesfasado, true);
+  // «No aprobado» no cambia el costo; el costo final a mano manda sobre lo aprobado.
+  assert.equal(calcularFila({ ...base, aprobacion: "no_aprobado" as const, costoAprobado: null }).costoTotal, 2.953333);
+  const manual = calcularFila({ ...aprobada, costoFinalManual: 3.1 });
+  assert.equal(manual.costoTotal, 3.1);
+  assert.equal(manual.aprobadoDesfasado, false);
+});
+
+test("la migración 1032 calcula igual: manual, si no aprobado, si no el calculado", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../../../supabase/migrations/1032_costos_producto_aprobar.sql", import.meta.url), "utf8");
+  assert.match(sql, /coalesce\(\s*new\.costo_final_manual,\s*case when new\.aprobacion = 'aprobado' then new\.costo_aprobado end,\s*round\(/);
+});

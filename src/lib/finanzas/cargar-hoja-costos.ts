@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
 
 export const SIN_MIGRACION_HOJA = "Falta correr la migración 0992 (Costos de producto) en Supabase.";
@@ -27,6 +27,8 @@ export interface FilaHojaVista extends FilaHoja {
   estatus: string | null;
   /** Llegó en o antes del último mes cerrado: solo un administrador la cambia. */
   cerrada: boolean;
+  /** Aprobado, pero el cálculo de hoy ya no es el que se aprobó. */
+  aprobadoDesfasado: boolean;
   /** Desde cuándo está congelado el financiamiento estimado. */
   financiamientoFijadoEn: string | null;
 }
@@ -66,7 +68,15 @@ export interface DatosHojaCostos {
   ultimoCerrado: string | null;
 }
 
-function aFila(r: Record<string, unknown>, ultimoCerrado: string | null): FilaHojaVista {
+/** La aprobación de cada fila (1032). Va en una consulta aparte: sin la migración, ninguna, y la hoja carga igual. */
+export async function leerAprobaciones(supabase: SupabaseClient): Promise<Map<string, Record<string, unknown>>> {
+  const r = await traerTodasConError<Record<string, unknown>>((d, h) =>
+    supabase.from("fin_costos_lotes").select("id, aprobacion, costo_aprobado, aprobado_por_nombre, aprobado_en").eq("en_hoja_costos", true).not("aprobacion", "is", null).order("id").range(d, h),
+  );
+  return new Map((r.error ? [] : (r.data ?? [])).map((x) => [String(x.id), x]));
+}
+
+function aFila(r: Record<string, unknown>, ultimoCerrado: string | null, apr?: Record<string, unknown>): FilaHojaVista {
   const s = uno(r.skus_maestros as { numero: number | null; codigo: string; nombre: string } | null);
   const asociados = Object.fromEntries(COSTOS_ASOCIADOS.map((c) => [c.id, num(r[c.id])])) as Record<CampoAsociado, number>;
   const base: FilaHoja = {
@@ -88,6 +98,10 @@ function aFila(r: Record<string, unknown>, ultimoCerrado: string | null): FilaHo
     costoFinalExcel: r.costo_final_excel === true,
     cantidadPedida: r.cantidad_pedida === null || r.cantidad_pedida === undefined ? null : num(r.cantidad_pedida),
     financiamientoTipo: (r.financiamiento_tipo as TipoFinanciamiento | null) ?? null,
+    aprobacion: esAprobacion(apr?.aprobacion) ? apr.aprobacion : null,
+    costoAprobado: apr?.costo_aprobado === null || apr?.costo_aprobado === undefined ? null : num(apr.costo_aprobado),
+    aprobadoPor: (apr?.aprobado_por_nombre as string | null | undefined) ?? null,
+    aprobadoEn: (apr?.aprobado_en as string | null | undefined) ?? null,
     origen: String(r.origen ?? ""),
     editadoPor: (r.costos_por_nombre as string | null) ?? null,
     editadoEn: (r.costos_en as string | null) ?? (r.creado_en as string | null) ?? null,
@@ -120,7 +134,8 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
     supabase.from("fin_costos_lotes").select(COLUMNAS).eq("en_hoja_costos", true).order("id").range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
   );
   if (filasR.error) return { error: SIN_MIGRACION_HOJA };
-  const filas = (filasR.data ?? []).map((r) => aFila(r, ultimoCerrado)).filter((f) => f.skuId);
+  const aprobaciones = await leerAprobaciones(supabase);
+  const filas = (filasR.data ?? []).map((r) => aFila(r, ultimoCerrado, aprobaciones.get(String(r.id)))).filter((f) => f.skuId);
   filas.sort((a, b) => (a.numero ?? 999999) - (b.numero ?? 999999) || (b.llegada ?? "").localeCompare(a.llegada ?? ""));
 
   // Stock físico en las bodegas propias de Panamá, y la lista de la carga inicial sin compra vinculada.

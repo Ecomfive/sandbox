@@ -239,7 +239,7 @@ export interface DatosMes {
   pagosCompras?: { total: number; sinConciliar: number } | null;
   /** Retiros de Dropi cerrados que se pidieron en el mes y cuántos no están vinculados con su depósito en el banco. */
   retirosBanco?: { cerrados: number; sinVincular: number } | null;
-  /** Filas de Costos de producto que llegaron en el mes y cuántas siguen sin impuestos, envío ni otros (ni costo final puesto). */
+  /** Filas de Costos de producto que llegaron en el mes y cuántas siguen sin impuestos, envío ni otros (ni costo final puesto ni costo aprobado). */
   costosCompras?: { filas: number; sinAsociados: number } | null;
   /** Por tienda con ingresos en el EERR del mes: de qué fuentes vienen (más de una = riesgo de contarlos dos veces). */
   fuentesIngresos?: { tienda: string; fuentes: string[] }[] | null;
@@ -372,7 +372,7 @@ const EVALUAR: Record<string, (d: DatosMes) => Evaluacion | null> = {
     if (!d.costosCompras) return null;
     const { filas, sinAsociados } = d.costosCompras;
     if (filas === 0) return { resultado: "ok", detalle: "Ninguna compra llegó en el mes" };
-    if (sinAsociados > 0) return { resultado: "revisar", detalle: `${sinAsociados} de ${plural(filas, "fila", "filas")} sin impuestos, envío ni otros costos` };
+    if (sinAsociados > 0) return { resultado: "revisar", detalle: `${sinAsociados} de ${plural(filas, "fila", "filas")} sin impuestos, envío ni otros costos y sin aprobar` };
     return { resultado: "ok", detalle: `${plural(filas, "fila", "filas")} con sus costos` };
   },
   "ingresos-fuente": (d) => {

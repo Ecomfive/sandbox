@@ -11,7 +11,7 @@ import { puedeVerPais } from "@/lib/paises-permitidos";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, TIENDAS_PRECIO, cerradaPorCierre, codigoComparable, esCampoAsociado, esTiendaPrecio, leerMontoAsociado, repartirPorPeso, type CampoAsociado, type CampoComision } from "@/lib/finanzas/hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, TIENDAS_PRECIO, calcularFila, cerradaPorCierre, codigoComparable, esCampoAsociado, esTiendaPrecio, leerMontoAsociado, r2, repartirPorPeso, type Aprobacion, type CampoAsociado, type CampoComision } from "@/lib/finanzas/hoja-costos";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { sincronizarCostosCompras } from "@/lib/finanzas/sincronizar-costos-compras";
@@ -24,7 +24,17 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const usd = (v: number) => `$${v.toFixed(2)}`;
 const etiquetaDe = (campo: string) => [...COSTOS_ASOCIADOS, ...COMISIONES_INFORMATIVAS].find((c) => c.id === campo)?.etiqueta ?? campo;
 
-type Resultado = { error: string } | { costoTotal: number };
+/** `sinAprobacion`: el cambio movió el costo calculado y la fila volvió a «por aprobar». */
+type Resultado = { error: string } | { costoTotal: number; sinAprobacion?: boolean };
+
+const SIN_MIGRACION_1032 = "Falta correr la migración 1032 (aprobar el costo de una compra) en Supabase.";
+const QUITAR_APROBACION = { aprobacion: null, costo_aprobado: null, aprobado_por: null, aprobado_por_nombre: null, aprobado_en: null };
+
+/** Las filas (de estas) que tienen una decisión de aprobación. Sin la migración 1032, ninguna. */
+async function conAprobacion(ids: string[]): Promise<Set<string>> {
+  const { data, error } = await createServiceClient().from("fin_costos_lotes").select("id").in("id", ids).not("aprobacion", "is", null);
+  return new Set(error ? [] : (data ?? []).map((d) => String(d.id)));
+}
 
 /**
  * La guardia de la hoja: el módulo, toda la empresa (la hoja alimenta el costo de ventas de todas las tiendas) y Panamá (la hoja es de Panamá).
@@ -86,9 +96,11 @@ export async function guardarCostoAsociado(id: string, campo: string, valor: unk
     if (bloqueo) return { error: bloqueo };
     const antes = Number(f.fila[campo] ?? 0);
     if (antes === monto.valor) return { costoTotal: await leerTotal(id) };
+    // El costo calculado cambia: lo aprobado (o no aprobado) deja de valer y la fila vuelve a «por aprobar».
+    const sinAprobacion = (await conAprobacion([id])).has(id);
     const { error } = await createServiceClient()
       .from("fin_costos_lotes")
-      .update({ [campo]: monto.valor, costos_por: acceso.usuario.id, costos_por_nombre: acceso.usuario.nombre || acceso.usuario.email, costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() })
+      .update({ [campo]: monto.valor, ...(sinAprobacion ? QUITAR_APROBACION : {}), costos_por: acceso.usuario.id, costos_por_nombre: acceso.usuario.nombre || acceso.usuario.email, costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() })
       .eq("id", id);
     if (error) return { error: `No se pudo guardar: ${error.message}` };
     await registrarAuditoria({
@@ -100,7 +112,7 @@ export async function guardarCostoAsociado(id: string, campo: string, valor: unk
       despues: { [etiquetaDe(campo)]: usd(monto.valor) },
     });
     revalidatePath("/costos-mercancia");
-    return { costoTotal: await leerTotal(id) };
+    return { costoTotal: await leerTotal(id), sinAprobacion };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };
   }
@@ -259,7 +271,7 @@ export async function traerComprasAHoja(): Promise<{ error: string } | { lotes: 
 export async function guardarAsociadosCompra(
   ids: string[],
   totales: Record<string, unknown>,
-): Promise<{ error: string } | { filas: { id: string; asociados: Partial<Record<CampoAsociado, number>>; comisiones: Partial<Record<CampoComision, number>>; costoTotal: number }[] }> {
+): Promise<{ error: string } | { filas: { id: string; asociados: Partial<Record<CampoAsociado, number>>; comisiones: Partial<Record<CampoComision, number>>; costoTotal: number; sinAprobacion: boolean }[] }> {
   try {
     const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
@@ -294,8 +306,9 @@ export async function guardarAsociadosCompra(
     const cambios = filas.map(() => ({}) as Partial<Record<CampoAsociado | CampoComision, number>>);
     for (const { campo, total } of campos) repartirPorPeso(total, pesos).forEach((v, i) => (cambios[i][campo] = v));
     const quien = { costos_por: acceso.usuario.id, costos_por_nombre: acceso.usuario.nombre || acceso.usuario.email, costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() };
+    const aprobadas = cambiaCosto ? await conAprobacion(ids) : new Set<string>();
     for (let i = 0; i < filas.length; i++) {
-      const { error: e } = await supabase.from("fin_costos_lotes").update({ ...cambios[i], ...quien }).eq("id", String(filas[i].id));
+      const { error: e } = await supabase.from("fin_costos_lotes").update({ ...cambios[i], ...(aprobadas.has(String(filas[i].id)) ? QUITAR_APROBACION : {}), ...quien }).eq("id", String(filas[i].id));
       if (e) return { error: `No se pudo guardar: ${e.message}` };
       await registrarAuditoria({
         accion: "editar_costo_producto",
@@ -311,7 +324,7 @@ export async function guardarAsociadosCompra(
     revalidatePath("/costos-mercancia");
     const solo = <K extends string>(c: Partial<Record<string, number>>, lista: readonly { id: K }[]) => Object.fromEntries(lista.filter((x) => c[x.id] !== undefined).map((x) => [x.id, c[x.id]])) as Partial<Record<K, number>>;
     return {
-      filas: filas.map((f, i) => ({ id: String(f.id), asociados: solo(cambios[i], COSTOS_ASOCIADOS), comisiones: solo(cambios[i], COMISIONES_INFORMATIVAS), costoTotal: total.get(String(f.id)) ?? 0 })),
+      filas: filas.map((f, i) => ({ id: String(f.id), asociados: solo(cambios[i], COSTOS_ASOCIADOS), comisiones: solo(cambios[i], COMISIONES_INFORMATIVAS), costoTotal: total.get(String(f.id)) ?? 0, sinAprobacion: aprobadas.has(String(f.id)) })),
     };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };
@@ -441,15 +454,83 @@ export async function guardarDesgloseFila(id: string, costoCompra: unknown, fina
     if (!Object.keys(cambio).length) return { costoTotal: await leerTotal(id) };
 
     const supabase = createServiceClient();
+    const sinAprobacion = (await conAprobacion([id])).has(id);
     const { error } = await supabase
       .from("fin_costos_lotes")
-      .update({ ...cambio, costos_por: acceso.usuario.id, costos_por_nombre: quien(acceso.usuario), costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() })
+      .update({ ...cambio, ...(sinAprobacion ? QUITAR_APROBACION : {}), costos_por: acceso.usuario.id, costos_por_nombre: quien(acceso.usuario), costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() })
       .eq("id", id);
     if (error) return { error: error.message.includes("financiamiento_tipo") ? SIN_MIGRACION_0995 : `No se pudo guardar: ${error.message}` };
     if (recalcular) await sincronizarCostosCompras(supabase, hoyPanama());
     await registrarAuditoria({ accion: "editar_costo_producto", entidad: "fin_costos_lotes", entidadId: id, detalle: `${String(f.fila.producto)} · ${String(f.fila.linea)}`, antes, despues });
     revalidatePath("/costos-mercancia");
-    return { costoTotal: await leerTotal(id) };
+    return { costoTotal: await leerTotal(id), sinAprobacion };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo guardar." };
+  }
+}
+
+export type DecisionCosto = "aprobar" | "no_aprobar" | "quitar";
+type ResultadoDecision = { error: string } | { costoTotal: number; aprobacion: Aprobacion | null; costoAprobado: number | null; aprobadoPor: string | null };
+
+/**
+ * Aprobar o no el costo calculado de una fila (pedido de María José, 16 dic 2026; migración 1032). Aprobar guarda el costo de
+ * hoy (compra + impuestos + envío + otros + financiamiento) a 2 decimales y ese queda como costo de la fila; «no aprobar» solo
+ * la marca para revisarla (el costo sigue siendo el calculado) y «quitar» la devuelve a «por aprobar».
+ */
+export async function decidirCostoFila(id: string, decision: DecisionCosto): Promise<ResultadoDecision> {
+  try {
+    const acceso = await exigirHoja(true);
+    if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
+    if (decision !== "aprobar" && decision !== "no_aprobar" && decision !== "quitar") return { error: "Decisión no válida." };
+    const f = await filaDeHoja(id);
+    if ("error" in f) return { error: f.error ?? "Fila no válida." };
+    const bloqueo = await bloqueoPorCierre(f.fila.fecha_llegada, acceso.usuario);
+    if (bloqueo) return { error: bloqueo };
+    if (decision !== "quitar" && f.fila.costo_final_manual !== null)
+      return { error: "Esta fila tiene un costo final escrito a mano, que manda sobre el cálculo. Quítalo (lápiz) para aprobar el costo calculado." };
+
+    const supabase = createServiceClient();
+    const { data: previa, error: errPrevia } = await supabase.from("fin_costos_lotes").select("aprobacion, costo_aprobado").eq("id", id).maybeSingle();
+    if (errPrevia) return { error: SIN_MIGRACION_1032 };
+    const antes = previa?.aprobacion === "aprobado" ? `Aprobado ${usd(Number(previa.costo_aprobado))}` : previa?.aprobacion === "no_aprobado" ? "No aprobado" : "Por aprobar";
+
+    const calculado = calcularFila({
+      cantidad: Number(f.fila.cantidad) || 0,
+      costoUnitario: Number(f.fila.costo_unitario) || 0,
+      asociados: Object.fromEntries(COSTOS_ASOCIADOS.map((c) => [c.id, Number(f.fila[c.id]) || 0])) as Record<CampoAsociado, number>,
+      financiamiento: Number(f.fila.financiamiento) || 0,
+      costoFinalManual: null,
+    }).costoCalculado;
+    const nombre = quien(acceso.usuario);
+    let cambio: Record<string, unknown> = QUITAR_APROBACION;
+    let despues = "Por aprobar";
+    if (decision === "aprobar") {
+      const costo = r2(calculado);
+      if (!(costo > 0)) return { error: "El costo calculado es cero: carga el costo de compra o los costos asociados antes de aprobar." };
+      cambio = { aprobacion: "aprobado", costo_aprobado: costo, aprobado_por: acceso.usuario.id, aprobado_por_nombre: nombre, aprobado_en: new Date().toISOString() };
+      despues = `Aprobado ${usd(costo)}`;
+    } else if (decision === "no_aprobar") {
+      cambio = { aprobacion: "no_aprobado", costo_aprobado: null, aprobado_por: acceso.usuario.id, aprobado_por_nombre: nombre, aprobado_en: new Date().toISOString() };
+      despues = "No aprobado";
+    }
+    if (antes === despues) return { costoTotal: await leerTotal(id), aprobacion: (previa?.aprobacion as Aprobacion | null) ?? null, costoAprobado: previa?.costo_aprobado == null ? null : Number(previa.costo_aprobado), aprobadoPor: null };
+    const { error } = await supabase.from("fin_costos_lotes").update({ ...cambio, actualizado_en: new Date().toISOString() }).eq("id", id);
+    if (error) return { error: `No se pudo guardar: ${error.message}` };
+    await registrarAuditoria({
+      accion: "aprobar_costo_producto",
+      entidad: "fin_costos_lotes",
+      entidadId: id,
+      detalle: `${String(f.fila.producto)} · ${String(f.fila.linea)} · calculado ${calculado}`,
+      antes: { Aprobación: antes },
+      despues: { Aprobación: despues },
+    });
+    revalidatePath("/costos-mercancia");
+    return {
+      costoTotal: await leerTotal(id),
+      aprobacion: decision === "aprobar" ? "aprobado" : decision === "no_aprobar" ? "no_aprobado" : null,
+      costoAprobado: decision === "aprobar" ? r2(calculado) : null,
+      aprobadoPor: decision === "quitar" ? null : nombre,
+    };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };
   }
