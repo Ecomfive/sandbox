@@ -2,8 +2,8 @@
 
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
-import { cambiarEtiquetasEnShopify } from "@/lib/tienda/escribir-shopify";
-import { MODULOS_FINANZAS, cambioDeDineroBloqueado, etiquetasFijas } from "@/lib/tienda/gestion-atc";
+import { cambiarEtiquetasEnShopify, liberarEsperaEnShopify } from "@/lib/tienda/escribir-shopify";
+import { ESPERA_LEVANTADA, MODULOS_FINANZAS, cambioDeDineroBloqueado, debeLevantarEsperaAlEtiquetar, etiquetasFijas, lineaSinEsperaLevantada, zonaAtc } from "@/lib/tienda/gestion-atc";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { escrituraDeOrden } from "@/lib/tienda/orden-detalle";
 import { etiquetasDe } from "@/lib/tienda/ordenes-finanzas";
@@ -90,11 +90,26 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
       if (e2) await supabase.from("ven_orden_eventos").insert({ ...evento, tipo: "nota" });
     }
   };
+  // Si con este cambio el pedido pasa a «Confirmado» (zona, sin «por confirmar datos»), también se levanta la espera de Shopify, como hace «Marcar confirmado» (16 dic 2026).
+  // Va a la vez que lo demás para no hacer esperar a la asesora; si Shopify no la suelta, queda dicho en la nota y en el aviso.
+  const levantar = debeLevantarEsperaAlEtiquetar(antes, final, o.estado_entrega as string | null);
+  const espera: Promise<string | null> = levantar
+    ? liberarEsperaEnShopify(app, String(o.numero ?? "")).then(() => null, (e: unknown) => (e instanceof Error ? e.message : "Shopify no levantó la espera."))
+    : Promise.resolve(null);
   // Todo a la vez y sin re-armar las pantallas (5 dic 2026, las asesoras: «para borrar las etiquetas del bot dura mucho cargando»): la que llamó refresca sola.
   await Promise.all([
     supabase.from("ven_ordenes").update({ etiquetas: final.join(", ") }).eq("id", o.id),
     guardarEvento(),
     registrarAuditoria({ accion: "etiquetas_shopify", entidad: "ven_ordenes", entidadId: o.id as string, detalle: `${tienda.nombre} ${o.numero ?? ""}: ${detalle}`.slice(0, 500) }),
   ]);
-  return { ok: true, etiquetas: final, ...(r.error ? { aviso: `Una parte no entró: ${r.error}` } : {}) };
+  let avisoEspera: string | undefined;
+  if (levantar) {
+    const fallo = await espera;
+    const zona = zonaAtc(final);
+    const base = `${ESPERA_LEVANTADA}: las etiquetas quedaron en CONFIRMADO${zona ? ` con zona ${zona}` : ""} (desde el editor de etiquetas) y despacho ya puede prepararlo`;
+    await supabase.from("ven_orden_notas").insert({ orden_id: o.id, texto: fallo ? lineaSinEsperaLevantada(base, fallo) : base, autor: quien });
+    if (fallo) avisoEspera = `${fallo} Levántala en Shopify o pulsa «Levantar espera».`;
+  }
+  const avisos = [r.error ? `Una parte no entró: ${r.error}` : null, avisoEspera].filter(Boolean).join(" ");
+  return { ok: true, etiquetas: final, ...(avisos ? { aviso: avisos } : {}) };
 }
