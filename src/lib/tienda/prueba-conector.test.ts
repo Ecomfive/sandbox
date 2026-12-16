@@ -59,3 +59,10 @@ test("canal y número: solo cuentas, y primero se abren los pendientes sin núme
   assert.ok(!r.lineas.join(" ").includes("Inventado") && !r.lineas.join(" ").includes("1958"));
   assert.equal(detalleSinNumero([{ canal: "whatsapp", contacto: { phone_number: "+50760000000" } }]), "canal whatsapp, detalle completo: 1");
 });
+
+test("las funciones de pedidos, guías y Drop se reconocen por su nombre (y solo los nombres)", async () => {
+  const { funcionesDePedidos } = await import("./prueba-conector");
+  const r = funcionesDePedidos(["listar_pedidos_por_etiqueta", "ver_estado_guia_drop", "cancelar_orden", "pausar_bot_conversacion", "listar_plantillas_whatsapp", "enviar_mensaje_whatsapp"]);
+  assert.deepEqual(r, ["listar_pedidos_por_etiqueta", "ver_estado_guia_drop", "cancelar_orden"]);
+  assert.equal(funcionesDePedidos(Array.from({ length: 100 }, (_, i) => `pedido_${i}`)).length, 60);
+});
