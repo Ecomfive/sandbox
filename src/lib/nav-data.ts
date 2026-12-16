@@ -287,6 +287,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
     { href: "/facturas-equipo", modulo: "facturas-equipo" },
     { href: "/facturas-equipo/bandeja", modulo: "revisar-facturas" },
     { href: "/facturas-equipo/suscripciones", modulo: "facturas-equipo" },
+    { href: "/facturas-equipo/equipo", modulo: "revisar-facturas" },
   ],
   "/pedidos-dropi": [
     { href: "/pedidos-dropi", modulo: "pedidos-dropi" },

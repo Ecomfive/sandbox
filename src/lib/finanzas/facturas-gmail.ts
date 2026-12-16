@@ -1,5 +1,5 @@
-// Facturas del equipo › Gmail desde el servidor (migración 1033). Conexión de cada persona (tokens cifrados con
-// `FACTURAS_TOKEN_KEY` en `fac_gmail`), renovación del access token con el refresh token y la lectura por la API de Gmail:
+// Facturas del equipo › Gmail desde el servidor (migraciones 1033 y 1034). Las conexiones de cada persona (una o varias,
+// tokens cifrados con `FACTURAS_TOKEN_KEY` en `fac_gmail`), renovación del access token con el refresh token y la lectura por la API de Gmail:
 // buscar, traer un mensaje y bajar un PDF. Solo GET: nunca se envía, borra ni cambia nada del correo. La lógica pura está en
 // `facturas-gmail-oauth.ts` y `facturas-correo.ts`.
 
@@ -8,12 +8,15 @@ import { cifrar, descifrar } from "../seguridad/cifrado-tokens";
 import { decodificarBase64Url, type MensajeGmail } from "./facturas-correo";
 import { gmailNecesitaRenovar, leerConfigGmail, leerTokensGmail, URL_REVOCAR_GOOGLE, URL_TOKENS_GOOGLE, type ConfigGmail, type TokensGmail } from "./facturas-gmail-oauth";
 
-export const SIN_MIGRACION_FACTURAS = "Falta correr la migración 1033 (Facturas del equipo) en Supabase.";
+export const SIN_MIGRACION_FACTURAS = "Falta correr las migraciones 1033 y 1034 (Facturas del equipo) en Supabase.";
+/** Un buzón se conecta una sola vez en todo el sistema. */
+export const CORREO_DE_OTRA_PERSONA = "Ese correo ya lo conectó otra persona del equipo.";
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 export const configGmail = () => leerConfigGmail(process.env);
 
 export interface ConexionGmail {
+  id: string;
   usuario_id: string;
   correo: string;
   access_token_cifrado: string;
@@ -25,13 +28,18 @@ export interface ConexionGmail {
   ultimo_error: string | null;
 }
 
-/** La conexión de una persona: `null` sin conectar; `{ error }` sin la migración. */
-export async function leerConexionGmail(supabase: SupabaseClient, usuarioId: string): Promise<ConexionGmail | null | { error: string }> {
-  const { data, error } = await supabase
-    .from("fac_gmail")
-    .select("usuario_id, correo, access_token_cifrado, refresh_token_cifrado, access_expira, conectado_en, leer_desde, ultima_lectura, ultimo_error")
-    .eq("usuario_id", usuarioId)
-    .maybeSingle();
+const COLUMNAS = "id, usuario_id, correo, access_token_cifrado, refresh_token_cifrado, access_expira, conectado_en, leer_desde, ultima_lectura, ultimo_error";
+
+/** Los correos que conectó una persona (el primero que conectó, primero); `{ error }` sin las migraciones. */
+export async function leerConexionesGmail(supabase: SupabaseClient, usuarioId: string): Promise<ConexionGmail[] | { error: string }> {
+  const { data, error } = await supabase.from("fac_gmail").select(COLUMNAS).eq("usuario_id", usuarioId).order("conectado_en").order("id");
+  if (error) return { error: SIN_MIGRACION_FACTURAS };
+  return (data ?? []) as ConexionGmail[];
+}
+
+/** Una conexión de la persona: `null` si no existe o es de otra persona; `{ error }` sin las migraciones. */
+export async function leerConexionGmail(supabase: SupabaseClient, usuarioId: string, conexionId: string): Promise<ConexionGmail | null | { error: string }> {
+  const { data, error } = await supabase.from("fac_gmail").select(COLUMNAS).eq("id", conexionId).eq("usuario_id", usuarioId).maybeSingle();
   if (error) return { error: SIN_MIGRACION_FACTURAS };
   return (data as ConexionGmail | null) ?? null;
 }
@@ -76,7 +84,10 @@ export async function correoDeLaCuenta(token: string): Promise<string> {
   return correo;
 }
 
-/** Guarda (o reemplaza) la conexión de la persona con los tokens cifrados. */
+/**
+ * Guarda la conexión con los tokens cifrados: si la persona ya tenía ese correo, renueva sus permisos (lo leído y desde
+ * cuándo busca se mantienen); si es nuevo, lo agrega. Si el correo lo conectó otra persona, no lo toca.
+ */
 export async function guardarConexionGmail(
   supabase: SupabaseClient,
   cfg: ConfigGmail,
@@ -87,27 +98,28 @@ export async function guardarConexionGmail(
 ): Promise<{ error?: string }> {
   if (!t.refreshToken) return { error: "Google no devolvió el permiso permanente: vuelve a conectar." };
   const ahora = new Date().toISOString();
-  const { error } = await supabase.from("fac_gmail").upsert(
-    {
-      usuario_id: usuarioId,
-      correo,
-      access_token_cifrado: cifrar(t.accessToken, cfg.clave),
-      refresh_token_cifrado: cifrar(t.refreshToken, cfg.clave),
-      access_expira: t.accessExpira,
-      conectado_en: ahora,
-      leer_desde: leerDesde,
-      ultimo_error: null,
-      actualizado_en: ahora,
-    },
-    { onConflict: "usuario_id" },
-  );
-  return error ? { error: /fac_gmail/.test(error.message) ? SIN_MIGRACION_FACTURAS : error.message } : {};
+  const { data: hay, error: errorHay } = await supabase.from("fac_gmail").select("id, usuario_id").eq("correo", correo.toLowerCase()).maybeSingle();
+  if (errorHay) return { error: SIN_MIGRACION_FACTURAS };
+  if (hay && hay.usuario_id !== usuarioId) return { error: CORREO_DE_OTRA_PERSONA };
+  const permisos = {
+    access_token_cifrado: cifrar(t.accessToken, cfg.clave),
+    refresh_token_cifrado: cifrar(t.refreshToken, cfg.clave),
+    access_expira: t.accessExpira,
+    ultimo_error: null,
+    actualizado_en: ahora,
+  };
+  const { error } = hay
+    ? await supabase.from("fac_gmail").update(permisos).eq("id", hay.id)
+    : await supabase.from("fac_gmail").insert({ usuario_id: usuarioId, correo: correo.toLowerCase(), conectado_en: ahora, leer_desde: leerDesde, ...permisos });
+  if (error?.code === "23505") return { error: CORREO_DE_OTRA_PERSONA };
+  return error ? { error: /fac_gmail|column/.test(error.message) ? SIN_MIGRACION_FACTURAS : error.message } : {};
 }
 
-/** Revoca el permiso en Google (si se puede) y borra la conexión; lo ya leído queda. */
-export async function desconectarGmail(supabase: SupabaseClient, cfg: ConfigGmail | null, usuarioId: string): Promise<{ error?: string }> {
-  const c = await leerConexionGmail(supabase, usuarioId);
-  if (c && "error" in c) return c;
+/** Revoca el permiso en Google (si se puede) y borra esa conexión de la persona; lo ya leído queda. */
+export async function desconectarGmail(supabase: SupabaseClient, cfg: ConfigGmail | null, usuarioId: string, conexionId: string): Promise<{ error?: string; correo?: string }> {
+  const c = await leerConexionGmail(supabase, usuarioId, conexionId);
+  if (!c) return { error: "Ese correo ya no está conectado." };
+  if ("error" in c) return c;
   if (c && cfg) {
     const refresh = descifrar(c.refresh_token_cifrado, cfg.clave);
     if (refresh) {
@@ -119,8 +131,8 @@ export async function desconectarGmail(supabase: SupabaseClient, cfg: ConfigGmai
       }).catch(() => null);
     }
   }
-  const { error } = await supabase.from("fac_gmail").delete().eq("usuario_id", usuarioId);
-  return error ? { error: error.message } : {};
+  const { error } = await supabase.from("fac_gmail").delete().eq("id", c.id).eq("usuario_id", usuarioId);
+  return error ? { error: error.message } : { correo: c.correo };
 }
 
 /** Un access token vigente: lo descifra y, si está por vencer, lo renueva y guarda el nuevo. */
@@ -140,7 +152,7 @@ export async function tokenGmail(supabase: SupabaseClient, cfg: ConfigGmail, c: 
       access_expira: t.accessExpira,
       actualizado_en: new Date().toISOString(),
     })
-    .eq("usuario_id", c.usuario_id);
+    .eq("id", c.id);
   if (error) throw new Error(`No se pudo guardar el permiso renovado: ${error.message}`);
   return t.accessToken;
 }

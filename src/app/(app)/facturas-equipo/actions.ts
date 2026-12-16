@@ -22,11 +22,12 @@ const nombreDe = (u: UsuarioActual) => u.nombre || u.email;
 const revisa = (u: UsuarioActual) => u.modulos.includes(REVISA) && !u.modulosSoloLectura.includes(REVISA);
 const revalidar = () => revalidatePath("/facturas-equipo", "layout");
 
-/** «Leer mis correos»: una tanda (la pantalla vuelve a llamar mientras queden). */
-export async function leerMisCorreos(): Promise<ResultadoLectura | { error: string }> {
+/** «Leer mis correos» de uno de los correos de la persona: una tanda (la pantalla vuelve a llamar mientras queden). */
+export async function leerMisCorreos(conexionId: string): Promise<ResultadoLectura | { error: string }> {
   try {
     const u = await requireModuloEscritura(MODULO);
-    const r = await leerTandaDeCorreos(createServiceClient(), { id: u.id, nombre: nombreDe(u) });
+    if (!esUuid(conexionId)) return { error: "Correo no válido." };
+    const r = await leerTandaDeCorreos(createServiceClient(), { id: u.id, nombre: nombreDe(u) }, conexionId);
     if (!("error" in r) && (r.encontradas || r.registradasSolas)) {
       await registrarAuditoria({ accion: "leer_correos_facturas", entidad: "fac_facturas", detalle: `${r.revisados} correos revisados: ${r.encontradas} facturas nuevas${r.registradasSolas ? `, ${r.registradasSolas} entraron solas al libro` : ""}` });
     }
@@ -37,13 +38,14 @@ export async function leerMisCorreos(): Promise<ResultadoLectura | { error: stri
   }
 }
 
-/** «Desconectar mi correo»: revoca el permiso en Google y lo borra; lo ya leído queda. */
-export async function desconectarMiCorreo(): Promise<{ error?: string }> {
+/** «Desconectar» uno de los correos de la persona: revoca el permiso en Google y lo borra; lo ya leído queda. */
+export async function desconectarMiCorreo(conexionId: string): Promise<{ error?: string }> {
   try {
     const u = await requireModuloEscritura(MODULO);
-    const r = await desconectarGmail(createServiceClient(), configGmail(), u.id);
-    if (r.error) return r;
-    await registrarAuditoria({ accion: "desconectar_correo_facturas", entidad: "fac_gmail", entidadId: u.id, detalle: "Desconectó su correo de Facturas del equipo" });
+    if (!esUuid(conexionId)) return { error: "Correo no válido." };
+    const r = await desconectarGmail(createServiceClient(), configGmail(), u.id, conexionId);
+    if (r.error) return { error: r.error };
+    await registrarAuditoria({ accion: "desconectar_correo_facturas", entidad: "fac_gmail", entidadId: conexionId, detalle: `Desconectó ${r.correo ?? "un correo"} de Facturas del equipo` });
     revalidar();
     return {};
   } catch (e) {
