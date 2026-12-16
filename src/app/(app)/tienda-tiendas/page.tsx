@@ -185,6 +185,7 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
                           url={icomflyDe.get(t.id)?.mcpUrl ?? null}
                           conectado={icomflyDe.get(t.id)?.conectado ?? false}
                           ultimaPrueba={icomflyDe.get(t.id)?.ultimaPrueba ?? null}
+                          detallePrueba={icomflyDe.get(t.id)?.detallePrueba ?? null}
                           ultimoError={icomflyDe.get(t.id)?.ultimoError ?? null}
                         />
                       )}

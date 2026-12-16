@@ -18,7 +18,7 @@ import {
   type TokensIcomfly,
 } from "./icomfly-oauth";
 import { formaDe, primeraConversacion } from "./forma-conector";
-import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -32,6 +32,8 @@ export interface ConexionIcomfly {
   conectado: boolean;
   conectadoEn: string | null;
   ultimaPrueba: string | null;
+  /** El detalle de la última prueba (debajo del resumen): campos y valores de estado de las funciones de lectura, sin datos de clientes. */
+  detallePrueba: string | null;
   ultimoError: string | null;
 }
 
@@ -53,6 +55,7 @@ export async function conexionesIcomfly(supabase: SupabaseClient, tiendaIds: str
         conectadoEn: (f.conectado_en as string | null) ?? null,
         // Solo el resumen: lo de debajo es el detalle técnico de la prueba y no va a la pantalla.
         ultimaPrueba: (f.ultima_prueba as string | null)?.split(SALTO)[0] ?? null,
+        detallePrueba: (f.ultima_prueba as string | null)?.split(SALTO).slice(1).join("\n") || null,
         ultimoError: (f.ultimo_error as string | null) ?? null,
       },
     ]),
@@ -396,6 +399,59 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     mirar("ver_reparto_chats", {}, [], codigos),
     mirar("ver_reparto_de_un_chat", { conversacion }, ["conversacion"], codigos),
     mirar("ver_estado_venta_chat", { conversacion }, ["conversacion"], codigos),
+  ]);
+  await pedidosYEnvios(herramientas, mirar, lineas);
+}
+
+/** Funciones de pedidos y envíos que se leen en la prueba (solo lecturas; nada de cambiar, crear, despachar ni cancelar). */
+const DESCRIPCIONES_DE_PEDIDOS = [
+  "cambiar_estado_pedido",
+  "cambiar_estado_entrega",
+  "asignar_guia_pedido",
+  "despachar_pedido",
+  "cancelar_envio_automatico",
+  "despachar_ya_envio_automatico",
+  "ver_cola_envio_automatico",
+  "stats_envio_automatico",
+  "guia_del_paso",
+  "pedidos_en_logistica",
+  "pedidos_por_estado",
+  "pedidos_sin_tracking",
+  "transportadoras_activas",
+  "listar_estados_pedido",
+  "detalle_pedido",
+  "tasa_entrega",
+] as const;
+
+/**
+ * Costa Rica despacha por Drop y Drop está conectado a iComfly (16 dic 2026): ¿iComfly deja leer cómo va cada pedido en Drop (estado, guía, entregado, acreditado)
+ * y cancelar o cambiar un pedido allá? Lee con las funciones de lectura (estados, transportadoras, la cola de envío automático, los pedidos recientes y el detalle de
+ * uno) y anota **solo** nombres de campos, valores de estado y nombres de configuración, nunca datos de clientes; de las funciones que cambian algo (cambiar estado, despachar,
+ * cancelar el envío) **no se llama ninguna**: solo se anota su descripción y sus parámetros.
+ */
+async function pedidosYEnvios(
+  herramientas: HerramientaIcomfly[],
+  mirar: (nombre: string, valores: Valores, fijar: Dato[], extra?: (datos: unknown) => string) => Promise<unknown>,
+  lineas: string[],
+): Promise<void> {
+  lineas.push("— pedidos y envíos (16 dic 2026)");
+  for (const nombre of DESCRIPCIONES_DE_PEDIDOS) {
+    const h = herramientas.find((x) => x.name === nombre);
+    lineas.push(h ? `  ${nombre}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 320)}` : `  ${nombre}: no está`);
+  }
+  const estados = (d: unknown) => `valores de estado: ${valoresDeEstado(d).join(" · ") || "ninguno"}`;
+  const [, , , recientes] = await Promise.all([
+    mirar("listar_estados_pedido", {}, [], (d) => `estados: ${nombresDeLista(d).join(", ") || "ninguno"}`),
+    mirar("transportadoras_activas", {}, [], (d) => `transportadoras: ${nombresDeLista(d).join(", ") || "ninguna"}`),
+    mirar("ver_cola_envio_automatico", { limite: 10 }, ["limite"], estados),
+    mirar("listar_pedidos_recientes", { limite: 20 }, ["limite"], estados),
+  ]);
+  const pedido = primerPedido(recientes) ?? undefined;
+  await Promise.all([
+    mirar("detalle_pedido", { pedido }, ["pedido"], estados),
+    mirar("pedidos_por_estado", { limite: 20 }, ["limite"], estados),
+    mirar("pedidos_en_logistica", { limite: 20 }, ["limite"], estados),
+    mirar("stats_envio_automatico", {}, [], estados),
   ]);
 }
 

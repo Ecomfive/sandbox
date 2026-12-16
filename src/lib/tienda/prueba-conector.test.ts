@@ -66,3 +66,29 @@ test("las funciones de pedidos, guías y Drop se reconocen por su nombre (y solo
   assert.deepEqual(r, ["listar_pedidos_por_etiqueta", "ver_estado_guia_drop", "cancelar_orden"]);
   assert.equal(funcionesDePedidos(Array.from({ length: 100 }, (_, i) => `pedido_${i}`)).length, 60);
 });
+
+test("valores de estado: cuenta los estados y no deja pasar guías, teléfonos, correos ni enlaces", async () => {
+  const { valoresDeEstado } = await import("./prueba-conector");
+  const r = valoresDeEstado({
+    pedidos: [
+      { id: 1, nombre: "Ana Pérez", estado: "ENTREGADO", transportadora: "Win", guia_estado: "WIN123456", direccion: "Calle 1" },
+      { id: 2, nombre: "Luis", estado: "ENTREGADO", transportadora: "Win", contacto_estado: "a@b.com" },
+      { id: 3, nombre: "Eva", estado: "EN RUTA", recaudo: "No acreditado", envio: { status: "in_transit", url_status: "https://x.y/z" } },
+    ],
+  });
+  assert.deepEqual(r.slice(0, 2), ["estado=ENTREGADO (2)", "transportadora=Win (2)"]);
+  assert.ok(r.includes("estado=EN RUTA (1)"));
+  assert.ok(r.includes("recaudo=No acreditado (1)"));
+  assert.ok(r.includes("status=in_transit (1)"));
+  assert.ok(!r.some((x) => /WIN123456|@|https|Ana|Calle/.test(x)));
+});
+
+test("nombres de lista y primer pedido", async () => {
+  const { nombresDeLista, primerPedido, argumentosPara } = await import("./prueba-conector");
+  assert.deepEqual(nombresDeLista({ estados: [{ id: 1, nombre: "Pendiente" }, { id: 2, name: "Entregado" }, "Cancelado"] }), ["Pendiente", "Entregado", "Cancelado"]);
+  assert.equal(primerPedido({ pedidos: [{ id: "abc123", cliente: "x" }] }), "abc123");
+  assert.equal(primerPedido({ pedidos: [] }), null);
+  const esquema = { properties: { pedido_id: { type: "string" }, limite: { type: "number" } }, required: ["pedido_id"] };
+  assert.deepEqual(argumentosPara(esquema, { pedido: "abc", limite: 5 }, []), { pedido_id: "abc" });
+  assert.equal(argumentosPara(esquema, {}, []), null);
+});
