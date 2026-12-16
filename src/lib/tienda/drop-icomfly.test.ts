@@ -74,3 +74,20 @@ test("el cruce acepta el número de iComfly sin el prefijo de la tienda, pero un
   assert.equal(buscarEnIcomfly(i, "NV1986"), soloNumero);
   assert.equal(buscarEnIcomfly(i, "NV7777"), null);
 });
+
+test("el cruce estricto usa solo el número de Shopify, no el propio de iComfly", async () => {
+  const { indexarEstricto, buscarEnIcomfly } = await import("./drop-icomfly");
+  const p = { numero: "NV1648", numeros: ["NV1648", "1648", "ORD-9"], estado: "Cancelado", guiaEstado: null, guia: null, transportadora: null };
+  const i = indexarEstricto([p]);
+  assert.equal(buscarEnIcomfly(i, "NV1648"), p);
+  assert.equal(buscarEnIcomfly(i, "#nv1648"), p);
+  // El «1648» interno de iComfly no debe cancelar el pedido de otra tienda cuyo número también acaba en 1648 con otro prefijo… ni uno sin relación.
+  assert.equal(buscarEnIcomfly(i, "NV1649"), null);
+  // Un pedido de iComfly cuyo número interno coincide con los dígitos de otro pedido del sistema no lo cambia.
+  const interno = { numero: "NV5000", numeros: ["NV5000", "1700"], estado: "Cancelado", guiaEstado: null, guia: null, transportadora: null };
+  assert.equal(buscarEnIcomfly(indexarEstricto([interno]), "NV1700"), null);
+});
+
+test("sin guía dice el estado de iComfly", () => {
+  assert.equal(situacionDeDrop({ estado: "Pendiente", guiaEstado: null, guia: null }).texto, "Sin guía · iComfly: Pendiente");
+});
