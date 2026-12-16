@@ -102,7 +102,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // Quien administra sin la verificación en dos pasos, mientras no es obligatoria: una invitación a activarla.
   const invitarDosPasos = !!usuario && !usuario.vistaPrevia && (await getDosPasos())?.estado === "invitar";
   const favoritos = usuario ? favoritosDeSesion : [];
-  const areas = construirAreas(plataformasPais);
+  const areas = construirAreas(plataformasPais, paisActual.codigo);
   const modulosMenu = usuario ? modulosSegunTiendas(usuario.modulos, permitidas) : null;
   const pestanasOcultas = usuario
     ? [

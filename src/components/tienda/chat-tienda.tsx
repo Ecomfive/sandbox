@@ -33,6 +33,7 @@ import {
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
+import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
 import {
@@ -421,6 +422,21 @@ export function ChatTienda({
       clearInterval(t);
     };
   }, [leer, clave]);
+
+  // Si lo único que el cliente dejó sin responder es cortesía («ok gracias», «listo»), al abrir el chat se marca leído solo (16 dic 2026): nadie tiene que hacerlo a mano.
+  // Si alguien lo dejó «no leído» a propósito, no se toca. Una pregunta o un archivo del cliente sí lo mantiene pendiente.
+  const autoLeido = useRef<number | null>(null);
+  useEffect(() => {
+    if (!chat || !puedeEscribir || !chat.porResponder || chat.dejadoNoLeido || chat.estado !== "ok") return;
+    const id = chat.mensajes.at(-1)?.id ?? null;
+    if (id === null || autoLeido.current === id || !soloCortesiaAlFinal(chat.mensajes)) return;
+    autoLeido.current = id;
+    void marcarChatTienda(destino, true, nombreCliente, id)
+      .then((r) => {
+        if (!r.error) void leer();
+      })
+      .catch(() => undefined);
+  }, [chat, puedeEscribir, destino, nombreCliente, leer]);
 
   // Baja al último mensaje cuando llega uno nuevo.
   useEffect(() => {
