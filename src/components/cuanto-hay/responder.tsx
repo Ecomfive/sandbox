@@ -25,6 +25,8 @@ import {
 } from "@/lib/cuanto-hay/reglas";
 import { ArchivosReales } from "./archivos-reales";
 import { Observaciones } from "./observaciones";
+import { AvisoDescuadre } from "./aviso-descuadre";
+import type { AlcanceInventario } from "@/lib/permisos/inventario";
 
 /**
  * Una fila: quién pidió (su nombre y, debajo, cuándo), la cantidad en su propia columna con «Responder» al lado (en Respondidas, la cantidad dada
@@ -34,10 +36,12 @@ function Fila({
   p,
   puedeResponder,
   ahora,
+  alcance,
 }: {
   p: PreguntaCuantoHay;
   puedeResponder: boolean;
   ahora: Date;
+  alcance: AlcanceInventario;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -182,6 +186,7 @@ function Fila({
       <tr className="border-b border-border last:border-b-0">
         <td colSpan={5} className="px-4 pb-2.5">
           <div className="flex flex-col gap-2">
+            <AvisoDescuadre descuadres={p.descuadres} skuId={p.skuId} alcance={alcance} />
             {conVariantes && !verVariantes && p.cantidad !== null && (
               <p className="m-0 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">
@@ -487,6 +492,7 @@ export function ResponderCuantoHay({
   grupos,
   respondidas,
   puedeResponder,
+  alcance,
 }: {
   grupos: {
     tienda: { id: string; nombre: string };
@@ -494,6 +500,8 @@ export function ResponderCuantoHay({
   }[];
   respondidas: boolean;
   puedeResponder: boolean;
+  /** Qué puede hacer la persona en Inventario (para ofrecer «Corregir» en el aviso de «No cuadra»). */
+  alcance: AlcanceInventario;
 }) {
   const ahora = new Date();
   return (
@@ -556,6 +564,7 @@ export function ResponderCuantoHay({
                       p={p}
                       puedeResponder={puedeResponder}
                       ahora={ahora}
+                      alcance={alcance}
                     />
                   ),
                 ),

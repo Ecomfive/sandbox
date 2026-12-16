@@ -165,3 +165,16 @@ test("variantes por color y talla (1 dic 2026): «Negro S, Negro M…», las sin
   assert.deepEqual(g[2].variantes.map((v) => v.variante), ["M", "L", "XL", "2XL"]);
   assert.deepEqual(agruparVariantes([{ variante: "40" }, { variante: "38" }]).map((x) => x.variantes.map((v) => v.variante)), [["38", "40"]]);
 });
+
+test("descuadre: solo si lo contado difiere del inventario y nadie movió el producto después", async () => {
+  const { descuadresDeConteo, textoDescuadre } = await import("./reglas");
+  const base = { skuId: "s", bodegaId: "b", bodegaNombre: "Despacho Plaza 100", manejaVencimiento: false };
+  const d = descuadresDeConteo([
+    { ...base, variante: null, contado: 119, inventario: 111, movioDespues: false },
+    { ...base, variante: "Beige / S", contado: 4, inventario: 4, movioDespues: false },
+    { ...base, variante: "Beige / M", contado: 9, inventario: 5, movioDespues: true },
+  ]);
+  assert.deepEqual(d, [{ ...base, variante: null, contado: 119, inventario: 111 }]);
+  assert.match(textoDescuadre(d[0]), /dice 111 y se contaron 119 \(faltan 8 en el sistema\)/);
+  assert.match(textoDescuadre({ ...base, variante: "Azul", contado: 2, inventario: 5 }), /^Azul: .*sobran 3/);
+});

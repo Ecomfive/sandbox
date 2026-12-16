@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ResponderCuantoHay } from "@/components/cuanto-hay/responder";
+import { alcanceInventario } from "@/lib/permisos/inventario";
 import { anilloFoco } from "@/components/ui/field";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -73,7 +74,7 @@ export default async function ResponderCuantoHayPage({ searchParams }: { searchP
               {respondidas ? "Respondidas (7 días)" : "Ver respondidas"}
             </Link>
           </nav>
-          <ResponderCuantoHay grupos={grupos} respondidas={respondidas} puedeResponder={!usuario.modulosSoloLectura.includes("despacho-cuanto-hay")} />
+          <ResponderCuantoHay grupos={grupos} respondidas={respondidas} puedeResponder={!usuario.modulosSoloLectura.includes("despacho-cuanto-hay")} alcance={alcanceInventario(usuario)} />
         </>
       )}
     </Pagina>
