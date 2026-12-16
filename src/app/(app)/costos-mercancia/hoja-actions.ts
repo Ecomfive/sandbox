@@ -11,7 +11,7 @@ import { puedeVerPais } from "@/lib/paises-permitidos";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, TIENDAS_PRECIO, calcularFila, cerradaPorCierre, codigoComparable, esCampoAsociado, esTiendaPrecio, leerMontoAsociado, r2, repartirPorPeso, type Aprobacion, type CampoAsociado, type CampoComision } from "@/lib/finanzas/hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, ORIGEN_HOJA_COMPRAS, PREFIJO_QUITADA, TIENDAS_PRECIO, calcularFila, cerradaPorCierre, codigoComparable, esCampoAsociado, esTiendaPrecio, leerMontoAsociado, r2, repartirPorPeso, type Aprobacion, type CampoAsociado, type CampoComision } from "@/lib/finanzas/hoja-costos";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { sincronizarCostosCompras } from "@/lib/finanzas/sincronizar-costos-compras";
@@ -138,10 +138,13 @@ export async function guardarNotaYCostoFinal(id: string, nota: unknown, costoFin
     }
     const antesFinal = f.fila.costo_final_manual === null ? null : Number(f.fila.costo_final_manual);
     const antesNota = (f.fila.asoc_nota as string | null) ?? null;
-    if (antesFinal === final && antesNota === textoNota) return { costoTotal: await leerTotal(id) };
+    // El costo de la carga inicial guardado tal cual pasa a ser de quien lo revisó (16 dic 2026, pedido de María José: con
+    // el mismo monto no se guardaba y la fila seguía como de la carga inicial).
+    const confirmaCarga = final !== null && f.fila.costo_final_excel === true;
+    if (antesFinal === final && antesNota === textoNota && !confirmaCarga) return { costoTotal: await leerTotal(id) };
     const { error } = await createServiceClient()
       .from("fin_costos_lotes")
-      .update({ asoc_nota: textoNota, costo_final_manual: final, ...(antesFinal !== final ? { costo_final_excel: false } : {}), costos_por: acceso.usuario.id, costos_por_nombre: acceso.usuario.nombre || acceso.usuario.email, costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() })
+      .update({ asoc_nota: textoNota, costo_final_manual: final, ...(antesFinal !== final || confirmaCarga ? { costo_final_excel: false } : {}), costos_por: acceso.usuario.id, costos_por_nombre: acceso.usuario.nombre || acceso.usuario.email, costos_en: new Date().toISOString(), actualizado_en: new Date().toISOString() })
       .eq("id", id);
     if (error) return { error: `No se pudo guardar: ${error.message}` };
     await registrarAuditoria({
@@ -149,7 +152,7 @@ export async function guardarNotaYCostoFinal(id: string, nota: unknown, costoFin
       entidad: "fin_costos_lotes",
       entidadId: id,
       detalle: `${String(f.fila.producto)} · ${String(f.fila.linea)}`,
-      antes: { "Costo final manual": antesFinal === null ? "—" : String(antesFinal), Nota: antesNota ?? "—" },
+      antes: { "Costo final manual": antesFinal === null ? "—" : `${antesFinal}${confirmaCarga ? " (carga inicial)" : ""}`, Nota: antesNota ?? "—" },
       despues: { "Costo final manual": final === null ? "—" : String(final), Nota: textoNota ?? "—" },
     });
     revalidatePath("/costos-mercancia");
@@ -620,6 +623,65 @@ export async function quitarProductoDeHoja(skuId: string, motivo: unknown): Prom
   }
 }
 
+/**
+ * Quita una sola compra de la hoja (16 dic 2026, pedido de María José: duplicadas, «None» sin registro, un producto que la
+ * carga inicial puso en una compra que no lo trajo). La fila no se borra: sale de la hoja con su motivo, «Traer compras»
+ * no la vuelve a crear y se devuelve con «Volver a la hoja». Las demás compras del producto siguen.
+ */
+export async function quitarCompraDeHoja(id: string, motivo: unknown): Promise<{ error?: string }> {
+  try {
+    const acceso = await exigirHoja(true);
+    if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
+    const texto = String(motivo ?? "").trim().slice(0, 200);
+    if (texto.length < 3) return { error: "Escribe por qué se quita (por ejemplo: compra duplicada, sin registro)." };
+    const f = await filaDeHoja(id);
+    if ("error" in f) return { error: f.error };
+    if (f.fila.origen === "manual") return { error: "Una fila cargada a mano se quita con «Quitar esta fila»." };
+    const cierre = await bloqueoPorCierre(f.fila.fecha_llegada, acceso.usuario);
+    if (cierre) return { error: cierre };
+    const { error } = await createServiceClient()
+      .from("fin_costos_lotes")
+      .update({ en_hoja_costos: false, excluido_en: new Date().toISOString(), estatus: `${PREFIJO_QUITADA}${texto}`, actualizado_en: new Date().toISOString() })
+      .eq("id", id)
+      .eq("en_hoja_costos", true);
+    if (error) return { error: SIN_MIGRACION_0995 };
+    await registrarAuditoria({
+      accion: "quitar_compra_costos",
+      entidad: "fin_costos_lotes",
+      entidadId: id,
+      detalle: [String(f.fila.producto), String(f.fila.linea), `${String(f.fila.cantidad)} u.`, texto].join(" · "),
+    });
+    revalidatePath("/costos-mercancia");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo quitar." };
+  }
+}
+
+/** Devuelve a la hoja una compra quitada sola. Si su producto entero está quitado, se devuelve el producto. */
+export async function devolverCompraAHoja(id: string): Promise<{ error?: string }> {
+  try {
+    const acceso = await exigirHoja(true);
+    if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
+    if (typeof id !== "string" || !UUID.test(id)) return { error: "Fila no válida." };
+    const supabase = createServiceClient();
+    const { data: f } = await supabase.from("fin_costos_lotes").select("id, producto, linea, origen, estatus, en_hoja_costos").eq("id", id).maybeSingle();
+    if (!f || f.en_hoja_costos) return { error: "Esa compra no estaba quitada de la hoja." };
+    const { error } = await supabase
+      .from("fin_costos_lotes")
+      .update({ en_hoja_costos: true, excluido_en: null, estatus: f.origen === ORIGEN_HOJA_COMPRAS ? "Completado" : null, actualizado_en: new Date().toISOString() })
+      .eq("id", id);
+    if (error) return { error: error.message };
+    // Una fila de Compras vuelve con lo que diga hoy su compra.
+    if (f.origen === ORIGEN_HOJA_COMPRAS) await sincronizarCostosCompras(supabase, hoyPanama());
+    await registrarAuditoria({ accion: "devolver_compra_costos", entidad: "fin_costos_lotes", entidadId: id, detalle: `${String(f.producto)} · ${String(f.linea)} · volvió a la hoja` });
+    revalidatePath("/costos-mercancia");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo devolver." };
+  }
+}
+
 /** Devuelve a la hoja un producto quitado, con las filas que tenía. */
 export async function devolverProductoAHoja(skuId: string): Promise<{ error?: string }> {
   try {
@@ -630,8 +692,13 @@ export async function devolverProductoAHoja(skuId: string): Promise<{ error?: st
     const { data: ex, error } = await supabase.from("fin_costos_excluidos").select("motivo").eq("sku_maestro_id", skuId).maybeSingle();
     if (error) return { error: SIN_MIGRACION_0995 };
     if (!ex) return { error: "Ese producto no estaba quitado de la hoja." };
-    const { error: e1 } = await supabase.from("fin_costos_lotes").update({ en_hoja_costos: true, excluido_en: null }).eq("sku_maestro_id", skuId).not("excluido_en", "is", null);
-    if (e1) return { error: `No se pudieron devolver sus filas: ${e1.message}` };
+    // Las compras quitadas solas (con su motivo) se quedan fuera: se devuelven una por una.
+    const { data: fuera } = await supabase.from("fin_costos_lotes").select("id, estatus").eq("sku_maestro_id", skuId).not("excluido_en", "is", null);
+    const volver = (fuera ?? []).filter((r) => !String(r.estatus ?? "").startsWith(PREFIJO_QUITADA)).map((r) => String(r.id));
+    if (volver.length) {
+      const { error: e1 } = await supabase.from("fin_costos_lotes").update({ en_hoja_costos: true, excluido_en: null }).in("id", volver);
+      if (e1) return { error: `No se pudieron devolver sus filas: ${e1.message}` };
+    }
     await supabase.from("fin_costos_excluidos").delete().eq("sku_maestro_id", skuId);
     // Si tiene compras En Bodega o Completado que no estaban en la hoja, entran ahora.
     await sincronizarCostosCompras(supabase, hoyPanama());

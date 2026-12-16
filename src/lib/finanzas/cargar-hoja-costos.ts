@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, PREFIJO_QUITADA, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
 
 export const SIN_MIGRACION_HOJA = "Falta correr la migración 0992 (Costos de producto) en Supabase.";
@@ -54,12 +54,25 @@ export interface ProductoQuitado {
   en: string;
 }
 
+export interface CompraQuitada {
+  id: string;
+  numero: number | null;
+  producto: string;
+  linea: string;
+  fecha: string | null;
+  cantidad: number;
+  motivo: string;
+  en: string;
+}
+
 export type PreciosTienda = Record<string, Partial<Record<TiendaPrecio, number>>>;
 
 export interface DatosHojaCostos {
   filas: FilaHojaVista[];
   /** Productos quitados de la hoja (sin la 0995, ninguno). */
   quitados: ProductoQuitado[];
+  /** Compras quitadas solas de la hoja, con su motivo. */
+  comprasQuitadas: CompraQuitada[];
   /** Precio de venta a Kenku y ClickSi por producto (sin la 0995, vacío). */
   precios: PreciosTienda;
   resumen: Map<string, ResumenProducto>;
@@ -182,9 +195,16 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
     for (const s of data ?? []) idsSinCompra.set(String(s.id), Number(s.numero));
   }
   // Los quitados de la hoja (0995) y los precios a las tiendas. Sin la migración, ninguno.
-  const [excR, preR] = await Promise.all([
+  const [excR, preR, quitR] = await Promise.all([
     supabase.from("fin_costos_excluidos").select("sku_maestro_id, motivo, por_nombre, creado_en, skus_maestros(numero, codigo, nombre)"),
     traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("fin_precios_tienda").select("sku_maestro_id, tienda, precio").order("sku_maestro_id").range(d, h)),
+    supabase
+      .from("fin_costos_lotes")
+      .select("id, producto, linea, fecha_llegada, cantidad, estatus, excluido_en, skus_maestros(numero)")
+      .eq("en_hoja_costos", false)
+      .like("estatus", `${PREFIJO_QUITADA}%`)
+      .order("excluido_en", { ascending: false })
+      .limit(500),
   ]);
   const quitados: ProductoQuitado[] = ((excR.error ? [] : excR.data) ?? []).map((r) => {
     const x = uno(r.skus_maestros as unknown as { numero: number | null; codigo: string; nombre: string } | null);
@@ -200,6 +220,19 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
   });
   quitados.sort((a, b) => (a.numero ?? 999999) - (b.numero ?? 999999));
   const excluidos = new Set(quitados.map((q) => q.skuId));
+  const comprasQuitadas: CompraQuitada[] = ((quitR.error ? [] : quitR.data) ?? []).map((r) => {
+    const x = uno(r.skus_maestros as unknown as { numero: number | null } | null);
+    return {
+      id: String(r.id),
+      numero: x?.numero === null || x?.numero === undefined ? null : Number(x.numero),
+      producto: String(r.producto ?? ""),
+      linea: String(r.linea ?? ""),
+      fecha: typeof r.fecha_llegada === "string" ? r.fecha_llegada.slice(0, 10) : null,
+      cantidad: num(r.cantidad),
+      motivo: String(r.estatus ?? "").slice(PREFIJO_QUITADA.length),
+      en: String(r.excluido_en ?? ""),
+    };
+  });
   const precios: PreciosTienda = {};
   for (const r of preR.error ? [] : (preR.data ?? [])) {
     if (!esTiendaPrecio(r.tienda)) continue;
@@ -229,7 +262,7 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
       });
   }
   sinCosto.sort((a, b) => (a.numero ?? 999999) - (b.numero ?? 999999));
-  return { filas, quitados, precios, resumen: resumirProductos(filas), sinCosto, ultimoCerrado };
+  return { filas, quitados, comprasQuitadas, precios, resumen: resumirProductos(filas), sinCosto, ultimoCerrado };
 }
 
 /**

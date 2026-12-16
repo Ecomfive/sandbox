@@ -13,6 +13,9 @@ import type { CostoPuesto } from "./compras-costos";
 import type { FinanciamientoOrden } from "./financiamiento-orden";
 
 /** Las etapas de Compras con las que una compra entra a la hoja. */
+/** Lo que se guarda en `estatus` de una compra quitada sola de la hoja, antes de su motivo. */
+export const PREFIJO_QUITADA = "Quitada de la hoja: ";
+
 export const ETAPAS_HOJA = new Set(["en_bodega", "completado"]);
 
 /**

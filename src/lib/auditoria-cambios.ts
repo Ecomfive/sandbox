@@ -33,6 +33,8 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   precio_tienda_costos: "Cambió el precio a la tienda",
   quitar_producto_costos: "Quitó un producto de la hoja de costos",
   devolver_producto_costos: "Devolvió un producto a la hoja de costos",
+  quitar_compra_costos: "Quitó una compra de la hoja de costos",
+  devolver_compra_costos: "Devolvió una compra a la hoja de costos",
   eliminar_costo_producto: "Quitó un costo a mano",
   traer_compras_costos: "Trajo las compras a la hoja de costos",
   aviso_inactividad: "Cambió el aviso de inactividad",
