@@ -1,18 +1,14 @@
-import Link from "next/link";
 import { after } from "next/server";
-import { Badge } from "@/components/ui/badge";
-import { formatearMoneda } from "@/lib/formato";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarEntregadosDeIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
+import { TablaDrop } from "./tabla-drop";
 import { armarFilasDrop, contarSituaciones, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
 /** Cada cuánto, como mucho, se pasan a entregado los de iComfly al abrir esta pantalla (la carga programada lo hace cada 30 minutos). */
 const ENTRE_SINCRONIZACIONES_MS = 10 * 60_000;
 const ULTIMA = new Map<string, number>();
-
-const TONO: Record<string, "destructive" | "warning" | "info" | "success" | "neutral"> = { devolucion: "destructive", novedad: "destructive", reparto: "info", transito: "info", guia: "neutral", sin_guia: "warning" };
 
 /**
  * Logística de Costa Rica (16 dic 2026, pedido de Jhokser): el despacho es Drop y su estado llega a iComfly, así que aquí no hay Monday ni SISCORE. Lista los pedidos del sistema que todavía
@@ -42,7 +38,8 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
       }
     }),
   );
-  const { filas, sinDatos } = armarFilasDrop(sinEntregar, indexarPorNumero(lista.reverse()), Date.now());
+  const indice = indexarPorNumero(lista.reverse());
+  const filas = armarFilasDrop(sinEntregar, indice, Date.now());
   const n = contarSituaciones(filas);
   const tarjeta = (titulo: string, valor: number, nota: string, rojo = false) => (
     <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-card px-4 py-3">
@@ -53,12 +50,18 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   );
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {tarjeta("En Drop sin entregar", n.total, "pedidos del sistema")}
         {tarjeta("Piden atención", n.atencion, "novedad o devolución", true)}
         {tarjeta("En camino", n.enCamino, "guía generada, en tránsito o en reparto")}
         {tarjeta("Sin guía de Drop", n.sinGuia, "confirmados que todavía no salen")}
+        {tarjeta("iComfly no los lista", n.sinDatos, "el sistema los tiene en camino")}
       </div>
+      {n.sinDatos > 0 && (
+        <p className="m-0 text-xs text-muted-foreground">
+          Para comprobar el cruce — de iComfly: {[...new Set(lista.map((p) => p.numero))].slice(0, 4).join(", ") || "ninguno"} · del sistema: {sinEntregar.slice(0, 4).map((p) => p.numero).join(", ") || "ninguno"}.
+        </p>
+      )}
       {avisos.map((a) => (
         <p key={a} role="alert" className="m-0 rounded-lg border border-border bg-card px-3 py-2 text-xs text-destructive">
           {a}
@@ -66,46 +69,9 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
       ))}
       <p className="m-0 text-xs text-muted-foreground">
         El estado de cada envío sale de iComfly (Drop). Lo que iComfly da por entregado pasa solo a «entregado» en el sistema.
-        {sinDatos > 0 && ` ${sinDatos.toLocaleString("es-PA")} pedidos del sistema no salen como pendientes en iComfly (ya cerrados, cancelados o viejos) y no se listan aquí.`}
+        {n.sinDatos > 0 && ` «iComfly no lo lista» son pedidos que el sistema tiene en camino y que iComfly ya no trae como pendientes (cerrados o cancelados allá, o un número que no calza).`}
       </p>
-      {filas.length ? (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[44rem] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted text-left text-xs font-semibold uppercase text-muted-foreground">
-                <th className="px-3 py-2">Pedido</th>
-                <th className="px-3 py-2">Cliente</th>
-                <th className="px-3 py-2">Días</th>
-                <th className="px-3 py-2">Transportadora</th>
-                <th className="px-3 py-2">Guía</th>
-                <th className="px-3 py-2">Estado de la entrega</th>
-                <th className="px-3 py-2 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filas.map((f) => (
-                <tr key={f.id} className="border-b border-border last:border-b-0">
-                  <td className="px-3 py-2">
-                    <Link href={`/tienda-pedidos?pedido=${f.id}`} className="font-semibold text-primario underline-offset-2 hover:underline">
-                      {f.numero}
-                    </Link>
-                  </td>
-                  <td className="max-w-[14rem] truncate px-3 py-2">{f.cliente ?? "—"}</td>
-                  <td className="px-3 py-2 tabular-nums">{f.dias}</td>
-                  <td className="px-3 py-2">{f.transportadora ?? "—"}</td>
-                  <td className="px-3 py-2 tabular-nums">{f.guia ?? "—"}</td>
-                  <td className="px-3 py-2">
-                    <Badge tone={TONO[f.situacion.clave] ?? "neutral"}>{f.situacion.texto}</Badge>
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatearMoneda(f.total, codigoPais)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="m-0 rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">No hay pedidos en Drop sin entregar.</p>
-      )}
+      {filas.length ? <TablaDrop filas={filas} codigoPais={codigoPais} /> : <p className="m-0 rounded-lg border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">No hay pedidos en Drop sin entregar.</p>}
     </>
   );
 }

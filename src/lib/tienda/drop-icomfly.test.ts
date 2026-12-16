@@ -25,6 +25,10 @@ test("iComfly trae dos números: manda el de Shopify y el propio también encuen
 test("en qué está la entrega: atención primero, entregado, reparto, tránsito, guía y sin guía", () => {
   assert.equal(situacionDeDrop({ estado: "Enviado", guiaEstado: "DEVOLUCION", guia: "1" }).clave, "devolucion");
   assert.equal(situacionDeDrop({ estado: "Enviado", guiaEstado: "NOVEDAD_ENTREGA", guia: "1" }).atencion, true);
+  // «Modificar Dirección» se dice así aunque la guía ya esté generada.
+  const m = situacionDeDrop({ estado: "Modificar Dirección", guiaEstado: "GUIA_GENERADA", guia: null });
+  assert.equal(m.texto, "Modificar dirección");
+  assert.equal(m.atencion, true);
   assert.equal(situacionDeDrop({ estado: "Modificar Dirección", guiaEstado: null, guia: null }).clave, "novedad");
   assert.equal(situacionDeDrop({ estado: "Enviado", guiaEstado: "EN_REPARTO", guia: "1" }).clave, "reparto");
   assert.equal(situacionDeDrop({ estado: "Enviado", guiaEstado: "EN_TRANSITO", guia: "1" }).texto, "En tránsito");
@@ -44,7 +48,7 @@ test("una página de iComfly: pedidos válidos y si hay más", () => {
 });
 
 test("Logística de Costa Rica: une con iComfly, deja fuera lo entregado y pone la atención primero", async () => {
-  const { armarFilasDrop, contarSituaciones, indexarPorNumero } = await import("./logistica-drop");
+  const { armarFilasDrop, contarSituaciones, indexarPorNumero, buscarEnIcomfly } = await import("./logistica-drop");
   const ahora = Date.parse("2026-12-16T18:00:00Z");
   const p = (numero: string, creado: string) => ({ id: numero, numero, cliente: null, creado, total: 100, estado: "en_camino" });
   const i = indexarPorNumero([
@@ -52,11 +56,21 @@ test("Logística de Costa Rica: une con iComfly, deja fuera lo entregado y pone 
     { numero: "NV2", numeros: ["NV2"], estado: "Enviado", guiaEstado: "NOVEDAD", guia: "G2", transportadora: "Moovin" },
     { numero: "NV3", numeros: ["NV3"], estado: "Entregado", guiaEstado: null, guia: null, transportadora: null },
   ]);
-  const { filas, sinDatos } = armarFilasDrop([p("NV1", "2026-12-10T12:00:00Z"), p("NV2", "2026-12-14T12:00:00Z"), p("NV3", "2026-12-01T12:00:00Z"), p("NV4", "2026-12-15T12:00:00Z")], i, ahora);
-  // NV4 no está en iComfly como pendiente: no es de Logística y se cuenta aparte.
-  assert.deepEqual(filas.map((f) => f.numero), ["NV2", "NV1"]);
-  assert.equal(sinDatos, 1);
+  const filas = armarFilasDrop([p("NV1", "2026-12-10T12:00:00Z"), p("NV2", "2026-12-14T12:00:00Z"), p("NV3", "2026-12-01T12:00:00Z"), p("NV4", "2026-12-15T12:00:00Z")], i, ahora);
+  // NV4 no está en iComfly como pendiente: sale al final como «iComfly no lo lista».
+  assert.deepEqual(filas.map((f) => f.numero), ["NV2", "NV1", "NV4"]);
+  assert.equal(filas[2].situacion.clave, "sin_datos");
   assert.equal(filas[0].transportadora, "Moovin");
   assert.equal(filas[1].dias, 6);
-  assert.deepEqual(contarSituaciones(filas), { total: 2, atencion: 1, enCamino: 1, sinGuia: 0 });
+  assert.deepEqual(contarSituaciones(filas), { total: 3, atencion: 1, enCamino: 1, sinGuia: 0, sinDatos: 1 });
+});
+
+test("el cruce acepta el número de iComfly sin el prefijo de la tienda, pero un exacto gana", async () => {
+  const { indexarPorNumero, buscarEnIcomfly } = await import("./logistica-drop");
+  const exacto = { numero: "NV1985", numeros: ["NV1985"], estado: "Enviado", guiaEstado: null, guia: null, transportadora: null };
+  const soloNumero = { numero: "1986", numeros: ["1986", "ORD-9"], estado: "Enviado", guiaEstado: null, guia: "G", transportadora: "Wyn" };
+  const i = indexarPorNumero([exacto, soloNumero]);
+  assert.equal(buscarEnIcomfly(i, "#nv1985"), exacto);
+  assert.equal(buscarEnIcomfly(i, "NV1986"), soloNumero);
+  assert.equal(buscarEnIcomfly(i, "NV7777"), null);
 });

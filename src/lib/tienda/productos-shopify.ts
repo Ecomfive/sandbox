@@ -10,7 +10,7 @@ import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { mismaTiendaUnidad, nombreComparable } from "./ordenes-finanzas";
 import { accesoDeApp, appDeTienda } from "./shopify-app";
 import { packsDeDos, productoSegunUnidades, type PacksDeDos } from "./unidades-pack";
-import { buscadorPorSku, unionesPorSku } from "./vincular-variante";
+import { buscadorPorSku, esVarianteDeServicio, unionesPorSku } from "./vincular-variante";
 
 const VERSION_API = "2026-07";
 /** Cuántas fotos nuevas se miran por vez para la huella (la sugerencia por foto); las demás, en la próxima. */
@@ -82,9 +82,14 @@ export async function completarLineas(supabase: SupabaseClient, ordenes: string[
 
 /** Une las variantes de la tienda que traen nuestro SKU y sobre las que nadie había decidido (`unionesPorSku`). `vinculado_por` queda vacío: lo hizo el sistema. */
 async function unirVariantesPorSku(supabase: SupabaseClient, tiendaId: string): Promise<number> {
-  const vs = await traerTodasLasFilas<{ id: string; sku: string | null; sku_maestro_id: string | null; no_fisico: boolean; vinculado_por: string | null }>((d, h) =>
-    supabase.from("tienda_variantes").select("id, sku, sku_maestro_id, no_fisico, vinculado_por").eq("tienda_id", tiendaId).order("id").range(d, h),
+  const vs = await traerTodasLasFilas<{ id: string; sku: string | null; sku_maestro_id: string | null; no_fisico: boolean; vinculado_por: string | null; producto_titulo: string | null; variante_titulo: string | null }>((d, h) =>
+    supabase.from("tienda_variantes").select("id, sku, sku_maestro_id, no_fisico, vinculado_por, producto_titulo, variante_titulo").eq("tienda_id", tiendaId).order("id").range(d, h),
   );
+  // Un servicio (envío prioritario, garantía) sin unir ni decidir se marca «No sale de bodega» solo; nunca se toca lo que una persona decidió.
+  const servicios = vs.filter((v) => !v.sku_maestro_id && !v.no_fisico && !v.vinculado_por && esVarianteDeServicio(v.sku, v.producto_titulo)).map((v) => v.id);
+  for (let i = 0; i < servicios.length; i += 200) {
+    await supabase.from("tienda_variantes").update({ no_fisico: true, vinculado_en: new Date().toISOString() }).in("id", servicios.slice(i, i + 200)).is("sku_maestro_id", null).is("vinculado_por", null).eq("no_fisico", false);
+  }
   if (!vs.some((v) => !v.sku_maestro_id && v.sku)) return 0;
   const uniones = unionesPorSku(
     vs.map((v) => ({ id: v.id, sku: v.sku, skuMaestroId: v.sku_maestro_id, decidida: v.no_fisico || !!v.vinculado_por })),
