@@ -4,6 +4,7 @@
 
 import { notaConCambioDeDireccion } from "./direccion-nota";
 import { mismaNota } from "./nota-shopify";
+import type { EnvioShopify } from "./envio-drop";
 import { accesoDeApp, olvidarAcceso, puedeEscribirPedidos, puedeManejarEspera, type AppTienda } from "./shopify-app";
 
 const VERSION_API = "2026-07";
@@ -249,6 +250,22 @@ async function enviosDelPedido(app: AppTienda, token: string, numero: string): P
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((f) => ({ id: f.id, displayStatus: f.displayStatus, guias: (f.trackingInfo ?? []).map((t) => String(t.number ?? "").trim()).filter(Boolean) }));
   return { envios, correo: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.order?.email ?? "").trim()), anulado: !!d.order?.cancelledAt };
+}
+
+/**
+ * Los envíos del pedido tal como están en Shopify (solo lectura): empresa, guía, enlace y estado de cada uno. Para la ficha de Costa Rica, donde Drop carga la guía
+ * y llega sola a Shopify (16 dic 2026). Usa el permiso de lectura de la app: no escribe nada.
+ */
+export async function leerEnviosShopify(app: AppTienda, numero: string): Promise<EnvioShopify[]> {
+  const { token } = await accesoDeApp(app);
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{ order: { fulfillments: (Omit<EnvioShopify, "trackingInfo"> & { trackingInfo: EnvioShopify["trackingInfo"] })[] } | null }>(
+    app,
+    token,
+    "query($id: ID!) { order(id: $id) { fulfillments(first: 10) { status displayStatus createdAt inTransitAt deliveredAt trackingInfo { company number url } } } }",
+    { id: pedido.id },
+  );
+  return d.order?.fulfillments ?? [];
 }
 
 /** El envío (fulfillment) del pedido: el último que no se canceló. Sin envío, despacho todavía no lo preparó. */

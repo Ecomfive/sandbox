@@ -12,7 +12,7 @@ import { desconectarIcomflyTienda, guardarConectorIcomfly, probarIcomflyTienda }
  * La conexión de una tienda con iComfly (13 nov 2026), en Tiendas: se pega la «URL del servidor MCP» de la tienda (iComfly › Conector Claude) y «Conectar
  * iComfly» lleva a la autorización de iComfly, donde se pega el token de la tienda (nunca en el sistema ni en un chat). Conectada: «Probar» y «Desconectar».
  */
-export function ConectarIcomfly({ tiendaId, url, conectado, ultimaPrueba, ultimoError }: { tiendaId: string; url: string | null; conectado: boolean; ultimaPrueba: string | null; ultimoError: string | null }) {
+export function ConectarIcomfly({ tiendaId, url, conectado, ultimaPrueba, detallePrueba, ultimoError }: { tiendaId: string; url: string | null; conectado: boolean; ultimaPrueba: string | null; detallePrueba?: string | null; ultimoError: string | null }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
@@ -22,6 +22,12 @@ export function ConectarIcomfly({ tiendaId, url, conectado, ultimaPrueba, ultimo
       <span className="flex flex-col items-start gap-1.5">
         <span className="text-xs text-success">● {ultimaPrueba?.split("\n")[0] ?? "Conectada"}</span>
         {ultimoError && <span className="text-xs text-destructive">{ultimoError}</span>}
+        {detallePrueba && (
+          <details className="max-w-[32rem] text-xs">
+            <summary className="cursor-pointer font-medium text-primario">Lo que respondió el conector en la última prueba</summary>
+            <pre className="mt-1.5 max-h-96 overflow-auto rounded-md border border-border bg-muted p-2 text-[11px] leading-snug whitespace-pre-wrap">{detallePrueba}</pre>
+          </details>
+        )}
         <span className="flex flex-wrap gap-1.5">
           <BotonAccion
             icono={ActualizarIcon}

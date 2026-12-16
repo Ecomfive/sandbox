@@ -54,3 +54,20 @@ test("estados, reembolsos y paginación", () => {
   assert.equal(siguientePagina('<https://evil.com/x>; rel="next"'), null);
   assert.equal(siguientePagina(null), null);
 });
+
+test("Costa Rica: la entrega sale de Shopify (shipment_status delivered) y solo en esas tiendas", async () => {
+  const { entregaDeShopify, entregaEnShopify, ordenDeShopify } = await import("./shopify");
+  assert.equal(entregaDeShopify("NUVO COSTA RICA"), true);
+  assert.equal(entregaDeShopify("Nuvo Costa Rica"), true);
+  assert.equal(entregaDeShopify("KENKU"), false);
+  const entregado = { fulfillments: [{ status: "success", shipment_status: "delivered", updated_at: "2026-12-14T18:00:00Z", created_at: "2026-12-11T12:00:00Z" }] };
+  assert.equal(entregaEnShopify(entregado), "2026-12-14T18:00:00.000Z");
+  assert.equal(entregaEnShopify({ fulfillments: [{ status: "success", shipment_status: "in_transit" }] }), null);
+  assert.equal(entregaEnShopify({ fulfillments: [] }), null);
+  // Un envío cancelado no cuenta; con uno entregado y otro todavía en camino, no está entregado.
+  assert.equal(entregaEnShopify({ fulfillments: [{ status: "cancelled", shipment_status: "in_transit" }, ...entregado.fulfillments] }), "2026-12-14T18:00:00.000Z");
+  assert.equal(entregaEnShopify({ fulfillments: [...entregado.fulfillments, { status: "success", shipment_status: "in_transit" }] }), null);
+  const base = { name: "NV1001", created_at: "2026-12-10T15:00:00-06:00", financial_status: "pending", fulfillment_status: "fulfilled", total_price: "19900", subtotal_price: "19900", line_items: [{ title: "Serum", quantity: 1 }], ...entregado };
+  assert.equal(ordenDeShopify("NUVO COSTA RICA", base)?.entregada_shopify_en, "2026-12-14T18:00:00.000Z");
+  assert.equal("entregada_shopify_en" in (ordenDeShopify("KENKU", base) ?? {}), false);
+});

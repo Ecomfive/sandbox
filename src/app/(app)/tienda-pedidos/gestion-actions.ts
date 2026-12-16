@@ -1,5 +1,6 @@
 "use server";
 
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -398,6 +399,8 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
     }
     if (paso === "levantar_espera") return await levantarEsperaDe(ctx, nota);
+    // Costa Rica (16 dic 2026): el despacho es Drop; el envío (con su guía) lo crea Drop en Shopify. Si el sistema lo creara antes, chocaría con el de Drop.
+    if ((paso === "preparado" || paso === "deshacer_preparado") && ctx.codigoPais === PAIS_DE_DROP) return { error: "En Costa Rica lo prepara Drop: el pedido pasa a «Preparado» solo cuando Drop carga la guía en Shopify." };
     if (paso === "preparado") {
       if (!confirmadoAtc(ctx.orden.etiquetas)) return { error: "Primero hay que confirmar el pedido (con su zona)." };
       if (!(await marcarPreparadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify ya estaba preparado." };
