@@ -10,6 +10,8 @@ import {
   type OpcionSkuMaestro,
 } from "@/components/ui/selector-sku-maestro";
 import { useToast } from "@/components/ui/toast";
+import { AvisoDescuadre } from "./aviso-descuadre";
+import type { AlcanceInventario } from "@/lib/permisos/inventario";
 import { ArchivosReales } from "./archivos-reales";
 import { Fragment } from "react";
 import { Observaciones } from "./observaciones";
@@ -32,6 +34,7 @@ export function PreguntarCuantoHay({
   preguntas,
   puedePreguntar,
   verTienda,
+  alcance,
 }: {
   tiendas: { id: string; nombre: string }[];
   opciones: OpcionSkuMaestro[];
@@ -39,6 +42,8 @@ export function PreguntarCuantoHay({
   puedePreguntar: boolean;
   /** Si maneja más de una tienda, se elige; con una, va fija. */
   verTienda: boolean;
+  /** Qué puede hacer la persona en Inventario (para ofrecer «Corregir» en el aviso de «No cuadra»). */
+  alcance: AlcanceInventario;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -261,6 +266,7 @@ export function PreguntarCuantoHay({
                                 .join(" · ")}
                             </span>
                           )}
+                          <AvisoDescuadre descuadres={p.descuadres} skuId={p.skuId} alcance={alcance} />
                         </span>
                       )}
                     </td>

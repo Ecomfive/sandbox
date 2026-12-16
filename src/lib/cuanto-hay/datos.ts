@@ -3,7 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
-import { BUCKET_FOTOS_CUANTO_HAY, leerTipo, nombreVariante, PROVEEDURIA, type FotoCuantoHay, type MensajeCuantoHay, type PreguntaCuantoHay, type VarianteCuantoHay } from "./reglas";
+import { BUCKET_FOTOS_CUANTO_HAY, descuadresDeConteo, leerTipo, nombreVariante, PROVEEDURIA, type FotoCuantoHay, type Descuadre, type MensajeCuantoHay, type PreguntaCuantoHay, type VarianteCuantoHay } from "./reglas";
 
 export interface TiendaCuantoHay {
   id: string;
@@ -52,6 +52,7 @@ const aPregunta = (
   fotos: Map<string, FotoCuantoHay[]>,
   variantes: Map<string, VarianteCuantoHay[]>,
   mensajes: Map<string, MensajeCuantoHay[]>,
+  descuadres: Map<string, Descuadre[]>,
 ): PreguntaCuantoHay => ({
   id: f.id,
   tiendaId: f.tienda_id ?? PROVEEDURIA.id,
@@ -74,7 +75,55 @@ const aPregunta = (
       ? (variantes.get(f.sku_id) ?? [])
       : [],
   mensajes: mensajes.get(f.id) ?? [],
+  skuId: f.sku_id ?? null,
+  descuadres: descuadres.get(f.id) ?? [],
 });
+
+/**
+ * Lo que despacho contó contra lo que dice hoy el inventario de la bodega Despacho de Panamá (16 dic 2026). Solo de las respondidas con cantidad; si algo falla, sin alerta (nunca
+ * rompe la lista). Si el producto tuvo movimientos en esa bodega después de la respuesta (sin contar el ajuste del propio conteo), no se avisa: el número cambió por otra cosa.
+ */
+async function descuadresDeLasRespondidas(supabase: SupabaseClient, filas: Fila[]): Promise<Map<string, Descuadre[]>> {
+  const salida = new Map<string, Descuadre[]>();
+  try {
+    const respondidas = filas.filter((f) => leerTipo(f.tipo) === "cantidad" && f.respondido_en && f.cantidad !== null);
+    if (!respondidas.length) return salida;
+    const { data: bodega } = await supabase.from("wms_bodegas").select("id, nombre, paises!inner(codigo)").eq("codigo", "despacho").eq("tipo", "propia").eq("activa", true).eq("paises.codigo", "PA").maybeSingle();
+    if (!bodega) return salida;
+    // Lo contado, por producto o variante: lo guardado por variante manda; si no, el producto solo.
+    type Linea = { fila: Fila; skuId: string; variante: string | null; contado: number };
+    const lineas: Linea[] = [];
+    for (const f of respondidas) {
+      if (f.cantidades?.length) {
+        for (const c of f.cantidades) if (c.sku_id && typeof c.cantidad === "number") lineas.push({ fila: f, skuId: c.sku_id, variante: c.variante ? String(c.variante) : null, contado: c.cantidad });
+      } else if (f.sku_id) lineas.push({ fila: f, skuId: f.sku_id, variante: null, contado: f.cantidad as number });
+    }
+    if (!lineas.length) return salida;
+    const skus = [...new Set(lineas.map((l) => l.skuId))];
+    const desde = respondidas.reduce((m, f) => (String(f.respondido_en) < m ? String(f.respondido_en) : m), String(respondidas[0].respondido_en));
+    const [{ data: stock }, { data: movs }, { data: maestros }] = await Promise.all([
+      supabase.from("wms_stock").select("sku_maestro_id, fisico").eq("bodega_id", bodega.id as string).in("sku_maestro_id", skus),
+      supabase.from("wms_movimientos").select("sku_maestro_id, creado_en, referencia").eq("bodega_id", bodega.id as string).in("sku_maestro_id", skus).gte("creado_en", desde).limit(5000),
+      supabase.from("skus_maestros").select("id, maneja_vencimiento").in("id", skus),
+    ]);
+    const conVencimiento = new Set(((maestros ?? []) as { id: string; maneja_vencimiento: boolean | null }[]).filter((m) => m.maneja_vencimiento).map((m) => m.id));
+    const fisico = new Map(((stock ?? []) as { sku_maestro_id: string; fisico: number }[]).map((s) => [s.sku_maestro_id, Number(s.fisico ?? 0)] as const));
+    const movimientos = ((movs ?? []) as { sku_maestro_id: string; creado_en: string; referencia: string | null }[]).filter((m) => m.referencia !== "¿Cuánto hay?");
+    const porFila = new Map<string, Parameters<typeof descuadresDeConteo>[0]>();
+    for (const l of lineas) {
+      const respondidoEn = String(l.fila.respondido_en);
+      const movioDespues = movimientos.some((m) => m.sku_maestro_id === l.skuId && m.creado_en > respondidoEn);
+      porFila.set(l.fila.id, [...(porFila.get(l.fila.id) ?? []), { variante: l.variante, contado: l.contado, inventario: fisico.get(l.skuId) ?? 0, skuId: l.skuId, bodegaId: bodega.id as string, bodegaNombre: String(bodega.nombre ?? "Despacho"), manejaVencimiento: conVencimiento.has(l.skuId), movioDespues }]);
+    }
+    for (const [id, items] of porFila) {
+      const d = descuadresDeConteo(items);
+      if (d.length) salida.set(id, d);
+    }
+  } catch {
+    // Sin alerta: la lista sigue igual.
+  }
+  return salida;
+}
 
 type Consulta = (columnas: string) => PromiseLike<{ data: unknown[] | null; error: unknown }>;
 
@@ -127,7 +176,8 @@ async function armar(supabase: SupabaseClient, filas: Fila[], tiendas: TiendaCua
     variantes.set(h.padre_id, [...(variantes.get(h.padre_id) ?? []), { skuId: h.id, variante: nombreVariante(h.opciones, h.nombre), cantidad: null }]);
   for (const m of (notas.data ?? []) as { id: string; pregunta_id: string; autor_nombre: string | null; de_despacho: boolean; texto: string; creado_en: string }[])
     mensajes.set(m.pregunta_id, [...(mensajes.get(m.pregunta_id) ?? []), { id: m.id, autor: m.autor_nombre, deDespacho: m.de_despacho, texto: m.texto, creadoEn: m.creado_en }]);
-  return filas.map((f) => aPregunta(f, tiendas, paises, fotos, variantes, mensajes));
+  const descuadres = await descuadresDeLasRespondidas(supabase, filas);
+  return filas.map((f) => aPregunta(f, tiendas, paises, fotos, variantes, mensajes, descuadres));
 }
 
 /** Si falta la migración 0302, `faltaMigracion`. */
