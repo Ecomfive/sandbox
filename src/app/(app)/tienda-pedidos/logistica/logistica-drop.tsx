@@ -5,8 +5,8 @@ import { formatearMoneda } from "@/lib/formato";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
-import { leerPedidosIcomfly, sincronizarEntregadosDeIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
-import { armarFilasDrop, contarSituaciones, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
+import { leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarEntregadosDeIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
+import { armarFilasDrop, contarSituaciones, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
 /** Cada cuánto, como mucho, se pasan a entregado los de iComfly al abrir esta pantalla (la carga programada lo hace cada 30 minutos). */
 const ENTRE_SINCRONIZACIONES_MS = 10 * 60_000;
@@ -25,15 +25,15 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   const sinEntregar: PedidoSinEntregar[] = pedidos
     .filter((p) => !p.sinHora && (p.estado === "confirmado" || p.estado === "en_camino"))
     .map((p) => ({ id: p.id, numero: p.numero, cliente: p.cliente, creado: p.creado, total: p.total, estado: p.estado }));
-  // Lo que iComfly sabe de esos pedidos: los enviados (con guía) y los confirmados que todavía no salen. Lo enviado manda sobre lo confirmado.
-  const deIcomfly = new Map<string, PedidoIcomfly>();
+  // Lo que iComfly sabe de esos pedidos: los que van en camino con guía (`pedidos_en_logistica`) y los confirmados o con la dirección por corregir que todavía no salen. Lo que va en camino manda.
+  const lista: PedidoIcomfly[] = [];
   const avisos: string[] = [];
   await Promise.all(
     miradas.map(async (t) => {
-      const [enviados, confirmados] = await Promise.all([leerPedidosIcomfly(supabase, t.id, "Enviado", 4), leerPedidosIcomfly(supabase, t.id, "Confirmada", 3)]);
-      for (const r of [confirmados, enviados]) {
+      const [enLogistica, confirmados, porCorregir] = await Promise.all([leerEnLogisticaIcomfly(supabase, t.id, 6), leerPedidosIcomfly(supabase, t.id, "Confirmada", 3), leerPedidosIcomfly(supabase, t.id, "Modificar Dirección", 2)]);
+      for (const r of [porCorregir, confirmados, enLogistica]) {
         if ("error" in r) avisos.push(`${t.nombre}: ${r.error}`);
-        else for (const p of r.pedidos) deIcomfly.set(p.numero, p);
+        else lista.push(...r.pedidos);
       }
       const unidad = fuente.unidadDe.get(t.id);
       if (unidad && Date.now() - (ULTIMA.get(t.id) ?? 0) > ENTRE_SINCRONIZACIONES_MS) {
@@ -42,7 +42,7 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
       }
     }),
   );
-  const filas = armarFilasDrop(sinEntregar, deIcomfly, Date.now());
+  const { filas, sinDatos } = armarFilasDrop(sinEntregar, indexarPorNumero(lista.reverse()), Date.now());
   const n = contarSituaciones(filas);
   const tarjeta = (titulo: string, valor: number, nota: string, rojo = false) => (
     <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-card px-4 py-3">
@@ -64,7 +64,10 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
           {a}
         </p>
       ))}
-      <p className="m-0 text-xs text-muted-foreground">El estado de cada envío sale de iComfly (Drop). Lo que iComfly da por entregado pasa solo a «entregado» en el sistema.</p>
+      <p className="m-0 text-xs text-muted-foreground">
+        El estado de cada envío sale de iComfly (Drop). Lo que iComfly da por entregado pasa solo a «entregado» en el sistema.
+        {sinDatos > 0 && ` ${sinDatos.toLocaleString("es-PA")} pedidos del sistema no salen como pendientes en iComfly (ya cerrados, cancelados o viejos) y no se listan aquí.`}
+      </p>
       {filas.length ? (
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
           <table className="w-full min-w-[44rem] border-collapse text-sm">

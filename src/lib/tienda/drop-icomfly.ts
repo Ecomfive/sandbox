@@ -15,8 +15,10 @@ const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() 
 
 /** Un pedido como lo da iComfly (lo que se usa de él). */
 export interface PedidoIcomfly {
-  /** El número del pedido, igual al de Shopify («NV1979»), en mayúsculas y sin «#». */
+  /** El número del pedido en Shopify («NV1979»), en mayúsculas y sin «#» (el `shopify_display_number` de iComfly; si no lo trae, el de iComfly). */
   numero: string;
+  /** Todos los números con que se puede encontrar este pedido (el de Shopify y el propio de iComfly, normalizados). */
+  numeros: string[];
   /** El estado del pedido en iComfly («Enviado», «Entregado», «Confirmada»…). */
   estado: string | null;
   /** El estado de la guía («GUIA_GENERADA», «EN_TRANSITO»…). */
@@ -28,10 +30,13 @@ export interface PedidoIcomfly {
 /** Lee un pedido de una lista de iComfly; null si no trae número. Tolera los nombres de campo que ha usado el conector. */
 export function pedidoDeIcomfly(p: unknown): PedidoIcomfly | null {
   if (!esObjeto(p)) return null;
-  const numero = texto(p.order_number) ?? texto(p.shopify_display_number) ?? texto(p.numero) ?? texto(p.number);
-  if (!numero || !/^[A-Za-z0-9#-]{1,30}$/.test(numero)) return null;
+  // iComfly trae dos números: `order_number` (el suyo) y `shopify_display_number` (el de Shopify, el que usa el sistema). 16 dic 2026: leer solo el primero dejaba a todos «sin guía».
+  const normalizar = (t: string | null) => (t ? t.replace(/^#+/, "").trim().toUpperCase() : null);
+  const candidatos = [texto(p.shopify_display_number), texto(p.order_number), texto(p.numero), texto(p.number)].map(normalizar).filter((n): n is string => !!n && /^[A-Z0-9#-]{1,30}$/.test(n));
+  if (!candidatos.length) return null;
   return {
-    numero: numero.replace(/^#/, "").toUpperCase(),
+    numero: candidatos[0],
+    numeros: [...new Set(candidatos)],
     estado: texto(p.status) ?? texto(p.estado),
     guiaEstado: texto(p.tracking_status) ?? texto(p.estado_guia),
     guia: texto(p.tracking_number) ?? texto(p.guia) ?? texto(p.numero_guia),
@@ -81,11 +86,11 @@ export function paginaDeIcomfly(datos: unknown): { pedidos: PedidoIcomfly[]; hay
 /** Hasta cuántas páginas de 100 se leen de un estado (lo más viejo ya no importa). */
 const MAX_PAGINAS = 6;
 
-/** Los pedidos de iComfly con ese estado («Enviado», «Entregado», «Confirmada»). Devuelve el error en palabras si la primera página no responde. */
-export async function leerPedidosIcomfly(supabase: SupabaseClient, tiendaId: string, estado: string, maxPaginas = MAX_PAGINAS): Promise<{ pedidos: PedidoIcomfly[] } | { error: string }> {
+/** Lee las páginas de una lista de pedidos de iComfly (`listar_pedidos_recientes`, `pedidos_en_logistica`…). Devuelve el error en palabras si la primera página no responde. */
+export async function leerListaIcomfly(supabase: SupabaseClient, tiendaId: string, herramienta: string, args: Obj, maxPaginas = MAX_PAGINAS): Promise<{ pedidos: PedidoIcomfly[] } | { error: string }> {
   const todos: PedidoIcomfly[] = [];
   for (let pagina = 1; pagina <= maxPaginas; pagina++) {
-    const r = await herramientaIcomfly(supabase, tiendaId, "listar_pedidos_recientes", { limite: 100, pagina, estado });
+    const r = await herramientaIcomfly(supabase, tiendaId, herramienta, { ...args, pagina });
     if ("error" in r) return pagina === 1 ? { error: `iComfly no respondió: ${r.error.slice(0, 120)}` } : { pedidos: todos };
     const p = paginaDeIcomfly(r.datos);
     todos.push(...p.pedidos);
@@ -94,14 +99,26 @@ export async function leerPedidosIcomfly(supabase: SupabaseClient, tiendaId: str
   return { pedidos: todos };
 }
 
+/** Los pedidos de iComfly con ese estado («Enviado», «Entregado», «Confirmada»). */
+export function leerPedidosIcomfly(supabase: SupabaseClient, tiendaId: string, estado: string, maxPaginas = MAX_PAGINAS) {
+  return leerListaIcomfly(supabase, tiendaId, "listar_pedidos_recientes", { limite: 100, estado }, maxPaginas);
+}
+
+/** Los pedidos que van en camino con guía y sin entregar (`pedidos_en_logistica`: hasta 200 por página), con su transportadora y el estado de la guía. */
+export function leerEnLogisticaIcomfly(supabase: SupabaseClient, tiendaId: string, maxPaginas = MAX_PAGINAS) {
+  return leerListaIcomfly(supabase, tiendaId, "pedidos_en_logistica", { limite: 200 }, maxPaginas);
+}
+
 /**
  * Pasa a «entregado» en el sistema los pedidos que iComfly (Drop) da por entregados (16 dic 2026, pedido de Jhokser: en Costa Rica no había ninguno entregado porque Shopify lo marca la
  * coordinadora a mano). Solo cambia el sistema, nunca Shopify; no toca pedidos congelados, de un mes cerrado ni los ya cerrados. `unidadId` es la tienda de Finanzas de los pedidos.
  */
 export async function sincronizarEntregadosDeIcomfly(supabase: SupabaseClient, tiendaId: string, unidadId: string): Promise<{ marcados: number; revisados: number } | { error: string }> {
-  const leidos = await leerPedidosIcomfly(supabase, tiendaId, "Entregado");
-  if ("error" in leidos) return leidos;
-  const numeros = [...new Set(leidos.pedidos.map((p) => p.numero))];
+  // «Completado» también es un pedido que ya llegó (entregado y cerrado en iComfly).
+  const [entregados, completados] = await Promise.all([leerPedidosIcomfly(supabase, tiendaId, "Entregado"), leerPedidosIcomfly(supabase, tiendaId, "Completado", 3)]);
+  if ("error" in entregados) return entregados;
+  const todos = [...entregados.pedidos, ...("error" in completados ? [] : completados.pedidos)];
+  const numeros = [...new Set(todos.flatMap((p) => p.numeros))];
   if (!numeros.length) return { marcados: 0, revisados: 0 };
   const { data: cierres } = await supabase.from("ven_cierres").select("periodo");
   const periodos = ((cierres ?? []) as { periodo: string }[]).map((c) => c.periodo);
