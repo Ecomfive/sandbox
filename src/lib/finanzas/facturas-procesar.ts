@@ -144,17 +144,17 @@ export interface ResultadoLectura {
 }
 
 /**
- * Lee una tanda de correos de la persona: busca, salta los ya vistos, la IA decide y lo que es cobro queda como factura «por
+ * Lee una tanda de uno de los correos de la persona: busca, salta los ya vistos, la IA decide y lo que es cobro queda como factura «por
  * revisar» (o entra sola al libro si su suscripción lo tiene encendido). Devuelve cuántos quedan para la siguiente tanda.
  */
-export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Persona, porTanda = POR_TANDA): Promise<ResultadoLectura | { error: string }> {
+export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Persona, conexionId: string, porTanda = POR_TANDA): Promise<ResultadoLectura | { error: string }> {
   const cfg = configGmail();
   if (!cfg) return { error: "Falta configurar la conexión con Google (variables GMAIL_* y FACTURAS_TOKEN_KEY)." };
   if (!process.env.ANTHROPIC_API_KEY) return { error: "La lectura con IA está apagada: falta ANTHROPIC_API_KEY." };
-  const c = await leerConexionGmail(supabase, persona.id);
-  if (!c) return { error: "Primero conecta tu correo." };
+  const c = await leerConexionGmail(supabase, persona.id, conexionId);
+  if (!c) return { error: "Ese correo ya no está conectado." };
   if ("error" in c) return c;
-  const anotarError = (m: string) => supabase.from("fac_gmail").update({ ultimo_error: m.slice(0, 1000), actualizado_en: new Date().toISOString() }).eq("usuario_id", persona.id);
+  const anotarError = (m: string) => supabase.from("fac_gmail").update({ ultimo_error: m.slice(0, 1000), actualizado_en: new Date().toISOString() }).eq("id", c.id);
   try {
     const token = await tokenGmail(supabase, cfg, c);
     const ids = await buscarMensajes(token, consultaGmail(c.leer_desde), MAXIMO_BUSQUEDA);
@@ -195,7 +195,7 @@ export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Pers
       await Promise.all(tanda.slice(i, i + EN_PARALELO).map((id) => unCorreo(id).catch((e) => res.avisos.push(e instanceof Error ? e.message : "Un correo no se pudo leer."))));
     }
     res.quedan += tanda.length - res.revisados;
-    await supabase.from("fac_gmail").update({ ultima_lectura: new Date().toISOString(), ultimo_error: null, actualizado_en: new Date().toISOString() }).eq("usuario_id", persona.id);
+    await supabase.from("fac_gmail").update({ ultima_lectura: new Date().toISOString(), ultimo_error: null, actualizado_en: new Date().toISOString() }).eq("id", c.id);
     return res;
   } catch (e) {
     const m = e instanceof Error ? e.message : "No se pudo leer el correo.";

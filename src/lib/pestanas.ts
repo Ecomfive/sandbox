@@ -223,6 +223,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Mis facturas", href: "/facturas-equipo" },
     { etiqueta: "Bandeja de revisión", href: "/facturas-equipo/bandeja" },
     { etiqueta: "Suscripciones", href: "/facturas-equipo/suscripciones" },
+    { etiqueta: "Equipo", href: "/facturas-equipo/equipo" },
   ],
   "/libro-movimientos": [
     { etiqueta: "Movimientos", href: "/libro-movimientos" },
