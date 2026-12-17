@@ -48,3 +48,22 @@ export async function compartida<T>(clave: string, vigenciaMs: number, calcular:
 export function olvidarCompartidas(): void {
   ENTRADAS.clear();
 }
+
+/**
+ * Lo que se guarda en la base para compartir un resultado entre TODAS las copias del servidor (17 dic 2026): cuándo se calculó y el resultado. Con varias copias funcionando a
+ * la vez (lo que pasa cuando hay mucha gente conectada), la memoria de cada una no se comparte; esto sí.
+ */
+export interface GuardadaEnBase<T> {
+  en: number;
+  datos: T;
+}
+
+/** El resultado guardado si es de hace menos de `vigenciaMs`; null si no hay, está mal formado o ya es viejo (también si «viene del futuro» por un reloj distinto). */
+export function vigenteEnBase<T>(valor: unknown, ahora: number, vigenciaMs: number): T | null {
+  if (!valor || typeof valor !== "object") return null;
+  const v = valor as Partial<GuardadaEnBase<T>>;
+  if (typeof v.en !== "number" || !Number.isFinite(v.en) || v.datos === undefined || v.datos === null) return null;
+  const edad = ahora - v.en;
+  if (edad < 0 || edad >= vigenciaMs) return null;
+  return v.datos;
+}

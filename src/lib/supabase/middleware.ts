@@ -50,7 +50,10 @@ export async function updateSession(request: NextRequest, cabecerasPeticion?: He
     },
   });
 
-  await supabase.auth.getUser();
+  // Solo se renueva la cookie si venció (17 dic 2026): `getSession` lee la cookie y, si el token venció o está por vencer, lo renueva como lo hacía `getUser()`, pero sin preguntarle a
+  // Supabase Auth en CADA petición. Aquí nada decide acceso: quien lo decide es `getAccesoSesion` (src/lib/auth.ts), que sí comprueba el token con el servidor (`getUser(token)`)
+  // en cada página, acción y ruta. Antes la sesión se validaba dos veces por petición, una aquí y otra allá.
+  await supabase.auth.getSession();
 
   return supabaseResponse;
 }
