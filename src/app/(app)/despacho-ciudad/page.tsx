@@ -1,5 +1,8 @@
 import Link from "next/link";
+import { ActualizarMonday } from "@/components/despacho/actualizar-monday";
 import { TableroDespacho } from "@/components/despacho/tablero-despacho";
+import { ultimaLecturaMonday } from "@/lib/monday/actualizar-ahora";
+import { actualizarMondayDespacho } from "./actions";
 import { BarraPeriodo } from "@/components/despacho/barra-periodo";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -39,7 +42,11 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
   const { desde, hasta } = elegido ?? rangoDespacho(rango.dias);
   const supabase = createServiceClient();
   const archivados = sp.archivados === "1";
-  const [{ filas, faltaMigracion }, cierres] = await Promise.all([cargarCiudad(supabase, desde, hasta, archivados), archivados ? Promise.resolve([]) : cargarCierres(supabase, desde, hasta)]);
+  const [{ filas, faltaMigracion }, cierres, ultimaMonday] = await Promise.all([
+    cargarCiudad(supabase, desde, hasta, archivados),
+    archivados ? Promise.resolve([]) : cargarCierres(supabase, desde, hasta),
+    ultimaLecturaMonday(supabase).catch(() => null),
+  ]);
   // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat).
   const tiendasChat = usuario.modulos.includes("tienda-pedidos")
     ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
@@ -87,6 +94,7 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
               </Link>
             </p>
           )}
+          <ActualizarMonday ultima={ultimaMonday} actualizar={actualizarMondayDespacho} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")} />
           <TableroDespacho
             clase="ciudad"
             filas={filas}
