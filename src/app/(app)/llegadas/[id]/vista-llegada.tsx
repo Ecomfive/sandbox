@@ -3,11 +3,12 @@
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Badge, textoLegibleSobre } from "@/components/ui/badge";
 import { fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { VisorImagen } from "@/components/ui/visor-imagen";
 import { etiquetaEtapa } from "../../compras/def-compras";
+import { colorTiendaAutomatico } from "../../compras/tiendas";
 import { textoProductos, totalesDeLlegada, type FilaLlegada, type TipoLlegada } from "@/lib/compras/llegadas-avisos";
 import type { EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { registrarPagoLlegada, registrarPagoTotalLlegada } from "../actions";
@@ -214,6 +215,7 @@ export function FilaPuerto({ fila, etiquetas, abrir, antes }: { fila: FilaLlegad
           <span className="block text-xs text-muted-foreground">Cajas</span>
           {fila.cajas == null ? <Badge tone="warning">Sin anotar</Badge> : entero(fila.cajas)}
         </span>
+        <Destinos fila={fila} />
       </div>
       <div className="flex min-w-24 flex-wrap items-center gap-2">
         {etiquetas.length === 0 ? (
@@ -323,5 +325,29 @@ function FilaBodega({ llegadaId, fila, verMontos, puedePagar, hoy, abrir }: { ll
         </form>
       )}
     </li>
+  );
+}
+
+/** El Destino de la compra (17 dic 2026): hacia dónde va al recibirla, como pastilla de su color, igual que en Compras. */
+function Destinos({ fila }: { fila: FilaLlegada }) {
+  const destinos = fila.destinos ?? [];
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="block text-xs text-muted-foreground">Destino</span>
+      {destinos.length === 0 ? (
+        <span className="text-xs text-muted-foreground">Sin destino</span>
+      ) : (
+        <span className="flex flex-wrap gap-1">
+          {destinos.map((d) => {
+            const color = d.color ?? colorTiendaAutomatico(d.nombre);
+            return (
+              <span key={d.nombre} style={{ backgroundColor: color, color: textoLegibleSobre(color) }} className="inline-flex items-center rounded-full px-2 py-px text-xs font-medium whitespace-nowrap">
+                {d.nombre}
+              </span>
+            );
+          })}
+        </span>
+      )}
+    </span>
   );
 }

@@ -4,7 +4,7 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { partirEnLineas, textoPdf, type CargarFoto } from "../tabla/pdf";
-import { textoProductos, type FilaLlegada } from "./llegadas-avisos";
+import { textoDestinos, textoProductos, type FilaLlegada } from "./llegadas-avisos";
 
 const ANCHO = 595.28;
 const ALTO = 841.89;
@@ -88,18 +88,20 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
   const hojas = hojasDeLista(filas.length, conFotos);
   const fechaLlegada = fechaDeLlegada(filas);
 
-  // Columnas, de izquierda a derecha: # | producto | unidades | cajas | foto y muestra | llegó + / - | observaciones.
-  const w = { num: 24, unidades: 52, cajas: 40, muestra: 62, llego: 56, obs: 112 };
-  const wProducto = UTIL - (w.num + w.unidades + w.cajas + w.muestra + w.llego + w.obs);
+  // Columnas, de izquierda a derecha: # | producto | unidades | cajas | destino | foto y muestra | llegó + / - | observaciones.
+  // El destino (17 dic 2026, pedido de Logística) le quitó un poco de ancho a las demás.
+  const w = { num: 22, unidades: 46, cajas: 36, destino: 66, muestra: 64, llego: 52, obs: 80 };
+  const wProducto = UTIL - (w.num + w.unidades + w.cajas + w.destino + w.muestra + w.llego + w.obs);
   const x0 = MARGEN;
   const xProducto = x0 + w.num;
   const xUnidades = xProducto + wProducto;
   const xCajas = xUnidades + w.unidades;
-  const xMuestra = xCajas + w.cajas;
+  const xDestino = xCajas + w.cajas;
+  const xMuestra = xDestino + w.destino;
   const xLlego = xMuestra + w.muestra;
   const xObs = xLlego + w.llego;
   const xFin = x0 + UTIL;
-  const columnas = [x0, xProducto, xUnidades, xCajas, xMuestra, xLlego, xObs, xFin];
+  const columnas = [x0, xProducto, xUnidades, xCajas, xDestino, xMuestra, xLlego, xObs, xFin];
 
   const centrado = (pagina: PDFPage, texto: string, desde: number, hasta: number, y: number, f: PDFFont, tam: number) =>
     pagina.drawText(texto, { x: desde + (hasta - desde - f.widthOfTextAtSize(texto, tam)) / 2, y, size: tam, font: f, color: TEXTO });
@@ -125,7 +127,8 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
     titulo("#", x0, xProducto);
     titulo("PRODUCTO", xProducto, xUnidades);
     titulo("UNIDADES", xUnidades, xCajas);
-    titulo("CAJAS", xCajas, xMuestra);
+    titulo("CAJAS", xCajas, xDestino);
+    titulo("DESTINO", xDestino, xMuestra);
     titulo("FOTO Y MUESTRA", xMuestra, xLlego);
     titulo("LLEGO + / -", xLlego, xObs);
     titulo("OBSERVACIONES", xObs, xFin);
@@ -154,7 +157,12 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
         const alto = lineas.length * LINEA;
         lineas.forEach((l, j) => pagina.drawText(l, { x: xTexto, y: y - (altoFila - alto) / 2 - TAM - j * LINEA + 1, size: TAM, font: fuente, color: TEXTO }));
         centrado(pagina, f.unidades == null ? "-" : entero(f.unidades), xUnidades, xCajas, y - altoFila / 2 - 2.5, fuente, TAM + 0.5);
-        centrado(pagina, f.cajas == null ? "-" : entero(f.cajas), xCajas, xMuestra, y - altoFila / 2 - 2.5, fuente, TAM + 0.5);
+        centrado(pagina, f.cajas == null ? "-" : entero(f.cajas), xCajas, xDestino, y - altoFila / 2 - 2.5, fuente, TAM + 0.5);
+        const destino = partirEnLineas(textoPdf(textoDestinos(f) || "-"), (s) => fuente.widthOfTextAtSize(s, TAM - 0.5), w.destino - 6, conFotos ? 4 : 2);
+        const altoDestino = destino.length * LINEA;
+        destino.forEach((l, j) =>
+          pagina.drawText(l, { x: xDestino + (w.destino - fuente.widthOfTextAtSize(l, TAM - 0.5)) / 2, y: y - (altoFila - altoDestino) / 2 - TAM - j * LINEA + 1, size: TAM - 0.5, font: fuente, color: TEXTO }),
+        );
       }
       // La casilla para marcar la foto y la muestra.
       const lado = 9;
@@ -172,7 +180,7 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
     const yTot = y - altoTotal / 2 - 3;
     centrado(pagina, "TOTAL", x0, xUnidades, yTot, negrita, 8);
     centrado(pagina, entero(t.unidades), xUnidades, xCajas, yTot, negrita, 8);
-    centrado(pagina, entero(t.cajas), xCajas, xMuestra, yTot, negrita, 8);
+    centrado(pagina, entero(t.cajas), xCajas, xDestino, yTot, negrita, 8);
     y -= altoTotal;
 
     // Resumen de toda la lista, solo si ocupa más de una hoja.

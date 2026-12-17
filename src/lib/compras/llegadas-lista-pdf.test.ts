@@ -63,3 +63,12 @@ test("el nombre del archivo de un lote lleva la hora de Panamá", () => {
   assert.equal(nombreArchivoLista(new Date("2026-11-24T20:00:00Z"), false, "2026-11-24T12:14:10Z"), "lista-llegadas-puerto-2026-11-24-0714.pdf");
   assert.equal(nombreArchivoLista(new Date("2026-11-24T20:00:00Z"), true, "2026-11-24T12:14:10Z"), "lista-llegadas-puerto-con-fotos-2026-11-24-0714.pdf");
 });
+
+test("el destino va en la lista: con bandera, sin destino y varios", async () => {
+  const { destinoParaPdf, textoDestinos } = await import("./llegadas-avisos");
+  assert.equal(destinoParaPdf("Ecomfive 🇵🇦"), "Ecomfive PA");
+  assert.equal(textoDestinos({ destinos: [{ nombre: "Kenku", color: null }, { nombre: "Ecomfive 🇲🇽", color: "#fff" }] }), "Kenku, Ecomfive MX");
+  assert.equal(textoDestinos({}), "");
+  const bytes = await listaLlegadasAPdf([fila(1, { destinos: [{ nombre: "Mixto", color: null }] }), fila(2)], { conFotos: true });
+  assert.ok(bytes.length > 1000);
+});

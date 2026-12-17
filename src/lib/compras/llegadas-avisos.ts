@@ -45,6 +45,11 @@ export interface FilaLlegada {
   productos: ProductoLlegada[];
   unidades: number | null;
   cajas: number | null;
+  /**
+   * El Destino de la compra (17 dic 2026, pedido de Logística: saber al recibir hacia dónde va), leído de la compra cada vez que se abre la lista, con su color
+   * del catálogo (null = el automático). Vacío si la compra no tiene destino.
+   */
+  destinos?: { nombre: string; color: string | null }[];
   /** La foto del primer producto que tenga una (18 nov 2026, pedido de Logística: reconocer el producto de un vistazo). */
   foto?: string | null;
   /** Rutas de las imágenes de la etiqueta de las cajas (se firman al mostrarlas). */
@@ -284,3 +289,17 @@ export function revisarPago(monto: unknown, dia: unknown, hoy: string): { error:
 export function pagadoTrasSegundoPago(actual: number | null, primerPago: number | null, montoPagado: number): number {
   return Math.round(Math.max(actual ?? 0, (primerPago ?? 0) + montoPagado) * 100) / 100;
 }
+
+/** El destino como se escribe en un PDF (sin emojis): la bandera 🇵🇦 pasa a «PA». */
+export function destinoParaPdf(nombre: string): string {
+  return nombre
+    .replace(/(\uD83C[\uDDE6-\uDDFF])(\uD83C[\uDDE6-\uDDFF])/g, (_t, a: string, b: string) => {
+      const letra = (x: string) => String.fromCharCode(x.codePointAt(0)! - 0x1f1e6 + 65);
+      return letra(a) + letra(b);
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Los destinos de una fila en una sola línea de texto («Kenku, Ecomfive PA»); vacío si no tiene. */
+export const textoDestinos = (f: Pick<FilaLlegada, "destinos">): string => (f.destinos ?? []).map((d) => destinoParaPdf(d.nombre)).join(", ");

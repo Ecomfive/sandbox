@@ -26,6 +26,7 @@ interface CompraLeida {
   etapa: string;
   qty_total: number | null;
   segundo_pago: number | null;
+  tiendas: string[] | null;
   wms_compra_items: { cantidad_pedida: number | null; creado_en: string; skus_maestros: { codigo: string | null; nombre: string; foto_url: string | null } | { codigo: string | null; nombre: string; foto_url: string | null }[] | null }[] | null;
 }
 
@@ -44,10 +45,13 @@ interface ItemLeido {
 async function armarFilas(supabase: SupabaseClient, lista: ItemLeido[], conLlegada: boolean): Promise<FilaLlegada[]> {
   if (lista.length === 0) return [];
   const ids = [...new Set(lista.map((i) => i.compra_id))];
-  const [{ data: compras }, { data: pedidos }] = await Promise.all([
-    supabase.from("wms_compras").select("id, codigo, numero, nombre, etapa, qty_total, segundo_pago, wms_compra_items(cantidad_pedida, creado_en, skus_maestros(codigo, nombre, foto_url))").in("id", ids),
+  const [{ data: compras }, { data: pedidos }, { data: catalogo }] = await Promise.all([
+    supabase.from("wms_compras").select("id, codigo, numero, nombre, etapa, qty_total, segundo_pago, tiendas, wms_compra_items(cantidad_pedida, creado_en, skus_maestros(codigo, nombre, foto_url))").in("id", ids),
     supabase.from("proveedor_pedidos").select("compra_id, cajas, etiquetas_rutas").in("compra_id", ids),
+    // El color de cada Destino (catálogo de Compras, migración 1021); sin él, el automático.
+    supabase.from("wms_compras_tiendas").select("nombre, color"),
   ]);
+  const colorDestino = new Map(((catalogo ?? []) as { nombre: string; color: string | null }[]).map((d) => [d.nombre, d.color ?? null]));
   const porCompra = new Map(((compras ?? []) as unknown as CompraLeida[]).map((c) => [c.id, c]));
   const cajas = new Map(((pedidos ?? []) as { compra_id: string; cajas: number | null; etiquetas_rutas: string[] | null }[]).map((p) => [p.compra_id, p]));
   return lista.flatMap((i) => {
@@ -69,6 +73,7 @@ async function armarFilas(supabase: SupabaseClient, lista: ItemLeido[], conLlega
         foto: productos.find((x) => x.foto)?.foto ?? null,
         unidades,
         cajas: p?.cajas == null ? null : Number(p.cajas),
+        destinos: (c.tiendas ?? []).map((nombre) => ({ nombre, color: colorDestino.get(nombre) ?? null })),
         etiquetasRutas: (p?.etiquetas_rutas ?? []).map(String),
         segundoPago: num(c.segundo_pago),
         pagadoEn: i.pagado_en,
