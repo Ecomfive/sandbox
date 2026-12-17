@@ -2,12 +2,15 @@
 // entregan con lo que iComfly sabe de su guía (transportadora, guía, estado). Lo puro (armar y ordenar las filas) tiene prueba; la lectura de iComfly vive en `drop-icomfly.ts`.
 
 import { buscarEnIcomfly, indexarPorNumero, situacionDeDrop, type PedidoIcomfly, type SituacionDrop } from "./drop-icomfly";
+import type { EstadoIcomfly } from "./estado-icomfly";
 
 export { buscarEnIcomfly, indexarPorNumero };
 
 /** Un pedido del sistema sin entregar, en la forma mínima que necesita esta pantalla. */
 export interface PedidoSinEntregar {
   id: string;
+  /** La tienda del pedido (para consultar su iComfly). */
+  tiendaId: string;
   numero: string;
   cliente: string | null;
   /** Cuándo entró el pedido (ISO). */
@@ -25,6 +28,8 @@ export interface FilaDrop extends PedidoSinEntregar {
   estadoIcomfly: string | null;
   /** Días desde que entró el pedido. */
   dias: number;
+  /** Lo último que le pasó en iComfly («Enviado · 2026-12-01…»), si se consultó su detalle. */
+  ultimoEvento?: string | null;
 }
 
 const diasEntre = (desde: string, ahora: number) => Math.max(0, Math.floor((ahora - Date.parse(desde)) / 86_400_000));
@@ -43,6 +48,48 @@ export function armarFilasDrop(pedidos: PedidoSinEntregar[], deIcomfly: Readonly
     filas.push({ ...p, situacion, transportadora: i?.transportadora ?? null, guia: i?.guia ?? null, estadoIcomfly: i?.estado ?? null, dias: diasEntre(p.creado, ahora) });
   }
   return filas.sort((a, b) => a.situacion.orden - b.situacion.orden || b.dias - a.dias || a.numero.localeCompare(b.numero));
+}
+
+/**
+ * Completa las filas con el detalle de cada pedido en iComfly (`detalle_pedido`): la guía y la transportadora que las listas no traen, el estado de verdad y lo último que le pasó. Un pedido
+ * que el detalle da por entregado o cancelado sale de la lista y se devuelve en `entregados`/`cancelados` (el sistema lo pone al día); uno que iComfly no encuentra queda como tal. Un número
+ * que no está en `detalles` (no se alcanzó a consultar) no cambia.
+ */
+export function enriquecerConDetalle(filas: readonly FilaDrop[], detalles: ReadonlyMap<string, EstadoIcomfly | null>): { filas: FilaDrop[]; entregados: string[]; cancelados: string[] } {
+  const entregados: string[] = [];
+  const cancelados: string[] = [];
+  const salida: FilaDrop[] = [];
+  for (const f of filas) {
+    if (!detalles.has(f.numero)) {
+      salida.push(f);
+      continue;
+    }
+    const d = detalles.get(f.numero);
+    if (!d) {
+      salida.push({ ...f, situacion: { clave: "sin_datos", texto: "iComfly no lo encuentra", atencion: false, orden: 7 } });
+      continue;
+    }
+    if (d.cancelado) {
+      cancelados.push(f.numero);
+      continue;
+    }
+    if (d.entregado) {
+      entregados.push(f.numero);
+      continue;
+    }
+    const ultimo = d.linea.length ? d.linea[d.linea.length - 1] : null;
+    const guia = d.guia ?? f.guia;
+    const situacion = situacionDeDrop({ estado: d.estado, guiaEstado: d.guiaEstado, guia });
+    salida.push({
+      ...f,
+      situacion,
+      guia,
+      transportadora: d.transportadora ?? f.transportadora,
+      estadoIcomfly: d.estado ?? f.estadoIcomfly,
+      ultimoEvento: ultimo ? `${ultimo.evento}${ultimo.fecha ? ` · ${ultimo.fecha.slice(0, 10)}` : ""}` : null,
+    });
+  }
+  return { filas: salida.sort((a, b) => a.situacion.orden - b.situacion.orden || b.dias - a.dias || a.numero.localeCompare(b.numero)), entregados, cancelados };
 }
 
 /** Cuántos hay de cada situación, para las tarjetas de arriba. */

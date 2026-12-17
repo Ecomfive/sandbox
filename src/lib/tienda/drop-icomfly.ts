@@ -8,6 +8,7 @@ import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { FASES_ABIERTAS, ESTADO_DE_FASE } from "@/lib/ventas/ciclo";
 import { mesCerrado } from "@/lib/ventas/operacion";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { estadoDeIcomfly, type EstadoIcomfly } from "./estado-icomfly";
 import { herramientaIcomfly } from "./icomfly";
 
 type Obj = Record<string, unknown>;
@@ -182,6 +183,35 @@ export interface ResultadoSincronizacion {
   entregados: number;
   cancelados: number;
   revisados: number;
+  /** Pedidos a los que se les guardó la guía o la transportadora que trae iComfly. */
+  guias?: number;
+}
+
+/**
+ * Guarda en el pedido del sistema la guía y la transportadora que iComfly (Drop) trae (16 dic 2026, Jhokser: «que todas las partes de gestión tengan la misma información»). Pedidos,
+ * Confirmación, Logística y la ficha leen `ven_ordenes.guia` y `ven_ordenes.transportista`, así que basta guardarlas ahí. Solo pedidos abiertos y no congelados, cruce estricto por el número de
+ * Shopify, y solo se escribe lo que cambia. Solo cambia el sistema.
+ */
+export async function guardarGuiasDeIcomfly(supabase: SupabaseClient, unidadId: string, pedidos: readonly PedidoIcomfly[]): Promise<number> {
+  const conGuia = pedidos.filter((p) => p.guia || p.transportadora);
+  if (!conGuia.length) return 0;
+  const indice = indexarEstricto(conGuia);
+  const abiertas = await traerTodasLasFilas<{ id: string; numero: string; congelada: boolean | null; guia: string | null; transportista: string | null }>((d, h) =>
+    supabase.from("ven_ordenes").select("id, numero, congelada, guia, transportista").eq("unidad_id", unidadId).in("fase", FASES_ABIERTAS).order("id").range(d, h),
+  );
+  let guardadas = 0;
+  for (const o of abiertas) {
+    if (o.congelada) continue;
+    const p = buscarEnIcomfly(indice, o.numero);
+    if (!p) continue;
+    const cambio: Record<string, string> = {};
+    if (p.guia && p.guia !== o.guia) cambio.guia = p.guia;
+    if (p.transportadora && p.transportadora !== o.transportista) cambio.transportista = p.transportadora;
+    if (!Object.keys(cambio).length) continue;
+    const { error } = await supabase.from("ven_ordenes").update(cambio).eq("id", o.id);
+    if (!error) guardadas++;
+  }
+  return guardadas;
 }
 
 /**
@@ -192,8 +222,17 @@ export interface ResultadoSincronizacion {
 export async function sincronizarConIcomfly(supabase: SupabaseClient, tiendaId: string, unidadId: string): Promise<ResultadoSincronizacion | { error: string }> {
   const cerrados = await leerCerradosIcomfly(supabase, tiendaId);
   if (cerrados.error) return { error: cerrados.error };
-  const entregados = indexarEstricto(cerrados.entregados);
-  const cancelados = indexarEstricto(cerrados.cancelados);
+  const resultado = await aplicarCierres(supabase, unidadId, cerrados.entregados, cerrados.cancelados);
+  // Lo que va en camino trae su guía y su transportadora: se guardan en el pedido para que todas las pantallas lo muestren igual.
+  const enCamino = await leerEnLogisticaIcomfly(supabase, tiendaId, 6);
+  if ("pedidos" in enCamino) resultado.guias = await guardarGuiasDeIcomfly(supabase, unidadId, enCamino.pedidos);
+  return resultado;
+}
+
+/** Pasa a «entregada» o «cancelada» los pedidos abiertos de la tienda que están en esas dos listas (cruce estricto por el número de Shopify). Ver `sincronizarConIcomfly`. */
+export async function aplicarCierres(supabase: SupabaseClient, unidadId: string, entregadosLista: readonly PedidoIcomfly[], canceladosLista: readonly PedidoIcomfly[]): Promise<ResultadoSincronizacion> {
+  const entregados = indexarEstricto(entregadosLista);
+  const cancelados = indexarEstricto(canceladosLista);
   if (!entregados.size && !cancelados.size) return { entregados: 0, cancelados: 0, revisados: 0 };
   const abiertas = await traerTodasLasFilas<{ id: string; numero: string; fase: string; fecha: string; congelada: boolean | null }>((d, h) =>
     supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada").eq("unidad_id", unidadId).in("fase", FASES_ABIERTAS).order("id").range(d, h),
@@ -231,4 +270,36 @@ export async function sincronizarConIcomflyDeLasTiendas(supabase: SupabaseClient
     salida[t.nombre] = await sincronizarConIcomfly(supabase, t.id, unidadId).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
   }
   return salida;
+}
+
+
+const CACHE_DETALLES = new Map<string, { en: number; datos: EstadoIcomfly | null }>();
+const VIGENCIA_DETALLES_MS = 10 * 60_000;
+
+/**
+ * El estado de cada pedido en iComfly, uno por uno (`detalle_pedido`), para los que las listas no traen guía ni transportadora o no listan (16 dic 2026). `max` pedidos como mucho y `hasta`
+ * (momento límite) para no alargar la pantalla; los que no alcanzan se quedan sin detalle. Se guarda 10 minutos por pedido. Un pedido que iComfly no encuentra queda en `null`.
+ */
+export async function leerDetallesIcomfly(supabase: SupabaseClient, tiendaId: string, numeros: readonly string[], opciones: { max?: number; hasta?: number; concurrencia?: number } = {}): Promise<Map<string, EstadoIcomfly | null>> {
+  const { max = 60, hasta = Date.now() + 25_000, concurrencia = 6 } = opciones;
+  const resultado = new Map<string, EstadoIcomfly | null>();
+  const faltan: string[] = [];
+  for (const n of numeros.slice(0, max)) {
+    const hit = CACHE_DETALLES.get(`${tiendaId}|${n}`);
+    if (hit && Date.now() - hit.en < VIGENCIA_DETALLES_MS) resultado.set(n, hit.datos);
+    else faltan.push(n);
+  }
+  let siguiente = 0;
+  const trabajar = async () => {
+    while (siguiente < faltan.length && Date.now() < hasta) {
+      const n = faltan[siguiente++];
+      const r = await herramientaIcomfly(supabase, tiendaId, "detalle_pedido", { identificador: n.replace(/^#+/, "") }).catch(() => ({ error: "falló" }) as const);
+      if ("error" in r) continue;
+      const datos = estadoDeIcomfly(r.datos);
+      CACHE_DETALLES.set(`${tiendaId}|${n}`, { en: Date.now(), datos });
+      resultado.set(n, datos);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrencia, faltan.length) }, trabajar));
+  return resultado;
 }

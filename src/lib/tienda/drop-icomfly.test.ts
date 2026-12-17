@@ -50,7 +50,7 @@ test("una página de iComfly: pedidos válidos y si hay más", () => {
 test("Logística de Costa Rica: une con iComfly, deja fuera lo entregado y pone la atención primero", async () => {
   const { armarFilasDrop, contarSituaciones, indexarPorNumero, buscarEnIcomfly } = await import("./logistica-drop");
   const ahora = Date.parse("2026-12-16T18:00:00Z");
-  const p = (numero: string, creado: string) => ({ id: numero, numero, cliente: null, creado, total: 100, estado: "en_camino" });
+  const p = (numero: string, creado: string) => ({ id: numero, tiendaId: "t1", numero, cliente: null, creado, total: 100, estado: "en_camino" });
   const i = indexarPorNumero([
     { numero: "NV1", numeros: ["NV1", "ORD-1"], estado: "Enviado", guiaEstado: "EN_TRANSITO", guia: "G1", transportadora: "Wyn" },
     { numero: "NV2", numeros: ["NV2"], estado: "Enviado", guiaEstado: "NOVEDAD", guia: "G2", transportadora: "Moovin" },
@@ -90,4 +90,51 @@ test("el cruce estricto usa solo el número de Shopify, no el propio de iComfly"
 
 test("sin guía dice el estado de iComfly", () => {
   assert.equal(situacionDeDrop({ estado: "Pendiente", guiaEstado: null, guia: null }).texto, "Sin guía · iComfly: Pendiente");
+});
+
+test("el detalle de iComfly completa la guía, saca lo cerrado y deja lo que no encuentra", async () => {
+  const { armarFilasDrop, enriquecerConDetalle, indexarPorNumero } = await import("./logistica-drop");
+  const ahora = Date.parse("2026-12-16T18:00:00Z");
+  const p = (numero: string, creado: string) => ({ id: numero, tiendaId: "t1", numero, cliente: null, creado, total: 100, estado: "en_camino" });
+  const base = armarFilasDrop([p("NV1", "2026-11-10T12:00:00Z"), p("NV2", "2026-11-11T12:00:00Z"), p("NV3", "2026-11-12T12:00:00Z"), p("NV4", "2026-11-13T12:00:00Z"), p("NV5", "2026-11-14T12:00:00Z")], indexarPorNumero([]), ahora);
+  const det = (extra: object) => ({ estado: "Enviado", guiaEstado: "En tránsito", transportadora: "Wyn Plataforma Envio", guia: "G1", recaudo: null, valorARecaudar: null, departamento: null, ciudad: null, distrito: null, motivoCancelacion: null, linea: [{ evento: "Enviado", fecha: "2026-11-12T10:00:00Z" }], entregado: false, cancelado: false, ...extra });
+  const r = enriquecerConDetalle(base, new Map([["NV1", det({})], ["NV2", det({ cancelado: true })], ["NV3", det({ entregado: true })], ["NV4", null]]));
+  assert.deepEqual(r.cancelados, ["NV2"]);
+  assert.deepEqual(r.entregados, ["NV3"]);
+  const nv1 = r.filas.find((f) => f.numero === "NV1");
+  assert.equal(nv1?.transportadora, "Wyn Plataforma Envio");
+  assert.equal(nv1?.guia, "G1");
+  assert.equal(nv1?.situacion.clave, "transito");
+  assert.equal(nv1?.ultimoEvento, "Enviado · 2026-11-12");
+  assert.equal(r.filas.find((f) => f.numero === "NV4")?.situacion.texto, "iComfly no lo encuentra");
+  // NV5 no se consultó: no cambia.
+  assert.equal(r.filas.find((f) => f.numero === "NV5")?.situacion.clave, "sin_datos");
+});
+
+test("guardar guías: solo lo que cambia, con cruce estricto", async () => {
+  const { guardarGuiasDeIcomfly } = await import("./drop-icomfly");
+  const actualizados: { id: string; cambio: Record<string, string> }[] = [];
+  const filas = [
+    { id: "a", numero: "NV1", congelada: false, guia: null, transportista: null },
+    { id: "b", numero: "NV2", congelada: false, guia: "G2", transportista: "Wyn" },
+    { id: "c", numero: "NV3", congelada: true, guia: null, transportista: null },
+    { id: "d", numero: "NV4", congelada: false, guia: null, transportista: null },
+  ];
+  const consulta = (resultado: unknown) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+    q.then = (ok: (v: unknown) => unknown) => ok({ data: resultado, error: null });
+    return q;
+  };
+  const supabase = {
+    from: () => ({
+      select: () => consulta(filas),
+      update: (cambio: Record<string, string>) => ({ eq: (_c: string, id: string) => (actualizados.push({ id, cambio }), Promise.resolve({ error: null })) }),
+    }),
+  } as never;
+  const p = (numero: string, guia: string | null, transportadora: string | null) => ({ numero, numeros: [numero], estado: null, guiaEstado: null, guia, transportadora });
+  const n = await guardarGuiasDeIcomfly(supabase, "u", [p("NV1", "G1", "Wyn"), p("NV2", "G2", "Wyn"), p("NV3", "G3", "Moovin"), p("NV9", "G9", "Wyn")]);
+  // NV1 cambia; NV2 ya estaba igual; NV3 está congelada; NV9 no existe; NV4 no vino de iComfly.
+  assert.equal(n, 1);
+  assert.deepEqual(actualizados, [{ id: "a", cambio: { guia: "G1", transportista: "Wyn" } }]);
 });

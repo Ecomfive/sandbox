@@ -2,9 +2,9 @@ import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
-import { buscarEnIcomfly, indexarEstricto, leerCerradosIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
+import { aplicarCierres, buscarEnIcomfly, guardarGuiasDeIcomfly, indexarEstricto, leerCerradosIcomfly, leerDetallesIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
 import { TablaDrop } from "./tabla-drop";
-import { armarFilasDrop, contarSituaciones, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
+import { armarFilasDrop, contarSituaciones, enriquecerConDetalle, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
 /** Cada cuánto, como mucho, se pasan a entregado los de iComfly al abrir esta pantalla (la carga programada lo hace cada 30 minutos). */
 const ENTRE_SINCRONIZACIONES_MS = 10 * 60_000;
@@ -20,7 +20,7 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   const { pedidos, fuente } = await pedidosDeTiendas(supabase, miradas, codigoPais, { tipo: "atajo", id: "hoy" }, { minDias: 60, abiertos: ["confirmado", "en_camino"] });
   const abiertos: PedidoSinEntregar[] = pedidos
     .filter((p) => !p.sinHora && (p.estado === "confirmado" || p.estado === "en_camino"))
-    .map((p) => ({ id: p.id, numero: p.numero, cliente: p.cliente, creado: p.creado, total: p.total, estado: p.estado }));
+    .map((p) => ({ id: p.id, tiendaId: p.tiendaId, numero: p.numero, cliente: p.cliente, creado: p.creado, total: p.total, estado: p.estado }));
   // Lo que iComfly sabe de esos pedidos: los que van en camino con guía (`pedidos_en_logistica`) y los confirmados o con la dirección por corregir que todavía no salen. Lo que va en camino manda.
   const lista: PedidoIcomfly[] = [];
   const cerrados: PedidoIcomfly[] = [];
@@ -52,7 +52,31 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   const sinEntregar = abiertos.filter((p) => !buscarEnIcomfly(indiceCerrados, p.numero));
   const yaCerrados = abiertos.length - sinEntregar.length;
   const indice = indexarPorNumero(lista.reverse());
-  const filas = armarFilasDrop(sinEntregar, indice, Date.now());
+  const preliminares = armarFilasDrop(sinEntregar, indice, Date.now());
+  // Los que las listas no traen con guía (no listados o sin guía): se pregunta el detalle de cada uno a iComfly para ver su guía, su transportadora y qué le pasó. Lo que el detalle da por entregado
+  // o cancelado sale de la lista y el sistema se pone al día.
+  const detalles = new Map<string, Awaited<ReturnType<typeof leerDetallesIcomfly>> extends Map<string, infer V> ? V : never>();
+  const tiendaDe = new Map(preliminares.map((f) => [f.numero, f.tiendaId]));
+  await Promise.all(
+    miradas.map(async (t) => {
+      const numeros = preliminares.filter((f) => f.tiendaId === t.id && !f.guia).map((f) => f.numero);
+      if (!numeros.length) return;
+      for (const [n, d] of await leerDetallesIcomfly(supabase, t.id, numeros, { max: 60 })) detalles.set(n, d);
+    }),
+  );
+  const { filas, entregados: porEntregar, cancelados: porCancelar } = enriquecerConDetalle(preliminares, detalles);
+  for (const t of miradas) {
+    const unidad = fuente.unidadDe.get(t.id);
+    const pseudo = (numeros: string[]): PedidoIcomfly[] => numeros.filter((n) => tiendaDe.get(n) === t.id).map((numero) => ({ numero: numero.toUpperCase(), numeros: [numero.toUpperCase()], estado: null, guiaEstado: null, guia: null, transportadora: null }));
+    const e = pseudo(porEntregar);
+    const c = pseudo(porCancelar);
+    if (unidad && (e.length || c.length)) after(() => aplicarCierres(createServiceClient(), unidad, e, c).catch(() => undefined));
+    // La guía y la transportadora que el detalle trajo se guardan en el pedido: Pedidos y Confirmación muestran lo mismo que esta pantalla.
+    const conGuia: PedidoIcomfly[] = filas
+      .filter((f) => f.tiendaId === t.id && (f.guia || f.transportadora) && detalles.get(f.numero))
+      .map((f) => ({ numero: f.numero.toUpperCase(), numeros: [f.numero.toUpperCase()], estado: f.estadoIcomfly, guiaEstado: null, guia: f.guia, transportadora: f.transportadora }));
+    if (unidad && conGuia.length) after(() => guardarGuiasDeIcomfly(createServiceClient(), unidad, conGuia).catch(() => undefined));
+  }
   const n = contarSituaciones(filas);
   const tarjeta = (titulo: string, valor: number, nota: string, rojo = false) => (
     <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-card px-4 py-3">

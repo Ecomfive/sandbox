@@ -27,7 +27,7 @@ export function TablaDrop({ filas, codigoPais }: { filas: FilaDrop[]; codigoPais
   return (
     <>
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
-        <table className="w-full min-w-[46rem] border-collapse text-sm">
+        <table className="w-full min-w-[56rem] border-collapse text-sm">
           <thead>
             <tr className="border-b border-border bg-muted text-left text-xs font-semibold uppercase text-muted-foreground">
               <th className="px-3 py-2">Pedido</th>
@@ -38,6 +38,7 @@ export function TablaDrop({ filas, codigoPais }: { filas: FilaDrop[]; codigoPais
               <th className="px-3 py-2">Transportadora</th>
               <th className="px-3 py-2">Guía</th>
               <th className="px-3 py-2">Estado de la entrega</th>
+              <th className="px-3 py-2">Último movimiento</th>
               <th className="px-3 py-2 text-right">Total</th>
             </tr>
           </thead>
@@ -56,6 +57,7 @@ export function TablaDrop({ filas, codigoPais }: { filas: FilaDrop[]; codigoPais
                 <td className="px-3 py-2">
                   <Badge tone={TONO[f.situacion.clave] ?? "neutral"}>{f.situacion.texto}</Badge>
                 </td>
+                <td className="max-w-[16rem] px-3 py-2 text-xs text-muted-foreground">{f.ultimoEvento ?? "—"}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatearMoneda(f.total, codigoPais)}</td>
               </tr>
             ))}
