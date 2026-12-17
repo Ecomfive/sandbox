@@ -32,6 +32,8 @@ export async function GET(request: Request) {
   const inicio = Date.now();
   const fin = inicio + 280_000;
   const supabase = createServiceClient();
+  // Costa Rica (16 dic 2026): se pone al día con iComfly mientras corre lo demás (es independiente y tiene su propio tiempo: hasta ~110 s de consultas pedido por pedido).
+  const iComflyEnMarcha = sincronizarConIcomflyDeLasTiendas(supabase, inicio + 110_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
   try {
     // Primero lo que cambió en Monday (1 dic 2026): antes se leía solo a las 5:30 a. m. y una entrega, o su corrección, tardaba hasta un día en verse.
     const monday = await sincronizarMonday(supabase, inicio + 40_000, null)
@@ -55,7 +57,7 @@ export async function GET(request: Request) {
     const deshechos = await quitarEntregadosDeshechos(supabase, Date.now() + queda * 0.2).catch(falla);
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
     // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
-    const entregadosDrop = await sincronizarConIcomflyDeLasTiendas(supabase).catch(falla);
+    const entregadosDrop = await iComflyEnMarcha;
     const resumen = { monday, entregas, esperas, guias, novedades, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });

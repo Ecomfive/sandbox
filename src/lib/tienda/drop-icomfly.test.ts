@@ -138,3 +138,11 @@ test("guardar guías: solo lo que cambia, con cruce estricto", async () => {
   assert.equal(n, 1);
   assert.deepEqual(actualizados, [{ id: "a", cambio: { guia: "G1", transportista: "Wyn" } }]);
 });
+
+test("un pedido con guía guardada pero sin lo que diga iComfly se muestra con su guía", async () => {
+  const { armarFilasDrop, indexarPorNumero } = await import("./logistica-drop");
+  const filas = armarFilasDrop([{ id: "1", tiendaId: "t", numero: "NV9", cliente: null, creado: "2026-11-20T12:00:00Z", total: 1, estado: "en_camino", guia: "MLCR1", transportista: "Wyn" }], indexarPorNumero([]), Date.parse("2026-12-16T12:00:00Z"));
+  assert.equal(filas[0].guia, "MLCR1");
+  assert.equal(filas[0].transportadora, "Wyn");
+  assert.equal(filas[0].situacion.clave, "guia");
+});

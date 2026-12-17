@@ -185,6 +185,8 @@ export interface ResultadoSincronizacion {
   revisados: number;
   /** Pedidos a los que se les guardó la guía o la transportadora que trae iComfly. */
   guias?: number;
+  /** Pedidos sin guía cuyo detalle se consultó a iComfly en esta pasada. */
+  consultados?: number;
 }
 
 /**
@@ -219,14 +221,54 @@ export async function guardarGuiasDeIcomfly(supabase: SupabaseClient, unidadId: 
  * cancelados): los pedidos abiertos que iComfly da por entregados pasan a «entregada» y los que da por cancelados, a «cancelada». Solo cambia el sistema, nunca Shopify ni iComfly; no toca pedidos
  * congelados ni de un mes cerrado, y solo cruza por el número de Shopify (`indexarEstricto`). Una lectura incompleta de iComfly no cambia nada. `unidadId` es la tienda de Finanzas de los pedidos.
  */
-export async function sincronizarConIcomfly(supabase: SupabaseClient, tiendaId: string, unidadId: string): Promise<ResultadoSincronizacion | { error: string }> {
+export async function sincronizarConIcomfly(supabase: SupabaseClient, tiendaId: string, unidadId: string, opciones: { hasta?: number } = {}): Promise<ResultadoSincronizacion | { error: string }> {
   const cerrados = await leerCerradosIcomfly(supabase, tiendaId);
   if (cerrados.error) return { error: cerrados.error };
   const resultado = await aplicarCierres(supabase, unidadId, cerrados.entregados, cerrados.cancelados);
   // Lo que va en camino trae su guía y su transportadora: se guardan en el pedido para que todas las pantallas lo muestren igual.
   const enCamino = await leerEnLogisticaIcomfly(supabase, tiendaId, 6);
   if ("pedidos" in enCamino) resultado.guias = await guardarGuiasDeIcomfly(supabase, unidadId, enCamino.pedidos);
+  // iComfly identifica sus pedidos con códigos propios («SHOP-…»), así que las listas no alcanzan a todos: los que siguen abiertos y sin guía se consultan uno por uno.
+  const detalle = await completarDesdeDetalles(supabase, tiendaId, unidadId, opciones.hasta ?? Date.now() + 45_000);
+  resultado.entregados += detalle.entregados;
+  resultado.cancelados += detalle.cancelados;
+  resultado.guias = (resultado.guias ?? 0) + detalle.guias;
+  resultado.consultados = detalle.consultados;
   return resultado;
+}
+
+/** Los pedidos confirmados o despachados de la tienda (los que ya deberían tener guía) que todavía no la tienen o no tienen transportadora, de los más viejos a los más nuevos (lo viejo es lo que más probablemente ya cerró). */
+async function abiertasSinGuia(supabase: SupabaseClient, unidadId: string): Promise<string[]> {
+  const filas = await traerTodasLasFilas<{ numero: string; fecha: string; guia: string | null; transportista: string | null; congelada: boolean | null }>((d, h) =>
+    supabase.from("ven_ordenes").select("numero, fecha, guia, transportista, congelada").eq("unidad_id", unidadId).in("fase", ["confirmada", "despachada", "fallida"]).order("id").range(d, h),
+  );
+  return filas
+    .filter((o) => !o.congelada && (!o.guia || !o.transportista))
+    .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))
+    .map((o) => o.numero);
+}
+
+/**
+ * Consulta el detalle de iComfly (`detalle_pedido`) de los pedidos abiertos sin guía y guarda lo que trae: la guía y la transportadora en el pedido y, si ya está entregado o cancelado, el cierre
+ * (16 dic 2026: las listas de iComfly no traen todos los pedidos). Hasta `max` por pasada y hasta el momento `hasta`; lo que no alcance sigue en la próxima (cada 30 minutos).
+ */
+export async function completarDesdeDetalles(supabase: SupabaseClient, tiendaId: string, unidadId: string, hasta: number, max = 150): Promise<{ consultados: number; entregados: number; cancelados: number; guias: number }> {
+  const numeros = (await abiertasSinGuia(supabase, unidadId)).slice(0, max);
+  if (!numeros.length) return { consultados: 0, entregados: 0, cancelados: 0, guias: 0 };
+  const detalles = await leerDetallesIcomfly(supabase, tiendaId, numeros, { max, hasta, concurrencia: 8 });
+  const pseudo = (numero: string, d: EstadoIcomfly): PedidoIcomfly => ({ numero: numero.toUpperCase(), numeros: [numero.toUpperCase()], estado: d.estado, guiaEstado: null, guia: d.guia, transportadora: d.transportadora });
+  const entregados: PedidoIcomfly[] = [];
+  const cancelados: PedidoIcomfly[] = [];
+  const conGuia: PedidoIcomfly[] = [];
+  for (const [n, d] of detalles) {
+    if (!d) continue;
+    if (d.cancelado) cancelados.push(pseudo(n, d));
+    else if (d.entregado) entregados.push(pseudo(n, d));
+    else if (d.guia || d.transportadora) conGuia.push(pseudo(n, d));
+  }
+  const cierres = await aplicarCierres(supabase, unidadId, entregados, cancelados);
+  const guias = await guardarGuiasDeIcomfly(supabase, unidadId, conGuia);
+  return { consultados: detalles.size, entregados: cierres.entregados, cancelados: cierres.cancelados, guias };
 }
 
 /** Pasa a «entregada» o «cancelada» los pedidos abiertos de la tienda que están en esas dos listas (cruce estricto por el número de Shopify). Ver `sincronizarConIcomfly`. */
@@ -259,7 +301,7 @@ export async function aplicarCierres(supabase: SupabaseClient, unidadId: string,
 }
 
 /** Hace lo anterior para las tiendas conectadas del país de Drop (la usa la carga programada). Una tienda sin iComfly o que falla no frena a las demás. */
-export async function sincronizarConIcomflyDeLasTiendas(supabase: SupabaseClient): Promise<Record<string, ResultadoSincronizacion | { error: string }>> {
+export async function sincronizarConIcomflyDeLasTiendas(supabase: SupabaseClient, hasta?: number): Promise<Record<string, ResultadoSincronizacion | { error: string }>> {
   const salida: Record<string, ResultadoSincronizacion | { error: string }> = {};
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", PAIS_DE_DROP).maybeSingle();
   if (!pais) return salida;
@@ -267,7 +309,7 @@ export async function sincronizarConIcomflyDeLasTiendas(supabase: SupabaseClient
   for (const t of (tiendas ?? []) as { id: string; nombre: string }[]) {
     const unidadId = conUnidad.find((x) => x.id === t.id)?.unidadId;
     if (!unidadId) continue;
-    salida[t.nombre] = await sincronizarConIcomfly(supabase, t.id, unidadId).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
+    salida[t.nombre] = await sincronizarConIcomfly(supabase, t.id, unidadId, { hasta }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
   }
   return salida;
 }
