@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
-import { aplicarCierres, buscarEnIcomfly, guardarGuiasDeIcomfly, indexarEstricto, leerCerradosIcomfly, leerDetallesIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
+import { aplicarCierres, buscarEnIcomfly, estadoDesdeGuardado, guardarGuiasDeIcomfly, leerEstadosGuardados, indexarEstricto, leerCerradosIcomfly, leerDetallesIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
 import { TablaDrop } from "./tabla-drop";
 import { armarFilasDrop, contarSituaciones, enriquecerConDetalle, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
@@ -59,8 +59,15 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   const tiendaDe = new Map(preliminares.map((f) => [f.numero, f.tiendaId]));
   await Promise.all(
     miradas.map(async (t) => {
-      // Los que las listas de iComfly no traen (aunque ya tengan guía guardada, falta su estado y su último movimiento).
-      const numeros = preliminares.filter((f) => f.tiendaId === t.id && !f.estadoIcomfly).map((f) => f.numero);
+      // Los que las listas de iComfly no traen: primero lo que la carga programada dejó guardado (estado y último movimiento) y, solo de lo que nunca se guardó, se pregunta a iComfly.
+      const sinLista = preliminares.filter((f) => f.tiendaId === t.id && !f.estadoIcomfly).map((f) => f.numero);
+      if (!sinLista.length) return;
+      const guardados = await leerEstadosGuardados(supabase, t.id);
+      for (const n of sinLista) {
+        const g = guardados.get(n);
+        if (g) detalles.set(n, estadoDesdeGuardado(g));
+      }
+      const numeros = sinLista.filter((n) => !guardados.has(n));
       if (!numeros.length) return;
       for (const [n, d] of await leerDetallesIcomfly(supabase, t.id, numeros, { max: 120, hasta: Date.now() + 35_000, concurrencia: 8 })) detalles.set(n, d);
     }),

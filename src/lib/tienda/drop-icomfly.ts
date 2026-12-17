@@ -237,37 +237,99 @@ export async function sincronizarConIcomfly(supabase: SupabaseClient, tiendaId: 
   return resultado;
 }
 
-/** Los pedidos confirmados o despachados de la tienda (los que ya deberían tener guía) que todavía no la tienen o no tienen transportadora, de los más viejos a los más nuevos (lo viejo es lo que más probablemente ya cerró). */
-async function abiertasSinGuia(supabase: SupabaseClient, unidadId: string): Promise<string[]> {
+/** Lo último que se supo de un pedido en iComfly, guardado para que Logística no tenga que preguntarlo cada vez. */
+export interface EstadoGuardado {
+  /** El estado del pedido en iComfly («Enviado»…). */
+  e: string | null;
+  /** El estado de la guía en palabras («En tránsito»). */
+  g: string | null;
+  /** Lo último que le pasó, ya en texto («Enviado · 2026-12-01»). */
+  u: string | null;
+  /** Cuándo se consultó (ms). */
+  a: number;
+}
+
+const CLAVE_ESTADOS = (tiendaId: string) => `icomfly_estados:${tiendaId}`;
+/** Un estado guardado se vuelve a consultar pasado este tiempo (salvo los pedidos sin guía, que se consultan siempre). */
+const REFRESCO_ESTADOS_MS = 3 * 60 * 60_000;
+
+/** Los estados que la carga programada dejó guardados para esa tienda (`ven_config`); vacío si no hay o no se pudo leer. */
+export async function leerEstadosGuardados(supabase: SupabaseClient, tiendaId: string): Promise<Map<string, EstadoGuardado>> {
+  try {
+    const { data } = await supabase.from("ven_config").select("valor").eq("clave", CLAVE_ESTADOS(tiendaId)).maybeSingle();
+    const valor = data?.valor;
+    if (!esObjeto(valor)) return new Map();
+    const m = new Map<string, EstadoGuardado>();
+    for (const [n, v] of Object.entries(valor)) {
+      if (!esObjeto(v)) continue;
+      m.set(n, { e: texto(v.e), g: texto(v.g), u: texto(v.u), a: Number(v.a) || 0 });
+    }
+    return m;
+  } catch {
+    return new Map();
+  }
+}
+
+async function guardarEstados(supabase: SupabaseClient, tiendaId: string, estados: ReadonlyMap<string, EstadoGuardado>): Promise<void> {
+  try {
+    await supabase.from("ven_config").upsert({ clave: CLAVE_ESTADOS(tiendaId), valor: Object.fromEntries(estados), actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
+  } catch {
+    // Sin la tabla o sin poder escribir, Logística consulta en vivo como antes.
+  }
+}
+
+/** Un estado guardado, en la forma de `detalle_pedido` que usa `enriquecerConDetalle` (no entregado ni cancelado: esos se cierran y no se guardan). */
+export function estadoDesdeGuardado(g: EstadoGuardado): EstadoIcomfly {
+  return { estado: g.e, guiaEstado: g.g, transportadora: null, guia: null, recaudo: null, valorARecaudar: null, departamento: null, ciudad: null, distrito: null, motivoCancelacion: null, linea: g.u ? [{ evento: g.u, fecha: null }] : [], entregado: false, cancelado: false };
+}
+
+/** Los pedidos confirmados o despachados de la tienda (los que ya deberían tener guía) a consultar: primero los que no tienen guía o transportadora, luego los demás cuyo estado nunca se guardó o ya es viejo. Más viejos primero. */
+async function pedidosPorConsultar(supabase: SupabaseClient, unidadId: string, guardados: ReadonlyMap<string, EstadoGuardado>): Promise<{ numeros: string[]; abiertos: Set<string> }> {
   const filas = await traerTodasLasFilas<{ numero: string; fecha: string; guia: string | null; transportista: string | null; congelada: boolean | null }>((d, h) =>
     supabase.from("ven_ordenes").select("numero, fecha, guia, transportista, congelada").eq("unidad_id", unidadId).in("fase", ["confirmada", "despachada", "fallida"]).order("id").range(d, h),
   );
-  return filas
-    .filter((o) => !o.congelada && (!o.guia || !o.transportista))
-    .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))
-    .map((o) => o.numero);
+  const abiertos = new Set(filas.map((o) => o.numero));
+  const ahora = Date.now();
+  const orden = (a: { fecha: string }, b: { fecha: string }) => String(a.fecha).localeCompare(String(b.fecha));
+  const sinGuia = filas.filter((o) => !o.congelada && (!o.guia || !o.transportista)).sort(orden);
+  const viejos = filas
+    .filter((o) => !o.congelada && o.guia && o.transportista && ahora - (guardados.get(o.numero)?.a ?? 0) > REFRESCO_ESTADOS_MS)
+    .sort((a, b) => (guardados.get(a.numero)?.a ?? 0) - (guardados.get(b.numero)?.a ?? 0) || orden(a, b));
+  return { numeros: [...sinGuia, ...viejos].map((o) => o.numero), abiertos };
 }
 
 /**
- * Consulta el detalle de iComfly (`detalle_pedido`) de los pedidos abiertos sin guía y guarda lo que trae: la guía y la transportadora en el pedido y, si ya está entregado o cancelado, el cierre
- * (16 dic 2026: las listas de iComfly no traen todos los pedidos). Hasta `max` por pasada y hasta el momento `hasta`; lo que no alcance sigue en la próxima (cada 30 minutos).
+ * Consulta el detalle de iComfly (`detalle_pedido`) de los pedidos confirmados o despachados y guarda lo que trae (16 dic 2026): la guía y la transportadora en el pedido, el estado y lo último que
+ * pasó en `ven_config` (para que Logística lo muestre al instante) y, si ya está entregado o cancelado, el cierre. Hasta `max` por pasada y hasta el momento `hasta`; lo que no alcance sigue en la
+ * próxima (cada 30 minutos): primero lo que no tiene guía, luego lo que nunca se consultó o lleva más de 3 horas.
  */
-export async function completarDesdeDetalles(supabase: SupabaseClient, tiendaId: string, unidadId: string, hasta: number, max = 150): Promise<{ consultados: number; entregados: number; cancelados: number; guias: number }> {
-  const numeros = (await abiertasSinGuia(supabase, unidadId)).slice(0, max);
+export async function completarDesdeDetalles(supabase: SupabaseClient, tiendaId: string, unidadId: string, hasta: number, max = 400): Promise<{ consultados: number; entregados: number; cancelados: number; guias: number }> {
+  const guardados = await leerEstadosGuardados(supabase, tiendaId);
+  const { numeros: todos, abiertos } = await pedidosPorConsultar(supabase, unidadId, guardados);
+  const numeros = todos.slice(0, max);
   if (!numeros.length) return { consultados: 0, entregados: 0, cancelados: 0, guias: 0 };
   const detalles = await leerDetallesIcomfly(supabase, tiendaId, numeros, { max, hasta, concurrencia: 8 });
   const pseudo = (numero: string, d: EstadoIcomfly): PedidoIcomfly => ({ numero: numero.toUpperCase(), numeros: [numero.toUpperCase()], estado: d.estado, guiaEstado: null, guia: d.guia, transportadora: d.transportadora });
   const entregados: PedidoIcomfly[] = [];
   const cancelados: PedidoIcomfly[] = [];
   const conGuia: PedidoIcomfly[] = [];
+  // Se conservan los estados de lo que sigue abierto (lo cerrado y lo que ya no está se descarta) y se suman los recién consultados.
+  const nuevos = new Map<string, EstadoGuardado>([...guardados].filter(([n]) => abiertos.has(n)));
+  const ahora = Date.now();
   for (const [n, d] of detalles) {
     if (!d) continue;
     if (d.cancelado) cancelados.push(pseudo(n, d));
     else if (d.entregado) entregados.push(pseudo(n, d));
-    else if (d.guia || d.transportadora) conGuia.push(pseudo(n, d));
+    else {
+      if (d.guia || d.transportadora) conGuia.push(pseudo(n, d));
+      const ultimo = d.linea.length ? d.linea[d.linea.length - 1] : null;
+      nuevos.set(n, { e: d.estado, g: d.guiaEstado, u: ultimo ? `${ultimo.evento}${ultimo.fecha ? ` · ${ultimo.fecha.slice(0, 10)}` : ""}` : null, a: ahora });
+    }
+    if (d.cancelado || d.entregado) nuevos.delete(n);
   }
   const cierres = await aplicarCierres(supabase, unidadId, entregados, cancelados);
   const guias = await guardarGuiasDeIcomfly(supabase, unidadId, conGuia);
+  await guardarEstados(supabase, tiendaId, nuevos);
   return { consultados: detalles.size, entregados: cierres.entregados, cancelados: cierres.cancelados, guias };
 }
 
