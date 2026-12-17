@@ -90,9 +90,9 @@ async function leerDatos(formData: FormData) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: "Elige la fecha de captación." };
   const urlPagina = enlace(formData, "url_pagina", "Página del producto");
   const urlAdLibrary = enlace(formData, "url_ad_library", "Ad Library");
-  const costo = monto(formData, "costo_proveedor", "Costo proveedor");
+  // El costo como proveedor no se edita aquí: lo decide Compras. Se guarda solo el precio al cliente.
   const precio = monto(formData, "precio_venta", "Precio de venta");
-  for (const v of [urlPagina, urlAdLibrary, costo, precio]) if (esError(v)) return v;
+  for (const v of [urlPagina, urlAdLibrary, precio]) if (esError(v)) return v;
   const foto = texto(formData, "foto_url", 2000);
   if (foto && !foto.startsWith(PREFIJO_URL_PUBLICA)) return { error: "La foto no es válida: súbela de nuevo." };
   const responsable = String(formData.get("responsable_id") ?? "").trim();
@@ -108,7 +108,6 @@ async function leerDatos(formData: FormData) {
       foto_url: foto,
       url_pagina: urlPagina as string | null,
       url_ad_library: urlAdLibrary as string | null,
-      costo_proveedor: costo as number | null,
       precio_venta: precio as number | null,
       categoria: texto(formData, "categoria", 80),
       responsable_id: responsable || null,
@@ -171,7 +170,7 @@ export async function actualizarSeleccion(formData: FormData): Promise<{ error?:
   const supabase = createServiceClient();
   // Solo filas de un país de la persona (auditoría de seguridad, 18 nov 2026).
   if (!(await filaDePaisPermitida(supabase, usuario.paisesPermitidos, ENTIDAD, id))) return { error: SIN_ACCESO_PAIS };
-  const { data: antes } = await supabase.from(ENTIDAD).select("nombre, foto_url, categoria, costo_proveedor, precio_venta").eq("id", id).maybeSingle();
+  const { data: antes } = await supabase.from(ENTIDAD).select("nombre, foto_url, categoria, precio_venta").eq("id", id).maybeSingle();
   if (!antes) return { error: "La fila ya no existe." };
   const { error } = await supabase.from(ENTIDAD).update({ ...leido.datos, actualizado_en: new Date().toISOString() }).eq("id", id);
   if (error) return { error: "No se pudieron guardar los cambios." };
@@ -181,8 +180,8 @@ export async function actualizarSeleccion(formData: FormData): Promise<{ error?:
     accion: "actualizar_seleccion",
     entidad: ENTIDAD,
     entidadId: id,
-    antes: { Nombre: antes.nombre, Categoría: antes.categoria ?? "—", "Costo proveedor": dolares(antes.costo_proveedor), "Precio de venta": dolares(antes.precio_venta) },
-    despues: { Nombre: leido.datos.nombre, Categoría: leido.datos.categoria ?? "—", "Costo proveedor": dolares(leido.datos.costo_proveedor), "Precio de venta": dolares(leido.datos.precio_venta) },
+    antes: { Nombre: antes.nombre, Categoría: antes.categoria ?? "—", "Precio de venta": dolares(antes.precio_venta) },
+    despues: { Nombre: leido.datos.nombre, Categoría: leido.datos.categoria ?? "—", "Precio de venta": dolares(leido.datos.precio_venta) },
   });
   revalidatePath(RUTA);
   return {};

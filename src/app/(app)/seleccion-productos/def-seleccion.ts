@@ -105,7 +105,6 @@ export const DEF_SELECCION: DefTabla<FilaSeleccion> = {
     { id: "probWinner", etiqueta: "Prob. winner (%)", tipo: "numero", valor: (f) => f.probWinner },
     { id: "videos", etiqueta: "Videos en el banco", tipo: "numero", valor: (f) => f.videos },
     { id: "adsAnunciantes", etiqueta: "Anunciantes en Ads Library", tipo: "numero", valor: (f) => f.adsAnunciantes },
-    { id: "costoProveedor", etiqueta: "Costo proveedor", tipo: "numero", valor: (f) => f.costoProveedor },
     { id: "precioVenta", etiqueta: "Precio de venta", tipo: "numero", valor: (f) => f.precioVenta },
     { id: "notas", etiqueta: "Notas", tipo: "texto", valor: (f) => f.notas ?? "" },
     {

@@ -104,10 +104,9 @@ function DatosDeLaFila({ fila }: { fila: FilaSeleccion }) {
           </Dato>
         </dl>
       </Seccion>
-      <Seccion icono={GastoIcon} titulo="Precios de referencia (USD)">
+      <Seccion icono={GastoIcon} titulo="Precio al cliente (USD)">
         <dl className="grid grid-cols-2 gap-3">
-          <Dato etiqueta="Costo proveedor">{usd(fila.costoProveedor)}</Dato>
-          <Dato etiqueta="Precio de venta">{usd(fila.precioVenta)}</Dato>
+          <Dato etiqueta="Precio de venta al cliente">{usd(fila.precioVenta)}</Dato>
         </dl>
       </Seccion>
     </div>

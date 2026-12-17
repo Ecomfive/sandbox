@@ -27,7 +27,6 @@ const ICONOS: Record<string, IconoComp> = {
   categoria: EstadoIcon,
   responsable: PersonaIcon,
   fechaCaptacion: CalendarioIcon,
-  costoProveedor: GastoIcon,
   precioVenta: GastoIcon,
   notas: EstadoIcon,
 };
@@ -156,7 +155,6 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
     { id: "codigoFuente", label: "Código fuente", ocultable: true, clase: "tabular-nums whitespace-nowrap", render: (f) => f.codigoFuente },
     { id: "fechaCaptacion", label: "Captado", ocultable: true, clase: "whitespace-nowrap text-muted-foreground", render: (f) => formatearFecha(f.fechaCaptacion) },
     { id: "categoria", label: "Categoría", ocultable: true, clase: "text-muted-foreground", render: (f) => f.categoria ?? "—" },
-    { id: "costoProveedor", label: "Costo proveedor", ocultable: true, clase: "text-right tabular-nums", render: (f) => usd(f.costoProveedor) },
     { id: "precioVenta", label: "Precio de venta", ocultable: true, clase: "text-right tabular-nums", render: (f) => usd(f.precioVenta) },
     { id: "responsable", label: "Responsable", ocultable: true, clase: "text-muted-foreground", render: (f) => f.responsableNombre ?? "—" },
     { id: "urlPagina", label: "Página", ocultable: true, render: (f) => <Vinculo url={f.urlPagina} texto={`Abrir la página de ${f.nombre}`} /> },

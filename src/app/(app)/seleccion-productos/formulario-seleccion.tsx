@@ -201,15 +201,11 @@ export function FormularioSeleccion({
           </Campo>
         </Seccion>
 
-        <Seccion icono={GastoIcon} titulo="Precios de referencia (USD)">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Campo etiqueta="Costo proveedor" id="campo-costo-seleccion">
-              <input id="campo-costo-seleccion" type="number" step="0.01" min="0" name="costo_proveedor" defaultValue={fila?.costoProveedor ?? ""} placeholder="Ej: 4.50" className={`${fieldClass} tabular-nums`} />
-            </Campo>
-            <Campo etiqueta="Precio de venta" id="campo-precio-seleccion">
-              <input id="campo-precio-seleccion" type="number" step="0.01" min="0" name="precio_venta" defaultValue={fila?.precioVenta ?? ""} placeholder="Ej: 29.90" className={`${fieldClass} tabular-nums`} />
-            </Campo>
-          </div>
+        {/* Solo el precio al cliente: el precio como proveedor lo decide Compras (Hernán, 17 dic 2026). */}
+        <Seccion icono={GastoIcon} titulo="Precio al cliente (USD)">
+          <Campo etiqueta="Precio de venta al cliente" id="campo-precio-seleccion">
+            <input id="campo-precio-seleccion" type="number" step="0.01" min="0" name="precio_venta" defaultValue={fila?.precioVenta ?? ""} placeholder="Ej: 34.99" className={`${fieldClass} tabular-nums`} />
+          </Campo>
         </Seccion>
 
         <Seccion icono={EstadoIcon} titulo="Notas">
