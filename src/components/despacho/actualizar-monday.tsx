@@ -8,17 +8,15 @@ import { formatearTiempoRelativo } from "@/lib/formato";
 
 /**
  * «Actualizar Monday» (17 dic 2026, pedido de Jhokser: los asesores preguntaron cada cuánto se actualiza y querían forzarlo). Dice cuándo se leyó Monday por última vez y la
- * lee ahora con un botón; sola se lee cada 30 minutos de 7:15 a. m. a 9:45 p. m. (hora de Panamá). La acción es de cada pantalla (la recibe como prop: es una acción del servidor).
+ * lee ahora con un botón; sola se lee cada 30 minutos de 7:15 a. m. a 9:45 p. m. (hora de Panamá). La acción es de cada pantalla (la recibe como prop: es una acción del servidor). El botón lo ve quien abre la pantalla, también con solo lectura.
  */
 export function ActualizarMonday({
   ultima,
   actualizar,
-  puedeEscribir,
 }: {
   /** Cuándo se leyó Monday por última vez (ISO); null si no hay registro. */
   ultima: string | null;
   actualizar: () => Promise<{ ok: true; texto: string } | { error: string }>;
-  puedeEscribir: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -57,11 +55,9 @@ export function ActualizarMonday({
           </span>
         )}
       </p>
-      {puedeEscribir && (
-        <Button type="button" variant="secondary" onClick={pulsar} disabled={leyendo} className="h-8 px-3 text-xs">
-          {leyendo ? "Actualizando Monday…" : "Actualizar Monday"}
-        </Button>
-      )}
+      <Button type="button" variant="secondary" onClick={pulsar} disabled={leyendo} className="h-8 px-3 text-xs">
+        {leyendo ? "Actualizando Monday…" : "Actualizar Monday"}
+      </Button>
     </div>
   );
 }

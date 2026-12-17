@@ -55,7 +55,7 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
               Archivados
             </Link>
           </nav>
-          <ActualizarMonday ultima={ultimaMonday} actualizar={actualizarMondayDespacho} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-devoluciones")} />
+          <ActualizarMonday ultima={ultimaMonday} actualizar={actualizarMondayDespacho} />
           <TableroDespacho
             clase="devolucion"
             filas={filas}
