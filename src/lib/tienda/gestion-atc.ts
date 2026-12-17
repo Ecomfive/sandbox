@@ -257,6 +257,27 @@ export function debeLevantarEsperaAlEtiquetar(antes: string[], despues: string[]
   return !confirmadoAtc(antes) && confirmadoAtc(despues);
 }
 
+/** Lo que se le dice a la asesora cuando el pedido ya está preparado: primero despacho o Servientrega, después ella (17 dic 2026, pedido de Jhokser). */
+export const MENSAJE_CANCELAR_PREPARADO =
+  "El pedido ya está preparado: avisa primero a despacho o a Servientrega para que lo detengan. Cuando lo confirmen, quita el «Preparado» y después lo cancelas con «Cancelar pedido».";
+
+/**
+ * ¿Un cambio de etiquetas a mano **cancela** el pedido sin cancelarlo? (17 dic 2026, Kenku #2813: la asesora puso «ANULADO/VERIFICADO» y el motivo con el editor de etiquetas; el pedido
+ * no se canceló en Shopify ni en el sistema, despacho lo preparó y el cliente recibió el correo de envío.) Las etiquetas de anulado y de motivo (`MOT-…`, menos la de supervisión) solo las
+ * pone «Cancelar pedido», que además cancela en Shopify y devuelve el stock. Devuelve el aviso en palabras, o null si el cambio es válido (no agrega esas etiquetas, o el pedido ya está
+ * cancelado).
+ */
+export function bloqueoDeCancelarConEtiquetas(agregadas: string[], estadoEntrega: string | null | undefined): string | null {
+  if (estadoEntrega === "cancelada") return null;
+  const cancela = agregadas.some((e) => {
+    const t = e.trim().toUpperCase();
+    return /^ANULADO\b/.test(t) || (/^MOT-/.test(t) && t !== "MOT-TIENDA-NO-GESTIONA");
+  });
+  if (!cancela) return null;
+  if (estadoEntrega === "en_transito") return MENSAJE_CANCELAR_PREPARADO;
+  return "Las etiquetas de anulado y de motivo no se ponen a mano: para cancelar un pedido usa «Cancelar pedido». Así también se cancela en Shopify y vuelve el stock.";
+}
+
 export type AccionAtc = "confirmar" | "novedad" | "anular";
 
 /** Lo que una acción agrega y quita en Shopify (con la zona con que queda el pedido, si aplica), o el error en palabras del manual. */

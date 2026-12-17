@@ -38,7 +38,7 @@ import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
-import { conNovedad } from "@/lib/tienda/gestion-atc";
+import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { leerNotaNueva, lineaCambioNota, normalizarNota } from "@/lib/tienda/nota-shopify";
@@ -222,7 +222,7 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   // preparado se rechaza antes de tocar nada (primero se quita el «Preparado») y quien cancela queda en la nota de Shopify.
   const quienAnula = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   if (accion === "anular") {
-    if (ctx.orden.estadoEntrega === "en_transito") return { error: "El pedido ya está preparado: quita primero el «Preparado» y después lo cancelas." };
+    if (ctx.orden.estadoEntrega === "en_transito") return { error: MENSAJE_CANCELAR_PREPARADO };
     try {
       await anularEnShopify(ctx.app, ctx.orden.numero, `${motivo ?? "sin motivo"}${nota ? ` · ${nota}` : ""} · por ${quienAnula}`);
     } catch (e) {
