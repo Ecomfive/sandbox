@@ -12,6 +12,7 @@ import { Ventana } from "@/components/ui/ventana";
 import { Badge } from "@/components/ui/badge";
 import { CalendarioIcon, CatalogoIcon, ComprasIcon, EnlaceIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InteligenciaIcon, InventarioIcon, MundoIcon, PapeleraIcon, ProductoIcon, TestIcon, VentasIcon } from "@/lib/nav-icons";
 import { DondeSeVende } from "./donde-se-vende";
+import { puntosParaDecidir } from "@/lib/producto/para-decidir";
 import { ResultadoTestProducto } from "./test-producto";
 import { formatearFecha } from "@/lib/formato";
 import { NotasProducto } from "../inventario/notas-producto";
@@ -168,6 +169,15 @@ export function FichaProducto({
   // Desde el 23 nov 2026 (migración 0355) también los productos con variantes: sus variantes se unen con las del otro o pasan como nuevas.
   const sePuedeUnir = !!producto && puedeUnir && !producto.padre;
   const esTest = clase === "test";
+  // En un winner sin comprar lo primero es decidir el pedido: «Dónde se vende» va arriba (17 dic 2026, pedido de Hernán); en los demás, abajo.
+  const vendeArriba = !!producto && puntosParaDecidir(producto).includes("winner_sin_comprar");
+  const dondeSeVende = producto && producto.tipo !== "combo" && (
+    <div className={`p-5 ${vendeArriba ? "border-b" : "border-t"} border-border`}>
+      <Seccion icono={InteligenciaIcon} titulo="Dónde se vende">
+        <DondeSeVende key={producto.id} skuId={producto.id} puedeEscribir={puedeEscribir} />
+      </Seccion>
+    </div>
+  );
   return (
     <Ventana
       abierto={!!producto}
@@ -226,10 +236,11 @@ export function FichaProducto({
       {producto && (
         // Los bloques en dos columnas que se llenan cada una por su lado (sin huecos), en el orden pedido por Alcides (24 oct 2026):
         // a la izquierda lo del producto (Producto, Código de barras, Inventario, Asociaciones, Envío, Variantes o Componentes,
-        // Vencimiento); a la derecha lo comercial (Ventas en Dropi, Compras, Resultado del test). Debajo, a todo el ancho,
-        // «Dónde se vende» y al final la actividad. En pantallas angostas, una sola columna.
+        // Vencimiento); a la derecha lo comercial (Ventas en Dropi, Compras, Resultado del test). «Dónde se vende» va a todo el ancho:
+        // arriba en un winner sin comprar y debajo en los demás; al final, la actividad. En pantallas angostas, una sola columna.
         <div className="@container min-h-0 flex-1 overflow-y-auto">
           <ExclusividadProducto key={`exclusividad-${producto.id}`} skuId={producto.id} />
+          {vendeArriba && dondeSeVende}
           <div className="grid grid-cols-1 gap-x-10 p-5 @3xl:grid-cols-2">
             <div className="flex min-w-0 flex-col divide-y divide-border">
             <Seccion icono={CatalogoIcon} titulo="Producto">
@@ -404,13 +415,7 @@ export function FichaProducto({
           </div>
           {/* Quién lo vende ya en cada país y plataforma, para decidir si se pide y cuánto (17 dic 2026, pedido de Hernán): a todo el
               ancho, porque son seis países. Reemplaza a «Competencia en Dropi», cuya comparación sigue dentro de cada país. */}
-          {producto.tipo !== "combo" && (
-            <div className="border-t border-border p-5">
-              <Seccion icono={InteligenciaIcon} titulo="Dónde se vende">
-                <DondeSeVende key={producto.id} skuId={producto.id} puedeEscribir={puedeEscribir} />
-              </Seccion>
-            </div>
-          )}
+          {!vendeArriba && dondeSeVende}
           <section aria-label="Actividad del producto" className="border-t border-border bg-muted/30">
           {/* Notas con fotos y videos reales del producto, y debajo sus cambios: las mismas que en la ficha del inventario (7 nov 2026, pedido de Hernán). */}
           <div className="p-5">
