@@ -158,19 +158,22 @@ export function VisorImagen({
       </button>
 
       {/* El escenario tiene un tamaño fijo para que girar la imagen no mueva los controles; un clic en lo vacío cierra. */}
-      <div className="pointer-events-none relative h-[76vh] w-[90vw]">
+      {/* Centrada con flex y no con translate(-50%): con medio píxel de por medio (fotos de lado impar o pantallas al 125 %) la imagen temblaba al pasarle
+          el cursor (17 dic 2026, Alcides). La transición es solo del giro. */}
+      <div className="pointer-events-none relative flex h-[76vh] w-[90vw] items-center justify-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={src}
           alt={alt || ""}
+          draggable={false}
           onClick={(e) => e.stopPropagation()}
           style={{
-            transform: `translate(-50%, -50%) rotate(${grados}deg)`,
+            transform: grados ? `rotate(${grados}deg)` : undefined,
             // Girada un cuarto de vuelta, lo que era ancho pasa a ser alto: los límites se cambian de eje para que siga cabiendo.
             maxWidth: impar ? "76vh" : "90vw",
             maxHeight: impar ? "90vw" : "76vh",
           }}
-          className="pointer-events-auto absolute top-1/2 left-1/2 rounded-md object-contain shadow-2xl transition-transform duration-200 motion-reduce:transition-none"
+          className="pointer-events-auto block rounded-md object-contain shadow-2xl transition-[rotate,transform] duration-200 will-change-transform [backface-visibility:hidden] motion-reduce:transition-none"
         />
         {hayNavegacion && (
           <>
