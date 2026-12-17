@@ -3,6 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { sincronizarAsesores } from "./automaticos";
 import { REGLAS_POR_DEFECTO, type DatosDia, type Horario, type Reglas } from "./calculo";
 import { cicloDelDia, esZona, fechaEnZona, horaEnOtraZona, inicioDelDia, lunesDe, minutoDelDia, partirTramos, sumarDias, ZONA_POR_DEFECTO, type ZonaHorarios } from "./zona";
 
@@ -19,6 +20,8 @@ export interface AsesorJornada {
   horarios: Horario[][];
   /** 14 días: los 7 de la semana anterior y los 7 de la elegida. */
   dias: DatosDia[];
+  /** No tiene ningún horario escrito (entró sola a la jornada y falta ponérselo en «Horarios y reglas»). */
+  sinHorario: boolean;
 }
 
 export interface DatosJornada {
@@ -64,6 +67,8 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
   const config = await cargarReglas(supabase);
   if (!config) return null;
   const { reglas } = config;
+  // Las asesoras nuevas entran solas a la jornada, con la tienda de su ficha (17 dic 2026).
+  await sincronizarAsesores(supabase);
   // Los horarios están escritos en `zonaBase`; con el interruptor se ve todo en otra hora: lo medido se cuenta en ella y los horarios se pasan a ella (17 dic 2026).
   const zonaBase = config.zona;
   const zona = zonaElegida ?? zonaBase;
@@ -127,7 +132,8 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
           ahora: fecha === hoy ? ahoraMin : null,
         };
       });
-      return { ...a, horarios: [0, 1, 2].map((c) => Array.from({ length: 7 }, (_, d) => horarioDe.get(`${a.id}|${c}|${d}`) ?? LIBRE)), dias };
+      const horarios = [0, 1, 2].map((c) => Array.from({ length: 7 }, (_, d) => horarioDe.get(`${a.id}|${c}|${d}`) ?? LIBRE));
+      return { ...a, horarios, dias, sinHorario: horarios.every((ciclo) => ciclo.every((h) => h.entra === null)) };
     })
     .sort((x, y) => x.tienda.localeCompare(y.tienda) || x.nombre.localeCompare(y.nombre));
   return { zona, zonaBase, reglas, hoy, semana, anterior, semanas, tiendas, asesores };
