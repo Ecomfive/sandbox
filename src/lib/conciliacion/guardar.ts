@@ -440,7 +440,10 @@ export async function leerLineasParTarjeta(supabase: SupabaseClient, cuentaId: s
     .in("cuenta_id", otras.map((c) => c.id as string))
     .gte("fecha", desde)
     .lte("fecha", hasta)
-    .in("estado", ["pendiente", "sugerida"])
+    // También las ya conciliadas (16 dic 2026, pedido de María José): el pago de la tarjeta suele conciliarse primero en el
+    // banco contra su movimiento del libro, y el «pago recibido» de la tarjeta se quedaba sin pareja. Confirmarlo concilia
+    // solo la línea de la tarjeta; la del banco se queda como estaba.
+    .in("estado", ["pendiente", "sugerida", "conciliada"])
     .order("fecha")
     .limit(3000);
   // Del banco solo sirven los débitos (el pago sale de la cuenta).

@@ -744,7 +744,7 @@ function propuestasRetiro(l: LineaEmp, retiros: RetiroEmp[]): Propuesta[] {
 // ---------------------------------------------------------------------------------------------
 
 /** Días entre que el banco debita el pago y la tarjeta lo muestra recibido. */
-export const DIAS_PAGO_TARJETA = 4;
+export const DIAS_PAGO_TARJETA = 7;
 
 /** Una línea sin conciliar de la otra cuenta (la tarjeta si se concilia el banco, y al revés). */
 export interface LineaParEmp {
@@ -764,7 +764,7 @@ export interface LineaParEmp {
  */
 function propuestasTarjeta(l: LineaEmp, pares: LineaParEmp[]): Propuesta[] {
   if (!pares.length || !l.monto) return [];
-  const nombra = (t: string) => /\b(TDC|TARJETA|PAGO RECIBIDO|PAGO DE TARJETA|ABONO|SU PAGO|GRACIAS)\b/.test(normal(t));
+  const nombra = (t: string) => /\b(TDC|TARJETA|PAGO RECIBIDO|PAGO DE TARJETA|ABONO|SU PAGO|GRACIAS|VISA|AMEX|MASTERCARD)\b/.test(normal(t)) || /\d{4}[-\s*]*\d{2}\*/.test(t);
   const salida: Propuesta[] = [];
   for (const p of pares) {
     if (cent(Math.abs(p.monto)) !== cent(Math.abs(l.monto))) continue;

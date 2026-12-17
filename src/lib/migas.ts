@@ -87,6 +87,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/tesoreria/grupo": "Préstamos del grupo",
   "/tesoreria/grupo/financiamientos": "Financiamientos",
   "/tesoreria/grupo/entre-paises": "Entre países",
+  "/tesoreria/grupo/entre-tiendas": "Entre tiendas",
   "/tesoreria/optimizar": "Optimizar deuda",
   "/tesoreria/refinanciamiento": "Refinanciamiento",
   "/tesoreria/covenants": "Covenants",

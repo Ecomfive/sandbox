@@ -249,3 +249,15 @@ test("pago de tarjeta: lejos en fecha, o sin que ninguna línea diga que es un p
   assert.equal(emparejar([linea("l1", "2026-12-01", -3000, "PAGO TDC")], { ...sinNada, lineasPar: par("2026-12-10", "PAGO RECIBIDO") }).elegidas.length, 0);
   assert.equal(emparejar([linea("l1", "2026-12-01", -3000, "COMPRA FERRETERIA")], { ...sinNada, lineasPar: par("2026-12-01", "SUPERMERCADO") }).elegidas.length, 0);
 });
+
+test("pago de tarjeta: el «gracias por su pago» de la tarjeta encuentra el débito del banco con la tarjeta enmascarada, hasta 7 días", () => {
+  // Desde la tarjeta (AMEX): el pago recibido busca el débito «PAGO 3702-41**-****-8530» del banco.
+  const pago = linea("amex", "2026-12-09", 1326.61, "PAGO RECIBIDO");
+  const banco = [{ id: "bac", fecha: "2026-12-05", monto: -1326.61, cuenta: "BAC OCEANS", descripcion: "PAGO 3702-41**-****-8530", referencia: null }];
+  const r = emparejar([pago], { ...sinNada, lineasPar: banco });
+  assert.deepEqual(r.elegidas[0]?.partes, [{ clase: "tarjeta", id: "bac", monto: 1326.61 }]);
+  // VISA: «GRACIAS POR SU PAGO BEL» a 6 días del débito.
+  const visa = linea("visa", "2026-12-08", 5000, "GRACIAS POR SU PAGO BEL");
+  const r2 = emparejar([visa], { ...sinNada, lineasPar: [{ id: "bac2", fecha: "2026-12-02", monto: -5000, cuenta: "BAC", descripcion: "TRANSFERENCIA", referencia: null }] });
+  assert.equal(r2.elegidas.length, 1);
+});
