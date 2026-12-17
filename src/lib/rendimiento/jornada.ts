@@ -1,10 +1,11 @@
 // Equipo › Rendimiento: la jornada de una persona a partir de sus minutos en el sistema (`actividad_minutos`, migración 0166) y de lo
 // que guardó (`historial_auditoria`). Sin base ni React, con prueba.
 
+import { inicioDelDia, type ZonaHorarios } from "@/lib/jornada/zona";
 import { FRENTES_USO, frenteDeRuta } from "./uso-personas";
 
-/** Hora de Panamá (UTC−5, sin horario de verano): todo se cuenta en ella. */
-export const ZONA = "America/Panama";
+/** Hora de Panamá (UTC−5, sin horario de verano): la de siempre. Rendimiento puede mostrarse también en hora de Venezuela (`zona`, 17 dic 2026). */
+export const ZONA: ZonaHorarios = "America/Panama";
 /** Un hueco de más de esto entre dos minutos trabajados es una pausa. */
 export const MINUTOS_PAUSA = 5;
 
@@ -80,6 +81,8 @@ export interface TramoDia {
 }
 
 export interface Jornada {
+  /** La hora en que están contadas las horas de esta jornada (la de Panamá o la de Venezuela). */
+  zona: ZonaHorarios;
   entrada: string | null;
   salida: string | null;
   minutosActivos: number;
@@ -147,20 +150,20 @@ function bloqueDe(bloques: Bloque[], iso: string): Bloque {
   return nuevo;
 }
 
-/** La hora (0–23) de Panamá de un instante. */
-export function horaPanama(iso: string): number {
-  return Number(new Date(iso).toLocaleString("en-US", { timeZone: ZONA, hour: "numeric", hourCycle: "h23" }));
+/** La hora (0–23) de un instante en la zona (la de Panamá si no se dice otra). */
+export function horaPanama(iso: string, zona: ZonaHorarios = ZONA): number {
+  return Number(new Date(iso).toLocaleString("en-US", { timeZone: zona, hour: "numeric", hourCycle: "h23" }));
 }
 
-/** El día (AAAA-MM-DD) de Panamá de un instante. */
-export function diaPanama(iso: string | Date = new Date()): string {
-  return new Date(iso).toLocaleDateString("en-CA", { timeZone: ZONA });
+/** El día (AAAA-MM-DD) de un instante en la zona (la de Panamá si no se dice otra). */
+export function diaPanama(iso: string | Date = new Date(), zona: ZonaHorarios = ZONA): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: zona });
 }
 
-/** El rango en UTC de un día de Panamá, para pedirlo a la base. */
-export function rangoDelDia(dia: string): { desde: string; hasta: string } {
-  const desde = new Date(`${dia}T00:00:00-05:00`);
-  return { desde: desde.toISOString(), hasta: new Date(desde.getTime() + 24 * 60 * MINUTO).toISOString() };
+/** El rango en UTC de un día de la zona (la de Panamá si no se dice otra), para pedirlo a la base. */
+export function rangoDelDia(dia: string, zona: ZonaHorarios = ZONA): { desde: string; hasta: string } {
+  const desde = inicioDelDia(dia, zona);
+  return { desde: new Date(desde).toISOString(), hasta: new Date(desde + 24 * 60 * MINUTO).toISOString() };
 }
 
 /**
@@ -168,7 +171,7 @@ export function rangoDelDia(dia: string): { desde: string; hasta: string } {
  * trabajados), los tramos seguidos y las pausas de más de `MINUTOS_PAUSA` entre ellos, y por cada hora cuántos minutos, en qué
  * páginas (`paginaDe` da el nombre de una ruta) y qué guardó. Una acción sin minutos alrededor (un script, otra pestaña) igual cuenta.
  */
-export function armarJornada(minutosEnBruto: MinutoTrabajado[], acciones: AccionHecha[], paginaDe: (ruta: string) => string, mensajes: MensajeEnviado[] = []): Jornada {
+export function armarJornada(minutosEnBruto: MinutoTrabajado[], acciones: AccionHecha[], paginaDe: (ruta: string) => string, mensajes: MensajeEnviado[] = [], zona: ZonaHorarios = ZONA): Jornada {
   const vistos = new Set<number>();
   const minutos = minutosEnBruto
     .map((m) => ({ t: Math.floor(new Date(m.minuto).getTime() / MINUTO) * MINUTO, pagina: paginaDe(m.ruta), area: areaDeRuta(m.ruta), dispositivo: m.dispositivo ?? null }))
@@ -197,17 +200,17 @@ export function armarJornada(minutosEnBruto: MinutoTrabajado[], acciones: Accion
   };
   const totalPorPagina = new Map<string, number>();
   for (const m of minutos) {
-    const x = de(horaPanama(new Date(m.t).toISOString()));
+    const x = de(horaPanama(new Date(m.t).toISOString(), zona));
     x.minutos++;
     x.paginas.set(m.pagina, (x.paginas.get(m.pagina) ?? 0) + 1);
     totalPorPagina.set(m.pagina, (totalPorPagina.get(m.pagina) ?? 0) + 1);
   }
-  for (const a of ordenadas) de(horaPanama(a.creadoEn)).acciones.push(a);
+  for (const a of ordenadas) de(horaPanama(a.creadoEn, zona)).acciones.push(a);
 
   const bloques = armarBloques(minutos);
   for (const a of ordenadas) bloqueDe(bloques, a.creadoEn).acciones.push(a);
   for (const m of [...mensajes].sort((a, b) => a.momento.localeCompare(b.momento))) {
-    for (const lista of [bloqueDe(bloques, m.momento).mensajes, de(horaPanama(m.momento)).mensajes]) {
+    for (const lista of [bloqueDe(bloques, m.momento).mensajes, de(horaPanama(m.momento, zona)).mensajes]) {
       const grupo = lista.find((x) => x.chat === m.chat);
       if (grupo) grupo.n++;
       else lista.push({ chat: m.chat, n: 1, primero: m.momento });
@@ -227,6 +230,7 @@ export function armarJornada(minutosEnBruto: MinutoTrabajado[], acciones: Accion
     (x): x is number => x !== undefined,
   );
   return {
+    zona,
     entrada: primero.length ? new Date(Math.min(...primero)).toISOString() : null,
     salida: ultimo.length ? new Date(Math.max(...ultimo)).toISOString() : null,
     minutosActivos: minutos.length,

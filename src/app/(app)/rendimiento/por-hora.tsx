@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { duracion, etiquetaHora, type HoraJornada } from "@/lib/rendimiento/jornada";
+import type { ZonaHorarios } from "@/lib/jornada/zona";
 import { ListaHecho, cosasDe, plural } from "./piezas-ficha";
 
 const mensajesDe = (h: HoraJornada) => h.mensajes.reduce((t, m) => t + m.n, 0);
@@ -12,7 +13,7 @@ const cuantoHizo = (h: HoraJornada) => h.acciones.length + mensajesDe(h);
  * La jornada hora por hora (pedido de Alcides, 27 oct 2026; compacta desde el 6 nov, pedido de Hernán): a la izquierda solo las horas con actividad, cada una con su barra de minutos;
  * a la derecha, lo de la hora elegida, con el mismo alto para que nada quede en blanco. Las flechas del teclado pasan de una hora a otra.
  */
-export function PorHora({ horas, inicial }: { horas: HoraJornada[]; inicial: number | null }) {
+export function PorHora({ horas, inicial, zona }: { horas: HoraJornada[]; inicial: number | null; zona: ZonaHorarios }) {
   const masActiva = [...horas].sort((a, b) => b.minutos + cuantoHizo(b) - (a.minutos + cuantoHizo(a)))[0]?.hora ?? 0;
   const [elegida, setElegida] = useState(horas.some((h) => h.hora === inicial) ? (inicial as number) : masActiva);
   const botones = useRef<(HTMLButtonElement | null)[]>([]);
@@ -79,7 +80,7 @@ export function PorHora({ horas, inicial }: { horas: HoraJornada[]; inicial: num
         )}
         {cosas.length ? (
           <div tabIndex={0} role="region" aria-label="Lo que hizo en esta hora" className={`min-h-0 flex-1 overflow-y-auto rounded border-t border-border pt-1.5 ${anilloFoco}`}>
-            <ListaHecho cosas={cosas} />
+            <ListaHecho cosas={cosas} zona={zona} />
           </div>
         ) : (
           <p className="m-0 text-[13px] text-muted-foreground">No guardó nada en esta hora.</p>
