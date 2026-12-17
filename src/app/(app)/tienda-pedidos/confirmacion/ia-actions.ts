@@ -514,7 +514,8 @@ export async function revisarAnalisis(
   // Falta un dato: la pantalla le pregunta a la persona si le manda el mensaje al cliente o si ya se lo mandó a mano (no se manda solo).
   if (!veredicto.completa && veredicto.falta) {
     const p = await prepararPedirDato(supabase, analisisId);
-    if (!("error" in p)) return { pedirDato: await conLoDelChat(supabase, analisisId, p) };
+    // Lo que dice el chat de iComfly (si ya se lo pidieron) se lee aparte, al abrir la pregunta: leerlo aquí (iComfly + IA) hacía esperar a la persona muchos segundos con todo bloqueado.
+    if (!("error" in p)) return { pedirDato: { ...p, chatPendiente: true } };
   }
   return {};
 }
@@ -538,6 +539,8 @@ export interface PedirDato {
   enviados: number;
   /** Lo que dice el chat de iComfly: `ya` true = el bot o un asesor ya se lo pidió; false = todavía no; null = no se pudo saber. Ausente si no hay chat o no se revisó. */
   chat?: { ya: boolean | null; motivo: string };
+  /** La pregunta salió sin revisar el chat (se guardó la revisión y no se hizo esperar): la pantalla lo pide aparte al abrirla. */
+  chatPendiente?: boolean;
 }
 
 /** Lee el análisis (del país y de las tiendas que la persona ve) y arma la pregunta. Sin migración 0307, lo que falta se toma de lo que dijo la IA. */

@@ -11,7 +11,14 @@ const ENFOCABLES =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // Las ventanas abiertas, de la más vieja a la más nueva: con una ficha abierta encima de otra, Escape y Tab solo los atiende la de arriba.
-const PILA: symbol[] = [];
+/**
+ * Las ventanas abiertas, la de arriba al final. Una «encima» (la pregunta que sale de otra ventana: «¿le mando el mensaje?») queda siempre por encima de las normales, aunque la de abajo se vuelva a
+ * dibujar después (17 dic 2026, Confirmación con IA: la ficha tapaba la pregunta y no se podía contestar).
+ */
+const PILA: { id: symbol; encima: boolean }[] = [];
+/** Cuántas ventanas tienen la página de atrás bloqueada y cómo estaba su desplazamiento: se restaura al cerrar la última, en el orden en que se cierren. */
+let ventanasBloqueando = 0;
+let desplazamientoAntes = "";
 
 /**
  * Ventana modal: al centro (ayuda, avisos) o como panel pegado a la derecha (vista rápida de un registro). **Una ficha** (el panel
@@ -29,6 +36,7 @@ export function Ventana({
   ancho = "md",
   navegacion,
   masAncha = false,
+  encima = false,
   children,
 }: {
   abierto: boolean;
@@ -42,6 +50,8 @@ export function Ventana({
   navegacion?: ReactNode;
   /** La ventana grande (`xl`), más ancha todavía al centro y a pantalla completa: la del chat de la Bandeja (29 oct 2026). */
   masAncha?: boolean;
+  /** Va por encima de las demás ventanas abiertas: para la pregunta que sale de otra ventana y no debe quedar tapada. */
+  encima?: boolean;
   children: ReactNode;
 }) {
   const ficha = esFicha(lado, ancho);
@@ -61,10 +71,13 @@ export function Ventana({
   // (la de la ventana y la de la página), y desplazar una a veces movía la otra por debajo.
   useEffect(() => {
     if (!abierto) return;
-    const anterior = document.body.style.overflow;
+    // Con dos ventanas abiertas, cerrar primero la de abajo dejaba la página sin desplazarse para siempre: ahora solo se restaura al cerrar la última.
+    if (ventanasBloqueando === 0) desplazamientoAntes = document.body.style.overflow;
+    ventanasBloqueando++;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = anterior;
+      ventanasBloqueando--;
+      if (ventanasBloqueando === 0) document.body.style.overflow = desplazamientoAntes;
     };
   }, [abierto]);
 
@@ -76,8 +89,11 @@ export function Ventana({
     const panel = panelRef.current;
     (panel?.querySelector<HTMLElement>("[data-enfocar]") ?? panel?.querySelector<HTMLElement>(ENFOCABLES))?.focus();
 
-    const yo = Symbol("ventana");
-    PILA.push(yo);
+    const yo = { id: Symbol("ventana"), encima };
+    // Una ventana normal se pone debajo de las «encima» que ya haya.
+    const primeraEncima = PILA.findIndex((v) => v.encima);
+    if (yo.encima || primeraEncima === -1) PILA.push(yo);
+    else PILA.splice(primeraEncima, 0, yo);
 
     function alPresionarTecla(e: KeyboardEvent) {
       if (PILA[PILA.length - 1] !== yo) return;
@@ -106,7 +122,7 @@ export function Ventana({
       // Si lo que abrió la ventana ya no está (la fila cambió), el foco se queda donde esté.
       if (anterior && document.contains(anterior)) anterior.focus();
     };
-  }, [abierto]);
+  }, [abierto, encima]);
 
   // La cabecera queda fija arriba; su alto (que cambia si el título ocupa dos líneas) se publica como
   // `--alto-cabecera` para que algo dentro del panel pueda pegarse justo debajo al desplazarse.
@@ -139,7 +155,7 @@ export function Ventana({
           ? "animate-entrar-centro flex h-full w-full flex-col overflow-y-auto bg-card"
           : `max-h-[90vh] w-full ${anchoClase} overflow-y-auto rounded-xl border border-border bg-card shadow-xl`;
   return createPortal(
-    <div className={`fixed inset-0 z-50 flex bg-black/40 ${claseCapa}`} onClick={alCerrar}>
+    <div className={`fixed inset-0 ${encima ? "z-[55]" : "z-50"} flex bg-black/40 ${claseCapa}`} onClick={alCerrar}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={tituloId} onClick={(e) => e.stopPropagation()} className={clasePanel}>
         <div ref={cabeceraRef} className={`sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-card ${ficha ? "px-5 py-3" : "px-4 py-2.5"}`}>
           <h2 id={tituloId} className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">

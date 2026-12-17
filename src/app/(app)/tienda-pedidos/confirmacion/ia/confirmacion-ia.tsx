@@ -131,6 +131,9 @@ export function ConfirmacionIA({
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set());
   // «Falta un dato»: la pregunta de si se le manda el mensaje al cliente o ya se le mandó a mano.
   const [pregunta, setPregunta] = useState<PedirDato | null>(null);
+  // Buscar un pedido por su número y ver también los ya revisados (17 dic 2026): lo revisado sale de las listas para etiquetar, salvo que se pida verlo.
+  const [buscar, setBuscar] = useState("");
+  const [verRevisados, setVerRevisados] = useState(false);
   const [pidiendoClave, setPidiendoClave] = useState<{ campo: InterruptorConfirmacion; valor: boolean } | null>(null);
   const [clave, setClave] = useState("");
   const [errorClave, setErrorClave] = useState<string | null>(null);
@@ -139,7 +142,15 @@ export function ConfirmacionIA({
   const cuenta = useMemo(() => ({ listo: filas.filter((f) => f.final.estado === "listo").length, falta_dato: filas.filter((f) => f.final.estado === "falta_dato").length, revisar: filas.filter((f) => f.final.estado === "revisar" || f.final.estado === "error").length, revisados: filas.filter((f) => f.revision).length, adelantado: filas.filter((f) => f.final.estado === "adelantado" && !f.etiquetaActual).length }), [filas]);
   const pendientesDeRevisar = useMemo(() => filas.filter((f) => !f.revision && (f.estado === "revisar" || f.estado === "error") && !marcados.has(f.id)), [filas, marcados]);
   const precision = useMemo(() => acierto(filas), [filas]);
-  const visibles = filas.filter((f) => filtro === "todos" || (filtro === "adelantado" ? f.final.estado === "adelantado" : filtro === "revisados" ? !!f.revision : filtro === "revisar" ? f.final.estado === "revisar" || f.final.estado === "error" : f.final.estado === filtro));
+  const delFiltro = filas.filter((f) => filtro === "todos" || (filtro === "adelantado" ? f.final.estado === "adelantado" : filtro === "revisados" ? !!f.revision : filtro === "revisar" ? f.final.estado === "revisar" || f.final.estado === "error" : f.final.estado === filtro));
+  const consulta = buscar.trim().toLowerCase();
+  const consultaDigitos = consulta.replace(/\D/g, "");
+  const coincideBusqueda = (f: FilaAnalisis) => !consulta || (f.numero ?? "").toLowerCase().includes(consulta) || (consultaDigitos.length >= 3 && (f.numero ?? "").replace(/\D/g, "").includes(consultaDigitos)) || (f.direccion ?? "").toLowerCase().includes(consulta);
+  const yaRevisada = (f: FilaAnalisis) => !!f.revision || marcados.has(f.id);
+  // Lo ya revisado sale de la lista (queda en «Revisados por el equipo»); al buscar un pedido se muestra aunque esté revisado.
+  const verTodo = verRevisados || filtro === "revisados" || !!consulta;
+  const visibles = delFiltro.filter((f) => coincideBusqueda(f) && (verTodo || !yaRevisada(f)));
+  const ocultasPorRevisadas = verTodo ? 0 : delFiltro.filter(yaRevisada).length;
   const ficha = filas.find((f) => f.id === abierta) ?? null;
 
   // Un toque en un botón de «lo correcto»: guarda y devuelve el error (o null). En la cola, el pedido sale de la lista al momento.
@@ -323,11 +334,28 @@ export function ConfirmacionIA({
             </button>
           </div>
         )}
+        {filas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 sm:max-w-xs">
+              <span className="sr-only">Buscar un pedido</span>
+              <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar un pedido: ej. NV1926" autoComplete="off" className={fieldClass} />
+            </label>
+            <label className="flex min-h-9 items-center gap-2 text-sm">
+              <input type="checkbox" checked={verRevisados} onChange={(e) => setVerRevisados(e.target.checked)} className="h-4 w-4" />
+              Mostrar también los ya revisados
+            </label>
+            {ocultasPorRevisadas > 0 && (
+              <span className="text-xs text-muted-foreground" role="status">
+                {ocultasPorRevisadas === 1 ? "1 ya revisado no se muestra" : `${ocultasPorRevisadas} ya revisados no se muestran`}
+              </span>
+            )}
+          </div>
+        )}
         {filtro === "revisar" && puedeEscribir ? (
-          <ColaRevision pendientes={pendientesDeRevisar} distingueZona={config.distingueZona} ahora={ahora} mostrarTienda={tiendas.length > 1} alElegir={elegir} />
+          <ColaRevision pendientes={pendientesDeRevisar.filter(coincideBusqueda)} distingueZona={config.distingueZona} ahora={ahora} mostrarTienda={tiendas.length > 1} alElegir={elegir} />
         ) : visibles.length === 0 ? (
           <p className="m-0 rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-            {filas.length === 0 ? "Todavía no se analizó ningún pedido. Cuando iComfly deje uno «Confirmada», aparecerá aquí." : "Ningún pedido con ese filtro."}
+            {filas.length === 0 ? "Todavía no se analizó ningún pedido. Cuando iComfly deje uno «Confirmada», aparecerá aquí." : consulta ? `Ningún pedido coincide con «${buscar.trim()}».` : ocultasPorRevisadas > 0 ? "Todo lo de esta lista ya está revisado. Marca «Mostrar también los ya revisados» para verlo." : "Ningún pedido con ese filtro."}
           </p>
         ) : (
           <div className="-mx-4 -mb-4 overflow-x-auto border-t border-border">

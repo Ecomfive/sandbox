@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { chatsDelPedido, leerChatTienda, pendientesWhatsapp } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
 import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
+import { vistaPreviaMensajeDato } from "@/app/(app)/tienda-pedidos/confirmacion/ia-actions";
 import { obtenerPedidoTienda } from "@/app/(app)/tienda-pedidos/ficha-actions";
 import { motivosDeAnulacion } from "@/app/(app)/tienda-pedidos/gestion-actions";
 import { fichasDelPedido } from "@/app/(app)/tienda-pedidos/producto-actions";
@@ -27,6 +28,7 @@ const LECTURAS = {
   fichasDelPedido,
   motivosDeAnulacion,
   comprobantesPedido,
+  mensajeDato: vistaPreviaMensajeDato,
   pendientesWhatsapp,
   pedidosNuevos,
   avisos: avisosParaPantalla,
