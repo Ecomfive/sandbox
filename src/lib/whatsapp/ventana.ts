@@ -1,6 +1,8 @@
 // La regla de las 24 h de WhatsApp: después del último mensaje del dropshipper, la empresa puede responder con texto libre durante
 // 24 horas; pasado ese plazo, solo con una plantilla aprobada por Meta. Sin base ni red, para poder probarlo.
 
+import { CODIGO_CUENTA_BLOQUEADA, ERROR_CUENTA_BLOQUEADA } from "./cuenta-bloqueada";
+
 export const HORAS_VENTANA = 24;
 
 /** Cuánto queda para responder con texto libre, en minutos (0 si la ventana está cerrada o nunca escribió). */
@@ -44,6 +46,8 @@ export function errorEnEspanol(codigo: number | null, mensaje: string | null): s
       return "Pasaron más de 24 h desde su último mensaje: por WhatsApp solo se le puede escribir con una plantilla aprobada.";
     case 130497:
       return ERROR_PAIS_RESTRINGIDO(null);
+    case CODIGO_CUENTA_BLOQUEADA:
+      return ERROR_CUENTA_BLOQUEADA;
     case 131026:
       return "Ese número no puede recibir el mensaje (no tiene WhatsApp o no aceptó los términos nuevos).";
     case 131051:
@@ -89,6 +93,7 @@ export function errorDeEntrega(error: string | null, paisCliente: string | null 
   if (!m) return error;
   const codigo = Number(m[1]);
   if (codigo === 130497) return ERROR_PAIS_RESTRINGIDO(paisCliente);
+  if (codigo === CODIGO_CUENTA_BLOQUEADA) return ERROR_CUENTA_BLOQUEADA;
   if (codigo === 131047 || codigo === 131026 || codigo === 131056 || codigo === 130429) return errorEnEspanol(codigo, m[2]);
   return error;
 }

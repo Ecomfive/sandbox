@@ -98,8 +98,8 @@ async function destinatariosCrm(supabase: SupabaseClient): Promise<string[]> {
  * Deja una alerta (la pantalla de Plantillas y la de Bandeja la muestran) y un aviso «Para ti» a quienes manejan el CRM. No repite la misma
  * alerta de hace menos de 10 minutos (Meta a veces manda un aviso dos veces). Sin la migración 0170 no hace nada.
  */
-export async function registrarAlerta(supabase: SupabaseClient, a: AlertaNueva, plantillaId: string | null): Promise<void> {
-  const desde = new Date(Date.now() - 10 * 60_000).toISOString();
+export async function registrarAlerta(supabase: SupabaseClient, a: AlertaNueva, plantillaId: string | null, minutosSinRepetir = 10): Promise<void> {
+  const desde = new Date(Date.now() - minutosSinRepetir * 60_000).toISOString();
   const repetida = await supabase.from("whatsapp_alertas").select("id", { count: "exact", head: true }).eq("tipo", a.tipo).eq("titulo", a.titulo).gte("creado_en", desde);
   if (repetida.error || repetida.count) return;
   const { error } = await supabase.from("whatsapp_alertas").insert({ tipo: a.tipo, severidad: a.severidad, titulo: a.titulo, detalle: a.detalle, plantilla_id: plantillaId });
