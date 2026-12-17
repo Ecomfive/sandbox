@@ -171,7 +171,9 @@ export function PanelJornada({ datos, candidatos, puedeEditar }: { datos: DatosJ
                     <button key={c.asesor.id} type="button" aria-pressed={marcado} onClick={() => setAid(c.asesor.id)} className={`flex min-h-11 flex-col items-start gap-px rounded-[10px] border px-3 py-1.5 text-left ${anilloFoco} ${marcado ? "border-foreground bg-accent" : "border-border bg-card hover:bg-muted"}`}>
                       <b className="text-[13px]">{c.asesor.nombre}</b>
                       <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                        {e.tipo === "libre" || e.tipo === "futuro" ? (
+                        {c.asesor.sinHorario ? (
+                          "Sin horario"
+                        ) : e.tipo === "libre" || e.tipo === "futuro" ? (
                           e.etiqueta
                         ) : (
                           <>
@@ -382,7 +384,7 @@ function FilaExtra({ c, p, dias, sumas }: { c: Calculado; p: PropsResumen; dias:
       <tr className="border-t border-border">
         <td className="px-2.5 py-2">{nombre}</td>
         <td colSpan={5} className="px-2.5 py-2 text-[13px] text-muted-foreground">
-          {dias.length === 1 && dia.libre ? "Libre" : "Sin días de trabajo todavía"}
+          {c.asesor.sinHorario ? "Sin horario: escríbelo en «Horarios y reglas»" : dias.length === 1 && dia.libre ? "Libre" : "Sin días de trabajo todavía"}
         </td>
       </tr>
     );
