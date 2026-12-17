@@ -49,7 +49,7 @@ export async function enviarPruebaFestivos(pais: string): Promise<{ error?: stri
   if (c.dias === 0) return { error: `Los días festivos de ${anio} todavía no están cargados.` };
   try {
     const r = await enviarCorreo({ destinatarios: [usuario.email], asunto: `[Prueba] ${c.asunto}`, html: c.html, adjuntos: [c.adjunto] });
-    if (!r.enviado) return { error: r.motivo === "RESEND_API_KEY no configurada" ? "El envío de correos no está configurado (falta RESEND_API_KEY en Vercel)." : (r.motivo ?? "No se envió.") };
+    if (!r.enviado) return { error: r.motivo ?? "No se envió." };
   } catch (e) {
     return { error: (e as Error).message.slice(0, 240) };
   }
@@ -69,7 +69,7 @@ export async function enviarAvisoFestivosAhora(): Promise<{ error?: string; ok?:
   });
   revalidatePath("/configuracion");
   if (r.fallos.length) {
-    const motivo = r.fallos[0].motivo === "RESEND_API_KEY no configurada" ? "El envío de correos no está configurado (falta RESEND_API_KEY en Vercel)." : r.fallos[0].motivo;
+    const motivo = r.fallos[0].motivo;
     return { error: `${r.fallos.length === 1 ? "No se pudo enviar a 1 persona" : `No se pudo enviar a ${r.fallos.length} personas`} (${r.fallos.map((x) => x.nombre).join(", ")}): ${motivo}${r.enviados.length ? ` Sí se envió a ${r.enviados.length}.` : ""}` };
   }
   if (!r.enviados.length) return { ok: r.yaEnviado.length ? "Todas las personas marcadas ya tienen el aviso." : "No hay personas marcadas." };
@@ -88,7 +88,7 @@ export async function pedirConfirmarPaisAhora(): Promise<{ error?: string; ok?: 
     detalle: `Pidió confirmar el país para los días festivos de ${anio}: ${r.enviados.length} enviados, ${r.fallos.length} con error`,
   });
   if (r.fallos.length) {
-    const motivo = r.fallos[0].motivo === "RESEND_API_KEY no configurada" ? "El envío de correos no está configurado (falta RESEND_API_KEY en Vercel)." : r.fallos[0].motivo;
+    const motivo = r.fallos[0].motivo;
     return { error: `${r.fallos.length === 1 ? "No se pudo enviar a 1 persona" : `No se pudo enviar a ${r.fallos.length} personas`} (${r.fallos.map((x) => x.nombre).join(", ")}): ${motivo}${r.enviados.length ? ` Sí se envió a ${r.enviados.length}.` : ""}` };
   }
   if (!r.enviados.length) return { ok: "No hay personas marcadas." };

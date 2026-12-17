@@ -1,9 +1,10 @@
+import { canalDeCorreo, MOTIVO_SIN_CORREO } from "./canal-correo";
+
 const RESEND_API_URL = "https://api.resend.com/emails";
 
 /**
- * Envía un correo vía la API de Resend. Si RESEND_API_KEY no está configurada
- * (todavía no se creó la cuenta), no hace nada — así el cron nunca falla por
- * esto mientras se termina de configurar.
+ * Envía un correo por Resend (si hay `RESEND_API_KEY`) o por el SMTP de una cuenta de correo (`SMTP_USER` y `SMTP_PASS`, p. ej. Gmail con una contraseña de aplicación).
+ * Si no hay ninguno configurado, no hace nada y lo dice en `motivo`: así el cron nunca falla por esto mientras se termina de configurar.
  */
 export async function enviarCorreo({
   destinatarios,
@@ -20,24 +21,42 @@ export async function enviarCorreo({
   /** Adonde llegan las respuestas (`reply_to`), si no deben ir al remitente. */
   responderA?: string;
 }): Promise<{ enviado: boolean; motivo?: string }> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    return { enviado: false, motivo: "RESEND_API_KEY no configurada" };
-  }
+  const canal = canalDeCorreo(process.env);
+  if (!canal) return { enviado: false, motivo: MOTIVO_SIN_CORREO };
   if (destinatarios.length === 0) {
     return { enviado: false, motivo: "Sin destinatarios (NOTIFICACIONES_EMAIL vacío)" };
   }
 
-  const from = process.env.RESEND_FROM || "Ecomfive <onboarding@resend.dev>";
+  if (canal.tipo === "smtp") {
+    // Se carga al usarlo: lo demás del sistema no paga por esta librería.
+    const nodemailer = await import("nodemailer");
+    const transporte = nodemailer.createTransport({ host: canal.host, port: canal.puerto, secure: canal.puerto === 465, auth: { user: canal.usuario, pass: canal.clave }, connectionTimeout: 15_000, socketTimeout: 30_000 });
+    try {
+      await transporte.sendMail({
+        from: canal.desde,
+        to: destinatarios,
+        subject: asunto,
+        html,
+        ...(responderA ? { replyTo: responderA } : {}),
+        ...(adjuntos?.length ? { attachments: adjuntos.map((a) => ({ filename: a.nombre, content: a.contenido, contentType: "text/calendar; charset=utf-8" })) } : {}),
+      });
+    } catch (e) {
+      // El mensaje del servidor no lleva la contraseña; se recorta para que no salga un texto enorme en pantalla.
+      throw new Error(`El correo no salió por ${canal.host}: ${(e as Error).message.slice(0, 200)}`);
+    } finally {
+      transporte.close();
+    }
+    return { enviado: true };
+  }
 
   const respuesta = await fetch(RESEND_API_URL, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: `Bearer ${canal.claveApi}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from,
+      from: canal.desde,
       to: destinatarios,
       subject: asunto,
       html,
