@@ -34,12 +34,18 @@ export function BotonesVeredicto({ f, distingueZona, puedeConfirmar, alElegir }:
   async function elegir(d: DecisionRevision) {
     setEnviando(true);
     setError(null);
-    const e = await alElegir(f, d);
-    setEnviando(false);
-    if (e) setError(e);
-    else {
-      setFaltando(false);
-      setOtro("");
+    try {
+      const e = await alElegir(f, d);
+      if (e) setError(e);
+      else {
+        setFaltando(false);
+        setOtro("");
+      }
+    } catch {
+      // Si el servidor no responde, los botones no pueden quedar apagados para siempre (17 dic 2026).
+      setError("No se pudo guardar: revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      setEnviando(false);
     }
   }
   const completa = (zona: "ciudad" | "interior" | "adelantado" | null) => elegir({ completa: true, zona, ciudad: pedirCiudad ? ciudad : null });

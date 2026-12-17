@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { anilloFoco, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { Ventana } from "@/components/ui/ventana";
 import { enviarMensajeDato, marcarMensajeManual, type PedirDato } from "../ia-actions";
 
@@ -25,29 +26,51 @@ export function PreguntaMensaje({ p, alCerrar }: { p: PedirDato; alCerrar: () =>
   const [pendiente, empezar] = useTransition();
   const [aviso, setAviso] = useState<{ texto: string; tono: "error" | "info" } | null>(null);
   const [copiado, setCopiado] = useState(false);
+  // Lo que dice el chat de iComfly se lee aparte y llega después: así la pregunta se abre al instante (17 dic 2026).
+  const [chat, setChat] = useState<PedirDato["chat"]>(p.chat);
+  const [leyendoChat, setLeyendoChat] = useState(!!p.chatPendiente);
+  useEffect(() => {
+    if (!p.chatPendiente) return;
+    let vigente = true;
+    leerDelServidor("mensajeDato", p.analisisId)
+      .then((r) => vigente && setChat(r.pedirDato?.chat))
+      .catch(() => undefined)
+      .finally(() => vigente && setLeyendoChat(false));
+    return () => {
+      vigente = false;
+    };
+  }, [p.analisisId, p.chatPendiente]);
   const yaPedido = p.estado === "enviado" || p.estado === "manual";
 
   function enviar() {
     setAviso(null);
     empezar(async () => {
-      const r = await enviarMensajeDato(p.analisisId);
-      if (r.estado === "enviado") {
-        mostrarToast("Mensaje enviado al cliente por WhatsApp.");
-        router.refresh();
-        return alCerrar();
+      try {
+        const r = await enviarMensajeDato(p.analisisId);
+        if (r.estado === "enviado") {
+          mostrarToast("Mensaje enviado al cliente por WhatsApp.");
+          router.refresh();
+          return alCerrar();
+        }
+        if (r.estado && EXPLICACION[r.estado]) return setAviso({ texto: EXPLICACION[r.estado], tono: "info" });
+        setAviso({ texto: r.error ?? "No se pudo enviar el mensaje.", tono: "error" });
+      } catch {
+        setAviso({ texto: "No se pudo enviar el mensaje: revisa tu conexión e inténtalo de nuevo.", tono: "error" });
       }
-      if (r.estado && EXPLICACION[r.estado]) return setAviso({ texto: EXPLICACION[r.estado], tono: "info" });
-      setAviso({ texto: r.error ?? "No se pudo enviar el mensaje.", tono: "error" });
     });
   }
   function yaEnviado() {
     setAviso(null);
     empezar(async () => {
-      const r = await marcarMensajeManual(p.analisisId);
-      if (r.error) return setAviso({ texto: r.error, tono: "error" });
-      mostrarToast("Anotado: ya se le envió el mensaje.");
-      router.refresh();
-      alCerrar();
+      try {
+        const r = await marcarMensajeManual(p.analisisId);
+        if (r.error) return setAviso({ texto: r.error, tono: "error" });
+        mostrarToast("Anotado: ya se le envió el mensaje.");
+        router.refresh();
+        alCerrar();
+      } catch {
+        setAviso({ texto: "No se pudo anotar: revisa tu conexión e inténtalo de nuevo.", tono: "error" });
+      }
     });
   }
   async function copiar() {
@@ -60,7 +83,7 @@ export function PreguntaMensaje({ p, alCerrar }: { p: PedirDato; alCerrar: () =>
   }
 
   return (
-    <Ventana abierto alCerrar={() => !pendiente && alCerrar()} ancho="md" titulo={<span className="text-base font-semibold">{p.tipo === "adelanto" ? (p.numero ? `Pedido ${p.numero}: pago por adelantado` : "Pago por adelantado") : p.numero ? `Pedido ${p.numero}: falta un dato` : "Falta un dato"}</span>}>
+    <Ventana abierto encima alCerrar={() => !pendiente && alCerrar()} ancho="md" titulo={<span className="text-base font-semibold">{p.tipo === "adelanto" ? (p.numero ? `Pedido ${p.numero}: pago por adelantado` : "Pago por adelantado") : p.numero ? `Pedido ${p.numero}: falta un dato` : "Falta un dato"}</span>}>
       <div className="flex flex-col gap-4 p-4">
         {p.tipo === "adelanto" ? (
           <p className="m-0 text-sm">
@@ -74,13 +97,14 @@ export function PreguntaMensaje({ p, alCerrar }: { p: PedirDato; alCerrar: () =>
         {p.tipo === "adelanto" && p.sinMetodos && (
           <p className="m-0 rounded-md bg-muted px-3 py-2 text-sm">Esta tienda todavía no tiene métodos de pago registrados: el mensaje sale sin ellos. Regístralos en la sección «Pago por adelantado» de esta pantalla.</p>
         )}
-        {p.chat?.ya === true && (
+        {leyendoChat && <p role="status" className="m-0 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">Revisando el chat de iComfly para ver si ya se lo pidieron…</p>}
+        {chat?.ya === true && (
           <p className="m-0 rounded-md bg-muted px-3 py-2 text-sm">
             <b>En el chat de iComfly ya se lo habían pedido</b>
-            {p.chat.motivo ? `: ${p.chat.motivo}` : "."} {p.tipo === "adelanto" ? "Envíalo solo si hace falta." : "Envíalo solo si es otro dato."}
+            {chat.motivo ? `: ${chat.motivo}` : "."} {p.tipo === "adelanto" ? "Envíalo solo si hace falta." : "Envíalo solo si es otro dato."}
           </p>
         )}
-        {p.chat?.ya === false && <p className="m-0 rounded-md bg-muted px-3 py-2 text-sm">En el chat de iComfly todavía no se le ha pedido.</p>}
+        {chat?.ya === false && <p className="m-0 rounded-md bg-muted px-3 py-2 text-sm">En el chat de iComfly todavía no se le ha pedido.</p>}
         {yaPedido && (
           <p className="m-0 rounded-md bg-muted px-3 py-2 text-sm">
             {p.estado === "manual" ? "Ya se le había enviado un mensaje a mano." : p.tipo === "adelanto" ? "Ya se le había avisado por WhatsApp." : "Ya se le había pedido un dato por WhatsApp."} {p.tipo === "adelanto" ? "Envíalo de nuevo solo si hace falta." : "Envíalo de nuevo solo si es otro dato."}
