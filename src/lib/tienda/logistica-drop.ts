@@ -11,6 +11,9 @@ export interface PedidoSinEntregar {
   id: string;
   /** La tienda del pedido (para consultar su iComfly). */
   tiendaId: string;
+  /** La guía y la transportadora ya guardadas en el pedido (de iComfly o de Shopify). */
+  guia?: string | null;
+  transportista?: string | null;
   numero: string;
   cliente: string | null;
   /** Cuándo entró el pedido (ISO). */
@@ -43,9 +46,14 @@ export function armarFilasDrop(pedidos: PedidoSinEntregar[], deIcomfly: Readonly
   const filas: FilaDrop[] = [];
   for (const p of pedidos) {
     const i = buscarEnIcomfly(deIcomfly, p.numero);
-    const situacion: SituacionDrop = i ? situacionDeDrop(i) : { clave: "sin_datos", texto: "iComfly no lo lista", atencion: false, orden: 7 };
+    // Sin lo que dice iComfly: si el pedido ya tiene guía guardada se dice, y si no, «iComfly no lo lista».
+    const situacion: SituacionDrop = i
+      ? situacionDeDrop(i)
+      : p.guia
+        ? { clave: "guia", texto: "Con guía (sin estado todavía)", atencion: false, orden: 4 }
+        : { clave: "sin_datos", texto: "iComfly no lo lista", atencion: false, orden: 7 };
     if (situacion.clave === "entregado") continue;
-    filas.push({ ...p, situacion, transportadora: i?.transportadora ?? null, guia: i?.guia ?? null, estadoIcomfly: i?.estado ?? null, dias: diasEntre(p.creado, ahora) });
+    filas.push({ ...p, situacion, transportadora: i?.transportadora ?? p.transportista ?? null, guia: i?.guia ?? p.guia ?? null, estadoIcomfly: i?.estado ?? null, dias: diasEntre(p.creado, ahora) });
   }
   return filas.sort((a, b) => a.situacion.orden - b.situacion.orden || b.dias - a.dias || a.numero.localeCompare(b.numero));
 }

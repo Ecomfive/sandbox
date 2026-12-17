@@ -20,7 +20,7 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   const { pedidos, fuente } = await pedidosDeTiendas(supabase, miradas, codigoPais, { tipo: "atajo", id: "hoy" }, { minDias: 60, abiertos: ["confirmado", "en_camino"] });
   const abiertos: PedidoSinEntregar[] = pedidos
     .filter((p) => !p.sinHora && (p.estado === "confirmado" || p.estado === "en_camino"))
-    .map((p) => ({ id: p.id, tiendaId: p.tiendaId, numero: p.numero, cliente: p.cliente, creado: p.creado, total: p.total, estado: p.estado }));
+    .map((p) => ({ id: p.id, tiendaId: p.tiendaId, guia: p.guia, transportista: p.transportista, numero: p.numero, cliente: p.cliente, creado: p.creado, total: p.total, estado: p.estado }));
   // Lo que iComfly sabe de esos pedidos: los que van en camino con guía (`pedidos_en_logistica`) y los confirmados o con la dirección por corregir que todavía no salen. Lo que va en camino manda.
   const lista: PedidoIcomfly[] = [];
   const cerrados: PedidoIcomfly[] = [];
@@ -59,9 +59,10 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
   const tiendaDe = new Map(preliminares.map((f) => [f.numero, f.tiendaId]));
   await Promise.all(
     miradas.map(async (t) => {
-      const numeros = preliminares.filter((f) => f.tiendaId === t.id && !f.guia).map((f) => f.numero);
+      // Los que las listas de iComfly no traen (aunque ya tengan guía guardada, falta su estado y su último movimiento).
+      const numeros = preliminares.filter((f) => f.tiendaId === t.id && !f.estadoIcomfly).map((f) => f.numero);
       if (!numeros.length) return;
-      for (const [n, d] of await leerDetallesIcomfly(supabase, t.id, numeros, { max: 60 })) detalles.set(n, d);
+      for (const [n, d] of await leerDetallesIcomfly(supabase, t.id, numeros, { max: 120, hasta: Date.now() + 35_000, concurrencia: 8 })) detalles.set(n, d);
     }),
   );
   const { filas, entregados: porEntregar, cancelados: porCancelar } = enriquecerConDetalle(preliminares, detalles);
