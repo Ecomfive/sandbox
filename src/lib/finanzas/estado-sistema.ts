@@ -271,6 +271,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1035", que: "Recepción, dañados y mermas: registro de diferencias de bodega, mermas y reclamos", prueba: { tipo: "tabla", nombre: "wms_diferencias" } },
   { migracion: "1036", que: "Tesorería › Entre tiendas: cuentas entre tiendas de una misma empresa, compensación y transferencia", prueba: { tipo: "columna", nombre: "fin_tiendas_cuentas", columna: "id" } },
   { migracion: "1037", que: "Producto › «Dónde se vende»: palabra clave, anunciantes, decisión y primer pedido por país", prueba: { tipo: "tabla", nombre: "producto_mercado" } },
+  { migracion: "1038", que: "Configuración › «Días festivos»: aviso anual por correo con calendario", prueba: { tipo: "tabla", nombre: "festivos_envios" } },
+  { migracion: "1039", que: "Producto › «Ya se compra como»: winners que ya se compran con otra ficha", prueba: { tipo: "tabla", nombre: "producto_comprado_como" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

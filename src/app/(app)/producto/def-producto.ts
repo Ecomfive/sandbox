@@ -79,6 +79,8 @@ export interface FilaProducto {
   compras: { ordenes: number; ultima: { oc: string; fecha: string } | null };
   /** Pack o combo con todos sus componentes comprados: cuenta como comprado en «Para decidir». */
   componentesComprados?: boolean;
+  /** Con qué producto se compra este, si alguien lo anotó sin unir las fichas. */
+  compradoComo?: { id: string; codigo: string; nombre: string; numero: number | null } | null;
   /** La foto del producto (bucket público `wms-productos`), o null. */
   foto: string | null;
   /** Unidades compradas desde la primera compra (las líneas vinculadas en Compras; con variantes, suma las de ellas). */
