@@ -100,6 +100,25 @@ export function enriquecerConDetalle(filas: readonly FilaDrop[], detalles: Reado
   return { filas: salida.sort((a, b) => a.situacion.orden - b.situacion.orden || b.dias - a.dias || a.numero.localeCompare(b.numero)), entregados, cancelados };
 }
 
+/** Días sin movimiento desde los que una guía generada se marca en rojo (16 dic 2026, pedido de Jhokser): la transportadora probablemente nunca recogió el paquete. */
+export const DIAS_GUIA_ESTANCADA = 10;
+
+/**
+ * Marca para atención las guías generadas que llevan `dias` o más sin moverse (por la fecha de su «Último movimiento»). Solo las de «guía generada»: lo que ya está en tránsito o en reparto,
+ * con novedad o en devolución tiene su propio estado, y una sin fecha de movimiento no se puede medir. Devuelve las filas ya ordenadas.
+ */
+export function marcarEstancadas(filas: readonly FilaDrop[], ahora: number, dias = DIAS_GUIA_ESTANCADA): FilaDrop[] {
+  const salida = filas.map((f) => {
+    if (f.situacion.clave !== "guia") return f;
+    const m = /(\d{4}-\d{2}-\d{2})/.exec(f.ultimoEvento ?? "");
+    if (!m) return f;
+    const sinMover = Math.floor((ahora - Date.parse(m[1])) / 86_400_000);
+    if (!(sinMover >= dias)) return f;
+    return { ...f, situacion: { clave: "estancado" as const, texto: `Guía generada, ${sinMover} días sin moverse`, atencion: true, orden: 1.5 } };
+  });
+  return salida.sort((a, b) => a.situacion.orden - b.situacion.orden || b.dias - a.dias || a.numero.localeCompare(b.numero));
+}
+
 /** Cuántos hay de cada situación, para las tarjetas de arriba. */
 export function contarSituaciones(filas: readonly FilaDrop[]): { total: number; atencion: number; enCamino: number; sinGuia: number; sinDatos: number } {
   return {
