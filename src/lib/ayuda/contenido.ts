@@ -1509,8 +1509,8 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Mis facturas",
         pasos: [
-          "«Conectar mi correo» abre la pantalla de Google: entra con tu cuenta de @ecomfive.io y acepta el permiso de leer. El sistema solo lee: nunca envía, borra ni cambia nada de tu correo, y puedes desconectarlo cuando quieras.",
-          "¿Usas otra cuenta @ecomfive.io (por ejemplo, una de compras)? «+ Agregar otro correo» la suma: Google te pide elegir la cuenta. Cada correo tiene su propio «Leer mis correos» y «Desconectar este correo». Un correo se conecta una sola vez: si ya lo conectó otra persona, el sistema te lo dice.",
+          "«Conectar mi correo» abre la pantalla de Google: elige la cuenta donde te llegan las facturas (la de @ecomfive.io o un Gmail de trabajo, como el de marketing) y acepta el permiso de leer. Si Google muestra «Google no verificó esta app», pulsa «Configuración avanzada» › «Ir a Ecomfive · Facturas»: es la app del sistema y sale solo la primera vez. El sistema solo lee: nunca envía, borra ni cambia nada de tu correo, y puedes desconectarlo cuando quieras.",
+          "¿Te llegan facturas a otra cuenta (otra de @ecomfive.io o un Gmail de trabajo)? «+ Agregar otro correo» la suma: Google te pide elegir la cuenta. Cada correo tiene su propio «Leer mis correos» y «Desconectar este correo». Un correo se conecta una sola vez: si ya lo conectó otra persona, el sistema te lo dice.",
           "«Leer mis correos» busca los correos con factura, recibo o cobro de los últimos 12 meses (la primera vez) y la IA decide cuáles son un cobro de verdad: un recibo de pago sí, una promoción o un aviso de envío no. Va por tandas y muestra cuántos lleva; «Parar» lo deja para después. Los correos que no son cobros no se guardan.",
           "De cada cobro guarda el servicio, el monto, la fecha, el número, la tarjeta (últimos 4) y el PDF si venía adjunto. Abajo ves todo lo que encontró y en qué quedó: «Por revisar», «En el libro», «Devuelta» (con la nota de María José) o «Descartada».",
           "La misma factura que llega a dos personas se guarda una sola vez.",
@@ -1544,7 +1544,7 @@ export const GUIAS: GuiaModulo[] = [
         pasos: [
           "Lista a todas las personas con acceso a Facturas del equipo: qué correos conectó cada una, cuándo leyó por última vez, cuántas facturas salieron de su correo y cuántas siguen por revisar. Primero aparece quien todavía no conectó su correo, para avisarle.",
           "Para sumar a alguien: Usuarios y roles › la persona › Permisos propios › «Facturas del equipo» con «Puede modificar». Después esa persona entra a «Mis facturas» y conecta su correo.",
-          "Solo se pueden conectar cuentas @ecomfive.io. Las facturas que llegan a un Gmail personal se reenvían a un correo @ecomfive.io ya conectado.",
+          "Se conectan cuentas @ecomfive.io y Gmail de trabajo (como el de marketing). El permiso deja al sistema leer ese buzón (solo busca facturas), así que no conviene conectar el Gmail personal de alguien. Google admite hasta 100 cuentas en total.",
         ],
       },
     ],
@@ -2639,6 +2639,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-16", titulo: "Facturas del equipo: también se conectan Gmail de trabajo", texto: "Ya no hace falta que el correo sea de @ecomfive.io: en «Mis facturas» se puede conectar un Gmail de trabajo, como el de marketing, con «Conectar mi correo» o «+ Agregar otro correo». Google pide elegir la cuenta y, la primera vez, muestra «Google no verificó esta app»: se pasa con «Configuración avanzada» › «Ir a Ecomfive · Facturas». El permiso es solo de lectura y no vence. Para sumar a alguien, Usuarios y roles › la persona › Permisos propios › «Facturas del equipo».", modulo: "facturas-equipo", href: "/facturas-equipo" },
   { fecha: "2026-12-16", titulo: "Logística de Costa Rica: guías generadas sin moverse en rojo", texto: "En Logística de Costa Rica, un pedido con la guía generada que lleva 10 días o más sin movimiento (según su último movimiento en iComfly) se marca en rojo como «Guía generada, N días sin moverse» y cuenta en «Piden atención». Suele significar que la transportadora nunca recogió el paquete, para reclamarlo a Drop.", modulo: "tienda-pedidos", href: "/tienda-pedidos/logistica" },
   { fecha: "2026-12-16", titulo: "Logística de Costa Rica: estado y último movimiento de todos los envíos", texto: "La carga programada de cada 30 minutos ahora guarda también el estado de la entrega y el último movimiento de cada pedido en Drop (se refresca cada pocas horas), así que Logística de Costa Rica los muestra al instante en todos los pedidos y ya no quedan «con guía, sin estado todavía» ni sin fecha de envío.", modulo: "tienda-pedidos", href: "/tienda-pedidos/logistica" },
   { fecha: "2026-12-16", titulo: "Costa Rica: guías de todos los pedidos en Drop", texto: "La carga programada de cada 30 minutos ahora consulta a iComfly el detalle de todos los pedidos confirmados o despachados que no tienen guía (hasta 150 por pasada, los más viejos primero), guarda su guía y transportadora y pasa a entregado o cancelado los que ya cerraron. En pocas pasadas quedan todos al día; mientras tanto Logística muestra la guía ya guardada y consulta el estado de hasta 120 pedidos al abrirla.", modulo: "tienda-pedidos", href: "/tienda-pedidos/logistica" },
