@@ -4,7 +4,7 @@ import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { aplicarCierres, buscarEnIcomfly, estadoDesdeGuardado, guardarGuiasDeIcomfly, leerEstadosGuardados, indexarEstricto, leerCerradosIcomfly, leerDetallesIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
 import { TablaDrop } from "./tabla-drop";
-import { armarFilasDrop, contarSituaciones, enriquecerConDetalle, indexarPorNumero, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
+import { armarFilasDrop, contarSituaciones, enriquecerConDetalle, indexarPorNumero, marcarEstancadas, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
 /** Cada cuánto, como mucho, se pasan a entregado los de iComfly al abrir esta pantalla (la carga programada lo hace cada 30 minutos). */
 const ENTRE_SINCRONIZACIONES_MS = 10 * 60_000;
@@ -72,7 +72,8 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
       for (const [n, d] of await leerDetallesIcomfly(supabase, t.id, numeros, { max: 120, hasta: Date.now() + 35_000, concurrencia: 8 })) detalles.set(n, d);
     }),
   );
-  const { filas, entregados: porEntregar, cancelados: porCancelar } = enriquecerConDetalle(preliminares, detalles);
+  const { filas: conDetalle, entregados: porEntregar, cancelados: porCancelar } = enriquecerConDetalle(preliminares, detalles);
+  const filas = marcarEstancadas(conDetalle, Date.now());
   for (const t of miradas) {
     const unidad = fuente.unidadDe.get(t.id);
     const pseudo = (numeros: string[]): PedidoIcomfly[] => numeros.filter((n) => tiendaDe.get(n) === t.id).map((numero) => ({ numero: numero.toUpperCase(), numeros: [numero.toUpperCase()], estado: null, guiaEstado: null, guia: null, transportadora: null }));
@@ -97,7 +98,7 @@ export async function LogisticaDrop({ miradas, codigoPais }: { miradas: Tienda[]
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {tarjeta("En Drop sin entregar", n.total, "pedidos del sistema")}
-        {tarjeta("Piden atención", n.atencion, "novedad o devolución", true)}
+        {tarjeta("Piden atención", n.atencion, "novedad, devolución o guía sin moverse 10+ días", true)}
         {tarjeta("En camino", n.enCamino, "guía generada, en tránsito o en reparto")}
         {tarjeta("Sin guía de Drop", n.sinGuia, "confirmados que todavía no salen")}
         {tarjeta("iComfly no los lista", n.sinDatos, "el sistema los tiene en camino")}

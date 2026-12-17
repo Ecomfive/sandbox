@@ -160,3 +160,21 @@ test("un estado guardado se vuelve a mostrar como el detalle de iComfly", async 
   // Sin guardar nada nuevo la guía de la fila se conserva.
   assert.equal(r.filas[0].guia, "G");
 });
+
+test("una guía generada sin moverse 10 días o más pide atención", async () => {
+  const { marcarEstancadas, DIAS_GUIA_ESTANCADA } = await import("./logistica-drop");
+  const fila = (numero: string, clave: string, ultimoEvento: string | null, dias = 5) => ({ id: numero, tiendaId: "t", numero, cliente: null, creado: "2026-11-01T00:00:00Z", total: 1, estado: "en_camino", situacion: { clave, texto: clave, atencion: clave === "novedad", orden: clave === "novedad" ? 1 : 4 }, transportadora: null, guia: "G", estadoIcomfly: null, dias, ultimoEvento }) as never;
+  const ahora = Date.parse("2026-12-16T12:00:00Z");
+  assert.equal(DIAS_GUIA_ESTANCADA, 10);
+  const r = marcarEstancadas([fila("A", "guia", "Enviado · 2026-12-06"), fila("B", "guia", "Enviado · 2026-12-07"), fila("C", "transito", "Enviado · 2026-11-01"), fila("D", "guia", null), fila("E", "novedad", "Enviado · 2026-12-01")], ahora);
+  const por = (n: string) => r.find((f) => f.numero === n)!;
+  // A: 10 días justos → rojo. B: 9 días → no. C: en tránsito no se toca. D: sin fecha no se puede medir.
+  assert.equal(por("A").situacion.clave, "estancado");
+  assert.equal(por("A").situacion.atencion, true);
+  assert.match(por("A").situacion.texto, /10 días/);
+  assert.equal(por("B").situacion.clave, "guia");
+  assert.equal(por("C").situacion.clave, "transito");
+  assert.equal(por("D").situacion.clave, "guia");
+  // La novedad sigue antes que la guía estancada.
+  assert.deepEqual(r.slice(0, 2).map((f) => f.numero), ["E", "A"]);
+});

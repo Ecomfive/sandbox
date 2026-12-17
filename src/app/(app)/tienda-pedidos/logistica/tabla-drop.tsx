@@ -6,7 +6,7 @@ import { formatearMoneda } from "@/lib/formato";
 import type { FilaDrop } from "@/lib/tienda/logistica-drop";
 import { FichaPedido } from "../ficha-pedido";
 
-const TONO: Record<string, "destructive" | "warning" | "info" | "success" | "neutral"> = { devolucion: "destructive", novedad: "destructive", reparto: "info", transito: "info", guia: "neutral", sin_guia: "warning", sin_datos: "neutral" };
+const TONO: Record<string, "destructive" | "warning" | "info" | "success" | "neutral"> = { devolucion: "destructive", novedad: "destructive", estancado: "destructive", reparto: "info", transito: "info", guia: "neutral", sin_guia: "warning", sin_datos: "neutral" };
 
 /** La lista de Logística de Costa Rica: cada pedido abre su ficha (con el chat de WhatsApp) en este mismo sitio, como en Logística de Panamá. */
 export function TablaDrop({ filas, codigoPais }: { filas: FilaDrop[]; codigoPais: string }) {

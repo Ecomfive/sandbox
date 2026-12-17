@@ -46,7 +46,7 @@ export function pedidoDeIcomfly(p: unknown): PedidoIcomfly | null {
   };
 }
 
-export type ClaveSituacion = "entregado" | "devolucion" | "novedad" | "reparto" | "transito" | "guia" | "sin_guia" | "sin_datos";
+export type ClaveSituacion = "entregado" | "devolucion" | "novedad" | "reparto" | "transito" | "guia" | "sin_guia" | "sin_datos" | "estancado";
 
 export interface SituacionDrop {
   clave: ClaveSituacion;
