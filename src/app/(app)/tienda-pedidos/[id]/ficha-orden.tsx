@@ -823,7 +823,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
         {/* El chat del cliente (13 nov 2026, pedido de Hernán): a la derecha de la ficha, tenga o no chat; un solo chat montado (cada uno se lee cada 8 s).
             Solo en una ficha muy angosta (celular) baja al final. */}
         <aside aria-label="WhatsApp del cliente" className="flex h-[28rem] min-h-0 flex-col border-t border-border @2xl:h-auto @2xl:border-t-0 @2xl:border-l">
-          <ChatsDeLaOrden key={orden.id} ordenId={orden.id} nombre={orden.cliente?.nombre ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} chatInicial={chatInicial} />
+          <ChatsDeLaOrden key={orden.id} ordenId={orden.id} nombre={orden.cliente?.nombre ?? null} telefono={orden.cliente?.telefono ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} chatInicial={chatInicial} />
         </aside>
       </div>
     </div>

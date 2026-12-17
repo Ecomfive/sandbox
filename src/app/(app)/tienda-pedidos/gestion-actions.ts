@@ -16,6 +16,7 @@ import { cambiaDireccion, leerOrdenarDireccion, pedidoOrdenarDireccion, type Dir
 import {
   DireccionRechazada,
   cambiarDireccionEnShopify,
+  cambiarTelefonoEnShopify,
   anularEnShopify,
   pedidoEnShopify,
   cambiarEtiquetasEnShopify,
@@ -40,6 +41,11 @@ import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
+import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
+import { leerChat } from "@/lib/tienda/chat-tienda-datos";
+import { telefonoCompleto } from "@/lib/tienda/por-atender";
+import { telefonoDeTexto } from "@/lib/tienda/telefono-visible";
+import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { leerNotaNueva, lineaCambioNota, normalizarNota } from "@/lib/tienda/nota-shopify";
 import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
@@ -612,6 +618,66 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   if (!enNota) return { ok: true, texto: "Dirección cambiada en Shopify." };
   const aviso = enNota.larga ? " Es larga: puede descuadrar el ticket, resúmela si puedes." : enNota.resumida ? " Se resumió para que quepa en el ticket." : "";
   return { ok: true, texto: `Shopify no deja cambiar la dirección de esta tienda: quedó en el sistema y escrita limpia en la nota del pedido.${aviso}` };
+}
+
+/**
+ * «Usar este número en el pedido» (17 dic 2026, pedido de Jhokser): el teléfono del pedido en Shopify estaba mal y el cliente escribió desde otro número nombrando el pedido. Cambia el
+ * teléfono en Shopify (dirección de envío y pedido) y en el sistema, y deja de mostrar los demás chats que nombran el pedido (el número equivocado), así el chat queda solo con el
+ * correcto. Solo acepta un chat de la tienda del pedido que de verdad nombra ese pedido. Si los dos números son correctos no hay nada que hacer: los dos chats ya salen.
+ */
+export async function cambiarTelefonoPedido(ordenId: string, conversacion: number): Promise<{ ok: true; texto: string } | { error: string }> {
+  const chat = Number(conversacion);
+  if (!Number.isSafeInteger(chat) || chat <= 0) return { error: "Chat no válido." };
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  const supabase = createServiceClient();
+  const numero = ctx.orden.numero.replace(/^#/, "");
+  const citan = await chatsQueNombran(supabase, ctx.tiendaId, numero, 10);
+  const elegido = citan.find((c) => c.conversacion === chat);
+  if (!elegido) return { error: "Ese chat no nombra este pedido." };
+  // El número completo: el guardado o, si iComfly lo tenía oculto en la lista, el de la propia conversación.
+  let completo = telefonoCompleto(elegido.telefono, ctx.codigoPais);
+  if (!completo) {
+    const c = await leerChat(supabase, ctx.tiendaId, { conversacion: chat });
+    if (!("error" in c)) completo = telefonoCompleto(c.telefonoContacto, ctx.codigoPais);
+  }
+  if (!completo) return { error: "iComfly no da el número completo de ese chat (lo muestra oculto): no se puede copiar al pedido." };
+  return aplicarTelefono(ctx, `+${completo}`, citan.filter((c) => c.conversacion !== chat).map((c) => c.conversacion));
+}
+
+/**
+ * Cambia el teléfono del pedido a mano (17 dic 2026, pedido de Jhokser: «que se vean los números completos arriba del chat y se puedan modificar»). Lo escrito se normaliza con el país
+ * del pedido (con o sin +507, con espacios o guiones) y se cambia en Shopify y en el sistema. El chat sigue con el número nuevo.
+ */
+export async function editarTelefonoPedido(ordenId: string, telefonoCrudo: unknown): Promise<{ ok: true; texto: string } | { error: string }> {
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  const nuevo = telefonoDeTexto(typeof telefonoCrudo === "string" ? telefonoCrudo : "", ctx.codigoPais);
+  if (!nuevo) return { error: "El teléfono no es válido: escríbelo completo, por ejemplo 6464-1958 o +507 6464 1958." };
+  return aplicarTelefono(ctx, nuevo, []);
+}
+
+/** Cambia el teléfono en Shopify y en el sistema, deja la línea en la cronología y la auditoría (con los últimos cuatro dígitos, nunca el número) y descarta los chats de `descartar`. */
+async function aplicarTelefono(ctx: Contexto, nuevo: string, descartar: number[]): Promise<{ ok: true; texto: string } | { error: string }> {
+  const supabase = createServiceClient();
+  const numero = ctx.orden.numero.replace(/^#/, "");
+  const pais: PaisOp = ctx.codigoPais === "CR" || ctx.codigoPais === "MX" ? ctx.codigoPais : "PA";
+  const { data: antes } = await supabase.from("ven_ordenes_clientes").select("telefono").eq("orden_id", ctx.orden.id).maybeSingle();
+  const claveNueva = normalizarTelefono(pais, nuevo).clave;
+  if (claveNueva && claveNueva === normalizarTelefono(pais, (antes?.telefono as string | null) ?? "").clave) return { error: "Ese ya es el teléfono del pedido." };
+  try {
+    await cambiarTelefonoEnShopify(ctx.app, ctx.orden.numero, nuevo);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Shopify no cambió el teléfono." };
+  }
+  await supabase.from("ven_ordenes_clientes").update({ telefono: nuevo, telefono_clave: claveNueva || null }).eq("orden_id", ctx.orden.id);
+  // Los demás chats que nombran el pedido (el del número equivocado) dejan de salir como «otro número».
+  const quitados = descartar.length ? await descartarChats(supabase, ctx.tiendaId, numero, descartar) : 0;
+  const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+  const cola = (t: string | null | undefined) => String(t ?? "").replace(/\D/g, "").slice(-4) || "—";
+  await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: `Teléfono cambiado a ····${cola(nuevo)} (antes ····${cola(antes?.telefono as string | null)}).`, autor: quien });
+  await registrarAuditoria({ accion: "atc_telefono", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió el teléfono a ····${cola(nuevo)} (antes ····${cola(antes?.telefono as string | null)})` });
+  return { ok: true, texto: `Teléfono cambiado en Shopify y en el sistema${quitados ? "; el chat del número anterior ya no sale en este pedido" : ""}.` };
 }
 
 /** La nota del pedido tal como está hoy en Shopify, para abrir el editor (14 dic 2026): no la copia de 500 caracteres que guarda el sistema. */
