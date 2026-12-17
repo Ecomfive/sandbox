@@ -9,6 +9,8 @@ import { getPaisActual } from "@/lib/pais";
 import { Suspense } from "react";
 import { ContenidoDireccion, EncabezadoBandejaDireccion, EsqueletoDireccion } from "../direccion/contenido-direccion";
 import { VISTAS_DIRECCION, type VistaDireccion } from "../direccion/ruta";
+import { TIPOS_ALERTA_CUENTA } from "@/lib/whatsapp/cuenta-bloqueada";
+import { AvisoCuentaWhatsapp, type AlertaCuenta } from "./aviso-cuenta-whatsapp";
 import { Bandeja } from "./bandeja";
 import { cargarBandeja } from "./datos-bandeja";
 import { PresenciaDireccion, type PersonaEquipo } from "./personas-en-chat";
@@ -24,6 +26,14 @@ export const maxDuration = 300;
 async function cargarEquipo(supabase: ReturnType<typeof createServiceClient>): Promise<PersonaEquipo[]> {
   const { data } = await supabase.from("perfiles").select("id, nombre, email, avatar_url").eq("activo", true);
   return (data ?? []).map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), foto: (p.avatar_url as string | null) ?? null }));
+}
+
+/** Las alertas de cuenta de WhatsApp (bloqueada, restringida…) sin marcar como vistas de los últimos 14 días; sin la migración 0170, ninguna. */
+async function alertasDeCuenta(supabase: ReturnType<typeof createServiceClient>): Promise<AlertaCuenta[]> {
+  const desde = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const { data, error } = await supabase.from("whatsapp_alertas").select("id, titulo, detalle").in("tipo", [...TIPOS_ALERTA_CUENTA]).is("vista_en", null).gte("creado_en", desde).order("creado_en", { ascending: false }).limit(5);
+  if (error) return [];
+  return (data ?? []).map((a) => ({ id: a.id as string, titulo: a.titulo as string, detalle: (a.detalle as string | null) ?? null }));
 }
 
 /**
@@ -58,7 +68,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
     );
   }
   const supabase = createServiceClient();
-  const [datos, pais, equipo] = await Promise.all([cargarBandeja(supabase, usuario), vistaDireccion ? getPaisActual(supabase) : null, cargarEquipo(supabase)]);
+  const [datos, pais, equipo, avisosCuenta] = await Promise.all([cargarBandeja(supabase, usuario), vistaDireccion ? getPaisActual(supabase) : null, cargarEquipo(supabase), alertasDeCuenta(supabase)]);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       {vistaDireccion ? (
@@ -66,6 +76,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
       ) : (
         <EncabezadoPagina titulo="Bandeja de WhatsApp">Los chats de los dropshippers con los números de la empresa: se contestan desde aquí, sin el celular.</EncabezadoPagina>
       )}
+      <AvisoCuentaWhatsapp alertas={avisosCuenta} puedeMarcar={a.escribeAtencion || a.escribeComercial || a.escribeDireccion} />
       {datos === null ? (
         <p role="alert" className="m-0 rounded-lg border border-warning bg-warning-soft px-4 py-3 text-sm text-warning">
           Falta correr la migración 0158 (WhatsApp) en la base.
