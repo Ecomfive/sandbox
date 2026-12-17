@@ -49,7 +49,7 @@ async function atender(request: Request) {
   if (!(await getUsuarioActual())) return NextResponse.json({ error: "Sin sesión." }, { status: 401 });
   const cuerpo = (await request.json().catch(() => null)) as { que?: unknown; con?: unknown } | null;
   const que = typeof cuerpo?.que === "string" && Object.hasOwn(LECTURAS, cuerpo.que) ? (cuerpo.que as keyof Lecturas) : null;
-  if (!que || !Array.isArray(cuerpo?.con) || cuerpo.con.length > 1) return NextResponse.json({ error: "Lectura no válida." }, { status: 400 });
+  if (!que || !Array.isArray(cuerpo?.con) || cuerpo.con.length > 2) return NextResponse.json({ error: "Lectura no válida." }, { status: 400 });
   const empezo = performance.now();
   const dato = await (LECTURAS[que] as (...con: unknown[]) => Promise<unknown>)(...cuerpo.con);
   return new Response(empacar(dato), {

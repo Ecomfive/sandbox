@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
+import { compartida } from "@/lib/compartir-lectura";
 import { getPaisActual } from "@/lib/pais";
 import { nombreArchivoSeguro, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -48,6 +49,8 @@ export type DestinoChat = { pedido: string } | { tienda: string; conversacion: n
 type Resuelto = { tiendaId: string; tiendaNombre: string; telefono: string | null; conversacion: number | null };
 
 const esConversacion = (d: DestinoChat | null | undefined): d is { tienda: string; conversacion: number } => !!d && "conversacion" in d;
+/** Cuánto se reutiliza la lista de chats sin responder de unas tiendas entre quienes la piden (segundos de diferencia como mucho con lo que dice iComfly). */
+const VIGENCIA_PENDIENTES_MS = 4_000;
 const MODULOS_DE_LISTAS = ["tienda-pedidos", "tienda-confirmacion"];
 const modulosDe = (d: DestinoChat) => (esConversacion(d) ? MODULOS_DE_LISTAS : [MODULO]);
 const deDonde = (d: DestinoChat) => (esConversacion(d) ? "desde la lista de chats" : "desde la ficha del pedido");
@@ -666,7 +669,7 @@ export async function notaChat(
  * Las conversaciones de WhatsApp sin responder de esas tiendas, para el numerito y el filtro de Pedidos y de Confirmación. Solo de las tiendas del país y de
  * la persona.
  */
-export async function pendientesWhatsapp(tiendaIds: string[]): Promise<{ chats: ChatPorAtender[]; leidos: ChatPorAtender[]; avisos: string[]; puedeEscribir: boolean; faltan: boolean }> {
+export async function pendientesWhatsapp(tiendaIds: string[], fresco?: boolean): Promise<{ chats: ChatPorAtender[]; leidos: ChatPorAtender[]; avisos: string[]; puedeEscribir: boolean; faltan: boolean }> {
   const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS);
   const puedeEscribir = MODULOS_DE_LISTAS.some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
   const nada = { chats: [], leidos: [], avisos: [], puedeEscribir, faltan: false };
@@ -678,14 +681,26 @@ export async function pendientesWhatsapp(tiendaIds: string[]): Promise<{ chats: 
   // Solo de las tiendas de la persona.
   const conAcceso = await Promise.all((data ?? []).map(async (t) => ((await sinAccesoATiendas(supabase, [t.id as string])) ? null : { id: t.id as string, nombre: t.nombre as string })));
   const tiendas = conAcceso.filter((t) => t !== null);
-  const [r, fuente] = await Promise.all([
-    cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo),
-    cargarTiendas(supabase, pais.id).then((c) => fuenteFinanzas(supabase, c.tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)),
-  ]);
-  // Los pedidos de cada cliente (por su número), para el número rojo de la lista: al navegador van los pedidos, no el teléfono.
-  const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, fuente.unidadDe, pais.codigo);
-  // Sin conectar a iComfly no es un aviso de esta lista: esas tiendas simplemente no tienen chats.
-  return { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), leidos: r.leidos, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), puedeEscribir, faltan: r.faltan };
+  if (!tiendas.length) return nada;
+  // Lo mismo para todos los que tienen abiertas esas tiendas (17 dic 2026): se calcula una vez —una sola consulta a iComfly— y se comparte; no depende de cuántas personas estén conectadas.
+  // La clave es el conjunto de tiendas que esta persona puede ver, así nadie recibe chats de una tienda que no es suya. `fresco`: justo después de cambiar algo, sin usar lo guardado.
+  const clave = `pendientes-whatsapp|${pais.codigo}|${tiendas.map((t) => t.id).sort().join(",")}`;
+  const r = await compartida(
+    clave,
+    VIGENCIA_PENDIENTES_MS,
+    async () => {
+      const [r, fuente] = await Promise.all([
+        cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo),
+        cargarTiendas(supabase, pais.id).then((c) => fuenteFinanzas(supabase, c.tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)),
+      ]);
+      // Los pedidos de cada cliente (por su número), para el número rojo de la lista: al navegador van los pedidos, no el teléfono.
+      const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, fuente.unidadDe, pais.codigo);
+      // Sin conectar a iComfly no es un aviso de esta lista: esas tiendas simplemente no tienen chats.
+      return { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), leidos: r.leidos, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), faltan: r.faltan };
+    },
+    { fresco: fresco === true },
+  );
+  return { ...r, puedeEscribir };
 }
 
 export interface OtroChatDelPedido {
