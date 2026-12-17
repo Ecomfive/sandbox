@@ -110,6 +110,7 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   whatsapp_plantillas: "crm-dropshippers",
   whatsapp_respuestas_rapidas: "crm-dropshippers",
   wms_compras: "compras",
+  wms_diferencias: "inventario",
   wms_rutas_envio: "compras",
   retiros: "retiros",
   cuentas_retiro: "retiros",

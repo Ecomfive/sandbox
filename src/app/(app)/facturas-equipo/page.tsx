@@ -23,7 +23,7 @@ const MENSAJES: Record<string, string> = {
   "state-invalido": "La conexión no se pudo comprobar: vuelve a pulsar «Conectar mi correo».",
   "sin-codigo": "Google no devolvió la autorización: vuelve a intentarlo.",
   "sin-permiso": "Hay que marcar el permiso de leer el correo en la pantalla de Google.",
-  error: "No se pudo conectar el correo. Si es una cuenta que no es @ecomfive.io, Google no la deja.",
+  error: "No se pudo conectar el correo: vuelve a pulsar el botón. Si Google dice que la app no está verificada, entra por «Configuración avanzada» › «Ir a Ecomfive · Facturas».",
   "de-otra-persona": "Ese correo ya lo conectó otra persona del equipo: sus facturas ya se están leyendo desde su cuenta.",
 };
 
@@ -56,7 +56,7 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
         </div>
         {conexiones.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Conecta tu correo de @ecomfive.io y el sistema busca solo las facturas y recibos de lo que pagamos (apps, publicidad, servicios) de los últimos 12 meses. María José las revisa y pasan al libro con su PDF. Los demás correos no se guardan.
+            Conecta el correo donde te llegan las facturas (el de @ecomfive.io o un Gmail de trabajo, como el de marketing) y el sistema busca solo las facturas y recibos de lo que pagamos (apps, publicidad, servicios) de los últimos 12 meses. María José las revisa y pasan al libro con su PDF. Los demás correos no se guardan.
           </p>
         )}
         {conexiones.map((c) => (
@@ -84,7 +84,8 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
               </a>
             )}
             <span className="text-xs text-muted-foreground">
-              {conexiones.length === 0 ? "Solo cuentas @ecomfive.io." : "Otra cuenta @ecomfive.io que uses (por ejemplo, una de compras). Google te pide elegirla."}
+              {conexiones.length === 0 ? "Google te pide elegir la cuenta." : "Otra cuenta donde te lleguen facturas (de @ecomfive.io o un Gmail de trabajo). Google te pide elegirla."}{" "}
+              Si sale «Google no verificó esta app», pulsa «Configuración avanzada» › «Ir a Ecomfive · Facturas»: es nuestra.
             </span>
           </div>
         ) : null}

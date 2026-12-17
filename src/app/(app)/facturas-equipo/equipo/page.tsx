@@ -73,7 +73,7 @@ export default async function EquipoFacturasPage() {
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoAF4 titulo="Equipo" imprimir={false} />
       <p className="text-sm text-muted-foreground">
-        Quién puede conectar su correo para que el sistema saque sus facturas. Cada persona conecta el suyo (y, si usa otra cuenta @ecomfive.io, la agrega con «+ Agregar otro correo») desde «Mis facturas»; cada quien ve solo lo suyo.
+        Quién puede conectar su correo para que el sistema saque sus facturas. Cada persona conecta el suyo (y, si le llegan facturas a otra cuenta, de @ecomfive.io o un Gmail de trabajo, la agrega con «+ Agregar otro correo») desde «Mis facturas»; cada quien ve solo lo suyo.
       </p>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -140,7 +140,7 @@ export default async function EquipoFacturasPage() {
       </section>
 
       <p className="text-xs text-muted-foreground">
-        Para sumar a alguien: {puedeDarAcceso ? <Link href="/usuarios" className="underline">Usuarios y roles</Link> : "Usuarios y roles"} › la persona › Permisos propios › «Facturas del equipo» con «Puede modificar». Solo se pueden conectar cuentas @ecomfive.io; las facturas que llegan a un Gmail personal se reenvían a un correo @ecomfive.io ya conectado.
+        Para sumar a alguien: {puedeDarAcceso ? <Link href="/usuarios" className="underline">Usuarios y roles</Link> : "Usuarios y roles"} › la persona › Permisos propios › «Facturas del equipo» con «Puede modificar». Se conectan cuentas @ecomfive.io y Gmail de trabajo (como el de marketing); el permiso deja al sistema leer ese buzón, así que no conviene conectar el Gmail personal de alguien. Tope de Google: 100 cuentas en total.
       </p>
     </Pagina>
   );

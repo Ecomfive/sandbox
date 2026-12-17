@@ -75,8 +75,10 @@ export async function cargarEquipoConfirmacion({
       .not("usuario_id", "is", null)
       .order("creado_en", { ascending: false })
       .limit(1000),
-    supabase.from("perfiles").select("id, nombre, email, avatar_url, ultima_actividad_en, tiendas_permitidas").eq("activo", true),
+    supabase.from("perfiles").select("id, nombre, email, avatar_url, ultima_actividad_en, tiendas_permitidas, rol_id").eq("activo", true),
   ]);
+  // Solo quienes pueden modificar Pedidos o Confirmación de tienda (16 dic 2026: salía una persona de marketing que no confirma pedidos). Sin los permisos legibles, no se filtra.
+  const editan = await quienesEditanConfirmacion(supabase);
 
   const recientes = (recientesRes.data ?? []) as { orden_id: string; usuario_id: string | null }[];
   const todosOrdenIds = [...new Set([...filas.map((f) => f.orden_id), ...recientes.map((r) => r.orden_id)])];
@@ -102,7 +104,9 @@ export async function cargarEquipoConfirmacion({
     avatar_url: string | null;
     ultima_actividad_en: string | null;
     tiendas_permitidas: string[] | null;
+    rol_id?: string | null;
   }[]) {
+    if (editan && !editan(p.id, p.rol_id ?? null)) continue;
     const asignadaAqui = Array.isArray(p.tiendas_permitidas) && p.tiendas_permitidas.some((u) => unidadesMiradas.has(u));
     if (!usuariosEquipo.has(p.id) && !asignadaAqui) continue;
     perfiles.set(p.id, {
@@ -153,4 +157,24 @@ export async function cargarEquipoConfirmacion({
     minutosPorUsuario,
     ahora,
   });
+}
+
+
+const MODULOS_QUE_CONFIRMAN = ["tienda-pedidos", "tienda-confirmacion"];
+
+/**
+ * Quién puede modificar Pedidos o Confirmación de tienda: su rol lo da con edición o un permiso propio de edición (que manda sobre el rol; uno de «sin acceso» o «lectura» lo quita).
+ * Devuelve null si no se pudieron leer los permisos (entonces no se filtra a nadie).
+ */
+async function quienesEditanConfirmacion(supabase: SupabaseClient): Promise<((perfilId: string, rolId: string | null) => boolean) | null> {
+  const [roles, propios] = await Promise.all([
+    supabase.from("permisos_rol").select("rol_id, modulo, solo_lectura").in("modulo", MODULOS_QUE_CONFIRMAN),
+    supabase.from("permisos_persona").select("perfil_id, modulo, nivel").in("modulo", MODULOS_QUE_CONFIRMAN),
+  ]);
+  if (roles.error) return null;
+  const rolEdita = new Set(((roles.data ?? []) as { rol_id: string; modulo: string; solo_lectura: boolean }[]).filter((r) => !r.solo_lectura).map((r) => `${r.rol_id}|${r.modulo}`));
+  const propio = new Map<string, string>();
+  for (const p of propios.error ? [] : ((propios.data ?? []) as { perfil_id: string; modulo: string; nivel: string }[])) propio.set(`${p.perfil_id}|${p.modulo}`, p.nivel);
+  // Por módulo: lo propio manda sobre el rol.
+  return (perfilId, rolId) => MODULOS_QUE_CONFIRMAN.some((m) => (propio.has(`${perfilId}|${m}`) ? propio.get(`${perfilId}|${m}`) === "edicion" : rolId !== null && rolEdita.has(`${rolId}|${m}`)));
 }

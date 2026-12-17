@@ -4,7 +4,8 @@ import { paginasBuscables } from "@/lib/paleta";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { nombreSinNumero } from "@/lib/whatsapp/telefono-oculto";
-import { armarJornada, nombreDeRuta, rangoDelDia, type Dispositivo, type Jornada, type MensajeEnviado } from "./jornada";
+import type { ZonaHorarios } from "@/lib/jornada/zona";
+import { ZONA, armarJornada, nombreDeRuta, rangoDelDia, type Dispositivo, type Jornada, type MensajeEnviado } from "./jornada";
 
 export interface PersonaDelDia {
   id: string;
@@ -47,13 +48,13 @@ async function mensajesDe(supabase: ReturnType<typeof createServiceClient>, pers
 }
 
 /**
- * La jornada de cada persona activa en un día de Panamá (Equipo › Rendimiento): sus minutos en el sistema (migración 0166) y lo
+ * La jornada de cada persona activa en un día de la zona (Panamá o Venezuela; Equipo › Rendimiento): sus minutos en el sistema (migración 0166) y lo
  * que guardó (auditoría). Las que no tuvieron nada salen al final, sin jornada. `null` si falta la migración.
  * Con `soloPersona`, la de esa persona, con sus WhatsApp: es lo que pide su ficha.
  */
-export async function cargarDia(dia: string, soloPersona?: string): Promise<PersonaDelDia[] | null> {
+export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHorarios = ZONA): Promise<PersonaDelDia[] | null> {
   const supabase = createServiceClient();
-  const { desde, hasta } = rangoDelDia(dia);
+  const { desde, hasta } = rangoDelDia(dia, zona);
   const traerMinutos = (columnas: string) =>
     traerTodasConError<FilaMinuto>((a, b) => {
       const consulta = supabase.from("actividad_minutos").select(columnas).gte("minuto", desde).lt("minuto", hasta);
@@ -81,6 +82,6 @@ export async function cargarDia(dia: string, soloPersona?: string): Promise<Pers
     lista.push({ creadoEn: e.creado_en, texto: formatearEventoAuditoria({ ...e, usuario_nombre: null }) });
   }
   return (perfiles.data ?? [])
-    .map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), jornada: armarJornada(minutosDe.get(p.id) ?? [], accionesDe.get(p.id) ?? [], paginaDeRuta, mensajes) }))
+    .map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), jornada: armarJornada(minutosDe.get(p.id) ?? [], accionesDe.get(p.id) ?? [], paginaDeRuta, mensajes, zona) }))
     .sort((a, b) => b.jornada.minutosActivos - a.jornada.minutosActivos || b.jornada.acciones - a.jornada.acciones || a.nombre.localeCompare(b.nombre));
 }

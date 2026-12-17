@@ -54,3 +54,17 @@ test("antes del cambio rige el horario anterior", () => {
   assert.equal(cicloDelDia("2026-12-21", "2026-12-21", "2026-12-14", 2, "2026-12-14"), 1);
   assert.equal(cicloDelDia("2026-12-11", "2026-12-07", null, 1, null), 0);
 });
+
+test("un horario escrito en hora de Venezuela se ve una hora antes en hora de Panamá, y al revés (17 dic 2026)", async () => {
+  const { desfaseEntreZonas, horaEnOtraZona } = await import("./zona");
+  assert.equal(desfaseEntreZonas("America/Caracas", "America/Panama"), -60);
+  assert.equal(desfaseEntreZonas("America/Panama", "America/Caracas"), 60);
+  assert.equal(desfaseEntreZonas("America/Caracas", "America/Caracas"), 0);
+  // 8:00 de Venezuela = 7:00 de Panamá.
+  assert.equal(horaEnOtraZona(8 * 60, "America/Caracas", "America/Panama"), 7 * 60);
+  assert.equal(horaEnOtraZona(7 * 60, "America/Panama", "America/Caracas"), 8 * 60);
+  assert.equal(horaEnOtraZona(null, "America/Caracas", "America/Panama"), null);
+  // Sin salirse del día.
+  assert.equal(horaEnOtraZona(30, "America/Caracas", "America/Panama"), 0);
+  assert.equal(horaEnOtraZona(1430, "America/Panama", "America/Caracas"), 1439);
+});

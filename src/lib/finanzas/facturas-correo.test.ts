@@ -111,14 +111,16 @@ test("la pantalla de Google pide solo leer el correo y el refresh token", () => 
   const u = new URL(urlAutorizacionGmail({ clientId: "id", redirectUri: ENV.GMAIL_REDIRECT_URI }, "st", PERSONA));
   assert.equal(u.searchParams.get("scope"), "https://www.googleapis.com/auth/gmail.readonly");
   assert.equal(u.searchParams.get("access_type"), "offline");
-  assert.equal(u.searchParams.get("prompt"), "consent");
+  // Siempre pide elegir la cuenta: también un Gmail de trabajo que no es de @ecomfive.io (app Externa, 16 dic 2026).
+  assert.equal(u.searchParams.get("prompt"), "consent select_account");
   assert.equal(u.searchParams.get("login_hint"), PERSONA);
-  assert.equal(new URL(urlAutorizacionGmail({ clientId: "id", redirectUri: ENV.GMAIL_REDIRECT_URI }, "st", "x@otro.test")).searchParams.get("login_hint"), null);
-  // «Agregar otro correo»: sin cuenta sugerida, Google pide elegirla (y sigue pidiendo el permiso para el refresh token).
+  assert.equal(u.searchParams.get("hd"), null);
+  assert.equal(new URL(urlAutorizacionGmail({ clientId: "id", redirectUri: ENV.GMAIL_REDIRECT_URI }, "st", "x@otro.test")).searchParams.get("login_hint"), "x@otro.test");
+  assert.equal(new URL(urlAutorizacionGmail({ clientId: "id", redirectUri: ENV.GMAIL_REDIRECT_URI }, "st", "no es correo")).searchParams.get("login_hint"), null);
+  // «Agregar otro correo»: sin cuenta sugerida (y sigue pidiendo el permiso para el refresh token).
   const otro = new URL(urlAutorizacionGmail({ clientId: "id", redirectUri: ENV.GMAIL_REDIRECT_URI }, "st", null));
   assert.equal(otro.searchParams.get("login_hint"), null);
   assert.equal(otro.searchParams.get("prompt"), "consent select_account");
-  assert.equal(otro.searchParams.get("hd"), "ecomfive.io");
 });
 
 test("tokens de Google", () => {

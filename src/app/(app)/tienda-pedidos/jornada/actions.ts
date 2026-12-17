@@ -8,6 +8,7 @@ import { cargarReglas } from "@/lib/jornada/datos";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
+import { zonaElegida } from "@/lib/zona-horaria";
 
 // Pedidos de tienda › Jornada de asesores (módulo `tienda-jornada`, migración 1023). Cada acción revisa módulo y tienda en el servidor y devuelve `{ error }` como valor.
 
@@ -39,7 +40,7 @@ export async function detalleDelDia(usuarioId: string, fecha: string): Promise<{
   const supabase = createServiceClient();
   const config = await cargarReglas(supabase);
   if (!config) return { error: MIGRACION };
-  const detalle = await cargarDetalleDia(supabase, usuarioId, fecha, config.zona);
+  const detalle = await cargarDetalleDia(supabase, usuarioId, fecha, (await zonaElegida()) ?? config.zona);
   return detalle ? { detalle } : { error: "No se pudo leer lo que hizo ese día." };
 }
 

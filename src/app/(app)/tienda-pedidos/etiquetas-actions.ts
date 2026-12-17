@@ -3,7 +3,7 @@
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { cambiarEtiquetasEnShopify, liberarEsperaEnShopify } from "@/lib/tienda/escribir-shopify";
-import { ESPERA_LEVANTADA, MODULOS_FINANZAS, cambioDeDineroBloqueado, debeLevantarEsperaAlEtiquetar, etiquetasFijas, lineaSinEsperaLevantada, zonaAtc } from "@/lib/tienda/gestion-atc";
+import { ESPERA_LEVANTADA, MODULOS_FINANZAS, bloqueoDeCancelarConEtiquetas, cambioDeDineroBloqueado, debeLevantarEsperaAlEtiquetar, etiquetasFijas, lineaSinEsperaLevantada, zonaAtc } from "@/lib/tienda/gestion-atc";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { escrituraDeOrden } from "@/lib/tienda/orden-detalle";
 import { etiquetasDe } from "@/lib/tienda/ordenes-finanzas";
@@ -64,6 +64,9 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   if (!plan.agregar.length && !plan.quitar.length) return { ok: true, etiquetas: plan.final };
   const bloqueo = cambioDeDineroBloqueado(plan.agregar, plan.quitar, edita(usuario, MODULOS_FINANZAS), (o.estado_pago as string | null) ?? null);
   if (bloqueo) return { error: bloqueo };
+  // Cancelar un pedido no es un cambio de etiquetas: «Cancelar pedido» lo cancela de verdad (17 dic 2026, Kenku #2813).
+  const sinCancelar = bloqueoDeCancelarConEtiquetas(plan.agregar, o.estado_entrega as string | null);
+  if (sinCancelar) return { error: sinCancelar };
 
   let r: { etiquetas: string[]; error: string | null };
   try {

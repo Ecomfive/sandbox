@@ -18,8 +18,6 @@ import { hoyPanama } from "@/lib/tienda/programados";
 import { programadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { pedidosEnServientrega } from "@/lib/tienda/en-servientrega-datos";
 import { ActualizarEstadosPedidos } from "./actualizar-estados";
-import { EntregadosIcomfly } from "./entregados-icomfly";
-import { Suspense } from "react";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { PedidosTienda } from "./pedidos-tienda";
 
@@ -94,7 +92,6 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   ]);
   // Costa Rica despacha por Drop: sin Monday ni SISCORE (nada de «Actualizar estados»); en su lugar, lo que iComfly ya da por entregado y Shopify no.
   const esDrop = pais.codigo === PAIS_DE_DROP;
-  const unidadDeTienda = tienda ? fuente.unidadDe.get(tienda.id) ?? null : null;
   for (const p of pedidos) {
     if (p.estado === "en_camino" && entregas) p.entrega = entregas[1].get(p.id) ?? entregas[0].get(p.id) ?? null;
     p.guiaSinCargar = sinCargar.get(p.id) ?? null;
@@ -123,11 +120,6 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
               ...(usuario.modulos.includes("tienda-jornada") ? [{ texto: "Jornada", href: "/tienda-pedidos/jornada", activo: false }] : []),
             ]}
           />
-          {esDrop && tienda && unidadDeTienda && (
-            <Suspense fallback={<p className="m-0 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Revisando lo que iComfly da por entregado…</p>}>
-              <EntregadosIcomfly tiendaId={tienda.id} unidadId={unidadDeTienda} />
-            </Suspense>
-          )}
           {!esDrop && !usuario.modulosSoloLectura.includes("tienda-pedidos") && (
             <ActualizarEstadosPedidos
               tiendaId={tienda?.id ?? null}

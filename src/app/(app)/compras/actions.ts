@@ -9,6 +9,7 @@ import { rutaPropia, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { sincronizarCostosCompras } from "@/lib/finanzas/sincronizar-costos-compras";
+import { ETAPAS_HOJA } from "@/lib/finanzas/hoja-costos";
 import { descontinuadoEn } from "@/lib/producto/descontinuado-pais";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { MENSAJE_ACCION_BLOQUEADA, requireModulo, requireModuloEscritura, getUsuarioActual } from "@/lib/auth";
@@ -287,6 +288,21 @@ async function avisarCambioDeEtapa(etapa: string, compraIds: string[]) {
   after(() => avisarLlegada(createServiceClient(), { etapa, compraIds, autor }));
 }
 
+/**
+ * Una compra de la hoja de Costos de producto (En Bodega o Completado) que se corrige en Compras (unidades, monto, sus
+ * productos, la fecha de llegada) vuelve a leerse en la hoja, después de responder: antes solo se leía al cambiar la etapa,
+ * con «Traer compras» o en la tarea diaria, y la hoja seguía con el dato viejo (16 dic 2026, pedido de María José).
+ */
+function refrescarHojaCostos(compraIds: string[]) {
+  if (!compraIds.length) return;
+  after(async () => {
+    const supabase = createServiceClient();
+    const { data } = await supabase.from("wms_compras").select("etapa").in("id", compraIds.slice(0, 300));
+    if (!(data ?? []).some((c) => ETAPAS_HOJA.has(String(c.etapa)))) return;
+    await sincronizarCostosCompras(supabase, hoyPanama()).catch(() => undefined);
+  });
+}
+
 /** Devuelve el error como valor, no lo lanza: en producción Next.js oculta el mensaje de una excepción de una acción. */
 export async function crearCompra(formData: FormData): Promise<{ error?: string; codigo?: string | null; id?: string }> {
   const creador = await requireModuloEscritura("compras");
@@ -463,6 +479,7 @@ export async function actualizarCompra(formData: FormData): Promise<{ error?: st
   if (actual) {
     await anotarEventos(id, { etapa: actual.etapa, estado: actual.estado }, { etapa, estado });
     if (actual.etapa !== etapa) await avisarCambioDeEtapa(etapa, [id]);
+    else refrescarHojaCostos([id]);
     // Lo demás que cambió en la ficha, en palabras, para la Actividad.
     const nuevo: Record<string, unknown> = { ...actual, ...tipoYPais, nombre, ...cambios };
     await anotarCambios(id, [
@@ -556,6 +573,7 @@ export async function actualizarCampoCompra(
     );
     if (campo === "etapa" && String(actual.etapa) !== String(normalizado.valor)) await avisarCambioDeEtapa(String(normalizado.valor), [id]);
   }
+  if (campo !== "etapa") refrescarHojaCostos([id]);
   if (campo !== "etapa" && campo !== "estado") {
     await anotarCambios(id, [
       { campo, antes: textoDeValor(def, actual[def.columna]), despues: textoDeValor(def, normalizado.valor) },
@@ -689,6 +707,7 @@ export async function actualizarCampoComprasLote(
     await supabase.from("wms_compra_eventos").insert([...filas, ...filasPlan]);
     // Las que pasaron a Llegada a Puerto o a En Bodega (juntas, como una sola llegada) avisan a Logística o a Pagos.
     if (campo === "etapa") await avisarCambioDeEtapa(String(normalizado.valor), cambiaron);
+    else refrescarHojaCostos(cambiaron);
     await registrarAuditoriaLote(
       cambiaron.map((id) => ({
         accion: "editar_campo_compra",
@@ -1457,6 +1476,7 @@ export async function agregarProductoCompra(compraId: string, skuId: string, can
     return { error: error.message.length < 200 ? error.message : "No se pudo agregar el producto." };
   }
   await sincronizarCantidad(compraId);
+  refrescarHojaCostos([compraId]);
   await anotarCambios(compraId, [{ campo: "productoAgregado", antes: null, despues: `${sku.codigo} · ${sku.nombre} · ${textoLinea(cantidad, costo)}` }]);
   await registrarAuditoria({ accion: "agregar_producto_compra", entidad: "wms_compras", entidadId: compraId, detalle: `${sku.codigo} · ${cantidad} u.` });
   return {};
@@ -1509,6 +1529,7 @@ export async function actualizarProductoCompra(itemId: string, cantidad: number,
     .single();
   if (error || !data) return { error: "No se pudo guardar el cambio." };
   await sincronizarCantidad(data.compra_id);
+  refrescarHojaCostos([data.compra_id]);
   if (antes) {
     const sku = (Array.isArray(antes.skus_maestros) ? antes.skus_maestros[0] : antes.skus_maestros) as { codigo: string; nombre: string } | null;
     const previo = textoLinea(Number(antes.cantidad_pedida), antes.costo_unitario === null ? null : Number(antes.costo_unitario));
@@ -1535,6 +1556,7 @@ export async function quitarProductoCompra(itemId: string): Promise<{ error?: st
   const { error } = await supabase.from("wms_compra_items").delete().eq("id", itemId);
   if (error) return { error: "No se pudo quitar el producto." };
   await sincronizarCantidad(item.compra_id);
+  refrescarHojaCostos([item.compra_id]);
   const sku = (Array.isArray(item.skus_maestros) ? item.skus_maestros[0] : item.skus_maestros) as { codigo: string; nombre: string } | null;
   await anotarCambios(item.compra_id, [
     {

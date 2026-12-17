@@ -1,6 +1,7 @@
 import { normalizarTelefono } from "@/lib/crm/telefono";
 import { createServiceClient } from "@/lib/supabase/server";
 import { avisarBandeja } from "./aviso-bandeja";
+import { avisarMensajesBloqueados } from "./cuenta-bloqueada-servidor";
 import { clasificarPorTelefonos } from "./clasificar";
 import { dropshipperPorTelefonos } from "./vinculo";
 import { ORDEN_ESTADO, resumenMensaje, type EditadoEntrante, type EstadoEntrante, type MensajeEntrante, type RevocadoEntrante } from "./extraer";
@@ -68,6 +69,8 @@ export async function guardarEstados(estados: EstadoEntrante[]): Promise<void> {
     const anteriores = ORDEN_ESTADO.slice(0, ORDEN_ESTADO.indexOf(e.estado));
     await supabase.from("whatsapp_mensajes").update({ estado: e.estado }).eq("wa_id", e.waId).in("estado", anteriores);
   }
+  // Un mensaje que falla con el 131031 (cuenta bloqueada por Meta) deja una alerta crítica: así se sabe al momento, no cuando alguien lo ve en un chat.
+  await avisarMensajesBloqueados(supabase, estados.filter((e) => e.estado === "fallido"));
   await avisarBandeja();
 }
 

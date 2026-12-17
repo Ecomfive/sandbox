@@ -6,6 +6,7 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { calcularDia, estadoDia, marcasDelDia, sumarDiasJornada, tendenciasDe, type DiaCalculado, type DiaJornada, type EstadoDia, type Marca, type Severidad } from "@/lib/jornada/calculo";
 import type { DatosJornada } from "@/lib/jornada/datos";
+import { SelectorZona } from "@/components/zona-horaria/selector-zona";
 import { dur, etiquetaSemana, fechaCorta, hm, NOMBRE_ZONA, sumarDias } from "@/lib/jornada/zona";
 import { guardarReporte } from "./actions";
 import { DiaDetalle } from "./dia-jornada";
@@ -133,9 +134,12 @@ export function PanelJornada({ datos, candidatos, puedeEditar }: { datos: DatosJ
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">Qué horario tiene cada uno, qué hizo en el sistema y cuánto de lo extra es trabajo de verdad.</p>
-        <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground" title="El sistema mide en hora de Panamá; las horas se pasan a la de los horarios para que no se crucen.">
-          Todas las horas están en hora de {NOMBRE_ZONA[zona]}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <SelectorZona zona={zona} />
+          <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground" title="El sistema mide en hora de Panamá y los horarios se escribieron en la hora de Venezuela: todo se pasa a la hora elegida para que no se crucen.">
+            Todas las horas están en hora de {NOMBRE_ZONA[zona]}
+          </span>
+        </div>
       </div>
 
       <div role="tablist" aria-label="Jornada de asesores" className="flex gap-0.5 overflow-x-auto border-b border-border">
@@ -182,7 +186,7 @@ export function PanelJornada({ datos, candidatos, puedeEditar }: { datos: DatosJ
               </div>
             </div>
           </Tarjeta>
-          {activo && <DiaDetalle key={`${activo.asesor.id}|${fechaDe(dsel)}`} calculado={activo} dia={semanaDe(activo)[dsel]} fecha={fechaDe(dsel)} diaNombre={DIAS_LARGOS[dsel]} reglas={reglas} puedeEditar={puedeEditar} anotar={(horas) => anotar(activo.asesor.id, fechaDe(dsel), horas)} />}
+          {activo && <DiaDetalle key={`${activo.asesor.id}|${fechaDe(dsel)}|${zona}`} calculado={activo} dia={semanaDe(activo)[dsel]} fecha={fechaDe(dsel)} diaNombre={DIAS_LARGOS[dsel]} reglas={reglas} puedeEditar={puedeEditar} anotar={(horas) => anotar(activo.asesor.id, fechaDe(dsel), horas)} />}
         </div>
       )}
       {pestana === "sem" && !sinAsesores && (

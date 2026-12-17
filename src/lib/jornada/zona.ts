@@ -123,3 +123,10 @@ export function cicloDelDia(fecha: string, lunes: string, ancla: string | null, 
   if (cambioDesde !== null && fecha < cambioDesde) return 2;
   return cicloDeSemana(lunes, ancla, ciclos);
 }
+
+/** Cuántos minutos hay que sumarle a una hora escrita en la zona `de` para verla en la zona `a` (Venezuela → Panamá: −60). */
+export const desfaseEntreZonas = (de: ZonaHorarios, a: ZonaHorarios): number => OFFSET_ZONA[a] - OFFSET_ZONA[de];
+
+/** Una hora del día (minutos desde la medianoche) pasada de una zona a otra, sin salirse del mismo día. */
+export const horaEnOtraZona = (minutos: number | null, de: ZonaHorarios, a: ZonaHorarios): number | null =>
+  minutos === null ? null : Math.min(DIA - 1, Math.max(0, minutos + desfaseEntreZonas(de, a)));

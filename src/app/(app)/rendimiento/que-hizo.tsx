@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { Segmentado } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
+import type { ZonaHorarios } from "@/lib/jornada/zona";
 import { NOMBRE_DISPOSITIVO, duracion, etiquetaHora, horaPanama, tramosDelDia, type Bloque, type Dispositivo, type Jornada, type TramoDia } from "@/lib/rendimiento/jornada";
 import { Flecha, ListaHecho, cosasDe, hora, plural, rangoHoras } from "./piezas-ficha";
 import { PorHora } from "./por-hora";
@@ -13,22 +14,22 @@ const nombreDispositivo = (d: Dispositivo | null) => (d ? NOMBRE_DISPOSITIVO[d] 
 const textoHecho = (t: TramoDia) => [t.acciones ? plural(t.acciones, "acción", "acciones") : null, t.mensajes ? `${t.mensajes.toLocaleString("es-PA")} WhatsApp` : null].filter(Boolean).join(" · ");
 
 /** Lo que dice un rato en palabras: la línea del día no lo escribe sobre la barra. */
-function textoTramo(t: TramoDia) {
-  return [t.minutos ? rangoHoras(t.desde, t.hasta) : hora(t.desde), t.minutos ? duracion(t.minutos) : null, t.areas.map((a) => a.area).join(", ") || null, textoHecho(t) || null].filter(Boolean).join(" · ");
+function textoTramo(t: TramoDia, zona: ZonaHorarios) {
+  return [t.minutos ? rangoHoras(t.desde, t.hasta, zona) : hora(t.desde, zona), t.minutos ? duracion(t.minutos) : null, t.areas.map((a) => a.area).join(", ") || null, textoHecho(t) || null].filter(Boolean).join(" · ");
 }
 
-/** El minuto del día en Panamá. */
-const minutoDelDia = (iso: string) => horaPanama(iso) * 60 + new Date(iso).getUTCMinutes();
+/** El minuto del día en la zona (las dos, Panamá y Venezuela, tienen horas enteras de diferencia con UTC). */
+const minutoDelDia = (iso: string, zona: ZonaHorarios) => horaPanama(iso, zona) * 60 + new Date(iso).getUTCMinutes();
 
 /**
  * El día en una sola barra, de la entrada a la salida: cada rato de trabajo en su lugar real y lo vacío es pausa. Un solo tono: lo que importa es cuándo trabajó, y las áreas van escritas
  * abajo. Pulsar un rato lo abre en la lista; al pasar por encima, o con el teclado, la línea de abajo dice qué es.
  */
-function LineaDelDia({ tramos, abiertos, alElegir }: { tramos: TramoDia[]; abiertos: Set<number>; alElegir: (i: number) => void }) {
+function LineaDelDia({ tramos, abiertos, alElegir, zona }: { tramos: TramoDia[]; abiertos: Set<number>; alElegir: (i: number) => void; zona: ZonaHorarios }) {
   const [foco, setFoco] = useState<string | null>(null);
-  const inicio = Math.floor(minutoDelDia(tramos[0].desde) / 60) * 60;
-  const fin = Math.max(inicio + 60, Math.ceil(minutoDelDia(tramos.at(-1)!.hasta) / 60) * 60);
-  const lugar = (iso: string) => ((minutoDelDia(iso) - inicio) / (fin - inicio)) * 100;
+  const inicio = Math.floor(minutoDelDia(tramos[0].desde, zona) / 60) * 60;
+  const fin = Math.max(inicio + 60, Math.ceil(minutoDelDia(tramos.at(-1)!.hasta, zona) / 60) * 60);
+  const lugar = (iso: string) => ((minutoDelDia(iso, zona) - inicio) / (fin - inicio)) * 100;
   const horas = Array.from({ length: (fin - inicio) / 60 + 1 }, (_, i) => inicio / 60 + i);
   const cada = horas.length > 13 ? 2 : 1;
   return (
@@ -45,11 +46,11 @@ function LineaDelDia({ tramos, abiertos, alElegir }: { tramos: TramoDia[]; abier
               key={t.desde}
               type="button"
               aria-expanded={abierto}
-              aria-label={`Abrir el rato ${textoTramo(t)}`}
+              aria-label={`Abrir el rato ${textoTramo(t, zona)}`}
               onClick={() => alElegir(i)}
-              onFocus={() => setFoco(textoTramo(t))}
+              onFocus={() => setFoco(textoTramo(t, zona))}
               onBlur={() => setFoco(null)}
-              onMouseEnter={() => setFoco(textoTramo(t))}
+              onMouseEnter={() => setFoco(textoTramo(t, zona))}
               onMouseLeave={() => setFoco(null)}
               className={`absolute inset-y-1 min-w-1.5 rounded-[4px] transition-colors motion-reduce:transition-none ${abierto ? "bg-primario" : "bg-primario/55 hover:bg-primario"} ${anilloFoco}`}
               style={{ left: `${izquierda}%`, width: `${Math.max(lugar(t.hasta) - izquierda, 0)}%` }}
@@ -73,18 +74,18 @@ function LineaDelDia({ tramos, abiertos, alElegir }: { tramos: TramoDia[]; abier
   );
 }
 
-function BloqueDelRato({ b }: { b: Bloque }) {
+function BloqueDelRato({ b, zona }: { b: Bloque; zona: ZonaHorarios }) {
   const cosas = cosasDe(b);
   return (
     <li className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
-        <span className="text-muted-foreground tabular-nums">{b.minutos ? rangoHoras(b.desde, b.hasta) : hora(b.desde)}</span>
+        <span className="text-muted-foreground tabular-nums">{b.minutos ? rangoHoras(b.desde, b.hasta, zona) : hora(b.desde, zona)}</span>
         <span className="font-medium">{b.pagina ?? "Sin página anotada"}</span>
         <span className="text-muted-foreground">{[b.area, b.minutos ? duracion(b.minutos) : null, b.minutos ? nombreDispositivo(b.dispositivo) : null].filter(Boolean).join(" · ")}</span>
       </div>
       {cosas.length > 0 && (
         <div className="pl-3">
-          <ListaHecho cosas={cosas} />
+          <ListaHecho cosas={cosas} zona={zona} />
         </div>
       )}
     </li>
@@ -102,7 +103,7 @@ function Th({ children, clase = "" }: { children: ReactNode; clase?: string }) {
   );
 }
 
-function FilaTramo({ t, abierta, alPulsar, fila }: { t: TramoDia; abierta: boolean; alPulsar: () => void; fila: (el: HTMLTableRowElement | null) => void }) {
+function FilaTramo({ t, abierta, alPulsar, fila, zona }: { t: TramoDia; abierta: boolean; alPulsar: () => void; fila: (el: HTMLTableRowElement | null) => void; zona: ZonaHorarios }) {
   const hecho = textoHecho(t);
   return (
     <Fragment>
@@ -118,7 +119,7 @@ function FilaTramo({ t, abierta, alPulsar, fila }: { t: TramoDia; abierta: boole
             className={`flex items-center gap-1 rounded text-left whitespace-nowrap tabular-nums ${anilloFoco}`}
           >
             <Flecha abierta={abierta} />
-            {t.minutos ? rangoHoras(t.desde, t.hasta) : hora(t.desde)}
+            {t.minutos ? rangoHoras(t.desde, t.hasta, zona) : hora(t.desde, zona)}
           </button>
         </td>
         <td className={`${CELDA} font-medium whitespace-nowrap tabular-nums`}>{t.minutos ? duracion(t.minutos) : "—"}</td>
@@ -152,7 +153,7 @@ function FilaTramo({ t, abierta, alPulsar, fila }: { t: TramoDia; abierta: boole
           <td colSpan={6} className="bg-muted/30 px-4 py-2.5 whitespace-normal">
             <ol className="m-0 flex list-none flex-col gap-2 border-l-2 border-primario/40 p-0 pl-3">
               {t.bloques.map((b) => (
-                <BloqueDelRato key={b.desde} b={b} />
+                <BloqueDelRato key={b.desde} b={b} zona={zona} />
               ))}
             </ol>
           </td>
@@ -199,10 +200,10 @@ export function QueHizo({ j, horaInicial }: { j: Jornada; horaInicial: number | 
         />
       </div>
       {vista === "horas" ? (
-        <PorHora horas={j.horas} inicial={horaInicial} />
+        <PorHora horas={j.horas} inicial={horaInicial} zona={j.zona} />
       ) : tramos.length ? (
         <>
-          <LineaDelDia tramos={tramos} abiertos={abiertos} alElegir={elegirEnLinea} />
+          <LineaDelDia tramos={tramos} abiertos={abiertos} alElegir={elegirEnLinea} zona={j.zona} />
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full border-collapse">
               <thead>
@@ -220,6 +221,7 @@ export function QueHizo({ j, horaInicial }: { j: Jornada; horaInicial: number | 
                   <FilaTramo
                     key={t.desde}
                     t={t}
+                    zona={j.zona}
                     abierta={abiertos.has(i)}
                     alPulsar={() => alternar(i)}
                     fila={(el) => {

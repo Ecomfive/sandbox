@@ -7,6 +7,8 @@ import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { Tooltip } from "@/components/ui/tooltip";
+import { SelectorZona } from "@/components/zona-horaria/selector-zona";
+import type { ZonaHorarios } from "@/lib/jornada/zona";
 import { MINUTOS_PAUSA, NOMBRE_DISPOSITIVO, duracion, etiquetaHora, rangoDeHoras, type Jornada } from "@/lib/rendimiento/jornada";
 import { cargarFicha } from "./actions";
 import { Flecha, hora } from "./piezas-ficha";
@@ -109,8 +111,8 @@ export function ContenidoFicha({ nombre, dia, jornada: j, horaInicial }: { nombr
         {nombre} <span className="font-normal text-muted-foreground">· {fechaLarga(dia)}</span>
       </h3>
       <KpiGrid compacta>
-        <KpiCard compacta titulo="Entrada" valor={hora(j.entrada)} />
-        <KpiCard compacta titulo="Salida" valor={hora(j.salida)} />
+        <KpiCard compacta titulo="Entrada" valor={hora(j.entrada, j.zona)} />
+        <KpiCard compacta titulo="Salida" valor={hora(j.salida, j.zona)} />
         <KpiCard compacta titulo="Tiempo activo" valor={duracion(j.minutosActivos)} />
         <KpiCard
           compacta
@@ -200,7 +202,7 @@ function TiraHoras({ persona, alPulsar }: { persona: FilaEquipo; alPulsar: (h: n
 const COLUMNAS = ["Persona", "Horas", "Entrada", "Salida", "Tiempo activo", "Pausas", "Acciones", "Más tiempo en"];
 
 /** El equipo en un día. Pulsar a una persona despliega su ficha ahí mismo; la dirección de la página la recuerda, para compartirla o cambiar de día con ella abierta. */
-export function PanelRendimiento({ equipo, dia, hoy, personaInicial, horaInicial }: { equipo: FilaEquipo[]; dia: string; hoy: string; personaInicial: string | null; horaInicial: number | null }) {
+export function PanelRendimiento({ equipo, dia, hoy, personaInicial, horaInicial, zona }: { equipo: FilaEquipo[]; dia: string; hoy: string; personaInicial: string | null; horaInicial: number | null; zona: ZonaHorarios }) {
   const [abierta, setAbierta] = useState<{ id: string; hora: number | null } | null>(personaInicial ? { id: personaInicial, hora: horaInicial } : null);
 
   function mostrar(id: string | null, h: number | null = null) {
@@ -236,7 +238,10 @@ export function PanelRendimiento({ equipo, dia, hoy, personaInicial, horaInicial
             Hoy
           </Link>
         )}
-        <span className="ml-auto text-sm text-muted-foreground first-letter:uppercase">{fechaLarga(dia)}</span>
+        <span className="ml-auto flex flex-wrap items-center gap-3">
+          <SelectorZona zona={zona} />
+          <span className="text-sm text-muted-foreground first-letter:uppercase">{fechaLarga(dia)}</span>
+        </span>
       </nav>
 
       <section aria-labelledby="titulo-equipo" className="flex flex-col gap-4">
@@ -284,8 +289,8 @@ export function PanelRendimiento({ equipo, dia, hoy, personaInicial, horaInicial
                       <td className={claseCeldaColumna}>
                         <TiraHoras persona={p} alPulsar={(h) => mostrar(p.id, h)} />
                       </td>
-                      <td className={`${claseCeldaColumna} tabular-nums`}>{hora(p.entrada)}</td>
-                      <td className={`${claseCeldaColumna} tabular-nums`}>{hora(p.salida)}</td>
+                      <td className={`${claseCeldaColumna} tabular-nums`}>{hora(p.entrada, zona)}</td>
+                      <td className={`${claseCeldaColumna} tabular-nums`}>{hora(p.salida, zona)}</td>
                       <td className={`${claseCeldaColumna} tabular-nums`}>{p.entrada ? duracion(p.minutosActivos) : "Sin actividad"}</td>
                       <td className={`${claseCeldaColumna} tabular-nums`}>{p.pausas ? `${p.pausas} · ${duracion(p.minutosPausa)}` : "—"}</td>
                       <td className={`${claseCeldaColumna} tabular-nums`}>{p.acciones || "—"}</td>
@@ -295,7 +300,7 @@ export function PanelRendimiento({ equipo, dia, hoy, personaInicial, horaInicial
                       <tr className="border-b border-border last:border-0">
                         <td colSpan={COLUMNAS.length} className="bg-muted/30 p-0 whitespace-normal">
                           <div className="sticky left-0 max-w-[calc(100vw-2rem)] p-4">
-                            <FichaPersona key={`${p.id}-${abierta.hora}`} id={p.id} nombre={p.nombre} dia={dia} horaInicial={abierta.hora} />
+                            <FichaPersona key={`${p.id}-${abierta.hora}-${zona}`} id={p.id} nombre={p.nombre} dia={dia} horaInicial={abierta.hora} />
                           </div>
                         </td>
                       </tr>
