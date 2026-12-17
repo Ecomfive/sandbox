@@ -7,7 +7,10 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { cargarCodigosProductos } from "@/lib/wms/codigos-producto";
 import { claveDanado, diasDesde, marcasDeDanado, type MovimientoDanado } from "@/lib/wms/defectuosos";
+import { firmarPruebas, leerPruebas } from "@/lib/wms/diferencias-servidor";
+import { obtenerOpcionesSkuMaestro } from "@/lib/wms/skus-maestros";
 import type { FilaDefectuoso } from "./def-defectuosos";
+import { RegistrosDefectuosos, type RegistroVista } from "./registros";
 import { TablaDefectuosos } from "./tabla-defectuosos";
 
 export const metadata = { title: "Defectuosos" };
@@ -83,6 +86,39 @@ export default async function DefectuososPage() {
 
   const puedeTransferir = alcanceInventario(usuario) === "total";
 
+  // El registro de dañados y diferencias (1035). Solo lo que anota bodega: los costos y lo que decide Finanzas no se piden aquí.
+  const puedeRegistrar = alcanceInventario(usuario) !== "lectura";
+  const [regR, opciones] = await Promise.all([
+    supabase
+      .from("wms_diferencias")
+      .select("id, numero, fecha, creado_en, origen, motivo, tienda, producto, unidades, descripcion, compra_codigo, pedido, guia, creado_por, creado_por_nombre, pruebas, anulado_en, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en")
+      .eq("pais_id", pais.id)
+      .order("creado_en", { ascending: false })
+      .limit(300),
+    puedeRegistrar ? obtenerOpcionesSkuMaestro(supabase) : Promise.resolve([]),
+  ]);
+  const crudos = (regR.data ?? []) as Record<string, unknown>[];
+  const firmas = await firmarPruebas(supabase, crudos.slice(0, 80).flatMap((r) => leerPruebas(r.pruebas).map((p) => p.ruta)));
+  const registros: RegistroVista[] = crudos.map((r) => ({
+    id: String(r.id),
+    numero: Number(r.numero),
+    fecha: String(r.fecha),
+    creadoEn: String(r.creado_en),
+    origen: String(r.origen),
+    motivo: String(r.motivo),
+    tienda: String(r.tienda),
+    producto: String(r.producto),
+    unidades: Number(r.unidades),
+    descripcion: (r.descripcion as string | null) ?? null,
+    compra: (r.compra_codigo as string | null) ?? null,
+    pedido: (r.pedido as string | null) ?? null,
+    guia: (r.guia as string | null) ?? null,
+    por: (r.creado_por_nombre as string | null) ?? null,
+    pruebas: leerPruebas(r.pruebas).flatMap((p) => (firmas.has(p.ruta) ? [{ url: firmas.get(p.ruta)!, video: p.video }] : [])),
+    anulado: !!r.anulado_en,
+    anulable: puedeRegistrar && (r.creado_por === usuario.id || puedeTransferir) && !r.reclamo_resultado && !r.merma_aprobada_en && !r.movimiento_id && !r.cobrado_en,
+  }));
+
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Defectuosos" oculto />
@@ -91,7 +127,10 @@ export default async function DefectuososPage() {
           No se pudieron cargar las bodegas.
         </p>
       ) : (
-        <TablaDefectuosos filas={filas} bodegas={bodegas.filter((b) => b.activa !== false).map((b) => ({ id: b.id, nombre: b.nombre }))} puedeTransferir={puedeTransferir} />
+        <>
+          <TablaDefectuosos filas={filas} bodegas={bodegas.filter((b) => b.activa !== false).map((b) => ({ id: b.id, nombre: b.nombre }))} puedeTransferir={puedeTransferir} />
+          <RegistrosDefectuosos registros={registros} opciones={opciones} bodegas={bodegas.filter((b) => b.activa !== false).map((b) => ({ id: b.id, nombre: b.nombre }))} puedeEscribir={puedeRegistrar} sinTabla={!!regR.error} />
+        </>
       )}
     </Pagina>
   );

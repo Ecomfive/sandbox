@@ -216,6 +216,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
   ],
   "/costos-mercancia": [
     { etiqueta: "Costos de producto", href: "/costos-mercancia" },
+    { etiqueta: "Mermas y reclamos", href: "/costos-mercancia/mermas" },
     { etiqueta: "Histórico (Excel)", href: "/costos-mercancia/lotes" },
   ],
   // Facturas del equipo (16 dic 2026, migración 1033): lo de cada quien, la bandeja de María José y las suscripciones.

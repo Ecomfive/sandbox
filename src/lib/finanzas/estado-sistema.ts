@@ -268,6 +268,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1032", que: "Costos de producto: aprobar o no el costo calculado de cada compra", prueba: { tipo: "columna", nombre: "fin_costos_lotes", columna: "aprobacion" } },
   { migracion: "1033", que: "Facturas del equipo: correos conectados, facturas leídas y suscripciones con su día de cobro", prueba: { tipo: "tabla", nombre: "fac_facturas" } },
   { migracion: "1034", que: "Facturas del equipo: más de un correo por persona", prueba: { tipo: "columna", nombre: "fac_gmail", columna: "id" } },
+  { migracion: "1035", que: "Recepción, dañados y mermas: registro de diferencias de bodega, mermas y reclamos", prueba: { tipo: "tabla", nombre: "wms_diferencias" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

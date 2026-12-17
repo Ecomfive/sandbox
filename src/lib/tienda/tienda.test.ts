@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepararContexto } from "../publicaciones/vincular";
 import { pedidosPorDia, productosVendidos, resumirPedidos, type LineaVendida, type PedidoResumen } from "./resumen";
-import { buscadorPorSku, nombreVariante, sugerirParaVariante, textosDeSku, tituloVariante, unionesPorSku } from "./vincular-variante";
+import { buscadorPorSku, nombreVariante, sugerirParaVariante, esVarianteDeServicio, textosDeSku, tituloVariante, unionesPorSku } from "./vincular-variante";
 
 const p = (estado: PedidoResumen["estado"], total: number, unidades = 1, creado = "2026-11-02T15:00:00Z"): PedidoResumen => ({ estado, total, unidades, creado });
 
@@ -120,4 +120,12 @@ test("con nuestro «N.º/SKU» la variante se une sola; un número ajeno o una d
     ),
     [{ id: "a", skuId: "po" }],
   );
+});
+
+test("un envío prioritario o una garantía no es un producto de bodega", () => {
+  assert.equal(esVarianteDeServicio("CR000-ENVIO-PRIORITARIO", "Envío Express Prioritario"), true);
+  assert.equal(esVarianteDeServicio(null, "Garantía extendida"), true);
+  assert.equal(esVarianteDeServicio("0123/ACEITE/ENVIOLET", "Aceite"), false);
+  assert.equal(esVarianteDeServicio("1431/LENTES/SMART/250", "LENTES SMART ZOOM"), false);
+  assert.equal(esVarianteDeServicio("", "Lentes con envío gratis"), false);
 });
