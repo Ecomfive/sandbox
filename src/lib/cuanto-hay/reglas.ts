@@ -73,6 +73,37 @@ export interface PreguntaCuantoHay {
   variantes: VarianteCuantoHay[];
   /** Las observaciones entre despacho y quien pidió, de la más vieja a la más nueva. */
   mensajes: MensajeCuantoHay[];
+  /** El producto del catálogo por el que se preguntó (para abrir su ficha en Inventario). */
+  skuId: string | null;
+  /** Lo contado que el inventario de Despacho no refleja (16 dic 2026): vacío = cuadra, o ya se movió el producto después de la respuesta. */
+  descuadres: Descuadre[];
+}
+
+/** Un producto (o variante) cuyo inventario de Despacho no coincide con lo que contó despacho. */
+export interface Descuadre {
+  /** La variante («Beige / S»), o null si es el producto solo. */
+  variante: string | null;
+  contado: number;
+  inventario: number;
+  /** Para corregirlo ahí mismo: el producto (o variante), la bodega Despacho y si maneja vencimiento (se corrige por lote, en su ficha). */
+  skuId: string;
+  bodegaId: string;
+  bodegaNombre: string;
+  manejaVencimiento: boolean;
+}
+
+/**
+ * Lo contado contra lo que dice el inventario de Despacho (16 dic 2026, pedido de Jhokser: Yiletsi contó 119 y la ficha decía 111, sin ningún aviso). Solo cuenta como
+ * descuadre si **nadie movió ese producto en Despacho después de la respuesta** (una venta o un traslado cambian el número sin que nada esté mal) y los números difieren.
+ */
+export function descuadresDeConteo(items: (Descuadre & { movioDespues: boolean })[]): Descuadre[] {
+  return items.filter((i) => !i.movioDespues && i.contado !== i.inventario).map(({ movioDespues: _m, ...d }) => d);
+}
+
+/** «Inventario 111 · se contaron 119: difiere en 8». */
+export function textoDescuadre(d: Descuadre): string {
+  const dif = Math.abs(d.contado - d.inventario);
+  return `${d.variante ? `${d.variante}: ` : ""}el inventario dice ${d.inventario.toLocaleString("es-PA")} y se contaron ${d.contado.toLocaleString("es-PA")} (${d.contado > d.inventario ? "faltan" : "sobran"} ${dif.toLocaleString("es-PA")} en el sistema)`;
 }
 
 /** La nota, limpia: sin espacios de más y hasta 300 caracteres; vacía = null. */

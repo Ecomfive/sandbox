@@ -12,6 +12,7 @@ import type { Afinado } from "@/lib/permisos/afinado";
  * historial completo en /usuarios/auditoria.
  */
 export const MODULO_DE_ENTIDAD: Record<string, string> = {
+  fin_tiendas_cuentas: "tesoreria",
   jornada_asesores: "tienda-jornada",
   despacho_pedidos_inventario: "despacho-pedir-inventario",
   despacho_retiros_bodega: "despacho-pedir-inventario",
@@ -20,6 +21,9 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   fin_reglas: "libro-movimientos",
   fin_costos_lotes: "costos-mercancia",
   fin_bienes_uso: "bienes-de-uso",
+  fac_gmail: "facturas-equipo",
+  fac_facturas: "facturas-equipo",
+  fac_suscripciones: "facturas-equipo",
   fin_config: "estado-resultados",
   mkt_meta_campanas: "rentabilidad",
   mkt_meta_reglas: "rentabilidad",
@@ -106,6 +110,7 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   whatsapp_plantillas: "crm-dropshippers",
   whatsapp_respuestas_rapidas: "crm-dropshippers",
   wms_compras: "compras",
+  wms_diferencias: "inventario",
   wms_rutas_envio: "compras",
   retiros: "retiros",
   cuentas_retiro: "retiros",

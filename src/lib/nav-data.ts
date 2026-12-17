@@ -16,6 +16,8 @@ export interface NavItem {
   rutas?: string[];
   /** Solo se ofrece cuando la plataforma Dropi tiene datos en el país elegido. */
   dropi?: boolean;
+  /** Países donde esta página **no** se ofrece (16 dic 2026: Envíos Delivery es de Panamá y confundía a quien cambiaba a Costa Rica, donde el despacho es Drop). */
+  sinPaises?: string[];
   /** El frente al que pertenece. Sin frente la página va «afuera» de los tres (es de toda la empresa). */
   frente?: FrenteId;
   /** Cómo se ve el nombre en el menú lateral cuando no cabe en una línea: cada texto va en su propia línea. El nombre completo
@@ -126,7 +128,7 @@ const AREAS: NavSection[] = [
       // Cambios y reembolsos. Inventario despacho (aparte desde el 25 nov 2026): Mercancía existente, Solicitud de inventario y Archivos de solicitudes. Tiendas Shopify: Productos. Cada pestaña sigue con su propio permiso.
       { label: "Pedidos de tienda", href: "/tienda-pedidos", frente: "tienda" },
       { label: "Reportería de pedidos", href: "/tienda-reporteria", frente: "tienda" },
-      { label: "Envíos Delivery", href: "/despacho-ciudad", frente: "tienda" },
+      { label: "Envíos Delivery", href: "/despacho-ciudad", frente: "tienda", sinPaises: ["CR"] },
       // Inventario despacho (25 nov 2026, pedido del equipo: «no es lo mismo que los envíos»): lo del stock de despacho, aparte.
       { label: "Inventario despacho", href: "/inventario-despacho", frente: "tienda" },
       { label: "Tiendas Shopify", href: "/tienda-tiendas", frente: "tienda" },
@@ -166,6 +168,7 @@ const AREAS: NavSection[] = [
       { label: "Balance general", href: "/balance-general", grupo: "Contabilidad y cierre" },
       { label: "Costos de producto", href: "/costos-mercancia", grupo: "Contabilidad y cierre" },
       { label: "Bienes de uso", href: "/bienes-de-uso", grupo: "Contabilidad y cierre" },
+      { label: "Facturas del equipo", href: "/facturas-equipo", grupo: "Contabilidad y cierre" },
       { label: "Ventas por tienda", href: "/ventas-tiendas", grupo: "Comercial" },
       { label: "Clientes y marketing", href: "/clientes-marketing", grupo: "Comercial" },
       { label: "Conciliación de Retiros", href: "/retiros", dropi: true, grupo: "Proveeduría Dropi" },
@@ -222,9 +225,9 @@ export function agruparPaginas(items: NavItem[]): { grupo: string | null; items:
 export const PRONTO_NAV: string[] = ["Contrataciones"];
 
 /** Las áreas del menú para un país: sin las páginas de Dropi si Dropi no tiene datos allí, y sin áreas vacías. */
-export function construirAreas(plataformasPais: { nombre: string; tieneDatos: boolean }[]): NavSection[] {
+export function construirAreas(plataformasPais: { nombre: string; tieneDatos: boolean }[], codigoPais?: string): NavSection[] {
   const hayDropi = plataformasPais.some((p) => p.nombre === "Dropi" && p.tieneDatos);
-  return AREAS.map((area) => ({ ...area, items: area.items.filter((item) => !item.dropi || hayDropi) })).filter(
+  return AREAS.map((area) => ({ ...area, items: area.items.filter((item) => (!item.dropi || hayDropi) && !(codigoPais && item.sinPaises?.includes(codigoPais))) })).filter(
     (area) => area.items.length > 0 || area.mostrarVacia
   );
 }
@@ -281,6 +284,13 @@ const MODULO_DE_ENTRADA: Record<string, string> = { "/inventario-despacho": "des
  * La entrada sale en el menú si la persona tiene cualquiera de ellos, y la lleva a la primera pestaña que puede abrir.
  */
 export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string }[]> = {
+  // Facturas del equipo (16 dic 2026): la bandeja de revisión es solo de quien revisa (María José).
+  "/facturas-equipo": [
+    { href: "/facturas-equipo", modulo: "facturas-equipo" },
+    { href: "/facturas-equipo/bandeja", modulo: "revisar-facturas" },
+    { href: "/facturas-equipo/suscripciones", modulo: "facturas-equipo" },
+    { href: "/facturas-equipo/equipo", modulo: "revisar-facturas" },
+  ],
   "/pedidos-dropi": [
     { href: "/pedidos-dropi", modulo: "pedidos-dropi" },
     { href: "/pedidos-dropi/resumen", modulo: "pedidos-dropi-resumen" },

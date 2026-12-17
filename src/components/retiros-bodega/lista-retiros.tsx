@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { Campo } from "@/components/ui/campo-ficha";
@@ -11,7 +11,8 @@ import { FichaCrear } from "@/components/ui/ficha-crear";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
 import { enlacesDeRetiro, prepararSubidaRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
-import { CalendarioIcon, EnvioIcon, InventarioIcon } from "@/lib/nav-icons";
+import { CalendarioIcon, EnvioIcon, FlechaArribaIcon, InventarioIcon } from "@/lib/nav-icons";
+import { Tooltip } from "@/components/ui/tooltip";
 import { archivoAdmitido, BUCKET_RETIROS, etiquetaTipo, MAX_NOTA, MAX_TITULO, TIPOS_RETIRO } from "@/lib/retiros-bodega/reglas";
 import { supabase } from "@/lib/supabase/client";
 import type { DefTabla } from "@/lib/tabla/motor";
@@ -96,11 +97,61 @@ function Acciones({ f, puedeSubir }: { f: FilaRetiro; puedeSubir: boolean }) {
   );
 }
 
+/** El orden por fecha de la lista (más recientes primero por omisión), que cada persona deja a su gusto en su navegador. */
+type OrdenFecha = "desc" | "asc";
+const CLAVE_ORDEN = "retiros-bodega-orden-fecha-v1";
+const oyentes = new Set<() => void>();
+/** Si el navegador no deja guardar, el orden elegido dura lo que la página siga abierta. */
+let memoria: OrdenFecha | null = null;
+const leerOrden = (): OrdenFecha => {
+  try {
+    return localStorage.getItem(CLAVE_ORDEN) === "asc" ? "asc" : "desc";
+  } catch {
+    return "desc";
+  }
+};
+function cambiarOrden(o: OrdenFecha) {
+  try {
+    localStorage.setItem(CLAVE_ORDEN, o);
+  } catch {
+    memoria = o;
+  }
+  oyentes.forEach((f) => f());
+}
+const suscribir = (f: () => void) => {
+  oyentes.add(f);
+  return () => void oyentes.delete(f);
+};
+const ordenActual = (): OrdenFecha => memoria ?? leerOrden();
+function useOrdenFecha(): OrdenFecha {
+  return useSyncExternalStore(suscribir, ordenActual, () => "desc");
+}
+
+/** «Fecha» con su flecha: la flecha hacia abajo es de lo más reciente a lo más antiguo; al pulsarla se invierte. */
+function EncabezadoFecha() {
+  const orden = useOrdenFecha();
+  const reciente = orden === "desc";
+  return (
+    <Tooltip texto={reciente ? "Más recientes primero" : "Más antiguos primero"}>
+      <button
+        type="button"
+        onClick={() => cambiarOrden(reciente ? "asc" : "desc")}
+        aria-label={`Fecha: ${reciente ? "más recientes primero" : "más antiguos primero"}. Pulsa para invertir el orden`}
+        className={`-mx-1 inline-flex min-h-8 items-center gap-1 rounded px-1 uppercase hover:bg-muted ${anilloFoco}`}
+      >
+        Fecha
+        <FlechaArribaIcon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${reciente ? "rotate-180" : ""}`} />
+      </button>
+    </Tooltip>
+  );
+}
+
 const columnas = (puedeSubir: boolean): ColumnaTabla<FilaRetiro>[] => [
   { id: "numero", label: "Retiro", ocultable: false, clase: "font-semibold text-primario whitespace-nowrap", render: (f) => num(f.numero) },
   {
     id: "fecha",
     label: "Fecha",
+    encabezado: <EncabezadoFecha />,
     ocultable: true,
     clase: "whitespace-nowrap",
     render: (f) => (f.fecha ? dia(f.fecha) : <span className="text-muted-foreground">Subido <FechaHora iso={f.creadoEn} /></span>),
@@ -162,10 +213,17 @@ async function subir(datos: FormData): Promise<{ error?: string }> {
  */
 export function ListaRetiros({ filas, puedeSubir }: { filas: FilaRetiro[]; puedeSubir: boolean }) {
   const router = useRouter();
+  const orden = useOrdenFecha();
+  // La fecha de la columna «Fecha»: la del retiro o, si no la trae, la de subida; a igual fecha, por número.
+  const ordenadas = [...filas].sort((a, b) => {
+    const diaDe = (f: FilaRetiro) => f.fecha ?? f.creadoEn.slice(0, 10);
+    const r = diaDe(a).localeCompare(diaDe(b)) || a.numero - b.numero;
+    return orden === "desc" ? -r : r;
+  });
   return (
     <TablaDatos
       def={DEF}
-      filas={filas}
+      filas={ordenadas}
       columnas={columnas(puedeSubir)}
       iconos={ICONOS}
       nombre={NOMBRE}

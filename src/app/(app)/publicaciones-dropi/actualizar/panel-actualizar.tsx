@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import {
+  AUTO_DROPI,
   CUENTAS,
   GRUPOS,
   LECTORES,
@@ -124,7 +125,13 @@ export function PanelActualizarDropi({
   iniciar = null,
   alCambiarEnMarcha,
   paises = null,
+  automatica = false,
 }: {
+  /**
+   * La abrió la extensión sola (`?auto=pa`, 16 dic 2026): arranca sin preguntar, no espera a que alguien inicie sesión ni retoma la de otra persona, y al
+   * terminar (o si no tocaba) le avisa a la extensión para que cierre la pestaña.
+   */
+  automatica?: boolean;
   /** Los países que la persona puede actualizar (11 dic 2026: ya no es solo Hernán); null = todos. Las demás cuentas no salen. */
   paises?: PaisProveedor[] | null;
   disponible: boolean;
@@ -201,6 +208,8 @@ export function PanelActualizarDropi({
 
   /** Espera a que la pestaña del país (o la de Drop) tenga la sesión de proveedor: si falta, la pone al frente y avisa. */
   async function asegurarSesion(pais: Sitio): Promise<boolean> {
+    // La automática no espera ni trae Dropi al frente: si la sesión no está lista, esa parte queda con error y sigue.
+    if (automatica) return sesionValida(pais, await revisarSesion(pais, false).catch(() => null)) === "ok";
     let mostrada = false;
     while (!detener.current) {
       const s = await revisarSesion(pais, true).catch(() => null);
@@ -232,11 +241,18 @@ export function PanelActualizarDropi({
     setError(null);
     detener.current = false;
     const partes = PARTES.filter((p) => lectores.includes(p.lector)).map((p) => p.clave);
-    const r = await empezarActualizacion(partes).catch(() => ({ error: "No se pudo empezar la actualización.", id: undefined, subidas: undefined }));
+    const r: Awaited<ReturnType<typeof empezarActualizacion>> = await empezarActualizacion(partes, automatica).catch(() => ({ error: "No se pudo empezar la actualización." }));
     setEmpezando(false);
+    if (r.omitida) {
+      arrancando.current = false;
+      setError(`No tocaba: la próxima automática es a las ${r.proxima ? hora(r.proxima) : "?"}.`);
+      return finAutomatica(r.proxima ?? null);
+    }
     if (r.error || !r.id || !r.subidas) {
       arrancando.current = false;
-      return setError(r.error ?? "No se pudo empezar la actualización.");
+      setError(r.error ?? "No se pudo empezar la actualización.");
+      if (automatica) void finAutomatica(null);
+      return;
     }
     setCorriendo({ id: r.id, pedidas: partes, pasos: Object.fromEntries(partes.map((p) => [p, { estado: "espera", detalle: "En espera" }])), avance: "Revisando la sesión de Dropi…", esperandoSesion: null, terminado: null });
     await correr(r.id, partes, r.subidas, [], false);
@@ -309,7 +325,14 @@ export function PanelActualizarDropi({
     const fin = await terminarActualizacion(id, detener.current).catch(() => ({ estado: undefined }));
     setCorriendo((c) => (c ? { ...c, avance: "", esperandoSesion: null, terminado: fin.estado ?? "con_fallos" } : c));
     arrancando.current = false;
+    if (automatica) return finAutomatica(new Date(Date.now() + AUTO_DROPI.cadaHoras * 3_600_000).toISOString());
     router.refresh();
+  }
+
+  /** La automática terminó o no tocaba: la extensión cierra esta pestaña y vuelve a intentar a la hora `proxima`. */
+  async function finAutomatica(proxima: string | null) {
+    if (!automatica) return;
+    await pedirExtension({ tipo: "auto-fin", proxima }).catch(() => null);
   }
 
   /** Espera a que el lector termine en la pestaña del sitio, mostrando lo que va leyendo. Devuelve el error o null. */
@@ -336,7 +359,8 @@ export function PanelActualizarDropi({
 
   // Al abrir la página con una actualización todavía en curso (se recargó a medias), se retoma: barra, lo que hace y lo que falta.
   useEffect(() => {
-    if (extension !== "lista" || retomada.current || arrancando.current) return;
+    // La automática nunca retoma: la que está a medias puede ser de otro Chrome.
+    if (automatica || extension !== "lista" || retomada.current || arrancando.current) return;
     const c = corridas.find((x) => x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS);
     if (!c) return;
     retomada.current = true;
@@ -364,7 +388,10 @@ export function PanelActualizarDropi({
   useEffect(() => {
     if (!iniciar?.length || iniciada.current || extension !== "lista") return;
     iniciada.current = true;
-    if (arrancando.current || corridas.some((x) => x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS)) return;
+    if (arrancando.current || corridas.some((x) => x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS)) {
+      if (automatica) void finAutomatica(new Date(Date.now() + 30 * 60_000).toISOString());
+      return;
+    }
     void Promise.resolve().then(() => actualizar(iniciar));
     // `actualizar` usa el estado más reciente por sus propios setters; solo importa que la extensión ya respondió.
     // eslint-disable-next-line react-hooks/exhaustive-deps

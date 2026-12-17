@@ -11,6 +11,13 @@ export const DE_ASESOR = /requer|human|asesor|traspas|handoff|handover|escala/i;
 const NOMBRE_QUE_INTERESA = /humano|human|handoff|requer|traspas|etiqueta|log|reparto|desactiv|disabled|notific|alerta|aviso|webhook|atencion|pendient/i;
 export const nombresQueInteresan = (nombres: readonly string[]) => nombres.filter((n) => NOMBRE_QUE_INTERESA.test(n)).slice(0, 80);
 
+/**
+ * Las funciones del conector que hablan de pedidos, guías, envíos, entregas, cancelaciones o de Drop (16 dic 2026, Costa Rica: Drop es el despacho y está conectado a
+ * iComfly; hay que ver si por ahí se lee el estado de cada pedido). Solo los nombres, nunca datos. Sin límite de largo en el nombre; hasta 60 nombres.
+ */
+export const FUNCIONES_DE_PEDIDOS = /pedido|orden|order|guia|envio|drop|entreg|acredit|cancel|transport|despach|courier|fulfil|shipment|venta/i;
+export const funcionesDePedidos = (nombres: readonly string[]) => nombres.filter((n) => FUNCIONES_DE_PEDIDOS.test(n)).slice(0, 60);
+
 /** Sin números largos, correos ni enlaces. */
 export const sinDatos = (t: string) =>
   t
@@ -21,7 +28,7 @@ export const sinDatos = (t: string) =>
     .trim();
 
 /** Qué valor se le da a un parámetro, según cómo se llame. */
-export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion";
+export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion" | "pedido" | "estado";
 export type Valores = Partial<Record<Dato, string | number>>;
 
 function datoDe(nombre: string, tipo: string): Dato | null {
@@ -29,6 +36,8 @@ function datoDe(nombre: string, tipo: string): Dato | null {
   if (/^(limite|limit|top|cantidad|max|n)$/.test(n)) return "limite";
   if (/^(dias|days|ultimos_dias|rango_dias)$/.test(n)) return "dias";
   if (/conversa|conversation|chat_id/.test(n)) return "conversacion";
+  if (/^(pedido|order|orden|pedido_id|order_id|orden_id|id_pedido|numero_pedido|order_number|pedidoid|orderid|identificador)$/.test(n)) return "pedido";
+  if (/^(estado|status)$/.test(n)) return "estado";
   if (/etiqueta|label|tag/.test(n)) return /(^|_)id$/.test(n) || tipo === "integer" || tipo === "number" ? "etiquetaId" : "etiqueta";
   if (/^(texto|query|busqueda|buscar|q|palabra|frase|termino|search|keyword)$/.test(n)) return "texto";
   return null;
@@ -199,4 +208,49 @@ export function canalesYNumeros(recientes: unknown, pendientes: unknown): { line
 /** Al abrir los chats que la lista da sin número: si el detalle sí lo trae, por canal. */
 export function detalleSinNumero(abiertos: readonly { canal: string; contacto: unknown }[]): string {
   return cuentaDe(abiertos.map((a) => `canal ${a.canal}, detalle ${estadoDelNumero(esObjeto(a.contacto) ? a.contacto.phone_number : null)}`));
+}
+
+/** Los campos de una respuesta que dicen en qué va un pedido (estado, transportadora, recaudo, acreditado…). */
+const CAMPO_DE_ESTADO = /estado|status|situacion|state|recaudo|acredit|novedad|transportadora|courier|carrier|logist|entrega|despacho|guia_estado|evento|event/i;
+
+/**
+ * Qué valores toman los campos de estado de una lista de pedidos, con cuántas veces sale cada uno («estado=ENTREGADO (3)»): solo textos cortos que no parezcan una
+ * guía, un teléfono ni un correo, nunca nombres ni direcciones. Sirve para ver cómo refleja iComfly lo que pasa en Drop (16 dic 2026).
+ */
+export function valoresDeEstado(datos: unknown, max = 30): string[] {
+  const cuenta = new Map<string, number>();
+  const ver = (v: unknown, fondo: number) => {
+    if (Array.isArray(v)) return void v.slice(0, 300).forEach((x) => ver(x, fondo + 1));
+    if (!esObjeto(v) || fondo > 5) return;
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === "string" && CAMPO_DE_ESTADO.test(k)) {
+        const t = x.trim();
+        if (t && t.length <= 40 && !/\d{5,}|@|https?:/i.test(t)) cuenta.set(`${k.slice(0, 40)}=${t}`, (cuenta.get(`${k.slice(0, 40)}=${t}`) ?? 0) + 1);
+      } else ver(x, fondo + 1);
+    }
+  };
+  ver(datos, 0);
+  return [...cuenta.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([k, n]) => `${k} (${n})`);
+}
+
+/** Los nombres de una lista de configuración (estados, transportadoras): el campo «nombre», «name», «label» o «estado» de cada elemento, o el texto si son textos sueltos. */
+export function nombresDeLista(datos: unknown, max = 60): string[] {
+  const lista = primeraLista(datos) ?? (esObjeto(datos) ? Object.keys(datos) : []);
+  const nombres = lista
+    .map((x) => (typeof x === "string" ? x : esObjeto(x) ? (["nombre", "name", "label", "estado", "titulo", "key", "clave"].map((k) => x[k]).find((v) => typeof v === "string") as string | undefined) : undefined))
+    .filter((t): t is string => !!t && t.length <= 60 && !/@|https?:/i.test(t));
+  return nombres.slice(0, max);
+}
+
+/** El identificador del primer pedido de una lista (para pedir su detalle), si es corto. */
+export function primerPedido(datos: unknown): string | number | null {
+  const lista = primeraLista(datos);
+  const x = lista?.find(esObjeto);
+  if (!x) return null;
+  // El número de orden primero (es lo que el equipo ve); el detalle también acepta el ID interno.
+  for (const k of ["order_number", "numero", "number", "id", "pedido_id", "order_id", "pedido"]) {
+    const v = x[k];
+    if ((typeof v === "string" && v.length <= 60) || typeof v === "number") return v;
+  }
+  return null;
 }

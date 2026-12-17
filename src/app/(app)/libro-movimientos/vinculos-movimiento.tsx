@@ -19,6 +19,7 @@ import {
   guardarPlantillaReparto,
   guardarRepartoMovimiento,
   marcarPagadoPorOtra,
+  marcarPagadoPorTiendaMisma,
   obtenerVinculosMovimiento,
   vincularBienMovimiento,
   type VinculosMovimiento as Datos,
@@ -70,7 +71,7 @@ export function VinculosMovimiento({
   return (
     <div className="flex flex-col divide-y divide-border">
       <BloqueReparto key={`r-${version}`} id={movimientoId} monto={monto} datos={datos} puedeEscribir={puedeEscribir} alGuardar={recargar} />
-      <BloqueEmpresa key={`e-${version}`} id={movimientoId} monto={monto} datos={datos} alGuardar={recargar} />
+      <BloqueEmpresa key={`e-${version}-${datos.pagadorMismaEmpresa?.id ?? datos.pagadorTienda?.id ?? datos.pagador?.id ?? ""}`} id={movimientoId} monto={monto} datos={datos} alGuardar={recargar} />
       {(esBien || datos.bien) && <BloqueBien key={`b-${version}`} id={movimientoId} datos={datos} alGuardar={recargar} />}
     </div>
   );
@@ -293,7 +294,14 @@ function BloqueReparto({ id, monto, datos, puedeEscribir, alGuardar }: { id: str
 function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: number; datos: Datos; alGuardar: () => void }) {
   const { mostrarToast } = useToast();
   // El valor del selector dice si es una tienda («t:») o una empresa o socio («p:»).
-  const actual = datos.pagadorTienda ? `t:${datos.pagadorTienda.id}` : datos.pagador ? `p:${datos.pagador.id}` : "";
+  // «m:» = otra tienda de la misma empresa (Tesorería › Entre tiendas).
+  const actual = datos.pagadorMismaEmpresa
+    ? `m:${datos.pagadorMismaEmpresa.id}`
+    : datos.pagadorTienda
+      ? `t:${datos.pagadorTienda.id}`
+      : datos.pagador
+        ? `p:${datos.pagador.id}`
+        : "";
   const [elegido, setElegido] = useState(actual);
   const [error, setError] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
@@ -304,11 +312,21 @@ function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: num
     setError(null);
     empezar(async () => {
       const esTienda = pagador?.startsWith("t:") ?? false;
+      const esMisma = pagador?.startsWith("m:") ?? false;
       const valor = pagador ? pagador.slice(2) : null;
-      const r = await marcarPagadoPorOtra(id, esTienda ? null : valor, esTienda ? valor : null).catch(() => ({ error: "No se pudo guardar." }));
+      const fallo = () => ({ error: "No se pudo guardar." });
+      // Quitar: se quita de los dos lugares (solo uno tiene algo).
+      const r =
+        pagador === null
+          ? await (datos.pagadorMismaEmpresa ? marcarPagadoPorTiendaMisma(id, null) : marcarPagadoPorOtra(id, null)).catch(fallo)
+          : esMisma
+            ? await marcarPagadoPorTiendaMisma(id, valor).catch(fallo)
+            : await marcarPagadoPorOtra(id, esTienda ? null : valor, esTienda ? valor : null).catch(fallo);
       if (r.error) setError(r.error);
       else {
-        mostrarToast(pagador ? "Quedó en Préstamos del grupo" : "Se quitó de Préstamos del grupo");
+        mostrarToast(
+          pagador === null ? "Lo vuelve a pagar la dueña del gasto" : esMisma ? "Quedó en Tesorería › Entre tiendas" : "Quedó en Préstamos del grupo",
+        );
         alGuardar();
       }
     });
@@ -316,7 +334,12 @@ function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: num
 
   return (
     <Seccion icono={TransferirIcon} titulo="Quién lo pagó">
-      {datos.pagador ? (
+      {datos.pagadorMismaEmpresa ? (
+        <p className="text-sm">
+          Lo pagó <strong className="font-medium">{datos.pagadorMismaEmpresa.nombre}</strong>, de la misma empresa: esta tienda le debe {dinero(monto, "USD", { decimales: 2 })} en{" "}
+          <a href="/tesoreria/grupo/entre-tiendas" className="underline">Entre tiendas</a>.
+        </p>
+      ) : datos.pagador ? (
         <p className="text-sm">
           Lo pagó <strong className="font-medium">{datos.pagadorTienda ? `${datos.pagadorTienda.nombre} (${datos.pagador.nombre})` : datos.pagador.nombre}</strong>: {datos.duena.nombre} le debe {dinero(monto, "USD", { decimales: 2 })} en{" "}
           <a href="/tesoreria/grupo" className="underline">Préstamos del grupo</a>. No entra al flujo de {datos.duena.nombre}.
@@ -330,6 +353,15 @@ function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: num
             <span className={labelClassSm}>{datos.pagador ? "Cambiar quién lo pagó" : "Lo pagó otra tienda o empresa"}</span>
             <select value={elegido} onChange={(e) => setElegido(e.target.value)} className={`${fieldClass} w-64`}>
               <option value="">Elegir tienda, empresa o socio</option>
+              {datos.tiendasMismaEmpresa.length > 0 && !datos.sinCuentasTiendas && (
+                <optgroup label={`Tiendas de ${datos.duena.nombre}`}>
+                  {datos.tiendasMismaEmpresa.map((t) => (
+                    <option key={t.id} value={`m:${t.id}`}>
+                      {t.nombre}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               {empresas.map((e) => (
                 <optgroup key={e} label={`Tiendas de ${e}`}>
                   {datos.tiendasPagadoras
@@ -353,7 +385,7 @@ function BloqueEmpresa({ id, monto, datos, alGuardar }: { id: string; monto: num
           <button type="button" className={botonFuerte} disabled={pendiente || !elegido || elegido === actual} onClick={() => guardar(elegido)}>
             {pendiente ? "Guardando…" : "Guardar"}
           </button>
-          {datos.pagador && (
+          {(datos.pagador || datos.pagadorMismaEmpresa) && (
             <button type="button" className={boton} disabled={pendiente} onClick={() => guardar(null)}>
               Lo pagó {datos.duena.nombre}
             </button>

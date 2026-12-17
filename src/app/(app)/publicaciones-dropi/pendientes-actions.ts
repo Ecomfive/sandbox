@@ -11,6 +11,7 @@ import { normalizarDatosPrivatizar, quienesDe, unidadesTotales } from "@/lib/pub
 import { normalizarDatosStock, textoVariacion } from "@/lib/publicaciones/stock-dropi";
 import { normalizarDatosReserva } from "@/lib/publicaciones/reservas-dropi";
 import { cambioSinTocarDropi, republicacionSinTocarDropi } from "@/lib/publicaciones/republicar-dropi";
+import { normalizarDatosPackX2 } from "@/lib/publicaciones/pack-x2";
 import { publicacionSinCrearEnDropi } from "@/lib/publicaciones/crear-dropi";
 import { codigoBodega } from "@/lib/publicaciones/sincronizar-dropi";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -144,7 +145,8 @@ export async function listarCambiosPendientes(): Promise<{ error?: string; cambi
           motivoNo = "Ya se intentó en Dropi (el stock puede estar en cero): no se puede deshacer desde aquí.";
         }
       } else if (tipo === "republicar") {
-        lineas.push("Republicar: crear el producto de nuevo en Dropi y archivar el actual sin stock");
+        const pack = normalizarDatosPackX2(f.datos);
+        lineas.push(pack ? `Pack x${pack.pack} «${pack.nombre}»: crear en Dropi un producto nuevo de dos unidades${f.precio != null ? ` a ${usd(Number(f.precio))}` : ""}; el actual no se toca` : "Republicar: crear el producto de nuevo en Dropi y archivar el actual sin stock");
         alDeshacer = "Se quita de la cola; no cambia nada en el sistema.";
         // Si se detuvo antes de crear nada (variaciones, la B280…), Dropi no se tocó: se quita de la cola y se republica a mano.
         if (intentos > 0 && republicacionSinTocarDropi(f.error as string | null, f.nuevo_dropi_id)) {

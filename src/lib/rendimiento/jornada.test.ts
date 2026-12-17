@@ -167,3 +167,21 @@ test("cada hora guarda sus WhatsApp, juntos por chat", () => {
   ]);
   assert.deepEqual(j.horas.map((h) => [h.hora, h.mensajes.map((m) => [m.chat, m.n])]), [[8, [["Sol", 2]]], [9, [["Luna", 1]]]]);
 });
+
+test("Rendimiento se cuenta en la hora que se elija: Venezuela va una hora adelante de Panamá (17 dic 2026)", async () => {
+  const { armarJornada, diaPanama, horaPanama, rangoDelDia } = await import("./jornada");
+  // 12:30 UTC = 7:30 en Panamá = 8:30 en Venezuela.
+  const iso = "2026-12-17T12:30:00.000Z";
+  assert.equal(horaPanama(iso), 7);
+  assert.equal(horaPanama(iso, "America/Caracas"), 8);
+  // 3:30 UTC del 17 es todavía el 16 en las dos, pero 4:30 UTC ya es el 17 en Venezuela y el 16 en Panamá.
+  assert.equal(diaPanama("2026-12-17T04:30:00.000Z"), "2026-12-16");
+  assert.equal(diaPanama("2026-12-17T04:30:00.000Z", "America/Caracas"), "2026-12-17");
+  // El día de Venezuela empieza a las 4:00 UTC y el de Panamá a las 5:00 UTC.
+  assert.equal(rangoDelDia("2026-12-17", "America/Caracas").desde, "2026-12-17T04:00:00.000Z");
+  assert.equal(rangoDelDia("2026-12-17").desde, "2026-12-17T05:00:00.000Z");
+  const j = armarJornada([{ minuto: iso, ruta: "/" }], [], (r) => r, [], "America/Caracas");
+  assert.equal(j.zona, "America/Caracas");
+  assert.deepEqual(j.horas.map((h) => h.hora), [8]);
+  assert.deepEqual(armarJornada([{ minuto: iso, ruta: "/" }], [], (r) => r).horas.map((h) => h.hora), [7]);
+});

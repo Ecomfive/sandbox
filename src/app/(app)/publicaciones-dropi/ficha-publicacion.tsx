@@ -25,7 +25,7 @@ import { detalleCompuesto } from "@/lib/compras/en-camino";
 import type { OpcionesCrear } from "@/lib/publicaciones/crear-dropi";
 import { BotonAccionApagado } from "./boton-icono-fila";
 import { motivoApagar, motivoArchivar, motivoPausar, motivoPrivatizar, motivoQuitarPrivatizacion, motivoRepublicar } from "@/lib/publicaciones/botones-fila";
-import { actualizarPublicacion, archivarPublicacion, eliminarPublicacion, pausarPublicacion, publicarEnDropi, republicarPublicacion } from "./actions";
+import { actualizarPublicacion, archivarPublicacion, eliminarPublicacion, pausarPublicacion, publicarEnDropi, republicarEnPackX2, republicarPublicacion } from "./actions";
 import { DatosParaDropi } from "./datos-para-dropi";
 import { ActividadPublicacion } from "./actividad-publicacion";
 import { conexionDropi, estadoBotones, paraReactivar, pausada, puedePausar, puedeRepublicar, republicacionPendiente, type FilaPublicacion } from "./def-publicaciones";
@@ -407,6 +407,18 @@ function ContenidoFicha({
     setError(null);
     setConfirmandoRepublicar(true);
   }
+  function confirmarPackX2(precio: number, nombre: string) {
+    setRepublicando(true);
+    empezar(async () => {
+      const r = await republicarEnPackX2(p.id, precio, nombre).catch(() => ({ error: "No se pudo. Inténtalo de nuevo.", detalle: undefined }));
+      setRepublicando(false);
+      if (r.error) setError(r.error);
+      else {
+        setConfirmandoRepublicar(false);
+        mostrarToast(r.detalle ?? "Pack x2 pendiente");
+      }
+    });
+  }
   function confirmarRepublicar(precio: number, sumar: { unidades: number; bodega: number } | null) {
     setRepublicando(true);
     empezar(async () => {
@@ -449,7 +461,7 @@ function ContenidoFicha({
         </>
       }
     >
-      {confirmandoRepublicar && <ConfirmarRepublicar p={p} enviando={republicando} alCerrar={() => setConfirmandoRepublicar(false)} alConfirmar={confirmarRepublicar} />}
+      {confirmandoRepublicar && <ConfirmarRepublicar p={p} enviando={republicando} alCerrar={() => setConfirmandoRepublicar(false)} alConfirmar={confirmarRepublicar} alConfirmarPack={confirmarPackX2} />}
       {/* Una publicación «Sin publicar»: lo que Dropi pide para crearla. Es un formulario aparte (uno no va dentro de otro). */}
       {p.sinPublicar && puedeEscribir && <DatosParaDropi p={p} opciones={opcionesCrear} />}
       {/* «Vende poco» con «Esperar un mes» (8 nov 2026): fuera del formulario, su nota no enciende «Guardar cambios». */}

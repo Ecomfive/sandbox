@@ -167,3 +167,25 @@ test("armarReorden: en camino y plazo por la vía de la última compra", () => {
   assert.equal(pa.dias, 20);
   assert.equal(r.plazo("b").via, "mar");
 });
+
+test("costoPuestoCompras: una línea sin costo se reparte lo que sobra del monto, y un monto en 0 usa las líneas", () => {
+  // Verde con costo 6.43 × 38; las otras cuatro sin costo se reparten el resto por unidades.
+  const r = costoPuestoCompras(
+    [compra({ montoTotal: 1930 })],
+    [
+      item({ skuId: "verde", cantidad: 38, costoUnitario: 6.4334 }),
+      item({ skuId: "negro", cantidad: 66, costoUnitario: null }),
+      item({ skuId: "gris", cantidad: 66, costoUnitario: null }),
+    ],
+    [],
+    new Map(),
+  );
+  const l = r[0].lineas;
+  assert.equal(l.find((x) => x.skuId === "verde")!.fob, 244.47);
+  assert.ok(l.find((x) => x.skuId === "negro")!.fob > 0);
+  assert.ok(Math.abs(r[0].lineas.reduce((a, x) => a + x.fob, 0) - 1930) < 0.02);
+  // Monto en 0 en la compra: vale lo de las líneas (antes la compra no entraba y salía «la línea no tiene monto»).
+  const sinMonto = costoPuestoCompras([compra({ montoTotal: 0 })], [item({ skuId: "p", cantidad: 576, costoUnitario: 1.4149 })], [], new Map());
+  assert.equal(sinMonto[0].fob, 814.98);
+  assert.equal(sinMonto[0].lineas[0].fob, 814.98);
+});

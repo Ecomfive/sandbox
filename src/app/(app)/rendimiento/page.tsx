@@ -8,6 +8,7 @@ import { alcanceDeRendimiento } from "@/lib/rendimiento/alcance";
 import { cargarDia } from "@/lib/rendimiento/datos";
 import { diaPanama } from "@/lib/rendimiento/jornada";
 import { createServiceClient } from "@/lib/supabase/server";
+import { zonaParaMostrar } from "@/lib/zona-horaria";
 import { PanelRendimiento, type FilaEquipo } from "./panel-rendimiento";
 
 export const metadata = { title: "Rendimiento" };
@@ -27,9 +28,11 @@ export default async function RendimientoPage({ searchParams }: { searchParams: 
   if (alcance === "ninguno") irAlInicio(usuario, "rendimiento");
   const { dia: diaPedido, persona, hora: horaPedida } = await searchParams;
   const horaInicial = typeof horaPedida === "string" && /^\d{1,2}$/.test(horaPedida) && Number(horaPedida) < 24 ? Number(horaPedida) : null;
-  const hoy = diaPanama();
+  // La hora en que se ven las horas: la que la persona eligió con el interruptor o, si no, la de los horarios (Venezuela de entrada).
+  const { zona } = await zonaParaMostrar(createServiceClient());
+  const hoy = diaPanama(new Date(), zona);
   const dia = typeof diaPedido === "string" && DIA.test(diaPedido) && diaPedido <= hoy ? diaPedido : hoy;
-  const todos = await cargarDia(dia);
+  const todos = await cargarDia(dia, undefined, zona);
   let equipo = todos;
   if (todos && alcance === "asesores") {
     const permitidos = await asesoresVisibles(createServiceClient(), (await getPaisActual(createServiceClient())).id);
@@ -51,6 +54,7 @@ export default async function RendimientoPage({ searchParams }: { searchParams: 
           hoy={hoy}
           personaInicial={equipo.some((p) => p.id === persona) ? (persona as string) : null}
           horaInicial={horaInicial}
+          zona={zona}
           equipo={equipo.map((p): FilaEquipo => {
             const j = p.jornada;
             return {

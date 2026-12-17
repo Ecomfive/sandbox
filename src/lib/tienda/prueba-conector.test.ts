@@ -59,3 +59,44 @@ test("canal y número: solo cuentas, y primero se abren los pendientes sin núme
   assert.ok(!r.lineas.join(" ").includes("Inventado") && !r.lineas.join(" ").includes("1958"));
   assert.equal(detalleSinNumero([{ canal: "whatsapp", contacto: { phone_number: "+50760000000" } }]), "canal whatsapp, detalle completo: 1");
 });
+
+test("las funciones de pedidos, guías y Drop se reconocen por su nombre (y solo los nombres)", async () => {
+  const { funcionesDePedidos } = await import("./prueba-conector");
+  const r = funcionesDePedidos(["listar_pedidos_por_etiqueta", "ver_estado_guia_drop", "cancelar_orden", "pausar_bot_conversacion", "listar_plantillas_whatsapp", "enviar_mensaje_whatsapp"]);
+  assert.deepEqual(r, ["listar_pedidos_por_etiqueta", "ver_estado_guia_drop", "cancelar_orden"]);
+  assert.equal(funcionesDePedidos(Array.from({ length: 100 }, (_, i) => `pedido_${i}`)).length, 60);
+});
+
+test("valores de estado: cuenta los estados y no deja pasar guías, teléfonos, correos ni enlaces", async () => {
+  const { valoresDeEstado } = await import("./prueba-conector");
+  const r = valoresDeEstado({
+    pedidos: [
+      { id: 1, nombre: "Ana Pérez", estado: "ENTREGADO", transportadora: "Win", guia_estado: "WIN123456", direccion: "Calle 1" },
+      { id: 2, nombre: "Luis", estado: "ENTREGADO", transportadora: "Win", contacto_estado: "a@b.com" },
+      { id: 3, nombre: "Eva", estado: "EN RUTA", recaudo: "No acreditado", envio: { status: "in_transit", url_status: "https://x.y/z" } },
+    ],
+  });
+  assert.deepEqual(r.slice(0, 2), ["estado=ENTREGADO (2)", "transportadora=Win (2)"]);
+  assert.ok(r.includes("estado=EN RUTA (1)"));
+  assert.ok(r.includes("recaudo=No acreditado (1)"));
+  assert.ok(r.includes("status=in_transit (1)"));
+  assert.ok(!r.some((x) => /WIN123456|@|https|Ana|Calle/.test(x)));
+});
+
+test("nombres de lista y primer pedido", async () => {
+  const { nombresDeLista, primerPedido, argumentosPara } = await import("./prueba-conector");
+  assert.deepEqual(nombresDeLista({ estados: [{ id: 1, nombre: "Pendiente" }, { id: 2, name: "Entregado" }, "Cancelado"] }), ["Pendiente", "Entregado", "Cancelado"]);
+  assert.equal(primerPedido({ pedidos: [{ id: "abc123", cliente: "x" }] }), "abc123");
+  assert.equal(primerPedido({ pedidos: [] }), null);
+  const esquema = { properties: { pedido_id: { type: "string" }, limite: { type: "number" } }, required: ["pedido_id"] };
+  assert.deepEqual(argumentosPara(esquema, { pedido: "abc", limite: 5 }, []), { pedido_id: "abc" });
+  assert.equal(argumentosPara(esquema, {}, []), null);
+});
+
+test("«identificador» es el pedido y «estado» se llena; el número de orden va primero", async () => {
+  const { argumentosPara, primerPedido } = await import("./prueba-conector");
+  const esquema = { properties: { identificador: { type: "string" }, ver_envio_effi: { type: "boolean" } }, required: ["identificador"] };
+  assert.deepEqual(argumentosPara(esquema, { pedido: "CR-1001" }, []), { identificador: "CR-1001" });
+  assert.deepEqual(argumentosPara({ properties: { estado: { type: "string" }, limite: { type: "number" } } }, { estado: "Entregado", limite: 3 }, ["estado", "limite"]), { estado: "Entregado", limite: 3 });
+  assert.equal(primerPedido({ pedidos: [{ id: 99, order_number: "CR-1001" }] }), "CR-1001");
+});

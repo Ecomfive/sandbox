@@ -14,6 +14,9 @@ import { BuscarIcon } from "@/lib/nav-icons";
 import { diferenciaRecepcion } from "@/lib/wms/recepcion";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { textoCodigos } from "@/lib/wms/codigos-producto";
+import { SubirPruebas, type PruebaSubida } from "@/components/inventario/subir-pruebas";
+import { MOTIVOS, motivosPara, pideFoto, esMotivo, type Motivo } from "@/lib/wms/diferencias";
+import { prepararPruebasDiferencia } from "../defectuosos/registro-actions";
 import { marcarYaContadas, recibirCompra } from "./actions";
 import { codigoLote, PEDIR_CODIGO_LOTE } from "@/lib/wms/vencimiento";
 
@@ -47,9 +50,14 @@ interface Escrito {
   nota: string;
   lote: string;
   vencimiento: string;
+  /** Por qué no cuadra con lo pedido. */
+  motivo: string;
+  /** De las que llegaron, cuántas llegaron dañadas (pasan solas a Defectuosos). */
+  danadas: string;
+  pruebas: PruebaSubida[];
 }
 
-const VACIO: Escrito = { llego: "", nota: "", lote: "", vencimiento: "" };
+const VACIO: Escrito = { llego: "", nota: "", lote: "", vencimiento: "", motivo: "", danadas: "", pruebas: [] };
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const entero = (n: number) => n.toLocaleString("es-PA");
 const cantidadDe = (t: string) => {
@@ -107,7 +115,19 @@ export function Recepcion({
     setEscritos((x) => ({ ...x, [id]: { ...(x[id] ?? deEntrada(id)), ...cambio } }));
   };
   const lineasEscritas = (compra?.lineas ?? []).filter((l) => !l.bloqueo && cantidadDe(escritoDe(l.id).llego) !== null);
-  const faltaNota = lineasEscritas.some((l) => cantidadDe(escritoDe(l.id).llego) !== l.pedida && !escritoDe(l.id).nota.trim());
+  // Lo que no cuadra lleva su motivo; lo dañado y los faltantes grandes, su foto (regla del 16 dic 2026).
+  const revisionDe = (l: LineaPorRecibir) => {
+    const e = escritoDe(l.id);
+    const llego = cantidadDe(e.llego);
+    const dif = llego === null ? 0 : diferenciaRecepcion(l.pedida, llego);
+    const danadas = cantidadDe(e.danadas) ?? 0;
+    const motivo: Motivo | null = dif !== 0 && esMotivo(e.motivo) && motivosPara(dif).includes(e.motivo) ? e.motivo : null;
+    return { dif, danadas, motivo, faltaMotivo: dif !== 0 && !motivo, faltaNota: motivo === "cambiado" && !e.nota.trim(), sobranDanadas: llego !== null && danadas > llego, foto: pideFoto({ motivo, diferencia: dif, danadas }), sinFoto: pideFoto({ motivo, diferencia: dif, danadas }) && e.pruebas.length === 0 };
+  };
+  const faltaMotivo = lineasEscritas.some((l) => revisionDe(l).faltaMotivo);
+  const faltaNota = lineasEscritas.some((l) => revisionDe(l).faltaNota);
+  const faltaFoto = lineasEscritas.some((l) => revisionDe(l).sinFoto);
+  const sobranDanadas = lineasEscritas.some((l) => revisionDe(l).sobranDanadas);
   const faltaLote = lineasEscritas.some((l) => l.manejaVencimiento && cantidadDe(escritoDe(l.id).llego) !== 0 && !escritoDe(l.id).vencimiento);
   const unidades = lineasEscritas.reduce((t, l) => t + (cantidadDe(escritoDe(l.id).llego) ?? 0), 0);
   const nombreBodega = bodegas.find((b) => b.id === bodega)?.nombre ?? "";
@@ -119,13 +139,19 @@ export function Recepcion({
       const e = escritoDe(l.id);
       return { item: l.id, cantidad: cantidadDe(e.llego), nota: e.nota, ubicacion: ubicacion || null, lote_codigo: l.manejaVencimiento ? codigoLote(e.lote, e.vencimiento) : null, vencimiento: l.manejaVencimiento ? e.vencimiento : null };
     });
+    const detalles = lineasEscritas.map((l) => {
+      const e = escritoDe(l.id);
+      const r = revisionDe(l);
+      return { item: l.id, motivo: r.motivo, danadas: r.danadas, pruebas: e.pruebas.map((p) => p.ruta) };
+    });
     startTransition(async () => {
-      const r = await recibirCompra(compra.id, bodega, items);
+      const r = await recibirCompra(compra.id, bodega, items, detalles);
       if (r.error) {
         setError(r.error);
         return;
       }
       mostrarToast(`${compra.codigo}: ${entero(r.unidades ?? 0)} u. recibidas en ${nombreBodega}${r.faltan ? ` · faltaron ${entero(r.faltan)} u.` : ""}`);
+      if (r.aviso) mostrarToast(r.aviso, "destructive");
       setEscritos({});
       setAbierta(null);
       router.refresh();
@@ -202,6 +228,7 @@ export function Recepcion({
                 const e = escritoDe(l.id);
                 const llego = cantidadDe(e.llego);
                 const dif = llego === null ? null : diferenciaRecepcion(l.pedida, llego);
+                const rev = revisionDe(l);
                 return (
                   <tr key={l.id} className="border-b border-border align-top">
                     <td className={claseCeldaColumna}>
@@ -239,15 +266,59 @@ export function Recepcion({
                             )}
                           </div>
                           {dif !== null && dif !== 0 && (
-                            <input
-                              aria-label={`Qué pasó con ${l.codigo}`}
+                            <select
+                              aria-label={`Por qué no cuadra ${l.codigo}`}
                               disabled={!puedeEscribir || pendiente}
-                              value={e.nota}
-                              onChange={(ev) => cambiar(l.id, { nota: ev.target.value })}
-                              maxLength={300}
-                              placeholder="Qué pasó (obligatorio)"
+                              value={rev.motivo ?? ""}
+                              onChange={(ev) => cambiar(l.id, { motivo: ev.target.value })}
+                              aria-invalid={rev.faltaMotivo || undefined}
                               className={`${fieldClassSm} w-full max-w-72`}
-                            />
+                            >
+                              <option value="">Por qué no cuadra (obligatorio)</option>
+                              {MOTIVOS.filter((m) => motivosPara(dif).includes(m.id)).map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.etiqueta}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {llego !== null && llego > 0 && (
+                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              De esas, dañadas
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                inputMode="numeric"
+                                disabled={!puedeEscribir || pendiente}
+                                value={e.danadas}
+                                onChange={(ev) => cambiar(l.id, { danadas: ev.target.value })}
+                                placeholder="0"
+                                aria-invalid={rev.sobranDanadas || undefined}
+                                className={`${fieldClassSm} w-20 text-right tabular-nums`}
+                              />
+                            </label>
+                          )}
+                          {((dif !== null && dif !== 0) || rev.danadas > 0) && (
+                            <>
+                              <input
+                                aria-label={`Nota de ${l.codigo}`}
+                                disabled={!puedeEscribir || pendiente}
+                                value={e.nota}
+                                onChange={(ev) => cambiar(l.id, { nota: ev.target.value })}
+                                maxLength={300}
+                                placeholder={rev.motivo === "cambiado" ? "Qué llegó en su lugar (obligatorio)" : "Nota: qué pasó"}
+                                className={`${fieldClassSm} w-full max-w-72`}
+                              />
+                              <SubirPruebas
+                                pruebas={e.pruebas}
+                                alCambiar={(pruebas) => cambiar(l.id, { pruebas })}
+                                preparar={prepararPruebasDiferencia}
+                                etiqueta={`Fotos de ${l.codigo}`}
+                                deshabilitado={!puedeEscribir || pendiente}
+                                obligatoria={rev.foto}
+                              />
+                            </>
                           )}
                           {l.manejaVencimiento && llego !== null && llego > 0 && (
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -281,7 +352,10 @@ export function Recepcion({
             <p className="m-0 text-sm">
               <strong className="tabular-nums">{lineasEscritas.length}</strong> de {compra.lineas.length} {compra.lineas.length === 1 ? "producto" : "productos"} · <strong className="tabular-nums">{entero(unidades)}</strong> unidades. Lo que dejes en blanco sigue pendiente.
             </p>
-            {faltaNota && <p className="m-0 text-sm text-warning">Anota qué pasó con lo que no cuadra.</p>}
+            {faltaMotivo && <p className="m-0 text-sm text-warning">Elige por qué no cuadra lo que llegó distinto.</p>}
+            {faltaNota && <p className="m-0 text-sm text-warning">En un producto cambiado, anota qué llegó en su lugar.</p>}
+            {faltaFoto && <p className="m-0 text-sm text-warning">Falta la foto: es obligatoria con dañadas y con 50 faltantes o más.</p>}
+            {sobranDanadas && <p className="m-0 text-sm text-warning">Hay más dañadas que las que llegaron.</p>}
             {faltaLote && <p className="m-0 text-sm text-warning">Falta la fecha de vencimiento.</p>}
             {error && (
               <p role="alert" className="m-0 text-sm text-destructive">
@@ -309,7 +383,7 @@ export function Recepcion({
                 <button
                   type="button"
                   onClick={recibir}
-                  disabled={pendiente || lineasEscritas.length === 0 || faltaNota || faltaLote || !bodega}
+                  disabled={pendiente || lineasEscritas.length === 0 || faltaMotivo || faltaNota || faltaFoto || sobranDanadas || faltaLote || !bodega}
                   className={`min-h-10 rounded-md bg-foreground px-4 text-sm font-semibold text-background hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground ${anilloFoco}`}
                 >
                   {pendiente ? "Guardando…" : `Recibir en ${nombreBodega}`}

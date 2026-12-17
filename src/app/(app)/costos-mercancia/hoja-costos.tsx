@@ -23,15 +23,15 @@ import { fechaCorta } from "@/lib/af4/fecha";
 import { dinero, entero, SIN_DATO } from "@/lib/af4/formato";
 import { usd4 } from "./formato";
 import { numeroProducto } from "@/lib/wms/codigos-producto";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, ETIQUETA_FINANCIAMIENTO, TIENDAS_PRECIO, VARIACION_AVISO, calcularFila, codigoComparable, esCampoAsociado, margenSobrePrecio, pendienteDesglosar, pesoDeFila, repartirPorPeso, sinFinanciamiento, type CampoAsociado, type CampoComision, type ResumenProducto, type TiendaPrecio } from "@/lib/finanzas/hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, ETIQUETA_FINANCIAMIENTO, TIENDAS_PRECIO, VARIACION_AVISO, calcularFila, codigoComparable, esCampoAsociado, finalDeCargaInicial, finalEscritoAMano, margenSobrePrecio, pesoDeFila, r2, repartirPorPeso, sinFinanciamiento, type Aprobacion, type CampoAsociado, type CampoComision, type ResumenProducto, type TiendaPrecio } from "@/lib/finanzas/hoja-costos";
 import { KpiFiltro } from "@/components/ui/kpi-filtro";
 import { KpiGrid } from "@/components/ui/kpi-card";
 import { HistorialGenerico } from "@/components/ui/historial-generico";
-import type { FilaHojaVista, PreciosTienda, ProductoQuitado, ProductoSinCosto } from "@/lib/finanzas/cargar-hoja-costos";
+import type { FilaHojaVista, PreciosTienda, CompraQuitada, ProductoQuitado, ProductoSinCosto } from "@/lib/finanzas/cargar-hoja-costos";
 import { AlertaIcon, CalendarioIcon, CandadoIcon, ComprasIcon, GastoIcon, LapizIcon, PapeleraIcon, ProductoIcon } from "@/lib/nav-icons";
 import type { DefTabla } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
-import { buscarMovimientosCompra, crearCostoManual, devolverProductoAHoja, eliminarCostoManual, guardarAsociadosCompra, guardarCostoAsociado, guardarDesgloseFila, guardarNotaYCostoFinal, guardarPrecioTienda, obtenerHistorialCostoFila, quitarProductoDeHoja, type MovimientoLibro } from "./hoja-actions";
+import { buscarMovimientosCompra, crearCostoManual, decidirCostoFila, devolverCompraAHoja, devolverProductoAHoja, eliminarCostoManual, guardarAsociadosCompra, guardarCostoAsociado, guardarDesgloseFila, guardarNotaYCostoFinal, guardarPrecioTienda, obtenerHistorialCostoFila, quitarCompraDeHoja, quitarProductoDeHoja, type MovimientoLibro } from "./hoja-actions";
 
 const usd = (v: number) => dinero(v, "USD");
 const usdU = usd4;
@@ -45,7 +45,13 @@ type Edicion = Partial<Record<CampoAsociado, number>> & {
   financiamiento?: number;
   financiamientoTipo?: FilaHojaVista["financiamientoTipo"];
   costoUnitario?: number;
+  aprobacion?: Aprobacion | null;
+  costoAprobado?: number | null;
+  aprobadoPor?: string | null;
 };
+
+/** Lo que cambia en pantalla cuando el servidor quitó la aprobación porque el costo calculado cambió. */
+const SIN_APROBACION: Edicion = { aprobacion: null, costoAprobado: null, aprobadoPor: null };
 
 interface Contexto {
   puedeEscribir: boolean;
@@ -62,9 +68,27 @@ interface Contexto {
 /** Se puede cambiar: con permiso, y si llegó en un mes ya cerrado, solo un administrador. */
 const editable = (f: FilaHojaVista, ctx: Contexto) => ctx.puedeEscribir && (!f.cerrada || ctx.esAdmin);
 
-const estadoDe = (f: FilaHojaVista): "desglosar" | "manual" | "porCompletar" | "completo" =>
-  pendienteDesglosar(f) ? "desglosar" : f.costoFinalManual ? "manual" : COSTOS_ASOCIADOS.some((c) => f.asociados[c.id] > 0) ? "completo" : "porCompletar";
-const ETIQUETA_ESTADO = { desglosar: "Pendiente de desglosar (Excel)", manual: "Costo final manual", porCompletar: "Por completar", completo: "Con costos asociados" } as const;
+// Regla de costeo del 16 dic 2026: ya no hay «pendiente de desglosar». Una fila con el costo de la carga inicial se aprueba
+// o no como las demás; solo un costo final que escribió una persona queda fuera de la aprobación.
+type Estado = "manual" | "aprobado" | "noAprobado" | "porCompletar" | "completo";
+const estadoDe = (f: FilaHojaVista): Estado =>
+  finalEscritoAMano(f)
+    ? "manual"
+    : f.aprobacion === "aprobado" && !finalDeCargaInicial(f)
+      ? "aprobado"
+      : f.aprobacion === "no_aprobado"
+        ? "noAprobado"
+        : COSTOS_ASOCIADOS.some((c) => f.asociados[c.id] > 0)
+          ? "completo"
+          : "porCompletar";
+const ETIQUETA_ESTADO: Record<Estado, string> = {
+  manual: "Costo final manual",
+  aprobado: "Costo aprobado",
+  noAprobado: "No aprobado",
+  porCompletar: "Por aprobar (sin costos asociados)",
+  completo: "Por aprobar (con costos asociados)",
+};
+const PUNTO_ESTADO: Record<Estado, string> = { manual: "bg-muted-foreground", aprobado: "bg-success", noAprobado: "bg-destructive", porCompletar: "bg-warning", completo: "bg-warning" };
 const financiamientoDe = (f: FilaHojaVista) => (f.financiamientoTipo ? ETIQUETA_FINANCIAMIENTO[f.financiamientoTipo] : "No aplica (a mano o carga inicial)");
 
 const DEF: DefTabla<FilaHojaVista> = {
@@ -72,6 +96,7 @@ const DEF: DefTabla<FilaHojaVista> = {
   campos: [
     { id: "producto", etiqueta: "Producto", tipo: "seleccion", valores: (f) => [`${numeroProducto(f.numero)} · ${f.producto}`], agrupable: true },
     { id: "estado", etiqueta: "Estado", tipo: "seleccion", valores: (f) => [ETIQUETA_ESTADO[estadoDe(f)]], agrupable: true },
+    { id: "aprobacion", etiqueta: "Aprobación", tipo: "seleccion", valores: (f) => [finalEscritoAMano(f) ? "No aplica (costo final manual)" : f.aprobadoDesfasado ? "Aprobado, el cálculo cambió" : f.aprobacion === "aprobado" ? "Aprobado" : f.aprobacion === "no_aprobado" ? "No aprobado" : "Por aprobar"], agrupable: true },
     { id: "financiamiento", etiqueta: "Financiamiento", tipo: "seleccion", valores: (f) => [financiamientoDe(f)], agrupable: true },
     { id: "cierre", etiqueta: "Mes", tipo: "seleccion", valores: (f) => [f.cerrada ? "Llegó en un mes cerrado" : "Mes abierto"], agrupable: true },
     { id: "origen", etiqueta: "Origen", tipo: "seleccion", valores: (f) => [f.origen === "manual" ? "A mano" : f.origen === "carga_inicial" ? "Carga inicial sin compra" : "Compras"], agrupable: true },
@@ -83,7 +108,7 @@ const DEF: DefTabla<FilaHojaVista> = {
   total: (f) => f.cantidad * f.costoTotal,
 };
 const NOMBRE: NombreFilas = { singular: "compra", plural: "compras" };
-const ICONOS: Record<string, IconoComp> = { producto: ProductoIcon, estado: AlertaIcon, financiamiento: GastoIcon, cierre: CalendarioIcon, origen: ComprasIcon, texto: ProductoIcon, llegada: CalendarioIcon, costoTotal: GastoIcon };
+const ICONOS: Record<string, IconoComp> = { producto: ProductoIcon, estado: AlertaIcon, aprobacion: AlertaIcon, financiamiento: GastoIcon, cierre: CalendarioIcon, origen: ComprasIcon, texto: ProductoIcon, llegada: CalendarioIcon, costoTotal: GastoIcon };
 
 /** Una celda de costo asociado: el total de esa compra en USD, editable con un clic. */
 function CeldaAsociado({ fila, campo, ctx }: { fila: FilaHojaVista; campo: CampoAsociado; ctx: Contexto }) {
@@ -106,7 +131,7 @@ function CeldaAsociado({ fila, campo, ctx }: { fila: FilaHojaVista; campo: Campo
       if ("error" in r) {
         ctx.editar(fila.id, { [campo]: previo });
         mostrarToast(r.error, "destructive");
-      } else ctx.editar(fila.id, { costoTotal: r.costoTotal });
+      } else ctx.editar(fila.id, { costoTotal: r.costoTotal, ...(r.sinAprobacion ? SIN_APROBACION : {}) });
     });
     const n = Number(texto.replace(/[^0-9.,-]/g, "").replace(",", "."));
     if (Number.isFinite(n) && n >= 0) ctx.editar(fila.id, { [campo]: texto.trim() === "" ? 0 : Math.round(n * 100) / 100 });
@@ -255,10 +280,15 @@ const COLUMNAS: ColumnaTabla<FilaHojaVista, Contexto>[] = [
   },
   { id: "llegada", label: "Llegada", ocultable: true, clase: `whitespace-nowrap ${claseCifra}`, render: (f) => (f.llegada ? fechaCorta(f.llegada) : SIN_DATO) },
   { id: "cantidad", label: "Cantidad", ocultable: true, alinear: "derecha", clase: `text-right ${claseCifra}`, render: (f) =>
-      f.cantidadPedida && f.cantidadPedida !== f.cantidad ? (
+      f.recibida !== null && f.recibida !== undefined && f.recibida !== f.cantidad ? (
         <span className="flex flex-col items-end">
           <span>{entero(f.cantidad)}</span>
-          <span className="text-xs text-warning">de {entero(f.cantidadPedida)} pedidas</span>
+          <span className="text-xs text-warning">llegaron {entero(f.recibida)}</span>
+        </span>
+      ) : f.cantidadPedida && f.cantidadPedida !== f.cantidad ? (
+        <span className="flex flex-col items-end">
+          <span>{entero(f.cantidad)}</span>
+          <span className="text-xs text-warning">de {entero(f.cantidadPedida)} compradas: pulsa «Traer compras»</span>
         </span>
       ) : (
         entero(f.cantidad)
@@ -316,8 +346,12 @@ const COLUMNAS: ColumnaTabla<FilaHojaVista, Contexto>[] = [
     render: (f, ctx) => (
       <span className="flex items-center justify-end gap-1.5">
         {f.costoFinalManual ? (
-          <Tooltip texto={`Costo final manual. Calculado: ${usdU(f.costoCalculado)}`}>
-            <span tabIndex={0} role="img" aria-label="Costo final escrito a mano" className="h-2 w-2 rounded-full bg-warning" />
+          <Tooltip texto={`${finalDeCargaInicial(f) ? "Costo de la carga inicial del 26 nov 2026: al aprobar se cambia por el calculado" : "Costo final manual"}. Calculado: ${usdU(f.costoCalculado)}`}>
+            <span tabIndex={0} role="img" aria-label={finalDeCargaInicial(f) ? "Costo de la carga inicial, por aprobar" : "Costo final escrito a mano"} className="h-2 w-2 rounded-full bg-warning" />
+          </Tooltip>
+        ) : f.aprobacion === "aprobado" ? (
+          <Tooltip texto={`Costo aprobado${f.aprobadoPor ? ` por ${f.aprobadoPor}` : ""}. Calculado hoy: ${usdU(f.costoCalculado)}`}>
+            <span tabIndex={0} role="img" aria-label="Costo aprobado" className={`h-2 w-2 rounded-full ${f.aprobadoDesfasado ? "bg-warning" : "bg-success"}`} />
           </Tooltip>
         ) : null}
         <span>{usdU(f.costoTotal)}</span>
@@ -344,21 +378,70 @@ const COLUMNAS: ColumnaTabla<FilaHojaVista, Contexto>[] = [
     label: "Estado",
     ocultable: true,
     clase: "whitespace-nowrap text-xs",
-    render: (f) => {
+    render: (f, ctx) => {
       const e = estadoDe(f);
       return (
         <span className="flex flex-col gap-0.5">
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${e === "porCompletar" || e === "desglosar" ? "bg-warning" : e === "manual" ? "bg-muted-foreground" : "bg-success"}`} />
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${PUNTO_ESTADO[e]}`} />
             {ETIQUETA_ESTADO[e]}
           </span>
           {f.estatus?.startsWith("Revisar") && <span className="text-destructive">{f.estatus}</span>}
-          {f.editadoPor && <span className="text-muted-foreground">{f.editadoPor}</span>}
+          {f.aprobacion && f.aprobadoPor ? <span className="text-muted-foreground">{f.aprobadoPor}</span> : f.editadoPor && <span className="text-muted-foreground">{f.editadoPor}</span>}
+          <BotonesAprobar fila={f} ctx={ctx} />
         </span>
       );
     },
   },
 ];
+
+/**
+ * Aprobar o no el costo calculado de la fila (1032). Aprobar deja como costo el calculado de hoy a 2 decimales; si después
+ * el cálculo cambia, la fila lo avisa y se aprueba de nuevo. Con costo final escrito a mano no hay nada que aprobar.
+ */
+function BotonesAprobar({ fila, ctx }: { fila: FilaHojaVista; ctx: Contexto }) {
+  const [pendiente, start] = useTransition();
+  const { mostrarToast } = useToast();
+  if (!editable(fila, ctx) || finalEscritoAMano(fila)) return null;
+  const deCarga = finalDeCargaInicial(fila);
+  const decidir = (decision: "aprobar" | "no_aprobar" | "quitar") =>
+    start(async () => {
+      const r = await decidirCostoFila(fila.id, decision);
+      if ("error" in r) return mostrarToast(r.error, "destructive");
+      ctx.editar(fila.id, { aprobacion: r.aprobacion, costoAprobado: r.costoAprobado, aprobadoPor: r.aprobadoPor, costoTotal: r.costoTotal, ...(r.quitoFinal ? { costoFinalManual: null, costoFinalExcel: false } : {}) });
+      mostrarToast(decision === "aprobar" ? `Costo aprobado: ${usd(r.costoTotal)}` : decision === "no_aprobar" ? "Marcado como no aprobado" : "Volvió a por aprobar", "success");
+    });
+  const de = `${fila.producto}, compra ${fila.codigoCompra}`;
+  const boton = `rounded border border-border-control px-2 py-0.5 text-xs hover:bg-accent disabled:opacity-50 ${anilloFoco}`;
+  const nuevo = usd(r2(fila.costoCalculado));
+  return (
+    <span className="mt-1 flex flex-col gap-1">
+      {fila.aprobadoDesfasado && (
+        <span className="inline-flex items-center gap-1.5 text-warning">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />
+          El cálculo cambió: hoy da {nuevo}
+        </span>
+      )}
+      <span className="flex flex-wrap gap-1">
+        {(fila.aprobacion !== "aprobado" || fila.aprobadoDesfasado || deCarga) && (
+          <button type="button" disabled={pendiente} onClick={() => decidir("aprobar")} aria-label={`Aprobar el costo ${nuevo} de ${de}`} className={`${boton} font-medium`}>
+            {fila.aprobadoDesfasado || deCarga ? `Aprobar ${nuevo}` : "Aprobar"}
+          </button>
+        )}
+        {!fila.aprobacion && (
+          <button type="button" disabled={pendiente} onClick={() => decidir("no_aprobar")} aria-label={`No aprobar el costo de ${de}`} className={`${boton} text-muted-foreground`}>
+            No aprobar
+          </button>
+        )}
+        {fila.aprobacion && (
+          <button type="button" disabled={pendiente} onClick={() => decidir("quitar")} aria-label={`Quitar la ${fila.aprobacion === "aprobado" ? "aprobación" : "marca de no aprobado"} de ${de}`} className={`${boton} text-muted-foreground`}>
+            Deshacer
+          </button>
+        )}
+      </span>
+    </span>
+  );
+}
 
 /** Nota de la fila y costo final manual (vacío = se calcula con los costos asociados). */
 function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila: FilaHojaVista; soloLectura: boolean; alCerrar: () => void; alGuardar: (e: Edicion) => void; alQuitar: () => void }) {
@@ -370,6 +453,8 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
   const [error, setError] = useState<string | null>(null);
   const [pendiente, start] = useTransition();
   const [borrando, setBorrando] = useState(false);
+  const [quitandoCompra, setQuitandoCompra] = useState(false);
+  const [motivoCompra, setMotivoCompra] = useState("");
   const { mostrarToast } = useToast();
   return (
     <Ventana abierto alCerrar={alCerrar} titulo={`${numeroProducto(fila.numero)} · ${fila.codigoCompra}`} ancho="sm">
@@ -389,7 +474,8 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
               nota: nota.trim() || null,
               costoFinalManual: nuevoFinal,
               costoTotal: r.costoTotal,
-              ...(nuevoFinal !== fila.costoFinalManual ? { costoFinalExcel: false } : {}),
+              ...(d.sinAprobacion ? SIN_APROBACION : {}),
+              ...(nuevoFinal !== fila.costoFinalManual || nuevoFinal !== null ? { costoFinalExcel: false } : {}),
               ...(finNum !== null && Number.isFinite(finNum) ? { financiamiento: finNum, financiamientoTipo: "manual" as const } : fila.financiamientoTipo === "manual" ? { financiamientoTipo: null } : {}),
               ...(!deCompras && compraU.trim() && Number.isFinite(Number(compraU.replace(",", "."))) ? { costoUnitario: Number(compraU.replace(",", ".")) } : {}),
             });
@@ -408,10 +494,10 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
             . Se cambian en «Costos de la compra».
           </p>
         )}
-        {pendienteDesglosar(fila) && (
+        {finalDeCargaInicial(fila) && (
           <p className="flex items-start gap-2 rounded-md border border-border px-3 py-2 text-xs">
             <span aria-hidden="true" className="mt-1 h-2 w-2 shrink-0 rounded-full bg-warning" />
-            Este costo final viene del Excel de la carga inicial. Cuando cargues los costos asociados de la compra, bórralo para que el costo se calcule (hoy daría {usdU(fila.costoCalculado)}).
+            Este costo final viene del archivo de la carga inicial del 26 nov 2026 (lo armó técnica con las compras que tenían stock ese día). Al pulsar «Aprobar» en la fila se cambia por el costo calculado (hoy {usdU(fila.costoCalculado)}). Si este costo está bien, pulsa «Guardar» sin cambiarlo: queda como costo final manual a tu nombre.
           </p>
         )}
         {fila.cerrada && soloLectura && (
@@ -443,7 +529,7 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
           </Campo>
         </div>
         <p className="text-xs text-muted-foreground">
-          {deCompras ? "El costo de compra sale de la compra (monto ÷ unidades recibidas): si está mal, se corrige en Compras. " : ""}
+          {deCompras ? "El costo de compra sale de la compra (monto ÷ unidades compradas, no las recibidas): si está mal, se corrige en Compras. " : ""}
           El financiamiento sale de Préstamos del grupo con el código de la compra; si lo escribes aquí, manda sobre ese cálculo. Vacío vuelve al automático.
         </p>
         <Campo etiqueta="Costo final por unidad (opcional)" id="costo-final">
@@ -455,6 +541,33 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
         </Campo>
         </fieldset>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {quitandoCompra && !soloLectura && (
+          <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+            <p className="text-xs">
+              Solo sale esta compra ({fila.codigoCompra}, {entero(fila.cantidad)} u.): las demás compras del producto se quedan. «Traer compras» no la vuelve a crear y se
+              devuelve desde «Quitados de la hoja».
+            </p>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-medium">Por qué se quita</span>
+              <input className={fieldClass} value={motivoCompra} maxLength={200} placeholder="Ej: compra duplicada, sin registro" onChange={(e) => setMotivoCompra(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              disabled={pendiente || motivoCompra.trim().length < 3}
+              onClick={() =>
+                start(async () => {
+                  const r = await quitarCompraDeHoja(fila.id, motivoCompra);
+                  if (r.error) return setError(r.error);
+                  mostrarToast(`${fila.codigoCompra} salió de la hoja`, "success");
+                  alCerrar();
+                })
+              }
+              className={`self-start rounded-md bg-destructive px-3 py-2 text-sm font-medium text-background disabled:opacity-50 ${anilloFoco}`}
+            >
+              Quitar esta compra de la hoja
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {(fila.origen === "manual" || (fila.origen === "compras" && fila.estatus?.startsWith("Revisar"))) && !soloLectura ? (
             <button
@@ -475,10 +588,21 @@ function EditorNota({ fila, soloLectura, alCerrar, alGuardar, alQuitar }: { fila
               {borrando ? "Confirmar: quitar la fila" : "Quitar esta fila"}
             </button>
           ) : !soloLectura ? (
-            <button type="button" onClick={alQuitar} className={`inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm text-destructive hover:bg-accent ${anilloFoco}`}>
-              <PapeleraIcon className="h-4 w-4" />
-              Quitar el producto de la hoja
-            </button>
+            <span className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={pendiente}
+                onClick={() => setQuitandoCompra((v) => !v)}
+                aria-expanded={quitandoCompra}
+                className={`inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm text-destructive hover:bg-accent ${anilloFoco}`}
+              >
+                <PapeleraIcon className="h-4 w-4" />
+                Quitar esta compra
+              </button>
+              <button type="button" onClick={alQuitar} className={`inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm text-destructive hover:bg-accent ${anilloFoco}`}>
+                Quitar el producto de la hoja
+              </button>
+            </span>
           ) : (
             <span />
           )}
@@ -530,7 +654,7 @@ function VentanaCompra({ filas, soloLectura, alCerrar, alGuardar }: { filas: Fil
           start(async () => {
             const r = await guardarAsociadosCompra(filas.map((f) => f.id), textos);
             if ("error" in r) return setError(r.error);
-            for (const f of r.filas) alGuardar(f.id, { ...f.asociados, comisiones: f.comisiones, costoTotal: f.costoTotal });
+            for (const f of r.filas) alGuardar(f.id, { ...f.asociados, comisiones: f.comisiones, costoTotal: f.costoTotal, ...(f.sinAprobacion ? SIN_APROBACION : {}) });
             mostrarToast("Costos de la compra repartidos", "success");
             alCerrar();
           });
@@ -701,13 +825,50 @@ function QuitarProducto({ producto, alCerrar }: { producto: { skuId: string; num
 }
 
 /** Los productos quitados de la hoja, con su motivo y «Volver a la hoja». */
-function Quitados({ quitados, puedeEscribir }: { quitados: ProductoQuitado[]; puedeEscribir: boolean }) {
+function Quitados({ quitados, compras, puedeEscribir }: { quitados: ProductoQuitado[]; compras: CompraQuitada[]; puedeEscribir: boolean }) {
   const [pendiente, start] = useTransition();
   const { mostrarToast } = useToast();
-  if (!quitados.length) return null;
+  if (!quitados.length && !compras.length) return null;
   return (
     <details className="rounded-xl border border-border bg-card">
-      <summary className={`cursor-pointer px-4 py-3 text-sm font-semibold ${anilloFoco}`}>Quitados de la hoja · {quitados.length}</summary>
+      <summary className={`cursor-pointer px-4 py-3 text-sm font-semibold ${anilloFoco}`}>Quitados de la hoja · {quitados.length + compras.length}</summary>
+      {compras.length > 0 && (
+        <>
+          <p className="border-t border-border px-4 pt-3 text-xs font-semibold text-muted-foreground">Compras quitadas solas · {compras.length}</p>
+          <ul className="divide-y divide-border">
+            {compras.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate font-medium">{c.producto}</span>
+                  <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <CodigosProducto numero={c.numero} />
+                    <span>{c.linea}</span>
+                    {c.fecha && <span>· {fechaCorta(c.fecha)}</span>}
+                    <span>· {entero(c.cantidad)} u.</span>
+                    <span>· {c.motivo}</span>
+                  </span>
+                </span>
+                {puedeEscribir && (
+                  <button
+                    type="button"
+                    disabled={pendiente}
+                    onClick={() =>
+                      start(async () => {
+                        const r = await devolverCompraAHoja(c.id);
+                        mostrarToast(r.error ?? `${c.linea} volvió a la hoja`, r.error ? "destructive" : "success");
+                      })
+                    }
+                    className={`rounded-md border border-border-control px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50 ${anilloFoco}`}
+                  >
+                    Volver a la hoja
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {quitados.length > 0 && compras.length > 0 && <p className="border-t border-border px-4 pt-3 text-xs font-semibold text-muted-foreground">Productos quitados · {quitados.length}</p>}
       <ul className="divide-y divide-border border-t border-border">
         {quitados.map((q) => (
           <li key={q.skuId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
@@ -757,8 +918,10 @@ function TarjetasHoja({ filas }: { filas: FilaHojaVista[] }) {
   );
   return (
     <KpiGrid compacta>
-      {tarjeta("por-completar", "estado", ETIQUETA_ESTADO.porCompletar, "Por completar", filas.filter((f) => estadoDe(f) === "porCompletar").length, "warning")}
-      {tarjeta("desglosar", "estado", ETIQUETA_ESTADO.desglosar, "Pendientes de desglosar", filas.filter((f) => estadoDe(f) === "desglosar").length, "warning")}
+      {tarjeta("por-completar", "estado", ETIQUETA_ESTADO.porCompletar, "Por aprobar, sin costos asociados", filas.filter((f) => estadoDe(f) === "porCompletar").length, "warning")}
+      {tarjeta("por-aprobar", "estado", ETIQUETA_ESTADO.completo, "Por aprobar, con costos asociados", filas.filter((f) => estadoDe(f) === "completo").length, "neutral")}
+      {tarjeta("no-aprobado", "estado", ETIQUETA_ESTADO.noAprobado, "No aprobadas", filas.filter((f) => estadoDe(f) === "noAprobado").length, "warning")}
+      {tarjeta("cambio", "aprobacion", "Aprobado, el cálculo cambió", "Aprobadas que cambiaron", filas.filter((f) => f.aprobadoDesfasado).length, "warning")}
       {tarjeta("sin-fin", "financiamiento", ETIQUETA_FINANCIAMIENTO.ninguno, "Sin préstamo registrado", filas.filter(sinFinanciamiento).length, "warning")}
       {tarjeta("cerrado", "cierre", "Llegó en un mes cerrado", "En meses cerrados", filas.filter((f) => f.cerrada).length, "neutral")}
     </KpiGrid>
@@ -823,6 +986,7 @@ export function HojaCostos({
   resumen,
   sinCosto,
   quitados,
+  comprasQuitadas,
   precios: preciosIniciales,
   opciones,
   puedeEscribir,
@@ -832,6 +996,7 @@ export function HojaCostos({
   resumen: Record<string, ResumenProducto>;
   sinCosto: ProductoSinCosto[];
   quitados: ProductoQuitado[];
+  comprasQuitadas: CompraQuitada[];
   precios: PreciosTienda;
   opciones: OpcionSkuMaestro[];
   puedeEscribir: boolean;
@@ -862,6 +1027,9 @@ export function HojaCostos({
           financiamiento: e.financiamiento !== undefined ? e.financiamiento : f.financiamiento,
           financiamientoTipo: e.financiamientoTipo !== undefined ? e.financiamientoTipo : f.financiamientoTipo,
           costoUnitario: e.costoUnitario !== undefined ? e.costoUnitario : f.costoUnitario,
+          aprobacion: e.aprobacion !== undefined ? e.aprobacion : f.aprobacion,
+          costoAprobado: e.costoAprobado !== undefined ? e.costoAprobado : f.costoAprobado,
+          aprobadoPor: e.aprobadoPor !== undefined ? e.aprobadoPor : f.aprobadoPor,
         };
         const calc = calcularFila(base);
         return { ...base, ...calc, costoTotal: e.costoTotal ?? calc.costoTotal };
@@ -989,7 +1157,7 @@ export function HojaCostos({
           />
         );
       })()}
-      <Quitados quitados={quitados} puedeEscribir={puedeEscribir} />
+      <Quitados quitados={quitados} compras={comprasQuitadas} puedeEscribir={puedeEscribir} />
       {quitar && <QuitarProducto producto={quitar} alCerrar={() => setQuitar(null)} />}
       {compra && filasDeCompra.length > 0 && (
         <VentanaCompra filas={filasDeCompra} soloLectura={!filasDeCompra.every((f) => editable(f, ctx))} alCerrar={() => setCompra(null)} alGuardar={(id, e) => ctx.editar(id, e)} />

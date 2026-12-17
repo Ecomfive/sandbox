@@ -204,6 +204,50 @@ export const PARTES: Parte[] = [
   { clave: "droplatam_ventas_mx", tipo: "droplatam_ventas", etiqueta: "Droplatam: ventas y dropshippers", pais: "mx", donde: "Gestión de IDs Droplatam · Ventas Proveeduría", ruta: "/publicaciones-droplatam", lector: "droplatam_ventas_mx" },
 ];
 
+/**
+ * Si una carga de ventas o de stock salió de una actualización hecha con «Actualizar» (16 dic 2026: Datos decía «Automática» a las 9:53 p. m.
+ * y fue María Ángeles): esa parte de una corrida terminó a menos de 10 minutos de la carga. Si no, la carga es de una tarea programada.
+ */
+export const VENTANA_CARGA_DE_CORRIDA_MS = 10 * 60_000;
+export function cargaDeUnaCorrida(fecha: string, clave: ClaveParte, corridas: readonly { partes: Partial<Record<ClaveParte, { fin?: string }>> }[]): boolean {
+  const t = Date.parse(fecha);
+  if (Number.isNaN(t)) return false;
+  return corridas.some((c) => {
+    const fin = c.partes[clave]?.fin;
+    const f = fin ? Date.parse(fin) : NaN;
+    return !Number.isNaN(f) && Math.abs(t - f) <= VENTANA_CARGA_DE_CORRIDA_MS;
+  });
+}
+
+/**
+ * Actualización automática (16 dic 2026, Hernán: «si la sesión está abierta, automatiza la actualización»; extensión 0.10.0). La extensión de quien tenga
+ * Dropi Panamá abierto con la sesión de ECOMFIVE (Solmaira, María Ángeles, Hernán…) abre «Actualizar Dropi» en una pestaña de fondo con `?auto=pa` y corre lo
+ * mismo que el botón. El servidor decide si toca: de 7 a. m. a 10 p. m. de Panamá y cada 3 horas desde la última de Panamá (a mano o automática), así dos
+ * Chrome no la corren dos veces.
+ */
+export const AUTO_DROPI = { pais: "pa" as CodigoPaisDropi, cadaHoras: 3, desdeHora: 7, hastaHora: 22 };
+const HORA_MS = 3_600_000;
+/** Margen para que una revisión de la extensión unos minutos antes de cumplirse las 3 horas no la deje para la siguiente vuelta. */
+const MARGEN_AUTO_MS = 10 * 60_000;
+/** La hora de Panamá (UTC−5 todo el año, sin horario de verano). */
+const horaPanama = (t: number) => new Date(t - 5 * HORA_MS).getUTCHours();
+/** Las 7:00 de Panamá del día de `t` (en hora de Panamá), como instante. */
+const inicioDiaPanama = (t: number) => {
+  const d = new Date(t - 5 * HORA_MS);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), AUTO_DROPI.desdeHora) + 5 * HORA_MS;
+};
+
+/** Si ya toca la automática y, si no, cuándo es la próxima (ISO). `ultima`: el inicio de la última actualización de Panamá, o null. */
+export function tocaAutomatica(ahora: number, ultima: string | null): { toca: boolean; proxima: string } {
+  const h = horaPanama(ahora);
+  const desdeUltima = ultima ? Date.parse(ultima) + AUTO_DROPI.cadaHoras * HORA_MS : -Infinity;
+  const hoy7 = inicioDiaPanama(ahora);
+  if (h < AUTO_DROPI.desdeHora) return { toca: false, proxima: new Date(Math.max(hoy7, desdeUltima)).toISOString() };
+  if (h >= AUTO_DROPI.hastaHora) return { toca: false, proxima: new Date(Math.max(hoy7 + 24 * HORA_MS, desdeUltima)).toISOString() };
+  if (ahora + MARGEN_AUTO_MS >= desdeUltima) return { toca: true, proxima: new Date(ahora + AUTO_DROPI.cadaHoras * HORA_MS).toISOString() };
+  return { toca: false, proxima: new Date(desdeUltima).toISOString() };
+}
+
 export const esParte = (x: unknown): x is ClaveParte => typeof x === "string" && PARTES.some((p) => p.clave === x);
 export const parte = (clave: ClaveParte): Parte => PARTES.find((p) => p.clave === clave)!;
 

@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
+import { conectarWebhook360 } from "./actions";
 import { cambiarAreaNumero, cambiarPaisNumero, numerosConPais, type NumeroConPais } from "./numeros-actions";
 import { Bandera } from "@/components/paises/bandera";
 
@@ -17,7 +18,8 @@ const AREAS = [
  * «Números» (solo quien administra, 31 oct 2026, pedido de Hernán): de qué país es cada número de WhatsApp de la empresa y en qué área caen sus
  * chats. Cada chat lleva la bandera del número por el que entró y la bandeja filtra por país. Un número con su clave en el servidor que todavía no
  * recibió mensajes sale como «Esperando su primer mensaje»: el área que se le elija la toma al entrar. Se guarda al elegir; `alCambiar` refresca la
- * bandeja.
+ * bandeja. Al pie, «Conectar el webhook de 360dialog» (16 dic 2026, número nuevo de Costa Rica): antes solo salía con la bandeja vacía, y un número
+ * que se agrega después necesita que se registre su webhook o no recibe nada.
  */
 export function BotonNumerosPais({ alCambiar }: { alCambiar: () => void }) {
   const [abierta, setAbierta] = useState(false);
@@ -67,6 +69,14 @@ function VentanaNumeros({ alCerrar, alCambiar }: { alCerrar: () => void; alCambi
           : `${n.nombre}: sus chats caen en ${nombre}${r.movidos ? ` (${r.movidos} ${r.movidos === 1 ? "chat pasó" : "chats pasaron"} a ${nombre})` : ""}.`,
       );
       alCambiar();
+    });
+  }
+
+  function conectar() {
+    empezar(async () => {
+      const r = await conectarWebhook360().catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
+      if ("error" in r) return mostrarToast(r.error, "destructive");
+      mostrarToast("Listo: el webhook de 360dialog quedó conectado en todos los números. Escribe un mensaje de prueba al número nuevo.");
     });
   }
 
@@ -138,6 +148,19 @@ function VentanaNumeros({ alCerrar, alCambiar }: { alCerrar: () => void; alCambi
             ))}
           </ul>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+          <p className="m-0 max-w-sm text-xs text-muted-foreground">
+            ¿Agregaste un número en 360dialog? Con su clave ya en el servidor (y vuelto a desplegar), conecta el webhook para que sus mensajes lleguen aquí.
+          </p>
+          <button
+            type="button"
+            disabled={pendiente}
+            onClick={conectar}
+            className={`inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-3 text-[13px] font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`}
+          >
+            Conectar el webhook de 360dialog
+          </button>
+        </div>
       </div>
     </Ventana>
   );

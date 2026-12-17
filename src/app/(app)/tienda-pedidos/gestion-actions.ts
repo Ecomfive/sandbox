@@ -1,5 +1,6 @@
 "use server";
 
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -34,10 +35,10 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
-import { conNovedad } from "@/lib/tienda/gestion-atc";
+import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { leerNotaNueva, lineaCambioNota, normalizarNota } from "@/lib/tienda/nota-shopify";
@@ -221,7 +222,7 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   // preparado se rechaza antes de tocar nada (primero se quita el «Preparado») y quien cancela queda en la nota de Shopify.
   const quienAnula = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   if (accion === "anular") {
-    if (ctx.orden.estadoEntrega === "en_transito") return { error: "El pedido ya está preparado: quita primero el «Preparado» y después lo cancelas." };
+    if (ctx.orden.estadoEntrega === "en_transito") return { error: MENSAJE_CANCELAR_PREPARADO };
     try {
       await anularEnShopify(ctx.app, ctx.orden.numero, `${motivo ?? "sin motivo"}${nota ? ` · ${nota}` : ""} · por ${quienAnula}`);
     } catch (e) {
@@ -231,6 +232,8 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
 
   let final: string[];
   let aviso: string | undefined;
+  // Si Shopify no levantó la espera (al confirmar), el motivo: la cronología y el botón no deben decir que sí (16 dic 2026).
+  let sinEspera: string | null = null;
   try {
     // El pedido se busca una vez y las etiquetas y la espera se hacen a la vez (5 dic 2026: antes se buscaba dos veces y todo iba en fila).
     const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
@@ -246,8 +249,9 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
     ]);
     final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
     if (r.error) aviso = `Una parte no entró: ${r.error}`;
-    if (avisoEspera) aviso = avisoEspera;
+    if (avisoEspera) aviso = `${avisoEspera} Levántala en Shopify o vuelve a pulsar «Levantar espera».`;
     if (!liberada) aviso = "Si el pedido está «En espera», levántala en Shopify (falta aprobar el permiso de envíos en la app de la tienda).";
+    sinEspera = avisoEspera ?? null;
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }
@@ -258,7 +262,9 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   const linea =
     fecha && "fecha" in fecha
       ? lineaProgramado(fecha.fecha, nota, hoy)
-      : lineaCronologia(accion, { zona: plan.zona ?? zona, motivo, nota });
+      : sinEspera
+        ? lineaSinEsperaLevantada(lineaCronologia(accion, { zona: plan.zona ?? zona, motivo, nota }), sinEspera)
+        : lineaCronologia(accion, { zona: plan.zona ?? zona, motivo, nota });
   await registrar(ctx, final, linea, accion, cambios);
   // Programados: la fecha queda para la vista; al confirmar se recupera, al anular se pierde.
   const supabase = createServiceClient();
@@ -308,6 +314,7 @@ async function levantarEsperaDe(ctx: Contexto, nota: string): Promise<ResultadoG
   if ("error" in plan) return { error: plan.error };
   let final = ctx.orden.etiquetas;
   let aviso: string | undefined;
+  let sinEspera: string | null = null;
   try {
     const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
     let avisoEspera: string | undefined;
@@ -322,12 +329,14 @@ async function levantarEsperaDe(ctx: Contexto, nota: string): Promise<ResultadoG
       final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
       if (r.error) aviso = `Una parte no entró: ${r.error}`;
     }
-    if (avisoEspera) aviso = avisoEspera;
+    if (avisoEspera) aviso = `${avisoEspera} Levántala en Shopify o vuelve a pulsar «Levantar espera».`;
     if (!liberada) aviso = "No se pudo levantar la espera: falta aprobar el permiso de envíos en la app de la tienda (se levanta en Shopify).";
+    sinEspera = avisoEspera ?? (liberada ? null : "falta el permiso de envíos en la app de la tienda");
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }
-  const linea = lineaPaso("levantar_espera", { nota, zona: plan.zona });
+  const lineaBase = lineaPaso("levantar_espera", { nota, zona: plan.zona });
+  const linea = sinEspera ? lineaSinEsperaLevantada(lineaBase, sinEspera) : lineaBase;
   await registrar(ctx, final, linea, "levantar_espera");
   await cerrarProgramado(createServiceClient(), ctx.orden.id, "recuperado");
   return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
@@ -354,7 +363,9 @@ export async function levantarEsperaVarios(ordenIds: unknown): Promise<Resultado
       continue;
     }
     const r = await levantarEsperaDe(ctx, "");
-    resultados.push({ id, numero: ctx.orden.numero, ok: !("error" in r), texto: "error" in r ? r.error : (r.aviso ?? r.texto) });
+    // Si las etiquetas entraron pero Shopify no levantó la espera, no cuenta como hecho (16 dic 2026).
+    const sinEspera = !("error" in r) && r.texto.startsWith("Etiquetas puestas, pero Shopify NO");
+    resultados.push({ id, numero: ctx.orden.numero, ok: !("error" in r) && !sinEspera, texto: "error" in r ? r.error : (r.aviso ?? r.texto) });
   }
   return { resultados };
 }
@@ -398,6 +409,8 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
     }
     if (paso === "levantar_espera") return await levantarEsperaDe(ctx, nota);
+    // Costa Rica (16 dic 2026): el despacho es Drop; el envío (con su guía) lo crea Drop en Shopify. Si el sistema lo creara antes, chocaría con el de Drop.
+    if ((paso === "preparado" || paso === "deshacer_preparado") && ctx.codigoPais === PAIS_DE_DROP) return { error: "En Costa Rica lo prepara Drop: el pedido pasa a «Preparado» solo cuando Drop carga la guía en Shopify." };
     if (paso === "preparado") {
       if (!confirmadoAtc(ctx.orden.etiquetas)) return { error: "Primero hay que confirmar el pedido (con su zona)." };
       if (!(await marcarPreparadoEnShopify(ctx.app, ctx.orden.numero))) return { error: "En Shopify ya estaba preparado." };

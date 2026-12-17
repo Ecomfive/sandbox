@@ -14,6 +14,22 @@ export const ORIGEN_RECURRENTE = "recurrente";
  *  borrado no vuelve (la plantilla ya pasó ese mes). */
 export const ORIGENES_ELIMINABLES = [ORIGEN_MANUAL, ORIGEN_PEGADO, ORIGEN_RECURRENTE];
 
+const DE_ARCHIVO = /\.(xlsx|xlsm|xls|csv)$/i;
+
+/**
+ * ¿Un movimiento ANULADO con este origen se puede borrar del libro? Solo lo que cargó una persona: a mano, pegado,
+ * recurrente o importado de un archivo. Lo que crea una sincronización (Dropi, órdenes de Shopify, Droplatam, nómina,
+ * conciliación…) no: al borrarlo, la próxima sincronización no lo encuentra y lo vuelve a crear ACTIVO. Ese se queda
+ * anulado, que ya no sale en el listado.
+ */
+export function anuladoBorrable(origen: string): boolean {
+  const o = String(origen ?? "").trim();
+  return ORIGENES_ELIMINABLES.includes(o) || DE_ARCHIVO.test(o);
+}
+
+export const MOTIVO_ANULADO_DE_SINCRONIZACION =
+  "Lo creó una sincronización del sistema: si se borra, la próxima lectura lo vuelve a crear activo. Déjalo anulado (no sale en el listado ni cuenta).";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 

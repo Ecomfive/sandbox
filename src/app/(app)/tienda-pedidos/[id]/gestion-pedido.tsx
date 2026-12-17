@@ -1,5 +1,6 @@
 "use client";
 
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -288,10 +289,12 @@ export function GestionPedido({
             ),
       );
     }
+    // Costa Rica (16 dic 2026): lo prepara Drop (carga la guía en Shopify); aquí no se marca ni se deshace.
+    const deDrop = codigoPais === PAIS_DE_DROP;
     botones.push(
       preparado
-        ? hecho("preparado", "Preparado", entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
-        : boton("preparado", "Marcar preparado", confirmado ? undefined : "Primero marca el pedido como confirmado"),
+        ? hecho("preparado", "Preparado", deDrop ? "Lo preparó Drop" : entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", !deDrop && estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
+        : boton("preparado", "Marcar preparado", deDrop ? "En Costa Rica lo prepara Drop: se marca solo cuando Drop carga la guía" : confirmado ? undefined : "Primero marca el pedido como confirmado"),
     );
     botones.push(
       entregadoYa
@@ -600,7 +603,7 @@ export function GestionPedido({
           {abierta === "reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Pone la etiqueta «no acreditado» en Shopify, sin pasar el pedido a «Pagado»: eso lo hace Finanzas con el dinero en el banco.</p>}
           {abierta === "deshacer_reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Quita «no acreditado». El estado del pago en Shopify no cambia.</p>}
           {abierta === "preparado" && <p className="m-0 text-xs text-muted-foreground">Marca el pedido como preparado en Shopify, sin avisar al cliente.</p>}
-          {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él.</p>}
+          {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él. Si es para cancelarlo, avisa antes a despacho o a Servientrega para que lo detengan.</p>}
           {abierta === "levantar_espera" && (
             <p className="m-0 text-xs text-muted-foreground">
               Revisa que la etiqueta de zona ({zonaActual ?? "sin zona"}) sea la correcta: al levantar la espera, despacho ya puede imprimir el ticket y prepararlo. El pedido queda solo con «CONFIRMADO» y su zona, y se levanta la espera en Shopify.

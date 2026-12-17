@@ -2,6 +2,7 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { PreguntarCuantoHay } from "@/components/cuanto-hay/preguntar";
 import { requireModulo } from "@/lib/auth";
+import { alcanceInventario } from "@/lib/permisos/inventario";
 import { cargarPreguntasDeTienda, cargarTiendasCuantoHay } from "@/lib/cuanto-hay/datos";
 import { PROVEEDURIA, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -39,6 +40,7 @@ export default async function PreguntarCuantoHayPage() {
           preguntas={preguntas}
           puedePreguntar={!usuario.modulosSoloLectura.includes("tienda-cuanto-hay")}
           verTienda={tiendas.length > 1}
+          alcance={alcanceInventario(usuario)}
         />
       )}
     </Pagina>

@@ -29,6 +29,8 @@ export function CorregirStock({
   alGuardar,
   enLinea = false,
   nombre,
+  correctoInicial,
+  notaInicial,
 }: {
   skuId: string;
   bodegas: BodegaCorregible[];
@@ -40,6 +42,9 @@ export function CorregirStock({
   enLinea?: boolean;
   /** A qué se le corrige el valor (el nombre de la variante), cuando no es el producto de la ficha. */
   nombre?: string;
+  /** Con qué cantidad y nota se abre el diálogo (16 dic 2026: corregir desde el aviso de «Mercancía existente», con lo que contó despacho). */
+  correctoInicial?: number;
+  notaInicial?: string;
 }) {
   const { mostrarToast } = useToast();
   const [abierto, setAbierto] = useState(false);
@@ -67,8 +72,8 @@ export function CorregirStock({
 
   function abrir() {
     elegirBodega(bodegas.length === 1 ? bodegas[0].bodegaId : "");
-    setCorrecto("");
-    setNota("");
+    setCorrecto(correctoInicial === undefined ? "" : String(correctoInicial));
+    setNota(notaInicial ?? "");
     setDevolucion(false);
     setError(null);
     setAbierto(true);

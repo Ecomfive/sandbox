@@ -63,7 +63,11 @@ export async function sincronizarCostosCompras(
   for (const l of datos.lotes) if (l.skuId && !claveSku.has(l.skuId)) claveSku.set(l.skuId, l.productoClave);
   // Los productos quitados de la hoja (0995: duplicados, marcas que ya no se traen) no se vuelven a traer.
   const excluidos = await productosExcluidos(supabase);
-  const filas = filasDesdeCompras(costos, fechaEtapa, (sku, producto) => claveSku.get(sku) ?? normalizar(producto)).filter((f) => !excluidos.has(f.sku_maestro_id));
+  // Ni las compras quitadas solas de la hoja (16 dic 2026): siguen guardadas fuera de la hoja y no se vuelven a crear.
+  const quitadas = await comprasQuitadas(supabase);
+  const filas = filasDesdeCompras(costos, fechaEtapa, (sku, producto) => claveSku.get(sku) ?? normalizar(producto)).filter(
+    (f) => !excluidos.has(f.sku_maestro_id) && !quitadas.has(f.origen_clave),
+  );
 
   // Lo que ya está en la hoja (por páginas: Supabase entrega como mucho 1000 filas por consulta).
   const actualesR = await traerTodasConError<Existente>((d, h) =>
@@ -157,6 +161,21 @@ export async function sincronizarCostosCompras(
   for (const [motivo, ids] of porMotivo)
     for (let i = 0; i < ids.length; i += 200) await supabase.from("fin_costos_lotes").update({ estatus: motivo }).in("id", ids.slice(i, i + 200));
   return { lotes: filas.length, quitados, unidas };
+}
+
+/** Las filas de Compras quitadas solas de la hoja (fuera de la hoja y con fecha de quitada). */
+export async function comprasQuitadas(supabase: SupabaseClient): Promise<Set<string>> {
+  const r = await traerTodasConError<{ origen_clave: string }>((d, h) =>
+    supabase
+      .from("fin_costos_lotes")
+      .select("origen_clave")
+      .eq("origen", ORIGEN_HOJA_COMPRAS)
+      .eq("en_hoja_costos", false)
+      .not("excluido_en", "is", null)
+      .order("id")
+      .range(d, h) as unknown as PromiseLike<{ data: { origen_clave: string }[] | null; error: unknown }>,
+  );
+  return new Set((r.error ? [] : (r.data ?? [])).map((x) => x.origen_clave));
 }
 
 /** Los productos quitados de la hoja de costos (0995). Sin la migración, ninguno. */

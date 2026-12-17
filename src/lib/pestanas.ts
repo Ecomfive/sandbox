@@ -179,6 +179,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Préstamos del grupo", href: "/tesoreria/grupo" },
     { etiqueta: "Financiamientos", href: "/tesoreria/grupo/financiamientos" },
     { etiqueta: "Entre países", href: "/tesoreria/grupo/entre-paises" },
+    { etiqueta: "Entre tiendas", href: "/tesoreria/grupo/entre-tiendas" },
     { etiqueta: "Optimizar deuda", href: "/tesoreria/optimizar" },
     { etiqueta: "Refinanciamiento", href: "/tesoreria/refinanciamiento" },
     { etiqueta: "Covenants", href: "/tesoreria/covenants" },
@@ -216,7 +217,15 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
   ],
   "/costos-mercancia": [
     { etiqueta: "Costos de producto", href: "/costos-mercancia" },
+    { etiqueta: "Mermas y reclamos", href: "/costos-mercancia/mermas" },
     { etiqueta: "Histórico (Excel)", href: "/costos-mercancia/lotes" },
+  ],
+  // Facturas del equipo (16 dic 2026, migración 1033): lo de cada quien, la bandeja de María José y las suscripciones.
+  "/facturas-equipo": [
+    { etiqueta: "Mis facturas", href: "/facturas-equipo" },
+    { etiqueta: "Bandeja de revisión", href: "/facturas-equipo/bandeja" },
+    { etiqueta: "Suscripciones", href: "/facturas-equipo/suscripciones" },
+    { etiqueta: "Equipo", href: "/facturas-equipo/equipo" },
   ],
   "/libro-movimientos": [
     { etiqueta: "Movimientos", href: "/libro-movimientos" },

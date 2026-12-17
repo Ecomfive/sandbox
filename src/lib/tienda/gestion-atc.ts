@@ -246,6 +246,38 @@ export function confirmadoAtc(etiquetas: string[]): boolean {
   return !!zonaAtc(etiquetas) || etiquetas.some((e) => ES_CONFIRMADA.test(e.trim()));
 }
 
+/**
+ * ¿Al cambiar las etiquetas a mano hay que levantar también la espera de Shopify? (16 dic 2026: las asesoras de Kenku quitaban «por confirmar datos» y dejaban CONFIRMADO con el editor
+ * de etiquetas; el pedido salía «Confirmado» en verde pero seguía «En espera» en Shopify.) Sí cuando el pedido **pasa a** confirmado (antes no lo estaba y ahora sí: zona, sin «por
+ * confirmar datos» ni novedad) y no está anulado, entregado ni cancelado. Lo que ya estaba confirmado no se toca: ahí manda «Levantar espera».
+ */
+export function debeLevantarEsperaAlEtiquetar(antes: string[], despues: string[], estadoEntrega: string | null | undefined): boolean {
+  if (estadoEntrega === "entregada" || estadoEntrega === "cancelada") return false;
+  if (motivoAtc(despues)) return false;
+  return !confirmadoAtc(antes) && confirmadoAtc(despues);
+}
+
+/** Lo que se le dice a la asesora cuando el pedido ya está preparado: primero despacho o Servientrega, después ella (17 dic 2026, pedido de Jhokser). */
+export const MENSAJE_CANCELAR_PREPARADO =
+  "El pedido ya está preparado: avisa primero a despacho o a Servientrega para que lo detengan. Cuando lo confirmen, quita el «Preparado» y después lo cancelas con «Cancelar pedido».";
+
+/**
+ * ¿Un cambio de etiquetas a mano **cancela** el pedido sin cancelarlo? (17 dic 2026, Kenku #2813: la asesora puso «ANULADO/VERIFICADO» y el motivo con el editor de etiquetas; el pedido
+ * no se canceló en Shopify ni en el sistema, despacho lo preparó y el cliente recibió el correo de envío.) Las etiquetas de anulado y de motivo (`MOT-…`, menos la de supervisión) solo las
+ * pone «Cancelar pedido», que además cancela en Shopify y devuelve el stock. Devuelve el aviso en palabras, o null si el cambio es válido (no agrega esas etiquetas, o el pedido ya está
+ * cancelado).
+ */
+export function bloqueoDeCancelarConEtiquetas(agregadas: string[], estadoEntrega: string | null | undefined): string | null {
+  if (estadoEntrega === "cancelada") return null;
+  const cancela = agregadas.some((e) => {
+    const t = e.trim().toUpperCase();
+    return /^ANULADO\b/.test(t) || (/^MOT-/.test(t) && t !== "MOT-TIENDA-NO-GESTIONA");
+  });
+  if (!cancela) return null;
+  if (estadoEntrega === "en_transito") return MENSAJE_CANCELAR_PREPARADO;
+  return "Las etiquetas de anulado y de motivo no se ponen a mano: para cancelar un pedido usa «Cancelar pedido». Así también se cancela en Shopify y vuelve el stock.";
+}
+
 export type AccionAtc = "confirmar" | "novedad" | "anular";
 
 /** Lo que una acción agrega y quita en Shopify (con la zona con que queda el pedido, si aplica), o el error en palabras del manual. */
@@ -443,6 +475,14 @@ export function plantillaGuia(d: {
 function primerNombre(cliente: string | null | undefined): string {
   const n = (cliente ?? "").trim().split(/\s+/)[0] ?? "";
   return /^[\p{L}'-]{2,30}$/u.test(n) ? `${n[0].toLocaleUpperCase("es")}${n.slice(1).toLocaleLowerCase("es")}` : "";
+}
+
+/**
+ * La línea de la cronología cuando las etiquetas se pusieron pero Shopify **no** levantó la espera (16 dic 2026: antes se anotaba «Levantó la espera…» igual y el botón salía
+ * en verde aunque el pedido siguiera «En espera»). No empieza como las que cuentan por espera levantada, así el botón sigue pidiendo levantarla.
+ */
+export function lineaSinEsperaLevantada(lineaBase: string, motivo: string): string {
+  return `Etiquetas puestas, pero Shopify NO levantó la espera: ${motivo.trim().replace(/\.$/, "")}. (${lineaBase})`;
 }
 
 /** La línea de la cronología de cada paso. */

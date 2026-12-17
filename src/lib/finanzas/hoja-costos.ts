@@ -13,6 +13,9 @@ import type { CostoPuesto } from "./compras-costos";
 import type { FinanciamientoOrden } from "./financiamiento-orden";
 
 /** Las etapas de Compras con las que una compra entra a la hoja. */
+/** Lo que se guarda en `estatus` de una compra quitada sola de la hoja, antes de su motivo. */
+export const PREFIJO_QUITADA = "Quitada de la hoja: ";
+
 export const ETAPAS_HOJA = new Set(["en_bodega", "completado"]);
 
 /**
@@ -92,14 +95,32 @@ export interface FilaHoja {
   costoFinalManual: number | null;
   /** El costo final vino del Excel de la carga inicial (falta desglosarlo en costos asociados). */
   costoFinalExcel?: boolean;
-  /** Unidades pedidas, cuando lo recibido fue distinto (el costo se divide por lo recibido). */
+  /** Solo en filas anteriores al 16 dic 2026: las unidades pedidas, cuando la fila se dividía por lo recibido. */
   cantidadPedida?: number | null;
+  /** Lo que anotó Recepción, cuando no son las compradas. El costo no cambia por eso: lo que falta o sobra va aparte. */
+  recibida?: number | null;
   /** De dónde sale el financiamiento: cobrado por el financista, estimado (congelado al llegar) o sin préstamo registrado. */
   financiamientoTipo?: TipoFinanciamiento | null;
+  /** La decisión de quien revisa el costo calculado (1032): aprobado, no aprobado o sin revisar (null). */
+  aprobacion?: Aprobacion | null;
+  /** El costo que se aprobó, a 2 decimales: queda fijo aunque el cálculo cambie después. */
+  costoAprobado?: number | null;
+  aprobadoPor?: string | null;
+  aprobadoEn?: string | null;
   origen: string;
   editadoPor: string | null;
   editadoEn: string | null;
 }
+
+export type Aprobacion = "aprobado" | "no_aprobado";
+export const esAprobacion = (v: unknown): v is Aprobacion => v === "aprobado" || v === "no_aprobado";
+
+/** A 2 decimales: así queda el costo que se aprueba. */
+export const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+
+/** El costo aprobado que vale (null si la fila no está aprobada). */
+export const costoAprobadoDe = (f: Pick<FilaHoja, "aprobacion" | "costoAprobado">): number | null =>
+  f.aprobacion === "aprobado" && f.costoAprobado && f.costoAprobado > 0 ? f.costoAprobado : null;
 
 export type TipoFinanciamiento = "real" | "estimado" | "ninguno" | "manual";
 export const ETIQUETA_FINANCIAMIENTO: Record<TipoFinanciamiento, string> = {
@@ -109,7 +130,16 @@ export const ETIQUETA_FINANCIAMIENTO: Record<TipoFinanciamiento, string> = {
   manual: "Escrito a mano",
 };
 
-/** Una fila con el costo final del Excel y sin ningún costo asociado: falta desglosarla. */
+/**
+ * El costo final de la fila es el de la carga inicial del 26 nov 2026 y nadie lo ha tocado. Desde el 16 dic 2026 (regla de
+ * costeo) no es un estado aparte: la fila se aprueba o no como las demás, y al aprobarla ese costo se cambia por el calculado.
+ */
+export const finalDeCargaInicial = (f: Pick<FilaHoja, "costoFinalManual" | "costoFinalExcel">): boolean => !!f.costoFinalExcel && !!f.costoFinalManual;
+
+/** El costo final lo escribió una persona (manda sobre el cálculo y no se aprueba). */
+export const finalEscritoAMano = (f: Pick<FilaHoja, "costoFinalManual" | "costoFinalExcel">): boolean => !!f.costoFinalManual && !f.costoFinalExcel;
+
+/** Una fila con el costo final del Excel y sin ningún costo asociado. */
 export const pendienteDesglosar = (f: Pick<FilaHoja, "costoFinalManual" | "costoFinalExcel" | "asociados">): boolean =>
   !!f.costoFinalExcel && !!f.costoFinalManual && COSTOS_ASOCIADOS.every((c) => !(f.asociados[c.id] > 0));
 
@@ -183,20 +213,24 @@ export interface CalculoFila {
   pctFinanciamiento: number | null;
   /** Costo de compra + asociados por unidad + financiamiento por unidad. */
   costoCalculado: number;
-  /** El que vale: el manual si lo tiene, si no el calculado. */
+  /** El que vale: el manual si lo tiene; si no, el aprobado; si no, el calculado. */
   costoTotal: number;
+  /** Está aprobado y el cálculo de hoy (a 2 decimales) ya no es el que se aprobó: hay que aprobarlo de nuevo. */
+  aprobadoDesfasado: boolean;
 }
 
-/** Lo mismo que el disparador `fin_costos_hoja_calcular` (0992). */
-export function calcularFila(f: Pick<FilaHoja, "cantidad" | "costoUnitario" | "asociados" | "financiamiento" | "costoFinalManual">): CalculoFila {
+/** Lo mismo que el disparador `fin_costos_hoja_calcular` (0992, con la aprobación de la 1032). */
+export function calcularFila(f: Pick<FilaHoja, "cantidad" | "costoUnitario" | "asociados" | "financiamiento" | "costoFinalManual" | "aprobacion" | "costoAprobado">): CalculoFila {
   const suma = COSTOS_ASOCIADOS.reduce((a, c) => a + (f.asociados[c.id] ?? 0), 0);
   const asociadosUnidad = f.cantidad > 0 ? r6(suma / f.cantidad) : 0;
   const costoCalculado = r6(f.costoUnitario + asociadosUnidad + f.financiamiento);
+  const aprobado = costoAprobadoDe(f);
   return {
     asociadosUnidad,
     pctFinanciamiento: f.costoUnitario > 0 ? r4((f.financiamiento / f.costoUnitario) * 100) : null,
     costoCalculado,
-    costoTotal: f.costoFinalManual && f.costoFinalManual > 0 ? f.costoFinalManual : costoCalculado,
+    costoTotal: f.costoFinalManual && f.costoFinalManual > 0 ? f.costoFinalManual : (aprobado ?? costoCalculado),
+    aprobadoDesfasado: !(f.costoFinalManual && f.costoFinalManual > 0) && aprobado !== null && r2(costoCalculado) !== aprobado,
   };
 }
 
@@ -304,7 +338,7 @@ export function resumirProductos(filas: (FilaHoja & { costoTotal: number })[]): 
       llegada: ultima?.llegada ?? null,
       promedio,
       variacion: vigente !== null && promedio ? r4(((vigente - promedio) / promedio) * 100) : null,
-      porCompletar: fs.filter((f) => !f.costoFinalManual && COSTOS_ASOCIADOS.every((c) => !(f.asociados[c.id] > 0))).length,
+      porCompletar: fs.filter((f) => !f.costoFinalManual && f.aprobacion !== "aprobado" && COSTOS_ASOCIADOS.every((c) => !(f.asociados[c.id] > 0))).length,
     });
   }
   return salida;
@@ -344,9 +378,10 @@ export interface FilaDesdeCompra {
 }
 
 /**
- * Las filas de la hoja de las compras En Bodega o Completado. El costo unitario es el FOB de la línea ÷ sus unidades (sin
- * los gastos de importación: esos son los costos asociados que se llenan en la hoja) y se divide por lo recibido si
- * Recepción lo anotó. El financiamiento de la OC se reparte
+ * Las filas de la hoja de las compras En Bodega o Completado. El costo unitario es el FOB de la línea ÷ sus unidades
+ * COMPRADAS (sin los gastos de importación: esos son los costos asociados que se llenan en la hoja). Regla oficial de costeo
+ * (16 dic 2026, Francis y María José): lo que falta, llega dañado, llega de más o llega en un lote parcial no mueve el costo
+ * por unidad; se registra aparte como merma o reclamo. El financiamiento de la OC se reparte
  * entre sus productos como su FOB. `fechaEtapa` da la fecha en que entró a la etapa, para las compras sin fecha de llegada.
  */
 export function filasDesdeCompras(
@@ -362,8 +397,8 @@ export function filasDesdeCompras(
     for (const l of c.lineas) {
       if (!l.skuId || l.cantidad <= 0 || l.fob <= 0) continue;
       const finLinea = finTotal > 0 && c.fob > 0 ? (finTotal * l.fob) / c.fob : 0;
-      // El costo por unidad se divide por lo que llegó (Recepción); si no se anotó, por lo pedido.
-      const unidades = l.recibida && l.recibida > 0 ? l.recibida : l.cantidad;
+      // Siempre entre las unidades compradas, nunca entre las recibidas.
+      const unidades = l.cantidad;
       const costoUnitario = r6(l.fob / unidades);
       const financiamiento = r6(finLinea / unidades);
       salida.push({
@@ -378,7 +413,7 @@ export function filasDesdeCompras(
         codigo: l.codigo || null,
         sku_maestro_id: l.skuId,
         cantidad: unidades,
-        cantidad_pedida: unidades !== l.cantidad ? l.cantidad : null,
+        cantidad_pedida: null,
         costo_unitario: costoUnitario,
         financiamiento,
         financiamiento_tipo: tipo,

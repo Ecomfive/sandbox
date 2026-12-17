@@ -160,6 +160,17 @@ export function ExtractoIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Recibo: Facturas del equipo. */
+export function FacturasEquipoIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <IconoLucide {...props}>
+      <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+      <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
+      <path d="M12 17.5v-11" />
+    </IconoLucide>
+  );
+}
+
 /** Laptop: Bienes de uso (activo fijo y su depreciación). */
 export function BienesUsoIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -1353,6 +1364,7 @@ export const ICONOS_PAGINA: Record<string, (props: SVGProps<SVGSVGElement>) => R
   "/libro-movimientos": ExtractoIcon,
   "/costos-mercancia": MargenIcon,
   "/bienes-de-uso": BienesUsoIcon,
+  "/facturas-equipo": FacturasEquipoIcon,
   "/balance-general": BalanceIcon,
   "/flujo-caja": FlujoCajaIcon,
   "/utilidades": UtilidadesIcon,

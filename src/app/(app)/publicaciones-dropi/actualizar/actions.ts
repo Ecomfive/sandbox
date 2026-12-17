@@ -13,7 +13,7 @@ import { ingerirCartera, type FilaCartera } from "@/lib/dropi-actualizar/ingerir
 import { ingerirPedidos, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir-pedidos";
 import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-retiros";
 import { ingerirVentas, type MovimientosDropi, type ResumenDropi } from "@/lib/dropi-actualizar/ingerir-ventas";
-import { LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, paisesDropiDe, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
+import { AUTO_DROPI, LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, paisesDropiDe, tocaAutomatica, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
 import { guardarProductosDroplatam, guardarVentasDroplatam } from "@/lib/droplatam/guardar";
 import type { LecturaProductosDroplatam } from "@/lib/droplatam/lectura";
 import { guardarPedidosDunamixfy, guardarProductosDunamixfy } from "@/lib/dunamixfy/guardar";
@@ -39,11 +39,29 @@ async function usuarioPermitido() {
 
 const falta = (m: string) => /does not exist|schema cache/i.test(m);
 
-/** Empieza una actualización: la deja anotada y devuelve las direcciones de subida de cada lector (valen 2 horas). */
-export async function empezarActualizacion(partes: unknown): Promise<{ error?: string; id?: string; subidas?: Partial<Record<ClaveLector, Record<string, string>>> }> {
+/**
+ * Empieza una actualización: la deja anotada y devuelve las direcciones de subida de cada lector (valen 2 horas). `automatica` (16 dic 2026): la abrió la
+ * extensión sola (`?auto=pa`); solo Panamá, y si no toca (fuera de horario o hubo una de Panamá hace menos de 3 horas) no empieza y dice cuándo es la próxima.
+ */
+export async function empezarActualizacion(
+  partes: unknown,
+  automatica = false,
+): Promise<{ error?: string; id?: string; subidas?: Partial<Record<ClaveLector, Record<string, string>>>; omitida?: boolean; proxima?: string }> {
   const usuario = await usuarioPermitido();
   const pedidas = (Array.isArray(partes) ? partes : []).filter(esParte);
   if (!pedidas.length) return { error: "Elige al menos una parte." };
+  if (automatica === true) {
+    if (pedidas.some((p) => parteDe(p).pais !== AUTO_DROPI.pais)) return { error: "La actualización automática es solo de Dropi Panamá." };
+    const delPais = PARTES.filter((p) => p.pais === AUTO_DROPI.pais).map((p) => p.clave);
+    const { data: ultimas } = await createServiceClient()
+      .from("dropi_actualizaciones")
+      .select("inicio, pedidas")
+      .order("inicio", { ascending: false })
+      .limit(20);
+    const ultima = (ultimas ?? []).find((c) => ((c.pedidas as string[]) ?? []).some((p) => delPais.includes(p as ClaveParte)));
+    const t = tocaAutomatica(Date.now(), (ultima?.inicio as string | undefined) ?? null);
+    if (!t.toca) return { omitida: true, proxima: t.proxima };
+  }
   // Cada país se actualiza por separado (28 oct 2026, Hernán: juntos es mucha carga y tarda mucho más).
   if (new Set(pedidas.map((p) => parteDe(p).pais)).size > 1) return { error: "Cada país se actualiza por separado: elige las partes de un solo país." };
   // Solo las cuentas de sus países (11 dic 2026: ya no es solo Hernán).
@@ -59,11 +77,12 @@ export async function empezarActualizacion(partes: unknown): Promise<{ error?: s
     .gte("inicio", new Date(Date.now() - 40 * 60000).toISOString())
     .limit(1)
     .maybeSingle();
+  if (enCurso && automatica === true) return { omitida: true, proxima: new Date(Date.now() + 30 * 60_000).toISOString() };
   if (enCurso)
     return { error: `Ya hay una actualización en curso (empezó a las ${new Date(enCurso.inicio as string).toLocaleTimeString("es-PA", { hour: "numeric", minute: "2-digit", timeZone: "America/Panama" })}). Espera a que termine.` };
   const { data, error } = await supabase
     .from("dropi_actualizaciones")
-    .insert({ iniciado_por: usuario.id, iniciado_por_nombre: usuario.nombre || usuario.email, origen: "manual", pedidas })
+    .insert({ iniciado_por: usuario.id, iniciado_por_nombre: usuario.nombre || usuario.email, origen: automatica === true ? "automatica" : "manual", pedidas })
     .select("id")
     .single();
   if (error || !data) return { error: error && falta(error.message) ? "Falta correr en Supabase la migración 0154." : "No se pudo empezar la actualización." };

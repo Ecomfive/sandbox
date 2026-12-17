@@ -90,10 +90,11 @@ export function armarProductoNuevoB280(
   bodegasProveedor: Obj[],
   bodega: number,
   temporal: number,
-  precios?: { precio?: number | null; precioSugerido?: number | null },
+  /** `nombre` y `nombreGuia` (16 dic 2026, «Republicar en Pack x2»): el producto nuevo lleva otro nombre y otro nombre de guía; sin ellos, los del viejo. */
+  precios?: { precio?: number | null; precioSugerido?: number | null; nombre?: string | null; nombreGuia?: string | null },
 ): { cuerpo: Obj } | { error: string } {
   if (producto.type !== "SIMPLE") return { error: "Tiene variaciones: la republicación de la B280 por ahora es solo para productos simples." };
-  const r = armarGuardadoProducto(producto, bodegasProveedor, { nombre: null, nombreGuia: null, precio: precios?.precio ?? null, precioSugerido: precios?.precioSugerido ?? null });
+  const r = armarGuardadoProducto(producto, bodegasProveedor, { nombre: precios?.nombre ?? null, nombreGuia: precios?.nombreGuia ?? null, precio: precios?.precio ?? null, precioSugerido: precios?.precioSugerido ?? null });
   if ("error" in r) return r;
   const propias = new Set(bodegasProveedor.map((b) => Number(b.id)));
   if (!propias.has(bodega)) return { error: "La bodega para las unidades temporales no es de ECOMFIVE." };
@@ -241,7 +242,7 @@ export const REPUBLICAR_JS = [
   // «Republicar (B280)» (12 nov 2026): lo mismo que `armarProductoNuevoB280`.
   "function bod280(bp){var b=bp.filter(function(x){return/ecomfive/i.test(String(x.name!=null?x.name:''))})[0]||bp[0];return b?Number(b.id):null}",
   "function nuevo280(o,bp,bo,t,p){if(o.type!=='SIMPLE')return{error:'Tiene variaciones: la republicación de la B280 por ahora es solo para productos simples.'};",
-  "var r=armar(o,bp,{nombre:null,nombreGuia:null,precio:p&&p.precio!=null?p.precio:null,precioSugerido:p&&p.precioSugerido!=null?p.precioSugerido:null});if(r.error)return r;",
+  "var r=armar(o,bp,{nombre:p&&p.nombre!=null?p.nombre:null,nombreGuia:p&&p.nombreGuia!=null?p.nombreGuia:null,precio:p&&p.precio!=null?p.precio:null,precioSugerido:p&&p.precioSugerido!=null?p.precioSugerido:null});if(r.error)return r;",
   "var pr={};bp.forEach(function(x){pr[Number(x.id)]=1});if(!pr[bo])return{error:'La bodega para las unidades temporales no es de ECOMFIVE.'};",
   "var pi=Array.isArray(o.private_product_inventories)?o.private_product_inventories:[];",
   "if(pi.some(function(x){return!x.deleted_at&&Number(x.stock)>0}))return{error:'Tiene unidades privatizadas: quítalas en Dropi antes de republicar.'};",

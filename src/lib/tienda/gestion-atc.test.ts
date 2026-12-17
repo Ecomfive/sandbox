@@ -284,3 +284,40 @@ test("la espera levantada se lee de las notas y se pierde con una novedad, desha
   assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Novedad: el cliente pidió esperar")), false);
   assert.equal(esperaLevantadaEnNotas(n("Levantó la espera en Shopify: x", "Cancelado en Shopify · MOT-CLIENTE-NO-CONTESTA")), false);
 });
+
+test("si Shopify no levantó la espera, la línea no cuenta como espera levantada", async () => {
+  const { lineaSinEsperaLevantada, lineaPaso, esperaLevantadaEnNotas } = await import("./gestion-atc");
+  const base = lineaPaso("levantar_espera", { zona: "CIUDAD" });
+  const mala = lineaSinEsperaLevantada(base, "Shopify sigue con el pedido «En espera».");
+  assert.match(mala, /^Etiquetas puestas, pero Shopify NO levantó la espera: Shopify sigue con el pedido «En espera»\. \(Levantó la espera/);
+  assert.equal(esperaLevantadaEnNotas([{ texto: base }]), true);
+  assert.equal(esperaLevantadaEnNotas([{ texto: mala }]), false);
+});
+
+test("al editar etiquetas a mano, la espera se levanta solo cuando el pedido pasa a confirmado", async () => {
+  const { debeLevantarEsperaAlEtiquetar } = await import("./gestion-atc");
+  const sinConfirmar = ["CIUDAD", "por confirmar datos", "Confirmada"];
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "CONFIRMADO"], "pendiente"), true);
+  // Ya estaba confirmado: no se vuelve a tocar (ahí manda «Levantar espera»).
+  assert.equal(debeLevantarEsperaAlEtiquetar(["CIUDAD", "CONFIRMADO"], ["CIUDAD", "CONFIRMADO", "VIP"], "pendiente"), false);
+  // Sigue sin confirmar (falta la zona o sigue «por confirmar datos»).
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["por confirmar datos", "CIUDAD", "x"], "pendiente"), false);
+  // Anulado, entregado o cancelado: nunca.
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "MOT-CLIENTE-NO-CONTESTA"], "pendiente"), false);
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "CONFIRMADO"], "entregada"), false);
+  assert.equal(debeLevantarEsperaAlEtiquetar(sinConfirmar, ["CIUDAD", "CONFIRMADO"], "cancelada"), false);
+});
+
+test("las etiquetas de anulado y de motivo no se ponen a mano (17 dic 2026)", async () => {
+  const { bloqueoDeCancelarConEtiquetas, MENSAJE_CANCELAR_PREPARADO } = await import("./gestion-atc");
+  assert.match(bloqueoDeCancelarConEtiquetas(["ANULADO/VERIFICADO"], "pendiente") ?? "", /Cancelar pedido/);
+  assert.match(bloqueoDeCancelarConEtiquetas(["MOT-CLIENTE-NO-CONTESTA"], "despachada") ?? "", /Cancelar pedido/);
+  assert.match(bloqueoDeCancelarConEtiquetas(["ANULADO VERIFICADO"], null) ?? "", /Cancelar pedido/);
+  // Preparado: primero despacho o Servientrega.
+  assert.equal(bloqueoDeCancelarConEtiquetas(["ANULADO/VERIFICADO", "MOT-X"], "en_transito"), MENSAJE_CANCELAR_PREPARADO);
+  // Lo demás pasa: otras etiquetas, la de supervisión y un pedido que ya está cancelado.
+  assert.equal(bloqueoDeCancelarConEtiquetas(["VIP", "CIUDAD"], "pendiente"), null);
+  assert.equal(bloqueoDeCancelarConEtiquetas(["MOT-TIENDA-NO-GESTIONA"], "pendiente"), null);
+  assert.equal(bloqueoDeCancelarConEtiquetas(["MOT-CLIENTE-NO-CONTESTA"], "cancelada"), null);
+  assert.equal(bloqueoDeCancelarConEtiquetas([], "pendiente"), null);
+});

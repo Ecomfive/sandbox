@@ -40,6 +40,12 @@ export interface VinculosMovimiento {
   tiendasPagadoras: { id: string; nombre: string; empresa: string }[];
   /** La tienda que lo pagó, si se eligió una (migración 1029). */
   pagadorTienda: Opcion | null;
+  /** Las demás tiendas de la MISMA empresa (16 dic 2026, migración 1036): elegir una deja la cuenta en Tesorería › Entre tiendas. */
+  tiendasMismaEmpresa: Opcion[];
+  /** La tienda de la misma empresa que lo pagó, si se eligió una. */
+  pagadorMismaEmpresa: Opcion | null;
+  /** Sin la migración 1036 no se ofrecen las tiendas de la misma empresa. */
+  sinCuentasTiendas: boolean;
   /** Se puede marcar «lo pagó otra empresa»: escribe en Tesorería y ve toda la empresa. */
   puedeEmpresas: boolean;
   bien: Opcion | null;
@@ -126,6 +132,16 @@ async function tiendasDeOtrasEmpresas(
   return salida;
 }
 
+/** Las otras tiendas de la empresa del movimiento (sin la suya ni «SIN ASIGNAR»). */
+async function tiendasMismaEmpresa(supabase: ReturnType<typeof createServiceClient>, m: Movimiento): Promise<Opcion[]> {
+  if (!m.entidad_id) return [];
+  const { data, error } = await supabase.from("fin_unidades").select("id, nombre").eq("clase", "tienda").eq("entidad_id", m.entidad_id).order("orden").order("nombre");
+  if (error) return [];
+  return (data ?? [])
+    .filter((u) => u.id !== m.unidad_id && !String(u.nombre).toUpperCase().startsWith("SIN ASIGNAR"))
+    .map((u) => ({ id: String(u.id), nombre: String(u.nombre) }));
+}
+
 /** Lo que muestra el bloque «Reparto, empresas y bienes» de la ficha. */
 export async function obtenerVinculosMovimiento(id: string): Promise<{ error: string } | VinculosMovimiento> {
   try {
@@ -145,7 +161,7 @@ export async function obtenerVinculosMovimiento(id: string): Promise<{ error: st
       supabase.from("fin_reparto_plantillas").select("id, nombre, partes").order("nombre"),
     ]);
     if (reparto.error || grupo.error || bien.error) {
-      return { tiendas, reparto: [], duena: null, pagador: null, pagadores: [], tiendasPagadoras: [], pagadorTienda: null, puedeEmpresas: false, bien: null, bienesSueltos: [], puedeBienes: false, faltaMigracion: true, plantillas: [] };
+      return { tiendas, reparto: [], duena: null, pagador: null, pagadores: [], tiendasPagadoras: [], pagadorTienda: null, tiendasMismaEmpresa: [], pagadorMismaEmpresa: null, sinCuentasTiendas: true, puedeEmpresas: false, bien: null, bienesSueltos: [], puedeBienes: false, faltaMigracion: true, plantillas: [] };
     }
     const listaPartes = (partes.data ?? []).filter((p) => p.clase === "empresa" || p.clase === "socio");
     const duenaFila = m.entidad_id ? listaPartes.find((p) => p.entidad_id === m.entidad_id) : undefined;
@@ -159,7 +175,15 @@ export async function obtenerVinculosMovimiento(id: string): Promise<{ error: st
       const encontrada = tid ? tiendasPagadoras.find((x) => x.id === tid) : undefined;
       if (encontrada) pagadorTienda = { id: encontrada.id, nombre: encontrada.nombre };
     }
+    // Lo pagó otra tienda de la misma empresa (migración 1036; sin ella no se ofrece).
+    const mismas = await tiendasMismaEmpresa(supabase, m);
+    const ct = await supabase.from("fin_tiendas_cuentas").select("acreedor_unidad_id").eq("origen_clave", `libro:${m.id}`).maybeSingle();
+    const tidMisma = ct.error ? null : ((ct.data?.acreedor_unidad_id as string | null) ?? null);
+    const pagadorMismaEmpresa = tidMisma ? (mismas.find((t) => t.id === tidMisma) ?? { id: tidMisma, nombre: "otra tienda" }) : null;
     return {
+      tiendasMismaEmpresa: mismas,
+      pagadorMismaEmpresa,
+      sinCuentasTiendas: !!ct.error,
       tiendas,
       reparto: (reparto.data ?? []).map((r) => ({ unidadId: r.unidad_id as string, porcentaje: Number(r.porcentaje) })),
       duena: duenaFila ? { id: duenaFila.id as string, nombre: duenaFila.nombre as string } : null,
@@ -304,7 +328,8 @@ export async function marcarPagadoPorOtra(id: string, pagadorId: string | null, 
     if (!duena) return { error: "La empresa de esta tienda no está en Préstamos del grupo." };
     const ahora = new Date().toISOString();
 
-    if (pagadorId === null) {
+    // Quitar: sin empresa NI tienda. (Con una tienda elegida `pagadorId` llega null: la empresa sale de la tienda.)
+    if (pagadorId === null && tiendaId === null) {
       if (!actual) return {};
       const { error } = await supabase.from("fin_grupo_movimientos").delete().eq("id", actual.id).eq("origen", "libro");
       if (error) return { error: error.message };
@@ -355,6 +380,8 @@ export async function marcarPagadoPorOtra(id: string, pagadorId: string | null, 
     let { error } = await guardar(conTiendas);
     if (error && /acreedor_unidad_id|deudor_unidad_id|schema cache/i.test(error.message)) ({ error } = await guardar(fila));
     if (error) return { error: `No se pudo guardar: ${error.message}` };
+    // Si antes lo había pagado otra tienda de la misma empresa, esa cuenta se quita (sin la 1036 no hay nada que quitar).
+    await supabase.from("fin_tiendas_cuentas").delete().eq("origen_clave", `libro:${m.id}`).eq("origen", "libro");
     if (m.en_flujo) await supabase.from("fin_movimientos").update({ en_flujo: false, actualizado_en: ahora }).eq("id", m.id);
     await registrarAuditoria({
       accion: "pagado_por_otra_libro",
@@ -371,6 +398,72 @@ export async function marcarPagadoPorOtra(id: string, pagadorId: string | null, 
 }
 
 /** Vincula el movimiento con un bien de uso que ya existe (o lo desvincula con `bienId` null). */
+/**
+ * «Lo pagó otra tienda de la misma empresa» (16 dic 2026, migración 1036): la tienda del gasto le queda debiendo a la que
+ * pagó, en Tesorería › Entre tiendas. No hay préstamo entre empresas y el flujo no cambia (la plata salió de la misma
+ * empresa). `tiendaId` null lo quita.
+ */
+export async function marcarPagadoPorTiendaMisma(id: string, tiendaId: string | null): Promise<{ error?: string }> {
+  try {
+    const usuario = await requireModuloEscritura(MODULO);
+    await requireModuloEscritura("tesoreria");
+    if (!veTodaLaEmpresa(await cargarTiendasPermitidas())) return { error: "Solo para quien ve toda la empresa." };
+    const supabase = createServiceClient();
+    const m = await leerMovimiento(supabase, id);
+    if ("error" in m) return m;
+    const clave = `libro:${m.id}`;
+    const { data: propia } = await supabase.from("fin_unidades").select("nombre").eq("id", m.unidad_id).maybeSingle();
+    const tiendaDelGasto = String(propia?.nombre ?? "esta tienda");
+    if (tiendaId === null) {
+      const { error } = await supabase.from("fin_tiendas_cuentas").delete().eq("origen_clave", clave).eq("origen", "libro");
+      if (error) return { error: "Falta correr la migración 1036 en Supabase." };
+      await registrarAuditoria({ accion: "quitar_pagado_por_tienda_libro", entidad: "fin_movimientos", entidadId: m.id, detalle: `Lo vuelve a pagar ${tiendaDelGasto}` });
+      revalidar();
+      revalidatePath("/tesoreria/grupo/entre-tiendas");
+      return {};
+    }
+    if (typeof tiendaId !== "string" || !UUID.test(tiendaId)) return { error: "Elige la tienda que lo pagó." };
+    const tienda = (await tiendasMismaEmpresa(supabase, m)).find((t) => t.id === tiendaId);
+    if (!tienda) return { error: "Esa tienda no es de la misma empresa que el gasto." };
+    const { error } = await supabase.from("fin_tiendas_cuentas").upsert(
+      {
+        entidad_id: m.entidad_id,
+        acreedor_unidad_id: tienda.id,
+        deudor_unidad_id: m.unidad_id,
+        tipo: "cargo",
+        fecha: m.fecha_pago ?? String(m.periodo).slice(0, 10),
+        monto: m.monto,
+        concepto: `${tienda.nombre} pagó un gasto de ${tiendaDelGasto}: ${m.descripcion || "sin descripción"}`.slice(0, 300),
+        movimiento_id: m.id,
+        origen: "libro",
+        origen_clave: clave,
+        creado_por: usuario.id,
+        creado_por_nombre: usuario.nombre || usuario.email,
+      },
+      { onConflict: "origen_clave" },
+    );
+    if (error) return { error: /fin_tiendas_cuentas|schema cache|does not exist/i.test(error.message) ? "Falta correr la migración 1036 en Supabase." : `No se pudo guardar: ${error.message}` };
+    // Si antes lo había pagado otra empresa, ese préstamo se quita y el gasto vuelve al flujo.
+    const { data: grupo } = await supabase.from("fin_grupo_movimientos").select("id").eq("movimiento_id", m.id).eq("origen", "libro").maybeSingle();
+    if (grupo) {
+      await supabase.from("fin_grupo_movimientos").delete().eq("id", grupo.id);
+      if (!m.en_flujo) await supabase.from("fin_movimientos").update({ en_flujo: true, actualizado_en: new Date().toISOString() }).eq("id", m.id);
+    }
+    await registrarAuditoria({
+      accion: "pagado_por_tienda_libro",
+      entidad: "fin_movimientos",
+      entidadId: m.id,
+      detalle: `${tiendaDelGasto} le debe ${usd(m.monto)} a ${tienda.nombre} (Tesorería › Entre tiendas)`,
+    });
+    revalidar();
+    revalidatePath("/tesoreria/grupo/entre-tiendas");
+    revalidatePath("/tesoreria/grupo");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo guardar." };
+  }
+}
+
 export async function vincularBienMovimiento(id: string, bienId: string | null): Promise<{ error?: string }> {
   try {
     await requireModuloEscritura(MODULO);

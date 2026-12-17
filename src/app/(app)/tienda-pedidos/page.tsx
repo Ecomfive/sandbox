@@ -18,6 +18,7 @@ import { hoyPanama } from "@/lib/tienda/programados";
 import { programadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { pedidosEnServientrega } from "@/lib/tienda/en-servientrega-datos";
 import { ActualizarEstadosPedidos } from "./actualizar-estados";
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { PedidosTienda } from "./pedidos-tienda";
 
 export const metadata = { title: "Pedidos de tienda" };
@@ -86,8 +87,11 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
       ),
     ),
     // «En Servientrega sin entregar» (11 dic 2026): con guía y sin entregar, de las tiendas que se miran; no depende del periodo.
-    pedidosEnServientrega(supabase, ids, hoy),
+    // En Costa Rica no hay Servientrega (el despacho es Drop).
+    pais.codigo === PAIS_DE_DROP ? Promise.resolve([]) : pedidosEnServientrega(supabase, ids, hoy),
   ]);
+  // Costa Rica despacha por Drop: sin Monday ni SISCORE (nada de «Actualizar estados»); en su lugar, lo que iComfly ya da por entregado y Shopify no.
+  const esDrop = pais.codigo === PAIS_DE_DROP;
   for (const p of pedidos) {
     if (p.estado === "en_camino" && entregas) p.entrega = entregas[1].get(p.id) ?? entregas[0].get(p.id) ?? null;
     p.guiaSinCargar = sinCargar.get(p.id) ?? null;
@@ -116,7 +120,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
               ...(usuario.modulos.includes("tienda-jornada") ? [{ texto: "Jornada", href: "/tienda-pedidos/jornada", activo: false }] : []),
             ]}
           />
-          {!usuario.modulosSoloLectura.includes("tienda-pedidos") && (
+          {!esDrop && !usuario.modulosSoloLectura.includes("tienda-pedidos") && (
             <ActualizarEstadosPedidos
               tiendaId={tienda?.id ?? null}
               tiendaNombre={tienda?.nombre ?? null}

@@ -8,6 +8,7 @@ import { calcularMargen, leerMonto } from "@/lib/publicaciones/calculadora";
 import { MAX_SUMAR_REPUBLICAR, UNIDADES_TEMPORALES_B280 } from "@/lib/publicaciones/republicar-dropi";
 import { republicaDeBodegaDropi, type FilaPublicacion } from "./def-publicaciones";
 import { useMoneda } from "./moneda-contexto";
+import { FormularioPackX2, motivoSinPackX2 } from "./confirmar-pack-x2";
 
 /**
  * La confirmación de «Republicar» (27 oct 2026, pedido de Hernán: el 11446 salió con el precio viejo porque nadie lo cambió). Antes de
@@ -20,14 +21,19 @@ export function ConfirmarRepublicar({
   p,
   alCerrar,
   alConfirmar,
+  alConfirmarPack,
   enviando,
 }: {
   p: FilaPublicacion;
   alCerrar: () => void;
   alConfirmar: (precio: number, sumar: { unidades: number; bodega: number } | null) => void;
+  /** «Republicar en Pack x2» (16 dic 2026): si se pasa, la ventana ofrece elegir entre republicar igual o crear el pack de dos unidades. */
+  alConfirmarPack?: (precio: number, nombre: string) => void;
   enviando: boolean;
 }) {
   const id = useId();
+  const [modo, setModo] = useState<"igual" | "pack">("igual");
+  const sinPack = motivoSinPackX2(p);
   // En la moneda del país (Costa Rica en colones).
   const { monto: usd, simbolo } = useMoneda();
   const [texto, setTexto] = useState(p.precioVenta === null ? "" : p.precioVenta.toFixed(2));
@@ -50,6 +56,40 @@ export function ConfirmarRepublicar({
   const num = (n: number) => n.toLocaleString("es-PA");
   return (
     <Ventana abierto alCerrar={alCerrar} titulo="Republicar en Dropi" ancho="sm">
+      {alConfirmarPack && (
+        <div className="flex flex-col gap-1.5 px-5 pt-5">
+          <div role="radiogroup" aria-label="Cómo republicar" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted p-1">
+            {(
+              [
+                ["igual", "Republicar igual"],
+                ["pack", "Pack x2"],
+              ] as const
+            ).map(([valor, texto]) => {
+              const apagado = valor === "pack" && sinPack !== null;
+              const activo = modo === valor;
+              return (
+                <button
+                  key={valor}
+                  type="button"
+                  role="radio"
+                  aria-checked={activo}
+                  aria-disabled={apagado || undefined}
+                  onClick={() => !apagado && setModo(valor)}
+                  className={`min-h-9 rounded-md px-3 text-sm font-medium ${anilloFoco} ${activo ? "bg-card text-foreground shadow-sm" : apagado ? "text-muted-foreground opacity-60" : "text-foreground-soft hover:bg-card"}`}
+                >
+                  {texto}
+                </button>
+              );
+            })}
+          </div>
+          {sinPack && <p className="m-0 text-xs text-muted-foreground">Pack x2 no disponible: {sinPack}</p>}
+        </div>
+      )}
+      {alConfirmarPack && modo === "pack" ? (
+        <div className="p-5">
+          <FormularioPackX2 p={p} enviando={enviando} alCerrar={alCerrar} alConfirmar={alConfirmarPack} />
+        </div>
+      ) : (
       <form
         className="flex flex-col gap-4 p-5"
         onSubmit={(e) => {
@@ -168,6 +208,7 @@ export function ConfirmarRepublicar({
           </button>
         </div>
       </form>
+      )}
     </Ventana>
   );
 }

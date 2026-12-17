@@ -3,8 +3,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { sincronizarAsesores } from "./automaticos";
 import { REGLAS_POR_DEFECTO, type DatosDia, type Horario, type Reglas } from "./calculo";
-import { cicloDelDia, esZona, fechaEnZona, inicioDelDia, lunesDe, minutoDelDia, partirTramos, sumarDias, ZONA_POR_DEFECTO, type ZonaHorarios } from "./zona";
+import { cicloDelDia, esZona, fechaEnZona, horaEnOtraZona, inicioDelDia, lunesDe, minutoDelDia, partirTramos, sumarDias, ZONA_POR_DEFECTO, type ZonaHorarios } from "./zona";
 
 export interface AsesorJornada {
   id: string;
@@ -19,10 +20,15 @@ export interface AsesorJornada {
   horarios: Horario[][];
   /** 14 días: los 7 de la semana anterior y los 7 de la elegida. */
   dias: DatosDia[];
+  /** No tiene ningún horario escrito (entró sola a la jornada y falta ponérselo en «Horarios y reglas»). */
+  sinHorario: boolean;
 }
 
 export interface DatosJornada {
+  /** La hora en que se muestra todo (la que eligió la persona con el interruptor o, si no, la de los horarios). */
   zona: ZonaHorarios;
+  /** La hora en que están escritos los horarios guardados (`jornada_reglas.zona`): la que se ve y se cambia en «Horarios y reglas». */
+  zonaBase: ZonaHorarios;
   reglas: Reglas;
   /** AAAA-MM-DD de hoy en la zona. */
   hoy: string;
@@ -57,10 +63,16 @@ export function semanaValida(pedida: string | null | undefined, hoy: string): st
   return lunes > actual || lunes < limite ? actual : lunes;
 }
 
-export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], semanaPedida: string | null | undefined): Promise<DatosJornada | null> {
+export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], semanaPedida: string | null | undefined, zonaElegida: ZonaHorarios | null = null): Promise<DatosJornada | null> {
   const config = await cargarReglas(supabase);
   if (!config) return null;
-  const { reglas, zona } = config;
+  const { reglas } = config;
+  // Las asesoras nuevas entran solas a la jornada, con la tienda de su ficha (17 dic 2026).
+  await sincronizarAsesores(supabase);
+  // Los horarios están escritos en `zonaBase`; con el interruptor se ve todo en otra hora: lo medido se cuenta en ella y los horarios se pasan a ella (17 dic 2026).
+  const zonaBase = config.zona;
+  const zona = zonaElegida ?? zonaBase;
+  const aLaZona = (h: Horario): Horario => (zona === zonaBase ? h : { entra: horaEnOtraZona(h.entra, zonaBase, zona), sale: horaEnOtraZona(h.sale, zonaBase, zona), almuerzo: horaEnOtraZona(h.almuerzo, zonaBase, zona) });
   const ahora = Date.now();
   const hoy = fechaEnZona(ahora, zona);
   const semana = semanaValida(semanaPedida, hoy);
@@ -82,7 +94,7 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
     nombre: uno(f.perfiles as { nombre: string | null; email: string } | { nombre: string | null; email: string }[] | null)?.nombre || uno(f.perfiles as { nombre: string | null; email: string } | { nombre: string | null; email: string }[] | null)?.email || "Sin nombre",
     tienda: uno(f.tiendas as { nombre: string } | { nombre: string }[] | null)?.nombre ?? "—",
   }));
-  if (!lista.length) return { zona, reglas, hoy, semana, anterior, semanas, tiendas, asesores: [] };
+  if (!lista.length) return { zona, zonaBase, reglas, hoy, semana, anterior, semanas, tiendas, asesores: [] };
   const ids = lista.map((a) => a.id);
 
   const desde = new Date(inicioDelDia(fechas[0], zona)).toISOString();
@@ -113,15 +125,16 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
         const ciclo = cicloDelDia(fecha, lunes, a.ancla, a.ciclos, a.cambioDesde);
         return {
           fecha,
-          horario: horarioDe.get(`${a.id}|${ciclo}|${dia}`) ?? LIBRE,
+          horario: aLaZona(horarioDe.get(`${a.id}|${ciclo}|${dia}`) ?? LIBRE),
           tramos: porDia.get(fecha) ?? [],
           reportado: reportadoDe.get(`${a.id}|${fecha}`) ?? null,
           momento: fecha < hoy ? "pasado" : fecha === hoy ? "hoy" : "futuro",
           ahora: fecha === hoy ? ahoraMin : null,
         };
       });
-      return { ...a, horarios: [0, 1, 2].map((c) => Array.from({ length: 7 }, (_, d) => horarioDe.get(`${a.id}|${c}|${d}`) ?? LIBRE)), dias };
+      const horarios = [0, 1, 2].map((c) => Array.from({ length: 7 }, (_, d) => horarioDe.get(`${a.id}|${c}|${d}`) ?? LIBRE));
+      return { ...a, horarios, dias, sinHorario: horarios.every((ciclo) => ciclo.every((h) => h.entra === null)) };
     })
     .sort((x, y) => x.tienda.localeCompare(y.tienda) || x.nombre.localeCompare(y.nombre));
-  return { zona, reglas, hoy, semana, anterior, semanas, tiendas, asesores };
+  return { zona, zonaBase, reglas, hoy, semana, anterior, semanas, tiendas, asesores };
 }

@@ -26,6 +26,7 @@ import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 import type { FilaServientrega } from "@/lib/tienda/en-servientrega";
 import { EnServientregaLista } from "./en-servientrega-lista";
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
 
 const ESTADO = new Map(ESTADOS_PEDIDO.map((e) => [e.id, e]));
@@ -486,7 +487,8 @@ export function PedidosTienda({
             <span className={`tabular-nums ${vista === v.id ? "text-white/80" : v.n ? "text-primario" : "text-muted-foreground"}`}>{num(v.n)}</span>
           </button>
         ))}
-        {/* «En Servientrega sin entregar» (11 dic 2026, pedido de Jhokser): para gestionarlos del más atrasado al más nuevo. */}
+        {/* «En Servientrega sin entregar» (11 dic 2026, pedido de Jhokser): para gestionarlos del más atrasado al más nuevo. No en Costa Rica (el despacho es Drop). */}
+        {codigoPais !== PAIS_DE_DROP && (
         <button
           type="button"
           onClick={() => {
@@ -501,6 +503,7 @@ export function PedidosTienda({
           En Servientrega sin entregar
           <span className={`tabular-nums ${viendoServientrega && !soloChat ? "text-white/80" : enServientrega.length ? "font-bold text-primario" : "text-muted-foreground"}`}>{num(enServientrega.length)}</span>
         </button>
+        )}
         <BotonSinResponder activo={soloChat} datos={pendientes} alPulsar={() => setSoloChat((x) => !x)} />
       </nav>
 

@@ -6,6 +6,7 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { InteligenciaIcon } from "@/lib/nav-icons";
 import { editarDireccionPedido, ordenarDireccionPedido, type ResultadoOrdenarDireccion } from "../gestion-actions";
+import { useRecargarFicha } from "./recargar-ficha";
 
 /**
  * «Editar dirección» en Datos del cliente (26 nov 2026, aviso de atención al cliente: el bot todavía no entiende las direcciones enredadas que escribe
@@ -14,6 +15,9 @@ import { editarDireccionPedido, ordenarDireccionPedido, type ResultadoOrdenarDir
 export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId: string; direccion: string | null; corregimiento: string | null }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
+  // La ficha lateral guarda el pedido en su estado: sin volver a leerlo, «Editar dirección» se abría con la dirección de antes y un segundo cambio
+  // borraba lo que acababa de guardar (17 dic 2026, #2772 de Kenku: las señas se perdieron).
+  const recargarFicha = useRecargarFicha();
   const [abierto, setAbierto] = useState(false);
   const [dir, setDir] = useState(direccion ?? "");
   const [corr, setCorr] = useState(corregimiento ?? "");
@@ -47,6 +51,7 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
       }
       mostrarToast(r.texto);
       setIa(null);
+      if (recargarFicha) await recargarFicha();
       router.refresh();
     });
   }
@@ -135,6 +140,7 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
       }
       mostrarToast(r.texto);
       setAbierto(false);
+      if (recargarFicha) await recargarFicha();
       router.refresh();
     });
   }

@@ -184,6 +184,28 @@ test("«Republicar (B280)»: el nuevo sin la B280, con 100 u. temporales en nues
   igual(fn.nuevo280(privatizado, bp, 81, 100), armarProductoNuevoB280(privatizado, bp, 81, 100));
 });
 
+test("«Republicar en Pack x2»: el nuevo lleva su nombre y el de la guía; sin ellos, los del viejo (en el favorito igual)", () => {
+  const fn = new Function(`${ARMAR_JS};${REPUBLICAR_JS}; return { nuevo280 };`)() as {
+    nuevo280: (o: Obj, bp: Obj[], bo: number, t: number, p?: { precio?: number | null; precioSugerido?: number | null; nombre?: string | null; nombreGuia?: string | null }) => Obj;
+  };
+  const suelto: Obj = { ...veganic, id: 8946, name: "Aceite Veganic", name_in_guide: "ACEITE/VEGANIC" };
+  const p = { precio: 9.8, precioSugerido: 9.8, nombre: "Pack x2 Aceite Veganic", nombreGuia: "PACK/ACEITE/VEGANIC" };
+  const r = armarProductoNuevoB280(suelto, bp, 81, 100, p);
+  assert.ok("cuerpo" in r);
+  assert.equal(r.cuerpo.name, "Pack x2 Aceite Veganic");
+  assert.equal(r.cuerpo.name_in_guide, "PACK/ACEITE/VEGANIC");
+  assert.equal(r.cuerpo.sale_price, 9.8);
+  assert.equal(r.cuerpo.suggested_price, 9.8);
+  igual(fn.nuevo280(suelto, bp, 81, 100, p), r);
+  // Sin nombre, el del viejo.
+  const sin = armarProductoNuevoB280(suelto, bp, 81, 100, { precio: 9.8 });
+  assert.ok("cuerpo" in sin);
+  assert.equal(sin.cuerpo.name, "Aceite Veganic");
+  igual(fn.nuevo280(suelto, bp, 81, 100, { precio: 9.8 }), sin);
+  // Un nombre de más de 40 caracteres se rechaza.
+  assert.match(String((armarProductoNuevoB280(suelto, bp, 81, 100, { nombre: "x".repeat(41) }) as { error: string }).error), /1 a 40 caracteres/);
+});
+
 test("un cambio que falló porque Dropi ya no devuelve el producto no tocó nada y se puede quitar de la cola", () => {
   const error = "Dropi respondió 200: Ha ocurrido un error al obtener el producto.";
   assert.equal(cambioSinTocarDropi(error, null), true);

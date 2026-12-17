@@ -26,11 +26,14 @@ import { leerDelServidor } from "@/lib/lecturas/leer";
 import {
   buscarPlantillaPersonalizada,
   esPlantillaPersonalizada,
+  limiteDeIcomfly,
   rellenarPlantilla,
+  textoLimiteIcomfly,
   ventana24,
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
+import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { ChatIcon } from "@/lib/nav-icons";
 import { ControlBotChat } from "./control-bot-chat";
 import {
@@ -239,7 +242,7 @@ function ElegirPlantilla({
           valores,
         });
         setEnviando(false);
-        if (r.error) return mostrarToast(r.error, "destructive");
+        if (r.error) return mostrarToast(limiteDeIcomfly(r.error) ? textoLimiteIcomfly(limiteDeIcomfly(r.error)!.esperaSeg) : r.error, "destructive");
         mostrarToast("Plantilla enviada.");
         alEnviar();
       }}
@@ -365,6 +368,22 @@ export function ChatTienda({
   const [ocupado, setOcupado] = useState(false);
   // Lo que falló al enviar, escrito también dentro del chat.
   const [error, setError] = useState<string | null>(null);
+  // Espera por el límite de seguridad de iComfly: hasta cuándo y lo que dijo, y los segundos que faltan.
+  const [espera, setEspera] = useState<{ hasta: number; detalle: string } | null>(null);
+  const [restan, setRestan] = useState(0);
+  useEffect(() => {
+    if (!espera) return;
+    const tic = () => {
+      const s = Math.ceil((espera.hasta - Date.now()) / 1000);
+      if (s <= 0) {
+        setEspera(null);
+        setRestan(0);
+      } else setRestan(s);
+    };
+    tic();
+    const id = setInterval(tic, 1000);
+    return () => clearInterval(id);
+  }, [espera]);
   // «Ahora» se toma al leer (no al dibujar), para la ventana de 24 horas.
   const [ahora, setAhora] = useState(() => Date.now());
   const lista = useRef<HTMLOListElement>(null);
@@ -404,6 +423,21 @@ export function ChatTienda({
     };
   }, [leer, clave]);
 
+  // Si lo único que el cliente dejó sin responder es cortesía («ok gracias», «listo»), al abrir el chat se marca leído solo (16 dic 2026): nadie tiene que hacerlo a mano.
+  // Si alguien lo dejó «no leído» a propósito, no se toca. Una pregunta o un archivo del cliente sí lo mantiene pendiente.
+  const autoLeido = useRef<number | null>(null);
+  useEffect(() => {
+    if (!chat || !puedeEscribir || !chat.porResponder || chat.dejadoNoLeido || chat.estado !== "ok") return;
+    const id = chat.mensajes.at(-1)?.id ?? null;
+    if (id === null || autoLeido.current === id || !soloCortesiaAlFinal(chat.mensajes)) return;
+    autoLeido.current = id;
+    void marcarChatTienda(destino, true, nombreCliente, id)
+      .then((r) => {
+        if (!r.error) void leer();
+      })
+      .catch(() => undefined);
+  }, [chat, puedeEscribir, destino, nombreCliente, leer]);
+
   // Baja al último mensaje cuando llega uno nuevo.
   useEffect(() => {
     const id = chat?.mensajes.at(-1)?.id ?? null;
@@ -431,13 +465,20 @@ export function ChatTienda({
   const escribir = puedeEscribir && chat.puedeEnviar;
   async function enviar() {
     const t = texto.trim();
-    if (!t || ocupado) return;
+    if (!t || ocupado || espera) return;
     setOcupado(true);
     const r = nota
       ? await notaChat(destino, t)
       : await enviarTextoChat(destino, t);
     setOcupado(false);
     if (r.error) {
+      // El límite de seguridad de iComfly (16 dic 2026): se espera con cuenta regresiva y lo escrito se queda; no se reintenta a ciegas (cada intento cuenta).
+      const limite = limiteDeIcomfly(r.error);
+      if (limite) {
+        setError(null);
+        setEspera({ hasta: Date.now() + limite.esperaSeg * 1000, detalle: r.error });
+        return;
+      }
       setError(r.error);
       mostrarToast(r.error, "destructive");
       if ("necesitaPlantilla" in r && r.necesitaPlantilla) setPlantillas(true);
@@ -641,6 +682,18 @@ export function ChatTienda({
             {error}
           </p>
         )}
+        {espera && (
+          <div role="status" className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
+            <span className="flex items-start gap-1.5 font-medium text-foreground">
+              <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
+              {textoLimiteIcomfly(restan)}
+            </span>
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer">Ver el mensaje completo de iComfly</summary>
+              <span className="mt-1 block break-words">{espera.detalle}</span>
+            </details>
+          </div>
+        )}
         {plantillas && escribir && (
           <ElegirPlantilla
             destino={destino}
@@ -725,7 +778,7 @@ export function ChatTienda({
               <button
                 type="button"
                 aria-label={nota ? "Guardar nota" : "Enviar"}
-                disabled={ocupado || !texto.trim()}
+                disabled={ocupado || !!espera || !texto.trim()}
                 onClick={() => void enviar()}
                 className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-success text-white disabled:opacity-50 ${anilloFoco}`}
               >

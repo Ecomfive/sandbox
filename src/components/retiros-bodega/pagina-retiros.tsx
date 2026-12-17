@@ -23,6 +23,10 @@ export async function PaginaRetiros({ puedeSubir }: { puedeSubir: boolean }) {
     creadoPor: (r.creado_por_nombre as string | null) ?? null,
     creadoEn: r.creado_en as string,
   }));
+  // De la fecha más reciente a la más antigua (la de la columna «Fecha»: la del retiro o, si no la trae, la de subida); a igual fecha, el número más alto primero. La lista deja invertirlo desde el encabezado.
+
+  const diaDe = (f: FilaRetiro) => f.fecha ?? f.creadoEn.slice(0, 10);
+  filas.sort((a, b) => diaDe(b).localeCompare(diaDe(a)) || b.numero - a.numero);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Retiros de bodega" oculto>

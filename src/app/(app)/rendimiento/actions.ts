@@ -8,6 +8,7 @@ import { alcanceDeRendimiento } from "@/lib/rendimiento/alcance";
 import { cargarDia } from "@/lib/rendimiento/datos";
 import type { Jornada } from "@/lib/rendimiento/jornada";
 import { createServiceClient } from "@/lib/supabase/server";
+import { zonaParaMostrar } from "@/lib/zona-horaria";
 
 const ES_DIA = /^\d{4}-\d{2}-\d{2}$/;
 const ES_ID = /^[0-9a-fA-F-]{8,64}$/;
@@ -22,7 +23,8 @@ export async function cargarFicha(dia: unknown, persona: unknown): Promise<{ jor
     const supabase = createServiceClient();
     if (!(await asesoresVisibles(supabase, (await getPaisActual(supabase)).id)).has(persona)) return { error: "No tienes acceso a esta ficha." };
   }
-  const equipo = await cargarDia(dia, persona);
+  const { zona } = await zonaParaMostrar(createServiceClient());
+  const equipo = await cargarDia(dia, persona, zona);
   const jornada = equipo?.[0]?.jornada;
   return jornada ? { jornada } : { error: "No se pudo cargar la ficha." };
 }
