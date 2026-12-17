@@ -73,8 +73,9 @@ export function usePendientesWhatsapp(tiendaIds: string[], senal: unknown): Pend
     let vivo = true;
     let enseguida: ReturnType<typeof setTimeout> | undefined;
     let seguidas = 0;
-    const leer = () =>
-      void leerDelServidor("pendientesWhatsapp", clave.split(","))
+    // `fresco`: después de que la persona hizo algo (marcar un chat, contestar) se lee sin usar lo compartido; las lecturas de cada minuto usan lo que el servidor ya calculó para otros.
+    const leer = (fresco = false) =>
+      void leerDelServidor("pendientesWhatsapp", clave.split(","), fresco)
         .then((r) => {
           const nuevo = { ...r, leido: true };
           vistos.set(clave, nuevo);
@@ -84,14 +85,14 @@ export function usePendientesWhatsapp(tiendaIds: string[], senal: unknown): Pend
           // Quedaron chats por mirar: se vuelve a pedir en unos segundos, sin esperar el minuto.
           clearTimeout(enseguida);
           seguidas = r.faltan ? seguidas + 1 : 0;
-          if (r.faltan && seguidas <= 3) enseguida = setTimeout(leer, 8_000);
+          if (r.faltan && seguidas <= 3) enseguida = setTimeout(() => leer(), 8_000);
         })
         .catch(() => undefined);
     const primera = setTimeout(() => {
       // Mientras llega lo nuevo, lo último que se vio (o al menos el número).
       const visto = vistos.get(clave);
       setDatos((d) => (d.clave === clave && d.leido ? d : visto ? { ...visto, clave } : { ...NADA, antes: numeroGuardado(clave), clave }));
-      leer();
+      leer(vez > 0);
     }, 0);
     const t = setInterval(() => document.visibilityState === "visible" && leer(), CADA_MS);
     return () => {
