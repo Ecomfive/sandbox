@@ -311,6 +311,9 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     componentes: p.tipo === "combo" ? (componentesPorCombo.get(p.id) ?? []).join(", ") : "",
     listaComponentes: p.tipo === "combo" ? (listaPorCombo.get(p.id) ?? []).map((c) => ({ ...c, foto: fotoPorId.get(c.id) ?? null })) : [],
     compras: comprasDe(p.id),
+    // Un pack o combo se compra por sus componentes: con todos comprados no es un «winner sin comprar» (17 dic 2026).
+    componentesComprados:
+      p.tipo === "combo" && (listaPorCombo.get(p.id) ?? []).length > 0 && (listaPorCombo.get(p.id) ?? []).every((c) => (ordenesPorId.get(c.id)?.size ?? 0) > 0),
     creado: p.creado_en.slice(0, 10),
     // Un producto con variantes muestra lo de sus variantes (sus publicaciones y fichas cuelgan de ellas): así no sale «sin conectar».
     asociaciones: [...(asociacionesPorSku.get(p.id) ?? []), ...(variantesPorPadre.get(p.id) ?? []).flatMap((v) => asociacionesPorSku.get(v.id) ?? [])],

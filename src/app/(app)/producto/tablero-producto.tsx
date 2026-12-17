@@ -1,11 +1,12 @@
 "use client";
 
 import type { ComponentType } from "react";
-import { useFiltros } from "@/components/tabla/ganchos";
+import { useFiltros, useVista } from "@/components/tabla/ganchos";
 import { anilloFoco } from "@/components/ui/field";
 import { ComprasIcon, DesconectadoIcon, EtiquetaIcon, InventarioIcon, OjoTachadoIcon, ProductoIcon, SinFotoIcon, TestIcon, TuWinnerIcon } from "@/lib/nav-icons";
 import { puntosParaDecidir, STOCK_BAJO, type PuntoDecidir } from "@/lib/producto/para-decidir";
 import { alternarAtajo, atajoActivo, type AtajoFiltro } from "@/lib/tabla/atajos";
+import { vistaDefecto } from "@/lib/tabla/vista";
 import { filasDelTipo, opcionElegida } from "@/lib/tabla/tipo-producto";
 import { DEF_PRODUCTO, type FilaProducto } from "./def-producto";
 
@@ -75,21 +76,29 @@ const DECIDIR: Tarjeta[] = [
     return n ? `${n} con menos de ${STOCK_BAJO} unidades` : null;
   }),
   porPunto("nunca_comprado", "Nunca comprados", ComprasIcon, "ambar", "Activos sin ninguna orden de compra"),
-  porPunto("winner_sin_comprar", "Winners sin comprar", TuWinnerIcon, "verde", "Ganaron el test y no tienen orden de compra"),
+  porPunto("winner_sin_comprar", "Winners sin comprar", TuWinnerIcon, "verde", "Ganaron el test y no tienen orden de compra (por prioridad del CPA)"),
   porPunto("categoria_revisar", "Categoría a revisar", EtiquetaIcon, "violeta", "Sin categoría o por confirmar"),
 ];
 
 /** Una tarjeta: ícono de color, título y el número grande. Es un botón que pone o quita su filtro en la lista. */
 function TarjetaProducto({ t, valor, total, extra }: { t: Tarjeta; valor: number; total: number | null; extra: string | null }) {
   const [filtros, cambiarFiltros] = useFiltros(DEF_PRODUCTO);
+  const [vista, cambiarVista] = useVista(DEF_PRODUCTO);
   const activa = atajoActivo(filtros, t.atajo);
   const c = COLORES[t.color];
+  // «Winners sin comprar» los muestra por prioridad del CPA (17 dic 2026): primero ALTA, después Normal; al quitarla, deja de agrupar así.
+  const alPulsar = () => {
+    cambiarFiltros(alternarAtajo(filtros, t.atajo));
+    if (t.atajo.id !== "winner_sin_comprar") return;
+    if (!activa) cambiarVista({ agrupar: "prioridadWinner", orden: "asc" });
+    else if (vista.agrupar === "prioridadWinner") cambiarVista({ agrupar: vistaDefecto(DEF_PRODUCTO).agrupar });
+  };
   const Icono = t.icono;
   return (
     <button
       type="button"
       aria-pressed={activa}
-      onClick={() => cambiarFiltros(alternarAtajo(filtros, t.atajo))}
+      onClick={alPulsar}
       className={`group flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 text-left shadow-sm transition duration-150 hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${anilloFoco} ${
         activa ? `ring-2 ${c.activa}` : "border-border"
       }`}

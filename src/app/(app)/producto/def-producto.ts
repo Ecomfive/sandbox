@@ -2,7 +2,7 @@ import { SIN_VALOR } from "@/lib/tabla/motor";
 import { grupoReporte, primerNivel, rutaLegible } from "@/lib/categorias/taxonomia";
 import type { DefTabla } from "@/lib/tabla/motor";
 import { FILTRO_SOLO_SIMPLES } from "@/lib/tabla/tipo-producto";
-import { ETIQUETA_PUNTO, puntosParaDecidir, type PuntoDecidir } from "@/lib/producto/para-decidir";
+import { cpaWinner, ETIQUETA_PUNTO, prioridadWinner, puntosParaDecidir, type PuntoDecidir } from "@/lib/producto/para-decidir";
 
 /** Simple: un solo producto. Pack o combo (en el sistema, «compuesto»): varias unidades de un producto o una combinación de productos simples (al venderlo se descuenta cada uno). */
 export const ETIQUETA_TIPO: Record<string, string> = { simple: "Simple", combo: "Pack o combo" };
@@ -77,6 +77,8 @@ export interface FilaProducto {
   listaComponentes: { id: string; codigo: string; nombre: string; foto: string | null; cantidad: number }[];
   /** Sus compras (en los países que la persona ve): en cuántas órdenes está y la última. */
   compras: { ordenes: number; ultima: { oc: string; fecha: string } | null };
+  /** Pack o combo con todos sus componentes comprados: cuenta como comprado en «Para decidir». */
+  componentesComprados?: boolean;
   /** La foto del producto (bucket público `wms-productos`), o null. */
   foto: string | null;
   /** Unidades compradas desde la primera compra (las líneas vinculadas en Compras; con variantes, suma las de ellas). */
@@ -207,6 +209,22 @@ export const DEF_PRODUCTO: DefTabla<FilaProducto> = {
     },
     { id: "comprado", etiqueta: "Unidades compradas", tipo: "numero", valor: (p) => p.unidadesCompradas },
     { id: "oferta", etiqueta: "Oferta", tipo: "numero", valor: (p) => p.tests[0]?.oferta ?? null },
+    {
+      // La prioridad del winner por su mejor CPA (17 dic 2026, Hernán), la misma de Test productos: ALTA con menos de $2, Normal de $2 a $4.
+      // La tarjeta «Winners sin comprar» agrupa por aquí.
+      id: "prioridadWinner",
+      etiqueta: "Prioridad del winner",
+      tipo: "seleccion",
+      valores: (p) => [prioridadWinner(p) ?? SIN_VALOR],
+      opciones: () => [
+        { valor: "alta", etiqueta: "ALTA (CPA menor a $2)" },
+        { valor: "normal", etiqueta: "Normal (CPA de $2 a $4)" },
+      ],
+      etiquetaSinValor: "Sin prioridad",
+      agrupable: true,
+      ordenGrupos: ["alta", "normal"],
+    },
+    { id: "cpaWinner", etiqueta: "CPA del winner", tipo: "numero", valor: (p) => cpaWinner(p) },
     {
       id: "test",
       etiqueta: "Test",

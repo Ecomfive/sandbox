@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { puntosParaDecidir, type ProductoParaDecidir } from "./para-decidir";
+import { cpaWinner, prioridadWinner, puntosParaDecidir, type ProductoParaDecidir } from "./para-decidir";
 
 const base: ProductoParaDecidir = {
   clase: "fisico",
@@ -47,4 +47,18 @@ test("winner sin comprar: activo o en test; los inactivos no", () => {
 test("un producto en test, inactivo o descontinuado no cuenta en los puntos de activos", () => {
   assert.deepEqual(puntos({ clase: "test", foto: null, asociaciones: [], compras: { ordenes: 0 }, categoria: null, stockDropi: 0 }), []);
   assert.deepEqual(puntos({ clase: "inactivo", foto: null }), []);
+});
+
+test("un pack con sus componentes comprados no es winner sin comprar (OC-1177 compró los parches del 2x1)", () => {
+  const pack = { clase: "test", tests: [{ estado: "winner", cpa: 1.5 }], compras: { ordenes: 0 } };
+  assert.deepEqual(puntos({ ...pack, componentesComprados: true }), []);
+  assert.deepEqual(puntos({ ...pack, componentesComprados: false }), ["winner_sin_comprar"]);
+});
+
+test("prioridad del winner por su mejor CPA: ALTA menos de 2, Normal de 2 a 4", () => {
+  assert.equal(prioridadWinner({ tests: [{ estado: "winner", cpa: 2.39 }] }), "normal");
+  assert.equal(prioridadWinner({ tests: [{ estado: "fallido", cpa: 1 }, { estado: "enviado_a_compras", cpa: 1.17 }] }), "alta");
+  assert.equal(cpaWinner({ tests: [{ estado: "winner", cpa: 3.1 }, { estado: "winner", cpa: 1.9 }] }), 1.9);
+  assert.equal(prioridadWinner({ tests: [{ estado: "winner", cpa: null }] }), null);
+  assert.equal(prioridadWinner({ tests: [{ estado: "fallido", cpa: 1 }] }), null);
 });

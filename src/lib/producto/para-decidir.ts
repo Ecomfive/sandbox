@@ -6,6 +6,8 @@
 /** Con menos unidades en Dropi el stock está bajo (la tarjeta «Sin stock en Dropi» lo dice aparte). */
 export const STOCK_BAJO = 50;
 
+import { prioridadDe, type Prioridad } from "@/lib/productos-test/automatico";
+
 export type PuntoDecidir = "sin_foto" | "sin_conectar" | "sin_stock" | "stock_bajo" | "nunca_comprado" | "categoria_revisar" | "winner_sin_comprar";
 
 export const ETIQUETA_PUNTO: Record<PuntoDecidir, string> = {
@@ -31,7 +33,12 @@ export interface ProductoParaDecidir {
   asociaciones: unknown[];
   /** Sus publicaciones en Gestión de IDs Dropi. */
   nombresDropi: unknown[];
-  tests: { estado: string }[];
+  tests: { estado: string; cpa?: number | null }[];
+  /**
+   * Un pack o combo cuyos componentes ya se compraron todos (17 dic 2026): cuenta como comprado. La compra se hace del
+   * producto simple (OC-1177 compró los parches; el winner era el 2x1) y el pack nunca tiene orden propia.
+   */
+  componentesComprados?: boolean;
   /** Unidades en Dropi según la última lectura (suma de sus publicaciones); null si no tiene publicación leída. */
   stockDropi: number | null;
 }
@@ -39,7 +46,7 @@ export interface ProductoParaDecidir {
 /** Los puntos «Para decidir» de un producto. */
 export function puntosParaDecidir(p: ProductoParaDecidir): PuntoDecidir[] {
   const puntos: PuntoDecidir[] = [];
-  const sinComprar = p.compras.ordenes === 0;
+  const sinComprar = p.compras.ordenes === 0 && !p.componentesComprados;
   if (p.clase === "fisico") {
     if (!p.foto) puntos.push("sin_foto");
     if (!p.asociaciones.length && !p.nombresDropi.length) puntos.push("sin_conectar");
@@ -51,4 +58,15 @@ export function puntosParaDecidir(p: ProductoParaDecidir): PuntoDecidir[] {
   // Un winner que nunca se compró, esté activo o todavía en test (los inactivos y descontinuados ya se descartaron).
   if ((p.clase === "fisico" || p.clase === "test") && sinComprar && p.tests.some((t) => ESTADOS_WINNER.has(t.estado))) puntos.push("winner_sin_comprar");
   return puntos;
+}
+
+/** El mejor CPA (el más bajo) de los tests ganadores del producto; null si no ganó ninguno o ninguno tiene CPA. */
+export function cpaWinner(p: Pick<ProductoParaDecidir, "tests">): number | null {
+  const cpas = p.tests.filter((t) => ESTADOS_WINNER.has(t.estado) && typeof t.cpa === "number").map((t) => t.cpa as number);
+  return cpas.length ? Math.min(...cpas) : null;
+}
+
+/** La prioridad del winner por su mejor CPA, la misma de Test productos: ALTA con menos de $2, Normal de $2 a $4. */
+export function prioridadWinner(p: Pick<ProductoParaDecidir, "tests">): Prioridad | null {
+  return prioridadDe(cpaWinner(p));
 }
