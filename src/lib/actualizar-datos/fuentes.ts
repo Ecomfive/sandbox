@@ -325,7 +325,7 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
         fecha: t.fecha,
         quien: t.quien,
         error: t.error,
-        automatica: "Sola, todos los días 5:30 a. m.",
+        automatica: "Sola, cada 30 minutos de 7:15 a. m. a 9:45 p. m.",
         requisito: "Y a mano cuando haga falta",
         donde: { texto: "Deliverys › Monday", href: "/deliverys/monday" },
         accion: todaLaEmpresa && escribe(u, "deliverys") && administraIntegraciones(u) ? { tipo: "correr", clave: "monday", texto: "Leer ahora" } : null,
