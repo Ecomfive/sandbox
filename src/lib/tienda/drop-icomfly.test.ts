@@ -146,3 +146,17 @@ test("un pedido con guía guardada pero sin lo que diga iComfly se muestra con s
   assert.equal(filas[0].transportadora, "Wyn");
   assert.equal(filas[0].situacion.clave, "guia");
 });
+
+test("un estado guardado se vuelve a mostrar como el detalle de iComfly", async () => {
+  const { estadoDesdeGuardado } = await import("./drop-icomfly");
+  const { armarFilasDrop, enriquecerConDetalle, indexarPorNumero } = await import("./logistica-drop");
+  const d = estadoDesdeGuardado({ e: "Enviado", g: "En tránsito", u: "Enviado · 2026-12-01", a: 1 });
+  assert.equal(d.entregado, false);
+  assert.equal(d.cancelado, false);
+  const base = armarFilasDrop([{ id: "1", tiendaId: "t", numero: "NV9", cliente: null, creado: "2026-11-20T12:00:00Z", total: 1, estado: "en_camino", guia: "G", transportista: "Wyn" }], indexarPorNumero([]), Date.parse("2026-12-16T12:00:00Z"));
+  const r = enriquecerConDetalle(base, new Map([["NV9", d]]));
+  assert.equal(r.filas[0].situacion.texto, "En tránsito");
+  assert.equal(r.filas[0].ultimoEvento, "Enviado · 2026-12-01");
+  // Sin guardar nada nuevo la guía de la fila se conserva.
+  assert.equal(r.filas[0].guia, "G");
+});
