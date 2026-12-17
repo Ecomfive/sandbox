@@ -164,6 +164,29 @@ export interface CostoPuesto {
  * productos a su costo unitario). Los gastos de importación se reparten entre los productos en proporción a su FOB (si
  * los productos no tienen costo, por unidades). Se compara con el costo vigente de cada producto.
  */
+/**
+ * Cuánto del monto de la compra le toca a cada línea. Todas con costo: en proporción a costo × cantidad (así el monto de la
+ * compra, con descuentos o ajustes, se reparte entero). Algunas sin costo: las que lo tienen se quedan con el suyo y las
+ * demás se reparten lo que sobra por unidades; si no sobra nada, esas quedan en 0. Ninguna con costo: por unidades.
+ */
+export function repartoFob(its: ItemCompra[], fob: number, fobItems: number): Map<ItemCompra, number> {
+  const salida = new Map<ItemCompra, number>();
+  const unidades = its.reduce((a, i) => a + i.cantidad, 0);
+  const sinCosto = its.filter((i) => !((i.costoUnitario ?? 0) > 0));
+  if (fobItems <= 0) {
+    for (const i of its) salida.set(i, unidades > 0 ? (fob * i.cantidad) / unidades : 0);
+    return salida;
+  }
+  const resto = fob - fobItems;
+  if (!sinCosto.length || resto <= 0.005) {
+    for (const i of its) salida.set(i, (i.costoUnitario ?? 0) > 0 ? (fob * (i.costoUnitario ?? 0) * i.cantidad) / fobItems : 0);
+    return salida;
+  }
+  const uSin = sinCosto.reduce((a, i) => a + i.cantidad, 0);
+  for (const i of its) salida.set(i, (i.costoUnitario ?? 0) > 0 ? (i.costoUnitario ?? 0) * i.cantidad : uSin > 0 ? (resto * i.cantidad) / uSin : 0);
+  return salida;
+}
+
 export function costoPuestoCompras(
   compras: CompraFin[],
   items: ItemCompra[],
@@ -179,8 +202,12 @@ export function costoPuestoCompras(
   for (const c of compras) {
     const its = itemsDe.get(c.id) ?? [];
     const gs = gastosDe.get(c.id) ?? [];
-    const fobItems = its.reduce((a, i) => a + (i.costoUnitario ?? 0) * i.cantidad, 0);
-    const fob = r2(c.montoTotal ?? fobItems);
+    // Lo que vale cada línea: su costo × su cantidad. Si solo algunas lo tienen, las que no lo tienen se reparten lo que
+    // queda del monto de la compra por unidades (antes se quedaban en 0 y salían «la línea no tiene monto», 16 dic 2026).
+    const conCosto = its.filter((i) => (i.costoUnitario ?? 0) > 0);
+    const fobItems = conCosto.reduce((a, i) => a + (i.costoUnitario ?? 0) * i.cantidad, 0);
+    // Un monto en 0 en la compra es «sin monto», no una compra gratis: se usa lo de sus líneas.
+    const fob = r2((c.montoTotal ?? 0) > 0 ? c.montoTotal! : fobItems);
     if (fob <= 0 && !gs.length) continue;
     const totalGastos = r2(gs.reduce((a, g) => a + g.monto, 0));
     const porConcepto: Partial<Record<ConceptoGasto, number>> = {};
@@ -193,10 +220,10 @@ export function costoPuestoCompras(
       : c.skuId && unidades > 0
         ? [{ compraId: c.id, skuId: c.skuId, codigo: nombres.get(c.skuId)?.codigo ?? "", producto: nombres.get(c.skuId)?.producto ?? c.nombre, cantidad: unidades, recibida: null, costoUnitario: fob / unidades }]
         : [];
-    const pesoPorFob = fobItems > 0;
+    const fobDeLinea = repartoFob(its, fob, fobItems);
     const lineas: LineaCostoPuesto[] = base.map((i) => {
-      const fobLinea = its.length ? (pesoPorFob ? (fob * (i.costoUnitario ?? 0) * i.cantidad) / fobItems : (fob * i.cantidad) / unidadesItems) : fob;
-      const parte = its.length ? (pesoPorFob ? ((i.costoUnitario ?? 0) * i.cantidad) / fobItems : i.cantidad / unidadesItems) : 1;
+      const fobLinea = its.length ? (fobDeLinea.get(i) ?? 0) : fob;
+      const parte = its.length ? (fob > 0 ? fobLinea / fob : i.cantidad / unidadesItems) : 1;
       const gastosLinea = totalGastos * parte;
       const unitarioReal = i.cantidad > 0 ? Math.round(((fobLinea + gastosLinea) / i.cantidad) * 10_000) / 10_000 : null;
       const v = vigente.get(i.skuId) ?? null;

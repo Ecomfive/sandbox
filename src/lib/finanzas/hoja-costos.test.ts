@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, finalDeCargaInicial, finalEscritoAMano, r2, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
 import type { CostoPuesto } from "./compras-costos";
 
 const asoc = (p: Partial<FilaHoja["asociados"]> = {}): FilaHoja["asociados"] => ({
@@ -88,14 +88,14 @@ test("con stock y sin costo: también los de la lista sin compra vinculada", () 
   assert.deepEqual(productosSinCosto(new Set(["a", "b"]), new Set(["a"]), new Set(["c"])).sort(), ["b", "c"]);
 });
 
-test("el costo por unidad se divide por lo recibido y dice de dónde sale el financiamiento", () => {
+test("el costo por unidad se divide por lo comprado, no por lo recibido, y dice de dónde sale el financiamiento", () => {
   const base = { codigo: "ECOM01-0200", nombre: "X", proveedor: null, abierta: false, gastos: 0, gastosPorConcepto: {}, gastosPendientes: 0, total: 1000, unidades: 1000, unitarioReal: 1, unitarioVigente: null, diferencia: null, pesoGastos: 0, etapa: "en_bodega", fechaLlegada: "2026-11-01", fob: 1000 };
   const linea = { skuId: "s1", codigo: "A", producto: "A", cantidad: 1000, recibida: 960, fob: 1000, gastos: 0, unitarioReal: 1, vigente: null, diferencia: null };
   const [real] = filasDesdeCompras([{ ...base, compraId: "c1", lineas: [linea], financiamiento: { total: 96, real: 96 } }] as unknown as CostoPuesto[], new Map(), () => "A");
-  assert.equal(real.cantidad, 960);
-  assert.equal(real.cantidad_pedida, 1000);
-  assert.equal(real.costo_unitario, 1.041667);
-  assert.equal(real.financiamiento, 0.1);
+  assert.equal(real.cantidad, 1000);
+  assert.equal(real.cantidad_pedida, null);
+  assert.equal(real.costo_unitario, 1);
+  assert.equal(real.financiamiento, 0.096);
   assert.equal(real.financiamiento_tipo, "real");
   const [est] = filasDesdeCompras([{ ...base, compraId: "c2", lineas: [{ ...linea, recibida: null }], financiamiento: { total: 50, real: 0 } }] as unknown as CostoPuesto[], new Map(), () => "A");
   assert.equal(est.cantidad, 1000);
@@ -115,6 +115,10 @@ test("repartir un costo de toda la compra con los centavos exactos", () => {
 });
 
 test("pendiente de desglosar y meses cerrados", () => {
+  assert.ok(finalDeCargaInicial({ costoFinalManual: 1.4, costoFinalExcel: true }));
+  assert.ok(!finalDeCargaInicial({ costoFinalManual: null, costoFinalExcel: true }));
+  assert.ok(finalEscritoAMano({ costoFinalManual: 1.4, costoFinalExcel: false }));
+  assert.ok(!finalEscritoAMano({ costoFinalManual: 1.4, costoFinalExcel: true }));
   assert.ok(pendienteDesglosar({ costoFinalManual: 1.4, costoFinalExcel: true, asociados: asoc() }));
   assert.ok(!pendienteDesglosar({ costoFinalManual: 1.4, costoFinalExcel: true, asociados: asoc({ asoc_envio: 5 }) }));
   assert.ok(!pendienteDesglosar({ costoFinalManual: 1.4, costoFinalExcel: false, asociados: asoc() }));
@@ -180,4 +184,29 @@ test("la migración 1032 calcula igual: manual, si no aprobado, si no el calcula
   const { readFileSync } = await import("node:fs");
   const sql = readFileSync(new URL("../../../supabase/migrations/1032_costos_producto_aprobar.sql", import.meta.url), "utf8");
   assert.match(sql, /coalesce\(\s*new\.costo_final_manual,\s*case when new\.aprobacion = 'aprobado' then new\.costo_aprobado end,\s*round\(/);
+});
+
+// Regla oficial de costeo (16 dic 2026): total pagado ÷ unidades compradas. Los casos que pasó María José.
+test("regla de costeo: faltantes, unidades de más y lote parcial no mueven el costo por unidad", () => {
+  const base = { codigo: "ECOM01-0395", nombre: "X", proveedor: null, abierta: false, gastos: 0, gastosPorConcepto: {}, gastosPendientes: 0, unitarioVigente: null, diferencia: null, pesoGastos: 0, etapa: "en_bodega", fechaLlegada: "2026-12-10" };
+  const caso = (compradas: number, recibida: number | null, total: number) => {
+    const linea = { skuId: "s1", codigo: "A", producto: "A", cantidad: compradas, recibida, fob: total, gastos: 0, unitarioReal: null, vigente: null, diferencia: null };
+    const [f] = filasDesdeCompras([{ ...base, compraId: "c", total, unidades: compradas, unitarioReal: null, fob: total, lineas: [linea] }] as unknown as CostoPuesto[], new Map(), () => "A");
+    return f;
+  };
+  // 0395: 960 compradas y 864 recibidas. Entre las recibidas daba 1.89; la regla da 1.70.
+  const faltaron = caso(960, 864, 1632);
+  assert.equal(faltaron.cantidad, 960);
+  assert.equal(r2(faltaron.costo_unitario), 1.7);
+  assert.equal(r2(1632 / 864), 1.89);
+  // 0403: llegaron de más. El costo no baja.
+  assert.equal(r2(caso(1000, 1118, 1520).costo_unitario), 1.52);
+  // 0429: lote parcial, 254 de 500. Se mantiene el costo original.
+  const parcial = caso(500, 254, 165);
+  assert.equal(parcial.cantidad, 500);
+  assert.equal(r2(parcial.costo_unitario), 0.33);
+  // Redondeo a 2 decimales: sube solo si el dígito siguiente es 5 o más.
+  assert.equal(r2(0.875), 0.88);
+  assert.equal(r2(0.874), 0.87);
+  assert.equal(r2(1.005), 1.01);
 });
