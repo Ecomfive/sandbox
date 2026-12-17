@@ -6,6 +6,7 @@ import { cargarJornada } from "@/lib/jornada/datos";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
+import { zonaElegida } from "@/lib/zona-horaria";
 import { PanelJornada } from "./panel-jornada";
 
 export const metadata = { title: "Jornada de asesores" };
@@ -33,7 +34,7 @@ export default async function JornadaAsesoresPage({ searchParams }: { searchPara
       </Pagina>
     );
   const puedeEditar = !usuario.modulosSoloLectura.includes("tienda-jornada");
-  const datos = await cargarJornada(supabase, tiendas.map((t) => ({ id: t.id, nombre: t.nombre })), texto(sp.semana));
+  const datos = await cargarJornada(supabase, tiendas.map((t) => ({ id: t.id, nombre: t.nombre })), texto(sp.semana), await zonaElegida());
   if (!datos)
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-5">

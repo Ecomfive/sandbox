@@ -40,12 +40,12 @@ export function HorariosJornada({ datos, candidatos, puedeEditar }: { datos: Dat
   const porTienda = datos.tiendas.map((t) => ({ tienda: t, asesores: datos.asesores.filter((a) => a.tiendaId === t.id) }));
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <ReglasEditor key={`${datos.reglas.leve}|${datos.reglas.moderada}|${datos.reglas.grave}|${datos.reglas.extra}|${datos.zona}`} datos={datos} puedeEditar={puedeEditar} />
+      <ReglasEditor key={`${datos.reglas.leve}|${datos.reglas.moderada}|${datos.reglas.grave}|${datos.reglas.extra}|${datos.zonaBase}`} datos={datos} puedeEditar={puedeEditar} />
       {puedeEditar && <AgregarAsesor datos={datos} candidatos={candidatos.filter((c) => !datos.asesores.some((a) => a.id === c.id))} />}
       {porTienda
         .filter((x) => x.asesores.length)
         .map(({ tienda, asesores }) => (
-          <Tarjeta key={tienda.id} titulo={tienda.nombre} nota={`Hora de entrada, salida y almuerzo de cada uno, en hora de ${NOMBRE_ZONA[datos.zona]}`}>
+          <Tarjeta key={tienda.id} titulo={tienda.nombre} nota={`Hora de entrada, salida y almuerzo de cada uno, en hora de ${NOMBRE_ZONA[datos.zonaBase]}`}>
             <div className="flex flex-col gap-5">
               {asesores.map((a) => (
                 <EditorAsesor key={`${a.id}|${JSON.stringify(a.horarios)}|${a.ciclos}|${a.ancla}`} asesor={a} datos={datos} puedeEditar={puedeEditar} />
@@ -59,7 +59,7 @@ export function HorariosJornada({ datos, candidatos, puedeEditar }: { datos: Dat
           <li>Entrada y salida son el primer y el último minuto activo del día. El almuerzo es el hueco más largo, de al menos 15 minutos, que empieza cerca de su hora.</li>
           <li>Una pausa de más de 5 minutos dentro de la jornada es una ausencia. Lo que se hace fuera del sistema no se ve.</li>
           <li>La conversación de iComfly y las etiquetas de Shopify se hacen desde la ficha del pedido, así que cuentan como trabajo en el sistema.</li>
-          <li>El sistema mide en hora de Panamá. Los horarios están escritos en hora de {NOMBRE_ZONA[datos.zona]} y se pasan a una sola hora para compararlos, así que la diferencia no cambia nada de lo que ves.</li>
+          <li>El sistema mide en hora de Panamá. Los horarios están escritos en hora de {NOMBRE_ZONA[datos.zonaBase]} y se pasan a una sola hora para compararlos, así que la diferencia no cambia nada de lo que ves.</li>
           <li>La hora extra que reporta cada asesor se anota por día, en Resumen › Un día.</li>
         </ul>
       </Tarjeta>
@@ -72,8 +72,8 @@ function ReglasEditor({ datos, puedeEditar }: { datos: DatosJornada; puedeEditar
   const { mostrarToast } = useToast();
   const [pendiente, empezar] = useTransition();
   const [v, setV] = useState({ leve: String(datos.reglas.leve), moderada: String(datos.reglas.moderada), grave: String(datos.reglas.grave), extra: String(datos.reglas.extra) });
-  const [zona, setZona] = useState<ZonaHorarios>(datos.zona);
-  const cambiado = v.leve !== String(datos.reglas.leve) || v.moderada !== String(datos.reglas.moderada) || v.grave !== String(datos.reglas.grave) || v.extra !== String(datos.reglas.extra) || zona !== datos.zona;
+  const [zona, setZona] = useState<ZonaHorarios>(datos.zonaBase);
+  const cambiado = v.leve !== String(datos.reglas.leve) || v.moderada !== String(datos.reglas.moderada) || v.grave !== String(datos.reglas.grave) || v.extra !== String(datos.reglas.extra) || zona !== datos.zonaBase;
   const campo = (clave: keyof typeof v, texto: string) => (
     <label className="flex items-center gap-2 text-sm">
       {texto}
