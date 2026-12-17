@@ -270,6 +270,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1034", que: "Facturas del equipo: más de un correo por persona", prueba: { tipo: "columna", nombre: "fac_gmail", columna: "id" } },
   { migracion: "1035", que: "Recepción, dañados y mermas: registro de diferencias de bodega, mermas y reclamos", prueba: { tipo: "tabla", nombre: "wms_diferencias" } },
   { migracion: "1036", que: "Tesorería › Entre tiendas: cuentas entre tiendas de una misma empresa, compensación y transferencia", prueba: { tipo: "columna", nombre: "fin_tiendas_cuentas", columna: "id" } },
+  { migracion: "1037", que: "Producto › «Dónde se vende»: palabra clave, anunciantes, decisión y primer pedido por país", prueba: { tipo: "tabla", nombre: "producto_mercado" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
