@@ -49,6 +49,8 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   subir_fotos_cuanto_hay: "Subió fotos reales",
   quitar_foto_cuanto_hay: "Quitó una foto real",
   lider_tareas: "Cambió quién asigna tareas (líderes)",
+  festivos_pais: "Cambió el país del aviso de días festivos",
+  enviar_festivos: "Mandó el aviso de días festivos",
   correccion_inventario: "Corrigió el inventario",
   conectar_tienda_shopify: "Conectó la tienda a Shopify",
   eliminar_nota_producto: "Eliminó una nota",
