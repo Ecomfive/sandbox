@@ -94,7 +94,7 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
               </Link>
             </p>
           )}
-          <ActualizarMonday ultima={ultimaMonday} actualizar={actualizarMondayDespacho} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")} />
+          <ActualizarMonday ultima={ultimaMonday} actualizar={actualizarMondayDespacho} />
           <TableroDespacho
             clase="ciudad"
             filas={filas}

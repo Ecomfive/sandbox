@@ -378,11 +378,12 @@ export async function detalleFila(itemId: string): Promise<DetalleFila | { error
 
 /**
  * «Actualizar Monday» en Envíos Delivery y Devoluciones (17 dic 2026, pedido de Jhokser: los asesores preguntaban cada cuánto se actualiza y querían forzarlo). Lee Monday ahora
- * (con enfriamiento de 2 minutos) sin esperar la lectura programada de cada 30 minutos. Basta poder modificar alguna de las dos pantallas.
+ * (con enfriamiento de 2 minutos) sin esperar la lectura programada de cada 30 minutos. Basta poder abrir alguna de las dos pantallas, también con solo lectura (17 dic 2026, pedido
+ * de Jhokser: los asesores ven el tablero sin poder modificarlo y necesitan traer lo último): leer Monday no cambia nada que la persona escriba, hace lo mismo que la lectura programada.
  */
 export async function actualizarMondayDespacho(): Promise<{ ok: true; texto: string } | { error: string }> {
   try {
-    const usuario = await requireAlgunModulo(["despacho-ciudad", "despacho-devoluciones"], true);
+    const usuario = await requireAlgunModulo(["despacho-ciudad", "despacho-devoluciones", "despacho-devoluciones-asesores"]);
     const r = await actualizarMondayAhora(createServiceClient());
     if ("error" in r) return r;
     if (r.leido) {
