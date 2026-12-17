@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { Badge } from "@/components/ui/badge";
 import { CalendarioIcon, CatalogoIcon, ComprasIcon, EnlaceIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InteligenciaIcon, InventarioIcon, MundoIcon, PapeleraIcon, ProductoIcon, TestIcon, VentasIcon } from "@/lib/nav-icons";
-import { BloqueCompetencia } from "@/components/competencia/piezas-competencia";
+import { DondeSeVende } from "./donde-se-vende";
 import { ResultadoTestProducto } from "./test-producto";
 import { formatearFecha } from "@/lib/formato";
 import { NotasProducto } from "../inventario/notas-producto";
@@ -226,8 +226,8 @@ export function FichaProducto({
       {producto && (
         // Los bloques en dos columnas que se llenan cada una por su lado (sin huecos), en el orden pedido por Alcides (24 oct 2026):
         // a la izquierda lo del producto (Producto, Código de barras, Inventario, Asociaciones, Envío, Variantes o Componentes,
-        // Vencimiento); a la derecha lo comercial (Ventas en Dropi, Competencia, Compras, Resultado del test). La actividad, al
-        // final y a todo el ancho. En pantallas angostas, una sola columna.
+        // Vencimiento); a la derecha lo comercial (Ventas en Dropi, Compras, Resultado del test). Debajo, a todo el ancho,
+        // «Dónde se vende» y al final la actividad. En pantallas angostas, una sola columna.
         <div className="@container min-h-0 flex-1 overflow-y-auto">
           <ExclusividadProducto key={`exclusividad-${producto.id}`} skuId={producto.id} />
           <div className="grid grid-cols-1 gap-x-10 p-5 @3xl:grid-cols-2">
@@ -390,11 +390,6 @@ export function FichaProducto({
               </Seccion>
             )}
             {producto.tipo !== "combo" && (
-              <Seccion icono={InteligenciaIcon} titulo="Competencia en Dropi">
-                <BloqueCompetencia key={producto.id} skuId={producto.id} />
-              </Seccion>
-            )}
-            {producto.tipo !== "combo" && (
               <Seccion icono={ComprasIcon} titulo="Compras">
                 <ComprasProducto key={producto.id} id={producto.id} />
               </Seccion>
@@ -407,6 +402,15 @@ export function FichaProducto({
             )}
             </div>
           </div>
+          {/* Quién lo vende ya en cada país y plataforma, para decidir si se pide y cuánto (17 dic 2026, pedido de Hernán): a todo el
+              ancho, porque son seis países. Reemplaza a «Competencia en Dropi», cuya comparación sigue dentro de cada país. */}
+          {producto.tipo !== "combo" && (
+            <div className="border-t border-border p-5">
+              <Seccion icono={InteligenciaIcon} titulo="Dónde se vende">
+                <DondeSeVende key={producto.id} skuId={producto.id} puedeEscribir={puedeEscribir} />
+              </Seccion>
+            </div>
+          )}
           <section aria-label="Actividad del producto" className="border-t border-border bg-muted/30">
           {/* Notas con fotos y videos reales del producto, y debajo sus cambios: las mismas que en la ficha del inventario (7 nov 2026, pedido de Hernán). */}
           <div className="p-5">
