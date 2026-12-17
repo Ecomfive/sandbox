@@ -10,12 +10,15 @@ export async function enviarCorreo({
   asunto,
   html,
   adjuntos,
+  responderA,
 }: {
   destinatarios: string[];
   asunto: string;
   html: string;
   /** Archivos adjuntos (17 dic 2026: el calendario .ics de los días festivos); `contenido` es el texto del archivo. */
   adjuntos?: { nombre: string; contenido: string }[];
+  /** Adonde llegan las respuestas (`reply_to`), si no deben ir al remitente. */
+  responderA?: string;
 }): Promise<{ enviado: boolean; motivo?: string }> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
@@ -38,6 +41,7 @@ export async function enviarCorreo({
       to: destinatarios,
       subject: asunto,
       html,
+      ...(responderA ? { reply_to: responderA } : {}),
       ...(adjuntos?.length ? { attachments: adjuntos.map((a) => ({ filename: a.nombre, content: Buffer.from(a.contenido, "utf-8").toString("base64") })) } : {}),
     }),
   });

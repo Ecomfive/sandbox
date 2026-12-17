@@ -112,7 +112,14 @@ export interface CorreoFestivos {
   adjunto: { nombre: string; contenido: string };
 }
 
-export function correoDeFestivos(pais: CodigoPaisFestivo, anio: number, nombre: string | null | undefined, ahora: Date = new Date()): CorreoFestivos {
+export function correoDeFestivos(
+  pais: CodigoPaisFestivo,
+  anio: number,
+  nombre: string | null | undefined,
+  ahora: Date = new Date(),
+  /** `confirmarPais`: el primer envío (17 dic 2026), para que cada persona compruebe que su país está bien antes del aviso de enero. */
+  opciones: { confirmarPais?: boolean } = {},
+): CorreoFestivos {
   const lista = festivosDe(pais, anio);
   const pn = primerNombre(nombre);
   const filas = lista
@@ -129,13 +136,17 @@ export function correoDeFestivos(pais: CodigoPaisFestivo, anio: number, nombre: 
     .join("\n");
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111827;max-width:680px">
 <p>Hola${pn ? ` ${esc(pn)}` : ""},</p>
-<p>Estos son los <strong>días festivos de ${esc(nombrePais(pais))} en ${anio}</strong>: ${lista.length} fechas para que las tengas presentes al planificar el año.</p>
+${
+  opciones.confirmarPais
+    ? `<p style="background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:10px 12px"><strong>Antes de enero, confírmanos algo:</strong> en el sistema te marcamos en <strong>${esc(nombrePais(pais))}</strong> para este aviso. Si es correcto, no tienes que hacer nada; si no, responde a este correo diciéndonos en qué país estás. Revisa también que las fechas de abajo coincidan con lo que conoces.</p>`
+    : ""
+}<p>Estos son los <strong>días festivos de ${esc(nombrePais(pais))} en ${anio}</strong>: ${lista.length} fechas para que las tengas presentes al planificar el año.</p>
 <table style="border-collapse:collapse;width:100%;font-size:14px">${filas}</table>
 <p style="margin-top:16px"><strong>Para tenerlos en tu calendario:</strong> toca «Añadir a Google Calendar» en cada día, o importa todos de una vez con el archivo adjunto (<em>dias-festivos-${pais.toLowerCase()}-${anio}.ics</em>): en Google Calendar, Configuración › Importar y exportar › Importar, y eliges tu calendario.</p>
 <p style="color:#6b7280;font-size:12px">Fechas según los calendarios publicados a ${esc(MESES[ahora.getUTCMonth()])} de ${ahora.getUTCFullYear()}. Lo marcado «por confirmar» o «bancario» no es necesariamente un día libre de ley; si el gobierno cambia alguna fecha, te avisaremos.</p>
 </div>`;
   return {
-    asunto: `Días festivos ${anio} · ${nombrePais(pais)}`,
+    asunto: `${opciones.confirmarPais ? "Confirma tu país · " : ""}Días festivos ${anio} · ${nombrePais(pais)}`,
     html,
     dias: lista.length,
     adjunto: { nombre: `dias-festivos-${pais.toLowerCase()}-${anio}.ics`, contenido: calendarioIcs(pais, anio, ahora) },

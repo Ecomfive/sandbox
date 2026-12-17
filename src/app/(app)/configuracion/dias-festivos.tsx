@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { fieldClass, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { PAISES_FESTIVOS } from "@/lib/festivos/datos";
-import { cambiarPaisFestivos, enviarAvisoFestivosAhora, enviarPruebaFestivos } from "./dias-festivos-actions";
+import { cambiarPaisFestivos, enviarAvisoFestivosAhora, enviarPruebaFestivos, pedirConfirmarPaisAhora } from "./dias-festivos-actions";
 
 export interface PersonaFestivos {
   id: string;
@@ -24,7 +24,7 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir }: { personas
   const [paises, setPaises] = useState<Record<string, string>>(() => Object.fromEntries(personas.map((p) => [p.id, p.pais])));
   const [buscar, setBuscar] = useState("");
   const [paisPrueba, setPaisPrueba] = useState("PA");
-  const [confirmando, setConfirmando] = useState(false);
+  const [confirmando, setConfirmando] = useState<"" | "aviso" | "pais">("");
   const [ocupado, startTransition] = useTransition();
   const { mostrarToast } = useToast();
 
@@ -55,8 +55,9 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir }: { personas
 
   const enviarAhora = () =>
     startTransition(async () => {
-      setConfirmando(false);
-      const r = await enviarAvisoFestivosAhora();
+      const cual = confirmando;
+      setConfirmando("");
+      const r = cual === "pais" ? await pedirConfirmarPaisAhora() : await enviarAvisoFestivosAhora();
       mostrarToast(r.error ?? r.ok ?? "Listo", r.error ? "destructive" : "success");
     });
 
@@ -109,18 +110,25 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir }: { personas
           <span className="flex-1" />
           {confirmando ? (
             <span className="flex flex-wrap items-center gap-2 text-sm">
-              <span>¿Enviar ya a {porEnviar.length} {porEnviar.length === 1 ? "persona" : "personas"}?</span>
+              <span>
+                {confirmando === "pais" ? `¿Pedirle a ${marcadas.length} ${marcadas.length === 1 ? "persona" : "personas"} que confirme su país?` : `¿Enviar ya a ${porEnviar.length} ${porEnviar.length === 1 ? "persona" : "personas"}?`}
+              </span>
               <button type="button" onClick={enviarAhora} disabled={ocupado} className="min-h-9 rounded-md bg-foreground px-3 text-sm font-medium text-background disabled:opacity-60">
                 Sí, enviar
               </button>
-              <button type="button" onClick={() => setConfirmando(false)} className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent">
+              <button type="button" onClick={() => setConfirmando("")} className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent">
                 No
               </button>
             </span>
           ) : (
-            <button type="button" onClick={() => setConfirmando(true)} disabled={ocupado || porEnviar.length === 0} className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">
-              Enviar ya el aviso de {anio}
-            </button>
+            <>
+              <button type="button" onClick={() => setConfirmando("pais")} disabled={ocupado || marcadas.length === 0} className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">
+                Pedir que confirmen su país
+              </button>
+              <button type="button" onClick={() => setConfirmando("aviso")} disabled={ocupado || porEnviar.length === 0} className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">
+                Enviar ya el aviso de {anio}
+              </button>
+            </>
           )}
         </div>
       )}
