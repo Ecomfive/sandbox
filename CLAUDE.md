@@ -3115,6 +3115,7 @@ convenciones técnicas del código.
   `src/app/api/lecturas/route.ts` (solo lecturas, y cada función revisa ella misma módulo y tienda). Escribir sigue siendo con acciones. El chat de tienda se
   precarga al abrir el pedido (`precargarChat`) y cada respuesta lleva su turno para que una vieja no pise a una nueva; los esqueletos están en
   `components/tienda/esqueletos-pedido.tsx`.
+  **Una lectura pesada se importa dentro de su función** (`async (…) => (await import("…")).función(…)`), no arriba de `route.ts`: lo que se importa arriba entra en el arranque de esta ruta, la más llamada del sistema (17 dic 2026: `mensajeDato` traía la Confirmación con IA entera). Medido ese día en producción: una lectura mínima tarda ~0,5 s en el navegador (~0,1 s de función; el resto es red y la sesión de Supabase), abrir la ficha de un pedido ~1,1 s y `pendientesWhatsapp` de 2,2 a 3 s; cada despliegue reinicia las funciones y sus cachés en memoria (iComfly, país, cortesías), así que varios en horario de trabajo se notan como lentitud.
   Dentro de `/api/lecturas` la sesión y los permisos se leen una sola vez (`conMemoDeLectura` / `unaVezPorLectura`, `src/lib/seguridad/memo-lectura.ts`:
   `cache()` de React no sirve en una ruta). **Solo para peticiones de lectura**: nunca envolver una que cambie la sesión. En «Por atender» las lecturas
   chat por chat a iComfly esperan como mucho `ESPERA_DETALLES_MS`; lo demás se completa después (`faltan`) y la pantalla vuelve a pedir.
