@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cambiarDireccionEnShopify, idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
+import { cambiarDireccionEnShopify, idDeOrden, pedidoEnShopify, ponerEnEsperaEnShopify } from "./escribir-shopify";
 
 test("el id del aviso de Shopify: el de GraphQL o el número; nada raro", () => {
   assert.equal(idDeOrden({ admin_graphql_api_id: "gid://shopify/Order/6001", id: 6001 }), "gid://shopify/Order/6001");
@@ -49,7 +49,35 @@ test("sin id sigue buscando por número y lo dice si no está", async (t) => {
   const pedidas = shopifyDeMentira(t, []);
   const app = { tienda: "Prueba", dominio: "prueba-sin-id.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
   await assert.rejects(() => ponerEnEsperaEnShopify(app, "#102", null, 0), /No se encontró el pedido #102/);
-  assert.deepEqual(pedidas, ["buscar", "buscar"]);
+  // Dos búsquedas por número y, de respaldo, la lista de los últimos pedidos (que no pasa por el buscador de Shopify).
+  assert.deepEqual(pedidas, ["buscar", "buscar", "buscar"]);
+});
+
+test("un pedido que el buscador de Shopify todavía no indexó se encuentra en la lista de los últimos (Nuvo #45918, 17 dic 2026)", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const consultas: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders", expires_in: 3600 });
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, string> };
+    if (query.includes("sortKey: CREATED_AT")) {
+      consultas.push("recientes");
+      return responder({ data: { orders: { nodes: [{ id: "gid://shopify/Order/9", name: "#45919", tags: [] }, { id: "gid://shopify/Order/8", name: "#45918", tags: ["POR CONFIRMAR DATOS"] }] } } });
+    }
+    if (query.includes("orders(first: 5")) {
+      consultas.push(`buscador ${variables.q}`);
+      return responder({ data: { orders: { nodes: [] } } });
+    }
+    return responder({ data: {} });
+  }) as typeof fetch;
+  const app = { tienda: "Nuvo", dominio: "nuvo-reciente.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  const p = await pedidoEnShopify(app, "#45918");
+  assert.equal(p.id, "gid://shopify/Order/8");
+  assert.deepEqual(p.tags, ["POR CONFIRMAR DATOS"]);
+  assert.deepEqual(consultas, ["buscador name:#45918", "buscador name:45918", "recientes"]);
 });
 
 test("cambiarDireccionEnShopify reintenta sin provinceCode si Shopify rechaza ese campo auxiliar", async (t) => {

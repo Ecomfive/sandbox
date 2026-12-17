@@ -71,6 +71,21 @@ export async function buscarPedido(app: AppTienda, token: string, numero: string
       return { id: p.id, tags: p.tags };
     }
   }
+  // Respaldo (17 dic 2026, Nuvo #45918: «No se encontró el pedido» al editar la dirección de un pedido que sí estaba en Shopify): el buscador de Shopify (`query:`) tarda en indexar un
+  // pedido reciente, pero la lista de los últimos pedidos NO pasa por el buscador, así que lo ve enseguida. Se miran los 250 más nuevos (en una tienda de ~60 pedidos al día son
+  // cuatro días: lo más viejo que eso ya está en el buscador).
+  const recientes = await graphql<{ orders: { nodes: { id: string; name: string; tags: string[] }[] } }>(
+    app,
+    token,
+    "query { orders(first: 250, sortKey: CREATED_AT, reverse: true) { nodes { id name tags } } }",
+    {},
+  );
+  const reciente = recientes.orders.nodes.find((x) => sinNumeral(x.name) === n);
+  if (reciente) {
+    if (idsPorNumero.size >= MAX_IDS_GUARDADOS) idsPorNumero.clear();
+    idsPorNumero.set(llave, reciente.id);
+    return { id: reciente.id, tags: reciente.tags };
+  }
   throw new Error(`No se encontró el pedido #${n} en Shopify de ${app.tienda}.`);
 }
 

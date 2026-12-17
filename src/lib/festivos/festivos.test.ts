@@ -4,9 +4,9 @@ import { aniosConFestivos, festivosDe } from "./datos";
 import { calendarioIcs, correoDeFestivos, enlaceGoogleCalendar, esFinDeSemana, fechaEnPalabras, plegarLinea, titulo } from "./festivos";
 
 test("cada país tiene sus festivos de 2027, ordenados, sin repetir fecha y con fechas que existen", () => {
-  for (const pais of ["PA", "VE", "CL"] as const) {
+  for (const pais of ["PA", "VE", "CL", "CR"] as const) {
     const lista = festivosDe(pais, 2027);
-    assert.ok(lista.length >= 15, `${pais} trae ${lista.length}`);
+    assert.ok(lista.length >= 12, `${pais} trae ${lista.length}`);
     const fechas = lista.map((h) => h.fecha);
     assert.deepEqual(fechas, [...fechas].sort());
     assert.equal(new Set(fechas).size, fechas.length, `${pais} repite una fecha`);
@@ -89,4 +89,14 @@ test("el correo saluda por el primer nombre, escapa lo escrito por personas y tr
   assert.ok(c.html.includes("viernes 1 de enero"));
   assert.ok(!c.html.includes("&amp;amp;"));
   assert.equal(correoDeFestivos("CL", 2030, "Ana").dias, 0);
+});
+
+test("Costa Rica tiene sus 12 feriados de 2027 y el correo de confirmación pide confirmar el país", () => {
+  assert.equal(festivosDe("CR", 2027).length, 12);
+  assert.equal(fechaEnPalabras("2027-09-15"), "miércoles 15 de septiembre");
+  const normal = correoDeFestivos("CR", 2027, "Yanixia");
+  assert.ok(!normal.html.includes("confírmanos"));
+  const pide = correoDeFestivos("CR", 2027, "Yanixia", new Date(), { confirmarPais: true });
+  assert.match(pide.asunto, /^Confirma tu país · Días festivos 2027 · Costa Rica$/);
+  assert.ok(pide.html.includes("te marcamos en <strong>Costa Rica</strong>"));
 });

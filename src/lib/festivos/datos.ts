@@ -1,8 +1,8 @@
-// Días festivos por país, para el aviso de principio de año (17 dic 2026, pedido de Jhokser). Por ahora Panamá, Venezuela y Chile; el año se agrega aquí.
+// Días festivos por país, para el aviso de principio de año (17 dic 2026, pedido de Jhokser). Por ahora Panamá, Venezuela, Chile y Costa Rica; el año se agrega aquí.
 // Las fechas de 2027 salen de calendarios publicados en diciembre de 2026 (medios y sitios de calendarios, no de la Gaceta ni del Diario Oficial): lo que una fuente da distinto
 // o está por confirmar lleva `tipo: "confirmar"` y su nota. Cuando el gobierno publique el calendario oficial, se corrige aquí.
 
-export type CodigoPaisFestivo = "PA" | "VE" | "CL";
+export type CodigoPaisFestivo = "PA" | "VE" | "CL" | "CR";
 
 /** `feriado` = día libre de ley; `bancario` = los bancos cierran pero no es feriado laboral; `confirmar` = las fuentes no coinciden o falta la publicación oficial. */
 export type TipoFestivo = "feriado" | "bancario" | "confirmar";
@@ -19,6 +19,7 @@ export const PAISES_FESTIVOS: { codigo: CodigoPaisFestivo; nombre: string; genti
   { codigo: "PA", nombre: "Panamá", gentilicio: "panameños" },
   { codigo: "VE", nombre: "Venezuela", gentilicio: "venezolanos" },
   { codigo: "CL", nombre: "Chile", gentilicio: "chilenos" },
+  { codigo: "CR", nombre: "Costa Rica", gentilicio: "costarricenses" },
 ];
 
 const f = (fecha: string, nombre: string, tipo: TipoFestivo = "feriado", nota?: string): Festivo => ({ fecha, nombre, tipo, ...(nota ? { nota } : {}) });
@@ -88,10 +89,26 @@ const CHILE_2027: Festivo[] = [
   f("2027-12-25", "Navidad", "feriado", "Irrenunciable."),
 ];
 
+const COSTA_RICA_2027: Festivo[] = [
+  f("2027-01-01", "Año Nuevo"),
+  f("2027-03-25", "Jueves Santo"),
+  f("2027-03-26", "Viernes Santo"),
+  f("2027-04-11", "Día de Juan Santamaría", "feriado", "Cae en domingo."),
+  f("2027-05-01", "Día del Trabajo"),
+  f("2027-07-25", "Anexión del Partido de Nicoya"),
+  f("2027-08-02", "Día de la Virgen de los Ángeles", "feriado", "Pago no obligatorio."),
+  f("2027-08-15", "Día de la Madre"),
+  f("2027-08-31", "Día de la Persona Negra y la Cultura Afrocostarricense", "feriado", "Pago no obligatorio."),
+  f("2027-09-15", "Día de la Independencia"),
+  f("2027-12-01", "Día de la Abolición del Ejército", "feriado", "Pago no obligatorio."),
+  f("2027-12-25", "Navidad"),
+];
+
 const POR_PAIS_Y_ANIO: Record<string, Festivo[]> = {
   "PA|2027": PANAMA_2027,
   "VE|2027": VENEZUELA_2027,
   "CL|2027": CHILE_2027,
+  "CR|2027": COSTA_RICA_2027,
 };
 
 /** Los festivos de un país en un año, por fecha; vacío si ese año todavía no está cargado. */
@@ -100,7 +117,7 @@ export function festivosDe(pais: CodigoPaisFestivo, anio: number): Festivo[] {
 }
 
 export function esPaisFestivo(valor: unknown): valor is CodigoPaisFestivo {
-  return valor === "PA" || valor === "VE" || valor === "CL";
+  return valor === "PA" || valor === "VE" || valor === "CL" || valor === "CR";
 }
 
 /** Los años que ya tienen festivos cargados (para decir «todavía no está cargado» en vez de mandar un correo vacío). */

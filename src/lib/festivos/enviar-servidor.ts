@@ -64,3 +64,28 @@ export async function enviarAvisoFestivos(supabase: SupabaseClient, anio: number
   }
   return salida;
 }
+
+/**
+ * El primer envío (17 dic 2026): a cada persona marcada, el aviso con una nota para que confirme su país. No cuenta como el aviso del año (no queda en `festivos_envios`):
+ * el de enero sale igual. Las respuestas llegan a `responderA`.
+ */
+export async function pedirConfirmarPaisFestivos(supabase: SupabaseClient, anio: number, responderA: string): Promise<ResultadoAviso> {
+  const salida: ResultadoAviso = { enviados: [], yaEnviado: [], fallos: [], sinDatos: [] };
+  const personas = await destinatariosDeFestivos(supabase);
+  if (!personas) return { ...salida, sinMigracion: true };
+  for (const p of personas) {
+    if (festivosDe(p.pais, anio).length === 0) {
+      if (!salida.sinDatos.includes(p.pais)) salida.sinDatos.push(p.pais);
+      continue;
+    }
+    try {
+      const c = correoDeFestivos(p.pais, anio, p.nombre, new Date(), { confirmarPais: true });
+      const r = await enviarCorreo({ destinatarios: [p.email], asunto: c.asunto, html: c.html, adjuntos: [c.adjunto], responderA });
+      if (r.enviado) salida.enviados.push(p.nombre);
+      else salida.fallos.push({ nombre: p.nombre, motivo: r.motivo ?? "No se envió." });
+    } catch (e) {
+      salida.fallos.push({ nombre: p.nombre, motivo: (e as Error).message.slice(0, 200) });
+    }
+  }
+  return salida;
+}
