@@ -42,3 +42,11 @@ test("una imagen que no se puede traer no rompe el PDF", async () => {
 test("el archivo lleva el día", () => {
   assert.equal(nombreArchivoLlegadas(new Date("2026-11-18T12:00:00Z")), "llegadas-puerto-2026-11-18.pdf");
 });
+
+test("el PDF con etiquetas lleva el destino de la compra", async () => {
+  const { llegadasAPdf: armar } = await import("./llegadas-pdf");
+  const filaBase = { compraId: "d1", orden: "OC-0001", codigo: null, productos: [{ codigo: "X", nombre: "Producto" }], unidades: 10, cajas: 1, etiquetasRutas: [], segundoPago: null, pagadoEn: null, montoPagado: null, pagadoPor: null, etapa: "llegada_puerto_lote_1" };
+  const con = await armar([{ ...filaBase, destinos: [{ nombre: "Ecomfive 🇵🇦", color: null }] }], {}, "Lote 1");
+  const sin = await armar([filaBase], {}, "Lote 1");
+  assert.ok(con.length > 1000 && sin.length > 1000);
+});

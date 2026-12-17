@@ -3,7 +3,7 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFPage } from "pdf-lib";
 import { partirEnLineas, textoPdf, type CargarFoto } from "../tabla/pdf";
-import { textoProductos, totalesDeLlegada, type FilaLlegada } from "./llegadas-avisos";
+import { textoDestinos, textoProductos, totalesDeLlegada, type FilaLlegada } from "./llegadas-avisos";
 
 const ANCHO = 841.89;
 const ALTO = 595.28;
@@ -73,14 +73,16 @@ export async function llegadasAPdf(
   const resumen = textoPdf(`${periodo} · ${entero(t.compras)} ${t.compras === 1 ? "compra" : "compras"} · ${entero(t.unidades)} unidades · ${entero(t.cajas)} cajas${t.sinCajas ? ` (${entero(t.sinCajas)} sin anotar)` : ""}`);
   const subtitulo = textoPdf(`Descargado el ${cuando}`);
 
-  // Columnas: foto | producto y orden | unidades | cajas | etiqueta.
+  // Columnas: foto | producto y orden | unidades | cajas | destino | etiqueta. El destino (17 dic 2026, pedido de Logística) es el de la compra.
   const xFoto = MARGEN + PADDING;
   const xProducto = MARGEN + FOTO + PADDING * 2;
   const wUnidades = 62;
   const wCajas = 50;
   const wEtiqueta = MAX_ETIQUETAS * (ETIQUETA + 4) + PADDING;
+  const wDestino = 96;
   const xEtiqueta = MARGEN + UTIL - wEtiqueta;
-  const xCajas = xEtiqueta - wCajas;
+  const xDestino = xEtiqueta - wDestino;
+  const xCajas = xDestino - wCajas;
   const xUnidades = xCajas - wUnidades;
   const wProducto = xUnidades - xProducto - PADDING;
 
@@ -95,6 +97,7 @@ export async function llegadasAPdf(
     texto("Producto", xProducto);
     texto("Unidades", xUnidades + wUnidades - PADDING - negrita.widthOfTextAtSize("Unidades", TAM));
     pagina.drawText("Cajas", { x: xCajas + wCajas - PADDING - negrita.widthOfTextAtSize("Cajas", TAM), y: y - 11.5, size: TAM, font: negrita, color: TEXTO });
+    pagina.drawText("Destino", { x: xDestino + PADDING * 2, y: y - 11.5, size: TAM, font: negrita, color: TEXTO });
     pagina.drawText("Etiqueta de las cajas", { x: xEtiqueta + PADDING, y: y - 11.5, size: TAM, font: negrita, color: TEXTO });
     y -= 16;
   };
@@ -140,6 +143,11 @@ export async function llegadasAPdf(
     pagina.drawText(unidades, { x: xUnidades + wUnidades - PADDING - fuente.widthOfTextAtSize(unidades, TAM), y: y - PADDING - TAM + 1, size: TAM, font: fuente, color: TEXTO });
     const cajas = f.cajas == null ? "Sin anotar" : entero(f.cajas);
     pagina.drawText(cajas, { x: xCajas + wCajas - PADDING - fuente.widthOfTextAtSize(cajas, TAM), y: y - PADDING - TAM + 1, size: TAM, font: fuente, color: f.cajas == null ? GRIS : TEXTO });
+
+    const destino = textoDestinos(f);
+    partirEnLineas(textoPdf(destino || "Sin destino"), (s) => fuente.widthOfTextAtSize(s, TAM), wDestino - PADDING * 3, 4).forEach((l, i) =>
+      pagina.drawText(l, { x: xDestino + PADDING * 2, y: y - PADDING - TAM + 1 - i * LINEA, size: TAM, font: fuente, color: destino ? TEXTO : GRIS }),
+    );
 
     const dirs = (etiquetas[f.compraId] ?? []).slice(0, MAX_ETIQUETAS);
     if (dirs.length === 0) {
