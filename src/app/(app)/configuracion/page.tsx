@@ -13,6 +13,8 @@ import { UmbralesTipoCliente } from "./umbrales-tipo-cliente";
 import { ConexionEffi } from "./conexion-effi";
 import { AvisoInactividadConfig, type PersonaAviso } from "./aviso-inactividad";
 import { LideresTareasConfig, type PersonaLider } from "./lideres-tareas";
+import { DiasFestivosConfig, type PersonaFestivos } from "./dias-festivos";
+import { aniosConFestivos } from "@/lib/festivos/datos";
 import { AvisosComprasConfig } from "./avisos-compras";
 import type { EventoAviso } from "@/lib/compras/llegadas-avisos";
 import { llaveEffi } from "@/lib/effi/api";
@@ -32,7 +34,7 @@ export default async function ConfiguracionPage() {
   const consultarCuentas = (columnas: string) =>
     supabase.from("cuentas_retiro").select(columnas).eq("pais_id", pais.id).order("creado_en", { ascending: false });
 
-  const [{ data: paisPlataformas }, cuentasConBinance, { data: todosLosPaises }, { data: correlativos }, umbralesR, avisoR, lideresR, destinatariosR, personasComprasR] = await Promise.all([
+  const [{ data: paisPlataformas }, cuentasConBinance, { data: todosLosPaises }, { data: correlativos }, umbralesR, avisoR, lideresR, destinatariosR, personasComprasR, festivosR, enviosFestivosR] = await Promise.all([
     // `fulfillment` lo agrega la migración 0213 y `fulfillment_paga` la 0247: sin ellas, se repite sin esas columnas.
     supabase
       .from("pais_plataformas")
@@ -59,6 +61,9 @@ export default async function ConfiguracionPage() {
     // Quién recibe los avisos de Llegada a Puerto y En Bodega de Compras (migración 0304). Sin ella, la sección no sale.
     supabase.from("compras_avisos_destinatarios").select("evento, perfil_id"),
     supabase.from("perfiles").select("id, nombre, email, roles(nombre)").eq("activo", true).order("nombre"),
+    // Aviso de días festivos (migración 1038): el país de cada persona y a quién ya se le mandó el aviso del año. Sin ella, la sección no sale.
+    supabase.from("perfiles").select("id, nombre, email, festivos_pais, roles(nombre)").eq("activo", true).order("nombre"),
+    supabase.from("festivos_envios").select("perfil_id").eq("anio", aniosConFestivos().at(-1) ?? new Date().getFullYear()),
   ]);
   const marcadosAvisosCompras: Record<EventoAviso, string[]> = { llegada_puerto: [], llegada_bodega: [], pago_adelantado: [], novedad_servientrega: [] };
   for (const d of (destinatariosR.data ?? []) as { evento: EventoAviso; perfil_id: string }[]) marcadosAvisosCompras[d.evento]?.push(d.perfil_id);
@@ -68,6 +73,14 @@ export default async function ConfiguracionPage() {
     : ((lideresR.data ?? []) as unknown as { id: string; nombre: string | null; email: string; lider_tareas: boolean; roles: { nombre: string } | null }[])
         .filter((p) => p.roles?.nombre !== "Admin")
         .map((p) => ({ id: p.id, nombre: p.nombre || p.email, rol: p.roles?.nombre ?? null, activo: p.lider_tareas }));
+  const anioFestivos = aniosConFestivos().at(-1) ?? new Date().getFullYear();
+  const enviadosFestivos = new Set(((enviosFestivosR.data ?? []) as { perfil_id: string }[]).map((e) => e.perfil_id));
+  // El aviso es para el equipo principal: las asesoras de tienda no (17 dic 2026).
+  const personasFestivos: PersonaFestivos[] | null = festivosR.error
+    ? null
+    : ((festivosR.data ?? []) as unknown as { id: string; nombre: string | null; email: string; festivos_pais: string | null; roles: { nombre: string } | null }[])
+        .filter((p) => p.roles?.nombre !== "Asesora de tienda")
+        .map((p) => ({ id: p.id, nombre: p.nombre || p.email, rol: p.roles?.nombre ?? null, pais: p.festivos_pais ?? "", enviado: enviadosFestivos.has(p.id) }));
   const personasAviso: PersonaAviso[] | null = avisoR.error
     ? null
     : ((avisoR.data ?? []) as unknown as { id: string; nombre: string | null; email: string; aviso_inactividad: boolean; roles: { nombre: string } | null }[]).map((p) => ({
@@ -146,6 +159,13 @@ export default async function ConfiguracionPage() {
         <div id="avisos-compras" className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold tracking-tight">Avisos a personas</h2>
           <AvisosComprasConfig personas={personasAvisosCompras} marcados={marcadosAvisosCompras} puedeEscribir={puedeEscribir} />
+        </div>
+      )}
+
+      {personasFestivos && (
+        <div id="dias-festivos" className="flex flex-col gap-3">
+          <h2 className="text-sm font-semibold tracking-tight">Días festivos</h2>
+          <DiasFestivosConfig personas={personasFestivos} anio={anioFestivos} puedeEscribir={puedeEscribir} />
         </div>
       )}
 

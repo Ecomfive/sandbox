@@ -12,6 +12,10 @@
       "schedule": "0 13 * * *"
     },
     {
+      "path": "/api/cron/dias-festivos",
+      "schedule": "15 13 * * *"
+    },
+    {
       "path": "/api/cron/efectivo-repartidores",
       "schedule": "0 10 * * *"
     },

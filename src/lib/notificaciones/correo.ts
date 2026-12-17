@@ -9,10 +9,13 @@ export async function enviarCorreo({
   destinatarios,
   asunto,
   html,
+  adjuntos,
 }: {
   destinatarios: string[];
   asunto: string;
   html: string;
+  /** Archivos adjuntos (17 dic 2026: el calendario .ics de los días festivos); `contenido` es el texto del archivo. */
+  adjuntos?: { nombre: string; contenido: string }[];
 }): Promise<{ enviado: boolean; motivo?: string }> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
@@ -30,7 +33,13 @@ export async function enviarCorreo({
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ from, to: destinatarios, subject: asunto, html }),
+    body: JSON.stringify({
+      from,
+      to: destinatarios,
+      subject: asunto,
+      html,
+      ...(adjuntos?.length ? { attachments: adjuntos.map((a) => ({ filename: a.nombre, content: Buffer.from(a.contenido, "utf-8").toString("base64") })) } : {}),
+    }),
   });
 
   if (!respuesta.ok) {
