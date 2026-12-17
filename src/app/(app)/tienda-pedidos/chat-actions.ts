@@ -5,6 +5,7 @@ import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
 import { compartida } from "@/lib/compartir-lectura";
+import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { getPaisActual } from "@/lib/pais";
 import { nombreArchivoSeguro, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -669,6 +670,8 @@ export async function notaChat(
  * Las conversaciones de WhatsApp sin responder de esas tiendas, para el numerito y el filtro de Pedidos y de Confirmación. Solo de las tiendas del país y de
  * la persona.
  */
+type ResultadoPendientes = { chats: ChatPorAtender[]; leidos: ChatPorAtender[]; avisos: string[]; faltan: boolean };
+
 export async function pendientesWhatsapp(tiendaIds: string[], fresco?: boolean): Promise<{ chats: ChatPorAtender[]; leidos: ChatPorAtender[]; avisos: string[]; puedeEscribir: boolean; faltan: boolean }> {
   const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS);
   const puedeEscribir = MODULOS_DE_LISTAS.some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
@@ -689,6 +692,11 @@ export async function pendientesWhatsapp(tiendaIds: string[], fresco?: boolean):
     clave,
     VIGENCIA_PENDIENTES_MS,
     async () => {
+      // Entre copias del servidor: si otra la calculó hace menos de 5 s, se usa esa (una consulta corta en vez de 2 a 3 s y las llamadas a iComfly). `fresco` la salta.
+      if (fresco !== true) {
+        const guardada = await leerDeLaBase<ResultadoPendientes>(supabase, clave);
+        if (guardada) return guardada;
+      }
       const [r, fuente] = await Promise.all([
         cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo),
         cargarTiendas(supabase, pais.id).then((c) => fuenteFinanzas(supabase, c.tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)),
@@ -696,7 +704,15 @@ export async function pendientesWhatsapp(tiendaIds: string[], fresco?: boolean):
       // Los pedidos de cada cliente (por su número), para el número rojo de la lista: al navegador van los pedidos, no el teléfono.
       const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, fuente.unidadDe, pais.codigo);
       // Sin conectar a iComfly no es un aviso de esta lista: esas tiendas simplemente no tienen chats.
-      return { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), leidos: r.leidos, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), faltan: r.faltan };
+      const resultado: ResultadoPendientes = { chats: r.sinResponder.map((c) => ({ ...c, pedidoIds: deChat.get(llaveDeChat(c))?.slice(0, 20) })), leidos: r.leidos, avisos: r.avisos.filter((a) => !a.startsWith("Sin conectar")), faltan: r.faltan };
+      // Se deja para las demás copias del servidor; si la petición ya terminó, se guarda después de responder.
+      const guardar = () => guardarEnLaBase(supabase, clave, resultado);
+      try {
+        after(guardar);
+      } catch {
+        void guardar();
+      }
+      return resultado;
     },
     { fresco: fresco === true },
   );

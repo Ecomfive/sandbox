@@ -57,3 +57,16 @@ test("cada clave es independiente: otra tienda no recibe lo de esta", async () =
   assert.equal(await compartida("a", 5_000, async () => "de a"), "de a");
   assert.equal(await compartida("b", 5_000, async () => "de b"), "de b");
 });
+
+import { vigenteEnBase } from "./compartir-lectura";
+
+test("lo guardado en la base solo vale si es reciente y está bien formado", () => {
+  const ahora = 100_000;
+  assert.deepEqual(vigenteEnBase({ en: ahora - 4_000, datos: { chats: [1] } }, ahora, 5_000), { chats: [1] });
+  assert.equal(vigenteEnBase({ en: ahora - 5_000, datos: { chats: [1] } }, ahora, 5_000), null);
+  assert.equal(vigenteEnBase({ en: ahora + 1_000, datos: { chats: [1] } }, ahora, 5_000), null);
+  assert.equal(vigenteEnBase({ en: ahora - 1, datos: null }, ahora, 5_000), null);
+  assert.equal(vigenteEnBase({ en: "ayer", datos: 1 }, ahora, 5_000), null);
+  assert.equal(vigenteEnBase(null, ahora, 5_000), null);
+  assert.equal(vigenteEnBase("texto", ahora, 5_000), null);
+});
