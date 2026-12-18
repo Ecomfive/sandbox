@@ -131,11 +131,17 @@ const CODIGO = [
   "cx.fillStyle='#fff';cx.fillRect(0,0,cw,ch);cx.drawImage(ib,0,0,cw,ch);r=cv.convertToBlob?await cv.convertToBlob({type:'image/jpeg',quality:q}):await new Promise(function(ok){cv.toBlob(ok,'image/jpeg',q)});",
   "if(r&&r.size<=LIM)break;q=Math.max(0.5,q-0.1);esc=esc*0.85}if(ib.close)ib.close();return r&&r.size<b.size?r:b}catch(e){return b}}",
   "function mb(n){return (n/1048576).toFixed(1).replace('.',',')+' MB'}",
+  "async function aJpg(b){try{var ib=await createImageBitmap(b),esc=Math.min(1,1600/Math.max(ib.width,ib.height)),cw=Math.max(1,Math.round(ib.width*esc)),ch=Math.max(1,Math.round(ib.height*esc)),cv=typeof OffscreenCanvas==='function'?new OffscreenCanvas(cw,ch):Object.assign(document.createElement('canvas'),{width:cw,height:ch}),cx=cv.getContext('2d');",
+  "cx.fillStyle='#fff';cx.fillRect(0,0,cw,ch);cx.drawImage(ib,0,0,cw,ch);var r=cv.convertToBlob?await cv.convertToBlob({type:'image/jpeg',quality:0.85}):await new Promise(function(ok){cv.toBlob(ok,'image/jpeg',0.85)});if(ib.close)ib.close();return r}catch(e){return null}}",
   "function subir(id,f){return bajar(f).then(function(b0){if(!b0)return false;return reducir(b0).then(function(b){var nom=b===b0?nl(f.nombre):nl(f.nombre).replace(/\\.[a-z0-9]{2,5}$/i,'')+'.jpg';",
-  "var mandar=function(h){var d=new FormData();d.append('files',new File([b],nom,{type:b.type||'image/jpeg'}));d.append('id',String(id));d.append('main',f.main?'true':'false');",
+  "var mandar=function(h,bb,nn){var d=new FormData();d.append('files',new File([bb],nn,{type:bb.type||'image/jpeg'}));d.append('id',String(id));d.append('main',f.main?'true':'false');",
   "return fetch(A+'/products/photos/upload',{method:'POST',headers:h,body:d}).then(function(x){return x.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(z){}var ok=x.ok&&!(j&&j.isSuccess===false);",
-  "ST=x.status;if(!ok)FE='Dropi no aceptó la foto '+f.nombre+' (respondió '+x.status+(j&&(j.message||j.error)?': '+String(j.message||j.error).slice(0,120):t?': '+t.replace(/\\s+/g,' ').slice(0,120):'')+')';return ok})},function(e){ST=0;FE='no se pudo subir la foto '+f.nombre+' ('+String(e&&e.message||e)+'; pesa '+mb(b.size)+')';return false})};",
-  "return mandar({Accept:'application/json',Authorization:'Bearer '+T,'x-authorization':'Bearer '+T}).then(function(ok){return ok||(ST>=500?false:mandar({Accept:'application/json','X-Authorization':'Bearer '+T}))})})})}",
+  "ST=x.status;if(!ok)FE='Dropi no aceptó la foto '+f.nombre+' (respondió '+x.status+(j&&(j.message||j.error)?': '+String(j.message||j.error).slice(0,120):t?': '+t.replace(/\\s+/g,' ').slice(0,120):'')+')';return ok})},function(e){ST=0;FE='no se pudo subir la foto '+f.nombre+' ('+String(e&&e.message||e)+'; pesa '+mb(bb.size)+')';return false})};",
+  "var H1={Accept:'application/json',Authorization:'Bearer '+T,'x-authorization':'Bearer '+T},H2={Accept:'application/json','X-Authorization':'Bearer '+T};",
+  "return mandar(H1,b,nom).then(function(ok){return ok||(ST>=500?false:mandar(H2,b,nom))}).then(function(ok){if(ok||ST!==0||b.type==='image/jpeg')return ok;",
+  // Si la subida se corta sin respuesta ni dos veces (18 dic 2026: un PNG de solo 0,4 MB del combo navideño daba «Failed to fetch» en cada «Aplicar en Dropi» mientras las otras fotos sí subían),
+  // se reintenta una vez con la foto convertida a JPG (fondo blanco, hasta 1600 px): lo que ya funcionó con las fotos pesadas.
+  "return aJpg(b).then(function(j){return j?mandar(H1,j,nom.replace(/\\.[a-z0-9]{2,5}$/i,'')+'.jpg'):false})})})})}",
   "function porque(){return FE?': '+FE:''}",
   // «Republicar (B280)» (12 nov 2026, proceso de Nicol): el ID viejo tiene su stock en la bodega de Dropi (B280), que no podemos mover. Se crea el ID nuevo con
   // `temporal` unidades (100) en una bodega de ECOMFIVE, porque Dropi no deja publicar con 0; se le copian fotos y garantías; se le sacan esas unidades y queda en 0.

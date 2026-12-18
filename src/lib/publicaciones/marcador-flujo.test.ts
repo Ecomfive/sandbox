@@ -25,7 +25,7 @@ function productoBase(id: number, extra: Obj = {}): Obj {
 }
 
 /** Un Dropi de mentira con las rutas que usa el favorito. */
-function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<string, Obj>; fallaAsignar?: boolean; stockAlCrear?: boolean; noArchiva?: boolean; categorias?: Obj[]; fallaCrear?: boolean; respuestaCrear?: "sinId" | "anidado"; fotos?: "rechaza" | "soloXAuth" | "fallaLaPrincipal"; grandes?: boolean; maxSubida?: number; fallaNombre?: string; renombra?: boolean; cdnSinCache?: boolean; cdnBloqueado?: boolean; fallaPutDe?: number; quitarReservaSaca?: boolean; reservaLibre?: boolean; noBorraFotos?: boolean } = {}) {
+function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<string, Obj>; fallaAsignar?: boolean; stockAlCrear?: boolean; noArchiva?: boolean; categorias?: Obj[]; fallaCrear?: boolean; respuestaCrear?: "sinId" | "anidado"; fotos?: "rechaza" | "soloXAuth" | "fallaLaPrincipal"; grandes?: boolean; pngCortado?: boolean; maxSubida?: number; fallaNombre?: string; renombra?: boolean; cdnSinCache?: boolean; cdnBloqueado?: boolean; fallaPutDe?: number; quitarReservaSaca?: boolean; reservaLibre?: boolean; noBorraFotos?: boolean } = {}) {
   const productos = new Map<number, Obj>();
   const llamadas: string[] = [];
   const garantias = new Map<number, Obj[]>();
@@ -44,6 +44,7 @@ function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<stri
     // Como el navegador con una copia guardada que no deja leer: la dirección tal cual falla; con «?r=…» sale bien.
     // El CDN de Dropi sin la cabecera CORS (lo que pasa de verdad desde la pestaña de Dropi): el navegador no deja leer la foto.
     if (opciones.cdnBloqueado && url.startsWith("https://d39ru7awumhhs2.cloudfront.net/")) throw new TypeError("Failed to fetch");
+    if (opciones.pngCortado && url.startsWith("https://x.supabase.co/")) return new Response(new Blob([new Uint8Array(400_000)], { type: "image/png" }));
     if (opciones.grandes && url.startsWith("https://x.supabase.co/")) return new Response(new Blob([new Uint8Array(1_200_000)], { type: "image/png" }));
     if (url.startsWith("https://x.supabase.co/") || url.startsWith("https://d39ru7awumhhs2.cloudfront.net/")) return new Response(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], { type: "image/jpeg" }));
     const ruta = url.replace("https://api.dropi.pa/api", "");
@@ -198,6 +199,7 @@ function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<stri
       const archivo = f.get("files") as File;
       subidas.push(archivo.name);
       // Dropi corta la subida sin dar respuesta (el navegador lo ve como «Failed to fetch»): una foto demasiado pesada o una que falla siempre.
+      if (opciones.pngCortado && archivo.type === "image/png") throw new TypeError("Failed to fetch");
       if (opciones.maxSubida && archivo.size > opciones.maxSubida) throw new TypeError("Failed to fetch");
       if (opciones.fallaNombre && !estado.arreglado && archivo.name.includes(opciones.fallaNombre)) throw new TypeError("Failed to fetch");
       // Dropi real: a veces la foto queda en la galería con otro nombre (sin el que se le dio al subirla).
@@ -605,6 +607,29 @@ test("fotos: una foto de más de 1 MB se reduce a JPG antes de subirla (Dropi co
     assert.equal(r.ok, true, String(r.error));
     assert.deepEqual(d.subidas, ["a.jpg", "b.jpg", "c.jpg"], "se suben como JPG");
     assert.equal(d.productos.get(9001)!.gallery.length, 3);
+  } finally {
+    delete g.createImageBitmap;
+    delete g.OffscreenCanvas;
+  }
+});
+
+test("fotos: un PNG chico que Dropi corta siempre sin responder se reintenta una vez como JPG (0,4 MB, «Failed to fetch», 18 dic 2026)", async () => {
+  const g = globalThis as Obj;
+  g.createImageBitmap = async () => ({ width: 1200, height: 1200, close() {} });
+  g.OffscreenCanvas = class {
+    getContext() {
+      return { fillStyle: "", fillRect() {}, drawImage() {} };
+    }
+    async convertToBlob(o: Obj) {
+      return new Blob([new Uint8Array(150_000)], { type: o.type });
+    }
+  };
+  try {
+    const d = crearDropi({ pngCortado: true });
+    const [r] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: { ...completo, fotos: ["a.png", "b.png", "c.png"].map(foto) } }]);
+    assert.equal(r.ok, true, String(r.error));
+    assert.equal(d.productos.get(9001)!.gallery.length, 3);
+    assert.ok(d.subidas.every((n: string) => n.endsWith(".jpg") || n.endsWith(".png")));
   } finally {
     delete g.createImageBitmap;
     delete g.OffscreenCanvas;
