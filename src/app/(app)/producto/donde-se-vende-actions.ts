@@ -43,7 +43,7 @@ export interface PaisEnVenta {
   items: ProductoEnVenta[];
   propios: number;
   propuesta: Propuesta;
-  decision: "pedir_prueba" | "no_pedir" | null;
+  decision: "pedir" | "no_pedir" | null;
   cantidad: number | null;
   anunciantes: string;
   anunciantesFecha: string | null;
@@ -194,7 +194,7 @@ export async function obtenerDondeSeVende(skuId: string): Promise<{ datos?: Dond
       items,
       propios: delPais.filter((x) => x.propio).length,
       propuesta: proponer(plataformas.some((x) => x.leido), items.filter((i) => i.mismo).length),
-      decision: (m?.decision as PaisEnVenta["decision"]) ?? null,
+      decision: m?.decision === "pedir_prueba" ? "pedir" : ((m?.decision as PaisEnVenta["decision"]) ?? null),
       cantidad: (m?.cantidad as number | null) ?? null,
       anunciantes: (m?.anunciantes as string | null) ?? "",
       anunciantesFecha: (m?.anunciantes_fecha as string | null) ?? null,
@@ -228,7 +228,7 @@ export async function guardarPalabrasClave(skuId: string, texto: string): Promis
 export async function guardarMercado(
   skuId: string,
   codigoPais: string,
-  cambios: { anunciantes?: string; cantidad?: number | null; decision?: "pedir_prueba" | "no_pedir" | null },
+  cambios: { anunciantes?: string; cantidad?: number | null; decision?: "pedir" | "no_pedir" | null },
 ): Promise<{ error?: string }> {
   const supabase = createServiceClient();
   const venta = PAISES_VENTA.find((p) => p.codigo === codigoPais);
@@ -252,9 +252,9 @@ export async function guardarMercado(
     dicho.push(`primer pedido: ${c ?? "—"}`);
   }
   if (cambios.decision !== undefined) {
-    if (cambios.decision !== null && cambios.decision !== "pedir_prueba" && cambios.decision !== "no_pedir") return { error: "Decisión no válida." };
+    if (cambios.decision !== null && cambios.decision !== "pedir" && cambios.decision !== "no_pedir") return { error: "Decisión no válida." };
     fila.decision = cambios.decision;
-    dicho.push(`decisión: ${cambios.decision === "no_pedir" ? "no pedir" : cambios.decision === "pedir_prueba" ? "pedir prueba" : "la del sistema"}`);
+    dicho.push(`decisión: ${cambios.decision === "no_pedir" ? "no pedir" : cambios.decision === "pedir" ? "pedir" : "sin decidir"}`);
   }
   if (!dicho.length) return {};
 
@@ -263,7 +263,8 @@ export async function guardarMercado(
   const { error } = await supabase
     .from("producto_mercado")
     .upsert({ sku_maestro_id: skuId, pais_id: pais.id, ...fila, actualizado_por: acceso.usuario.id, actualizado_en: new Date().toISOString() }, { onConflict: "sku_maestro_id,pais_id" });
-  if (error) return { error: "No se pudo guardar (¿falta la migración 1037?)." };
+  if (error) return { error: "No se pudo guardar (¿falta la migración 1042?)." };
+  revalidatePath("/producto");
   await registrarAuditoria({ accion: "producto_mercado", entidad: "skus_maestros", entidadId: skuId, detalle: `${sku.nombre} · ${venta.nombre}: ${dicho.join(", ")}` });
   return {};
 }

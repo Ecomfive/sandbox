@@ -2,6 +2,7 @@ import { SIN_VALOR } from "@/lib/tabla/motor";
 import { grupoReporte, primerNivel, rutaLegible } from "@/lib/categorias/taxonomia";
 import type { DefTabla } from "@/lib/tabla/motor";
 import { FILTRO_SOLO_SIMPLES } from "@/lib/tabla/tipo-producto";
+import { PAISES_VENTA } from "@/lib/competencia/donde-se-vende";
 import { cpaWinner, ETIQUETA_PUNTO, prioridadWinner, puntosParaDecidir, type PuntoDecidir } from "@/lib/producto/para-decidir";
 
 /** Simple: un solo producto. Pack o combo (en el sistema, «compuesto»): varias unidades de un producto o una combinación de productos simples (al venderlo se descuenta cada uno). */
@@ -79,6 +80,8 @@ export interface FilaProducto {
   compras: { ordenes: number; ultima: { oc: string; fecha: string } | null };
   /** Pack o combo con todos sus componentes comprados: cuenta como comprado en «Para decidir». */
   componentesComprados?: boolean;
+  /** Países donde se decidió «Pedir» en «Dónde se vende» y todavía no hay compra en ese país, con las unidades del primer pedido. */
+  porPedir: { pais: string; cantidad: number | null }[];
   /** Con qué producto se compra este, si alguien lo anotó sin unir las fichas. */
   compradoComo?: { id: string; codigo: string; nombre: string; numero: number | null } | null;
   /** La foto del producto (bucket público `wms-productos`), o null. */
@@ -227,6 +230,16 @@ export const DEF_PRODUCTO: DefTabla<FilaProducto> = {
       ordenGrupos: ["alta", "normal"],
     },
     { id: "cpaWinner", etiqueta: "CPA del winner", tipo: "numero", valor: (p) => cpaWinner(p) },
+    {
+      // El país al que se decidió pedir el producto (18 dic 2026, pedido de Hernán): así Francis sabe a qué país va en Compras.
+      id: "pedirEn",
+      etiqueta: "Pedir en",
+      tipo: "seleccion",
+      valores: (p) => (p.porPedir.length ? p.porPedir.map((x) => x.pais) : [SIN_VALOR]),
+      opciones: () => PAISES_VENTA.map((x) => ({ valor: x.codigo, etiqueta: x.nombre })),
+      etiquetaSinValor: "Sin pedido pendiente",
+      agrupable: true,
+    },
     {
       id: "test",
       etiqueta: "Test",

@@ -68,3 +68,9 @@ test("un winner anotado como «ya se compra como» otro producto deja de salir c
   assert.deepEqual(puntos(p), ["winner_sin_comprar"]);
   assert.deepEqual(puntos({ ...p, compradoComo: { id: "x" } }), []);
 });
+
+test("«Por pedir»: lo marcado «Pedir» en un país entra, sin importar el estado, y sin países no hay punto", () => {
+  assert.deepEqual(puntos({ porPedir: [{ pais: "CR", cantidad: 200 }] }), ["por_pedir"]);
+  assert.deepEqual(puntos({ clase: "test", porPedir: [{ pais: "PA", cantidad: null }] }), ["por_pedir"]);
+  assert.deepEqual(puntos({ porPedir: [] }), []);
+});

@@ -8,7 +8,7 @@ export const STOCK_BAJO = 50;
 
 import { prioridadDe, type Prioridad } from "@/lib/productos-test/automatico";
 
-export type PuntoDecidir = "sin_foto" | "sin_conectar" | "sin_stock" | "stock_bajo" | "nunca_comprado" | "categoria_revisar" | "winner_sin_comprar";
+export type PuntoDecidir = "sin_foto" | "sin_conectar" | "sin_stock" | "stock_bajo" | "nunca_comprado" | "categoria_revisar" | "winner_sin_comprar" | "por_pedir";
 
 export const ETIQUETA_PUNTO: Record<PuntoDecidir, string> = {
   sin_foto: "Sin foto",
@@ -18,6 +18,7 @@ export const ETIQUETA_PUNTO: Record<PuntoDecidir, string> = {
   nunca_comprado: "Nunca comprado",
   categoria_revisar: "Categoría a revisar",
   winner_sin_comprar: "Winner sin comprar",
+  por_pedir: "Por pedir",
 };
 
 /** Estados de un test que lo dan por ganador: «winner» y «enviado a compras» (el winner que ya se pasó a Compras). */
@@ -41,6 +42,8 @@ export interface ProductoParaDecidir {
   componentesComprados?: boolean;
   /** Alguien anotó que ya se compra con otro producto (migración 1041, 17 dic 2026): cuenta como comprado sin unir las fichas. */
   compradoComo?: { id: string } | null;
+  /** Los países donde alguien decidió «Pedir» en «Dónde se vende» y todavía no hay compra de este producto en ese país (migración 1042). */
+  porPedir?: { pais: string; cantidad: number | null }[];
   /** Unidades en Dropi según la última lectura (suma de sus publicaciones); null si no tiene publicación leída. */
   stockDropi: number | null;
 }
@@ -59,6 +62,7 @@ export function puntosParaDecidir(p: ProductoParaDecidir): PuntoDecidir[] {
   }
   // Un winner que nunca se compró, esté activo o todavía en test (los inactivos y descontinuados ya se descartaron).
   if ((p.clase === "fisico" || p.clase === "test") && sinComprar && p.tests.some((t) => ESTADOS_WINNER.has(t.estado))) puntos.push("winner_sin_comprar");
+  if (p.porPedir?.length) puntos.push("por_pedir");
   return puntos;
 }
 

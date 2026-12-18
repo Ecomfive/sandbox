@@ -52,6 +52,12 @@ function CeldaTest({ p }: { p: FilaProducto }) {
 
 /** Lo comprado: unidades y la última orden; un activo sin compras lleva el aviso. */
 function CeldaCompras({ p }: { p: FilaProducto }) {
+  // Lo que se decidió pedir y todavía no se compró en ese país (migración 1042): el aviso para Compras.
+  const porPedir = p.porPedir.length ? (
+    <span className="font-medium text-primario">
+      Pedir: {p.porPedir.map((x) => `${x.pais}${x.cantidad ? ` ${entero(x.cantidad)} u.` : ""}`).join(" · ")}
+    </span>
+  ) : null;
   if (!p.compras.ordenes)
     return (
       <Celda
@@ -67,6 +73,7 @@ function CeldaCompras({ p }: { p: FilaProducto }) {
             <Nada />
           )
         }
+        apoyo={porPedir ?? undefined}
       />
     );
   return (
@@ -78,6 +85,7 @@ function CeldaCompras({ p }: { p: FilaProducto }) {
         <span className="tabular-nums">
           {p.compras.ordenes} {p.compras.ordenes === 1 ? "compra" : "compras"}
           {p.compras.ultima ? ` · última ${p.compras.ultima.oc}` : ""}
+          {porPedir && <span className="block">{porPedir}</span>}
         </span>
       }
     />

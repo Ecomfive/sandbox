@@ -275,6 +275,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1039", que: "Días festivos: suma Costa Rica", prueba: { tipo: "check", nombre: "perfiles_festivos_pais_check", valor: "CR" } },
   { migracion: "1040", que: "Chat del pedido: números de pedido descartados por conversación", prueba: { tipo: "columna", nombre: "tienda_chat_conversaciones", columna: "pedidos_descartados" } },
   { migracion: "1041", que: "Producto › «Ya se compra como»: winners que ya se compran con otra ficha", prueba: { tipo: "tabla", nombre: "producto_comprado_como" } },
+  { migracion: "1042", que: "Producto › «Dónde se vende»: la decisión por país es «pedir» o «no pedir»", prueba: { tipo: "check", nombre: "producto_mercado_decision_check", valor: "'pedir'::text" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

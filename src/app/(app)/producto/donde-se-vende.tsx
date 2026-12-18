@@ -7,7 +7,7 @@ import { Bandera } from "@/components/paises/bandera";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { precioEn } from "@/lib/competencia/analisis";
-import { NOMBRE_PLATAFORMA, TEXTO_PROPUESTA } from "@/lib/competencia/donde-se-vende";
+import { NOMBRE_PLATAFORMA } from "@/lib/competencia/donde-se-vende";
 import { formatearFecha } from "@/lib/formato";
 import { guardarMercado, guardarPalabrasClave, obtenerDondeSeVende, type DondeSeVendeDatos, type PaisEnVenta } from "./donde-se-vende-actions";
 
@@ -19,6 +19,9 @@ const enlaceAnuncios = (pais: string, busqueda: string) =>
   `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${pais}&q=${encodeURIComponent(busqueda)}&search_type=keyword_exact_phrase&media_type=all`;
 
 const cuantos = (anunciantes: string) => anunciantes.split(",").filter((a) => a.trim()).length;
+/** «Ninguno» anotado a mano: se miró la biblioteca de anuncios y no hay nadie. */
+const ninguno = (anunciantes: string) => /^ning[uú]n[oa]?$/i.test(anunciantes.trim());
+const textoAnuncian = (anunciantes: string) => (!anunciantes ? "sin revisar" : ninguno(anunciantes) ? "ninguno" : `${cuantos(anunciantes)} anunciante${cuantos(anunciantes) === 1 ? "" : "s"}`);
 const viejo = (fecha: string) => Date.now() - Date.parse(fecha) > DIAS_VIEJO * 86_400_000;
 
 /** El resumen de arriba: si alguien vende el mismo, en qué países se ha leído y en cuáles falta. */
@@ -34,7 +37,7 @@ function resumen(paises: PaisEnVenta[]) {
 
 /**
  * «Dónde se vende» de la ficha de un producto (17 dic 2026, pedido de Hernán): país por país y plataforma por plataforma, quién lo
- * tiene ya o algo parecido, quién lo anuncia, la propuesta (pedir prueba o no) y las unidades del primer pedido.
+ * tiene ya o algo parecido, quién lo anuncia, la decisión de cada país (pedir o no pedir, que le avisa a Compras) y las unidades del primer pedido.
  */
 export function DondeSeVende({ skuId, puedeEscribir }: { skuId: string; puedeEscribir: boolean }) {
   const { mostrarToast } = useToast();
@@ -111,13 +114,12 @@ export function DondeSeVende({ skuId, puedeEscribir }: { skuId: string; puedeEsc
         <div aria-hidden="true" className={`${columnas} hidden border-t border-border px-1 py-1.5 text-xs text-muted-foreground @2xl:grid`}>
           <span>País</span>
           <span>Plataformas (lo que hay)</span>
-          <span>Anuncian</span>
-          <span>Propuesta</span>
+          <span>Anuncian en Meta</span>
+          <span>Decisión</span>
           <span>Pedido (u.)</span>
         </div>
         {datos.paises.map((p) => {
           const abierto = abiertos.has(p.codigo);
-          const efectiva = p.decision ?? p.propuesta;
           const leido = p.propuesta !== "falta_leer";
           return (
             <div key={p.codigo} className="border-t border-border">
@@ -157,7 +159,7 @@ export function DondeSeVende({ skuId, puedeEscribir }: { skuId: string; puedeEsc
                     );
                   })}
                 </span>
-                <span className="hidden text-sm text-muted-foreground @2xl:block">{p.anunciantes ? `${cuantos(p.anunciantes)} anunciante${cuantos(p.anunciantes) === 1 ? "" : "s"}` : "sin revisar"}</span>
+                <span className="hidden text-sm text-muted-foreground @2xl:block">{textoAnuncian(p.anunciantes)}</span>
                 <select
                   aria-label={`Decisión para ${p.nombre}`}
                   value={p.decision ?? ""}
@@ -167,15 +169,15 @@ export function DondeSeVende({ skuId, puedeEscribir }: { skuId: string; puedeEsc
                     void guardar(p.codigo, { decision }, { decision });
                   }}
                   className={`rounded-full border px-2 py-0.5 text-center text-xs font-medium ${anilloFoco} ${
-                    efectiva === "pedir_prueba" ? "border-primario bg-primario text-white" : efectiva === "no_pedir" ? "border-border-control bg-card" : "border-dashed border-primario bg-card text-primario"
+                    p.decision === "pedir" ? "border-primario bg-primario text-white" : p.decision === "no_pedir" ? "border-border-control bg-card" : "border-dashed border-primario bg-card text-primario"
                   }`}
                 >
-                  <option value="" className="bg-card text-foreground">{TEXTO_PROPUESTA[p.propuesta]}</option>
-                  <option value="pedir_prueba" className="bg-card text-foreground">Sí, pedir prueba</option>
+                  <option value="" className="bg-card text-foreground">Sin decidir</option>
+                  <option value="pedir" className="bg-card text-foreground">Pedir</option>
                   <option value="no_pedir" className="bg-card text-foreground">No pedir</option>
                 </select>
                 <span className="hidden @2xl:block">
-                  {(leido || p.cantidad !== null) && (
+                  {(p.decision === "pedir" || p.cantidad !== null) && (
                     <input
                       key={p.cantidad ?? "vacio"}
                       type="text"
