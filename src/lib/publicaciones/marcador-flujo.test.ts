@@ -25,7 +25,7 @@ function productoBase(id: number, extra: Obj = {}): Obj {
 }
 
 /** Un Dropi de mentira con las rutas que usa el favorito. */
-function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<string, Obj>; fallaAsignar?: boolean; stockAlCrear?: boolean; noArchiva?: boolean; categorias?: Obj[]; fallaCrear?: boolean; respuestaCrear?: "sinId" | "anidado"; fotos?: "rechaza" | "soloXAuth" | "fallaLaPrincipal"; grandes?: boolean; pngCortado?: boolean; maxSubida?: number; fallaNombre?: string; renombra?: boolean; cdnSinCache?: boolean; cdnBloqueado?: boolean; fallaPutDe?: number; quitarReservaSaca?: boolean; reservaLibre?: boolean; noBorraFotos?: boolean } = {}) {
+function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<string, Obj>; fallaAsignar?: boolean; stockAlCrear?: boolean; noArchiva?: boolean; categorias?: Obj[]; fallaCrear?: boolean; respuestaCrear?: "sinId" | "anidado"; fotos?: "rechaza" | "soloXAuth" | "fallaLaPrincipal"; grandes?: boolean; pngCortado?: boolean; jpegConNombrePng?: boolean; jpegOriginalCortado?: boolean; maxSubida?: number; fallaNombre?: string; renombra?: boolean; cdnSinCache?: boolean; cdnBloqueado?: boolean; fallaPutDe?: number; quitarReservaSaca?: boolean; reservaLibre?: boolean; noBorraFotos?: boolean } = {}) {
   const productos = new Map<number, Obj>();
   const llamadas: string[] = [];
   const garantias = new Map<number, Obj[]>();
@@ -200,6 +200,10 @@ function crearDropi(opciones: { noTomaEntradas?: boolean; usuarios?: Record<stri
       subidas.push(archivo.name);
       // Dropi corta la subida sin dar respuesta (el navegador lo ve como «Failed to fetch»): una foto demasiado pesada o una que falla siempre.
       if (opciones.pngCortado && archivo.type === "image/png") throw new TypeError("Failed to fetch");
+      // Un JPEG con nombre «.png» (18 dic 2026, combo navideño 14780): Dropi corta la subida porque el nombre no dice lo que el archivo es.
+      if (opciones.jpegConNombrePng && archivo.type === "image/jpeg" && archivo.name.endsWith(".png")) throw new TypeError("Failed to fetch");
+      // Un JPEG de origen que Dropi no acepta por dentro (perfil de color, formato raro): el reconvertido por el lienzo sí.
+      if (opciones.jpegOriginalCortado && archivo.type === "image/jpeg" && archivo.size < 1000) throw new TypeError("Failed to fetch");
       if (opciones.maxSubida && archivo.size > opciones.maxSubida) throw new TypeError("Failed to fetch");
       if (opciones.fallaNombre && !estado.arreglado && archivo.name.includes(opciones.fallaNombre)) throw new TypeError("Failed to fetch");
       // Dropi real: a veces la foto queda en la galería con otro nombre (sin el que se le dio al subirla).
@@ -1602,7 +1606,8 @@ test("galería: con la misma principal y las nuevas al final, solo quita la que 
   const [r] = await aplicar(d, [{ ...base, id: "g1", tipo: "cambio", producto: 8751, galeria }]);
   assert.equal(r.ok, true, String(r.error));
   assert.deepEqual(d.llamadas.filter((l) => l.startsWith("DELETE ")), ["DELETE /product/photos/2"]);
-  assert.deepEqual(d.subidas, ["nueva.png"]);
+  // La foto simulada es un JPEG con nombre «.png»: se sube con la extensión de lo que es.
+  assert.deepEqual(d.subidas, ["nueva.jpg"]);
   const g = galeriaDe(d.productos.get(8751)!);
   assert.deepEqual(g.map((x) => x.id), [1, 3, 4, 101]);
   assert.equal(g.filter((x) => x.main).map((x) => x.id).join(), "1", "la principal sigue siendo la misma");
@@ -1653,4 +1658,38 @@ test("galería: si Dropi no deja quitar una foto, queda con error y el motivo", 
   const [r] = await aplicar(d, [{ ...base, id: "g1", tipo: "cambio", producto: 8751, galeria: { fotos: [foto("1779000000base.jpg")] } }]);
   assert.equal(r.ok, false);
   assert.match(String(r.error), /No se pudo quitar una foto de Dropi/);
+});
+
+
+test("fotos: un JPEG con nombre «.png» se sube con la extensión de lo que es (.jpg): Dropi cortaba la subida por el nombre (18 dic 2026)", async () => {
+  const d = crearDropi({ jpegConNombrePng: true });
+  const [r] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: { ...completo, fotos: ["a.png", "b.png", "c.png"].map(foto) } }]);
+  assert.equal(r.ok, true, String(r.error));
+  assert.equal(d.productos.get(9001)!.gallery.length, 3);
+  assert.ok(d.subidas.every((n: string) => n.endsWith(".jpg")), `subidas: ${d.subidas.join(", ")}`);
+});
+
+test("fotos: un JPEG que Dropi corta sin responder también se reconvierte y se reintenta (antes se saltaba porque ya era JPEG, 18 dic 2026)", async () => {
+  const g = globalThis as Obj;
+  g.createImageBitmap = async () => ({ width: 1200, height: 1200, close() {} });
+  g.OffscreenCanvas = class {
+    getContext() {
+      return { fillStyle: "", fillRect() {}, drawImage() {} };
+    }
+    async convertToBlob(o: Obj) {
+      return new Blob([new Uint8Array(150_000)], { type: o.type });
+    }
+  };
+  const esperaReal = globalThis.setTimeout;
+  (globalThis as Obj).setTimeout = ((f: () => void) => esperaReal(f, 0)) as typeof setTimeout;
+  try {
+    const d = crearDropi({ jpegOriginalCortado: true });
+    const [r] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: { ...completo, fotos: ["a.jpg", "b.jpg", "c.jpg"].map(foto) } }]);
+    assert.equal(r.ok, true, String(r.error));
+    assert.equal(d.productos.get(9001)!.gallery.length, 3);
+  } finally {
+    (globalThis as Obj).setTimeout = esperaReal;
+    delete g.createImageBitmap;
+    delete g.OffscreenCanvas;
+  }
 });
