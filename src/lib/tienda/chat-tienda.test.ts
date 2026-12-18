@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { avisoDeGuia, colaTelefono, conLoNuestro, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
+import { avisoDeGuia, colaTelefono, conLoNuestro, conRemitentes, personaDelRemitente, remitenteDeIcomfly, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
 
 test("de quién es cada mensaje", () => {
   assert.equal(quienDe({ direction: "inbound", sender_type: "contact" }), "cliente");
@@ -153,4 +153,56 @@ test("el límite de seguridad del conector de iComfly: segundos de espera o null
   assert.equal(limiteDeIcomfly("Teléfono no válido"), null);
   assert.equal(limiteDeIcomfly(undefined), null);
   assert.match(textoLimiteIcomfly(38), /Podrás enviar de nuevo en 38 s/);
+});
+
+const PERSONAS = [
+  { nombre: "Ana Pérez", email: "ana@ecomfive.com" },
+  { nombre: "Luis Gómez", email: "luis@ecomfive.com" },
+  { nombre: "Luisa Gómez", email: "luisa@ecomfive.com" },
+  { nombre: "Beatriz", email: "beatriz@ecomfive.com" },
+];
+
+test("quién escribió un mensaje según iComfly: un nombre, un correo o un objeto; un rol no cuenta", () => {
+  assert.deepEqual(remitenteDeIcomfly({ sender_name: "Ana Pérez" }), { nombre: "Ana Pérez", email: null });
+  assert.deepEqual(remitenteDeIcomfly({ agent: { name: "Ana", email: "ANA@ecomfive.com" } }), { nombre: "Ana", email: "ana@ecomfive.com" });
+  assert.deepEqual(remitenteDeIcomfly({ sent_by: "ana@ecomfive.com" }), { nombre: null, email: "ana@ecomfive.com" });
+  assert.deepEqual(remitenteDeIcomfly({ user: { full_name: "Luis Gómez" } }), { nombre: "Luis Gómez", email: null });
+  assert.equal(remitenteDeIcomfly({ sender: "bot", sender_type: "bot" }), null);
+  assert.equal(remitenteDeIcomfly({ sender: "agent", user: "12345" }), null);
+  assert.equal(remitenteDeIcomfly({ content: "hola", direction: "outbound" }), null);
+});
+
+test("el remitente de iComfly se cruza con nuestros usuarios: por correo, por nombre y sin adivinar", () => {
+  assert.deepEqual(personaDelRemitente({ nombre: null, email: "luis@ecomfive.com" }, PERSONAS), { nombre: "Luis Gómez", delSistema: true });
+  assert.deepEqual(personaDelRemitente({ nombre: "ana perez", email: null }, PERSONAS), { nombre: "Ana Pérez", delSistema: true });
+  assert.deepEqual(personaDelRemitente({ nombre: "Ana", email: null }, PERSONAS), { nombre: "Ana Pérez", delSistema: true });
+  // Un apellido suelto no identifica a nadie (hay dos Gómez).
+  assert.deepEqual(personaDelRemitente({ nombre: "Gómez", email: null }, PERSONAS), { nombre: "Gómez", delSistema: false });
+  // Un nombre completo igual manda sobre uno más largo parecido.
+  assert.deepEqual(personaDelRemitente({ nombre: "Luis Gómez", email: null }, PERSONAS), { nombre: "Luis Gómez", delSistema: true });
+  // Alguien que no está en el sistema: se muestra lo que dice iComfly.
+  assert.deepEqual(personaDelRemitente({ nombre: "Soporte iComfly", email: null }, PERSONAS), { nombre: "Soporte iComfly", delSistema: false });
+  assert.deepEqual(personaDelRemitente({ nombre: null, email: "otro@fuera.com" }, PERSONAS), { nombre: "otro", delSistema: false });
+});
+
+test("los mensajes escritos en iComfly muestran quién fue; lo anotado desde el sistema manda y el correo no llega al navegador", () => {
+  const ms = mensajesDeIcomfly({
+    mensajes: [
+      { id: 1, direction: "inbound", sender_type: "contact", content: "hola" },
+      { id: 2, direction: "outbound", sender_type: "bot", content: "bot", sender_name: "Bot" },
+      { id: 3, direction: "outbound", sender_type: "agent", content: "directo", agent: { name: "Beatriz", email: "beatriz@ecomfive.com" } },
+      { id: 4, direction: "outbound", sender_type: "agent", content: "desde aquí", sender_name: "Luis Gómez" },
+      { id: 5, direction: "outbound", sender_type: "agent", content: "sin dato" },
+    ],
+  });
+  assert.equal(ms[2].remitente?.email, "beatriz@ecomfive.com");
+  const con = conRemitentes(conLoNuestro(ms, new Map([[4, { vistoEn: "2026-12-18T15:00:00Z", autor: "Ana Pérez" }]])), PERSONAS);
+  assert.equal(con[0].autor, null);
+  assert.equal(con[1].autor, null);
+  assert.equal(con[2].autor, "Beatriz");
+  assert.equal(con[2].autorDesde, "icomfly");
+  assert.equal(con[3].autor, "Ana Pérez");
+  assert.equal(con[3].autorDesde, "sistema");
+  assert.equal(con[4].autor, null);
+  for (const m of con) assert.ok(!("remitente" in m), "el remitente crudo no sale del servidor");
 });

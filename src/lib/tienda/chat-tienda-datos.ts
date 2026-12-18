@@ -5,10 +5,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   conLoNuestro,
+  conRemitentes,
   mensajesDeIcomfly,
   rellenarPlantilla,
   variablesDePlantilla,
   type MensajeChat,
+  type PersonaDelSistema,
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { herramientaIcomfly, herramientasIcomfly } from "./icomfly";
@@ -84,6 +86,24 @@ async function anotarVistos(
   return nuestros;
 }
 
+let personasGuardadas: { vence: number; personas: PersonaDelSistema[] } | null = null;
+
+/**
+ * Nuestros usuarios (nombre y correo), para reconocer a quien iComfly dice que escribió un mensaje directo en su panel (guardados 2 minutos: casi no cambian). Es la misma lista para todos y
+ * el correo no sale del servidor.
+ */
+async function personasDelSistema(supabase: SupabaseClient): Promise<PersonaDelSistema[]> {
+  if (personasGuardadas && personasGuardadas.vence > Date.now()) return personasGuardadas.personas;
+  const { data, error } = await supabase.from("perfiles").select("nombre, email").limit(1000);
+  if (error) return [];
+  const personas = ((data ?? []) as { nombre?: unknown; email?: unknown }[]).map((p) => ({
+    nombre: typeof p.nombre === "string" ? p.nombre : null,
+    email: typeof p.email === "string" ? p.email : null,
+  }));
+  personasGuardadas = { vence: Date.now() + 2 * 60_000, personas };
+  return personas;
+}
+
 /** El chat de un cliente en el número de la tienda: por su teléfono o, desde «Por atender», por su conversación. */
 export async function leerChat(
   supabase: SupabaseClient,
@@ -125,10 +145,13 @@ export async function leerChat(
   const botPausado = estado?.bot_pausado === true;
   const pausadoPor = (estado?.pausado_por as string | null | undefined) ?? null;
   const flujosPausados = estado?.flujos_pausados === true;
+  // Lo que se escribió directo en iComfly por una persona (no desde aquí): se cruza con nuestros usuarios para ver quién fue. Solo se buscan los usuarios si hace falta.
+  const conAutor = conLoNuestro(mensajes, nuestros);
+  const hayDeIcomfly = conAutor.some((m) => m.de === "equipo" && !m.autor && m.remitente);
   return {
     conversacionId,
     telefonoContacto: typeof contacto === "string" ? contacto : null,
-    mensajes: conLoNuestro(mensajes, nuestros),
+    mensajes: conRemitentes(conAutor, hayDeIcomfly ? await personasDelSistema(supabase) : []),
     botPausado,
     pausadoPor,
     flujosPausados,
@@ -228,8 +251,14 @@ export async function pausarFlujos(
   return error ? { error: "Se cambió en iComfly pero no se pudo anotar aquí." } : {};
 }
 
-/** Después de mandar: el mensaje nuevo que salió (el más reciente que el sistema no tenía) queda con su autor y su hora. */
-async function anotarAutor(
+/** Cuánto vale «recién visto» para quitarle la carrera a otra lectura del chat (ver `anotarAutor`). */
+const RECIEN_VISTO_MS = 45_000;
+
+/**
+ * Después de mandar: el mensaje nuevo que salió queda con su autor y su hora. Es el más reciente que no es del cliente y que el sistema no tenía o, si otra lectura del chat (el refresco de
+ * 8 segundos de otra asesora) lo anotó antes, que una persona escribió, está sin autor y se vio hace menos de 45 segundos: antes ese mensaje se quedaba como «Equipo» para siempre.
+ */
+export async function anotarAutor(
   supabase: SupabaseClient,
   tiendaId: string,
   telefono: string,
@@ -245,16 +274,20 @@ async function anotarAutor(
   const mensajes = mensajesDeIcomfly(r.datos);
   const { data } = await supabase
     .from("tienda_chat_mensajes")
-    .select("mensaje_id")
+    .select("mensaje_id, autor_nombre, visto_en")
     .eq("tienda_id", tiendaId)
     .in(
       "mensaje_id",
       mensajes.map((m) => m.id),
     );
-  const ya = new Set((data ?? []).map((f) => Number(f.mensaje_id)));
-  const nuevo = [...mensajes]
-    .reverse()
-    .find((m) => m.de !== "cliente" && !ya.has(m.id));
+  const filas = new Map((data ?? []).map((f) => [Number(f.mensaje_id), f as { autor_nombre?: string | null; visto_en?: string | null }]));
+  const desde = Date.now() - RECIEN_VISTO_MS;
+  const nuevo = [...mensajes].reverse().find((m) => {
+    if (m.de === "cliente") return false;
+    const fila = filas.get(m.id);
+    if (!fila) return true;
+    return m.de === "equipo" && !fila.autor_nombre && !!fila.visto_en && Date.parse(fila.visto_en) >= desde;
+  });
   if (!nuevo) return;
   await supabase
     .from("tienda_chat_mensajes")

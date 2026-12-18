@@ -17,7 +17,7 @@ import {
   venceProntoIcomfly,
   type TokensIcomfly,
 } from "./icomfly-oauth";
-import { formaDe, primeraConversacion } from "./forma-conector";
+import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
 import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
@@ -399,8 +399,36 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     mirar("ver_reparto_chats", {}, [], codigos),
     mirar("ver_reparto_de_un_chat", { conversacion }, ["conversacion"], codigos),
     mirar("ver_estado_venta_chat", { conversacion }, ["conversacion"], codigos),
+    remitentesDeMensajes(supabase, tiendaId, recientes, lineas),
   ]);
   await pedidosYEnvios(herramientas, mirar, lineas);
+}
+
+/**
+ * Cómo marca iComfly quién escribió cada mensaje (18 dic 2026, pedido de Jhokser: ver en el chat qué asesor escribió directo en iComfly): abre algunos chats recientes y anota los NOMBRES de los
+ * campos de los mensajes y los códigos de tipo de remitente (bot, agente…), nunca nombres de personas, teléfonos ni lo que dice un mensaje.
+ */
+async function remitentesDeMensajes(supabase: SupabaseClient, tiendaId: string, recientes: unknown, lineas: string[]): Promise<void> {
+  const ids = conversacionesParaMirar(recientes, 6);
+  const i = lineas.push(`— ver_conversacion_whatsapp (quién escribe cada mensaje): ${ids.length ? "no respondió a tiempo" : "sin conversaciones para abrir"}`) - 1;
+  if (!ids.length) return;
+  const mensajes: unknown[] = [];
+  let abiertos = 0;
+  await Promise.all(
+    ids.map(async (id) => {
+      const v = await herramientaIcomfly(supabase, tiendaId, "ver_conversacion_whatsapp", { conversation_id: id, limite: 40 });
+      if ("error" in v) return;
+      abiertos++;
+      const lista = (v.datos as { mensajes?: unknown } | null)?.mensajes;
+      if (Array.isArray(lista)) mensajes.push(...lista.slice(0, 80));
+    }),
+  );
+  const juntos = { mensajes };
+  lineas[i] = [
+    `— ver_conversacion_whatsapp (quién escribe cada mensaje): ${mensajes.length} mensajes de ${abiertos} chats`,
+    `  códigos: ${codigosDe(juntos).join(", ") || "ninguno"}`,
+    `  campos: ${formaDe(juntos).join(", ")}`,
+  ].join(SALTO);
 }
 
 /** Funciones de pedidos y envíos que se leen en la prueba (solo lecturas; nada de cambiar, crear, despachar ni cancelar). */
