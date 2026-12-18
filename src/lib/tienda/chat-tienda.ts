@@ -26,6 +26,11 @@ export interface MensajeChat {
   autor: string | null;
   /** De dónde sale `autor`: «sistema» = lo mandó desde aquí; «icomfly» = lo escribió directo en iComfly. */
   autorDesde?: "sistema" | "icomfly";
+  /**
+   * De un mensaje del equipo sin nombre: «flujo» si dice lo mismo que el texto de un flujo de iComfly de la tienda, «persona» si no coincide con ninguno (lo escribió alguien en el panel de iComfly).
+   * Sin dato (undefined) si todavía no se leyeron los flujos o no es un texto.
+   */
+  origenSinNombre?: "flujo" | "persona";
   /** Lo que iComfly dice de quién escribió un mensaje del equipo, tal cual (todavía sin cruzar con nuestros usuarios). */
   remitente?: RemitenteIcomfly | null;
 }
