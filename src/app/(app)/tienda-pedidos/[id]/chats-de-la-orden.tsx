@@ -1,31 +1,66 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
-import { anilloFoco } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { anilloFoco, fieldClassSm } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
+import { useCodigoPais } from "@/components/pais-contexto";
 import { leerDelServidor } from "@/lib/lecturas/leer";
+import { formatearTelefono, telefonoDeTexto } from "@/lib/tienda/telefono-visible";
 import type { OtroChatDelPedido } from "../chat-actions";
+import { quitarChatDelPedido } from "../chat-actions";
+import { cambiarTelefonoPedido, editarTelefonoPedido } from "../gestion-actions";
+import { useRecargarFicha } from "./recargar-ficha";
 
 /**
  * El chat del pedido y, cuando el cliente escribió desde otro número nombrando este pedido, ese otro: se cambia entre los dos arriba (3 dic 2026, pedido de
  * Jhokser). `chatInicial`: la conversación desde la que se llegó, si no es la del teléfono del pedido.
+ *
+ * Arriba del chat se ve el número completo de ese chat (17 dic 2026, pedido de Jhokser) y se puede corregir: en el chat del pedido, «Cambiar» (en Shopify y en el sistema); en el de
+ * otro número, «Usar este número en el pedido» (el número equivocado deja de salir) o «No es de este pedido». Si los dos números son buenos no hay que hacer nada: los dos chats siguen.
  */
 export function ChatsDeLaOrden({
   ordenId,
   nombre,
+  telefono,
   puedeEscribir,
   respaldo,
   chatInicial = null,
 }: {
   ordenId: string;
   nombre: string | null;
+  /** El teléfono del pedido, como lo tiene el sistema. */
+  telefono: string | null;
   puedeEscribir: boolean;
   respaldo: ReactNode;
   chatInicial?: number | null;
 }) {
+  const router = useRouter();
+  const recargarFicha = useRecargarFicha();
+  const { mostrarToast } = useToast();
+  const codigoPais = useCodigoPais();
   const [otros, setOtros] = useState<OtroChatDelPedido[]>([]);
   // null = el chat del teléfono del pedido.
   const [elegido, setElegido] = useState<number | null>(null);
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [confirmando, setConfirmando] = useState<"usar" | "quitar" | null>(null);
+  const [ocupado, empezar] = useTransition();
+  // Lo que se acaba de guardar, mientras la ficha vuelve a leer el pedido.
+  const [guardado, setGuardado] = useState<string | null>(null);
+
+  const cargarOtros = useCallback(
+    (inicial: number | null) =>
+      leerDelServidor("chatsDelPedido", ordenId)
+        .then((r) => {
+          setOtros(r);
+          setElegido(inicial !== null && r.some((x) => x.conversacion === inicial) ? inicial : null);
+        })
+        .catch(() => undefined),
+    [ordenId],
+  );
   useEffect(() => {
     let vivo = true;
     leerDelServidor("chatsDelPedido", ordenId)
@@ -39,9 +74,46 @@ export function ChatsDeLaOrden({
       vivo = false;
     };
   }, [ordenId, chatInicial]);
+
   const otro = otros.find((x) => x.conversacion === elegido) ?? null;
+  const telefonoPedido = guardado ?? telefonoDeTexto(telefono, codigoPais);
   const boton = (activo: boolean) =>
     `min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium ${anilloFoco} ${activo ? "border-foreground bg-foreground text-background" : "border-border-control bg-card hover:bg-muted"}`;
+
+  const alTerminar = (r: { ok: true; texto: string } | { error: string }, nuevo: string | null) => {
+    if ("error" in r) {
+      mostrarToast(r.error, "destructive");
+      return;
+    }
+    mostrarToast(r.texto);
+    if (nuevo) setGuardado(nuevo);
+    setEditando(false);
+    setConfirmando(null);
+    void cargarOtros(null);
+    void recargarFicha?.();
+    router.refresh();
+  };
+
+  const guardarEdicion = () => {
+    const nuevo = telefonoDeTexto(texto, codigoPais);
+    if (!nuevo) {
+      mostrarToast("El teléfono no es válido: escríbelo completo, por ejemplo 6464-1958 o +507 6464 1958.", "destructive");
+      return;
+    }
+    empezar(async () => alTerminar(await editarTelefonoPedido(ordenId, texto).catch(() => ({ error: "No se pudo cambiar el teléfono." })), nuevo));
+  };
+  const usarEsteNumero = () => {
+    if (!otro) return;
+    empezar(async () => alTerminar(await cambiarTelefonoPedido(ordenId, otro.conversacion).catch(() => ({ error: "No se pudo cambiar el teléfono." })), otro.telefono));
+  };
+  const quitarEsteChat = () => {
+    if (!otro) return;
+    empezar(async () => {
+      const r = await quitarChatDelPedido(ordenId, otro.conversacion).catch(() => ({ error: "No se pudo quitar el chat." }) as const);
+      alTerminar("error" in r ? r : { ok: true, texto: "Ese chat ya no sale en este pedido." }, null);
+    });
+  };
+
   return (
     <>
       {otros.length > 0 && (
@@ -56,6 +128,82 @@ export function ChatsDeLaOrden({
           ))}
         </div>
       )}
+      <div className="flex flex-col gap-1.5 border-b border-border px-3 py-2 text-xs">
+        {otro ? (
+          <>
+            <p className="m-0 flex flex-wrap items-center gap-x-2">
+              <span className="text-muted-foreground">Chat del número</span>
+              <span className="font-semibold tabular-nums text-foreground">{otro.telefono ? formatearTelefono(otro.telefono) : `····${otro.cola ?? "—"}`}</span>
+              {telefonoPedido && <span className="text-muted-foreground">· el pedido tiene {formatearTelefono(telefonoPedido)}</span>}
+            </p>
+            {puedeEscribir &&
+              (confirmando ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-foreground">
+                    {confirmando === "usar" ? "Se cambia el teléfono del pedido en Shopify y en el sistema, y el otro número deja de salir aquí." : "Este chat deja de salir en este pedido (no cambia nada más)."}
+                  </span>
+                  <Button type="button" onClick={confirmando === "usar" ? usarEsteNumero : quitarEsteChat} disabled={ocupado} className="h-8 px-3 text-xs">
+                    {ocupado ? "Guardando…" : "Sí, hacerlo"}
+                  </Button>
+                  <Button type="button" variant="secondary" onClick={() => setConfirmando(null)} disabled={ocupado} className="h-8 px-3 text-xs">
+                    No
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {otro.telefono && (
+                    <Button type="button" onClick={() => setConfirmando("usar")} className="h-8 px-3 text-xs">
+                      Usar este número en el pedido
+                    </Button>
+                  )}
+                  <Button type="button" variant="secondary" onClick={() => setConfirmando("quitar")} className="h-8 px-3 text-xs">
+                    No es de este pedido
+                  </Button>
+                  <span className="text-muted-foreground">Si los dos números son buenos, déjalos: los dos chats siguen.</span>
+                </div>
+              ))}
+          </>
+        ) : editando ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">
+              <span className="text-muted-foreground">Teléfono del pedido</span>
+              <input
+                type="tel"
+                inputMode="tel"
+                value={texto}
+                onChange={(e) => setTexto(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && guardarEdicion()}
+                placeholder="Ej: 6464-1958"
+                autoFocus
+                className={`${fieldClassSm} min-h-8 w-44`}
+              />
+            </label>
+            <Button type="button" onClick={guardarEdicion} disabled={ocupado} className="h-8 px-3 text-xs">
+              {ocupado ? "Guardando en Shopify…" : "Guardar en Shopify"}
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setEditando(false)} disabled={ocupado} className="h-8 px-3 text-xs">
+              Cancelar
+            </Button>
+          </div>
+        ) : (
+          <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-muted-foreground">Teléfono del pedido</span>
+            <span className="font-semibold tabular-nums text-foreground">{telefonoPedido ? formatearTelefono(telefonoPedido) : "sin teléfono"}</span>
+            {puedeEscribir && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTexto(telefonoPedido ? formatearTelefono(telefonoPedido) : "");
+                  setEditando(true);
+                }}
+                className={`cursor-pointer rounded px-1.5 py-0.5 font-medium text-primario hover:bg-muted ${anilloFoco}`}
+              >
+                Cambiar
+              </button>
+            )}
+          </p>
+        )}
+      </div>
       <div className="min-h-0 flex-1">
         {otro ? (
           <ChatTienda key={otro.conversacion} destino={{ tienda: otro.tiendaId, conversacion: otro.conversacion }} nombreCliente={nombre} puedeEscribir={puedeEscribir} />

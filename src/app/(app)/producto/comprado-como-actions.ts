@@ -78,7 +78,7 @@ export async function marcarCompradoComo(skuId: string, comoId: string | null): 
   const { error } = comoId
     ? await supabase.from("producto_comprado_como").upsert({ sku_maestro_id: skuId, como_sku_id: comoId, marcado_por: acceso.usuario.id, marcado_en: new Date().toISOString() })
     : await supabase.from("producto_comprado_como").delete().eq("sku_maestro_id", skuId);
-  if (error) return { error: "No se pudo guardar (¿falta la migración 1039?)." };
+  if (error) return { error: "No se pudo guardar (¿falta la migración 1041?)." };
   await registrarAuditoria({
     accion: "producto_comprado_como",
     entidad: "skus_maestros",

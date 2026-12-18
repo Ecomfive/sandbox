@@ -5,7 +5,9 @@ import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { SIN_ACCESO_TIENDA } from "@/lib/finanzas/acceso-tienda";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getUsuarioActual, requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
+import { getUsuarioActual, requireAlgunModulo, requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
+import { registrarAuditoria } from "@/lib/auditoria";
+import { actualizarMondayAhora } from "@/lib/monday/actualizar-ahora";
 import { esColumnaEtiqueta, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, type Columna } from "@/lib/despacho/etiquetas";
 import { enlazarOrden, esDesintegrado, grupoDeEstado, leerReglasEstado, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
 import { sincronizarCambioEnMonday } from "@/lib/monday/escribir";
@@ -372,4 +374,24 @@ export async function detalleFila(itemId: string): Promise<DetalleFila | { error
   if (porCopiar.length) after(() => copiarPendientes(createServiceClient(), porCopiar));
   const fmt = (x: { id: string; texto: string; autor_nombre: string | null; creado_en: string }) => ({ id: x.id, texto: x.texto, autor: x.autor_nombre ?? "Alguien del equipo", cuando: x.creado_en });
   return { notas: (notas ?? []).map(fmt), actividad: (actividad ?? []).map(fmt), comprobantes };
+}
+
+/**
+ * «Actualizar Monday» en Envíos Delivery y Devoluciones (17 dic 2026, pedido de Jhokser: los asesores preguntaban cada cuánto se actualiza y querían forzarlo). Lee Monday ahora
+ * (con enfriamiento de 2 minutos) sin esperar la lectura programada de cada 30 minutos. Basta poder abrir alguna de las dos pantallas, también con solo lectura (17 dic 2026, pedido
+ * de Jhokser: los asesores ven el tablero sin poder modificarlo y necesitan traer lo último): leer Monday no cambia nada que la persona escriba, hace lo mismo que la lectura programada.
+ */
+export async function actualizarMondayDespacho(): Promise<{ ok: true; texto: string } | { error: string }> {
+  try {
+    const usuario = await requireAlgunModulo(["despacho-ciudad", "despacho-devoluciones", "despacho-devoluciones-asesores"]);
+    const r = await actualizarMondayAhora(createServiceClient());
+    if ("error" in r) return r;
+    if (r.leido) {
+      await registrarAuditoria({ accion: "actualizar_monday_pedidos", entidad: "tiendas", entidadId: "monday", detalle: `Actualizó Monday desde Envíos Delivery (${usuario.nombre || usuario.email})` });
+    }
+    for (const ruta of RUTAS) revalidatePath(ruta);
+    return { ok: true, texto: r.texto };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo actualizar Monday." };
+  }
 }

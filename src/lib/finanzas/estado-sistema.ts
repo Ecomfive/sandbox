@@ -272,7 +272,9 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1036", que: "Tesorería › Entre tiendas: cuentas entre tiendas de una misma empresa, compensación y transferencia", prueba: { tipo: "columna", nombre: "fin_tiendas_cuentas", columna: "id" } },
   { migracion: "1037", que: "Producto › «Dónde se vende»: palabra clave, anunciantes, decisión y primer pedido por país", prueba: { tipo: "tabla", nombre: "producto_mercado" } },
   { migracion: "1038", que: "Configuración › «Días festivos»: aviso anual por correo con calendario", prueba: { tipo: "tabla", nombre: "festivos_envios" } },
-  { migracion: "1039", que: "Producto › «Ya se compra como»: winners que ya se compran con otra ficha", prueba: { tipo: "tabla", nombre: "producto_comprado_como" } },
+  { migracion: "1039", que: "Días festivos: suma Costa Rica", prueba: { tipo: "check", nombre: "perfiles_festivos_pais_check", valor: "CR" } },
+  { migracion: "1040", que: "Chat del pedido: números de pedido descartados por conversación", prueba: { tipo: "columna", nombre: "tienda_chat_conversaciones", columna: "pedidos_descartados" } },
+  { migracion: "1041", que: "Producto › «Ya se compra como»: winners que ya se compran con otra ficha", prueba: { tipo: "tabla", nombre: "producto_comprado_como" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

@@ -1,5 +1,8 @@
 import Link from "next/link";
+import { ActualizarMonday } from "@/components/despacho/actualizar-monday";
 import { TableroDespacho } from "@/components/despacho/tablero-despacho";
+import { ultimaLecturaMonday } from "@/lib/monday/actualizar-ahora";
+import { actualizarMondayDespacho } from "../actions";
 import { anilloFoco } from "@/components/ui/field";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -25,7 +28,7 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
   const usuario = await requireModulo("despacho-devoluciones");
   const archivados = (await searchParams).archivados === "1";
   const supabase = createServiceClient();
-  const { filas, faltaMigracion } = await cargarDevoluciones(supabase, archivados);
+  const [{ filas, faltaMigracion }, ultimaMonday] = await Promise.all([cargarDevoluciones(supabase, archivados), ultimaLecturaMonday(supabase).catch(() => null)]);
   const { hoy } = rangoDespacho(1);
   const chip = (activo: boolean) =>
     `inline-flex min-h-9 items-center rounded-full border px-3.5 text-[13px] font-medium ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
@@ -52,6 +55,7 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
               Archivados
             </Link>
           </nav>
+          <ActualizarMonday ultima={ultimaMonday} actualizar={actualizarMondayDespacho} />
           <TableroDespacho
             clase="devolucion"
             filas={filas}

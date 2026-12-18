@@ -36,6 +36,7 @@ import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
 import { cargarTiendas } from "@/lib/tienda/datos";
 import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
+import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
 
 // Chat de WhatsApp del cliente con iComfly (13 nov 2026, prototipo aprobado): va en la ficha del pedido de tienda, sin apartado propio (pedido de Hernán).
 // Leer pide el módulo Pedidos de tienda; escribir, poder modificarlo. El teléfono del cliente nunca llega del navegador: sale del pedido.
@@ -724,6 +725,8 @@ export interface OtroChatDelPedido {
   conversacion: number;
   /** Los 4 últimos dígitos de ese otro número. */
   cola: string | null;
+  /** El número completo («+50764641958») si se sabe: se ve arriba del chat para que la asesora lo compruebe (17 dic 2026). */
+  telefono: string | null;
 }
 
 /**
@@ -743,9 +746,44 @@ export async function chatsDelPedido(ordenId: string): Promise<OtroChatDelPedido
   ]);
   const numero = String(o?.numero ?? "").replace(/^#/, "");
   if (!t || !/^\d{3,7}$/.test(numero) || (await sinAccesoATiendas(supabase, [t.id as string]))) return [];
-  const { data } = await supabase.from("tienda_chat_conversaciones").select("conversacion_id, cola, telefono").eq("tienda_id", t.id).eq("pedido_citado", numero).limit(5);
+  const citan = await chatsQueNombran(supabase, t.id as string, numero);
   const propio = telefonoParaIcomfly(pedido.telefono, pais.codigo);
-  return ((data ?? []) as { conversacion_id: number; cola: string | null; telefono: string | null }[])
-    .filter((c) => !propio || (c.telefono ? c.telefono !== propio : c.cola !== propio.slice(-4)))
-    .map((c) => ({ tiendaId: t.id as string, conversacion: Number(c.conversacion_id), cola: c.cola }));
+  const otros = citan.filter((c) => !propio || (c.telefono ? c.telefono !== propio : c.cola !== propio.slice(-4)));
+  return Promise.all(
+    otros.map(async (c) => {
+      // El guardado o, si iComfly lo tenía oculto en la lista, el de la propia conversación (pocos chats: solo los de otro número que nombran este pedido).
+      let completo = telefonoCompleto(c.telefono, pais.codigo);
+      if (!completo) {
+        const leido = await leerChat(supabase, t.id as string, { conversacion: c.conversacion }).catch(() => null);
+        if (leido && !("error" in leido)) completo = telefonoCompleto(leido.telefonoContacto, pais.codigo);
+      }
+      return { tiendaId: t.id as string, conversacion: c.conversacion, cola: c.cola ?? (completo ? completo.slice(-4) : null), telefono: completo ? `+${completo}` : null };
+    }),
+  );
+}
+
+/**
+ * «Este chat no es de este pedido» (17 dic 2026): lo saca de los «otros números» del pedido sin cambiar nada más (el cliente escribió desde un número que no es suyo, o se nombró
+ * el pedido por error). Basta poder escribir en Pedidos o Confirmación y ver la tienda del pedido.
+ */
+export async function quitarChatDelPedido(ordenId: string, conversacion: number): Promise<{ ok: true } | { error: string }> {
+  await requireAlgunModulo(MODULOS_DE_LISTAS, true);
+  const c = Number(conversacion);
+  if (!UUID.test(String(ordenId)) || !Number.isSafeInteger(c) || c <= 0) return { error: "Datos no válidos." };
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const pedido = await pedidoParaChat(supabase, ordenId, pais.id);
+  if (!pedido) return { error: "No se encontró el pedido." };
+  const [{ data: t }, { data: o }] = await Promise.all([
+    supabase.from("tiendas").select("id").eq("pais_id", pais.id).ilike("nombre", pedido.tienda).limit(1).maybeSingle(),
+    supabase.from("ven_ordenes").select("numero").eq("id", ordenId).maybeSingle(),
+  ]);
+  const numero = String(o?.numero ?? "").replace(/^#/, "");
+  if (!t || !/^\d{3,7}$/.test(numero) || (await sinAccesoATiendas(supabase, [t.id as string]))) return { error: "No se encontró el pedido." };
+  // Solo un chat que hoy sale como «otro número» de este pedido.
+  const citan = await chatsQueNombran(supabase, t.id as string, numero);
+  if (!citan.some((x) => x.conversacion === c)) return { error: "Ese chat ya no sale en este pedido." };
+  if ((await descartarChats(supabase, t.id as string, numero, [c])) === 0) return { error: "No se pudo quitar el chat: falta correr la migración 1040 en Supabase." };
+  await registrarAuditoria({ accion: "quitar_chat_pedido", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Quitó un chat de otro número del pedido ${numero}` });
+  return { ok: true };
 }

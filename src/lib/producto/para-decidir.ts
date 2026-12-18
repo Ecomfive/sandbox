@@ -39,7 +39,7 @@ export interface ProductoParaDecidir {
    * producto simple (OC-1177 compró los parches; el winner era el 2x1) y el pack nunca tiene orden propia.
    */
   componentesComprados?: boolean;
-  /** Alguien anotó que ya se compra con otro producto (migración 1039, 17 dic 2026): cuenta como comprado sin unir las fichas. */
+  /** Alguien anotó que ya se compra con otro producto (migración 1041, 17 dic 2026): cuenta como comprado sin unir las fichas. */
   compradoComo?: { id: string } | null;
   /** Unidades en Dropi según la última lectura (suma de sus publicaciones); null si no tiene publicación leída. */
   stockDropi: number | null;

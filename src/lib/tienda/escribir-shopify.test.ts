@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cambiarDireccionEnShopify, idDeOrden, ponerEnEsperaEnShopify } from "./escribir-shopify";
+import { cambiarDireccionEnShopify, cambiarTelefonoEnShopify, idDeOrden, pedidoEnShopify, ponerEnEsperaEnShopify } from "./escribir-shopify";
 
 test("el id del aviso de Shopify: el de GraphQL o el número; nada raro", () => {
   assert.equal(idDeOrden({ admin_graphql_api_id: "gid://shopify/Order/6001", id: 6001 }), "gid://shopify/Order/6001");
@@ -49,7 +49,35 @@ test("sin id sigue buscando por número y lo dice si no está", async (t) => {
   const pedidas = shopifyDeMentira(t, []);
   const app = { tienda: "Prueba", dominio: "prueba-sin-id.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
   await assert.rejects(() => ponerEnEsperaEnShopify(app, "#102", null, 0), /No se encontró el pedido #102/);
-  assert.deepEqual(pedidas, ["buscar", "buscar"]);
+  // Dos búsquedas por número y, de respaldo, la lista de los últimos pedidos (que no pasa por el buscador de Shopify).
+  assert.deepEqual(pedidas, ["buscar", "buscar", "buscar"]);
+});
+
+test("un pedido que el buscador de Shopify todavía no indexó se encuentra en la lista de los últimos (Nuvo #45918, 17 dic 2026)", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const consultas: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders", expires_in: 3600 });
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, string> };
+    if (query.includes("sortKey: CREATED_AT")) {
+      consultas.push("recientes");
+      return responder({ data: { orders: { nodes: [{ id: "gid://shopify/Order/9", name: "#45919", tags: [] }, { id: "gid://shopify/Order/8", name: "#45918", tags: ["POR CONFIRMAR DATOS"] }] } } });
+    }
+    if (query.includes("orders(first: 5")) {
+      consultas.push(`buscador ${variables.q}`);
+      return responder({ data: { orders: { nodes: [] } } });
+    }
+    return responder({ data: {} });
+  }) as typeof fetch;
+  const app = { tienda: "Nuvo", dominio: "nuvo-reciente.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  const p = await pedidoEnShopify(app, "#45918");
+  assert.equal(p.id, "gid://shopify/Order/8");
+  assert.deepEqual(p.tags, ["POR CONFIRMAR DATOS"]);
+  assert.deepEqual(consultas, ["buscador name:#45918", "buscador name:45918", "recientes"]);
 });
 
 test("cambiarDireccionEnShopify reintenta sin provinceCode si Shopify rechaza ese campo auxiliar", async (t) => {
@@ -171,4 +199,67 @@ test("un pedido sin espera no necesita nada más", async (t) => {
   const liberadas = shopifyConEspera(t, false, 0);
   assert.equal(await liberarEsperaEnShopify(app, "#203", "gid://shopify/Order/203", 0), true);
   assert.deepEqual(liberadas, []);
+});
+
+/** Un Shopify de mentira para el teléfono: guarda cada actualización y deja elegir si la de la dirección falla. */
+function shopifyConTelefono(t: { after: (f: () => void) => void }, opciones: { fallaDireccion?: boolean; fallaRest?: boolean; sinDireccion?: boolean }) {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const hecho = { inputs: [] as Record<string, unknown>[], rest: [] as unknown[] };
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders", expires_in: 3600 });
+    if (String(url).includes("/orders/") && String(url).endsWith(".json")) {
+      hecho.rest.push(JSON.parse(String(init?.body)));
+      return opciones.fallaRest ? responder({ errors: "no" }, 422) : responder({ order: {} });
+    }
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+    if (query.includes("orders(first: 5")) return responder({ data: { orders: { nodes: [{ id: "gid://shopify/Order/77", name: "#2903", tags: [] }] } } });
+    if (query.includes("shippingAddress {")) {
+      return responder({
+        data: { order: { cancelledAt: null, shippingAddress: opciones.sinDireccion ? null : { firstName: "Ana", lastName: "Prueba", company: null, address1: "Calle 1", address2: null, city: "Arraiján", provinceCode: "PA", zip: null, countryCodeV2: "PA" } } },
+      });
+    }
+    const input = variables.input as Record<string, unknown>;
+    hecho.inputs.push(input);
+    const falla = input.shippingAddress && opciones.fallaDireccion;
+    return responder({ data: { orderUpdate: { userErrors: falla ? [{ field: ["shippingAddress"], message: "Country/region not supported" }] : [] } } });
+  }) as typeof fetch;
+  return hecho;
+}
+
+test("cambiarTelefonoEnShopify cambia el teléfono de la dirección de envío y el del pedido", async (t) => {
+  const hecho = shopifyConTelefono(t, {});
+  const app = { tienda: "Kenku", dominio: "kenku-tel.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  await cambiarTelefonoEnShopify(app, "#2903", "+50764641958");
+  assert.equal(hecho.inputs.length, 2);
+  assert.deepEqual((hecho.inputs[0].shippingAddress as Record<string, unknown>).phone, "+50764641958");
+  assert.equal((hecho.inputs[0].shippingAddress as Record<string, unknown>).address1, "Calle 1");
+  assert.equal(hecho.inputs[1].phone, "+50764641958");
+  assert.equal(hecho.rest.length, 0);
+});
+
+test("si Shopify rechaza la dirección entera, el teléfono se cambia por REST solo en esa dirección", async (t) => {
+  const hecho = shopifyConTelefono(t, { fallaDireccion: true });
+  const app = { tienda: "Kenku", dominio: "kenku-tel2.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  await cambiarTelefonoEnShopify(app, "#2903", "+50764641958");
+  assert.deepEqual(hecho.rest, [{ order: { id: 77, shipping_address: { phone: "+50764641958" } } }]);
+});
+
+test("si no se puede cambiar el teléfono de la dirección, lanza el error (si no, la próxima lectura devolvería el viejo)", async (t) => {
+  const hecho = shopifyConTelefono(t, { fallaDireccion: true, fallaRest: true });
+  const app = { tienda: "Kenku", dominio: "kenku-tel3.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  await assert.rejects(() => cambiarTelefonoEnShopify(app, "#2903", "+50764641958"), /no cambió el teléfono de la dirección/);
+  assert.equal(hecho.inputs.filter((i) => i.phone !== undefined).length, 0);
+});
+
+test("sin dirección de envío (retiro en tienda) solo se cambia el teléfono del pedido; y un teléfono mal formado no sale", async (t) => {
+  const hecho = shopifyConTelefono(t, { sinDireccion: true });
+  const app = { tienda: "Kenku", dominio: "kenku-tel4.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  await cambiarTelefonoEnShopify(app, "#2903", "+50764641958");
+  assert.equal(hecho.inputs.length, 1);
+  assert.equal(hecho.inputs[0].phone, "+50764641958");
+  await assert.rejects(() => cambiarTelefonoEnShopify(app, "#2903", "6464-1958"), /formato válido/);
 });

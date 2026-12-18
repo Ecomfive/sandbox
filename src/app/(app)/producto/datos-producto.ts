@@ -56,7 +56,7 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
   const { data: filasPendientes } = await supabase.from("skus_maestros").select("id").eq("reparto_pendiente", true);
   const repartoPendiente = new Set(((filasPendientes ?? []) as { id: string }[]).map((f) => f.id));
 
-  // «Ya se compra como» (migración 1039). Va aparte: sin la migración la tabla no existe y la lista se carga igual.
+  // «Ya se compra como» (migración 1041). Va aparte: sin la migración la tabla no existe y la lista se carga igual.
   const { data: filasComo } = await supabase.from("producto_comprado_como").select("sku_maestro_id, como_sku_id");
   const comoDe = new Map(((filasComo ?? []) as { sku_maestro_id: string; como_sku_id: string }[]).filter((f) => f.sku_maestro_id !== f.como_sku_id).map((f) => [f.sku_maestro_id, f.como_sku_id]));
 

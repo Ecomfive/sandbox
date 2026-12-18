@@ -71,6 +71,21 @@ export async function buscarPedido(app: AppTienda, token: string, numero: string
       return { id: p.id, tags: p.tags };
     }
   }
+  // Respaldo (17 dic 2026, Nuvo #45918: «No se encontró el pedido» al editar la dirección de un pedido que sí estaba en Shopify): el buscador de Shopify (`query:`) tarda en indexar un
+  // pedido reciente, pero la lista de los últimos pedidos NO pasa por el buscador, así que lo ve enseguida. Se miran los 250 más nuevos (en una tienda de ~60 pedidos al día son
+  // cuatro días: lo más viejo que eso ya está en el buscador).
+  const recientes = await graphql<{ orders: { nodes: { id: string; name: string; tags: string[] }[] } }>(
+    app,
+    token,
+    "query { orders(first: 250, sortKey: CREATED_AT, reverse: true) { nodes { id name tags } } }",
+    {},
+  );
+  const reciente = recientes.orders.nodes.find((x) => sinNumeral(x.name) === n);
+  if (reciente) {
+    if (idsPorNumero.size >= MAX_IDS_GUARDADOS) idsPorNumero.clear();
+    idsPorNumero.set(llave, reciente.id);
+    return { id: reciente.id, tags: reciente.tags };
+  }
   throw new Error(`No se encontró el pedido #${n} en Shopify de ${app.tienda}.`);
 }
 
@@ -522,6 +537,65 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
     const campos = [...new Set(errores.flatMap((e) => e.field ?? []))].join(", ");
     throw new DireccionRechazada(`Shopify no cambió la dirección: ${errores[0].message}${campos ? ` (campo: ${campos})` : ""}. Respaldo REST ${res.status}: ${rest}`);
   }
+}
+
+/**
+ * Cambia el teléfono de un pedido en Shopify (17 dic 2026, pedido de Jhokser: el cliente escribió desde otro número y el del pedido estaba mal). Cambia el de la dirección de envío,
+ * que es el que lee el sistema (`telefono: dir.phone ?? o.phone`, `finanzas/shopify.ts`) y el que ve despacho, y, aparte, el del pedido. Sin la del envío, la próxima lectura de Shopify
+ * volvería a poner el viejo en el sistema, así que si esa no se puede cambiar (GraphQL y el respaldo REST), lanza el error y no se cambia nada más. `telefono` va en formato +507…
+ */
+export async function cambiarTelefonoEnShopify(app: AppTienda, numero: string, telefono: string): Promise<void> {
+  if (!/^\+\d{8,15}$/.test(telefono)) throw new Error("El teléfono nuevo no tiene un formato válido.");
+  const token = await tokenConEscritura(app);
+  const pedido = await buscarPedido(app, token, numero);
+  const d = await graphql<{
+    order: {
+      cancelledAt: string | null;
+      shippingAddress: Record<"firstName" | "lastName" | "company" | "address1" | "address2" | "city" | "provinceCode" | "zip" | "countryCodeV2", string | null> | null;
+    } | null;
+  }>(
+    app,
+    token,
+    "query($id: ID!) { order(id: $id) { cancelledAt shippingAddress { firstName lastName company address1 address2 city provinceCode zip countryCodeV2 } } }",
+    { id: pedido.id },
+  );
+  if (d.order?.cancelledAt) throw new Error("El pedido está anulado en Shopify: no se cambia el teléfono.");
+  const actualizar = async (input: Record<string, unknown>) => {
+    const r = await graphql<{ orderUpdate: { userErrors: { field?: string[] | null; message: string }[] } | null }>(
+      app,
+      token,
+      "mutation($input: OrderInput!) { orderUpdate(input: $input) { userErrors { field message } } }",
+      { input: { id: pedido.id, ...input } },
+    );
+    return r.orderUpdate?.userErrors ?? [];
+  };
+  const a = d.order?.shippingAddress;
+  if (a) {
+    const direccion = Object.fromEntries(
+      Object.entries({ firstName: a.firstName, lastName: a.lastName, company: a.company, address1: a.address1, address2: a.address2 ?? "", city: a.city, provinceCode: a.provinceCode, zip: a.zip, countryCode: a.countryCodeV2 }).filter(
+        ([, v]) => v !== null,
+      ),
+    );
+    const errores = await actualizar({ shippingAddress: { ...direccion, phone: telefono } });
+    if (errores.length) {
+      // Respaldo por REST: solo el teléfono de la dirección, sin revalidar país ni provincia (como el de la dirección).
+      const numId = idDe(pedido.id);
+      const res = await fetch(`https://${app.dominio}/admin/api/${VERSION_API}/orders/${numId}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token, Accept: "application/json" },
+        body: JSON.stringify({ order: { id: Number(numId) || numId, shipping_address: { phone: telefono } } }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) {
+        const cuerpo = (await res.json().catch(() => ({}))) as { errors?: unknown };
+        const rest = typeof cuerpo.errors === "string" ? cuerpo.errors : cuerpo.errors ? JSON.stringify(cuerpo.errors).slice(0, 300) : "sin detalle";
+        throw new Error(`Shopify no cambió el teléfono de la dirección: ${errores[0].message}. Respaldo REST ${res.status}: ${rest}`);
+      }
+    }
+  }
+  // El teléfono del propio pedido: con dirección es un complemento (si Shopify no lo acepta no se frena); sin dirección de envío (retiro en tienda) es lo único que hay.
+  const erroresPedido = await actualizar({ phone: telefono }).catch((e: unknown) => [{ message: e instanceof Error ? e.message : "Shopify no respondió." }]);
+  if (erroresPedido.length && !a) throw new Error(`Shopify no cambió el teléfono del pedido: ${erroresPedido[0].message}.`);
 }
 
 /**
