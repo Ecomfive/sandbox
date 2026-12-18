@@ -62,3 +62,9 @@ test("prioridad del winner por su mejor CPA: ALTA menos de 2, Normal de 2 a 4", 
   assert.equal(prioridadWinner({ tests: [{ estado: "winner", cpa: null }] }), null);
   assert.equal(prioridadWinner({ tests: [{ estado: "fallido", cpa: 1 }] }), null);
 });
+
+test("un winner anotado como «ya se compra como» otro producto deja de salir como sin comprar", () => {
+  const p: ProductoParaDecidir = { ...base, clase: "test", compras: { ordenes: 0 }, tests: [{ estado: "winner" }] };
+  assert.deepEqual(puntos(p), ["winner_sin_comprar"]);
+  assert.deepEqual(puntos({ ...p, compradoComo: { id: "x" } }), []);
+});

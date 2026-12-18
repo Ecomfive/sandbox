@@ -39,6 +39,8 @@ export interface ProductoParaDecidir {
    * producto simple (OC-1177 compró los parches; el winner era el 2x1) y el pack nunca tiene orden propia.
    */
   componentesComprados?: boolean;
+  /** Alguien anotó que ya se compra con otro producto (migración 1041, 17 dic 2026): cuenta como comprado sin unir las fichas. */
+  compradoComo?: { id: string } | null;
   /** Unidades en Dropi según la última lectura (suma de sus publicaciones); null si no tiene publicación leída. */
   stockDropi: number | null;
 }
@@ -46,7 +48,7 @@ export interface ProductoParaDecidir {
 /** Los puntos «Para decidir» de un producto. */
 export function puntosParaDecidir(p: ProductoParaDecidir): PuntoDecidir[] {
   const puntos: PuntoDecidir[] = [];
-  const sinComprar = p.compras.ordenes === 0 && !p.componentesComprados;
+  const sinComprar = p.compras.ordenes === 0 && !p.componentesComprados && !p.compradoComo;
   if (p.clase === "fisico") {
     if (!p.foto) puntos.push("sin_foto");
     if (!p.asociaciones.length && !p.nombresDropi.length) puntos.push("sin_conectar");

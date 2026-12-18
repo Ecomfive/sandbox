@@ -56,6 +56,10 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
   const { data: filasPendientes } = await supabase.from("skus_maestros").select("id").eq("reparto_pendiente", true);
   const repartoPendiente = new Set(((filasPendientes ?? []) as { id: string }[]).map((f) => f.id));
 
+  // «Ya se compra como» (migración 1041). Va aparte: sin la migración la tabla no existe y la lista se carga igual.
+  const { data: filasComo } = await supabase.from("producto_comprado_como").select("sku_maestro_id, como_sku_id");
+  const comoDe = new Map(((filasComo ?? []) as { sku_maestro_id: string; como_sku_id: string }[]).filter((f) => f.sku_maestro_id !== f.como_sku_id).map((f) => [f.sku_maestro_id, f.como_sku_id]));
+
   // Los componentes de cada compuesto y lo enlazado a cada producto. Se trae lo que tiene enlace (no un `in` con todos los
   // ids: la dirección sería enorme).
   const [componentesFilas, variantes, dropi, enPedidos, fotos, numeros, lineasCompra, tests, winners, categorias, publicaciones, stockDropi] = await Promise.all([
@@ -282,6 +286,11 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     return propios === undefined && deVariantes.length === 0 ? null : (propios ?? 0) + deVariantes.reduce((t, n) => t + n, 0);
   };
 
+  const compradoComoDe = (id: string): FilaProducto["compradoComo"] => {
+    const como = porId.get(comoDe.get(id) ?? "");
+    return como ? { id: como.id, codigo: como.codigo, nombre: como.nombre, numero: numeroPorId.get(como.id) ?? null } : null;
+  };
+
   const filas: FilaProducto[] = lista.map((p) => ({
     id: p.id,
     codigo: p.codigo,
@@ -313,7 +322,8 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     compras: comprasDe(p.id),
     // Un pack o combo se compra por sus componentes: con todos comprados no es un «winner sin comprar» (17 dic 2026).
     componentesComprados:
-      p.tipo === "combo" && (listaPorCombo.get(p.id) ?? []).length > 0 && (listaPorCombo.get(p.id) ?? []).every((c) => (ordenesPorId.get(c.id)?.size ?? 0) > 0),
+      p.tipo === "combo" && (listaPorCombo.get(p.id) ?? []).length > 0 && (listaPorCombo.get(p.id) ?? []).every((c) => (ordenesPorId.get(c.id)?.size ?? 0) > 0 || comoDe.has(c.id)),
+    compradoComo: compradoComoDe(p.id),
     creado: p.creado_en.slice(0, 10),
     // Un producto con variantes muestra lo de sus variantes (sus publicaciones y fichas cuelgan de ellas): así no sale «sin conectar».
     asociaciones: [...(asociacionesPorSku.get(p.id) ?? []), ...(variantesPorPadre.get(p.id) ?? []).flatMap((v) => asociacionesPorSku.get(v.id) ?? [])],

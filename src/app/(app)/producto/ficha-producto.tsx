@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { CalendarioIcon, CatalogoIcon, ComprasIcon, EnlaceIcon, EnvioIcon, FlechaAbajoIcon, FlechaArribaIcon, InteligenciaIcon, InventarioIcon, MundoIcon, PapeleraIcon, ProductoIcon, TestIcon, VentasIcon } from "@/lib/nav-icons";
 import { DondeSeVende } from "./donde-se-vende";
 import { puntosParaDecidir } from "@/lib/producto/para-decidir";
+import { CompradoComoProducto } from "./comprado-como";
 import { ResultadoTestProducto } from "./test-producto";
 import { formatearFecha } from "@/lib/formato";
 import { NotasProducto } from "../inventario/notas-producto";
@@ -169,8 +170,11 @@ export function FichaProducto({
   // Desde el 23 nov 2026 (migración 0355) también los productos con variantes: sus variantes se unen con las del otro o pasan como nuevas.
   const sePuedeUnir = !!producto && puedeUnir && !producto.padre;
   const esTest = clase === "test";
+  // La marca «ya se compra como» recién puesta o quitada, mientras llega la fila nueva del servidor (vale solo para ese producto).
+  const [comoCambiado, setComoCambiado] = useState<{ id: string; como: FilaProducto["compradoComo"] } | null>(null);
+  const compradoComo = producto ? (comoCambiado?.id === producto.id ? comoCambiado.como : producto.compradoComo) ?? null : null;
   // En un winner sin comprar lo primero es decidir el pedido: «Dónde se vende» va arriba (17 dic 2026, pedido de Hernán); en los demás, abajo.
-  const vendeArriba = !!producto && puntosParaDecidir(producto).includes("winner_sin_comprar");
+  const vendeArriba = !!producto && puntosParaDecidir({ ...producto, compradoComo }).includes("winner_sin_comprar");
   const dondeSeVende = producto && producto.tipo !== "combo" && (
     <div className={`p-5 ${vendeArriba ? "border-b" : "border-t"} border-border`}>
       <Seccion icono={InteligenciaIcon} titulo="Dónde se vende">
@@ -240,6 +244,15 @@ export function FichaProducto({
         // arriba en un winner sin comprar y debajo en los demás; al final, la actividad. En pantallas angostas, una sola columna.
         <div className="@container min-h-0 flex-1 overflow-y-auto">
           <ExclusividadProducto key={`exclusividad-${producto.id}`} skuId={producto.id} />
+          {(vendeArriba || compradoComo) && (
+            <CompradoComoProducto
+              key={`como-${producto.id}`}
+              skuId={producto.id}
+              actual={compradoComo}
+              puedeEscribir={puedeEscribir}
+              alCambiar={(como) => setComoCambiado({ id: producto.id, como })}
+            />
+          )}
           {vendeArriba && dondeSeVende}
           <div className="grid grid-cols-1 gap-x-10 p-5 @3xl:grid-cols-2">
             <div className="flex min-w-0 flex-col divide-y divide-border">
