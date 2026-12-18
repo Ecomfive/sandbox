@@ -18,6 +18,7 @@ import {
   type TokensIcomfly,
 } from "./icomfly-oauth";
 import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
+import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
 import { argumentosPara, canalesYNumeros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
@@ -325,6 +326,30 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   return { resumen };
 }
 
+/** Cuántos flujos se leen, como mucho, para reconocer sus mensajes (cada uno es una llamada de solo lectura a iComfly). */
+const MAX_FLUJOS_A_LEER = 40;
+
+/**
+ * Los textos que mandan los flujos de automatización de la tienda (18 dic 2026): `reglas_automatizacion` da la lista y `ver_flujo` el detalle de cada uno, con el texto exacto de sus mensajes.
+ * Solo lectura. Sirve para saber si un mensaje del equipo sin nombre lo mandó un flujo o una persona (`flujos-icomfly.ts`). Devuelve los textos, cuántos flujos se leyeron y, si algo falló, por qué.
+ */
+export async function textosDeFlujosDeIcomfly(supabase: SupabaseClient, tiendaId: string): Promise<{ textos: string[]; flujos: number; error?: string }> {
+  const lista = await herramientaIcomfly(supabase, tiendaId, "reglas_automatizacion", { solo_activas: false, limite: 100 });
+  if ("error" in lista) return { textos: [], flujos: 0, error: lista.error.slice(0, 200) };
+  const ids = idsDeFlujos(lista.datos, MAX_FLUJOS_A_LEER);
+  const textos: string[] = [];
+  let leidos = 0;
+  for (let i = 0; i < ids.length; i += 6) {
+    const tanda = await Promise.all(ids.slice(i, i + 6).map((id) => herramientaIcomfly(supabase, tiendaId, "ver_flujo", { flujo_id: id })));
+    for (const r of tanda) {
+      if ("error" in r) continue;
+      leidos++;
+      for (const t of textosDeFlujo(r.datos)) if (!textos.includes(t)) textos.push(t);
+    }
+  }
+  return { textos, flujos: leidos, ...(ids.length && !leidos ? { error: "iComfly no dejó leer ningún flujo" } : {}) };
+}
+
 /** Cuántos chats sin número se abren, como mucho, para ver si el detalle sí lo trae. */
 const MAX_SIN_NUMERO = 30;
 
@@ -451,6 +476,10 @@ async function flujosDeLosChats(
   for (const h of delFlujo) lineas.push(`  ${h.name}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 260)}`);
   const codigos = (datos: unknown) => `códigos: ${codigosDe(datos).join(", ") || "ninguno"}; nombres: ${nombresDeLista(datos, 20).join(" · ") || "ninguno"}`;
   for (const conversacion of conversacionesParaMirar(recientes, 3)) await mirar("ver_flujos_chat", { conversacion }, ["conversacion"], codigos);
+  // La forma de la lista de flujos y de un flujo (solo nombres de campos) y cuántos textos de flujos se reconocen: con ellos el chat distingue un flujo de una persona.
+  const reglas = await mirar("reglas_automatizacion", { limite: 100 }, ["limite"], (d) => `ids de flujos que se reconocen: ${idsDeFlujos(d).length}`);
+  const primero = idsDeFlujos(reglas)[0];
+  if (primero !== undefined) await mirar("ver_flujo", { flujo: primero }, ["flujo"], (d) => `textos de mensajes que se reconocen: ${textosDeFlujo(d).length}`);
 }
 
 /** Funciones de pedidos y envíos que se leen en la prueba (solo lecturas; nada de cambiar, crear, despachar ni cancelar). */

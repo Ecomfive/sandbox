@@ -64,7 +64,11 @@ function Burbuja({ m }: { m: MensajeChat }) {
         ? { texto: m.autor, desdeIcomfly: m.autorDesde === "icomfly", persona: true }
         : m.de === "bot"
           ? { texto: "🤖 Bot", desdeIcomfly: false, persona: false }
-          : { texto: "Equipo o flujo de iComfly", desdeIcomfly: false, persona: false };
+          : m.origenSinNombre === "flujo"
+            ? { texto: "Flujo de iComfly", desdeIcomfly: false, persona: false }
+            : m.origenSinNombre === "persona"
+              ? { texto: "Escrito en iComfly", desdeIcomfly: false, persona: false }
+              : { texto: "Equipo o flujo de iComfly", desdeIcomfly: false, persona: false };
   const media = m.mediaUrl && m.mediaTipo?.startsWith("image");
   return (
     <li
@@ -115,7 +119,11 @@ function Burbuja({ m }: { m: MensajeChat }) {
                   ? `Lo mandó ${quien.texto} desde el sistema`
                   : m.de === "bot"
                     ? "Lo mandó el bot de iComfly"
-                    : "Lo mandó una persona del equipo desde iComfly o un flujo automático: iComfly no dice cuál ni quién"
+                    : m.origenSinNombre === "flujo"
+                      ? "Lo mandó un flujo automático de iComfly: dice lo mismo que el texto de uno de los flujos de la tienda"
+                      : m.origenSinNombre === "persona"
+                        ? "No dice lo mismo que ningún flujo de la tienda: lo escribió una persona directo en iComfly (iComfly no dice quién)"
+                        : "Lo mandó una persona del equipo desde iComfly o un flujo automático: iComfly no dice cuál ni quién"
             }
           >
             {quien.texto}

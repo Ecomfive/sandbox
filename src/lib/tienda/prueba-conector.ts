@@ -28,7 +28,7 @@ export const sinDatos = (t: string) =>
     .trim();
 
 /** Qué valor se le da a un parámetro, según cómo se llame. */
-export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion" | "pedido" | "estado";
+export type Dato = "limite" | "dias" | "etiqueta" | "etiquetaId" | "texto" | "conversacion" | "pedido" | "estado" | "flujo";
 export type Valores = Partial<Record<Dato, string | number>>;
 
 function datoDe(nombre: string, tipo: string): Dato | null {
@@ -36,6 +36,7 @@ function datoDe(nombre: string, tipo: string): Dato | null {
   if (/^(limite|limit|top|cantidad|max|n)$/.test(n)) return "limite";
   if (/^(dias|days|ultimos_dias|rango_dias)$/.test(n)) return "dias";
   if (/conversa|conversation|chat_id/.test(n)) return "conversacion";
+  if (/^(flujo_id|flow_id|flujo|flow)$/.test(n)) return "flujo";
   if (/^(pedido|order|orden|pedido_id|order_id|orden_id|id_pedido|numero_pedido|order_number|pedidoid|orderid|identificador)$/.test(n)) return "pedido";
   if (/^(estado|status)$/.test(n)) return "estado";
   if (/etiqueta|label|tag/.test(n)) return /(^|_)id$/.test(n) || tipo === "integer" || tipo === "number" ? "etiquetaId" : "etiqueta";
