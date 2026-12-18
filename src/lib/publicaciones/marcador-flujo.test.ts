@@ -636,6 +636,33 @@ test("fotos: un PNG chico que Dropi corta siempre sin responder se reintenta una
   }
 });
 
+test("fotos: si el PNG y también el JPG se cortan sin respuesta, el error lista cada intento (para saber si el reintento corrió)", async () => {
+  const g = globalThis as Obj;
+  g.createImageBitmap = async () => ({ width: 1200, height: 1200, close() {} });
+  g.OffscreenCanvas = class {
+    getContext() {
+      return { fillStyle: "", fillRect() {}, drawImage() {} };
+    }
+    async convertToBlob(o: Obj) {
+      return new Blob([new Uint8Array(150_000)], { type: o.type });
+    }
+  };
+  // Las pausas del reintento (3 y 6 s) no se esperan en la prueba.
+  const esperaReal = globalThis.setTimeout;
+  (globalThis as Obj).setTimeout = ((f: () => void) => esperaReal(f, 0)) as typeof setTimeout;
+  try {
+    const d = crearDropi({ pngCortado: true, fallaNombre: "c." });
+    const [r] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: { ...completo, fotos: ["a.png", "b.png", "c.png"].map(foto) } }]);
+    assert.equal(r.ok, false);
+    assert.match(String(r.error), /Failed to fetch/);
+    assert.match(String(r.error), /intentos: PNG 0,4 MB: sin respuesta → PNG 0,4 MB: sin respuesta → JPEG 0,1 MB: sin respuesta → JPEG 0,1 MB: sin respuesta/);
+  } finally {
+    (globalThis as Obj).setTimeout = esperaReal;
+    delete g.createImageBitmap;
+    delete g.OffscreenCanvas;
+  }
+});
+
 test("fotos: si el navegador no puede reducir una foto pesada y Dropi la corta, el error dice cuánto pesa", async () => {
   const d = crearDropi({ grandes: true, maxSubida: 1_000_000 });
   const [r] = await aplicar(d, [{ ...base, id: "p1", tipo: "crear", producto: 0, datos: { ...completo, fotos: ["a.png", "b.png", "c.png"].map(foto) } }]);
