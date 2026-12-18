@@ -77,6 +77,7 @@ const DECIDIR: Tarjeta[] = [
   }),
   porPunto("nunca_comprado", "Nunca comprados", ComprasIcon, "ambar", "Activos sin ninguna orden de compra"),
   porPunto("winner_sin_comprar", "Winners sin comprar", TuWinnerIcon, "verde", "Ganaron el test y no tienen orden de compra (por prioridad del CPA)"),
+  porPunto("por_pedir", "Por pedir", ComprasIcon, "violeta", "Marcados «Pedir» en un país y sin compra todavía allí (filtra por «Pedir en»)"),
   porPunto("categoria_revisar", "Categoría a revisar", EtiquetaIcon, "violeta", "Sin categoría o por confirmar"),
 ];
 

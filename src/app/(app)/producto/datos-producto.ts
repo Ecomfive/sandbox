@@ -60,6 +60,15 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
   const { data: filasComo } = await supabase.from("producto_comprado_como").select("sku_maestro_id, como_sku_id");
   const comoDe = new Map(((filasComo ?? []) as { sku_maestro_id: string; como_sku_id: string }[]).filter((f) => f.sku_maestro_id !== f.como_sku_id).map((f) => [f.sku_maestro_id, f.como_sku_id]));
 
+  // Los países donde se decidió «Pedir» en «Dónde se vende» (migración 1042). Va aparte: sin la migración la lista se carga igual.
+  const { data: filasPedir } = await supabase.from("producto_mercado").select("sku_maestro_id, cantidad, paises(codigo)").eq("decision", "pedir");
+  const pedirPorId = new Map<string, { pais: string; cantidad: number | null }[]>();
+  for (const f of (filasPedir ?? []) as { sku_maestro_id: string; cantidad: number | null; paises: unknown }[]) {
+    const pais = unoDe(f.paises as { codigo: string } | { codigo: string }[] | null)?.codigo ?? "";
+    if (!pais || !puedeVerPais(usuario.paisesPermitidos, pais)) continue;
+    pedirPorId.set(f.sku_maestro_id, [...(pedirPorId.get(f.sku_maestro_id) ?? []), { pais, cantidad: f.cantidad === null ? null : Number(f.cantidad) }]);
+  }
+
   // Los componentes de cada compuesto y lo enlazado a cada producto. Se trae lo que tiene enlace (no un `in` con todos los
   // ids: la dirección sería enorme).
   const [componentesFilas, variantes, dropi, enPedidos, fotos, numeros, lineasCompra, tests, winners, categorias, publicaciones, stockDropi] = await Promise.all([
@@ -200,6 +209,8 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
   // Unidades compradas por producto (las líneas vinculadas en Compras); un producto con variantes suma las de sus variantes.
   const padreDe = new Map(lista.filter((p) => p.padre_id).map((p) => [p.id as string, p.padre_id as string]));
   const compradoPorId = new Map<string, number>();
+  // En qué países ya hay compra de cada producto (para que «Pedir» deje de estar pendiente cuando ya se compró allí).
+  const paisesCompradosPorId = new Map<string, Set<string>>();
   // En qué órdenes está cada producto y la última (por su fecha de creación), para la tarjeta de la lista.
   const ordenesPorId = new Map<string, Map<string, { numero: number; fecha: string }>>();
   for (const l of lineasCompra) {
@@ -213,6 +224,7 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     const padre = padreDe.get(l.sku_maestro_id);
     for (const id of padre ? [l.sku_maestro_id, padre] : [l.sku_maestro_id]) {
       compradoPorId.set(id, (compradoPorId.get(id) ?? 0) + n);
+      if (paisCompra) paisesCompradosPorId.set(id, (paisesCompradosPorId.get(id) ?? new Set<string>()).add(paisCompra));
       if (compra) {
         const m = ordenesPorId.get(id) ?? new Map<string, { numero: number; fecha: string }>();
         m.set(l.compra_id, { numero: Number(compra.numero), fecha: compra.creado_en });
@@ -320,6 +332,8 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     componentes: p.tipo === "combo" ? (componentesPorCombo.get(p.id) ?? []).join(", ") : "",
     listaComponentes: p.tipo === "combo" ? (listaPorCombo.get(p.id) ?? []).map((c) => ({ ...c, foto: fotoPorId.get(c.id) ?? null })) : [],
     compras: comprasDe(p.id),
+    // «Pedir» sigue pendiente mientras no haya compra de ese producto en ese país.
+    porPedir: (pedirPorId.get(p.id) ?? []).filter((x) => !paisesCompradosPorId.get(p.id)?.has(x.pais)).sort((a, b) => a.pais.localeCompare(b.pais)),
     // Un pack o combo se compra por sus componentes: con todos comprados no es un «winner sin comprar» (17 dic 2026).
     componentesComprados:
       p.tipo === "combo" && (listaPorCombo.get(p.id) ?? []).length > 0 && (listaPorCombo.get(p.id) ?? []).every((c) => (ordenesPorId.get(c.id)?.size ?? 0) > 0 || comoDe.has(c.id)),

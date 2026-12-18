@@ -11,6 +11,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { formatearFecha } from "@/lib/formato";
 import { ProductoIcon } from "@/lib/nav-icons";
+import { pedirPendienteDe, type PedirPendiente } from "./pedir-pendiente-actions";
 import { actualizarProductoCompra, agregarProductoCompra, obtenerProductosCompra, productosComprables, quitarProductoCompra, type ItemCompra, type ProductoComprable } from "./actions";
 import { useConfirmarProductoActivo } from "./confirmar-producto-activo";
 import { usd } from "./calculos-compras";
@@ -177,6 +178,22 @@ export function ProductosCompra({
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<OpcionSkuMaestro | null>(null);
   const [cantidad, setCantidad] = useState("");
+  // Los países donde se decidió «Pedir» el producto elegido y todavía no se compró (Producto › Dónde se vende).
+  const [porPedir, setPorPedir] = useState<PedirPendiente[]>([]);
+  const elegidoId = elegido?.id ?? null;
+  useEffect(() => {
+    let vigente = true;
+    if (!elegidoId) {
+      setPorPedir([]);
+      return;
+    }
+    void pedirPendienteDe(elegidoId)
+      .then((r) => vigente && setPorPedir(r.paises))
+      .catch(() => vigente && setPorPedir([]));
+    return () => {
+      vigente = false;
+    };
+  }, [elegidoId]);
   // Cantidades por variante cuando el producto elegido tiene variantes.
   const [porVariante, setPorVariante] = useState<Record<string, string>>({});
   const [pendiente, start] = useTransition();
@@ -344,6 +361,11 @@ export function ProductosCompra({
                   placeholder="Código o nombre del producto"
                 />
               </label>
+              {porPedir.length > 0 && (
+                <p role="status" className="m-0 rounded-md bg-primario-suave px-2.5 py-1.5 text-xs text-primario">
+                  <b>Marcado para pedir</b> en {porPedir.map((x) => `${x.nombre}${x.cantidad ? ` (${x.cantidad.toLocaleString("es-PA")} u.)` : ""}`).join(", ")}. Si esta compra es de otro país, revisa que sea la correcta.
+                </p>
+              )}
               {variantesElegido.length > 0 && (
                 <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
                   <legend className="mb-1 text-xs text-muted-foreground">Cantidad por variante (deja vacías las que no se compran):</legend>
