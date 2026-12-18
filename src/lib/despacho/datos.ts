@@ -6,7 +6,7 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { SIN_TIENDA } from "@/lib/finanzas/tiendas-permitidas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
-import { etiquetaLimpia, grupoDevolucion, sinDuplicados } from "./etiquetas";
+import { etiquetaLimpia, grupoDevolucion, grupoPorAsesores, sinDuplicados } from "./etiquetas";
 
 export type Clase = "ciudad" | "devolucion";
 
@@ -85,7 +85,8 @@ export function aFila(r: Record<string, unknown>, clase: Clase): FilaTablero {
     dia,
     desdePanel: r.marcado_desde === "panel",
     marcadoEn: (r.marcado_en as string | null) ?? null,
-    grupo: clase === "devolucion" ? grupoDevolucion(r.grupo as string | null) : (dia ?? "Sin día"),
+    // Con DESINTEGRADO o RECHAZADO de los asesores, la fila va a Rechazados / cancelados aunque Monday la tenga todavía en otro grupo (mover una fila de grupo no siempre cambia su fecha en Monday y no se lee).
+    grupo: clase === "devolucion" ? (grupoPorAsesores(r.estado_asesores as string | null) ?? grupoDevolucion(r.grupo as string | null)) : (dia ?? "Sin día"),
     posicion: Number(r.posicion) || 0,
   };
 }

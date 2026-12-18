@@ -357,3 +357,16 @@ test("un tablero de devoluciones se lee entero en cada vuelta; los de repartidor
   assert.equal(esTableroDeDevoluciones("July Calle"), false);
   assert.equal(esTableroDeDevoluciones("Deimibel Ciudad"), false);
 });
+
+test("debeActualizarDesdeMonday: un ítem que se movió de tablero se lee de Monday aunque se haya editado aquí (2542 de Kenku, 18 dic 2026)", async () => {
+  const { debeActualizarDesdeMonday } = await import("./sincronizar");
+  const local = { editado_en: "2026-12-09T19:49:00Z", actualizado_monday: "2026-12-09T19:49:10Z", tablero_id: "111" };
+  // Mismo tablero y la misma fecha de Monday: lo editado aquí se respeta.
+  assert.equal(debeActualizarDesdeMonday(local, "2026-12-09T19:49:10Z", "111"), false);
+  // Otro tablero: se movió, aunque la fecha de Monday no haya cambiado.
+  assert.equal(debeActualizarDesdeMonday(local, "2026-12-09T19:49:10Z", "222"), true);
+  // Sin saber el tablero, como antes.
+  assert.equal(debeActualizarDesdeMonday(local, "2026-12-09T19:49:10Z"), false);
+  // Una fila sin edición propia siempre entra.
+  assert.equal(debeActualizarDesdeMonday({ editado_en: null, tablero_id: "111" }, null, "222"), true);
+});
