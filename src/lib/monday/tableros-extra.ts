@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizar } from "../finanzas/clasificacion";
-import { COLUMNA_GRUPO, COLUMNA_NOMBRE, completarMapeo, CONSULTA_COLUMNAS, CONSULTA_SIGUIENTE, consultaPrimeraDesde, ITEMS_POR_PAGINA, cambioDesde, despachoDeItem, faltaCompletar, leerColumnas, leerMapeo, leerPagina, leerReglasEstado, sugerirMapeo, type ColumnaTablero, type MapeoColumnas } from "./columnas";
+import { COLUMNA_GRUPO, COLUMNA_NOMBRE, completarMapeo, CONSULTA_COLUMNAS, CONSULTA_PRIMERA, CONSULTA_SIGUIENTE, consultaPrimeraDesde, ITEMS_POR_PAGINA, cambioDesde, despachoDeItem, faltaCompletar, leerColumnas, leerMapeo, leerPagina, leerReglasEstado, sugerirMapeo, type ColumnaTablero, type MapeoColumnas } from "./columnas";
 import { consultarMonday, guardarDespachos, mondayConfigurado } from "./sincronizar";
 
 /**
@@ -29,6 +29,9 @@ export function mapeoPorTitulos(mapeo: MapeoColumnas, principal: ColumnaTablero[
   }
   return salida.pedido && salida.estado ? salida : null;
 }
+
+/** ¿Es un tablero de devoluciones? («Devoluciones Kenku», «Devoluciones Oferfy»…): sus ítems se guardan con la clase «devolucion». */
+export const esTableroDeDevoluciones = (nombre: string) => /^devoluc/i.test(nombre);
 
 /** Lee los tableros de los repartidores que alcancen antes de `limite`. Sin la migración 0282 o sin tableros, no hace nada. */
 export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite: number): Promise<string> {
@@ -84,11 +87,15 @@ export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite:
       let guardados = 0;
       while (primera || cursor) {
         if (!primera && Date.now() > limite) break;
-        const json = primera ? await consultarMonday(consultaPrimeraDesde(t.cursor_actualizado), { ids: [t.tablero_id], limit: ITEMS_POR_PAGINA }) : await consultarMonday(CONSULTA_SIGUIENTE, { cursor, limit: ITEMS_POR_PAGINA });
+        // Un tablero de devoluciones se lee ENTERO en cada vuelta (18 dic 2026, asesor de Kenku: los pedidos 2542 y 2571 estaban en Monday y no salían en el sistema, y 2305 y 2363, ya cancelados, seguían en
+        // «Devolución ciudad»): un ítem que se mueve de tablero o de grupo no siempre cambia su «última actualización» en Monday, y la lectura de solo lo actualizado no lo ve. Son pocos ítems (decenas o
+        // un centenar por tablero), así que leerlos todos cuesta una página.
+        const completa = esTableroDeDevoluciones(t.nombre);
+        const json = primera ? await consultarMonday(completa ? CONSULTA_PRIMERA : consultaPrimeraDesde(t.cursor_actualizado), { ids: [t.tablero_id], limit: ITEMS_POR_PAGINA }) : await consultarMonday(CONSULTA_SIGUIENTE, { cursor, limit: ITEMS_POR_PAGINA });
         primera = false;
         const pagina = leerPagina(json);
-        const cambiados = pagina.items.filter((i) => cambioDesde(i, t.cursor_actualizado));
-        guardados += await guardarDespachos(supabase, t.tablero_id, cambiados.map((i) => despachoDeItem(i, mapeo, reglas)), unidades, /^devoluc/i.test(t.nombre) ? "devolucion" : "ciudad", t.prueba === true);
+        const cambiados = completa ? pagina.items : pagina.items.filter((i) => cambioDesde(i, t.cursor_actualizado));
+        guardados += await guardarDespachos(supabase, t.tablero_id, cambiados.map((i) => despachoDeItem(i, mapeo, reglas)), unidades, esTableroDeDevoluciones(t.nombre) ? "devolucion" : "ciudad", t.prueba === true);
         leidos += pagina.items.length;
         const max = pagina.items.map((i) => i.updated_at ?? "").filter(Boolean).sort().at(-1) ?? null;
         if (max && (!maximo || max > maximo)) maximo = max;

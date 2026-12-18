@@ -349,3 +349,11 @@ test("debeActualizarDesdeMonday: trae cambios posteriores de Monday sin pisar el
   assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z" }, null), false);
   assert.equal(debeActualizarDesdeMonday({ editado_en: "2026-12-09T10:00:00Z" }, "2026-12-09T09:59:00Z"), false);
 });
+
+test("un tablero de devoluciones se lee entero en cada vuelta; los de repartidores, solo lo actualizado", async () => {
+  const { esTableroDeDevoluciones } = await import("./tableros-extra");
+  assert.equal(esTableroDeDevoluciones("Devoluciones Kenku"), true);
+  assert.equal(esTableroDeDevoluciones("DEVOLUCIONES OFERFY"), true);
+  assert.equal(esTableroDeDevoluciones("July Calle"), false);
+  assert.equal(esTableroDeDevoluciones("Deimibel Ciudad"), false);
+});
