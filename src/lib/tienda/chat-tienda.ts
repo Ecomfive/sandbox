@@ -22,8 +22,18 @@ export interface MensajeChat {
    * (un mensaje del 7 de diciembre visto el 9 salía «del 9» y la ventana de 24 h salía abierta sin estarlo). Con una hora así no se decide la ventana.
    */
   aprox?: boolean;
-  /** Quién del equipo lo mandó desde el sistema. */
+  /** Quién del equipo lo mandó: desde el sistema (lo anotamos nosotros) o, si lo escribió directo en iComfly, la persona que iComfly dice (cruzada con nuestros usuarios). */
   autor: string | null;
+  /** De dónde sale `autor`: «sistema» = lo mandó desde aquí; «icomfly» = lo escribió directo en iComfly. */
+  autorDesde?: "sistema" | "icomfly";
+  /** Lo que iComfly dice de quién escribió un mensaje del equipo, tal cual (todavía sin cruzar con nuestros usuarios). */
+  remitente?: RemitenteIcomfly | null;
+}
+
+/** La persona que iComfly marca como autora de un mensaje del equipo: su nombre o su correo, según lo que traiga. */
+export interface RemitenteIcomfly {
+  nombre: string | null;
+  email: string | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -49,6 +59,125 @@ export function quienDe(m: {
     : "equipo";
 }
 
+/** Las llaves donde iComfly puede decir quién escribió un mensaje (no se conoce su forma exacta: se prueban estas, de la más precisa a la más general). */
+const LLAVES_DE_NOMBRE = [
+  "sender_name",
+  "agent_name",
+  "user_name",
+  "sent_by_name",
+  "author_name",
+  "operator_name",
+  "advisor_name",
+  "asesor_nombre",
+  "responder_name",
+  "sent_by",
+  "sender",
+  "agent",
+  "user",
+  "author",
+  "operator",
+  "advisor",
+  "asesor",
+  "created_by",
+  "responder",
+  "staff",
+] as const;
+const LLAVES_DE_CORREO = ["sender_email", "agent_email", "user_email", "sent_by_email", "author_email", "operator_email", "advisor_email"] as const;
+/** Una palabra de rol («bot», «agent»…) no es el nombre de una persona. */
+const ES_UN_ROL = /^(bot|ai|ia|api|agent|agente|user|usuario|human|humano|system|sistema|contact|contacto|customer|cliente|assistant|asistente|flow|flujo|automation|automatizacion|admin|operator|staff|equipo|team|me|you)$/i;
+
+/** Un nombre o un correo suelto: texto limpio, que no sea un rol ni un número de id. */
+function textoDePersona(v: unknown): RemitenteIcomfly | null {
+  const t = txt(v).replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!t || ES_UN_ROL.test(t) || /^\d+$/.test(t)) return null;
+  return t.includes("@") ? { nombre: null, email: t.toLowerCase() } : { nombre: t, email: null };
+}
+
+/**
+ * Quién escribió un mensaje del equipo según iComfly (la persona que lo mandó desde su panel, no el bot). Busca un nombre o un correo en los campos habituales, sea un texto o un objeto
+ * `{ name, email }`. null si iComfly no dice quién fue.
+ */
+export function remitenteDeIcomfly(m: Obj): RemitenteIcomfly | null {
+  let nombre: string | null = null;
+  let email: string | null = null;
+  const sumar = (r: RemitenteIcomfly | null) => {
+    if (!r) return;
+    nombre ??= r.nombre;
+    email ??= r.email;
+  };
+  for (const llave of LLAVES_DE_NOMBRE) {
+    const v = m[llave];
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const o = v as Obj;
+      sumar(textoDePersona(o.full_name ?? o.name ?? o.display_name ?? o.nombre ?? o.username));
+      sumar(textoDePersona(o.email ?? o.correo));
+    } else sumar(textoDePersona(v));
+    if (nombre) break;
+  }
+  for (const llave of LLAVES_DE_CORREO) {
+    sumar(textoDePersona(m[llave]));
+    if (email) break;
+  }
+  return nombre || email ? { nombre, email } : null;
+}
+
+/** Una persona de nuestro sistema (para reconocer a quien iComfly dice que escribió). */
+export interface PersonaDelSistema {
+  nombre: string | null;
+  email: string | null;
+}
+
+const sinAcentos = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Cruza lo que dice iComfly con nuestros usuarios: primero por correo, después por nombre (igual, o todas las palabras del más corto dentro del más largo, solo si una sola persona coincide).
+ * Si no es de nuestro sistema, devuelve el nombre tal como lo dice iComfly (o la parte local del correo).
+ */
+export function personaDelRemitente(r: RemitenteIcomfly, personas: PersonaDelSistema[]): { nombre: string; delSistema: boolean } | null {
+  if (r.email) {
+    const p = personas.find((x) => x.email && x.email.trim().toLowerCase() === r.email);
+    if (p) return { nombre: p.nombre?.trim() || r.email.split("@")[0], delSistema: true };
+  }
+  if (r.nombre) {
+    const buscado = sinAcentos(r.nombre);
+    const palabrasBuscado = buscado.split(" ").filter(Boolean);
+    const iguales = personas.filter((p) => p.nombre && sinAcentos(p.nombre) === buscado);
+    const candidatas =
+      iguales.length === 1
+        ? iguales
+        : personas.filter((p) => {
+            if (!p.nombre) return false;
+            const palabrasP = sinAcentos(p.nombre).split(" ").filter(Boolean);
+            const [corto, largo] = palabrasBuscado.length <= palabrasP.length ? [palabrasBuscado, palabrasP] : [palabrasP, palabrasBuscado];
+            // Una sola palabra (un primer nombre) solo vale como primera palabra del otro; con más, todas tienen que estar.
+            return corto.length === 1 ? largo[0] === corto[0] : corto.every((w) => largo.includes(w));
+          });
+    if (candidatas.length === 1) return { nombre: candidatas[0].nombre!.trim(), delSistema: true };
+    return { nombre: r.nombre, delSistema: false };
+  }
+  return r.email ? { nombre: r.email.split("@")[0], delSistema: false } : null;
+}
+
+/**
+ * A los mensajes del equipo que nadie anotó desde el sistema les pone la persona que iComfly dice que los escribió (cruzada con nuestros usuarios). Quita `remitente` de todos: el correo
+ * de iComfly se queda en el servidor y al navegador solo llega el nombre.
+ */
+export function conRemitentes(mensajes: MensajeChat[], personas: PersonaDelSistema[]): MensajeChat[] {
+  return mensajes.map((m) => {
+    const { remitente, ...resto } = m;
+    if (m.de !== "equipo" || m.autor || !remitente) return resto;
+    const p = personaDelRemitente(remitente, personas);
+    return p ? { ...resto, autor: p.nombre, autorDesde: "icomfly" as const } : resto;
+  });
+}
+
 const fechaIso = (v: unknown) =>
   typeof v === "string" && v.trim() && !Number.isNaN(Date.parse(v)) ? v.trim() : null;
 
@@ -66,10 +195,11 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         fechaIso(m.sent_at) ??
         fechaIso(m.fecha) ??
         fechaIso(m.enviado_en);
+      const de = quienDe(m);
       return {
         id: entero(m.id)!,
         conversacionId: entero(m.conversation_id),
-        de: quienDe(m),
+        de,
         tipo: txt(m.message_type) || "text",
         texto: txt(m.content),
         estado: txt(m.status) || null,
@@ -78,6 +208,8 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         transcripcion: txt(m.transcripcion) || null,
         vistoEn: fecha,
         autor: null,
+        // Solo de lo que escribió una persona (no el bot): quién dice iComfly que fue.
+        ...(de === "equipo" ? { remitente: remitenteDeIcomfly(m) } : {}),
       };
     })
     .sort((a, b) => a.id - b.id);
@@ -100,6 +232,7 @@ export function conLoNuestro(
       vistoEn: deIcomfly || n.vistoEn || null,
       aprox: !deIcomfly && !!n.vistoEn && n.autor === null,
       autor: n.autor,
+      ...(n.autor ? { autorDesde: "sistema" as const } : {}),
     };
   });
 }

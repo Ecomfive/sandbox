@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formaDe, primeraConversacion } from "./forma-conector";
+import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
 
 const respuesta = {
   conversaciones: [
@@ -24,4 +24,20 @@ test("un teléfono usado como nombre de campo no se escribe", () => {
 test("la primera conversación", () => {
   assert.equal(primeraConversacion(respuesta), 41);
   assert.equal(primeraConversacion({}), null);
+});
+
+test("los chats que se abren: primero donde pudo escribir una persona", () => {
+  const datos = {
+    conversaciones: [
+      { id: 1, last_message_sender: "contact" },
+      { id: 2, last_message_sender: "bot" },
+      { id: 3, last_message_sender: "agent" },
+      { id: 4, last_message_sender: null },
+      { id: 5, last_message_sender: "user" },
+      { id: "x" },
+    ],
+  };
+  assert.deepEqual(conversacionesParaMirar(datos, 4), [3, 5, 1, 2]);
+  assert.deepEqual(conversacionesParaMirar(datos, 2), [3, 5]);
+  assert.deepEqual(conversacionesParaMirar(null), []);
 });

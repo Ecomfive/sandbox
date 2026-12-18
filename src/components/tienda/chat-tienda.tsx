@@ -55,23 +55,23 @@ function Burbuja({ m }: { m: MensajeChat }) {
       : m.de === "bot"
         ? "self-end bg-muted"
         : "self-end bg-primario-suave";
+  // Quién lo mandó va abajo, en la línea de la hora (pedido de Jhokser, 18 dic 2026: ver qué asesor escribió cada mensaje para corregirlo si salió mal). Un nombre anotado manda aunque
+  // iComfly marque el mensaje como del bot; sin nombre, el bot dice «Bot» y lo de una persona, «Equipo».
   const quien =
-    m.de === "bot"
-      ? "🤖 Bot de iComfly"
-      : m.de === "equipo"
-        ? (m.autor ?? "Equipo")
-        : null;
+    m.de === "cliente"
+      ? null
+      : m.autor
+        ? { texto: m.autor, desdeIcomfly: m.autorDesde === "icomfly", persona: true }
+        : m.de === "bot"
+          ? { texto: "🤖 Bot", desdeIcomfly: false, persona: false }
+          : { texto: "Equipo", desdeIcomfly: false, persona: false };
   const media = m.mediaUrl && m.mediaTipo?.startsWith("image");
   return (
     <li
       className={`group relative max-w-[85%] rounded-xl px-3 py-1.5 text-sm shadow-sm ${lado} ${m.tipo === "template" ? "border-l-[3px] border-primario" : ""}`}
     >
-      {quien && (
-        <span
-          className={`block text-[10.5px] font-semibold ${m.de === "bot" ? "text-muted-foreground" : "text-primario"}`}
-        >
-          {m.tipo === "template" ? `📋 Plantilla · ${quien}` : quien}
-        </span>
+      {m.tipo === "template" && m.de !== "cliente" && (
+        <span className="block text-[10.5px] font-semibold text-primario">📋 Plantilla</span>
       )}
       {media && (
         // eslint-disable-next-line @next/next/no-img-element
@@ -105,15 +105,33 @@ function Burbuja({ m }: { m: MensajeChat }) {
         </p>
       )}
       <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground tabular-nums">
+        {quien && (
+          <span
+            className={`max-w-[11rem] truncate ${quien.persona ? "font-semibold text-foreground/80" : ""}`}
+            title={
+              quien.desdeIcomfly
+                ? `${quien.texto}: lo escribió directo en iComfly`
+                : quien.persona
+                  ? `Lo mandó ${quien.texto} desde el sistema`
+                  : m.de === "bot"
+                    ? "Lo mandó el bot de iComfly"
+                    : "Lo mandó una persona del equipo; iComfly no dice quién"
+            }
+          >
+            {quien.texto}
+            {quien.desdeIcomfly ? " · iComfly" : ""}
+          </span>
+        )}
         {m.vistoEn && (
           <span title={m.aprox ? "Hora aproximada: iComfly no dio la hora de este mensaje; es cuando el sistema lo vio, y pudo llegar antes." : undefined}>
+            {quien ? "· " : ""}
             {m.aprox ? "≈ " : ""}
             <FechaHora iso={m.vistoEn} />
           </span>
         )}
         {m.de !== "cliente" && m.estado && (
           <span>
-            {m.vistoEn ? "· " : ""}
+            {m.vistoEn || quien ? "· " : ""}
             {m.estado === "read"
               ? "✓✓ leído"
               : m.estado === "delivered"

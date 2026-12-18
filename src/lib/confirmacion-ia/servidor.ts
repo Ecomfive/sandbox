@@ -10,7 +10,7 @@ import { unidadesConIa } from "./por-tienda";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pedirIA, pedirIAEn, proveedoresConectados, type ProveedorIA } from "@/lib/publicaciones/ia/proveedor";
 import { esErrorDeVentana, telefonoParaIcomfly, ventana24 } from "@/lib/tienda/chat-tienda";
-import { leerChat } from "@/lib/tienda/chat-tienda-datos";
+import { anotarAutor, leerChat } from "@/lib/tienda/chat-tienda-datos";
 import { herramientaIcomfly, conexionesIcomfly } from "@/lib/tienda/icomfly";
 import { etiquetasDe, mismaTiendaUnidad, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { destinatariosDe } from "@/lib/compras/llegadas-servidor";
@@ -183,7 +183,10 @@ export async function revisarChatDelPedido(supabase: SupabaseClient, ordenId: st
  * Le pide al cliente por WhatsApp (iComfly) lo que falta de la dirección. Solo escribe libre con la ventana de 24 horas abierta; si no, queda pendiente de una plantilla (nunca escribe
  * libre fuera de ella). No pausa el bot del chat: el cliente va a contestar y esa respuesta le llega.
  */
-async function pedirDatoPorWhatsapp(supabase: SupabaseClient, o: OrdenParaAnalizar, texto: string, antes?: PreguntaChat): Promise<{ estado: EstadoMensaje; error?: string }> {
+/** Quién queda como autor del mensaje en el chat cuando lo manda el análisis solo (sin una persona que lo pulsara). */
+const AUTOR_DEL_ANALISIS = { id: null, nombre: "Confirmación con IA" };
+
+async function pedirDatoPorWhatsapp(supabase: SupabaseClient, o: OrdenParaAnalizar, texto: string, antes?: PreguntaChat, persona: { id: string | null; nombre: string } = AUTOR_DEL_ANALISIS): Promise<{ estado: EstadoMensaje; error?: string }> {
   if (!o.tiendaId) return { estado: "error", error: "La tienda no está en Gestión de tienda." };
   const con = await conexionesIcomfly(supabase, [o.tiendaId]);
   if (!con?.get(o.tiendaId)?.conectado) return { estado: "error", error: "La tienda no está conectada a iComfly." };
@@ -202,6 +205,8 @@ async function pedirDatoPorWhatsapp(supabase: SupabaseClient, o: OrdenParaAnaliz
   }
   const r = await herramientaIcomfly(supabase, o.tiendaId, "enviar_mensaje_whatsapp", { telefono, mensaje: texto });
   if ("error" in r) return esErrorDeVentana(r.error) ? { estado: "pendiente_plantilla" } : { estado: "error", error: r.error };
+  // Queda anotado quién lo mandó (la persona que pulsó el botón o, si fue solo, la Confirmación con IA) para verlo debajo del mensaje en el chat.
+  await anotarAutor(supabase, o.tiendaId, telefono, persona).catch(() => undefined);
   return { estado: "enviado" };
 }
 
@@ -244,10 +249,10 @@ export async function armarMensajeDato(supabase: SupabaseClient, ordenId: string
 }
 
 /** Manda ese mensaje por iComfly (solo con la ventana de 24 horas abierta; si no, queda pendiente de una plantilla). Lo llama una persona desde la pantalla, nunca el análisis. */
-export async function enviarMensajeDato(supabase: SupabaseClient, ordenId: string, texto: string): Promise<{ estado: EstadoMensaje; error?: string }> {
+export async function enviarMensajeDato(supabase: SupabaseClient, ordenId: string, texto: string, persona?: { id: string | null; nombre: string }): Promise<{ estado: EstadoMensaje; error?: string }> {
   const o = await cargarOrden(supabase, ordenId);
   if (!o) return { estado: "error", error: "El pedido no es de una tienda." };
-  return pedirDatoPorWhatsapp(supabase, o, texto);
+  return pedirDatoPorWhatsapp(supabase, o, texto, undefined, persona);
 }
 
 async function pedirAlModelo(proveedor: ProveedorIA, entrada: ReturnType<typeof armarEntrada>, numero: string | null, conAdelanto = true): Promise<ResultadoModelo> {

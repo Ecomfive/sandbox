@@ -51,3 +51,22 @@ export function primeraConversacion(datos: unknown): number | null {
   }
   return null;
 }
+
+/**
+ * Los chats que se abren para ver cómo marca iComfly a quien escribió cada mensaje (18 dic 2026): primero los que su último mensaje no es del cliente ni del bot (donde pudo escribir una persona),
+ * después los demás, hasta `maximo`. Solo ids.
+ */
+export function conversacionesParaMirar(datos: unknown, maximo = 6): number[] {
+  const lista = (datos as { conversaciones?: unknown } | null)?.conversaciones;
+  if (!Array.isArray(lista)) return [];
+  const persona: number[] = [];
+  const resto: number[] = [];
+  for (const c of lista) {
+    const o = c as { id?: unknown; conversation_id?: unknown; last_message_sender?: unknown };
+    const id = Number(o?.id ?? o?.conversation_id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const ultimo = String(o.last_message_sender ?? "").toLowerCase();
+    (ultimo && !/^(contact|customer|client|cliente|bot|ai|assistant|system|flow|automation)$/.test(ultimo) ? persona : resto).push(id);
+  }
+  return [...persona, ...resto].slice(0, maximo);
+}

@@ -604,7 +604,7 @@ export async function enviarMensajeDato(analisisId: string): Promise<{ error?: s
   if (p.enviados >= MAX_MENSAJES) return { error: `A este cliente ya se le pidió el dato ${MAX_MENSAJES} veces.` };
   const { data: a } = await supabase.from("confirmacion_ia_analisis").select("orden_id").eq("id", analisisId).maybeSingle();
   if (!a) return { error: "Ese análisis ya no existe." };
-  const r = await mandarMensajeDato(supabase, a.orden_id as string, p.mensaje);
+  const r = await mandarMensajeDato(supabase, a.orden_id as string, p.mensaje, { id: usuario.id, nombre: nombreDe(usuario) });
   const { error } = await supabase
     .from("confirmacion_ia_analisis")
     .update({
