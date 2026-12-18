@@ -94,10 +94,15 @@ const MARGEN_EDICION_MONDAY_MS = 15_000;
  * solo entra cuando Monday tiene una edición posterior (+15 s de margen por el propio push a Monday).
  */
 export function debeActualizarDesdeMonday(
-  local: { editado_en: string | null; actualizado_monday?: string | null } | undefined,
+  local: { editado_en: string | null; actualizado_monday?: string | null; tablero_id?: string | null } | undefined,
   actualizadoMonday: string | null,
+  /** El tablero donde Monday tiene hoy el ítem: si no es el que tenía el sistema, el ítem se movió de tablero. */
+  tableroEnMonday?: string | null,
 ): boolean {
   if (!local?.editado_en) return true;
+  // Un ítem que se movió de tablero (18 dic 2026: el pedido 2542 de Kenku pasó del tablero del repartidor al de devoluciones y el sistema se quedó con la fila vieja, «en camino», porque
+  // mover un ítem no cambia su fecha de actualización en Monday): lo que cambió de lugar se lee de Monday aunque se haya editado aquí; lo editado desde el sistema también se mandó a Monday.
+  if (tableroEnMonday && local.tablero_id && String(local.tablero_id) !== String(tableroEnMonday)) return true;
   if (!actualizadoMonday) return false;
   if (local.actualizado_monday && local.actualizado_monday === actualizadoMonday) return false;
   const tMonday = Date.parse(actualizadoMonday);
@@ -120,11 +125,11 @@ export async function guardarDespachos(
   prueba = false,
 ): Promise<number> {
   if (!todo.length) return 0;
-  const editados = new Map<string, { editado_en: string | null; actualizado_monday: string | null }>();
+  const editados = new Map<string, { editado_en: string | null; actualizado_monday: string | null; tablero_id: string | null }>();
   for (let i = 0; i < todo.length; i += 200) {
     const { data, error } = await supabase
       .from("mon_despachos")
-      .select("item_id, editado_en, actualizado_monday")
+      .select("item_id, editado_en, actualizado_monday, tablero_id")
       .in("item_id", todo.slice(i, i + 200).map((d) => d.item_id))
       .not("editado_en", "is", null);
     if (error) break;
@@ -132,10 +137,11 @@ export async function guardarDespachos(
       editados.set(String(x.item_id), {
         editado_en: (x.editado_en as string | null) ?? null,
         actualizado_monday: (x.actualizado_monday as string | null) ?? null,
+        tablero_id: (x.tablero_id as string | null) ?? null,
       });
     }
   }
-  const lote = todo.filter((d) => debeActualizarDesdeMonday(editados.get(d.item_id), d.actualizado_monday));
+  const lote = todo.filter((d) => debeActualizarDesdeMonday(editados.get(d.item_id), d.actualizado_monday, tableroId));
   if (!lote.length) return 0;
   const variantes = prueba ? [] : [...new Set(lote.flatMap((d) => variantesPedido(d.numero_pedido)))];
   const candidatas: OrdenCandidata[] = [];

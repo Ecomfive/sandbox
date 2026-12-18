@@ -122,9 +122,12 @@ export function grupoDevolucion(texto: string | null | undefined): string {
   return GRUPOS_DEVOLUCION[0].nombre;
 }
 
-/** Regla de Monday en los tableros de devoluciones: «Estado asesores» en DESINTEGRADO pasa la fila a Rechazados / cancelados. */
+/**
+ * Regla de Monday en los tableros de devoluciones: «Estado asesores» en DESINTEGRADO pasa la fila a Rechazados / cancelados. RECHAZADO también (18 dic 2026, asesor de Kenku: los pedidos 2305 y 2363,
+ * rechazados por los asesores, seguían en «Devolución ciudad»): desde el 13 nov los dos cuentan como devuelto (`esDesintegrado`, `monday/columnas.ts`), pero esta regla solo conocía DESINTEGRADO.
+ */
 export const grupoPorAsesores = (estadoAsesores: string | null | undefined): string | null =>
-  normalizar(estadoAsesores ?? "") === "DESINTEGRADO" ? GRUPOS_DEVOLUCION[1].nombre : null;
+  /DESINTEGRAD|RECHAZ/.test(normalizar(estadoAsesores ?? "")) ? GRUPOS_DEVOLUCION[1].nombre : null;
 
 /**
  * El nombre limpio de una etiqueta: el de la lista si coincide sin tildes, mayúsculas ni espacios de más, y los errores conocidos de Monday

@@ -21,6 +21,8 @@ test("devoluciones: grupos de Monday y la regla de DESINTEGRADO", () => {
   assert.equal(grupoDevolucion("RECHAZADOS/CANCELADOS"), "RECHAZADOS / CANCELADOS");
   assert.equal(grupoDevolucion("REALIZADOS/REPROGRAMADOS"), "REALIZADOS / REPROGRAMADOS");
   assert.equal(grupoPorAsesores("desintegrado"), "RECHAZADOS / CANCELADOS");
+  assert.equal(grupoPorAsesores("RECHAZADO"), "RECHAZADOS / CANCELADOS");
+  assert.equal(grupoPorAsesores(" Rechazado "), "RECHAZADOS / CANCELADOS");
   assert.equal(grupoPorAsesores("PENDIENTE"), null);
 });
 
