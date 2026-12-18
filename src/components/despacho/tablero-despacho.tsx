@@ -754,7 +754,8 @@ export function TableroDespacho({
                                     ⋮⋮
                                   </span>
                                 )}
-                                <div className="min-w-0 flex-1 font-semibold">
+                                {/* El número de pedido nunca se encoge a nada (18 dic 2026, asesor de Kenku: «no se ve el número de pedido»): con el casillero, el asa, «Desde su panel», «Chat» y «Abrir» el campo quedaba en 16 px y el número no se leía; con un mínimo, la columna crece. */}
+                                <div className="min-w-[4.5rem] flex-1 font-semibold">
                                   {!puedeEscribir && veChat && f.ordenId ? (
                                     <button
                                       type="button"
