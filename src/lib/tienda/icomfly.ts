@@ -18,7 +18,7 @@ import {
   type TokensIcomfly,
 } from "./icomfly-oauth";
 import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
-import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -400,6 +400,7 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     mirar("ver_reparto_de_un_chat", { conversacion }, ["conversacion"], codigos),
     mirar("ver_estado_venta_chat", { conversacion }, ["conversacion"], codigos),
     remitentesDeMensajes(supabase, tiendaId, recientes, lineas),
+    flujosDeLosChats(herramientas, mirar, recientes, lineas),
   ]);
   await pedidosYEnvios(herramientas, mirar, lineas);
 }
@@ -427,8 +428,29 @@ async function remitentesDeMensajes(supabase: SupabaseClient, tiendaId: string, 
   lineas[i] = [
     `— ver_conversacion_whatsapp (quién escribe cada mensaje): ${mensajes.length} mensajes de ${abiertos} chats`,
     `  códigos: ${codigosDe(juntos).join(", ") || "ninguno"}`,
+    `  quién × tipo: ${cruceRemitenteTipo(mensajes)}`,
     `  campos: ${formaDe(juntos).join(", ")}`,
   ].join(SALTO);
+}
+
+/** Funciones de iComfly que hablan de flujos, campañas o automatizaciones (solo se anota su descripción, no se llama ninguna que cambie algo). */
+const FUNCIONES_DE_FLUJOS = /flujo|flow|campana|retencion|automatiz|programad/i;
+
+/**
+ * ¿Cómo se distingue un mensaje de un flujo de iComfly de uno que una persona escribió en su panel? (18 dic 2026) Anota qué dicen las funciones de flujos y qué devuelve `ver_flujos_chat` de
+ * algunos chats (solo lectura): nombres de campos, códigos y nombres de flujo de la tienda, nunca datos de un cliente. De las funciones que cambian algo solo se anota su descripción.
+ */
+async function flujosDeLosChats(
+  herramientas: HerramientaIcomfly[],
+  mirar: (nombre: string, valores: Valores, fijar: Dato[], extra?: (datos: unknown) => string) => Promise<unknown>,
+  recientes: unknown,
+  lineas: string[],
+): Promise<void> {
+  const delFlujo = herramientas.filter((h) => FUNCIONES_DE_FLUJOS.test(h.name)).slice(0, 18);
+  lineas.push(`— funciones de flujos (18 dic 2026): ${delFlujo.length}`);
+  for (const h of delFlujo) lineas.push(`  ${h.name}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 260)}`);
+  const codigos = (datos: unknown) => `códigos: ${codigosDe(datos).join(", ") || "ninguno"}; nombres: ${nombresDeLista(datos, 20).join(" · ") || "ninguno"}`;
+  for (const conversacion of conversacionesParaMirar(recientes, 3)) await mirar("ver_flujos_chat", { conversacion }, ["conversacion"], codigos);
 }
 
 /** Funciones de pedidos y envíos que se leen en la prueba (solo lecturas; nada de cambiar, crear, despachar ni cancelar). */
