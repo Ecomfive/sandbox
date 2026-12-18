@@ -8,6 +8,7 @@ import { ESTADOS, TEST_NUMEROS } from "./def-productos-test";
 import { crearProducto } from "../producto/actions";
 import type { OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
 import { pasarTestsAFiltro } from "@/lib/productos-test/pasar-a-filtro";
+import { formatearNombreProducto } from "@/lib/producto/nombre-producto";
 import { filaDePaisPermitida } from "@/lib/seguridad/fila-pais";
 import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 
@@ -177,6 +178,9 @@ export async function eliminarProductoTest(formData: FormData) {
  */
 export async function crearProductoParaTest(formData: FormData): Promise<{ error?: string; producto?: OpcionSkuMaestro }> {
   await requireModuloEscritura("productos-test");
+  // La regla de nombres (18 dic 2026): sin tildes, Tipo Título y Cap/sg/gr/ml abreviados, aunque llegue escrito de otra forma.
+  const nombre = formatearNombreProducto(String(formData.get("nombre") ?? ""));
+  if (nombre) formData.set("nombre", nombre);
   const creado = await crearProducto(formData);
   if (creado.error || !creado.id) return { error: creado.error ?? "No se pudo crear el producto." };
   const { data } = await createServiceClient().from("skus_maestros").select("id, codigo, nombre, estado, numero, foto_url").eq("id", creado.id).maybeSingle();

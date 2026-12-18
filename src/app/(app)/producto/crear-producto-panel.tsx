@@ -18,6 +18,7 @@ import { EnvioIcon } from "@/lib/nav-icons";
 import { claseTono, type Tone } from "@/components/ui/badge";
 import { TONO_CLASE } from "./def-producto";
 import { DIAS_AVISO_PREDETERMINADO, VENCIMIENTO_ACTIVABLE } from "@/lib/wms/vencimiento";
+import { avisosNombreProducto, formatearNombreProducto } from "@/lib/producto/nombre-producto";
 import { AvisoDuplicados } from "./aviso-duplicados";
 import { CategoriaNuevoProducto } from "./categoria-nuevo-producto";
 
@@ -50,6 +51,7 @@ export function CrearProductoPanel({
   comoCompuesto,
   componentesSugeridos,
   sinVariantes,
+  reglaNombre,
 }: {
   opcionesSimples: OpcionSkuMaestro[];
   /** Se abre sola con `?nuevo=1` en la dirección. */
@@ -78,6 +80,8 @@ export function CrearProductoPanel({
   componentesSugeridos?: CompuestoInicial[];
   /** Sin el bloque de variantes (quien crea desde Gestión de IDs Dropi no tiene los permisos de Producto para ellas). */
   sinVariantes?: boolean;
+  /** Test productos: el nombre sigue la regla de nombres (Nombre + Marca + Contenido, Tipo Título, sin tildes, Cap/sg/gr/ml). */
+  reglaNombre?: boolean;
 }) {
   const [tipo, setTipo] = useState("simple");
   const combo = tipo === "combo";
@@ -244,10 +248,13 @@ export function CrearProductoPanel({
                 maxLength={200}
                 value={nombre}
                 onChange={(e) => alEscribirNombre(e.target.value)}
+                onBlur={reglaNombre ? () => setNombre((n) => formatearNombreProducto(n) || n) : undefined}
                 aria-invalid={invalido("campo-nombre-producto")}
-                placeholder={combo ? "Ej: Kit de limpieza facial" : "Ej: Crema hidratante 50 ml"}
+                aria-describedby={reglaNombre ? "regla-nombre-producto" : undefined}
+                placeholder={reglaNombre ? "Ej: Magnesium Complex Toplux 60 Cap" : combo ? "Ej: Kit de limpieza facial" : "Ej: Crema hidratante 50 ml"}
                 className={`${fieldClass} w-full`}
               />
+              {reglaNombre && <ReglaNombre nombre={nombre} />}
             </Campo>
             <AvisoDuplicados nombre={nombre} foto={foto} />
             <CategoriaNuevoProducto key={`categoria-${vueltaEnvio}`} nombre={nombre} foto={foto} />
@@ -405,6 +412,33 @@ export function CrearProductoPanel({
         </>
       )}
     </FichaCrear>
+  );
+}
+
+/**
+ * La regla de nombres debajo del campo (Test productos): la estructura, cómo quedará el nombre al salir del campo (y al
+ * guardar, que el servidor la vuelve a aplicar) y lo que falta y el sistema no puede completar solo (no impide guardar).
+ */
+function ReglaNombre({ nombre }: { nombre: string }) {
+  const formateado = formatearNombreProducto(nombre);
+  const avisos = avisosNombreProducto(formateado);
+  return (
+    <div id="regla-nombre-producto" className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+      <p className="m-0">
+        Nombre + Marca + Contenido, en Tipo Título y sin tildes; Cap, sg, gr y ml abreviados. Ej: Magnesium Complex Toplux 60 Cap
+      </p>
+      {formateado && formateado !== nombre.replace(/\s+/g, " ").trim() && (
+        <p className="m-0">
+          Quedará: <span className="font-medium text-foreground">{formateado}</span>
+        </p>
+      )}
+      {avisos.map((a) => (
+        <p key={a} role="status" className="m-0 flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
+          {a}
+        </p>
+      ))}
+    </div>
   );
 }
 

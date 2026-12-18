@@ -76,6 +76,7 @@ export function AgregarProductoTest({ paisId, puedeCrearProducto, opcionesSimple
             <CrearProductoPanel
               key={`nuevo-${vez}-${nuevos.length}`}
               incrustada
+              reglaNombre
               opcionesSimples={opcionesSimples}
               action={crear}
               mensajeExito="Producto creado: completa el test y guárdalo"
