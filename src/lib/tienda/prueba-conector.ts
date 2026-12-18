@@ -254,3 +254,17 @@ export function primerPedido(datos: unknown): string | number | null {
   }
   return null;
 }
+
+/** Cuántos mensajes hay de cada remitente y tipo (admin × texto, bot × plantilla…): solo cuentas, ningún dato de un cliente (18 dic 2026). */
+export function cruceRemitenteTipo(mensajes: readonly unknown[]): string {
+  const cuenta = new Map<string, number>();
+  for (const m of mensajes) {
+    if (!m || typeof m !== "object") continue;
+    const o = m as Record<string, unknown>;
+    const quien = typeof o.sender_type === "string" ? o.sender_type : "?";
+    const tipo = typeof o.message_type === "string" ? o.message_type : "?";
+    const k = `${quien} × ${tipo}`;
+    cuenta.set(k, (cuenta.get(k) ?? 0) + 1);
+  }
+  return [...cuenta.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(", ") || "ninguno";
+}

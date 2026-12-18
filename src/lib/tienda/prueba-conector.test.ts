@@ -100,3 +100,17 @@ test("«identificador» es el pedido y «estado» se llena; el número de orden 
   assert.deepEqual(argumentosPara({ properties: { estado: { type: "string" }, limite: { type: "number" } } }, { estado: "Entregado", limite: 3 }, ["estado", "limite"]), { estado: "Entregado", limite: 3 });
   assert.equal(primerPedido({ pedidos: [{ id: 99, order_number: "CR-1001" }] }), "CR-1001");
 });
+
+test("cruceRemitenteTipo cuenta cada remitente por tipo de mensaje, sin leer el contenido", async () => {
+  const { cruceRemitenteTipo } = await import("./prueba-conector");
+  const mensajes = [
+    { sender_type: "admin", message_type: "text", content: "no se lee" },
+    { sender_type: "admin", message_type: "text" },
+    { sender_type: "bot", message_type: "template" },
+    { sender_type: "customer", message_type: "text" },
+    null,
+    { message_type: "text" },
+  ];
+  assert.equal(cruceRemitenteTipo(mensajes), "admin × text ×2, bot × template ×1, customer × text ×1, ? × text ×1");
+  assert.equal(cruceRemitenteTipo([]), "ninguno");
+});

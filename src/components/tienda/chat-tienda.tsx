@@ -56,7 +56,7 @@ function Burbuja({ m }: { m: MensajeChat }) {
         ? "self-end bg-muted"
         : "self-end bg-primario-suave";
   // Quién lo mandó va abajo, en la línea de la hora (pedido de Jhokser, 18 dic 2026: ver qué asesor escribió cada mensaje para corregirlo si salió mal). Un nombre anotado manda aunque
-  // iComfly marque el mensaje como del bot; sin nombre, el bot dice «Bot» y lo de una persona, «Equipo».
+  // iComfly marque el mensaje como del bot; sin nombre, el bot dice «Bot» y lo del equipo, «Equipo o flujo de iComfly» (puede ser una persona escribiendo en iComfly o un flujo automático: iComfly los marca igual).
   const quien =
     m.de === "cliente"
       ? null
@@ -64,7 +64,7 @@ function Burbuja({ m }: { m: MensajeChat }) {
         ? { texto: m.autor, desdeIcomfly: m.autorDesde === "icomfly", persona: true }
         : m.de === "bot"
           ? { texto: "🤖 Bot", desdeIcomfly: false, persona: false }
-          : { texto: "Equipo", desdeIcomfly: false, persona: false };
+          : { texto: "Equipo o flujo de iComfly", desdeIcomfly: false, persona: false };
   const media = m.mediaUrl && m.mediaTipo?.startsWith("image");
   return (
     <li
@@ -115,7 +115,7 @@ function Burbuja({ m }: { m: MensajeChat }) {
                   ? `Lo mandó ${quien.texto} desde el sistema`
                   : m.de === "bot"
                     ? "Lo mandó el bot de iComfly"
-                    : "Lo mandó una persona del equipo; iComfly no dice quién"
+                    : "Lo mandó una persona del equipo desde iComfly o un flujo automático: iComfly no dice cuál ni quién"
             }
           >
             {quien.texto}
