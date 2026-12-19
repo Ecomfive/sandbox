@@ -286,6 +286,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1050", que: "Pedidos Dropi: las tablas de líneas y de seguimiento sin permiso público (solo el servidor)", prueba: { tipo: "tabla", nombre: "dropi_orden_seguimiento" } },
   { migracion: "1051", que: "Pedidos Dropi: Seguimiento de guías y dinero (alertas por guía, siniestros con su reclamo y cierre)", prueba: { tipo: "funcion", nombre: "dropi_seguimiento_guias" } },
   { migracion: "1052", que: "Pedidos Dropi: Cierre de mes (marca de cierre por orden, cierres guardados y movimientos tardíos)", prueba: { tipo: "tabla", nombre: "dropi_cierres" } },
+  { migracion: "1053", que: "Pedidos Dropi: el cierre de un mes solo marca las órdenes de ese mes (corrige la regla de la 1052)", prueba: { tipo: "funcion", nombre: "dropi_fecha_entra_al_cierre" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
