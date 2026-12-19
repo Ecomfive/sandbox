@@ -459,27 +459,25 @@ export async function marcarPagadoEnShopify(app: AppTienda, numero: string): Pro
  * enredadas que escribe el cliente y la asesora la arregla al confirmar. `orderUpdate` reemplaza la dirección entera, así que se leen los demás datos
  * (nombre, teléfono, ciudad, provincia, país) y se mandan igual. Pide `write_orders`. Lanza el error en palabras; si lanza, no cambió nada.
  */
-/** `conservarLinea2` (Costa Rica, 19 dic 2026): deja la segunda línea de la dirección como está en vez de vaciarla. */
-export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, cambio: { direccion: string; corregimiento: string; conservarLinea2?: boolean }): Promise<void> {
+export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, cambio: { direccion: string; corregimiento: string }): Promise<void> {
   const token = await tokenConEscritura(app);
   const pedido = await buscarPedido(app, token, numero);
   const d = await graphql<{
     order: {
       cancelledAt: string | null;
-      shippingAddress: Record<"firstName" | "lastName" | "company" | "address2" | "city" | "provinceCode" | "zip" | "phone" | "countryCodeV2", string | null> | null;
+      shippingAddress: Record<"firstName" | "lastName" | "company" | "city" | "provinceCode" | "zip" | "phone" | "countryCodeV2", string | null> | null;
     } | null;
-  }>(app, token, "query($id: ID!) { order(id: $id) { cancelledAt shippingAddress { firstName lastName company address2 city provinceCode zip phone countryCodeV2 } } }", { id: pedido.id });
+  }>(app, token, "query($id: ID!) { order(id: $id) { cancelledAt shippingAddress { firstName lastName company city provinceCode zip phone countryCodeV2 } } }", { id: pedido.id });
   if (d.order?.cancelledAt) throw new Error("El pedido está anulado en Shopify: no se cambia la dirección.");
   const a = d.order?.shippingAddress;
   if (!a) throw new Error("El pedido no tiene dirección de envío en Shopify (por ejemplo, retiro en tienda): no hay dirección que cambiar.");
   const ciudad = cambio.corregimiento || a.city;
-  const linea2 = cambio.conservarLinea2 ? (a.address2 ?? "") : "";
   const entrada: Record<string, string | null> = {
     firstName: a.firstName,
     lastName: a.lastName,
     company: a.company,
     address1: cambio.direccion,
-    address2: linea2,
+    address2: "",
     city: ciudad,
     provinceCode: a.provinceCode,
     zip: a.zip,
@@ -527,7 +525,7 @@ export async function cambiarDireccionEnShopify(app: AppTienda, numero: string, 
       body: JSON.stringify({
         order: {
           id: Number(numId) || numId,
-          shipping_address: { address1: cambio.direccion, address2: linea2, ...(ciudad ? { city: ciudad } : {}) },
+          shipping_address: { address1: cambio.direccion, address2: "", ...(ciudad ? { city: ciudad } : {}) },
         },
       }),
       signal: AbortSignal.timeout(20_000),

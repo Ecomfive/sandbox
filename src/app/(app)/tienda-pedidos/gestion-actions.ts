@@ -810,9 +810,10 @@ export async function cambiarDireccionCostaRica(ordenId: string, entrada: unknow
   if ("error" in ctx) return ctx;
   if (ctx.codigoPais !== PAIS_DE_DROP) return { error: "Este cambio de dirección es para los pedidos de Costa Rica." };
   if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó: la dirección no se cambia." };
-  // Shopify primero (el cantón va en la ciudad, como llega de la tienda); la segunda línea de la dirección se deja como está.
+  // Shopify primero (el cantón va en la ciudad, como llega de la tienda). Toda la dirección va en la primera línea y la segunda queda vacía, como en Panamá: el sistema
+  // las junta al leer el pedido, así que la que se edita ya trae las dos (y Drop solo muestra la primera).
   try {
-    await cambiarDireccionEnShopify(ctx.app, ctx.orden.numero, { direccion: d.direccion, corregimiento: d.canton, conservarLinea2: true });
+    await cambiarDireccionEnShopify(ctx.app, ctx.orden.numero, { direccion: d.direccion, corregimiento: d.canton });
   } catch (e) {
     return { error: `${e instanceof Error ? e.message : "Shopify no cambió la dirección."} No se cambió nada.` };
   }
