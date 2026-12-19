@@ -43,7 +43,22 @@ const SITUACIONES: { valor: string; etiqueta: string }[] = [
 const gris = <span className="text-muted-foreground">—</span>;
 
 const COLUMNAS: ColumnaTabla<FilaDrop, Contexto>[] = [
-  { id: "pedido", label: "Pedido", ocultable: false, clase: "font-semibold text-primario whitespace-nowrap", render: (f) => f.numero },
+  {
+    id: "pedido",
+    label: "Pedido",
+    ocultable: false,
+    clase: "font-semibold text-primario whitespace-nowrap",
+    // La dirección cambiada que todavía no se pasa a Drop (19 dic 2026): se marca aquí, fuera de la ficha.
+    render: (f) =>
+      f.cambioDrop ? (
+        <span className="inline-flex items-center gap-1.5">
+          {f.numero}
+          <Badge tone={f.cambioDrop === "error" ? "destructive" : "warning"}>{f.cambioDrop === "error" ? "Dirección: falló en Drop" : "Dirección pendiente en Drop"}</Badge>
+        </span>
+      ) : (
+        f.numero
+      ),
+  },
   { id: "tienda", label: "Tienda", ocultable: true, oculta: true, clase: "whitespace-nowrap", render: (f) => f.tiendaNombre ?? gris },
   {
     id: "cliente",

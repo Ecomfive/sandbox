@@ -1,4 +1,5 @@
 import { RastreoAutomatico } from "@/components/tienda/rastreo-cr";
+import { CambiosPendientesDrop } from "@/components/tienda/direccion-drop";
 import { after } from "next/server";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
@@ -71,6 +72,8 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
             <AvisoConexion tiendas={miradas} />
             {/* Actualización automática del estado leyendo la página de rastreo de cada transportadora, con la extensión (19 dic 2026). */}
             <RastreoAutomatico key={tienda?.id ?? "todas"} tiendaId={tienda?.id ?? null} puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-logistica")} />
+            {/* Los cambios de dirección que faltan pasar a Drop, con «Actualizar en Drop» (19 dic 2026). */}
+            <CambiosPendientesDrop key={`drop-${tienda?.id ?? "todas"}`} tiendaId={tienda?.id ?? null} />
             <LogisticaDrop miradas={miradas} codigoPais={pais.codigo} periodo={periodo} />
           </>
         )}

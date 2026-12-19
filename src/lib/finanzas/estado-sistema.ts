@@ -284,6 +284,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1048", que: "Pedidos Dropi: cada producto de cada orden con su ID de Dropi (costo de producto por orden y pestaña Costos del mes)", prueba: { tipo: "tabla", nombre: "dropi_orden_lineas" } },
   { migracion: "1049", que: "Pedidos Dropi: la transportadora de cada orden y lo que se anota de la devolución (llegada a despacho y observación)", prueba: { tipo: "tabla", nombre: "dropi_orden_seguimiento" } },
   { migracion: "1050", que: "Pedidos Dropi: las tablas de líneas y de seguimiento sin permiso público (solo el servidor)", prueba: { tipo: "tabla", nombre: "dropi_orden_seguimiento" } },
+  { migracion: "1052", que: "Costa Rica: los cambios de dirección que faltan pasar a Drop («Actualizar en Drop»)", prueba: { tipo: "tabla", nombre: "ven_cambios_drop" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
