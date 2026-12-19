@@ -303,14 +303,18 @@ export function CambiosPendientesDrop({ tiendaId }: { tiendaId: string | null })
   if (error) return <p className="m-0 rounded-md border border-destructive/30 bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">{error}</p>;
   if (!datos || (!datos.abiertos.length && !datos.recientes.length)) return null;
   const terminar = () => void cargar().then(() => router.refresh());
+  // El botón de arriba pasa solo los pendientes: los que fallaron se revisan y se reintentan uno por uno (uno frenado o fallido no se vuelve a mandar de golpe).
+  const pendientes = datos.abiertos.filter((c) => c.estado === "pendiente");
+  const fallidos = datos.abiertos.length - pendientes.length;
   return (
     <section aria-labelledby="t-cambios-drop" className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="t-cambios-drop" className="m-0 text-sm font-semibold">
           Direcciones por pasar a Drop
         </h2>
-        {datos.abiertos.length > 0 && <Badge tone="warning">{datos.abiertos.length} pendientes</Badge>}
-        <div className="ms-auto">{datos.puedeEscribir && datos.abiertos.length > 0 && <BotonDrop cambios={datos.abiertos} texto="Actualizar en Drop" alTerminar={terminar} />}</div>
+        {pendientes.length > 0 && <Badge tone="warning">{pendientes.length === 1 ? "1 pendiente" : `${pendientes.length} pendientes`}</Badge>}
+        {fallidos > 0 && <Badge tone="destructive">{fallidos === 1 ? "1 por revisar" : `${fallidos} por revisar`}</Badge>}
+        <div className="ms-auto">{datos.puedeEscribir && pendientes.length > 0 && <BotonDrop cambios={pendientes} texto={pendientes.length === 1 ? "Actualizar en Drop" : `Actualizar ${pendientes.length} en Drop`} alTerminar={terminar} />}</div>
       </div>
       <p className="m-0 text-xs text-muted-foreground">
         Ya están cambiadas en Shopify e iComfly. Drop solo se cambia desde su pestaña: abre Drop con la cuenta de dropshipper de la tienda y pulsa «Actualizar en Drop». Drop solo deja cambiar la dirección
