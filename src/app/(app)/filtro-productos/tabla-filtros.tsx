@@ -103,11 +103,14 @@ export function TablaFiltros({
   codigoPais,
   paisId,
   puedeEscribir,
+  puedeCrearCompra = false,
 }: {
   filtros: FilaFiltro[];
   codigoPais: string;
   paisId: string;
   puedeEscribir: boolean;
+  /** Tiene Compras con escritura: ve «Pasar a Compras» en la ficha. */
+  puedeCrearCompra?: boolean;
 }) {
   const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(null);
   const filtro = abierta ? filtros.find((f) => f.id === abierta.id) : undefined;
@@ -138,6 +141,7 @@ export function TablaFiltros({
         paisId={paisId}
         codigoPais={codigoPais}
         puedeEscribir={puedeEscribir}
+        puedeCrearCompra={puedeCrearCompra}
         alIr={(id) => setAbierta((a) => (a ? { ...a, id } : a))}
         alCerrar={() => setAbierta(null)}
       />

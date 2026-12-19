@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 import { Seccion } from "@/components/ui/seccion-ficha";
@@ -103,6 +104,35 @@ function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais
 }
 
 /**
+ * «Pasar a Compras» (19 dic 2026): abre la compra nueva con el producto, el país, la cantidad y el costo de esta fila; al
+ * crearla, la fila queda «Aprobado» y enlazada. Si ya pasó, lleva a su compra.
+ */
+function PasarACompras({ filtro, codigoPais, alSalir }: { filtro: FilaFiltro; codigoPais: string; alSalir: (e: MouseEvent) => void }) {
+  const boton = `inline-flex w-fit items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-accent ${anilloFoco}`;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-5 py-3 text-sm">
+      {filtro.compraId ? (
+        <>
+          <span className="text-muted-foreground">Ya pasó a Compras:</span>
+          <Link href={`/compras/lista?abrir=${filtro.compraId}`} onClick={alSalir} className={`rounded font-medium underline-offset-2 hover:underline ${anilloFoco}`}>
+            {filtro.compraCodigo ?? "Ver compra"}
+          </Link>
+        </>
+      ) : filtro.skuMaestroId ? (
+        <>
+          <Link href={`/compras/lista?ver=${encodeURIComponent(codigoPais)}&filtro=${filtro.id}`} onClick={alSalir} className={boton}>
+            Pasar a Compras
+          </Link>
+          <span className="text-xs text-muted-foreground">Abre la compra nueva con este producto; al crearla queda «Aprobado».</span>
+        </>
+      ) : (
+        <span className="text-xs text-muted-foreground">Para pasarlo a Compras, primero elige su producto en el campo «Producto».</span>
+      )}
+    </div>
+  );
+}
+
+/**
  * Ficha de un producto candidato de Filtros: el panel a la derecha que se abre al pulsar su fila (igual que
  * `FichaCompra`), con flechas para pasar al de arriba o de abajo en el orden de la tabla.
  */
@@ -112,6 +142,7 @@ export function FichaFiltro({
   paisId,
   codigoPais,
   puedeEscribir,
+  puedeCrearCompra = false,
   alIr,
   alCerrar,
 }: {
@@ -122,6 +153,7 @@ export function FichaFiltro({
   paisId: string;
   codigoPais: string;
   puedeEscribir: boolean;
+  puedeCrearCompra?: boolean;
   alIr: (id: string) => void;
   alCerrar: () => void;
 }) {
@@ -194,6 +226,15 @@ export function FichaFiltro({
     >
       {filtro && (
         <div ref={raiz} className="flex flex-1 flex-col">
+          {puedeCrearCompra && (
+            <PasarACompras
+              filtro={filtro}
+              codigoPais={codigoPais}
+              alSalir={(e) => {
+                if (guardando || !puedeDescartar()) e.preventDefault();
+              }}
+            />
+          )}
           {puedeEscribir ? (
             <FormularioFiltro
               key={`${filtro.id}-${version}`}

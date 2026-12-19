@@ -7,6 +7,8 @@ import { ComentariosNuevaCompra, publicarComentarios, type ComentarioBorrador } 
 import { useToast } from "@/components/ui/toast";
 import { BotonAgregar } from "@/components/ui/boton-agregar";
 import { Ventana } from "@/components/ui/ventana";
+import type { SugeridoCompra } from "@/lib/compras/desde-filtro";
+import { enlazarFiltroConCompra } from "../filtro-productos/pasar-a-compras-actions";
 
 const sinSuscripcion = () => () => {};
 
@@ -23,6 +25,7 @@ export function CrearCompraPanel({
   puedeAgregarPais = false,
   inicial = null,
   proveedorInicial,
+  filtroId = null,
 }: {
   vista: string;
   paises: { id: string; codigo: string; nombre: string }[];
@@ -33,15 +36,19 @@ export function CrearCompraPanel({
   colores?: Record<string, string>;
   puedeAgregarPais?: boolean;
   /** Desde Compras › Reponer: la ficha abre sola con este producto y esta cantidad elegidos (falta pulsar «Agregar»). */
-  inicial?: { skuId: string; cantidad: number } | null;
+  inicial?: SugeridoCompra | null;
   /** Desde el Portal del proveedor («Nueva compra en Cotizar»): la ficha abre sola con este proveedor y agente. */
   proveedorInicial?: string | null;
+  /** Desde Filtro de productos («Pasar a Compras»): al crear la compra, esa fila queda «Aprobado» y enlazada a ella. */
+  filtroId?: string | null;
 }) {
   const [abierto, setAbierto] = useState(!!inicial || !!proveedorInicial);
   // La ventana se dibuja en <body>: abierta de entrada, se muestra recién en el navegador (en el servidor no hay `document`).
   const enNavegador = useSyncExternalStore(sinSuscripcion, () => true, () => false);
   // El producto sugerido se usa solo la primera vez que se abre.
   const [sugerido, setSugerido] = useState(inicial);
+  // La fila de Filtro se enlaza solo con la primera compra creada desde el enlace.
+  const [filtroPendiente, setFiltroPendiente] = useState(filtroId);
   const [guardando, setGuardando] = useState(false);
   const [lineas, setLineas] = useState(0);
   // Los comentarios escritos antes de crear la compra: se publican en ella al crearla.
@@ -52,6 +59,7 @@ export function CrearCompraPanel({
   function cerrar() {
     setAbierto(false);
     setSugerido(null);
+    setFiltroPendiente(null);
     setBorradores([]);
     setGuardando(false);
     requestAnimationFrame(() => botonAbrirRef.current?.focus());
@@ -80,6 +88,11 @@ export function CrearCompraPanel({
           conProductos={lineas > 0}
           comentarios={<ComentariosNuevaCompra borradores={borradores} alCambiar={setBorradores} />}
           alCreada={async (id) => {
+            if (filtroPendiente) {
+              const r = await enlazarFiltroConCompra(filtroPendiente, id).catch(() => ({ error: "La compra se creó, pero Filtro de productos no se pudo marcar «Aprobado»." }));
+              if ("error" in r && r.error) mostrarToast(r.error, "destructive");
+              else if ("aviso" in r && r.aviso) mostrarToast(r.aviso, "info");
+            }
             if (borradores.length === 0) return;
             const fallidos = await publicarComentarios(id, borradores);
             if (fallidos) mostrarToast(`La compra se creó, pero ${fallidos} comentario${fallidos === 1 ? "" : "s"} no se pudo guardar: agrégalo desde su ficha.`, "destructive");
