@@ -18,8 +18,11 @@ import { textoContador, textoPendientes } from "@/lib/contadores-menu";
 import { gruposDePestanas, hrefDePestana, parametrosQueSiguen, pestanaActiva, pestanasDe, type Pestana } from "@/lib/pestanas";
 import { ChevronRightIcon, FlechaIzquierdaIcon } from "@/lib/nav-icons";
 
-/** Los módulos de Gestión de tienda donde está «Llamar» (con número escrito). */
-const MODULOS_CON_LLAMAR = new Set(["/tienda-pedidos", "/tienda-reporteria", "/despacho-ciudad", "/inventario-despacho", "/tienda-tiendas"]);
+/**
+ * Dónde está «Llamar» con número escrito (Hernán, 19 dic 2026: solo donde se atiende a clientes): todas las pestañas de Pedidos de tienda (pedidos, confirmación, logística,
+ * llamadas) y, en Panamá, Devoluciones y Cambios y reembolsos de Envíos Delivery. El botón sale solo si el país tiene Zadarma.
+ */
+const conLlamar = (ruta: string) => /^\/tienda-pedidos(\/|$)/.test(ruta) || /^\/despacho-ciudad\/(devoluciones|cambios)(\/|$)/.test(ruta);
 
 /** La API de navegación solo cuenta entradas del mismo sitio; sin ella se cae al largo del historial. */
 function hayPaginaAnteriorDeLaApp(): boolean {
@@ -156,7 +159,7 @@ export function BarraMigas({
         <div className="flex shrink-0 items-center gap-2">
           <div id="acciones-encabezado" className="flex items-center gap-2" />
           {/* «Llamar» en los módulos de Gestión de tienda (19 dic 2026, pedido de Hernán): solo donde el país tiene Zadarma. */}
-          {moduloHref && MODULOS_CON_LLAMAR.has(moduloHref) && <BotonLlamarBarra />}
+          {conLlamar(ruta) && <BotonLlamarBarra />}
           {moduloHref && MODULOS_CON_GUIA[moduloHref] && (
             <Tooltip texto="Ayuda de esta página">
               <Link
