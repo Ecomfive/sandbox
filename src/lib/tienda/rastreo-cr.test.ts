@@ -80,6 +80,11 @@ test("Puerta a Puerta: fecha en palabras y líneas del historial", () => {
 test("situación por texto: novedad y devolución antes que entregado", () => {
   assert.equal(situacionDeTexto("No entregado - cliente ausente"), "novedad");
   assert.equal(situacionDeTexto("En devolución al remitente"), "devolucion");
+  // El final de una devolución no es una entrega al cliente (19 dic 2026).
+  assert.equal(situacionDeTexto("Devolución entregada"), "devuelto");
+  assert.equal(situacionDeTexto("Entregado al remitente"), "devuelto");
+  assert.equal(situacionDeTexto("Envío cancelado"), "cancelado");
+  assert.equal(situacionDeTexto("Entregado"), "entregado");
   assert.equal(situacionDeTexto("Entregado"), "entregado");
   assert.equal(situacionDeTexto("En reparto"), "reparto");
   assert.equal(situacionDeTexto("algo raro"), null);

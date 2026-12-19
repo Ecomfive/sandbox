@@ -29,6 +29,7 @@ import {
 } from "@/lib/dropi-actualizar/partes";
 import { archivosSubidos, empezarActualizacion, marcarPartesConError, procesarParte, subidasDeLector, terminarActualizacion } from "./actions";
 import type { Corrida, UltimaParte } from "./datos";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 type EstadoExtension = "buscando" | "lista" | "no_instalada" | "recargar";
 /** Los países que se actualizan desde aquí con la cuenta de proveedor. */
@@ -425,6 +426,7 @@ export function PanelActualizarDropi({
 
   return (
     <div className="flex flex-col gap-6">
+      <AvisoExtensionVieja />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex max-w-3xl flex-col gap-1">
           <Link href="/publicaciones-dropi" className="w-fit text-sm text-muted-foreground hover:text-foreground">

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { InstalarExtension } from "@/components/extension/instalar-extension";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
+import { versionAnterior } from "@/lib/dropi-actualizar/version";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -19,7 +21,7 @@ export const VERSION_EXTENSION_RASTREO = "0.11.0";
 
 /** Los pasos de uso, sin nada de Panamá: van en «instalar la extensión». */
 export const PASOS_RASTREO_CR = [
-  "Abre el pedido de Costa Rica y, en «Entrega», pulsa «Actualizar desde …» (Wyn, Moovin o Puerta a Puerta, según quién lleve el envío).",
+  "Abre el pedido de Costa Rica y, en «Entrega», pulsa «Actualizar estado del envío»: el sistema sabe por el pedido (o por la guía) si lo lleva Wyn, Moovin o Puerta a Puerta.",
   "Se abre sola una pestaña con la página de rastreo de esa empresa: el sistema pone la guía (en Moovin también el apellido de quien recibe), lee todo lo que pasó con el envío y la cierra.",
   "Si esa página pide una verificación (un captcha), el sistema te avisa: ve a esa pestaña, pásala y vuelve; la lectura sigue sola.",
   "En Logística puedes dejar corriendo la «Actualización automática»: va actualizando los pedidos sin entregar, del más viejo al más nuevo. Las pestañas que se abren y se cierran solas son de eso.",
@@ -28,15 +30,10 @@ export const PASOS_RASTREO_CR = [
 export const NOTA_RASTREO_CR =
   "Funciona para los pedidos de Costa Rica que ya tienen guía de Drop. Solo lee las páginas de rastreo: no cambia nada en las transportadoras. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a Hernán.";
 
-const TONO: Record<SituacionRastreo, Tone> = { entregado: "success", devolucion: "destructive", novedad: "destructive", reparto: "info", transito: "info", creado: "neutral" };
+const TONO: Record<SituacionRastreo, Tone> = { entregado: "success", devuelto: "destructive", cancelado: "destructive", devolucion: "destructive", novedad: "destructive", reparto: "info", transito: "info", creado: "neutral" };
 
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
-const anterior = (tiene: string, pide: string) => {
-  const a = tiene.split(".").map(Number);
-  const b = pide.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
-  return false;
-};
+const anterior = versionAnterior;
 
 type RespuestaExtension = { ok?: boolean; datos?: unknown; noEncontrada?: boolean; verificacion?: boolean; motivo?: string; pestana?: number; error?: string };
 export type ResultadoLectura = { ok: true; datos: unknown } | { noEncontrada: string } | { verificacion: string; pestana: number } | { error: string; extension?: "falta" | "vieja" };
@@ -157,8 +154,11 @@ export function ActualizarRastreo({ ordenId, guia, transportadora, puedeEscribir
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      {puedeEscribir && !extension && <AvisoExtensionVieja minima={VERSION_EXTENSION_RASTREO} />}
       <div className="flex flex-wrap items-center gap-2 text-sm">
+        {/* Un solo botón para las tres: la transportadora sale del pedido (lo que dice Drop) o, si no lo dice, de la forma de la guía. */}
         <b>{nombre}</b>
+        {guia && <span className="text-xs text-muted-foreground tabular-nums">guía {guia}</span>}
         {rastreo?.situacion && <Badge tone={TONO[rastreo.situacion]}>{TEXTO_SITUACION[rastreo.situacion]}</Badge>}
         {rastreo?.estado && rastreo.estado !== (rastreo.situacion ? TEXTO_SITUACION[rastreo.situacion] : "") && <span className="text-muted-foreground">{rastreo.estado}</span>}
         {puedeEscribir && guia && (
@@ -168,7 +168,7 @@ export function ActualizarRastreo({ ordenId, guia, transportadora, puedeEscribir
             disabled={leyendo}
             className={`ml-auto inline-flex min-h-8 items-center rounded-md border border-border-control bg-card px-3 text-xs font-medium text-primario hover:bg-primario-suave disabled:opacity-60 ${anilloFoco}`}
           >
-            {leyendo ? "Leyendo…" : `Actualizar desde ${nombre}`}
+            {leyendo ? "Leyendo…" : "Actualizar estado del envío"}
           </button>
         )}
       </div>
@@ -315,6 +315,7 @@ export function RastreoAutomatico({ tiendaId, puedeEscribir }: { tiendaId: strin
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm">
+      {!extension && <AvisoExtensionVieja minima={VERSION_EXTENSION_RASTREO} />}
       <div className="flex flex-wrap items-center gap-2">
         <b>Actualización automática</b>
         <Badge tone={enMarcha ? "success" : "neutral"}>{enMarcha ? "En marcha" : "En pausa"}</Badge>

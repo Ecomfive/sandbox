@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { origenDropi, VERSION_FAVORITO } from "@/lib/publicaciones/marcador-aplicar-dropi";
+import { recordarVersionFavorito } from "@/components/extension/avisos-version";
 import { quienesDe, unidadesTotales } from "@/lib/publicaciones/privatizar-dropi";
 import { CDN_FOTOS_DROPI } from "@/lib/publicaciones/republicar-dropi";
 import { codigoBodega } from "@/lib/publicaciones/sincronizar-dropi";
@@ -59,6 +60,8 @@ export function AplicarDropi({ puedeEscribir }: { puedeEscribir: boolean }) {
     if (!origen || !dropi) return void setEstado({ tipo: "sin_dropi", mensaje: "Esta ventana se abre con el favorito «Aplicar en Dropi», pulsado con Dropi abierto." });
     // Un favorito viejo (otra versión, o de antes de las versiones) no aplica nada: puede llevar un error ya corregido.
     const version = new URLSearchParams(window.location.search).get("v");
+    // Se recuerda con qué versión se pulsó, para avisar en Gestión de IDs si quedó viejo (19 dic 2026).
+    recordarVersionFavorito("aplicar-dropi", version);
     // Sin el código de la pulsación (`k`) tampoco: es un favorito de antes del 20 nov 2026.
     if (version !== VERSION_FAVORITO || !new URLSearchParams(window.location.search).get("k"))
       return void setEstado({

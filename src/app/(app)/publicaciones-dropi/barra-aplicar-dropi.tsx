@@ -7,6 +7,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { EnlaceIcon } from "@/lib/nav-icons";
 import { marcadorAplicarDropi, VERSION_FAVORITO } from "@/lib/publicaciones/marcador-aplicar-dropi";
 import { VentanaCambiosPendientes } from "./pendientes-dropi";
+import { AvisoFavoritoViejo } from "@/components/extension/avisos-version";
 
 const claseBoton = `inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted ${anilloFoco}`;
 
@@ -59,6 +60,7 @@ export function BarraAplicarDropi({ pendientes }: { pendientes: number }) {
           {abierta ? "Ocultar" : "Cómo aplicar en Dropi"}
         </button>
       </p>
+      <AvisoFavoritoViejo favorito="aplicar-dropi" nombre="Aplicar en Dropi" actual={VERSION_FAVORITO} alVerPasos={() => setAbierta(true)} />
       <VentanaCambiosPendientes abierta={verPendientes} alCerrar={() => setVerPendientes(false)} />
       {abierta && (
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground">

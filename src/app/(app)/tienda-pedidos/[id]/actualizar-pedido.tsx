@@ -10,6 +10,7 @@ import { entregaAbierta, lecturaVieja, MINUTOS_ENTRE_LECTURAS_SOLAS } from "@/li
 import type { EntregaOrden } from "@/lib/tienda/orden-detalle";
 import { useRecargarFicha } from "./recargar-ficha";
 import { actualizarPedidoMonday, fallarActualizarGuia, prepararActualizarGuia, terminarActualizarGuia } from "../actualizar-pedido-actions";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 /** Desde la 0.8.3 la extensión salta las guías que se le dan como cerradas: sin ella, «Actualizar este pedido» rastrearía toda la tienda. */
 const VERSION_MINIMA = "0.8.3";
@@ -161,6 +162,7 @@ export function ActualizarPedido({ ordenId, entrega, interior, puedeEscribir }: 
   const vieja = lecturaVieja(entrega?.leidoEn);
   return (
     <div className="flex flex-col gap-2">
+      {puedeEscribir && <AvisoExtensionVieja />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
         {puedeEscribir && (
           <button

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import { empezarCompetenciaDrop, procesarCompetenciaDrop } from "./competencia-drop-actions";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 /** La versión de «Ecomfive · Dropi» que trae el lector de la competencia de Drop. */
 export const VERSION_COMPETENCIA_DROP = "0.8.4";
@@ -93,6 +94,7 @@ export function LeerCompetenciaDrop({ iniciar = false }: { iniciar?: boolean }) 
 
   return (
     <div className="flex flex-col gap-3 text-sm">
+      <AvisoExtensionVieja />
       <p className="m-0 text-muted-foreground">
         Se lee con la cuenta de <strong>dropshipper</strong> de Drop. Si la pestaña de Drop tiene la de proveedor, te la dejamos al frente para que cierres esa sesión y
         entres con la de dropshipper: la lectura sigue sola. Al terminar, vuelve a entrar con la de proveedor para «Drop proveedor».
