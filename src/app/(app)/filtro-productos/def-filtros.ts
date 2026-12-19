@@ -47,6 +47,8 @@ export const ESTADOS_REGISTRO = [
   { valor: "en_cola", etiqueta: "En Cola" },
   { valor: "enviado_a_test", etiqueta: "Enviado a Test" },
   { valor: "cotizar", etiqueta: "Cotizar" },
+  // 19 dic 2026 (pedido de Hernán, migración 1046): ya se le mandó al proveedor para que lo cotice.
+  { valor: "enviado_cotizacion", etiqueta: "Enviado a Cotización" },
   { valor: "cotizado", etiqueta: "Cotizado" },
   { valor: "aprobado", etiqueta: "Aprobado" },
   { valor: "descartado", etiqueta: "Descartado" },
@@ -63,6 +65,7 @@ const ESTADO_REGISTRO_COLOR: Record<string, string> = {
   en_cola: "#b5bcc2",
   enviado_a_test: "#02BCD4",
   cotizar: "#f9d900",
+  enviado_cotizacion: "#ff9f43",
   cotizado: "#7C4DFF",
   aprobado: "#1bbc9c",
   descartado: "#e50000",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clavePago, esPagoFinanzas, etiquetaQuienPaga, montoPrimerPago, montoSegundoPago, pendientesDeFinanzas, revisarMarcarPagados, totalDePagos, type CompraParaPago } from "./pagos-finanzas";
+import { clavePago, esPagoFinanzas, esQuienPaga, etiquetaQuienPaga, montoPrimerPago, montoSegundoPago, pendientesDeFinanzas, pendientesDePagos, revisarMarcarPagados, totalDePagos, type CompraParaPago } from "./pagos-finanzas";
 
 const compra = (o: Partial<CompraParaPago> = {}): CompraParaPago => ({
   id: "00000000-0000-0000-0000-000000000001",
@@ -70,4 +70,16 @@ test("marcar pagados: día válido y no futuro, y cada pago con su monto", () =>
   assert.ok("error" in revisarMarcarPagados([{ compraId: id, pago: 3, monto: 10 }], "2026-12-05", "2026-12-05"));
   assert.ok("error" in revisarMarcarPagados([{ compraId: id, pago: 2, monto: 0 }], "2026-12-05", "2026-12-05"));
   assert.ok("error" in revisarMarcarPagados([{ compraId: "x", pago: 2, monto: 5 }], "2026-12-05", "2026-12-05"));
+});
+
+test("Pagos asignados: con todas las opciones de «Quién paga» sale también lo financiado; Finanzas sigue viendo solo lo suyo", () => {
+  const financiada = compra({ id: "00000000-0000-0000-0000-000000000002", pago1Quien: "financiamiento" });
+  const deFinanzas = compra({ pago1Quien: "finanzas_pa" });
+  const sinAsignar = compra({ id: "00000000-0000-0000-0000-000000000003" });
+  const todas = pendientesDePagos([financiada, deFinanzas, sinAsignar], new Set(), esQuienPaga);
+  assert.deepEqual(todas.primeros.map((p) => p.compra.pago1Quien), ["financiamiento", "finanzas_pa"]);
+  assert.deepEqual(pendientesDeFinanzas([financiada, deFinanzas], new Set()).primeros.map((p) => p.compra.pago1Quien), ["finanzas_pa"]);
+  assert.equal(esQuienPaga("prestamo_pais"), true);
+  assert.equal(esQuienPaga("cualquiera"), false);
+  assert.equal(esQuienPaga(null), false);
 });

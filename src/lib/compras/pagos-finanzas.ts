@@ -32,6 +32,9 @@ export type QuienPaga = (typeof FINANZAS_QUIEN_PAGA)[number]["valor"];
 /** Si ese pago le toca a Finanzas de algún país: sale en Pagos asignados. */
 export const esPagoFinanzas = (valor: string | null | undefined): valor is QuienPaga => FINANZAS_QUIEN_PAGA.some((q) => q.valor === valor);
 
+/** Si es cualquiera de las opciones de «Quién paga» (Finanzas, financiamiento, préstamo, tarjeta…): sale en Pagos asignados (19 dic 2026). */
+export const esQuienPaga = (valor: string | null | undefined): boolean => QUIEN_PAGA.some((q) => q.valor === valor);
+
 // Finanzas va en morado, el tono del sistema: es lo que hay que ver de un vistazo. Las demás, sin color.
 export const colorQuienPaga = (valor: string): string | undefined => (esPagoFinanzas(valor) ? "#7c3aed" : undefined);
 export const etiquetaQuienPaga = (valor: string | null | undefined): string => QUIEN_PAGA.find((q) => q.valor === valor)?.etiqueta ?? "Sin asignar";
@@ -91,11 +94,23 @@ export interface PendienteFinanzas<T extends CompraParaPago> {
  * (antes no se paga). Una compra anulada o descartada no pide nada.
  */
 export function pendientesDeFinanzas<T extends CompraParaPago>(compras: readonly T[], pagados: ReadonlySet<string>): { primeros: PendienteFinanzas<T>[]; recibida: PendienteFinanzas<T>[] } {
+  return pendientesDePagos(compras, pagados, esPagoFinanzas);
+}
+
+/**
+ * Lo mismo que `pendientesDeFinanzas` con cualquier criterio de «Quién paga». Pagos asignados (19 dic 2026, pedido de Hernán) usa `esQuienPaga`: muestra
+ * también lo que cubre un financiamiento, un préstamo, una tarjeta… para verlo y filtrarlo (eso no lo marca Finanzas).
+ */
+export function pendientesDePagos<T extends CompraParaPago>(
+  compras: readonly T[],
+  pagados: ReadonlySet<string>,
+  cuenta: (quien: string | null | undefined) => boolean,
+): { primeros: PendienteFinanzas<T>[]; recibida: PendienteFinanzas<T>[] } {
   const vivas = compras.filter((c) => !c.anulada && !ETAPAS_SIN_PAGO.includes(c.etapa));
   return {
-    primeros: vivas.filter((c) => esPagoFinanzas(c.pago1Quien) && !pagados.has(clavePago(c.id, 1))).map((c) => ({ compra: c, pago: 1 as const, monto: montoPrimerPago(c) })),
+    primeros: vivas.filter((c) => cuenta(c.pago1Quien) && !pagados.has(clavePago(c.id, 1))).map((c) => ({ compra: c, pago: 1 as const, monto: montoPrimerPago(c) })),
     recibida: vivas
-      .filter((c) => esPagoFinanzas(c.pago2Quien) && ETAPAS_MERCANCIA_RECIBIDA.includes(c.etapa) && !pagados.has(clavePago(c.id, 2)))
+      .filter((c) => cuenta(c.pago2Quien) && ETAPAS_MERCANCIA_RECIBIDA.includes(c.etapa) && !pagados.has(clavePago(c.id, 2)))
       .map((c) => ({ compra: c, pago: 2 as const, monto: montoSegundoPago(c) })),
   };
 }

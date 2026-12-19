@@ -6,7 +6,7 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useToast } from "@/components/ui/toast";
 import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
-import { clavePago, cortoQuienPaga, FINANZAS_QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
+import { clavePago, cortoQuienPaga, esPagoFinanzas, QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
 import { AdjuntoIcon, CerrarIcon, DescargarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
 import { adjuntarComprobantePago, adjuntarFacturaCompra, deshacerPagoFinanzas, editarPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante, prepararSubidaFactura } from "./actions";
@@ -73,6 +73,8 @@ const claseVista = (activa: boolean) =>
  * producción o en camino) y «Mercancía recibida» (el segundo pago de lo que ya llegó a bodega). Se eligen uno o varios y «Marcar pagado» con el día; lo pagado pasa a «Pagados», donde se puede
  * deshacer. Arriba se elige de quién de Finanzas ver (todas, PA, MX o CR). Un solo tono, compacto.
  * Desde el 9 dic 2026 (pedido de Hernán), lo marcado de una vez es UN pago con su comprobante: en «Pagados» se ve agrupado, con las órdenes que cubrió.
+ * Desde el 19 dic 2026 (pedido de Hernán) arriba están todas las opciones de «Quién paga» (financiamiento, préstamo, tarjeta…): lo que no paga Finanzas se ve y
+ * se filtra, pero no se marca pagado aquí.
  */
 export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
   const [quien, setQuien] = useState<string>("todas");
@@ -86,8 +88,8 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="De quién de Finanzas" className="flex flex-wrap gap-1.5">
-        {[{ valor: "todas", corto: "Todas" }, ...FINANZAS_QUIEN_PAGA].map((q) => (
+      <nav aria-label="Quién paga" className="flex flex-wrap gap-1.5">
+        {[{ valor: "todas", corto: "Todas" }, ...QUIEN_PAGA].map((q) => (
           <button key={q.valor} type="button" onClick={() => setQuien(q.valor)} aria-pressed={quien === q.valor} className={claseQuien(quien === q.valor)}>
             {"etiqueta" in q ? q.etiqueta : q.corto} <span className="tabular-nums text-muted-foreground">{pendientesDe(q.valor)}</span>
           </button>
@@ -106,10 +108,11 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
       </nav>
       <p className="m-0 text-sm text-muted-foreground">
         {vista === "primeros"
-          ? "El primer pago de las compras que Francis asignó a Finanzas (mercancía en producción o en camino)."
+          ? "El primer pago de las compras según quién lo paga (mercancía en producción o en camino)."
           : vista === "recibida"
-            ? "El segundo pago de lo que ya llegó a bodega y Francis asignó a Finanzas."
+            ? "El segundo pago de lo que ya llegó a bodega, según quién lo paga."
             : "Lo marcado pagado en los últimos 60 días, agrupado por pago: las órdenes que se pagaron juntas y su comprobante."}
+        {vista !== "pagados" && quien !== "todas" && !esPagoFinanzas(quien) && " Estos pagos no los hace Finanzas: se ven aquí para seguirlos, pero no se marcan pagados."}
       </p>
       {vista === "pagados" ? (
         <ListaPagados
@@ -183,7 +186,7 @@ function ListaPorPagar({
   const [referencia, setReferencia] = useState("");
   const [archivo, setArchivo] = useState<File | null>(null);
   const [pendiente, start] = useTransition();
-  const elegibles = filas.filter((f) => f.monto !== null);
+  const elegibles = filas.filter((f) => f.monto !== null && !f.soloVer);
   const elegidas = filas.filter((f) => marcadas.has(clavePago(f.compraId, f.pago)));
   const t = totalDePagos(elegidas);
   const todas = elegibles.length > 0 && elegidas.length === elegibles.length;
@@ -237,7 +240,7 @@ function ListaPorPagar({
   const total = totalDePagos(filas);
   return (
     <div className="flex flex-col gap-3">
-      {puedeMarcar && (
+      {puedeMarcar && elegibles.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primario/30 bg-primario-suave px-3 py-2 text-sm">
           <label className="flex min-h-9 cursor-pointer items-center gap-2 font-medium">
             <input type="checkbox" checked={todas} onChange={() => setMarcadas(todas ? new Set() : new Set(elegibles.map((f) => clavePago(f.compraId, f.pago))))} className="h-4 w-4 accent-[var(--primario)]" />
@@ -317,13 +320,13 @@ function ListaPorPagar({
           const k = clavePago(f.compraId, f.pago);
           return (
             <li key={k} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_9rem_7rem_7rem]">
-              {puedeMarcar ? (
+              {puedeMarcar && !f.soloVer ? (
                 <label className="flex min-h-10 min-w-8 cursor-pointer items-center justify-center">
                   <input type="checkbox" checked={marcadas.has(k)} disabled={f.monto === null} onChange={() => alternar(f)} className="h-4 w-4 accent-[var(--primario)]" />
                   <span className="sr-only">Elegir {f.orden}</span>
                 </label>
               ) : (
-                <span />
+                <span className="min-w-8">{f.soloVer && <span className="sr-only">No lo paga Finanzas: no se marca aquí</span>}</span>
               )}
               <Producto f={f} />
               <span className="hidden text-xs text-muted-foreground sm:block">{f.etapa}</span>

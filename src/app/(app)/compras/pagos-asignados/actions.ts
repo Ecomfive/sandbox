@@ -379,7 +379,8 @@ export async function contarPagosAsignados(): Promise<number | null> {
   try {
     const { cargarPanelPagos } = await import("./datos");
     const panel = await cargarPanelPagos(createServiceClient(), usuario);
-    return panel.verMontos ? panel.primeros.length + panel.recibida.length : null;
+    // El globo cuenta solo lo que paga Finanzas: lo financiado o con tarjeta se ve en la lista, pero no lo paga ella.
+    return panel.verMontos ? [...panel.primeros, ...panel.recibida].filter((f) => !f.soloVer).length : null;
   } catch {
     return null;
   }
