@@ -24,7 +24,7 @@ const INSTRUCCIONES_IA = `Eres el agente de Compras de una empresa de dropshippi
 Escribe un resumen para el equipo de Compras en español, de 80 palabras como máximo, sin saludo ni viñetas:
 - Di qué es lo más urgente y por qué, en una o dos frases.
 - Señala solo lo que merezca una segunda mirada: ventas que suben mucho, confianza baja, productos agotados que siguen vendiendo, cotizaciones abiertas que ya cubrirían la necesidad.
-REGLAS: usa únicamente los números del JSON; no inventes cifras ni productos; no des órdenes de compra, solo orienta. Eres un asistente que informa, quien decide es una persona.`;
+REGLAS: no menciones cuántos avisos hay en total ni cuántos recibiste (eso lo muestra el sistema); usa únicamente los números del JSON; no inventes cifras ni productos; no des órdenes de compra, solo orienta. Eres un asistente que informa, quien decide es una persona.`;
 
 /** Pide a la IA el resumen. Nunca lanza: sin IA o con error devuelve null y el reporte usa el texto armado por código. */
 async function resumirConIA(pais: string, avisos: Aviso[], evaluados: number): Promise<{ texto: string } | { error: string }> {
