@@ -130,7 +130,8 @@ async function pedirLlamada(
   const supabase = createServiceClient();
   let error: string | null = null;
   try {
-    await apiZadarma(cuenta, "/v1/request/callback/", { from: cuenta.sip, to: numero, sip: cuenta.sip, ...(primeroElNumero ? { predicted: "1" } : {}) });
+    // `to` con «+»: sin él, Zadarma le pone el código del país de la cuenta (Panamá) y marca otro número (prueba del 19 dic 2026: 507 584…).
+    await apiZadarma(cuenta, "/v1/request/callback/", { from: cuenta.sip, to: `+${numero}`, sip: cuenta.sip, ...(primeroElNumero ? { predicted: "1" } : {}) });
   } catch (e) {
     error = e instanceof ErrorZadarma ? e.message : `No se pudo llamar (${e instanceof Error ? e.message : String(e)}).`;
   }

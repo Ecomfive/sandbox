@@ -21,6 +21,8 @@
 //   { tipo: "zadarma-llamar", numero }            → marca el número en el teléfono web de Zadarma (my.zadarma.com/connect)
 //                                                   → { ok } (marcó) | { abierta } (lo abrió con el número escrito) | { error, sesion?: "falta", ocupado? }
 //
+// 0.14.1 (19 dic 2026): el número va al teléfono web con «+» delante. Sin él, Zadarma le pone el código del país de la cuenta (Panamá, 507) y marcaba 507 584… o 507 506….
+//
 // 0.14.0 (19 dic 2026, Hernán: «las asesoras llaman desde la web de Zadarma, no desde su teléfono»): «zadarma-llamar» usa el teléfono web de Zadarma de este Chrome. Si ya está
 // abierto, le escribe el número y pulsa su botón verde, y lo pone al frente; si hay una llamada en curso, no la toca. Si no está abierto, lo abre con el número escrito
 // (my.zadarma.com/connect/?number=…, que no marca solo) para que la asesora pulse el botón verde la primera vez, mientras el teléfono web se conecta. Solo marca: no lee nada.
@@ -251,7 +253,7 @@ function marcarEnZadarma(numero) {
     const campo = document.getElementById("phoneNumber");
     const boton = document.querySelector(".call");
     if (!campo || !boton || !window.jQuery) return { error: "La pestaña de Zadarma no muestra el teléfono web." };
-    window.jQuery(campo).val(numero).change();
+    window.jQuery(campo).val("+" + numero).change();
     boton.click();
     return { ok: true };
   } catch (e) {
@@ -265,7 +267,7 @@ async function llamarEnZadarma(m) {
   const abiertas = await chrome.tabs.query({ url: `${ZADARMA}/connect/*` });
   const elegida = abiertas.find((x) => !x.discarded && x.status === "complete") || abiertas.find((x) => !x.discarded) || abiertas[0];
   if (!elegida) {
-    const nueva = await chrome.tabs.create({ url: `${ZADARMA}/connect/?number=${numero}`, active: true });
+    const nueva = await chrome.tabs.create({ url: `${ZADARMA}/connect/?number=${encodeURIComponent("+" + numero)}`, active: true });
     await cargada(nueva.id);
     await chrome.windows.update(nueva.windowId, { focused: true });
     const t = await chrome.tabs.get(nueva.id);

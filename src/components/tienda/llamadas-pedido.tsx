@@ -22,11 +22,11 @@ import { pedirExtension } from "@/lib/dropi-actualizar/extension";
 import { versionAnterior } from "@/lib/dropi-actualizar/version";
 
 // «Llamar» y el registro de llamadas del pedido (19 dic 2026, pedido de Hernán): en la ficha (sección «Llamadas») y junto al chat.
-// Por la web (lo de siempre): se marca en el teléfono web de Zadarma de este navegador (my.zadarma.com/connect). Con la extensión «Ecomfive · Dropi» 0.14.0, si el teléfono web ya
+// Por la web (lo de siempre): se marca en el teléfono web de Zadarma de este navegador (my.zadarma.com/connect). Con la extensión «Ecomfive · Dropi» 0.14.1, si el teléfono web ya
 // está abierto, escribe el número y pulsa el botón verde; si no, lo abre con el número escrito. Sin la extensión, lo abre con el número escrito y la asesora pulsa el botón verde.
 // Por teléfono (opción de cada navegador, para quien usa Zadarma en el teléfono): Zadarma hace sonar primero la SIP y, al contestar, marca al cliente.
 
-export const VERSION_EXTENSION_ZADARMA = "0.14.0";
+export const VERSION_EXTENSION_ZADARMA = "0.14.1";
 const CLAVE_MODO = "ecomfive-llamar-con";
 export type ModoLlamar = "web" | "telefono";
 export function modoLlamar(): ModoLlamar {
@@ -93,7 +93,8 @@ async function llamarPorLaWeb(destino: { ordenId: string } | { texto: string }, 
     if (r?.abierta) return { ok: true, texto: `Se abrió el teléfono web de Zadarma con +${p.numero}: pulsa su botón verde. Desde la próxima llamada marca solo.${extra}` };
     return fallo(r?.error ?? "El teléfono web de Zadarma no respondió.");
   }
-  const url = `${URL_TELEFONO_WEB}?number=${p.numero}`;
+  // Con «+»: sin él, Zadarma le pone el código del país de la cuenta (Panamá) y marca otro número (prueba del 19 dic 2026: 507 584…).
+  const url = `${URL_TELEFONO_WEB}?number=${encodeURIComponent(`+${p.numero}`)}`;
   let v = ventana;
   if (v && !v.closed) v.location.href = url;
   else v = window.open(url, VENTANA);
