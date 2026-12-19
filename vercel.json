@@ -122,6 +122,10 @@
     {
       "path": "/api/cron/testing",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/agente-compras",
+      "schedule": "0 12 * * *"
     }
   ]
 }

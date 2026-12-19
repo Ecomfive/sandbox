@@ -161,6 +161,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/compras/envios": "Envíos",
   "/compras/planificacion": "Planificación",
   "/compras/reponer": "Reponer",
+  "/compras/agente": "Agente de Compras",
   "/anuncios-meta/campanas": "Campañas",
   "/anuncios-meta/que-funciona": "Qué funciona",
   "/anuncios-meta/productos": "Productos",

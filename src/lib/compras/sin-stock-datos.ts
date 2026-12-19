@@ -11,7 +11,7 @@ import { conciliarAlertas, estadoDeProductos } from "./sin-stock";
 export const RUTA_SIN_STOCK = "/compras/sin-stock";
 
 /** Quienes pueden **modificar** Compras y ver el país: a ellos les llega el aviso. */
-async function destinatarios(supabase: SupabaseClient, codigoPais: string): Promise<string[]> {
+export async function destinatarios(supabase: SupabaseClient, codigoPais: string): Promise<string[]> {
   const [perfiles, permisos, propios, roles] = await Promise.all([
     supabase.from("perfiles").select("id, nombre, email, avatar_url, rol_id, activo, paises_permitidos"),
     supabase.from("permisos_rol").select("rol_id, solo_lectura").eq("modulo", "compras"),

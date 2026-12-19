@@ -311,6 +311,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Informe", href: "/compras/informe" },
     { etiqueta: "Planificación", href: "/compras/planificacion" },
     { etiqueta: "Reponer", href: "/compras/reponer" },
+    { etiqueta: "Agente", href: "/compras/agente" },
     { etiqueta: "Sin stock", href: "/compras/sin-stock" },
     { etiqueta: "Gestión por país", href: "/compras/por-pais" },
     { etiqueta: "Tiempos y fallas", href: "/compras/tiempos" },
