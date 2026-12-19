@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { prioridadDe } from "./automatico";
 
 /** Un texto para `ilike` que no trate `%`, `_` ni `\` como comodines. */
 const literal = (t: string) => t.replace(/[\\%_]/g, (c) => "\\" + c);
@@ -16,6 +17,12 @@ async function copiarFoto(supabase: SupabaseClient, url: string | null | undefin
 }
 
 const numero = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+/**
+ * La prioridad con que llega a Filtro de productos, la misma de Test productos y Producto (19 dic 2026, Hernán: Flex-a, CPA $0.95, llegaba
+ * «Normal»): «alta» con CPA menor a $2; si no, «normal».
+ */
+export const prioridadFiltro = (cpa: number | null): "alta" | "normal" => (prioridadDe(cpa) === "alta" ? "alta" : "normal");
 
 /** Estados de un test que lo dan por ganador: «winner» y «enviado a compras». */
 export const ESTADOS_WINNER_FILTRO = new Set(["winner", "enviado_a_compras"]);
@@ -121,7 +128,7 @@ export async function pasarTestsAFiltro(supabase: SupabaseClient, por: { testIds
             foto_url: await copiarFoto(supabase, c.foto_url),
             estado_registro: "cotizar",
             estado: "pendiente",
-            prioridad: "normal",
+            prioridad: prioridadFiltro(numero(t.metrica_cpa)),
             ...metricas,
             comentarios: `Componente del combo winner «${t.nombre}» (Test productos); las métricas son las del combo.`,
             sku_maestro_id: c.id,
@@ -157,7 +164,7 @@ export async function pasarTestsAFiltro(supabase: SupabaseClient, por: { testIds
         foto_url: fotoFiltro,
         estado_registro: "cotizar",
         estado: "pendiente",
-        prioridad: "normal",
+        prioridad: prioridadFiltro(numero(t.metrica_cpa)),
         ...metricas,
         comentarios: sku.clase === "fisico" ? "Viene de Test productos (vinculado a un producto Activo)." : "Winner de Test productos sin comprar (el producto sigue en Test).",
         ...(conColumna ? { producto_test_id: t.id, sku_maestro_id: t.sku_maestro_id } : {}),

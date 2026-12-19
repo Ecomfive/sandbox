@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { queVaAlFiltro } from "./pasar-a-filtro";
+import { prioridadFiltro, queVaAlFiltro } from "./pasar-a-filtro";
 
 test("qué pasa a Filtro de productos: todo winner sin comprar, de un combo sus componentes que faltan (19 dic 2026)", () => {
   const base = { tipo: "simple", comprado: false, componentes: [] };
@@ -24,4 +24,12 @@ test("qué pasa a Filtro de productos: todo winner sin comprar, de un combo sus 
   assert.deepEqual(queVaAlFiltro({ estadoTest: "winner", clase: "test", tipo: "combo", comprado: false, componentes }), { tipo: "componentes", ids: ["b", "c"] });
   // Con todos sus componentes comprados, el combo no pasa.
   assert.equal(queVaAlFiltro({ estadoTest: "winner", clase: "test", tipo: "combo", comprado: false, componentes: [{ id: "a", clase: "fisico", comprado: true }] }), null);
+});
+
+test("prioridad con que llega a Filtro: ALTA con CPA menor a $2, como en Test productos (19 dic 2026)", () => {
+  assert.equal(prioridadFiltro(0.95), "alta");
+  assert.equal(prioridadFiltro(1.99), "alta");
+  assert.equal(prioridadFiltro(2.01), "normal");
+  assert.equal(prioridadFiltro(5.46), "normal");
+  assert.equal(prioridadFiltro(null), "normal");
 });
