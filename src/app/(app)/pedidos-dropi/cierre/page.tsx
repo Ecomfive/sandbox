@@ -5,12 +5,10 @@ import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { cargarCierres, cargarPrevioCierre, etiquetaCierre, leerTardios, mesTerminado, revisionesDeCierre, nombreMes, type Revision } from "@/lib/dropi/cierre-mes";
-import { cargarContextoCostos, cargarCostosPorMes } from "@/lib/dropi/costos-pedidos";
+import { cargarCierres, etiquetaCierre, leerTardios, mesTerminado, nombreMes } from "@/lib/dropi/cierre-mes";
+import { cargarRevisionDeMes } from "@/lib/dropi/cargar-revision-cierre";
 import { ETIQUETA_CATEGORIA, categoriaDeMovimiento } from "@/lib/dropi/pedidos-dinero";
 import { COMISION_B280, leerMeses, mesCorto, mesesEntre } from "@/lib/dropi/resumen-mensual";
-import { cargarSeguimientoGuias } from "@/lib/dropi/seguimiento-guias";
-import { PAIS_HOJA_COSTOS } from "@/lib/finanzas/sincronizar-costos-compras";
 import { formatearFecha, formatearMoneda } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -132,40 +130,26 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
   }
 
   // Mes abierto: lo que entraría y lo que conviene revisar antes de cerrar.
-  const previo = await cargarPrevioCierre(supabase, pais.id, mes);
-  if ("error" in previo) {
+  const rev = await cargarRevisionDeMes(supabase, {
+    paisId: pais.id,
+    paisCodigo: pais.codigo,
+    mes,
+    puedeVerCostos: usuario.modulos.includes("costos-mercancia"),
+    mesesAnterioresAbiertos: meses.filter((m) => m < mes && !cerrados.has(m)),
+    conRevision: true,
+  });
+  if (!rev.previo || "error" in rev.previo) {
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-4">
         <EncabezadoPagina titulo="Cierre de mes de Dropi" oculto />
         {selector}
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
-          {previo.error}
+          {rev.previo?.error ?? "No se pudo leer el cierre."}
         </p>
       </Pagina>
     );
   }
-  const finMes = new Date(`${mes}T12:00:00Z`);
-  finMes.setUTCMonth(finMes.getUTCMonth() + 1);
-  finMes.setUTCDate(0);
-  const seguimiento = await cargarSeguimientoGuias(supabase, pais.id, mes, finMes.toISOString().slice(0, 10));
-  let costos: { unidadesSinCosto: number; ordenesSinDetalle: number } | null = null;
-  if (pais.codigo === PAIS_HOJA_COSTOS && usuario.modulos.includes("costos-mercancia")) {
-    const c = await cargarCostosPorMes(supabase, pais.id, mes, mes, await cargarContextoCostos(supabase, pais.id));
-    if (Array.isArray(c)) {
-      const delMes = c.find((x) => x.periodo === mes);
-      costos = { unidadesSinCosto: delMes?.unidadesSinCosto ?? 0, ordenesSinDetalle: delMes?.ordenesSinDetalle ?? 0 };
-    }
-  }
-  const revisiones: Revision[] = revisionesDeCierre({
-    previo,
-    alertas: "error" in seguimiento ? {} : seguimiento.porAlerta,
-    costos,
-    mesesAnterioresAbiertos: meses.filter((m) => m < mes && !cerrados.has(m)),
-    mes,
-  });
-  if ("error" in seguimiento) revisiones.push({ id: "seguimiento", nivel: "info", texto: seguimiento.error });
-  const avisos = revisiones.filter((r) => r.nivel === "aviso").length;
-  const entran = previo.entregadas + previo.devueltas + previo.siniestrosDelMes;
+  const { revisiones, avisos, entran } = rev;
   const puedeCerrar = !usuario.modulosSoloLectura.includes("pedidos-dropi-resumen");
   const punto = { ok: "bg-success", info: "bg-muted-foreground", aviso: "bg-warning" } as const;
 
