@@ -259,7 +259,9 @@ export function RastreoAutomatico({ tiendaId, puedeEscribir }: { tiendaId: strin
           if (huboEntregas) router.refresh();
           huboEntregas = false;
           setTexto(descansan.length ? `Al día con las demás; ${descansan.map((e) => NOMBRE_EMPRESA[e]).join(" y ")} pidió esperar: se vuelve a revisar en 5 minutos.` : "Todo al día: se vuelve a revisar en 5 minutos.");
-          for (let i = 0; i < 60 && marcha.current; i++) await esperar(5000);
+          // Por hora y no por vueltas: con la pestaña de fondo Chrome espacia los relojes (hasta 1 por minuto) y 60 vueltas de 5 s serían una hora.
+          const hasta = Date.now() + 5 * 60_000;
+          while (marcha.current && Date.now() < hasta) await esperar(5000);
           continue;
         }
         const d = s.datos;

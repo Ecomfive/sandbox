@@ -212,22 +212,22 @@ export async function siguienteRastreo(tiendaId: string | null, descansan: strin
       .range(d, h),
   );
   const fuera = new Set(Array.isArray(descansan) ? descansan.filter((e) => typeof e === "string") : []);
-  const candidatos = filas
-    .filter((f) => {
-      const e = empresaDeEnvio(f.transportista, f.guia);
-      return !f.congelada && e && !fuera.has(e) && guiaValida(f.guia);
-    })
-    .map((f) => f.id);
-  if (!candidatos.length) return { nada: true, pendientes: 0 };
-  const { data: tomado, error } = await supabase.rpc("ven_tomar_rastreo", { p_candidatos: candidatos.slice(0, 2000), p_usuario: usuario.id, p_cada_min: CADA_MIN });
+  const todas = filas.filter((f) => !f.congelada && empresaDeEnvio(f.transportista, f.guia) && guiaValida(f.guia));
+  // Las que descansan no se toman, pero sí cuentan en «faltan».
+  const todos = todas.map((f) => f.id);
+  const candidatos = todas.filter((f) => !fuera.has(empresaDeEnvio(f.transportista, f.guia) as string)).map((f) => f.id);
+  if (!todos.length) return { nada: true, pendientes: 0 };
+  const { data: tomado, error } = candidatos.length
+    ? await supabase.rpc("ven_tomar_rastreo", { p_candidatos: candidatos.slice(0, 2000), p_usuario: usuario.id, p_cada_min: CADA_MIN })
+    : { data: null, error: null };
   if (error) return { error: falta(error.message) ? SIN_MIGRACION : error.message };
   // Cuántos faltan por leer en esta vuelta (sin lectura reciente ni reintento pendiente), para el contador.
   const { data: recientes } = await supabase
     .from("ven_rastreos")
     .select("orden_id, leido_en, proximo_intento")
-    .in("orden_id", candidatos.slice(0, 2000))
+    .in("orden_id", todos.slice(0, 2000))
     .or(`leido_en.gte.${new Date(Date.now() - CADA_MIN * 60_000).toISOString()},proximo_intento.gte.${new Date().toISOString()}`);
-  const pendientes = Math.max(0, candidatos.length - (recientes?.length ?? 0));
+  const pendientes = Math.max(0, todos.length - (recientes?.length ?? 0));
   if (!tomado) return { nada: true, pendientes };
   const o = await ordenDeCostaRica(usuario, tomado as string);
   if ("error" in o) return o;
