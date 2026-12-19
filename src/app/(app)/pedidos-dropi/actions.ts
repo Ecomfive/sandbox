@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
+import { etiquetaCierre, mesTerminado } from "@/lib/dropi/cierre-mes";
+import { cargarContextoCostos, cargarCostosPorMes } from "@/lib/dropi/costos-pedidos";
+import { leerMeses } from "@/lib/dropi/resumen-mensual";
 import { RECLAMOS, esReclamo } from "@/lib/dropi/seguimiento-guias";
+import { PAIS_HOJA_COSTOS } from "@/lib/finanzas/sincronizar-costos-compras";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -77,4 +81,56 @@ export async function guardarReclamoSiniestro(datos: { paisId: string; referenci
   });
   revalidatePath("/pedidos-dropi/seguimiento");
   return {};
+}
+
+/**
+ * Cierra un mes de Pedidos Dropi (migración 1052): marca cada orden terminada con el cierre, que no se cambia nunca, y guarda la foto de las
+ * cifras del mes (el resumen y el coste de productos) para que un pago que llegue después no lo cambie. Solo meses que ya terminaron y que no
+ * están cerrados. En Panamá hace falta poder ver Costos de producto, porque el coste del mes se congela al cerrar.
+ */
+export async function cerrarMes(datos: { paisId: string; mes: string }): Promise<{ error?: string; resultado?: { entregadas: number; devueltas: number; siniestros: number } }> {
+  const usuario = await requireModuloEscritura("pedidos-dropi-resumen");
+  const paisId = String(datos.paisId ?? "");
+  const mes = String(datos.mes ?? "");
+  const supabase = createServiceClient();
+  if (!UUID.test(paisId) || !(await puedeVerPaisId(supabase, usuario.paisesPermitidos, paisId))) return { error: "País no válido." };
+  if (!/^\d{4}-\d{2}-01$/.test(mes) || Number.isNaN(new Date(mes).getTime())) return { error: "El mes no es válido." };
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  if (!mesTerminado(mes, hoy)) return { error: "Ese mes todavía no terminó." };
+
+  const { data: pais } = await supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle();
+  if (!pais) return { error: "País no válido." };
+  const { data: filas, error: errorResumen } = await supabase.rpc("dropi_resumen_mensual", { p_pais: paisId, p_desde: mes, p_hasta: mes });
+  if (errorResumen) return { error: "No se pudo calcular el resumen del mes." };
+  const delMes = leerMeses((filas ?? []) as Record<string, unknown>[]).find((m) => m.periodo === mes);
+  if (!delMes) return { error: "Ese mes no tiene pedidos." };
+
+  let coste: number | null = null;
+  if (pais.codigo === PAIS_HOJA_COSTOS) {
+    if (!usuario.modulos.includes("costos-mercancia")) return { error: "Para cerrar un mes de Panamá necesitas poder ver Costos de producto: el coste del mes se guarda al cerrar." };
+    const costos = await cargarCostosPorMes(supabase, paisId, mes, mes, await cargarContextoCostos(supabase, paisId));
+    if (!Array.isArray(costos)) return { error: costos.error };
+    const c = costos.find((x) => x.periodo === mes);
+    coste = c?.coste ?? 0;
+    delMes.coste_productos = coste;
+    delMes.entregados_sin_detalle = c?.ordenesSinDetalle ?? 0;
+    delMes.unidades_sin_costo = c?.unidadesSinCosto ?? 0;
+  }
+
+  const { data, error } = await supabase.rpc("dropi_cerrar_mes", { p_pais: paisId, p_mes: mes, p_por: usuario.id, p_coste: coste, p_resumen: delMes });
+  if (error) {
+    if (/dropi_cerrar_mes|schema cache|does not exist/i.test(error.message)) return { error: "Falta correr en Supabase la migración 1052." };
+    if (/^Ese mes|marca de cierre/.test(error.message)) return { error: error.message };
+    return { error: "No se pudo cerrar el mes." };
+  }
+  const r = (data ?? {}) as { entregadas?: number; devueltas?: number; siniestros?: number };
+  const resultado = { entregadas: Number(r.entregadas ?? 0), devueltas: Number(r.devueltas ?? 0), siniestros: Number(r.siniestros ?? 0) };
+  await registrarAuditoria({
+    accion: "pedido_dropi_cerrar_mes",
+    entidad: "dropi_cierres",
+    entidadId: mes,
+    detalle: `${etiquetaCierre(mes)}: ${resultado.entregadas} entregadas, ${resultado.devueltas} devueltas, ${resultado.siniestros} siniestros${coste === null ? "" : ` · coste de productos ${coste}`}`,
+  });
+  for (const ruta of ["/pedidos-dropi", "/pedidos-dropi/cierre", "/pedidos-dropi/resumen"]) revalidatePath(ruta);
+  return { resultado };
 }

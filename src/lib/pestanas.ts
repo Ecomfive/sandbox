@@ -47,6 +47,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Pedidos", href: "/pedidos-dropi" },
     { etiqueta: "Resumen", href: "/pedidos-dropi/resumen" },
     { etiqueta: "Seguimiento", href: "/pedidos-dropi/seguimiento" },
+    { etiqueta: "Cierre de mes", href: "/pedidos-dropi/cierre" },
     { etiqueta: "Costos del mes", href: "/pedidos-dropi/costos" },
   ],
   "/tienda-tiendas": [
