@@ -54,6 +54,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/inventario-pedidos-despacho/archivo": "Archivos de solicitudes",
   "/tienda-tiendas/productos": "Productos de Shopify",
   "/pedidos-dropi/resumen": "Resumen",
+  "/pedidos-dropi/seguimiento": "Seguimiento de guías",
   "/pedidos-dropi/costos": "Costos del mes",
   "/retiros/cuentas": "Cuentas destino",
   "/compras/por-pais": "Gestión por país",
