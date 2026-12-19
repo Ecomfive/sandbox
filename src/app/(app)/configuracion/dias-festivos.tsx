@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { fieldClass, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { PAISES_FESTIVOS } from "@/lib/festivos/datos";
-import { cambiarPaisFestivos, enviarAvisoFestivosAhora, enviarPruebaFestivos, pedirConfirmarPaisAhora } from "./dias-festivos-actions";
+import { cambiarPaisFestivos, enviarAvisoFestivosAhora, enviarPruebaFestivos, pedirConfirmarPaisAhora, reenviarCorregidaAhora } from "./dias-festivos-actions";
 
 export interface PersonaFestivos {
   id: string;
@@ -24,7 +24,7 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir, miId }: { pe
   const [paises, setPaises] = useState<Record<string, string>>(() => Object.fromEntries(personas.map((p) => [p.id, p.pais])));
   const [buscar, setBuscar] = useState("");
   const [paisPrueba, setPaisPrueba] = useState(() => personas.find((p) => p.id === miId)?.pais || "PA");
-  const [confirmando, setConfirmando] = useState<"" | "aviso" | "pais">("");
+  const [confirmando, setConfirmando] = useState<"" | "aviso" | "pais" | "corregida">("");
   const [ocupado, startTransition] = useTransition();
   const { mostrarToast } = useToast();
 
@@ -34,6 +34,8 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir, miId }: { pe
   }, [personas, buscar]);
   const marcadas = personas.filter((p) => paises[p.id]);
   const porEnviar = marcadas.filter((p) => !p.enviado);
+  const delPais = marcadas.filter((p) => paises[p.id] === paisPrueba);
+  const nombrePrueba = PAISES_FESTIVOS.find((c) => c.codigo === paisPrueba)?.nombre ?? paisPrueba;
 
   const cambiar = (p: PersonaFestivos, pais: string) => {
     const antes = paises[p.id] ?? "";
@@ -57,7 +59,7 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir, miId }: { pe
     startTransition(async () => {
       const cual = confirmando;
       setConfirmando("");
-      const r = cual === "pais" ? await pedirConfirmarPaisAhora() : await enviarAvisoFestivosAhora();
+      const r = cual === "pais" ? await pedirConfirmarPaisAhora() : cual === "corregida" ? await reenviarCorregidaAhora(paisPrueba) : await enviarAvisoFestivosAhora();
       mostrarToast(r.error ?? r.ok ?? "Listo", r.error ? "destructive" : "success");
     });
 
@@ -107,11 +109,14 @@ export function DiasFestivosConfig({ personas, anio, puedeEscribir, miId }: { pe
           <button type="button" onClick={prueba} disabled={ocupado} className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">
             Enviarme una prueba
           </button>
+          <button type="button" onClick={() => setConfirmando("corregida")} disabled={ocupado || delPais.length === 0} title="Para cuando se corrige la lista de un país: la manda otra vez a quienes están marcados en él, avisando que reemplaza la anterior" className="min-h-9 rounded-md border border-border-control bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">
+            Reenviar corregida a {nombrePrueba} ({delPais.length})
+          </button>
           <span className="flex-1" />
           {confirmando ? (
             <span className="flex flex-wrap items-center gap-2 text-sm">
               <span>
-                {confirmando === "pais" ? `¿Pedirle a ${marcadas.length} ${marcadas.length === 1 ? "persona" : "personas"} que confirme su país?` : `¿Enviar ya a ${porEnviar.length} ${porEnviar.length === 1 ? "persona" : "personas"}?`}
+                {confirmando === "corregida" ? `¿Reenviar la lista corregida de ${nombrePrueba} a ${delPais.map((p) => p.nombre).join(", ")}?` : confirmando === "pais" ? `¿Pedirle a ${marcadas.length} ${marcadas.length === 1 ? "persona" : "personas"} que confirme su país?` : `¿Enviar ya a ${porEnviar.length} ${porEnviar.length === 1 ? "persona" : "personas"}?`}
               </span>
               <button type="button" onClick={enviarAhora} disabled={ocupado} className="min-h-9 rounded-md bg-foreground px-3 text-sm font-medium text-background disabled:opacity-60">
                 Sí, enviar

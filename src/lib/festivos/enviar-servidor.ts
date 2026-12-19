@@ -89,3 +89,22 @@ export async function pedirConfirmarPaisFestivos(supabase: SupabaseClient, anio:
   }
   return salida;
 }
+
+/** Reenvía la lista corregida a las personas marcadas en un país (19 dic 2026: Venezuela sin feriados bancarios). No cuenta como el aviso del año: el de enero sale igual. */
+export async function reenviarCorregidaFestivos(supabase: SupabaseClient, anio: number, pais: CodigoPaisFestivo): Promise<ResultadoAviso> {
+  const salida: ResultadoAviso = { enviados: [], yaEnviado: [], fallos: [], sinDatos: [] };
+  const personas = await destinatariosDeFestivos(supabase);
+  if (!personas) return { ...salida, sinMigracion: true };
+  if (festivosDe(pais, anio).length === 0) return { ...salida, sinDatos: [pais] };
+  for (const p of personas.filter((x) => x.pais === pais)) {
+    try {
+      const c = correoDeFestivos(p.pais, anio, p.nombre, new Date(), { corregida: true });
+      const r = await enviarCorreo({ destinatarios: [p.email], asunto: c.asunto, html: c.html, adjuntos: [c.adjunto] });
+      if (r.enviado) salida.enviados.push(p.nombre);
+      else salida.fallos.push({ nombre: p.nombre, motivo: r.motivo ?? "No se envió." });
+    } catch (e) {
+      salida.fallos.push({ nombre: p.nombre, motivo: (e as Error).message.slice(0, 200) });
+    }
+  }
+  return salida;
+}

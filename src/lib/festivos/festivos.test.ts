@@ -61,8 +61,7 @@ test("un nombre largo se pliega en la línea siguiente con un espacio y no se pi
 });
 
 test("lo bancario y lo por confirmar lo dicen en el título", () => {
-  const ve = festivosDe("VE", 2027).find((h) => h.fecha === "2027-01-11")!;
-  assert.match(titulo(ve), /feriado bancario/);
+  assert.match(titulo({ fecha: "2027-01-11", nombre: "Día de Reyes", tipo: "bancario" }), /feriado bancario/);
   const pa = festivosDe("PA", 2027).find((h) => h.fecha === "2027-02-08")!;
   assert.match(titulo(pa), /por confirmar/);
   assert.equal(titulo(festivosDe("PA", 2027)[0]), "Año Nuevo");
@@ -99,4 +98,10 @@ test("Costa Rica tiene sus 12 feriados de 2027 y el correo de confirmación pide
   const pide = correoDeFestivos("CR", 2027, "Yanixia", new Date(), { confirmarPais: true });
   assert.match(pide.asunto, /^Confirma tu país · Días festivos 2027 · Costa Rica$/);
   assert.ok(pide.html.includes("te marcamos en <strong>Costa Rica</strong>"));
+});
+
+test("Venezuela trae solo días libres de ley, sin feriados bancarios", () => {
+  const ve = festivosDe("VE", 2027);
+  assert.ok(ve.length > 0);
+  assert.equal(ve.filter((h) => h.tipo === "bancario").length, 0);
 });
