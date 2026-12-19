@@ -1,18 +1,20 @@
 // Agente de Compras: las partes puras de una corrida (parámetros, avisos y texto de respaldo). Sin base ni red, con prueba (`avisos.test.ts`).
 
 import type { GrupoSku } from "./datos";
-import { estimarDemanda, estimarPlazo, estimarVentaSostenida, evaluarCobertura, ORDEN_NIVEL, rotacionDeLotes, ventaDePlanificacion, type Cobertura, type Demanda, type Nivel, type PlazoEstimado, type RotacionLote } from "./motor";
+import { estimarDemanda, estimarPlazo, estimarVentaSostenida, evaluarCobertura, diasDeRotacion, MAX_DIAS_INVENTARIO, ORDEN_NIVEL, ritmoRealDeLotes, rotacionDeLotes, topePorRotacion, VENTANA_LARGA, ventaDePlanificacion, type Cobertura, type Demanda, type Nivel, type PlazoEstimado, type RotacionLote } from "./motor";
 
 export interface Parametros {
   paises: string[];
   margenDias: number;
   coberturaDias: number;
   plazoDefectoDias: number;
+  /** Los días de inventario máximos que se aceptan, al ritmo real de los lotes anteriores (tope de lo que se pide). */
+  maxDiasInventario: number;
   /** ¿Manda aviso «Para ti» al equipo de Compras? Arranca apagado: primero lo revisa un administrador. */
   avisar: boolean;
 }
 
-const POR_DEFECTO: Parametros = { paises: ["PA"], margenDias: 7, coberturaDias: 30, plazoDefectoDias: 45, avisar: false };
+const POR_DEFECTO: Parametros = { paises: ["PA"], margenDias: 7, coberturaDias: 30, plazoDefectoDias: 45, maxDiasInventario: MAX_DIAS_INVENTARIO, avisar: false };
 
 const entero = (v: unknown, defecto: number, min: number, max: number) => {
   const n = Number(v);
@@ -28,6 +30,7 @@ export function leerParametros(json: unknown): Parametros {
     margenDias: entero(p.margen_dias, POR_DEFECTO.margenDias, 0, 60),
     coberturaDias: entero(p.cobertura_dias, POR_DEFECTO.coberturaDias, 7, 180),
     plazoDefectoDias: entero(p.plazo_defecto_dias, POR_DEFECTO.plazoDefectoDias, 5, 240),
+    maxDiasInventario: entero(p.max_dias_inventario, POR_DEFECTO.maxDiasInventario, 30, 365),
     avisar: p.avisar === true,
   };
 }
@@ -48,8 +51,16 @@ export interface Aviso {
   porDiaSostenida: number | null;
   /** Hoy vende mucho más que lo sostenido: se pide según el tope y no según el pico. */
   pico: boolean;
-  /** Lo que se sugeriría pedir si se tomara la venta de hoy tal cual (para comparar). */
+  /** Lo que se sugeriría pedir si se tomara la venta de hoy tal cual y sin tope (para comparar). */
   sugeridoSinAjuste: number;
+  /** Lo que se pediría con la venta ya recortada pero sin el tope por rotación. */
+  sugeridoSinTope: number;
+  /** Lo que tarda un lote en venderse (mediana de los últimos lotes); null si no hay base. */
+  diasRotacion: number | null;
+  /** El ritmo al que se vendieron los últimos lotes (u. por día); null si no hay base. */
+  ritmoReal: number | null;
+  /** Se recortó lo que se pide: al ritmo real de los lotes anteriores, más de eso dejaría demasiados días de inventario. */
+  limitadoPorRotacion: boolean;
   /** Cuánto tardaron en venderse los últimos lotes que llegaron. */
   lotes: RotacionLote[];
   /** La foto comercial del producto. */
@@ -93,11 +104,20 @@ export function calcularAvisos(grupos: GrupoSku[], plazosPais: number[], p: Para
         margenDias: p.margenDias,
         coberturaDias: p.coberturaDias,
       });
-    const c = cobertura(plan.porDia);
-    if (c.nivel === "ok") continue;
+    const c0 = cobertura(plan.porDia);
+    if (c0.nivel === "ok") continue;
+    // Tope por rotación: no se pide más de lo que se vende en lo que tarda de verdad un lote en rotar (los lotes anteriores, en orden de llegada).
+    const desde = new Date(Date.parse(`${hoy}T00:00:00Z`) - (VENTANA_LARGA - 1) * 86_400_000).toISOString().slice(0, 10);
+    const sumaVentas = [...g.ventasPorDia.values()].reduce((t, x) => t + x, 0);
+    const lotes = rotacionDeLotes(g.lotes, g.ventasPorDia, hoy, { stock: g.stock, desde, ritmo: sumaVentas > 0 ? plan.porDia : 0 });
+    const diasRotacion = diasDeRotacion(lotes);
+    const ritmoReal = ritmoRealDeLotes(lotes);
+    const tope = topePorRotacion(plan.porDia, ritmoReal, p.maxDiasInventario, p.coberturaDias);
+    const limitado = tope !== null && c0.sugerido > tope;
+    const c: Cobertura = limitado ? { ...c0, sugerido: tope } : c0;
     // Con tan pocas ventas (menos de 6 en 30 días) la estimación no es confiable: nunca es «urgente» ni «pedir» (no manda aviso) y un
     // «vigilar» sería ruido. Lo que sí vende y se agotó queda en la lista como «vigilar», marcado como poca venta.
-    let nivel = c.nivel;
+    let nivel = c0.nivel;
     if (demanda.confianza === "baja") {
       if (nivel === "vigilar") continue;
       nivel = "vigilar";
@@ -113,8 +133,12 @@ export function calcularAvisos(grupos: GrupoSku[], plazosPais: number[], p: Para
       porDiaHoy: Math.round(demanda.porDia * 100) / 100,
       porDiaSostenida: sostenida ? Math.round(sostenida.porDia * 100) / 100 : null,
       pico: plan.pico,
-      sugeridoSinAjuste: plan.pico ? cobertura(demanda.porDia).sugerido : c.sugerido,
-      lotes: rotacionDeLotes(g.lotes, g.ventasPorDia, hoy),
+      sugeridoSinAjuste: plan.pico ? cobertura(demanda.porDia).sugerido : c0.sugerido,
+      sugeridoSinTope: c0.sugerido,
+      diasRotacion,
+      ritmoReal: ritmoReal === null ? null : Math.round(ritmoReal * 100) / 100,
+      limitadoPorRotacion: limitado,
+      lotes,
       foto: g.foto,
       tendencia: demanda.tendencia,
       confianza: demanda.confianza,
@@ -128,7 +152,7 @@ export function calcularAvisos(grupos: GrupoSku[], plazosPais: number[], p: Para
       comprasEnCamino: g.comprometidas.map((l) => ({ numero: l.numero, etapa: l.etapa, unidades: l.unidades, etaDias: l.etaDias })),
       cotizaciones: g.cotizaciones,
       sugerido: c.sugerido,
-      motivo: (demanda.confianza === "baja" ? `Vende muy poco (${demanda.netas30} u. en 30 días): estimación poco confiable. ` : "") + (plan.pico ? `Hoy vende ${Math.round(demanda.porDia)} al día, pero antes de las últimas 4 semanas vendía ${Math.round(sostenida!.porDia)}: se calcula con ${Math.round(plan.porDia)} para no comprar de más. ` : "") + c.motivo,
+      motivo: (demanda.confianza === "baja" ? `Vende muy poco (${demanda.netas30} u. en 30 días): estimación poco confiable. ` : "") + (plan.pico ? `Hoy vende ${Math.round(demanda.porDia)} al día, pero antes de las últimas 4 semanas vendía ${Math.round(sostenida!.porDia)}: se calcula con ${Math.round(plan.porDia)} para no comprar de más. ` : "") + (limitado ? `Los últimos lotes se vendieron a ${Math.round(ritmoReal! * 10) / 10} u. por día (~${diasRotacion} días cada uno): se limita a ${tope} u., que son ${p.maxDiasInventario} días a ese ritmo (sin el tope serían ${c0.sugerido}). ` : "") + c.motivo,
     });
   }
   avisos.sort((a, b) => ORDEN_NIVEL[a.nivel] - ORDEN_NIVEL[b.nivel] || (a.diasConLoQueViene ?? 0) - (b.diasConLoQueViene ?? 0) || b.porDia - a.porDia);

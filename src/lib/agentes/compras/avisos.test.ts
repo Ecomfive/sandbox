@@ -4,7 +4,7 @@ import { calcularAvisos, leerParametros, resumenSinIA } from "./avisos";
 import type { GrupoSku } from "./datos";
 
 const HOY = "2026-12-19";
-const P = { paises: ["PA"], margenDias: 7, coberturaDias: 30, plazoDefectoDias: 45, avisar: false };
+const P = { paises: ["PA"], margenDias: 7, coberturaDias: 30, plazoDefectoDias: 45, maxDiasInventario: 120, avisar: false };
 
 const grupo = (nombre: string, porDia: number, stock: number, extra: Partial<GrupoSku> = {}): GrupoSku => ({
   sku: { id: `id-${nombre}`, codigo: nombre.toUpperCase(), nombre },
@@ -66,7 +66,7 @@ test("con pocas ventas no avisa «vigilar» (es ruido)", () => {
 
 test("leerParametros acota lo raro y usa los valores por defecto", () => {
   assert.deepEqual(leerParametros(null), P);
-  assert.deepEqual(leerParametros({ paises: ["pa", "CR", 7], margen_dias: 999, cobertura_dias: "x", plazo_defecto_dias: 1 }), { paises: ["CR"], margenDias: 60, coberturaDias: 30, plazoDefectoDias: 5, avisar: false });
+  assert.deepEqual(leerParametros({ paises: ["pa", "CR", 7], margen_dias: 999, cobertura_dias: "x", plazo_defecto_dias: 1 }), { paises: ["CR"], margenDias: 60, coberturaDias: 30, plazoDefectoDias: 5, maxDiasInventario: 120, avisar: false });
 });
 
 test("los avisos al equipo solo se encienden con avisar: true", () => {
@@ -111,4 +111,29 @@ test("sin pico, el sugerido no cambia", () => {
   const { avisos } = calcularAvisos([grupo("Normal", 10, 100)], [], P, HOY);
   assert.equal(avisos[0].pico, false);
   assert.equal(avisos[0].sugerido, avisos[0].sugeridoSinAjuste);
+});
+
+test("el tope por rotación recorta lo que se pide cuando los lotes anteriores se vendieron lento", () => {
+  // Hoy parece vender 10 por día, pero los dos últimos lotes (1.000 u. cada uno) se vendieron a ~5 por día.
+  const ventasPorDia = new Map<string, number>();
+  for (let i = 0; i < 365; i++) ventasPorDia.set(new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString().slice(0, 10), 5);
+  const lotes = [{ numero: "OC-1", unidades: 1000, llegada: "2026-01-01" }, { numero: "OC-2", unidades: 1000, llegada: "2026-07-20" }];
+  const g = grupo("Lento", 10, 175, { ventasPorDia, lotes, plazos: [100, 100] });
+  const { avisos } = calcularAvisos([g], [], P, "2026-12-31");
+  const a = avisos[0];
+  assert.equal(a.limitadoPorRotacion, true);
+  assert.ok(a.ritmoReal! > 4 && a.ritmoReal! < 7, `ritmo real ${a.ritmoReal}`);
+  assert.ok(a.sugerido <= Math.ceil(a.ritmoReal! * 120) + 1, `sugerido ${a.sugerido}`);
+  assert.ok(a.sugeridoSinTope > a.sugerido);
+  assert.match(a.motivo, /se limita a/);
+});
+
+test("un producto que rota rápido no se recorta", () => {
+  // Los lotes de 1.000 se acaban en 40 días (25 por día) y hoy vende 25: pedir ~4.000 es consistente con su ritmo real.
+  const ventasPorDia = new Map<string, number>();
+  for (let i = 0; i < 160; i++) ventasPorDia.set(new Date(Date.UTC(2026, 6, 1) + i * 86_400_000).toISOString().slice(0, 10), 25);
+  const lotes = [{ numero: "OC-1", unidades: 1000, llegada: "2026-07-01" }, { numero: "OC-2", unidades: 1000, llegada: "2026-08-10" }, { numero: "OC-3", unidades: 1000, llegada: "2026-09-19" }, { numero: "OC-4", unidades: 1000, llegada: "2026-10-29" }];
+  const g = grupo("Rapido", 25, 0, { ventasPorDia, lotes, plazos: [60, 60] });
+  const { avisos } = calcularAvisos([g], [], P, "2026-12-31");
+  assert.equal(avisos[0].limitadoPorRotacion, false);
 });

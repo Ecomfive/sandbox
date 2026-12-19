@@ -271,30 +271,86 @@ export interface RotacionLote extends Lote {
 const DIA_MS = 86_400_000;
 const dia = (f: string) => Date.parse(`${f}T00:00:00Z`);
 
+export interface OpcionesRotacion {
+  /** Cuántos lotes devolver (los más recientes). */
+  maximo?: number;
+  /** El stock de hoy: con él se calcula cuánto sobraba antes de la ventana (los lotes se venden en orden de llegada). */
+  stock?: number;
+  /** El primer día que cubre `ventas` (YYYY-MM-DD): los lotes anteriores no se miden. */
+  desde?: string;
+  /** Lo que se vende por día hoy, para proyectar los lotes que todavía no se acaban. */
+  ritmo?: number;
+}
+
 /**
- * Cuánto tardó cada lote en venderse: desde su llegada, los días hasta que lo vendido acumulado igualó lo que trajo. `ventas` es la venta
- * neta de cada día (YYYY-MM-DD → unidades) y `hoy` el último día con datos. Aproximación: si había sobrante de un lote anterior, esas
- * ventas se reparten entre los dos y el lote parece rotar más rápido de lo que rotó. Devuelve los `maximo` lotes más recientes.
+ * Cuánto tardó cada lote en venderse, desde que llegó hasta que se acabó. Los lotes se venden en orden de llegada (el primero que entra es
+ * el primero que sale): un lote termina cuando lo vendido acumulado alcanza el sobrante de antes más todo lo que llegó hasta él. Así lo que
+ * sobraba del lote anterior atrasa al siguiente, que es lo que pasa en la bodega. `ventas` es la venta neta de cada día (YYYY-MM-DD →
+ * unidades) y `hoy` el último día con datos. El sobrante inicial se deduce del stock de hoy (stock − llegado + vendido, sin bajar de 0).
+ * Devuelve los `maximo` lotes más recientes.
  */
-export function rotacionDeLotes(lotes: Lote[], ventas: Map<string, number>, hoy: string, maximo = 3): RotacionLote[] {
+export function rotacionDeLotes(lotes: Lote[], ventas: Map<string, number>, hoy: string, op: OpcionesRotacion = {}): RotacionLote[] {
+  const maximo = op.maximo ?? 3;
   const dias = [...ventas.keys()].sort();
-  return [...lotes]
-    .filter((l) => l.unidades > 0 && l.llegada <= hoy)
-    .sort((a, b) => b.llegada.localeCompare(a.llegada))
-    .slice(0, maximo)
-    .map((l) => {
-      let acumulado = 0;
-      let diasEnVender: number | null = null;
-      for (const d of dias) {
-        if (d < l.llegada) continue;
-        acumulado += ventas.get(d) ?? 0;
-        if (acumulado >= l.unidades) {
-          diasEnVender = Math.max(1, Math.round((dia(d) - dia(l.llegada)) / DIA_MS) + 1);
-          break;
-        }
-      }
-      const diasDesdeLlegada = Math.max(1, Math.round((dia(hoy) - dia(l.llegada)) / DIA_MS) + 1);
-      const vendidas = Math.min(l.unidades, Math.max(0, acumulado));
-      return { ...l, vendidas, diasEnVender, diasDesdeLlegada, diasProyectados: diasEnVender === null && vendidas > 0 ? Math.round((diasDesdeLlegada * l.unidades) / vendidas) : null };
-    });
+  const enVentana = [...lotes].filter((l) => l.unidades > 0 && l.llegada <= hoy && (!op.desde || l.llegada >= op.desde)).sort((a, b) => a.llegada.localeCompare(b.llegada));
+  const totalVendido = [...ventas.values()].reduce((t, x) => t + x, 0);
+  const llegado = enVentana.reduce((t, l) => t + l.unidades, 0);
+  const sobranteInicial = op.stock === undefined ? 0 : Math.max(0, op.stock - llegado + totalVendido);
+  // Lo vendido acumulado al terminar cada día.
+  const acumulado: { dia: string; total: number }[] = [];
+  let corrida = 0;
+  for (const d of dias) {
+    corrida += ventas.get(d) ?? 0;
+    acumulado.push({ dia: d, total: corrida });
+  }
+  let umbralAnterior = sobranteInicial;
+  const medidos = enVentana.map((l) => {
+    const umbral = umbralAnterior + l.unidades;
+    const fin = acumulado.find((x) => x.dia >= l.llegada && x.total >= umbral);
+    const diasDesdeLlegada = Math.max(1, Math.round((dia(hoy) - dia(l.llegada)) / DIA_MS) + 1);
+    const diasEnVender = fin ? Math.max(1, Math.round((dia(fin.dia) - dia(l.llegada)) / DIA_MS) + 1) : null;
+    const vendidoHoy = Math.max(0, corrida);
+    const vendidas = Math.min(l.unidades, Math.max(0, vendidoHoy - umbralAnterior));
+    const falta = Math.max(0, umbral - vendidoHoy);
+    const diasProyectados = diasEnVender === null && op.ritmo && op.ritmo > 0 ? Math.round(diasDesdeLlegada + falta / op.ritmo) : null;
+    umbralAnterior = umbral;
+    return { ...l, vendidas, diasEnVender, diasDesdeLlegada, diasProyectados } satisfies RotacionLote;
+  });
+  return medidos.slice(-maximo).reverse();
+}
+
+/** Los días de inventario máximos que se aceptan tener, al ritmo al que de verdad se vendieron los lotes anteriores. */
+export const MAX_DIAS_INVENTARIO = 120;
+
+/** Los días que tardó cada lote (los que todavía no se acaban cuentan con su proyección). */
+function diasDeLote(l: RotacionLote): number | null {
+  const d = l.diasEnVender ?? l.diasProyectados;
+  return d !== null && d > 0 ? d : null;
+}
+
+/** Cuántos días tarda un lote en venderse: la mediana de los últimos lotes. Con menos de 2 lotes medidos no hay base (null). */
+export function diasDeRotacion(lotes: RotacionLote[]): number | null {
+  const v = lotes.map(diasDeLote).filter((x): x is number => x !== null);
+  return v.length >= 2 ? mediana(v) : null;
+}
+
+/**
+ * El ritmo al que de verdad se vendieron los últimos lotes (unidades por día): la mediana de lo que trajo cada uno entre lo que tardó en
+ * venderse. Con menos de 2 lotes medidos no hay base (null). Sirve para saber cuánto se pide sin dejar meses de inventario parado.
+ */
+export function ritmoRealDeLotes(lotes: RotacionLote[]): number | null {
+  const v = lotes.flatMap((l) => {
+    const d = diasDeLote(l);
+    return d === null ? [] : [l.unidades / d];
+  });
+  return v.length >= 2 ? mediana(v) : null;
+}
+
+/**
+ * El tope de unidades a pedir: lo que se vende en `maxDias` días al ritmo real de los lotes anteriores (si esos lotes tardaron mucho, se pide
+ * menos aunque hoy se venda más). Nunca baja de la cobertura meta al ritmo de planificación (un mes de venta). Null si no hay base.
+ */
+export function topePorRotacion(porDia: number, ritmoReal: number | null, maxDias: number, coberturaDias: number): number | null {
+  if (ritmoReal === null || !(porDia > 0)) return null;
+  return Math.max(Math.ceil(ritmoReal * maxDias), Math.ceil(porDia * coberturaDias));
 }

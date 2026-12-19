@@ -118,7 +118,7 @@ test("un aviso solo se repite si es nuevo o empeoró", () => {
   assert.equal(cambioDeAviso("urgente", "pedir"), "bajo");
 });
 
-import { estimarVentaSostenida, rotacionDeLotes, ventaDePlanificacion } from "./motor";
+import { diasDeRotacion, estimarVentaSostenida, ritmoRealDeLotes, rotacionDeLotes, topePorRotacion, ventaDePlanificacion } from "./motor";
 
 test("venta sostenida: el promedio de los días a la venta, sin las rachas de agotado", () => {
   // 100 días vendiendo 10, 20 días agotado (0), 60 días vendiendo 10: la racha no baja el promedio.
@@ -148,11 +148,47 @@ test("rotación de lotes: cuántos días tardó en venderse lo que trajo", () =>
     [{ numero: "OC-1", unidades: 500, llegada: "2026-09-01" }, { numero: "OC-2", unidades: 5000, llegada: "2026-09-01" }],
     ventas,
     "2026-12-09",
+    { ritmo: 10 },
   );
   const uno = r.find((x) => x.numero === "OC-1")!;
   assert.equal(uno.diasEnVender, 50);
   const dos = r.find((x) => x.numero === "OC-2")!;
   assert.equal(dos.diasEnVender, null);
-  assert.equal(dos.vendidas, 1000);
-  assert.equal(dos.diasProyectados, 500);
+  assert.equal(dos.vendidas, 500, "en orden de llegada, lo primero que se vende es el lote 1");
+  assert.equal(dos.diasProyectados, 550);
+});
+
+test("el sobrante del lote anterior atrasa al siguiente (primero en entrar, primero en salir)", () => {
+  // Vende 10 por día desde el 1 de septiembre. Llegó un lote de 1.000 el 1 sep (100 días) y otro de 1.000 el 1 oct.
+  // El segundo no empieza a venderse hasta que se acaba el primero: 2.000 u. a 10 por día = 200 días desde el 1 sep → 170 días desde el 1 oct.
+  const ventas = new Map<string, number>();
+  for (let i = 0; i < 250; i++) ventas.set(new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), 10);
+  const r = rotacionDeLotes(
+    [{ numero: "A", unidades: 1000, llegada: "2026-09-01" }, { numero: "B", unidades: 1000, llegada: "2026-10-01" }],
+    ventas,
+    "2027-05-08",
+  );
+  assert.equal(r.find((x) => x.numero === "A")!.diasEnVender, 100);
+  assert.equal(r.find((x) => x.numero === "B")!.diasEnVender, 170);
+});
+
+test("el sobrante inicial se deduce del stock de hoy", () => {
+  // Quedaban 400 u. antes de llegar un lote de 600; se venden 10 por día y hoy hay 0 → todo se vendió: 1.000 en 100 días.
+  const ventas = new Map<string, number>();
+  for (let i = 0; i < 100; i++) ventas.set(new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), 10);
+  const r = rotacionDeLotes([{ numero: "A", unidades: 600, llegada: "2026-09-01" }], ventas, "2026-12-09", { stock: 0 });
+  // sobrante = 0 − 600 + 1000 = 400; el lote termina cuando lo vendido llega a 1.000 → día 100.
+  assert.equal(r[0].diasEnVender, 100);
+});
+
+test("el tope por rotación: los días de inventario que se aceptan, al ritmo real de los lotes", () => {
+  const lote = (u: number, d: number) => ({ numero: "x", unidades: u, llegada: "2026-01-01", vendidas: u, diasEnVender: d, diasDesdeLlegada: d, diasProyectados: null });
+  assert.equal(diasDeRotacion([lote(2000, 160)]), null, "con un solo lote no hay base");
+  assert.equal(diasDeRotacion([lote(2000, 160), lote(1000, 200), lote(2000, 120)]), 160);
+  // 2.000 en 160 d = 12,5/día; 1.000 en 200 d = 5/día; 2.000 en 120 d = 16,7/día → la mediana es 12,5/día.
+  const ritmo = ritmoRealDeLotes([lote(2000, 160), lote(1000, 200), lote(2000, 120)]);
+  assert.equal(ritmo, 12.5);
+  assert.equal(topePorRotacion(27, ritmo, 120, 30), 1500, "12,5 por día × 120 días");
+  assert.equal(topePorRotacion(27, 1, 120, 30), 810, "nunca menos de un mes de venta al ritmo de planificación");
+  assert.equal(topePorRotacion(27, null, 120, 30), null);
 });
