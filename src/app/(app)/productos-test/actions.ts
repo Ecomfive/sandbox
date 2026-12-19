@@ -126,7 +126,7 @@ export async function crearProductoTest(formData: FormData): Promise<{ error?: s
 
   await marcarSeleccionEnTest(supabase, formData);
   await registrarAuditoria({ accion: "crear_producto_test", entidad: "wms_productos_test", entidadId: data.id, detalle: nombre });
-  // Vinculado a un producto Activo: pasa a Filtro de productos.
+  // Vinculado a un producto Activo, o winner sin comprar: pasa a Filtro de productos.
   if (await pasarTestsAFiltro(supabase, { testIds: [data.id] })) revalidatePath("/filtro-productos");
   revalidatePath("/productos-test", "layout");
   return {};
@@ -157,7 +157,7 @@ export async function actualizarProductoTest(formData: FormData): Promise<{ erro
     const { data: fila } = await supabase.from("wms_productos_test").select("sku_maestro_id").eq("id", id).maybeSingle();
     await ponerClaveSiFalta(supabase, (fila?.sku_maestro_id as string | null) ?? null, nombre);
   }
-  // Vinculado a un producto Activo: pasa a Filtro de productos.
+  // Vinculado a un producto Activo, o winner sin comprar: pasa a Filtro de productos.
   if (await pasarTestsAFiltro(supabase, { testIds: [id] })) revalidatePath("/filtro-productos");
   revalidatePath("/productos-test", "layout");
   return {};
