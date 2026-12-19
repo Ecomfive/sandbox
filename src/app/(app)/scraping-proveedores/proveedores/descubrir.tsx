@@ -14,6 +14,7 @@ import { BuscarIcon } from "@/lib/nav-icons";
 import { CDN_FOTOS_DROPI } from "@/lib/publicaciones/republicar-dropi";
 import { formatoNumero } from "../def-scraping";
 import { empezarDescubrir, fallarDescubrir, procesarDescubrir, seguirProveedor } from "./descubrir-actions";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 export interface ProveedorDescubiertoVista {
   dropiId: number;
@@ -167,6 +168,7 @@ export function DescubrirProveedores({ lectura, proveedores, puedeLeer, puedeSeg
   const corriendoAqui = avance !== null;
   return (
     <section aria-labelledby="descubrir" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
+      {puedeLeer && <AvisoExtensionVieja />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex max-w-3xl flex-col gap-1">
           <h2 id="descubrir" className="m-0 text-lg font-bold">

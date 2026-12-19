@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { ORIGEN_PLATAFORMA, VERSION_FAVORITO_PRECIOS, type PlataformaPrecios } from "@/lib/publicaciones/marcador-aplicar-precios";
+import { recordarVersionFavorito } from "@/components/extension/avisos-version";
 import { montoConSimbolo } from "@/lib/moneda/simbolo";
 import { cambiosParaAplicar, guardarPreciosLeidosDrop, guardarResultadosPrecios, type CambioParaAplicar } from "@/lib/publicaciones/precios-plataforma-actions";
 
@@ -38,6 +39,8 @@ export function AplicarPrecios({ plataforma, puedeEscribir }: { plataforma: Plat
     iniciada.current = true;
     const ventana = window.opener as Window | null;
     const version = new URLSearchParams(window.location.search).get("v");
+    // Se recuerda con qué versión se pulsó, para avisar en Gestión de IDs si quedó viejo (19 dic 2026).
+    recordarVersionFavorito("aplicar-precios", version);
     const motivo = !puedeEscribir
       ? `Tu rol solo puede ver Gestión de IDs ${nombre}: no puede aplicar cambios de precio.`
       : !ventana

@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { EnlaceIcon } from "@/lib/nav-icons";
 import { marcadorAplicarPrecios, VERSION_FAVORITO_PRECIOS, type PlataformaPrecios } from "@/lib/publicaciones/marcador-aplicar-precios";
+import { AvisoFavoritoViejo } from "@/components/extension/avisos-version";
 
 const claseBoton = `inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted ${anilloFoco}`;
 const DATOS: Record<PlataformaPrecios, { nombre: string; sitio: string }> = {
@@ -53,6 +54,7 @@ export function BarraAplicarPrecios({ plataforma, pendientes }: { plataforma: Pl
           {abierta ? "Ocultar" : `Cómo aplicar en ${nombre}`}
         </button>
       </p>
+      <AvisoFavoritoViejo favorito="aplicar-precios" nombre="Aplicar precios" actual={VERSION_FAVORITO_PRECIOS} alVerPasos={() => setAbierta(true)} />
       {abierta && (
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground">
           <ol className="m-0 flex list-decimal flex-col gap-1 pl-5">

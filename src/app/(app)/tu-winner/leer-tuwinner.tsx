@@ -6,6 +6,7 @@ import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi
 import { VERSION_EXTENSION_TUWINNER, VERSION_EXTENSION_TUWINNER_PAISES } from "@/lib/tuwinner/lector";
 import { empezarLecturaTuWinner, fallarLecturaTuWinner, procesarLecturaTuWinner } from "./actions";
 import { textoResumen } from "./formato";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const anterior = (tiene: string, pide: string) => {
@@ -107,6 +108,7 @@ export function LeerTuWinner({ leidoHoy, auto, iniciar = false }: { leidoHoy: bo
 
   return (
     <>
+      <AvisoExtensionVieja />
       <button className="btn" type="button" onClick={() => void leer()} disabled={leyendo}>
         {leyendo ? "Leyendo…" : "Leer ahora"}
       </button>

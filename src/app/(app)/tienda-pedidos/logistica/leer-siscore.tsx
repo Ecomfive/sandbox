@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import type { ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 import { avanceLecturaSiscore, empezarLecturaSiscore, fallarLecturaSiscore, lecturasSiscoreEnCurso, procesarLecturaSiscore, type LecturaEnCurso } from "./siscore-actions";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 /** La versión de «Ecomfive · Dropi» que trae el lector de SISCORE. */
 export const VERSION_EXTENSION_SISCORE = "0.8.0";
@@ -192,6 +193,7 @@ export function LeerSiscore({
   const mismaTienda = otras.find((o) => o.tiendaId === tiendaId);
   return (
     <div className="flex flex-col items-end gap-1 text-xs">
+      <AvisoExtensionVieja />
       <div className="flex flex-wrap items-center justify-end gap-2">
         {estado ? (
           <span role="status" className={estado.tipo === "mal" ? "text-destructive" : estado.tipo === "bien" ? "text-success" : "text-muted-foreground"}>

@@ -20,6 +20,7 @@ import { ImportarMatriz } from "../tienda-reporteria/importar-matriz";
 import { traerProductosShopify } from "../tienda-tiendas/productos/actions";
 import { sincronizarTiendaAhora } from "../ventas-tiendas/pipeline/actions";
 import { ContenidoVentana, type ExtrasVentanas } from "./ventana-datos";
+import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 const ESTADO: Record<EstadoFuente, { texto: string; punto: string; color: string }> = {
   aldia: { texto: "Al día", punto: "bg-success", color: "text-success" },
@@ -132,6 +133,7 @@ export function PanelDatos({ fuentes, usaExtension, extras }: { fuentes: Fuente[
 
   return (
     <div className="flex flex-col gap-5">
+      {usaExtension && <AvisoExtensionVieja />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-2xl font-bold">Actualizar datos</h1>

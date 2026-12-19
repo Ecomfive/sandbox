@@ -4,7 +4,10 @@
 // devuelve cada una (estado, situación y movimientos con su fecha). Nada de datos de contacto del cliente: la extensión ya los quita y aquí no se guardan.
 
 export type EmpresaRastreo = "wyn" | "moovin" | "pap";
-export type SituacionRastreo = "entregado" | "devolucion" | "novedad" | "reparto" | "transito" | "creado";
+export type SituacionRastreo = "entregado" | "devuelto" | "cancelado" | "devolucion" | "novedad" | "reparto" | "transito" | "creado";
+
+// «Devuelto» y «Cancelado» (19 dic 2026) solo se muestran y quedan en el historial: no cierran el pedido (Hernán: «mejor no dejes devuelto como cerrado por ahora»).
+// Lo único que cambia la fase sigue siendo «Entregado».
 
 export interface EventoRastreo {
   /** ISO con la hora de Costa Rica, o null si la página no la da. */
@@ -27,6 +30,8 @@ export const NOMBRE_EMPRESA: Record<EmpresaRastreo, string> = { wyn: "Wyn", moov
 
 export const TEXTO_SITUACION: Record<SituacionRastreo, string> = {
   entregado: "Entregado",
+  devuelto: "Devuelto",
+  cancelado: "Cancelado",
   devolucion: "En devolución",
   novedad: "Con novedad",
   reparto: "En reparto",
@@ -93,6 +98,9 @@ function aCostaRica(iso: string): string | null {
 /** La situación por el texto de un estado o un movimiento (en español o los códigos de cada transportadora). */
 export function situacionDeTexto(texto: string): SituacionRastreo | null {
   const t = SIN_TILDES(texto).toUpperCase();
+  // Primero el final de una devolución («Devolución entregada», «Devuelto al remitente»): lleva «entregad» y no es una entrega al cliente.
+  if (/DEVUELT|DEVOLUCION (ENTREGADA|COMPLETADA|FINALIZADA)|(ENTREGAD[OA]|RETORNAD[OA]) AL? (REMITENTE|COMERCIO|ORIGEN|VENDEDOR)|RETURNED|RETURN(ED)?_?(TO_?SENDER|COMPLETE)|RETORNAD/.test(t)) return "devuelto";
+  if (/CANCELAD|CANCELL?ED|ANULAD/.test(t)) return "cancelado";
   if (/NO ENTREG|NOT.?DELIVER|FALLID|FAILED|INTENTO|AUSENTE|RECHAZ|NOVEDAD|INCIDEN|EXCEPTION|PROBLEMA|REPROGRAM|DIRECCION INCORRECTA/.test(t)) return /DEVOL|RETURN|RETORN/.test(t) ? "devolucion" : "novedad";
   if (/DEVOL|RETURN|RETORN/.test(t)) return "devolucion";
   if (/ENTREGAD|DELIVERED|DELIVERY_?COMPLETE|COMPLETED/.test(t)) return "entregado";
