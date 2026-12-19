@@ -86,7 +86,7 @@ function Detalle({ a }: { a: Aviso }) {
           )}
           {a.pico ? ` Es un pico: se calcula con ${decimal(a.porDia)} (1,5 veces lo normal) y no con ${decimal(a.porDiaHoy ?? a.porDia)}.` : ""}
           {a.pico && a.sugeridoSinAjuste > (a.sugeridoSinTope ?? a.sugerido) ? ` Tomando el pico tal cual se pedirían ${entero(a.sugeridoSinAjuste)} u.` : ""}
-          {a.limitadoPorRotacion ? ` Además se limita a ${entero(a.sugerido)} u.: lo que se vende en ~${entero(a.diasRotacion ?? 0)} días, que es lo que tardan los lotes en rotar (sin ese tope serían ${entero(a.sugeridoSinTope)}).` : ""}
+          {a.limitadoPorRotacion ? ` Además se limita a ${entero(a.sugerido)} u.: unos 4 meses de venta al ritmo real al que se vendieron los últimos lotes (${decimal(a.ritmoReal ?? 0)} u. por día; sin ese tope serían ${entero(a.sugeridoSinTope)}).` : ""}
         </span>
         {(a.lotes ?? []).length > 0 ? (
           <>
@@ -153,13 +153,13 @@ function Fila({ f, pais }: { f: AvisoFila; pais: string }) {
                 <span className="font-mono text-[11px] text-muted-foreground">{a.codigo}</span>
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
               {a.sugerido > 0 && (
-                <div className="text-right leading-tight">
+                <div className="text-right leading-tight whitespace-nowrap">
                   <span className="block text-[11px] tracking-wide text-muted-foreground uppercase">Pedir</span>
                   <span className="text-lg font-bold tabular-nums">{entero(a.sugerido)} u.</span>
                   {(a.pico || a.limitadoPorRotacion) && a.sugeridoSinAjuste > a.sugerido && <span className="block text-[11px] text-muted-foreground">sin recortar: {entero(a.sugeridoSinAjuste)}</span>}
-                  {a.limitadoPorRotacion && <span className="block text-[11px] text-warning">tope: ~{entero(a.diasRotacion ?? 0)} d de venta</span>}
+                  {a.limitadoPorRotacion && <span className="block text-[11px] text-warning">tope por rotación de lotes</span>}
                 </div>
               )}
               {a.sugerido > 0 && (
