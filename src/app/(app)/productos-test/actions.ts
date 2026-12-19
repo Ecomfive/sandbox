@@ -125,7 +125,7 @@ export async function crearProductoTest(formData: FormData): Promise<{ error?: s
 
   await marcarSeleccionEnTest(supabase, formData);
   await registrarAuditoria({ accion: "crear_producto_test", entidad: "wms_productos_test", entidadId: data.id, detalle: nombre });
-  // Vinculado a un producto Activo: pasa a Filtro de productos.
+  // Vinculado a un producto Activo, o winner sin comprar: pasa a Filtro de productos.
   if (await pasarTestsAFiltro(supabase, { testIds: [data.id] })) revalidatePath("/filtro-productos");
   revalidatePath("/productos-test", "layout");
   return {};
@@ -151,7 +151,7 @@ export async function actualizarProductoTest(formData: FormData): Promise<{ erro
   if (error) return { error: error.code === "23505" ? "Esa fila de Selección ya está vinculada a otro test." : error.message };
 
   await marcarSeleccionEnTest(supabase, formData);
-  // Vinculado a un producto Activo: pasa a Filtro de productos.
+  // Vinculado a un producto Activo, o winner sin comprar: pasa a Filtro de productos.
   if (await pasarTestsAFiltro(supabase, { testIds: [id] })) revalidatePath("/filtro-productos");
   revalidatePath("/productos-test", "layout");
   return {};

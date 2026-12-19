@@ -10,6 +10,7 @@ import { sinResultados, sumar } from "@/lib/meta-ads/metricas";
 import { resultadoDiaDe } from "@/lib/meta-ads/normalizar";
 import { hoyEnPanama } from "@/lib/meta-ads/sincronizar";
 import { campanaDeUrl, decisionTest, fechaMinimaLectura, metricasDe } from "./automatico";
+import { ESTADOS_WINNER_FILTRO, pasarTestsAFiltro } from "./pasar-a-filtro";
 
 const CAMPOS_INSIGHTS = "ad_id,date_start,spend,impressions,inline_link_clicks,actions,action_values";
 
@@ -137,5 +138,8 @@ export async function leerTestsEnMeta(supabase: SupabaseClient, opciones: { pais
       await fallar(e instanceof Error ? e.message : "No se pudo leer Meta.");
     }
   }
+  // Un winner decidido solo pasa a Filtro de productos para cotizarse (19 dic 2026), como si alguien lo hubiera guardado a mano.
+  const winners = resumen.decididos.filter((d) => ESTADOS_WINNER_FILTRO.has(d.estado)).map((d) => d.id);
+  if (winners.length) await pasarTestsAFiltro(supabase, { testIds: winners });
   return resumen;
 }
