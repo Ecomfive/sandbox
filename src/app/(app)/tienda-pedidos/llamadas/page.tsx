@@ -23,9 +23,12 @@ export default async function LlamadasPage() {
       <EncabezadoPagina titulo="Llamadas" oculto>
         Las llamadas a clientes con la central de Zadarma del país.
       </EncabezadoPagina>
+      {/* Arriba la central y la llamada de prueba; abajo el registro, que es largo y se pliega (19 dic 2026, pedido de Hernán). */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+        <ConexionZadarma pais={pais.nombre} />
+        {esAdministrador(usuario) && <LlamadaPrueba />}
+      </div>
       <RegistroDeLlamadas />
-      <ConexionZadarma pais={pais.nombre} />
-      {esAdministrador(usuario) && <LlamadaPrueba />}
     </Pagina>
   );
 }

@@ -10,7 +10,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { EnvioDrop } from "@/lib/tienda/envio-drop";
 import type { EstadoIcomfly } from "@/lib/tienda/estado-icomfly";
 import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
-import { AdjuntoIcon, CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TransferirIcon } from "@/lib/nav-icons";
+import { AdjuntoIcon, CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TelefonoIcon, TransferirIcon } from "@/lib/nav-icons";
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
 import { NOMBRE_FUENTE_COSTO } from "@/lib/tienda/costos";
 import { situacionDeEntrega } from "@/lib/tienda/estado-entrega";
@@ -47,6 +47,8 @@ import { ChatsDeLaOrden } from "./chats-de-la-orden";
 const SECCIONES = [
   { id: "asistente", titulo: "Asistente", corto: "Asistente", icono: InteligenciaIcon },
   { id: "cliente", titulo: "Cliente y dirección", corto: "Cliente", icono: PersonaIcon },
+  // Las llamadas del cliente con Zadarma (19 dic 2026, pedido de Hernán: un acceso rápido al registro de llamadas). Solo en los países que llaman con Zadarma.
+  { id: "llamadas", titulo: "Llamadas", corto: "Llamadas", icono: TelefonoIcon },
   { id: "productos", titulo: "Productos", corto: "Productos", icono: ProductoIcon },
   { id: "cambio", titulo: "Cambio de producto", corto: "Cambio", icono: TransferirIcon },
   { id: "info", titulo: "Sobre el producto", corto: "Info producto", icono: InteligenciaIcon },
@@ -57,6 +59,9 @@ const SECCIONES = [
   { id: "comprobantes", titulo: "Comprobantes", corto: "Comprobantes", icono: AdjuntoIcon },
   { id: "historial", titulo: "Historial", corto: "Historial", icono: HistorialIcon },
 ] as const;
+
+/** Los países donde se llama con Zadarma (la sección «Llamadas» de la ficha). */
+const PAISES_CON_LLAMADAS = new Set(["CR", "PA"]);
 
 const ACCIONES = ["Confirmar pedido", "Marcar preparado", "Marcar entregado", "Marcar pagado", "Cancelar pedido"];
 
@@ -411,7 +416,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {/* Un botón por cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. `shrink-0`: sin él, la columna con altura fija
               los aplastaba a cero y no se veían (1 dic 2026). En una ficha ancha van todos a la vista (en dos filas si hace falta). */}
           <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex shrink-0 gap-1.5 overflow-x-auto border-y @2xl:top-0 @2xl:flex-wrap border-border bg-card px-5 py-2">
-            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify) && (s.id !== "postventa" || !sinPostventaDeMonday)).map((s) => (
+            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify) && (s.id !== "postventa" || !sinPostventaDeMonday) && (s.id !== "llamadas" || PAISES_CON_LLAMADAS.has(codigoPais))).map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -474,8 +479,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <Campo etiqueta="Dirección exacta" campo="address1" valor={cliente?.direccion} />
               <Campo etiqueta="Nota del cliente" campo="note" valor={cliente?.notas} />
             </div>
-            {/* Llamar al cliente y sus llamadas (19 dic 2026, pedido de Hernán): con la central de Zadarma del país. */}
-            <LlamadasDelPedido ordenId={orden.id} />
+
             {/* La asesora corrige la dirección que el bot no entendió (26 nov 2026): se cambia en Shopify. */}
             {/* Costa Rica (19 dic 2026): provincia, cantón y distrito de la lista de Drop; se cambia en Shopify e iComfly y queda pendiente en Drop («Actualizar en Drop»). */}
             {codigoPais === PAIS_DE_DROP && (
@@ -562,6 +566,13 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               })()}
             </div>
           </Seccion>
+
+          {/* Llamar al cliente y sus llamadas (19 dic 2026, pedido de Hernán): las del sistema y las del teléfono web de Zadarma a este número. */}
+          {PAISES_CON_LLAMADAS.has(codigoPais) && (
+            <Seccion id={sid("llamadas")} titulo={S("llamadas").titulo} icono={S("llamadas").icono}>
+              <LlamadasDelPedido ordenId={orden.id} enSeccion />
+            </Seccion>
+          )}
 
           <Seccion id={sid("productos")} titulo={S("productos").titulo} icono={S("productos").icono} extra={<span className="text-xs text-muted-foreground">{lineas.reduce((t, l) => t + (Number(l.cantidad) || 0), 0)} unidades</span>}>
             <div className="overflow-x-auto">

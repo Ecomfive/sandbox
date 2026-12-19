@@ -85,6 +85,7 @@ const DISPOSICIONES: Record<string, string> = {
   cancel: "Cancelada",
   "no answer": "No contestó",
   "call failed": "Falló",
+  failed: "Falló",
   "no money": "Sin saldo en Zadarma",
   "unallocated number": "Número no existe",
   "no limit": "Sin límite",
