@@ -23,6 +23,7 @@ import { SIN_RESTRICCIONES, accionPermitidaEnCompras, campoOculto, celdaEditable
 import { ProveedorRestricciones } from "./restricciones-contexto";
 import { CeldaEditable, type GuardarCelda } from "./celda-editable";
 import { colorEtiqueta, EtiquetasCompra, PastillaEtiqueta } from "./selector-etiquetas";
+import type { SugeridoCompra } from "@/lib/compras/desde-filtro";
 import { CrearCompraPanel } from "./crear-compra-panel";
 import { campoEditable, normalizarValor } from "./def-edicion-compras";
 import { SelectorVista } from "./selector-vista";
@@ -455,6 +456,7 @@ export function TablaCompras({
   comentarioInicial = null,
   reponerInicial = null,
   proveedorInicial = null,
+  filtroInicial = null,
   coloresEtiquetas = {},
   coloresTiendas: coloresTiendasServidor = {},
   catalogo = SIN_CATALOGO,
@@ -479,7 +481,9 @@ export function TablaCompras({
   abrirInicial?: string | null;
   comentarioInicial?: string | null;
   /** Desde Compras › Reponer: abre la compra nueva con ese producto y esa cantidad elegidos. */
-  reponerInicial?: { skuId: string; cantidad: number } | null;
+  reponerInicial?: SugeridoCompra | null;
+  /** `?filtro=<id>` (Filtro de productos › «Pasar a Compras»): al crear la compra, esa fila queda «Aprobado» y enlazada. */
+  filtroInicial?: string | null;
   /** `?proveedor=Shen Zhen` (desde el Portal del proveedor): abre la compra nueva con ese proveedor. */
   proveedorInicial?: string | null;
   /** El color elegido de cada etiqueta (por su nombre). */
@@ -900,7 +904,7 @@ export function TablaCompras({
           accionPrincipal={
             <div className="flex items-center gap-2">
               <SelectorVista vista={vista} paises={paises} />
-              {puedeEscribir && accionPermitidaEnCompras(restricciones, "crear") && <CrearCompraPanel vista={vista} paises={paises} tiendas={todasTiendas} etiquetas={todasEtiquetas} colores={colores} puedeAgregarPais={puedeAgregarPais} inicial={reponerInicial} proveedorInicial={proveedorInicial} />}
+              {puedeEscribir && accionPermitidaEnCompras(restricciones, "crear") && <CrearCompraPanel vista={vista} paises={paises} tiendas={todasTiendas} etiquetas={todasEtiquetas} colores={colores} puedeAgregarPais={puedeAgregarPais} inicial={reponerInicial} proveedorInicial={proveedorInicial} filtroId={filtroInicial} />}
             </div>
           }
           ariaLabel="Tablero de compras"

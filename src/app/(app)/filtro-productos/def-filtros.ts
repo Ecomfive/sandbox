@@ -8,6 +8,9 @@ export interface FilaFiltro {
   nombre: string;
   /** El producto de Producto con que se vinculó (migración 0100); null si todavía no se eligió. */
   skuMaestroId: string | null;
+  /** La compra que se creó con «Pasar a Compras» (migración 1043) y su código; null si todavía no pasó. */
+  compraId: string | null;
+  compraCodigo: string | null;
   fotoUrl: string | null;
   estadoRegistro: string;
   estado: string;

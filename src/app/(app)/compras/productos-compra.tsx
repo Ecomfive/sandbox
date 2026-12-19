@@ -1,5 +1,6 @@
 "use client";
 
+import type { SugeridoCompra } from "@/lib/compras/desde-filtro";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { startTransition, useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -165,7 +166,7 @@ export function ProductosCompra({
   /** Compra nueva: cuántas líneas lleva el borrador (la QTY y el monto saldrán de ellas). */
   alCambiarBorrador?: (lineas: number) => void;
   /** Compra nueva desde Compras › Reponer: deja elegidos este producto y esta cantidad (se agregan con «Agregar»). */
-  sugerido?: { skuId: string; cantidad: number } | null;
+  sugerido?: SugeridoCompra | null;
 }) {
   const borrador = compraId === null;
   const [lineasBorrador, setLineasBorrador] = useState<{ skuId: string; codigo: string; nombre: string; foto: string | null; cantidad: number; costoUnitario: number | null }[]>([]);
@@ -207,7 +208,9 @@ export function ProductosCompra({
   const variantesElegido = elegido ? (datos?.productos ?? []).filter((p) => p.padreId === elegido.id) : [];
   // La cantidad de la línea nueva: la escrita, o la suma de las variantes (el costo total se reparte entre todas).
   const cantidadNueva = variantesElegido.length ? variantesElegido.reduce((s, v) => s + (Number(porVariante[v.id]) || 0), 0) : Number(cantidad) || 0;
-  const costoNuevo = useCosto(cantidadNueva, null);
+  // Desde Filtro de productos: el costo unitario ya cotizado (si lo hay) queda escrito.
+  const costoNuevo = useCosto(cantidadNueva, compraId === null ? (sugerido?.costo ?? null) : null);
+  const reiniciarCosto = costoNuevo.reiniciar;
 
   const cargar = useCallback(async () => {
     const r = compraId ? await obtenerProductosCompra(compraId) : await productosComprables().then((x) => ("error" in x ? x : { items: [] as ItemCompra[], productos: x.productos }));
@@ -218,9 +221,12 @@ export function ProductosCompra({
       const p = sugerido ? r.productos.find((x) => x.id === sugerido.skuId) : undefined;
       if (p && !compraId) {
         setElegido(p);
-        setCantidad(String(sugerido!.cantidad));
+        setCantidad(sugerido!.cantidad > 0 ? String(sugerido!.cantidad) : "");
+        if (sugerido!.costo) reiniciarCosto(sugerido!.costo, sugerido!.cantidad);
       }
     }
+    // `reiniciarCosto` solo usa los setters del costo (estables): no hace falta volver a cargar cuando cambia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compraId, sugerido]);
 
   /** Después de un cambio: recarga las líneas y refresca la tabla de Compras en segundo plano (sin bloquear). */
