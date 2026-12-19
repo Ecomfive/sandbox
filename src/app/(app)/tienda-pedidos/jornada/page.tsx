@@ -2,6 +2,7 @@ import { FaltaMigracionTienda, SinTiendas } from "@/components/tienda/barra-tien
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { cargarJornada } from "@/lib/jornada/datos";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -42,7 +43,11 @@ export default async function JornadaAsesoresPage({ searchParams }: { searchPara
         <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Falta correr la migración 1023 (Jornada de asesores) en Supabase.</p>
       </Pagina>
     );
-  const { data: perfiles } = puedeEditar ? await supabase.from("perfiles").select("id, nombre, email").eq("activo", true).order("nombre") : { data: [] };
+  // Quien no es administrador solo puede agregar a gente de tienda (la acción lo vuelve a revisar): la lista no trae a los demás.
+  const admin = esAdministrador(usuario);
+  const { data: perfiles } = puedeEditar
+    ? await (admin ? supabase.from("perfiles").select("id, nombre, email").eq("activo", true) : supabase.from("perfiles").select("id, nombre, email").eq("activo", true).not("tiendas_permitidas", "is", null)).order("nombre")
+    : { data: [] };
   const candidatos = (perfiles ?? []).map((p) => ({ id: p.id as string, nombre: ((p.nombre as string | null) || (p.email as string)) ?? "" }));
 
   return (

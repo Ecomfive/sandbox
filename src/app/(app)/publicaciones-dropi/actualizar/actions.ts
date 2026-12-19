@@ -107,11 +107,26 @@ async function firmarSubidas(supabase: ReturnType<typeof createServiceClient>, i
   return urls;
 }
 
-/** Una actualización que sigue en curso (para retomarla) o null. */
-async function enCurso(supabase: ReturnType<typeof createServiceClient>, id: string) {
+type Usuario = Awaited<ReturnType<typeof usuarioPermitido>>;
+
+/**
+ * La actualización, solo si todas sus partes son de países de la persona; si no, null (como si no existiera). 19 dic 2026: antes solo
+ * `empezarActualizacion` miraba el país, y quien conociera el id de una actualización de otro país podía procesarla o cerrarla.
+ */
+async function actualizacionDeSusPaises(supabase: ReturnType<typeof createServiceClient>, id: string, usuario: Usuario) {
   if (!UUID.test(id)) return null;
-  const { data } = await supabase.from("dropi_actualizaciones").select("estado, pedidas").eq("id", id).maybeSingle();
-  return data && data.estado === "corriendo" ? { pedidas: (data.pedidas as string[]).filter(esParte) } : null;
+  const { data } = await supabase.from("dropi_actualizaciones").select("estado, pedidas, partes").eq("id", id).maybeSingle();
+  if (!data) return null;
+  const pedidas = ((data.pedidas as string[] | null) ?? []).filter(esParte);
+  const permitidos = paisesDropiDe(usuario.paisesPermitidos);
+  if (pedidas.some((p) => !permitidos.includes(parteDe(p).pais))) return null;
+  return { estado: data.estado as string, pedidas, partes: (data.partes ?? {}) as Record<string, { estado?: string }> };
+}
+
+/** Una actualización de sus países que sigue en curso (para retomarla) o null. */
+async function enCurso(supabase: ReturnType<typeof createServiceClient>, id: string, usuario: Usuario) {
+  const a = await actualizacionDeSusPaises(supabase, id, usuario);
+  return a && a.estado === "corriendo" ? { pedidas: a.pedidas } : null;
 }
 
 /**
@@ -119,18 +134,18 @@ async function enCurso(supabase: ReturnType<typeof createServiceClient>, id: str
  * qué archivos ya subió la extensión.
  */
 export async function archivosSubidos(id: string): Promise<{ error?: string; archivos?: string[] }> {
-  await usuarioPermitido();
+  const usuario = await usuarioPermitido();
   const supabase = createServiceClient();
-  if (!(await enCurso(supabase, id))) return { error: "Esa actualización ya terminó." };
+  if (!(await enCurso(supabase, id, usuario))) return { error: "Esa actualización ya terminó." };
   const { data } = await supabase.storage.from(BUCKET).list(`${CARPETA}/${id}`, { limit: 100 });
   return { archivos: (data ?? []).map((a) => a.name.replace(/\.json$/, "")) };
 }
 
 /** Direcciones de subida nuevas para volver a leer un lector de una actualización que sigue en curso (las primeras se perdieron al recargar). */
 export async function subidasDeLector(id: string, lector: string): Promise<{ error?: string; subida?: Record<string, string> }> {
-  await usuarioPermitido();
+  const usuario = await usuarioPermitido();
   const supabase = createServiceClient();
-  const c = await enCurso(supabase, id);
+  const c = await enCurso(supabase, id, usuario);
   if (!c) return { error: "Esa actualización ya terminó." };
   if (!Object.hasOwn(LECTORES, lector) || !lectoresDe(c.pedidas).includes(lector as ClaveLector)) return { error: "Pedido no válido." };
   const urls = await firmarSubidas(supabase, id, lector as ClaveLector);
@@ -153,11 +168,11 @@ const n = (x: number) => x.toLocaleString("es-PA");
 
 /** Procesa una parte con lo que subió la extensión. Devuelve el resumen para el panel (y lo deja anotado). */
 export async function procesarParte(id: string, parte: string): Promise<{ error?: string; resumen?: string; avisos?: string[] }> {
-  await usuarioPermitido();
+  const usuario = await usuarioPermitido();
   if (!UUID.test(id) || !esParte(parte)) return { error: "Pedido no válido." };
   const supabase = createServiceClient();
-  const { data: fila } = await supabase.from("dropi_actualizaciones").select("estado, pedidas").eq("id", id).maybeSingle();
-  if (!fila || fila.estado !== "corriendo" || !(fila.pedidas as string[]).includes(parte)) return { error: "Esa actualización ya terminó." };
+  const fila = await actualizacionDeSusPaises(supabase, id, usuario);
+  if (!fila || fila.estado !== "corriendo" || !fila.pedidas.includes(parte)) return { error: "Esa actualización ya terminó." };
   const avisos: string[] = [];
   const log = (t: string) => avisos.push(t);
   // De qué país es la parte y con qué nombre subió la extensión cada archivo («pedidos» de Panamá, «pedidoscr» de Costa Rica).
@@ -257,21 +272,20 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
 
 /** Anota que las partes de un lector no se pudieron leer en Dropi (la sesión venció, Dropi respondió con error…). */
 export async function marcarPartesConError(id: string, partes: unknown, error: string): Promise<void> {
-  await usuarioPermitido();
-  if (!UUID.test(id)) return;
+  const usuario = await usuarioPermitido();
   const supabase = createServiceClient();
+  if (!(await actualizacionDeSusPaises(supabase, id, usuario))) return;
   for (const p of (Array.isArray(partes) ? partes : []).filter(esParte)) await guardarParte(supabase, id, p, { estado: "error", error: String(error).slice(0, 300) });
 }
 
 /** Cierra la actualización (lista, con fallos o detenida), borra los archivos temporales y refresca las pantallas. */
 export async function terminarActualizacion(id: string, detenida = false): Promise<{ estado?: string }> {
-  await usuarioPermitido();
-  if (!UUID.test(id)) return {};
+  const usuario = await usuarioPermitido();
   const supabase = createServiceClient();
-  const { data } = await supabase.from("dropi_actualizaciones").select("pedidas, partes").eq("id", id).maybeSingle();
+  const data = await actualizacionDeSusPaises(supabase, id, usuario);
   if (!data) return {};
-  const partes = (data.partes ?? {}) as Record<string, { estado?: string }>;
-  const todas = (data.pedidas as string[]).every((p) => partes[p]?.estado === "listo");
+  const partes = data.partes;
+  const todas = data.pedidas.every((p) => partes[p]?.estado === "listo");
   const estado = detenida ? "detenido" : todas ? "listo" : "con_fallos";
   await supabase.from("dropi_actualizaciones").update({ estado, fin: new Date().toISOString() }).eq("id", id);
   const { data: archivos } = await supabase.storage.from(BUCKET).list(`${CARPETA}/${id}`, { limit: 100 });

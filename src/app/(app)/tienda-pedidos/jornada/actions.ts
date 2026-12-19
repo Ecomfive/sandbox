@@ -5,9 +5,11 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { esZona, lunesDe, NOMBRE_ZONA } from "@/lib/jornada/zona";
 import { cargarDetalleDia, type DetalleDia } from "@/lib/jornada/detalle";
 import { cargarReglas } from "@/lib/jornada/datos";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { zonaElegida } from "@/lib/zona-horaria";
 
 // Pedidos de tienda › Jornada de asesores (módulo `tienda-jornada`, migración 1023). Cada acción revisa módulo y tienda en el servidor y devuelve `{ error }` como valor.
@@ -78,8 +80,16 @@ export async function agregarAsesor(usuarioId: string, tiendaId: string): Promis
   const supabase = createServiceClient();
   const sin = await sinAccesoATiendas(supabase, [tiendaId]);
   if (sin) return { error: sin };
-  const [{ data: perfil }, { data: tienda }] = await Promise.all([supabase.from("perfiles").select("id, nombre, activo").eq("id", usuarioId).maybeSingle(), supabase.from("tiendas").select("id, nombre").eq("id", tiendaId).maybeSingle()]);
+  const [{ data: perfil }, { data: tienda }] = await Promise.all([supabase.from("perfiles").select("id, nombre, activo, tiendas_permitidas").eq("id", usuarioId).maybeSingle(), supabase.from("tiendas").select("id, nombre").eq("id", tiendaId).maybeSingle()]);
   if (!perfil?.activo || !tienda) return { error: "No se encontró a esa persona o esa tienda." };
+  // Seguridad (19 dic 2026): estar en la jornada deja ver lo que la persona hace (su auditoría y sus chats). Quien no es administrador solo
+  // agrega a gente de esa tienda: limitada a sus tiendas y con esta entre ellas. Un administrador puede agregar a cualquiera.
+  if (!acceso.usuario || !esAdministrador(acceso.usuario)) {
+    const unidades = Array.isArray(perfil.tiendas_permitidas) ? (perfil.tiendas_permitidas as string[]) : [];
+    const { data: suyas } = unidades.length ? await supabase.from("fin_unidades").select("nombre").in("id", unidades) : { data: [] };
+    if (!(suyas ?? []).some((u) => mismaTiendaUnidad(tienda.nombre as string, u.nombre as string)))
+      return { error: `Solo puedes agregar a alguien que trabaje en ${tienda.nombre} (limitado a esa tienda). Para otra persona, pídeselo a un administrador.` };
+  }
   const { error } = await supabase.from("jornada_asesores").insert({ usuario_id: usuarioId, tienda_id: tiendaId });
   if (error) return { error: error.code === "23505" ? "Esa persona ya está en la jornada." : error.code === "42P01" ? MIGRACION : "No se pudo agregar." };
   await registrarAuditoria({ accion: "agregar_asesor_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: `${perfil.nombre ?? "Una persona"} entra a la jornada de ${tienda.nombre}` });

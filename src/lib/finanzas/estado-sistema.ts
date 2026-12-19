@@ -277,6 +277,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1041", que: "Producto › «Ya se compra como»: winners que ya se compran con otra ficha", prueba: { tipo: "tabla", nombre: "producto_comprado_como" } },
   { migracion: "1042", que: "Producto › «Dónde se vende»: la decisión por país es «pedir» o «no pedir»", prueba: { tipo: "check", nombre: "producto_mercado_decision_check", valor: "'pedir'::text" } },
   { migracion: "1043", que: "Filtro de productos › «Pasar a Compras»: la fila guarda la compra que se creó desde ella", prueba: { tipo: "columna", nombre: "wms_filtro_productos", columna: "compra_id" } },
+  { migracion: "1044", que: "Agente de Compras: configuración, ejecuciones, acciones y alertas del agente", prueba: { tipo: "tabla", nombre: "agente_alertas" } },
+  { migracion: "1045", que: "Seguridad: la función de la jornada de asesores (jornada_tramos) deja de estar abierta a la clave pública", prueba: { tipo: "funcion", nombre: "jornada_tramos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
