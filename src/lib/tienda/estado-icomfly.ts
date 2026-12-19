@@ -92,3 +92,25 @@ export function estadoDeIcomfly(datos: unknown): EstadoIcomfly | null {
     cancelado: /cancel/.test(bajo),
   };
 }
+
+/** El id interno del pedido en iComfly (el `order_id` que pide `actualizar_pedido`), a partir de la respuesta de `detalle_pedido` (19 dic 2026). */
+export function idPedidoIcomfly(datos: unknown): string | null {
+  const r = raiz(datos);
+  if (!r || r.encontrado === false) return null;
+  const p = r.pedido as Obj;
+  for (const k of ["id", "order_id", "id_interno", "pedido_id"]) {
+    const v = p[k];
+    if (typeof v === "number" && Number.isFinite(v)) return String(v);
+    if (typeof v === "string" && v.trim()) return v.trim().slice(0, 80);
+  }
+  return null;
+}
+
+/** Si una respuesta de escritura de iComfly dice que no se hizo (`{ ok: false }` o `{ error }`): el motivo en palabras; si no, null. */
+export function errorDeIcomfly(datos: unknown): string | null {
+  if (!esObjeto(datos)) return null;
+  if (typeof datos.error === "string" && datos.error.trim()) return datos.error.trim().slice(0, 300);
+  if (datos.ok === false || datos.success === false) return texto(datos.mensaje ?? datos.message ?? datos.detalle, 300) ?? "iComfly no lo hizo.";
+  return null;
+}
+

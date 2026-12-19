@@ -20,7 +20,9 @@ export type MensajeExtension =
   | { tipo: "rastrear"; empresa: "wyn" | "moovin" | "pap"; guia: string; apellidos: string[]; frente?: boolean }
   | { tipo: "rastrear-seguir"; pestana: number; empresa: "wyn" | "moovin" | "pap"; guia: string; apellidos: string[] }
   | { tipo: "rastrear-mostrar"; pestana: number }
-  | { tipo: "rastrear-cerrar"; pestana: number };
+  | { tipo: "rastrear-cerrar"; pestana: number }
+  // Costa Rica (0.12.0): cambia la dirección de un pedido en Drop, en su pestaña con la cuenta de dropshipper de la tienda.
+  | { tipo: "drop-direccion"; numero: string; provincia: string; canton: string; distrito: string; direccion: string; tienda: string };
 
 export interface SesionDropi {
   /** false = no hay ninguna pestaña de Dropi de ese país abierta (y no se pidió abrirla). */

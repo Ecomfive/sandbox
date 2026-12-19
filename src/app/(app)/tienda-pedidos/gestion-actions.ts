@@ -49,6 +49,9 @@ import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { leerNotaNueva, lineaCambioNota, normalizarNota } from "@/lib/tienda/nota-shopify";
 import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
+import { leerDireccionCR, textoDireccionCR, type DireccionCR } from "@/lib/tienda/direccion-cr";
+import { herramientaIcomfly } from "@/lib/tienda/icomfly";
+import { errorDeIcomfly, idPedidoIcomfly } from "@/lib/tienda/estado-icomfly";
 import { cargarMotivosExtra } from "@/lib/tienda/motivos-datos";
 import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
 
@@ -775,4 +778,71 @@ export async function reprogramarPedidoAtc(ordenId: string, fechaCruda: unknown,
   await registrarAuditoria({ accion: "atc_programado", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${linea}`.slice(0, 500) });
   // Sin re-armar las pantallas: la que llamó refresca sola (5 dic 2026).
   return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+}
+
+/** Cambia la dirección del pedido en iComfly (`actualizar_pedido`, con el distrito): primero busca su id interno con `detalle_pedido`. Nunca despacha. */
+async function direccionEnIcomfly(supabase: ReturnType<typeof createServiceClient>, tiendaId: string, numero: string, d: DireccionCR): Promise<{ ok: true } | { error: string }> {
+  const det = await herramientaIcomfly(supabase, tiendaId, "detalle_pedido", { identificador: numero.replace(/^#+/, "") }).catch((e: Error) => ({ error: e.message }));
+  if ("error" in det) return { error: /migraci|no está conectad|sin conectar|conector/i.test(det.error) ? "la tienda no tiene iComfly conectado." : det.error };
+  const id = idPedidoIcomfly(det.datos);
+  if (!id) return { error: "no encontró el pedido." };
+  const r = await herramientaIcomfly(supabase, tiendaId, "actualizar_pedido", {
+    order_id: id,
+    shipping_address: d.direccion,
+    shipping_city: d.canton,
+    shipping_department: d.provincia,
+    shipping_district: d.distrito,
+  }).catch((e: Error) => ({ error: e.message }));
+  if ("error" in r) return { error: r.error };
+  const no = errorDeIcomfly(r.datos);
+  return no ? { error: no } : { ok: true };
+}
+
+/**
+ * Cambio de dirección de Costa Rica (19 dic 2026, pedido de Hernán): provincia, cantón y distrito de la lista de Drop y la dirección exacta. Se cambia en Shopify (si Shopify no lo
+ * acepta, no se cambia nada) y en iComfly, se guarda en el sistema y queda PENDIENTE en Drop (`ven_cambios_drop`), porque Drop solo se cambia desde su pestaña con la cuenta de
+ * dropshipper («Actualizar en Drop» en Logística o en la ficha). Un cambio nuevo del mismo pedido reemplaza al que no se había pasado.
+ */
+export async function cambiarDireccionCostaRica(ordenId: string, entrada: unknown): Promise<{ ok: true; texto: string; avisos: string[] } | { error: string }> {
+  const d = leerDireccionCR(entrada);
+  if ("error" in d) return d;
+  const ctx = await cargarContexto(ordenId, MODULOS_ASESORA);
+  if ("error" in ctx) return ctx;
+  if (ctx.codigoPais !== PAIS_DE_DROP) return { error: "Este cambio de dirección es para los pedidos de Costa Rica." };
+  if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó: la dirección no se cambia." };
+  // Shopify primero (el cantón va en la ciudad, como llega de la tienda); la segunda línea de la dirección se deja como está.
+  try {
+    await cambiarDireccionEnShopify(ctx.app, ctx.orden.numero, { direccion: d.direccion, corregimiento: d.canton, conservarLinea2: true });
+  } catch (e) {
+    return { error: `${e instanceof Error ? e.message : "Shopify no cambió la dirección."} No se cambió nada.` };
+  }
+  const supabase = createServiceClient();
+  const avisos: string[] = [];
+  const ic = await direccionEnIcomfly(supabase, ctx.tiendaId, ctx.orden.numero, d);
+  if ("error" in ic) avisos.push(`iComfly no se cambió: ${ic.error}`);
+  const { data: antes } = await supabase.from("ven_ordenes_clientes").select("direccion, corregimiento, provincia").eq("orden_id", ctx.orden.id).maybeSingle();
+  await supabase.from("ven_ordenes_clientes").update({ direccion: d.direccion, corregimiento: d.canton, provincia: d.provincia }).eq("orden_id", ctx.orden.id);
+  const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+  // Drop: el cambio abierto anterior (si no se pasó) queda reemplazado y este queda pendiente.
+  const ahora = new Date().toISOString();
+  await supabase.from("ven_cambios_drop").update({ estado: "reemplazado", actualizado_en: ahora }).eq("orden_id", ctx.orden.id).in("estado", ["pendiente", "error"]);
+  const { error: eCola } = await supabase.from("ven_cambios_drop").insert({
+    orden_id: ctx.orden.id,
+    tienda_id: ctx.tiendaId,
+    numero: ctx.orden.numero.replace(/^#+/, ""),
+    provincia: d.provincia,
+    canton: d.canton,
+    distrito: d.distrito,
+    direccion: d.direccion,
+    creado_por: ctx.usuario.id,
+    creado_por_nombre: quien,
+  });
+  if (eCola) avisos.push(/ven_cambios_drop|schema cache|does not exist/i.test(eCola.message) ? "Falta correr la migración 1053 en Supabase: el cambio NO quedó pendiente para Drop." : `No quedó pendiente para Drop: ${eCola.message}`);
+  const antesTexto = textoDireccionCR({ provincia: (antes?.provincia as string | null) ?? null, canton: (antes?.corregimiento as string | null) ?? null, direccion: (antes?.direccion as string | null) ?? null });
+  const linea = `Dirección cambiada en Shopify${"error" in ic ? "" : " e iComfly"}; pendiente en Drop: ${textoDireccionCR(d)} (antes: ${antesTexto})`.slice(0, 1000);
+  await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
+  // En la auditoría no va la dirección (es del cliente): solo que se cambió.
+  await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío (Costa Rica, pendiente en Drop)` });
+  const texto = `Dirección cambiada en Shopify${"error" in ic ? "" : " e iComfly"}. ${eCola ? "" : "Falta pasarla a Drop: «Actualizar en Drop»."}`.trim();
+  return { ok: true, texto, avisos };
 }

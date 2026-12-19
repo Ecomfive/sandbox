@@ -38,6 +38,8 @@ export interface FilaDrop extends PedidoSinEntregar {
   ultimoEvento?: string | null;
   /** Lo que dice la página de rastreo de la transportadora (19 dic 2026), si se leyó: «Wyn: En camino a entrega». */
   rastreo?: { texto: string; leidoEn: string | null } | null;
+  /** El cambio de dirección que falta pasar a Drop (19 dic 2026): pendiente o con error. */
+  cambioDrop?: "pendiente" | "error" | null;
 }
 
 /** Hasta cuántos días atrás se buscan los pedidos abiertos cuando el periodo es «Todo» (Costa Rica empezó en octubre de 2026). */

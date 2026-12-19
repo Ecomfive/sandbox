@@ -3,7 +3,7 @@
 -- al cerrar el mes M entran las órdenes terminadas de M y las de MESES YA CERRADOS que estaban en camino cuando se cerraron y ahora terminaron;
 -- los meses anteriores que todavía no se han cerrado esperan su propio cierre.
 -- `dropi_fecha_entra_al_cierre(país, mes, fecha)` dice si una orden con esa fecha entra al cierre de ese mes; la usan `dropi_cierre_previo` y
--- `dropi_cerrar_mes` (se reemplazan aquí; nada se había cerrado todavía). Se puede correr dos veces. Reversa: supabase/rollbacks/1053_rollback.sql.
+-- `dropi_cerrar_mes` (se reemplazan aquí; nada se había cerrado todavía). Se puede correr dos veces. Reversa: supabase/rollbacks/1054_rollback.sql.
 
 create or replace function dropi_fecha_entra_al_cierre(p_pais uuid, p_mes date, p_fecha date)
 returns boolean

@@ -24,6 +24,8 @@ import { GestionPedido } from "./gestion-pedido";
 import { NovedadServientrega } from "./novedad-servientrega";
 import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
+import { DireccionCostaRica } from "@/components/tienda/direccion-drop";
+import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { EditarNota } from "./editar-nota";
 import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
@@ -465,12 +467,26 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <Campo etiqueta="Nombre completo" campo="name" valor={cliente?.nombre} />
               <Campo etiqueta="WhatsApp" campo="phone" valor={telefono} enlace={telefono ? `tel:${telefono.replace(/[^\d+]/g, "")}` : undefined} />
               <Campo etiqueta="Zona" campo="tags" valor={zona} />
-              <Campo etiqueta="Corregimiento" campo="city" valor={cliente?.corregimiento} />
+              {codigoPais === PAIS_DE_DROP && cliente?.provincia ? <Campo etiqueta="Provincia" campo="province" valor={cliente.provincia} /> : null}
+              <Campo etiqueta={codigoPais === PAIS_DE_DROP ? "Cantón" : "Corregimiento"} campo="city" valor={cliente?.corregimiento} />
+              {codigoPais === PAIS_DE_DROP && orden.icomfly?.distrito ? <Campo etiqueta="Distrito (iComfly)" campo="district" valor={orden.icomfly.distrito} /> : null}
               <Campo etiqueta="Dirección exacta" campo="address1" valor={cliente?.direccion} />
               <Campo etiqueta="Nota del cliente" campo="note" valor={cliente?.notas} />
             </div>
             {/* La asesora corrige la dirección que el bot no entendió (26 nov 2026): se cambia en Shopify. */}
-            {conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "entregada" && (
+            {/* Costa Rica (19 dic 2026): provincia, cantón y distrito de la lista de Drop; se cambia en Shopify e iComfly y queda pendiente en Drop («Actualizar en Drop»). */}
+            {codigoPais === PAIS_DE_DROP && (
+              <DireccionCostaRica
+                key={`${cliente?.direccion ?? ""}|${cliente?.corregimiento ?? ""}|${cliente?.provincia ?? ""}`}
+                ordenId={orden.id}
+                provincia={cliente?.provincia ?? null}
+                canton={cliente?.corregimiento ?? null}
+                distrito={orden.icomfly?.distrito ?? null}
+                direccion={cliente?.direccion ?? null}
+                puedeEditar={conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "entregada"}
+              />
+            )}
+            {codigoPais !== PAIS_DE_DROP && conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "entregada" && (
               <div className="flex">
                 <EditarDireccion key={`${cliente?.direccion ?? ""}|${cliente?.corregimiento ?? ""}`} ordenId={orden.id} direccion={cliente?.direccion ?? null} corregimiento={cliente?.corregimiento ?? null} />
               </div>

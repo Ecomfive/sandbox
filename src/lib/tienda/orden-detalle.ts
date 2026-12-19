@@ -100,6 +100,8 @@ export interface ClienteOrdenFinanzas {
   direccion: string | null;
   corregimiento: string | null;
   notas: string | null;
+  /** La provincia (Costa Rica: la que se eligió al cambiar la dirección; Shopify no la guarda aquí). */
+  provincia?: string | null;
 }
 
 export interface LineaOrdenFinanzas {
@@ -225,7 +227,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes esperaban en tres grupos, uno detrás de otro.
   const leyendoLineas = Promise.resolve(supabase.from("ven_orden_lineas").select("linea, producto, cantidad, precio, es_servicio, sku_maestro_id, skus_maestros(codigo, nombre)").eq("orden_id", id).order("linea"));
   const leyendoTiendas = Promise.resolve(supabase.from("tiendas").select("id, nombre, dominio, estado").eq("pais_id", paisId));
-  const leyendoCliente = Promise.resolve(supabase.from("ven_ordenes_clientes").select("nombre, telefono, direccion, corregimiento, notas, telefono_clave").eq("orden_id", id).maybeSingle());
+  const leyendoCliente = Promise.resolve(supabase.from("ven_ordenes_clientes").select("nombre, telefono, direccion, corregimiento, notas, provincia, telefono_clave").eq("orden_id", id).maybeSingle());
   // Los otros pedidos del mismo cliente (por su teléfono normalizado), con su detalle para verlos y abrirlos sin entrar a Shopify.
   const leyendoOtros = leyendoCliente.then(async ({ data: cliente }) => {
     const clave = (cliente as { telefono_clave?: string | null } | null)?.telefono_clave ?? null;

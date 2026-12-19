@@ -16,6 +16,12 @@
 //                                                   → { ok, datos } | { noEncontrada, motivo } | { verificacion, motivo, pestana } (la deja abierta) | { error }
 //   { tipo: "rastrear-seguir", pestana, empresa, guia, apellidos } → vuelve a leer esa pestaña (después de que una persona pasó la verificación)
 //   { tipo: "rastrear-mostrar", pestana } / { tipo: "rastrear-cerrar", pestana } → la pone al frente / la cierra
+//   { tipo: "drop-direccion", numero, provincia, canton, distrito, direccion, tienda } → cambia la dirección del pedido en Drop (pestaña de Drop, cuenta de dropshipper)
+//                                                   → { ok } | { error, sesion?: "falta"|"otra" }
+//
+// 0.12.0 (19 dic 2026, Hernán: «el cambio de dirección va primero a Drop, incluido el distrito»): «drop-direccion» cambia la dirección de un pedido de Costa Rica en Drop desde su
+// pestaña, con la sesión de dropshipper de la tienda que la persona abrió ahí (lectores/drop-direccion.js): lo busca por su número de Shopify (primero en «Sin confirmar», después en
+// «Todas»), abre «Editar», elige provincia, cantón y distrito, escribe la dirección, guarda y revisa lo que quedó. Es lo único que escribe en Drop y solo toca la dirección.
 //
 // 0.11.1 (19 dic 2026): el aviso de verificación solo cuenta un captcha que se ve. El sello de reCAPTCHA que Moovin pone después de cada búsqueda (256×60) no lo es y
 // saltaba pedidos sin motivo.
@@ -246,6 +252,8 @@ async function atender(m, remitente) {
       await anotarPestanaRastreo(m.pestana, false);
       return { ok: true };
     }
+    case "drop-direccion":
+      return direccionEnDrop(m);
     case "sesion": {
       const t = await pestana(validarPais(m.pais), !!m.abrir, false);
       if (!t) return { pestana: false, hay: false, tipoUsuario: null, tienda: null, vence: null };
@@ -382,6 +390,47 @@ async function rastrear(m) {
   const t = await chrome.tabs.create({ url: RASTREO[d.empresa].url(d.guia), active: !!m.frente });
   await cargada(t.id);
   return leerRastreoEnPestana(t.id, d);
+}
+
+// ── Cambio de dirección en Drop (0.12.0) ──
+function datosDireccionDrop(m) {
+  const s = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const d = { numero: s(m.numero, 30), provincia: s(m.provincia, 60), canton: s(m.canton, 60), distrito: s(m.distrito, 80), direccion: typeof m.direccion === "string" ? m.direccion.slice(0, 255) : "", tienda: s(m.tienda, 80) };
+  if (!/^[A-Za-z0-9#-]{2,30}$/.test(d.numero)) throw new Error("Número de pedido no válido.");
+  if (!d.provincia || !d.canton || d.direccion.trim().length < 5) throw new Error("Faltan datos de la dirección.");
+  return d;
+}
+
+// Corre en la pestaña de Drop: el nombre de la cuenta abierta (el botón de abajo del menú, «Nuvo Costa Rica Dropshipper»).
+function cuentaDrop() {
+  const b = [...document.querySelectorAll("button")].find((x) => /dropshipper$/i.test((x.textContent || "").replace(/\s+/g, " ").trim()));
+  return b ? b.textContent.replace(/\s+/g, " ").replace(/dropshipper$/i, "").trim() : null;
+}
+
+async function direccionEnDrop(m) {
+  const c = datosDireccionDrop(m);
+  const t = await pestana("drop", true, false);
+  const s = await enPagina(t.id, leerSesionDrop);
+  if (!s || !s.hay) return { sesion: "falta", error: "No hay sesión abierta en Drop: entra con la cuenta de dropshipper de la tienda en la pestaña de Drop y vuelve a pulsar «Actualizar en Drop»." };
+  if (s.tipoUsuario !== "DROPSHIPPER") return { sesion: "otra", error: "La pestaña de Drop tiene abierta la cuenta de proveedor: para cambiar direcciones hay que entrar con la cuenta de dropshipper de la tienda." };
+  for (const tab of ["unconfirmed", "all"]) {
+    await chrome.tabs.update(t.id, { url: `${ORIGEN.drop}/orders-history?tab=${tab}&${tab}.shopifyOrderNumber=${encodeURIComponent(c.numero)}` });
+    await cargada(t.id);
+    if (c.tienda && tab === "unconfirmed") {
+      const cuenta = await enPagina(t.id, cuentaDrop).catch(() => null);
+      const norma = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+      if (cuenta && !norma(cuenta).includes(norma(c.tienda)) && !norma(c.tienda).includes(norma(cuenta))) return { sesion: "otra", error: `La cuenta abierta en Drop es «${cuenta}», no «${c.tienda}»: entra con la cuenta de dropshipper de ${c.tienda}.` };
+    }
+    let r;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", files: ["lectores/drop-direccion.js"] });
+      r = await enPagina(t.id, (x) => window.__ecoDireccionDrop(x), [c]);
+    } catch (e) {
+      r = { error: String((e && e.message) || e) };
+    }
+    if (!r || !r.noEsta) return r || { error: "Drop no respondió." };
+  }
+  return { error: `Drop no tiene el pedido ${c.numero} (ni en «Sin confirmar» ni en las órdenes del último mes).` };
 }
 
 // La única página que puede hablarle a la extensión (por el puente). La ventanita de la extensión también puede.
