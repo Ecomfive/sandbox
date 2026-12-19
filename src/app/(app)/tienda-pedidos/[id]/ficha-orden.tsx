@@ -356,7 +356,7 @@ function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo, rastreo }: { e
 
 export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial = null }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
-  const { o, lineas, cliente, anteriores, otrosPedidos, entrega } = orden;
+  const { o, lineas, cliente, anteriores, otrosPedidos, entrega, avisoGuiaAnterior: guiaAnterior } = orden;
   const sit = entrega ? situacionDeEntrega({ ...entrega, asesores: null, novedad: !!entrega.visitas }) : null;
   const deShopify = o.origen === "shopify";
   const entregados = anteriores.filter((e) => e === "entregada").length;
@@ -505,6 +505,28 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               </div>
             )}
             <div className="flex flex-col gap-2">
+              {guiaAnterior && (
+                <div role="note" className="flex flex-col gap-1 rounded-lg border border-warning bg-warning-soft px-2.5 py-2 text-xs">
+                  <p className="m-0 font-semibold text-warning">Este pedido todavía no tiene guía</p>
+                  <p className="m-0 text-foreground">El cliente tiene guías de otros pedidos: ninguna es de este. Si pregunta por su envío, no le des ninguna de ellas.</p>
+                  <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                    {guiaAnterior.guias.map((g) => (
+                      <li key={g.guia} className="text-muted-foreground">
+                        <span className="font-mono text-foreground">{g.guia}</span> ·{" "}
+                        {g.pedido ? (
+                          <Link href={`/tienda-pedidos/${g.ordenId}`} className={`font-semibold text-primario hover:underline ${anilloFoco}`}>
+                            {g.pedido}
+                          </Link>
+                        ) : (
+                          "otro pedido"
+                        )}{" "}
+                        · {g.situacion}
+                      </li>
+                    ))}
+                    {guiaAnterior.mas > 0 && <li className="text-muted-foreground">y {guiaAnterior.mas} más</li>}
+                  </ul>
+                </div>
+              )}
               <p className="m-0 text-sm">
                 <span className="text-muted-foreground">Pedidos anteriores del cliente: </span>
                 {anteriores.length ? `${anteriores.length} · ${entregados} ${entregados === 1 ? "entregado" : "entregados"}${devueltos ? ` · ${devueltos} ${devueltos === 1 ? "devuelto" : "devueltos"}` : ""}` : "ninguno"}
