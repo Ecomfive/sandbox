@@ -72,7 +72,8 @@ function soltarVentana(v: Window | null) {
   }
 }
 
-type Resultado = { ok: true; texto: string } | { error: string };
+/** `enlace`: el navegador no dejó abrir la pestaña (ventanas emergentes bloqueadas): se muestra un enlace al teléfono web con el número, que siempre abre. */
+type Resultado = { ok: true; texto: string; enlace?: string } | { error: string };
 
 /** Anota la llamada y la marca en el teléfono web de Zadarma. */
 async function llamarPorLaWeb(destino: { ordenId: string } | { texto: string }, ventana: Window | null, conExtension: boolean): Promise<Resultado> {
@@ -96,7 +97,7 @@ async function llamarPorLaWeb(destino: { ordenId: string } | { texto: string }, 
   let v = ventana;
   if (v && !v.closed) v.location.href = url;
   else v = window.open(url, VENTANA);
-  if (!v) return fallo("El navegador no dejó abrir el teléfono web de Zadarma: permite las ventanas emergentes de este sitio y vuelve a pulsar «Llamar».");
+  if (!v) return { ok: true, enlace: url, texto: `Tu navegador no dejó abrir sola la pestaña: pulsa «Abrir el teléfono web de Zadarma» y ahí el botón verde para llamar a +${p.numero}.${extra}` };
   return { ok: true, texto: `Se abrió el teléfono web de Zadarma con +${p.numero}: pulsa su botón verde para llamar.${extra}` };
 }
 
@@ -110,20 +111,41 @@ function TelefonoIcono({ className }: { className?: string }) {
   );
 }
 
+/** El enlace al teléfono web con el número (cuando el navegador no dejó abrir la pestaña sola): un enlace normal, que el navegador no bloquea. */
+function EnlaceZadarma({ url, alAbrir }: { url: string; alAbrir: () => void }) {
+  return (
+    <a
+      href={url}
+      target={VENTANA}
+      rel="noopener"
+      onClick={alAbrir}
+      className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-primario bg-card px-3 text-xs font-semibold text-primario hover:bg-primario-suave ${anilloFoco}`}
+    >
+      Abrir el teléfono web de Zadarma
+    </a>
+  );
+}
+
 /** El botón «Llamar»: por la web (el teléfono web de Zadarma) o, si este navegador eligió «por teléfono», pide la llamada a Zadarma. */
 export function BotonLlamar({ ordenId, compacto = false, alLlamar }: { ordenId: string; compacto?: boolean; alLlamar?: () => void }) {
   const { mostrarToast } = useToast();
   const [pendiente, empezar] = useTransition();
   const conExtension = useExtensionZadarma();
+  const [enlace, setEnlace] = useState<string | null>(null);
   const llamar = () => {
+    setEnlace(null);
     const ventana = reservarVentana(conExtension.current);
     empezar(async () => {
-      const r = await (modoLlamar() === "web" ? llamarPorLaWeb({ ordenId }, ventana, conExtension.current) : llamarCliente(ordenId)).catch(() => ({ error: "No se pudo pedir la llamada." }));
+      const r: Resultado = await (modoLlamar() === "web" ? llamarPorLaWeb({ ordenId }, ventana, conExtension.current) : llamarCliente(ordenId)).catch(() => ({ error: "No se pudo pedir la llamada." }));
       if ("error" in r) mostrarToast(r.error, "destructive");
-      else mostrarToast(r.texto, "success");
+      else {
+        mostrarToast(r.texto, "success");
+        setEnlace(r.enlace ?? null);
+      }
       alLlamar?.();
     });
   };
+  if (enlace) return <EnlaceZadarma url={enlace} alAbrir={() => setEnlace(null)} />;
   return (
     <button
       type="button"
@@ -245,23 +267,26 @@ export function LlamarANumero({ prueba = false, alTerminar }: { prueba?: boolean
   const [texto, setTexto] = useState("");
   const [pendiente, empezar] = useTransition();
   const conExtension = useExtensionZadarma();
+  const [enlace, setEnlace] = useState<string | null>(null);
   const [modo, setModo] = useState<ModoLlamar>("web");
   useEffect(() => {
     void Promise.resolve().then(() => setModo(modoLlamar()));
   }, []);
   const f = FORMATO[codigoPais] ?? { ejemplo: "+58 414 123 4567", ayuda: "Escribe el código del país y después el número (el + es opcional)." };
   const llamar = () => {
+    setEnlace(null);
     const ventana = reservarVentana(conExtension.current);
     empezar(async () => {
       // Por la web, la de prueba es una llamada más desde el teléfono web; por teléfono, suena primero el número escrito.
-      const r = await (modoLlamar() === "web" ? llamarPorLaWeb({ texto }, ventana, conExtension.current) : prueba ? llamadaDePrueba(texto) : llamarNumero(texto)).catch(() => ({
+      const r: Resultado = await (modoLlamar() === "web" ? llamarPorLaWeb({ texto }, ventana, conExtension.current) : prueba ? llamadaDePrueba(texto) : llamarNumero(texto)).catch(() => ({
         error: "No se pudo pedir la llamada.",
       }));
       if ("error" in r) mostrarToast(r.error, "destructive");
       else {
         mostrarToast(r.texto, "success");
         setTexto("");
-        alTerminar?.();
+        if (r.enlace) setEnlace(r.enlace);
+        else alTerminar?.();
       }
     });
   };
@@ -282,6 +307,15 @@ export function LlamarANumero({ prueba = false, alTerminar }: { prueba?: boolean
         <TelefonoIcono className="h-3.5 w-3.5" />
         {pendiente ? "Llamando…" : prueba ? "Hacer la llamada de prueba" : "Llamar"}
       </button>
+      {enlace && (
+        <EnlaceZadarma
+          url={enlace}
+          alAbrir={() => {
+            setEnlace(null);
+            alTerminar?.();
+          }}
+        />
+      )}
       <span className="text-[11px] text-muted-foreground">
         {modo === "web"
           ? "Se marca en el teléfono web de Zadarma de este navegador."
