@@ -36,6 +36,7 @@ import { ActualizarRastreo } from "@/components/tienda/rastreo-cr";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
+import { LlamadasDelPedido } from "@/components/tienda/llamadas-pedido";
 import { ChatsDeLaOrden } from "./chats-de-la-orden";
 
 // La ficha de un pedido de tienda (13 nov 2026, pedido de Hernán: «como la ficha de pedido de la app de Jorge»): la línea de tiempo del pedido, las
@@ -473,6 +474,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               <Campo etiqueta="Dirección exacta" campo="address1" valor={cliente?.direccion} />
               <Campo etiqueta="Nota del cliente" campo="note" valor={cliente?.notas} />
             </div>
+            {/* Llamar al cliente y sus llamadas (19 dic 2026, pedido de Hernán): con la central de Zadarma del país. */}
+            <LlamadasDelPedido ordenId={orden.id} />
             {/* La asesora corrige la dirección que el bot no entendió (26 nov 2026): se cambia en Shopify. */}
             {/* Costa Rica (19 dic 2026): provincia, cantón y distrito de la lista de Drop; se cambia en Shopify e iComfly y queda pendiente en Drop («Actualizar en Drop»). */}
             {codigoPais === PAIS_DE_DROP && (

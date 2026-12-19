@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
+import { BotonLlamarSiHay } from "@/components/tienda/llamadas-pedido";
 import { Button } from "@/components/ui/button";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -189,6 +190,7 @@ export function ChatsDeLaOrden({
           <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-muted-foreground">Teléfono del pedido</span>
             <span className="font-semibold tabular-nums text-foreground">{telefonoPedido ? formatearTelefono(telefonoPedido) : "sin teléfono"}</span>
+            {telefonoPedido && <BotonLlamarSiHay ordenId={ordenId} codigoPais={codigoPais} />}
             {puedeEscribir && (
               <button
                 type="button"

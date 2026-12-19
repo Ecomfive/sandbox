@@ -7,10 +7,10 @@ import { createHash, createHmac } from "node:crypto";
 const BASE = "https://api.zadarma.com";
 
 /**
- * La extensión SIP con que se llama en cada país (Hernán, 19 dic 2026: en Costa Rica «siempre elijan esta extensión SIP 6283»). Si hace falta otra, se cambia en Vercel con
+ * La extensión SIP con que se llama en cada país (Hernán, 19 dic 2026: en Costa Rica «siempre elijan esta extensión SIP 6283»: en Zadarma es la SIP 62833, la que sale en su teléfono web). Si hace falta otra, se cambia en Vercel con
  * `ZADARMA_<PAIS>_SIP` sin tocar el código.
  */
-const SIP_POR_PAIS: Record<string, string> = { CR: "6283" };
+const SIP_POR_PAIS: Record<string, string> = { CR: "62833" };
 
 export interface CuentaZadarma {
   pais: string;
