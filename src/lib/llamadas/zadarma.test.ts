@@ -25,6 +25,9 @@ test("el número escrito a mano", () => {
   assert.equal(numeroEscrito("8888 7777", "CR"), "50688887777");
   assert.equal(numeroEscrito("+58 414 518 0000", "CR"), "584145180000");
   assert.equal(numeroEscrito("0058 4145180000", "CR"), "584145180000");
+  // El «+» no es obligatorio: con 10 dígitos o más se toma como que ya trae el código del país.
+  assert.equal(numeroEscrito("58 414 518 0000", "CR"), "584145180000");
+  assert.equal(numeroEscrito("506 8888 7777", "CR"), "50688887777");
   assert.equal(numeroEscrito("+58 41", "CR"), null);
   assert.equal(numeroEscrito("hola", "CR"), null);
   assert.equal(numeroEscrito("", "CR"), null);

@@ -234,8 +234,8 @@ export function LlamadasDelPedido({ ordenId, enSeccion = false }: { ordenId: str
 export { FilaLlamada };
 
 const FORMATO: Record<string, { ejemplo: string; ayuda: string }> = {
-  CR: { ejemplo: "8888 7777", ayuda: "Costa Rica: los 8 dígitos (8888 7777). De otro país: + y su código (+58 414 123 4567)." },
-  PA: { ejemplo: "6123 4567", ayuda: "Panamá: 7 u 8 dígitos (6123 4567). De otro país: + y su código (+58 414 123 4567)." },
+  CR: { ejemplo: "8888 7777", ayuda: "Costa Rica: los 8 dígitos (8888 7777). De otro país: su código y el número (58 414 123 4567; el + es opcional)." },
+  PA: { ejemplo: "6123 4567", ayuda: "Panamá: 7 u 8 dígitos (6123 4567). De otro país: su código y el número (58 414 123 4567; el + es opcional)." },
 };
 
 /** Escribir un número y llamar. `prueba`: la llamada de prueba de administradores (suena primero el número). */
@@ -249,7 +249,7 @@ export function LlamarANumero({ prueba = false, alTerminar }: { prueba?: boolean
   useEffect(() => {
     void Promise.resolve().then(() => setModo(modoLlamar()));
   }, []);
-  const f = FORMATO[codigoPais] ?? { ejemplo: "+58 414 123 4567", ayuda: "Escribe + y el código del país, y después el número." };
+  const f = FORMATO[codigoPais] ?? { ejemplo: "+58 414 123 4567", ayuda: "Escribe el código del país y después el número (el + es opcional)." };
   const llamar = () => {
     const ventana = reservarVentana(conExtension.current);
     empezar(async () => {
