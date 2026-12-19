@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
+import { FotoAmpliable } from "@/components/ui/foto-ampliable";
+import { AdjuntoIcon } from "@/lib/nav-icons";
 import type { Aviso } from "@/lib/agentes/compras/avisos";
 
 const entero = (n: number) => n.toLocaleString("es-PA", { maximumFractionDigits: 0 });
@@ -71,6 +73,42 @@ function Detalle({ a }: { a: Aviso }) {
           {a.agotado ? "; estaba agotado, así que se usó lo que vendía antes de agotarse" : ""}.
         </span>
       </div>
+      <div className="flex flex-col gap-1 sm:col-span-2">
+        <span className="font-semibold text-foreground">Cuánto se vende de verdad</span>
+        <span className="text-muted-foreground">
+          Hoy vende <span className="font-medium text-foreground tabular-nums">{decimal(a.porDiaHoy ?? a.porDia)}</span> al día
+          {a.porDiaSostenida != null ? (
+            <>
+              ; antes de las últimas 4 semanas vendía <span className="font-medium text-foreground tabular-nums">{decimal(a.porDiaSostenida)}</span> al día.
+            </>
+          ) : (
+            ". No hay historia suficiente para compararlo con lo normal."
+          )}
+          {a.pico ? ` Es un pico: se calcula con ${decimal(a.porDia)} (1,5 veces lo normal) y no con ${decimal(a.porDiaHoy ?? a.porDia)}.` : ""}
+          {a.pico && a.sugeridoSinAjuste > a.sugerido ? ` Tomando el pico tal cual se pedirían ${entero(a.sugeridoSinAjuste)} u.` : ""}
+        </span>
+        {(a.lotes ?? []).length > 0 ? (
+          <>
+            <span className="mt-1 font-medium text-foreground">Cuánto tardaron en venderse los últimos lotes</span>
+            {(a.lotes ?? []).map((l) => (
+              <span key={l.numero} className="text-muted-foreground">
+                {l.numero}: llegaron <span className="tabular-nums">{entero(l.unidades)}</span> u. el {l.llegada} ·{" "}
+                {l.diasEnVender !== null ? (
+                  <span className="font-medium text-foreground">se vendieron en {entero(l.diasEnVender)} días ({decimal(l.unidades / l.diasEnVender)} u. por día)</span>
+                ) : (
+                  <span className="font-medium text-foreground">
+                    llevan {entero(l.diasDesdeLlegada)} días y se vendieron {entero(l.vendidas)}
+                    {l.diasProyectados ? `: al ritmo actual tardarían ~${entero(l.diasProyectados)} días` : ""}
+                  </span>
+                )}
+              </span>
+            ))}
+            <span className="text-[11px] text-muted-foreground">Cuenta los días hasta vender tanto como trajo el lote; si había sobrante de otro, parece que rotó más rápido.</span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">Sin lotes anteriores con fecha de llegada para medir cuánto tardaron en venderse.</span>
+        )}
+      </div>
       <div className="flex flex-col gap-1">
         <span className="font-semibold text-foreground">Lo que ya hay en Compras</span>
         {a.comprasEnCamino.length === 0 && a.cotizaciones.length === 0 && <span className="text-muted-foreground">Ninguna compra ni cotización abierta.</span>}
@@ -98,6 +136,13 @@ function Fila({ f, pais }: { f: AvisoFila; pais: string }) {
     <li className="px-4 py-4">
       <div className="flex items-start gap-3">
         <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${n.punto}`} aria-hidden />
+        {a.foto ? (
+          <FotoAmpliable src={a.foto} alt={a.nombre} className="h-16 w-16 shrink-0 rounded-lg border border-border bg-card object-cover" />
+        ) : (
+          <span role="img" aria-label={`${a.nombre}: sin foto`} className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
+            <AdjuntoIcon className="h-4 w-4" aria-hidden="true" />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 flex-1 basis-64">
@@ -112,6 +157,7 @@ function Fila({ f, pais }: { f: AvisoFila; pais: string }) {
                 <div className="text-right leading-tight">
                   <span className="block text-[11px] tracking-wide text-muted-foreground uppercase">Pedir</span>
                   <span className="text-lg font-bold tabular-nums">{entero(a.sugerido)} u.</span>
+                  {a.pico && a.sugeridoSinAjuste > a.sugerido && <span className="block text-[11px] text-muted-foreground">sin recortar: {entero(a.sugeridoSinAjuste)}</span>}
                 </div>
               )}
               {a.sugerido > 0 && (
@@ -130,7 +176,8 @@ function Fila({ f, pais }: { f: AvisoFila; pais: string }) {
               {entero(a.stock)}
             </Dato>
             <Dato etiqueta="Vende por día">
-              {decimal(a.porDia)} <span className="text-xs font-normal text-muted-foreground">{a.agotado ? "estaba agotado" : TENDENCIA[a.tendencia]}</span>
+              {decimal(a.porDia)} <span className="text-xs font-normal text-muted-foreground">{a.pico ? "recortado por pico" : a.agotado ? "estaba agotado" : TENDENCIA[a.tendencia]}</span>
+              {a.pico && <span className="block text-[11px] font-normal text-warning">hoy {decimal(a.porDiaHoy ?? a.porDia)} · lo normal ~{decimal(a.porDiaSostenida ?? 0)}</span>}
             </Dato>
             <BarraCobertura a={a} barra={n.barra} />
           </div>

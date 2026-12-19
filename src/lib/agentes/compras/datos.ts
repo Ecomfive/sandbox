@@ -5,10 +5,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { numeroOC } from "@/app/(app)/compras/def-compras";
 import { ETAPAS_LLEGADA_PUERTO } from "@/lib/compras/etapas-puerto";
 import { cargarResumenVentas } from "@/lib/publicaciones/ventas-datos";
-import { traerVentasDiarias } from "@/lib/publicaciones/ventas-compactas";
 import { netas, restarDias } from "@/lib/publicaciones/ventas";
+import { cargarFotosDeProductos } from "@/lib/compras/fotos-productos-datos";
 import { traerTodasConError } from "@/lib/supabase/paginar";
-import { plazoPlausible, VENTANA_DIAS, type Llegada } from "./motor";
+import { plazoPlausible, VENTANA_DIAS, VENTANA_LARGA, type Llegada, type Lote } from "./motor";
 
 export interface PaisAgente {
   id: string;
@@ -32,6 +32,14 @@ export interface GrupoSku {
   dropiIds: number[];
   /** Netas por día de los últimos 30 días, de la más vieja a la de corte. */
   serie: number[];
+  /** Netas por día de los últimos 365 días (para la venta sostenida y la rotación de lotes). */
+  serieLarga: number[];
+  /** Lo vendido cada día (YYYY-MM-DD → netas), para ver cuánto tardó en venderse cada lote. */
+  ventasPorDia: Map<string, number>;
+  /** Lotes ya llegados de este SKU en el país. */
+  lotes: Lote[];
+  /** La foto comercial del producto (la de Producto), si tiene. */
+  foto: string | null;
   stock: number;
   /** Alguna de sus publicaciones de Dropi está activa (no archivada). */
   activo: boolean;
@@ -70,14 +78,24 @@ export async function cargarDatosPais(supabase: SupabaseClient, pais: PaisAgente
   if (!ventas) return null;
 
   const [diasR, pubsR, abiertasR, destinoR, llegadasR] = await Promise.all([
-    traerVentasDiarias(supabase, pais.id, ventas.corte),
+    // Un año de ventas, día por día (la venta sostenida y la rotación de los lotes necesitan más que los últimos 90 días).
+    traerTodasConError<Fila>((d, h) =>
+      supabase
+        .from("dropi_ventas_diarias")
+        .select("dropi_producto_id, dia, pedidas, canceladas, rechazadas, devueltas")
+        .eq("pais_id", pais.id)
+        .gte("dia", restarDias(ventas.corte, VENTANA_LARGA - 1))
+        .order("dropi_producto_id")
+        .order("dia")
+        .range(d, h),
+    ),
     traerTodasConError<Fila>((d, h) => supabase.from("dropi_publicaciones").select("dropi_id, skus_maestros(id, codigo, nombre)").eq("pais_id", pais.id).not("sku_maestro_id", "is", null).order("id").range(d, h)),
     leerComprasAbiertas(supabase, (q) => q.eq("pais_id", pais.id)),
     leerComprasAbiertas(supabase, (q) => q.contains("paises_destino", [pais.codigo])),
     traerTodasConError<Fila>((d, h) =>
       supabase
         .from("wms_compras")
-        .select("fecha_inicio, creado_en, fecha_llegada, wms_compra_items(sku_maestro_id)")
+        .select("numero, fecha_inicio, creado_en, fecha_llegada, wms_compra_items(sku_maestro_id, cantidad_pedida)")
         .eq("tipo", "pais")
         .eq("pais_id", pais.id)
         .is("anulada_en", null)
@@ -99,16 +117,16 @@ export async function cargarDatosPais(supabase: SupabaseClient, pais: PaisAgente
     for (const id of String(p.dropi_id ?? "").match(/\d{3,6}/g) ?? []) skuDe.set(Number(id), sku);
   }
 
-  // Netas por día de cada producto de Dropi, en los últimos 30 días.
+  // Netas por día de cada producto de Dropi (un año; las últimas 30 son la ventana corta).
   const dias: string[] = [];
-  for (let i = VENTANA_DIAS - 1; i >= 0; i--) dias.push(restarDias(ventas.corte, i));
+  for (let i = VENTANA_LARGA - 1; i >= 0; i--) dias.push(restarDias(ventas.corte, i));
   const posicion = new Map(dias.map((d, i) => [d, i]));
   const seriePorProducto = new Map<number, number[]>();
   for (const f of diasR.data ?? []) {
     const i = posicion.get(String(f.dia));
     if (i === undefined) continue;
     const id = Number(f.dropi_producto_id);
-    const s = seriePorProducto.get(id) ?? Array<number>(VENTANA_DIAS).fill(0);
+    const s = seriePorProducto.get(id) ?? Array<number>(VENTANA_LARGA).fill(0);
     s[i] += netas({ pedidas: Number(f.pedidas), canceladas: Number(f.canceladas), rechazadas: Number(f.rechazadas), devueltas: Number(f.devueltas) });
     seriePorProducto.set(id, s);
   }
@@ -136,15 +154,23 @@ export async function cargarDatosPais(supabase: SupabaseClient, pais: PaisAgente
   // Lo que tardó cada compra en llegar (de su inicio a su llegada), en general y por SKU.
   const plazosPais: number[] = [];
   const plazosPorSku = new Map<string, number[]>();
+  // Los lotes ya llegados de cada SKU (para ver cuánto tardó en venderse cada uno).
+  const lotesPorSku = new Map<string, Lote[]>();
   for (const c of llegadasR.data ?? []) {
     const inicio = String(c.fecha_inicio ?? c.creado_en ?? "").slice(0, 10);
     const llegada = String(c.fecha_llegada ?? "").slice(0, 10);
     if (!inicio || !llegada) continue;
+    const items = (c.wms_compra_items as { sku_maestro_id: string; cantidad_pedida: number }[] | null) ?? [];
+    for (const l of items) {
+      const unidades = Number(l.cantidad_pedida);
+      if (unidades > 0) lotesPorSku.set(l.sku_maestro_id, [...(lotesPorSku.get(l.sku_maestro_id) ?? []), { numero: numeroOC(Number(c.numero)), unidades, llegada }]);
+    }
     const d = diasEntre(inicio, llegada);
     if (!plazoPlausible(d)) continue;
     plazosPais.push(d);
-    for (const l of (c.wms_compra_items as { sku_maestro_id: string }[] | null) ?? []) plazosPorSku.set(l.sku_maestro_id, [...(plazosPorSku.get(l.sku_maestro_id) ?? []), d]);
+    for (const l of items) plazosPorSku.set(l.sku_maestro_id, [...(plazosPorSku.get(l.sku_maestro_id) ?? []), d]);
   }
+  const fotos = (await cargarFotosDeProductos(supabase)).porId;
 
   // Un grupo por SKU del sistema (suma todas sus publicaciones de Dropi, como Reponer).
   const grupos = new Map<string, GrupoSku>();
@@ -159,6 +185,10 @@ export async function cargarDatosPais(supabase: SupabaseClient, pais: PaisAgente
       sku,
       dropiIds: [],
       serie: Array<number>(VENTANA_DIAS).fill(0),
+      serieLarga: Array<number>(VENTANA_LARGA).fill(0),
+      ventasPorDia: new Map<string, number>(),
+      lotes: lotesPorSku.get(sku.id) ?? [],
+      foto: fotos.get(sku.id) ?? null,
       stock: 0,
       activo: false,
       comprometidas: comprometidas.get(sku.codigo) ?? [],
@@ -169,7 +199,13 @@ export async function cargarDatosPais(supabase: SupabaseClient, pais: PaisAgente
     g.stock += Math.max(r.stock, 0);
     g.activo ||= r.lista === "activo";
     const s = seriePorProducto.get(r.id);
-    if (s) for (let i = 0; i < VENTANA_DIAS; i++) g.serie[i] += s[i];
+    if (s) {
+      for (let i = 0; i < VENTANA_LARGA; i++) {
+        g.serieLarga[i] += s[i];
+        if (s[i]) g.ventasPorDia.set(dias[i], (g.ventasPorDia.get(dias[i]) ?? 0) + s[i]);
+      }
+      for (let i = 0; i < VENTANA_DIAS; i++) g.serie[i] = g.serieLarga[VENTANA_LARGA - VENTANA_DIAS + i];
+    }
     grupos.set(sku.id, g);
   }
   sinVincular.sort((a, b) => b.netas30 - a.netas30);

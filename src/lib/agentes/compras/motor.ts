@@ -23,6 +23,8 @@ export interface Demanda {
 
 /** Los días de la ventana con la que se estima (los últimos 30). */
 export const VENTANA_DIAS = 30;
+/** Los días de historia que se leen para la venta sostenida y la rotación de lotes. */
+export const VENTANA_LARGA = 365;
 
 const suma = (v: number[]) => v.reduce((t, x) => t + x, 0);
 
@@ -185,4 +187,114 @@ export function cambioDeAviso(anterior: Nivel | null | undefined, nuevo: Nivel):
   if (ORDEN_NIVEL[nuevo] < ORDEN_NIVEL[anterior]) return "subio";
   if (ORDEN_NIVEL[nuevo] > ORDEN_NIVEL[anterior]) return "bajo";
   return "sigue";
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Venta real (19 dic 2026, a pedido de Alcides): la venta de las últimas semanas puede ser un pico (una campaña, un día de oferta) y pedir
+// según el pico deja meses de inventario parado: de los lentes TR90 se iban a pedir ~7.000 unidades porque «hoy» venden 77 al día, cuando
+// en los seis meses anteriores vendían unos 23. Dos medidas más, a partir de lo que de verdad se vendió:
+//   · venta sostenida: lo vendido en los 180 días ANTERIORES a las últimas 4 semanas, entre los días en que el producto estuvo a la venta
+//     (si incluyera las últimas semanas, el propio pico la inflaría);
+//   · rotación de cada lote: cuántos días tardó en venderse tanto como trajo.
+
+/** Ventana de la venta sostenida: 180 días que terminan donde empieza la ventana reciente (los últimos 30 días no cuentan). */
+export const VENTANA_SOSTENIDA = 180;
+/** Una racha de este largo (o más) sin ventas se toma como producto agotado o apagado: esos días no cuentan como «no se vende». */
+export const RACHA_SIN_VENTAS = 14;
+/** Con menos días a la venta o unidades que esto, no hay historia para juzgar un pico. */
+export const MIN_DIAS_SOSTENIDA = 60;
+export const MIN_UNIDADES_SOSTENIDA = 30;
+/** La venta de hoy se acepta hasta este múltiplo de la sostenida; lo que pase de ahí se considera pico y no se compra. */
+export const TOPE_PICO = 1.5;
+
+export interface VentaSostenida {
+  /** Unidades netas por día a la venta. */
+  porDia: number;
+  unidades: number;
+  /** Días a la venta (sin las rachas largas sin ventas ni los días anteriores a la primera venta). */
+  diasActivos: number;
+  /** Días de la ventana (hasta 180, sin contar los últimos 30). */
+  ventanaDias: number;
+}
+
+/**
+ * La venta sostenida de una serie diaria (de la más vieja a la de hoy; se usan los 180 días anteriores a los últimos 30). Devuelve null si no hay historia
+ * suficiente (menos de 60 días a la venta o de 30 unidades): en ese caso no se puede decir que hoy sea un pico.
+ */
+export function estimarVentaSostenida(netas: number[]): VentaSostenida | null {
+  const v = netas.slice(0, Math.max(0, netas.length - VENTANA_DIAS)).slice(-VENTANA_SOSTENIDA);
+  const primera = v.findIndex((x) => x > 0);
+  if (primera < 0) return null;
+  const desde = v.slice(primera);
+  let inactivos = 0;
+  for (let i = 0; i < desde.length; ) {
+    if (desde[i] > 0) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < desde.length && desde[j] <= 0) j++;
+    // La racha final (hasta hoy) también cuenta: un producto que lleva dos semanas sin vender está agotado, no «vendiendo cero».
+    if (j - i >= RACHA_SIN_VENTAS) inactivos += j - i;
+    i = j;
+  }
+  const diasActivos = desde.length - inactivos;
+  const unidades = Math.max(0, desde.reduce((t, x) => t + x, 0));
+  if (diasActivos < MIN_DIAS_SOSTENIDA || unidades < MIN_UNIDADES_SOSTENIDA) return null;
+  return { porDia: unidades / diasActivos, unidades, diasActivos, ventanaDias: v.length };
+}
+
+/** La venta con la que se planifica: la de hoy, salvo que pase de 1,5 veces la sostenida (pico), que entonces se recorta a ese tope. */
+export function ventaDePlanificacion(reciente: number, sostenida: VentaSostenida | null): { porDia: number; pico: boolean } {
+  if (sostenida && reciente > TOPE_PICO * sostenida.porDia) return { porDia: TOPE_PICO * sostenida.porDia, pico: true };
+  return { porDia: reciente, pico: false };
+}
+
+export interface Lote {
+  numero: string;
+  unidades: number;
+  /** Día en que llegó (YYYY-MM-DD). */
+  llegada: string;
+}
+
+export interface RotacionLote extends Lote {
+  /** Unidades vendidas desde que llegó (hasta hoy, sin pasarse de lo que trajo). */
+  vendidas: number;
+  /** Días que tardó en venderse todo lo que trajo; null si todavía no se vende. */
+  diasEnVender: number | null;
+  /** Días desde que llegó. */
+  diasDesdeLlegada: number;
+  /** Si todavía no se vende todo: cuántos días tardaría al ritmo que lleva (null si no ha vendido nada). */
+  diasProyectados: number | null;
+}
+
+const DIA_MS = 86_400_000;
+const dia = (f: string) => Date.parse(`${f}T00:00:00Z`);
+
+/**
+ * Cuánto tardó cada lote en venderse: desde su llegada, los días hasta que lo vendido acumulado igualó lo que trajo. `ventas` es la venta
+ * neta de cada día (YYYY-MM-DD → unidades) y `hoy` el último día con datos. Aproximación: si había sobrante de un lote anterior, esas
+ * ventas se reparten entre los dos y el lote parece rotar más rápido de lo que rotó. Devuelve los `maximo` lotes más recientes.
+ */
+export function rotacionDeLotes(lotes: Lote[], ventas: Map<string, number>, hoy: string, maximo = 3): RotacionLote[] {
+  const dias = [...ventas.keys()].sort();
+  return [...lotes]
+    .filter((l) => l.unidades > 0 && l.llegada <= hoy)
+    .sort((a, b) => b.llegada.localeCompare(a.llegada))
+    .slice(0, maximo)
+    .map((l) => {
+      let acumulado = 0;
+      let diasEnVender: number | null = null;
+      for (const d of dias) {
+        if (d < l.llegada) continue;
+        acumulado += ventas.get(d) ?? 0;
+        if (acumulado >= l.unidades) {
+          diasEnVender = Math.max(1, Math.round((dia(d) - dia(l.llegada)) / DIA_MS) + 1);
+          break;
+        }
+      }
+      const diasDesdeLlegada = Math.max(1, Math.round((dia(hoy) - dia(l.llegada)) / DIA_MS) + 1);
+      const vendidas = Math.min(l.unidades, Math.max(0, acumulado));
+      return { ...l, vendidas, diasEnVender, diasDesdeLlegada, diasProyectados: diasEnVender === null && vendidas > 0 ? Math.round((diasDesdeLlegada * l.unidades) / vendidas) : null };
+    });
 }
