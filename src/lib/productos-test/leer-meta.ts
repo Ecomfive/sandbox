@@ -9,6 +9,7 @@ import { pedirMeta, pedirTodo, tokenDeMeta } from "@/lib/meta-ads/api";
 import { sinResultados, sumar } from "@/lib/meta-ads/metricas";
 import { resultadoDiaDe } from "@/lib/meta-ads/normalizar";
 import { hoyEnPanama } from "@/lib/meta-ads/sincronizar";
+import { ponerClaveSiFalta } from "@/lib/competencia/clave-automatica";
 import { campanaDeUrl, decisionTest, fechaMinimaLectura, metricasDe } from "./automatico";
 
 const CAMPOS_INSIGHTS = "ad_id,date_start,spend,impressions,inline_link_clicks,actions,action_values";
@@ -24,6 +25,7 @@ export interface ResumenLectura {
 interface FilaTest {
   id: string;
   nombre: string;
+  sku_maestro_id: string | null;
   campana_url: string | null;
   meta_campana_id: string | null;
   fecha_test: string | null;
@@ -58,7 +60,7 @@ async function idDeCampana(t: FilaTest, token: string, hasta: number): Promise<{
 export async function leerTestsEnMeta(supabase: SupabaseClient, opciones: { paisId?: string; limiteMs?: number } = {}): Promise<ResumenLectura> {
   const hasta = Date.now() + (opciones.limiteMs ?? 100_000);
   const resumen: ResumenLectura = { tests: 0, leidos: 0, decididos: [], errores: [] };
-  let consulta = supabase.from("wms_productos_test").select("id, nombre, campana_url, meta_campana_id, fecha_test").eq("estado", "testeando").not("campana_url", "is", null)
+  let consulta = supabase.from("wms_productos_test").select("id, nombre, sku_maestro_id, campana_url, meta_campana_id, fecha_test").eq("estado", "testeando").not("campana_url", "is", null)
     // Solo los de los últimos días (o sin fecha todavía): uno viejo quedó olvidado y lo cierra una persona.
     .or(`fecha_test.is.null,fecha_test.gte.${fechaMinimaLectura(hoyEnPanama())}`);
   if (opciones.paisId) consulta = consulta.eq("pais_id", opciones.paisId);
@@ -132,6 +134,7 @@ export async function leerTestsEnMeta(supabase: SupabaseClient, opciones: { pais
         continue;
       }
       resumen.leidos++;
+      if (decision === "winner") await ponerClaveSiFalta(supabase, t.sku_maestro_id, t.nombre);
       if (decision) resumen.decididos.push({ id: t.id, nombre: t.nombre, estado: decision });
     } catch (e) {
       await fallar(e instanceof Error ? e.message : "No se pudo leer Meta.");

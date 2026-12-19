@@ -9,6 +9,7 @@ import { crearProducto } from "../producto/actions";
 import type { OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
 import { pasarTestsAFiltro } from "@/lib/productos-test/pasar-a-filtro";
 import { formatearNombreProducto } from "@/lib/producto/nombre-producto";
+import { ponerClaveSiFalta } from "@/lib/competencia/clave-automatica";
 import { filaDePaisPermitida } from "@/lib/seguridad/fila-pais";
 import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 
@@ -151,6 +152,11 @@ export async function actualizarProductoTest(formData: FormData): Promise<{ erro
   if (error) return { error: error.code === "23505" ? "Esa fila de Selección ya está vinculada a otro test." : error.message };
 
   await marcarSeleccionEnTest(supabase, formData);
+  // Pasó a Winner: el producto queda con palabra clave para ver a su competencia en «Dónde se vende».
+  if (estado === "winner") {
+    const { data: fila } = await supabase.from("wms_productos_test").select("sku_maestro_id").eq("id", id).maybeSingle();
+    await ponerClaveSiFalta(supabase, (fila?.sku_maestro_id as string | null) ?? null, nombre);
+  }
   // Vinculado a un producto Activo: pasa a Filtro de productos.
   if (await pasarTestsAFiltro(supabase, { testIds: [id] })) revalidatePath("/filtro-productos");
   revalidatePath("/productos-test", "layout");
