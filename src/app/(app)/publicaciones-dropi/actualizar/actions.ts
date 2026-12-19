@@ -14,6 +14,7 @@ import { ingerirPedidos, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir
 import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-retiros";
 import { ingerirVentas, type MovimientosDropi, type ResumenDropi } from "@/lib/dropi-actualizar/ingerir-ventas";
 import { AUTO_DROPI, LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, paisesDropiDe, tocaAutomatica, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
+import { cargarViejasSinTerminar, type OrdenVieja } from "@/lib/dropi-actualizar/viejas";
 import { guardarProductosDroplatam, guardarVentasDroplatam } from "@/lib/droplatam/guardar";
 import type { LecturaProductosDroplatam } from "@/lib/droplatam/lectura";
 import { guardarPedidosDunamixfy, guardarProductosDunamixfy } from "@/lib/dunamixfy/guardar";
@@ -35,6 +36,17 @@ async function usuarioPermitido() {
   const usuario = await requireModuloEscritura("publicaciones-dropi");
   if (!puedeActualizarDropi(usuario)) throw new Error("Para actualizar Dropi hace falta editar Gestión de IDs Dropi.");
   return usuario;
+}
+
+/**
+ * Las órdenes de Dropi de un país con más de 30 días que el sistema todavía tiene sin terminar (extensión 0.13.0): el panel se las pasa al lector para que las vuelva a leer.
+ * Con un error no se pasa ninguna: la lectura sigue como siempre.
+ */
+export async function ordenesViejasSinTerminar(pais: string): Promise<{ viejas: OrdenVieja[] }> {
+  const usuario = await usuarioPermitido();
+  const codigo = String(pais ?? "").toLowerCase();
+  if (!["pa", "cr", "mx"].includes(codigo) || !paisesDropiDe(usuario.paisesPermitidos).includes(codigo as ReturnType<typeof paisesDropiDe>[number])) return { viejas: [] };
+  return { viejas: await cargarViejasSinTerminar(createServiceClient(), codigo) };
 }
 
 const falta = (m: string) => /does not exist|schema cache/i.test(m);
