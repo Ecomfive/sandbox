@@ -1,0 +1,26 @@
+import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
+import { Pagina } from "@/components/ui/pagina";
+import { requireModulo } from "@/lib/auth";
+import { getPaisActual } from "@/lib/pais";
+import { createServiceClient } from "@/lib/supabase/server";
+import { ConexionZadarma } from "./conexion-zadarma";
+
+export const metadata = { title: "Llamadas" };
+export const dynamic = "force-dynamic";
+
+/**
+ * Gestión de tienda › Llamadas (19 dic 2026, pedido de Hernán): las llamadas a clientes con la central de Zadarma del país (Costa Rica primero; Panamá cuando sus claves estén en
+ * Vercel). Por ahora, la conexión; el registro de llamadas va aquí mismo.
+ */
+export default async function LlamadasPage() {
+  await requireModulo("tienda-pedidos");
+  const pais = await getPaisActual(createServiceClient());
+  return (
+    <Pagina ancho="ancha" className="flex flex-col gap-5">
+      <EncabezadoPagina titulo="Llamadas" oculto>
+        Las llamadas a clientes con la central de Zadarma del país.
+      </EncabezadoPagina>
+      <ConexionZadarma pais={pais.nombre} />
+    </Pagina>
+  );
+}

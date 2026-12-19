@@ -18,6 +18,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Confirmación", href: "/tienda-pedidos/confirmacion" },
     { etiqueta: "Confirmación con IA", href: "/tienda-pedidos/confirmacion/ia" },
     { etiqueta: "Logística", href: "/tienda-pedidos/logistica" },
+    { etiqueta: "Llamadas", href: "/tienda-pedidos/llamadas" },
   ],
   // Comunicación despacho (19 nov 2026, pedido de Hernán): lo que se le pide a despacho. Mismos nombres que «Inventario despacho» (25 nov 2026); «Mercancía existente» vino de Pedidos de tienda.
   "/inventario-pedidos-despacho": [
