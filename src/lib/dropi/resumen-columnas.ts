@@ -1,0 +1,108 @@
+// Pedidos Dropi › Resumen en dos columnas (19 dic 2026, pedido de María José): al ver un mes, a la izquierda los pedidos (por estado,
+// % de entrega y las devoluciones que llegan a despacho) y a la derecha el dinero del cierre (ganancia, comisión B280, coste de productos),
+// la billetera separada en gasto y no gasto y lo que hay que revisar antes de cerrar. Aquí se arman los renglones; la página les da formato.
+// Puro, con prueba en `resumen-columnas.test.ts`.
+
+import { COMISION_B280, ESTADOS_PRIMERO, nombreEstado, type FormatoFila, type MesDropi } from "./resumen-mensual";
+
+export interface LineaColumna {
+  etiqueta: string;
+  valor: number | null;
+  formato: FormatoFila;
+  /** `total`: en negrita; `detalle`: con sangría; `aviso`: algo para mirar (se resalta). */
+  tipo?: "total" | "detalle" | "aviso";
+  nota?: string;
+  href?: string;
+}
+
+export interface BloqueColumna {
+  titulo: string;
+  nota?: string;
+  lineas: LineaColumna[];
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Izquierda: los pedidos del mes. `sinLlegada` = devoluciones que no llegaron a despacho (Seguimiento); null si no se pudo leer. */
+export function columnaPedidos(m: MesDropi, sinLlegada: number | null, hrefSinLlegada?: string): BloqueColumna[] {
+  const claves = Object.keys(m.estados).filter((e) => (m.estados[e] ?? 0) > 0);
+  const otros = claves.filter((e) => !ESTADOS_PRIMERO.includes(e)).sort((a, b) => (m.estados[b] ?? 0) - (m.estados[a] ?? 0) || a.localeCompare(b));
+  const estados = [...ESTADOS_PRIMERO.filter((e) => claves.includes(e)), ...otros];
+
+  const devueltas = m.estados.DEVOLUCION ?? 0;
+  const devolucionEnCamino = Object.entries(m.estados)
+    .filter(([e]) => e.includes("DEVOLUCION") && e !== "DEVOLUCION")
+    .reduce((s, [, n]) => s + n, 0);
+
+  const devoluciones: LineaColumna[] = [
+    { etiqueta: "Devueltas (estado Devolución)", valor: devueltas, formato: "entero", tipo: "total" },
+    { etiqueta: "Devolución en camino o en bodega", valor: devolucionEnCamino, formato: "entero", tipo: "detalle", nota: "En proceso, en ruta o en bodega de devolución: todavía no terminaron." },
+  ];
+  if (sinLlegada !== null) {
+    devoluciones.splice(
+      1,
+      0,
+      { etiqueta: "Ya llegaron a despacho", valor: Math.max(0, devueltas - sinLlegada), formato: "entero", tipo: "detalle" },
+      { etiqueta: "Sin llegar a despacho", valor: sinLlegada, formato: "entero", tipo: sinLlegada > 0 ? "aviso" : "detalle", ...(hrefSinLlegada ? { href: hrefSinLlegada } : {}), nota: "Se anota la llegada en Seguimiento de guías." },
+    );
+  }
+
+  return [
+    {
+      titulo: "Pedidos del mes",
+      nota: "Por la fecha del pedido. No cuentan los cancelados ni los rechazados.",
+      lineas: [
+        { etiqueta: "Pedidos del mes", valor: m.pedidos, formato: "entero", tipo: "total" },
+        ...estados.map((e): LineaColumna => ({ etiqueta: nombreEstado(e), valor: m.estados[e] ?? 0, formato: "entero", tipo: "detalle" })),
+        { etiqueta: "% de entrega", valor: m.pedidos ? m.entregados / m.pedidos : null, formato: "porcentaje", tipo: "total", nota: "Entregados ÷ pedidos del mes." },
+        { etiqueta: "Cancelados", valor: m.cancelados, formato: "entero", tipo: "detalle", nota: "No cuentan como pedido." },
+        { etiqueta: "Rechazados", valor: m.rechazados, formato: "entero", tipo: "detalle", nota: "No cuentan como pedido." },
+      ],
+    },
+    { titulo: "Devoluciones", nota: "Las devueltas que llegan físicamente a despacho.", lineas: devoluciones },
+  ];
+}
+
+/** Derecha: el dinero del cierre y la billetera separada en gasto y no gasto. */
+export function columnaDinero(m: MesDropi): BloqueColumna[] {
+  const gastoGarantia = m.flete_garantia + m.flete_recoleccion_garantia + m.devolucion_garantia + m.indemnizaciones + m.otras_salidas_guia;
+  const gasto = gastoGarantia + m.otros_cobros_sin_guia;
+
+  const cierre: LineaColumna[] = [
+    { etiqueta: "Ganancia de entregados", valor: r2(m.ganancia_entregados), formato: "dinero", tipo: "detalle" },
+    { etiqueta: "Ganancia de otros estados", valor: r2(m.ganancia_otros), formato: "dinero", tipo: "detalle" },
+    { etiqueta: "Ganancia total", valor: r2(m.ganancia_entregados + m.ganancia_otros), formato: "dinero", tipo: "total" },
+    { etiqueta: "Comisión B280", valor: r2(m.ordenes_b280 * COMISION_B280), formato: "dinero", tipo: "total", nota: `${m.ordenes_b280.toLocaleString("es")} órdenes a ${COMISION_B280.toFixed(2)} cada una.` },
+  ];
+  if (m.coste_productos === undefined) cierre.push({ etiqueta: "Coste de productos entregados", valor: null, formato: "dinero", tipo: "total", nota: "Lo ven quienes tienen Costos de producto (solo Panamá)." });
+  else {
+    cierre.push({ etiqueta: "Coste de productos entregados", valor: r2(m.coste_productos), formato: "dinero", tipo: "total" });
+    if ((m.unidades_sin_costo ?? 0) > 0) cierre.push({ etiqueta: "Unidades sin costo", valor: m.unidades_sin_costo ?? 0, formato: "entero", tipo: "aviso", nota: "El coste queda incompleto: se corrigen en Costos del mes." });
+    if ((m.entregados_sin_detalle ?? 0) > 0) cierre.push({ etiqueta: "Entregados sin el detalle de sus productos", valor: m.entregados_sin_detalle ?? 0, formato: "entero", tipo: "aviso", nota: "Faltan por leer de Dropi: su coste no está en el total." });
+  }
+  if (m.entregados_sin_pago > 0) cierre.push({ etiqueta: "Entregados que Dropi todavía no pagó", valor: m.entregados_sin_pago, formato: "entero", tipo: "detalle", nota: "Su ganancia entra cuando Dropi los pague." });
+
+  return [
+    { titulo: "Dinero del cierre", nota: "Lo que Dropi acreditó por los pedidos del mes.", lineas: cierre },
+    {
+      titulo: "Billetera: lo que es gasto",
+      nota: "Por la fecha del cobro.",
+      lineas: [
+        { etiqueta: "Compensación por garantía (fletes, devoluciones, indemnizaciones)", valor: r2(gastoGarantia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Otros cobros sin guía (almacenamiento, stand…)", valor: r2(m.otros_cobros_sin_guia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Total gasto", valor: r2(gasto), formato: "dinero", tipo: "total" },
+      ],
+    },
+    {
+      titulo: "Billetera: lo que no es gasto",
+      nota: "Por la fecha del movimiento.",
+      lineas: [
+        { etiqueta: "Pagos de ganancia recibidos", valor: r2(m.pagos_ganancia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Retiros de saldo", valor: r2(m.retiros), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Pagos internacionales", valor: r2(m.pagos_internacionales), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Transferencias de billetera enviadas", valor: r2(m.transferencias_enviadas), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Otras entradas (referidos, reintegros)", valor: r2(m.otras_entradas), formato: "dinero", tipo: "detalle" },
+      ],
+    },
+  ];
+}
