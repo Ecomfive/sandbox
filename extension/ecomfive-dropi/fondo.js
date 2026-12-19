@@ -8,7 +8,7 @@
 //   { tipo: "hola" }                              → { version }
 //   { tipo: "sesion", pais: "pa"|"cr"|"mx", abrir } → { pestana, hay, tipoUsuario, tienda, vence }  (abrir: crea la pestaña si falta)
 //   { tipo: "mostrar", pais }                     → pone la pestaña de Dropi de ese país al frente (la crea si falta)
-//   { tipo: "lanzar", lector, subida, dias, saltar } → arranca el lector en la pestaña (sin esperarlo); `dias` solo en la primera lectura
+//   { tipo: "lanzar", lector, subida, dias, saltar, viejas } → arranca el lector en la pestaña (sin esperarlo); `dias` solo en la primera lectura
 //                                                   de un país ({ pedidos, cartera }: Costa Rica trae desde el 1 de septiembre)
 //   { tipo: "avance", lector }                    → lo que lleva el lector (window.__dropiDiario / __ventasDropi, sin el detalle)
 //   { tipo: "auto-fin", proxima }                 → la actualización automática terminó o no tocaba: cierra su pestaña y anota la próxima
@@ -18,6 +18,9 @@
 //   { tipo: "rastrear-mostrar", pestana } / { tipo: "rastrear-cerrar", pestana } → la pone al frente / la cierra
 //   { tipo: "drop-direccion", numero, provincia, canton, distrito, direccion, tienda, antes?, forzar? } → cambia la dirección del pedido en Drop (pestaña de Drop, cuenta de dropshipper)
 //                                                   → { ok } | { error, sesion?: "falta"|"otra", conflicto? }
+//
+// 0.13.0 (19 dic 2026, cierre de septiembre): el lector de pedidos de Dropi lee por tramos de 60 días (Dropi rechaza sin error más de 90, y una lectura larga salía con 0 pedidos) y
+// `viejas` ([[número, "AAAA-MM-DD"], …], hasta 1.000): las órdenes de más de 30 días que el sistema todavía tiene sin terminar; el lector las pide una por una para actualizar su estado.
 //
 // 0.12.1 (19 dic 2026, Hernán: «agrega el freno»): «drop-direccion» no pisa una dirección que alguien cambió directo en Drop. Recibe la dirección que tenía el sistema antes del
 // cambio (`antes`); si lo que hay en Drop no es ni esa ni la nueva, no edita y vuelve `conflicto`. `forzar` («Pasar de todas formas») la pasa igual.
@@ -285,6 +288,10 @@ async function atender(m, remitente) {
         ss && typeof ss === "object" && !Array.isArray(ss)
           ? Object.fromEntries(Object.entries(ss).filter(([k, v]) => /^[0-9A-Za-z-]{4,40}$/.test(k) && typeof v === "string" && v.length <= 200).slice(0, 20000))
           : null;
+      // Las órdenes viejas sin terminar del lector de pedidos de Dropi (0.13.0): pares [número, fecha], con tope.
+      const viejas = Array.isArray(m.viejas)
+        ? m.viejas.filter((v) => Array.isArray(v) && Number.isSafeInteger(v[0]) && v[0] > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(v[1]))).slice(0, 1000).map((v) => [v[0], String(v[1])])
+        : null;
       const t = await pestana(l.pais, true, !!l.frente);
       // Un lector que lee una página fija (la competencia, en el Catálogo de Drop): la pestaña va ahí antes de leer.
       if (l.ruta && new URL(t.url || ORIGEN[l.pais]).pathname !== l.ruta) {
@@ -294,11 +301,11 @@ async function atender(m, remitente) {
       await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", files: [l.archivo] });
       await enPagina(
         t.id,
-        (funcion, s, dd, sa) => {
-          window[funcion](s, dd || undefined, sa || undefined);
+        (funcion, s, dd, sa, vi) => {
+          window[funcion](s, dd || undefined, sa || undefined, vi || undefined);
           return "iniciado";
         },
-        [l.funcion, subida, dias, saltar],
+        [l.funcion, subida, dias, saltar, viejas],
       );
       await chrome.storage.session.set({ [`pestana-${m.lector}`]: t.id });
       // La pestaña del sistema que lo pidió, para devolverla al frente cuando termine.

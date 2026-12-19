@@ -11,8 +11,13 @@
 //   window.dropiDiario(<lo que imprimió «subida»>); "iniciado"
 //   JSON.stringify(window.__dropiDiario)
 // Panamá, 22 oct 2026: unos 15.000 pedidos en 30 días, ~250 movimientos de cartera por día, 140 retiros, 414 productos.
+//
+// 0.13.0 (19 dic 2026, cierre de septiembre): (1) Dropi no deja pedir más de 90 días de pedidos de una vez («El rango de fechas no puede exceder 90 días»,
+// responde 200 con la lista vacía): una lectura larga («Traer historial completo») salía con 0 pedidos sin avisar. Ahora se lee por tramos de 60 días.
+// (2) `viejas`: las órdenes de más de 30 días que el sistema todavía tiene sin terminar, como [[id, "AAAA-MM-DD"], …]. La lectura diaria solo mira los últimos 30
+// días, así que esas nunca se actualizaban. Se piden una por una (textToSearch = el número, un día antes y un día después de su fecha) y se suben con las demás.
 
-async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }) {
+async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, viejas) {
   const estado = (window.__dropiDiario = { fase: "inicio", pedidos: 0, cartera: 0, retiros: 0, productos: 0, inicio: new Date().toISOString(), fin: null, resultado: null, error: null });
   const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
   try {
@@ -36,6 +41,7 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }) {
     const diaPais = (d) => d.toLocaleDateString("en-CA", { timeZone: zona });
     const hoy = diaPais(new Date());
     const haceDias = (n) => diaPais(new Date(Date.now() - n * 86400000));
+    const sumarDias = (dia, n) => new Date(Date.parse(dia + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
     const horaPais = (iso) => {
       const d = new Date(new Date(iso).getTime() - desfase * 3600000);
       const p = (n) => String(n).padStart(2, "0");
@@ -67,21 +73,48 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }) {
     // 1. Pedidos (de proveedor), del más viejo al más nuevo para que los nuevos que entren mientras se lee no corran las páginas.
     estado.fase = "pedidos";
     const pedidos = new Map();
+    const proyectar = (o) => ({
+      id: o.id, status: o.status, total_order: o.total_order, created_at: o.created_at, user_id: o.user_id, shop_id: o.shop_id,
+      shop: o.shop?.name ? { name: o.shop.name } : null, shipping_company: o.shipping_company, shipping_guide: o.shipping_guide,
+      warehouse_id: o.warehouse_id, rate_type: o.rate_type,
+      orderdetails: (o.orderdetails || []).map((d) => ({ product_id: d.product_id, variation_id: d.variation_id, product: d.product ? { id: d.product.id, sku: d.product.sku, name: d.product.name, sale_price: d.product.sale_price } : null })).filter((d) => d.product),
+    });
+    const consultaPedidos = (extra) => new URLSearchParams({ orderBy: "id", orderDirection: "asc", result_number: 100, start: 0, textToSearch: "", status: "null", supplier_id: usuario.id, user_id: "null", filter_product: "undefined", radio_downloaded: "IMPRESAS Y NO IMPRESAS", tag_id: "", warranty: "false", filter_date_by: "null", invoiced: "null", ...extra });
     const desdePedidos = haceDias(dias.pedidos);
-    for (let start = 0; start < 200000; start += 100) {
-      const q = new URLSearchParams({ orderBy: "id", orderDirection: "asc", result_number: 100, start, textToSearch: "", status: "null", supplier_id: usuario.id, user_id: "null", from: desdePedidos, until: hoy, filter_product: "undefined", radio_downloaded: "IMPRESAS Y NO IMPRESAS", tag_id: "", warranty: "false", filter_date_by: "null", invoiced: "null" });
-      const j = await pedir(`https://${api}/api/orders/myorders/v2?${q}`);
-      const lista = j.objects || [];
-      for (const o of lista)
-        pedidos.set(o.id, {
-          id: o.id, status: o.status, total_order: o.total_order, created_at: o.created_at, user_id: o.user_id, shop_id: o.shop_id,
-          shop: o.shop?.name ? { name: o.shop.name } : null, shipping_company: o.shipping_company, shipping_guide: o.shipping_guide,
-          warehouse_id: o.warehouse_id, rate_type: o.rate_type,
-          orderdetails: (o.orderdetails || []).map((d) => ({ product_id: d.product_id, variation_id: d.variation_id, product: d.product ? { id: d.product.id, sku: d.product.sku, name: d.product.name, sale_price: d.product.sale_price } : null })).filter((d) => d.product),
-        });
-      estado.pedidos = pedidos.size;
-      if (lista.length < 100) break;
-      await espera(400);
+    // Por tramos de 60 días: Dropi rechaza (sin error) los de más de 90.
+    for (let desdeTramo = desdePedidos; desdeTramo <= hoy; desdeTramo = sumarDias(desdeTramo, 60)) {
+      const hastaTramo = sumarDias(desdeTramo, 59) < hoy ? sumarDias(desdeTramo, 59) : hoy;
+      for (let start = 0; start < 200000; start += 100) {
+        const j = await pedir(`https://${api}/api/orders/myorders/v2?${consultaPedidos({ start, from: desdeTramo, until: hastaTramo })}`);
+        const lista = j.objects || [];
+        if (!lista.length && /rango de fechas/i.test(String(j.message || ""))) throw new Error(`Dropi no aceptó el tramo ${desdeTramo} a ${hastaTramo}: ${j.message}`);
+        for (const o of lista) pedidos.set(o.id, proyectar(o));
+        estado.pedidos = pedidos.size;
+        if (lista.length < 100) break;
+        await espera(400);
+      }
+    }
+
+    // 1b. Las órdenes viejas sin terminar que el sistema todavía tiene abiertas: una por una, por su número.
+    const porLeer = (Array.isArray(viejas) ? viejas : []).filter((v) => Array.isArray(v) && Number.isInteger(v[0]) && /^\d{4}-\d{2}-\d{2}$/.test(String(v[1])) && !pedidos.has(v[0]));
+    if (porLeer.length) {
+      estado.fase = "viejas";
+      estado.viejas = { pedidas: porLeer.length, leidas: 0, noEncontradas: 0 };
+      for (const [id, fecha] of porLeer) {
+        try {
+          const j = await pedir(`https://${api}/api/orders/myorders/v2?${consultaPedidos({ textToSearch: String(id), result_number: 20, from: sumarDias(fecha, -1), until: sumarDias(fecha, 1) })}`);
+          const o = (j.objects || []).find((x) => x.id === id);
+          if (o) {
+            pedidos.set(o.id, proyectar(o));
+            estado.viejas.leidas++;
+          } else estado.viejas.noEncontradas++;
+        } catch (e) {
+          if (/401/.test(String(e?.message))) throw e;
+          estado.viejas.noEncontradas++;
+        }
+        estado.pedidos = pedidos.size;
+        await espera(300);
+      }
     }
 
     // 2. Cartera: los movimientos de la billetera, con las columnas del Excel «Descargar en Excel» (las que espera el cargador).
@@ -154,7 +187,7 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }) {
     await subir(subida.cartera, [...cartera.values()]);
     await subir(subida.retiros, retiros);
     await subir(subida.stock, stock);
-    estado.resultado = { desde: desdePedidos, hasta: hoy, pedidos: pedidos.size, cartera: cartera.size, retiros: retiros.length, productos: productos.length, segundos: Math.round((Date.now() - new Date(estado.inicio).getTime()) / 1000) };
+    estado.resultado = { desde: desdePedidos, hasta: hoy, pedidos: pedidos.size, viejas: estado.viejas ?? null, cartera: cartera.size, retiros: retiros.length, productos: productos.length, segundos: Math.round((Date.now() - new Date(estado.inicio).getTime()) / 1000) };
   } catch (e) {
     estado.error = String(e?.message ?? e);
   }
