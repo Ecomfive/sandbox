@@ -23,7 +23,7 @@ export function mesTerminado(mes: string, hoyPanama: string): boolean {
 }
 
 export interface PrevioCierre {
-  /** Entregadas con fecha hasta el fin del mes que todavía no tienen cierre: entran. */
+  /** Entregadas de este mes (o de meses ya cerrados, que estaban en camino) que todavía no tienen cierre: entran. */
   entregadas: number;
   devueltas: number;
   /** Siniestros anotados para este mes: entran. */
@@ -159,7 +159,7 @@ export function revisionesDeCierre(d: DatosRevision): Revision[] {
   if (p.viejasSinTerminar > 0)
     lista.push({ id: "viejas", nivel: "aviso", texto: `${n(p.viejasSinTerminar)} órdenes llevan más de 30 días sin terminar y la lectura diaria ya no las actualiza: con «Traer historial completo» se vuelven a leer.`, href: "/publicaciones-dropi/actualizar", etiquetaHref: "Actualizar Dropi" });
   if (d.mesesAnterioresAbiertos.length > 0)
-    lista.push({ id: "anteriores", nivel: "info", texto: `Meses anteriores sin cerrar: ${d.mesesAnterioresAbiertos.map(etiquetaCierre).join(", ")}. Sus órdenes terminadas sin marca entrarán a este cierre.` });
+    lista.push({ id: "anteriores", nivel: "info", texto: `Meses anteriores sin cerrar: ${d.mesesAnterioresAbiertos.map(etiquetaCierre).join(", ")}. Sus órdenes esperan su propio cierre y no entran a este.` });
   return lista;
 }
 
