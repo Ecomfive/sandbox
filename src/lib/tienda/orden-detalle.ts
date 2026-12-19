@@ -24,6 +24,7 @@ import { herramientaIcomfly } from "./icomfly";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { telefonosDeChatPosibles } from "@/lib/crm/telefono";
+import { avisoGuiaAnterior, type AvisoGuiaAnterior, type GuiaDeOtroPedido } from "./guia-anterior";
 
 export interface OrdenFinanzas {
   numero: string | null;
@@ -161,6 +162,8 @@ export interface OrdenTienda {
   anteriores: (string | null)[];
   /** Detalle de los otros pedidos del mismo cliente (número, tienda, fecha, estado y total) para abrirlos sin ir a Shopify. */
   otrosPedidos: OtroPedidoCliente[];
+  /** Si este pedido aún no tiene guía y el cliente tiene guías de otros pedidos: cuáles son, para no dar una por otra (19 dic 2026). null si no hay nada que avisar. */
+  avisoGuiaAnterior: AvisoGuiaAnterior | null;
   /** El pedido en el admin de Shopify (solo si llegó de Shopify y la tienda está conectada). */
   enShopify: string | null;
   /** El nombre de la tienda como está en Tiendas («Kenku»). */
@@ -268,6 +271,8 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""));
     return otrosPedidos;
   });
+  // Las guías de este pedido y las de los otros pedidos del cliente (los que la persona puede ver), para avisar si el bot o la asesora podrían dar una por otra. Corre a la vez que el resto.
+  const leyendoGuiasDelCliente = leyendoOtros.then((otros) => leerGuiasDelCliente(supabase, id, otros));
   const tiendaDelSistema = leyendoTiendas.then(({ data }) => (data ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre)));
   const refDe = (t: Awaited<typeof tiendaDelSistema>) => (t ? { id: t.id as string, nombre: t.nombre as string, estado: t.estado as string } : null);
   // La gente de una tienda cliente (tiendas limitadas) no ve el costo de compra ni el margen (17 nov 2026, Hernán: «no deben ver el costo del producto»).
@@ -292,7 +297,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .then(evaluarAsistente)
       .catch(() => null);
   });
-  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones, paisFila] = await Promise.all([
+  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones, paisFila, guiasDelCliente] = await Promise.all([
     leyendoLineas,
     leyendoCliente,
     supabase.from("ven_orden_notas").select("id, texto, autor, creado_en").eq("orden_id", id).order("creado_en").limit(200),
@@ -320,6 +325,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     leyendoAsistente,
     devolucionesDeOrden(supabase, id),
     supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle(),
+    leyendoGuiasDelCliente,
   ]);
   // Costa Rica: el envío lo carga Drop y llega a Shopify; se lee en vivo (solo lectura). Un fallo no tumba la ficha.
   const esDrop = String(paisFila.data?.codigo ?? "") === PAIS_DE_DROP;
@@ -352,6 +358,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     cliente: cliente ? (datosCliente as ClienteOrdenFinanzas) : null,
     anteriores,
     otrosPedidos,
+    avisoGuiaAnterior: avisoGuiaAnterior({ fase: o.fase ?? null, guiaPropia: o.guia ?? null, tieneGuiaEnSiscore: guiasDelCliente.propias > 0, guiasDeOtros: guiasDelCliente.deOtros }),
     enShopify,
     tienda: ((tiendaSistema?.nombre as string | undefined) ?? unidad.nombre) as string,
     cuentas,
@@ -487,6 +494,21 @@ export async function escrituraDeOrden(
   const puestas = new Set(actuales.map((e) => e.toLowerCase()));
   const otras = etiquetasSugeridas(usadas.map((e) => etiquetasDe(e)), [...actuales, ...gestion], 20);
   return { activa: true, motivo: null, sugeridas: [...gestion.filter((e) => !puestas.has(e.toLowerCase())), ...otras] };
+}
+
+/** Cuántas guías tiene este pedido en SISCORE y las de los otros pedidos del cliente (los 60 más recientes). Si la lectura falla, vacío: el aviso simplemente no sale. */
+async function leerGuiasDelCliente(supabase: SupabaseClient, id: string, otros: OtroPedidoCliente[]): Promise<{ propias: number; deOtros: GuiaDeOtroPedido[] }> {
+  const numeroDe = new Map(otros.map((p) => [p.id, p.numero]));
+  const ids = [id, ...otros.slice(0, 60).map((p) => p.id)];
+  const { data, error } = await supabase.from("tienda_guias").select("guia, orden_id, estado, estado_grupo, fecha_estado, fecha_emision").in("orden_id", ids);
+  if (error) return { propias: 0, deOtros: [] };
+  const filas = (data ?? []) as { guia: string; orden_id: string; estado: string | null; estado_grupo: string | null; fecha_estado: string | null; fecha_emision: string | null }[];
+  return {
+    propias: filas.filter((f) => f.orden_id === id).length,
+    deOtros: filas
+      .filter((f) => f.orden_id !== id)
+      .map((f) => ({ guia: String(f.guia), ordenId: f.orden_id, pedido: numeroDe.get(f.orden_id) ?? null, estado: f.estado, estadoGrupo: f.estado_grupo, fechaEstado: f.fecha_estado, fechaEmision: f.fecha_emision })),
+  };
 }
 
 /** La prueba del pago del pedido según Monday o Servientrega. Si no se puede leer, null. */
