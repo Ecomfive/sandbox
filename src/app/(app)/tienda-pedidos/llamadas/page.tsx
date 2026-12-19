@@ -7,6 +7,7 @@ import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ConexionZadarma } from "./conexion-zadarma";
 import { RegistroDeLlamadas } from "./registro-llamadas";
+import { ModoDeLlamar } from "@/components/tienda/llamadas-pedido";
 
 export const metadata = { title: "Llamadas" };
 export const dynamic = "force-dynamic";
@@ -24,8 +25,11 @@ export default async function LlamadasPage() {
         Las llamadas a clientes con la central de Zadarma del país.
       </EncabezadoPagina>
       {/* Arriba la central y la llamada de prueba; abajo el registro, que es largo y se pliega (19 dic 2026, pedido de Hernán). */}
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+      <div className="grid items-start gap-5 lg:grid-cols-3">
         <ConexionZadarma pais={pais.nombre} />
+        <section className="rounded-2xl border border-border bg-card p-4 text-sm">
+          <ModoDeLlamar />
+        </section>
         {esAdministrador(usuario) && <LlamadaPrueba />}
       </div>
       <RegistroDeLlamadas />

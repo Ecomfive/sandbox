@@ -47,7 +47,6 @@ function EstadoCambio({ c }: { c: CambioDrop }) {
   return <Badge tone="warning">Pendiente en Drop</Badge>;
 }
 
-/** El botón que pasa uno o varios cambios a Drop, con el error de cada uno a la vista. */
 /** «Dejar como está en Drop»: cierra un cambio con error que no se va a pasar (vale lo que tiene Drop, o Drop ya no deja editarlo), para que no quede como error para siempre. */
 function BotonDejar({ c, alTerminar }: { c: CambioDrop; alTerminar: () => void }) {
   const { mostrarToast } = useToast();
@@ -84,6 +83,7 @@ function BotonDejar({ c, alTerminar }: { c: CambioDrop; alTerminar: () => void }
   );
 }
 
+/** El botón que pasa uno o varios cambios a Drop, con el error de cada uno a la vista. */
 function BotonDrop({ cambios, alTerminar, texto, forzar = false }: { cambios: CambioDrop[]; alTerminar: () => void; texto: string; forzar?: boolean }) {
   const { mostrarToast } = useToast();
   const [corriendo, setCorriendo] = useState(false);

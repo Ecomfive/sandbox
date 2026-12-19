@@ -99,7 +99,7 @@ export async function completarLlamadas(supabase: SupabaseClient, cuenta: Cuenta
       [...pares].map(([id, f]) =>
         supabase
           .from("ven_llamadas")
-          .update({ zadarma_id: f.id, inicio: new Date(f.inicio).toISOString(), duracion: f.duracion, disposicion: f.disposicion, costo: f.costo, sincronizada_en: momento })
+          .update({ zadarma_id: f.id, sip: f.sip, inicio: new Date(f.inicio).toISOString(), duracion: f.duracion, disposicion: f.disposicion, costo: f.costo, sincronizada_en: momento })
           .eq("id", id),
       ),
     );

@@ -11,8 +11,11 @@ import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 
-// «Llamar» (19 dic 2026, pedido de Hernán): llama al cliente de un pedido con la central de Zadarma del país. Zadarma primero hace sonar la SIP de las asesoras (en Costa Rica, la
-// 62833, la de su teléfono web) y, cuando contestan, marca al cliente. El sistema anota quién pulsó y el historial de Zadarma completa cuánto duró y si contestó.
+// «Llamar» (19 dic 2026, pedido de Hernán): llama al cliente de un pedido con Zadarma. Dos formas:
+// - Por la web (la de siempre en Costa Rica y Panamá: las asesoras llaman desde el teléfono web de Zadarma, my.zadarma.com/connect): el sistema anota la llamada y el navegador
+//   la marca en ese teléfono web (con la extensión, o abriéndolo con el número escrito). No necesita las claves de Zadarma.
+// - Por teléfono (para quien usa Zadarma en su teléfono): Zadarma hace sonar primero la SIP y, al contestar, marca al cliente (necesita las claves y la SIP del país).
+// En las dos, el historial de Zadarma completa cuánto duró y si contestó, y queda quién pulsó.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULOS = ["tienda-pedidos", "tienda-confirmacion", "tienda-logistica"];
@@ -76,11 +79,12 @@ async function pedidoParaLlamar(usuario: UsuarioActual, ordenId: string) {
   };
 }
 
-/** Los países con Zadarma conectado (sus claves en Vercel), para mostrar «Llamar» solo donde se puede. */
+/** Los países que llaman con Zadarma (por la web no hacen falta las claves), para mostrar «Llamar» solo ahí. */
+const PAISES_ZADARMA = ["CR", "PA"];
 export async function paisesConZadarma(): Promise<string[]> {
   const usuario = await getUsuarioActual();
   if (!usuario || !edita(usuario)) return [];
-  return ["CR", "PA"].filter((c) => cuentaZadarma(c)?.sip);
+  return PAISES_ZADARMA;
 }
 
 export interface LlamadasDelPedido {
@@ -106,10 +110,11 @@ export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPed
   const filtro = c.length === 8 ? `orden_id.eq.${p.id},telefono.like.*${c}` : `orden_id.eq.${p.id}`;
   const { data, error } = await supabase.from("ven_llamadas").select(COLUMNAS).eq("pais_codigo", p.codigoPais).or(filtro).order("solicitada_en", { ascending: false }).limit(50);
   if (error) return { disponible: !!cuenta, puedeLlamar: false, llamadas: [], sinMigracion: faltaTablaLlamadas(error.message), motivo: faltaTablaLlamadas(error.message) ? SIN_MIGRACION_LLAMADAS : error.message };
+  const zadarma = PAISES_ZADARMA.includes(p.codigoPais);
   return {
-    disponible: !!cuenta,
-    motivo: cuenta ? undefined : `${p.paisNombre} todavía no tiene Zadarma conectado.`,
-    puedeLlamar: !!cuenta && !!cuenta.sip && edita(usuario),
+    disponible: zadarma,
+    motivo: !zadarma ? `${p.paisNombre} todavía no llama con Zadarma.` : cuenta ? undefined : `Las llamadas se anotan; cuánto duraron y si contestaron llega cuando se pongan las claves de Zadarma de ${p.paisNombre}.`,
+    puedeLlamar: zadarma && edita(usuario),
     llamadas: (data ?? []).map((f) => aLlamada(f)),
   };
 }
@@ -165,17 +170,18 @@ export async function llamarCliente(ordenId: string): Promise<{ ok: true; texto:
   return pedirLlamada(usuario, { ...cuenta, sip: cuenta.sip }, numero, { id: p.id, numero: p.numero, tiendaId: p.tiendaId });
 }
 
-/** El número escrito, la cuenta del país de la pantalla y el pedido de ese número (si lo hay). */
-async function numeroDelPais(texto: string) {
+/** El número escrito, el país de la pantalla y el pedido de ese número (si lo hay). Por teléfono (`conSip`) hace falta además la cuenta de Zadarma con su SIP. */
+async function numeroDelPais(texto: string, conSip = true) {
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const cuenta = cuentaZadarma(pais.codigo);
-  if (!cuenta || !cuenta.sip) return { error: `${pais.nombre} todavía no tiene Zadarma conectado.` } as const;
+  if (!PAISES_ZADARMA.includes(pais.codigo)) return { error: `${pais.nombre} todavía no llama con Zadarma.` } as const;
+  if (conSip && (!cuenta || !cuenta.sip)) return { error: `${pais.nombre} todavía no tiene Zadarma conectado para llamar por teléfono: llama por la web.` } as const;
   const numero = numeroEscrito(texto, pais.codigo);
   if (!numero) return { error: "Ese número no se entiende: escríbelo como en el ejemplo." } as const;
   const pedidos = await pedidosPorTelefono(supabase, pais.codigo, new Set([cola8(numero)])).catch(() => new Map());
   const p = pedidoDeLlamada(pedidos.get(cola8(numero)), Date.now());
-  return { cuenta: { ...cuenta, sip: cuenta.sip }, numero, pedido: p ? { id: p.id, numero: p.numero, tiendaId: null } : null } as const;
+  return { pais: pais.codigo, cuenta: cuenta && cuenta.sip ? { ...cuenta, sip: cuenta.sip } : null, numero, pedido: p ? { id: p.id, numero: p.numero, tiendaId: null } : null } as const;
 }
 
 /** «Llamar» de Gestión de tienda: a un número escrito (del país de la pantalla, o de otro con + y su código). Si el número es de un pedido, queda en su ficha. */
@@ -184,6 +190,7 @@ export async function llamarNumero(texto: string): Promise<{ ok: true; texto: st
   if (!usuario || !edita(usuario)) return { error: "No tienes permiso para llamar desde Gestión de tienda." };
   const r = await numeroDelPais(String(texto ?? "").slice(0, 40));
   if ("error" in r) return { error: r.error ?? "No se pudo llamar." };
+  if (!r.cuenta) return { error: "Falta la cuenta de Zadarma del país." };
   const x = await pedirLlamada(usuario, r.cuenta, r.numero, r.pedido);
   return "ok" in x && r.pedido ? { ok: true, texto: `${x.texto} (Es del pedido ${r.pedido.numero}: queda en su ficha.)` } : x;
 }
@@ -194,7 +201,66 @@ export async function llamadaDePrueba(texto: string): Promise<{ ok: true; texto:
   if (!usuario || !esAdministrador(usuario)) return { error: "La llamada de prueba es solo para administradores." };
   const r = await numeroDelPais(String(texto ?? "").slice(0, 40));
   if ("error" in r) return { error: r.error ?? "No se pudo llamar." };
+  if (!r.cuenta) return { error: "Falta la cuenta de Zadarma del país." };
   return pedirLlamada(usuario, r.cuenta, r.numero, null, true);
+}
+
+/**
+ * Llamar por la web (19 dic 2026): anota la llamada (de un pedido o a un número escrito) y devuelve el número para marcarlo en el teléfono web de Zadarma de este navegador.
+ * El historial de Zadarma la completa (duración, si contestó) al emparejarla por el número y la hora.
+ */
+export async function prepararLlamadaWeb(destino: { ordenId: string } | { texto: string }): Promise<{ ok: true; id: string | null; numero: string; pedido: string | null } | { error: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !edita(usuario)) return { error: "No tienes permiso para llamar desde Gestión de tienda." };
+  let pais: string;
+  let numero: string;
+  let pedido: { id: string; numero: string; tiendaId: string | null } | null;
+  if (destino && "ordenId" in destino) {
+    const p = await pedidoParaLlamar(usuario, String(destino.ordenId ?? ""));
+    if (!p) return { error: "No se encontró el pedido." };
+    if (!PAISES_ZADARMA.includes(p.codigoPais)) return { error: `${p.paisNombre} todavía no llama con Zadarma.` };
+    const n = numeroParaLlamar(p.telefono ?? "", p.codigoPais);
+    if (!n) return { error: "El pedido no tiene un teléfono válido para llamar." };
+    pais = p.codigoPais;
+    numero = n;
+    pedido = { id: p.id, numero: p.numero, tiendaId: p.tiendaId };
+  } else {
+    const r = await numeroDelPais(String((destino as { texto?: unknown })?.texto ?? "").slice(0, 40), false);
+    if ("error" in r) return { error: r.error ?? "No se pudo llamar." };
+    pais = r.pais;
+    numero = r.numero;
+    pedido = r.pedido;
+  }
+  const { data, error } = await createServiceClient()
+    .from("ven_llamadas")
+    .insert({
+      pais_codigo: pais,
+      orden_id: pedido?.id ?? null,
+      tienda_id: pedido?.tiendaId ?? null,
+      numero_pedido: pedido?.numero ?? null,
+      telefono: numero,
+      sip: null,
+      usuario_id: usuario.id,
+      usuario_nombre: (usuario.nombre || usuario.email || "").trim() || null,
+      estado: "solicitada",
+    })
+    .select("id")
+    .maybeSingle();
+  // Sin la tabla (migración 1056) igual se llama: solo no queda anotada.
+  if (error && !faltaTablaLlamadas(error.message)) return { error: error.message };
+  return { ok: true, id: (data?.id as string | undefined) ?? null, numero, pedido: pedido?.numero ?? null };
+}
+
+/** La llamada por la web no salió (el teléfono web estaba en otra llamada, sin sesión…): queda «No salió» con el motivo. */
+export async function noSalioLlamadaWeb(id: string, motivo: string): Promise<void> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !edita(usuario) || !UUID.test(String(id ?? ""))) return;
+  await createServiceClient()
+    .from("ven_llamadas")
+    .update({ estado: "error", error: String(motivo ?? "No salió.").slice(0, 300) })
+    .eq("id", id)
+    .eq("usuario_id", usuario.id)
+    .is("zadarma_id", null);
 }
 
 export interface RegistroLlamadas {

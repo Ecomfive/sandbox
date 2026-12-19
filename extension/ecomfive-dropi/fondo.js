@@ -18,6 +18,12 @@
 //   { tipo: "rastrear-mostrar", pestana } / { tipo: "rastrear-cerrar", pestana } → la pone al frente / la cierra
 //   { tipo: "drop-direccion", numero, provincia, canton, distrito, direccion, tienda, antes?, forzar? } → cambia la dirección del pedido en Drop (pestaña de Drop, cuenta de dropshipper)
 //                                                   → { ok } | { error, sesion?: "falta"|"otra", conflicto? }
+//   { tipo: "zadarma-llamar", numero }            → marca el número en el teléfono web de Zadarma (my.zadarma.com/connect)
+//                                                   → { ok } (marcó) | { abierta } (lo abrió con el número escrito) | { error, sesion?: "falta", ocupado? }
+//
+// 0.14.0 (19 dic 2026, Hernán: «las asesoras llaman desde la web de Zadarma, no desde su teléfono»): «zadarma-llamar» usa el teléfono web de Zadarma de este Chrome. Si ya está
+// abierto, le escribe el número y pulsa su botón verde, y lo pone al frente; si hay una llamada en curso, no la toca. Si no está abierto, lo abre con el número escrito
+// (my.zadarma.com/connect/?number=…, que no marca solo) para que la asesora pulse el botón verde la primera vez, mientras el teléfono web se conecta. Solo marca: no lee nada.
 //
 // 0.13.0 (19 dic 2026, cierre de septiembre): el lector de pedidos de Dropi lee por tramos de 60 días (Dropi rechaza sin error más de 90, y una lectura larga salía con 0 pedidos) y
 // `viejas` ([[número, "AAAA-MM-DD"], …], hasta 1.000): las órdenes de más de 30 días que el sistema todavía tiene sin terminar; el lector las pide una por una para actualizar su estado.
@@ -233,8 +239,50 @@ function leerSesionSiscore() {
   return { hay: enCliente, tipoUsuario: enCliente ? "CLIENTE" : null, tienda: tienda ? tienda.trim() : null, vence: null };
 }
 
+// ── Teléfono web de Zadarma (0.14.0) ──
+const ZADARMA = "https://my.zadarma.com";
+
+// Corre en la pestaña del teléfono web de Zadarma: escribe el número y pulsa el botón verde, como la asesora. `state` y `phoneProblem` son del teléfono web (phoneView2.js).
+function marcarEnZadarma(numero) {
+  try {
+    /* global state, phoneProblem */
+    if (typeof state !== "undefined" && state !== "notcalling") return { ocupado: true, error: "El teléfono web de Zadarma tiene una llamada en curso: termínala y vuelve a pulsar «Llamar»." };
+    if (typeof phoneProblem !== "undefined" && phoneProblem) return { error: "El teléfono web de Zadarma no está listo (micrófono o conexión): revísalo en su pestaña." };
+    const campo = document.getElementById("phoneNumber");
+    const boton = document.querySelector(".call");
+    if (!campo || !boton || !window.jQuery) return { error: "La pestaña de Zadarma no muestra el teléfono web." };
+    window.jQuery(campo).val(numero).change();
+    boton.click();
+    return { ok: true };
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  }
+}
+
+async function llamarEnZadarma(m) {
+  const numero = String((m && m.numero) || "").replace(/\D/g, "");
+  if (!/^\d{8,15}$/.test(numero)) throw new Error("Número no válido.");
+  const abiertas = await chrome.tabs.query({ url: `${ZADARMA}/connect/*` });
+  const elegida = abiertas.find((x) => !x.discarded && x.status === "complete") || abiertas.find((x) => !x.discarded) || abiertas[0];
+  if (!elegida) {
+    const nueva = await chrome.tabs.create({ url: `${ZADARMA}/connect/?number=${numero}`, active: true });
+    await cargada(nueva.id);
+    await chrome.windows.update(nueva.windowId, { focused: true });
+    const t = await chrome.tabs.get(nueva.id);
+    if (!new URL(t.url || ZADARMA).pathname.startsWith("/connect")) return { sesion: "falta", error: "Entra a Zadarma en la pestaña que se abrió y vuelve a pulsar «Llamar»." };
+    return { abierta: true };
+  }
+  const t = await despierta(elegida);
+  await chrome.tabs.update(t.id, { active: true });
+  await chrome.windows.update(t.windowId, { focused: true });
+  if (!new URL(t.url || ZADARMA).pathname.startsWith("/connect")) return { sesion: "falta", error: "Entra a Zadarma en su pestaña y vuelve a pulsar «Llamar»." };
+  return (await enPagina(t.id, marcarEnZadarma, [numero])) || { error: "El teléfono web de Zadarma no respondió." };
+}
+
 async function atender(m, remitente) {
   switch (m && m.tipo) {
+    case "zadarma-llamar":
+      return llamarEnZadarma(m);
     case "hola":
       return { version: chrome.runtime.getManifest().version };
     case "auto-fin":

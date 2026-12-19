@@ -32,7 +32,9 @@ export type MensajeExtension =
       tienda: string;
       antes: { provincia: string | null; canton: string | null; distrito: string | null; direccion: string | null } | null;
       forzar: boolean;
-    };
+    }
+  /** «Llamar» por la web (0.14.0): marca el número (con su código de país, solo dígitos) en el teléfono web de Zadarma de este Chrome. */
+  | { tipo: "zadarma-llamar"; numero: string };
 
 export interface SesionDropi {
   /** false = no hay ninguna pestaña de Dropi de ese país abierta (y no se pidió abrirla). */
