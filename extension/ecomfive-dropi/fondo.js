@@ -17,6 +17,9 @@
 //   { tipo: "rastrear-seguir", pestana, empresa, guia, apellidos } → vuelve a leer esa pestaña (después de que una persona pasó la verificación)
 //   { tipo: "rastrear-mostrar", pestana } / { tipo: "rastrear-cerrar", pestana } → la pone al frente / la cierra
 //
+// 0.11.1 (19 dic 2026): el aviso de verificación solo cuenta un captcha que se ve. El sello de reCAPTCHA que Moovin pone después de cada búsqueda (256×60) no lo es y
+// saltaba pedidos sin motivo.
+//
 // 0.11.0 (19 dic 2026, Hernán: el estado de los envíos de Costa Rica tarda en llegar a Drop): «rastrear» lee la guía en la página de rastreo de Wyn, Moovin o Puerta a Puerta, en una
 // pestaña de fondo que se cierra sola al terminar (lectores/rastreo.js). Si la página pide una verificación (captcha), la extensión no la toca: deja la pestaña abierta y el sistema le
 // avisa a la persona que la pase; después «rastrear-seguir» lee esa misma pestaña. Solo lee; de la respuesta solo pasan estados y fechas.

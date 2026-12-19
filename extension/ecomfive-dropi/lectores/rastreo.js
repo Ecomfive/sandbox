@@ -1,13 +1,20 @@
-// «Ecomfive · Dropi» 0.11.0 (19 dic 2026, pedido de Hernán): lee el rastreo de una guía de Costa Rica en la página de la transportadora (Wyn, Moovin, Puerta a Puerta), dentro de
+// «Ecomfive · Dropi» 0.11.1 (19 dic 2026, pedido de Hernán): lee el rastreo de una guía de Costa Rica en la página de la transportadora (Wyn, Moovin, Puerta a Puerta), dentro de
 // su propia pestaña, como lo haría una persona: Wyn con la misma consulta que hace su página, Moovin llenando su formulario (guía y apellido) y Puerta a Puerta leyendo el historial
 // que muestra. Si la página pide una verificación (captcha), no la toca: avisa para que la pase una persona. Solo lee. Devuelve solo lo operativo (estados y fechas): nada del
 // teléfono ni el correo del cliente.
 window.__ecoRastrear = async function (empresa, guia, apellidos) {
   const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const texto = () => (document.body ? document.body.innerText || "" : "");
+  // Solo cuenta una verificación que se VE (0.11.1, 19 dic 2026): Moovin carga un reCAPTCHA invisible en todas sus páginas y eso no es un captcha que haya que pasar.
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 60 && r.height > 60 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity || 1) > 0.1;
+  };
   const pideVerificacion = () =>
-    !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], #challenge-form, .cf-turnstile, .g-recaptcha, .h-captcha') ||
-    /just a moment|verify you are human|verifica que eres|no soy un robot|captcha/i.test(`${document.title} ${texto().slice(0, 3000)}`);
+    [...document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], #challenge-form, .cf-turnstile, .h-captcha')].some(
+      (el) => !/size=invisible/.test(el.getAttribute("src") || "") && visible(el),
+    ) || /just a moment|verify you are human|verifica que eres humano|no soy un robot|i'?m not a robot|completa el captcha|resuelve el captcha/i.test(`${document.title} ${texto().slice(0, 3000)}`);
   const verificacion = (nombre) => ({ verificacion: true, motivo: `La página de ${nombre} pide una verificación (captcha).` });
 
   if (empresa === "wyn") {
@@ -15,7 +22,8 @@ window.__ecoRastrear = async function (empresa, guia, apellidos) {
       if (pideVerificacion()) return verificacion("Wyn");
       try {
         const r = await fetch("/api/tracking", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trackingNumber: guia, language: "es", country: "Costa Rica" }) });
-        if (r.status === 403 || r.status === 429) return { verificacion: true, motivo: `Wyn no dejó consultar (${r.status}): abre su pestaña y revisa si pide una verificación.` };
+        // 403/429 sin nada en pantalla: Wyn limita las consultas seguidas (0.11.1). No es un captcha: hay que esperar unos minutos.
+        if (r.status === 403 || r.status === 429) return pideVerificacion() ? verificacion("Wyn") : { limite: true, motivo: "Wyn está frenando las consultas por muchas seguidas: hay que esperar unos minutos." };
         const j = await r.json().catch(() => null);
         if (!j) {
           await esperar(2000);
@@ -123,7 +131,7 @@ window.__ecoRastrear = async function (empresa, guia, apellidos) {
           const j = leer(crudo);
           if (j) respuesta = j;
         }
-        if (!respuesta && i > 6 && pideVerificacion()) return verificacion("Moovin");
+        if (!respuesta && i > 16 && pideVerificacion()) return verificacion("Moovin");
       }
       if (respuesta && respuesta.ok && respuesta.data) {
         const d = respuesta.data;

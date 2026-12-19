@@ -182,7 +182,8 @@ export type SiguienteRastreo = { datos: DatosRastreo; pendientes: number } | { n
  * La actualización automática (Logística de Costa Rica): el siguiente pedido sin entregar con guía, del más viejo al más nuevo, que nadie más esté leyendo, que no se haya leído en las
  * últimas 2 horas y que no espere un reintento. Lo reserva unos minutos para que otro Chrome no lo tome. `tiendaId`: solo esa tienda (la elegida en Logística).
  */
-export async function siguienteRastreo(tiendaId: string | null): Promise<SiguienteRastreo> {
+/** `descansan`: las transportadoras que pidieron esperar (Wyn limita las consultas seguidas, 19 dic 2026): se siguen las demás mientras tanto. */
+export async function siguienteRastreo(tiendaId: string | null, descansan: string[] = []): Promise<SiguienteRastreo> {
   const usuario = await getUsuarioActual();
   if (!usuario || !edita(usuario)) return { error: "No tienes permiso para actualizar pedidos." };
   if (usuario.paisesPermitidos !== null && !puedeVerPais(usuario.paisesPermitidos, PAIS_DE_DROP)) return { error: "No tienes acceso a Costa Rica." };
@@ -210,7 +211,13 @@ export async function siguienteRastreo(tiendaId: string | null): Promise<Siguien
       .order("id")
       .range(d, h),
   );
-  const candidatos = filas.filter((f) => !f.congelada && empresaDeEnvio(f.transportista, f.guia) && guiaValida(f.guia)).map((f) => f.id);
+  const fuera = new Set(Array.isArray(descansan) ? descansan.filter((e) => typeof e === "string") : []);
+  const candidatos = filas
+    .filter((f) => {
+      const e = empresaDeEnvio(f.transportista, f.guia);
+      return !f.congelada && e && !fuera.has(e) && guiaValida(f.guia);
+    })
+    .map((f) => f.id);
   if (!candidatos.length) return { nada: true, pendientes: 0 };
   const { data: tomado, error } = await supabase.rpc("ven_tomar_rastreo", { p_candidatos: candidatos.slice(0, 2000), p_usuario: usuario.id, p_cada_min: CADA_MIN });
   if (error) return { error: falta(error.message) ? SIN_MIGRACION : error.message };

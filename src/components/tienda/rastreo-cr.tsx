@@ -10,7 +10,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { pedirExtension } from "@/lib/dropi-actualizar/extension";
 import { formatearFechaHora, formatearFechaHoraCompleta } from "@/lib/formato";
-import { NOMBRE_EMPRESA, TEXTO_SITUACION, type SituacionRastreo } from "@/lib/tienda/rastreo-cr";
+import { NOMBRE_EMPRESA, TEXTO_SITUACION, type EmpresaRastreo, type SituacionRastreo } from "@/lib/tienda/rastreo-cr";
 import { datosParaRastrear, fallarRastreo, guardarRastreo, rastreoGuardado, siguienteRastreo, type DatosRastreo, type RastreoGuardado } from "@/app/(app)/tienda-pedidos/rastreo-actions";
 
 // Costa Rica (19 dic 2026, pedido de Hernán): actualizar el estado de un envío leyéndolo de la página de rastreo de la transportadora (Wyn, Moovin, Puerta a Puerta) con la extensión
@@ -35,8 +35,8 @@ const TONO: Record<SituacionRastreo, Tone> = { entregado: "success", devuelto: "
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const anterior = versionAnterior;
 
-type RespuestaExtension = { ok?: boolean; datos?: unknown; noEncontrada?: boolean; verificacion?: boolean; motivo?: string; pestana?: number; error?: string };
-export type ResultadoLectura = { ok: true; datos: unknown } | { noEncontrada: string } | { verificacion: string; pestana: number } | { error: string; extension?: "falta" | "vieja" };
+type RespuestaExtension = { ok?: boolean; datos?: unknown; noEncontrada?: boolean; verificacion?: boolean; limite?: boolean; motivo?: string; pestana?: number; error?: string };
+export type ResultadoLectura = { ok: true; datos: unknown } | { noEncontrada: string } | { verificacion: string; pestana: number } | { limite: string } | { error: string; extension?: "falta" | "vieja" };
 
 /** Revisa que esté la extensión con el rastreo. */
 async function revisarExtension(): Promise<{ error: string; extension: "falta" | "vieja" } | null> {
@@ -51,6 +51,7 @@ function traducir(r: RespuestaExtension | null): ResultadoLectura {
   if (r.ok) return { ok: true, datos: r.datos };
   if (r.verificacion && typeof r.pestana === "number") return { verificacion: r.motivo ?? "La página pide una verificación.", pestana: r.pestana };
   if (r.noEncontrada) return { noEncontrada: r.motivo ?? "La transportadora no encuentra esa guía." };
+  if (r.limite) return { limite: r.motivo ?? "La transportadora pide esperar unos minutos." };
   return { error: r.error ?? "No se pudo leer la página de la transportadora." };
 }
 
@@ -133,6 +134,8 @@ export function ActualizarRastreo({ ordenId, guia, transportadora, puedeEscribir
         if (r.extension) setExtension(r.extension);
         throw new Error(r.error);
       }
+      // Wyn frena las consultas seguidas: no es una falla del pedido, solo hay que esperar.
+      if ("limite" in r) throw new Error(`${r.limite} Vuelve a intentarlo en un rato.`);
       if ("noEncontrada" in r) {
         await fallarRastreo(ordenId, r.noEncontrada).catch(() => null);
         throw new Error(r.noEncontrada);
@@ -238,8 +241,14 @@ export function RastreoAutomatico({ tiendaId, puedeEscribir }: { tiendaId: strin
       }
       setExtension(null);
       let huboEntregas = false;
+      // Wyn frena las consultas seguidas (19 dic 2026: a la 11.ª en menos de un minuto respondió 403 a todas): entre dos de Wyn pasan al menos 12 s y, si frena,
+      // Wyn descansa 5 minutos (10, 20… hasta 30) mientras se siguen las demás transportadoras.
+      const descanso: Partial<Record<EmpresaRastreo, { hasta: number; veces: number }>> = {};
+      let ultimaWyn = 0;
       while (marcha.current) {
-        const s = await siguienteRastreo(tiendaId);
+        const ahora = Date.now();
+        const descansan = (Object.keys(descanso) as EmpresaRastreo[]).filter((e) => (descanso[e]?.hasta ?? 0) > ahora);
+        const s = await siguienteRastreo(tiendaId, descansan);
         if ("error" in s) {
           setTexto(s.error);
           await esperar(60_000);
@@ -249,13 +258,28 @@ export function RastreoAutomatico({ tiendaId, puedeEscribir }: { tiendaId: strin
         if ("nada" in s) {
           if (huboEntregas) router.refresh();
           huboEntregas = false;
-          setTexto("Todo al día: se vuelve a revisar en 5 minutos.");
+          setTexto(descansan.length ? `Al día con las demás; ${descansan.map((e) => NOMBRE_EMPRESA[e]).join(" y ")} pidió esperar: se vuelve a revisar en 5 minutos.` : "Todo al día: se vuelve a revisar en 5 minutos.");
           for (let i = 0; i < 60 && marcha.current; i++) await esperar(5000);
           continue;
         }
         const d = s.datos;
+        if (d.empresa === "wyn") {
+          const falta = ultimaWyn + 12_000 - Date.now();
+          if (falta > 0) await esperar(falta);
+          ultimaWyn = Date.now();
+        }
         setTexto(`Leyendo ${d.numero} (${NOMBRE_EMPRESA[d.empresa]}, guía ${d.guia})…`);
         const r = await leerConExtension(d);
+        if ("limite" in r) {
+          // No es una falla del pedido: vuelve a la lista y esa transportadora descansa.
+          const veces = (descanso[d.empresa]?.veces ?? 0) + 1;
+          const min = Math.min(30, 5 * 2 ** (veces - 1));
+          descanso[d.empresa] = { hasta: Date.now() + min * 60_000, veces };
+          setTexto(`${NOMBRE_EMPRESA[d.empresa]} pidió esperar: descansa ${min} minutos y mientras tanto se siguen las demás.`);
+          await esperar(1500);
+          continue;
+        }
+        if (d.empresa in descanso) descanso[d.empresa] = { hasta: 0, veces: 0 };
         if ("ok" in r) {
           const g = await guardarRastreo(d.ordenId, d.empresa, d.guia, r.datos);
           if ("error" in g) {
@@ -268,7 +292,7 @@ export function RastreoAutomatico({ tiendaId, puedeEscribir }: { tiendaId: strin
         } else {
           // Verificación, no encontrada o error: se salta (la pestaña de la verificación se cierra) y se reintenta más tarde.
           if ("verificacion" in r) await pedirExtension({ tipo: "rastrear-cerrar", pestana: r.pestana }).catch(() => null);
-          const motivo = "verificacion" in r ? r.verificacion : "noEncontrada" in r ? r.noEncontrada : r.error;
+          const motivo = "verificacion" in r ? r.verificacion : "noEncontrada" in r ? r.noEncontrada : "error" in r ? r.error : "No se pudo leer.";
           await fallarRastreo(d.ordenId, motivo).catch(() => null);
           setCuenta((c) => ({ ...c, saltados: c.saltados + 1 }));
           if ("error" in r && r.extension) {
