@@ -36,6 +36,8 @@ export interface FilaDrop extends PedidoSinEntregar {
   dias: number;
   /** Lo último que le pasó en iComfly («Enviado · 2026-12-01…»), si se consultó su detalle. */
   ultimoEvento?: string | null;
+  /** Lo que dice la página de rastreo de la transportadora (19 dic 2026), si se leyó: «Wyn: En camino a entrega». */
+  rastreo?: { texto: string; leidoEn: string | null } | null;
 }
 
 /** Hasta cuántos días atrás se buscan los pedidos abiertos cuando el periodo es «Todo» (Costa Rica empezó en octubre de 2026). */

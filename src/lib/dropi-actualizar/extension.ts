@@ -15,7 +15,12 @@ export type MensajeExtension =
   | { tipo: "lanzar"; lector: ClaveLector | "tuwinner" | "siscore" | "competencia_drop"; subida: Record<string, string>; dias?: { pedidos: number; cartera: number } | null; /** SISCORE (0.8.3): guía → estado de las ya cerradas, que no se vuelven a rastrear. */ saltar?: Record<string, string> }
   | { tipo: "avance"; lector: ClaveLector | "tuwinner" | "siscore" | "competencia_drop" }
   /** La actualización automática terminó o no tocaba (0.10.0): la extensión cierra su pestaña y anota cuándo volver a intentar (`proxima`, ISO). */
-  | { tipo: "auto-fin"; proxima: string | null };
+  | { tipo: "auto-fin"; proxima: string | null }
+  /** Rastreo de una guía de Costa Rica en la página de la transportadora (0.11.0). */
+  | { tipo: "rastrear"; empresa: "wyn" | "moovin" | "pap"; guia: string; apellidos: string[]; frente?: boolean }
+  | { tipo: "rastrear-seguir"; pestana: number; empresa: "wyn" | "moovin" | "pap"; guia: string; apellidos: string[] }
+  | { tipo: "rastrear-mostrar"; pestana: number }
+  | { tipo: "rastrear-cerrar"; pestana: number };
 
 export interface SesionDropi {
   /** false = no hay ninguna pestaña de Dropi de ese país abierta (y no se pidió abrirla). */

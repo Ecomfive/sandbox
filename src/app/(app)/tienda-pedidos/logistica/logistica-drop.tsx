@@ -4,6 +4,8 @@ import type { Tienda } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { aplicarCierres, buscarEnIcomfly, estadoDesdeGuardado, guardarGuiasDeIcomfly, leerEstadosGuardados, indexarEstricto, leerCerradosIcomfly, leerDetallesIcomfly, leerEnLogisticaIcomfly, leerPedidosIcomfly, sincronizarConIcomfly, type PedidoIcomfly } from "@/lib/tienda/drop-icomfly";
 import { ListaDrop } from "./lista-drop";
+import { NOMBRE_EMPRESA } from "@/lib/tienda/rastreo-cr";
+import { rastreosDeOrdenes } from "@/lib/tienda/rastreo-datos";
 import type { Periodo } from "@/lib/tienda/rango";
 import { armarFilasDrop, contarSituaciones, diasAMirar, enElPeriodo, enriquecerConDetalle, indexarPorNumero, marcarEstancadas, type PedidoSinEntregar } from "@/lib/tienda/logistica-drop";
 
@@ -75,6 +77,16 @@ export async function LogisticaDrop({ miradas, codigoPais, periodo }: { miradas:
   );
   const { filas: conDetalle, entregados: porEntregar, cancelados: porCancelar } = enriquecerConDetalle(preliminares, detalles);
   const filas = marcarEstancadas(conDetalle, Date.now());
+  // Lo que dice la página de rastreo de la transportadora (19 dic 2026, leído con la extensión): llega antes que a iComfly, así que manda cuando dice algo que iComfly todavía no.
+  const rastreos = await rastreosDeOrdenes(supabase, filas.map((f) => f.id));
+  const PESO = { devolucion: { atencion: true, orden: 0 }, novedad: { atencion: true, orden: 1 }, reparto: { atencion: false, orden: 2 }, transito: { atencion: false, orden: 3 } } as const;
+  for (const f of filas) {
+    const r = rastreos.get(f.id);
+    if (!r) continue;
+    f.rastreo = { texto: `${NOMBRE_EMPRESA[r.empresa]}: ${r.estado ?? "sin estado"}`, leidoEn: r.leidoEn };
+    const peso = r.situacion && r.situacion in PESO ? PESO[r.situacion as keyof typeof PESO] : null;
+    if (peso && ["guia", "transito", "reparto", "sin_datos", "estancado"].includes(f.situacion.clave)) f.situacion = { clave: r.situacion as "novedad" | "devolucion" | "reparto" | "transito", texto: f.rastreo.texto, atencion: peso.atencion, orden: peso.orden };
+  }
   for (const t of miradas) {
     const unidad = fuente.unidadDe.get(t.id);
     const pseudo = (numeros: string[]): PedidoIcomfly[] => numeros.filter((n) => tiendaDe.get(n) === t.id).map((numero) => ({ numero: numero.toUpperCase(), numeros: [numero.toUpperCase()], estado: null, guiaEstado: null, guia: null, transportadora: null }));

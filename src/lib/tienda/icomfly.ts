@@ -317,6 +317,18 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}${deEnvios.length ? ` · pedidos y envíos: ${deEnvios.join(", ")}` : ""}`;
   // Debajo del resumen (no se muestra en pantalla) queda qué dejan saber las funciones de lectura para «Por atender», sin datos de clientes (`prueba-conector.ts`, 30 nov 2026).
   const detalle: string[] = [];
+  // Costa Rica (19 dic 2026): para saber si la dirección se puede cambiar en Drop desde aquí, qué piden y para qué sirven las funciones de pedidos que escriben (solo la definición, nunca datos).
+  const DE_DIRECCION = /^(actualizar_pedido|despachar_pedido|asignar_guia_pedido|detalle_pedido|editar_formulario_pedido|ver_formulario_pedido|cambiar_estado_pedido|correcciones_pendientes)$|direcc|address/i;
+  const definiciones = lista.herramientas.filter((h) => DE_DIRECCION.test(h.name)).slice(0, 15);
+  if (definiciones.length) {
+    detalle.push("— funciones de pedidos y dirección (definición)");
+    for (const h of definiciones) {
+      const props = h.inputSchema && typeof h.inputSchema === "object" ? ((h.inputSchema as { properties?: Record<string, { description?: string; type?: string }> }).properties ?? {}) : {};
+      const params = parametrosConObligatorios(h.inputSchema).join(", ");
+      detalle.push(`  ${h.name}(${params}): ${(h.description ?? "").replace(/\s+/g, " ").slice(0, 400)}`);
+      for (const [k, v] of Object.entries(props).slice(0, 30)) if (v?.description) detalle.push(`    · ${k.slice(0, 40)}: ${String(v.description).replace(/\s+/g, " ").slice(0, 160)}`);
+    }
+  }
   let reloj: ReturnType<typeof setTimeout> | undefined;
   const canales: string[] = ["— canales y números: no respondió a tiempo"];
   const pruebas = Promise.all([queEntrega(supabase, tiendaId, lista.herramientas, detalle).catch(() => detalle.push("No se pudo terminar la prueba.")), canalesDeLosChats(supabase, tiendaId, canales).catch(() => canales.push("No se pudo terminar el conteo."))]);

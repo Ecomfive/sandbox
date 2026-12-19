@@ -57,7 +57,10 @@ test("la extensión solo sube a la carpeta temporal del sistema en SU proyecto d
 
 test("el puente solo va en las páginas del sistema y la extensión solo entra a Dropi", () => {
   const m = JSON.parse(ext("manifest.json")) as { host_permissions: string[]; content_scripts: { matches: string[] }[]; permissions: string[] };
-  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*"]);
+  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*", "https://wynexpress.com/*", "https://www.moovin.me/*", "https://tracking.puertaapuertacr.com/*"]);
+  // El rastreo de Costa Rica (0.11.0, 19 dic 2026): solo lee las páginas de rastreo y de la respuesta no pasa el contacto del cliente.
+  const rastreo = ext("lectores/rastreo.js");
+  for (const prohibida of ["d.client", "phone", "email", "localStorage", "document.cookie"]) assert.ok(!rastreo.includes(prohibida), prohibida);
   // SISCORE (0.8.0, 12 nov 2026): el lector solo consulta (informe y rastreo); nunca las páginas que anulan o crean.
   const siscore = ext("lectores/siscore.js");
   for (const prohibida of ["guias_anular", "crea_recogida", "confirma_gestion", "credito_v2", "planilla.php"]) assert.ok(!siscore.includes(prohibida), prohibida);

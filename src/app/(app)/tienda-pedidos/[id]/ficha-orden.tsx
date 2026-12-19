@@ -30,6 +30,7 @@ import { ActualizarPedido } from "./actualizar-pedido";
 import { VerificarDevolucion } from "./verificar-devolucion";
 import { ComprobantesPedido } from "./comprobantes-pedido";
 import { BotonAbrirSiscore } from "./abrir-siscore";
+import { ActualizarRastreo } from "@/components/tienda/rastreo-cr";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
@@ -272,7 +273,7 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
  * Costa Rica (16 dic 2026): lo que Drop cargó en Shopify del envío del pedido (transportadora, guía y estado) y lo que iComfly sabe del pedido (donde queda lo que marca Drop:
  * entregado, estado de la guía, distrito), en vez de Monday o SISCORE. Si iComfly lo da por entregado y Shopify todavía no, lo avisa: la coordinadora lo pasa a mano.
  */
-function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo }: { envio: EnvioDrop | null; motivo: string | null; icomfly: EstadoIcomfly | null; icomflyMotivo: string | null }) {
+function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo, rastreo }: { envio: EnvioDrop | null; motivo: string | null; icomfly: EstadoIcomfly | null; icomflyMotivo: string | null; /** El rastreo en la página de la transportadora (19 dic 2026). */ rastreo?: { ordenId: string; guia: string | null; transportadora: string | null; puedeEscribir: boolean } }) {
   const tono = (s: EnvioDrop["situacion"]) => (s === "entregado" ? "exito" : s === "fallido" ? "peligro" : s === "en_camino" ? "aviso" : "neutro");
   const faltaEnShopify = !!icomfly?.entregado && envio?.situacion !== "entregado";
   return (
@@ -295,6 +296,10 @@ function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo }: { envio: Env
         </div>
       ) : (
         <p className="m-0 text-sm text-muted-foreground">{motivo ?? "Drop todavía no ha cargado la guía de este pedido en Shopify."}</p>
+      )}
+      {/* Lo que dice la página de rastreo de la transportadora (Wyn, Moovin, Puerta a Puerta), leído con la extensión: llega antes que a Drop (19 dic 2026). */}
+      {rastreo && (rastreo.guia || envio?.guia || icomfly?.guia) && (
+        <ActualizarRastreo ordenId={rastreo.ordenId} guia={rastreo.guia ?? envio?.guia ?? icomfly?.guia ?? null} transportadora={rastreo.transportadora ?? envio?.transportadora ?? icomfly?.transportadora ?? null} puedeEscribir={rastreo.puedeEscribir} />
       )}
       {icomfly ? (
         <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
@@ -636,7 +641,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           <Seccion id={sid("entrega")} titulo={S("entrega").titulo} icono={S("entrega").icono} extra={orden.esDrop ? <span className="text-xs text-muted-foreground">Drop · la transportadora la elige Drop</span> : zona ? <span className="text-xs text-muted-foreground">{zona === "Interior" ? "Interior · por transportadora" : "Ciudad · repartidor"}</span> : undefined}>
             {!orden.esDrop && <ActualizarPedido key={orden.id} ordenId={orden.id} entrega={entrega} interior={zona === "Interior"} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />}
             {orden.esDrop ? (
-              <EnvioDropBloque envio={orden.envioDrop ?? null} motivo={orden.envioDropMotivo ?? null} icomfly={orden.icomfly ?? null} icomflyMotivo={orden.icomflyMotivo ?? null} />
+              <EnvioDropBloque envio={orden.envioDrop ?? null} motivo={orden.envioDropMotivo ?? null} icomfly={orden.icomfly ?? null} icomflyMotivo={orden.icomflyMotivo ?? null} rastreo={{ ordenId: orden.id, guia: o.guia ?? null, transportadora: o.transportista ?? null, puedeEscribir: puedeEscribir && !esc.soloFinanzas }} />
             ) : entrega ? (
               <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">

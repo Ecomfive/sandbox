@@ -12,7 +12,22 @@ const PASOS_CADA_VEZ = [
  * Cómo descargar e instalar la extensión «Ecomfive · Dropi» y cómo usarla con SISCORE (1 dic 2026, pedido de Hernán: las asesoras no pueden pedirla a nadie;
  * el .zip se descarga desde aquí). `abierto`: se muestra desplegado (cuando el sistema ya sabe que falta o está vieja); `vieja`: pone primero cómo ponerla al día.
  */
-export function InstalarExtension({ abierto = false, vieja = false }: { abierto?: boolean; vieja?: boolean }) {
+export function InstalarExtension({
+  abierto = false,
+  vieja = false,
+  titulo,
+  pasosCadaVez = PASOS_CADA_VEZ,
+  queHace = "actualizar un pedido de interior",
+  nota = "Los pedidos de ciudad no necesitan nada de esto: se actualizan desde Monday con solo pulsar el botón. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a Hernán.",
+}: {
+  abierto?: boolean;
+  vieja?: boolean;
+  /** Otro uso de la misma extensión (19 dic 2026: el rastreo de Costa Rica): su título, sus pasos de cada vez y su nota. */
+  titulo?: string;
+  pasosCadaVez?: string[];
+  queHace?: string;
+  nota?: string;
+}) {
   const lista = (pasos: string[]) => (
     <ol className="m-0 flex flex-col gap-1 pl-5">
       {pasos.map((p) => (
@@ -22,7 +37,7 @@ export function InstalarExtension({ abierto = false, vieja = false }: { abierto?
   );
   return (
     <details open={abierto} className="max-w-2xl rounded-lg border border-border bg-card p-3 text-xs">
-      <summary className={`cursor-pointer rounded font-semibold text-primario ${anilloFoco}`}>{vieja ? "Poner al día la extensión de Servientrega" : "Servientrega: instalar la extensión y cómo actualizar"}</summary>
+      <summary className={`cursor-pointer rounded font-semibold text-primario ${anilloFoco}`}>{titulo ?? (vieja ? "Poner al día la extensión de Servientrega" : "Servientrega: instalar la extensión y cómo actualizar")}</summary>
       <div className="mt-2 flex flex-col gap-3">
         <a
           href={RUTA_ZIP_EXTENSION}
@@ -42,10 +57,10 @@ export function InstalarExtension({ abierto = false, vieja = false }: { abierto?
           {lista(PASOS_INSTALAR_EXTENSION)}
         </div>
         <div className="flex flex-col gap-1">
-          <b>{vieja ? "Cada vez que quieras actualizar un pedido de interior" : "2. Cada vez que quieras actualizar un pedido de interior"}</b>
-          {lista(PASOS_CADA_VEZ)}
+          <b>{vieja ? `Cada vez que quieras ${queHace}` : `2. Cada vez que quieras ${queHace}`}</b>
+          {lista(pasosCadaVez)}
         </div>
-        <p className="m-0 text-muted-foreground">Los pedidos de ciudad no necesitan nada de esto: se actualizan desde Monday con solo pulsar el botón. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a Hernán.</p>
+        <p className="m-0 text-muted-foreground">{nota}</p>
       </div>
     </details>
   );

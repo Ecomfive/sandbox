@@ -12,6 +12,14 @@
 //                                                   de un país ({ pedidos, cartera }: Costa Rica trae desde el 1 de septiembre)
 //   { tipo: "avance", lector }                    → lo que lleva el lector (window.__dropiDiario / __ventasDropi, sin el detalle)
 //   { tipo: "auto-fin", proxima }                 → la actualización automática terminó o no tocaba: cierra su pestaña y anota la próxima
+//   { tipo: "rastrear", empresa, guia, apellidos, frente } → abre la página de rastreo de la transportadora de Costa Rica con la guía, la lee y la cierra
+//                                                   → { ok, datos } | { noEncontrada, motivo } | { verificacion, motivo, pestana } (la deja abierta) | { error }
+//   { tipo: "rastrear-seguir", pestana, empresa, guia, apellidos } → vuelve a leer esa pestaña (después de que una persona pasó la verificación)
+//   { tipo: "rastrear-mostrar", pestana } / { tipo: "rastrear-cerrar", pestana } → la pone al frente / la cierra
+//
+// 0.11.0 (19 dic 2026, Hernán: el estado de los envíos de Costa Rica tarda en llegar a Drop): «rastrear» lee la guía en la página de rastreo de Wyn, Moovin o Puerta a Puerta, en una
+// pestaña de fondo que se cierra sola al terminar (lectores/rastreo.js). Si la página pide una verificación (captcha), la extensión no la toca: deja la pestaña abierta y el sistema le
+// avisa a la persona que la pase; después «rastrear-seguir» lee esa misma pestaña. Solo lee; de la respuesta solo pasan estados y fechas.
 //
 // 0.10.0 (16 dic 2026, Hernán: «si la sesión está abierta, automatiza la actualización»): cada 15 minutos revisa si toca la actualización automática de Dropi
 // Panamá (de 7 a. m. a 10 p. m. de Panamá, cada 3 horas). Si en este Chrome está abierto Dropi Panamá con la sesión de ECOMFIVE (y le quedan 45 minutos o
@@ -216,6 +224,25 @@ async function atender(m, remitente) {
       return { version: chrome.runtime.getManifest().version };
     case "auto-fin":
       return finAuto(m, remitente);
+    case "rastrear":
+      return rastrear(m);
+    case "rastrear-seguir": {
+      const d = datosRastreo(m);
+      const t = await pestanaRastreoValida(m.pestana, d.empresa);
+      return leerRastreoEnPestana(t.id, d);
+    }
+    case "rastrear-mostrar": {
+      const t = await pestanaRastreoValida(m.pestana);
+      await chrome.tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      return { ok: true };
+    }
+    case "rastrear-cerrar": {
+      const t = await pestanaRastreoValida(m.pestana).catch(() => null);
+      if (t) await chrome.tabs.remove(t.id).catch(() => null);
+      await anotarPestanaRastreo(m.pestana, false);
+      return { ok: true };
+    }
     case "sesion": {
       const t = await pestana(validarPais(m.pais), !!m.abrir, false);
       if (!t) return { pestana: false, hay: false, tipoUsuario: null, tienda: null, vence: null };
@@ -295,6 +322,63 @@ async function atender(m, remitente) {
     }
   }
   throw new Error("Pedido desconocido.");
+}
+
+// ── Rastreo de guías de Costa Rica (0.11.0) ──
+const RASTREO = {
+  wyn: { host: "wynexpress.com", url: (g) => `https://wynexpress.com/es/tracking?number_id=${encodeURIComponent(g)}` },
+  // Moovin: el formulario se llena en la página (pide guía y apellido); su consulta va por una acción de su servidor.
+  moovin: { host: "www.moovin.me", url: () => "https://www.moovin.me/rastreo?pais=CR" },
+  pap: { host: "tracking.puertaapuertacr.com", url: (g) => `https://tracking.puertaapuertacr.com/?number=${encodeURIComponent(g)}` },
+};
+
+function datosRastreo(m) {
+  if (!m || !Object.hasOwn(RASTREO, m.empresa)) throw new Error("Transportadora no válida.");
+  const guia = String(m.guia || "").trim().toUpperCase();
+  if (!/^[A-Z0-9-]{4,40}$/.test(guia)) throw new Error("Guía no válida.");
+  const apellidos = (Array.isArray(m.apellidos) ? m.apellidos : []).filter((a) => typeof a === "string" && /^[\p{L}' -]{2,40}$/u.test(a)).slice(0, 3);
+  return { empresa: m.empresa, guia, apellidos };
+}
+
+async function pestanasRastreo() {
+  return (await chrome.storage.session.get("rastreo-pestanas"))["rastreo-pestanas"] || [];
+}
+async function anotarPestanaRastreo(id, poner) {
+  const ids = (await pestanasRastreo()).filter((x) => x !== id);
+  if (poner) ids.push(id);
+  await chrome.storage.session.set({ "rastreo-pestanas": ids.slice(-20) });
+}
+/** Solo una pestaña que esta extensión abrió para rastrear y que sigue en la página de esa transportadora. */
+async function pestanaRastreoValida(id, empresa) {
+  if (!Number.isInteger(id) || !(await pestanasRastreo()).includes(id)) throw new Error("Esa pestaña no es de un rastreo.");
+  const t = await chrome.tabs.get(id).catch(() => null);
+  if (!t) throw new Error("Se cerró la pestaña de la transportadora.");
+  if (empresa && new URL(t.url || "about:blank").host !== RASTREO[empresa].host) throw new Error("La pestaña ya no está en la página de la transportadora.");
+  return t;
+}
+
+async function leerRastreoEnPestana(tabId, d) {
+  let r;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["lectores/rastreo.js"] });
+    r = await enPagina(tabId, (e, g, a) => window.__ecoRastrear(e, g, a), [d.empresa, d.guia, d.apellidos]);
+  } catch (e) {
+    r = { error: String((e && e.message) || e) };
+  }
+  if (r && r.verificacion) {
+    await anotarPestanaRastreo(tabId, true);
+    return { verificacion: true, motivo: r.motivo, pestana: tabId };
+  }
+  await anotarPestanaRastreo(tabId, false);
+  await chrome.tabs.remove(tabId).catch(() => null);
+  return r || { error: "La página de la transportadora no respondió." };
+}
+
+async function rastrear(m) {
+  const d = datosRastreo(m);
+  const t = await chrome.tabs.create({ url: RASTREO[d.empresa].url(d.guia), active: !!m.frente });
+  await cargada(t.id);
+  return leerRastreoEnPestana(t.id, d);
 }
 
 // La única página que puede hablarle a la extensión (por el puente). La ventanita de la extensión también puede.

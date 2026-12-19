@@ -70,6 +70,14 @@ const COLUMNAS: ColumnaTabla<FilaDrop, Contexto>[] = [
       </span>
     ),
   },
+  {
+    id: "rastreo",
+    label: "Dice la transportadora",
+    descripcion: "Lo último leído de la página de rastreo de la transportadora (botón de la ficha o actualización automática).",
+    ocultable: true,
+    clase: "text-xs",
+    render: (f) => (f.rastreo ? <span className="block max-w-[16rem] truncate" title={f.rastreo.texto}>{f.rastreo.texto}</span> : gris),
+  },
   { id: "total", label: "Total", ocultable: true, clase: "text-right tabular-nums whitespace-nowrap", render: (f, c) => formatearMoneda(f.total, c.codigoPais) },
 ];
 
@@ -83,7 +91,7 @@ const DEF: DefTabla<FilaDrop> = {
       tipo: "texto",
       sinCsv: true,
       soloBusqueda: true,
-      valor: (f) => [f.numero, f.cliente, f.guia, f.transportadora, f.estadoIcomfly, f.situacion.texto, f.ultimoEvento, f.tiendaNombre].filter(Boolean).join(" "),
+      valor: (f) => [f.numero, f.cliente, f.guia, f.transportadora, f.estadoIcomfly, f.situacion.texto, f.ultimoEvento, f.rastreo?.texto, f.tiendaNombre].filter(Boolean).join(" "),
     },
     {
       id: "situacion",
