@@ -82,7 +82,7 @@ export function rangoDeAtajo(id: IdAtajo, hoy: string): { desde: string; hasta: 
 export type EleccionPeriodo = { tipo: "atajo"; id: IdAtajo } | { tipo: "rango"; desde: string; hasta: string };
 
 /** Lee la dirección (`periodo`, `desde`, `hasta`). Lo que no se entiende es el periodo por defecto; un rango al revés se da vuelta. */
-export function leerPeriodo(periodo: unknown, desde?: unknown, hasta?: unknown): EleccionPeriodo {
+export function leerPeriodo(periodo: unknown, desde?: unknown, hasta?: unknown, porDefecto: IdAtajo = ATAJO_POR_DEFECTO): EleccionPeriodo {
   const p = Array.isArray(periodo) ? periodo[0] : periodo;
   if (p === "rango") {
     const d = Array.isArray(desde) ? desde[0] : desde;
@@ -90,7 +90,7 @@ export function leerPeriodo(periodo: unknown, desde?: unknown, hasta?: unknown):
     if (esFecha(d) && esFecha(h)) return d <= h ? { tipo: "rango", desde: d, hasta: h } : { tipo: "rango", desde: h, hasta: d };
   }
   const atajo = TODOS.find((a) => a.id === p);
-  return { tipo: "atajo", id: atajo?.id ?? ATAJO_POR_DEFECTO };
+  return { tipo: "atajo", id: atajo?.id ?? porDefecto };
 }
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -124,7 +124,10 @@ export function periodoDe(eleccion: EleccionPeriodo, hoy: string): Periodo {
   return { id: "rango", etiqueta, desde, hasta, dias: diasEntre(desde, hasta) };
 }
 
-/** Los parámetros de la dirección para un periodo. */
-export function parametrosPeriodo(e: EleccionPeriodo): Record<string, string | null> {
-  return e.tipo === "atajo" ? { periodo: e.id === ATAJO_POR_DEFECTO ? null : e.id, desde: null, hasta: null } : { periodo: "rango", desde: e.desde, hasta: e.hasta };
+/**
+ * Los parámetros de la dirección para un periodo. El periodo por defecto no se escribe en la dirección; una pantalla que arranca en otro (Logística de Costa Rica arranca en «Todo»,
+ * 19 dic 2026) pasa el suyo en `porDefecto`, el mismo con que lee la dirección.
+ */
+export function parametrosPeriodo(e: EleccionPeriodo, porDefecto: IdAtajo = ATAJO_POR_DEFECTO): Record<string, string | null> {
+  return e.tipo === "atajo" ? { periodo: e.id === porDefecto ? null : e.id, desde: null, hasta: null } : { periodo: "rango", desde: e.desde, hasta: e.hasta };
 }

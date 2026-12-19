@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { formatearFecha } from "@/lib/formato";
 import type { Tienda } from "@/lib/tienda/datos";
-import { parametrosPeriodo, type Periodo } from "@/lib/tienda/rango";
+import { parametrosPeriodo, type IdAtajo, type Periodo } from "@/lib/tienda/rango";
 import { SelectorPeriodo } from "./selector-periodo";
 import type { FuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 
@@ -38,6 +38,7 @@ export function BarraTienda({
   tiendas,
   tiendaId,
   periodo,
+  periodoPorDefecto,
   extra = {},
   sinTodas = false,
   enlaces = [],
@@ -49,6 +50,8 @@ export function BarraTienda({
   tiendaId: string | null;
   /** El periodo elegido, con el «hoy» de las tiendas que se miran; sin él no se muestra el selector de fechas. */
   periodo?: Periodo & { hoy: string };
+  /** El periodo con que arranca la página, si no es el de siempre («Todo» en Logística de Costa Rica): no se escribe en la dirección. */
+  periodoPorDefecto?: IdAtajo;
   /** Otros parámetros que se conservan al cambiar de tienda o periodo. */
   extra?: Record<string, string | null | undefined>;
   /** Sin el botón «Todas las tiendas»: quien tiene tiendas limitadas (17 nov 2026) mira de a una de las suyas. */
@@ -60,7 +63,7 @@ export function BarraTienda({
   /** Adónde llevan los botones de las tiendas, si no es `ruta` (desde Asesores vuelven a Pedidos). */
   rutaTiendas?: string;
 }) {
-  const deFechas = periodo ? parametrosPeriodo(periodo.id === "rango" ? { tipo: "rango", desde: periodo.desde, hasta: periodo.hasta } : { tipo: "atajo", id: periodo.id }) : {};
+  const deFechas = periodo ? parametrosPeriodo(periodo.id === "rango" ? { tipo: "rango", desde: periodo.desde, hasta: periodo.hasta } : { tipo: "atajo", id: periodo.id }, periodoPorDefecto) : {};
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <nav aria-label="Tienda" className="flex flex-wrap gap-2">
@@ -80,7 +83,7 @@ export function BarraTienda({
           </Chip>
         ))}
       </nav>
-      {periodo && <SelectorPeriodo key={`${periodo.id}-${periodo.desde}-${periodo.hasta}`} periodo={periodo} hoy={periodo.hoy} />}
+      {periodo && <SelectorPeriodo key={`${periodo.id}-${periodo.desde}-${periodo.hasta}`} periodo={periodo} hoy={periodo.hoy} porDefecto={periodoPorDefecto} />}
     </div>
   );
 }

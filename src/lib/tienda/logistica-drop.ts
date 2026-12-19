@@ -3,6 +3,7 @@
 
 import { buscarEnIcomfly, indexarPorNumero, situacionDeDrop, type PedidoIcomfly, type SituacionDrop } from "./drop-icomfly";
 import type { EstadoIcomfly } from "./estado-icomfly";
+import { diasEntre as diasEntreDias } from "./rango";
 
 export { buscarEnIcomfly, indexarPorNumero };
 
@@ -21,6 +22,8 @@ export interface PedidoSinEntregar {
   total: number;
   /** El estado del pedido en el sistema («confirmado», «en_camino»). */
   estado: string;
+  /** El nombre de la tienda (para filtrar y agrupar cuando se miran varias). */
+  tiendaNombre?: string;
 }
 
 export interface FilaDrop extends PedidoSinEntregar {
@@ -33,6 +36,20 @@ export interface FilaDrop extends PedidoSinEntregar {
   dias: number;
   /** Lo último que le pasó en iComfly («Enviado · 2026-12-01…»), si se consultó su detalle. */
   ultimoEvento?: string | null;
+}
+
+/** Hasta cuántos días atrás se buscan los pedidos abiertos cuando el periodo es «Todo» (Costa Rica empezó en octubre de 2026). */
+export const DIAS_CON_TODO = 365;
+
+/** Cuántos días hacia atrás hay que traer del sistema para que el periodo elegido quede completo: «Todo» mira `DIAS_CON_TODO`; los demás, desde su primer día hasta hoy. */
+export function diasAMirar(periodo: { id: string; desde: string }, hoy: string): number {
+  return periodo.id === "todo" ? DIAS_CON_TODO : Math.max(1, diasEntreDias(periodo.desde, hoy));
+}
+
+/** El pedido entró dentro del periodo (el día de Panamá, como todos los periodos de Gestión de tienda). */
+export function enElPeriodo(creadoIso: string, periodo: { desde: string; hasta: string }): boolean {
+  const dia = new Date(creadoIso).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  return dia >= periodo.desde && dia <= periodo.hasta;
 }
 
 const diasEntre = (desde: string, ahora: number) => Math.max(0, Math.floor((ahora - Date.parse(desde)) / 86_400_000));

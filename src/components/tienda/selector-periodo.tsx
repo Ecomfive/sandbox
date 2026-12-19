@@ -85,7 +85,7 @@ function Mes({ mes, desde, hasta, hoy, alElegir }: { mes: string; desde: string 
  * abrirlo, los atajos a la izquierda y dos meses de calendario para elegir un rango; «Aplicar» lo pone en la dirección (`?periodo=`, o `?periodo=rango&desde=&hasta=`) y
  * la página se vuelve a cargar con él. Los días después de hoy no se eligen. `hoy` es el de las tiendas que se miran (con solo el Excel de Finanzas, su último día).
  */
-export function SelectorPeriodo({ periodo, hoy }: { periodo: Periodo; hoy: string }) {
+export function SelectorPeriodo({ periodo, hoy, porDefecto }: { periodo: Periodo; hoy: string; /** El periodo con que arranca la pantalla, si no es el de siempre (no se escribe en la dirección). */ porDefecto?: IdAtajo }) {
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
   const [atajo, setAtajo] = useState<IdAtajo | null>(periodo.id === "rango" ? null : periodo.id);
@@ -141,7 +141,7 @@ export function SelectorPeriodo({ periodo, hoy }: { periodo: Periodo; hoy: strin
     if (!desde) return;
     const eleccion = atajo ? ({ tipo: "atajo", id: atajo } as const) : ({ tipo: "rango", desde, hasta: hasta ?? desde } as const);
     const url = new URL(window.location.href);
-    for (const [k, v] of Object.entries(parametrosPeriodo(eleccion))) {
+    for (const [k, v] of Object.entries(parametrosPeriodo(eleccion, porDefecto))) {
       if (v) url.searchParams.set(k, v);
       else url.searchParams.delete(k);
     }

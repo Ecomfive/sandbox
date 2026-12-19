@@ -19,6 +19,8 @@ import { LeerSiscore } from "./leer-siscore";
 import { LogisticaTienda } from "./logistica-tienda";
 import { LogisticaDrop } from "./logistica-drop";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
+import { hoyPanama, periodoDe } from "@/lib/tienda/rango";
+import { periodoElegido } from "@/lib/tienda/datos";
 
 export const metadata = { title: "Logística de tienda" };
 
@@ -50,6 +52,9 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
   after(() => revisarSiHaceFalta(createServiceClient(), miradas));
   // Costa Rica (16 dic 2026): el despacho es Drop, sin Monday ni SISCORE. Se ven los pedidos sin entregar con lo que iComfly sabe de su guía.
   if (pais.codigo === PAIS_DE_DROP) {
+    // El periodo (por la fecha del pedido) arranca en «Todo»: los pedidos viejos sin entregar son justo los que hay que ver.
+    const hoy = hoyPanama();
+    const periodo = { ...periodoDe(periodoElegido(sp, "todo"), hoy), hoy };
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-5">
         <EncabezadoPagina titulo="Logística" oculto>
@@ -61,9 +66,9 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
           <SinTiendas pais={pais.nombre} />
         ) : (
           <>
-            <BarraTienda ruta="/tienda-pedidos/logistica" tiendas={tiendas} tiendaId={tienda?.id ?? null} sinTodas={limitado} />
+            <BarraTienda ruta="/tienda-pedidos/logistica" tiendas={tiendas} tiendaId={tienda?.id ?? null} sinTodas={limitado} periodo={periodo} periodoPorDefecto="todo" />
             <AvisoConexion tiendas={miradas} />
-            <LogisticaDrop miradas={miradas} codigoPais={pais.codigo} />
+            <LogisticaDrop miradas={miradas} codigoPais={pais.codigo} periodo={periodo} />
           </>
         )}
       </Pagina>
