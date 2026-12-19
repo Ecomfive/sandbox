@@ -44,3 +44,31 @@ export function mismaDireccionCR(a: Partial<DireccionCR>, b: Partial<DireccionCR
       .trim();
   return n(a.provincia) === n(b.provincia) && n(a.canton) === n(b.canton) && n(a.distrito) === n(b.distrito) && n(a.direccion) === n(b.direccion);
 }
+
+/** Para comparar textos de dirección: sin tildes, mayúsculas ni signos, con espacios simples. */
+function soloLetras(s: string | null | undefined): string {
+  return (s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * El freno de «Actualizar en Drop» (19 dic 2026, Hernán): si lo que Drop tiene ahora NO viene del sistema, alguien lo cambió directo en Drop y no se pisa. Viene del sistema
+ * si es la dirección nueva o la de antes del cambio: la dirección de Drop está dentro de la de antes (el sistema junta las dos líneas de Shopify y Drop solo muestra la primera)
+ * y el cantón y el distrito son los de antes (un distrito vacío en Drop no cuenta: Shopify no lo manda). La copia que corre en la extensión es `lectores/drop-direccion.js`.
+ * Devuelve el motivo si alguien lo cambió en Drop; null si se puede pasar.
+ */
+export function cambiadaEnDrop(antes: Partial<DireccionCR> | null, actual: Partial<DireccionCR>, nueva: Partial<DireccionCR>): string | null {
+  if (!antes || !(antes.direccion ?? "").trim()) return null;
+  if (mismaDireccionCR(actual, nueva)) return null;
+  const dir = soloLetras(actual.direccion);
+  if (dir && dir !== soloLetras(nueva.direccion) && !soloLetras(antes.direccion).includes(dir)) return "la dirección";
+  const c = soloLetras(actual.canton);
+  if (c && antes.canton && c !== soloLetras(antes.canton) && c !== soloLetras(nueva.canton)) return "el cantón";
+  const d = soloLetras(actual.distrito);
+  if (d && d !== soloLetras(antes.distrito) && d !== soloLetras(nueva.distrito)) return "el distrito";
+  return null;
+}

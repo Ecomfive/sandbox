@@ -288,6 +288,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1052", que: "Pedidos Dropi: Cierre de mes (marca de cierre por orden, cierres guardados y movimientos tardíos)", prueba: { tipo: "tabla", nombre: "dropi_cierres" } },
   { migracion: "1053", que: "Costa Rica: los cambios de dirección que faltan pasar a Drop («Actualizar en Drop»)", prueba: { tipo: "tabla", nombre: "ven_cambios_drop" } },
   { migracion: "1054", que: "Pedidos Dropi: el cierre de un mes solo marca las órdenes de ese mes (corrige la regla de la 1052)", prueba: { tipo: "funcion", nombre: "dropi_fecha_entra_al_cierre" } },
+  { migracion: "1055", que: "Costa Rica: «Actualizar en Drop» no pisa una dirección que alguien cambió en Drop (la dirección de antes y el conflicto)", prueba: { tipo: "columna", nombre: "ven_cambios_drop", columna: "conflicto" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

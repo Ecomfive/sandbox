@@ -35,6 +35,10 @@ export interface CambioDrop {
   creadoPor: string | null;
   aplicadoEn: string | null;
   aplicadoPor: string | null;
+  /** La dirección que tenía el sistema antes del cambio (el freno: lo que Drop tenga que no venga de aquí no se pisa). Null en cambios de antes de la migración 1055. */
+  antes: { provincia: string | null; canton: string | null; distrito: string | null; direccion: string | null } | null;
+  /** Alguien la cambió directo en Drop: solo se pasa con «Pasar de todas formas». */
+  conflicto: boolean;
 }
 
 type Fila = Record<string, unknown>;
@@ -54,6 +58,10 @@ const aCambio = (f: Fila, tiendas: Map<string, string>): CambioDrop => ({
   creadoPor: (f.creado_por_nombre as string | null) ?? null,
   aplicadoEn: (f.aplicado_en as string | null) ?? null,
   aplicadoPor: (f.aplicado_por_nombre as string | null) ?? null,
+  antes: f.antes_direccion
+    ? { provincia: (f.antes_provincia as string | null) ?? null, canton: (f.antes_canton as string | null) ?? null, distrito: (f.antes_distrito as string | null) ?? null, direccion: (f.antes_direccion as string | null) ?? null }
+    : null,
+  conflicto: f.conflicto === true,
 });
 
 /** Las tiendas de Costa Rica que la persona puede ver: id de la tienda → nombre, con el id de su unidad. */
@@ -109,7 +117,7 @@ export async function cambiosDropAbiertos(tiendaId: string | null): Promise<{ ab
 }
 
 /** Lo que pasó al pasar un cambio a Drop con la extensión: aplicado (con lo que Drop muestra) o el error, para reintentarlo. */
-export async function resultadoCambioDrop(id: string, resultado: { ok: true } | { error: string }): Promise<{ ok: true } | { error: string }> {
+export async function resultadoCambioDrop(id: string, resultado: { ok: true } | { error: string; conflicto?: boolean }): Promise<{ ok: true } | { error: string }> {
   const usuario = await getUsuarioActual();
   if (!usuario || !edita(usuario)) return { error: "No tienes permiso para actualizar pedidos." };
   if (!UUID.test(String(id ?? ""))) return { error: "Cambio no válido." };
@@ -125,13 +133,20 @@ export async function resultadoCambioDrop(id: string, resultado: { ok: true } | 
   const ahora = new Date().toISOString();
   const ok = resultado && typeof resultado === "object" && "ok" in resultado && resultado.ok === true;
   const motivo = ok ? null : String((resultado as { error?: unknown })?.error ?? "Drop no respondió.").slice(0, 500);
+  const conflicto = !ok && (resultado as { conflicto?: unknown })?.conflicto === true;
+  // `conflicto` solo existe con la migración 1055: sin ella se anota el error igual.
+  const conConflicto = "conflicto" in c ? { conflicto } : {};
   const { error: e2 } = await supabase
     .from("ven_cambios_drop")
-    .update(ok ? { estado: "aplicado", aplicado_en: ahora, aplicado_por_nombre: quien, ultimo_error: null, intentos: Number(c.intentos ?? 0) + 1, actualizado_en: ahora } : { estado: "error", ultimo_error: motivo, intentos: Number(c.intentos ?? 0) + 1, actualizado_en: ahora })
+    .update(
+      ok
+        ? { estado: "aplicado", aplicado_en: ahora, aplicado_por_nombre: quien, ultimo_error: null, intentos: Number(c.intentos ?? 0) + 1, actualizado_en: ahora, ...("conflicto" in c ? { conflicto: false } : {}) }
+        : { estado: "error", ultimo_error: motivo, intentos: Number(c.intentos ?? 0) + 1, actualizado_en: ahora, ...conConflicto },
+    )
     .eq("id", id)
     .in("estado", ["pendiente", "error"]);
   if (e2) return { error: e2.message };
-  const linea = ok ? `Dirección pasada a Drop: ${textoDireccionCR(c as { provincia: string; canton: string; distrito: string | null; direccion: string })}` : `No se pudo pasar la dirección a Drop: ${motivo}`;
+  const linea = ok ? `Dirección pasada a Drop${c.conflicto === true ? " (pisando la que alguien había puesto en Drop)" : ""}: ${textoDireccionCR(c as { provincia: string; canton: string; distrito: string | null; direccion: string })}` : `No se pudo pasar la dirección a Drop: ${motivo}`;
   await supabase.from("ven_orden_notas").insert({ orden_id: c.orden_id, texto: linea.slice(0, 1000), autor: quien });
   return { ok: true };
 }

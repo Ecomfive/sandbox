@@ -1,7 +1,10 @@
 // «Ecomfive · Dropi» 0.12.0 (19 dic 2026, pedido de Hernán): cambia la dirección de UN pedido de Costa Rica en Drop (app.soydrop.com), en su pestaña, con la sesión de
 // DROPSHIPPER de la tienda que la persona abrió ahí, como lo haría ella: la extensión ya dejó la página con el pedido filtrado por su número de Shopify; aquí se abre el
 // pedido, «Editar», se eligen provincia, cantón y distrito de las listas de Drop, se escribe la dirección, «Guardar edición» y se vuelve a abrir para revisar que quedó.
-// No toca nada más del pedido (nombre, teléfono, productos, paquetera) y nunca confirma ni cancela. Devuelve { ok } | { noEsta } | { error }.
+// No toca nada más del pedido (nombre, teléfono, productos, paquetera) y nunca confirma ni cancela. Devuelve { ok } | { noEsta } | { error, conflicto? }.
+// 0.12.1 (19 dic 2026, Hernán: «agrega el freno»): antes de editar lee lo que tiene Drop. Si no viene del sistema (ni la dirección de antes del cambio ni la nueva), alguien la cambió
+// directo en Drop y no se pisa: vuelve { error, conflicto: true } con lo que hay en Drop. Solo `forzar` («Pasar de todas formas») la pisa. La regla es copia de `cambiadaEnDrop`
+// (src/lib/tienda/direccion-cr.ts): si se cambia allá, se cambia aquí.
 window.__ecoDireccionDrop = async function (c) {
   const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const n = (s) =>
@@ -38,9 +41,51 @@ window.__ecoDireccionDrop = async function (c) {
     return d && /orden #/i.test(texto(d)) ? d : null;
   }, 10000);
   if (!detalle) return { error: `Drop no abrió el pedido ${c.numero}.` };
+  const leerDetalle = (d) => {
+    const dato = (et) => {
+      const s = [...d.querySelectorAll("span,p,div")].find((x) => x.children.length === 0 && n(texto(x)) === n(et));
+      return s && s.nextElementSibling ? texto(s.nextElementSibling) : null;
+    };
+    return { provincia: dato("Provincia"), canton: dato("Cantón"), distrito: dato("Distrito"), direccion: dato("Dirección") };
+  };
+  const cerrar = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  // El freno: lo que hay en Drop ahora, comparado con lo de antes del cambio y lo nuevo.
+  const enDrop = await hasta(() => {
+    const v = leerDetalle(detalle);
+    return v.provincia || v.direccion ? v : null;
+  }, 5000);
+  if (enDrop) {
+    const letras = (s) => n(s).replace(/[^a-z0-9]+/g, " ").trim();
+    const misma = letras(enDrop.provincia) === letras(c.provincia) && letras(enDrop.canton) === letras(c.canton) && (!c.distrito || letras(enDrop.distrito) === letras(c.distrito)) && letras(enDrop.direccion) === letras(c.direccion);
+    if (misma) {
+      cerrar();
+      return { ok: true, yaEstaba: true };
+    }
+    const a = c.antes;
+    if (!c.forzar && a && letras(a.direccion)) {
+      const dir = letras(enDrop.direccion);
+      const cant = letras(enDrop.canton);
+      const dist = letras(enDrop.distrito);
+      const cambio =
+        dir && dir !== letras(c.direccion) && !letras(a.direccion).includes(dir)
+          ? "la dirección"
+          : cant && a.canton && cant !== letras(a.canton) && cant !== letras(c.canton)
+            ? "el cantón"
+            : dist && dist !== letras(a.distrito) && dist !== letras(c.distrito)
+              ? "el distrito"
+              : null;
+      if (cambio) {
+        cerrar();
+        const lugar = [enDrop.provincia, enDrop.canton, enDrop.distrito].filter(Boolean).join(" › ");
+        return { conflicto: true, error: `Alguien cambió ${cambio} directo en Drop y no se pisó. En Drop dice: ${lugar}${lugar ? " · " : ""}${enDrop.direccion || "sin dirección"}.`.slice(0, 480) };
+      }
+    }
+  }
   const editar = boton(detalle, "Editar");
   if (!editar) {
     const estado = [...detalle.querySelectorAll("span,div")].map(texto).find((t) => /registrad|despachad|entregad|cancelad|confirmad|en ruta|novedad/i.test(t) && t.length < 40);
+    cerrar();
     return { error: `Drop ya no deja cambiar la dirección de ${c.numero}${estado ? `: el pedido está «${estado}»` : ""}. Cámbiala con la paquetera o con Drop.` };
   }
   editar.click();
@@ -123,11 +168,7 @@ window.__ecoDireccionDrop = async function (c) {
   const visto = await hasta(() => {
     const d = dialogo();
     if (!d || !/orden #/i.test(texto(d))) return null;
-    const dato = (et) => {
-      const s = [...d.querySelectorAll("span,p,div")].find((x) => x.children.length === 0 && n(texto(x)) === n(et));
-      return s && s.nextElementSibling ? texto(s.nextElementSibling) : null;
-    };
-    const v = { provincia: dato("Provincia"), canton: dato("Cantón"), distrito: dato("Distrito"), direccion: dato("Dirección") };
+    const v = leerDetalle(d);
     return v.provincia || v.direccion ? v : null;
   }, 10000);
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

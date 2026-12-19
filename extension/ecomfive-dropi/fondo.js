@@ -16,8 +16,11 @@
 //                                                   → { ok, datos } | { noEncontrada, motivo } | { verificacion, motivo, pestana } (la deja abierta) | { error }
 //   { tipo: "rastrear-seguir", pestana, empresa, guia, apellidos } → vuelve a leer esa pestaña (después de que una persona pasó la verificación)
 //   { tipo: "rastrear-mostrar", pestana } / { tipo: "rastrear-cerrar", pestana } → la pone al frente / la cierra
-//   { tipo: "drop-direccion", numero, provincia, canton, distrito, direccion, tienda } → cambia la dirección del pedido en Drop (pestaña de Drop, cuenta de dropshipper)
-//                                                   → { ok } | { error, sesion?: "falta"|"otra" }
+//   { tipo: "drop-direccion", numero, provincia, canton, distrito, direccion, tienda, antes?, forzar? } → cambia la dirección del pedido en Drop (pestaña de Drop, cuenta de dropshipper)
+//                                                   → { ok } | { error, sesion?: "falta"|"otra", conflicto? }
+//
+// 0.12.1 (19 dic 2026, Hernán: «agrega el freno»): «drop-direccion» no pisa una dirección que alguien cambió directo en Drop. Recibe la dirección que tenía el sistema antes del
+// cambio (`antes`); si lo que hay en Drop no es ni esa ni la nueva, no edita y vuelve `conflicto`. `forzar` («Pasar de todas formas») la pasa igual.
 //
 // 0.12.0 (19 dic 2026, Hernán: «el cambio de dirección va primero a Drop, incluido el distrito»): «drop-direccion» cambia la dirección de un pedido de Costa Rica en Drop desde su
 // pestaña, con la sesión de dropshipper de la tienda que la persona abrió ahí (lectores/drop-direccion.js): lo busca por su número de Shopify (primero en «Sin confirmar», después en
@@ -392,10 +395,21 @@ async function rastrear(m) {
   return leerRastreoEnPestana(t.id, d);
 }
 
-// ── Cambio de dirección en Drop (0.12.0) ──
+// ── Cambio de dirección en Drop (0.12.0; freno 0.12.1) ──
 function datosDireccionDrop(m) {
   const s = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-  const d = { numero: s(m.numero, 30), provincia: s(m.provincia, 60), canton: s(m.canton, 60), distrito: s(m.distrito, 80), direccion: typeof m.direccion === "string" ? m.direccion.slice(0, 255) : "", tienda: s(m.tienda, 80) };
+  const a = m.antes && typeof m.antes === "object" ? m.antes : null;
+  const antes = a ? { provincia: s(a.provincia, 60), canton: s(a.canton, 60), distrito: s(a.distrito, 80), direccion: s(a.direccion, 600) } : null;
+  const d = {
+    numero: s(m.numero, 30),
+    provincia: s(m.provincia, 60),
+    canton: s(m.canton, 60),
+    distrito: s(m.distrito, 80),
+    direccion: typeof m.direccion === "string" ? m.direccion.slice(0, 255) : "",
+    tienda: s(m.tienda, 80),
+    antes: antes && antes.direccion ? antes : null,
+    forzar: m.forzar === true,
+  };
   if (!/^[A-Za-z0-9#-]{2,30}$/.test(d.numero)) throw new Error("Número de pedido no válido.");
   if (!d.provincia || !d.canton || d.direccion.trim().length < 5) throw new Error("Faltan datos de la dirección.");
   return d;

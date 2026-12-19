@@ -51,7 +51,7 @@ import { leerNotaNueva, lineaCambioNota, normalizarNota } from "@/lib/tienda/not
 import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-datos";
 import { leerDireccionCR, textoDireccionCR, type DireccionCR } from "@/lib/tienda/direccion-cr";
 import { herramientaIcomfly } from "@/lib/tienda/icomfly";
-import { errorDeIcomfly, idPedidoIcomfly } from "@/lib/tienda/estado-icomfly";
+import { errorDeIcomfly, estadoDeIcomfly, idPedidoIcomfly } from "@/lib/tienda/estado-icomfly";
 import { cargarMotivosExtra } from "@/lib/tienda/motivos-datos";
 import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
 
@@ -781,11 +781,18 @@ export async function reprogramarPedidoAtc(ordenId: string, fechaCruda: unknown,
 }
 
 /** Cambia la dirección del pedido en iComfly (`actualizar_pedido`, con el distrito): primero busca su id interno con `detalle_pedido`. Nunca despacha. */
-async function direccionEnIcomfly(supabase: ReturnType<typeof createServiceClient>, tiendaId: string, numero: string, d: DireccionCR): Promise<{ ok: true } | { error: string }> {
+async function direccionEnIcomfly(
+  supabase: ReturnType<typeof createServiceClient>,
+  tiendaId: string,
+  numero: string,
+  d: DireccionCR,
+): Promise<({ ok: true } | { error: string }) & { distritoAntes?: string | null }> {
   const det = await herramientaIcomfly(supabase, tiendaId, "detalle_pedido", { identificador: numero.replace(/^#+/, "") }).catch((e: Error) => ({ error: e.message }));
   if ("error" in det) return { error: /migraci|no está conectad|sin conectar|conector/i.test(det.error) ? "la tienda no tiene iComfly conectado." : det.error };
   const id = idPedidoIcomfly(det.datos);
   if (!id) return { error: "no encontró el pedido." };
+  // El distrito que tenía el pedido (Shopify no lo trae): es parte de la dirección «de antes» del freno de Drop.
+  const distritoAntes = estadoDeIcomfly(det.datos)?.distrito ?? null;
   const r = await herramientaIcomfly(supabase, tiendaId, "actualizar_pedido", {
     order_id: id,
     shipping_address: d.direccion,
@@ -793,9 +800,9 @@ async function direccionEnIcomfly(supabase: ReturnType<typeof createServiceClien
     shipping_department: d.provincia,
     shipping_district: d.distrito,
   }).catch((e: Error) => ({ error: e.message }));
-  if ("error" in r) return { error: r.error };
+  if ("error" in r) return { error: r.error, distritoAntes };
   const no = errorDeIcomfly(r.datos);
-  return no ? { error: no } : { ok: true };
+  return no ? { error: no, distritoAntes } : { ok: true, distritoAntes };
 }
 
 /**
@@ -827,7 +834,7 @@ export async function cambiarDireccionCostaRica(ordenId: string, entrada: unknow
   // Drop: el cambio abierto anterior (si no se pasó) queda reemplazado y este queda pendiente.
   const ahora = new Date().toISOString();
   await supabase.from("ven_cambios_drop").update({ estado: "reemplazado", actualizado_en: ahora }).eq("orden_id", ctx.orden.id).in("estado", ["pendiente", "error"]);
-  const { error: eCola } = await supabase.from("ven_cambios_drop").insert({
+  const fila = {
     orden_id: ctx.orden.id,
     tienda_id: ctx.tiendaId,
     numero: ctx.orden.numero.replace(/^#+/, ""),
@@ -837,7 +844,11 @@ export async function cambiarDireccionCostaRica(ordenId: string, entrada: unknow
     direccion: d.direccion,
     creado_por: ctx.usuario.id,
     creado_por_nombre: quien,
-  });
+  };
+  // La dirección de antes, para el freno de «Actualizar en Drop» (migración 1055): sin esas columnas, el cambio queda igual pero sin freno.
+  const antesDrop = { antes_provincia: (antes?.provincia as string | null) ?? null, antes_canton: (antes?.corregimiento as string | null) ?? null, antes_distrito: ic.distritoAntes ?? null, antes_direccion: (antes?.direccion as string | null) ?? null };
+  let { error: eCola } = await supabase.from("ven_cambios_drop").insert({ ...fila, ...antesDrop });
+  if (eCola && /antes_|schema cache/i.test(eCola.message)) ({ error: eCola } = await supabase.from("ven_cambios_drop").insert(fila));
   if (eCola) avisos.push(/ven_cambios_drop|schema cache|does not exist/i.test(eCola.message) ? "Falta correr la migración 1053 en Supabase: el cambio NO quedó pendiente para Drop." : `No quedó pendiente para Drop: ${eCola.message}`);
   const antesTexto = textoDireccionCR({ provincia: (antes?.provincia as string | null) ?? null, canton: (antes?.corregimiento as string | null) ?? null, direccion: (antes?.direccion as string | null) ?? null });
   const linea = `Dirección cambiada en Shopify${"error" in ic ? "" : " e iComfly"}; pendiente en Drop: ${textoDireccionCR(d)} (antes: ${antesTexto})`.slice(0, 1000);

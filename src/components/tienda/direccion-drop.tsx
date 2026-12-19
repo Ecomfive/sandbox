@@ -18,21 +18,24 @@ import { cambioDropDeOrden, cambiosDropAbiertos, resultadoCambioDrop, type Cambi
 // Shopify e iComfly y la deja PENDIENTE en Drop. «Actualizar en Drop» la pasa con la extensión «Ecomfive · Dropi» (0.12.0) desde la pestaña de Drop, con la sesión de dropshipper de la
 // tienda que la persona abrió ahí, como «Aplicar en Dropi» de Gestión de IDs: busca el pedido por su número, abre «Editar», cambia los campos, guarda y revisa lo que quedó.
 
-export const VERSION_EXTENSION_DROP_DIRECCION = "0.12.0";
+export const VERSION_EXTENSION_DROP_DIRECCION = "0.12.1";
 
-type RespuestaDrop = { ok?: boolean; error?: string; sesion?: "falta" | "otra" };
+type RespuestaDrop = { ok?: boolean; error?: string; sesion?: "falta" | "otra"; conflicto?: boolean };
 
-/** Pasa un cambio a Drop con la extensión y anota lo que pasó. `sesion`: Drop no tiene la cuenta de dropshipper abierta (no tiene caso seguir con los demás). */
-async function pasarADrop(c: CambioDrop): Promise<{ ok: true } | { error: string; sesion?: boolean; extension?: boolean }> {
+/**
+ * Pasa un cambio a Drop con la extensión y anota lo que pasó. `sesion`: Drop no tiene la cuenta de dropshipper abierta (no tiene caso seguir con los demás). El freno: si en Drop hay
+ * algo que no viene del sistema (ni lo de antes ni lo nuevo), la extensión no lo toca y vuelve `conflicto`; `forzar` («Pasar de todas formas») lo pasa igual.
+ */
+async function pasarADrop(c: CambioDrop, forzar = false): Promise<{ ok: true } | { error: string; sesion?: boolean; extension?: boolean }> {
   const hola = await pedirExtension<{ version: string }>({ tipo: "hola" }, 2500).catch(() => null);
   if (!hola) return { error: "Falta la extensión «Ecomfive · Dropi» en este Chrome (o hay que recargar la página).", extension: true };
   if (versionAnterior(hola.version, VERSION_EXTENSION_DROP_DIRECCION)) return { error: `La extensión de este Chrome es la ${hola.version}: «Actualizar en Drop» necesita la ${VERSION_EXTENSION_DROP_DIRECCION}. Ponla al día (abajo) y recarga la página.`, extension: true };
   const r = await pedirExtension<RespuestaDrop>(
-    { tipo: "drop-direccion", numero: c.numero, provincia: c.provincia, canton: c.canton, distrito: c.distrito ?? "", direccion: c.direccion, tienda: c.tienda ?? "" },
+    { tipo: "drop-direccion", numero: c.numero, provincia: c.provincia, canton: c.canton, distrito: c.distrito ?? "", direccion: c.direccion, tienda: c.tienda ?? "", antes: c.antes, forzar },
     150_000,
   ).catch((e: Error) => ({ error: e.message }) as RespuestaDrop);
   if (r?.sesion) return { error: r.error ?? "Abre la sesión de dropshipper en Drop.", sesion: true };
-  const resultado = r?.ok ? ({ ok: true } as const) : { error: r?.error ?? "Drop no respondió." };
+  const resultado = r?.ok ? ({ ok: true } as const) : { error: r?.error ?? "Drop no respondió.", conflicto: r?.conflicto === true };
   const g = await resultadoCambioDrop(c.id, resultado);
   if ("error" in g) return { error: `${"error" in resultado ? resultado.error : "Pasó a Drop"}, pero no se pudo anotar: ${g.error}` };
   return resultado;
@@ -40,12 +43,12 @@ async function pasarADrop(c: CambioDrop): Promise<{ ok: true } | { error: string
 
 function EstadoCambio({ c }: { c: CambioDrop }) {
   if (c.estado === "aplicado") return <Badge tone="success">Pasada a Drop{c.aplicadoEn ? ` · ${formatearFechaHora(c.aplicadoEn)}` : ""}</Badge>;
-  if (c.estado === "error") return <Badge tone="destructive">Falló en Drop</Badge>;
+  if (c.estado === "error") return <Badge tone="destructive">{c.conflicto ? "Alguien la cambió en Drop" : "Falló en Drop"}</Badge>;
   return <Badge tone="warning">Pendiente en Drop</Badge>;
 }
 
 /** El botón que pasa uno o varios cambios a Drop, con el error de cada uno a la vista. */
-function BotonDrop({ cambios, alTerminar, texto }: { cambios: CambioDrop[]; alTerminar: () => void; texto: string }) {
+function BotonDrop({ cambios, alTerminar, texto, forzar = false }: { cambios: CambioDrop[]; alTerminar: () => void; texto: string; forzar?: boolean }) {
   const { mostrarToast } = useToast();
   const [corriendo, setCorriendo] = useState(false);
   const [avance, setAvance] = useState<string | null>(null);
@@ -58,7 +61,7 @@ function BotonDrop({ cambios, alTerminar, texto }: { cambios: CambioDrop[]; alTe
     try {
       for (const [i, c] of cambios.entries()) {
         setAvance(`Pasando ${c.numero} a Drop (${i + 1} de ${cambios.length})…`);
-        const r = await pasarADrop(c);
+        const r = await pasarADrop(c, forzar);
         if ("ok" in r) {
           bien++;
           continue;
@@ -79,7 +82,13 @@ function BotonDrop({ cambios, alTerminar, texto }: { cambios: CambioDrop[]; alTe
   }
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <button type="button" onClick={correr} disabled={corriendo || !cambios.length} aria-busy={corriendo} className={`min-h-8 rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50 ${anilloFoco}`}>
+      <button
+        type="button"
+        onClick={correr}
+        disabled={corriendo || !cambios.length}
+        aria-busy={corriendo}
+        className={`min-h-8 rounded-md px-3 text-xs font-semibold disabled:opacity-50 ${forzar ? "border border-destructive/40 bg-card text-destructive hover:bg-destructive-soft" : "bg-primario text-white"} ${anilloFoco}`}
+      >
         {corriendo ? "Pasando a Drop…" : texto}
       </button>
       {avance && (
@@ -189,7 +198,15 @@ export function DireccionCostaRica({
               {cambio.ultimoError}
             </p>
           )}
-          {abiertoEnDrop && puedePasar && <BotonDrop cambios={[cambio]} texto={cambio.estado === "error" ? "Reintentar en Drop" : "Actualizar en Drop"} alTerminar={() => void cargar().then(() => router.refresh())} />}
+          {abiertoEnDrop && puedePasar && (
+            <div className="flex flex-wrap items-start gap-2">
+              <BotonDrop cambios={[cambio]} texto={cambio.estado === "error" ? "Reintentar en Drop" : "Actualizar en Drop"} alTerminar={() => void cargar().then(() => router.refresh())} />
+              {cambio.conflicto && <BotonDrop cambios={[cambio]} forzar texto="Pasar de todas formas" alTerminar={() => void cargar().then(() => router.refresh())} />}
+            </div>
+          )}
+          {cambio.conflicto && cambio.estado === "error" && (
+            <p className="m-0 text-muted-foreground">Revisa cuál vale. Si vale la de Drop, cámbiala aquí igual a la de Drop; si vale la del sistema, «Pasar de todas formas» la pone en Drop.</p>
+          )}
         </div>
       )}
       {avisos.map((a) => (
@@ -312,8 +329,9 @@ export function CambiosPendientesDrop({ tiendaId }: { tiendaId: string | null })
                 · {c.creadoPor ?? "—"} · {formatearFechaHora(c.creadoEn)}
               </span>
               {c.estado === "error" && datos.puedeEscribir && (
-                <span className="ms-auto">
+                <span className="ms-auto flex flex-wrap gap-2">
                   <BotonDrop cambios={[c]} texto="Reintentar" alTerminar={terminar} />
+                  {c.conflicto && <BotonDrop cambios={[c]} forzar texto="Pasar de todas formas" alTerminar={terminar} />}
                 </span>
               )}
             </div>
