@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, PREFIJO_QUITADA, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, PREFIJO_QUITADA, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, type CompraCosto, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
 
 export const SIN_MIGRACION_HOJA = "Falta correr la migración 0992 (Costos de producto) en Supabase.";
@@ -269,21 +269,22 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
  * El catálogo para `costoEn`: las filas de la hoja por producto y los componentes de los packs. Con `filas` ya leídas no
  * vuelve a pedirlas. Los padres de las variantes se agregan después (solo los que hacen falta).
  */
-export async function cargarCatalogoCostos(supabase: SupabaseClient, filas?: Pick<FilaHojaVista, "skuId" | "llegada" | "costoTotal" | "editadoEn">[]): Promise<CatalogoCostos> {
+export async function cargarCatalogoCostos(supabase: SupabaseClient, filas?: Pick<FilaHojaVista, "skuId" | "llegada" | "costoTotal" | "editadoEn" | "codigoCompra">[]): Promise<CatalogoCostos> {
   let lista = filas;
   if (!lista) {
     const r = await traerTodasConError<Record<string, unknown>>((d, h) =>
-      supabase.from("fin_costos_lotes").select("sku_maestro_id, fecha_llegada, costo_total, creado_en").eq("en_hoja_costos", true).order("id").range(d, h),
+      supabase.from("fin_costos_lotes").select("sku_maestro_id, fecha_llegada, costo_total, creado_en, linea").eq("en_hoja_costos", true).order("id").range(d, h),
     );
     lista = (r.error ? [] : (r.data ?? [])).map((x) => ({
       skuId: String(x.sku_maestro_id),
       llegada: typeof x.fecha_llegada === "string" ? x.fecha_llegada.slice(0, 10) : null,
       costoTotal: num(x.costo_total),
       editadoEn: (x.creado_en as string | null) ?? null,
+      codigoCompra: String(x.linea ?? ""),
     }));
   }
-  const compras = new Map<string, { llegada: string | null; costo: number; creado?: string }[]>();
-  for (const f of lista) compras.set(f.skuId, [...(compras.get(f.skuId) ?? []), { llegada: f.llegada, costo: f.costoTotal, creado: f.editadoEn ?? "" }]);
+  const compras = new Map<string, CompraCosto[]>();
+  for (const f of lista) compras.set(f.skuId, [...(compras.get(f.skuId) ?? []), { llegada: f.llegada, costo: f.costoTotal, creado: f.editadoEn ?? "", compra: f.codigoCompra || null }]);
   const comp = await traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("sku_maestro_componentes").select("combo_id, componente_id, cantidad").order("id").range(d, h));
   const componentes = new Map<string, { componente: string; cantidad: number }[]>();
   for (const c of comp.error ? [] : (comp.data ?? []))

@@ -74,6 +74,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
     modulos: [
       { clave: "pedidos-dropi", etiqueta: "Pedidos Dropi" },
       { clave: "pedidos-dropi-resumen", etiqueta: "Resumen mensual de Dropi" },
+      { clave: "pedidos-dropi-costos", etiqueta: "Costos del mes de Dropi" },
       { clave: "alertas", etiqueta: "Alertas de inventario" },
       { clave: "inventario", etiqueta: "Inventario" },
       { clave: "encargado-inventario", etiqueta: "A cargo del inventario (todas las bodegas, transferir y recibir)" },

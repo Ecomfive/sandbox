@@ -28,6 +28,12 @@ export interface MesDropi {
   pagos_internacionales: number;
   transferencias_enviadas: number;
   otras_entradas: number;
+  /** Coste de productos de los pedidos entregados (Costos de producto, 19 dic 2026). Ausente = todavía no se calcula (otro país o sin permiso). */
+  coste_productos?: number;
+  /** Entregados sin el detalle de sus productos (faltan por leer de Dropi): su coste no está en el total. */
+  entregados_sin_detalle?: number;
+  /** Unidades entregadas de productos que no se pudieron costear (por revisar o sin compra). */
+  unidades_sin_costo?: number;
 }
 
 /** Lo que la bodega B280 (fulfillment de Dropi en Panamá) cobra por cada orden que sale de ella, en cualquier estado. */
@@ -99,8 +105,14 @@ export function filasResumen(meses: MesDropi[]): FilaResumen[] {
     fila("total", "Comisión B280 (fulfillment de Dropi)", "dinero", (m) => r2(m.ordenes_b280 * COMISION_B280)),
     fila("detalle", `Órdenes con comisión (${COMISION_B280.toFixed(2)} c/u)`, "entero", (m) => m.ordenes_b280),
 
-    seccion("Coste de productos"),
-    fila("pendiente", "Coste de productos entregados", "dinero", () => null, "Sale del costo único del producto (lo prepara Alex con Finanzas)."),
+    seccion("Coste de productos", "Solo de los entregados: la última compra de cada producto llegada en el mes del pedido o antes (Costos de producto)."),
+    ...(meses.some((m) => m.coste_productos !== undefined)
+      ? [
+          fila("total", "Coste de productos entregados", "dinero", (m) => (m.coste_productos === undefined ? null : r2(m.coste_productos))),
+          fila("detalle", "Entregados sin el detalle de sus productos", "entero", (m) => m.entregados_sin_detalle ?? null, "Faltan por leer de Dropi; su coste no está en el total."),
+          fila("detalle", "Unidades sin costo (por revisar o sin compra)", "entero", (m) => m.unidades_sin_costo ?? null, "Se corrigen en la pestaña Costos del mes."),
+        ]
+      : [fila("pendiente", "Coste de productos entregados", "dinero", () => null, "Lo ven quienes tienen Costos de producto (solo Panamá).")]),
 
     seccion("Salidas de la billetera que son gasto", "Por la fecha del cobro."),
     fila("detalle", "Flete por garantía", "dinero", (m) => r2(m.flete_garantia)),

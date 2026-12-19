@@ -1,4 +1,5 @@
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
+import { ETIQUETA_ESTADO_PAGO } from "@/lib/dropi/pedidos-dinero";
 import type { FilaPedido } from "./tabla-pedidos";
 
 /** Un pedido entregado es un estado terminal: el texto llega de Dropi ("ENTREGADO"), por eso se reconoce por regla. */
@@ -33,9 +34,24 @@ export const DEF_PEDIDOS: DefTabla<FilaPedido> = {
         { valor: "no", etiqueta: "No" },
       ],
     },
+    {
+      id: "transportadora",
+      etiqueta: "Transportadora",
+      tipo: "seleccion",
+      valores: (p) => [p.transportadora ?? SIN_VALOR],
+      etiquetaSinValor: "Sin transportadora",
+      agrupable: true,
+    },
+    {
+      id: "pago",
+      etiqueta: "Pago",
+      tipo: "seleccion",
+      valores: (p) => [ETIQUETA_ESTADO_PAGO[p.estadoPago]],
+      agrupable: true,
+    },
     { id: "orden", etiqueta: "Orden", tipo: "texto", valor: (p) => p.referencia },
     { id: "fecha", etiqueta: "Fecha", tipo: "fecha", valor: (p) => p.fecha },
-    { id: "cantidad", etiqueta: "Cantidad", tipo: "numero", valor: (p) => p.cantidad },
+    { id: "cantidad", etiqueta: "Unidades", tipo: "numero", valor: (p) => p.unidades },
     { id: "monto", etiqueta: "Monto", tipo: "numero", valor: (p) => p.monto },
   ],
   // Es un reporte de un período: por defecto se ve todo, y el botón permite esconder lo ya entregado.

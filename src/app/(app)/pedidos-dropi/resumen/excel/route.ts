@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { getUsuarioActual } from "@/lib/auth";
 import { cargarResumenDropi } from "@/lib/dropi/cargar-resumen";
 import { getPaisActual } from "@/lib/pais";
+import { PAIS_HOJA_COSTOS } from "@/lib/finanzas/sincronizar-costos-compras";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /** Pedidos Dropi › Resumen en Excel: lo mismo que se ve (`?anio=`, `?mes=`: un mes con el anterior y la diferencia, o el año). */
@@ -11,7 +12,8 @@ export async function GET(req: NextRequest) {
   if (!usuario || !usuario.modulos.includes("pedidos-dropi-resumen")) return new NextResponse("No autorizado", { status: 403 });
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const r = await cargarResumenDropi(supabase, pais.id, { anio: req.nextUrl.searchParams.get("anio"), mes: req.nextUrl.searchParams.get("mes") });
+  const conCostos = pais.codigo === PAIS_HOJA_COSTOS && usuario.modulos.includes("costos-mercancia");
+  const r = await cargarResumenDropi(supabase, pais.id, { anio: req.nextUrl.searchParams.get("anio"), mes: req.nextUrl.searchParams.get("mes") }, { conCostos });
   if (!r) return new NextResponse("Sin pedidos de Dropi guardados.", { status: 404 });
   if ("error" in r) return new NextResponse(r.error, { status: 500 });
 

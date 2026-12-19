@@ -3,6 +3,7 @@
 // Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cargarContextoCostos, cargarCostosPorMes } from "./costos-pedidos";
 import { armarVista, elegirVista, leerMeses, mesAnterior, type ColumnaVista, type FilaResumen, type VistaElegida } from "./resumen-mensual";
 
 export const SIN_MIGRACION_RESUMEN_DROPI = "Falta correr la migración 0340 en Supabase (resumen mensual de Dropi).";
@@ -21,6 +22,8 @@ export async function cargarResumenDropi(
   supabase: SupabaseClient,
   paisId: string,
   params: { anio?: unknown; mes?: unknown },
+  /** Con `conCostos` (Panamá y quien puede abrir Costos de producto) se calcula el coste de productos entregados de cada mes. */
+  opciones: { conCostos?: boolean } = {},
 ): Promise<ResumenDropiVista | null | { error: string }> {
   const enCurso = `${mesDePanama()}-01`;
   const { data: dropi } = await supabase.from("plataformas").select("id").eq("nombre", "Dropi").maybeSingle();
@@ -36,5 +39,21 @@ export async function cargarResumenDropi(
   const { data, error } = await supabase.rpc("dropi_resumen_mensual", { p_pais: paisId, p_desde: desde, p_hasta: hasta });
   if (error) return { error: /dropi_resumen_mensual|function/i.test(error.message) ? SIN_MIGRACION_RESUMEN_DROPI : error.message };
   const meses = leerMeses((data ?? []) as Record<string, unknown>[]).filter((m) => m.filas > 0 || m.periodo === vista.mes);
+  if (opciones.conCostos && meses.length) {
+    try {
+      const costos = await cargarCostosPorMes(supabase, paisId, meses[0].periodo, meses.at(-1)!.periodo, await cargarContextoCostos(supabase, paisId));
+      // Sin la migración 1048 la fila queda «pendiente» en vez de romper el resumen.
+      if (Array.isArray(costos)) {
+        for (const m of meses) {
+          const c = costos.find((x) => x.periodo === m.periodo);
+          m.coste_productos = c?.coste ?? 0;
+          m.entregados_sin_detalle = c?.ordenesSinDetalle ?? 0;
+          m.unidades_sin_costo = c?.unidadesSinCosto ?? 0;
+        }
+      }
+    } catch {
+      // El coste es un dato de más: si falla, el resto del resumen sale igual.
+    }
+  }
   return { vista, enCurso, ...armarVista(meses, vista, enCurso) };
 }

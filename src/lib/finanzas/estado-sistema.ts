@@ -281,6 +281,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1045", que: "Seguridad: la función de la jornada de asesores (jornada_tramos) deja de estar abierta a la clave pública", prueba: { tipo: "funcion", nombre: "jornada_tramos" } },
   { migracion: "1046", que: "Filtro de productos: el estado del registro «Enviado a Cotización»", prueba: { tipo: "check", nombre: "wms_filtro_productos_estado_registro_check", valor: "enviado_cotizacion" } },
   { migracion: "1047", que: "Costa Rica: el rastreo de las guías en la página de la transportadora (Wyn, Moovin, Puerta a Puerta) y la actualización automática", prueba: { tipo: "tabla", nombre: "ven_rastreos" } },
+  { migracion: "1048", que: "Pedidos Dropi: cada producto de cada orden con su ID de Dropi (costo de producto por orden y pestaña Costos del mes)", prueba: { tipo: "tabla", nombre: "dropi_orden_lineas" } },
+  { migracion: "1049", que: "Pedidos Dropi: la transportadora de cada orden y lo que se anota de la devolución (llegada a despacho y observación)", prueba: { tipo: "tabla", nombre: "dropi_orden_seguimiento" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

@@ -288,9 +288,10 @@ export const lectoresDe = (partes: ClaveParte[]): ClaveLector[] =>
  * 2026 (29 oct 2026, Hernán: todo lo que hay en Dropi desde que se empezó; la primera venta fue el 17 de abril). Antes era el 1 de
  * septiembre. México: desde el 1 de julio de 2024 (30 oct 2026, Hernán: «en la primera corrida quiero todo el historial»; su primera venta
  * en el historial de existencias de Dropi es del 4 de julio de 2024). Después, cada actualización trae los días de siempre (30 de pedidos, 7
- * de cartera); los retiros y las ventas siempre llegan completos.
+ * de cartera); los retiros y las ventas siempre llegan completos. Panamá (19 dic 2026, para costear y cerrar septiembre): desde el 1 de
+ * septiembre de 2026, solo con «Traer historial completo»: de los pedidos anteriores al 10 sep no se guardó el detalle de sus productos.
  */
-export const PRIMERA_LECTURA_DESDE: Partial<Record<CodigoPaisDropi, string>> = { cr: "2026-04-01", mx: "2024-07-01" };
+export const PRIMERA_LECTURA_DESDE: Partial<Record<CodigoPaisDropi, string>> = { pa: "2026-09-01", cr: "2026-04-01", mx: "2024-07-01" };
 
 /** Hasta cuántos días atrás se le puede pedir a un lector (la extensión acepta lo mismo): México trae desde julio de 2024. */
 export const MAX_DIAS_LECTURA = 1000;
