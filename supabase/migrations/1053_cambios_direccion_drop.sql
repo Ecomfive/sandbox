@@ -1,7 +1,7 @@
 -- Costa Rica (19 dic 2026, pedido de Hernán): el cambio de dirección de un pedido se hace desde la ficha. El sistema lo cambia solo en Shopify y en iComfly, pero
 -- en Drop solo se puede cambiar desde su pestaña con la cuenta de dropshipper de la tienda («Actualizar en Drop», con la extensión «Ecomfive · Dropi»), como
 -- «Aplicar en Dropi» de Gestión de IDs. Aquí queda cada cambio que falta pasar a Drop: pendiente, aplicado o con su error para reintentarlo.
--- Reversa: supabase/rollbacks/1052_rollback.sql
+-- Reversa: supabase/rollbacks/1053_rollback.sql
 
 create table if not exists ven_cambios_drop (
   id uuid primary key default gen_random_uuid(),

@@ -14,7 +14,7 @@ import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULOS = ["tienda-pedidos", "tienda-confirmacion", "tienda-logistica"];
-const SIN_MIGRACION = "Falta correr la migración 1052 (cambios de dirección en Drop) en Supabase.";
+const SIN_MIGRACION = "Falta correr la migración 1053 (cambios de dirección en Drop) en Supabase.";
 const falta = (m: string | undefined) => /ven_cambios_drop|schema cache|does not exist/i.test(m ?? "");
 const edita = (u: UsuarioActual) => MODULOS.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
 const ve = (u: UsuarioActual) => MODULOS.some((m) => u.modulos.includes(m));

@@ -80,7 +80,7 @@ export async function LogisticaDrop({ miradas, codigoPais, periodo }: { miradas:
   // Lo que dice la página de rastreo de la transportadora (19 dic 2026, leído con la extensión): llega antes que a iComfly, así que manda cuando dice algo que iComfly todavía no.
   const [rastreos, { data: cambios }] = await Promise.all([
     rastreosDeOrdenes(supabase, filas.map((f) => f.id)),
-    // Los cambios de dirección que faltan pasar a Drop (19 dic 2026, migración 1052): sin la tabla, no se marca nada.
+    // Los cambios de dirección que faltan pasar a Drop (19 dic 2026, migración 1053): sin la tabla, no se marca nada.
     supabase.from("ven_cambios_drop").select("orden_id, estado").in("orden_id", filas.map((f) => f.id).slice(0, 1000)).in("estado", ["pendiente", "error"]),
   ]);
   const cambioDe = new Map(((cambios ?? []) as { orden_id: string; estado: "pendiente" | "error" }[]).map((c) => [c.orden_id, c.estado]));

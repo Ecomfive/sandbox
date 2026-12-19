@@ -837,7 +837,7 @@ export async function cambiarDireccionCostaRica(ordenId: string, entrada: unknow
     creado_por: ctx.usuario.id,
     creado_por_nombre: quien,
   });
-  if (eCola) avisos.push(/ven_cambios_drop|schema cache|does not exist/i.test(eCola.message) ? "Falta correr la migración 1052 en Supabase: el cambio NO quedó pendiente para Drop." : `No quedó pendiente para Drop: ${eCola.message}`);
+  if (eCola) avisos.push(/ven_cambios_drop|schema cache|does not exist/i.test(eCola.message) ? "Falta correr la migración 1053 en Supabase: el cambio NO quedó pendiente para Drop." : `No quedó pendiente para Drop: ${eCola.message}`);
   const antesTexto = textoDireccionCR({ provincia: (antes?.provincia as string | null) ?? null, canton: (antes?.corregimiento as string | null) ?? null, direccion: (antes?.direccion as string | null) ?? null });
   const linea = `Dirección cambiada en Shopify${"error" in ic ? "" : " e iComfly"}; pendiente en Drop: ${textoDireccionCR(d)} (antes: ${antesTexto})`.slice(0, 1000);
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
