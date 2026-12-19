@@ -3,6 +3,7 @@
 // Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cargarCierres } from "./cierre-mes";
 import { cargarContextoCostos, cargarCostosPorMes } from "./costos-pedidos";
 import { armarVista, elegirVista, leerMeses, mesAnterior, type ColumnaVista, type FilaResumen, type VistaElegida } from "./resumen-mensual";
 
@@ -54,6 +55,17 @@ export async function cargarResumenDropi(
     } catch {
       // El coste es un dato de más: si falla, el resto del resumen sale igual.
     }
+  }
+  // Los meses cerrados (Cierre de mes, 1052) salen con las cifras de la foto del cierre: un pago que llegue después no los cambia.
+  const cierres = await cargarCierres(supabase, paisId);
+  for (const cierre of cierres) {
+    const i = meses.findIndex((m) => m.periodo === cierre.mes);
+    if (i < 0) continue;
+    const foto = leerMeses([{ ...cierre.resumen, periodo: cierre.mes }])[0];
+    if (opciones.conCostos && cierre.costeProductos !== null) foto.coste_productos = cierre.costeProductos;
+    else if (!opciones.conCostos) delete foto.coste_productos;
+    foto.cerrado = true;
+    meses[i] = foto;
   }
   return { vista, enCurso, ...armarVista(meses, vista, enCurso) };
 }

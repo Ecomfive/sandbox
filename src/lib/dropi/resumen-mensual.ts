@@ -34,6 +34,8 @@ export interface MesDropi {
   entregados_sin_detalle?: number;
   /** Unidades entregadas de productos que no se pudieron costear (por revisar o sin compra). */
   unidades_sin_costo?: number;
+  /** El mes ya está cerrado (Pedidos Dropi › Cierre de mes, 1052): sus cifras son las de la foto del cierre. */
+  cerrado?: boolean;
 }
 
 /** Lo que la bodega B280 (fulfillment de Dropi en Panamá) cobra por cada orden que sale de ella, en cualquier estado. */
@@ -219,7 +221,7 @@ export interface ColumnaVista {
  * su total. `meses` trae los meses del año elegido y, si hace falta, el anterior al elegido.
  */
 export function armarVista(meses: MesDropi[], vista: VistaElegida, enCurso: string): { columnas: ColumnaVista[]; filas: FilaResumen[] } {
-  const titulo = (m: MesDropi): ColumnaVista => ({ titulo: mesCorto(m.periodo), tipo: "mes", ...(m.periodo === enCurso ? { nota: "en curso" } : {}) });
+  const titulo = (m: MesDropi): ColumnaVista => ({ titulo: mesCorto(m.periodo), tipo: "mes", ...(m.periodo === enCurso ? { nota: "en curso" } : m.cerrado ? { nota: "cerrado" } : {}) });
   if (vista.mes === null) {
     const delAnio = meses.filter((m) => m.periodo.startsWith(vista.anio));
     const columnas = delAnio.map(titulo);
