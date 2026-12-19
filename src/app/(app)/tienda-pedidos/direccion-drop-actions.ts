@@ -81,6 +81,56 @@ async function tiendasCR(usuario: UsuarioActual): Promise<{ id: string; nombre: 
 }
 
 /** El último cambio de dirección del pedido para Drop (la ficha): el abierto o, si no hay, el último aplicado. */
+// Un cambio que ya no hace falta pasar no se queda como error para siempre (19 dic 2026, Hernán: «no debería quedar como un error permanente, sino que se corrija»):
+// - si el pedido ya se entregó, se devolvió o se canceló, se cierra solo;
+// - si Drop ya tiene esa dirección, al reintentar queda «Pasada a Drop» (la extensión lo ve sin editar);
+// - si vale lo que tiene Drop (alguien la corrigió allá) o Drop ya no deja editarlo, «Dejar como está en Drop» lo cierra.
+// Cerrado = estado «reemplazado» (deja de salir), con la razón en `ultimo_error` y una línea en la cronología.
+const FASES_CERRADAS: Record<string, string> = { entregada: "entregado", devuelta: "devuelto", cancelada: "cancelado" };
+
+async function cerrarLosQueYaNoAplican(supabase: ReturnType<typeof createServiceClient>, filas: Fila[]): Promise<Set<string>> {
+  const abiertas = filas.filter((f) => f.estado === "pendiente" || f.estado === "error");
+  const cerradas = new Set<string>();
+  if (!abiertas.length) return cerradas;
+  const { data: ordenes } = await supabase.from("ven_ordenes").select("id, fase").in("id", [...new Set(abiertas.map((f) => f.orden_id as string))]);
+  const fase = new Map((ordenes ?? []).map((o) => [o.id as string, String(o.fase ?? "")]));
+  const ahora = new Date().toISOString();
+  for (const f of abiertas) {
+    const como = FASES_CERRADAS[fase.get(f.orden_id as string) ?? ""];
+    if (!como) continue;
+    const razon = `Se cerró solo: el pedido ya está ${como}, no hace falta pasar la dirección a Drop.`;
+    const { error } = await supabase.from("ven_cambios_drop").update({ estado: "reemplazado", ultimo_error: razon, actualizado_en: ahora }).eq("id", f.id).in("estado", ["pendiente", "error"]);
+    if (error) continue;
+    cerradas.add(f.id as string);
+    await supabase.from("ven_orden_notas").insert({ orden_id: f.orden_id, texto: razon, autor: "Sistema" });
+  }
+  return cerradas;
+}
+
+/** «Dejar como está en Drop»: cierra un cambio que no se va a pasar (vale lo que tiene Drop, o Drop ya no deja editarlo). Deja de salir como pendiente o con error. */
+export async function dejarComoEstaEnDrop(id: string): Promise<{ ok: true } | { error: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !edita(usuario)) return { error: "No tienes permiso para actualizar pedidos." };
+  if (!UUID.test(String(id ?? ""))) return { error: "Cambio no válido." };
+  const tiendas = await tiendasCR(usuario);
+  if ("error" in tiendas) return tiendas;
+  const supabase = createServiceClient();
+  const { data: c, error } = await supabase.from("ven_cambios_drop").select("id, orden_id, tienda_id, estado").eq("id", id).maybeSingle();
+  if (error) return { error: falta(error.message) ? SIN_MIGRACION : error.message };
+  if (!c || !tiendas.some((t) => t.id === c.tienda_id)) return { error: "No se encontró el cambio." };
+  if (!["pendiente", "error"].includes(c.estado as string)) return { ok: true };
+  const quien = (usuario.nombre || usuario.email || "Alguien").trim();
+  const razon = `${quien} lo dejó como está en Drop: no se pasa este cambio.`;
+  const { error: e2 } = await supabase
+    .from("ven_cambios_drop")
+    .update({ estado: "reemplazado", ultimo_error: razon, actualizado_en: new Date().toISOString() })
+    .eq("id", id)
+    .in("estado", ["pendiente", "error"]);
+  if (e2) return { error: e2.message };
+  await supabase.from("ven_orden_notas").insert({ orden_id: c.orden_id, texto: `Dirección en Drop: se dejó la que tiene Drop (no se pasó el cambio del sistema).`, autor: quien });
+  return { ok: true };
+}
+
 export async function cambioDropDeOrden(ordenId: string): Promise<{ cambio: CambioDrop | null; puedeEscribir: boolean } | { error: string }> {
   const usuario = await getUsuarioActual();
   if (!usuario || !ve(usuario)) return { error: "No tienes permiso." };
@@ -92,6 +142,7 @@ export async function cambioDropDeOrden(ordenId: string): Promise<{ cambio: Camb
   if (error) return falta(error.message) ? { cambio: null, puedeEscribir: false } : { error: error.message };
   const f = (data ?? [])[0] as Fila | undefined;
   if (f && !tiendas.some((t) => t.id === f.tienda_id)) return { cambio: null, puedeEscribir: false };
+  if (f && (await cerrarLosQueYaNoAplican(supabase, [f])).has(f.id as string)) return { cambio: null, puedeEscribir: edita(usuario) };
   return { cambio: f ? aCambio(f, new Map(tiendas.map((t) => [t.id, t.nombre]))) : null, puedeEscribir: edita(usuario) };
 }
 
@@ -113,7 +164,8 @@ export async function cambiosDropAbiertos(tiendaId: string | null): Promise<{ ab
   const e = abiertos.error ?? recientes.error;
   if (e) return { error: falta(e.message) ? SIN_MIGRACION : e.message };
   const nombres = new Map(tiendas.map((t) => [t.id, t.nombre]));
-  return { abiertos: (abiertos.data ?? []).map((f) => aCambio(f as Fila, nombres)), recientes: (recientes.data ?? []).map((f) => aCambio(f as Fila, nombres)), puedeEscribir: edita(usuario) };
+  const cerradas = await cerrarLosQueYaNoAplican(supabase, (abiertos.data ?? []) as Fila[]);
+  return { abiertos: (abiertos.data ?? []).filter((f) => !cerradas.has(f.id as string)).map((f) => aCambio(f as Fila, nombres)), recientes: (recientes.data ?? []).map((f) => aCambio(f as Fila, nombres)), puedeEscribir: edita(usuario) };
 }
 
 /** Lo que pasó al pasar un cambio a Drop con la extensión: aplicado (con lo que Drop muestra) o el error, para reintentarlo. */

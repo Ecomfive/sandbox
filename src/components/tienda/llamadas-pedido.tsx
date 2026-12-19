@@ -92,7 +92,7 @@ function FilaLlamada({ l, conPedido = false }: { l: Llamada; conPedido?: boolean
 }
 
 /** El registro de llamadas de un pedido, con «Llamar». Se vuelve a leer al minuto de llamar para traer lo que dice Zadarma. */
-export function LlamadasDelPedido({ ordenId }: { ordenId: string }) {
+export function LlamadasDelPedido({ ordenId, enSeccion = false }: { ordenId: string; enSeccion?: boolean }) {
   const [datos, setDatos] = useState<LlamadasDelPedido | null>(null);
   const relojes = useRef<ReturnType<typeof setTimeout>[]>([]);
   const cargar = useCallback(
@@ -107,15 +107,16 @@ export function LlamadasDelPedido({ ordenId }: { ordenId: string }) {
     const r = relojes.current;
     return () => r.forEach(clearTimeout);
   }, [cargar]);
-  if (!datos || (!datos.disponible && !datos.llamadas.length)) return null;
+  if (!datos) return enSeccion ? <p className="m-0 text-xs text-muted-foreground">Leyendo las llamadas…</p> : null;
+  if (!datos.disponible && !datos.llamadas.length) return enSeccion ? <p className="m-0 text-xs text-muted-foreground">{datos.motivo ?? "Este país todavía no llama con Zadarma."}</p> : null;
   const despuesDeLlamar = () => {
     void cargar();
     relojes.current.push(setTimeout(() => void cargar(), 75000), setTimeout(() => void cargar(), 180000));
   };
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2">
+    <div className={`flex flex-col gap-1.5 ${enSeccion ? "" : "rounded-lg border border-border px-3 py-2"}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] font-medium">Llamadas</span>
+        {!enSeccion && <span className="text-[13px] font-medium">Llamadas</span>}
         <span className="text-xs text-muted-foreground">{datos.llamadas.length === 1 ? "1 llamada" : datos.llamadas.length ? `${datos.llamadas.length} llamadas` : "ninguna todavía"}</span>
         {datos.puedeLlamar && (
           <span className="ms-auto">

@@ -12,7 +12,7 @@ import { formatearFechaHora } from "@/lib/formato";
 import { textoDireccionCR } from "@/lib/tienda/direccion-cr";
 import { cantonCR, cantonesCR, distritoCR, distritosCR, provinciaCR, provinciaDeCanton, provinciasCR } from "@/lib/tienda/geografia-cr";
 import { cambiarDireccionCostaRica } from "@/app/(app)/tienda-pedidos/gestion-actions";
-import { cambioDropDeOrden, cambiosDropAbiertos, resultadoCambioDrop, type CambioDrop } from "@/app/(app)/tienda-pedidos/direccion-drop-actions";
+import { cambioDropDeOrden, cambiosDropAbiertos, dejarComoEstaEnDrop, resultadoCambioDrop, type CambioDrop } from "@/app/(app)/tienda-pedidos/direccion-drop-actions";
 
 // Cambio de dirección de Costa Rica (19 dic 2026, pedido de Hernán). La asesora elige provincia, cantón y distrito (la lista de Drop) y escribe la dirección exacta: el sistema la cambia en
 // Shopify e iComfly y la deja PENDIENTE en Drop. «Actualizar en Drop» la pasa con la extensión «Ecomfive · Dropi» (0.12.0) desde la pestaña de Drop, con la sesión de dropshipper de la
@@ -48,6 +48,42 @@ function EstadoCambio({ c }: { c: CambioDrop }) {
 }
 
 /** El botón que pasa uno o varios cambios a Drop, con el error de cada uno a la vista. */
+/** «Dejar como está en Drop»: cierra un cambio con error que no se va a pasar (vale lo que tiene Drop, o Drop ya no deja editarlo), para que no quede como error para siempre. */
+function BotonDejar({ c, alTerminar }: { c: CambioDrop; alTerminar: () => void }) {
+  const { mostrarToast } = useToast();
+  const [seguro, setSeguro] = useState(false);
+  const [pendiente, empezar] = useTransition();
+  if (!seguro)
+    return (
+      <button type="button" onClick={() => setSeguro(true)} className={`min-h-8 rounded-md border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted ${anilloFoco}`}>
+        Dejar como está en Drop
+      </button>
+    );
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span>¿Cerrar este cambio sin pasarlo? Drop se queda con su dirección.</span>
+      <button
+        type="button"
+        disabled={pendiente}
+        onClick={() =>
+          empezar(async () => {
+            const r = await dejarComoEstaEnDrop(c.id).catch(() => ({ error: "No se pudo cerrar." }));
+            if ("error" in r) mostrarToast(r.error, "destructive");
+            else mostrarToast("Listo: se dejó la dirección que tiene Drop.");
+            alTerminar();
+          })
+        }
+        className={`min-h-8 rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50 ${anilloFoco}`}
+      >
+        {pendiente ? "Cerrando…" : "Sí, cerrarlo"}
+      </button>
+      <button type="button" onClick={() => setSeguro(false)} className={`min-h-8 rounded-md border border-border bg-card px-3 text-xs ${anilloFoco}`}>
+        No
+      </button>
+    </span>
+  );
+}
+
 function BotonDrop({ cambios, alTerminar, texto, forzar = false }: { cambios: CambioDrop[]; alTerminar: () => void; texto: string; forzar?: boolean }) {
   const { mostrarToast } = useToast();
   const [corriendo, setCorriendo] = useState(false);
@@ -202,10 +238,11 @@ export function DireccionCostaRica({
             <div className="flex flex-wrap items-start gap-2">
               <BotonDrop cambios={[cambio]} texto={cambio.estado === "error" ? "Reintentar en Drop" : "Actualizar en Drop"} alTerminar={() => void cargar().then(() => router.refresh())} />
               {cambio.conflicto && <BotonDrop cambios={[cambio]} forzar texto="Pasar de todas formas" alTerminar={() => void cargar().then(() => router.refresh())} />}
+              {cambio.estado === "error" && <BotonDejar c={cambio} alTerminar={() => void cargar().then(() => router.refresh())} />}
             </div>
           )}
           {cambio.conflicto && cambio.estado === "error" && (
-            <p className="m-0 text-muted-foreground">Revisa cuál vale. Si vale la de Drop, cámbiala aquí igual a la de Drop; si vale la del sistema, «Pasar de todas formas» la pone en Drop.</p>
+            <p className="m-0 text-muted-foreground">Revisa cuál vale. Si vale la de Drop, «Dejar como está en Drop» cierra el aviso; si vale la del sistema, «Pasar de todas formas» la pone en Drop.</p>
           )}
         </div>
       )}
@@ -336,6 +373,7 @@ export function CambiosPendientesDrop({ tiendaId }: { tiendaId: string | null })
                 <span className="ms-auto flex flex-wrap gap-2">
                   <BotonDrop cambios={[c]} texto="Reintentar" alTerminar={terminar} />
                   {c.conflicto && <BotonDrop cambios={[c]} forzar texto="Pasar de todas formas" alTerminar={terminar} />}
+                  <BotonDejar c={c} alTerminar={terminar} />
                 </span>
               )}
             </div>
