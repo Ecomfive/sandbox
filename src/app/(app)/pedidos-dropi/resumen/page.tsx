@@ -4,9 +4,13 @@ import { MarcoTabla } from "@/components/panel/piezas-panel";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { Pagina } from "@/components/ui/pagina";
+import Link from "next/link";
 import { requireModulo } from "@/lib/auth";
+import { cargarRevisionDeMes } from "@/lib/dropi/cargar-revision-cierre";
 import { cargarResumenDropi } from "@/lib/dropi/cargar-resumen";
-import { mesCorto, type ColumnaVista, type FilaResumen } from "@/lib/dropi/resumen-mensual";
+import { cargarCierres, etiquetaCierre, mesTerminado } from "@/lib/dropi/cierre-mes";
+import { columnaDinero, columnaPedidos, type BloqueColumna, type LineaColumna } from "@/lib/dropi/resumen-columnas";
+import { mesCorto, mesesEntre, type ColumnaVista, type FilaResumen, type FormatoFila } from "@/lib/dropi/resumen-mensual";
 import { formatearMoneda } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
 import { PAIS_HOJA_COSTOS } from "@/lib/finanzas/sincronizar-costos-compras";
@@ -53,7 +57,31 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
     );
   }
 
-  const { vista, enCurso, columnas, filas } = r;
+  const { vista, enCurso, columnas, filas, meses, primerMes } = r;
+  // El mes elegido en dos columnas (solo con un mes, no con todo el año): pedidos a la izquierda, dinero y revisión a la derecha.
+  const mesElegido = vista.mes ? meses.find((m) => m.periodo === vista.mes) : undefined;
+  let izquierda: BloqueColumna[] = [];
+  let derecha: BloqueColumna[] = [];
+  let revision: { revisiones: { id: string; nivel: "ok" | "info" | "aviso"; texto: string; href?: string; etiquetaHref?: string }[]; estado: "abierto" | "cerrado" | "en_curso" } | null = null;
+  if (mesElegido && vista.mes) {
+    const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+    const cierres = await cargarCierres(supabase, pais.id);
+    const cerrados = new Set(cierres.map((c) => c.mes));
+    const terminado = mesTerminado(vista.mes, hoy);
+    const estado = cerrados.has(vista.mes) ? "cerrado" : terminado ? "abierto" : "en_curso";
+    const rev = await cargarRevisionDeMes(supabase, {
+      paisId: pais.id,
+      paisCodigo: pais.codigo,
+      mes: vista.mes,
+      puedeVerCostos: conCostos,
+      mesesAnterioresAbiertos: mesesEntre(primerMes, vista.mes).filter((m) => m < vista.mes! && mesTerminado(m, hoy) && !cerrados.has(m)),
+      conRevision: estado === "abierto",
+    });
+    const sinLlegada = "error" in rev.seguimiento ? null : rev.seguimiento.porAlerta.devolucion_sin_llegada;
+    izquierda = columnaPedidos(mesElegido, sinLlegada, `/pedidos-dropi/seguimiento?mes=${vista.mes}&alerta=devolucion_sin_llegada`);
+    derecha = columnaDinero(mesElegido);
+    revision = { revisiones: rev.revisiones, estado };
+  }
   const mesParam = vista.mes ?? "todo";
   const opcionesMes = [
     { valor: "todo", etiqueta: `Todo ${vista.anio}`, href: conVista(RUTA, vista.anio, "todo") },
@@ -68,6 +96,35 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
     if (f.formato === "porcentaje") return `${signo}${(n * 100).toLocaleString("es-PA", { maximumFractionDigits: 1 })} ${conSigno ? "pp" : "%"}`;
     return `${signo}${n.toLocaleString("es-PA")}`;
   };
+  const valorLinea = (l: LineaColumna) => {
+    if (l.valor === null) return "—";
+    const f: FormatoFila = l.formato;
+    if (f === "dinero") return formatearMoneda(l.valor, pais.codigo);
+    if (f === "porcentaje") return `${(l.valor * 100).toLocaleString("es-PA", { maximumFractionDigits: 1 })} %`;
+    return l.valor.toLocaleString("es-PA");
+  };
+  const bloque = (b: BloqueColumna) => (
+    <section key={b.titulo} aria-label={b.titulo} className="rounded-xl border border-border bg-card p-4">
+      <h3 className="m-0 text-xs font-semibold tracking-wide text-primario uppercase">{b.titulo}</h3>
+      {b.nota ? <p className="m-0 mt-0.5 text-xs text-muted-foreground">{b.nota}</p> : null}
+      <dl className="m-0 mt-2 flex flex-col text-[13px]">
+        {b.lineas.map((l, i) => (
+          <div key={i} title={l.nota} className={`flex items-baseline justify-between gap-3 border-b border-border/45 py-1 last:border-b-0 ${l.tipo === "detalle" || l.tipo === "aviso" ? "pl-4" : ""} ${l.tipo === "total" ? "font-semibold" : ""}`}>
+            <dt className={`${l.tipo === "aviso" ? "text-primario" : l.tipo === "detalle" ? "text-muted-foreground" : ""}`}>
+              {l.href ? (
+                <Link href={l.href} className="underline">
+                  {l.etiqueta}
+                </Link>
+              ) : (
+                l.etiqueta
+              )}
+            </dt>
+            <dd className={`m-0 whitespace-nowrap tabular-nums ${l.valor === null || l.valor === 0 ? "text-muted-foreground" : ""}`}>{valorLinea(l)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
   const celda = (f: FilaResumen, v: number | null, c: ColumnaVista) => (v === null ? (f.tipo === "pendiente" && c.tipo !== "diferencia" ? "Pendiente" : "—") : formato(f, v, c.tipo === "diferencia"));
   const fondo = (c: ColumnaVista) => (c.tipo === "mes" ? "" : "bg-primario-suave/60");
 
@@ -75,7 +132,7 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
     <Pagina ancho="ancha" className="flex flex-col gap-3">
       <EncabezadoPagina titulo="Resumen de Dropi" oculto>
         Lo de {pais.nombre} en Dropi, como la pestaña RESUMEN del sheet «ECOMFIVE DROPI 2026»: los pedidos por la fecha del pedido y la billetera
-        por la fecha del movimiento. Elige un mes (se compara con el anterior) o todo el año. Se actualiza solo con la lectura diaria de Dropi.
+        por la fecha del movimiento. Elige un mes (pedidos a la izquierda, dinero y lo que hay que revisar a la derecha, y debajo la tabla contra el mes anterior) o todo el año. Se actualiza solo con la lectura diaria de Dropi.
       </EncabezadoPagina>
       <div className="flex flex-wrap items-center gap-2">
         <ControlSegmentado etiqueta="Elegir año" opciones={opcionesAnio} elegido={vista.anio} />
@@ -90,6 +147,46 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
           Descargar Excel
         </a>
       </div>
+      {mesElegido && vista.mes && revision ? (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="flex flex-col gap-3">{izquierda.map(bloque)}</div>
+          <div className="flex flex-col gap-3">
+            {derecha.map(bloque)}
+            <section aria-label="Por revisar antes de cerrar" className="rounded-xl border border-border bg-card p-4">
+              <h3 className="m-0 text-xs font-semibold tracking-wide text-primario uppercase">Por revisar antes de cerrar</h3>
+              {revision.estado === "cerrado" ? (
+                <p className="m-0 mt-1 text-[13px]">
+                  Este mes ya está cerrado: <strong className="font-semibold">{etiquetaCierre(vista.mes)}</strong>. Sus cifras no cambian.{" "}
+                  <Link href={`/pedidos-dropi/cierre?mes=${vista.mes}`} className="underline">
+                    Ver el cierre
+                  </Link>
+                </p>
+              ) : revision.estado === "en_curso" ? (
+                <p className="m-0 mt-1 text-[13px] text-muted-foreground">El mes en curso todavía no se puede cerrar.</p>
+              ) : (
+                <>
+                  <ul className="m-0 mt-1 flex list-none flex-col gap-1.5 p-0 text-[13px]">
+                    {revision.revisiones.map((x) => (
+                      <li key={x.id} className="flex flex-wrap items-baseline gap-x-2">
+                        <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${x.nivel === "aviso" ? "bg-primario" : "bg-muted-foreground"}`} />
+                        <span>{x.texto}</span>
+                        {x.href ? (
+                          <Link href={x.href} className="underline">
+                            {x.etiquetaHref}
+                          </Link>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <Link href={`/pedidos-dropi/cierre?mes=${vista.mes}`} className="mt-2 inline-block text-[13px] font-medium underline">
+                    Ir a cerrar el mes
+                  </Link>
+                </>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : null}
       <MarcoTabla ariaLabel="Resumen de Dropi">
         <table className="w-full border-collapse text-[13px]">
           <thead>

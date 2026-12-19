@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cargarCierres } from "./cierre-mes";
 import { cargarContextoCostos, cargarCostosPorMes } from "./costos-pedidos";
-import { armarVista, elegirVista, leerMeses, mesAnterior, type ColumnaVista, type FilaResumen, type VistaElegida } from "./resumen-mensual";
+import { armarVista, elegirVista, leerMeses, mesAnterior, type ColumnaVista, type FilaResumen, type MesDropi, type VistaElegida } from "./resumen-mensual";
 
 export const SIN_MIGRACION_RESUMEN_DROPI = "Falta correr la migración 0340 en Supabase (resumen mensual de Dropi).";
 
@@ -16,6 +16,10 @@ export interface ResumenDropiVista {
   enCurso: string;
   columnas: ColumnaVista[];
   filas: FilaResumen[];
+  /** Los meses leídos (ya con costes y cierres): para el resumen en dos columnas de un mes. */
+  meses: MesDropi[];
+  /** El primer mes con pedidos de Dropi guardados (`AAAA-MM-01`). */
+  primerMes: string;
 }
 
 /** La vista pedida (`?anio=`, `?mes=`): null si el país todavía no tiene pedidos de Dropi guardados. */
@@ -67,5 +71,5 @@ export async function cargarResumenDropi(
     foto.cerrado = true;
     meses[i] = foto;
   }
-  return { vista, enCurso, ...armarVista(meses, vista, enCurso) };
+  return { vista, enCurso, meses, primerMes: `${String(primero.fecha).slice(0, 7)}-01`, ...armarVista(meses, vista, enCurso) };
 }

@@ -54,7 +54,7 @@ export interface FilaResumen {
 }
 
 /** Los estados que pidió María José van primero; los demás, de mayor a menor en el período. */
-const ESTADOS_PRIMERO = ["ENTREGADO", "DEVOLUCION", "EN REPARTO", "NOVEDAD", "SINIESTRO"];
+export const ESTADOS_PRIMERO = ["ENTREGADO", "DEVOLUCION", "EN REPARTO", "NOVEDAD", "SINIESTRO"];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0) || 0);
