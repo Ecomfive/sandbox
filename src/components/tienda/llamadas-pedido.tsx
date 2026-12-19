@@ -116,7 +116,7 @@ export function LlamadasDelPedido({ ordenId }: { ordenId: string }) {
     <div className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[13px] font-medium">Llamadas</span>
-        <span className="text-xs text-muted-foreground">{datos.llamadas.length ? `${datos.llamadas.length} desde el sistema` : "ninguna todavía"}</span>
+        <span className="text-xs text-muted-foreground">{datos.llamadas.length === 1 ? "1 llamada" : datos.llamadas.length ? `${datos.llamadas.length} llamadas` : "ninguna todavía"}</span>
         {datos.puedeLlamar && (
           <span className="ms-auto">
             <BotonLlamar ordenId={ordenId} alLlamar={despuesDeLlamar} />

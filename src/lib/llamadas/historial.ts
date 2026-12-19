@@ -94,9 +94,13 @@ const DISPOSICIONES: Record<string, string> = {
 
 export const textoDisposicion = (d: string | null | undefined): string => (d ? (DISPOSICIONES[d.toLowerCase()] ?? d) : "");
 
-/** 245 → «4 min 5 s». */
+/**
+ * La duración. El historial de Zadarma la da en minutos cobrados (redondea hacia arriba: 60 = hasta 1 min, 120 = entre 1 y 2 min), así que un múltiplo de 60 se muestra como
+ * rango; si algún día llega en segundos exactos (245), «4 min 5 s».
+ */
 export function textoDuracion(s: number | null | undefined): string {
-  if (s === null || s === undefined) return "";
+  if (s === null || s === undefined || s <= 0) return "";
   const m = Math.floor(s / 60);
+  if (s % 60 === 0) return m === 1 ? "hasta 1 min" : `${m - 1} a ${m} min`;
   return m ? `${m} min ${s % 60} s` : `${s} s`;
 }

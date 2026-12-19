@@ -23,7 +23,7 @@ export function RegistroDeLlamadas() {
         </h2>
         {datos && datos.llamadas.length > 0 && (
           <span className="text-xs text-muted-foreground">
-            {datos.llamadas.length} llamadas · {contestadas.length} contestadas · {minutos} min hablados
+            {datos.llamadas.length} llamadas · {contestadas.length} contestadas · {minutos} min cobrados por Zadarma
           </span>
         )}
         <button type="button" onClick={cargar} disabled={pendiente} className={`ms-auto min-h-8 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`}>

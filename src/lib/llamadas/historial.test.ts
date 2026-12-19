@@ -34,4 +34,7 @@ test("cada llamada con su fila del historial", () => {
   assert.equal(m.get("L2")?.id, "c");
   assert.equal(m.has("L3"), false);
   assert.equal(textoDuracion(95), "1 min 35 s");
+  assert.equal(textoDuracion(60), "hasta 1 min");
+  assert.equal(textoDuracion(120), "1 a 2 min");
+  assert.equal(textoDuracion(0), "");
 });
