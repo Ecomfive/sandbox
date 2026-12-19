@@ -14,6 +14,7 @@ import {
   suscripcionDelCobro,
   consultaGmail,
   correoDe,
+  dominioDe,
   INSTRUCCIONES_CORREO,
   leerMensajeGmail,
   leerRespuestaCobro,
@@ -214,10 +215,12 @@ async function guardarFactura(
   pdf: { bytes: Buffer; nombre: string } | null,
 ): Promise<"nueva" | "sola" | "repetida" | { error: string }> {
   const clave = claveServicio(cobro.servicio ?? cobro.proveedor);
-  // La misma factura puede llegar a dos personas (copia): mismo servicio, número y monto.
+  // La misma factura puede llegar a dos personas (copia): mismo servicio, número, monto y dominio del remitente. Sin comparar el
+  // remitente, un correo falso con el número de una factura real futura haría que la real se descarte como «repetida».
+  const dominio = dominioDe(correo.de);
   if (clave && cobro.numero) {
-    const { data: igual } = await supabase.from("fac_facturas").select("id").eq("clave_servicio", clave).eq("numero", cobro.numero).eq("total", cobro.total).limit(1);
-    if (igual?.length) return "repetida";
+    const { data: iguales } = await supabase.from("fac_facturas").select("remitente").eq("clave_servicio", clave).eq("numero", cobro.numero).eq("total", cobro.total).limit(20);
+    if ((iguales ?? []).some((x) => dominioDe(String(x.remitente ?? "")) === dominio)) return "repetida";
   }
   const cuenta = correoDe(correo.para) ?? correoCuenta;
   const sus = await suscripcionDe(supabase, cobro, cuenta.endsWith("@ecomfive.io") ? cuenta : correoCuenta, persona);
@@ -266,7 +269,7 @@ async function guardarFactura(
   // Registrar sola: encendido, con tienda y tipo, en dólares y cerca del monto habitual (±20 %).
   const habitual = sus.monto_habitual === null ? null : Number(sus.monto_habitual);
   const cerca = habitual !== null && cobro.total !== null && Math.abs(cobro.total - habitual) <= Math.max(1, habitual * 0.2);
-  if (sus.registrar_solo && sus.unidad_id && sus.tipo_id && cobro.moneda === "USD" && cerca && cobro.fecha) {
+  if (sus.registrar_solo && sus.unidad_id && sus.tipo_id && cobro.moneda === "USD" && cerca && cobro.fecha && (await remitenteConocido(supabase, sus.id as string, f.id as string, correo))) {
     const r = await registrarFacturaEnLibro(
       supabase,
       f.id as string,
@@ -287,6 +290,24 @@ async function guardarFactura(
     if (!("error" in r)) return "sola";
   }
   return "nueva";
+}
+
+/**
+ * Para entrar sola al libro, el remitente tiene que estar comprobado por Google (DMARC) y su dominio tiene que ser el de una factura
+ * de esa misma suscripción que una persona ya registró a mano. Así un correo falso (o de un dominio parecido) queda por revisar.
+ */
+async function remitenteConocido(supabase: SupabaseClient, suscripcionId: string, facturaId: string, correo: CorreoLeido): Promise<boolean> {
+  if (!correo.dominioVerificado) return false;
+  const { data } = await supabase
+    .from("fac_facturas")
+    .select("remitente")
+    .eq("suscripcion_id", suscripcionId)
+    .eq("estado", "en_libro")
+    .eq("automatica", false)
+    .neq("id", facturaId)
+    .order("recibido_en", { ascending: false })
+    .limit(50);
+  return (data ?? []).some((x) => dominioDe(String(x.remitente ?? "")) === correo.dominioVerificado);
 }
 
 export const descripcionFactura = (f: { servicio: string | null; concepto: string | null; numero: string | null }) =>

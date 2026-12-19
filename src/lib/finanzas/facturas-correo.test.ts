@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claveServicio, consultaGmail, correoDe, htmlATexto, leerMensajeGmail, leerRespuestaCobro, palabraPlan, ritmoDeCobro, sumarMesesDia, suscripcionDelCobro } from "./facturas-correo";
+import { claveServicio, consultaGmail, correoDe, dominioDe, dominioVerificadoDe, htmlATexto, leerMensajeGmail, leerRespuestaCobro, palabraPlan, ritmoDeCobro, sumarMesesDia, suscripcionDelCobro } from "./facturas-correo";
 import { firmarStateGmail, leerConfigGmail, leerTokensGmail, urlAutorizacionGmail, variablesGmailFaltantes, verificarStateGmail } from "./facturas-gmail-oauth";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
@@ -158,4 +158,24 @@ test("la palabra del plan salta relleno, números y la marca", () => {
   // Una clave larga no pasa de 60 caracteres ni pierde el plan.
   const larga = suscripcionDelCobro({ servicio: "Servicio con un nombre larguísimo que no cabe entero en la clave", proveedor: null, plan: "Premium" });
   assert.ok(larga && larga.clave.length <= 60 && larga.clave.endsWith("-premium") && /^[a-z0-9-]+$/.test(larga.clave));
+});
+
+test("dominioVerificadoDe: solo la primera Authentication-Results de Gmail, con DMARC aprobado y el mismo dominio del From", () => {
+  const parte = (...headers: [string, string][]) => ({ headers: headers.map(([name, value]) => ({ name, value })) });
+  const BIEN = "mx.google.com;\r\n       dkim=pass header.i=@mail.anthropic.com;\r\n       spf=pass smtp.mailfrom=mail.anthropic.com;\r\n       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=mail.anthropic.com";
+  assert.equal(dominioVerificadoDe(parte(["Authentication-Results", BIEN], ["From", "Anthropic <invoice@mail.anthropic.com>"])), "mail.anthropic.com");
+  // DMARC que falla, From de otro dominio o sin cabecera: nada.
+  assert.equal(dominioVerificadoDe(parte(["Authentication-Results", BIEN.replace("dmarc=pass", "dmarc=fail")], ["From", "invoice@mail.anthropic.com"])), null);
+  assert.equal(dominioVerificadoDe(parte(["Authentication-Results", BIEN], ["From", "Anthropic <invoice@anthropic-billing.test>"])), null);
+  assert.equal(dominioVerificadoDe(parte(["From", "invoice@mail.anthropic.com"])), null);
+  // Una cabecera falsa que trae el propio correo queda debajo de la de Gmail: vale solo la primera.
+  const falsa = "mx.google.com; dmarc=pass header.from=mail.anthropic.com";
+  assert.equal(dominioVerificadoDe(parte(["Authentication-Results", "mx.google.com; dmarc=fail header.from=mail.anthropic.com"], ["Authentication-Results", falsa], ["From", "invoice@mail.anthropic.com"])), null);
+  // De otro servidor que no es Gmail: nada.
+  assert.equal(dominioVerificadoDe(parte(["Authentication-Results", "spoof.test; dmarc=pass header.from=mail.anthropic.com"], ["From", "invoice@mail.anthropic.com"])), null);
+});
+
+test("dominioDe: el dominio del correo en minúsculas", () => {
+  assert.equal(dominioDe("Stripe <Receipts@Stripe.COM>"), "stripe.com");
+  assert.equal(dominioDe("sin correo"), null);
 });
