@@ -21,7 +21,7 @@ export default async function PagosAsignadosPage() {
   return (
     <Pagina ancho="media" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Pagos asignados" oculto />
-      <ContadorPestana href="/compras/pagos-asignados" cantidad={panel.primeros.length + panel.recibida.length} />
+      <ContadorPestana href="/compras/pagos-asignados" cantidad={[...panel.primeros, ...panel.recibida].filter((f) => !f.soloVer).length} />
       {panel.sinMigracion ? (
         <p className="m-0 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Para usar Pagos asignados falta correr la migración 1005 en Supabase.</p>
       ) : (
