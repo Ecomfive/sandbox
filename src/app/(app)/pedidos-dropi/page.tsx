@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { cargarContextoCostos, cargarLineasDeOrdenes, costearOrden, costearProducto, type CostoOrden, type LineaCosto } from "@/lib/dropi/costos-pedidos";
+import { etiquetaCierre } from "@/lib/dropi/cierre-mes";
+import { grupoDeEstado } from "@/lib/dropi/estados-grupos";
 import { periodoDePedidos } from "@/lib/dropi/periodo-pedidos";
 import { cargarMovimientosDeOrdenes, comisionDeBodega, dineroDeOrden, nombreBodega } from "@/lib/dropi/pedidos-dinero";
 import { mesCorto, mesesEntre } from "@/lib/dropi/resumen-mensual";
@@ -63,10 +65,10 @@ export default async function PedidosDropiPage({
   const plataformaId = plataformaDropiId ?? "";
 
   /** Las órdenes de la tabla (una página de hasta 500): las del período, más el filtro de estados o solo las referencias dadas. */
-  const consultarOrdenes = (referencias?: string[], conTransportadora = true) => {
+  const consultarOrdenes = (referencias?: string[], columnasNuevas = ", transportadora, cierre_mes") => {
     let consulta = supabase
       .from("ordenes")
-      .select(`referencia_externa, cantidad, monto, estado, fecha, fecha_hora, bodega_id, guia${conTransportadora ? ", transportadora" : ""}, productos(sku, nombre)`)
+      .select(`referencia_externa, cantidad, monto, estado, fecha, fecha_hora, bodega_id, guia${columnasNuevas}, productos(sku, nombre)`)
       .eq("pais_id", pais.id)
       .eq("plataforma_id", plataformaId)
       .gte("fecha", desde)
@@ -78,12 +80,13 @@ export default async function PedidosDropiPage({
       .order("referencia_externa", { ascending: orden.ascending })
       .range((pagina - 1) * POR_PAGINA_SERVIDOR, pagina * POR_PAGINA_SERVIDOR - 1);
   };
-  // Sin la migración 1049 la columna «transportadora» no existe: se pide otra vez sin ella.
+  // Sin la migración 1049 (transportadora) o la 1052 (cierre) esas columnas no existen: se pide otra vez sin ellas.
   const leerOrdenes = async (referencias?: string[]) => {
-    const primero = await consultarOrdenes(referencias, true);
-    if (!primero.error) return primero.data as unknown as Record<string, unknown>[] | null;
-    const sin = await consultarOrdenes(referencias, false);
-    return sin.data as unknown as Record<string, unknown>[] | null;
+    for (const columnas of [", transportadora, cierre_mes", ", transportadora", ""]) {
+      const r = await consultarOrdenes(referencias, columnas);
+      if (!r.error) return r.data as unknown as Record<string, unknown>[] | null;
+    }
+    return null;
   };
 
   // El resumen (cuántas órdenes, cuánto suman, por estado y cuáles están en alerta) lo calcula la base: un renglón
@@ -147,6 +150,7 @@ export default async function PedidosDropiPage({
       estado,
       guia: (o.guia as string | null) ?? null,
       transportadora: (o.transportadora as string | null | undefined) ?? null,
+      cierre: typeof o.cierre_mes === "string" ? etiquetaCierre(o.cierre_mes) : grupoDeEstado(estado) === "no_cuentan" ? "—" : "Pendiente",
       bodega,
       bodegaTexto: nombreBodega(bodega),
       comision,

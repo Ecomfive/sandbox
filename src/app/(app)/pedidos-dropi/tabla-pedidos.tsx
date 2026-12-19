@@ -48,6 +48,8 @@ export interface FilaPedido {
   transportadora: string | null;
   bodega: number | null;
   bodegaTexto: string;
+  /** «CIERRE SEP-2026» si la orden ya entró a un cierre; «Pendiente» si no; «—» si no cuenta (cancelada, rechazada). */
+  cierre: string;
   /** La comisión de la bodega B280 (0 si es de otra). */
   comision: number;
   /** Pagada en cartera pero todavía no marcada ENTREGADO en Dropi. */
@@ -90,7 +92,7 @@ const ICONOS: Record<string, IconoComp> = {
 };
 
 type ColumnaId =
-  | "orden" | "fecha" | "estado" | "guia" | "transportadora" | "bodega" | "ids" | "unidades"
+  | "orden" | "fecha" | "estado" | "guia" | "transportadora" | "bodega" | "ids" | "unidades" | "cierre"
   | "total" | "ganancia" | "flete" | "recoleccion" | "comision" | "costo" | "costeReal"
   | "fechaPago" | "pagado" | "cobros" | "neto" | "estadoPago"
   | "llego" | "observacion";
@@ -104,6 +106,7 @@ const COLUMNAS: Record<ColumnaId, { label: string; numerica?: boolean; ayuda?: s
   bodega: { label: "Bodega" },
   ids: { label: "ID Dropi" },
   unidades: { label: "Unid.", numerica: true },
+  cierre: { label: "Cierre" },
   total: { label: "Total", numerica: true },
   ganancia: { label: "Ganancia", numerica: true, ayuda: "Lo que Dropi pagó de ganancia por esta orden (suma de todos sus pagos)" },
   flete: { label: "Flete", numerica: true, ayuda: "Cobros de flete de la billetera por esta orden" },
@@ -130,7 +133,7 @@ const VISTAS: { id: VistaId; label: string }[] = [
 ];
 
 const COLUMNAS_DE_VISTA: Record<VistaId, ColumnaId[]> = {
-  operacion: ["orden", "fecha", "estado", "guia", "transportadora", "bodega", "ids", "unidades"],
+  operacion: ["orden", "fecha", "estado", "guia", "transportadora", "bodega", "ids", "unidades", "cierre"],
   dinero: ["orden", "estado", "total", "ganancia", "flete", "recoleccion", "comision", "costo", "costeReal"],
   cartera: ["orden", "estado", "fechaPago", "pagado", "cobros", "neto", "estadoPago"],
   devolucion: ["orden", "estado", "guia", "transportadora", "llego", "observacion"],
@@ -208,6 +211,8 @@ export function TablaPedidos({
         return p.idsDropi || "—";
       case "unidades":
         return p.unidades;
+      case "cierre":
+        return p.cierre === "Pendiente" || p.cierre === "—" ? <span className="text-muted-foreground">{p.cierre}</span> : p.cierre;
       case "total":
         return formatearMoneda(p.monto, codigoPais);
       case "ganancia":
