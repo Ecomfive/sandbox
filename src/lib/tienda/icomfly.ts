@@ -326,7 +326,7 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
       const props = h.inputSchema && typeof h.inputSchema === "object" ? ((h.inputSchema as { properties?: Record<string, { description?: string; type?: string }> }).properties ?? {}) : {};
       const params = parametrosConObligatorios(h.inputSchema).join(", ");
       detalle.push(`  ${h.name}(${params}): ${(h.description ?? "").replace(/\s+/g, " ").slice(0, 400)}`);
-      for (const [k, v] of Object.entries(props).slice(0, 30)) if (v?.description) detalle.push(`    · ${k.slice(0, 40)}: ${String(v.description).replace(/\s+/g, " ").slice(0, 160)}`);
+      for (const [k, v] of Object.entries(props).slice(0, 30)) if (v?.description) detalle.push(`    · ${k.slice(0, 40)}: ${String(v.description).replace(/\s+/g, " ").slice(0, 700)}`);
     }
   }
   let reloj: ReturnType<typeof setTimeout> | undefined;
