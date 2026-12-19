@@ -6,7 +6,7 @@ import type { EntregaMonday } from "./entregas-monday";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { esEstadoPedido, type EstadoPedido, type PedidoResumen } from "./resumen";
-import { leerPeriodo, sumarDias, type EleccionPeriodo } from "./rango";
+import { leerPeriodo, sumarDias, type EleccionPeriodo, type IdAtajo } from "./rango";
 
 export interface Tienda {
   id: string;
@@ -60,8 +60,8 @@ export function tiendaElegida(tiendas: Tienda[], param: string | string[] | unde
  * El periodo elegido en la dirección (`?periodo=` con un atajo, o `?periodo=rango&desde=&hasta=`; 12 nov 2026: el selector de fechas con calendario,
  * src/lib/tienda/rango.ts). Sus días se calculan al cargar, con el «hoy» de las tiendas que se miran (`pedidosDeTiendas`).
  */
-export function periodoElegido(sp: { periodo?: string | string[]; desde?: string | string[]; hasta?: string | string[] }): EleccionPeriodo {
-  return leerPeriodo(sp.periodo, sp.desde, sp.hasta);
+export function periodoElegido(sp: { periodo?: string | string[]; desde?: string | string[]; hasta?: string | string[] }, porDefecto?: IdAtajo): EleccionPeriodo {
+  return leerPeriodo(sp.periodo, sp.desde, sp.hasta, porDefecto);
 }
 
 /** El primer día (AAAA-MM-DD, en Panamá) de un periodo de `dias` días que termina hoy. */
