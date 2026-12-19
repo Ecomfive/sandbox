@@ -50,6 +50,8 @@ export interface CorreoLeido {
   fecha: string | null;
   texto: string;
   pdfs: { nombre: string; attachmentId: string | null; data: string | null; bytes: number }[];
+  /** El dominio del remitente si Google lo comprobó (DMARC pasó y coincide con el «From»); null si no. Sin esto nada entra solo al libro. */
+  dominioVerificado: string | null;
 }
 
 const MAX_TEXTO = 8000;
@@ -80,6 +82,27 @@ export function htmlATexto(html: string): string {
 
 const cabecera = (p: ParteGmail | undefined, nombre: string) =>
   (p?.headers ?? []).find((h) => (h.name ?? "").toLowerCase() === nombre.toLowerCase())?.value?.trim() ?? "";
+
+/** El dominio de un correo («Nombre <a@Pagos.Stripe.com>» → «pagos.stripe.com»), o null. */
+export function dominioDe(cabeceraCorreo: string): string | null {
+  const c = correoDe(cabeceraCorreo);
+  const d = c?.split("@")[1]?.replace(/[^a-z0-9.-]/g, "") ?? "";
+  return d.includes(".") ? d : null;
+}
+
+/**
+ * El dominio del remitente que Google comprobó. Solo vale la PRIMERA cabecera Authentication-Results (la que Gmail pone arriba al
+ * recibir; las que trae el mensaje desde afuera quedan debajo y se ignoran), de mx.google.com, con dmarc=pass y header.from igual al
+ * dominio del «From». Cualquier otra cosa → null (el correo puede entrar como factura por revisar, pero nunca solo al libro).
+ */
+export function dominioVerificadoDe(p: ParteGmail | undefined): string | null {
+  const ar = cabecera(p, "Authentication-Results").toLowerCase();
+  if (!/^\s*mx\.google\.com\s*;/.test(ar)) return null;
+  const dmarc = ar.match(/(?:^|[;\s])dmarc=(\w+)[^;]*?header\.from=([a-z0-9.-]+)/);
+  if (!dmarc || dmarc[1] !== "pass") return null;
+  const de = dominioDe(cabecera(p, "From"));
+  return de && de === dmarc[2] ? de : null;
+}
 
 /** Saca de un mensaje los datos que importan: de, para, asunto, fecha, el texto (plano o del HTML) y sus PDF. */
 export function leerMensajeGmail(m: MensajeGmail): CorreoLeido | null {
@@ -112,6 +135,7 @@ export function leerMensajeGmail(m: MensajeGmail): CorreoLeido | null {
     fecha: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null,
     texto: texto.slice(0, MAX_TEXTO),
     pdfs: pdfs.slice(0, 3),
+    dominioVerificado: dominioVerificadoDe(m.payload),
   };
 }
 

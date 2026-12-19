@@ -210,9 +210,11 @@ export async function adjuntarComprobantePago(comprobanteId: string, ruta: unkno
   if (!usuario) return { error: "Vuelve a iniciar sesión." };
   const supabase = createServiceClient();
   const permisos = await permisosDePagos(supabase, usuario);
-  if (!permisos.puedeMarcar || !esUuid(comprobanteId)) {
+  // Sin permiso no se borra nada (19 dic 2026): la ruta llega del navegador y podría ser un archivo recién subido por otra persona.
+  if (!permisos.puedeMarcar) return { error: "No puedes cambiar pagos." };
+  if (!esUuid(comprobanteId)) {
     await borrarSiLibre(ruta);
-    return { error: permisos.puedeMarcar ? "Datos no válidos." : "No puedes cambiar pagos." };
+    return { error: "Datos no válidos." };
   }
   const { data: pago } = await supabase.from("compras_pagos_comprobantes").select("id, dia, ruta").eq("id", comprobanteId).maybeSingle();
   const { data: ordenes } = await supabase.from("compras_pagos_finanzas").select("compra_id").eq("comprobante_id", comprobanteId);
@@ -223,10 +225,7 @@ export async function adjuntarComprobantePago(comprobanteId: string, ruta: unkno
   }
   if (!permisos.todas) {
     const sinAcceso = await sinAccesoACompras(ids, usuario);
-    if (sinAcceso) {
-      await borrarSiLibre(ruta);
-      return { error: sinAcceso };
-    }
+    if (sinAcceso) return { error: sinAcceso };
   }
   const revisado = await revisarComprobante(ruta, nombre);
   if ("error" in revisado) return revisado;
@@ -321,18 +320,26 @@ export async function adjuntarFacturaCompra(compraId: string, ruta: unknown, nom
   const supabase = createServiceClient();
   const storage = supabase.storage.from(BUCKET);
   const esSuya = esUuid(compraId) && rutaEsFacturaDeCompra(ruta, compraId);
+  // Lo subido se borra al fallar solo cuando ya pasó el permiso y el acceso a la compra, y nunca si es la factura vigente de la compra
+  // (19 dic 2026: antes se borraba antes de revisar el permiso, y cualquiera con sesión podía borrar la factura guardada).
+  let puedeBorrar = false;
+  let vigente: string | null = null;
   const fallar = async (error: string) => {
-    if (esSuya) await storage.remove([ruta as string]).catch(() => undefined);
+    if (esSuya && puedeBorrar && ruta !== vigente) await storage.remove([ruta as string]).catch(() => undefined);
     return { error };
   };
   const permisos = await permisosDePagos(supabase, usuario);
-  if (!permisos.puedeMarcar) return fallar("No puedes subir facturas.");
+  if (!permisos.puedeMarcar) return { error: "No puedes subir facturas." };
   if (!esSuya) return { error: "La factura no es válida. Vuelve a adjuntarla." };
   if (!permisos.todas) {
     const sinAcceso = await sinAccesoACompras([compraId], usuario);
-    if (sinAcceso) return fallar(sinAcceso);
+    if (sinAcceso) return { error: sinAcceso };
   }
   const { data: compra, error: errCompra } = await supabase.from("wms_compras").select("id, numero, anulada_en, factura_ruta").eq("id", compraId).maybeSingle();
+  if (!errCompra) {
+    vigente = (compra?.factura_ruta as string | null) ?? null;
+    puedeBorrar = true;
+  }
   if (errCompra) return fallar(/factura_ruta|column|schema cache/i.test(errCompra.message) ? "Falta correr la migración 1016 en Supabase." : "No se pudo leer la compra.");
   if (!compra || compra.anulada_en) return fallar("Esa compra ya no existe o está anulada.");
   const { data, error } = await storage.download(ruta);
