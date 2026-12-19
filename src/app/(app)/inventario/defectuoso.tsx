@@ -114,6 +114,7 @@ export function PanelDefectuoso({
       )}
       <Ventana abierto={abierto} alCerrar={() => !pendiente && setAbierto(false)} ancho="sm" titulo={nombre ? `Defectuoso: ${nombre}` : "Productos defectuosos"}>
         <form
+          noValidate
           className="flex flex-col gap-4 p-5"
           onSubmit={(e) => {
             e.preventDefault();
@@ -178,6 +179,23 @@ export function PanelDefectuoso({
           ) : (
             <p className="m-0 text-[13px] text-muted-foreground">
               {nombre ? `${nombre} · ` : ""}{bodegas.length === 0 ? "Sin bodegas con unidades" : "Bodega"}: {bodegas[0]?.nombre} · {bodegas[0]?.disponible.toLocaleString("es-PA")} disponibles · {bodegas[0]?.danado.toLocaleString("es-PA")} defectuosas
+            </p>
+          )}
+          {accion !== "marcar" && bodega && bodega.danado <= 0 && (
+            <p role="status" className="m-0 flex flex-col items-start gap-1.5 rounded-lg border border-border bg-muted/50 px-3 py-2 text-[13px]">
+              <span>
+                En {bodega.nombre} no hay unidades defectuosas, y «{ETIQUETA_ACCION_DEFECTUOSO[accion]}» solo vale para las que ya están marcadas. Primero márcalas como defectuosas; después podrás devolverlas a disponible o darlas de baja.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccion("marcar");
+                  setError(null);
+                }}
+                className="cursor-pointer text-[13px] font-medium text-primario underline underline-offset-2"
+              >
+                Marcarlas como defectuosas
+              </button>
             </p>
           )}
           <label className="flex flex-col gap-1">
