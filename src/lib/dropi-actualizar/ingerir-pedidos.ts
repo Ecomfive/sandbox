@@ -19,6 +19,8 @@ export interface PedidoDropi {
   /** La bodega de Dropi de la que sale (en Panamá 280 = B280, que cobra comisión) y la guía (migración 0340). */
   warehouse_id?: number | null;
   shipping_guide?: string | null;
+  /** La transportadora (HL-EXPRESS, SERVIENTREGA…; migración 1049). */
+  shipping_company?: string | null;
 }
 
 /** Las líneas de un pedido como se guardan en `dropi_orden_lineas` (ver `lineasDePedido`). */
@@ -131,19 +133,20 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
       fecha_hora: orden.created_at,
       bodega_id: typeof orden.warehouse_id === "number" ? orden.warehouse_id : null,
       guia: orden.shipping_guide?.trim() || null,
+      transportadora: orden.shipping_company?.trim() || null,
     });
   }
   const repetidas = conSku.filter((o) => o.sku !== null).length - filasPorReferencia.size;
   const filas = Array.from(filasPorReferencia.values());
   // Sin la migración 0340 no hay bodega ni guía: se guarda como antes (y se avisa una vez).
   let sinBodega = false;
-  const sinNuevas = (lote: Record<string, unknown>[]) => lote.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== "bodega_id" && k !== "guia")));
+  const sinNuevas = (lote: Record<string, unknown>[]) => lote.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== "bodega_id" && k !== "guia" && k !== "transportadora")));
   for (const lote of enLotes(filas, 500)) {
     const filasLote = sinBodega ? sinNuevas(lote) : lote;
     let { error } = await supabase.from("ordenes").upsert(filasLote, { onConflict: "plataforma_id,referencia_externa" });
-    if (error && !sinBodega && /bodega_id|guia/.test(error.message)) {
+    if (error && !sinBodega && /bodega_id|guia|transportadora/.test(error.message)) {
       sinBodega = true;
-      log("Falta correr la migración 0340: los pedidos se guardan sin bodega ni guía.");
+      log("Faltan las migraciones 0340 o 1049: los pedidos se guardan sin bodega, guía ni transportadora.");
       ({ error } = await supabase.from("ordenes").upsert(sinNuevas(lote), { onConflict: "plataforma_id,referencia_externa" }));
     }
     if (error) throw new Error(`Error guardando ordenes: ${error.message}`);

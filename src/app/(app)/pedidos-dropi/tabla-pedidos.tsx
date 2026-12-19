@@ -10,17 +10,28 @@ import type { DescargaCompleta } from "@/components/tabla/boton-descargar";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { EncabezadoGrupo } from "@/components/tabla/encabezado-grupo";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
-import { useColumnas, type ColumnaDef } from "@/components/tabla/ganchos";
 import { Paginacion } from "@/components/tabla/paginacion";
 import { POR_PAGINA, textoEstadoTabla, useIrAPaginaArriba } from "@/components/tabla/usar-pagina-arriba";
 import { useTablaInteractiva } from "@/components/tabla/usar-tabla";
 import { toneEstadoPedido } from "@/lib/estados-pedido";
-import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
+import { formatearFecha, formatearMoneda } from "@/lib/formato";
 import { CalendarioIcon, EstadoIcon, GastoIcon, InventarioIcon, PedidoIcon, ProductoIcon } from "@/lib/nav-icons";
 import { notasPie, type NombreFilas } from "@/lib/tabla/pie";
 import type { Grupo } from "@/lib/tabla/vista";
+import { useState } from "react";
 import type { EstadoCosto } from "@/lib/dropi/costos-pedidos";
+import { ETIQUETA_ESTADO_PAGO, type EstadoPago, type MovimientoCartera } from "@/lib/dropi/pedidos-dinero";
 import { DEF_PEDIDOS } from "./def-pedidos";
+import { FichaPedido } from "./ficha-pedido";
+
+/** Un producto de la orden, con su costo si ya se calculó. */
+export interface LineaFila {
+  nombre: string | null;
+  dropiId: number | null;
+  cantidad: number;
+  costo: number | null;
+  estadoCosto: EstadoCosto | null;
+}
 
 /** Una orden de Dropi lista para dibujar (lo que llega del servidor ya resuelto). */
 export interface FilaPedido {
@@ -28,10 +39,18 @@ export interface FilaPedido {
   fecha: string;
   fechaHora: string | null;
   producto: string | null;
-  cantidad: number;
+  /** Los ID de Dropi de sus productos («8980, 6577»). */
+  idsDropi: string;
+  unidades: number;
   monto: number;
   estado: string;
-  /** Liquidado en cartera pero todavía no marcado ENTREGADO en Dropi. */
+  guia: string | null;
+  transportadora: string | null;
+  bodega: number | null;
+  bodegaTexto: string;
+  /** La comisión de la bodega B280 (0 si es de otra). */
+  comision: number;
+  /** Pagada en cartera pero todavía no marcada ENTREGADO en Dropi. */
   alerta: boolean;
   /** El costo de la orden ENTREGADA (suma de sus líneas, hoja de Costos de producto; solo Panamá). null = no aplica o no se pudo calcular. */
   costo: number | null;
@@ -39,6 +58,21 @@ export interface FilaPedido {
   costoEstado: EstadoCosto | null;
   /** Por qué no hay costo (para el globo de ayuda). */
   costoMotivo: string | null;
+  /** Costo de producto + comisión + lo cobrado en la billetera por esta orden. null si falta el costo de una entregada. */
+  costeReal: number | null;
+  pagado: number;
+  nPagos: number;
+  fechaPago: string | null;
+  flete: number;
+  recoleccion: number;
+  devolucion: number;
+  cobros: number;
+  neto: number;
+  estadoPago: EstadoPago;
+  llegoDespacho: string | null;
+  observacion: string | null;
+  lineas: LineaFila[];
+  movimientos: MovimientoCartera[];
 }
 
 const NOMBRE_FILAS: NombreFilas = { singular: "orden", plural: "órdenes" };
@@ -51,21 +85,56 @@ const ICONOS: Record<string, IconoComp> = {
   fecha: CalendarioIcon,
   cantidad: InventarioIcon,
   monto: GastoIcon,
+  transportadora: InventarioIcon,
+  pago: GastoIcon,
 };
 
-type ColumnaId = "fecha" | "fechaHora" | "orden" | "producto" | "cantidad" | "monto" | "costo" | "estado";
+type ColumnaId =
+  | "orden" | "fecha" | "estado" | "guia" | "transportadora" | "bodega" | "ids" | "unidades"
+  | "total" | "ganancia" | "flete" | "recoleccion" | "comision" | "costo" | "costeReal"
+  | "fechaPago" | "pagado" | "cobros" | "neto" | "estadoPago"
+  | "llego" | "observacion";
 
-const COLUMNAS: (ColumnaDef & { id: ColumnaId })[] = [
-  { id: "fecha", label: "Fecha", ocultable: true },
-  { id: "fechaHora", label: "Fecha y hora del pedido", ocultable: true },
-  { id: "orden", label: "Orden", ocultable: false },
-  { id: "producto", label: "Producto", ocultable: true },
-  { id: "cantidad", label: "Cantidad", ocultable: true },
-  { id: "monto", label: "Monto", ocultable: true },
-  { id: "costo", label: "Costo producto", ocultable: true },
-  { id: "estado", label: "Estado", ocultable: true },
+const COLUMNAS: Record<ColumnaId, { label: string; numerica?: boolean; ayuda?: string }> = {
+  orden: { label: "Orden" },
+  fecha: { label: "Fecha" },
+  estado: { label: "Estado" },
+  guia: { label: "Guía" },
+  transportadora: { label: "Transportadora" },
+  bodega: { label: "Bodega" },
+  ids: { label: "ID Dropi" },
+  unidades: { label: "Unid.", numerica: true },
+  total: { label: "Total", numerica: true },
+  ganancia: { label: "Ganancia", numerica: true, ayuda: "Lo que Dropi pagó de ganancia por esta orden (suma de todos sus pagos)" },
+  flete: { label: "Flete", numerica: true, ayuda: "Cobros de flete de la billetera por esta orden" },
+  recoleccion: { label: "Costo dev. flete", numerica: true, ayuda: "Cobro de flete por recolectar la devolución" },
+  comision: { label: "Comisión B280", numerica: true },
+  costo: { label: "Costo producto", numerica: true },
+  costeReal: { label: "Coste real", numerica: true, ayuda: "Costo de producto + comisión B280 + fletes y cobros de la billetera de esta orden" },
+  fechaPago: { label: "Fecha de pago" },
+  pagado: { label: "Monto pagado", numerica: true },
+  cobros: { label: "Cobros", numerica: true, ayuda: "Todo lo que Dropi cobró de la billetera por esta orden (fletes, garantías, correcciones)" },
+  neto: { label: "Neto", numerica: true, ayuda: "Entradas menos salidas de todos los movimientos de la orden, de cualquier mes" },
+  estadoPago: { label: "Pago" },
+  llego: { label: "Llegó a despacho" },
+  observacion: { label: "Observación" },
+};
+
+type VistaId = "operacion" | "dinero" | "cartera" | "devolucion";
+
+const VISTAS: { id: VistaId; label: string }[] = [
+  { id: "operacion", label: "Operación" },
+  { id: "dinero", label: "Dinero" },
+  { id: "cartera", label: "Cartera" },
+  { id: "devolucion", label: "Devolución" },
 ];
-const COLUMNAS_POR_ID = new Map(COLUMNAS.map((c) => [c.id, c]));
+
+const COLUMNAS_DE_VISTA: Record<VistaId, ColumnaId[]> = {
+  operacion: ["orden", "fecha", "estado", "guia", "transportadora", "bodega", "ids", "unidades"],
+  dinero: ["orden", "estado", "total", "ganancia", "flete", "recoleccion", "comision", "costo", "costeReal"],
+  cartera: ["orden", "estado", "fechaPago", "pagado", "cobros", "neto", "estadoPago"],
+  devolucion: ["orden", "estado", "guia", "transportadora", "llego", "observacion"],
+};
 
 function etiquetaGrupo(campo: string, grupo: Grupo<FilaPedido>) {
   if (campo === "estado") return <Badge tone={toneEstadoPedido(grupo.clave)}>{grupo.etiqueta}</Badge>;
@@ -73,58 +142,82 @@ function etiquetaGrupo(campo: string, grupo: Grupo<FilaPedido>) {
 }
 
 /**
- * Tabla de órdenes de Dropi con la barra de herramientas común. Trabaja sobre las órdenes ya cargadas
- * (el período y el orden se eligen arriba, en el servidor).
+ * Tabla de órdenes de Dropi con la barra de herramientas común. Trabaja sobre las órdenes ya cargadas (el período y los estados se
+ * eligen fuera, en el servidor). Cuatro vistas de columnas —Operación, Dinero, Cartera y Devolución— cambian al instante porque cada
+ * fila ya trae todo; pulsar el número de una orden abre su ficha.
  */
 export function TablaPedidos({
   pedidos,
   codigoPais,
+  paisId,
+  puedeEscribir,
+  verCostos,
   descargaCompleta,
 }: {
   pedidos: FilaPedido[];
   codigoPais: string;
+  paisId: string;
+  puedeEscribir: boolean;
+  /** Si puede ver los costos de producto (dinero de Finanzas): sin esto se esconden «Costo producto» y «Coste real». */
+  verCostos: boolean;
   /** Todas las órdenes del período, que arma el servidor (la tabla solo trae las primeras). */
   descargaCompleta?: DescargaCompleta;
 }) {
   const tabla = useTablaInteractiva(DEF_PEDIDOS, pedidos, { porPagina: POR_PAGINA });
-  const [columnasGuardadas, cambiarColumnas] = useColumnas("pedidos-dropi", COLUMNAS);
   const { vista, resultado, visibles, grupos, contraidos, hayFiltros, agrupado, paginacion } = tabla;
   const { raiz, alIrA } = useIrAPaginaArriba(tabla.irAPagina);
+  const [vistaColumnas, setVistaColumnas] = useState<VistaId>("operacion");
+  const [abierta, setAbierta] = useState<string | null>(null);
 
-  const columnasVisibles = columnasGuardadas.orden
-    .filter((id) => !columnasGuardadas.ocultas.has(id))
-    .map((id) => COLUMNAS_POR_ID.get(id as ColumnaId)!);
+  const columnasVisibles = COLUMNAS_DE_VISTA[vistaColumnas].filter((id) => verCostos || (id !== "costo" && id !== "costeReal"));
+  const dinero = (v: number | null) => (v === null ? <span className="text-muted-foreground">—</span> : formatearMoneda(v, codigoPais));
+  const dineroSiHay = (v: number) => (v > 0 ? formatearMoneda(v, codigoPais) : <span className="text-muted-foreground">—</span>);
 
   function celda(id: ColumnaId, p: FilaPedido) {
     switch (id) {
-      case "fecha":
-        return formatearFecha(p.fecha);
-      case "fechaHora":
-        return formatearFechaHora(p.fechaHora);
       case "orden":
         return (
           <>
             {p.alerta && (
-              // La alerta se marca con un punto rojo antes de la referencia (igual que las tarjetas de resumen), no con
-              // el renglón entero teñido de rojo.
-              <Tooltip texto="Liquidado en cartera, sin marcar ENTREGADO en Dropi">
+              // La alerta se marca con un punto rojo antes de la referencia (igual que la lista de estados), no con el renglón teñido.
+              <Tooltip texto="Pagada en la billetera, sin marcar ENTREGADO en Dropi">
                 <span
                   role="img"
-                  aria-label="Alerta: liquidado en cartera, sin marcar ENTREGADO en Dropi"
+                  aria-label="Alerta: pagada en la billetera, sin marcar ENTREGADO en Dropi"
                   tabIndex={0}
                   className={`mr-2 inline-block h-2 w-2 rounded-full bg-destructive align-middle ${anilloFoco}`}
                 />
               </Tooltip>
             )}
-            {p.referencia}
+            <button type="button" onClick={() => setAbierta(p.referencia)} className={`font-medium underline-offset-2 hover:underline ${anilloFoco}`}>
+              {p.referencia}
+            </button>
           </>
         );
-      case "producto":
-        return p.producto ?? "—";
-      case "cantidad":
-        return p.cantidad;
-      case "monto":
+      case "fecha":
+        return formatearFecha(p.fecha);
+      case "estado":
+        return <Badge tone={toneEstadoPedido(p.estado)}>{p.estado}</Badge>;
+      case "guia":
+        return p.guia ?? "—";
+      case "transportadora":
+        return p.transportadora ?? "—";
+      case "bodega":
+        return p.bodegaTexto;
+      case "ids":
+        return p.idsDropi || "—";
+      case "unidades":
+        return p.unidades;
+      case "total":
         return formatearMoneda(p.monto, codigoPais);
+      case "ganancia":
+        return dineroSiHay(p.pagado);
+      case "flete":
+        return dineroSiHay(p.flete);
+      case "recoleccion":
+        return dineroSiHay(p.recoleccion);
+      case "comision":
+        return dineroSiHay(p.comision);
       case "costo":
         if (p.costoEstado === null) return <span className="text-muted-foreground">—</span>;
         if (p.costo !== null)
@@ -140,22 +233,43 @@ export function TablaPedidos({
             </span>
           </Tooltip>
         );
-      case "estado":
-        return <Badge tone={toneEstadoPedido(p.estado)}>{p.estado}</Badge>;
+      case "costeReal":
+        return p.costeReal === null && p.costoEstado ? <span className="text-xs font-medium text-warning">Falta el costo</span> : dinero(p.costeReal);
+      case "fechaPago":
+        return p.fechaPago ? formatearFecha(p.fechaPago) : <span className="text-muted-foreground">—</span>;
+      case "pagado":
+        return p.pagado > 0 ? (
+          <>
+            {formatearMoneda(p.pagado, codigoPais)}
+            {p.nPagos > 1 && <span className="ml-1 text-xs text-muted-foreground">({p.nPagos} pagos)</span>}
+          </>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        );
+      case "cobros":
+        return dineroSiHay(p.cobros);
+      case "neto":
+        return p.movimientos.length ? formatearMoneda(p.neto, codigoPais) : <span className="text-muted-foreground">—</span>;
+      case "estadoPago": {
+        const texto = ETIQUETA_ESTADO_PAGO[p.estadoPago];
+        if (p.estadoPago === "no_aplica") return <span className="text-muted-foreground">—</span>;
+        const tono = p.estadoPago === "pagada" ? "success" : p.estadoPago === "sin_pago" ? "warning" : "destructive";
+        return <Badge tone={tono}>{texto}</Badge>;
+      }
+      case "llego":
+        return p.llegoDespacho ? formatearFecha(p.llegoDespacho) : <span className="text-muted-foreground">—</span>;
+      case "observacion":
+        return p.observacion ? <span className="block max-w-[22rem] truncate" title={p.observacion}>{p.observacion}</span> : <span className="text-muted-foreground">—</span>;
     }
   }
 
   const fila = (p: FilaPedido) => (
     <tr key={p.referencia} className="border-b border-border/60 last:border-0">
-      {columnasVisibles.map((columna) => {
-        const color = columna.id === "fechaHora" || columna.id === "producto" ? "text-muted-foreground" : "";
-        const tipo = columna.id === "orden" ? "font-medium" : columna.id === "cantidad" || columna.id === "monto" || columna.id === "costo" ? "tabular-nums" : "";
-        return (
-          <td key={columna.id} className={`${claseCeldaColumna} ${color} ${tipo}`}>
-            {celda(columna.id, p)}
-          </td>
-        );
-      })}
+      {columnasVisibles.map((id) => (
+        <td key={id} className={`${claseCeldaColumna} ${COLUMNAS[id].numerica ? "tabular-nums" : ""}`}>
+          {celda(id, p)}
+        </td>
+      ))}
     </tr>
   );
 
@@ -173,22 +287,35 @@ export function TablaPedidos({
 
   return (
     <div ref={raiz} className="min-w-0 rounded-xl border border-border bg-card">
+      <div role="group" aria-label="Vista de columnas" className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
+        <span className="mr-1 text-xs text-muted-foreground">Ver:</span>
+        {VISTAS.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            aria-pressed={vistaColumnas === v.id}
+            onClick={() => setVistaColumnas(v.id)}
+            className={`rounded px-3 py-1 text-xs ${anilloFoco} ${vistaColumnas === v.id ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
       <BarraHerramientas
         def={DEF_PEDIDOS}
         filas={pedidos}
         tabla={tabla}
         iconos={ICONOS}
         nombreFilas="órdenes"
-        columnas={{ defs: COLUMNAS, estado: columnasGuardadas, cambiar: cambiarColumnas }}
         descargaCompleta={descargaCompleta}
       />
       <ContenedorTabla ariaLabel="Tabla de órdenes de Dropi">
         <table className="tabla-datos w-full min-w-[52rem] border-collapse text-sm">
           <thead>
             <tr className={claseFilaEncabezado}>
-              {columnasVisibles.map((columna) => (
-                <th key={columna.id} scope="col" className={claseEncabezadoColumna}>
-                  {columna.label}
+              {columnasVisibles.map((id) => (
+                <th key={id} scope="col" className={claseEncabezadoColumna}>
+                  {COLUMNAS[id].ayuda ? <Tooltip texto={COLUMNAS[id].ayuda!}><span tabIndex={0}>{COLUMNAS[id].label}</span></Tooltip> : COLUMNAS[id].label}
                 </th>
               ))}
             </tr>
@@ -232,6 +359,14 @@ export function TablaPedidos({
       {notas.length > 0 && (
         <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{notas.join(" · ")}</p>
       )}
+      <FichaPedido
+        pedido={abierta ? pedidos.find((p) => p.referencia === abierta) : undefined}
+        codigoPais={codigoPais}
+        paisId={paisId}
+        puedeEscribir={puedeEscribir}
+        verCostos={verCostos}
+        alCerrar={() => setAbierta(null)}
+      />
     </div>
   );
 }
