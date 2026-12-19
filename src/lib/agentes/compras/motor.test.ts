@@ -117,3 +117,42 @@ test("un aviso solo se repite si es nuevo o empeoró", () => {
   assert.equal(cambioDeAviso("pedir", "pedir"), "sigue");
   assert.equal(cambioDeAviso("urgente", "pedir"), "bajo");
 });
+
+import { estimarVentaSostenida, rotacionDeLotes, ventaDePlanificacion } from "./motor";
+
+test("venta sostenida: el promedio de los días a la venta, sin las rachas de agotado", () => {
+  // 100 días vendiendo 10, 20 días agotado (0), 60 días vendiendo 10: la racha no baja el promedio.
+  const v = [...Array(100).fill(10), ...Array(20).fill(0), ...Array(60).fill(10)];
+  const s = estimarVentaSostenida(v)!;
+  assert.equal(s.porDia, 10);
+  assert.equal(s.diasActivos, 130);
+});
+
+test("venta sostenida: sin historia suficiente no hay nada que decir", () => {
+  assert.equal(estimarVentaSostenida(Array(30).fill(5)), null);
+  assert.equal(estimarVentaSostenida(Array(90).fill(0)), null);
+});
+
+test("un pico se recorta a 1,5 veces la venta sostenida; sin pico queda igual", () => {
+  const s = estimarVentaSostenida(Array(180).fill(20))!;
+  assert.deepEqual(ventaDePlanificacion(77, s), { porDia: 30, pico: true });
+  assert.deepEqual(ventaDePlanificacion(28, s), { porDia: 28, pico: false });
+  assert.deepEqual(ventaDePlanificacion(77, null), { porDia: 77, pico: false });
+});
+
+test("rotación de lotes: cuántos días tardó en venderse lo que trajo", () => {
+  const ventas = new Map<string, number>();
+  for (let i = 0; i < 100; i++) ventas.set(new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), 10);
+  // Un lote de 500 que llegó el 1 sep: se vende a 10 por día → 50 días. Uno de 5.000 todavía no se vende.
+  const r = rotacionDeLotes(
+    [{ numero: "OC-1", unidades: 500, llegada: "2026-09-01" }, { numero: "OC-2", unidades: 5000, llegada: "2026-09-01" }],
+    ventas,
+    "2026-12-09",
+  );
+  const uno = r.find((x) => x.numero === "OC-1")!;
+  assert.equal(uno.diasEnVender, 50);
+  const dos = r.find((x) => x.numero === "OC-2")!;
+  assert.equal(dos.diasEnVender, null);
+  assert.equal(dos.vendidas, 1000);
+  assert.equal(dos.diasProyectados, 500);
+});
