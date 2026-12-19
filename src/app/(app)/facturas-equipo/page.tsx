@@ -56,7 +56,7 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
         </div>
         {conexiones.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Conecta el correo donde te llegan las facturas (el de @ecomfive.io o un Gmail de trabajo, como el de marketing) y el sistema busca solo las facturas y recibos de lo que pagamos (apps, publicidad, servicios) de los últimos 12 meses. María José las revisa y pasan al libro con su PDF. Los demás correos no se guardan.
+            Conecta el correo donde te llegan las facturas (el de @ecomfive.io, un Gmail de trabajo como el de marketing o tu Gmail personal si pagas cosas de la empresa con él) y el sistema busca solo las facturas y recibos de lo que pagamos (apps, publicidad, servicios) de los últimos 12 meses; tus gastos personales se saltan. María José las revisa y pasan al libro con su PDF. Los demás correos no se guardan.
           </p>
         )}
         {conexiones.map((c) => (
@@ -84,7 +84,7 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
               </a>
             )}
             <span className="text-xs text-muted-foreground">
-              {conexiones.length === 0 ? "Google te pide elegir la cuenta." : "Otra cuenta donde te lleguen facturas (de @ecomfive.io o un Gmail de trabajo). Google te pide elegirla."}{" "}
+              {conexiones.length === 0 ? "Google te pide elegir la cuenta." : "Otra cuenta donde te lleguen facturas (de @ecomfive.io, de trabajo o tu Gmail personal). Google te pide elegirla."}{" "}
               Si sale «Google no verificó esta app», pulsa «Configuración avanzada» › «Ir a Ecomfive · Facturas»: es nuestra.
             </span>
           </div>
