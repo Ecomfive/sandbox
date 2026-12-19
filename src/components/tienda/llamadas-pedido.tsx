@@ -5,7 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { textoDisposicion, textoDuracion } from "@/lib/llamadas/historial";
-import { llamadasDelPedido, llamarCliente, paisesConZadarma, type Llamada, type LlamadasDelPedido } from "@/app/(app)/tienda-pedidos/llamadas-actions";
+import { llamadaDePrueba, llamadasDelPedido, llamarCliente, llamarNumero, paisesConZadarma, type Llamada, type LlamadasDelPedido } from "@/app/(app)/tienda-pedidos/llamadas-actions";
+import { useCodigoPais } from "@/components/pais-contexto";
+import { fieldClassSm } from "@/components/ui/field";
 
 // «Llamar» y el registro de llamadas del pedido (19 dic 2026, pedido de Hernán): en la ficha (Cliente y dirección) y junto al chat. La llamada sale de la central de Zadarma del país.
 
@@ -74,7 +76,8 @@ function FilaLlamada({ l, conPedido = false }: { l: Llamada; conPedido?: boolean
         ) : (
           <span className="font-semibold">{l.numeroPedido}</span>
         ))}
-      <span>{l.quien ?? "Alguien"}</span>
+      <span>{l.quien ?? (l.sip ? `Teléfono web de Zadarma (SIP ${l.sip})` : "Alguien")}</span>
+      {conPedido && !l.numeroPedido && <span className="tabular-nums text-muted-foreground">+{l.telefono}</span>}
       {l.estado === "error" ? (
         <Badge tone="destructive">No salió</Badge>
       ) : l.disposicion ? (
@@ -133,3 +136,96 @@ export function LlamadasDelPedido({ ordenId }: { ordenId: string }) {
 }
 
 export { FilaLlamada };
+
+const FORMATO: Record<string, { ejemplo: string; ayuda: string }> = {
+  CR: { ejemplo: "8888 7777", ayuda: "Costa Rica: los 8 dígitos (8888 7777). De otro país: + y su código (+58 414 123 4567)." },
+  PA: { ejemplo: "6123 4567", ayuda: "Panamá: 7 u 8 dígitos (6123 4567). De otro país: + y su código (+58 414 123 4567)." },
+};
+
+/** Escribir un número y llamar. `prueba`: la llamada de prueba de administradores (suena primero el número). */
+export function LlamarANumero({ prueba = false, alTerminar }: { prueba?: boolean; alTerminar?: () => void }) {
+  const codigoPais = useCodigoPais();
+  const { mostrarToast } = useToast();
+  const [texto, setTexto] = useState("");
+  const [pendiente, empezar] = useTransition();
+  const f = FORMATO[codigoPais] ?? { ejemplo: "+58 414 123 4567", ayuda: "Escribe + y el código del país, y después el número." };
+  const llamar = () =>
+    empezar(async () => {
+      const r = await (prueba ? llamadaDePrueba(texto) : llamarNumero(texto)).catch(() => ({ error: "No se pudo pedir la llamada." }));
+      if ("error" in r) mostrarToast(r.error, "destructive");
+      else {
+        mostrarToast(r.texto, "success");
+        setTexto("");
+        alTerminar?.();
+      }
+    });
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        llamar();
+      }}
+      className="flex flex-col gap-1.5"
+    >
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="font-medium">{prueba ? "Número para la llamada de prueba" : "Número a llamar"}</span>
+        <input type="tel" inputMode="tel" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={f.ejemplo} autoFocus={!prueba} className={`${fieldClassSm} min-h-8`} />
+        <span className="text-[11px] text-muted-foreground">{f.ayuda}</span>
+      </label>
+      <button type="submit" disabled={pendiente || !texto.trim()} aria-busy={pendiente} className={`inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50 ${anilloFoco}`}>
+        <TelefonoIcono className="h-3.5 w-3.5" />
+        {pendiente ? "Llamando…" : prueba ? "Hacer la llamada de prueba" : "Llamar"}
+      </button>
+      <span className="text-[11px] text-muted-foreground">
+        {prueba ? "Suena primero ese número; al contestar, pasa a la SIP de las asesoras." : "Primero suena tu teléfono de Zadarma; al contestar, Zadarma marca el número."}
+      </span>
+    </form>
+  );
+}
+
+/** «Llamar» en la barra de Gestión de tienda (19 dic 2026, pedido de Hernán): se escribe el número y se llama ahí mismo. Solo en países con Zadarma conectado. */
+export function BotonLlamarBarra() {
+  const codigoPais = useCodigoPais();
+  const [hay, setHay] = useState(false);
+  const [abierto, setAbierto] = useState(false);
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    paises ??= paisesConZadarma().catch(() => []);
+    let vivo = true;
+    void paises.then((p) => vivo && setHay(p.includes(codigoPais)));
+    return () => {
+      vivo = false;
+    };
+  }, [codigoPais]);
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e: MouseEvent) => caja.current && !caja.current.contains(e.target as Node) && setAbierto(false);
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setAbierto(false);
+    document.addEventListener("mousedown", fuera);
+    document.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("mousedown", fuera);
+      document.removeEventListener("keydown", tecla);
+    };
+  }, [abierto]);
+  if (!hay) return null;
+  return (
+    <div ref={caja} className="relative">
+      <button
+        type="button"
+        onClick={() => setAbierto((a) => !a)}
+        aria-expanded={abierto}
+        aria-haspopup="dialog"
+        className={`inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-primario hover:bg-muted ${anilloFoco}`}
+      >
+        <TelefonoIcono className="h-3.5 w-3.5" />
+        Llamar
+      </button>
+      {abierto && (
+        <div role="dialog" aria-label="Llamar a un número" className="absolute right-0 z-50 mt-1 w-72 rounded-lg border border-border bg-card p-3 shadow-lg">
+          <LlamarANumero alTerminar={() => setAbierto(false)} />
+        </div>
+      )}
+    </div>
+  );
+}

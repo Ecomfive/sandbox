@@ -3,9 +3,10 @@
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
-import { completarLlamadas, faltaTablaLlamadas, SIN_MIGRACION_LLAMADAS } from "@/lib/llamadas/servidor";
-import { apiZadarma, cuentaZadarma, ErrorZadarma, numeroParaLlamar } from "@/lib/llamadas/zadarma";
+import { cola8, completarLlamadas, faltaTablaLlamadas, pedidoDeLlamada, pedidosPorTelefono, SIN_MIGRACION_LLAMADAS } from "@/lib/llamadas/servidor";
+import { apiZadarma, cuentaZadarma, ErrorZadarma, numeroEscrito, numeroParaLlamar, type CuentaZadarma } from "@/lib/llamadas/zadarma";
 import { getPaisActual } from "@/lib/pais";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
@@ -24,6 +25,8 @@ export interface Llamada {
   numeroPedido: string | null;
   telefono: string;
   quien: string | null;
+  /** La SIP desde la que salió (las del teléfono web de Zadarma no tienen `quien`). */
+  sip: string | null;
   solicitadaEn: string;
   estado: "solicitada" | "error";
   error: string | null;
@@ -32,13 +35,14 @@ export interface Llamada {
   disposicion: string | null;
 }
 
-const COLUMNAS = "id, orden_id, numero_pedido, telefono, usuario_nombre, solicitada_en, estado, error, inicio, duracion, disposicion";
+const COLUMNAS = "id, orden_id, numero_pedido, telefono, usuario_nombre, sip, solicitada_en, estado, error, inicio, duracion, disposicion";
 const aLlamada = (f: Record<string, unknown>): Llamada => ({
   id: f.id as string,
   ordenId: (f.orden_id as string | null) ?? null,
   numeroPedido: (f.numero_pedido as string | null) ?? null,
   telefono: String(f.telefono ?? ""),
   quien: (f.usuario_nombre as string | null) ?? null,
+  sip: (f.sip as string | null) ?? null,
   solicitadaEn: f.solicitada_en as string,
   estado: f.estado === "error" ? "error" : "solicitada",
   error: (f.error as string | null) ?? null,
@@ -97,13 +101,53 @@ export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPed
   const cuenta = cuentaZadarma(p.codigoPais);
   const supabase = createServiceClient();
   if (cuenta) await completarLlamadas(supabase, cuenta);
-  const { data, error } = await supabase.from("ven_llamadas").select(COLUMNAS).eq("orden_id", p.id).order("solicitada_en", { ascending: false }).limit(50);
+  // Las del pedido y las que se le hicieron a su teléfono (también desde el teléfono web de Zadarma, aunque no se sepa de qué pedido eran).
+  const c = cola8(p.telefono);
+  const filtro = c.length === 8 ? `orden_id.eq.${p.id},telefono.like.*${c}` : `orden_id.eq.${p.id}`;
+  const { data, error } = await supabase.from("ven_llamadas").select(COLUMNAS).eq("pais_codigo", p.codigoPais).or(filtro).order("solicitada_en", { ascending: false }).limit(50);
   if (error) return { disponible: !!cuenta, puedeLlamar: false, llamadas: [], sinMigracion: faltaTablaLlamadas(error.message), motivo: faltaTablaLlamadas(error.message) ? SIN_MIGRACION_LLAMADAS : error.message };
   return {
     disponible: !!cuenta,
     motivo: cuenta ? undefined : `${p.paisNombre} todavía no tiene Zadarma conectado.`,
     puedeLlamar: !!cuenta && !!cuenta.sip && edita(usuario),
     llamadas: (data ?? []).map((f) => aLlamada(f)),
+  };
+}
+
+/** Pide la llamada a Zadarma y la anota. `primeroElNumero`: suena primero el número llamado (la llamada de prueba); si no, primero la SIP de las asesoras. */
+async function pedirLlamada(
+  usuario: UsuarioActual,
+  cuenta: CuentaZadarma & { sip: string },
+  numero: string,
+  pedido: { id: string; numero: string; tiendaId: string | null } | null,
+  primeroElNumero = false,
+): Promise<{ ok: true; texto: string } | { error: string }> {
+  const supabase = createServiceClient();
+  let error: string | null = null;
+  try {
+    await apiZadarma(cuenta, "/v1/request/callback/", { from: cuenta.sip, to: numero, sip: cuenta.sip, ...(primeroElNumero ? { predicted: "1" } : {}) });
+  } catch (e) {
+    error = e instanceof ErrorZadarma ? e.message : `No se pudo llamar (${e instanceof Error ? e.message : String(e)}).`;
+  }
+  const { error: eLog } = await supabase.from("ven_llamadas").insert({
+    pais_codigo: cuenta.pais,
+    orden_id: pedido?.id ?? null,
+    tienda_id: pedido?.tiendaId ?? null,
+    numero_pedido: pedido?.numero ?? null,
+    telefono: numero,
+    sip: cuenta.sip,
+    usuario_id: usuario.id,
+    usuario_nombre: (usuario.nombre || usuario.email || "").trim() || null,
+    estado: error ? "error" : "solicitada",
+    error,
+  });
+  if (error) return { error };
+  const sinRegistro = eLog && faltaTablaLlamadas(eLog.message) ? " Ojo: la llamada no quedó en el registro (falta la migración 1056)." : "";
+  return {
+    ok: true,
+    texto: primeroElNumero
+      ? `Zadarma está llamando a +${numero}: al contestar, pasa a la SIP ${cuenta.sip}.${sinRegistro}`
+      : `Contesta en el teléfono de Zadarma (SIP ${cuenta.sip}): primero suena el tuyo y, al contestar, Zadarma llama al cliente.${sinRegistro}`,
   };
 }
 
@@ -118,29 +162,39 @@ export async function llamarCliente(ordenId: string): Promise<{ ok: true; texto:
   if (!cuenta.sip) return { error: `Falta elegir la SIP con que se llama en ${p.paisNombre}.` };
   const numero = numeroParaLlamar(p.telefono ?? "", p.codigoPais);
   if (!numero) return { error: "El pedido no tiene un teléfono válido para llamar." };
+  return pedirLlamada(usuario, { ...cuenta, sip: cuenta.sip }, numero, { id: p.id, numero: p.numero, tiendaId: p.tiendaId });
+}
+
+/** El número escrito, la cuenta del país de la pantalla y el pedido de ese número (si lo hay). */
+async function numeroDelPais(texto: string) {
   const supabase = createServiceClient();
-  const fila = {
-    pais_codigo: cuenta.pais,
-    orden_id: p.id,
-    tienda_id: p.tiendaId,
-    numero_pedido: p.numero,
-    telefono: numero,
-    sip: cuenta.sip,
-    usuario_id: usuario.id,
-    usuario_nombre: (usuario.nombre || usuario.email || "").trim() || null,
-  };
-  let error: string | null = null;
-  try {
-    await apiZadarma(cuenta, "/v1/request/callback/", { from: cuenta.sip, to: numero, sip: cuenta.sip });
-  } catch (e) {
-    error = e instanceof ErrorZadarma ? e.message : `No se pudo llamar (${e instanceof Error ? e.message : String(e)}).`;
-  }
-  const { error: eLog } = await supabase.from("ven_llamadas").insert({ ...fila, estado: error ? "error" : "solicitada", error });
-  if (error) return { error };
-  return {
-    ok: true,
-    texto: `Contesta en el teléfono de Zadarma (SIP ${cuenta.sip}): primero suena el tuyo y, al contestar, Zadarma llama al cliente.${eLog && faltaTablaLlamadas(eLog.message) ? " Ojo: la llamada no quedó en el registro (falta la migración 1056)." : ""}`,
-  };
+  const pais = await getPaisActual(supabase);
+  const cuenta = cuentaZadarma(pais.codigo);
+  if (!cuenta || !cuenta.sip) return { error: `${pais.nombre} todavía no tiene Zadarma conectado.` } as const;
+  const numero = numeroEscrito(texto, pais.codigo);
+  if (!numero) return { error: "Ese número no se entiende: escríbelo como en el ejemplo." } as const;
+  const pedidos = await pedidosPorTelefono(supabase, pais.codigo, new Set([cola8(numero)])).catch(() => new Map());
+  const p = pedidoDeLlamada(pedidos.get(cola8(numero)), Date.now());
+  return { cuenta: { ...cuenta, sip: cuenta.sip }, numero, pedido: p ? { id: p.id, numero: p.numero, tiendaId: null } : null } as const;
+}
+
+/** «Llamar» de Gestión de tienda: a un número escrito (del país de la pantalla, o de otro con + y su código). Si el número es de un pedido, queda en su ficha. */
+export async function llamarNumero(texto: string): Promise<{ ok: true; texto: string } | { error: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !edita(usuario)) return { error: "No tienes permiso para llamar desde Gestión de tienda." };
+  const r = await numeroDelPais(String(texto ?? "").slice(0, 40));
+  if ("error" in r) return { error: r.error ?? "No se pudo llamar." };
+  const x = await pedirLlamada(usuario, r.cuenta, r.numero, r.pedido);
+  return "ok" in x && r.pedido ? { ok: true, texto: `${x.texto} (Es del pedido ${r.pedido.numero}: queda en su ficha.)` } : x;
+}
+
+/** La llamada de prueba (solo administradores): suena primero el número escrito y, al contestar, pasa a la SIP de las asesoras. Sirve para probar que una llamada llega. */
+export async function llamadaDePrueba(texto: string): Promise<{ ok: true; texto: string } | { error: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !esAdministrador(usuario)) return { error: "La llamada de prueba es solo para administradores." };
+  const r = await numeroDelPais(String(texto ?? "").slice(0, 40));
+  if ("error" in r) return { error: r.error ?? "No se pudo llamar." };
+  return pedirLlamada(usuario, r.cuenta, r.numero, null, true);
 }
 
 export interface RegistroLlamadas {

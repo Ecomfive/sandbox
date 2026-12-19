@@ -41,6 +41,8 @@ export function ConexionZadarma({ pais }: { pais: string }) {
           </dd>
           <dt className="text-muted-foreground">SIP de la cuenta</dt>
           <dd className="m-0">{estado.sips?.length ? estado.sips.map((s) => `${s.id}${s.nombre ? ` (${s.nombre})` : ""}`).join(" · ") : "ninguno"}</dd>
+          <dt className="text-muted-foreground">Hora de la cuenta</dt>
+          <dd className="m-0">{estado.zona ?? "no la dice"}</dd>
           <dt className="text-muted-foreground">Extensiones de la central</dt>
           <dd className="m-0">{estado.extensiones?.length ? estado.extensiones.join(" · ") : "ninguna"}</dd>
         </dl>

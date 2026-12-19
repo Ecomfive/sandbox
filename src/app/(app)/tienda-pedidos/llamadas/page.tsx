@@ -1,6 +1,8 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { esAdministrador } from "@/lib/permisos/acceso";
+import { LlamadaPrueba } from "./llamada-prueba";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ConexionZadarma } from "./conexion-zadarma";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
  * Vercel): el registro de llamadas (quién llamó, a qué pedido, si contestó y cuánto duró) y la conexión con Zadarma.
  */
 export default async function LlamadasPage() {
-  await requireModulo("tienda-pedidos");
+  const usuario = await requireModulo("tienda-pedidos");
   const pais = await getPaisActual(createServiceClient());
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
@@ -23,6 +25,7 @@ export default async function LlamadasPage() {
       </EncabezadoPagina>
       <RegistroDeLlamadas />
       <ConexionZadarma pais={pais.nombre} />
+      {esAdministrador(usuario) && <LlamadaPrueba />}
     </Pagina>
   );
 }

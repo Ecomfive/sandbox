@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, type ComponentProps } from "react";
 import { BotonAccesos } from "@/components/accesos/boton-accesos";
 import { BotonTareaModulo } from "@/components/tareas/boton-tarea-modulo";
+import { BotonLlamarBarra } from "@/components/tienda/llamadas-pedido";
 import { FavoritoToggle } from "@/components/favorito-toggle";
 import { useContadoresPestanas } from "@/components/migas/contador-pestana";
 import { useEtiquetaMiga } from "@/components/migas/etiqueta-miga";
@@ -16,6 +17,9 @@ import { moduloDeHref, type NavSection } from "@/lib/nav-data";
 import { textoContador, textoPendientes } from "@/lib/contadores-menu";
 import { gruposDePestanas, hrefDePestana, parametrosQueSiguen, pestanaActiva, pestanasDe, type Pestana } from "@/lib/pestanas";
 import { ChevronRightIcon, FlechaIzquierdaIcon } from "@/lib/nav-icons";
+
+/** Los módulos de Gestión de tienda donde está «Llamar» (con número escrito). */
+const MODULOS_CON_LLAMAR = new Set(["/tienda-pedidos", "/tienda-reporteria", "/despacho-ciudad", "/inventario-despacho", "/tienda-tiendas"]);
 
 /** La API de navegación solo cuenta entradas del mismo sitio; sin ella se cae al largo del historial. */
 function hayPaginaAnteriorDeLaApp(): boolean {
@@ -151,6 +155,8 @@ export function BarraMigas({
         {/* Acciones de la página: mismo lugar en todas las secciones; Accesos siempre es la última. */}
         <div className="flex shrink-0 items-center gap-2">
           <div id="acciones-encabezado" className="flex items-center gap-2" />
+          {/* «Llamar» en los módulos de Gestión de tienda (19 dic 2026, pedido de Hernán): solo donde el país tiene Zadarma. */}
+          {moduloHref && MODULOS_CON_LLAMAR.has(moduloHref) && <BotonLlamarBarra />}
           {moduloHref && MODULOS_CON_GUIA[moduloHref] && (
             <Tooltip texto="Ayuda de esta página">
               <Link

@@ -86,3 +86,23 @@ export function numeroParaLlamar(telefono: string, codigoPais: string): string |
   if (prefijo && (d.length === 8 || (prefijo === "507" && d.length === 7))) return prefijo + d;
   return d.length >= 10 ? d : null;
 }
+
+/**
+ * El número que alguien escribe para llamar («Llamar» de Gestión de tienda, 19 dic 2026): con «+» o «00» delante es internacional (código del país y número, de 8 a 15 dígitos);
+ * sin eso es un número del país de la pantalla (Costa Rica: 8 dígitos). Devuelve solo dígitos, con el código del país, o null.
+ */
+export function numeroEscrito(texto: string, codigoPais: string): string | null {
+  const t = String(texto ?? "").trim();
+  if (!t || /[a-z]/i.test(t)) return null;
+  if (/^(\+|00)/.test(t)) {
+    const d = t.replace(/\D/g, "").replace(/^00/, "");
+    return d.length >= 8 && d.length <= 15 ? d : null;
+  }
+  return numeroParaLlamar(t, codigoPais);
+}
+
+/** Cómo escribir el número en cada país (la ayuda junto al campo). */
+export const FORMATO_NUMERO: Record<string, string> = {
+  CR: "8 dígitos, por ejemplo 8888 7777. De otro país: + y su código, por ejemplo +58 414 123 4567.",
+  PA: "7 u 8 dígitos, por ejemplo 6123 4567. De otro país: + y su código, por ejemplo +58 414 123 4567.",
+};

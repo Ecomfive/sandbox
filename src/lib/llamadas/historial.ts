@@ -9,6 +9,8 @@ export interface FilaHistorial {
   duracion: number;
   disposicion: string;
   costo: number | null;
+  /** La SIP desde la que se llamó (en Costa Rica, la del teléfono web de las asesoras). */
+  sip: string | null;
 }
 
 /** «2026-12-19 14:48:03» en la hora de la cuenta de Zadarma → milisegundos reales, con la diferencia de la cuenta (`desfaseMs` = hora de la cuenta − hora real). */
@@ -46,6 +48,7 @@ export function filasHistorial(stats: unknown[], desfaseMs: number): FilaHistori
       duracion: Math.max(0, Math.round(Number(r.billseconds ?? r.seconds ?? 0)) || 0),
       disposicion: String(r.disposition ?? ""),
       costo: Number.isFinite(costo) ? costo : null,
+      sip: r.sip === undefined || r.sip === null || r.sip === "" ? null : String(r.sip),
     });
   }
   return out;
