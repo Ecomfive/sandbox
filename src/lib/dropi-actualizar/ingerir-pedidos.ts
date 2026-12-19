@@ -5,6 +5,8 @@
 // Cada pedido de Dropi puede traer varios productos (`orderdetails`), pero `ordenes` guarda uno por fila: se usa el primero y se
 // avisa si aparece uno con más. Un producto de Dropi sin `sku` usa el id de Dropi del producto como identificador estable. La
 // lista interna `productos` es la de los pedidos (para enlazarlos), no Producto ni Gestión de IDs Dropi.
+// Todas las líneas de cada pedido, con el ID de Dropi de cada producto, van además a `dropi_orden_lineas` (migración 1048): con ese ID
+// cada orden llega a su publicación en Gestión de IDs y de ahí a su producto y su costo (`lib/dropi/costos-pedidos.ts`).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -13,10 +15,47 @@ export interface PedidoDropi {
   status: string;
   total_order: number;
   created_at: string;
-  orderdetails: { product: { id: number; sku: string | null; name: string } }[];
+  orderdetails: { product_id?: number | null; variation_id?: number | null; quantity?: number | null; product: { id: number; sku: string | null; name: string; sale_price?: number | string | null } }[];
   /** La bodega de Dropi de la que sale (en Panamá 280 = B280, que cobra comisión) y la guía (migración 0340). */
   warehouse_id?: number | null;
   shipping_guide?: string | null;
+}
+
+/** Las líneas de un pedido como se guardan en `dropi_orden_lineas` (ver `lineasDePedido`). */
+export interface LineaOrden {
+  pais_id: string;
+  orden_referencia: string;
+  linea: number;
+  dropi_producto_id: number | null;
+  variacion_id: number | null;
+  nombre: string | null;
+  sku_dropi: string | null;
+  cantidad: number;
+  precio: number | null;
+}
+
+const entero = (v: unknown): number | null => {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+
+/** Cada producto del pedido: su ID de Dropi, variación, nombre, cantidad (1 si Dropi no la trae) y precio de venta. */
+export function lineasDePedido(paisId: string, orden: PedidoDropi): LineaOrden[] {
+  return (orden.orderdetails ?? []).map((d, i) => {
+    const precio = typeof d.product?.sale_price === "string" ? Number(d.product.sale_price) : d.product?.sale_price;
+    const cantidad = entero(d.quantity);
+    return {
+      pais_id: paisId,
+      orden_referencia: String(orden.id),
+      linea: i + 1,
+      dropi_producto_id: entero(d.product_id) ?? entero(d.product?.id),
+      variacion_id: entero(d.variation_id),
+      nombre: d.product?.name ? d.product.name.slice(0, 300) : null,
+      sku_dropi: d.product?.sku ? d.product.sku.slice(0, 300) : null,
+      cantidad: cantidad && cantidad > 0 ? cantidad : 1,
+      precio: typeof precio === "number" && Number.isFinite(precio) && precio >= 0 ? Math.round(precio * 100) / 100 : null,
+    };
+  });
 }
 
 function* enLotes<T>(items: T[], tamano: number): Generator<T[]> {
@@ -110,6 +149,22 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
     if (error) throw new Error(`Error guardando ordenes: ${error.message}`);
   }
 
+  // Las líneas de cada pedido (migración 1048). Sin la tabla, solo avisa: los pedidos ya quedaron guardados.
+  let lineasGuardadas: number | null = 0;
+  // Una orden que apareció en dos páginas de Dropi se guarda una vez (si no, el mismo renglón iría dos veces en un lote).
+  const lineasPorClave = new Map<string, LineaOrden>();
+  for (const o of ordenes) if (filasPorReferencia.has(String(o.id))) for (const l of lineasDePedido(paisId, o)) lineasPorClave.set(`${l.orden_referencia}|${l.linea}`, l);
+  const lineas = Array.from(lineasPorClave.values());
+  for (const lote of enLotes(lineas, 1000)) {
+    const { error } = await supabase.from("dropi_orden_lineas").upsert(lote, { onConflict: "pais_id,orden_referencia,linea" });
+    if (error) {
+      log(`No se guardaron las líneas de los pedidos (${error.message}). ¿Falta correr la migración 1048?`);
+      lineasGuardadas = null;
+      break;
+    }
+    lineasGuardadas += lote.length;
+  }
+
   // Pedidos por dropshipper del CRM (migración 0065). Si todavía no se corrió, solo avisa.
   const { data: crm, error: errorCrm } = await supabase.rpc("crm_sincronizar_ordenes");
   if (errorCrm) log(`No se actualizaron los pedidos del CRM (${errorCrm.message}).`);
@@ -127,6 +182,7 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
     leidos: ordenes.length,
     normalizados: filas.length,
     productosNuevos: skuANombreNuevo.size,
+    lineas: lineasGuardadas,
     crm: errorCrm ? null : Number(crm ?? 0),
     copiasBorradas: errorLimpiar ? null : Number(borradas ?? 0),
   };

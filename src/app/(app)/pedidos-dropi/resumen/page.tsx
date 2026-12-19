@@ -9,6 +9,7 @@ import { cargarResumenDropi } from "@/lib/dropi/cargar-resumen";
 import { mesCorto, type ColumnaVista, type FilaResumen } from "@/lib/dropi/resumen-mensual";
 import { formatearMoneda } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
+import { PAIS_HOJA_COSTOS } from "@/lib/finanzas/sincronizar-costos-compras";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Resumen de Dropi" };
@@ -25,11 +26,13 @@ const conVista = (ruta: string, anio: string, mes: string) => `${ruta}?${new URL
  * selección»): el año y, dentro, un mes con el anterior y la diferencia (lo de siempre al cerrar) o todo el año con su total.
  */
 export default async function ResumenDropiPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  await requireModulo("pedidos-dropi-resumen");
+  const usuario = await requireModulo("pedidos-dropi-resumen");
   const sp = await searchParams;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const r = await cargarResumenDropi(supabase, pais.id, { anio: sp.anio, mes: sp.mes });
+  // El coste de productos es dinero de Finanzas: solo Panamá (la hoja de Costos de producto) y quien puede abrir Costos de producto.
+  const conCostos = pais.codigo === PAIS_HOJA_COSTOS && usuario.modulos.includes("costos-mercancia");
+  const r = await cargarResumenDropi(supabase, pais.id, { anio: sp.anio, mes: sp.mes }, { conCostos });
 
   if (r && "error" in r) {
     return (

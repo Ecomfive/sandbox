@@ -1,5 +1,4 @@
-import { agregarPadres, cargarCatalogoCostos } from "@/lib/finanzas/cargar-hoja-costos";
-import { costoEn } from "@/lib/finanzas/hoja-costos";
+import { cargarContextoCostos, cargarLineasDeOrdenes, costearOrden, type CostoOrden } from "@/lib/dropi/costos-pedidos";
 import { PAIS_HOJA_COSTOS } from "@/lib/finanzas/sincronizar-costos-compras";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -62,7 +61,7 @@ export default async function PedidosDropiPage({
   const consultarOrdenes = (referencias?: string[]) => {
     let consulta = supabase
       .from("ordenes")
-      .select("referencia_externa, cantidad, monto, estado, fecha, fecha_hora, productos(sku, nombre, sku_maestro_id)")
+      .select("referencia_externa, cantidad, monto, estado, fecha, fecha_hora, productos(sku, nombre)")
       .eq("pais_id", pais.id)
       .eq("plataforma_id", plataformaId)
       .gte("fecha", desde)
@@ -99,19 +98,23 @@ export default async function PedidosDropiPage({
   // Cuántas órdenes tiene el filtro puesto (la tabla trae como máximo 500 de ellas).
   const totalFiltrado = contarFiltrado(resumen.grupos, estados, soloAlertas);
 
-  // El costo de cada pedido, de la hoja de Costos de producto (0992): solo Panamá, por el producto y la fecha del pedido.
-  type ProductoOrden = { sku: string; nombre: string; sku_maestro_id: string | null } | null;
-  const productoDe = (o: (typeof todas)[number]) => o.productos as unknown as ProductoOrden;
-  let costoDe: (sku: string | null, fecha: string) => number | null = () => null;
-  // Es dinero de Finanzas: solo lo ve quien puede abrir Costos de producto.
+  // El costo de cada orden ENTREGADA (Pedidos Dropi › Costos, 19 dic 2026): sus líneas llegan por el ID de Dropi a Gestión de IDs, de ahí
+  // a su producto y a la hoja de Costos de producto (última compra llegada en el mes de la orden o antes). Solo Panamá, y es dinero de
+  // Finanzas: solo lo ve quien puede abrir Costos de producto.
+  const esEntregada = (estado: string) => estado.trim().toUpperCase() === "ENTREGADO";
+  let costoDe: (o: (typeof todas)[number]) => CostoOrden | null = () => null;
   if (pais.codigo === PAIS_HOJA_COSTOS && todas.length && usuario.modulos.includes("costos-mercancia")) {
-    const cat = await cargarCatalogoCostos(supabase);
-    await agregarPadres(supabase, cat, todas.map((o) => productoDe(o)?.sku_maestro_id).filter((x): x is string => !!x));
-    costoDe = (sku, fecha) => costoEn(cat, sku, fecha);
+    const entregadas = todas.filter((o) => esEntregada(o.estado));
+    const [ctx, lineas] = await Promise.all([cargarContextoCostos(supabase, pais.id), cargarLineasDeOrdenes(supabase, pais.id, entregadas.map((o) => o.referencia_externa))]);
+    costoDe = (o) => (esEntregada(o.estado) ? costearOrden(ctx, lineas.get(o.referencia_externa) ?? [], String(o.fecha).slice(0, 10)) : null);
   }
 
-  const filasPedido: FilaPedido[] = todas.map((o) => ({
-    costoUnitario: costoDe(productoDe(o)?.sku_maestro_id ?? null, String(o.fecha).slice(0, 10)),
+  const filasPedido: FilaPedido[] = todas.map((o) => {
+    const c = costoDe(o);
+    return {
+    costo: c?.costo ?? null,
+    costoEstado: c?.estado ?? null,
+    costoMotivo: c?.motivo ?? null,
     referencia: o.referencia_externa,
     fecha: o.fecha,
     fechaHora: o.fecha_hora,
@@ -120,7 +123,8 @@ export default async function PedidosDropiPage({
     monto: Number(o.monto),
     estado: o.estado,
     alerta: esAlerta(o.referencia_externa),
-  }));
+    };
+  });
 
   const estadosOrdenados = resumen.grupos.map((g) => [g.estado, g.cantidad] as const);
 

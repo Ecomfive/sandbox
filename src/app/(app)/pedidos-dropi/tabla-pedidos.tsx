@@ -19,6 +19,7 @@ import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/forma
 import { CalendarioIcon, EstadoIcon, GastoIcon, InventarioIcon, PedidoIcon, ProductoIcon } from "@/lib/nav-icons";
 import { notasPie, type NombreFilas } from "@/lib/tabla/pie";
 import type { Grupo } from "@/lib/tabla/vista";
+import type { EstadoCosto } from "@/lib/dropi/costos-pedidos";
 import { DEF_PEDIDOS } from "./def-pedidos";
 
 /** Una orden de Dropi lista para dibujar (lo que llega del servidor ya resuelto). */
@@ -32,8 +33,12 @@ export interface FilaPedido {
   estado: string;
   /** Liquidado en cartera pero todavía no marcado ENTREGADO en Dropi. */
   alerta: boolean;
-  /** Costo por unidad de la hoja de Costos de producto en la fecha del pedido (solo Panamá; null = sin costo). */
-  costoUnitario: number | null;
+  /** El costo de la orden ENTREGADA (suma de sus líneas, hoja de Costos de producto; solo Panamá). null = no aplica o no se pudo calcular. */
+  costo: number | null;
+  /** null = no aplica (no es entregada, otro país o sin permiso). «Por revisar»/«Sin costo» = la línea no llegó a un costo. */
+  costoEstado: EstadoCosto | null;
+  /** Por qué no hay costo (para el globo de ayuda). */
+  costoMotivo: string | null;
 }
 
 const NOMBRE_FILAS: NombreFilas = { singular: "orden", plural: "órdenes" };
@@ -121,11 +126,18 @@ export function TablaPedidos({
       case "monto":
         return formatearMoneda(p.monto, codigoPais);
       case "costo":
-        return p.costoUnitario === null ? (
-          <span className="text-muted-foreground">—</span>
-        ) : (
-          <Tooltip texto={`${formatearMoneda(p.costoUnitario, codigoPais)} por unidad · Costos de producto`}>
-            <span tabIndex={0}>{formatearMoneda(p.costoUnitario * p.cantidad, codigoPais)}</span>
+        if (p.costoEstado === null) return <span className="text-muted-foreground">—</span>;
+        if (p.costo !== null)
+          return (
+            <Tooltip texto="Costos de producto: la última compra llegada en el mes de la orden o antes">
+              <span tabIndex={0}>{formatearMoneda(p.costo, codigoPais)}</span>
+            </Tooltip>
+          );
+        return (
+          <Tooltip texto={p.costoMotivo ?? "No se pudo calcular el costo"}>
+            <span tabIndex={0} className="text-xs font-medium text-warning">
+              {p.costoEstado === "sin_costo" ? "Sin costo" : "Por revisar"}
+            </span>
           </Tooltip>
         );
       case "estado":

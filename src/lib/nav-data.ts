@@ -294,6 +294,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
   "/pedidos-dropi": [
     { href: "/pedidos-dropi", modulo: "pedidos-dropi" },
     { href: "/pedidos-dropi/resumen", modulo: "pedidos-dropi-resumen" },
+    { href: "/pedidos-dropi/costos", modulo: "pedidos-dropi-costos" },
   ],
   "/tienda-pedidos": [
     { href: "/tienda-pedidos", modulo: "tienda-pedidos" },

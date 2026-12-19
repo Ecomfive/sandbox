@@ -256,6 +256,8 @@ export interface CompraCosto {
   llegada: string | null;
   costo: number;
   creado?: string;
+  /** El código de la compra en Compras (para decir cuál compra se usó). */
+  compra?: string | null;
 }
 
 /** La compra que vale en `fecha`: la última llegada en o antes de esa fecha; si ninguna, la primera. */
@@ -295,6 +297,40 @@ export function costoEn(cat: CatalogoCostos, skuId: string | null, fecha: string
   }
   const p = cat.padre.get(skuId);
   return p ? costoEn(cat, p, fecha, nivel + 1) : null;
+}
+
+/** De qué compra salió el costo de un producto: la compra, su llegada y cuántas unidades de ese producto entran en el costo. */
+export interface CompraUsada {
+  skuId: string;
+  compra: string | null;
+  llegada: string | null;
+  costo: number;
+  /** Unidades de este producto por unidad vendida (un pack de 3 usa 3 del producto; un combo, 1 de cada componente). */
+  cantidad: number;
+}
+
+/**
+ * Lo mismo que `costoEn`, pero diciendo de qué compra(s) salió (Pedidos Dropi › Costos del mes, 19 dic 2026). Siempre da el mismo costo
+ * que `costoEn`: la prueba lo comprueba.
+ */
+export function costoDetalleEn(cat: CatalogoCostos, skuId: string | null, fecha: string, nivel = 0, multiplo = 1): { costo: number; usadas: CompraUsada[] } | null {
+  if (!skuId || nivel > 2) return null;
+  const propia = compraVigente(cat.compras.get(skuId) ?? [], fecha);
+  if (propia) return { costo: propia.costo, usadas: [{ skuId, compra: propia.compra ?? null, llegada: propia.llegada, costo: propia.costo, cantidad: multiplo }] };
+  const comps = cat.componentes.get(skuId);
+  if (comps?.length) {
+    let total = 0;
+    const usadas: CompraUsada[] = [];
+    for (const c of comps) {
+      const v = costoDetalleEn(cat, c.componente, fecha, nivel + 1, multiplo * c.cantidad);
+      if (v === null) return null;
+      total += v.costo * c.cantidad;
+      usadas.push(...v.usadas);
+    }
+    return { costo: r6(total), usadas };
+  }
+  const p = cat.padre.get(skuId);
+  return p ? costoDetalleEn(cat, p, fecha, nivel + 1, multiplo) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
