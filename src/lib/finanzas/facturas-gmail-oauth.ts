@@ -2,7 +2,7 @@
 // configuración (variables de servidor), la dirección de autorización, el `state` firmado contra CSRF (HMAC con la clave
 // `FACTURAS_TOKEN_KEY`, con vencimiento, atado a la persona y a un número de una sola vez que también va en una cookie
 // httpOnly) y la lectura de la respuesta de tokens. La app de Google es «Externa» y publicada sin verificar (16 dic 2026): se
-// conectan cuentas @ecomfive.io y también Gmail de trabajo (p. ej. el de marketing); Google muestra una vez el aviso «app no
+// conectan cuentas @ecomfive.io, Gmail de trabajo (p. ej. el de marketing) y Gmail personales (19 dic 2026); Google muestra una vez el aviso «app no
 // verificada», el permiso no vence y el proyecto admite hasta 100 cuentas en toda su vida. La conexión vive en `facturas-gmail.ts`. Prueba en
 // `facturas-gmail-oauth.test.ts`.
 

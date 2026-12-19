@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 
 // Política de privacidad pública (sin sesión) de la app de Google «Ecomfive · Facturas» (16 dic 2026): Google la pide para
-// publicar la app como «Externa», que es lo que deja conectar Gmail de trabajo además de las cuentas @ecomfive.io. Describe lo
+// publicar la app como «Externa», que es lo que deja conectar Gmail de trabajo y personales además de las cuentas @ecomfive.io. Describe lo
 // que hace `src/lib/finanzas/facturas-procesar.ts`: solo lectura, solo los correos de cobros, tokens cifrados.
 
 export const metadata: Metadata = { title: "Privacidad · Ecomfive · Facturas" };
