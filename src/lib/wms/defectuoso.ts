@@ -48,7 +48,7 @@ export function revisarDefectuoso(e: EntradaDefectuoso): { accion: AccionDefectu
   if (accion === "marcar") {
     if (cantidad > Math.max(e.disponible, 0)) return { error: e.disponible > 0 ? `Solo hay ${e.disponible.toLocaleString("es-PA")} ${e.disponible === 1 ? "unidad disponible" : "unidades disponibles"} en esa bodega.` : "No hay unidades disponibles en esa bodega." };
   } else if (cantidad > Math.max(e.danado, 0)) {
-    return { error: e.danado > 0 ? `Solo hay ${e.danado.toLocaleString("es-PA")} ${e.danado === 1 ? "unidad defectuosa" : "unidades defectuosas"} en esa bodega.` : "No hay unidades defectuosas en esa bodega." };
+    return { error: e.danado > 0 ? `Solo hay ${e.danado.toLocaleString("es-PA")} ${e.danado === 1 ? "unidad defectuosa" : "unidades defectuosas"} en esa bodega.` : "No hay unidades defectuosas en esa bodega: primero márcalas como defectuosas." };
   }
   return { accion, cantidad, motivo };
 }

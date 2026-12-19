@@ -14,7 +14,7 @@ test("devolver y dar de baja: solo hasta lo que ya está marcado como defectuoso
   assert.deepEqual(revisarDefectuoso({ ...base, accion: "devolver", cantidad: 3, motivo: "Estaba bien" }), { accion: "devolver", cantidad: 3, motivo: "Estaba bien" });
   assert.match((revisarDefectuoso({ ...base, accion: "baja", cantidad: 4, motivo: "se botó" }) as { error: string }).error, /Solo hay 3 unidades defectuosas/);
   assert.match((revisarDefectuoso({ disponible: 5, danado: 1, accion: "baja", cantidad: 2, motivo: "se botó" }) as { error: string }).error, /Solo hay 1 unidad defectuosa/);
-  assert.match((revisarDefectuoso({ disponible: 5, danado: 0, accion: "devolver", cantidad: 1, motivo: "Estaba bien" }) as { error: string }).error, /No hay unidades defectuosas/);
+  assert.match((revisarDefectuoso({ disponible: 5, danado: 0, accion: "devolver", cantidad: 1, motivo: "Estaba bien" }) as { error: string }).error, /No hay unidades defectuosas.*primero márcalas/);
 });
 
 test("pide acción, cantidad entera mayor que cero y motivo", () => {

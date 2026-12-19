@@ -165,7 +165,7 @@ export default async function ConfiguracionPage() {
       {personasFestivos && (
         <div id="dias-festivos" className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold tracking-tight">Días festivos</h2>
-          <DiasFestivosConfig personas={personasFestivos} anio={anioFestivos} puedeEscribir={puedeEscribir} />
+          <DiasFestivosConfig personas={personasFestivos} anio={anioFestivos} puedeEscribir={puedeEscribir} miId={usuario.id} />
         </div>
       )}
 

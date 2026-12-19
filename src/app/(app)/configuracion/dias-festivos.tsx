@@ -20,10 +20,10 @@ export interface PersonaFestivos {
  * Configuración › «Días festivos» (17 dic 2026, pedido de Jhokser): a quién se le manda, por correo, el aviso de principio de año con los días festivos de su país
  * (Panamá, Venezuela o Chile) y el calendario para Google Calendar. Una lista con el país de cada persona (guarda al elegir); el cron manda el aviso solo en enero.
  */
-export function DiasFestivosConfig({ personas, anio, puedeEscribir }: { personas: PersonaFestivos[]; anio: number; puedeEscribir: boolean }) {
+export function DiasFestivosConfig({ personas, anio, puedeEscribir, miId }: { personas: PersonaFestivos[]; anio: number; puedeEscribir: boolean; /** Quien está en la pantalla: «Probar con» arranca en el país que tiene marcado. */ miId: string }) {
   const [paises, setPaises] = useState<Record<string, string>>(() => Object.fromEntries(personas.map((p) => [p.id, p.pais])));
   const [buscar, setBuscar] = useState("");
-  const [paisPrueba, setPaisPrueba] = useState("PA");
+  const [paisPrueba, setPaisPrueba] = useState(() => personas.find((p) => p.id === miId)?.pais || "PA");
   const [confirmando, setConfirmando] = useState<"" | "aviso" | "pais">("");
   const [ocupado, startTransition] = useTransition();
   const { mostrarToast } = useToast();
