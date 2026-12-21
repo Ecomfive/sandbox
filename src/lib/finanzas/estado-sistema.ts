@@ -290,6 +290,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1054", que: "Pedidos Dropi: el cierre de un mes solo marca las órdenes de ese mes (corrige la regla de la 1052)", prueba: { tipo: "funcion", nombre: "dropi_fecha_entra_al_cierre" } },
   { migracion: "1055", que: "Costa Rica: «Actualizar en Drop» no pisa una dirección que alguien cambió en Drop (la dirección de antes y el conflicto)", prueba: { tipo: "columna", nombre: "ven_cambios_drop", columna: "conflicto" } },
   { migracion: "1056", que: "Llamadas: el registro de las llamadas a clientes con Zadarma (quién llamó, cuánto duró)", prueba: { tipo: "tabla", nombre: "ven_llamadas" } },
+  { migracion: "1057", que: "Equipo › Puestos: el país de cada puesto (vacío = equipo central)", prueba: { tipo: "columna", nombre: "puestos", columna: "pais" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
