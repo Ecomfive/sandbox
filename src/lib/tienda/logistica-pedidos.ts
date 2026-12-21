@@ -48,7 +48,13 @@ export async function pedidosDeLogistica(
   });
   const hoy = hoyPanama();
   const tiendaIds = miradas.map((t) => t.id).sort();
-  const cerrados = compartida(`logistica-cerrados|${tiendaIds.join(",")}|${hoy}`, 30_000, () => cerradosDeLogistica(supabase, fuente, tiendaIds, hoy));
+  // Los cerrados empiezan cuando terminan los abiertos (son ~60 consultas): leídos a la vez se quitaban la base y la lista tardaba más en salir.
+  const cerrados = compartida(`logistica-cerrados|${tiendaIds.join(",")}|${hoy}`, 30_000, () =>
+    abiertos.then(
+      () => cerradosDeLogistica(supabase, fuente, tiendaIds, hoy),
+      () => cerradosDeLogistica(supabase, fuente, tiendaIds, hoy),
+    ),
+  );
   // Se adjuntan manejadores ya: si la página se cae antes de usarlas, que no queden promesas rechazadas sin atender.
   abiertos.catch(() => undefined);
   cerrados.catch(() => undefined);
