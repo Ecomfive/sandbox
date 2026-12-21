@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarPorPublicar, esArticuloDeOficina, valoresSenal, type ProductoBase, type StockBase } from "./por-publicar";
+import { armarPorPublicar, esArticuloDeOficina, esperaVigente, revisarEspera, valoresSenal, type EsperaBase, type ProductoBase, type StockBase } from "./por-publicar";
 
 const prod = (id: string, extra: Partial<ProductoBase> = {}): ProductoBase => ({
   id,
@@ -90,4 +90,40 @@ test("los artículos de oficina (insumos) no salen aunque tengan stock", () => {
   assert.equal(esArticuloDeOficina("os"), true);
   assert.equal(esArticuloDeOficina("osx-1"), false);
   assert.equal(esArticuloDeOficina(null), false);
+});
+
+const espera = (skuId: string, plataforma: EsperaBase["plataforma"], extra: Partial<EsperaBase> = {}): EsperaBase => ({ id: `e-${skuId}-${plataforma}`, skuId, plataforma, motivo: "Para Kenku", hasta: null, quien: "Alcides", desde: "2026-12-21T10:00:00Z", ...extra });
+
+test("en espera: sale marcado (la lista lo oculta), en esta plataforma o en todas las del país; una vencida no cuenta", () => {
+  const filas = armarPorPublicar("dropi", [prod("a"), prod("b"), prod("c"), prod("d")], {
+    ...vacio,
+    stock: enBodega("a", "b", "c", "d"),
+    hoy: "2026-12-21",
+    esperas: [espera("a", "dropi"), espera("b", null), espera("c", "effi"), espera("d", "dropi", { hasta: "2026-12-21" })],
+  });
+  const de = (id: string) => filas.find((f) => f.id === id)!.espera;
+  assert.equal(de("a")?.todas, false);
+  assert.equal(de("a")?.motivo, "Para Kenku");
+  assert.equal(de("b")?.todas, true);
+  assert.equal(de("c"), null);
+  assert.equal(de("d"), null);
+});
+
+test("la espera de esta plataforma manda sobre la de todas; la de una variante cuenta para su principal", () => {
+  const filas = armarPorPublicar("dropi", [prod("p"), prod("v", { padreId: "p" })], {
+    ...vacio,
+    stock: enBodega("p"),
+    hoy: "2026-12-21",
+    esperas: [espera("p", null, { motivo: "todas" }), espera("v", "dropi", { motivo: "solo Dropi" })],
+  });
+  assert.equal(filas[0].espera?.motivo, "solo Dropi");
+});
+
+test("revisarEspera: pide motivo, la fecha es opcional y debe ser futura", () => {
+  assert.deepEqual(revisarEspera({ motivo: "  " }, "2026-12-21"), { error: "Escribe por qué queda en espera." });
+  assert.deepEqual(revisarEspera({ motivo: "Kenku", hasta: "2026-12-21" }, "2026-12-21"), { error: "La fecha tiene que ser después de hoy." });
+  assert.deepEqual(revisarEspera({ motivo: "Kenku", hasta: "21/12/2026" }, "2026-12-21"), { error: "La fecha no es válida." });
+  assert.deepEqual(revisarEspera({ motivo: " Se trajo  para Kenku ", hasta: "", todas: true }, "2026-12-21"), { motivo: "Se trajo para Kenku", hasta: null, todas: true });
+  assert.equal(esperaVigente({ hasta: "2027-01-10" }, "2026-12-21"), true);
+  assert.equal(esperaVigente({ hasta: "2026-12-20" }, "2026-12-21"), false);
 });

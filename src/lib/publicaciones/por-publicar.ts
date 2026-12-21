@@ -69,6 +69,42 @@ export interface FilaPorPublicar {
   stockPais: number;
   bodegas: { nombre: string; unidades: number }[];
   senales: Senal[];
+  /** Si alguien lo puso «En espera» para esta plataforma (o para todas las del país): no sale en la lista principal. */
+  espera: EsperaVista | null;
+}
+
+/** Un producto puesto «En espera» en el país (21 dic 2026, pedido de Alcides): `plataforma` null = en todas las plataformas del país. */
+export interface EsperaBase {
+  id: string;
+  skuId: string;
+  plataforma: PlataformaId | null;
+  motivo: string;
+  hasta: string | null;
+  quien: string;
+  desde: string;
+}
+
+export interface EsperaVista {
+  id: string;
+  motivo: string;
+  hasta: string | null;
+  quien: string;
+  desde: string;
+  todas: boolean;
+}
+
+/** Una espera cuenta mientras no tenga fecha o su fecha («hasta») no haya llegado (`hoy` en AAAA-MM-DD, hora de Panamá). */
+export const esperaVigente = (e: Pick<EsperaBase, "hasta">, hoy: string): boolean => !e.hasta || e.hasta > hoy;
+
+/** Lo que se pide al poner un producto en espera, ya revisado. */
+export function revisarEspera(entrada: { motivo?: unknown; hasta?: unknown; todas?: unknown }, hoy: string): { motivo: string; hasta: string | null; todas: boolean } | { error: string } {
+  const motivo = typeof entrada.motivo === "string" ? entrada.motivo.trim().replace(/\s+/g, " ") : "";
+  if (!motivo) return { error: "Escribe por qué queda en espera." };
+  if (motivo.length > 300) return { error: "El motivo es muy largo (300 letras como máximo)." };
+  const hastaTexto = typeof entrada.hasta === "string" ? entrada.hasta.trim() : "";
+  if (hastaTexto && (!/^\d{4}-\d{2}-\d{2}$/.test(hastaTexto) || Number.isNaN(Date.parse(`${hastaTexto}T12:00:00Z`)))) return { error: "La fecha no es válida." };
+  if (hastaTexto && hastaTexto <= hoy) return { error: "La fecha tiene que ser después de hoy." };
+  return { motivo, hasta: hastaTexto || null, todas: entrada.todas === true || entrada.todas === "true" || entrada.todas === "on" };
 }
 
 /** Solo los productos activos (la clase «fisico», que se ve «Activo»): un test, un inactivo o un descontinuado no se publica. */
@@ -88,7 +124,7 @@ export const esArticuloDeOficina = (categoria: string | null | undefined): boole
 export function armarPorPublicar(
   plataforma: PlataformaId,
   productos: readonly ProductoBase[],
-  datos: { publicaciones: readonly PublicacionBase[]; stock: readonly StockBase[]; descontinuados: ReadonlySet<string> },
+  datos: { publicaciones: readonly PublicacionBase[]; stock: readonly StockBase[]; descontinuados: ReadonlySet<string>; esperas?: readonly EsperaBase[]; hoy?: string },
 ): FilaPorPublicar[] {
   const padreDe = new Map(productos.map((p) => [p.id, p.padreId ?? p.id]));
   const raiz = (id: string) => padreDe.get(id) ?? id;
@@ -105,6 +141,15 @@ export function armarPorPublicar(
     const m = bodegas.get(id) ?? new Map<string, number>();
     m.set(s.bodega, (m.get(s.bodega) ?? 0) + s.unidades);
     bodegas.set(id, m);
+  }
+
+  const esperas = new Map<string, EsperaBase>();
+  for (const e of datos.esperas ?? []) {
+    if ((e.plataforma !== null && e.plataforma !== plataforma) || !esperaVigente(e, datos.hoy ?? "")) continue;
+    const id = raiz(e.skuId);
+    const ya = esperas.get(id);
+    // La de esta plataforma manda sobre la de «todas»; entre iguales, la más nueva.
+    if (!ya || (ya.plataforma === null && e.plataforma !== null) || ((ya.plataforma === null) === (e.plataforma === null) && e.desde > ya.desde)) esperas.set(id, e);
   }
 
   const filas: FilaPorPublicar[] = [];
@@ -138,6 +183,10 @@ export function armarPorPublicar(
       otras,
       stockPais,
       bodegas: enBodegas,
+      espera: (() => {
+        const e = esperas.get(p.id);
+        return e ? { id: e.id, motivo: e.motivo, hasta: e.hasta, quien: e.quien, desde: e.desde, todas: e.plataforma === null } : null;
+      })(),
       senales,
     });
   }
