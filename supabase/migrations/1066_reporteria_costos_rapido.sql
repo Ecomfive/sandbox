@@ -3,7 +3,7 @@
 -- volvía a calcular casi todo (hasta 6,5 s por tanda). Esta función hace lo mismo en una sola pasada y calcula el costo una vez por producto y fecha y busca el producto de cada línea una sola vez por SKU (en un mes
 -- el mismo producto-fecha se repite unas 5 veces). La regla es la de la vista (0992): primero la hoja, luego el costo vigente (por el mapeo o por el nombre), luego la
 -- Matriz. Devuelve una sola respuesta JSON para no toparse con el límite de 1.000 filas. Solo la usa el servidor. No toca ningún dato.
--- Reversa: supabase/rollbacks/1065_rollback.sql
+-- Reversa: supabase/rollbacks/1066_rollback.sql
 
 create or replace function ven_reporteria_costos(p_unidades uuid[], p_periodo date)
 returns jsonb

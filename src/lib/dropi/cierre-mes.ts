@@ -143,6 +143,7 @@ export function revisionesDeCierre(d: DatosRevision): Revision[] {
   if (p.siniestrosOtroMes > 0) lista.push({ id: "siniestros_otro", nivel: "info", texto: `${n(p.siniestrosOtroMes)} siniestros están anotados para otro mes y no entran a este.` });
   const nombresAlerta: [string, string][] = [
     ["sin_pago", "entregadas sin pago"],
+    ["pago_distinto", "entregadas con un pago distinto del esperado"],
     ["pagada_y_cobrada", "pagadas y luego cobradas de vuelta"],
     ["cobro_sin_pago", "cobros sin pago anterior"],
     ["pagada_sin_entregar", "pagadas sin estar entregadas"],

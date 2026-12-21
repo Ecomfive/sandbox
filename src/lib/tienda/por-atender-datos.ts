@@ -209,6 +209,8 @@ export interface PorAtender {
   leidoEn: string;
   /** Quedaron chats por mirar: se están leyendo y conviene volver a pedir la lista enseguida. */
   faltan: boolean;
+  /** TEMPORAL (21 dic 2026): cuánto tardó cada tramo, para medir en producción. */
+  tiempos?: string;
 }
 
 /** Deja algo para después de contestar; fuera de una petición (un guion) se hace sin esperarlo. */
@@ -224,6 +226,9 @@ function despues(tarea: () => Promise<unknown>) {
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
 export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
+  const t0 = Date.now();
+  const marcasT: string[] = [];
+  const marcar = (n: string) => marcasT.push(`${n} ${Date.now() - t0}`);
   const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
@@ -231,7 +236,8 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     conexionesIcomfly(supabase, ids),
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pausado_por, pausado_en").in("tienda_id", ids).eq("bot_pausado", true).order("pausado_en", { ascending: false }).limit(300),
     // Los que alguien marcó como leídos (sin la migración 0385, ninguno).
-    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en, atendido_por, atendido_mensaje").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
+    // Con el nombre y el teléfono guardados (21 dic 2026, velocidad: antes se volvían a pedir al final, en otra consulta).
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en, atendido_por, atendido_mensaje, no_leido_nombre, telefono").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
     // Los marcados como no leídos (sin la migración 0386, ninguno).
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_por, no_leido_nombre, telefono").in("tienda_id", ids).not("no_leido_en", "is", null).limit(500),
   ]);
@@ -245,7 +251,8 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   }));
   const deTodas = new Map<string, ChatReciente>();
   const deOtros = new Set<string>();
-  const filasAtendidas = (atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string; atendido_por: string | null; atendido_mensaje?: number | null }[];
+  marcar("base");
+  const filasAtendidas = (atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string; atendido_por: string | null; atendido_mensaje?: number | null; no_leido_nombre?: string | null; telefono?: string | null }[];
   const atendido = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_en]));
   if (guardados.error) salida.avisos.push("No se pudo leer cuáles chats tienen el bot desactivado.");
   const apagados = (guardados.data ?? []) as Apagado[];
@@ -257,6 +264,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
       .filter((t) => conexiones?.get(t.id)?.conectado)
       .map(async (t) => {
         const { sinResponder: r, recientes: rec } = await delConector(t.id, supabase);
+        marcar(`lista-${t.nombre}`);
         // Instagram y los demás canales no cuentan, ni como pendientes ni como bot apagado ni como leídos.
         const otros = "error" in rec ? new Set<number>() : deOtroCanal(rec.datos);
         for (const id of otros) deOtros.add(`${t.id}:${id}`);
@@ -330,6 +338,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         }
       }),
   );
+  marcar("apagados");
   salida.botApagado = ordenarPorEspera(salida.botApagado);
   const todosEnEspera = unirEnEspera(salida.sinResponder, salida.botApagado);
   const marcado = (c: ChatPorAtender) => yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora);
@@ -353,13 +362,13 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     } else porLeerCortesia.push(c);
   }
   const cortesia = await soloCortesia(supabase, porLeerCortesia, marcasParaCortesia, Date.now() + ESPERA_DETALLES_MS);
+  marcar("cortesia");
   for (const llave of cortesiaDirecta) cortesia.ocultar.add(llave);
   if (cortesia.faltan) salida.faltan = true;
   salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c) && !cortesia.ocultar.has(`${c.tiendaId}:${c.conversacion}`)), marcas.filter((m) => !deOtros.has(`${m.tiendaId}:${m.conversacion}`)), deTodas));
   // Los marcados como leídos de la última semana: los que siguen esperando y, si iComfly ya no los lista, lo guardado de ellos.
   const quien = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_por ?? "Alguien"]));
-  const nombres = await supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_nombre, telefono").in("tienda_id", ids).not("atendido_en", "is", null).limit(1000);
-  const guardado = new Map(((nombres.data ?? []) as { tienda_id: string; conversacion_id: number; no_leido_nombre: string | null; telefono: string | null }[]).map((g) => [`${g.tienda_id}:${Number(g.conversacion_id)}`, g]));
+  const guardado = new Map(filasAtendidas.map((g) => [`${g.tienda_id}:${Number(g.conversacion_id)}`, g]));
   const pendiente = new Set(salida.sinResponder.map((c) => `${c.tiendaId}:${c.conversacion}`));
   const enLista = new Map(todosEnEspera.map((c) => [`${c.tiendaId}:${c.conversacion}`, c]));
   for (const a of filasAtendidas) {
@@ -394,11 +403,14 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     .filter(([llave]) => !yaEstan.has(llave))
     .map(([llave, r]) => ({ ...r, tiendaId: llave.slice(0, llave.lastIndexOf(":")), tienda: "", botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true, cuenta: 0 }));
   if (await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais, [], Date.now() + ESPERA_DETALLES_MS)) salida.faltan = true;
+  marcar("completar");
   // Los que no esperan respuesta no salen en esta lista (solo se miran por si nombran un pedido): se leen después de contestar (7 dic 2026, velocidad).
   despues(() => completar(supabase, [], codigoPais, demas));
   for (const c of salida.leidos) c.cuenta = 0;
   salida.sinResponder = sinOtrosCanales(salida.sinResponder, SIN_NUMERO, deTodas);
   salida.leidos = sinOtrosCanales(salida.leidos, SIN_NUMERO, deTodas);
   salida.botApagado = sinOtrosCanales(salida.botApagado, SIN_NUMERO, deTodas);
+  marcar("fin");
+  salida.tiempos = marcasT.join(" | ");
   return salida;
 }

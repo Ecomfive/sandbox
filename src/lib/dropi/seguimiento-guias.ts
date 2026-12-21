@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type CodigoAlerta = "sin_pago" | "pagada_sin_entregar" | "pagada_y_cobrada" | "cobro_sin_pago" | "devolucion_sin_llegada" | "sin_guia";
+export type CodigoAlerta = "sin_pago" | "pagada_sin_entregar" | "pagada_y_cobrada" | "cobro_sin_pago" | "devolucion_sin_llegada" | "sin_guia" | "pago_distinto";
 
 export interface InfoAlerta {
   codigo: CodigoAlerta;
@@ -18,6 +18,7 @@ export interface InfoAlerta {
 /** Las alertas, en el orden en que se muestran. */
 export const ALERTAS: InfoAlerta[] = [
   { codigo: "sin_pago", titulo: "Entregada sin pago", ayuda: "Dropi la marcó entregada pero no hay ningún pago de ganancia en la billetera. Es normal los primeros días; si pasan de una semana, reclámala.", gravedad: "destructive" },
+  { codigo: "pago_distinto", titulo: "Pago distinto del esperado", ayuda: "Lo que Dropi pagó (sumando todos los pagos de la orden) no es lo que Dropi dice que debía pagar. Varios pagos que suman lo esperado no son alerta. Reclama la diferencia o revisa si hubo un ajuste.", gravedad: "destructive" },
   { codigo: "pagada_y_cobrada", titulo: "Pagada y luego cobrada de vuelta", ayuda: "Dropi pagó la ganancia y después la cobró por corregir el estado de la guía. El neto muestra lo que quedó.", gravedad: "destructive" },
   { codigo: "cobro_sin_pago", titulo: "Cobro sin pago anterior", ayuda: "Dropi cobró por corregir el estado de la guía pero en la billetera no aparece el pago que corrige (puede ser de un mes que no se ha leído).", gravedad: "destructive" },
   { codigo: "pagada_sin_entregar", titulo: "Pagada sin estar entregada", ayuda: "Dropi ya pagó la ganancia pero la orden no figura ENTREGADO: normalmente hay que actualizar su estado en Dropi.", gravedad: "warning" },
@@ -54,6 +55,8 @@ export interface GuiaConAlerta {
   monto: number;
   alerta: CodigoAlerta;
   pagado: number;
+  /** Lo que Dropi dice que debía pagar por la orden (migración 1065, detalle de la orden); null si todavía no se ha leído. */
+  gananciaEsperada: number | null;
   nPagos: number;
   fechaPago: string | null;
   correcciones: number;
@@ -127,6 +130,7 @@ export function leerSeguimiento(crudo: unknown): SeguimientoGuias {
       monto: num(f.monto),
       alerta: alerta as CodigoAlerta,
       pagado: redondear(num(f.pagado)),
+      gananciaEsperada: f.ganancia_esperada === null || f.ganancia_esperada === undefined ? null : redondear(num(f.ganancia_esperada)),
       nPagos: num(f.n_pagos),
       fechaPago: txt(f.fecha_pago),
       correcciones: redondear(num(f.correcciones)),
