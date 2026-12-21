@@ -14,22 +14,30 @@ import { dispositivoDeAgente, rutaDeLatido } from "@/lib/rendimiento/jornada";
  * (Equipo › Rendimiento, migración 0166) y si venía de una computadora o de un teléfono (migración 0242). Varias pestañas en el mismo minuto cuentan una vez.
  * Sin la migración 0166, solo lo primero; sin la 0242, el minuto sin dispositivo.
  */
-export async function registrarActividad(ruta?: string, trabajando?: boolean) {
+export async function registrarActividad(ruta?: string, trabajando?: boolean, usoHaceSeg?: number): Promise<number> {
   const id = await getUsuarioIdSesion();
-  if (!id) return;
+  // Lo que devuelve es la hora del servidor: el navegador alinea con ella su próximo aviso (`esperaAlProximoLatido`).
+  if (!id) return Date.now();
   const supabase = createServiceClient();
   const ahora = new Date();
   // Solo cuentas activas: una suspendida con la sesión todavía viva no aparece «en línea» ni suma minutos (auditoría de seguridad, 18 nov 2026).
   const { data: activa } = await supabase.from("perfiles").update({ ultima_actividad_en: ahora.toISOString() }).eq("id", id).eq("activo", true).select("id");
-  if (!activa?.length) return;
+  if (!activa?.length) return Date.now();
   const limpia = rutaDeLatido(ruta);
-  if (trabajando !== true || !limpia) return;
+  if (trabajando !== true || !limpia) return Date.now();
+  const llegada = ahora.toISOString();
   ahora.setUTCSeconds(0, 0);
   const fila = { usuario_id: id, minuto: ahora.toISOString(), ruta: limpia };
   const opciones = { onConflict: "usuario_id,minuto", ignoreDuplicates: true };
   const dispositivo = dispositivoDeAgente((await headers()).get("user-agent"));
-  const { error } = await supabase.from("actividad_minutos").upsert({ ...fila, dispositivo }, opciones);
-  if (error) await supabase.from("actividad_minutos").upsert(fila, opciones);
+  const uso = typeof usoHaceSeg === "number" && Number.isFinite(usoHaceSeg) ? Math.min(32_767, Math.max(0, Math.round(usoHaceSeg))) : null;
+  // De lo más completo a lo más simple: sin las migraciones 1058 (uso y hora exacta) o 0242 (dispositivo), el minuto se guarda igual.
+  const intentos: Record<string, unknown>[] = [{ ...fila, dispositivo, uso_hace_seg: uso, latido_en: llegada }, { ...fila, dispositivo }, fila];
+  for (const f of intentos) {
+    const { error } = await supabase.from("actividad_minutos").upsert(f, opciones);
+    if (!error) break;
+  }
+  return Date.now();
 }
 
 
