@@ -1,11 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { setPlataformaActual } from "@/lib/plataforma-actions";
 import { DropIcon, DropiIcon, DroplatamIcon, DunamixfyIcon, EffiIcon } from "@/lib/nav-icons";
 import type { Plataforma, PlataformaId } from "@/lib/plataformas";
+
+/** Pestañas que tienen todas las Gestiones de IDs: al cambiar de plataforma desde una de ellas se queda en la misma pestaña (21 dic 2026). */
+const PESTANAS_COMUNES = ["/por-publicar"];
 
 export const LOGO_PLATAFORMA: Record<PlataformaId, typeof DropiIcon> = { dropi: DropiIcon, drop: DropIcon, effi: EffiIcon, dunamixfy: DunamixfyIcon, droplatam: DroplatamIcon };
 
@@ -17,6 +20,8 @@ export const LOGO_PLATAFORMA: Record<PlataformaId, typeof DropiIcon> = { dropi: 
 export function SelectorPlataforma({ plataforma, plataformas, destinos }: { plataforma: PlataformaId; plataformas: readonly Plataforma[]; destinos?: Partial<Record<PlataformaId, string>> }) {
   const [pendiente, empezar] = useTransition();
   const router = useRouter();
+  const ruta = usePathname();
+  const pestana = PESTANAS_COMUNES.find((p) => ruta?.endsWith(p)) ?? "";
   return (
     <div role="group" aria-label="Plataforma" className={`inline-flex w-fit items-center gap-1 rounded-xl border border-border bg-card p-1 ${pendiente ? "opacity-60" : ""}`}>
       {plataformas.map((p) => {
@@ -33,7 +38,7 @@ export function SelectorPlataforma({ plataforma, plataformas, destinos }: { plat
               empezar(async () => {
                 await setPlataformaActual(p.id);
                 const destino = destinos?.[p.id];
-                if (destino) router.push(destino);
+                if (destino) router.push(destino + pestana);
               })
             }
             className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3.5 text-sm font-semibold ${activa ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground"} ${anilloFoco}`}
