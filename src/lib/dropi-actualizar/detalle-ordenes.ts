@@ -1,6 +1,6 @@
 // El detalle de cada orden de Dropi (extensión 0.15.0, 21 dic 2026, revisión de septiembre de María José): el listado de pedidos no trae la cantidad de cada producto,
 // ni lo que Dropi le paga al proveedor, ni el flete; el detalle de cada orden (/api/orders/myorders/<número>) sí. Aquí: qué órdenes faltan por leer (se le pasan al
-// lector) y cómo se guarda lo que él sube (migración 1063). Solo servidor.
+// lector) y cómo se guarda lo que él sube (migración 1065). Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRIMERA_LECTURA_DESDE } from "./partes";
@@ -54,7 +54,7 @@ function* enLotes<T>(items: T[], tamano: number): Generator<T[]> {
   for (let i = 0; i < items.length; i += tamano) yield items.slice(i, i + tamano);
 }
 
-/** Guarda el detalle de las órdenes que subió el lector (sin la migración 1063, solo avisa y no guarda nada). */
+/** Guarda el detalle de las órdenes que subió el lector (sin la migración 1065, solo avisa y no guarda nada). */
 export async function ingerirDetalles(supabase: SupabaseClient, codigoPais: string, detalles: DetalleOrden[], log: (texto: string) => void = () => {}) {
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).maybeSingle();
   if (!pais) throw new Error(`No existe el país ${codigoPais}.`);
@@ -62,7 +62,7 @@ export async function ingerirDetalles(supabase: SupabaseClient, codigoPais: stri
   for (const lote of enLotes(montos, 500)) {
     const { error } = await supabase.from("dropi_orden_montos").upsert(lote, { onConflict: "pais_id,orden_referencia" });
     if (error) {
-      log(`No se guardó el detalle de las órdenes (${error.message}). ¿Falta correr la migración 1063?`);
+      log(`No se guardó el detalle de las órdenes (${error.message}). ¿Falta correr la migración 1065?`);
       return { montos: 0, lineas: 0 };
     }
   }

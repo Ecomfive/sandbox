@@ -55,7 +55,7 @@ export interface GuiaConAlerta {
   monto: number;
   alerta: CodigoAlerta;
   pagado: number;
-  /** Lo que Dropi dice que debía pagar por la orden (migración 1063, detalle de la orden); null si todavía no se ha leído. */
+  /** Lo que Dropi dice que debía pagar por la orden (migración 1065, detalle de la orden); null si todavía no se ha leído. */
   gananciaEsperada: number | null;
   nPagos: number;
   fechaPago: string | null;

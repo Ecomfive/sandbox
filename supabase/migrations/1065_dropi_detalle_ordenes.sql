@@ -6,11 +6,11 @@
 --   3. `dropi_ordenes_sin_detalle(país, desde, hasta, máximo)`: las órdenes que todavía no se han leído al detalle (las entregadas sin pago esperado también), para pasárselas al lector.
 --   4. `dropi_seguimiento_guias` con la alerta nueva `pago_distinto` («pago distinto del esperado»): una orden entregada cuyos pagos suman distinto de lo que Dropi dice que debe
 --      pagar. Varios pagos que suman lo esperado no son alerta. Comprobado con 58 órdenes de septiembre (también de la B280): el pago esperado de Dropi = lo que entró a la billetera.
--- Se puede correr dos veces. Reversa: supabase/rollbacks/1063_rollback.sql.
+-- Se puede correr dos veces. Reversa: supabase/rollbacks/1065_rollback.sql.
 
 alter table dropi_orden_lineas add column if not exists cantidad_leida boolean not null default false;
 alter table dropi_orden_lineas add column if not exists precio_proveedor numeric(12, 2);
-comment on column dropi_orden_lineas.cantidad_leida is 'true = la cantidad salió del detalle de la orden en Dropi (1063); la lectura diaria ya no la pisa.';
+comment on column dropi_orden_lineas.cantidad_leida is 'true = la cantidad salió del detalle de la orden en Dropi (1065); la lectura diaria ya no la pisa.';
 
 create or replace function dropi_orden_lineas_cuidar_cantidad() returns trigger
 language plpgsql
@@ -40,7 +40,7 @@ create table if not exists dropi_orden_montos (
 alter table dropi_orden_montos enable row level security;
 revoke all on table dropi_orden_montos from anon, authenticated;
 grant select, insert, update, delete on table dropi_orden_montos to service_role;
-comment on table dropi_orden_montos is 'Por orden de Dropi: lo que paga al proveedor, el flete y el descuento, leídos del detalle de la orden (1063). Solo servidor.';
+comment on table dropi_orden_montos is 'Por orden de Dropi: lo que paga al proveedor, el flete y el descuento, leídos del detalle de la orden (1065). Solo servidor.';
 
 create or replace function dropi_ordenes_sin_detalle(p_pais uuid, p_desde date, p_hasta date, p_max integer)
 returns table (referencia text)
