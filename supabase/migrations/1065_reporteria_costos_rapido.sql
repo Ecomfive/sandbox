@@ -1,9 +1,9 @@
 -- Reportería de pedidos más rápida (21 dic 2026, auditoría de velocidad de Gestión de tienda): la página tardaba unos 22 s y casi todo era leer `ven_lineas_costo`.
 -- Esa vista calcula el costo de la hoja de Costos de producto con una función por cada línea de pedido, y la página la leía en tandas de 1.000 filas: cada tanda
--- volvía a calcular casi todo (hasta 6,5 s por tanda). Esta función hace lo mismo en una sola pasada y calcula el costo una vez por producto y fecha (en un mes
+-- volvía a calcular casi todo (hasta 6,5 s por tanda). Esta función hace lo mismo en una sola pasada y calcula el costo una vez por producto y fecha y busca el producto de cada línea una sola vez por SKU (en un mes
 -- el mismo producto-fecha se repite unas 5 veces). La regla es la de la vista (0992): primero la hoja, luego el costo vigente (por el mapeo o por el nombre), luego la
 -- Matriz. Devuelve una sola respuesta JSON para no toparse con el límite de 1.000 filas. Solo la usa el servidor. No toca ningún dato.
--- Reversa: supabase/rollbacks/1063_rollback.sql
+-- Reversa: supabase/rollbacks/1065_rollback.sql
 
 create or replace function ven_reporteria_costos(p_unidades uuid[], p_periodo date)
 returns jsonb
@@ -11,13 +11,21 @@ language sql
 stable
 set search_path = public
 as $$
-with l as (
-  select
-    ol.orden_id, ol.linea, ol.producto_clave, ol.cantidad, ol.es_servicio, ol.costo_excel, o.fecha,
-    case when ol.es_servicio then null else fin_producto_de_linea(ol.sku_maestro_id, ol.sku) end as pid
+with l0 as (
+  select ol.orden_id, ol.linea, ol.producto_clave, ol.cantidad, ol.es_servicio, ol.costo_excel, ol.sku_maestro_id, ol.sku, o.fecha
   from ven_orden_lineas ol
   join ven_ordenes o on o.id = ol.orden_id
   where o.unidad_id = any (p_unidades) and o.periodo = p_periodo
+),
+-- El producto de cada línea se busca una vez por SKU (no una vez por línea: esa búsqueda no tiene índice para el código en mayúsculas).
+k as (
+  select d.sku_maestro_id, d.sku, fin_producto_de_linea(d.sku_maestro_id, d.sku) as pid
+  from (select distinct sku_maestro_id, sku from l0 where not es_servicio) d
+),
+l as (
+  select l0.*, k.pid
+  from l0
+  left join k on not l0.es_servicio and k.sku_maestro_id is not distinct from l0.sku_maestro_id and k.sku is not distinct from l0.sku
 ),
 h as (
   select d.pid, d.fecha, fin_costo_hoja_en(d.pid, d.fecha) as costo

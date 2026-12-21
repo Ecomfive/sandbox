@@ -42,7 +42,7 @@ type Orden = Record<string, unknown> & {
 };
 
 /**
- * Los costos de las líneas de un mes en una sola pasada (función `ven_reporteria_costos`, migración 1063): la misma regla de `ven_lineas_costo` pero calculando el costo de la hoja
+ * Los costos de las líneas de un mes en una sola pasada (función `ven_reporteria_costos`, migración 1065): la misma regla de `ven_lineas_costo` pero calculando el costo de la hoja
  * una vez por producto y fecha. `null` si la función todavía no existe (se lee la vista, más lenta, con los mismos números).
  */
 async function costosEnUnaPasada(supabase: SupabaseClient, unidades: string[], periodo: string): Promise<CostoLinea[] | null> {
@@ -95,7 +95,7 @@ export async function cargarReporteria(
       );
   const [{ ordenes, faltaMigracion }, costos, ediciones] = await Promise.all([
     leerOrdenes(),
-    // Con la 1063, una sola pasada que calcula el costo una vez por producto y fecha (21 dic 2026: leer la vista por tandas tardaba ~20 s); sin ella, la lectura de antes.
+    // Con la 1065, una sola pasada que calcula el costo una vez por producto y fecha (21 dic 2026: leer la vista por tandas tardaba ~20 s); sin ella, la lectura de antes.
     costosEnUnaPasada(supabase, unidades, periodo).then((r) => r ?? leerCostosDeLaVista()),
     // Por el pedido (tienda y mes), en una sola consulta: de a 300 ids eran 26 viajes seguidos y la página tardaba 15 segundos.
     supabase

@@ -1,3 +1,4 @@
--- Reversa de 1063_reporteria_costos_rapido.sql: quita la función. La Reportería vuelve sola a leer `ven_lineas_costo` (más lenta, mismos números).
-drop function if exists ven_reporteria_costos(uuid[], date);
+-- Reversa de 1063: quita las tablas de salidas por venta del WMS (las salidas ya descontadas del inventario quedan en el libro wms_movimientos).
+drop table if exists wms_venta_control;
+drop table if exists wms_tienda_bodega;
 notify pgrst, 'reload schema';
