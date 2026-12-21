@@ -31,7 +31,7 @@ export async function PaginaPorPublicar({ plataforma }: { plataforma: Plataforma
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo={titulo} oculto />
-      <ListaPorPublicar filas={filas} plataforma={plataforma} nombrePais={pais.nombre} />
+      <ListaPorPublicar filas={filas} plataforma={plataforma} nombrePais={pais.nombre} puedeEscribir={!usuario.modulosSoloLectura.includes(GESTION_IDS[plataforma].modulo)} />
     </Pagina>
   );
 }
