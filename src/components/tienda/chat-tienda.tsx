@@ -107,10 +107,11 @@ function Burbuja({ m }: { m: MensajeChat }) {
           «{m.transcripcion}»
         </p>
       )}
-      <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground tabular-nums">
+      {/* Quién lo mandó se ve siempre entero (21 dic 2026): si no cabe junto a la hora, la hora y el «leído» bajan de renglón; el nombre nunca se recorta. */}
+      <div className="mt-0.5 flex flex-wrap items-center justify-end gap-x-2 text-[10px] text-muted-foreground tabular-nums">
         {quien && (
           <span
-            className={`max-w-[11rem] truncate ${quien.persona ? "font-semibold text-foreground/80" : ""}`}
+            className={`min-w-0 break-words ${quien.persona ? "font-semibold text-foreground/80" : ""}`}
             title={
               quien.desdeIcomfly
                 ? `${quien.texto}: lo escribió directo en iComfly`
@@ -130,15 +131,13 @@ function Burbuja({ m }: { m: MensajeChat }) {
           </span>
         )}
         {m.vistoEn && (
-          <span title={m.aprox ? "Hora aproximada: iComfly no dio la hora de este mensaje; es cuando el sistema lo vio, y pudo llegar antes." : undefined}>
-            {quien ? "· " : ""}
+          <span className="whitespace-nowrap" title={m.aprox ? "Hora aproximada: iComfly no dio la hora de este mensaje; es cuando el sistema lo vio, y pudo llegar antes." : undefined}>
             {m.aprox ? "≈ " : ""}
             <FechaHora iso={m.vistoEn} />
           </span>
         )}
         {m.de !== "cliente" && m.estado && (
-          <span>
-            {m.vistoEn || quien ? "· " : ""}
+          <span className="whitespace-nowrap">
             {m.estado === "read"
               ? "✓✓ leído"
               : m.estado === "delivered"
