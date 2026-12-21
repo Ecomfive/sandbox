@@ -2,6 +2,7 @@ import type { EtapaCotizacion } from "@/lib/compras/en-camino";
 import type { PrivatizacionConVentas } from "@/lib/droplatam/lectura";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
 import type { DefTabla } from "@/lib/tabla/motor";
+import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
 
 /** Por debajo de esto, un producto tiene «Poco stock» (las mismas 100 unidades de Gestión de IDs Dropi, Drop, Effi y Dunamixfy). */
 export const POCO_STOCK_DROPLATAM = 100;
@@ -78,6 +79,7 @@ export const DEF_PUBLICACIONES_DROPLATAM: DefTabla<FilaPublicacionDroplatam> = {
   clave: "publicaciones-droplatam",
   campos: [
     { id: "nombre", etiqueta: "Nombre", tipo: "texto", valor: (f) => f.nombre },
+    campoProductoVinculado((f) => f.producto),
     { id: "idDroplatam", etiqueta: "ID de Droplatam", tipo: "texto", valor: (f) => f.idDroplatam },
     { id: "categoria", etiqueta: "Categoría", tipo: "texto", valor: (f) => f.categoria },
     {

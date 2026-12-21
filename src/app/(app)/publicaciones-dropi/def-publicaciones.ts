@@ -22,6 +22,7 @@ import type { VariacionLeida } from "@/lib/publicaciones/privatizar-variable";
 import { codigoBodega, type BodegaAsignada } from "@/lib/publicaciones/sincronizar-dropi";
 import type { CambioDropiVista } from "@/lib/publicaciones/cambios-dropi";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
+import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
 
 /** Una decisión sobre una recomendación (aceptada, rechazada o pospuesta), con su porqué. */
 export interface DecisionVista {
@@ -447,6 +448,7 @@ export const DEF_PUBLICACIONES: DefTabla<FilaPublicacion> = {
     },
     { id: "privatizado", etiqueta: "Privatizado a", tipo: "seleccion", valores: (f) => uno(f.privatizadoA || null), etiquetaSinValor: "Sin privatizar", agrupable: true },
     { id: "nombre", etiqueta: "Producto", tipo: "texto", valor: (f) => `${numeroPublicacion(f.numero)} ${f.nombre} ${f.dropiId}` },
+    campoProductoVinculado((f) => f.sku),
     { id: "precio", etiqueta: "Precio de venta", tipo: "numero", valor: (f) => f.precioVenta },
     { id: "margen", etiqueta: "Margen (%)", tipo: "numero", valor: (f) => (f.margen === null ? null : Math.round(f.margen * 1000) / 10) },
     { id: "fechaPublicacion", etiqueta: "Fecha de publicación", tipo: "fecha", valor: (f) => f.ventas?.primeraVenta?.slice(0, 10) ?? f.fechaPublicacion },
