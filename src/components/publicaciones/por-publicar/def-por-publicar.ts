@@ -10,6 +10,7 @@ function crear(plataforma: PlataformaId): DefTabla<FilaPorPublicar> {
     clave: `por-publicar-${plataforma}`,
     campos: [
       { id: "senal", etiqueta: "Dónde hay stock", tipo: "seleccion", valores: valoresSenal, opciones: opciones(ETIQUETA_SENAL), agrupable: true },
+      { id: "espera", etiqueta: "En espera", tipo: "seleccion", valores: (f) => [f.espera ? "espera" : "lista"], opciones: opciones({ lista: "Por publicar", espera: "En espera" }) },
       { id: "estadoAqui", etiqueta: "Aquí", tipo: "seleccion", valores: (f) => [f.estadoAqui], opciones: opciones(ETIQUETA_ESTADO_AQUI), agrupable: true },
       {
         id: "publicadoEn",
@@ -25,9 +26,12 @@ function crear(plataforma: PlataformaId): DefTabla<FilaPorPublicar> {
       { id: "stockPais", etiqueta: "Stock en las bodegas", tipo: "numero", valor: (f) => f.stockPais },
       { id: "stockTotal", etiqueta: "Stock total en el país", tipo: "numero", valor: stockTotal },
     ],
+    cerrados: { etiqueta: "En espera", esCerrado: (f) => !!f.espera, campoEstado: "espera", valoresCerrados: ["espera"], ocultosPorDefecto: true, exclusivo: true },
     csvAntes: [
       { etiqueta: "SKU", valor: (f) => f.codigo },
       { etiqueta: "Producto", valor: (f) => f.nombre },
+      { etiqueta: "Motivo de la espera", valor: (f) => f.espera?.motivo ?? "" },
+      { etiqueta: "En espera hasta", valor: (f) => f.espera?.hasta ?? "" },
     ],
   };
 }

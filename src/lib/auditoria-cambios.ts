@@ -117,6 +117,8 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   eliminar_documento_cartera: "Eliminó el documento",
   cambiar_estado_cartera: "Cambió el estado del documento",
   registrar_abono_cartera: "Registró un abono",
+  poner_en_espera_por_publicar: "Puso en espera (no publicar por ahora)",
+  quitar_espera_por_publicar: "Sacó de la espera (vuelve a «Por publicar»)",
   eliminar_abono_cartera: "Quitó un abono",
   importar_cartera: "Importó la cartera del Excel",
   importar_nomina: "Importó la nómina",
