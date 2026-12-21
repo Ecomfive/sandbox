@@ -1,5 +1,5 @@
 import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
-import { ETIQUETA_ESTADO_AQUI, ETIQUETA_SENAL, valoresSenal, type FilaPorPublicar } from "@/lib/publicaciones/por-publicar";
+import { ETIQUETA_ESTADO_AQUI, ETIQUETA_SENAL, stockTotal, valoresSenal, type FilaPorPublicar } from "@/lib/publicaciones/por-publicar";
 import { PLATAFORMAS, type PlataformaId } from "@/lib/plataformas";
 import type { DefTabla } from "@/lib/tabla/motor";
 
@@ -9,7 +9,7 @@ function crear(plataforma: PlataformaId): DefTabla<FilaPorPublicar> {
   return {
     clave: `por-publicar-${plataforma}`,
     campos: [
-      { id: "senal", etiqueta: "Por qué publicarlo", tipo: "seleccion", valores: valoresSenal, opciones: opciones(ETIQUETA_SENAL), agrupable: true },
+      { id: "senal", etiqueta: "Dónde hay stock", tipo: "seleccion", valores: valoresSenal, opciones: opciones(ETIQUETA_SENAL), agrupable: true },
       { id: "estadoAqui", etiqueta: "Aquí", tipo: "seleccion", valores: (f) => [f.estadoAqui], opciones: opciones(ETIQUETA_ESTADO_AQUI), agrupable: true },
       {
         id: "publicadoEn",
@@ -22,8 +22,8 @@ function crear(plataforma: PlataformaId): DefTabla<FilaPorPublicar> {
       },
       { id: "tipo", etiqueta: "Tipo de producto", tipo: "seleccion", valores: (f) => [f.tipo === "combo" ? "combo" : "simple"], opciones: opciones({ simple: "Producto simple", combo: "Pack o combo" }) },
       campoProductoVinculado<FilaPorPublicar>((f) => f),
-      { id: "stockPais", etiqueta: "Stock en el país", tipo: "numero", valor: (f) => f.stockPais },
-      { id: "comprado", etiqueta: "Comprado para el país", tipo: "numero", valor: (f) => f.comprado },
+      { id: "stockPais", etiqueta: "Stock en las bodegas", tipo: "numero", valor: (f) => f.stockPais },
+      { id: "stockTotal", etiqueta: "Stock total en el país", tipo: "numero", valor: stockTotal },
     ],
     csvAntes: [
       { etiqueta: "SKU", valor: (f) => f.codigo },

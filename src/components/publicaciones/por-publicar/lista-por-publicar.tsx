@@ -12,9 +12,9 @@ import type { IconoComp } from "@/components/tabla/botones-vista";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { anilloFoco } from "@/components/ui/field";
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
-import { ChevronRightIcon, ComprasIcon, InventarioIcon, ProductoIcon, TiendaIcon } from "@/lib/nav-icons";
+import { ChevronRightIcon, InventarioIcon, ProductoIcon, TiendaIcon } from "@/lib/nav-icons";
 import { plataformaDe, type PlataformaId } from "@/lib/plataformas";
-import { ETIQUETA_ESTADO_AQUI, type FilaPorPublicar, type Senal } from "@/lib/publicaciones/por-publicar";
+import { ETIQUETA_ESTADO_AQUI, stockTotal, type FilaPorPublicar, type Senal } from "@/lib/publicaciones/por-publicar";
 import { alternarAtajo, atajoActivo, type AtajoFiltro } from "@/lib/tabla/atajos";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { DEFS_POR_PUBLICAR } from "./def-por-publicar";
@@ -27,7 +27,7 @@ const ICONOS: Record<string, IconoComp> = {
   tipo: ProductoIcon,
   productoVinculado: ProductoIcon,
   stockPais: InventarioIcon,
-  comprado: ComprasIcon,
+  stockTotal: InventarioIcon,
 };
 
 const COLUMNAS = "lg:grid-cols-[minmax(0,2.6fr)_minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_1rem]";
@@ -49,35 +49,26 @@ function tarjetas(nombrePlataforma: string, nombrePais: string): Tarjeta[] {
   return [
     {
       id: "otra_plataforma",
-      titulo: "En otra plataforma",
-      detalle: `Ya se vende en otra plataforma de ${nombrePais}`,
+      titulo: "Con stock en otra plataforma",
+      detalle: `Otra plataforma de ${nombrePais} tiene unidades`,
       icono: TiendaIcon,
       color: "verde",
       cuenta: (f) => f.senales.includes("otra_plataforma"),
-      atajo: senal("otra_plataforma", "En otra plataforma"),
+      atajo: senal("otra_plataforma", "Con stock en otra plataforma"),
     },
     {
       id: "stock",
-      titulo: "Con stock en el país",
+      titulo: "Con stock en las bodegas",
       detalle: `Hay unidades en las bodegas de ${nombrePais}`,
       icono: InventarioIcon,
       color: "azul",
       cuenta: (f) => f.senales.includes("stock"),
-      atajo: senal("stock", "Con stock en el país"),
-    },
-    {
-      id: "comprado",
-      titulo: "Comprado para el país",
-      detalle: `Con compras para ${nombrePais}`,
-      icono: ComprasIcon,
-      color: "ambar",
-      cuenta: (f) => f.senales.includes("comprado"),
-      atajo: senal("comprado", "Comprado para el país"),
+      atajo: senal("stock", "Con stock en las bodegas"),
     },
     {
       id: "todos",
       titulo: `Sin publicar en ${nombrePlataforma}`,
-      detalle: "Productos activos sin publicación activa aquí",
+      detalle: "Con stock en el país y sin publicación activa aquí",
       icono: ProductoIcon,
       color: "violeta",
       cuenta: () => true,
@@ -145,8 +136,8 @@ function Encabezado() {
   const columnas: { nombre: string; derecha?: boolean }[] = [
     { nombre: "Producto" },
     { nombre: "En otras plataformas del país" },
-    { nombre: "Stock en el país", derecha: true },
-    { nombre: "Comprado para el país", derecha: true },
+    { nombre: "Stock en las bodegas", derecha: true },
+    { nombre: "Stock total en el país", derecha: true },
   ];
   return (
     <div className={`hidden items-center gap-x-4 px-4 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase lg:grid ${COLUMNAS}`}>
@@ -206,17 +197,12 @@ function Fila({ f, nombrePlataforma, alAbrir }: { f: FilaPorPublicar; nombrePlat
           }
         />
         <Celda
-          nombre="Stock en el país"
+          nombre="Stock en las bodegas"
           alinear="derecha"
           principal={f.stockPais > 0 ? <span className="font-medium tabular-nums">{entero(f.stockPais)} u.</span> : <span className="text-muted-foreground">—</span>}
           apoyo={f.bodegas.length ? f.bodegas.map((b) => `${b.nombre} ${entero(b.unidades)}`).join(" · ") : undefined}
         />
-        <Celda
-          nombre="Comprado para el país"
-          alinear="derecha"
-          principal={f.comprado > 0 ? <span className="font-medium tabular-nums">{entero(f.comprado)} u.</span> : <span className="text-muted-foreground">—</span>}
-          apoyo={f.enCompraAbierta > 0 ? <span className="text-success">{entero(f.enCompraAbierta)} en compras abiertas</span> : undefined}
-        />
+        <Celda nombre="Stock total en el país" alinear="derecha" principal={<span className="font-semibold tabular-nums">{entero(stockTotal(f))} u.</span>} />
       </span>
 
       {alAbrir ? <ChevronRightIcon aria-hidden="true" className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 lg:order-last" /> : <span aria-hidden="true" />}
@@ -233,8 +219,8 @@ function Fila({ f, nombrePlataforma, alAbrir }: { f: FilaPorPublicar; nombrePlat
 }
 
 /**
- * «Por publicar» de Gestión de IDs: los productos activos que no están publicados en esta plataforma del país, primero los que ya se venden en otra
- * plataforma del país, tienen stock allá o se compraron para ese país. Tocar una fila abre la ficha del producto (si la persona puede abrir Producto).
+ * «Por publicar» de Gestión de IDs: los productos activos con stock en el país (en sus bodegas o en otra plataforma del país) que no están publicados
+ * en esta plataforma; primero los que más unidades tienen. Lo comprado o en camino no cuenta: sin stock no se puede publicar. Tocar una fila abre la ficha del producto (si la persona puede abrir Producto).
  */
 export function ListaPorPublicar({ filas, plataforma, nombrePais }: { filas: FilaPorPublicar[]; plataforma: PlataformaId; nombrePais: string }) {
   const def = DEFS_POR_PUBLICAR[plataforma];
@@ -254,7 +240,7 @@ export function ListaPorPublicar({ filas, plataforma, nombrePais }: { filas: Fil
         variante="filas"
         encabezado={<Encabezado />}
         renderFila={(f) => <Fila f={f} nombrePlataforma={nombrePlataforma} alAbrir={veProducto ? () => setAbierto(f.id) : null} />}
-        vacio={`Todos los productos activos ya están publicados en ${nombrePlataforma} de ${nombrePais}.`}
+        vacio={`Todo lo que tiene stock en ${nombrePais} ya está publicado en ${nombrePlataforma}.`}
       />
       <FichaProductoEmbebida productoId={abierto} alCerrar={() => setAbierto(null)} />
     </>

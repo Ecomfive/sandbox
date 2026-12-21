@@ -1,21 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { compraCuenta } from "@/lib/compras/cuenta";
 import { plataformasDePais, type PlataformaId } from "@/lib/plataformas";
 import { conCompuestos, leerComponentes } from "@/lib/producto/descontinuado-pais";
 import { idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 import { traerTodasConError } from "@/lib/supabase/paginar";
-import { armarPorPublicar, type CompraBase, type FilaPorPublicar, type PublicacionBase, type StockBase } from "./por-publicar";
+import { armarPorPublicar, type FilaPorPublicar, type PublicacionBase, type StockBase } from "./por-publicar";
 
 const unoDe = <T,>(r: T | T[] | null): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 const vacio = <T,>() => Promise.resolve({ data: [] as T[], error: null });
 
 /**
  * Lee lo que pide «Por publicar» para un país: los productos, las publicaciones de todas las plataformas del país (cada una con su regla de «activa»),
- * el stock de las bodegas del país, las compras que cuentan para el país y lo descontinuado ahí (un pack hereda el de sus simples).
+ * el stock de las bodegas del país y lo descontinuado ahí (un pack hereda el de sus simples).
  */
 export async function cargarPorPublicar(supabase: SupabaseClient, pais: { id: string; codigo: string }, plataforma: PlataformaId): Promise<FilaPorPublicar[]> {
   const hay = new Set(plataformasDePais(pais.codigo).map((p) => p.id));
-  const [productos, dropi, stockDropi, drop, effi, dunamixfy, droplatam, stock, lineas, descontinuados, componentes] = await Promise.all([
+  const [productos, dropi, stockDropi, drop, effi, dunamixfy, droplatam, stock, descontinuados, componentes] = await Promise.all([
     traerTodasConError<{ id: string; codigo: string; nombre: string; tipo: string; clase: string; padre_id: string | null; numero: number | null; codigo_barras: string | null; foto_url: string | null }>((d, h) =>
       supabase.from("skus_maestros").select("id, codigo, nombre, tipo, clase, padre_id, numero, codigo_barras, foto_url").order("id").range(d, h),
     ),
@@ -52,9 +51,6 @@ export async function cargarPorPublicar(supabase: SupabaseClient, pais: { id: st
     traerTodasConError<{ sku_maestro_id: string; fisico: number; wms_bodegas: unknown }>((d, h) =>
       supabase.from("wms_stock").select("sku_maestro_id, bodega_id, fisico, wms_bodegas!inner(nombre, pais_id)").eq("wms_bodegas.pais_id", pais.id).gt("fisico", 0).order("sku_maestro_id").order("bodega_id").range(d, h),
     ),
-    traerTodasConError<{ sku_maestro_id: string; cantidad_pedida: number | null; wms_compras: unknown }>((d, h) =>
-      supabase.from("wms_compra_items").select("sku_maestro_id, cantidad_pedida, wms_compras!inner(etapa, anulada_en, pais_id)").eq("wms_compras.pais_id", pais.id).order("id").range(d, h),
-    ),
     supabase.from("skus_descontinuado_pais").select("sku_id, pais_id").eq("pais_id", pais.id),
     leerComponentes(supabase),
   ]);
@@ -82,12 +78,6 @@ export async function cargarPorPublicar(supabase: SupabaseClient, pais: { id: st
     ...(droplatam.data ?? []).map((p) => ({ skuId: p.sku_maestro_id, plataforma: "droplatam" as const, id: String(p.dropi_id), activa: !!p.en_droplatam && !p.archivado, stock: numero(p.stock) })),
   ];
   const stockPais: StockBase[] = (stock.data ?? []).map((s) => ({ skuId: s.sku_maestro_id, bodega: unoDe(s.wms_bodegas as { nombre: string } | null)?.nombre ?? "Bodega", unidades: Number(s.fisico) }));
-  const compras: CompraBase[] = [];
-  for (const l of lineas.data ?? []) {
-    const c = unoDe(l.wms_compras as { etapa: string; anulada_en: string | null } | null);
-    if (!c || !l.sku_maestro_id || !compraCuenta({ etapa: c.etapa, anulada: !!c.anulada_en })) continue;
-    compras.push({ skuId: l.sku_maestro_id, unidades: Number(l.cantidad_pedida ?? 0), llego: c.etapa === "completado" });
-  }
   const directos = new Map<string, Set<string>>();
   for (const d of (descontinuados.error ? [] : descontinuados.data) ?? []) directos.set(d.sku_id as string, new Set([pais.id]));
   const enPais = new Set([...conCompuestos(directos, componentes)].filter(([, ids]) => ids.has(pais.id)).map(([id]) => id));
@@ -95,6 +85,6 @@ export async function cargarPorPublicar(supabase: SupabaseClient, pais: { id: st
   return armarPorPublicar(
     plataforma,
     (productos.data ?? []).map((p) => ({ id: p.id, padreId: p.padre_id, clase: p.clase, tipo: p.tipo, codigo: p.codigo, nombre: p.nombre, numero: p.numero, barras: p.codigo_barras || null, foto: p.foto_url })),
-    { publicaciones, stock: stockPais, compras, descontinuados: enPais },
+    { publicaciones, stock: stockPais, descontinuados: enPais },
   );
 }
