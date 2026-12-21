@@ -185,3 +185,12 @@ test("Rendimiento se cuenta en la hora que se elija: Venezuela va una hora adela
   assert.deepEqual(j.horas.map((h) => h.hora), [8]);
   assert.deepEqual(armarJornada([{ minuto: iso, ruta: "/" }], [], (r) => r).horas.map((h) => h.hora), [7]);
 });
+
+test("uso estricto: cuenta solo los minutos con uso dentro del propio minuto; sin dato no se cuenta ni se resta", () => {
+  const con = (hhmm: string, usoHaceSeg: number | null) => ({ ...min(hhmm), usoHaceSeg });
+  // 13:00 y 13:01 con uso reciente; 13:02 a 13:04 son los 5 minutos de gracia (último uso hace 2 a 4 minutos); 13:05 sin dato (minuto de antes de la migración).
+  const j = armarJornada([con("13:00", 4), con("13:01", 20), con("13:02", 130), con("13:03", 190), con("13:04", 250), con("13:05", null)], [], pagina);
+  assert.equal(j.minutosActivos, 6, "los minutos trabajados siguen siendo los de siempre");
+  assert.deepEqual(j.usoEstricto, { conDato: 5, conUso: 2 });
+  assert.deepEqual(armarJornada([min("13:00")], [], pagina).usoEstricto, { conDato: 0, conUso: 0 });
+});

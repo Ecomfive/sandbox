@@ -114,6 +114,9 @@ export function ContenidoFicha({ nombre, dia, jornada: j, horaInicial }: { nombr
         <KpiCard compacta titulo="Entrada" valor={hora(j.entrada, j.zona)} />
         <KpiCard compacta titulo="Salida" valor={hora(j.salida, j.zona)} />
         <KpiCard compacta titulo="Tiempo activo" valor={duracion(j.minutosActivos)} />
+        {j.usoEstricto.conDato > 0 && (
+          <KpiCard compacta titulo="Con uso en el minuto" valor={duracion(j.usoEstricto.conUso)} subtexto={`de ${duracion(j.usoEstricto.conDato)} con dato, sin los 5 min de tolerancia`} />
+        )}
         <KpiCard
           compacta
           titulo={`Pausas de más de ${MINUTOS_PAUSA} min`}
