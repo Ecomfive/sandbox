@@ -28,7 +28,7 @@ import {
   type ResumenClickup,
   type ResumenEstado,
 } from "@/lib/finanzas/financiamientos-servidor";
-import { quitarDePagoProveedor, registrarPagoProveedor, SIN_MIGRACION_1064 } from "@/lib/finanzas/pago-proveedor-servidor";
+import { editarPagoProveedor, quitarDePagoProveedor, registrarPagoProveedor } from "@/lib/finanzas/pago-proveedor-servidor";
 
 const MODULO = "tesoreria";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -658,30 +658,44 @@ export async function registrarPagoProveedorFinanciamientos(d: DatosPagoProveedo
   }
 }
 
-/** Pone o cambia el comprobante de un pago al proveedor que ya existe (el anterior se borra del almacén). */
-export async function cambiarComprobanteProveedor(pagoId: unknown, comprobante: unknown): Promise<{ error?: string }> {
+export interface DatosEditarPagoProveedor {
+  pagoId: string;
+  fecha: string;
+  nota?: string | null;
+  /** Solo si se cambia el comprobante. */
+  comprobante?: { ruta: string; nombre: string } | null;
+  lineas: { clave: string; monto: number | string }[];
+}
+
+/** Edita el pago inicial al proveedor: fecha, comentario, comprobante y las órdenes pagadas juntas. No cambia el estado. */
+export async function editarPagoProveedorFinanciamientos(d: DatosEditarPagoProveedor): Promise<{ error?: string; codigo?: string }> {
   let ruta: string | null = null;
   try {
     const a = await acceso(true);
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
-    if (typeof pagoId !== "string" || !UUID.test(pagoId)) return { error: "Pago al proveedor inválido." };
-    const comp = await comprobanteProveedor(comprobante);
-    if (!comp) return { error: "Elige el comprobante." };
-    if ("error" in comp) return comp;
-    ruta = comp.ruta;
+    if (!d || typeof d !== "object" || !Array.isArray(d.lineas)) return { error: "Faltan las órdenes del pago." };
+    if (typeof d.pagoId !== "string" || !UUID.test(d.pagoId)) return { error: "Pago al proveedor inválido." };
+    if (typeof d.fecha !== "string" || !FECHA.test(d.fecha)) return { error: "Elige la fecha del pago al proveedor." };
+    if (d.fecha > hoyPanama()) return { error: "La fecha del pago al proveedor no puede ser futura." };
+    const comp = await comprobanteProveedor(d.comprobante);
+    if (comp && "error" in comp) return comp;
+    ruta = comp?.ruta ?? null;
+    const nota = typeof d.nota === "string" ? d.nota.trim().slice(0, 1000) || null : null;
     const supabase = createServiceClient();
-    const { data: antes, error } = await supabase.from("fin_financiamiento_desembolsos").select("numero, comprobante_ruta").eq("id", pagoId).maybeSingle();
-    if (error) return { error: SIN_MIGRACION_1064 };
-    if (!antes) return { error: "Ese pago al proveedor ya no existe." };
-    const { error: e2 } = await supabase.from("fin_financiamiento_desembolsos").update({ comprobante_ruta: comp.ruta, comprobante_nombre: comp.nombre, comprobante_tipo: comp.tipo }).eq("id", pagoId);
-    if (e2) return { error: e2.message };
+    const r = await editarPagoProveedor(supabase, { pagoId: d.pagoId, fecha: d.fecha, nota, comprobante: comp, lineas: d.lineas });
+    if ("error" in r) return r;
     ruta = null;
-    if (rutaDeProveedor(antes.comprobante_ruta)) await supabase.storage.from(BUCKET_COMPROBANTES).remove([antes.comprobante_ruta]);
-    await registrarAuditoria({ accion: "comprobante_pago_proveedor", entidad: "fin_financiamiento_desembolsos", entidadId: pagoId, detalle: `Comprobante ${antes.comprobante_ruta ? "cambiado" : "agregado"}: ${comp.nombre}` });
+    if (r.rutaVieja && rutaDeProveedor(r.rutaVieja)) await supabase.storage.from(BUCKET_COMPROBANTES).remove([r.rutaVieja]);
+    await registrarAuditoria({
+      accion: "editar_pago_proveedor_financiamiento",
+      entidad: "fin_financiamiento_desembolsos",
+      entidadId: d.pagoId,
+      detalle: `${r.codigo} · ${d.fecha} · ${r.claves.length} ${r.claves.length === 1 ? "orden" : "órdenes"} · total ${usd(r.total)}${comp ? " · comprobante cambiado" : ""}`,
+    });
     revalidatePath("/tesoreria/grupo/financiamientos");
-    return {};
+    return { codigo: r.codigo };
   } catch (e) {
-    return atrapar(e, "No se pudo guardar el comprobante.");
+    return atrapar(e, "No se pudo editar el pago al proveedor.");
   } finally {
     if (ruta) await descartarComprobanteProveedor(ruta);
   }

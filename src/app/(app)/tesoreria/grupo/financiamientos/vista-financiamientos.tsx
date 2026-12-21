@@ -26,9 +26,9 @@ import {
   editarFinanciamientosLote,
   type CampoLoteFinanciamiento,
   crearFinanciamiento,
-  cambiarComprobanteProveedor,
   descartarComprobantePago,
   descartarComprobanteProveedor,
+  editarPagoProveedorFinanciamientos,
   eliminarPagoFinanciamiento,
   prepararSubidaComprobantePago,
   prepararSubidaComprobanteProveedor,
@@ -157,7 +157,6 @@ const COLUMNAS: ColumnaTabla<FilaFinanciamiento, null>[] = [
       ),
   },
   { id: "fecha", label: "Pago al proveedor", ocultable: true, render: (r) => fechaCorta(r.fecha) },
-  { id: "proveedorLote", label: "Comprobante proveedor", ocultable: true, render: (r) => <CeldaProveedor fila={r} /> },
   { id: "vence", label: "Devolver el", ocultable: true, render: (r) => (r.vence ? fechaCorta(r.vence) : SIN_DATO) },
   { id: "inversion", label: "Inversión", ocultable: true, clase: `text-right ${claseCifra}`, render: (r) => dinero2(r.inversion), total: (f) => suma(f, (r) => r.inversion) },
   { id: "porcentaje", label: "%", ocultable: true, clase: `text-right ${claseCifra}`, render: (r) => (r.porcentaje === null ? SIN_DATO : `${r.porcentaje} %`) },
@@ -329,7 +328,7 @@ function CamposNuevo({
         </Campo>
       </Seccion>
       {prov.conPagoProveedor && (
-        <Seccion icono={PedidoIcon} titulo="Pago al proveedor (inicial)">
+        <Seccion icono={PedidoIcon} titulo="Pago inicial al proveedor (Financista → Proveedor)">
           <Campo etiqueta="Comprobante del pago al proveedor" id="fin-prov-modo">
             <select id="fin-prov-modo" name="proveedor_modo" value={modoProv} onChange={(e) => setModoProv(e.target.value)} className={`${fieldClass} w-full`}>
               <option value="">Sin comprobante por ahora</option>
@@ -459,40 +458,6 @@ function VerComprobanteProveedor({ id, nombre }: { id: string; nombre?: string |
   );
 }
 
-/** Pone o cambia el comprobante de un pago al proveedor que ya existe. */
-function CambiarComprobanteProveedor({ pagoId, hay }: { pagoId: string; hay: boolean }) {
-  const router = useRouter();
-  const { mostrarToast } = useToast();
-  const [pendiente, start] = useTransition();
-  return (
-    <label className={`inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-foreground ${pendiente ? "pointer-events-none opacity-50" : ""}`}>
-      {pendiente ? "Subiendo…" : hay ? "Cambiar comprobante" : "Adjuntar comprobante"}
-      <input
-        type="file"
-        accept={TIPOS_COMPROBANTE}
-        className="sr-only"
-        disabled={pendiente}
-        onChange={(e) => {
-          const archivo = e.target.files?.[0];
-          e.target.value = "";
-          if (!archivo) return;
-          start(async () => {
-            const s = await subirComprobanteProveedor(archivo);
-            if ("error" in s) return mostrarToast(s.error, "destructive");
-            const r = await cambiarComprobanteProveedor(pagoId, s);
-            if (r.error) {
-              await descartarComprobanteProveedor(s.ruta);
-              return mostrarToast(r.error, "destructive");
-            }
-            mostrarToast("Comprobante guardado", "success");
-            router.refresh();
-          });
-        }}
-      />
-    </label>
-  );
-}
-
 type LineaLote = { clave: string; monto: string };
 
 /**
@@ -504,15 +469,18 @@ function EditorLote({
   lineas,
   setLineas,
   candidatos,
+  todas,
   idAgregar,
 }: {
   fijas: { clave: string; nombre: string; monto: number; nota?: string }[];
   lineas: LineaLote[];
   setLineas: (f: (l: LineaLote[]) => LineaLote[]) => void;
   candidatos: FilaFinanciamiento[];
+  /** Para el nombre de las órdenes que ya están en el pago (no son candidatas). */
+  todas?: FilaFinanciamiento[];
   idAgregar: string;
 }) {
-  const porClave = useMemo(() => new Map(candidatos.map((c) => [c.clave, c])), [candidatos]);
+  const porClave = useMemo(() => new Map([...(todas ?? []), ...candidatos].map((c) => [c.clave, c])), [candidatos, todas]);
   const usadas = new Set([...fijas.map((f) => f.clave), ...lineas.map((l) => l.clave)]);
   const libres = candidatos.filter((c) => !usadas.has(c.clave));
   const total = fijas.reduce((a, f) => a + f.monto, 0) + lineas.reduce((a, l) => a + (Number(l.monto) || 0), 0);
@@ -597,21 +565,26 @@ function EditorLote({
 const nombrePagoProveedor = (p: PagoProveedorFila) => `${p.codigo} · ${p.lineas.map((l) => l.nombre).join(", ")} · ${dinero2(p.monto)}`;
 
 /**
- * Registrar el pago al proveedor de una o varias órdenes (un comprobante para todas) o sumar órdenes a uno que ya existe. No cambia
- * el estado: siguen «Pendiente de pago» hasta registrar la devolución.
+ * Registrar el pago inicial al proveedor (Financista → Proveedor) de una o varias órdenes con un solo comprobante, sumar órdenes a
+ * uno que ya existe o editarlo (`editar`: fecha, comprobante, órdenes y comentario). No cambia el estado: siguen «Pendiente de pago»
+ * hasta registrar la devolución.
  */
 function PanelPagoProveedor({
   iniciales,
   pagoInicial,
+  editar,
   pagos,
   candidatos,
+  todas,
   hoy,
   alCerrar,
 }: {
   iniciales: FilaFinanciamiento[];
   pagoInicial: string | null;
+  editar: boolean;
   pagos: PagoProveedorFila[];
   candidatos: FilaFinanciamiento[];
+  todas: FilaFinanciamiento[];
   hoy: string;
   alCerrar: () => void;
 }) {
@@ -619,35 +592,48 @@ function PanelPagoProveedor({
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [pagoId, setPagoId] = useState(pagoInicial ?? "");
-  const primera = iniciales[0]?.fecha ?? hoy;
+  const editando = editar ? (pagos.find((p) => p.id === pagoInicial) ?? null) : null;
+  const [pagoId, setPagoId] = useState(editar ? "" : (pagoInicial ?? ""));
+  const primera = editando?.fecha ?? iniciales[0]?.fecha ?? hoy;
   const [fecha, setFecha] = useState(primera > hoy ? hoy : primera);
-  const [nota, setNota] = useState("");
+  const [nota, setNota] = useState(editando?.nota ?? "");
   const [archivo, setArchivo] = useState<File | null>(null);
-  const [lineas, setLineas] = useState<LineaLote[]>(() => iniciales.map((f) => ({ clave: f.clave, monto: f.inversion.toFixed(2) })));
-  const pago = pagos.find((p) => p.id === pagoId) ?? null;
+  const [lineas, setLineas] = useState<LineaLote[]>(() =>
+    editando ? editando.lineas.map((l) => ({ clave: l.clave, monto: l.monto.toFixed(2) })) : iniciales.map((f) => ({ clave: f.clave, monto: f.inversion.toFixed(2) })),
+  );
+  // Al sumar a un pago que ya existe, sus órdenes se muestran fijas y comparten su comprobante.
+  const sumarA = editando ? null : (pagos.find((p) => p.id === pagoId) ?? null);
 
   async function guardar() {
     setError(null);
-    if (!lineas.length) return setError("Elige al menos una orden.");
+    if (!lineas.length) return setError(editando ? "Deja al menos una orden (para quitar el pago entero usa «Quitar» en la ficha)." : "Elige al menos una orden.");
     let comprobante: { ruta: string; nombre: string } | null = null;
-    if (!pago && archivo) {
+    if (!sumarA && archivo) {
       const s = await subirComprobanteProveedor(archivo);
       if ("error" in s) return setError(s.error);
       comprobante = s;
     }
-    const r = await registrarPagoProveedorFinanciamientos({ pagoId: pago?.id ?? null, fecha, nota, comprobante, lineas });
+    const r = editando
+      ? await editarPagoProveedorFinanciamientos({ pagoId: editando.id, fecha, nota, comprobante, lineas })
+      : await registrarPagoProveedorFinanciamientos({ pagoId: sumarA?.id ?? null, fecha, nota, comprobante, lineas });
     if (r.error) {
       if (comprobante) await descartarComprobanteProveedor(comprobante.ruta);
       return setError(r.error);
     }
-    mostrarToast(`${r.codigo}: ${r.ordenes} ${r.ordenes === 1 ? "orden" : "órdenes"} con su pago al proveedor`, "success");
+    mostrarToast(editando ? `${r.codigo} actualizado` : `${r.codigo}: pago inicial al proveedor registrado`, "success");
     router.refresh();
     alCerrar();
   }
 
+  if (editar && !editando) return null;
   return (
-    <Ventana abierto alCerrar={alCerrar} lado="derecha" ancho="lg" titulo={<span className="text-lg font-semibold">Pago al proveedor (inicial)</span>}>
+    <Ventana
+      abierto
+      alCerrar={alCerrar}
+      lado="derecha"
+      ancho="lg"
+      titulo={<span className="text-lg font-semibold">{editando ? `Editar pago inicial al proveedor · ${editando.codigo}` : "Registrar pago inicial al proveedor"}</span>}
+    >
       <form
         className="flex flex-col gap-5 p-5 text-sm"
         onSubmit={(e) => {
@@ -656,15 +642,15 @@ function PanelPagoProveedor({
         }}
       >
         <p className="text-xs text-muted-foreground">
-          El comprobante de cuando el financista le pagó al proveedor y las órdenes que entraron en esa misma transferencia. No cambia el estado: siguen «Pendiente de pago» hasta registrar la devolución.
+          Financista → Proveedor: el comprobante de la transferencia y las órdenes que se pagaron juntas. No cambia el estado: siguen «Pendiente de pago» hasta registrar la devolución.
         </p>
-        {pagos.length > 0 && (
-          <Campo etiqueta="¿Qué pago al proveedor?" id="prov-pago">
+        {!editando && pagos.length > 0 && (
+          <Campo etiqueta="¿Qué transferencia?" id="prov-pago">
             <select id="prov-pago" value={pagoId} onChange={(e) => setPagoId(e.target.value)} className={`${fieldClass} w-full`}>
-              <option value="">Uno nuevo (con su comprobante)</option>
+              <option value="">Una nueva (con su comprobante)</option>
               {pagos.map((p) => (
                 <option key={p.id} value={p.id}>
-                  Sumar al {nombrePagoProveedor(p)}
+                  Se pagó junto con {nombrePagoProveedor(p)}
                 </option>
               ))}
             </select>
@@ -672,24 +658,28 @@ function PanelPagoProveedor({
         )}
         <Seccion icono={PedidoIcon} titulo="Órdenes pagadas juntas">
           <EditorLote
-            fijas={(pago?.lineas ?? []).map((l) => ({ ...l, nota: `Ya en ${pago!.codigo}` }))}
+            fijas={(sumarA?.lineas ?? []).map((l) => ({ ...l, nota: `Ya en ${sumarA!.codigo}` }))}
             lineas={lineas}
             setLineas={setLineas}
             candidatos={candidatos}
+            todas={todas}
             idAgregar="prov-agregar"
           />
         </Seccion>
-        {pago ? (
+        {sumarA ? (
           <p className="text-xs text-muted-foreground">
-            Se suman al {pago.codigo} del {fechaCorta(pago.fecha)}
-            {pago.comprobante ? ` y comparten su comprobante (${pago.comprobante}).` : ", que todavía no tiene comprobante."}
+            Se suman al {sumarA.codigo} del {fechaCorta(sumarA.fecha)}
+            {sumarA.comprobante ? ` y comparten su comprobante (${sumarA.comprobante}).` : ", que todavía no tiene comprobante."}
           </p>
         ) : (
           <Seccion icono={CalendarioIcon} titulo="Pago">
             <Campo etiqueta="Fecha de la transferencia al proveedor" id="prov-fecha" obligatorio>
               <input id="prov-fecha" type="date" required max={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} className={`${fieldClass} w-full`} />
             </Campo>
-            <Campo etiqueta="Comprobante pago al proveedor (imagen o PDF)" id="prov-comprobante">
+            <Campo
+              etiqueta={editando?.comprobante ? `Cambiar comprobante (ahora: ${editando.comprobante}; vacío lo mantiene)` : "Comprobante pago al proveedor (imagen o PDF)"}
+              id="prov-comprobante"
+            >
               <input id="prov-comprobante" type="file" accept={TIPOS_COMPROBANTE} onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} className={`${fieldClass} w-full`} />
             </Campo>
             <Campo etiqueta="Comentarios" id="prov-nota">
@@ -707,7 +697,7 @@ function PanelPagoProveedor({
             Cancelar
           </button>
           <button type="submit" disabled={pendiente || !lineas.length} className={`rounded-md bg-foreground px-4 py-2 font-medium text-background disabled:opacity-50 ${anilloFoco}`}>
-            {pendiente ? "Guardando…" : pago ? `Sumar ${lineas.length} ${lineas.length === 1 ? "orden" : "órdenes"} al ${pago.codigo}` : "Guardar pago al proveedor"}
+            {pendiente ? "Guardando…" : editando ? "Guardar cambios" : sumarA ? `Sumar ${lineas.length} ${lineas.length === 1 ? "orden" : "órdenes"} al ${sumarA.codigo}` : "Registrar pago inicial"}
           </button>
         </div>
       </form>
@@ -715,81 +705,80 @@ function PanelPagoProveedor({
   );
 }
 
-/** En la ficha: el pago al proveedor de este financiamiento, con las demás órdenes de la misma transferencia y su comprobante. */
+/**
+ * En la ficha, como la actividad de «Pagos al financista (devolución)»: el pago inicial del financista al proveedor, con su comprobante
+ * y las órdenes de la misma transferencia. Se registra, edita o quita desde aquí; no cambia el estado.
+ */
 function SeccionProveedor({ fila, puedeEscribir, alAbrir }: { fila: FilaFinanciamiento; puedeEscribir: boolean; alAbrir: (pagoId: string | null) => void }) {
   const p = fila.proveedor;
   return (
     <section aria-labelledby="fin-proveedor" className="flex flex-col gap-2">
       <h3 id="fin-proveedor" className="text-xs font-semibold">
-        Pago al proveedor (inicial)
+        Pago inicial al proveedor (Financista → Proveedor)
       </h3>
       {p ? (
-        <div className="flex flex-col gap-2 rounded-md border border-border p-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span>
-              <span className="font-medium">{p.codigo}</span> · transferencia del {fechaCorta(p.fecha)}
-            </span>
-            <span className={`font-semibold ${claseCifra}`}>Total {dinero2(p.monto)}</span>
-          </div>
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {p.lineas.map((l) => (
-              <li key={l.clave} className="flex items-center gap-3 px-3 py-1.5">
-                <span className={`min-w-0 flex-1 ${l.clave === fila.clave ? "font-medium" : ""}`}>
-                  {l.nombre}
-                  {l.clave === fila.clave && <span className="text-xs font-normal text-muted-foreground"> · esta orden</span>}
-                </span>
-                <span className={claseCifra}>{dinero2(l.monto)}</span>
-              </li>
-            ))}
-          </ul>
-          {p.nota && <p className="whitespace-pre-line text-xs">{p.nota}</p>}
-          <div className="flex flex-wrap items-center gap-3">
-            {p.comprobante ? <VerComprobanteProveedor id={p.id} nombre={p.comprobante} /> : <span className="text-xs text-muted-foreground">Todavía sin comprobante.</span>}
-            {puedeEscribir && <CambiarComprobanteProveedor pagoId={p.id} hay={!!p.comprobante} />}
-            {puedeEscribir && (
-              <button type="button" onClick={() => alAbrir(p.id)} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted ${anilloFoco}`}>
-                Sumar órdenes a este pago
-              </button>
-            )}
-            {puedeEscribir && (
-              <ConfirmarEnFila
-                etiqueta="Quitar esta orden del pago"
-                ariaLabel={`Quitar ${fila.nombre} del pago ${p.codigo}`}
-                confirmar={p.lineas.length > 1 ? `Sí, sacar ${fila.nombre} del ${p.codigo}` : `Sí, quitar el ${p.codigo} y su comprobante`}
-                hecho="Orden quitada del pago al proveedor"
-                ejecutar={() => quitarPagoProveedorFinanciamiento(fila.clave)}
-              />
-            )}
-          </div>
-        </div>
+        <ul className="divide-y divide-border rounded-md border border-border">
+          <li className="flex flex-col gap-1 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="w-24 shrink-0 tabular-nums">{fechaCorta(p.fecha)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="font-medium">{p.codigo} · </span>
+                {fila.financista} le pagó al proveedor
+              </span>
+              <span className={claseCifra}>{dinero2(p.monto)}</span>
+              {puedeEscribir && (
+                <button type="button" onClick={() => alAbrir(p.id)} className={`rounded-md border border-border px-2 py-1 text-xs hover:bg-muted ${anilloFoco}`}>
+                  Editar
+                </button>
+              )}
+              {puedeEscribir && (
+                <ConfirmarEnFila
+                  etiqueta="Quitar"
+                  ariaLabel={`Quitar ${fila.nombre} del pago inicial ${p.codigo}`}
+                  confirmar={p.lineas.length > 1 ? `Sí, sacar ${fila.nombre} del ${p.codigo}` : `Sí, quitar el ${p.codigo} y su comprobante`}
+                  hecho="Pago inicial quitado"
+                  ejecutar={() => quitarPagoProveedorFinanciamiento(fila.clave)}
+                />
+              )}
+            </div>
+            <div className="flex flex-col gap-1 pl-[6.75rem] text-xs text-muted-foreground">
+              {p.lineas.length > 1 ? (
+                <>
+                  <span>
+                    Transferencia total {dinero2(p.monto)} · {p.lineas.length} órdenes pagadas juntas:
+                  </span>
+                  <ul className="flex flex-col">
+                    {p.lineas.map((l) => (
+                      <li key={l.clave} className={`flex justify-between gap-3 ${l.clave === fila.clave ? "font-medium text-foreground" : ""}`}>
+                        <span>
+                          {l.nombre}
+                          {l.clave === fila.clave && " (esta orden)"}
+                        </span>
+                        <span className={claseCifra}>{dinero2(l.monto)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <span>Solo esta orden</span>
+              )}
+              {p.nota && <span className="whitespace-pre-line text-foreground">{p.nota}</span>}
+              {p.comprobante ? <VerComprobanteProveedor id={p.id} nombre={p.comprobante} /> : <span>Sin comprobante todavía: «Editar» para adjuntarlo.</span>}
+            </div>
+          </li>
+        </ul>
       ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-muted-foreground">Todavía no tiene el comprobante del pago al proveedor.</span>
-          {puedeEscribir && (
-            <button type="button" onClick={() => alAbrir(null)} className={`rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted ${anilloFoco}`}>
-              Adjuntar comprobante y órdenes del lote
-            </button>
-          )}
+        <p className="text-muted-foreground">Todavía no tiene el pago inicial ni su comprobante.</p>
+      )}
+      {puedeEscribir && !p && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => alAbrir(null)} className={`rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted ${anilloFoco}`}>
+            Registrar pago inicial
+          </button>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">No cambia el estado: sigue «Pendiente de pago» hasta registrar la devolución (Pagos al financista).</p>
+      <p className="text-xs text-muted-foreground">No cambia el estado: sigue «Pendiente de pago» hasta registrar la devolución en «Pagos al financista».</p>
     </section>
-  );
-}
-
-/** En la tabla: el código del pago al proveedor, el total de la transferencia, cuántas órdenes entraron y su comprobante. */
-function CeldaProveedor({ fila }: { fila: FilaFinanciamiento }) {
-  const p = fila.proveedor;
-  if (!p) return <>{SIN_DATO}</>;
-  const otras = p.lineas.filter((l) => l.clave !== fila.clave).map((l) => l.nombre);
-  return (
-    <span className="flex flex-col whitespace-nowrap" title={otras.length ? `Pagada junto con ${otras.join(", ")}` : undefined}>
-      <span>
-        <span className="font-medium">{p.codigo}</span> <span className={`text-xs text-muted-foreground ${claseCifra}`}>· {dinero2(p.monto)}</span>
-      </span>
-      <span className="text-xs text-muted-foreground">{otras.length ? `${p.lineas.length} órdenes juntas` : "Solo esta orden"}</span>
-      {p.comprobante ? <VerComprobanteProveedor id={p.id} /> : <span className="text-xs text-muted-foreground">Sin comprobante</span>}
-    </span>
   );
 }
 
@@ -1220,7 +1209,7 @@ function BarraPagar({
             onClick={() => alProveedor(sinProveedor.map((m) => m.clave))}
             className={`rounded-md border border-primario px-3 py-1.5 text-sm font-medium text-primario hover:bg-primario-suave disabled:opacity-50 ${anilloFoco}`}
           >
-            Pago al proveedor de {sinProveedor.length} {sinProveedor.length === 1 ? "orden" : "órdenes"}
+            Pago inicial al proveedor de {sinProveedor.length} {sinProveedor.length === 1 ? "orden" : "órdenes"}
           </button>
         )}
         <button type="button" onClick={quitar} disabled={pendiente} className={`rounded-md border border-border px-3 py-1.5 hover:bg-muted ${anilloFoco}`}>
@@ -1254,7 +1243,7 @@ export function VistaFinanciamientos({
   const [aPagar, setAPagar] = useState<string[] | null>(null);
   const fila = useMemo(() => filas.find((f) => f.clave === abierta) ?? null, [filas, abierta]);
   const filasPago = useMemo(() => (aPagar ? filas.filter((f) => aPagar.includes(f.clave) && f.pendiente > 0.005) : []), [filas, aPagar]);
-  const [aProveedor, setAProveedor] = useState<{ claves: string[]; pagoId: string | null } | null>(null);
+  const [aProveedor, setAProveedor] = useState<{ claves: string[]; pagoId: string | null; editar?: boolean } | null>(null);
   const sinProveedor = useMemo(() => filas.filter((f) => !f.proveedor), [filas]);
   const prov: OpcionesProveedor = { conPagoProveedor, pagosProveedor, sinProveedor };
   return (
@@ -1274,16 +1263,18 @@ export function VistaFinanciamientos({
           conPagoProveedor={conPagoProveedor}
           alCerrar={() => setAbierta(null)}
           alPagar={() => setAPagar([fila.clave])}
-          alProveedor={(pagoId) => setAProveedor({ claves: pagoId ? [] : [fila.clave], pagoId })}
+          alProveedor={(pagoId) => setAProveedor(pagoId ? { claves: [], pagoId, editar: true } : { claves: [fila.clave], pagoId: null })}
         />
       )}
       {aProveedor && (
         <PanelPagoProveedor
-          key={`${aProveedor.pagoId ?? "nuevo"}|${aProveedor.claves.join("|")}`}
+          key={`${aProveedor.editar ? "editar" : "nuevo"}|${aProveedor.pagoId ?? ""}|${aProveedor.claves.join("|")}`}
           iniciales={sinProveedor.filter((f) => aProveedor.claves.includes(f.clave))}
           pagoInicial={aProveedor.pagoId}
+          editar={!!aProveedor.editar}
           pagos={pagosProveedor}
           candidatos={sinProveedor}
+          todas={filas}
           hoy={hoy}
           alCerrar={() => setAProveedor(null)}
         />

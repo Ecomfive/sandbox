@@ -137,3 +137,45 @@ export async function quitarDePagoProveedor(supabase: SupabaseClient, clave: str
   await supabase.from("fin_financiamiento_desembolsos").delete().eq("id", id);
   return { codigo, borrado: true, ruta: (pago?.comprobante_ruta as string | null) ?? null };
 }
+
+/**
+ * Edita un pago al proveedor: fecha, comentario, comprobante (si llega uno nuevo) y la lista entera de órdenes con sus montos. Las
+ * órdenes que se quitan quedan sin pago al proveedor. Si las órdenes no se pueden guardar, se vuelven a poner las de antes.
+ * Devuelve la ruta del comprobante anterior cuando se cambió, para borrarlo del almacén.
+ */
+export async function editarPagoProveedor(
+  supabase: SupabaseClient,
+  p: { pagoId: string; fecha: string; nota: string | null; comprobante: { ruta: string; nombre: string; tipo: string } | null; lineas: { clave: unknown; monto: unknown }[] },
+): Promise<{ codigo: string; total: number; claves: string[]; rutaVieja: string | null } | { error: string }> {
+  const { data: pago, error } = await supabase.from("fin_financiamiento_desembolsos").select("numero, comprobante_ruta").eq("id", p.pagoId).maybeSingle();
+  if (error) return { error: SIN_MIGRACION_1064 };
+  if (!pago) return { error: "Ese pago al proveedor ya no existe." };
+  const codigo = codigoPagoProveedor(Number(pago.numero));
+  const { data: antes, error: eA } = await supabase.from("fin_financiamiento_desembolso_ordenes").select("financiamiento, monto").eq("desembolso_id", p.pagoId);
+  if (eA) return { error: eA.message };
+  const claves = p.lineas.map((l) => String(l?.clave ?? "")).filter(Boolean);
+  const [{ data: movs, error: e1 }, { data: enOtro, error: e2 }] = await Promise.all([
+    supabase.from("fin_grupo_movimientos").select("financiamiento, ordenes").in("financiamiento", claves.slice(0, 300)),
+    supabase.from("fin_financiamiento_desembolso_ordenes").select("financiamiento, desembolso_id, fin_financiamiento_desembolsos(numero)").in("financiamiento", claves.slice(0, 300)).neq("desembolso_id", p.pagoId),
+  ]);
+  if (e1 || e2) return { error: (e1 ?? e2)!.message };
+  const nombres = new Map((movs ?? []).map((m) => [String(m.financiamiento), ((m.ordenes as string[] | null) ?? []).join(", ") || String(m.financiamiento)]));
+  const uno = (v: unknown) => (Array.isArray(v) ? v[0] : v) as { numero?: number } | null;
+  const yaEnOtro = new Map((enOtro ?? []).map((x) => [String(x.financiamiento), codigoPagoProveedor(uno(x.fin_financiamiento_desembolsos)?.numero ?? null)]));
+  const rev = revisarLineasProveedor(p.lineas, new Set(nombres.keys()), yaEnOtro, (c) => nombres.get(c) ?? c);
+  if ("error" in rev) return rev;
+
+  const { error: eD } = await supabase.from("fin_financiamiento_desembolso_ordenes").delete().eq("desembolso_id", p.pagoId);
+  if (eD) return { error: eD.message };
+  const { error: eI } = await supabase.from("fin_financiamiento_desembolso_ordenes").insert(rev.lineas.map((l) => ({ desembolso_id: p.pagoId, financiamiento: l.clave, monto: l.monto })));
+  if (eI) {
+    if (antes?.length) await supabase.from("fin_financiamiento_desembolso_ordenes").insert(antes.map((x) => ({ desembolso_id: p.pagoId, financiamiento: x.financiamiento, monto: x.monto })));
+    return { error: /unique|duplicate/i.test(eI.message) ? "Una de las órdenes ya está en otro pago al proveedor." : eI.message };
+  }
+  const cambios: Record<string, unknown> = { fecha: p.fecha, nota: p.nota, monto: rev.total };
+  if (p.comprobante) Object.assign(cambios, { comprobante_ruta: p.comprobante.ruta, comprobante_nombre: p.comprobante.nombre, comprobante_tipo: p.comprobante.tipo });
+  const { error: eU } = await supabase.from("fin_financiamiento_desembolsos").update(cambios).eq("id", p.pagoId);
+  if (eU) return { error: eU.message };
+  const vieja = (pago.comprobante_ruta as string | null) ?? null;
+  return { codigo, total: rev.total, claves: rev.lineas.map((l) => l.clave), rutaVieja: p.comprobante && vieja !== p.comprobante.ruta ? vieja : null };
+}
