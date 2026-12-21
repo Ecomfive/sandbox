@@ -6,7 +6,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { cierraCiclo } from "@/lib/puestos/organigrama";
-import { esUuid, leerEtapa, validarPuesto, type DatosPuesto } from "@/lib/puestos/puesto";
+import { esUuid, leerEtapa, nombrePaisPuesto, validarPuesto, type DatosPuesto } from "@/lib/puestos/puesto";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const MODULO = "puestos";
@@ -23,6 +23,7 @@ const fila = (d: DatosPuesto, quien: string) => ({
   nombre: d.nombre,
   area: d.area,
   reporta_a: d.reportaA,
+  pais: d.pais,
   plazas: d.plazas,
   mision: d.mision,
   responsabilidades: d.responsabilidades,
@@ -67,7 +68,7 @@ export async function actualizarPuesto(formData: FormData): Promise<{ error?: st
   const datos = validarPuesto(Object.fromEntries(formData), id);
   if ("error" in datos) return datos;
   const supabase = createServiceClient();
-  const { data: antes } = await supabase.from("puestos").select("nombre, area, reporta_a, plazas, mision, kra").eq("id", id).maybeSingle();
+  const { data: antes } = await supabase.from("puestos").select("nombre, area, reporta_a, pais, plazas, mision, kra").eq("id", id).maybeSingle();
   if (!antes) return { error: "El puesto ya no existe." };
   const problema = await revisarJefe(id, datos.reportaA);
   if (problema) return { error: problema };
@@ -79,8 +80,8 @@ export async function actualizarPuesto(formData: FormData): Promise<{ error?: st
     accion: "editar_puesto",
     entidad: ENTIDAD,
     entidadId: id,
-    antes: { Nombre: antes.nombre, Área: antes.area, "Reporta a": await nombreJefe(antes.reporta_a), Plazas: String(antes.plazas), Misión: antes.mision || "—", "Áreas de resultado": (antes.kra ?? []).join(", ") || "—" },
-    despues: { Nombre: datos.nombre, Área: datos.area, "Reporta a": await nombreJefe(datos.reportaA), Plazas: String(datos.plazas), Misión: datos.mision || "—", "Áreas de resultado": datos.kra.join(", ") || "—" },
+    antes: { Nombre: antes.nombre, Área: antes.area, País: nombrePaisPuesto((antes.pais as string | null) ?? null), "Reporta a": await nombreJefe(antes.reporta_a), Plazas: String(antes.plazas), Misión: antes.mision || "—", "Áreas de resultado": (antes.kra ?? []).join(", ") || "—" },
+    despues: { Nombre: datos.nombre, Área: datos.area, País: nombrePaisPuesto(datos.pais), "Reporta a": await nombreJefe(datos.reportaA), Plazas: String(datos.plazas), Misión: datos.mision || "—", "Áreas de resultado": datos.kra.join(", ") || "—" },
   });
   refrescar();
   return {};

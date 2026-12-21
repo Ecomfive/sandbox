@@ -5,7 +5,7 @@ import { fieldClass } from "@/components/ui/field";
 import { FichaCrear } from "@/components/ui/ficha-crear";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { PuestosIcon } from "@/lib/nav-icons";
-import { AREAS_PUESTO, LARGO } from "@/lib/puestos/puesto";
+import { AREAS_PUESTO, LARGO, PAISES_PUESTO } from "@/lib/puestos/puesto";
 import { crearPuesto } from "./actions";
 
 /** «Agregar» de Puestos: lo mínimo para crear el puesto; el resto (responsabilidades, SOP, personas) se llena en su ficha. */
@@ -35,6 +35,16 @@ export function CrearPuestoPanel({ puestos }: { puestos: { id: string; nombre: s
               {puestos.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nombre}
+                </option>
+              ))}
+            </select>
+          </Campo>
+          <Campo etiqueta="País" id="campo-pais-puesto">
+            <select id="campo-pais-puesto" name="pais" defaultValue="" className={`${fieldClass} w-full`}>
+              <option value="">Equipo central (todos los países)</option>
+              {PAISES_PUESTO.map((p) => (
+                <option key={p.codigo} value={p.codigo}>
+                  Local de {p.nombre}
                 </option>
               ))}
             </select>

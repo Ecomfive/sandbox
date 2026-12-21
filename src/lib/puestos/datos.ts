@@ -34,6 +34,8 @@ export interface FilaPuesto {
   area: string;
   reportaA: string | null;
   reportaANombre: string;
+  /** País del puesto local; null = equipo central. */
+  pais: string | null;
   plazas: number;
   mision: string;
   responsabilidades: string;
@@ -58,14 +60,17 @@ const TITULO_CURSO = new Map(CURSOS.map((c) => [c.id, c.titulo]));
 /** Lee todo lo de Puestos. Sin la migración 0112 devuelve `null` (la página lo avisa). */
 export async function cargarPuestos(): Promise<DatosPuestos | null> {
   const supabase = createServiceClient();
-  const [puestos, ocupantes, manualesPuesto, cursosPuesto, perfiles, manuales] = await Promise.all([
+  const [puestos, ocupantes, manualesPuesto, cursosPuesto, perfiles, manuales, paises] = await Promise.all([
     supabase.from("puestos").select("id, nombre, area, reporta_a, plazas, mision, responsabilidades, autoridad, kra, activo").order("nombre"),
     supabase.from("puesto_personas").select("puesto_id, usuario_id, principal, desde"),
     supabase.from("puesto_manuales").select("puesto_id, manual_id, etapa, orden"),
     supabase.from("puesto_cursos").select("puesto_id, curso_id, etapa, orden"),
     supabase.from("perfiles").select("id, nombre, email, avatar_url, activo").order("nombre"),
     supabase.from("manuales_proceso").select("id, titulo, actualizado_en").order("titulo"),
+    // El país va aparte: sin la migración 1057 todo carga igual y todos los puestos son del equipo central.
+    supabase.from("puestos").select("id, pais"),
   ]);
+  const paisDe = new Map(paises.error ? [] : (paises.data ?? []).map((p) => [p.id as string, (p.pais as string | null) ?? null]));
   if (puestos.error || ocupantes.error || manualesPuesto.error || cursosPuesto.error) return null;
 
   const personas: Persona[] = (perfiles.data ?? []).map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), email: p.email as string, avatarUrl: p.avatar_url as string | null }));
@@ -98,6 +103,7 @@ export async function cargarPuestos(): Promise<DatosPuestos | null> {
       area: p.area as string,
       reportaA: (p.reporta_a as string | null) ?? null,
       reportaANombre: (p.reporta_a && nombreDe.get(p.reporta_a as string)) || "",
+      pais: paisDe.get(p.id as string) ?? null,
       plazas: Number(p.plazas),
       mision: (p.mision as string) ?? "",
       responsabilidades: (p.responsabilidades as string) ?? "",

@@ -104,3 +104,10 @@ test("onboarding: cursos aprobados, manuales leídos y desactualizados, por etap
   assert.equal(a.hechos, 2);
   assert.equal(a.total, 3);
 });
+
+test("validarPuesto: el país es opcional y solo de la lista", () => {
+  const base = { nombre: "Despacho", area: "Logística" };
+  assert.equal((validarPuesto(base) as { pais: string | null }).pais, null);
+  assert.equal((validarPuesto({ ...base, pais: "pa" }) as { pais: string | null }).pais, "PA");
+  assert.deepEqual(validarPuesto({ ...base, pais: "XX" }), { error: "El país del puesto no es válido." });
+});

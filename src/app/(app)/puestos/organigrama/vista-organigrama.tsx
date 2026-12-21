@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { Bandera } from "@/components/paises/bandera";
 import { AvatarPersona } from "@/components/ui/avatar-persona";
 import { anilloFoco, fieldClassSm, labelClassSm } from "@/components/ui/field";
-import { BuscarIcon, ChevronRightIcon, PersonaIcon } from "@/lib/nav-icons";
+import { BuscarIcon, ChevronRightIcon, EquipoIcon, MundoIcon, PersonaIcon } from "@/lib/nav-icons";
 import type { FilaPuesto } from "@/lib/puestos/datos";
 import { armarArbol, type Nodo } from "@/lib/puestos/organigrama";
-import { coincide, colorArea, columnasPorArea, puestosEnRama } from "@/lib/puestos/organigrama-vista";
+import { bloquesDeRaiz, coincide, colorArea, columnasPorArea, puestosEnRama } from "@/lib/puestos/organigrama-vista";
 import { AREAS_PUESTO } from "@/lib/puestos/puesto";
 import { libres } from "../def-puestos";
 import { FichaPuesto, type OpcionesFicha } from "../ficha-puesto";
@@ -21,8 +22,8 @@ interface Contexto {
 }
 
 /**
- * El organigrama (rediseño del 21 dic 2026, pedido de Alcides): arriba el puesto que no reporta a nadie y, debajo, una columna por área con sus
- * puestos; quien reporta a otro cuelga de su jefe con una línea. Cada persona es una tarjeta con su foto y cada plaza libre una tarjeta punteada.
+ * El organigrama (rediseño del 21 dic 2026, pedido de Alcides): arriba el puesto que no reporta a nadie y, debajo, el equipo central (una columna
+ * por área) y los países (una columna por país con sus puestos locales); quien reporta a otro cuelga de su jefe con una línea. Cada persona es una tarjeta con su foto y cada plaza libre una tarjeta punteada.
  * Sigue siendo una lista anidada (se lee igual con lector de pantalla y en el celular, donde las columnas se apilan). Tocar una tarjeta abre la
  * ficha del puesto. El buscador resalta lo que coincide; el botón de cada puesto con gente a cargo pliega su rama.
  */
@@ -128,40 +129,78 @@ function conHijos(nodos: NodoP[]): string[] {
   return nodos.flatMap((n) => (n.hijos.length ? [n.puesto.id, ...conHijos(n.hijos)] : []));
 }
 
-/** El puesto de arriba (sin jefe), centrado, y debajo sus columnas por área. */
+/** El puesto de arriba (sin jefe), centrado, y debajo dos bloques: el equipo central (columnas por área) y los países (una columna por país). */
 function Raiz({ nodo, ctx }: { nodo: NodoP; ctx: Contexto }) {
-  const columnas = columnasPorArea(nodo.hijos);
+  const { central, paises } = bloquesDeRaiz(nodo.hijos);
+  const columnasCentral = columnasPorArea(central);
+  const hayAmbos = columnasCentral.length > 0 && paises.length > 0;
   return (
     <li className="flex flex-col items-center">
       <div className="flex w-full max-w-sm flex-col gap-2">
         <Tarjetas puesto={nodo.puesto} ctx={ctx} grande aCargo={nodo.hijos.length} />
       </div>
-      {columnas.length > 0 && (
+      {(columnasCentral.length > 0 || paises.length > 0) && (
         <>
           <span aria-hidden="true" className="h-5 w-px bg-border-control" />
-          <span aria-hidden="true" className="hidden h-px w-[calc(100%-12rem)] bg-border-control lg:block" />
-          <ul
-            aria-label={`A cargo de ${nodo.puesto.nombre}`}
-            className="m-0 mt-4 grid w-full list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:mt-0 lg:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] lg:pt-4"
-          >
-            {columnas.map((c) => {
-              const total = c.nodos.reduce((t, n) => t + puestosEnRama(n), 0);
-              return (
-                <li key={c.area} className="flex min-w-0 flex-col gap-2">
-                  <h2 className={`m-0 flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold ${colorArea(c.area)}`}>
-                    <span className="truncate">{c.area}</span>
-                    <span className="tabular-nums">
-                      {total}
-                      <span className="sr-only"> {total === 1 ? "puesto" : "puestos"}</span>
-                    </span>
-                  </h2>
-                  <Rama nodos={c.nodos} ctx={ctx} />
-                </li>
-              );
-            })}
-          </ul>
+          <div className="flex w-full flex-col gap-5">
+            {columnasCentral.length > 0 && (
+              <Bloque titulo="Equipo central" icono={EquipoIcon} conMarco={hayAmbos}>
+                {columnasCentral.map((c) => (
+                  <Columna key={c.area} encabezado={<span className="truncate">{c.area}</span>} clase={colorArea(c.area)} nodos={c.nodos} ctx={ctx} />
+                ))}
+              </Bloque>
+            )}
+            {paises.length > 0 && (
+              <Bloque titulo="Países" icono={MundoIcon} conMarco={hayAmbos}>
+                {paises.map((p) => (
+                  <Columna
+                    key={p.codigo}
+                    encabezado={
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Bandera codigo={p.codigo} />
+                        <span className="truncate">{p.nombre}</span>
+                      </span>
+                    }
+                    clase="bg-muted text-foreground"
+                    nodos={p.nodos}
+                    ctx={ctx}
+                  />
+                ))}
+              </Bloque>
+            )}
+          </div>
         </>
       )}
+    </li>
+  );
+}
+
+function Bloque({ titulo, icono: Icono, conMarco, children }: { titulo: string; icono: ComponentType<{ className?: string }>; conMarco: boolean; children: ReactNode }) {
+  return (
+    <section aria-label={titulo} className={conMarco ? "rounded-2xl border border-border bg-card/40 p-4" : ""}>
+      {conMarco && (
+        <h2 className="m-0 mb-3 flex items-center gap-2 text-sm font-semibold">
+          <Icono aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+          {titulo}
+        </h2>
+      )}
+      <ul className="m-0 grid w-full list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">{children}</ul>
+    </section>
+  );
+}
+
+function Columna({ encabezado, clase, nodos, ctx }: { encabezado: ReactNode; clase: string; nodos: NodoP[]; ctx: Contexto }) {
+  const total = nodos.reduce((t, n) => t + puestosEnRama(n), 0);
+  return (
+    <li className="flex min-w-0 flex-col gap-2">
+      <h3 className={`m-0 flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold ${clase}`}>
+        {encabezado}
+        <span className="tabular-nums">
+          {total}
+          <span className="sr-only"> {total === 1 ? "puesto" : "puestos"}</span>
+        </span>
+      </h3>
+      <Rama nodos={nodos} ctx={ctx} />
     </li>
   );
 }
