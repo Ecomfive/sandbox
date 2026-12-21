@@ -4,7 +4,7 @@ import { alertaPorReferencia, itemsDeRevision, referenciasDeAlerta } from "./rev
 
 test("revision-pedidos: salen todas las alertas, también las que tienen 0, y al final «Producto sin costo»", () => {
   const r = itemsDeRevision({ sin_pago: 4, pagada_y_cobrada: 30 }, 12, "/pedidos-dropi/costos?mes=2026-09-01");
-  assert.deepEqual(r.map((x) => x.id), ["pagada_sin_entregar", "sin_pago", "pagada_y_cobrada", "cobro_sin_pago", "sin_guia", "devolucion_sin_llegada", "sin_costo"]);
+  assert.deepEqual(r.map((x) => x.id), ["pagada_sin_entregar", "sin_pago", "pago_distinto", "pagada_y_cobrada", "cobro_sin_pago", "sin_guia", "devolucion_sin_llegada", "sin_costo"]);
   assert.equal(r.find((x) => x.id === "sin_pago")?.cantidad, 4);
   assert.equal(r.find((x) => x.id === "pagada_sin_entregar")?.cantidad, 0);
   assert.equal(r.at(-1)?.cantidad, 12);

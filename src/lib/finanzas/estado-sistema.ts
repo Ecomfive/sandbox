@@ -298,6 +298,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1062", que: "Gestión de IDs Dropi: la publicación 8405 pasa a la variante #26 de Banda de Ejercicio con Pedales, donde está el costo", prueba: { tipo: "tabla", nombre: "dropi_publicaciones" } },
   { migracion: "1063", que: "WMS: salidas por venta (tienda → bodega, en sombra o activo)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
   { migracion: "1064", que: "Financiamientos: el comprobante del pago al proveedor y las órdenes que pagó juntas", prueba: { tipo: "tabla", nombre: "fin_financiamiento_desembolso_ordenes" } },
+  { migracion: "1065", que: "Pedidos Dropi: detalle de cada orden (cantidad real, pago esperado, flete) y la alerta «pago distinto del esperado»", prueba: { tipo: "tabla", nombre: "dropi_orden_montos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

@@ -1,0 +1,97 @@
+// El detalle de cada orden de Dropi (extensión 0.15.0, 21 dic 2026, revisión de septiembre de María José): el listado de pedidos no trae la cantidad de cada producto,
+// ni lo que Dropi le paga al proveedor, ni el flete; el detalle de cada orden (/api/orders/myorders/<número>) sí. Aquí: qué órdenes faltan por leer (se le pasan al
+// lector) y cómo se guarda lo que él sube (migración 1065). Solo servidor.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { PRIMERA_LECTURA_DESDE } from "./partes";
+
+/** Cuántas órdenes se piden al detalle por lectura (4 a la vez, con pausas: unos 6.000 son 15 minutos). Primero septiembre de 2026 en adelante, de las más viejas a las nuevas. */
+export const MAX_DETALLES = 6000;
+/** Desde cuándo van primero: el mes que se está cerrando. */
+export const DETALLE_PRIORITARIO_DESDE = "2026-09-01";
+
+/** Lo que sube el lector por cada orden. */
+export interface DetalleOrden {
+  id: number;
+  status?: string | null;
+  ganancia: number | null;
+  flete: number | null;
+  descuento: number | null;
+  lineas: { product_id: number | null; variation_id: number | null; quantity: number | null; precio_proveedor: number | null }[];
+}
+
+const numero = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const dinero = (v: unknown): number | null => {
+  const n = numero(v);
+  return n === null ? null : Math.round(n * 100) / 100;
+};
+const entero = (v: unknown): number | null => {
+  const n = numero(v);
+  return n !== null && Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+
+/** Las filas que se guardan del detalle de las órdenes: una por orden en `dropi_orden_montos` y una por producto en `dropi_orden_lineas` (cantidad leída). */
+export function filasDeDetalle(paisId: string, detalles: DetalleOrden[]) {
+  const montos = new Map<string, { pais_id: string; orden_referencia: string; ganancia_proveedor: number | null; flete: number | null; descuento: number | null; leido_en: string }>();
+  const lineas: { pais_id: string; orden_referencia: string; linea: number; dropi_producto_id: number | null; variacion_id: number | null; cantidad: number; cantidad_leida: true; precio_proveedor: number | null }[] = [];
+  const ahora = new Date().toISOString();
+  for (const d of detalles) {
+    const id = entero(d?.id);
+    if (id === null || id === 0) continue;
+    const ref = String(id);
+    montos.set(ref, { pais_id: paisId, orden_referencia: ref, ganancia_proveedor: dinero(d.ganancia), flete: dinero(d.flete), descuento: dinero(d.descuento), leido_en: ahora });
+    (Array.isArray(d.lineas) ? d.lineas : []).forEach((l, i) => {
+      const q = numero(l?.quantity);
+      // La cantidad de Dropi viene como «3.00»: debe ser un entero de 1 en adelante; si no, 1 (nunca deja la línea en cero).
+      const cantidad = q !== null && Number.isInteger(q) && q >= 1 && q <= 100000 ? q : 1;
+      lineas.push({ pais_id: paisId, orden_referencia: ref, linea: i + 1, dropi_producto_id: entero(l?.product_id), variacion_id: entero(l?.variation_id), cantidad, cantidad_leida: true, precio_proveedor: dinero(l?.precio_proveedor) });
+    });
+  }
+  return { montos: [...montos.values()], lineas };
+}
+
+function* enLotes<T>(items: T[], tamano: number): Generator<T[]> {
+  for (let i = 0; i < items.length; i += tamano) yield items.slice(i, i + tamano);
+}
+
+/** Guarda el detalle de las órdenes que subió el lector (sin la migración 1065, solo avisa y no guarda nada). */
+export async function ingerirDetalles(supabase: SupabaseClient, codigoPais: string, detalles: DetalleOrden[], log: (texto: string) => void = () => {}) {
+  const { data: pais } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).maybeSingle();
+  if (!pais) throw new Error(`No existe el país ${codigoPais}.`);
+  const { montos, lineas } = filasDeDetalle(pais.id as string, detalles);
+  for (const lote of enLotes(montos, 500)) {
+    const { error } = await supabase.from("dropi_orden_montos").upsert(lote, { onConflict: "pais_id,orden_referencia" });
+    if (error) {
+      log(`No se guardó el detalle de las órdenes (${error.message}). ¿Falta correr la migración 1065?`);
+      return { montos: 0, lineas: 0 };
+    }
+  }
+  for (const lote of enLotes(lineas, 1000)) {
+    const { error } = await supabase.from("dropi_orden_lineas").upsert(lote, { onConflict: "pais_id,orden_referencia,linea" });
+    if (error) throw new Error(`Error guardando las cantidades de las órdenes: ${error.message}`);
+  }
+  return { montos: montos.length, lineas: lineas.length };
+}
+
+/** Los números de las órdenes de un país que todavía no se han leído al detalle: primero de septiembre de 2026 en adelante, luego lo anterior; con tope. */
+export async function cargarOrdenesSinDetalle(supabase: SupabaseClient, codigoPais: string, hoy = new Date().toISOString().slice(0, 10)): Promise<number[]> {
+  const codigo = codigoPais.toLowerCase();
+  // Solo Panamá por ahora (la hoja de costos y la revisión de septiembre son de Panamá).
+  if (codigo !== "pa") return [];
+  const { data: pais } = await supabase.from("paises").select("id").eq("codigo", codigo.toUpperCase()).maybeSingle();
+  if (!pais) return [];
+  const desdePrimera = PRIMERA_LECTURA_DESDE.pa ?? DETALLE_PRIORITARIO_DESDE;
+  const tramos: [string, string][] = [[DETALLE_PRIORITARIO_DESDE, hoy]];
+  if (desdePrimera < DETALLE_PRIORITARIO_DESDE) tramos.push([desdePrimera, "2026-08-31"]);
+  const ids: number[] = [];
+  for (const [desde, hasta] of tramos) {
+    if (ids.length >= MAX_DETALLES) break;
+    const { data, error } = await supabase.rpc("dropi_ordenes_sin_detalle", { p_pais: pais.id, p_desde: desde, p_hasta: hasta, p_max: MAX_DETALLES - ids.length });
+    if (error) return ids;
+    for (const f of (data ?? []) as { referencia: string }[]) {
+      const n = Number(f.referencia);
+      if (Number.isSafeInteger(n) && n > 0) ids.push(n);
+    }
+  }
+  return ids;
+}
