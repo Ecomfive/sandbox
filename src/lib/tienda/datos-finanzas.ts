@@ -2,6 +2,7 @@
 // Ver src/lib/tienda/ordenes-finanzas.ts. Solo lectura: nada de aquí escribe. Si las tablas de Finanzas no existen, no hay datos y las pantallas
 // siguen como antes (vacías hasta conectar la tienda).
 
+import { conTtl } from "@/lib/cache-ttl";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { fechaProgramada } from "./programado";
@@ -70,26 +71,42 @@ const SIN_FUENTE: FuenteFinanzas = { unidadDe: new Map(), hasta: null, origen: n
  * Las tiendas con órdenes en Finanzas: se emparejan por nombre (Kenku = KENKU) dentro del mismo país. También las conectadas a Shopify desde el 12 nov
  * 2026: sus pedidos en vivo entran a las mismas órdenes (`ven_ordenes`, origen «shopify»), así que se leen de ahí igual.
  */
+/** Las unidades de tienda de cada país (cambian por una decisión de administración): 5 minutos en memoria (21 dic 2026, velocidad: iban en cada carga de Gestión de tienda). */
+const unidadesDelPais = conTtl(
+  5 * 60_000,
+  (codigoPais: string) => codigoPais,
+  async (codigoPais: string, supabase: SupabaseClient) => {
+    const { data, error } = await supabase.from("fin_unidades").select("id, nombre").eq("pais", codigoPais).eq("clase", "tienda").eq("activo", true);
+    return error ? null : ((data ?? []) as { id: string; nombre: string }[]);
+  },
+  { esValido: (r) => r !== null },
+);
+
+/** El último pedido de esas unidades (para saber hasta dónde llega una foto del Excel): 60 s en memoria. */
+const ultimaOrden = conTtl(
+  60_000,
+  (clave: string) => clave,
+  async (_clave: string, supabase: SupabaseClient, unidades: string[]) => {
+    const { data } = await supabase.from("ven_ordenes").select("fecha, origen").in("unidad_id", unidades).order("fecha", { ascending: false }).limit(1).maybeSingle();
+    return data ? { fecha: data.fecha as string, origen: (data.origen as string | null) ?? null } : null;
+  },
+);
+
 export async function fuenteFinanzas(supabase: SupabaseClient, tiendas: Tienda[], codigoPais: string): Promise<FuenteFinanzas> {
   const sinConectar = tiendas;
   if (!sinConectar.length) return SIN_FUENTE;
-  const { data: unidades, error } = await supabase.from("fin_unidades").select("id, nombre").eq("pais", codigoPais).eq("clase", "tienda").eq("activo", true);
-  if (error || !unidades?.length) return SIN_FUENTE;
+  const unidades = await unidadesDelPais(codigoPais, supabase);
+  if (!unidades?.length) return SIN_FUENTE;
   const unidadDe = new Map<string, string>();
   for (const t of sinConectar) {
     const u = unidades.find((x) => mismaTiendaUnidad(t.nombre, x.nombre as string))?.id as string | undefined;
     if (u) unidadDe.set(t.id, u);
   }
   if (!unidadDe.size) return SIN_FUENTE;
-  const { data: ultima } = await supabase
-    .from("ven_ordenes")
-    .select("fecha, origen")
-    .in("unidad_id", [...unidadDe.values()])
-    .order("fecha", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const ids = [...unidadDe.values()];
+  const ultima = await ultimaOrden([...ids].sort().join(","), supabase, ids);
   if (!ultima) return SIN_FUENTE;
-  return { unidadDe, hasta: ultima.fecha as string, origen: (ultima.origen as string | null) ?? null };
+  return { unidadDe, hasta: ultima.fecha, origen: ultima.origen };
 }
 
 interface FilaOrden {

@@ -34,10 +34,9 @@ export const maxDuration = 120;
  * se abre la primera tienda. Al lado de las tiendas, «Asesores» (`/tienda-pedidos/asesores`) para quien tiene ese permiso (la encargada de atención).
  */
 export default async function PedidosTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const usuario = await requirePanel("/tienda-pedidos", "tienda-pedidos");
-  const sp = await searchParams;
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
+  // La sesión y el país a la vez (21 dic 2026, velocidad).
+  const [usuario, sp, pais] = await Promise.all([requirePanel("/tienda-pedidos", "tienda-pedidos"), searchParams, getPaisActual(supabase)]);
   // Solo las tiendas de la persona (17 nov 2026: quien tiene tiendas limitadas, como la gente de Nuvo, ve solo las suyas y nunca «Todas»).
   const { tiendas, tienda: elegida, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   // Sin tienda elegida, la primera (20 nov 2026: el tablero de todas pasó a Desempeño).
