@@ -18,6 +18,8 @@ export interface ProductoBase {
   numero: number | null;
   barras: string | null;
   foto: string | null;
+  /** Categoría de Producto (taxonomía de Shopify); «os-…» = Artículos de oficina. */
+  categoria?: string | null;
 }
 
 /** Una publicación del país en cualquiera de sus plataformas, ya resumida. */
@@ -73,6 +75,12 @@ export interface FilaPorPublicar {
 export const CLASE_ACTIVA = "fisico";
 
 /**
+ * Los insumos (bolsas, rollos de impresora…) no se venden: en Producto llevan la categoría «Artículos de oficina» (`os` y sus hijas) y no salen en
+ * «Por publicar» (21 dic 2026, pedido de Alcides). Un insumo nuevo solo necesita esa categoría en su ficha.
+ */
+export const esArticuloDeOficina = (categoria: string | null | undefined): boolean => !!categoria && (categoria === "os" || categoria.startsWith("os-"));
+
+/**
  * Arma la lista de la plataforma `plataforma`: un producto principal activo, no descontinuado en el país, sin una publicación activa ahí y con stock
  * en las bodegas del país o en otra plataforma del país. Lo de una variante (publicación, stock) cuenta para su principal. Primero lo que tiene más
  * stock en total y luego lo más nuevo.
@@ -101,7 +109,7 @@ export function armarPorPublicar(
 
   const filas: FilaPorPublicar[] = [];
   for (const p of productos) {
-    if (p.padreId || p.clase !== CLASE_ACTIVA || datos.descontinuados.has(p.id)) continue;
+    if (p.padreId || p.clase !== CLASE_ACTIVA || esArticuloDeOficina(p.categoria) || datos.descontinuados.has(p.id)) continue;
     const suyas = pubs.get(p.id) ?? [];
     const aqui = suyas.filter((x) => x.plataforma === plataforma);
     if (aqui.some((x) => x.activa)) continue;
