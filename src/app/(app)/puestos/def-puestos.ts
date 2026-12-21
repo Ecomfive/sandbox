@@ -1,5 +1,5 @@
 import type { FilaPuesto } from "@/lib/puestos/datos";
-import { AREAS_PUESTO } from "@/lib/puestos/puesto";
+import { AREAS_PUESTO, PAISES_PUESTO } from "@/lib/puestos/puesto";
 import type { DefTabla } from "@/lib/tabla/motor";
 
 export const libres = (p: FilaPuesto) => Math.max(0, p.plazas - p.ocupantes.length);
@@ -14,6 +14,14 @@ export const DEF_PUESTOS: DefTabla<FilaPuesto> = {
       tipo: "seleccion",
       valores: (p) => [p.area],
       opciones: () => AREAS_PUESTO.map((a) => ({ valor: a, etiqueta: a })),
+      agrupable: true,
+    },
+    {
+      id: "pais",
+      etiqueta: "País",
+      tipo: "seleccion",
+      valores: (p) => [p.pais ?? "central"],
+      opciones: () => [{ valor: "central", etiqueta: "Equipo central" }, ...PAISES_PUESTO.map((p) => ({ valor: p.codigo, etiqueta: p.nombre }))],
       agrupable: true,
     },
     {

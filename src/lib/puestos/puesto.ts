@@ -5,6 +5,21 @@
 export const AREAS_PUESTO = ["Dirección", "Marketing", "Ventas", "Operaciones", "Logística", "Administración y Finanzas", "Tecnología"] as const;
 export type AreaPuesto = (typeof AREAS_PUESTO)[number];
 
+/**
+ * Los países donde un puesto puede ser local (21 dic 2026). Sin país = equipo central, que sirve a todos. Para sumar uno, agrégalo aquí.
+ */
+export const PAISES_PUESTO: { codigo: string; nombre: string }[] = [
+  { codigo: "PA", nombre: "Panamá" },
+  { codigo: "CR", nombre: "Costa Rica" },
+  { codigo: "MX", nombre: "México" },
+  { codigo: "VE", nombre: "Venezuela" },
+  { codigo: "HN", nombre: "Honduras" },
+  { codigo: "NI", nombre: "Nicaragua" },
+  { codigo: "GT", nombre: "Guatemala" },
+  { codigo: "SV", nombre: "El Salvador" },
+];
+export const nombrePaisPuesto = (codigo: string | null): string => (codigo ? (PAISES_PUESTO.find((p) => p.codigo === codigo)?.nombre ?? codigo) : "Equipo central");
+
 /** Las etapas del onboarding; `null` = de consulta (no es parte del onboarding). */
 export const ETAPAS = [30, 60, 90] as const;
 export type Etapa = (typeof ETAPAS)[number];
@@ -17,6 +32,8 @@ export interface DatosPuesto {
   nombre: string;
   area: AreaPuesto;
   reportaA: string | null;
+  /** País del puesto local; null = equipo central. */
+  pais: string | null;
   plazas: number;
   mision: string;
   responsabilidades: string;
@@ -53,6 +70,8 @@ export function validarPuesto(entrada: Record<string, unknown>, id?: string): Da
   const reporta = texto(entrada.reporta_a, 64);
   if (reporta && !esUuid(reporta)) return { error: "El puesto al que reporta no es válido." };
   if (reporta && reporta === id) return { error: "Un puesto no puede reportarse a sí mismo." };
+  const paisTexto = texto(entrada.pais, 4).toUpperCase();
+  if (paisTexto && !PAISES_PUESTO.some((p) => p.codigo === paisTexto)) return { error: "El país del puesto no es válido." };
   const plazas = Number(entrada.plazas ?? 1);
   if (!Number.isInteger(plazas) || plazas < 1 || plazas > 99) return { error: "Las plazas van de 1 a 99." };
   const kra = limpiarKra(entrada.kra);
@@ -61,6 +80,7 @@ export function validarPuesto(entrada: Record<string, unknown>, id?: string): Da
     nombre,
     area,
     reportaA: reporta || null,
+    pais: paisTexto || null,
     plazas,
     mision: texto(entrada.mision, LARGO.mision),
     responsabilidades: texto(entrada.responsabilidades, LARGO.texto),

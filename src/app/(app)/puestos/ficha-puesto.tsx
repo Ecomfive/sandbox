@@ -13,7 +13,7 @@ import { Ventana } from "@/components/ui/ventana";
 import { CerrarIcon, CheckIcon, EstadoIcon, FlechaAbajoIcon, FlechaArribaIcon, PapeleraIcon, PersonaIcon, PuestosIcon, UniversidadIcon } from "@/lib/nav-icons";
 import type { EnlacePuesto, FilaPuesto, Persona } from "@/lib/puestos/datos";
 import { textoAvance } from "@/lib/puestos/onboarding";
-import { AREAS_PUESTO, ETAPAS, ETIQUETA_ETAPA, LARGO, MAX_KRA, type Etapa } from "@/lib/puestos/puesto";
+import { AREAS_PUESTO, ETAPAS, ETIQUETA_ETAPA, LARGO, MAX_KRA, PAISES_PUESTO, nombrePaisPuesto, type Etapa } from "@/lib/puestos/puesto";
 import {
   actualizarPuesto,
   asignarPersona,
@@ -38,6 +38,7 @@ interface Formulario {
   nombre: string;
   area: string;
   reporta_a: string;
+  pais: string;
   plazas: string;
   mision: string;
   responsabilidades: string;
@@ -49,6 +50,7 @@ const desde = (p: FilaPuesto): Formulario => ({
   nombre: p.nombre,
   area: p.area,
   reporta_a: p.reportaA ?? "",
+  pais: p.pais ?? "",
   plazas: String(p.plazas),
   mision: p.mision,
   responsabilidades: p.responsabilidades,
@@ -155,6 +157,7 @@ function ContenidoFicha({
         <>
           <span className="text-lg font-semibold">{puesto.nombre}</span>
           <Badge tone="neutral">{puesto.area}</Badge>
+          <Badge tone="neutral">{nombrePaisPuesto(puesto.pais)}</Badge>
           <Badge tone={puesto.activo ? "success" : "warning"}>{puesto.activo ? "Activo" : "Inactivo"}</Badge>
         </>
       }
@@ -230,6 +233,17 @@ function ContenidoFicha({
                   <input type="number" min={1} max={99} value={d.plazas} onChange={(e) => cambiar({ plazas: e.target.value })} className={`${fieldClass} w-full`} />
                 </label>
               </div>
+              <label className="flex flex-col gap-1">
+                <span className={labelClassSm}>País</span>
+                <select value={d.pais} onChange={(e) => cambiar({ pais: e.target.value })} className={`${fieldClass} w-full sm:w-72`}>
+                  <option value="">Equipo central (todos los países)</option>
+                  {PAISES_PUESTO.map((p) => (
+                    <option key={p.codigo} value={p.codigo}>
+                      Local de {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="flex flex-col gap-1">
                 <span className={labelClassSm}>Misión</span>
                 <textarea value={d.mision} onChange={(e) => cambiar({ mision: e.target.value })} rows={2} maxLength={LARGO.mision} placeholder="Ej: Gestionar campañas de Meta Ads y optimizar la adquisición de clientes." className={`${fieldClass} w-full resize-y`} />
