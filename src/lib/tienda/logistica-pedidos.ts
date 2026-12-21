@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import type { PedidoFila, Tienda } from "./datos";
-import { cargarPedidosFinanzas, fuenteFinanzas, pedidosDeTiendas } from "./datos-finanzas";
+import { compartida } from "@/lib/compartir-lectura";
+import { cargarPedidosFinanzas, fuenteFinanzas, pedidosDeTiendas, type FuenteFinanzas } from "./datos-finanzas";
 import { entregasDeOrdenes, guiasDeOrdenes, type EntregaMonday } from "./entregas-monday";
 import { razonAVerificar } from "./logistica";
 import { estadoDesdeFinanzas, etiquetasDe } from "./ordenes-finanzas";
@@ -12,35 +13,51 @@ export const DIAS_LOGISTICA = 60;
 /** Cuántos días se siguen viendo en Entregados y Rechazados los pedidos que cerraron Monday o Servientrega. */
 export const DIAS_CERRADOS = 7;
 
+/** Una parte de los pedidos de Logística con las entregas que ya se leyeron de ellos (las demás se leen después). */
+export interface ParteLogistica {
+  pedidos: PedidoFila[];
+  entregasYa: { leidos: Set<string>; entregas: Map<string, EntregaMonday>; guias: Map<string, EntregaMonday> } | null;
+}
+
 /**
- * Los pedidos de Logística (21 dic 2026, velocidad: en Panamá se cargaban completos ~7.000 pedidos de 60 días —7 MB— para mostrar unos cientos). Los abiertos
- * (por preparar y en ruta) van completos como siempre. De los entregados y devueltos se lee primero lo mínimo (estado y etiquetas) y sus entregas, y solo se
- * cargan completos los que la pantalla muestra: los que Monday o Servientrega cerraron en los últimos `DIAS_CERRADOS` días y los que quedan «A verificar». Es la
- * misma regla de `activos`, así que no se pierde ninguno. Con tiendas sin Finanzas o una foto del Excel, la forma de antes.
+ * Los pedidos de Logística, en dos partes (21 dic 2026, velocidad: en Panamá se cargaban completos ~7.000 pedidos de 60 días —7 MB— para mostrar unos
+ * cientos, y la página esperaba todo). `abiertos`: los por preparar y en ruta, completos y con sus entregas; con eso sale la página. `cerrados`: de los
+ * entregados y devueltos se lee primero lo mínimo (estado y etiquetas) y sus entregas, y solo se cargan completos los que la pantalla muestra (los que
+ * Monday o Servientrega cerraron en los últimos `DIAS_CERRADOS` días y los «A verificar»: la misma regla de la página, así que no se pierde ninguno); llegan
+ * detrás y se guardan 30 s (varias personas abriendo a la vez). Con tiendas sin Finanzas o una foto del Excel, todo junto como antes y `cerrados` null.
  */
 export async function pedidosDeLogistica(
   supabase: SupabaseClient,
   miradas: Tienda[],
   codigoPais: string,
-): Promise<{ pedidos: PedidoFila[]; fuente: Awaited<ReturnType<typeof fuenteFinanzas>>; entregasYa: { leidos: Set<string>; entregas: Map<string, EntregaMonday>; guias: Map<string, EntregaMonday> } | null }> {
+): Promise<{ fuente: FuenteFinanzas; abiertos: Promise<ParteLogistica>; cerrados: Promise<ParteLogistica> | null }> {
   const hoyElegido = { tipo: "atajo", id: "hoy" } as const;
   const fuente = await fuenteFinanzas(supabase, miradas, codigoPais);
   const rapido = miradas.length > 0 && miradas.every((t) => fuente.unidadDe.has(t.id)) && miradas.some((t) => t.estado === "conectada");
   if (!rapido) {
-    const r = await pedidosDeTiendas(supabase, miradas, codigoPais, hoyElegido, { minDias: DIAS_LOGISTICA, abiertos: ["confirmado", "en_camino", "entregado", "devuelto"] });
-    return { pedidos: r.pedidos, fuente: r.fuente, entregasYa: null };
+    const todo = pedidosDeTiendas(supabase, miradas, codigoPais, hoyElegido, { minDias: DIAS_LOGISTICA, abiertos: ["confirmado", "en_camino", "entregado", "devuelto"] }).then((r) => ({
+      pedidos: r.pedidos,
+      entregasYa: null,
+    }));
+    return { fuente, abiertos: todo, cerrados: null };
   }
-  const hoy = hoyPanama();
-  const minimo = sumarDias(hoy, -(DIAS_LOGISTICA - 1));
-  const unidades = [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)!))];
-  const leyendoAbiertos = pedidosDeTiendas(supabase, miradas, codigoPais, hoyElegido, { minDias: DIAS_LOGISTICA, abiertos: ["confirmado", "en_camino"] });
-  leyendoAbiertos.catch(() => undefined);
-  // Las entregas de los abiertos se leen apenas llegan, mientras se buscan los cerrados: la página ya no las espera al final.
-  const entregasAbiertos = leyendoAbiertos.then((r) => {
+  const abiertos = pedidosDeTiendas(supabase, miradas, codigoPais, hoyElegido, { minDias: DIAS_LOGISTICA, abiertos: ["confirmado", "en_camino"] }).then(async (r) => {
     const ids = r.pedidos.map((p) => p.id);
-    return Promise.all([entregasDeOrdenes(supabase, ids), guiasDeOrdenes(supabase, ids)]).then(([e, g]) => ({ ids, e, g }));
+    const [entregas, guias] = await Promise.all([entregasDeOrdenes(supabase, ids), guiasDeOrdenes(supabase, ids)]);
+    return { pedidos: r.pedidos, entregasYa: { leidos: new Set(ids), entregas, guias } };
   });
-  entregasAbiertos.catch(() => undefined);
+  const hoy = hoyPanama();
+  const tiendaIds = miradas.map((t) => t.id).sort();
+  const cerrados = compartida(`logistica-cerrados|${tiendaIds.join(",")}|${hoy}`, 30_000, () => cerradosDeLogistica(supabase, fuente, tiendaIds, hoy));
+  // Se adjuntan manejadores ya: si la página se cae antes de usarlas, que no queden promesas rechazadas sin atender.
+  abiertos.catch(() => undefined);
+  cerrados.catch(() => undefined);
+  return { fuente, abiertos, cerrados };
+}
+
+async function cerradosDeLogistica(supabase: SupabaseClient, fuente: FuenteFinanzas, tiendaIds: string[], hoy: string): Promise<ParteLogistica> {
+  const minimo = sumarDias(hoy, -(DIAS_LOGISTICA - 1));
+  const unidades = [...new Set(tiendaIds.map((t) => fuente.unidadDe.get(t)).filter((u): u is string => !!u))];
   type Cerrado = { id: string; estado_entrega: string | null; etiquetas: string | null };
   const cerrados = await traerTodasLasFilas<Cerrado>((d, h) =>
     supabase
@@ -54,8 +71,8 @@ export async function pedidosDeLogistica(
       .order("id")
       .range(d, h) as unknown as PromiseLike<{ data: Cerrado[] | null; error: unknown }>,
   );
-  const idsCerrados = cerrados.map((c) => c.id);
-  const [entregas, guias] = await Promise.all([entregasDeOrdenes(supabase, idsCerrados), guiasDeOrdenes(supabase, idsCerrados)]);
+  const ids = cerrados.map((c) => c.id);
+  const [entregas, guias] = await Promise.all([entregasDeOrdenes(supabase, ids), guiasDeOrdenes(supabase, ids)]);
   const desde = new Date(Date.now() - DIAS_CERRADOS * 86_400_000).toISOString().slice(0, 10);
   const quedan = cerrados
     .filter((c) => {
@@ -64,12 +81,6 @@ export async function pedidosDeLogistica(
       return !!razonAVerificar({ estado, etiquetas: etiquetasDe(c.etiquetas), entrega }) || (!!entrega?.fecha && entrega.fecha >= desde);
     })
     .map((c) => c.id);
-  const tiendaIds = miradas.map((t) => t.id);
-  const [abiertos, deAbiertos, completos] = await Promise.all([leyendoAbiertos, entregasAbiertos, quedan.length ? cargarPedidosFinanzas(supabase, fuente, tiendaIds, minimo, hoy, { soloIds: quedan }) : Promise.resolve({ pedidos: [] as PedidoFila[] })]);
-  const vistos = new Set(abiertos.pedidos.map((p) => p.id));
-  const pedidos = [...abiertos.pedidos, ...completos.pedidos.filter((p) => !vistos.has(p.id))];
-  for (const [k, v] of deAbiertos.e) entregas.set(k, v);
-  for (const [k, v] of deAbiertos.g) guias.set(k, v);
-  return { pedidos, fuente: abiertos.fuente, entregasYa: { leidos: new Set([...idsCerrados, ...deAbiertos.ids]), entregas, guias } };
+  const pedidos = quedan.length ? (await cargarPedidosFinanzas(supabase, fuente, tiendaIds, minimo, hoy, { soloIds: quedan })).pedidos : [];
+  return { pedidos, entregasYa: { leidos: new Set(ids), entregas, guias } };
 }
-
