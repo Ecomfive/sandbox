@@ -582,6 +582,27 @@ export async function iniciarConversacionChat(datos: {
   return { ok: true, telefono };
 }
 
+/**
+ * La conversación del chat, sin leerlo entero en iComfly (21 dic 2026, velocidad): la que ya trae el destino o la que el sistema tiene guardada para ese teléfono
+ * en esa tienda. Solo si no se sabe todavía se lee el chat.
+ */
+async function conversacionDe(supabase: ReturnType<typeof createServiceClient>, d: Resuelto): Promise<number | null> {
+  if (d.conversacion !== null) return d.conversacion;
+  if (d.telefono) {
+    const { data } = await supabase
+      .from("tienda_chat_conversaciones")
+      .select("conversacion_id")
+      .eq("tienda_id", d.tiendaId)
+      .eq("telefono", d.telefono)
+      .order("actualizado_en", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (data?.conversacion_id != null) return Number(data.conversacion_id);
+  }
+  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
+  return "error" in c ? null : c.conversacionId;
+}
+
 export async function pausarBotChat(
   destino: DestinoChat,
   pausar: boolean,
@@ -590,8 +611,7 @@ export async function pausarBotChat(
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
-  const conversacionId = "error" in c ? null : c.conversacionId;
+  const conversacionId = await conversacionDe(supabase, d);
   const r = await pausarBot(
     supabase,
     d.tiendaId,
@@ -619,8 +639,7 @@ export async function pausarFlujosChat(
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
-  const conversacionId = "error" in c ? null : c.conversacionId;
+  const conversacionId = await conversacionDe(supabase, d);
   const r = await pausarFlujos(
     supabase,
     d.tiendaId,
@@ -651,8 +670,7 @@ export async function notaChat(
   const d = await resolver(destino);
   if ("estado" in d) return { error: "La tienda no está conectada a iComfly." };
   const supabase = createServiceClient();
-  const c = await leerChat(supabase, d.tiendaId, quienDe(d));
-  const conversacionId = "error" in c ? null : c.conversacionId;
+  const conversacionId = await conversacionDe(supabase, d);
   if (conversacionId === null)
     return { error: "El cliente todavía no tiene conversación." };
   return notaInterna(

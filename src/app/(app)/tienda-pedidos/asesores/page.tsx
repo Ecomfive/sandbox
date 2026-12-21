@@ -22,11 +22,11 @@ import {
   type PedidoAsesor,
 } from "@/lib/tienda/asesores";
 import { etapaConfirmacion, tiempoEsperando } from "@/lib/tienda/confirmacion";
-import { periodoElegido } from "@/lib/tienda/datos";
+import { inicioPeriodo, periodoElegido } from "@/lib/tienda/datos";
 import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { diaPanama, resumirPedidos } from "@/lib/tienda/resumen";
 import { cumplimientoMetas } from "@/lib/tienda/gestion-atc";
-import { sumarDias } from "@/lib/tienda/rango";
+import { periodoDe, sumarDias } from "@/lib/tienda/rango";
 import { PanelAsesores, type DatosPanelAsesores } from "./panel-asesores";
 
 export const metadata = { title: "Asesores de tienda" };
@@ -63,6 +63,18 @@ export default async function AsesoresTiendaPage({ searchParams }: { searchParam
       </Pagina>
     );
 
+  // Los cambios de etiquetas hechos desde el sistema: los del periodo y, para comparar, los del periodo anterior del mismo largo (días de Panamá).
+  const leer = (de: string, a: string, columnas: string) =>
+    traerTodasLasFilas<FilaEvento>((d, h) =>
+      supabase.from("ven_orden_eventos").select(columnas).eq("tipo", "etiqueta").gte("creado_en", `${de}T00:00:00-05:00`).lt("creado_en", `${a}T00:00:00-05:00`).order("creado_en").range(d, h) as unknown as PromiseLike<{ data: FilaEvento[] | null; error: unknown }>,
+    );
+  // Sin la migración 0345 no están el perfil ni las etiquetas: se leen del texto del historial.
+  const leerConViejo = (de: string, a: string) => leer(de, a, "orden_id, usuario, usuario_id, creado_en, agregadas, quitadas, detalle").catch(() => leer(de, a, "orden_id, usuario, creado_en, detalle").catch(() => [] as FilaEvento[]));
+  const leerEventos = (p: { desde: string; hasta: string; dias: number }) => Promise.all([leerConViejo(p.desde, sumarDias(p.hasta, 1)), leerConViejo(sumarDias(p.desde, -p.dias), p.desde)]);
+  // Velocidad (21 dic 2026): los eventos se empiezan a leer a la vez que los pedidos, con el periodo que termina hoy (el de casi siempre). Si los pedidos dicen
+  // otro periodo (una foto del Excel que termina antes), se vuelven a leer con ese.
+  const supuesto = periodoDe(eleccion, inicioPeriodo(1, new Date(ahoraMismo())));
+  const eventosSupuestos = leerEventos(supuesto);
   // Los pedidos del periodo (para lo confirmado fuera del sistema) y la cola de 60 días (los sin confirmar), como Confirmación.
   const [{ pedidos, fuente, periodo }, { data: escritura }] = await Promise.all([
     pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion, { minDias: 60, abiertos: ["nuevo", "confirmado"], periodoLiviano: true }),
@@ -75,25 +87,24 @@ export default async function AsesoresTiendaPage({ searchParams }: { searchParam
   }
   const nombreTienda = (id: string) => tiendas.find((t) => t.id === id)?.nombre ?? "—";
 
-  // Los cambios de etiquetas hechos desde el sistema: los del periodo y, para comparar, los del periodo anterior del mismo largo (días de Panamá).
-  const leer = (de: string, a: string, columnas: string) =>
-    traerTodasLasFilas<FilaEvento>((d, h) =>
-      supabase.from("ven_orden_eventos").select(columnas).eq("tipo", "etiqueta").gte("creado_en", `${de}T00:00:00-05:00`).lt("creado_en", `${a}T00:00:00-05:00`).order("creado_en").range(d, h) as unknown as PromiseLike<{ data: FilaEvento[] | null; error: unknown }>,
-    );
-  // Sin la migración 0345 no están el perfil ni las etiquetas: se leen del texto del historial.
-  const leerConViejo = (de: string, a: string) => leer(de, a, "orden_id, usuario, usuario_id, creado_en, agregadas, quitadas, detalle").catch(() => leer(de, a, "orden_id, usuario, creado_en, detalle").catch(() => [] as FilaEvento[]));
-  const [filas, filasAntes] = await Promise.all([leerConViejo(periodo.desde, sumarDias(periodo.hasta, 1)), leerConViejo(sumarDias(periodo.desde, -periodo.dias), periodo.desde)]);
+  const [filas, filasAntes] = periodo.desde === supuesto.desde && periodo.hasta === supuesto.hasta && periodo.dias === supuesto.dias ? await eventosSupuestos : await leerEventos(periodo);
 
   // De qué tienda es cada pedido, cuándo entró, su número, su cliente y su primer producto (solo los de las tiendas que se miran).
   const ids = [...new Set([...filas, ...filasAntes].map((f) => f.orden_id))];
   const pedidosAsesor = new Map<string, PedidoAsesor>();
   const detalle = new Map<string, { numero: string; cliente: string | null; producto: string | null }>();
-  for (let i = 0; i < ids.length; i += 300) {
-    const tanda = ids.slice(i, i + 300);
-    const [{ data }, { data: lineas }] = await Promise.all([
-      supabase.from("ven_ordenes").select("id, numero, unidad_id, creado_origen, ven_ordenes_clientes(nombre)").in("id", tanda),
-      supabase.from("ven_orden_lineas").select("orden_id, linea, producto, es_servicio").in("orden_id", tanda).order("linea"),
-    ]);
+  // Todas las tandas de 300 a la vez (21 dic 2026, velocidad: antes una tras otra).
+  const tandas: string[][] = [];
+  for (let i = 0; i < ids.length; i += 300) tandas.push(ids.slice(i, i + 300));
+  const respuestas = await Promise.all(
+    tandas.map((tanda) =>
+      Promise.all([
+        supabase.from("ven_ordenes").select("id, numero, unidad_id, creado_origen, ven_ordenes_clientes(nombre)").in("id", tanda),
+        supabase.from("ven_orden_lineas").select("orden_id, linea, producto, es_servicio").in("orden_id", tanda).order("linea"),
+      ]),
+    ),
+  );
+  for (const [{ data }, { data: lineas }] of respuestas) {
     const primero = new Map<string, string>();
     for (const l of lineas ?? []) if (!l.es_servicio && !primero.has(l.orden_id as string)) primero.set(l.orden_id as string, String(l.producto ?? ""));
     for (const o of data ?? []) {

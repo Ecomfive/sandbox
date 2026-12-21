@@ -1,6 +1,9 @@
+import { Suspense } from "react";
 import { BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
+import { Skeleton, SkeletonTable } from "@/components/ui/skeleton";
+import { compartida } from "@/lib/compartir-lectura";
 import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -26,7 +29,6 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
   const pais = await getPaisActual(supabase);
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const miradas = tienda ? [tienda] : tiendas;
-  const datos = faltaMigracion || !tiendas.length ? null : await cargarPorAtender(supabase, miradas, ahoraMismo(), pais.codigo);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Chats por atender" oculto>
@@ -34,7 +36,7 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
       </EncabezadoPagina>
       {faltaMigracion ? (
         <FaltaMigracionTienda />
-      ) : !datos ? (
+      ) : !tiendas.length ? (
         <SinTiendas pais={pais.nombre} />
       ) : (
         <>
@@ -48,16 +50,38 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
               { texto: "Plantillas", href: rutaCon("/tienda-pedidos/confirmacion/plantillas", { tienda: tienda?.id }), activo: false },
             ]}
           />
-          <PorAtenderLista
-            datos={datos}
-            tiendas={tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))}
-            tiendaElegida={tienda?.id ?? null}
-            codigoPais={pais.codigo}
-            variasTiendas={miradas.length > 1}
-            puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-confirmacion")}
-          />
+          {/* La barra sale enseguida y la lista llega cuando iComfly contesta (21 dic 2026, velocidad: antes la página entera esperaba a iComfly). */}
+          <Suspense key={miradas.map((t) => t.id).join(",")} fallback={<CargandoLista />}>
+            <ListaPorAtender
+              miradas={miradas}
+              codigoPais={pais.codigo}
+              tiendas={tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))}
+              tiendaElegida={tienda?.id ?? null}
+              puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-confirmacion")}
+            />
+          </Suspense>
         </>
       )}
     </Pagina>
   );
+}
+
+function CargandoLista() {
+  return (
+    <div className="flex flex-col gap-3" role="status" aria-live="polite" aria-label="Leyendo los chats de WhatsApp">
+      <div className="flex gap-2">
+        <Skeleton className="h-9 w-36" />
+        <Skeleton className="h-9 w-36" />
+      </div>
+      <SkeletonTable filas={6} columnas={4} />
+    </div>
+  );
+}
+
+/** Lo calculado hace menos de 5 s se comparte entre quienes miran las mismas tiendas: una sola consulta a iComfly. */
+async function ListaPorAtender({ miradas, codigoPais, tiendas, tiendaElegida, puedeEscribir }: { miradas: { id: string; nombre: string }[]; codigoPais: string; tiendas: { id: string; nombre: string }[]; tiendaElegida: string | null; puedeEscribir: boolean }) {
+  const supabase = createServiceClient();
+  const clave = `por-atender|${codigoPais}|${miradas.map((t) => t.id).sort().join(",")}`;
+  const datos = await compartida(clave, 5_000, () => cargarPorAtender(supabase, miradas, ahoraMismo(), codigoPais));
+  return <PorAtenderLista datos={datos} tiendas={tiendas} tiendaElegida={tiendaElegida} codigoPais={codigoPais} variasTiendas={miradas.length > 1} puedeEscribir={puedeEscribir} />;
 }

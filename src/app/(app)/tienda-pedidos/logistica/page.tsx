@@ -43,10 +43,9 @@ const ahoraMismo = () => Date.now();
  * entrega de Kenku: lo despachado queda en ruta, con los días contados desde el pedido, salvo lo que Monday (ciudad) marca entregado o rechazado.
  */
 export default async function LogisticaTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const usuario = await requireModulo("tienda-logistica");
-  const sp = await searchParams;
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
+  // La sesión y el país a la vez (21 dic 2026, velocidad).
+  const [usuario, sp, pais] = await Promise.all([requireModulo("tienda-logistica"), searchParams, getPaisActual(supabase)]);
   // Solo las tiendas de la persona (17 nov 2026: quien tiene tiendas limitadas, como la gente de Nuvo, ve solo las suyas y nunca «Todas»).
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const miradas = tienda ? [tienda] : tiendas;
