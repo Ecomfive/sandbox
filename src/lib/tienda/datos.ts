@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda (3 nov 2026): lo que leen sus páginas de la base (migración 0224). Todo es de las tiendas del país elegido arriba; por ahora se
 // trabaja con las de Panamá (Kenku primero). Sin la migración, las páginas dicen que falta correrla en vez de romperse.
 
@@ -67,7 +68,7 @@ export function periodoElegido(sp: { periodo?: string | string[]; desde?: string
 /** El primer día (AAAA-MM-DD, en Panamá) de un periodo de `dias` días que termina hoy. */
 export function inicioPeriodo(dias: number, hoy = new Date()): string {
   const d = new Date(hoy.getTime() - (dias - 1) * 86_400_000);
-  return d.toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  return diaEnPanama(d);
 }
 
 export interface PedidoFila extends PedidoResumen {

@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda (3 nov 2026): las cuentas de los paneles de las tiendas de Shopify (tablero de Pedidos, Dashboard y Productos vendidos). Sin base
 // ni React, para poder probarlo. Los pedidos llegan de Shopify (etapa 2, solo lectura); aquí solo se cuentan.
 
@@ -83,7 +84,7 @@ export function resumirPedidos(pedidos: PedidoResumen[]): Resumen {
 }
 
 /** La fecha (AAAA-MM-DD) de un momento en la hora de Panamá: así un pedido de las 9 p. m. no cae en el día siguiente. */
-export const diaPanama = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+export const diaPanama = (iso: string) => diaEnPanama(iso);
 
 /** Cuántos pedidos hubo cada día, de `desde` a `hasta` (AAAA-MM-DD, los dos incluidos), con los días sin pedidos en 0. */
 export function pedidosPorDia(pedidos: { creado: string }[], desde: string, hasta: string): { dia: string; pedidos: number }[] {

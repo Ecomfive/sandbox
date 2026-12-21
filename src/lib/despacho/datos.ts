@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda › Envíos Delivery y Devoluciones (migración 0970): lo que leen sus páginas de `mon_despachos`, la misma tabla que llenaba Monday y
 // que leen las entregas de los pedidos, Logística y la ficha del pedido. Las etiquetas se muestran limpias (`etiquetaLimpia`) y un pedido que está en el
 // consolidado y en el tablero del repartidor sale una sola vez (`sinDuplicados`).
@@ -154,7 +155,7 @@ export async function cargarDevoluciones(supabase: SupabaseClient, archivados = 
   return { filas: crudas.map((r) => aFila(r, "devolucion")), faltaMigracion };
 }
 
-const diaPanama = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+const diaPanama = (ms: number) => diaEnPanama(ms);
 
 /** Los días que muestra Envíos Delivery: los `dias` hasta hoy (en Panamá) y los dos siguientes, para lo programado. */
 export function rangoDespacho(dias: number, ahora = Date.now()): { desde: string; hasta: string; hoy: string } {

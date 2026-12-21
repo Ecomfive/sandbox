@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 /**
  * El periodo de las páginas de Gestión de tienda (12 nov 2026, pedido de Hernán: «un sistema de fechas así», como el de Mi Reto Digital): atajos (hoy, ayer, últimos
  * 3/7/30/90/365 días, este mes, mes pasado, este año, todo) o un rango elegido en el calendario. Va en la dirección: `?periodo=<atajo>` o `?periodo=rango&desde=&hasta=`.
@@ -51,7 +52,7 @@ export function sumarDias(dia: string, n: number): string {
 /** Cuántos días hay de `desde` a `hasta`, contando los dos. */
 export const diasEntre = (desde: string, hasta: string) => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000) + 1;
 /** Hoy en Panamá (AAAA-MM-DD). */
-export const hoyPanama = (ahora = new Date()) => ahora.toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+export const hoyPanama = (ahora = new Date()) => diaEnPanama(ahora);
 
 /** El rango de un atajo con `hoy` como último día. */
 export function rangoDeAtajo(id: IdAtajo, hoy: string): { desde: string; hasta: string } {

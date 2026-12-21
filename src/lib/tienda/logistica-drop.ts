@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda › Logística de Costa Rica (16 dic 2026, pedido de Jhokser): el despacho es Drop, así que en vez de Monday y SISCORE se ven los pedidos del sistema que todavía no se
 // entregan con lo que iComfly sabe de su guía (transportadora, guía, estado). Lo puro (armar y ordenar las filas) tiene prueba; la lectura de iComfly vive en `drop-icomfly.ts`.
 
@@ -52,7 +53,7 @@ export function diasAMirar(periodo: { id: string; desde: string }, hoy: string):
 
 /** El pedido entró dentro del periodo (el día de Panamá, como todos los periodos de Gestión de tienda). */
 export function enElPeriodo(creadoIso: string, periodo: { desde: string; hasta: string }): boolean {
-  const dia = new Date(creadoIso).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  const dia = diaEnPanama(creadoIso);
   return dia >= periodo.desde && dia <= periodo.hasta;
 }
 

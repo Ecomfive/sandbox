@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda › Cambios y reembolsos (migración 0972): lo que lee el tablero de `mon_postventa`, la misma tabla que llenaba Monday y que leen la
 // ficha del pedido, Pedidos y Logística. Los abiertos se muestran todos; los realizados, los de los últimos días (o todos, si se pide).
 
@@ -145,4 +146,4 @@ export async function cargarCasos(
 }
 
 /** Hoy en Panamá, AAAA-MM-DD. */
-export const hoyPanama = (ahora = Date.now()) => new Date(ahora).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+export const hoyPanama = (ahora = Date.now()) => diaEnPanama(ahora);

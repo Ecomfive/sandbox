@@ -1,3 +1,4 @@
+import { formatoFecha } from "@/lib/dia-panama";
 // Envíos Delivery › Hoja del día (16 nov 2026, pedido de Hernán): los pedidos que Despacho cargó para un día, por repartidor, con las columnas que
 // muestra Monday en el tablero de cada repartidor y nada más, para verla, imprimirla o bajarla en Excel (respaldo si se cae la conexión).
 
@@ -59,12 +60,12 @@ export function gruposHoja<T extends FilaHoja>(filas: T[]) {
 /** Un día AAAA-MM-DD como «martes 17/11/2026». */
 export function diaLargo(iso: string): string {
   const d = new Date(`${iso}T12:00:00Z`);
-  const semana = d.toLocaleDateString("es-PA", { weekday: "long", timeZone: "UTC" });
+  const semana = formatoFecha(d, "es-PA", { weekday: "long", timeZone: "UTC" });
   return `${semana} ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 }
 
 /** La fila de la hoja para el Excel, en el orden de `COLUMNAS_HOJA` (la hora de la última actualización, en Panamá). */
 export function filaExcel(f: FilaHoja): (string | number | null)[] {
-  const hora = f.actualizado ? new Date(f.actualizado).toLocaleString("es-PA", { timeZone: "America/Panama", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
+  const hora = f.actualizado ? formatoFecha(f.actualizado, "es-PA", { timeZone: "America/Panama", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
   return [f.numero, f.tienda, hora, f.courier, f.estado, f.edoPago, f.formaPago, f.porCobrar, f.cobrado, f.comprobantes ? `Sí (${f.comprobantes})` : null, f.comentario, f.costeEnvio, f.turno];
 }

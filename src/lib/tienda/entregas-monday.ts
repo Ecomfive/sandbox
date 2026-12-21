@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Las entregas de ciudad que el equipo registra en Monday (tablero «DELIVERY REPORTES DIARIOS» de Panamá, todas las tiendas), para Logística de
 // tienda (12 nov 2026). Las lee el lector de Monday de Finanzas (`src/lib/monday/`, cron «monday») a `mon_despachos`, enlazadas a `ven_ordenes`
 // por número de pedido y tienda. Aquí solo se leen. Si la tabla no existe o Monday no está configurado, no hay entregas (Logística sigue igual).
@@ -111,7 +112,7 @@ export async function entregasDeOrdenes(supabase: SupabaseClient, ordenIds: stri
     const previa = mapa.get(d.orden_id);
     if (previa && previa.clave >= clave) continue;
     const causa = causaDespacho(d.causa_rechazo, d.estado_asesores, d.observaciones_asesores);
-    const actualizado = d.actualizado_monday ? new Date(d.actualizado_monday).toLocaleDateString("en-CA", { timeZone: "America/Panama" }) : null;
+    const actualizado = d.actualizado_monday ? diaEnPanama(d.actualizado_monday) : null;
     const movidoEn = [fecha, actualizado].filter((x): x is string => !!x).sort().at(-1) ?? null;
     mapa.set(d.orden_id, { clave, grupo: d.estado_grupo, estado: d.estado, repartidor: d.courier, fecha, causa, asesores: d.estado_asesores ?? null, movidoEn });
   }

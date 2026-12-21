@@ -1,3 +1,4 @@
+import { formatoFecha } from "@/lib/dia-panama";
 import Link from "next/link";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { Pagina } from "@/components/ui/pagina";
@@ -9,7 +10,7 @@ import { FichaOrdenTienda } from "./ficha-orden";
 
 export type { ClienteOrdenFinanzas, LineaOrdenFinanzas, OrdenFinanzas } from "@/lib/tienda/orden-detalle";
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
+const hora = (iso: string) => formatoFecha(iso, "es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
 
 /** El estado de la orden (como se muestra en Pedidos). */
 export const estadoDeOrden = (o: OrdenFinanzas) => ESTADOS_PEDIDO.find((e) => e.id === estadoDesdeFinanzas(o.estado_entrega, o.etiquetas))!;

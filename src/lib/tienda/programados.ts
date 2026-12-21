@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Pedidos programados por el cliente (30 nov 2026, pedido de Beatriz, idea de la app de Jorge; prototipo aprobado por Hernán): el cliente dice «para el
 // 15», «para el 30», «lo quiero para enero». El pedido queda vivo en Shopify con «novedad» (despacho no lo prepara) y con la fecha que pidió, guardada en
 // el sistema (`tienda_programados`, migración 0376). La vista «Programados» de Pedidos de tienda los ordena de la fecha más próxima a la más lejana para
@@ -17,7 +18,7 @@ export const diasEntre = (desde: string, hasta: string) => Math.round((aFecha(ha
 const ultimoDiaDelMes = (anio: number, mes: number) => new Date(Date.UTC(anio, mes + 1, 0)).getUTCDate();
 
 /** Hoy en Panamá (AAAA-MM-DD). */
-export const hoyPanama = (ahora = new Date()) => ahora.toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+export const hoyPanama = (ahora = new Date()) => diaEnPanama(ahora);
 
 /** «lun 15 dic»; con el año si no es el de `hoy` («vie 15 ene 2027»). */
 export function textoFecha(iso: string, hoy?: string): string {

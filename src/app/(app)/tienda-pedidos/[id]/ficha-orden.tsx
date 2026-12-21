@@ -1,5 +1,6 @@
 "use client";
 
+import { formatoFecha } from "@/lib/dia-panama";
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,7 +66,7 @@ const PAISES_CON_LLAMADAS = new Set(["CR", "PA"]);
 
 const ACCIONES = ["Confirmar pedido", "Marcar preparado", "Marcar entregado", "Marcar pagado", "Cancelar pedido"];
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
+const hora = (iso: string) => formatoFecha(iso, "es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
 const esMomento = (v: string) => /T\d{2}:\d{2}/.test(v);
 /** El mediodía UTC (17:00) es el que se pone cuando solo se sabe el día (Monday, Servientrega): ahí no se muestra la hora. */
 const soloDia = (v: string) => /T17:00:00(\.0+)?(Z|\+00(:00)?)$/.test(v);

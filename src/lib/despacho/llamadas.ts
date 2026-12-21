@@ -1,3 +1,4 @@
+import { formatoFecha } from "@/lib/dia-panama";
 import { plata } from "./panel-repartidor";
 
 // Panel del repartidor › llamadas al cliente (4 dic 2026, prototipo aprobado: pantallas 7 a 10 de https://claude.ai/artifact/TyFwhvTgvLJjsN6cM5GyEc).
@@ -38,7 +39,7 @@ export const esHora = (v: unknown): v is string => typeof v === "string" && /^([
 export function horaPanama(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("es-PA", { timeZone: "America/Panama", hour: "numeric", minute: "2-digit", hour12: false }).replace(/^0(?=\d:)/, "");
+  return formatoFecha(d, "es-PA", { timeZone: "America/Panama", hour: "numeric", minute: "2-digit", hour12: false }).replace(/^0(?=\d:)/, "");
 }
 
 const textoFranja = (ll: Pick<LlamadaPedido, "franja" | "hora">) =>

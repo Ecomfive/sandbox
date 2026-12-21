@@ -1,5 +1,6 @@
 "use client";
 
+import { diaEnPanama, formatoFecha } from "@/lib/dia-panama";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import type { IconoComp } from "@/components/tabla/botones-vista";
@@ -79,13 +80,13 @@ const RIESGO: Record<string, { etiqueta: string; tono?: "aviso" | "peligro" }> =
 function cuando(iso: string, sinHora = false): string {
   const d = new Date(iso);
   // Del Excel de Finanzas: solo el día (no tiene hora).
-  if (sinHora) return d.toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" });
-  const dia = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  if (sinHora) return formatoFecha(d, "es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" });
+  const dia = (x: Date) => diaEnPanama(x);
   const hoy = new Date();
-  const hora = d.toLocaleTimeString("es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
+  const hora = formatoFecha(d, "es-PA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Panama" });
   if (dia(d) === dia(hoy)) return `hoy ${hora}`;
   if (dia(d) === dia(new Date(hoy.getTime() - 86_400_000))) return `ayer ${hora}`;
-  return `${d.toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" })} ${hora}`;
+  return `${formatoFecha(d, "es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" })} ${hora}`;
 }
 
 export interface Contexto {

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatoFecha } from "@/lib/dia-panama";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
@@ -786,7 +787,7 @@ export function TableroDespacho({
                                 </div>
                                 {/* Marcado por el repartidor desde su panel (24 nov 2026): se ve aquí al instante. */}
                                 {f.desdePanel && (
-                                  <span title={f.marcadoEn ? `Marcado desde su panel el ${new Date(f.marcadoEn).toLocaleString("es-PA", { timeZone: "America/Panama", dateStyle: "short", timeStyle: "short" })}` : "Marcado desde su panel"} className="shrink-0 rounded-full bg-primario-suave px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#5b2386]">
+                                  <span title={f.marcadoEn ? `Marcado desde su panel el ${formatoFecha(f.marcadoEn, "es-PA", { timeZone: "America/Panama", dateStyle: "short", timeStyle: "short" })}` : "Marcado desde su panel"} className="shrink-0 rounded-full bg-primario-suave px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#5b2386]">
                                     desde su panel
                                   </span>
                                 )}

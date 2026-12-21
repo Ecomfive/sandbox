@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Generar cambio de producto (2 dic 2026, pedido de Beatriz; prototipo aprobado: https://claude.ai/artifact/7Uv3GKhBtTdJ7BXhjUzPzt, migración 0384).
 // Las reglas puras (sin base ni React): motivos y quién paga, el cobro al cliente, el número #1987-C1, cuántos cambios se permiten, el plazo de 10 días,
 // las opciones por las que se puede cambiar y el estado que se muestra. Montos de Panamá (tabla de Beatriz, confirmados el 2 dic 2026).
@@ -90,7 +91,7 @@ export function siguienteCambio(existentes: { secuencia: number; estado: string 
 /** Días desde la entrega (en días de calendario de Panamá) o null si no se sabe cuándo se entregó. */
 export function diasDesdeEntrega(entregadaEn: string | null | undefined, ahora = Date.now()): number | null {
   if (!entregadaEn) return null;
-  const dia = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  const dia = (t: number) => diaEnPanama(t);
   const t = Date.parse(entregadaEn);
   if (!Number.isFinite(t)) return null;
   return Math.max(0, Math.round((Date.parse(dia(ahora)) - Date.parse(dia(t))) / 86_400_000));

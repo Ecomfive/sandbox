@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda › Logística (12 nov 2026, como la pantalla de Mi Reto Digital, con lo que hay). Solo lectura. De Shopify llega si el pedido se
 // despachó («fulfilled»), la zona por la etiqueta (CIUDAD, INTERIOR/SERVIENTREGA) y la nota con la fecha que pidió el cliente; **no** llegan la guía,
 // la fecha de envío ni si se entregó o se devolvió (Kenku no los carga en Shopify). Por eso «en ruta» cuenta los días desde el pedido y un pedido
@@ -101,7 +102,7 @@ export function razonAVerificar(p: {
 export const DIAS_SIN_MOVIMIENTO = 3;
 
 /** El día (AAAA-MM-DD) de una fecha que puede venir como día o como momento (ISO): el momento, en hora de Panamá. */
-export const diaDe = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : new Date(x).toLocaleDateString("en-CA", { timeZone: "America/Panama" }));
+export const diaDe = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : diaEnPanama(x));
 
 /**
  * Días sin movimiento de un pedido: desde el último movimiento de la guía (Servientrega) o de la fila de Monday; sin registro, desde que salió y, sin

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatoFecha } from "@/lib/dia-panama";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
@@ -34,7 +35,7 @@ interface Recibo {
 
 const claveDe = (f: FilaControl) => f.deliveryId ?? `c:${f.nombre}`;
 const fechaHora = (iso: string) =>
-  new Date(iso).toLocaleString("es-PA", { timeZone: "America/Panama", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", " ·");
+  formatoFecha(iso, "es-PA", { timeZone: "America/Panama", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", " ·");
 const chip = "rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap";
 const ESTADOS = {
   abierta: ["Semana abierta", "bg-primario-suave text-primario"],
@@ -571,7 +572,7 @@ function DatosRecibo(p: { id: string; datos: NonNullable<FilaControl["datos"]>; 
 /** Los recibos del mes (pantalla 7 del prototipo): estado, firma y PDF; «Descargar todos» los junta en un PDF. */
 function Recibos(p: { mes: string; recibos: Recibo[]; jueves: string; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
   const [a, m] = p.mes.split("-").map(Number);
-  const mesTexto = new Date(Date.UTC(a, m - 1, 15)).toLocaleDateString("es-PA", { month: "long", year: "numeric", timeZone: "UTC" });
+  const mesTexto = formatoFecha(Date.UTC(a, m - 1, 15), "es-PA", { month: "long", year: "numeric", timeZone: "UTC" });
   const otro = (n: number) => {
     const d = new Date(Date.UTC(a, m - 1 + n, 15));
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;

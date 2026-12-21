@@ -1,3 +1,4 @@
+import { diaEnPanama } from "@/lib/dia-panama";
 // Tiendas Shopify › cuántos pedidos del bot de iComfly se han visto en cada tienda (y qué pasó con su nota), para elegir dónde probar «Quitar la nota del bot» y ver cómo va. Lógica pura, con prueba.
 
 export interface FilaNotaBot {
@@ -20,7 +21,6 @@ export interface ResumenNotasBot {
 export const haceDias = (dias: number): string => new Date(Date.now() - dias * 86_400_000).toISOString();
 export const ahoraMismo = (): Date => new Date();
 
-const diaEnPanama = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 
 /** El resumen por tienda (la llave es su id o, si la fila quedó sin tienda, su dominio). */
 export function resumirNotasBot(filas: FilaNotaBot[], ahora: Date, tiendas: { id: string; dominio: string | null }[]): Map<string, ResumenNotasBot> {

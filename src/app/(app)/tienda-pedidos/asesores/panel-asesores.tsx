@@ -1,5 +1,6 @@
 "use client";
 
+import { formatoFecha } from "@/lib/dia-panama";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
@@ -53,9 +54,9 @@ const NOMBRE_CORONA = ["de oro", "de plata", "de bronce"];
 
 const num = (n: number) => n.toLocaleString("es-PA");
 const pct = (n: number, de: number) => (de ? Math.round((n / de) * 100) : 0);
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PA", { hour: "numeric", minute: "2-digit", timeZone: "America/Panama" });
-const dia = (iso: string) => new Date(iso).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" });
-const diaCorto = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "UTC" });
+const hora = (iso: string) => formatoFecha(iso, "es-PA", { hour: "numeric", minute: "2-digit", timeZone: "America/Panama" });
+const dia = (iso: string) => formatoFecha(iso, "es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" });
+const diaCorto = (d: string) => formatoFecha(`${d}T12:00:00Z`, "es-PA", { day: "numeric", month: "short", timeZone: "UTC" });
 
 function Tarjeta({ titulo, extra, children, id }: { titulo: string; extra?: string; children: React.ReactNode; id: string }) {
   return (
