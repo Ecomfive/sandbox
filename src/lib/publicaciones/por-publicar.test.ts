@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarPorPublicar, valoresSenal, type ProductoBase, type StockBase } from "./por-publicar";
+import { armarPorPublicar, esArticuloDeOficina, valoresSenal, type ProductoBase, type StockBase } from "./por-publicar";
 
 const prod = (id: string, extra: Partial<ProductoBase> = {}): ProductoBase => ({
   id,
@@ -82,4 +82,12 @@ test("primero lo que tiene más stock en total", () => {
     ],
   });
   assert.deepEqual(filas.map((f) => f.id), ["b", "c", "a"]);
+});
+
+test("los artículos de oficina (insumos) no salen aunque tengan stock", () => {
+  const filas = armarPorPublicar("effi", [prod("bolsa", { categoria: "os-14-2" }), prod("rollo", { categoria: "os-4-4-6" }), prod("crema", { categoria: "hb-1" })], { ...vacio, stock: enBodega("bolsa", "rollo", "crema") });
+  assert.deepEqual(filas.map((f) => f.id), ["crema"]);
+  assert.equal(esArticuloDeOficina("os"), true);
+  assert.equal(esArticuloDeOficina("osx-1"), false);
+  assert.equal(esArticuloDeOficina(null), false);
 });

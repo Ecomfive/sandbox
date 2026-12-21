@@ -15,8 +15,8 @@ const vacio = <T,>() => Promise.resolve({ data: [] as T[], error: null });
 export async function cargarPorPublicar(supabase: SupabaseClient, pais: { id: string; codigo: string }, plataforma: PlataformaId): Promise<FilaPorPublicar[]> {
   const hay = new Set(plataformasDePais(pais.codigo).map((p) => p.id));
   const [productos, dropi, stockDropi, drop, effi, dunamixfy, droplatam, stock, descontinuados, componentes] = await Promise.all([
-    traerTodasConError<{ id: string; codigo: string; nombre: string; tipo: string; clase: string; padre_id: string | null; numero: number | null; codigo_barras: string | null; foto_url: string | null }>((d, h) =>
-      supabase.from("skus_maestros").select("id, codigo, nombre, tipo, clase, padre_id, numero, codigo_barras, foto_url").order("id").range(d, h),
+    traerTodasConError<{ id: string; codigo: string; nombre: string; tipo: string; clase: string; padre_id: string | null; numero: number | null; codigo_barras: string | null; foto_url: string | null; categoria_id: string | null }>((d, h) =>
+      supabase.from("skus_maestros").select("id, codigo, nombre, tipo, clase, padre_id, numero, codigo_barras, foto_url, categoria_id").order("id").range(d, h),
     ),
     hay.has("dropi")
       ? traerTodasConError<{ sku_maestro_id: string; dropi_id: string | null; estado: string | null; estado_publicacion: string | null }>((d, h) =>
@@ -84,7 +84,7 @@ export async function cargarPorPublicar(supabase: SupabaseClient, pais: { id: st
 
   return armarPorPublicar(
     plataforma,
-    (productos.data ?? []).map((p) => ({ id: p.id, padreId: p.padre_id, clase: p.clase, tipo: p.tipo, codigo: p.codigo, nombre: p.nombre, numero: p.numero, barras: p.codigo_barras || null, foto: p.foto_url })),
+    (productos.data ?? []).map((p) => ({ id: p.id, padreId: p.padre_id, clase: p.clase, tipo: p.tipo, codigo: p.codigo, nombre: p.nombre, numero: p.numero, barras: p.codigo_barras || null, foto: p.foto_url, categoria: p.categoria_id })),
     { publicaciones, stock: stockPais, descontinuados: enPais },
   );
 }
