@@ -295,6 +295,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1059", que: "Rendimiento y Jornada: cada minuto guarda los segundos desde el último uso y la hora exacta del aviso (uso estricto)", prueba: { tipo: "columna", nombre: "actividad_minutos", columna: "uso_hace_seg" } },
   { migracion: "1060", que: "Pedidos Dropi: alertas ajustadas (sin «varios pagos», las devoluciones de la B280 no esperan llegada, nueva «sin guía»)", prueba: { tipo: "funcion", nombre: "dropi_seguimiento_guias" } },
   { migracion: "1061", que: "Gestión de IDs Dropi: unidades por publicación (un pack de 2 cuesta 2 veces) y las publicaciones con ventas que faltaban, vinculadas", prueba: { tipo: "columna", nombre: "dropi_publicaciones", columna: "unidades_publicacion" } },
+  { migracion: "1062", que: "Financiamientos: el comprobante del pago al proveedor y las órdenes que pagó juntas", prueba: { tipo: "tabla", nombre: "fin_financiamiento_desembolso_ordenes" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

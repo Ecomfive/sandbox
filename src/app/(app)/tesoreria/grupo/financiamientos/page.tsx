@@ -7,9 +7,10 @@ import { dineroKpi } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
 import { PREFIJOS_FIJOS } from "@/lib/finanzas/financiamientos";
 import { contextoGrupo, financiamientosActuales, pagosLote } from "@/lib/finanzas/financiamientos-servidor";
+import { pagosProveedor } from "@/lib/finanzas/pago-proveedor-servidor";
 import { createServiceClient } from "@/lib/supabase/server";
 import { AvisoTesoreria } from "../../aviso";
-import { VistaFinanciamientos, type FilaFinanciamiento } from "./vista-financiamientos";
+import { VistaFinanciamientos, type FilaFinanciamiento, type PagoProveedorFila } from "./vista-financiamientos";
 
 export const metadata = { title: "Financiamientos" };
 
@@ -22,7 +23,8 @@ export default async function FinanciamientosPage() {
   const hoy = hoyPanama();
   const supabase = createServiceClient();
   const ctx = await contextoGrupo(supabase);
-  const [datos, pagos] = "error" in ctx ? [ctx, []] : await Promise.all([financiamientosActuales(supabase, ctx, hoy), pagosLote(supabase)]);
+  const [datos, pagos, prov] =
+    "error" in ctx ? [ctx, [], { pagos: [], sinMigracion: true }] : await Promise.all([financiamientosActuales(supabase, ctx, hoy), pagosLote(supabase), pagosProveedor(supabase)]);
   if ("error" in ctx || "error" in datos) {
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">
@@ -37,6 +39,18 @@ export default async function FinanciamientosPage() {
   const pagoPorId = new Map(pagos.map((p) => [p.id, p]));
   const ordenesDePago = new Map<string, string[]>();
   for (const f of datos.fins) for (const p of f.pagos) if (p.pagoId) ordenesDePago.set(p.pagoId, [...(ordenesDePago.get(p.pagoId) ?? []), f.nombre]);
+  // El pago al proveedor (inicial) de cada financiamiento, con todas las órdenes que cubrió esa transferencia (migración 1062).
+  const nombreFin = new Map(datos.fins.map((f) => [f.clave, f.nombre]));
+  const pagosProv: PagoProveedorFila[] = prov.pagos.map((p) => ({
+    id: p.id,
+    codigo: p.codigo,
+    fecha: p.fecha,
+    monto: p.monto,
+    nota: p.nota,
+    comprobante: p.comprobanteNombre,
+    lineas: p.lineas.map((l) => ({ clave: l.clave, nombre: nombreFin.get(l.clave) ?? "(financiamiento quitado)", monto: l.monto })),
+  }));
+  const provDe = new Map(pagosProv.flatMap((p) => p.lineas.map((l) => [l.clave, p] as const)));
   const filas: FilaFinanciamiento[] = datos.fins.map((f) => ({
     clave: f.clave,
     nombre: f.nombre,
@@ -57,6 +71,7 @@ export default async function FinanciamientosPage() {
     estado: f.estado,
     cruces: f.cruces,
     origen: f.origen,
+    proveedor: provDe.get(f.clave) ?? null,
     pagos: f.pagos.map((p) => {
       const lote = p.pagoId ? pagoPorId.get(p.pagoId) : undefined;
       return {
@@ -104,7 +119,7 @@ export default async function FinanciamientosPage() {
         <KpiAF4 titulo="Pagados por otro país" valor={dineroKpi(cruces)} subtexto="Quedan como cuenta entre países" />
         <KpiAF4 titulo={`Costo de financiamiento ${anio}`} valor={dineroKpi(costoAnio)} subtexto="Lo que cobran los financistas" />
       </FilaKpiAF4>
-      <VistaFinanciamientos filas={filas} paises={paises} financistas={financistas} prefijos={prefijos} hoy={hoy} puedeEscribir={puedeEscribir} />
+      <VistaFinanciamientos filas={filas} pagosProveedor={pagosProv} conPagoProveedor={!prov.sinMigracion} paises={paises} financistas={financistas} prefijos={prefijos} hoy={hoy} puedeEscribir={puedeEscribir} />
     </Pagina>
   );
 }

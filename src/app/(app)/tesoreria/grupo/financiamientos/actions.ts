@@ -28,6 +28,7 @@ import {
   type ResumenClickup,
   type ResumenEstado,
 } from "@/lib/finanzas/financiamientos-servidor";
+import { quitarDePagoProveedor, registrarPagoProveedor, SIN_MIGRACION_1062 } from "@/lib/finanzas/pago-proveedor-servidor";
 
 const MODULO = "tesoreria";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -488,6 +489,7 @@ export async function eliminarPagoFinanciamiento(id: unknown): Promise<{ error?:
 
 /** Un financiamiento nuevo: capital y costo del financista con la empresa del país de la compra. */
 export async function crearFinanciamiento(formData: FormData): Promise<{ error?: string }> {
+  let rutaCreada: string | null = null;
   try {
     const a = await acceso(true);
     if (!a.usuario) return { error: a.error ?? "Sin acceso." };
@@ -506,6 +508,20 @@ export async function crearFinanciamiento(formData: FormData): Promise<{ error?:
     // Sin fecha de devolución: la del pago al proveedor + 70 días.
     const vence = venceEscrito ?? venceSugerido(fecha);
     if (vence !== null && (!FECHA.test(vence) || vence < fecha)) return { error: "La fecha de devolución no puede ser antes de la del pago." };
+    // Pago al proveedor (1062): «» sin comprobante por ahora, «nuevo» con su comprobante, o el id de un pago al proveedor que ya existe.
+    const modoProv = String(formData.get("proveedor_modo") ?? "");
+    if (modoProv && modoProv !== "nuevo" && !UUID.test(modoProv)) return { error: "El pago al proveedor elegido no es válido." };
+    let otrasProv: { clave: string; monto: string | number }[] = [];
+    try {
+      const v = JSON.parse(String(formData.get("proveedor_otras") || "[]"));
+      if (Array.isArray(v)) otrasProv = v.slice(0, 299);
+    } catch {
+      return { error: "Las otras órdenes del pago al proveedor no se pudieron leer." };
+    }
+    const rutaProv = String(formData.get("comprobante_ruta") ?? "");
+    const compProv = modoProv === "nuevo" && rutaProv ? await comprobanteProveedor({ ruta: rutaProv, nombre: formData.get("comprobante_nombre") }) : null;
+    if (compProv && "error" in compProv) return compProv;
+    rutaCreada = compProv?.ruta ?? null;
     const supabase = createServiceClient();
     const ctx = await contextoGrupo(supabase);
     if ("error" in ctx) return ctx;
@@ -523,10 +539,185 @@ export async function crearFinanciamiento(formData: FormData): Promise<{ error?:
     if (costo > 0) filas.push({ ...base, origen_clave: `${clave}:2`, tipo: "costo", monto: costo, concepto: `Costo del financiamiento (${pct} %) · ${nombre}`.slice(0, 300) });
     const { error } = await supabase.from("fin_grupo_movimientos").insert(filas);
     if (error) return { error: /financiamiento|pais_/.test(error.message) ? SIN_MIGRACION_0996 : error.message };
-    await registrarAuditoria({ accion: "crear_financiamiento", entidad: "fin_grupo_movimientos", detalle: `${financista.nombre} · ${nombre} · ${usd(inversion)} al ${pct} % · ${ctx.nombres.get(pais) ?? pais} · devolver el ${vence ?? "—"} · paga por confirmar` });
+    let prov = "";
+    if (modoProv) {
+      const nota = String(formData.get("proveedor_nota") ?? "").trim().slice(0, 1000) || null;
+      const r = await registrarPagoProveedor(supabase, {
+        pagoId: modoProv === "nuevo" ? null : modoProv,
+        fecha: modoProv === "nuevo" ? fecha : null,
+        nota,
+        comprobante: compProv,
+        lineas: [{ clave, monto: Math.round(inversion * 100) / 100 }, ...otrasProv],
+        usuarioId: a.usuario.id,
+      });
+      if ("error" in r) {
+        // Sin su pago al proveedor no se guarda a medias: se quita el financiamiento recién creado.
+        await supabase.from("fin_grupo_movimientos").delete().eq("financiamiento", clave);
+        return { error: `No se guardó: ${r.error}` };
+      }
+      rutaCreada = null;
+      prov = ` · pago al proveedor ${r.codigo} (${r.claves.length} ${r.claves.length === 1 ? "orden" : "órdenes"}, ${usd(r.total)})`;
+    }
+    await registrarAuditoria({ accion: "crear_financiamiento", entidad: "fin_grupo_movimientos", detalle: `${financista.nombre} · ${nombre} · ${usd(inversion)} al ${pct} % · ${ctx.nombres.get(pais) ?? pais} · devolver el ${vence ?? "—"} · paga por confirmar${prov}` });
     revalidar();
     return {};
   } catch (e) {
     return atrapar(e, "No se pudo crear el financiamiento.");
+  } finally {
+    if (rutaCreada) await descartarComprobanteProveedor(rutaCreada);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pago al proveedor (inicial): el comprobante de cuando el financista le pagó al proveedor y las órdenes que cubrió esa misma
+// transferencia (migración 1062, pedido de Francis el 21 dic 2026). Aparte de los pagos al financista: no cambia el estado.
+// ---------------------------------------------------------------------------------------------
+const CARPETA_PROVEEDOR = "financiamientos/proveedor/";
+const rutaDeProveedor = (ruta: unknown): ruta is string =>
+  typeof ruta === "string" && ruta.startsWith(CARPETA_PROVEEDOR) && !ruta.includes("..") && ruta.length <= 300 && /^[A-Za-z0-9._/-]+$/.test(ruta);
+
+/** Permiso para subir el comprobante del pago al proveedor (directo al bucket). */
+export async function prepararSubidaComprobanteProveedor(nombre: unknown): Promise<{ ruta: string; token: string } | { error: string }> {
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    const ruta = `${CARPETA_PROVEEDOR}${randomUUID()}-${nombreArchivoSeguro(String(nombre ?? ""), "comprobante")}`;
+    const { data, error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES).createSignedUploadUrl(ruta);
+    if (error || !data) return { error: "No se pudo preparar la subida. ¿Está creado el bucket de comprobantes (migración 0925)?" };
+    return { ruta, token: data.token };
+  } catch (e) {
+    return atrapar(e, "No se pudo preparar la subida.");
+  }
+}
+
+/** Borra un comprobante subido que no quedó en ningún pago al proveedor. */
+export async function descartarComprobanteProveedor(ruta: unknown): Promise<void> {
+  try {
+    const a = await acceso(true);
+    if (!a.usuario || !rutaDeProveedor(ruta)) return;
+    const supabase = createServiceClient();
+    const { data, error } = await supabase.from("fin_financiamiento_desembolsos").select("id").eq("comprobante_ruta", ruta).maybeSingle();
+    if (error || data) return;
+    await supabase.storage.from(BUCKET_COMPROBANTES).remove([ruta]);
+  } catch {
+    // nada
+  }
+}
+
+/** Revisa un comprobante recién subido a la carpeta del proveedor: tipo real (imagen o PDF) y tamaño. */
+async function comprobanteProveedor(c: unknown): Promise<{ ruta: string; nombre: string; tipo: string } | null | { error: string }> {
+  if (!c) return null;
+  const { ruta, nombre } = c as { ruta?: unknown; nombre?: unknown };
+  if (!rutaDeProveedor(ruta)) return { error: "El comprobante no es válido." };
+  const rev = await revisarArchivoSubido(ruta);
+  if ("error" in rev) return rev;
+  return { ruta, nombre: String(nombre ?? "").trim().slice(0, 120) || "comprobante", tipo: rev.tipo };
+}
+
+export interface DatosPagoProveedor {
+  /** Sumar a un pago al proveedor que ya existe; sin él, se crea uno nuevo. */
+  pagoId?: string | null;
+  fecha?: string | null;
+  nota?: string | null;
+  comprobante?: { ruta: string; nombre: string } | null;
+  lineas: { clave: string; monto: number | string }[];
+}
+
+/** Registra el pago al proveedor (comprobante y órdenes pagadas juntas) o suma órdenes a uno que ya existe. No cambia el estado. */
+export async function registrarPagoProveedorFinanciamientos(d: DatosPagoProveedor): Promise<{ error?: string; codigo?: string; ordenes?: number }> {
+  let ruta: string | null = null;
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (!d || typeof d !== "object" || !Array.isArray(d.lineas)) return { error: "Faltan las órdenes del pago." };
+    const pagoId = d.pagoId ? String(d.pagoId) : null;
+    if (pagoId && !UUID.test(pagoId)) return { error: "Pago al proveedor inválido." };
+    const fecha = pagoId ? null : typeof d.fecha === "string" && FECHA.test(d.fecha) ? d.fecha : null;
+    if (!pagoId && !fecha) return { error: "Elige la fecha del pago al proveedor." };
+    if (fecha && fecha > hoyPanama()) return { error: "La fecha del pago al proveedor no puede ser futura." };
+    const comp = pagoId ? null : await comprobanteProveedor(d.comprobante);
+    if (comp && "error" in comp) return comp;
+    ruta = comp?.ruta ?? null;
+    const nota = typeof d.nota === "string" ? d.nota.trim().slice(0, 1000) || null : null;
+    const supabase = createServiceClient();
+    const r = await registrarPagoProveedor(supabase, { pagoId, fecha, nota, comprobante: comp, lineas: d.lineas, usuarioId: a.usuario.id });
+    if ("error" in r) return r;
+    ruta = null;
+    await registrarAuditoria({
+      accion: "pago_proveedor_financiamiento",
+      entidad: "fin_financiamiento_desembolsos",
+      entidadId: r.id,
+      detalle: `${r.codigo} · ${pagoId ? "se sumaron" : "nuevo con"} ${r.claves.length} ${r.claves.length === 1 ? "orden" : "órdenes"} · total ${usd(r.total)}${comp ? " · con comprobante" : ""}`,
+    });
+    revalidatePath("/tesoreria/grupo/financiamientos");
+    return { codigo: r.codigo, ordenes: r.claves.length };
+  } catch (e) {
+    return atrapar(e, "No se pudo guardar el pago al proveedor.");
+  } finally {
+    if (ruta) await descartarComprobanteProveedor(ruta);
+  }
+}
+
+/** Pone o cambia el comprobante de un pago al proveedor que ya existe (el anterior se borra del almacén). */
+export async function cambiarComprobanteProveedor(pagoId: unknown, comprobante: unknown): Promise<{ error?: string }> {
+  let ruta: string | null = null;
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (typeof pagoId !== "string" || !UUID.test(pagoId)) return { error: "Pago al proveedor inválido." };
+    const comp = await comprobanteProveedor(comprobante);
+    if (!comp) return { error: "Elige el comprobante." };
+    if ("error" in comp) return comp;
+    ruta = comp.ruta;
+    const supabase = createServiceClient();
+    const { data: antes, error } = await supabase.from("fin_financiamiento_desembolsos").select("numero, comprobante_ruta").eq("id", pagoId).maybeSingle();
+    if (error) return { error: SIN_MIGRACION_1062 };
+    if (!antes) return { error: "Ese pago al proveedor ya no existe." };
+    const { error: e2 } = await supabase.from("fin_financiamiento_desembolsos").update({ comprobante_ruta: comp.ruta, comprobante_nombre: comp.nombre, comprobante_tipo: comp.tipo }).eq("id", pagoId);
+    if (e2) return { error: e2.message };
+    ruta = null;
+    if (rutaDeProveedor(antes.comprobante_ruta)) await supabase.storage.from(BUCKET_COMPROBANTES).remove([antes.comprobante_ruta]);
+    await registrarAuditoria({ accion: "comprobante_pago_proveedor", entidad: "fin_financiamiento_desembolsos", entidadId: pagoId, detalle: `Comprobante ${antes.comprobante_ruta ? "cambiado" : "agregado"}: ${comp.nombre}` });
+    revalidatePath("/tesoreria/grupo/financiamientos");
+    return {};
+  } catch (e) {
+    return atrapar(e, "No se pudo guardar el comprobante.");
+  } finally {
+    if (ruta) await descartarComprobanteProveedor(ruta);
+  }
+}
+
+/** Saca un financiamiento de su pago al proveedor (si era la única orden, el pago y su comprobante se borran). */
+export async function quitarPagoProveedorFinanciamiento(clave: unknown): Promise<{ error?: string }> {
+  try {
+    const a = await acceso(true);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (typeof clave !== "string" || !CLAVE.test(clave)) return { error: "Financiamiento inválido." };
+    const supabase = createServiceClient();
+    const r = await quitarDePagoProveedor(supabase, clave);
+    if ("error" in r) return r;
+    if (r.ruta && rutaDeProveedor(r.ruta)) await supabase.storage.from(BUCKET_COMPROBANTES).remove([r.ruta]);
+    await registrarAuditoria({ accion: "quitar_pago_proveedor_financiamiento", entidad: "fin_financiamiento_desembolsos", detalle: `${clave} salió de ${r.codigo}${r.borrado ? " (era la única orden: se borró el pago)" : ""}` });
+    revalidatePath("/tesoreria/grupo/financiamientos");
+    return {};
+  } catch (e) {
+    return atrapar(e, "No se pudo quitar.");
+  }
+}
+
+/** Enlace firmado de una hora al comprobante del pago al proveedor (lectura: basta poder abrir Tesorería). */
+export async function verComprobanteProveedor(id: unknown): Promise<{ error?: string; url?: string }> {
+  try {
+    const a = await acceso(false);
+    if (!a.usuario) return { error: a.error ?? "Sin acceso." };
+    if (typeof id !== "string" || !UUID.test(id)) return { error: "Pago inválido." };
+    const supabase = createServiceClient();
+    const { data, error } = await supabase.from("fin_financiamiento_desembolsos").select("comprobante_ruta").eq("id", id).maybeSingle();
+    if (error || !data?.comprobante_ruta || !rutaDeProveedor(data.comprobante_ruta)) return { error: "Este pago al proveedor no tiene comprobante." };
+    const { data: f, error: e2 } = await supabase.storage.from(BUCKET_COMPROBANTES).createSignedUrl(data.comprobante_ruta, 3600);
+    if (e2 || !f) return { error: "No se pudo abrir el comprobante." };
+    return { url: f.signedUrl };
+  } catch (e) {
+    return atrapar(e, "No se pudo abrir el comprobante.");
   }
 }
