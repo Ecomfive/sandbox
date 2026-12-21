@@ -1,7 +1,8 @@
 // Equipo › Puestos: lo que se valida de la ficha de un puesto. Lógica pura (sin base), con prueba en puesto.test.ts.
 
 /** Las áreas de la empresa a las que pertenece un puesto (lista fija; una nueva se agrega aquí). */
-export const AREAS_PUESTO = ["Dirección", "Marketing", "Ventas", "Operaciones", "Logística", "Administración y Finanzas"] as const;
+// «Tecnología» (21 dic 2026, pedido de Alcides): Desarrollo IA.
+export const AREAS_PUESTO = ["Dirección", "Marketing", "Ventas", "Operaciones", "Logística", "Administración y Finanzas", "Tecnología"] as const;
 export type AreaPuesto = (typeof AREAS_PUESTO)[number];
 
 /** Las etapas del onboarding; `null` = de consulta (no es parte del onboarding). */
