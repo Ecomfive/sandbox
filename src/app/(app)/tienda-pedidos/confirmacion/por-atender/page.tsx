@@ -58,6 +58,7 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
               tiendas={tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))}
               tiendaElegida={tienda?.id ?? null}
               puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-confirmacion")}
+              tiempos={sp.tiempos === "1"}
             />
           </Suspense>
         </>
@@ -79,9 +80,11 @@ function CargandoLista() {
 }
 
 /** Lo calculado hace menos de 5 s se comparte entre quienes miran las mismas tiendas: una sola consulta a iComfly. */
-async function ListaPorAtender({ miradas, codigoPais, tiendas, tiendaElegida, puedeEscribir }: { miradas: { id: string; nombre: string }[]; codigoPais: string; tiendas: { id: string; nombre: string }[]; tiendaElegida: string | null; puedeEscribir: boolean }) {
+async function ListaPorAtender({ miradas, codigoPais, tiendas, tiendaElegida, puedeEscribir, tiempos }: { miradas: { id: string; nombre: string }[]; codigoPais: string; tiendas: { id: string; nombre: string }[]; tiendaElegida: string | null; puedeEscribir: boolean; tiempos?: boolean }) {
   const supabase = createServiceClient();
   const clave = `por-atender|${codigoPais}|${miradas.map((t) => t.id).sort().join(",")}`;
   const datos = await compartida(clave, 5_000, () => cargarPorAtender(supabase, miradas, ahoraMismo(), codigoPais));
+  // TEMPORAL (21 dic 2026): con ?tiempos=1, cuánto tardó cada tramo.
+  if (tiempos) return <p data-tiempos className="m-0 text-xs">{`${datos.tiempos ?? ""} | compartida ${datos.leidoEn}`}</p>;
   return <PorAtenderLista datos={datos} tiendas={tiendas} tiendaElegida={tiendaElegida} codigoPais={codigoPais} variasTiendas={miradas.length > 1} puedeEscribir={puedeEscribir} />;
 }
