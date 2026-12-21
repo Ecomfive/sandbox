@@ -264,7 +264,17 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     tiendas
       .filter((t) => conexiones?.get(t.id)?.conectado)
       .map(async (t) => {
-        const { sinResponder: r, recientes: rec } = await delConector(t.id, supabase);
+        // El último mensaje de los chats con el bot apagado se empieza a leer junto con la lista (21 dic 2026, velocidad: antes esperaba a la lista, ~0,8 s más).
+        // Puede leer alguno que después resulta estar en espera u ser de otro canal: es solo lectura y queda guardado.
+        const hastaDetalles = Date.now() + ESPERA_DETALLES_MS;
+        const mirados = new Map<number, ReturnType<typeof ultimoDeConversacion>>();
+        const mirar = async (a: Apagado) => {
+          const v = await ultimoDelChat(`${t.id}:${Number(a.conversacion_id)}`, supabase, t.id, Number(a.conversacion_id));
+          if (!("error" in v)) mirados.set(Number(a.conversacion_id), ultimoDeConversacion(v.datos, ahora));
+        };
+        const adelantados = apagados.filter((a) => a.tienda_id === t.id).slice(0, MAX_A_COMPROBAR);
+        const leyendoAdelantados = enTandas(adelantados, hastaDetalles, mirar);
+        const [{ sinResponder: r, recientes: rec }] = await Promise.all([delConector(t.id, supabase), leyendoAdelantados]);
         marcar(`lista-${t.nombre}`);
         // Instagram y los demás canales no cuentan, ni como pendientes ni como bot apagado ni como leídos.
         const otros = "error" in rec ? new Set<number>() : deOtroCanal(rec.datos);
@@ -305,13 +315,12 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
 
         // Los del bot apagado: si ya salen entre los pendientes se usa eso; si no, se mira su último mensaje.
         const enEspera = todos;
-        const porMirar = suyos.filter((a) => !enEspera.has(Number(a.conversacion_id)));
-        const mirados = new Map<number, ReturnType<typeof ultimoDeConversacion>>();
-        const mirar = async (a: Apagado) => {
-          const v = await ultimoDelChat(`${t.id}:${Number(a.conversacion_id)}`, supabase, t.id, Number(a.conversacion_id));
-          if (!("error" in v)) mirados.set(Number(a.conversacion_id), ultimoDeConversacion(v.datos, ahora));
-        };
-        const sinMirar = await enTandas(porMirar.slice(0, MAX_A_COMPROBAR), Date.now() + ESPERA_DETALLES_MS, mirar);
+        const porMirar = suyos.filter((a) => !enEspera.has(Number(a.conversacion_id))).slice(0, MAX_A_COMPROBAR);
+        const sinMirar = await enTandas(
+          porMirar.filter((a) => !mirados.has(Number(a.conversacion_id))),
+          hastaDetalles,
+          mirar,
+        );
         if (sinMirar.length) {
           salida.faltan = true;
           despues(() => enTandas(sinMirar, Infinity, mirar));
