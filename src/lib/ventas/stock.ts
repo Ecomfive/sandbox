@@ -1,5 +1,6 @@
 // Inventario de una orden de tienda: reservar al confirmar, descontar al despachar, liberar al cancelar y reingresar lo
-// devuelto. Solo si la tienda tiene una bodega elegida (`ven_tiendas_conexion.bodega_id`): sin ella no toca el inventario.
+// devuelto. Solo si la tienda tiene una bodega elegida: sin ella (o con la tienda en «sombra») no toca el inventario.
+// La bodega sale de `wms_tienda_bodega` (1063, WMS) y, si la tienda no tiene fila allí, de `ven_tiendas_conexion.bodega_id`.
 // Usa las funciones del WMS (`wms_aplicar_venta`, `wms_registrar_movimiento`). Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -10,7 +11,10 @@ interface Linea {
   cantidad: number;
 }
 
-async function bodegaDe(supabase: SupabaseClient, unidadId: string): Promise<string | null> {
+export async function bodegaDe(supabase: SupabaseClient, unidadId: string): Promise<string | null> {
+  // Antes de la migración 1063 la tabla no existe: se sigue con el camino de siempre.
+  const { data: wms, error } = await supabase.from("wms_tienda_bodega").select("bodega_id, modo").eq("unidad_id", unidadId).maybeSingle();
+  if (!error && wms) return wms.modo === "activo" ? (wms.bodega_id as string) : null;
   const { data } = await supabase.from("ven_tiendas_conexion").select("bodega_id").eq("unidad_id", unidadId).maybeSingle();
   return (data?.bodega_id as string | null | undefined) ?? null;
 }
@@ -42,6 +46,11 @@ export type FaseStock = "reserva" | "liberacion" | "despacho";
 export async function aplicarStock(supabase: SupabaseClient, unidadId: string, ordenId: string, numero: string, fase: FaseStock): Promise<string | null> {
   const bodega = await bodegaDe(supabase, unidadId);
   if (!bodega) return null;
+  return aplicarEnBodega(supabase, bodega, ordenId, numero, fase);
+}
+
+/** Lo mismo con la bodega ya conocida (el conciliador de salidas la lee una sola vez por tienda). */
+export async function aplicarEnBodega(supabase: SupabaseClient, bodega: string, ordenId: string, numero: string, fase: FaseStock): Promise<string | null> {
   for (const l of await lineasDe(supabase, ordenId)) {
     if (!l.sku) continue;
     const { error } = await supabase.rpc("wms_aplicar_venta", { p_codigo: l.sku, p_cantidad: l.cantidad, p_bodega: bodega, p_fase: fase, p_origen: "pedido", p_referencia: `Shopify ${numero}` });
