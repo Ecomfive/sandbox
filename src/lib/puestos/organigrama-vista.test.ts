@@ -29,5 +29,6 @@ test("busca por puesto, área o persona, sin tildes", () => {
 
 test("cada área tiene su color y una desconocida cae en gris", () => {
   assert.match(colorArea("Ventas"), /azul/);
+  assert.match(colorArea("Tecnología"), /primario/);
   assert.equal(colorArea("Nueva"), "bg-muted text-foreground");
 });

@@ -10,7 +10,8 @@ export const COLOR_AREA: Record<string, string> = {
   Operaciones: "bg-warning-soft text-warning",
   Logística: "bg-warning-soft text-warning",
   Ventas: "bg-azul-soft text-azul",
-  Marketing: "bg-primario-suave text-primario",
+  Marketing: "bg-destructive-soft text-destructive",
+  Tecnología: "bg-primario-suave text-primario",
 };
 export const colorArea = (area: string): string => COLOR_AREA[area] ?? "bg-muted text-foreground";
 
