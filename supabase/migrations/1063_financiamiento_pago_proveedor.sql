@@ -1,4 +1,4 @@
--- 1062 · Financiamientos: el comprobante del pago inicial al proveedor y las órdenes que se pagaron juntas (pedido de Francis,
+-- 1063 · Financiamientos: el comprobante del pago inicial al proveedor y las órdenes que se pagaron juntas (pedido de Francis,
 -- 21 dic 2026). Es aparte de los pagos al financista (migración 1002, la devolución): no cambia el estado del financiamiento,
 -- que sigue «Pendiente de pago» hasta que nosotros le devolvemos.
 --

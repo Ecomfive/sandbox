@@ -1,11 +1,11 @@
-// Financiamientos › pago al proveedor (migración 1062): leer, registrar y quitar el pago que el financista le hizo al proveedor
+// Financiamientos › pago al proveedor (migración 1063): leer, registrar y quitar el pago que el financista le hizo al proveedor
 // (su comprobante y las órdenes que cubrió). No toca `fin_grupo_movimientos`: el estado del financiamiento no cambia. Escribe con
 // el cliente de servicio; los permisos los revisa quien llama.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { codigoPagoProveedor, revisarLineasProveedor } from "./pago-proveedor";
 
-export const SIN_MIGRACION_1062 = "Falta correr la migración 1062 (comprobante del pago al proveedor) en Supabase.";
+export const SIN_MIGRACION_1063 = "Falta correr la migración 1063 (comprobante del pago al proveedor) en Supabase.";
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 export interface PagoProveedor {
@@ -19,7 +19,7 @@ export interface PagoProveedor {
   lineas: { clave: string; monto: number }[];
 }
 
-/** Todos los pagos al proveedor con sus órdenes. `sinMigracion` si falta la 1062 (la página sigue igual, sin ellos). */
+/** Todos los pagos al proveedor con sus órdenes. `sinMigracion` si falta la 1063 (la página sigue igual, sin ellos). */
 export async function pagosProveedor(supabase: SupabaseClient): Promise<{ pagos: PagoProveedor[]; sinMigracion: boolean }> {
   const [p, l] = await Promise.all([
     supabase.from("fin_financiamiento_desembolsos").select("id, numero, fecha, monto, nota, comprobante_ruta, comprobante_nombre").order("numero").limit(5000),
@@ -66,7 +66,7 @@ export async function registrarPagoProveedor(
     supabase.from("fin_grupo_movimientos").select("financiamiento, ordenes").in("financiamiento", claves.slice(0, 300)),
     supabase.from("fin_financiamiento_desembolso_ordenes").select("financiamiento, desembolso_id, fin_financiamiento_desembolsos(numero)").in("financiamiento", claves.slice(0, 300)),
   ]);
-  if (e2) return { error: SIN_MIGRACION_1062 };
+  if (e2) return { error: SIN_MIGRACION_1063 };
   if (e1) return { error: e1.message };
   const nombres = new Map((movs ?? []).map((m) => [String(m.financiamiento), ((m.ordenes as string[] | null) ?? []).join(", ") || String(m.financiamiento)]));
   const uno = (v: unknown) => (Array.isArray(v) ? v[0] : v) as { numero?: number } | null;
@@ -79,7 +79,7 @@ export async function registrarPagoProveedor(
   let creado = false;
   if (id) {
     const { data, error } = await supabase.from("fin_financiamiento_desembolsos").select("numero").eq("id", id).maybeSingle();
-    if (error) return { error: SIN_MIGRACION_1062 };
+    if (error) return { error: SIN_MIGRACION_1063 };
     if (!data) return { error: "Ese pago al proveedor ya no existe." };
     codigo = codigoPagoProveedor(Number(data.numero));
   } else {
@@ -97,7 +97,7 @@ export async function registrarPagoProveedor(
       })
       .select("id, numero")
       .single();
-    if (error || !data) return { error: error?.code === "42P01" || /desembolso/.test(error?.message ?? "") ? SIN_MIGRACION_1062 : (error?.message ?? "No se pudo guardar el pago al proveedor.") };
+    if (error || !data) return { error: error?.code === "42P01" || /desembolso/.test(error?.message ?? "") ? SIN_MIGRACION_1063 : (error?.message ?? "No se pudo guardar el pago al proveedor.") };
     id = String(data.id);
     codigo = codigoPagoProveedor(Number(data.numero));
     creado = true;
@@ -125,7 +125,7 @@ async function recalcularMonto(supabase: SupabaseClient, id: string): Promise<nu
  */
 export async function quitarDePagoProveedor(supabase: SupabaseClient, clave: string): Promise<{ codigo: string; borrado: boolean; ruta: string | null } | { error: string }> {
   const { data: l, error } = await supabase.from("fin_financiamiento_desembolso_ordenes").select("desembolso_id").eq("financiamiento", clave).maybeSingle();
-  if (error) return { error: SIN_MIGRACION_1062 };
+  if (error) return { error: SIN_MIGRACION_1063 };
   if (!l) return { error: "Este financiamiento no tiene pago al proveedor." };
   const id = String(l.desembolso_id);
   const { data: pago } = await supabase.from("fin_financiamiento_desembolsos").select("numero, comprobante_ruta").eq("id", id).maybeSingle();

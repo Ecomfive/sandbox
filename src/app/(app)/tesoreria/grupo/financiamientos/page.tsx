@@ -39,7 +39,7 @@ export default async function FinanciamientosPage() {
   const pagoPorId = new Map(pagos.map((p) => [p.id, p]));
   const ordenesDePago = new Map<string, string[]>();
   for (const f of datos.fins) for (const p of f.pagos) if (p.pagoId) ordenesDePago.set(p.pagoId, [...(ordenesDePago.get(p.pagoId) ?? []), f.nombre]);
-  // El pago al proveedor (inicial) de cada financiamiento, con todas las órdenes que cubrió esa transferencia (migración 1062).
+  // El pago al proveedor (inicial) de cada financiamiento, con todas las órdenes que cubrió esa transferencia (migración 1063).
   const nombreFin = new Map(datos.fins.map((f) => [f.clave, f.nombre]));
   const pagosProv: PagoProveedorFila[] = prov.pagos.map((p) => ({
     id: p.id,

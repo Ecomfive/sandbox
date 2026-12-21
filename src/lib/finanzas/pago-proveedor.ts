@@ -1,4 +1,4 @@
-// Financiamientos › pago al proveedor (migración 1062, pedido de Francis el 21 dic 2026): el pago que el financista le hizo
+// Financiamientos › pago al proveedor (migración 1063, pedido de Francis el 21 dic 2026): el pago que el financista le hizo
 // al proveedor, con su comprobante y las órdenes (financiamientos) que cubrió esa misma transferencia. Lógica pura.
 
 /** Código del pago al proveedor: «PROV-0007». */

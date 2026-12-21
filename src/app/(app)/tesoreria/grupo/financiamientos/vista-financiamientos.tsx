@@ -96,7 +96,7 @@ export interface FilaFinanciamiento {
   estado: EstadoFinanciamiento;
   cruces: number;
   origen: string;
-  /** El pago inicial al proveedor (migración 1062); aparte de la devolución. */
+  /** El pago inicial al proveedor (migración 1063); aparte de la devolución. */
   proveedor: PagoProveedorFila | null;
   pagos: PagoFila[];
 }
@@ -422,7 +422,7 @@ function VerComprobante({ id, nombre }: { id: string; nombre: string }) {
 
 // ---------------------------------------------------------------------------------------------
 // Pago al proveedor (inicial): el comprobante de cuando el financista le pagó al proveedor y las órdenes que se pagaron juntas
-// en esa transferencia (migración 1062, pedido de Francis el 21 dic 2026). Aparte de la devolución: no cambia el estado.
+// en esa transferencia (migración 1063, pedido de Francis el 21 dic 2026). Aparte de la devolución: no cambia el estado.
 // ---------------------------------------------------------------------------------------------
 const TIPOS_COMPROBANTE = "image/jpeg,image/png,image/webp,image/gif,application/pdf";
 
@@ -1106,7 +1106,7 @@ function BarraPagar({
   paises: Pais[];
   quitar: () => void;
   alPagar: (claves: string[]) => void;
-  /** Sin la migración 1062 no se muestra el botón del pago al proveedor. */
+  /** Sin la migración 1063 no se muestra el botón del pago al proveedor. */
   alProveedor?: (claves: string[]) => void;
 }) {
   const router = useRouter();
