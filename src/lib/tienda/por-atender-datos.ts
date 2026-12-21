@@ -210,8 +210,6 @@ export interface PorAtender {
   leidoEn: string;
   /** Quedaron chats por mirar: se están leyendo y conviene volver a pedir la lista enseguida. */
   faltan: boolean;
-  /** TEMPORAL (21 dic 2026): cuánto tardó cada tramo, para medir en producción. */
-  tiempos?: string;
 }
 
 /** Deja algo para después de contestar; fuera de una petición (un guion) se hace sin esperarlo. */
@@ -227,9 +225,6 @@ function despues(tarea: () => Promise<unknown>) {
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
 export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
-  const t0 = Date.now();
-  const marcasT: string[] = [];
-  const marcar = (n: string) => marcasT.push(`${n} ${Date.now() - t0}`);
   const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
@@ -252,7 +247,6 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   }));
   const deTodas = new Map<string, ChatReciente>();
   const deOtros = new Set<string>();
-  marcar("base");
   const filasAtendidas = (atendidos.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_en: string; atendido_por: string | null; atendido_mensaje?: number | null; no_leido_nombre?: string | null; telefono?: string | null }[];
   const atendido = new Map(filasAtendidas.map((a) => [`${a.tienda_id}:${Number(a.conversacion_id)}`, a.atendido_en]));
   if (guardados.error) salida.avisos.push("No se pudo leer cuáles chats tienen el bot desactivado.");
@@ -275,7 +269,6 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         const adelantados = apagados.filter((a) => a.tienda_id === t.id).slice(0, MAX_A_COMPROBAR);
         const leyendoAdelantados = enTandas(adelantados, hastaDetalles, mirar);
         const [{ sinResponder: r, recientes: rec }] = await Promise.all([delConector(t.id, supabase), leyendoAdelantados]);
-        marcar(`lista-${t.nombre}`);
         // Instagram y los demás canales no cuentan, ni como pendientes ni como bot apagado ni como leídos.
         const otros = "error" in rec ? new Set<number>() : deOtroCanal(rec.datos);
         for (const id of otros) deOtros.add(`${t.id}:${id}`);
@@ -348,7 +341,6 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         }
       }),
   );
-  marcar("apagados");
   salida.botApagado = ordenarPorEspera(salida.botApagado);
   const todosEnEspera = unirEnEspera(salida.sinResponder, salida.botApagado);
   const marcado = (c: ChatPorAtender) => yaAtendido(c, c.cuenta, atendido.get(`${c.tiendaId}:${c.conversacion}`), ahora);
@@ -372,7 +364,6 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     } else porLeerCortesia.push(c);
   }
   const cortesia = await soloCortesia(supabase, porLeerCortesia, marcasParaCortesia, Date.now() + ESPERA_DETALLES_MS);
-  marcar("cortesia");
   for (const llave of cortesiaDirecta) cortesia.ocultar.add(llave);
   if (cortesia.faltan) salida.faltan = true;
   salida.sinResponder = ordenarPorEspera(conNoLeidos(todosEnEspera.filter((c) => !marcado(c) && !cortesia.ocultar.has(`${c.tiendaId}:${c.conversacion}`)), marcas.filter((m) => !deOtros.has(`${m.tiendaId}:${m.conversacion}`)), deTodas));
@@ -419,14 +410,11 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     completar(supabase, salida.leidos, codigoPais, [], 0),
   ]);
   if (faltanPendientes) salida.faltan = true;
-  marcar("completar");
   // Los que no esperan respuesta no salen en esta lista (solo se miran por si nombran un pedido): se leen después de contestar (7 dic 2026, velocidad).
   despues(() => completar(supabase, [], codigoPais, demas));
   for (const c of salida.leidos) c.cuenta = 0;
   salida.sinResponder = sinOtrosCanales(salida.sinResponder, SIN_NUMERO, deTodas);
   salida.leidos = sinOtrosCanales(salida.leidos, SIN_NUMERO, deTodas);
   salida.botApagado = sinOtrosCanales(salida.botApagado, SIN_NUMERO, deTodas);
-  marcar("fin");
-  salida.tiempos = marcasT.join(" | ");
   return salida;
 }
