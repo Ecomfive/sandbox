@@ -43,15 +43,16 @@ export function etiquetaEntrega(e: EntregaMonday | null | undefined): string | n
 }
 
 /**
- * Las filas de esas órdenes, de a 200 por consulta y 8 consultas a la vez (18 nov 2026, velocidad de Logística: de a una tardaba ~5 s con 3.800 pedidos);
+ * Las filas de esas órdenes, de a 250 por consulta y 12 consultas a la vez (18 nov 2026, velocidad de Logística: de a una tardaba ~5 s con 3.800 pedidos);
  * null si alguna falla (sin la migración de la tabla).
  */
 async function enTandas(ids: string[], consulta: (tanda: string[]) => PromiseLike<{ data: unknown[] | null; error: unknown }>): Promise<unknown[] | null> {
   const tandas: string[][] = [];
-  for (let i = 0; i < ids.length; i += 200) tandas.push(ids.slice(i, i + 200));
+  // De a 250 (con más de ~350 la dirección de la consulta no entra) y 12 a la vez (21 dic 2026: Logística de Panamá lee ~6.000 pedidos).
+  for (let i = 0; i < ids.length; i += 250) tandas.push(ids.slice(i, i + 250));
   const filas: unknown[] = [];
-  for (let i = 0; i < tandas.length; i += 8) {
-    const rs = await Promise.all(tandas.slice(i, i + 8).map(consulta));
+  for (let i = 0; i < tandas.length; i += 12) {
+    const rs = await Promise.all(tandas.slice(i, i + 12).map(consulta));
     for (const r of rs) {
       if (r.error) return null;
       filas.push(...(r.data ?? []));

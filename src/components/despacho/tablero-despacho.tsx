@@ -141,6 +141,8 @@ export function TableroDespacho({
   const [busqueda, setBusqueda] = useState("");
   const [agrupar, setAgrupar] = useState<Agrupar>("dia");
   const [cerrados, setCerrados] = useState<Record<string, boolean>>({});
+  // Cuántas filas se dibujan de cada grupo (21 dic 2026, velocidad: Devoluciones tiene ~3.900 y se dibujaban todas de entrada); las demás, al bajar.
+  const [limites, setLimites] = useState<Record<string, number>>({});
   const [menu, setMenu] = useState<{ fila: FilaTablero; col: Columna; left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [arrastrando, setArrastrando] = useState<string | null>(null);
@@ -697,6 +699,7 @@ export function TableroDespacho({
         <div className="flex min-w-0 flex-col gap-5">
           {grupos.map((g) => {
             const abierto = !cerrados[g.clave];
+            const limite = Math.max(limites[g.clave] ?? FILAS_POR_TANDA, FILAS_POR_TANDA);
             return (
               <section key={g.clave} aria-label={g.titulo} onDragOver={(e) => e.preventDefault()} onDrop={soltar(g.clave)} className={`flex flex-col gap-1.5 rounded-xl ${arrastrando ? "outline-2 outline-offset-4 outline-primario/30 outline-dashed" : ""}`}>
                 <div className="flex items-center gap-3">
@@ -748,7 +751,7 @@ export function TableroDespacho({
                         </tr>
                       </thead>
                       <tbody>
-                        {g.filas.map((f) => (
+                        {(g.filas.length > limite ? g.filas.slice(0, limite) : g.filas).map((f) => (
                           <tr key={f.itemId} data-orden={f.ordenId ?? undefined} aria-current={f.ordenId && f.ordenId === ultimaFicha ? "true" : undefined} draggable={puedeEscribir} onDragStart={() => setArrastrando(f.itemId)} onDragEnd={() => setArrastrando(null)} className={sel === f.itemId || (f.ordenId && f.ordenId === ultimaFicha) ? "[&>td]:bg-primario-suave" : "hover:[&>td]:bg-muted/60"}>
                             <td className={td} style={{ borderLeft: `4px solid ${g.color}` }}>
                               <div className="flex items-center gap-1 pr-1">
@@ -879,6 +882,7 @@ export function TableroDespacho({
                         </tr>
                       </tfoot>
                     </table>
+                    {g.filas.length > limite && <MasFilas mostradas={limite} total={g.filas.length} verMas={() => setLimites((l) => ({ ...l, [g.clave]: limite + FILAS_POR_TANDA }))} />}
                   </div>
                 )}
               </section>
@@ -926,6 +930,38 @@ export function TableroDespacho({
 }
 
 /** El panel de una fila: comprobantes (subir y ver), actualizaciones del equipo, el registro de quién cambió qué, y archivar o restaurar la fila. */
+/** Cuántas filas de un grupo se dibujan de entrada y cuántas más cada vez que se llega al final. */
+const FILAS_POR_TANDA = 200;
+
+/**
+ * El final de un grupo con más filas de las dibujadas: al acercarse con el scroll dibuja la tanda siguiente sola (se trabaja igual que con todas a la
+ * vista); el botón queda por si el navegador no avisa.
+ */
+function MasFilas({ mostradas, total, verMas }: { mostradas: number; total: number; verMas: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const verMasRef = useRef(verMas);
+  useEffect(() => {
+    verMasRef.current = verMas;
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver((entradas) => {
+      if (entradas.some((e) => e.isIntersecting)) verMasRef.current();
+    }, { rootMargin: "600px 0px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [mostradas]);
+  return (
+    <div ref={ref} className="flex items-center justify-center gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+      Mostrando {mostradas.toLocaleString("es-PA")} de {total.toLocaleString("es-PA")}
+      <button type="button" onClick={verMas} className={`rounded-md px-2 py-1 font-medium text-primario hover:bg-primario-suave ${anilloFoco}`}>
+        Ver más
+      </button>
+    </div>
+  );
+}
+
 function PanelFila({
   fila,
   puedeEscribir,

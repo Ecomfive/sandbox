@@ -10,7 +10,6 @@ import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
-import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { entregasDeOrdenes, guiasDeOrdenes } from "@/lib/tienda/entregas-monday";
 import { etapaConEntrega, etapaLogistica, razonAVerificar } from "@/lib/tienda/logistica";
 import { gestionVigente, huellaGestion, type RegistroGestion } from "@/lib/tienda/logistica-gestion";
@@ -22,6 +21,7 @@ import { LogisticaTienda } from "./logistica-tienda";
 import { LogisticaDrop } from "./logistica-drop";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { hoyPanama, periodoDe } from "@/lib/tienda/rango";
+import { DIAS_CERRADOS, pedidosDeLogistica } from "@/lib/tienda/logistica-pedidos";
 import { periodoElegido } from "@/lib/tienda/datos";
 
 export const metadata = { title: "Logística de tienda" };
@@ -30,10 +30,6 @@ export const dynamic = "force-dynamic";
 // Armar la ficha de un producto con IA desde la ficha del pedido (lee Shopify y las imágenes) puede tardar.
 export const maxDuration = 120;
 
-/** Hasta dónde se buscan pedidos por preparar y en ruta (todos los pendientes, como Mi Reto Digital). */
-const DIAS_LOGISTICA = 60;
-/** Cuántos días se siguen viendo en Entregados y Rechazados los pedidos que cerraron Monday o Servientrega. */
-const DIAS_CERRADOS = 7;
 
 const ahoraMismo = () => Date.now();
 
@@ -80,16 +76,18 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
     );
   }
   // Solo los que pueden estar en Logística (18 nov 2026, velocidad): de Shopify, confirmados, en ruta o cerrados por la entrega (no los cancelados ni el Excel).
-  const { pedidos, fuente } = await pedidosDeTiendas(supabase, miradas, pais.codigo, { tipo: "atajo", id: "hoy" }, { minDias: DIAS_LOGISTICA, abiertos: ["confirmado", "en_camino", "entregado", "devuelto"] });
+  const { pedidos, fuente, entregasYa } = await pedidosDeLogistica(supabase, miradas, pais.codigo);
   // Lo que se gestiona: los que llegaron de Shopify (los del Excel de Finanzas son una foto vieja), por preparar o en ruta, lo más viejo arriba.
   // Desde el 12 nov 2026 lo que Monday o Servientrega dan por entregado o devuelto pasa a esa fase en la orden: para que las tarjetas Entregados y
   // Rechazados sigan diciendo algo, también van los cerrados por ellos en los últimos días (`DIAS_CERRADOS`).
   const candidatos = pedidos.filter((p) => !p.sinHora && etapaLogistica(p.estado) !== null).sort((a, b) => a.creado.localeCompare(b.creado));
   // Las entregas: de interior, la guía de Servientrega leída de SISCORE; de ciudad, lo registrado en Monday (entregado, rechazado, el repartidor).
   const ids = candidatos.map((p) => p.id);
-  const [entregas, guias, registros, sinPedido, { data: lecturas }] = await Promise.all([
-    entregasDeOrdenes(supabase, ids),
-    guiasDeOrdenes(supabase, ids),
+  // Las entregas de los cerrados ya se leyeron para elegirlos: aquí solo las de los abiertos.
+  const faltan = entregasYa ? ids.filter((id) => !entregasYa.leidos.has(id)) : ids;
+  const [entregasNuevas, guiasNuevas, registros, sinPedido, { data: lecturas }] = await Promise.all([
+    entregasDeOrdenes(supabase, faltan),
+    guiasDeOrdenes(supabase, faltan),
     gestionesDe(supabase, ids),
     mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
     // La última lectura de SISCORE de la tienda que se mira (14 nov 2026: van por tienda); con «Todas», la última de cualquiera.
@@ -97,6 +95,8 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
       .order("fin", { ascending: false })
       .limit(1),
   ]);
+  const entregas = entregasYa ? new Map([...entregasYa.entregas, ...entregasNuevas]) : entregasNuevas;
+  const guias = entregasYa ? new Map([...entregasYa.guias, ...guiasNuevas]) : guiasNuevas;
   for (const p of candidatos) {
     const g = guias.get(p.id) ?? null;
     p.entrega = g ?? entregas.get(p.id) ?? null;

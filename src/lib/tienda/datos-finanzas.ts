@@ -3,6 +3,7 @@
 // siguen como antes (vacías hasta conectar la tienda).
 
 import { conTtl } from "@/lib/cache-ttl";
+import { compartida } from "@/lib/compartir-lectura";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { fechaProgramada } from "./programado";
@@ -208,14 +209,16 @@ export async function cargarPedidosFinanzas(
   // Los pedidos y sus líneas (18 nov 2026, velocidad de Gestión de tienda): con la migración 0321, cada uno en una sola respuesta de la base
   // (`ven_pedidos_periodo` / `ven_lineas_periodo`); sin ella, los pedidos de a 1.000 y las líneas por número de pedido (antes se cruzaban con los pedidos
   // página por página y cada página tardaba ~1,6 s). Las fotos de las variantes, a la vez.
+  // Las fotos se guardan 5 minutos por grupo de tiendas (21 dic 2026): una página las pedía hasta 3 veces (~240 KB cada una en Panamá).
+  type FotoVariante = { sku: string | null; producto_titulo: string | null; foto_url: string };
+  const tiendasFoto = [...tiendaDeUnidad.values()].sort();
   const fotos = liviano
-    ? Promise.resolve([] as { sku: string | null; producto_titulo: string | null; foto_url: string }[])
-    : supabase
-        .from("tienda_variantes")
-        .select("sku, producto_titulo, foto_url")
-        .in("tienda_id", [...tiendaDeUnidad.values()])
-        .not("foto_url", "is", null)
-        .then((r) => (r.data ?? []) as { sku: string | null; producto_titulo: string | null; foto_url: string }[]);
+    ? Promise.resolve([] as FotoVariante[])
+    : compartida(`fotos-variantes|${tiendasFoto.join(",")}`, 300_000, async () => {
+        const r = await supabase.from("tienda_variantes").select("sku, producto_titulo, foto_url").in("tienda_id", tiendasFoto).not("foto_url", "is", null);
+        if (r.error) throw r.error;
+        return (r.data ?? []) as FotoVariante[];
+      }).catch(() => [] as FotoVariante[]);
   // Por dónde entró cada pedido (`origen-pedido.ts`): las notas que el bot dejó y el sistema quitó, y los pedidos de los días anteriores (un reemplazo conserva el origen).
   const margen = sumarDias(desde, -DIAS_REEMPLAZO);
   const notasBot = traerTodasLasFilas<{ tienda_id: string; numero: string | null }>((d, h) =>
@@ -236,15 +239,23 @@ export async function cargarPedidosFinanzas(
         .order("id")
         .range(d, h) as unknown as PromiseLike<{ data: FilaOrden[] | null; error: unknown }>,
   ).catch(() => [] as FilaOrden[]);
+  // Con `soloIds` las líneas se piden a la vez que los pedidos (ya se sabe cuáles son).
+  const lineasElegidas = soloIds ? lineasDeOrdenes(supabase, soloIds.slice(0, 3000)) : null;
+  lineasElegidas?.catch(() => undefined);
   const enUna = soloIds ? null : await pedidosYLineasEnUna(supabase, unidades, desde, hasta, abiertos);
+  // De a 150 ids por consulta, todas a la vez (21 dic 2026): con más, la dirección de la consulta pasa del largo que acepta la base y la respuesta llegaba vacía
+  // sin avisar (antes se pedían hasta 500 de una vez).
   const elegidos = soloIds
-    ? supabase
-        .from("ven_ordenes")
-        .select(columnas)
-        .in("unidad_id", unidades)
-        .in("id", soloIds.slice(0, 500))
-        .order("fecha", { ascending: false })
-        .then((r) => (r.data ?? []) as unknown as FilaOrden[])
+    ? Promise.all(
+        Array.from({ length: Math.ceil(Math.min(soloIds.length, 3000) / 150) }, (_, i) =>
+          supabase
+            .from("ven_ordenes")
+            .select(columnas)
+            .in("unidad_id", unidades)
+            .in("id", soloIds.slice(i * 150, i * 150 + 150))
+            .then((r) => (r.data ?? []) as unknown as FilaOrden[]),
+        ),
+      ).then((xs) => xs.flat().sort((x, y) => (x.fecha < y.fecha ? 1 : x.fecha > y.fecha ? -1 : 0)))
     : null;
   const [todas, variantesFoto] = await Promise.all([
     elegidos ?? (enUna ? Promise.resolve(enUna.ordenes) : traerTodasLasFilas<FilaOrden>(
@@ -266,7 +277,14 @@ export async function cargarPedidosFinanzas(
   // afuera lo que la base no separa (nuevo o confirmado salen de la etiqueta) y todo lo demás si la migración no está.
   const ordenes = abiertos ? todas.filter((o) => !!o.creado_origen && abiertos.includes(estadoDesdeFinanzas(o.estado_entrega, o.etiquetas))) : todas;
   const quedan = abiertos && ordenes.length !== todas.length ? new Set(ordenes.map((o) => o.id)) : null;
-  const lineas = enUna ? (quedan ? enUna.lineas.filter((l) => quedan.has(l.pedidoId)) : enUna.lineas) : await lineasDeOrdenes(supabase, ordenes.map((o) => o.id));
+  const deOrdenes = lineasElegidas ? new Set(ordenes.map((o) => o.id)) : null;
+  const lineas = enUna
+    ? quedan
+      ? enUna.lineas.filter((l) => quedan.has(l.pedidoId))
+      : enUna.lineas
+    : lineasElegidas && deOrdenes
+      ? (await lineasElegidas).filter((l) => deOrdenes.has(l.pedidoId))
+      : await lineasDeOrdenes(supabase, ordenes.map((o) => o.id));
   // La foto de cada pedido (12 nov 2026, como Mi Reto Digital): la de la variante de Shopify con el SKU de su primera línea.
   // Si no la encuentra por el SKU (Shopify le cambió el SKU a la variante y los pedidos viejos traen el de antes: «CAPS.MULTI.COLLAGEN.COMPLEX»), por el nombre
   // del producto en Shopify (12 nov 2026: el Multi Collagen salía con y sin foto siendo el mismo).
