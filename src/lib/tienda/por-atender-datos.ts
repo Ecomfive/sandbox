@@ -9,7 +9,7 @@ import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoC
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
-const A_LA_VEZ = 5;
+const A_LA_VEZ = 8;
 /** Cuánto se espera a las lecturas chat por chat antes de contestar; lo que falte se lee después (7 dic 2026: la primera vez tardaba 8 s). */
 const ESPERA_DETALLES_MS = 1_500;
 
@@ -187,12 +187,13 @@ async function completar(supabase: SupabaseClient, chats: ChatPorAtender[], codi
     if (citados.length) await supabase.from("tienda_chat_conversaciones").upsert(citados, { onConflict: "tienda_id,conversacion_id" });
   };
   const resto = await enTandas(porLeer, hasta, leerUno);
-  await guardar();
-  if (resto.length)
-    despues(async () => {
-      await enTandas(resto, Infinity, leerUno);
-      await guardar();
-    });
+  // Lo leído se guarda después de contestar (21 dic 2026, velocidad): ya quedó en memoria y no hace falta esperar a la base.
+  despues(async () => {
+    await guardar();
+    if (!resto.length) return;
+    await enTandas(resto, Infinity, leerUno);
+    await guardar();
+  });
   for (const c of chats) c.cuenta = Math.max(1, c.cuenta);
   return resto.length > 0;
 }
@@ -402,7 +403,13 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const demas: ChatPorAtender[] = [...deTodas]
     .filter(([llave]) => !yaEstan.has(llave))
     .map(([llave, r]) => ({ ...r, tiendaId: llave.slice(0, llave.lastIndexOf(":")), tienda: "", botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true, cuenta: 0 }));
-  if (await completar(supabase, [...salida.sinResponder, ...salida.leidos], codigoPais, [], Date.now() + ESPERA_DETALLES_MS)) salida.faltan = true;
+  // Los sin responder se completan antes de contestar; los ya leídos (otra pestaña) toman lo guardado y se leen en iComfly por detrás (21 dic 2026, velocidad:
+  // eran cientos y se comían el tiempo de espera).
+  const [faltanPendientes] = await Promise.all([
+    completar(supabase, salida.sinResponder, codigoPais, [], Date.now() + ESPERA_DETALLES_MS),
+    completar(supabase, salida.leidos, codigoPais, [], 0),
+  ]);
+  if (faltanPendientes) salida.faltan = true;
   marcar("completar");
   // Los que no esperan respuesta no salen en esta lista (solo se miran por si nombran un pedido): se leen después de contestar (7 dic 2026, velocidad).
   despues(() => completar(supabase, [], codigoPais, demas));

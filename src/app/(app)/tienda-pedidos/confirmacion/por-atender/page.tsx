@@ -23,10 +23,9 @@ const ahoraMismo = () => Date.now();
  * tiendas (`tiendas_permitidas`). Mismo permiso que Confirmación.
  */
 export default async function PorAtenderPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const usuario = await requireModulo("tienda-confirmacion");
-  const sp = await searchParams;
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
+  // La sesión y el país a la vez (21 dic 2026, velocidad).
+  const [usuario, sp, pais] = await Promise.all([requireModulo("tienda-confirmacion"), searchParams, getPaisActual(supabase)]);
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const miradas = tienda ? [tienda] : tiendas;
   return (
