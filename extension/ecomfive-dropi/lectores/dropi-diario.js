@@ -12,6 +12,8 @@
 //   JSON.stringify(window.__dropiDiario)
 // Panamá, 22 oct 2026: unos 15.000 pedidos en 30 días, ~250 movimientos de cartera por día, 140 retiros, 414 productos.
 //
+// 0.15.2 (21 dic 2026): el detalle de cada orden se guarda en el navegador (localStorage de la pestaña de Dropi) a medida que se lee y se retoma de ahí: si la pestaña se recarga o la lectura se corta
+// (se perdieron 3.300 órdenes, una hora de lectura), la siguiente no las vuelve a pedir. Se borra al subirlas. Las guardadas valen 24 horas.
 // 0.15.0 (21 dic 2026, revisión de septiembre de María José): el listado de pedidos NO trae la cantidad de cada producto, ni lo que Dropi le paga al proveedor, ni el flete
 // (una orden de 3 unidades contaba 1). Sí los trae el detalle de cada orden (/api/orders/myorders/<número>). `detalles` ([número, …], hasta 6.000): las órdenes que el sistema
 // todavía no tiene leídas; el lector pide el detalle de cada una (2 a la vez, con pausas: Dropi limita a unas 90 consultas por minuto) y sube `detalles` junto a los pedidos: [{ id, status, ganancia, flete, descuento,
@@ -130,18 +132,45 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
     });
     const idsDetalle = [...new Set((Array.isArray(detalles) ? detalles : []).filter((n) => Number.isSafeInteger(n) && n > 0))].slice(0, 6000);
     const detallesLeidos = [];
+    // Lo ya leído en una lectura que se cortó (0.15.2): { [número]: { t: ms, d: detalle } }, con 24 horas de vigencia.
+    const CLAVE_DETALLES = `ecomfive_detalles_${pais}`;
+    let guardados = {};
+    try {
+      guardados = JSON.parse(localStorage.getItem(CLAVE_DETALLES) || "{}") || {};
+    } catch {
+      guardados = {};
+    }
+    for (const k of Object.keys(guardados)) if (!guardados[k] || Date.now() - guardados[k].t > 86400000) delete guardados[k];
+    let sinGuardar = 0;
+    const guardarDetalles = () => {
+      sinGuardar = 0;
+      try {
+        localStorage.setItem(CLAVE_DETALLES, JSON.stringify(guardados));
+      } catch {
+        // Sin espacio: la lectura sigue, solo que sin poder retomarse.
+      }
+    };
     if (idsDetalle.length) {
       estado.fase = "detalle";
-      estado.detalle = { pedidas: idsDetalle.length, leidas: 0, noEncontradas: 0 };
+      estado.detalle = { pedidas: idsDetalle.length, leidas: 0, noEncontradas: 0, retomadas: 0 };
       let siguiente = 0;
       let abortar = false;
       const trabajador = async () => {
         while (siguiente < idsDetalle.length && !abortar) {
           const id = idsDetalle[siguiente++];
+          if (guardados[id]) {
+            detallesLeidos.push(guardados[id].d);
+            estado.detalle.leidas++;
+            estado.detalle.retomadas++;
+            continue;
+          }
           try {
             const o = (await pedir(`https://${api}/api/orders/myorders/${id}`)).objects;
             if (o && o.id === id) {
-              detallesLeidos.push(resumirDetalle(o));
+              const r = resumirDetalle(o);
+              detallesLeidos.push(r);
+              guardados[id] = { t: Date.now(), d: r };
+              if (++sinGuardar >= 25) guardarDetalles();
               estado.detalle.leidas++;
             } else estado.detalle.noEncontradas++;
           } catch (e) {
@@ -156,6 +185,7 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
         }
       };
       await Promise.all(Array.from({ length: 2 }, trabajador));
+      guardarDetalles();
     }
 
     // 2. Cartera: los movimientos de la billetera, con las columnas del Excel «Descargar en Excel» (las que espera el cargador).
@@ -228,6 +258,12 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
     await subir(subida.cartera, [...cartera.values()]);
     await subir(subida.retiros, retiros);
     await subir(subida.stock, stock);
+    // Todo subido: lo guardado en el navegador ya no hace falta.
+    try {
+      localStorage.removeItem(CLAVE_DETALLES);
+    } catch {
+      // nada
+    }
     estado.resultado = { desde: desdePedidos, hasta: hoy, pedidos: pedidos.size, viejas: estado.viejas ?? null, detalle: estado.detalle ?? null, cartera: cartera.size, retiros: retiros.length, productos: productos.length, segundos: Math.round((Date.now() - new Date(estado.inicio).getTime()) / 1000) };
   } catch (e) {
     estado.error = String(e?.message ?? e);
