@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type CodigoAlerta = "sin_pago" | "pagada_sin_entregar" | "pagada_y_cobrada" | "cobro_sin_pago" | "devolucion_sin_llegada" | "varios_pagos";
+export type CodigoAlerta = "sin_pago" | "pagada_sin_entregar" | "pagada_y_cobrada" | "cobro_sin_pago" | "devolucion_sin_llegada" | "sin_guia";
 
 export interface InfoAlerta {
   codigo: CodigoAlerta;
@@ -21,8 +21,8 @@ export const ALERTAS: InfoAlerta[] = [
   { codigo: "pagada_y_cobrada", titulo: "Pagada y luego cobrada de vuelta", ayuda: "Dropi pagó la ganancia y después la cobró por corregir el estado de la guía. El neto muestra lo que quedó.", gravedad: "destructive" },
   { codigo: "cobro_sin_pago", titulo: "Cobro sin pago anterior", ayuda: "Dropi cobró por corregir el estado de la guía pero en la billetera no aparece el pago que corrige (puede ser de un mes que no se ha leído).", gravedad: "destructive" },
   { codigo: "pagada_sin_entregar", titulo: "Pagada sin estar entregada", ayuda: "Dropi ya pagó la ganancia pero la orden no figura ENTREGADO: normalmente hay que actualizar su estado en Dropi.", gravedad: "warning" },
-  { codigo: "devolucion_sin_llegada", titulo: "Devolución que no llegó a bodega", ayuda: "Dropi la marca devuelta pero ni dice «en bodega» ni se anotó cuándo llegó a despacho. Anótalo en la ficha de la orden al recibirla.", gravedad: "warning" },
-  { codigo: "varios_pagos", titulo: "Pagada en varios pagos", ayuda: "Dropi pagó esta orden en más de un pago: se suman y se muestra el total para compararlo con lo esperado.", gravedad: "info" },
+  { codigo: "devolucion_sin_llegada", titulo: "Devolución que no llegó a bodega", ayuda: "Dropi la marca devuelta pero ni dice «en bodega» ni se anotó cuándo llegó a despacho. Anótalo en la ficha de la orden al recibirla. Las devoluciones de la bodega B280 no cuentan: regresan a Dropi, no a nuestro despacho.", gravedad: "warning" },
+  { codigo: "sin_guia", titulo: "Pedido sin guía", ayuda: "La orden está entregada o devuelta pero no tiene número de guía guardado. Hay que leerla otra vez de Dropi (historial completo) o anotarla.", gravedad: "warning" },
 ];
 export const INFO_ALERTA = new Map(ALERTAS.map((a) => [a.codigo, a]));
 

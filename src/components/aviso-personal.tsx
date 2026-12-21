@@ -7,13 +7,29 @@ import { sonar } from "@/components/tienda/aviso-pedidos-nuevos";
 import { anilloFoco } from "@/components/ui/field";
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 import { RUTA_LISTA_PUERTO } from "@/lib/compras/llegadas-avisos";
-import { juntarAvisosDePuerto, MAX_TARJETAS, rutaInterna, sinMostrar, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
+import { CLAVE_AVISOS_CERRADOS, juntarAvisosDePuerto, leerAvisosCerrados, MAX_TARJETAS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { marcarAvisoLeido } from "@/lib/menciones-actions";
 import { CerrarIcon, NotificacionesIcon } from "@/lib/nav-icons";
 
 /** Cada cuánto se pregunta por avisos nuevos (solo con la pestaña a la vista). */
 const CADA_MS = 30_000;
+
+/** Los avisos que esta persona cerró con la X en este navegador (no vuelven a salir; siguen en «Avisos › Para ti»). */
+const cerradosEnNavegador = () => {
+  try {
+    return leerAvisosCerrados(window.localStorage.getItem(CLAVE_AVISOS_CERRADOS));
+  } catch {
+    return [];
+  }
+};
+const recordarCerrados = (ids: string[]) => {
+  try {
+    window.localStorage.setItem(CLAVE_AVISOS_CERRADOS, JSON.stringify(sumarAvisosCerrados(cerradosEnNavegador(), ids)));
+  } catch {
+    // Sin almacenamiento (navegación privada): vuelve a salir al recargar, como antes.
+  }
+};
 
 /**
  * Los avisos personales que alguien tiene que atender salen en una tarjeta arriba a la derecha, en cualquier página (17 nov 2026, pedido de Hernán: Llegada a Puerto para Logística y En Bodega
@@ -42,7 +58,7 @@ export function AvisoPersonal() {
         const r = await leerDelServidor("avisos", desde.current);
         if (!vivo) return;
         desde.current = r.hasta;
-        const nuevos = sinMostrar(r.avisos, vistos.current);
+        const nuevos = sinCerrados(sinMostrar(r.avisos, vistos.current), new Set(cerradosEnNavegador()));
         if (!nuevos.length) return;
         for (const a of nuevos) vistos.current.add(a.id);
         cola.current = [...cola.current, ...juntarAvisosDePuerto(nuevos)];
@@ -88,6 +104,7 @@ export function AvisoPersonal() {
   /** La X. Un aviso de seguridad cerrado queda leído: no vuelve a salir al recargar ni en otro equipo (sigue en «Avisos» y en la bitácora). */
   function cerrar(t: AvisoEnPantalla) {
     quitar(t.id);
+    recordarCerrados(t.ids ?? [t.id]);
     if (t.tipo !== "seguridad") return;
     void Promise.all((t.ids ?? [t.id]).map((id) => marcarAvisoLeido(id)))
       .then(() => refrescarAhora.current())

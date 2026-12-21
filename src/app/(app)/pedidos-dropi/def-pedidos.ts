@@ -1,5 +1,6 @@
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
 import { ETIQUETA_ESTADO_PAGO } from "@/lib/dropi/pedidos-dinero";
+import { INFO_ALERTA } from "@/lib/dropi/seguimiento-guias";
 import type { FilaPedido } from "./tabla-pedidos";
 
 /** Un pedido entregado es un estado terminal: el texto llega de Dropi ("ENTREGADO"), por eso se reconoce por regla. */
@@ -26,13 +27,10 @@ export const DEF_PEDIDOS: DefTabla<FilaPedido> = {
     },
     {
       id: "alerta",
-      etiqueta: "Liquidado sin entregar",
+      etiqueta: "Alerta",
       tipo: "seleccion",
-      valores: (p) => [p.alerta ? "si" : "no"],
-      opciones: () => [
-        { valor: "si", etiqueta: "Sí" },
-        { valor: "no", etiqueta: "No" },
-      ],
+      valores: (p) => [p.alerta ? (INFO_ALERTA.get(p.alerta)?.titulo ?? p.alerta) : "Sin alerta"],
+      agrupable: true,
     },
     {
       id: "transportadora",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { esAvisoDePantalla, juntarAvisosDePuerto, rutaInterna, sinMostrar, type AvisoEnPantalla } from "./avisos-pantalla";
+import { esAvisoDePantalla, juntarAvisosDePuerto, leerAvisosCerrados, MAX_AVISOS_CERRADOS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "./avisos-pantalla";
 
 const aviso = (id: string, creadoEn: string): AvisoEnPantalla => ({ id, tipo: "llegada", titulo: "t", texto: null, href: "/llegadas/x", creadoEn });
 
@@ -47,4 +47,25 @@ test("varios avisos «Llega a puerto» salen en una sola tarjeta que los marca t
 test("un solo aviso de puerto, o ninguno, queda como estaba", () => {
   const uno = [avisoDe("a", "Llega a puerto: 1 compra · 100 unidades", "2026-11-24T10:00:00Z"), avisoDe("o", "En bodega: $1.00 por pagar de 1 compra", "2026-11-24T10:01:00Z")];
   assert.deepEqual(juntarAvisosDePuerto(uno), uno);
+});
+
+test("un aviso cerrado con la X no vuelve a salir, ni solo ni dentro de una tarjeta que junta varios", () => {
+  const lista = [aviso("a", "2026-11-17T10:00:00Z"), aviso("b", "2026-11-17T10:05:00Z")];
+  assert.deepEqual(sinCerrados(lista, new Set(["a"])).map((x) => x.id), ["b"]);
+  assert.deepEqual(sinCerrados(lista, new Set()).map((x) => x.id), ["a", "b"]);
+  const junta = { ...aviso("a", "2026-11-17T10:00:00Z"), ids: ["a", "b"] };
+  assert.deepEqual(sinCerrados([junta], new Set(["a"])), [junta]);
+  assert.deepEqual(sinCerrados([junta], new Set(["a", "b"])), []);
+});
+
+test("los avisos cerrados se leen del navegador sin romperse con datos raros y se guardan sin repetir y con tope", () => {
+  assert.deepEqual(leerAvisosCerrados(null), []);
+  assert.deepEqual(leerAvisosCerrados("no es json"), []);
+  assert.deepEqual(leerAvisosCerrados('{"a":1}'), []);
+  assert.deepEqual(leerAvisosCerrados('["a", 3, "b"]'), ["a", "b"]);
+  assert.deepEqual(sumarAvisosCerrados(["a"], ["a", "b"]), ["a", "b"]);
+  const muchos = Array.from({ length: MAX_AVISOS_CERRADOS + 5 }, (_, i) => `id${i}`);
+  const r = sumarAvisosCerrados([], muchos);
+  assert.equal(r.length, MAX_AVISOS_CERRADOS);
+  assert.equal(r.at(-1), `id${MAX_AVISOS_CERRADOS + 4}`);
 });

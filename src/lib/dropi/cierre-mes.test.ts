@@ -30,9 +30,9 @@ test("cierre-mes: lee lo que devuelve la base y no se rompe con datos raros", ()
 
 test("cierre-mes: las revisiones dicen lo que entra, lo que queda y lo que conviene arreglar", () => {
   const previo = leerPrevio({ entregadas: 10, devueltas: 4, siniestros_del_mes: 1, siniestros_sin_decidir: 2, en_camino: 5, viejas_sin_terminar: 7 });
-  const r = revisionesDeCierre({ previo, alertas: { sin_pago: 3, varios_pagos: 9 }, costos: { unidadesSinCosto: 12, ordenesSinDetalle: 0 }, mesesAnterioresAbiertos: ["2026-08-01"], mes: "2026-09-01" });
+  const r = revisionesDeCierre({ previo, alertas: { sin_pago: 3, sin_guia: 9 }, costos: { unidadesSinCosto: 12, ordenesSinDetalle: 0 }, mesesAnterioresAbiertos: ["2026-08-01"], mes: "2026-09-01" });
   const ids = r.map((x) => x.id);
-  assert.deepEqual(ids, ["entran", "en_camino", "siniestros", "alerta_sin_pago", "costos", "viejas", "anteriores"]);
+  assert.deepEqual(ids, ["entran", "en_camino", "siniestros", "alerta_sin_pago", "alerta_sin_guia", "costos", "viejas", "anteriores"]);
   assert.equal(r.find((x) => x.id === "alerta_sin_pago")?.nivel, "aviso");
   assert.ok(r.find((x) => x.id === "anteriores")?.texto.includes("CIERRE AGO-2026"));
 });
