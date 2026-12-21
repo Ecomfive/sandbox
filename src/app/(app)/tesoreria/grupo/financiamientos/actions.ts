@@ -28,7 +28,7 @@ import {
   type ResumenClickup,
   type ResumenEstado,
 } from "@/lib/finanzas/financiamientos-servidor";
-import { quitarDePagoProveedor, registrarPagoProveedor, SIN_MIGRACION_1063 } from "@/lib/finanzas/pago-proveedor-servidor";
+import { quitarDePagoProveedor, registrarPagoProveedor, SIN_MIGRACION_1064 } from "@/lib/finanzas/pago-proveedor-servidor";
 
 const MODULO = "tesoreria";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -508,7 +508,7 @@ export async function crearFinanciamiento(formData: FormData): Promise<{ error?:
     // Sin fecha de devolución: la del pago al proveedor + 70 días.
     const vence = venceEscrito ?? venceSugerido(fecha);
     if (vence !== null && (!FECHA.test(vence) || vence < fecha)) return { error: "La fecha de devolución no puede ser antes de la del pago." };
-    // Pago al proveedor (1063): «» sin comprobante por ahora, «nuevo» con su comprobante, o el id de un pago al proveedor que ya existe.
+    // Pago al proveedor (1064): «» sin comprobante por ahora, «nuevo» con su comprobante, o el id de un pago al proveedor que ya existe.
     const modoProv = String(formData.get("proveedor_modo") ?? "");
     if (modoProv && modoProv !== "nuevo" && !UUID.test(modoProv)) return { error: "El pago al proveedor elegido no es válido." };
     let otrasProv: { clave: string; monto: string | number }[] = [];
@@ -570,7 +570,7 @@ export async function crearFinanciamiento(formData: FormData): Promise<{ error?:
 
 // ---------------------------------------------------------------------------------------------
 // Pago al proveedor (inicial): el comprobante de cuando el financista le pagó al proveedor y las órdenes que cubrió esa misma
-// transferencia (migración 1063, pedido de Francis el 21 dic 2026). Aparte de los pagos al financista: no cambia el estado.
+// transferencia (migración 1064, pedido de Francis el 21 dic 2026). Aparte de los pagos al financista: no cambia el estado.
 // ---------------------------------------------------------------------------------------------
 const CARPETA_PROVEEDOR = "financiamientos/proveedor/";
 const rutaDeProveedor = (ruta: unknown): ruta is string =>
@@ -671,7 +671,7 @@ export async function cambiarComprobanteProveedor(pagoId: unknown, comprobante: 
     ruta = comp.ruta;
     const supabase = createServiceClient();
     const { data: antes, error } = await supabase.from("fin_financiamiento_desembolsos").select("numero, comprobante_ruta").eq("id", pagoId).maybeSingle();
-    if (error) return { error: SIN_MIGRACION_1063 };
+    if (error) return { error: SIN_MIGRACION_1064 };
     if (!antes) return { error: "Ese pago al proveedor ya no existe." };
     const { error: e2 } = await supabase.from("fin_financiamiento_desembolsos").update({ comprobante_ruta: comp.ruta, comprobante_nombre: comp.nombre, comprobante_tipo: comp.tipo }).eq("id", pagoId);
     if (e2) return { error: e2.message };
