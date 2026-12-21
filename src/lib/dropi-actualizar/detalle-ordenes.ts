@@ -9,6 +9,8 @@ import { PRIMERA_LECTURA_DESDE } from "./partes";
 export const MAX_DETALLES = 6000;
 /** Desde cuándo van primero: el mes que se está cerrando. */
 export const DETALLE_PRIORITARIO_DESDE = "2026-09-01";
+/** Filas por respuesta de Supabase (su tope). */
+const TAMANO_PAGINA = 1000;
 
 /** Lo que sube el lector por cada orden. */
 export interface DetalleOrden {
@@ -86,11 +88,18 @@ export async function cargarOrdenesSinDetalle(supabase: SupabaseClient, codigoPa
   const ids: number[] = [];
   for (const [desde, hasta] of tramos) {
     if (ids.length >= MAX_DETALLES) break;
-    const { data, error } = await supabase.rpc("dropi_ordenes_sin_detalle", { p_pais: pais.id, p_desde: desde, p_hasta: hasta, p_max: MAX_DETALLES - ids.length });
-    if (error) return ids;
-    for (const f of (data ?? []) as { referencia: string }[]) {
-      const n = Number(f.referencia);
-      if (Number.isSafeInteger(n) && n > 0) ids.push(n);
+    // Supabase corta cada respuesta a 1.000 filas: se pide por páginas hasta juntar las que faltan o hasta que no haya más.
+    for (let pagina = 0; ids.length < MAX_DETALLES; pagina++) {
+      const { data, error } = await supabase
+        .rpc("dropi_ordenes_sin_detalle", { p_pais: pais.id, p_desde: desde, p_hasta: hasta, p_max: MAX_DETALLES })
+        .range(pagina * TAMANO_PAGINA, (pagina + 1) * TAMANO_PAGINA - 1);
+      if (error) return ids;
+      const filas = (data ?? []) as { referencia: string }[];
+      for (const f of filas) {
+        const n = Number(f.referencia);
+        if (Number.isSafeInteger(n) && n > 0 && ids.length < MAX_DETALLES) ids.push(n);
+      }
+      if (filas.length < TAMANO_PAGINA) break;
     }
   }
   return ids;

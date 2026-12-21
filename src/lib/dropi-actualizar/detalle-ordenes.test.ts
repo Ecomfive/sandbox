@@ -29,3 +29,23 @@ test("la misma orden dos veces deja una sola fila de montos (la última)", () =>
   assert.equal(montos.length, 1);
   assert.equal(montos[0].ganancia_proveedor, 6);
 });
+
+test("cargarOrdenesSinDetalle pide por páginas de 1.000 (el tope de Supabase) hasta juntar todas", async () => {
+  const { cargarOrdenesSinDetalle, MAX_DETALLES } = await import("./detalle-ordenes");
+  const total = 2500;
+  const rangos: [number, number][] = [];
+  const falso = {
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "pais" } }) }) }) }),
+    rpc: () => ({
+      range: async (desde: number, hasta: number) => {
+        rangos.push([desde, hasta]);
+        const filas = Array.from({ length: Math.max(0, Math.min(hasta + 1, total) - desde) }, (_, i) => ({ referencia: String(100000 + desde + i) }));
+        return { data: filas, error: null };
+      },
+    }),
+  };
+  const ids = await cargarOrdenesSinDetalle(falso as never, "pa", "2026-12-21");
+  assert.equal(ids.length, total);
+  assert.ok(ids.length <= MAX_DETALLES);
+  assert.deepEqual(rangos.slice(0, 3), [[0, 999], [1000, 1999], [2000, 2999]]);
+});
