@@ -57,7 +57,13 @@ test("la extensión solo sube a la carpeta temporal del sistema en SU proyecto d
 
 test("el puente solo va en las páginas del sistema y la extensión solo entra a Dropi", () => {
   const m = JSON.parse(ext("manifest.json")) as { host_permissions: string[]; content_scripts: { matches: string[] }[]; permissions: string[] };
-  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*", "https://wynexpress.com/*", "https://www.moovin.me/*", "https://tracking.puertaapuertacr.com/*"]);
+  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*", "https://wynexpress.com/*", "https://www.moovin.me/*", "https://tracking.puertaapuertacr.com/*", "https://my.zadarma.com/*"]);
+  // Zadarma (0.14.0, 19 dic 2026, Hernán): solo marca en el teléfono web de quien pulsa «Llamar» (número de 8 a 15 dígitos); no lee
+  // nada de Zadarma (ni el registro de llamadas ni la cuenta) y solo entra a /connect.
+  const fondo = ext("fondo.js");
+  const zadarma = fondo.slice(fondo.indexOf("// ── Teléfono web de Zadarma"), fondo.indexOf("async function atender("));
+  assert.ok(zadarma.includes("^\\d{8,15}$") && zadarma.includes("/connect"), "Zadarma: número validado y solo el teléfono web");
+  for (const prohibida of ["fetch(", "innerText", "textContent", "localStorage", "document.cookie", "chrome.storage"]) assert.ok(!zadarma.includes(prohibida), `Zadarma: ${prohibida}`);
   // El rastreo de Costa Rica (0.11.0, 19 dic 2026): solo lee las páginas de rastreo y de la respuesta no pasa el contacto del cliente.
   const rastreo = ext("lectores/rastreo.js");
   for (const prohibida of ["d.client", "phone", "email", "localStorage", "document.cookie"]) assert.ok(!rastreo.includes(prohibida), prohibida);
