@@ -6,6 +6,7 @@
 // cerrado. No se manda ningún aviso al cliente ni se mueve inventario (el stock salió al despachar). El contra entrega queda en Cobros como por
 // remitir, con lo que cobró Servientrega (recaudo) si lo dice (Hernán: «que salgan pendientes»). La regla, pura y con prueba: `cambioDeEntrega`.
 
+import { conciliarSalidasVenta } from "@/lib/wms/salidas-venta-servidor";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mismaTiendaUnidad } from "./ordenes-finanzas";
 import { guiaAntesDelPedido } from "./siscore";
@@ -449,6 +450,8 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
     }
   }
   const resumen = `${entregadas} órdenes pasaron a entregadas y ${devueltas} a devueltas según Monday y Servientrega.${canceladas ? ` ${canceladas} sin despachar se cancelaron (Monday las cerró).` : ""}${pendientes ? ` Faltan ${pendientes}: siguen en la próxima lectura.` : ""}${textoDeshechas}${textoCorregidas}`;
+  // WMS (21 dic 2026): lo que Monday o Servientrega movieron a entregado o devuelto ya salió: se descuenta si la tienda tiene bodega.
+  await conciliarSalidasVenta(supabase).catch(() => undefined);
   if (entregadas + devueltas + canceladas + deshechas + corregidas.reabiertas + corregidas.devueltas > 0)
     await supabase.from("historial_auditoria").insert({ usuario_nombre: quien, accion: "entregas_monday_servientrega", entidad: "ven_ordenes", entidad_id: null, detalle: resumen });
   return { entregadas, devueltas, resumen };

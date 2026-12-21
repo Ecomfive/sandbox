@@ -12,6 +12,7 @@ import type { OrdenVenta } from "../ventas/matriz";
 import { leerTiendasShopify, ordenDeShopify, siguientePagina, type TiendaShopify } from "./shopify";
 import { leerConexiones } from "../ventas/conexion-tienda";
 import { sincronizarFases } from "../ventas/sincronizar-fases";
+import { conciliarSalidasVenta } from "../wms/salidas-venta-servidor";
 import { appsDeEntorno, tokenDeApp } from "../tienda/shopify-app";
 import { completarTelefonosDeOrdenes } from "../tienda/telefono-cliente";
 import { aplicarVinculosDeOrdenes } from "../tienda/productos-shopify";
@@ -52,6 +53,8 @@ export async function guardarOrdenesShopify(supabase: SupabaseClient, ordenes: O
   const deExcel = ordenes.filter((o) => origenes.has(o.origen_clave) && origenes.get(o.origen_clave) !== "shopify");
   const r = await guardarLoteOrdenes(supabase, "shopify", completas);
   await sincronizarFases(supabase, ordenes);
+  // WMS (21 dic 2026): lo que ya salió de una tienda con bodega se descuenta del inventario (o se anota en «sombra»). Nunca falla la sincronización.
+  await conciliarSalidasVenta(supabase).catch(() => undefined);
   for (const o of deExcel) {
     const cambio: Record<string, unknown> = { estado_pago: o.estado_pago, actualizado_en: new Date().toISOString() };
     if (o.estado_entrega === "cancelada" || o.estado_entrega === "devuelta") cambio.estado_entrega = o.estado_entrega;
