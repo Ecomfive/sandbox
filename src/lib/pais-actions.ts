@@ -8,7 +8,8 @@ import { getUsuarioActual, getUsuarioIdSesion } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { UN_ANO_SEGUNDOS, opcionesCookiePreferencia } from "@/lib/seguridad/opciones-cookie";
 
-export async function setPaisActual(codigo: string) {
+/** `recargar` en falso: el que llama carga la página por su cuenta (el selector de arriba, 21 dic 2026) y la respuesta no trae la página entera. */
+export async function setPaisActual(codigo: string, recargar: boolean = true) {
   // Solo países que existen y ya están abiertos (los «Pronto» no).
   if (!PAISES_NAV.some((p) => p.codigo === codigo && !p.pronto)) return;
   // Ni uno fuera de los países permitidos de la persona (migración 0087).
@@ -31,5 +32,5 @@ export async function setPaisActual(codigo: string) {
         // sin más: la cookie manda
       }
     });
-  refresh();
+  if (recargar !== false) refresh();
 }

@@ -10,6 +10,17 @@ import { setPaisActual } from "@/lib/pais-actions";
 import { setPlataformaActual } from "@/lib/plataforma-actions";
 import { plataformaDe, type Plataforma, type PlataformaId } from "@/lib/plataformas";
 
+/**
+ * Después de cambiar el país o la plataforma se carga la página de nuevo (21 dic 2026, velocidad): antes se esperaba en la pantalla vieja a que la nueva estuviera
+ * completa, con sus partes lentas (7 a 9 s); así sale enseguida la pantalla de carga y lo demás llega por partes. Al cambiar de país se quitan de la dirección la
+ * tienda y el pedido abiertos, que eran del país anterior.
+ */
+function cargarDeNuevo(otroPais: boolean) {
+  const url = new URL(window.location.href);
+  if (otroPais) for (const k of ["tienda", "pedido"]) url.searchParams.delete(k);
+  window.location.assign(url.toString());
+}
+
 function GloboIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" {...props}>
@@ -76,7 +87,10 @@ export function SelectorContexto({ pais, plataforma, plataformas, permitidos = n
                 cerrar(true);
                 if (p.codigo !== pais) {
                   setDestino(p.nombre);
-                  startTransition(() => setPaisActual(p.codigo));
+                  startTransition(async () => {
+                    await setPaisActual(p.codigo, false);
+                    cargarDeNuevo(true);
+                  });
                 }
               }}
               className={claseOpcionMenu}
@@ -103,7 +117,10 @@ export function SelectorContexto({ pais, plataforma, plataformas, permitidos = n
                     cerrar(true);
                     if (p.id !== plataforma) {
                       setDestino(p.nombre);
-                      startTransition(() => setPlataformaActual(p.id));
+                      startTransition(async () => {
+                        await setPlataformaActual(p.id, false);
+                        cargarDeNuevo(false);
+                      });
                     }
                   }}
                   className={claseOpcionMenu}
