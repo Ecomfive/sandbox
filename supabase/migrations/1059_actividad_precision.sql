@@ -4,7 +4,7 @@
 --                   la tolerancia de 5 minutos con que se cuenta el minuto trabajado. Los minutos de antes quedan en null («sin dato»).
 --   `latido_en`:    el instante exacto en que llegó el aviso (el minuto se redondea y pierde los segundos), para revisar cualquier minuto dudoso.
 -- No cambia ninguna regla ni ningún minuto ya guardado. Solo servidor (RLS ya activado sin políticas). Se puede correr más de una vez.
--- Reversa: supabase/rollbacks/1058_rollback.sql
+-- Reversa: supabase/rollbacks/1059_rollback.sql
 
 alter table actividad_minutos add column if not exists uso_hace_seg smallint check (uso_hace_seg is null or uso_hace_seg between 0 and 32767);
 alter table actividad_minutos add column if not exists latido_en timestamptz;

@@ -20,7 +20,7 @@ export interface MinutoTrabajado {
   minuto: string;
   ruta: string;
   dispositivo?: Dispositivo | null;
-  /** Segundos que hacía del último mouse o teclado cuando llegó el aviso (migración 1058); null en los minutos de antes. */
+  /** Segundos que hacía del último mouse o teclado cuando llegó el aviso (migración 1059); null en los minutos de antes. */
   usoHaceSeg?: number | null;
 }
 
@@ -105,7 +105,7 @@ export interface Jornada {
   mensajes: number;
   /**
    * El uso «estricto» (21 dic 2026): de los minutos que ya guardan los segundos desde el último uso (`conDato`), cuántos tuvieron uso dentro del propio minuto (`conUso`),
-   * sin la tolerancia de 5 minutos con que se cuenta un minuto trabajado. Sin minutos con dato (días anteriores a la migración 1058), `conDato` es 0.
+   * sin la tolerancia de 5 minutos con que se cuenta un minuto trabajado. Sin minutos con dato (días anteriores a la migración 1059), `conDato` es 0.
    */
   usoEstricto: { conDato: number; conUso: number };
 }

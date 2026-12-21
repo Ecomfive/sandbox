@@ -63,7 +63,7 @@ export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHor
   const consultaPerfiles = supabase.from("perfiles").select("id, nombre, email").eq("activo", true);
   const [perfiles, minutos, auditoria, mensajes] = await Promise.all([
     soloPersona ? consultaPerfiles.eq("id", soloPersona) : consultaPerfiles,
-    // Sin la migración 1058 no hay «segundos desde el último uso» y sin la 0242 no hay dispositivo: los minutos salen igual.
+    // Sin la migración 1059 no hay «segundos desde el último uso» y sin la 0242 no hay dispositivo: los minutos salen igual.
     traerMinutos("usuario_id, minuto, ruta, dispositivo, uso_hace_seg")
       .then((r) => (r.error ? traerMinutos("usuario_id, minuto, ruta, dispositivo") : r))
       .then((r) => (r.error ? traerMinutos("usuario_id, minuto, ruta") : r)),

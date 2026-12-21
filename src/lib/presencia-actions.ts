@@ -31,7 +31,7 @@ export async function registrarActividad(ruta?: string, trabajando?: boolean, us
   const opciones = { onConflict: "usuario_id,minuto", ignoreDuplicates: true };
   const dispositivo = dispositivoDeAgente((await headers()).get("user-agent"));
   const uso = typeof usoHaceSeg === "number" && Number.isFinite(usoHaceSeg) ? Math.min(32_767, Math.max(0, Math.round(usoHaceSeg))) : null;
-  // De lo más completo a lo más simple: sin las migraciones 1058 (uso y hora exacta) o 0242 (dispositivo), el minuto se guarda igual.
+  // De lo más completo a lo más simple: sin las migraciones 1059 (uso y hora exacta) o 0242 (dispositivo), el minuto se guarda igual.
   const intentos: Record<string, unknown>[] = [{ ...fila, dispositivo, uso_hace_seg: uso, latido_en: llegada }, { ...fila, dispositivo }, fila];
   for (const f of intentos) {
     const { error } = await supabase.from("actividad_minutos").upsert(f, opciones);

@@ -14,7 +14,9 @@ import {
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { after } from "next/server";
-import { compilarFlujos, esDeUnFlujo } from "./flujos-icomfly";
+import { esDeUnFlujo } from "./flujos-icomfly";
+import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./flujos-compartidos";
+import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { herramientaIcomfly, herramientasIcomfly, textosDeFlujosDeIcomfly } from "./icomfly";
 import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
 import {
@@ -154,48 +156,35 @@ export async function leerChat(
   return {
     conversacionId,
     telefonoContacto: typeof contacto === "string" ? contacto : null,
-    mensajes: conOrigen(supabase, tiendaId, conNombres),
+    mensajes: await conOrigen(supabase, tiendaId, conNombres),
     botPausado,
     pausadoPor,
     flujosPausados,
   };
 }
 
-// Los textos de los flujos de cada tienda, para saber si un mensaje del equipo sin nombre lo mandó un flujo o una persona (18 dic 2026). Se leen de iComfly una vez cada 30 minutos por
-// tienda y por servidor, en segundo plano (el chat no espera): mientras no estén, el mensaje dice «Equipo o flujo de iComfly». Es de la tienda, no de una persona.
-const VIGENCIA_FLUJOS_MS = 30 * 60_000;
-const VIGENCIA_FLUJOS_SIN_DATOS_MS = 5 * 60_000;
-const flujosDeLaTienda = new Map<string, { vence: number; reconocedores: RegExp[]; cargando: boolean }>();
+// Los textos de los flujos de cada tienda, para saber si un mensaje del equipo sin nombre lo mandó un flujo o una persona (18 dic 2026). Se leen de iComfly cada 30 minutos, en segundo
+// plano (el chat no espera), y se comparten por la base entre las copias del servidor (`flujos-compartidos.ts`): solo mientras nadie los haya leído el mensaje dice «Equipo o flujo de
+// iComfly». Son de la tienda, no de una persona.
+const claveFlujos = (tiendaId: string) => `flujos_icomfly|${tiendaId}`;
 
-function reconocedoresDeFlujos(supabase: SupabaseClient, tiendaId: string): RegExp[] | null {
-  const hoy = Date.now();
-  const guardado = flujosDeLaTienda.get(tiendaId);
-  if (guardado && (guardado.vence > hoy || guardado.cargando)) return guardado.reconocedores.length ? guardado.reconocedores : null;
-  flujosDeLaTienda.set(tiendaId, { vence: guardado?.vence ?? 0, reconocedores: guardado?.reconocedores ?? [], cargando: true });
-  const cargar = async () => {
-    let reconocedores: RegExp[] = [];
+const reconocedoresDeFlujos = memoriaDeFlujos<SupabaseClient>({
+  leerBase: (tiendaId, supabase) => leerDeLaBase<FlujosGuardados>(supabase, claveFlujos(tiendaId), VIGENCIA_GUARDADA_MS),
+  guardarBase: (tiendaId, datos, supabase) => guardarEnLaBase(supabase, claveFlujos(tiendaId), datos),
+  leerIcomfly: async (tiendaId, supabase) => (await textosDeFlujosDeIcomfly(supabase, tiendaId)).textos,
+  enSegundoPlano: (tarea) => {
     try {
-      const r = await textosDeFlujosDeIcomfly(supabase, tiendaId);
-      reconocedores = compilarFlujos(r.textos);
+      after(() => tarea);
     } catch {
-      // Sin los flujos, los mensajes sin nombre siguen diciendo «Equipo o flujo de iComfly».
+      // Fuera de una petición (un script) la lectura sigue sola.
     }
-    // Lo que no se pudo leer se vuelve a intentar pronto; lo leído vale media hora.
-    flujosDeLaTienda.set(tiendaId, { vence: Date.now() + (reconocedores.length ? VIGENCIA_FLUJOS_MS : VIGENCIA_FLUJOS_SIN_DATOS_MS), reconocedores, cargando: false });
-  };
-  const promesa = cargar();
-  try {
-    after(() => promesa);
-  } catch {
-    // Fuera de una petición (un script) la lectura sigue sola.
-  }
-  return guardado?.reconocedores.length ? guardado.reconocedores : null;
-}
+  },
+});
 
 /** A cada mensaje del equipo sin nombre, de texto, le dice si es de un flujo o lo escribió una persona; si todavía no se leyeron los flujos, no dice nada. */
-function conOrigen(supabase: SupabaseClient, tiendaId: string, mensajes: MensajeChat[]): MensajeChat[] {
+async function conOrigen(supabase: SupabaseClient, tiendaId: string, mensajes: MensajeChat[]): Promise<MensajeChat[]> {
   if (!mensajes.some((m) => m.de === "equipo" && !m.autor && m.tipo === "text" && m.texto)) return mensajes;
-  const flujos = reconocedoresDeFlujos(supabase, tiendaId);
+  const flujos = await reconocedoresDeFlujos(tiendaId, supabase);
   if (!flujos) return mensajes;
   return mensajes.map((m) => (m.de === "equipo" && !m.autor && m.tipo === "text" && m.texto ? { ...m, origenSinNombre: esDeUnFlujo(m.texto, flujos) ? ("flujo" as const) : ("persona" as const) } : m));
 }
