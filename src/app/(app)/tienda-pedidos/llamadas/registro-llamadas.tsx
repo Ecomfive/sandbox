@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { FilaLlamada } from "@/components/tienda/llamadas-pedido";
 import { anilloFoco } from "@/components/ui/field";
-import { registroLlamadas, type RegistroLlamadas } from "../llamadas-actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
+import type { RegistroLlamadas } from "../llamadas-actions";
 
 /** El registro de llamadas del país: quién llamó, a qué pedido, cuándo, si contestó y cuánto duró (lo último que dice Zadarma). */
 export function RegistroDeLlamadas() {
@@ -12,7 +13,7 @@ export function RegistroDeLlamadas() {
   // Plegable (se abre desplegado) y, desplegado, muestra las 30 más nuevas hasta pedir todas.
   const [abierto, setAbierto] = useState(true);
   const [todas, setTodas] = useState(false);
-  const cargar = useCallback(() => empezar(async () => setDatos(await registroLlamadas().catch(() => ({ pais: "", disponible: false, llamadas: [], motivo: "No se pudo leer el registro." })))), []);
+  const cargar = useCallback(() => empezar(async () => setDatos(await leerDelServidor("registroLlamadas").catch(() => ({ pais: "", disponible: false, llamadas: [], motivo: "No se pudo leer el registro." })))), []);
   useEffect(() => {
     cargar();
   }, [cargar]);

@@ -346,6 +346,18 @@ export async function anotarAutor(
     );
 }
 
+/**
+ * Lo que va después de mandar (anotar el autor del mensaje) no hace esperar a la asesora (21 dic 2026, «se queda pegado al enviar»): corre cuando la respuesta ya salió.
+ * Fuera de una petición (pruebas, tareas) se hace en el momento.
+ */
+function despues(tarea: () => Promise<unknown>) {
+  try {
+    after(() => tarea().catch(() => undefined));
+  } catch {
+    void tarea().catch(() => undefined);
+  }
+}
+
 /** Pausa el bot si todavía estaba activo en el chat de ese teléfono. */
 async function asegurarBotPausado(
   supabase: SupabaseClient,
@@ -353,6 +365,13 @@ async function asegurarBotPausado(
   telefono: string,
   personaNombre: string,
 ): Promise<boolean> {
+  // Cómo está el bot lo guarda el sistema (`tienda_chat_conversaciones`): si ya está pausado, no hace falta leer todo el chat en iComfly antes de mandar (21 dic 2026).
+  const { data: fila } = await supabase.from("tienda_chat_conversaciones").select("bot_pausado, conversacion_id").eq("tienda_id", tiendaId).eq("telefono", telefono).limit(1).maybeSingle();
+  if (fila?.bot_pausado === true) return true;
+  if (fila?.conversacion_id) {
+    const p = await pausarBot(supabase, tiendaId, telefono, Number(fila.conversacion_id), true, personaNombre);
+    return !p.error;
+  }
   const leido = await leerChat(supabase, tiendaId, telefono);
   let botPausado = "error" in leido ? false : leido.botPausado;
   if (!botPausado) {
@@ -385,7 +404,7 @@ export async function enviarTexto(
     { telefono, mensaje: texto },
   );
   if ("error" in r) return { error: r.error, botPausado };
-  await anotarAutor(supabase, tiendaId, telefono, persona);
+  despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
   return { botPausado };
 }
 
@@ -406,7 +425,7 @@ export async function enviarMedia(
   if ("error" in llamada) return { error: llamada.error, botPausado };
   const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
   if ("error" in r) return { error: r.error, botPausado };
-  await anotarAutor(supabase, tiendaId, telefono, persona);
+  despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
   return { botPausado };
 }
 
@@ -442,7 +461,29 @@ const cachePlantillas = new Map<
   { vence: number; plantillas: PlantillaChat[] }
 >();
 
-/** Las plantillas aprobadas de la tienda, con su texto (guardadas 10 minutos, salvo si se pide `forzar`). */
+/** Las plantillas guardadas en la base (`ven_config`), para todas las copias del servidor: así abrir las plantillas no espera a iComfly (21 dic 2026). */
+const clavePlantillas = (tiendaId: string) => `plantillas-icomfly|${tiendaId}`;
+/** Pasado esto, lo guardado se muestra igual pero se vuelve a leer de iComfly por detrás. */
+const PLANTILLAS_FRESCAS_MS = 10 * 60_000;
+/** Pasado esto, lo guardado ya no se usa: se espera a iComfly. */
+const PLANTILLAS_VIEJAS_MS = 7 * 24 * 3600_000;
+const refrescandoPlantillas = new Set<string>();
+
+async function plantillasGuardadas(supabase: SupabaseClient, tiendaId: string): Promise<{ plantillas: PlantillaChat[]; en: number } | null> {
+  try {
+    const { data } = await supabase.from("ven_config").select("valor, actualizado_en").eq("clave", clavePlantillas(tiendaId)).maybeSingle();
+    const lista = (data?.valor as { plantillas?: PlantillaChat[] } | null)?.plantillas;
+    const en = Date.parse(String(data?.actualizado_en ?? ""));
+    return Array.isArray(lista) && Number.isFinite(en) ? { plantillas: lista, en } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Las plantillas aprobadas de la tienda, con su texto. Rápido (21 dic 2026, las asesoras: «tarda en cargar las plantillas»): primero lo de la memoria, luego lo
+ * guardado en la base; si tiene más de 10 minutos se muestra igual y se actualiza por detrás. `forzar` (el botón «Actualizar») lee de iComfly en el momento.
+ */
 export async function plantillasAprobadas(
   supabase: SupabaseClient,
   tiendaId: string,
@@ -451,7 +492,21 @@ export async function plantillasAprobadas(
   if (!forzar) {
     const c = cachePlantillas.get(tiendaId);
     if (c && c.vence > Date.now()) return c.plantillas;
+    const g = await plantillasGuardadas(supabase, tiendaId);
+    const edad = g ? Date.now() - g.en : Infinity;
+    if (g && edad < PLANTILLAS_VIEJAS_MS) {
+      cachePlantillas.set(tiendaId, { vence: Date.now() + Math.max(60_000, PLANTILLAS_FRESCAS_MS - edad), plantillas: g.plantillas });
+      if (edad > PLANTILLAS_FRESCAS_MS && !refrescandoPlantillas.has(tiendaId)) {
+        refrescandoPlantillas.add(tiendaId);
+        despues(() => plantillasDeIcomfly(supabase, tiendaId).finally(() => refrescandoPlantillas.delete(tiendaId)));
+      }
+      return g.plantillas;
+    }
   }
+  return plantillasDeIcomfly(supabase, tiendaId);
+}
+
+async function plantillasDeIcomfly(supabase: SupabaseClient, tiendaId: string): Promise<PlantillaChat[] | { error: string }> {
   const r = await herramientaIcomfly(
     supabase,
     tiendaId,
@@ -462,16 +517,18 @@ export async function plantillasAprobadas(
   const lista = (
     (r.datos as { plantillas?: Record<string, unknown>[] })?.plantillas ?? []
   ).filter((p) => String(p.status ?? "").toUpperCase() === "APPROVED");
+  // El texto de cada una, de 8 en 8 sin esperar a que termine el grupo (antes iban en grupos de 6, uno tras otro).
   const plantillas: PlantillaChat[] = [];
-  for (let i = 0; i < lista.length; i += 6) {
-    const lote = await Promise.all(
-      lista.slice(i, i + 6).map(async (p) => {
+  let siguiente = 0;
+  let incompleta = false;
+  const leerUna = async (p: Record<string, unknown>): Promise<PlantillaChat> => {
         const v = await herramientaIcomfly(
           supabase,
           tiendaId,
           "ver_plantilla_whatsapp",
           { nombre: String(p.name), idioma: String(p.language ?? "es") },
         );
+        if ("error" in v) incompleta = true;
         const d = "datos" in v ? (v.datos as Record<string, unknown>) : {};
         const fuente = (d.plantilla ?? d) as Record<string, unknown>;
         const componentes = Array.isArray(fuente.components)
@@ -505,15 +562,27 @@ export async function plantillasAprobadas(
           variables,
           etiquetas: variables.map((n) => ejemplos.get(n) || `variable ${n}`),
         };
-      }),
-    );
-    plantillas.push(...lote);
-  }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(8, lista.length) }, async () => {
+      while (siguiente < lista.length) {
+        const p = lista[siguiente++];
+        plantillas.push(await leerUna(p));
+      }
+    }),
+  );
   plantillas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   cachePlantillas.set(tiendaId, {
-    vence: Date.now() + 10 * 60_000,
+    vence: Date.now() + (incompleta ? 60_000 : PLANTILLAS_FRESCAS_MS),
     plantillas,
   });
+  // Se guarda para las demás copias del servidor solo si llegó el texto de todas (una a medias no se queda una semana).
+  if (!incompleta)
+    despues(() =>
+      Promise.resolve(
+        supabase.from("ven_config").upsert({ clave: clavePlantillas(tiendaId), valor: { plantillas }, actualizado_en: new Date().toISOString() }, { onConflict: "clave" }),
+      ),
+    );
   return plantillas;
 }
 
@@ -542,7 +611,7 @@ export async function enviarPlantilla(
     },
   );
   if ("error" in r) return { error: r.error };
-  await anotarAutor(supabase, tiendaId, telefono, persona);
+  despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
   return { texto: rellenarPlantilla(plantilla.cuerpo, plantilla.valores) };
 }
 

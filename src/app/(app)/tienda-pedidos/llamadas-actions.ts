@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
@@ -97,6 +98,22 @@ export interface LlamadasDelPedido {
 }
 
 /** Las llamadas de un pedido (las más nuevas primero), completadas con el historial de Zadarma. */
+/**
+ * Lo que dice Zadarma de las llamadas (duración, grabación) se espera como mucho 1,5 s (21 dic 2026, velocidad: antes hasta 20 s y la ficha se quedaba esperando). Si
+ * tarda más, se termina después de responder y aparece en la siguiente lectura.
+ */
+async function completarSinTrabar(supabase: ReturnType<typeof createServiceClient>, cuenta: CuentaZadarma) {
+  const tarea = completarLlamadas(supabase, cuenta).catch(() => undefined);
+  const listo = await Promise.race([tarea.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 1_500))]);
+  if (!listo) {
+    try {
+      after(() => tarea);
+    } catch {
+      // fuera de una petición: la tarea sigue sola
+    }
+  }
+}
+
 export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPedido> {
   const usuario = await getUsuarioActual();
   if (!usuario || !ve(usuario)) return { disponible: false, motivo: "Sin acceso.", puedeLlamar: false, llamadas: [] };
@@ -104,7 +121,7 @@ export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPed
   if (!p) return { disponible: false, motivo: "No se encontró el pedido.", puedeLlamar: false, llamadas: [] };
   const cuenta = cuentaZadarma(p.codigoPais);
   const supabase = createServiceClient();
-  if (cuenta) await completarLlamadas(supabase, cuenta);
+  if (cuenta) await completarSinTrabar(supabase, cuenta);
   // Las del pedido y las que se le hicieron a su teléfono (también desde el teléfono web de Zadarma, aunque no se sepa de qué pedido eran).
   const c = cola8(p.telefono);
   const filtro = c.length === 8 ? `orden_id.eq.${p.id},telefono.like.*${c}` : `orden_id.eq.${p.id}`;
@@ -278,7 +295,7 @@ export async function registroLlamadas(): Promise<RegistroLlamadas> {
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const cuenta = cuentaZadarma(pais.codigo);
-  if (cuenta) await completarLlamadas(supabase, cuenta);
+  if (cuenta) await completarSinTrabar(supabase, cuenta);
   const { data, error } = await supabase
     .from("ven_llamadas")
     .select(`${COLUMNAS}, ven_ordenes(unidad_id)`)

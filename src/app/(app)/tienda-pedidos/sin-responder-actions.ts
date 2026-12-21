@@ -1,6 +1,7 @@
 "use server";
 
 import { requireAlgunModulo } from "@/lib/auth";
+import { compartida } from "@/lib/compartir-lectura";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
@@ -33,10 +34,15 @@ export async function filasSinResponder(tiendaIds: string[], conLeidos = false):
   if (!ids.length) return NADA;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  // Solo las tiendas del país y de la persona.
-  const tiendas = [];
-  for (const t of (await cargarTiendas(supabase, pais.id)).tiendas) if (ids.includes(t.id) && !(await sinAccesoATiendas(supabase, [t.id]))) tiendas.push(t);
+  // Solo las tiendas del país y de la persona (todas a la vez, no una tras otra).
+  const delPais = (await cargarTiendas(supabase, pais.id)).tiendas.filter((t) => ids.includes(t.id));
+  const permitidas = await Promise.all(delPais.map(async (t) => ((await sinAccesoATiendas(supabase, [t.id])) ? null : t)));
+  const tiendas = permitidas.filter((t) => t !== null);
   if (!tiendas.length) return NADA;
+  // Velocidad (21 dic 2026): con el filtro encendido esto se volvía a calcular entero (con iComfly) cada vez que se abría o cambiaba de pedido. Lo calculado hace
+  // menos de 5 s se comparte, también entre las asesoras que miran las mismas tiendas.
+  const clave = `sin-responder|${pais.codigo}|${tiendas.map((t) => t.id).sort().join(",")}|${conLeidos === true}`;
+  return compartida(clave, 5_000, async () => {
   const [pendientes, fuente] = await Promise.all([cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo), fuenteFinanzas(supabase, tiendas, pais.codigo)]);
   const chats = conLeidos === true ? [...pendientes.sinResponder, ...pendientes.leidos] : pendientes.sinResponder;
   const avisos = pendientes.avisos.filter((a) => !a.startsWith("Sin conectar"));
@@ -89,4 +95,5 @@ export async function filasSinResponder(tiendaIds: string[], conLeidos = false):
   }
   salida.filas.sort((a, b) => b.creado.localeCompare(a.creado));
   return salida;
+  });
 }

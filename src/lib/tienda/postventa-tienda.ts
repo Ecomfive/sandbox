@@ -82,8 +82,11 @@ export function casoDeFila(x: Record<string, unknown>): CasoPedido {
 /** Los casos de cada pedido, del más nuevo al más viejo. Sin la tabla, vacío. */
 export async function postventaDeOrdenes(supabase: SupabaseClient, ids: string[]): Promise<Map<string, CasoPedido[]>> {
   const mapa = new Map<string, CasoPedido[]>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await supabase.from("mon_postventa").select(COLUMNAS).in("orden_id", ids.slice(i, i + 200)).is("archivado_en", null).order("creado_monday", { ascending: false });
+  // Los grupos de 200 a la vez (21 dic 2026, velocidad: antes uno tras otro). Cada pedido cae en un solo grupo, así que su orden no cambia.
+  const grupos: string[][] = [];
+  for (let i = 0; i < ids.length; i += 200) grupos.push(ids.slice(i, i + 200));
+  const respuestas = await Promise.all(grupos.map((g) => supabase.from("mon_postventa").select(COLUMNAS).in("orden_id", g).is("archivado_en", null).order("creado_monday", { ascending: false })));
+  for (const { data, error } of respuestas) {
     if (error) return mapa;
     for (const x of (data ?? []) as Record<string, unknown>[]) {
       const id = String(x.orden_id);

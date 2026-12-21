@@ -11,7 +11,7 @@ import type { PedidoFila } from "@/lib/tienda/datos";
 import type { ChatPorAtender } from "@/lib/tienda/por-atender";
 import { marcarChatTienda, type DestinoChat } from "./chat-actions";
 import { ChatsEnEspera } from "./chats-en-espera";
-import { filasSinResponder, type FilasSinResponder } from "./sin-responder-actions";
+import type { FilasSinResponder } from "./sin-responder-actions";
 
 // El numerito de WhatsApp y el filtro «WhatsApp sin responder» de Pedidos y de Confirmación (3 dic 2026, pedido de Jhokser): las mismas conversaciones en las
 // dos pantallas, estén o no en la lista de pedidos que se está mirando.
@@ -240,7 +240,7 @@ export function useFilasSinResponder(tiendaIds: string[], activo: boolean, senal
     let vivo = true;
     const t = setTimeout(
       () =>
-        void filasSinResponder(clave.split(","), conLeidos)
+        void leerDelServidor("filasSinResponder", clave.split(","), conLeidos)
           .then((filas) => vivo && setDatos({ clave, filas }))
           .catch(() => vivo && setDatos({ clave, filas: { filas: [], mensajes: {}, avisos: ["No se pudo leer los chats. Vuelve a pulsar el botón."] } })),
       0,
