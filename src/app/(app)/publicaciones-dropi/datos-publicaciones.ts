@@ -303,6 +303,10 @@ export async function cargarPublicaciones(supabase: SupabaseClient, paisId: stri
 
   const datos = filasR.data ?? [];
   const nombrePorId = new Map(datos.map((d) => [d.id, d.nombre as string]));
+  // Las unidades por publicación (migración 1061) van aparte: sin la migración, todas valen 1 y la lista abre igual.
+  const unidadesPorId = new Map<string, number>();
+  const unidadesR = await supabase.from("dropi_publicaciones").select("id, unidades_publicacion").eq("pais_id", paisId).gt("unidades_publicacion", 1);
+  if (!unidadesR.error) for (const x of unidadesR.data ?? []) unidadesPorId.set(x.id as string, Number(x.unidades_publicacion) || 1);
   // Los datos para Dropi de las «Sin publicar» (migración 0151) van aparte: sin la migración, ninguno.
   const datosBorradores = new Map<string, unknown>();
   const idsBorrador = datos.filter((d) => d.estado_publicacion === "borrador").map((d) => d.id);
@@ -411,6 +415,7 @@ export async function cargarPublicaciones(supabase: SupabaseClient, paisId: stri
       relacionados: ((d.relacionados as string[] | null) ?? []).map((x) => nombrePorId.get(x)).filter((x): x is string => !!x),
       deClickup: !!d.clickup_id,
       sku: d.sku_maestro_id ? (skus.get(d.sku_maestro_id as string) ?? null) : null,
+      unidadesPublicacion: unidadesPorId.get(d.id as string) ?? 1,
       sugerencia: sugerencias.get(d.id) ?? null,
       enCamino: camino?.unidades ?? 0,
       // Lo que todavía se cotiza (01 - Cotizar y 02 - Cotizado) del producto; de un compuesto, lo de sus componentes.

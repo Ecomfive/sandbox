@@ -128,3 +128,18 @@ test("costosPorMes: coste de los relacionados, lo demás aparte y las órdenes s
   assert.equal(sep.productos.find((p) => p.dropiId === 999)?.estado, "por_revisar");
   assert.equal(sep.productos[0].dropiId, 100);
 });
+
+test("una publicación de varias unidades (un pack con el producto simple) cuesta N veces el producto", () => {
+  const conPack = armarMapaPublicaciones([
+    { id: "u1", numero: 1, nombre: "Crema", dropi_id: "200", sku_maestro_id: "crema", estado_publicacion: "activo" },
+    { id: "u2", numero: 2, nombre: "Crema pack 2", dropi_id: "201", sku_maestro_id: "crema", estado_publicacion: "activo", unidades_publicacion: 2 },
+    { id: "u3", numero: 3, nombre: "Crema con dato raro", dropi_id: "202", sku_maestro_id: "crema", estado_publicacion: "activo", unidades_publicacion: 0 },
+  ]);
+  const c = { mapa: conPack, cat };
+  assert.equal(costearProducto(c, 200, "Crema", "2026-09-10", null).costoUnitario, 1.5);
+  assert.equal(costearProducto(c, 201, "Crema pack 2", "2026-09-10", null).costoUnitario, 3);
+  // Un dato raro (0, vacío) vale 1: nunca deja el costo en cero.
+  assert.equal(costearProducto(c, 202, "Crema", "2026-09-10", null).costoUnitario, 1.5);
+  // Y la orden de 3 packs cuesta 3 × 2 × el producto.
+  assert.equal(costearOrden(c, [{ dropiProductoId: 201, nombre: "Crema pack 2", cantidad: 3, precio: 18.49 }], "2026-09-10").costo, 9);
+});

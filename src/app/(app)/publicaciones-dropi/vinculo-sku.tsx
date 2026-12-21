@@ -13,7 +13,7 @@ import { ETIQUETA_SUGERENCIA } from "@/lib/publicaciones/vincular";
 import { crearProducto } from "../producto/actions";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { CrearProductoPanel } from "../producto/crear-producto-panel";
-import { vincularSkuPublicacion } from "./actions";
+import { cambiarUnidadesPublicacion, vincularSkuPublicacion } from "./actions";
 import { CrearProductoDePublicacion } from "./crear-producto-de-publicacion";
 import type { FilaPublicacion } from "./def-publicaciones";
 
@@ -79,6 +79,13 @@ export function VinculoSku({
     </div>
   );
 
+  const guardarUnidades = (n: number) =>
+    empezar(async () => {
+      const r = await cambiarUnidadesPublicacion(p.id, n).catch(() => ({ error: "No se pudo guardar las unidades." }));
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast("Unidades guardadas");
+    });
+
   if (p.sku && !cambiando)
     return (
       <div className="flex flex-col gap-3">
@@ -111,6 +118,25 @@ export function VinculoSku({
             )}
           </span>
         </div>
+        <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>Unidades de este producto en la publicación</span>
+          <input
+            type="number"
+            min={1}
+            max={20}
+            step={1}
+            defaultValue={p.unidadesPublicacion}
+            key={p.unidadesPublicacion}
+            disabled={!puedeEscribir || pendiente}
+            aria-label="Unidades del producto vinculado en esta publicación"
+            onBlur={(e) => {
+              const n = Number(e.currentTarget.value);
+              if (Number.isInteger(n) && n !== p.unidadesPublicacion) guardarUnidades(n);
+            }}
+            className="h-8 w-16 rounded-md border border-border-control bg-card px-2 text-sm text-foreground"
+          />
+          <span>Un pack de 2 con el producto simple lleva 2: el costo de cada venta es 2 veces el del producto. Si el producto vinculado ya es el compuesto del pack, déjalo en 1.</span>
+        </label>
       </div>
     );
 

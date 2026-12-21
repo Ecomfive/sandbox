@@ -8,7 +8,7 @@
 // Lógica pura (con prueba en `costos-pedidos.test.ts`) y, al final, los cargadores de Supabase. Solo Panamá tiene hoja de costos.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { traerTodasConError } from "@/lib/supabase/paginar";
 import { agregarPadres, cargarCatalogoCostos } from "@/lib/finanzas/cargar-hoja-costos";
 import { costoDetalleEn, type CatalogoCostos, type CompraUsada } from "@/lib/finanzas/hoja-costos";
 
@@ -36,17 +36,25 @@ export interface PublicacionCosto {
   dropiId: string;
   skuId: string | null;
   estadoPublicacion: string | null;
+  /** Cuántas unidades del producto vinculado lleva esta publicación (un pack de 2 = 2): el costo de una venta es N × el del producto. 1 si no se dice. */
+  unidades: number;
 }
+
+/** Las unidades de una publicación: un entero de 1 en adelante (sin el dato o algo raro, 1). */
+export const unidadesDe = (v: unknown): number => {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+};
 
 /** Cada ID de Dropi con las publicaciones que lo tienen (un ID puede estar en dos: la repetida o un combo «7231-7679»). */
 export type MapaPublicaciones = Map<number, PublicacionCosto[]>;
 
-export function armarMapaPublicaciones(filas: { id: string; numero: number | null; nombre: string; dropi_id: string | null; sku_maestro_id: string | null; estado_publicacion: string | null }[]): MapaPublicaciones {
+export function armarMapaPublicaciones(filas: { id: string; numero: number | null; nombre: string; dropi_id: string | null; sku_maestro_id: string | null; estado_publicacion: string | null; unidades_publicacion?: number | null }[]): MapaPublicaciones {
   const mapa: MapaPublicaciones = new Map();
   for (const f of filas) {
     const ids = [...new Set(String(f.dropi_id ?? "").split(/[^0-9]+/).filter(Boolean).map(Number))].filter((n) => Number.isSafeInteger(n));
     for (const id of ids) {
-      mapa.set(id, [...(mapa.get(id) ?? []), { id: f.id, numero: f.numero, nombre: f.nombre, dropiId: String(f.dropi_id), skuId: f.sku_maestro_id, estadoPublicacion: f.estado_publicacion }]);
+      mapa.set(id, [...(mapa.get(id) ?? []), { id: f.id, numero: f.numero, nombre: f.nombre, dropiId: String(f.dropi_id), skuId: f.sku_maestro_id, estadoPublicacion: f.estado_publicacion, unidades: unidadesDe(f.unidades_publicacion) }]);
     }
   }
   return mapa;
@@ -129,7 +137,8 @@ export function costearProducto(ctx: ContextoCostos, dropiId: number | null, nom
   const detalle = costoDetalleEn(ctx.cat, vinculo.skuId, finDeMes(fecha));
   if (!detalle || !(detalle.costo > 0))
     return { estado: "sin_costo", motivo: "El producto no tiene una compra con costo en la hoja de Costos de producto", publicacion: vinculo.publicacion, skuId: vinculo.skuId, costoUnitario: null, usadas: [], esEnvio: false };
-  return { estado: "relacionado", motivo: null, publicacion: vinculo.publicacion, skuId: vinculo.skuId, costoUnitario: detalle.costo, usadas: detalle.usadas, esEnvio: false };
+  // Una publicación de N unidades (un pack) cuesta N veces el producto vinculado.
+  return { estado: "relacionado", motivo: null, publicacion: vinculo.publicacion, skuId: vinculo.skuId, costoUnitario: r2(detalle.costo * vinculo.publicacion.unidades), usadas: detalle.usadas, esEnvio: false };
 }
 
 export interface CostoOrden {
@@ -226,10 +235,13 @@ export function costosPorMes(filas: FilaLineasMes[], ctx: ContextoCostos): MesCo
 
 /** Las publicaciones de Gestión de IDs Dropi de un país, listas para buscar por ID de Dropi. */
 export async function cargarMapaPublicaciones(supabase: SupabaseClient, paisId: string): Promise<MapaPublicaciones> {
-  const filas = await traerTodasLasFilas<{ id: string; numero: number | null; nombre: string; dropi_id: string | null; sku_maestro_id: string | null; estado_publicacion: string | null }>((d, h) =>
-    supabase.from("dropi_publicaciones").select("id, numero, nombre, dropi_id, sku_maestro_id, estado_publicacion").eq("pais_id", paisId).not("dropi_id", "is", null).order("id").range(d, h),
-  );
-  return armarMapaPublicaciones(filas);
+  type Fila = { id: string; numero: number | null; nombre: string; dropi_id: string | null; sku_maestro_id: string | null; estado_publicacion: string | null; unidades_publicacion?: number | null };
+  // Sin la migración 1061 (unidades por publicación) la columna no existe: se pide sin ella y todas valen 1.
+  for (const columnas of ["id, numero, nombre, dropi_id, sku_maestro_id, estado_publicacion, unidades_publicacion", "id, numero, nombre, dropi_id, sku_maestro_id, estado_publicacion"]) {
+    const r = await traerTodasConError<Fila>(async (d, h) => (await supabase.from("dropi_publicaciones").select(columnas).eq("pais_id", paisId).not("dropi_id", "is", null).order("id").range(d, h)) as unknown as { data: Fila[] | null; error: unknown });
+    if (!r.error) return armarMapaPublicaciones(r.data ?? []);
+  }
+  throw new Error("No se pudieron leer las publicaciones de Gestión de IDs Dropi.");
 }
 
 /** Todo lo que hace falta para costear: las publicaciones de Gestión de IDs y la hoja de Costos de producto (con los padres de las variantes). */

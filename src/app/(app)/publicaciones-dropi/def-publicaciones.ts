@@ -93,6 +93,8 @@ export interface FilaPublicacion {
   deClickup: boolean;
   /** El producto de Producto vinculado. */
   sku: SkuResumen | null;
+  /** Cuántas unidades de ese producto lleva la publicación (un pack de 2 = 2; el costo de una venta es N × el del producto). Sin la migración 1061, 1. */
+  unidadesPublicacion: number;
   /** Unidades de su producto vinculado que vienen en camino (órdenes que ya salieron y no han llegado) en este país; 0 si no hay. Si el producto es un compuesto (pack o combo), las de sus componentes. */
   enCamino: number;
   /** Unidades del producto vinculado que están en órdenes todavía en cotización (01 - Cotizar y 02 - Cotizado): se sabe cuánto se piensa pedir, aún no viene. */
