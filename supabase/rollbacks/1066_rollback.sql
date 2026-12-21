@@ -1,0 +1,1 @@
+-- Reversa de 1066: la función vuelve a la de la 1065 (entregadas, devueltas y en camino): vuelve a correr supabase/migrations/1065_dropi_detalle_ordenes.sql.
