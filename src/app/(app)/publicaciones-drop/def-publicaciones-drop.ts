@@ -3,6 +3,7 @@ import type { EtapaCotizacion } from "@/lib/compras/en-camino";
 import { ETIQUETA_ESTADO_DROP, type EstadoDrop } from "@/lib/publicaciones-drop/acciones";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
 import type { DefTabla } from "@/lib/tabla/motor";
+import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
 
 /** Por debajo de esto, una publicación activa tiene «Poco stock» (las mismas 100 unidades de Gestión de IDs Dropi; Drop no da las ventas). */
 export const POCO_STOCK_DROP = 100;
@@ -124,6 +125,7 @@ export const DEF_PUBLICACIONES_DROP: DefTabla<FilaPublicacionDrop> = {
   clave: "publicaciones-drop",
   campos: [
     { id: "nombre", etiqueta: "Nombre", tipo: "texto", valor: (f) => f.nombre },
+    campoProductoVinculado((f) => f.producto),
     { id: "skuDrop", etiqueta: "SKU de Drop", tipo: "texto", valor: (f) => f.skuDrop },
     {
       id: "idDrop",

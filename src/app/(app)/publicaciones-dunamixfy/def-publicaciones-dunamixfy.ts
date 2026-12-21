@@ -2,6 +2,7 @@ import type { EtapaCotizacion } from "@/lib/compras/en-camino";
 import type { CambioPrecioEsperando } from "@/lib/publicaciones/precios-plataforma-actions";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
 import type { DefTabla } from "@/lib/tabla/motor";
+import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
 
 /** Por debajo de esto, un producto tiene «Poco stock» (las mismas 100 unidades de Gestión de IDs Dropi, Drop y Effi). */
 export const POCO_STOCK_DUNAMIXFY = 100;
@@ -72,6 +73,7 @@ export const DEF_PUBLICACIONES_DUNAMIXFY: DefTabla<FilaPublicacionDunamixfy> = {
   clave: "publicaciones-dunamixfy",
   campos: [
     { id: "nombre", etiqueta: "Nombre", tipo: "texto", valor: (f) => f.nombre },
+    campoProductoVinculado((f) => f.producto),
     { id: "idDunamixfy", etiqueta: "ID de Dunamixfy", tipo: "texto", valor: (f) => f.idDunamixfy },
     { id: "skuDunamixfy", etiqueta: "SKU en Dunamixfy", tipo: "texto", valor: (f) => f.skuDunamixfy },
     { id: "categoria", etiqueta: "Categoría", tipo: "texto", valor: (f) => f.categoria },

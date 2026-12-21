@@ -2,6 +2,7 @@ import type { EtapaCotizacion } from "@/lib/compras/en-camino";
 import type { BodegaConVentas } from "@/lib/effi/dropshippers";
 import { MARGEN_BAJO } from "@/lib/publicaciones/publicacion";
 import type { DefTabla } from "@/lib/tabla/motor";
+import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
 
 /** Por debajo de esto, un artículo tiene «Poco stock» (las mismas 100 unidades de Gestión de IDs Dropi y Drop). */
 export const POCO_STOCK_EFFI = 100;
@@ -81,6 +82,7 @@ export const DEF_PUBLICACIONES_EFFI: DefTabla<FilaPublicacionEffi> = {
   clave: "publicaciones-effi",
   campos: [
     { id: "nombre", etiqueta: "Nombre", tipo: "texto", valor: (f) => f.nombre },
+    campoProductoVinculado((f) => f.producto),
     { id: "idEffi", etiqueta: "ID de Effi", tipo: "texto", valor: (f) => f.idEffi },
     { id: "referencia", etiqueta: "Referencia", tipo: "texto", valor: (f) => f.referencia },
     { id: "categoria", etiqueta: "Categoría", tipo: "texto", valor: (f) => f.categoria },
