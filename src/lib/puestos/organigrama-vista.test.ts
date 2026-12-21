@@ -1,0 +1,33 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { armarArbol } from "./organigrama";
+import { coincide, colorArea, columnasPorArea, puestosEnRama } from "./organigrama-vista";
+
+const p = (id: string, area: string, reportaA: string | null = null) => ({ id, nombre: id, area, reportaA, plazas: 1, activo: true });
+
+test("los puestos bajo la raíz van en una columna por área, en el orden de las áreas", () => {
+  const [raiz] = armarArbol([p("dir", "Dirección"), p("mkt", "Marketing", "dir"), p("cm", "Dirección", "dir"), p("cfo", "Administración y Finanzas", "dir"), p("af", "Administración y Finanzas", "cfo")]);
+  const columnas = columnasPorArea(raiz.hijos);
+  assert.deepEqual(columnas.map((c) => c.area), ["Dirección", "Marketing", "Administración y Finanzas"]);
+  assert.equal(puestosEnRama(columnas[2].nodos[0]), 2);
+  assert.equal(puestosEnRama(raiz), 5);
+});
+
+test("un área que no está en la lista va al final", () => {
+  const [raiz] = armarArbol([p("dir", "Dirección"), p("x", "Otra", "dir"), p("v", "Ventas", "dir")]);
+  assert.deepEqual(columnasPorArea(raiz.hijos).map((c) => c.area), ["Ventas", "Otra"]);
+});
+
+test("busca por puesto, área o persona, sin tildes", () => {
+  const puesto = { nombre: "Gestión de IDs", area: "Operaciones", ocupantes: [{ nombre: "Nicol Muñoz", email: "n@x.com" }] };
+  assert.ok(coincide(puesto, "gestion"));
+  assert.ok(coincide(puesto, "MUNOZ"));
+  assert.ok(coincide(puesto, "operaciones"));
+  assert.ok(!coincide(puesto, "compras"));
+  assert.ok(!coincide(puesto, "  "));
+});
+
+test("cada área tiene su color y una desconocida cae en gris", () => {
+  assert.match(colorArea("Ventas"), /azul/);
+  assert.equal(colorArea("Nueva"), "bg-muted text-foreground");
+});
