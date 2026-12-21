@@ -17,7 +17,7 @@ interface Orden {
   status: string;
 }
 
-async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }, viejas?: unknown) {
+async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }, viejas?: unknown, detalles?: unknown) {
   const llamadas: { from: string; until: string; texto: string }[] = [];
   const subidos: Record<string, unknown> = {};
   const respuesta = (cuerpo: unknown) => ({ ok: true, status: 200, json: async () => cuerpo });
@@ -37,6 +37,13 @@ async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }
       const delRango = ordenes.filter((o) => o.created_at.slice(0, 10) >= from && o.created_at.slice(0, 10) <= until && (!texto || String(o.id) === texto));
       const start = Number(p.get("start"));
       return respuesta({ isSuccess: true, objects: delRango.slice(start, start + Number(p.get("result_number"))).map((o) => ({ ...o, orderdetails: [] })) });
+    }
+    // El detalle de una orden (0.15.0): trae la cantidad por producto, lo que Dropi paga al proveedor y el flete.
+    const detalle = u.pathname.match(/^\/api\/orders\/myorders\/(\d+)$/);
+    if (detalle) {
+      const o = ordenes.find((x) => String(x.id) === detalle[1]);
+      if (!o) return respuesta({ isSuccess: true, objects: null });
+      return respuesta({ isSuccess: true, objects: { ...o, amount_earned_supplier: "29.97", shipping_amount: "9.35", discounted_amount: "9.35", orderdetails: [{ product_id: 8980, variation_id: null, quantity: "3.00", supplier_price: "9.99", product: { id: 8980, sku: "X", name: "Producto" } }] } });
     }
     if (u.pathname === "/api/historywallet" || u.pathname === "/api/withdrawal") return respuesta({ objects: [] });
     return respuesta({ is_successful: true, data: { record: [] }, objects: [] });
@@ -68,9 +75,9 @@ async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }
     RegExp,
     Math,
   });
-  const dropiDiario = vm.runInContext(`${codigo}\n;dropiDiario`, contexto) as (s: unknown, d: unknown, sa?: unknown, v?: unknown) => Promise<{ error: string | null; resultado: { pedidos: number; viejas: { pedidas: number; leidas: number; noEncontradas: number } | null } | null }>;
+  const dropiDiario = vm.runInContext(`${codigo}\n;dropiDiario`, contexto) as (s: unknown, d: unknown, sa?: unknown, v?: unknown, de?: unknown) => Promise<{ error: string | null; resultado: { pedidos: number; viejas: { pedidas: number; leidas: number; noEncontradas: number } | null } | null }>;
   const subida = { pedidos: "https://x/pedidos", cartera: "https://x/cartera", retiros: "https://x/retiros", stock: "https://x/stock" };
-  const estado = await dropiDiario(subida, dias, undefined, viejas);
+  const estado = await dropiDiario(subida, dias, undefined, viejas, detalles);
   return { estado, llamadas, subidos };
 }
 
@@ -105,4 +112,22 @@ test("lector de Dropi: sin órdenes viejas lee lo de siempre", async () => {
   assert.equal(estado.resultado?.pedidos, 1);
   assert.equal(estado.resultado?.viejas, null);
   assert.ok(llamadas.every((l) => !l.texto));
+});
+
+test("lector de Dropi: pide el detalle de cada orden y sube su cantidad, pago esperado y flete", async () => {
+  const ordenes = [{ id: 701, created_at: `${mas(hoy, -2)}T10:00:00Z`, status: "ENTREGADO" }, { id: 702, created_at: `${mas(hoy, -3)}T10:00:00Z`, status: "ENTREGADO" }];
+  const { estado, subidos } = await leer(ordenes, { pedidos: 30, cartera: 7 }, undefined, [701, 702, 999, 701, "x", -4]);
+  assert.equal(estado.error, null);
+  // La 701 repetida se pide una vez; «x» y -4 no valen; la 999 no existe en Dropi.
+  assert.deepEqual(JSON.parse(JSON.stringify(estado.resultado)).detalle, { pedidas: 3, leidas: 2, noEncontradas: 1 });
+  const subido = subidos["https://x/pedidos"] as { detalles: { id: number; ganancia: number; flete: number; lineas: { quantity: number; precio_proveedor: number }[] }[] };
+  const d = subido.detalles.find((x) => x.id === 701)!;
+  assert.deepEqual([d.ganancia, d.flete, d.lineas[0].quantity, d.lineas[0].precio_proveedor], [29.97, 9.35, 3, 9.99]);
+  assert.deepEqual(subido.detalles.map((x) => x.id).sort(), [701, 702]);
+});
+
+test("lector de Dropi: sin detalles no los pide y sube una lista vacía", async () => {
+  const { estado, subidos } = await leer([{ id: 1, created_at: `${mas(hoy, -2)}T10:00:00Z`, status: "ENTREGADO" }], { pedidos: 30, cartera: 7 });
+  assert.equal(estado.resultado?.pedidos, 1);
+  assert.deepEqual((subidos["https://x/pedidos"] as { detalles: unknown[] }).detalles, []);
 });

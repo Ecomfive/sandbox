@@ -27,7 +27,7 @@ import {
   type ClaveParte,
   type Sitio,
 } from "@/lib/dropi-actualizar/partes";
-import { archivosSubidos, empezarActualizacion, marcarPartesConError, ordenesViejasSinTerminar, procesarParte, subidasDeLector, terminarActualizacion } from "./actions";
+import { archivosSubidos, empezarActualizacion, marcarPartesConError, ordenesSinDetalle, ordenesViejasSinTerminar, procesarParte, subidasDeLector, terminarActualizacion } from "./actions";
 import type { Corrida, UltimaParte } from "./datos";
 import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
@@ -102,6 +102,10 @@ function textoAvance(lector: ClaveLector, a: AvanceLector | null): string {
     if (a.fase === "viejas") {
       const v = (a as { viejas?: { pedidas?: number; leidas?: number; noEncontradas?: number } }).viejas;
       return `Releyendo órdenes viejas sin terminar: ${n((v?.leidas ?? 0) + (v?.noEncontradas ?? 0))} de ${n(v?.pedidas)}…`;
+    }
+    if (a.fase === "detalle") {
+      const v = (a as { detalle?: { pedidas?: number; leidas?: number; noEncontradas?: number } }).detalle;
+      return `Leyendo el detalle de cada orden (cantidad y pago esperado): ${n((v?.leidas ?? 0) + (v?.noEncontradas ?? 0))} de ${n(v?.pedidas)}…`;
     }
     if (a.fase === "cartera") return `Leyendo la cartera: ${n(a.cartera)} movimientos…`;
     if (a.fase === "retiros") return "Leyendo los retiros…";
@@ -306,7 +310,9 @@ export function PanelActualizarDropi({
                 : null;
             // Las órdenes de más de 30 días que siguen sin terminar en el sistema (extensión 0.13.0; una anterior no las lee): el lector las vuelve a pedir una por una.
             const viejas = lector.startsWith("proveedor") ? (await ordenesViejasSinTerminar(pais).catch(() => ({ viejas: [] }))).viejas : [];
-            await pedirExtension({ tipo: "lanzar", lector, subida, dias: primera, viejas }, 45000);
+            // Panamá (0.15.0): las órdenes que todavía no se han leído al detalle (cantidad por producto y pago esperado).
+            const detalles = lector === "proveedor" ? (await ordenesSinDetalle(pais).catch(() => ({ detalles: [] }))).detalles : [];
+            await pedirExtension({ tipo: "lanzar", lector, subida, dias: primera, viejas, detalles }, 45000);
           } else {
             for (const p of suyas) ponerPaso(p, { estado: "leyendo", detalle: "Leyendo en Dropi…" });
             ponerAvance(textoAvance(lector, previo));

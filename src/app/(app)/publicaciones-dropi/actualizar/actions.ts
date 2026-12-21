@@ -15,6 +15,7 @@ import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-
 import { ingerirVentas, type MovimientosDropi, type ResumenDropi } from "@/lib/dropi-actualizar/ingerir-ventas";
 import { AUTO_DROPI, LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, paisesDropiDe, tocaAutomatica, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
 import { cargarViejasSinTerminar, type OrdenVieja } from "@/lib/dropi-actualizar/viejas";
+import { cargarOrdenesSinDetalle, ingerirDetalles, type DetalleOrden } from "@/lib/dropi-actualizar/detalle-ordenes";
 import { guardarProductosDroplatam, guardarVentasDroplatam } from "@/lib/droplatam/guardar";
 import type { LecturaProductosDroplatam } from "@/lib/droplatam/lectura";
 import { guardarPedidosDunamixfy, guardarProductosDunamixfy } from "@/lib/dunamixfy/guardar";
@@ -47,6 +48,17 @@ export async function ordenesViejasSinTerminar(pais: string): Promise<{ viejas: 
   const codigo = String(pais ?? "").toLowerCase();
   if (!["pa", "cr", "mx"].includes(codigo) || !paisesDropiDe(usuario.paisesPermitidos).includes(codigo as ReturnType<typeof paisesDropiDe>[number])) return { viejas: [] };
   return { viejas: await cargarViejasSinTerminar(createServiceClient(), codigo) };
+}
+
+/**
+ * Las órdenes de Dropi de Panamá que todavía no se han leído al detalle (21 dic 2026, extensión 0.15.0): el listado no trae la cantidad de cada producto ni lo que Dropi
+ * le paga al proveedor; el detalle de cada orden sí. El lector las pide una por una. Con un error no se pasa ninguna: la lectura sigue como siempre.
+ */
+export async function ordenesSinDetalle(pais: string): Promise<{ detalles: number[] }> {
+  const usuario = await usuarioPermitido();
+  const codigo = String(pais ?? "").toLowerCase();
+  if (!["pa", "cr", "mx"].includes(codigo) || !paisesDropiDe(usuario.paisesPermitidos).includes(codigo as ReturnType<typeof paisesDropiDe>[number])) return { detalles: [] };
+  return { detalles: await cargarOrdenesSinDetalle(createServiceClient(), codigo) };
 }
 
 const falta = (m: string) => /does not exist|schema cache/i.test(m);
@@ -195,9 +207,11 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
     let resumen = "";
     let datos: Record<string, unknown> = {};
     if (p.tipo === "pedidos") {
-      const l = await bajar<{ desde: string; hasta: string; pedidos: PedidoDropi[] }>(supabase, id, archivo("pedidos"));
+      const l = await bajar<{ desde: string; hasta: string; pedidos: PedidoDropi[]; detalles?: DetalleOrden[] }>(supabase, id, archivo("pedidos"));
       const r = await ingerirPedidos(supabase, codigo, l.pedidos, log);
-      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${r.crm !== null ? ` · ${n(r.crm)} del CRM al día` : ""}`;
+      // El detalle de cada orden (0.15.0), después de los pedidos: marca las cantidades como leídas para que la lectura diaria no las pise.
+      const det = Array.isArray(l.detalles) && l.detalles.length ? await ingerirDetalles(supabase, codigo, l.detalles, log) : null;
+      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${r.crm !== null ? ` · ${n(r.crm)} del CRM al día` : ""}${det ? ` · ${n(det.montos)} órdenes con su cantidad y pago esperado` : ""}`;
       datos = r;
     } else if (p.tipo === "cartera") {
       const r = await ingerirCartera(supabase, codigo, await bajar<FilaCartera[]>(supabase, id, archivo("cartera")));

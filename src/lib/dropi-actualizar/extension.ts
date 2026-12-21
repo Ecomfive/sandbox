@@ -12,7 +12,7 @@ export type MensajeExtension =
   | { tipo: "hola" }
   | { tipo: "sesion"; pais: Sitio | "tw" | "siscore"; abrir: boolean }
   | { tipo: "mostrar"; pais: Sitio | "tw" | "siscore" }
-  | { tipo: "lanzar"; lector: ClaveLector | "tuwinner" | "siscore" | "competencia_drop"; subida: Record<string, string>; dias?: { pedidos: number; cartera: number } | null; /** SISCORE (0.8.3): guía → estado de las ya cerradas, que no se vuelven a rastrear. */ saltar?: Record<string, string>; viejas?: [number, string][] }
+  | { tipo: "lanzar"; lector: ClaveLector | "tuwinner" | "siscore" | "competencia_drop"; subida: Record<string, string>; dias?: { pedidos: number; cartera: number } | null; /** SISCORE (0.8.3): guía → estado de las ya cerradas, que no se vuelven a rastrear. */ saltar?: Record<string, string>; viejas?: [number, string][]; /** Las órdenes que el sistema todavía no tiene leídas al detalle (0.15.0): el lector pide la cantidad, el pago esperado y el flete de cada una. */ detalles?: number[] }
   | { tipo: "avance"; lector: ClaveLector | "tuwinner" | "siscore" | "competencia_drop" }
   /** La actualización automática terminó o no tocaba (0.10.0): la extensión cierra su pestaña y anota cuándo volver a intentar (`proxima`, ISO). */
   | { tipo: "auto-fin"; proxima: string | null }
