@@ -17,6 +17,7 @@ export interface FilaGuia {
   dias: number;
   alerta: CodigoAlerta;
   pagado: number;
+  gananciaEsperada: number | null;
   nPagos: number;
   fechaPago: string | null;
   correcciones: number;
@@ -102,6 +103,7 @@ export function TablaGuias({ guias, codigoPais }: { guias: FilaGuia[]; codigoPai
                     <td className="px-3 py-2 text-right tabular-nums">
                       {g.pagado > 0 ? dinero(g.pagado) : "—"}
                       {g.nPagos > 1 && <span className="ml-1 text-xs text-muted-foreground">({g.nPagos} pagos)</span>}
+                      {g.gananciaEsperada !== null && Math.abs(g.gananciaEsperada - g.pagado) > 0.01 && <span className="block text-xs text-muted-foreground">debía {dinero(g.gananciaEsperada)}</span>}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{g.correcciones > 0 ? dinero(g.correcciones) : "—"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{g.movimientos.length ? dinero(g.neto) : "—"}</td>

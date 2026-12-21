@@ -12,12 +12,17 @@
 //   JSON.stringify(window.__dropiDiario)
 // Panamá, 22 oct 2026: unos 15.000 pedidos en 30 días, ~250 movimientos de cartera por día, 140 retiros, 414 productos.
 //
+// 0.15.0 (21 dic 2026, revisión de septiembre de María José): el listado de pedidos NO trae la cantidad de cada producto, ni lo que Dropi le paga al proveedor, ni el flete
+// (una orden de 3 unidades contaba 1). Sí los trae el detalle de cada orden (/api/orders/myorders/<número>). `detalles` ([número, …], hasta 6.000): las órdenes que el sistema
+// todavía no tiene leídas; el lector pide el detalle de cada una (4 a la vez, con pausas) y sube `detalles` junto a los pedidos: [{ id, status, ganancia, flete, descuento,
+// lineas: [{ product_id, variation_id, quantity, precio_proveedor }] }]. Solo lee.
+//
 // 0.13.0 (19 dic 2026, cierre de septiembre): (1) Dropi no deja pedir más de 90 días de pedidos de una vez («El rango de fechas no puede exceder 90 días»,
 // responde 200 con la lista vacía): una lectura larga («Traer historial completo») salía con 0 pedidos sin avisar. Ahora se lee por tramos de 60 días.
 // (2) `viejas`: las órdenes de más de 30 días que el sistema todavía tiene sin terminar, como [[id, "AAAA-MM-DD"], …]. La lectura diaria solo mira los últimos 30
 // días, así que esas nunca se actualizaban. Se piden una por una (textToSearch = el número, un día antes y un día después de su fecha) y se suben con las demás.
 
-async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, viejas) {
+async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, viejas, detalles) {
   const estado = (window.__dropiDiario = { fase: "inicio", pedidos: 0, cartera: 0, retiros: 0, productos: 0, inicio: new Date().toISOString(), fin: null, resultado: null, error: null });
   const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
   try {
@@ -117,6 +122,41 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
       }
     }
 
+    // 1c. El detalle de cada orden que el sistema todavía no tiene leída (0.15.0): la cantidad por producto, lo que Dropi paga al proveedor y el flete.
+    const numero = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    const resumirDetalle = (o) => ({
+      id: o.id, status: o.status, ganancia: numero(o.amount_earned_supplier), flete: numero(o.shipping_amount), descuento: numero(o.discounted_amount),
+      lineas: (o.orderdetails || []).map((d) => ({ product_id: d.product_id ?? d.product?.id ?? null, variation_id: d.variation_id ?? null, quantity: numero(d.quantity), precio_proveedor: numero(d.supplier_price) })),
+    });
+    const idsDetalle = [...new Set((Array.isArray(detalles) ? detalles : []).filter((n) => Number.isSafeInteger(n) && n > 0))].slice(0, 6000);
+    const detallesLeidos = [];
+    if (idsDetalle.length) {
+      estado.fase = "detalle";
+      estado.detalle = { pedidas: idsDetalle.length, leidas: 0, noEncontradas: 0 };
+      let siguiente = 0;
+      let abortar = false;
+      const trabajador = async () => {
+        while (siguiente < idsDetalle.length && !abortar) {
+          const id = idsDetalle[siguiente++];
+          try {
+            const o = (await pedir(`https://${api}/api/orders/myorders/${id}`)).objects;
+            if (o && o.id === id) {
+              detallesLeidos.push(resumirDetalle(o));
+              estado.detalle.leidas++;
+            } else estado.detalle.noEncontradas++;
+          } catch (e) {
+            if (/401/.test(String(e?.message))) {
+              abortar = true;
+              throw e;
+            }
+            estado.detalle.noEncontradas++;
+          }
+          await espera(250);
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, trabajador));
+    }
+
     // 2. Cartera: los movimientos de la billetera, con las columnas del Excel «Descargar en Excel» (las que espera el cargador).
     estado.fase = "cartera";
     const cartera = new Map();
@@ -183,11 +223,11 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
       const r = await fetch(url, { method: "PUT", headers: { "x-upsert": "true", "content-type": "application/json" }, body: new Blob([JSON.stringify(obj)], { type: "application/json" }) });
       if (!r.ok) throw new Error(`No se pudo subir la lectura (${r.status}).`);
     };
-    await subir(subida.pedidos, { desde: desdePedidos, hasta: hoy, pedidos: [...pedidos.values()] });
+    await subir(subida.pedidos, { desde: desdePedidos, hasta: hoy, pedidos: [...pedidos.values()], detalles: detallesLeidos });
     await subir(subida.cartera, [...cartera.values()]);
     await subir(subida.retiros, retiros);
     await subir(subida.stock, stock);
-    estado.resultado = { desde: desdePedidos, hasta: hoy, pedidos: pedidos.size, viejas: estado.viejas ?? null, cartera: cartera.size, retiros: retiros.length, productos: productos.length, segundos: Math.round((Date.now() - new Date(estado.inicio).getTime()) / 1000) };
+    estado.resultado = { desde: desdePedidos, hasta: hoy, pedidos: pedidos.size, viejas: estado.viejas ?? null, detalle: estado.detalle ?? null, cartera: cartera.size, retiros: retiros.length, productos: productos.length, segundos: Math.round((Date.now() - new Date(estado.inicio).getTime()) / 1000) };
   } catch (e) {
     estado.error = String(e?.message ?? e);
   }

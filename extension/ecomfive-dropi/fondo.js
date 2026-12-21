@@ -8,7 +8,7 @@
 //   { tipo: "hola" }                              → { version }
 //   { tipo: "sesion", pais: "pa"|"cr"|"mx", abrir } → { pestana, hay, tipoUsuario, tienda, vence }  (abrir: crea la pestaña si falta)
 //   { tipo: "mostrar", pais }                     → pone la pestaña de Dropi de ese país al frente (la crea si falta)
-//   { tipo: "lanzar", lector, subida, dias, saltar, viejas } → arranca el lector en la pestaña (sin esperarlo); `dias` solo en la primera lectura
+//   { tipo: "lanzar", lector, subida, dias, saltar, viejas, detalles } → arranca el lector en la pestaña (sin esperarlo); `dias` solo en la primera lectura
 //                                                   de un país ({ pedidos, cartera }: Costa Rica trae desde el 1 de septiembre)
 //   { tipo: "avance", lector }                    → lo que lleva el lector (window.__dropiDiario / __ventasDropi, sin el detalle)
 //   { tipo: "auto-fin", proxima }                 → la actualización automática terminó o no tocaba: cierra su pestaña y anota la próxima
@@ -20,6 +20,9 @@
 //                                                   → { ok } | { error, sesion?: "falta"|"otra", conflicto? }
 //   { tipo: "zadarma-llamar", numero }            → marca el número en el teléfono web de Zadarma (my.zadarma.com/connect)
 //                                                   → { ok } (marcó) | { abierta } (lo abrió con el número escrito) | { error, sesion?: "falta", ocupado? }
+//
+// 0.15.0 (21 dic 2026): `detalles` ([número, …], hasta 6.000): las órdenes de Dropi que el sistema todavía no tiene leídas al detalle; el lector de pedidos pide el detalle de cada una (cantidad por
+// producto, lo que Dropi le paga al proveedor y el flete) y lo sube junto a los pedidos.
 //
 // 0.14.1 (19 dic 2026): el número va al teléfono web con «+» delante. Sin él, Zadarma le pone el código del país de la cuenta (Panamá, 507) y marcaba 507 584… o 507 506….
 //
@@ -342,6 +345,8 @@ async function atender(m, remitente) {
       const viejas = Array.isArray(m.viejas)
         ? m.viejas.filter((v) => Array.isArray(v) && Number.isSafeInteger(v[0]) && v[0] > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(v[1]))).slice(0, 1000).map((v) => [v[0], String(v[1])])
         : null;
+      // Las órdenes de Dropi que el sistema todavía no tiene leídas al detalle (0.15.0): solo números, con tope.
+      const detalles = Array.isArray(m.detalles) ? m.detalles.filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 6000) : null;
       const t = await pestana(l.pais, true, !!l.frente);
       // Un lector que lee una página fija (la competencia, en el Catálogo de Drop): la pestaña va ahí antes de leer.
       if (l.ruta && new URL(t.url || ORIGEN[l.pais]).pathname !== l.ruta) {
@@ -351,11 +356,11 @@ async function atender(m, remitente) {
       await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", files: [l.archivo] });
       await enPagina(
         t.id,
-        (funcion, s, dd, sa, vi) => {
-          window[funcion](s, dd || undefined, sa || undefined, vi || undefined);
+        (funcion, s, dd, sa, vi, de) => {
+          window[funcion](s, dd || undefined, sa || undefined, vi || undefined, de || undefined);
           return "iniciado";
         },
-        [l.funcion, subida, dias, saltar, viejas],
+        [l.funcion, subida, dias, saltar, viejas, detalles],
       );
       await chrome.storage.session.set({ [`pestana-${m.lector}`]: t.id });
       // La pestaña del sistema que lo pidió, para devolverla al frente cuando termine.

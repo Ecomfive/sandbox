@@ -15,7 +15,7 @@ export interface ItemRevision {
 }
 
 /** El orden en que pidió María José verlas; las que no nombró van detrás. */
-const ORDEN: CodigoAlerta[] = ["pagada_sin_entregar", "sin_pago", "pagada_y_cobrada", "cobro_sin_pago", "sin_guia", "devolucion_sin_llegada"];
+const ORDEN: CodigoAlerta[] = ["pagada_sin_entregar", "sin_pago", "pago_distinto", "pagada_y_cobrada", "cobro_sin_pago", "sin_guia", "devolucion_sin_llegada"];
 
 /** Todas las alertas (aunque tengan 0), con su cantidad, y al final «Producto sin costo» si se puede calcular (unidades sin costo del mes). */
 export function itemsDeRevision(porAlerta: Partial<Record<CodigoAlerta, number>>, unidadesSinCosto: number | null, hrefCostos: string): ItemRevision[] {

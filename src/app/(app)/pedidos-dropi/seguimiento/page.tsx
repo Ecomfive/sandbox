@@ -74,6 +74,7 @@ export default async function SeguimientoGuiasPage({ searchParams }: { searchPar
       dias: diasDesde(g.fecha, hoy),
       alerta: g.alerta,
       pagado: g.pagado,
+      gananciaEsperada: g.gananciaEsperada,
       nPagos: g.nPagos,
       fechaPago: g.fechaPago,
       correcciones: g.correcciones,
