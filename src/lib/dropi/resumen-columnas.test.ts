@@ -38,3 +38,11 @@ test("columna derecha: ganancia, comisión B280, coste y la billetera separada",
   assert.equal(conCoste[0].lineas.find((l) => l.etiqueta === "Coste de productos entregados")?.valor, 300.46);
   assert.equal(conCoste[0].lineas.filter((l) => l.tipo === "aviso").length, 2);
 });
+
+test("columna derecha: la compensación por garantía se abre en sus cinco partes y suman el total", () => {
+  const gasto = columnaDinero(sep)[1].lineas;
+  const v = (e: string) => gasto.find((l) => l.etiqueta === e)?.valor ?? NaN;
+  const partes = ["Flete por garantía", "Flete por recolección de garantía", "Devolución de dinero por garantía", "Indemnizaciones", "Otras salidas con guía"].map(v);
+  assert.ok(partes.every((x) => !Number.isNaN(x)), "salen los cinco renglones");
+  assert.equal(Math.round(partes.reduce((a, b) => a + b, 0) * 100) / 100, v("Total compensación por garantía"));
+});

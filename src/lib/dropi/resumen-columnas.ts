@@ -88,7 +88,12 @@ export function columnaDinero(m: MesDropi): BloqueColumna[] {
       titulo: "Billetera: lo que es gasto",
       nota: "Por la fecha del cobro.",
       lineas: [
-        { etiqueta: "Compensación por garantía (fletes, devoluciones, indemnizaciones)", valor: r2(gastoGarantia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Total compensación por garantía", valor: r2(gastoGarantia), formato: "dinero", tipo: "detalle", nota: "La suma de los cinco renglones de abajo." },
+        { etiqueta: "Flete por garantía", valor: r2(m.flete_garantia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Flete por recolección de garantía", valor: r2(m.flete_recoleccion_garantia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Devolución de dinero por garantía", valor: r2(m.devolucion_garantia), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Indemnizaciones", valor: r2(m.indemnizaciones), formato: "dinero", tipo: "detalle" },
+        { etiqueta: "Otras salidas con guía", valor: r2(m.otras_salidas_guia), formato: "dinero", tipo: "detalle", nota: "Correcciones de estado de guía y reversos de órdenes." },
         { etiqueta: "Otros cobros sin guía (almacenamiento, stand…)", valor: r2(m.otros_cobros_sin_guia), formato: "dinero", tipo: "detalle" },
         { etiqueta: "Total gasto", valor: r2(gasto), formato: "dinero", tipo: "total" },
       ],

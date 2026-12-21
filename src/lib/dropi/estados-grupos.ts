@@ -1,6 +1,6 @@
 // Los estados de los pedidos de Dropi agrupados como los usa Hernán para cerrar el mes (Pedidos Dropi › Pedidos, 19 dic 2026):
 // Terminados (ya tienen resultado), Decides tú (siniestros que se resuelven uno por uno), En camino (siguen en la calle y entran
-// al cierre del mes en que terminen), No cuentan (cancelados y rechazados) y Por revisar (un estado que el sistema no conoce:
+// al cierre del mes en que terminen), No cuentan (cancelados y rechazados) y Sin clasificar (un estado que el sistema no conoce:
 // nunca se esconde, para que alguien lo clasifique). Sin React, para poder probarlo.
 
 export type GrupoEstadoId = "terminados" | "decides" | "en_camino" | "no_cuentan" | "revisar";
@@ -18,7 +18,7 @@ export const GRUPOS_ESTADO: InfoGrupoEstado[] = [
   { id: "decides", titulo: "Decides tú", ayuda: "Siniestros: tú decides uno por uno si se reclaman, se cobran o se dan por perdidos." },
   { id: "en_camino", titulo: "En camino", ayuda: "Siguen en la calle. Quedan «Pendiente» y entran al cierre del mes en que terminen." },
   { id: "no_cuentan", titulo: "No cuentan", ayuda: "Cancelados y rechazados: no entran a ninguna cuenta." },
-  { id: "revisar", titulo: "Por revisar", ayuda: "Estados que el sistema todavía no sabe clasificar. Dime cuál es y lo agrego." },
+  { id: "revisar", titulo: "Sin clasificar", ayuda: "Estados que el sistema todavía no sabe clasificar. Dime cuál es y lo agrego." },
 ];
 
 const normalizar = (estado: string) => estado.trim().toUpperCase().replace(/\s+/g, " ");

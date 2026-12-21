@@ -14,7 +14,8 @@ import { Paginacion } from "@/components/tabla/paginacion";
 import { POR_PAGINA, textoEstadoTabla, useIrAPaginaArriba } from "@/components/tabla/usar-pagina-arriba";
 import { useTablaInteractiva } from "@/components/tabla/usar-tabla";
 import { toneEstadoPedido } from "@/lib/estados-pedido";
-import { formatearFecha, formatearMoneda } from "@/lib/formato";
+import { formatearFechaNumerica, formatearMoneda } from "@/lib/formato";
+import { INFO_ALERTA, type CodigoAlerta } from "@/lib/dropi/seguimiento-guias";
 import { CalendarioIcon, EstadoIcon, GastoIcon, InventarioIcon, PedidoIcon, ProductoIcon } from "@/lib/nav-icons";
 import { notasPie, type NombreFilas } from "@/lib/tabla/pie";
 import type { Grupo } from "@/lib/tabla/vista";
@@ -52,8 +53,8 @@ export interface FilaPedido {
   cierre: string;
   /** La comisión de la bodega B280 (0 si es de otra). */
   comision: number;
-  /** Pagada en cartera pero todavía no marcada ENTREGADO en Dropi. */
-  alerta: boolean;
+  /** La alerta del Seguimiento de guías de esta orden (la misma en las dos pantallas), o null si está limpia. */
+  alerta: CodigoAlerta | null;
   /** El costo de la orden ENTREGADA (suma de sus líneas, hoja de Costos de producto; solo Panamá). null = no aplica o no se pudo calcular. */
   costo: number | null;
   /** null = no aplica (no es entregada, otro país o sin permiso). «Por revisar»/«Sin costo» = la línea no llegó a un costo. */
@@ -92,19 +93,21 @@ const ICONOS: Record<string, IconoComp> = {
 };
 
 type ColumnaId =
-  | "orden" | "fecha" | "estado" | "guia" | "transportadora" | "bodega" | "ids" | "unidades" | "cierre"
+  | "orden" | "producto" | "fecha" | "estado" | "guia" | "transportadora" | "bodega" | "ids" | "unidades" | "cierre"
   | "total" | "ganancia" | "flete" | "recoleccion" | "comision" | "costo" | "costeReal"
   | "fechaPago" | "pagado" | "cobros" | "neto" | "estadoPago"
   | "llego" | "observacion";
 
-const COLUMNAS: Record<ColumnaId, { label: string; numerica?: boolean; ayuda?: string }> = {
-  orden: { label: "Orden" },
-  fecha: { label: "Fecha" },
-  estado: { label: "Estado" },
-  guia: { label: "Guía" },
-  transportadora: { label: "Transportadora" },
-  bodega: { label: "Bodega" },
-  ids: { label: "ID Dropi" },
+/** `ancho`: el ancho mínimo de la columna (la tabla se desplaza de lado si no caben): nada se corta ni se parte en dos renglones. */
+const COLUMNAS: Record<ColumnaId, { label: string; numerica?: boolean; ayuda?: string; ancho?: string }> = {
+  orden: { label: "Orden", ancho: "min-w-[7rem]" },
+  producto: { label: "Producto", ancho: "min-w-[14rem]" },
+  fecha: { label: "Fecha", ancho: "min-w-[7.5rem]" },
+  estado: { label: "Estado", ancho: "min-w-[9rem]" },
+  guia: { label: "Guía", ancho: "min-w-[9rem]" },
+  transportadora: { label: "Transportadora", ancho: "min-w-[9rem]" },
+  bodega: { label: "Bodega", ancho: "min-w-[7rem]" },
+  ids: { label: "ID Dropi", ancho: "min-w-[6rem]" },
   unidades: { label: "Unid.", numerica: true },
   cierre: { label: "Cierre" },
   total: { label: "Total", numerica: true },
@@ -133,7 +136,7 @@ const VISTAS: { id: VistaId; label: string }[] = [
 ];
 
 const COLUMNAS_DE_VISTA: Record<VistaId, ColumnaId[]> = {
-  operacion: ["orden", "fecha", "estado", "guia", "transportadora", "bodega", "ids", "unidades", "cierre"],
+  operacion: ["orden", "producto", "fecha", "estado", "guia", "transportadora", "bodega", "ids", "unidades", "cierre"],
   dinero: ["orden", "estado", "total", "ganancia", "flete", "recoleccion", "comision", "costo", "costeReal"],
   cartera: ["orden", "estado", "fechaPago", "pagado", "cobros", "neto", "estadoPago"],
   devolucion: ["orden", "estado", "guia", "transportadora", "llego", "observacion"],
@@ -183,10 +186,10 @@ export function TablaPedidos({
           <>
             {p.alerta && (
               // La alerta se marca con un punto rojo antes de la referencia (igual que la lista de estados), no con el renglón teñido.
-              <Tooltip texto="Pagada en la billetera, sin marcar ENTREGADO en Dropi">
+              <Tooltip texto={INFO_ALERTA.get(p.alerta)?.titulo ?? "Alerta"}>
                 <span
                   role="img"
-                  aria-label="Alerta: pagada en la billetera, sin marcar ENTREGADO en Dropi"
+                  aria-label={`Alerta: ${INFO_ALERTA.get(p.alerta)?.titulo ?? "por revisar"}`}
                   tabIndex={0}
                   className={`mr-2 inline-block h-2 w-2 rounded-full bg-destructive align-middle ${anilloFoco}`}
                 />
@@ -197,8 +200,10 @@ export function TablaPedidos({
             </button>
           </>
         );
+      case "producto":
+        return p.producto ? <span className="block max-w-[18rem] truncate" title={p.producto}>{p.producto}</span> : <span className="text-muted-foreground">—</span>;
       case "fecha":
-        return formatearFecha(p.fecha);
+        return formatearFechaNumerica(p.fecha);
       case "estado":
         return <Badge tone={toneEstadoPedido(p.estado)}>{p.estado}</Badge>;
       case "guia":
@@ -241,7 +246,7 @@ export function TablaPedidos({
       case "costeReal":
         return p.costeReal === null && p.costoEstado ? <span className="text-xs font-medium text-warning">Falta el costo</span> : dinero(p.costeReal);
       case "fechaPago":
-        return p.fechaPago ? formatearFecha(p.fechaPago) : <span className="text-muted-foreground">—</span>;
+        return p.fechaPago ? formatearFechaNumerica(p.fechaPago) : <span className="text-muted-foreground">—</span>;
       case "pagado":
         return p.pagado > 0 ? (
           <>
@@ -262,7 +267,7 @@ export function TablaPedidos({
         return <Badge tone={tono}>{texto}</Badge>;
       }
       case "llego":
-        return p.llegoDespacho ? formatearFecha(p.llegoDespacho) : <span className="text-muted-foreground">—</span>;
+        return p.llegoDespacho ? formatearFechaNumerica(p.llegoDespacho) : <span className="text-muted-foreground">—</span>;
       case "observacion":
         return p.observacion ? <span className="block max-w-[22rem] truncate" title={p.observacion}>{p.observacion}</span> : <span className="text-muted-foreground">—</span>;
     }
@@ -271,7 +276,7 @@ export function TablaPedidos({
   const fila = (p: FilaPedido) => (
     <tr key={p.referencia} className="border-b border-border/60 last:border-0">
       {columnasVisibles.map((id) => (
-        <td key={id} className={`${claseCeldaColumna} ${COLUMNAS[id].numerica ? "tabular-nums" : ""}`}>
+        <td key={id} className={`${claseCeldaColumna} whitespace-nowrap ${COLUMNAS[id].ancho ?? ""} ${COLUMNAS[id].numerica ? "tabular-nums" : ""}`}>
           {celda(id, p)}
         </td>
       ))}
@@ -315,11 +320,11 @@ export function TablaPedidos({
         descargaCompleta={descargaCompleta}
       />
       <ContenedorTabla ariaLabel="Tabla de órdenes de Dropi">
-        <table className="tabla-datos w-full min-w-[52rem] border-collapse text-sm">
+        <table className="tabla-datos w-max min-w-full border-collapse text-sm">
           <thead>
             <tr className={claseFilaEncabezado}>
               {columnasVisibles.map((id) => (
-                <th key={id} scope="col" className={claseEncabezadoColumna}>
+                <th key={id} scope="col" className={`${claseEncabezadoColumna} whitespace-nowrap ${COLUMNAS[id].ancho ?? ""}`}>
                   {COLUMNAS[id].ayuda ? <Tooltip texto={COLUMNAS[id].ayuda!}><span tabIndex={0}>{COLUMNAS[id].label}</span></Tooltip> : COLUMNAS[id].label}
                 </th>
               ))}

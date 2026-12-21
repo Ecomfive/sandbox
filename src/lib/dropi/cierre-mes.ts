@@ -147,6 +147,7 @@ export function revisionesDeCierre(d: DatosRevision): Revision[] {
     ["cobro_sin_pago", "cobros sin pago anterior"],
     ["pagada_sin_entregar", "pagadas sin estar entregadas"],
     ["devolucion_sin_llegada", "devoluciones que no llegaron a bodega"],
+    ["sin_guia", "terminadas sin número de guía"],
   ];
   for (const [codigo, nombre] of nombresAlerta) {
     const cuantas = d.alertas[codigo] ?? 0;

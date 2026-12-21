@@ -13,6 +13,11 @@ import { getPaisActual } from "@/lib/pais";
 import { obtenerPlataformaDropiId } from "@/lib/plataforma-dropi";
 import { requirePanel } from "@/lib/auth";
 import { contarFiltrado, obtenerResumenPedidos, totalesPedidos } from "@/lib/pedidos/resumen";
+import { cargarResumenDropi } from "@/lib/dropi/cargar-resumen";
+import { ALERTAS, cargarSeguimientoGuias, INFO_ALERTA, type CodigoAlerta } from "@/lib/dropi/seguimiento-guias";
+import { alertaPorReferencia, itemsDeRevision, referenciasDeAlerta } from "@/lib/dropi/revision-pedidos";
+import { cargarCostosPorMes } from "@/lib/dropi/costos-pedidos";
+import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { formatearMoneda } from "@/lib/formato";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { OrdenSelect } from "./orden-select";
@@ -55,10 +60,9 @@ export default async function PedidosDropiPage({
   const pagina = Math.max(1, Math.min(200, Number.parseInt(texto("pagina") ?? "1", 10) || 1));
 
   // Filtros de la lista de estados (van en la dirección, para que la tabla traiga todas las órdenes de esos estados): uno o varios
-  // estados (uno u otro), y/o «pagada sin marcar entregada» (que se combina con los estados: deben cumplirse las dos cosas).
+  // estados (uno u otro), y/o una alerta del Seguimiento de guías (que se combina con los estados: deben cumplirse las dos cosas).
   const estados = estadosDeParametro(sp.estado);
-  const soloAlertas = sp.alertas === "1";
-  const coincideEstado = (estado: string) => estados.length === 0 || estados.includes(estado);
+  const alertaElegida: CodigoAlerta | null = ALERTAS.find((a) => a.codigo === texto("alerta"))?.codigo ?? null;
 
   const supabase = createServiceClient();
   const [pais, plataformaDropiId] = await Promise.all([getPaisActual(supabase), obtenerPlataformaDropiId(supabase)]);
@@ -91,39 +95,40 @@ export default async function PedidosDropiPage({
 
   // El resumen (cuántas órdenes, cuánto suman, por estado y cuáles están en alerta) lo calcula la base: un renglón
   // por estado en vez de traer todas las órdenes del período para contarlas aquí (ver `obtenerResumenPedidos`).
-  const [resumen, ordenesGenerales, primera] = await Promise.all([
+  // Las alertas son las del Seguimiento de guías (la misma función de la base): así las dos pantallas dicen lo mismo.
+  const verCostos = pais.codigo === PAIS_HOJA_COSTOS && usuario.modulos.includes("costos-mercancia");
+  const [resumen, ordenesGenerales, primera, seguimiento, contextoCostos, mesResumen] = await Promise.all([
     obtenerResumenPedidos(supabase, { paisId: pais.id, plataformaId, desde, hasta }),
-    soloAlertas ? Promise.resolve(null) : leerOrdenes(),
+    alertaElegida ? Promise.resolve(null) : leerOrdenes(),
     supabase.from("ordenes").select("fecha").eq("pais_id", pais.id).eq("plataforma_id", plataformaId).order("fecha").limit(1).maybeSingle(),
+    cargarSeguimientoGuias(supabase, pais.id, desde, hasta),
+    verCostos ? cargarContextoCostos(supabase, pais.id) : Promise.resolve(null),
+    // Ganancia y coste del mes (las tarjetas de arriba): solo con un mes completo elegido.
+    periodo.mes ? cargarResumenDropi(supabase, pais.id, { mes: periodo.mes }, { conCostos: verCostos }).catch(() => null) : Promise.resolve(null),
   ]);
 
-  const { ordenes: totalOrdenes, monto: totalMonto, alertas: totalAlertas } = totalesPedidos(resumen.grupos);
-  const referenciasEnAlerta = new Set(resumen.alertas.map((a) => a.referencia));
+  const { ordenes: totalOrdenes, monto: totalMonto } = totalesPedidos(resumen.grupos);
+  const guiasEnAlerta = "error" in seguimiento ? [] : seguimiento.guias;
+  const alertaDe = alertaPorReferencia(guiasEnAlerta);
+  const referenciasElegidas = alertaElegida ? referenciasDeAlerta(guiasEnAlerta, alertaElegida, estados) : [];
 
-  // Con el filtro de alertas, las órdenes de la tabla son las de esas referencias (no se sabían antes de mirar la cartera).
+  // Con una alerta elegida, las órdenes de la tabla son las de esas referencias.
   let ordenes = ordenesGenerales;
-  if (soloAlertas) {
-    const referencias = resumen.alertas
-      .filter((a) => coincideEstado(a.estado))
-      .map((a) => a.referencia)
-      .slice(0, 300);
-    ordenes = referencias.length > 0 ? await leerOrdenes(referencias) : [];
-  }
+  if (alertaElegida) ordenes = referenciasElegidas.length > 0 ? await leerOrdenes(referenciasElegidas.slice(0, 500)) : [];
   const todas = ordenes ?? [];
   const referencias = todas.map((o) => String(o.referencia_externa));
   // Cuántas órdenes tiene el filtro puesto (la tabla trae una página de ellas).
-  const totalFiltrado = contarFiltrado(resumen.grupos, estados, soloAlertas);
-  const hayMasPaginas = !soloAlertas && totalFiltrado > pagina * POR_PAGINA_SERVIDOR;
+  const totalFiltrado = alertaElegida ? referenciasElegidas.length : contarFiltrado(resumen.grupos, estados, false);
+  const hayMasPaginas = !alertaElegida && totalFiltrado > pagina * POR_PAGINA_SERVIDOR;
 
   // El costo de cada orden ENTREGADA (Pedidos Dropi › Costos, 19 dic 2026): sus líneas llegan por el ID de Dropi a Gestión de IDs, de ahí
   // a su producto y a la hoja de Costos de producto (última compra llegada en el mes de la orden o antes). Solo Panamá, y es dinero de
   // Finanzas: solo lo ve quien puede abrir Costos de producto.
   const esEntregada = (estado: string) => estado.trim().toUpperCase() === "ENTREGADO";
-  const verCostos = pais.codigo === PAIS_HOJA_COSTOS && usuario.modulos.includes("costos-mercancia");
   const [lineasPorOrden, movimientosPorOrden, ctx, seguimientos] = await Promise.all([
     cargarLineasDeOrdenes(supabase, pais.id, referencias),
     cargarMovimientosDeOrdenes(supabase, pais.id, plataformaId, referencias),
-    verCostos && todas.length ? cargarContextoCostos(supabase, pais.id) : Promise.resolve(null),
+    Promise.resolve(contextoCostos),
     cargarSeguimientos(supabase, pais.id, referencias),
   ]);
 
@@ -143,7 +148,7 @@ export default async function PedidosDropiPage({
       referencia,
       fecha,
       fechaHora: (o.fecha_hora as string | null) ?? null,
-      producto: (o.productos as unknown as { sku: string; nombre: string } | null)?.nombre ?? null,
+      producto: nombreDeProductos(lineas, (o.productos as unknown as { sku: string; nombre: string } | null)?.nombre ?? null),
       idsDropi: [...new Set(lineas.map((l) => l.dropiProductoId).filter((id): id is number => id !== null))].join(", "),
       unidades: lineas.length ? lineas.reduce((s, l) => s + l.cantidad, 0) : Number(o.cantidad ?? 1),
       monto: Number(o.monto),
@@ -154,7 +159,7 @@ export default async function PedidosDropiPage({
       bodega,
       bodegaTexto: nombreBodega(bodega),
       comision,
-      alerta: referenciasEnAlerta.has(referencia),
+      alerta: alertaDe.get(referencia) ?? null,
       costo: costoOrden?.costo ?? null,
       costoEstado: costoOrden?.estado ?? null,
       costoMotivo: costoOrden?.motivo ?? null,
@@ -191,15 +196,23 @@ export default async function PedidosDropiPage({
     const valor = sp[clave];
     if (typeof valor === "string") conservar[clave] = valor;
   }
-  const hrefSinFiltro = hrefPedidos(conservar, [], false);
-  const hrefDeEstado = Object.fromEntries(resumen.grupos.map((g) => [g.estado, hrefPedidos(conservar, alternarEstado(estados, g.estado), soloAlertas)]));
-  const hrefDeAlertas = hrefPedidos(conservar, estados, !soloAlertas);
-  const hayFiltro = soloAlertas || estados.length > 0;
-  const nombreFiltro = descripcionFiltro(estados, soloAlertas);
+  const hrefSinFiltro = hrefPedidos(conservar, [], null);
+  const hrefDeEstado = Object.fromEntries(resumen.grupos.map((g) => [g.estado, hrefPedidos(conservar, alternarEstado(estados, g.estado), alertaElegida)]));
+  const hrefDeAlerta = Object.fromEntries(ALERTAS.map((a) => [a.codigo, hrefPedidos(conservar, estados, alertaElegida === a.codigo ? null : a.codigo)]));
+  const hayFiltro = alertaElegida !== null || estados.length > 0;
+  const nombreFiltro = descripcionFiltro(estados, alertaElegida ? (INFO_ALERTA.get(alertaElegida)?.titulo ?? null) : null);
+
+  // «Producto sin costo»: las unidades entregadas del período sin costo de compra (solo Panamá y con Costos de producto).
+  let unidadesSinCosto: number | null = null;
+  if (contextoCostos) {
+    const costos = await cargarCostosPorMes(supabase, pais.id, desde, hasta, contextoCostos).catch(() => null);
+    if (costos && Array.isArray(costos)) unidadesSinCosto = costos.reduce((s, m) => s + m.unidadesSinCosto, 0);
+  }
+  const itemsRevision = itemsDeRevision("error" in seguimiento ? {} : seguimiento.porAlerta, unidadesSinCosto, `/pedidos-dropi/costos${periodo.mes ? `?mes=${periodo.mes}` : ""}`);
   const etiquetaDescargaCompleta =
     estados.length > 1 ? "Todas las de estos estados" : estados.length === 1 ? "Todas las de este estado" : "Todo el período";
   const hrefPagina = (n: number) => {
-    const base = new URLSearchParams(hrefPedidos(conservar, estados, soloAlertas).split("?")[1] ?? "");
+    const base = new URLSearchParams(hrefPedidos(conservar, estados, alertaElegida).split("?")[1] ?? "");
     base.set("pagina", String(n));
     return `/pedidos-dropi?${base.toString()}`;
   };
@@ -209,6 +222,13 @@ export default async function PedidosDropiPage({
   const primerMes = primera.data ? `${String(primera.data.fecha).slice(0, 7)}-01` : mesEnCurso;
   const opcionesMes = [...mesesEntre(primerMes, mesEnCurso)].reverse().map((m) => ({ valor: m, etiqueta: `${mesCorto(m)}${m === mesEnCurso ? " · en curso" : ""}` }));
   const estadosParaPanel = resumen.grupos.map((g) => ({ estado: g.estado, cantidad: g.cantidad }));
+
+  // Las cinco tarjetas de arriba: pedidos, % de entrega y en camino salen de los estados del período; ganancia y coste, del mes.
+  const pedidosDelPeriodo = resumen.grupos.filter((g) => grupoDeEstado(g.estado) !== "no_cuentan").reduce((s, g) => s + g.cantidad, 0);
+  const entregadosDelPeriodo = resumen.grupos.filter((g) => g.estado.trim().toUpperCase() === "ENTREGADO").reduce((s, g) => s + g.cantidad, 0);
+  const enCaminoDelPeriodo = resumen.grupos.filter((g) => grupoDeEstado(g.estado) === "en_camino").reduce((s, g) => s + g.cantidad, 0);
+  const delMes = mesResumen && !("error" in mesResumen) ? mesResumen.meses.find((m) => m.periodo === periodo.mes) : undefined;
+  const pais$ = (v: number) => formatearMoneda(v, pais.codigo);
 
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
@@ -224,28 +244,37 @@ export default async function PedidosDropiPage({
         <p className="m-0 text-sm text-muted-foreground">
           <strong className="font-semibold text-foreground">{totalOrdenes.toLocaleString("es")}</strong> órdenes ·{" "}
           <strong className="font-semibold text-foreground">{formatearMoneda(totalMonto, pais.codigo)}</strong> en el período
-          {totalAlertas > 0 && <> · <span className="text-destructive">{totalAlertas} pagadas sin marcar entregadas</span></>}
         </p>
       </div>
+
+      {totalOrdenes > 0 && (
+        <KpiGrid compacta>
+          <KpiCard compacta titulo="Pedidos del mes" valor={pedidosDelPeriodo.toLocaleString("es")} subtexto="Sin cancelados ni rechazados" />
+          <KpiCard compacta titulo="% de entrega" valor={pedidosDelPeriodo ? `${((entregadosDelPeriodo / pedidosDelPeriodo) * 100).toFixed(1)} %` : "—"} subtexto={`${entregadosDelPeriodo.toLocaleString("es")} entregados`} />
+          <KpiCard compacta titulo="Ganancia de entregados" valor={delMes ? pais$(delMes.ganancia_entregados) : "—"} subtexto={delMes ? "Lo que Dropi pagó" : "Elige un mes completo"} />
+          {verCostos && <KpiCard compacta titulo="Coste de productos" valor={delMes?.coste_productos !== undefined ? pais$(delMes.coste_productos) : "—"} subtexto={delMes?.coste_productos !== undefined ? "De los entregados" : "Elige un mes completo"} />}
+          <KpiCard compacta titulo="En camino" valor={enCaminoDelPeriodo.toLocaleString("es")} subtexto="Aún sin terminar" />
+        </KpiGrid>
+      )}
 
       {totalOrdenes === 0 ? (
         <EstadoVacio mensaje={`No hay órdenes de Dropi para ${pais.nombre} entre ${desde} y ${hasta}.`} />
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="grid items-start gap-4 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
           <PanelEstados
             estados={estadosParaPanel}
             elegidos={estados}
             total={totalOrdenes}
             hrefTodos={hrefSinFiltro}
             hrefDe={hrefDeEstado}
-            alertas={{ cantidad: totalAlertas, activa: soloAlertas, href: hrefDeAlertas }}
+            revision={{ items: itemsRevision, elegida: alertaElegida, hrefDe: hrefDeAlerta }}
           />
           <div className="flex min-w-0 flex-col gap-3">
             {hayFiltro && (
               <p className="m-0 flex items-center gap-2 text-sm">
                 Tabla filtrada por {nombreFiltro}
                 <Link href={hrefSinFiltro} scroll={false} className={linkClass}>
-                  {estados.length + (soloAlertas ? 1 : 0) > 1 ? "Quitar filtros" : "Quitar filtro"}
+                  {estados.length + (alertaElegida ? 1 : 0) > 1 ? "Quitar filtros" : "Quitar filtro"}
                 </Link>
               </p>
             )}
@@ -277,7 +306,7 @@ export default async function PedidosDropiPage({
               verCostos={verCostos}
               // Con el filtro de alertas no hay descarga completa: caben todas en la tabla y salen con «Lo que se ve».
               descargaCompleta={
-                soloAlertas
+                alertaElegida
                   ? undefined
                   : {
                       href: `/api/exportar-pedidos-dropi?desde=${desde}&hasta=${hasta}${estados.map((e) => `&estado=${encodeURIComponent(e)}`).join("")}`,
@@ -293,6 +322,13 @@ export default async function PedidosDropiPage({
   );
 }
 
+
+/** El nombre de lo que lleva la orden: el de sus productos de Dropi («Multi Collagen… + 1 más») o, sin líneas guardadas, el del producto vinculado. */
+function nombreDeProductos(lineas: LineaCosto[], respaldo: string | null): string | null {
+  const nombres = [...new Set(lineas.map((l) => l.nombre).filter((n): n is string => !!n))];
+  if (nombres.length === 0) return respaldo;
+  return nombres.length === 1 ? nombres[0] : `${nombres[0]} + ${nombres.length - 1} más`;
+}
 
 /** Lo anotado a mano de cada orden (cuándo llegó la devolución a despacho y su observación). Sin la migración 1049, nada. */
 async function cargarSeguimientos(
