@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ecomfive · Dropi",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Trae de Dropi al sistema Ecomfive los pedidos, la cartera, los retiros, el stock y las ventas («Actualizar Dropi»), de Drop y de Dunamixfy (Costa Rica) los productos y los pedidos. Cada 3 horas (7 a. m. a 10 p. m.) actualiza sola Dropi Panamá si su sesión está abierta. Y los ganadores de Tu Winner para el Testing Lab, las guías de Servientrega de SISCORE para Logística de tienda y el rastreo de las guías de Costa Rica en Wyn, Moovin y Puerta a Puerta. Y marca en el teléfono web de Zadarma el número que se pulsa en «Llamar». Solo lee.",
   "permissions": ["scripting", "storage", "alarms"],
   "host_permissions": ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*", "https://wynexpress.com/*", "https://www.moovin.me/*", "https://tracking.puertaapuertacr.com/*", "https://my.zadarma.com/*"],

@@ -14,7 +14,7 @@
 //
 // 0.15.0 (21 dic 2026, revisión de septiembre de María José): el listado de pedidos NO trae la cantidad de cada producto, ni lo que Dropi le paga al proveedor, ni el flete
 // (una orden de 3 unidades contaba 1). Sí los trae el detalle de cada orden (/api/orders/myorders/<número>). `detalles` ([número, …], hasta 6.000): las órdenes que el sistema
-// todavía no tiene leídas; el lector pide el detalle de cada una (4 a la vez, con pausas) y sube `detalles` junto a los pedidos: [{ id, status, ganancia, flete, descuento,
+// todavía no tiene leídas; el lector pide el detalle de cada una (2 a la vez, con pausas: Dropi limita a unas 90 consultas por minuto) y sube `detalles` junto a los pedidos: [{ id, status, ganancia, flete, descuento,
 // lineas: [{ product_id, variation_id, quantity, precio_proveedor }] }]. Solo lee.
 //
 // 0.13.0 (19 dic 2026, cierre de septiembre): (1) Dropi no deja pedir más de 90 días de pedidos de una vez («El rango de fechas no puede exceder 90 días»,
@@ -151,10 +151,11 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
             }
             estado.detalle.noEncontradas++;
           }
-          await espera(250);
+          // Dropi limita las consultas (429 a las ~20 seguidas; unas 90 por minuto): 2 a la vez con pausa de 900 ms, para no chocar con el límite y esperar de más.
+          await espera(900);
         }
       };
-      await Promise.all(Array.from({ length: 4 }, trabajador));
+      await Promise.all(Array.from({ length: 2 }, trabajador));
     }
 
     // 2. Cartera: los movimientos de la billetera, con las columnas del Excel «Descargar en Excel» (las que espera el cargador).

@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRIMERA_LECTURA_DESDE } from "./partes";
 
-/** Cuántas órdenes se piden al detalle por lectura (4 a la vez, con pausas: unos 6.000 son 15 minutos). Primero septiembre de 2026 en adelante, de las más viejas a las nuevas. */
+/** Cuántas órdenes se piden al detalle por lectura (Dropi limita a unas 90 consultas por minuto: 6.000 son más de una hora). Primero septiembre de 2026 en adelante, de las más viejas a las nuevas. */
 export const MAX_DETALLES = 6000;
 /** Desde cuándo van primero: el mes que se está cerrando. */
 export const DETALLE_PRIORITARIO_DESDE = "2026-09-01";
