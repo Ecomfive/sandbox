@@ -21,7 +21,8 @@ import { LogisticaTienda } from "./logistica-tienda";
 import { LogisticaDrop } from "./logistica-drop";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { hoyPanama, periodoDe } from "@/lib/tienda/rango";
-import { DIAS_CERRADOS, pedidosDeLogistica } from "@/lib/tienda/logistica-pedidos";
+import { DIAS_CERRADOS, pedidosDeLogistica, type ParteLogistica } from "@/lib/tienda/logistica-pedidos";
+import type { PedidoFila } from "@/lib/tienda/datos";
 import { periodoElegido } from "@/lib/tienda/datos";
 
 export const metadata = { title: "Logística de tienda" };
@@ -76,44 +77,56 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
     );
   }
   // Solo los que pueden estar en Logística (18 nov 2026, velocidad): de Shopify, confirmados, en ruta o cerrados por la entrega (no los cancelados ni el Excel).
-  const { pedidos, fuente, entregasYa } = await pedidosDeLogistica(supabase, miradas, pais.codigo);
+  // En dos partes (21 dic 2026, velocidad): la página sale con los abiertos y los cerrados llegan detrás (`pedidosCerrados`), sin hacerla esperar.
+  const { fuente, abiertos, cerrados } = await pedidosDeLogistica(supabase, miradas, pais.codigo);
+  const desde = new Date(ahoraMismo() - DIAS_CERRADOS * 86_400_000).toISOString().slice(0, 10);
   // Lo que se gestiona: los que llegaron de Shopify (los del Excel de Finanzas son una foto vieja), por preparar o en ruta, lo más viejo arriba.
   // Desde el 12 nov 2026 lo que Monday o Servientrega dan por entregado o devuelto pasa a esa fase en la orden: para que las tarjetas Entregados y
   // Rechazados sigan diciendo algo, también van los cerrados por ellos en los últimos días (`DIAS_CERRADOS`).
-  const candidatos = pedidos.filter((p) => !p.sinHora && etapaLogistica(p.estado) !== null).sort((a, b) => a.creado.localeCompare(b.creado));
-  // Las entregas: de interior, la guía de Servientrega leída de SISCORE; de ciudad, lo registrado en Monday (entregado, rechazado, el repartidor).
-  const ids = candidatos.map((p) => p.id);
-  // Las entregas de los cerrados ya se leyeron para elegirlos: aquí solo las de los abiertos.
-  const faltan = entregasYa ? ids.filter((id) => !entregasYa.leidos.has(id)) : ids;
-  const [entregasNuevas, guiasNuevas, registros, sinPedido, { data: lecturas }] = await Promise.all([
-    entregasDeOrdenes(supabase, faltan),
-    guiasDeOrdenes(supabase, faltan),
-    gestionesDe(supabase, ids),
+  const armar = async (parte: ParteLogistica): Promise<PedidoFila[]> => {
+    // Copias: la parte de los cerrados se comparte unos segundos entre quienes abren la página.
+    const candidatos = parte.pedidos
+      .filter((p) => !p.sinHora && etapaLogistica(p.estado) !== null)
+      .map((p) => ({ ...p }))
+      .sort((a, b) => a.creado.localeCompare(b.creado));
+    // Las entregas: de interior, la guía de Servientrega leída de SISCORE; de ciudad, lo registrado en Monday (entregado, rechazado, el repartidor).
+    const ids = candidatos.map((p) => p.id);
+    const ya = parte.entregasYa;
+    const faltan = ya ? ids.filter((id) => !ya.leidos.has(id)) : ids;
+    const [entregasNuevas, guiasNuevas, registros] = await Promise.all([entregasDeOrdenes(supabase, faltan), guiasDeOrdenes(supabase, faltan), gestionesDe(supabase, ids)]);
+    const entregas = ya ? new Map([...ya.entregas, ...entregasNuevas]) : entregasNuevas;
+    const guias = ya ? new Map([...ya.guias, ...guiasNuevas]) : guiasNuevas;
+    for (const p of candidatos) {
+      const g = guias.get(p.id) ?? null;
+      p.entrega = g ?? entregas.get(p.id) ?? null;
+      if (g?.guia) {
+        p.transportista = "Servientrega";
+        p.guia = g.guia;
+      } else if (!p.transportista && p.entrega?.repartidor) p.transportista = p.entrega.repartidor;
+    }
+    // A verificar (13 nov 2026): lo que Monday o Servientrega no dejan asignar solo (en camino sin registro, cerrados que contradicen); van aunque sean viejos.
+    for (const p of candidatos) p.aVerificar = razonAVerificar(p);
+    // Gestionados (12 dic 2026): lo que una persona marcó (mientras el pedido siga como estaba) o lo que ya trae una etiqueta de motivo MOT-….
+    for (const p of candidatos) p.gestion = gestionVigente(registros.get(p.id), huellaGestion(etapaConEntrega(p.estado, p.entrega), p.entrega?.estado), p.etiquetas);
+    return candidatos.filter((p) => {
+      const e = etapaLogistica(p.estado);
+      return e === "por_preparar" || e === "en_ruta" || !!p.aVerificar || (!!p.entrega?.fecha && p.entrega.fecha >= desde);
+    });
+  };
+  const pedidosCerrados = cerrados
+    ? cerrados.then(armar).then(
+        (pedidos) => ({ pedidos, error: null }),
+        () => ({ pedidos: [] as PedidoFila[], error: "No se pudieron cargar los entregados, rechazados y «A verificar» cerrados: recarga la página." }),
+      )
+    : null;
+  const [activos, sinPedido, { data: lecturas }] = await Promise.all([
+    abiertos.then(armar),
     mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
     // La última lectura de SISCORE de la tienda que se mira (14 nov 2026: van por tienda); con «Todas», la última de cualquiera.
     (tienda ? supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo").eq("tienda_id", tienda.id) : supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo"))
       .order("fin", { ascending: false })
       .limit(1),
   ]);
-  const entregas = entregasYa ? new Map([...entregasYa.entregas, ...entregasNuevas]) : entregasNuevas;
-  const guias = entregasYa ? new Map([...entregasYa.guias, ...guiasNuevas]) : guiasNuevas;
-  for (const p of candidatos) {
-    const g = guias.get(p.id) ?? null;
-    p.entrega = g ?? entregas.get(p.id) ?? null;
-    if (g?.guia) {
-      p.transportista = "Servientrega";
-      p.guia = g.guia;
-    } else if (!p.transportista && p.entrega?.repartidor) p.transportista = p.entrega.repartidor;
-  }
-  const desde = new Date(ahoraMismo() - DIAS_CERRADOS * 86_400_000).toISOString().slice(0, 10);
-  // A verificar (13 nov 2026): lo que Monday o Servientrega no dejan asignar solo (en camino sin registro, cerrados que contradicen); van aunque sean viejos.
-  for (const p of candidatos) p.aVerificar = razonAVerificar(p);
-  // Gestionados (12 dic 2026): lo que una persona marcó (mientras el pedido siga como estaba) o lo que ya trae una etiqueta de motivo MOT-….
-  for (const p of candidatos) p.gestion = gestionVigente(registros.get(p.id), huellaGestion(etapaConEntrega(p.estado, p.entrega), p.entrega?.estado), p.etiquetas);
-  const activos = candidatos.filter((p) => {
-    const e = etapaLogistica(p.estado);
-    return e === "por_preparar" || e === "en_ruta" || !!p.aVerificar || (!!p.entrega?.fecha && p.entrega.fecha >= desde);
-  });
   const ultimaSiscore = (lecturas?.[0]?.fin as string | undefined) ?? null;
   // Leer SISCORE es del equipo de Ecomfive: quien tiene tiendas limitadas (17 nov 2026) no ve el botón.
   const puedeLeer = !usuario.modulosSoloLectura.includes("tienda-logistica") && !limitado;
@@ -139,6 +152,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
             tiendas={Object.fromEntries(tiendas.map((t) => [t.id, t.nombre]))}
             hoy={diaPanama(new Date(ahoraMismo()).toISOString())}
             sinPedido={sinPedido}
+            pedidosCerrados={pedidosCerrados ?? undefined}
             puedeEscribir={!usuario.modulosSoloLectura.includes("tienda-logistica")}
           />
         </>
