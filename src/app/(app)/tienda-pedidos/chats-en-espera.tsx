@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { textoEspera, urgenciaDeEspera, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import { marcarChatTienda } from "./chat-actions";
-import { pedidosDeChat } from "./confirmacion/por-atender/actions";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { FichaPedido } from "./ficha-pedido";
 
 // La lista de conversaciones de WhatsApp que esperan a una persona. La usan «Por atender» y el filtro «WhatsApp sin responder» de Pedidos y de Confirmación.
@@ -153,7 +153,7 @@ export function ChatsEnEspera({
     if (buscando) return;
     setBuscando(llaveDe(c));
     alAbierto?.(true);
-    const pedidos = await pedidosDeChat(c.tiendaId, c.conversacion, c.nombre).catch(() => []);
+    const pedidos = await leerDelServidor("pedidosDeChat", c.tiendaId, c.conversacion, c.nombre).catch(() => []);
     setBuscando(null);
     if (pedidos.length) setFicha({ id: pedidos[0].id, ids: pedidos.map((p) => p.id), conversacion: c.conversacion });
     else setAbierto(c);

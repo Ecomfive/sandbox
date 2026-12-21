@@ -324,13 +324,12 @@ export async function enviarTextoChat(
         : r.error,
       necesitaPlantilla: esErrorDeVentana(r.error),
     };
-  await yaNoEstaSinLeer(createServiceClient(), d);
-  await registrarAuditoria({
+  await Promise.all([yaNoEstaSinLeer(createServiceClient(), d), registrarAuditoria({
     accion: "chat_tienda_mensaje",
     entidad: "tiendas",
     entidadId: d.tiendaId,
     detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}`,
-  });
+  })]);
   return {};
 }
 
@@ -440,13 +439,12 @@ export async function enviarAdjuntoChat(
       necesitaPlantilla: esErrorDeVentana(r.error),
     };
   }
-  await yaNoEstaSinLeer(supabase, d);
-  await registrarAuditoria({
+  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
     accion: "chat_tienda_media",
     entidad: "tiendas",
     entidadId: d.tiendaId,
     detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}`,
-  });
+  })]);
   return {};
 }
 
@@ -507,13 +505,12 @@ export async function enviarPlantillaChat(
     nombre: usuario.nombre || usuario.email,
   });
   if ("error" in res) return res;
-  await yaNoEstaSinLeer(supabase, d);
-  await registrarAuditoria({
+  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
     accion: "chat_tienda_plantilla",
     entidad: "tiendas",
     entidadId: d.tiendaId,
     detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)`,
-  });
+  })]);
   return {};
 }
 

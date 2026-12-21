@@ -17,6 +17,9 @@ const CABECERAS = [
 ];
 
 const nextConfig: NextConfig = {
+  // Velocidad (21 dic 2026, Hernán: «que el cambio entre una pestaña y otra sea prácticamente inmediato»): una página que se abrió hace menos de 30 s se vuelve a
+  // mostrar al instante al regresar a ella, sin esperar al servidor. Lo que cambia alguien desde la pantalla (acciones con `refresh`/`revalidatePath`) la renueva igual.
+  experimental: { staleTimes: { dynamic: 30 } },
   // El Catálogo maestro pasó a ser el módulo Producto.
   async redirects() {
     // Gestión de tienda (17 nov 2026): los módulos sueltos pasaron a ser pestañas de Pedidos, Envíos Delivery y Tiendas Shopify. Las direcciones

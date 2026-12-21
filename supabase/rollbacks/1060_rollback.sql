@@ -1,9 +1,4 @@
--- Pedidos Dropi › Seguimiento (21 dic 2026, revisión de María José sobre septiembre): ajusta las alertas de `dropi_seguimiento_guias`.
---   · «Pagada en varios pagos» deja de ser una alerta por sí sola (172 en septiembre eran pagos normales): se quita. Volverá, como
---     «pago de más o de menos», cuando el sistema sepa cuánto debe pagar Dropi por cada orden.
---   · «Devolución que no llegó a bodega» ya no cuenta las devoluciones de la bodega B280: esas regresan a Dropi, no a nuestro despacho.
---   · Alerta nueva «sin_guia»: una orden terminada (entregada o devuelta) sin número de guía.
--- Solo cambia la función (misma firma, solo lee, solo la ejecuta el servidor). Se puede correr dos veces. Reversa: supabase/rollbacks/1059_rollback.sql.
+-- Reversa de 1060_dropi_alertas_ajustadas.sql: deja la función como la de la migración 1051.
 
 create or replace function dropi_seguimiento_guias(p_pais uuid, p_desde date, p_hasta date)
 returns jsonb
@@ -46,8 +41,8 @@ as $$
         when a.correcciones > 0 then 'cobro_sin_pago'
         when a.pagado > 0 and a.estado <> 'ENTREGADO' then 'pagada_sin_entregar'
         when a.estado = 'ENTREGADO' and a.pagado = 0 then 'sin_pago'
-        when a.estado = 'DEVOLUCION' and s.llego_despacho is null and a.bodega_id is distinct from 280 then 'devolucion_sin_llegada'
-        when a.estado in ('ENTREGADO', 'DEVOLUCION', 'DEVOLUCION EN BODEGA') and nullif(btrim(coalesce(a.guia, '')), '') is null then 'sin_guia'
+        when a.estado = 'DEVOLUCION' and s.llego_despacho is null then 'devolucion_sin_llegada'
+        when a.estado = 'ENTREGADO' and a.n_pagos > 1 then 'varios_pagos'
         else null
       end as alerta,
       case
@@ -99,9 +94,3 @@ $$;
 revoke execute on function dropi_seguimiento_guias(uuid, date, date) from public, anon, authenticated;
 grant execute on function dropi_seguimiento_guias(uuid, date, date) to service_role;
 notify pgrst, 'reload schema';
-
--- Revisión: septiembre de 2026 de Panamá (ya no debe salir «varios_pagos» y «devolucion_sin_llegada» baja en las 29 de la B280) y que la
--- función no la puede llamar la clave pública.
-select
-  (select dropi_seguimiento_guias(p.id, date '2026-09-01', date '2026-09-30')->'resumen' from paises p where p.codigo = 'PA') as resumen_sep_2026_panama,
-  has_function_privilege('anon', 'dropi_seguimiento_guias(uuid, date, date)', 'execute') as anon_puede;

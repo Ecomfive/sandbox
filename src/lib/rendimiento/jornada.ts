@@ -2,6 +2,7 @@
 // que guardó (`historial_auditoria`). Sin base ni React, con prueba.
 
 import { inicioDelDia, type ZonaHorarios } from "@/lib/jornada/zona";
+import { usoDentroDelMinuto } from "./latido";
 import { FRENTES_USO, frenteDeRuta } from "./uso-personas";
 
 /** Hora de Panamá (UTC−5, sin horario de verano): la de siempre. Rendimiento puede mostrarse también en hora de Venezuela (`zona`, 17 dic 2026). */
@@ -19,6 +20,8 @@ export interface MinutoTrabajado {
   minuto: string;
   ruta: string;
   dispositivo?: Dispositivo | null;
+  /** Segundos que hacía del último mouse o teclado cuando llegó el aviso (migración 1059); null en los minutos de antes. */
+  usoHaceSeg?: number | null;
 }
 
 export interface AccionHecha {
@@ -100,6 +103,11 @@ export interface Jornada {
   dispositivos: { dispositivo: Dispositivo | null; minutos: number }[];
   /** Los WhatsApp que mandó desde el CRM. */
   mensajes: number;
+  /**
+   * El uso «estricto» (21 dic 2026): de los minutos que ya guardan los segundos desde el último uso (`conDato`), cuántos tuvieron uso dentro del propio minuto (`conUso`),
+   * sin la tolerancia de 5 minutos con que se cuenta un minuto trabajado. Sin minutos con dato (días anteriores a la migración 1059), `conDato` es 0.
+   */
+  usoEstricto: { conDato: number; conUso: number };
 }
 
 /** De qué dispositivo viene un aviso, por el «user-agent» del navegador. Un iPad que se presenta como Mac cuenta como computadora. */
@@ -174,7 +182,7 @@ export function rangoDelDia(dia: string, zona: ZonaHorarios = ZONA): { desde: st
 export function armarJornada(minutosEnBruto: MinutoTrabajado[], acciones: AccionHecha[], paginaDe: (ruta: string) => string, mensajes: MensajeEnviado[] = [], zona: ZonaHorarios = ZONA): Jornada {
   const vistos = new Set<number>();
   const minutos = minutosEnBruto
-    .map((m) => ({ t: Math.floor(new Date(m.minuto).getTime() / MINUTO) * MINUTO, pagina: paginaDe(m.ruta), area: areaDeRuta(m.ruta), dispositivo: m.dispositivo ?? null }))
+    .map((m) => ({ t: Math.floor(new Date(m.minuto).getTime() / MINUTO) * MINUTO, pagina: paginaDe(m.ruta), area: areaDeRuta(m.ruta), dispositivo: m.dispositivo ?? null, estricto: usoDentroDelMinuto(m.usoHaceSeg) }))
     .filter((m) => !Number.isNaN(m.t) && !vistos.has(m.t) && vistos.add(m.t))
     .sort((a, b) => a.t - b.t);
   const ordenadas = [...acciones].sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
@@ -247,6 +255,7 @@ export function armarJornada(minutosEnBruto: MinutoTrabajado[], acciones: Accion
       .sort((a, b) => b.minutos - a.minutos || a.area.localeCompare(b.area)),
     dispositivos: [...porDispositivo].map(([dispositivo, minutos]) => ({ dispositivo, minutos })).sort((a, b) => b.minutos - a.minutos),
     mensajes: mensajes.length,
+    usoEstricto: { conDato: minutos.filter((m) => m.estricto !== null).length, conUso: minutos.filter((m) => m.estricto === true).length },
   };
 }
 

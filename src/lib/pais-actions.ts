@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { PAIS_COOKIE, PAISES_NAV } from "@/lib/nav-data";
 import { getUsuarioActual, getUsuarioIdSesion } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -20,11 +21,15 @@ export async function setPaisActual(codigo: string) {
 
   // Además se recuerda en la cuenta de la persona, para que otro navegador u otro equipo arranque en el mismo
   // país. Es un extra: si falla (o la migración 0038 aún no se corrió), la cookie ya bastó.
-  try {
-    const id = await getUsuarioIdSesion();
-    if (id) await createServiceClient().from("perfiles").update({ pais_preferido: codigo }).eq("id", id);
-  } catch {
-    // sin más: la cookie manda
-  }
+  // Se anota después de responder (21 dic 2026): el cambio de país no espera a esto.
+  const id = await getUsuarioIdSesion().catch(() => null);
+  if (id)
+    after(async () => {
+      try {
+        await createServiceClient().from("perfiles").update({ pais_preferido: codigo }).eq("id", id);
+      } catch {
+        // sin más: la cookie manda
+      }
+    });
   refresh();
 }

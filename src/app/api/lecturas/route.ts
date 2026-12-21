@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import { chatsDelPedido, leerChatTienda, pendientesWhatsapp } from "@/app/(app)/tienda-pedidos/chat-actions";
+import { chatsDelPedido, leerChatTienda, pendientesWhatsapp, plantillasChat } from "@/app/(app)/tienda-pedidos/chat-actions";
+import { llamadasDelPedido, registroLlamadas } from "@/app/(app)/tienda-pedidos/llamadas-actions";
+import { pedidosDeChat } from "@/app/(app)/tienda-pedidos/confirmacion/por-atender/actions";
+import { filasSinResponder } from "@/app/(app)/tienda-pedidos/sin-responder-actions";
 import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
 import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
 import { obtenerPedidoTienda } from "@/app/(app)/tienda-pedidos/ficha-actions";
 import { motivosDeAnulacion } from "@/app/(app)/tienda-pedidos/gestion-actions";
 import { fichasDelPedido } from "@/app/(app)/tienda-pedidos/producto-actions";
 import { getUsuarioActual } from "@/lib/auth";
+import { firmaDespacho } from "@/lib/despacho/firma-actions";
 import { avisosParaPantalla } from "@/lib/avisos-pantalla-actions";
 import { empacar } from "@/lib/lecturas/paquete";
 import { conMemoDeLectura } from "@/lib/seguridad/memo-lectura";
@@ -30,6 +34,13 @@ const LECTURAS = {
   // Se carga solo cuando se pide (17 dic 2026): importarla arriba metía la Confirmación con IA entera (ChatGPT, Claude, iComfly) en el arranque de esta ruta, que es la más llamada del sistema.
   mensajeDato: async (analisisId: string) => (await import("@/app/(app)/tienda-pedidos/confirmacion/ia-actions")).vistaPreviaMensajeDato(analisisId),
   pendientesWhatsapp,
+  // Velocidad (21 dic 2026): estas tres iban como acciones del servidor y hacían fila delante de «Enviar» y de las plantillas.
+  plantillas: plantillasChat,
+  filasSinResponder,
+  pedidosDeChat,
+  firmaDespacho,
+  llamadasDelPedido,
+  registroLlamadas,
   pedidosNuevos,
   avisos: avisosParaPantalla,
   enLinea: quienesEnLinea,
@@ -49,7 +60,7 @@ async function atender(request: Request) {
   if (!(await getUsuarioActual())) return NextResponse.json({ error: "Sin sesión." }, { status: 401 });
   const cuerpo = (await request.json().catch(() => null)) as { que?: unknown; con?: unknown } | null;
   const que = typeof cuerpo?.que === "string" && Object.hasOwn(LECTURAS, cuerpo.que) ? (cuerpo.que as keyof Lecturas) : null;
-  if (!que || !Array.isArray(cuerpo?.con) || cuerpo.con.length > 2) return NextResponse.json({ error: "Lectura no válida." }, { status: 400 });
+  if (!que || !Array.isArray(cuerpo?.con) || cuerpo.con.length > 3) return NextResponse.json({ error: "Lectura no válida." }, { status: 400 });
   const empezo = performance.now();
   const dato = await (LECTURAS[que] as (...con: unknown[]) => Promise<unknown>)(...cuerpo.con);
   return new Response(empacar(dato), {

@@ -22,7 +22,7 @@ export function paginaDeRuta(ruta: string): string {
   return p ? p.etiqueta : nombreDeRuta(ruta);
 }
 
-type FilaMinuto = { usuario_id: string; minuto: string; ruta: string; dispositivo?: Dispositivo | null };
+type FilaMinuto = { usuario_id: string; minuto: string; ruta: string; dispositivo?: Dispositivo | null; uso_hace_seg?: number | null };
 
 const uno = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
@@ -63,8 +63,10 @@ export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHor
   const consultaPerfiles = supabase.from("perfiles").select("id, nombre, email").eq("activo", true);
   const [perfiles, minutos, auditoria, mensajes] = await Promise.all([
     soloPersona ? consultaPerfiles.eq("id", soloPersona) : consultaPerfiles,
-    // Sin la migración 0242 no hay dispositivo: los minutos salen igual.
-    traerMinutos("usuario_id, minuto, ruta, dispositivo").then((r) => (r.error ? traerMinutos("usuario_id, minuto, ruta") : r)),
+    // Sin la migración 1059 no hay «segundos desde el último uso» y sin la 0242 no hay dispositivo: los minutos salen igual.
+    traerMinutos("usuario_id, minuto, ruta, dispositivo, uso_hace_seg")
+      .then((r) => (r.error ? traerMinutos("usuario_id, minuto, ruta, dispositivo") : r))
+      .then((r) => (r.error ? traerMinutos("usuario_id, minuto, ruta") : r)),
     traerTodasConError<{ usuario_id: string | null; accion: string; detalle: string | null; antes: Record<string, string> | null; despues: Record<string, string> | null; creado_en: string }>(
       (a, b) => {
         const consulta = supabase.from("historial_auditoria").select("usuario_id, accion, detalle, antes, despues, creado_en").gte("creado_en", desde).lt("creado_en", hasta);
@@ -82,6 +84,6 @@ export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHor
     lista.push({ creadoEn: e.creado_en, texto: formatearEventoAuditoria({ ...e, usuario_nombre: null }) });
   }
   return (perfiles.data ?? [])
-    .map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), jornada: armarJornada(minutosDe.get(p.id) ?? [], accionesDe.get(p.id) ?? [], paginaDeRuta, mensajes, zona) }))
+    .map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), jornada: armarJornada((minutosDe.get(p.id) ?? []).map((m) => ({ ...m, usoHaceSeg: m.uso_hace_seg ?? null })), accionesDe.get(p.id) ?? [], paginaDeRuta, mensajes, zona) }))
     .sort((a, b) => b.jornada.minutosActivos - a.jornada.minutosActivos || b.jornada.acciones - a.jornada.acciones || a.nombre.localeCompare(b.nombre));
 }

@@ -28,14 +28,15 @@ export default async function DevolucionesPage({ searchParams }: { searchParams:
   const usuario = await requireModulo("despacho-devoluciones");
   const archivados = (await searchParams).archivados === "1";
   const supabase = createServiceClient();
-  const [{ filas, faltaMigracion }, ultimaMonday] = await Promise.all([cargarDevoluciones(supabase, archivados), ultimaLecturaMonday(supabase).catch(() => null)]);
+  // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat). Va a la vez que lo demás (21 dic 2026).
+  const leerTiendasChat = async () =>
+    usuario.modulos.includes("tienda-pedidos")
+      ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
+      : [];
+  const [{ filas, faltaMigracion }, ultimaMonday, tiendasChat] = await Promise.all([cargarDevoluciones(supabase, archivados), ultimaLecturaMonday(supabase).catch(() => null), leerTiendasChat()]);
   const { hoy } = rangoDespacho(1);
   const chip = (activo: boolean) =>
     `inline-flex min-h-9 items-center rounded-full border px-3.5 text-[13px] font-medium ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
-  // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat).
-  const tiendasChat = usuario.modulos.includes("tienda-pedidos")
-    ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
-    : [];
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Devoluciones" oculto>

@@ -1,5 +1,6 @@
 "use client";
 
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
@@ -179,15 +180,26 @@ export function TableroDespacho({
   useEffect(() => {
     quieto.current = !menu && !arrastrando && !guardando;
   }, [menu, arrastrando, guardando]);
+  // Velocidad (21 dic 2026): antes de recargar la página entera se pregunta si algo cambió (una consulta corta). Si no cambió nada, no se recarga; igual se recarga
+  // cada 2 minutos por si acaso (un cambio que la firma no ve).
   useEffect(() => {
     if (archivados) return;
-    const id = setInterval(() => {
+    let firma: string | null = null;
+    let ultimaCarga = Date.now();
+    const id = setInterval(async () => {
       const foco = document.activeElement;
       const escribiendo = foco instanceof HTMLInputElement || foco instanceof HTMLTextAreaElement || foco instanceof HTMLSelectElement;
-      if (document.visibilityState === "visible" && quieto.current && !escribiendo) router.refresh();
+      if (document.visibilityState !== "visible" || !quieto.current || escribiendo) return;
+      const nueva = await leerDelServidor("firmaDespacho", clase).catch(() => null);
+      const vieja = firma;
+      firma = nueva;
+      if (nueva !== null && vieja !== null && nueva === vieja && Date.now() - ultimaCarga < 120_000) return;
+      if (nueva !== null && vieja === null && Date.now() - ultimaCarga < 20_000) return;
+      ultimaCarga = Date.now();
+      router.refresh();
     }, 20_000);
     return () => clearInterval(id);
-  }, [router, archivados]);
+  }, [router, archivados, clase]);
 
   const tiendas = useMemo(() => {
     const presentes = new Set(filas.map((f) => f.tienda).filter(Boolean) as string[]);
