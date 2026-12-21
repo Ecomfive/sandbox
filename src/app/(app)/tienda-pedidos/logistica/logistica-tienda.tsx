@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Indicador, Pastilla, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
@@ -143,13 +143,29 @@ function columnasLogistica(hoy: string, multiTienda: boolean, puedeEscribir: boo
  * Logística (12 nov 2026, como Mi Reto Digital, con lo que hay): tarjetas que filtran la lista —por preparar hoy (en las mañanas), programados para
  * después, en ruta por zona, demorados y sin zona— y la lista con la barra y la ficha de Pedidos. Solo lectura.
  */
+/** Los pedidos cerrados que llegan detrás de la página (`pedidosCerrados`). */
+export interface CerradosLogistica {
+  pedidos: PedidoFila[];
+  error: string | null;
+}
+
+/** Espera los cerrados (dentro de un Suspense, sin tapar nada) y se los pasa a la lista apenas llegan. */
+function RecibirCerrados({ promesa, alLlegar }: { promesa: Promise<CerradosLogistica>; alLlegar: (c: CerradosLogistica) => void }) {
+  const cerrados = use(promesa);
+  useEffect(() => {
+    alLlegar(cerrados);
+  }, [cerrados, alLlegar]);
+  return null;
+}
+
 export function LogisticaTienda({
-  pedidos,
+  pedidos: abiertos,
   codigoPais,
   tiendas,
   hoy,
   sinPedido = [],
   puedeEscribir = false,
+  pedidosCerrados,
 }: {
   pedidos: PedidoFila[];
   codigoPais: string;
@@ -157,7 +173,17 @@ export function LogisticaTienda({
   hoy: string;
   sinPedido?: SinPedidoMonday[];
   puedeEscribir?: boolean;
+  /** Los entregados, rechazados y «A verificar» cerrados (21 dic 2026, velocidad): llegan después de la página; mientras, sus tarjetas dicen «…». */
+  pedidosCerrados?: Promise<CerradosLogistica>;
 }) {
+  const [cerrados, setCerrados] = useState<CerradosLogistica | null>(null);
+  const cargandoCerrados = !!pedidosCerrados && !cerrados;
+  // Los abiertos y los cerrados juntos (sin repetir: si un pedido viene en los dos, vale el de los abiertos), lo más viejo arriba como antes.
+  const pedidos = useMemo(() => {
+    if (!cerrados?.pedidos.length) return abiertos;
+    const vistos = new Set(abiertos.map((p) => p.id));
+    return [...abiertos, ...cerrados.pedidos.filter((p) => !vistos.has(p.id))].sort((a, b) => a.creado.localeCompare(b.creado));
+  }, [abiertos, cerrados]);
   const router = useRouter();
   const [vista, setVista] = useState<Vista>("preparar_hoy");
   // Filtro por estado de la guía (o de Monday), dentro de la tarjeta elegida (1 dic 2026).
@@ -249,6 +275,16 @@ export function LogisticaTienda({
 
   return (
     <div className="flex flex-col gap-5">
+      {pedidosCerrados && (
+        <Suspense fallback={null}>
+          <RecibirCerrados promesa={pedidosCerrados} alLlegar={setCerrados} />
+        </Suspense>
+      )}
+      {cerrados?.error && (
+        <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-2 text-sm text-destructive">
+          {cerrados.error}
+        </p>
+      )}
       <TableroIndicadores etiqueta="Tablero de logística">
         <Indicador
           titulo="Por preparar"
@@ -304,14 +340,14 @@ export function LogisticaTienda({
           titulo="Entrega ciudad"
           icono={EnvioIcon}
           color="verde"
-          valor={promedioCiudad.dias === null ? "—" : `${promedioCiudad.dias.toLocaleString("es-PA")} días`}
+          valor={cargandoCerrados ? "…" : promedioCiudad.dias === null ? "—" : `${promedioCiudad.dias.toLocaleString("es-PA")} días`}
           detalle={promedioCiudad.pedidos ? `promedio desde que sale · ${num(promedioCiudad.pedidos)} entregados` : "sin entregas con fecha de salida"}
         />
         <Indicador
           titulo="Entrega interior"
           icono={EnvioIcon}
           color="verde"
-          valor={promedioInterior.dias === null ? "—" : `${promedioInterior.dias.toLocaleString("es-PA")} días`}
+          valor={cargandoCerrados ? "…" : promedioInterior.dias === null ? "—" : `${promedioInterior.dias.toLocaleString("es-PA")} días`}
           detalle={promedioInterior.pedidos ? `promedio desde que sale · ${num(promedioInterior.pedidos)} entregados` : "sin entregas con fecha de salida"}
         />
         <Indicador
@@ -328,7 +364,7 @@ export function LogisticaTienda({
           titulo="Entregados"
           icono={CheckIcon}
           color="verde"
-          valor={num(grupos.entregados.length)}
+          valor={cargandoCerrados ? "…" : num(grupos.entregados.length)}
           detalle={hayMonday ? "últimos 7 días · Monday y Servientrega" : "llegan con Monday y SISCORE"}
           alPulsar={() => alternar("entregados")}
           activo={vista === "entregados"}
@@ -337,7 +373,7 @@ export function LogisticaTienda({
           titulo="Rechazados"
           icono={CerrarIcon}
           color="rojo"
-          valor={num(grupos.devueltos.length)}
+          valor={cargandoCerrados ? "…" : num(grupos.devueltos.length)}
           detalle={hayMonday ? "rechazados y devueltos: cancelar o contactar" : "llegan con Monday y SISCORE"}
           alPulsar={() => alternar("devueltos")}
           activo={vista === "devueltos"}
@@ -356,8 +392,8 @@ export function LogisticaTienda({
           icono={AlertaIcon}
           color="rojo"
           punto={grupos.verificar.length + sinPedido.length ? "peligro" : undefined}
-          valor={num(grupos.verificar.length + sinPedido.length)}
-          detalle={`${num(grupos.verificar.length)} pedidos · ${num(sinPedido.length)} de Monday sin pedido`}
+          valor={cargandoCerrados ? "…" : num(grupos.verificar.length + sinPedido.length)}
+          detalle={cargandoCerrados ? "cargando los cerrados…" : `${num(grupos.verificar.length)} pedidos · ${num(sinPedido.length)} de Monday sin pedido`}
           alPulsar={() => alternar("verificar")}
           activo={vista === "verificar"}
         />
@@ -374,7 +410,7 @@ export function LogisticaTienda({
           titulo="Gestionados"
           icono={CheckIcon}
           color="verde"
-          valor={num(grupos.gestionados.length)}
+          valor={cargandoCerrados ? "…" : num(grupos.gestionados.length)}
           detalle="ya atendidos: salen de las listas de pendientes"
           alPulsar={() => alternar("gestionados")}
           activo={vista === "gestionados"}
@@ -435,7 +471,7 @@ export function LogisticaTienda({
         aspecto="lista"
         asaColumnas
         encabezadoMayusculas
-        vacio={VACIO[vista]}
+        vacio={cargandoCerrados && ["entregados", "devueltos", "verificar", "gestionados"].includes(vista) ? "Cargando los pedidos cerrados…" : VACIO[vista]}
       />
 
       {vista === "verificar" && sinPedido.length > 0 && (
