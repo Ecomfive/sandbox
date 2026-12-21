@@ -70,10 +70,13 @@ export async function filasMondayDe(
   ids: string[],
   columnas: string,
 ): Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }> {
-  const r = await supabase.from("mon_despachos").select(columnas).in("orden_id", ids);
+  // Las dos consultas a la vez (21 dic 2026, velocidad).
+  const [r, o] = await Promise.all([
+    supabase.from("mon_despachos").select(columnas).in("orden_id", ids),
+    supabase.from("mon_despachos").select(`${columnas}, otras_ordenes`).overlaps("otras_ordenes", ids),
+  ]);
   if (r.error) return { data: null, error: r.error };
   const filas = [...((r.data ?? []) as unknown as Record<string, unknown>[])];
-  const o = await supabase.from("mon_despachos").select(`${columnas}, otras_ordenes`).overlaps("otras_ordenes", ids);
   if (!o.error)
     for (const x of (o.data ?? []) as unknown as Record<string, unknown>[]) {
       const { otras_ordenes, ...resto } = x;

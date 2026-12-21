@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
+import { leerDelServidor } from "@/lib/lecturas/leer";
 import { textoDisposicion, textoDuracion } from "@/lib/llamadas/historial";
 import {
   llamadaDePrueba,
-  llamadasDelPedido,
   llamarCliente,
   llamarNumero,
   noSalioLlamadaWeb,
@@ -215,7 +215,8 @@ export function LlamadasDelPedido({ ordenId, enSeccion = false }: { ordenId: str
   const relojes = useRef<ReturnType<typeof setTimeout>[]>([]);
   const cargar = useCallback(
     () =>
-      llamadasDelPedido(ordenId)
+      // Por `/api/lecturas` (21 dic 2026): no hace fila delante del chat ni de los botones de la ficha.
+      leerDelServidor("llamadasDelPedido", ordenId)
         .then(setDatos)
         .catch(() => undefined),
     [ordenId],

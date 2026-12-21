@@ -42,15 +42,17 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
   const { desde, hasta } = elegido ?? rangoDespacho(rango.dias);
   const supabase = createServiceClient();
   const archivados = sp.archivados === "1";
-  const [{ filas, faltaMigracion }, cierres, ultimaMonday] = await Promise.all([
+  // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat). Va a la vez que lo demás (21 dic 2026).
+  const leerTiendasChat = async () =>
+    usuario.modulos.includes("tienda-pedidos")
+      ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
+      : [];
+  const [{ filas, faltaMigracion }, cierres, ultimaMonday, tiendasChat] = await Promise.all([
     cargarCiudad(supabase, desde, hasta, archivados),
     archivados ? Promise.resolve([]) : cargarCierres(supabase, desde, hasta),
     ultimaLecturaMonday(supabase).catch(() => null),
+    leerTiendasChat(),
   ]);
-  // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat).
-  const tiendasChat = usuario.modulos.includes("tienda-pedidos")
-    ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
-    : [];
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Envíos Delivery" oculto>

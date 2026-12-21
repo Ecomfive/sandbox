@@ -151,8 +151,11 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
 /** Las marcas «Gestionado» de esos pedidos (migración 0392), de 200 en 200. Sin la tabla, ninguna. */
 async function gestionesDe(supabase: ReturnType<typeof createServiceClient>, ids: string[]): Promise<Map<string, RegistroGestion>> {
   const mapa = new Map<string, RegistroGestion>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await supabase.from("tienda_logistica_gestion").select("orden_id, gestionada_en, gestionada_por_nombre, nota, huella").in("orden_id", ids.slice(i, i + 200));
+  // Todos los grupos a la vez (21 dic 2026, velocidad).
+  const grupos: string[][] = [];
+  for (let i = 0; i < ids.length; i += 200) grupos.push(ids.slice(i, i + 200));
+  const respuestas = await Promise.all(grupos.map((g) => supabase.from("tienda_logistica_gestion").select("orden_id, gestionada_en, gestionada_por_nombre, nota, huella").in("orden_id", g)));
+  for (const { data, error } of respuestas) {
     if (error) return mapa;
     for (const g of (data ?? []) as { orden_id: string; gestionada_en: string; gestionada_por_nombre: string | null; nota: string | null; huella: string | null }[])
       mapa.set(g.orden_id, { en: g.gestionada_en, por: g.gestionada_por_nombre, nota: g.nota, huella: g.huella });

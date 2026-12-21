@@ -24,6 +24,12 @@ import { argumentosPara, canalesYNumeros, codigosDe, cruceRemitenteTipo, detalle
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
 const TIEMPO = 25_000;
+// Velocidad del chat (21 dic 2026, Hernán: «se queda pegado» y «iComfly no respondió (504)»): una LECTURA espera menos (12 s) y, si iComfly contesta 502/503/504 o se pasa
+// del tiempo, se reintenta una vez; un ENVÍO espera lo de siempre y nunca se repite solo (no se manda dos veces el mismo mensaje).
+const TIEMPO_LECTURA = 12_000;
+/** Lo que solo lee (se puede repetir sin efectos): `tools/list` y las funciones que empiezan por ver_, listar_, buscar_, obtener_, info_, consultar_, detalle_. */
+const esLectura = (metodo: string, params: unknown) =>
+  metodo === "tools/list" || (metodo === "tools/call" && /^(ver|listar|buscar|obtener|info|consultar|detalle)_/.test(String((params as { name?: unknown })?.name ?? "")));
 /** El salto de línea entre el resumen de una prueba y su detalle. */
 const SALTO = String.fromCharCode(10);
 
@@ -154,6 +160,7 @@ export async function terminarAutorizacion(supabase: SupabaseClient, tiendaId: s
 }
 
 async function guardarTokens(supabase: SupabaseClient, tiendaId: string, t: TokensIcomfly, clave: Buffer, extra: { conectadoPor?: string } = {}) {
+  tokens.delete(tiendaId);
   const ahora = new Date().toISOString();
   await supabase
     .from("tienda_icomfly")
@@ -169,8 +176,19 @@ async function guardarTokens(supabase: SupabaseClient, tiendaId: string, t: Toke
     .eq("tienda_id", tiendaId);
 }
 
+/** El token ya leído de cada tienda, mientras el proceso viva (sin leer la base en cada llamada del chat); se vuelve a leer al minuto o antes de que venza. */
+const tokens = new Map<string, { token: string; mcpUrl: string; hasta: number }>();
+
 /** El token vigente de la tienda (lo renueva si vence en menos de 2 minutos). */
 async function tokenVigente(supabase: SupabaseClient, tiendaId: string): Promise<{ token: string; mcpUrl: string } | { error: string }> {
+  const guardado = tokens.get(tiendaId);
+  if (guardado && guardado.hasta > Date.now()) return { token: guardado.token, mcpUrl: guardado.mcpUrl };
+  const r = await tokenDeLaBase(supabase, tiendaId);
+  if (!("error" in r)) tokens.set(tiendaId, { ...r, hasta: Date.now() + 60_000 });
+  return r;
+}
+
+async function tokenDeLaBase(supabase: SupabaseClient, tiendaId: string): Promise<{ token: string; mcpUrl: string } | { error: string }> {
   const claves = clavesIcomfly();
   const clave = claves[0];
   if (!clave) return { error: "Falta la clave para descifrar los tokens." };
@@ -210,7 +228,7 @@ async function tokenVigente(supabase: SupabaseClient, tiendaId: string): Promise
 const sesiones = new Map<string, { id: string | null; vence: number }>();
 let siguienteId = 1;
 
-async function rpc(url: string, token: string, metodo: string, params: unknown, sesion: string | null, notificacion = false) {
+async function rpc(url: string, token: string, metodo: string, params: unknown, sesion: string | null, notificacion = false, espera = TIEMPO) {
   const id = siguienteId++;
   const r = await fetch(url, {
     method: "POST",
@@ -222,7 +240,7 @@ async function rpc(url: string, token: string, metodo: string, params: unknown, 
       ...(sesion ? { "Mcp-Session-Id": sesion } : {}),
     },
     body: JSON.stringify(notificacion ? { jsonrpc: "2.0", method: metodo, params } : { jsonrpc: "2.0", id, method: metodo, params }),
-    signal: AbortSignal.timeout(TIEMPO),
+    signal: AbortSignal.timeout(espera),
   });
   const texto = await r.text();
   return { status: r.status, sesion: r.headers.get("mcp-session-id"), respuesta: notificacion ? null : respuestaRpc(texto, id) };
@@ -246,7 +264,8 @@ async function abrirSesion(tiendaId: string, url: string, token: string): Promis
   const ini = await rpc(url, token, "initialize", { protocolVersion: PROTOCOLO, capabilities: {}, clientInfo: { name: "Ecomfive Sistema", version: "1.0" } }, null);
   if (ini.status === 401) throw new Error("iComfly rechazó el acceso: vuelve a conectar la tienda.");
   if (!ini.respuesta || ini.respuesta.error) throw new Error(`iComfly no inició la conexión (${ini.status}${ini.respuesta?.error?.message ? `: ${ini.respuesta.error.message}` : ""}).`);
-  await rpc(url, token, "notifications/initialized", {}, ini.sesion, true).catch(() => null);
+  // El aviso de «listo» no tiene respuesta: no se espera (antes podía sumar hasta 25 s a la primera llamada).
+  void rpc(url, token, "notifications/initialized", {}, ini.sesion, true).catch(() => null);
   sesiones.set(tiendaId, { id: ini.sesion, vence: Date.now() + 10 * 60_000 });
   return ini.sesion;
 }
@@ -255,20 +274,39 @@ async function abrirSesion(tiendaId: string, url: string, token: string): Promis
 async function llamar(supabase: SupabaseClient, tiendaId: string, metodo: string, params: unknown): Promise<{ result: unknown } | { error: string }> {
   const acceso = await tokenVigente(supabase, tiendaId);
   if ("error" in acceso) return acceso;
-  try {
-    for (const nueva of [false, true]) {
-      const sesion = await sesionDe(tiendaId, acceso.mcpUrl, acceso.token, nueva);
-      const r = await rpc(acceso.mcpUrl, acceso.token, metodo, params, sesion);
-      if ((r.status === 404 || r.status === 400) && !nueva) continue;
-      if (r.status === 401) return { error: "iComfly rechazó el acceso: vuelve a conectar la tienda." };
-      if (!r.respuesta) return { error: `iComfly no respondió (${r.status}).` };
-      if (r.respuesta.error) return { error: r.respuesta.error.message ?? "iComfly devolvió un error." };
-      return { result: r.respuesta.result };
+  const lectura = esLectura(metodo, params);
+  const espera = lectura ? TIEMPO_LECTURA : TIEMPO;
+  // Una lectura que falla por iComfly (502/503/504 o se pasó del tiempo) se intenta otra vez; un envío no.
+  for (let intento = 0; intento < (lectura ? 2 : 1); intento++) {
+    try {
+      let saturado = false;
+      for (const nueva of [false, true]) {
+        const sesion = await sesionDe(tiendaId, acceso.mcpUrl, acceso.token, nueva);
+        const r = await rpc(acceso.mcpUrl, acceso.token, metodo, params, sesion, false, espera);
+        if ((r.status === 404 || r.status === 400) && !nueva) continue;
+        if (r.status === 401) {
+          tokens.delete(tiendaId);
+          return { error: "iComfly rechazó el acceso: vuelve a conectar la tienda." };
+        }
+        if (!r.respuesta) {
+          if (r.status >= 502 && r.status <= 504 && lectura && intento === 0) {
+            saturado = true;
+            break;
+          }
+          return { error: r.status >= 500 ? "iComfly está lento o caído en este momento: se vuelve a intentar solo." : `iComfly no respondió (${r.status}).` };
+        }
+        if (r.respuesta.error) return { error: r.respuesta.error.message ?? "iComfly devolvió un error." };
+        return { result: r.respuesta.result };
+      }
+      if (saturado) continue;
+      return { error: "iComfly no aceptó la sesión." };
+    } catch (e) {
+      const tarde = (e as Error).name === "TimeoutError";
+      if (tarde && lectura && intento === 0) continue;
+      return { error: tarde ? "iComfly tardó demasiado en responder: se vuelve a intentar solo." : (e as Error).message };
     }
-    return { error: "iComfly no aceptó la sesión." };
-  } catch (e) {
-    return { error: (e as Error).name === "TimeoutError" ? "iComfly tardó demasiado en responder." : (e as Error).message };
   }
+  return { error: "iComfly está lento o caído en este momento: se vuelve a intentar solo." };
 }
 
 export interface HerramientaIcomfly {

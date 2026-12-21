@@ -18,7 +18,6 @@ import {
   notaChat,
   pausarBotChat,
   pausarFlujosChat,
-  plantillasChat,
   type DestinoChat,
   type EstadoChat,
 } from "@/app/(app)/tienda-pedidos/chat-actions";
@@ -165,16 +164,36 @@ function ElegirPlantilla({
   alCerrar: () => void;
 }) {
   const { mostrarToast } = useToast();
-  const [lista, setLista] = useState<PlantillaChat[] | null>(null);
+  const claveDestino = JSON.stringify(destino);
+  // Las que ya se vieron en esta pestaña salen al instante; enseguida se confirman con el servidor (21 dic 2026).
+  const [lista, setLista] = useState<PlantillaChat[] | null>(() => plantillasVistas.get(claveDestino) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [elegida, setElegida] = useState<PlantillaChat | null>(null);
   const [valores, setValores] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
+  const cargar = useCallback(
+    (forzar = false) => {
+      setError(null);
+      // Por `/api/lecturas`: no hace fila detrás de otras acciones (marcar leído, el conteo de chats).
+      return leerDelServidor("plantillas", JSON.parse(claveDestino) as DestinoChat, forzar)
+        .then((r) => {
+          if ("error" in r) {
+            if (!plantillasVistas.has(claveDestino)) setError(r.error);
+            return;
+          }
+          plantillasVistas.set(claveDestino, r.plantillas);
+          setLista(r.plantillas);
+        })
+        .catch(() => {
+          if (!plantillasVistas.has(claveDestino)) setError("No se pudieron leer las plantillas: vuelve a intentarlo.");
+        });
+    },
+    [claveDestino],
+  );
   useEffect(() => {
-    plantillasChat(destino).then((r) =>
-      "error" in r ? setError(r.error) : setLista(r.plantillas),
-    );
-  }, [destino]);
+    const t = setTimeout(() => void cargar(), 0);
+    return () => clearTimeout(t);
+  }, [cargar]);
   const elegir = (p: PlantillaChat) => {
     setElegida(p);
     setValores(
@@ -187,15 +206,21 @@ function ElegirPlantilla({
   };
   if (error)
     return (
-      <p className="m-0 rounded-lg bg-destructive-soft px-3 py-2 text-xs text-destructive">
-        {error}
-      </p>
+      <div className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+        <span>{/iComfly/i.test(error) ? "iComfly está tardando en dar las plantillas." : error}</span>
+        <button type="button" onClick={() => void cargar(true)} className={`shrink-0 cursor-pointer rounded border bg-card px-2 py-0.5 font-medium text-foreground hover:bg-accent ${anilloFoco}`}>
+          Reintentar
+        </button>
+      </div>
     );
   if (!lista)
     return (
-      <p className="m-0 px-1 text-xs text-muted-foreground">
-        Cargando plantillas…
-      </p>
+      <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-2" role="status" aria-live="polite" aria-label="Cargando plantillas">
+        <span className="text-[11px] font-medium text-muted-foreground">Cargando plantillas…</span>
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className="h-6 animate-pulse rounded bg-muted" style={{ width: `${90 - i * 12}%` }} />
+        ))}
+      </div>
     );
   if (!elegida) {
     const personalizada = buscarPlantillaPersonalizada(lista);
@@ -207,9 +232,8 @@ function ElegirPlantilla({
             type="button"
             onClick={() => {
               setLista(null);
-              plantillasChat(destino, true).then((r) =>
-                "error" in r ? setError(r.error) : setLista(r.plantillas),
-              );
+              plantillasVistas.delete(claveDestino);
+              void cargar(true);
             }}
             className={`cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-primario hover:bg-muted ${anilloFoco}`}
           >
@@ -320,6 +344,9 @@ function ElegirPlantilla({
   );
 }
 
+/** Las plantillas ya leídas en esta pestaña (por destino), para abrirlas al instante. */
+const plantillasVistas = new Map<string, PlantillaChat[]>();
+
 /**
  * Los últimos chats leídos en esta pestaña (por destino), para mostrarlos al instante al volver a abrirlos; enseguida se leen de nuevo de iComfly.
  * Solo en la memoria de la página: no se guarda nada en el equipo.
@@ -350,7 +377,8 @@ function pedirChat(clave: string, nueva = false) {
     .catch(() => null)
     .then((r) => {
       if (enCurso.get(clave)?.turno === turno) enCurso.delete(clave);
-      if (r && turno > (guardados.get(clave)?.turno ?? 0)) {
+      // Una lectura que falló no borra lo último bueno que se vio (21 dic 2026): el chat sigue a la vista mientras iComfly se recupera.
+      if (r && r.estado !== "error" && turno > (guardados.get(clave)?.turno ?? 0)) {
         guardados.set(clave, { turno, en: Date.now() });
         guardarChatVisto(clave, r);
       }
@@ -419,18 +447,34 @@ export function ChatTienda({
 
   // El turno de lo que se está mostrando: lo que se pidió antes ya no entra.
   const aplicado = useRef(0);
+  // iComfly no contestó la última vez (lento, 502/503/504): se sigue mostrando lo último bueno con un aviso discreto y se reintenta solo (21 dic 2026, Hernán:
+  // «no quiero que vuelva a salir» el «iComfly no respondió (504)» que tapaba el chat).
+  const [sinRespuesta, setSinRespuesta] = useState(false);
   const leer = useCallback(
     async (nueva = true) => {
       const { turno, promesa } = pedirChat(clave, nueva);
       const r = await promesa;
       setAhora(Date.now());
-      if (r && turno >= aplicado.current) {
+      if (!r || r.estado === "error") {
+        setSinRespuesta(true);
+        // Sin nada bueno que mostrar todavía: se muestra «reintentando» (no el error crudo) y se vuelve a pedir enseguida.
+        if (r && turno >= aplicado.current) setChat((antes) => (antes && antes.estado === "ok" ? antes : r));
+        return;
+      }
+      setSinRespuesta(false);
+      if (turno >= aplicado.current) {
         aplicado.current = turno;
         setChat(r);
       }
     },
     [clave],
   );
+  // Mientras iComfly no contesta, se reintenta más seguido que el repaso normal (cada 4 s en vez de 8).
+  useEffect(() => {
+    if (!sinRespuesta) return;
+    const t = setTimeout(() => void leer(true), 4_000);
+    return () => clearTimeout(t);
+  }, [sinRespuesta, leer, chat]);
 
   // Otro destino monta otro chat (la bandeja le pone `key`), así que aquí solo se lee y se repite.
   useEffect(() => {
@@ -474,6 +518,17 @@ export function ChatTienda({
 
   if (!chat) return <EsqueletoChat />;
   if (chat.estado === "sin_conexion" && respaldo) return <>{respaldo}</>;
+  if (chat.estado === "error")
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground" role="status" aria-live="polite">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary/30 border-t-primary" aria-hidden="true" />
+        <span>Conectando con WhatsApp (iComfly)…</span>
+        <span className="text-xs">iComfly está tardando en responder; se vuelve a intentar solo.</span>
+        <button type="button" onClick={() => void leer(true)} className="mt-1 rounded border px-2 py-1 text-xs text-foreground hover:bg-accent">
+          Reintentar ahora
+        </button>
+      </div>
+    );
   if (chat.estado !== "ok")
     return (
       <div className="flex h-full min-h-0 flex-col items-center justify-center gap-1 p-6 text-center text-sm text-muted-foreground">
@@ -656,6 +711,12 @@ export function ChatTienda({
         </div>
       </div>
 
+      {sinRespuesta && (
+        <p className="m-0 flex items-center gap-2 border-b bg-muted/40 px-3 py-1 text-xs text-muted-foreground" role="status" aria-live="polite">
+          <span className="h-3 w-3 animate-spin rounded-full border-2 border-primary/30 border-t-primary" aria-hidden="true" />
+          Actualizando con iComfly… lo de abajo es lo último que llegó.
+        </p>
+      )}
       {chat.mensajes.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-muted/30 px-6 py-10 text-center text-sm text-muted-foreground">
           <p className="m-0">El cliente todavía no tiene chat con el número de la tienda.</p>

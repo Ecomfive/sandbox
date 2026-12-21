@@ -52,8 +52,12 @@ const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : 
 export const COLUMNAS_PANEL = ", marcado_desde, marcado_en";
 
 /** Si ya está la migración 0362 (lo marcado desde el panel del repartidor). */
+let panelListo = false;
 export async function hayPanelRepartidor(supabase: SupabaseClient): Promise<boolean> {
+  // Una vez que está, está (la migración no se deshace): no se vuelve a preguntar en cada carga.
+  if (panelListo) return true;
   const { error } = await supabase.from("mon_despachos").select("marcado_desde").limit(1);
+  panelListo = !error;
   return !error;
 }
 
@@ -101,9 +105,14 @@ export function soloSusTiendas<Q>(q: Q, permitidas: string[] | null): Q {
 }
 
 /** El tablero consolidado de Monday (para preferir el del repartidor cuando un pedido está en los dos). */
+let consolidadoGuardado: { valor: string | null; hasta: number } | null = null;
 export async function tableroConsolidado(supabase: SupabaseClient): Promise<string | null> {
+  // Casi nunca cambia: se recuerda 5 minutos.
+  if (consolidadoGuardado && consolidadoGuardado.hasta > Date.now()) return consolidadoGuardado.valor;
   const { data } = await supabase.from("mon_config").select("tablero_id").eq("id", 1).maybeSingle();
-  return (data?.tablero_id as string | null) ?? null;
+  const valor = (data?.tablero_id as string | null) ?? null;
+  consolidadoGuardado = { valor, hasta: Date.now() + 5 * 60_000 };
+  return valor;
 }
 
 /**
@@ -112,8 +121,9 @@ export async function tableroConsolidado(supabase: SupabaseClient): Promise<stri
  */
 export async function cargarCiudad(supabase: SupabaseClient, desde: string, hasta: string, archivados = false): Promise<{ filas: FilaTablero[]; faltaMigracion: boolean }> {
   let faltaMigracion = false;
-  const columnas = COLUMNAS_DESPACHO + ((await hayPanelRepartidor(supabase)) ? COLUMNAS_PANEL : "");
-  const permitidas = await cargarTiendasPermitidas();
+  // Lo que no depende de nada, a la vez (antes, uno tras otro).
+  const [conPanel, permitidas, consolidado] = await Promise.all([hayPanelRepartidor(supabase), cargarTiendasPermitidas(), tableroConsolidado(supabase)]);
+  const columnas = COLUMNAS_DESPACHO + (conPanel ? COLUMNAS_PANEL : "");
   const crudas = await traerTodasLasFilas<Record<string, unknown>>((d, h) => {
     const q = soloSusTiendas(supabase.from("mon_despachos").select(columnas).eq("clase", "ciudad"), permitidas);
     // Las columnas se arman según la migración 0362: el tipo de la respuesta se declara a mano.
@@ -125,7 +135,6 @@ export async function cargarCiudad(supabase: SupabaseClient, desde: string, hast
     faltaMigracion = true;
     return [] as Record<string, unknown>[];
   });
-  const consolidado = await tableroConsolidado(supabase);
   const filas = crudas.map((r) => aFila(r, "ciudad"));
   return { filas: archivados ? filas : sinDuplicados(filas, consolidado), faltaMigracion };
 }

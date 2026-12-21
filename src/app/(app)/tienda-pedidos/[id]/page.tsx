@@ -49,14 +49,17 @@ export default async function PedidoTiendaPage({ params }: { params: Promise<{ i
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
-  const { data: p } = await supabase
-    .from("tienda_pedidos")
-    .select(
-      "id, tienda_id, shopify_pedido_id, numero, creado_shopify, cliente_nombre, cliente_telefono, provincia, ciudad, direccion, moneda, subtotal, descuentos, envio, total, estado, estado_pago, transportista, guia, cancelado_en, motivo, recibido_en, actualizado_en, tiendas(nombre, dominio, pais_id)",
-    )
-    .eq("id", id)
-    .maybeSingle();
+  // El país y el pedido a la vez (21 dic 2026, velocidad: antes uno tras otro).
+  const [pais, { data: p }] = await Promise.all([
+    getPaisActual(supabase),
+    supabase
+      .from("tienda_pedidos")
+      .select(
+        "id, tienda_id, shopify_pedido_id, numero, creado_shopify, cliente_nombre, cliente_telefono, provincia, ciudad, direccion, moneda, subtotal, descuentos, envio, total, estado, estado_pago, transportista, guia, cancelado_en, motivo, recibido_en, actualizado_en, tiendas(nombre, dominio, pais_id)",
+      )
+      .eq("id", id)
+      .maybeSingle(),
+  ]);
   const tienda = (p?.tiendas ?? null) as unknown as { nombre: string; dominio: string | null; pais_id: string } | null;
   // Una tienda sin conectar muestra las órdenes de Finanzas (11 nov 2026): si no es un pedido de Shopify, puede ser una de ellas.
   if (!p) {

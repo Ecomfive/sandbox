@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Bandera } from "@/components/paises/bandera";
 import { LOGO_PLATAFORMA } from "@/components/plataformas/selector-plataforma";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
@@ -28,12 +28,25 @@ export function SelectorContexto({ pais, plataforma, plataformas, permitidos = n
   // Solo los países que la persona puede ver (`null` = todos).
   const paises = permitidos === null ? PAISES_NAV : PAISES_NAV.filter((p) => permitidos.includes(p.codigo));
   const [pending, startTransition] = useTransition();
+  // A dónde se está cambiando, para el aviso de pantalla completa mientras carga (21 dic 2026, Hernán: «dura mucho cuando se cambia de un país a otro»).
+  const [destino, setDestino] = useState<string | null>(null);
   const nombrePais = PAISES_NAV.find((p) => p.codigo === pais)?.nombre ?? pais;
   const nombrePlataforma = plataformaDe(plataforma).nombre;
   // Sin un país conocido (p. ej. «Sin país») queda el globo.
   const conBandera = PAISES_NAV.some((p) => p.codigo === pais);
 
   return (
+    <>
+    {pending && (
+      // Mientras llega el otro país, la pantalla vieja queda tapada: nadie trabaja sin querer sobre los pedidos del país anterior.
+      <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/50 pt-24 backdrop-blur-[1px]" role="status" aria-live="polite">
+        <span className="fixed inset-x-0 top-0 h-0.5 animate-pulse bg-primary" aria-hidden="true" />
+        <span className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm shadow-md">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" aria-hidden="true" />
+          Cambiando a {destino ?? "otro país"}…
+        </span>
+      </div>
+    )}
     <MenuDesplegable
       etiqueta={`País y plataforma: ${nombrePais}, ${nombrePlataforma}`}
       claseBoton={`inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border-control bg-card px-3 py-1 text-sm hover:bg-muted ${pending ? "opacity-60" : ""}`}
@@ -61,7 +74,10 @@ export function SelectorContexto({ pais, plataforma, plataformas, permitidos = n
               disabled={p.pronto}
               onClick={() => {
                 cerrar(true);
-                if (p.codigo !== pais) startTransition(() => setPaisActual(p.codigo));
+                if (p.codigo !== pais) {
+                  setDestino(p.nombre);
+                  startTransition(() => setPaisActual(p.codigo));
+                }
               }}
               className={claseOpcionMenu}
             >
@@ -85,7 +101,10 @@ export function SelectorContexto({ pais, plataforma, plataformas, permitidos = n
                   aria-checked={p.id === plataforma}
                   onClick={() => {
                     cerrar(true);
-                    if (p.id !== plataforma) startTransition(() => setPlataformaActual(p.id));
+                    if (p.id !== plataforma) {
+                      setDestino(p.nombre);
+                      startTransition(() => setPlataformaActual(p.id));
+                    }
                   }}
                   className={claseOpcionMenu}
                 >
@@ -100,5 +119,6 @@ export function SelectorContexto({ pais, plataforma, plataformas, permitidos = n
         </>
       )}
     </MenuDesplegable>
+    </>
   );
 }
