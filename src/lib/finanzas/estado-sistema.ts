@@ -293,6 +293,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1057", que: "Equipo › Puestos: el país de cada puesto (vacío = equipo central)", prueba: { tipo: "columna", nombre: "puestos", columna: "pais" } },
   { migracion: "1058", que: "Gestión de IDs › Por publicar: productos «En espera» (no se publican en Dropi por ahora)", prueba: { tipo: "tabla", nombre: "por_publicar_espera" } },
   { migracion: "1059", que: "Rendimiento y Jornada: cada minuto guarda los segundos desde el último uso y la hora exacta del aviso (uso estricto)", prueba: { tipo: "columna", nombre: "actividad_minutos", columna: "uso_hace_seg" } },
+  { migracion: "1060", que: "Pedidos Dropi: alertas ajustadas (sin «varios pagos», las devoluciones de la B280 no esperan llegada, nueva «sin guía»)", prueba: { tipo: "funcion", nombre: "dropi_seguimiento_guias" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

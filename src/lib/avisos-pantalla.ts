@@ -63,3 +63,29 @@ export function juntarAvisosDePuerto(lista: AvisoEnPantalla[]): AvisoEnPantalla[
   const primero = lista.findIndex(esDePuerto);
   return [...lista.slice(0, primero).filter((a) => !esDePuerto(a)), junta, ...lista.slice(primero).filter((a) => !esDePuerto(a))];
 }
+
+/** Dónde se recuerdan, en este navegador, los avisos que la persona cerró con la X (21 dic 2026, pedido de María José: «En bodega … por pagar» volvía en cada página). */
+export const CLAVE_AVISOS_CERRADOS = "avisos-pantalla-cerrados";
+/** Cuántos se recuerdan (los más recientes); más allá, el aviso ya salió de las últimas 24 horas. */
+export const MAX_AVISOS_CERRADOS = 200;
+
+/** Lo guardado en el navegador a la lista de ids cerrados; cualquier cosa rara se toma como «ninguno». */
+export function leerAvisosCerrados(guardado: string | null): string[] {
+  if (!guardado) return [];
+  try {
+    const lista: unknown = JSON.parse(guardado);
+    return Array.isArray(lista) ? lista.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Suma ids a los ya cerrados, sin repetir y con un tope (se quedan los más nuevos). */
+export function sumarAvisosCerrados(actuales: string[], nuevos: string[]): string[] {
+  return [...new Set([...actuales, ...nuevos])].slice(-MAX_AVISOS_CERRADOS);
+}
+
+/** De la lista, lo que no se cerró a mano. */
+export function sinCerrados<T extends { id: string; ids?: string[] }>(lista: T[], cerrados: ReadonlySet<string>): T[] {
+  return lista.filter((a) => !(a.ids ?? [a.id]).every((id) => cerrados.has(id)));
+}

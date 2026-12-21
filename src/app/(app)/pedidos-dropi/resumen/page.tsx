@@ -6,6 +6,7 @@ import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { Pagina } from "@/components/ui/pagina";
 import Link from "next/link";
 import { requireModulo } from "@/lib/auth";
+import { BotonCerrarMes } from "../cierre/boton-cerrar-mes";
 import { cargarRevisionDeMes } from "@/lib/dropi/cargar-revision-cierre";
 import { cargarResumenDropi } from "@/lib/dropi/cargar-resumen";
 import { cargarCierres, etiquetaCierre, mesTerminado } from "@/lib/dropi/cierre-mes";
@@ -63,6 +64,9 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
   let izquierda: BloqueColumna[] = [];
   let derecha: BloqueColumna[] = [];
   let revision: { revisiones: { id: string; nivel: "ok" | "info" | "aviso"; texto: string; href?: string; etiquetaHref?: string }[]; estado: "abierto" | "cerrado" | "en_curso" } | null = null;
+  // La caja del cierre de arriba: lo que entra, lo que queda por decidir y lo que sigue en camino (solo con el mes terminado y sin cerrar).
+  let cajaCierre: { terminados: number; siniestrosSinDecidir: number; enCamino: number; entran: number; avisos: number } | null = null;
+  const puedeCerrar = !usuario.modulosSoloLectura.includes("pedidos-dropi-resumen");
   if (mesElegido && vista.mes) {
     const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
     const cierres = await cargarCierres(supabase, pais.id);
@@ -81,6 +85,9 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
     izquierda = columnaPedidos(mesElegido, sinLlegada, `/pedidos-dropi/seguimiento?mes=${vista.mes}&alerta=devolucion_sin_llegada`);
     derecha = columnaDinero(mesElegido);
     revision = { revisiones: rev.revisiones, estado };
+    if (estado === "abierto" && rev.previo && !("error" in rev.previo)) {
+      cajaCierre = { terminados: rev.previo.entregadas + rev.previo.devueltas, siniestrosSinDecidir: rev.previo.siniestrosSinDecidir, enCamino: rev.previo.enCamino, entran: rev.entran, avisos: rev.avisos };
+    }
   }
   const mesParam = vista.mes ?? "todo";
   const opcionesMes = [
@@ -147,6 +154,45 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
           Descargar Excel
         </a>
       </div>
+      {vista.mes && revision?.estado === "cerrado" ? (
+        <section aria-label="Cierre del mes" className="rounded-xl border border-border bg-card p-4 text-[13px]">
+          Este mes ya está cerrado: <strong className="font-semibold">{etiquetaCierre(vista.mes)}</strong>. Sus cifras no cambian.{" "}
+          <Link href={`/pedidos-dropi/cierre?mes=${vista.mes}`} className="underline">
+            Ver el cierre
+          </Link>
+        </section>
+      ) : null}
+      {vista.mes && cajaCierre ? (
+        <section aria-label="Cierre del mes" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-4">
+          <div className="flex flex-col gap-1">
+            <h3 className="m-0 text-xs font-semibold tracking-wide text-primario uppercase">{etiquetaCierre(vista.mes)}</h3>
+            <p className="m-0 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+              <span>
+                <strong className="font-semibold tabular-nums">{cajaCierre.terminados.toLocaleString("es")}</strong> terminados
+              </span>
+              <span className={cajaCierre.siniestrosSinDecidir > 0 ? "text-primario" : ""}>
+                <strong className="font-semibold tabular-nums">{cajaCierre.siniestrosSinDecidir.toLocaleString("es")}</strong> siniestros por decidir
+                {cajaCierre.siniestrosSinDecidir > 0 ? (
+                  <>
+                    {" "}
+                    <Link href="/pedidos-dropi/seguimiento" className="underline">
+                      Decidirlos
+                    </Link>
+                  </>
+                ) : null}
+              </span>
+              <span>
+                <strong className="font-semibold tabular-nums">{cajaCierre.enCamino.toLocaleString("es")}</strong> en camino
+              </span>
+            </p>
+          </div>
+          {puedeCerrar ? (
+            <BotonCerrarMes paisId={pais.id} mes={vista.mes} etiqueta={etiquetaCierre(vista.mes)} entran={cajaCierre.entran} avisos={cajaCierre.avisos} />
+          ) : (
+            <span className="text-xs text-muted-foreground">Solo quien edita el Resumen puede cerrar el mes.</span>
+          )}
+        </section>
+      ) : null}
       {mesElegido && vista.mes && revision ? (
         <div className="grid gap-3 lg:grid-cols-2">
           <div className="flex flex-col gap-3">{izquierda.map(bloque)}</div>
@@ -155,12 +201,7 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
             <section aria-label="Por revisar antes de cerrar" className="rounded-xl border border-border bg-card p-4">
               <h3 className="m-0 text-xs font-semibold tracking-wide text-primario uppercase">Por revisar antes de cerrar</h3>
               {revision.estado === "cerrado" ? (
-                <p className="m-0 mt-1 text-[13px]">
-                  Este mes ya está cerrado: <strong className="font-semibold">{etiquetaCierre(vista.mes)}</strong>. Sus cifras no cambian.{" "}
-                  <Link href={`/pedidos-dropi/cierre?mes=${vista.mes}`} className="underline">
-                    Ver el cierre
-                  </Link>
-                </p>
+                <p className="m-0 mt-1 text-[13px] text-muted-foreground">Nada por revisar: el mes está cerrado.</p>
               ) : revision.estado === "en_curso" ? (
                 <p className="m-0 mt-1 text-[13px] text-muted-foreground">El mes en curso todavía no se puede cerrar.</p>
               ) : (
@@ -179,7 +220,7 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
                     ))}
                   </ul>
                   <Link href={`/pedidos-dropi/cierre?mes=${vista.mes}`} className="mt-2 inline-block text-[13px] font-medium underline">
-                    Ir a cerrar el mes
+                    Ver el detalle del cierre
                   </Link>
                 </>
               )}

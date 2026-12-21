@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { diasDesde, leerSeguimiento } from "./seguimiento-guias";
 
 const crudo = {
-  resumen: { terminadas: 100, en_camino: 7, no_cuentan: 20, alertas: { sin_pago: 2, varios_pagos: 1 } },
+  resumen: { terminadas: 100, en_camino: 7, no_cuentan: 20, alertas: { sin_pago: 2, sin_guia: 1 } },
   filas: [
     { ref: "1", guia: "G1", estado: "ENTREGADO", fecha: "2026-09-02", bodega_id: 280, monto: 30, alerta: "sin_pago", pagado: 0, n_pagos: 0, fecha_pago: null, correcciones: 0, entradas: 0, salidas: 0, llego_despacho: null, movs: [] },
-    { ref: "2", guia: null, estado: "ENTREGADO", fecha: "2026-09-03", bodega_id: 81, monto: 25, alerta: "varios_pagos", pagado: "10.5", n_pagos: 2, fecha_pago: "2026-09-20", correcciones: 0, entradas: 10.5, salidas: 2, llego_despacho: null, movs: [{ id: 5, fecha: "2026-09-10", tipo: "ENTRADA", monto: 4.5, descripcion: "ENTRADA POR GANANCIA" }] },
+    { ref: "2", guia: null, estado: "ENTREGADO", fecha: "2026-09-03", bodega_id: 81, monto: 25, alerta: "sin_guia", pagado: "10.5", n_pagos: 2, fecha_pago: "2026-09-20", correcciones: 0, entradas: 10.5, salidas: 2, llego_despacho: null, movs: [{ id: 5, fecha: "2026-09-10", tipo: "ENTRADA", monto: 4.5, descripcion: "ENTRADA POR GANANCIA" }] },
     { ref: "3", estado: "ENTREGADO", alerta: "alerta_inventada" },
   ],
   huerfanos: [{ dropi_id: 9, fecha: "2026-09-12", tipo: "SALIDA", monto: 3, descripcion: "COBRO", ref: null, guia: null }],
