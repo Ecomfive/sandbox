@@ -1,4 +1,3 @@
-import { cronometro } from "@/lib/tiempos-pagina";
 import { after } from "next/server";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
@@ -37,26 +36,24 @@ const ahoraMismo = () => Date.now();
 export default async function ConfirmacionTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
   const supabase = createServiceClient();
   // La sesión y el país a la vez (21 dic 2026, velocidad).
-  const sp0 = await searchParams;
-  const crono = cronometro(sp0.tiempos === "1");
-  const [usuario, sp, pais] = await crono.tramo("sesion", Promise.all([requireModulo("tienda-confirmacion"), searchParams, getPaisActual(supabase)]));
+  const [usuario, sp, pais] = await Promise.all([requireModulo("tienda-confirmacion"), searchParams, getPaisActual(supabase)]);
   // Solo las tiendas de la persona (17 nov 2026: quien tiene tiendas limitadas, como la gente de Nuvo, ve solo las suyas y nunca «Todas»).
-  const { tiendas, tienda, limitado, faltaMigracion } = await crono.tramo("tiendas", tiendasDeLaPersona(supabase, pais.id, sp.tienda));
+  const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const eleccion = periodoElegido(sp);
   const miradas = tienda ? [tienda] : tiendas;
   // Solo la tienda que se mira (14 nov 2026: «si abro Kenku, que se actualice Kenku»); con «Todas», todas.
   after(() => revisarSiHaceFalta(createServiceClient(), miradas));
   // De los 60 días, solo los de Shopify sin confirmar o confirmados (18 nov 2026, velocidad: eran ~140 de 9.146); el periodo elegido va completo pero
   // liviano: de él solo se cuentan confirmados y cancelados (sus listas se piden al pulsar la tarjeta, `pedidosDeEtapa`).
-  const leyendoPedidos = crono.tramo("pedidos", pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion, { minDias: DIAS_COLA, abiertos: ["nuevo", "confirmado"], periodoLiviano: true }));
+  const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion, { minDias: DIAS_COLA, abiertos: ["nuevo", "confirmado"], periodoLiviano: true });
   const ahora = ahoraMismo();
   const hoy = diaPanama(new Date(ahora).toISOString());
   // «El equipo» se lee a la vez que los pedidos y no después (7 dic 2026, velocidad); de ellos solo necesita saber cuáles están programados.
   const programadosIds = leyendoPedidos.then((r) => new Set(r.pedidos.filter((p) => (p.estado === "nuevo" || p.estado === "confirmado") && p.programado).map((p) => p.id)));
   programadosIds.catch(() => undefined);
-  const leyendoEquipo = crono.tramo("equipo", fuenteFinanzas(supabase, miradas, pais.codigo).then((f) =>
+  const leyendoEquipo = fuenteFinanzas(supabase, miradas, pais.codigo).then((f) =>
     cargarEquipoConfirmacion({ supabase, miradas, unidadDe: f.unidadDe, desde: hoy, hasta: hoy, ahora, programadosIds }),
-  ));
+  );
   const [{ pedidos, fuente, periodo }, equipoHoy] = await Promise.all([leyendoPedidos, leyendoEquipo]);
   const delPeriodo = pedidos.filter((p) => diaPanama(p.creado) >= periodo.desde && diaPanama(p.creado) <= periodo.hasta);
   // La tasa del periodo y, si se miran varias tiendas, la de cada una (como Mi Reto Digital la da por país).
@@ -84,7 +81,6 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
   });
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
-      {crono.texto() && <p data-tiempos className="m-0 text-xs text-muted-foreground">{crono.texto()}</p>}
       <EncabezadoPagina titulo="Confirmación" oculto>
         Los pedidos de las tiendas de {pais.nombre} por confirmar, esperando respuesta, confirmados y cancelados.
       </EncabezadoPagina>

@@ -1,4 +1,3 @@
-import { cronometro } from "@/lib/tiempos-pagina";
 import Link from "next/link";
 import { BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { anilloFoco } from "@/components/ui/field";
@@ -49,10 +48,8 @@ const PASOS_POR_ASESOR = 40;
 export default async function AsesoresTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
   const supabase = createServiceClient();
   // La sesión y el país a la vez (21 dic 2026, velocidad).
-  const sp0 = await searchParams;
-  const crono = cronometro(sp0.tiempos === "1");
-  const [, sp, pais] = await crono.tramo("sesion", Promise.all([requireModulo("tienda-asesores"), searchParams, getPaisActual(supabase)]));
-  const { tiendas, tienda, limitado, faltaMigracion } = await crono.tramo("tiendas", tiendasDeLaPersona(supabase, pais.id, sp.tienda));
+  const [, sp, pais] = await Promise.all([requireModulo("tienda-asesores"), searchParams, getPaisActual(supabase)]);
+  const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const eleccion = periodoElegido(sp);
   const miradas = tienda ? [tienda] : tiendas;
   if (faltaMigracion || !tiendas.length)
@@ -76,12 +73,29 @@ export default async function AsesoresTiendaPage({ searchParams }: { searchParam
   // Velocidad (21 dic 2026): los eventos se empiezan a leer a la vez que los pedidos, con el periodo que termina hoy (el de casi siempre). Si los pedidos dicen
   // otro periodo (una foto del Excel que termina antes), se vuelven a leer con ese.
   const supuesto = periodoDe(eleccion, inicioPeriodo(1, new Date(ahoraMismo())));
-  const eventosSupuestos = crono.tramo("eventos", leerEventos(supuesto));
+  const eventosSupuestos = leerEventos(supuesto);
+  // El detalle de los pedidos de esos eventos (número, cliente, primer producto): todas las tandas de 300 a la vez, apenas llegan los eventos y sin esperar
+  // la lista de pedidos (21 dic 2026, velocidad). Se filtra por tienda después.
+  const leerDetalle = (ids: string[]) => {
+    const tandas: string[][] = [];
+    for (let i = 0; i < ids.length; i += 300) tandas.push(ids.slice(i, i + 300));
+    return Promise.all(
+      tandas.map((tanda) =>
+        Promise.all([
+          supabase.from("ven_ordenes").select("id, numero, unidad_id, creado_origen, ven_ordenes_clientes(nombre)").in("id", tanda),
+          supabase.from("ven_orden_lineas").select("orden_id, linea, producto, es_servicio").in("orden_id", tanda).order("linea"),
+        ]),
+      ),
+    );
+  };
+  const idsDe = ([a, b]: [FilaEvento[], FilaEvento[]]) => [...new Set([...a, ...b].map((f) => f.orden_id))];
+  const detalleSupuesto = eventosSupuestos.then((e) => leerDetalle(idsDe(e)));
+  detalleSupuesto.catch(() => undefined);
   // Los pedidos del periodo (para lo confirmado fuera del sistema) y la cola de 60 días (los sin confirmar), como Confirmación.
-  const [{ pedidos, fuente, periodo }, { data: escritura }] = await crono.tramo("pedidos", Promise.all([
+  const [{ pedidos, fuente, periodo }, { data: escritura }] = await Promise.all([
     pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion, { minDias: 60, abiertos: ["nuevo", "confirmado"], periodoLiviano: true }),
     supabase.from("tiendas").select("id, escribe_shopify").in("id", miradas.map((t) => t.id)),
-  ]));
+  ]);
   const tiendaDeUnidad = new Map<string, string>();
   for (const t of miradas) {
     const u = fuente.unidadDe.get(t.id);
@@ -113,23 +127,13 @@ export default async function AsesoresTiendaPage({ searchParams }: { searchParam
       : [],
   ))();
   leyendoNotaBot.catch(() => undefined);
-  const [filas, filasAntes] = periodo.desde === supuesto.desde && periodo.hasta === supuesto.hasta && periodo.dias === supuesto.dias ? await eventosSupuestos : await leerEventos(periodo);
+  const elSupuesto = periodo.desde === supuesto.desde && periodo.hasta === supuesto.hasta && periodo.dias === supuesto.dias;
+  const [filas, filasAntes] = elSupuesto ? await eventosSupuestos : await leerEventos(periodo);
 
   // De qué tienda es cada pedido, cuándo entró, su número, su cliente y su primer producto (solo los de las tiendas que se miran).
-  const ids = [...new Set([...filas, ...filasAntes].map((f) => f.orden_id))];
   const pedidosAsesor = new Map<string, PedidoAsesor>();
   const detalle = new Map<string, { numero: string; cliente: string | null; producto: string | null }>();
-  // Todas las tandas de 300 a la vez (21 dic 2026, velocidad: antes una tras otra).
-  const tandas: string[][] = [];
-  for (let i = 0; i < ids.length; i += 300) tandas.push(ids.slice(i, i + 300));
-  const respuestas = await crono.tramo("detalle", Promise.all(
-    tandas.map((tanda) =>
-      Promise.all([
-        supabase.from("ven_ordenes").select("id, numero, unidad_id, creado_origen, ven_ordenes_clientes(nombre)").in("id", tanda),
-        supabase.from("ven_orden_lineas").select("orden_id, linea, producto, es_servicio").in("orden_id", tanda).order("linea"),
-      ]),
-    ),
-  ));
+  const respuestas = elSupuesto ? await detalleSupuesto : await leerDetalle(idsDe([filas, filasAntes]));
   for (const [{ data }, { data: lineas }] of respuestas) {
     const primero = new Map<string, string>();
     for (const l of lineas ?? []) if (!l.es_servicio && !primero.has(l.orden_id as string)) primero.set(l.orden_id as string, String(l.producto ?? ""));
@@ -162,7 +166,7 @@ export default async function AsesoresTiendaPage({ searchParams }: { searchParam
   const delPeriodo = pedidos.filter((p) => !p.sinHora && diaPanama(p.creado) >= periodo.desde && diaPanama(p.creado) <= periodo.hasta);
   const enShopify = delPeriodo.filter((p) => etapaConfirmacion(p) === "confirmado" && !confirmadosSistema.has(p.id));
 
-  const conNotaBot = await crono.tramo("notaBot", leyendoNotaBot);
+  const conNotaBot = await leyendoNotaBot;
   const bot = resumirBot(
     delPeriodo.map((p) => ({ tienda: nombreTienda(p.tiendaId), estado: p.estado, creado: p.creado, esBot: p.entrada === "bot" || conNotaBot.has(p.id) })),
     periodo.desde,
@@ -235,7 +239,6 @@ export default async function AsesoresTiendaPage({ searchParams }: { searchParam
   const fechas = { periodo: texto(sp.periodo), desde: texto(sp.desde), hasta: texto(sp.hasta) };
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
-      {crono.texto() && <p data-tiempos className="m-0 text-xs text-muted-foreground">{crono.texto()}</p>}
       <EncabezadoPagina titulo="Asesores" oculto>
         El rendimiento de los asesores de las tiendas de {pais.nombre}: cuánto confirman, qué tan rápido y qué hacen con cada pedido.
       </EncabezadoPagina>
