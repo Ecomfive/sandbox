@@ -55,14 +55,28 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Tiendas", href: "/tienda-tiendas" },
     { etiqueta: "Productos", href: "/tienda-tiendas/productos" },
   ],
+  "/publicaciones-effi": [
+    { etiqueta: "Publicaciones", href: "/publicaciones-effi" },
+    { etiqueta: "Por publicar", href: "/publicaciones-effi/por-publicar" },
+  ],
+  "/publicaciones-dunamixfy": [
+    { etiqueta: "Publicaciones", href: "/publicaciones-dunamixfy" },
+    { etiqueta: "Por publicar", href: "/publicaciones-dunamixfy/por-publicar" },
+  ],
+  "/publicaciones-droplatam": [
+    { etiqueta: "Publicaciones", href: "/publicaciones-droplatam" },
+    { etiqueta: "Por publicar", href: "/publicaciones-droplatam/por-publicar" },
+  ],
   "/publicaciones-drop": [
     { etiqueta: "Publicaciones", href: "/publicaciones-drop" },
+    { etiqueta: "Por publicar", href: "/publicaciones-drop/por-publicar" },
     { etiqueta: "Recomendaciones", href: "/publicaciones-drop/recomendaciones" },
     { etiqueta: "Tareas", href: "/publicaciones-drop/tareas" },
     { etiqueta: "Reglas", href: "/publicaciones-drop/reglas" },
   ],
   "/publicaciones-dropi": [
     { etiqueta: "Publicaciones", href: "/publicaciones-dropi" },
+    { etiqueta: "Por publicar", href: "/publicaciones-dropi/por-publicar" },
     { etiqueta: "Recomendaciones", href: "/publicaciones-dropi/recomendaciones" },
     { etiqueta: "Tareas", href: "/publicaciones-dropi/tareas" },
     { etiqueta: "Reglas", href: "/publicaciones-dropi/reglas" },
