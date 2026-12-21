@@ -631,6 +631,34 @@ export async function vincularSkuPublicacion(id: string, skuId: string | null): 
 }
 
 /**
+ * Cuántas unidades del producto vinculado lleva la publicación (21 dic 2026, pedido de María José: un pack de 2 con el producto simple
+ * cuesta 2 veces, no 1). De 1 a 20. Cambia el costo de las órdenes de Pedidos Dropi. Queda en la actividad. Devuelve el error como valor.
+ */
+export async function cambiarUnidadesPublicacion(id: string, unidades: number): Promise<{ error?: string }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (!Number.isInteger(unidades) || unidades < 1 || unidades > 20) return { error: "Las unidades son un número entero de 1 a 20." };
+  const antes = await publicacionPermitida(id, usuario.paisesPermitidos);
+  if (!antes) return { error: "La publicación ya no existe o no es de tus países." };
+  const supabase = createServiceClient();
+  const { data: previo, error: errorLectura } = await supabase.from("dropi_publicaciones").select("unidades_publicacion").eq("id", id).maybeSingle();
+  if (errorLectura) return { error: "Falta correr en Supabase la migración 1061 (unidades por publicación)." };
+  const antesUnidades = Number(previo?.unidades_publicacion) || 1;
+  if (antesUnidades === unidades) return {};
+  const { error } = await supabase.from("dropi_publicaciones").update({ unidades_publicacion: unidades, actualizado_en: new Date().toISOString() }).eq("id", id);
+  if (error) return { error: "No se pudo guardar las unidades." };
+  await registrarAuditoria({
+    accion: "unidades_publicacion",
+    entidad: "dropi_publicaciones",
+    entidadId: id,
+    antes: { "Unidades del producto": String(antesUnidades) },
+    despues: { "Unidades del producto": String(unidades) },
+  });
+  revalidatePath(RUTA);
+  revalidatePath("/pedidos-dropi");
+  return {};
+}
+
+/**
  * Archiva una publicación o la saca de Archivados. **Ninguna publicación se elimina** (regla de Hernán, 23 oct 2026: ni en Dropi ni
  * en el sistema, todo se archiva; la base lo impide con la migración 0140). Archivar marca el estado y el estado de publicación como
  * «archivado»; sacarla los devuelve a «Al día» (si Dropi la reporta, «En Dropi» y Archivados siguen lo que diga Dropi). Queda en la
