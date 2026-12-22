@@ -47,6 +47,12 @@ export interface CambioSku {
 
 const igualar = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 
+/**
+ * El SKU sin «/» ni espacios, para reconocer un SKU que trae los mismos caracteres con la barra en otro lugar (22 dic 2026, pedido de Jhokser: el 7 DAYS salía «00047/DAYS/GOTAS/HONGOS» en
+ * Kenku y Oferfy en vez de «0004/7DAYS/GOTAS/HONGOS»: al código, que empieza por «7», se le pegó el N.º y la barra quedó una cifra después). Es el mismo producto mal escrito, no otro.
+ */
+export const sinBarras = (s: string | null | undefined): string => (s ?? "").replace(/[\/\s]/g, "").toLowerCase();
+
 /** El SKU que le toca en una tienda: el N.º con 4 cifras, «/» y nuestro código. null si al producto le falta alguno. */
 export function skuDeTienda(p: Pick<ProductoNuestro, "codigo" | "numero">): string | null {
   const codigo = p.codigo.trim();
@@ -90,6 +96,8 @@ export function cambiosDeSku(variantes: readonly VarianteViva[], productos: read
     if (distintos && distintos.size > 1 && !distintos.has(igualar(esperado))) return "Varias variantes con SKU distinto están unidas al mismo producto.";
     const actual = (v.sku ?? "").trim();
     if (!actual) return null;
+    // Los mismos caracteres con la barra mal puesta: es nuestro SKU mal escrito, se corrige sin dudar (aunque el N.º mal leído parezca de otro producto).
+    if (sinBarras(actual) === sinBarras(esperado)) return null;
     // Un «+» entre dos nombres («CREMA+GEL») es un combo; delante de una medida («LENTES/SMART/+3.50») no.
     if (/[^/\s]\+/.test(actual) && (deCombo.get(destino.id)?.length ?? 0) < 2) return "Parece un combo de productos distintos.";
     const textos = textosDeSku(actual);

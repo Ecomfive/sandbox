@@ -65,3 +65,14 @@ test("un SKU compartido por el pack y el individual: manda el nombre y, si no, e
   assert.equal(destinoDeSku(new Set(["crema", "pack"]), undefined, packs), "crema");
   assert.equal(destinoDeSku(new Set(["crema", "gel"]), undefined, packs), undefined);
 });
+
+test("un SKU con los mismos caracteres y la barra mal puesta se corrige solo, no se toma por el de otro producto", () => {
+  const productos: ProductoNuestro[] = [
+    { id: "a", codigo: "7DAYS/GOTAS/HONGOS", numero: 4, barras: "2000000000879", padreId: null },
+    { id: "b", codigo: "OTRO/PRODUCTO", numero: 47, barras: null, padreId: null },
+  ];
+  const v: VarianteViva = { varianteId: 1, productoId: 1, nombre: "Gotas", sku: "00047/DAYS/GOTAS/HONGOS", barras: "2000000000879", skuMaestroId: "a", noFisico: false };
+  const [c] = cambiosDeSku([v], productos, []);
+  assert.equal(c.skuDespues, "0004/7DAYS/GOTAS/HONGOS");
+  assert.equal(c.revisar, null);
+});
