@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ETAPAS_COMPRA, VIAS_ENVIO } from "../../app/(app)/compras/def-compras";
 import { TIPOS_ENVIO } from "../../app/(app)/filtro-productos/def-filtros";
-import { compraLlevaProducto, estadoFiltroSegunEtapa, ETAPAS_COMPRA_APROBADA, revisarFilasParaPasar, sugeridoDesdeFiltro, viaDesdeFiltro, type FilaParaPasar } from "./desde-filtro";
+import { compraLlevaProducto, compraSinTitulo, estadoFiltroSegunEtapa, ETAPAS_COMPRA_APROBADA, nombreDeFiltro, revisarFilasParaPasar, sugeridoDesdeFiltro, viaDesdeFiltro, type FilaParaPasar } from "./desde-filtro";
 
 const SKU = "01a1364c-e3a9-756d-ab58-433660420bfb";
 
@@ -18,6 +18,19 @@ test("sugeridoDesdeFiltro: sin cantidad ni precio deja los campos vacíos", () =
 test("sugeridoDesdeFiltro: sin producto elegido no hay compra que abrir", () => {
   assert.equal(sugeridoDesdeFiltro({ sku_maestro_id: null, qty_producto: 10, precio_unitario: 1 }), null);
   assert.equal(sugeridoDesdeFiltro({ sku_maestro_id: "no-es-uuid", qty_producto: 10, precio_unitario: 1 }), null);
+});
+
+test("nombreDeFiltro: el del producto vinculado; el texto viejo solo sin producto", () => {
+  assert.equal(nombreDeFiltro({ nombre: "faja vieja", skus_maestros: { nombre: "Faja Moldeadora" } }), "Faja Moldeadora");
+  assert.equal(nombreDeFiltro({ nombre: "faja vieja", skus_maestros: [{ nombre: "Faja Moldeadora" }] }), "Faja Moldeadora");
+  assert.equal(nombreDeFiltro({ nombre: "faja vieja", skus_maestros: null }), "faja vieja");
+  assert.equal(nombreDeFiltro({ nombre: "faja vieja", skus_maestros: [] }), "faja vieja");
+});
+
+test("compraSinTitulo: no pisa un nombre que alguien le puso a la compra", () => {
+  assert.equal(compraSinTitulo({ nombre: "ECOM01-0700", codigo: "ECOM01-0700" }), true);
+  assert.equal(compraSinTitulo({ nombre: "Orden de compra", codigo: null }), true);
+  assert.equal(compraSinTitulo({ nombre: "Pedido especial", codigo: "ECOM01-0700" }), false);
 });
 
 test("compraLlevaProducto: el producto o una de sus variantes", () => {

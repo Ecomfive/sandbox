@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AvatarPersona } from "@/components/ui/avatar-persona";
 import { Badge } from "@/components/ui/badge";
+import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
@@ -20,6 +21,7 @@ import {
   etiquetaEstadoRegistro,
   etiquetaPrioridad,
   etiquetaTipoEnvio,
+  fotoDeFiltro,
   type FilaFiltro,
 } from "./def-filtros";
 import { IconoMetricasMeta } from "@/components/metricas-meta/popover";
@@ -46,32 +48,46 @@ const COLUMNAS: ColumnaTabla<FilaFiltro, string>[] = [
     id: "foto",
     label: "Foto",
     ocultable: true,
-    render: (f) =>
-      f.fotoUrl ? (
+    render: (f) => {
+      const foto = fotoDeFiltro(f);
+      return foto ? (
         <TarjetaEmergente clase="rounded-lg border border-border bg-card p-1.5 shadow-lg" contenido={
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={f.fotoUrl} alt="" className="max-h-72 max-w-72 rounded-md object-contain" />
+          <img src={foto} alt="" className="max-h-72 max-w-72 rounded-md object-contain" />
         }>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={f.fotoUrl} alt="" className="h-8 w-8 rounded-md border border-border object-cover" />
+          <img src={foto} alt="" className="h-8 w-8 rounded-md border border-border object-cover" />
         </TarjetaEmergente>
       ) : (
         <div className="flex h-8 w-8 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground">
           <AdjuntoIcon className="h-3.5 w-3.5" />
         </div>
-      ),
+      );
+    },
   },
   {
     id: "nombre",
-    label: "Nombre",
+    label: "Producto",
     ocultable: false,
     clase: "font-medium",
     render: (f) => (
       <div className="flex min-w-0 items-center gap-2">
         {f.tienda && <EtiquetaTienda valor={f.tienda} />}
         <IconoMetricasMeta metricas={f} />
-        <span className="block max-w-[22rem] truncate" title={f.nombre}>
-          {f.nombre}
+        <span className="flex min-w-0 flex-col">
+          <span className="block max-w-[22rem] truncate" title={f.nombre}>
+            {f.nombre}
+          </span>
+          <span className="flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
+            {f.producto ? (
+              <>
+                {f.producto.codigo}
+                <CodigosProducto numero={f.producto.numero} barras={f.producto.barras} />
+              </>
+            ) : (
+              "Sin producto vinculado"
+            )}
+          </span>
         </span>
       </div>
     ),
