@@ -4,6 +4,8 @@
 
 import { sugerirSku, type ContextoVincular, type Sugerencia } from "@/lib/publicaciones/vincular";
 
+const sinBarras = (s: string) => s.replace(/[\/\s]/g, "").toLowerCase();
+
 export interface VarianteShopify {
   productoTitulo: string;
   /** El nombre de la variante en Shopify («M / Negro»); «Default Title» cuando el producto no tiene variantes. */
@@ -56,11 +58,20 @@ export function buscadorPorSku(productos: readonly ProductoConSku[]): (sku: stri
   const porCodigo = new Map(productos.map((p) => [igualar(p.codigo), p]));
   const porNumero = new Map(productos.flatMap((p) => (p.numero === null ? [] : [[Number(p.numero), p] as const])));
   const conVariantes = new Set(productos.flatMap((p) => (p.padreId ? [p.padreId] : [])));
+  // «N.º/CÓDIGO» sin barras: un SKU con la barra mal puesta («00047/DAYS/GOTAS/HONGOS» por «0004/7DAYS/GOTAS/HONGOS») sigue siendo de ese producto, no del N.º 47. Si dos productos dan lo mismo, no se adivina.
+  const porPlano = new Map<string, ProductoConSku | null>();
+  for (const p of productos) {
+    if (p.numero === null || !p.codigo.trim()) continue;
+    const k = sinBarras(`${String(p.numero).padStart(4, "0")}${p.codigo}`);
+    porPlano.set(k, porPlano.has(k) ? null : p);
+  }
   return (sku) => {
     const s = (sku ?? "").trim();
     if (!s) return null;
     const entero = porCodigo.get(igualar(s));
     if (entero) return entero.id;
+    const plano = porPlano.get(sinBarras(s));
+    if (plano) return plano.id;
     const m = /^(\d{1,5})\/(.+)$/.exec(s);
     if (!m) return null;
     const delCodigo = porCodigo.get(igualar(m[2]));
