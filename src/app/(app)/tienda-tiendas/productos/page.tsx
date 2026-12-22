@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ProveedorSkusMaestros } from "@/components/ui/selector-sku-maestro";
 import { anilloFoco } from "@/components/ui/field";
 import { esAdministrador } from "@/lib/permisos/acceso";
-import { cambiosRecientes } from "@/lib/tienda/sku-shopify-datos";
+import { cambiosRecientes, unionesAutomaticas } from "@/lib/tienda/sku-shopify-datos";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
@@ -48,12 +48,13 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
   const inactivas = todas.length - todas.filter((v) => v.activa).length;
   // SKU y código de barras en Shopify: con una sola tienda conectada a la vista.
   const unica = miradas.length === 1 && miradas[0].estado === "conectada" ? miradas[0] : null;
-  const [automatico, historial] = unica
+  const [automatico, historial, uniones] = unica
     ? await Promise.all([
         supabase.from("tiendas").select("actualiza_sku").eq("id", unica.id).maybeSingle().then((r) => !!r.data?.actualiza_sku),
         cambiosRecientes(supabase, unica.id),
+        unionesAutomaticas(supabase, unica.id),
       ])
-    : [false, null];
+    : [false, null, []];
   const direccion = (inactivos: boolean) => `/tienda-tiendas/productos?${new URLSearchParams({ ...(tienda ? { tienda: tienda.id } : {}), ...(inactivos ? { inactivos: "1" } : {}) })}`;
   const puedeEscribir = !usuario.modulosSoloLectura.includes("tienda-productos");
 
@@ -120,7 +121,7 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
           {puedeEscribir && conectadas.length > 0 && (
             <TraerProductos tiendas={conectadas.map((t) => ({ id: t.id, nombre: t.nombre }))} ultima={(ultimaFila?.actualizado_en as string | undefined) ?? null} />
           )}
-          {unica && <SkuShopify key={unica.id} tiendaId={unica.id} automatico={automatico} historial={historial} administra={puedeEscribir && esAdministrador(usuario)} />}
+          {unica && <SkuShopify key={unica.id} tiendaId={unica.id} automatico={automatico} historial={historial} uniones={uniones} administra={puedeEscribir && esAdministrador(usuario)} />}
           {inactivas > 0 && (
             <Link href={direccion(!conInactivos)} className={`self-start text-sm underline underline-offset-4 ${anilloFoco}`}>
               {conInactivos ? "Ver solo los activos" : `Ver también borradores y archivados (${inactivas} variantes)`}
