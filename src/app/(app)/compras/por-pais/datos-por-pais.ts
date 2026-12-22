@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { UsuarioActual } from "@/lib/auth";
 import { compraCuenta } from "@/lib/compras/cuenta";
 import { puedeVerPais } from "@/lib/paises-permitidos";
-import { accionesPorPais, armarPorPais, ESTADOS_EXISTE, paisesPorDecidir, type CompraPais, type DecisionPais, type PublicacionPais, type StockPais } from "@/lib/producto/por-pais";
+import { accionesPorPais, armarPorPais, compraParaElPais, ESTADOS_EXISTE, paisesPorDecidir, type CompraPais, type DecisionPais, type PublicacionPais, type StockPais } from "@/lib/producto/por-pais";
 import { esBodegaDropi } from "@/lib/publicaciones/automatico";
 import { idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 import { traerTodasConError } from "@/lib/supabase/paginar";
@@ -121,7 +121,7 @@ export async function cargarPorPais(usuario: UsuarioActual, supabase: SupabaseCl
     base.map((p) => ({ id: p.id, padreId: p.padre_id })),
     paises.map((p) => p.codigo),
     { publicaciones, compras, stock: stockPais, decisiones: listaDecisiones, descontinuados: listaDescontinuados },
-    (c) => compraCuenta({ etapa: c.etapa, anulada: c.anulada }),
+    (c) => compraParaElPais(c, (x) => compraCuenta({ etapa: x.etapa, anulada: x.anulada })),
   );
   const fotoPorId = new Map((fotos.data ?? []).map((f) => [f.id, f.foto_url]));
   const filas: FilaPorPais[] = base

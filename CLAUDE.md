@@ -577,7 +577,7 @@ convenciones técnicas del código.
 - **Compras › Gestión por país** (`/compras/por-pais`, migraciones 0231 y 0232, 5 nov 2026, pedido de Alcides; reemplaza su hoja «Gestión de Productos por País»). Son decisiones de compra de Alcides: módulo propio
   `compras-por-pais` dado **por persona** (`permisos_persona`, hoy solo Alcides; la pestaña se oculta con `PESTANAS_POR_PAIS` a quien no lo tiene; estuvo unas horas en Producto y `/producto/paises` redirige). Cada producto
   (sin las variantes, que suman a su producto) con una casilla por país de `PAISES_GESTION` (`def-por-pais.ts`: PA, CR, MX, GT, VE, SV, HN, NI; sin Colombia) que la persona ve: **existe** si tiene una publicación activa de Dropi o Drop (un borrador no
-  cuenta), una compra que cuenta (`compraCuenta`) o stock físico en una bodega del país (`wms_stock`). Estados y orden en `src/lib/producto/por-pais.ts` (`armarPorPais`,
+  cuenta), una compra que cuenta (`compraCuenta`, y que no esté en «Backlog»: lo pospuesto no es comprado, `compraParaElPais`, 22 dic 2026) o stock físico en una bodega del país (`wms_stock`). Estados y orden en `src/lib/producto/por-pais.ts` (`armarPorPais`,
   `estadoDeCelda`, con prueba): publicado > comprado > con stock > descontinuado en el país > la decisión > solo archivado > no existe. Donde no existe, «Enviar» o «Descartado» (con
   motivo) en `producto_pais_decisiones` (RLS sin políticas; `decidirProductoPais`, `por-pais/actions.ts`, pide escribir en `compras-por-pais`, auditoría `decidir_producto_pais`). Carga en
   `compras/por-pais/datos-por-pais.ts`; tabla `tabla-por-pais.tsx` (`DEF_POR_PAIS`: filtros «Todavía no está en», «Existe en» y uno por país). Arriba, `tablero-por-pais.tsx` (como Compras): «Para hacer»
