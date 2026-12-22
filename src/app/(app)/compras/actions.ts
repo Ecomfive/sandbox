@@ -16,6 +16,7 @@ import { MENSAJE_ACCION_BLOQUEADA, requireModulo, requireModuloEscritura, getUsu
 import { EMOJIS_REACCION } from "@/lib/compras/reacciones";
 import { detectarAdjunto, MAX_ADJUNTOS_COMENTARIO, MAX_BYTES_ADJUNTO, nombreSeguro } from "@/lib/compras/adjuntos";
 import { avisarLlegada } from "@/lib/compras/llegadas-servidor";
+import { aprobarFiltrosDeCompras } from "@/lib/compras/aprobar-filtro";
 import { llegadaDeEtapa } from "@/lib/compras/llegadas-avisos";
 import { cierreAlCambiarEtapa, combinarLista, MAX_COMPRAS_LOTE, type ModoLote } from "@/lib/compras/lote";
 import { mencionadosValidos, notificarMenciones } from "@/lib/menciones";
@@ -279,6 +280,8 @@ async function anotarEventos(compraId: string, antes: { etapa: string; estado: s
  */
 async function avisarCambioDeEtapa(etapa: string, compraIds: string[]) {
   if (compraIds.length === 0) return;
+  // Una compra que llega a En Producción (o más allá) aprueba su fila de Filtro de productos (22 dic 2026).
+  await aprobarFiltrosDeCompras(createServiceClient(), etapa, compraIds);
   // La hoja de Costos de producto (0992) toma sola las compras de Panamá que pasan a En Bodega o Completado, y suelta las
   // que salen de ahí. Después de responder: un fallo aquí nunca deshace el cambio de etapa.
   after(() => sincronizarCostosCompras(createServiceClient(), hoyPanama()).catch(() => undefined));
@@ -360,7 +363,8 @@ export async function crearCompra(formData: FormData): Promise<{ error?: string;
     const agregadas: CambioActividad[] = [];
     for (const l of lineas) {
       const { error: errorLinea } = await supabase.rpc("wms_agregar_item_compra", { p_compra: data.id, p_sku: l.sku, p_cantidad: l.cantidad, p_costo: l.costo, p_lote: null, p_origen: "sistema", p_usuario: usuario?.id ?? null });
-      if (errorLinea) return { error: `La compra se creó, pero un producto no se pudo agregar: ${errorLinea.message}` };
+      // Con el id: quien la creó desde Filtro de productos la enlaza igual, y no nace otra al reintentar.
+      if (errorLinea) return { error: `La compra se creó, pero un producto no se pudo agregar: ${errorLinea.message}`, codigo, id: data.id as string };
       const { data: sku } = await supabase.from("skus_maestros").select("codigo, nombre").eq("id", l.sku).maybeSingle();
       agregadas.push({ campo: "productoAgregado", antes: null, despues: `${sku?.codigo ?? ""} · ${sku?.nombre ?? ""} · ${textoLinea(l.cantidad, l.costo)}` });
     }

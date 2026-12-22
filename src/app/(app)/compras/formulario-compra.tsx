@@ -75,6 +75,8 @@ export function FormularioCompra({
   alCreada,
   puedeAgregarPais = false,
   proveedorInicial,
+  viaInicial,
+  estadoInicial = "backlog",
 }: {
   /** Desde qué vista se crea: un país la deja elegida; «importacion» crea una compra de Importadora (sin país). */
   vista: string;
@@ -97,6 +99,10 @@ export function FormularioCompra({
   puedeAgregarPais?: boolean;
   /** Compra nueva desde el Portal del proveedor: el proveedor y el agente de envío ya puestos. */
   proveedorInicial?: string;
+  /** Compra nueva desde Filtro de productos: la vía de envío ya elegida allá. */
+  viaInicial?: string;
+  /** El estado con que abre una compra nueva. */
+  estadoInicial?: string;
   /** Compra nueva: el bloque de comentarios en borrador (va al final, como la actividad de la ficha). */
   comentarios?: ReactNode;
   /** Compra nueva: lo que se hace con la compra recién creada antes de cerrar (publicar los comentarios en borrador). */
@@ -318,7 +324,7 @@ export function FormularioCompra({
             <div className="flex flex-wrap gap-4">
               {VIAS_ENVIO.map((v) => (
                 <label key={v.valor} className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input type="radio" name="via_envio" value={v.valor} defaultChecked={compra?.viaEnvio[0] === v.valor} className="h-4 w-4 accent-[var(--foreground)]" />
+                  <input type="radio" name="via_envio" value={v.valor} defaultChecked={(compra ? compra.viaEnvio[0] : viaInicial) === v.valor} className="h-4 w-4 accent-[var(--foreground)]" />
                   {v.etiqueta}
                 </label>
               ))}
@@ -374,7 +380,7 @@ export function FormularioCompra({
                   name="estado"
                   required
                   aria-invalid={invalido("campo-estado")}
-                  defaultValue={compra?.estado ?? "backlog"}
+                  defaultValue={compra?.estado ?? estadoInicial}
                   className={fieldClass}
                 >
                   {ESTADOS_COMPRA.map((e) => (

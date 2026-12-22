@@ -39,7 +39,7 @@ export function CrearCompraPanel({
   inicial?: SugeridoCompra | null;
   /** Desde el Portal del proveedor («Nueva compra en Cotizar»): la ficha abre sola con este proveedor y agente. */
   proveedorInicial?: string | null;
-  /** Desde Filtro de productos («Pasar a Compras»): al crear la compra, esa fila queda «Aprobado» y enlazada a ella. */
+  /** Desde Filtro de productos («Pasar a Compras»): al crear la compra, esa fila queda «Enviado a Cotización» y enlazada a ella. */
   filtroId?: string | null;
 }) {
   const [abierto, setAbierto] = useState(!!inicial || !!proveedorInicial);
@@ -83,13 +83,16 @@ export function CrearCompraPanel({
           colores={colores}
           puedeAgregarPais={puedeAgregarPais}
           proveedorInicial={proveedorInicial ?? undefined}
+          viaInicial={sugerido?.via ?? undefined}
+          // Desde Filtro de productos llega «01 - Cotizar» y Pendiente: Compras la revisa y la mueve a mano (22 dic 2026).
+          estadoInicial={filtroPendiente ? "pendiente" : undefined}
           alGuardar={cerrar}
           alCambiarGuardando={setGuardando}
           conProductos={lineas > 0}
           comentarios={<ComentariosNuevaCompra borradores={borradores} alCambiar={setBorradores} />}
           alCreada={async (id) => {
             if (filtroPendiente) {
-              const r = await enlazarFiltroConCompra(filtroPendiente, id).catch(() => ({ error: "La compra se creó, pero Filtro de productos no se pudo marcar «Aprobado»." }));
+              const r = await enlazarFiltroConCompra(filtroPendiente, id).catch(() => ({ error: "La compra se creó, pero Filtro de productos no se pudo marcar «Enviado a Cotización»." }));
               if ("error" in r && r.error) mostrarToast(r.error, "destructive");
               else if ("aviso" in r && r.aviso) mostrarToast(r.aviso, "info");
             }

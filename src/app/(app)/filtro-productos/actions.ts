@@ -1,13 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { filaDePaisPermitida } from "@/lib/seguridad/fila-pais";
+import { nombreDeFiltro } from "@/lib/compras/desde-filtro";
+import { MAX_COMPRAS_LOTE } from "@/lib/compras/lote";
+import { filaDePaisPermitida, idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { rutaPropia } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
-import { registrarAuditoria } from "@/lib/auditoria";
+import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
-import { ESTADOS, ESTADOS_REGISTRO, PRIORIDADES, TIENDAS, TIPOS_ENVIO } from "./def-filtros";
+import { ESTADOS, ESTADOS_REGISTRO, etiquetaEstado, etiquetaEstadoRegistro, etiquetaTipoEnvio, PRIORIDADES, TIENDAS, TIPOS_ENVIO, type CampoLoteFiltro } from "./def-filtros";
 
 const MODULO = "filtro-productos";
 const TABLA = "wms_filtro_productos";
@@ -83,16 +85,24 @@ function leerCambios(formData: FormData) {
   };
 }
 
+/** El nombre del producto elegido, que es el del registro (22 dic 2026: ya no se escribe aparte). null si el producto no existe. */
+async function nombreDelProducto(supabase: ReturnType<typeof createServiceClient>, skuId: string): Promise<string | null> {
+  const { data } = await supabase.from("skus_maestros").select("nombre").eq("id", skuId).maybeSingle();
+  return (data?.nombre as string | undefined) ?? null;
+}
+
+const SIN_PRODUCTO = "Elige el producto de la lista.";
+
 /** Devuelve el error como valor, no lo lanza: en producción Next.js oculta el mensaje de una excepción de una acción. */
 export async function crearFiltro(formData: FormData): Promise<{ error?: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   const pais_id = formData.get("pais_id") as string;
-  const nombre = (formData.get("nombre") as string).trim();
+  const cambios = leerCambios(formData);
   const estado_registro = (formData.get("estado_registro") as string) || "en_cola";
   const estado = (formData.get("estado") as string) || "pendiente";
   const prioridad = (formData.get("prioridad") as string) || "normal";
 
-  if (!nombre) return { error: "Escribe el nombre del producto." };
+  if (!cambios.sku_maestro_id) return { error: SIN_PRODUCTO };
   if (!REGISTROS_VALIDOS.has(estado_registro)) return { error: "Elige un estado del registro válido." };
   if (!ESTADOS_VALIDOS.has(estado)) return { error: "Elige un estado válido." };
   if (!PRIORIDADES_VALIDAS.has(prioridad)) return { error: "Elige una prioridad válida." };
@@ -100,9 +110,11 @@ export async function crearFiltro(formData: FormData): Promise<{ error?: string 
   const supabase = createServiceClient();
   // El país viene del formulario: con países limitados, solo uno de la persona (auditoría de seguridad, 18 nov 2026).
   if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, pais_id))) return { error: SIN_ACCESO_PAIS };
+  const nombre = await nombreDelProducto(supabase, cambios.sku_maestro_id);
+  if (!nombre) return { error: SIN_PRODUCTO };
   const { data, error } = await supabase
     .from("wms_filtro_productos")
-    .insert({ pais_id, nombre, estado_registro, estado, prioridad, creado_por: usuario.id, ...leerCambios(formData) })
+    .insert({ pais_id, nombre, estado_registro, estado, prioridad, creado_por: usuario.id, ...cambios })
     .select("id")
     .single();
   if (error) return { error: error.message };
@@ -116,30 +128,79 @@ export async function crearFiltro(formData: FormData): Promise<{ error?: string 
 export async function actualizarFiltro(formData: FormData): Promise<{ error?: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   const id = formData.get("id") as string;
-  const nombre = (formData.get("nombre") as string).trim();
   const estado_registro = formData.get("estado_registro") as string;
   const estado = formData.get("estado") as string;
   const prioridad = formData.get("prioridad") as string;
 
-  if (!nombre) return { error: "Escribe el nombre del producto." };
   if (!REGISTROS_VALIDOS.has(estado_registro)) return { error: "Elige un estado del registro válido." };
   if (!ESTADOS_VALIDOS.has(estado)) return { error: "Elige un estado válido." };
   if (!PRIORIDADES_VALIDAS.has(prioridad)) return { error: "Elige una prioridad válida." };
 
   const supabase = createServiceClient();
   if (!(await filaDePaisPermitida(supabase, usuario.paisesPermitidos, TABLA, id))) return { error: SIN_ACCESO_PAIS };
-  const { data: actual } = await supabase.from("wms_filtro_productos").select("foto_url").eq("id", id).single();
+  const { data: actual } = await supabase.from("wms_filtro_productos").select("nombre, foto_url, sku_maestro_id").eq("id", id).single();
+  if (!actual) return { error: "Este producto ya no está en Filtro." };
   const cambios = leerCambios(formData);
+  // Un registro viejo sin producto conserva el nombre que tenía; uno que ya lo tiene no se queda sin él.
+  if (!cambios.sku_maestro_id && actual.sku_maestro_id) return { error: SIN_PRODUCTO };
+  const nombre = cambios.sku_maestro_id ? await nombreDelProducto(supabase, cambios.sku_maestro_id) : (actual.nombre as string);
+  if (!nombre) return { error: SIN_PRODUCTO };
   const { error } = await supabase
     .from("wms_filtro_productos")
     .update({ nombre, estado_registro, estado, prioridad, actualizado_en: new Date().toISOString(), ...cambios })
     .eq("id", id);
   if (error) return { error: error.message };
 
-  if (actual && actual.foto_url !== cambios.foto_url) await borrarFotoSiEsNuestra(actual.foto_url);
+  if (actual.foto_url !== cambios.foto_url) await borrarFotoSiEsNuestra(actual.foto_url);
 
   revalidatePath("/filtro-productos");
   return {};
+}
+
+/** Los datos que se cambian en lote: su columna, cómo se valida y cómo se lee en la auditoría. */
+const CAMPOS_LOTE: Record<CampoLoteFiltro, { columna: string; etiqueta: string; valido: (v: string | number) => boolean; texto: (v: unknown) => string }> = {
+  qtyProducto: { columna: "qty_producto", etiqueta: "QTY Producto", valido: (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v < 1e7, texto: (v) => (v === null ? "—" : String(v)) },
+  tipoEnvio: { columna: "tipo_envio", etiqueta: "Tipo de Envío", valido: (v) => ENVIOS_VALIDOS.has(String(v)), texto: (v) => etiquetaTipoEnvio(v as string | null) ?? "—" },
+  estadoRegistro: { columna: "estado_registro", etiqueta: "Estado del Registro", valido: (v) => REGISTROS_VALIDOS.has(String(v)), texto: (v) => etiquetaEstadoRegistro(String(v)) },
+  estado: { columna: "estado", etiqueta: "Estado", valido: (v) => ESTADOS_VALIDOS.has(String(v)), texto: (v) => etiquetaEstado(String(v)) },
+};
+
+/** Cambia **un mismo dato** de varios productos marcados (barra de Filtro de productos). Devuelve cuántos cambiaron. */
+export async function actualizarFiltrosLote(ids: string[], campo: CampoLoteFiltro, valor: string | number): Promise<{ error?: string; cambiados?: number }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (!Array.isArray(ids) || ids.length === 0 || ids.some((id) => typeof id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(id))) return { error: "Marca al menos un producto." };
+  const unicos = [...new Set(ids)];
+  if (unicos.length > MAX_COMPRAS_LOTE) return { error: `Se pueden cambiar hasta ${MAX_COMPRAS_LOTE} productos a la vez.` };
+  const def = Object.hasOwn(CAMPOS_LOTE, campo) ? CAMPOS_LOTE[campo] : null;
+  if (!def) return { error: "Ese dato no se cambia en lote." };
+  if (!def.valido(valor)) return { error: campo === "qtyProducto" ? "La cantidad debe ser un número entero mayor que cero." : "Elige un valor válido." };
+
+  const supabase = createServiceClient();
+  const { data, error: errorLeer } = await supabase.from(TABLA).select(`id, nombre, pais_id, ${def.columna}, skus_maestros(nombre)`).in("id", unicos);
+  if (errorLeer) return { error: "No se pudieron leer los productos." };
+  const filas = (data ?? []) as unknown as (Record<string, unknown> & { id: string; nombre: string; pais_id: string })[];
+  const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
+  if (visibles && filas.some((f) => !visibles.includes(f.pais_id))) return { error: SIN_ACCESO_PAIS };
+  const cambian = filas.filter((f) => def.texto(f[def.columna]) !== def.texto(valor));
+  if (cambian.length === 0) return { cambiados: 0 };
+
+  const { error } = await supabase
+    .from(TABLA)
+    .update({ [def.columna]: valor, actualizado_en: new Date().toISOString() })
+    .in("id", cambian.map((f) => f.id));
+  if (error) return { error: "No se pudo guardar el cambio." };
+  await registrarAuditoriaLote(
+    cambian.map((f) => ({
+      accion: "editar_filtro_producto",
+      entidad: TABLA,
+      entidadId: f.id,
+      detalle: `${nombreDeFiltro(f)} · en lote (${cambian.length})`,
+      antes: { [def.etiqueta]: def.texto(f[def.columna]) },
+      despues: { [def.etiqueta]: def.texto(valor) },
+    })),
+  );
+  revalidatePath("/filtro-productos");
+  return { cambiados: cambian.length };
 }
 
 export async function eliminarFiltro(formData: FormData) {
