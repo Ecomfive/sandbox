@@ -96,7 +96,7 @@ export default async function DashboardTiendaPage({ searchParams }: { searchPara
   const max = Math.max(1, ...dias.map((d) => d.pedidos));
   const dinero = (n: number | null) => (n === null ? "—" : formatearMoneda(n, pais.codigo));
   const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-PA")} %`);
-  const sinVincular = variantes.filter((v) => !v.skuMaestroId && !v.noFisico && v.enShopify).length;
+  const sinVincular = variantes.filter((v) => !v.skuMaestroId && !v.noFisico && v.activa).length;
   // Con una foto de Finanzas, «hace más de un día» se cuenta desde el cierre de su último día, no desde hoy.
   const soloFinanzas = miradas.every((t) => fuente.unidadDe.has(t.id) && t.estado !== "conectada");
   const viejosSinConfirmar = sinConfirmarDesde(actuales, 24, soloFinanzas ? referencia.getTime() + 7 * 3_600_000 : Date.now());

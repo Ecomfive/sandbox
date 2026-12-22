@@ -1,0 +1,346 @@
+// SKU y código de barras en Shopify (22 dic 2026): lee las variantes activas de una tienda, dice qué les falta (`sku-shopify.ts`), lo escribe y lo deshace.
+// Solo se cambian el SKU y el código de barras (permiso `write_products`); el nombre, la foto, el precio y el inventario no se tocan. Cada cambio queda en
+// `tienda_sku_cambios` (migración 1068) con lo que había antes. Solo servidor.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { prepararContexto } from "@/lib/publicaciones/vincular";
+import { tokenCon } from "./escribir-shopify";
+import { aplicarVinculosDeTienda, traerProductosTienda } from "./productos-shopify";
+import { accesoDeApp, appDeTienda, type AppTienda } from "./shopify-app";
+import { cambiosDeSku, type CambioSku, type Componente, type ProductoNuestro, type VarianteViva } from "./sku-shopify";
+import { sugerirParaVariante, tituloVariante } from "./vincular-variante";
+
+const VERSION_API = "2026-07";
+const PERMISO = "write_products";
+export const FALTA_MIGRACION_SKU = "Falta correr en Supabase la migración 1068 (SKU automáticos en Shopify).";
+/** Un cambio que Shopify rechazó no se reintenta solo antes de un día. */
+const REINTENTO_MS = 24 * 3_600_000;
+
+export interface TiendaSku {
+  id: string;
+  nombre: string;
+}
+export interface QuienSku {
+  id: string | null;
+  nombre: string;
+}
+
+async function graphql<T>(app: AppTienda, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
+  const r = await fetch(`https://${app.dominio}/admin/api/${VERSION_API}/graphql.json`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token, Accept: "application/json" },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const cuerpo = (await r.json().catch(() => ({}))) as { data?: T; errors?: { message: string }[] };
+  if (!r.ok || cuerpo.errors?.length || !cuerpo.data) throw new Error(`Shopify (${app.tienda}): ${cuerpo.errors?.[0]?.message ?? `HTTP ${r.status}`}`);
+  return cuerpo.data;
+}
+
+const idDe = (gid: string) => Number(String(gid).split("/").pop());
+
+const ACTIVOS = `query($despues: String) {
+  products(first: 50, after: $despues, query: "status:active") {
+    pageInfo { hasNextPage endCursor }
+    nodes { id title variants(first: 100) { nodes { id title sku barcode } } }
+  }
+}`;
+
+interface PaginaActivos {
+  products: {
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    nodes: { id: string; title: string; variants: { nodes: { id: string; title: string; sku: string | null; barcode: string | null }[] } }[];
+  };
+}
+
+/** Las variantes de los productos activos, como están ahora en Shopify, con su unión guardada aquí. */
+async function variantesVivas(supabase: SupabaseClient, tienda: TiendaSku, app: AppTienda, token: string): Promise<VarianteViva[]> {
+  const uniones = new Map(
+    (
+      await traerTodasLasFilas<{ shopify_variante_id: number; sku_maestro_id: string | null; no_fisico: boolean }>((d, h) =>
+        supabase.from("tienda_variantes").select("shopify_variante_id, sku_maestro_id, no_fisico").eq("tienda_id", tienda.id).order("id").range(d, h),
+      )
+    ).map((f) => [Number(f.shopify_variante_id), f] as const),
+  );
+  const salida: VarianteViva[] = [];
+  let despues: string | null = null;
+  for (let pagina = 0; pagina < 60; pagina++) {
+    const r: PaginaActivos = await graphql<PaginaActivos>(app, token, ACTIVOS, { despues });
+    for (const prod of r.products.nodes) {
+      for (const v of prod.variants.nodes) {
+        const u = uniones.get(idDe(v.id));
+        const t = tituloVariante(v.title);
+        salida.push({ varianteId: idDe(v.id), productoId: idDe(prod.id), nombre: t ? `${prod.title} · ${t}` : prod.title, sku: v.sku, barras: v.barcode, skuMaestroId: u?.sku_maestro_id ?? null, noFisico: u?.no_fisico ?? false });
+      }
+    }
+    if (!r.products.pageInfo.hasNextPage) break;
+    despues = r.products.pageInfo.endCursor;
+  }
+  return salida;
+}
+
+async function catalogo(supabase: SupabaseClient): Promise<{ productos: ProductoNuestro[]; componentes: Componente[] }> {
+  const [ps, cs] = await Promise.all([
+    traerTodasLasFilas<{ id: string; codigo: string; numero: number | null; codigo_barras: string | null; padre_id: string | null }>((d, h) =>
+      supabase.from("skus_maestros").select("id, codigo, numero, codigo_barras, padre_id").order("id").range(d, h),
+    ),
+    traerTodasLasFilas<{ combo_id: string; componente_id: string; cantidad: number }>((d, h) => supabase.from("sku_maestro_componentes").select("combo_id, componente_id, cantidad").order("id").range(d, h)),
+  ]);
+  return {
+    productos: ps.map((p) => ({ id: p.id, codigo: p.codigo, numero: p.numero, barras: p.codigo_barras, padreId: p.padre_id })),
+    componentes: cs.map((c) => ({ comboId: c.combo_id, componenteId: c.componente_id, cantidad: Number(c.cantidad) })),
+  };
+}
+
+export interface RevisionSku {
+  cambios: CambioSku[];
+  /** Variantes de productos activos. */
+  activas: number;
+  /** Las que aún no están unidas a un producto nuestro. */
+  sinUnir: number;
+  /** La app de la tienda ya puede cambiar productos. */
+  puedeEscribir: boolean;
+}
+
+/** Qué le falta hoy a la tienda. Solo lee. */
+export async function revisarSkuDeTienda(supabase: SupabaseClient, tienda: TiendaSku): Promise<RevisionSku> {
+  const app = appDeTienda(tienda.nombre);
+  if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
+  const { token, scope } = await accesoDeApp(app);
+  const [variantes, { productos, componentes }] = await Promise.all([variantesVivas(supabase, tienda, app, token), catalogo(supabase)]);
+  return {
+    cambios: cambiosDeSku(variantes, productos, componentes),
+    activas: variantes.length,
+    sinUnir: variantes.filter((v) => !v.skuMaestroId && !v.noFisico).length,
+    puedeEscribir: scope.split(",").map((s) => s.trim()).includes(PERMISO),
+  };
+}
+
+const CAMBIAR = `mutation($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+  productVariantsBulkUpdate(productId: $productId, variants: $variants, allowPartialUpdates: true) {
+    productVariants { id }
+    userErrors { field message }
+  }
+}`;
+
+interface Escritura {
+  varianteId: number;
+  productoId: number;
+  sku: string;
+  /** null = no se manda. */
+  barras: string | null;
+}
+
+/** Escribe un producto de Shopify por vez. Devuelve el motivo de cada variante que no se pudo. */
+async function escribir(app: AppTienda, token: string, escrituras: readonly Escritura[], limite: number): Promise<Map<number, string>> {
+  const porProducto = new Map<number, Escritura[]>();
+  for (const e of escrituras) porProducto.set(e.productoId, [...(porProducto.get(e.productoId) ?? []), e]);
+  const fallos = new Map<number, string>();
+  for (const [productoId, vs] of porProducto) {
+    if (Date.now() > limite) {
+      for (const e of vs) fallos.set(e.varianteId, "No alcanzó el tiempo: queda para la próxima.");
+      continue;
+    }
+    try {
+      const r = await graphql<{ productVariantsBulkUpdate: { productVariants: { id: string }[] | null; userErrors: { field: string[] | null; message: string }[] } }>(app, token, CAMBIAR, {
+        productId: `gid://shopify/Product/${productoId}`,
+        variants: vs.map((e) => ({ id: `gid://shopify/ProductVariant/${e.varianteId}`, inventoryItem: { sku: e.sku }, ...(e.barras === null ? {} : { barcode: e.barras }) })),
+      });
+      const hechas = new Set((r.productVariantsBulkUpdate.productVariants ?? []).map((x) => idDe(x.id)));
+      const errores = r.productVariantsBulkUpdate.userErrors;
+      for (const [i, e] of vs.entries()) {
+        // El campo del error dice qué variante fue («variants», «0», …).
+        const suyo = errores.find((x) => x.field?.[1] === String(i));
+        if (suyo) fallos.set(e.varianteId, suyo.message);
+        else if (!hechas.has(e.varianteId) && errores.length) fallos.set(e.varianteId, errores[0].message);
+      }
+    } catch (err) {
+      for (const e of vs) fallos.set(e.varianteId, err instanceof Error ? err.message : "Shopify no respondió.");
+    }
+  }
+  return fallos;
+}
+
+/**
+ * Escribe esos cambios en la tienda. Primero deja anotado lo que había (para poder deshacer), después escribe y marca lo que falló.
+ */
+export async function aplicarCambiosSku(
+  supabase: SupabaseClient,
+  tienda: TiendaSku,
+  cambios: readonly CambioSku[],
+  quien: QuienSku,
+  origen: "manual" | "automatico",
+  limite = Date.now() + 200_000,
+): Promise<{ hechos: number; errores: number; primerError: string | null }> {
+  if (!cambios.length) return { hechos: 0, errores: 0, primerError: null };
+  const app = appDeTienda(tienda.nombre);
+  if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
+  const token = await tokenCon(app, PERMISO, "cambiar el SKU");
+  const { data: filas, error } = await supabase
+    .from("tienda_sku_cambios")
+    .insert(
+      cambios.map((c) => ({
+        tienda_id: tienda.id,
+        shopify_producto_id: c.productoId,
+        shopify_variante_id: c.varianteId,
+        nombre: c.nombre.slice(0, 500),
+        sku_antes: c.skuAntes,
+        sku_despues: c.skuDespues,
+        barras_antes: c.barrasAntes,
+        barras_despues: c.barrasDespues,
+        origen,
+        usuario_id: quien.id,
+        usuario_nombre: quien.nombre,
+      })),
+    )
+    .select("id, shopify_variante_id");
+  if (error) throw new Error(/tienda_sku_cambios/.test(error.message) ? FALTA_MIGRACION_SKU : "No se pudo anotar el cambio antes de escribirlo: no se escribió nada.");
+
+  const fallos = await escribir(app, token, cambios.map((c) => ({ varianteId: c.varianteId, productoId: c.productoId, sku: c.skuDespues, barras: c.barrasDespues })), limite);
+  for (const f of filas ?? []) {
+    const motivo = fallos.get(Number(f.shopify_variante_id));
+    if (motivo) await supabase.from("tienda_sku_cambios").update({ error: motivo.slice(0, 500) }).eq("id", f.id);
+  }
+  const hechos = cambios.filter((c) => !fallos.has(c.varianteId));
+  for (const c of hechos) await supabase.from("tienda_variantes").update({ sku: c.skuDespues }).eq("tienda_id", tienda.id).eq("shopify_variante_id", c.varianteId);
+  return { hechos: hechos.length, errores: fallos.size, primerError: [...fallos.values()][0] ?? null };
+}
+
+/** Devuelve una variante a lo que tenía antes de ese cambio. */
+export async function deshacerCambioSku(supabase: SupabaseClient, tienda: TiendaSku, cambioId: string, quien: QuienSku): Promise<{ error?: string; resumen?: string }> {
+  const { data: c, error } = await supabase
+    .from("tienda_sku_cambios")
+    .select("id, shopify_producto_id, shopify_variante_id, nombre, sku_antes, barras_antes, barras_despues, deshecho_en, error")
+    .eq("id", cambioId)
+    .eq("tienda_id", tienda.id)
+    .maybeSingle();
+  if (error || !c) return { error: "Ese cambio ya no está." };
+  if (c.deshecho_en) return { error: "Ese cambio ya se deshizo." };
+  if (c.error) return { error: "Ese cambio no llegó a Shopify: no hay nada que deshacer." };
+  const app = appDeTienda(tienda.nombre);
+  if (!app) return { error: `Faltan las claves de ${tienda.nombre} en Vercel.` };
+  const token = await tokenCon(app, PERMISO, "cambiar el SKU");
+  const fallos = await escribir(
+    app,
+    token,
+    [{ varianteId: Number(c.shopify_variante_id), productoId: Number(c.shopify_producto_id), sku: (c.sku_antes as string | null) ?? "", barras: c.barras_despues === null ? null : ((c.barras_antes as string | null) ?? "") }],
+    Date.now() + 30_000,
+  );
+  const fallo = fallos.get(Number(c.shopify_variante_id));
+  if (fallo) return { error: fallo };
+  await supabase.from("tienda_sku_cambios").update({ deshecho_en: new Date().toISOString(), deshecho_por_nombre: quien.nombre }).eq("id", cambioId);
+  await supabase.from("tienda_variantes").update({ sku: (c.sku_antes as string | null) || null }).eq("tienda_id", tienda.id).eq("shopify_variante_id", c.shopify_variante_id);
+  return { resumen: `${c.nombre}: volvió al SKU de antes. No se vuelve a cambiar solo.` };
+}
+
+export interface CambioAnotado {
+  id: string;
+  nombre: string;
+  skuAntes: string | null;
+  skuDespues: string | null;
+  barrasAntes: string | null;
+  barrasDespues: string | null;
+  automatico: boolean;
+  quien: string | null;
+  cuando: string;
+  error: string | null;
+  deshecho: boolean;
+}
+
+/** Los últimos cambios de la tienda. null = falta la migración 1068. */
+export async function cambiosRecientes(supabase: SupabaseClient, tiendaId: string, cuantos = 30): Promise<CambioAnotado[] | null> {
+  const { data, error } = await supabase
+    .from("tienda_sku_cambios")
+    .select("id, nombre, sku_antes, sku_despues, barras_antes, barras_despues, origen, usuario_nombre, creado_en, error, deshecho_en")
+    .eq("tienda_id", tiendaId)
+    .order("creado_en", { ascending: false })
+    .limit(cuantos);
+  if (error) return null;
+  return (data ?? []).map((f) => ({
+    id: f.id as string,
+    nombre: f.nombre as string,
+    skuAntes: f.sku_antes as string | null,
+    skuDespues: f.sku_despues as string | null,
+    barrasAntes: f.barras_antes as string | null,
+    barrasDespues: f.barras_despues as string | null,
+    automatico: f.origen === "automatico",
+    quien: f.usuario_nombre as string | null,
+    cuando: f.creado_en as string,
+    error: f.error as string | null,
+    deshecho: !!f.deshecho_en,
+  }));
+}
+
+/** Lo que alguien deshizo, o Shopify rechazó hace poco: el automático no lo vuelve a intentar. */
+async function noRepetir(supabase: SupabaseClient, tiendaId: string): Promise<Set<string>> {
+  const filas = await traerTodasLasFilas<{ shopify_variante_id: number; sku_despues: string | null; creado_en: string; error: string | null; deshecho_en: string | null }>((d, h) =>
+    supabase.from("tienda_sku_cambios").select("shopify_variante_id, sku_despues, creado_en, error, deshecho_en").eq("tienda_id", tiendaId).order("id").range(d, h),
+  );
+  return new Set(
+    filas.filter((f) => f.deshecho_en || (f.error && Date.now() - Date.parse(f.creado_en) < REINTENTO_MS)).map((f) => `${Number(f.shopify_variante_id)}|${f.sku_despues}`),
+  );
+}
+
+/**
+ * Las variantes sin SKU cuyo nombre es exactamente el de un producto nuestro quedan unidas solas (para escribirles su SKU). Solo publicaciones de una sola
+ * variante; lo que una persona decidió no se toca. Las demás se confirman en la lista.
+ */
+async function unirSinSkuPorNombre(supabase: SupabaseClient, tiendaId: string): Promise<number> {
+  const vs = await traerTodasLasFilas<{ id: string; shopify_producto_id: number; producto_titulo: string; variante_titulo: string | null; sku: string | null; sku_maestro_id: string | null; no_fisico: boolean; vinculado_por: string | null; estado_shopify: string | null; en_shopify: boolean }>((d, h) =>
+    supabase.from("tienda_variantes").select("id, shopify_producto_id, producto_titulo, variante_titulo, sku, sku_maestro_id, no_fisico, vinculado_por, estado_shopify, en_shopify").eq("tienda_id", tiendaId).order("id").range(d, h),
+  );
+  const cuantas = new Map<number, number>();
+  for (const v of vs) if (v.en_shopify) cuantas.set(Number(v.shopify_producto_id), (cuantas.get(Number(v.shopify_producto_id)) ?? 0) + 1);
+  const candidatas = vs.filter((v) => v.en_shopify && v.estado_shopify === "active" && !v.sku?.trim() && !v.sku_maestro_id && !v.no_fisico && !v.vinculado_por && cuantas.get(Number(v.shopify_producto_id)) === 1);
+  if (!candidatas.length) return 0;
+  const [skus, { componentes }] = await Promise.all([
+    traerTodasLasFilas<{ id: string; codigo: string; nombre: string; tipo: string }>((d, h) => supabase.from("skus_maestros").select("id, codigo, nombre, tipo").is("padre_id", null).order("id").range(d, h)),
+    catalogo(supabase),
+  ]);
+  const ctx = prepararContexto(skus.map((s) => ({ ...s, huella: null })), componentes);
+  let total = 0;
+  for (const v of candidatas) {
+    const s = sugerirParaVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo, sku: null, huella: null }, ctx);
+    if (s.tipo !== "seguro" || s.metodo !== "nombre" || !s.skuId) continue;
+    const { error, count } = await supabase
+      .from("tienda_variantes")
+      .update({ sku_maestro_id: s.skuId, vinculado_en: new Date().toISOString() }, { count: "exact" })
+      .eq("id", v.id)
+      .is("sku_maestro_id", null)
+      .is("vinculado_por", null);
+    if (!error) total += count ?? 0;
+  }
+  return total;
+}
+
+/**
+ * El automático de una tienda que lo tiene encendido: trae sus productos (une los que reconoce), y escribe el SKU y las barras que faltan o están viejos,
+ * salvo lo dudoso y lo que alguien deshizo. Con `soloVariantes` (recién unidas a mano) no vuelve a traer la tienda. Nunca lanza.
+ */
+export async function sincronizarSkuAutomatico(
+  supabase: SupabaseClient,
+  tienda: TiendaSku,
+  opciones: { soloVariantes?: ReadonlySet<number>; limite?: number } = {},
+): Promise<{ texto: string }> {
+  try {
+    const { data: t, error } = await supabase.from("tiendas").select("actualiza_sku").eq("id", tienda.id).maybeSingle();
+    if (error || !t?.actualiza_sku) return { texto: "apagado" };
+    const app = appDeTienda(tienda.nombre);
+    if (!app) return { texto: "sin claves" };
+    let unidas = 0;
+    if (!opciones.soloVariantes) {
+      await traerProductosTienda(supabase, tienda);
+      unidas = await unirSinSkuPorNombre(supabase, tienda.id);
+    }
+    const revision = await revisarSkuDeTienda(supabase, tienda);
+    if (!revision.puedeEscribir) return { texto: `la app no tiene el permiso ${PERMISO}` };
+    const saltar = await noRepetir(supabase, tienda.id);
+    const cambios = revision.cambios.filter((c) => !c.revisar && !saltar.has(`${c.varianteId}|${c.skuDespues}`) && (!opciones.soloVariantes || opciones.soloVariantes.has(c.varianteId)));
+    const r = await aplicarCambiosSku(supabase, tienda, cambios, { id: null, nombre: "Sistema (automático)" }, "automatico", opciones.limite);
+    if (!opciones.soloVariantes && unidas) await aplicarVinculosDeTienda(supabase, tienda.id);
+    return { texto: `${r.hechos} actualizadas${r.errores ? `, ${r.errores} con error (${r.primerError})` : ""}${unidas ? `, ${unidas} unidas por su nombre` : ""}, ${revision.cambios.filter((c) => c.revisar).length} por revisar` };
+  } catch (e) {
+    return { texto: e instanceof Error ? e.message : "falló" };
+  }
+}

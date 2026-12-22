@@ -61,6 +61,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
           .is("sku_maestro_id", null)
           .eq("no_fisico", false)
           .eq("en_shopify", true)
+          .eq("estado_shopify", "active")
           .then((r) => r.count ?? 0)
       : Promise.resolve(0),
     // Lo que dice Monday (ciudad) o SISCORE (interior) de los que van en camino (13 nov 2026): el pedido sale «En camino · POSPUESTO», etc.
