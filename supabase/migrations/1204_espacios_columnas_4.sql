@@ -1,6 +1,6 @@
 -- Multiinquilino · paso 2 de 3, parte 4 de 6 (22 dic 2026): `workspace_id` (obligatoria, con índice) en 73 tablas con datos propios. GENERADA por scripts/multiespacio/generar-migraciones.mts: no se edita a mano.
 -- Todo lo que existe hoy queda en el Espacio 1 (valor por defecto). Hasta que el servidor mande el espacio en cada escritura, lo que se guarde sin decirlo también cae ahí.
--- Requiere 1200. Reversa: supabase/rollbacks/1204_rollback.sql. Tablas: ia_consumo_config … qbo_mapeo.
+-- Requiere 1200. Reversa: supabase/rollbacks/1204_rollback.sql. Tablas: ia_consumo_config … qbo_cuentas.
 
 alter table "ia_consumo_config" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "ia_consumo_config_ws_idx" on "ia_consumo_config" (workspace_id);
@@ -100,6 +100,8 @@ alter table "postventa_cuentas" add column if not exists workspace_id uuid not n
 create index if not exists "postventa_cuentas_ws_idx" on "postventa_cuentas" (workspace_id);
 alter table "postventa_notas" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "postventa_notas_ws_idx" on "postventa_notas" (workspace_id);
+alter table "producto_competencia" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
+create index if not exists "producto_competencia_ws_idx" on "producto_competencia" (workspace_id);
 alter table "producto_comprado_como" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "producto_comprado_como_ws_idx" on "producto_comprado_como" (workspace_id);
 alter table "producto_fichas_ia" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
@@ -146,11 +148,9 @@ alter table "qbo_conexion" add column if not exists workspace_id uuid not null d
 create index if not exists "qbo_conexion_ws_idx" on "qbo_conexion" (workspace_id);
 alter table "qbo_cuentas" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "qbo_cuentas_ws_idx" on "qbo_cuentas" (workspace_id);
-alter table "qbo_mapeo" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
-create index if not exists "qbo_mapeo_ws_idx" on "qbo_mapeo" (workspace_id);
 
 notify pgrst, 'reload schema';
 
 -- Revisión: debe decir «ok» y 0 tablas sin la columna.
-select case when count(*) = 0 then 'ok' else 'FALTAN' end as estado, count(*) as tablas_sin_workspace_id from unnest(array['ia_consumo_config','ia_creditos','instagram_capturas','interacciones_dropshipper','jornada_asesores','jornada_horarios','jornada_reglas','jornada_reportes','landings','manuales_lecturas','manuales_proceso','meta_actividad','meta_ajustes','meta_anuncios','meta_campanas','meta_conjuntos','meta_cuentas','meta_decisiones','meta_frecuencia','meta_lecturas_tramos','meta_notas','meta_resultados_dia','meta_topes','meta_video_analisis','mkt_meta_campanas','mkt_meta_reglas','mon_causa_textos','mon_causas','mon_config','mon_despachos','mon_postventa','mon_tableros_extra','movimientos_bancarios','movimientos_inventario','nom_lineas','nom_periodos','nom_personas','notificaciones_usuario','novedades_vistas','ordenes','pais_plataformas','patrones_bancarios','pedidos_dropshipper','plataforma_cambios_precio','plataforma_ventas_diarias','por_publicar_espera','postventa_actividad','postventa_cuentas','postventa_notas','producto_comprado_como','producto_fichas_ia','producto_mercado','producto_pais_decisiones','producto_preguntas','productos','proveedor_aviso_cuotas','proveedor_avisos_pago','proveedor_historial','proveedor_novedades','proveedor_pagos','proveedor_pedidos','proveedor_registro','proveedor_usuarios','proveedores','proveedores_competencia','puesto_cursos','puesto_manuales','puesto_personas','puestos','qbo_clases','qbo_conexion','qbo_cuentas','qbo_mapeo']) t(nombre)
+select case when count(*) = 0 then 'ok' else 'FALTAN' end as estado, count(*) as tablas_sin_workspace_id from unnest(array['ia_consumo_config','ia_creditos','instagram_capturas','interacciones_dropshipper','jornada_asesores','jornada_horarios','jornada_reglas','jornada_reportes','landings','manuales_lecturas','manuales_proceso','meta_actividad','meta_ajustes','meta_anuncios','meta_campanas','meta_conjuntos','meta_cuentas','meta_decisiones','meta_frecuencia','meta_lecturas_tramos','meta_notas','meta_resultados_dia','meta_topes','meta_video_analisis','mkt_meta_campanas','mkt_meta_reglas','mon_causa_textos','mon_causas','mon_config','mon_despachos','mon_postventa','mon_tableros_extra','movimientos_bancarios','movimientos_inventario','nom_lineas','nom_periodos','nom_personas','notificaciones_usuario','novedades_vistas','ordenes','pais_plataformas','patrones_bancarios','pedidos_dropshipper','plataforma_cambios_precio','plataforma_ventas_diarias','por_publicar_espera','postventa_actividad','postventa_cuentas','postventa_notas','producto_competencia','producto_comprado_como','producto_fichas_ia','producto_mercado','producto_pais_decisiones','producto_preguntas','productos','proveedor_aviso_cuotas','proveedor_avisos_pago','proveedor_historial','proveedor_novedades','proveedor_pagos','proveedor_pedidos','proveedor_registro','proveedor_usuarios','proveedores','proveedores_competencia','puesto_cursos','puesto_manuales','puesto_personas','puestos','qbo_clases','qbo_conexion','qbo_cuentas']) t(nombre)
 where not exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = t.nombre and c.column_name = 'workspace_id');

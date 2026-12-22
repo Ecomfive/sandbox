@@ -10,7 +10,7 @@ import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaCrear } from "@/components/ui/ficha-crear";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
-import { enlacesDeRetiro, prepararSubidaRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
+import { editarRetiro, enlacesDeRetiro, prepararSubidaRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
 import { CalendarioIcon, EnvioIcon, FlechaArribaIcon, InventarioIcon } from "@/lib/nav-icons";
 import { Tooltip } from "@/components/ui/tooltip";
 import { archivoAdmitido, BUCKET_RETIROS, etiquetaTipo, MAX_NOTA, MAX_TITULO, TIPOS_RETIRO } from "@/lib/retiros-bodega/reglas";
@@ -30,13 +30,15 @@ export interface FilaRetiro {
   archivoTipo: "pdf" | "imagen";
   creadoPor: string | null;
   creadoEn: string;
+  /** Editar y quitar. */
+  puedeCambiar: boolean;
 }
 
 const num = (n: number) => `RET-${String(n).padStart(4, "0")}`;
 const dia = (f: string) => new Date(`${f}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-/** Ver, descargar y (quien sube) quitar. El enlace se pide al pulsar: vale una hora. */
-function Acciones({ f, puedeSubir }: { f: FilaRetiro; puedeSubir: boolean }) {
+/** Ver, descargar y (si puede) editar y quitar. El enlace se pide al pulsar: vale una hora. */
+function Acciones({ f, desdeDespacho }: { f: FilaRetiro; desdeDespacho: boolean }) {
   const { mostrarToast } = useToast();
   const router = useRouter();
   const [trabajando, empezar] = useTransition();
@@ -65,7 +67,8 @@ function Acciones({ f, puedeSubir }: { f: FilaRetiro; puedeSubir: boolean }) {
       <button type="button" disabled={trabajando} onClick={() => abrir("descargar")} aria-label={`Descargar ${num(f.numero)}`} className={boton}>
         Descargar
       </button>
-      {puedeSubir &&
+      {f.puedeCambiar && !confirmando && <EditarRetiro f={f} desdeDespacho={desdeDespacho} clase={boton} />}
+      {f.puedeCambiar &&
         (confirmando ? (
           <>
             <button
@@ -94,6 +97,50 @@ function Acciones({ f, puedeSubir }: { f: FilaRetiro; puedeSubir: boolean }) {
           </button>
         ))}
     </span>
+  );
+}
+
+/** La ficha para corregir un retiro ya subido: viene llena; el archivo solo se toca si se elige otro. */
+function EditarRetiro({ f, desdeDespacho, clase }: { f: FilaRetiro; desdeDespacho: boolean; clase: string }) {
+  const router = useRouter();
+  return (
+    <FichaCrear
+      titulo={`Editar ${num(f.numero)}`}
+      etiquetaCrear="Guardar cambios"
+      mensajeExito="Cambios guardados"
+      action={(datos) => guardarCambios(f.id, datos, desdeDespacho)}
+      alGuardar={() => router.refresh()}
+      boton={(abrir) => (
+        <button type="button" onClick={abrir} aria-label={`Editar ${num(f.numero)}`} className={clase}>
+          Editar
+        </button>
+      )}
+    >
+      {({ faltante, invalido }) => (
+        <Seccion icono={InventarioIcon} titulo="Orden de retiro">
+          <Campo etiqueta="De dónde" id="campo-tipo-editar" obligatorio faltante={faltante}>
+            <select id="campo-tipo-editar" name="tipo" required data-enfocar defaultValue={f.tipo} aria-invalid={invalido("campo-tipo-editar")} className={`${fieldClass} w-full`}>
+              {TIPOS_RETIRO.map((t) => (
+                <option key={t.valor} value={t.valor}>{t.etiqueta}</option>
+              ))}
+            </select>
+          </Campo>
+          <Campo etiqueta="Cambiar el PDF o la imagen (opcional)" id="campo-archivo-editar">
+            <input id="campo-archivo-editar" name="archivo" type="file" accept="application/pdf,image/*" className={`${fieldClass} w-full`} />
+            <span className="text-xs break-all text-muted-foreground">Ahora: {f.archivoNombre}</span>
+          </Campo>
+          <Campo etiqueta="Título (opcional)" id="campo-titulo-editar">
+            <input id="campo-titulo-editar" name="titulo" type="text" maxLength={MAX_TITULO} autoComplete="off" defaultValue={f.titulo ?? ""} className={`${fieldClass} w-full`} />
+          </Campo>
+          <Campo etiqueta="Fecha del retiro (opcional)" id="campo-fecha-editar">
+            <input id="campo-fecha-editar" name="fecha" type="date" defaultValue={f.fecha ?? ""} className={`${fieldClass} w-full`} />
+          </Campo>
+          <Campo etiqueta={desdeDespacho ? "Nota para inventario (opcional)" : "Nota para despacho (opcional)"} id="campo-nota-editar">
+            <textarea id="campo-nota-editar" name="nota" rows={2} maxLength={MAX_NOTA} defaultValue={f.nota ?? ""} className={`${fieldClass} w-full resize-y`} />
+          </Campo>
+        </Seccion>
+      )}
+    </FichaCrear>
   );
 }
 
@@ -146,7 +193,7 @@ function EncabezadoFecha() {
   );
 }
 
-const columnas = (puedeSubir: boolean): ColumnaTabla<FilaRetiro>[] => [
+const columnas = (desdeDespacho: boolean): ColumnaTabla<FilaRetiro>[] => [
   { id: "numero", label: "Retiro", ocultable: false, clase: "font-semibold text-primario whitespace-nowrap", render: (f) => num(f.numero) },
   {
     id: "fecha",
@@ -180,7 +227,7 @@ const columnas = (puedeSubir: boolean): ColumnaTabla<FilaRetiro>[] => [
     ),
   },
   { id: "por", label: "Lo subió", ocultable: true, clase: "whitespace-nowrap text-muted-foreground", render: (f) => f.creadoPor ?? "—" },
-  { id: "acciones", label: "Archivo", ocultable: false, render: (f) => <Acciones f={f} puedeSubir={puedeSubir} /> },
+  { id: "acciones", label: "Archivo", ocultable: false, render: (f) => <Acciones f={f} desdeDespacho={desdeDespacho} /> },
 ];
 
 const DEF: DefTabla<FilaRetiro> = {
@@ -194,24 +241,46 @@ const DEF: DefTabla<FilaRetiro> = {
 const ICONOS: Record<string, IconoComp> = { tipo: EnvioIcon, fecha: CalendarioIcon };
 const NOMBRE: NombreFilas = { singular: "retiro", plural: "retiros" };
 
-/** Sube el archivo directo al almacén con un permiso firmado y después registra el retiro (el servidor lo revisa por su contenido). */
-async function subir(datos: FormData): Promise<{ error?: string }> {
-  const archivo = datos.get("archivo");
-  if (!(archivo instanceof File) || archivo.size === 0) return { error: "Elige el PDF o la imagen de la orden." };
+/** Sube un archivo directo al almacén con un permiso firmado (el servidor lo revisa después por su contenido). */
+async function subirArchivo(archivo: File): Promise<{ ruta: string } | { error: string }> {
   if (!archivoAdmitido(archivo)) return { error: "Tiene que ser un PDF o una imagen de hasta 15 MB." };
   const permiso = await prepararSubidaRetiro(archivo.name);
   if ("error" in permiso) return permiso;
   const { error } = await supabase.storage.from(BUCKET_RETIROS).uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: archivo.type || undefined });
   if (error) return { error: "No se pudo subir el archivo. Revisa la conexión e inténtalo de nuevo." };
-  const r = await registrarRetiro({ ruta: permiso.ruta, nombre: archivo.name, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota") });
+  return { ruta: permiso.ruta };
+}
+
+/** El archivo elegido en el formulario, si hay uno. */
+const elegido = (datos: FormData): File | null => {
+  const a = datos.get("archivo");
+  return a instanceof File && a.size > 0 ? a : null;
+};
+
+/** Sube el archivo y después registra el retiro. */
+async function subir(datos: FormData, desdeDespacho: boolean): Promise<{ error?: string }> {
+  const archivo = elegido(datos);
+  if (!archivo) return { error: "Elige el PDF o la imagen de la orden." };
+  const s = await subirArchivo(archivo);
+  if ("error" in s) return s;
+  const r = await registrarRetiro({ ruta: s.ruta, nombre: archivo.name, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), desdeDespacho });
+  return "error" in r ? { error: r.error } : {};
+}
+
+/** Guarda la edición de un retiro; el archivo solo se sube si se eligió otro. */
+async function guardarCambios(id: string, datos: FormData, desdeDespacho: boolean): Promise<{ error?: string }> {
+  const archivo = elegido(datos);
+  const s = archivo ? await subirArchivo(archivo) : null;
+  if (s && "error" in s) return s;
+  const r = await editarRetiro({ id, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), ruta: s?.ruta, nombre: archivo?.name, desdeDespacho });
   return "error" in r ? { error: r.error } : {};
 }
 
 /**
- * Comunicación despacho › Retiros de bodega (11 dic 2026, pedido de Jhokser): quien pide los retiros sube la orden (PDF o imagen) y despacho la ve y la descarga, sin
+ * Retiros de bodega (11 dic 2026, pedido de Jhokser): cualquiera de los dos lados sube la orden (PDF o imagen) de lo que va a mandar y el otro la ve y la descarga, sin
  * mandarla por WhatsApp. Es solo la orden: no mueve inventario.
  */
-export function ListaRetiros({ filas, puedeSubir }: { filas: FilaRetiro[]; puedeSubir: boolean }) {
+export function ListaRetiros({ filas, puedeSubir, desdeDespacho }: { filas: FilaRetiro[]; puedeSubir: boolean; desdeDespacho: boolean }) {
   const router = useRouter();
   const orden = useOrdenFecha();
   // La fecha de la columna «Fecha»: la del retiro o, si no la trae, la de subida; a igual fecha, por número.
@@ -224,7 +293,7 @@ export function ListaRetiros({ filas, puedeSubir }: { filas: FilaRetiro[]; puede
     <TablaDatos
       def={DEF}
       filas={ordenadas}
-      columnas={columnas(puedeSubir)}
+      columnas={columnas(desdeDespacho)}
       iconos={ICONOS}
       nombre={NOMBRE}
       claveFila={(f) => f.id}
@@ -236,7 +305,7 @@ export function ListaRetiros({ filas, puedeSubir }: { filas: FilaRetiro[]; puede
       vacio={puedeSubir ? "Todavía no hay retiros. Pulsa «Agregar» para subir la orden." : "Todavía no hay retiros."}
       accionPrincipal={
         puedeSubir ? (
-          <FichaCrear titulo="Subir un retiro" etiquetaCrear="Subir retiro" action={subir} mensajeExito="Retiro subido" alGuardar={() => router.refresh()}>
+          <FichaCrear titulo="Subir un retiro" etiquetaCrear="Subir retiro" action={(datos) => subir(datos, desdeDespacho)} mensajeExito="Retiro subido" alGuardar={() => router.refresh()}>
             {({ faltante, invalido }) => (
               <Seccion icono={InventarioIcon} titulo="Orden de retiro">
                 <Campo etiqueta="De dónde" id="campo-tipo-retiro" obligatorio faltante={faltante}>
@@ -256,7 +325,7 @@ export function ListaRetiros({ filas, puedeSubir }: { filas: FilaRetiro[]; puede
                 <Campo etiqueta="Fecha del retiro (opcional)" id="campo-fecha-retiro">
                   <input id="campo-fecha-retiro" name="fecha" type="date" className={`${fieldClass} w-full`} />
                 </Campo>
-                <Campo etiqueta="Nota para despacho (opcional)" id="campo-nota-retiro">
+                <Campo etiqueta={desdeDespacho ? "Nota para inventario (opcional)" : "Nota para despacho (opcional)"} id="campo-nota-retiro">
                   <textarea id="campo-nota-retiro" name="nota" rows={2} maxLength={MAX_NOTA} placeholder="Ej.: Son 12 cajas; preguntar por Luis" className={`${fieldClass} w-full resize-y`} />
                 </Campo>
               </Seccion>

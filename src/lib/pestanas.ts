@@ -282,6 +282,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Vencimientos", href: "/inventario/vencimientos" },
     { etiqueta: "Defectuosos", href: "/inventario/defectuosos" },
     { etiqueta: "Salidas por venta", href: "/inventario/salidas-venta" },
+    { etiqueta: "En tránsito", href: "/inventario/en-transito" },
     { etiqueta: "Pistoleo", href: "/inventario/pistoleo" },
   ],
   "/productos-test": [

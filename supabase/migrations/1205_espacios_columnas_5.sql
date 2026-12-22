@@ -1,7 +1,9 @@
 -- Multiinquilino · paso 2 de 3, parte 5 de 6 (22 dic 2026): `workspace_id` (obligatoria, con índice) en 73 tablas con datos propios. GENERADA por scripts/multiespacio/generar-migraciones.mts: no se edita a mano.
 -- Todo lo que existe hoy queda en el Espacio 1 (valor por defecto). Hasta que el servidor mande el espacio en cada escritura, lo que se guarde sin decirlo también cae ahí.
--- Requiere 1200. Reversa: supabase/rollbacks/1205_rollback.sql. Tablas: qbo_pyg_mensual … ven_orden_lineas_antes_0378.
+-- Requiere 1200. Reversa: supabase/rollbacks/1205_rollback.sql. Tablas: qbo_mapeo … ven_orden_eventos.
 
+alter table "qbo_mapeo" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
+create index if not exists "qbo_mapeo_ws_idx" on "qbo_mapeo" (workspace_id);
 alter table "qbo_pyg_mensual" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "qbo_pyg_mensual_ws_idx" on "qbo_pyg_mensual" (workspace_id);
 alter table "qbo_ventas_mensual" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
@@ -86,6 +88,8 @@ alter table "tienda_pedidos" add column if not exists workspace_id uuid not null
 create index if not exists "tienda_pedidos_ws_idx" on "tienda_pedidos" (workspace_id);
 alter table "tienda_programados" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "tienda_programados_ws_idx" on "tienda_programados" (workspace_id);
+alter table "tienda_sku_cambios" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
+create index if not exists "tienda_sku_cambios_ws_idx" on "tienda_sku_cambios" (workspace_id);
 alter table "tienda_variantes" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "tienda_variantes_ws_idx" on "tienda_variantes" (workspace_id);
 alter table "tiendas" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
@@ -144,13 +148,9 @@ alter table "ven_orden_ediciones" add column if not exists workspace_id uuid not
 create index if not exists "ven_orden_ediciones_ws_idx" on "ven_orden_ediciones" (workspace_id);
 alter table "ven_orden_eventos" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
 create index if not exists "ven_orden_eventos_ws_idx" on "ven_orden_eventos" (workspace_id);
-alter table "ven_orden_lineas" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
-create index if not exists "ven_orden_lineas_ws_idx" on "ven_orden_lineas" (workspace_id);
-alter table "ven_orden_lineas_antes_0378" add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);
-create index if not exists "ven_orden_lineas_antes_0378_ws_idx" on "ven_orden_lineas_antes_0378" (workspace_id);
 
 notify pgrst, 'reload schema';
 
 -- Revisión: debe decir «ok» y 0 tablas sin la columna.
-select case when count(*) = 0 then 'ok' else 'FALTAN' end as estado, count(*) as tablas_sin_workspace_id from unnest(array['qbo_pyg_mensual','qbo_ventas_mensual','respaldo_dropi_unidades_vinculos_1061','retiro_eventos','retiros','saldos_wallet','scraping_busquedas','scraping_descubrir_lecturas','scraping_descubrir_proveedores','scraping_producto_historial','scraping_productos','scraping_proveedor_registros','scraping_proveedores','sku_adjuntos','sku_comentario_reacciones','sku_comentarios','sku_maestro_componentes','skus_descontinuado_pais','skus_maestros','snapshots_proveedor_competencia','staging_ordenes_dropi','sugerencias_clientes','tareas_dropshipper','tareas_equipo','testing_topes','testing_videos','tienda_avisos','tienda_chat_conversaciones','tienda_chat_mensajes','tienda_cuanto_hay','tienda_cuanto_hay_fotos','tienda_cuanto_hay_mensajes','tienda_guias','tienda_guias_lecturas','tienda_icomfly','tienda_logistica_gestion','tienda_motivos_anulacion','tienda_notas_bot','tienda_pedido_lineas','tienda_pedido_notas','tienda_pedidos','tienda_programados','tienda_variantes','tiendas','tipos_cambio','traducciones','tuwinner_dias','tuwinner_eventos','tuwinner_lecturas','tuwinner_productos','uso_externo_extensiones','uso_externo_minutos','uso_sistema_motivos','ven_aprobaciones','ven_cambios','ven_cambios_drop','ven_cierres','ven_clientes_lista','ven_cobertura','ven_cod_remesa_ordenes','ven_cod_remesas','ven_config','ven_devoluciones_recepcion','ven_incidencias','ven_llamadas','ven_mensajero_config','ven_mensajero_enlaces','ven_orden_comprobantes','ven_orden_contactos','ven_orden_ediciones','ven_orden_eventos','ven_orden_lineas','ven_orden_lineas_antes_0378']) t(nombre)
+select case when count(*) = 0 then 'ok' else 'FALTAN' end as estado, count(*) as tablas_sin_workspace_id from unnest(array['qbo_mapeo','qbo_pyg_mensual','qbo_ventas_mensual','respaldo_dropi_unidades_vinculos_1061','retiro_eventos','retiros','saldos_wallet','scraping_busquedas','scraping_descubrir_lecturas','scraping_descubrir_proveedores','scraping_producto_historial','scraping_productos','scraping_proveedor_registros','scraping_proveedores','sku_adjuntos','sku_comentario_reacciones','sku_comentarios','sku_maestro_componentes','skus_descontinuado_pais','skus_maestros','snapshots_proveedor_competencia','staging_ordenes_dropi','sugerencias_clientes','tareas_dropshipper','tareas_equipo','testing_topes','testing_videos','tienda_avisos','tienda_chat_conversaciones','tienda_chat_mensajes','tienda_cuanto_hay','tienda_cuanto_hay_fotos','tienda_cuanto_hay_mensajes','tienda_guias','tienda_guias_lecturas','tienda_icomfly','tienda_logistica_gestion','tienda_motivos_anulacion','tienda_notas_bot','tienda_pedido_lineas','tienda_pedido_notas','tienda_pedidos','tienda_programados','tienda_sku_cambios','tienda_variantes','tiendas','tipos_cambio','traducciones','tuwinner_dias','tuwinner_eventos','tuwinner_lecturas','tuwinner_productos','uso_externo_extensiones','uso_externo_minutos','uso_sistema_motivos','ven_aprobaciones','ven_cambios','ven_cambios_drop','ven_cierres','ven_clientes_lista','ven_cobertura','ven_cod_remesa_ordenes','ven_cod_remesas','ven_config','ven_devoluciones_recepcion','ven_incidencias','ven_llamadas','ven_mensajero_config','ven_mensajero_enlaces','ven_orden_comprobantes','ven_orden_contactos','ven_orden_ediciones','ven_orden_eventos']) t(nombre)
 where not exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = t.nombre and c.column_name = 'workspace_id');

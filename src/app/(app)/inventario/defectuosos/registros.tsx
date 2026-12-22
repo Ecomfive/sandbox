@@ -15,7 +15,7 @@ import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
 import { formatearFecha } from "@/lib/formato";
 import { AlertaIcon, InventarioIcon, ProductoIcon } from "@/lib/nav-icons";
-import { MOTIVO_CORTO, ORIGENES, TIENDAS, etiquetaOrigen, numeroDiferencia, type Motivo } from "@/lib/wms/diferencias";
+import { MOTIVO_CORTO, TIENDAS, TIENDAS_QUE_ASUMEN, esOrigenDePerdida, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, type Motivo } from "@/lib/wms/diferencias";
 import { anularDiferencia, prepararPruebasDiferencia, registrarDefectuoso } from "./registro-actions";
 
 /** Un registro como lo ve bodega: sin costos ni lo que decide Finanzas. */
@@ -42,10 +42,10 @@ export interface RegistroVista {
 
 /**
  * Inventario › Defectuosos: el registro de lo que se daña (regla del 16 dic 2026). Despacho anota aquí lo que se daña al
- * empacar, las devoluciones que vuelven dañadas y las muestras abiertas; lo de una llegada lo anota Recepción y aparece
+ * empacar, las devoluciones que vuelven dañadas y las muestras abiertas; en Panamá también faltantes, vencidos y lo sacado para fotos (22 dic 2026). Lo de una llegada lo anota Recepción y aparece
  * aquí solo. Si es de Clicksi, las pruebas son obligatorias. No se muestra ningún costo.
  */
-export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscribir, sinTabla }: { registros: RegistroVista[]; opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[]; puedeEscribir: boolean; sinTabla: boolean }) {
+export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscribir, sinTabla, pais }: { registros: RegistroVista[]; opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[]; puedeEscribir: boolean; sinTabla: boolean; pais: string }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
@@ -70,7 +70,7 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
           <input type="checkbox" checked={verAnulados} onChange={(e) => setVerAnulados(e.target.checked)} />
           Ver anulados
         </label>
-        <div className="ml-auto">{puedeEscribir && !sinTabla && <RegistrarDefectuoso opciones={opciones} bodegas={bodegas} />}</div>
+        <div className="ml-auto">{puedeEscribir && !sinTabla && <RegistrarDefectuoso opciones={opciones} bodegas={bodegas} pais={pais} />}</div>
       </div>
       {sinTabla ? (
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm">
@@ -115,7 +115,7 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
                   <td className={claseCeldaColumna}>{r.producto}</td>
                   <td className={`${claseCeldaColumna} text-right tabular-nums font-semibold`}>{r.unidades.toLocaleString("es-PA")}</td>
                   <td className={claseCeldaColumna}>
-                    <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>
+                    {!esOrigenDePerdida(r.origen) && <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>}
                     {r.descripcion && <span className="mt-0.5 block text-xs">{r.descripcion}</span>}
                   </td>
                   <td className={claseCeldaColumna}>
@@ -153,7 +153,7 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
   );
 }
 
-function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[] }) {
+function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[]; pais: string }) {
   const router = useRouter();
   const [sku, setSku] = useState<OpcionSkuMaestro | null>(null);
   const [origen, setOrigen] = useState("despacho");
@@ -161,6 +161,9 @@ function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro
   const [pruebas, setPruebas] = useState<PruebaSubida[]>([]);
   const [marcar, setMarcar] = useState(true);
   const clicksi = tienda === "Clicksi";
+  // Faltante, vencido, uso interno u otro: se elige quién la asume (Clicksi no: a ellos se les cobra).
+  const perdida = esOrigenDePerdida(origen);
+  const fuera = saleDelFisico(origen);
   const reiniciar = () => {
     setSku(null);
     setOrigen("despacho");
@@ -170,7 +173,7 @@ function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro
   };
   return (
     <FichaCrear
-      titulo="Registrar defectuoso"
+      titulo="Registrar dañado o faltante"
       etiquetaBoton="Registrar"
       etiquetaCrear="Guardar registro"
       action={registrarDefectuoso}
@@ -188,7 +191,7 @@ function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro
                 Producto <span className="text-destructive">*</span>
               </span>
               <ProveedorSkusMaestros opciones={opciones}>
-                <CampoSkuMaestro valor={sku?.id ?? null} alCambiar={setSku} etiquetaAria="Producto dañado" placeholder="Busca por nombre, SKU o N.º" />
+                <CampoSkuMaestro valor={sku?.id ?? null} alCambiar={setSku} etiquetaAria="Producto" placeholder="Busca por nombre, SKU o N.º" />
               </ProveedorSkusMaestros>
             </div>
             <Campo etiqueta="Unidades" id="def-unidades" obligatorio faltante={faltante}>
@@ -198,18 +201,21 @@ function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro
           <Seccion titulo="Qué pasó" icono={AlertaIcon}>
             <div className="grid grid-cols-2 gap-3">
               <Campo etiqueta="Origen" id="def-origen" obligatorio faltante={faltante}>
-                <select id="def-origen" name="origen" required value={origen} onChange={(e) => setOrigen(e.target.value)} className={fieldClass}>
-                  {ORIGENES.map((o) => (
+                <select id="def-origen" name="origen" required value={origen} onChange={(e) => {
+                    setOrigen(e.target.value);
+                    if (esOrigenDePerdida(e.target.value) && clicksi) setTienda("");
+                  }} className={fieldClass}>
+                  {origenesDe(pais).map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.etiqueta}
+                      {etiquetaLargaOrigen(o.id)}
                     </option>
                   ))}
                 </select>
               </Campo>
-              <Campo etiqueta="Tienda" id="def-tienda" obligatorio faltante={faltante}>
+              <Campo etiqueta={perdida ? "Tienda que la asume" : "Tienda"} id="def-tienda" obligatorio faltante={faltante}>
                 <select id="def-tienda" name="tienda" required value={tienda} onChange={(e) => setTienda(e.target.value)} aria-invalid={faltante === "def-tienda" || undefined} className={fieldClass}>
                   <option value="">Elige la tienda</option>
-                  {TIENDAS.map((t) => (
+                  {(perdida ? TIENDAS_QUE_ASUMEN : TIENDAS).map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
@@ -218,8 +224,8 @@ function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro
               </Campo>
             </div>
             {origen === "recepcion" && <p className="m-0 text-xs text-warning">Usa Recepción solo para un daño que se notó después de recibir, al abrir las cajas. Lo de la llegada se anota al recibir la compra.</p>}
-            <Campo etiqueta="Descripción" id="def-descripcion" obligatorio faltante={faltante}>
-              <textarea id="def-descripcion" name="descripcion" required rows={2} maxLength={600} aria-invalid={faltante === "def-descripcion" || undefined} placeholder="Ej: frasco roto" className={fieldClass} />
+            <Campo etiqueta={perdida ? "Nota: qué pasó" : "Descripción"} id="def-descripcion" obligatorio faltante={faltante}>
+              <textarea id="def-descripcion" name="descripcion" required rows={2} maxLength={600} aria-invalid={faltante === "def-descripcion" || undefined} placeholder={origen === "perdida" ? "Ej: Depósito Externo confirmó 240 y entregó 238" : "Ej: frasco roto"} className={fieldClass} />
             </Campo>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-semibold text-muted-foreground">Pruebas{clicksi ? " (obligatorias para Clicksi)" : ""}</span>
@@ -263,7 +269,11 @@ function RegistrarDefectuoso({ opciones, bodegas }: { opciones: OpcionSkuMaestro
             </Campo>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="marcar" checked={marcar} onChange={(e) => setMarcar(e.target.checked)} className="mt-1" />
-              <span>Sacarlas del disponible de esa bodega (pasan a dañadas). Desmárcalo si ya las marcaste o si la devolución no volvió a entrar al inventario.</span>
+              <span>
+                {fuera
+                  ? "Descontarlas del inventario de esa bodega (salen del físico y del disponible). Desmárcalo si ya las descontaste con una salida o una corrección."
+                  : "Sacarlas del disponible de esa bodega (pasan a dañadas). Desmárcalo si ya las marcaste o si la devolución no volvió a entrar al inventario."}
+              </span>
             </label>
           </Seccion>
         </>

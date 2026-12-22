@@ -2,6 +2,8 @@
 
 import { rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { escribirSkuDeProducto } from "@/lib/tienda/sku-shopify-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
@@ -418,6 +420,7 @@ export async function guardarCodigoBarras(id: string, codigoTexto: string): Prom
     antes: { "Código de barras": actual.codigo_barras ?? "—" },
     despues: { "Código de barras": codigo || "—" },
   });
+  if (codigo) after(() => escribirSkuDeProducto(createServiceClient(), id));
   revalidatePath("/producto");
   return {};
 }
@@ -438,6 +441,7 @@ export async function generarCodigoBarrasInterno(id: string): Promise<{ codigo?:
     entidadId: id,
     detalle: `código interno ${data}`,
   });
+  after(() => escribirSkuDeProducto(createServiceClient(), id));
   revalidatePath("/producto");
   return { codigo: String(data) };
 }
@@ -929,6 +933,8 @@ export async function cambiarSkuProducto(id: string, nuevo: string): Promise<{ e
     supabase.from("wms_dropi_productos").update({ sku: codigo }).eq("sku_maestro_id", id),
   ]);
   await registrarAuditoria({ accion: "cambiar_sku_producto", entidad: "skus_maestros", entidadId: id, antes: { SKU: actual.codigo }, despues: { SKU: codigo } });
+  // Las tiendas de Shopify con «Actualizar solo» reciben el SKU nuevo enseguida, después de responder.
+  after(() => escribirSkuDeProducto(createServiceClient(), id));
   revalidatePath("/producto");
   revalidatePath("/inventario");
   return {};

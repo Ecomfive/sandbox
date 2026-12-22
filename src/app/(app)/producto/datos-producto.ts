@@ -69,6 +69,17 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     pedirPorId.set(f.sku_maestro_id, [...(pedirPorId.get(f.sku_maestro_id) ?? []), { pais, cantidad: f.cantidad === null ? null : Number(f.cantidad) }]);
   }
 
+  // En qué países ya lo vende la competencia (migración 1100). Va aparte: sin la migración la lista se carga igual.
+  const seVendePorId = new Map<string, FilaProducto["seVende"]>();
+  const filasVende = await traerTodasConError<{ sku_maestro_id: string; mismos: number; parecidos: number; proveedores: string[] | null; paises: unknown }>((desde, hasta) =>
+    supabase.from("producto_competencia").select("sku_maestro_id, mismos, parecidos, proveedores, paises(codigo)").order("sku_maestro_id").order("pais_id").range(desde, hasta),
+  );
+  for (const f of filasVende.data ?? []) {
+    const pais = unoDe(f.paises as { codigo: string } | { codigo: string }[] | null)?.codigo ?? "";
+    if (!pais || !puedeVerPais(usuario.paisesPermitidos, pais)) continue;
+    seVendePorId.set(f.sku_maestro_id, [...(seVendePorId.get(f.sku_maestro_id) ?? []), { pais, mismos: f.mismos, parecidos: f.parecidos, proveedores: f.proveedores ?? [] }]);
+  }
+
   // Los componentes de cada compuesto y lo enlazado a cada producto. Se trae lo que tiene enlace (no un `in` con todos los
   // ids: la dirección sería enorme).
   const [componentesFilas, variantes, dropi, enPedidos, fotos, numeros, lineasCompra, tests, winners, categorias, publicaciones, stockDropi] = await Promise.all([
@@ -334,6 +345,7 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     compras: comprasDe(p.id),
     // «Pedir» sigue pendiente mientras no haya compra de ese producto en ese país.
     porPedir: (pedirPorId.get(p.id) ?? []).filter((x) => !paisesCompradosPorId.get(p.id)?.has(x.pais)).sort((a, b) => a.pais.localeCompare(b.pais)),
+    seVende: (seVendePorId.get(p.id) ?? []).sort((a, b) => a.pais.localeCompare(b.pais)),
     // Un pack o combo se compra por sus componentes: con todos comprados no es un «winner sin comprar» (17 dic 2026).
     componentesComprados:
       p.tipo === "combo" && (listaPorCombo.get(p.id) ?? []).length > 0 && (listaPorCombo.get(p.id) ?? []).every((c) => (ordenesPorId.get(c.id)?.size ?? 0) > 0 || comoDe.has(c.id)),

@@ -17,6 +17,9 @@ export function calcularCambios(
 }
 
 export const ETIQUETA_ACCION: Record<string, string> = {
+  subir_retiro_bodega: "Subió una orden de retiro",
+  editar_retiro_bodega: "Editó una orden de retiro",
+  quitar_retiro_bodega: "Quitó una orden de retiro",
   atc_nota_shopify: "Cambió la nota del pedido en Shopify",
   editar_reglas_jornada: "Cambió las reglas de la jornada de asesores",
   agregar_asesor_jornada: "Agregó un asesor a la jornada",
@@ -84,6 +87,10 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   quitar_pagado_por_otra_libro: "Quitó que lo pagó otra empresa",
   pagado_por_tienda_libro: "Marcó que lo pagó otra tienda de la misma empresa",
   quitar_pagado_por_tienda_libro: "Quitó que lo pagó otra tienda",
+  actualizar_sku_shopify: "Actualizó SKU y código de barras en Shopify",
+  deshacer_sku_shopify: "Deshizo un cambio de SKU en Shopify",
+  encender_sku_automatico: "Encendió los SKU automáticos en Shopify",
+  apagar_sku_automatico: "Apagó los SKU automáticos en Shopify",
   cargo_entre_tiendas: "Anotó una cuenta entre tiendas",
   compensar_entre_tiendas: "Compensó una cuenta entre tiendas",
   transferencia_entre_tiendas: "Saldó con transferencia entre tiendas",

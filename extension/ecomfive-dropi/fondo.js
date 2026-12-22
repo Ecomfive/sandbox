@@ -21,6 +21,9 @@
 //   { tipo: "zadarma-llamar", numero }            → marca el número en el teléfono web de Zadarma (my.zadarma.com/connect)
 //                                                   → { ok } (marcó) | { abierta } (lo abrió con el número escrito) | { error, sesion?: "falta", ocupado? }
 //
+// 0.15.3 (22 dic 2026, Hernán: la competencia de Drop en Honduras y Nicaragua): el lector `competencia_drop` lee también el Catálogo de Drop de esos países (cuenta de dropshipper de cada uno).
+// El «C$» de Nicaragua ya no se toma por dólares. El sistema reconoce el país por la moneda de los precios y guarda cada país por separado.
+//
 // 0.15.0 (21 dic 2026): `detalles` ([número, …], hasta 6.000): las órdenes de Dropi que el sistema todavía no tiene leídas al detalle; el lector de pedidos pide el detalle de cada una (cantidad por
 // producto, lo que Dropi le paga al proveedor y el flete) y lo sube junto a los pedidos.
 //

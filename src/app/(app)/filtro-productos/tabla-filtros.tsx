@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { AvatarPersona } from "@/components/ui/avatar-persona";
 import { Badge } from "@/components/ui/badge";
+import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { formatearMoneda } from "@/lib/formato";
 import { AdjuntoIcon, EstadoIcon, FiltroIcon, GastoIcon, PersonaIcon, PrioridadIcon, TiendaIcon } from "@/lib/nav-icons";
 import type { NombreFilas } from "@/lib/tabla/pie";
+import { BarraLoteFiltros } from "./barra-lote-filtros";
 import { CrearFiltroPanel } from "./crear-filtro-panel";
 import {
   colorEstado,
@@ -19,11 +21,13 @@ import {
   etiquetaEstadoRegistro,
   etiquetaPrioridad,
   etiquetaTipoEnvio,
+  fotoDeFiltro,
   type FilaFiltro,
 } from "./def-filtros";
 import { IconoMetricasMeta } from "@/components/metricas-meta/popover";
 import { EtiquetaTienda } from "./etiqueta-tienda";
 import { FichaFiltro } from "./ficha-filtro";
+import { PasarAComprasLote } from "./pasar-a-compras-lote";
 
 const NOMBRE: NombreFilas = { singular: "producto", plural: "productos" };
 const ICONOS: Record<string, IconoComp> = {
@@ -44,32 +48,46 @@ const COLUMNAS: ColumnaTabla<FilaFiltro, string>[] = [
     id: "foto",
     label: "Foto",
     ocultable: true,
-    render: (f) =>
-      f.fotoUrl ? (
+    render: (f) => {
+      const foto = fotoDeFiltro(f);
+      return foto ? (
         <TarjetaEmergente clase="rounded-lg border border-border bg-card p-1.5 shadow-lg" contenido={
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={f.fotoUrl} alt="" className="max-h-72 max-w-72 rounded-md object-contain" />
+          <img src={foto} alt="" className="max-h-72 max-w-72 rounded-md object-contain" />
         }>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={f.fotoUrl} alt="" className="h-8 w-8 rounded-md border border-border object-cover" />
+          <img src={foto} alt="" className="h-8 w-8 rounded-md border border-border object-cover" />
         </TarjetaEmergente>
       ) : (
         <div className="flex h-8 w-8 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground">
           <AdjuntoIcon className="h-3.5 w-3.5" />
         </div>
-      ),
+      );
+    },
   },
   {
     id: "nombre",
-    label: "Nombre",
+    label: "Producto",
     ocultable: false,
     clase: "font-medium",
     render: (f) => (
       <div className="flex min-w-0 items-center gap-2">
         {f.tienda && <EtiquetaTienda valor={f.tienda} />}
         <IconoMetricasMeta metricas={f} />
-        <span className="block max-w-[22rem] truncate" title={f.nombre}>
-          {f.nombre}
+        <span className="flex min-w-0 flex-col">
+          <span className="block max-w-[22rem] truncate" title={f.nombre}>
+            {f.nombre}
+          </span>
+          <span className="flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
+            {f.producto ? (
+              <>
+                {f.producto.codigo}
+                <CodigosProducto numero={f.producto.numero} barras={f.producto.barras} />
+              </>
+            ) : (
+              "Sin producto vinculado"
+            )}
+          </span>
         </span>
       </div>
     ),
@@ -109,10 +127,12 @@ export function TablaFiltros({
   codigoPais: string;
   paisId: string;
   puedeEscribir: boolean;
-  /** Tiene Compras con escritura: ve «Pasar a Compras» en la ficha. */
+  /** Tiene Compras con escritura: ve «Pasar a Compras» en la ficha y en la barra de seleccionados. */
   puedeCrearCompra?: boolean;
 }) {
   const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(null);
+  // Los marcados al pulsar «Pasar a Compras»: la ventana sigue con esos aunque, al crearse las compras, sus filas cambien de grupo.
+  const [pasando, setPasando] = useState<{ ids: string[]; quitar: () => void } | null>(null);
   const filtro = abierta ? filtros.find((f) => f.id === abierta.id) : undefined;
 
   return (
@@ -131,10 +151,28 @@ export function TablaFiltros({
           etiqueta: (f) => `Abrir la ficha del producto ${f.nombre}`,
           alAbrir: (f, orden) => setAbierta({ id: f.id, orden }),
         }}
+        seleccion={
+          puedeEscribir || puedeCrearCompra
+            ? {
+                etiqueta: (f) => `Seleccionar el producto ${f.nombre}`,
+                barra: (marcadas, quitar) => <BarraLoteFiltros filas={marcadas} alQuitar={quitar} puedeEscribir={puedeEscribir} puedeCrearCompra={puedeCrearCompra} alPasar={() => setPasando({ ids: marcadas.map((f) => f.id), quitar })} />,
+              }
+            : undefined
+        }
         accionPrincipal={puedeEscribir ? <CrearFiltroPanel paisId={paisId} /> : undefined}
         ariaLabel="Tabla de productos y filtros"
         vacio="Todavía no hay productos registrados."
       />
+      {pasando && (
+        <PasarAComprasLote
+          ids={pasando.ids}
+          codigoPais={codigoPais}
+          alCerrar={(paso) => {
+            if (paso) pasando.quitar();
+            setPasando(null);
+          }}
+        />
+      )}
       <FichaFiltro
         filtro={filtro}
         orden={abierta?.orden ?? []}

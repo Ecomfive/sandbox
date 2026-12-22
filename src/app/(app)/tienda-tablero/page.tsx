@@ -49,6 +49,7 @@ export default async function TableroTiendasPage({ searchParams }: { searchParam
           .is("sku_maestro_id", null)
           .eq("no_fisico", false)
           .eq("en_shopify", true)
+          .eq("estado_shopify", "active")
           .then((x) => x.count ?? 0),
       ]);
       return { t, r, sinVincular };

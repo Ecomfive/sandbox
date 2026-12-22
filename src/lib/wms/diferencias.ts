@@ -8,10 +8,28 @@ export const ORIGENES = [
   { id: "despacho", etiqueta: "Despacho" },
   { id: "devolucion", etiqueta: "Devolución" },
   { id: "muestra", etiqueta: "Muestra" },
+  // Desde el 22 dic 2026 (migración 1072, pedido de María José): pérdidas que no son un daño ni vienen de un pedido.
+  { id: "perdida", etiqueta: "Faltante o pérdida" },
+  { id: "vencido", etiqueta: "Vencido" },
+  { id: "uso_interno", etiqueta: "Fotos o uso interno" },
+  { id: "otro", etiqueta: "Otro" },
 ] as const;
 export type Origen = (typeof ORIGENES)[number]["id"];
 export const esOrigen = (v: unknown): v is Origen => ORIGENES.some((o) => o.id === v);
 export const etiquetaOrigen = (v: string) => ORIGENES.find((o) => o.id === v)?.etiqueta ?? v;
+/** Como se lee al elegirlo. */
+export const etiquetaLargaOrigen = (v: string) => (v === "perdida" ? "Faltante o pérdida en bodega / depósito externo" : v === "uso_interno" ? "Sacado para fotos o uso interno" : v === "otro" ? "Otro (explícalo en la nota)" : etiquetaOrigen(v));
+
+/** Los orígenes que solo existen en Panamá, donde Finanzas trabaja las mermas. */
+const ORIGENES_DE_PERDIDA: readonly string[] = ["perdida", "vencido", "uso_interno", "otro"];
+export const esOrigenDePerdida = (v: string) => ORIGENES_DE_PERDIDA.includes(v);
+export const origenesDe = (pais: string | null | undefined) => ORIGENES.filter((o) => pais === "PA" || !esOrigenDePerdida(o.id));
+
+/** Un faltante o algo que se sacó ya no está en la bodega: baja el físico. Lo demás sigue ahí sin venderse: queda como dañado. */
+export const saleDelFisico = (origen: string) => origen === "perdida" || origen === "uso_interno";
+
+/** El motivo que se guarda según el origen, cuando no viene de Recepción. */
+export const motivoDeOrigen = (origen: Origen): Motivo => (origen === "perdida" ? "faltante" : origen === "vencido" || origen === "uso_interno" || origen === "otro" ? origen : "danado");
 
 /** Por qué lo que llegó no es lo comprado. «Dañado» es también el motivo de todo lo que se registra fuera de Recepción. */
 export const MOTIVOS = [
@@ -20,11 +38,14 @@ export const MOTIVOS = [
   { id: "danado", etiqueta: "Llegaron dañadas" },
   { id: "de_mas", etiqueta: "Unidades de más" },
   { id: "cambiado", etiqueta: "Producto cambiado" },
+  { id: "vencido", etiqueta: "Vencido" },
+  { id: "uso_interno", etiqueta: "Fotos o uso interno" },
+  { id: "otro", etiqueta: "Otro" },
 ] as const;
 export type Motivo = (typeof MOTIVOS)[number]["id"];
 export const esMotivo = (v: unknown): v is Motivo => MOTIVOS.some((m) => m.id === v);
 export const etiquetaMotivo = (v: string) => MOTIVOS.find((m) => m.id === v)?.etiqueta ?? v;
-export const MOTIVO_CORTO: Record<Motivo, string> = { lote_parcial: "Lote parcial", faltante: "Faltante", danado: "Dañado", de_mas: "De más", cambiado: "Producto cambiado" };
+export const MOTIVO_CORTO: Record<Motivo, string> = { lote_parcial: "Lote parcial", faltante: "Faltante", danado: "Dañado", de_mas: "De más", cambiado: "Producto cambiado", vencido: "Vencido", uso_interno: "Uso interno", otro: "Otro" };
 
 /** Los motivos que explican una diferencia entre «Llegaron» y «Pedidas» (lo dañado se cuenta aparte, en su casilla). */
 export const MOTIVOS_DE_CONTEO: Motivo[] = ["lote_parcial", "faltante", "de_mas", "cambiado"];
@@ -32,6 +53,8 @@ export const MOTIVOS_DE_CONTEO: Motivo[] = ["lote_parcial", "faltante", "de_mas"
 export const TIENDAS = ["ECOMFIVE", "Oferfy", "Nuvo", "Kenku", "Clicksi"] as const;
 export type Tienda = (typeof TIENDAS)[number];
 export const esTienda = (v: unknown): v is Tienda => TIENDAS.includes(v as Tienda);
+/** Las que pueden asumir una merma: a Clicksi se le cobra en su factura, con pruebas. */
+export const TIENDAS_QUE_ASUMEN = TIENDAS.filter((t) => t !== "Clicksi");
 
 /** Desde cuántas unidades faltantes la foto es obligatoria en Recepción (con eso se hace el reclamo). */
 export const FALTANTE_CON_FOTO = 50;
@@ -66,6 +89,8 @@ export interface DatosRegistro {
   unidades: number;
   origen: Origen;
   tienda: Tienda;
+  /** Quién la asume cuando lo eligió la persona (los orígenes de pérdida); null: lo decide la regla. */
+  asume: Tienda | null;
   descripcion: string;
   pedido: string | null;
   guia: string | null;
@@ -95,6 +120,7 @@ export function leerRegistro(get: (campo: string) => unknown, pruebas: number): 
   if (!esTienda(tienda)) return { error: "Elige la tienda." };
   const descripcion = limpio(get("descripcion"), 600);
   if (descripcion.length < 3) return { error: "Describe qué pasó (por ejemplo «frasco roto»)." };
+  if (esOrigenDePerdida(origen) && tienda === "Clicksi") return { error: CLICKSI_NO_ASUME };
   const pedido = limpio(get("pedido"), 60) || null;
   const guia = limpio(get("guia"), 80) || null;
   const transportista = limpio(get("transportista"), 80) || null;
@@ -110,6 +136,7 @@ export function leerRegistro(get: (campo: string) => unknown, pruebas: number): 
     unidades,
     origen,
     tienda,
+    asume: esOrigenDePerdida(origen) ? tienda : null,
     descripcion,
     pedido,
     guia,
@@ -119,6 +146,21 @@ export function leerRegistro(get: (campo: string) => unknown, pruebas: number): 
     bodegaId: UUID.test(bodega) ? bodega : null,
     marcarEnInventario: (get("marcar") === "on" || get("marcar") === "true") && UUID.test(bodega),
   };
+}
+
+const CLICKSI_NO_ASUME = "A Clicksi no se le pasa como merma: se le cobra con sus pruebas. Regístralo como Despacho o Devolución, o elige la tienda que la asume.";
+
+/**
+ * Lo que se pide para que unas unidades lleguen a Finanzas como merma sin pasar por la ficha «Registrar»: una baja, unas
+ * retenidas que se dan por perdidas o las dañadas de antes («Pasar a Finanzas»): origen, tienda que la asume y nota.
+ */
+export function leerMerma(d: { origen: unknown; tienda: unknown; nota: unknown }): { origen: Origen; asume: Tienda; motivo: Motivo; nota: string } | { error: string } {
+  if (!esOrigen(d.origen)) return { error: "Elige el origen." };
+  if (!esTienda(d.tienda)) return { error: "Elige la tienda que la asume." };
+  if (d.tienda === "Clicksi") return { error: CLICKSI_NO_ASUME };
+  const nota = limpio(d.nota, 600);
+  if (nota.length < 3) return { error: "Escribe la nota: qué pasó con esas unidades." };
+  return { origen: d.origen, asume: d.tienda, motivo: motivoDeOrigen(d.origen), nota };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -141,6 +183,8 @@ export interface ParaClasificar {
   motivo: string;
   tienda: string;
   culpaNuestra: boolean;
+  /** Quién la asume, si se eligió al registrarla: entonces es merma, sin pasar por los mínimos del reclamo. */
+  asume?: string | null;
   /** Costo por unidad de la compra (o del producto ese día); null si no se conoce. */
   costo: number | null;
   /** Unidades del mismo motivo en la misma compra y producto (los mínimos se miran sobre el total de la llegada). */
@@ -154,6 +198,7 @@ export interface ParaClasificar {
  * (a menos que el daño haya sido por mal empaquetado nuestro).
  */
 export function tratamientoDe(d: ParaClasificar): Tratamiento {
+  if (d.asume) return "merma";
   if (d.tienda === "Clicksi" && d.origen !== "recepcion" && !d.culpaNuestra) return "cobrar";
   if (d.origen !== "recepcion") return "merma";
   if (d.motivo !== "faltante" && d.motivo !== "danado") return "informativo";
@@ -162,8 +207,9 @@ export function tratamientoDe(d: ParaClasificar): Tratamiento {
   return d.unidadesDelCaso >= minimo ? "reclamo" : "merma";
 }
 
-/** Quién asume la merma: Recepción y Muestras, ECOMFIVE; Despacho o Devolución, la tienda del pedido; el mal empaquetado nuestro en un pedido de Clicksi, ECOMFIVE. */
-export function asumeDe(d: { origen: string; tienda: string; culpaNuestra: boolean }): Tienda {
+/** Quién asume la merma: quien se eligió al registrarla; si no, Recepción y Muestras, ECOMFIVE; Despacho o Devolución, la tienda del pedido; el mal empaquetado nuestro en un pedido de Clicksi, ECOMFIVE. */
+export function asumeDe(d: { origen: string; tienda: string; culpaNuestra: boolean; asume?: string | null }): Tienda {
+  if (esTienda(d.asume)) return d.asume;
   if (d.origen === "recepcion" || d.origen === "muestra") return "ECOMFIVE";
   if (d.tienda === "Clicksi") return d.culpaNuestra ? "ECOMFIVE" : "Clicksi";
   return esTienda(d.tienda) ? d.tienda : "ECOMFIVE";

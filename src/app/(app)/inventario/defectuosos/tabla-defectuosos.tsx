@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { CamposMerma } from "@/components/inventario/campos-merma";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
@@ -13,11 +14,13 @@ import { formatearFecha } from "@/lib/formato";
 import { CalendarioIcon, EstadoIcon, InventarioIcon, ProductoIcon, UsuariosIcon } from "@/lib/nav-icons";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { MAX_MOTIVO_TRASLADO, revisarTrasladoDanado } from "@/lib/wms/defectuosos";
+import { leerMerma, numeroDiferencia } from "@/lib/wms/diferencias";
 import { transferirDefectuoso } from "./actions";
+import { pasarAFinanzas } from "./registro-actions";
 import { DEF_DEFECTUOSOS, type FilaDefectuoso } from "./def-defectuosos";
 
 const NOMBRE: NombreFilas = { singular: "producto dañado", plural: "productos dañados" };
-const ICONOS: Record<string, IconoComp> = { bodega: InventarioIcon, producto: ProductoIcon, danado: InventarioIcon, marcado: CalendarioIcon, motivo: EstadoIcon, por: UsuariosIcon };
+const ICONOS: Record<string, IconoComp> = { bodega: InventarioIcon, producto: ProductoIcon, danado: InventarioIcon, finanzas: EstadoIcon, marcado: CalendarioIcon, motivo: EstadoIcon, por: UsuariosIcon };
 const num = (n: number) => n.toLocaleString("es-PA");
 const hace = (d: number | null) => (d === null ? "" : d === 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${num(d)} días`);
 
@@ -41,6 +44,26 @@ const COLUMNAS: ColumnaTabla<FilaDefectuoso, Contexto>[] = [
   { id: "codigos", label: "N.º y barras", ocultable: true, render: (f) => <CodigosProducto numero={f.numero} barras={f.barras} /> },
   { id: "bodega", label: "Bodega", ocultable: true, render: (f) => f.bodega },
   { id: "danado", label: "Unidades dañadas", ocultable: false, alinear: "derecha", clase: "tabular-nums font-semibold", render: (f) => num(f.danado), total: (fs) => num(fs.reduce((t, f) => t + f.danado, 0)) },
+  {
+    id: "finanzas",
+    label: "Finanzas",
+    ocultable: true,
+    render: (f) =>
+      f.porEnviar === null ? (
+        <span className="text-muted-foreground">—</span>
+      ) : (
+        <span>
+          {f.porEnviar > 0 && <span className="block font-medium text-warning">{f.porEnviar === f.danado ? "Por enviar" : `${num(f.porEnviar)} por enviar`}</span>}
+          {f.enviado && (
+            <span className={`block ${f.porEnviar > 0 ? "text-xs text-muted-foreground" : ""}`}>
+              {f.porEnviar > 0 ? `${num(f.danado - f.porEnviar)} ${f.danado - f.porEnviar === 1 ? "enviada" : "enviadas"}` : "Enviado a Finanzas"} el {formatearFecha(f.enviado.fecha)}
+              <span className="block text-xs text-muted-foreground">{numeroDiferencia(f.enviado.numero)}</span>
+            </span>
+          )}
+          {f.porEnviar === 0 && !f.enviado && "Enviado a Finanzas"}
+        </span>
+      ),
+  },
   {
     id: "marcado",
     label: "Marcado el",
@@ -81,7 +104,7 @@ const COLUMNAS: ColumnaTabla<FilaDefectuoso, Contexto>[] = [
  * Inventario › Defectuosos (27 nov 2026, pedido de Hernán): lo dañado de cada bodega del país, con el día en que se marcó, el motivo y quién. La persona a cargo del inventario (Dinora) o un administrador lo puede
  * transferir a otra bodega: allá llega como dañado. Para marcar, devolver a disponible o dar de baja está «Defectuoso» en la ficha del producto (pestaña Stock).
  */
-export function TablaDefectuosos({ filas, bodegas, puedeTransferir }: { filas: FilaDefectuoso[]; bodegas: { id: string; nombre: string }[]; puedeTransferir: boolean }) {
+export function TablaDefectuosos({ filas, bodegas, puedeTransferir, puedeEnviar }: { filas: FilaDefectuoso[]; bodegas: { id: string; nombre: string }[]; puedeTransferir: boolean; puedeEnviar: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [elegida, setElegida] = useState<FilaDefectuoso | null>(null);
@@ -89,6 +112,26 @@ export function TablaDefectuosos({ filas, bodegas, puedeTransferir }: { filas: F
   const [cantidad, setCantidad] = useState("");
   const [motivo, setMotivo] = useState("");
   const [enviando, iniciar] = useTransition();
+  // «Pasar a Finanzas»: las filas marcadas con algo por enviar.
+  const [aFinanzas, setAFinanzas] = useState<{ filas: FilaDefectuoso[]; quitar: () => void } | null>(null);
+  const [merma, setMerma] = useState({ origen: "", tienda: "" });
+  const [nota, setNota] = useState("");
+  const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
+  const porEnviar = (fs: FilaDefectuoso[]) => fs.reduce((t, f) => t + (f.porEnviar ?? 0), 0);
+  const pasar = () => {
+    if (!aFinanzas) return;
+    const m = leerMerma({ ...merma, nota });
+    if ("error" in m) return setErrorEnvio(m.error);
+    iniciar(async () => {
+      const r = await pasarAFinanzas({ filas: aFinanzas.filas.map((f) => ({ skuId: f.skuId, bodegaId: f.bodegaId })), ...merma, nota }).catch(() => ({ error: "No se pudo enviar." }) as { error?: string; mensaje?: string });
+      if (r.mensaje) mostrarToast(r.mensaje, "success");
+      if (r.error) mostrarToast(r.error, "destructive");
+      if (!r.mensaje) return setErrorEnvio(r.error ?? "No se pudo enviar.");
+      aFinanzas.quitar();
+      setAFinanzas(null);
+      router.refresh();
+    });
+  };
   // Los botones de bodega de arriba (como en el prototipo): «Todas» o una.
   const [filtro, setFiltro] = useState<string | null>(null);
   const abrir = (f: FilaDefectuoso) => {
@@ -128,6 +171,11 @@ export function TablaDefectuosos({ filas, bodegas, puedeTransferir }: { filas: F
         <span>
           en <b className="tabular-nums">{num(enBodegas)}</b> {enBodegas === 1 ? "bodega" : "bodegas"}
         </span>
+        {porEnviar(filas) > 0 && (
+          <span>
+            <b className="tabular-nums">{num(porEnviar(filas))}</b> por enviar a Finanzas
+          </span>
+        )}
         <span className="text-muted-foreground">Para marcar, devolver a disponible o dar de baja: «Defectuoso» en la ficha del producto (pestaña Stock).</span>
       </p>
       {conDanado.length > 1 && (
@@ -150,9 +198,99 @@ export function TablaDefectuosos({ filas, bodegas, puedeTransferir }: { filas: F
         iconos={ICONOS}
         nombre={NOMBRE}
         claveFila={(f) => f.id}
+        seleccion={
+          puedeEnviar && filas.some((f) => f.porEnviar)
+            ? {
+                etiqueta: (f) => `Elegir ${f.producto} en ${f.bodega}`,
+                barra: (marcadas, quitar) => {
+                  const pendientes = marcadas.filter((f) => f.porEnviar);
+                  return (
+                    <div role="region" aria-label="Productos elegidos" className="sticky bottom-24 z-30 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-xl border border-border-control bg-card px-3 py-2 text-sm shadow-lg">
+                      <p role="status" className="m-0 mr-1 font-medium tabular-nums">
+                        {pendientes.length ? `${num(porEnviar(pendientes))} ${porEnviar(pendientes) === 1 ? "unidad" : "unidades"} por enviar` : "Ya están en Finanzas"}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={!pendientes.length}
+                        onClick={() => {
+                          setMerma({ origen: "", tienda: "" });
+                          setNota("");
+                          setErrorEnvio(null);
+                          setAFinanzas({ filas: pendientes, quitar });
+                        }}
+                        className="min-h-9 cursor-pointer rounded-md bg-primario px-3 text-sm font-semibold text-white disabled:cursor-default disabled:opacity-50"
+                      >
+                        Pasar a Finanzas
+                      </button>
+                      <button type="button" onClick={quitar} className="min-h-9 cursor-pointer rounded-md px-2 text-sm text-muted-foreground hover:bg-muted">
+                        Quitar
+                      </button>
+                    </div>
+                  );
+                },
+              }
+            : undefined
+        }
         ariaLabel="Productos dañados por bodega"
         vacio="No hay unidades dañadas en las bodegas de este país."
       />
+      <Ventana abierto={!!aFinanzas} alCerrar={() => !enviando && setAFinanzas(null)} titulo="Pasar a Finanzas" ancho="sm">
+        {aFinanzas && (
+          <form
+            noValidate
+            className="flex flex-col gap-3 p-5 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              pasar();
+            }}
+          >
+            <ul className="m-0 flex max-h-40 list-none flex-col gap-0.5 overflow-y-auto rounded-lg border border-border p-2 text-xs">
+              {aFinanzas.filas.map((f) => (
+                <li key={f.id} className="flex justify-between gap-3">
+                  <span className="min-w-0 truncate">{f.producto}</span>
+                  <span className="shrink-0 tabular-nums">{num(f.porEnviar ?? 0)} u.</span>
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-xs text-muted-foreground">Llegan a Mermas por aprobar con el mismo origen, tienda y nota. Si son distintos, envíalas por separado. El inventario no cambia: siguen dañadas en su bodega.</p>
+            <CamposMerma
+              {...merma}
+              alCambiar={(m) => {
+                setMerma(m);
+                setErrorEnvio(null);
+              }}
+            />
+            <label className="flex flex-col gap-1">
+              <span className={labelClassSm}>Nota</span>
+              <textarea
+                value={nota}
+                onChange={(e) => {
+                  setNota(e.target.value);
+                  setErrorEnvio(null);
+                }}
+                rows={2}
+                maxLength={600}
+                required
+                placeholder="Ej.: muestras abiertas en noviembre"
+                className={`${fieldClass} h-auto py-1.5`}
+              />
+            </label>
+            {errorEnvio && (
+              <p role="alert" className="m-0 text-xs font-semibold text-destructive">
+                {errorEnvio}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAFinanzas(null)} disabled={enviando} className="min-h-9 cursor-pointer rounded-md border border-border-control bg-card px-4 text-sm font-medium hover:bg-muted">
+                Cancelar
+              </button>
+              <button type="submit" disabled={enviando} className="min-h-9 cursor-pointer rounded-md bg-primario px-4 text-sm font-semibold text-white disabled:cursor-default disabled:opacity-50">
+                {enviando ? "Enviando…" : `Enviar ${num(porEnviar(aFinanzas.filas))} u.`}
+              </button>
+            </div>
+          </form>
+        )}
+      </Ventana>
       <Ventana abierto={!!elegida} alCerrar={() => !enviando && setElegida(null)} titulo={elegida ? `Transferir dañados: ${elegida.producto}` : ""} ancho="sm">
         {elegida && (
           <form

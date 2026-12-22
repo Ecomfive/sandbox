@@ -3,11 +3,11 @@ import { Pagina } from "@/components/ui/pagina";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ListaRetiros, type FilaRetiro } from "./lista-retiros";
 
-/** La pantalla de «Retiros de bodega» de las dos entradas (Comunicación despacho e Inventario despacho): lee los retiros y los muestra; solo `puedeSubir` ve «Agregar» y «Quitar». */
-export async function PaginaRetiros({ puedeSubir }: { puedeSubir: boolean }) {
+/** La pantalla de «Retiros de bodega» de las dos entradas (Comunicación despacho e Inventario despacho): lee los retiros y los muestra; solo `puedeSubir` ve «Agregar». `soloDe` (despacho) limita «Editar» y «Quitar» a lo que subió esa persona. */
+export async function PaginaRetiros({ puedeSubir, desdeDespacho = false, soloDe = null }: { puedeSubir: boolean; desdeDespacho?: boolean; soloDe?: string | null }) {
   const { data, error } = await createServiceClient()
     .from("despacho_retiros_bodega")
-    .select("id, numero, tipo, titulo, nota, fecha, archivo_nombre, archivo_tipo, creado_por_nombre, creado_en")
+    .select("id, numero, tipo, titulo, nota, fecha, archivo_nombre, archivo_tipo, creado_por, creado_por_nombre, creado_en")
     .is("quitado_en", null)
     .order("creado_en", { ascending: false })
     .limit(1000);
@@ -22,6 +22,7 @@ export async function PaginaRetiros({ puedeSubir }: { puedeSubir: boolean }) {
     archivoTipo: r.archivo_tipo === "pdf" ? "pdf" : "imagen",
     creadoPor: (r.creado_por_nombre as string | null) ?? null,
     creadoEn: r.creado_en as string,
+    puedeCambiar: puedeSubir && (!soloDe || r.creado_por === soloDe),
   }));
   // De la fecha más reciente a la más antigua (la de la columna «Fecha»: la del retiro o, si no la trae, la de subida); a igual fecha, el número más alto primero. La lista deja invertirlo desde el encabezado.
 
@@ -30,14 +31,14 @@ export async function PaginaRetiros({ puedeSubir }: { puedeSubir: boolean }) {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Retiros de bodega" oculto>
-        Las órdenes de retiro de la mercancía que despacho va a recibir: ábrelas o descárgalas aquí.
+        Las órdenes de retiro o de envío de mercancía entre inventario y despacho: ábrelas o descárgalas aquí.
       </EncabezadoPagina>
       {error ? (
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
           Falta correr en Supabase la migración 1017 (Retiros de bodega).
         </p>
       ) : (
-        <ListaRetiros filas={filas} puedeSubir={puedeSubir} />
+        <ListaRetiros filas={filas} puedeSubir={puedeSubir} desdeDespacho={desdeDespacho} />
       )}
     </Pagina>
   );

@@ -25,7 +25,28 @@ export interface FilaDefectuoso {
   por: string | null;
   /** El producto maneja vencimiento: sus lotes se mueven con un traslado por lote. */
   conVencimiento: boolean;
+  /** De las dañadas, cuántas no tienen registro en Finanzas todavía. null fuera de Panamá: allí Finanzas no trabaja las mermas. */
+  porEnviar: number | null;
+  /** El último envío a Finanzas de las que sí lo tienen: cuándo y su número DIF. */
+  enviado: { fecha: string; numero: number } | null;
 }
+
+/** Unas unidades retenidas de un producto en una bodega. */
+export interface FilaRetenido {
+  id: string;
+  skuId: string;
+  sku: string;
+  producto: string;
+  bodegaId: string;
+  bodega: string;
+  retenido: number;
+  desde: string | null;
+  motivo: string | null;
+  por: string | null;
+  puedeResolver: boolean;
+}
+
+export const ESTADO_FINANZAS = (f: FilaDefectuoso) => (f.porEnviar === null ? "No aplica" : f.porEnviar > 0 ? "Por enviar" : "Enviado a Finanzas");
 
 export const DEF_DEFECTUOSOS: DefTabla<FilaDefectuoso> = {
   clave: "wms-defectuosos",
@@ -33,6 +54,7 @@ export const DEF_DEFECTUOSOS: DefTabla<FilaDefectuoso> = {
     { id: "bodega", etiqueta: "Bodega", tipo: "seleccion", valores: (f) => [f.bodega], agrupable: true },
     { id: "producto", etiqueta: "Producto", tipo: "texto", valor: (f) => `${f.sku} ${f.producto} ${textoCodigos(f)}` },
     { id: "danado", etiqueta: "Unidades dañadas", tipo: "numero", valor: (f) => f.danado },
+    { id: "finanzas", etiqueta: "Finanzas", tipo: "seleccion", valores: (f) => [ESTADO_FINANZAS(f)], agrupable: true },
     { id: "marcado", etiqueta: "Marcado el", tipo: "fecha", valor: (f) => f.marcadoEn?.slice(0, 10) ?? null },
     { id: "motivo", etiqueta: "Motivo", tipo: "texto", valor: (f) => f.motivo ?? "" },
     { id: "por", etiqueta: "Marcado por", tipo: "seleccion", valores: (f) => (f.por ? [f.por] : []), agrupable: true },

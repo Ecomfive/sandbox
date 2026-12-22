@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { anilloFoco } from "@/components/ui/field";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
@@ -19,6 +20,7 @@ import {
   etiquetaEstadoRegistro,
   etiquetaPrioridad,
   etiquetaTipoEnvio,
+  fotoDeFiltro,
   type FilaFiltro,
 } from "./def-filtros";
 import { EliminarFiltroBoton } from "./eliminar-filtro-boton";
@@ -63,10 +65,11 @@ function BotonNavegar({ texto, icono: Icono, activo, alHacerClic }: {
 function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais: string }) {
   const dinero = (valor: number | null) => (valor !== null ? formatearMoneda(valor, codigoPais) : SIN_DATO);
   const [ampliada, setAmpliada] = useState(false);
+  const foto = fotoDeFiltro(filtro);
   return (
     <div className="flex flex-col divide-y divide-border border-t border-border p-5">
       <Seccion icono={FiltroIcon} titulo="Producto">
-        {filtro.fotoUrl && (
+        {foto && (
           <button
             type="button"
             onClick={() => setAmpliada(true)}
@@ -74,11 +77,21 @@ function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais
             aria-label="Ver la foto más grande"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={filtro.fotoUrl} alt="" className="h-full w-full object-cover" />
+            <img src={foto} alt="" className="h-full w-full object-cover" />
           </button>
         )}
-        {ampliada && <VisorImagen src={filtro.fotoUrl} onClose={() => setAmpliada(false)} />}
+        {ampliada && <VisorImagen src={foto} onClose={() => setAmpliada(false)} />}
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Dato etiqueta="Producto (de Producto)">
+            {filtro.producto ? (
+              <span className="flex flex-col">
+                {filtro.producto.codigo}
+                <CodigosProducto numero={filtro.producto.numero} barras={filtro.producto.barras} />
+              </span>
+            ) : (
+              SIN_DATO
+            )}
+          </Dato>
           <Dato etiqueta="Tipo de Envío">{etiquetaTipoEnvio(filtro.tipoEnvio) ?? SIN_DATO}</Dato>
           <Dato etiqueta="Prioridad">
             <Badge color={colorPrioridad(filtro.prioridad)}>{etiquetaPrioridad(filtro.prioridad)}</Badge>
@@ -104,8 +117,8 @@ function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais
 }
 
 /**
- * «Pasar a Compras» (19 dic 2026): abre la compra nueva con el producto, el país, la cantidad y el costo de esta fila; al
- * crearla, la fila queda «Aprobado» y enlazada. Si ya pasó, lleva a su compra.
+ * «Pasar a Compras» (19 dic 2026): abre la compra nueva con el producto, el país, la cantidad, el costo y la vía de envío
+ * de esta fila; al crearla, la fila queda «Enviado a Cotización» y enlazada. Si ya pasó, lleva a su compra.
  */
 function PasarACompras({ filtro, codigoPais, alSalir }: { filtro: FilaFiltro; codigoPais: string; alSalir: (e: MouseEvent) => void }) {
   const boton = `inline-flex w-fit items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-accent ${anilloFoco}`;
@@ -123,7 +136,7 @@ function PasarACompras({ filtro, codigoPais, alSalir }: { filtro: FilaFiltro; co
           <Link href={`/compras/lista?ver=${encodeURIComponent(codigoPais)}&filtro=${filtro.id}`} onClick={alSalir} className={boton}>
             Pasar a Compras
           </Link>
-          <span className="text-xs text-muted-foreground">Abre la compra nueva con este producto; al crearla queda «Aprobado».</span>
+          <span className="text-xs text-muted-foreground">Abre la compra nueva con este producto; al crearla queda «Enviado a Cotización».</span>
         </>
       ) : (
         <span className="text-xs text-muted-foreground">Para pasarlo a Compras, primero elige su producto en el campo «Producto».</span>

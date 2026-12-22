@@ -1,4 +1,6 @@
 -- Reversa de 1205_espacios_columnas_5.sql: quita `workspace_id` y su índice de esas tablas.
+drop index if exists "qbo_mapeo_ws_idx";
+alter table "qbo_mapeo" drop column if exists workspace_id;
 drop index if exists "qbo_pyg_mensual_ws_idx";
 alter table "qbo_pyg_mensual" drop column if exists workspace_id;
 drop index if exists "qbo_ventas_mensual_ws_idx";
@@ -83,6 +85,8 @@ drop index if exists "tienda_pedidos_ws_idx";
 alter table "tienda_pedidos" drop column if exists workspace_id;
 drop index if exists "tienda_programados_ws_idx";
 alter table "tienda_programados" drop column if exists workspace_id;
+drop index if exists "tienda_sku_cambios_ws_idx";
+alter table "tienda_sku_cambios" drop column if exists workspace_id;
 drop index if exists "tienda_variantes_ws_idx";
 alter table "tienda_variantes" drop column if exists workspace_id;
 drop index if exists "tiendas_ws_idx";
@@ -141,8 +145,4 @@ drop index if exists "ven_orden_ediciones_ws_idx";
 alter table "ven_orden_ediciones" drop column if exists workspace_id;
 drop index if exists "ven_orden_eventos_ws_idx";
 alter table "ven_orden_eventos" drop column if exists workspace_id;
-drop index if exists "ven_orden_lineas_ws_idx";
-alter table "ven_orden_lineas" drop column if exists workspace_id;
-drop index if exists "ven_orden_lineas_antes_0378_ws_idx";
-alter table "ven_orden_lineas_antes_0378" drop column if exists workspace_id;
 notify pgrst, 'reload schema';

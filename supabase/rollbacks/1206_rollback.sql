@@ -1,4 +1,8 @@
 -- Reversa de 1206_espacios_columnas_6.sql: quita `workspace_id` y su índice de esas tablas.
+drop index if exists "ven_orden_lineas_ws_idx";
+alter table "ven_orden_lineas" drop column if exists workspace_id;
+drop index if exists "ven_orden_lineas_antes_0378_ws_idx";
+alter table "ven_orden_lineas_antes_0378" drop column if exists workspace_id;
 drop index if exists "ven_orden_notas_ws_idx";
 alter table "ven_orden_notas" drop column if exists workspace_id;
 drop index if exists "ven_ordenes_ws_idx";

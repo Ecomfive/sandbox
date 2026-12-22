@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asumeDe, estadoDeCaso, leerRegistro, lineasParaLibro, motivosPara, pideFoto, rutasDePruebas, tratamientoDe } from "./diferencias";
+import { asumeDe, estadoDeCaso, leerMerma, leerRegistro, lineasParaLibro, motivoDeOrigen, motivosPara, origenesDe, pideFoto, rutasDePruebas, saleDelFisico, tratamientoDe } from "./diferencias";
 
 const base = { origen: "recepcion", tienda: "ECOMFIVE", culpaNuestra: false };
 
@@ -93,4 +93,33 @@ test("al libro: una línea por mes, tienda y origen; Clicksi no va", () => {
   assert.deepEqual(lineas[0].ids, ["a", "b"]);
   assert.match(lineas[0].descripcion, /DIF-0001, DIF-0002/);
   assert.equal(lineas[1].asume, "Oferfy");
+});
+
+test("faltante, vencido, uso interno y otro: siempre merma, y la asume la tienda elegida", () => {
+  for (const origen of ["perdida", "vencido", "uso_interno", "otro"]) {
+    assert.equal(tratamientoDe({ origen, motivo: "faltante", tienda: "Kenku", asume: "Kenku", culpaNuestra: false, costo: 50, unidadesDelCaso: 900 }), "merma");
+    assert.equal(asumeDe({ origen, tienda: "Kenku", asume: "Kenku", culpaNuestra: false }), "Kenku");
+  }
+  // Las dañadas de antes con origen Recepción no van a reclamo: las envió una persona como merma y con su tienda.
+  assert.equal(tratamientoDe({ origen: "recepcion", motivo: "danado", tienda: "Nuvo", asume: "Nuvo", culpaNuestra: false, costo: 20, unidadesDelCaso: 30 }), "merma");
+  assert.equal(asumeDe({ origen: "recepcion", tienda: "Nuvo", asume: "Nuvo", culpaNuestra: false }), "Nuvo");
+});
+
+test("solo lo que ya no está sale del físico, y los orígenes nuevos son de Panamá", () => {
+  assert.deepEqual(origenesDe("PA").map((o) => o.id).filter(saleDelFisico), ["perdida", "uso_interno"]);
+  assert.deepEqual(origenesDe("CR").map((o) => o.id), ["recepcion", "despacho", "devolucion", "muestra"]);
+  assert.equal(motivoDeOrigen("perdida"), "faltante");
+  assert.equal(motivoDeOrigen("muestra"), "danado");
+});
+
+test("el caso de Depósito Externo se registra; a Clicksi no se le pasa una merma", () => {
+  const datos: Record<string, string> = { sku_maestro_id: "11111111-1111-4111-8111-111111111111", unidades: "2", origen: "perdida", tienda: "ECOMFIVE", descripcion: "Confirmó 240 y entregó 238" };
+  const r = leerRegistro((k) => datos[k], 0);
+  assert.ok(!("error" in r) && r.asume === "ECOMFIVE");
+  assert.ok("error" in leerRegistro((k) => ({ ...datos, tienda: "Clicksi" })[k], 1));
+  assert.ok("error" in leerRegistro((k) => ({ ...datos, descripcion: "" })[k], 0));
+  assert.ok("error" in leerMerma({ origen: "otro", tienda: "Clicksi", nota: "algo" }));
+  assert.ok("error" in leerMerma({ origen: "otro", tienda: "Nuvo", nota: " " }));
+  assert.ok("error" in leerMerma({ origen: "", tienda: "Nuvo", nota: "algo" }));
+  assert.deepEqual(leerMerma({ origen: "muestra", tienda: "Nuvo", nota: " abiertas " }), { origen: "muestra", asume: "Nuvo", motivo: "danado", nota: "abiertas" });
 });
