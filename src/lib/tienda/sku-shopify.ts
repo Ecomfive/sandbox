@@ -90,7 +90,8 @@ export function cambiosDeSku(variantes: readonly VarianteViva[], productos: read
     if (distintos && distintos.size > 1 && !distintos.has(igualar(esperado))) return "Varias variantes con SKU distinto están unidas al mismo producto.";
     const actual = (v.sku ?? "").trim();
     if (!actual) return null;
-    if (actual.includes("+") && (deCombo.get(destino.id)?.length ?? 0) < 2) return "Parece un combo de productos distintos.";
+    // Un «+» entre dos nombres («CREMA+GEL») es un combo; delante de una medida («LENTES/SMART/+3.50») no.
+    if (/[^/\s]\+/.test(actual) && (deCombo.get(destino.id)?.length ?? 0) < 2) return "Parece un combo de productos distintos.";
     const textos = textosDeSku(actual);
     const esOtro = (p: ProductoNuestro | undefined) => !!p && productoDeLaTienda(p.id, deCombo) !== destino.id && p.id !== destino.padreId;
     const delCodigo = porCodigo.get(igualar(textos[textos.length - 1]));

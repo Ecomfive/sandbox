@@ -44,7 +44,7 @@ export function SkuProducto({ id, codigo, puedeEscribir }: { id: string; codigo:
   function guardar() {
     const nuevo = texto.trim();
     if (!nuevo || nuevo === codigo) return cancelar();
-    if (!confirm(`¿Cambiar el SKU de «${codigo}» a «${nuevo}»?\n\nCámbialo también en Dropi, Shopify y las tiendas: las ventas buscan el producto por su SKU.`)) return;
+    if (!confirm(`¿Cambiar el SKU de «${codigo}» a «${nuevo}»?\n\nCámbialo también en Dropi. Las tiendas Shopify con «Actualizar solo» lo reciben enseguida; en las demás se actualiza en Productos de Shopify.`)) return;
     startTransition(async () => {
       const r = await cambiarSkuProducto(id, nuevo);
       if (r.error) return setOcupado(r.error);
