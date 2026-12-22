@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { filaDePaisPermitida } from "@/lib/seguridad/fila-pais";
+import { MAX_COMPRAS_LOTE } from "@/lib/compras/lote";
+import { filaDePaisPermitida, idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { rutaPropia } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
-import { registrarAuditoria } from "@/lib/auditoria";
+import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
-import { ESTADOS, ESTADOS_REGISTRO, PRIORIDADES, TIENDAS, TIPOS_ENVIO } from "./def-filtros";
+import { ESTADOS, ESTADOS_REGISTRO, etiquetaEstado, etiquetaEstadoRegistro, etiquetaTipoEnvio, PRIORIDADES, TIENDAS, TIPOS_ENVIO, type CampoLoteFiltro } from "./def-filtros";
 
 const MODULO = "filtro-productos";
 const TABLA = "wms_filtro_productos";
@@ -140,6 +141,52 @@ export async function actualizarFiltro(formData: FormData): Promise<{ error?: st
 
   revalidatePath("/filtro-productos");
   return {};
+}
+
+/** Los datos que se cambian en lote: su columna, cómo se valida y cómo se lee en la auditoría. */
+const CAMPOS_LOTE: Record<CampoLoteFiltro, { columna: string; etiqueta: string; valido: (v: string | number) => boolean; texto: (v: unknown) => string }> = {
+  qtyProducto: { columna: "qty_producto", etiqueta: "QTY Producto", valido: (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v < 1e7, texto: (v) => (v === null ? "—" : String(v)) },
+  tipoEnvio: { columna: "tipo_envio", etiqueta: "Tipo de Envío", valido: (v) => ENVIOS_VALIDOS.has(String(v)), texto: (v) => etiquetaTipoEnvio(v as string | null) ?? "—" },
+  estadoRegistro: { columna: "estado_registro", etiqueta: "Estado del Registro", valido: (v) => REGISTROS_VALIDOS.has(String(v)), texto: (v) => etiquetaEstadoRegistro(String(v)) },
+  estado: { columna: "estado", etiqueta: "Estado", valido: (v) => ESTADOS_VALIDOS.has(String(v)), texto: (v) => etiquetaEstado(String(v)) },
+};
+
+/** Cambia **un mismo dato** de varios productos marcados (barra de Filtro de productos). Devuelve cuántos cambiaron. */
+export async function actualizarFiltrosLote(ids: string[], campo: CampoLoteFiltro, valor: string | number): Promise<{ error?: string; cambiados?: number }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (!Array.isArray(ids) || ids.length === 0 || ids.some((id) => typeof id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(id))) return { error: "Marca al menos un producto." };
+  const unicos = [...new Set(ids)];
+  if (unicos.length > MAX_COMPRAS_LOTE) return { error: `Se pueden cambiar hasta ${MAX_COMPRAS_LOTE} productos a la vez.` };
+  const def = Object.hasOwn(CAMPOS_LOTE, campo) ? CAMPOS_LOTE[campo] : null;
+  if (!def) return { error: "Ese dato no se cambia en lote." };
+  if (!def.valido(valor)) return { error: campo === "qtyProducto" ? "La cantidad debe ser un número entero mayor que cero." : "Elige un valor válido." };
+
+  const supabase = createServiceClient();
+  const { data, error: errorLeer } = await supabase.from(TABLA).select(`id, nombre, pais_id, ${def.columna}`).in("id", unicos);
+  if (errorLeer) return { error: "No se pudieron leer los productos." };
+  const filas = (data ?? []) as unknown as (Record<string, unknown> & { id: string; nombre: string; pais_id: string })[];
+  const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
+  if (visibles && filas.some((f) => !visibles.includes(f.pais_id))) return { error: SIN_ACCESO_PAIS };
+  const cambian = filas.filter((f) => def.texto(f[def.columna]) !== def.texto(valor));
+  if (cambian.length === 0) return { cambiados: 0 };
+
+  const { error } = await supabase
+    .from(TABLA)
+    .update({ [def.columna]: valor, actualizado_en: new Date().toISOString() })
+    .in("id", cambian.map((f) => f.id));
+  if (error) return { error: "No se pudo guardar el cambio." };
+  await registrarAuditoriaLote(
+    cambian.map((f) => ({
+      accion: "editar_filtro_producto",
+      entidad: TABLA,
+      entidadId: f.id,
+      detalle: `${f.nombre} · en lote (${cambian.length})`,
+      antes: { [def.etiqueta]: def.texto(f[def.columna]) },
+      despues: { [def.etiqueta]: def.texto(valor) },
+    })),
+  );
+  revalidatePath("/filtro-productos");
+  return { cambiados: cambian.length };
 }
 
 export async function eliminarFiltro(formData: FormData) {
