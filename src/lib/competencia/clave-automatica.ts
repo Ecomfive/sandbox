@@ -2,6 +2,7 @@
 // clave para buscar a los parecidos en «Dónde se vende». La clave sale del nombre (las 3 primeras palabras con sentido); si alguien
 // ya escribió una, no se toca. Sin base ni React.
 
+import { recalcularResumenCompetencia } from "@/lib/competencia/resumen-productos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fichas, leerClaves } from "./donde-se-vende";
 
@@ -23,7 +24,9 @@ export async function ponerClaveSiFalta(supabase: SupabaseClient, skuId: string 
   try {
     const clave = claveDesdeNombre(nombre);
     if (!clave) return;
-    await supabase.from("skus_maestros").update({ palabras_clave: clave }).eq("id", skuId).is("palabras_clave", null);
+    const { data } = await supabase.from("skus_maestros").update({ palabras_clave: clave }).eq("id", skuId).is("palabras_clave", null).select("id");
+    // Con la clave recién puesta, su «Se vende en» (migración 1100) se calcula de una vez.
+    if (data?.length) await recalcularResumenCompetencia(supabase, [skuId]);
   } catch {
     // Sin la migración 1037 la columna no existe: se ignora.
   }

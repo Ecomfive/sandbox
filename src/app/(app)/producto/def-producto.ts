@@ -82,6 +82,8 @@ export interface FilaProducto {
   componentesComprados?: boolean;
   /** Países donde se decidió «Pedir» en «Dónde se vende» y todavía no hay compra en ese país, con las unidades del primer pedido. */
   porPedir: { pais: string; cantidad: number | null }[];
+  /** En qué países ya lo vende la competencia (22 dic 2026, migración 1100): cuántos son el mismo producto y cuántos parecidos, y quiénes. */
+  seVende: { pais: string; mismos: number; parecidos: number; proveedores: string[] }[];
   /** Con qué producto se compra este, si alguien lo anotó sin unir las fichas. */
   compradoComo?: { id: string; codigo: string; nombre: string; numero: number | null } | null;
   /** La foto del producto (bucket público `wms-productos`), o null. */
@@ -238,6 +240,16 @@ export const DEF_PRODUCTO: DefTabla<FilaProducto> = {
       valores: (p) => (p.porPedir.length ? p.porPedir.map((x) => x.pais) : [SIN_VALOR]),
       opciones: () => PAISES_VENTA.map((x) => ({ valor: x.codigo, etiqueta: x.nombre })),
       etiquetaSinValor: "Sin pedido pendiente",
+      agrupable: true,
+    },
+    {
+      // En qué países ya lo vende la competencia (22 dic 2026, pedido de Hernán): los que sí venden el mismo producto, o uno parecido.
+      id: "seVendeEn",
+      etiqueta: "Se vende en",
+      tipo: "seleccion",
+      valores: (p) => (p.seVende.length ? p.seVende.map((x) => x.pais) : [SIN_VALOR]),
+      opciones: () => PAISES_VENTA.map((x) => ({ valor: x.codigo, etiqueta: x.nombre })),
+      etiquetaSinValor: "Sin competencia detectada",
       agrupable: true,
     },
     {

@@ -53,10 +53,14 @@ export function leerClaves(texto: string | null | undefined): Claves {
   return { claves: claves.slice(0, 8), excluir: excluir.slice(0, 20) };
 }
 
-export function coincideClave(nombre: string, { claves, excluir }: Claves): boolean {
-  const tiene = new Set(fichas(nombre));
+/** Lo mismo que `coincideClave` con las palabras del nombre ya separadas (para revisar miles de nombres con la misma clave sin separarlas cada vez). */
+export function coincideFichas(tiene: ReadonlySet<string>, { claves, excluir }: Claves): boolean {
   if (excluir.some((x) => tiene.has(x))) return false;
   return claves.some((c) => c.every((p) => tiene.has(p)));
+}
+
+export function coincideClave(nombre: string, claves: Claves): boolean {
+  return coincideFichas(new Set(fichas(nombre)), claves);
 }
 
 /**
