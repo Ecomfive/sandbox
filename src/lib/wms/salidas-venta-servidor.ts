@@ -3,7 +3,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { aplicarEnBodega } from "@/lib/ventas/stock";
-import { FASES_QUE_SALIERON, planificarOrden, salidaDe, type LineaConciliar } from "./salidas-venta";
+import {
+  FASES_QUE_SALIERON,
+  combosSinComponentes,
+  detalleDeReparticion,
+  diaPanama,
+  planificarOrden,
+  repartirEnProductos,
+  salidaDe,
+  separarPorConteo,
+  type Componente,
+  type LineaConciliar,
+  type ProductoMaestro,
+  type UnidadProducto,
+} from "./salidas-venta";
 
 // Conciliador de salidas por venta (21 dic 2026). Los pedidos cambian de fase por muchos caminos (el botón del sistema, Monday, Servientrega,
 // Drop, Shopify), y no todos pasan por `moverFase`. Este recorrido es la red de seguridad: mira lo que ya salió de cada tienda con bodega y
@@ -53,7 +66,7 @@ interface FilaOrden {
 
 const COLUMNAS = "id, numero, fase, stock_reservado, stock_descontado, despachada_en, entregada_en, fecha_envio, fecha";
 
-async function lineasDe(supabase: SupabaseClient, ids: string[]): Promise<Map<string, LineaConciliar[]>> {
+export async function lineasDe(supabase: SupabaseClient, ids: string[]): Promise<Map<string, LineaConciliar[]>> {
   const por = new Map<string, LineaConciliar[]>();
   for (const parte of trozos(ids, 100)) {
     const { data } = await supabase.from("ven_orden_lineas").select("orden_id, producto, sku, sku_maestro_id, cantidad").in("orden_id", parte).eq("es_servicio", false);
@@ -64,6 +77,68 @@ async function lineasDe(supabase: SupabaseClient, ids: string[]): Promise<Map<st
     }
   }
   return por;
+}
+
+/** Lo que hace falta saber de los productos de unos pedidos: qué son, de qué se componen los combos y cuándo se contó cada uno en la bodega. */
+interface Contexto {
+  maestros: Map<string, ProductoMaestro>;
+  componentes: Map<string, Componente[]>;
+  /** Último día (Panamá) en que se contó cada producto en la bodega; sin entrada = nunca contado. */
+  baseConteo: Map<string, string>;
+}
+
+/** Qué son los productos de unas líneas (y de los componentes de sus combos). */
+export async function cargarProductos(supabase: SupabaseClient, lineas: LineaConciliar[]): Promise<{ maestros: Map<string, ProductoMaestro>; componentes: Map<string, Componente[]> }> {
+  const maestros = new Map<string, ProductoMaestro>();
+  const componentes = new Map<string, Componente[]>();
+  const traerMaestros = async (ids: string[]) => {
+    for (const parte of trozos(ids.filter((i) => !maestros.has(i)), 80)) {
+      const { data } = await supabase.from("skus_maestros").select("id, codigo, nombre, tipo").in("id", parte);
+      for (const m of (data ?? []) as ProductoMaestro[]) maestros.set(m.id, m);
+    }
+  };
+  await traerMaestros([...new Set(lineas.map((l) => l.skuMaestroId).filter((x): x is string => !!x))]);
+  const combos = [...maestros.values()].filter((m) => m.tipo === "combo").map((m) => m.id);
+  for (const parte of trozos(combos, 80)) {
+    const { data } = await supabase.from("sku_maestro_componentes").select("combo_id, componente_id, cantidad").in("combo_id", parte);
+    for (const c of (data ?? []) as { combo_id: string; componente_id: string; cantidad: number | string }[]) {
+      const lista = componentes.get(c.combo_id) ?? [];
+      lista.push({ componenteId: c.componente_id, cantidad: Math.max(1, Math.round(Number(c.cantidad) || 1)) });
+      componentes.set(c.combo_id, lista);
+    }
+  }
+  await traerMaestros([...componentes.values()].flat().map((c) => c.componenteId));
+  return { maestros, componentes };
+}
+
+async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas: LineaConciliar[]): Promise<Contexto> {
+  const { maestros, componentes } = await cargarProductos(supabase, lineas);
+  const productos = [...new Set([...maestros.values()].filter((m) => m.tipo !== "combo").map((m) => m.id))];
+  const baseConteo = new Map<string, string>();
+  for (const parte of trozos(productos, 60)) {
+    // Del más nuevo al más viejo: la primera fila de cada producto es su último conteo.
+    const filas = await traerTodasLasFilas<{ sku_maestro_id: string; creado_en: string }>((a, b) =>
+      supabase.from("wms_movimientos").select("sku_maestro_id, creado_en").eq("bodega_id", bodegaId).eq("origen", "conteo").in("sku_maestro_id", parte).order("creado_en", { ascending: false }).range(a, b),
+    );
+    for (const f of filas) if (!baseConteo.has(f.sku_maestro_id)) baseConteo.set(f.sku_maestro_id, diaPanama(f.creado_en) ?? "");
+  }
+  for (const [id, dia] of baseConteo) if (!dia) baseConteo.delete(id);
+  return { maestros, componentes, baseConteo };
+}
+
+/** Aplica una fase a cada producto de la lista (por su código, ya sin combos). Devuelve cuántos movimientos alcanzó a hacer (reserva o despacho) y el primer error. */
+async function aplicarUnidades(supabase: SupabaseClient, bodegaId: string, numero: string, unidades: UnidadProducto[], maestros: Map<string, ProductoMaestro>, fases: ("reserva" | "despacho")[]): Promise<{ movidos: number; error: string | null }> {
+  let movidos = 0;
+  for (const u of unidades) {
+    const codigo = maestros.get(u.productoId)?.codigo;
+    if (!codigo) return { movidos, error: "Producto sin código en el sistema" };
+    for (const fase of fases) {
+      const { error } = await supabase.rpc("wms_aplicar_venta", { p_codigo: codigo, p_cantidad: u.cantidad, p_bodega: bodegaId, p_fase: fase, p_origen: "pedido", p_referencia: `Shopify ${numero}` });
+      if (error) return { movidos, error: `Inventario (${codigo}): ${error.message.replace(/^.*?exception:\s*/i, "")}` };
+      movidos++;
+    }
+  }
+  return { movidos, error: null };
 }
 
 async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: ResumenConciliacion): Promise<void> {
@@ -87,6 +162,10 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
   const lineas = await lineasDe(supabase, ordenes.map((o) => o.id));
   const control: { orden_id: string; unidad_id: string; estado: string; detalle: string | null; lineas: number; revisada_en: string }[] = [];
   const ahora = new Date().toISOString();
+  // Para juzgar cada producto por su último conteo hay que saber qué son y cuándo se contaron: se carga una vez por tienda.
+  const aDespachar = ordenes.filter((o) => planificarOrden({ fase: o.fase, stockReservado: !!o.stock_reservado, stockDescontado: !!o.stock_descontado, salidaEn: salidaDe(o), lineas: lineas.get(o.id) ?? [] }, t.desde).accion === "despachar");
+  const ctx = aDespachar.length ? await cargarContexto(supabase, t.bodegaId, aDespachar.flatMap((o) => lineas.get(o.id) ?? [])) : null;
+  const nombreDe = (id: string) => ctx?.maestros.get(id)?.nombre ?? ctx?.maestros.get(id)?.codigo ?? "producto";
 
   for (const o of ordenes) {
     const ls = lineas.get(o.id) ?? [];
@@ -99,10 +178,19 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
       fila("con_problema", plan.detalle);
       continue;
     }
+    // Cada producto parte de su último conteo: solo se descuenta lo que salió después de contarlo.
+    const rep = plan.accion === "despachar" && ctx ? separarPorConteo(repartirEnProductos(ls, ctx.maestros, ctx.componentes), diaPanama(salidaDe(o)) ?? "", ctx.baseConteo) : null;
+    const sinPartes = plan.accion === "despachar" && ctx ? combosSinComponentes(ls, ctx.maestros, ctx.componentes) : [];
+    if (sinPartes.length) {
+      r.conProblema++;
+      fila("con_problema", `Combo sin componentes: ${sinPartes.slice(0, 3).join(", ")}`);
+      continue;
+    }
+    const detalleConteo = rep ? detalleDeReparticion(rep, nombreDe) : null;
     if (t.modo === "sombra") {
       if (plan.accion === "despachar") {
         r.simuladas++;
-        fila("simulada", null);
+        fila("simulada", detalleConteo);
       }
       continue;
     }
@@ -121,17 +209,30 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
     // Despachar: primero se reclama el pedido (si otra corrida o el botón del sistema ya lo descontó, no se repite) y luego se mueve el inventario.
     const { data: reclamado } = await supabase.from("ven_ordenes").update({ stock_descontado: true }).eq("id", o.id).eq("stock_descontado", false).select("id");
     if (!reclamado?.length) continue;
-    const e = (!o.stock_reservado ? await aplicarEnBodega(supabase, t.bodegaId, o.id, o.numero, "reserva") : null) ?? (await aplicarEnBodega(supabase, t.bodegaId, o.id, o.numero, "despacho"));
+    let e: string | null;
+    let movidos = 0;
+    if (o.stock_reservado) {
+      // Ya reservó al confirmarse con todas sus líneas: baja el físico de todas.
+      e = await aplicarEnBodega(supabase, t.bodegaId, o.id, o.numero, "despacho");
+    } else if (rep && ctx) {
+      const res = await aplicarUnidades(supabase, t.bodegaId, o.numero, rep.aplicar, ctx.maestros, ["reserva", "despacho"]);
+      e = res.error;
+      movidos = res.movidos;
+    } else {
+      e = await aplicarEnBodega(supabase, t.bodegaId, o.id, o.numero, "reserva");
+      e = e ?? (await aplicarEnBodega(supabase, t.bodegaId, o.id, o.numero, "despacho"));
+    }
     if (e) {
-      await supabase.from("ven_ordenes").update({ stock_descontado: false }).eq("id", o.id);
+      // Si no alcanzó a mover nada se puede reintentar sin riesgo; si movió una parte, se deja marcado para no descontar dos veces.
+      if (movidos === 0) await supabase.from("ven_ordenes").update({ stock_descontado: false }).eq("id", o.id);
       r.conProblema++;
       r.errores.push(`${o.numero}: ${e}`);
-      fila("con_problema", `No se pudo descontar: ${e}`.slice(0, 300));
+      fila("con_problema", `${movidos > 0 ? `Alcanzó a hacer ${movidos} movimiento(s) y se detuvo; revisar a mano. ` : "No se pudo descontar: "}${e}`.slice(0, 300));
       continue;
     }
     await supabase.from("ven_ordenes").update({ stock_reservado: false }).eq("id", o.id);
     r.descontadas++;
-    fila("descontada", null);
+    fila("descontada", detalleConteo);
   }
 
   for (const parte of trozos(control, 200)) {

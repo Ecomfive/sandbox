@@ -5,11 +5,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { prepararContexto } from "@/lib/publicaciones/vincular";
+import { pedirIA } from "@/lib/publicaciones/ia/proveedor";
+import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
+import { RECIBEN_AVISOS_SEGURIDAD } from "@/lib/seguridad/avisos-seguridad-reglas";
 import { tokenCon } from "./escribir-shopify";
 import { aplicarVinculosDeTienda, traerProductosTienda } from "./productos-shopify";
 import { accesoDeApp, appDeTienda, olvidarAcceso, type AppTienda } from "./shopify-app";
 import { cambiosDeSku, type CambioSku, type Componente, type ProductoNuestro, type VarianteViva } from "./sku-shopify";
-import { sugerirParaVariante, tituloVariante } from "./vincular-variante";
+import { buscarCandidatos, DIAS_SIN_REPETIR_IA, MAX_IA_POR_PASADA, pedidoCompararConCatalogo, productoDeLaIA, type CandidatoCatalogo } from "./sku-por-foto";
+import { nombreVariante, sugerirParaVariante, tituloVariante } from "./vincular-variante";
 
 const VERSION_API = "2026-07";
 const PERMISO = "write_products";
@@ -289,35 +293,165 @@ async function noRepetir(supabase: SupabaseClient, tiendaId: string): Promise<Se
 }
 
 /**
- * Las variantes sin SKU cuyo nombre es exactamente el de un producto nuestro quedan unidas solas (para escribirles su SKU). Solo publicaciones de una sola
- * variante; lo que una persona decidió no se toca. Las demás se confirman en la lista.
+ * Une solas las variantes ACTIVAS de la tienda que no tienen SKU (22 dic 2026, pedido de Jhokser: un producto que se activa sin SKU, sobre todo en Kenku, se reconoce por su nombre y su foto).
+ * Solo productos de Shopify con una variante. En orden: (1) el nombre es el de un producto nuestro; (2) un solo producto coincide por nombre parecido y por foto (`buscarCandidatos`);
+ * (3) con duda, una IA con visión compara la foto de Shopify con las de los candidatos y solo se une si dice «mismo» de uno (hasta `MAX_IA_POR_PASADA` por pasada; no repite la pregunta
+ * en `DIAS_SIN_REPETIR_IA` días). `vinculado_por` queda vacío (lo hizo el sistema) y se deshace desde la pantalla con «Cambiar» o «Quitar».
  */
-async function unirSinSkuPorNombre(supabase: SupabaseClient, tiendaId: string): Promise<number> {
-  const vs = await traerTodasLasFilas<{ id: string; shopify_producto_id: number; producto_titulo: string; variante_titulo: string | null; sku: string | null; sku_maestro_id: string | null; no_fisico: boolean; vinculado_por: string | null; estado_shopify: string | null; en_shopify: boolean }>((d, h) =>
-    supabase.from("tienda_variantes").select("id, shopify_producto_id, producto_titulo, variante_titulo, sku, sku_maestro_id, no_fisico, vinculado_por, estado_shopify, en_shopify").eq("tienda_id", tiendaId).order("id").range(d, h),
+async function unirSinSku(supabase: SupabaseClient, tiendaId: string): Promise<{ total: number; porFoto: number; porIA: number; hechas: UnionAutomatica[] }> {
+  const vs = await traerTodasLasFilas<{ id: string; shopify_producto_id: number; producto_titulo: string; variante_titulo: string | null; sku: string | null; sku_maestro_id: string | null; no_fisico: boolean; vinculado_por: string | null; estado_shopify: string | null; en_shopify: boolean; foto_url: string | null; foto_huella: string | null }>((d, h) =>
+    supabase.from("tienda_variantes").select("id, shopify_producto_id, producto_titulo, variante_titulo, sku, sku_maestro_id, no_fisico, vinculado_por, estado_shopify, en_shopify, foto_url, foto_huella").eq("tienda_id", tiendaId).order("id").range(d, h),
   );
   const cuantas = new Map<number, number>();
   for (const v of vs) if (v.en_shopify) cuantas.set(Number(v.shopify_producto_id), (cuantas.get(Number(v.shopify_producto_id)) ?? 0) + 1);
   const candidatas = vs.filter((v) => v.en_shopify && v.estado_shopify === "active" && !v.sku?.trim() && !v.sku_maestro_id && !v.no_fisico && !v.vinculado_por && cuantas.get(Number(v.shopify_producto_id)) === 1);
-  if (!candidatas.length) return 0;
+  const vacio = { total: 0, porFoto: 0, porIA: 0, hechas: [] as UnionAutomatica[] };
+  if (!candidatas.length) return vacio;
   const [skus, { componentes }] = await Promise.all([
-    traerTodasLasFilas<{ id: string; codigo: string; nombre: string; tipo: string }>((d, h) => supabase.from("skus_maestros").select("id, codigo, nombre, tipo").is("padre_id", null).order("id").range(d, h)),
+    traerTodasLasFilas<{ id: string; codigo: string; nombre: string; tipo: string; foto_url: string | null; foto_huella: string | null }>((d, h) =>
+      supabase.from("skus_maestros").select("id, codigo, nombre, tipo, foto_url, foto_huella").is("padre_id", null).order("id").range(d, h),
+    ),
     catalogo(supabase),
   ]);
-  const ctx = prepararContexto(skus.map((s) => ({ ...s, huella: null })), componentes);
-  let total = 0;
-  for (const v of candidatas) {
-    const s = sugerirParaVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo, sku: null, huella: null }, ctx);
-    if (s.tipo !== "seguro" || s.metodo !== "nombre" || !s.skuId) continue;
+  const ctx = prepararContexto(skus.map((s) => ({ id: s.id, codigo: s.codigo, nombre: s.nombre, tipo: s.tipo, huella: null })), componentes);
+  const catalogoFotos: CandidatoCatalogo[] = skus.map((s) => ({ id: s.id, codigo: s.codigo, nombre: s.nombre, foto: s.foto_url, huella: s.foto_huella && s.foto_huella.length === 16 ? s.foto_huella : null, combo: s.tipo === "combo" }));
+  const clave = `sku_ia|${tiendaId}`;
+  const intentos = (await leerDeLaBase<Record<string, number>>(supabase, clave, 365 * 24 * 3_600_000)) ?? {};
+  const corte = Date.now() - DIAS_SIN_REPETIR_IA * 24 * 3_600_000;
+  let preguntadas = 0;
+  let consultas = false;
+  const cuenta = { total: 0, porFoto: 0, porIA: 0, hechas: [] as UnionAutomatica[] };
+  const hechas: UnionAutomatica[] = [];
+  const porId = new Map(skus.map((s) => [s.id, s]));
+  const unir = async (v: { id: string; producto_titulo: string; variante_titulo: string | null; foto_url: string | null }, skuId: string, metodo: UnionAutomatica["metodo"]) => {
     const { error, count } = await supabase
       .from("tienda_variantes")
-      .update({ sku_maestro_id: s.skuId, vinculado_en: new Date().toISOString() }, { count: "exact" })
+      .update({ sku_maestro_id: skuId, vinculado_en: new Date().toISOString() }, { count: "exact" })
       .eq("id", v.id)
       .is("sku_maestro_id", null)
       .is("vinculado_por", null);
-    if (!error) total += count ?? 0;
+    const ok = !error && (count ?? 0) > 0;
+    const p = porId.get(skuId);
+    if (ok && p) hechas.push({ varianteId: v.id, nombre: nombreVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo }), foto: v.foto_url, productoId: skuId, codigo: p.codigo, productoNombre: p.nombre, metodo, en: Date.now() });
+    return ok;
+  };
+  for (const v of candidatas) {
+    const s = sugerirParaVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo, sku: null, huella: null }, ctx);
+    if (s.tipo === "seguro" && s.metodo === "nombre" && s.skuId) {
+      if (await unir(v, s.skuId, "nombre")) cuenta.total++;
+      continue;
+    }
+    const huella = v.foto_huella && v.foto_huella.length === 16 ? v.foto_huella : null;
+    const { seguro, paraIA } = buscarCandidatos(nombreVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo }).replace(" · ", " "), huella, catalogoFotos);
+    if (seguro) {
+      if (await unir(v, seguro, "foto")) {
+        cuenta.total++;
+        cuenta.porFoto++;
+      }
+      continue;
+    }
+    const huellaDeLaFoto = `${huella ?? "-"}`;
+    const previo = intentos[`${v.id}|${huellaDeLaFoto}`];
+    if (!paraIA.length || !v.foto_url || preguntadas >= MAX_IA_POR_PASADA || (previo && previo > corte)) continue;
+    preguntadas++;
+    consultas = true;
+    intentos[`${v.id}|${huellaDeLaFoto}`] = Date.now();
+    const r = await pedirIA(
+      pedidoCompararConCatalogo({ nombre: nombreVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo }), foto: v.foto_url }, paraIA.map((c) => ({ nombre: c.nombre, foto: c.foto! }))),
+      false,
+      { operacion: "sku_shopify_foto", modulo: "tienda-tiendas" },
+    );
+    if (!("texto" in r)) continue;
+    const id = productoDeLaIA(r.texto, paraIA);
+    if (id && (await unir(v, id, "ia"))) {
+      cuenta.total++;
+      cuenta.porIA++;
+    }
   }
-  return total;
+  if (consultas) await guardarEnLaBase(supabase, clave, Object.fromEntries(Object.entries(intentos).filter(([, t]) => t > corte)));
+  if (hechas.length) await registrarUniones(supabase, tiendaId, hechas);
+  cuenta.hechas = hechas;
+  return cuenta;
+}
+
+/**
+ * Los avisos de este automático son solo para Jhokser (22 dic 2026, pedido suyo): lo que el sistema une solo, lo que no se atreve a escribir (aviso en rojo), los productos activos que
+ * no reconoce y los cambios que Shopify rechaza. Llegan en «Para ti» y llevan a Productos de Shopify de esa tienda. No se repite lo ya avisado (`sku_avisos|<tienda>`).
+ */
+const PERSONAS_DE_AVISO = ["Jhokser"];
+async function avisarRevision(
+  supabase: SupabaseClient,
+  tienda: TiendaSku,
+  d: { revisar: CambioSku[]; uniones: UnionAutomatica[]; sinUnir: number; errores: string | null },
+): Promise<void> {
+  try {
+    const clave = `sku_avisos|${tienda.id}`;
+    const previo = (await leerDeLaBase<{ claves: Record<string, number>; sinUnir: number }>(supabase, clave, 365 * 24 * 3_600_000)) ?? { claves: {}, sinUnir: 0 };
+    const hoy = Date.now();
+    const vigentes = Object.fromEntries(Object.entries(previo.claves).filter(([, t]) => t > hoy - 14 * 24 * 3_600_000));
+    const partes: string[] = [];
+    if (d.uniones.length)
+      partes.push(`Se unieron solos ${d.uniones.length} producto(s) sin SKU: ${d.uniones.slice(0, 4).map((u) => `${u.nombre.slice(0, 40)} → ${u.codigo}`).join("; ")}${d.uniones.length > 4 ? "…" : ""}.`);
+    const nuevos = d.revisar.filter((c) => !vigentes[`${c.varianteId}|${c.revisar}`]);
+    for (const c of nuevos) vigentes[`${c.varianteId}|${c.revisar}`] = hoy;
+    if (nuevos.length) partes.push(`${nuevos.length} con aviso en rojo (no se escriben solos): ${nuevos.slice(0, 3).map((c) => `${c.nombre.slice(0, 40)} (${c.revisar})`).join("; ")}${nuevos.length > 3 ? "…" : ""}.`);
+    if (d.sinUnir > previo.sinUnir) partes.push(`${d.sinUnir} producto(s) activo(s) que no se reconocen y esperan que los unas.`);
+    if (d.errores && !vigentes[`error|${d.errores.slice(0, 80)}`]) {
+      vigentes[`error|${d.errores.slice(0, 80)}`] = hoy;
+      partes.push(`Shopify rechazó un cambio: ${d.errores.slice(0, 120)}`);
+    }
+    await guardarEnLaBase(supabase, clave, { claves: vigentes, sinUnir: d.sinUnir });
+    if (!partes.length) return;
+    const { data: perfiles } = await supabase.from("perfiles").select("id, nombre").or(PERSONAS_DE_AVISO.map((n) => `nombre.ilike.${n}%`).join(",")).eq("activo", true);
+    const ids = (perfiles ?? []).map((p) => p.id as string).filter((id) => RECIBEN_AVISOS_SEGURIDAD.has(id));
+    if (!ids.length) return;
+    await supabase.from("notificaciones_usuario").insert(
+      ids.map((usuario_id) => ({ usuario_id, tipo: "sku_shopify", titulo: `SKU en Shopify (${tienda.nombre}): hay algo por revisar`, texto: partes.join(" ").slice(0, 600), href: `/tienda-tiendas/productos?tienda=${tienda.id}`, autor_nombre: "Sistema" })),
+    );
+  } catch {
+    // Un aviso que no sale no frena la actualización.
+  }
+}
+
+/** Una unión que hizo el sistema solo (un producto activo sin SKU), para que una persona la compruebe. */
+export interface UnionAutomatica {
+  varianteId: string;
+  nombre: string;
+  foto: string | null;
+  productoId: string;
+  codigo: string;
+  productoNombre: string;
+  /** Cómo se reconoció: el nombre igual, el nombre parecido con la foto, o la IA mirando las fotos. */
+  metodo: "nombre" | "foto" | "ia";
+  en: number;
+}
+const MAX_UNIONES_GUARDADAS = 60;
+const SIN_VENCER_MS = 365 * 24 * 3_600_000;
+const claveUniones = (tiendaId: string) => `uniones_auto|${tiendaId}`;
+
+async function registrarUniones(supabase: SupabaseClient, tiendaId: string, nuevas: UnionAutomatica[]): Promise<void> {
+  const previas = (await leerDeLaBase<UnionAutomatica[]>(supabase, claveUniones(tiendaId), SIN_VENCER_MS)) ?? [];
+  const ids = new Set(nuevas.map((n) => n.varianteId));
+  await guardarEnLaBase(supabase, claveUniones(tiendaId), [...nuevas, ...previas.filter((p) => !ids.has(p.varianteId))].slice(0, MAX_UNIONES_GUARDADAS));
+}
+
+/** Las uniones hechas solas que siguen en pie: la variante sigue unida a ese producto y nadie la cambió. Las más nuevas primero. */
+export async function unionesAutomaticas(supabase: SupabaseClient, tiendaId: string): Promise<UnionAutomatica[]> {
+  const guardadas = (await leerDeLaBase<UnionAutomatica[]>(supabase, claveUniones(tiendaId), SIN_VENCER_MS)) ?? [];
+  if (!guardadas.length) return [];
+  const { data } = await supabase.from("tienda_variantes").select("id, sku_maestro_id, vinculado_por").in("id", guardadas.map((g) => g.varianteId));
+  const vivas = new Map((data ?? []).map((v) => [v.id as string, v]));
+  return guardadas.filter((g) => {
+    const v = vivas.get(g.varianteId);
+    return v && v.sku_maestro_id === g.productoId && !v.vinculado_por;
+  });
+}
+
+/** «Está bien»: la persona comprobó esas uniones y salen de la lista. */
+export async function confirmarUnionesAutomaticas(supabase: SupabaseClient, tiendaId: string, varianteIds: string[]): Promise<void> {
+  const previas = (await leerDeLaBase<UnionAutomatica[]>(supabase, claveUniones(tiendaId), SIN_VENCER_MS)) ?? [];
+  const fuera = new Set(varianteIds);
+  await guardarEnLaBase(supabase, claveUniones(tiendaId), previas.filter((p) => !fuera.has(p.varianteId)));
 }
 
 /**
@@ -357,18 +491,19 @@ export async function sincronizarSkuAutomatico(
     if (error || !t?.actualiza_sku) return { texto: "apagado" };
     const app = appDeTienda(tienda.nombre);
     if (!app) return { texto: "sin claves" };
-    let unidas = 0;
+    let unidas: { total: number; porFoto: number; porIA: number; hechas: UnionAutomatica[] } = { total: 0, porFoto: 0, porIA: 0, hechas: [] };
     if (!opciones.soloVariantes) {
       await traerProductosTienda(supabase, tienda);
-      unidas = await unirSinSkuPorNombre(supabase, tienda.id);
+      unidas = await unirSinSku(supabase, tienda.id);
     }
     const revision = await revisarSkuDeTienda(supabase, tienda);
     if (!revision.puedeEscribir) return { texto: `la app no tiene el permiso ${PERMISO}` };
     const saltar = await noRepetir(supabase, tienda.id);
     const cambios = revision.cambios.filter((c) => !c.revisar && !saltar.has(`${c.varianteId}|${c.skuDespues}`) && (!opciones.soloVariantes || opciones.soloVariantes.has(c.varianteId)));
     const r = await aplicarCambiosSku(supabase, tienda, cambios, { id: null, nombre: "Sistema (automático)" }, "automatico", opciones.limite);
-    if (!opciones.soloVariantes && unidas) await aplicarVinculosDeTienda(supabase, tienda.id);
-    return { texto: `${r.hechos} actualizadas${r.errores ? `, ${r.errores} con error (${r.primerError})` : ""}${unidas ? `, ${unidas} unidas por su nombre` : ""}, ${revision.cambios.filter((c) => c.revisar).length} por revisar` };
+    if (!opciones.soloVariantes && unidas.total) await aplicarVinculosDeTienda(supabase, tienda.id);
+    if (!opciones.soloVariantes) await avisarRevision(supabase, tienda, { revisar: revision.cambios.filter((c) => c.revisar), uniones: unidas.hechas, sinUnir: revision.sinUnir, errores: r.errores ? r.primerError ?? "Shopify rechazó un cambio" : null });
+    return { texto: `${r.hechos} actualizadas${r.errores ? `, ${r.errores} con error (${r.primerError})` : ""}${unidas.total ? `, ${unidas.total} unidas sin SKU (${unidas.porFoto} por foto, ${unidas.porIA} con la IA)` : ""}, ${revision.cambios.filter((c) => c.revisar).length} por revisar` };
   } catch (e) {
     return { texto: e instanceof Error ? e.message : "falló" };
   }

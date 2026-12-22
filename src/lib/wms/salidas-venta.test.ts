@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { diaPanama, planificarOrden, problemaDeLineas, salidaDe, type OrdenConciliar } from "./salidas-venta";
+import {
+  combosSinComponentes,
+  detalleDeReparticion,
+  diaPanama,
+  planificarOrden,
+  problemaDeLineas,
+  repartirEnProductos,
+  salidaDe,
+  separarPorConteo,
+  type Componente,
+  type OrdenConciliar,
+  type ProductoMaestro,
+} from "./salidas-venta";
 
 const linea = (sku: string | null, maestro: string | null, producto = "Producto") => ({ producto, sku, skuMaestroId: maestro, cantidad: 1 });
 const orden = (p: Partial<OrdenConciliar> = {}): OrdenConciliar => ({ fase: "despachada", stockReservado: false, stockDescontado: false, salidaEn: "2026-12-21T15:00:00Z", lineas: [linea("A1", "m1")], ...p });
@@ -62,5 +74,51 @@ describe("problemaDeLineas", () => {
   it("todo vinculado: sin problema", () => assert.equal(problemaDeLineas([linea("A", "m")]), null));
   it("junta los dos tipos", () => {
     assert.equal(problemaDeLineas([linea(null, null, "X"), linea(null, null, "Y"), linea("B", null)]), "2 líneas sin SKU: X, Y · SKU sin producto en el sistema: B");
+  });
+});
+
+describe("corte por producto (conteo del 7 dic)", () => {
+  const maestros = new Map<string, ProductoMaestro>([
+    ["a", { id: "a", codigo: "A", nombre: "Producto A", tipo: "simple" }],
+    ["b", { id: "b", codigo: "B", nombre: "Producto B", tipo: "simple" }],
+    ["c", { id: "c", codigo: "C", nombre: "Producto C", tipo: "simple" }],
+    ["kit", { id: "kit", codigo: "KIT", nombre: "Kit A+B", tipo: "combo" }],
+    ["vacio", { id: "vacio", codigo: "VACIO", nombre: "Combo roto", tipo: "combo" }],
+  ]);
+  const componentes = new Map<string, Componente[]>([["kit", [{ componenteId: "a", cantidad: 1 }, { componenteId: "b", cantidad: 2 }]]]);
+  const l = (maestro: string | null, cantidad = 1) => ({ producto: "x", sku: maestro ? "S" : null, skuMaestroId: maestro, cantidad });
+
+  it("reparte un combo en sus componentes y suma el mismo producto", () => {
+    const u = repartirEnProductos([l("kit", 2), l("a", 1)], maestros, componentes);
+    assert.deepEqual(Object.fromEntries(u.map((x) => [x.productoId, x.cantidad])), { a: 3, b: 4 });
+  });
+  it("detecta un combo sin componentes", () => assert.deepEqual(combosSinComponentes([l("vacio"), l("a")], maestros, componentes), ["VACIO"]));
+  it("descuenta lo que salió después del conteo", () => {
+    const r = separarPorConteo([{ productoId: "a", cantidad: 2 }], "2026-12-10", new Map([["a", "2026-12-07"]]));
+    assert.equal(r.aplicar.length, 1);
+    assert.equal(r.yaContadas.length + r.sinConteo.length, 0);
+  });
+  it("lo que salió el mismo día del conteo, o antes, ya está en lo contado", () => {
+    const base = new Map([["a", "2026-12-07"]]);
+    assert.equal(separarPorConteo([{ productoId: "a", cantidad: 1 }], "2026-12-07", base).yaContadas.length, 1);
+    assert.equal(separarPorConteo([{ productoId: "a", cantidad: 1 }], "2026-12-05", base).yaContadas.length, 1);
+  });
+  it("un producto sin conteo no se descuenta", () => {
+    const r = separarPorConteo([{ productoId: "c", cantidad: 3 }], "2026-12-10", new Map());
+    assert.equal(r.sinConteo.length, 1);
+    assert.equal(r.aplicar.length, 0);
+  });
+  it("un mismo pedido se parte: cada componente con su conteo", () => {
+    const u = repartirEnProductos([l("kit")], maestros, componentes);
+    const r = separarPorConteo(u, "2026-12-09", new Map([["a", "2026-12-07"], ["b", "2026-12-09"]]));
+    assert.deepEqual(r.aplicar.map((x) => x.productoId), ["a"]);
+    assert.deepEqual(r.yaContadas.map((x) => x.productoId), ["b"]);
+  });
+  it("el detalle nombra lo que no se descuenta, o es null si se descuenta todo", () => {
+    const nombre = (id: string) => maestros.get(id)?.nombre ?? id;
+    assert.equal(detalleDeReparticion({ aplicar: [{ productoId: "a", cantidad: 1 }], yaContadas: [], sinConteo: [] }, nombre), null);
+    const d = detalleDeReparticion({ aplicar: [], yaContadas: [{ productoId: "a", cantidad: 1 }], sinConteo: [{ productoId: "c", cantidad: 1 }] }, nombre);
+    assert.match(d ?? "", /Producto A/);
+    assert.match(d ?? "", /Sin conteo.*Producto C/);
   });
 });

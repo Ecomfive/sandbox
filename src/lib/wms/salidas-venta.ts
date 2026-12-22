@@ -7,6 +7,9 @@
 //  * Si alguna línea no tiene SKU, o su SKU no está vinculado a un producto, el pedido NO se descuenta a medias: queda «con problema» y
 //    sale en la lista hasta que se vincule (así el conteo nunca queda inexacto sin que se vea).
 //  * Un pedido cancelado que había reservado, libera su reserva.
+//  * Cada producto parte de SU último conteo en la bodega (22 dic 2026, corte retroactivo): de un pedido solo se descuenta lo que salió DESPUÉS
+//    del día en que se contó ese producto (lo anterior ya está dentro del conteo), y un producto que nunca se contó no se descuenta hasta
+//    que se cuente. Los combos se reparten en sus componentes y cada componente se juzga por su propio conteo.
 
 export const FASES_QUE_SALIERON = ["despachada", "entregada", "devuelta"] as const;
 
@@ -63,4 +66,75 @@ export function planificarOrden(o: OrdenConciliar, desde: string): PlanSalida {
   if (!o.lineas.length) return { accion: "nada" };
   const problema = problemaDeLineas(o.lineas);
   return problema ? { accion: "problema", detalle: problema } : { accion: "despachar" };
+}
+
+export interface ProductoMaestro {
+  id: string;
+  codigo: string;
+  nombre: string;
+  tipo: string;
+}
+
+export interface Componente {
+  componenteId: string;
+  cantidad: number;
+}
+
+export interface UnidadProducto {
+  productoId: string;
+  cantidad: number;
+}
+
+/** Las líneas de un pedido hechas unidades de producto: un combo se reparte en sus componentes y un mismo producto se suma. */
+export function repartirEnProductos(lineas: LineaConciliar[], maestros: Map<string, ProductoMaestro>, componentes: Map<string, Componente[]>): UnidadProducto[] {
+  const suma = new Map<string, number>();
+  const sumar = (id: string, n: number) => suma.set(id, (suma.get(id) ?? 0) + n);
+  for (const l of lineas) {
+    if (!l.skuMaestroId) continue;
+    const m = maestros.get(l.skuMaestroId);
+    if (m?.tipo === "combo") for (const c of componentes.get(m.id) ?? []) sumar(c.componenteId, l.cantidad * c.cantidad);
+    else sumar(l.skuMaestroId, l.cantidad);
+  }
+  return [...suma].map(([productoId, cantidad]) => ({ productoId, cantidad }));
+}
+
+/** Los combos de las líneas que no tienen componentes: no hay con qué descontarlos (el pedido queda «con problema»). */
+export function combosSinComponentes(lineas: LineaConciliar[], maestros: Map<string, ProductoMaestro>, componentes: Map<string, Componente[]>): string[] {
+  const nombres = new Set<string>();
+  for (const l of lineas) {
+    const m = l.skuMaestroId ? maestros.get(l.skuMaestroId) : undefined;
+    if (m?.tipo === "combo" && !(componentes.get(m.id)?.length)) nombres.add(m.codigo);
+  }
+  return [...nombres];
+}
+
+export interface ReparticionPorConteo {
+  /** Salió después de su último conteo: se descuenta. */
+  aplicar: UnidadProducto[];
+  /** Salió el mismo día del conteo o antes: ya está dentro de lo contado. */
+  yaContadas: UnidadProducto[];
+  /** El producto nunca se contó en la bodega: no hay de dónde partir. */
+  sinConteo: UnidadProducto[];
+}
+
+/** Separa las unidades de un pedido según el último conteo (AAAA-MM-DD, hora de Panamá) de cada producto en la bodega. */
+export function separarPorConteo(unidades: UnidadProducto[], salidaDia: string, baseConteo: Map<string, string>): ReparticionPorConteo {
+  const r: ReparticionPorConteo = { aplicar: [], yaContadas: [], sinConteo: [] };
+  for (const u of unidades) {
+    const base = baseConteo.get(u.productoId);
+    if (!base) r.sinConteo.push(u);
+    else if (salidaDia > base) r.aplicar.push(u);
+    else r.yaContadas.push(u);
+  }
+  return r;
+}
+
+const listar = (ids: string[], nombre: (id: string) => string) => (ids.length > 3 ? `${ids.slice(0, 3).map(nombre).join(", ")} y ${ids.length - 3} más` : ids.map(nombre).join(", "));
+
+/** Lo que no se descuenta de un pedido y por qué; null si se descuenta todo. */
+export function detalleDeReparticion(r: ReparticionPorConteo, nombre: (id: string) => string): string | null {
+  const partes: string[] = [];
+  if (r.yaContadas.length) partes.push(`Ya estaba en el conteo, no se descuenta: ${listar(r.yaContadas.map((u) => u.productoId), nombre)}`);
+  if (r.sinConteo.length) partes.push(`Sin conteo en la bodega, no se descuenta (hay que contarlo): ${listar(r.sinConteo.map((u) => u.productoId), nombre)}`);
+  return partes.length ? partes.join(" · ") : null;
 }
