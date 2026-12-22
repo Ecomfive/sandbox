@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { confirmarLineaPedido, recibirPedidoInventario } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
+import { confirmarLineaPedido, recibirOtroProducto, recibirPedidoInventario } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco, fieldClass, fieldClassSm } from "@/components/ui/field";
 import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
+import { CampoSkuMaestro, ProveedorSkusMaestros, type OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { CheckIcon } from "@/lib/nav-icons";
@@ -239,7 +240,9 @@ export function PorBodega({ grupos, titulo = true, seleccion, enProceso }: { gru
 }
 
 /** Un producto por confirmar: «Llegó completo» o escribir cuánto llegó y qué pasó. */
-function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPedido; foto: string | null }) {
+function FilaConfirmar({ envio, item, foto, opciones }: { envio: EnvioPedido; item: ItemPedido; foto: string | null; opciones: OpcionSkuMaestro[] }) {
+  // «Llegó otro producto» (22 dic 2026): cuál y cuántas.
+  const [otro, setOtro] = useState<{ sku: OpcionSkuMaestro | null; cantidad: string } | null>(null);
   const { ocupado, correr } = useAccion();
   const { mostrarToast } = useToast();
   const [corrigiendo, setCorrigiendo] = useState(false);
@@ -265,7 +268,37 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
           </p>
         </div>
       </div>
-      {corrigiendo ? (
+      {otro ? (
+        <form
+          className="flex flex-col gap-2 rounded-md border border-border bg-card p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!otro.sku) return mostrarToast("Elige el producto que llegó.", "destructive");
+            correr(() => recibirOtroProducto(envio.id, otro.sku!.id, otro.cantidad, nota), () => setOtro(null));
+          }}
+        >
+          <p className="m-0 text-xs font-semibold">En lugar de este llegó:</p>
+          <ProveedorSkusMaestros opciones={opciones.filter((o) => o.id !== item.skuId)}>
+            <CampoSkuMaestro valor={otro.sku?.id ?? null} alCambiar={(o) => setOtro((x) => (x ? { ...x, sku: o } : x))} etiquetaAria="Producto que llegó" placeholder="Escribe parte del nombre, el SKU o el N.º" claseContenedor="w-full" />
+          </ProveedorSkusMaestros>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex w-28 flex-col gap-1 text-xs font-semibold">
+              Llegaron
+              <input type="number" inputMode="numeric" min={1} step={1} required value={otro.cantidad} onChange={(e) => setOtro((x) => (x ? { ...x, cantidad: e.target.value } : x))} className={`${fieldClass} w-full`} />
+            </label>
+            <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs font-semibold">
+              Qué pasó (opcional)
+              <input type="text" maxLength={200} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej.: mandaron la caja equivocada" className={`${fieldClass} w-full`} />
+            </label>
+            <button type="submit" disabled={ocupado} className={`${BOTON_PEDIDO.principal} min-h-11`}>
+              {ocupado ? "Guardando…" : "Guardar"}
+            </button>
+            <button type="button" disabled={ocupado} onClick={() => setOtro(null)} className={`${BOTON_PEDIDO.secundario} min-h-11`}>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      ) : corrigiendo ? (
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
@@ -299,6 +332,18 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
           <button type="button" onClick={corregir} className={`${BOTON_PEDIDO.secundario} ml-auto min-h-11`}>
             Cambiar
           </button>
+          {opciones.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setNota("");
+                setOtro({ sku: null, cantidad: String(envio.cantidadEnviada) });
+              }}
+              className={`${BOTON_PEDIDO.secundario} min-h-11`}
+            >
+              Llegó otro producto
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -309,6 +354,19 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
           <button type="button" disabled={ocupado} onClick={corregir} className={`${BOTON_PEDIDO.secundario} min-h-11 flex-1 sm:flex-none`}>
             Otra cantidad o comentario
           </button>
+          {opciones.length > 0 && (
+            <button
+              type="button"
+              disabled={ocupado}
+              onClick={() => {
+                setNota("");
+                setOtro({ sku: null, cantidad: String(envio.cantidadEnviada) });
+              }}
+              className={`${BOTON_PEDIDO.secundario} min-h-11 flex-1 sm:flex-none`}
+            >
+              Llegó otro producto
+            </button>
+          )}
         </div>
       )}
     </li>
@@ -316,7 +374,7 @@ function FilaConfirmar({ envio, item, foto }: { envio: EnvioPedido; item: ItemPe
 }
 
 /** Despacho: la lista de lo que viene, por bodega, para confirmar producto por producto y, al final, «Recibir y transferir». */
-export function ConfirmarRecepcion({ p, fotos }: { p: PedidoInventario; fotos: Record<string, string> }) {
+export function ConfirmarRecepcion({ p, fotos, opciones }: { p: PedidoInventario; fotos: Record<string, string>; opciones: OpcionSkuMaestro[] }) {
   const [abierto, setAbierto] = useState(false);
   const { ocupado, correr } = useAccion();
   // Solo lo entregado que todavía no se recibe (lo ya recibido tiene su traslado).
@@ -325,6 +383,8 @@ export function ConfirmarRecepcion({ p, fotos }: { p: PedidoInventario; fotos: R
   const confirmados = envios.filter((e) => e.cantidadRecibida !== null).length;
   const bodegas = [...new Set(envios.map((e) => e.bodega))];
   const sinEnviar = p.items.filter((it) => !(p.envios ?? []).some((e) => e.itemId === it.id));
+  // Lo entregado con el pedido abierto se puede recibir por partes; un pedido «Enviado» (de antes) se recibe completo.
+  const porPartes = p.estado !== "enviado";
   return (
     <>
       <button type="button" onClick={() => setAbierto(true)} aria-haspopup="dialog" className={`${BOTON_PEDIDO.principal} min-h-11`}>
@@ -339,7 +399,7 @@ export function ConfirmarRecepcion({ p, fotos }: { p: PedidoInventario; fotos: R
                 {envios
                   .filter((e) => e.bodega === bodega && items.has(e.itemId))
                   .map((e) => (
-                    <FilaConfirmar key={e.id} envio={e} item={items.get(e.itemId)!} foto={fotos[items.get(e.itemId)!.skuId] ?? null} />
+                    <FilaConfirmar key={e.id} envio={e} item={items.get(e.itemId)!} foto={fotos[items.get(e.itemId)!.skuId] ?? null} opciones={opciones} />
                   ))}
               </ul>
             </section>
@@ -352,9 +412,10 @@ export function ConfirmarRecepcion({ p, fotos }: { p: PedidoInventario; fotos: R
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card py-3">
             <p className="m-0 text-sm" aria-live="polite">
               <strong className="tabular-nums">{confirmados}</strong> de {envios.length} confirmados
+              {porPartes && confirmados > 0 && confirmados < envios.length && <span className="text-muted-foreground"> · los demás quedan pendientes</span>}
             </p>
-            <button type="button" disabled={ocupado || confirmados < envios.length} onClick={() => correr(() => recibirPedidoInventario(p.id), () => setAbierto(false))} className={`${BOTON_PEDIDO.principal} min-h-11`}>
-              {ocupado ? "Transfiriendo…" : "Recibir y transferir"}
+            <button type="button" disabled={ocupado || confirmados === 0 || (!porPartes && confirmados < envios.length)} onClick={() => correr(() => recibirPedidoInventario(p.id), () => setAbierto(false))} className={`${BOTON_PEDIDO.principal} min-h-11`}>
+              {ocupado ? "Transfiriendo…" : porPartes && confirmados > 0 && confirmados < envios.length ? `Recibir y transferir ${confirmados} confirmados` : "Recibir y transferir"}
             </button>
           </div>
         </div>

@@ -64,7 +64,8 @@ export function GestionPedido({
   finanzas: boolean;
   /** Solo lo de Finanzas (no edita Pedidos de tienda). */
   soloFinanzas: boolean;
-  alHecho: (r: Extract<ResultadoGestion, { ok: true }>) => void;
+  /** Termina cuando la ficha ya muestra el cambio: mientras tanto los botones siguen quietos. */
+  alHecho: (r: Extract<ResultadoGestion, { ok: true }>) => void | Promise<void>;
 }) {
   const [abierta, setAbierta] = useState<Abierto | null>(null);
   const [zona, setZona] = useState<string>("");
@@ -77,7 +78,6 @@ export function GestionPedido({
   const [error, setError] = useState<string | null>(null);
   // Cancelar pide una segunda confirmación (2 dic 2026): cancela también en Shopify y no se puede deshacer.
   const [confirmandoAnular, setConfirmandoAnular] = useState(false);
-  const [levantadaLocal, setLevantadaLocal] = useState(false);
   const [pendiente, iniciar] = useTransition();
   // Motivos de cancelación que no son del manual (12 dic 2026): los creados por el equipo y los que ya están puestos en Shopify. Se leen al abrir «Cancelar».
   const [extras, setExtras] = useState<MotivoExtra[] | null>(null);
@@ -174,10 +174,9 @@ export function GestionPedido({
         setConfirmandoAnular(false);
         return;
       }
-      if (abierta === "levantar_espera") setLevantadaLocal(true);
+      await alHecho(r);
       setAbierta(null);
       setConfirmandoAnular(false);
-      alHecho(r);
     });
   }
 
@@ -274,7 +273,7 @@ export function GestionPedido({
     botones.push(confirmado || preparado ? hecho("confirmado", "Confirmado", "Para deshacerlo, quita primero el «Preparado»", confirmado && !preparado ? "deshacer_confirmar" : undefined) : boton("confirmar", "Marcar confirmado"));
     // «Levantar espera» (2 dic 2026): la asesora revisó la etiqueta de zona que puso la IA y le da el visto bueno a despacho. Sin zona, apagado.
     if (!preparado && !entregadoYa) {
-      const yaLevantada = (esperaLevantada || levantadaLocal) && !conNovedad(etiquetas);
+      const yaLevantada = esperaLevantada && !conNovedad(etiquetas);
       botones.push(
         yaLevantada
           ? hecho("levantar_espera", "Espera levantada", "Ya se levantó la espera en Shopify")
@@ -392,7 +391,7 @@ export function GestionPedido({
                   setError(null);
                   const r = await resolverGuiaSinCargar(ordenId);
                   if ("error" in r) setError(r.error);
-                  else alHecho(r);
+                  else await alHecho(r);
                 })
               }
               className={`ml-auto inline-flex min-h-7 items-center rounded-md border border-primario/40 px-2.5 font-semibold text-primario hover:bg-primario-suave disabled:opacity-40 ${anilloFoco}`}

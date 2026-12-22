@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { formatearFechaHora } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
 import { CheckIcon } from "@/lib/nav-icons";
 import type { PedidoFila } from "@/lib/tienda/datos";
 import { etapaConEntrega } from "@/lib/tienda/logistica";
@@ -17,6 +17,7 @@ import { marcarGestionadoLogistica, reabrirLogistica } from "./gestion-actions";
  * desde aquí: se quita la etiqueta en su ficha.
  */
 export function GestionLogistica({ pedido, puedeEscribir }: { pedido: PedidoFila; puedeEscribir: boolean }) {
+  const momento = useMomento();
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
@@ -53,7 +54,7 @@ export function GestionLogistica({ pedido, puedeEscribir }: { pedido: PedidoFila
           Gestionado
         </span>
         <span className="max-w-[16rem] text-muted-foreground" title={g.nota ?? undefined}>
-          {g.automatica ? g.nota : `${g.por ?? "Alguien"}${g.en ? ` · ${formatearFechaHora(g.en)}` : ""}${g.nota ? ` · ${g.nota}` : ""}`}
+          {g.automatica ? g.nota : `${g.por ?? "Alguien"}${g.en ? ` · ${momento(g.en)}` : ""}${g.nota ? ` · ${g.nota}` : ""}`}
         </span>
         {puedeEscribir && !g.automatica && (
           <button type="button" onClick={reabrir} disabled={pendiente} className={`rounded px-1 font-medium text-primario underline-offset-2 hover:underline disabled:opacity-40 ${anilloFoco}`}>

@@ -1,6 +1,8 @@
 // Chat de WhatsApp del cliente de tienda con iComfly (13 nov 2026): lo que viene del conector de iComfly, ordenado y con nombres nuestros. Sin red ni base, con prueba
 // (`chat-tienda.test.ts`). La lectura y los envíos están en `chat-tienda-datos.ts`.
 
+import { motivoDeFallo } from "./fallo-whatsapp";
+
 export type QuienChat = "cliente" | "bot" | "equipo";
 
 export interface MensajeChat {
@@ -12,6 +14,8 @@ export interface MensajeChat {
   texto: string;
   /** sent, delivered, read, failed… */
   estado: string | null;
+  /** De un mensaje nuestro que no salió: por qué (null si no se sabe). Sin este campo, el mensaje no falló. */
+  fallo?: string | null;
   mediaUrl: string | null;
   mediaTipo: string | null;
   transcripcion: string | null;
@@ -186,6 +190,19 @@ export function conRemitentes(mensajes: MensajeChat[], personas: PersonaDelSiste
 const fechaIso = (v: unknown) =>
   typeof v === "string" && v.trim() && !Number.isNaN(Date.parse(v)) ? v.trim() : null;
 
+export const SIN_MOTIVO = "iComfly no dio el motivo: míralo en su chat.";
+
+/**
+ * A cada mensaje que no salió, su razón: la que traiga, la que ya se había visto (`sabidos`, por id) o, solo al último, la que iComfly dice ahora (`delUltimo`).
+ * El último sin razón lo dice; los anteriores sin razón se quedan en «no salió».
+ */
+export function ponerMotivos(mensajes: MensajeChat[], sabidos: Record<string, string>, delUltimo: string | null): MensajeChat[] {
+  const ultimo = [...mensajes].reverse().find((m) => m.fallo !== undefined)?.id;
+  return mensajes.map((m) =>
+    m.fallo === undefined ? m : { ...m, fallo: m.fallo ?? sabidos[m.id] ?? (m.id === ultimo ? (delUltimo ?? SIN_MOTIVO) : null) },
+  );
+}
+
 /** Los mensajes de `ver_conversacion_whatsapp`, del más viejo al más nuevo (por su id). */
 export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
   const lista = Array.isArray((datos as { mensajes?: unknown })?.mensajes)
@@ -201,6 +218,8 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         fechaIso(m.fecha) ??
         fechaIso(m.enviado_en);
       const de = quienDe(m);
+      const noSalio = de !== "cliente" && /^(failed|error|undelivered)$/i.test(txt(m.status));
+      const motivo = noSalio ? motivoDeFallo(m) : null;
       return {
         id: entero(m.id)!,
         conversacionId: entero(m.conversation_id),
@@ -215,6 +234,7 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         autor: null,
         // Solo de lo que escribió una persona (no el bot): quién dice iComfly que fue.
         ...(de === "equipo" ? { remitente: remitenteDeIcomfly(m) } : {}),
+        ...(noSalio ? { fallo: motivo } : {}),
       };
     })
     .sort((a, b) => a.id - b.id);

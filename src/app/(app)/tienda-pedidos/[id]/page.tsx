@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-panel";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { formatearFechaHora, formatearMoneda } from "@/lib/formato";
+import { formatearMomento, formatearMoneda } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cargarOrdenTienda, escrituraParaPersona } from "@/lib/tienda/orden-detalle";
@@ -97,7 +97,7 @@ export default async function PedidoTiendaPage({ params }: { params: Promise<{ i
           <h1 className="m-0 text-xl font-semibold tracking-tight">Pedido {p.numero}</h1>
           <Pastilla tono={estado.tono}>{estado.etiqueta}</Pastilla>
           <span className="text-sm text-muted-foreground">
-            {tienda.nombre} · {formatearFechaHora(p.creado_shopify)}
+            {tienda.nombre} · {formatearMomento(p.creado_shopify, pais.codigo)}
           </span>
         </div>
         {enShopify && (
@@ -168,19 +168,19 @@ export default async function PedidoTiendaPage({ params }: { params: Promise<{ i
           <Tarjeta id="t-hist" titulo="Historial">
             <ol className="m-0 flex list-disc flex-col gap-2 pl-5 text-sm">
               <li>
-                <b>Creado en Shopify</b> <span className="text-muted-foreground">· {formatearFechaHora(p.creado_shopify)}</span>
+                <b>Creado en Shopify</b> <span className="text-muted-foreground">· {formatearMomento(p.creado_shopify, pais.codigo)}</span>
               </li>
               <li>
-                <b>Llegó al sistema</b> <span className="text-muted-foreground">· {formatearFechaHora(p.recibido_en)}</span>
+                <b>Llegó al sistema</b> <span className="text-muted-foreground">· {formatearMomento(p.recibido_en, pais.codigo)}</span>
               </li>
               {p.cancelado_en && (
                 <li>
-                  <b>Cancelado</b> <span className="text-muted-foreground">· {formatearFechaHora(p.cancelado_en)}{p.motivo ? ` · ${p.motivo}` : ""}</span>
+                  <b>Cancelado</b> <span className="text-muted-foreground">· {formatearMomento(p.cancelado_en, pais.codigo)}{p.motivo ? ` · ${p.motivo}` : ""}</span>
                 </li>
               )}
               {(notas ?? []).map((n) => (
                 <li key={n.id}>
-                  <b>Nota de {n.autor_nombre ?? "alguien del equipo"}</b> <span className="text-muted-foreground">· {formatearFechaHora(n.creado_en)}</span>
+                  <b>Nota de {n.autor_nombre ?? "alguien del equipo"}</b> <span className="text-muted-foreground">· {formatearMomento(n.creado_en, pais.codigo)}</span>
                   <span className="block whitespace-pre-line">{n.texto}</span>
                 </li>
               ))}

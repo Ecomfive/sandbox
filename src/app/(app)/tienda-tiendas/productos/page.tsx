@@ -1,5 +1,9 @@
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas } from "@/components/tienda/barra-tienda";
+import Link from "next/link";
 import { ProveedorSkusMaestros } from "@/components/ui/selector-sku-maestro";
+import { anilloFoco } from "@/components/ui/field";
+import { esAdministrador } from "@/lib/permisos/acceso";
+import { cambiosRecientes } from "@/lib/tienda/sku-shopify-datos";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
@@ -11,14 +15,15 @@ import { cargarVariantes } from "@/lib/tienda/datos";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { nombreVariante, sugerirParaVariante } from "@/lib/tienda/vincular-variante";
 import { obtenerOpcionesSkuMaestro } from "@/lib/wms/skus-maestros";
+import { SkuShopify } from "./sku-shopify";
 import { TraerProductos } from "./traer-productos";
 import { VinculosTienda, type FilaVinculo } from "./vinculos-tienda";
 
 export const metadata = { title: "Productos de Shopify" };
 
 export const dynamic = "force-dynamic";
-// Traer de Shopify y pasar las uniones a los pedidos puede tardar más de lo normal (sus acciones corren en esta página).
-export const maxDuration = 60;
+// Traer de Shopify, pasar las uniones a los pedidos y escribir SKU en Shopify tarda más de lo normal (sus acciones corren en esta página).
+export const maxDuration = 300;
 
 /**
  * Gestión de tienda › Productos de Shopify ↔ Producto (3 nov 2026): cada variante de Shopify de las tiendas del país se une a uno de nuestros productos.
@@ -33,10 +38,23 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
   // Solo las tiendas de la persona (17 nov 2026: quien tiene tiendas limitadas, como la gente de Nuvo, ve solo las suyas y nunca «Todas»).
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
   const miradas = tienda ? [tienda] : tiendas;
-  const variantes = await cargarVariantes(
+  const todas = await cargarVariantes(
     supabase,
     miradas.map((t) => t.id),
   );
+  // Solo los productos activos en Shopify (22 dic 2026): los borradores y archivados no hace falta unirlos. Con «?inactivos=1», todos.
+  const conInactivos = sp.inactivos === "1";
+  const variantes = conInactivos ? todas : todas.filter((v) => v.activa);
+  const inactivas = todas.length - todas.filter((v) => v.activa).length;
+  // SKU y código de barras en Shopify: con una sola tienda conectada a la vista.
+  const unica = miradas.length === 1 && miradas[0].estado === "conectada" ? miradas[0] : null;
+  const [automatico, historial] = unica
+    ? await Promise.all([
+        supabase.from("tiendas").select("actualiza_sku").eq("id", unica.id).maybeSingle().then((r) => !!r.data?.actualiza_sku),
+        cambiosRecientes(supabase, unica.id),
+      ])
+    : [false, null];
+  const direccion = (inactivos: boolean) => `/tienda-tiendas/productos?${new URLSearchParams({ ...(tienda ? { tienda: tienda.id } : {}), ...(inactivos ? { inactivos: "1" } : {}) })}`;
   const puedeEscribir = !usuario.modulosSoloLectura.includes("tienda-productos");
 
   // Los productos nuestros (para mostrar el vinculado y elegir otro) y, solo si hay variantes sin unir, la sugerencia de cada una.
@@ -89,7 +107,7 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Productos de Shopify" oculto>
-        Cada variante de Shopify se une a uno de nuestros productos. El SKU de Shopify puede ser distinto al nuestro: la unión se guarda aquí y en Shopify no se cambia nada.
+        Cada variante activa de Shopify se une a uno de nuestros productos.
       </EncabezadoPagina>
       {faltaMigracion ? (
         <FaltaMigracionTienda />
@@ -101,6 +119,12 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
           <AvisoConexion tiendas={miradas} />
           {puedeEscribir && conectadas.length > 0 && (
             <TraerProductos tiendas={conectadas.map((t) => ({ id: t.id, nombre: t.nombre }))} ultima={(ultimaFila?.actualizado_en as string | undefined) ?? null} />
+          )}
+          {unica && <SkuShopify key={unica.id} tiendaId={unica.id} automatico={automatico} historial={historial} administra={puedeEscribir && esAdministrador(usuario)} />}
+          {inactivas > 0 && (
+            <Link href={direccion(!conInactivos)} className={`self-start text-sm underline underline-offset-4 ${anilloFoco}`}>
+              {conInactivos ? "Ver solo los activos" : `Ver también borradores y archivados (${inactivas} variantes)`}
+            </Link>
           )}
           <ProveedorSkusMaestros opciones={opciones}>
             <VinculosTienda filas={filas} varias={miradas.length > 1} puedeEscribir={puedeEscribir} />

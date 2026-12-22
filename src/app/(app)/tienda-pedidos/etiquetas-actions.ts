@@ -2,7 +2,7 @@
 
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
-import { cambiarEtiquetasEnShopify, liberarEsperaEnShopify } from "@/lib/tienda/escribir-shopify";
+import { cambiarEtiquetasEnShopify, liberarEsperaEnShopify, pedidoEnShopify } from "@/lib/tienda/escribir-shopify";
 import { ESPERA_LEVANTADA, MODULOS_FINANZAS, bloqueoDeCancelarConEtiquetas, cambioDeDineroBloqueado, debeLevantarEsperaAlEtiquetar, etiquetasFijas, lineaSinEsperaLevantada, zonaAtc } from "@/lib/tienda/gestion-atc";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { escrituraDeOrden } from "@/lib/tienda/orden-detalle";
@@ -20,7 +20,7 @@ export type ResultadoEtiquetas = { ok: true; etiquetas: string[]; aviso?: string
 
 const edita = (u: UsuarioActual, modulos: string[]) => modulos.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
 
-export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; fijas: string[]; activa: boolean; motivo: string | null } | { error: string };
+export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; fijas: string[]; activa: boolean; motivo: string | null; estadoEntrega: string | null } | { error: string };
 
 /** Las etiquetas de un pedido para editarlas desde la lista de Pedidos o de Confirmación (3 dic 2026), con lo que se sugiere agregar. */
 export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasParaEditar> {
@@ -37,7 +37,7 @@ export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasPar
   const esc = await escrituraDeOrden(p.supabase, tienda, (p.o.unidad_id as string | null) ?? null, p.unidad.pais_id, (p.o.numero as string | null) ?? null, actuales);
   const escribe = edita(usuario, MODULOS);
   const fijas = etiquetasFijas(edita(usuario, MODULOS_FINANZAS), (p.o.estado_pago as string | null) ?? null);
-  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos." };
+  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos.", estadoEntrega: (p.o.estado_entrega as string | null) ?? null };
 }
 
 export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unknown[], quitarCrudo: unknown[]): Promise<ResultadoEtiquetas> {
@@ -60,8 +60,21 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   const app = appDeTienda(tienda.nombre as string);
   if (!app) return { error: `Faltan las claves de ${tienda.nombre} en Vercel.` };
 
-  const plan = planCambio(etiquetasDe(o.etiquetas as string | null), agregar as string[], quitar);
-  if (!plan.agregar.length && !plan.quitar.length) return { ok: true, etiquetas: plan.final };
+  // El cambio se calcula contra las etiquetas que tiene Shopify ahora (22 dic 2026): con la copia del sistema atrasada, quitar una etiqueta que aquí ya no
+  // estaba no hacía nada en Shopify y aun así decía «quitada».
+  let pedido: { id: string; tags: string[] };
+  try {
+    pedido = await pedidoEnShopify(app, String(o.numero ?? ""));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo leer el pedido en Shopify." };
+  }
+  const antes = pedido.tags.map((t) => t.trim()).filter(Boolean);
+  const plan = planCambio(antes, agregar as string[], quitar);
+  if (!plan.agregar.length && !plan.quitar.length) {
+    // Shopify ya estaba así: solo se pone al día la copia del sistema.
+    await supabase.from("ven_ordenes").update({ etiquetas: antes.join(", ") }).eq("id", o.id);
+    return { ok: true, etiquetas: antes };
+  }
   const bloqueo = cambioDeDineroBloqueado(plan.agregar, plan.quitar, edita(usuario, MODULOS_FINANZAS), (o.estado_pago as string | null) ?? null);
   if (bloqueo) return { error: bloqueo };
   // Cancelar un pedido no es un cambio de etiquetas: «Cancelar pedido» lo cancela de verdad (17 dic 2026, Kenku #2813).
@@ -70,7 +83,7 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
 
   let r: { etiquetas: string[]; error: string | null };
   try {
-    r = await cambiarEtiquetasEnShopify(app, String(o.numero ?? ""), plan.agregar, plan.quitar);
+    r = await cambiarEtiquetasEnShopify(app, String(o.numero ?? ""), plan.agregar, plan.quitar, pedido);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no aceptó el cambio." };
   }
@@ -79,7 +92,6 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
   const quien = (usuario.nombre || usuario.email || "Alguien").trim();
   // El historial dice lo que de verdad cambió (comparando con lo que había antes).
-  const antes = etiquetasDe(o.etiquetas as string | null);
   const agregadas = final.filter((e) => !antes.some((h) => h.toLowerCase() === e.toLowerCase()));
   const quitadas = antes.filter((h) => !final.some((e) => e.toLowerCase() === h.toLowerCase()));
   const detalle = textoCambio(agregadas, quitadas);

@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { formatearFechaHora } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
 import { cobroCambio, esDelCliente, MOTIVOS_CAMBIO, TIPOS_CAMBIO, textoCostoOriginal, type MotivoCambio, type TipoCambio } from "@/lib/tienda/cambios-producto";
 import type { CambioVista, DatosGenerarCambio } from "@/lib/tienda/cambios-producto-datos";
 import { cancelarCambio, crearCambio, datosParaCambio } from "../cambio-actions";
+import { useReleerPedido } from "./recargar-ficha";
 
 // «Generar cambio» en la ficha del pedido (2 dic 2026, pedido de Beatriz; prototipo aprobado: https://claude.ai/artifact/7Uv3GKhBtTdJ7BXhjUzPzt). Arriba
 // los cambios del pedido (#1987-C1) con su estado y cómo quedan las cuentas; el formulario se abre con «Generar cambio» y trae del servidor las líneas,
@@ -49,7 +49,8 @@ export function CambiosProducto({ ordenId, numero, cambios, puedeGenerar, entreg
 }
 
 function TarjetaCambio({ c, numeroOriginal, puedeCancelar }: { c: CambioVista; numeroOriginal: string; puedeCancelar: boolean }) {
-  const router = useRouter();
+  const momento = useMomento();
+  const releer = useReleerPedido();
   const { mostrarToast } = useToast();
   const [cancelando, setCancelando] = useState(false);
   const [motivo, setMotivo] = useState("");
@@ -62,7 +63,7 @@ function TarjetaCambio({ c, numeroOriginal, puedeCancelar }: { c: CambioVista; n
       if ("error" in r) return mostrarToast(r.error, "destructive");
       mostrarToast(r.texto);
       setCancelando(false);
-      router.refresh();
+      await releer();
     });
   }
   return (
@@ -108,7 +109,7 @@ function TarjetaCambio({ c, numeroOriginal, puedeCancelar }: { c: CambioVista; n
       )}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>
-          {c.creadoPor ?? "—"} · {formatearFechaHora(c.creadoEn)}
+          {c.creadoPor ?? "—"} · {momento(c.creadoEn)}
         </span>
         {!cancelado && (
           <Link href={`/imprimir/cambio/${c.id}`} target="_blank" className={`ml-auto inline-flex min-h-8 items-center rounded-md border border-border bg-card px-3 font-semibold text-foreground hover:bg-primario-suave ${anilloFoco}`}>
@@ -140,7 +141,7 @@ function TarjetaCambio({ c, numeroOriginal, puedeCancelar }: { c: CambioVista; n
 }
 
 function FormularioCambio({ ordenId, soloEquivocado, onCerrar }: { ordenId: string; soloEquivocado: boolean; onCerrar: () => void }) {
-  const router = useRouter();
+  const releer = useReleerPedido();
   const { mostrarToast } = useToast();
   const [datos, setDatos] = useState<DatosGenerarCambio | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -180,7 +181,7 @@ function FormularioCambio({ ordenId, soloEquivocado, onCerrar }: { ordenId: stri
       if ("error" in r) return mostrarToast(r.error, "destructive");
       mostrarToast(r.texto);
       onCerrar();
-      router.refresh();
+      await releer();
     });
   }
 

@@ -146,6 +146,16 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
  * Guarda lo que quedó en Shopify, el evento del historial, la línea de la cronología y la auditoría, todo a la vez (5 dic 2026, las asesoras: «tarda
  * mucho en confirmar»; antes era uno tras otro). No re-arma las pantallas: la que llamó refresca sola (`router.refresh()`) sin hacer esperar a la asesora.
  */
+/**
+ * Para cambiar etiquetas valen las que tiene Shopify ahora, no la copia del sistema (22 dic 2026): con la copia atrasada, quitar una etiqueta no llegaba a Shopify
+ * y aun así decía que sí.
+ */
+async function conEtiquetasDeShopify(ctx: Contexto): Promise<{ id: string; tags: string[] }> {
+  const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
+  ctx.orden.etiquetas = pedido.tags.map((t) => t.trim()).filter(Boolean);
+  return pedido;
+}
+
 async function registrar(ctx: Contexto, final: string[], linea: string, accion: string, cambios: Record<string, unknown> = {}) {
   const supabase = createServiceClient();
   const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
@@ -220,6 +230,13 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   if ("error" in ctx) return ctx;
   if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó: no se confirma, ni se pone en novedad, ni se anula." };
 
+  let pedido: { id: string; tags: string[] };
+  try {
+    pedido = await conEtiquetasDeShopify(ctx);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo leer el pedido en Shopify." };
+  }
+
   const rol = (ctx.usuario.rolNombre ?? "").toLowerCase().trim();
   const supervision = ["admin", "ceo"].includes(rol) || rol.includes("coordin");
   // Los motivos del manual y, para cancelar, también los que el equipo creó o puso en Shopify (12 dic 2026): se vuelven a leer aquí, no se confía en la pantalla.
@@ -244,8 +261,7 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
   // Si Shopify no levantó la espera (al confirmar), el motivo: la cronología y el botón no deben decir que sí (16 dic 2026).
   let sinEspera: string | null = null;
   try {
-    // El pedido se busca una vez y las etiquetas y la espera se hacen a la vez (5 dic 2026: antes se buscaba dos veces y todo iba en fila).
-    const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
+    // El pedido ya se leyó arriba: las etiquetas y la espera se hacen a la vez (5 dic 2026: antes se buscaba dos veces y todo iba en fila).
     let avisoEspera: string | undefined;
     const [r, liberada] = await Promise.all([
       cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar, pedido),
@@ -319,13 +335,18 @@ async function moverFaseEntrega(ctx: Contexto, estadoAntes: string, faseDespues:
 async function levantarEsperaDe(ctx: Contexto, nota: string): Promise<ResultadoGestion> {
   if (ctx.orden.estadoEntrega === "entregada") return { error: "El pedido ya se entregó." };
   if (ctx.orden.estadoEntrega === "cancelada") return { error: "El pedido está anulado." };
+  let pedido: { id: string; tags: string[] };
+  try {
+    pedido = await conEtiquetasDeShopify(ctx);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo leer el pedido en Shopify." };
+  }
   const plan = planLevantarEspera(ctx.orden.etiquetas, ctx.codigoPais);
   if ("error" in plan) return { error: plan.error };
   let final = ctx.orden.etiquetas;
   let aviso: string | undefined;
   let sinEspera: string | null = null;
   try {
-    const pedido = await pedidoEnShopify(ctx.app, ctx.orden.numero);
     let avisoEspera: string | undefined;
     const [r, liberada] = await Promise.all([
       plan.agregar.length || plan.quitar.length ? cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar, pedido) : Promise.resolve(null),
@@ -390,6 +411,14 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
   const ctx = await cargarContexto(ordenId, paso === "acreditar" ? MODULOS_FINANZAS : MODULOS_ASESORA);
   if ("error" in ctx) return paso === "acreditar" && /permiso/.test(ctx.error) ? { error: "Acreditar y pasar a «Pagado» lo hace Finanzas (quien edita Ventas por tienda o la Reportería de pedidos)." } : ctx;
   if (ctx.orden.estadoEntrega === "cancelada" && paso !== "deshacer_anular") return { error: "El pedido está anulado." };
+  // Los pasos que cambian etiquetas en Shopify parten de las que tiene allá. «levantar_espera» las lee por su cuenta.
+  if (!["levantar_espera", "entregado", "deshacer_entregado", "guia"].includes(paso)) {
+    try {
+      await conEtiquetasDeShopify(ctx);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "No se pudo leer el pedido en Shopify." };
+    }
+  }
 
   const anulado = anuladoPorEtiqueta(ctx.orden.etiquetas);
   if (anulado && paso !== "deshacer_anular") return { error: "El pedido está cancelado." };

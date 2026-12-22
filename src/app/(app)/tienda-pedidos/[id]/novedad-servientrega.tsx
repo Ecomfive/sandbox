@@ -1,20 +1,22 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { formatearFecha, formatearFechaHora } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
+import { formatearFecha } from "@/lib/formato";
 import type { NovedadDeOrden } from "@/lib/tienda/novedades-servientrega-datos";
 import { marcarNovedadGestionada } from "../novedad-actions";
 import { BotonAbrirSiscore } from "./abrir-siscore";
+import { useReleerPedido } from "./recargar-ficha";
 
 /**
  * La novedad de Servientrega del pedido, arriba de la ficha (1 dic 2026, pedido de Beatriz: que las asesoras la vean en rojo). Mientras nadie la gestiona
  * sale en rojo con «Ya la gestioné» (pide qué se hizo, que queda en la cronología); gestionada, en gris con quién y cuándo.
  */
 export function NovedadServientrega({ ordenId, novedad, puedeEscribir }: { ordenId: string; novedad: NovedadDeOrden; puedeEscribir: boolean }) {
-  const router = useRouter();
+  const momento = useMomento();
+  const releer = useReleerPedido();
   const { mostrarToast } = useToast();
   const [abierto, setAbierto] = useState(false);
   const [nota, setNota] = useState("");
@@ -29,7 +31,7 @@ export function NovedadServientrega({ ordenId, novedad, puedeEscribir }: { orden
         <p className="m-0 min-w-0 flex-1">
           <b>Novedad de Servientrega gestionada</b>
           {g?.por ? ` por ${g.por}` : ""}
-          {g?.en ? ` (${formatearFechaHora(g.en)})` : ""}: {novedad.texto}
+          {g?.en ? ` (${momento(g.en)})` : ""}: {novedad.texto}
           {cuando}
         </p>
         <BotonAbrirSiscore guia={novedad.guia} variante="entrega" />
@@ -49,7 +51,7 @@ export function NovedadServientrega({ ordenId, novedad, puedeEscribir }: { orden
       setAbierto(false);
       setNota("");
       mostrarToast("Novedad gestionada: quedó en la cronología");
-      router.refresh();
+      await releer();
     });
   }
 

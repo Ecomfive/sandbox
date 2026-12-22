@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarBodegasPedido, cargarComprometido, cargarStock, cargarStockLibre, stockInventario } from "@/lib/pedidos-inventario/datos";
-import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
+import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, leerCantidad, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroTraslado } from "@/lib/wms/traslado";
@@ -463,9 +463,12 @@ async function recibirEntregados(supabase: Supa, u: UsuarioActual, p: { id: stri
   const id = p.id;
   const n = numeroPedido(p.numero);
   const { data: filas } = await supabase.from("despacho_pedidos_inventario_envios").select("id, item_id, bodega_id, cantidad_enviada, cantidad_recibida, nota, bodega:wms_bodegas(nombre)").eq("pedido_id", id).is("traslado_id", null);
-  const pendientes = (filas ?? []) as { id: string; item_id: string; bodega_id: string; cantidad_enviada: number; cantidad_recibida: number | null; nota: string | null; bodega: unknown }[];
-  if (!pendientes.length) return { error: "No hay nada entregado por recibir: recarga la página." };
-  if (pendientes.some((e) => e.cantidad_recibida === null)) return { error: "Faltan productos por confirmar." };
+  const entregadas = (filas ?? []) as { id: string; item_id: string; bodega_id: string; cantidad_enviada: number; cantidad_recibida: number | null; nota: string | null; bodega: unknown }[];
+  if (!entregadas.length) return { error: "No hay nada entregado por recibir: recarga la página." };
+  // Se traslada lo que despacho ya confirmó (22 dic 2026: un solo producto sin confirmar frenaba el traslado de los otros 16). Lo demás sigue por recibir.
+  const pendientes = entregadas.filter((e) => e.cantidad_recibida !== null);
+  if (!pendientes.length) return { error: "Confirma al menos un producto." };
+  const sinConfirmar = entregadas.length - pendientes.length;
   const skuDe = new Map(p.items.map((it) => [it.id, it]));
   const bodegas = [...new Set(pendientes.filter((e) => Number(e.cantidad_recibida) > 0).map((e) => e.bodega_id))];
   for (const b of bodegas) if (!(await puedeVerBodega(supabase, u.paisesPermitidos, b))) return { error: "No tienes acceso al país de esa bodega." };
@@ -499,7 +502,9 @@ async function recibirEntregados(supabase: Supa, u: UsuarioActual, p: { id: stri
   const { data: quedan } = await supabase.from("despacho_pedidos_inventario_envios").select("item_id, cantidad_recibida").in("item_id", tocados);
   for (const itemId of tocados) {
     const suyos = (quedan ?? []).filter((e) => e.item_id === itemId);
-    await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: suyos.length ? suyos.reduce((t, e) => t + Number(e.cantidad_recibida ?? 0), 0) : null }).eq("id", itemId);
+    // Con una parte todavía sin confirmar (otra bodega), el producto no se da por entregado.
+    const completo = suyos.length > 0 && suyos.every((e) => e.cantidad_recibida !== null);
+    await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: completo ? suyos.reduce((t, e) => t + Number(e.cantidad_recibida ?? 0), 0) : null }).eq("id", itemId);
   }
   const diferencias = diferenciasDeEnvio(
     p.items,
@@ -519,7 +524,106 @@ async function recibirEntregados(supabase: Supa, u: UsuarioActual, p: { id: stri
   await avisar(supabase, [p.responsable_id, ...(await quienesAtienden(supabase))], u, avisoPedido({ numero: p.numero, items: tocados.length }, nombreDe(u), "recibido", diferencias.length ? `Diferencias: ${diferencias.join("; ")}` : undefined), "/inventario-pedidos-despacho");
   revalidatePath("/inventario");
   revalidatePath("/inventario/traslados");
-  return { ok: true, mensaje: `Recibido${traslados.length ? `: se hizo ${traslados.length === 1 ? "el traslado" : "los traslados"} ${traslados.join(", ")}` : ""}.${cerrado ? ` ${n} quedó entregado completo.` : ""}` };
+  const faltan = sinConfirmar ? ` ${sinConfirmar === 1 ? "Queda 1 producto" : `Quedan ${sinConfirmar} productos`} por confirmar.` : "";
+  return { ok: true, mensaje: `Recibido${traslados.length ? `: se hizo ${traslados.length === 1 ? "el traslado" : "los traslados"} ${traslados.join(", ")}` : ""}.${cerrado ? ` ${n} quedó entregado completo.` : ""}${faltan}` };
+}
+
+/**
+ * Llegó otro producto en lugar del pedido (22 dic 2026, pedido de Jhokser): el pedido queda en 0 con su nota y lo que de verdad llegó entra como una línea
+ * confirmada de la misma bodega, que se traslada al recibir. Las dos salen en Novedades para pedir el ajuste. No mueve inventario todavía.
+ */
+export async function recibirOtroProducto(envioId: string, skuId: string, cantidad: unknown, nota: unknown): Promise<Resultado> {
+  return conPermiso(MODULO_DESPACHO, async (u) => {
+    if (!ES_UUID(envioId) || !ES_UUID(skuId)) return { error: "Elige el producto que llegó." };
+    const n = leerCantidad(cantidad, 1);
+    if (n === null) return { error: "Escribe cuántas unidades llegaron." };
+    const supabase = createServiceClient();
+    const { data: e, error: eLeer } = await supabase
+      .from("despacho_pedidos_inventario_envios")
+      .select("id, item_id, bodega_id, traslado_id, cantidad_recibida, nota, bodega:wms_bodegas(nombre), pedido:despacho_pedidos_inventario!inner(id, numero, estado, bodega_destino_id)")
+      .eq("id", envioId)
+      .maybeSingle();
+    if (eLeer) return { error: errorDeBase(eLeer.message, "No se pudo leer el pedido.") };
+    if (!e) return { error: "Ese producto ya no está en el envío: recarga la página." };
+    const pedido = (Array.isArray(e.pedido) ? e.pedido[0] : e.pedido) as { id: string; numero: number; estado: string; bodega_destino_id: string };
+    if (e.traslado_id || !["enviado", "solicitud", "en_proceso"].includes(pedido.estado)) return { error: "Ese producto ya se recibió: recarga la página." };
+    if (!(await puedeVerBodega(supabase, u.paisesPermitidos, pedido.bodega_destino_id))) return { error: "No tienes acceso al país de ese pedido." };
+
+    const [{ data: items }, { data: sku }, { count: variantes }] = await Promise.all([
+      supabase.from("despacho_pedidos_inventario_items").select("id, sku_id, producto, orden").eq("pedido_id", pedido.id),
+      supabase.from("skus_maestros").select("id, nombre, codigo, tipo").eq("id", skuId).maybeSingle(),
+      supabase.from("skus_maestros").select("id", { count: "exact", head: true }).eq("padre_id", skuId),
+    ]);
+    const lineas = (items ?? []) as { id: string; sku_id: string; producto: string; orden: number }[];
+    const original = lineas.find((it) => it.id === e.item_id);
+    if (!original || !sku) return { error: "No se encontró el producto: recarga la página." };
+    if (original.sku_id === skuId) return { error: "Es el mismo producto: usa «Otra cantidad o comentario»." };
+    if (sku.tipo === "combo" || variantes) return { error: "Elige el producto exacto que llegó (no un combo ni el producto que agrupa variantes)." };
+    const nombre = String(sku.nombre).slice(0, 300);
+    const bodega = ((Array.isArray(e.bodega) ? e.bodega[0] : e.bodega) as { nombre: string } | null)?.nombre ?? "la bodega";
+    // El traslado no deja la bodega en negativo: si el sistema no tiene esas unidades ahí, se dice ahora y no al recibir.
+    const { data: hay, error: eHay } = await supabase.rpc("despacho_disponible", { p_sku: skuId, p_bodega: e.bodega_id as string });
+    if (eHay) return { error: errorDeBase(eHay.message, "No se pudo revisar el inventario.") };
+    if (Number(hay ?? 0) < n) return { error: `En ${bodega} el sistema solo tiene ${Number(hay ?? 0).toLocaleString("es-PA")} de «${nombre.slice(0, 60)}»: avisa a inventario para que lo ajuste. Los demás productos ya los puedes recibir.` };
+
+    const confirmado = { confirmado_por: u.id, confirmado_por_nombre: nombreDe(u), confirmado_en: new Date().toISOString() };
+    const enLugarDe = `En lugar de ${original.producto}`.slice(0, 300);
+    // Si el que llegó ya venía en el pedido por esa bodega, se le suman las unidades; si no, entra como línea nueva.
+    const ya = lineas.find((it) => it.sku_id === skuId);
+    const { data: suyo } = ya ? await supabase.from("despacho_pedidos_inventario_envios").select("id, traslado_id, cantidad_enviada, cantidad_recibida, nota").eq("item_id", ya.id).eq("bodega_id", e.bodega_id as string).maybeSingle() : { data: null };
+    let deshacer: () => PromiseLike<unknown>;
+    if (suyo && !suyo.traslado_id) {
+      if (suyo.cantidad_recibida === null) return { error: "Ese producto también viene en este pedido: confirma primero su línea y vuelve a intentar." };
+      const antes = { cantidad_enviada: Number(suyo.cantidad_enviada), cantidad_recibida: Number(suyo.cantidad_recibida), nota: (suyo.nota as string | null) ?? null };
+      const { error } = await supabase
+        .from("despacho_pedidos_inventario_envios")
+        .update({ cantidad_enviada: antes.cantidad_enviada + n, cantidad_recibida: antes.cantidad_recibida + n, nota: [antes.nota, `+${n} ${enLugarDe.charAt(0).toLowerCase()}${enLugarDe.slice(1)}`].filter(Boolean).join(" · ").slice(0, 300), ...confirmado })
+        .eq("id", suyo.id);
+      if (error) return { error: "No se pudo anotar el producto que llegó." };
+      deshacer = () => supabase.from("despacho_pedidos_inventario_envios").update(antes).eq("id", suyo.id);
+    } else {
+      let itemId = suyo ? null : (ya?.id ?? null);
+      const nuevo = itemId === null;
+      if (nuevo) {
+        const { data: it, error } = await supabase
+          .from("despacho_pedidos_inventario_items")
+          .insert({ pedido_id: pedido.id, orden: Math.max(0, ...lineas.map((l) => Number(l.orden) || 0)) + 1, sku_id: skuId, producto: nombre, codigo: (sku.codigo as string | null) ?? null, cantidad_pedida: n, nota: enLugarDe })
+          .select("id")
+          .single();
+        if (error || !it) return { error: "No se pudo agregar el producto que llegó." };
+        itemId = it.id as string;
+      }
+      const quitarItem = () => supabase.from("despacho_pedidos_inventario_items").delete().eq("id", itemId!);
+      const { data: env, error } = await supabase
+        .from("despacho_pedidos_inventario_envios")
+        .insert({ pedido_id: pedido.id, item_id: itemId, bodega_id: e.bodega_id as string, cantidad_enviada: n, cantidad_recibida: n, nota: enLugarDe, ...confirmado })
+        .select("id")
+        .single();
+      if (error || !env) {
+        if (nuevo) await quitarItem();
+        return { error: "No se pudo agregar el producto que llegó." };
+      }
+      deshacer = nuevo ? quitarItem : () => supabase.from("despacho_pedidos_inventario_envios").delete().eq("id", env.id);
+    }
+
+    const extra = limpiarTexto(nota);
+    const { error } = await supabase
+      .from("despacho_pedidos_inventario_envios")
+      .update({ cantidad_recibida: 0, nota: `Llegó otro producto: ${nombre} (${n})${extra ? ` · ${extra}` : ""}`.slice(0, 300), ...confirmado })
+      .eq("id", envioId)
+      .is("traslado_id", null);
+    if (error) {
+      await deshacer();
+      return { error: "No se pudo guardar la confirmación." };
+    }
+    await registrarAuditoria({
+      accion: "otro_producto_pedido_inventario",
+      entidad: "despacho_pedidos_inventario",
+      entidadId: pedido.id,
+      detalle: `${numeroPedido(pedido.numero)}: en lugar de «${original.producto}» llegaron ${n} de «${nombre}» (${bodega})`.slice(0, 500),
+    });
+    return { ok: true, mensaje: `Anotado: llegaron ${n.toLocaleString("es-PA")} de ${nombre}. Se traslada al recibir.` };
+  });
 }
 
 /** Despacho cancela un pedido que inventario todavía no tomó. */

@@ -593,7 +593,7 @@ function FilasPedido({
           {puedeEditar(p.estado) && <EditarPedido p={p} opciones={opciones} stock={hayEnInventario} />}
           {/* Desde el 27 nov 2026 despacho confirma lo que inventario marcó entregado, aunque el pedido siga abierto; al recibirlo se hace el traslado. */}
           {envios.some((e) => !e.traslado) && p.estado !== "cancelado" && p.estado !== "recibido" ? (
-            <ConfirmarRecepcion p={p} fotos={fotos} />
+            <ConfirmarRecepcion p={p} fotos={fotos} opciones={opciones} />
           ) : (
             puedeRecibir(p.estado) &&
             !porConfirmar && (
