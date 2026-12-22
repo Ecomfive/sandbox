@@ -188,6 +188,8 @@ export interface VarianteFila {
   skuMaestroId: string | null;
   noFisico: boolean;
   enShopify: boolean;
+  /** El producto está activo en Shopify (no en borrador ni archivado). */
+  activa: boolean;
 }
 
 /** Las variantes de Shopify de esas tiendas, con su vínculo. */
@@ -206,10 +208,11 @@ export async function cargarVariantes(supabase: SupabaseClient, tiendaIds: strin
     sku_maestro_id: string | null;
     no_fisico: boolean;
     en_shopify: boolean;
+    estado_shopify: string | null;
   }>((d, h) =>
     supabase
       .from("tienda_variantes")
-      .select("id, tienda_id, shopify_variante_id, producto_titulo, variante_titulo, sku, precio, foto_url, foto_huella, sku_maestro_id, no_fisico, en_shopify")
+      .select("id, tienda_id, shopify_variante_id, producto_titulo, variante_titulo, sku, precio, foto_url, foto_huella, sku_maestro_id, no_fisico, en_shopify, estado_shopify")
       .in("tienda_id", tiendaIds)
       .order("producto_titulo")
       .order("id")
@@ -228,6 +231,7 @@ export async function cargarVariantes(supabase: SupabaseClient, tiendaIds: strin
     skuMaestroId: f.sku_maestro_id,
     noFisico: f.no_fisico,
     enShopify: f.en_shopify,
+    activa: f.en_shopify && f.estado_shopify === "active",
   }));
 }
 

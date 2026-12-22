@@ -10,6 +10,7 @@ import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { mismaTiendaUnidad, nombreComparable } from "./ordenes-finanzas";
 import { accesoDeApp, appDeTienda } from "./shopify-app";
 import { packsDeDos, productoSegunUnidades, type PacksDeDos } from "./unidades-pack";
+import { destinoDeSku } from "./sku-shopify";
 import { buscadorPorSku, esVarianteDeServicio, unionesPorSku } from "./vincular-variante";
 
 const VERSION_API = "2026-07";
@@ -214,10 +215,11 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
   const vs = await traerTodasLasFilas<{ sku: string | null; producto_titulo: string; sku_maestro_id: string }>((d, h) =>
     supabase.from("tienda_variantes").select("sku, producto_titulo, sku_maestro_id").eq("tienda_id", tiendaId).not("sku_maestro_id", "is", null).order("id").range(d, h),
   );
-  const porSku = new Map<string, string>();
+  // Un SKU puede estar en dos variantes unidas a productos distintos (un pack y el individual comparten SKU): ver `destinoDeSku`.
+  const porSku = new Map<string, Set<string>>();
   const porTitulo = new Map<string, Set<string>>();
   for (const v of vs) {
-    if (v.sku) porSku.set(skuLimpio(v.sku as string), v.sku_maestro_id as string);
+    if (v.sku) porSku.set(skuLimpio(v.sku as string), (porSku.get(skuLimpio(v.sku as string)) ?? new Set()).add(v.sku_maestro_id as string));
     const t = nombreComparable(v.producto_titulo as string);
     porTitulo.set(t, (porTitulo.get(t) ?? new Set()).add(v.sku_maestro_id as string));
   }
@@ -243,7 +245,8 @@ export async function aplicarVinculosDeTienda(supabase: SupabaseClient, tiendaId
       let valor = "";
       let soloVacias = false;
       if (l.sku) {
-        destino = porSku.get(skuLimpio(l.sku));
+        const ids = porSku.get(skuLimpio(l.sku));
+        destino = ids ? destinoDeSku(ids, l.producto ? porTitulo.get(nombreComparable(l.producto)) : undefined, packs) : undefined;
         valor = l.sku;
       }
       // Nuestro «N.º/SKU»: solo para una línea sin producto (lo ya unido no se cambia por esto).

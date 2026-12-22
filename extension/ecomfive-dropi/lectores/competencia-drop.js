@@ -1,3 +1,5 @@
+// Honduras y Nicaragua (0.15.3, 22 dic 2026): el mismo recorrido con la cuenta de dropshipper de cada país; el «C$» de Nicaragua ya no cuenta como dólares y el país sale de la
+// moneda de los precios (el sistema vuelve a revisarlo al guardar).
 // La competencia en Drop (0.8.4, 24 nov 2026, pedido de Hernán): en app.soydrop.com/dropshipping, con la sesión de DROPSHIPPER (la de proveedor solo ve
 // nuestros productos), lee todo el catálogo: cada producto con su proveedor, ID público, stock, precio al dropshipper y sugerido, foto, categoría y fecha de
 // creación, y lo sube a la dirección firmada que da el sistema (Análisis de competencia y «Bajar precio» de Gestión de IDs Drop). Solo lee: no cambia nada.
@@ -45,7 +47,7 @@ async function leerCompetenciaDrop(subida) {
       const lineas = tarjeta.innerText.split("\n").map((l) => l.trim()).filter(Boolean);
       const i = lineas.findIndex((l) => /^ID-[A-Z0-9]+$/.test(l));
       const tras = (t) => lineas[lineas.findIndex((l) => l.startsWith(t)) + 1] ?? "";
-      if (/\$/.test(tras("Precio proveedor"))) throw new Error("Los precios están en dólares: quita «Ver en USD» en Drop y vuelve a pulsar «Actualizar».");
+      if (/(^|[^cC])\$|usd/i.test(tras("Precio proveedor"))) throw new Error("Los precios están en dólares: quita «Ver en USD» en Drop y vuelve a pulsar «Actualizar».");
       productos.set(dropId, {
         dropId,
         codigo: lineas[i] ?? null,
@@ -84,7 +86,8 @@ async function leerCompetenciaDrop(subida) {
     );
 
     estado.fase = "subida";
-    const cuerpo = { tipo: "competencia-drop", pais: "cr", inicio: estado.inicio, duracionMs: Math.round(performance.now() - t0), paginas, productos: [...productos.values()] };
+    const primerPrecio = [...productos.values()].find((p) => p.precio)?.precio ?? "";
+    const cuerpo = { tipo: "competencia-drop", pais: /^\s*C\$/i.test(primerPrecio) ? "ni" : /^\s*L\s?\d/.test(primerPrecio) ? "hn" : "cr", inicio: estado.inicio, duracionMs: Math.round(performance.now() - t0), paginas, productos: [...productos.values()] };
     const r = await fetch(subida.competenciadrop, { method: "PUT", headers: { "x-upsert": "true", "content-type": "application/json" }, body: new Blob([JSON.stringify(cuerpo)], { type: "application/json" }) });
     if (!r.ok) throw new Error(`No se pudo pasar la lectura de Drop al sistema (${r.status}).`);
     estado.resultado = { productos: productos.size, proveedores: proveedores.size };
