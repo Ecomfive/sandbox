@@ -302,7 +302,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1066", que: "Pedidos Dropi: el detalle de cada orden se lee solo de las ENTREGADAS", prueba: { tipo: "tabla", nombre: "dropi_orden_montos" } },
   { migracion: "1067", que: "Reportería de pedidos más rápida: los costos de las líneas en una sola pasada", prueba: { tipo: "funcion", nombre: "ven_reporteria_costos" } },
   { migracion: "1068", que: "SKU y código de barras automáticos en Shopify, con deshacer", prueba: { tipo: "tabla", nombre: "tienda_sku_cambios" } },
-  { migracion: "1069", que: "Salidas por venta: el conteo del 7 dic en Kenku y, en sombra, Nuvo y Oferfy (solo cambia datos)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
+  { migracion: "1069", que: "Salidas por venta: el conteo del 7 dic en Kenku y, en sombra, Nuvo y Oferfy (solo cambia datos)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },  { migracion: "1072", que: "Pérdidas de inventario al libro: más orígenes, retenido, y qué dañadas ya se enviaron a Finanzas", prueba: { tipo: "columna", nombre: "wms_stock", columna: "danado_registrado" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
