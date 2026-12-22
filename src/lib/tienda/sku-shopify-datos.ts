@@ -321,6 +321,29 @@ async function unirSinSkuPorNombre(supabase: SupabaseClient, tiendaId: string): 
 }
 
 /**
+ * Al cambiar el SKU o el código de barras de un producto: se escribe enseguida en las variantes activas unidas a él (o a su pack) de las tiendas que tienen
+ * el automático encendido. Las demás no se tocan. Nunca lanza.
+ */
+export async function escribirSkuDeProducto(supabase: SupabaseClient, productoId: string): Promise<void> {
+  try {
+    const { data: packs } = await supabase.from("sku_maestro_componentes").select("combo_id").eq("componente_id", productoId);
+    const ids = [productoId, ...(packs ?? []).map((p) => p.combo_id as string)];
+    const { data } = await supabase.from("tienda_variantes").select("tienda_id, shopify_variante_id, tiendas(nombre, actualiza_sku)").in("sku_maestro_id", ids).eq("estado_shopify", "active").eq("en_shopify", true);
+    const porTienda = new Map<string, { nombre: string; variantes: Set<number> }>();
+    for (const v of data ?? []) {
+      const t = (Array.isArray(v.tiendas) ? v.tiendas[0] : v.tiendas) as { nombre: string; actualiza_sku: boolean } | null;
+      if (!t?.actualiza_sku) continue;
+      const g = porTienda.get(v.tienda_id as string) ?? { nombre: t.nombre, variantes: new Set<number>() };
+      g.variantes.add(Number(v.shopify_variante_id));
+      porTienda.set(v.tienda_id as string, g);
+    }
+    for (const [id, g] of porTienda) await sincronizarSkuAutomatico(supabase, { id, nombre: g.nombre }, { soloVariantes: g.variantes });
+  } catch {
+    // La tarea de cada 30 minutos lo recoge.
+  }
+}
+
+/**
  * El automático de una tienda que lo tiene encendido: trae sus productos (une los que reconoce), y escribe el SKU y las barras que faltan o están viejos,
  * salvo lo dudoso y lo que alguien deshizo. Con `soloVariantes` (recién unidas a mano) no vuelve a traer la tienda. Nunca lanza.
  */
