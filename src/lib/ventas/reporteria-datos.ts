@@ -41,6 +41,21 @@ type Orden = Record<string, unknown> & {
   ven_ordenes_clientes: Record<string, unknown> | Record<string, unknown>[] | null;
 };
 
+/**
+ * Los costos de las líneas de un mes en una sola pasada (función `ven_reporteria_costos`, migración 1066): la misma regla de `ven_lineas_costo` pero calculando el costo de la hoja
+ * una vez por producto y fecha. `null` si la función todavía no existe (se lee la vista, más lenta, con los mismos números).
+ */
+async function costosEnUnaPasada(supabase: SupabaseClient, unidades: string[], periodo: string): Promise<CostoLinea[] | null> {
+  try {
+    const { data, error } = await supabase.rpc("ven_reporteria_costos", { p_unidades: unidades, p_periodo: periodo });
+    return error || !Array.isArray(data) ? null : (data as CostoLinea[]);
+  } catch {
+    return null;
+  }
+}
+
+type CostoLinea = { orden_id: string; linea: number; costo: number | null; costo_fuente: string; costo_hoja?: number | null };
+
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const txt = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
 
@@ -68,17 +83,20 @@ export async function cargarReporteria(
       return { ordenes: await leer(`${COLS_BASE}, ${COLS_REL})`), faltaMigracion: true };
     }
   };
-  type Costo = { orden_id: string; linea: number; costo: number | null; costo_fuente: string; costo_hoja?: number | null };
+  type Costo = CostoLinea;
+  // Lo de antes: la vista por tandas de 1.000. Con la 0992 trae también el costo de la hoja de Costos de producto (`costo_hoja`), que manda; sin ella, lo de antes.
+  const leerCostosDeLaVista = () =>
+    traerTodasLasFilas<Costo>((d, h) =>
+        supabase.from("ven_lineas_costo").select("orden_id, linea, costo, costo_fuente, costo_hoja").in("unidad_id", unidades).eq("periodo", periodo).order("orden_id").order("linea").range(d, h) as unknown as PromiseLike<{ data: Costo[] | null; error: unknown }>,
+      ).catch(() =>
+        traerTodasLasFilas<Costo>((d, h) =>
+          supabase.from("ven_lineas_costo").select("orden_id, linea, costo, costo_fuente").in("unidad_id", unidades).eq("periodo", periodo).order("orden_id").order("linea").range(d, h) as unknown as PromiseLike<{ data: Costo[] | null; error: unknown }>,
+        ).catch(() => [] as Costo[]),
+      );
   const [{ ordenes, faltaMigracion }, costos, ediciones] = await Promise.all([
     leerOrdenes(),
-    // Con la 0992 trae también el costo de la hoja de Costos de producto (`costo_hoja`), que manda; sin ella, lo de antes.
-    traerTodasLasFilas<Costo>((d, h) =>
-      supabase.from("ven_lineas_costo").select("orden_id, linea, costo, costo_fuente, costo_hoja").in("unidad_id", unidades).eq("periodo", periodo).order("orden_id").order("linea").range(d, h) as unknown as PromiseLike<{ data: Costo[] | null; error: unknown }>,
-    ).catch(() =>
-      traerTodasLasFilas<Costo>((d, h) =>
-        supabase.from("ven_lineas_costo").select("orden_id, linea, costo, costo_fuente").in("unidad_id", unidades).eq("periodo", periodo).order("orden_id").order("linea").range(d, h) as unknown as PromiseLike<{ data: Costo[] | null; error: unknown }>,
-      ).catch(() => [] as Costo[]),
-    ),
+    // Con la 1066, una sola pasada que calcula el costo una vez por producto y fecha (21 dic 2026: leer la vista por tandas tardaba ~20 s); sin ella, la lectura de antes.
+    costosEnUnaPasada(supabase, unidades, periodo).then((r) => r ?? leerCostosDeLaVista()),
     // Por el pedido (tienda y mes), en una sola consulta: de a 300 ids eran 26 viajes seguidos y la página tardaba 15 segundos.
     supabase
       .from("ven_orden_ediciones")
