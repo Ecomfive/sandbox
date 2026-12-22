@@ -223,3 +223,10 @@ export function accionesPorPais(celdas: Record<string, CeldaPais>, clase: string
   if (estados.includes("descartado")) salida.push("descartado");
   return salida;
 }
+
+/**
+ * Qué compra hace que un producto cuente como «Comprado» en un país (22 dic 2026, pedido de Alcides): la regla de `compraCuenta` y, además, que no
+ * esté en «Backlog», la etapa de lo pospuesto (el disfraz de dinosaurio de Costa Rica salía comprado y se había pospuesto).
+ */
+export const compraParaElPais = (c: { etapa: string; anulada: boolean }, cuenta: (c: { etapa: string; anulada: boolean }) => boolean): boolean =>
+  c.etapa !== "backlog" && cuenta(c);

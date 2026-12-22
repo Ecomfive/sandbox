@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compraCuenta } from "@/lib/compras/cuenta";
-import { accionesPorPais, armarPorPais, errorDecision, paisesPorDecidir } from "./por-pais";
+import { accionesPorPais, armarPorPais, compraParaElPais as cpp, errorDecision, paisesPorDecidir } from "./por-pais";
 
 const productos = [
   { id: "a", padreId: null },
@@ -90,4 +90,11 @@ test("tarjetas: por decidir solo en activos que ya existen en otro país", () =>
   assert.deepEqual(paisesPorDecidir(r2.get("b")!, "fisico"), ["CR"]);
   assert.deepEqual(accionesPorPais(r2.get("b")!, "fisico"), ["por_decidir", "un_pais"]);
   assert.deepEqual(paisesPorDecidir(r2.get("b")!, "inactivo"), []);
+});
+
+test("una compra en Backlog (pospuesta) no hace que el producto cuente como comprado en el país", () => {
+  const siempre = () => true;
+  assert.equal(cpp({ etapa: "backlog", anulada: false }, siempre), false);
+  assert.equal(cpp({ etapa: "tracking", anulada: false }, siempre), true);
+  assert.equal(cpp({ etapa: "tracking", anulada: true }, (c) => !c.anulada), false);
 });
