@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { formatearFechaHora } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
 import { cobroCambio, esDelCliente, MOTIVOS_CAMBIO, TIPOS_CAMBIO, textoCostoOriginal, type MotivoCambio, type TipoCambio } from "@/lib/tienda/cambios-producto";
 import type { CambioVista, DatosGenerarCambio } from "@/lib/tienda/cambios-producto-datos";
 import { cancelarCambio, crearCambio, datosParaCambio } from "../cambio-actions";
@@ -49,6 +49,7 @@ export function CambiosProducto({ ordenId, numero, cambios, puedeGenerar, entreg
 }
 
 function TarjetaCambio({ c, numeroOriginal, puedeCancelar }: { c: CambioVista; numeroOriginal: string; puedeCancelar: boolean }) {
+  const momento = useMomento();
   const releer = useReleerPedido();
   const { mostrarToast } = useToast();
   const [cancelando, setCancelando] = useState(false);
@@ -108,7 +109,7 @@ function TarjetaCambio({ c, numeroOriginal, puedeCancelar }: { c: CambioVista; n
       )}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>
-          {c.creadoPor ?? "—"} · {formatearFechaHora(c.creadoEn)}
+          {c.creadoPor ?? "—"} · {momento(c.creadoEn)}
         </span>
         {!cancelado && (
           <Link href={`/imprimir/cambio/${c.id}`} target="_blank" className={`ml-auto inline-flex min-h-8 items-center rounded-md border border-border bg-card px-3 font-semibold text-foreground hover:bg-primario-suave ${anilloFoco}`}>

@@ -9,7 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { EnvioDrop } from "@/lib/tienda/envio-drop";
 import type { EstadoIcomfly } from "@/lib/tienda/estado-icomfly";
-import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
+import { formatearFecha, formatearMoneda } from "@/lib/formato";
 import { AdjuntoIcon, CheckIcon, CopiarIcon, EnvioIcon, HistorialIcon, InteligenciaIcon, MargenIcon, PersonaIcon, ProductoIcon, TareasIcon, ChatIcon, TelefonoIcon, TransferirIcon } from "@/lib/nav-icons";
 import type { Asistente, Nivel } from "@/lib/tienda/asistente";
 import { NOMBRE_FUENTE_COSTO } from "@/lib/tienda/costos";
@@ -244,6 +245,7 @@ function AsistenteConfirmacion({ a }: { a: Asistente }) {
 
 /** El chat del cliente en el CRM (solo lectura): los últimos mensajes y el enlace a la Bandeja. Desde el 13 nov 2026 es el respaldo: si la tienda está conectada a iComfly, la ficha muestra su chat (`ChatTienda`). */
 function ChatCliente({ orden }: { orden: OrdenTienda }) {
+  const momento = useMomento();
   const w = orden.whatsapp;
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -267,7 +269,7 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
               <p className="m-0 break-words whitespace-pre-wrap">{m.texto || <span className="text-muted-foreground">({m.tipo ?? "adjunto"})</span>}</p>
               <span className="mt-0.5 block text-right text-[10px] text-muted-foreground">
                 {!m.entrante && m.autor ? `${m.autor} · ` : ""}
-                {formatearFechaHora(m.momento)}
+                {momento(m.momento)}
               </span>
             </li>
           ))}
@@ -283,6 +285,7 @@ function ChatCliente({ orden }: { orden: OrdenTienda }) {
  * entregado, estado de la guía, distrito), en vez de Monday o SISCORE. Si iComfly lo da por entregado y Shopify todavía no, lo avisa: la coordinadora lo pasa a mano.
  */
 function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo, rastreo }: { envio: EnvioDrop | null; motivo: string | null; icomfly: EstadoIcomfly | null; icomflyMotivo: string | null; /** El rastreo en la página de la transportadora (19 dic 2026). */ rastreo?: { ordenId: string; guia: string | null; transportadora: string | null; puedeEscribir: boolean } }) {
+  const momento = useMomento();
   const tono = (s: EnvioDrop["situacion"]) => (s === "entregado" ? "exito" : s === "fallido" ? "peligro" : s === "en_camino" ? "aviso" : "neutro");
   const faltaEnShopify = !!icomfly?.entregado && envio?.situacion !== "entregado";
   return (
@@ -340,7 +343,7 @@ function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo, rastreo }: { e
               <ol className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
                 {icomfly.linea.map((e, i) => (
                   <li key={i} className="flex gap-3 text-xs">
-                    <span className="w-28 shrink-0 text-muted-foreground tabular-nums">{e.fecha ? formatearFechaHora(e.fecha) : ""}</span>
+                    <span className="w-28 shrink-0 text-muted-foreground tabular-nums">{e.fecha ? momento(e.fecha) : ""}</span>
                     <span>{e.evento}</span>
                   </li>
                 ))}
@@ -356,6 +359,7 @@ function EnvioDropBloque({ envio, motivo, icomfly, icomflyMotivo, rastreo }: { e
 }
 
 export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial = null }: { orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean; chatInicial?: number | null }) {
+  const momento = useMomento();
   const { mostrarToast } = useToast();
   const { o, lineas, cliente, anteriores, otrosPedidos, entrega, avisoGuiaAnterior: guiaAnterior } = orden;
   const sit = entrega ? situacionDeEntrega({ ...entrega, asesores: null, novedad: !!entrega.visitas }) : null;
@@ -796,7 +800,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                       {e.detalle ? <span className="text-muted-foreground"> · {e.tipo === "etiqueta" ? e.detalle.replace(/^Etiquetas en Shopify: /, "") : e.detalle}</span> : null}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {e.usuario ?? "Sistema"} · {formatearFechaHora(e.creado_en)}
+                      {e.usuario ?? "Sistema"} · {momento(e.creado_en)}
                     </span>
                   </span>
                 </li>
@@ -807,7 +811,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   <span className="flex flex-col">
                     <b>Llegó al sistema</b>
                     <span className="text-xs text-muted-foreground">
-                      {deShopify ? "de Shopify" : "con el Excel de Finanzas"} · {formatearFechaHora(o.creado_en)}
+                      {deShopify ? "de Shopify" : "con el Excel de Finanzas"} · {momento(o.creado_en)}
                     </span>
                   </span>
                 </li>
@@ -816,7 +820,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                 <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-border-control" />
                 <span className="flex flex-col">
                   <b>{o.creado_origen ? "Creado en Shopify" : "Fecha del pedido"}</b>
-                  <span className="text-xs text-muted-foreground">{o.creado_origen ? formatearFechaHora(o.creado_origen) : `${formatearFecha(o.fecha)} (el Excel no trae la hora)`}</span>
+                  <span className="text-xs text-muted-foreground">{o.creado_origen ? momento(o.creado_origen) : `${formatearFecha(o.fecha)} (el Excel no trae la hora)`}</span>
                 </span>
               </li>
             </ol>

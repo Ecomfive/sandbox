@@ -5,7 +5,7 @@ import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas } from "@/
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { formatearFechaHora } from "@/lib/formato";
+import { formatearMomento } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
@@ -143,7 +143,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <BarraTienda ruta="/tienda-pedidos/logistica" tiendas={tiendas} tiendaId={tienda?.id ?? null} sinTodas={limitado} />
-            {puedeLeer && <LeerSiscore key={tienda?.id ?? "todas"} ultima={ultimaSiscore ? formatearFechaHora(ultimaSiscore) : null} tiendaId={tienda?.id ?? null} tiendaNombre={tienda?.nombre ?? null} />}
+            {puedeLeer && <LeerSiscore key={tienda?.id ?? "todas"} ultima={ultimaSiscore ? formatearMomento(ultimaSiscore, pais.codigo) : null} tiendaId={tienda?.id ?? null} tiendaNombre={tienda?.nombre ?? null} />}
           </div>
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <LogisticaTienda

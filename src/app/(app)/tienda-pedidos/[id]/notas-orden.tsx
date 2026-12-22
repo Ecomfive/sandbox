@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/field";
-import { formatearFechaHora } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
 import type { NotaOrden } from "@/lib/tienda/orden-detalle";
 import { agregarNotaOrden } from "../actions";
 
@@ -12,6 +12,7 @@ import { agregarNotaOrden } from "../actions";
  * (`ven_orden_notas`); nunca se mandan a Shopify. La nota nueva se suma a la lista sin recargar la ficha.
  */
 export function NotasOrden({ ordenId, notas: iniciales, puedeEscribir }: { ordenId: string; notas: NotaOrden[]; puedeEscribir: boolean }) {
+  const momento = useMomento();
   const [nuevas, setNuevas] = useState<NotaOrden[]>([]);
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function NotasOrden({ ordenId, notas: iniciales, puedeEscribir }: { orden
           {notas.map((n) => (
             <li key={n.id} className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
               <span className="block text-xs text-muted-foreground">
-                <b className="font-semibold text-foreground">{n.autor ?? "Alguien del equipo"}</b> · {formatearFechaHora(n.creado_en)}
+                <b className="font-semibold text-foreground">{n.autor ?? "Alguien del equipo"}</b> · {momento(n.creado_en)}
               </span>
               <span className="block whitespace-pre-line break-words">{n.texto}</span>
             </li>
