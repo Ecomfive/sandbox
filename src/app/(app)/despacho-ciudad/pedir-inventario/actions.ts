@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarBodegasPedido, cargarComprometido, cargarStock, cargarStockLibre, stockInventario } from "@/lib/pedidos-inventario/datos";
-import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, leerCantidad, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
+import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, leerCantidad, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarSalida, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroTraslado } from "@/lib/wms/traslado";
@@ -278,11 +278,51 @@ export async function editarPedidoInventario(id: string, lineas: unknown): Promi
   return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
 }
 
+const SIN_MIGRACION_SALIDA = "Falta correr en Supabase la migración 1071: la bodega elegida no queda guardada.";
+
+/** Guarda de qué bodega dijo inventario que sale cada producto todavía sin entregar, con la cantidad pedida de ese momento. Devuelve el mensaje de error o `null`. */
+async function anotarSalidas(supabase: Supa, pedidoId: string, salidas: unknown): Promise<string | null> {
+  if (!Array.isArray(salidas) || salidas.length > MAX_LINEAS) return "Revisa de qué bodega sale.";
+  const { origenes } = await cargarBodegasPedido(supabase);
+  const bodegas = origenes.map((b) => b.id);
+  const { data: items } = await supabase.from("despacho_pedidos_inventario_items").select("id, cantidad_pedida").eq("pedido_id", pedidoId).is("cantidad_entregada", null);
+  const pedidas = new Map(((items ?? []) as { id: string; cantidad_pedida: number }[]).map((it) => [it.id, Number(it.cantidad_pedida)]));
+  for (const s of salidas) {
+    const o = (s ?? {}) as { itemId?: unknown; partes?: unknown };
+    const pedida = typeof o.itemId === "string" ? pedidas.get(o.itemId) : undefined;
+    const partes = revisarSalida(o.partes, bodegas);
+    if (pedida === undefined || !partes) continue;
+    const { error } = await supabase.from("despacho_pedidos_inventario_items").update({ salida_elegida: { pedida, partes } }).eq("id", o.itemId as string).eq("pedido_id", pedidoId);
+    if (error) return /salida_elegida/.test(error.message) ? SIN_MIGRACION_SALIDA : "No se pudo guardar de qué bodega sale.";
+  }
+  return null;
+}
+
+/**
+ * La bodega y la cantidad que inventario elige quedan guardadas al cambiarlas (22 dic 2026: antes solo vivían en la pantalla y al recargar volvía la sugerida). No mueve inventario.
+ * No pasa por `conPermiso`: revalidar la página en cada cambio la haría lenta.
+ */
+export async function guardarSalidaElegida(id: string, itemId: string, partes: unknown): Promise<Resultado> {
+  let u: UsuarioActual;
+  try {
+    u = await requireModuloEscritura(MODULO_INVENTARIO);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No tienes permiso." };
+  }
+  if (!ES_UUID(id) || !ES_UUID(itemId)) return { error: "Producto no válido." };
+  const supabase = createServiceClient();
+  const { data: p } = await supabase.from("despacho_pedidos_inventario").select("estado, archivado_en, bodega_destino_id").eq("id", id).maybeSingle();
+  if (!p || (p.estado !== "solicitud" && p.estado !== "en_proceso") || p.archivado_en) return { error: "Ese pedido ya cambió: recarga la página." };
+  if (!(await puedeVerBodega(supabase, u.paisesPermitidos, p.bodega_destino_id as string))) return { error: "No tienes acceso al país de ese pedido." };
+  const error = await anotarSalidas(supabase, id, [{ itemId, partes }]);
+  return error ? { error } : { ok: true };
+}
+
 /**
  * Inventario marca productos como «En proceso» (ya se están preparando) o los vuelve a pendientes (27 nov 2026, pedido de Hernán; migración 0371): uno, varios o toda una bodega.
  * Lo marcado se oculta de lo pendiente en la pantalla. Marcar el primero pone el pedido «En proceso» (y le avisa a quien lo pidió). No mueve inventario.
  */
-export async function marcarEnProcesoItems(id: string, itemIds: unknown, enProceso: boolean): Promise<Resultado> {
+export async function marcarEnProcesoItems(id: string, itemIds: unknown, enProceso: boolean, salidas?: unknown): Promise<Resultado> {
   return conPermiso(MODULO_INVENTARIO, async (u) => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     if (!Array.isArray(itemIds) || !itemIds.length || itemIds.length > MAX_LINEAS || !itemIds.every(ES_UUID)) return { error: "Elige los productos." };
@@ -291,6 +331,8 @@ export async function marcarEnProcesoItems(id: string, itemIds: unknown, enProce
     if (!p) return { error: "Ese pedido ya no existe." };
     if (p.estado !== "solicitud" && p.estado !== "en_proceso") return { error: "Ese pedido ya fue enviado o cerrado: recarga la página." };
     if (!(await puedeVerBodega(supabase, u.paisesPermitidos, p.bodega_destino_id as string))) return { error: "No tienes acceso al país de ese pedido." };
+    // Al pasar a «En proceso» queda fija la bodega que se veía, aunque solo fuera la sugerida.
+    if (enProceso && salidas) await anotarSalidas(supabase, id, salidas);
     const ahora = new Date().toISOString();
     const { data: cambiados, error } = await supabase
       .from("despacho_pedidos_inventario_items")
@@ -339,12 +381,12 @@ export async function entregarItemPedido(id: string, itemId: string, partes: unk
     if (!destino || !origenes.length) return { error: "No encontré las bodegas de Panamá para entregar a despacho." };
     const { data: p } = await supabase
       .from("despacho_pedidos_inventario")
-      .select("id, numero, estado, pedido_por, archivado_en, bodega_destino_id, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_entregada, en_proceso_en)")
+      .select("id, numero, estado, pedido_por, archivado_en, bodega_destino_id, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_pedida, cantidad_entregada, en_proceso_en)")
       .eq("id", id)
       .maybeSingle();
     if (!p) return { error: "Ese pedido ya no existe." };
     if ((p.estado !== "solicitud" && p.estado !== "en_proceso") || p.archivado_en) return { error: "Ese pedido ya está cerrado: recarga la página." };
-    const items = (p.despacho_pedidos_inventario_items as { id: string; sku_id: string; producto: string; cantidad_entregada: number | null; en_proceso_en: string | null }[] | null) ?? [];
+    const items = (p.despacho_pedidos_inventario_items as { id: string; sku_id: string; producto: string; cantidad_pedida: number; cantidad_entregada: number | null; en_proceso_en: string | null }[] | null) ?? [];
     const it = items.find((x) => x.id === itemId);
     if (!it) return { error: "Ese producto ya no está en el pedido: recarga la página." };
     if (it.cantidad_entregada !== null) return { error: `«${it.producto}» ya está entregado: recarga la página.` };
@@ -370,6 +412,8 @@ export async function entregarItemPedido(id: string, itemId: string, partes: unk
       .is("cantidad_entregada", null)
       .select("id");
     if (!apartado?.length) return { error: `«${it.producto}» ya está entregado: recarga la página.` };
+    // Si se devuelve con ↶, vuelve a mostrar de dónde salió (sin la migración 1071 no se guarda).
+    await supabase.from("despacho_pedidos_inventario_items").update({ salida_elegida: { pedida: Number(it.cantidad_pedida), partes: revisadas.envios.map((e) => ({ bodegaId: e.bodegaId, cantidad: e.cantidad })) } }).eq("id", it.id);
     await supabase.from("despacho_pedidos_inventario_envios").delete().eq("item_id", it.id).is("traslado_id", null);
     const { error } = await supabase.from("despacho_pedidos_inventario_envios").insert(revisadas.envios.map((e) => ({ pedido_id: id, item_id: it.id, bodega_id: e.bodegaId, cantidad_enviada: e.cantidad })));
     if (error) {

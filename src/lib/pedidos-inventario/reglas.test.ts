@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conNombresDeHoy, avisoPedido, contarPorEstado, fechaCorta, leerCantidad, numeroPedido, puedeArchivar, puedeDeshacerEntrega, puedeDeshacerEnvio, estadoAntesDeEnviar, puedeReabrir, puedeVolverASolicitud, puedeEnviar, puedeRecibir, revisarLineas, revisarStockPedido, repartirSugerido, revisarEnvio, agruparPorBodega, revisarConfirmacion, diferenciasDeEnvio, restarComprometido, partirPorBodega, revisarQuedan, estadoItem } from "./reglas";
+import { conNombresDeHoy, avisoPedido, contarPorEstado, fechaCorta, leerCantidad, numeroPedido, puedeArchivar, puedeDeshacerEntrega, puedeDeshacerEnvio, estadoAntesDeEnviar, puedeReabrir, puedeVolverASolicitud, puedeEnviar, puedeRecibir, revisarLineas, revisarStockPedido, repartirSugerido, revisarEnvio, agruparPorBodega, revisarConfirmacion, diferenciasDeEnvio, restarComprometido, partirPorBodega, revisarQuedan, estadoItem, leerSalidaElegida, partesVigentes, revisarSalida } from "./reglas";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -257,4 +257,25 @@ test("un pedido muestra cada producto como se llama hoy; el que ya no está cons
   const pedidos = [{ items: [{ skuId: "m", producto: "Bolsas de burbujas 25x30", codigo: "BOLSAS/BURBUJAS/25X30" }, { skuId: "x", producto: "Otro", codigo: null }] }];
   const [p] = conNombresDeHoy(pedidos, { m: { nombre: "Bolsas de burbujas M", codigo: "BOLSAS/BURBUJAS/M" } });
   assert.deepEqual(p.items, [{ skuId: "m", producto: "Bolsas de burbujas M", codigo: "BOLSAS/BURBUJAS/M" }, { skuId: "x", producto: "Otro", codigo: null }]);
+});
+
+test("la bodega elegida se conserva y la cantidad sigue a lo pedido si salía todo de una", () => {
+  const elegida = { pedida: 96, partes: [{ bodegaId: "storage", cantidad: 96 }] };
+  assert.deepEqual(partesVigentes(elegida, 96, ["externo", "storage"]), [{ bodegaId: "storage", cantidad: 96 }]);
+  // PED-0017: el pedido pasó de 96 a 192 y quedaba pegado el 96.
+  assert.deepEqual(partesVigentes(elegida, 192, ["externo", "storage"]), [{ bodegaId: "storage", cantidad: 192 }]);
+  // Una cantidad puesta a mano (menos de lo pedido) se respeta.
+  assert.deepEqual(partesVigentes({ pedida: 96, partes: [{ bodegaId: "storage", cantidad: 50 }] }, 192, ["storage"]), [{ bodegaId: "storage", cantidad: 50 }]);
+  // Una bodega que ya no está: vuelve la sugerida.
+  assert.equal(partesVigentes(elegida, 96, ["externo"]), null);
+  assert.equal(partesVigentes(null, 96, ["externo"]), null);
+});
+
+test("lo guardado y lo que se va a guardar se revisan", () => {
+  assert.deepEqual(leerSalidaElegida({ pedida: 5, partes: [{ bodegaId: "a", cantidad: 5 }] }), { pedida: 5, partes: [{ bodegaId: "a", cantidad: 5 }] });
+  assert.equal(leerSalidaElegida(null), null);
+  assert.equal(leerSalidaElegida({ pedida: 5, partes: "x" }), null);
+  assert.deepEqual(revisarSalida([{ bodegaId: "a", cantidad: "0" }], ["a"]), [{ bodegaId: "a", cantidad: 0 }]);
+  assert.equal(revisarSalida([{ bodegaId: "z", cantidad: 1 }], ["a"]), null);
+  assert.equal(revisarSalida([{ bodegaId: "a", cantidad: 1 }, { bodegaId: "a", cantidad: 1 }], ["a", "b"]), null);
 });
