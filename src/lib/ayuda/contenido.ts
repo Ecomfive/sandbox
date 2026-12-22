@@ -2699,6 +2699,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-22", titulo: "Chat de pedidos: el motivo de un mensaje se abre al tocarlo", texto: "Un mensaje que no salió dice «no salió · ver motivo». Al tocarlo se despliega la razón, y con «ocultar» se vuelve a cerrar.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-22", titulo: "Pedidos: el historial muestra la hora correcta", texto: "El historial del pedido, las notas, los cambios y las novedades salían 5 horas adelantados. Ahora salen en la hora del país elegido arriba.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-22", titulo: "Ficha del pedido: quitar una etiqueta siempre llega a Shopify", texto: "Los cambios de etiquetas parten ahora de las que el pedido tiene en Shopify en ese momento. Antes, si el sistema estaba atrasado, decía «quitada» y en Shopify seguía puesta.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   {
