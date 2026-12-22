@@ -454,7 +454,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           </nav>
 
           {(etiquetas.length > 0 || esc.activa) && (
-            <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={esc.sugeridas} fijas={etiquetasFijas(!!esc.finanzas, o.estado_pago ?? null)} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} onCambiar={cambiarEtiquetas} />
+            <EtiquetasPedido ordenId={orden.id} etiquetas={etiquetas} sugeridas={esc.sugeridas} fijas={etiquetasFijas(!!esc.finanzas, o.estado_pago ?? null)} activa={esc.activa && !esc.soloFinanzas} motivo={esc.motivo} pendiente={cambiando} estadoEntrega={o.estado_entrega ?? null} onCambiar={cambiarEtiquetas} />
           )}
 
           {orden.asistente && (
