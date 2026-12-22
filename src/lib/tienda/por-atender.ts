@@ -1,6 +1,7 @@
 // Confirmación › «Por atender» (30 nov 2026, pedido de Jhokser): los chats de WhatsApp de la tienda que esperan a una persona, primero el que lleva más tiempo. Dos listas: «Sin responder» (lo que el conector de iComfly da como
 // mensajes del cliente sin contestar) y «Bot desactivado» (los chats cuyo asistente de IA se apagó desde el sistema; iComfly no informa cuáles están apagados). Lógica pura, con prueba; lo que toca la red está en `por-atender-datos.ts`.
 
+import { motivoEnEspanol } from "./fallo-whatsapp";
 import { colaTelefono, mensajesDeIcomfly, nombresCoinciden, telefonoParaIcomfly, type MensajeChat } from "./chat-tienda";
 
 export interface ChatPorAtender {
@@ -325,12 +326,19 @@ export function sinResponderDe(datos: unknown, otros: ReadonlySet<number> = new 
     });
   };
   for (const m of lista(d.pendientes)) anota(m, null);
-  for (const m of lista(d.respuestas_que_no_llegaron)) anota(m, texto(m.motivo_del_fallo, 160) || "WhatsApp rechazó la respuesta.");
+  for (const m of lista(d.respuestas_que_no_llegaron)) anota(m, motivoEnEspanol(null, texto(m.motivo_del_fallo, 160) || null) ?? "WhatsApp rechazó la respuesta.");
   const chats = ordenarPorEspera([...porId.values()]);
   const todos = lista(d.pendientes);
   const entregados = todos.filter(deWhatsapp).length;
   const fuera = todos.length - entregados;
   return { total: Math.max((numero(d.total) ?? 0) - fuera, entregados), entregados, chats };
+}
+
+/** Por qué no llegó la respuesta de un chat, según `mensajes_sin_responder`; null si no está en la lista o no lo dice. */
+export function motivoDeNoLlegada(datos: unknown, conversacion: number): string | null {
+  const suyas = lista((datos as Obj | null)?.respuestas_que_no_llegaron).filter((m) => numero(m.conversation_id) === conversacion);
+  const razon = suyas.map((m) => texto(m.motivo_del_fallo, 300)).filter(Boolean).pop();
+  return razon ? motivoEnEspanol(null, razon) : null;
 }
 
 /** Lo último de un chat, según `ver_conversacion_whatsapp`: si el último mensaje es del cliente, cuánto lleva esperando. */

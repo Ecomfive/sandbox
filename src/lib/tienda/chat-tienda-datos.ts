@@ -19,6 +19,7 @@ import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./f
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { herramientaIcomfly, herramientasIcomfly, textosDeFlujosDeIcomfly } from "./icomfly";
 import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
+import { conMotivos } from "./motivo-fallo-datos";
 import {
   armarLlamadaCrearPlantilla,
   armarLlamadaEnviarAprobacion,
@@ -156,7 +157,7 @@ export async function leerChat(
   return {
     conversacionId,
     telefonoContacto: typeof contacto === "string" ? contacto : null,
-    mensajes: await conOrigen(supabase, tiendaId, conNombres),
+    mensajes: await conMotivos(supabase, tiendaId, conversacionId, await conOrigen(supabase, tiendaId, conNombres)),
     botPausado,
     pausadoPor,
     flujosPausados,
