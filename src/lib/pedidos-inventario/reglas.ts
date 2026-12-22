@@ -54,6 +54,14 @@ export interface ItemPedido {
   novedadGestionadaEn?: string | null;
   novedadGestionadaPor?: string | null;
   novedadHuella?: string | null;
+  /** De qué bodega dijo inventario que sale, antes de entregar (22 dic 2026, migración 1071). */
+  salidaElegida?: SalidaElegida | null;
+}
+
+/** Lo que inventario eligió para un producto todavía sin entregar, con la cantidad pedida que tenía en ese momento. */
+export interface SalidaElegida {
+  pedida: number;
+  partes: Parte[];
 }
 
 /** Lo que inventario manda de un producto desde una bodega y lo que despacho confirma que llegó (migración 0368). */
@@ -183,6 +191,46 @@ export function partirPorBodega<L extends { skuId: string; cantidad: number }>(l
     const suyas = lineas.flatMap((l) => (reparto[l.skuId] ?? []).filter((p) => p.bodegaId === bodegaId && p.cantidad > 0).map((p) => ({ ...l, cantidad: p.cantidad })));
     return suyas.length ? [{ bodegaId, lineas: suyas }] : [];
   });
+}
+
+/** Lee lo guardado en la base; si no tiene esa forma, nada. */
+export function leerSalidaElegida(v: unknown): SalidaElegida | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const pedida = leerCantidad(o.pedida, 1);
+  if (pedida === null || !Array.isArray(o.partes)) return null;
+  const partes = o.partes.flatMap((x) => {
+    const p = (x ?? {}) as Record<string, unknown>;
+    const cantidad = leerCantidad(p.cantidad, 0);
+    return typeof p.bodegaId === "string" && cantidad !== null ? [{ bodegaId: p.bodegaId, cantidad }] : [];
+  });
+  return partes.length ? { pedida, partes } : null;
+}
+
+/**
+ * Lo elegido que sigue valiendo hoy (22 dic 2026). Si salía todo de una sola bodega y después cambió la cantidad pedida (96 → 192), la cantidad la sigue; un reparto hecho a mano
+ * se respeta. Una bodega que ya no está se descarta; sin ninguna, `null` (vuelve la sugerida).
+ */
+export function partesVigentes<C extends number | string>(elegida: { pedida: number; partes: { bodegaId: string; cantidad: C }[] } | null | undefined, pedida: number, bodegas: string[]): { bodegaId: string; cantidad: C | number }[] | null {
+  if (!elegida) return null;
+  const partes = elegida.partes.filter((p) => bodegas.includes(p.bodegaId));
+  if (!partes.length) return null;
+  if (partes.length === 1 && elegida.pedida !== pedida && Number(partes[0].cantidad) === elegida.pedida) return [{ bodegaId: partes[0].bodegaId, cantidad: pedida }];
+  return partes;
+}
+
+/** Revisa lo que se va a guardar de un producto: bodegas de origen sin repetir y cantidades enteras desde 0. No mira el stock: todavía no sale nada. */
+export function revisarSalida(partes: unknown, bodegas: string[]): Parte[] | null {
+  if (!Array.isArray(partes) || !partes.length || partes.length > bodegas.length) return null;
+  const vistas = new Set<string>();
+  const fuera: Parte[] = [];
+  for (const x of partes) {
+    const p = (x ?? {}) as Record<string, unknown>;
+    const cantidad = leerCantidad(p.cantidad, 0);
+    if (typeof p.bodegaId !== "string" || !bodegas.includes(p.bodegaId) || vistas.has(p.bodegaId) || cantidad === null) return null;
+    vistas.add(p.bodegaId);
+    fuera.push({ bodegaId: p.bodegaId, cantidad });
+  }
+  return fuera;
 }
 
 export interface LineaEnvio {

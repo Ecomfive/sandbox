@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import {
   archivarPedidoInventario,
   cancelarPedidoInventario,
@@ -9,6 +9,7 @@ import {
   deshacerEntregaPedidoInventario,
   deshacerEnvioPedidoInventario,
   entregarItemPedido,
+  guardarSalidaElegida,
   reabrirPedidoInventario,
   volverASolicitudPedido,
   editarPedidoInventario,
@@ -36,6 +37,7 @@ import {
   estadoDe,
   fechaCorta,
   MAX_LINEAS,
+  partesVigentes,
   repartirSugerido,
   numeroPedido,
   puedeCancelar,
@@ -887,6 +889,28 @@ function FilasPedido({
 }
 
 /**
+ * De qué bodega sale cada producto todavía sin entregar: lo cambiado aquí, si no lo guardado, si no lo sugerido. Cada cambio se guarda solo (con una pausa corta mientras se escribe la cantidad).
+ */
+function useSalidaElegida(pedidoId: string, origenes: { id: string }[], sugerido: Record<string, { bodegaId: string; cantidad: number }[]>) {
+  type Partes = { bodegaId: string; cantidad: number | string }[];
+  const { mostrarToast } = useToast();
+  const [cambiado, setCambiado] = useState<Record<string, { pedida: number; partes: Partes }>>({});
+  const esperas = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const bodegas = origenes.map((b) => b.id);
+  return {
+    de: (it: ItemPedido): Partes => partesVigentes<number | string>(cambiado[it.id] ?? it.salidaElegida, it.cantidadPedida, bodegas) ?? sugerido[it.id] ?? [],
+    cambiar: (it: ItemPedido, partes: Partes) => {
+      setCambiado((x) => ({ ...x, [it.id]: { pedida: it.cantidadPedida, partes } }));
+      clearTimeout(esperas.current[it.id]);
+      esperas.current[it.id] = setTimeout(async () => {
+        const r = await guardarSalidaElegida(pedidoId, it.id, partes.map((x) => ({ bodegaId: x.bodegaId, cantidad: Math.max(0, Math.floor(Number(x.cantidad) || 0)) }))).catch(() => ({ error: "No se pudo guardar de qué bodega sale." }));
+        if ("error" in r) mostrarToast(r.error, "destructive");
+      }, 500);
+    },
+  };
+}
+
+/**
  * Comunicación despacho, lado de inventario (27 nov 2026, pedido de Hernán; prototipo aprobado https://claude.ai/artifact/4LWfh9jjXdp12BUdwcEXg3): una fila por producto, sin código, con su propio estado.
  * La flecha ↶ lo vuelve al estado anterior y el botón morado lo pasa al siguiente: pendiente → «En proceso» → «Entregado». «Entregado» hace el traslado a despacho en ese momento (llega el mismo día:
  * ya no hay «Enviado»). A la derecha, solo «Descargar PDF» y «Editar pedido» (o «Archivar pedido» cuando ya se entregó todo).
@@ -931,7 +955,8 @@ function FilasInventario({
     () => repartirSugerido(p.items.map((it) => ({ id: it.id, skuId: it.skuId, cantidad: it.cantidadPedida })), origenes.map((b) => b.id), stock, asignada),
     [p.items, origenes, stock, asignada],
   );
-  const [reparto, setReparto] = useState<Record<string, { bodegaId: string; cantidad: number | string }[]>>({});
+  // Lo que se cambia a mano se guarda en la base (22 dic 2026: solo vivía en la pantalla y al recargar volvía la sugerida).
+  const salida = useSalidaElegida(p.id, origenes, sugerido);
   const [observaciones, setObservaciones] = useState<Record<string, string>>({});
   const [quedan, setQuedan] = useState<Set<string>>(() => new Set());
   // Devolver un producto entregado mueve inventario: se confirma con un segundo toque.
@@ -941,7 +966,10 @@ function FilasInventario({
   const envios = p.envios ?? [];
   const estadoDeItem = (it: ItemPedido) => estadoItem(it, p.estado, envios);
   const yaSalio = (it: ItemPedido) => ["entregado", "recibido"].includes(estadoDeItem(it));
-  const partesDe = (itemId: string) => (reparto[itemId] ?? sugerido[itemId] ?? []).map((x) => ({ bodegaId: x.bodegaId, cantidad: Math.max(0, Math.floor(Number(x.cantidad) || 0)) }));
+  const partesDe = (itemId: string) => salida.de(p.items.find((x) => x.id === itemId)!).map((x) => ({ bodegaId: x.bodegaId, cantidad: Math.max(0, Math.floor(Number(x.cantidad) || 0)) }));
+  /** Fija lo que se ve al pasar a «En proceso», solo si cubre lo pedido: una sugerencia incompleta no se congela (puede llegar mercancía). */
+  const salidasDe = (ids: string[]) =>
+    ids.map((itemId) => ({ itemId, partes: partesDe(itemId) })).filter((s) => s.partes.reduce((t, x) => t + x.cantidad, 0) === p.items.find((x) => x.id === s.itemId)?.cantidadPedida);
   const noAlcanzaEn = (it: ItemPedido) => partesDe(it.id).some((x) => x.cantidad > Math.max(0, stock[x.bodegaId]?.[it.skuId] ?? 0));
   const cuenta = { pendiente: 0, en_proceso: 0, entregado: 0, recibido: 0 };
   for (const it of p.items) cuenta[estadoDeItem(it)]++;
@@ -1058,7 +1086,7 @@ function FilasInventario({
                 ↶
               </button>
               {e === "pendiente" && abierto && (
-                <button type="button" disabled={ocupado} onClick={() => correr(() => marcarEnProcesoItems(p.id, [it.id], true))} className={`${PRINCIPAL} min-h-8 px-2.5 text-xs`}>
+                <button type="button" disabled={ocupado} onClick={() => correr(() => marcarEnProcesoItems(p.id, [it.id], true, salidasDe([it.id])))} className={`${PRINCIPAL} min-h-8 px-2.5 text-xs`}>
                   En proceso
                 </button>
               )}
@@ -1147,6 +1175,11 @@ function FilasInventario({
                     </li>
                   ))}
                   {!salidas(it).length && <li className="text-muted-foreground">Sin elegir</li>}
+                  {!yaSalio(it) && salidas(it).reduce((t, s) => t + s.cantidad, 0) !== it.cantidadPedida && (
+                    <li className="font-semibold text-warning">
+                      Van {salidas(it).reduce((t, s) => t + s.cantidad, 0).toLocaleString("es-PA")} de {it.cantidadPedida.toLocaleString("es-PA")}
+                    </li>
+                  )}
                 </ul>
               </td>
               <td className={borde}>{celdaEstado(it)}</td>
@@ -1171,7 +1204,7 @@ function FilasInventario({
                     </label>
                   )}
                   <div className={quedan.has(it.id) ? "pointer-events-none opacity-40" : undefined} inert={quedan.has(it.id) || undefined}>
-                    <RepartoBodegas item={it} partes={(reparto[it.id] ?? sugerido[it.id] ?? []) as { bodegaId: string; cantidad: number }[]} alCambiar={(partes) => setReparto((x) => ({ ...x, [it.id]: partes }))} bodegas={origenes} stock={stock} />
+                    <RepartoBodegas item={it} partes={salida.de(it) as { bodegaId: string; cantidad: number }[]} alCambiar={(partes) => salida.cambiar(it, partes)} bodegas={origenes} stock={stock} />
                   </div>
                 </div>
               ) : (
@@ -1236,7 +1269,7 @@ function FilasInventario({
             <PorBodega
               grupos={gruposBodega}
               seleccion={n > 1 ? { va: (id) => !quedan.has(id), marcar: (ids, valor) => setQuedan((q) => { const x = new Set(q); for (const id of ids) { if (valor) x.delete(id); else x.add(id); } return x; }) } : undefined}
-              enProceso={sinEnProceso ? undefined : { esta: (id) => estadoDeItem(p.items.find((x) => x.id === id)!) === "en_proceso", marcar: (ids, valor) => correr(() => marcarEnProcesoItems(p.id, ids, valor)), completo, ocupado }}
+              enProceso={sinEnProceso ? undefined : { esta: (id) => estadoDeItem(p.items.find((x) => x.id === id)!) === "en_proceso", marcar: (ids, valor) => correr(() => marcarEnProcesoItems(p.id, ids, valor, valor ? salidasDe(ids) : undefined)), completo, ocupado }}
             />
           </td>
           <td className={`${TD_FIN} px-3`} />
@@ -1470,7 +1503,7 @@ export function TablaPedidos({
               <th className={th}>Producto</th>
               <th className={`${th} text-right`}>Cantidad pedida</th>
               {reducida ? (
-                <th className={th}>Salió de bodega</th>
+                <th className={th}>Bodega de salida</th>
               ) : (
                 <>
                   <th className={th}>Stock por bodega</th>
