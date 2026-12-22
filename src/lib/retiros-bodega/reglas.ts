@@ -38,6 +38,26 @@ export function rutaDeRetiroValida(ruta: unknown): ruta is string {
   return resto.length > 0 && !/[\\?#\u0000-\u001f]/.test(ruta) && !/%(2e|2f|5c)/i.test(ruta) && !resto.includes("/") && !ruta.includes("..");
 }
 
+export interface DatosRetiro {
+  tipo: string;
+  titulo: string | null;
+  fecha: string | null;
+  nota: string | null;
+  archivo: string;
+}
+
+/** Qué cambió al editar un retiro, en palabras (para la actividad). Vacío si no cambió nada. */
+export function cambiosDeRetiro(antes: DatosRetiro, despues: DatosRetiro): string[] {
+  const campos: [keyof DatosRetiro, string, (v: string) => string][] = [
+    ["tipo", "De", etiquetaTipo],
+    ["titulo", "Título", (v) => v],
+    ["fecha", "Fecha", (v) => v],
+    ["nota", "Nota", (v) => v],
+    ["archivo", "Archivo", (v) => v],
+  ];
+  return campos.flatMap(([k, nombre, decir]) => (antes[k] === despues[k] ? [] : [`${nombre}: ${antes[k] ? decir(antes[k]) : "—"} → ${despues[k] ? decir(despues[k]) : "—"}`]));
+}
+
 /** Un archivo que se puede subir desde el navegador (el servidor lo revisa por su contenido). */
 export function archivoAdmitido(f: { size: number; type: string; name: string }): boolean {
   if (f.size <= 0 || f.size > MAX_BYTES_RETIRO) return false;

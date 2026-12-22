@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectarImagen } from "@/lib/seguridad/imagen";
-import { archivoAdmitido, claseDeArchivo, leerFecha, leerTipoRetiro, limpiarTexto, rutaDeRetiroValida } from "./reglas";
+import { archivoAdmitido, claseDeArchivo, leerFecha, leerTipoRetiro, limpiarTexto, rutaDeRetiroValida, cambiosDeRetiro } from "./reglas";
 
 test("un archivo se reconoce por su contenido", () => {
   assert.equal(claseDeArchivo(new TextEncoder().encode("%PDF-1.7 hola"), detectarImagen), "pdf");
@@ -28,4 +28,10 @@ test("el navegador solo sube PDF o imágenes de hasta 15 MB", () => {
   assert.equal(archivoAdmitido({ size: 1000, type: "", name: "a.png" }), true);
   assert.equal(archivoAdmitido({ size: 20 * 1024 * 1024, type: "image/png", name: "a.png" }), false);
   assert.equal(archivoAdmitido({ size: 1000, type: "text/html", name: "a.html" }), false);
+});
+
+test("al editar un retiro se dice qué cambió", () => {
+  const antes = { tipo: "propio", titulo: "Ancón", fecha: "2026-12-15", nota: null, archivo: "a.pdf" };
+  assert.deepEqual(cambiosDeRetiro(antes, antes), []);
+  assert.deepEqual(cambiosDeRetiro(antes, { ...antes, tipo: "deposito_externo", fecha: null, nota: "12 cajas" }), ["De: Nuestro → Depósito externo", "Fecha: 2026-12-15 → —", "Nota: — → 12 cajas"]);
 });
