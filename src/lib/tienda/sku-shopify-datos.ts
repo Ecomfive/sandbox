@@ -7,7 +7,7 @@ import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { prepararContexto } from "@/lib/publicaciones/vincular";
 import { tokenCon } from "./escribir-shopify";
 import { aplicarVinculosDeTienda, traerProductosTienda } from "./productos-shopify";
-import { accesoDeApp, appDeTienda, type AppTienda } from "./shopify-app";
+import { accesoDeApp, appDeTienda, olvidarAcceso, type AppTienda } from "./shopify-app";
 import { cambiosDeSku, type CambioSku, type Componente, type ProductoNuestro, type VarianteViva } from "./sku-shopify";
 import { sugerirParaVariante, tituloVariante } from "./vincular-variante";
 
@@ -107,13 +107,19 @@ export interface RevisionSku {
 export async function revisarSkuDeTienda(supabase: SupabaseClient, tienda: TiendaSku): Promise<RevisionSku> {
   const app = appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
-  const { token, scope } = await accesoDeApp(app);
+  // La llave guardada dura casi un día: si todavía no trae el permiso, se pide una nueva (se pudo haber aprobado hace un momento).
+  const conPermiso = (s: string) => s.split(",").map((x) => x.trim()).includes(PERMISO);
+  let { token, scope } = await accesoDeApp(app);
+  if (!conPermiso(scope)) {
+    olvidarAcceso(app);
+    ({ token, scope } = await accesoDeApp(app));
+  }
   const [variantes, { productos, componentes }] = await Promise.all([variantesVivas(supabase, tienda, app, token), catalogo(supabase)]);
   return {
     cambios: cambiosDeSku(variantes, productos, componentes),
     activas: variantes.length,
     sinUnir: variantes.filter((v) => !v.skuMaestroId && !v.noFisico).length,
-    puedeEscribir: scope.split(",").map((s) => s.trim()).includes(PERMISO),
+    puedeEscribir: conPermiso(scope),
   };
 }
 
