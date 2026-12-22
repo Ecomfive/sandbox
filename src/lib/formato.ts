@@ -70,6 +70,15 @@ export function formatearFechaHoraCompleta(isoConZona: string, codigoPais: strin
   }).format(new Date(isoConZona));
 }
 
+/**
+ * La fecha y hora de un registro venga como venga (22 dic 2026: el historial del pedido salía 5 horas adelantado): con zona (lo que guarda la base, en UTC) se
+ * pasa a la hora del país; sin zona ya es hora local y se muestra tal cual.
+ */
+export function formatearMomento(iso: string | null, codigoPais: string): string {
+  if (!iso) return "—";
+  return /(Z|[+-]\d{2}(:?\d{2})?)$/i.test(iso) && iso.includes(":") ? formatearFechaHoraCompleta(iso.replace(" ", "T").replace(/([+-]\d{2})(\d{2})?$/, (_, h, m) => `${h}:${m ?? "00"}`), codigoPais) : formatearFechaHora(iso);
+}
+
 /** "hace 7 h", "hace 5 d", "hace 1 min" — para actividad reciente (último ingreso, historial de
  * una ficha). Con más de 30 días muestra la fecha corta en vez de seguir contando semanas o meses. */
 export function formatearTiempoRelativo(isoConZona: string): string {

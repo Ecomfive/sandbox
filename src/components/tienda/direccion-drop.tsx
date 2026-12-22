@@ -8,7 +8,7 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { pedirExtension } from "@/lib/dropi-actualizar/extension";
 import { versionAnterior } from "@/lib/dropi-actualizar/version";
-import { formatearFechaHora } from "@/lib/formato";
+import { useMomento } from "@/components/ui/fecha-hora";
 import { textoDireccionCR } from "@/lib/tienda/direccion-cr";
 import { cantonCR, cantonesCR, distritoCR, distritosCR, provinciaCR, provinciaDeCanton, provinciasCR } from "@/lib/tienda/geografia-cr";
 import { cambiarDireccionCostaRica } from "@/app/(app)/tienda-pedidos/gestion-actions";
@@ -42,7 +42,8 @@ async function pasarADrop(c: CambioDrop, forzar = false): Promise<{ ok: true } |
 }
 
 function EstadoCambio({ c }: { c: CambioDrop }) {
-  if (c.estado === "aplicado") return <Badge tone="success">Pasada a Drop{c.aplicadoEn ? ` · ${formatearFechaHora(c.aplicadoEn)}` : ""}</Badge>;
+  const momento = useMomento();
+  if (c.estado === "aplicado") return <Badge tone="success">Pasada a Drop{c.aplicadoEn ? ` · ${momento(c.aplicadoEn)}` : ""}</Badge>;
   if (c.estado === "error") return <Badge tone="destructive">{c.conflicto ? "Alguien la cambió en Drop" : "Falló en Drop"}</Badge>;
   return <Badge tone="warning">Pendiente en Drop</Badge>;
 }
@@ -323,6 +324,7 @@ export function DireccionCostaRica({
 
 /** Logística de Costa Rica: los cambios de dirección que faltan pasar a Drop, con «Actualizar en Drop» (todos) y el error de cada uno para reintentarlo. */
 export function CambiosPendientesDrop({ tiendaId }: { tiendaId: string | null }) {
+  const momento = useMomento();
   const router = useRouter();
   const [datos, setDatos] = useState<{ abiertos: CambioDrop[]; recientes: CambioDrop[]; puedeEscribir: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -367,7 +369,7 @@ export function CambiosPendientesDrop({ tiendaId }: { tiendaId: string | null })
               <EstadoCambio c={c} />
               <span className="text-muted-foreground">{textoDireccionCR(c)}</span>
               <span className="text-muted-foreground">
-                · {c.creadoPor ?? "—"} · {formatearFechaHora(c.creadoEn)}
+                · {c.creadoPor ?? "—"} · {momento(c.creadoEn)}
               </span>
               {c.estado === "error" && datos.puedeEscribir && (
                 <span className="ms-auto flex flex-wrap gap-2">
