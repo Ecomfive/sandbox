@@ -48,6 +48,8 @@ import { SelectorEmojisChat } from "./selector-emojis-chat";
 const CADA_MS = 8_000;
 
 function Burbuja({ m }: { m: MensajeChat }) {
+  // Por qué no salió, plegado (22 dic 2026, pedido de Jhokser: ocupaba mucho): se abre al tocar «ver motivo».
+  const [verMotivo, setVerMotivo] = useState(false);
   const lado =
     m.de === "cliente"
       ? "self-start bg-card"
@@ -136,7 +138,22 @@ function Burbuja({ m }: { m: MensajeChat }) {
             <FechaHora iso={m.vistoEn} />
           </span>
         )}
-        {m.de !== "cliente" && m.estado && (
+        {m.fallo ? (
+          <button
+            type="button"
+            aria-expanded={verMotivo}
+            aria-controls={`motivo-${m.id}`}
+            onClick={(e) => {
+              const burbuja = e.currentTarget.closest("li");
+              setVerMotivo((v) => !v);
+              // Al abrir el del último mensaje, que la razón no quede tapada abajo.
+              if (!verMotivo) requestAnimationFrame(() => burbuja?.scrollIntoView({ block: "nearest" }));
+            }}
+            className={`-my-1 cursor-pointer rounded py-1 font-medium whitespace-nowrap text-destructive ${anilloFoco}`}
+          >
+            ⚠ no salió · <span className="underline">{verMotivo ? "ocultar" : "ver motivo"}</span> <span aria-hidden="true">{verMotivo ? "▴" : "▾"}</span>
+          </button>
+        ) : m.de !== "cliente" && m.estado && (
           <span className="whitespace-nowrap">
             {m.estado === "read"
               ? "✓✓ leído"
@@ -148,8 +165,11 @@ function Burbuja({ m }: { m: MensajeChat }) {
           </span>
         )}
       </div>
-      {/* Por qué no salió (22 dic 2026): como lo muestra iComfly, cada uno con su razón. */}
-      {m.fallo && <p className="m-0 mt-0.5 text-right text-[11px] leading-snug font-medium break-words text-destructive">{m.fallo}</p>}
+      {m.fallo && verMotivo && (
+        <p id={`motivo-${m.id}`} className="m-0 mt-0.5 text-right text-[11px] leading-snug font-medium break-words text-destructive">
+          {m.fallo}
+        </p>
+      )}
     </li>
   );
 }
