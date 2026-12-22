@@ -142,6 +142,9 @@ export const colorTienda = (valor: string) => TIENDA_COLOR[valor] ?? { fondo: "#
 /** El ciclo termina en «Aprobado» o «Descartado»: como Cerrados en Compras, se ocultan por defecto. */
 const REGISTROS_CERRADOS = ["aprobado", "descartado"];
 
+/** Los datos que la barra de seleccionados cambia en todos los marcados. */
+export type CampoLoteFiltro = "qtyProducto" | "tipoEnvio" | "estadoRegistro" | "estado";
+
 export const DEF_FILTROS: DefTabla<FilaFiltro> = {
   // v2: quien ya había tocado «Agrupar» (o probado la tabla antes de que existiera `vistaInicial`)
   // tenía guardada una vista sin agrupar, que ganaba por encima del nuevo valor por defecto — cambiar

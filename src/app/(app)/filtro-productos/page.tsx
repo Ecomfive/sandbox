@@ -6,6 +6,7 @@ import { requireModulo } from "@/lib/auth";
 import { FiltroIcon } from "@/lib/nav-icons";
 import { ProveedorSkusMaestros } from "@/components/ui/selector-sku-maestro";
 import { obtenerOpcionesProducto } from "../productos-test/datos-test";
+import { accionPermitidaEnCompras, restriccionesDe } from "../compras/permisos-compras";
 import { TablaFiltros } from "./tabla-filtros";
 import type { FilaFiltro } from "./def-filtros";
 
@@ -85,7 +86,7 @@ export default async function FiltrosComprasPage() {
           codigoPais={pais.codigo}
           paisId={pais.id}
           puedeEscribir={!usuario.modulosSoloLectura.includes("filtro-productos")}
-          puedeCrearCompra={usuario.modulos.includes("compras") && !usuario.modulosSoloLectura.includes("compras")}
+          puedeCrearCompra={usuario.modulos.includes("compras") && !usuario.modulosSoloLectura.includes("compras") && accionPermitidaEnCompras(restriccionesDe(usuario.afinado.compras), "crear")}
         />
       </ProveedorSkusMaestros>
     </Pagina>

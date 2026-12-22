@@ -9,6 +9,7 @@ import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { formatearMoneda } from "@/lib/formato";
 import { AdjuntoIcon, EstadoIcon, FiltroIcon, GastoIcon, PersonaIcon, PrioridadIcon, TiendaIcon } from "@/lib/nav-icons";
 import type { NombreFilas } from "@/lib/tabla/pie";
+import { BarraLoteFiltros } from "./barra-lote-filtros";
 import { CrearFiltroPanel } from "./crear-filtro-panel";
 import {
   colorEstado,
@@ -24,6 +25,7 @@ import {
 import { IconoMetricasMeta } from "@/components/metricas-meta/popover";
 import { EtiquetaTienda } from "./etiqueta-tienda";
 import { FichaFiltro } from "./ficha-filtro";
+import { PasarAComprasLote } from "./pasar-a-compras-lote";
 
 const NOMBRE: NombreFilas = { singular: "producto", plural: "productos" };
 const ICONOS: Record<string, IconoComp> = {
@@ -109,10 +111,12 @@ export function TablaFiltros({
   codigoPais: string;
   paisId: string;
   puedeEscribir: boolean;
-  /** Tiene Compras con escritura: ve «Pasar a Compras» en la ficha. */
+  /** Tiene Compras con escritura: ve «Pasar a Compras» en la ficha y en la barra de seleccionados. */
   puedeCrearCompra?: boolean;
 }) {
   const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(null);
+  // Los marcados al pulsar «Pasar a Compras»: la ventana sigue con esos aunque, al crearse las compras, sus filas cambien de grupo.
+  const [pasando, setPasando] = useState<{ ids: string[]; quitar: () => void } | null>(null);
   const filtro = abierta ? filtros.find((f) => f.id === abierta.id) : undefined;
 
   return (
@@ -131,10 +135,28 @@ export function TablaFiltros({
           etiqueta: (f) => `Abrir la ficha del producto ${f.nombre}`,
           alAbrir: (f, orden) => setAbierta({ id: f.id, orden }),
         }}
+        seleccion={
+          puedeEscribir || puedeCrearCompra
+            ? {
+                etiqueta: (f) => `Seleccionar el producto ${f.nombre}`,
+                barra: (marcadas, quitar) => <BarraLoteFiltros filas={marcadas} alQuitar={quitar} puedeEscribir={puedeEscribir} puedeCrearCompra={puedeCrearCompra} alPasar={() => setPasando({ ids: marcadas.map((f) => f.id), quitar })} />,
+              }
+            : undefined
+        }
         accionPrincipal={puedeEscribir ? <CrearFiltroPanel paisId={paisId} /> : undefined}
         ariaLabel="Tabla de productos y filtros"
         vacio="Todavía no hay productos registrados."
       />
+      {pasando && (
+        <PasarAComprasLote
+          ids={pasando.ids}
+          codigoPais={codigoPais}
+          alCerrar={(paso) => {
+            if (paso) pasando.quitar();
+            setPasando(null);
+          }}
+        />
+      )}
       <FichaFiltro
         filtro={filtro}
         orden={abierta?.orden ?? []}

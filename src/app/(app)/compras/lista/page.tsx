@@ -26,7 +26,7 @@ async function leerFiltro(v: string | string[] | undefined, permitidos: string[]
   if (typeof v !== "string" || !UUID.test(v)) return null;
   const supabase = createServiceClient();
   if (!(await filaDePaisPermitida(supabase, permitidos, "wms_filtro_productos", v))) return null;
-  const { data } = await supabase.from("wms_filtro_productos").select("sku_maestro_id, qty_producto, precio_unitario").eq("id", v).maybeSingle();
+  const { data } = await supabase.from("wms_filtro_productos").select("sku_maestro_id, qty_producto, precio_unitario, tipo_envio").eq("id", v).maybeSingle();
   const sugerido = data ? sugeridoDesdeFiltro(data) : null;
   return sugerido ? { id: v, sugerido } : null;
 }
@@ -37,8 +37,8 @@ const GRUPOS: Grupo[] = ["abiertas", "cotizando", "por_cotizar", "enviado_cotiza
 export default async function ListaComprasPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
   const usuario = await requirePestana("compras", "lista");
   const { ver, grupo, etapa, abrir, comentario, reponer, proveedor, filtro } = await searchParams;
-  // «Pasar a Compras» desde Filtro de productos llega con `?filtro=<id>`: la compra nueva abre con su producto, cantidad y
-  // costo, y al crearla la fila de Filtro queda «Aprobado» y enlazada (se lee de la base, nunca del enlace).
+  // «Pasar a Compras» desde Filtro de productos llega con `?filtro=<id>`: la compra nueva abre con su producto, cantidad,
+  // costo y vía de envío, y al crearla la fila de Filtro queda «Enviado a Cotización» y enlazada (se lee de la base, nunca del enlace).
   const desdeFiltro = await leerFiltro(filtro, usuario.paisesPermitidos);
   const reponerInicial = desdeFiltro?.sugerido ?? leerReponer(reponer);
   // Solo letras, números y espacios (lo pone el enlace del Portal del proveedor).

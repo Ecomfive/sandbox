@@ -104,8 +104,8 @@ function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais
 }
 
 /**
- * «Pasar a Compras» (19 dic 2026): abre la compra nueva con el producto, el país, la cantidad y el costo de esta fila; al
- * crearla, la fila queda «Aprobado» y enlazada. Si ya pasó, lleva a su compra.
+ * «Pasar a Compras» (19 dic 2026): abre la compra nueva con el producto, el país, la cantidad, el costo y la vía de envío
+ * de esta fila; al crearla, la fila queda «Enviado a Cotización» y enlazada. Si ya pasó, lleva a su compra.
  */
 function PasarACompras({ filtro, codigoPais, alSalir }: { filtro: FilaFiltro; codigoPais: string; alSalir: (e: MouseEvent) => void }) {
   const boton = `inline-flex w-fit items-center rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-accent ${anilloFoco}`;
@@ -123,7 +123,7 @@ function PasarACompras({ filtro, codigoPais, alSalir }: { filtro: FilaFiltro; co
           <Link href={`/compras/lista?ver=${encodeURIComponent(codigoPais)}&filtro=${filtro.id}`} onClick={alSalir} className={boton}>
             Pasar a Compras
           </Link>
-          <span className="text-xs text-muted-foreground">Abre la compra nueva con este producto; al crearla queda «Aprobado».</span>
+          <span className="text-xs text-muted-foreground">Abre la compra nueva con este producto; al crearla queda «Enviado a Cotización».</span>
         </>
       ) : (
         <span className="text-xs text-muted-foreground">Para pasarlo a Compras, primero elige su producto en el campo «Producto».</span>
