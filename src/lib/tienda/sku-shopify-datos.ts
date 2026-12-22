@@ -406,7 +406,7 @@ async function avisarRevision(
     const ids = (perfiles ?? []).map((p) => p.id as string).filter((id) => RECIBEN_AVISOS_SEGURIDAD.has(id));
     if (!ids.length) return;
     await supabase.from("notificaciones_usuario").insert(
-      ids.map((usuario_id) => ({ usuario_id, tipo: "tarea", titulo: `SKU en Shopify (${tienda.nombre}): hay algo por revisar`, texto: partes.join(" ").slice(0, 600), href: `/tienda-tiendas/productos?tienda=${tienda.id}`, autor_nombre: "Sistema" })),
+      ids.map((usuario_id) => ({ usuario_id, tipo: "sku_shopify", titulo: `SKU en Shopify (${tienda.nombre}): hay algo por revisar`, texto: partes.join(" ").slice(0, 600), href: `/tienda-tiendas/productos?tienda=${tienda.id}`, autor_nombre: "Sistema" })),
     );
   } catch {
     // Un aviso que no sale no frena la actualización.

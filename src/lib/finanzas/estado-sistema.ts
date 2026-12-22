@@ -303,6 +303,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1067", que: "Reportería de pedidos más rápida: los costos de las líneas en una sola pasada", prueba: { tipo: "funcion", nombre: "ven_reporteria_costos" } },
   { migracion: "1068", que: "SKU y código de barras automáticos en Shopify, con deshacer", prueba: { tipo: "tabla", nombre: "tienda_sku_cambios" } },
   { migracion: "1069", que: "Salidas por venta: el conteo del 7 dic en Kenku y, en sombra, Nuvo y Oferfy (solo cambia datos)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
+  { migracion: "1070", que: "Avisos de SKU en Shopify: salen en pantalla, en cualquier módulo", prueba: { tipo: "check", nombre: "notificaciones_usuario_tipo_check", valor: "sku_shopify" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
