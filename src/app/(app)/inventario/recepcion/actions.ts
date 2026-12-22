@@ -4,12 +4,14 @@ import { revalidatePath } from "next/cache";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
+import { destinatariosDe } from "@/lib/compras/llegadas-servidor";
 import { alcanceInventario, SOLO_A_CARGO } from "@/lib/permisos/inventario";
 import { puedeVerBodega, puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { MOTIVO_CORTO, esMotivo, motivosPara, numeroDiferencia, pideFoto, type Motivo } from "@/lib/wms/diferencias";
 import { faltaTabla, revisarPruebas, type Prueba } from "@/lib/wms/diferencias-servidor";
 import { reglaDeRecepcion, revisarRecepcion } from "@/lib/wms/recepcion";
+import { avisoDeCorreccion, revisarCorreccion } from "@/lib/wms/recepcion-correccion";
 
 const ES_ID = /^[0-9a-fA-F-]{8,64}$/;
 
@@ -195,4 +197,141 @@ export async function marcarYaContadas(compraId: string, items: unknown): Promis
   revalidatePath("/inventario/recepcion");
   revalidatePath("/compras", "layout");
   return { lineas: hechas };
+}
+
+const uno = <T,>(r: T | T[] | null | undefined): T | null => (Array.isArray(r) ? (r[0] ?? null) : (r ?? null));
+
+interface DiferenciaViva {
+  id: string;
+  numero: number;
+  motivo: string;
+  unidades: number;
+  pruebas: unknown;
+  reclamo_resultado: string | null;
+  merma_aprobada_en: string | null;
+  movimiento_id: string | null;
+  cobrado_en: string | null;
+}
+
+/**
+ * Corrige lo recibido de un producto (22 dic 2026, pedido de Dinora vía Jhokser; migración 1073): si al recibir se escribió mal cuánto llegó, la persona a cargo del inventario lo cambia desde
+ * Recepción › Recibidas. `wms_corregir_recepcion` ajusta el inventario de la bodega donde entró por la diferencia, cambia la cantidad recibida de la línea y guarda la corrección con su motivo. Después:
+ *  - lo que se había anotado de esa línea en Mermas y reclamos (faltante, lote parcial, de más, cambiado) se anula y, si lo nuevo sigue sin cuadrar con lo pedido, se anota de nuevo con su motivo; si
+ *    Administración ya lo trabajó, no se corrige hasta que lo devuelvan; las dañadas no se tocan (no se puede dejar «Llegaron» por debajo de ellas);
+ *  - le llega un aviso, que sale en pantalla y pone el menú en rojo, a quienes estén marcados en Configuración › «Avisos de Compras» (de entrada María José y Francis).
+ * Devuelve el error como valor.
+ */
+export async function corregirRecepcion(
+  itemId: string,
+  cantidad: unknown,
+  motivo: unknown,
+  detalle?: { motivoDif?: unknown; nota?: unknown },
+): Promise<{ error?: string; aviso?: string; antes?: number; despues?: number; avisados?: number }> {
+  const usuario = await requireModuloEscritura("inventario");
+  if (alcanceInventario(usuario) !== "total") return { error: SOLO_A_CARGO };
+  if (typeof itemId !== "string" || !ES_ID.test(itemId)) return { error: "Producto no válido." };
+  const supabase = createServiceClient();
+
+  const { data: linea, error: eLinea } = await supabase.from("wms_compra_items").select("id, compra_id, sku_maestro_id, cantidad_pedida, cantidad_recibida, bodega_id, wms_compras(codigo, pais_id)").eq("id", itemId).maybeSingle();
+  if (eLinea) return { error: "No se pudo leer el producto." };
+  if (!linea) return { error: "Ese producto no existe." };
+  if (linea.cantidad_recibida === null) return { error: "Ese producto todavía no se recibió." };
+  const compra = uno(linea.wms_compras as { codigo: string | null; pais_id: string | null } | { codigo: string | null; pais_id: string | null }[] | null);
+  if (!(await puedeVerPaisId(supabase, usuario.paisesPermitidos, compra?.pais_id ?? null))) return { error: "No tienes acceso al país de esa compra." };
+  const bodegaId = (linea.bodega_id as string | null) ?? null;
+  if (bodegaId && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, bodegaId))) return { error: "No tienes acceso al país de esa bodega." };
+
+  // Lo anotado de esa línea en Mermas y reclamos al recibirla (una línea «ya contada», sin bodega, no anotó nada).
+  let vivas: DiferenciaViva[] = [];
+  if (bodegaId) {
+    const { data, error } = await supabase
+      .from("wms_diferencias")
+      .select("id, numero, motivo, unidades, pruebas, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en")
+      .eq("compra_item_id", itemId)
+      .eq("origen", "recepcion")
+      .is("anulado_en", null);
+    if (error && !faltaTabla(error)) return { error: "No se pudo leer lo que se anotó de ese producto al recibirlo." };
+    vivas = (data ?? []) as DiferenciaViva[];
+  }
+  const danadas = vivas.filter((d) => d.motivo === "danado").reduce((t, d) => t + Number(d.unidades), 0);
+  const deConteo = vivas.filter((d) => d.motivo !== "danado");
+  const trabajada = deConteo.find((d) => d.reclamo_resultado || d.merma_aprobada_en || d.movimiento_id || d.cobrado_en);
+  if (trabajada) return { error: `Administración ya trabajó lo anotado de este producto (${numeroDiferencia(Number(trabajada.numero))} en Mermas y reclamos): pídeles que lo devuelvan antes de corregir lo recibido.` };
+
+  const revisado = revisarCorreccion({ pedida: Number(linea.cantidad_pedida), recibida: Number(linea.cantidad_recibida), nueva: cantidad, danadas, motivo, motivoDif: detalle?.motivoDif, nota: detalle?.nota, exigirMotivoDif: bodegaId !== null });
+  if ("error" in revisado) return { error: revisado.error };
+
+  const quien = usuario.nombre || usuario.email;
+  const { data, error } = await supabase.rpc("wms_corregir_recepcion", { p_item: itemId, p_cantidad: revisado.cantidad, p_motivo: revisado.motivo, p_usuario: usuario.id, p_usuario_nombre: quien });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42P01" || /wms_corregir_recepcion|wms_recepcion_correcciones/.test(error.message)) return { error: "Falta correr la migración 1073 en la base." };
+    return { error: error.message.length < 200 ? error.message : "No se pudo corregir lo recibido." };
+  }
+  const r = (data ?? {}) as { compra_id: string; compra_codigo: string | null; sku: string; producto: string; bodega_id: string | null; pedida: number; antes: number; despues: number; sin_inventario: boolean };
+
+  // El ajuste ya se hizo: lo anotado en Mermas y reclamos se pone al día. Un fallo aquí no lo deshace, se avisa.
+  const avisos: string[] = [];
+  if (bodegaId) {
+    if (deConteo.length) {
+      const { error: eAnular } = await supabase
+        .from("wms_diferencias")
+        .update({ anulado_en: new Date().toISOString(), anulado_por_nombre: quien })
+        .in("id", deConteo.map((d) => d.id))
+        .is("anulado_en", null)
+        .is("merma_aprobada_en", null)
+        .is("reclamo_resultado", null)
+        .is("cobrado_en", null);
+      if (eAnular) avisos.push("Se corrigió lo recibido, pero no se pudo anular lo que se había anotado en Mermas y reclamos: avisa a administración.");
+    }
+    if (revisado.motivoDif) {
+      const pruebas = deConteo.find((d) => Array.isArray(d.pruebas) && d.pruebas.length > 0)?.pruebas ?? [];
+      const { error: eNueva } = await supabase.from("wms_diferencias").insert({
+        pais_id: compra?.pais_id ?? null,
+        origen: "recepcion",
+        motivo: revisado.motivoDif,
+        tienda: "ECOMFIVE",
+        sku_maestro_id: r.sku,
+        producto: r.producto,
+        unidades: Math.abs(revisado.diferencia),
+        descripcion: (revisado.nota ?? `Corregido al revisar la recepción: ${revisado.motivo}`).slice(0, 600),
+        pruebas,
+        compra_id: r.compra_id,
+        compra_item_id: itemId,
+        compra_codigo: r.compra_codigo,
+        bodega_id: bodegaId,
+        creado_por: usuario.id,
+        creado_por_nombre: quien,
+      });
+      if (eNueva) avisos.push("Se corrigió lo recibido, pero no se pudo anotar la nueva diferencia en Mermas y reclamos: avisa a administración.");
+    }
+  }
+
+  // El aviso, para que lo vean: «Para ti», tarjeta en pantalla y el menú en rojo (tipo «llegada»; `esAvisoDeCorreccion`). No le llega a quien hizo la corrección.
+  let avisados = 0;
+  try {
+    const { data: bodega } = bodegaId ? await supabase.from("wms_bodegas").select("nombre").eq("id", bodegaId).maybeSingle() : { data: null };
+    const aviso = avisoDeCorreccion({ quien, compra: r.compra_codigo ?? "Compra", producto: r.producto, antes: r.antes, despues: r.despues, bodega: (bodega?.nombre as string | undefined) ?? null, motivo: revisado.motivo, sinInventario: r.sin_inventario });
+    const personas = (await destinatariosDe(supabase, "recepcion_corregida")).filter((id) => id !== usuario.id);
+    if (personas.length > 0) {
+      const href = `/inventario/recepcion?ver=recibidas&buscar=${encodeURIComponent(r.compra_codigo ?? "")}`;
+      const { error: eAviso } = await supabase.from("notificaciones_usuario").insert(personas.map((usuario_id) => ({ usuario_id, tipo: "llegada", titulo: aviso.titulo, texto: aviso.texto, href, autor_id: usuario.id, autor_nombre: quien })));
+      if (eAviso) avisos.push("Se corrigió lo recibido, pero el aviso no salió: avísale a María José y a Francis.");
+      else avisados = personas.length;
+    }
+  } catch {
+    avisos.push("Se corrigió lo recibido, pero el aviso no salió: avísale a María José y a Francis.");
+  }
+
+  await registrarAuditoria({
+    accion: "corregir_recepcion",
+    entidad: "wms_compras",
+    entidadId: r.compra_id,
+    detalle: `${r.compra_codigo ?? "Compra"} · ${r.producto}: recibido de ${r.antes} a ${r.despues} u. · ${revisado.motivo}${r.sin_inventario ? " · sin tocar el inventario (ya estaba contado)" : ""}`.slice(0, 500),
+  });
+  revalidatePath("/inventario");
+  revalidatePath("/inventario/recepcion");
+  revalidatePath("/compras", "layout");
+  revalidatePath("/inventario/defectuosos");
+  revalidatePath("/costos-mercancia/mermas");
+  return { antes: r.antes, despues: r.despues, avisados, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) };
 }

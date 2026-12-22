@@ -463,6 +463,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   editar_dropshipper: "Editó los datos",
   movimiento_inventario: "Registró un movimiento de inventario",
   recepcion_ya_contada: "Marcó productos como ya contados (sin sumar al inventario)",
+  corregir_recepcion: "Corrigió lo recibido de un producto",
   registrar_diferencia_bodega: "Registró unidades dañadas o una diferencia de bodega",
   anular_diferencia_bodega: "Anuló un registro de dañados",
   reclamo_diferencia_bodega: "Anotó en qué quedó un reclamo al proveedor",

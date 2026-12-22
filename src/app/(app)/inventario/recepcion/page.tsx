@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { AvisosVistos } from "@/components/avisos-vistos";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
@@ -7,12 +9,19 @@ import { traerTodasConError } from "@/lib/supabase/paginar";
 import { createServiceClient } from "@/lib/supabase/server";
 import { bloqueoDeLinea, reglaDeRecepcion } from "@/lib/wms/recepcion";
 import { Recepcion, type CompraPorRecibir, type LineaPorRecibir } from "./recepcion";
+import { Recibidas } from "./recibidas";
+import { cargarRecibidas } from "./recibidas-datos";
 
 export const metadata = { title: "Recepción" };
 
 export const dynamic = "force-dynamic";
 
 const uno = <T,>(r: T | T[] | null): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
+
+const claseOpcion = (activa: boolean) =>
+  `rounded-md border px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+    activa ? "border-transparent bg-foreground text-background" : "border-border bg-card text-foreground hover:bg-muted"
+  }`;
 
 interface FilaItem {
   id: string;
@@ -22,8 +31,12 @@ interface FilaItem {
   skus_maestros: unknown;
 }
 
-/** Recepción de compras (migración 0241): las compras del país con lo que falta por recibir. Qué etapas salen y si la cantidad viene escrita lo dice `reglaDeRecepcion`. */
-export default async function RecepcionPage() {
+/**
+ * Recepción de compras (migración 0241): las compras del país con lo que falta por recibir. Qué etapas salen y si la cantidad viene escrita lo dice `reglaDeRecepcion`. «Recibidas»
+ * (`?ver=recibidas`, 22 dic 2026) lista lo ya recibido y deja corregirlo; ahí se marcan como vistos los avisos de una recepción corregida (`?buscar=` abre la lista filtrada por una compra).
+ */
+export default async function RecepcionPage({ searchParams }: { searchParams: Promise<{ ver?: string; buscar?: string }> }) {
+  const sp = await searchParams;
   const usuario = await requireModulo("inventario");
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
@@ -33,6 +46,35 @@ export default async function RecepcionPage() {
       <Pagina ancho="ancha" className="flex flex-col gap-6">
         <EncabezadoPagina titulo="Recepción" oculto />
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">La recepción de compras es para Costa Rica y Panamá. Elige uno de esos países arriba para verla.</p>
+      </Pagina>
+    );
+  }
+
+  const ver = sp.ver === "recibidas" ? "recibidas" : "por-recibir";
+  const vistas = (
+    <nav aria-label="Vista de la recepción" className="flex flex-wrap gap-2">
+      <Link href="/inventario/recepcion" aria-current={ver === "por-recibir" ? "page" : undefined} className={claseOpcion(ver === "por-recibir")}>
+        Por recibir
+      </Link>
+      <Link href="/inventario/recepcion?ver=recibidas" aria-current={ver === "recibidas" ? "page" : undefined} className={claseOpcion(ver === "recibidas")}>
+        Recibidas
+      </Link>
+    </nav>
+  );
+  if (ver === "recibidas") {
+    const recibidas = await cargarRecibidas(supabase, pais.id);
+    return (
+      <Pagina ancho="ancha" className="flex flex-col gap-6">
+        <EncabezadoPagina titulo="Recepción" oculto />
+        <AvisosVistos seccion="correcciones" />
+        {vistas}
+        {recibidas.error ? (
+          <p role="alert" className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
+            No se pudo cargar lo recibido.
+          </p>
+        ) : (
+          <Recibidas lineas={recibidas.lineas} puedeEscribir={alcanceInventario(usuario) === "total"} sinMigracion={recibidas.sinMigracion} hayMas={recibidas.hayMas} buscarInicial={sp.buscar?.slice(0, 80) ?? ""} />
+        )}
       </Pagina>
     );
   }
@@ -90,6 +132,7 @@ export default async function RecepcionPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Recepción" oculto />
+      {vistas}
       {error ? (
         <p role="alert" className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
           No se pudieron cargar las compras.

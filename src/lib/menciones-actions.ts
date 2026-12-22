@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { esSeccionUrgente, HREFS_DE_PEDIDOS, type SeccionUrgente } from "@/lib/avisos-urgentes";
+import { PREFIJO_CORRECCION } from "@/lib/wms/recepcion-correccion";
 
 const ES_ID = (v: string) => /^[0-9a-fA-F-]{8,64}$/.test(v);
 
@@ -44,7 +45,7 @@ export async function marcarAvisosVistos(seccion: SeccionUrgente): Promise<numbe
   const usuario = await getUsuarioActual();
   if (!usuario || usuario.vistaPrevia || !esSeccionUrgente(seccion)) return 0;
   const sinLeer = createServiceClient().from("notificaciones_usuario").update({ leida_en: new Date().toISOString() }).eq("usuario_id", usuario.id).is("leida_en", null);
-  const { data } = await (seccion === "llegadas" ? sinLeer.like("titulo", "Llega a puerto%") : sinLeer.in("href", [...HREFS_DE_PEDIDOS[seccion]])).select("id");
+  const { data } = await (seccion === "llegadas" ? sinLeer.like("titulo", "Llega a puerto%") : seccion === "correcciones" ? sinLeer.like("titulo", `${PREFIJO_CORRECCION}%`) : sinLeer.in("href", [...HREFS_DE_PEDIDOS[seccion]])).select("id");
   if (data?.length) revalidatePath("/notificaciones");
   return data?.length ?? 0;
 }
