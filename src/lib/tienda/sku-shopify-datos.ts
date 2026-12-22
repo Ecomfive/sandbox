@@ -7,7 +7,7 @@ import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { prepararContexto } from "@/lib/publicaciones/vincular";
 import { tokenCon } from "./escribir-shopify";
 import { aplicarVinculosDeTienda, traerProductosTienda } from "./productos-shopify";
-import { accesoDeApp, appDeTienda, type AppTienda } from "./shopify-app";
+import { accesoDeApp, appDeTienda, olvidarAcceso, type AppTienda } from "./shopify-app";
 import { cambiosDeSku, type CambioSku, type Componente, type ProductoNuestro, type VarianteViva } from "./sku-shopify";
 import { sugerirParaVariante, tituloVariante } from "./vincular-variante";
 
@@ -107,13 +107,19 @@ export interface RevisionSku {
 export async function revisarSkuDeTienda(supabase: SupabaseClient, tienda: TiendaSku): Promise<RevisionSku> {
   const app = appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
-  const { token, scope } = await accesoDeApp(app);
+  // La llave guardada dura casi un día: si todavía no trae el permiso, se pide una nueva (se pudo haber aprobado hace un momento).
+  const conPermiso = (s: string) => s.split(",").map((x) => x.trim()).includes(PERMISO);
+  let { token, scope } = await accesoDeApp(app);
+  if (!conPermiso(scope)) {
+    olvidarAcceso(app);
+    ({ token, scope } = await accesoDeApp(app));
+  }
   const [variantes, { productos, componentes }] = await Promise.all([variantesVivas(supabase, tienda, app, token), catalogo(supabase)]);
   return {
     cambios: cambiosDeSku(variantes, productos, componentes),
     activas: variantes.length,
     sinUnir: variantes.filter((v) => !v.skuMaestroId && !v.noFisico).length,
-    puedeEscribir: scope.split(",").map((s) => s.trim()).includes(PERMISO),
+    puedeEscribir: conPermiso(scope),
   };
 }
 
@@ -312,6 +318,29 @@ async function unirSinSkuPorNombre(supabase: SupabaseClient, tiendaId: string): 
     if (!error) total += count ?? 0;
   }
   return total;
+}
+
+/**
+ * Al cambiar el SKU o el código de barras de un producto: se escribe enseguida en las variantes activas unidas a él (o a su pack) de las tiendas que tienen
+ * el automático encendido. Las demás no se tocan. Nunca lanza.
+ */
+export async function escribirSkuDeProducto(supabase: SupabaseClient, productoId: string): Promise<void> {
+  try {
+    const { data: packs } = await supabase.from("sku_maestro_componentes").select("combo_id").eq("componente_id", productoId);
+    const ids = [productoId, ...(packs ?? []).map((p) => p.combo_id as string)];
+    const { data } = await supabase.from("tienda_variantes").select("tienda_id, shopify_variante_id, tiendas(nombre, actualiza_sku)").in("sku_maestro_id", ids).eq("estado_shopify", "active").eq("en_shopify", true);
+    const porTienda = new Map<string, { nombre: string; variantes: Set<number> }>();
+    for (const v of data ?? []) {
+      const t = (Array.isArray(v.tiendas) ? v.tiendas[0] : v.tiendas) as { nombre: string; actualiza_sku: boolean } | null;
+      if (!t?.actualiza_sku) continue;
+      const g = porTienda.get(v.tienda_id as string) ?? { nombre: t.nombre, variantes: new Set<number>() };
+      g.variantes.add(Number(v.shopify_variante_id));
+      porTienda.set(v.tienda_id as string, g);
+    }
+    for (const [id, g] of porTienda) await sincronizarSkuAutomatico(supabase, { id, nombre: g.nombre }, { soloVariantes: g.variantes });
+  } catch {
+    // La tarea de cada 30 minutos lo recoge.
+  }
 }
 
 /**

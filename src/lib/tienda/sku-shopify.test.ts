@@ -42,6 +42,8 @@ test("lo dudoso no se escribe solo", () => {
   assert.match(uno({ sku: "0012/GEL/ALOE" })?.revisar ?? "", /otro producto \(#12\)/);
   assert.match(uno({ sku: "0012/NO/EXISTE" })?.revisar ?? "", /N\.º del SKU actual es de otro producto/);
   assert.match(uno({ sku: "COMBO/CREMA+OTRA" })?.revisar ?? "", /combo de productos distintos/);
+  // Una medida con «+» no es un combo.
+  assert.equal(uno({ sku: "LENTES/SMART/+3.50" })?.revisar, null);
   // Dos colores de una publicación unidos a un producto sin variantes, cada uno con su SKU.
   const dos = cambiosDeSku([v({ varianteId: 1, sku: "CREMA/AZUL" }), v({ varianteId: 2, sku: "CREMA/ROJA" })], PRODUCTOS, COMPONENTES);
   assert.ok(dos.every((c) => /SKU distinto/.test(c.revisar ?? "")));
