@@ -89,7 +89,7 @@ export function VinculosTienda({ filas, varias, puedeEscribir }: { filas: FilaVi
   return (
     <div className="flex flex-col gap-5">
       <TableroIndicadores etiqueta="Tablero de vinculación">
-        <Indicador titulo="Variantes en Shopify" icono={TiendaIcon} color="violeta" valor={String(cuenta.todas)} detalle="de las tiendas que se miran" alPulsar={() => setFiltro("todas")} activo={filtro === "todas"} />
+        <Indicador titulo="Variantes" icono={TiendaIcon} color="violeta" valor={String(cuenta.todas)} detalle="de las tiendas que se miran" alPulsar={() => setFiltro("todas")} activo={filtro === "todas"} />
         <Indicador titulo="Vinculadas" icono={CheckIcon} color="verde" punto={cuenta.vinculadas ? "exito" : undefined} valor={String(cuenta.vinculadas)} detalle="ya saben su producto" alPulsar={() => alternar("vinculadas")} activo={filtro === "vinculadas"} />
         <Indicador titulo="Por confirmar" icono={EnlaceIcon} color="ambar" punto={cuenta.sugeridas ? "aviso" : undefined} valor={String(cuenta.sugeridas)} detalle="con sugerencia del sistema" alPulsar={() => alternar("sugeridas")} activo={filtro === "sugeridas"} />
         <Indicador titulo="Sin vincular" icono={AlertaIcon} color="rojo" punto={cuenta.sin ? "peligro" : undefined} valor={String(cuenta.sin)} detalle="sin sugerencia: elegir a mano" alPulsar={() => alternar("sin")} activo={filtro === "sin"} />
