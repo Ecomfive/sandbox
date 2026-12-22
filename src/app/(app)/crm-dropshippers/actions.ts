@@ -386,15 +386,18 @@ export async function escalarCaso(casoId: string): Promise<{ error?: string }> {
   const usuario = await requireModuloEscritura(MODULO_ATENCION);
   if (!ES_ID(casoId)) return { error: "Caso no válido." };
   const supabase = createServiceClient();
-  const { data: caso } = await supabase
+  // El caso apunta al par dropshipper + país; de ahí se llega al dropshipper y a su líder.
+  const { data: caso, error: errorCaso } = await supabase
     .from("casos_dropshipper")
-    .select("id, numero, titulo, dropshipper_id, escalado_en, dropshippers(responsable_id)")
+    .select("id, numero, titulo, dropshipper_id, escalado_en, dropshipper_paises(dropshippers(responsable_id))")
     .eq("id", casoId)
     .maybeSingle();
+  if (errorCaso) return { error: "No se pudo leer el caso." };
   if (!caso) return { error: "No se encontró el caso." };
   if (caso.escalado_en) return { error: "Este caso ya se pasó a Comercial." };
 
-  const responsable = (Array.isArray(caso.dropshippers) ? caso.dropshippers[0] : caso.dropshippers) as { responsable_id: string | null } | null;
+  const par = [caso.dropshipper_paises].flat()[0] as { dropshippers: unknown } | null | undefined;
+  const responsable = [par?.dropshippers].flat()[0] as { responsable_id: string | null } | null | undefined;
   const { error } = await supabase.from("tareas_dropshipper").insert({
     dropshipper_id: caso.dropshipper_id,
     titulo: `Caso #${caso.numero}: ${caso.titulo}`.slice(0, 200),

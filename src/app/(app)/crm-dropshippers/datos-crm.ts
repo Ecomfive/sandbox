@@ -93,10 +93,11 @@ export async function obtenerDatosCrm(
     return (soloId ? q.eq("id", soloId) : q).order("nombre").limit(2000);
   };
   const consultaSumas = supabase.from("crm_dropshippers_resumen").select("id, pedidos_mes, ventas_mes, ultimo_pedido, casos_abiertos").eq("pais_id", paisId);
+  // Un caso apunta al par dropshipper + país (`dropshipper_paises`), no a `dropshippers`: el nombre se pide pasando por ahí.
   const consultaCasos = supabase
     .from("casos_dropshipper")
     .select(
-      "id, numero, titulo, tipo, prioridad, estado, numero_pedido, canal, abierto_en, primera_respuesta_en, escalado_en, dropshipper_id, dropshippers(nombre), perfiles:responsable_id(nombre)",
+      "id, numero, titulo, tipo, prioridad, estado, numero_pedido, canal, abierto_en, primera_respuesta_en, escalado_en, dropshipper_id, dropshipper_paises(dropshippers(nombre)), perfiles:responsable_id(nombre)",
     )
     .eq("pais_id", paisId);
 
@@ -118,7 +119,7 @@ export async function obtenerDatosCrm(
     return (soloId ? q.eq("dropshipper_id", soloId) : q).order("dropshipper_id").order("creado_en").range(desde, hasta);
   };
 
-  const [conCuentas, { data: sumas }, { data: casosBd }, chats, vendeEnBd, cambiosTipoBd, correosBd] = await Promise.all([
+  const [conCuentas, { data: sumas }, { data: casosBd, error: errorCasos }, chats, vendeEnBd, cambiosTipoBd, correosBd] = await Promise.all([
     consultaDropshippers(true),
     // Una fila por dropshipper y país: las ventas de este país no se mezclan con las de otro (otra moneda).
     soloId ? consultaSumas.eq("id", soloId) : consultaSumas,
@@ -128,6 +129,7 @@ export async function obtenerDatosCrm(
     traerTodasConError<EventoTipo & { entidad_id: string }>(consultaCambiosTipo),
     traerTodasConError<{ dropshipper_id: string; correo: string }>(consultaCorreos),
   ]);
+  if (errorCasos) console.error("CRM: no se pudieron leer los casos.", errorCasos.message);
   const otrosCorreos = new Map<string, string[]>();
   for (const c of correosBd.data ?? []) otrosCorreos.set(c.dropshipper_id, [...(otrosCorreos.get(c.dropshipper_id) ?? []), c.correo]);
   const cambiosTipo = new Map<string, EventoTipo[]>();
@@ -219,7 +221,7 @@ export async function obtenerDatosCrm(
     codigo: `CAS-${String(c.numero).padStart(4, "0")}`,
     titulo: c.titulo,
     dropshipperId: c.dropshipper_id,
-    dropshipper: uno<{ nombre: string }>(c.dropshippers as Relacion<{ nombre: string }>)?.nombre ?? "",
+    dropshipper: uno(uno(c.dropshipper_paises as unknown as Relacion<{ dropshippers: Relacion<{ nombre: string }> }>)?.dropshippers ?? null)?.nombre ?? "",
     tipo: c.tipo,
     prioridad: c.prioridad,
     estado: c.estado,
