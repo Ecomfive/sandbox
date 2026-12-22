@@ -3,7 +3,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ListaRetiros, type FilaRetiro } from "./lista-retiros";
 
-/** La pantalla de «Retiros de bodega» de las dos entradas (Comunicación despacho e Inventario despacho): lee los retiros y los muestra; solo `puedeSubir` ve «Agregar». `soloDe` (despacho) limita «Quitar» a lo que subió esa persona. */
+/** La pantalla de «Retiros de bodega» de las dos entradas (Comunicación despacho e Inventario despacho): lee los retiros y los muestra; solo `puedeSubir` ve «Agregar». `soloDe` (despacho) limita «Editar» y «Quitar» a lo que subió esa persona. */
 export async function PaginaRetiros({ puedeSubir, desdeDespacho = false, soloDe = null }: { puedeSubir: boolean; desdeDespacho?: boolean; soloDe?: string | null }) {
   const { data, error } = await createServiceClient()
     .from("despacho_retiros_bodega")
@@ -22,7 +22,7 @@ export async function PaginaRetiros({ puedeSubir, desdeDespacho = false, soloDe 
     archivoTipo: r.archivo_tipo === "pdf" ? "pdf" : "imagen",
     creadoPor: (r.creado_por_nombre as string | null) ?? null,
     creadoEn: r.creado_en as string,
-    puedeQuitar: puedeSubir && (!soloDe || r.creado_por === soloDe),
+    puedeCambiar: puedeSubir && (!soloDe || r.creado_por === soloDe),
   }));
   // De la fecha más reciente a la más antigua (la de la columna «Fecha»: la del retiro o, si no la trae, la de subida); a igual fecha, el número más alto primero. La lista deja invertirlo desde el encabezado.
 
