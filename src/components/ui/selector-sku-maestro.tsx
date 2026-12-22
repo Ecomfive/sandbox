@@ -60,6 +60,10 @@ export function CampoSkuMaestro({
   className = "",
   claseContenedor = "",
   deshabilitado,
+  idCampo,
+  requerido,
+  invalido,
+  enfocar,
 }: {
   valor: string | null;
   alCambiar: (sku: OpcionSkuMaestro | null) => void;
@@ -69,6 +73,13 @@ export function CampoSkuMaestro({
   /** Clases del contenedor (la miniatura y el campo): para que ocupe todo el ancho de una fila, `min-w-0 flex-1` o `w-full`. */
   claseContenedor?: string;
   deshabilitado?: boolean;
+  /** El `id` del campo, para su `<label htmlFor>` y para `useFaltantes`. */
+  idCampo?: string;
+  requerido?: boolean;
+  /** Se marcó como el dato que falta (`useFaltantes`). */
+  invalido?: boolean;
+  /** Es el campo en el que entra el foco al abrirse la ficha (`data-enfocar` de `Ventana`). */
+  enfocar?: boolean;
 }) {
   const opciones = useContext(SkusMaestrosContext);
   const id = useId();
@@ -92,9 +103,12 @@ export function CampoSkuMaestro({
     ubicar();
     window.addEventListener("resize", ubicar);
     window.addEventListener("scroll", ubicar, true);
+    // Con el foco puesto al abrirse una ficha, el campo todavía se está moviendo: se vuelve a ubicar cuando termina de entrar.
+    window.addEventListener("animationend", ubicar, true);
     return () => {
       window.removeEventListener("resize", ubicar);
       window.removeEventListener("scroll", ubicar, true);
+      window.removeEventListener("animationend", ubicar, true);
     };
   }, [abierto]);
 
@@ -114,7 +128,11 @@ export function CampoSkuMaestro({
         {actual && texto === null && <Miniatura foto={actual.foto} />}
         <input
           ref={campo}
+          id={idCampo}
           type="text"
+          required={requerido}
+          aria-invalid={invalido || undefined}
+          data-enfocar={enfocar ? "" : undefined}
           role="combobox"
           aria-expanded={abierto && sugerencias.length > 0}
           aria-controls={`${id}-lista`}

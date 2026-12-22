@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { anilloFoco } from "@/components/ui/field";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
@@ -19,6 +20,7 @@ import {
   etiquetaEstadoRegistro,
   etiquetaPrioridad,
   etiquetaTipoEnvio,
+  fotoDeFiltro,
   type FilaFiltro,
 } from "./def-filtros";
 import { EliminarFiltroBoton } from "./eliminar-filtro-boton";
@@ -63,10 +65,11 @@ function BotonNavegar({ texto, icono: Icono, activo, alHacerClic }: {
 function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais: string }) {
   const dinero = (valor: number | null) => (valor !== null ? formatearMoneda(valor, codigoPais) : SIN_DATO);
   const [ampliada, setAmpliada] = useState(false);
+  const foto = fotoDeFiltro(filtro);
   return (
     <div className="flex flex-col divide-y divide-border border-t border-border p-5">
       <Seccion icono={FiltroIcon} titulo="Producto">
-        {filtro.fotoUrl && (
+        {foto && (
           <button
             type="button"
             onClick={() => setAmpliada(true)}
@@ -74,11 +77,21 @@ function DatosDelFiltro({ filtro, codigoPais }: { filtro: FilaFiltro; codigoPais
             aria-label="Ver la foto más grande"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={filtro.fotoUrl} alt="" className="h-full w-full object-cover" />
+            <img src={foto} alt="" className="h-full w-full object-cover" />
           </button>
         )}
-        {ampliada && <VisorImagen src={filtro.fotoUrl} onClose={() => setAmpliada(false)} />}
+        {ampliada && <VisorImagen src={foto} onClose={() => setAmpliada(false)} />}
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Dato etiqueta="Producto (de Producto)">
+            {filtro.producto ? (
+              <span className="flex flex-col">
+                {filtro.producto.codigo}
+                <CodigosProducto numero={filtro.producto.numero} barras={filtro.producto.barras} />
+              </span>
+            ) : (
+              SIN_DATO
+            )}
+          </Dato>
           <Dato etiqueta="Tipo de Envío">{etiquetaTipoEnvio(filtro.tipoEnvio) ?? SIN_DATO}</Dato>
           <Dato etiqueta="Prioridad">
             <Badge color={colorPrioridad(filtro.prioridad)}>{etiquetaPrioridad(filtro.prioridad)}</Badge>

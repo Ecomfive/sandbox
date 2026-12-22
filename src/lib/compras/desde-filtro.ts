@@ -12,6 +12,18 @@ export interface SugeridoCompra {
   via?: string | null;
 }
 
+/** El producto unido a una fila de Filtro (`skus_maestros(...)`): Supabase lo da como objeto o como lista de uno. */
+export function productoDeFiltro<P extends { nombre: string }>(fila: { skus_maestros?: unknown }): P | null {
+  const p = Array.isArray(fila.skus_maestros) ? fila.skus_maestros[0] : fila.skus_maestros;
+  return (p as P | null | undefined) ?? null;
+}
+
+/** Cómo se llama una fila de Filtro: el nombre de su producto; el texto que se escribió antes, solo si no tiene producto. */
+export const nombreDeFiltro = (fila: { nombre: unknown; skus_maestros?: unknown }): string => productoDeFiltro(fila)?.nombre || String(fila.nombre ?? "");
+
+/** Una compra sin nombre propio: vacía, con su código o con el texto por defecto. A esa se le pone el nombre del producto. */
+export const compraSinTitulo = (c: { nombre: string | null; codigo: string | null }): boolean => !c.nombre || c.nombre === c.codigo || c.nombre === "Orden de compra";
+
 /** El «Tipo de Envío» de Filtro con la clave que usa Compras para la vía de envío. */
 const VIA_DE_ENVIO: Record<string, string> = { aereo: "aire", maritimo: "mar" };
 export const viaDesdeFiltro = (tipoEnvio: string | null | undefined): string | null => VIA_DE_ENVIO[tipoEnvio ?? ""] ?? null;
