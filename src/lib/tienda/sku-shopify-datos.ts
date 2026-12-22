@@ -14,6 +14,7 @@ import { accesoDeApp, appDeTienda, olvidarAcceso, type AppTienda } from "./shopi
 import { cambiosDeSku, type CambioSku, type Componente, type ProductoNuestro, type VarianteViva } from "./sku-shopify";
 import { buscarCandidatos, DIAS_SIN_REPETIR_IA, MAX_IA_POR_PASADA, pedidoCompararConCatalogo, productoDeLaIA, type CandidatoCatalogo } from "./sku-por-foto";
 import { nombreVariante, sugerirParaVariante, tituloVariante } from "./vincular-variante";
+import { enlaceDeAviso } from "./aviso-sku-enlace";
 
 const VERSION_API = "2026-07";
 const PERMISO = "write_products";
@@ -103,6 +104,8 @@ export interface RevisionSku {
   activas: number;
   /** Las que aún no están unidas a un producto nuestro. */
   sinUnir: number;
+  /** Los ids de Shopify de esas variantes (para que un aviso lleve a ellas). */
+  sinUnirIds: number[];
   /** La app de la tienda ya puede cambiar productos. */
   puedeEscribir: boolean;
 }
@@ -123,6 +126,7 @@ export async function revisarSkuDeTienda(supabase: SupabaseClient, tienda: Tiend
     cambios: cambiosDeSku(variantes, productos, componentes),
     activas: variantes.length,
     sinUnir: variantes.filter((v) => !v.skuMaestroId && !v.noFisico).length,
+    sinUnirIds: variantes.filter((v) => !v.skuMaestroId && !v.noFisico).map((v) => v.varianteId),
     puedeEscribir: conPermiso(scope),
   };
 }
@@ -382,7 +386,7 @@ const PERSONAS_DE_AVISO = ["Jhokser"];
 async function avisarRevision(
   supabase: SupabaseClient,
   tienda: TiendaSku,
-  d: { revisar: CambioSku[]; uniones: UnionAutomatica[]; sinUnir: number; errores: string | null },
+  d: { revisar: CambioSku[]; uniones: UnionAutomatica[]; sinUnir: number; sinUnirIds: number[]; errores: string | null },
 ): Promise<void> {
   try {
     const clave = `sku_avisos|${tienda.id}`;
@@ -395,7 +399,8 @@ async function avisarRevision(
     const nuevos = d.revisar.filter((c) => !vigentes[`${c.varianteId}|${c.revisar}`]);
     for (const c of nuevos) vigentes[`${c.varianteId}|${c.revisar}`] = hoy;
     if (nuevos.length) partes.push(`${nuevos.length} con aviso en rojo (no se escriben solos): ${nuevos.slice(0, 3).map((c) => `${c.nombre.slice(0, 40)} (${c.revisar})`).join("; ")}${nuevos.length > 3 ? "…" : ""}.`);
-    if (d.sinUnir > previo.sinUnir) partes.push(`${d.sinUnir} producto(s) activo(s) que no se reconocen y esperan que los unas.`);
+    const hayNuevosSinUnir = d.sinUnir > previo.sinUnir;
+    if (hayNuevosSinUnir) partes.push(`${d.sinUnir} producto(s) activo(s) que no se reconocen y esperan que los unas.`);
     if (d.errores && !vigentes[`error|${d.errores.slice(0, 80)}`]) {
       vigentes[`error|${d.errores.slice(0, 80)}`] = hoy;
       partes.push(`Shopify rechazó un cambio: ${d.errores.slice(0, 120)}`);
@@ -405,8 +410,18 @@ async function avisarRevision(
     const { data: perfiles } = await supabase.from("perfiles").select("id, nombre").or(PERSONAS_DE_AVISO.map((n) => `nombre.ilike.${n}%`).join(",")).eq("activo", true);
     const ids = (perfiles ?? []).map((p) => p.id as string).filter((id) => RECIBEN_AVISOS_SEGURIDAD.has(id));
     if (!ids.length) return;
+    // Los productos del aviso (22 dic 2026): primero los de los avisos en rojo, después los unidos solos y los que no se reconocen; el clic los abre resaltados.
+    const deShopify = [...nuevos.map((c) => c.varianteId), ...(hayNuevosSinUnir ? d.sinUnirIds : [])];
+    const delSistema = d.uniones.map((u) => u.varianteId);
+    let resaltar: string[] = [];
+    if (deShopify.length) {
+      const { data: filas } = await supabase.from("tienda_variantes").select("id, shopify_variante_id").eq("tienda_id", tienda.id).in("shopify_variante_id", deShopify.slice(0, 60));
+      const porShopify = new Map((filas ?? []).map((f) => [Number(f.shopify_variante_id), f.id as string]));
+      resaltar = deShopify.flatMap((n) => porShopify.get(n) ?? []);
+    }
+    const href = enlaceDeAviso(tienda.id, [...resaltar, ...delSistema], nuevos.length > 0);
     await supabase.from("notificaciones_usuario").insert(
-      ids.map((usuario_id) => ({ usuario_id, tipo: "sku_shopify", titulo: `SKU en Shopify (${tienda.nombre}): hay algo por revisar`, texto: partes.join(" ").slice(0, 600), href: `/tienda-tiendas/productos?tienda=${tienda.id}`, autor_nombre: "Sistema" })),
+      ids.map((usuario_id) => ({ usuario_id, tipo: "sku_shopify", titulo: `SKU en Shopify (${tienda.nombre}): hay algo por revisar`, texto: partes.join(" ").slice(0, 600), href, autor_nombre: "Sistema" })),
     );
   } catch {
     // Un aviso que no sale no frena la actualización.
@@ -502,7 +517,7 @@ export async function sincronizarSkuAutomatico(
     const cambios = revision.cambios.filter((c) => !c.revisar && !saltar.has(`${c.varianteId}|${c.skuDespues}`) && (!opciones.soloVariantes || opciones.soloVariantes.has(c.varianteId)));
     const r = await aplicarCambiosSku(supabase, tienda, cambios, { id: null, nombre: "Sistema (automático)" }, "automatico", opciones.limite);
     if (!opciones.soloVariantes && unidas.total) await aplicarVinculosDeTienda(supabase, tienda.id);
-    if (!opciones.soloVariantes) await avisarRevision(supabase, tienda, { revisar: revision.cambios.filter((c) => c.revisar), uniones: unidas.hechas, sinUnir: revision.sinUnir, errores: r.errores ? r.primerError ?? "Shopify rechazó un cambio" : null });
+    if (!opciones.soloVariantes) await avisarRevision(supabase, tienda, { revisar: revision.cambios.filter((c) => c.revisar), uniones: unidas.hechas, sinUnir: revision.sinUnir, sinUnirIds: revision.sinUnirIds, errores: r.errores ? r.primerError ?? "Shopify rechazó un cambio" : null });
     return { texto: `${r.hechos} actualizadas${r.errores ? `, ${r.errores} con error (${r.primerError})` : ""}${unidas.total ? `, ${unidas.total} unidas sin SKU (${unidas.porFoto} por foto, ${unidas.porIA} con la IA)` : ""}, ${revision.cambios.filter((c) => c.revisar).length} por revisar` };
   } catch (e) {
     return { texto: e instanceof Error ? e.message : "falló" };
