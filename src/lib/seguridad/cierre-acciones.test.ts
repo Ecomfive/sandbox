@@ -147,7 +147,12 @@ function analizar(archivo: string, texto: string): Analisis {
   };
   /** El valor exportado: una función, una llamada (`cache(async () => …)`) o un nombre local (se sigue a su declaración). */
   const valor = (e: ts.Expression): ts.Node | null => {
-    const d = desenvolver(e);
+    let d = desenvolver(e);
+    // `export const GET = enEspacioPrincipal(atenderGet)` (multiinquilino, 22 dic 2026): la envoltura solo fija el espacio; lo que se revisa es la función de adentro.
+    if (ts.isCallExpression(d) && ts.isIdentifier(d.expression) && d.arguments.length === 1) {
+      const imp = a.importados.get(d.expression.text);
+      if (imp?.modulo === "src/lib/espacios/actual" && imp.nombre === "enEspacioPrincipal") d = desenvolver(d.arguments[0]);
+    }
     return ts.isIdentifier(d) ? (a.locales.get(d.text) ?? null) : d;
   };
 

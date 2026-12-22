@@ -8,6 +8,7 @@ import { ordenDeShopify } from "@/lib/finanzas/shopify";
 import { pedidoActual } from "@/lib/finanzas/pedido-actual";
 import { TEMAS_ORDEN, appDelAviso } from "@/lib/ventas/shopify-webhook";
 import { appsDeEntorno, tokenDeApp } from "@/lib/tienda/shopify-app";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 // 60 s: después de responder a Shopify, la confirmación con IA analiza la dirección con dos IA (puede tardar unos segundos).
@@ -23,7 +24,7 @@ const MAX_CUERPO = 2_000_000;
  * de esa app (`appDelAviso`). Es idempotente por `X-Shopify-Webhook-Id`; si falla el guardado se borra la marca y se responde 500
  * para que Shopify reintente. El cron sigue rellenando lo que un webhook pierda.
  */
-export async function POST(request: Request) {
+async function atenderPost(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const cuerpo = await request.text();
   if (cuerpo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
@@ -70,3 +71,5 @@ export async function POST(request: Request) {
     return new NextResponse("Error", { status: 500 });
   }
 }
+
+export const POST = enEspacioPrincipal(atenderPost);

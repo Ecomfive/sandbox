@@ -7,6 +7,7 @@ import { activarTareasDeLlegada, avisarTareasDeHoy } from "@/lib/crm/tareas-serv
 import { correrSecuenciaAlta } from "@/lib/crm/secuencia-alta-servidor";
 import { avisarTareasPublicacionesDeHoy } from "@/lib/publicaciones/tareas-aviso-servidor";
 import { correrReglasDelDia } from "@/lib/postventa/servidor";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 const SITIO = "https://mom-beta-proveduria.vercel.app";
 
@@ -14,7 +15,7 @@ const SITIO = "https://mom-beta-proveduria.vercel.app";
 const escaparHtml = (t: string) =>
   t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
@@ -90,3 +91,5 @@ export async function GET(request: Request) {
 
   return NextResponse.json(resultado);
 }
+
+export const GET = enEspacioPrincipal(atenderGet);

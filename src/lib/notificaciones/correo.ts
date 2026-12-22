@@ -1,3 +1,4 @@
+import { exigirConexionesDelEspacio, SIN_CONEXION } from "@/lib/espacios/guardia-externa";
 import { canalDeCorreo, MOTIVO_SIN_CORREO } from "./canal-correo";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
@@ -23,6 +24,8 @@ export async function enviarCorreo({
 }): Promise<{ enviado: boolean; motivo?: string }> {
   const canal = canalDeCorreo(process.env);
   if (!canal) return { enviado: false, motivo: MOTIVO_SIN_CORREO };
+  // El correo de la empresa es del Espacio 1: otro espacio no manda desde él.
+  if (!(await exigirConexionesDelEspacio().then(() => true, () => false))) return { enviado: false, motivo: SIN_CONEXION };
   if (destinatarios.length === 0) {
     return { enviado: false, motivo: "Sin destinatarios (NOTIFICACIONES_EMAIL vacío)" };
   }

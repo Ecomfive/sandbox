@@ -6,6 +6,7 @@ import { extraerAviso } from "@/lib/whatsapp/extraer";
 import { extraerEventosCuenta, hayCamposNuevos, resumenDeAviso } from "@/lib/whatsapp/eventos";
 import { guardarEditados, guardarEntrantes, guardarEstados, guardarRevocados } from "@/lib/whatsapp/guardar";
 import { aplicarEventosCuenta } from "@/lib/whatsapp/plantillas-servidor";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ const MAX_CUERPO = 1_000_000;
  * (`WHATSAPP_VERIFY_TOKEN`). Sin ellos configurados, todo se rechaza. Se contesta enseguida y se guarda después (Meta reintenta si
  * tarda).
  */
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   const p = new URL(request.url).searchParams;
   if (p.get("hub.mode") !== "subscribe" || !tokenDeVerificacionValido(p.get("hub.verify_token"), process.env.WHATSAPP_VERIFY_TOKEN)) {
     return new NextResponse("Forbidden", { status: 403 });
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
   return new NextResponse(p.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
 }
 
-export async function POST(request: Request) {
+async function atenderPost(request: Request) {
   const largo = Number(request.headers.get("content-length") ?? 0);
   if (largo > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const crudo = await request.text();
@@ -62,3 +63,6 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ mensajes: mensajes.length, estados: estados.length, ecos: ecos.length, eventos: eventos.length, revocados: revocados.length, editados: editados.length });
 }
+
+export const GET = enEspacioPrincipal(atenderGet);
+export const POST = enEspacioPrincipal(atenderPost);

@@ -3,6 +3,8 @@
 // lo mismo: quien llega mientras se calcula espera el mismo cálculo (no empieza otro) y quien llega justo después recibe el resultado reciente. Solo para lo que es igual para todos
 // los que comparten la clave: lo de cada persona (permisos, «puede escribir») se agrega fuera. Un error no se guarda. Memoria de cada instancia del servidor; sin base ni red, con prueba.
 
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
+
 interface Entrada<T> {
   en: number;
   valor?: T;
@@ -17,8 +19,9 @@ const MAX_CLAVES = 100;
  * Devuelve el resultado de `calcular` para esa clave: el que está calculándose, el de hace menos de `vigenciaMs` o uno nuevo. Con `fresco` no se usa el guardado (por ejemplo, justo
  * después de que la persona cambió algo y necesita ver el resultado), pero si ya se está calculando uno, se espera ese: no se empieza otro igual.
  */
-export async function compartida<T>(clave: string, vigenciaMs: number, calcular: () => Promise<T>, opciones: { fresco?: boolean; ahora?: () => number } = {}): Promise<T> {
+export async function compartida<T>(claveSuelta: string, vigenciaMs: number, calcular: () => Promise<T>, opciones: { fresco?: boolean; ahora?: () => number } = {}): Promise<T> {
   const ahora = opciones.ahora ?? Date.now;
+  const clave = `${await prefijoDelEspacio()}${claveSuelta}`;
   const previa = ENTRADAS.get(clave) as Entrada<T> | undefined;
   if (previa?.vuelo) return previa.vuelo;
   if (previa && previa.valor !== undefined && !opciones.fresco && ahora() - previa.en < vigenciaMs) return previa.valor;

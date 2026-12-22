@@ -1,0 +1,117 @@
+// Las migraciones 1200–1206 corridas sobre una base PGlite con TODAS las migraciones del repo (sin datos). Comprueba que cada tabla propia lleva `workspace_id` obligatoria
+// e indexada, que ninguna tabla queda sin clasificar (así una tabla nueva obliga a decidir), que el Espacio 1 se mantiene al día con «Usuarios y roles» y que la reversa funciona.
+// Si PGlite no está instalado (ver scripts/preview/README.md), se salta.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { TABLAS_PROPIAS } from "./tablas-propias";
+import { GLOBALES, MANUALES_PERSONAS } from "./clasificacion";
+import { ESPACIO_1_ID } from "./constantes";
+
+let db: any = null;
+let motivoSalto: string | undefined;
+const migraciones = join(process.cwd(), "supabase/migrations");
+const reversas = join(process.cwd(), "supabase/rollbacks");
+
+before(async () => {
+  try {
+    const { crearBaseConReintentos } = await import("../../../scripts/multiespacio/base-local.mjs");
+    ({ db } = await crearBaseConReintentos(migraciones));
+  } catch (e) {
+    motivoSalto = `PGlite no disponible: ${(e as Error).message.slice(0, 80)}`;
+  }
+}, { timeout: 300_000 });
+after(async () => {
+  await db?.close();
+});
+
+const q = async (sql: string, params: unknown[] = []): Promise<any[]> => (await db.query(sql, params)).rows;
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+test("el Espacio 1 existe y todas las personas están en él", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  assert.equal((await q(`select count(*)::int n from workspaces where id = '${ESPACIO_1_ID}'`))[0].n, 1);
+  assert.equal((await q(`select count(*)::int n from perfiles p where not exists (select 1 from workspace_miembros m where m.perfil_id = p.id)`))[0].n, 0);
+});
+
+test("cada tabla propia tiene workspace_id obligatoria, con valor por defecto, llave a workspaces e índice", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  const sin = await q(
+    `select t.nombre from unnest($1::text[]) t(nombre)
+     where not exists (select 1 from information_schema.columns c where c.table_schema='public' and c.table_name=t.nombre and c.column_name='workspace_id' and c.is_nullable='NO' and c.column_default is not null)
+        or not exists (select 1 from pg_index i join pg_class c on c.oid=i.indrelid join pg_attribute a on a.attrelid=c.oid and a.attnum=i.indkey[0] where c.relname=t.nombre and a.attname='workspace_id')`,
+    [[...TABLAS_PROPIAS]],
+  );
+  assert.deepEqual(sin.map((r) => r.nombre), []);
+});
+
+test("las tablas globales y de personas NO llevan workspace_id (salvo roles)", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  const con = await q(`select table_name from information_schema.columns where table_schema='public' and column_name='workspace_id' and table_name = any($1::text[])`, [[...GLOBALES, ...MANUALES_PERSONAS.filter((t) => !["roles", "workspace_miembros", "workspace_archivos"].includes(t))]]);
+  assert.deepEqual(con.map((r) => r.table_name), []);
+});
+
+test("ninguna tabla queda sin clasificar: o es propia, o global, o de personas (una tabla nueva obliga a decidir)", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  const todas = (await q(`select c.relname from pg_class c where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')`)).map((r) => r.relname as string);
+  const conocidas = new Set<string>([...TABLAS_PROPIAS, ...GLOBALES, ...MANUALES_PERSONAS]);
+  assert.deepEqual(todas.filter((t) => !conocidas.has(t)), [], "Tabla nueva sin clasificar: añádela a scripts/multiespacio (corre generar-migraciones.mts) o a src/lib/espacios/clasificacion.ts");
+});
+
+test("Usuarios y roles sigue mandando en el Espacio 1: persona nueva, cambio de rol y suspensión se reflejan", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  await db.query(`insert into auth.users(id, email) values ($1, 'a@x.test')`, [uuid(10)]);
+  const r1 = (await q(`insert into roles(nombre) values ('Prueba A') returning id`))[0].id;
+  const r2 = (await q(`insert into roles(nombre) values ('Prueba B') returning id`))[0].id;
+  await db.query(`insert into perfiles(id, email, rol_id) values ($1, 'a@x.test', $2)`, [uuid(10), r1]);
+  let m = (await q(`select rol_id, activo from workspace_miembros where workspace_id=$1 and perfil_id=$2`, [ESPACIO_1_ID, uuid(10)]))[0];
+  assert.deepEqual([m.rol_id, m.activo], [r1, true]);
+  await db.query(`update perfiles set rol_id = $1 where id = $2`, [r2, uuid(10)]);
+  await db.query(`update perfiles set activo = false where id = $1`, [uuid(10)]);
+  m = (await q(`select rol_id, activo from workspace_miembros where workspace_id=$1 and perfil_id=$2`, [ESPACIO_1_ID, uuid(10)]))[0];
+  assert.deepEqual([m.rol_id, m.activo], [r2, false]);
+});
+
+test("el nombre de un rol se puede repetir en otro espacio, no dentro del mismo", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  await db.query(`insert into workspaces(id, nombre) values ($1, 'Espacio 2')`, [uuid(2)]);
+  await db.query(`insert into roles(nombre, workspace_id) values ('Administrador', $1)`, [uuid(2)]);
+  await db.query(`insert into roles(nombre, workspace_id) values ('Administrador', $1)`, [ESPACIO_1_ID]);
+  await assert.rejects(() => db.query(`insert into roles(nombre, workspace_id) values ('Administrador', $1)`, [uuid(2)]), /duplicate|unique/i);
+  await db.query(`delete from roles where workspace_id = $1`, [uuid(2)]);
+  await db.query(`delete from workspaces where id = $1`, [uuid(2)]);
+});
+
+test("la reversa deja la base como estaba y las migraciones se pueden volver a correr", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  const antes = (await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n;
+  assert.ok(antes >= TABLAS_PROPIAS.size);
+  const nums = readdirSync(reversas).filter((f) => /^109\d_rollback\.sql$/.test(f)).sort().reverse();
+  assert.ok(nums.length >= 9, "faltan reversas 1200–1208");
+  for (const f of nums) await db.exec(readFileSync(join(reversas, f), "utf8"));
+  const despues = (await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n;
+  assert.equal(despues, 0);
+  assert.equal((await q(`select count(*)::int n from information_schema.tables where table_schema='public' and table_name in ('workspaces','workspace_miembros')`))[0].n, 0);
+  // Y otra vez hacia adelante, sin error.
+  for (const f of readdirSync(migraciones).filter((x) => /^109[0-8]_/.test(x)).sort()) await db.exec(readFileSync(join(migraciones, f), "utf8"));
+  assert.equal((await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n, antes);
+});
+
+test("el mismo código natural puede existir en dos espacios; dentro de uno sigue siendo único", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  // `fin_config(clave)` era llave primaria por la clave sola.
+  await db.query(`insert into workspaces(id, nombre) values ($1, 'Espacio 2') on conflict do nothing`, [uuid(2)]);
+  const cols = (await q(`select column_name from information_schema.columns where table_schema='public' and table_name='fin_config' and is_nullable='NO' and column_default is null`)).map((r) => r.column_name);
+  const extra = cols.filter((c) => c !== "clave");
+  const rellena = (c: string) => (/id$/.test(c) ? null : "'x'");
+  assert.deepEqual(extra.filter((c) => c !== "workspace_id" && rellena(c) === null), [], "fin_config tiene columnas obligatorias que la prueba no sabe rellenar");
+  const columnas = ["clave", "workspace_id", ...extra.filter((c) => c !== "workspace_id")];
+  const valores = (ws: string) => [`'CLAVE_UNICA_PRUEBA'`, `'${ws}'`, ...extra.filter((c) => c !== "workspace_id").map(() => `'{}'`)].join(",");
+  await db.query(`insert into fin_config(${columnas.join(",")}) values (${valores(ESPACIO_1_ID)})`);
+  await db.query(`insert into fin_config(${columnas.join(",")}) values (${valores(uuid(2))})`);
+  await assert.rejects(() => db.query(`insert into fin_config(${columnas.join(",")}) values (${valores(uuid(2))})`), /duplicate|unique|violates/i);
+  await db.query(`delete from fin_config where clave = 'CLAVE_UNICA_PRUEBA'`);
+  await db.query(`delete from workspaces where id = $1`, [uuid(2)]);
+});

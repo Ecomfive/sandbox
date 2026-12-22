@@ -3,6 +3,7 @@ import { extraerCapturas, extraerNotas } from "@/lib/instagram/extraer";
 import { firmaValida, tokenDeVerificacionValido } from "@/lib/instagram/firma";
 import { guardarCapturas, guardarNotas } from "@/lib/instagram/guardar";
 import { esDelEquipo, remitentesPermitidos } from "@/lib/instagram/remitentes";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 // Copiar un video de varios MB puede tardar: el trabajo sigue después de contestarle a Meta.
@@ -17,7 +18,7 @@ const MAX_CUERPO = 1_000_000;
  * No hay sesión de una persona: la única puerta es el secreto de la app (`INSTAGRAM_APP_SECRET`) y el token de verificación
  * (`INSTAGRAM_VERIFY_TOKEN`). Sin ellos configurados, todo se rechaza.
  */
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   const p = new URL(request.url).searchParams;
   if (p.get("hub.mode") !== "subscribe" || !tokenDeVerificacionValido(p.get("hub.verify_token"), process.env.INSTAGRAM_VERIFY_TOKEN)) {
     return new NextResponse("Forbidden", { status: 403 });
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
   return new NextResponse(p.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
 }
 
-export async function POST(request: Request) {
+async function atenderPost(request: Request) {
   const largo = Number(request.headers.get("content-length") ?? 0);
   if (largo > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const crudo = await request.text();
@@ -54,3 +55,6 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ recibidas: capturas.length, notas: notas.length });
 }
+
+export const GET = enEspacioPrincipal(atenderGet);
+export const POST = enEspacioPrincipal(atenderPost);

@@ -13,6 +13,7 @@
 // Solo escucha en 127.0.0.1, solo atiende con Host localhost/127.0.0.1 y cada petición trae la clave en `apikey`
 // (auditoría de seguridad, 18 nov 2026: ver acceso.mts). levantar.sh genera la clave y la pasa a la app.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { AsyncLocalStorage } from "node:async_hooks";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { appendFileSync } from "node:fs";
@@ -127,7 +128,32 @@ function exprRuta(alias: string, col: string, flechas: string[], ruta: string[])
 }
 
 // ---------- servidor ----------
-export async function crearServidor(db: DB, opciones: { log?: string; clave: string }) {
+/**
+ * `espacios`: cada consulta corre como en Supabase con la migración 1208 (multiinquilino, 22 dic 2026): sesión `authenticator` → `service_role` → `espacio_pre_peticion()`,
+ * que según la cabecera `x-espacio` cambia al rol que no se salta las reglas. Además la sesión es la de la persona del token. Lo usa scripts/multiespacio/prueba-dos-espacios.mts.
+ */
+export async function crearServidor(base: DB & { transaction?: (f: (tx: DB) => Promise<unknown>) => Promise<unknown> }, opciones: { log?: string; clave: string; espacios?: boolean; puertoAnunciado?: number }) {
+  const enCurso = new AsyncLocalStorage<DB>();
+  // Fuera de una petición (catálogo, cuentas), como dueño de la base: PGlite deja puesto el rol de la petición anterior.
+  const comoDueno = <T,>(f: (tx: DB) => Promise<T>): Promise<T> =>
+    base.transaction!(async (tx) => {
+      await tx.exec("set local session authorization postgres; set local role none");
+      return f(tx);
+    }) as Promise<T>;
+  const db: DB = !opciones.espacios
+    ? base
+    : {
+        query: (sql, p) => { const tx = enCurso.getStore(); return tx ? tx.query(sql, p) : comoDueno((d) => d.query(sql, p)); },
+        exec: (sql) => { const tx = enCurso.getStore(); return tx ? tx.exec(sql) : comoDueno((d) => d.exec(sql)); },
+      };
+  const comoPeticion = <T,>(espacio: string | undefined, tarea: () => Promise<T>): Promise<T> =>
+    !opciones.espacios
+      ? tarea()
+      : (base.transaction!(async (tx) => {
+          const cabeceras = JSON.stringify(espacio ? { "x-espacio": espacio } : {}).replace(/'/g, "''");
+          await tx.exec(`set local session authorization authenticator; set local role service_role; select set_config('request.headers', '${cabeceras}', true); select espacio_pre_peticion()`);
+          return enCurso.run(tx, tarea);
+        }) as Promise<T>);
   if (opciones.clave.length < LARGO_MINIMO_CLAVE) throw new Error(`La clave de la vista previa debe tener al menos ${LARGO_MINIMO_CLAVE} caracteres.`);
   const registrar = (linea: string) => {
     if (opciones.log) appendFileSync(opciones.log, `${new Date().toISOString()} ${linea}\n`);
@@ -587,12 +613,27 @@ export async function crearServidor(db: DB, opciones: { log?: string; clave: str
     created_at: "2026-01-01T00:00:00Z",
   });
 
-  async function auth(ruta: string, metodo: string, res: http.ServerResponse) {
+  /** Con espacios, la persona del token (`sub`); si no, siempre la de la vista previa. */
+  async function personaDelToken(autorizacion: string | undefined) {
+    if (!opciones.espacios) return usuarioAuth();
+    try {
+      const { sub } = JSON.parse(Buffer.from(String(autorizacion).split(".")[1], "base64url").toString()) as { sub: string };
+      const u = (await db.query(`select id, email from auth.users where id = $1`, [sub])).rows[0];
+      return u ? { ...usuarioAuth(), id: u.id as string, email: u.email as string, user_metadata: {} } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function auth(ruta: string, metodo: string, res: http.ServerResponse, autorizacion?: string) {
     const enviar = (s: number, b: unknown) => {
       res.writeHead(s, { "content-type": "application/json" });
       res.end(b === undefined ? "" : JSON.stringify(b));
     };
-    if (ruta === "/auth/v1/user") return enviar(200, usuarioAuth());
+    if (ruta === "/auth/v1/user") {
+      const u = await personaDelToken(autorizacion);
+      return u ? enviar(200, u) : enviar(401, { code: 401, message: "Invalid token" });
+    }
     if (ruta.startsWith("/auth/v1/token"))
       return enviar(200, { access_token: tokenPreview(), refresh_token: "preview", token_type: "bearer", expires_in: 3600 * 24 * 365, expires_at: Math.floor(Date.now() / 1000) + 3600 * 24 * 365, user: usuarioAuth() });
     if (ruta === "/auth/v1/logout") return enviar(204, undefined);
@@ -626,7 +667,7 @@ export async function crearServidor(db: DB, opciones: { log?: string; clave: str
 
   const servidor = http.createServer(async (req, res) => {
     // Antes de leer el cuerpo o tocar la base (auditoría de seguridad, 18 nov 2026).
-    const puerto = (servidor.address() as AddressInfo | null)?.port ?? 0;
+    const puerto = opciones.puertoAnunciado ?? (servidor.address() as AddressInfo | null)?.port ?? 0;
     const motivo = rechazo({ host: req.headers.host, apikey: req.headers.apikey }, puerto, opciones.clave);
     if (motivo) {
       res.writeHead(motivo.status, { "content-type": "application/json" });
@@ -639,7 +680,7 @@ export async function crearServidor(db: DB, opciones: { log?: string; clave: str
     let cuerpo = "";
     for await (const ch of req) cuerpo += ch;
     try {
-      if (url.pathname.startsWith("/auth/")) return await auth(url.pathname, metodo, res);
+      if (url.pathname.startsWith("/auth/")) return await auth(url.pathname, metodo, res, req.headers.authorization);
       if (url.pathname.startsWith("/storage/")) return storage(url.pathname, metodo, res, cuerpo);
       if (url.pathname === "/__preview/recargar") {
         await leerCatalogo();
@@ -656,28 +697,30 @@ export async function crearServidor(db: DB, opciones: { log?: string; clave: str
       const conteo = /count=(exact|planned|estimated)/.test(prefer);
       const headers: Record<string, string> = { "content-type": "application/json" };
       let datos: unknown;
-      if (recurso.startsWith("rpc/")) {
-        let args: Record<string, unknown> = {};
-        if (metodo === "GET" || metodo === "HEAD") {
-          for (const [k, v] of [...url.searchParams]) {
-            const c = (await db.query(`select 1 from pg_proc where proname = $1 and $2 = any(proargnames)`, [recurso.slice(4), k])).rows.length;
-            if (c) {
-              args[k] = v;
-              url.searchParams.delete(k);
+      await comoPeticion(req.headers["x-espacio"] as string | undefined, async () => {
+        if (recurso.startsWith("rpc/")) {
+          let args: Record<string, unknown> = {};
+          if (metodo === "GET" || metodo === "HEAD") {
+            for (const [k, v] of [...url.searchParams]) {
+              const c = (await db.query(`select 1 from pg_proc where proname = $1 and $2 = any(proargnames)`, [recurso.slice(4), k])).rows.length;
+              if (c) {
+                args[k] = v;
+                url.searchParams.delete(k);
+              }
             }
-          }
-        } else args = cuerpo ? JSON.parse(cuerpo) : {};
-        datos = await rpc(recurso.slice(4), args, url.searchParams);
-        if (conteo) headers["content-range"] = `0-0/${Array.isArray(datos) ? datos.length : 1}`;
-      } else if (metodo === "GET" || metodo === "HEAD") {
-        const { filas, total, offset } = await leer(recurso, url.searchParams, conteo);
-        datos = filas;
-        headers["content-range"] = `${filas.length ? `${offset}-${offset + filas.length - 1}` : "*"}/${total ?? "*"}`;
-      } else {
-        const { filas, total } = await escribir(metodo, recurso, url.searchParams, cuerpo ? JSON.parse(cuerpo) : null, prefer);
-        datos = prefer.includes("return=representation") ? filas : null;
-        if (conteo) headers["content-range"] = `*/${total}`;
-      }
+          } else args = cuerpo ? JSON.parse(cuerpo) : {};
+          datos = await rpc(recurso.slice(4), args, url.searchParams);
+          if (conteo) headers["content-range"] = `0-0/${Array.isArray(datos) ? datos.length : 1}`;
+        } else if (metodo === "GET" || metodo === "HEAD") {
+          const { filas, total, offset } = await leer(recurso, url.searchParams, conteo);
+          datos = filas;
+          headers["content-range"] = `${filas.length ? `${offset}-${offset + filas.length - 1}` : "*"}/${total ?? "*"}`;
+        } else {
+          const { filas, total } = await escribir(metodo, recurso, url.searchParams, cuerpo ? JSON.parse(cuerpo) : null, prefer);
+          datos = prefer.includes("return=representation") ? filas : null;
+          if (conteo) headers["content-range"] = `*/${total}`;
+        }
+      });
       if (accept.includes("vnd.pgrst.object") && Array.isArray(datos)) {
         if (datos.length !== 1) {
           res.writeHead(406, headers);

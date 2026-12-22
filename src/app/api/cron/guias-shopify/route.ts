@@ -9,6 +9,7 @@ import { sincronizarConIcomflyDeLasTiendas } from "@/lib/tienda/drop-icomfly";
 import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -27,7 +28,7 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382);
  *  5. pasa a «entregado» o «cancelado» en el sistema (Costa Rica) lo que iComfly ya cerró por Drop (16 dic 2026).
  */
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
   const inicio = Date.now();
   const fin = inicio + 280_000;
@@ -65,3 +66,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "falló" }, { status: 500 });
   }
 }
+
+export const GET = enEspacioPrincipal(atenderGet);

@@ -7,6 +7,8 @@
 // seguridad o un menú equivocado. Aquí solo va lo que cambia por una decisión de administración, y tarda unos
 // minutos en verse si se cambia a mano en la base (cada instancia vence por su cuenta).
 
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
+
 export function conTtl<A extends unknown[], R>(
   ttlMs: number,
   // La clave sale del primer argumento; el resto (el cliente de Supabase) no es parte de ella.
@@ -17,25 +19,34 @@ export function conTtl<A extends unknown[], R>(
     esValido?: (resultado: R) => boolean;
     /** Para las pruebas. */
     ahora?: () => number;
+    /** Para las pruebas: el espacio de la petición (por defecto sale del servidor, y solo con los espacios encendidos). */
+    espacio?: () => Promise<string | null>;
   } = {}
 ): (...args: A) => Promise<R> {
   const { esValido = () => true, ahora = () => Date.now() } = opciones;
   const guardado = new Map<string, { vence: number; valor: Promise<R> }>();
 
-  return (...args: A) => {
-    const k = clave(args[0]);
-    const instante = ahora();
-    const existente = guardado.get(k);
-    if (existente && existente.vence > instante) return existente.valor;
-
-    const valor = consulta(...args);
-    guardado.set(k, { vence: instante + ttlMs, valor });
-    const olvidar = () => {
-      if (guardado.get(k)?.valor === valor) guardado.delete(k);
-    };
-    valor.then((resultado) => {
-      if (!esValido(resultado)) olvidar();
-    }, olvidar);
-    return valor;
+  // Con los espacios encendidos, lo guardado es de UN espacio: la llave lleva el espacio de la petición, para que un espacio nunca lea lo que guardó otro.
+  const espacioDeLaClave = async (): Promise<string> => {
+    if (opciones.espacio) return `${(await opciones.espacio()) ?? ""}|`;
+    return prefijoDelEspacio();
   };
+
+  return (...args: A) =>
+    (async () => {
+      const k = `${await espacioDeLaClave()}${clave(args[0])}`;
+      const instante = ahora();
+      const existente = guardado.get(k);
+      if (existente && existente.vence > instante) return existente.valor;
+
+      const valor = consulta(...args);
+      guardado.set(k, { vence: instante + ttlMs, valor });
+      const olvidar = () => {
+        if (guardado.get(k)?.valor === valor) guardado.delete(k);
+      };
+      valor.then((resultado) => {
+        if (!esValido(resultado)) olvidar();
+      }, olvidar);
+      return valor;
+    })();
 }

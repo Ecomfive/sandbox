@@ -8,8 +8,8 @@ import { traerTodasConError } from "@/lib/supabase/paginar";
 import type { OrdenPipeline } from "./cargar-pipeline";
 import { aprobacionDeSusTiendas, remesasDeSusTiendas } from "./operacion-tiendas";
 import {
-  antiguedadSaldos, detectarDuplicadas, estancadas, falloPorZona, leerUmbrales, normalizarTelefono, puntajeRiesgo, riesgoCliente, sugerirEnvio,
-  type Cobertura, type CargaMensajero, type Edad, type HistorialCliente, type PaisOp, type PuntajeRiesgo, type ResultadoContacto, type Riesgo, type Sugerencia, type Umbrales,
+  antiguedadSaldos, detectarDuplicadas, estancadas, falloPorZona, leerUmbrales, nombrarBodegas, normalizarTelefono, puntajeRiesgo, riesgoCliente, sugerirEnvio,
+  type BodegaLeida, type Cobertura, type CargaMensajero, type Edad, type HistorialCliente, type PaisOp, type PuntajeRiesgo, type ResultadoContacto, type Riesgo, type Sugerencia, type Umbrales,
 } from "./operacion";
 
 export interface ExtraOrden {
@@ -392,7 +392,8 @@ export async function cargarOperacion(
   const { data: aj } = await supabase.from("ven_tiendas_conexion").select("unidad_id, bodega_id, pasarela_pct, pasarela_fijo, itbms_tasa, pausada");
   const ajustes: DatosOperacion["ajustes"] = {};
   for (const a of (aj ?? []) as Record<string, unknown>[]) ajustes[String(a.unidad_id)] = { bodegaId: (a.bodega_id as string | null) ?? null, pasarelaPct: num(a.pasarela_pct), pasarelaFijo: num(a.pasarela_fijo), itbmsTasa: num(a.itbms_tasa), pausada: Boolean(a.pausada) };
-  const { data: bod } = await supabase.from("wms_bodegas").select("id, nombre").eq("activo", true).order("nombre").limit(100);
+  const { data: bod, error: errorBodegas } = await supabase.from("wms_bodegas").select("id, nombre, paises(codigo)").eq("activa", true).order("nombre").limit(100);
+  if (errorBodegas) console.error("Ajustes por tienda: no se pudieron leer las bodegas.", errorBodegas.message);
 
   return {
     extra,
@@ -411,6 +412,6 @@ export async function cargarOperacion(
     kpis: { general: redondear(general), porTienda, porMensajero, motivos: [...motivos].map(([motivo, n]) => ({ motivo, n })).sort((a, b) => b.n - a.n), cancelaciones: [...cancel].map(([motivo, n]) => ({ motivo, n })).sort((a, b) => b.n - a.n).slice(0, 8), porDia: [...porDiaM].map(([dia, v]) => ({ dia, ...v })).sort((a, b) => a.dia.localeCompare(b.dia)) },
     proyeccion: { enRuta: Math.round(enRutaCod.reduce((a, o) => a + o.cod, 0) * 100) / 100, esperado, total: Math.round((esperado + pend) * 100) / 100 },
     ajustes,
-    bodegas: ((bod ?? []) as { id: string; nombre: string }[]),
+    bodegas: nombrarBodegas((bod ?? []) as unknown as BodegaLeida[]),
   };
 }

@@ -5,7 +5,7 @@ import { RUTA_PORTAL_PROVEEDOR, cuentaDeProveedor } from "@/lib/proveedor/cuenta
 import { RUTA_PANEL_REPARTIDOR, cuentaDeRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { cerrarIntento, revisarIngreso } from "@/lib/seguridad/limite-ingreso";
 import { DEMASIADOS_INTENTOS } from "@/lib/seguridad/limite-reglas";
-import { createServiceClient, createSessionClient } from "@/lib/supabase/server";
+import { createServiceClientGlobal, createSessionClient } from "@/lib/supabase/server";
 
 export interface LoginState {
   error?: string;
@@ -30,13 +30,13 @@ export async function iniciarSesion(_prevState: LoginState, formData: FormData):
   // Una cuenta del portal del proveedor (Shen Zhen) entra a su portal, no al sistema.
   const cuenta = data.user ? await cuentaDeProveedor(data.user.id) : null;
   if (cuenta) {
-    await createServiceClient().from("proveedor_usuarios").update({ ultimo_ingreso_en: new Date().toISOString() }).eq("id", cuenta.cuentaId);
+    await createServiceClientGlobal().from("proveedor_usuarios").update({ ultimo_ingreso_en: new Date().toISOString() }).eq("id", cuenta.cuentaId);
     redirect(RUTA_PORTAL_PROVEEDOR);
   }
   // Una cuenta de repartidor (24 nov 2026) entra a su panel, no al sistema.
   const repartidor = data.user ? await cuentaDeRepartidor(data.user.id) : null;
   if (repartidor) {
-    await createServiceClient().from("despacho_repartidores").update({ ultimo_ingreso_en: new Date().toISOString() }).eq("id", repartidor.id);
+    await createServiceClientGlobal().from("despacho_repartidores").update({ ultimo_ingreso_en: new Date().toISOString() }).eq("id", repartidor.id);
     redirect(RUTA_PANEL_REPARTIDOR);
   }
   redirect("/");

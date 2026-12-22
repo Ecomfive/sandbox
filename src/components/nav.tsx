@@ -6,6 +6,7 @@ import { EnLinea } from "@/components/en-linea";
 import { MenuCrear } from "@/components/menu-crear";
 import { MenuCuenta } from "@/components/menu-cuenta";
 import { SelectorContexto } from "@/components/selector-contexto";
+import { SelectorEspacio } from "@/components/selector-espacio";
 import { SelectorTienda } from "@/components/tienda-global/selector-tienda";
 import { getUsuarioActual } from "@/lib/auth";
 import type { PendientesMenu } from "@/lib/contadores-menu";
@@ -47,6 +48,8 @@ export async function NavBar({
       <div className="flex items-center justify-between gap-2 py-3 pr-4 pl-14 sm:gap-3 sm:pr-6 md:pl-6">
         {/* Sin la caja del buscador (18 nov 2026): se abre con Ctrl K o «/». A la izquierda, quién está en línea, solo para Admin y CEO. */}
         <BusquedaGlobal paginas={paginas} acciones={accionesCrear} conBoton={false} />
+        {/* Espacio de trabajo (solo con los espacios encendidos): arriba a la izquierda, como en la app de Jorge. */}
+        {usuario?.espacio && <SelectorEspacio actual={{ id: usuario.espacio.id, nombre: usuario.espacio.nombre }} todos={usuario.espacio.todos} adminPlataforma={usuario.espacio.adminPlataforma} />}
         {usuario && veEnLinea(usuario.rolNombre) ? <EnLinea /> : <div />}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {tiendas.length > 0 && (

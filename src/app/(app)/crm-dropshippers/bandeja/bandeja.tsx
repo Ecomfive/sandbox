@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { VisorImagen } from "@/components/ui/visor-imagen";
 import { supabase } from "@/lib/supabase/client";
 import { nombrePais } from "@/lib/whatsapp/origen-chat";
-import { CANAL_BANDEJA, EVENTO_NOVEDAD } from "@/lib/whatsapp/canal-bandeja";
+import { CANAL_BANDEJA, EVENTO_NOVEDAD, canalDelEspacio } from "@/lib/whatsapp/canal-bandeja";
 import { BarraPresencia, PersonasEnChat, useEquipoEnSistema, usePresenciaChats, type PersonaEquipo } from "./personas-en-chat";
 import { HORAS_VENTANA, textoVentana } from "@/lib/whatsapp/ventana";
 import type { AreaCrm } from "@/lib/crm/areas";
@@ -373,6 +373,7 @@ export function Bandeja({
   abrirInicial,
   escribe,
   miId,
+  espacioId,
   equipo,
   direccion,
   verPresencia,
@@ -386,6 +387,8 @@ export function Bandeja({
   abrirInicial: string | null;
   escribe: boolean;
   miId: string;
+  /** El espacio de trabajo, para oír solo su canal en tiempo real. */
+  espacioId?: string | null;
   /** Las personas del equipo, para ponerle foto a quien está en cada chat. */
   equipo: PersonaEquipo[];
   /** Quien tiene Dirección ve además a los de Atención y Comercial que están en otra parte del sistema. */
@@ -464,7 +467,7 @@ export function Bandeja({
   }
   const [elegido, setElegido] = useState<string | null>(abrirInicial);
   // Quién está trabajando en cada chat ahora mismo: su foto parpadea en verde en ese chat y se mueve con la persona (5 nov 2026, pedido de Hernán).
-  const { enChats, conectadas } = usePresenciaChats(elegido, miId);
+  const { enChats, conectadas } = usePresenciaChats(elegido, miId, espacioId);
   const enSistema = useEquipoEnSistema(direccion);
   const equipoPorId = useMemo(() => new Map(equipo.map((p) => [p.id, p])), [equipo]);
   const [chat, setChat] = useState<ChatAbierto | null>(null);
@@ -645,7 +648,7 @@ export function Bandeja({
   useEffect(() => {
     let espera: ReturnType<typeof setTimeout> | null = null;
     const canal = supabase
-      .channel(CANAL_BANDEJA)
+      .channel(canalDelEspacio(CANAL_BANDEJA, espacioId))
       .on("broadcast", { event: EVENTO_NOVEDAD }, () => {
         if (espera || document.visibilityState !== "visible") return;
         espera = setTimeout(() => {
@@ -658,7 +661,7 @@ export function Bandeja({
       if (espera) clearTimeout(espera);
       void supabase.removeChannel(canal);
     };
-  }, [refrescar]);
+  }, [refrescar, espacioId]);
 
   // Se refresca sola mientras la pestaña está a la vista (con el aviso conectado, solo de respaldo), y al volver a ella, en el momento.
   useEffect(() => {

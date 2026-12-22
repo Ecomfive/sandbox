@@ -6,6 +6,7 @@ import { leerCuentasMeta } from "@/lib/meta-ads/leer-cuentas";
 import { hoyEnPanama } from "@/lib/meta-ads/sincronizar";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -15,7 +16,7 @@ export const maxDuration = 300;
  * con más gasto que todavía no tienen análisis (y, cuando ya no queda ninguno, vuelve a pedir solo el ángulo de los ya analizados con la regla nueva) (ángulo, promesa, gancho, estructura, llamado a la acción). Con `?solo=videos` no lee Meta y dedica todo el tiempo a los videos: Vercel lo corre cada 10 minutos (un video tarda de 20 a
  * 90 segundos, así que cada pasada hace de 3 a 8; si no hay pendientes, termina en un segundo y no cuesta nada). Si el análisis automático está en pausa (interruptor de Videos, `meta_ajustes`) no analiza nada. Ve todo el historial leído, de más a menos gasto, hasta ponerse al día. Solo lo acepta el cron de Vercel (`CRON_SECRET`).
  */
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
   const inicio = Date.now();
   try {
@@ -45,3 +46,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo leer Meta." }, { status: 500 });
   }
 }
+
+export const GET = enEspacioPrincipal(atenderGet);

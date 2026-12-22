@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ESTADO_DE_EVENTO, estadoSiguiente, firmaChatmaidValida, interpretarRespuesta, type EstadoMensaje } from "@/lib/ventas/chatmaid";
 import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -12,7 +13,7 @@ const MAX_CUERPO = 200_000;
  * No hay sesión: la única puerta es la firma `X-Chatmaid-Signature` con `CHATMAID_WEBHOOK_SECRET`. Sin secreto, todo se rechaza.
  * Una respuesta «1»/«2» a la orden por confirmar queda como contacto (confirmó / canceló); la fase no se mueve sola.
  */
-export async function POST(request: Request) {
+async function atenderPost(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const cuerpo = await request.text();
   if (cuerpo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
@@ -63,3 +64,5 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ ok: true });
 }
+
+export const POST = enEspacioPrincipal(atenderPost);

@@ -5,6 +5,7 @@
 // se avisa. Solo servidor: NO es un archivo "use server". Números en `LIMITES` (limite-reglas.ts).
 
 import "server-only";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 import { createServiceClient } from "@/lib/supabase/server";
 import { avisoIngresoCorreo, avisoIngresoIp } from "./avisos-seguridad-reglas";
 import { avisarSeguridad } from "./avisos-seguridad";
@@ -49,8 +50,11 @@ async function cuentaDelCorreo(correo: string): Promise<string | null> {
   }
 }
 
-/** Una clave equivocada: el intento ya quedó sumado; si con él se llegó a un tope, avisa. Nunca lanza. */
-async function anotarFallo(intento: IntentoIngreso): Promise<void> {
+/**
+ * Una clave equivocada: el intento ya quedó sumado; si con él se llegó a un tope, avisa. Nunca lanza.
+ * Todavía no hay sesión, así que no hay espacio: el aviso es para quien cuida la seguridad de la plataforma, en el Espacio 1.
+ */
+const anotarFallo = enEspacioPrincipal(async (intento: IntentoIngreso): Promise<void> => {
   try {
     const { cuentas } = intento;
     const avisos: Promise<void>[] = [];
@@ -68,7 +72,7 @@ async function anotarFallo(intento: IntentoIngreso): Promise<void> {
   } catch (e) {
     console.error("[limite-ingreso] no se pudo avisar el fallo", e);
   }
-}
+});
 
 /** Devuelve el intento a sus cuentas; con la clave correcta, además, la de ese correo desde esa IP vuelve a cero. */
 async function devolver(intento: IntentoIngreso, correcta: boolean): Promise<void> {

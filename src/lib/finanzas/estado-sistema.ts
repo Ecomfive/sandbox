@@ -301,6 +301,16 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1065", que: "Pedidos Dropi: detalle de cada orden (cantidad real, pago esperado, flete) y la alerta «pago distinto del esperado»", prueba: { tipo: "tabla", nombre: "dropi_orden_montos" } },
   { migracion: "1066", que: "Pedidos Dropi: el detalle de cada orden se lee solo de las ENTREGADAS", prueba: { tipo: "tabla", nombre: "dropi_orden_montos" } },
   { migracion: "1067", que: "Reportería de pedidos más rápida: los costos de las líneas en una sola pasada", prueba: { tipo: "funcion", nombre: "ven_reporteria_costos" } },
+  { migracion: "1200", que: "Espacios de trabajo: la lista de espacios y quién está en cada uno", prueba: { tipo: "tabla", nombre: "workspaces" } },
+  { migracion: "1201", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 1 de 6)", prueba: { tipo: "columna", nombre: "actividad_minutos", columna: "workspace_id" } },
+  { migracion: "1202", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 2 de 6)", prueba: { tipo: "columna", nombre: "dropi_productos_proveedor", columna: "workspace_id" } },
+  { migracion: "1203", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 3 de 6)", prueba: { tipo: "columna", nombre: "fin_comite_acta", columna: "workspace_id" } },
+  { migracion: "1204", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 4 de 6)", prueba: { tipo: "columna", nombre: "ia_consumo_config", columna: "workspace_id" } },
+  { migracion: "1205", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 5 de 6)", prueba: { tipo: "columna", nombre: "qbo_pyg_mensual", columna: "workspace_id" } },
+  { migracion: "1206", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 6 de 6)", prueba: { tipo: "columna", nombre: "ven_orden_notas", columna: "workspace_id" } },
+  // La 1207 no deja nada que se pueda preguntar desde aquí; la 1208 no se deja correr sin ella.
+  { migracion: "1207", que: "Espacios de trabajo: los códigos únicos lo son dentro de cada espacio", prueba: { tipo: "funcion", nombre: "espacio_diagnostico" } },
+  { migracion: "1208", que: "Espacios de trabajo: la base no deja ver ni tocar lo de otro espacio", prueba: { tipo: "funcion", nombre: "espacio_diagnostico" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
