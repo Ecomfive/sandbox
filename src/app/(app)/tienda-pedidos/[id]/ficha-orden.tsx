@@ -3,7 +3,6 @@
 import { formatoFecha } from "@/lib/dia-panama";
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -22,6 +21,7 @@ import { etiquetasDe, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { NotasOrden } from "./notas-orden";
 import { EtiquetasPedido } from "./etiquetas-pedido";
 import { GestionPedido } from "./gestion-pedido";
+import { useReleerPedido } from "./recargar-ficha";
 import { NovedadServientrega } from "./novedad-servientrega";
 import { CambiosProducto } from "./cambio-producto";
 import { EditarDireccion } from "./editar-direccion";
@@ -363,9 +363,15 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
   const entregados = anteriores.filter((e) => e === "entregada").length;
   const devueltos = anteriores.filter((e) => e === "devuelta").length;
   const dinero = (n: number | null | undefined) => (n === null || n === undefined ? "—" : formatearMoneda(Number(n), codigoPais));
-  const router = useRouter();
+  const releer = useReleerPedido();
   // Las etiquetas se cambian en Shopify desde aquí (19 nov 2026): lo que vuelve de Shopify es lo que se muestra.
   const [etiquetas, setEtiquetas] = useState(() => etiquetasDe(o.etiquetas));
+  // Si el pedido se vuelve a leer y sus etiquetas cambiaron (Shopify, otra persona), mandan las nuevas.
+  const [etiquetasLeidas, setEtiquetasLeidas] = useState(o.etiquetas);
+  if (o.etiquetas !== etiquetasLeidas) {
+    setEtiquetasLeidas(o.etiquetas);
+    setEtiquetas(etiquetasDe(o.etiquetas));
+  }
   const [cambiando, startCambio] = useTransition();
   const zona = zonaDeEtiquetas(etiquetas.join(", "));
   const esc = orden.escritura;
@@ -382,7 +388,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
       }
       setEtiquetas(r.etiquetas);
       mostrarToast(r.aviso ?? hecho, r.aviso ? "destructive" : undefined);
-      router.refresh();
+      await releer();
     });
   }
   const pasos = pasosDelPedido(o, entrega ? { fuente: entrega.fuente, grupo: entrega.grupo, fecha: entrega.fecha, repartidor: entrega.repartidor, causa: entrega.causa } : null, !!orden.pagoPrevio);
@@ -840,7 +846,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   alHecho={(r) => {
                     setEtiquetas(r.etiquetas);
                     mostrarToast(r.aviso ?? r.texto, r.aviso ? "destructive" : undefined);
-                    router.refresh();
+                    return releer();
                   }}
                 />
               </div>

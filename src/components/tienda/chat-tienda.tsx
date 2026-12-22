@@ -148,6 +148,12 @@ function Burbuja({ m }: { m: MensajeChat }) {
           </span>
         )}
       </div>
+      {/* Por qué no salió (22 dic 2026): como lo muestra iComfly, cada uno con su razón. */}
+      {m.fallo !== undefined && (
+        <p className="m-0 mt-0.5 text-right text-[11px] leading-snug font-medium break-words text-destructive" title={m.fallo ? undefined : `Datos que trae este mensaje: ${m.falloDatos ?? "ninguno"}`}>
+          {m.fallo ?? "iComfly no dio el motivo: míralo en su chat."}
+        </p>
+      )}
     </li>
   );
 }

@@ -5,8 +5,9 @@ import { ponerEnEsperaAlEntrar } from "@/lib/tienda/espera-al-entrar";
 import { createServiceClient } from "@/lib/supabase/server";
 import { guardarOrdenesShopify } from "@/lib/finanzas/sincronizar-shopify";
 import { ordenDeShopify } from "@/lib/finanzas/shopify";
+import { pedidoActual } from "@/lib/finanzas/pedido-actual";
 import { TEMAS_ORDEN, appDelAviso } from "@/lib/ventas/shopify-webhook";
-import { appsDeEntorno } from "@/lib/tienda/shopify-app";
+import { appsDeEntorno, tokenDeApp } from "@/lib/tienda/shopify-app";
 
 export const dynamic = "force-dynamic";
 // 60 s: después de responder a Shopify, la confirmación con IA analiza la dirección con dos IA (puede tardar unos segundos).
@@ -51,7 +52,9 @@ export async function POST(request: Request) {
     if (dup) return NextResponse.json({ ok: true, repetido: true });
     marcada = true;
     // La tienda es siempre la de la app que firmó (nunca otra buscada por la cabecera del dominio).
-    const o = ordenDeShopify(app.tienda, orden);
+    // Lo que se guarda es el pedido como está ahora, no la foto del aviso: los avisos pueden llegar en desorden (22 dic 2026).
+    const actual = await pedidoActual(app.dominio, orden, () => tokenDeApp(app));
+    const o = ordenDeShopify(app.tienda, actual);
     if (o) await guardarOrdenesShopify(supabase, [o]);
     // Confirmación con IA (16 nov 2026): si iComfly dejó el pedido «Confirmada», se analiza su dirección sin hacer esperar a Shopify.
     if (o) after(() => dispararDesdeWebhook(createServiceClient(), o.origen_clave, o.etiquetas));

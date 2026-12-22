@@ -1,6 +1,8 @@
 // Chat de WhatsApp del cliente de tienda con iComfly (13 nov 2026): lo que viene del conector de iComfly, ordenado y con nombres nuestros. Sin red ni base, con prueba
 // (`chat-tienda.test.ts`). La lectura y los envíos están en `chat-tienda-datos.ts`.
 
+import { motivoDeFallo } from "./fallo-whatsapp";
+
 export type QuienChat = "cliente" | "bot" | "equipo";
 
 export interface MensajeChat {
@@ -12,6 +14,9 @@ export interface MensajeChat {
   texto: string;
   /** sent, delivered, read, failed… */
   estado: string | null;
+  /** De un mensaje nuestro que no salió: por qué (null si iComfly no lo dice) y, en ese caso, los nombres de los datos que sí trae. */
+  fallo?: string | null;
+  falloDatos?: string;
   mediaUrl: string | null;
   mediaTipo: string | null;
   transcripcion: string | null;
@@ -201,6 +206,8 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         fechaIso(m.fecha) ??
         fechaIso(m.enviado_en);
       const de = quienDe(m);
+      const noSalio = de !== "cliente" && /^(failed|error|undelivered)$/i.test(txt(m.status));
+      const motivo = noSalio ? motivoDeFallo(m) : null;
       return {
         id: entero(m.id)!,
         conversacionId: entero(m.conversation_id),
@@ -215,6 +222,7 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         autor: null,
         // Solo de lo que escribió una persona (no el bot): quién dice iComfly que fue.
         ...(de === "equipo" ? { remitente: remitenteDeIcomfly(m) } : {}),
+        ...(noSalio ? { fallo: motivo, ...(motivo ? {} : { falloDatos: Object.keys(m).join(", ").slice(0, 400) }) } : {}),
       };
     })
     .sort((a, b) => a.id - b.id);

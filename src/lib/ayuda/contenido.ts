@@ -2699,6 +2699,21 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  {
+    fecha: "2026-12-22",
+    titulo: "Ficha del pedido: los cambios se ven al momento",
+    texto:
+      "Al confirmar, cancelar, poner o quitar el «Preparado», cargar una guía o cambiar etiquetas, la ficha se actualiza sola: ya no hay que recargar la página. Y un aviso atrasado de Shopify ya no vuelve a poner las etiquetas de antes.",
+    modulo: "tienda-pedidos",
+    href: "/tienda-pedidos",
+  },
+  {
+    fecha: "2026-12-22",
+    titulo: "Chat de pedidos: cuando un mensaje no sale, dice por qué",
+    texto: "Debajo del mensaje sale la razón que da WhatsApp o iComfly (experimento de Meta, pasaron las 24 h, número sin WhatsApp…). Si iComfly no la entrega, lo dice.",
+    modulo: "tienda-pedidos",
+    href: "/tienda-pedidos",
+  },
   { fecha: "2026-12-22", titulo: "Gestión por país: lo pospuesto ya no cuenta como comprado", texto: "En Compras › Gestión por país, una compra en la etapa «Backlog» (pospuesta) ya no hace que el producto salga como «Comprado» en ese país. La compra se sigue viendo al abrir la casilla.", modulo: "compras-por-pais", href: "/compras/por-pais" },
   { fecha: "2026-12-21", titulo: "Financiamientos: el pago inicial al proveedor va dentro de la ficha", texto: "Pedido de Francis: la tabla de Financiamientos vuelve a verse como antes (sin la columna «Comprobante proveedor»). El pago inicial al proveedor (Financista → Proveedor) queda en la ficha de cada financiamiento como actividad, igual que los pagos al financista: «Registrar pago inicial» sube el comprobante y las órdenes pagadas juntas con su monto y total, y queda listado con «Ver comprobante». «Editar» permite cambiar la fecha, el comprobante, el comentario y las órdenes después. No cambia el estado de devolución.", modulo: "tesoreria", href: "/tesoreria/grupo/financiamientos" },
   { fecha: "2026-12-21", titulo: "Financiamientos: comprobante del pago al proveedor y órdenes pagadas juntas", texto: "En Tesorería › Préstamos del grupo › Financiamientos ya se adjunta el comprobante de cuando el financista le pagó al proveedor, aparte del comprobante de devolución. Se carga al crear el financiamiento, desde su ficha («Pago al proveedor (inicial)») o marcando varias órdenes y «Pago al proveedor de N órdenes»: un solo pago (PROV-0001) con su fecha, comprobante y las órdenes de esa transferencia, cada una con su monto y el total. No cambia el estado: siguen «Pendiente de pago» hasta registrar la devolución. La columna «Comprobante proveedor» muestra el código, el total, cuántas órdenes entraron y «Ver comprobante». Hace falta correr la migración 1064.", modulo: "tesoreria", href: "/tesoreria/grupo/financiamientos" },
