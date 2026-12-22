@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { catalogoDrop, idDeProveedorDrop, normalizarCompetenciaDrop } from "./drop";
+import { catalogoDrop, idDeProveedorDrop, normalizarCompetenciaDrop, paisDeLecturaDrop } from "./drop";
 
 const fila = {
   dropId: "6ae5e72d907fa0ea62f7ff79",
@@ -31,6 +31,26 @@ test("reconoce a nuestro proveedor y a los demás", () => {
   assert.equal(normalizarCompetenciaDrop(fila)!.esNuestro, true);
   assert.equal(normalizarCompetenciaDrop({ ...fila, proveedor: "Bionatural Lab" })!.esNuestro, false);
   assert.equal(normalizarCompetenciaDrop({ ...fila, proveedor: "No Ecomfive" })!.esNuestro, false);
+});
+
+test("Honduras y Nicaragua: lempiras y córdobas se guardan; el «C$» no es dólares", () => {
+  assert.equal(normalizarCompetenciaDrop({ ...fila, precio: "L209.00", sugerido: "L1,100.00" })!.precio, 209);
+  assert.equal(normalizarCompetenciaDrop({ ...fila, precio: "L209.00", sugerido: "L1,100.00" })!.precioSugerido, 1100);
+  assert.equal(normalizarCompetenciaDrop({ ...fila, precio: "C$310.00", sugerido: "C$990.00" })!.precio, 310);
+  assert.equal(normalizarCompetenciaDrop({ ...fila, precio: "US$ 10" })!.precio, null);
+});
+
+test("el país de una lectura sale de la moneda de sus precios", () => {
+  assert.equal(paisDeLecturaDrop([{ precio: "c5721.45" }, { precio: "c100" }]), "CR");
+  assert.equal(paisDeLecturaDrop([{ precio: "₡5.721" }]), "CR");
+  assert.equal(paisDeLecturaDrop([{ precio: "L209.00" }, { precio: "L161.44" }, { precio: "$5" }]), "HN");
+  assert.equal(paisDeLecturaDrop([{ precio: "C$310.00" }, { precio: "C$289.00" }]), "NI");
+  // Dólares o nada reconocible: no se adivina.
+  assert.equal(paisDeLecturaDrop([{ precio: "$10.75" }]), null);
+  assert.equal(paisDeLecturaDrop([]), null);
+  assert.equal(paisDeLecturaDrop("no es una lista"), null);
+  // Empate entre países: tampoco.
+  assert.equal(paisDeLecturaDrop([{ precio: "L1" }, { precio: "C$1" }]), null);
 });
 
 test("un monto en dólares no se guarda como colones", () => {

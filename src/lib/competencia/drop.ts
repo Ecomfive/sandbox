@@ -17,7 +17,7 @@ export interface VistoDrop {
   nombre: string;
   proveedorNombre: string;
   esNuestro: boolean;
-  /** En colones: el precio al dropshipper y el sugerido. */
+  /** En la moneda del país (colones, lempiras o córdobas): el precio al dropshipper y el sugerido. */
   precio: number | null;
   precioSugerido: number | null;
   stock: number | null;
@@ -28,8 +28,35 @@ export interface VistoDrop {
 
 const texto = (v: unknown, max = 300): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
-/** Un precio en colones («c5721.45»): la lectura se hace sin «Ver en USD», y un monto en dólares no se guarda como colones. */
-const colones = (v: unknown): number | null => (/\$|usd/i.test(texto(v, 40)) ? null : leerPrecioDrop(texto(v, 40)));
+/** Un monto en dólares («$10.75», «US$ 10», «USD 20»): el «C$» de Nicaragua no lo es. */
+const enDolares = (t: string): boolean => /(^|[^cC])\$|usd/i.test(t);
+
+/** Un precio en la moneda del país («c5721.45», «L209.00», «C$310.00»): la lectura se hace sin «Ver en USD», y un monto en dólares no se guarda como si fuera de la moneda local. */
+const colones = (v: unknown): number | null => (enDolares(texto(v, 40)) ? null : leerPrecioDrop(texto(v, 40)));
+
+/** Los países donde se lee el Catálogo de Drop (Costa Rica desde el 17 dic 2026; Honduras y Nicaragua desde el 22 dic 2026) y cómo se escribe un precio en cada uno. */
+export const PAISES_DROP: Record<string, { moneda: string; precio: RegExp }> = {
+  // «C$» (Nicaragua) va primero: no son colones.
+  NI: { moneda: "NIO", precio: /^\s*C\$\s*\d/i },
+  HN: { moneda: "HNL", precio: /^\s*L\s?\d/ },
+  CR: { moneda: "CRC", precio: /^\s*[c₡]\s?\d/i },
+};
+
+/**
+ * El país de una lectura del Catálogo de Drop, por la moneda de sus precios (una cuenta de dropshipper es de un solo país): el que más precios tiene. `null` si no se reconoce
+ * ninguno o si dos países empatan: esa lectura no se guarda, para no mezclar países.
+ */
+export function paisDeLecturaDrop(filas: unknown): string | null {
+  if (!Array.isArray(filas)) return null;
+  const cuenta = new Map<string, number>();
+  for (const o of filas) {
+    const t = o && typeof o === "object" ? texto((o as Record<string, unknown>).precio, 40) : "";
+    const pais = Object.keys(PAISES_DROP).find((p) => PAISES_DROP[p].precio.test(t));
+    if (pais) cuenta.set(pais, (cuenta.get(pais) ?? 0) + 1);
+  }
+  const orden = [...cuenta].sort((a, b) => b[1] - a[1]);
+  return orden.length && (orden.length === 1 || orden[0][1] > orden[1][1]) ? orden[0][0] : null;
+}
 
 /** Un número estable para un proveedor de Drop, que no tiene ID en el catálogo: las pestañas de competencia identifican a cada competidor con un número. */
 export function idDeProveedorDrop(nombre: string): number {
