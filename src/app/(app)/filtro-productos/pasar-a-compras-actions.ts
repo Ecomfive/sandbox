@@ -2,13 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { compraLlevaProducto, estadoFiltroSegunEtapa, revisarFilasParaPasar, sugeridoDesdeFiltro, type FilaParaPasar, type FilaRevisada } from "@/lib/compras/desde-filtro";
+import { compraLlevaProducto, compraSinTitulo, estadoFiltroSegunEtapa, nombreDeFiltro, revisarFilasParaPasar, sugeridoDesdeFiltro, type FilaParaPasar, type FilaRevisada } from "@/lib/compras/desde-filtro";
 import { MAX_COMPRAS_LOTE } from "@/lib/compras/lote";
 import { descontinuadoEn } from "@/lib/producto/descontinuado-pais";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { sinAccesoACompras } from "../compras/acceso-compras";
 import { crearCompra } from "../compras/actions";
 import { activarProductoParaCompra } from "../producto/actions";
 import { etiquetaEstadoRegistro } from "./def-filtros";
@@ -24,20 +25,23 @@ export async function enlazarFiltroConCompra(filtroId: string, compraId: string)
   if (typeof filtroId !== "string" || typeof compraId !== "string" || !UUID.test(filtroId) || !UUID.test(compraId)) return { error: "Datos no válidos." };
   const acceso = await exigirAcceso({ modulo: "compras", escritura: true, filaDePais: { tabla: TABLA, id: filtroId } });
   if (acceso.error !== undefined) return { error: acceso.error };
+  const ajena = await sinAccesoACompras([compraId], acceso.usuario);
+  if (ajena) return { error: ajena };
   const supabase = createServiceClient();
 
   const [{ data: filtro }, { data: compra }, { data: items }] = await Promise.all([
-    supabase.from(TABLA).select("nombre, sku_maestro_id").eq("id", filtroId).maybeSingle(),
+    supabase.from(TABLA).select("nombre, sku_maestro_id, skus_maestros(nombre)").eq("id", filtroId).maybeSingle(),
     supabase.from("wms_compras").select("codigo, nombre, etapa").eq("id", compraId).maybeSingle(),
     supabase.from("wms_compra_items").select("sku_maestro_id").eq("compra_id", compraId),
   ]);
   if (!filtro || !compra) return { error: "No se encontró el producto de Filtro o la compra." };
   const sku = filtro.sku_maestro_id as string | null;
   if (!sku) return { aviso: "El producto de Filtro no tiene producto elegido: Filtro no se cambió." };
+  const nombre = nombreDeFiltro(filtro);
   const { data: hijos } = await supabase.from("skus_maestros").select("id").eq("padre_id", sku);
   const skusCompra = (items ?? []).map((i) => (i.sku_maestro_id as string | null) ?? null);
   if (!compraLlevaProducto(sku, (hijos ?? []).map((h) => h.id as string), skusCompra)) {
-    return { aviso: `La compra no lleva «${filtro.nombre}»: en Filtro de productos sigue igual.` };
+    return { aviso: `La compra no lleva «${nombre}»: en Filtro de productos sigue igual.` };
   }
 
   const ahora = new Date().toISOString();
@@ -47,10 +51,13 @@ export async function enlazarFiltroConCompra(filtroId: string, compraId: string)
   if (error && /compra_id/.test(error.message)) ({ error } = await supabase.from(TABLA).update({ estado_registro: estado, actualizado_en: ahora }).eq("id", filtroId));
   if (error) return { error: `La compra se creó, pero Filtro de productos no se pudo marcar «${etiquetaEstadoRegistro(estado)}».` };
 
+  // La compra se titula con el nombre del producto (22 dic 2026). Es solo el título: si falla, el enlace ya quedó hecho.
+  if (compraSinTitulo({ nombre: compra.nombre as string | null, codigo: compra.codigo as string | null })) await supabase.from("wms_compras").update({ nombre }).eq("id", compraId);
+
   const codigo = (compra.codigo as string | null) ?? (compra.nombre as string | null) ?? "";
-  await registrarAuditoria({ accion: "pasar_filtro_a_compras", entidad: TABLA, entidadId: filtroId, detalle: `${filtro.nombre} → ${codigo}` });
+  await registrarAuditoria({ accion: "pasar_filtro_a_compras", entidad: TABLA, entidadId: filtroId, detalle: `${nombre} → ${codigo}` });
   revalidatePath("/filtro-productos");
-  return { aviso: `«${filtro.nombre}» quedó «${etiquetaEstadoRegistro(estado)}» en Filtro de productos.` };
+  return { aviso: `«${nombre}» quedó «${etiquetaEstadoRegistro(estado)}» en Filtro de productos.` };
 }
 
 type Cliente = ReturnType<typeof createServiceClient>;
@@ -59,7 +66,7 @@ type Cliente = ReturnType<typeof createServiceClient>;
 async function leerFilasParaPasar(supabase: Cliente, ids: string[]) {
   const { data, error } = await supabase
     .from(TABLA)
-    .select("id, nombre, pais_id, estado_registro, sku_maestro_id, qty_producto, precio_unitario, tipo_envio, compra_id, actualizado_en, paises(codigo)")
+    .select("id, nombre, pais_id, estado_registro, sku_maestro_id, qty_producto, precio_unitario, tipo_envio, compra_id, actualizado_en, paises(codigo), skus_maestros(nombre)")
     .in("id", ids);
   if (error || !data) return null;
   const skus = [...new Set(data.map((f) => f.sku_maestro_id as string | null).filter((s): s is string => !!s))];
@@ -93,7 +100,7 @@ async function leerFilasParaPasar(supabase: Cliente, ids: string[]) {
   const filas = ids.map((id) => porId.get(id)).filter((f): f is NonNullable<typeof f> => !!f);
   const paraPasar: FilaParaPasar[] = filas.map((f) => ({
     id: f.id as string,
-    nombre: f.nombre as string,
+    nombre: nombreDeFiltro(f),
     estadoRegistro: f.estado_registro as string,
     skuId: (f.sku_maestro_id as string | null) ?? null,
     cantidad: f.qty_producto as number | string | null,
@@ -161,7 +168,9 @@ export async function pasarFiltroACompras(id: string, activar: boolean): Promise
     const r = await activarProductoParaCompra(sugerido.skuId);
     if (r.error) return devolver(r.error);
   }
+  const nombre = nombreDeFiltro(fila);
   const datos = new FormData();
+  datos.set("nombre", nombre);
   datos.set("tipo", "pais");
   datos.set("pais", pais.codigo);
   datos.set("etapa", "cotizar");
@@ -172,7 +181,7 @@ export async function pasarFiltroACompras(id: string, activar: boolean): Promise
   if (!compra.id) return devolver(compra.error ?? "No se pudo crear la compra.");
 
   const { error } = await supabase.from(TABLA).update({ compra_id: compra.id, actualizado_en: new Date().toISOString() }).eq("id", id);
-  await registrarAuditoria({ accion: "pasar_filtro_a_compras", entidad: TABLA, entidadId: id, detalle: `${fila.nombre} → ${compra.codigo ?? ""} (en lote)` });
+  await registrarAuditoria({ accion: "pasar_filtro_a_compras", entidad: TABLA, entidadId: id, detalle: `${nombre} → ${compra.codigo ?? ""} (en lote)` });
   revalidatePath("/filtro-productos");
   const avisos = [compra.error, error ? "La compra se creó, pero no quedó enlazada con esta fila." : null].filter(Boolean);
   return { codigo: compra.codigo ?? null, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) };

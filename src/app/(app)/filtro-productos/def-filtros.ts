@@ -1,11 +1,15 @@
 import { claseMetrica, nivelCpa, nivelCpm, nivelCtr, nivelCvr, nivelEfectividad, nivelGasto, nivelHookRate } from "@/lib/metricas-meta-ads";
+import { campoProductoVinculado } from "@/lib/publicaciones/buscar-producto";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
 
 export { claseMetrica, nivelCpa, nivelCpm, nivelCtr, nivelCvr, nivelEfectividad, nivelGasto, nivelHookRate };
 
 export interface FilaFiltro {
   id: string;
+  /** Cómo se llama: el nombre de su producto de Producto; el texto que se escribió antes, solo si no tiene producto. */
   nombre: string;
+  /** Su producto de Producto, con lo que se muestra de él; null si no tiene. */
+  producto: { codigo: string; nombre: string; numero: number | null; barras: string | null; foto: string | null } | null;
   /** El producto de Producto con que se vinculó (migración 0100); null si todavía no se eligió. */
   skuMaestroId: string | null;
   /** La compra que se creó con «Pasar a Compras» (migración 1043) y su código; null si todavía no pasó. */
@@ -142,6 +146,9 @@ export const colorTienda = (valor: string) => TIENDA_COLOR[valor] ?? { fondo: "#
 /** El ciclo termina en «Aprobado» o «Descartado»: como Cerrados en Compras, se ocultan por defecto. */
 const REGISTROS_CERRADOS = ["aprobado", "descartado"];
 
+/** La foto de una fila: la de su producto y, si no tiene, la que se subió en Filtro. */
+export const fotoDeFiltro = (f: FilaFiltro) => f.producto?.foto ?? f.fotoUrl;
+
 /** Los datos que la barra de seleccionados cambia en todos los marcados. */
 export type CampoLoteFiltro = "qtyProducto" | "tipoEnvio" | "estadoRegistro" | "estado";
 
@@ -152,6 +159,8 @@ export const DEF_FILTROS: DefTabla<FilaFiltro> = {
   // Registro» como se pidió.
   clave: "compras-filtros-v2",
   campos: [
+    { id: "producto", etiqueta: "Producto", tipo: "texto", valor: (f) => f.nombre },
+    campoProductoVinculado<FilaFiltro>((f) => f.producto),
     {
       id: "estadoRegistro",
       etiqueta: "Estado del Registro",

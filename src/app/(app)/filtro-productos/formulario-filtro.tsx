@@ -41,9 +41,8 @@ export function FormularioFiltro({
 }) {
   const [modificado, setModificado] = useState(false);
   const [subiendoFoto, setSubiendoFoto] = useState(false);
-  // El producto de Producto que se eligió (el buscador de la orden de compra) y el nombre, que se llena al elegirlo.
+  // El producto de Producto que se eligió (el buscador de la orden de compra): su nombre es el de este registro.
   const [skuId, setSkuId] = useState<string | null>(filtro?.skuMaestroId ?? null);
-  const [nombre, setNombre] = useState(filtro?.nombre ?? "");
   const { formRef, completo, faltante, revisar, señalarFaltante } = useFaltantes();
   const invalido = (id: string) => (faltante === id ? true : undefined);
   const [pending, startTransition] = useTransition();
@@ -52,6 +51,8 @@ export function FormularioFiltro({
   }, [pending, alCambiarGuardando]);
   const [error, setError] = useState<string | null>(null);
   const editando = !!filtro;
+  // Un registro viejo sin producto se puede seguir guardando igual; uno nuevo, o uno que ya lo tiene, no se queda sin él.
+  const conProducto = !filtro || !!filtro.skuMaestroId;
 
   function alEnviar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -115,33 +116,22 @@ export function FormularioFiltro({
 
       <div className="flex flex-1 flex-col divide-y divide-border p-5">
         <Seccion icono={FiltroIcon} titulo="Producto">
-          <Campo etiqueta="Producto (de Producto)" id="campo-producto-filtro">
+          <Campo etiqueta="Producto (de Producto)" id="campo-producto-filtro" obligatorio={conProducto} faltante={faltante} mensaje="Elige un producto de la lista">
             <input type="hidden" name="sku_maestro_id" value={skuId ?? ""} />
             <CampoSkuMaestro
               valor={skuId}
               alCambiar={(sku) => {
                 setSkuId(sku?.id ?? null);
-                if (sku) setNombre(sku.nombre);
                 setModificado(true);
                 alModificar?.();
               }}
-              etiquetaAria="Producto de Producto"
+              idCampo="campo-producto-filtro"
+              requerido={conProducto}
+              invalido={invalido("campo-producto-filtro")}
+              enfocar={!editando}
+              etiquetaAria="Producto (de Producto)"
               placeholder="Busca por SKU, nombre o N.º"
               claseContenedor="w-full min-w-0"
-            />
-          </Campo>
-          <Campo etiqueta="Nombre" id="campo-nombre-filtro" obligatorio faltante={faltante}>
-            <input
-              id="campo-nombre-filtro"
-              type="text"
-              name="nombre"
-              required
-              data-enfocar
-              aria-invalid={invalido("campo-nombre-filtro")}
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              placeholder="Ej: Calcitrin Gold para mayores de 40"
-              className={fieldClass}
             />
           </Campo>
           <CampoFoto
@@ -156,6 +146,7 @@ export function FormularioFiltro({
                 id="campo-estado-registro"
                 name="estado_registro"
                 required
+                data-enfocar={editando ? "" : undefined}
                 aria-invalid={invalido("campo-estado-registro")}
                 defaultValue={filtro?.estadoRegistro ?? "en_cola"}
                 className={fieldClass}
@@ -261,7 +252,7 @@ export function FormularioFiltro({
             </p>
           )}
           <BotonCrear
-            puede={completo && !subiendoFoto}
+            puede={completo && !!skuId && !subiendoFoto}
             enviando={pending}
             etiqueta={editando ? "Guardar cambios" : "Agregar producto"}
             etiquetaEnviando="Guardando..."

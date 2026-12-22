@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { registrarAuditoriaLote } from "@/lib/auditoria";
-import { ETAPAS_COMPRA_APROBADA } from "./desde-filtro";
+import { ETAPAS_COMPRA_APROBADA, nombreDeFiltro } from "./desde-filtro";
 
 /**
  * Las filas de Filtro de productos enlazadas a estas compras pasan a «Aprobado» cuando la compra se aprueba: al llegar a
@@ -15,13 +15,13 @@ export async function aprobarFiltrosDeCompras(supabase: SupabaseClient, etapa: s
       .update({ estado_registro: "aprobado", actualizado_en: new Date().toISOString() })
       .in("compra_id", compraIds)
       .not("estado_registro", "in", "(aprobado,descartado)")
-      .select("id, nombre");
+      .select("id, nombre, skus_maestros(nombre)");
     await registrarAuditoriaLote(
       (data ?? []).map((f) => ({
         accion: "aprobar_filtro_producto",
         entidad: "wms_filtro_productos",
         entidadId: f.id as string,
-        detalle: `${f.nombre}: su compra pasó a producción`,
+        detalle: `${nombreDeFiltro(f)}: su compra pasó a producción`,
         despues: { "Estado del Registro": "Aprobado" },
       })),
     );
