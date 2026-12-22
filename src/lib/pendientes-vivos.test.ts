@@ -3,7 +3,7 @@ import test from "node:test";
 import { conPendientesVivos } from "./pendientes-vivos";
 import type { PendientesMenu } from "./contadores-menu";
 
-const sin = { pedidos: 0, solicitudes: 0, llegadas: 0 };
+const sin = { pedidos: 0, solicitudes: 0, llegadas: 0, correcciones: 0 };
 const base: PendientesMenu = { contadores: { "/alertas": 2 }, total: 10, paraTi: 3, novedades: 2, tareasMias: 1, urgentes: sin };
 
 test("sin lectura nueva queda lo que trajo la página", () => {

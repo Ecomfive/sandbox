@@ -3,6 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { esAvisoDePuerto } from "./compras/llegadas-avisos";
+import { esAvisoDeCorreccion } from "./wms/recepcion-correccion";
 
 /** Cuántos avisos sin leer hay de cada cosa. */
 export interface Urgentes {
@@ -12,14 +13,16 @@ export interface Urgentes {
   solicitudes: number;
   /** Mercancía que llegó a puerto («Llegadas a puerto»). */
   llegadas: number;
+  /** Recepciones que se corrigieron (para quien trabaja con esos números; se ven en «Inventario › Recepción › Recibidas»). */
+  correcciones: number;
 }
 
 export type SeccionUrgente = keyof Urgentes;
 
-export const SIN_URGENTES: Urgentes = { pedidos: 0, solicitudes: 0, llegadas: 0 };
+export const SIN_URGENTES: Urgentes = { pedidos: 0, solicitudes: 0, llegadas: 0, correcciones: 0 };
 
 /** Las direcciones que llevan los avisos de pedidos (la de despacho cambió de nombre el 25 nov 2026: los avisos guardados conservan la vieja). */
-export const HREFS_DE_PEDIDOS: Record<Exclude<SeccionUrgente, "llegadas">, readonly string[]> = {
+export const HREFS_DE_PEDIDOS: Record<Exclude<SeccionUrgente, "llegadas" | "correcciones">, readonly string[]> = {
   pedidos: ["/inventario-pedidos-despacho"],
   solicitudes: ["/inventario-despacho/solicitudes", "/despacho-ciudad/pedir-inventario"],
 };
@@ -29,6 +32,7 @@ export const MENU_DE_SECCION: Record<SeccionUrgente, string> = {
   pedidos: "/inventario-pedidos-despacho",
   solicitudes: "/inventario-despacho",
   llegadas: "/llegadas",
+  correcciones: "/inventario",
 };
 
 export const esSeccionUrgente = (v: unknown): v is SeccionUrgente => typeof v === "string" && Object.prototype.hasOwnProperty.call(MENU_DE_SECCION, v);
@@ -36,6 +40,7 @@ export const esSeccionUrgente = (v: unknown): v is SeccionUrgente => typeof v ==
 /** De qué es un aviso, o null si no pone nada en rojo. */
 export function seccionDeAviso(a: { titulo: string; href: string }): SeccionUrgente | null {
   if (esAvisoDePuerto(a.titulo)) return "llegadas";
+  if (esAvisoDeCorreccion(a.titulo)) return "correcciones";
   if (HREFS_DE_PEDIDOS.pedidos.includes(a.href)) return "pedidos";
   if (HREFS_DE_PEDIDOS.solicitudes.includes(a.href)) return "solicitudes";
   return null;
@@ -50,7 +55,7 @@ export function contarUrgentes(avisos: readonly { titulo: string; href: string }
   return u;
 }
 
-export const hayUrgentes = (u: Urgentes): boolean => u.pedidos + u.solicitudes + u.llegadas > 0;
+export const hayUrgentes = (u: Urgentes): boolean => u.pedidos + u.solicitudes + u.llegadas + u.correcciones > 0;
 
 /** Cuántos hay en la entrada del menú de esa dirección (0 si esa entrada no se pone en rojo). */
 export function urgentesDeMenu(u: Urgentes, href: string): number {
@@ -61,7 +66,7 @@ export function urgentesDeMenu(u: Urgentes, href: string): number {
 /** Lo que dice un lector de pantalla del botón en rojo: «Hay un pedido nuevo y llegó mercancía a puerto». */
 export function textoDeUrgentes(u: Urgentes): string {
   const pedidos = u.pedidos + u.solicitudes;
-  const partes = [pedidos === 1 ? "hay un aviso de pedido sin ver" : pedidos > 1 ? `hay ${pedidos} avisos de pedidos sin ver` : "", u.llegadas ? "llegó mercancía a puerto" : ""].filter(Boolean);
+  const partes = [pedidos === 1 ? "hay un aviso de pedido sin ver" : pedidos > 1 ? `hay ${pedidos} avisos de pedidos sin ver` : "", u.llegadas ? "llegó mercancía a puerto" : "", u.correcciones ? "se corrigió lo recibido de un producto" : ""].filter(Boolean);
   if (!partes.length) return "";
   const t = partes.join(" y ");
   return t.charAt(0).toUpperCase() + t.slice(1);
