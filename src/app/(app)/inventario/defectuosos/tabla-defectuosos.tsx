@@ -56,7 +56,7 @@ const COLUMNAS: ColumnaTabla<FilaDefectuoso, Contexto>[] = [
           {f.porEnviar > 0 && <span className="block font-medium text-warning">{f.porEnviar === f.danado ? "Por enviar" : `${num(f.porEnviar)} por enviar`}</span>}
           {f.enviado && (
             <span className={`block ${f.porEnviar > 0 ? "text-xs text-muted-foreground" : ""}`}>
-              {f.porEnviar > 0 ? `${num(f.danado - f.porEnviar)} enviadas` : "Enviado a Finanzas"} el {formatearFecha(f.enviado.fecha)}
+              {f.porEnviar > 0 ? `${num(f.danado - f.porEnviar)} ${f.danado - f.porEnviar === 1 ? "enviada" : "enviadas"}` : "Enviado a Finanzas"} el {formatearFecha(f.enviado.fecha)}
               <span className="block text-xs text-muted-foreground">{numeroDiferencia(f.enviado.numero)}</span>
             </span>
           )}

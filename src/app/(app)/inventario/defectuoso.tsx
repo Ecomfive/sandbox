@@ -212,7 +212,7 @@ export function PanelDefectuoso({
             </label>
           ) : (
             <p className="m-0 text-[13px] text-muted-foreground">
-              {nombre ? `${nombre} · ` : ""}{bodegas.length === 0 ? "Sin bodegas con unidades" : "Bodega"}: {bodegas[0]?.nombre} · {bodegas[0]?.disponible.toLocaleString("es-PA")} disponibles · {bodegas[0]?.danado.toLocaleString("es-PA")} defectuosas{bodegas[0]?.retenido ? ` · ${bodegas[0].retenido.toLocaleString("es-PA")} retenidas` : ""}
+              {nombre ? `${nombre} · ` : ""}{bodegas.length === 0 ? "Sin bodegas con unidades" : "Bodega"}: {bodegas[0]?.nombre}{soloRetenidas ? "" : ` · ${(bodegas[0]?.disponible ?? 0).toLocaleString("es-PA")} disponibles · ${(bodegas[0]?.danado ?? 0).toLocaleString("es-PA")} defectuosas`}{bodegas[0]?.retenido ? ` · ${bodegas[0].retenido.toLocaleString("es-PA")} retenidas` : ""}
             </p>
           )}
           {cubetaDe(accion) === "danado" && bodega && bodega.danado <= 0 && (
