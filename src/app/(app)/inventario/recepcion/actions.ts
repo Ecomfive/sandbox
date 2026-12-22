@@ -110,7 +110,7 @@ export async function recibirCompra(compraId: string, bodegaId: string, items: u
           creado_por_nombre: quien,
         })),
       )
-      .select("numero, motivo, sku_maestro_id, unidades");
+      .select("id, numero, motivo, sku_maestro_id, unidades");
     if (eDif) avisos.push(faltaTabla(eDif) ? "Lo recibido se guardó, pero el motivo y las fotos no quedaron registrados: falta correr la migración 1035." : "Lo recibido se guardó, pero no se pudo anotar el motivo de la diferencia: avisa a administración.");
     for (const c of creadas ?? []) {
       if (c.motivo !== "danado") continue;
@@ -123,6 +123,11 @@ export async function recibirCompra(compraId: string, bodegaId: string, items: u
         p_usuario: usuario.id,
       });
       if (eDan) avisos.push(`${c.unidades} dañadas quedaron registradas, pero no se pudieron pasar a Defectuosos en el inventario: márcalas desde la ficha del producto.`);
+      else {
+        // Ya tienen su registro: en Defectuosos salen como enviadas a Finanzas (1072).
+        await supabase.rpc("wms_danado_registrado", { p_sku: c.sku_maestro_id, p_bodega: bodegaId, p_unidades: c.unidades });
+        await supabase.from("wms_diferencias").update({ en_danado: c.unidades }).eq("id", c.id);
+      }
     }
   }
   await registrarAuditoria({

@@ -13,7 +13,9 @@ import { getPaisActual } from "@/lib/pais";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import type { CajaGuardada } from "@/lib/wms/cajas";
 import { codigoLote } from "@/lib/wms/vencimiento";
-import { ETIQUETA_ACCION_DEFECTUOSO, revisarDefectuoso } from "@/lib/wms/defectuoso";
+import { ACCIONES_RETENIDO, ETIQUETA_ACCION_DEFECTUOSO, llegaAFinanzas, revisarDefectuoso } from "@/lib/wms/defectuoso";
+import { leerMerma, numeroDiferencia, saleDelFisico } from "@/lib/wms/diferencias";
+import { errorDePerdida, guardarPerdida, revisarMovimiento } from "@/lib/wms/perdidas-servidor";
 import { compararOpciones, etiquetaTalla } from "@/lib/wms/talla";
 import type { VarianteConStock } from "@/lib/wms/stock-con-variantes";
 import { esRetiroDePlataforma } from "@/lib/wms/remision";
@@ -314,48 +316,72 @@ export async function registrarMovimientoStock(formData: FormData): Promise<{ er
 }
 
 /**
- * Marca unidades como defectuosas, las devuelve a disponible o las da de baja (19 nov 2026, pedido de Dinora): ver `src/lib/wms/defectuoso.ts`. Basta poder modificar Inventario; dar de baja es
- * una salida, así que donde la salida a mano está restringida (Costa Rica) pide el mismo permiso que ella. La cuenta la hace la base en una transacción (`wms_marcar_danado`). Devuelve el error
- * como valor, porque en producción Next.js oculta el mensaje de una excepción.
+ * Marca unidades como defectuosas, las devuelve a disponible o las da de baja (19 nov 2026, pedido de Dinora), y las retiene mientras se reclaman (22 dic 2026, pedido de María José): ver
+ * `src/lib/wms/defectuoso.ts`. Basta poder modificar Inventario; lo que sale del inventario pide, donde la salida a mano está restringida (Costa Rica), el mismo permiso que ella. En Panamá, dar de
+ * baja y pasar a merma piden origen y tienda, y llegan a Mermas y reclamos (migración 1072). Devuelve el error como valor, porque en producción Next.js oculta el mensaje de una excepción.
  */
-export async function marcarDefectuoso(d: { skuId: string; bodegaId: string; accion: string; cantidad: unknown; motivo: unknown }): Promise<{ error?: string }> {
+export async function marcarDefectuoso(d: { skuId: string; bodegaId: string; accion: string; cantidad: unknown; motivo: unknown; origen?: unknown; tienda?: unknown }): Promise<{ error?: string; aviso?: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   if (!ES_ID(String(d?.skuId ?? ""))) return { error: "SKU no válido." };
   if (!ES_ID(String(d?.bodegaId ?? ""))) return { error: "Elige la bodega." };
   const supabase = createServiceClient();
-  if (!(await puedeVerBodega(supabase, usuario.paisesPermitidos, d.bodegaId))) return { error: "No tienes acceso al país de esa bodega." };
-  const bodega = await leerBodega(supabase, d.bodegaId);
-  if (!bodega) return { error: "La bodega no existe." };
-  if (bodega.tipo !== "propia") return { error: "Esta bodega es externa: su stock solo lo cambia la sincronización." };
-  const bloqueo = bloqueoDeBodega(alcanceInventario(usuario), bodega);
-  if (bloqueo) return { error: bloqueo };
-  // Dar de baja saca unidades del inventario: donde toda salida va con remisión, es de quien puede hacer salidas a mano.
-  if (d.accion === "baja" && !puedeMoverAMano("salida", bodega.pais, autorizadaParaSalidaManual(usuario))) return { error: SOLO_ADMIN_MOVIMIENTO };
-
-  const { data: maestro } = await supabase.from("skus_maestros").select("codigo, tipo, clase, maneja_vencimiento").eq("id", d.skuId).maybeSingle();
-  if (!maestro) return { error: "El SKU no existe." };
-  if (maestro.tipo === "combo") return { error: "Un producto compuesto no guarda stock: se calcula de sus componentes." };
-  if (maestro.clase === "test") return { error: "Es un producto de prueba: no tiene stock hasta que se pase a Activo." };
-  if (maestro.maneja_vencimiento) return { error: "Este producto maneja vencimiento: márcalo con una salida o un ajuste por lote." };
+  const permiso = await revisarMovimiento(supabase, usuario, { skuId: d.skuId, bodegaId: d.bodegaId, salida: d.accion === "baja" || d.accion === "merma" });
+  if ("error" in permiso) return permiso;
+  const { bodega, maestro } = permiso;
+  const enPanama = bodega.pais === "PA";
 
   // Lo que hay ahora en esa bodega, para revisar la cantidad con los mismos números que la base.
-  const { data: fila } = await supabase.from("wms_stock").select("disponible, danado").eq("sku_maestro_id", d.skuId).eq("bodega_id", d.bodegaId).maybeSingle();
-  const r = revisarDefectuoso({ accion: d.accion, cantidad: d.cantidad, motivo: d.motivo, disponible: Number(fila?.disponible ?? 0), danado: Number(fila?.danado ?? 0) });
+  const { data: fila } = await supabase.from("wms_stock").select("*").eq("sku_maestro_id", d.skuId).eq("bodega_id", d.bodegaId).maybeSingle();
+  const r = revisarDefectuoso({ accion: d.accion, cantidad: d.cantidad, motivo: d.motivo, disponible: Number(fila?.disponible ?? 0), danado: Number(fila?.danado ?? 0), retenido: Number(fila?.retenido ?? 0) });
   if ("error" in r) return r;
+  if (!enPanama && ACCIONES_RETENIDO.includes(r.accion)) return { error: "Retener unidades solo está en Panamá." };
 
-  const { error } = await supabase.rpc("wms_marcar_danado", { p_sku: d.skuId, p_bodega: d.bodegaId, p_accion: r.accion, p_cantidad: r.cantidad, p_motivo: r.motivo, p_usuario: usuario.id });
-  if (error) {
-    if (/wms_marcar_danado|schema cache|Could not find the function/i.test(error.message)) return { error: "Falta correr la migración 0334 (productos defectuosos) en Supabase." };
-    return { error: errorDeBase(error.message, "No se pudo guardar.") };
+  let aviso: string | undefined;
+  let registro = "";
+  if (enPanama && llegaAFinanzas(r.accion)) {
+    const m = leerMerma({ origen: d.origen, tienda: d.tienda, nota: r.motivo });
+    if ("error" in m) return m;
+    const g = await guardarPerdida(supabase, usuario, {
+      skuId: d.skuId,
+      bodegaId: d.bodegaId,
+      unidades: r.cantidad,
+      desde: r.accion === "baja" ? "danado" : "retenido",
+      hacia: r.accion === "baja" || saleDelFisico(m.origen) ? "fuera" : "danado",
+      nota: m.nota,
+      paisId: bodega.paisId,
+      origen: m.origen,
+      motivo: m.motivo,
+      tienda: m.asume,
+      asume: m.asume,
+      producto: maestro,
+    });
+    if ("error" in g) return g;
+    const ya = g.unidades - g.registradas;
+    registro = g.numero === null ? "" : ` · ${numeroDiferencia(g.numero)}`;
+    aviso = [g.numero === null ? "" : `${numeroDiferencia(g.numero)} llegó a Finanzas con ${g.registradas} u.`, ya > 0 ? `${ya} ya estaban registradas: no se enviaron otra vez.` : ""].filter(Boolean).join(" ");
+  } else if (ACCIONES_RETENIDO.includes(r.accion)) {
+    const { error } = await supabase.rpc("wms_retener", { p_sku: d.skuId, p_bodega: d.bodegaId, p_accion: r.accion, p_cantidad: r.cantidad, p_motivo: r.motivo, p_usuario: usuario.id });
+    if (error) return { error: errorDePerdida(error, "No se pudo guardar.") };
+  } else {
+    const { error } = await supabase.rpc("wms_marcar_danado", { p_sku: d.skuId, p_bodega: d.bodegaId, p_accion: r.accion, p_cantidad: r.cantidad, p_motivo: r.motivo, p_usuario: usuario.id });
+    if (error) {
+      if (/wms_marcar_danado|schema cache|Could not find the function/i.test(error.message)) return { error: "Falta correr la migración 0334 (productos defectuosos) en Supabase." };
+      return { error: errorDeBase(error.message, "No se pudo guardar.") };
+    }
+    // Volvieron a disponible unidades que ya tenían su registro: Finanzas las sigue contando como pérdida hasta que se anule.
+    const sinRegistro = Number(fila?.danado ?? 0) - Number(fila?.danado_registrado ?? 0);
+    if (r.accion === "devolver" && r.cantidad > sinRegistro) aviso = `${r.cantidad - sinRegistro} ya estaban en Finanzas como pérdida: anula su registro en Defectuosos o avísale a Administración.`;
   }
   await registrarAuditoria({
     accion: "marcar_defectuoso_inventario",
     entidad: "skus_maestros",
     entidadId: d.skuId,
-    detalle: `${ETIQUETA_ACCION_DEFECTUOSO[r.accion]}: ${r.cantidad} de ${maestro.codigo} en ${bodega.nombre} (${r.motivo})${bodega.nombrePais ? ` · ${bodega.nombrePais}` : ""}`,
+    detalle: `${ETIQUETA_ACCION_DEFECTUOSO[r.accion]}: ${r.cantidad} de ${maestro.codigo} en ${bodega.nombre} (${r.motivo})${registro}${bodega.nombrePais ? ` · ${bodega.nombrePais}` : ""}`,
   });
   revalidatePath("/inventario");
-  return {};
+  revalidatePath("/inventario/defectuosos");
+  if (registro) revalidatePath("/costos-mercancia/mermas");
+  return aviso ? { aviso } : {};
 }
 
 /** El nombre del país de una bodega, para el final del detalle de la auditoría («· Panamá»). */
