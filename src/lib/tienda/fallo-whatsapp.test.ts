@@ -1,6 +1,8 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { ponerMotivos, SIN_MOTIVO, type MensajeChat } from "./chat-tienda";
 import { motivoDeFallo } from "./fallo-whatsapp";
+import { motivoDeNoLlegada } from "./por-atender";
 
 test("el código de Meta se dice en español, venga donde venga", () => {
   for (const m of [
@@ -24,4 +26,23 @@ test("sin código conocido sale lo que diga iComfly", () => {
 test("sin motivo no se inventa, y lo que no es de error no se lee", () => {
   assert.equal(motivoDeFallo({ status: "failed", content: "Hola, tu código es 131047" }), null);
   assert.equal(motivoDeFallo({ error: null, error_message: "" }), null);
+});
+
+test("el motivo que iComfly da en «respuestas que no llegaron» se dice en español", () => {
+  const lista = {
+    respuestas_que_no_llegaron: [
+      { conversation_id: 5, motivo_del_fallo: "User's number is part of an experiment" },
+      { conversation_id: 6, motivo_del_fallo: "Message undeliverable" },
+    ],
+  };
+  assert.match(motivoDeNoLlegada(lista, 5)!, /experimento de WhatsApp/);
+  assert.match(motivoDeNoLlegada(lista, 6)!, /no pudo entregarlo/);
+  assert.equal(motivoDeNoLlegada(lista, 7), null);
+});
+
+test("la razón va al mensaje que falló; los anteriores conservan la que ya se sabía", () => {
+  const m = (id: number, fallo?: string | null) => ({ id, ...(fallo === undefined ? {} : { fallo }) }) as MensajeChat;
+  const r = ponerMotivos([m(1, null), m(2, null), m(3), m(4, null)], { "2": "sabida" }, "de ahora");
+  assert.deepEqual(r.map((x) => x.fallo), [null, "sabida", undefined, "de ahora"]);
+  assert.equal(ponerMotivos([m(9, null)], {}, null)[0].fallo, SIN_MOTIVO);
 });
