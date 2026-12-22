@@ -1,6 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { anilloFoco } from "@/components/ui/field";
+import { NavegacionTiendas, type ItemNavegacion } from "./navegacion-tiendas";
 import { formatearFecha } from "@/lib/formato";
 import type { Tienda } from "@/lib/tienda/datos";
 import { parametrosPeriodo, type IdAtajo, type Periodo } from "@/lib/tienda/rango";
@@ -13,20 +12,6 @@ export function rutaCon(ruta: string, params: Record<string, string | null | und
   for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
   const s = q.toString();
   return s ? `${ruta}?${s}` : ruta;
-}
-
-function Chip({ href, activo, children }: { href: string; activo: boolean; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      aria-current={activo ? "page" : undefined}
-      className={`inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm font-medium whitespace-nowrap ${anilloFoco} ${
-        activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"
-      }`}
-    >
-      {children}
-    </Link>
-  );
 }
 
 /**
@@ -64,25 +49,14 @@ export function BarraTienda({
   rutaTiendas?: string;
 }) {
   const deFechas = periodo ? parametrosPeriodo(periodo.id === "rango" ? { tipo: "rango", desde: periodo.desde, hasta: periodo.hasta } : { tipo: "atajo", id: periodo.id }, periodoPorDefecto) : {};
+  const items: ItemNavegacion[] = [
+    ...(sinTodas ? [] : [{ href: rutaCon(rutaTiendas ?? ruta, { ...extra, ...deFechas }), texto: "Todas las tiendas", activo: tiendaActiva && !tiendaId }]),
+    ...tiendas.map((t) => ({ href: rutaCon(rutaTiendas ?? ruta, { ...extra, ...deFechas, tienda: t.id }), texto: t.nombre, activo: tiendaActiva && tiendaId === t.id })),
+    ...enlaces.map((e) => ({ href: e.href, texto: e.texto, activo: e.activo })),
+  ];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <nav aria-label="Tienda" className="flex flex-wrap gap-2">
-        {!sinTodas && (
-          <Chip href={rutaCon(rutaTiendas ?? ruta, { ...extra, ...deFechas })} activo={tiendaActiva && !tiendaId}>
-            Todas las tiendas
-          </Chip>
-        )}
-        {tiendas.map((t) => (
-          <Chip key={t.id} href={rutaCon(rutaTiendas ?? ruta, { ...extra, ...deFechas, tienda: t.id })} activo={tiendaActiva && tiendaId === t.id}>
-            {t.nombre}
-          </Chip>
-        ))}
-        {enlaces.map((e) => (
-          <Chip key={e.href} href={e.href} activo={e.activo}>
-            {e.texto}
-          </Chip>
-        ))}
-      </nav>
+      <NavegacionTiendas items={items} clave={`${ruta}|${tiendaId ?? ""}|${tiendaActiva}|${periodo ? `${periodo.id}-${periodo.desde}-${periodo.hasta}` : ""}`} />
       {periodo && <SelectorPeriodo key={`${periodo.id}-${periodo.desde}-${periodo.hasta}`} periodo={periodo} hoy={periodo.hoy} porDefecto={periodoPorDefecto} />}
     </div>
   );
