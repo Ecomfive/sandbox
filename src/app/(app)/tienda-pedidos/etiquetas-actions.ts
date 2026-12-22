@@ -20,7 +20,7 @@ export type ResultadoEtiquetas = { ok: true; etiquetas: string[]; aviso?: string
 
 const edita = (u: UsuarioActual, modulos: string[]) => modulos.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
 
-export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; fijas: string[]; activa: boolean; motivo: string | null } | { error: string };
+export type EtiquetasParaEditar = { etiquetas: string[]; sugeridas: string[]; fijas: string[]; activa: boolean; motivo: string | null; estadoEntrega: string | null } | { error: string };
 
 /** Las etiquetas de un pedido para editarlas desde la lista de Pedidos o de Confirmación (3 dic 2026), con lo que se sugiere agregar. */
 export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasParaEditar> {
@@ -37,7 +37,7 @@ export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasPar
   const esc = await escrituraDeOrden(p.supabase, tienda, (p.o.unidad_id as string | null) ?? null, p.unidad.pais_id, (p.o.numero as string | null) ?? null, actuales);
   const escribe = edita(usuario, MODULOS);
   const fijas = etiquetasFijas(edita(usuario, MODULOS_FINANZAS), (p.o.estado_pago as string | null) ?? null);
-  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos." };
+  return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos.", estadoEntrega: (p.o.estado_entrega as string | null) ?? null };
 }
 
 export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unknown[], quitarCrudo: unknown[]): Promise<ResultadoEtiquetas> {
