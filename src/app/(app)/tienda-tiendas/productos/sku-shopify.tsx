@@ -2,14 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { claseTdLista, claseThLista, MarcoTabla } from "@/components/panel/piezas-panel";
+import { claseTdLista, claseThLista, MarcoTabla, Pastilla } from "@/components/panel/piezas-panel";
 import { Button } from "@/components/ui/button";
 import { useMomento } from "@/components/ui/fecha-hora";
+import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import type { CambioSku } from "@/lib/tienda/sku-shopify";
-import type { CambioAnotado } from "@/lib/tienda/sku-shopify-datos";
-import { aplicarSkuShopify, cambiarSkuAutomatico, deshacerSkuShopify, revisarSkuShopify } from "./actions";
+import type { CambioAnotado, UnionAutomatica } from "@/lib/tienda/sku-shopify-datos";
+import { aplicarSkuShopify, cambiarSkuAutomatico, confirmarUniones, deshacerSkuShopify, revisarSkuShopify, vincularVariante } from "./actions";
 
 /** «Antes → después» de un dato; si no cambia, solo el dato. */
 function Cambio({ antes, despues }: { antes: string | null; despues: string | null }) {
@@ -26,7 +27,7 @@ function Cambio({ antes, despues }: { antes: string | null; despues: string | nu
  * «SKU y código de barras en Shopify» de una tienda (22 dic 2026): revisar lo que falta, escribir lo marcado, deshacer y dejarlo automático. Solo un
  * administrador escribe. El nombre y la foto de Shopify no se tocan.
  */
-export function SkuShopify({ tiendaId, automatico, historial, administra }: { tiendaId: string; automatico: boolean; historial: CambioAnotado[] | null; administra: boolean }) {
+export function SkuShopify({ tiendaId, automatico, historial, uniones, administra }: { tiendaId: string; automatico: boolean; historial: CambioAnotado[] | null; uniones: UnionAutomatica[]; administra: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const momento = useMomento();
@@ -136,6 +137,39 @@ export function SkuShopify({ tiendaId, automatico, historial, administra }: { ti
             </>
           )}
         </div>
+      )}
+
+      {uniones.length > 0 && (
+        <details open>
+          <summary className={`cursor-pointer text-sm font-medium ${anilloFoco}`}>Unidos solos sin SKU ({uniones.length})</summary>
+          <ul className="mt-2 flex flex-col divide-y divide-border">
+            {uniones.map((u) => (
+              <li key={u.varianteId} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <span className="flex min-w-0 items-center gap-3">
+                  {u.foto ? <FotoAmpliable src={u.foto} alt="" className="h-10 w-10 shrink-0 rounded-md border border-border object-cover" /> : <span className="h-10 w-10 shrink-0 rounded-md border border-border bg-muted" aria-hidden />}
+                  <span className="flex min-w-0 flex-col">
+                    <span className="line-clamp-2 text-sm leading-snug">{u.nombre}</span>
+                    <span className="text-xs text-muted-foreground">
+                      Quedó unido a <span className="font-mono">{u.codigo}</span> · {u.productoNombre}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <Pastilla tono={u.metodo === "nombre" ? "neutro" : u.metodo === "foto" ? "exito" : "aviso"}>{u.metodo === "nombre" ? "Nombre igual" : u.metodo === "foto" ? "Nombre y foto" : "La IA vio las fotos"}</Pastilla>
+                      {momento(new Date(u.en).toISOString())}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex gap-2">
+                  <Button type="button" variant="secondary" disabled={pendiente} onClick={() => hacer(() => confirmarUniones(tiendaId, [u.varianteId]))}>
+                    Está bien
+                  </Button>
+                  <Button type="button" variant="secondary" disabled={pendiente} onClick={() => hacer(() => vincularVariante(u.varianteId, null))}>
+                    Quitar unión
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {!!historial?.length && (

@@ -10,7 +10,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { aplicarVinculosDeTienda, completarLineas, quitarVinculoDeLineas, traerProductosTienda } from "@/lib/tienda/productos-shopify";
 import { accesoDeApp, appDeTienda, olvidarAcceso } from "@/lib/tienda/shopify-app";
 import type { CambioSku } from "@/lib/tienda/sku-shopify";
-import { aplicarCambiosSku, deshacerCambioSku, FALTA_MIGRACION_SKU, revisarSkuDeTienda, sincronizarSkuAutomatico } from "@/lib/tienda/sku-shopify-datos";
+import { aplicarCambiosSku, confirmarUnionesAutomaticas, deshacerCambioSku, FALTA_MIGRACION_SKU, revisarSkuDeTienda, sincronizarSkuAutomatico } from "@/lib/tienda/sku-shopify-datos";
 
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
@@ -238,4 +238,16 @@ export async function cambiarSkuAutomatico(tiendaId: string, encender: boolean):
   await registrarAuditoria({ accion: encender ? "encender_sku_automatico" : "apagar_sku_automatico", entidad: "tiendas", entidadId: c.tienda.id, detalle: c.tienda.nombre });
   revalidatePath("/tienda-tiendas/productos");
   return { resumen: encender ? "Encendido: cada 30 minutos se ponen al día los productos activos." : "Apagado." };
+}
+
+/** «Está bien» en las uniones que hizo el sistema solo: la persona las comprobó y salen de la lista. */
+export async function confirmarUniones(tiendaId: string, varianteIds: string[]): Promise<{ error?: string }> {
+  await requireModuloEscritura("tienda-productos");
+  if (!uuid(tiendaId) || !Array.isArray(varianteIds) || varianteIds.length > 200 || !varianteIds.every(uuid)) return { error: "Datos no válidos." };
+  const supabase = createServiceClient();
+  const sinAcceso = await sinAccesoATiendas(supabase, [tiendaId]);
+  if (sinAcceso) return { error: sinAcceso };
+  await confirmarUnionesAutomaticas(supabase, tiendaId, varianteIds);
+  revalidatePath("/tienda-tiendas/productos");
+  return {};
 }
