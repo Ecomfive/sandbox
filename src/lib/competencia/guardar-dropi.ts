@@ -6,6 +6,7 @@
 // (ECOMFIVE, por nombre y por foto) y deja las alertas en `competencia_alertas`. La primera búsqueda de un país no deja
 // alertas: todo es nuevo.
 
+import { recalcularResumenCompetencia } from "@/lib/competencia/resumen-productos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { certezaIgual } from "./certeza";
 import { armarAlertas, normalizarCompetencia, vigiladoDe, type NuevoVigilado, type ProductoAlerta, type VistoCompetencia } from "./analisis";
@@ -270,6 +271,8 @@ export async function guardarCompetencia(
         .eq("id", busqueda.id),
       "Cerrar búsqueda",
     );
+    // El resumen «Se vende en» de Producto (migración 1100) se pone al día con lo recién leído. Nunca lanza.
+    await recalcularResumenCompetencia(supabase);
     return { pais: pais.nombre, productos: unicos.size, proveedores, nuestros: nuestros.length, iguales, nuevos: r.cuentas.nuevos, desaparecidos: desaparecidos.length, cambios: historial.length, alertas, duracionMs: totalMs, detalle };
   } catch (e) {
     await supabase.from("competencia_busquedas").update({ estado: "fallida", fin: new Date().toISOString(), detalle: String(e instanceof Error ? e.message : e).slice(0, 500) }).eq("id", busqueda.id);

@@ -213,7 +213,20 @@ export function DondeSeVende({ skuId, puedeEscribir }: { skuId: string; puedeEsc
                             <span className="block truncate text-sm font-medium">{i.nombre}</span>
                             <span className="block truncate text-xs text-muted-foreground">
                               {i.mismo ? "Mismo producto · " : ""}
-                              {NOMBRE_PLATAFORMA[i.plataforma]} · {i.proveedor}
+                              {NOMBRE_PLATAFORMA[i.plataforma]} ·{" "}
+                              {i.url ? (
+                                <a
+                                  href={i.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={i.alProducto ? "Abrir el producto en su plataforma" : "Abrir la página de este proveedor en su plataforma"}
+                                  className="font-medium text-primario underline"
+                                >
+                                  {i.proveedor} ↗
+                                </a>
+                              ) : (
+                                i.proveedor
+                              )}
                             </span>
                           </span>
                           <span className="shrink-0 text-right text-sm tabular-nums">

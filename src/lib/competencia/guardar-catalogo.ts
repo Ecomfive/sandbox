@@ -6,6 +6,7 @@
 // a medias. Effi además dice las ventas de cada artículo: lo que subieron entre lecturas queda en el historial (evento `ventas`).
 // Dunamixfy (11 nov 2026, migración 0271): su Marketplace con una cuenta de dropshipper (`scrapingCompetenciaDunamixfy`), igual que Drop.
 
+import { recalcularResumenCompetencia } from "@/lib/competencia/resumen-productos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { certezaIgual } from "@/lib/competencia/certeza";
 import { armarAlertas, type ProductoAlerta } from "@/lib/competencia/analisis";
@@ -300,6 +301,8 @@ export async function guardarCatalogo(supabase: SupabaseClient, l: LecturaCatalo
         .eq("id", busqueda.id),
       "Cerrar búsqueda",
     );
+    // El resumen «Se vende en» de Producto (migración 1100) se pone al día con lo recién leído. Nunca lanza.
+    await recalcularResumenCompetencia(supabase);
     return { pais: pais.nombre, productos: vistos.length, proveedores, nuestros: nuestros.length, iguales, nuevos: r.cuentas.nuevos, desaparecidos: desaparecidos.length, cambios: historial.length, alertas, duracionMs: totalMs, detalle };
   } catch (e) {
     await supabase.from(tablas.busquedas).update({ estado: "fallida", fin: new Date().toISOString(), detalle: String(e instanceof Error ? e.message : e).slice(0, 500) }).eq("id", busqueda.id);
