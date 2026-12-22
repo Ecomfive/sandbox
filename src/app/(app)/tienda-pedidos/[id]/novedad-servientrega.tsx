@@ -1,20 +1,20 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { formatearFecha, formatearFechaHora } from "@/lib/formato";
 import type { NovedadDeOrden } from "@/lib/tienda/novedades-servientrega-datos";
 import { marcarNovedadGestionada } from "../novedad-actions";
 import { BotonAbrirSiscore } from "./abrir-siscore";
+import { useReleerPedido } from "./recargar-ficha";
 
 /**
  * La novedad de Servientrega del pedido, arriba de la ficha (1 dic 2026, pedido de Beatriz: que las asesoras la vean en rojo). Mientras nadie la gestiona
  * sale en rojo con «Ya la gestioné» (pide qué se hizo, que queda en la cronología); gestionada, en gris con quién y cuándo.
  */
 export function NovedadServientrega({ ordenId, novedad, puedeEscribir }: { ordenId: string; novedad: NovedadDeOrden; puedeEscribir: boolean }) {
-  const router = useRouter();
+  const releer = useReleerPedido();
   const { mostrarToast } = useToast();
   const [abierto, setAbierto] = useState(false);
   const [nota, setNota] = useState("");
@@ -49,7 +49,7 @@ export function NovedadServientrega({ ordenId, novedad, puedeEscribir }: { orden
       setAbierto(false);
       setNota("");
       mostrarToast("Novedad gestionada: quedó en la cronología");
-      router.refresh();
+      await releer();
     });
   }
 
