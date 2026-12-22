@@ -158,6 +158,7 @@ convenciones técnicas del código.
   llama «Accesos» y no «Compartir» porque no comparte ni da permisos. **Solo para administradores** (29 oct 2026, pedido de
   Hernán): `BarraMigas` lo muestra con `verAccesos` (`esAdministrador` en el layout) y `obtenerAccesoSeccion` lo vuelve a exigir;
   ya no trae «Copiar vínculo».
+- **Cambio de tienda con respuesta al instante** (22 dic 2026, pedido de Jhokser: «se queda pegado, no responde al primer clic»). `BarraTienda` (`src/components/tienda/barra-tienda.tsx`) dibuja `NavegacionTiendas` (cliente): al hacer clic marca la tienda elegida al momento (con un círculo que gira y una barra de carga arriba, `.barra-carga-tienda`, solo con `transform`), ignora un segundo clic en lo que ya carga y adelanta los datos de una tienda al pasar el cursor, enfocar o tocar (`prefetch`). Medido en Pedidos: el servidor responde en 1,3 a 1,8 s, pero la página manda ~2 MB y el navegador se queda dibujando ~3,6 s en una sola tarea larga, sin ningún cambio visible. Lo que falta para que sea casi inmediato de verdad es mandar menos datos (paginar en el servidor). Un enlace que cambie de tienda en otra pantalla usa `BarraTienda`, no un `Link` suelto.
 - **Ancho de las páginas.** El contenido de toda página (y de su `loading.tsx`,
   para que no salte al cargar) va dentro de `<Pagina ancho="...">`
   (`src/components/ui/pagina.tsx`), no en un `<main>` con `max-w-*` a mano:
