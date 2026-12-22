@@ -467,3 +467,17 @@ export function limpiarEtiquetasOrden(v: unknown): string[] {
   }
   return r;
 }
+
+// ---------- Bodegas para «Ajustes por tienda» ----------
+
+export interface BodegaLeida { id: string; nombre: string; paises: { codigo: string } | { codigo: string }[] | null }
+
+/** La lista trae las bodegas de todos los países: si un nombre se repite («Despacho»), lleva el país para no elegir la de otro. */
+export function nombrarBodegas(bodegas: BodegaLeida[]): { id: string; nombre: string }[] {
+  const veces = new Map<string, number>();
+  for (const b of bodegas) veces.set(b.nombre, (veces.get(b.nombre) ?? 0) + 1);
+  return bodegas.map((b) => {
+    const pais = [b.paises].flat()[0]?.codigo;
+    return { id: b.id, nombre: pais && (veces.get(b.nombre) ?? 0) > 1 ? `${b.nombre} (${pais})` : b.nombre };
+  });
+}

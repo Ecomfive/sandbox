@@ -28,10 +28,12 @@ export interface Bodega {
 
 /** La bodega de donde sale la tienda: la elegida en su conexión o, si no tiene, la bodega «Despacho» propia y activa de su país. */
 export async function bodegaDeTienda(supabase: SupabaseClient, unidadId: string): Promise<Bodega | null> {
-  const { data: con } = await supabase.from("ven_tiendas_conexion").select("bodega_id, wms_bodegas(id, nombre)").eq("unidad_id", unidadId).maybeSingle();
-  const b = con?.wms_bodegas as unknown as Bodega | Bodega[] | null | undefined;
-  const elegida = Array.isArray(b) ? b[0] : b;
-  if (elegida?.id) return { id: elegida.id, nombre: elegida.nombre };
+  // En dos pasos: `bodega_id` no tiene llave hacia `wms_bodegas` (0957), así que pedirla anidada da error y se perdería la elegida.
+  const { data: con } = await supabase.from("ven_tiendas_conexion").select("bodega_id").eq("unidad_id", unidadId).maybeSingle();
+  if (con?.bodega_id) {
+    const { data: elegida } = await supabase.from("wms_bodegas").select("id, nombre").eq("id", con.bodega_id as string).maybeSingle();
+    if (elegida) return { id: elegida.id as string, nombre: elegida.nombre as string };
+  }
   const { data: u } = await supabase.from("fin_unidades").select("pais_id").eq("id", unidadId).maybeSingle();
   if (!u?.pais_id) return null;
   const { data } = await supabase.from("wms_bodegas").select("id, nombre").eq("codigo", "despacho").eq("tipo", "propia").eq("activa", true).eq("pais_id", u.pais_id as string).limit(1).maybeSingle();
