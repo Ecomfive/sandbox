@@ -198,6 +198,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/inventario/vencimientos": "Vencimientos",
   "/inventario/defectuosos": "Defectuosos",
   "/inventario/salidas-venta": "Salidas por venta",
+  "/inventario/en-transito": "En tránsito",
   "/inventario/levantamiento": "Levantamiento",
   "/inventario/recepcion": "Recepción",
   "/inventario/cuadro": "Cuadro",

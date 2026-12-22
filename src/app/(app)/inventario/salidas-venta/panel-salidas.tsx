@@ -96,7 +96,7 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
       {confirmando && (
         <div className="mt-3 rounded-md bg-privado/10 px-3 py-2 text-sm">
           <p>
-            Al activar, los <b>{num(t.simuladas)}</b> pedidos que están en sombra se descuentan de <b>{t.bodega}</b> de una vez, y de aquí en adelante cada pedido que sale baja el inventario solo. Antes de activar, comprueba que el conteo de esa bodega esté al día.
+            Al activar, los <b>{num(t.simuladas)}</b> pedidos que están en sombra se descuentan de <b>{t.bodega}</b> de una vez, y de aquí en adelante cada pedido que sale baja el inventario solo. De cada pedido solo se descuenta lo que salió después del último conteo de cada producto; un producto que nunca se contó no se descuenta (el detalle lo dice). Antes de activar, cuenta esos productos.
           </p>
           <div className="mt-2 flex gap-2">
             <button type="button" className={botonPrimario} disabled={pendiente} onClick={() => correr(() => cambiarModoSalidas(t.unidadId, "activo"))}>
