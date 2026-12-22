@@ -46,6 +46,22 @@ async function primerosBytes(ruta: string): Promise<Uint8Array | null> {
 }
 
 /**
+ * Revisa un archivo recién subido y dice qué es. **Uno que ya sea de un retiro se rechaza sin tocarlo**: la ruta llega del navegador (y se ve en los enlaces para descargar), así que
+ * nunca se borra por lo que diga quien llama. Solo se borra lo que no es un PDF ni una imagen. Si después falla el guardado, el archivo queda suelto en el almacén (no se borra).
+ */
+async function revisarSubido(supabase: ReturnType<typeof createServiceClient>, ruta: string): Promise<{ clase: "pdf" | "imagen" } | { error: string }> {
+  const { data: enUso, error } = await supabase.from("despacho_retiros_bodega").select("id").eq("archivo_ruta", ruta).limit(1);
+  if (error) return { error: /despacho_retiros_bodega|schema cache|does not exist/i.test(error.message) ? SIN_MIGRACION : "No se pudo revisar el archivo." };
+  if (enUso?.length) return { error: "El archivo no es válido: vuelve a subirlo." };
+  const bytes = await primerosBytes(ruta);
+  if (!bytes) return { error: "No se pudo leer el archivo: vuelve a subirlo." };
+  const clase = claseDeArchivo(bytes, detectarImagen);
+  if (clase) return { clase };
+  await supabase.storage.from(BUCKET_RETIROS).remove([ruta]);
+  return { error: "El archivo tiene que ser un PDF o una imagen (JPG, PNG o WebP)." };
+}
+
+/**
  * El aviso va al otro lado, en «Para ti» y como tarjeta en pantalla (tipo «remision»): lo de inventario le llega a Yiletsi (despacho); lo de despacho, a quien atiende el inventario
  * como permiso propio (la misma regla de los pedidos). Si no se encuentra a nadie o falla, lo guardado queda igual.
  */
@@ -87,11 +103,9 @@ export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; t
   if (!rutaDeRetiroValida(datos?.ruta)) return { error: "El archivo no es válido: vuelve a subirlo." };
   const ruta = datos.ruta;
   const supabase = createServiceClient();
-  const clase = claseDeArchivo((await primerosBytes(ruta)) ?? new Uint8Array(), detectarImagen);
-  if (!clase) {
-    await supabase.storage.from(BUCKET_RETIROS).remove([ruta]);
-    return { error: "El archivo tiene que ser un PDF o una imagen (JPG, PNG o WebP)." };
-  }
+  const revisado = await revisarSubido(supabase, ruta);
+  if ("error" in revisado) return revisado;
+  const clase = revisado.clase;
   const nombre = limpiarTexto(datos.nombre, 200) ?? "orden";
   const titulo = limpiarTexto(datos.titulo, MAX_TITULO);
   const { data, error } = await supabase
@@ -100,7 +114,6 @@ export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; t
     .select("id, numero")
     .single();
   if (error || !data) {
-    await supabase.storage.from(BUCKET_RETIROS).remove([ruta]);
     return { error: /despacho_retiros_bodega|schema cache|does not exist/i.test(error?.message ?? "") ? SIN_MIGRACION : "No se pudo guardar el retiro." };
   }
   await registrarAuditoria({ accion: "subir_retiro_bodega", entidad: "despacho_retiros_bodega", entidadId: data.id as string, detalle: `Retiro ${etiquetaTipo(tipo)}${titulo ? `: ${titulo}` : ""} (${nombre})` });
@@ -130,18 +143,13 @@ export async function editarRetiro(datos: { id: unknown; tipo: unknown; titulo?:
   const deInventario = usuario.modulos.includes(MODULO_SUBE) && !usuario.modulosSoloLectura.includes(MODULO_SUBE);
   if (!deInventario && previo.creado_por !== usuario.id) return { error: "Solo puedes editar los que subiste tú." };
 
-  // Otro archivo (opcional): se revisa como al subirlo. Nunca uno que ya sea de un retiro.
+  // Otro archivo (opcional): se revisa como al subirlo.
   let archivo: { archivo_ruta: string; archivo_nombre: string; archivo_tipo: "pdf" | "imagen" } | null = null;
   if (datos.ruta !== undefined && datos.ruta !== null) {
     if (!rutaDeRetiroValida(datos.ruta)) return { error: "El archivo no es válido: vuelve a subirlo." };
-    const { data: enUso } = await supabase.from("despacho_retiros_bodega").select("id").eq("archivo_ruta", datos.ruta).limit(1);
-    if (enUso?.length) return { error: "El archivo no es válido: vuelve a subirlo." };
-    const clase = claseDeArchivo((await primerosBytes(datos.ruta)) ?? new Uint8Array(), detectarImagen);
-    if (!clase) {
-      await supabase.storage.from(BUCKET_RETIROS).remove([datos.ruta]);
-      return { error: "El archivo tiene que ser un PDF o una imagen (JPG, PNG o WebP)." };
-    }
-    archivo = { archivo_ruta: datos.ruta, archivo_nombre: limpiarTexto(datos.nombre, 200) ?? "orden", archivo_tipo: clase };
+    const revisado = await revisarSubido(supabase, datos.ruta);
+    if ("error" in revisado) return revisado;
+    archivo = { archivo_ruta: datos.ruta, archivo_nombre: limpiarTexto(datos.nombre, 200) ?? "orden", archivo_tipo: revisado.clase };
   }
 
   const nuevo = { tipo, titulo: limpiarTexto(datos.titulo, MAX_TITULO), fecha: leerFecha(datos.fecha), nota: limpiarTexto(datos.nota, MAX_NOTA) };
@@ -158,7 +166,6 @@ export async function editarRetiro(datos: { id: unknown; tipo: unknown; titulo?:
     .is("quitado_en", null)
     .select("id");
   if (error || !data?.length) {
-    if (archivo) await supabase.storage.from(BUCKET_RETIROS).remove([archivo.archivo_ruta]);
     return { error: "No se pudo guardar el retiro. Recarga la página." };
   }
   const numero = `RET-${String(previo.numero).padStart(4, "0")}`;
