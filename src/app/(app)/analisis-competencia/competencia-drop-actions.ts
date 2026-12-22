@@ -45,7 +45,7 @@ export async function procesarCompetenciaDrop(id: string): Promise<{ resumen: st
     // Las fotos nuevas se miden hasta 3 minutos: lo que no alcance, en la próxima lectura.
     const r = await guardarCatalogo(supabase, lectura, huellasCatalogo(supabase, Date.now() + 180_000));
     await supabase.storage.from(BUCKET).remove([ruta]);
-    const resumen = `${r.productos} productos de ${r.proveedores} proveedores · ${r.nuestros} nuestros · ${r.iguales} iguales a uno nuestro · ${r.nuevos} nuevos · ${r.alertas} alertas`;
+    const resumen = `${r.pais}: ${r.productos} productos de ${r.proveedores} proveedores · ${r.nuestros} nuestros · ${r.iguales} iguales a uno nuestro · ${r.nuevos} nuevos · ${r.alertas} alertas`;
     await registrarAuditoria({ accion: "leer_competencia_drop", entidad: "drop_competencia_busquedas", detalle: `${u.nombre || u.email}: ${resumen}` });
     revalidatePath("/analisis-competencia");
     revalidatePath("/publicaciones-drop");

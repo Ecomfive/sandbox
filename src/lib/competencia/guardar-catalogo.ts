@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { certezaIgual } from "@/lib/competencia/certeza";
 import { armarAlertas, type ProductoAlerta } from "@/lib/competencia/analisis";
-import { catalogoDrop } from "@/lib/competencia/drop";
+import { catalogoDrop, paisDeLecturaDrop, PAISES_DROP } from "@/lib/competencia/drop";
 import { catalogoDunamixfy } from "@/lib/competencia/dunamixfy";
 import { catalogoEffi } from "@/lib/competencia/effi";
 import { comparar, type Evento, type ProductoGuardado, type ProductoVisto } from "@/lib/scraping/comparar";
@@ -127,8 +127,11 @@ export async function guardarCatalogo(supabase: SupabaseClient, l: LecturaCatalo
   const c = CATALOGOS[l.tipo];
   const { tablas } = c;
   const claveDe = (g: FilaGuardada) => String(g[c.columnaClave]);
-  const pais = revisar(await supabase.from("paises").select("id, nombre").eq("codigo", "CR").maybeSingle(), "País");
-  if (!pais) throw new Error("Costa Rica no está en Configuración › Países.");
+  // Drop se lee en Costa Rica, Honduras y Nicaragua (22 dic 2026): el país es el de la moneda de los precios, no el que diga la pestaña. Effi y Dunamixfy, solo Costa Rica.
+  const codigoPais = l.tipo === "competencia-drop" ? paisDeLecturaDrop(l.productos) : "CR";
+  if (!codigoPais) throw new Error("No se reconoce el país del catálogo de Drop por la moneda de sus precios (colones, lempiras o córdobas): no se guarda.");
+  const pais = revisar(await supabase.from("paises").select("id, nombre").eq("codigo", codigoPais).maybeSingle(), "País");
+  if (!pais) throw new Error(`${codigoPais} no está en Configuración › Países.`);
   const vistos = c.leer(l.productos);
   if (!vistos.length) throw new Error(`La lectura no trae productos de ${c.nombre}.`);
   const antes = await todas(supabase, c, pais.id);
@@ -274,7 +277,7 @@ export async function guardarCatalogo(supabase: SupabaseClient, l: LecturaCatalo
         x.productos++;
         provNuevos.set(v.proveedorNombre, x);
       }
-      const lista = armarAlertas({ productos, cambios, desaparecidos, proveedoresNuevos: [...provNuevos.values()], moneda: "CRC" });
+      const lista = armarAlertas({ productos, cambios, desaparecidos, proveedoresNuevos: [...provNuevos.values()], moneda: PAISES_DROP[codigoPais]?.moneda ?? "CRC" });
       await enTrozos(lista, 500, async (trozo) => {
         revisar(
           await supabase.from(tablas.alertas).insert(
@@ -289,7 +292,7 @@ export async function guardarCatalogo(supabase: SupabaseClient, l: LecturaCatalo
     const proveedores = new Set(vistos.map((v) => v.proveedorNombre)).size;
     const totalMs = l.duracionMs + (Date.now() - t0);
     const iguales = actuales.filter((p) => p.igual_a && p.estado === "activo").length;
-    const detalle = `${vistos.length} productos de ${c.nombre} leídos en ${Math.round(l.duracionMs / 1000)} s; guardado en ${Math.round((Date.now() - t0) / 1000)} s. ${nuestros.length} productos nuestros, ${iguales} de la competencia iguales a los nuestros, ${huellas} huellas nuevas.`;
+    const detalle = `${vistos.length} productos de ${c.nombre} ${pais.nombre} leídos en ${Math.round(l.duracionMs / 1000)} s; guardado en ${Math.round((Date.now() - t0) / 1000)} s. ${nuestros.length} productos nuestros, ${iguales} de la competencia iguales a los nuestros, ${huellas} huellas nuevas.`;
     revisar(
       await supabase
         .from(tablas.busquedas)

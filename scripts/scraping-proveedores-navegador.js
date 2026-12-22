@@ -319,7 +319,7 @@ async function scrapingCompetenciaDrop(puente) {
     const lineas = tarjeta.innerText.split("\n").map((l) => l.trim()).filter(Boolean);
     const i = lineas.findIndex((l) => /^ID-[A-Z0-9]+$/.test(l));
     const tras = (t) => lineas[lineas.findIndex((l) => l.startsWith(t)) + 1] ?? "";
-    if (/\$/.test(tras("Precio proveedor"))) throw new Error("Los precios están en dólares: quita «Ver en USD» y vuelve a correr la lectura.");
+    if (/(^|[^cC])\$|usd/i.test(tras("Precio proveedor"))) throw new Error("Los precios están en dólares: quita «Ver en USD» y vuelve a correr la lectura.");
     productos.set(dropId, {
       dropId,
       codigo: lineas[i] ?? null,

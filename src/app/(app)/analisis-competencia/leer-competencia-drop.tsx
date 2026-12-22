@@ -8,7 +8,7 @@ import { empezarCompetenciaDrop, procesarCompetenciaDrop } from "./competencia-d
 import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 /** La versión de «Ecomfive · Dropi» que trae el lector de la competencia de Drop. */
-export const VERSION_COMPETENCIA_DROP = "0.8.4";
+export const VERSION_COMPETENCIA_DROP = "0.15.3";
 
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const anterior = (tiene: string, pide: string) => {
