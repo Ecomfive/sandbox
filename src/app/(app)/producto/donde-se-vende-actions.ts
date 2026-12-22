@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { unidadesBajadas, type CambioStock } from "@/lib/competencia/analisis";
 import { certezaIgual } from "@/lib/competencia/certeza";
+import { enlaceCompetencia } from "@/lib/competencia/enlace-competencia";
 import { coincideClave, leerClaves, PAISES_VENTA, patronBusqueda, proponer, type Plataforma, type Propuesta } from "@/lib/competencia/donde-se-vende";
+import { recalcularResumenCompetencia } from "@/lib/competencia/resumen-productos";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { traerTodasConError } from "@/lib/supabase/paginar";
@@ -13,11 +16,11 @@ import { createServiceClient } from "@/lib/supabase/server";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Las plataformas con catálogo leído y sus tablas. */
-const TABLAS: Partial<Record<Plataforma, { productos: string; historial: string }>> = {
-  dropi: { productos: "competencia_productos", historial: "competencia_historial" },
-  drop: { productos: "drop_competencia_productos", historial: "drop_competencia_historial" },
-  effi: { productos: "effi_competencia_productos", historial: "effi_competencia_historial" },
-  dunamixfy: { productos: "dunamixfy_competencia_productos", historial: "dunamixfy_competencia_historial" },
+const TABLAS: Partial<Record<Plataforma, { productos: string; historial: string; /** Los IDs que arman el enlace al producto o a su proveedor. */ ids: string }>> = {
+  dropi: { productos: "competencia_productos", historial: "competencia_historial", ids: "dropi_producto_id, proveedor_dropi_id" },
+  drop: { productos: "drop_competencia_productos", historial: "drop_competencia_historial", ids: "drop_producto_id" },
+  effi: { productos: "effi_competencia_productos", historial: "effi_competencia_historial", ids: "proveedor_effi_id" },
+  dunamixfy: { productos: "dunamixfy_competencia_productos", historial: "dunamixfy_competencia_historial", ids: "dunamixfy_producto_id" },
 };
 
 export interface ProductoEnVenta {
@@ -32,6 +35,10 @@ export interface ProductoEnVenta {
   vendido30: number;
   /** Es el mismo producto (por nombre, por foto o porque alguien lo confirmó); si no, es parecido. */
   mismo: boolean;
+  /** Adónde lleva el clic (22 dic 2026): el producto en Drop; en Dropi, Effi y Dunamixfy, la página de su proveedor. `null` si no hay a dónde. */
+  url: string | null;
+  /** `url` lleva al producto mismo (y no a la página de su proveedor). */
+  alProducto: boolean;
 }
 
 export interface PaisEnVenta {
@@ -68,6 +75,11 @@ interface Fila {
   precio: string | number | null;
   stock: number | null;
   es_nuestro: boolean;
+  dropi_producto_id?: number | null;
+  proveedor_dropi_id?: number | null;
+  drop_producto_id?: string | null;
+  proveedor_effi_id?: number | null;
+  dunamixfy_producto_id?: string | null;
 }
 
 export async function obtenerDondeSeVende(skuId: string): Promise<{ datos?: DondeSeVendeDatos; error?: string }> {
@@ -100,11 +112,11 @@ export async function obtenerDondeSeVende(skuId: string): Promise<{ datos?: Dond
   const patrones = [...new Set([...claves.claves, ...nombres.flatMap((n) => leerClaves(n.replace(/-/g, " ")).claves)].map(patronBusqueda))].slice(0, 12);
 
   const porPlataforma = await Promise.all(
-    (Object.entries(TABLAS) as [Plataforma, { productos: string; historial: string }][]).map(async ([plataforma, tabla]) => {
-      const columnas = "id, pais_id, proveedor_nombre, nombre, foto_url, foto_huella, precio, stock, es_nuestro";
+    (Object.entries(TABLAS) as [Plataforma, NonNullable<(typeof TABLAS)[Plataforma]>][]).map(async ([plataforma, tabla]) => {
+      const columnas = `id, pais_id, proveedor_nombre, nombre, foto_url, foto_huella, precio, stock, es_nuestro, ${tabla.ids}`;
       const pedir = (columna: "nombre" | "foto_huella", valor: string) =>
         traerTodasConError<Fila>((a, b) => {
-          const q = supabase.from(tabla.productos).select(columnas).eq("estado", "activo").in("pais_id", idsPais);
+          const q = supabase.from(tabla.productos).select<string, Fila>(columnas).eq("estado", "activo").in("pais_id", idsPais);
           return (columna === "nombre" ? q.ilike(columna, valor) : q.eq(columna, valor)).order("id").range(a, b);
         });
       const [respuestas, lecturas] = await Promise.all([
@@ -148,6 +160,13 @@ export async function obtenerDondeSeVende(skuId: string): Promise<{ datos?: Dond
         items: filas.map((f) => {
           const c = cambios.get(f.id) ?? [];
           const veredicto = veredictos.get(f.id);
+          const enlace = enlaceCompetencia({
+            plataforma,
+            pais: visibles.find((p) => p.id === f.pais_id)?.codigo ?? "",
+            proveedor: f.proveedor_nombre ?? "",
+            productoId: plataforma === "drop" ? f.drop_producto_id : plataforma === "dunamixfy" ? f.dunamixfy_producto_id : null,
+            proveedorId: plataforma === "dropi" ? f.proveedor_dropi_id : plataforma === "effi" ? f.proveedor_effi_id : null,
+          });
           return {
             paisId: f.pais_id,
             propio: f.es_nuestro,
@@ -162,6 +181,8 @@ export async function obtenerDondeSeVende(skuId: string): Promise<{ datos?: Dond
               vendido7: unidadesBajadas(c, 7),
               vendido30: unidadesBajadas(c, 30),
               mismo: veredicto === "mismo" || (f.mismo && veredicto !== "distinto" && veredicto !== "parecido"),
+              url: enlace?.url ?? null,
+              alProducto: enlace?.alProducto ?? false,
             } satisfies ProductoEnVenta,
           };
         }),
@@ -222,6 +243,8 @@ export async function guardarPalabrasClave(skuId: string, texto: string): Promis
   if (!data) return { error: "El producto ya no existe." };
   await registrarAuditoria({ accion: "producto_palabra_clave", entidad: "skus_maestros", entidadId: skuId, detalle: `${data.nombre}: palabra clave «${limpio || "—"}»` });
   revalidatePath("/producto");
+  // Con otra palabra clave cambian los países donde se vende (migración 1100): se recalcula después de responder.
+  after(() => recalcularResumenCompetencia(supabase, [skuId]));
   return {};
 }
 

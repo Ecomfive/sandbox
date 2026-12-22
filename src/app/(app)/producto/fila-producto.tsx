@@ -92,6 +92,32 @@ function CeldaCompras({ p }: { p: FilaProducto }) {
   );
 }
 
+/** Los países donde la competencia ya lo vende: en tono fuerte si es el mismo producto, suave si es uno parecido; debajo, quiénes (22 dic 2026). */
+function CeldaSeVende({ p }: { p: FilaProducto }) {
+  if (p.tipo === "combo") return <Celda nombre="Se vende en" principal={<Nada />} apoyo="Se compra por sus componentes" />;
+  if (!p.seVende.length) return <Celda nombre="Se vende en" principal={<span className="text-muted-foreground">Sin competencia</span>} apoyo="Ningún catálogo leído lo trae" />;
+  const proveedores = [...new Set(p.seVende.flatMap((x) => x.proveedores))].slice(0, 3).join(", ");
+  return (
+    <Celda
+      nombre="Se vende en"
+      principal={
+        <span className="flex flex-wrap gap-1">
+          {p.seVende.map((x) => (
+            <span
+              key={x.pais}
+              title={`${x.pais}: ${x.mismos} igual${x.mismos === 1 ? "" : "es"} y ${x.parecidos} parecido${x.parecidos === 1 ? "" : "s"}`}
+              className={`rounded-full border px-1.5 text-xs font-medium tabular-nums ${x.mismos ? "border-primario bg-primario text-white" : "border-primario bg-primario-suave text-primario"}`}
+            >
+              {x.pais} {x.mismos || x.parecidos}
+            </span>
+          ))}
+        </span>
+      }
+      apoyo={proveedores}
+    />
+  );
+}
+
 /** En Dropi: el stock de sus publicaciones (con aviso si no hay o es bajo) o que no está conectado. */
 function CeldaDropi({ p }: { p: FilaProducto }) {
   const conectado = p.asociaciones.length > 0 || p.nombresDropi.length > 0;
@@ -148,7 +174,7 @@ export function FilaProductoLista({ p, alAbrir }: { p: FilaProducto; alAbrir: ()
       type="button"
       onClick={alAbrir}
       aria-label={`Abrir la ficha del producto ${p.codigo} (${numeroProducto(p.numero)})`}
-      className={`group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_1rem] items-center gap-x-4 gap-y-3 px-4 py-3 text-left transition-colors hover:bg-muted/50 lg:grid-cols-[minmax(0,2.8fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_1rem] ${anilloFoco}`}
+      className={`group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_1rem] items-center gap-x-4 gap-y-3 px-4 py-3 text-left transition-colors hover:bg-muted/50 lg:grid-cols-[minmax(0,2.6fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_1rem] ${anilloFoco}`}
     >
       {/* Producto */}
       <span className="flex min-w-0 items-center gap-3">
@@ -189,7 +215,7 @@ export function FilaProductoLista({ p, alAbrir }: { p: FilaProducto; alAbrir: ()
       </span>
 
       {/* Los datos: en pantalla ancha una columna cada uno; en angosta, debajo del producto en una fila que envuelve. */}
-      <span className="order-last col-span-2 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 lg:order-none lg:contents">
+      <span className="order-last col-span-2 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5 lg:order-none lg:contents">
         <Celda
           nombre="Estado"
           principal={<Badge tone={TONO_CLASE[p.clase]}>{ETIQUETA_CLASE[p.clase] ?? p.clase}</Badge>}
@@ -197,6 +223,7 @@ export function FilaProductoLista({ p, alAbrir }: { p: FilaProducto; alAbrir: ()
         />
         <CeldaTest p={p} />
         <CeldaCompras p={p} />
+        <CeldaSeVende p={p} />
         <CeldaDropi p={p} />
       </span>
 
