@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { claseTdLista, claseThLista, MarcoTabla, Pastilla } from "@/components/panel/piezas-panel";
 import { Button } from "@/components/ui/button";
 import { useMomento } from "@/components/ui/fecha-hora";
@@ -27,13 +27,32 @@ function Cambio({ antes, despues }: { antes: string | null; despues: string | nu
  * «SKU y código de barras en Shopify» de una tienda (22 dic 2026): revisar lo que falta, escribir lo marcado, deshacer y dejarlo automático. Solo un
  * administrador escribe. El nombre y la foto de Shopify no se tocan.
  */
-export function SkuShopify({ tiendaId, automatico, historial, uniones, administra }: { tiendaId: string; automatico: boolean; historial: CambioAnotado[] | null; uniones: UnionAutomatica[]; administra: boolean }) {
+export function SkuShopify({
+  tiendaId,
+  automatico,
+  historial,
+  uniones,
+  administra,
+  revisarAlAbrir = false,
+  resaltar = [],
+}: {
+  tiendaId: string;
+  automatico: boolean;
+  historial: CambioAnotado[] | null;
+  uniones: UnionAutomatica[];
+  administra: boolean;
+  /** Llegó desde un aviso con algo en rojo: «Revisar» corre sola para ver qué le pasa. */
+  revisarAlAbrir?: boolean;
+  /** Los ids de Shopify de los productos del aviso: salen primero y resaltados. */
+  resaltar?: number[];
+}) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const momento = useMomento();
   const [pendiente, empezar] = useTransition();
   const [revision, setRevision] = useState<{ cambios: CambioSku[]; activas: number; sinUnir: number; puedeEscribir: boolean } | null>(null);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
+  const yaRevisadoAlAbrir = useRef(false);
 
   const revisar = () =>
     empezar(async () => {
@@ -45,6 +64,14 @@ export function SkuShopify({ tiendaId, automatico, historial, uniones, administr
       setRevision({ cambios: r.cambios, activas: r.activas ?? 0, sinUnir: r.sinUnir ?? 0, puedeEscribir: !!r.puedeEscribir });
       setMarcadas(new Set(r.cambios.filter((c) => !c.revisar).map((c) => c.varianteId)));
     });
+
+  useEffect(() => {
+    if (!revisarAlAbrir || yaRevisadoAlAbrir.current) return;
+    yaRevisadoAlAbrir.current = true;
+    revisar();
+    // Una sola vez, al llegar desde el aviso.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revisarAlAbrir]);
 
   const hacer = (accion: () => Promise<{ error?: string; resumen?: string }>, despues?: () => void) =>
     empezar(async () => {
@@ -105,8 +132,8 @@ export function SkuShopify({ tiendaId, automatico, historial, uniones, administr
                     </tr>
                   </thead>
                   <tbody>
-                    {revision.cambios.map((c) => (
-                      <tr key={c.varianteId}>
+                    {[...revision.cambios].sort((a, b) => Number(resaltar.includes(b.varianteId)) - Number(resaltar.includes(a.varianteId))).map((c) => (
+                      <tr key={c.varianteId} className={resaltar.includes(c.varianteId) ? "bg-accent" : undefined}>
                         {escribe && (
                           <td className={claseTdLista}>
                             <input type="checkbox" aria-label={`Actualizar ${c.nombre}`} checked={marcadas.has(c.varianteId)} onChange={() => marcar(c.varianteId)} />

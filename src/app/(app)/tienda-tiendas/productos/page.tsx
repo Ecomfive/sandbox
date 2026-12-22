@@ -4,6 +4,7 @@ import { ProveedorSkusMaestros } from "@/components/ui/selector-sku-maestro";
 import { anilloFoco } from "@/components/ui/field";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { cambiosRecientes, unionesAutomaticas } from "@/lib/tienda/sku-shopify-datos";
+import { idsDeEnlace } from "@/lib/tienda/aviso-sku-enlace";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
@@ -43,7 +44,10 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
     miradas.map((t) => t.id),
   );
   // Solo los productos activos en Shopify (22 dic 2026): los borradores y archivados no hace falta unirlos. Con «?inactivos=1», todos.
-  const conInactivos = sp.inactivos === "1";
+  // Un aviso de SKU lleva «?abrir=» con los productos que hay que mirar: salen resaltados y, si alguno no está activo, también se ven los inactivos.
+  const abrir = idsDeEnlace(sp.abrir);
+  const delAviso = todas.filter((v) => abrir.includes(v.id));
+  const conInactivos = sp.inactivos === "1" || delAviso.some((v) => !v.activa);
   const variantes = conInactivos ? todas : todas.filter((v) => v.activa);
   const inactivas = todas.length - todas.filter((v) => v.activa).length;
   // SKU y código de barras en Shopify: con una sola tienda conectada a la vista.
@@ -121,14 +125,23 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
           {puedeEscribir && conectadas.length > 0 && (
             <TraerProductos tiendas={conectadas.map((t) => ({ id: t.id, nombre: t.nombre }))} ultima={(ultimaFila?.actualizado_en as string | undefined) ?? null} />
           )}
-          {unica && <SkuShopify key={unica.id} tiendaId={unica.id} automatico={automatico} historial={historial} uniones={uniones} administra={puedeEscribir && esAdministrador(usuario)} />}
+          {unica && <SkuShopify
+              key={unica.id}
+              tiendaId={unica.id}
+              automatico={automatico}
+              historial={historial}
+              uniones={uniones}
+              administra={puedeEscribir && esAdministrador(usuario)}
+              revisarAlAbrir={sp.ver === "revisar" && delAviso.length > 0}
+              resaltar={delAviso.map((v) => v.shopifyVarianteId)}
+            />}
           {inactivas > 0 && (
             <Link href={direccion(!conInactivos)} className={`self-start text-sm underline underline-offset-4 ${anilloFoco}`}>
               {conInactivos ? "Ver solo los activos" : `Ver también borradores y archivados (${inactivas} variantes)`}
             </Link>
           )}
           <ProveedorSkusMaestros opciones={opciones}>
-            <VinculosTienda filas={filas} varias={miradas.length > 1} puedeEscribir={puedeEscribir} />
+            <VinculosTienda filas={filas} varias={miradas.length > 1} puedeEscribir={puedeEscribir} resaltar={delAviso.map((v) => v.id)} desplazar={sp.ver !== "revisar"} hrefSinResaltar={direccion(conInactivos && sp.inactivos === "1")} />
           </ProveedorSkusMaestros>
         </>
       )}
