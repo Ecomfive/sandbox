@@ -59,14 +59,31 @@ function buscar(llave: string, v: unknown, h: Hallado, fondo: number): void {
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) buscar(k, x, h, fondo + 1);
 }
 
+/** Lo que iComfly dice en inglés, por si llega sin código. */
+const POR_TEXTO: [RegExp, number][] = [
+  [/experiment/i, 130472],
+  [/undeliverable/i, 131026],
+  [/re-?engagement|24 hours/i, 131047],
+  [/healthy ecosystem/i, 131049],
+  [/stopped receiving marketing|opted out/i, 131050],
+  [/spam rate/i, 131048],
+  [/pair rate/i, 131056],
+  [/payment/i, 131042],
+  [/account has been locked/i, 131031],
+];
+
+/** La razón en español: por el código de Meta o por lo que dice el texto; si no se reconoce, el texto tal cual. */
+export function motivoEnEspanol(codigo: number | null, texto: string | null): string | null {
+  const conocido = codigo !== null && MOTIVOS_META[codigo] ? codigo : (POR_TEXTO.find(([r]) => texto !== null && r.test(texto))?.[1] ?? null);
+  if (conocido !== null) return MOTIVOS_META[conocido];
+  if (texto) return codigo !== null && !texto.includes(String(codigo)) ? `${texto} (código ${codigo})` : texto;
+  return codigo !== null ? `WhatsApp lo rechazó con el código ${codigo}.` : null;
+}
+
 /** El motivo en palabras, o null si iComfly no lo mandó. */
 export function motivoDeFallo(mensaje: Record<string, unknown>): string | null {
   const h: Hallado = { codigo: null, textos: [] };
   for (const [k, v] of Object.entries(mensaje)) if (DE_ERROR.test(k)) buscar(k, v, h, 0);
-  if (h.codigo !== null && MOTIVOS_META[h.codigo]) return MOTIVOS_META[h.codigo];
   // El texto más largo es el que explica; el título suele ser una o dos palabras.
-  const texto = [...h.textos].sort((a, b) => b.length - a.length)[0] ?? null;
-  if (texto && /experiment/i.test(texto)) return MOTIVOS_META[130472];
-  if (texto) return h.codigo !== null && !texto.includes(String(h.codigo)) ? `${texto} (código ${h.codigo})` : texto;
-  return h.codigo !== null ? `WhatsApp lo rechazó con el código ${h.codigo}.` : null;
+  return motivoEnEspanol(h.codigo, [...h.textos].sort((a, b) => b.length - a.length)[0] ?? null);
 }
