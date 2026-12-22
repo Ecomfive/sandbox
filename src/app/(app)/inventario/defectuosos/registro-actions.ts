@@ -12,9 +12,9 @@ import { alcanceInventario } from "@/lib/permisos/inventario";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
-import { MAX_PRUEBAS, carpetaDePruebas, etiquetaOrigen, leerRegistro, numeroDiferencia } from "@/lib/wms/diferencias";
+import { MAX_PRUEBAS, carpetaDePruebas, esOrigenDePerdida, etiquetaOrigen, leerMerma, leerRegistro, motivoDeOrigen, numeroDiferencia, saleDelFisico } from "@/lib/wms/diferencias";
 import { SIN_MIGRACION_1035, faltaTabla, permisoDeSubida, revisarPruebas } from "@/lib/wms/diferencias-servidor";
-import { marcarDefectuoso } from "../stock-actions";
+import { guardarPerdida, revisarMovimiento } from "@/lib/wms/perdidas-servidor";
 
 const ES_UUID = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -57,39 +57,44 @@ export async function registrarDefectuoso(formData: FormData): Promise<{ error?:
   if (!maestro) return { error: "Ese producto no existe." };
   if (d.bodegaId && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, d.bodegaId))) return { error: "No tienes acceso al país de esa bodega." };
 
-  if (d.marcarEnInventario && d.bodegaId) {
-    const r = await marcarDefectuoso({ skuId: d.skuId, bodegaId: d.bodegaId, accion: "marcar", cantidad: d.unidades, motivo: `${etiquetaOrigen(d.origen)} · ${d.tienda}: ${d.descripcion}`.slice(0, 200) });
-    if (r.error) return { error: `No se pudieron sacar del disponible: ${r.error} Corrígelo o desmarca la casilla para guardar solo el registro.` };
+  if (esOrigenDePerdida(d.origen) && pais.codigo !== "PA") return { error: "Ese origen solo está en Panamá." };
+
+  // Un faltante o algo que se sacó sale del físico; lo demás queda como dañado. El movimiento y el registro se guardan juntos.
+  const fuera = saleDelFisico(d.origen);
+  const mueve = d.marcarEnInventario && !!d.bodegaId;
+  let paisId = pais.id;
+  if (mueve) {
+    const permiso = await revisarMovimiento(supabase, usuario, { skuId: d.skuId, bodegaId: d.bodegaId!, salida: fuera });
+    if ("error" in permiso) return { error: `No se pudieron sacar del disponible: ${permiso.error} Corrígelo o desmarca la casilla para guardar solo el registro.` };
+    if (esOrigenDePerdida(d.origen) && permiso.bodega.pais !== "PA") return { error: "Ese origen solo está en Panamá." };
+    paisId = permiso.bodega.paisId;
   }
-  const { data, error } = await supabase
-    .from("wms_diferencias")
-    .insert({
-      pais_id: pais.id,
-      origen: d.origen,
-      motivo: "danado",
-      tienda: d.tienda,
-      sku_maestro_id: d.skuId,
-      producto: `${maestro.codigo} · ${maestro.nombre}`.slice(0, 300),
-      unidades: d.unidades,
-      descripcion: d.descripcion,
-      pruebas,
-      pedido: d.pedido,
-      guia: d.guia,
-      transportista: d.transportista,
-      fecha_devolucion: d.fechaDevolucion,
-      culpa_nuestra: d.tienda === "Clicksi" && d.culpaNuestra,
-      bodega_id: d.bodegaId,
-      creado_por: usuario.id,
-      creado_por_nombre: usuario.nombre || usuario.email,
-    })
-    .select("id, numero")
-    .maybeSingle();
-  if (error || !data) return { error: faltaTabla(error) ? SIN_MIGRACION_1035 : "No se pudo guardar el registro." };
+  const g = await guardarPerdida(supabase, usuario, {
+    skuId: d.skuId,
+    bodegaId: d.bodegaId,
+    unidades: d.unidades,
+    desde: mueve ? "disponible" : "nada",
+    hacia: !mueve ? "igual" : fuera ? "fuera" : "danado",
+    nota: d.descripcion,
+    paisId,
+    origen: d.origen,
+    motivo: motivoDeOrigen(d.origen),
+    tienda: d.tienda,
+    asume: d.asume,
+    producto: { codigo: maestro.codigo as string, nombre: maestro.nombre as string },
+    pruebas,
+    pedido: d.pedido,
+    guia: d.guia,
+    transportista: d.transportista,
+    fechaDevolucion: d.fechaDevolucion,
+    culpaNuestra: d.tienda === "Clicksi" && d.culpaNuestra,
+  });
+  if ("error" in g) return { error: mueve ? `${g.error} No se guardó nada: corrígelo o desmarca la casilla para guardar solo el registro.` : g.error };
   await registrarAuditoria({
     accion: "registrar_diferencia_bodega",
     entidad: "wms_diferencias",
-    entidadId: data.id as string,
-    detalle: `${numeroDiferencia(Number(data.numero))} · ${etiquetaOrigen(d.origen)} · ${d.tienda} · ${d.unidades} u. de ${maestro.codigo}: ${d.descripcion}${d.marcarEnInventario ? " · sacadas del disponible" : ""} · ${pais.nombre}`,
+    entidadId: g.id ?? undefined,
+    detalle: `${numeroDiferencia(Number(g.numero))} · ${etiquetaOrigen(d.origen)} · ${d.tienda} · ${d.unidades} u. de ${maestro.codigo}: ${d.descripcion}${d.marcarEnInventario ? (fuera ? " · descontadas del inventario" : " · sacadas del disponible") : ""} · ${pais.nombre}`,
   });
   revalidatePath("/inventario/defectuosos");
   revalidatePath("/costos-mercancia/mermas");
@@ -104,17 +109,80 @@ export async function anularDiferencia(id: string): Promise<{ error?: string }> 
   const usuario = await requireModuloEscritura("inventario");
   if (!ES_UUID(id)) return { error: "Registro no válido." };
   const supabase = createServiceClient();
-  const { data: f, error } = await supabase.from("wms_diferencias").select("id, numero, creado_por, bodega_id, producto, unidades, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en, anulado_en, pruebas").eq("id", id).maybeSingle();
+  const { data: f, error } = await supabase.from("wms_diferencias").select("id, numero, creado_por, bodega_id, producto, unidades, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en, anulado_en, sku_maestro_id, en_danado").eq("id", id).maybeSingle();
   if (error) return { error: faltaTabla(error) ? SIN_MIGRACION_1035 : "No se pudo leer el registro." };
   if (!f) return { error: "Ese registro no existe." };
   if (f.anulado_en) return {};
   if (f.creado_por !== usuario.id && alcanceInventario(usuario) !== "total") return { error: "Solo lo anula quien lo registró o la persona a cargo del inventario." };
   if (f.bodega_id && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, f.bodega_id as string))) return { error: "No tienes acceso al país de ese registro." };
   if (f.reclamo_resultado || f.merma_aprobada_en || f.movimiento_id || f.cobrado_en) return { error: "Administración ya trabajó este registro: pídeles que lo devuelvan antes de anularlo." };
-  const { error: e2 } = await supabase.from("wms_diferencias").update({ anulado_en: new Date().toISOString(), anulado_por_nombre: usuario.nombre || usuario.email }).eq("id", id).is("anulado_en", null);
+  const { data: anulada, error: e2 } = await supabase
+    .from("wms_diferencias")
+    .update({ anulado_en: new Date().toISOString(), anulado_por_nombre: usuario.nombre || usuario.email })
+    .eq("id", id)
+    .is("anulado_en", null)
+    .is("merma_aprobada_en", null)
+    .is("reclamo_resultado", null)
+    .is("cobrado_en", null)
+    .select("id");
   if (e2) return { error: "No se pudo anular." };
+  if (!anulada?.length) return { error: "Administración acaba de trabajar este registro: recarga la página." };
+  // Sus unidades dañadas vuelven a quedar «por enviar».
+  if (Number(f.en_danado) > 0 && f.bodega_id) {
+    const { error: e3 } = await supabase.rpc("wms_danado_registrado", { p_sku: f.sku_maestro_id, p_bodega: f.bodega_id, p_unidades: -Number(f.en_danado) });
+    if (e3) return { error: "Se anuló, pero sus unidades siguen marcadas como enviadas a Finanzas: avisa a técnica." };
+  }
   await registrarAuditoria({ accion: "anular_diferencia_bodega", entidad: "wms_diferencias", entidadId: id, detalle: `${numeroDiferencia(Number(f.numero))} · ${f.unidades} u. de ${f.producto}` });
   revalidatePath("/inventario/defectuosos");
   revalidatePath("/costos-mercancia/mermas");
   return {};
+}
+
+/**
+ * «Pasar a Finanzas» (22 dic 2026, pedido de María José): las unidades dañadas de antes, sin registro, llegan a Mermas por aprobar. Una o varias filas con el mismo origen, tienda y nota; de cada una
+ * van las que falten por enviar. No mueve inventario: siguen dañadas en su bodega. La base no deja enviar dos veces las mismas.
+ */
+export async function pasarAFinanzas(d: { filas: unknown; origen: unknown; tienda: unknown; nota: unknown }): Promise<{ error?: string; mensaje?: string }> {
+  const usuario = await requireModuloEscritura("inventario");
+  const m = leerMerma({ origen: d?.origen, tienda: d?.tienda, nota: d?.nota });
+  if ("error" in m) return m;
+  const filas = (Array.isArray(d.filas) ? d.filas : []).filter((f): f is { skuId: string; bodegaId: string } => ES_UUID(f?.skuId) && ES_UUID(f?.bodegaId));
+  const unicas = [...new Map(filas.map((f) => [`${f.skuId}|${f.bodegaId}`, f])).values()];
+  if (!unicas.length) return { error: "Elige al menos un producto." };
+  if (unicas.length > 100) return { error: "Envía hasta 100 productos a la vez." };
+  const supabase = createServiceClient();
+  const hechos: string[] = [];
+  const fallos: string[] = [];
+  let unidades = 0;
+  for (const f of unicas) {
+    const permiso = await revisarMovimiento(supabase, usuario, { ...f, salida: false, soloEnviar: true });
+    if ("error" in permiso) {
+      fallos.push(permiso.error);
+      continue;
+    }
+    const { bodega, maestro } = permiso;
+    if (bodega.pais !== "PA") {
+      fallos.push(`${maestro.codigo}: Finanzas solo trabaja las mermas de Panamá.`);
+      continue;
+    }
+    const g = await guardarPerdida(supabase, usuario, { ...f, unidades: null, desde: "danado", hacia: "igual", nota: m.nota, paisId: bodega.paisId, origen: m.origen, motivo: m.motivo, tienda: m.asume, asume: m.asume, producto: maestro });
+    if ("error" in g) {
+      fallos.push(`${maestro.codigo}: ${g.error}`);
+      continue;
+    }
+    unidades += g.registradas;
+    hechos.push(numeroDiferencia(Number(g.numero)));
+    await registrarAuditoria({
+      accion: "registrar_diferencia_bodega",
+      entidad: "wms_diferencias",
+      entidadId: g.id ?? undefined,
+      detalle: `${numeroDiferencia(Number(g.numero))} · ${etiquetaOrigen(m.origen)} · ${m.asume} · ${g.registradas} u. de ${maestro.codigo}: ${m.nota} · dañadas de antes enviadas a Finanzas · ${bodega.nombrePais ?? "Panamá"}`,
+    });
+  }
+  if (hechos.length) {
+    revalidatePath("/inventario/defectuosos");
+    revalidatePath("/costos-mercancia/mermas");
+  }
+  const mensaje = hechos.length ? `${unidades} ${unidades === 1 ? "unidad enviada" : "unidades enviadas"} a Finanzas (${hechos.length === 1 ? hechos[0] : `${hechos[0]} a ${hechos.at(-1)}`}).` : undefined;
+  return { mensaje, ...(fallos.length ? { error: `${hechos.length ? `${fallos.length} no se enviaron. ` : ""}${fallos.slice(0, 3).join(" ")}` } : {}) };
 }

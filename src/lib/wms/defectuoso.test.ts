@@ -23,3 +23,11 @@ test("pide acción, cantidad entera mayor que cero y motivo", () => {
   assert.match((revisarDefectuoso({ ...base, accion: "marcar", cantidad: 1, motivo: "  " }) as { error: string }).error, /qué tiene de defectuoso/);
   assert.match((revisarDefectuoso({ ...base, accion: "baja", cantidad: 1, motivo: "" }) as { error: string }).error, /el motivo/);
 });
+
+test("retener sale de lo disponible; soltar y pasar a merma, solo de lo retenido", () => {
+  const e = { disponible: 20, danado: 3, retenido: 4 };
+  assert.deepEqual(revisarDefectuoso({ ...e, accion: "retener", cantidad: 20, motivo: "en reclamo" }), { accion: "retener", cantidad: 20, motivo: "en reclamo" });
+  assert.match((revisarDefectuoso({ ...e, accion: "retener", cantidad: 21, motivo: "en reclamo" }) as { error: string }).error, /Solo hay 20 unidades disponibles/);
+  assert.match((revisarDefectuoso({ ...e, accion: "merma", cantidad: 5, motivo: "perdidas" }) as { error: string }).error, /Solo hay 4 unidades retenidas/);
+  assert.match((revisarDefectuoso({ ...base, accion: "liberar", cantidad: 1, motivo: "aparecieron" }) as { error: string }).error, /No hay unidades retenidas/);
+});

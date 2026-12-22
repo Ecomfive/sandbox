@@ -305,6 +305,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1069", que: "Salidas por venta: el conteo del 7 dic en Kenku y, en sombra, Nuvo y Oferfy (solo cambia datos)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
   { migracion: "1070", que: "Avisos de SKU en Shopify: salen en pantalla, en cualquier módulo", prueba: { tipo: "check", nombre: "notificaciones_usuario_tipo_check", valor: "sku_shopify" } },
   { migracion: "1071", que: "Solicitud de inventario: la bodega de salida elegida queda guardada", prueba: { tipo: "columna", nombre: "despacho_pedidos_inventario_items", columna: "salida_elegida" } },
+  { migracion: "1072", que: "Pérdidas de inventario al libro: más orígenes, retenido, y qué dañadas ya se enviaron a Finanzas", prueba: { tipo: "columna", nombre: "wms_stock", columna: "danado_registrado" } },
   { migracion: "1100", que: "Producto › «Se vende en»: resumen por producto y país de lo que la competencia ya vende", prueba: { tipo: "tabla", nombre: "producto_competencia" } },
 ];
 

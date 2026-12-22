@@ -45,13 +45,13 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v) || 0)
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 const COLUMNAS =
-  "id, numero, fecha, origen, motivo, tienda, sku_maestro_id, producto, unidades, descripcion, pruebas, pedido, guia, transportista, fecha_devolucion, culpa_nuestra, compra_id, compra_item_id, compra_codigo, creado_por_nombre, reclamo_resultado, reclamo_nota, reclamo_por_nombre, costo_unitario, merma_aprobada_en, merma_aprobada_por_nombre, movimiento_id, cobrado_en, cobrado_por_nombre";
+  "id, numero, fecha, origen, motivo, tienda, sku_maestro_id, producto, unidades, descripcion, pruebas, pedido, guia, transportista, fecha_devolucion, culpa_nuestra, asume, compra_id, compra_item_id, compra_codigo, creado_por_nombre, reclamo_resultado, reclamo_nota, reclamo_por_nombre, costo_unitario, merma_aprobada_en, merma_aprobada_por_nombre, movimiento_id, cobrado_en, cobrado_por_nombre";
 
 export async function cargarMermas(supabase: SupabaseClient, opciones: { conPruebas?: boolean } = {}): Promise<{ casos: CasoMerma[] } | { error: string }> {
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", "PA").maybeSingle();
   if (!pais?.id) return { error: "No se encontró Panamá en los países." };
   const r = await traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("wms_diferencias").select(COLUMNAS).eq("pais_id", pais.id).is("anulado_en", null).order("numero", { ascending: false }).range(d, h));
-  if (r.error) return { error: "Falta correr la migración 1035 (Recepción, dañados y mermas) en Supabase." };
+  if (r.error) return { error: "Falta correr en Supabase la migración 1035 (dañados y mermas) o la 1072 (pérdidas al libro)." };
   const filas = r.data ?? [];
 
   // El costo de cada caso: la fila de esa compra en la hoja; si la compra todavía no entró a la hoja, el costo de su línea
@@ -87,14 +87,15 @@ export async function cargarMermas(supabase: SupabaseClient, opciones: { conPrue
     const costo = guardado && guardado > 0 ? guardado : vivo;
     const culpaNuestra = f.culpa_nuestra === true;
     const base = { origen: String(f.origen), motivo: String(f.motivo), tienda: String(f.tienda), culpaNuestra };
-    const tratamiento = tratamientoDe({ ...base, costo, unidadesDelCaso: delCaso.get(claveCaso(f)) ?? num(f.unidades) });
+    const asume = (f.asume as string | null) ?? null;
+    const tratamiento = tratamientoDe({ ...base, asume, costo, unidadesDelCaso: delCaso.get(claveCaso(f)) ?? num(f.unidades) });
     const pierde = tratamiento !== "informativo";
     return {
       id: String(f.id),
       numero: num(f.numero),
       fecha,
       ...base,
-      asume: asumeDe(base),
+      asume: asumeDe({ ...base, asume }),
       producto: String(f.producto),
       unidades: num(f.unidades),
       descripcion: (f.descripcion as string | null) ?? null,
