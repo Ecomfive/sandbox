@@ -23,6 +23,7 @@ import {
 import { useColumnas, type ColumnaDef } from "./ganchos";
 import { Paginacion } from "./paginacion";
 import { POR_PAGINA, textoEstadoTabla, useIrAPaginaArriba } from "./usar-pagina-arriba";
+import { useFilasProgresivas } from "./usar-filas-progresivas";
 import { useTablaInteractiva } from "./usar-tabla";
 
 export interface ColumnaTabla<F, C = undefined> extends ColumnaDef {
@@ -187,6 +188,8 @@ export function TablaDatos<F, C = undefined>({
   const anchoColumnas = visibles_.length + (accion ? 1 : 0) + (seleccion ? 1 : 0);
 
   // Las filas en el orden en que se ven: con grupos, los que están abiertos; sin ellos, la página actual.
+  // Sin grupos, las filas se dibujan por tandas (una lista enorme no congela la página); lo demás usa la lista completa.
+  const aPintar = useFilasProgresivas(visibles);
   const filasEnPantalla = vista.agrupar ? grupos.filter((g) => !contraidos.has(g.clave)).flatMap((g) => g.filas) : visibles;
   const ordenEnPantalla = () => filasEnPantalla.map(claveFila);
 
@@ -462,7 +465,7 @@ export function TablaDatos<F, C = undefined>({
               );
             })
           ) : (
-            <tbody>{visibles.map((f) => fila(f))}</tbody>
+            <tbody>{aPintar.map((f) => fila(f))}</tbody>
           )}
         </table>
       </ContenedorTabla>

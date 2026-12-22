@@ -158,6 +158,7 @@ convenciones técnicas del código.
   llama «Accesos» y no «Compartir» porque no comparte ni da permisos. **Solo para administradores** (29 oct 2026, pedido de
   Hernán): `BarraMigas` lo muestra con `verAccesos` (`esAdministrador` en el layout) y `obtenerAccesoSeccion` lo vuelve a exigir;
   ya no trae «Copiar vínculo».
+- **Listas grandes por tandas** (22 dic 2026, pedido de Jhokser): medido en producción, cambiar de tienda en Pedidos tardaba 6 a 9 s con la página congelada porque la persona tenía «Filas por página: Todas» y se dibujaban 1.573 pedidos de una vez (~69.000 elementos, una tarea de ~3 s y 1 s de re-cálculo de estilos). `TablaDatos` dibuja sin grupos con `useFilasProgresivas` (`usar-filas-progresivas.ts`): las primeras 100 al instante y 150 más cada 30 ms; la lista completa, la selección y el orden de la ficha siguen usando todas las filas. Con grupos se dibujan enteros (pendiente).
 - **Ancho de las páginas.** El contenido de toda página (y de su `loading.tsx`,
   para que no salte al cargar) va dentro de `<Pagina ancho="...">`
   (`src/components/ui/pagina.tsx`), no en un `<main>` con `max-w-*` a mano:
