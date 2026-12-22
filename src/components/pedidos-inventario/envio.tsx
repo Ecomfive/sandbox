@@ -332,6 +332,18 @@ function FilaConfirmar({ envio, item, foto, opciones }: { envio: EnvioPedido; it
           <button type="button" onClick={corregir} className={`${BOTON_PEDIDO.secundario} ml-auto min-h-11`}>
             Cambiar
           </button>
+          {opciones.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setNota("");
+                setOtro({ sku: null, cantidad: String(envio.cantidadEnviada) });
+              }}
+              className={`${BOTON_PEDIDO.secundario} min-h-11`}
+            >
+              Llegó otro producto
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
