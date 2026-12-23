@@ -1,0 +1,157 @@
+// Despacho › pistoleo y guías de Servientrega (22 dic 2026, punto 13 del pedido de Reportería de pedidos). Reglas puras: los tipos de lectura con su
+// color y su explicación, cómo se limpia lo que lee la pistola, a qué guía va cada asignación y cómo se arma la guía para copiar o descargar.
+
+export type TipoPistoleo =
+  | "asignacion_servientrega"
+  | "asignacion_servientrega_cambio"
+  | "devolucion_servientrega"
+  | "devolucion_delivery"
+  | "no_salio";
+
+export type GrupoPistoleo = "asignacion" | "devolucion" | "no_salio";
+
+export interface DefTipo {
+  id: TipoPistoleo;
+  etiqueta: string;
+  grupo: GrupoPistoleo;
+  /** El aviso de color que explica el tipo (se mantiene a la vista, pedido del equipo). */
+  explicacion: string;
+}
+
+export const TIPOS_PISTOLEO: DefTipo[] = [
+  {
+    id: "asignacion_servientrega",
+    etiqueta: "Asignación Servientrega",
+    grupo: "asignacion",
+    explicacion: "El pedido sale hoy al interior con Servientrega. Va a la guía Recaudo (contra entrega) o Pagado (ya pagado).",
+  },
+  {
+    id: "asignacion_servientrega_cambio",
+    etiqueta: "Asignación Servientrega (cambio)",
+    grupo: "asignacion",
+    explicacion: "Sale con Servientrega un cambio de un pedido que ya se entregó. Va a la guía Cambios.",
+  },
+  {
+    id: "devolucion_servientrega",
+    etiqueta: "Devolución Servientrega",
+    grupo: "devolucion",
+    explicacion: "El paquete volvió a despacho desde Servientrega (el cliente no lo recibió).",
+  },
+  {
+    id: "devolucion_delivery",
+    etiqueta: "Devolución delivery",
+    grupo: "devolucion",
+    explicacion: "El paquete volvió a despacho desde un repartidor de ciudad.",
+  },
+  {
+    id: "no_salio",
+    etiqueta: "No salió (ticket anulado)",
+    grupo: "no_salio",
+    explicacion: "Se imprimió el ticket pero el pedido no salió: queda en despacho.",
+  },
+];
+
+export const ETIQUETA_GRUPO: Record<GrupoPistoleo, string> = {
+  asignacion: "Asignación",
+  devolucion: "Devolución",
+  no_salio: "No salió",
+};
+
+export function esTipoPistoleo(x: unknown): x is TipoPistoleo {
+  return typeof x === "string" && TIPOS_PISTOLEO.some((t) => t.id === x);
+}
+
+export function defTipo(tipo: TipoPistoleo): DefTipo {
+  return TIPOS_PISTOLEO.find((t) => t.id === tipo) ?? TIPOS_PISTOLEO[0];
+}
+
+/**
+ * Lo que leyó la pistola, limpio: sin espacios ni «#» delante, en mayúsculas y solo letras, números y guiones (los pedidos de ClickSi llevan
+ * «CS»). null si no queda nada que buscar o es demasiado largo para ser un pedido.
+ */
+export function normalizarNumero(texto: string): string | null {
+  const limpio = texto.trim().toUpperCase().replace(/^#+/, "").replace(/\s+/g, "");
+  if (!limpio || limpio.length > 30 || !/^[A-Z0-9-]+$/.test(limpio)) return null;
+  return limpio;
+}
+
+export type TipoGuia = "recaudo" | "pagado" | "cambios";
+
+export const ETIQUETA_GUIA: Record<TipoGuia, string> = { recaudo: "Recaudo", pagado: "Pagado", cambios: "Cambios" };
+
+/** A qué guía de Servientrega va una lectura (solo las asignaciones a Servientrega; las demás no llevan guía). */
+export function guiaDe(tipo: TipoPistoleo, pagado: boolean): TipoGuia | null {
+  if (tipo === "asignacion_servientrega_cambio") return "cambios";
+  if (tipo === "asignacion_servientrega") return pagado ? "pagado" : "recaudo";
+  return null;
+}
+
+/** Lo que se necesita de cada lectura para la guía. */
+export interface LecturaGuia {
+  numero: string;
+  tienda: string;
+  destinatario: string | null;
+  telefono: string | null;
+  direccion: string | null;
+  corregimiento: string | null;
+  provincia: string | null;
+  /** Lo que cobra Servientrega al entregar (solo en Recaudo). */
+  valorRecaudo: number | null;
+  contenido: string | null;
+  piezas: number;
+}
+
+/**
+ * Las columnas de la guía, en el orden de la carga de Servientrega. **Formato provisional**: cuando despacho pase la plantilla oficial, se cambia
+ * solo aquí (títulos y orden) y la copia y la descarga la siguen.
+ */
+export const COLUMNAS_GUIA: { titulo: string; valor: (l: LecturaGuia, guia: TipoGuia) => string | number | null; dinero?: boolean }[] = [
+  { titulo: "Referencia (N.º de pedido)", valor: (l) => l.numero },
+  { titulo: "Tienda", valor: (l) => l.tienda },
+  { titulo: "Destinatario", valor: (l) => l.destinatario },
+  { titulo: "Teléfono", valor: (l) => l.telefono },
+  { titulo: "Dirección", valor: (l) => l.direccion },
+  { titulo: "Ciudad / corregimiento", valor: (l) => l.corregimiento },
+  { titulo: "Provincia", valor: (l) => l.provincia },
+  { titulo: "Contenido", valor: (l) => l.contenido },
+  { titulo: "Piezas", valor: (l) => l.piezas },
+  { titulo: "Valor a recaudar", valor: (l, g) => (g === "recaudo" ? (l.valorRecaudo ?? 0) : 0), dinero: true },
+];
+
+/** Una celda lista para copiar en una tabla separada por tabuladores (sin tabuladores ni saltos dentro). */
+function celdaTsv(v: string | number | null): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "number") return v.toFixed(2).replace(/\.00$/, "");
+  return v.replace(/[\t\r\n]+/g, " ").trim();
+}
+
+/** La guía como texto para pegar en la carga de Servientrega o en una hoja (con la fila de títulos). */
+export function guiaComoTexto(lecturas: LecturaGuia[], guia: TipoGuia): string {
+  const filas = [COLUMNAS_GUIA.map((c) => c.titulo), ...lecturas.map((l) => COLUMNAS_GUIA.map((c) => celdaTsv(c.valor(l, guia))))];
+  return filas.map((f) => f.join("\t")).join("\n");
+}
+
+export interface LecturaDia<T> {
+  dia: string;
+  lecturas: T[];
+}
+
+/** El historial por día, del más nuevo al más viejo; dentro del día, la lectura más nueva primero. */
+export function porDia<T extends { dia: string; leidoEn: string }>(lecturas: T[]): LecturaDia<T>[] {
+  const mapa = new Map<string, T[]>();
+  for (const l of lecturas) {
+    const lista = mapa.get(l.dia) ?? [];
+    lista.push(l);
+    mapa.set(l.dia, lista);
+  }
+  return [...mapa.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
+    .map(([dia, ls]) => ({ dia, lecturas: [...ls].sort((a, b) => (a.leidoEn < b.leidoEn ? 1 : -1)) }));
+}
+
+/** Cuántas lecturas hay de cada tipo (para los conteos de los botones). */
+export function conteoPorTipo<T extends { tipo: TipoPistoleo }>(lecturas: T[]): Record<TipoPistoleo, number> {
+  const c = Object.fromEntries(TIPOS_PISTOLEO.map((t) => [t.id, 0])) as Record<TipoPistoleo, number>;
+  for (const l of lecturas) c[l.tipo] += 1;
+  return c;
+}

@@ -2239,6 +2239,35 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "despacho",
+    titulo: "Despacho (pistoleo y guías)",
+    ruta: "/despacho",
+    resumen: "Despacho pistolea cada pedido que sale o vuelve y de ahí salen las guías de Servientrega del día. Alimenta la Reportería de pedidos, pero se trabaja aquí.",
+    secciones: [
+      {
+        titulo: "Pistolear una tanda",
+        pasos: [
+          "Elige la tienda de la tanda (se elige a mano: la pistola lee solo el N.º de pedido).",
+          "Elige qué se está pistoleando. Azul = Asignación (Asignación Servientrega y Asignación Servientrega (cambio)), ámbar = Devolución (Devolución Servientrega y Devolución delivery), rojo = No salió (ticket anulado). Cada botón dice cuántos van hoy y debajo sale el aviso que explica ese tipo.",
+          "Pistolea: la pistola escribe el número y pulsa Enter, y la lectura queda guardada con quién y cuándo. Abajo del campo sale lo último leído: en verde si está bien, en ámbar si ya estaba leído hoy o si el pedido no está en Pedidos de tienda (revisa la tienda o el número).",
+          "Una lectura equivocada se quita con «Quitar» en el historial de hoy: no se borra, queda anotada como quitada.",
+        ],
+      },
+      {
+        titulo: "Guías de Servientrega",
+        pasos: [
+          "«Guías de Servientrega de hoy» arma la guía Recaudo (asignaciones contra entrega, con el valor a recaudar), Pagado (asignaciones ya pagadas) y Cambios (asignaciones de cambio), ordenadas por N.º de pedido, con los datos del cliente de Pedidos de tienda.",
+          "«Copiar guía» la deja lista para pegar en la carga de Servientrega o en una hoja; «Descargar Excel» la baja como archivo.",
+          "Un pedido leído que no está en Pedidos de tienda no sale en la guía: el aviso ámbar dice cuántos son.",
+        ],
+      },
+      {
+        titulo: "Historial",
+        pasos: ["Debajo, el historial de los últimos 14 días, plegado por día con sus conteos por tipo. El de hoy sale abierto."],
+      },
+    ],
+  },
+  {
     modulo: "despacho-ciudad",
     titulo: "Envíos Delivery",
     ruta: "/despacho-ciudad",
@@ -2711,6 +2740,7 @@ export const NOVEDADES: Novedad[] = [
   { fecha: "2026-12-23", titulo: "Chat de pedidos: los mensajes, archivos y plantillas salen al instante en la conversación", texto: "Al enviar, el mensaje aparece de una vez en el chat como «Enviando…» y el cuadro queda libre para seguir escribiendo; el envío real a WhatsApp sigue por detrás, en orden. Si iComfly está lento o pone su límite de seguridad, queda «En cola» y se reintenta solo. Si no sale, se ve «No se envió» con su motivo y los botones «Reintentar ahora», «Editar» (recupera el texto), «Usar plantilla» (si pasaron 24 h) y «Quitar». Ojo: lo que está en cola vive en la página; si se recarga o se cierra la pestaña con algo sin enviar, el navegador avisa. También se acortó lo que tarda iComfly en confirmar un envío (la pausa de la IA ya no lo hace esperar).", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-23", titulo: "Chat de pedidos: el envío de mensajes y archivos es más rápido y se reintenta solo", texto: "Al mandar un mensaje, la pausa de la IA ya no hace esperar al envío: salen a la vez. Si iComfly rechaza un archivo con la ventana de 24 h abierta, también se reintenta solo, como el texto. Y si iComfly está lento o no contesta, antes de mandar un texto otra vez el sistema mira si ya había salido (así no se manda dos veces) y, si no salió, lo reintenta una vez. Si aun así falla, el aviso lo dice con claridad.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-23", titulo: "Chat de pedidos: un mensaje con la ventana abierta ya no se pierde", texto: "Con la ventana de 24 h abierta, iComfly a veces contestaba «pasaron más de 24 horas» y el mensaje solo salía al tercer intento. Ahora el sistema lo reintenta solo (hasta dos veces, con una pausa corta) cuando el cliente escribió hace menos de 24 h. Si aun así iComfly lo rechaza, el aviso ya no dice que pasaron 24 horas: dice que iComfly no lo dejó enviar, y debajo se puede abrir «Ver lo que respondió iComfly» con su texto exacto.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
+  { fecha: "2026-12-22", titulo: "Despacho: pistoleo y guías de Servientrega", texto: "Sección nueva en Operación › Pedidos y despacho. Despacho elige la tienda y qué está pistoleando (Asignación Servientrega, Asignación Servientrega (cambio), Devolución Servientrega, Devolución delivery o No salió), la pistola lee el N.º de pedido y cada lectura queda guardada con quién y cuándo. De las asignaciones salen las guías Recaudo, Pagado y Cambios del día para copiar o descargar. El historial va plegado por día.", modulo: "despacho", href: "/despacho" },
   { fecha: "2026-12-22", titulo: "Menú de Operación: cinco grupos por tipo de trabajo", texto: "El menú de Operación ya no se reparte en Proveeduría, Gestión de tienda y Fulfillment. Ahora tiene cinco grupos: Productos y canales (Producto, Gestión de IDs, Tiendas Shopify), Compras e importación (Compras, Llegadas a puerto), Bodega e inventario (Inventario, Inventario despacho, Comunicación despacho, Alertas, Bodegas, Ubicaciones), Pedidos y despacho (Pedidos de tienda, Envíos Delivery) y Reportería y cierres (Reportería de pedidos y Reportería Dropi, que antes se llamaba «Pedidos Dropi»). Las pantallas y los permisos no cambian." },
   { fecha: "2026-12-22", titulo: "Pedidos Dropi: nombres, costos y devoluciones de septiembre", texto: "En las órdenes de varios productos, cada nombre queda con su ID (antes el MultiCollagen podía salir como «Rodillera»). El envío prioritario es solo el ID 6980. Un producto con variantes toma el costo de la última compra de sus variantes, también en su ficha. Y la llegada de una devolución la dice Dropi cuando despacho la escanea: ya no se anota a mano, y la alerta queda para las que llevan más de 30 días en camino.", modulo: "pedidos-dropi", href: "/pedidos-dropi" },
   { fecha: "2026-12-22", titulo: "SKU en Shopify: el aviso abre el producto que hay que mirar", texto: "Al pulsar un aviso de SKU de Shopify (un producto unido solo, uno con aviso en rojo o uno que no se reconoce), la pantalla de Productos de Shopify abre esa tienda con esos productos arriba y resaltados («Del aviso»). Si entre ellos hay un aviso en rojo, «Revisar» corre sola y muestra qué le pasa. «Quitar resaltado» vuelve a la lista de siempre.", modulo: "tienda-productos", href: "/tienda-tiendas/productos" },

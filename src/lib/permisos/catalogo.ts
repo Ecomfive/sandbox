@@ -104,6 +104,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "tienda-confirmacion", etiqueta: "Confirmación de tienda" },
       { clave: "tienda-logistica", etiqueta: "Logística de tienda" },
       { clave: "despacho-ciudad", etiqueta: "Envíos Delivery" },
+      { clave: "despacho", etiqueta: "Despacho (pistoleo y guías)" },
       { clave: "despacho-devoluciones", etiqueta: "Devoluciones" },
       { clave: "despacho-devoluciones-asesores", etiqueta: "Devoluciones: estado y observaciones de asesores" },
       { clave: "despacho-cambios", etiqueta: "Cambios y reembolsos" },

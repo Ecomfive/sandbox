@@ -51,6 +51,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   desarchivar_llegada_puerto: "Sacó llegadas a puerto del archivo",
   subir_fotos_cuanto_hay: "Subió fotos reales",
   quitar_foto_cuanto_hay: "Quitó una foto real",
+  quitar_lectura_pistoleo: "Quitó una lectura del pistoleo",
   lider_tareas: "Cambió quién asigna tareas (líderes)",
   festivos_pais: "Cambió el país del aviso de días festivos",
   enviar_festivos: "Mandó el aviso de días festivos",
