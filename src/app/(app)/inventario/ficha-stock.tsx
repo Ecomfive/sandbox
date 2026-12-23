@@ -20,6 +20,7 @@ const PLATAFORMA_DE_BODEGA: Record<string, Plataforma> = { dropi: "dropi", effi:
 import { usePuedeAbrir } from "@/components/modulos-contexto";
 import { ComprasProducto } from "../producto/compras-producto";
 import { FichaProductoEmbebida } from "../producto/ficha-producto-embebida";
+import { BajaTotal } from "./baja-total";
 import { CorregirStock } from "./corregir-stock";
 import { PanelDefectuoso, type BodegaDefectuosos, type OpcionDefectuoso } from "./defectuoso";
 import { NotasProducto } from "./notas-producto";
@@ -241,6 +242,18 @@ export function FichaStock({
                   key={`${sku.id}-defectuoso-${version}`}
                   opciones={opcionesDefectuoso(sku, datos && datos !== "error" ? datos : null).map((o) => ({ ...o, bodegas: o.bodegas.filter((b) => puedeEnBodega(b.bodegaId)) }))}
                   puedeBaja={puedeMoverAMano("salida", codigoPais, esAdmin)} conFinanzas={codigoPais.toUpperCase() === "PA"}
+                  alGuardar={() => {
+                    setVersion((v) => v + 1);
+                    alCambiar();
+                  }}
+                />
+              )}
+              {/* Dar de baja todo el stock del producto y de sus variantes: de quien está a cargo y puede sacar a mano (23 dic 2026). */}
+              {puedeCorregir && soloEnBodegas === null && puedeMoverAMano("salida", codigoPais, esAdmin) && (
+                <BajaTotal
+                  key={`${sku.id}-baja-${version}`}
+                  skuId={sku.id}
+                  nombre={sku.nombre}
                   alGuardar={() => {
                     setVersion((v) => v + 1);
                     alCambiar();

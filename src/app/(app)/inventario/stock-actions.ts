@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { revisarCorreccionStock } from "@/lib/wms/correccion-stock";
+import { motivoDeBaja, planDeBajaEnBodega, totalDeBaja, type LoteDeBaja, type OperacionDeBaja } from "@/lib/wms/baja-total";
 import { createServiceClient } from "@/lib/supabase/server";
 import { alcanceInventario, bloqueoDeBodega, estaACargoDelInventario, revisarDevolucion, revisarLimite, SOLO_A_CARGO } from "@/lib/permisos/inventario";
 import { autorizadaParaSalidaManual } from "@/lib/permisos/salida-manual";
@@ -608,4 +609,164 @@ export async function corregirStock(datos: { skuId: unknown; bodegaId: unknown; 
   if (sube && faltantes?.has(sku) && (await completarCompras(supabase, faltantes.get(sku), r.diferencia, "Inventario")) > 0) revalidatePath("/compras", "layout");
   revalidatePath("/inventario");
   return {};
+}
+/** Una variante (o el producto) en una bodega, con lo que saldría de ahí al dar de baja todo el stock. */
+export interface LineaBajaTotal {
+  skuId: string;
+  codigo: string;
+  /** El nombre corto de la variante («Beige / 2XL»); null si es el producto mismo. */
+  variante: string | null;
+  bodegaId: string;
+  bodega: string;
+  fisico: number;
+  unidades: number;
+  queda: number;
+  aviso: string | null;
+}
+
+export interface ResumenBajaTotal {
+  producto: { codigo: string; nombre: string; conVariantes: boolean };
+  lineas: LineaBajaTotal[];
+  /** Las bodegas con stock y, si esta persona no puede sacar de ahí, por qué. */
+  bodegas: { bodegaId: string; nombre: string; unidades: number; sinPermiso: string | null }[];
+}
+
+type PlanDeBaja = ResumenBajaTotal & { operaciones: OperacionDeBaja[]; pais: Map<string, string | null> };
+
+/**
+ * Lo que sale y lo que queda al dar de baja todo el stock de un producto y de sus variantes, bodega por bodega (23 dic 2026, pedido de Jhokser). Se calcula siempre en el servidor, con lo que hay
+ * en ese momento. Solo bodegas propias; una bodega a la que esta persona no puede sacar stock sale marcada y no se incluye en la baja.
+ */
+async function planearBajaTotal(supabase: ReturnType<typeof createServiceClient>, usuario: Awaited<ReturnType<typeof requireModuloEscritura>>, skuId: string): Promise<PlanDeBaja | { error: string }> {
+  const { data: maestro } = await supabase.from("skus_maestros").select("id, codigo, nombre, tipo, clase, maneja_vencimiento").eq("id", skuId).maybeSingle();
+  if (!maestro) return { error: "El producto no existe." };
+  if (maestro.tipo === "combo") return { error: "Un producto compuesto no guarda stock: se calcula de sus componentes." };
+  if (maestro.clase === "test") return { error: "Es un producto de prueba: no tiene stock hasta que se pase a Activo." };
+  const { data: hijas } = await supabase.from("skus_maestros").select("id, codigo, nombre, opciones, maneja_vencimiento").eq("padre_id", skuId).order("codigo").limit(80);
+  const productos = new Map<string, { codigo: string; variante: string | null; manejaVencimiento: boolean }>();
+  productos.set(skuId, { codigo: maestro.codigo as string, variante: null, manejaVencimiento: !!maestro.maneja_vencimiento });
+  for (const h of hijas ?? [])
+    productos.set(h.id as string, {
+      codigo: h.codigo as string,
+      variante: etiquetaTalla(Object.values((h.opciones ?? {}) as Record<string, string>).join(" / ")) || (h.codigo as string),
+      manejaVencimiento: !!h.maneja_vencimiento,
+    });
+  const ids = [...productos.keys()];
+
+  const { data: filas, error } = await supabase.from("wms_stock").select("sku_maestro_id, bodega_id, fisico, reservado, danado, inspeccion, retenido").in("sku_maestro_id", ids).neq("fisico", 0).limit(2000);
+  if (error) return { error: "No se pudo leer el stock." };
+  const bodegaIds = [...new Set((filas ?? []).map((f) => f.bodega_id as string))];
+  const [{ data: bodegasDb }, { data: lotesDb }] = await Promise.all([
+    bodegaIds.length ? supabase.from("wms_bodegas").select("id, nombre, codigo, tipo, pais_id, paises(codigo, nombre)").in("id", bodegaIds) : Promise.resolve({ data: [] }),
+    bodegaIds.length ? supabase.from("wms_stock_lote").select("lote_id, bodega_id, cantidad, lote:wms_lotes!inner(id, sku_maestro_id, codigo)").in("bodega_id", bodegaIds).gt("cantidad", 0).limit(3000) : Promise.resolve({ data: [] }),
+  ]);
+  const uno = <T,>(r: T | T[] | null | undefined): T | null => (Array.isArray(r) ? (r[0] ?? null) : (r ?? null));
+  const infoBodega = new Map<string, { nombre: string; codigo: string; tipo: string; pais: string | null }>();
+  for (const b of bodegasDb ?? []) infoBodega.set(b.id as string, { nombre: b.nombre as string, codigo: b.codigo as string, tipo: b.tipo as string, pais: uno(b.paises as { codigo: string } | { codigo: string }[] | null)?.codigo ?? null });
+  const lotes: LoteDeBaja[] = [];
+  for (const l of lotesDb ?? []) {
+    const lote = uno(l.lote as { id: string; sku_maestro_id: string; codigo: string } | { id: string; sku_maestro_id: string; codigo: string }[] | null);
+    if (lote) lotes.push({ skuId: lote.sku_maestro_id, bodegaId: l.bodega_id as string, loteId: l.lote_id as string, codigo: lote.codigo, cantidad: Number(l.cantidad) });
+  }
+
+  // Quién puede sacar de cada bodega: la misma regla de una salida a mano (país visible, bodega propia, alcance y, donde se pide, permiso de salida).
+  const permiso = new Map<string, string | null>();
+  for (const id of bodegaIds) {
+    const b = infoBodega.get(id);
+    if (!b) continue;
+    if (b.tipo !== "propia") permiso.set(id, "Es una bodega de plataforma: su stock no se cambia aquí.");
+    else if (!(await puedeVerBodega(supabase, usuario.paisesPermitidos, id))) permiso.set(id, "No tienes acceso al país de esa bodega.");
+    else permiso.set(id, bloqueoDeBodega(alcanceInventario(usuario), b) ?? (puedeMoverAMano("salida", b.pais, autorizadaParaSalidaManual(usuario)) ? null : SOLO_ADMIN_MOVIMIENTO));
+  }
+
+  const lineas: LineaBajaTotal[] = [];
+  const operaciones: OperacionDeBaja[] = [];
+  const pais = new Map<string, string | null>();
+  for (const f of filas ?? []) {
+    const prod = productos.get(f.sku_maestro_id as string);
+    const bodega = infoBodega.get(f.bodega_id as string);
+    if (!prod || !bodega) continue;
+    pais.set(f.bodega_id as string, bodega.pais);
+    const l = planDeBajaEnBodega(
+      { skuId: f.sku_maestro_id as string, bodegaId: f.bodega_id as string, fisico: Number(f.fisico), reservado: Number(f.reservado ?? 0), danado: Number(f.danado ?? 0), inspeccion: Number(f.inspeccion ?? 0), retenido: Number(f.retenido ?? 0) },
+      lotes,
+      prod.manejaVencimiento,
+    );
+    const sinPermiso = permiso.get(l.bodegaId) ?? null;
+    lineas.push({ skuId: l.skuId, codigo: prod.codigo, variante: prod.variante, bodegaId: l.bodegaId, bodega: bodega.nombre, fisico: l.fisico, unidades: sinPermiso ? 0 : l.unidades, queda: sinPermiso ? l.fisico : l.queda, aviso: sinPermiso ?? l.aviso });
+    if (!sinPermiso) operaciones.push(...l.operaciones);
+  }
+  lineas.sort((a, b) => a.bodega.localeCompare(b.bodega) || (a.variante ?? "").localeCompare(b.variante ?? "", "es", { numeric: true }));
+  const bodegas = bodegaIds
+    .filter((id) => infoBodega.has(id))
+    .map((id) => ({ bodegaId: id, nombre: infoBodega.get(id)!.nombre, unidades: totalDeBaja(lineas.filter((l) => l.bodegaId === id)), sinPermiso: permiso.get(id) ?? null }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return { producto: { codigo: maestro.codigo as string, nombre: maestro.nombre as string, conVariantes: (hijas ?? []).length > 0 }, lineas, bodegas, operaciones, pais };
+}
+
+/** La vista previa de «Dar de baja todo el stock»: qué sale y qué queda en cada variante y bodega. No cambia nada. */
+export async function resumenBajaTotal(skuId: unknown): Promise<ResumenBajaTotal | { error: string }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (typeof skuId !== "string" || !ES_ID(skuId)) return { error: "SKU no válido." };
+  const plan = await planearBajaTotal(createServiceClient(), usuario, skuId);
+  if ("error" in plan) return plan;
+  return { producto: plan.producto, lineas: plan.lineas, bodegas: plan.bodegas };
+}
+
+/**
+ * Da de baja todo el stock de un producto y de sus variantes en las bodegas elegidas (23 dic 2026, pedido de Jhokser): un ajuste por variante (y lote) que deja el físico en cero, con el
+ * mismo motivo en todos. Solo sale lo que no tiene otro destino (lo reservado, dañado, retenido o en inspección se queda). `visto` es lo que la persona vio en la vista previa: si cambió, no
+ * se hace nada. Si un movimiento falla, se detiene y dice cuántos ya salieron (cada uno es atómico).
+ */
+export async function darDeBajaStockTotal(datos: { skuId: unknown; bodegaIds: unknown; motivo: unknown; visto: unknown }): Promise<{ ok: true; unidades: number; movimientos: number } | { error: string; hechos?: number }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (typeof datos.skuId !== "string" || !ES_ID(datos.skuId)) return { error: "SKU no válido." };
+  const bodegaIds = Array.isArray(datos.bodegaIds) ? [...new Set(datos.bodegaIds.filter((b): b is string => typeof b === "string" && ES_ID(b)))] : [];
+  if (!bodegaIds.length || bodegaIds.length > 20) return { error: "Elige de qué bodegas se da de baja." };
+  const m = motivoDeBaja(datos.motivo);
+  if ("error" in m) return m;
+  const visto = Number(datos.visto);
+  if (!Number.isInteger(visto) || visto <= 0) return { error: "Vuelve a abrir la baja." };
+
+  const supabase = createServiceClient();
+  const plan = await planearBajaTotal(supabase, usuario, datos.skuId);
+  if ("error" in plan) return plan;
+  // Una bodega elegida que esta persona no puede tocar frena todo, en vez de dejar la baja a medias.
+  for (const id of bodegaIds) {
+    const b = plan.bodegas.find((x) => x.bodegaId === id);
+    if (!b) return { error: "Una de las bodegas ya no tiene stock de este producto: vuelve a abrir la baja." };
+    if (b.sinPermiso) return { error: `${b.nombre}: ${b.sinPermiso}` };
+  }
+  const elegidas = new Set(bodegaIds);
+  const operaciones = plan.operaciones.filter((o) => elegidas.has(o.bodegaId));
+  const total = operaciones.reduce((t, o) => t + o.unidades, 0);
+  if (total === 0) return { error: "No hay nada que dar de baja en esas bodegas." };
+  if (total !== visto) return { error: `Mientras revisabas, el stock cambió: ahora saldrían ${total.toLocaleString("es-PA")} unidades (viste ${visto.toLocaleString("es-PA")}). Cierra y vuelve a abrir.` };
+
+  let hechos = 0;
+  for (const o of operaciones) {
+    const { error } = await supabase.rpc("wms_registrar_movimiento", {
+      p_sku: o.skuId,
+      p_bodega: o.bodegaId,
+      p_tipo: "ajuste",
+      p_cantidad: -o.unidades,
+      p_origen: "manual",
+      p_referencia: "Baja total",
+      p_motivo: m.motivo,
+      p_usuario: usuario.id,
+      p_lote: o.loteId,
+    });
+    if (error) return { error: `${errorDeBase(error.message, "No se pudo dar de baja una de las variantes.")}${hechos ? ` Ya salieron ${hechos.toLocaleString("es-PA")} movimientos: abre la baja otra vez para ver lo que falta.` : ""}`, hechos };
+    hechos++;
+  }
+  await registrarAuditoria({
+    accion: "baja_total_inventario",
+    entidad: "skus_maestros",
+    entidadId: datos.skuId,
+    detalle: `${plan.producto.codigo}: ${total.toLocaleString("es-PA")} unidades en ${operaciones.length} movimientos (${bodegaIds.length} ${bodegaIds.length === 1 ? "bodega" : "bodegas"}): ${m.motivo}`.slice(0, 1000),
+    antes: { Físico: String(plan.lineas.filter((l) => elegidas.has(l.bodegaId)).reduce((s, l) => s + l.fisico, 0)) },
+    despues: { Físico: String(plan.lineas.filter((l) => elegidas.has(l.bodegaId)).reduce((s, l) => s + l.queda, 0)) },
+  });
+  revalidatePath("/inventario");
+  return { ok: true, unidades: total, movimientos: hechos };
 }
