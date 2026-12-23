@@ -32,7 +32,8 @@ import {
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { ChatIcon } from "@/lib/nav-icons";
-import { alSalirAlgo, encolarSalida, limpiarEnviadas, quitarSalida, reintentarSalida, useSalidaChat, type Salida } from "./cola-salida-chat";
+import { alSalirAlgo, conocerChat, encolarSalida, limpiarEnviadas, quitarSalida, reintentarSalida, useSalidaChat, type Salida } from "./cola-salida-chat";
+import { textoDeError } from "@/lib/tienda/salida-chat";
 import { debePreguntarIA } from "@/lib/tienda/ia-chat";
 import { ControlBotChat } from "./control-bot-chat";
 import { guardarDecisionIA, leerDecisionIA } from "./decision-ia-chat";
@@ -175,6 +176,19 @@ function Burbuja({ m }: { m: MensajeChat }) {
   );
 }
 
+/** Los segundos que faltan para el próximo intento, contando hacia atrás. */
+function CuentaRegresiva({ hasta }: { hasta: number }) {
+  const [falta, setFalta] = useState(() => Math.max(0, Math.ceil((hasta - Date.now()) / 1000)));
+  useEffect(() => {
+    const tic = () => setFalta(Math.max(0, Math.ceil((hasta - Date.now()) / 1000)));
+    tic();
+    const id = setInterval(tic, 1000);
+    return () => clearInterval(id);
+  }, [hasta]);
+  const m = Math.floor(falta / 60);
+  return <>{falta > 0 ? `Se envía solo en ${m}:${String(falta % 60).padStart(2, "0")}` : "Enviando…"}</>;
+}
+
 /**
  * Lo que se está mandando (23 dic 2026): aparece al instante, con su estado, y se va a la conversación real cuando el mensaje ya se ve en ella. Si no sale, dice por qué y se puede reintentar,
  * quitar, recuperar el texto o (si hace falta) pasar a una plantilla.
@@ -199,16 +213,18 @@ function BurbujaSalida({ s, alRecuperar, alPlantilla }: { s: Salida; alRecuperar
         )}
         {s.estado === "esperando" && (
           <span className="font-medium whitespace-nowrap text-warning" role="status">
-            En cola: se reintenta solo
+            {s.esperaHasta ? <CuentaRegresiva hasta={s.esperaHasta} /> : "En cola: se reintenta solo"}
           </span>
         )}
         {s.estado === "enviado" && <span className="whitespace-nowrap">✓ Enviado</span>}
         {fallo && <span className="font-medium whitespace-nowrap text-destructive">⚠ No se envió</span>}
         {(fallo || s.estado === "esperando") && (
           <>
-            <button type="button" onClick={() => setVerMotivo((v) => !v)} aria-expanded={verMotivo} className={`cursor-pointer rounded py-1 whitespace-nowrap underline ${anilloFoco}`}>
-              {verMotivo ? "ocultar motivo" : "ver motivo"}
-            </button>
+            {!fallo && s.error && (
+              <button type="button" onClick={() => setVerMotivo((v) => !v)} aria-expanded={verMotivo} className={`cursor-pointer rounded py-1 whitespace-nowrap underline ${anilloFoco}`}>
+                {verMotivo ? "ocultar motivo" : "ver motivo"}
+              </button>
+            )}
             <button type="button" onClick={() => reintentarSalida(s.clave, s.id)} className={`cursor-pointer rounded py-1 font-medium whitespace-nowrap text-foreground underline ${anilloFoco}`}>
               Reintentar ahora
             </button>
@@ -235,9 +251,18 @@ function BurbujaSalida({ s, alRecuperar, alPlantilla }: { s: Salida; alRecuperar
           </>
         )}
       </div>
-      {(fallo || s.estado === "esperando") && verMotivo && (
+      {/* Por qué tarda: se ve siempre, sin tener que abrir nada (23 dic 2026: «que indique la razón de por qué dura un poco más»). */}
+      {s.estado === "esperando" && s.razon && <p className="m-0 mt-0.5 text-right text-[11px] leading-snug break-words text-muted-foreground">{s.razon}</p>}
+      {/* Lo que no se pudo enviar dice su motivo real a la vista, no escondido. */}
+      {fallo && s.error && (
         <p className="m-0 mt-0.5 text-right text-[11px] leading-snug font-medium break-words text-destructive">
-          {s.error}
+          {textoDeError(s.error)}
+          {s.detalle && s.detalle !== s.error ? ` · iComfly: ${s.detalle}` : ""}
+        </p>
+      )}
+      {s.estado === "esperando" && s.error && verMotivo && (
+        <p className="m-0 mt-0.5 text-right text-[11px] leading-snug break-words text-muted-foreground">
+          {textoDeError(s.error)}
           {s.detalle && s.detalle !== s.error ? ` · iComfly: ${s.detalle}` : ""}
         </p>
       )}
@@ -567,7 +592,11 @@ export function ChatTienda({
   );
   // Lo enviado deja la cola cuando su mensaje real ya se ve en la conversación.
   useEffect(() => {
-    if (chat && chat.estado === "ok") limpiarEnviadas(clave, chat.mensajes);
+    if (chat && chat.estado === "ok") {
+      limpiarEnviadas(clave, chat.mensajes);
+      // La cola mira esta conversación para saber si el próximo mensaje tiene que esperar por el límite de iComfly.
+      conocerChat(clave, chat.mensajes);
+    }
   }, [chat, clave]);
   // Baja al final cuando algo entra o cambia en la cola.
   useEffect(() => {

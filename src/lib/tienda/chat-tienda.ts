@@ -433,10 +433,129 @@ export function limiteDeIcomfly(error: string | null | undefined): { esperaSeg: 
 export const textoLimiteIcomfly = (segundos: number) =>
   `iComfly limita los mensajes seguidos al mismo cliente (no es una falla del sistema ni de iComfly). Podrás enviar de nuevo en ${segundos} s; lo escrito queda en el cuadro.`;
 
+/**
+ * Lo que dice el límite de seguridad de iComfly, entendido (23 dic 2026, pedido de Jhokser, #44767 de Nuvo: «el cliente no ha respondido los últimos 2 mensajes; a partir del 3.º seguido sin
+ * respuesta va 1 mensaje cada 2 min al mismo número. Espera ~27s. Cupo del conector en las últimas 24 h: quedan 1.834 de 2.000 mensajes; 161 de 200 contactos nuevos del tope base…»).
+ * Hay dos reglas: una por racha sin respuesta del cliente y otra de ráfaga («máximo 3 mensajes cada 2 min al mismo número»). Cada dato que no aparezca queda en null.
+ */
+export interface DetalleDeLimite {
+  esperaSeg: number | null;
+  /** «no ha respondido los últimos N mensajes». */
+  sinRespuesta: number | null;
+  /** «a partir del N.º seguido sin respuesta…». */
+  apartirDel: number | null;
+  /** «1 mensaje cada N min» (tras la racha sin respuesta). */
+  unoCadaSeg: number | null;
+  /** «máximo N mensajes cada M min al mismo número». */
+  rafaga: { mensajes: number; cadaSeg: number } | null;
+  cupoMensajes: { quedan: number; total: number } | null;
+  cupoContactos: { quedan: number; total: number } | null;
+}
+
+const numeroDeTexto = (s: string) => Number(s.replace(/[.,\s]/g, ""));
+const aSegundos = (n: number, unidad: string) => (/^m/i.test(unidad) ? n * 60 : n);
+
+export function detalleDeLimiteDeIcomfly(error: string | null | undefined): DetalleDeLimite | null {
+  const e = error ?? "";
+  if (!limiteDeIcomfly(e)) return null;
+  const espera = e.match(/espera\s*~?\s*(\d+)\s*s/i);
+  const sinResp = e.match(/no ha respondido (?:los )?[uú]ltimos? (\d+) mensajes?/i);
+  const desde = e.match(/a partir del (\d+)/i);
+  const uno = e.match(/\b1 mensaje cada (\d+)\s*(min|s)/i);
+  const maximo = e.match(/m[aá]ximo (\d+) mensajes? cada (\d+)\s*(min|s)/i);
+  const cupo = e.match(/quedan ([\d.,]+) de ([\d.,]+) mensajes/i);
+  const contactos = e.match(/([\d.,]+) de ([\d.,]+) contactos nuevos/i);
+  return {
+    esperaSeg: espera ? Number(espera[1]) : null,
+    sinRespuesta: sinResp ? Number(sinResp[1]) : null,
+    apartirDel: desde ? Number(desde[1]) : null,
+    unoCadaSeg: uno ? aSegundos(Number(uno[1]), uno[2]) : null,
+    rafaga: maximo ? { mensajes: Number(maximo[1]), cadaSeg: aSegundos(Number(maximo[2]), maximo[3]) } : null,
+    cupoMensajes: cupo ? { quedan: numeroDeTexto(cupo[1]), total: numeroDeTexto(cupo[2]) } : null,
+    cupoContactos: contactos ? { quedan: numeroDeTexto(contactos[1]), total: numeroDeTexto(contactos[2]) } : null,
+  };
+}
+
+const conMiles = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+export const duracionCorta = (seg: number) => (seg >= 60 && seg % 60 === 0 ? `${seg / 60} min` : `${seg} s`);
+
+/**
+ * El límite explicado a una persona, sin los términos del conector (23 dic 2026): por qué no salió el mensaje, cuánto falta y cómo van los cupos de 24 h. Es lo que se ve cuando el envío ya no se
+ * reintenta solo.
+ */
+export function explicarLimiteDeIcomfly(error: string | null | undefined): string {
+  const d = detalleDeLimiteDeIcomfly(error);
+  if (!d) return error ?? "";
+  const partes: string[] = [];
+  if (d.sinRespuesta && d.unoCadaSeg) partes.push(`El cliente no ha respondido tus últimos ${d.sinRespuesta} mensajes y, desde el ${d.apartirDel ?? d.sinRespuesta + 1}.º seguido, iComfly deja pasar 1 cada ${duracionCorta(d.unoCadaSeg)} al mismo número.`);
+  else if (d.rafaga) partes.push(`iComfly deja máximo ${d.rafaga.mensajes} mensajes cada ${duracionCorta(d.rafaga.cadaSeg)} al mismo número.`);
+  else partes.push("iComfly limita los mensajes seguidos al mismo cliente.");
+  if (d.esperaSeg) partes.push(`Faltaban ~${d.esperaSeg} s para poder enviar.`);
+  if (d.cupoMensajes) {
+    const c = d.cupoContactos ? ` y de contactos nuevos, ${conMiles(d.cupoContactos.quedan)} de ${conMiles(d.cupoContactos.total)}` : "";
+    partes.push(`Cupo de las últimas 24 h: quedan ${conMiles(d.cupoMensajes.quedan)} de ${conMiles(d.cupoMensajes.total)} mensajes${c}${d.cupoMensajes.quedan === 0 ? " (se acabó: se libera de a poco)" : " (el cupo no es el problema)"}.`);
+  }
+  partes.push("No es una falla del sistema ni de iComfly: protege la calidad del número en Meta.");
+  return partes.join(" ");
+}
+
+/** Las reglas del límite que se conocen; se actualizan con lo que iComfly dice en sus avisos. */
+export interface ReglasDeLimite {
+  /** Tras `mensajes` nuestros seguidos sin respuesta del cliente, solo pasa 1 cada `cadaSeg`. */
+  sinRespuesta: { mensajes: number; cadaSeg: number };
+  /** Como mucho `mensajes` cada `cadaSeg` al mismo número; null mientras iComfly no la haya dicho. */
+  rafaga: { mensajes: number; cadaSeg: number } | null;
+}
+
+/** Lo que dijo iComfly el 23 dic 2026 en el pedido #44767: 2 mensajes sin respuesta y desde el 3.º, 1 cada 2 min. */
+export const REGLAS_DE_LIMITE: ReglasDeLimite = { sinRespuesta: { mensajes: 2, cadaSeg: 120 }, rafaga: null };
+
+/** Las reglas con lo que dice un aviso de límite (si no dice nada nuevo, las mismas). */
+export function aprenderReglasDeLimite(reglas: ReglasDeLimite, error: string | null | undefined): ReglasDeLimite {
+  const d = detalleDeLimiteDeIcomfly(error);
+  if (!d) return reglas;
+  return {
+    sinRespuesta: d.sinRespuesta && d.unoCadaSeg ? { mensajes: d.sinRespuesta, cadaSeg: d.unoCadaSeg } : reglas.sinRespuesta,
+    rafaga: d.rafaga ?? reglas.rafaga,
+  };
+}
+
+/** Un mensaje que salió de este sistema, con hora exacta y que no falló: los únicos que cuenta el límite del conector (lo que mandan los flujos o el bot de iComfly no pasa por él). */
+const nuestroDeSalida = (m: MensajeChat) => m.de === "equipo" && !!m.autor && m.autorDesde !== "icomfly" && !fallido(m) && !/note|nota/i.test(m.tipo);
+const horaExacta = (m: MensajeChat) => (m.vistoEn && !m.aprox ? Date.parse(m.vistoEn) : Number.NaN);
+
+/**
+ * Cuántos segundos hay que esperar antes de mandar otro mensaje a este cliente para no chocar con el límite de iComfly (0 = ya se puede), calculado con la conversación que se ve y con lo que
+ * esta página mandó después (`locales`, en ms). Solo cuenta lo que salió de aquí con hora exacta: si dudamos, no se espera (el aviso real de iComfly corrige con la espera exacta).
+ */
+export function esperaPrevista(mensajes: readonly MensajeChat[], ahora: number, reglas: ReglasDeLimite = REGLAS_DE_LIMITE, locales: readonly number[] = []): number {
+  const racha: number[] = [...locales];
+  for (const m of [...mensajes].reverse()) {
+    if (/note|nota/i.test(m.tipo)) continue;
+    if (m.de === "cliente") break;
+    if (!nuestroDeSalida(m)) continue;
+    const t = horaExacta(m);
+    if (Number.isFinite(t)) racha.push(t);
+  }
+  let faltaMs = 0;
+  if (racha.length >= reglas.sinRespuesta.mensajes) faltaMs = Math.max(faltaMs, Math.max(...racha) + reglas.sinRespuesta.cadaSeg * 1000 - ahora);
+  if (reglas.rafaga) {
+    const { mensajes: n, cadaSeg } = reglas.rafaga;
+    const recientes = [...locales, ...mensajes.filter(nuestroDeSalida).map(horaExacta)].filter((t) => Number.isFinite(t) && ahora - t < cadaSeg * 1000).sort((a, b) => b - a);
+    if (recientes.length >= n) faltaMs = Math.max(faltaMs, recientes[n - 1] + cadaSeg * 1000 - ahora);
+  }
+  return faltaMs > 0 ? Math.min(Math.ceil(faltaMs / 1000) + 1, 180) : 0;
+}
+
+/**
+ * Si un error es de la ventana de 24 h de WhatsApp (entonces solo sirve una plantilla). **No** lo es el límite de seguridad ni la falla pasajera de iComfly, aunque su texto diga «24 h»
+ * (23 dic 2026: el aviso del límite habla del «cupo de las últimas 24 h» y se tomaba por la ventana: el mensaje no se reintentaba y decía «pasaron más de 24 horas»).
+ */
 export const esErrorDeVentana = (error: string) =>
-  /24 ?h|ventana|window|re-?engagement|131047|fuera de la ventana|plantilla/i.test(
-    error,
-  );
+  !limiteDeIcomfly(error) &&
+  !esFallaPasajeraDeIcomfly(error) &&
+  !/cupo del conector/i.test(error) &&
+  /24 ?h|ventana|window|re-?engagement|131047|fuera de la ventana|plantilla/i.test(error);
 
 /** Las variables de una plantilla ({{1}}, {{2}}…) en orden, sin repetir. */
 export function variablesDePlantilla(cuerpo: string): number[] {
@@ -467,3 +586,22 @@ export function buscarPlantillaPersonalizada<T extends { nombre: string }>(lista
     null
   );
 }
+
+/**
+ * Cómo está la ventana de 24 h **solo por la hora** del último mensaje del cliente (23 dic 2026): «cerrada» únicamente si esa hora es exacta y ya pasaron 24 h; sin hora exacta, «sin_hora».
+ * Sirve para decir la verdad en el aviso: «pasaron más de 24 horas» solo cuando se sabe.
+ */
+export function ventanaPorHora(mensajes: MensajeChat[], ahora: number): "abierta" | "cerrada" | "sin_hora" {
+  const ultimo = [...mensajes].reverse().find((m) => m.de === "cliente");
+  if (!ultimo) return "cerrada";
+  if (!ultimo.vistoEn || ultimo.aprox) return "sin_hora";
+  const t = Date.parse(ultimo.vistoEn);
+  if (!Number.isFinite(t)) return "sin_hora";
+  return ahora - t < DIA ? "abierta" : "cerrada";
+}
+
+/** El aviso cuando iComfly o WhatsApp rechazan por la ventana de 24 h y se sabe (o no) que de verdad se cerró. */
+export const mensajeDeVentanaCerrada = (ventana: "abierta" | "cerrada" | "sin_hora"): string =>
+  ventana === "cerrada"
+    ? "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja mandar una plantilla."
+    : "WhatsApp rechazó el mensaje por la ventana de 24 h (no se pudo comprobar la hora del último mensaje del cliente): solo deja mandar una plantilla.";

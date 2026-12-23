@@ -206,3 +206,96 @@ test("los mensajes escritos en iComfly muestran quién fue; lo anotado desde el 
   assert.equal(con[4].autor, null);
   for (const m of con) assert.ok(!("remitente" in m), "el remitente crudo no sale del servidor");
 });
+
+// El aviso real del 23 dic 2026 (#44767 de Nuvo): tras 2 mensajes sin respuesta, 1 cada 2 min. Habla del «cupo de las últimas 24 h», y por eso se tomaba por la ventana de 24 h.
+const AVISO_44767 =
+  "Límite de seguridad del conector (no es una falla ni una caída de iComfly): el cliente no ha respondido los últimos 2 mensajes; a partir del 3.º seguido sin respuesta va 1 mensaje cada 2 min al mismo número. Espera ~27s. Cupo del conector en las últimas 24 h: quedan 1.834 de 2.000 mensajes; 161 de 200 contactos nuevos del tope base. Los cupos no se suben: protegen la calidad de tu número en Meta.";
+
+test("el aviso del límite no es un error de la ventana de 24 h, aunque hable de 24 h", async () => {
+  const { esErrorDeVentana, limiteDeIcomfly } = await import("./chat-tienda");
+  assert.equal(esErrorDeVentana(AVISO_44767), false);
+  assert.deepEqual(limiteDeIcomfly(AVISO_44767), { esperaSeg: 27 });
+  // Lo que sí es de la ventana sigue siéndolo.
+  assert.equal(esErrorDeVentana("Message failed: outside the 24h window"), true);
+  assert.equal(esErrorDeVentana("(#131047) Re-engagement message"), true);
+  assert.equal(esErrorDeVentana("Fuera de la ventana de 24 horas: usa una plantilla"), true);
+  // Una falla pasajera tampoco.
+  assert.equal(esErrorDeVentana("iComfly está lento o caído (502). Cupo de la plantilla…"), false);
+});
+
+test("el aviso del límite se lee completo: la racha, la espera y los cupos", async () => {
+  const { detalleDeLimiteDeIcomfly } = await import("./chat-tienda");
+  assert.deepEqual(detalleDeLimiteDeIcomfly(AVISO_44767), {
+    esperaSeg: 27,
+    sinRespuesta: 2,
+    apartirDel: 3,
+    unoCadaSeg: 120,
+    rafaga: null,
+    cupoMensajes: { quedan: 1834, total: 2000 },
+    cupoContactos: { quedan: 161, total: 200 },
+  });
+  const antiguo = detalleDeLimiteDeIcomfly("Límite de seguridad del conector: máximo 3 mensajes cada 2 min al mismo número. Espera ~38s. Cupo del conector en las últimas 24 h: 40 de 100.");
+  assert.deepEqual(antiguo?.rafaga, { mensajes: 3, cadaSeg: 120 });
+  assert.equal(antiguo?.cupoMensajes, null);
+  assert.equal(detalleDeLimiteDeIcomfly("Teléfono no válido"), null);
+});
+
+test("el límite se explica a una persona, sin decir que pasaron 24 horas", async () => {
+  const { explicarLimiteDeIcomfly } = await import("./chat-tienda");
+  const texto = explicarLimiteDeIcomfly(AVISO_44767);
+  assert.match(texto, /no ha respondido tus últimos 2 mensajes/);
+  assert.match(texto, /desde el 3\.º seguido, iComfly deja pasar 1 cada 2 min/);
+  assert.match(texto, /Faltaban ~27 s/);
+  assert.match(texto, /quedan 1\.834 de 2\.000 mensajes y de contactos nuevos, 161 de 200/);
+  assert.match(texto, /el cupo no es el problema/);
+  assert.doesNotMatch(texto, /Pasaron más de 24 horas/);
+  assert.match(explicarLimiteDeIcomfly("Límite de seguridad. Cupo del conector en las últimas 24 h: quedan 0 de 2.000 mensajes"), /se acabó/);
+  assert.equal(explicarLimiteDeIcomfly("Teléfono no válido"), "Teléfono no válido");
+});
+
+test("las reglas del límite se aprenden de lo que dice iComfly", async () => {
+  const { aprenderReglasDeLimite, REGLAS_DE_LIMITE } = await import("./chat-tienda");
+  assert.deepEqual(aprenderReglasDeLimite(REGLAS_DE_LIMITE, "Teléfono no válido"), REGLAS_DE_LIMITE);
+  assert.deepEqual(aprenderReglasDeLimite(REGLAS_DE_LIMITE, AVISO_44767), REGLAS_DE_LIMITE);
+  const otra = aprenderReglasDeLimite(REGLAS_DE_LIMITE, "Límite de seguridad: el cliente no ha respondido los últimos 3 mensajes; a partir del 4.º seguido sin respuesta va 1 mensaje cada 90 s. Espera ~5s.");
+  assert.deepEqual(otra.sinRespuesta, { mensajes: 3, cadaSeg: 90 });
+  assert.deepEqual(aprenderReglasDeLimite(REGLAS_DE_LIMITE, "Límite de seguridad: máximo 3 mensajes cada 2 min al mismo número.").rafaga, { mensajes: 3, cadaSeg: 120 });
+});
+
+test("se sabe de antemano cuánto esperar para el tercer mensaje seguido sin respuesta", async () => {
+  const { esperaPrevista, REGLAS_DE_LIMITE } = await import("./chat-tienda");
+  const base = { conversacionId: 1, mediaUrl: null, mediaTipo: null, transcripcion: null, autor: null };
+  const ahora = Date.parse("2026-12-23T19:30:00Z");
+  const hace = (seg: number) => new Date(ahora - seg * 1000).toISOString();
+  const mio = (id: number, seg: number, extra = {}) => ({ ...base, id, de: "equipo" as const, tipo: "text", texto: "x", estado: "sent", autor: "Diana", autorDesde: "sistema" as const, vistoEn: hace(seg), ...extra });
+  const cliente = { ...base, id: 1, de: "cliente" as const, tipo: "text", texto: "hola", estado: null, vistoEn: hace(5000) };
+  // Dos mensajes nuestros sin respuesta, el último hace 20 s: el tercero espera lo que falta de los 2 min (+1 s de margen).
+  assert.equal(esperaPrevista([cliente, mio(2, 60), mio(3, 20)], ahora, REGLAS_DE_LIMITE), 101);
+  // Pasados los 2 min, ya se puede.
+  assert.equal(esperaPrevista([cliente, mio(2, 300), mio(3, 200)], ahora, REGLAS_DE_LIMITE), 0);
+  // Con un solo mensaje nuestro, no hay nada que esperar.
+  assert.equal(esperaPrevista([cliente, mio(2, 5)], ahora, REGLAS_DE_LIMITE), 0);
+  // Si el cliente respondió después, la racha empieza de nuevo.
+  assert.equal(esperaPrevista([cliente, mio(2, 60), mio(3, 20), { ...cliente, id: 4, vistoEn: hace(10) }], ahora, REGLAS_DE_LIMITE), 0);
+  // Lo que mandó esta página y todavía no se ve en la conversación también cuenta.
+  assert.equal(esperaPrevista([cliente, mio(2, 60)], ahora, REGLAS_DE_LIMITE, [ahora - 10_000]), 111);
+  // Lo del bot, lo escrito directo en iComfly, lo fallido y lo de hora aproximada no cuentan: ante la duda se manda y el aviso real de iComfly corrige.
+  assert.equal(esperaPrevista([cliente, mio(2, 60, { de: "bot" as const }), mio(3, 20, { autorDesde: "icomfly" as const }), mio(4, 15, { estado: "failed" }), mio(5, 10, { aprox: true })], ahora, REGLAS_DE_LIMITE), 0);
+  // La ráfaga aprendida («máximo 3 cada 2 min») también se prevé, aunque el cliente haya respondido.
+  const reglas = { ...REGLAS_DE_LIMITE, rafaga: { mensajes: 3, cadaSeg: 120 } };
+  assert.equal(esperaPrevista([cliente, mio(2, 100), mio(3, 60), mio(4, 30), { ...cliente, id: 5, vistoEn: hace(10) }], ahora, reglas), 21);
+});
+
+test("el aviso de la ventana de 24 h solo dice «pasaron más de 24 horas» cuando se sabe", async () => {
+  const { mensajeDeVentanaCerrada, ventanaPorHora } = await import("./chat-tienda");
+  const ahora = Date.parse("2026-12-23T19:30:00Z");
+  const base = { conversacionId: 1, mediaUrl: null, mediaTipo: null, transcripcion: null, autor: null, tipo: "text", texto: "hola", estado: null };
+  const cliente = (id: number, vistoEn: string | null, extra = {}) => ({ ...base, id, de: "cliente" as const, vistoEn, ...extra });
+  assert.equal(ventanaPorHora([cliente(1, "2026-12-23T12:00:00Z")], ahora), "abierta");
+  assert.equal(ventanaPorHora([cliente(1, "2026-12-21T12:00:00Z")], ahora), "cerrada");
+  assert.equal(ventanaPorHora([cliente(1, "2026-12-23T12:00:00Z", { aprox: true })], ahora), "sin_hora");
+  assert.equal(ventanaPorHora([cliente(1, null)], ahora), "sin_hora");
+  assert.match(mensajeDeVentanaCerrada("cerrada"), /^Pasaron más de 24 horas/);
+  assert.doesNotMatch(mensajeDeVentanaCerrada("sin_hora"), /^Pasaron más de 24 horas/);
+  assert.match(mensajeDeVentanaCerrada("sin_hora"), /no se pudo comprobar/);
+});

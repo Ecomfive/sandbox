@@ -10,9 +10,9 @@ import {
 } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { supabase } from "@/lib/supabase/client";
-import { yaSalioElMensaje, type MensajeChat } from "@/lib/tienda/chat-tienda";
+import { aprenderReglasDeLimite, esperaPrevista, REGLAS_DE_LIMITE, yaSalioElMensaje, type MensajeChat, type ReglasDeLimite } from "@/lib/tienda/chat-tienda";
 import { avisarFalloSalida } from "@/lib/tienda/eventos-salida";
-import { decidirTrasError } from "@/lib/tienda/salida-chat";
+import { decidirTrasError, motivoCortoDeFallo, razonDeEspera, type MotivoDeEspera } from "@/lib/tienda/salida-chat";
 
 /**
  * La cola de salida del chat (23 dic 2026, pedido de Jhokser: «los mensajes deberían salir de forma inmediata… que salgan en el chat y queden pendientes por enviar, y apenas se pueda se envíen»).
@@ -42,6 +42,12 @@ export interface Salida {
   error?: string;
   detalle?: string;
   necesitaPlantilla?: boolean;
+  /** Mientras espera (`esperando`): cuándo se vuelve a intentar (ms), por qué y la razón dicha a la asesora (23 dic 2026). */
+  esperaHasta?: number;
+  motivoEspera?: MotivoDeEspera;
+  razon?: string;
+  /** Ya se calculó cuánto había que esperar antes del primer intento (no se vuelve a calcular). */
+  previsto?: boolean;
   creado: number;
   /** Cuándo salió, para quitar la burbuja cuando el mensaje real ya se ve en el chat. */
   enviadoEn?: number;
@@ -54,6 +60,29 @@ const alSalir = new Map<string, Set<() => void>>();
 const corriendo = new Set<string>();
 const reintentos = new Map<string, ReturnType<typeof setTimeout>>();
 let siguiente = -1;
+
+// Para no chocar con el límite de iComfly (23 dic 2026, pedido de Jhokser): la conversación como se vio por última vez, lo que esta página mandó después y las reglas que iComfly ha ido diciendo.
+const conversaciones = new Map<string, { mensajes: MensajeChat[]; leidoEn: number }>();
+const enviadosAqui = new Map<string, number[]>();
+let reglas: ReglasDeLimite = REGLAS_DE_LIMITE;
+
+/** El chat avisa cada vez que lee la conversación: así se sabe cuántos mensajes seguidos sin respuesta lleva el cliente y cuándo salió el último. */
+export function conocerChat(clave: string, mensajes: MensajeChat[]): void {
+  const leidoEn = Date.now();
+  conversaciones.set(clave, { mensajes, leidoEn });
+  // Lo que se mandó antes de esta lectura ya está en la conversación.
+  enviadosAqui.set(clave, (enviadosAqui.get(clave) ?? []).filter((t) => t > leidoEn - 2_000));
+}
+const programar = (clave: string, id: number, segundos: number) => {
+  clearTimeout(reintentos.get(clave));
+  reintentos.set(
+    clave,
+    setTimeout(() => {
+      cambiar(clave, id, { estado: "enviando", esperaHasta: undefined, previsto: true });
+      void procesar(clave);
+    }, segundos * 1000),
+  );
+};
 
 /** Lo ya enviado se quita solo pasado esto si el mensaje real no se reconoció en el chat (archivos y plantillas no se pueden cotejar por texto). */
 const QUITAR_ENVIADO_MS = 12_000;
@@ -197,36 +226,46 @@ async function procesar(clave: string): Promise<void> {
     for (;;) {
       const s = (cola.get(clave) ?? VACIA).find((x) => x.estado !== "enviado");
       if (!s || s.estado === "fallido" || s.estado === "esperando") return;
+      // Antes del primer intento se mira si este mensaje va a chocar con el límite de iComfly (el cliente no ha respondido los últimos mensajes): en vez de fallar, espera su turno y sale solo.
+      if (!s.previsto && s.intentos === 0) {
+        const falta = esperaPrevista(conversaciones.get(clave)?.mensajes ?? [], Date.now(), reglas, enviadosAqui.get(clave) ?? []);
+        if (falta > 0) {
+          cambiar(clave, s.id, { estado: "esperando", previsto: true, esperaHasta: Date.now() + falta * 1000, motivoEspera: "racha", razon: razonDeEspera("racha", reglas), error: undefined, detalle: undefined });
+          programar(clave, s.id, falta);
+          return;
+        }
+        cambiar(clave, s.id, { previsto: true });
+      }
       // Antes de reintentar un texto se mira si ya había salido (la respuesta pudo perderse en el camino): mandarlo dos veces es peor que esperar.
       const r = s.tipo === "texto" && s.intentos > 0 && (await yaSalio(s)) ? {} : await mandar(s);
       if (!r.error) {
-        cambiar(clave, s.id, { estado: "enviado", enviadoEn: Date.now(), error: undefined, detalle: undefined });
+        cambiar(clave, s.id, { estado: "enviado", enviadoEn: Date.now(), error: undefined, detalle: undefined, esperaHasta: undefined, razon: undefined });
+        enviadosAqui.set(clave, [...(enviadosAqui.get(clave) ?? []), Date.now()].slice(-20));
         alSalir.get(clave)?.forEach((f) => f());
         setTimeout(() => sacar(clave, s.id), QUITAR_ENVIADO_MS);
         continue;
       }
+      // Lo que iComfly dice del límite se aprende: la próxima vez se espera de antemano.
+      reglas = aprenderReglasDeLimite(reglas, r.error);
       const d = decidirTrasError(r.error, !!r.necesitaPlantilla, s.intentos, s.esperasDeLimite);
       if (d.accion === "fallar") {
-        cambiar(clave, s.id, { estado: "fallido", error: r.error, detalle: r.detalle, necesitaPlantilla: r.necesitaPlantilla });
+        cambiar(clave, s.id, { estado: "fallido", error: r.error, detalle: r.detalle, necesitaPlantilla: r.necesitaPlantilla, esperaHasta: undefined, razon: undefined });
         // Avisa en pantalla, esté donde esté la asesora (23 dic 2026).
-        avisarFalloSalida({ tipo: s.tipo, cliente: s.cliente ?? null, motivo: r.error.replace(/\s+/g, " ").slice(0, 160) });
+        avisarFalloSalida({ tipo: s.tipo, cliente: s.cliente ?? null, motivo: motivoCortoDeFallo(r.error) });
         return;
       }
+      const motivoEspera: MotivoDeEspera = d.porLimite ? "limite" : "falla";
       cambiar(clave, s.id, {
         estado: "esperando",
         error: r.error,
         detalle: r.detalle,
         intentos: d.porLimite ? s.intentos : s.intentos + 1,
         esperasDeLimite: d.porLimite ? s.esperasDeLimite + 1 : s.esperasDeLimite,
+        esperaHasta: Date.now() + d.segundos * 1000,
+        motivoEspera,
+        razon: razonDeEspera(motivoEspera, reglas, r.error),
       });
-      clearTimeout(reintentos.get(clave));
-      reintentos.set(
-        clave,
-        setTimeout(() => {
-          cambiar(clave, s.id, { estado: "enviando" });
-          void procesar(clave);
-        }, d.segundos * 1000),
-      );
+      programar(clave, s.id, d.segundos);
       return;
     }
   } finally {
@@ -237,7 +276,7 @@ async function procesar(clave: string): Promise<void> {
 /** Reintenta ahora un envío que falló o que esperaba su turno. */
 export function reintentarSalida(clave: string, id: number): void {
   clearTimeout(reintentos.get(clave));
-  cambiar(clave, id, { estado: "enviando", intentos: 0, esperasDeLimite: 0, error: undefined, detalle: undefined, necesitaPlantilla: undefined });
+  cambiar(clave, id, { estado: "enviando", intentos: 0, esperasDeLimite: 0, previsto: true, esperaHasta: undefined, razon: undefined, error: undefined, detalle: undefined, necesitaPlantilla: undefined });
   void procesar(clave);
 }
 
