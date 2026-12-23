@@ -385,6 +385,18 @@ export function ventana24(
   return ahora - t < DIA ? "abierta" : "cerrada";
 }
 
+/**
+ * El último mensaje del cliente tiene hora exacta y es de hace menos de 24 h, **sin mirar si algo nuestro falló** (23 dic 2026, aviso de Jhokser: con la ventana abierta, iComfly a veces
+ * contestaba «pasaron más de 24 horas» y el mensaje salía al tercer intento). `ventana24` da por cerrada la ventana si un mensaje nuestro quedó fallido; aquí, para decidir si vale la pena
+ * reintentar, solo importa cuándo escribió el cliente.
+ */
+export function ventanaAbiertaPorHora(mensajes: MensajeChat[], ahora: number): boolean {
+  const ultimo = [...mensajes].reverse().find((m) => m.de === "cliente");
+  if (!ultimo || !ultimo.vistoEn || ultimo.aprox) return false;
+  const t = Date.parse(ultimo.vistoEn);
+  return Number.isFinite(t) && ahora - t < DIA;
+}
+
 /** Si un error de iComfly al mandar texto es por la ventana de 24 h (entonces hace falta una plantilla). */
 /**
  * El límite de seguridad del conector de iComfly (16 dic 2026, una asesora de Oferfy: «Límite de seguridad del conector (no es una falla ni una caída de iComfly)… cada 2 min al mismo

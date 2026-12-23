@@ -443,6 +443,7 @@ export function ChatTienda({
   const [ocupado, setOcupado] = useState(false);
   // Lo que falló al enviar, escrito también dentro del chat.
   const [error, setError] = useState<string | null>(null);
+  const [detalleError, setDetalleError] = useState<string | null>(null);
   // Espera por el límite de seguridad de iComfly: hasta cuándo y lo que dijo, y los segundos que faltan.
   const [espera, setEspera] = useState<{ hasta: number; detalle: string } | null>(null);
   const [restan, setRestan] = useState(0);
@@ -569,6 +570,7 @@ export function ChatTienda({
     const t = texto.trim();
     if (!t || ocupado || espera) return;
     setOcupado(true);
+    setDetalleError(null);
     const r = nota
       ? await notaChat(destino, t)
       : await enviarTextoChat(destino, t);
@@ -582,6 +584,7 @@ export function ChatTienda({
         return;
       }
       setError(r.error);
+      setDetalleError("detalle" in r && typeof r.detalle === "string" ? r.detalle : null);
       mostrarToast(r.error, "destructive");
       if ("necesitaPlantilla" in r && r.necesitaPlantilla) setPlantillas(true);
       return;
@@ -786,9 +789,15 @@ export function ChatTienda({
           {nota && <b className="text-warning">Nota interna</b>}
         </p>
         {error && (
-          <p role="alert" className="m-0 text-xs text-destructive">
-            {error}
-          </p>
+          <div role="alert" className="flex flex-col gap-1 text-xs text-destructive">
+            <p className="m-0">{error}</p>
+            {detalleError && (
+              <details className="text-muted-foreground">
+                <summary className="cursor-pointer">Ver lo que respondió iComfly</summary>
+                <span className="mt-1 block break-words">{detalleError}</span>
+              </details>
+            )}
+          </div>
         )}
         {espera && (
           <div role="status" className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
