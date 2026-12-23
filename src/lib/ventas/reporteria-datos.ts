@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
+import { ESTADO_SIN_RETIRO } from "@/lib/wms/reembolso-sin-retiro";
 import type { EstadoEntrega } from "./matriz";
 import type { FilaReporteria } from "./reporteria";
 
@@ -93,7 +94,7 @@ export async function cargarReporteria(
           supabase.from("ven_lineas_costo").select("orden_id, linea, costo, costo_fuente").in("unidad_id", unidades).eq("periodo", periodo).order("orden_id").order("linea").range(d, h) as unknown as PromiseLike<{ data: Costo[] | null; error: unknown }>,
         ).catch(() => [] as Costo[]),
       );
-  const [{ ordenes, faltaMigracion }, costos, ediciones] = await Promise.all([
+  const [{ ordenes, faltaMigracion }, costos, ediciones, sinRetiro] = await Promise.all([
     leerOrdenes(),
     // Con la 1066, una sola pasada que calcula el costo una vez por producto y fecha (21 dic 2026: leer la vista por tandas tardaba ~20 s); sin ella, la lectura de antes.
     costosEnUnaPasada(supabase, unidades, periodo).then((r) => r ?? leerCostosDeLaVista()),
@@ -105,6 +106,7 @@ export async function cargarReporteria(
       .eq("ven_ordenes.periodo", periodo)
       .limit(20000)
       .then((r) => (r.error ? [] : (r.data ?? []))),
+    pedidosSinRetiro(supabase),
   ]);
   const costoCompras = new Map<string, number>();
   const costoHoja = new Map<string, number>();
@@ -170,6 +172,7 @@ export async function cargarReporteria(
         cambioMonto: num(o.cambio_monto),
         cambioFormaPago: txt(o.cambio_forma_pago),
         cambioEnvio: num(o.cambio_envio),
+        sinRetiro: sinRetiro.ordenes.has(id) || sinRetiro.pedidos.has(llaveSinRetiro(nombre.get(o.unidad_id as string) ?? "", String(o.numero))),
         facturado: o.facturado === true,
         factura: txt(o.factura_numero),
         bloque: txt(o.bloque_facturado),
@@ -178,6 +181,23 @@ export async function cargarReporteria(
     }
   }
   return { filas, faltaMigracion };
+}
+
+const llaveSinRetiro = (tienda: string, numero: string) => `${tienda.toLowerCase().split(" ")[0]}|${numero.replace(/[^0-9a-z]/gi, "").toLowerCase()}`;
+
+/**
+ * Los pedidos reembolsados cuyo producto no se retira (23 dic 2026): las solicitudes de Cambios y reembolsos aprobadas como «No se retira» y los registros de
+ * Defectuosos con origen «Reembolso sin retiro» (por pedido y tienda). Son pocos; sin la migración 1210 o sin permisos, no marca nada.
+ */
+async function pedidosSinRetiro(supabase: SupabaseClient): Promise<{ ordenes: Set<string>; pedidos: Set<string> }> {
+  const [a, b] = await Promise.all([
+    supabase.from("mon_postventa").select("orden_id").eq("estado", ESTADO_SIN_RETIRO).not("orden_id", "is", null).is("archivado_en", null).limit(5000),
+    supabase.from("wms_diferencias").select("pedido, tienda").eq("origen", "reembolso_sin_retiro").is("anulado_en", null).not("pedido", "is", null).limit(5000),
+  ]);
+  return {
+    ordenes: new Set((a.error ? [] : (a.data ?? [])).map((r) => r.orden_id as string)),
+    pedidos: new Set((b.error ? [] : (b.data ?? [])).map((r) => llaveSinRetiro(String(r.tienda), String(r.pedido)))),
+  };
 }
 
 export interface Movimiento {

@@ -5,6 +5,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { camposReflejados, despues, reflejarCasoEnMonday } from "../monday/postventa-escribir";
 import { efectosDeEstado, reglasDelDia, type Aviso } from "./reglas";
+import { numeroDiferencia } from "../wms/diferencias";
+import { esEstadoSinRetiro, registrarSinRetiroDeSolicitud } from "../wms/reembolso-sin-retiro";
 import { hoyPanama } from "./datos";
 
 export interface Autor {
@@ -51,7 +53,22 @@ export async function aplicarEstado(supabase: SupabaseClient, fila: Record<strin
   const campos = camposReflejados(set);
   if (efectos.borrarCuenta && fila.origen === "sistema") campos.push("cuenta");
   despues(() => reflejarCasoEnMonday(supabase, itemId, campos));
+  if (esEstadoSinRetiro(nuevo)) await registrarSinRetiro(supabase, fila, autor);
   return { set };
+}
+
+/**
+ * «No se retira aprobado por Administración» (23 dic 2026): el reembolso sin retiro llega solo a Defectuosos → Mermas por aprobar, sin mover inventario, para
+ * no registrarlo dos veces. Si no se puede (pedido con varios productos, sin vincular…) se avisa a quien creó la solicitud para que lo registre a mano.
+ */
+async function registrarSinRetiro(supabase: SupabaseClient, fila: Record<string, unknown>, autor: Autor) {
+  const itemId = String(fila.item_id);
+  const r = await registrarSinRetiroDeSolicitud(supabase, fila, autor);
+  if (r.creado) await registrarCaso(supabase, itemId, autor, `Reembolso sin retiro registrado en Defectuosos (${numeroDiferencia(r.numero ?? 0)}); llega a Mermas por aprobar.`);
+  else if (r.pendiente) {
+    await registrarCaso(supabase, itemId, autor, `Reembolso sin retiro: no se registró solo en Defectuosos (${r.pendiente}). Regístralo a mano.`);
+    await avisarCaso(supabase, fila, [{ a: "creador", titulo: `Registra el reembolso sin retiro: ${String(fila.nombre ?? "")}`, texto: `No se pudo registrar solo (${r.pendiente}). Regístralo en Inventario › Defectuosos › Registrar, origen «Reembolso sin retiro».` }], autor);
+  }
 }
 
 /** Cuando el reparto de una solicitud se marca ENTREGADO en Envíos Delivery, la solicitud pasa a Hecho (con sus automatizaciones). */

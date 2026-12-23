@@ -15,7 +15,7 @@ import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
 import { formatearFecha } from "@/lib/formato";
 import { AlertaIcon, InventarioIcon, ProductoIcon } from "@/lib/nav-icons";
-import { MOTIVO_CORTO, tiendasDeDiferencia, esOrigenDePerdida, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, type Motivo } from "@/lib/wms/diferencias";
+import { MOTIVO_CORTO, tiendasDeDiferencia, esOrigenDePerdida, esSinRetiro, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, soloEnPanama, type Motivo } from "@/lib/wms/diferencias";
 import { anularDiferencia, prepararPruebasDiferencia, registrarDefectuoso } from "./registro-actions";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
@@ -116,7 +116,7 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
                   <td className={claseCeldaColumna}>{r.producto}</td>
                   <td className={`${claseCeldaColumna} text-right tabular-nums font-semibold`}>{r.unidades.toLocaleString("es-PA")}</td>
                   <td className={claseCeldaColumna}>
-                    {!esOrigenDePerdida(r.origen) && <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>}
+                    {!soloEnPanama(r.origen) && <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>}
                     {r.descripcion && <span className="mt-0.5 block text-xs">{r.descripcion}</span>}
                   </td>
                   <td className={claseCeldaColumna}>
@@ -166,6 +166,8 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
   // Faltante, vencido, uso interno u otro: se elige quién la asume (Clicksi no: a ellos se les cobra).
   const perdida = esOrigenDePerdida(origen);
   const fuera = saleDelFisico(origen);
+  // Reembolso sin retiro: el cliente se queda el producto; no mueve el inventario y solo pide el pedido.
+  const sinRetiro = esSinRetiro(origen);
   const reiniciar = () => {
     setSku(null);
     setOrigen("despacho");
@@ -181,7 +183,7 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
       action={registrarDefectuoso}
       mensajeExito="Registro guardado"
       ocultos={{ sku_maestro_id: sku?.id ?? "", pruebas: JSON.stringify(pruebas.map((p) => p.ruta)) }}
-      puedeExtra={!!sku && (!clicksi || pruebas.length > 0)}
+      puedeExtra={!!sku && (!clicksi || sinRetiro || pruebas.length > 0)}
       alAbrir={reiniciar}
       alGuardar={() => router.refresh()}
     >
@@ -214,7 +216,7 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
                   ))}
                 </select>
               </Campo>
-              <Campo etiqueta={perdida ? "Tienda que la asume" : "Tienda"} id="def-tienda" obligatorio faltante={faltante}>
+              <Campo etiqueta={perdida ? "Tienda que la asume" : sinRetiro ? "Tienda del pedido" : "Tienda"} id="def-tienda" obligatorio faltante={faltante}>
                 <select id="def-tienda" name="tienda" required value={tienda} onChange={(e) => setTienda(e.target.value)} aria-invalid={faltante === "def-tienda" || undefined} className={fieldClass}>
                   <option value="">Elige la tienda</option>
                   {tiendasDeDiferencia(principal, perdida).map((t) => (
@@ -225,21 +227,23 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
                 </select>
               </Campo>
             </div>
+            {sinRetiro && <p className="m-0 text-xs text-muted-foreground">El pedido ya se reembolsó y el cliente se queda con el producto. No baja el stock (esa unidad ya salió con el pedido); llega a Finanzas › Mermas por aprobar con su costo, a cargo de la tienda del pedido.</p>}
             {origen === "recepcion" && <p className="m-0 text-xs text-warning">Usa Recepción solo para un daño que se notó después de recibir, al abrir las cajas. Lo de la llegada se anota al recibir la compra.</p>}
             <Campo etiqueta={perdida ? "Nota: qué pasó" : "Descripción"} id="def-descripcion" obligatorio faltante={faltante}>
-              <textarea id="def-descripcion" name="descripcion" required rows={2} maxLength={600} aria-invalid={faltante === "def-descripcion" || undefined} placeholder={origen === "perdida" ? "Ej: Depósito Externo confirmó 240 y entregó 238" : "Ej: frasco roto"} className={fieldClass} />
+              <textarea id="def-descripcion" name="descripcion" required rows={2} maxLength={600} aria-invalid={faltante === "def-descripcion" || undefined} placeholder={origen === "perdida" ? "Ej: Depósito Externo confirmó 240 y entregó 238" : sinRetiro ? "Ej: llegó dañado, se reembolsó y no se retira" : "Ej: frasco roto"} className={fieldClass} />
             </Campo>
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-semibold text-muted-foreground">Pruebas{clicksi ? " (obligatorias para Clicksi)" : ""}</span>
-              <SubirPruebas pruebas={pruebas} alCambiar={setPruebas} preparar={prepararPruebasDiferencia} etiqueta="Fotos o videos del producto dañado" conVideo obligatoria={clicksi} />
+              <span className="text-xs font-semibold text-muted-foreground">Pruebas{clicksi && !sinRetiro ? " (obligatorias para Clicksi)" : sinRetiro ? " (opcionales)" : ""}</span>
+              <SubirPruebas pruebas={pruebas} alCambiar={setPruebas} preparar={prepararPruebasDiferencia} etiqueta="Fotos o videos del producto dañado" conVideo obligatoria={clicksi && !sinRetiro} />
             </div>
           </Seccion>
-          {(clicksi || origen === "devolucion") && (
-            <Seccion titulo={clicksi ? "Datos para cobrarle a Clicksi" : "Datos del pedido"} icono={AlertaIcon}>
+          {(clicksi || origen === "devolucion" || sinRetiro) && (
+            <Seccion titulo={clicksi && !sinRetiro ? "Datos para cobrarle a Clicksi" : "Datos del pedido"} icono={AlertaIcon}>
               <div className="grid grid-cols-2 gap-3">
-                <Campo etiqueta="Número de pedido" id="def-pedido" obligatorio={clicksi} faltante={faltante}>
-                  <input id="def-pedido" name="pedido" required={clicksi} maxLength={60} aria-invalid={faltante === "def-pedido" || undefined} placeholder="Ej: CS19288" className={fieldClass} />
+                <Campo etiqueta="Número de pedido" id="def-pedido" obligatorio={clicksi || sinRetiro} faltante={faltante}>
+                  <input id="def-pedido" name="pedido" required={clicksi || sinRetiro} maxLength={60} aria-invalid={faltante === "def-pedido" || undefined} placeholder="Ej: CS19288" className={fieldClass} />
                 </Campo>
+                {!sinRetiro && (<>
                 <Campo etiqueta="Guía" id="def-guia" obligatorio={clicksi} faltante={faltante}>
                   <input id="def-guia" name="guia" required={clicksi} maxLength={80} aria-invalid={faltante === "def-guia" || undefined} placeholder="Ej: 900123456" className={fieldClass} />
                 </Campo>
@@ -249,8 +253,9 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
                 <Campo etiqueta="Fecha de la devolución" id="def-fecha" obligatorio={clicksi} faltante={faltante}>
                   <input id="def-fecha" name="fecha_devolucion" type="date" required={clicksi} aria-invalid={faltante === "def-fecha" || undefined} className={fieldClass} />
                 </Campo>
+                </>)}
               </div>
-              {clicksi && (
+              {clicksi && !sinRetiro && (
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" name="culpa_nuestra" className="mt-1" />
                   <span>El daño fue por mal empaquetado nuestro (lo asume ECOMFIVE y no se le cobra a Clicksi)</span>
@@ -258,6 +263,7 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
               )}
             </Seccion>
           )}
+          {!sinRetiro && (
           <Seccion titulo="Inventario" icono={InventarioIcon}>
             <Campo etiqueta="Bodega" id="def-bodega">
               <select id="def-bodega" name="bodega_id" defaultValue={bodegas[0]?.id ?? ""} className={fieldClass}>
@@ -278,6 +284,7 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
               </span>
             </label>
           </Seccion>
+          )}
         </>
       )}
     </FichaCrear>
