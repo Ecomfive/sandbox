@@ -2979,6 +2979,7 @@ convenciones técnicas del código.
   asesores.ts`, con prueba): atendidos, confirmados («Confirmada»), cancelados («ANULADO…»/«Cancelado»), en gestión, % y mediana de minutos para confirmar.
   Lo confirmado directo en Shopify sale como «sin asesor». «Todas las tiendas» salió de Pedidos de tienda: es `/tienda-tablero` en Desempeño (módulo
   `tienda-tablero`, Admin y CEO); Pedidos abre en la primera tienda. Cada asesor ve solo sus tiendas con `tiendas_permitidas`.
+- **Reportería de pedidos por ciclo** (22 dic 2026, pedido del equipo, 19 puntos; migración 1077, reversa `supabase/rollbacks/1077_rollback.sql`; **manda sobre la sección siguiente**, que solo sigue valiendo para la importación de la Matriz desde Ventas por tienda y `ven_reporteria_aplicar`). `/tienda-reporteria` y sus pestañas `/envios`, `/cobros`, `/resumen`, `/costos` y `/control`: siempre **una** tienda (Nuvo, Oferfy o Kenku; ClickSi tendrá su módulo) y un mes (`?tienda=&mes=`), pedidos desde `DESDE` (2026-12-01); sep, oct y nov (`MESES_IMPORTADOS`) salen como pendientes de importar. **Acceso**: `tienda-reporteria` con edición = equipo de seguimiento (Maryelis Torres); `tienda-reporteria-acreditar` = quien concilia (solo Cobros); los administradores, en solo lectura, autorizan. La 1077 le quitó el módulo a los demás roles (respaldo en `rep_permisos_respaldo`). Lo puro, con prueba, en `src/lib/reporteria/`: `periodo`, `salidas` (una fila por salida: ciudad = `mon_despachos` con la tarifa del delivery; interior = `tienda_guias` con `rep_prefactura`; `cobrosDeMas`), `cobros` (`cobroDe`: marca, origen, dónde está trabado y responsable), `ciclo` (`cicloDe`), `resumen`, `prefactura` (`leerPrefactura`, por títulos: **provisional** hasta tener una prefactura real). `datos.ts` (`cargarMes`) arma los pedidos; el costo es `costoEn` de la hoja de Costos de producto resolviendo el SKU «N.º/CÓDIGO». `contexto.ts` da tienda, mes y permisos a todas las páginas. **Editar** (`editarPedidoRep`): motivo obligatorio, queda en `ven_orden_ediciones`; con el pedido en un cierre solo crea `rep_autorizaciones`, que resuelve otra persona con `resolverAutorizacionRep`. **Observaciones** (`rep_observaciones`): las de ATC salen en Pedidos de tienda y las de Despacho en `/despacho` (`PreguntasReporteria`) y se contestan ahí. **Acreditar** (`acreditarPedidoRep`) llama a `pasoPedidoAtc("acreditar")` y guarda fecha, banco y referencia: sigue siendo una persona la que pone «Pagado». **«Pagado anticipado»** (`PagoAnticipado`, en la ficha del pedido) exige un comprobante. **Cierre** (`cerrarMesRep`): `cierre_mes` = «CIERRE DIC-2026» y `congelada = true` (así Monday y Servientrega no mueven el pedido). `ven_orden_lineas.cantidad_vigente` = `current_quantity` de Shopify. Se quitó «Actualizar desde la Matriz» (también de «Datos»). **Pendiente**: el Excel de sep–nov, la muestra de la prefactura, que Conciliación bancaria acredite sola y que el reparto marque «pagado» solo.
 - **Reportería de pedidos (la Matriz dentro del sistema)** (17 nov 2026, pedido de Hernán para María José; prototipo https://claude.ai/artifact/TNhc38acs7JZzNcsLSgUze):
   `/tienda-reporteria` (Operación › Gestión de tienda, módulo `tienda-reporteria`, migración 0310). Meta: dejar los Excel; la primera carga sale de la Matriz
   «NUEVA GESTION OCEANS PANAMA» (Google Sheet de administración, hoja «Excel Matriz») y después se trabaja aquí. Una fila por línea de producto
@@ -3136,7 +3137,6 @@ convenciones técnicas del código.
   - **Se corren desde aquí:** Effi (`actualizarDesdeEffi`), productos de Shopify (`traerProductosShopify` por tienda), pedidos de Shopify (`sincronizarTiendaAhora`
     por unidad conectada), Monday (`leerMondayAhora`), QuickBooks (`leerQuickbooksAhora`), Dropi al portal financiero (`correrTareaAhora`) y Meta
     (`leerAhoraMeta`, cuentas del país elegido).
-  - **La Matriz** se sube aquí mismo (`ImportarMatriz` en una ventana).
   - **Lo que pasa por la extensión** (Dropi PA/CR/MX, Drop, Dunamixfy, retiros, SISCORE, Tu Winner) **y los Excel** llevan a su pantalla.
 
   **De dónde sale la última vez:**
@@ -3144,7 +3144,6 @@ convenciones técnicas del código.
   - Monday, QuickBooks, Dropi finanzas y pedidos de Shopify: `fin_tareas_ejecuciones`. Para los pedidos de Shopify, además, `ven_tiendas_conexion`.
   - Effi: `effi_publicaciones.ultima_vez`.
   - Productos de Shopify: `tienda_variantes.actualizado_en`.
-  - La Matriz: la auditoría `importar_matriz_reporteria` o, sin ella, el último pedido nuevo `origen` «Excel Matriz».
   - SISCORE: `tienda_guias_lecturas`.
   - Retiros: `saldos_wallet`.
   - Meta: `meta_cuentas` y la auditoría `leer_cuentas_meta`.

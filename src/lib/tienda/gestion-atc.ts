@@ -175,7 +175,7 @@ export function dejarSolo(actuales: string[], quedan: string[]): { agregar: stri
 }
 
 /** Finanzas: quien edita Ventas por tienda o la Reportería de pedidos. */
-export const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria"];
+export const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria-acreditar"];
 
 /**
  * Las que quien no es de Finanzas no cambia a mano (3 dic 2026, pedido de Jhokser: «acreditado» solo lo pone Finanzas): «acreditado» ni se pone ni se

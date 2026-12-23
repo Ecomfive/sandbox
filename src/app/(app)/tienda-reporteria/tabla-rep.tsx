@@ -1,0 +1,105 @@
+"use client";
+
+import { useMemo, useState, type ReactNode } from "react";
+import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
+import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
+import { Paginacion } from "@/components/tabla/paginacion";
+import { EstadoVacio } from "@/components/ui/estado-vacio";
+import { anilloFoco } from "@/components/ui/field";
+import { celdaCsv, nombreArchivoCsv, type CeldaCsv } from "@/lib/tabla/csv";
+import { tamanoDePagina } from "@/lib/tabla/filas-por-pagina";
+import { calcularPagina } from "@/lib/tabla/paginacion";
+import { useFilasPorPagina } from "@/components/tabla/usar-filas-por-pagina";
+
+export interface ColumnaRep<T> {
+  id: string;
+  titulo: string;
+  /** Lo que sale en la descarga (y en la celda, si no hay `celda`). */
+  valor: (f: T) => CeldaCsv;
+  celda?: (f: T) => ReactNode;
+  derecha?: boolean;
+}
+
+export const dinero = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+export const cuantos = (n: number) => `${n} ${n === 1 ? "pedido" : "pedidos"}`;
+export const diaCorto = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "UTC" }) : "—");
+
+/** La tabla de las pestañas de la Reportería: paginada, con «Descargar» lo que se ve. */
+export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, extra }: { clave: string; etiqueta: string; filas: T[]; columnas: ColumnaRep<T>[]; llave: (f: T) => string; vacio: string; extra?: ReactNode }) {
+  const [pedida, setPedida] = useState(1);
+  const [elegidas] = useFilasPorPagina();
+  const pagina = calcularPagina(filas.length, tamanoDePagina(elegidas, 50), pedida);
+  const visibles = useMemo(() => filas.slice(pagina.inicio, pagina.fin), [filas, pagina.inicio, pagina.fin]);
+
+  function descargar() {
+    const lineas = [columnas.map((c) => c.titulo), ...filas.map((f) => columnas.map((c) => c.valor(f)))].map((l) => l.map(celdaCsv).join(","));
+    const url = URL.createObjectURL(new Blob([`\uFEFF${lineas.join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombreArchivoCsv(clave, new Date());
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">{extra}</div>
+        <button type="button" onClick={descargar} disabled={!filas.length} className={`min-h-9 rounded-md border border-border-control bg-card px-3 text-[13px] font-medium hover:bg-muted disabled:opacity-40 ${anilloFoco}`}>
+          Descargar
+        </button>
+      </div>
+      {!filas.length ? (
+        <EstadoVacio mensaje={vacio} />
+      ) : (
+        <ContenedorTabla ariaLabel={etiqueta}>
+          <table className="tabla-datos w-full text-sm">
+            <thead>
+              <tr className={claseFilaEncabezado}>
+                {columnas.map((c) => (
+                  <th key={c.id} scope="col" className={`${claseEncabezadoColumna} whitespace-nowrap ${c.derecha ? "text-right" : ""}`}>
+                    {c.titulo}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {visibles.map((f) => (
+                <tr key={llave(f)} className="border-b border-border/60 align-top last:border-0 hover:bg-muted/40">
+                  {columnas.map((c) => (
+                    <td key={c.id} className={`${claseCeldaColumna} ${c.derecha ? "text-right tabular-nums" : ""}`}>
+                      {c.celda ? c.celda(f) : (c.valor(f) ?? "—")}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ContenedorTabla>
+      )}
+      <Paginacion pagina={pagina} nombre={{ singular: "fila", plural: "filas" }} alIrA={setPedida} />
+    </div>
+  );
+}
+
+/** Los botones que encienden o eligen algo (columnas, filtros). */
+export function BotonFiltro({ activo, alPulsar, children }: { activo: boolean; alPulsar: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={activo}
+      onClick={alPulsar}
+      className={`min-h-9 rounded-md border px-3 text-[13px] font-medium ${activo ? "border-foreground bg-foreground text-background" : "border-border-control bg-card hover:bg-muted"} ${anilloFoco}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function EnlacePedido({ numero, alAbrir }: { numero: string; alAbrir: () => void }) {
+  return (
+    <button type="button" onClick={alAbrir} className={`self-start rounded text-left font-semibold whitespace-nowrap text-primario underline-offset-2 hover:underline ${anilloFoco}`}>
+      {numero}
+    </button>
+  );
+}

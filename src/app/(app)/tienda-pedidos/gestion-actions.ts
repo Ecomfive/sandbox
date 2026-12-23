@@ -410,7 +410,7 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
   if (!paso) return { error: "Paso no válido." };
   const nota = limpiarNota(datosCrudos?.nota);
   const ctx = await cargarContexto(ordenId, paso === "acreditar" ? MODULOS_FINANZAS : MODULOS_ASESORA);
-  if ("error" in ctx) return paso === "acreditar" && /permiso/.test(ctx.error) ? { error: "Acreditar y pasar a «Pagado» lo hace Finanzas (quien edita Ventas por tienda o la Reportería de pedidos)." } : ctx;
+  if ("error" in ctx) return paso === "acreditar" && /permiso/.test(ctx.error) ? { error: "Acreditar y pasar a «Pagado» lo hace Finanzas (quien edita Ventas por tienda o acredita en la Reportería)." } : ctx;
   if (ctx.orden.estadoEntrega === "cancelada" && paso !== "deshacer_anular") return { error: "El pedido está anulado." };
   // Los pasos que cambian etiquetas en Shopify parten de las que tiene allá. «levantar_espera» las lee por su cuenta.
   if (!["levantar_espera", "entregado", "deshacer_entregado", "guia"].includes(paso)) {

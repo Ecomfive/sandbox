@@ -328,6 +328,16 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
     { href: "/inventario-despacho/retiros", modulo: "despacho-pedir-inventario" },
     { href: "/inventario-despacho/archivo", modulo: "despacho-pedir-inventario" },
   ],
+  // Quien solo concilia abre Cobros y acreditación; las demás pestañas son del equipo de seguimiento (22 dic 2026).
+  "/tienda-reporteria": [
+    { href: "/tienda-reporteria", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/envios", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/cobros", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/resumen", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/costos", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/control", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/cobros", modulo: "tienda-reporteria-acreditar" },
+  ],
   "/tienda-tiendas": [
     { href: "/tienda-tiendas", modulo: "tienda-tiendas" },
     { href: "/tienda-tiendas/productos", modulo: "tienda-productos" },
@@ -347,10 +357,10 @@ export function primeraPestanaPermitida(modulos: readonly string[], href: string
 
 /** Las pestañas que la persona no puede abrir porque no tiene su módulo: se esconden de la franja. */
 export function pestanasSinModulo(modulos: readonly string[]): string[] {
-  return Object.values(PESTANAS_CON_MODULO)
-    .flat()
-    .filter((p) => !modulos.includes(p.modulo))
-    .map((p) => p.href);
+  const todas = Object.values(PESTANAS_CON_MODULO).flat();
+  // Una pestaña puede abrirse con más de un módulo: se esconde solo si no tiene ninguno.
+  const abre = new Set(todas.filter((p) => modulos.includes(p.modulo)).map((p) => p.href));
+  return [...new Set(todas.map((p) => p.href))].filter((h) => !abre.has(h));
 }
 
 /**
