@@ -11,6 +11,7 @@ import { cargarTiendas } from "@/lib/tienda/datos";
 import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { confirmadoAtc } from "@/lib/tienda/gestion-atc";
 import { decidirPrenderIA } from "@/lib/tienda/ia-masivo";
+import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
 
 /** Cuántos chats se revisan por llamada (la página tiene 60 s; cada chat es una lectura a iComfly). */
@@ -103,6 +104,8 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
     const d = decidirPrenderIA({
       pedidoConfirmado: ultimoPedido ? confirmadoAtc(ultimoPedido.etiquetas) && ultimoPedido.estadoEntrega !== "cancelada" : null,
       ultimoEsDelCliente: ultimo?.de === "cliente",
+      // Todos los mensajes seguidos del cliente al final, no solo el último (una pregunta entre dos «gracias» sí pide respuesta).
+      soloCortesia: ultimo?.de === "cliente" && soloCortesiaAlFinal(chat.mensajes),
       nuestroHaceMs: ultimo && ultimo.de !== "cliente" ? hace : null,
     });
     if (d === "sin_pedido") r.sinPedido++;

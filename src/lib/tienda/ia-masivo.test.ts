@@ -17,6 +17,11 @@ test("un mensaje del cliente por responder se deja para las asesoras", () => {
   assert.equal(decidirPrenderIA({ ...base, ultimoEsDelCliente: true, nuestroHaceMs: null }), "mensaje_por_responder");
 });
 
+test("un cliente que cerró con «gracias» u «ok» (todo lo seguido al final es cortesía) no deja nada por responder: se prende", () => {
+  assert.equal(decidirPrenderIA({ ...base, ultimoEsDelCliente: true, soloCortesia: true, nuestroHaceMs: null }), "prender");
+  assert.equal(decidirPrenderIA({ ...base, ultimoEsDelCliente: true, soloCortesia: false, nuestroHaceMs: null }), "mensaje_por_responder");
+});
+
 test("una conversación en curso (algo nuestro hace menos de una hora, o sin hora) se deja", () => {
   assert.equal(decidirPrenderIA({ ...base, nuestroHaceMs: 10 * 60_000 }), "en_curso");
   assert.equal(decidirPrenderIA({ ...base, nuestroHaceMs: null }), "en_curso");
