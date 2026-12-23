@@ -33,6 +33,7 @@ import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
 import { VerificarDevolucion } from "./verificar-devolucion";
 import { ComprobantesPedido } from "./comprobantes-pedido";
+import { PagoAnticipado } from "@/components/reporteria/pago-anticipado";
 import { BotonAbrirSiscore } from "./abrir-siscore";
 import { ActualizarRastreo } from "@/components/tienda/rastreo-cr";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
@@ -777,6 +778,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {deShopify && (
             <Seccion id={sid("comprobantes")} titulo={S("comprobantes").titulo} icono={S("comprobantes").icono} extra={<span className="text-xs text-muted-foreground">quedan en el pedido de Shopify</span>}>
               <ComprobantesPedido key={orden.id} ordenId={orden.id} />
+              <PagoAnticipado key={`pa-${orden.id}`} ordenId={orden.id} />
             </Seccion>
           )}
 

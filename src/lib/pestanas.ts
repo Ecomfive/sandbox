@@ -337,13 +337,22 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Tiempos y fallas", href: "/compras/tiempos" },
     { etiqueta: "Envíos", href: "/compras/envios" },
   ],
+  // Reportería de pedidos (22 dic 2026): siempre una tienda y un mes, que siguen al cambiar de pestaña.
+  "/tienda-reporteria": [
+    { etiqueta: "Pedidos", href: "/tienda-reporteria" },
+    { etiqueta: "Envíos", href: "/tienda-reporteria/envios" },
+    { etiqueta: "Cobros y acreditación", href: "/tienda-reporteria/cobros" },
+    { etiqueta: "Resumen y cierre", href: "/tienda-reporteria/resumen" },
+    { etiqueta: "Costos del mes", href: "/tienda-reporteria/costos" },
+    { etiqueta: "Cargas y control", href: "/tienda-reporteria/control" },
+  ],
 };
 
 /** Pestañas del módulo (vacío si no tiene subpáginas: entonces no se dibuja la franja). */
 /**
  * Lo elegido en la dirección que se conserva al cambiar de pestaña dentro de un módulo (7 dic 2026): en Anuncios Meta, la cuenta publicitaria y el periodo. Cambiar de sección no vuelve a «Todas».
  */
-const SIGUEN_ENTRE_PESTANAS: Record<string, readonly string[]> = { "/anuncios-meta": ["cuenta", "periodo"] };
+const SIGUEN_ENTRE_PESTANAS: Record<string, readonly string[]> = { "/anuncios-meta": ["cuenta", "periodo"], "/tienda-reporteria": ["tienda", "mes"] };
 
 export const parametrosQueSiguen = (moduloHref: string | null | undefined): readonly string[] => SIGUEN_ENTRE_PESTANAS[moduloHref ?? ""] ?? [];
 
