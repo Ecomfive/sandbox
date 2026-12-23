@@ -387,14 +387,14 @@ export async function enviarTexto(
   texto: string,
   persona: { id: string; nombre: string },
 ): Promise<{ error?: string; botPausado?: boolean }> {
-  // La pausa del bot y el envío salen a la vez (23 dic 2026): antes la pausa (una o dos llamadas a iComfly) iba primero y el mensaje esperaba detrás de ella.
-  const [botPausado, r] = await Promise.all([
-    asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre).catch(() => false),
-    herramientaIcomfly(supabase, tiendaId, "enviar_mensaje_whatsapp", { telefono, mensaje: texto }),
-  ]);
-  if ("error" in r) return { error: r.error, botPausado };
+  // La pausa del bot sale a la vez que el envío y termina por detrás (23 dic 2026): antes iba primero y el mensaje esperaba detrás de ella; después la respuesta esperaba a la más lenta de las dos
+  // llamadas a iComfly. Ahora la asesora recibe la respuesta apenas iComfly acepta el mensaje.
+  const pausa = asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre).catch(() => false);
+  const r = await herramientaIcomfly(supabase, tiendaId, "enviar_mensaje_whatsapp", { telefono, mensaje: texto });
+  despues(() => pausa);
+  if ("error" in r) return { error: r.error };
   despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
-  return { botPausado };
+  return {};
 }
 
 /** Manda una imagen, video, audio o documento al cliente por iComfly usando una URL http(s) accesible. Pausa el bot si estaba activo. */
@@ -405,18 +405,17 @@ export async function enviarMedia(
   media: { url: string; tipo: TipoEnvio; mime: string; nombre: string; pie: string },
   persona: { id: string; nombre: string },
 ): Promise<{ error?: string; botPausado?: boolean }> {
-  // La pausa del bot corre a la vez que se busca la herramienta y se manda (23 dic 2026).
+  // La pausa del bot corre a la vez que se busca la herramienta y se manda, y termina por detrás (23 dic 2026).
   const pausa = asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre).catch(() => false);
+  despues(() => pausa);
   const herramienta = herramientaDeMedia(await herramientasDeLaTienda(supabase, tiendaId));
-  if (!herramienta) {
-    return { error: "iComfly no tiene habilitado el envío de archivos multimedia en el conector de esta tienda.", botPausado: await pausa };
-  }
+  if (!herramienta) return { error: "iComfly no tiene habilitado el envío de archivos multimedia en el conector de esta tienda." };
   const llamada = armarLlamadaMedia(herramienta, { telefono, ...media });
-  if ("error" in llamada) return { error: llamada.error, botPausado: await pausa };
-  const [botPausado, r] = await Promise.all([pausa, herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args)]);
-  if ("error" in r) return { error: r.error, botPausado };
+  if ("error" in llamada) return { error: llamada.error };
+  const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
+  if ("error" in r) return { error: r.error };
   despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
-  return { botPausado };
+  return {};
 }
 
 /**

@@ -341,7 +341,8 @@ async function enviarConReintentos(
 export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
-): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string }> {
+): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string; tiempos?: TiemposEnvio }> {
+  const t0 = Date.now();
   const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { error: "Escribe el mensaje." };
@@ -349,12 +350,15 @@ export async function enviarTextoChat(
     return {
       error: "El mensaje es demasiado largo (máximo 4,000 caracteres).",
     };
+  const tPermiso = Date.now();
   const d = await paraEscribir(destino);
   if ("error" in d) return d;
+  const tResuelto = Date.now();
   const nombre = usuario.nombre || usuario.email;
   const supabase = createServiceClient();
   const mandar = () => enviarTexto(supabase, d.tiendaId, d.telefono, limpio, { id: usuario.id, nombre });
   const { r, abierta } = await enviarConReintentos(supabase, d, mandar, limpio);
+  const tiempos: TiemposEnvio = { permisoMs: tPermiso - t0, destinoMs: tResuelto - tPermiso, envioMs: Date.now() - tResuelto, totalMs: Date.now() - t0 };
   if (r.error) {
     const deVentana = esErrorDeVentana(r.error);
     // Si tras el reintento iComfly sigue lento o caído, el aviso lo dice sin prometer que se vuelve a intentar solo (ya se intentó).
@@ -365,6 +369,7 @@ export async function enviarTextoChat(
       return {
         error: "iComfly no dejó enviar el mensaje aunque la ventana de 24 h está abierta. Vuelve a intentarlo en un momento.",
         detalle: r.error,
+        tiempos,
       };
     return {
       error: deVentana
@@ -374,13 +379,23 @@ export async function enviarTextoChat(
       ...(deVentana ? { detalle: r.error } : {}),
     };
   }
-  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
-    accion: "chat_tienda_mensaje",
-    entidad: "tiendas",
-    entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}`,
-  })]);
-  return {};
+  // Lo que sigue (quitar el «no leído» y la auditoría) no hace esperar a la asesora (23 dic 2026): corre cuando la respuesta ya salió.
+  after(async () => {
+    await Promise.all([
+      yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      registrarAuditoria({ accion: "chat_tienda_mensaje", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
+    ]);
+  });
+  console.info(`[envio] texto ${d.tiendaNombre}: total ${tiempos.totalMs} ms (permiso ${tiempos.permisoMs}, destino ${tiempos.destinoMs}, envío ${tiempos.envioMs})`);
+  return { tiempos };
+}
+
+/** Cuánto tardó cada parte de un envío, en milisegundos (23 dic 2026: para ver dónde se va el tiempo). */
+export interface TiemposEnvio {
+  permisoMs: number;
+  destinoMs: number;
+  envioMs: number;
+  totalMs: number;
 }
 
 const BUCKET_ADJUNTOS = "whatsapp-importados";
