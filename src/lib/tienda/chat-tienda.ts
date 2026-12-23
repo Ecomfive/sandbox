@@ -397,6 +397,25 @@ export function ventanaAbiertaPorHora(mensajes: MensajeChat[], ahora: number): b
   return Number.isFinite(t) && ahora - t < DIA;
 }
 
+/**
+ * Una falla de la conexión con iComfly que pasa sola (23 dic 2026): su servidor lento o caído (502 a 504) o que no contestó a tiempo. Son los textos de `llamar` (`icomfly.ts`); un error que
+ * dice otra cosa (teléfono no válido, ventana, límite de seguridad) no es de este tipo.
+ */
+export const esFallaPasajeraDeIcomfly = (error: string | null | undefined) => /est[aá] lento o ca[ií]do|tard[oó] demasiado en responder/i.test(error ?? "");
+
+const sinAdornos = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Si un texto que se mandó y dio error en realidad salió (23 dic 2026): antes de volver a mandarlo tras una falla pasajera, se mira la conversación. Cuenta como «salió» un mensaje nuestro (no del
+ * cliente) con el mismo texto que no esté fallido y que se haya visto desde `desde` (ms); sin hora no se sabe, y entonces se da por salido: mandar dos veces el mismo mensaje es peor que no reintentar.
+ */
+export function yaSalioElMensaje(mensajes: MensajeChat[], texto: string, desde: number): boolean {
+  const buscado = sinAdornos(texto);
+  return mensajes
+    .slice(-8)
+    .some((m) => m.de !== "cliente" && m.tipo.toLowerCase() === "text" && !/^(failed|error|undelivered)$/i.test(m.estado ?? "") && sinAdornos(m.texto) === buscado && (!m.vistoEn || !Number.isFinite(Date.parse(m.vistoEn)) || Date.parse(m.vistoEn) >= desde));
+}
+
 /** Si un error de iComfly al mandar texto es por la ventana de 24 h (entonces hace falta una plantilla). */
 /**
  * El límite de seguridad del conector de iComfly (16 dic 2026, una asesora de Oferfy: «Límite de seguridad del conector (no es una falla ni una caída de iComfly)… cada 2 min al mismo
