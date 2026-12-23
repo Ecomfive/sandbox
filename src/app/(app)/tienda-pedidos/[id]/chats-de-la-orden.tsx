@@ -1,17 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
 import { BotonLlamarSiHay } from "@/components/tienda/llamadas-pedido";
 import { Button } from "@/components/ui/button";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { useCodigoPais } from "@/components/pais-contexto";
-import { leerDelServidor } from "@/lib/lecturas/leer";
 import { formatearTelefono, telefonoDeTexto } from "@/lib/tienda/telefono-visible";
 import type { OtroChatDelPedido } from "../chat-actions";
-import { quitarChatDelPedido } from "../chat-actions";
+import { quitarChatDelPedido, volverAPonerChatDelPedido } from "../chat-actions";
 import { cambiarTelefonoPedido, editarTelefonoPedido } from "../gestion-actions";
 import { useRecargarFicha } from "./recargar-ficha";
 
@@ -20,7 +19,10 @@ import { useRecargarFicha } from "./recargar-ficha";
  * Jhokser). `chatInicial`: la conversación desde la que se llegó, si no es la del teléfono del pedido.
  *
  * Arriba del chat se ve el número completo de ese chat (17 dic 2026, pedido de Jhokser) y se puede corregir: en el chat del pedido, «Cambiar» (en Shopify y en el sistema); en el de
- * otro número, «Usar este número en el pedido» (el número equivocado deja de salir) o «No es de este pedido». Si los dos números son buenos no hay que hacer nada: los dos chats siguen.
+ * otro número, «Usar este número en el pedido» (el teléfono de antes sigue en «Cliente y dirección») o «No es de este pedido». Si los dos números son buenos no hay que hacer nada: los dos chats siguen.
+ *
+ * Un chat que una asesora quitó de arriba vuelve a salir, con el número de mensajes por responder, si el cliente escribe de nuevo o si se abre el pedido desde ese chat; ahí mismo se puede
+ * «Volver a ponerlo arriba» (22 dic 2026, pedido de Jhokser). Los chats los carga la ficha (`useChatsDelPedido`): son los mismos de la lista de números de «Cliente y dirección».
  */
 export function ChatsDeLaOrden({
   ordenId,
@@ -29,6 +31,8 @@ export function ChatsDeLaOrden({
   puedeEscribir,
   respaldo,
   chatInicial = null,
+  chats,
+  recargarChats,
 }: {
   ordenId: string;
   nombre: string | null;
@@ -37,44 +41,30 @@ export function ChatsDeLaOrden({
   puedeEscribir: boolean;
   respaldo: ReactNode;
   chatInicial?: number | null;
+  /** Todos los números del pedido (`useChatsDelPedido`). */
+  chats: OtroChatDelPedido[];
+  recargarChats: () => Promise<unknown>;
 }) {
   const router = useRouter();
   const recargarFicha = useRecargarFicha();
   const { mostrarToast } = useToast();
   const codigoPais = useCodigoPais();
-  const [otros, setOtros] = useState<OtroChatDelPedido[]>([]);
+  // Los que salen como botón arriba: los que nadie quitó y los quitados que tienen algo nuevo (o desde los que se abrió el pedido).
+  const otros = chats.filter((x) => x.arriba && x.conversacion !== null);
   // null = el chat del teléfono del pedido.
   const [elegido, setElegido] = useState<number | null>(null);
+  const [inicialAplicado, setInicialAplicado] = useState(false);
+  // El chat desde el que se llegó se muestra en cuanto se sabe cuáles hay.
+  if (!inicialAplicado && chatInicial !== null && otros.some((x) => x.conversacion === chatInicial)) {
+    setInicialAplicado(true);
+    setElegido(chatInicial);
+  }
   const [editando, setEditando] = useState(false);
   const [texto, setTexto] = useState("");
   const [confirmando, setConfirmando] = useState<"usar" | "quitar" | null>(null);
   const [ocupado, empezar] = useTransition();
   // Lo que se acaba de guardar, mientras la ficha vuelve a leer el pedido.
   const [guardado, setGuardado] = useState<string | null>(null);
-
-  const cargarOtros = useCallback(
-    (inicial: number | null) =>
-      leerDelServidor("chatsDelPedido", ordenId)
-        .then((r) => {
-          setOtros(r);
-          setElegido(inicial !== null && r.some((x) => x.conversacion === inicial) ? inicial : null);
-        })
-        .catch(() => undefined),
-    [ordenId],
-  );
-  useEffect(() => {
-    let vivo = true;
-    leerDelServidor("chatsDelPedido", ordenId)
-      .then((r) => {
-        if (!vivo) return;
-        setOtros(r);
-        if (chatInicial !== null && r.some((x) => x.conversacion === chatInicial)) setElegido(chatInicial);
-      })
-      .catch(() => undefined);
-    return () => {
-      vivo = false;
-    };
-  }, [ordenId, chatInicial]);
 
   const otro = otros.find((x) => x.conversacion === elegido) ?? null;
   const telefonoPedido = guardado ?? telefonoDeTexto(telefono, codigoPais);
@@ -90,7 +80,8 @@ export function ChatsDeLaOrden({
     if (nuevo) setGuardado(nuevo);
     setEditando(false);
     setConfirmando(null);
-    void cargarOtros(null);
+    setElegido(null);
+    void recargarChats();
     void recargarFicha?.();
     router.refresh();
   };
@@ -104,13 +95,30 @@ export function ChatsDeLaOrden({
     empezar(async () => alTerminar(await editarTelefonoPedido(ordenId, texto).catch(() => ({ error: "No se pudo cambiar el teléfono." })), nuevo));
   };
   const usarEsteNumero = () => {
-    if (!otro) return;
-    empezar(async () => alTerminar(await cambiarTelefonoPedido(ordenId, otro.conversacion).catch(() => ({ error: "No se pudo cambiar el teléfono." })), otro.telefono));
+    if (!otro || otro.conversacion === null) return;
+    const conversacion = otro.conversacion;
+    empezar(async () => alTerminar(await cambiarTelefonoPedido(ordenId, conversacion).catch(() => ({ error: "No se pudo cambiar el teléfono." })), otro.telefono));
+  };
+  const volverAPonerlo = () => {
+    if (!otro || otro.conversacion === null) return;
+    const conversacion = otro.conversacion;
+    empezar(async () => {
+      const r = await volverAPonerChatDelPedido(ordenId, conversacion).catch(() => ({ error: "No se pudo volver a poner el chat." }) as const);
+      if ("error" in r) {
+        mostrarToast(r.error, "destructive");
+        return;
+      }
+      mostrarToast("El chat volvió a salir arriba del pedido.");
+      await recargarChats();
+      void recargarFicha?.();
+      router.refresh();
+    });
   };
   const quitarEsteChat = () => {
-    if (!otro) return;
+    if (!otro || otro.conversacion === null) return;
+    const conversacion = otro.conversacion;
     empezar(async () => {
-      const r = await quitarChatDelPedido(ordenId, otro.conversacion).catch(() => ({ error: "No se pudo quitar el chat." }) as const);
+      const r = await quitarChatDelPedido(ordenId, conversacion).catch(() => ({ error: "No se pudo quitar el chat." }) as const);
       alTerminar("error" in r ? r : { ok: true, texto: "Ese chat ya no sale en este pedido." }, null);
     });
   };
@@ -125,6 +133,12 @@ export function ChatsDeLaOrden({
           {otros.map((x) => (
             <button key={x.conversacion} type="button" aria-pressed={otro?.conversacion === x.conversacion} onClick={() => setElegido(x.conversacion)} className={boton(otro?.conversacion === x.conversacion)}>
               Otro número{x.cola ? ` ····${x.cola}` : ""}
+              {x.pendientes > 0 && (
+                <span className="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-4 font-bold text-background">
+                  {x.pendientes}
+                  <span className="sr-only"> {x.pendientes === 1 ? "mensaje sin responder" : "mensajes sin responder"}</span>
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -137,11 +151,16 @@ export function ChatsDeLaOrden({
               <span className="font-semibold tabular-nums text-foreground">{otro.telefono ? formatearTelefono(otro.telefono) : `····${otro.cola ?? "—"}`}</span>
               {telefonoPedido && <span className="text-muted-foreground">· el pedido tiene {formatearTelefono(telefonoPedido)}</span>}
             </p>
+            {otro.descartado && (
+              <p className="m-0 text-foreground">
+                Este chat estaba quitado de arriba del pedido{otro.pendientes > 0 ? ", pero el cliente escribió de nuevo." : "."} Si no lo vuelves a poner, solo sale cuando el cliente escriba.
+              </p>
+            )}
             {puedeEscribir &&
               (confirmando ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-foreground">
-                    {confirmando === "usar" ? "Se cambia el teléfono del pedido en Shopify y en el sistema, y el otro número deja de salir aquí." : "Este chat deja de salir en este pedido (no cambia nada más)."}
+                    {confirmando === "usar" ? "Se cambia el teléfono del pedido en Shopify y en el sistema. El número de antes sigue en «Cliente y dirección»." : "Este chat deja de salir arriba en este pedido (no cambia nada más). Si el cliente vuelve a escribir desde ahí, vuelve a salir."}
                   </span>
                   <Button type="button" onClick={confirmando === "usar" ? usarEsteNumero : quitarEsteChat} disabled={ocupado} className="h-8 px-3 text-xs">
                     {ocupado ? "Guardando…" : "Sí, hacerlo"}
@@ -152,14 +171,21 @@ export function ChatsDeLaOrden({
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
+                  {otro.descartado && (
+                    <Button type="button" onClick={volverAPonerlo} disabled={ocupado} className="h-8 px-3 text-xs">
+                      {ocupado ? "Guardando…" : "Volver a ponerlo arriba"}
+                    </Button>
+                  )}
                   {otro.telefono && (
-                    <Button type="button" onClick={() => setConfirmando("usar")} className="h-8 px-3 text-xs">
+                    <Button type="button" variant={otro.descartado ? "secondary" : "primary"} onClick={() => setConfirmando("usar")} disabled={ocupado} className="h-8 px-3 text-xs">
                       Usar este número en el pedido
                     </Button>
                   )}
-                  <Button type="button" variant="secondary" onClick={() => setConfirmando("quitar")} className="h-8 px-3 text-xs">
-                    No es de este pedido
-                  </Button>
+                  {!otro.descartado && (
+                    <Button type="button" variant="secondary" onClick={() => setConfirmando("quitar")} disabled={ocupado} className="h-8 px-3 text-xs">
+                      No es de este pedido
+                    </Button>
+                  )}
                   <span className="text-muted-foreground">Si los dos números son buenos, déjalos: los dos chats siguen.</span>
                 </div>
               ))}
@@ -208,7 +234,7 @@ export function ChatsDeLaOrden({
       </div>
       <div className="min-h-0 flex-1">
         {otro ? (
-          <ChatTienda key={otro.conversacion} destino={{ tienda: otro.tiendaId, conversacion: otro.conversacion }} nombreCliente={nombre} puedeEscribir={puedeEscribir} />
+          <ChatTienda key={otro.conversacion} destino={{ tienda: otro.tiendaId, conversacion: otro.conversacion! }} nombreCliente={nombre} puedeEscribir={puedeEscribir} />
         ) : (
           <ChatTienda key="pedido" destino={{ pedido: ordenId }} nombreCliente={nombre} puedeEscribir={puedeEscribir} respaldo={respaldo} />
         )}
