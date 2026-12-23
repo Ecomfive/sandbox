@@ -8,7 +8,7 @@ const base: FilaReporteria = {
   etiquetas: null, preparacion: null, notas: null, cliente: "Persona Inventada", telefono: null, provincia: null, corregimiento: null, direccion: null, zona: null,
   producto: "Producto", sku: null, cantidad: 1, venta: 30, estado: "entregada", estadoMatriz: null, verificado: null, courier: null, fechaEnvio: null, resultado: null,
   motivo: null, delivery: null, formaPago: "YAPPY", mesCobro: null, pagadoDelivery: null, costo: 8, costoFuente: "matriz", montoEnvio: 3.5, montoEnvioSe: null,
-  devueltosSe: null, fechaDevolucion: null, cambioMonto: null, cambioFormaPago: null, cambioEnvio: null, sinRetiro: false, facturado: false, factura: null, bloque: null, editadas: [],
+  devueltosSe: null, fechaDevolucion: null, cambioMonto: null, cambioFormaPago: null, cambioEnvio: null, facturado: false, factura: null, bloque: null, editadas: [],
 };
 const f = (o: Partial<FilaReporteria>): FilaReporteria => ({ ...base, ...o });
 

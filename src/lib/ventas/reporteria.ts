@@ -52,8 +52,6 @@ export interface FilaReporteria {
   cambioMonto: number | null;
   cambioFormaPago: string | null;
   cambioEnvio: number | null;
-  /** Se reembolsó y el cliente se queda el producto: no hay que esperar una devolución (23 dic 2026; viene de Cambios y reembolsos y de Defectuosos). */
-  sinRetiro: boolean;
   facturado: boolean;
   factura: string | null;
   bloque: string | null;

@@ -16,7 +16,6 @@ import { leerQuickbooksAhora } from "../cierre-mes/quickbooks/actions";
 import { leerMondayAhora } from "../deliverys/monday/actions";
 import { correrTareaAhora } from "../panel-financiero/tareas/actions";
 import { actualizarDesdeEffi } from "../publicaciones-effi/actions";
-import { ImportarMatriz } from "../tienda-reporteria/importar-matriz";
 import { traerProductosShopify } from "../tienda-tiendas/productos/actions";
 import { sincronizarTiendaAhora } from "../ventas-tiendas/pipeline/actions";
 import { ContenidoVentana, type ExtrasVentanas } from "./ventana-datos";
@@ -91,7 +90,6 @@ export function PanelDatos({ fuentes, usaExtension, extras }: { fuentes: Fuente[
   const { mostrarToast } = useToast();
   const [filtro, setFiltro] = useState<FiltroFuentes>("todas");
   const [corriendo, setCorriendo] = useState<string | null>(null);
-  const [matriz, setMatriz] = useState(false);
   // La actualización que se hace aquí mismo, en una ventana (19 nov 2026: Dropi, Drop, Dunamixfy, Servientrega, Tu Winner y los Excel), y si va en marcha.
   const [abierta, setAbierta] = useState<ConVentana | null>(null);
   const [ventanaEnMarcha, setVentanaEnMarcha] = useState(false);
@@ -220,11 +218,6 @@ export function PanelDatos({ fuentes, usaExtension, extras }: { fuentes: Fuente[
                           {enMarcha ? "Actualizando…" : f.accion.texto}
                         </button>
                       )}
-                      {f.accion?.tipo === "matriz" && (
-                        <button type="button" className={boton} disabled={corriendo !== null} onClick={() => setMatriz(true)}>
-                          {f.accion.texto}
-                        </button>
-                      )}
                       {f.accion?.tipo === "ventana" && (
                         <button type="button" className={boton} disabled={corriendo !== null} onClick={() => setAbierta(f.accion as ConVentana)}>
                           {f.accion.texto}
@@ -253,23 +246,6 @@ export function PanelDatos({ fuentes, usaExtension, extras }: { fuentes: Fuente[
 
       <Ventana abierto={abierta !== null} alCerrar={cerrarVentana} titulo={abierta?.titulo ?? ""} ancho={abierta?.ventana.tipo === "dropi" || abierta?.ventana.tipo === "excel" ? "xl" : "lg"}>
         {abierta && <ContenidoVentana key={JSON.stringify(abierta.ventana)} ventana={abierta.ventana} extras={extras} alCambiarEnMarcha={setVentanaEnMarcha} />}
-      </Ventana>
-
-      <Ventana
-        abierto={matriz}
-        alCerrar={() => {
-          setMatriz(false);
-          router.refresh();
-        }}
-        titulo="Actualizar desde la Matriz"
-        ancho="md"
-      >
-        <ImportarMatriz
-          alTerminar={() => {
-            setMatriz(false);
-            router.refresh();
-          }}
-        />
       </Ventana>
     </div>
   );

@@ -49,6 +49,8 @@ export interface LineaVenta {
   costo_excel: number | null;
   /** Envío prioritario, garantía extendida…: no es mercancía y no lleva costo. */
   es_servicio: boolean;
+  /** Lo que queda en el pedido si se editó en Shopify; sin el campo, la misma cantidad. */
+  cantidad_vigente?: number;
 }
 
 /** Datos de la persona que compró. Sensibles: viajan aparte y se guardan en su propia tabla. */

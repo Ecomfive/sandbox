@@ -539,12 +539,13 @@ export async function enviarAdjuntoChat(
       ...(deVentana ? { detalle: r.error } : {}),
     };
   }
-  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
-    accion: "chat_tienda_media",
-    entidad: "tiendas",
-    entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}`,
-  })]);
+  // Quitar el «no leído» y la auditoría no hacen esperar a la asesora (23 dic 2026): corren cuando la respuesta ya salió.
+  after(async () => {
+    await Promise.all([
+      yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      registrarAuditoria({ accion: "chat_tienda_media", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
+    ]);
+  });
   return {};
 }
 
@@ -604,12 +605,12 @@ export async function enviarPlantillaChat(
     nombre: usuario.nombre || usuario.email,
   });
   if ("error" in res) return res;
-  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
-    accion: "chat_tienda_plantilla",
-    entidad: "tiendas",
-    entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)`,
-  })]);
+  after(async () => {
+    await Promise.all([
+      yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      registrarAuditoria({ accion: "chat_tienda_plantilla", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)` }).catch(() => undefined),
+    ]);
+  });
   return {};
 }
 

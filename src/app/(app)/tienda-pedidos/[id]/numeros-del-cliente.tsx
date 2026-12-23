@@ -12,7 +12,7 @@ import { useRecargarFicha } from "./recargar-ficha";
  * Los demás números por los que se escribió este pedido, en «Cliente y dirección» (22 dic 2026, pedido de Jhokser): el que el cliente usó nombrando el pedido y los teléfonos que el pedido tuvo antes.
  * Quedan aquí aunque una asesora los quite de arriba del chat; solo cambia cuál es el principal. Un chat quitado se puede volver a poner arriba desde aquí.
  */
-export function NumerosDelCliente({ ordenId, chats, puedeEscribir, recargar }: { ordenId: string; chats: OtroChatDelPedido[]; puedeEscribir: boolean; recargar: () => Promise<unknown> }) {
+export function NumerosDelCliente({ ordenId, chats, puedeEscribir, recargar, alAbrir }: { ordenId: string; chats: OtroChatDelPedido[]; puedeEscribir: boolean; recargar: () => Promise<unknown>; /** Abre el chat de ese número a la derecha. */ alAbrir: (conversacion: number) => void }) {
   const router = useRouter();
   const recargarFicha = useRecargarFicha();
   const { mostrarToast } = useToast();
@@ -43,8 +43,15 @@ export function NumerosDelCliente({ ordenId, chats, puedeEscribir, recargar }: {
           const numero = c.telefono ? formatearTelefono(c.telefono) : c.cola ? `····${c.cola}` : "Sin número";
           return (
             <li key={`${c.conversacion ?? "sin"}-${c.telefono ?? c.cola ?? i}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-semibold tabular-nums">{numero}</span>
-              <span className="text-xs text-muted-foreground">{c.motivo === "cita" ? "escribió nombrando este pedido" : "antes era el teléfono del pedido"}</span>
+              {c.conversacion !== null ? (
+                <button type="button" onClick={() => alAbrir(c.conversacion!)} title="Abrir el chat de este número" className={`cursor-pointer rounded font-semibold text-primario tabular-nums underline-offset-2 hover:underline ${anilloFoco}`}>
+                  {numero}
+                  <span className="sr-only"> (abrir su chat)</span>
+                </button>
+              ) : (
+                <span className="font-semibold tabular-nums">{numero}</span>
+              )}
+              <span className="text-xs text-muted-foreground">{c.motivo === "cita" ? "escribió nombrando este pedido" : "antes era el teléfono del pedido"}{c.conversacion === null ? " · sin chat todavía" : ""}</span>
               {c.pendientes > 0 && (
                 <span className="text-xs font-medium text-destructive">
                   {c.pendientes} {c.pendientes === 1 ? "mensaje sin responder" : "mensajes sin responder"}

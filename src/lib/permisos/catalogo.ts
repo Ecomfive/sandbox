@@ -101,6 +101,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "tienda-asesores", etiqueta: "Asesores de tienda (rendimiento)" },
       { clave: "tienda-jornada", etiqueta: "Jornada de asesores (horarios y horas)" },
       { clave: "tienda-reporteria", etiqueta: "Reportería de pedidos" },
+      { clave: "tienda-reporteria-acreditar", etiqueta: "Reportería: acreditar pagos" },
       { clave: "tienda-confirmacion", etiqueta: "Confirmación de tienda" },
       { clave: "tienda-logistica", etiqueta: "Logística de tienda" },
       { clave: "despacho-ciudad", etiqueta: "Envíos Delivery" },

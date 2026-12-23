@@ -18,6 +18,7 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   despacho_pedidos_inventario: "despacho-pedir-inventario",
   despacho_retiros_bodega: "despacho-pedir-inventario",
   despacho_pistoleo: "despacho",
+  rep_pedidos: "tienda-reporteria",
   fin_movimientos: "libro-movimientos",
   fin_reparto_plantillas: "libro-movimientos",
   fin_reglas: "libro-movimientos",
