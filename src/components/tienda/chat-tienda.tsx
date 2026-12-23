@@ -33,7 +33,9 @@ import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { ChatIcon } from "@/lib/nav-icons";
 import { alSalirAlgo, encolarSalida, limpiarEnviadas, quitarSalida, reintentarSalida, useSalidaChat, type Salida } from "./cola-salida-chat";
+import { debePreguntarIA } from "@/lib/tienda/ia-chat";
 import { ControlBotChat } from "./control-bot-chat";
+import { guardarDecisionIA, leerDecisionIA } from "./decision-ia-chat";
 import {
   ACEPTAR_ADJUNTOS_CHAT,
   EnviarAdjuntoChat,
@@ -496,6 +498,8 @@ export function ChatTienda({
   // Lo que se está mandando (23 dic 2026): sale al instante en la conversación y se manda por detrás.
   const salidas = useSalidaChat(clave);
   const [texto, setTexto] = useState("");
+  // Después de escribirle al cliente con la IA activa se le pregunta a la asesora si la apaga (23 dic 2026).
+  const [preguntaIA, setPreguntaIA] = useState(false);
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
   const [adjunto, setAdjunto] = useState<File | null>(null);
@@ -644,12 +648,17 @@ export function ChatTienda({
 
   const ventana = ventana24(chat.mensajes, ahora);
   const escribir = puedeEscribir && chat.puedeEnviar;
+  /** Si la IA sigue activa y nadie ha decidido hace poco qué hacer con ella en este chat, se pregunta. */
+  function preguntarPorLaIA() {
+    if (chat?.estado === "ok" && debePreguntarIA({ botPausado: chat.botPausado, decididoEn: leerDecisionIA(clave), ahora: Date.now() })) setPreguntaIA(true);
+  }
   async function enviar() {
     const t = texto.trim();
     if (!t || ocupado || espera) return;
     // Un mensaje al cliente sale al instante en el chat y se manda por detrás (la nota interna sigue como antes).
     if (!nota) {
       encolarSalida(clave, destino, { tipo: "texto", texto: t }, nombreCliente);
+      preguntarPorLaIA();
       setTexto("");
       setError(null);
       setDetalleError(null);
@@ -894,6 +903,37 @@ export function ChatTienda({
             )}
           </div>
         )}
+        {preguntaIA && !chat.botPausado && (
+          <div role="group" aria-label="La IA de este chat" className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
+            <span className="flex items-start gap-1.5 font-medium text-foreground">
+              <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
+              Le escribiste al cliente y la IA sigue activa en este chat. ¿La apagas mientras hablas con él?
+            </span>
+            <span className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  guardarDecisionIA(clave);
+                  setPreguntaIA(false);
+                  void cambiarBot(true);
+                }}
+                className={`min-h-9 rounded-md border border-foreground bg-foreground px-3 text-xs font-medium text-background ${anilloFoco}`}
+              >
+                Apagar la IA
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  guardarDecisionIA(clave);
+                  setPreguntaIA(false);
+                }}
+                className={`min-h-9 rounded-md border border-border-control bg-card px-3 text-xs font-medium ${anilloFoco}`}
+              >
+                Dejarla activa
+              </button>
+            </span>
+          </div>
+        )}
         {espera && (
           <div role="status" className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
             <span className="flex items-start gap-1.5 font-medium text-foreground">
@@ -914,6 +954,7 @@ export function ChatTienda({
             alEnviar={(e) => {
               setPlantillas(false);
               encolarSalida(clave, destino, { tipo: "plantilla", ...e }, nombreCliente);
+              preguntarPorLaIA();
             }}
           />
         )}
@@ -925,6 +966,7 @@ export function ChatTienda({
             alCerrar={() => setAdjunto(null)}
             alConfirmar={(pie) => {
               encolarSalida(clave, destino, { tipo: "archivo", archivo: adjunto, pie }, nombreCliente);
+              preguntarPorLaIA();
               setAdjunto(null);
             }}
           />
@@ -1076,11 +1118,6 @@ export function ChatTienda({
               : "conversacion" in destino
                 ? "iComfly no entrega el número de este chat: respóndelo en iComfly."
                 : "El pedido no tiene un teléfono válido para escribirle."}
-          </p>
-        )}
-        {escribir && (
-          <p className="m-0 text-[10.5px] text-muted-foreground">
-            Al escribir tú, el bot se pausa en este chat.
           </p>
         )}
       </div>
