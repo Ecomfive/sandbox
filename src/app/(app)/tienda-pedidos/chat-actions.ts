@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
+import { conTtl } from "@/lib/cache-ttl";
 import { compartida } from "@/lib/compartir-lectura";
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { getPaisActual } from "@/lib/pais";
@@ -61,6 +62,26 @@ const MODULOS_DE_LISTAS = ["tienda-pedidos", "tienda-confirmacion"];
 const modulosDe = (d: DestinoChat) => (esConversacion(d) ? MODULOS_DE_LISTAS : [MODULO]);
 const deDonde = (d: DestinoChat) => (esConversacion(d) ? "desde la lista de chats" : "desde la ficha del pedido");
 
+type ClienteBase = ReturnType<typeof createServiceClient>;
+
+/**
+ * Las tiendas de un país (id y nombre): casi nunca cambian, así que se guardan unos segundos. Antes, buscar la tienda era un viaje a la base en cada envío (23 dic 2026, pedido de Jhokser:
+ * que el envío salga lo más rápido posible; medido en producción, ubicar el chat tardaba unos 650 ms).
+ */
+const tiendasDelPais = conTtl(60_000, (paisId: string) => paisId, async (paisId: string, supabase: ClienteBase) => {
+  const { data, error } = await supabase.from("tiendas").select("id, nombre").eq("pais_id", paisId);
+  if (error) throw new Error("No se pudieron leer las tiendas.");
+  return (data ?? []).map((t) => ({ id: t.id as string, nombre: t.nombre as string }));
+});
+
+/** Si la tienda tiene iComfly conectado. Solo se guarda el «sí» (15 s): una tienda recién conectada se ve al instante y, si se desconecta, el envío falla igual en iComfly. */
+const tiendaConectada = conTtl(
+  15_000,
+  (tiendaId: string) => tiendaId,
+  async (tiendaId: string, supabase: ClienteBase) => !!(await conexionesIcomfly(supabase, [tiendaId]))?.get(tiendaId)?.conectado,
+  { esValido: (conectada) => conectada },
+);
+
 async function resolver(
   destino: DestinoChat,
 ): Promise<
@@ -75,28 +96,26 @@ async function resolver(
   if (esConversacion(destino)) {
     const conversacion = Number(destino.conversacion);
     if (!UUID.test(String(destino.tienda)) || !Number.isSafeInteger(conversacion) || conversacion <= 0) return { estado: "no_existe" };
-    const { data: t } = await supabase.from("tiendas").select("id, nombre").eq("id", destino.tienda).eq("pais_id", pais.id).maybeSingle();
-    if (!t || (await sinAccesoATiendas(supabase, [t.id as string]))) return { estado: "no_existe" };
-    const con = await conexionesIcomfly(supabase, [t.id as string]);
-    if (!con?.get(t.id as string)?.conectado) return { estado: "sin_conexion", tiendaNombre: t.nombre as string };
-    const { data: guardado } = await supabase.from("tienda_chat_conversaciones").select("telefono").eq("tienda_id", t.id).eq("conversacion_id", conversacion).maybeSingle();
-    return { tiendaId: t.id as string, tiendaNombre: t.nombre as string, telefono: telefonoCompleto((guardado?.telefono as string | null) ?? null, pais.codigo), conversacion };
+    const t = (await tiendasDelPais(pais.id, supabase)).find((x) => x.id === destino.tienda);
+    if (!t) return { estado: "no_existe" };
+    // El acceso, la conexión y el teléfono guardado no dependen uno de otro: se piden a la vez.
+    const [sinAcceso, conectada, { data: guardado }] = await Promise.all([
+      sinAccesoATiendas(supabase, [t.id]),
+      tiendaConectada(t.id, supabase),
+      supabase.from("tienda_chat_conversaciones").select("telefono").eq("tienda_id", t.id).eq("conversacion_id", conversacion).maybeSingle(),
+    ]);
+    if (sinAcceso) return { estado: "no_existe" };
+    if (!conectada) return { estado: "sin_conexion", tiendaNombre: t.nombre };
+    return { tiendaId: t.id, tiendaNombre: t.nombre, telefono: telefonoCompleto((guardado?.telefono as string | null) ?? null, pais.codigo), conversacion };
   }
   if (!UUID.test(String(destino?.pedido))) return { estado: "no_existe" };
   // Solo la tienda y el teléfono, no la ficha entera (3 dic 2026: el chat se sentía lento).
-  const orden = await pedidoParaChat(supabase, destino.pedido, pais.id);
+  const [orden, tiendas] = await Promise.all([pedidoParaChat(supabase, destino.pedido, pais.id), tiendasDelPais(pais.id, supabase)]);
   if (!orden) return { estado: "no_existe" };
-  const { data: t } = await supabase
-    .from("tiendas")
-    .select("id, nombre")
-    .eq("pais_id", pais.id)
-    .ilike("nombre", orden.tienda)
-    .limit(1)
-    .maybeSingle();
+  const buscada = orden.tienda.toLowerCase();
+  const t = tiendas.find((x) => x.nombre.toLowerCase() === buscada);
   if (!t) return { estado: "sin_conexion", tiendaNombre: orden.tienda };
-  const con = await conexionesIcomfly(supabase, [t.id as string]);
-  if (!con?.get(t.id as string)?.conectado)
-    return { estado: "sin_conexion", tiendaNombre: t.nombre as string };
+  if (!(await tiendaConectada(t.id, supabase))) return { estado: "sin_conexion", tiendaNombre: t.nombre };
   const telefono = telefonoParaIcomfly(
     orden.telefono,
     pais.codigo,
@@ -343,22 +362,32 @@ export async function enviarTextoChat(
   texto: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string; tiempos?: TiemposEnvio }> {
   const t0 = Date.now();
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+  // El permiso y ubicar el chat no dependen uno del otro: se piden a la vez (23 dic 2026). Si no hay permiso, lanza antes de usar nada de lo ubicado.
+  let permisoMs = 0;
+  let destinoMs = 0;
+  const [usuario, d] = await Promise.all([
+    requireAlgunModulo(modulosDe(destino), true).then((u) => {
+      permisoMs = Date.now() - t0;
+      return u;
+    }),
+    paraEscribir(destino).then((x) => {
+      destinoMs = Date.now() - t0;
+      return x;
+    }),
+  ]);
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { error: "Escribe el mensaje." };
   if (limpio.length > 4000)
     return {
       error: "El mensaje es demasiado largo (máximo 4,000 caracteres).",
     };
-  const tPermiso = Date.now();
-  const d = await paraEscribir(destino);
   if ("error" in d) return d;
   const tResuelto = Date.now();
   const nombre = usuario.nombre || usuario.email;
   const supabase = createServiceClient();
   const mandar = () => enviarTexto(supabase, d.tiendaId, d.telefono, limpio, { id: usuario.id, nombre });
   const { r, abierta } = await enviarConReintentos(supabase, d, mandar, limpio);
-  const tiempos: TiemposEnvio = { permisoMs: tPermiso - t0, destinoMs: tResuelto - tPermiso, envioMs: Date.now() - tResuelto, totalMs: Date.now() - t0 };
+  const tiempos: TiemposEnvio = { permisoMs, destinoMs, envioMs: Date.now() - tResuelto, totalMs: Date.now() - t0 };
   if (r.error) {
     const deVentana = esErrorDeVentana(r.error);
     // Si tras el reintento iComfly sigue lento o caído, el aviso lo dice sin prometer que se vuelve a intentar solo (ya se intentó).
@@ -445,8 +474,7 @@ export async function enviarAdjuntoChat(
   nombre: string,
   pie: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
-  const d = await paraEscribir(destino);
+  const [usuario, d] = await Promise.all([requireAlgunModulo(modulosDe(destino), true), paraEscribir(destino)]);
   if ("error" in d) return d;
   const carpeta = `tienda-chat/${d.tiendaId}/`;
   if (!rutaEnCarpeta(ruta, carpeta)) return { error: "Archivo no válido." };
@@ -566,8 +594,7 @@ export async function enviarPlantillaChat(
   destino: DestinoChat,
   plantilla: { nombre: string; idioma: string; valores: string[] },
 ): Promise<{ error?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
-  const d = await paraEscribir(destino);
+  const [usuario, d] = await Promise.all([requireAlgunModulo(modulosDe(destino), true), paraEscribir(destino)]);
   if ("error" in d) return d;
   const supabase = createServiceClient();
   const res = await validarYEnviarPlantilla(supabase, d.tiendaId, d.telefono, plantilla, {
