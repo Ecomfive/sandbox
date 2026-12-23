@@ -65,7 +65,7 @@ const POR_TANDA = 6;
  */
 export async function revisarDudososConIA(): Promise<{ error: string } | { revisados: number; mismos: number; parecidos: number; distintos: number; quedan: number }> {
   const usuario = await requireModuloEscritura("analisis-competencia");
-  if (!proveedorTexto()) return { error: "No hay una IA conectada (la clave OPENAI_API_KEY o ANTHROPIC_API_KEY en Vercel)." };
+  if (!(await proveedorTexto())) return { error: "No hay una IA conectada (la clave OPENAI_API_KEY o ANTHROPIC_API_KEY en Vercel)." };
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const plataforma = await getPlataformaActual(pais.codigo);

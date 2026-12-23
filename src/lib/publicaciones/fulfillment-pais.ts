@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { montoConSimbolo } from "@/lib/moneda/simbolo";
 import { monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { fulfillmentFijo } from "./publicacion";
+import { esEspacioPrincipal } from "@/lib/espacios/registro";
 
 /** El mayor fulfillment que se acepta (alcanza para colones y pesos; la columna admite hasta 99 999.99). */
 export const MAX_FULFILLMENT = 99999.99;
@@ -58,6 +59,8 @@ async function fulfillmentDropi(supabase: SupabaseClient, paisId: string): Promi
     const dropi = (filas ?? []).find((f) => (f.plataformas as unknown as { nombre: string } | null)?.nombre?.trim().toLowerCase() === "dropi");
     if (dropi) return { codigo, monto: dropi.fulfillment === null || dropi.fulfillment === undefined ? null : Number(dropi.fulfillment), moneda: String(dropi.fulfillment_moneda ?? "USD") };
   }
+  // El valor del catálogo de países es la tarifa del Espacio 1: en otro espacio, sin la suya en Configuración, no hay ninguna.
+  if (!(await esEspacioPrincipal())) return { codigo, monto: null, moneda: "USD" };
   if (p && "fulfillment" in p) return { codigo, monto: p.fulfillment === null || p.fulfillment === undefined ? null : Number(p.fulfillment), moneda: "USD" };
   return { codigo, monto: fulfillmentFijo(codigo || null), moneda: "USD" };
 }

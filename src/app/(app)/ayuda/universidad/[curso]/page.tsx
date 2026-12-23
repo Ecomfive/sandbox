@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { EtiquetaMiga } from "@/components/migas/etiqueta-miga";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
-import { APROBAR_DESDE, cursoParaAlumno, cursosPara } from "@/lib/ayuda/cursos";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
+import { APROBAR_DESDE, cursoParaAlumno } from "@/lib/ayuda/cursos";
 import { cargarProgreso, requireSesion } from "../../datos-ayuda";
 import { CursoInteractivo } from "./curso-interactivo";
 
@@ -13,7 +14,7 @@ export const metadata = { title: "Curso" };
 export default async function CursoPage({ params }: { params: Promise<{ curso: string }> }) {
   const { curso: id } = await params;
   const usuario = await requireSesion();
-  const curso = cursosPara(usuario.modulos).find((c) => c.id === id);
+  const curso = (await ayudaDelEspacio()).cursosPara(usuario.modulos).find((c) => c.id === id);
   if (!curso) notFound();
   const progreso = (await cargarProgreso(usuario.id))?.get(curso.id) ?? null;
   return (

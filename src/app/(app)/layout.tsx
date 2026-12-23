@@ -8,6 +8,7 @@ import { LatidoPresencia } from "@/components/latido-presencia";
 import { AvisoPedidosNuevos } from "@/components/tienda/aviso-pedidos-nuevos";
 import { AvisoInactividad } from "@/components/aviso-inactividad";
 import { AvisoPersonal } from "@/components/aviso-personal";
+import { AvisoSalidaChat } from "@/components/tienda/aviso-salida-chat";
 import { ProveedorPendientesVivos } from "@/components/pendientes-vivos";
 import { ProveedorModulos } from "@/components/modulos-contexto";
 import { ProveedorPais } from "@/components/pais-contexto";
@@ -17,7 +18,9 @@ import { NavBar } from "@/components/nav";
 import { Sidebar } from "@/components/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { TransicionPagina } from "@/components/transicion-pagina";
-import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, irAElegirContrasenaSiFalta } from "@/lib/auth";
+import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, irAElegirContrasenaSiFalta, irSinPerfil } from "@/lib/auth";
+import { espacioDeLaPeticion } from "@/lib/espacios/actual";
+import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { AvisoDosPasos } from "@/components/cuenta/aviso-dos-pasos";
 import { getPaisActual } from "@/lib/pais";
 import { PAISES_CON_RECEPCION, PAISES_QUE_RECIBEN_COMPRAS } from "@/lib/wms/recepcion";
@@ -44,8 +47,12 @@ import {
   conParaTi,
   type PendientesMenu,
 } from "@/lib/contadores-menu";
+import { ProveedorEspacio } from "@/components/espacio-contexto";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
+  // Con los espacios encendidos: quien no está en ninguno no tiene nada que leer. A su portal, si es proveedor o repartidor, o al ingreso.
+  if (aislamientoActivo() && !(await espacioDeLaPeticion())) await irSinPerfil();
   const supabase = createServiceClient();
   // Lo que arma el menú no depende una cosa de la otra: se pide todo a la vez, no una consulta tras otra.
   // El usuario y el país arrancan primero; las plataformas dependen del país y los favoritos del id de la
@@ -124,6 +131,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <ProveedorModulos modulos={usuario?.modulos ?? null}>
     <ProveedorPais codigo={paisActual.codigo}>
+    <ProveedorEspacio listas={await listasDelEspacio()}>
     <ProveedorPendientesVivos>
     <ProveedorDescargaPdf puede={!!usuario && PUEDEN_DESCARGAR_PDF.has(usuario.id)}>
     <ToastProvider>
@@ -134,6 +142,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       )}
       {/* Avisos personales que alguien tiene que atender (Llegada a Puerto, En Bodega, remisiones), en cualquier página (17 nov 2026). */}
       {usuario && <AvisoPersonal />}
+      {usuario && <AvisoSalidaChat />}
       {usuario && avisoInactividad && <AvisoInactividad />}
       {usuario?.vistaPrevia && <BannerVistaPrevia rolNombre={usuario.vistaPrevia.rolNombre} />}
       {invitarDosPasos && <AvisoDosPasos />}
@@ -150,6 +159,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     </ToastProvider>
     </ProveedorDescargaPdf>
     </ProveedorPendientesVivos>
+    </ProveedorEspacio>
     </ProveedorPais>
     </ProveedorModulos>
   );

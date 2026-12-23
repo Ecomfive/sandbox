@@ -22,6 +22,7 @@ import {
   type TipoPregunta,
   ordenarVariantes,
 } from "@/lib/cuanto-hay/reglas";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 /**
  * Comunicación despacho › Cuánto hay (16 nov 2026): una línea para preguntar («Para»: Proveeduría o la tienda, si hay más de una; «Qué necesitas»: cuánto hay o fotos reales, 20 nov 2026; producto del
@@ -45,6 +46,7 @@ export function PreguntarCuantoHay({
   /** Qué puede hacer la persona en Inventario (para ofrecer «Corregir» en el aviso de «No cuadra»). */
   alcance: AlcanceInventario;
 }) {
+  const encargada = useListasEspacio().principal ? "Yiletsi" : "la persona encargada";
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [tiendaId, setTiendaId] = useState(tiendas[0]?.id ?? "");
@@ -63,8 +65,8 @@ export function PreguntarCuantoHay({
       if ("error" in r) return mostrarToast(r.error, "destructive");
       mostrarToast(
         tipo === "fotos"
-          ? "Listo: le llegó a Yiletsi. Te avisa en «Para ti» cuando suba las fotos o el video."
-          : "Listo: le llegó a Yiletsi. Te avisa en «Para ti» cuando responda.",
+          ? `Listo: le llegó a ${encargada}. Te avisa en «Para ti» cuando suba las fotos o el video.`
+          : `Listo: le llegó a ${encargada}. Te avisa en «Para ti» cuando responda.`,
       );
       setSku(null);
       setNota("");
@@ -239,7 +241,7 @@ export function PreguntarCuantoHay({
                       {p.tipo === "fotos" ? (
                         p.fotos.length === 0 ? (
                           <span className="text-xs whitespace-nowrap text-muted-foreground">
-                            Esperando a Yiletsi
+                            Esperando a {encargada}
                           </span>
                         ) : (
                           <ArchivosReales
@@ -249,7 +251,7 @@ export function PreguntarCuantoHay({
                         )
                       ) : p.cantidad === null ? (
                         <span className="text-xs whitespace-nowrap text-muted-foreground">
-                          Esperando a Yiletsi
+                          Esperando a {encargada}
                         </span>
                       ) : (
                         <span className="flex flex-col leading-tight">
@@ -301,7 +303,7 @@ export function PreguntarCuantoHay({
         </table>
       </div>
       <p className="m-0 text-xs text-muted-foreground">
-        Aquí ves solo lo que tú pediste, de los últimos 60 días. Cuando Yiletsi
+        Aquí ves solo lo que tú pediste, de los últimos 60 días. Cuando {encargada}{" "}
         responde o sube las fotos o el video, te llega el aviso en «Para ti».
       </p>
     </div>

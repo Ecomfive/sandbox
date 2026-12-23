@@ -11,7 +11,7 @@ import { VinculoPagos } from "./vinculo-pagos";
 
 const rango = (jueves: string) => `Jue ${diaCorto(jueves)} al mié ${diaCorto(finSemanaPago(jueves))}/${finSemanaPago(jueves).slice(0, 4)}`;
 
-function Tiendas({ r }: { r: ResumenDelivery }) {
+function Tiendas({ r, principal }: { r: ResumenDelivery; principal: boolean }) {
   const orden = (t: string) => {
     const i = (TIENDAS_OCEANS as readonly string[]).indexOf(t);
     return i < 0 ? 99 : i;
@@ -30,13 +30,15 @@ function Tiendas({ r }: { r: ResumenDelivery }) {
         <b>{plata(r.propinas + r.ajustes)}</b>
       </span>
       <span className="flex justify-between rounded-[10px] bg-primario-suave px-2.5 py-2 text-[#5b2386]">
-        <span className="font-semibold">Te paga Oceans</span>
+        <span className="font-semibold">{principal ? "Te paga Oceans" : "Total a pagarte"}</span>
         <b className="text-[17px]">{plata(r.totalOceans)}</b>
       </span>
-      <span className="flex justify-between px-2.5">
-        <span>Te paga ClickSi</span>
-        <b>{plata(r.clicksi)}</b>
-      </span>
+      {principal && (
+        <span className="flex justify-between px-2.5">
+          <span>Te paga ClickSi</span>
+          <b>{plata(r.clicksi)}</b>
+        </span>
+      )}
     </div>
   );
 }
@@ -84,6 +86,7 @@ export function MisPagos({
   enCurso,
   anteriores,
   faltanDatos,
+  principal,
 }: {
   nombre: string;
   porFirmar: SemanaGuardada | null;
@@ -91,6 +94,8 @@ export function MisPagos({
   enCurso: { jueves: string; resumen: ResumenDelivery };
   anteriores: SemanaGuardada[];
   faltanDatos: boolean;
+  /** El Espacio 1: Oceans y ClickSi pagan por separado. En otro espacio hay un solo total. */
+  principal: boolean;
 }) {
   return (
     <>
@@ -101,7 +106,7 @@ export function MisPagos({
       <div className="flex flex-1 flex-col gap-3 p-3.5">
         {porFirmar?.detalle && (
           <Tarjeta titulo="Cierre de la semana" sub={rango(porFirmar.semana)} chip={<span className={`${chipClase} bg-[#fef3c7] text-[#8a4b08]`}>Por firmar</span>}>
-            <Tiendas r={porFirmar.detalle} />
+            <Tiendas principal={principal} r={porFirmar.detalle} />
             <Conteos r={porFirmar.detalle} />
             {porFirmar.nota && (
               <div className="rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-[13px] text-[#3f3f46]">
@@ -114,7 +119,7 @@ export function MisPagos({
               <p className="m-0 rounded-[10px] bg-[#fef3c7] px-2.5 py-2 text-[13px] text-[#8a4b08]">Faltan tu nombre completo o tu cédula en el sistema: avísale a Despacho para poder firmar.</p>
             ) : (
               <VinculoPagos ruta={`/pagos/firmar?semana=${porFirmar.id}`} firma className="flex min-h-12 items-center justify-center rounded-xl bg-primario text-[15px] font-bold text-white no-underline">
-                Firmar recibo de Oceans
+                {principal ? "Firmar recibo de Oceans" : "Firmar recibo"}
               </VinculoPagos>
             )}
             <VinculoPagos ruta={`/pagos/detalle?semana=${porFirmar.semana}`} className="text-center text-[13px] text-primario">
@@ -125,7 +130,7 @@ export function MisPagos({
 
         {porCerrar && (
           <Tarjeta titulo="Semana pasada" sub={rango(porCerrar.jueves)} chip={<span className={`${chipClase} bg-primario-suave text-[#5b2386]`}>Despacho la está cerrando</span>}>
-            <Tiendas r={porCerrar.resumen} />
+            <Tiendas principal={principal} r={porCerrar.resumen} />
             <Conteos r={porCerrar.resumen} />
             <span className="text-xs text-[#636363]">Cuando Despacho la cierre te llega aquí para firmar el recibo.</span>
             <VinculoPagos ruta={`/pagos/detalle?semana=${porCerrar.jueves}`} className="text-center text-[13px] text-primario">
@@ -135,7 +140,7 @@ export function MisPagos({
         )}
 
         <Tarjeta titulo="Semana en curso" sub={rango(enCurso.jueves)} chip={<span className={`${chipClase} bg-primario-suave text-[#5b2386]`}>Va sumando</span>}>
-          <Tiendas r={enCurso.resumen} />
+          <Tiendas principal={principal} r={enCurso.resumen} />
           <Conteos r={enCurso.resumen} />
           <span className="text-xs text-[#636363]">Solo cuentan los pedidos cerrados: entregados, cambios, retiros y fallidos con foto. Los pospuestos no se pagan.</span>
           <VinculoPagos ruta={`/pagos/detalle?semana=${enCurso.jueves}`} className="text-center text-[13px] text-primario">
@@ -151,7 +156,7 @@ export function MisPagos({
                 <span className="flex flex-col gap-0.5">
                   <b className="text-sm">{rango(s.semana)}</b>
                   <span className="text-xs text-[#636363]">
-                    Oceans {plata(s.totalOceans)} · ClickSi {plata(s.totalClicksi)}
+                    {principal ? `Oceans ${plata(s.totalOceans)} · ClickSi ${plata(s.totalClicksi)}` : plata(s.totalOceans)}
                   </span>
                   {s.estado === "firmada" ? (
                     <VinculoPagos ruta={`/pagos/recibo/${s.id}`} firma nueva className="text-[13px] font-semibold text-primario">

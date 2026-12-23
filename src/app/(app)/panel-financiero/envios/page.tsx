@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import Link from "next/link";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
@@ -60,8 +61,8 @@ export default async function EnviosPage() {
     );
   }
   const lista = (envios.data ?? []) as Envio[];
-  const correoListo = !!process.env.RESEND_API_KEY;
-  const whatsappAuto = configWhatsapp(process.env) !== null;
+  const correoListo = !!(await credenciales()).RESEND_API_KEY;
+  const whatsappAuto = configWhatsapp(await credenciales()) !== null;
   const mes = mesAInformar(hoyPanama());
   const ultimoCorreo = lista.find((e) => e.canal === "correo");
   const ultimoWa = lista.find((e) => e.canal === "whatsapp");

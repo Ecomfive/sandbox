@@ -64,7 +64,7 @@ export async function sincronizarCuenta(supabase: SupabaseClient, cuenta: Cuenta
   const finResultados = inicio + Math.round(limite * 0.55);
   const finEstructura = inicio + Math.round(limite * 0.9);
 
-  const token = tokenDeMeta();
+  const token = await tokenDeMeta();
   const terminar = async (error: string | null) => {
     r.error = error;
     r.ok = !error;
@@ -310,7 +310,7 @@ export async function sincronizarCuenta(supabase: SupabaseClient, cuenta: Cuenta
 
 /** Pregunta a Meta quién es el acceso y qué cuentas ve (para «Probar conexión»): no guarda nada. */
 export async function probarAccesoMeta(): Promise<{ ok: boolean; mensaje: string; cuentas: { id: string; nombre: string }[] }> {
-  const token = tokenDeMeta();
+  const token = await tokenDeMeta();
   if (!token) return { ok: false, mensaje: "Falta META_ADS_ACCESS_TOKEN en el servidor (Vercel).", cuentas: [] };
   const yo = await pedirMeta("/me", { fields: "id,name" }, token);
   if (!yo.ok) return { ok: false, mensaje: yo.error, cuentas: [] };

@@ -5,6 +5,7 @@
 // actualizados desde la última lectura completa (con un día de margen) y los enlaza a `ven_ordenes` por número de pedido
 // y tienda. Sin el token, sin tablero o sin mapeo, la tarea queda apagada.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { unidadDeTienda } from "../ventas/matriz";
 import { REPARTIDOR_PRUEBA } from "@/lib/despacho/etiquetas";
@@ -34,13 +35,13 @@ import {
 } from "./columnas";
 
 export const SIN_MIGRACION_MONDAY = "Falta correr la migración 0951 (Monday.com) en Supabase.";
-export const mondayConfigurado = () => Boolean(process.env.MONDAY_API_TOKEN?.trim());
+export const mondayConfigurado = async () => Boolean((await credenciales()).MONDAY_API_TOKEN?.trim());
 /** Vida del cursor de `items_page` en Monday. */
 const VIDA_CURSOR_MS = 55 * 60_000;
 
 /** Una consulta a la API de Monday con el token del servidor (también la usan los tableros de repartidores, `tableros-extra.ts`). */
 export async function consultarMonday(query: string, variables: Record<string, unknown>): Promise<unknown> {
-  const token = process.env.MONDAY_API_TOKEN?.trim();
+  const token = (await credenciales()).MONDAY_API_TOKEN?.trim();
   if (!token) throw new Error("Falta MONDAY_API_TOKEN en el servidor.");
   const r = await fetch(URL_API_MONDAY, {
     method: "POST",
@@ -189,7 +190,7 @@ export async function guardarDespachos(
 
 /** La tarea `monday`. Devuelve lo que falta (el cursor) si no terminó. */
 export async function sincronizarMonday(supabase: SupabaseClient, limite: number, pendienteAnterior: unknown): Promise<{ resumen: string; pendiente: Pendiente | null }> {
-  if (!mondayConfigurado()) return { resumen: "Apagada: falta MONDAY_API_TOKEN en las variables de entorno.", pendiente: null };
+  if (!(await mondayConfigurado())) return { resumen: "Apagada: falta MONDAY_API_TOKEN en las variables de entorno.", pendiente: null };
   const { data: cfg, error } = await supabase.from("mon_config").select("tablero_id, columnas, estados, cursor_actualizado, items").eq("id", 1).maybeSingle();
   if (error) throw new Error(SIN_MIGRACION_MONDAY);
   let mapeo = leerMapeo(cfg?.columnas);

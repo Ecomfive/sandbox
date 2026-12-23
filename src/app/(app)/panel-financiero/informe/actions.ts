@@ -3,6 +3,7 @@
 // Acciones del Informe mensual: la explicación de la variación (IA + edición, mejora 96) y «Guardar versión» (mejora 95).
 // Piden poder modificar el Estado de resultados. Devuelven el error como valor.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
@@ -30,7 +31,7 @@ async function permiso() {
 export async function generarExplicacion(mesCrudo: unknown): Promise<{ error?: string; texto?: string }> {
   const p = await permiso();
   if ("error" in p) return { error: p.error };
-  const cfg = configAnthropic(process.env);
+  const cfg = configAnthropic(await credenciales());
   if (!cfg) return { error: "Falta ANTHROPIC_API_KEY en el servidor." };
   const mes = leerPeriodo(mesCrudo);
   if (!mes) return { error: "Mes inválido." };
@@ -50,7 +51,7 @@ export async function guardarExplicacion(mesCrudo: unknown, textoCrudo: unknown,
   const texto = typeof textoCrudo === "string" ? textoCrudo.replace(/\r\n/g, "\n").trim() : "";
   if (texto.length > 4000) return { error: "La explicación admite hasta 4 000 caracteres." };
   const supabase = createServiceClient();
-  const cfg = configAnthropic(process.env);
+  const cfg = configAnthropic(await credenciales());
   const r = texto
     ? await supabase.from("fin_informes_explicacion").upsert(
         { periodo: mes, texto, origen: deIa === true ? "ia" : "manual", modelo: deIa === true ? (cfg?.modelo ?? null) : null, actualizado_por: p.usuario.id, actualizado_en: new Date().toISOString() },

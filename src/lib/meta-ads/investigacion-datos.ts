@@ -281,7 +281,7 @@ export function concluirConConversaciones(inv: InvestigacionProducto, conv: NonN
   return { hallazgos: [...sinConv, ...c.hallazgos.filter((h) => h.tipo === "conversacion")].sort((a, b) => b.fuerza - a.fuerza) };
 }
 
-export const proveedorParaInvestigar = (): ProveedorIA | null => {
-  const c = proveedoresConectados();
+export const proveedorParaInvestigar = async (): Promise<ProveedorIA | null> => {
+  const c = await proveedoresConectados();
   return c.includes("anthropic") ? "anthropic" : (c[0] ?? null);
 };

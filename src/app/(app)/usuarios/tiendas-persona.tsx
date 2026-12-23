@@ -48,7 +48,7 @@ export function TiendasPersona({ id, nombre, inicial }: { id: string; nombre: st
       </h3>
       <p className="mt-0 mb-3 text-xs text-muted-foreground">
         Con «Solo estas», en Gestión de tienda, Despacho y Finanzas ve únicamente los pedidos y datos de esas tiendas. Úsalo para la gente de una tienda
-        cliente (por ejemplo, Nuvo). Las pantallas que abre las da su rol.
+        cliente. Las pantallas que abre las da su rol.
       </p>
       {inicial === undefined ? (
         <p role="alert" className="text-sm text-destructive">

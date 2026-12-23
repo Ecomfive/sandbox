@@ -3,6 +3,7 @@
 // el sistema solo cambia su propio estado. Lo puro (leer un pedido, decir en qué está la guía) tiene prueba.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
 import { cargarTiendasCuantoHay } from "@/lib/cuanto-hay/datos";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { FASES_ABIERTAS, ESTADO_DE_FASE } from "@/lib/ventas/ciclo";
@@ -165,7 +166,8 @@ const PAGINAS_CERRADOS = 10;
 
 /** Los pedidos que iComfly da por entregados («Entregado», «Completado») o cancelados. Se guarda 5 minutos por tienda (la pantalla y la carga programada lo piden seguido). */
 export async function leerCerradosIcomfly(supabase: SupabaseClient, tiendaId: string): Promise<CerradosIcomfly> {
-  const hit = CACHE_CERRADOS.get(tiendaId);
+  const clave = `${await prefijoDelEspacio()}${tiendaId}`;
+  const hit = CACHE_CERRADOS.get(clave);
   if (hit && Date.now() - hit.en < VIGENCIA_CERRADOS_MS) return hit.datos;
   const [e, c, x] = await Promise.all([leerPedidosIcomfly(supabase, tiendaId, "Entregado", PAGINAS_CERRADOS), leerPedidosIcomfly(supabase, tiendaId, "Completado", PAGINAS_CERRADOS), leerPedidosIcomfly(supabase, tiendaId, "Cancelado", PAGINAS_CERRADOS)]);
   // «Completado» puede no existir en una tienda: su error no frena nada (con «Entregado» y «Cancelado» alcanza).
@@ -175,7 +177,7 @@ export async function leerCerradosIcomfly(supabase: SupabaseClient, tiendaId: st
     cancelados: "pedidos" in x ? x.pedidos : [],
     error: falla && "error" in falla ? falla.error : null,
   };
-  if (!datos.error) CACHE_CERRADOS.set(tiendaId, { en: Date.now(), datos });
+  if (!datos.error) CACHE_CERRADOS.set(clave, { en: Date.now(), datos });
   return datos;
 }
 
@@ -386,10 +388,11 @@ const VIGENCIA_DETALLES_MS = 10 * 60_000;
  */
 export async function leerDetallesIcomfly(supabase: SupabaseClient, tiendaId: string, numeros: readonly string[], opciones: { max?: number; hasta?: number; concurrencia?: number } = {}): Promise<Map<string, EstadoIcomfly | null>> {
   const { max = 60, hasta = Date.now() + 25_000, concurrencia = 6 } = opciones;
+  const espacio = await prefijoDelEspacio();
   const resultado = new Map<string, EstadoIcomfly | null>();
   const faltan: string[] = [];
   for (const n of numeros.slice(0, max)) {
-    const hit = CACHE_DETALLES.get(`${tiendaId}|${n}`);
+    const hit = CACHE_DETALLES.get(`${espacio}${tiendaId}|${n}`);
     if (hit && Date.now() - hit.en < VIGENCIA_DETALLES_MS) resultado.set(n, hit.datos);
     else faltan.push(n);
   }
@@ -400,7 +403,7 @@ export async function leerDetallesIcomfly(supabase: SupabaseClient, tiendaId: st
       const r = await herramientaIcomfly(supabase, tiendaId, "detalle_pedido", { identificador: n.replace(/^#+/, "") }).catch(() => ({ error: "falló" }) as const);
       if ("error" in r) continue;
       const datos = estadoDeIcomfly(r.datos);
-      CACHE_DETALLES.set(`${tiendaId}|${n}`, { en: Date.now(), datos });
+      CACHE_DETALLES.set(`${espacio}${tiendaId}|${n}`, { en: Date.now(), datos });
       resultado.set(n, datos);
     }
   };

@@ -8,7 +8,7 @@ import { presenciaEnLote, type ModoLote } from "@/lib/compras/lote";
 import { CalendarioIcon, CerrarIcon, ComprasIcon, EstadoIcon, EtiquetaIcon, FlechaAbajoIcon, GastoIcon, ProductoIcon } from "@/lib/nav-icons";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { EditorFecha, EditorOpciones, EditorTexto } from "./celda-editable";
-import { DEF_COMPRAS, type FilaCompra } from "./def-compras";
+import { DEF_COMPRAS, DEF_COMPRAS_SIN_PERSONAS, type FilaCompra } from "./def-compras";
 import { CAMPOS_EDITABLES } from "./def-edicion-compras";
 import { accionPermitidaEnCompras, celdaEditable } from "./permisos-compras";
 import { useRestricciones } from "./restricciones-contexto";
@@ -16,6 +16,7 @@ import { claseOpcionPanel, PanelCelda, type MotivoCierre } from "./panel-celda";
 import { PastillaEtiqueta } from "./selector-etiquetas";
 import { PanelLista } from "./selector-lista";
 import { PastillaTienda, useGestionEtiquetas, useTiendas } from "./tiendas";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 /** Lo que la barra le pide a la lista: guardar un dato en todas las compras marcadas. */
 export type AplicarEnLote = (campo: string, valor: unknown, modo?: ModoLote) => void;
@@ -71,6 +72,7 @@ export function BarraLoteCompras({
 }) {
   const cantidad = `${filas.length} ${filas.length === 1 ? "compra seleccionada" : "compras seleccionadas"}`;
   const botonMas = useRef<HTMLButtonElement>(null);
+  const { principal } = useListasEspacio();
   const [menuMas, setMenuMas] = useState(false);
   const [campoMas, setCampoMas] = useState<string | null>(null);
   // Solo los datos que su rol le deja cambiar (Usuarios y roles › Afinar).
@@ -147,7 +149,7 @@ export function BarraLoteCompras({
           }}
         />
       )}
-      {accionPermitidaEnCompras(restricciones, "descargar") && <BotonDescargar def={DEF_COMPRAS} filas={filas} nombreFilas="compras" ayuda="Descargar seleccionadas" />}
+      {accionPermitidaEnCompras(restricciones, "descargar") && <BotonDescargar def={principal ? DEF_COMPRAS : DEF_COMPRAS_SIN_PERSONAS} filas={filas} nombreFilas="compras" ayuda="Descargar seleccionadas" />}
       <Tooltip texto="Quitar selección">
         <button
           type="button"

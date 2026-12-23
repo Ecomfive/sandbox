@@ -14,27 +14,27 @@ const con = (valores: Partial<Record<(typeof CLAVES)[number], string>>) => {
 describe("qué IA de texto se usa", () => {
   afterEach(() => con(antes as Partial<Record<(typeof CLAVES)[number], string>>));
 
-  it("con las dos claves, el CRM usa Claude y lo demás sigue con OpenAI", () => {
+  it("con las dos claves, el CRM usa Claude y lo demás sigue con OpenAI", async () => {
     con({ OPENAI_API_KEY: "a", ANTHROPIC_API_KEY: "b" });
-    assert.equal(proveedorTexto("crm"), "anthropic");
-    assert.equal(proveedorTexto(), "openai");
+    assert.equal(await proveedorTexto("crm"), "anthropic");
+    assert.equal(await proveedorTexto(), "openai");
   });
 
-  it("sin la clave de Claude, el CRM sigue con OpenAI", () => {
+  it("sin la clave de Claude, el CRM sigue con OpenAI", async () => {
     con({ OPENAI_API_KEY: "a" });
-    assert.equal(proveedorTexto("crm"), "openai");
+    assert.equal(await proveedorTexto("crm"), "openai");
   });
 
-  it("AI_PROVEEDOR_CRM=openai devuelve el CRM a OpenAI; sin ninguna clave, nada", () => {
+  it("AI_PROVEEDOR_CRM=openai devuelve el CRM a OpenAI; sin ninguna clave, nada", async () => {
     con({ OPENAI_API_KEY: "a", ANTHROPIC_API_KEY: "b", AI_PROVEEDOR_CRM: "openai" });
-    assert.equal(proveedorTexto("crm"), "openai");
+    assert.equal(await proveedorTexto("crm"), "openai");
     con({});
-    assert.equal(proveedorTexto("crm"), null);
+    assert.equal(await proveedorTexto("crm"), null);
   });
 
-  it("solo con Claude, todo usa Claude", () => {
+  it("solo con Claude, todo usa Claude", async () => {
     con({ ANTHROPIC_API_KEY: "b" });
-    assert.equal(proveedorTexto(), "anthropic");
-    assert.equal(proveedorTexto("crm"), "anthropic");
+    assert.equal(await proveedorTexto(), "anthropic");
+    assert.equal(await proveedorTexto("crm"), "anthropic");
   });
 });

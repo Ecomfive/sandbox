@@ -119,7 +119,7 @@ export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPed
   if (!usuario || !ve(usuario)) return { disponible: false, motivo: "Sin acceso.", puedeLlamar: false, llamadas: [] };
   const p = await pedidoParaLlamar(usuario, ordenId);
   if (!p) return { disponible: false, motivo: "No se encontró el pedido.", puedeLlamar: false, llamadas: [] };
-  const cuenta = cuentaZadarma(p.codigoPais);
+  const cuenta = await cuentaZadarma(p.codigoPais);
   const supabase = createServiceClient();
   if (cuenta) await completarSinTrabar(supabase, cuenta);
   // Las del pedido y las que se le hicieron a su teléfono (también desde el teléfono web de Zadarma, aunque no se sepa de qué pedido eran).
@@ -180,7 +180,7 @@ export async function llamarCliente(ordenId: string): Promise<{ ok: true; texto:
   if (!usuario || !edita(usuario)) return { error: "No tienes permiso para llamar desde los pedidos." };
   const p = await pedidoParaLlamar(usuario, ordenId);
   if (!p) return { error: "No se encontró el pedido." };
-  const cuenta = cuentaZadarma(p.codigoPais);
+  const cuenta = await cuentaZadarma(p.codigoPais);
   if (!cuenta) return { error: `${p.paisNombre} todavía no tiene Zadarma conectado.` };
   if (!cuenta.sip) return { error: `Falta elegir la SIP con que se llama en ${p.paisNombre}.` };
   const numero = numeroParaLlamar(p.telefono ?? "", p.codigoPais);
@@ -192,7 +192,7 @@ export async function llamarCliente(ordenId: string): Promise<{ ok: true; texto:
 async function numeroDelPais(texto: string, conSip = true) {
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const cuenta = cuentaZadarma(pais.codigo);
+  const cuenta = await cuentaZadarma(pais.codigo);
   if (!PAISES_ZADARMA.includes(pais.codigo)) return { error: `${pais.nombre} todavía no llama con Zadarma.` } as const;
   if (conSip && (!cuenta || !cuenta.sip)) return { error: `${pais.nombre} todavía no tiene Zadarma conectado para llamar por teléfono: llama por la web.` } as const;
   const numero = numeroEscrito(texto, pais.codigo);
@@ -294,7 +294,7 @@ export async function registroLlamadas(): Promise<RegistroLlamadas> {
   if (!usuario || !ve(usuario)) return { pais: "", disponible: false, llamadas: [], motivo: "Sin acceso." };
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const cuenta = cuentaZadarma(pais.codigo);
+  const cuenta = await cuentaZadarma(pais.codigo);
   if (cuenta) await completarSinTrabar(supabase, cuenta);
   const { data, error } = await supabase
     .from("ven_llamadas")

@@ -9,7 +9,9 @@ import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { PorAtenderLista } from "./por-atender";
+import { PrenderIAConfirmados } from "./prender-ia";
 
 export const metadata = { title: "Chats por atender" };
 
@@ -49,6 +51,7 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
               { texto: "Plantillas", href: rutaCon("/tienda-pedidos/confirmacion/plantillas", { tienda: tienda?.id }), activo: false },
             ]}
           />
+          {esAdministrador(usuario) && !usuario.modulosSoloLectura.includes("tienda-confirmacion") && <PrenderIAConfirmados tiendaId={tienda?.id ?? null} />}
           {/* La barra sale enseguida y la lista llega cuando iComfly contesta (21 dic 2026, velocidad: antes la página entera esperaba a iComfly). */}
           <Suspense key={miradas.map((t) => t.id).join(",")} fallback={<CargandoLista />}>
             <ListaPorAtender

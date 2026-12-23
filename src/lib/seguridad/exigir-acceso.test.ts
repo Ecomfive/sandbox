@@ -28,6 +28,7 @@ function usuario(extra: Partial<UsuarioActual> = {}): UsuarioActual {
     afinado: {},
     tiendasPermitidas: null,
     paisesPermitidos: null,
+    espacio: null,
     ...extra,
   };
 }

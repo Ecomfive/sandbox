@@ -414,7 +414,7 @@ async function filaParaShopify(id: string, usuario: Usuario): Promise<FilaShopif
  */
 export async function enviarAShopify(id: string): Promise<{ error?: string; shopify?: DatosShopify }> {
   const usuario = await requireModuloEscritura(MODULO);
-  if (!shopifyConectado()) return { error: "Falta conectar Shopify." };
+  if (!(await shopifyConectado())) return { error: "Falta conectar Shopify." };
   const l = await filaParaShopify(id, usuario);
   if (!l) return { error: "La landing ya no existe o no es de tus países." };
   const contenido = normalizarContenido(l.contenido);
@@ -471,12 +471,12 @@ export async function enviarAShopify(id: string): Promise<{ error?: string; shop
   }
 
   const datos: DatosShopify = {
-    tienda: tiendaShopify()!,
+    tienda: (await tiendaShopify())!,
     productoId,
     handle: producto.handle,
     medios,
     url: producto.onlineStoreUrl ?? producto.onlineStorePreviewUrl ?? "",
-    adminUrl: urlAdmin(productoId),
+    adminUrl: await urlAdmin(productoId),
     sincronizadoEn: new Date().toISOString(),
     publicadoEn: previo?.publicadoEn ?? null,
   };
@@ -494,7 +494,7 @@ export async function enviarAShopify(id: string): Promise<{ error?: string; shop
  */
 export async function publicarEnShopify(id: string): Promise<{ error?: string; shopify?: DatosShopify }> {
   const usuario = await requireModuloEscritura(MODULO);
-  if (!shopifyConectado()) return { error: "Falta conectar Shopify." };
+  if (!(await shopifyConectado())) return { error: "Falta conectar Shopify." };
   const l = await filaParaShopify(id, usuario);
   if (!l) return { error: "La landing ya no existe o no es de tus países." };
   if (!l.shopify?.productoId) return { error: "Primero crea el borrador en Shopify." };

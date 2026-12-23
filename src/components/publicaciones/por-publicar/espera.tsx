@@ -52,7 +52,7 @@ export function BotonEspera({ fila, plataforma, nombrePais }: { fila: FilaPorPub
             <span className={labelClassSm}>
               Motivo<span aria-hidden="true" className="text-destructive"> *</span>
             </span>
-            <textarea name="motivo" required maxLength={300} rows={2} data-enfocar placeholder="Ej: Se trajo para Kenku" className={`${fieldClass} w-full`} />
+            <textarea name="motivo" required maxLength={300} rows={2} data-enfocar placeholder="Ej: Se trajo para una tienda" className={`${fieldClass} w-full`} />
           </label>
           <label className="flex flex-col gap-1">
             <span className={labelClassSm}>Hasta (opcional: ese día vuelve solo a la lista)</span>

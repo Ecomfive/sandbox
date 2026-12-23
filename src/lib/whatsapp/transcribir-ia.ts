@@ -2,6 +2,7 @@
 // clave de OpenAI, Gemini (`GEMINI_TEXT_MODEL`, que también entiende audio). Solo servidor: usa OPENAI_API_KEY / CHATGPT_API_KEY o GEMINI_API_KEY (nunca NEXT_PUBLIC_).
 // Anota el uso en «Consumo de IA». Nunca lanza: devuelve el motivo como `{ error }`.
 
+import { credenciales, type Credenciales } from "@/lib/espacios/credenciales";
 import { registrarConsumo, type ContextoConsumo } from "@/lib/ia/consumo";
 import { costoTranscripcion } from "@/lib/ia/precios";
 import { formatoDeAudio, limpiarTranscripcion, PEDIDO_TRANSCRIPCION, SIN_VOZ } from "./transcripcion";
@@ -9,19 +10,23 @@ import { formatoDeAudio, limpiarTranscripcion, PEDIDO_TRANSCRIPCION, SIN_VOZ } f
 const MODELO_OPENAI = "gpt-4o-mini-transcribe";
 const MODELO_GEMINI = "gemini-3.5-flash-lite";
 
-const claveOpenai = () => process.env.OPENAI_API_KEY?.trim() || process.env.CHATGPT_API_KEY?.trim() || "";
-const claveGemini = () => process.env.GEMINI_API_KEY?.trim() || "";
+const claveOpenai = (env: Credenciales) => env.OPENAI_API_KEY?.trim() || env.CHATGPT_API_KEY?.trim() || "";
+const claveGemini = (env: Credenciales) => env.GEMINI_API_KEY?.trim() || "";
 
 /** Si hay alguna IA conectada que pueda transcribir. */
-export const transcripcionConectada = () => !!(claveOpenai() || claveGemini());
+export const transcripcionConectada = async () => {
+  const env = await credenciales();
+  return !!(claveOpenai(env) || claveGemini(env));
+};
 
 export type ResultadoTranscripcion = { texto: string; modelo: string } | { error: string };
 
 export async function transcribirConIA(bytes: Uint8Array, mime: string, nombre: string | null, consumo: ContextoConsumo): Promise<ResultadoTranscripcion> {
   const formato = formatoDeAudio(mime, nombre);
   if (!formato) return { error: "Este audio está en un formato que no se puede transcribir (por ejemplo AMR)." };
-  const openai = claveOpenai();
-  const gemini = claveGemini();
+  const env = await credenciales();
+  const openai = claveOpenai(env);
+  const gemini = claveGemini(env);
   if (!openai && !gemini) return { error: "Falta conectar una IA para transcribir (la clave OPENAI_API_KEY o GEMINI_API_KEY)." };
 
   const proveedor = openai ? "openai" : "gemini";

@@ -9,6 +9,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { diaConNombre, diaCorto, FORMAS_PAGO_RECIBO, nombreTienda, type Ajuste, type FormaPagoRecibo, type ResumenDelivery, type totalesSemana } from "@/lib/despacho/control-envios";
 import { plata, sumarDias } from "@/lib/despacho/panel-repartidor";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 // Envíos Delivery › Control de envíos (25 nov 2026), como las pantallas 2 y 7 del prototipo aprobado: la tabla de la semana por delivery, el selector
 // para trabajar uno por uno (día por día, cómo se calcula, propinas, ajustes, nota y sus datos del recibo) y los recibos firmados del mes.
@@ -59,6 +60,7 @@ export function ControlEnvios(p: {
   recibos: Recibo[];
   puedeEscribir: boolean;
 }) {
+  const { principal } = useListasEspacio();
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, empezar] = useTransition();
@@ -114,8 +116,8 @@ export function ControlEnvios(p: {
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
         <Cifra titulo="Entregados (con cambios y retiros)" valor={String(p.totales.entregados + p.totales.cambios + p.totales.retiros)} />
         <Cifra titulo="Fallidos con evidencia" valor={String(p.totales.fallidos)} />
-        <Cifra titulo="A pagar · Oceans" valor={plata(p.totales.totalOceans)} fuerte />
-        <Cifra titulo="Paga ClickSi (aparte)" valor={plata(p.totales.clicksi)} />
+        <Cifra titulo={principal ? "A pagar · Oceans" : "A pagar"} valor={plata(p.totales.totalOceans)} fuerte />
+        {principal && <Cifra titulo="Paga ClickSi (aparte)" valor={plata(p.totales.clicksi)} />}
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border">
@@ -146,11 +148,13 @@ export function ControlEnvios(p: {
                 Propinas y ajustes
               </th>
               <th scope="col" className="px-2 py-2 font-semibold text-primario">
-                Total Oceans
+                {principal ? "Total Oceans" : "Total"}
               </th>
-              <th scope="col" className="px-2 py-2 font-semibold">
-                ClickSi
-              </th>
+              {principal && (
+                <th scope="col" className="px-2 py-2 font-semibold">
+                  ClickSi
+                </th>
+              )}
               <th scope="col" className="px-2.5 py-2 text-left font-semibold">
                 Recibo
               </th>
@@ -183,7 +187,7 @@ export function ControlEnvios(p: {
                   ))}
                   <td className="px-2 py-2">{f.propinas + f.ajustes ? plata(f.propinas + f.ajustes) : "—"}</td>
                   <td className="px-2 py-2 font-bold text-primario">{plata(f.totalOceans)}</td>
-                  <td className="px-2 py-2">{plata(f.clicksi)}</td>
+                  {principal && <td className="px-2 py-2">{plata(f.clicksi)}</td>}
                   <td className="px-2.5 py-2 text-left">
                     <span className={`${chip} ${clase}`}>{texto}</span>
                   </td>
@@ -203,7 +207,7 @@ export function ControlEnvios(p: {
               ))}
               <td className="px-2 py-2">{p.totales.propinasYAjustes ? plata(p.totales.propinasYAjustes) : "—"}</td>
               <td className="px-2 py-2 text-primario">{plata(p.totales.totalOceans)}</td>
-              <td className="px-2 py-2">{plata(p.totales.clicksi)}</td>
+              {principal && <td className="px-2 py-2">{plata(p.totales.clicksi)}</td>}
               <td />
             </tr>
           </tbody>
@@ -231,6 +235,7 @@ type Correr = (accion: () => Promise<{ error?: string; aviso?: string }>, ok: st
 
 /** El delivery elegido: día por día, cómo se calcula (con propinas), ajustes y nota, y sus datos del recibo. */
 function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaControl) => void; jueves: string; terminada: boolean; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
+  const { principal } = useListasEspacio();
   const { f } = p;
   const abierta = f.estado === "abierta";
   const editable = p.puedeEscribir && !!f.deliveryId && abierta;
@@ -363,8 +368,8 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
           )}
           {f.ajustes !== 0 && <Linea texto="Ajustes" valor={plata(f.ajustes)} />}
           <Linea texto="Total de la semana" valor={plata(subtotal + f.propinas + f.ajustes)} borde />
-          <Linea texto="Paga Oceans (Oferfy, Kenku, Nuvo)" valor={plata(f.totalOceans)} morado />
-          <Linea texto="Paga ClickSi" valor={plata(f.clicksi)} />
+          <Linea texto={principal ? "Paga Oceans (Oferfy, Kenku, Nuvo)" : "Total a pagar"} valor={plata(f.totalOceans)} morado />
+          {principal && <Linea texto="Paga ClickSi" valor={plata(f.clicksi)} />}
           <span className="text-xs text-muted-foreground">
             Tarifas de {f.nombre}: entrega y fallido con evidencia {plata(f.tarifas.entrega)} · cambio, complemento y retiro {plata(f.tarifas.cambio)}. Se cambian en sus datos, abajo.
           </span>
@@ -571,6 +576,7 @@ function DatosRecibo(p: { id: string; datos: NonNullable<FilaControl["datos"]>; 
 
 /** Los recibos del mes (pantalla 7 del prototipo): estado, firma y PDF; «Descargar todos» los junta en un PDF. */
 function Recibos(p: { mes: string; recibos: Recibo[]; jueves: string; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
+  const { principal } = useListasEspacio();
   const [a, m] = p.mes.split("-").map(Number);
   const mesTexto = formatoFecha(Date.UTC(a, m - 1, 15), "es-PA", { month: "long", year: "numeric", timeZone: "UTC" });
   const otro = (n: number) => {
@@ -611,7 +617,7 @@ function Recibos(p: { mes: string; recibos: Recibo[]; jueves: string; puedeEscri
                 Repartidor
               </th>
               <th scope="col" className="px-2.5 py-2 text-right font-semibold">
-                Oceans
+                {principal ? "Oceans" : "Total"}
               </th>
               <th scope="col" className="px-2.5 py-2 font-semibold">
                 Estado

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AvatarPersona } from "@/components/ui/avatar-persona";
 import { anilloFoco } from "@/components/ui/field";
 import { EVENTOS_USO } from "@/components/latido-presencia";
+import { canalDelEspacio } from "@/lib/whatsapp/canal-bandeja";
 import { CANAL_PRESENCIA_CHATS, personasConectadas, personasFuera, personasPorChat, sigueActiva, type PersonaConectada, type PersonaEnSistema, type PresenciaChat } from "@/lib/crm/presencia-chats";
 import { supabase } from "@/lib/supabase/client";
 import { RUTA_DIRECCION } from "../direccion/ruta";
@@ -28,7 +29,7 @@ const MAX_FOTOS = 3;
  * Publica el chat que tengo abierto y devuelve quién más está en cada chat y quién está conectado (`src/lib/crm/presencia-chats.ts`). Al dejar de usar el sistema se publica
  * que no estoy activa: la foto dice que la persona está trabajando ahí, no que dejó el chat abierto y se fue.
  */
-export function usePresenciaChats(chatAbierto: string | null, miId: string): { enChats: Record<string, string[]>; conectadas: PersonaConectada[] } {
+export function usePresenciaChats(chatAbierto: string | null, miId: string, espacioId?: string | null): { enChats: Record<string, string[]>; conectadas: PersonaConectada[] } {
   const [presencia, setPresencia] = useState<{ enChats: Record<string, string[]>; conectadas: PersonaConectada[] }>({ enChats: {}, conectadas: [] });
   const canalRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const conectado = useRef(false);
@@ -51,7 +52,7 @@ export function usePresenciaChats(chatAbierto: string | null, miId: string): { e
       publicarAhora();
     };
     ultimoUso.current = Date.now();
-    const canal = supabase.channel(CANAL_PRESENCIA_CHATS, { config: { presence: { key: miId } } });
+    const canal = supabase.channel(canalDelEspacio(CANAL_PRESENCIA_CHATS, espacioId), { config: { presence: { key: miId } } });
     canalRef.current = canal;
     canal
       .on("presence", { event: "sync" }, () => {
@@ -75,7 +76,7 @@ export function usePresenciaChats(chatAbierto: string | null, miId: string): { e
       canalRef.current = null;
       void supabase.removeChannel(canal);
     };
-  }, [miId]);
+  }, [miId, espacioId]);
 
   useEffect(() => {
     abierto.current = chatAbierto;
@@ -206,9 +207,9 @@ export function BarraPresencia({
 }
 
 /** La misma barra en las pestañas del panel de Dirección (Resumen, Clientes, Equipo…): ahí no hay bandeja, pero Dirección también ve a Atención y a Comercial. */
-export function PresenciaDireccion({ miId, equipo }: { miId: string; equipo: PersonaEquipo[] }) {
+export function PresenciaDireccion({ miId, espacioId, equipo }: { miId: string; espacioId?: string | null; equipo: PersonaEquipo[] }) {
   const router = useRouter();
-  const { conectadas } = usePresenciaChats(null, miId);
+  const { conectadas } = usePresenciaChats(null, miId, espacioId);
   const enSistema = useEquipoEnSistema(true);
   const porId = useMemo(() => new Map(equipo.map((p) => [p.id, p])), [equipo]);
   return <BarraPresencia miId={miId} miChat={null} conectadas={conectadas} equipo={porId} nombreDeChat={() => null} abreTodos enSistema={enSistema} alAbrir={(id) => router.push(`${RUTA_DIRECCION}?abrir=${id}`)} />;

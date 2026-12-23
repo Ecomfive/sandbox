@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useListasEspacio } from "@/components/espacio-contexto";
 import { Badge } from "@/components/ui/badge";
 import { BotonAccion } from "@/components/ui/boton-accion";
 import { anilloFoco, fieldClass, labelClassSm } from "@/components/ui/field";
@@ -44,6 +45,7 @@ export function FichaCierre({
   siguiente?: () => void;
   alCerrar: () => void;
 }) {
+  const { principal } = useListasEspacio();
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [datos, setDatos] = useState<DetalleCierre | null>(null);
@@ -168,7 +170,7 @@ export function FichaCierre({
                 <Dato titulo="Descuentos" valor={f.descuentos ? dinero2(-f.descuentos) : "—"} />
                 <Dato titulo="Efectivo cobrado" valor={f.cobradoEfectivo ? dinero2(-f.cobradoEfectivo) : "—"} />
                 <Dato titulo={sentidoNeto(f.neto) === "rendir" ? "Neto: debe entregar" : "Neto a pagar"} valor={dinero2(Math.abs(f.neto))} fuerte alerta={sentidoNeto(f.neto) === "rendir"} />
-                {f.aparte > 0 && <Dato titulo="Clicksi (paga aparte)" valor={dinero2(f.aparte)} />}
+                {f.aparte > 0 && <Dato titulo={principal ? "Clicksi (paga aparte)" : "Lo paga aparte la tienda"} valor={dinero2(f.aparte)} />}
               </dl>
             </Seccion>
 

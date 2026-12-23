@@ -68,7 +68,7 @@ export async function correrHerramienta(nombre: string, entrada: unknown, usuari
       case "buscar_ayuda": {
         const consulta = texto(e.consulta, 200);
         if (!consulta) return JSON.stringify({ error: "Falta la consulta." });
-        const indice = construirIndice(usuario, await cargarManuales(usuario));
+        const indice = await construirIndice(usuario, await cargarManuales(usuario));
         const r = buscarParaAsistente(indice, consulta);
         return JSON.stringify(r.length ? { resultados: r } : { resultados: [], nota: "No hay nada en el Centro de ayuda con esas palabras: prueba con otras." });
       }

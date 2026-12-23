@@ -10,6 +10,8 @@ import { CAMPOS_EDITABLES, type CampoEditable } from "./def-edicion-compras";
 import { claseCampoPanel, claseOpcionPanel, PanelCelda, type MotivoCierre } from "./panel-celda";
 import { PanelLista } from "./selector-lista";
 import { PastillaTienda, useGestionEtiquetas, useTiendas } from "./tiendas";
+import { useListasEspacio } from "@/components/espacio-contexto";
+import { opcionesQuienPaga } from "@/lib/compras/pagos-finanzas";
 
 export type GuardarCelda = (compra: FilaCompra, campo: string, valor: unknown) => void;
 
@@ -202,6 +204,7 @@ export function EditorOpciones({
   alElegir: (valores: string[]) => void;
   alCerrar: (motivo: MotivoCierre) => void;
 }) {
+  const { principal } = useListasEspacio();
   const [elegidas, setElegidas] = useState(inicial);
   const [busqueda, setBusqueda] = useState("");
   const todas = useMemo(() => {
@@ -211,9 +214,11 @@ export function EditorOpciones({
             { valor: "si", etiqueta: def.siNo?.si ?? "Sí" },
             { valor: "no", etiqueta: def.siNo?.no ?? "No" },
           ]
-        : [...(def.opciones ?? [])];
+        : !principal && (def.prop === "pago1Quien" || def.prop === "pago2Quien")
+          ? opcionesQuienPaga(false)
+          : [...(def.opciones ?? [])];
     return def.admiteVacio ? [...base, { valor: "", etiqueta: `Sin ${def.etiqueta.toLowerCase()}` }] : base;
-  }, [def]);
+  }, [def, principal]);
   const conBuscador = todas.length > 6;
   const q = normal(busqueda);
   const opciones = q ? todas.filter((o) => normal(o.etiqueta).includes(q)) : todas;

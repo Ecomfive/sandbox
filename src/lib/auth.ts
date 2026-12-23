@@ -21,6 +21,8 @@ import { MODULOS_AFINABLES, catalogoDe } from "@/lib/permisos/catalogo";
 import { paginaInicialDe, primeraPestanaPermitida } from "@/lib/nav-data";
 import { leerTiendasPermitidas, limiteMasChico, modulosSegunTiendas } from "@/lib/finanzas/tiendas-permitidas";
 import { RUTA_PORTAL_PROVEEDOR, cuentaDeProveedor } from "@/lib/proveedor/cuenta";
+import { getEspacioActual, type EspacioDeSesion } from "@/lib/espacios/actual";
+import { ESPACIO_1_ID, aislamientoActivo } from "@/lib/espacios/constantes";
 import { RUTA_PANEL_REPARTIDOR, cuentaDeRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { tieneContrasenaTemporal } from "@/lib/cuenta/contrasena";
 import { RUTA_ELEGIR_CONTRASENA, bloqueoDeSesion, type BloqueoSesion } from "@/lib/seguridad/bloqueo-sesion";
@@ -58,6 +60,8 @@ export interface UsuarioActual {
   /** Las tiendas (`fin_unidades`) que puede ver; `null` = todas (migración 0937). Ver `src/lib/finanzas/tiendas-permitidas.ts`. */
   tiendasPermitidas: string[] | null;
   paisesPermitidos: string[] | null;
+  /** El espacio de trabajo en el que está ahora y los demás a los que pertenece (selector de arriba). null con el aislamiento apagado (todo es el Espacio 1). */
+  espacio: EspacioDeSesion | null;
 }
 
 interface Permiso {
@@ -240,6 +244,10 @@ async function leerUsuario(): Promise<{ usuario: UsuarioActual; administraUsuari
   const userId = await getUsuarioIdSesion();
   if (!userId) return null;
 
+  // Con los espacios encendidos, primero en cuál está: quien no está en ninguno no tiene acceso a nada.
+  const espacio = aislamientoActivo() ? await getEspacioActual(userId) : null;
+  if (aislamientoActivo() && !espacio) return null;
+
   const supabase = createServiceClient();
   // Lo afinado y lo propio arrancan a la vez que el perfil (no dependen de él).
   const finosPendientes = cargarPermisosFinos(supabase, userId);
@@ -264,7 +272,15 @@ async function leerUsuario(): Promise<{ usuario: UsuarioActual; administraUsuari
 
   if (!perfil || !perfil.activo) return null;
 
-  const rol = perfil.roles as unknown as { id: string; nombre: string; permisos_rol?: Permiso[] } | null;
+  // Con los espacios encendidos, el rol es el de la persona EN ESTE ESPACIO (workspace_miembros), no el de su perfil (que es el del Espacio 1). Sin membresía no hay rol: sin acceso.
+  let rol = perfil.roles as unknown as { id: string; nombre: string; permisos_rol?: Permiso[] } | null;
+  if (aislamientoActivo()) {
+    if (!espacio || !espacio.rolId) rol = null;
+    else if (espacio.rolId !== rol?.id) {
+      const { data: rolDelEspacio } = await supabase.from("roles").select("id, nombre, permisos_rol(modulo, solo_lectura)").eq("id", espacio.rolId).maybeSingle();
+      rol = (rolDelEspacio as unknown as typeof rol) ?? null;
+    }
+  }
 
   let permisos: Permiso[] = [];
   if (rol) {
@@ -276,7 +292,9 @@ async function leerUsuario(): Promise<{ usuario: UsuarioActual; administraUsuari
     }
   }
 
-  const finos = await finosPendientes;
+  let finos = await finosPendientes;
+  // Lo propio de cada persona (permisos_persona*) es del Espacio 1 por ahora: en otro espacio no se aplica.
+  if (espacio && espacio.id !== ESPACIO_1_ID) finos = { ...finos, propios: [], afinadosPersona: [] };
   // El acceso de la persona: el de su rol y, encima, lo que se le dio o quitó solo a ella.
   const efectivo = aAccesoPlano(nivelesEfectivos(permisos, finos.propios));
   let modulos = efectivo.modulos;
@@ -360,6 +378,7 @@ async function leerUsuario(): Promise<{ usuario: UsuarioActual; administraUsuari
       ? limiteMasChico(listaPaises((perfil as { paises_permitidos?: unknown }).paises_permitidos), listaPaises(limitesDeOtra.paises))
       : listaPaises((perfil as { paises_permitidos?: unknown }).paises_permitidos),
     tiendasPermitidas,
+    espacio,
   };
   return { usuario, administraUsuarios };
 }

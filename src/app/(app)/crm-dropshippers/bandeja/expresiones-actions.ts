@@ -1,5 +1,6 @@
 "use server";
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { detectarArchivoWhatsapp } from "@/lib/whatsapp/archivos";
@@ -28,7 +29,7 @@ export interface StickerEquipo {
 }
 
 async function pedirGiphy(ruta: string, parametros: Record<string, string>): Promise<{ json: unknown } | { error: string; sinClave?: true }> {
-  const clave = process.env.GIPHY_API_KEY;
+  const clave = (await credenciales()).GIPHY_API_KEY;
   if (!clave) return { error: "Falta la clave de GIPHY (GIPHY_API_KEY) en el servidor.", sinClave: true };
   const url = new URL(`${GIPHY}/${ruta}`);
   url.searchParams.set("api_key", clave);

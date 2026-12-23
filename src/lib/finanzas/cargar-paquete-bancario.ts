@@ -3,6 +3,7 @@
 // guarda tal cual como versión (`fin_paquetes_bancarios`, migración 0940). Reutiliza los cargadores de cada módulo; cada
 // sección que no se puede armar queda en null y se anota en «Limitaciones». Solo lectura: los permisos los decide quien llama.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dinero } from "@/lib/af4/formato";
 import { mesCorto, mesLargo, hoyPanama, inicioDeMes } from "@/lib/af4/fecha";
@@ -98,8 +99,9 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** El nombre comercial y el RUC: de las variables del servidor o de `fin_config` (nunca escritos en el código). */
 export async function empresaDelPaquete(supabase: SupabaseClient): Promise<{ nombre: string; ruc: string | null }> {
-  const envNombre = process.env.RECIBO_EMPRESA_NOMBRE?.trim();
-  const envRuc = process.env.RECIBO_EMPRESA_RUC?.trim();
+  const env = await credenciales();
+  const envNombre = env.RECIBO_EMPRESA_NOMBRE?.trim();
+  const envRuc = env.RECIBO_EMPRESA_RUC?.trim();
   if (envNombre && envRuc) return { nombre: envNombre, ruc: envRuc };
   const { data } = await supabase.from("fin_config").select("clave, valor").in("clave", ["empresa_nombre", "empresa_ruc"]);
   const valor = (c: string) => {

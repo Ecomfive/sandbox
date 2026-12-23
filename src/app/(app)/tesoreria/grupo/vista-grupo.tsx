@@ -143,7 +143,7 @@ function CrearMovimientoPanel({ partes, hoy }: { partes: Opcion[]; hoy: string }
               <input id="grupo-soporte" name="soporte" maxLength={300} placeholder="Ej: Acta de socios del 3 nov, transferencia BG 4471" className={`${fieldClass} w-full`} />
             </Campo>
             <Campo etiqueta="Medio" id="grupo-medio">
-              <input id="grupo-medio" name="medio" maxLength={60} placeholder="Ej: Tarjeta de Alcides, Payoneer" className={`${fieldClass} w-full`} />
+              <input id="grupo-medio" name="medio" maxLength={60} placeholder="Ej: Tarjeta de un socio, Payoneer" className={`${fieldClass} w-full`} />
             </Campo>
           </Seccion>
           <Seccion icono={CalendarioIcon} titulo="Fechas">

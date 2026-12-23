@@ -1,7 +1,9 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ESTADO_DE_EVENTO, estadoSiguiente, firmaChatmaidValida, interpretarRespuesta, type EstadoMensaje } from "@/lib/ventas/chatmaid";
 import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
+import { enEspacioDelAviso, espacioDeLaDireccion } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -12,11 +14,11 @@ const MAX_CUERPO = 200_000;
  * No hay sesión: la única puerta es la firma `X-Chatmaid-Signature` con `CHATMAID_WEBHOOK_SECRET`. Sin secreto, todo se rechaza.
  * Una respuesta «1»/«2» a la orden por confirmar queda como contacto (confirmó / canceló); la fase no se mueve sola.
  */
-export async function POST(request: Request) {
+async function atenderPost(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const cuerpo = await request.text();
   if (cuerpo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
-  if (!firmaChatmaidValida(cuerpo, request.headers.get("x-chatmaid-signature"), process.env.CHATMAID_WEBHOOK_SECRET)) return new NextResponse("Forbidden", { status: 403 });
+  if (!firmaChatmaidValida(cuerpo, request.headers.get("x-chatmaid-signature"), (await credenciales()).CHATMAID_WEBHOOK_SECRET)) return new NextResponse("Forbidden", { status: 403 });
   let j: { event?: string; type?: string; data?: Record<string, unknown> } | null = null;
   try { j = JSON.parse(cuerpo); } catch { return new NextResponse("Bad Request", { status: 400 }); }
   const evento = request.headers.get("x-chatmaid-event") ?? j?.event ?? j?.type ?? "";
@@ -63,3 +65,5 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ ok: true });
 }
+
+export const POST = enEspacioDelAviso(espacioDeLaDireccion, atenderPost);

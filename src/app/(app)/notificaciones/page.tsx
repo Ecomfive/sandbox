@@ -9,7 +9,7 @@ import type { LlegadasEnAvisos } from "./llegadas-puerto-aviso";
 import { ParaTi, type AvisoParaTi } from "./para-ti";
 import { ActualizacionesAvisos, type ActualizacionAviso } from "./actualizaciones-avisos";
 import { claveNovedad, DIAS_AVISO, recientes } from "@/lib/ayuda/actualizaciones";
-import { novedadesPara } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { hoyPanama, vistasDe } from "@/lib/ayuda/novedades-vistas";
 import { etiquetaDeModulo } from "@/lib/permisos/catalogo";
 import { getPaisActual } from "@/lib/pais";
@@ -67,7 +67,7 @@ export default async function NotificacionesPage() {
   const avisosSueltos = llegadas ? avisos.filter((a) => !esAvisoDePuerto(a.titulo)) : avisos;
   // Las actualizaciones del sistema de sus módulos de los últimos días, con las que ya vio (migración 0218).
   const vistas = await vistasDe(supabase, usuario.id);
-  const actualizaciones: ActualizacionAviso[] = recientes(novedadesPara(usuario.modulos), hoyPanama()).map((n) => ({
+  const actualizaciones: ActualizacionAviso[] = recientes((await ayudaDelEspacio()).novedadesPara(usuario.modulos), hoyPanama()).map((n) => ({
     clave: claveNovedad(n),
     fecha: n.fecha,
     titulo: n.titulo,

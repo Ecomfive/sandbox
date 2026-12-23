@@ -101,7 +101,7 @@ export function ImportarConteo() {
               rows={2}
               maxLength={500}
               disabled={paso.tipo === "cargando"}
-              placeholder="Ej: Conteo del 18 nov en Plaza 100 por Dinora y Yiletsi, acta firmada en Drive"
+              placeholder="Ej: Conteo del 18 nov en la bodega, con quién contó y dónde está el acta firmada"
               className={fieldClass}
             />
           </label>

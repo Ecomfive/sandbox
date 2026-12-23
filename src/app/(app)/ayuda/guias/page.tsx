@@ -2,7 +2,8 @@ import Link from "next/link";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { anilloFoco } from "@/components/ui/field";
 import { Pagina } from "@/components/ui/pagina";
-import { claveGuia, guiasPara } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
+import { claveGuia } from "@/lib/ayuda/contenido";
 import { requireSesion } from "../datos-ayuda";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const metadata = { title: "Guías" };
 /** Las guías de los módulos que la persona puede abrir. */
 export default async function GuiasPage() {
   const usuario = await requireSesion();
-  const guias = guiasPara(usuario.modulos);
+  const guias = (await ayudaDelEspacio()).guiasPara(usuario.modulos);
   return (
     <Pagina ancho="media" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Guías" oculto />

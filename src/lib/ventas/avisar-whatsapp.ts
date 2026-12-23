@@ -19,7 +19,7 @@ export async function avisarOrden(supabase: Cliente, ordenId: string, plantilla:
   const pais = ((u?.pais as PaisOp | undefined) ?? "PA") as PaisOp;
   const n = normalizarTelefono(pais, c?.telefono as string | null);
   if (!n.valido) return { error: `El teléfono del cliente no sirve: ${n.motivo ?? "inválido"}.` };
-  const cfg = chatmaidConfigurado(pais);
+  const cfg = await chatmaidConfigurado(pais);
   if (!cfg) return { error: "Falta configurar Chatmaid (CHATMAID_API_KEY y el número de envío) en el servidor." };
   const { data: l } = await supabase.from("ven_clientes_lista").select("tipo").eq("telefono_clave", n.clave).maybeSingle();
   if (l?.tipo === "negra") return { error: "El cliente está en la lista negra: no se le escribe." };

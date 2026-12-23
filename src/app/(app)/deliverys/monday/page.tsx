@@ -12,7 +12,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { hoyPanama, mesCorto, sumarMeses } from "@/lib/af4/fecha";
 import { dinero, entero, porcentaje } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
-import { GUIAS } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { CLAVE_GUIA_OPERACION, enlaceManual, SECCION_MANUAL } from "@/lib/finanzas/estado-sistema";
 import { META_CON_ESTADO, pesoCausas, porDimension, resumenPorMes, textosSinCausa, type FilaDimension } from "@/lib/monday/causas";
 import { cargarCausas, cargarConfigMonday, cargarDespachos } from "@/lib/monday/cargar";
@@ -58,9 +58,9 @@ export default async function MondayPage({ searchParams }: { searchParams: Promi
   const desde = sumarMeses(mesEnCurso, -(n - 1));
   const administra = administraIntegraciones(usuario);
   const puedeEditar = !usuario.modulosSoloLectura.includes("deliverys");
-  const guia = GUIAS.find((g) => g.clave === CLAVE_GUIA_OPERACION);
+  const guia = (await ayudaDelEspacio()).guias.find((g) => g.clave === CLAVE_GUIA_OPERACION);
   const manual = enlaceManual(guia?.secciones ?? [], SECCION_MANUAL.monday);
-  const token = mondayConfigurado();
+  const token = await mondayConfigurado();
 
   const [config, causas] = await Promise.all([cargarConfigMonday(supabase), cargarCausas(supabase)]);
   if ("error" in config || "error" in causas) {

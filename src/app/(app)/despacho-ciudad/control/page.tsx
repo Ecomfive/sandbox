@@ -3,11 +3,12 @@ import { ControlEnvios, type FilaControl } from "@/components/despacho/control-e
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { finSemanaPago, inicioSemanaPago, TIENDAS_OCEANS, totalesSemana } from "@/lib/despacho/control-envios";
+import { finSemanaPago, inicioSemanaPago, tiendasDelControl, totalesSemana } from "@/lib/despacho/control-envios";
 import { cargarControl, recibosDelMes } from "@/lib/despacho/datos-control";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { createServiceClient } from "@/lib/supabase/server";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Control de envíos" };
 export const dynamic = "force-dynamic";
@@ -53,11 +54,12 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
       datos: d ? { nombreCompleto: d.nombreCompleto ?? "", cedula: d.cedula ?? "", formaPago: d.formaPago, activo: d.activo } : null,
     };
   });
-  const tiendas = [...new Set([...TIENDAS_OCEANS, ...filas.flatMap((f) => Object.keys(f.porTienda))])];
+  const listas = await listasDelEspacio();
+  const tiendas = [...new Set([...tiendasDelControl(listas), ...filas.flatMap((f) => Object.keys(f.porTienda))])];
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Control de envíos" oculto>
-        Lo que se le paga a cada delivery en la semana, de jueves a miércoles: se cierra el jueves, se le manda a su app y firma el recibo de Oceans.
+        Lo que se le paga a cada delivery en la semana, de jueves a miércoles: se cierra el jueves, se le manda a su app y firma su recibo.
       </EncabezadoPagina>
       <ControlEnvios
         jueves={jueves}

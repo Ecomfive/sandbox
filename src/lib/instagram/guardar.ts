@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { descargarConDetalle, descargarPublico } from "@/lib/seguridad/url-externa";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -22,7 +23,7 @@ const MAX_VIDEO = 100 * 1024 * 1024;
  * dato de más: sin token o si Meta no responde, la captura se guarda igual con solo el id de Instagram.
  */
 async function consultarRemitente(id: string): Promise<{ usuario: string | null; nombre: string | null } | null> {
-  const token = process.env.INSTAGRAM_ACCESS_TOKEN;
+  const token = (await credenciales()).INSTAGRAM_ACCESS_TOKEN;
   if (!token || !/^\d{5,25}$/.test(id)) return null;
   try {
     const r = await fetch(`https://graph.instagram.com/v23.0/${id}?fields=username,name`, {
@@ -45,7 +46,7 @@ async function consultarRemitente(id: string): Promise<{ usuario: string | null;
  * publicación de otra cuenta Meta puede negarlo: la respuesta o el error se guardan tal cual para revisarlos. Nunca lanza.
  */
 async function consultarMedia(id: string): Promise<{ ok: true; datos: unknown } | { ok: false; error: string } | null> {
-  const token = process.env.INSTAGRAM_ACCESS_TOKEN;
+  const token = (await credenciales()).INSTAGRAM_ACCESS_TOKEN;
   if (!token || !/^\d{5,25}$/.test(id)) return null;
   try {
     const r = await fetch(`https://graph.instagram.com/v23.0/${id}?fields=${CAMPOS_MEDIA}`, {

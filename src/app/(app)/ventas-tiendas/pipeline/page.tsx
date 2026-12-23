@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
 import { Pagina } from "@/components/ui/pagina";
@@ -26,7 +27,7 @@ export default async function PipelinePage() {
   const datos = await cargarPipeline(supabase, unidades, {
     puedeConectar: permitidas === null && !usuario.modulosSoloLectura.includes("ventas-tiendas"),
     puedeLibro: usuario.modulos.includes("libro-movimientos") && !usuario.modulosSoloLectura.includes("libro-movimientos") && !usuario.modulosSoloLectura.includes("ventas-tiendas"),
-    envTiendas: leerTiendasShopify(process.env.SHOPIFY_TIENDAS).map((t) => t.tienda),
+    envTiendas: leerTiendasShopify((await credenciales()).SHOPIFY_TIENDAS).map((t) => t.tienda),
   });
   const op = "error" in datos ? null : await cargarOperacion(supabase, datos.ordenes, datos.saldos, datos.mensajeros, unidades, hoyPanama(), permitidas);
   return (

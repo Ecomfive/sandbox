@@ -3,6 +3,8 @@
 // vive en la instancia del servidor, así que entre pestañas se reutiliza y a lo sumo se ve un minuto atrasado. Las acciones que cambian lo que se
 // muestra (atender una alerta, crear su tarea, «Lo lleva», la secuencia de alta) lo borran con `olvidarDireccion`.
 
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
+
 const GUARDADO_MS = 60_000;
 
 const guardados = new Map<string, { hasta: number; valor: Promise<unknown> }>();
@@ -11,7 +13,8 @@ const guardados = new Map<string, { hasta: number; valor: Promise<unknown> }>();
  * Lo que devuelve `cargar`, guardado un minuto bajo `clave` (que lleva todo lo que cambia el resultado: país, persona, periodo). Dos pedidos a la vez
  * comparten la misma carga. Un error (`{ error }` o una excepción) no se guarda: el próximo pedido vuelve a intentar.
  */
-export function guardado<T>(clave: string, cargar: () => Promise<T>): Promise<T> {
+export async function guardado<T>(claveSuelta: string, cargar: () => Promise<T>): Promise<T> {
+  const clave = `${await prefijoDelEspacio()}${claveSuelta}`;
   const ahora = Date.now();
   for (const [k, g] of guardados) if (g.hasta <= ahora) guardados.delete(k);
   const previo = guardados.get(clave);

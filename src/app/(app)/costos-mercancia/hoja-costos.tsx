@@ -32,6 +32,7 @@ import { AlertaIcon, CalendarioIcon, CandadoIcon, ComprasIcon, GastoIcon, LapizI
 import type { DefTabla } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { buscarMovimientosCompra, crearCostoManual, decidirCostoFila, devolverCompraAHoja, devolverProductoAHoja, eliminarCostoManual, guardarAsociadosCompra, guardarCostoAsociado, guardarDesgloseFila, guardarNotaYCostoFinal, guardarPrecioTienda, obtenerHistorialCostoFila, quitarCompraDeHoja, quitarProductoDeHoja, type MovimientoLibro } from "./hoja-actions";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 const usd = (v: number) => dinero(v, "USD");
 const usdU = usd4;
@@ -981,6 +982,9 @@ function FichaManual({ skuInicial, boton }: { skuInicial: string | null; boton: 
   );
 }
 
+/** En otro espacio no están los precios que se les da a las tiendas del Espacio 1. */
+const COLUMNAS_SIN_PRECIOS = COLUMNAS.filter((c) => !TIENDAS_PRECIO.some((t) => c.id === `precio-${t.id}`));
+
 export function HojaCostos({
   filas,
   resumen,
@@ -1002,6 +1006,7 @@ export function HojaCostos({
   puedeEscribir: boolean;
   esAdmin: boolean;
 }) {
+  const { principal } = useListasEspacio();
   const [ediciones, setEdiciones] = useState<Record<string, Edicion>>({});
   const [nota, setNota] = useState<FilaHojaVista | null>(null);
   const [compra, setCompra] = useState<FilaHojaVista | null>(null);
@@ -1099,7 +1104,7 @@ export function HojaCostos({
       <TablaDatos
         def={DEF}
         filas={vistas}
-        columnas={COLUMNAS}
+        columnas={principal ? COLUMNAS : COLUMNAS_SIN_PRECIOS}
         contexto={ctx}
         iconos={ICONOS}
         nombre={NOMBRE}

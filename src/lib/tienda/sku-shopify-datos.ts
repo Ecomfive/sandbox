@@ -112,7 +112,7 @@ export interface RevisionSku {
 
 /** Qué le falta hoy a la tienda. Solo lee. */
 export async function revisarSkuDeTienda(supabase: SupabaseClient, tienda: TiendaSku): Promise<RevisionSku> {
-  const app = appDeTienda(tienda.nombre);
+  const app = await appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
   // La llave guardada dura casi un día: si todavía no trae el permiso, se pide una nueva (se pudo haber aprobado hace un momento).
   const conPermiso = (s: string) => s.split(",").map((x) => x.trim()).includes(PERMISO);
@@ -188,7 +188,7 @@ export async function aplicarCambiosSku(
   limite = Date.now() + 200_000,
 ): Promise<{ hechos: number; errores: number; primerError: string | null }> {
   if (!cambios.length) return { hechos: 0, errores: 0, primerError: null };
-  const app = appDeTienda(tienda.nombre);
+  const app = await appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
   const token = await tokenCon(app, PERMISO, "cambiar el SKU");
   const { data: filas, error } = await supabase
@@ -232,7 +232,7 @@ export async function deshacerCambioSku(supabase: SupabaseClient, tienda: Tienda
   if (error || !c) return { error: "Ese cambio ya no está." };
   if (c.deshecho_en) return { error: "Ese cambio ya se deshizo." };
   if (c.error) return { error: "Ese cambio no llegó a Shopify: no hay nada que deshacer." };
-  const app = appDeTienda(tienda.nombre);
+  const app = await appDeTienda(tienda.nombre);
   if (!app) return { error: `Faltan las claves de ${tienda.nombre} en Vercel.` };
   const token = await tokenCon(app, PERMISO, "cambiar el SKU");
   const fallos = await escribir(
@@ -504,7 +504,7 @@ export async function sincronizarSkuAutomatico(
   try {
     const { data: t, error } = await supabase.from("tiendas").select("actualiza_sku").eq("id", tienda.id).maybeSingle();
     if (error || !t?.actualiza_sku) return { texto: "apagado" };
-    const app = appDeTienda(tienda.nombre);
+    const app = await appDeTienda(tienda.nombre);
     if (!app) return { texto: "sin claves" };
     let unidas: { total: number; porFoto: number; porIA: number; hechas: UnionAutomatica[] } = { total: 0, porFoto: 0, porIA: 0, hechas: [] };
     if (!opciones.soloVariantes) {

@@ -1,5 +1,6 @@
 "use server";
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
@@ -466,9 +467,10 @@ export async function intervenirConversacion(id: string): Promise<{ ok: true } |
 export async function conectarWebhook360(): Promise<{ ok: true } | { error: string }> {
   const u = await getUsuarioActual();
   if (!u || !esAdministrador(u)) return { error: "Solo quien administra el sistema puede conectar el webhook." };
-  const claves = claves360();
+  const claves = await claves360();
+  const env = await credenciales();
   if (!claves.length) return { error: "Falta la clave de 360dialog (D360_API_KEY) en el servidor." };
-  const palabras = new Map(claves.map(({ variable }) => [variable, claveWebhookParaVariable(variable)]));
+  const palabras = new Map(claves.map(({ variable }) => [variable, claveWebhookParaVariable(variable, env)]));
   if ([...palabras.values()].some((p) => !p)) return { error: "Falta la palabra secreta del webhook (D360_WEBHOOK_CLAVE, de 16 caracteres o más) en el servidor." };
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host");

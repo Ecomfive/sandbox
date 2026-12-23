@@ -73,7 +73,7 @@ export default async function ConfirmacionIAPage({ searchParams }: { searchParam
             tiendasIa={tiendasIa}
             tiendaElegida={tienda?.id ?? null}
             ahora={ahora}
-            apagadaPorFaltaDeIA={proveedoresConectados().length === 0}
+            apagadaPorFaltaDeIA={(await proveedoresConectados()).length === 0}
             ejemplos={{ total: totalEjemplos, tiendaObligatoria: limitado }}
             palabras={palabras}
             metodosPago={metodosPago}

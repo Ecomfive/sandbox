@@ -1,3 +1,4 @@
+import { credenciales, type Credenciales } from "@/lib/espacios/credenciales";
 import { after, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { extraerEventosCuenta, hayCamposNuevos, resumenDeAviso } from "@/lib/whatsapp/eventos";
@@ -7,6 +8,7 @@ import { guardarAvisoCrudo, traeHistorial } from "@/lib/whatsapp/historial-meta"
 import { aplicarEventosCuenta } from "@/lib/whatsapp/plantillas-servidor";
 import { NUMERO_360_SIN_ID } from "@/lib/whatsapp/proveedor";
 import { clavesPropias360, filtrarAviso360, numeroPrincipal360, numerosConClaveApi360, puerta360, type Contexto360 } from "@/lib/whatsapp/webhook-360";
+import { enEspacioDelAviso, espacioDeLaPalabra } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,9 +28,10 @@ const MAX_CUERPO = 4_400_000;
  * sigue mandando a la compartida, o al revés), se guarda lo permitido y se responde 409 para que 360dialog lo reintente en vez de perderlo
  * callado (revisión de la auditoría, 7 dic 2026). Lo de números que no son de la empresa se descarta con 200.
  */
-export async function POST(request: Request, { params }: { params: Promise<{ clave: string }> }) {
+async function atenderPost(request: Request, { params }: { params: Promise<{ clave: string }> }) {
   const { clave } = await params;
-  const puerta = puerta360(clave);
+  const env = await credenciales();
+  const puerta = puerta360(clave, env);
   if (!puerta) return new NextResponse("Not Found", { status: 404 });
   const largo = Number(request.headers.get("content-length") ?? 0);
   if (largo > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
@@ -41,7 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
     return new NextResponse("Bad Request", { status: 400 });
   }
   // Los números de la empresa: sin poder leerlos no se sabe qué aceptar, así que se responde 500 y 360dialog lo reintenta.
-  const ctx = await contexto360();
+  const ctx = await contexto360(env);
   if (!ctx) return new NextResponse("Error", { status: 500 });
   const { aviso, descartados, otraPuerta } = filtrarAviso360(recibido, puerta, ctx);
   // Solo cuántos y por qué puerta, nunca el contenido ni la palabra.
@@ -75,7 +78,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
 }
 
 /** Los números de la empresa registrados y los previstos, y las claves del servidor. Null si no se pudo leer la base. */
-async function contexto360(): Promise<Contexto360 | null> {
+async function contexto360(env: Credenciales): Promise<Contexto360 | null> {
   const supabase = createServiceClient();
   const [numeros, previstos] = await Promise.all([
     supabase.from("whatsapp_numeros").select("phone_number_id, numero"),
@@ -89,9 +92,11 @@ async function contexto360(): Promise<Contexto360 | null> {
     registrados: (numeros.data ?? []).map((n) => ({ phoneNumberId: String(n.phone_number_id), numero: (n.numero as string | null) ?? null })),
     // Sin la migración 0210 no hay previstos: no es un error.
     // Más el número principal anunciado en `D360_NUMERO`.
-    previstos: [...(previstos.error ? [] : (previstos.data ?? []).map((p) => String(p.digitos))), ...numeroPrincipal360()],
-    conClaveApi: numerosConClaveApi360(),
-    propias: clavesPropias360(),
-    sandbox: process.env.D360_SANDBOX === "1",
+    previstos: [...(previstos.error ? [] : (previstos.data ?? []).map((p) => String(p.digitos))), ...numeroPrincipal360(env)],
+    conClaveApi: numerosConClaveApi360(env),
+    propias: clavesPropias360(env),
+    sandbox: env.D360_SANDBOX === "1",
   };
 }
+
+export const POST = enEspacioDelAviso(espacioDeLaPalabra, atenderPost);

@@ -55,7 +55,7 @@ export async function procesarNotaDelBot(supabase: SupabaseClient, d: { dominio:
     if (tienda?.quitar_nota_bot !== true) return "detectada";
     const marcar = (estado: "borrada" | "error" | "detectada", error: string | null) =>
       supabase.from("tienda_notas_bot").update({ estado, error, actualizado_en: new Date().toISOString() }).eq("dominio", dominio).eq("shopify_orden_id", ordenId);
-    const app = appDeDominio(dominio);
+    const app = await appDeDominio(dominio);
     if (!app) {
       await marcar("error", "La tienda no tiene su app de Shopify configurada.");
       return "error";

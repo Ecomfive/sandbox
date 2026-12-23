@@ -3,6 +3,7 @@
 // cifrados en `tienda_icomfly` (migración 0284) y nunca salen del servidor. Las piezas sin red, con prueba, están en `icomfly-oauth.ts`.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
 import { cifrar } from "@/lib/seguridad/cifrado-tokens";
 import {
   claveIcomfly,
@@ -160,7 +161,7 @@ export async function terminarAutorizacion(supabase: SupabaseClient, tiendaId: s
 }
 
 async function guardarTokens(supabase: SupabaseClient, tiendaId: string, t: TokensIcomfly, clave: Buffer, extra: { conectadoPor?: string } = {}) {
-  tokens.delete(tiendaId);
+  tokens.delete(`${await prefijoDelEspacio()}${tiendaId}`);
   const ahora = new Date().toISOString();
   await supabase
     .from("tienda_icomfly")
@@ -181,10 +182,10 @@ const tokens = new Map<string, { token: string; mcpUrl: string; hasta: number }>
 
 /** El token vigente de la tienda (lo renueva si vence en menos de 2 minutos). */
 async function tokenVigente(supabase: SupabaseClient, tiendaId: string): Promise<{ token: string; mcpUrl: string } | { error: string }> {
-  const guardado = tokens.get(tiendaId);
+  const guardado = tokens.get(`${await prefijoDelEspacio()}${tiendaId}`);
   if (guardado && guardado.hasta > Date.now()) return { token: guardado.token, mcpUrl: guardado.mcpUrl };
   const r = await tokenDeLaBase(supabase, tiendaId);
-  if (!("error" in r)) tokens.set(tiendaId, { ...r, hasta: Date.now() + 60_000 });
+  if (!("error" in r)) tokens.set(`${await prefijoDelEspacio()}${tiendaId}`, { ...r, hasta: Date.now() + 60_000 });
   return r;
 }
 
@@ -285,7 +286,7 @@ async function llamar(supabase: SupabaseClient, tiendaId: string, metodo: string
         const r = await rpc(acceso.mcpUrl, acceso.token, metodo, params, sesion, false, espera);
         if ((r.status === 404 || r.status === 400) && !nueva) continue;
         if (r.status === 401) {
-          tokens.delete(tiendaId);
+          tokens.delete(`${await prefijoDelEspacio()}${tiendaId}`);
           return { error: "iComfly rechazó el acceso: vuelve a conectar la tienda." };
         }
         if (!r.respuesta) {
