@@ -151,6 +151,10 @@ const base = (extra: Partial<SenalesDeVentas> = {}): SenalesDeVentas => ({
     { tipo: "suplemento", etiqueta: "Suplementos", compras: 1666, parte: 0.9, productos: 1 },
     { tipo: "general", etiqueta: "Otros productos", compras: 96, parte: 0.1, productos: 1 },
   ],
+  resumenPorTipo: [
+    { tipo: "suplemento", hoy: { productos: 1, compras: 1666, tasaEntrega: 0.73, top: [{ nombre: "SHILAJIT ULTRA", tipo: "suplemento", compras: 1666, entregadas: null, tasa: 0.73, cpa: 5, tope: 10, dentroDelTope: true, enMarcha: true }] }, historial: { productos: 2, compras: 2000, tasaEntrega: 0.75, top: [] } },
+    { tipo: "belleza", hoy: null, historial: { productos: 1, compras: 300, tasaEntrega: 0.9, top: [] } },
+  ],
   porTipo: [],
   ...extra,
 });
@@ -176,7 +180,8 @@ test("la sugerencia de un producto usa su tipo, sus tests y lo que funciona en s
   assert.deepEqual(r.categoria && [r.categoria.tests, r.categoria.winners], [20, 8]);
   assert.deepEqual(r.angulosDeTests.map((a) => a.nombre), ["Regalo"]); // solo los que ganan más que su tipo
   assert.deepEqual(r.evitar.map((e) => e.nombre), ["Regalo"]);
-  assert.deepEqual(r.parecidos.map((p) => p.nombre), ["SHILAJIT ULTRA"]);
+  assert.deepEqual(r.hoy?.top.map((p) => p.nombre), ["SHILAJIT ULTRA"]);
+  assert.equal(r.historial?.compras, 2000);
 });
 
 test("sin datos creativos de su tipo, la sugerencia usa los generales y lo dice; sin nada, no hay sugerencia", () => {
@@ -255,4 +260,23 @@ test("qué buscar reparte las compras de todo el historial, no solo lo que hoy t
   assert.equal(q.tipos.find((t) => t.tipo === "suplemento")!.parteCompras, 0.7);
   assert.equal(q.tipos.find((t) => t.tipo === "belleza")!.parteCompras, 0.2);
   assert.equal(q.tipos.find((t) => t.tipo === "belleza")!.productosVendiendo, 0);
+});
+
+test("el resumen por tipo separa lo de hoy de todo el historial, con los apagados", () => {
+  const g = guardado();
+  g.analisis.enMarcha = { productos: ["SH"] } as never;
+  g.analisis.entrega = [ent("SHILAJIT ULTRA", "SH", 100, 0.8, 5), ent("NMN CATAKOR", "NM", 300, 0.6, 6), ent("MINI BICICLETA", "MB", 50, 0.9, 5)] as never;
+  const s = senalesDeVentas(g);
+  const sup = s.resumenPorTipo.find((r) => r.tipo === "suplemento")!;
+  // Hoy solo el Shilajit; en el historial también el NMN (apagado), de más a menos compras entregadas.
+  assert.deepEqual([sup.hoy!.productos, sup.hoy!.compras], [1, 100]);
+  assert.deepEqual([sup.historial!.productos, sup.historial!.compras], [2, 400]);
+  assert.deepEqual(sup.historial!.top.map((p) => p.nombre), ["NMN CATAKOR", "SHILAJIT ULTRA"]);
+  assert.equal(sup.historial!.top[0].enMarcha, false);
+  // La tasa de entrega es la ponderada por compras: (0,8 × 100 + 0,6 × 300) / 400 = 0,65.
+  assert.equal(Math.round(sup.historial!.tasaEntrega! * 100), 65);
+  // La bicicleta (otros productos) no tiene campaña en marcha: sin «hoy», con historial.
+  const general = s.resumenPorTipo.find((r) => r.tipo === "general")!;
+  assert.equal(general.hoy, null);
+  assert.equal(general.historial!.productos, 1);
 });

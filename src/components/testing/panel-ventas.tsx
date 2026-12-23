@@ -2,7 +2,7 @@
 
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
-import { ETIQUETA_TIPO, deQueCorto, queBuscar, textoDelPeriodo, sugerirParaProducto, type CaraSugerida, type GrupoTests, type HistorialTests, type ProductoVendido, type QueBuscar, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
+import { ETIQUETA_TIPO, deQueCorto, queBuscar, textoDelPeriodo, sugerirParaProducto, type CaraSugerida, type GrupoTests, type HistorialTests, type ProductoVendido, type QueBuscar, type ResumenDeTipo, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
 
 type Parte = "buscar" | "productos" | "apagados" | "angulos" | "ganchos" | "formatos" | "tests";
 
@@ -176,18 +176,45 @@ export function SugerenciaDeProducto({
           </ul>
         </div>
       )}
-      {s.parecidos.length > 0 && (
-        <div className="flex flex-col gap-0.5">
-          <h4 className="m-0 text-xs font-medium text-muted-foreground">Productos de su tipo que se venden hoy</h4>
-          <ul className="m-0 list-none p-0 text-sm">
-            {s.parecidos.map((p) => (
+      <VentasDelTipo etiqueta={s.etiqueta} hoy={s.hoy} historial={s.historial} />
+    </div>
+  );
+}
+
+function ResumenVista({ titulo, r, vacio }: { titulo: string; r: ResumenDeTipo | null; vacio: string }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <h4 className="m-0 text-xs font-medium text-muted-foreground">{titulo}</h4>
+      {r ? (
+        <>
+          <p className="m-0 text-sm">
+            {r.productos} {r.productos === 1 ? "producto" : "productos"} · {r.compras.toLocaleString("es-PA")} compras
+            {r.tasaEntrega !== null ? ` · entrega ${Math.round(r.tasaEntrega * 100)} %` : ""}
+          </p>
+          <ul className="m-0 list-none p-0 text-sm text-muted-foreground">
+            {r.top.map((p) => (
               <li key={p.nombre}>
-                {p.nombre} <span className="text-muted-foreground">· {p.compras} compras{p.tasa !== null ? ` · entrega ${Math.round(p.tasa * 100)} %` : ""}</span>
+                {p.nombre} · {p.compras.toLocaleString("es-PA")} compras{p.tasa !== null ? ` · entrega ${Math.round(p.tasa * 100)} %` : ""}
+                {!p.enMarcha ? " · hoy sin campaña" : ""}
               </li>
             ))}
           </ul>
-        </div>
+        </>
+      ) : (
+        <p className="m-0 text-sm text-muted-foreground">{vacio}</p>
       )}
+    </div>
+  );
+}
+
+/** Cómo venden los productos de un tipo: los de hoy (con campaña en marcha) y los de todo el historial, con los apagados. */
+function VentasDelTipo({ etiqueta, hoy, historial }: { etiqueta: string; hoy: ResumenDeTipo | null; historial: ResumenDeTipo | null }) {
+  if (!hoy && !historial) return null;
+  const tipo = etiqueta.toLowerCase();
+  return (
+    <div className="flex flex-col gap-2">
+      <ResumenVista titulo={`Hoy, los productos de ${tipo} con campaña en marcha`} r={hoy} vacio={`Hoy ningún producto de ${tipo} tiene campaña en marcha.`} />
+      <ResumenVista titulo={`En todo el historial, los productos de ${tipo} (con los apagados)`} r={historial} vacio="Sin productos de este tipo en el historial." />
     </div>
   );
 }

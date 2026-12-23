@@ -115,6 +115,23 @@ export interface TestsDeTipo {
   angulos: GrupoTests[];
 }
 
+/** Cómo les va a los productos de un tipo en las campañas: cuántos son, cuánto venden, cómo entregan y los que más venden. */
+export interface ResumenDeTipo {
+  productos: number;
+  compras: number;
+  /** Tasa de entrega promedio (0 a 1), ponderada por compras, con los productos que tienen tasa; null si ninguno. */
+  tasaEntrega: number | null;
+  /** Los 3 que más venden. */
+  top: ProductoVendido[];
+}
+
+/** Los productos de un tipo, separados: los que hoy tienen campaña en marcha y todos los del historial (con los apagados). */
+export interface ResumenesDeTipo {
+  tipo: FamiliaProducto;
+  hoy: ResumenDeTipo | null;
+  historial: ResumenDeTipo | null;
+}
+
 /** Qué periodo cubre el análisis de campañas: todo el historial leído de las cuentas publicitarias. */
 export interface PeriodoDelAnalisis {
   desde: string | null;
@@ -141,6 +158,8 @@ export interface SenalesDeVentas {
   tiposHistorial: TipoVendido[];
   /** Lo mismo, solo con lo que se vende hoy. */
   tipos: TipoVendido[];
+  /** Cómo les va a los productos de cada tipo, hoy y en todo el historial (con los apagados). */
+  resumenPorTipo: ResumenesDeTipo[];
   /** Ángulos, ganchos y formatos que funcionan en cada tipo de producto. */
   porTipo: SenalesDeTipo[];
 }
@@ -215,6 +234,20 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
   };
   const tipos = repartirTipos(productos);
   const resumen = g.analisis.resumen;
+  const resumirTipo = (lista: readonly ProductoVendido[]): ResumenDeTipo | null => {
+    if (!lista.length) return null;
+    const conTasa = lista.filter((p) => p.tasa !== null);
+    const comprasConTasa = conTasa.reduce((s, p) => s + p.compras, 0);
+    return {
+      productos: lista.length,
+      compras: lista.reduce((s, p) => s + p.compras, 0),
+      tasaEntrega: comprasConTasa > 0 ? conTasa.reduce((s, p) => s + (p.tasa ?? 0) * p.compras, 0) / comprasConTasa : null,
+      top: lista.slice(0, 3),
+    };
+  };
+  const resumenPorTipo: ResumenesDeTipo[] = (["suplemento", "belleza", "general"] as FamiliaProducto[])
+    .map((tipo) => ({ tipo, hoy: resumirTipo(productos.filter((p) => p.tipo === tipo)), historial: resumirTipo(todos.filter((p) => p.tipo === tipo)) }))
+    .filter((x) => x.hoy || x.historial);
 
   return {
     generadoEn: g.generadoEn,
@@ -227,6 +260,7 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
     productosApagados: productosApagados.slice(0, 8),
     tiposHistorial: repartirTipos(todos),
     tipos,
+    resumenPorTipo,
     porTipo: senalesPorTipo(g.analisis.hallazgos ?? [], r?.porTipo),
   };
 }
@@ -375,8 +409,10 @@ export interface SugerenciaProducto {
   evitar: EvitarDeTipo[];
   /** true si los ángulos, ganchos y formatos salen de su tipo; false si todavía no hay datos de su tipo y son los generales de campañas. */
   deSuTipo: boolean;
-  /** Productos de su tipo que se venden hoy en campañas, como referencia. */
-  parecidos: ProductoVendido[];
+  /** Cómo les va hoy a los productos de su tipo con campaña en marcha. Null si hoy no hay ninguno. */
+  hoy: ResumenDeTipo | null;
+  /** Cómo les ha ido a los productos de su tipo en todo el historial de campañas, con los apagados. */
+  historial: ResumenDeTipo | null;
 }
 
 const aCaraGeneral = (s: SenalVenta): CaraSugerida => ({ nombre: nombreDeAngulo(s), nota: `${s.compras} compras` });
@@ -395,6 +431,7 @@ export function sugerirParaProducto(producto: { nombre: string; categoria?: stri
   const propio = s.porTipo.find((t) => t.tipo === tipo);
   const hayPropio = !!propio && propio.angulos.length + propio.ganchos.length + propio.formatos.length > 0;
   const deSuTipo = hayPropio;
+  const resumen = s.resumenPorTipo.find((r) => r.tipo === tipo);
   const sugerencia: SugerenciaProducto = {
     tipo,
     etiqueta: ETIQUETA_TIPO[tipo],
@@ -406,9 +443,10 @@ export function sugerirParaProducto(producto: { nombre: string; categoria?: stri
     formatos: hayPropio ? propio!.formatos.map(({ nombre, nota }) => ({ nombre, nota })) : s.formatos.map(aCaraGeneral),
     evitar: propio?.evitar ?? [],
     deSuTipo,
-    parecidos: s.productos.filter((p) => p.tipo === tipo && p.enMarcha).slice(0, 3),
+    hoy: resumen?.hoy ?? null,
+    historial: resumen?.historial ?? null,
   };
-  const algo = tests || categoria || sugerencia.angulosDeTests.length || sugerencia.angulos.length || sugerencia.ganchos.length || sugerencia.formatos.length || sugerencia.parecidos.length;
+  const algo = tests || categoria || sugerencia.angulosDeTests.length || sugerencia.angulos.length || sugerencia.ganchos.length || sugerencia.formatos.length || sugerencia.hoy || sugerencia.historial;
   return algo ? sugerencia : null;
 }
 
@@ -469,6 +507,8 @@ export function ajusteDeTipo(nombre: string, s: SenalesDeVentas | null): { facto
     const parte = s.tipos.find((x) => x.tipo === tipo)?.parte ?? 0;
     motivos.push(vendiendo ? `En campañas se venden hoy ${vendiendo} ${vendiendo === 1 ? "producto" : "productos"} de este tipo (${Math.round(parte * 100)} % de las compras)` : "En campañas no se vende hoy ningún producto de este tipo");
   }
+  const historia = s.tiposHistorial.find((x) => x.tipo === tipo);
+  if (historia) motivos.push(`En todo el historial de campañas, este tipo suma ${historia.compras.toLocaleString("es-PA")} compras de ${historia.productos} ${historia.productos === 1 ? "producto" : "productos"} (${Math.round(historia.parte * 100)} % del total)`);
   return motivos.length ? { factor, motivos } : null;
 }
 
