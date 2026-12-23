@@ -2,12 +2,12 @@
 
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
-import { ETIQUETA_TIPO, queBuscar, sugerirParaProducto, type CaraSugerida, type GrupoTests, type HistorialTests, type ProductoVendido, type QueBuscar, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
+import { ETIQUETA_TIPO, deQueCorto, queBuscar, sugerirParaProducto, type CaraSugerida, type GrupoTests, type HistorialTests, type ProductoVendido, type QueBuscar, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
 
 type Parte = "buscar" | "productos" | "angulos" | "ganchos" | "formatos" | "tests";
 
 const MONEDA = (n: number) => `$${n.toFixed(2)}`;
-const nombreDe = (s: SenalVenta) => (s.deQue ? `${s.nombre} · ${s.deQue}` : s.nombre);
+const nombreDe = (s: SenalVenta) => (s.deQue ? `${s.nombre} · ${deQueCorto(s.deQue)}` : s.nombre);
 
 function Chip({ s, verDinero, alUsar }: { s: SenalVenta; verDinero: boolean; alUsar?: (s: SenalVenta) => void }) {
   const texto = (
