@@ -72,7 +72,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
     nombre: "Operaciones",
     color: "#b45309",
     modulos: [
-      { clave: "pedidos-dropi", etiqueta: "Pedidos Dropi" },
+      { clave: "pedidos-dropi", etiqueta: "Reportería Dropi" },
       { clave: "pedidos-dropi-resumen", etiqueta: "Resumen mensual de Dropi" },
       { clave: "pedidos-dropi-costos", etiqueta: "Costos del mes de Dropi" },
       { clave: "alertas", etiqueta: "Alertas de inventario" },

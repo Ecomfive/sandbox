@@ -27,7 +27,7 @@ import { TablaPedidos, type FilaPedido } from "./tabla-pedidos";
 import { linkClass } from "@/components/ui/link";
 import { alternarEstado, descripcionFiltro, estadosDeParametro, hrefPedidos } from "@/lib/pedidos/filtro-url";
 
-export const metadata = { title: "Pedidos Dropi" };
+export const metadata = { title: "Reportería Dropi" };
 
 export const dynamic = "force-dynamic";
 
@@ -231,7 +231,7 @@ export default async function PedidosDropiPage({
 
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
-      <EncabezadoPagina titulo="Pedidos Dropi" oculto>
+      <EncabezadoPagina titulo="Reportería Dropi" oculto>
         {pais.nombre} — órdenes reales extraídas del panel de proveedor de Dropi.
       </EncabezadoPagina>
 
