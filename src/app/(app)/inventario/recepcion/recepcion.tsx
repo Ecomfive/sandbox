@@ -11,7 +11,7 @@ import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
 import { useToast } from "@/components/ui/toast";
 import { formatearFecha } from "@/lib/formato";
 import { BuscarIcon } from "@/lib/nav-icons";
-import { diferenciaRecepcion } from "@/lib/wms/recepcion";
+import { bodegaPredeterminada, diferenciaRecepcion } from "@/lib/wms/recepcion";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { textoCodigos } from "@/lib/wms/codigos-producto";
 import { SubirPruebas, type PruebaSubida } from "@/components/inventario/subir-pruebas";
@@ -90,7 +90,7 @@ export function Recepcion({
   const [pendiente, startTransition] = useTransition();
   const [abierta, setAbierta] = useState<string | null>(null);
   const [buscar, setBuscar] = useState("");
-  const [bodega, setBodega] = useState(bodegas[0]?.id ?? "");
+  const [bodega, setBodega] = useState(() => bodegaPredeterminada(bodegas));
   const [ubicacion, setUbicacion] = useState("");
   const [escritos, setEscritos] = useState<Record<string, Escrito>>({});
   const [error, setError] = useState<string | null>(null);
