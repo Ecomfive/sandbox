@@ -97,3 +97,12 @@ export function revisarRecepcion(items: unknown): { items: LineaRecepcion[] } | 
   }
   return { items: limpios };
 }
+
+/**
+ * La bodega con la que arranca la recepción (23 dic 2026, pedido de Jhokser: se recibe casi siempre en el Depósito externo y tocaba cambiarla en cada compra): el Depósito externo
+ * si el país lo tiene y, si no, la primera. Se sigue pudiendo elegir otra a mano.
+ */
+export function bodegaPredeterminada(bodegas: readonly { id: string; nombre: string }[]): string {
+  const externo = bodegas.find((b) => /^dep[oó]sito\s+externo$/i.test(b.nombre.trim()));
+  return (externo ?? bodegas[0])?.id ?? "";
+}

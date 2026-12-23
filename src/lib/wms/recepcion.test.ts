@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bloqueoDeLinea, diferenciaRecepcion, pideMotivo, puedeMoverAMano, revisarRecepcion, reglaDeRecepcion } from "./recepcion";
+import { bloqueoDeLinea, bodegaPredeterminada, diferenciaRecepcion, pideMotivo, puedeMoverAMano, revisarRecepcion, reglaDeRecepcion } from "./recepcion";
 
 const ID = "01a1364c-f839-7da8-b333-121b076154e5";
 const ID2 = "01a1364c-f839-7da8-b333-121b076154e6";
@@ -63,3 +63,11 @@ test("cómo se recibe en cada país", () => {
   assert.equal(reglaDeRecepcion(null), null);
 });
 
+
+test("la recepción arranca en el Depósito externo si el país lo tiene, y si no en la primera bodega", () => {
+  const bodegas = [{ id: "a", nombre: "Despacho Plaza 100" }, { id: "b", nombre: "Deposito Externo" }, { id: "c", nombre: "Oficina Ancón" }];
+  assert.equal(bodegaPredeterminada(bodegas), "b");
+  assert.equal(bodegaPredeterminada([{ id: "x", nombre: " Depósito externo " }, { id: "y", nombre: "Oficina" }]), "x");
+  assert.equal(bodegaPredeterminada([{ id: "c", nombre: "Oficina" }, { id: "d", nombre: "Despacho" }]), "c");
+  assert.equal(bodegaPredeterminada([]), "");
+});
