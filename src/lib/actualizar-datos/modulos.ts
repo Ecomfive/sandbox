@@ -7,7 +7,6 @@ const MODULOS_DE_FUENTES: readonly string[] = [
   "analisis-competencia",
   "tienda-productos",
   "ventas-tiendas",
-  "tienda-reporteria",
   "tienda-logistica",
   "deliverys",
   "panel-financiero",

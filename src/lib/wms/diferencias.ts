@@ -13,23 +13,35 @@ export const ORIGENES = [
   { id: "vencido", etiqueta: "Vencido" },
   { id: "uso_interno", etiqueta: "Fotos o uso interno" },
   { id: "otro", etiqueta: "Otro" },
+  // Desde el 23 dic 2026 (pedido de María José): se reembolsó el pedido y al cliente no se le retira el producto.
+  { id: "reembolso_sin_retiro", etiqueta: "Reembolso sin retiro" },
 ] as const;
 export type Origen = (typeof ORIGENES)[number]["id"];
 export const esOrigen = (v: unknown): v is Origen => ORIGENES.some((o) => o.id === v);
 export const etiquetaOrigen = (v: string) => ORIGENES.find((o) => o.id === v)?.etiqueta ?? v;
 /** Como se lee al elegirlo. */
-export const etiquetaLargaOrigen = (v: string) => (v === "perdida" ? "Faltante o pérdida en bodega / depósito externo" : v === "uso_interno" ? "Sacado para fotos o uso interno" : v === "otro" ? "Otro (explícalo en la nota)" : etiquetaOrigen(v));
+export const etiquetaLargaOrigen = (v: string) => (v === "reembolso_sin_retiro" ? "Reembolso sin retiro (el cliente se queda el producto)" : v === "perdida" ? "Faltante o pérdida en bodega / depósito externo" : v === "uso_interno" ? "Sacado para fotos o uso interno" : v === "otro" ? "Otro (explícalo en la nota)" : etiquetaOrigen(v));
 
 /** Los orígenes que solo existen en Panamá, donde Finanzas trabaja las mermas. */
 const ORIGENES_DE_PERDIDA: readonly string[] = ["perdida", "vencido", "uso_interno", "otro"];
 export const esOrigenDePerdida = (v: string) => ORIGENES_DE_PERDIDA.includes(v);
-export const origenesDe = (pais: string | null | undefined) => ORIGENES.filter((o) => pais === "PA" || !esOrigenDePerdida(o.id));
+/**
+ * «Reembolso sin retiro»: la unidad ya salió con el pedido y no vuelve, así que no mueve el inventario; llega a Mermas por aprobar con su costo, a cargo de
+ * la tienda del pedido (Clicksi: se le cobra). Como las pérdidas, solo está en Panamá, donde Finanzas trabaja las mermas.
+ */
+export const ORIGEN_SIN_RETIRO = "reembolso_sin_retiro";
+export const esSinRetiro = (v: string) => v === ORIGEN_SIN_RETIRO;
+const SOLO_PANAMA: readonly string[] = [...ORIGENES_DE_PERDIDA, ORIGEN_SIN_RETIRO];
+export const soloEnPanama = (v: string) => SOLO_PANAMA.includes(v);
+export const origenesDe = (pais: string | null | undefined) => ORIGENES.filter((o) => pais === "PA" || !soloEnPanama(o.id));
 
 /** Un faltante o algo que se sacó ya no está en la bodega: baja el físico. Lo demás sigue ahí sin venderse: queda como dañado. */
 export const saleDelFisico = (origen: string) => origen === "perdida" || origen === "uso_interno";
+/** Lo que se registra sin tocar el inventario: la unidad ya salió con el pedido (reembolso sin retiro). */
+export const noMueveInventario = (origen: string) => esSinRetiro(origen);
 
 /** El motivo que se guarda según el origen, cuando no viene de Recepción. */
-export const motivoDeOrigen = (origen: Origen): Motivo => (origen === "perdida" ? "faltante" : origen === "vencido" || origen === "uso_interno" || origen === "otro" ? origen : "danado");
+export const motivoDeOrigen = (origen: Origen): Motivo => (origen === "reembolso_sin_retiro" ? "sin_retiro" : origen === "perdida" ? "faltante" : origen === "vencido" || origen === "uso_interno" || origen === "otro" ? origen : "danado");
 
 /** Por qué lo que llegó no es lo comprado. «Dañado» es también el motivo de todo lo que se registra fuera de Recepción. */
 export const MOTIVOS = [
@@ -41,11 +53,12 @@ export const MOTIVOS = [
   { id: "vencido", etiqueta: "Vencido" },
   { id: "uso_interno", etiqueta: "Fotos o uso interno" },
   { id: "otro", etiqueta: "Otro" },
+  { id: "sin_retiro", etiqueta: "Reembolso sin retiro" },
 ] as const;
 export type Motivo = (typeof MOTIVOS)[number]["id"];
 export const esMotivo = (v: unknown): v is Motivo => MOTIVOS.some((m) => m.id === v);
 export const etiquetaMotivo = (v: string) => MOTIVOS.find((m) => m.id === v)?.etiqueta ?? v;
-export const MOTIVO_CORTO: Record<Motivo, string> = { lote_parcial: "Lote parcial", faltante: "Faltante", danado: "Dañado", de_mas: "De más", cambiado: "Producto cambiado", vencido: "Vencido", uso_interno: "Uso interno", otro: "Otro" };
+export const MOTIVO_CORTO: Record<Motivo, string> = { lote_parcial: "Lote parcial", faltante: "Faltante", danado: "Dañado", de_mas: "De más", cambiado: "Producto cambiado", vencido: "Vencido", uso_interno: "Uso interno", otro: "Otro", sin_retiro: "Sin retiro" };
 
 /** Los motivos que explican una diferencia entre «Llegaron» y «Pedidas» (lo dañado se cuenta aparte, en su casilla). */
 export const MOTIVOS_DE_CONTEO: Motivo[] = ["lote_parcial", "faltante", "de_mas", "cambiado"];
@@ -124,11 +137,14 @@ export function leerRegistro(get: (campo: string) => unknown, pruebas: number): 
   if (descripcion.length < 3) return { error: "Describe qué pasó (por ejemplo «frasco roto»)." };
   if (esOrigenDePerdida(origen) && tienda === "Clicksi") return { error: CLICKSI_NO_ASUME };
   const pedido = limpio(get("pedido"), 60) || null;
+  const sinRetiro = esSinRetiro(origen);
+  if (sinRetiro && !pedido) return { error: "Escribe el número de pedido: un reembolso sin retiro siempre va con su pedido." };
   const guia = limpio(get("guia"), 80) || null;
   const transportista = limpio(get("transportista"), 80) || null;
   const fd = limpio(get("fecha_devolucion"), 10);
   if (fd && (!FECHA.test(fd) || Number.isNaN(Date.parse(fd)))) return { error: "La fecha de la devolución no es válida." };
-  if (tienda === "Clicksi") {
+  // Sin retiro no hay devolución: a Clicksi tampoco se le piden guía, transportista ni fecha de devolución (solo el pedido).
+  if (tienda === "Clicksi" && !sinRetiro) {
     const faltan = [!pruebas && "la foto o el video", !pedido && "el número de pedido", !guia && "la guía", !transportista && "el transportista o repartidor", !fd && "la fecha de la devolución"].filter(Boolean);
     if (faltan.length) return { error: `Clicksi siempre va con pruebas. Falta: ${faltan.join(", ")}.` };
   }
@@ -145,8 +161,9 @@ export function leerRegistro(get: (campo: string) => unknown, pruebas: number): 
     transportista,
     fechaDevolucion: fd || null,
     culpaNuestra: get("culpa_nuestra") === "on" || get("culpa_nuestra") === "true",
-    bodegaId: UUID.test(bodega) ? bodega : null,
-    marcarEnInventario: (get("marcar") === "on" || get("marcar") === "true") && UUID.test(bodega),
+    // Sin retiro no se toca ninguna bodega: la unidad ya salió con el pedido.
+    bodegaId: !sinRetiro && UUID.test(bodega) ? bodega : null,
+    marcarEnInventario: !sinRetiro && (get("marcar") === "on" || get("marcar") === "true") && UUID.test(bodega),
   };
 }
 

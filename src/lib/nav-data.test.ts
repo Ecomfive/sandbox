@@ -180,9 +180,11 @@ test("Gestión de IDs es una sola entrada del menú que sigue a la plataforma el
   assert.equal(items.length, 1);
   assert.equal(items[0].label, "Gestión de IDs");
   assert.equal(items[0].href, "/publicaciones-drop");
-  // La entrada se queda en su sitio del menú, junto a Pedidos Dropi.
-  const operacion = menu.find((a) => a.title === "Operación")!.items.map((i) => i.label);
-  assert.equal(operacion.indexOf("Gestión de IDs"), operacion.indexOf("Pedidos Dropi") + 1);
+  // La entrada se queda en su sitio del menú: en «Productos y canales», después de Producto.
+  const opItems = menu.find((a) => a.title === "Operación")!.items;
+  const operacion = opItems.map((i) => i.label);
+  assert.equal(operacion.indexOf("Gestión de IDs"), operacion.indexOf("Producto") + 1);
+  assert.equal(opItems.find((i) => i.label === "Gestión de IDs")!.grupo, "Productos y canales");
   assert.equal(encontrarSeccionActiva("/publicaciones-effi/tareas", menu), "Operación");
   assert.equal(encontrarSeccionActiva("/publicaciones-dropi", menu), "Operación");
   // Con otro país solo existe Dropi; sin el módulo de la elegida, la primera que pueda abrir.
@@ -198,7 +200,7 @@ test("Gestión de IDs es una sola entrada del menú que sigue a la plataforma el
 
 test("Gestión de tienda: entradas con pestañas, cada pestaña con su permiso", () => {
   const tienda = areas.flatMap((a) => a.items).filter((i) => i.frente === "tienda" && i.href !== "/tienda-dashboard" && i.href !== "/tienda-tablero").map((i) => i.href);
-  assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta"), ["/tienda-pedidos", "/despacho-ciudad", "/inventario-despacho", "/tienda-tiendas"]);
+  assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta"), ["/tienda-tiendas", "/inventario-despacho", "/tienda-pedidos", "/despacho-ciudad", "/despacho"]);
   // Solo Devoluciones: ve «Envíos Delivery», entra directo a su pestaña y no ve las otras.
   const solo = ["despacho-devoluciones"];
   assert.equal(puedeAbrirPagina(solo, "/despacho-ciudad"), true);
@@ -231,4 +233,20 @@ test("Tablero de tiendas (Desempeño) pide su propio permiso", () => {
   assert.equal(puedeAbrirPagina(["tienda-pedidos"], "/tienda-tablero"), false);
   assert.equal(puedeAbrirPagina(["tienda-tablero"], "/tienda-tablero"), true);
   assert.equal(encontrarSeccionActiva("/tienda-tablero", areas), "Desempeño");
+});
+
+test("Operación se reparte en cinco grupos por tipo de trabajo (22 dic 2026)", () => {
+  const op = area("Operación")!;
+  assert.ok(!op.frentes);
+  const menu = colapsarGestionDeIds([op], { plataforma: "dropi", codigoPais: "PA", modulos: null })[0];
+  assert.deepEqual(
+    agruparPaginas(menu.items).map((g) => [g.grupo, g.items.map((i) => i.label)]),
+    [
+      ["Productos y canales", ["Producto", "Gestión de IDs", "Tiendas Shopify"]],
+      ["Compras e importación", ["Compras", "Llegadas a puerto"]],
+      ["Bodega e inventario", ["Inventario", "Inventario despacho", "Comunicación despacho", "Alertas de inventario", "Bodegas", "Ubicaciones"]],
+      ["Pedidos y despacho", ["Pedidos de tienda", "Envíos Delivery", "Despacho"]],
+      ["Reportería y cierres", ["Reportería de pedidos", "Reportería Dropi"]],
+    ]
+  );
 });

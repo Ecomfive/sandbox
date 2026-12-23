@@ -349,37 +349,7 @@ function despues(tarea: () => Promise<unknown>) {
   }
 }
 
-/** Pausa el bot si todavía estaba activo en el chat de ese teléfono. */
-async function asegurarBotPausado(
-  supabase: SupabaseClient,
-  tiendaId: string,
-  telefono: string,
-  personaNombre: string,
-): Promise<boolean> {
-  // Cómo está el bot lo guarda el sistema (`tienda_chat_conversaciones`): si ya está pausado, no hace falta leer todo el chat en iComfly antes de mandar (21 dic 2026).
-  const { data: fila } = await supabase.from("tienda_chat_conversaciones").select("bot_pausado, conversacion_id").eq("tienda_id", tiendaId).eq("telefono", telefono).limit(1).maybeSingle();
-  if (fila?.bot_pausado === true) return true;
-  if (fila?.conversacion_id) {
-    const p = await pausarBot(supabase, tiendaId, telefono, Number(fila.conversacion_id), true, personaNombre);
-    return !p.error;
-  }
-  const leido = await leerChat(supabase, tiendaId, telefono);
-  let botPausado = "error" in leido ? false : leido.botPausado;
-  if (!botPausado) {
-    const p = await pausarBot(
-      supabase,
-      tiendaId,
-      telefono,
-      "error" in leido ? null : leido.conversacionId,
-      true,
-      personaNombre,
-    );
-    botPausado = !p.error;
-  }
-  return botPausado;
-}
-
-/** Manda un texto al cliente. Si el bot está activo en ese chat, primero lo pausa (contesta una persona). */
+/** Manda un texto al cliente. Ya no apaga la IA del chat (23 dic 2026): la asesora decide si la apaga (se le pregunta al escribir). */
 export async function enviarTexto(
   supabase: SupabaseClient,
   tiendaId: string,
@@ -387,14 +357,10 @@ export async function enviarTexto(
   texto: string,
   persona: { id: string; nombre: string },
 ): Promise<{ error?: string; botPausado?: boolean }> {
-  // La pausa del bot y el envío salen a la vez (23 dic 2026): antes la pausa (una o dos llamadas a iComfly) iba primero y el mensaje esperaba detrás de ella.
-  const [botPausado, r] = await Promise.all([
-    asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre).catch(() => false),
-    herramientaIcomfly(supabase, tiendaId, "enviar_mensaje_whatsapp", { telefono, mensaje: texto }),
-  ]);
-  if ("error" in r) return { error: r.error, botPausado };
+  const r = await herramientaIcomfly(supabase, tiendaId, "enviar_mensaje_whatsapp", { telefono, mensaje: texto });
+  if ("error" in r) return { error: r.error };
   despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
-  return { botPausado };
+  return {};
 }
 
 /** Manda una imagen, video, audio o documento al cliente por iComfly usando una URL http(s) accesible. Pausa el bot si estaba activo. */
@@ -405,18 +371,14 @@ export async function enviarMedia(
   media: { url: string; tipo: TipoEnvio; mime: string; nombre: string; pie: string },
   persona: { id: string; nombre: string },
 ): Promise<{ error?: string; botPausado?: boolean }> {
-  // La pausa del bot corre a la vez que se busca la herramienta y se manda (23 dic 2026).
-  const pausa = asegurarBotPausado(supabase, tiendaId, telefono, persona.nombre).catch(() => false);
   const herramienta = herramientaDeMedia(await herramientasDeLaTienda(supabase, tiendaId));
-  if (!herramienta) {
-    return { error: "iComfly no tiene habilitado el envío de archivos multimedia en el conector de esta tienda.", botPausado: await pausa };
-  }
+  if (!herramienta) return { error: "iComfly no tiene habilitado el envío de archivos multimedia en el conector de esta tienda." };
   const llamada = armarLlamadaMedia(herramienta, { telefono, ...media });
-  if ("error" in llamada) return { error: llamada.error, botPausado: await pausa };
-  const [botPausado, r] = await Promise.all([pausa, herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args)]);
-  if ("error" in r) return { error: r.error, botPausado };
+  if ("error" in llamada) return { error: llamada.error };
+  const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
+  if ("error" in r) return { error: r.error };
   despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
-  return { botPausado };
+  return {};
 }
 
 /**

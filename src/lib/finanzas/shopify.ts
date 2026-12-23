@@ -90,7 +90,9 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     if (!producto) return [];
     const cantidad = Math.max(1, Math.min(100_000, num(l.quantity) || 1));
     const clave = normalizar(producto);
-    return [{ linea: i + 1, producto, producto_clave: clave, cantidad, sku: txt(l.sku, 80), costo_excel: null, es_servicio: /^(ENVIO\b|ENVIO PRIORITARIO|GARANTIA|PROTECCION|SEGURO DE ENVIO)/.test(clave) }];
+    // Lo que sigue en el pedido después de editarlo en Shopify (22 dic 2026): solo si es distinto, para no cambiar la huella de los demás pedidos.
+    const vigente = l.current_quantity === undefined || l.current_quantity === null ? cantidad : Math.max(0, num(l.current_quantity));
+    return [{ linea: i + 1, producto, producto_clave: clave, cantidad, ...(vigente !== cantidad ? { cantidad_vigente: vigente } : {}), sku: txt(l.sku, 80), costo_excel: null, es_servicio: /^(ENVIO\b|ENVIO PRIORITARIO|GARANTIA|PROTECCION|SEGURO DE ENVIO)/.test(clave) }];
   });
   if (!lineas.length) return null;
   const envio = num((o.total_shipping_price_set as { shop_money?: { amount?: unknown } } | undefined)?.shop_money?.amount);

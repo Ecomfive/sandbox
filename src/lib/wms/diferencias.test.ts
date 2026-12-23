@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asumeDe, estadoDeCaso, leerMerma, leerRegistro, lineasParaLibro, motivoDeOrigen, motivosPara, origenesDe, pideFoto, rutasDePruebas, saleDelFisico, tratamientoDe } from "./diferencias";
+import { asumeDe, estadoDeCaso, leerMerma, leerRegistro, lineasParaLibro, motivoDeOrigen, motivosPara, noMueveInventario, origenesDe, pideFoto, rutasDePruebas, saleDelFisico, soloEnPanama, tratamientoDe } from "./diferencias";
 
 const base = { origen: "recepcion", tienda: "ECOMFIVE", culpaNuestra: false };
 
@@ -122,4 +122,35 @@ test("el caso de Depósito Externo se registra; a Clicksi no se le pasa una merm
   assert.ok("error" in leerMerma({ origen: "otro", tienda: "Nuvo", nota: " " }));
   assert.ok("error" in leerMerma({ origen: "", tienda: "Nuvo", nota: "algo" }));
   assert.deepEqual(leerMerma({ origen: "muestra", tienda: "Nuvo", nota: " abiertas " }), { origen: "muestra", asume: "Nuvo", motivo: "danado", nota: "abiertas" });
+});
+
+// Reembolso sin retiro (23 dic 2026).
+const sinRetiro = { sku_maestro_id: "6f1c1c1e-1111-4111-8111-111111111111", unidades: "1", origen: "reembolso_sin_retiro", tienda: "Kenku", descripcion: "llegó dañado, se reembolsó", pedido: "K3317", marcar: "on", bodega_id: "6f1c1c1e-2222-4222-8222-222222222222" };
+
+test("reembolso sin retiro: el pedido es obligatorio y no mueve el inventario aunque se marque", () => {
+  assert.match((leerRegistro((k) => ({ ...sinRetiro, pedido: "" })[k as keyof typeof sinRetiro], 0) as { error: string }).error, /número de pedido/);
+  const r = leerRegistro((k) => sinRetiro[k as keyof typeof sinRetiro], 0);
+  assert.ok(!("error" in r));
+  if ("error" in r) return;
+  assert.equal(r.pedido, "K3317");
+  assert.equal(r.marcarEnInventario, false);
+  assert.equal(r.bodegaId, null);
+  assert.equal(r.asume, null);
+  assert.equal(noMueveInventario(r.origen), true);
+  assert.equal(saleDelFisico(r.origen), false);
+  assert.equal(motivoDeOrigen(r.origen), "sin_retiro");
+});
+
+test("reembolso sin retiro: Clicksi solo pide el pedido (no hay devolución) y se le cobra", () => {
+  const r = leerRegistro((k) => ({ ...sinRetiro, tienda: "Clicksi" })[k as keyof typeof sinRetiro], 0);
+  assert.ok(!("error" in r));
+  assert.equal(tratamientoDe({ origen: "reembolso_sin_retiro", motivo: "sin_retiro", tienda: "Clicksi", culpaNuestra: false, costo: 5, unidadesDelCaso: 1 }), "cobrar");
+});
+
+test("reembolso sin retiro: de otra tienda es merma a cargo de la tienda del pedido, y solo en Panamá", () => {
+  assert.equal(tratamientoDe({ origen: "reembolso_sin_retiro", motivo: "sin_retiro", tienda: "Nuvo", culpaNuestra: false, costo: 5, unidadesDelCaso: 1 }), "merma");
+  assert.equal(asumeDe({ origen: "reembolso_sin_retiro", tienda: "Nuvo", culpaNuestra: false }), "Nuvo");
+  assert.equal(soloEnPanama("reembolso_sin_retiro"), true);
+  assert.ok(origenesDe("PA").some((o) => o.id === "reembolso_sin_retiro"));
+  assert.ok(!origenesDe("CR").some((o) => o.id === "reembolso_sin_retiro"));
 });

@@ -12,7 +12,7 @@ import { alcanceInventario } from "@/lib/permisos/inventario";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
-import { MAX_PRUEBAS, carpetaDePruebas, esOrigenDePerdida, etiquetaOrigen, leerMerma, leerRegistro, motivoDeOrigen, numeroDiferencia, saleDelFisico } from "@/lib/wms/diferencias";
+import { MAX_PRUEBAS, carpetaDePruebas, etiquetaOrigen, leerMerma, leerRegistro, motivoDeOrigen, numeroDiferencia, saleDelFisico, soloEnPanama } from "@/lib/wms/diferencias";
 import { SIN_MIGRACION_1035, faltaTabla, permisoDeSubida, revisarPruebas } from "@/lib/wms/diferencias-servidor";
 import { guardarPerdida, revisarMovimiento } from "@/lib/wms/perdidas-servidor";
 
@@ -57,7 +57,7 @@ export async function registrarDefectuoso(formData: FormData): Promise<{ error?:
   if (!maestro) return { error: "Ese producto no existe." };
   if (d.bodegaId && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, d.bodegaId))) return { error: "No tienes acceso al país de esa bodega." };
 
-  if (esOrigenDePerdida(d.origen) && pais.codigo !== "PA") return { error: "Ese origen solo está en Panamá." };
+  if (soloEnPanama(d.origen) && pais.codigo !== "PA") return { error: "Ese origen solo está en Panamá." };
 
   // Un faltante o algo que se sacó sale del físico; lo demás queda como dañado. El movimiento y el registro se guardan juntos.
   const fuera = saleDelFisico(d.origen);
@@ -66,7 +66,7 @@ export async function registrarDefectuoso(formData: FormData): Promise<{ error?:
   if (mueve) {
     const permiso = await revisarMovimiento(supabase, usuario, { skuId: d.skuId, bodegaId: d.bodegaId!, salida: fuera });
     if ("error" in permiso) return { error: `No se pudieron sacar del disponible: ${permiso.error} Corrígelo o desmarca la casilla para guardar solo el registro.` };
-    if (esOrigenDePerdida(d.origen) && permiso.bodega.pais !== "PA") return { error: "Ese origen solo está en Panamá." };
+    if (soloEnPanama(d.origen) && permiso.bodega.pais !== "PA") return { error: "Ese origen solo está en Panamá." };
     paisId = permiso.bodega.paisId;
   }
   const g = await guardarPerdida(supabase, usuario, {

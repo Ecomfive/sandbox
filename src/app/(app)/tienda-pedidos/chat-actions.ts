@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo } from "@/lib/auth";
+import { conTtl } from "@/lib/cache-ttl";
 import { compartida } from "@/lib/compartir-lectura";
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { getPaisActual } from "@/lib/pais";
@@ -14,6 +15,7 @@ import {
   esErrorDeVentana,
   esFallaPasajeraDeIcomfly,
   limiteDeIcomfly,
+  mensajesDeIcomfly,
   telefonoParaIcomfly,
   ventanaAbiertaPorHora,
   yaSalioElMensaje,
@@ -33,14 +35,15 @@ import {
   SIN_MIGRACION_CHATS,
   type PlantillaChat,
 } from "@/lib/tienda/chat-tienda-datos";
-import { conexionesIcomfly } from "@/lib/tienda/icomfly";
+import { conexionesIcomfly, herramientaIcomfly } from "@/lib/tienda/icomfly";
 import { pedidoParaChat } from "@/lib/tienda/orden-detalle";
 import { llaveDeChat, telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
 import { cargarTiendas } from "@/lib/tienda/datos";
 import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
-import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
+import { chatsQueNombran, descartarChats, restaurarChats } from "@/lib/tienda/chats-pedido";
+import { estadoDeOtroChat, sinRepetirNumeros, type MarcaDeLectura } from "@/lib/tienda/otros-chats";
 
 // Chat de WhatsApp del cliente con iComfly (13 nov 2026, prototipo aprobado): va en la ficha del pedido de tienda, sin apartado propio (pedido de Hernán).
 // Leer pide el módulo Pedidos de tienda; escribir, poder modificarlo. El teléfono del cliente nunca llega del navegador: sale del pedido.
@@ -61,6 +64,26 @@ const MODULOS_DE_LISTAS = ["tienda-pedidos", "tienda-confirmacion"];
 const modulosDe = (d: DestinoChat) => (esConversacion(d) ? MODULOS_DE_LISTAS : [MODULO]);
 const deDonde = (d: DestinoChat) => (esConversacion(d) ? "desde la lista de chats" : "desde la ficha del pedido");
 
+type ClienteBase = ReturnType<typeof createServiceClient>;
+
+/**
+ * Las tiendas de un país (id y nombre): casi nunca cambian, así que se guardan unos segundos. Antes, buscar la tienda era un viaje a la base en cada envío (23 dic 2026, pedido de Jhokser:
+ * que el envío salga lo más rápido posible; medido en producción, ubicar el chat tardaba unos 650 ms).
+ */
+const tiendasDelPais = conTtl(60_000, (paisId: string) => paisId, async (paisId: string, supabase: ClienteBase) => {
+  const { data, error } = await supabase.from("tiendas").select("id, nombre").eq("pais_id", paisId);
+  if (error) throw new Error("No se pudieron leer las tiendas.");
+  return (data ?? []).map((t) => ({ id: t.id as string, nombre: t.nombre as string }));
+});
+
+/** Si la tienda tiene iComfly conectado. Solo se guarda el «sí» (15 s): una tienda recién conectada se ve al instante y, si se desconecta, el envío falla igual en iComfly. */
+const tiendaConectada = conTtl(
+  15_000,
+  (tiendaId: string) => tiendaId,
+  async (tiendaId: string, supabase: ClienteBase) => !!(await conexionesIcomfly(supabase, [tiendaId]))?.get(tiendaId)?.conectado,
+  { esValido: (conectada) => conectada },
+);
+
 async function resolver(
   destino: DestinoChat,
 ): Promise<
@@ -75,28 +98,26 @@ async function resolver(
   if (esConversacion(destino)) {
     const conversacion = Number(destino.conversacion);
     if (!UUID.test(String(destino.tienda)) || !Number.isSafeInteger(conversacion) || conversacion <= 0) return { estado: "no_existe" };
-    const { data: t } = await supabase.from("tiendas").select("id, nombre").eq("id", destino.tienda).eq("pais_id", pais.id).maybeSingle();
-    if (!t || (await sinAccesoATiendas(supabase, [t.id as string]))) return { estado: "no_existe" };
-    const con = await conexionesIcomfly(supabase, [t.id as string]);
-    if (!con?.get(t.id as string)?.conectado) return { estado: "sin_conexion", tiendaNombre: t.nombre as string };
-    const { data: guardado } = await supabase.from("tienda_chat_conversaciones").select("telefono").eq("tienda_id", t.id).eq("conversacion_id", conversacion).maybeSingle();
-    return { tiendaId: t.id as string, tiendaNombre: t.nombre as string, telefono: telefonoCompleto((guardado?.telefono as string | null) ?? null, pais.codigo), conversacion };
+    const t = (await tiendasDelPais(pais.id, supabase)).find((x) => x.id === destino.tienda);
+    if (!t) return { estado: "no_existe" };
+    // El acceso, la conexión y el teléfono guardado no dependen uno de otro: se piden a la vez.
+    const [sinAcceso, conectada, { data: guardado }] = await Promise.all([
+      sinAccesoATiendas(supabase, [t.id]),
+      tiendaConectada(t.id, supabase),
+      supabase.from("tienda_chat_conversaciones").select("telefono").eq("tienda_id", t.id).eq("conversacion_id", conversacion).maybeSingle(),
+    ]);
+    if (sinAcceso) return { estado: "no_existe" };
+    if (!conectada) return { estado: "sin_conexion", tiendaNombre: t.nombre };
+    return { tiendaId: t.id, tiendaNombre: t.nombre, telefono: telefonoCompleto((guardado?.telefono as string | null) ?? null, pais.codigo), conversacion };
   }
   if (!UUID.test(String(destino?.pedido))) return { estado: "no_existe" };
   // Solo la tienda y el teléfono, no la ficha entera (3 dic 2026: el chat se sentía lento).
-  const orden = await pedidoParaChat(supabase, destino.pedido, pais.id);
+  const [orden, tiendas] = await Promise.all([pedidoParaChat(supabase, destino.pedido, pais.id), tiendasDelPais(pais.id, supabase)]);
   if (!orden) return { estado: "no_existe" };
-  const { data: t } = await supabase
-    .from("tiendas")
-    .select("id, nombre")
-    .eq("pais_id", pais.id)
-    .ilike("nombre", orden.tienda)
-    .limit(1)
-    .maybeSingle();
+  const buscada = orden.tienda.toLowerCase();
+  const t = tiendas.find((x) => x.nombre.toLowerCase() === buscada);
   if (!t) return { estado: "sin_conexion", tiendaNombre: orden.tienda };
-  const con = await conexionesIcomfly(supabase, [t.id as string]);
-  if (!con?.get(t.id as string)?.conectado)
-    return { estado: "sin_conexion", tiendaNombre: t.nombre as string };
+  if (!(await tiendaConectada(t.id, supabase))) return { estado: "sin_conexion", tiendaNombre: t.nombre };
   const telefono = telefonoParaIcomfly(
     orden.telefono,
     pais.codigo,
@@ -341,20 +362,34 @@ async function enviarConReintentos(
 export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
-): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string; tiempos?: TiemposEnvio }> {
+  const t0 = Date.now();
+  // El permiso y ubicar el chat no dependen uno del otro: se piden a la vez (23 dic 2026). Si no hay permiso, lanza antes de usar nada de lo ubicado.
+  let permisoMs = 0;
+  let destinoMs = 0;
+  const [usuario, d] = await Promise.all([
+    requireAlgunModulo(modulosDe(destino), true).then((u) => {
+      permisoMs = Date.now() - t0;
+      return u;
+    }),
+    paraEscribir(destino).then((x) => {
+      destinoMs = Date.now() - t0;
+      return x;
+    }),
+  ]);
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { error: "Escribe el mensaje." };
   if (limpio.length > 4000)
     return {
       error: "El mensaje es demasiado largo (máximo 4,000 caracteres).",
     };
-  const d = await paraEscribir(destino);
   if ("error" in d) return d;
+  const tResuelto = Date.now();
   const nombre = usuario.nombre || usuario.email;
   const supabase = createServiceClient();
   const mandar = () => enviarTexto(supabase, d.tiendaId, d.telefono, limpio, { id: usuario.id, nombre });
   const { r, abierta } = await enviarConReintentos(supabase, d, mandar, limpio);
+  const tiempos: TiemposEnvio = { permisoMs, destinoMs, envioMs: Date.now() - tResuelto, totalMs: Date.now() - t0 };
   if (r.error) {
     const deVentana = esErrorDeVentana(r.error);
     // Si tras el reintento iComfly sigue lento o caído, el aviso lo dice sin prometer que se vuelve a intentar solo (ya se intentó).
@@ -365,6 +400,7 @@ export async function enviarTextoChat(
       return {
         error: "iComfly no dejó enviar el mensaje aunque la ventana de 24 h está abierta. Vuelve a intentarlo en un momento.",
         detalle: r.error,
+        tiempos,
       };
     return {
       error: deVentana
@@ -374,13 +410,23 @@ export async function enviarTextoChat(
       ...(deVentana ? { detalle: r.error } : {}),
     };
   }
-  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
-    accion: "chat_tienda_mensaje",
-    entidad: "tiendas",
-    entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}`,
-  })]);
-  return {};
+  // Lo que sigue (quitar el «no leído» y la auditoría) no hace esperar a la asesora (23 dic 2026): corre cuando la respuesta ya salió.
+  after(async () => {
+    await Promise.all([
+      yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      registrarAuditoria({ accion: "chat_tienda_mensaje", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
+    ]);
+  });
+  console.info(`[envio] texto ${d.tiendaNombre}: total ${tiempos.totalMs} ms (permiso ${tiempos.permisoMs}, destino ${tiempos.destinoMs}, envío ${tiempos.envioMs})`);
+  return { tiempos };
+}
+
+/** Cuánto tardó cada parte de un envío, en milisegundos (23 dic 2026: para ver dónde se va el tiempo). */
+export interface TiemposEnvio {
+  permisoMs: number;
+  destinoMs: number;
+  envioMs: number;
+  totalMs: number;
 }
 
 const BUCKET_ADJUNTOS = "whatsapp-importados";
@@ -430,8 +476,7 @@ export async function enviarAdjuntoChat(
   nombre: string,
   pie: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
-  const d = await paraEscribir(destino);
+  const [usuario, d] = await Promise.all([requireAlgunModulo(modulosDe(destino), true), paraEscribir(destino)]);
   if ("error" in d) return d;
   const carpeta = `tienda-chat/${d.tiendaId}/`;
   if (!rutaEnCarpeta(ruta, carpeta)) return { error: "Archivo no válido." };
@@ -494,12 +539,13 @@ export async function enviarAdjuntoChat(
       ...(deVentana ? { detalle: r.error } : {}),
     };
   }
-  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
-    accion: "chat_tienda_media",
-    entidad: "tiendas",
-    entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}`,
-  })]);
+  // Quitar el «no leído» y la auditoría no hacen esperar a la asesora (23 dic 2026): corren cuando la respuesta ya salió.
+  after(async () => {
+    await Promise.all([
+      yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      registrarAuditoria({ accion: "chat_tienda_media", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
+    ]);
+  });
   return {};
 }
 
@@ -551,8 +597,7 @@ export async function enviarPlantillaChat(
   destino: DestinoChat,
   plantilla: { nombre: string; idioma: string; valores: string[] },
 ): Promise<{ error?: string }> {
-  const usuario = await requireAlgunModulo(modulosDe(destino), true);
-  const d = await paraEscribir(destino);
+  const [usuario, d] = await Promise.all([requireAlgunModulo(modulosDe(destino), true), paraEscribir(destino)]);
   if ("error" in d) return d;
   const supabase = createServiceClient();
   const res = await validarYEnviarPlantilla(supabase, d.tiendaId, d.telefono, plantilla, {
@@ -560,12 +605,12 @@ export async function enviarPlantillaChat(
     nombre: usuario.nombre || usuario.email,
   });
   if ("error" in res) return res;
-  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
-    accion: "chat_tienda_plantilla",
-    entidad: "tiendas",
-    entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)`,
-  })]);
+  after(async () => {
+    await Promise.all([
+      yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      registrarAuditoria({ accion: "chat_tienda_plantilla", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)` }).catch(() => undefined),
+    ]);
+  });
   return {};
 }
 
@@ -792,44 +837,97 @@ export async function pendientesWhatsapp(tiendaIds: string[], fresco?: boolean):
 
 export interface OtroChatDelPedido {
   tiendaId: string;
-  conversacion: number;
+  /** La conversación en iComfly; null si de ese número (un teléfono anterior del pedido) el sistema todavía no conoce ningún chat. */
+  conversacion: number | null;
   /** Los 4 últimos dígitos de ese otro número. */
   cola: string | null;
   /** El número completo («+50764641958») si se sabe: se ve arriba del chat para que la asesora lo compruebe (17 dic 2026). */
   telefono: string | null;
+  /** Por qué sale en el pedido: el cliente nombró el pedido escribiendo desde ese número, o fue el teléfono principal del pedido antes de cambiarlo. */
+  motivo: "cita" | "anterior";
+  /** Una asesora lo quitó de arriba del chat (22 dic 2026). */
+  descartado: boolean;
+  /** Cuántos mensajes del cliente esperan respuesta en ese chat. */
+  pendientes: number;
+  /** Sale como botón arriba del chat: los que nadie quitó y, de los quitados, los que tienen mensajes nuevos del cliente (o desde los que se abrió el pedido). */
+  arriba: boolean;
 }
 
 /**
- * Las conversaciones de otro número donde se nombra este pedido («hice el pedido #45054»): la ficha deja cambiar entre el chat del teléfono del pedido y
- * ese. Solo de la tienda del pedido y de las que la persona puede ver.
+ * Todos los números por los que se escribió este pedido (22 dic 2026, pedido de Jhokser): las conversaciones de otro número donde el cliente nombra el pedido («hice el pedido #45054») y
+ * los teléfonos que el pedido tuvo como principal. La ficha cambia entre el chat del teléfono del pedido y los que salen `arriba`, y lista todos en «Cliente y dirección». Un chat que una
+ * asesora quitó no sale arriba, pero **vuelve a salir** si el cliente escribe de nuevo (con cuántos mensajes tiene por responder) o si se abre el pedido desde ese chat (`chatInicial`).
+ * Solo de la tienda del pedido y de las que la persona puede ver.
  */
-export async function chatsDelPedido(ordenId: string): Promise<OtroChatDelPedido[]> {
+export async function chatsDelPedido(ordenId: string, chatInicial?: number | null): Promise<OtroChatDelPedido[]> {
   await requireAlgunModulo(MODULOS_DE_LISTAS);
   if (!UUID.test(String(ordenId))) return [];
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const pedido = await pedidoParaChat(supabase, ordenId, pais.id);
   if (!pedido) return [];
-  const [{ data: t }, { data: o }] = await Promise.all([
+  const [{ data: t }, { data: o }, { data: cliente }] = await Promise.all([
     supabase.from("tiendas").select("id").eq("pais_id", pais.id).ilike("nombre", pedido.tienda).limit(1).maybeSingle(),
     supabase.from("ven_ordenes").select("numero").eq("id", ordenId).maybeSingle(),
+    // Sin la migración 1076 no existe la columna: no hay teléfonos anteriores.
+    supabase.from("ven_ordenes_clientes").select("telefonos_otros").eq("orden_id", ordenId).maybeSingle(),
   ]);
   const numero = String(o?.numero ?? "").replace(/^#/, "");
   if (!t || !/^\d{3,7}$/.test(numero) || (await sinAccesoATiendas(supabase, [t.id as string]))) return [];
-  const citan = await chatsQueNombran(supabase, t.id as string, numero);
+  const tiendaId = t.id as string;
   const propio = telefonoParaIcomfly(pedido.telefono, pais.codigo);
-  const otros = citan.filter((c) => !propio || (c.telefono ? c.telefono !== propio : c.cola !== propio.slice(-4)));
-  return Promise.all(
-    otros.map(async (c) => {
-      // El guardado o, si iComfly lo tenía oculto en la lista, el de la propia conversación (pocos chats: solo los de otro número que nombran este pedido).
-      let completo = telefonoCompleto(c.telefono, pais.codigo);
-      if (!completo) {
-        const leido = await leerChat(supabase, t.id as string, { conversacion: c.conversacion }).catch(() => null);
-        if (leido && !("error" in leido)) completo = telefonoCompleto(leido.telefonoContacto, pais.codigo);
-      }
-      return { tiendaId: t.id as string, conversacion: c.conversacion, cola: c.cola ?? (completo ? completo.slice(-4) : null), telefono: completo ? `+${completo}` : null };
-    }),
-  );
+  const esElMismo = (c: { telefono: string | null; cola: string | null }) => !!propio && (c.telefono ? c.telefono === propio : c.cola === propio.slice(-4));
+
+  const citan = (await chatsQueNombran(supabase, tiendaId, numero, 8, { conDescartados: true })).filter((c) => !esElMismo(c));
+  // Los teléfonos que el pedido tuvo antes: si el sistema conoce su chat, también sale como otro número.
+  const anteriores = ((cliente?.telefonos_otros as string[] | null | undefined) ?? []).filter((x) => typeof x === "string");
+  const deAntes: { telefono: string; conversacion: number | null; cola: string | null }[] = [];
+  for (const x of anteriores) {
+    const marcado = telefonoParaIcomfly(x, pais.codigo);
+    if (!marcado || marcado === propio) continue;
+    const { data: conocido } = await supabase.from("tienda_chat_conversaciones").select("conversacion_id, cola").eq("tienda_id", tiendaId).eq("telefono", marcado).limit(1).maybeSingle();
+    deAntes.push({ telefono: x, conversacion: conocido ? Number(conocido.conversacion_id) : null, cola: (conocido?.cola as string | null | undefined) ?? marcado.slice(-4) });
+  }
+  const yaVistas = new Set(citan.map((c) => c.conversacion));
+  const conversaciones = [...citan.map((c) => c.conversacion), ...deAntes.flatMap((a) => (a.conversacion !== null && !yaVistas.has(a.conversacion) ? [a.conversacion] : []))];
+
+  // Lo que se marcó como leído o no leído de cada conversación (si falta alguna columna, se ve como sin marcas).
+  const marcas = new Map<number, MarcaDeLectura>();
+  if (conversaciones.length) {
+    const { data } = await supabase.from("tienda_chat_conversaciones").select("conversacion_id, atendido_en, atendido_mensaje, no_leido_en").eq("tienda_id", tiendaId).in("conversacion_id", conversaciones);
+    for (const f of (data ?? []) as { conversacion_id: number; atendido_en: string | null; atendido_mensaje: number | string | null; no_leido_en: string | null }[])
+      marcas.set(Number(f.conversacion_id), { atendidoEn: f.atendido_en ?? null, atendidoMensaje: f.atendido_mensaje === null || f.atendido_mensaje === undefined ? null : Number(f.atendido_mensaje), noLeidoEn: f.no_leido_en ?? null });
+  }
+  // Cada chat se abre una vez: de ahí salen su número completo y los mensajes que esperan respuesta.
+  const abrir = async (conversacion: number) => {
+    const r = await herramientaIcomfly(supabase, tiendaId, "ver_conversacion_whatsapp", { conversation_id: conversacion, limite: 40 });
+    if ("error" in r) return null;
+    const contacto = (r.datos as { contacto?: { phone_number?: unknown } } | null)?.contacto?.phone_number;
+    return { mensajes: mensajesDeIcomfly(r.datos), telefono: telefonoCompleto(typeof contacto === "string" ? contacto : null, pais.codigo) };
+  };
+  const SIN_MARCA: MarcaDeLectura = { atendidoEn: null, atendidoMensaje: null, noLeidoEn: null };
+  const armar = async (c: { conversacion: number | null; cola: string | null; telefono: string | null; motivo: "cita" | "anterior"; descartado: boolean; descartadoEn: string | null }): Promise<OtroChatDelPedido> => {
+    const leido = c.conversacion === null ? null : await abrir(c.conversacion).catch(() => null);
+    const completo = telefonoCompleto(c.telefono, pais.codigo) ?? leido?.telefono ?? null;
+    const estado = leido && c.conversacion !== null ? estadoDeOtroChat(leido.mensajes, marcas.get(c.conversacion) ?? SIN_MARCA, c) : { pendientes: 0, arriba: !c.descartado };
+    const abiertoDesdeAqui = c.conversacion !== null && c.conversacion === (chatInicial ?? null);
+    return {
+      tiendaId,
+      conversacion: c.conversacion,
+      cola: c.cola ?? (completo ? completo.slice(-4) : null),
+      telefono: completo ? `+${completo}` : c.telefono,
+      motivo: c.motivo,
+      descartado: c.descartado,
+      pendientes: estado.pendientes,
+      arriba: c.conversacion !== null && (estado.arriba || abiertoDesdeAqui),
+    };
+  };
+  const filas = await Promise.all([
+    ...citan.map((c) => armar({ conversacion: c.conversacion, cola: c.cola, telefono: c.telefono, motivo: "cita", descartado: c.descartado, descartadoEn: c.descartadoEn })),
+    ...deAntes.map((a) => armar({ conversacion: a.conversacion !== null && yaVistas.has(a.conversacion) ? null : a.conversacion, cola: a.cola, telefono: a.telefono, motivo: "anterior", descartado: false, descartadoEn: null })),
+  ]);
+  // Un teléfono sale una sola vez; si hay dos entradas, la que tiene chat y mensajes por responder.
+  return sinRepetirNumeros([...filas].sort((a, b) => Number(b.arriba) - Number(a.arriba) || b.pendientes - a.pendientes));
 }
 
 /**
@@ -850,10 +948,37 @@ export async function quitarChatDelPedido(ordenId: string, conversacion: number)
   ]);
   const numero = String(o?.numero ?? "").replace(/^#/, "");
   if (!t || !/^\d{3,7}$/.test(numero) || (await sinAccesoATiendas(supabase, [t.id as string]))) return { error: "No se encontró el pedido." };
-  // Solo un chat que hoy sale como «otro número» de este pedido.
-  const citan = await chatsQueNombran(supabase, t.id as string, numero);
+  // Solo un chat que hoy nombra este pedido (uno quitado que volvió a salir porque el cliente escribió también se puede volver a quitar).
+  const citan = await chatsQueNombran(supabase, t.id as string, numero, 8, { conDescartados: true });
   if (!citan.some((x) => x.conversacion === c)) return { error: "Ese chat ya no sale en este pedido." };
   if ((await descartarChats(supabase, t.id as string, numero, [c])) === 0) return { error: "No se pudo quitar el chat: falta correr la migración 1040 en Supabase." };
   await registrarAuditoria({ accion: "quitar_chat_pedido", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Quitó un chat de otro número del pedido ${numero}` });
+  return { ok: true };
+}
+
+/**
+ * «Volver a ponerlo arriba» (22 dic 2026, pedido de Jhokser): un chat de otro número que una asesora había quitado vuelve a salir arriba del chat del pedido, aunque el cliente no
+ * escriba de nuevo. Mismos permisos que «No es de este pedido».
+ */
+export async function volverAPonerChatDelPedido(ordenId: string, conversacion: number): Promise<{ ok: true } | { error: string }> {
+  await requireAlgunModulo(MODULOS_DE_LISTAS, true);
+  const c = Number(conversacion);
+  if (!UUID.test(String(ordenId)) || !Number.isSafeInteger(c) || c <= 0) return { error: "Datos no válidos." };
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const pedido = await pedidoParaChat(supabase, ordenId, pais.id);
+  if (!pedido) return { error: "No se encontró el pedido." };
+  const [{ data: t }, { data: o }] = await Promise.all([
+    supabase.from("tiendas").select("id").eq("pais_id", pais.id).ilike("nombre", pedido.tienda).limit(1).maybeSingle(),
+    supabase.from("ven_ordenes").select("numero").eq("id", ordenId).maybeSingle(),
+  ]);
+  const numero = String(o?.numero ?? "").replace(/^#/, "");
+  if (!t || !/^\d{3,7}$/.test(numero) || (await sinAccesoATiendas(supabase, [t.id as string]))) return { error: "No se encontró el pedido." };
+  const citan = await chatsQueNombran(supabase, t.id as string, numero, 8, { conDescartados: true });
+  const elegido = citan.find((x) => x.conversacion === c);
+  if (!elegido) return { error: "Ese chat no nombra este pedido." };
+  if (!elegido.descartado) return { ok: true };
+  if ((await restaurarChats(supabase, t.id as string, numero, [c])) === 0) return { error: "No se pudo volver a poner el chat." };
+  await registrarAuditoria({ accion: "restaurar_chat_pedido", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Volvió a poner un chat de otro número en el pedido ${numero}` });
   return { ok: true };
 }

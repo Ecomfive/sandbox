@@ -33,6 +33,7 @@ import { InfoProductos } from "./info-productos";
 import { ActualizarPedido } from "./actualizar-pedido";
 import { VerificarDevolucion } from "./verificar-devolucion";
 import { ComprobantesPedido } from "./comprobantes-pedido";
+import { PagoAnticipado } from "@/components/reporteria/pago-anticipado";
 import { BotonAbrirSiscore } from "./abrir-siscore";
 import { ActualizarRastreo } from "@/components/tienda/rastreo-cr";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
@@ -40,6 +41,8 @@ import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { LlamadasDelPedido } from "@/components/tienda/llamadas-pedido";
 import { ChatsDeLaOrden } from "./chats-de-la-orden";
+import { NumerosDelCliente } from "./numeros-del-cliente";
+import { useChatsDelPedido } from "./usar-chats-del-pedido";
 
 // La ficha de un pedido de tienda (13 nov 2026, pedido de Hernán: «como la ficha de pedido de la app de Jorge»): la línea de tiempo del pedido, las
 // pestañas que llevan a cada parte, el chat de WhatsApp del cliente al lado y los botones de acción abajo. Todo sale de lo registrado (la orden, Monday,
@@ -368,6 +371,10 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
   const devueltos = anteriores.filter((e) => e === "devuelta").length;
   const dinero = (n: number | null | undefined) => (n === null || n === undefined ? "—" : formatearMoneda(Number(n), codigoPais));
   const releer = useReleerPedido();
+  // Los números por los que se escribió el pedido: los usan el chat de la derecha y «Cliente y dirección» (22 dic 2026).
+  const { chats: chatsDelPedido, recargar: recargarChats } = useChatsDelPedido(orden.id, chatInicial);
+  // Pulsar un número de «Cliente y dirección» abre su chat a la derecha, aunque esté quitado de arriba (`vez` distingue dos pulsaciones seguidas del mismo).
+  const [abrirChat, setAbrirChat] = useState<{ conversacion: number; vez: number } | null>(null);
   // Las etiquetas se cambian en Shopify desde aquí (19 nov 2026): lo que vuelve de Shopify es lo que se muestra.
   const [etiquetas, setEtiquetas] = useState(() => etiquetasDe(o.etiquetas));
   // Si el pedido se vuelve a leer y sus etiquetas cambiaron (Shopify, otra persona), mandan las nuevas.
@@ -483,6 +490,17 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
             <div className="overflow-hidden rounded-lg border border-border">
               <Campo etiqueta="Nombre completo" campo="name" valor={cliente?.nombre} />
               <Campo etiqueta="WhatsApp" campo="phone" valor={telefono} enlace={telefono ? `tel:${telefono.replace(/[^\d+]/g, "")}` : undefined} />
+              <NumerosDelCliente
+                ordenId={orden.id}
+                chats={chatsDelPedido}
+                puedeEscribir={puedeEscribir}
+                recargar={recargarChats}
+                alAbrir={(conversacion) => {
+                  setAbrirChat({ conversacion, vez: Date.now() });
+                  // Con el chat debajo (pantalla angosta) hay que bajar hasta él.
+                  document.getElementById(`chat-${orden.id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                }}
+              />
               <Campo etiqueta="Zona" campo="tags" valor={zona} />
               {codigoPais === PAIS_DE_DROP && cliente?.provincia ? <Campo etiqueta="Provincia" campo="province" valor={cliente.provincia} /> : null}
               <Campo etiqueta={codigoPais === PAIS_DE_DROP ? "Cantón" : "Corregimiento"} campo="city" valor={cliente?.corregimiento} />
@@ -777,6 +795,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {deShopify && (
             <Seccion id={sid("comprobantes")} titulo={S("comprobantes").titulo} icono={S("comprobantes").icono} extra={<span className="text-xs text-muted-foreground">quedan en el pedido de Shopify</span>}>
               <ComprobantesPedido key={orden.id} ordenId={orden.id} />
+              <PagoAnticipado key={`pa-${orden.id}`} ordenId={orden.id} />
             </Seccion>
           )}
 
@@ -890,8 +909,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
         </div>
         {/* El chat del cliente (13 nov 2026, pedido de Hernán): a la derecha de la ficha, tenga o no chat; un solo chat montado (cada uno se lee cada 8 s).
             Solo en una ficha muy angosta (celular) baja al final. */}
-        <aside aria-label="WhatsApp del cliente" className="flex h-[28rem] min-h-0 flex-col border-t border-border @2xl:h-auto @2xl:border-t-0 @2xl:border-l">
-          <ChatsDeLaOrden key={orden.id} ordenId={orden.id} nombre={orden.cliente?.nombre ?? null} telefono={orden.cliente?.telefono ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} chatInicial={chatInicial} />
+        <aside id={`chat-${orden.id}`} aria-label="WhatsApp del cliente" className="flex h-[28rem] min-h-0 flex-col border-t border-border @2xl:h-auto @2xl:border-t-0 @2xl:border-l">
+          <ChatsDeLaOrden key={orden.id} ordenId={orden.id} nombre={orden.cliente?.nombre ?? null} telefono={orden.cliente?.telefono ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} chatInicial={chatInicial} chats={chatsDelPedido} recargarChats={recargarChats} abrir={abrirChat} />
         </aside>
       </div>
     </div>

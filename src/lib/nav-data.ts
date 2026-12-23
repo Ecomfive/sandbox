@@ -114,33 +114,37 @@ const AREAS: NavSection[] = [
   {
     title: "Operación",
     panel: "Operaciones",
-    frentes: true,
+    // 22 dic 2026 (pedido del equipo): el menú de Operación se reparte en cinco grupos por el trabajo que se hace, en vez de los tres frentes
+    // (Fulfillment juntaba compras, bodega y productos; Gestión de tienda, pedidos, reportería e inventario). Las páginas conservan su `frente`
+    // (lo usan otras reglas), pero aquí se dibujan por `grupo`, como Finanzas. Cada entrada con pestañas sigue igual (`PESTANAS_POR_MODULO`):
+    // Pedidos de tienda (Confirmación, Con IA, Logística, Cuánto hay), Envíos Delivery (Devoluciones, Cambios y reembolsos), Inventario despacho
+    // (Mercancía existente, Solicitud de inventario, Archivos de solicitudes) y Tiendas Shopify (Productos); cada pestaña con su propio permiso.
     items: [
-      { label: "Pedidos Dropi", href: "/pedidos-dropi", dropi: true, frente: "proveeduria" },
-      // Proveeduría (5 nov 2026, pedido de Alcides): son lo que publicamos como proveedor, junto a los pedidos que generan.
-      { label: "Gestión de IDs Dropi", href: "/publicaciones-dropi", frente: "proveeduria" },
-      { label: "Gestión de IDs Drop", href: "/publicaciones-drop", frente: "proveeduria" },
-      { label: "Gestión de IDs Effi", href: "/publicaciones-effi", frente: "proveeduria" },
-      { label: "Gestión de IDs Dunamixfy", href: "/publicaciones-dunamixfy", frente: "proveeduria" },
-      { label: "Gestión de IDs Droplatam", href: "/publicaciones-droplatam", frente: "proveeduria" },
-      // Gestión de tienda (17 nov 2026, pedido de Hernán: «que no esté todo repartido»): pocas entradas y lo demás son pestañas de ellas
-      // (`PESTANAS_POR_MODULO`). Pedidos: Confirmación, Con IA, Logística y Cuánto hay. Envíos Delivery, como el panel de Monday: Devoluciones y
-      // Cambios y reembolsos. Inventario despacho (aparte desde el 25 nov 2026): Mercancía existente, Solicitud de inventario y Archivos de solicitudes. Tiendas Shopify: Productos. Cada pestaña sigue con su propio permiso.
-      { label: "Pedidos de tienda", href: "/tienda-pedidos", frente: "tienda" },
-      { label: "Reportería de pedidos", href: "/tienda-reporteria", frente: "tienda" },
-      { label: "Envíos Delivery", href: "/despacho-ciudad", frente: "tienda", sinPaises: ["CR"] },
-      // Inventario despacho (25 nov 2026, pedido del equipo: «no es lo mismo que los envíos»): lo del stock de despacho, aparte.
-      { label: "Inventario despacho", href: "/inventario-despacho", frente: "tienda" },
-      { label: "Tiendas Shopify", href: "/tienda-tiendas", frente: "tienda" },
-      { label: "Alertas de inventario", href: "/alertas", dropi: true, frente: "fulfillment" },
-      { label: "Inventario", href: "/inventario", dropi: true, frente: "fulfillment" },
-      { label: "Comunicación despacho", href: "/inventario-pedidos-despacho", frente: "fulfillment" },
+      { label: "Producto", href: "/producto", frente: "fulfillment", grupo: "Productos y canales" },
+      // Gestión de IDs: en el menú lateral las cinco se juntan en una sola entrada (`colapsarGestionDeIds`), que se queda en este grupo.
+      { label: "Gestión de IDs Dropi", href: "/publicaciones-dropi", frente: "proveeduria", grupo: "Productos y canales" },
+      { label: "Gestión de IDs Drop", href: "/publicaciones-drop", frente: "proveeduria", grupo: "Productos y canales" },
+      { label: "Gestión de IDs Effi", href: "/publicaciones-effi", frente: "proveeduria", grupo: "Productos y canales" },
+      { label: "Gestión de IDs Dunamixfy", href: "/publicaciones-dunamixfy", frente: "proveeduria", grupo: "Productos y canales" },
+      { label: "Gestión de IDs Droplatam", href: "/publicaciones-droplatam", frente: "proveeduria", grupo: "Productos y canales" },
+      { label: "Tiendas Shopify", href: "/tienda-tiendas", frente: "tienda", grupo: "Productos y canales" },
+      { label: "Compras", href: "/compras", frente: "fulfillment", grupo: "Compras e importación" },
       // Llegadas a puerto (20 nov 2026, pedido de Logística: «solo me aparecen en avisos y las perdería de vista»): la lista que abre «Ver lista» del aviso.
-      { label: "Llegadas a puerto", href: "/llegadas", frente: "fulfillment" },
-      { label: "Bodegas", href: "/wms-bodegas", frente: "fulfillment" },
-      { label: "Ubicaciones", href: "/wms-ubicaciones", frente: "fulfillment" },
-      { label: "Compras", href: "/compras", frente: "fulfillment" },
-      { label: "Producto", href: "/producto", frente: "fulfillment" },
+      { label: "Llegadas a puerto", href: "/llegadas", frente: "fulfillment", grupo: "Compras e importación" },
+      { label: "Inventario", href: "/inventario", dropi: true, frente: "fulfillment", grupo: "Bodega e inventario" },
+      // Inventario despacho (25 nov 2026, pedido del equipo: «no es lo mismo que los envíos»): lo del stock de despacho, aparte.
+      { label: "Inventario despacho", href: "/inventario-despacho", frente: "tienda", grupo: "Bodega e inventario" },
+      { label: "Comunicación despacho", href: "/inventario-pedidos-despacho", frente: "fulfillment", grupo: "Bodega e inventario" },
+      { label: "Alertas de inventario", href: "/alertas", dropi: true, frente: "fulfillment", grupo: "Bodega e inventario" },
+      { label: "Bodegas", href: "/wms-bodegas", frente: "fulfillment", grupo: "Bodega e inventario" },
+      { label: "Ubicaciones", href: "/wms-ubicaciones", frente: "fulfillment", grupo: "Bodega e inventario" },
+      { label: "Pedidos de tienda", href: "/tienda-pedidos", frente: "tienda", grupo: "Pedidos y despacho" },
+      { label: "Envíos Delivery", href: "/despacho-ciudad", frente: "tienda", sinPaises: ["CR"], grupo: "Pedidos y despacho" },
+      // Despacho (22 dic 2026, punto 13 del pedido de Reportería de pedidos): pistoleo y guías de Servientrega; alimenta la Reportería, pero aparte.
+      { label: "Despacho", href: "/despacho", frente: "tienda", sinPaises: ["CR"], grupo: "Pedidos y despacho" },
+      { label: "Reportería de pedidos", href: "/tienda-reporteria", frente: "tienda", grupo: "Reportería y cierres" },
+      // «Reportería Dropi» (antes «Pedidos Dropi», 22 dic 2026): la misma pantalla y el mismo módulo `pedidos-dropi`.
+      { label: "Reportería Dropi", href: "/pedidos-dropi", dropi: true, frente: "proveeduria", grupo: "Reportería y cierres" },
     ],
   },
   // Finanzas es el Portal AF4 360°: es de toda la empresa (consolida las tiendas de los tres frentes), así que no se reparte
@@ -324,6 +328,16 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
     { href: "/inventario-despacho/retiros", modulo: "despacho-pedir-inventario" },
     { href: "/inventario-despacho/archivo", modulo: "despacho-pedir-inventario" },
   ],
+  // Quien solo concilia abre Cobros y acreditación; las demás pestañas son del equipo de seguimiento (22 dic 2026).
+  "/tienda-reporteria": [
+    { href: "/tienda-reporteria", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/envios", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/cobros", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/resumen", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/costos", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/control", modulo: "tienda-reporteria" },
+    { href: "/tienda-reporteria/cobros", modulo: "tienda-reporteria-acreditar" },
+  ],
   "/tienda-tiendas": [
     { href: "/tienda-tiendas", modulo: "tienda-tiendas" },
     { href: "/tienda-tiendas/productos", modulo: "tienda-productos" },
@@ -343,10 +357,10 @@ export function primeraPestanaPermitida(modulos: readonly string[], href: string
 
 /** Las pestañas que la persona no puede abrir porque no tiene su módulo: se esconden de la franja. */
 export function pestanasSinModulo(modulos: readonly string[]): string[] {
-  return Object.values(PESTANAS_CON_MODULO)
-    .flat()
-    .filter((p) => !modulos.includes(p.modulo))
-    .map((p) => p.href);
+  const todas = Object.values(PESTANAS_CON_MODULO).flat();
+  // Una pestaña puede abrirse con más de un módulo: se esconde solo si no tiene ninguno.
+  const abre = new Set(todas.filter((p) => modulos.includes(p.modulo)).map((p) => p.href));
+  return [...new Set(todas.map((p) => p.href))].filter((h) => !abre.has(h));
 }
 
 /**
@@ -384,7 +398,7 @@ export function colapsarGestionDeIds(areas: NavSection[], opciones: { plataforma
     const primero = area.items.findIndex((i) => i.href && rutas.includes(i.href));
     if (primero === -1) return area;
     const base = area.items[primero];
-    const juntos: NavItem = { label: "Gestión de IDs", href, rutas, frente: base.frente };
+    const juntos: NavItem = { label: "Gestión de IDs", href, rutas, frente: base.frente, grupo: base.grupo };
     const items = area.items.filter((i) => !(i.href && rutas.includes(i.href)));
     items.splice(primero, 0, juntos);
     return { ...area, items };

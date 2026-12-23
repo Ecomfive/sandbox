@@ -1,7 +1,7 @@
 "use client";
 
 import { fieldClassSm, labelClassSm } from "@/components/ui/field";
-import { tiendasDeDiferencia, etiquetaLargaOrigen, origenesDe } from "@/lib/wms/diferencias";
+import { tiendasDeDiferencia, esSinRetiro, etiquetaLargaOrigen, origenesDe } from "@/lib/wms/diferencias";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
 /** Origen y tienda que asume: lo que Finanzas necesita de una baja, de unas retenidas perdidas o de las dañadas de antes. */
@@ -13,7 +13,7 @@ export function CamposMerma({ origen, tienda, alCambiar }: { origen: string; tie
         <span className={labelClassSm}>Origen</span>
         <select value={origen} onChange={(e) => alCambiar({ origen: e.target.value, tienda })} required className={fieldClassSm}>
           <option value="">Elige el origen</option>
-          {origenesDe("PA").map((o) => (
+          {origenesDe("PA").filter((o) => !esSinRetiro(o.id)).map((o) => (
             <option key={o.id} value={o.id}>
               {etiquetaLargaOrigen(o.id)}
             </option>

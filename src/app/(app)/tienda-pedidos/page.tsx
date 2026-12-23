@@ -1,3 +1,5 @@
+import { PreguntasReporteria } from "@/components/reporteria/preguntas";
+import { observacionesAbiertas } from "@/lib/reporteria/datos";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -98,6 +100,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     p.novedadServientrega = novedades.get(p.id) ?? null;
     p.postventa = etiquetaPostventa(casos.get(p.id));
   }
+  // Lo que la Reportería le pregunta a ATC, de las tiendas que la persona puede ver.
+  const preguntas = await observacionesAbiertas(supabase, tiendas.flatMap((t) => fuente.unidadDe.get(t.id) ?? []), "atc");
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Pedidos de tienda" oculto>
@@ -127,6 +131,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
               ultimaSiscore={null}
             />
           )}
+          <PreguntasReporteria preguntas={preguntas} puedeResponder={!usuario.modulosSoloLectura.includes("tienda-pedidos")} conEnlace />
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <PedidosTienda
             pedidos={pedidos}

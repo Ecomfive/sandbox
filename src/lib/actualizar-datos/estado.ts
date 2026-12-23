@@ -1,5 +1,5 @@
 // «Actualizar datos» (19 nov 2026, pedido de Hernán; prototipo https://claude.ai/artifact/1ZUNXf8dTbszZpskenPs6X): una sola entrada con todo lo que el
-// sistema trae de otras plataformas (Dropi, Drop, Dunamixfy, Effi, Shopify, la Matriz, SISCORE, Monday, QuickBooks, Meta, Tu Winner y los Excel). Aquí
+// sistema trae de otras plataformas (Dropi, Drop, Dunamixfy, Effi, Shopify, SISCORE, Monday, QuickBooks, Meta, Tu Winner y los Excel). Aquí
 // solo las reglas, sin base ni React: el estado de cada fuente y cómo se dice cuándo fue la última vez.
 
 export type EstadoFuente = "aldia" | "atrasada" | "error" | "nunca" | "corriendo";
@@ -8,7 +8,7 @@ export type GrupoFuente = "plataformas" | "tiendas" | "entregas" | "finanzas" | 
 
 export const GRUPOS_FUENTE: { id: GrupoFuente; titulo: string; subtitulo: string }[] = [
   { id: "plataformas", titulo: "Plataformas", subtitulo: "Dropi, Drop (proveedor y dropshipper), Dunamixfy y Effi" },
-  { id: "tiendas", titulo: "Tiendas", subtitulo: "Shopify y la Matriz de administración" },
+  { id: "tiendas", titulo: "Tiendas", subtitulo: "Shopify" },
   { id: "entregas", titulo: "Entregas", subtitulo: "Servientrega y Monday" },
   { id: "finanzas", titulo: "Finanzas", subtitulo: "Dropi, retiros y QuickBooks" },
   { id: "marketing", titulo: "Marketing e investigación", subtitulo: "Meta y Tu Winner" },
@@ -27,10 +27,9 @@ export type VentanaFuente =
   | { tipo: "excel"; modulo: string }
   | { tipo: "conteo" };
 
-/** Lo que se hace con el botón de la fila: correr la lectura desde aquí, abrirla en una ventana aquí mismo, o subir la Matriz aquí mismo. */
+/** Lo que se hace con el botón de la fila: correr la lectura desde aquí, o abrirla en una ventana aquí mismo. */
 export type AccionFuente =
   | { tipo: "correr"; clave: "effi" | "shopify-productos" | "shopify-pedidos" | "shopify-ventas" | "monday" | "quickbooks" | "dropi-finanzas" | "meta"; texto: string; tiendas?: { id: string; nombre: string }[] }
-  | { tipo: "matriz"; texto: string }
   | { tipo: "ventana"; ventana: VentanaFuente; titulo: string; texto: string }
   | { tipo: "enlace"; href: string; texto: string };
 

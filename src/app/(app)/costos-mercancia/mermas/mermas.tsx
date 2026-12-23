@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { dinero } from "@/lib/af4/formato";
 import type { CasoMerma } from "@/lib/finanzas/cargar-mermas";
 import { formatearFecha } from "@/lib/formato";
-import { ETIQUETA_ESTADO_CASO, MOTIVO_CORTO, RESULTADOS_RECLAMO, esOrigenDePerdida, etiquetaOrigen, lineasParaLibro, numeroDiferencia, type EstadoCaso, type Motivo } from "@/lib/wms/diferencias";
+import { ETIQUETA_ESTADO_CASO, MOTIVO_CORTO, RESULTADOS_RECLAMO, etiquetaOrigen, lineasParaLibro, numeroDiferencia, soloEnPanama, type EstadoCaso, type Motivo } from "@/lib/wms/diferencias";
 import { anotarReclamo, aprobarMermas, marcarCobradoClicksi, pasarMermasAlLibro, quitarMermaDelLibro } from "./actions";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
@@ -203,7 +203,7 @@ export function Mermas({ casos, puedeEscribir, puedeLibro }: { casos: CasoMerma[
                 </td>
                 <td className={claseCeldaColumna}>
                   {etiquetaOrigen(c.origen)}
-                  {esOrigenDePerdida(c.origen) ? "" : ` · ${MOTIVO_CORTO[c.motivo as Motivo] ?? c.motivo}`}
+                  {soloEnPanama(c.origen) ? "" : ` · ${MOTIVO_CORTO[c.motivo as Motivo] ?? c.motivo}`}
                   <span className="block text-xs text-muted-foreground">{c.compra ?? (c.pedido ? `Pedido ${c.pedido}` : c.tienda)}</span>
                 </td>
                 <td className={claseCeldaColumna}>{c.producto}</td>

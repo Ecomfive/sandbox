@@ -1,0 +1,49 @@
+import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
+import { Pagina } from "@/components/ui/pagina";
+import { requireModulo } from "@/lib/auth";
+import { createServiceClient } from "@/lib/supabase/server";
+import { getPaisActual } from "@/lib/pais";
+import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
+import { diaEnPanama } from "@/lib/dia-panama";
+import { inicioPeriodo } from "@/lib/tienda/datos";
+import { cargarPistoleo, DIAS_HISTORIAL } from "@/lib/despacho/pistoleo-datos";
+import { Pistoleo } from "./pistoleo";
+import { PreguntasReporteria } from "@/components/reporteria/preguntas";
+import { observacionesAbiertas } from "@/lib/reporteria/datos";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
+
+export const metadata = { title: "Despacho" };
+export const dynamic = "force-dynamic";
+
+// Despacho › pistoleo y guías de Servientrega (22 dic 2026, punto 13 del pedido de Reportería de pedidos). Alimenta la Reportería, pero vive aparte.
+export default async function DespachoPage() {
+  const usuario = await requireModulo("despacho");
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const { tiendas } = await tiendasDeLaPersona(supabase, pais.id, undefined);
+  const hoy = diaEnPanama();
+  const desde = inicioPeriodo(DIAS_HISTORIAL);
+  const lista = tiendas.map((t) => ({ id: t.id, nombre: t.nombre }));
+  const { lecturas, faltaMigracion } = await cargarPistoleo(supabase, pais.id, lista, desde);
+  // Lo que la Reportería le pregunta a Despacho, de estas tiendas.
+  const { data: unidades } = await supabase.from("fin_unidades").select("id, nombre").eq("pais_id", pais.id).eq("clase", "tienda");
+  const preguntas = await observacionesAbiertas(supabase, (unidades ?? []).filter((u) => lista.some((t) => mismaTiendaUnidad(t.nombre, u.nombre as string))).map((u) => u.id as string), "despacho");
+  const puedeEscribir = !usuario.modulosSoloLectura.includes("despacho");
+
+  return (
+    <Pagina ancho="ancha" className="flex flex-col gap-6">
+      <EncabezadoPagina titulo="Despacho" oculto />
+      {faltaMigracion && (
+        <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
+          Falta correr la migración 1075 (pistoleo de despacho) en la base.
+        </p>
+      )}
+      <PreguntasReporteria preguntas={preguntas} puedeResponder={puedeEscribir} conEnlace={usuario.modulos.includes("tienda-pedidos")} />
+      {lista.length === 0 ? (
+        <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No hay tiendas de {pais.nombre} que puedas pistolear.</p>
+      ) : (
+        <Pistoleo tiendas={lista} lecturas={lecturas} hoy={hoy} puedeEscribir={puedeEscribir} />
+      )}
+    </Pagina>
+  );
+}

@@ -11,7 +11,7 @@ export interface AtajoIr {
 const ATAJOS_IR: AtajoIr[] = [
   { tecla: "d", href: "/", etiqueta: "Hoy" },
   { tecla: "r", href: "/retiros", etiqueta: "Retiros" },
-  { tecla: "p", href: "/pedidos-dropi", etiqueta: "Pedidos Dropi" },
+  { tecla: "p", href: "/pedidos-dropi", etiqueta: "Reportería Dropi" },
   { tecla: "a", href: "/alertas", etiqueta: "Alertas de inventario" },
   { tecla: "i", href: "/inventario", etiqueta: "Inventario" },
   { tecla: "o", href: "/productos", etiqueta: "Productos" },

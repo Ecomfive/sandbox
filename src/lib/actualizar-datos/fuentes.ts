@@ -43,7 +43,7 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
   const archivos = ORDEN_CARGA.filter((m) => m !== "ventas-tiendas" && m !== "costos-mercancia" && tiene(u, m));
   const vacio = Promise.resolve({ data: null });
 
-  const [dropi, effi, tareas, matriz, matrizExcel, matrizPedido, siscore, saldo, meta, metaManual, tuwinner, importaciones, conteo, conexiones, competenciaDrop] = await Promise.all([
+  const [dropi, effi, tareas, siscore, saldo, meta, metaManual, tuwinner, importaciones, conteo, conexiones, competenciaDrop] = await Promise.all([
     verDropi ? cargarPanel(supabase) : null,
     verEffi ? supabase.from("effi_publicaciones").select("ultima_vez").eq("en_effi", true).order("ultima_vez", { ascending: false }).limit(1).maybeSingle() : vacio,
     verTareas
@@ -54,14 +54,6 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
           .order("inicio", { ascending: false })
           .limit(80)
       : Promise.resolve({ data: [] as FilaTarea[] }),
-    tiene(u, "tienda-reporteria") ? auditoria("importar_matriz_reporteria") : vacio,
-    tiene(u, "tienda-reporteria")
-      ? supabase.from("fin_importaciones").select("usuario_nombre, creado_en, terminado_en, estado").eq("modulo", "ventas-tiendas").order("creado_en", { ascending: false }).limit(1).maybeSingle()
-      : vacio,
-    // Sin registro de la carga (la primera se hizo con un script, 17 nov 2026): el último pedido nuevo que llegó de la Matriz.
-    tiene(u, "tienda-reporteria")
-      ? supabase.from("ven_ordenes").select("creado_en").eq("origen", "Excel Matriz").order("creado_en", { ascending: false }).limit(1).maybeSingle()
-      : vacio,
     tiene(u, "tienda-logistica")
       ? supabase.from("tienda_guias_lecturas").select("estado, inicio, fin, error, iniciado_por_nombre").order("inicio", { ascending: false }).limit(10)
       : Promise.resolve({ data: [] }),
@@ -260,30 +252,6 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
               : null,
         corriendo: t.corriendo,
         conError,
-      },
-      DIARIA,
-    );
-  }
-  if (tiene(u, "tienda-reporteria")) {
-    const a = matriz.data as { usuario_nombre: string | null; creado_en: string } | null;
-    const x = matrizExcel.data as { usuario_nombre: string | null; creado_en: string; terminado_en: string | null; estado: string } | null;
-    const deExcel = x && x.estado === "terminada" ? (x.terminado_en ?? x.creado_en) : null;
-    const ultimoPedido = (matrizPedido.data as { creado_en?: string } | null)?.creado_en ?? null;
-    const registrada = masNueva(a?.creado_en, deExcel);
-    const fecha = masNueva(registrada, ultimoPedido);
-    agregar(
-      {
-        clave: "matriz",
-        grupo: "tiendas",
-        nombre: "La Matriz",
-        que: "Pedidos de la hoja de administración",
-        fecha,
-        quien: !fecha || fecha !== registrada ? null : fecha === a?.creado_en ? a.usuario_nombre : (x?.usuario_nombre ?? null),
-        error: null,
-        automatica: null,
-        requisito: "Sube el Excel de la Matriz",
-        donde: { texto: "Reportería", href: "/tienda-reporteria" },
-        accion: todaLaEmpresa && escribe(u, "tienda-reporteria") ? { tipo: "matriz", texto: "Actualizar" } : null,
       },
       DIARIA,
     );
