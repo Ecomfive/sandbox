@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { notaDeAngulo, senalesDeVentas, textoVentasParaImagen, tipoDeProducto } from "./senales-ventas";
+import { historialDeTests, notaDeAngulo, senalesDeVentas, textoVentasParaImagen, tipoDeProducto } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -76,4 +76,37 @@ test("el tipo de producto reconoce los nombres de campaña de verdad", () => {
   for (const n of ["SHILAJIT ULTRA", "NMN CATAKOR", "ACEITE CALABAZA", "CREATINA MUJERES", "MAGNESIO 8EN1"]) assert.equal(tipoDeProducto(n), "suplemento", n);
   for (const n of ["TENSOR INSTANTANEO DE OJOS", "GOTAS PARA HONGOS", "VARICOX", "BALSAMO FACIAL HIDRATANTE"]) assert.equal(tipoDeProducto(n), "belleza", n);
   for (const n of ["MINI BICICLETA", "LENTES SMART"]) assert.equal(tipoDeProducto(n), "general", n);
+});
+
+const t = (nombre: string, estado: string, categoria: string | null = null, angulo_venta: string | null = null) => ({ nombre, estado, categoria, angulo_venta });
+
+test("el historial de tests cuenta solo los terminados, por tipo de producto", () => {
+  const h = historialDeTests([
+    t("SHILAJIT ULTRA", "winner"),
+    t("NMN CATAKOR", "fallido"),
+    t("CREATINA MUJERES", "enviado_a_compras"),
+    t("MINI BICICLETA", "fallido"),
+    t("LENTES SMART", "pendiente"),
+    t("ALGO", "descartado"),
+  ])!;
+  assert.equal(h.total, 4);
+  assert.equal(h.winners, 2);
+  assert.equal(h.tasa, 0.5);
+  const sup = h.tipos.find((g) => g.nombre === "Suplementos")!;
+  assert.deepEqual([sup.tests, sup.winners], [3, 2]);
+  assert.equal(historialDeTests([t("X", "pendiente")]), null);
+});
+
+test("las categorías y los ángulos de venta se comparan con un mínimo de tests y contra la tasa general", () => {
+  const lista = [
+    ...Array.from({ length: 6 }, (_, i) => t("A" + i, i < 4 ? "winner" : "fallido", "Cocina", "Regalo")),
+    ...Array.from({ length: 6 }, (_, i) => t("B" + i, i < 1 ? "winner" : "fallido", "Jardinería", "Ahorro")),
+    t("C0", "winner", "Rara", "Rara"),
+  ];
+  const h = historialDeTests(lista)!;
+  assert.deepEqual(h.categorias.mejores.map((g) => g.nombre), ["Cocina"]);
+  assert.deepEqual(h.categorias.peores.map((g) => g.nombre), ["Jardinería"]);
+  assert.deepEqual(h.angulos.mejores.map((g) => g.nombre), ["Regalo"]);
+  // «Rara» tiene un solo test: no se compara.
+  assert.ok(![...h.categorias.mejores, ...h.categorias.peores].some((g) => g.nombre === "Rara"));
 });

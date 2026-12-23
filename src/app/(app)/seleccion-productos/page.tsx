@@ -128,7 +128,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Selección de productos" oculto />
-      <PanelVentas senales={await cargarSenalesDeVentas(supabase, pais.id).catch(() => null)} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["tipos", "productos"]} titulo="Qué se está vendiendo hoy" />
+      <PanelVentas senales={await cargarSenalesDeVentas(supabase, pais.id).catch(() => null)} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["tipos", "productos", "tests"]} titulo="Qué se vende hoy y qué han dado los tests" />
       <TablaSeleccion
         filas={filas}
         codigoPais={pais.codigo}

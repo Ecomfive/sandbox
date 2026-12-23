@@ -108,7 +108,7 @@ export default async function PorLanzarPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo={`Por lanzar ${pais.codigo}`} oculto />
-      <PanelVentas senales={await senalesPromesa} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["angulos", "ganchos", "formatos"]} titulo="Qué probar: lo que ya vende en campañas" />
+      <PanelVentas senales={await senalesPromesa} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["angulos", "ganchos", "formatos", "tests"]} titulo="Qué probar: lo que vende y lo que ya se testeó" />
       <VistaPorLanzar tests={lista} pais={pais.nombre} />
     </Pagina>
   );

@@ -487,8 +487,8 @@ export function EditorLanding({
         <PanelVentas
           senales={senales}
           verDinero={verDinero}
-          partes={["angulos", "ganchos", "formatos"]}
-          titulo="Qué ángulos venden hoy en campañas"
+          partes={["angulos", "ganchos", "formatos", "tests"]}
+          titulo="Qué ángulos venden y qué han dado los tests"
           alUsarAngulo={bloqueado ? undefined : usarAngulo}
         />
 

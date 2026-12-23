@@ -2,9 +2,9 @@
 
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
-import { ETIQUETA_TIPO, type ProductoVendido, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
+import { ETIQUETA_TIPO, type GrupoTests, type HistorialTests, type ProductoVendido, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
 
-type Parte = "tipos" | "productos" | "angulos" | "ganchos" | "formatos";
+type Parte = "tipos" | "productos" | "angulos" | "ganchos" | "formatos" | "tests";
 
 const MONEDA = (n: number) => `$${n.toFixed(2)}`;
 const nombreDe = (s: SenalVenta) => (s.deQue ? `${s.nombre} · ${s.deQue}` : s.nombre);
@@ -47,6 +47,44 @@ function Lista({ titulo, items, verDinero, alUsar }: { titulo: string; items: Se
   );
 }
 
+const porcentaje = (n: number) => `${Math.round(n * 100)} %`;
+
+function ListaTests({ titulo, grupos }: { titulo: string; grupos: GrupoTests[] }) {
+  if (!grupos.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h4 className="m-0 text-xs font-medium text-muted-foreground">{titulo}</h4>
+      <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+        {grupos.map((g) => (
+          <li key={g.nombre} className="inline-flex max-w-full items-center rounded-full border border-border bg-background px-2.5 py-1 text-xs">
+            <span className="font-medium">{g.nombre}</span>
+            <span className="text-muted-foreground">
+              {" "}
+              · {g.winners} de {g.tests} ganaron ({porcentaje(g.tasa)})
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function HistorialDeTests({ h }: { h: HistorialTests }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lo que dicen los tests anteriores</h3>
+      <p className="m-0 text-sm">
+        De <strong>{h.total}</strong> tests terminados, <strong>{h.winners}</strong> fueron winners ({porcentaje(h.tasa)}).
+      </p>
+      <ListaTests titulo="Por tipo de producto" grupos={h.tipos} />
+      <ListaTests titulo="Categorías que más ganan" grupos={h.categorias.mejores} />
+      <ListaTests titulo="Categorías que más fallan" grupos={h.categorias.peores} />
+      <ListaTests titulo="Ángulos de venta que más ganan" grupos={h.angulos.mejores} />
+      <ListaTests titulo="Ángulos de venta que más fallan" grupos={h.angulos.peores} />
+    </div>
+  );
+}
+
 function FilaProducto({ p, verDinero }: { p: ProductoVendido; verDinero: boolean }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 text-sm">
@@ -85,15 +123,17 @@ export function PanelVentas({
   alUsarAngulo?: (s: SenalVenta) => void;
 }) {
   if (!senales) return null;
-  const hay = partes.some((p) => (p === "tipos" ? senales.tipos.length : senales[p].length));
+  const hay = partes.some((p) => (p === "tests" ? !!senales.tests : p === "tipos" ? senales.tipos.length : senales[p].length));
   if (!hay) return null;
   return (
     <details className="group rounded-lg border border-border bg-card">
       <summary className={`flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm font-semibold ${anilloFoco}`}>
         <span>{titulo}</span>
-        <span className="text-xs font-normal text-muted-foreground">
-          Análisis de campañas del <FechaHora iso={senales.generadoEn} />
-        </span>
+        {senales.generadoEn && (
+          <span className="text-xs font-normal text-muted-foreground">
+            Análisis de campañas del <FechaHora iso={senales.generadoEn} />
+          </span>
+        )}
       </summary>
       <div className="flex flex-col gap-4 border-t border-border px-4 py-3">
         {partes.includes("tipos") && senales.tipos.length > 0 && (
@@ -125,6 +165,7 @@ export function PanelVentas({
         {partes.includes("angulos") && <Lista titulo="Ángulos que venden" items={senales.angulos} verDinero={verDinero} alUsar={alUsarAngulo} />}
         {partes.includes("ganchos") && <Lista titulo="Ganchos de video que venden" items={senales.ganchos} verDinero={verDinero} />}
         {partes.includes("formatos") && <Lista titulo="Formatos de video que venden" items={senales.formatos} verDinero={verDinero} />}
+        {partes.includes("tests") && senales.tests && <HistorialDeTests h={senales.tests} />}
       </div>
     </details>
   );
