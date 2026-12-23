@@ -490,6 +490,7 @@ export function EditorLanding({
           partes={["angulos", "ganchos", "formatos", "tests"]}
           titulo="Qué ángulos venden y qué han dado los tests"
           alUsarAngulo={bloqueado ? undefined : usarAngulo}
+          producto={e.nombre.trim() ? { nombre: e.nombre } : undefined}
         />
 
         <Campo

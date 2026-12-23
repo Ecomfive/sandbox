@@ -3,7 +3,7 @@
 // lectura del análisis guardado vive en `senales-ventas-datos.ts`.
 
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import type { FilaVentas } from "@/lib/meta-ads/historico";
+import type { FilaVentas, Hallazgo } from "@/lib/meta-ads/historico";
 import { familiaDeProducto, type FamiliaProducto } from "@/lib/publicaciones/ia/fotos-base";
 
 /** Con menos compras que esto, un ángulo, gancho o producto no se recomienda: sería casualidad. */
@@ -44,6 +44,29 @@ export interface TipoVendido {
   productos: number;
 }
 
+/** Un ángulo, gancho o formato de video que funcionó (o no) en un tipo de producto, según los cruces del análisis de campañas. */
+export interface CaraDeTipo {
+  nombre: string;
+  /** Lo que dice el análisis: «funciona 45 %» o «ninguno funcionó». */
+  nota: string;
+  certeza: "firme" | "probable" | "poca";
+}
+
+export interface EvitarDeTipo {
+  dimension: string;
+  nombre: string;
+  nota: string;
+}
+
+/** Lo creativo que funciona en cada tipo de producto (suplementos, belleza, otros) y lo que nunca funcionó en él. */
+export interface SenalesDeTipo {
+  tipo: FamiliaProducto;
+  angulos: CaraDeTipo[];
+  ganchos: CaraDeTipo[];
+  formatos: CaraDeTipo[];
+  evitar: EvitarDeTipo[];
+}
+
 /** Un grupo de tests ya terminados (por tipo de producto, categoría o ángulo de venta) y cuántos ganaron. */
 export interface GrupoTests {
   nombre: string;
@@ -61,8 +84,20 @@ export interface HistorialTests {
   /** Tasa general de winner (0 a 1). */
   tasa: number;
   tipos: GrupoTests[];
-  categorias: { mejores: GrupoTests[]; peores: GrupoTests[] };
+  categorias: { mejores: GrupoTests[]; peores: GrupoTests[]; /** Todas las que tienen al menos MIN_TESTS_GRUPO.categoria tests terminados. */ todas: GrupoTests[] };
   angulos: { mejores: GrupoTests[]; peores: GrupoTests[] };
+  /** Lo mismo, dentro de cada tipo de producto (las categorías y ángulos de venta que más ganan en él, con al menos MIN_TESTS_DE_TIPO tests). */
+  porTipo: TestsDeTipo[];
+}
+
+export interface TestsDeTipo {
+  tipo: FamiliaProducto;
+  etiqueta: string;
+  tests: number;
+  winners: number;
+  tasa: number;
+  categorias: GrupoTests[];
+  angulos: GrupoTests[];
 }
 
 export interface SenalesDeVentas {
@@ -74,6 +109,8 @@ export interface SenalesDeVentas {
   formatos: SenalVenta[];
   productos: ProductoVendido[];
   tipos: TipoVendido[];
+  /** Ángulos, ganchos y formatos que funcionan en cada tipo de producto. */
+  porTipo: SenalesDeTipo[];
 }
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -141,11 +178,59 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
     .map(([tipo, t]) => ({ tipo, etiqueta: ETIQUETA_TIPO[tipo], compras: t.compras, parte: total > 0 ? t.compras / total : 0, productos: t.productos }))
     .sort((a, b) => b.compras - a.compras);
 
-  return { generadoEn: g.generadoEn, tests: null, angulos: mejores(r?.angulos, max), ganchos: mejores(r?.ganchos, max), formatos: mejores(r?.formatos, max), productos: productos.slice(0, 10), tipos };
+  return {
+    generadoEn: g.generadoEn,
+    tests: null,
+    angulos: mejores(r?.angulos, max),
+    ganchos: mejores(r?.ganchos, max),
+    formatos: mejores(r?.formatos, max),
+    productos: productos.slice(0, 10),
+    tipos,
+    porTipo: senalesPorTipo(g.analisis.hallazgos ?? []),
+  };
+}
+
+const ID_DE_TIPO = /^(angulo|gancho|formato)@(suplemento|belleza|general):(.+):(si|no)$/;
+const NOMBRE_DIMENSION: Record<string, string> = { angulo: "Ángulo", gancho: "Gancho", formato: "Formato" };
+const PESO_CERTEZA: Record<CaraDeTipo["certeza"], number> = { firme: 0, probable: 1, poca: 2 };
+/** Cuántas caras (ángulos, ganchos, formatos) se muestran de cada tipo de producto. */
+const MAX_CARAS_TIPO = 5;
+
+/**
+ * Lo creativo que funciona en cada tipo de producto: sale de los hallazgos del análisis que cruzan el ángulo, el gancho y el formato con el tipo (llave `angulo@suplemento:<clave>:si`),
+ * que solo existen cuando hay al menos seis videos de ese cruce; con menos datos, el tipo queda sin señal propia. Lo firme va primero.
+ */
+export function senalesPorTipo(hallazgos: readonly Pick<Hallazgo, "id" | "titulo" | "certeza" | "gasto">[]): SenalesDeTipo[] {
+  const mapa = new Map<FamiliaProducto, { angulos: (CaraDeTipo & { gasto: number })[]; ganchos: (CaraDeTipo & { gasto: number })[]; formatos: (CaraDeTipo & { gasto: number })[]; evitar: (EvitarDeTipo & { gasto: number; certeza: CaraDeTipo["certeza"] })[] }>();
+  for (const h of hallazgos) {
+    const m = ID_DE_TIPO.exec(h.id);
+    if (!m) continue;
+    const [, dimension, tipo, clave, sentido] = m;
+    const entrada = mapa.get(tipo as FamiliaProducto) ?? { angulos: [], ganchos: [], formatos: [], evitar: [] };
+    const nota = h.titulo.includes(": ") ? h.titulo.slice(h.titulo.lastIndexOf(": ") + 2) : h.titulo;
+    if (sentido === "si") {
+      const cara = { nombre: clave, nota, certeza: h.certeza, gasto: h.gasto };
+      (dimension === "angulo" ? entrada.angulos : dimension === "gancho" ? entrada.ganchos : entrada.formatos).push(cara);
+    } else {
+      entrada.evitar.push({ dimension: NOMBRE_DIMENSION[dimension], nombre: clave, nota, gasto: h.gasto, certeza: h.certeza });
+    }
+    mapa.set(tipo as FamiliaProducto, entrada);
+  }
+  const orden = (a: { certeza: CaraDeTipo["certeza"]; gasto: number }, b: { certeza: CaraDeTipo["certeza"]; gasto: number }) => PESO_CERTEZA[a.certeza] - PESO_CERTEZA[b.certeza] || b.gasto - a.gasto;
+  const limpia = (l: (CaraDeTipo & { gasto: number })[]): CaraDeTipo[] => l.sort(orden).slice(0, MAX_CARAS_TIPO).map(({ nombre, nota, certeza }) => ({ nombre, nota, certeza }));
+  return [...mapa.entries()].map(([tipo, e]) => ({
+    tipo,
+    angulos: limpia(e.angulos),
+    ganchos: limpia(e.ganchos),
+    formatos: limpia(e.formatos),
+    evitar: e.evitar.sort(orden).slice(0, MAX_CARAS_TIPO).map(({ dimension, nombre, nota }) => ({ dimension, nombre, nota })),
+  }));
 }
 
 /** Con menos tests terminados que esto, una categoría o un ángulo de venta no se compara: sería casualidad. */
 export const MIN_TESTS_GRUPO = { categoria: 5, angulo: 4 } as const;
+/** Dentro de un tipo de producto hay menos tests: con 3 ya se muestra una categoría o un ángulo de venta, siempre con su cuenta a la vista. */
+export const MIN_TESTS_DE_TIPO = 3;
 const ESTADOS_WINNER = new Set(["winner", "enviado_a_compras"]);
 const CLAVE = (t: string | null | undefined) => sinTildes(String(t ?? "")).replace(/\s+/g, " ").trim();
 
@@ -159,9 +244,9 @@ export function historialDeTests(tests: readonly { nombre: string; categoria: st
   const gano = (t: { estado: string }) => ESTADOS_WINNER.has(t.estado);
   const winners = hechos.filter(gano).length;
 
-  const agrupar = (clave: (t: (typeof hechos)[number]) => { llave: string; nombre: string } | null): GrupoTests[] => {
+  const agrupar = (clave: (t: (typeof hechos)[number]) => { llave: string; nombre: string } | null, lista: readonly (typeof hechos)[number][] = hechos): GrupoTests[] => {
     const m = new Map<string, GrupoTests>();
-    for (const t of hechos) {
+    for (const t of lista) {
       const k = clave(t);
       if (!k || !k.llave) continue;
       const g = m.get(k.llave) ?? { nombre: k.nombre, tests: 0, winners: 0, tasa: 0 };
@@ -191,9 +276,147 @@ export function historialDeTests(tests: readonly { nombre: string; categoria: st
     winners,
     tasa: winners / hechos.length,
     tipos,
-    categorias: mejoresYPeores(categorias, MIN_TESTS_GRUPO.categoria),
+    categorias: { ...mejoresYPeores(categorias, MIN_TESTS_GRUPO.categoria), todas: categorias.filter((g) => g.tests >= MIN_TESTS_GRUPO.categoria).sort((a, b) => b.tests - a.tests) },
     angulos: mejoresYPeores(angulos, MIN_TESTS_GRUPO.angulo),
+    porTipo: (["suplemento", "belleza", "general"] as FamiliaProducto[])
+      .map((tipo) => {
+        const suyos = hechos.filter((t) => tipoDeProducto(t.nombre) === tipo);
+        const ganadores = suyos.filter(gano).length;
+        const tasaTipo = suyos.length ? ganadores / suyos.length : 0;
+        const mejoresDe = (grupos: GrupoTests[]) =>
+          grupos
+            .filter((g) => g.tests >= MIN_TESTS_DE_TIPO && g.tasa > tasaTipo)
+            .sort((a, b) => b.tasa - a.tasa || b.tests - a.tests)
+            .slice(0, 4);
+        return {
+          tipo,
+          etiqueta: ETIQUETA_TIPO[tipo],
+          tests: suyos.length,
+          winners: ganadores,
+          tasa: tasaTipo,
+          categorias: mejoresDe(agrupar((t) => (t.categoria?.trim() ? { llave: CLAVE(t.categoria), nombre: t.categoria.trim() } : null), suyos)),
+          angulos: mejoresDe(agrupar((t) => (t.angulo_venta?.trim() ? { llave: CLAVE(t.angulo_venta), nombre: t.angulo_venta.trim() } : null), suyos)),
+        };
+      })
+      .filter((t) => t.tests > 0),
   };
+}
+
+export interface CaraSugerida {
+  nombre: string;
+  nota: string;
+}
+
+/** Con qué probar un producto, según su tipo, lo que han dado los tests de su tipo y lo que ya vende en campañas. */
+export interface SugerenciaProducto {
+  tipo: FamiliaProducto;
+  etiqueta: string;
+  /** Cómo les ha ido a los tests de su tipo. */
+  tests: GrupoTests | null;
+  /** Cómo les ha ido a los tests de su categoría (con al menos MIN_TESTS_GRUPO.categoria tests terminados). */
+  categoria: GrupoTests | null;
+  /** Los ángulos de venta que más han ganado en tests de su tipo. */
+  angulosDeTests: GrupoTests[];
+  angulos: CaraSugerida[];
+  ganchos: CaraSugerida[];
+  formatos: CaraSugerida[];
+  evitar: EvitarDeTipo[];
+  /** true si los ángulos, ganchos y formatos salen de su tipo; false si todavía no hay datos de su tipo y son los generales de campañas. */
+  deSuTipo: boolean;
+  /** Productos de su tipo que se venden hoy en campañas, como referencia. */
+  parecidos: ProductoVendido[];
+}
+
+const aCaraGeneral = (s: SenalVenta): CaraSugerida => ({ nombre: nombreDeAngulo(s), nota: `${s.compras} compras` });
+
+/**
+ * La sugerencia para un producto que se va a testear (23 dic 2026, pedido de Jhokser): con su nombre se deduce su tipo; de ahí salen cómo les ha ido a los tests de su tipo y de su categoría,
+ * qué ángulos de venta han ganado en ellos y qué ángulos, ganchos y formatos funcionan en campañas para su tipo (o, si no hay datos de su tipo, los generales). Null si no hay nada que decir.
+ */
+export function sugerirParaProducto(producto: { nombre: string; categoria?: string | null }, s: SenalesDeVentas | null): SugerenciaProducto | null {
+  if (!s || !producto.nombre.trim()) return null;
+  const tipo = tipoDeProducto(producto.nombre);
+  const deTests = s.tests?.porTipo.find((t) => t.tipo === tipo) ?? null;
+  const tests: GrupoTests | null = deTests ? { nombre: ETIQUETA_TIPO[tipo], tests: deTests.tests, winners: deTests.winners, tasa: deTests.tasa } : null;
+  const clave = CLAVE(producto.categoria);
+  const categoria = clave ? (s.tests?.categorias.todas.find((g) => CLAVE(g.nombre) === clave) ?? null) : null;
+  const propio = s.porTipo.find((t) => t.tipo === tipo);
+  const hayPropio = !!propio && propio.angulos.length + propio.ganchos.length + propio.formatos.length > 0;
+  const deSuTipo = hayPropio;
+  const sugerencia: SugerenciaProducto = {
+    tipo,
+    etiqueta: ETIQUETA_TIPO[tipo],
+    tests,
+    categoria,
+    angulosDeTests: deTests?.angulos ?? [],
+    angulos: hayPropio ? propio!.angulos.map(({ nombre, nota }) => ({ nombre, nota })) : s.angulos.map(aCaraGeneral),
+    ganchos: hayPropio ? propio!.ganchos.map(({ nombre, nota }) => ({ nombre, nota })) : s.ganchos.map(aCaraGeneral),
+    formatos: hayPropio ? propio!.formatos.map(({ nombre, nota }) => ({ nombre, nota })) : s.formatos.map(aCaraGeneral),
+    evitar: propio?.evitar ?? [],
+    deSuTipo,
+    parecidos: s.productos.filter((p) => p.tipo === tipo && p.enMarcha).slice(0, 3),
+  };
+  const algo = tests || categoria || sugerencia.angulosDeTests.length || sugerencia.angulos.length || sugerencia.ganchos.length || sugerencia.formatos.length || sugerencia.parecidos.length;
+  return algo ? sugerencia : null;
+}
+
+export interface TipoParaBuscar {
+  tipo: FamiliaProducto;
+  etiqueta: string;
+  /** Tests terminados de ese tipo y cuántos ganaron; 0 si todavía no se testeó ninguno. */
+  tests: number;
+  winners: number;
+  tasaTests: number | null;
+  /** La parte de las compras en campañas que es de este tipo (0 a 1); null sin análisis de campañas. */
+  parteCompras: number | null;
+  productosVendiendo: number;
+}
+
+/** Qué conviene buscar para traer productos nuevos: los tipos de producto con mejor historial y lo que se vende hoy, y las categorías que más ganan y que más fallan. */
+export interface QueBuscar {
+  tipos: TipoParaBuscar[];
+  categorias: GrupoTests[];
+  evitar: GrupoTests[];
+}
+
+/** Con menos tests que esto, la tasa de un tipo de producto no se usa para ordenar: se ordena por lo que vende en campañas. */
+const MIN_TESTS_PARA_ORDENAR = 10;
+
+export function queBuscar(s: SenalesDeVentas | null): QueBuscar | null {
+  if (!s) return null;
+  const tipos = (["suplemento", "belleza", "general"] as FamiliaProducto[])
+    .map((tipo): TipoParaBuscar => {
+      const t = s.tests?.porTipo.find((x) => x.tipo === tipo);
+      const v = s.tipos.find((x) => x.tipo === tipo);
+      return { tipo, etiqueta: ETIQUETA_TIPO[tipo], tests: t?.tests ?? 0, winners: t?.winners ?? 0, tasaTests: t ? t.tasa : null, parteCompras: s.tipos.length ? (v?.parte ?? 0) : null, productosVendiendo: v?.productos ?? 0 };
+    })
+    .filter((t) => t.tests > 0 || t.productosVendiendo > 0);
+  if (!tipos.length && !s.tests) return null;
+  const tasaDe = (t: TipoParaBuscar) => (t.tests >= MIN_TESTS_PARA_ORDENAR && t.tasaTests !== null ? t.tasaTests : -1);
+  tipos.sort((a, b) => tasaDe(b) - tasaDe(a) || (b.parteCompras ?? 0) - (a.parteCompras ?? 0));
+  return { tipos, categorias: s.tests?.categorias.mejores ?? [], evitar: s.tests?.categorias.peores ?? [] };
+}
+
+/**
+ * El ajuste de la probabilidad de winner de un candidato de Selección por su tipo de producto: la tasa de los tests de su tipo contra la general, suavizada y atenuada (raíz cuadrada) para
+ * no contar dos veces lo que ya dice su categoría. Aparte, suma como motivo, sin mover el número, lo que se vende hoy de su tipo en campañas. Null si no hay nada que decir.
+ */
+export function ajusteDeTipo(nombre: string, s: SenalesDeVentas | null): { factor: number; motivos: string[] } | null {
+  if (!s) return null;
+  const tipo = tipoDeProducto(nombre);
+  const motivos: string[] = [];
+  let factor = 1;
+  const t = s.tests?.porTipo.find((x) => x.tipo === tipo);
+  if (s.tests && t && t.tests >= 20 && s.tests.tasa > 0) {
+    factor = Math.sqrt((t.winners + 10 * s.tests.tasa) / (t.tests + 10) / s.tests.tasa);
+    motivos.push(`${ETIQUETA_TIPO[tipo]}: ${t.winners} de ${t.tests} tests ganaron (${Math.round(t.tasa * 100)} %)`);
+  }
+  const vendiendo = s.productos.filter((p) => p.tipo === tipo && p.enMarcha).length;
+  if (s.productos.length > 0) {
+    const parte = s.tipos.find((x) => x.tipo === tipo)?.parte ?? 0;
+    motivos.push(vendiendo ? `En campañas se venden hoy ${vendiendo} ${vendiendo === 1 ? "producto" : "productos"} de este tipo (${Math.round(parte * 100)} % de las compras)` : "En campañas no se vende hoy ningún producto de este tipo");
+  }
+  return motivos.length ? { factor, motivos } : null;
 }
 
 const nombreDeAngulo = (s: SenalVenta) => (s.deQue ? `${s.nombre} (${s.deQue})` : s.nombre);
@@ -205,4 +428,4 @@ export function textoVentasParaImagen(s: SenalesDeVentas | null, max = 3): strin
 }
 
 /** La nota que se agrega a las indicaciones de la landing al pulsar un ángulo. */
-export const notaDeAngulo = (s: SenalVenta): string => `Ángulo que más vende hoy en campañas: «${nombreDeAngulo(s)}» (${s.compras} compras).`;
+export const notaDeAngulo = (s: SenalVenta): string => `Ángulo que más vende hoy en campañas: «${nombreDeAngulo(s)}»${s.compras > 0 ? ` (${s.compras} compras)` : ""}.`;

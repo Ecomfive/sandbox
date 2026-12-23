@@ -5,6 +5,7 @@ import { getPaisActual } from "@/lib/pais";
 import { cargarRepetidos } from "@/lib/scraping/referencias";
 import { PanelVentas } from "@/components/testing/panel-ventas";
 import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
+import { ajusteDeTipo } from "@/lib/testing/senales-ventas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
@@ -68,6 +69,8 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     videosDe.set(v.seleccion_id, c);
   }
   const tasas = tasasHistoricas(testsHechos.map((t) => ({ estado: t.estado, categoria: t.categoria, oferta: num(t.metrica_oferta) })));
+  // Lo que vende en campañas y lo que han dado los tests, por tipo de producto (23 dic 2026): suma al cálculo de cada candidato y al panel de arriba.
+  const senales = await cargarSenalesDeVentas(supabase, pais.id).catch(() => null);
   const ofertasDe = new Map<string, number>();
   for (const o of ofertasR.data ?? []) ofertasDe.set(o.seleccion_id, (ofertasDe.get(o.seleccion_id) ?? 0) + 1);
 
@@ -87,7 +90,10 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     const ads = adsDe.get(f.id) ?? null;
     // La señal de Ads Library ajusta la estimación (si hay historia para estimar).
     const ajuste = ads ? ajusteAdsLibrary(ads) : null;
-    const estimacion = base && ajuste && ajuste.factor !== 1 ? { porcentaje: Math.round(Math.min(90, Math.max(2, base.porcentaje * ajuste.factor))), motivos: [...base.motivos, ...ajuste.motivos] } : base ? { ...base, motivos: [...base.motivos, ...(ajuste?.motivos ?? [])] } : null;
+    const conAds = base && ajuste && ajuste.factor !== 1 ? { porcentaje: Math.round(Math.min(90, Math.max(2, base.porcentaje * ajuste.factor))), motivos: [...base.motivos, ...ajuste.motivos] } : base ? { ...base, motivos: [...base.motivos, ...(ajuste?.motivos ?? [])] } : null;
+    // El tipo de producto (suplemento, belleza, otros) por su nombre: lo que han dado los tests de su tipo mueve el número, atenuado; lo que se vende hoy de su tipo en campañas se explica.
+    const tipo = ajusteDeTipo(f.nombre, senales);
+    const estimacion = conAds && tipo ? { porcentaje: Math.round(Math.min(90, Math.max(2, conAds.porcentaje * tipo.factor))), motivos: [...conAds.motivos, ...tipo.motivos] } : conAds;
     const banco = videosDe.get(f.id);
     const r = (Array.isArray(f.perfiles) ? f.perfiles[0] : f.perfiles) as { nombre: string | null; email: string } | null;
     return {
@@ -128,7 +134,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Selección de productos" oculto />
-      <PanelVentas senales={await cargarSenalesDeVentas(supabase, pais.id).catch(() => null)} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["tipos", "productos", "tests"]} titulo="Qué se vende hoy y qué han dado los tests" />
+      <PanelVentas senales={senales} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["buscar", "productos", "tests"]} titulo="Qué buscar: lo que se vende hoy y lo que han dado los tests" />
       <TablaSeleccion
         filas={filas}
         codigoPais={pais.codigo}
