@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
+
+test("la pistola: se limpia el número y se rechaza lo que no es un pedido", () => {
+  assert.equal(normalizarNumero(" #1234 "), "1234");
+  assert.equal(normalizarNumero("cs19288"), "CS19288");
+  assert.equal(normalizarNumero("##NV 1985"), "NV1985");
+  assert.equal(normalizarNumero(""), null);
+  assert.equal(normalizarNumero("12;34"), null);
+  assert.equal(normalizarNumero("1".repeat(31)), null);
+});
+
+test("cinco tipos, cada uno con su grupo y su explicación", () => {
+  assert.equal(TIPOS_PISTOLEO.length, 5);
+  assert.ok(TIPOS_PISTOLEO.every((t) => t.explicacion.length > 10));
+  assert.ok(esTipoPistoleo("no_salio"));
+  assert.ok(!esTipoPistoleo("otro"));
+});
+
+test("a qué guía va cada asignación", () => {
+  assert.equal(guiaDe("asignacion_servientrega", false), "recaudo");
+  assert.equal(guiaDe("asignacion_servientrega", true), "pagado");
+  assert.equal(guiaDe("asignacion_servientrega_cambio", false), "cambios");
+  assert.equal(guiaDe("devolucion_servientrega", false), null);
+  assert.equal(guiaDe("no_salio", true), null);
+});
+
+test("la guía como texto: títulos, sin tabuladores dentro y el recaudo solo en Recaudo", () => {
+  const l: LecturaGuia = {
+    numero: "1234",
+    tienda: "Kenku",
+    destinatario: "Ana\tPérez",
+    telefono: "6000-0000",
+    direccion: "Calle 1\ncasa 2",
+    corregimiento: "David",
+    provincia: "Chiriquí",
+    valorRecaudo: 34.5,
+    contenido: "Crema",
+    piezas: 1,
+  };
+  const recaudo = guiaComoTexto([l], "recaudo").split("\n");
+  assert.equal(recaudo.length, 2);
+  assert.ok(recaudo[1].includes("Ana Pérez"));
+  assert.ok(recaudo[1].includes("Calle 1 casa 2"));
+  assert.ok(recaudo[1].endsWith("34.50"));
+  assert.ok(guiaComoTexto([l], "pagado").split("\n")[1].endsWith("\t0"));
+});
+
+test("historial por día, del más nuevo al más viejo, y conteos", () => {
+  const ls = [
+    { dia: "2026-12-21", leidoEn: "2026-12-21T15:00:00Z", tipo: "no_salio" as const },
+    { dia: "2026-12-22", leidoEn: "2026-12-22T14:00:00Z", tipo: "asignacion_servientrega" as const },
+    { dia: "2026-12-22", leidoEn: "2026-12-22T16:00:00Z", tipo: "asignacion_servientrega" as const },
+  ];
+  const d = porDia(ls);
+  assert.deepEqual(d.map((x) => x.dia), ["2026-12-22", "2026-12-21"]);
+  assert.equal(d[0].lecturas[0].leidoEn, "2026-12-22T16:00:00Z");
+  assert.equal(conteoPorTipo(ls).asignacion_servientrega, 2);
+  assert.equal(conteoPorTipo(ls).devolucion_delivery, 0);
+});

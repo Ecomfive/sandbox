@@ -1,0 +1,139 @@
+// Despacho › pistoleo: lo que lee la página de la base (migración 1075). Sin la migración, la página lo dice en vez de romperse.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
+import { variantesPedido } from "@/lib/monday/columnas";
+import { guiaDe, type LecturaGuia, type TipoGuia, type TipoPistoleo } from "./pistoleo";
+
+export interface LecturaPistoleo {
+  id: string;
+  tipo: TipoPistoleo;
+  tiendaId: string;
+  tienda: string;
+  numero: string;
+  dia: string;
+  leidoEn: string;
+  leidoPor: string | null;
+  ordenId: string | null;
+  /** El pedido no se encontró en Pedidos de tienda (no se ha leído de Shopify o el número está mal). */
+  sinPedido: boolean;
+  guia: TipoGuia | null;
+  datosGuia: LecturaGuia | null;
+}
+
+/** Días de historial que trae la página. */
+export const DIAS_HISTORIAL = 14;
+
+/** La unidad de Finanzas de una tienda (los pedidos de Shopify se guardan por unidad). */
+export async function unidadDeTiendaId(supabase: SupabaseClient, tiendaNombre: string): Promise<string | null> {
+  const { data } = await supabase.from("fin_unidades").select("id, nombre");
+  const u = (data ?? []).find((x) => mismaTiendaUnidad(tiendaNombre, x.nombre as string));
+  return (u?.id as string | undefined) ?? null;
+}
+
+/** El pedido de esa tienda con ese número (`#1234`, `1234`…). Con varios del mismo número, el más nuevo. */
+export async function buscarPedido(supabase: SupabaseClient, unidadId: string | null, numero: string): Promise<string | null> {
+  if (!unidadId) return null;
+  const { data } = await supabase
+    .from("ven_ordenes")
+    .select("id, fecha")
+    .eq("unidad_id", unidadId)
+    .in("numero", variantesPedido(numero))
+    .order("fecha", { ascending: false })
+    .limit(1);
+  return (data?.[0]?.id as string | undefined) ?? null;
+}
+
+export async function cargarPistoleo(
+  supabase: SupabaseClient,
+  paisId: string,
+  tiendas: { id: string; nombre: string }[],
+  desdeDia: string,
+): Promise<{ lecturas: LecturaPistoleo[]; faltaMigracion: boolean }> {
+  if (!tiendas.length) return { lecturas: [], faltaMigracion: false };
+  const { data, error } = await supabase
+    .from("despacho_pistoleo")
+    .select("id, tipo, tienda_id, numero, dia, leido_en, leido_por_nombre, orden_id")
+    .eq("pais_id", paisId)
+    .in("tienda_id", tiendas.map((t) => t.id))
+    .is("anulado_en", null)
+    .gte("dia", desdeDia)
+    .order("leido_en", { ascending: false })
+    .limit(3000);
+  if (error) return { lecturas: [], faltaMigracion: true };
+
+  const filas = data ?? [];
+  const ordenes = [...new Set(filas.map((f) => f.orden_id as string | null).filter((x): x is string => !!x))];
+  const pedidos = new Map<string, { total: number; cod: number | null; pagado: boolean }>();
+  const clientes = new Map<string, { nombre: string | null; telefono: string | null; direccion: string | null; corregimiento: string | null; provincia: string | null }>();
+  const contenido = new Map<string, { texto: string; piezas: number }>();
+  for (let i = 0; i < ordenes.length; i += 200) {
+    const lote = ordenes.slice(i, i + 200);
+    const [o, c, l] = await Promise.all([
+      supabase.from("ven_ordenes").select("id, total, cod_esperado, estado_pago").in("id", lote),
+      supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, provincia").in("orden_id", lote),
+      supabase.from("ven_orden_lineas").select("orden_id, producto, cantidad, es_servicio").in("orden_id", lote).order("linea"),
+    ]);
+    for (const x of o.data ?? [])
+      pedidos.set(x.id as string, {
+        total: Number(x.total ?? 0),
+        cod: x.cod_esperado == null ? null : Number(x.cod_esperado),
+        pagado: String(x.estado_pago ?? "").toLowerCase() === "paid",
+      });
+    for (const x of c.data ?? [])
+      clientes.set(x.orden_id as string, {
+        nombre: (x.nombre as string | null) ?? null,
+        telefono: (x.telefono as string | null) ?? null,
+        direccion: (x.direccion as string | null) ?? null,
+        corregimiento: (x.corregimiento as string | null) ?? null,
+        provincia: (x.provincia as string | null) ?? null,
+      });
+    for (const x of l.data ?? []) {
+      if (x.es_servicio) continue;
+      const id = x.orden_id as string;
+      const prev = contenido.get(id) ?? { texto: "", piezas: 0 };
+      const cant = Number(x.cantidad ?? 1);
+      const nombre = `${cant > 1 ? `${cant} ` : ""}${String(x.producto ?? "").trim()}`;
+      contenido.set(id, { texto: prev.texto ? `${prev.texto}, ${nombre}` : nombre, piezas: prev.piezas + cant });
+    }
+  }
+
+  const nombreTienda = new Map(tiendas.map((t) => [t.id, t.nombre]));
+  const lecturas: LecturaPistoleo[] = filas.map((f) => {
+    const tipo = f.tipo as TipoPistoleo;
+    const ordenId = (f.orden_id as string | null) ?? null;
+    const pedido = ordenId ? pedidos.get(ordenId) : undefined;
+    const cliente = ordenId ? clientes.get(ordenId) : undefined;
+    const cont = ordenId ? contenido.get(ordenId) : undefined;
+    const guia = guiaDe(tipo, pedido?.pagado ?? false);
+    const tienda = nombreTienda.get(f.tienda_id as string) ?? "";
+    return {
+      id: f.id as string,
+      tipo,
+      tiendaId: f.tienda_id as string,
+      tienda,
+      numero: f.numero as string,
+      dia: String(f.dia),
+      leidoEn: f.leido_en as string,
+      leidoPor: (f.leido_por_nombre as string | null) ?? null,
+      ordenId,
+      sinPedido: !ordenId,
+      guia,
+      datosGuia: guia
+        ? {
+            numero: f.numero as string,
+            tienda,
+            destinatario: cliente?.nombre ?? null,
+            telefono: cliente?.telefono ?? null,
+            direccion: cliente?.direccion ?? null,
+            corregimiento: cliente?.corregimiento ?? null,
+            provincia: cliente?.provincia ?? null,
+            valorRecaudo: pedido ? (pedido.cod ?? pedido.total) : null,
+            contenido: cont?.texto || null,
+            piezas: cont?.piezas || 1,
+          }
+        : null,
+    };
+  });
+  return { lecturas, faltaMigracion: false };
+}

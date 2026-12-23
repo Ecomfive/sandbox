@@ -447,6 +447,16 @@ export function EnvioIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Un código de barras: Despacho, el pistoleo de pedidos (22 dic 2026). */
+export function PistolaIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+      <path d="M7 8v8M10 8v8M13 8v8M17 8v8" />
+    </Icon>
+  );
+}
+
 /** Un barco con contenedores: Llegadas a puerto (20 nov 2026). */
 export function BarcoIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -1397,6 +1407,7 @@ export const ICONOS_PAGINA: Record<string, (props: SVGProps<SVGSVGElement>) => R
   "/tienda-reporteria": ListaIcon,
   "/anuncios-meta": AnunciosIcon,
   "/despacho-ciudad": EnvioIcon,
+  "/despacho": PistolaIcon,
   "/inventario-despacho": InventarioIcon,
   "/inventario-pedidos-despacho": EnvioIcon,
   "/llegadas": BarcoIcon,

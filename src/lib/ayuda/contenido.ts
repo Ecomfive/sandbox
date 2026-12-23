@@ -2238,6 +2238,35 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "despacho",
+    titulo: "Despacho (pistoleo y guías)",
+    ruta: "/despacho",
+    resumen: "Despacho pistolea cada pedido que sale o vuelve y de ahí salen las guías de Servientrega del día. Alimenta la Reportería de pedidos, pero se trabaja aquí.",
+    secciones: [
+      {
+        titulo: "Pistolear una tanda",
+        pasos: [
+          "Elige la tienda de la tanda (se elige a mano: la pistola lee solo el N.º de pedido).",
+          "Elige qué se está pistoleando. Azul = Asignación (Asignación Servientrega y Asignación Servientrega (cambio)), ámbar = Devolución (Devolución Servientrega y Devolución delivery), rojo = No salió (ticket anulado). Cada botón dice cuántos van hoy y debajo sale el aviso que explica ese tipo.",
+          "Pistolea: la pistola escribe el número y pulsa Enter, y la lectura queda guardada con quién y cuándo. Abajo del campo sale lo último leído: en verde si está bien, en ámbar si ya estaba leído hoy o si el pedido no está en Pedidos de tienda (revisa la tienda o el número).",
+          "Una lectura equivocada se quita con «Quitar» en el historial de hoy: no se borra, queda anotada como quitada.",
+        ],
+      },
+      {
+        titulo: "Guías de Servientrega",
+        pasos: [
+          "«Guías de Servientrega de hoy» arma la guía Recaudo (asignaciones contra entrega, con el valor a recaudar), Pagado (asignaciones ya pagadas) y Cambios (asignaciones de cambio), ordenadas por N.º de pedido, con los datos del cliente de Pedidos de tienda.",
+          "«Copiar guía» la deja lista para pegar en la carga de Servientrega o en una hoja; «Descargar Excel» la baja como archivo.",
+          "Un pedido leído que no está en Pedidos de tienda no sale en la guía: el aviso ámbar dice cuántos son.",
+        ],
+      },
+      {
+        titulo: "Historial",
+        pasos: ["Debajo, el historial de los últimos 14 días, plegado por día con sus conteos por tipo. El de hoy sale abierto."],
+      },
+    ],
+  },
+  {
     modulo: "despacho-ciudad",
     titulo: "Envíos Delivery",
     ruta: "/despacho-ciudad",
@@ -2702,6 +2731,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-22", titulo: "Despacho: pistoleo y guías de Servientrega", texto: "Sección nueva en Operación › Pedidos y despacho. Despacho elige la tienda y qué está pistoleando (Asignación Servientrega, Asignación Servientrega (cambio), Devolución Servientrega, Devolución delivery o No salió), la pistola lee el N.º de pedido y cada lectura queda guardada con quién y cuándo. De las asignaciones salen las guías Recaudo, Pagado y Cambios del día para copiar o descargar. El historial va plegado por día.", modulo: "despacho", href: "/despacho" },
   { fecha: "2026-12-22", titulo: "Menú de Operación: cinco grupos por tipo de trabajo", texto: "El menú de Operación ya no se reparte en Proveeduría, Gestión de tienda y Fulfillment. Ahora tiene cinco grupos: Productos y canales (Producto, Gestión de IDs, Tiendas Shopify), Compras e importación (Compras, Llegadas a puerto), Bodega e inventario (Inventario, Inventario despacho, Comunicación despacho, Alertas, Bodegas, Ubicaciones), Pedidos y despacho (Pedidos de tienda, Envíos Delivery) y Reportería y cierres (Reportería de pedidos y Reportería Dropi, que antes se llamaba «Pedidos Dropi»). Las pantallas y los permisos no cambian." },
   { fecha: "2026-12-22", titulo: "Pedidos Dropi: nombres, costos y devoluciones de septiembre", texto: "En las órdenes de varios productos, cada nombre queda con su ID (antes el MultiCollagen podía salir como «Rodillera»). El envío prioritario es solo el ID 6980. Un producto con variantes toma el costo de la última compra de sus variantes, también en su ficha. Y la llegada de una devolución la dice Dropi cuando despacho la escanea: ya no se anota a mano, y la alerta queda para las que llevan más de 30 días en camino.", modulo: "pedidos-dropi", href: "/pedidos-dropi" },
   { fecha: "2026-12-22", titulo: "SKU en Shopify: el aviso abre el producto que hay que mirar", texto: "Al pulsar un aviso de SKU de Shopify (un producto unido solo, uno con aviso en rojo o uno que no se reconoce), la pantalla de Productos de Shopify abre esa tienda con esos productos arriba y resaltados («Del aviso»). Si entre ellos hay un aviso en rojo, «Revisar» corre sola y muestra qué le pasa. «Quitar resaltado» vuelve a la lista de siempre.", modulo: "tienda-productos", href: "/tienda-tiendas/productos" },
