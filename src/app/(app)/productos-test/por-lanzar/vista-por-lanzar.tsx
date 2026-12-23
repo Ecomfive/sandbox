@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
+import { SugerenciaDeProducto } from "@/components/testing/panel-ventas";
+import type { SenalesDeVentas } from "@/lib/testing/senales-ventas";
 import { CONFIG_TEST, GASTO_TEST_COMPLETO, PRESUPUESTO_DIARIO_TEST, conjuntosTest, type Requisito } from "@/lib/productos-test/por-lanzar";
 import { ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
 
@@ -29,7 +31,7 @@ const etiqueta = "block text-[11px] uppercase tracking-wide text-muted-foregroun
  * Por lanzar (prototipo de la fase 4 llevado al sistema, 15 dic 2026): la lista de productos enviados a Test sin campaña, con lo
  * que les falta, y a la derecha lo que se va a crear en Meta. El botón de crear queda apagado hasta conectar Meta con escritura.
  */
-export function VistaPorLanzar({ tests, pais }: { tests: TestPorLanzar[]; pais: string }) {
+export function VistaPorLanzar({ tests, pais, senales }: { tests: TestPorLanzar[]; pais: string; senales: SenalesDeVentas | null }) {
   const [selId, setSelId] = useState<string | null>(tests.find((t) => t.listo)?.id ?? tests[0]?.id ?? null);
   const sel = tests.find((t) => t.id === selId) ?? null;
   const listos = tests.filter((t) => t.listo).length;
@@ -87,6 +89,10 @@ export function VistaPorLanzar({ tests, pais }: { tests: TestPorLanzar[]; pais: 
             <div className="border-b border-border px-4 py-3">
               <p className="m-0 text-xs text-muted-foreground">{[sel.codigo, sel.categoria].filter(Boolean).join(" · ")}</p>
               <h2 className="m-0 text-lg font-semibold">{sel.nombre}</h2>
+            </div>
+
+            <div className="border-b border-border px-4 py-3 empty:hidden">
+              <SugerenciaDeProducto producto={{ nombre: sel.nombre, categoria: sel.categoria }} senales={senales} />
             </div>
 
             <div className="grid grid-cols-1 gap-x-5 gap-y-2.5 px-4 py-3 text-sm sm:grid-cols-2">

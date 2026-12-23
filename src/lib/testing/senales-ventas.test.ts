@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { historialDeTests, notaDeAngulo, senalesDeVentas, textoVentasParaImagen, tipoDeProducto } from "./senales-ventas";
+import { ajusteDeTipo, historialDeTests, notaDeAngulo, queBuscar, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -109,4 +109,96 @@ test("las categorías y los ángulos de venta se comparan con un mínimo de test
   assert.deepEqual(h.angulos.mejores.map((g) => g.nombre), ["Regalo"]);
   // «Rara» tiene un solo test: no se compara.
   assert.ok(![...h.categorias.mejores, ...h.categorias.peores].some((g) => g.nombre === "Rara"));
+});
+
+const hall = (id: string, titulo: string, certeza: "firme" | "probable" | "poca" = "firme", gasto = 500) => ({ id, titulo, certeza, gasto });
+
+test("los hallazgos que cruzan con el tipo de producto dicen qué funciona y qué evitar en cada tipo", () => {
+  const porTipo = senalesPorTipo([
+    hall("angulo@suplemento:Energía:si", "Ángulo «Energía» en suplementos: funciona 45 %"),
+    hall("gancho@suplemento:Pregunta:si", "Gancho «Pregunta» en suplementos: funciona 40 %", "probable"),
+    hall("angulo@suplemento:Regalo:no", "Ángulo «Regalo» en suplementos: ninguno funcionó"),
+    hall("formato@belleza:Reseña:si", "Formato «Reseña» en belleza: funciona 50 %"),
+    hall("angulo:Energía:si", "Ángulo «Energía»: funciona 40 %"), // el general no es de ningún tipo
+  ]);
+  const sup = porTipo.find((t) => t.tipo === "suplemento")!;
+  assert.deepEqual(sup.angulos.map((a) => a.nombre), ["Energía"]);
+  assert.equal(sup.angulos[0].nota, "funciona 45 %");
+  assert.deepEqual(sup.ganchos.map((a) => a.nombre), ["Pregunta"]);
+  assert.deepEqual(sup.evitar.map((e) => `${e.dimension}:${e.nombre}`), ["Ángulo:Regalo"]);
+  assert.deepEqual(porTipo.find((t) => t.tipo === "belleza")!.formatos.map((a) => a.nombre), ["Reseña"]);
+  assert.equal(porTipo.find((t) => t.tipo === "general"), undefined);
+});
+
+const base = (extra: Partial<SenalesDeVentas> = {}): SenalesDeVentas => ({
+  generadoEn: "2026-12-23T10:00:00.000Z",
+  tests: null,
+  angulos: [{ nombre: "Salud digestiva", compras: 40, entregadas: null, cpa: null }],
+  ganchos: [],
+  formatos: [],
+  productos: [
+    { nombre: "SHILAJIT ULTRA", tipo: "suplemento", compras: 1666, entregadas: null, tasa: 0.73, cpa: 5, tope: 10, dentroDelTope: true, enMarcha: true },
+    { nombre: "MINI BICICLETA", tipo: "general", compras: 96, entregadas: null, tasa: 0.8, cpa: 8, tope: 10, dentroDelTope: true, enMarcha: true },
+  ],
+  tipos: [
+    { tipo: "suplemento", etiqueta: "Suplementos", compras: 1666, parte: 0.9, productos: 1 },
+    { tipo: "general", etiqueta: "Otros productos", compras: 96, parte: 0.1, productos: 1 },
+  ],
+  porTipo: [],
+  ...extra,
+});
+
+const testsDe = (n: number, ganan: number, nombre: string, categoria: string, angulo: string) =>
+  Array.from({ length: n }, (_, i) => ({ nombre, categoria, angulo_venta: angulo, estado: i < ganan ? "winner" : "fallido" }));
+
+test("la sugerencia de un producto usa su tipo, sus tests y lo que funciona en su tipo", () => {
+  const h = historialDeTests([
+    ...testsDe(10, 2, "Creatina en cápsulas", "Salud/Bienestar", "Energía"),
+    ...testsDe(10, 6, "Gomitas NMN", "Salud/Bienestar", "Regalo"),
+    ...testsDe(10, 5, "Lámpara LED", "Lamparas", "Ahorro"),
+  ])!;
+  const s = base({
+    tests: h,
+    porTipo: [{ tipo: "suplemento", angulos: [{ nombre: "Energía", nota: "funciona 45 %", certeza: "firme" }], ganchos: [], formatos: [], evitar: [{ dimension: "Ángulo", nombre: "Regalo", nota: "ninguno funcionó" }] }],
+  });
+  const r = sugerirParaProducto({ nombre: "NMN Catakor", categoria: "Salud/Bienestar" }, s)!;
+  assert.equal(r.tipo, "suplemento");
+  assert.equal(r.deSuTipo, true);
+  assert.deepEqual(r.angulos.map((a) => a.nombre), ["Energía"]);
+  assert.deepEqual(r.tests && [r.tests.tests, r.tests.winners], [20, 8]);
+  assert.deepEqual(r.categoria && [r.categoria.tests, r.categoria.winners], [20, 8]);
+  assert.deepEqual(r.angulosDeTests.map((a) => a.nombre), ["Regalo"]); // solo los que ganan más que su tipo
+  assert.deepEqual(r.evitar.map((e) => e.nombre), ["Regalo"]);
+  assert.deepEqual(r.parecidos.map((p) => p.nombre), ["SHILAJIT ULTRA"]);
+});
+
+test("sin datos creativos de su tipo, la sugerencia usa los generales y lo dice; sin nada, no hay sugerencia", () => {
+  const r = sugerirParaProducto({ nombre: "MINI BICICLETA", categoria: null }, base())!;
+  assert.equal(r.deSuTipo, false);
+  assert.deepEqual(r.angulos.map((a) => a.nombre), ["Salud digestiva"]);
+  assert.equal(sugerirParaProducto({ nombre: "Algo", categoria: null }, base({ angulos: [], productos: [], tipos: [] })), null);
+  assert.equal(sugerirParaProducto({ nombre: "  ", categoria: null }, base()), null);
+  assert.equal(sugerirParaProducto({ nombre: "Algo" }, null), null);
+});
+
+test("qué buscar ordena los tipos por lo que ganan en tests y, si no, por lo que se vende", () => {
+  const h = historialDeTests([...testsDe(20, 3, "Creatina en cápsulas", "Salud/Bienestar", "Energía"), ...testsDe(20, 12, "Lámpara LED", "Lamparas", "Ahorro")])!;
+  const q = queBuscar(base({ tests: h }))!;
+  assert.deepEqual(q.tipos.map((t) => t.tipo), ["general", "suplemento"]);
+  assert.equal(q.tipos[0].tasaTests, 0.6);
+  assert.equal(queBuscar(null), null);
+});
+
+test("el ajuste de tipo atenúa la tasa de los tests y explica lo que se vende de su tipo sin mover el número", () => {
+  const h = historialDeTests([...testsDe(40, 4, "Creatina en cápsulas", "Salud/Bienestar", "Energía"), ...testsDe(40, 28, "Lámpara LED", "Lamparas", "Ahorro")])!;
+  const s = base({ tests: h });
+  const sup = ajusteDeTipo("NMN Catakor", s)!;
+  assert.ok(sup.factor < 1 && sup.factor > 0.5, String(sup.factor));
+  assert.match(sup.motivos[0], /Suplementos: 4 de 40 tests ganaron \(10 %\)/);
+  assert.match(sup.motivos[1], /1 producto de este tipo/);
+  const gen = ajusteDeTipo("Lámpara nueva", s)!;
+  assert.ok(gen.factor > 1);
+  assert.equal(ajusteDeTipo("x", null), null);
+  // Sin historia suficiente (menos de 20 tests de ese tipo) el número no se mueve.
+  assert.equal(ajusteDeTipo("NMN Catakor", base({ tests: historialDeTests(testsDe(10, 2, "Creatina", "Salud", "Energía")) }))!.factor, 1);
 });
