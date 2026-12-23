@@ -44,8 +44,31 @@ export interface TipoVendido {
   productos: number;
 }
 
+/** Un grupo de tests ya terminados (por tipo de producto, categoría o ángulo de venta) y cuántos ganaron. */
+export interface GrupoTests {
+  nombre: string;
+  tests: number;
+  winners: number;
+  /** Winners entre tests terminados (0 a 1). */
+  tasa: number;
+}
+
+/** Lo que dicen los tests ya terminados (winners y fallidos): qué tipos de producto, categorías y ángulos de venta han funcionado y cuáles no. */
+export interface HistorialTests {
+  /** Tests terminados (winner o fallido). */
+  total: number;
+  winners: number;
+  /** Tasa general de winner (0 a 1). */
+  tasa: number;
+  tipos: GrupoTests[];
+  categorias: { mejores: GrupoTests[]; peores: GrupoTests[] };
+  angulos: { mejores: GrupoTests[]; peores: GrupoTests[] };
+}
+
 export interface SenalesDeVentas {
-  generadoEn: string;
+  /** De cuándo es el análisis de campañas; null si todavía no hay uno (solo se muestra el historial de tests). */
+  generadoEn: string | null;
+  tests?: HistorialTests | null;
   angulos: SenalVenta[];
   ganchos: SenalVenta[];
   formatos: SenalVenta[];
@@ -118,7 +141,59 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
     .map(([tipo, t]) => ({ tipo, etiqueta: ETIQUETA_TIPO[tipo], compras: t.compras, parte: total > 0 ? t.compras / total : 0, productos: t.productos }))
     .sort((a, b) => b.compras - a.compras);
 
-  return { generadoEn: g.generadoEn, angulos: mejores(r?.angulos, max), ganchos: mejores(r?.ganchos, max), formatos: mejores(r?.formatos, max), productos: productos.slice(0, 10), tipos };
+  return { generadoEn: g.generadoEn, tests: null, angulos: mejores(r?.angulos, max), ganchos: mejores(r?.ganchos, max), formatos: mejores(r?.formatos, max), productos: productos.slice(0, 10), tipos };
+}
+
+/** Con menos tests terminados que esto, una categoría o un ángulo de venta no se compara: sería casualidad. */
+export const MIN_TESTS_GRUPO = { categoria: 5, angulo: 4 } as const;
+const ESTADOS_WINNER = new Set(["winner", "enviado_a_compras"]);
+const CLAVE = (t: string | null | undefined) => sinTildes(String(t ?? "")).replace(/\s+/g, " ").trim();
+
+/**
+ * El historial de los tests terminados (winners y fallidos) para complementar lo que vende en campañas: sirve para buscar productos nuevos (qué tipos y categorías suelen ganar) y para
+ * decidir con qué probar (qué ángulos de venta han ganado). Lógica pura, con prueba.
+ */
+export function historialDeTests(tests: readonly { nombre: string; categoria: string | null; angulo_venta: string | null; estado: string }[]): HistorialTests | null {
+  const hechos = tests.filter((t) => ESTADOS_WINNER.has(t.estado) || t.estado === "fallido");
+  if (!hechos.length) return null;
+  const gano = (t: { estado: string }) => ESTADOS_WINNER.has(t.estado);
+  const winners = hechos.filter(gano).length;
+
+  const agrupar = (clave: (t: (typeof hechos)[number]) => { llave: string; nombre: string } | null): GrupoTests[] => {
+    const m = new Map<string, GrupoTests>();
+    for (const t of hechos) {
+      const k = clave(t);
+      if (!k || !k.llave) continue;
+      const g = m.get(k.llave) ?? { nombre: k.nombre, tests: 0, winners: 0, tasa: 0 };
+      g.tests++;
+      if (gano(t)) g.winners++;
+      m.set(k.llave, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, tasa: g.winners / g.tests }));
+  };
+  const mejoresYPeores = (grupos: GrupoTests[], minimo: number) => {
+    const base = winners / hechos.length;
+    const validos = grupos.filter((g) => g.tests >= minimo);
+    const orden = (a: GrupoTests, b: GrupoTests) => b.tasa - a.tasa || b.tests - a.tests;
+    return {
+      mejores: validos.filter((g) => g.tasa > base).sort(orden).slice(0, 5),
+      peores: validos.filter((g) => g.tasa < base).sort((a, b) => a.tasa - b.tasa || b.tests - a.tests).slice(0, 5),
+    };
+  };
+  const tipos = agrupar((t) => {
+    const tipo = tipoDeProducto(t.nombre);
+    return { llave: tipo, nombre: ETIQUETA_TIPO[tipo] };
+  }).sort((a, b) => b.tests - a.tests);
+  const categorias = agrupar((t) => (t.categoria?.trim() ? { llave: CLAVE(t.categoria), nombre: t.categoria.trim() } : null));
+  const angulos = agrupar((t) => (t.angulo_venta?.trim() ? { llave: CLAVE(t.angulo_venta), nombre: t.angulo_venta.trim() } : null));
+  return {
+    total: hechos.length,
+    winners,
+    tasa: winners / hechos.length,
+    tipos,
+    categorias: mejoresYPeores(categorias, MIN_TESTS_GRUPO.categoria),
+    angulos: mejoresYPeores(angulos, MIN_TESTS_GRUPO.angulo),
+  };
 }
 
 const nombreDeAngulo = (s: SenalVenta) => (s.deQue ? `${s.nombre} (${s.deQue})` : s.nombre);
