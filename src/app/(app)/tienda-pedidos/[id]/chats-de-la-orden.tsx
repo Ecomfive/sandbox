@@ -33,6 +33,7 @@ export function ChatsDeLaOrden({
   chatInicial = null,
   chats,
   recargarChats,
+  abrir = null,
 }: {
   ordenId: string;
   nombre: string | null;
@@ -44,13 +45,15 @@ export function ChatsDeLaOrden({
   /** Todos los números del pedido (`useChatsDelPedido`). */
   chats: OtroChatDelPedido[];
   recargarChats: () => Promise<unknown>;
+  /** Un número pulsado en «Cliente y dirección»: se abre su chat aunque esté quitado de arriba. */
+  abrir?: { conversacion: number; vez: number } | null;
 }) {
   const router = useRouter();
   const recargarFicha = useRecargarFicha();
   const { mostrarToast } = useToast();
   const codigoPais = useCodigoPais();
   // Los que salen como botón arriba: los que nadie quitó y los quitados que tienen algo nuevo (o desde los que se abrió el pedido).
-  const otros = chats.filter((x) => x.arriba && x.conversacion !== null);
+  const otros = chats.filter((x) => x.conversacion !== null && (x.arriba || x.conversacion === abrir?.conversacion));
   // null = el chat del teléfono del pedido.
   const [elegido, setElegido] = useState<number | null>(null);
   const [inicialAplicado, setInicialAplicado] = useState(false);
@@ -62,6 +65,13 @@ export function ChatsDeLaOrden({
   const [editando, setEditando] = useState(false);
   const [texto, setTexto] = useState("");
   const [confirmando, setConfirmando] = useState<"usar" | "quitar" | null>(null);
+  const [aperturaVista, setAperturaVista] = useState(0);
+  // Cada vez que se pulsa un número de «Cliente y dirección», su chat pasa a verse aquí.
+  if (abrir && abrir.vez !== aperturaVista) {
+    setAperturaVista(abrir.vez);
+    setElegido(abrir.conversacion);
+    setConfirmando(null);
+  }
   const [ocupado, empezar] = useTransition();
   // Lo que se acaba de guardar, mientras la ficha vuelve a leer el pedido.
   const [guardado, setGuardado] = useState<string | null>(null);
