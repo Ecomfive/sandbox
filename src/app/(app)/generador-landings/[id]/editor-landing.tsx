@@ -29,6 +29,8 @@ import { CerrarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
 import { analizarReferencia, eliminarLanding, enviarAShopify, generarImagenLanding, publicarEnShopify, guardarImagenLanding, guardarLanding, prepararSubidaImagenLanding, quitarImagenLanding } from "../actions";
 import { BajarIcon, BolsaIcon, ChispaIcon, ClonarIcon, DesdeCeroIcon, OjoIcon, OjoTachadoIcon, RepetirIcon, SiguienteIcon, SubirArchivoIcon, SubirIcon } from "./iconos-landing";
+import { PanelVentas } from "@/components/testing/panel-ventas";
+import { notaDeAngulo, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
 import { formatoPrecio, VistaLanding, type OfertaVista } from "./vista-landing";
 
 interface ImagenEditor {
@@ -173,6 +175,8 @@ export function EditorLanding({
   puedeEscribir,
   gemini,
   tiendaShopify,
+  senales,
+  verDinero,
 }: {
   landing: LandingEditor;
   origen: string | null;
@@ -182,6 +186,9 @@ export function EditorLanding({
   gemini: boolean;
   /** La tienda de Shopify conectada (oferfy.myshopify.com) o `null` si no hay conexión. */
   tiendaShopify: string | null;
+  /** Lo que más vende hoy en campañas (null si todavía no hay análisis). */
+  senales: SenalesDeVentas | null;
+  verDinero: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -211,6 +218,13 @@ export function EditorLanding({
   const c = e.contenido;
   const setC = (cambio: Partial<ContenidoLanding>) => setE((x) => ({ ...x, contenido: { ...x.contenido, ...cambio } }));
   const bloqueado = !puedeEscribir;
+  /** Suma a las indicaciones de la IA el ángulo que más vende hoy en campañas (sin repetirlo). */
+  const usarAngulo = (s: SenalVenta) =>
+    setE((x) => {
+      const nota = notaDeAngulo(s);
+      if (x.notasIa.includes(nota)) return x;
+      return { ...x, notasIa: `${x.notasIa.trim() ? `${x.notasIa.trim()}\n` : ""}${nota}` };
+    });
   const enCola = cola !== null;
 
   // Con cambios sin guardar, el navegador pregunta antes de cerrar o recargar la pestaña.
@@ -469,6 +483,14 @@ export function EditorLanding({
             {!puedeEscribir && !fotos.length && <p className="text-sm text-muted-foreground">Sin fotos todavía.</p>}
           </div>
         </Bloque>
+
+        <PanelVentas
+          senales={senales}
+          verDinero={verDinero}
+          partes={["angulos", "ganchos", "formatos"]}
+          titulo="Qué ángulos venden hoy en campañas"
+          alUsarAngulo={bloqueado ? undefined : usarAngulo}
+        />
 
         <Campo
           etiqueta={

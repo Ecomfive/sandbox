@@ -3,6 +3,8 @@ import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { cargarRepetidos } from "@/lib/scraping/referencias";
+import { PanelVentas } from "@/components/testing/panel-ventas";
+import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
@@ -126,6 +128,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Selección de productos" oculto />
+      <PanelVentas senales={await cargarSenalesDeVentas(supabase, pais.id).catch(() => null)} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["tipos", "productos"]} titulo="Qué se está vendiendo hoy" />
       <TablaSeleccion
         filas={filas}
         codigoPais={pais.codigo}

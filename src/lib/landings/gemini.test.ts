@@ -4,6 +4,12 @@ import { armarPromptImagen, cuerpoPedido, extraerImagen, mensajeError } from "./
 
 const B64 = "A".repeat(200);
 
+test("armarPromptImagen: suma lo que más vende hoy en campañas solo si lo hay", () => {
+  const base = { espacio: "portada" as const, instruccion: "", nombre: "Gomitas", angulo: "cuidado", notas: null, referencias: 0 };
+  assert.match(armarPromptImagen({ ...base, ventas: "Ángulos que más venden hoy: Salud digestiva." }), /Salud digestiva/);
+  assert.doesNotMatch(armarPromptImagen(base), /más venden hoy/);
+});
+
 test("armarPromptImagen: producto, espacio, referencias, notas y sin textos sobre la imagen", () => {
   const p = armarPromptImagen({ espacio: "en_uso", instruccion: "Una mujer usándola en su sala", nombre: "Lámpara Luna", angulo: "regalo", notas: "Sin promesas médicas", referencias: 2 });
   assert.match(p, /Lámpara Luna/);
