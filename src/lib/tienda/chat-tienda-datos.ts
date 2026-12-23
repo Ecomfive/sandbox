@@ -16,6 +16,7 @@ import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } f
 import { after } from "next/server";
 import { esDeUnFlujo } from "./flujos-icomfly";
 import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./flujos-compartidos";
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { herramientaIcomfly, herramientasIcomfly, textosDeFlujosDeIcomfly } from "./icomfly";
 import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
@@ -232,11 +233,11 @@ const cacheHerramientas = new Map<string, { vence: number; herramientas: Herrami
 
 /** Las funciones que el conector de la tienda permite (guardadas 10 minutos: no cambian y preguntarlas en cada lectura del chat sobraría). */
 async function herramientasDeLaTienda(supabase: SupabaseClient, tiendaId: string): Promise<HerramientaConEsquema[]> {
-  const c = cacheHerramientas.get(tiendaId);
+  const c = cacheHerramientas.get(`${await prefijoDelEspacio()}${tiendaId}`);
   if (c && c.vence > Date.now()) return c.herramientas;
   const r = await herramientasIcomfly(supabase, tiendaId);
   if ("error" in r) return [];
-  cacheHerramientas.set(tiendaId, { vence: Date.now() + 10 * 60_000, herramientas: r.herramientas });
+  cacheHerramientas.set(`${await prefijoDelEspacio()}${tiendaId}`, { vence: Date.now() + 10 * 60_000, herramientas: r.herramientas });
   return r.herramientas;
 }
 
@@ -480,12 +481,12 @@ export async function plantillasAprobadas(
   forzar = false,
 ): Promise<PlantillaChat[] | { error: string }> {
   if (!forzar) {
-    const c = cachePlantillas.get(tiendaId);
+    const c = cachePlantillas.get(`${await prefijoDelEspacio()}${tiendaId}`);
     if (c && c.vence > Date.now()) return c.plantillas;
     const g = await plantillasGuardadas(supabase, tiendaId);
     const edad = g ? Date.now() - g.en : Infinity;
     if (g && edad < PLANTILLAS_VIEJAS_MS) {
-      cachePlantillas.set(tiendaId, { vence: Date.now() + Math.max(60_000, PLANTILLAS_FRESCAS_MS - edad), plantillas: g.plantillas });
+      cachePlantillas.set(`${await prefijoDelEspacio()}${tiendaId}`, { vence: Date.now() + Math.max(60_000, PLANTILLAS_FRESCAS_MS - edad), plantillas: g.plantillas });
       if (edad > PLANTILLAS_FRESCAS_MS && !refrescandoPlantillas.has(tiendaId)) {
         refrescandoPlantillas.add(tiendaId);
         despues(() => plantillasDeIcomfly(supabase, tiendaId).finally(() => refrescandoPlantillas.delete(tiendaId)));
@@ -562,7 +563,7 @@ async function plantillasDeIcomfly(supabase: SupabaseClient, tiendaId: string): 
     }),
   );
   plantillas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  cachePlantillas.set(tiendaId, {
+  cachePlantillas.set(`${await prefijoDelEspacio()}${tiendaId}`, {
     vence: Date.now() + (incompleta ? 60_000 : PLANTILLAS_FRESCAS_MS),
     plantillas,
   });
@@ -692,7 +693,7 @@ export async function crearPlantillaEnIcomfly(
   if ("error" in r) return { error: r.error };
   const errCrear = extraerErrorHerramienta(r.datos);
   if (errCrear) return { error: errCrear };
-  cachePlantillas.delete(tiendaId);
+  cachePlantillas.delete(`${await prefijoDelEspacio()}${tiendaId}`);
 
   let id = extraerIdPlantilla(r.datos);
   if (!id) {
@@ -782,6 +783,6 @@ export async function enviarBorradorAMetaEnIcomfly(
   if ("error" in r) return { error: r.error };
   const errEnv = extraerErrorHerramienta(r.datos);
   if (errEnv) return { error: errEnv };
-  cachePlantillas.delete(tiendaId);
+  cachePlantillas.delete(`${await prefijoDelEspacio()}${tiendaId}`);
   return { ok: true };
 }

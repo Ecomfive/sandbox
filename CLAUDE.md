@@ -90,6 +90,13 @@ convenciones técnicas del código.
     ubicaciones revisan el país (`puedeVerFilaDePais`, `puedeVerUbicacion`, `puedeVerBodega`); la bandeja de WhatsApp solo deja
     escribir en el área donde se puede (`escribeEnArea`); patrones e importación de extractos revisan el país.
 
+- **Espacios de trabajo** (22 dic 2026, pedido de Hernán: una app para varias proveedurías; migraciones 1200–1208, reversas en `supabase/rollbacks/`; código en `src/lib/espacios/`). **Apagado** hasta poner
+  `MULTIESPACIO_ACTIVO=1`; crear espacios pide además `MULTIESPACIO_CREAR=1`. Lo de hoy es el Espacio 1; un espacio nuevo nace vacío. La base separa con RLS (cabecera `x-espacio` → `espacio_pre_peticion()` →
+  rol `app_espacio`) y el servidor otra vez en `createServiceClient()`. Al escribir código nuevo: (1) **una tabla nueva**: antes de correr las 1200–1208, volver a correr `scripts/multiespacio/generar-migraciones.mts`
+  y `generar-unicas.mts`; después, terminar su migración con `select espacio_proteger('tabla');`. (2) Un cron o webhook exporta `enEspacioPrincipal(atenderGet)`. (3) Lo guardado en memoria del servidor lleva
+  `prefijoDelEspacio()` en la clave. (4) `createServiceClientGlobal()` solo en los archivos permitidos. Las pruebas de `src/lib/espacios/` avisan si falta algo; `scripts/multiespacio/prueba-dos-espacios.mts` lo prueba con la
+  app compilada. **Orden para encenderlo:** copia de seguridad → servidor publicado con la bandera apagada → 1200–1208 → `perfiles.admin_plataforma` a mano → `MULTIESPACIO_ACTIVO` → `MULTIESPACIO_CREAR`.
+
 ## Convenciones importantes
 
 - **Un registro lleva su fecha y hora, no «hace 2 d»** (20 nov 2026, pedido de Jhokser: los movimientos de la ficha del producto decían «hace 2 d»): `FechaHora` (`src/components/ui/fecha-hora.tsx`, usa `formatearFechaHoraCompleta` con el país de la barra: «20 nov 2026, 01:50 p. m.») va en el historial de una ficha, las novedades, la actividad y las ediciones. `formatearTiempoRelativo` queda solo para lo que mide **qué tan fresco** es un dato (la última lectura de una plataforma, la última conexión, «Última vez que se trajeron los productos»). Un historial nuevo usa `FechaHora`.

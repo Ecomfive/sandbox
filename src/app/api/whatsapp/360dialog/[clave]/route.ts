@@ -7,6 +7,7 @@ import { guardarAvisoCrudo, traeHistorial } from "@/lib/whatsapp/historial-meta"
 import { aplicarEventosCuenta } from "@/lib/whatsapp/plantillas-servidor";
 import { NUMERO_360_SIN_ID } from "@/lib/whatsapp/proveedor";
 import { clavesPropias360, filtrarAviso360, numeroPrincipal360, numerosConClaveApi360, puerta360, type Contexto360 } from "@/lib/whatsapp/webhook-360";
+import { enEspacioPrincipal } from "@/lib/espacios/actual";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,7 +27,7 @@ const MAX_CUERPO = 4_400_000;
  * sigue mandando a la compartida, o al revés), se guarda lo permitido y se responde 409 para que 360dialog lo reintente en vez de perderlo
  * callado (revisión de la auditoría, 7 dic 2026). Lo de números que no son de la empresa se descarta con 200.
  */
-export async function POST(request: Request, { params }: { params: Promise<{ clave: string }> }) {
+async function atenderPost(request: Request, { params }: { params: Promise<{ clave: string }> }) {
   const { clave } = await params;
   const puerta = puerta360(clave);
   if (!puerta) return new NextResponse("Not Found", { status: 404 });
@@ -95,3 +96,5 @@ async function contexto360(): Promise<Contexto360 | null> {
     sandbox: process.env.D360_SANDBOX === "1",
   };
 }
+
+export const POST = enEspacioPrincipal(atenderPost);

@@ -1,7 +1,7 @@
 // Portal del proveedor: saber si una sesión es de una cuenta del portal (`proveedor_usuarios`, migración 0124). Esas cuentas no
 // tienen fila en `perfiles`, así que el sistema no las reconoce; aquí solo se mira a dónde mandarlas. Solo servidor.
 
-import { createServiceClient } from "@/lib/supabase/server";
+import { createServiceClient, createServiceClientGlobal } from "@/lib/supabase/server";
 
 export interface CuentaProveedor {
   cuentaId: string;
@@ -10,9 +10,10 @@ export interface CuentaProveedor {
   proveedor: { id: string; nombre: string; notificarA: string | null; diasAnticipo: number; porcentajeAnticipo: number };
 }
 
-/** La cuenta activa del portal de este usuario, con su proveedor activo; null si no es una cuenta de proveedor. */
+/** Sin espacio a propósito: se busca por el id de la propia cuenta y es lo que dice en qué espacio está (también al entrar, cuando aún no hay sesión).
+ * La cuenta activa del portal de este usuario, con su proveedor activo; null si no es una cuenta de proveedor. */
 export async function cuentaDeProveedor(usuarioId: string): Promise<CuentaProveedor | null> {
-  const { data, error } = await createServiceClient()
+  const { data, error } = await createServiceClientGlobal()
     .from("proveedor_usuarios")
     .select("id, usuario_id, nombre, activo, proveedores(id, nombre, activo, notificar_a, dias_anticipo, porcentaje_anticipo)")
     .eq("usuario_id", usuarioId)

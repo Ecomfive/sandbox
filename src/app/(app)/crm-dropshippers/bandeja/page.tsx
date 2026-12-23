@@ -60,7 +60,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">
         <EncabezadoBandejaDireccion vista={vistaDireccion} pais={pais.nombre} />
-        <PresenciaDireccion miId={usuario.id} equipo={equipo} />
+        <PresenciaDireccion miId={usuario.id} espacioId={usuario.espacio?.id} equipo={equipo} />
         <Suspense key={[vistaDireccion, dias, segmento, cliente].map(String).join("|")} fallback={<EsqueletoDireccion />}>
           <ContenidoDireccion usuario={usuario} vista={vistaDireccion} dias={dias} segmento={segmento} cliente={cliente} />
         </Suspense>
@@ -87,6 +87,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
           abrirInicial={typeof abrir === "string" ? abrir : null}
           escribe={a.escribeAtencion || a.escribeComercial || a.escribeDireccion}
           miId={usuario.id}
+          espacioId={usuario.espacio?.id}
           equipo={equipo}
           direccion={a.direccion}
           verPresencia={vePresenciaEquipo(usuario)}

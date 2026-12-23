@@ -17,7 +17,9 @@ import { NavBar } from "@/components/nav";
 import { Sidebar } from "@/components/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { TransicionPagina } from "@/components/transicion-pagina";
-import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, irAElegirContrasenaSiFalta } from "@/lib/auth";
+import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, irAElegirContrasenaSiFalta, irSinPerfil } from "@/lib/auth";
+import { espacioDeLaPeticion } from "@/lib/espacios/actual";
+import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { AvisoDosPasos } from "@/components/cuenta/aviso-dos-pasos";
 import { getPaisActual } from "@/lib/pais";
 import { PAISES_CON_RECEPCION, PAISES_QUE_RECIBEN_COMPRAS } from "@/lib/wms/recepcion";
@@ -46,6 +48,8 @@ import {
 } from "@/lib/contadores-menu";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
+  // Con los espacios encendidos: quien no está en ninguno no tiene nada que leer. A su portal, si es proveedor o repartidor, o al ingreso.
+  if (aislamientoActivo() && !(await espacioDeLaPeticion())) await irSinPerfil();
   const supabase = createServiceClient();
   // Lo que arma el menú no depende una cosa de la otra: se pide todo a la vez, no una consulta tras otra.
   // El usuario y el país arrancan primero; las plataformas dependen del país y los favoritos del id de la

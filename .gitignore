@@ -72,3 +72,6 @@ datos-privados/
 
 # vista previa local (scripts/preview)
 /.preview/
+
+# Inventarios de la base real (tamaños de tablas): no van al repositorio, que es público.
+/seguridad/multiespacio/
