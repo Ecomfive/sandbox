@@ -12,7 +12,9 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { detectarArchivoWhatsapp, MAX_BYTES_ENVIO } from "@/lib/whatsapp/archivos";
 import {
   esErrorDeVentana,
+  limiteDeIcomfly,
   telefonoParaIcomfly,
+  ventanaAbiertaPorHora,
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
 import {
@@ -299,7 +301,7 @@ async function paraEscribir(
 export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
-): Promise<{ error?: string; necesitaPlantilla?: boolean }> {
+): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string }> {
   const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { error: "Escribe el mensaje." };
@@ -310,21 +312,38 @@ export async function enviarTextoChat(
   const d = await paraEscribir(destino);
   if ("error" in d) return d;
   const nombre = usuario.nombre || usuario.email;
-  const r = await enviarTexto(
-    createServiceClient(),
-    d.tiendaId,
-    d.telefono,
-    limpio,
-    { id: usuario.id, nombre },
-  );
-  if (r.error)
+  const supabase = createServiceClient();
+  const mandar = () => enviarTexto(supabase, d.tiendaId, d.telefono, limpio, { id: usuario.id, nombre });
+  let r = await mandar();
+  // «Pasaron más de 24 horas» con la ventana abierta (23 dic 2026, Kenku #2242: el mensaje salía al tercer intento): si el cliente escribió hace menos de 24 h según la hora exacta de iComfly,
+  // el rechazo es pasajero y se reintenta aquí, dos veces como mucho, en vez de pedirle a la asesora que lo repita. Un rechazo que ya sea el límite de seguridad no se reintenta a ciegas.
+  let abierta = false;
+  if (r.error && esErrorDeVentana(r.error) && !limiteDeIcomfly(r.error)) {
+    const chat = await leerChat(supabase, d.tiendaId, d.telefono);
+    abierta = !("error" in chat) && ventanaAbiertaPorHora(chat.mensajes, Date.now());
+    for (const pausa of abierta ? [1500, 3000] : []) {
+      await new Promise((seguir) => setTimeout(seguir, pausa));
+      r = await mandar();
+      if (!r.error || !esErrorDeVentana(r.error) || limiteDeIcomfly(r.error)) break;
+    }
+  }
+  if (r.error) {
+    const deVentana = esErrorDeVentana(r.error);
+    // Con la ventana abierta no es verdad que hayan pasado 24 horas: se dice que iComfly lo rechazó y se deja lo que respondió.
+    if (deVentana && abierta)
+      return {
+        error: "iComfly no dejó enviar el mensaje aunque la ventana de 24 h está abierta. Vuelve a intentarlo en un momento.",
+        detalle: r.error,
+      };
     return {
-      error: esErrorDeVentana(r.error)
+      error: deVentana
         ? "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja mandar una plantilla."
         : r.error,
-      necesitaPlantilla: esErrorDeVentana(r.error),
+      necesitaPlantilla: deVentana,
+      ...(deVentana ? { detalle: r.error } : {}),
     };
-  await Promise.all([yaNoEstaSinLeer(createServiceClient(), d), registrarAuditoria({
+  }
+  await Promise.all([yaNoEstaSinLeer(supabase, d), registrarAuditoria({
     accion: "chat_tienda_mensaje",
     entidad: "tiendas",
     entidadId: d.tiendaId,
