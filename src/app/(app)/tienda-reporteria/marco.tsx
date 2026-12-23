@@ -14,7 +14,7 @@ export function MarcoReporteria({ ctx, titulo, ruta, faltaMigracion = false, inc
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo={titulo} oculto />
       {!ctx.tienda ? (
-        <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No tienes ninguna de las tiendas de la Reportería (Nuvo, Oferfy y Kenku).</p>
+        <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No tienes ninguna de las tiendas de la Reportería.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
