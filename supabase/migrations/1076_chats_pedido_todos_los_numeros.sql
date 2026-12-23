@@ -3,7 +3,7 @@
 --   · `descartados_en`: cuándo se quitó cada pedido de esa conversación (número de pedido -> fecha). Un mensaje del cliente posterior a esa fecha la vuelve a mostrar arriba del chat.
 --     Lo quitado antes de esta migración no trae fecha: vuelve a salir mientras tenga mensajes del cliente sin responder.
 --   · `ven_ordenes_clientes.telefonos_otros`: los teléfonos que el pedido tuvo como principal («Usar este número en el pedido»). Siguen en la ficha, en «Cliente y dirección».
--- Con RLS y sin políticas, como el resto: solo el servidor. Se puede correr más de una vez. Reversa: supabase/rollbacks/1075_rollback.sql
+-- Con RLS y sin políticas, como el resto: solo el servidor. Se puede correr más de una vez. Reversa: supabase/rollbacks/1076_rollback.sql
 alter table tienda_chat_conversaciones add column if not exists descartados_en jsonb not null default '{}'::jsonb;
 alter table ven_ordenes_clientes add column if not exists telefonos_otros text[] not null default '{}';
 notify pgrst, 'reload schema';

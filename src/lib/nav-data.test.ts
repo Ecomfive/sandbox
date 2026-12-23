@@ -200,7 +200,7 @@ test("Gestión de IDs es una sola entrada del menú que sigue a la plataforma el
 
 test("Gestión de tienda: entradas con pestañas, cada pestaña con su permiso", () => {
   const tienda = areas.flatMap((a) => a.items).filter((i) => i.frente === "tienda" && i.href !== "/tienda-dashboard" && i.href !== "/tienda-tablero").map((i) => i.href);
-  assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta"), ["/tienda-tiendas", "/inventario-despacho", "/tienda-pedidos", "/despacho-ciudad"]);
+  assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta"), ["/tienda-tiendas", "/inventario-despacho", "/tienda-pedidos", "/despacho-ciudad", "/despacho"]);
   // Solo Devoluciones: ve «Envíos Delivery», entra directo a su pestaña y no ve las otras.
   const solo = ["despacho-devoluciones"];
   assert.equal(puedeAbrirPagina(solo, "/despacho-ciudad"), true);
@@ -245,7 +245,7 @@ test("Operación se reparte en cinco grupos por tipo de trabajo (22 dic 2026)", 
       ["Productos y canales", ["Producto", "Gestión de IDs", "Tiendas Shopify"]],
       ["Compras e importación", ["Compras", "Llegadas a puerto"]],
       ["Bodega e inventario", ["Inventario", "Inventario despacho", "Comunicación despacho", "Alertas de inventario", "Bodegas", "Ubicaciones"]],
-      ["Pedidos y despacho", ["Pedidos de tienda", "Envíos Delivery"]],
+      ["Pedidos y despacho", ["Pedidos de tienda", "Envíos Delivery", "Despacho"]],
       ["Reportería y cierres", ["Reportería de pedidos", "Reportería Dropi"]],
     ]
   );

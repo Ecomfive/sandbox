@@ -707,7 +707,7 @@ async function aplicarTelefono(ctx: Contexto, nuevo: string, descartar: number[]
     return { error: e instanceof Error ? e.message : "Shopify no cambió el teléfono." };
   }
   await supabase.from("ven_ordenes_clientes").update({ telefono: nuevo, telefono_clave: claveNueva || null }).eq("orden_id", ctx.orden.id);
-  // Aparte del cambio de arriba: sin la migración 1075 no existe la columna y eso no debe frenar el cambio del teléfono.
+  // Aparte del cambio de arriba: sin la migración 1076 no existe la columna y eso no debe frenar el cambio del teléfono.
   if (conservarAnterior && antes?.telefono) await supabase.from("ven_ordenes_clientes").update({ telefonos_otros: conTelefonoAnterior((guardados?.telefonos_otros as string[] | null | undefined) ?? [], antes.telefono as string) }).eq("orden_id", ctx.orden.id);
   // Los demás chats que nombran el pedido (el del número equivocado) dejan de salir como «otro número».
   const quitados = descartar.length ? await descartarChats(supabase, ctx.tiendaId, numero, descartar) : 0;

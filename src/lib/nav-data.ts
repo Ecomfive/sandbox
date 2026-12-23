@@ -140,6 +140,8 @@ const AREAS: NavSection[] = [
       { label: "Ubicaciones", href: "/wms-ubicaciones", frente: "fulfillment", grupo: "Bodega e inventario" },
       { label: "Pedidos de tienda", href: "/tienda-pedidos", frente: "tienda", grupo: "Pedidos y despacho" },
       { label: "Envíos Delivery", href: "/despacho-ciudad", frente: "tienda", sinPaises: ["CR"], grupo: "Pedidos y despacho" },
+      // Despacho (22 dic 2026, punto 13 del pedido de Reportería de pedidos): pistoleo y guías de Servientrega; alimenta la Reportería, pero aparte.
+      { label: "Despacho", href: "/despacho", frente: "tienda", sinPaises: ["CR"], grupo: "Pedidos y despacho" },
       { label: "Reportería de pedidos", href: "/tienda-reporteria", frente: "tienda", grupo: "Reportería y cierres" },
       // «Reportería Dropi» (antes «Pedidos Dropi», 22 dic 2026): la misma pantalla y el mismo módulo `pedidos-dropi`.
       { label: "Reportería Dropi", href: "/pedidos-dropi", dropi: true, frente: "proveeduria", grupo: "Reportería y cierres" },

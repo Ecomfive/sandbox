@@ -868,7 +868,7 @@ export async function chatsDelPedido(ordenId: string, chatInicial?: number | nul
   const [{ data: t }, { data: o }, { data: cliente }] = await Promise.all([
     supabase.from("tiendas").select("id").eq("pais_id", pais.id).ilike("nombre", pedido.tienda).limit(1).maybeSingle(),
     supabase.from("ven_ordenes").select("numero").eq("id", ordenId).maybeSingle(),
-    // Sin la migración 1075 no existe la columna: no hay teléfonos anteriores.
+    // Sin la migración 1076 no existe la columna: no hay teléfonos anteriores.
     supabase.from("ven_ordenes_clientes").select("telefonos_otros").eq("orden_id", ordenId).maybeSingle(),
   ]);
   const numero = String(o?.numero ?? "").replace(/^#/, "");

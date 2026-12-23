@@ -10,7 +10,7 @@ export interface ChatQueNombra {
   telefono: string | null;
   /** Una asesora lo quitó de arriba del chat de este pedido. */
   descartado: boolean;
-  /** Cuándo lo quitó (null: se quitó antes de guardar la fecha, o sin la migración 1075). */
+  /** Cuándo lo quitó (null: se quitó antes de guardar la fecha, o sin la migración 1076). */
   descartadoEn: string | null;
 }
 
@@ -18,7 +18,7 @@ type Fila = { conversacion_id: number; cola: string | null; telefono: string | n
 
 /**
  * Los chats (de esa tienda) que nombran ese pedido. Sin `conDescartados`, solo los que nadie quitó (lo que se muestra arriba del chat); con él, también los quitados, marcados
- * (22 dic 2026: un chat quitado vuelve a mostrarse si el cliente escribe de nuevo, y se puede volver a poner). Sin la migración 1040 no hay quitados; sin la 1075, no hay fecha.
+ * (22 dic 2026: un chat quitado vuelve a mostrarse si el cliente escribe de nuevo, y se puede volver a poner). Sin la migración 1040 no hay quitados; sin la 1076, no hay fecha.
  */
 export async function chatsQueNombran(supabase: SupabaseClient, tiendaId: string, numero: string, limite = 5, opciones: { conDescartados?: boolean } = {}): Promise<ChatQueNombra[]> {
   let data: unknown[] | null;
@@ -58,7 +58,7 @@ export async function descartarChats(supabase: SupabaseClient, tiendaId: string,
     }
     fechas[numero] = ahora;
     let r = await supabase.from("tienda_chat_conversaciones").update({ pedidos_descartados: lista, descartados_en: fechas }).eq("tienda_id", tiendaId).eq("conversacion_id", c);
-    // Sin la migración 1075 no hay dónde guardar la fecha: se quita igual.
+    // Sin la migración 1076 no hay dónde guardar la fecha: se quita igual.
     if (r.error && falta(r.error.message)) r = await supabase.from("tienda_chat_conversaciones").update({ pedidos_descartados: lista }).eq("tienda_id", tiendaId).eq("conversacion_id", c);
     if (!r.error) hechos++;
   }

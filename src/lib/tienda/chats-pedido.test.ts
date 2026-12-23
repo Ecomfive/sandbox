@@ -88,7 +88,7 @@ test("volver a poner un chat lo saca de los quitados de ese pedido y deja los de
   assert.deepEqual((await chatsQueNombran(db, "T", "3126")).map((c) => c.conversacion), [1]);
 });
 
-test("sin la migración 1075 (sin fecha) se quita y se vuelve a poner igual", async () => {
+test("sin la migración 1076 (sin fecha) se quita y se vuelve a poner igual", async () => {
   const filas = [fila(1)];
   const db = base(filas, ["descartados_en"]);
   assert.equal(await descartarChats(db, "T", "3126", [1]), 1);
