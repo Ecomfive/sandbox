@@ -31,7 +31,7 @@ export default async function ActualizarDatosPage() {
   const ventanas = fuentes.flatMap((f) => (f.accion?.tipo === "ventana" ? [f.accion.ventana] : []));
   const usa = (pred: (v: (typeof ventanas)[number]) => boolean) => ventanas.some(pred);
   const [dropi, entidades, cuentas] = await Promise.all([
-    usa((v) => v.tipo === "dropi") ? cargarPanel(supabase).catch(() => null) : null,
+    usa((v) => v.tipo === "dropi") ? cargarPanel(supabase, usuario.id).catch(() => null) : null,
     usa((v) => v.tipo === "excel" && v.modulo === "libro-movimientos") ? cargarEntidades(supabase).then((es) => es.map((e) => ({ codigo: e.codigo, razon_social: e.razon_social, moneda: e.moneda }))).catch(() => []) : null,
     usa((v) => v.tipo === "excel" && v.modulo === "conciliacion-bancaria")
       ? supabase

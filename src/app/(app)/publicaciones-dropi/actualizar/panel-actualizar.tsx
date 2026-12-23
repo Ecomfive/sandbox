@@ -371,10 +371,12 @@ export function PanelActualizarDropi({
   }
 
   // Al abrir la página con una actualización todavía en curso (se recargó a medias), se retoma: barra, lo que hace y lo que falta.
+  // Solo la que empezó quien mira (23 dic 2026): Hernán abrió la página mientras corría la de Solmaira, su Chrome la retomó y las dos se
+  // pisaron (subidas con error 400 y «Esa actualización ya terminó»). La de otra persona sigue en su Chrome.
   useEffect(() => {
     // La automática nunca retoma: la que está a medias puede ser de otro Chrome.
     if (automatica || extension !== "lista" || retomada.current || arrancando.current) return;
-    const c = corridas.find((x) => x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS);
+    const c = corridas.find((x) => x.propia && x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS);
     if (!c) return;
     retomada.current = true;
     arrancando.current = true;
@@ -396,13 +398,16 @@ export function PanelActualizarDropi({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extension, corridas]);
 
-  // Desde «Datos»: arranca sola la cuenta elegida, una vez, si no hay otra actualización en marcha (si la hay, se retoma esa).
+  // Desde «Datos»: arranca sola la cuenta elegida, una vez, si no hay otra actualización en marcha (si es propia, se retoma esa; si es de
+  // otra persona, se avisa y no se toca).
   const iniciada = useRef(false);
   useEffect(() => {
     if (!iniciar?.length || iniciada.current || extension !== "lista") return;
     iniciada.current = true;
-    if (arrancando.current || corridas.some((x) => x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS)) {
+    const otra = corridas.find((x) => x.estado === "corriendo" && Date.now() - new Date(x.inicio).getTime() < VIGENCIA_MS);
+    if (arrancando.current || otra) {
       if (automatica) void finAutomatica(new Date(Date.now() + 30 * 60_000).toISOString());
+      else if (otra && !otra.propia) setError(`${otra.quien} está actualizando desde las ${hora(otra.inicio)}: espera a que termine (sale en el Historial, abajo).`);
       return;
     }
     void Promise.resolve().then(() => actualizar(iniciar));

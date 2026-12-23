@@ -21,7 +21,7 @@ export const maxDuration = 300;
 export default async function ActualizarDropiPage({ searchParams }: { searchParams: Promise<{ auto?: string }> }) {
   const usuario = await requireModulo("publicaciones-dropi");
   if (!puedeActualizarDropi(usuario) || usuario.modulosSoloLectura.includes("publicaciones-dropi")) notFound();
-  const panel = await cargarPanel(createServiceClient());
+  const panel = await cargarPanel(createServiceClient(), usuario.id);
   const paises = paisesDropiDe(usuario.paisesPermitidos);
   const automatica = (await searchParams).auto === AUTO_DROPI.pais && paises.includes(AUTO_DROPI.pais);
   return (
