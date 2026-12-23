@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decidirTrasError, ESPERAS_DE_REINTENTO_S, MAX_ESPERAS_DE_LIMITE } from "./salida-chat";
+import { REGLAS_DE_LIMITE } from "./chat-tienda";
+import { decidirTrasError, ESPERAS_DE_REINTENTO_S, MAX_ESPERAS_DE_LIMITE, motivoCortoDeFallo, razonDeEspera, textoDeError } from "./salida-chat";
 
 test("una falla pasajera de iComfly se espera y se reintenta, cada vez más despacio, y luego se rinde", () => {
   const lento = "iComfly no respondió a tiempo: el mensaje no salió. Vuelve a intentarlo en un momento.";
@@ -24,4 +25,30 @@ test("la red de quien escribe también se reintenta; un error de otro tipo no", 
   assert.equal(decidirTrasError("No se pudo comunicar con el servidor.", false, 0, 0).accion, "esperar");
   assert.equal(decidirTrasError("El pedido no tiene un teléfono válido.", false, 0, 0).accion, "fallar");
   assert.equal(decidirTrasError("La tienda no está conectada a iComfly.", false, 0, 0).accion, "fallar");
+});
+
+const AVISO_44767 =
+  "Límite de seguridad del conector (no es una falla ni una caída de iComfly): el cliente no ha respondido los últimos 2 mensajes; a partir del 3.º seguido sin respuesta va 1 mensaje cada 2 min al mismo número. Espera ~27s. Cupo del conector en las últimas 24 h: quedan 1.834 de 2.000 mensajes; 161 de 200 contactos nuevos del tope base. Los cupos no se suben: protegen la calidad de tu número en Meta.";
+
+test("el aviso del límite (que habla de 24 h) espera lo que dice y se reintenta dos veces antes de fallar", () => {
+  assert.equal(MAX_ESPERAS_DE_LIMITE, 2);
+  // Antes se tomaba por un error de ventana y se rendía al primer intento.
+  assert.deepEqual(decidirTrasError(AVISO_44767, false, 0, 0), { accion: "esperar", segundos: 27, porLimite: true });
+  assert.deepEqual(decidirTrasError(AVISO_44767, false, 0, 1), { accion: "esperar", segundos: 27, porLimite: true });
+  assert.deepEqual(decidirTrasError(AVISO_44767, false, 0, 2), { accion: "fallar" });
+});
+
+test("la razón de la espera se dice sin hablar de 24 horas", () => {
+  assert.match(razonDeEspera("racha", REGLAS_DE_LIMITE), /no ha respondido tus últimos 2 mensajes: iComfly deja pasar 1 cada 2 min/);
+  assert.match(razonDeEspera("limite", REGLAS_DE_LIMITE, AVISO_44767), /1 cada 2 min al mismo número\. Se envía solo/);
+  assert.match(razonDeEspera("limite", REGLAS_DE_LIMITE, "Límite de seguridad: máximo 3 mensajes cada 2 min al mismo número. Espera ~9s."), /máximo 3 mensajes cada 2 min/);
+  assert.match(razonDeEspera("falla", REGLAS_DE_LIMITE), /lento/);
+});
+
+test("cuando ya no se reintenta, el motivo es el real y no «pasaron 24 horas»", () => {
+  assert.match(textoDeError(AVISO_44767), /Cupo de las últimas 24 h: quedan 1\.834 de 2\.000 mensajes/);
+  assert.doesNotMatch(textoDeError(AVISO_44767), /Pasaron más de 24 horas/);
+  assert.equal(textoDeError("El pedido no tiene un teléfono válido."), "El pedido no tiene un teléfono válido.");
+  assert.match(motivoCortoDeFallo(AVISO_44767), /no ha respondido los últimos 2/);
+  assert.equal(motivoCortoDeFallo("No se pudo   comunicar"), "No se pudo comunicar");
 });

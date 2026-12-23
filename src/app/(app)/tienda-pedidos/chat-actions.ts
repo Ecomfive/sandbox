@@ -15,9 +15,11 @@ import {
   esErrorDeVentana,
   esFallaPasajeraDeIcomfly,
   limiteDeIcomfly,
+  mensajeDeVentanaCerrada,
   mensajesDeIcomfly,
   telefonoParaIcomfly,
   ventanaAbiertaPorHora,
+  ventanaPorHora,
   yaSalioElMensaje,
   type MensajeChat,
 } from "@/lib/tienda/chat-tienda";
@@ -335,13 +337,15 @@ async function enviarConReintentos(
   d: Resuelto & { telefono: string },
   mandar: () => Promise<{ error?: string }>,
   texto?: string,
-): Promise<{ r: { error?: string }; abierta: boolean }> {
+): Promise<{ r: { error?: string }; abierta: boolean; ventana: "abierta" | "cerrada" | "sin_hora" }> {
   const inicio = Date.now();
   let r = await mandar();
   let abierta = false;
+  let ventana: "abierta" | "cerrada" | "sin_hora" = "sin_hora";
   if (r.error && esErrorDeVentana(r.error) && !limiteDeIcomfly(r.error)) {
     const chat = await leerChat(supabase, d.tiendaId, d.telefono);
     abierta = !("error" in chat) && ventanaAbiertaPorHora(chat.mensajes, Date.now());
+    ventana = "error" in chat ? "sin_hora" : ventanaPorHora(chat.mensajes, Date.now());
     for (const pausa of abierta ? [1500, 3000] : []) {
       await dormir(pausa);
       r = await mandar();
@@ -349,14 +353,14 @@ async function enviarConReintentos(
     }
   } else if (r.error && texto && esFallaPasajeraDeIcomfly(r.error)) {
     const chat = await leerChat(supabase, d.tiendaId, d.telefono);
-    if (!("error" in chat) && yaSalioElMensaje(chat.mensajes, texto, inicio - 5_000)) return { r: {}, abierta };
+    if (!("error" in chat) && yaSalioElMensaje(chat.mensajes, texto, inicio - 5_000)) return { r: {}, abierta, ventana };
     // Con tiempo de sobra (una falla rápida, no una espera de 25 s) se vuelve a mandar una vez.
     if (Date.now() - inicio < 40_000) {
       await dormir(1500);
       r = await mandar();
     }
   }
-  return { r, abierta };
+  return { r, abierta, ventana };
 }
 
 export async function enviarTextoChat(
@@ -388,7 +392,7 @@ export async function enviarTextoChat(
   const nombre = usuario.nombre || usuario.email;
   const supabase = createServiceClient();
   const mandar = () => enviarTexto(supabase, d.tiendaId, d.telefono, limpio, { id: usuario.id, nombre });
-  const { r, abierta } = await enviarConReintentos(supabase, d, mandar, limpio);
+  const { r, abierta, ventana } = await enviarConReintentos(supabase, d, mandar, limpio);
   const tiempos: TiemposEnvio = { permisoMs, destinoMs, envioMs: Date.now() - tResuelto, totalMs: Date.now() - t0 };
   if (r.error) {
     const deVentana = esErrorDeVentana(r.error);
@@ -403,9 +407,7 @@ export async function enviarTextoChat(
         tiempos,
       };
     return {
-      error: deVentana
-        ? "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja mandar una plantilla."
-        : r.error,
+      error: deVentana ? mensajeDeVentanaCerrada(ventana) : r.error,
       necesitaPlantilla: deVentana,
       ...(deVentana ? { detalle: r.error } : {}),
     };
@@ -513,7 +515,7 @@ export async function enviarAdjuntoChat(
   const textoPie = String(pie ?? "").trim().slice(0, MAX_PIE_MEDIA);
   const autor = usuario.nombre || usuario.email;
   // Igual que el texto (23 dic 2026): con la ventana abierta, un rechazo de ventana se reintenta. El archivo se borra del almacén solo al final.
-  const { r, abierta } = await enviarConReintentos(supabase, d, () =>
+  const { r, abierta, ventana } = await enviarConReintentos(supabase, d, () =>
     enviarMedia(
       supabase,
       d.tiendaId,
@@ -534,7 +536,7 @@ export async function enviarAdjuntoChat(
     if (deVentana && abierta)
       return { error: "iComfly no dejó enviar el archivo aunque la ventana de 24 h está abierta. Vuelve a intentarlo en un momento.", detalle: r.error };
     return {
-      error: deVentana ? "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja mandar una plantilla." : r.error,
+      error: deVentana ? mensajeDeVentanaCerrada(ventana) : r.error,
       necesitaPlantilla: deVentana,
       ...(deVentana ? { detalle: r.error } : {}),
     };
