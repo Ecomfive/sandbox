@@ -193,7 +193,7 @@ begin
     values (r.id, r.dropi_id, r.sku_maestro_id, r.unidades_publicacion) on conflict (publicacion_id) do nothing;
     update dropi_publicaciones set sku_maestro_id = r.nuevo, unidades_publicacion = r.unidades, actualizado_en = now() where id = r.id;
     insert into historial_auditoria (usuario_nombre, accion, entidad, entidad_id, detalle)
-    values ('Migración 1074', 'dropi_vinculada', 'dropi_publicaciones', r.id::text,
+    values ('Migración 1074', 'editar_publicacion_dropi', 'dropi_publicaciones', r.id::text,
             format('ID %s: de %s a #%s, %s u. por publicación (revisión de septiembre de María José)', r.dropi_id, coalesce('#' || r.numero_antes, 'sin producto'), r.numero_nuevo, r.unidades));
   end loop;
 
