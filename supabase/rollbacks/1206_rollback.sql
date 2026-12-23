@@ -113,6 +113,8 @@ drop index if exists "wms_productos_ws_idx";
 alter table "wms_productos" drop column if exists workspace_id;
 drop index if exists "wms_productos_test_ws_idx";
 alter table "wms_productos_test" drop column if exists workspace_id;
+drop index if exists "wms_recepcion_correcciones_ws_idx";
+alter table "wms_recepcion_correcciones" drop column if exists workspace_id;
 drop index if exists "wms_remisiones_ws_idx";
 alter table "wms_remisiones" drop column if exists workspace_id;
 drop index if exists "wms_rutas_envio_ws_idx";
