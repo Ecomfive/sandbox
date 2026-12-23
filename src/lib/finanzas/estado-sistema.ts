@@ -312,6 +312,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1078", que: "Eliminar una cuenta conservando su historial (quién hizo cada cosa)", prueba: { tipo: "columna", nombre: "perfiles", columna: "eliminado_en" } },
   { migracion: "1076", que: "Chat del pedido: un chat quitado vuelve a salir si el cliente escribe, y la ficha guarda todos los números del pedido", prueba: { tipo: "columna", nombre: "tienda_chat_conversaciones", columna: "descartados_en" } },
   { migracion: "1077", que: "Reportería de pedidos por ciclo: acceso, acreditación, observaciones, autorizaciones, cierre del mes y archivos de Servientrega", prueba: { tipo: "tabla", nombre: "rep_observaciones" } },
+  { migracion: "1079", que: "Novedades de Solicitud de inventario: capturas y fotos de lo que se hizo (se pegan con Ctrl+V)", prueba: { tipo: "columna", nombre: "despacho_pedidos_inventario_items", columna: "novedad_adjuntos" } },
   { migracion: "1100", que: "Producto › «Se vende en»: resumen por producto y país de lo que la competencia ya vende", prueba: { tipo: "tabla", nombre: "producto_competencia" } },
   { migracion: "1200", que: "Espacios de trabajo: la lista de espacios y quién está en cada uno", prueba: { tipo: "tabla", nombre: "workspaces" } },
   { migracion: "1201", que: "Espacios de trabajo: cada dato dice de qué espacio es (parte 1 de 6)", prueba: { tipo: "columna", nombre: "actividad_minutos", columna: "workspace_id" } },

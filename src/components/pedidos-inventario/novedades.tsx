@@ -9,6 +9,7 @@ import { FechaHora } from "@/components/ui/fecha-hora";
 import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
 import type { Novedad } from "@/lib/pedidos-inventario/novedades";
 import { fechaCorta, numeroPedido } from "@/lib/pedidos-inventario/reglas";
+import { CapturasGuardadas, CapturasNovedad, useCapturasNovedad } from "./capturas-novedad";
 import { BOTON_PEDIDO, useAccion } from "./comun";
 
 const num = (n: number) => n.toLocaleString("es-PA");
@@ -19,10 +20,13 @@ export function NovedadesPedidos({
   puedeEscribir,
   fotos,
   fichas,
+  capturas = {},
 }: {
   novedades: Novedad[];
   puedeEscribir: boolean;
   fotos: Record<string, string>;
+  /** Los enlaces de las capturas de lo que se hizo, por su ruta en el almacén. */
+  capturas?: Record<string, string>;
   fichas: Record<string, SkuFicha> | null;
 }) {
   const [vista, setVista] = useState<"pendientes" | "gestionadas">("pendientes");
@@ -50,7 +54,7 @@ export function NovedadesPedidos({
       ) : (
         <ul className="m-0 flex list-none flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card p-0">
           {lista.map((n) => (
-            <FilaNovedad key={n.itemId} n={n} foto={fotos[n.skuId] ?? null} puedeEscribir={puedeEscribir} abrirFicha={fichas?.[n.skuId] ? () => setFicha(n.skuId) : null} />
+            <FilaNovedad key={n.itemId} n={n} foto={fotos[n.skuId] ?? null} capturas={capturas} puedeEscribir={puedeEscribir} abrirFicha={fichas?.[n.skuId] ? () => setFicha(n.skuId) : null} />
           ))}
         </ul>
       )}
@@ -72,8 +76,9 @@ export function NovedadesPedidos({
   );
 }
 
-function FilaNovedad({ n, foto, puedeEscribir, abrirFicha }: { n: Novedad; foto: string | null; puedeEscribir: boolean; abrirFicha: (() => void) | null }) {
+function FilaNovedad({ n, foto, capturas, puedeEscribir, abrirFicha }: { n: Novedad; foto: string | null; capturas: Record<string, string>; puedeEscribir: boolean; abrirFicha: (() => void) | null }) {
   const { ocupado, correr } = useAccion();
+  const subidas = useCapturasNovedad(n.itemId);
   const [escribiendo, setEscribiendo] = useState(false);
   const [texto, setTexto] = useState("");
   const diferencia = n.llego === null ? null : n.llego - n.pedida;
@@ -124,6 +129,7 @@ function FilaNovedad({ n, foto, puedeEscribir, abrirFicha }: { n: Novedad; foto:
         {n.gestion ? (
           <>
             <span>{n.gestion.texto}</span>
+            {n.gestion.capturas && <CapturasGuardadas capturas={n.gestion.capturas} urls={capturas} />}
             <span className="text-xs text-muted-foreground">
               {n.gestion.por ? `${n.gestion.por} · ` : ""}
               <FechaHora iso={n.gestion.en} />
@@ -139,20 +145,36 @@ function FilaNovedad({ n, foto, puedeEscribir, abrirFicha }: { n: Novedad; foto:
         ) : escribiendo ? (
           <form
             className="flex w-full flex-col gap-2"
+            onPaste={subidas.alPegar}
             onSubmit={(e) => {
               e.preventDefault();
-              correr(() => gestionarNovedadPedido(n.itemId, texto), () => setEscribiendo(false));
+              correr(
+                () => gestionarNovedadPedido(n.itemId, texto, subidas.capturas.map(({ ruta, nombre }) => ({ ruta, nombre }))),
+                () => {
+                  subidas.reiniciar();
+                  setEscribiendo(false);
+                },
+              );
             }}
           >
             <label className="flex flex-col gap-1 text-xs font-semibold">
               Qué se hizo
               <textarea autoFocus required rows={2} maxLength={300} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ej.: se corrigió el stock y se envía el faltante" className={`${fieldClass} resize-y font-normal`} />
             </label>
+            <CapturasNovedad estado={subidas} />
             <div className="flex gap-2">
-              <button type="submit" disabled={ocupado || !texto.trim()} className={`${BOTON_PEDIDO.principal} min-h-11 lg:min-h-9`}>
-                {ocupado ? "Guardando…" : "Guardar"}
+              <button type="submit" disabled={ocupado || !texto.trim() || subidas.subiendo > 0} className={`${BOTON_PEDIDO.principal} min-h-11 lg:min-h-9`}>
+                {ocupado ? "Guardando…" : subidas.subiendo > 0 ? "Subiendo imágenes…" : "Guardar"}
               </button>
-              <button type="button" disabled={ocupado} onClick={() => setEscribiendo(false)} className={`${BOTON_PEDIDO.secundario} min-h-11 lg:min-h-9`}>
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => {
+                  subidas.descartarTodas();
+                  setEscribiendo(false);
+                }}
+                className={`${BOTON_PEDIDO.secundario} min-h-11 lg:min-h-9`}
+              >
                 Cancelar
               </button>
             </div>

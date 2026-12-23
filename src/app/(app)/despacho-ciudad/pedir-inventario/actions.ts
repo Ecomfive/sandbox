@@ -6,6 +6,9 @@ import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarBodegasPedido, cargarComprometido, cargarStock, cargarStockLibre, stockInventario } from "@/lib/pedidos-inventario/datos";
 import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, leerCantidad, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarSalida, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
+import { detectarImagen } from "@/lib/seguridad/imagen";
+import { nombreArchivoSeguro, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
+import { BUCKET_CAPTURAS_NOVEDAD, carpetaDeCapturas, revisarCapturas, type Captura } from "@/lib/pedidos-inventario/capturas-novedad";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroTraslado } from "@/lib/wms/traslado";
 import { novedadDeItem } from "@/lib/pedidos-inventario/novedades";
@@ -69,8 +72,85 @@ async function leerNovedad(supabase: Supa, u: UsuarioActual, itemId: string) {
   return { it, pedido };
 }
 
-/** Inventario anota qué hizo con lo que llegó distinto o con el comentario de despacho; queda en el historial y le avisa a quien pidió. */
-export async function gestionarNovedadPedido(itemId: string, texto: unknown): Promise<Resultado> {
+const SIN_MIGRACION_CAPTURAS = "Falta correr en Supabase la migración 1079 (capturas de las novedades).";
+
+/** Si una captura ya la usa la gestión de algún producto (la ruta llega del navegador: lo que ya está en uso no se toca). Sin la columna, nada se usa todavía. */
+async function capturaEnUso(supabase: Supa, ruta: string): Promise<boolean> {
+  const { data, error } = await supabase.from("despacho_pedidos_inventario_items").select("id").contains("novedad_adjuntos", [{ ruta }]).limit(1);
+  return !error && !!data?.length;
+}
+
+/**
+ * Da permiso para subir directo al almacén una captura o foto de la gestión de una novedad (23 dic 2026; una acción del servidor no admite archivos grandes). Inventario, y solo de
+ * un producto que ve.
+ */
+export async function prepararCapturaNovedad(itemId: string, nombre: string): Promise<{ ruta: string; token: string } | { error: string }> {
+  let u: UsuarioActual;
+  try {
+    u = await requireModuloEscritura(MODULO_INVENTARIO);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No tienes permiso." };
+  }
+  const supabase = createServiceClient();
+  const r = await leerNovedad(supabase, u, itemId);
+  if ("error" in r) return { error: r.error as string };
+  const ruta = `${carpetaDeCapturas(itemId)}${crypto.randomUUID()}-${nombreArchivoSeguro(typeof nombre === "string" ? nombre : "", "captura")}`.slice(0, 300);
+  const { data, error } = await supabase.storage.from(BUCKET_CAPTURAS_NOVEDAD).createSignedUploadUrl(ruta);
+  if (error || !data) return { error: `No se pudo preparar la subida. Si es la primera vez: ${SIN_MIGRACION_CAPTURAS.toLowerCase()}` };
+  return { ruta, token: data.token };
+}
+
+/** Quita del almacén una captura que se subió y no se guardó (la persona la quitó o canceló). Una que ya es de una gestión no se toca. */
+export async function descartarCapturaNovedad(itemId: string, ruta: string): Promise<{ ok: true } | { error: string }> {
+  try {
+    await requireModuloEscritura(MODULO_INVENTARIO);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No tienes permiso." };
+  }
+  if (!ES_UUID(itemId) || !rutaEnCarpeta(ruta, carpetaDeCapturas(itemId))) return { error: "Captura no válida." };
+  const supabase = createServiceClient();
+  if (await capturaEnUso(supabase, ruta)) return { ok: true };
+  await supabase.storage.from(BUCKET_CAPTURAS_NOVEDAD).remove([ruta]);
+  return { ok: true };
+}
+
+/** Los primeros bytes de una captura subida, para revisar qué es sin bajarla entera. null si no se pudo leer. */
+async function primerosBytesDeCaptura(supabase: Supa, ruta: string): Promise<Uint8Array | null> {
+  try {
+    const { data } = await supabase.storage.from(BUCKET_CAPTURAS_NOVEDAD).createSignedUrl(ruta, 60);
+    if (!data?.signedUrl) return null;
+    const r = await fetch(data.signedUrl, { headers: { Range: "bytes=0-63" }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) return null;
+    return new Uint8Array(await r.arrayBuffer()).slice(0, 64);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Revisa las capturas antes de guardarlas con la gestión: de la carpeta de ese producto, que ninguna gestión las use ya y que **sean imágenes por su contenido** (no por el nombre ni por
+ * lo que diga el navegador). Lo que no es una imagen se borra del almacén; lo demás nunca se borra por lo que diga quien llama.
+ */
+async function capturasValidas(supabase: Supa, itemId: string, crudo: unknown): Promise<{ capturas: Captura[] } | { error: string }> {
+  const r = revisarCapturas(itemId, crudo, rutaEnCarpeta);
+  if ("error" in r) return r;
+  for (const c of r.capturas) {
+    if (await capturaEnUso(supabase, c.ruta)) return { error: "Una captura ya se usó en otra gestión: vuelve a subirla." };
+    const bytes = await primerosBytesDeCaptura(supabase, c.ruta);
+    if (!bytes) return { error: "No se pudo leer una captura: vuelve a subirla." };
+    if (!detectarImagen(bytes)) {
+      await supabase.storage.from(BUCKET_CAPTURAS_NOVEDAD).remove([c.ruta]);
+      return { error: "Una de las capturas no es una imagen válida (PNG, JPG, WebP o GIF)." };
+    }
+  }
+  return r;
+}
+
+/**
+ * Inventario anota qué hizo con lo que llegó distinto o con el comentario de despacho; queda en el historial y le avisa a quien pidió. Con `capturas` (23 dic 2026) también deja las
+ * imágenes que lo respaldan (el correo enviado, la solicitud de ajuste…): subidas antes con `prepararCapturaNovedad`.
+ */
+export async function gestionarNovedadPedido(itemId: string, texto: unknown, capturas?: unknown): Promise<Resultado> {
   return conPermiso(MODULO_INVENTARIO, async (u) => {
     const hecho = limpiarTexto(texto);
     if (!hecho) return { error: "Escribe qué se hizo." };
@@ -105,13 +185,23 @@ export async function gestionarNovedadPedido(itemId: string, texto: unknown): Pr
       })),
     );
     if (!novedad) return { error: "Ese producto ya no tiene novedad: recarga la página." };
+    const revisadas = await capturasValidas(supabase, itemId, capturas);
+    if ("error" in revisadas) return { error: revisadas.error };
     const { error } = await supabase
       .from("despacho_pedidos_inventario_items")
-      .update({ novedad_gestion: hecho, novedad_gestionada_en: new Date().toISOString(), novedad_gestionada_por_nombre: nombreDe(u), novedad_huella: novedad.huella })
+      .update({
+        novedad_gestion: hecho,
+        novedad_gestionada_en: new Date().toISOString(),
+        novedad_gestionada_por_nombre: nombreDe(u),
+        novedad_huella: novedad.huella,
+        // Solo con capturas: sin la migración 1079 no existe la columna y la gestión de siempre no debe fallar.
+        ...(revisadas.capturas.length ? { novedad_adjuntos: revisadas.capturas } : {}),
+      })
       .eq("id", itemId);
-    if (error) return { error: "No se pudo guardar." };
+    if (error) return { error: revisadas.capturas.length && /novedad_adjuntos|schema cache/i.test(error.message) ? SIN_MIGRACION_CAPTURAS : "No se pudo guardar." };
     const n = numeroPedido(pedido.numero);
-    await registrarAuditoria({ accion: "gestionar_novedad_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: pedido.id, detalle: `${n}: «${it.producto}»: ${hecho}`.slice(0, 1000) });
+    const conCapturas = revisadas.capturas.length ? ` (${revisadas.capturas.length} ${revisadas.capturas.length === 1 ? "captura" : "capturas"})` : "";
+    await registrarAuditoria({ accion: "gestionar_novedad_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: pedido.id, detalle: `${n}: «${it.producto}»: ${hecho}${conCapturas}`.slice(0, 1000) });
     await avisar(supabase, [pedido.pedido_por], u, { titulo: `${n}: novedad atendida`, texto: `${nombreDe(u)} · ${it.producto}: ${hecho}`.slice(0, 600) }, "/inventario-despacho/solicitudes");
     return { ok: true, mensaje: "Novedad gestionada." };
   });
@@ -125,6 +215,8 @@ export async function reabrirNovedadPedido(itemId: string): Promise<Resultado> {
     if ("error" in r) return { error: r.error as string };
     const { error } = await supabase.from("despacho_pedidos_inventario_items").update({ novedad_gestion: null, novedad_gestionada_en: null, novedad_gestionada_por_nombre: null, novedad_huella: null }).eq("id", itemId);
     if (error) return { error: "No se pudo guardar." };
+    // Las capturas eran de esa gestión: dejan de verse (el archivo queda en el almacén). Aparte: sin la migración 1079 la columna no existe.
+    await supabase.from("despacho_pedidos_inventario_items").update({ novedad_adjuntos: null }).eq("id", itemId);
     await registrarAuditoria({ accion: "reabrir_novedad_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: r.pedido.id, detalle: `${numeroPedido(r.pedido.numero)}: «${r.it.producto}» vuelve a quedar por gestionar` });
     return { ok: true, mensaje: "Vuelve a quedar por gestionar." };
   });
