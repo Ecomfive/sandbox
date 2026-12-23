@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import * as XLSX from "xlsx";
 import { getUsuarioActual } from "@/lib/auth";
-import { diaConNombre, inicioSemanaPago, nombreTienda, TIENDAS_OCEANS } from "@/lib/despacho/control-envios";
+import { diaConNombre, inicioSemanaPago, nombreTienda, tiendasDelControl } from "@/lib/despacho/control-envios";
 import { cargarControl } from "@/lib/despacho/datos-control";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { SOLO_TODA_LA_EMPRESA } from "@/lib/finanzas/acceso-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { createServiceClient } from "@/lib/supabase/server";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 type Celda = string | number | null;
 
@@ -22,9 +23,10 @@ export async function GET(req: NextRequest) {
   const jueves = inicioSemanaPago(/^\d{4}-\d{2}-\d{2}$/.test(pedido) ? pedido : rangoDespacho(1).hoy);
   const control = await cargarControl(createServiceClient(), jueves);
   if (!control) return new NextResponse("Falta la migración 0366.", { status: 500 });
-  const tiendas = [...new Set([...TIENDAS_OCEANS, ...control.resumenes.flatMap((r) => Object.keys(r.porTienda))])];
+  const listas = await listasDelEspacio();
+  const tiendas = [...new Set([...tiendasDelControl(listas), ...control.resumenes.flatMap((r) => Object.keys(r.porTienda))])];
   const resumen: Celda[][] = [
-    ["Delivery", "Asignados", "Entregados", "Cambios y compl.", "Retiros", "Fallidos con evidencia", ...tiendas.map(nombreTienda), "Propinas", "Ajustes", "Total Oceans", "ClickSi (aparte)", "Recibo"],
+    ["Delivery", "Asignados", "Entregados", "Cambios y compl.", "Retiros", "Fallidos con evidencia", ...tiendas.map(nombreTienda), "Propinas", "Ajustes", ...(listas.principal ? ["Total Oceans", "ClickSi (aparte)"] : ["Total"]), "Recibo"],
     ...control.resumenes.map((r) => {
       const s = r.deliveryId ? control.semanas.get(r.deliveryId) : undefined;
       return [
@@ -38,7 +40,7 @@ export async function GET(req: NextRequest) {
         r.propinas,
         r.ajustes,
         r.totalOceans,
-        r.clicksi,
+        ...(listas.principal ? [r.clicksi] : []),
         s?.estado === "firmada" ? "Firmado" : s?.estado === "enviada" ? "Por firmar" : "Semana abierta",
       ];
     }),

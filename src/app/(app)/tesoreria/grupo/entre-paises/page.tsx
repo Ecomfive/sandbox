@@ -16,6 +16,7 @@ import { AvisoTesoreria } from "../../aviso";
 import { BotonNetear, NuevaConfirmacion } from "../acciones-grupo";
 import { esEntrePaises, filasMovimientos } from "../filas-movimientos";
 import { TablaMovimientosGrupo } from "../vista-grupo";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Entre países" };
 
@@ -63,7 +64,7 @@ export default async function EntrePaisesPage() {
       <EncabezadoAF4 titulo="Entre países" />
       <FilaKpiAF4>
         <KpiAF4 titulo="Saldo entre países" destacado valor={dineroKpi(total)} subtexto="Neto de cada par · sin interés" />
-        <KpiAF4 titulo="Financiamientos pagados por otro país" valor={dineroKpi(pagadosPorOtro)} subtexto={`${deFinanciamientos.length} pagos a Ortoped hechos por otro país`} />
+        <KpiAF4 titulo="Financiamientos pagados por otro país" valor={dineroKpi(pagadosPorOtro)} subtexto={`${deFinanciamientos.length} pagos ${(await esEspacioPrincipal()) ? "a Ortoped " : ""}hechos por otro país`} />
         <KpiAF4 titulo="Préstamos de liquidez" valor={dineroKpi(prestamos)} subtexto="Lo que un país le prestó a otro" />
         <KpiAF4 titulo="Abonado" valor={dineroKpi(abonos)} subtexto="Lo que ya se devolvieron" />
       </FilaKpiAF4>

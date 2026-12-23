@@ -3,6 +3,7 @@
 // tareas programadas «informe-mensual» y «resumen-semanal», los botones «Enviar ahora» de Panel › Envíos y «Guardar
 // versión» del Informe. No decide permisos: eso lo hace quien llama. La parte pura está en `informe-envio.ts`.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyPanama, ultimosMeses } from "@/lib/af4/fecha";
 import { enviarCorreo } from "@/lib/notificaciones/correo";
@@ -164,7 +165,7 @@ export async function enviarInformeCorreo(
 ): Promise<ResultadoEnvio> {
   const dest = await cargarDestinatarios(supabase);
   if ("error" in dest) return { ok: false, resumen: dest.error };
-  const correos = dest.correos.length ? dest.correos : leerCorreos(process.env.NOTIFICACIONES_EMAIL ?? "");
+  const correos = dest.correos.length ? dest.correos : leerCorreos((await credenciales()).NOTIFICACIONES_EMAIL ?? "");
   if (!correos.length) return { ok: false, resumen: "No hay destinatarios configurados (Estado de resultados › Ajustes)." };
   const snap = await armarSnapshotInforme(supabase, o.mes);
   if ("error" in snap) return { ok: false, resumen: snap.error };
@@ -185,7 +186,7 @@ export async function enviarInformeCorreo(
 
 /** Manda un texto por WhatsApp (API compatible con Evolution API). */
 async function enviarWhatsapp(numero: string, texto: string): Promise<void> {
-  const cfg = configWhatsapp(process.env);
+  const cfg = configWhatsapp(await credenciales());
   if (!cfg) throw new Error("WhatsApp no configurado.");
   const r = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(cfg.instancia)}`, {
     method: "POST",
@@ -208,7 +209,7 @@ export async function enviarResumenSemanal(
   const texto = textoSemanal(snap);
   const dest = await cargarDestinatarios(supabase);
   const telefonos = "error" in dest ? [] : dest.telefonos;
-  const automatico = configWhatsapp(process.env) !== null;
+  const automatico = configWhatsapp(await credenciales()) !== null;
   const versionId = await guardarVersion(supabase, { tipo: "semanal", periodo: snap.semana, motivo: automatico && telefonos.length ? "enviado" : "generado", contenido: snap, usuarioId: o.usuarioId, usuarioNombre: o.usuarioNombre });
   if (!automatico) return { ok: true, resumen: "WhatsApp sin configurar: el resumen queda para mandarlo a mano.", texto, automatico };
   if (!telefonos.length) return { ok: false, resumen: "No hay números de WhatsApp configurados (Estado de resultados › Ajustes).", texto, automatico };

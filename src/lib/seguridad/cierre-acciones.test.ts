@@ -62,6 +62,12 @@ const GUARDIAS: { modulo: string; nombres: string[]; clase: Clase }[] = [
   { modulo: "src/lib/ventas/cargar-mensajero", nombres: ["resolverMensajero"], clase: "enlace" },
 ];
 
+/** Las envolturas que solo eligen el espacio, y en qué posición va la función que de verdad atiende. */
+const ENVOLTURAS_DE_ESPACIO: Record<string, number> = {
+  "src/lib/espacios/actual:enEspacioPrincipal": 0,
+  "src/lib/espacios/rutas-sin-persona:enCadaEspacio": 1,
+  "src/lib/espacios/rutas-sin-persona:enEspacioDelAviso": 1,
+};
 const METODOS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 
 interface Puerta {
@@ -149,9 +155,10 @@ function analizar(archivo: string, texto: string): Analisis {
   const valor = (e: ts.Expression): ts.Node | null => {
     let d = desenvolver(e);
     // `export const GET = enEspacioPrincipal(atenderGet)` (multiinquilino, 22 dic 2026): la envoltura solo fija el espacio; lo que se revisa es la función de adentro.
-    if (ts.isCallExpression(d) && ts.isIdentifier(d.expression) && d.arguments.length === 1) {
+    if (ts.isCallExpression(d) && ts.isIdentifier(d.expression)) {
       const imp = a.importados.get(d.expression.text);
-      if (imp?.modulo === "src/lib/espacios/actual" && imp.nombre === "enEspacioPrincipal") d = desenvolver(d.arguments[0]);
+      const cual = imp ? ENVOLTURAS_DE_ESPACIO[`${imp.modulo}:${imp.nombre}`] : undefined;
+      if (cual !== undefined && d.arguments.length === cual + 1) d = desenvolver(d.arguments[cual]);
     }
     return ts.isIdentifier(d) ? (a.locales.get(d.text) ?? null) : d;
   };

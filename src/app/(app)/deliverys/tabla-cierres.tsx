@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { DEF_CIERRES, DEF_CIERRES_TODOS } from "./def-cierres";
 import { FichaCierre } from "./ficha-cierre";
 import { TONO_ESTADO_CIERRE } from "./estado-cierre";
 import { dinero2, entero, fraccion } from "@/lib/af4/formato";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 const NOMBRE: NombreFilas = { singular: "cierre", plural: "cierres" };
 const ICONOS: Record<string, IconoComp> = {
@@ -129,6 +130,11 @@ const COLUMNAS: ColumnaTabla<FilaCierre, null>[] = [
 
 /** Los cierres de los repartidores; toda la fila abre su ficha (detalle, cerrar semana, registrar pago y recibo). */
 export function TablaCierres({ filas, todos = false, puedeEscribir }: { filas: FilaCierre[]; todos?: boolean; puedeEscribir: boolean }) {
+  const { principal } = useListasEspacio();
+  const def = useMemo(() => {
+    const d = todos ? DEF_CIERRES_TODOS : DEF_CIERRES;
+    return principal ? d : { ...d, campos: d.campos.filter((c) => c.id !== "aparte") };
+  }, [todos, principal]);
   const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(null);
   const fila = abierta ? filas.find((f) => f.id === abierta.id) : null;
   const i = abierta ? abierta.orden.indexOf(abierta.id) : -1;
@@ -136,9 +142,9 @@ export function TablaCierres({ filas, todos = false, puedeEscribir }: { filas: F
   return (
     <>
       <TablaDatos
-        def={todos ? DEF_CIERRES_TODOS : DEF_CIERRES}
+        def={def}
         filas={filas}
-        columnas={todos ? COLUMNAS : COLUMNAS.filter((c) => c.id !== "semana")}
+        columnas={COLUMNAS.filter((c) => (todos || c.id !== "semana") && (principal || c.id !== "aparte"))}
         contexto={null}
         iconos={ICONOS}
         nombre={NOMBRE}

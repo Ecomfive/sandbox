@@ -15,8 +15,9 @@ import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
 import { formatearFecha } from "@/lib/formato";
 import { AlertaIcon, InventarioIcon, ProductoIcon } from "@/lib/nav-icons";
-import { MOTIVO_CORTO, TIENDAS, TIENDAS_QUE_ASUMEN, esOrigenDePerdida, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, type Motivo } from "@/lib/wms/diferencias";
+import { MOTIVO_CORTO, tiendasDeDiferencia, esOrigenDePerdida, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, type Motivo } from "@/lib/wms/diferencias";
 import { anularDiferencia, prepararPruebasDiferencia, registrarDefectuoso } from "./registro-actions";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 /** Un registro como lo ve bodega: sin costos ni lo que decide Finanzas. */
 export interface RegistroVista {
@@ -156,6 +157,7 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
 function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[]; pais: string }) {
   const router = useRouter();
   const [sku, setSku] = useState<OpcionSkuMaestro | null>(null);
+  const { principal } = useListasEspacio();
   const [origen, setOrigen] = useState("despacho");
   const [tienda, setTienda] = useState("");
   const [pruebas, setPruebas] = useState<PruebaSubida[]>([]);
@@ -215,7 +217,7 @@ function RegistrarDefectuoso({ opciones, bodegas, pais }: { opciones: OpcionSkuM
               <Campo etiqueta={perdida ? "Tienda que la asume" : "Tienda"} id="def-tienda" obligatorio faltante={faltante}>
                 <select id="def-tienda" name="tienda" required value={tienda} onChange={(e) => setTienda(e.target.value)} aria-invalid={faltante === "def-tienda" || undefined} className={fieldClass}>
                   <option value="">Elige la tienda</option>
-                  {(perdida ? TIENDAS_QUE_ASUMEN : TIENDAS).map((t) => (
+                  {tiendasDeDiferencia(principal, perdida).map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>

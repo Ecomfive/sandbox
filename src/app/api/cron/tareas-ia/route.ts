@@ -3,7 +3,7 @@ import { crearTareasPendientes } from "@/lib/crm/tareas-ia-servidor";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
 import { avisarBandeja } from "@/lib/whatsapp/aviso-bandeja";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -16,4 +16,4 @@ async function atenderGet(request: Request) {
   return NextResponse.json(r);
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("tareas-ia", atenderGet);

@@ -221,7 +221,7 @@ export async function cambiarSkuAutomatico(tiendaId: string, encender: boolean):
   const c = await tiendaConectada(tiendaId);
   if ("error" in c) return { error: c.error };
   if (encender) {
-    const app = appDeTienda(c.tienda.nombre);
+    const app = await appDeTienda(c.tienda.nombre);
     if (!app) return { error: `Faltan las claves de ${c.tienda.nombre} en Vercel.` };
     olvidarAcceso(app);
     try {

@@ -3,7 +3,7 @@
 // reintentan las que fallan hasta que ninguna avance. Lo que siga fallando se informa (no se esconde).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cargarPGlite } from "../preview/pglite.mjs";
@@ -22,10 +22,20 @@ create table if not exists auth.sessions(id uuid primary key default gen_random_
 create table if not exists auth.refresh_tokens(id bigserial primary key, user_id text);
 `;
 
+/**
+ * Una migración que primero comprueba datos reales («raise exception» si un producto no es el esperado) no puede correr en una base vacía: se aplica sin ese bloque, en su mismo
+ * lugar, para que sus tablas y funciones existan (22 dic 2026: la 1074 creaba una tabla que las pruebas no veían). Devuelve si así corrió.
+ */
+async function sinComprobarDatos(db: any, sql: string): Promise<boolean> {
+  const resto = sql.replace(/^do \$\$[\s\S]*?^end;?\s*\$\$;/gim, (b) => (/raise exception/i.test(b) ? "" : b));
+  if (resto === sql) return false;
+  return db.exec(resto.replace(/^\uFEFF/, "")).then(() => true, () => false);
+}
+
 export async function crearBaseConReintentos(dirMigraciones: string, dirDatos?: string) {
   const PGlite = await cargarPGlite();
   // Armarla tarda medio minuto: se guarda en la carpeta temporal del sistema con una huella de TODAS las migraciones; si cambia una letra, se arma de nuevo.
-  const huella = createHash("sha256").update(STUBS + ROLES_SUPABASE);
+  const huella = createHash("sha256").update(`3${STUBS}${ROLES_SUPABASE}`);
   for (const f of readdirSync(dirMigraciones).filter((x) => /^\d{4}_.*\.sql$/.test(x)).sort()) huella.update(f).update(readFileSync(join(dirMigraciones, f)));
   const guardada = join(tmpdir(), "multiespacio-base", `${huella.digest("hex").slice(0, 24)}.tar`);
   if (!dirDatos && existsSync(guardada) && existsSync(`${guardada}.json`)) {
@@ -47,6 +57,10 @@ export async function crearBaseConReintentos(dirMigraciones: string, dirDatos?: 
         await db.exec(readFileSync(join(dirMigraciones, f), "utf8").replace(/^﻿/, ""));
         orden.push(f);
       } catch (e: any) {
+        if (await sinComprobarDatos(db, readFileSync(join(dirMigraciones, f), "utf8"))) {
+          orden.push(f);
+          continue;
+        }
         fallan.push(f);
         ultimoError.set(f, String(e.message).split("\n")[0].slice(0, 200));
       }
@@ -63,7 +77,13 @@ export async function crearBaseConReintentos(dirMigraciones: string, dirDatos?: 
     const parcial = `${guardada}.${process.pid}`;
     writeFileSync(parcial, Buffer.from(await (await db.dumpDataDir("none")).arrayBuffer()));
     writeFileSync(`${guardada}.json`, JSON.stringify(resultado));
-    renameSync(parcial, guardada);
+    try {
+      renameSync(parcial, guardada);
+    } catch (e) {
+      // Windows no deja reemplazarla si otra prueba la acaba de guardar o la está leyendo: es la misma (el nombre sale del contenido), se queda esa.
+      rmSync(parcial, { force: true });
+      if (!existsSync(guardada)) throw e;
+    }
   }
   return { db, ...resultado };
 }

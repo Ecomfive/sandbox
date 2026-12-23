@@ -27,6 +27,13 @@ export const OTRAS_QUIEN_PAGA = [
 /** Todas las opciones de «Quién paga», en el orden en que se eligen. Los valores deben coincidir con la regla de la base (migración 1010). */
 export const QUIEN_PAGA = [...FINANZAS_QUIEN_PAGA, ...OTRAS_QUIEN_PAGA] as const;
 
+/**
+ * Los nombres entre paréntesis («Finanzas PA (María José)») son la gente del Espacio 1: en otro espacio la opción va sin ellos.
+ */
+export const sinPersona = (etiqueta: string): string => etiqueta.replace(/ \([^)]*\)$/, "");
+export const opcionesQuienPaga = (principal: boolean): { valor: string; etiqueta: string; corto: string }[] =>
+  QUIEN_PAGA.map((q) => (principal ? { ...q } : { ...q, etiqueta: sinPersona(q.etiqueta) }));
+
 export type QuienPaga = (typeof FINANZAS_QUIEN_PAGA)[number]["valor"];
 
 /** Si ese pago le toca a Finanzas de algún país: sale en Pagos asignados. */

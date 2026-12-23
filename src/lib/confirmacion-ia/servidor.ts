@@ -282,7 +282,7 @@ export async function evaluarDireccion(
     // Sin dirección no hay nada que analizar: se pide completa.
     modelos = [{ proveedor: "openai", ok: true, respuesta: { zona: "no_se", completa: false, falta: "tu dirección de entrega: el sector, la calle y el número de casa o una referencia", motivo: "El pedido no trae dirección." } }];
   } else {
-    const proveedores = proveedoresConectados();
+    const proveedores = await proveedoresConectados();
     if (!proveedores.length) modelos = [{ proveedor: "openai", ok: false, error: "Falta conectar ChatGPT o Claude (las claves OPENAI_API_KEY o ANTHROPIC_API_KEY)." }];
     else {
       const ejemplos = await cargarEjemplos(supabase, d.paisId, d.tiendaId);

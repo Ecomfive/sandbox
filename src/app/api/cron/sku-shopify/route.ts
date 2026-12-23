@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 import { sincronizarSkuAutomatico } from "@/lib/tienda/sku-shopify-datos";
 
 export const dynamic = "force-dynamic";
@@ -28,4 +28,4 @@ async function atenderGet(request: Request) {
   return NextResponse.json(resultado);
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("sku-shopify", atenderGet);

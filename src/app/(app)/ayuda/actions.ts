@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { getUsuarioActual, requireModuloEscritura } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
-import { APROBAR_DESDE, cursosPara } from "@/lib/ayuda/cursos";
-import { novedadesPara, type Novedad } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
+import { APROBAR_DESDE } from "@/lib/ayuda/cursos";
+import type { Novedad } from "@/lib/ayuda/contenido";
 import type { EntradaIndice } from "@/lib/ayuda/indice";
 import { cargarManuales, cargarProgreso, construirIndice } from "./datos-ayuda";
 
@@ -23,7 +24,7 @@ export async function completarCurso(
 ): Promise<{ aprobado: boolean; puntaje: number; aciertos: boolean[] } | { error: string }> {
   const usuario = await getUsuarioActual();
   if (!usuario) return { error: "No hay sesión activa." };
-  const curso = cursosPara(usuario.modulos).find((c) => c.id === cursoId);
+  const curso = (await ayudaDelEspacio()).cursosPara(usuario.modulos).find((c) => c.id === cursoId);
   if (!curso) return { error: "Ese curso no está disponible para ti." };
   if (!Array.isArray(respuestas) || respuestas.length !== curso.examen.length) return { error: "Responde todas las preguntas." };
   const aciertos = curso.examen.map((p, i) => Number(respuestas[i]) === p.correcta);
@@ -98,11 +99,12 @@ export async function obtenerPanelAyuda(): Promise<
   const usuario = await getUsuarioActual();
   if (!usuario) return { error: "No hay sesión activa." };
   const [manuales, progreso] = await Promise.all([cargarManuales(usuario), cargarProgreso(usuario.id)]);
-  const cursos = cursosPara(usuario.modulos);
+  const ayuda = await ayudaDelEspacio();
+  const cursos = ayuda.cursosPara(usuario.modulos);
   const pendiente = cursos.find((c) => !progreso?.get(c.id)?.completadoEn);
   return {
-    indice: construirIndice(usuario, manuales),
-    novedades: novedadesPara(usuario.modulos).slice(0, 4),
+    indice: await construirIndice(usuario, manuales),
+    novedades: ayuda.novedadesPara(usuario.modulos).slice(0, 4),
     completados: cursos.filter((c) => progreso?.get(c.id)?.completadoEn).length,
     total: cursos.length,
     siguiente: pendiente ? { id: pendiente.id, titulo: pendiente.titulo } : null,

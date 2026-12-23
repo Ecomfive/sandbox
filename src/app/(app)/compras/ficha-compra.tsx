@@ -1,6 +1,6 @@
 "use client";
 
-import { etiquetaQuienPaga } from "@/lib/compras/pagos-finanzas";
+import { etiquetaQuienPaga, sinPersona } from "@/lib/compras/pagos-finanzas";
 import { useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
@@ -23,6 +23,7 @@ import { ProductosCompra } from "./productos-compra";
 import { PastillaTienda } from "./tiendas";
 import { DatoGobernado, usePuedeAccion } from "./restricciones-contexto";
 import { ConMasProductos } from "./mas-productos";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
   return (
@@ -60,6 +61,8 @@ function BotonNavegar({ texto, icono: Icono, activo, alHacerClic }: {
 
 /** Los datos de una compra solo para leer: lo que ve quien no tiene permiso de escritura en Compras. */
 function DatosDeLaCompra({ compra, codigoPais }: { compra: FilaCompra; codigoPais: string }) {
+  const { principal } = useListasEspacio();
+  const quien = (v: string | null) => (principal ? etiquetaQuienPaga(v) : sinPersona(etiquetaQuienPaga(v)));
   const dinero = (valor: number | null) => (valor !== null ? formatearMoneda(valor, codigoPais) : SIN_DATO);
   const fecha = (valor: string | null) => (valor ? formatearFecha(valor) : SIN_DATO);
   const nombre = compra.lineas[0]?.nombre ?? "el producto";
@@ -92,9 +95,9 @@ function DatosDeLaCompra({ compra, codigoPais }: { compra: FilaCompra; codigoPai
           <DatoGobernado clave="monto"><Dato etiqueta="Monto Total">{dinero(compra.montoTotal)}</Dato></DatoGobernado>
           <DatoGobernado clave="unitario"><Dato etiqueta="Valor Unitario">{dinero(valorUnitario(compra))}</Dato></DatoGobernado>
           <DatoGobernado clave="pago1"><Dato etiqueta="Primer Pago">{dinero(compra.primerPago)}</Dato></DatoGobernado>
-          <DatoGobernado clave="pago1"><Dato etiqueta="Quién paga el 1.er pago">{etiquetaQuienPaga(compra.pago1Quien)}</Dato></DatoGobernado>
+          <DatoGobernado clave="pago1"><Dato etiqueta="Quién paga el 1.er pago">{quien(compra.pago1Quien)}</Dato></DatoGobernado>
           <DatoGobernado clave="pago2"><Dato etiqueta="Segundo Pago">{dinero(compra.segundoPago)}</Dato></DatoGobernado>
-          <DatoGobernado clave="pago2"><Dato etiqueta="Quién paga el 2.º pago">{etiquetaQuienPaga(compra.pago2Quien)}</Dato></DatoGobernado>
+          <DatoGobernado clave="pago2"><Dato etiqueta="Quién paga el 2.º pago">{quien(compra.pago2Quien)}</Dato></DatoGobernado>
           <DatoGobernado clave="pagado"><Dato etiqueta="Pagado a Proveedor">{dinero(compra.pagadoAProveedor)}</Dato></DatoGobernado>
           <Dato etiqueta="Factura">{compra.factura ? "Sí" : "No"}</Dato>
           <Dato etiqueta="Financiamiento">{compra.financiamiento ? "Sí" : "No"}</Dato>

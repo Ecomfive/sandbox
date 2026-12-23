@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { after, NextResponse } from "next/server";
 // La firma de Meta es la misma para Instagram y WhatsApp (X-Hub-Signature-256 con el secreto de la app).
 import { firmaValida, tokenDeVerificacionValido } from "@/lib/instagram/firma";
@@ -23,7 +24,7 @@ const MAX_CUERPO = 1_000_000;
  */
 async function atenderGet(request: Request) {
   const p = new URL(request.url).searchParams;
-  if (p.get("hub.mode") !== "subscribe" || !tokenDeVerificacionValido(p.get("hub.verify_token"), process.env.WHATSAPP_VERIFY_TOKEN)) {
+  if (p.get("hub.mode") !== "subscribe" || !tokenDeVerificacionValido(p.get("hub.verify_token"), (await credenciales()).WHATSAPP_VERIFY_TOKEN)) {
     return new NextResponse("Forbidden", { status: 403 });
   }
   return new NextResponse(p.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
@@ -34,7 +35,7 @@ async function atenderPost(request: Request) {
   if (largo > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const crudo = await request.text();
   if (crudo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
-  if (!firmaValida(crudo, request.headers.get("x-hub-signature-256"), process.env.WHATSAPP_APP_SECRET)) {
+  if (!firmaValida(crudo, request.headers.get("x-hub-signature-256"), (await credenciales()).WHATSAPP_APP_SECRET)) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
   let aviso: unknown;

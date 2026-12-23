@@ -230,3 +230,12 @@ export const DEF_FILTROS: DefTabla<FilaFiltro> = {
   },
   total: (f) => f.precioTotal ?? 0,
 };
+
+/** Las tiendas que se pueden elegir en un espacio: «kenku» es del Espacio 1. */
+export const tiendasDeFiltro = (principal: boolean) => TIENDAS.filter((t) => principal || t.valor !== "kenku");
+
+/** La misma tabla en un espacio que no es el 1. */
+export const DEF_FILTROS_OTRO_ESPACIO: DefTabla<FilaFiltro> = {
+  ...DEF_FILTROS,
+  campos: DEF_FILTROS.campos.map((c) => (c.tipo === "seleccion" && c.id === "tienda" ? { ...c, opciones: () => [...tiendasDeFiltro(false).map((t) => ({ valor: t.valor, etiqueta: t.etiqueta })), { valor: SIN_VALOR, etiqueta: "Sin tienda" }] } : c)),
+};

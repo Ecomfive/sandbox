@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PaisOp } from "@/lib/ventas/operacion";
 import { PLANTILLAS, type PlantillaAviso } from "@/lib/ventas/chatmaid-plantillas";
@@ -75,9 +76,10 @@ export function estadoSiguiente(actual: EstadoMensaje, nuevo: EstadoMensaje): Es
 }
 export const ESTADO_DE_EVENTO: Record<string, EstadoMensaje> = { "message.sent": "enviado", "message.delivered": "entregado", "message.read": "leido", "message.failed": "fallido" };
 
-export function chatmaidConfigurado(pais: PaisOp): { clave: string; desde: string } | null {
-  const clave = process.env.CHATMAID_API_KEY;
-  const desde = process.env[`CHATMAID_DESDE_${pais}`] ?? process.env.CHATMAID_DESDE;
+export async function chatmaidConfigurado(pais: PaisOp): Promise<{ clave: string; desde: string } | null> {
+  const env = await credenciales();
+  const clave = env.CHATMAID_API_KEY;
+  const desde = env[`CHATMAID_DESDE_${pais}`] ?? env.CHATMAID_DESDE;
   return clave && desde ? { clave, desde } : null;
 }
 

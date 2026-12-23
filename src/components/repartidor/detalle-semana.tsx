@@ -7,7 +7,7 @@ import { VinculoPagos } from "./vinculo-pagos";
  * Mis pagos › Detalle día por día (25 nov 2026, pantalla 6 del prototipo aprobado): cada día con asignados, entregados, cambios y complementos,
  * fallidos, retiros y lo que suma, y cómo se calcula. Lo usan el panel y la vista de demostración (4 dic 2026).
  */
-export function DetalleSemana({ jueves, resumen }: { jueves: string; resumen: ResumenDelivery }) {
+export function DetalleSemana({ jueves, resumen, principal }: { jueves: string; resumen: ResumenDelivery; principal: boolean }) {
   const fin = finSemanaPago(jueves);
   return (
     <>
@@ -72,7 +72,7 @@ export function DetalleSemana({ jueves, resumen }: { jueves: string; resumen: Re
             Entrega y fallido con evidencia: {plata(resumen.tarifas.entrega)} · cambio, complemento y retiro: {plata(resumen.tarifas.cambio)}. Los pospuestos y los fallidos sin foto no se pagan.
           </span>
           <span>
-            De eso, te paga Oceans {plata(resumen.totalOceans)} y ClickSi {plata(resumen.clicksi)} aparte.
+            {principal ? `De eso, te paga Oceans ${plata(resumen.totalOceans)} y ClickSi ${plata(resumen.clicksi)} aparte.` : `Total a pagarte: ${plata(resumen.totalOceans)}.`}
           </span>
         </section>
       </div>

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 /** Devuelve el error como valor, no lo lanza: en producción Next.js oculta el mensaje de una excepción de una acción. */
 export async function crearPlataforma(formData: FormData): Promise<{ error?: string }> {
@@ -22,6 +23,8 @@ export async function crearPlataforma(formData: FormData): Promise<{ error?: str
   if (errorBuscar) return { error: errorBuscar.message };
 
   let plataforma_id = existente?.id as string | undefined;
+  if (!plataforma_id && !(await esEspacioPrincipal()))
+    return { error: "Esa plataforma no está en el catálogo del sistema. Pídele a quien administra la plataforma que la agregue." };
   if (!plataforma_id) {
     const { data: nueva, error: errorCrear } = await supabase
       .from("plataformas")

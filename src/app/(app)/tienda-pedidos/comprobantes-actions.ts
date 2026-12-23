@@ -26,7 +26,7 @@ async function contexto(usuario: UsuarioActual, ordenId: string): Promise<{ erro
   const numero = (p.o.numero as string | null) ?? "";
   if (!numero) return { error: "El pedido no tiene número de Shopify." };
   const nombre = tienda.nombre as string;
-  const app = appDeTienda(nombre);
+  const app = await appDeTienda(nombre);
   if (!app) return { error: `Faltan las claves de ${nombre} en Vercel.` };
   try {
     if (!(await puedeSubirArchivos(app))) return { error: `A la app de Shopify de ${nombre} le falta el permiso de archivos (write_files).` };

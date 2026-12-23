@@ -39,7 +39,7 @@ async function exigirAdministrador() {
 export async function leerColumnasMonday(tableroId: string): Promise<{ error?: string; nombre?: string; columnas?: ColumnaTablero[] }> {
   try {
     await exigirAdministrador();
-    if (!mondayConfigurado()) return { error: "Falta MONDAY_API_TOKEN en el servidor." };
+    if (!(await mondayConfigurado())) return { error: "Falta MONDAY_API_TOKEN en el servidor." };
     const id = String(tableroId ?? "").trim();
     if (!esIdTablero(id)) return { error: "El id del tablero son solo números (está en su dirección de Monday)." };
     const r = await columnasDeTablero(id);

@@ -73,13 +73,13 @@ export interface EstadoIA {
 /** Qué está conectado: sin una IA de texto no se analiza ni se redacta; sin la clave de Gemini no se generan fotos. */
 export async function estadoAsistenteIA(): Promise<EstadoIA> {
   await requireModulo(MODULO);
-  const p = proveedorTexto();
+  const p = await proveedorTexto();
   const bajos = await creditosPorAcabarse(createServiceClient()).catch(() => []);
   return {
     texto: p !== null,
     proveedor: p ? NOMBRE_PROVEEDOR[p] : null,
-    modelo: p ? modeloDeTexto() : null,
-    gemini: geminiConectado(),
+    modelo: p ? (await modeloDeTexto()) : null,
+    gemini: (await geminiConectado()),
     avisos: bajos.map((b) => ({ proveedor: ETIQUETA_PROVEEDOR[b.proveedor], agotado: b.estado === "agotado", saldoUsd: b.saldo.saldoUsd })),
   };
 }
@@ -360,7 +360,7 @@ export async function analizarPublicacionIA(publicacionId: string): Promise<{ er
   const usuario = await requireModuloEscritura(MODULO);
   const pub = await publicacionPermitida(publicacionId, usuario);
   if (!pub) return { error: "No se encontró la publicación." };
-  if (!proveedorTexto()) return { error: SIN_IA };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
   const sinMigracion = await migracionLista();
   if (sinMigracion) return { error: sinMigracion };
   const { datos, contexto } = await cargarBase(pub);
@@ -368,7 +368,7 @@ export async function analizarPublicacionIA(publicacionId: string): Promise<{ er
   if ("error" in r) return { error: r.error };
   const analisis = normalizarAnalisis(r.texto);
   if (!analisis) return { error: "La IA no devolvió algo que se pueda usar. Vuelve a intentar." };
-  const modelo = modeloDeTexto();
+  const modelo = await modeloDeTexto();
   const g = await guardar(pub.id, "analisis", analisis, modelo, usuario);
   if ("error" in g) return g;
   await registrarAuditoria({ accion: "ia_analisis_publicacion", entidad: "dropi_publicaciones", entidadId: pub.id, detalle: `${pub.nombre}: análisis y sugerencias (${modelo})` });
@@ -383,7 +383,7 @@ export async function proponerTitulosIA(publicacionId: string): Promise<{ error?
   const usuario = await requireModuloEscritura(MODULO);
   const pub = await publicacionPermitida(publicacionId, usuario);
   if (!pub) return { error: "No se encontró la publicación." };
-  if (!proveedorTexto()) return { error: SIN_IA };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
   const sinMigracion = await migracionLista();
   if (sinMigracion) return { error: sinMigracion };
   const { datos, contexto, categoria, nombreProducto } = await cargarBase(pub);
@@ -404,7 +404,7 @@ export async function proponerTitulosIA(publicacionId: string): Promise<{ error?
         : { ...corregida, enfoque: propuesta.enfoque };
     }
   }
-  const modelo = modeloDeTexto();
+  const modelo = await modeloDeTexto();
   const g = await guardar(pub.id, "titulos", propuesta, modelo, usuario);
   if ("error" in g) return g;
   await registrarAuditoria({ accion: "ia_titulos_publicacion", entidad: "dropi_publicaciones", entidadId: pub.id, detalle: `${pub.nombre}: ${propuesta.titulos.length} títulos propuestos, ${propuesta.descartados} descartados (${modelo})` });
@@ -560,7 +560,7 @@ export async function proponerTextoIA(publicacionId: string): Promise<{ error?: 
   const usuario = await requireModuloEscritura(MODULO);
   const pub = await publicacionPermitida(publicacionId, usuario);
   if (!pub) return { error: "No se encontró la publicación." };
-  if (!proveedorTexto()) return { error: SIN_IA };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
   const sinMigracion = await migracionLista();
   if (sinMigracion) return { error: sinMigracion };
   const { datos, contexto } = await cargarBase(pub);
@@ -568,7 +568,7 @@ export async function proponerTextoIA(publicacionId: string): Promise<{ error?: 
   if ("error" in r) return { error: r.error };
   const propuesta = normalizarPropuestaTexto(r.texto, r.fuentes);
   if (!propuesta) return { error: "La IA no devolvió algo que se pueda usar. Vuelve a intentar." };
-  const modelo = modeloDeTexto();
+  const modelo = await modeloDeTexto();
   const g = await guardar(pub.id, "texto", propuesta, modelo, usuario);
   if ("error" in g) return g;
   await registrarAuditoria({ accion: "ia_texto_publicacion", entidad: "dropi_publicaciones", entidadId: pub.id, detalle: `${pub.nombre}: descripción y ángulos (${modelo})` });
@@ -583,7 +583,7 @@ export async function planearFotosIA(publicacionId: string): Promise<{ error?: s
   const usuario = await requireModuloEscritura(MODULO);
   const pub = await publicacionPermitida(publicacionId, usuario);
   if (!pub) return { error: "No se encontró la publicación." };
-  if (!proveedorTexto()) return { error: SIN_IA };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
   const sinMigracion = await migracionLista();
   if (sinMigracion) return { error: sinMigracion };
   if (!pub.foto_url) return { error: "Ni la publicación ni su producto vinculado tienen foto: agrégala primero en su ficha o en la del producto." };
@@ -593,7 +593,7 @@ export async function planearFotosIA(publicacionId: string): Promise<{ error?: s
   if ("error" in r) return { error: r.error };
   const plan = normalizarPlanFotos(r.texto, cantidad);
   if (!plan) return { error: "La IA no devolvió un plan que se pueda usar. Vuelve a intentar." };
-  const modelo = modeloDeTexto();
+  const modelo = await modeloDeTexto();
   const g = await guardar(pub.id, "fotos", plan, modelo, usuario);
   if ("error" in g) return g;
   await registrarAuditoria({ accion: "ia_plan_fotos_publicacion", entidad: "dropi_publicaciones", entidadId: pub.id, detalle: `${pub.nombre}: ${plan.fotos.length} fotos por generar (${plan.fotos.map((f) => f.tipo).join(", ")})` });
@@ -602,7 +602,7 @@ export async function planearFotosIA(publicacionId: string): Promise<{ error?: s
 
 /** Lee la imagen con la IA de texto y comprueba que trae las líneas pedidas bien escritas. null si no se pudo comprobar (sin IA de texto o con error). */
 async function textoBienEscrito(imagen: string, esperados: string[], consumo: ReturnType<typeof consumoDe>): Promise<{ ok: boolean; faltantes: string[] } | null> {
-  if (!proveedorTexto()) return null;
+  if (!(await proveedorTexto())) return null;
   const r = await pedirIA({ ...pedidoLeerTexto(), imagenes: [imagen] }, false, consumo);
   if ("error" in r) return null;
   return compararTexto(esperados, textoLeido(r.texto));
@@ -618,7 +618,7 @@ async function textoBienEscrito(imagen: string, esperados: string[], consumo: Re
 export async function generarFotoIA(iaId: string, indice: number, textosEditados?: string[]): Promise<{ error?: string; url?: string; textos?: string[]; textoOk?: boolean | null }> {
   const usuario = await requireModuloEscritura(MODULO);
   if (typeof iaId !== "string" || !UUID.test(iaId) || !Number.isInteger(indice) || indice < 0 || indice >= MAX_FOTOS) return { error: "Foto no válida." };
-  if (!geminiConectado()) return { error: "Falta conectar Gemini (la clave GEMINI_API_KEY en Vercel)." };
+  if (!(await geminiConectado())) return { error: "Falta conectar Gemini (la clave GEMINI_API_KEY en Vercel)." };
   const supabase = createServiceClient();
   const { data: fila } = await supabase.from("dropi_publicaciones_ia").select("id, publicacion_id, tipo, resultado").eq("id", iaId).maybeSingle();
   if (!fila || fila.tipo !== "fotos") return { error: "No se encontró el plan de fotos." };
@@ -718,7 +718,7 @@ const FOTO_PROPIA = () => `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/ob
  */
 export async function sugerirDescripcionNueva(entrada: { nombre: string; categorias: string[]; producto?: string | null; foto?: string | null }): Promise<{ error?: string; descripcion?: string; notas?: string }> {
   const usuario = await requireModuloEscritura(MODULO);
-  if (!proveedorTexto()) return { error: SIN_IA };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
   const nombre = String(entrada?.nombre ?? "").trim().slice(0, 120);
   if (nombre.length < 3) return { error: "Escribe primero el nombre del producto: la IA parte de él." };
   const categorias = (Array.isArray(entrada?.categorias) ? entrada.categorias : []).map((c) => String(c).trim().slice(0, 80)).filter(Boolean).slice(0, 5);
@@ -743,6 +743,6 @@ export async function sugerirDescripcionNueva(entrada: { nombre: string; categor
   if ("error" in r) return { error: r.error };
   const propuesta = normalizarPropuestaTexto(r.texto, r.fuentes);
   if (!propuesta?.descripcion) return { error: "La IA no devolvió una descripción que se pueda usar. Vuelve a intentar." };
-  await registrarAuditoria({ accion: "ia_texto_publicacion", entidad: "dropi_publicaciones", detalle: `${nombre}: descripción sugerida para publicar en Dropi (${modeloDeTexto()})` });
+  await registrarAuditoria({ accion: "ia_texto_publicacion", entidad: "dropi_publicaciones", detalle: `${nombre}: descripción sugerida para publicar en Dropi (${(await modeloDeTexto())})` });
   return { descripcion: propuesta.descripcion, notas: propuesta.notas };
 }

@@ -90,12 +90,17 @@ convenciones técnicas del código.
     ubicaciones revisan el país (`puedeVerFilaDePais`, `puedeVerUbicacion`, `puedeVerBodega`); la bandeja de WhatsApp solo deja
     escribir en el área donde se puede (`escribeEnArea`); patrones e importación de extractos revisan el país.
 
-- **Espacios de trabajo** (22 dic 2026, pedido de Hernán: una app para varias proveedurías; migraciones 1200–1208, reversas en `supabase/rollbacks/`; código en `src/lib/espacios/`). **Apagado** hasta poner
+- **Espacios de trabajo** (22 dic 2026, pedido de Hernán: una app para varias proveedurías; migraciones 1200–1209, reversas en `supabase/rollbacks/`; código en `src/lib/espacios/`). **Apagado** hasta poner
   `MULTIESPACIO_ACTIVO=1`; crear espacios pide además `MULTIESPACIO_CREAR=1`. Lo de hoy es el Espacio 1; un espacio nuevo nace vacío. La base separa con RLS (cabecera `x-espacio` → `espacio_pre_peticion()` →
   rol `app_espacio`) y el servidor otra vez en `createServiceClient()`. Al escribir código nuevo: (1) **una tabla nueva**: antes de correr las 1200–1208, volver a correr `scripts/multiespacio/generar-migraciones.mts`
-  y `generar-unicas.mts`; después, terminar su migración con `select espacio_proteger('tabla');`. (2) Un cron o webhook exporta `enEspacioPrincipal(atenderGet)`. (3) Lo guardado en memoria del servidor lleva
-  `prefijoDelEspacio()` en la clave. (4) `createServiceClientGlobal()` solo en los archivos permitidos. Las pruebas de `src/lib/espacios/` avisan si falta algo; `scripts/multiespacio/prueba-dos-espacios.mts` lo prueba con la
-  app compilada. **Orden para encenderlo:** copia de seguridad → servidor publicado con la bandera apagada → 1200–1208 → `perfiles.admin_plataforma` a mano → `MULTIESPACIO_ACTIVO` → `MULTIESPACIO_CREAR`.
+  y `generar-unicas.mts`; después, terminar su migración con `select espacio_proteger('tabla');`. (2) Un cron exporta `enCadaEspacio("<su carpeta>", atenderGet)` y su carpeta va en una tarea de
+  `TAREAS_ESPACIO` (`catalogo-conexiones.ts`); un webhook, `enEspacioDelAviso(<de quién es>, atenderPost)`. (3) Lo guardado en memoria del servidor lleva
+  `prefijoDelEspacio()` en la clave. (4) `createServiceClientGlobal()` solo en los archivos permitidos. (5) **Ninguna clave de una
+  conexión se lee de `process.env`**: `const env = await credenciales()` (`credenciales.ts`), que en el Espacio 1 es el mismo `process.env` y en otro espacio solo lo que guardó en `/conexiones` (`espacio_conexiones`,
+  cifrado con `INTEGRACIONES_TOKEN_KEY`); un servicio nuevo se agrega a `SERVICIOS_CONEXION`. La guardia del `fetch` (`guardia-externa.ts`) corta lo que salga de otro espacio con una clave que no sea suya. Las tareas
+  automáticas de un espacio nuevo se encienden en `/conexiones` › Tareas automáticas (`espacio_tareas`) y cada una corre en su propia llamada. QuickBooks, Gmail de facturas e iComfly usan la app de la plataforma y guardan
+  el permiso en la tabla del espacio. (6) **Ninguna pantalla nombra una tienda o una persona del Espacio 1 sin preguntar en qué espacio está**: las listas de tiendas y repartidores salen de `useListasEspacio()` / `listasDelEspacio()` (`listas-servidor.ts`), y la ayuda, los cursos y las novedades de `ayudaDelEspacio()`, que en otro espacio quita las frases con esos nombres (`nombres-principal.ts`). Las pruebas de `src/lib/espacios/` avisan si falta algo; `scripts/multiespacio/prueba-dos-espacios.mts` lo prueba con la
+  app compilada. **Orden para encenderlo:** copia de seguridad → servidor publicado con la bandera apagada → 1200–1209 → `perfiles.admin_plataforma` a mano → `MULTIESPACIO_ACTIVO` → `MULTIESPACIO_CREAR`.
 
 ## Convenciones importantes
 

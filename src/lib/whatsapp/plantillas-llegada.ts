@@ -49,7 +49,7 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function enviarBorradoresDeLlegada(supabase: SupabaseClient, presupuestoMs = 270_000): Promise<{ enviadas: string[]; motivo: string | null }> {
   if (!envioAutomaticoActivo()) return { enviadas: [], motivo: "El envío automático a Meta está apagado." };
-  const conexion = conexionPlantillas();
+  const conexion = await conexionPlantillas();
   if (!conexion.conectado) return { enviadas: [], motivo: conexion.motivo };
   const inicio = Date.now();
   const enviadas: string[] = [];

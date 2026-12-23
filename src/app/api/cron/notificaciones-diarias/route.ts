@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { NextResponse } from "next/server";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -7,7 +8,7 @@ import { activarTareasDeLlegada, avisarTareasDeHoy } from "@/lib/crm/tareas-serv
 import { correrSecuenciaAlta } from "@/lib/crm/secuencia-alta-servidor";
 import { avisarTareasPublicacionesDeHoy } from "@/lib/publicaciones/tareas-aviso-servidor";
 import { correrReglasDelDia } from "@/lib/postventa/servidor";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 const SITIO = "https://mom-beta-proveduria.vercel.app";
 
@@ -20,7 +21,7 @@ async function atenderGet(request: Request) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
-  const destinatarios = (process.env.NOTIFICACIONES_EMAIL ?? "")
+  const destinatarios = ((await credenciales()).NOTIFICACIONES_EMAIL ?? "")
     .split(",")
     .map((e) => e.trim())
     .filter(Boolean);
@@ -92,4 +93,4 @@ async function atenderGet(request: Request) {
   return NextResponse.json(resultado);
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("notificaciones-diarias", atenderGet);

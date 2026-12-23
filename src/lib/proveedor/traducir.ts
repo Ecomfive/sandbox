@@ -2,6 +2,7 @@
 // `traducciones` (migración 0130) para no volver a pedirla. Solo servidor (usa GEMINI_API_KEY). Nunca lanza: si Gemini no responde, la
 // pantalla muestra el texto original y lo que faltó se traduce la próxima vez que se abra.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leerTraduccion, necesitaTraduccion, promptTraduccion, type Idioma } from "./traduccion";
@@ -15,7 +16,7 @@ const PEDIDOS_POR_CARGA = 4;
 const huella = (texto: string) => createHash("sha256").update(texto).digest("hex");
 
 async function pedirAGemini(textos: string[], destino: Idioma): Promise<string[] | null> {
-  const clave = process.env.GEMINI_API_KEY?.trim();
+  const clave = (await credenciales()).GEMINI_API_KEY?.trim();
   if (!clave) return null;
   const modelo = process.env.GEMINI_TEXT_MODEL?.trim() || MODELO;
   try {

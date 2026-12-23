@@ -18,7 +18,7 @@ const espera = Math.max(0, Number(process.argv.find((a) => a.startsWith("--esper
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const conexion = conexionPlantillas();
+  const conexion = await conexionPlantillas();
   if (!conexion.conectado) {
     console.error(`WhatsApp no está conectado: ${conexion.motivo}`);
     process.exit(1);

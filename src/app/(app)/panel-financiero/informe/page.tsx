@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { ControlPeriodo } from "@/components/af4/control-periodo";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
@@ -340,7 +341,7 @@ export default async function InformeMensualPage({
         </div>
 
         {(explicacion || puedeEditar) && (
-          <ExplicacionInforme key={mes} mes={mes} inicial={explicacion} iaDisponible={configAnthropic(process.env) !== null} puedeEditar={puedeEditar} />
+          <ExplicacionInforme key={mes} mes={mes} inicial={explicacion} iaDisponible={configAnthropic(await credenciales()) !== null} puedeEditar={puedeEditar} />
         )}
 
         {pptoMes && filasPresupuesto.length > 0 && (

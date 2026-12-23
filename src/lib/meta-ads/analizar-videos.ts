@@ -125,9 +125,9 @@ async function angulosExistentes(supabase: SupabaseClient): Promise<string[]> {
 
 /** Analiza un video y guarda el resultado. Nunca lanza; lo que pasó se dice en `mensaje`. */
 export async function analizarVideoDeMeta(supabase: SupabaseClient, v: VideoPendiente, quien: string | null): Promise<ResultadoVideo> {
-  const token = tokenDeMeta();
+  const token = await tokenDeMeta();
   if (!token) return { ok: false, estado: "error", mensaje: "Falta el acceso a Meta (META_ADS_ACCESS_TOKEN)." };
-  if (!geminiConectado()) return { ok: false, estado: "error", mensaje: "Falta conectar Gemini (la clave GEMINI_API_KEY) para analizar videos." };
+  if (!(await geminiConectado())) return { ok: false, estado: "error", mensaje: "Falta conectar Gemini (la clave GEMINI_API_KEY) para analizar videos." };
   const existentes = await angulosExistentes(supabase);
   const contexto = { operacion: "meta_video_angulo", modulo: "anuncios-meta", referencia: v.videoId };
   const { data: previo } = await supabase.from("meta_video_analisis").select("angulo, angulo_manual, estado").eq("video_id", v.videoId).maybeSingle();
@@ -233,9 +233,9 @@ export async function analizarVideoDeMeta(supabase: SupabaseClient, v: VideoPend
  * análisis (estructura, llamado a la acción, transcripción). Si Meta hoy no entrega el archivo o la IA no contesta, se conserva el ángulo de antes y se anota el intento. Un ángulo corregido a mano no se reanaliza.
  */
 export async function afinarAnguloDeVideo(supabase: SupabaseClient, v: VideoPendiente, quien: string | null): Promise<ResultadoVideo> {
-  const token = tokenDeMeta();
+  const token = await tokenDeMeta();
   if (!token) return { ok: false, estado: "error", mensaje: "Falta el acceso a Meta (META_ADS_ACCESS_TOKEN)." };
-  if (!geminiConectado()) return { ok: false, estado: "error", mensaje: "Falta conectar Gemini (la clave GEMINI_API_KEY) para analizar videos." };
+  if (!(await geminiConectado())) return { ok: false, estado: "error", mensaje: "Falta conectar Gemini (la clave GEMINI_API_KEY) para analizar videos." };
   const { data: previo } = await supabase.from("meta_video_analisis").select("angulo, angulo_manual, estado").eq("video_id", v.videoId).maybeSingle();
   if (!previo || previo.estado !== "analizado") return { ok: false, estado: "error", mensaje: "Ese video no tiene un análisis completo que afinar." };
   const ahora = new Date().toISOString();

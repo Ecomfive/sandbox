@@ -65,11 +65,11 @@ export function iasParaInterpretar(conectadas: readonly ProveedorIA[]): Proveedo
 async function interpretarConTodas(analisis: AnalisisHistorico, paisNombre: string, investigaciones: readonly InvestigacionProducto[], senales: readonly SenalesCreativas[], rasgos: readonly RasgosDeGanadores[]): Promise<OpinionIA[]> {
   const { instrucciones, texto } = pedidoInterpretacion(analisis, investigaciones.map(textoParaIA), senales.map(senalesParaIA), rasgos.map(rasgosParaIA));
   const opiniones = await Promise.all(
-    iasParaInterpretar(proveedoresConectados()).map(async (proveedor): Promise<OpinionIA | null> => {
+    iasParaInterpretar((await proveedoresConectados())).map(async (proveedor): Promise<OpinionIA | null> => {
       const r = await pedirIAEn(proveedor, { instrucciones, texto, imagenes: [] }, { operacion: "meta_interpretacion", modulo: "anuncios-meta", referencia: `Análisis automático · ${paisNombre}` }, "analisis");
       if ("error" in r) return null;
       const interpretacion = leerInterpretacion(r.texto);
-      return interpretacion ? { proveedor: NOMBRE_PROVEEDOR[proveedor], modelo: modeloDeTexto(proveedor === "anthropic" ? "crm" : "general"), interpretacion } : null;
+      return interpretacion ? { proveedor: NOMBRE_PROVEEDOR[proveedor], modelo: (await modeloDeTexto(proveedor === "anthropic" ? "crm" : "general")), interpretacion } : null;
     }),
   );
   return opiniones.filter((o): o is OpinionIA => o !== null);
@@ -113,7 +113,7 @@ export async function refrescarAnalisisMeta(supabase: SupabaseClient, o: { paisI
     await guardar(supabase, claveDeAnalisis(o.paisId), { ...valor, analisis: compactarAnalisis(analisis) }, "Sistema");
     const extras = { investigados: investigaciones.length, conSenales: senales.length };
     if (!o.interpretar) return { analizado: true, interpretado: false, ...extras };
-    if (!proveedoresConectados().length) return { analizado: true, interpretado: false, motivo: "Ninguna IA de texto conectada.", ...extras };
+    if (!(await proveedoresConectados()).length) return { analizado: true, interpretado: false, motivo: "Ninguna IA de texto conectada.", ...extras };
     const previa = await leerInterpretacionGuardada(supabase, o.paisId);
     if (!o.forzar && previa && horasDesde(previa.generadaEn) < HORAS_ENTRE_INTERPRETACIONES) return { analizado: true, interpretado: false, motivo: "La interpretación de hoy ya está hecha.", ...extras };
     const opiniones = await interpretarConTodas(analisis, o.paisNombre, investigaciones, senales, rasgos);

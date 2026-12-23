@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { exigirConexionesDelEspacio, SIN_CONEXION } from "@/lib/espacios/guardia-externa";
 import { canalDeCorreo, MOTIVO_SIN_CORREO } from "./canal-correo";
 
@@ -22,10 +23,10 @@ export async function enviarCorreo({
   /** Adonde llegan las respuestas (`reply_to`), si no deben ir al remitente. */
   responderA?: string;
 }): Promise<{ enviado: boolean; motivo?: string }> {
-  const canal = canalDeCorreo(process.env);
+  const canal = canalDeCorreo(await credenciales());
   if (!canal) return { enviado: false, motivo: MOTIVO_SIN_CORREO };
-  // El correo de la empresa es del Espacio 1: otro espacio no manda desde él.
-  if (!(await exigirConexionesDelEspacio().then(() => true, () => false))) return { enviado: false, motivo: SIN_CONEXION };
+  // El SMTP no pasa por el `fetch`: aquí se comprueba que la cuenta sea la de este espacio.
+  if (canal.tipo === "smtp" && !(await exigirConexionesDelEspacio(canal.usuario, canal.clave).then(() => true, () => false))) return { enviado: false, motivo: SIN_CONEXION };
   if (destinatarios.length === 0) {
     return { enviado: false, motivo: "Sin destinatarios (NOTIFICACIONES_EMAIL vacío)" };
   }

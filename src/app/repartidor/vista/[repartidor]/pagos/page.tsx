@@ -2,6 +2,7 @@ import { MisPagos } from "@/components/repartidor/mis-pagos";
 import { NavRepartidor } from "@/components/repartidor/piezas";
 import { datosPagos } from "../../../pagos/datos";
 import { cuentaDeVista } from "../cuenta";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function PaginaVistaPagos({ params }: { params: Promise<{ r
   const porFirmar = datos.semanas.find((s) => s.estado === "enviada") ?? null;
   return (
     <MisPagos
+      principal={await esEspacioPrincipal()}
       nombre={cuenta.nombre}
       porFirmar={porFirmar}
       porCerrar={datos.porCerrar}

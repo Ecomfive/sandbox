@@ -1,5 +1,6 @@
 "use server";
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { sinAccesoAUnidades } from "@/lib/finanzas/acceso-tienda";
 
 // Leer una factura (PDF o foto) con la API de Anthropic y crear el movimiento ya sugerido. Sin `ANTHROPIC_API_KEY` la
@@ -37,7 +38,7 @@ const rutaValida = (ruta: unknown, carpeta: string): ruta is string =>
 export async function prepararSubidaFactura(nombre: string): Promise<{ ruta: string; token: string } | { error: string }> {
   try {
     const usuario = await requireModuloEscritura(MODULO);
-    if (!process.env.ANTHROPIC_API_KEY) return { error: "La lectura de facturas está apagada: falta ANTHROPIC_API_KEY." };
+    if (!(await credenciales()).ANTHROPIC_API_KEY) return { error: "La lectura de facturas está apagada: falta ANTHROPIC_API_KEY." };
     const ruta = `${carpetaDe(usuario.id)}${crypto.randomUUID()}-${nombreArchivoSeguro(nombre, "factura")}`;
     const { data, error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES).createSignedUploadUrl(ruta);
     if (error || !data) return { error: "No se pudo preparar la subida. ¿Está creado el bucket (migración 0925)?" };
@@ -73,7 +74,7 @@ async function sugerirParaFactura(descripcion: string, monto: number) {
 export async function leerFactura(ruta: string): Promise<{ error: string } | LecturaFactura> {
   try {
     const usuario = await requireModuloEscritura(MODULO);
-    const clave = process.env.ANTHROPIC_API_KEY;
+    const clave = (await credenciales()).ANTHROPIC_API_KEY;
     if (!clave) return { error: "La lectura de facturas está apagada: falta ANTHROPIC_API_KEY." };
     if (!rutaValida(ruta, carpetaDe(usuario.id))) return { error: "El archivo no es tuyo." };
     const { data, error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES).download(ruta);

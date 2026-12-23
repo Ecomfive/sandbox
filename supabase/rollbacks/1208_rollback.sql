@@ -4,6 +4,9 @@
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'authenticator') then alter role authenticator reset pgrst.db_pre_request; end if;
 end $$;
+drop trigger if exists perfiles_a_membresia_rol on perfiles;
+drop trigger if exists perfiles_a_membresia_activo on perfiles;
+drop function if exists perfiles_a_membresia();
 drop trigger if exists perfiles_cambio_por_espacio on perfiles;
 drop function if exists perfiles_cambio_por_espacio();
 drop function if exists espacio_persona_compartida(uuid);

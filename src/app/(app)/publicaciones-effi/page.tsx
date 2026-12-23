@@ -57,7 +57,7 @@ export default async function PublicacionesEffiPage({ searchParams }: { searchPa
             : `Margen con el costo en Effi y el fulfillment de Effi (${formatoMonto(datos.fulfillment, datos.moneda)}).`}{" "}
           El stock es el de la bodega Principal; las bodegas de los dropshippers no cuentan.
         </p>
-        {puedeEscribir && !datos.faltaMigracion && <BotonActualizarEffi hayLlave={llaveEffi() !== null} />}
+        {puedeEscribir && !datos.faltaMigracion && <BotonActualizarEffi hayLlave={(await llaveEffi()) !== null} />}
       </div>
       <ListaPublicacionesEffi
         publicaciones={datos.publicaciones}

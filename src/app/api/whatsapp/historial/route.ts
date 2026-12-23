@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   if (!u || !esAdministrador(u)) return NextResponse.json({ error: "Solo quien administra el sistema." }, { status: 403 });
   const cuerpo = (await request.json().catch(() => ({}))) as { tipo?: unknown; variable?: unknown };
   const tipo = typeof cuerpo.tipo === "string" && TIPOS.has(cuerpo.tipo) ? cuerpo.tipo : "history";
-  const claves = claves360().filter((c) => typeof cuerpo.variable !== "string" || c.variable === cuerpo.variable);
+  const claves = (await claves360()).filter((c) => typeof cuerpo.variable !== "string" || c.variable === cuerpo.variable);
   if (!claves.length) return NextResponse.json({ error: "No hay claves de 360dialog para ese número." }, { status: 400 });
 
   const resultados: { variable: string; estado: number; respuesta: string }[] = [];

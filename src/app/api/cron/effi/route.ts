@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { sincronizarEffi } from "@/lib/effi/sincronizar";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,4 +17,4 @@ async function atenderGet(request: Request) {
   }
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("effi", atenderGet);

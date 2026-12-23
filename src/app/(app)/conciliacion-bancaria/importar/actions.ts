@@ -1,5 +1,6 @@
 "use server";
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
@@ -140,7 +141,7 @@ const carpetaPdf = (usuarioId: string) => `extractos-pdf/${usuarioId}/`;
 export async function prepararSubidaExtractoPdf(): Promise<{ error: string } | { ruta: string; token: string }> {
   try {
     const usuario = await requireModuloEscritura(MODULO);
-    if (!process.env.ANTHROPIC_API_KEY) return { error: "La lectura de PDF está apagada: falta ANTHROPIC_API_KEY." };
+    if (!(await credenciales()).ANTHROPIC_API_KEY) return { error: "La lectura de PDF está apagada: falta ANTHROPIC_API_KEY." };
     const ruta = `${carpetaPdf(usuario.id)}${crypto.randomUUID()}.pdf`;
     const { data, error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES).createSignedUploadUrl(ruta);
     if (error || !data) return { error: "No se pudo preparar la subida. ¿Está creado el bucket (migración 0925)?" };
@@ -156,7 +157,7 @@ export async function leerExtractoPdf(ruta: string, nombre: string): Promise<{ e
   try {
     const usuario = await requireModuloEscritura(MODULO);
     usuarioId = usuario.id;
-    const clave = process.env.ANTHROPIC_API_KEY;
+    const clave = (await credenciales()).ANTHROPIC_API_KEY;
     if (!clave) return { error: "La lectura de PDF está apagada: falta ANTHROPIC_API_KEY." };
     if (typeof ruta !== "string" || !ruta.startsWith(carpetaPdf(usuario.id)) || !/^[A-Za-z0-9/_-]+\.pdf$/.test(ruta)) return { error: "El archivo no es tuyo." };
     const { data, error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES).download(ruta);

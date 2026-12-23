@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { AVISOS_DE_COMPRAS, type EventoAviso } from "@/lib/compras/llegadas-avisos";
+import { useListasEspacio } from "@/components/espacio-contexto";
+import { sinNombresDelPrincipal } from "@/lib/espacios/nombres-principal";
 import { cambiarDestinatarioAviso } from "./avisos-compras-actions";
 
 export interface PersonaAvisoCompras {
@@ -17,10 +19,11 @@ export interface PersonaAvisoCompras {
  * «07 - En Bodega» (Pagos, María José). Una casilla por persona activa; guarda al momento.
  */
 export function AvisosComprasConfig({ personas, marcados, puedeEscribir }: { personas: PersonaAvisoCompras[]; marcados: Record<EventoAviso, string[]>; puedeEscribir: boolean }) {
+  const { principal } = useListasEspacio();
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {AVISOS_DE_COMPRAS.map((a) => (
-        <Grupo key={a.evento} evento={a.evento} titulo={a.titulo} detalle={a.detalle} personas={personas} inicial={marcados[a.evento] ?? []} puedeEscribir={puedeEscribir} />
+        <Grupo key={a.evento} evento={a.evento} titulo={a.titulo} detalle={principal ? a.detalle : sinNombresDelPrincipal(a.detalle)} personas={personas} inicial={marcados[a.evento] ?? []} puedeEscribir={puedeEscribir} />
       ))}
     </div>
   );

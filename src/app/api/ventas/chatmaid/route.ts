@@ -1,8 +1,9 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ESTADO_DE_EVENTO, estadoSiguiente, firmaChatmaidValida, interpretarRespuesta, type EstadoMensaje } from "@/lib/ventas/chatmaid";
 import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enEspacioDelAviso, espacioDeLaDireccion } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -17,7 +18,7 @@ async function atenderPost(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const cuerpo = await request.text();
   if (cuerpo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
-  if (!firmaChatmaidValida(cuerpo, request.headers.get("x-chatmaid-signature"), process.env.CHATMAID_WEBHOOK_SECRET)) return new NextResponse("Forbidden", { status: 403 });
+  if (!firmaChatmaidValida(cuerpo, request.headers.get("x-chatmaid-signature"), (await credenciales()).CHATMAID_WEBHOOK_SECRET)) return new NextResponse("Forbidden", { status: 403 });
   let j: { event?: string; type?: string; data?: Record<string, unknown> } | null = null;
   try { j = JSON.parse(cuerpo); } catch { return new NextResponse("Bad Request", { status: 400 }); }
   const evento = request.headers.get("x-chatmaid-event") ?? j?.event ?? j?.type ?? "";
@@ -65,4 +66,4 @@ async function atenderPost(request: Request) {
   return NextResponse.json({ ok: true });
 }
 
-export const POST = enEspacioPrincipal(atenderPost);
+export const POST = enEspacioDelAviso(espacioDeLaDireccion, atenderPost);

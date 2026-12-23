@@ -29,7 +29,7 @@ async function filasDeOrden(supabase: SupabaseClient, ordenId: string): Promise<
 }
 
 export async function actualizarMondayDeOrden(supabase: SupabaseClient, ordenId: string): Promise<ResultadoMondayDeOrden> {
-  if (!mondayConfigurado()) return { error: "Monday no está conectado (falta su token en el servidor)." };
+  if (!(await mondayConfigurado())) return { error: "Monday no está conectado (falta su token en el servidor)." };
   const filas = await filasDeOrden(supabase, ordenId);
   if (!filas.length) return { ok: true, filas: 0, texto: "Monday todavía no tiene este pedido en sus tableros." };
 

@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { actualizarFiltro, crearFiltro, prepararSubidaFotoFiltro } from "./actions";
 import { CampoFoto } from "@/components/ui/campo-foto";
 import { CampoSkuMaestro } from "@/components/ui/selector-sku-maestro";
-import { ESTADOS, ESTADOS_REGISTRO, PRIORIDADES, TIENDAS, TIPOS_ENVIO, type FilaFiltro } from "./def-filtros";
+import { ESTADOS, ESTADOS_REGISTRO, PRIORIDADES, tiendasDeFiltro, TIPOS_ENVIO, type FilaFiltro } from "./def-filtros";
 import { BotonAccion } from "@/components/ui/boton-accion";
 import { BotonCrear } from "@/components/ui/boton-crear";
 import { Campo } from "@/components/ui/campo-ficha";
@@ -12,6 +12,7 @@ import { fieldClass } from "@/components/ui/field";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useFaltantes } from "@/components/ui/usar-faltantes";
 import { CalendarioIcon, CheckIcon, CerrarIcon, FiltroIcon, GastoIcon } from "@/lib/nav-icons";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 /**
  * El formulario de un producto candidato de Filtros (igual que `FormularioCompra`). Sin `filtro` crea (lleva
@@ -39,6 +40,7 @@ export function FormularioFiltro({
   encabezado?: ReactNode;
   acciones?: ReactNode;
 }) {
+  const { principal } = useListasEspacio();
   const [modificado, setModificado] = useState(false);
   const [subiendoFoto, setSubiendoFoto] = useState(false);
   // El producto de Producto que se eligió (el buscador de la orden de compra): su nombre es el de este registro.
@@ -187,7 +189,7 @@ export function FormularioFiltro({
             <Campo etiqueta="Tienda" id="campo-tienda">
               <select id="campo-tienda" name="tienda" defaultValue={filtro?.tienda ?? ""} className={fieldClass}>
                 <option value="">Sin tienda</option>
-                {TIENDAS.map((t) => (
+                {tiendasDeFiltro(principal).map((t) => (
                   <option key={t.valor} value={t.valor}>
                     {t.etiqueta}
                   </option>

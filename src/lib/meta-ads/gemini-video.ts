@@ -1,15 +1,16 @@
 // Anuncios Meta › Gemini ve el video: solo servidor (usa GEMINI_API_KEY, nunca NEXT_PUBLIC_). El archivo se sube a la API de archivos de Gemini, se espera a que lo procese, se le pide el análisis (`pedidoAnalisisVideo`)
 // y se borra de Gemini al terminar. También puede analizar solo texto e imagen cuando Meta no deja bajar el video. Anota el uso en «Consumo de IA». Nunca lanza: devuelve el motivo como `{ error }`.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { registrarConsumo, type ContextoConsumo } from "@/lib/ia/consumo";
 import { costoTexto } from "@/lib/ia/precios";
 
 const BASE = "https://generativelanguage.googleapis.com";
 const MODELO = "gemini-3.5-flash-lite";
-const claveGemini = () => process.env.GEMINI_API_KEY?.trim() || "";
+const claveGemini = async () => (await credenciales()).GEMINI_API_KEY?.trim() || "";
 const modeloDeVideo = () => process.env.GEMINI_VIDEO_MODEL?.trim() || process.env.GEMINI_TEXT_MODEL?.trim() || MODELO;
 
-export const geminiConectado = () => !!claveGemini();
+export const geminiConectado = async () => !!(await claveGemini());
 
 type Uso = { promptTokenCount?: number; candidatesTokenCount?: number };
 type Respuesta = { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string }; usageMetadata?: Uso; error?: { message?: string } };
@@ -27,7 +28,7 @@ async function generar(partes: unknown[], contexto: ContextoConsumo, esperaMs: n
 }
 
 async function generarUnaVez(partes: unknown[], contexto: ContextoConsumo, esperaMs: number, temperatura: number): Promise<ResultadoGemini> {
-  const clave = claveGemini();
+  const clave = await claveGemini();
   const modelo = modeloDeVideo();
   try {
     const r = await fetch(`${BASE}/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
@@ -59,7 +60,7 @@ async function generarUnaVez(partes: unknown[], contexto: ContextoConsumo, esper
 
 /** Sube el video a Gemini, espera a que lo procese, pide el análisis y lo borra. */
 export async function analizarVideoConGemini(bytes: Uint8Array, mime: string, pedido: string, contexto: ContextoConsumo, temperatura = 0.2): Promise<ResultadoGemini> {
-  const clave = claveGemini();
+  const clave = await claveGemini();
   if (!clave) return { error: "Falta conectar Gemini (la clave GEMINI_API_KEY)." };
   let nombre: string | null = null;
   try {

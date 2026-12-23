@@ -26,40 +26,40 @@ describe("errorDePlantilla", () => {
 });
 
 describe("accesoPlantillas", () => {
-  it("sin ninguna clave dice que WhatsApp no está conectado", () => {
+  it("sin ninguna clave dice que WhatsApp no está conectado", async () => {
     limpiar();
-    const a = accesoPlantillas();
+    const a = (await accesoPlantillas());
     assert.ok("error" in a && /todavía no está conectado/.test(a.error));
-    assert.deepEqual(conexionPlantillas().conectado, false);
+    assert.deepEqual((await conexionPlantillas()).conectado, false);
   });
-  it("con la clave de 360dialog usa su API de plantillas", () => {
+  it("con la clave de 360dialog usa su API de plantillas", async () => {
     limpiar();
     process.env.D360_API_KEY = "clave";
-    const a = accesoPlantillas();
+    const a = (await accesoPlantillas());
     assert.ok("acceso" in a);
     if ("acceso" in a) {
       assert.equal(a.acceso.origen, "360dialog");
       assert.equal(a.acceso.base, "https://waba-v2.360dialog.io");
       assert.equal(a.acceso.cabeceras["D360-API-KEY"], "clave");
     }
-    assert.deepEqual(conexionPlantillas(), { conectado: true, via: "360dialog", motivo: null, numeros: 1 });
+    assert.deepEqual((await conexionPlantillas()), { conectado: true, via: "360dialog", motivo: null, numeros: 1 });
   });
-  it("el sandbox de 360dialog no maneja plantillas", () => {
+  it("el sandbox de 360dialog no maneja plantillas", async () => {
     limpiar();
     process.env.D360_API_KEY = "clave";
     process.env.D360_SANDBOX = "1";
-    const a = accesoPlantillas();
+    const a = (await accesoPlantillas());
     assert.ok("error" in a && /sandbox/.test(a.error));
   });
-  it("con Meta directo hace falta además el identificador de la cuenta", () => {
+  it("con Meta directo hace falta además el identificador de la cuenta", async () => {
     limpiar();
     process.env.WHATSAPP_TOKEN = "token";
-    const sin = accesoPlantillas();
+    const sin = (await accesoPlantillas());
     assert.ok("error" in sin && /WHATSAPP_WABA_ID/.test(sin.error));
     process.env.WHATSAPP_WABA_ID = "123456";
-    const con = accesoPlantillas();
+    const con = (await accesoPlantillas());
     assert.ok("acceso" in con && con.acceso.origen === "meta" && con.acceso.base === "https://graph.facebook.com/v23.0" && con.acceso.waba === "123456");
     process.env.WHATSAPP_WABA_ID = "no-es-un-numero";
-    assert.ok("error" in accesoPlantillas());
+    assert.ok("error" in (await accesoPlantillas()));
   });
 });

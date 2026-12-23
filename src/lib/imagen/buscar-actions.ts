@@ -65,7 +65,7 @@ export async function buscarPorImagen(imagen: string, opciones: { ambitos?: Ambi
   let aviso: string | null = null;
 
   if (opciones.conIA !== false) {
-    if (!proveedorTexto()) {
+    if (!(await proveedorTexto())) {
       aviso = "No hay una IA conectada: se muestran solo las fotos parecidas.";
     } else {
       const consumo = { operacion: "busqueda_imagen", modulo: "imagen", usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email } };

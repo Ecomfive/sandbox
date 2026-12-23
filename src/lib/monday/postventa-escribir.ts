@@ -4,6 +4,7 @@
 // ese ítem. Una venida de Monday se actualiza en el suyo. Nada de esto frena ni deshace lo guardado en el sistema: si Monday falla, queda anotado en
 // `monday_error` y la tarea `monday` lo reintenta.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { normalizar } from "../finanzas/clasificacion";
@@ -234,7 +235,7 @@ async function escribirCampos(supabase: SupabaseClient, meta: MetaTablero, itemI
 
 /** Sube un archivo a la columna Adjunto de un ítem (la API de archivos de Monday va aparte y en `multipart`). */
 async function subirArchivo(mondayId: string, columnaId: string, archivo: Blob, nombre: string) {
-  const token = process.env.MONDAY_API_TOKEN?.trim();
+  const token = (await credenciales()).MONDAY_API_TOKEN?.trim();
   if (!token || !/^[0-9]{1,20}$/.test(mondayId) || !/^[A-Za-z0-9_]+$/.test(columnaId)) throw new Error("No se puede subir el archivo a Monday.");
   const cuerpo = new FormData();
   cuerpo.append("query", `mutation ($file: File!) { add_file_to_column(item_id: ${mondayId}, column_id: "${columnaId}", file: $file) { id } }`);
@@ -319,7 +320,7 @@ export type ResultadoMonday = { ok: true } | { error: string } | { omitido: true
  * alguien ya la había escrito a mano allá, se une a ese ítem en vez de crear otro (y toma su Estado si aquí nadie lo había movido).
  */
 export async function crearCasoEnMonday(supabase: SupabaseClient, itemId: string): Promise<ResultadoMonday> {
-  if (!mondayConfigurado()) return { omitido: true };
+  if (!(await mondayConfigurado())) return { omitido: true };
   const ahora = new Date().toISOString();
   const hace5 = new Date(Date.now() - 5 * 60_000).toISOString();
   const { data: apartada, error } = await supabase
@@ -411,7 +412,7 @@ async function anotarEnvio(supabase: SupabaseClient, fila: Obj, campos: readonly
 
 /** Lleva a Monday lo que cambió de una solicitud. Una del sistema que todavía no está allá, se crea con todo. */
 export async function reflejarCasoEnMonday(supabase: SupabaseClient, itemId: string, campos: CampoReflejado[]): Promise<ResultadoMonday> {
-  if (!mondayConfigurado() || !campos.length) return { omitido: true };
+  if (!(await mondayConfigurado()) || !campos.length) return { omitido: true };
   const { data } = await supabase.from("mon_postventa").select("*").eq("item_id", itemId).maybeSingle();
   if (!data) return { omitido: true };
   const fila = data as Obj;
@@ -433,7 +434,7 @@ export async function reflejarCasoEnMonday(supabase: SupabaseClient, itemId: str
 
 /** Una actualización escrita en el sistema, como actualización del ítem en Monday. `notaId`: la nota del sistema, para no traerla de vuelta. */
 export async function comentarEnMonday(supabase: SupabaseClient, itemId: string, texto: string, notaId?: string | null): Promise<ResultadoMonday> {
-  if (!mondayConfigurado()) return { omitido: true };
+  if (!(await mondayConfigurado())) return { omitido: true };
   const { data } = await supabase.from("mon_postventa").select("*").eq("item_id", itemId).maybeSingle();
   if (!data) return { omitido: true };
   const mondayId = itemDeMonday(data as Obj);
@@ -450,7 +451,7 @@ export async function comentarEnMonday(supabase: SupabaseClient, itemId: string,
 
 /** Las solicitudes del sistema que todavía no están en Monday y los cambios que fallaron. Devuelve qué hizo, o "". Sin la 1013, nada. */
 export async function enviarPendientesAMonday(supabase: SupabaseClient, limite: number): Promise<string> {
-  if (!mondayConfigurado()) return "";
+  if (!(await mondayConfigurado())) return "";
   const { data, error } = await supabase.from("mon_postventa").select("item_id").eq("origen", "sistema").is("monday_id", null).is("archivado_en", null).order("creado_monday").limit(200);
   if (error) return "";
   let enviadas = 0;

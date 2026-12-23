@@ -1,9 +1,10 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { after, NextResponse } from "next/server";
 import { extraerCapturas, extraerNotas } from "@/lib/instagram/extraer";
 import { firmaValida, tokenDeVerificacionValido } from "@/lib/instagram/firma";
 import { guardarCapturas, guardarNotas } from "@/lib/instagram/guardar";
 import { esDelEquipo, remitentesPermitidos } from "@/lib/instagram/remitentes";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enEspacioDelAviso, espacioDeLaDireccion } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 // Copiar un video de varios MB puede tardar: el trabajo sigue después de contestarle a Meta.
@@ -20,7 +21,7 @@ const MAX_CUERPO = 1_000_000;
  */
 async function atenderGet(request: Request) {
   const p = new URL(request.url).searchParams;
-  if (p.get("hub.mode") !== "subscribe" || !tokenDeVerificacionValido(p.get("hub.verify_token"), process.env.INSTAGRAM_VERIFY_TOKEN)) {
+  if (p.get("hub.mode") !== "subscribe" || !tokenDeVerificacionValido(p.get("hub.verify_token"), (await credenciales()).INSTAGRAM_VERIFY_TOKEN)) {
     return new NextResponse("Forbidden", { status: 403 });
   }
   return new NextResponse(p.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
@@ -31,7 +32,7 @@ async function atenderPost(request: Request) {
   if (largo > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const crudo = await request.text();
   if (crudo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
-  if (!firmaValida(crudo, request.headers.get("x-hub-signature-256"), process.env.INSTAGRAM_APP_SECRET)) {
+  if (!firmaValida(crudo, request.headers.get("x-hub-signature-256"), (await credenciales()).INSTAGRAM_APP_SECRET)) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
@@ -43,7 +44,7 @@ async function atenderPost(request: Request) {
   }
 
   // Solo lo que mandan las cuentas del equipo (auditoría 27 oct 2026): el resto se ignora sin guardar nada.
-  const permitidos = remitentesPermitidos();
+  const permitidos = remitentesPermitidos(await credenciales());
   const capturas = extraerCapturas(aviso).filter((c) => esDelEquipo(c.remitenteId, permitidos));
   const notas = extraerNotas(aviso).filter((n) => esDelEquipo(n.remitenteId, permitidos));
   if (capturas.length > 0 || notas.length > 0) {
@@ -56,5 +57,5 @@ async function atenderPost(request: Request) {
   return NextResponse.json({ recibidas: capturas.length, notas: notas.length });
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
-export const POST = enEspacioPrincipal(atenderPost);
+export const GET = enEspacioDelAviso(espacioDeLaDireccion, atenderGet);
+export const POST = enEspacioDelAviso(espacioDeLaDireccion, atenderPost);

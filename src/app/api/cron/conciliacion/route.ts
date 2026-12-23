@@ -1,5 +1,5 @@
 import { manejarCron } from "@/lib/tareas/ruta";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 // El trabajo se corta a los 45 s (`PRESUPUESTO_MS`) y lo que falta sigue en la próxima ejecución.
@@ -9,4 +9,4 @@ function atenderGet(request: Request) {
   return manejarCron(request, "conciliacion");
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("conciliacion", atenderGet);

@@ -391,7 +391,7 @@ async function envioDropDeOrden(
   numero: string,
 ): Promise<{ envio: EnvioDrop | null; motivo: string | null; icomfly: EstadoIcomfly | null; icomflyMotivo: string | null }> {
   if (!tienda || !numero) return { envio: null, motivo: "El pedido no viene de Shopify.", icomfly: null, icomflyMotivo: null };
-  const app = appDeTienda(tienda.nombre);
+  const app = await appDeTienda(tienda.nombre);
   // Shopify (el envío que cargó Drop) e iComfly (lo que marca Drop: entregado, guía…) a la vez; si uno falla, el otro se muestra igual.
   const [shopify, icomfly] = await Promise.all([
     app
@@ -484,7 +484,7 @@ export async function escrituraDeOrden(
   if (!numero) return no("El pedido no tiene número de Shopify.");
   const { data, error } = await supabase.from("tiendas").select("escribe_shopify").eq("id", tienda.id).maybeSingle();
   if (error || !data?.escribe_shopify) return no(`${tienda.nombre} todavía no escribe en Shopify: lo enciende un administrador en Tiendas Shopify.`);
-  if (!appDeTienda(tienda.nombre)) return no(`Faltan las claves de ${tienda.nombre} en Vercel.`);
+  if (!(await appDeTienda(tienda.nombre))) return no(`Faltan las claves de ${tienda.nombre} en Vercel.`);
   const [usadas, { data: pais }] = await Promise.all([
     unidadId ? etiquetasUsadas(unidadId, supabase) : Promise.resolve([] as string[]),
     supabase.from("paises").select("codigo").eq("id", paisId).maybeSingle(),

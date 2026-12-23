@@ -78,8 +78,8 @@ export default async function LandingPage({ params }: { params: Promise<{ id: st
         origen={sel ? `SEL-${String(sel.numero).padStart(4, "0")} · ${sel.codigo_fuente}` : null}
         ofertas={ofertas}
         puedeEscribir={!usuario.modulosSoloLectura.includes("generador-landings")}
-        gemini={geminiConectado()}
-        tiendaShopify={shopifyConectado() ? tiendaShopify() : null}
+        gemini={(await geminiConectado())}
+        tiendaShopify={(await shopifyConectado()) ? (await tiendaShopify()) : null}
       />
     </Pagina>
   );

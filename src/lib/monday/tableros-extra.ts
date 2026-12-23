@@ -35,7 +35,7 @@ export const esTableroDeDevoluciones = (nombre: string) => /^devoluc/i.test(nomb
 
 /** Lee los tableros de los repartidores que alcancen antes de `limite`. Sin la migración 0282 o sin tableros, no hace nada. */
 export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite: number): Promise<string> {
-  if (!mondayConfigurado()) return "";
+  if (!(await mondayConfigurado())) return "";
   // Solo los de despachos: el de cambios y reembolsos (clase «postventa», migración 0290) lo lee `postventa.ts`. Sin la 0290 no hay columna `clase`.
   // `prueba` (migración 0363): el tablero de prueba del panel del repartidor. Sin la 0363, sin esa columna.
   const consulta = (conClase: boolean, conPrueba: boolean) => {

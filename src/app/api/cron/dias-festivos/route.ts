@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { enviarAvisoFestivos } from "@/lib/festivos/enviar-servidor";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 /**
  * Aviso de días festivos (17 dic 2026): a principio de año, desde el 2 de enero (hora de Panamá) y durante enero, le manda a cada persona marcada en Configuración › «Días festivos»
@@ -19,4 +19,4 @@ async function atenderGet(request: Request) {
   return NextResponse.json({ enviados: r.enviados.length, yaEnviado: r.yaEnviado.length, fallos: r.fallos.length, sinDatos: r.sinDatos, sinMigracion: r.sinMigracion ?? false });
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("dias-festivos", atenderGet);

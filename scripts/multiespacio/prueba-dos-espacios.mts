@@ -6,7 +6,7 @@
 //
 // Uso: compilar con NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 y las dos claves de Supabase = CLAVE (64 letras); luego
 //   CLAVE=… npx tsx scripts/multiespacio/prueba-dos-espacios.mts [carpeta-del-informe] [parte]
-// Partes, cada una con su base y su servidor, para correrlas a la vez: `ver` (pantallas), `colarse` (cookie cambiada, persona sin espacio), `ataque-1`…`ataque-3` (acciones), `control-ve` y `control-cambia`. Sin parte, todo seguido.
+// Partes, cada una con su base y su servidor, para correrlas a la vez: `ver` (pantallas), `colarse` (cookie cambiada, persona sin espacio), `conexiones` (las claves propias del espacio nuevo), `ataque-1`…`ataque-3` (acciones), `control-ve` y `control-cambia`. Sin parte, todo seguido.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
@@ -14,14 +14,16 @@ import { join, relative, sep } from "node:path";
 import { crearBaseConReintentos } from "./base-local.mjs";
 import { crearServidor } from "../preview/postgrest.mjs";
 import { cookieSesion } from "../preview/sesion.mjs";
+import { SERVICIOS_CONEXION, variableDe } from "../../src/lib/espacios/catalogo-conexiones";
 import { MODULOS } from "../../src/lib/modulos";
 import { ESPACIO_1_ID as E1 } from "../../src/lib/espacios/constantes";
+import { vecesQueNombra } from "../../src/lib/espacios/nombres-principal";
 
 const RAIZ = process.cwd();
 const SALIDA = process.argv[2] ?? join(RAIZ, ".preview", "dos-espacios");
 const CLAVE = process.env.CLAVE ?? "";
 const PARTE = process.argv[3] ?? "todo";
-const orden = ["todo", "ver", "ataque-1", "ataque-2", "ataque-3", "control-ve", "colarse", "control-cambia"].indexOf(PARTE);
+const orden = ["todo", "ver", "ataque-1", "ataque-2", "ataque-3", "control-ve", "colarse", "control-cambia", "conexiones"].indexOf(PARTE);
 if (orden < 0) throw new Error(`No hay parte «${PARTE}»`);
 const toca = (p: string) => PARTE === "todo" || PARTE.startsWith(p);
 const trozo = PARTE.startsWith("ataque-") ? Number(PARTE.slice(7)) - 1 : null;
@@ -119,9 +121,14 @@ const pedidasAlAlmacen: string[] = [];
 const { servidor } = await crearServidor(db, { log: join(SALIDA, "base.log"), clave: CLAVE, espacios: true, puertoAnunciado: PUERTO_COMPILADO });
 servidor.prependListener("request", (r) => { if (r.url?.startsWith("/storage/")) pedidasAlAlmacen.push(`${r.method} ${decodeURIComponent(r.url)}`); });
 await new Promise<void>((ok) => servidor.listen(PUERTO_BASE, "127.0.0.1", ok));
+// El Espacio 1 tiene TODAS sus conexiones puestas en el servidor, como en Vercel, y cada clave lleva la marca: si el espacio nuevo usara una, saldría a internet (queda anotado) o se vería.
+const delUno: Record<string, string> = {};
+if (!PARTE.startsWith("control"))
+  for (const s of SERVICIOS_CONEXION) for (const c of s.campos) delUno[variableDe(c.variable, s.repetible === "pais" ? "PA" : s.repetible === "numero" ? "50761234567" : "UNO")] =
+    c.formato === "dominio-shopify" ? "tienda-del-uno.myshopify.com" : c.formato === "clave" ? `FUGA-${c.variable.replace(/\W/g, "")}-987654` : c.formato === "telefono" ? "+50761234567" : c.formato === "numeros" ? "987654" : c.formato === "texto" ? "FUGA empresa" : "fuga@x.test";
 const next = spawn(process.execPath, ["--require", join(RAIZ, "scripts/multiespacio/solo-local.cjs"), "node_modules/next/dist/bin/next", "start", "-p", String(PUERTO), "-H", "127.0.0.1"], {
   cwd: RAIZ,
-  env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${PUERTO_COMPILADO}`, PUERTO_BASE: String(PUERTO_BASE), NEXT_PUBLIC_SUPABASE_ANON_KEY: CLAVE, SUPABASE_SERVICE_ROLE_KEY: CLAVE, MULTIESPACIO_ACTIVO: "1", MULTIESPACIO_CREAR: "1", SALIDAS_LOG: join(SALIDA, "salidas.log"), NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, ...delUno, INTEGRACIONES_TOKEN_KEY: "ab".repeat(32), CRON_SECRET: "secreto-de-la-prueba-de-crons", NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${PUERTO_COMPILADO}`, PUERTO_BASE: String(PUERTO_BASE), NEXT_PUBLIC_SUPABASE_ANON_KEY: CLAVE, SUPABASE_SERVICE_ROLE_KEY: CLAVE, MULTIESPACIO_ACTIVO: "1", MULTIESPACIO_CREAR: "1", SALIDAS_LOG: join(SALIDA, "salidas.log"), NEXT_TELEMETRY_DISABLED: "1" },
 });
 const registro: string[] = [];
 for (const s of [next.stdout, next.stderr]) s.on("data", (d) => { registro.push(String(d)); appendFileSync(join(SALIDA, "next.log"), d); });
@@ -186,6 +193,9 @@ const deDos = galleta(DOS, "dos@x.test");
 const donde = (c: string) => { const m = c.match(MARCA)!; return c.slice(Math.max(0, m.index! - 70), m.index! + 50).replace(/\s+/g, " "); };
 const esError = (r: { estado: number; cuerpo: string }) => r.estado === 0 || r.estado >= 500 || (r.estado === 200 && /__next_error__|data-dgst="\d+"|\$RX\("[^"]+","\d+/.test(r.cuerpo));
 
+// El cambio del día y el buscador de ciudades son públicos y van sin clave. A Monday sale una vez, con la clave que el propio espacio nuevo escribe en «conexiones».
+const PUBLICAS = ["open.er-api.com", "geocoding-api.open-meteo.com", ...(PARTE === "todo" ? ["api.monday.com"] : [])];
+const salidas = () => (existsSync(join(SALIDA, "salidas.log")) ? [...new Set(readFileSync(join(SALIDA, "salidas.log"), "utf8").trim().split("\n"))].filter((h) => h && !PUBLICAS.includes(h)) : []);
 let vistas: any[] = [], deApi: any[] = [];
 const errores = () => { const l = registro.join(""); return [...new Set(l.match(/sin espacio de trabajo[^\n]*/g) ?? [])]; };
 if (toca("ver")) {
@@ -197,10 +207,16 @@ const lecturas = [...readFileSync(join(RAIZ, "src/app/api/lecturas/route.ts"), "
 for (const con of [[X], [X, X], ["PA", X], [X, "PA", X]])
   deApi.push(...(await porTandas(lecturas, 4, async (que) => ({ r: `/api/lecturas (${que})`, ...(await pedir("/api/lecturas", deDos, { method: "POST", headers: { origin: APP, "content-type": "application/json" }, body: JSON.stringify({ que, con }) })) }))));
 veredicto("VER: ninguna pantalla muestra nada del Espacio 1", vistas.filter((v) => MARCA.test(v.cuerpo)).map((v) => `${v.r}: …${donde(v.cuerpo)}…`), `${vistas.filter((v) => v.estado === 200).length} abiertas, ${vistas.filter((v) => v.estado >= 300 && v.estado < 400).length} llevan a otra, ${vistas.filter((v) => v.estado === 404).length} «no existe»`);
+// Lo que no sale de la base: los textos del propio programa que nombran tiendas o personas de la empresa del Espacio 1.
+// Una clave de datos del programa («"clicksi":0») no es información: es el nombre de un campo.
+const nombran = vistas.map((v) => ({ r: v.r, n: [...new Set(vecesQueNombra(v.cuerpo).filter((m) => !/^\\?":/.test(v.cuerpo.slice(m.donde + m.nombre.length))).map((m) => `${m.nombre}: «${v.cuerpo.slice(Math.max(0, m.donde - 50), m.donde + 40).replace(/\s+/g, " ")}»`))] })).filter((x) => x.n.length);
+writeFileSync(join(SALIDA, "nombres.json"), JSON.stringify(nombran, null, 1));
+veredicto("VER: ninguna pantalla nombra tiendas ni personas de la empresa del Espacio 1", nombran.map((x) => `${x.r}: ${x.n.length} veces, p. ej. ${x.n[0]}`));
 veredicto("VER: ninguna ruta de API ni exportación trae nada del Espacio 1", deApi.filter((v) => MARCA.test(v.cuerpo)).map((v) => `${v.r}: …${donde(v.cuerpo)}…`), `${apis.length} rutas y ${lecturas.length} lecturas; ${deApi.filter((v) => v.estado === 200).length} respuestas con 200`);
 veredicto("Las pantallas abren en un espacio vacío, sin errores", vistas.filter(esError).map((v) => `${v.r}: ${v.estado}`));
 veredicto("Ninguna consulta de quien es del espacio llegó sin espacio", errores());
 veredicto("Mirar no cambió nada del Espacio 1", distintas(antes, await huella()));
+veredicto("CONEXIONES: con todas las claves del Espacio 1 puestas, mirar no llamó a ningún servicio de fuera", salidas());
 }
 if (toca("colarse")) {
 paso("intentos de colarse");
@@ -212,7 +228,48 @@ const cambio = await llamar(accion("cambiarEspacio"), deDos, [E1]);
 const inventado = await llamar(accion("cambiarEspacio"), deDos, ["00000000-0000-4000-8000-00000000dead"]);
 const limpio = (s: string) => s.replace(/"b":"[^"]+"|"?\$?[0-9a-f]{20,}"?/g, "");
 veredicto("Pedir pasar al Espacio 1 falla, y contesta igual que con uno que no existe", cambio.galletas.some((g) => g.startsWith("espacio_actual")) || limpio(cambio.cuerpo) !== limpio(inventado.cuerpo) ? [cambio.cuerpo.slice(0, 200), inventado.cuerpo.slice(0, 200)] : []);
+
 veredicto("Intentar colarse no cambió nada del Espacio 1", distintas(antes, await huella()));
+}
+
+if (toca("conexiones")) {
+paso("las conexiones propias del espacio nuevo");
+// Las conexiones propias: quien administra el espacio nuevo pone las suyas; quedan cifradas, no vuelven a salir, no se ven desde el Espacio 1 y el Espacio 1 no las puede cambiar.
+const SUYA = "clave-secreta-del-dos-0123456789";
+const guardada = await llamar(accion("guardarConexion"), deDos, ["giphy", "", { GIPHY_API_KEY: SUYA }]);
+const fila = (await q(`select workspace_id, valor_cifrado from espacio_conexiones where variable = 'GIPHY_API_KEY' and workspace_id = $1`, [E2]))[0];
+veredicto("CONEXIONES: el espacio nuevo guarda la suya, cifrada", fila && !fila.valor_cifrado.includes(SUYA) && !guardada.cuerpo.includes(SUYA) ? [] : [`${guardada.estado} ${guardada.cuerpo.slice(0, 300)}`]);
+const suPantalla = await pedir("/conexiones", deDos), laDelUno = await pedir("/conexiones", deUno);
+veredicto("CONEXIONES: la pantalla dice que está, sin enseñar la clave", suPantalla.estado === 200 && /Giphy/.test(suPantalla.cuerpo) && /Conectado/.test(suPantalla.cuerpo) && !suPantalla.cuerpo.includes(SUYA) && !MARCA.test(suPantalla.cuerpo) ? [] : [`${suPantalla.estado}`]);
+veredicto("CONEXIONES: el Espacio 1 no ve las del nuevo", laDelUno.estado === 200 && !/Giphy/.test(laDelUno.cuerpo) && !laDelUno.cuerpo.includes(SUYA) ? [] : [`${laDelUno.estado}`]);
+// CAPTURA=1: además, fotos de la pantalla de Conexiones (con el Chrome del equipo) en la carpeta del informe.
+if (process.env.CAPTURA) {
+  const { chromium } = await import("playwright");
+  const navegador = await chromium.launch({ channel: "chrome" });
+  for (const [nombre, ancho] of [["escritorio", 1280], ["celular", 390]] as const) {
+    const contexto = await navegador.newContext({ viewport: { width: ancho, height: 900 } });
+    await contexto.addCookies(deDos.split("; ").map((c) => ({ name: c.slice(0, c.indexOf("=")), value: c.slice(c.indexOf("=") + 1), url: APP })));
+    const hoja = await contexto.newPage();
+    await hoja.goto(`${APP}/conexiones`, { waitUntil: "domcontentloaded" });
+    await hoja.waitForTimeout(3000);
+    await hoja.getByRole("button", { name: "Conectar", exact: true }).first().click({ timeout: 8000 }).catch(() => {});
+    await hoja.screenshot({ path: join(SALIDA, `conexiones-${nombre}.png`) });
+    await hoja.getByRole("tab", { name: /Tareas/ }).click({ timeout: 8000 }).catch(() => {});
+    await hoja.screenshot({ path: join(SALIDA, `tareas-${nombre}.png`) });
+  }
+  await navegador.close();
+}
+await llamar(accion("quitarConexion"), deUno, ["giphy", ""]);
+await llamar(accion("guardarConexion"), deUno, ["giphy", "", { GIPHY_API_KEY: "cambiada-por-el-uno" }]);
+await llamar(accion("guardarConexion"), galleta(NADIE, "nadie@x.test", E2), ["giphy", "", { GIPHY_API_KEY: "cambiada-por-nadie" }]);
+const despuesDe = (await q(`select valor_cifrado from espacio_conexiones where variable = 'GIPHY_API_KEY' and workspace_id = $1`, [E2]))[0];
+veredicto("CONEXIONES: ni el Espacio 1 ni alguien sin espacio la cambian ni la quitan", despuesDe?.valor_cifrado === fila?.valor_cifrado ? [] : ["cambió"]);
+const ajena = await llamar(accion("guardarConexion"), deDos, ["shopify", "Robada", { "SHOPIFY_{X}_DOMINIO": "tienda-del-uno.myshopify.com", "SHOPIFY_{X}_CLIENT_ID": "abcd1234", "SHOPIFY_{X}_CLIENT_SECRET": "abcd1234abcd" }]);
+const elNumero = await llamar(accion("guardarConexion"), deDos, ["whatsapp", "50761234567", { "D360_API_KEY_{X}": "abcd1234abcd" }]);
+veredicto("CONEXIONES: no puede quedarse con la tienda ni el número del Espacio 1, y no se le dice de quién son", [ajena, elNumero].filter((r) => !/ya está conectado al sistema/.test(r.cuerpo) || MARCA.test(r.cuerpo)).map((r) => r.cuerpo.slice(0, 300)));
+const mala = await llamar(accion("guardarConexion"), deDos, ["monday", "", { MONDAY_API_TOKEN: "una-clave-que-no-sirve" }]);
+veredicto("CONEXIONES: una clave que la plataforma no acepta no se queda guardada", /No se guardó/.test(mala.cuerpo) && !(await q(`select 1 from espacio_conexiones where variable = 'MONDAY_API_TOKEN' and workspace_id = $1`, [E2])).length ? [] : [mala.cuerpo.slice(0, 300)]);
+veredicto("CONEXIONES: nada de esto cambió el Espacio 1", distintas(antes, await huella()));
 }
 
 // ───────── Las acciones: a cada una se le pasan los ids del Espacio 1 de las formas en que las llama la app
@@ -271,9 +328,7 @@ veredicto("Y quien ataca conservó su acceso", ataque.sinAcceso > ataque.total *
 const despues = await huella();
 veredicto("CAMBIAR y BORRAR: el Espacio 1 quedó idéntico, tabla por tabla", distintas(antes, despues), `${antes.size} comparadas`);
 veredicto("ARCHIVOS: no se pidió ninguno del Espacio 1", pedidasAlAlmacen.filter((p) => /FUGA/.test(p)), `${pedidasAlAlmacen.length - previoAlmacen} peticiones al almacenamiento durante el ataque`);
-// El cambio del día y el buscador de ciudades son públicos y van sin clave.
-const salidas = existsSync(join(SALIDA, "salidas.log")) ? [...new Set(readFileSync(join(SALIDA, "salidas.log"), "utf8").trim().split("\n"))].filter((h) => !["open.er-api.com", "geocoding-api.open-meteo.com"].includes(h)) : [];
-veredicto("CONEXIONES: el espacio nuevo no llamó a ningún servicio de fuera", salidas);
+veredicto("CONEXIONES: el espacio nuevo no llamó a ningún servicio de fuera", salidas());
 }
 
 // ───────── Control: la misma batería con alguien del Espacio 1 SÍ ve y SÍ cambia (si no, la prueba no probaría nada)

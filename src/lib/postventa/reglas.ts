@@ -6,6 +6,7 @@
 // Monday tenía estas reglas, pero 12 ya no corrían: dependían de la columna «Tipo», que se borró del tablero.
 
 import { normalizar } from "@/lib/finanzas/clasificacion";
+import { opcionesPropias, type ListasEspacio } from "@/lib/espacios/listas";
 import type { TipoPostventa } from "@/lib/monday/postventa";
 
 export interface Etiqueta {
@@ -37,6 +38,9 @@ export const TIENDAS: Etiqueta[] = [
   { nombre: "NUVO", color: "#333333" },
   { nombre: "CLICKSI", color: "#ffcb00" },
 ];
+
+/** Las tiendas que se eligen en este espacio: las de arriba son las del Espacio 1. */
+export const tiendasDePostventa = (l: ListasEspacio): Etiqueta[] => (l.principal ? TIENDAS : opcionesPropias(l.tiendas));
 
 /** «Responsable» (25 nov 2026): quién causó la solicitud. Cliente = fue su decisión; Tienda = la tienda envió mal el producto. */
 export const CAUSAS: Etiqueta[] = [

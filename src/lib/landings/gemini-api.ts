@@ -1,4 +1,5 @@
 // Solo se importa desde acciones y páginas del servidor: usa la clave GEMINI_API_KEY.
+import { credenciales } from "@/lib/espacios/credenciales";
 import { registrarConsumo, type ContextoConsumo } from "@/lib/ia/consumo";
 import { costoImagen } from "@/lib/ia/precios";
 import { cuerpoPedido, extraerImagen, mensajeError, MODELO_IMAGEN, type RespuestaImagen } from "./gemini";
@@ -6,13 +7,13 @@ import { cuerpoPedido, extraerImagen, mensajeError, MODELO_IMAGEN, type Respuest
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
 /** Hay clave de Gemini configurada (`GEMINI_API_KEY`, nunca `NEXT_PUBLIC_`). */
-export const geminiConectado = () => !!process.env.GEMINI_API_KEY?.trim();
+export const geminiConectado = async () => !!(await credenciales()).GEMINI_API_KEY?.trim();
 
 export const modeloImagen = () => process.env.GEMINI_IMAGE_MODEL?.trim() || MODELO_IMAGEN;
 
 /** Pide una imagen a Gemini. Devuelve la imagen en base64 o el error en palabras de quien usa el sistema. Nunca lanza. */
 export async function generarImagen(prompt: string, referencias: { mime: string; base64: string }[], proporcion: string, consumo?: ContextoConsumo): Promise<RespuestaImagen> {
-  const clave = process.env.GEMINI_API_KEY?.trim();
+  const clave = (await credenciales()).GEMINI_API_KEY?.trim();
   if (!clave) return { error: "Falta conectar Gemini (la clave GEMINI_API_KEY)." };
   const modelo = modeloImagen();
   // Gemini no devuelve el costo: cada imagen que llega se anota con su precio estimado; un pedido que falla no cuesta.

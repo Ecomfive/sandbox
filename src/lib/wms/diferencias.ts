@@ -55,6 +55,8 @@ export type Tienda = (typeof TIENDAS)[number];
 export const esTienda = (v: unknown): v is Tienda => TIENDAS.includes(v as Tienda);
 /** Las que pueden asumir una merma: a Clicksi se le cobra en su factura, con pruebas. */
 export const TIENDAS_QUE_ASUMEN = TIENDAS.filter((t) => t !== "Clicksi");
+/** Las tiendas de la lista son del Espacio 1 (la base solo admite esas): en otro espacio lo asume la propia empresa. */
+export const tiendasDeDiferencia = (principal: boolean, asumen: boolean): readonly Tienda[] => (principal ? (asumen ? TIENDAS_QUE_ASUMEN : TIENDAS) : ["ECOMFIVE"]);
 
 /** Desde cuántas unidades faltantes la foto es obligatoria en Recepción (con eso se hace el reclamo). */
 export const FALTANTE_CON_FOTO = 50;

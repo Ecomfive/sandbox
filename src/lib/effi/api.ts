@@ -11,6 +11,7 @@
  * - Hasta 100 por página (1000 en los «detalle_…») y 120 peticiones por minuto por llave (429 con `Retry-After`).
  */
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { tarifasDeArticulo } from "./articulos";
 
 export const EFFI_API = "https://effi.com.co/api";
@@ -28,8 +29,8 @@ export function mensajeErrorEffi(status: number, mensaje?: string | null): strin
   return mensaje?.trim() || `Effi respondió con el error ${status}.`;
 }
 
-export function llaveEffi(): string | null {
-  const k = process.env.EFFI_API_KEY?.trim();
+export async function llaveEffi(): Promise<string | null> {
+  const k = (await credenciales()).EFFI_API_KEY?.trim();
   return k ? k : null;
 }
 
@@ -40,7 +41,7 @@ export async function consultarEffi<T = Record<string, unknown>>(
   recurso: string,
   params: Record<string, string | number> = {},
 ): Promise<RespuestaEffi<T>> {
-  const llave = llaveEffi();
+  const llave = await llaveEffi();
   if (!llave) return { ok: false, status: 0, error: "Falta la llave de Effi (variable EFFI_API_KEY en Vercel)." };
   const url = new URL(`${EFFI_API}/${recurso}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
@@ -81,7 +82,7 @@ export async function consultarEffi<T = Record<string, unknown>>(
  * él Effi responde 403. No se reintenta: un PUT repetido no hace daño, pero se avisa a la persona en vez de insistir.
  */
 export async function modificarEffi<T = Record<string, unknown>>(recurso: string, cuerpo: Record<string, unknown>): Promise<{ ok: true; data: T } | { ok: false; error: string; status: number }> {
-  const llave = llaveEffi();
+  const llave = await llaveEffi();
   if (!llave) return { ok: false, status: 0, error: "Falta la llave de Effi (variable EFFI_API_KEY en Vercel)." };
   let res: Response;
   try {
