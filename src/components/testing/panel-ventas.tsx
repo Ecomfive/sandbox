@@ -2,9 +2,9 @@
 
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco } from "@/components/ui/field";
-import { ETIQUETA_TIPO, deQueCorto, queBuscar, sugerirParaProducto, type CaraSugerida, type GrupoTests, type HistorialTests, type ProductoVendido, type QueBuscar, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
+import { ETIQUETA_TIPO, deQueCorto, queBuscar, textoDelPeriodo, sugerirParaProducto, type CaraSugerida, type GrupoTests, type HistorialTests, type ProductoVendido, type QueBuscar, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
 
-type Parte = "buscar" | "productos" | "angulos" | "ganchos" | "formatos" | "tests";
+type Parte = "buscar" | "productos" | "apagados" | "angulos" | "ganchos" | "formatos" | "tests";
 
 const MONEDA = (n: number) => `$${n.toFixed(2)}`;
 const nombreDe = (s: SenalVenta) => (s.deQue ? `${s.nombre} · ${deQueCorto(s.deQue)}` : s.nombre);
@@ -202,8 +202,8 @@ function QueBuscarVista({ q }: { q: QueBuscar }) {
             <span className="font-medium">{t.etiqueta}</span>
             <span className="text-muted-foreground">
               {t.tests > 0 ? ` · gana el ${porcentaje(t.tasaTests ?? 0)} de sus tests (${t.winners} de ${t.tests})` : " · todavía sin tests"}
-              {t.parteCompras !== null ? ` · ${Math.round(t.parteCompras * 100)} % de las compras en campañas` : ""}
-              {t.productosVendiendo > 0 ? ` · ${t.productosVendiendo} ${t.productosVendiendo === 1 ? "producto vendiendo" : "productos vendiendo"}` : ""}
+              {t.parteCompras !== null ? ` · ${Math.round(t.parteCompras * 100)} % de las compras de todo el historial` : ""}
+              {t.productosVendiendo > 0 ? ` · ${t.productosVendiendo} ${t.productosVendiendo === 1 ? "producto vendiendo hoy" : "productos vendiendo hoy"}` : ""}
             </span>
           </li>
         ))}
@@ -256,7 +256,7 @@ export function PanelVentas({
 }) {
   if (!senales) return null;
   const buscar = partes.includes("buscar") ? queBuscar(senales) : null;
-  const hay = partes.some((p) => (p === "tests" ? !!senales.tests : p === "buscar" ? !!buscar : senales[p].length)) || !!(producto && sugerirParaProducto(producto, senales));
+  const hay = partes.some((p) => (p === "tests" ? !!senales.tests : p === "buscar" ? !!buscar : p === "apagados" ? senales.productosApagados.length : senales[p].length)) || !!(producto && sugerirParaProducto(producto, senales));
   if (!hay) return null;
   return (
     <details className="group rounded-lg border border-border bg-card">
@@ -265,6 +265,7 @@ export function PanelVentas({
         {senales.generadoEn && (
           <span className="text-xs font-normal text-muted-foreground">
             Análisis de campañas del <FechaHora iso={senales.generadoEn} />
+            {senales.periodo ? ` · ${textoDelPeriodo(senales.periodo)}` : ""}
           </span>
         )}
       </summary>
@@ -276,6 +277,16 @@ export function PanelVentas({
             <h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Productos que se venden hoy</h3>
             <ul className="m-0 list-none divide-y divide-border p-0">
               {senales.productos.map((p) => (
+                <FilaProducto key={p.nombre} p={p} verDinero={verDinero} />
+              ))}
+            </ul>
+          </div>
+        )}
+        {partes.includes("apagados") && senales.productosApagados.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendieron bien en el historial y hoy no tienen campaña</h3>
+            <ul className="m-0 list-none divide-y divide-border p-0">
+              {senales.productosApagados.map((p) => (
                 <FilaProducto key={p.nombre} p={p} verDinero={verDinero} />
               ))}
             </ul>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
+import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, textoDelPeriodo, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -132,6 +132,7 @@ test("los hallazgos que cruzan con el tipo de producto dicen qué funciona y qu�
 
 const base = (extra: Partial<SenalesDeVentas> = {}): SenalesDeVentas => ({
   generadoEn: "2026-12-23T10:00:00.000Z",
+  periodo: { desde: "2025-11-01", hasta: "2026-12-23", campanas: 1052, videos: 2579, compras: 44608 },
   tests: null,
   angulos: [{ nombre: "Salud digestiva", compras: 40, entregadas: null, cpa: null }],
   ganchos: [],
@@ -139,6 +140,12 @@ const base = (extra: Partial<SenalesDeVentas> = {}): SenalesDeVentas => ({
   productos: [
     { nombre: "SHILAJIT ULTRA", tipo: "suplemento", compras: 1666, entregadas: null, tasa: 0.73, cpa: 5, tope: 10, dentroDelTope: true, enMarcha: true },
     { nombre: "MINI BICICLETA", tipo: "general", compras: 96, entregadas: null, tasa: 0.8, cpa: 8, tope: 10, dentroDelTope: true, enMarcha: true },
+  ],
+  productosApagados: [{ nombre: "VIEJO", tipo: "belleza", compras: 300, entregadas: null, tasa: 0.9, cpa: 6, tope: 10, dentroDelTope: true, enMarcha: false }],
+  tiposHistorial: [
+    { tipo: "suplemento", etiqueta: "Suplementos", compras: 2000, parte: 0.7, productos: 2 },
+    { tipo: "belleza", etiqueta: "Belleza y cuidado", compras: 300, parte: 0.2, productos: 1 },
+    { tipo: "general", etiqueta: "Otros productos", compras: 96, parte: 0.1, productos: 1 },
   ],
   tipos: [
     { tipo: "suplemento", etiqueta: "Suplementos", compras: 1666, parte: 0.9, productos: 1 },
@@ -184,7 +191,7 @@ test("sin datos creativos de su tipo, la sugerencia usa los generales y lo dice;
 test("qué buscar ordena los tipos por lo que ganan en tests y, si no, por lo que se vende", () => {
   const h = historialDeTests([...testsDe(20, 3, "Creatina en cápsulas", "Salud/Bienestar", "Energía"), ...testsDe(20, 12, "Lámpara LED", "Lamparas", "Ahorro")])!;
   const q = queBuscar(base({ tests: h }))!;
-  assert.deepEqual(q.tipos.map((t) => t.tipo), ["general", "suplemento"]);
+  assert.deepEqual(q.tipos.map((t) => t.tipo), ["general", "suplemento", "belleza"]); // belleza no tiene tests: va al final aunque se venda
   assert.equal(q.tipos[0].tasaTests, 0.6);
   assert.equal(queBuscar(null), null);
 });
@@ -227,4 +234,25 @@ test("los rankings por tipo mandan sobre los hallazgos, y lo que nunca funcionó
   assert.deepEqual(sup.evitar.map((e) => e.nombre), ["Regalo"]);
   assert.deepEqual(porTipo.find((t) => t.tipo === "belleza")!.angulos.map((a) => a.nombre), ["Piel más firme"]);
   assert.equal(porTipo.find((t) => t.tipo === "general"), undefined);
+});
+
+test("el análisis de todo el historial separa lo que se vende hoy de lo que vendió bien y hoy está apagado", () => {
+  const g = guardado();
+  g.analisis.enMarcha = { productos: ["A"] } as never;
+  g.analisis.entrega = [ent("Producto A", "A", 100, 0.8, 5), ent("Producto B", "B", 300, 0.9, 6), ent("Chico", "C", 2, 0.9, 5)] as never;
+  g.analisis.resumen = { campanas: 1052, videos: 2579, gasto: 342223, compras: 44608, desde: "2025-11-01", hasta: "2026-12-23", tasaEntrega: 0.84, tasaFuncionaron: 0.61, campanasMedibles: 501 } as never;
+  const s = senalesDeVentas(g);
+  assert.deepEqual(s.productos.map((p) => p.nombre), ["Producto A"]);
+  assert.deepEqual(s.productosApagados.map((p) => p.nombre), ["Producto B"]); // «Chico» tiene menos de 5 compras: no cuenta
+  assert.equal(s.tipos.length, 1);
+  assert.equal(s.tiposHistorial[0].compras, 400); // el historial suma también lo apagado
+  assert.equal(s.periodo?.campanas, 1052);
+  assert.equal(textoDelPeriodo(s.periodo!), "14 meses de historial · 1,052 campañas · 2,579 videos");
+});
+
+test("qué buscar reparte las compras de todo el historial, no solo lo que hoy tiene campaña", () => {
+  const q = queBuscar(base())!;
+  assert.equal(q.tipos.find((t) => t.tipo === "suplemento")!.parteCompras, 0.7);
+  assert.equal(q.tipos.find((t) => t.tipo === "belleza")!.parteCompras, 0.2);
+  assert.equal(q.tipos.find((t) => t.tipo === "belleza")!.productosVendiendo, 0);
 });

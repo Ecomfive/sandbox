@@ -21,5 +21,5 @@ async function cargarHistorialDeTests(supabase: SupabaseClient, paisId: string):
 export async function cargarSenalesDeVentas(supabase: SupabaseClient, paisId: string): Promise<SenalesDeVentas | null> {
   const [guardado, tests] = await Promise.all([leerAnalisisGuardado(supabase, paisId).catch(() => null), cargarHistorialDeTests(supabase, paisId).catch(() => null)]);
   if (guardado) return { ...senalesDeVentas(guardado), tests };
-  return tests ? { generadoEn: null, tests, angulos: [], ganchos: [], formatos: [], productos: [], tipos: [], porTipo: [] } : null;
+  return tests ? { generadoEn: null, periodo: null, tests, angulos: [], ganchos: [], formatos: [], productos: [], productosApagados: [], tiposHistorial: [], tipos: [], porTipo: [] } : null;
 }
