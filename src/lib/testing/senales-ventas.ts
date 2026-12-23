@@ -6,6 +6,21 @@ import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
 import type { FilaVentas, Hallazgo, Rankings } from "@/lib/meta-ads/historico";
 import { familiaDeProducto, type FamiliaProducto } from "@/lib/publicaciones/ia/fotos-base";
 
+/** Con cuántos meses de historial, campañas y videos se hizo el análisis, en una línea. */
+export function textoDelPeriodo(p: PeriodoDelAnalisis): string {
+  const partes: string[] = [];
+  if (p.desde && p.hasta) {
+    const dias = (Date.parse(`${p.hasta}T00:00:00Z`) - Date.parse(`${p.desde}T00:00:00Z`)) / 86_400_000;
+    if (Number.isFinite(dias) && dias >= 0) {
+      const meses = Math.max(1, Math.round(dias / 30.4));
+      partes.push(`${meses} ${meses === 1 ? "mes" : "meses"} de historial`);
+    }
+  }
+  const n = (x: number) => x.toLocaleString("es-PA");
+  partes.push(`${n(p.campanas)} campañas`, `${n(p.videos)} videos`);
+  return partes.join(" · ");
+}
+
 /** Con menos compras que esto, un ángulo, gancho o producto no se recomienda: sería casualidad. */
 export const MIN_COMPRAS_SENAL = 5;
 
@@ -100,14 +115,31 @@ export interface TestsDeTipo {
   angulos: GrupoTests[];
 }
 
+/** Qué periodo cubre el análisis de campañas: todo el historial leído de las cuentas publicitarias. */
+export interface PeriodoDelAnalisis {
+  desde: string | null;
+  hasta: string | null;
+  campanas: number;
+  videos: number;
+  compras: number;
+}
+
 export interface SenalesDeVentas {
   /** De cuándo es el análisis de campañas; null si todavía no hay uno (solo se muestra el historial de tests). */
   generadoEn: string | null;
+  /** Lo que cubre el análisis (por ejemplo, 14 meses y 5 cuentas); null sin análisis. */
+  periodo: PeriodoDelAnalisis | null;
   tests?: HistorialTests | null;
   angulos: SenalVenta[];
   ganchos: SenalVenta[];
   formatos: SenalVenta[];
+  /** Los que se venden hoy: con campaña en marcha. */
   productos: ProductoVendido[];
+  /** Los que vendieron bien en el historial y hoy no tienen campaña en marcha: candidatos a volver. */
+  productosApagados: ProductoVendido[];
+  /** La parte de las compras de cada tipo de producto en TODO el historial (con o sin campaña hoy). */
+  tiposHistorial: TipoVendido[];
+  /** Lo mismo, solo con lo que se vende hoy. */
   tipos: TipoVendido[];
   /** Ángulos, ganchos y formatos que funcionan en cada tipo de producto. */
   porTipo: SenalesDeTipo[];
@@ -149,7 +181,7 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
   const enMarcha = new Set(g.analisis.enMarcha?.productos ?? []);
   const hayMarcha = enMarcha.size > 0;
 
-  const productos: ProductoVendido[] = (g.analisis.entrega ?? [])
+  const todos: ProductoVendido[] = (g.analisis.entrega ?? [])
     .filter((e) => e.compras >= MIN_COMPRAS_SENAL)
     .map((e) => ({
       nombre: e.nombre,
@@ -162,29 +194,38 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
       dentroDelTope: e.cpa !== null && e.cpa <= e.tope,
       enMarcha: !hayMarcha || enMarcha.has(e.clave),
     }))
-    // Lo que se vende hoy: con campaña en marcha; de más a menos compras entregadas.
-    .filter((p) => p.enMarcha)
     .sort((a, b) => (b.entregadas ?? b.compras) - (a.entregadas ?? a.compras));
+  // Lo que se vende hoy: con campaña en marcha (de más a menos compras entregadas). Lo demás, de todo el historial, queda aparte.
+  const productos = todos.filter((p) => p.enMarcha);
+  const productosApagados = todos.filter((p) => !p.enMarcha);
 
-  const total = productos.reduce((s, p) => s + p.compras, 0);
-  const porTipo = new Map<FamiliaProducto, { compras: number; productos: number }>();
-  for (const p of productos) {
-    const t = porTipo.get(p.tipo) ?? { compras: 0, productos: 0 };
-    t.compras += p.compras;
-    t.productos += 1;
-    porTipo.set(p.tipo, t);
-  }
-  const tipos: TipoVendido[] = [...porTipo.entries()]
-    .map(([tipo, t]) => ({ tipo, etiqueta: ETIQUETA_TIPO[tipo], compras: t.compras, parte: total > 0 ? t.compras / total : 0, productos: t.productos }))
-    .sort((a, b) => b.compras - a.compras);
+  /** Reparte las compras de una lista de productos entre los tipos de producto. */
+  const repartirTipos = (lista: readonly ProductoVendido[]): TipoVendido[] => {
+    const total = lista.reduce((s, p) => s + p.compras, 0);
+    const porTipo = new Map<FamiliaProducto, { compras: number; productos: number }>();
+    for (const p of lista) {
+      const t = porTipo.get(p.tipo) ?? { compras: 0, productos: 0 };
+      t.compras += p.compras;
+      t.productos += 1;
+      porTipo.set(p.tipo, t);
+    }
+    return [...porTipo.entries()]
+      .map(([tipo, t]) => ({ tipo, etiqueta: ETIQUETA_TIPO[tipo], compras: t.compras, parte: total > 0 ? t.compras / total : 0, productos: t.productos }))
+      .sort((a, b) => b.compras - a.compras);
+  };
+  const tipos = repartirTipos(productos);
+  const resumen = g.analisis.resumen;
 
   return {
     generadoEn: g.generadoEn,
+    periodo: resumen ? { desde: resumen.desde, hasta: resumen.hasta, campanas: resumen.campanas, videos: resumen.videos, compras: resumen.compras } : null,
     tests: null,
     angulos: mejores(r?.angulos, max),
     ganchos: mejores(r?.ganchos, max),
     formatos: mejores(r?.formatos, max),
     productos: productos.slice(0, 10),
+    productosApagados: productosApagados.slice(0, 8),
+    tiposHistorial: repartirTipos(todos),
     tipos,
     porTipo: senalesPorTipo(g.analisis.hallazgos ?? [], r?.porTipo),
   };
@@ -378,7 +419,7 @@ export interface TipoParaBuscar {
   tests: number;
   winners: number;
   tasaTests: number | null;
-  /** La parte de las compras en campañas que es de este tipo (0 a 1); null sin análisis de campañas. */
+  /** La parte de las compras de todo el historial de campañas que es de este tipo (0 a 1); null sin análisis de campañas. */
   parteCompras: number | null;
   productosVendiendo: number;
 }
@@ -398,10 +439,11 @@ export function queBuscar(s: SenalesDeVentas | null): QueBuscar | null {
   const tipos = (["suplemento", "belleza", "general"] as FamiliaProducto[])
     .map((tipo): TipoParaBuscar => {
       const t = s.tests?.porTipo.find((x) => x.tipo === tipo);
-      const v = s.tipos.find((x) => x.tipo === tipo);
-      return { tipo, etiqueta: ETIQUETA_TIPO[tipo], tests: t?.tests ?? 0, winners: t?.winners ?? 0, tasaTests: t ? t.tasa : null, parteCompras: s.tipos.length ? (v?.parte ?? 0) : null, productosVendiendo: v?.productos ?? 0 };
+      const hoy = s.tipos.find((x) => x.tipo === tipo);
+      const historial = s.tiposHistorial.find((x) => x.tipo === tipo);
+      return { tipo, etiqueta: ETIQUETA_TIPO[tipo], tests: t?.tests ?? 0, winners: t?.winners ?? 0, tasaTests: t ? t.tasa : null, parteCompras: s.tiposHistorial.length ? (historial?.parte ?? 0) : null, productosVendiendo: hoy?.productos ?? 0 };
     })
-    .filter((t) => t.tests > 0 || t.productosVendiendo > 0);
+    .filter((t) => t.tests > 0 || t.productosVendiendo > 0 || (t.parteCompras ?? 0) > 0);
   if (!tipos.length && !s.tests) return null;
   const tasaDe = (t: TipoParaBuscar) => (t.tests >= MIN_TESTS_PARA_ORDENAR && t.tasaTests !== null ? t.tasaTests : -1);
   tipos.sort((a, b) => tasaDe(b) - tasaDe(a) || (b.parteCompras ?? 0) - (a.parteCompras ?? 0));
