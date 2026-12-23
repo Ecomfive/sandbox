@@ -483,7 +483,7 @@ async function traerHistorial(supabase: SupabaseClient, tableroId: string, colum
 
 /** Lee los tableros de cambios y reembolsos (clase «postventa») antes de `limite`. Sin la migración 0290 o sin tableros, no hace nada. */
 export async function sincronizarPostventa(supabase: SupabaseClient, limite: number, fusionar?: Fusionar): Promise<string> {
-  if (!mondayConfigurado()) return "";
+  if (!(await mondayConfigurado())) return "";
   const { data: tableros, error } = await supabase.from("mon_tableros_extra").select("tablero_id, nombre, cursor_actualizado").eq("activo", true).eq("clase", "postventa");
   if (error || !tableros?.length) return "";
   const { data: unidadesData } = await supabase.from("fin_unidades").select("id, nombre");

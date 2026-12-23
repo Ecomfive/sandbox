@@ -38,7 +38,7 @@ export function claseDe(ext: string): ClaseArchivo {
 /** Los enlaces temporales (1 hora) de varios archivos de Monday. Sin token, vacío. */
 export async function enlacesMonday(ids: string[]): Promise<Map<string, string>> {
   const mapa = new Map<string, string>();
-  if (!ids.length || !mondayConfigurado()) return mapa;
+  if (!ids.length || !(await mondayConfigurado())) return mapa;
   for (let i = 0; i < ids.length; i += 50) {
     const json = (await consultarMonday("query ($ids: [ID!]!) { assets(ids: $ids) { id public_url } }", { ids: ids.slice(i, i + 50) }).catch(() => null)) as {
       data?: { assets?: { id: string | number; public_url: string | null }[] };
@@ -156,7 +156,7 @@ export async function copiarPendientes(supabase: SupabaseClient, porCopiar: { as
  * Devuelve qué hizo ("" si nada).
  */
 export async function copiarComprobantesRecientes(supabase: SupabaseClient, limite: number): Promise<string> {
-  if (!mondayConfigurado() || Date.now() > limite - 6_000) return "";
+  if (!(await mondayConfigurado()) || Date.now() > limite - 6_000) return "";
   const desde = new Date(Date.now() - DIAS_COPIA * 86_400_000).toISOString().slice(0, 10);
   const assets = new Map<string, AssetMonday>();
   for (let d = 0; ; d += 1000) {

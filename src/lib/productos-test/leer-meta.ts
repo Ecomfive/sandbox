@@ -73,7 +73,7 @@ export async function leerTestsEnMeta(supabase: SupabaseClient, opciones: { pais
   const tests = (data ?? []) as FilaTest[];
   resumen.tests = tests.length;
   if (!tests.length) return resumen;
-  const token = tokenDeMeta();
+  const token = await tokenDeMeta();
   if (!token) return { ...resumen, sinToken: true, errores: [{ id: "", nombre: "", error: "Falta la clave de Meta (META_ADS_ACCESS_TOKEN)." }] };
 
   for (const t of tests) {

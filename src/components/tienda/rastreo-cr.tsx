@@ -28,7 +28,7 @@ export const PASOS_RASTREO_CR = [
 ];
 
 export const NOTA_RASTREO_CR =
-  "Funciona para los pedidos de Costa Rica que ya tienen guía de Drop. Solo lee las páginas de rastreo: no cambia nada en las transportadoras. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a Hernán.";
+  "Funciona para los pedidos de Costa Rica que ya tienen guía de Drop. Solo lee las páginas de rastreo: no cambia nada en las transportadoras. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a quien administra el sistema.";
 
 const TONO: Record<SituacionRastreo, Tone> = { entregado: "success", devuelto: "destructive", cancelado: "destructive", devolucion: "destructive", novedad: "destructive", reparto: "info", transito: "info", creado: "neutral" };
 

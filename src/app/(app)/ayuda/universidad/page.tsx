@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { anilloFoco } from "@/components/ui/field";
 import { Pagina } from "@/components/ui/pagina";
-import { cursosPara } from "@/lib/ayuda/cursos";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { formatearFecha } from "@/lib/formato";
 import { cargarProgreso, requireSesion } from "../datos-ayuda";
 
@@ -13,7 +13,7 @@ export const metadata = { title: "Universidad" };
 /** Los cursos que la persona puede tomar (los de sus módulos y los generales) con su avance. */
 export default async function UniversidadPage() {
   const usuario = await requireSesion();
-  const cursos = cursosPara(usuario.modulos);
+  const cursos = (await ayudaDelEspacio()).cursosPara(usuario.modulos);
   const progreso = await cargarProgreso(usuario.id);
   const completados = cursos.filter((c) => progreso?.get(c.id)?.completadoEn).length;
   const verProgreso = usuario.modulos.includes("usuarios");

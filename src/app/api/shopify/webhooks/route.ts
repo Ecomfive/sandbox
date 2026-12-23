@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { after, NextResponse } from "next/server";
 import { dispararDesdeWebhook } from "@/lib/confirmacion-ia/servidor";
 import { procesarNotaDelBot } from "@/lib/tienda/nota-bot-servidor";
@@ -8,6 +9,7 @@ import { ordenDeShopify } from "@/lib/finanzas/shopify";
 import { pedidoActual } from "@/lib/finanzas/pedido-actual";
 import { TEMAS_ORDEN, appDelAviso } from "@/lib/ventas/shopify-webhook";
 import { appsDeEntorno, tokenDeApp } from "@/lib/tienda/shopify-app";
+import { enEspacioDelAviso, espacioDeLaTienda } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 // 60 s: después de responder a Shopify, la confirmación con IA analiza la dirección con dos IA (puede tardar unos segundos).
@@ -23,14 +25,14 @@ const MAX_CUERPO = 2_000_000;
  * de esa app (`appDelAviso`). Es idempotente por `X-Shopify-Webhook-Id`; si falla el guardado se borra la marca y se responde 500
  * para que Shopify reintente. El cron sigue rellenando lo que un webhook pierda.
  */
-export async function POST(request: Request) {
+async function atenderPost(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const cuerpo = await request.text();
   if (cuerpo.length > MAX_CUERPO) return new NextResponse("Payload Too Large", { status: 413 });
   const dominio = (request.headers.get("x-shopify-shop-domain") ?? "").trim().toLowerCase();
   // Cada tienda tiene su app del Dev Dashboard (12 nov 2026, Kenku) y firma con el secreto de esa app. El dominio solo elige qué app probar, y la tienda
   // donde se escribe es la de esa misma app (auditoría de seguridad, 7 dic 2026): sin app propia para el dominio o sin su firma, no entra nada.
-  const aviso = appDelAviso(dominio, cuerpo, request.headers.get("x-shopify-hmac-sha256"), appsDeEntorno());
+  const aviso = appDelAviso(dominio, cuerpo, request.headers.get("x-shopify-hmac-sha256"), appsDeEntorno(await credenciales()));
   if (!aviso.ok) {
     // Solo el motivo y el dominio (nunca el cuerpo ni la firma), para ver en los registros de Vercel si a una tienda le faltan sus variables.
     console.warn(`[shopify-webhook] aviso rechazado (${aviso.motivo}) de ${aviso.motivo === "dominio_invalido" ? "(dominio no válido)" : dominio}`);
@@ -70,3 +72,5 @@ export async function POST(request: Request) {
     return new NextResponse("Error", { status: 500 });
   }
 }
+
+export const POST = enEspacioDelAviso(espacioDeLaTienda, atenderPost);

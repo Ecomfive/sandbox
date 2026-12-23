@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ejecutarAgenteCompras } from "@/lib/agentes/compras/ejecutar";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -11,7 +12,7 @@ export const maxDuration = 120;
  * en compras abiertas, y avisa qué pedir antes de que se agote. Solo observa y reporta (no escribe en Compras). Solo lo acepta el cron de
  * Vercel (`CRON_SECRET`).
  */
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
   try {
     const r = await ejecutarAgenteCompras(createServiceClient(), { origen: "cron" });
@@ -22,3 +23,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo correr el agente." }, { status: 500 });
   }
 }
+
+export const GET = enCadaEspacio("agente-compras", atenderGet);

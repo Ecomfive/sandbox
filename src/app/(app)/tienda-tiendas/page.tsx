@@ -17,6 +17,7 @@ import { EscrituraTienda } from "./escritura-tienda";
 import { ahoraMismo, haceDias, resumirNotasBot, type FilaNotaBot } from "@/lib/tienda/notas-bot-resumen";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { conexionesIcomfly } from "@/lib/tienda/icomfly";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Tiendas Shopify" };
 
@@ -53,6 +54,7 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
   const aviso = icomfly ? AVISO_ICOMFLY[icomfly] : undefined;
   const admin = esAdministrador(usuario) && !usuario.modulosSoloLectura.includes("tienda-tiendas");
   const supabase = createServiceClient();
+  const principal = await esEspacioPrincipal();
   const pais = await getPaisActual(supabase);
   // Solo las tiendas de la persona (17 nov 2026).
   const { tiendas, faltaMigracion } = await tiendasVisibles(supabase, pais.id);
@@ -82,10 +84,11 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
   const notasBot = await traerTodasLasFilas<FilaNotaBot>((a, b) => supabase.from("tienda_notas_bot").select("tienda_id, dominio, estado, creado_en").gte("creado_en", haceDias(8)).order("creado_en").range(a, b)).catch(() => [] as FilaNotaBot[]);
   const resumenNotas = resumirNotasBot(notasBot, ahoraMismo(), tiendas.map((t) => ({ id: t.id, dominio: t.dominio })));
   // Quién puede recibir comprobantes (11 dic 2026): se pregunta a Shopify con un token nuevo, así sale al momento un permiso recién aprobado.
+  const appsPorTienda = new Map(await Promise.all(tiendas.map(async (t) => [t.id, await appDeTienda(t.nombre)] as const)));
   const archivosDe = new Map<string, boolean | null>(
     await Promise.all(
       (admin ? tiendas : []).flatMap((t) => {
-        const app = t.estado === "conectada" ? appDeTienda(t.nombre) : null;
+        const app = t.estado === "conectada" ? (appsPorTienda.get(t.id) ?? null) : null;
         if (!app) return [];
         olvidarAcceso(app);
         return [puedeSubirArchivos(app).catch(() => null).then((si) => [t.id, si] as [string, boolean | null])];
@@ -161,14 +164,14 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
                         ) : (
                           <Pastilla tono="aviso">Comprobantes: falta write_files</Pastilla>
                         ))}
-                      {admin && t.estado === "conectada" && appDeTienda(t.nombre) && (
+                      {admin && t.estado === "conectada" && appsPorTienda.get(t.id) && (
                         <EscrituraTienda tiendaId={t.id} escribe={escrituraDe.get(t.id)?.escribe ?? false} quitaNotaBot={escrituraDe.get(t.id)?.quitaNotaBot ?? false} notasBot={resumenNotas.get(t.id) ?? null} iaPoneEtiqueta={escrituraDe.get(t.id)?.iaPoneEtiqueta ?? false} poneEnEspera={escrituraDe.get(t.id)?.poneEnEspera ?? false} etiquetasIa={etiquetasIaDe.get(t.id) ?? null} />
                       )}
                     </div>
                   </td>
                   {admin && (
                     <td className={claseTdLista}>
-                      {appDeTienda(t.nombre) ? (
+                      {appsPorTienda.get(t.id) ? (
                         <ConectarTienda tiendaId={t.id} conectada={t.estado === "conectada"} />
                       ) : (
                         <span className="text-xs text-muted-foreground">Faltan sus claves en Vercel</span>
@@ -208,10 +211,16 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
               <b>En el Dev Dashboard de Shopify</b> (dev.shopify.com, la misma organización de la tienda) se crea la app «Ecomfive Sistema (solo lectura)» con
               read_orders, read_customers, read_products y read_fulfillments, con acceso a los datos protegidos de clientes, y se instala en la tienda.
             </li>
+            {principal ? (
             <li>
               <b>Sus claves van en Vercel</b>, nunca en un chat: SHOPIFY_KENKU_CLIENT_ID, SHOPIFY_KENKU_CLIENT_SECRET y SHOPIFY_KENKU_DOMINIO (para Oferfy, SHOPIFY_OFERFY_…; para Nuvo, SHOPIFY_NUVO_…; para otra tienda,
               su nombre en lugar de KENKU). Luego, «Redeploy».
             </li>
+            ) : (
+            <li>
+              <b>Sus claves las guarda quien administra este espacio</b> en «Conexiones de este espacio» (el menú del nombre del espacio), nunca en un chat.
+            </li>
+            )}
             <li>
               <b>Un administrador pulsa «Conectar»</b>: se prueba el acceso (si la app tiene un permiso de escritura que el sistema no usa, no se conecta) y se
               piden a Shopify los avisos de pedidos.
@@ -234,7 +243,7 @@ export default async function TiendasPage({ searchParams }: { searchParams: Prom
               Para adjuntar comprobantes desde la ficha, la app necesita además write_files.
             </li>
           </ol>
-          <p className="m-0 text-xs text-muted-foreground">Primero Kenku (Panamá). Al caer un pedido nuevo, a quien tenga Pedidos de tienda le sale un aviso.</p>
+          <p className="m-0 text-xs text-muted-foreground">{principal ? "Primero Kenku (Panamá). " : ""}Al caer un pedido nuevo, a quien tenga Pedidos de tienda le sale un aviso.</p>
         </section>
         <div className="flex flex-col gap-4">
           <section aria-labelledby="t-lee" className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-5">

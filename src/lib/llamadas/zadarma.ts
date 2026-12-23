@@ -1,3 +1,4 @@
+import { credenciales, sonLasDelPrincipal } from "@/lib/espacios/credenciales";
 import { createHash, createHmac } from "node:crypto";
 
 // Zadarma (19 dic 2026, pedido de Hernán): las llamadas a clientes salen de la central de Zadarma de cada país. Hay una cuenta por país: Costa Rica y otra para todas las tiendas de
@@ -20,13 +21,14 @@ export interface CuentaZadarma {
 }
 
 /** La cuenta de Zadarma del país (por su código: CR, PA), o null si sus claves no están en Vercel. */
-export function cuentaZadarma(codigoPais: string): CuentaZadarma | null {
+export async function cuentaZadarma(codigoPais: string): Promise<CuentaZadarma | null> {
+  const env = await credenciales();
   const c = codigoPais.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(c)) return null;
-  const key = process.env[`ZADARMA_${c}_KEY`]?.trim();
-  const secret = process.env[`ZADARMA_${c}_SECRET`]?.trim();
+  const key = env[`ZADARMA_${c}_KEY`]?.trim();
+  const secret = env[`ZADARMA_${c}_SECRET`]?.trim();
   if (!key || !secret) return null;
-  const sip = process.env[`ZADARMA_${c}_SIP`]?.trim() || SIP_POR_PAIS[c] || null;
+  const sip = env[`ZADARMA_${c}_SIP`]?.trim() || (sonLasDelPrincipal(env) ? SIP_POR_PAIS[c] : null) || null;
   return { pais: c, key, secret, sip };
 }
 

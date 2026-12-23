@@ -272,7 +272,7 @@ function BloqueReparto({ id, monto, datos, puedeEscribir, alGuardar }: { id: str
                   onKeyDown={sinEnter}
                   maxLength={80}
                   data-enfocar
-                  placeholder="Ej: Alquiler Plaza 100"
+                  placeholder="Ej: Alquiler de la bodega"
                   className={`${fieldClass} w-60`}
                 />
               </label>

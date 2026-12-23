@@ -1,5 +1,6 @@
 "use server";
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { sinAccesoAUnidades, sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
 
 import { revalidatePath } from "next/cache";
@@ -39,7 +40,7 @@ import {
   type MetodoPago,
   type TotalTienda,
 } from "@/lib/deliverys/liquidacion";
-import { EMPRESA_RECIBO } from "@/lib/deliverys/recibo";
+import { empresaDelRecibo } from "@/lib/deliverys/recibo";
 import { claveRepartidor, limpiarAlias } from "@/lib/deliverys/repartidor";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -387,6 +388,7 @@ export async function registrarPagoDelivery(cierreId: string, datos: unknown): P
       .eq("estado", "cerrado")
       .select("id");
     if (error || !pagado?.length) return { error: "No se pudo registrar el pago (¿otra persona lo cambió?)." };
+    const empresa = empresaDelRecibo(await credenciales());
     const { data: recibo, error: errRecibo } = await supabase
       .from("del_recibos")
       .insert({
@@ -400,8 +402,8 @@ export async function registrarPagoDelivery(cierreId: string, datos: unknown): P
         referencia,
         nombre: r.nombre,
         documento: r.documento,
-        empresa: EMPRESA_RECIBO.nombre,
-        empresa_ruc: EMPRESA_RECIBO.ruc,
+        empresa: empresa.nombre,
+        empresa_ruc: empresa.ruc,
         periodo_texto: textoSemana(semana),
         creado_por: usuario.id,
       })

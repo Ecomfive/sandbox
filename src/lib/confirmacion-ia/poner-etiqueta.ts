@@ -47,7 +47,7 @@ export async function ponerEtiquetaDeZona(
     const motivo = motivoParaNoEscribir(t, d.zonaYaPuesta((o?.etiquetas as string | null) ?? null));
     if (motivo) return { estado: "omitida", motivo };
     if (!d.numero) return { estado: "omitida", motivo: "El pedido no tiene número." };
-    const app = appDeTienda(String(t!.nombre));
+    const app = await appDeTienda(String(t!.nombre));
     if (!app) return { estado: "error", motivo: `Faltan las claves de ${t!.nombre} en Vercel.` };
 
     const plan = planCambio(actuales, [d.etiqueta], quitarConfirmadaEn(d.paisCodigo) ? actuales.filter((e) => /^confirmad[ao]$/i.test(e)) : []);

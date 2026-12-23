@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
@@ -9,7 +10,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { fechaHora } from "@/lib/af4/fecha";
 import { entero } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
-import { GUIAS } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import {
   CLAVE_GUIA_OPERACION,
@@ -31,6 +32,7 @@ import { variablesQboFaltantes } from "@/lib/quickbooks/oauth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { TAREAS_PROGRAMADAS } from "@/lib/tareas/definiciones";
 import { nivel, type Metrica } from "@/lib/rendimiento/metricas";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Estado del sistema" };
 
@@ -82,8 +84,9 @@ export default async function EstadoSistemaPage() {
   if (!administra && !veTodaLaEmpresa(await cargarTiendasPermitidas())) redirect("/sin-acceso");
 
   const supabase = createServiceClient();
+  const principal = await esEspacioPrincipal();
   const ahora = new Date();
-  const guia = GUIAS.find((g) => g.clave === CLAVE_GUIA_OPERACION);
+  const guia = (await ayudaDelEspacio()).guias.find((g) => g.clave === CLAVE_GUIA_OPERACION);
   const manual = (k: keyof typeof SECCION_MANUAL) => enlaceManual(guia?.secciones ?? [], SECCION_MANUAL[k]);
   const queHacer = (k: keyof typeof SECCION_MANUAL) => (
     <Link href={manual(k)} className={`shrink-0 text-xs font-medium underline-offset-2 hover:underline ${anilloFoco}`}>
@@ -107,16 +110,17 @@ export default async function EstadoSistemaPage() {
   const tareas = TAREAS_PROGRAMADAS.map((t) => ({ t, u: ultimas.get(t.clave) ?? null, estado: estadoTarea(t, ultimas.get(t.clave) ?? null, ahora) }));
   type Imp = { modulo: string; archivo: string; estado: string; creado_en: string; usuario_nombre: string | null };
   const imps = [...ultimaPor((importaciones.data ?? []) as Imp[], (i) => i.modulo).values()];
-  const variables = estadoVariables(process.env);
+  const env = await credenciales();
+  const variables = estadoVariables(env);
   // Secretos propios en vez de derivados de la clave de servicio (auditoría de seguridad, 18 nov 2026): solo sí, no o corta; nunca el valor.
   // Y la palabra propia del webhook de cada número de 360dialog (auditoría de seguridad, 7 dic 2026).
-  const secretos = [...estadoSecretosPropios(process.env), ...estadoSecretosWebhook360(process.env)];
+  const secretos = [...estadoSecretosPropios(env), ...estadoSecretosWebhook360(env)];
   const faltanMigraciones = MIGRACIONES_CLAVE.filter((_, i) => migraciones.ok[i] === false);
   const ultimoRespaldo = (respaldo.data?.[0] as { ruta: string; tablas: Record<string, number>; creado_en: string } | undefined) ?? null;
   const diasRespaldo = diasDesde(ultimoRespaldo?.creado_en, ahora);
   const ultimoDropi = (dropi.data?.[0] as { actualizado_en: string } | undefined)?.actualizado_en ?? null;
   const tiendasShopify = (shopify.data ?? []) as { tienda: string; ordenes: number; actualizado_en: string }[];
-  const qboFaltan = variablesQboFaltantes(process.env);
+  const qboFaltan = variablesQboFaltantes(env);
   const conexionQbo = qbo.data as { realm_id: string; entorno: string; conectado_en: string; ultima_lectura: string | null; ultimo_error: string | null } | null;
   const cfgMonday = monday.data as { tablero_id: string | null; tablero_nombre: string | null; items: number; ultima_lectura: string | null; ultimo_error: string | null } | null;
   const tokenMonday = variables.find((v) => v.nombre === "MONDAY_API_TOKEN")?.configurada ?? false;
@@ -173,7 +177,7 @@ export default async function EstadoSistemaPage() {
 
       <FilaKpiAF4>
         <KpiAF4 titulo="Tareas con problemas" tono={conProblema ? "destructive" : "success"} valor={entero(conProblema)} subtexto={`de ${TAREAS_PROGRAMADAS.length}`} />
-        <KpiAF4 titulo="Migraciones sin correr" tono={faltanMigraciones.length ? "warning" : "success"} valor={entero(faltanMigraciones.length)} subtexto={`de ${MIGRACIONES_CLAVE.length} revisadas`} />
+        {principal && <KpiAF4 titulo="Migraciones sin correr" tono={faltanMigraciones.length ? "warning" : "success"} valor={entero(faltanMigraciones.length)} subtexto={`de ${MIGRACIONES_CLAVE.length} revisadas`} />}
         <KpiAF4 titulo="Variables obligatorias que faltan" tono={obligatoriasFaltan ? "destructive" : "success"} valor={entero(obligatoriasFaltan)} />
         <KpiAF4 titulo="Último respaldo" tono={diasRespaldo === null || diasRespaldo > 8 ? "warning" : "success"} valor={diasRespaldo === null ? "—" : diasRespaldo === 0 ? "Hoy" : `Hace ${entero(diasRespaldo)} d`} />
       </FilaKpiAF4>
@@ -317,6 +321,8 @@ export default async function EstadoSistemaPage() {
         )}
       </MarcoAF4>
 
+      {/* Las migraciones son del programa, no de un espacio: se revisan desde el principal. */}
+      {principal && (
       <MarcoAF4 id="estado-migraciones" titulo="Migraciones" detalle={`${MIGRACIONES_CLAVE[0].migracion}–${MIGRACIONES_CLAVE[MIGRACIONES_CLAVE.length - 1].migracion}`} sinRelleno>
         <ul className="m-0 list-none p-0">
           {MIGRACIONES_CLAVE.map((m, i) => {
@@ -333,6 +339,7 @@ export default async function EstadoSistemaPage() {
           })}
         </ul>
       </MarcoAF4>
+      )}
     </Pagina>
   );
 }

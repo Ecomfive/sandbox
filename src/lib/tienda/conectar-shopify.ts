@@ -94,7 +94,7 @@ export interface ResultadoConexion {
 export async function conectarTienda(supabase: SupabaseClient, tiendaId: string, limiteMs = 40_000): Promise<ResultadoConexion> {
   const { data: t } = await supabase.from("tiendas").select("id, nombre").eq("id", tiendaId).maybeSingle();
   if (!t) throw new Error("La tienda ya no existe.");
-  const app = appDeTienda(t.nombre as string);
+  const app = await appDeTienda(t.nombre as string);
   if (!app) throw new Error(`Faltan las variables de ${t.nombre} en Vercel (SHOPIFY_${String(t.nombre).toUpperCase()}_CLIENT_ID, _CLIENT_SECRET y _DOMINIO).`);
   const urlBase = urlDelSistema();
   if (!urlBase) throw new Error("No se sabe la dirección pública del sistema (PORTAL_URL) para recibir los avisos de Shopify.");
@@ -133,7 +133,7 @@ async function desdeSinHora(supabase: SupabaseClient, tienda: string): Promise<s
 
 /** La revisión: trae lo que cambió en Shopify desde la última lectura (por si se perdió algún aviso). */
 export async function revisarTienda(supabase: SupabaseClient, tienda: { id: string; nombre: string }, limiteMs = 25_000): Promise<{ texto: string; completa: boolean }> {
-  const app = appDeTienda(tienda.nombre);
+  const app = await appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las variables de ${tienda.nombre} en Vercel.`);
   const token = (await accesoDeApp(app)).token;
   // Las órdenes de Shopify que entraron antes de guardar su hora (migración 0276) se vuelven a leer desde la más vieja, para completarla.
@@ -156,7 +156,7 @@ export const REVISION_MS = 10 * 60_000;
  */
 export async function revisarSiHaceFalta(supabase: SupabaseClient, tiendas: { id: string; nombre: string; estado: string; ultimaRevisionEn: string | null }[], ahora = Date.now()): Promise<void> {
   for (const t of tiendas) {
-    if (t.estado !== "conectada" || !appDeTienda(t.nombre)) continue;
+    if (t.estado !== "conectada" || !(await appDeTienda(t.nombre))) continue;
     if (t.ultimaRevisionEn && ahora - Date.parse(t.ultimaRevisionEn) < REVISION_MS) continue;
     const limite = new Date(ahora - REVISION_MS).toISOString();
     const { data: tomada } = await supabase

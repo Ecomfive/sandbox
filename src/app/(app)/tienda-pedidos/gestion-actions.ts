@@ -116,7 +116,7 @@ async function cargarContexto(ordenId: string, modulos: string[]): Promise<Conte
   const tienda = (tiendas ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre));
   if (!tienda || tienda.estado !== "conectada") return { error: "La tienda de este pedido no está conectada a Shopify." };
   if (!tienda.escribe_shopify) return { error: `${tienda.nombre} todavía no tiene encendido «Escribir en Shopify» (lo enciende un administrador en Tiendas Shopify).` };
-  const app = appDeTienda(tienda.nombre as string);
+  const app = await appDeTienda(tienda.nombre as string);
   if (!app) return { error: `Faltan las claves de ${tienda.nombre} en Vercel.` };
   return {
     usuario,

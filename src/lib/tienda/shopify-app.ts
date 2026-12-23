@@ -8,6 +8,8 @@
 //   SHOPIFY_<TIENDA>_CLIENT_ID, SHOPIFY_<TIENDA>_CLIENT_SECRET, SHOPIFY_<TIENDA>_DOMINIO (xxx.myshopify.com)
 // <TIENDA> es el nombre de su unidad en Finanzas: SHOPIFY_KENKU_… es Kenku. Solo servidor.
 
+import { createHash } from "node:crypto";
+import { credenciales } from "@/lib/espacios/credenciales";
 import { nombreComparable } from "./ordenes-finanzas";
 
 export interface AppTienda {
@@ -20,7 +22,7 @@ export interface AppTienda {
 
 const DOMINIO = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
 
-/** Las tiendas configuradas en las variables de entorno: las que tienen las tres variables y un dominio `*.myshopify.com` válido. */
+/** Las tiendas de unas variables (las de Vercel en el Espacio 1, las que guardó cada espacio en los demás): las que tienen las tres variables y un dominio `*.myshopify.com` válido. */
 export function appsDeEntorno(env: Record<string, string | undefined> = process.env): AppTienda[] {
   const apps: AppTienda[] = [];
   for (const clave of Object.keys(env).sort()) {
@@ -41,17 +43,21 @@ export function appsDeEntorno(env: Record<string, string | undefined> = process.
 }
 
 /** La app de una tienda del sistema («Kenku» → la de SHOPIFY_KENKU_…), o null. */
-export function appDeTienda(nombreTienda: string, apps: AppTienda[] = appsDeEntorno()): AppTienda | null {
+export async function appDeTienda(nombreTienda: string, dadas?: AppTienda[]): Promise<AppTienda | null> {
+  const apps = dadas ?? appsDeEntorno(await credenciales());
   const n = nombreComparable(nombreTienda);
   return apps.find((a) => nombreComparable(a.tienda) === n) ?? null;
 }
 
 /** La app que manda un aviso de Shopify, por el dominio de la cabecera `X-Shopify-Shop-Domain`. */
-export function appDeDominio(dominio: string, apps: AppTienda[] = appsDeEntorno()): AppTienda | null {
+export async function appDeDominio(dominio: string, dadas?: AppTienda[]): Promise<AppTienda | null> {
+  const apps = dadas ?? appsDeEntorno(await credenciales());
   const d = dominio.trim().toLowerCase();
   return apps.find((a) => a.dominio === d) ?? null;
 }
 
+/** El acceso guardado es de UNA app: con otras claves para el mismo dominio se pide otro. */
+const llaveToken = (app: AppTienda) => `${app.dominio}|${createHash("sha256").update(`${app.clientId}|${app.clientSecret}`).digest("hex")}`;
 const tokens = new Map<string, { token: string; scope: string; vence: number }>();
 /** Se pide uno nuevo 30 minutos antes de que venza el anterior. */
 const MARGEN_MS = 30 * 60_000;
@@ -63,7 +69,7 @@ export async function tokenDeApp(app: AppTienda, ahora = Date.now()): Promise<st
 
 /** El token y los permisos que la tienda le dio a la app (`scope`, separados por coma). */
 export async function accesoDeApp(app: AppTienda, ahora = Date.now()): Promise<{ token: string; scope: string }> {
-  const guardado = tokens.get(app.dominio);
+  const guardado = tokens.get(llaveToken(app));
   if (guardado && guardado.vence - MARGEN_MS > ahora) return guardado;
   const r = await fetch(`https://${app.dominio}/admin/oauth/access_token`, {
     method: "POST",
@@ -80,7 +86,7 @@ export async function accesoDeApp(app: AppTienda, ahora = Date.now()): Promise<{
     throw new Error(`Shopify no dio acceso a ${app.tienda} (${motivo}). Se usó la tienda ${app.dominio} con el Client ID ${id}: revisa que esa app esté instalada en esa tienda y que el secret sea de la misma app.`);
   }
   const acceso = { token: cuerpo.access_token, scope: cuerpo.scope ?? "", vence: ahora + (Number(cuerpo.expires_in) || 86_399) * 1000 };
-  tokens.set(app.dominio, acceso);
+  tokens.set(llaveToken(app), acceso);
   return acceso;
 }
 
@@ -110,7 +116,7 @@ export function puedeManejarEspera(scope: string | null | undefined): boolean {
 
 /** Olvida el token guardado: el próximo se pide de nuevo (después de aprobar un permiso nuevo en la tienda, el guardado no lo trae). */
 export function olvidarAcceso(app: AppTienda): void {
-  tokens.delete(app.dominio);
+  tokens.delete(llaveToken(app));
 }
 
 /** Los permisos de escritura de la app (`write_…`). */

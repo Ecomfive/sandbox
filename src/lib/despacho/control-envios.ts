@@ -42,6 +42,8 @@ export function semanaEnLetras(jueves: string): string {
 
 /** Las tiendas que paga Oceans, en el orden del recibo; ClickSi va aparte. */
 export const TIENDAS_OCEANS = ["OFERFY", "KENKU", "NUVO"] as const;
+/** Las que salen siempre en el control. En otro espacio, sus tiendas (las de arriba son las del Espacio 1). */
+export const tiendasDelControl = (l: { principal: boolean; tiendas: string[] }): readonly string[] => (l.principal ? TIENDAS_OCEANS : l.tiendas);
 export const esClickSi = (tienda: string | null | undefined) => (tienda ?? "").trim().toUpperCase() === "CLICKSI";
 
 /** «OFERFY» → «Oferfy». */

@@ -622,7 +622,7 @@ function ContenidoFicha({
                 <>
                   <label className="flex min-w-0 flex-col gap-1">
                 <span className={labelClassSm}>Privatizado a</span>
-                    <input value={d.privatizado_a} onChange={(e) => cambiar({ privatizado_a: e.target.value })} maxLength={120} placeholder="Ej: Jorge Reyes" className={`${fieldClass} w-full`} />
+                    <input value={d.privatizado_a} onChange={(e) => cambiar({ privatizado_a: e.target.value })} maxLength={120} placeholder="Nombre del dropshipper" className={`${fieldClass} w-full`} />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1">
                 <span className={labelClassSm}>Correo del dropshipper</span>

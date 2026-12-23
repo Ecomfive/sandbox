@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { leerLlaveUso, llaveDeCabecera, secretosLlaveUso } from "@/lib/rendimiento/llave-uso";
 import { revisarLatidoExterno } from "@/lib/rendimiento/uso-externo";
+import { fijarEspacioDeLaPeticion, getEspacioActual } from "@/lib/espacios/actual";
+import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,12 @@ export async function POST(request: Request) {
   const latido = revisarLatidoExterno(await request.json().catch(() => null));
   if (!latido) return NextResponse.json({ error: "Datos no válidos." }, { status: 400 });
 
+  // La extensión entra con su llave, no con la sesión: sus minutos van al espacio principal de la persona.
+  if (aislamientoActivo()) {
+    const espacio = await getEspacioActual(usuarioId);
+    if (!espacio) return NextResponse.json({ error: "Sin llave." }, { status: 401 });
+    await fijarEspacioDeLaPeticion(espacio.id);
+  }
   const supabase = createServiceClient();
   // Una llave sigue valiendo hasta 7 días: si la cuenta se suspendió en ese tiempo, ya no suma minutos (auditoría de seguridad, 18 nov 2026).
   const { data: perfil, error: errorPerfil } = await supabase.from("perfiles").select("activo").eq("id", usuarioId).maybeSingle();

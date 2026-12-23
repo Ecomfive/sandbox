@@ -19,10 +19,11 @@ import {
   type DetalleCaso,
 } from "@/app/(app)/despacho-ciudad/cambios/actions";
 import type { FilaCaso, Persona } from "@/lib/postventa/datos";
-import { CAUSAS, colorDe, ESTADOS, grupoPorEstado, GRUPOS, NOTIFICAR, TIENDAS, TIPOS, type Etiqueta } from "@/lib/postventa/reglas";
+import { CAUSAS, colorDe, ESTADOS, grupoPorEstado, GRUPOS, NOTIFICAR, tiendasDePostventa, TIPOS, type Etiqueta } from "@/lib/postventa/reglas";
 import { textoSobre } from "@/lib/despacho/etiquetas";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { VisorArchivos } from "./visor-archivos";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 type Pill = "tienda" | "tipo" | "causa" | "estado" | "notificar";
 type Celda = "numero" | "valor_envio" | "reembolso" | "fecha" | "fecha_notificacion";
@@ -61,6 +62,7 @@ export function TableroCambios({
   archivados?: boolean;
   casoInicial?: string | null;
 }) {
+  const tiendasEspacio = tiendasDePostventa(useListasEspacio());
   const puedeEscribir = puedeArchivar && !archivados;
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -167,7 +169,7 @@ export function TableroCambios({
     `min-h-9 rounded-full border px-3.5 text-[13px] font-medium whitespace-nowrap ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
 
   const listas: Record<Pill, { titulo: string; opciones: Etiqueta[] }> = {
-    tienda: { titulo: "Tienda", opciones: TIENDAS },
+    tienda: { titulo: "Tienda", opciones: tiendasEspacio },
     tipo: { titulo: "Solicitud", opciones: TIPOS },
     causa: { titulo: "Responsable", opciones: CAUSAS },
     estado: { titulo: "Estado", opciones: ESTADOS },
@@ -243,7 +245,7 @@ export function TableroCambios({
             + Nueva solicitud
           </Link>
         )}
-        {["TODAS", ...TIENDAS.map((t) => t.nombre)].map((t) => (
+        {["TODAS", ...tiendasEspacio.map((t) => t.nombre)].map((t) => (
           <button key={t} type="button" aria-pressed={tienda === t} onClick={() => setTienda(t)} className={chip(tienda === t)}>
             {t === "TODAS" ? "Todas las tiendas" : t}
           </button>

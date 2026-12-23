@@ -1,5 +1,6 @@
 "use client";
 
+import { useListasEspacio } from "@/components/espacio-contexto";
 import { ComparacionImportacion } from "@/components/importar/comparacion-importacion";
 import { compararDeliverys } from "@/lib/importar/cargas/comparar";
 import Link from "next/link";
@@ -41,6 +42,7 @@ function porSemana(l: LecturaDeliverys) {
  * hoja que todavía no son de ningún repartidor (sus zonas) y se carga por lotes que el servidor vuelve a validar.
  */
 export function ImportarDeliverys() {
+  const { principal } = useListasEspacio();
   const [paso, setPaso] = useState<Paso>({ tipo: "elegir" });
   const [archivo, setArchivo] = useState("");
   const [lectura, setLectura] = useState<LecturaDeliverys | null>(null);
@@ -136,7 +138,7 @@ export function ImportarDeliverys() {
                     <th scope="col" className="px-4 py-2 text-right font-medium">Entregas</th>
                     <th scope="col" className="px-4 py-2 text-right font-medium">Tasa</th>
                     <th scope="col" className="px-4 py-2 text-right font-medium">A pagar</th>
-                    <th scope="col" className="px-4 py-2 text-right font-medium">Clicksi (aparte)</th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">{principal ? "Clicksi (aparte)" : "Aparte"}</th>
                   </tr>
                 </thead>
                 <tbody>

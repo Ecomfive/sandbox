@@ -6,11 +6,12 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
 import { useToast } from "@/components/ui/toast";
 import { MAX_BYTES_ADJUNTO } from "@/lib/compras/adjuntos";
-import { clavePago, cortoQuienPaga, esPagoFinanzas, QUIEN_PAGA, totalDePagos } from "@/lib/compras/pagos-finanzas";
+import { clavePago, cortoQuienPaga, esPagoFinanzas, opcionesQuienPaga, totalDePagos } from "@/lib/compras/pagos-finanzas";
 import { AdjuntoIcon, CerrarIcon, DescargarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
 import { adjuntarComprobantePago, adjuntarFacturaCompra, deshacerPagoFinanzas, editarPagoFinanzas, marcarPagadosFinanzas, prepararSubidaComprobante, prepararSubidaFactura } from "./actions";
 import type { FilaPago, FilaPagado, PagoComprobante, PanelPagos } from "./datos";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 type Vista = "primeros" | "recibida" | "pagados";
 
@@ -77,6 +78,7 @@ const claseVista = (activa: boolean) =>
  * se filtra, pero no se marca pagado aquí.
  */
 export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
+  const { principal } = useListasEspacio();
   const [quien, setQuien] = useState<string>("todas");
   const deQuien = <T extends FilaPago>(filas: T[]) => (quien === "todas" ? filas : filas.filter((f) => f.quien === quien));
   const panel = { ...completo, primeros: deQuien(completo.primeros), recibida: deQuien(completo.recibida), pagados: deQuien(completo.pagados) };
@@ -89,7 +91,7 @@ export function VistaPagos({ panel: completo }: { panel: PanelPagos }) {
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label="Quién paga" className="flex flex-wrap gap-1.5">
-        {[{ valor: "todas", corto: "Todas" }, ...QUIEN_PAGA].map((q) => (
+        {[{ valor: "todas", corto: "Todas" }, ...opcionesQuienPaga(principal)].map((q) => (
           <button key={q.valor} type="button" onClick={() => setQuien(q.valor)} aria-pressed={quien === q.valor} className={claseQuien(quien === q.valor)}>
             {"etiqueta" in q ? q.etiqueta : q.corto} <span className="tabular-nums text-muted-foreground">{pendientesDe(q.valor)}</span>
           </button>

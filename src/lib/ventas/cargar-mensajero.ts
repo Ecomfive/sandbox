@@ -1,6 +1,8 @@
 import "server-only";
 
-import { createServiceClient } from "@/lib/supabase/server";
+import { createServiceClient, createServiceClientGlobal } from "@/lib/supabase/server";
+import { fijarEspacioDeLaPeticion } from "@/lib/espacios/actual";
+import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { enlaceVencido, hashToken, tokenPlausible } from "@/lib/ventas/mensajero";
 
 export interface MensajeroSesion { repartidorId: string; nombre: string }
@@ -8,6 +10,12 @@ export interface MensajeroSesion { repartidorId: string; nombre: string }
 /** Quién es el dueño de un enlace. Solo compara el hash; un código inválido, vencido, desactivado o de un mensajero inactivo no entra. */
 export async function resolverMensajero(token: unknown): Promise<MensajeroSesion | null> {
   if (!tokenPlausible(token)) return null;
+  // El enlace dice de qué espacio es: se busca entre todos (por su código secreto) y desde ahí la petición trabaja solo en ese espacio.
+  if (aislamientoActivo()) {
+    const { data: de } = await createServiceClientGlobal().from("ven_mensajero_enlaces").select("workspace_id").eq("token_hash", hashToken(token)).maybeSingle();
+    if (!de) return null;
+    await fijarEspacioDeLaPeticion(de.workspace_id as string);
+  }
   const supabase = createServiceClient();
   const { data: enlace } = await supabase.from("ven_mensajero_enlaces").select("repartidor_id, creado_en").eq("token_hash", hashToken(token)).maybeSingle();
   if (!enlace || enlaceVencido(enlace.creado_en as string | null)) return null;

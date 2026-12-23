@@ -3,7 +3,7 @@ import { PASOS_ACTUALIZAR_EXTENSION, PASOS_INSTALAR_EXTENSION, RUTA_ZIP_EXTENSIO
 
 /** Los pasos de cada vez que se actualiza un pedido de interior (1 dic 2026). */
 const PASOS_CADA_VEZ = [
-  "Abre una pestaña nueva en este mismo Chrome, entra a servientrega-clientes.appsiscore.com e inicia sesión con la cuenta de la tienda del pedido (la de Kenku para los pedidos de Kenku). Déjala abierta.",
+  "Abre una pestaña nueva en este mismo Chrome, entra a servientrega-clientes.appsiscore.com e inicia sesión con la cuenta de la tienda del pedido. Déjala abierta.",
   "Vuelve a la pestaña del sistema, abre el pedido y, en «Entrega», pulsa «Actualizar este pedido».",
   "La pestaña de SISCORE pasa al frente unos segundos mientras lee y después vuelve sola. Sale «Servientrega dice: …».",
 ];
@@ -18,7 +18,7 @@ export function InstalarExtension({
   titulo,
   pasosCadaVez = PASOS_CADA_VEZ,
   queHace = "actualizar un pedido de interior",
-  nota = "Los pedidos de ciudad no necesitan nada de esto: se actualizan desde Monday con solo pulsar el botón. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a Hernán.",
+  nota = "Los pedidos de ciudad no necesitan nada de esto: se actualizan desde Monday con solo pulsar el botón. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a quien administra el sistema.",
 }: {
   abierto?: boolean;
   vieja?: boolean;

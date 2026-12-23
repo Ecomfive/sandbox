@@ -65,7 +65,7 @@ export function EntregaDeProductos({ historial }: { historial: HistorialSeccione
       abierta={false}
     >
       {tiendas.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">No se encontró la tienda de las cuentas en los pedidos: anótala en «Cuentas › Tienda» con el nombre de la tienda (por ejemplo «Oferfy») para ver cuánto se entrega de cada producto.</p>
+        <p className="m-0 text-sm text-muted-foreground">No se encontró la tienda de las cuentas en los pedidos: anótala en «Cuentas › Tienda» con el nombre de la tienda para ver cuánto se entrega de cada producto.</p>
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-4">

@@ -3,6 +3,7 @@
 // repartidor, qué fila se muestra cuando un pedido está en el consolidado y en el tablero del repartidor, y las sumas del día. Sin base ni React.
 
 import { normalizar } from "@/lib/finanzas/clasificacion";
+import { opcionesPropias, type ListasEspacio } from "@/lib/espacios/listas";
 
 export type Columna = "tienda" | "courier" | "estado" | "edo_pago" | "forma_pago" | "turno" | "estado_asesores";
 
@@ -220,4 +221,10 @@ export function rangoElegido(desde: unknown, hasta: unknown): { desde: string; h
   if (b < a) [a, b] = [b, a];
   const tope = new Date(Date.parse(`${a}T00:00:00Z`) + (MAX_DIAS_RANGO - 1) * 86_400_000).toISOString().slice(0, 10);
   return { desde: a, hasta: b > tope ? tope : b };
+}
+
+/** Las mismas etiquetas con las tiendas y los repartidores de ESTE espacio: las listas de arriba son las del Espacio 1. */
+export function etiquetasDe(l: ListasEspacio): typeof ETIQUETAS {
+  if (l.principal) return ETIQUETAS;
+  return { ...ETIQUETAS, tienda: { ...ETIQUETAS.tienda, opciones: opcionesPropias(l.tiendas) }, courier: { ...ETIQUETAS.courier, opciones: opcionesPropias(l.repartidores) } };
 }

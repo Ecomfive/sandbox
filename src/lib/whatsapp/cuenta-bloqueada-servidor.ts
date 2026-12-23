@@ -58,7 +58,7 @@ export async function revisarSaludDeNumeros(supabase: SupabaseClient): Promise<S
   const { data } = await supabase.from("whatsapp_numeros").select("numero").eq("activo", true);
   const guardados = (data ?? []).map((n) => n.numero as string);
   const resultados: SaludRevisada[] = [];
-  for (const { variable, config } of claves360()) {
+  for (const { variable, config } of await claves360()) {
     if (config.sandbox) continue;
     const digitos = variable.replace(/^D360_API_KEY_?/, "");
     const propio = digitos ? (guardados.find((g) => variantesNumero(g).includes(digitos)) ?? `+${digitos}`) : null;

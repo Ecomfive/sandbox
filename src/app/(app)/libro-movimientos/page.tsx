@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { ControlSegmentado } from "@/components/af4/control-segmentado";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
@@ -285,7 +286,7 @@ export default async function LibroMovimientosPage({
         mes={elegido}
         abrirInicial={mesMovimiento === elegido ? movPedido : null}
         puedeEscribir={!usuario.modulosSoloLectura.includes("libro-movimientos")}
-        iaDisponible={!!process.env.ANTHROPIC_API_KEY}
+        iaDisponible={!!(await credenciales()).ANTHROPIC_API_KEY}
       />
     </Pagina>
   );

@@ -16,6 +16,7 @@ import { AvisoTesoreria } from "../aviso";
 import { TasasFinancistas } from "./tasas-financistas";
 import { CrearParteGrupo, TablaMovimientosGrupo } from "./vista-grupo";
 import { esEntrePaises, filasMovimientos } from "./filas-movimientos";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Préstamos del grupo" };
 
@@ -79,13 +80,15 @@ export default async function PrestamosGrupoPage() {
   const partesActivas = datos.partes.filter((p) => p.activo).map((p) => ({ id: p.id, nombre: p.nombre }));
   const puedeEscribir = !usuario.modulosSoloLectura.includes("tesoreria");
 
+  const principal = await esEspacioPrincipal();
+
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoAF4 titulo="Préstamos del grupo" />
       <FilaKpiAF4>
         <KpiAF4 titulo="Entre países" destacado valor={dineroKpi(entreEmpresas)} subtexto="Saldo neto entre empresas del grupo · sin interés" />
-        <KpiAF4 titulo="Se le debe a socios" valor={dineroKpi(aSocios)} subtexto={aportes > 0 ? `Aparte, ${dinero(aportes)} aportados como capital` : "Alcides y otros"} />
-        <KpiAF4 titulo="Se le debe a financistas" valor={dineroKpi(aFinancistas)} subtexto="Ortoped&Co y otros" />
+        <KpiAF4 titulo="Se le debe a socios" valor={dineroKpi(aSocios)} subtexto={aportes > 0 ? `Aparte, ${dinero(aportes)} aportados como capital` : principal ? "Alcides y otros" : "Lo que han prestado"} />
+        <KpiAF4 titulo="Se le debe a financistas" valor={dineroKpi(aFinancistas)} subtexto={principal ? "Ortoped&Co y otros" : "Lo que falta devolver"} />
         <KpiAF4
           titulo="Vencido"
           tono={vencido.length ? "destructive" : porVencer.length ? "warning" : "neutral"}
@@ -178,7 +181,7 @@ export default async function PrestamosGrupoPage() {
           <p className="ml-auto text-xs text-muted-foreground">
             Sin los {ocultos.financiamientos} movimientos de los{" "}
             <Link href="/tesoreria/grupo/financiamientos" className={`font-medium underline underline-offset-2 ${anilloFoco} rounded`}>
-              financiamientos de Ortoped
+              {principal ? "financiamientos de Ortoped" : "financiamientos"}
             </Link>{" "}
             ni los {ocultos.entrePaises} de{" "}
             <Link href="/tesoreria/grupo/entre-paises" className={`font-medium underline underline-offset-2 ${anilloFoco} rounded`}>

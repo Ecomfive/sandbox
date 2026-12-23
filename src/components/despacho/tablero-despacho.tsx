@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent } f
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { archivarFila, cambiarCelda, cambiarCeldaMasivo, comentarFila, crearFila, detalleFila, moverFila, restaurarFila, subirComprobante, type DetalleFila } from "@/app/(app)/despacho-ciudad/actions";
-import { colorDe, diaTexto, ETIQUETAS, GRUPOS_DEVOLUCION, grupoPorAsesores, sumasGrupo, textoSobre, type Columna } from "@/lib/despacho/etiquetas";
+import { colorDe, diaTexto, etiquetasDe, GRUPOS_DEVOLUCION, grupoPorAsesores, sumasGrupo, textoSobre, type Columna } from "@/lib/despacho/etiquetas";
 import type { Clase, FilaTablero } from "@/lib/despacho/datos";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaPedido } from "@/app/(app)/tienda-pedidos/ficha-pedido";
@@ -16,6 +16,7 @@ import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
 import { VisorArchivos } from "./visor-archivos";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
 import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icons";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 type Agrupar = "dia" | "courier" | "tienda";
 type CampoNumero = "por_cobrar" | "cobrado" | "coste_envio";
@@ -105,6 +106,8 @@ export function TableroDespacho({
   /** Sin tiendas limitadas: la pestaña de Kenku sale siempre. Con tiendas limitadas solo salen las tiendas que la persona tiene en sus filas. */
   todasLasTiendas?: boolean;
 }) {
+  const listasEspacio = useListasEspacio();
+  const etiquetas = useMemo(() => etiquetasDe(listasEspacio), [listasEspacio]);
   const puedeEscribir = puedeArchivar && !archivados;
   const puedeEditarAsesores = (puedeEscribir || puedeEstadoAsesores) && !archivados;
   const puedeSeleccionar = puedeEscribir || puedeEditarAsesores;
@@ -206,16 +209,16 @@ export function TableroDespacho({
 
   const tiendas = useMemo(() => {
     const presentes = new Set(filas.map((f) => f.tienda).filter(Boolean) as string[]);
-    return [...ETIQUETAS.tienda.opciones.map((o) => o.nombre).filter((n) => presentes.has(n)), ...[...presentes].filter((p) => !ETIQUETAS.tienda.opciones.some((o) => o.nombre === p))];
-  }, [filas]);
+    return [...etiquetas.tienda.opciones.map((o) => o.nombre).filter((n) => presentes.has(n)), ...[...presentes].filter((p) => !etiquetas.tienda.opciones.some((o) => o.nombre === p))];
+  }, [filas, etiquetas]);
 
   const vistas = useMemo(() => {
-    if (!esCiudad) return ETIQUETAS.tienda.opciones.map((o) => o.nombre).filter((t) => (todasLasTiendas && t === "KENKU") || filas.some((f) => f.tienda === t));
+    if (!esCiudad) return etiquetas.tienda.opciones.map((o) => o.nombre).filter((t) => (todasLasTiendas && t === "KENKU") || filas.some((f) => f.tienda === t));
     const presentes = new Set(filas.map((f) => f.courier).filter(Boolean) as string[]);
-    return ["TODOS", ...ETIQUETAS.courier.opciones.map((o) => o.nombre).filter((n) => presentes.has(n)), ...[...presentes].filter((p) => !ETIQUETAS.courier.opciones.some((o) => o.nombre === p))];
-  }, [filas, esCiudad, todasLasTiendas]);
+    return ["TODOS", ...etiquetas.courier.opciones.map((o) => o.nombre).filter((n) => presentes.has(n)), ...[...presentes].filter((p) => !etiquetas.courier.opciones.some((o) => o.nombre === p))];
+  }, [filas, esCiudad, todasLasTiendas, etiquetas]);
   // Lo que se mira: en devoluciones, Kenku si la persona ve todas las tiendas; con tiendas limitadas, la primera suya (nunca una tienda ajena).
-  const vista = vistaElegida && (esCiudad || vistas.includes(vistaElegida)) ? vistaElegida : esCiudad ? "TODOS" : vistas.includes("KENKU") ? "KENKU" : (vistas[0] ?? "KENKU");
+  const vista = vistaElegida && (esCiudad || vistas.includes(vistaElegida)) ? vistaElegida : esCiudad ? "TODOS" : vistas.includes("KENKU") ? "KENKU" : (vistas[0] ?? (listasEspacio.principal ? "KENKU" : "TODAS"));
 
   // Quién respondió por WhatsApp (11 dic 2026, las asesoras revisaban pedido por pedido): los mismos chats sin responder de Pedidos de tienda, de las
   // tiendas que se miran, cada minuto y al cerrar una ficha.
@@ -396,7 +399,7 @@ export function TableroDespacho({
         }}
         aria-haspopup="listbox"
         aria-expanded={abierto}
-        aria-label={`${ETIQUETAS[col].titulo}: ${valor ?? "vacío"}`}
+        aria-label={`${etiquetas[col].titulo}: ${valor ?? "vacío"}`}
         className={`block h-[38px] w-full px-2 text-xs font-semibold tracking-wide ${anilloFoco} ${editable ? "cursor-pointer" : "cursor-default"}`}
         style={color ? { background: color, color: textoSobre(color) } : { background: "var(--muted)", color: "var(--muted-foreground)" }}
       >
@@ -616,7 +619,7 @@ export function TableroDespacho({
                 </button>
                 {menuMasivo === "estado_asesores" && (
                   <div role="listbox" aria-label="Estado asesores masivo" className="absolute top-9 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
-                    {ETIQUETAS.estado_asesores.opciones.map((o) => (
+                    {etiquetas.estado_asesores.opciones.map((o) => (
                       <button key={o.nombre} type="button" onClick={() => aplicarMasivo("estado_asesores", o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
                         {o.nombre}
                       </button>
@@ -678,7 +681,7 @@ export function TableroDespacho({
               </button>
               {menuMasivo === "estado" && (
                 <div role="listbox" aria-label="Estado masivo" className="absolute top-9 left-0 z-30 grid min-w-48 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
-                  {ETIQUETAS.estado.opciones.map((o) => (
+                  {etiquetas.estado.opciones.map((o) => (
                     <button key={o.nombre} type="button" onClick={() => aplicarMasivo("estado", o.nombre)} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${anilloFoco}`} style={{ background: o.color, color: textoSobre(o.color) }}>
                       {o.nombre}
                     </button>
@@ -897,11 +900,11 @@ export function TableroDespacho({
       {menu && (
         <div
           role="listbox"
-          aria-label={ETIQUETAS[menu.col].titulo}
+          aria-label={etiquetas[menu.col].titulo}
           style={{ left: menu.left, top: menu.top, bottom: menu.bottom, maxHeight: menu.maxHeight }}
           className="fixed z-30 grid min-w-48 gap-1 overflow-y-auto rounded-lg border border-border bg-card p-2 shadow-lg"
         >
-          {ETIQUETAS[menu.col].opciones.map((o) => {
+          {etiquetas[menu.col].opciones.map((o) => {
             const valor = menu.fila[VALOR_ETIQUETA[menu.col]] as string | null;
             return (
               <button

@@ -11,6 +11,7 @@ import { TASA_OBJETIVO, textoSemana } from "@/lib/deliverys/liquidacion";
 import { createServiceClient } from "@/lib/supabase/server";
 import { SelectorSemana, semanaElegida } from "./selector-semana";
 import { TablaCierres } from "./tabla-cierres";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Deliverys" };
 
@@ -97,7 +98,7 @@ export default async function DeliverysPage({ searchParams }: { searchParams: Pr
           valor={tasaTexto(tasa)}
           subtexto={`Objetivo ${tasaTexto(TASA_OBJETIVO)}`}
         />
-        <KpiAF4 titulo="Clicksi (aparte)" valor={dineroKpi(t.aparte)} />
+        {(await esEspacioPrincipal()) && <KpiAF4 titulo="Clicksi (aparte)" valor={dineroKpi(t.aparte)} />}
       </FilaKpiAF4>
 
       <KpiGroup titulo="Cierres de la semana">
