@@ -12,8 +12,6 @@ import { EsqueletoChat, EsqueletoEscribir } from "@/components/tienda/esqueletos
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import {
-  enviarPlantillaChat,
-  enviarTextoChat,
   marcarChatTienda,
   notaChat,
   pausarBotChat,
@@ -34,6 +32,7 @@ import {
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { ChatIcon } from "@/lib/nav-icons";
+import { alSalirAlgo, encolarSalida, limpiarEnviadas, quitarSalida, reintentarSalida, useSalidaChat, type Salida } from "./cola-salida-chat";
 import { ControlBotChat } from "./control-bot-chat";
 import {
   ACEPTAR_ADJUNTOS_CHAT,
@@ -174,6 +173,76 @@ function Burbuja({ m }: { m: MensajeChat }) {
   );
 }
 
+/**
+ * Lo que se está mandando (23 dic 2026): aparece al instante, con su estado, y se va a la conversación real cuando el mensaje ya se ve en ella. Si no sale, dice por qué y se puede reintentar,
+ * quitar, recuperar el texto o (si hace falta) pasar a una plantilla.
+ */
+function BurbujaSalida({ s, alRecuperar, alPlantilla }: { s: Salida; alRecuperar: (texto: string) => void; alPlantilla: () => void }) {
+  const [verMotivo, setVerMotivo] = useState(false);
+  const fallo = s.estado === "fallido";
+  return (
+    <li
+      data-salida={s.estado}
+      className={`relative max-w-[85%] self-end rounded-xl bg-primario-suave px-3 py-1.5 text-sm shadow-sm ${fallo ? "ring-1 ring-destructive" : s.estado === "enviado" ? "" : "opacity-80"}`}
+    >
+      {s.tipo === "plantilla" && <span className="block text-[10.5px] font-semibold text-primario">📋 Plantilla</span>}
+      {s.tipo === "archivo" && <span className="block text-xs font-medium break-all">📎 {s.nombreArchivo}</span>}
+      {s.texto && <p className="m-0 break-words whitespace-pre-wrap">{s.texto}</p>}
+      <div className="mt-0.5 flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+        {s.estado === "enviando" && (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap" role="status">
+            <span className="h-2.5 w-2.5 animate-spin rounded-full border border-primary/30 border-t-primary" aria-hidden="true" />
+            Enviando…
+          </span>
+        )}
+        {s.estado === "esperando" && (
+          <span className="font-medium whitespace-nowrap text-warning" role="status">
+            En cola: se reintenta solo
+          </span>
+        )}
+        {s.estado === "enviado" && <span className="whitespace-nowrap">✓ Enviado</span>}
+        {fallo && <span className="font-medium whitespace-nowrap text-destructive">⚠ No se envió</span>}
+        {(fallo || s.estado === "esperando") && (
+          <>
+            <button type="button" onClick={() => setVerMotivo((v) => !v)} aria-expanded={verMotivo} className={`cursor-pointer rounded py-1 whitespace-nowrap underline ${anilloFoco}`}>
+              {verMotivo ? "ocultar motivo" : "ver motivo"}
+            </button>
+            <button type="button" onClick={() => reintentarSalida(s.clave, s.id)} className={`cursor-pointer rounded py-1 font-medium whitespace-nowrap text-foreground underline ${anilloFoco}`}>
+              Reintentar ahora
+            </button>
+            {fallo && s.necesitaPlantilla && (
+              <button type="button" onClick={alPlantilla} className={`cursor-pointer rounded py-1 font-medium whitespace-nowrap text-foreground underline ${anilloFoco}`}>
+                Usar plantilla
+              </button>
+            )}
+            {s.tipo === "texto" && (
+              <button
+                type="button"
+                onClick={() => {
+                  quitarSalida(s.clave, s.id);
+                  alRecuperar(s.texto);
+                }}
+                className={`cursor-pointer rounded py-1 whitespace-nowrap underline ${anilloFoco}`}
+              >
+                Editar
+              </button>
+            )}
+            <button type="button" onClick={() => quitarSalida(s.clave, s.id)} className={`cursor-pointer rounded py-1 whitespace-nowrap underline ${anilloFoco}`}>
+              Quitar
+            </button>
+          </>
+        )}
+      </div>
+      {(fallo || s.estado === "esperando") && verMotivo && (
+        <p className="m-0 mt-0.5 text-right text-[11px] leading-snug font-medium break-words text-destructive">
+          {s.error}
+          {s.detalle && s.detalle !== s.error ? ` · iComfly: ${s.detalle}` : ""}
+        </p>
+      )}
+    </li>
+  );
+}
+
 function ElegirPlantilla({
   destino,
   nombreCliente,
@@ -182,17 +251,16 @@ function ElegirPlantilla({
 }: {
   destino: DestinoChat;
   nombreCliente: string | null;
-  alEnviar: () => void;
+  /** La plantilla pasa a la cola de salida del chat (sale al instante en la conversación). */
+  alEnviar: (e: { nombre: string; idioma: string; valores: string[]; vista: string }) => void;
   alCerrar: () => void;
 }) {
-  const { mostrarToast } = useToast();
   const claveDestino = JSON.stringify(destino);
   // Las que ya se vieron en esta pestaña salen al instante; enseguida se confirman con el servidor (21 dic 2026).
   const [lista, setLista] = useState<PlantillaChat[] | null>(() => plantillasVistas.get(claveDestino) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [elegida, setElegida] = useState<PlantillaChat | null>(null);
   const [valores, setValores] = useState<string[]>([]);
-  const [enviando, setEnviando] = useState(false);
   const cargar = useCallback(
     (forzar = false) => {
       setError(null);
@@ -304,18 +372,9 @@ function ElegirPlantilla({
   return (
     <form
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2 shadow-md"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        setEnviando(true);
-        const r = await enviarPlantillaChat(destino, {
-          nombre: elegida.nombre,
-          idioma: elegida.idioma,
-          valores,
-        });
-        setEnviando(false);
-        if (r.error) return mostrarToast(limiteDeIcomfly(r.error) ? textoLimiteIcomfly(limiteDeIcomfly(r.error)!.esperaSeg) : r.error, "destructive");
-        mostrarToast("Plantilla enviada.");
-        alEnviar();
+        alEnviar({ nombre: elegida.nombre, idioma: elegida.idioma, valores, vista: rellenarPlantilla(elegida.cuerpo, valores) });
       }}
     >
       <b className="text-xs">
@@ -356,10 +415,9 @@ function ElegirPlantilla({
         </button>
         <button
           type="submit"
-          disabled={enviando}
-          className={`rounded-md border border-foreground bg-foreground px-2.5 py-1 text-xs font-medium text-background disabled:opacity-60 ${anilloFoco}`}
+          className={`rounded-md border border-foreground bg-foreground px-2.5 py-1 text-xs font-medium text-background ${anilloFoco}`}
         >
-          {enviando ? "Enviando…" : "Enviar plantilla"}
+          Enviar plantilla
         </button>
       </span>
     </form>
@@ -435,6 +493,8 @@ export function ChatTienda({
   const clave = JSON.stringify(destino);
   // Lo último que se vio de este chat se muestra al instante mientras llega lo nuevo (5 dic 2026, las asesoras: «el chat tarda en abrir»).
   const [chat, setChat] = useState<EstadoChat | null>(() => chatsVistos.get(clave) ?? null);
+  // Lo que se está mandando (23 dic 2026): sale al instante en la conversación y se manda por detrás.
+  const salidas = useSalidaChat(clave);
   const [texto, setTexto] = useState("");
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
@@ -492,6 +552,24 @@ export function ChatTienda({
     },
     [clave],
   );
+  // Cuando algo de la cola sale, se vuelve a leer la conversación (enseguida y un poco después, cuando iComfly ya lo lista).
+  useEffect(
+    () =>
+      alSalirAlgo(clave, () => {
+        void leer();
+        setTimeout(() => void leer(), 2_500);
+      }),
+    [clave, leer],
+  );
+  // Lo enviado deja la cola cuando su mensaje real ya se ve en la conversación.
+  useEffect(() => {
+    if (chat && chat.estado === "ok") limpiarEnviadas(clave, chat.mensajes);
+  }, [chat, clave]);
+  // Baja al final cuando algo entra o cambia en la cola.
+  useEffect(() => {
+    lista.current?.scrollTo({ top: lista.current.scrollHeight });
+  }, [salidas.length]);
+
   // Mientras iComfly no contesta, se reintenta más seguido que el repaso normal (cada 4 s en vez de 8).
   useEffect(() => {
     if (!sinRespuesta) return;
@@ -569,11 +647,17 @@ export function ChatTienda({
   async function enviar() {
     const t = texto.trim();
     if (!t || ocupado || espera) return;
+    // Un mensaje al cliente sale al instante en el chat y se manda por detrás (la nota interna sigue como antes).
+    if (!nota) {
+      encolarSalida(clave, destino, { tipo: "texto", texto: t }, nombreCliente);
+      setTexto("");
+      setError(null);
+      setDetalleError(null);
+      return;
+    }
     setOcupado(true);
     setDetalleError(null);
-    const r = nota
-      ? await notaChat(destino, t)
-      : await enviarTextoChat(destino, t);
+    const r = await notaChat(destino, t);
     setOcupado(false);
     if (r.error) {
       // El límite de seguridad de iComfly (16 dic 2026): se espera con cuenta regresiva y lo escrito se queda; no se reintenta a ciegas (cada intento cuenta).
@@ -742,7 +826,7 @@ export function ChatTienda({
           Actualizando con iComfly… lo de abajo es lo último que llegó.
         </p>
       )}
-      {chat.mensajes.length === 0 ? (
+      {chat.mensajes.length === 0 && !salidas.length ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-muted/30 px-6 py-10 text-center text-sm text-muted-foreground">
           <p className="m-0">El cliente todavía no tiene chat con el número de la tienda.</p>
           {escribir && (
@@ -763,6 +847,17 @@ export function ChatTienda({
         >
           {chat.mensajes.map((m) => (
             <Burbuja key={m.id} m={m} />
+          ))}
+          {salidas.map((s) => (
+            <BurbujaSalida
+              key={s.id}
+              s={s}
+              alRecuperar={(t) => {
+                setTexto(t);
+                cajaTexto.current?.focus();
+              }}
+              alPlantilla={() => setPlantillas(true)}
+            />
           ))}
         </ol>
       )}
@@ -816,9 +911,9 @@ export function ChatTienda({
             destino={destino}
             nombreCliente={nombreCliente}
             alCerrar={() => setPlantillas(false)}
-            alEnviar={() => {
+            alEnviar={(e) => {
               setPlantillas(false);
-              void leer();
+              encolarSalida(clave, destino, { tipo: "plantilla", ...e }, nombreCliente);
             }}
           />
         )}
@@ -828,14 +923,9 @@ export function ChatTienda({
             nombreCliente={nombreCliente}
             archivo={adjunto}
             alCerrar={() => setAdjunto(null)}
-            alNecesitarPlantilla={() => {
+            alConfirmar={(pie) => {
+              encolarSalida(clave, destino, { tipo: "archivo", archivo: adjunto, pie }, nombreCliente);
               setAdjunto(null);
-              setPlantillas(true);
-            }}
-            alEnviado={() => {
-              setAdjunto(null);
-              mostrarToast("Archivo enviado por WhatsApp.");
-              void leer();
             }}
           />
         )}

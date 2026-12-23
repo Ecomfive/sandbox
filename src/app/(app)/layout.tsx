@@ -8,6 +8,7 @@ import { LatidoPresencia } from "@/components/latido-presencia";
 import { AvisoPedidosNuevos } from "@/components/tienda/aviso-pedidos-nuevos";
 import { AvisoInactividad } from "@/components/aviso-inactividad";
 import { AvisoPersonal } from "@/components/aviso-personal";
+import { AvisoSalidaChat } from "@/components/tienda/aviso-salida-chat";
 import { ProveedorPendientesVivos } from "@/components/pendientes-vivos";
 import { ProveedorModulos } from "@/components/modulos-contexto";
 import { ProveedorPais } from "@/components/pais-contexto";
@@ -141,6 +142,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       )}
       {/* Avisos personales que alguien tiene que atender (Llegada a Puerto, En Bodega, remisiones), en cualquier página (17 nov 2026). */}
       {usuario && <AvisoPersonal />}
+      {usuario && <AvisoSalidaChat />}
       {usuario && avisoInactividad && <AvisoInactividad />}
       {usuario?.vistaPrevia && <BannerVistaPrevia rolNombre={usuario.vistaPrevia.rolNombre} />}
       {invitarDosPasos && <AvisoDosPasos />}
