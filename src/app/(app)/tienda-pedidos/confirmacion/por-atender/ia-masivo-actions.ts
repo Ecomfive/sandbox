@@ -11,7 +11,7 @@ import { cargarTiendas } from "@/lib/tienda/datos";
 import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { confirmadoAtc } from "@/lib/tienda/gestion-atc";
 import { decidirPrenderIA } from "@/lib/tienda/ia-masivo";
-import { etiquetasDe } from "@/lib/tienda/ordenes-finanzas";
+import { estadoDesdeFinanzas, etiquetasDe } from "@/lib/tienda/ordenes-finanzas";
 import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
 
@@ -28,6 +28,8 @@ export interface ResumenPrenderIA {
   conversacionEnCurso: number;
   sinPedido: number;
   pedidoNoConfirmado: number;
+  /** De los que cumplen, cuántos tienen el último pedido cancelado. */
+  conPedidoCancelado: number;
   /** Los que cumplen: pedido confirmado y sin mensaje por responder. */
   candidatos: number;
   prendidos: number;
@@ -67,7 +69,7 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
   if (error) return { error: "No se pudo leer cuáles chats tienen la IA apagada." };
   const todas = (filas ?? []) as { tienda_id: string; conversacion_id: number; telefono: string | null }[];
   const lote = todas.slice(desde, desde + LOTE);
-  const r: ResumenPrenderIA = { total: todas.length, revisados: 0, yaActivos: 0, conMensajePorResponder: 0, conversacionEnCurso: 0, sinPedido: 0, pedidoNoConfirmado: 0, candidatos: 0, prendidos: 0, errores: 0, primerError: null, detenido: false, siguiente: desde + LOTE < todas.length ? desde + LOTE : null };
+  const r: ResumenPrenderIA = { total: todas.length, revisados: 0, yaActivos: 0, conMensajePorResponder: 0, conversacionEnCurso: 0, sinPedido: 0, pedidoNoConfirmado: 0, conPedidoCancelado: 0, candidatos: 0, prendidos: 0, errores: 0, primerError: null, detenido: false, siguiente: desde + LOTE < todas.length ? desde + LOTE : null };
   const nombre = usuario.nombre || usuario.email;
 
   /** El pedido más reciente del cliente en esa tienda, por su teléfono: `null` si no se encontró ninguno. */
@@ -88,7 +90,8 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
     const mas = ordenes.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
     return mas ? { etiquetas: etiquetasDe(mas.etiquetas), estadoEntrega: mas.estado_entrega } : null;
   };
-  const confirmado = (p: Pedido | null) => (p ? confirmadoAtc(p.etiquetas) && p.estadoEntrega !== "cancelada" : null);
+  const cancelado = (p: Pedido) => estadoDesdeFinanzas(p.estadoEntrega, p.etiquetas.join(",")) === "cancelado";
+  const confirmado = (p: Pedido | null) => (p ? confirmadoAtc(p.etiquetas) && !cancelado(p) : null);
 
   const revisar = async (f: (typeof todas)[number]) => {
     const conv = Number(f.conversacion_id);
@@ -102,8 +105,9 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
     }
     const pedido = await ultimoPedidoDe(f.tienda_id, telefono);
     const ok = confirmado(pedido);
-    if (ok === null) return void r.sinPedido++;
-    if (!ok) return void r.pedidoNoConfirmado++;
+    if (ok === null || !pedido) return void r.sinPedido++;
+    const eraCancelado = cancelado(pedido);
+    if (!ok && !eraCancelado) return void r.pedidoNoConfirmado++;
     // Con el pedido confirmado, se lee el chat en iComfly: cómo está la IA allá y qué falta por responder.
     chat ??= await leerChat(supabase, f.tienda_id, { conversacion: conv });
     if ("error" in chat) {
@@ -121,7 +125,8 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
     const ultimo = chat.mensajes.at(-1);
     const hace = ultimo?.vistoEn && !ultimo.aprox ? Date.now() - Date.parse(ultimo.vistoEn) : null;
     const d = decidirPrenderIA({
-      pedidoConfirmado: true,
+      pedidoConfirmado: ok,
+      pedidoCancelado: eraCancelado,
       ultimoEsDelCliente: ultimo?.de === "cliente",
       // Todos los mensajes seguidos del cliente al final, no solo el último (una pregunta entre dos «gracias» sí pide respuesta).
       soloCortesia: ultimo?.de === "cliente" && soloCortesiaAlFinal(chat.mensajes),
@@ -131,6 +136,7 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
     else if (d === "en_curso") r.conversacionEnCurso++;
     else if (d === "prender") {
       r.candidatos++;
+      if (eraCancelado) r.conPedidoCancelado++;
       if (soloVer || r.detenido) return;
       const p = await pausarBot(supabase, f.tienda_id, null, conv, false, nombre);
       if (p.error) {

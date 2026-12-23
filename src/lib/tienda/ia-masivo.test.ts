@@ -13,6 +13,12 @@ test("sin pedido o con el pedido por gestionar no se toca", () => {
   assert.equal(decidirPrenderIA({ ...base, pedidoConfirmado: false }), "no_confirmado");
 });
 
+test("un pedido cancelado cuenta como cerrado: se prende igual si no hay nada por responder", () => {
+  assert.equal(decidirPrenderIA({ ...base, pedidoConfirmado: false, pedidoCancelado: true }), "prender");
+  assert.equal(decidirPrenderIA({ ...base, pedidoConfirmado: false, pedidoCancelado: true, ultimoEsDelCliente: true, nuestroHaceMs: null }), "mensaje_por_responder");
+  assert.equal(decidirPrenderIA({ ...base, pedidoConfirmado: false, pedidoCancelado: false }), "no_confirmado");
+});
+
 test("un mensaje del cliente por responder se deja para las asesoras", () => {
   assert.equal(decidirPrenderIA({ ...base, ultimoEsDelCliente: true, nuestroHaceMs: null }), "mensaje_por_responder");
 });

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { anilloFoco } from "@/components/ui/field";
 import { prenderIAConfirmados, type ResumenPrenderIA } from "./ia-masivo-actions";
 
-const SUMAR: (keyof ResumenPrenderIA)[] = ["revisados", "yaActivos", "conMensajePorResponder", "conversacionEnCurso", "sinPedido", "pedidoNoConfirmado", "candidatos", "prendidos", "errores"];
+const SUMAR: (keyof ResumenPrenderIA)[] = ["revisados", "yaActivos", "conMensajePorResponder", "conversacionEnCurso", "sinPedido", "pedidoNoConfirmado", "conPedidoCancelado", "candidatos", "prendidos", "errores"];
 
 /**
  * Prender la IA en los chats confirmados que quedaron apagados (solo administradores, 23 dic 2026). «Ver cuántos» solo cuenta; «Prender la IA» la prende en los que tienen el pedido confirmado, ningún
@@ -64,7 +64,7 @@ export function PrenderIAConfirmados({ tiendaId }: { tiendaId: string | null }) 
         </div>
         {suma && (
           <p role="status" className="m-0 leading-relaxed">
-            Revisados <strong>{suma.revisados}</strong>{total !== null ? ` de ${total}` : ""} con la IA apagada · cumplen <strong>{suma.candidatos}</strong>
+            Revisados <strong>{suma.revisados}</strong>{total !== null ? ` de ${total}` : ""} con la IA apagada · cumplen <strong>{suma.candidatos}</strong>{suma.conPedidoCancelado ? ` (${suma.conPedidoCancelado} con pedido cancelado)` : ""}
             {ultimo === "prender" ? ` · prendidos ${suma.prendidos}` : ""} · ya estaban activos {suma.yaActivos} · con mensaje por responder {suma.conMensajePorResponder} · en conversación {suma.conversacionEnCurso} · sin pedido {suma.sinPedido} · pedido por gestionar {suma.pedidoNoConfirmado}
             {suma.errores ? ` · con error ${suma.errores}` : ""}
           </p>
