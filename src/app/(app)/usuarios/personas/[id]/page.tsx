@@ -41,6 +41,8 @@ export default async function PersonaPage({ params }: { params: Promise<{ id: st
     supabase.auth.admin.mfa.listFactors({ userId: id }),
   ]);
   if (!perfil) notFound();
+  // Una cuenta eliminada (conserva su historial, pero ya no es una persona del sistema) no se abre.
+  if (await consultaSegura<{ id: string }>(supabase.from("perfiles").select("id").eq("id", id).not("eliminado_en", "is", null)).then((f) => f.length > 0)) notFound();
 
   const rol = roles.find((r) => r.id === perfil.rol_id) ?? null;
   const [permisosRol, propios, afinadosPersona, afinadosRol, puestos] = await Promise.all([

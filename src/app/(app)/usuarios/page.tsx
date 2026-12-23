@@ -39,7 +39,7 @@ export default async function UsuariosPage() {
 
   if (!usuario.modulos.includes("usuarios")) irAlInicio(usuario, "usuarios");
 
-  const [roles, { data: perfiles }, permisos, { data: listaAuth }, paisesPersonas, propios, afinadosPersona, { data: paises }] = await Promise.all([
+  const [roles, { data: perfilesTodos }, permisos, { data: listaAuth }, paisesPersonas, propios, afinadosPersona, { data: paises }, eliminadas] = await Promise.all([
     consultarRoles(supabase),
     supabase
       .from("perfiles")
@@ -56,7 +56,11 @@ export default async function UsuariosPage() {
     consultaSegura<PermisoPropio & { perfil_id: string }>(supabase.from("permisos_persona").select("perfil_id, modulo, nivel")),
     consultaSegura<{ perfil_id: string }>(supabase.from("permisos_persona_afinados").select("perfil_id")),
     supabase.from("paises").select("codigo, nombre").order("nombre"),
+    // Las cuentas eliminadas conservando su historial no salen en la lista (migración 1078; sin ella, ninguna).
+    consultaSegura<{ id: string }>(supabase.from("perfiles").select("id").not("eliminado_en", "is", null)),
   ]);
+  const idsEliminadas = new Set(eliminadas.map((e) => e.id));
+  const perfiles = (perfilesTodos ?? []).filter((p) => !idsEliminadas.has(p.id));
   const paisesPorPersona = paisesPersonas.error
     ? null
     : new Map(((paisesPersonas.data ?? []) as { id: string; paises_permitidos: string[] | null }[]).map((p) => [p.id, p.paises_permitidos]));

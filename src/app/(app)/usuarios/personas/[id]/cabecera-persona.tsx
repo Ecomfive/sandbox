@@ -111,14 +111,14 @@ export function CabeceraPersona({
   }
 
   function eliminar() {
-    if (!confirm(`¿Está seguro de que desea eliminar a ${nombre}? Esto no se puede deshacer.`)) return;
+    if (!confirm(`¿Eliminar a ${nombre}? Ya no podrá entrar ni se podrá reactivar, y no se puede deshacer. Lo que hizo en el sistema se conserva con su nombre.`)) return;
     const formData = new FormData();
     formData.set("id", persona.id);
     empezar(async () => {
-      const r = await eliminarUsuario(formData).catch(() => ({ error: "Inténtalo de nuevo." }));
+      const r: { error?: string; conservada?: boolean } = await eliminarUsuario(formData).catch(() => ({ error: "Inténtalo de nuevo." }));
       if (r.error) mostrarToast(r.error, "destructive");
       else {
-        mostrarToast("Usuario eliminado");
+        mostrarToast(r.conservada ? "Cuenta eliminada: su historial se conserva con su nombre" : "Usuario eliminado");
         router.push("/usuarios");
       }
     });
@@ -173,9 +173,11 @@ export function CabeceraPersona({
                   <button type="button" onClick={suspender} disabled={pendiente} className={boton}>
                     {persona.activo ? "Suspender" : "Reactivar"}
                   </button>
-                  <button type="button" onClick={eliminar} disabled={pendiente} className={`${boton} !border-destructive !text-destructive hover:!bg-destructive-soft`}>
-                    Eliminar
-                  </button>
+                  {!persona.activo && (
+                    <button type="button" onClick={eliminar} disabled={pendiente} className={`${boton} !border-destructive !text-destructive hover:!bg-destructive-soft`}>
+                      Eliminar
+                    </button>
+                  )}
                 </>
               )}
             </div>

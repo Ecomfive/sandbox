@@ -10,6 +10,6 @@ export async function asesoresVisibles(supabase: SupabaseClient, paisId: string)
   if (!tiendas.length) return new Set();
   // Las asesoras nuevas entran solas a la jornada (y por eso a lo que ve quien supervisa en Rendimiento).
   await sincronizarAsesores(supabase);
-  const { data, error } = await supabase.from("jornada_asesores").select("usuario_id").in("tienda_id", tiendas.map((t) => t.id));
+  const { data, error } = await supabase.from("jornada_asesores").select("usuario_id, perfiles!inner(activo)").eq("perfiles.activo", true).in("tienda_id", tiendas.map((t) => t.id));
   return new Set(error ? [] : (data ?? []).map((f) => f.usuario_id as string));
 }

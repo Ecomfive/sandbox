@@ -82,7 +82,9 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
 
   const { data: filas, error } = await supabase
     .from("jornada_asesores")
-    .select("usuario_id, tienda_id, ciclos, ancla, cambio_desde, perfiles(nombre, email), tiendas(nombre)")
+    .select("usuario_id, tienda_id, ciclos, ancla, cambio_desde, perfiles!inner(nombre, email, activo), tiendas(nombre)")
+    // Una cuenta suspendida o eliminada ya no es asesora de la jornada: no debe salir ni sumar «no se conectó».
+    .eq("perfiles.activo", true)
     .in("tienda_id", tiendas.length ? tiendas.map((t) => t.id) : ["00000000-0000-0000-0000-000000000000"]);
   if (error) return null;
   const lista = (filas ?? []).map((f) => ({
