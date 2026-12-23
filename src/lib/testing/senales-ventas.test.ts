@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { notaDeAngulo, senalesDeVentas, textoVentasParaImagen } from "./senales-ventas";
+import { notaDeAngulo, senalesDeVentas, textoVentasParaImagen, tipoDeProducto } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -70,4 +70,10 @@ test("el texto para las imágenes y la nota de un ángulo", () => {
   assert.match(t, /Antes y después \(manchas en la cara\)/);
   assert.equal(textoVentasParaImagen(null), "");
   assert.match(notaDeAngulo(s.angulos[0]), /«Salud digestiva» \(40 compras\)/);
+});
+
+test("el tipo de producto reconoce los nombres de campaña de verdad", () => {
+  for (const n of ["SHILAJIT ULTRA", "NMN CATAKOR", "ACEITE CALABAZA", "CREATINA MUJERES", "MAGNESIO 8EN1"]) assert.equal(tipoDeProducto(n), "suplemento", n);
+  for (const n of ["TENSOR INSTANTANEO DE OJOS", "GOTAS PARA HONGOS", "VARICOX", "BALSAMO FACIAL HIDRATANTE"]) assert.equal(tipoDeProducto(n), "belleza", n);
+  for (const n of ["MINI BICICLETA", "LENTES SMART"]) assert.equal(tipoDeProducto(n), "general", n);
 });
