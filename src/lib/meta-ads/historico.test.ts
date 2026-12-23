@@ -242,3 +242,14 @@ test("el análisis trae el mes a mes de todo y de los productos con más gasto",
   assert.equal(a.meses.length, 1);
   assert.deepEqual(a.mesesPorProducto.map((p) => p.nombre), ["B", "A"]);
 });
+
+test("los rankings de ángulos también salen por tipo de producto, solo con los videos de ese tipo", () => {
+  const videos: VideoHist[] = [video(1, "Energía", 30, "suplemento"), video(2, "Energía", 20, "suplemento"), video(3, "Regalo", 40, "general"), video(4, "Piel", 15, "belleza")];
+  const r = rankingsDeVentas([], videos, []);
+  assert.deepEqual(r.angulos.map((x) => x.nombre).sort(), ["Energía", "Piel", "Regalo"]);
+  assert.deepEqual(r.porTipo?.suplemento?.angulos.map((x) => [x.nombre, x.compras]), [["Energía", 50]]);
+  assert.deepEqual(r.porTipo?.general?.angulos.map((x) => x.nombre), ["Regalo"]);
+  assert.deepEqual(r.porTipo?.belleza?.angulos.map((x) => x.nombre), ["Piel"]);
+  // La parte es de las compras de ese tipo, no de todas.
+  assert.equal(r.porTipo?.suplemento?.angulos[0].parte, 1);
+});

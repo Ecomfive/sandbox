@@ -3,7 +3,7 @@
 // lectura del análisis guardado vive en `senales-ventas-datos.ts`.
 
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import type { FilaVentas, Hallazgo } from "@/lib/meta-ads/historico";
+import type { FilaVentas, Hallazgo, Rankings } from "@/lib/meta-ads/historico";
 import { familiaDeProducto, type FamiliaProducto } from "@/lib/publicaciones/ia/fotos-base";
 
 /** Con menos compras que esto, un ángulo, gancho o producto no se recomienda: sería casualidad. */
@@ -186,7 +186,7 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
     formatos: mejores(r?.formatos, max),
     productos: productos.slice(0, 10),
     tipos,
-    porTipo: senalesPorTipo(g.analisis.hallazgos ?? []),
+    porTipo: senalesPorTipo(g.analisis.hallazgos ?? [], r?.porTipo),
   };
 }
 
@@ -200,7 +200,7 @@ const MAX_CARAS_TIPO = 5;
  * Lo creativo que funciona en cada tipo de producto: sale de los hallazgos del análisis que cruzan el ángulo, el gancho y el formato con el tipo (llave `angulo@suplemento:<clave>:si`),
  * que solo existen cuando hay al menos seis videos de ese cruce; con menos datos, el tipo queda sin señal propia. Lo firme va primero.
  */
-export function senalesPorTipo(hallazgos: readonly Pick<Hallazgo, "id" | "titulo" | "certeza" | "gasto">[]): SenalesDeTipo[] {
+export function senalesPorTipo(hallazgos: readonly Pick<Hallazgo, "id" | "titulo" | "certeza" | "gasto">[], rankingsPorTipo?: Rankings["porTipo"]): SenalesDeTipo[] {
   const mapa = new Map<FamiliaProducto, { angulos: (CaraDeTipo & { gasto: number })[]; ganchos: (CaraDeTipo & { gasto: number })[]; formatos: (CaraDeTipo & { gasto: number })[]; evitar: (EvitarDeTipo & { gasto: number; certeza: CaraDeTipo["certeza"] })[] }>();
   for (const h of hallazgos) {
     const m = ID_DE_TIPO.exec(h.id);
@@ -218,13 +218,24 @@ export function senalesPorTipo(hallazgos: readonly Pick<Hallazgo, "id" | "titulo
   }
   const orden = (a: { certeza: CaraDeTipo["certeza"]; gasto: number }, b: { certeza: CaraDeTipo["certeza"]; gasto: number }) => PESO_CERTEZA[a.certeza] - PESO_CERTEZA[b.certeza] || b.gasto - a.gasto;
   const limpia = (l: (CaraDeTipo & { gasto: number })[]): CaraDeTipo[] => l.sort(orden).slice(0, MAX_CARAS_TIPO).map(({ nombre, nota, certeza }) => ({ nombre, nota, certeza }));
-  return [...mapa.entries()].map(([tipo, e]) => ({
-    tipo,
-    angulos: limpia(e.angulos),
-    ganchos: limpia(e.ganchos),
-    formatos: limpia(e.formatos),
-    evitar: e.evitar.sort(orden).slice(0, MAX_CARAS_TIPO).map(({ dimension, nombre, nota }) => ({ dimension, nombre, nota })),
-  }));
+  // Los rankings por tipo (los videos de ese tipo, de más a menos compras entregadas) mandan cuando existen; los hallazgos de «funciona» quedan como respaldo y los de «ninguno funcionó» siempre se suman.
+  const deRanking = (lista: readonly FilaVentas[] | undefined): CaraDeTipo[] =>
+    mejores(lista, MAX_CARAS_TIPO).map((s) => ({ nombre: s.deQue ? `${s.nombre} (${deQueCorto(s.deQue)})` : s.nombre, nota: `${s.compras} compras`, certeza: "probable" as const }));
+  const tipos = new Set<FamiliaProducto>([...mapa.keys(), ...(Object.keys(rankingsPorTipo ?? {}) as FamiliaProducto[])]);
+  return [...tipos]
+    .map((tipo) => {
+      const e = mapa.get(tipo) ?? { angulos: [], ganchos: [], formatos: [], evitar: [] };
+      const r = rankingsPorTipo?.[tipo];
+      const o = (propio: CaraDeTipo[], respaldo: (CaraDeTipo & { gasto: number })[]) => (propio.length ? propio : limpia(respaldo));
+      return {
+        tipo,
+        angulos: o(deRanking(r?.angulos), e.angulos),
+        ganchos: o(deRanking(r?.ganchos), e.ganchos),
+        formatos: o(deRanking(r?.formatos), e.formatos),
+        evitar: e.evitar.sort(orden).slice(0, MAX_CARAS_TIPO).map(({ dimension, nombre, nota }) => ({ dimension, nombre, nota })),
+      };
+    })
+    .filter((t) => t.angulos.length + t.ganchos.length + t.formatos.length + t.evitar.length > 0);
 }
 
 /** Con menos tests terminados que esto, una categoría o un ángulo de venta no se compara: sería casualidad. */
@@ -419,7 +430,18 @@ export function ajusteDeTipo(nombre: string, s: SenalesDeVentas | null): { facto
   return motivos.length ? { factor, motivos } : null;
 }
 
-const nombreDeAngulo = (s: SenalVenta) => (s.deQue ? `${s.nombre} (${s.deQue})` : s.nombre);
+/**
+ * Una táctica general («Antes y después») trae la lista de todos sus temas («piel más firme (35 videos), hongos en las uñas (3 videos) y 275 temas más»): aquí quedan los `max` primeros.
+ * Un texto que no sigue ese formato se deja como está (recortado).
+ */
+export function deQueCorto(deQue: string, max = 2): string {
+  const items = (deQue.match(/[^()]*?\(\d+ videos?\)/g) ?? []).map((x) => x.replace(/^(?:\s*,\s*|\s+y\s+)/, "").replace(/\s*\(\d+ videos?\)/, "").trim()).filter(Boolean);
+  if (!items.length) return deQue.length > 70 ? `${deQue.slice(0, 67).trimEnd()}…` : deQue;
+  const mas = items.length > max || /\by \d+ temas? más\b/.test(deQue);
+  return `${items.slice(0, max).join(", ")}${mas ? " y otros" : ""}`;
+}
+
+const nombreDeAngulo = (s: SenalVenta) => (s.deQue ? `${s.nombre} (${deQueCorto(s.deQue)})` : s.nombre);
 
 /** Una línea para el pedido de las imágenes de la landing: con qué ángulos conviene hablar hoy. Vacía si no hay ninguno con ventas suficientes. */
 export function textoVentasParaImagen(s: SenalesDeVentas | null, max = 3): string {

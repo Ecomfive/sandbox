@@ -751,6 +751,13 @@ export interface FilaVentas {
   deQue?: string;
 }
 
+/** Los ángulos, ganchos y formatos de video, solo con los videos de un tipo de producto (suplementos, belleza u otros). */
+export interface RankingsDeTipo {
+  angulos: FilaVentas[];
+  ganchos: FilaVentas[];
+  formatos: FilaVentas[];
+}
+
 export interface Rankings {
   campanas: FilaVentas[];
   videos: FilaVentas[];
@@ -758,6 +765,8 @@ export interface Rankings {
   angulos: FilaVentas[];
   ganchos: FilaVentas[];
   formatos: FilaVentas[];
+  /** Lo mismo por tipo de producto (23 dic 2026, para que Test sugiera por producto). Un análisis guardado antes no lo trae. */
+  porTipo?: Partial<Record<Familia, RankingsDeTipo>>;
 }
 
 const TOP = 10;
@@ -805,6 +814,21 @@ export function rankingsDeVentas(campanas: readonly CampanaHist[], videos: reado
   const totalCompras = campanas.reduce((s, c) => s + c.total.compras, 0);
   const totalVideos = videos.reduce((s, v) => s + v.total.compras, 0);
   const deVideo = (cara: (v: VideoHist) => string | null) => videos.flatMap((v) => (cara(v) ? [{ nombre: cara(v)!, r: v.total, clave: v.clave }] : []));
+  const porTipo: Partial<Record<Familia, RankingsDeTipo>> = {};
+  for (const f of familias) {
+    const suyos = videos.filter((v) => v.familia === f);
+    if (!suyos.length) continue;
+    const totalTipo = suyos.reduce((s, v) => s + v.total.compras, 0);
+    const deSuyos = (cara: (v: VideoHist) => string | null) => suyos.flatMap((v) => (cara(v) ? [{ nombre: cara(v)!, r: v.total, clave: v.clave }] : []));
+    porTipo[f] = {
+      angulos: rankear(deSuyos((v) => v.angulo), tasaDe, promedio, totalTipo).map((x) => {
+        const deQue = temasDe(x.nombre, suyos.map((v) => ({ angulo: v.angulo, detalle: v.detalle, gasto: v.total.gasto, compras: v.total.compras })));
+        return deQue ? { ...x, deQue } : x;
+      }),
+      ganchos: rankear(deSuyos((v) => v.ganchoTipo), tasaDe, promedio, totalTipo),
+      formatos: rankear(deSuyos((v) => v.formato), tasaDe, promedio, totalTipo),
+    };
+  }
   return {
     campanas: rankear(campanas.map((c) => ({ nombre: c.nombre, r: c.total, clave: c.clave, campana: c.id })), tasaDe, promedio, totalCompras),
     videos: rankear(videos.map((v) => ({ nombre: v.nombre, r: v.total, clave: v.clave })), tasaDe, promedio, totalVideos),
@@ -815,6 +839,7 @@ export function rankingsDeVentas(campanas: readonly CampanaHist[], videos: reado
     }),
     ganchos: rankear(deVideo((v) => v.ganchoTipo), tasaDe, promedio, totalVideos),
     formatos: rankear(deVideo((v) => v.formato), tasaDe, promedio, totalVideos),
+    porTipo,
   };
 }
 

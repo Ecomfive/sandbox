@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { ajusteDeTipo, historialDeTests, notaDeAngulo, queBuscar, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
+import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -201,4 +201,30 @@ test("el ajuste de tipo atenúa la tasa de los tests y explica lo que se vende d
   assert.equal(ajusteDeTipo("x", null), null);
   // Sin historia suficiente (menos de 20 tests de ese tipo) el número no se mueve.
   assert.equal(ajusteDeTipo("NMN Catakor", base({ tests: historialDeTests(testsDe(10, 2, "Creatina", "Salud", "Energía")) }))!.factor, 1);
+});
+
+test("una táctica con cientos de temas se muestra con los dos primeros", () => {
+  const largo = "piel más firme (35 videos), hongos en las uñas (3 videos), caída del cabello (33 videos) y 275 temas más";
+  assert.equal(deQueCorto(largo), "piel más firme, hongos en las uñas y otros");
+  assert.equal(deQueCorto("médica, salud masculina (1 video), médico, hongos y cándida (4 videos)"), "médica, salud masculina, médico, hongos y cándida");
+  assert.equal(deQueCorto("manchas en la cara"), "manchas en la cara");
+  assert.ok(deQueCorto("x".repeat(200)).length <= 70);
+});
+
+test("los rankings por tipo mandan sobre los hallazgos, y lo que nunca funcionó se conserva", () => {
+  const f = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
+  const porTipo = senalesPorTipo(
+    [hall("angulo@suplemento:Regalo:no", "Ángulo «Regalo» en suplementos: ninguno funcionó"), hall("gancho@suplemento:Pregunta:si", "Gancho «Pregunta» en suplementos: funciona 40 %")],
+    {
+      suplemento: { angulos: [f("Energía", 80), f("Poco", 2), f("Antes y después", 60, { deQue: "piel más firme (35 videos), caída del cabello (33 videos) y 100 temas más" })], ganchos: [], formatos: [f("Reseña", 30)] },
+      belleza: { angulos: [f("Piel más firme", 50)], ganchos: [], formatos: [] },
+    },
+  );
+  const sup = porTipo.find((t) => t.tipo === "suplemento")!;
+  assert.deepEqual(sup.angulos.map((a) => a.nombre), ["Energía", "Antes y después (piel más firme, caída del cabello y otros)"]);
+  assert.deepEqual(sup.ganchos.map((a) => a.nombre), ["Pregunta"]); // sin ranking de ganchos: el hallazgo de respaldo
+  assert.deepEqual(sup.formatos.map((a) => a.nombre), ["Reseña"]);
+  assert.deepEqual(sup.evitar.map((e) => e.nombre), ["Regalo"]);
+  assert.deepEqual(porTipo.find((t) => t.tipo === "belleza")!.angulos.map((a) => a.nombre), ["Piel más firme"]);
+  assert.equal(porTipo.find((t) => t.tipo === "general"), undefined);
 });
