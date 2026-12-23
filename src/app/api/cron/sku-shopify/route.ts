@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 import { sincronizarSkuAutomatico } from "@/lib/tienda/sku-shopify-datos";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const maxDuration = 300;
  * escribe lo que falte o esté viejo en los activos: así un producto recién activado o creado, o un SKU cambiado aquí, se pone al día solo. Solo lo acepta el
  * cron de Vercel (`CRON_SECRET`).
  */
-export async function GET(request: Request) {
+async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
   const fin = Date.now() + 270_000;
   const supabase = createServiceClient();
@@ -26,3 +27,5 @@ export async function GET(request: Request) {
   if (lista.length) console.log("sku-shopify", JSON.stringify(resultado));
   return NextResponse.json(resultado);
 }
+
+export const GET = enCadaEspacio("sku-shopify", atenderGet);

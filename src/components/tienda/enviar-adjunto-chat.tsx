@@ -1,17 +1,11 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 
 /* eslint-disable @next/next/no-img-element -- vista previa local del archivo seleccionado antes de subirlo */
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { Ventana } from "@/components/ui/ventana";
-import {
-  enviarAdjuntoChat,
-  prepararAdjuntoChat,
-  type DestinoChat,
-} from "@/app/(app)/tienda-pedidos/chat-actions";
-import { supabase } from "@/lib/supabase/client";
-import { limiteDeIcomfly, textoLimiteIcomfly } from "@/lib/tienda/chat-tienda";
+import { type DestinoChat } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { motivoDeRechazoEnvio } from "@/lib/whatsapp/archivos";
 
 /** Tipos de archivo que WhatsApp acepta por iComfly (el servidor vuelve a validar los bytes). */
@@ -25,27 +19,22 @@ const tamanoLegible = (bytes: number) =>
 
 /**
  * Modal de confirmación y vista previa para enviar una captura, imagen, video, audio o documento
- * desde el chat de tienda vía iComfly.
+ * desde el chat de tienda vía iComfly. Al confirmar se cierra al instante: la subida y el envío siguen por detrás
+ * (cola de salida del chat, `cola-salida-chat.ts`) y el archivo ya se ve en la conversación como «enviando».
  */
 export function EnviarAdjuntoChat({
-  destino,
   nombreCliente,
   archivo,
   alCerrar,
-  alEnviado,
-  alNecesitarPlantilla,
+  alConfirmar,
 }: {
-  destino: DestinoChat;
+  destino?: DestinoChat;
   nombreCliente: string | null;
   archivo: File;
   alCerrar: () => void;
-  alEnviado: () => void;
-  alNecesitarPlantilla: () => void;
+  alConfirmar: (pie: string) => void;
 }) {
   const [pie, setPie] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [paso, setPaso] = useState<"subiendo" | "enviando" | null>(null);
-  const [, empezar] = useTransition();
 
   const esImagen = archivo.type.startsWith("image/");
   const esAudio =
@@ -68,54 +57,14 @@ export function EnviarAdjuntoChat({
   );
 
   function enviar() {
-    if (rechazo || paso) return;
-    setError(null);
-    empezar(async () => {
-      setPaso("subiendo");
-      const permiso = await prepararAdjuntoChat(
-        destino,
-        nombreMostrado,
-        archivo.size,
-      ).catch(() => ({ error: "No se pudo preparar la subida." }));
-      if ("error" in permiso) {
-        setPaso(null);
-        return setError(permiso.error);
-      }
-      const { error: errorSubida } = await supabase.storage
-        .from("whatsapp-importados")
-        .uploadToSignedUrl(permiso.ruta, permiso.token, archivo, {
-          contentType: archivo.type || undefined,
-        });
-      if (errorSubida) {
-        setPaso(null);
-        return setError(
-          "No se pudo subir el archivo. Revisa tu conexión e inténtalo de nuevo.",
-        );
-      }
-      setPaso("enviando");
-      const r = await enviarAdjuntoChat(
-        destino,
-        permiso.ruta,
-        nombreMostrado,
-        pie,
-      ).catch(() => ({ error: "No se pudo enviar. Inténtalo de nuevo." }));
-      setPaso(null);
-      if (r.error) {
-        const limite = limiteDeIcomfly(r.error);
-        setError(limite ? textoLimiteIcomfly(limite.esperaSeg) : r.error);
-        if ("necesitaPlantilla" in r && r.necesitaPlantilla) {
-          alNecesitarPlantilla();
-        }
-        return;
-      }
-      alEnviado();
-    });
+    if (rechazo) return;
+    alConfirmar(pie.trim());
   }
 
   return (
     <Ventana
       abierto
-      alCerrar={paso ? () => undefined : alCerrar}
+      alCerrar={alCerrar}
       titulo={nombreCliente ? `Enviar a ${nombreCliente}` : "Enviar archivo"}
       ancho="sm"
     >
@@ -156,7 +105,6 @@ export function EnviarAdjuntoChat({
               onChange={(e) => setPie(e.target.value)}
               rows={2}
               maxLength={1024}
-              disabled={!!paso}
               data-enfocar
               placeholder="Agrega una nota o descripción para el cliente…"
               className={`${fieldClass} w-full resize-y`}
@@ -164,37 +112,29 @@ export function EnviarAdjuntoChat({
           </label>
         )}
 
-        {(rechazo || error) && (
+        {rechazo && (
           <p
             role="alert"
             className="m-0 rounded-md bg-destructive-soft px-3 py-2 text-sm text-destructive"
           >
-            {rechazo ?? error}
+            {rechazo}
           </p>
         )}
 
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {paso && (
-            <span className="mr-auto text-sm text-muted-foreground">
-              {paso === "subiendo"
-                ? "Subiendo el archivo…"
-                : "Enviando por WhatsApp…"}
-            </span>
-          )}
           <button
             type="button"
             onClick={alCerrar}
-            disabled={!!paso}
-            className={`inline-flex min-h-10 items-center rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`}
+            className={`inline-flex min-h-10 items-center rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-muted ${anilloFoco}`}
           >
             Cancelar
           </button>
           <button
             type="submit"
-            disabled={!!rechazo || !!paso}
+            disabled={!!rechazo}
             className={`inline-flex min-h-10 items-center rounded-lg bg-foreground px-4 text-sm font-semibold text-background hover:opacity-90 disabled:opacity-50 ${anilloFoco}`}
           >
-            {paso ? "Enviando…" : "Enviar"}
+            Enviar
           </button>
         </div>
       </form>

@@ -14,7 +14,7 @@ export const maxDuration = 60;
 export async function POST() {
   const acceso = await exigirAcceso({ modulo: "despacho-cambios" });
   if (acceso.error) return NextResponse.json({ error: acceso.error }, { status: 403 });
-  if (!mondayConfigurado()) return NextResponse.json({ cambio: false });
+  if (!(await mondayConfigurado())) return NextResponse.json({ cambio: false });
   const supabase = createServiceClient();
   const hace2 = new Date(Date.now() - 2 * 60_000).toISOString();
   // El que logra poner la hora es el que lee.

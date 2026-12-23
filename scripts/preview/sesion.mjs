@@ -19,12 +19,13 @@ export function clavePreview() {
   }
 }
 
-export function cookieSesion(urlSupabase) {
+/** `persona`: otra que no sea la de la vista previa (solo con el falso en modo `espacios`, que mira de quién es el token). */
+export function cookieSesion(urlSupabase, persona = { id: USUARIO_ID, email: "preview@ejemplo.test" }) {
   const ref = new URL(urlSupabase).hostname.split(".")[0];
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const exp = Math.floor(Date.now() / 1000) + 3600 * 24 * 365;
-  const user = { id: USUARIO_ID, aud: "authenticated", role: "authenticated", email: "preview@ejemplo.test", app_metadata: {}, user_metadata: {} };
-  const access = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USUARIO_ID, role: "authenticated", aud: "authenticated", exp })}.preview`;
+  const user = { id: persona.id, aud: "authenticated", role: "authenticated", email: persona.email, app_metadata: {}, user_metadata: {} };
+  const access = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: persona.id, role: "authenticated", aud: "authenticated", exp })}.preview`;
   const sesion = { access_token: access, refresh_token: "preview", token_type: "bearer", expires_in: 3600 * 24 * 365, expires_at: exp, user };
   return { name: `sb-${ref}-auth-token`, value: `base64-${Buffer.from(JSON.stringify(sesion)).toString("base64url")}` };
 }

@@ -3,28 +3,34 @@
 // vencer. Variables: SHOPIFY_TIENDA (oferfy o oferfy.myshopify.com), SHOPIFY_CLIENT_ID y SHOPIFY_CLIENT_SECRET; o, si la tienda
 // ya tenía una app personalizada de antes de 2026, SHOPIFY_ADMIN_TOKEN (su token fijo). Ninguna lleva NEXT_PUBLIC_.
 
+import { createHash } from "node:crypto";
+import { credenciales } from "@/lib/espacios/credenciales";
 import { dominioTienda, textoErrores } from "./shopify";
 
 const VERSION = () => process.env.SHOPIFY_API_VERSION?.trim() || "2026-10";
 
-export const tiendaShopify = () => dominioTienda(process.env.SHOPIFY_TIENDA);
+export const tiendaShopify = async () => dominioTienda((await credenciales()).SHOPIFY_TIENDA);
 
 /** Hay tienda y forma de entrar (token fijo, o id y secreto de la app). */
-export const shopifyConectado = () =>
-  !!tiendaShopify() && (!!process.env.SHOPIFY_ADMIN_TOKEN?.trim() || (!!process.env.SHOPIFY_CLIENT_ID?.trim() && !!process.env.SHOPIFY_CLIENT_SECRET?.trim()));
+export const shopifyConectado = async () => {
+  const env = await credenciales();
+  return !!dominioTienda(env.SHOPIFY_TIENDA) && (!!env.SHOPIFY_ADMIN_TOKEN?.trim() || (!!env.SHOPIFY_CLIENT_ID?.trim() && !!env.SHOPIFY_CLIENT_SECRET?.trim()));
+};
 
+const huella = (t: string | undefined) => createHash("sha256").update(t ?? "").digest("hex");
 let permiso: { token: string; vence: number; tienda: string } | null = null;
 
 async function token(tienda: string): Promise<string | { error: string }> {
-  const fijo = process.env.SHOPIFY_ADMIN_TOKEN?.trim();
+  const env = await credenciales();
+  const fijo = env.SHOPIFY_ADMIN_TOKEN?.trim();
   if (fijo) return fijo;
-  if (permiso && permiso.tienda === tienda && permiso.vence > Date.now()) return permiso.token;
+  if (permiso && permiso.tienda === `${tienda}|${env.SHOPIFY_CLIENT_ID}|${huella(env.SHOPIFY_CLIENT_SECRET)}` && permiso.vence > Date.now()) return permiso.token;
   let r: Response;
   try {
     r = await fetch(`https://${tienda}/admin/oauth/access_token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: process.env.SHOPIFY_CLIENT_ID!.trim(), client_secret: process.env.SHOPIFY_CLIENT_SECRET!.trim() }),
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.SHOPIFY_CLIENT_ID!.trim(), client_secret: env.SHOPIFY_CLIENT_SECRET!.trim() }),
       signal: AbortSignal.timeout(20_000),
       cache: "no-store",
     });
@@ -47,14 +53,14 @@ async function token(tienda: string): Promise<string | { error: string }> {
     return { error: "Shopify no entregó el permiso de acceso." };
   }
   // Se renueva un minuto antes de que venza.
-  permiso = { token: json.access_token, vence: Date.now() + Math.max(60, (json.expires_in ?? 86399) - 60) * 1000, tienda };
+  permiso = { token: json.access_token, vence: Date.now() + Math.max(60, (json.expires_in ?? 86399) - 60) * 1000, tienda: `${tienda}|${env.SHOPIFY_CLIENT_ID}|${huella(env.SHOPIFY_CLIENT_SECRET)}` };
   return permiso.token;
 }
 
 /** Una consulta a la Admin API (GraphQL). Devuelve `data` o el error en palabras de quien usa el sistema. Nunca lanza. */
 export async function shopifyGraphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<{ data: T } | { error: string }> {
-  const tienda = tiendaShopify();
-  if (!tienda || !shopifyConectado()) return { error: "Falta conectar Shopify." };
+  const tienda = await tiendaShopify();
+  if (!tienda || !(await shopifyConectado())) return { error: "Falta conectar Shopify." };
   const t = await token(tienda);
   if (typeof t !== "string") return t;
   let r: Response;
@@ -158,7 +164,7 @@ export async function publicarProducto(id: string): Promise<{ producto: Producto
 }
 
 /** La dirección del producto en el admin de Shopify. */
-export function urlAdmin(id: string): string {
-  const tienda = tiendaShopify() ?? "";
+export async function urlAdmin(id: string): Promise<string> {
+  const tienda = (await tiendaShopify()) ?? "";
   return `https://admin.shopify.com/store/${tienda.replace(".myshopify.com", "")}/products/${id.split("/").pop()}`;
 }

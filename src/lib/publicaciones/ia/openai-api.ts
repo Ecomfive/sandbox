@@ -1,14 +1,15 @@
 // Solo se importa desde acciones del servidor: usa la clave OPENAI_API_KEY (o CHATGPT_API_KEY), nunca NEXT_PUBLIC_.
+import { credenciales, type Credenciales } from "@/lib/espacios/credenciales";
 import { registrarConsumo, type ContextoConsumo } from "@/lib/ia/consumo";
 import { costoTexto } from "@/lib/ia/precios";
 import { cuerpoRespuesta, extraerRespuesta, mensajeErrorOpenAI, MODELO_TEXTO, usoDeRespuesta, type EntradaTexto, type RespuestaTexto } from "./openai";
 
 const ENDPOINT = "https://api.openai.com/v1/responses";
 
-const clave = () => process.env.OPENAI_API_KEY?.trim() || process.env.CHATGPT_API_KEY?.trim() || "";
+const clave = (env: Credenciales) => env.OPENAI_API_KEY?.trim() || env.CHATGPT_API_KEY?.trim() || "";
 
 /** Hay clave de OpenAI configurada (`OPENAI_API_KEY`, o `CHATGPT_API_KEY`). */
-export const openaiConectado = () => !!clave();
+export const openaiConectado = (env: Credenciales) => !!clave(env);
 
 export const modeloTexto = () => process.env.OPENAI_MODEL?.trim() || MODELO_TEXTO;
 
@@ -17,7 +18,7 @@ export const modeloTexto = () => process.env.OPENAI_MODEL?.trim() || MODELO_TEXT
  * Con `consumo` anota lo que gastó (tokens, búsquedas y su costo estimado) en `ia_consumo`.
  */
 export async function pedirTexto(entrada: EntradaTexto, buscar = true, consumo?: ContextoConsumo): Promise<RespuestaTexto> {
-  const k = clave();
+  const k = clave(await credenciales());
   if (!k) return { error: "Falta conectar OpenAI (la clave OPENAI_API_KEY)." };
   const modelo = modeloTexto();
   const anotar = (uso: { tokensEntrada: number; tokensSalida: number; busquedas: number }, ok: boolean, error?: string) =>

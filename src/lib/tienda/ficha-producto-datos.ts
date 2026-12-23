@@ -127,7 +127,7 @@ interface ProductoShopify {
 
 /** Lo que dice Shopify de un producto: su descripción en texto y sus imágenes. Nunca lanza. */
 async function leerProductoShopify(nombreTienda: string, productoId: number): Promise<ProductoShopify | null> {
-  const app = appDeTienda(nombreTienda);
+  const app = await appDeTienda(nombreTienda);
   if (!app) return null;
   try {
     const { token } = await accesoDeApp(app);
@@ -255,7 +255,7 @@ export async function generarFicha(supabase: SupabaseClient, skuId: string, pais
 
   const ahora = new Date().toISOString();
   const { error } = await supabase.from("producto_fichas_ia").upsert(
-    { sku_maestro_id: skuId, contenido: ficha, fuentes: etiquetasFuentes, modelo: modeloDeTexto("general"), generado_en: ahora, generado_por: quien.id, confirmada_por: null, confirmada_por_nombre: null, confirmada_en: null, actualizado_en: ahora },
+    { sku_maestro_id: skuId, contenido: ficha, fuentes: etiquetasFuentes, modelo: (await modeloDeTexto("general")), generado_en: ahora, generado_por: quien.id, confirmada_por: null, confirmada_por_nombre: null, confirmada_en: null, actualizado_en: ahora },
     { onConflict: "sku_maestro_id" },
   );
   if (error) return { error: esTablaFaltante(error.message) ? SIN_MIGRACION_FICHA : "No se pudo guardar la ficha: " + error.message };

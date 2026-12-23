@@ -6,13 +6,14 @@ import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
-import { GRUPO_ABIERTOS, nombreSolicitud, textoSolicitud, TIENDAS } from "@/lib/postventa/reglas";
+import { GRUPO_ABIERTOS, nombreSolicitud, textoSolicitud, tiendasDePostventa } from "@/lib/postventa/reglas";
 import { registrarCaso, selloCaso, type Autor } from "@/lib/postventa/servidor";
 import { comentarEnMonday, crearCasoEnMonday, despues } from "@/lib/monday/postventa-escribir";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cobroCambio, esDelCliente, esMotivo, esTipoCambio, lineaCronologiaCambio, numeroCambio, siguienteCambio, textoMotivo, TEXTO_RETIRO, type RetiroEstado } from "@/lib/tienda/cambios-producto";
 import { bodegaDeTienda, datosGenerarCambio, type DatosGenerarCambio } from "@/lib/tienda/cambios-producto-datos";
 import { nombreComparable } from "@/lib/tienda/ordenes-finanzas";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 // Generar cambio de producto (2 dic 2026, pedido de Beatriz; prototipo aprobado, migración 0384). La asesora crea el pedido de cambio #1987-C1 desde la
 // ficha; despacho lo imprime, marca la salida y recibe el retiro. El pedido de Shopify no se toca. Cada paso queda en la cronología del pedido.
@@ -91,7 +92,7 @@ export interface NuevoCambio {
 }
 
 /** La etiqueta de la tienda en Cambios y reembolsos (KENKU, OFERFY, NUVO…) a partir de su unidad («OFERFY PAN»). */
-const tiendaPostventa = (unidad: string) => TIENDAS.find((t) => nombreComparable(unidad).startsWith(t.nombre))?.nombre ?? nombreComparable(unidad).split(" ")[0];
+const tiendaPostventa = async (unidad: string) => tiendasDePostventa(await listasDelEspacio()).find((t) => nombreComparable(unidad).startsWith(t.nombre))?.nombre ?? nombreComparable(unidad).split(" ")[0];
 
 /**
  * Crea el pedido de cambio: valida contra lo que dice el servidor (línea, opción del mismo precio con stock, un cambio por pedido), reserva el producto
@@ -180,7 +181,7 @@ export async function crearCambio(d: NuevoCambio): Promise<Resultado & { cambioI
   }
 
   // La solicitud en Cambios y reembolsos, con el número del cambio: desde ahí despacho la programa en Envíos Delivery y pasa a Hecho al entregarse.
-  const tienda = tiendaPostventa(orden.unidad.nombre);
+  const tienda = await tiendaPostventa(orden.unidad.nombre);
   const enviar = [{ cantidad, producto: opcion.nombre }];
   const retirar = d.retira ? [{ cantidad, producto: linea.producto }] : [];
   const delCliente = esDelCliente(motivo);

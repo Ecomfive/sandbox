@@ -10,6 +10,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { leerFacturas } from "./datos";
 import { CorreoConectado } from "./lector-correos";
 import { TablaMisFacturas } from "./tabla-mis-facturas";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Facturas del equipo" };
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export const maxDuration = 300;
 const MENSAJES: Record<string, string> = {
   conectado: "Listo: tu correo quedó conectado. Pulsa «Leer mis correos» para buscar tus facturas.",
   cancelado: "No se conectó: cancelaste en la pantalla de Google.",
-  "sin-variables": "Falta configurar la conexión con Google en el sistema (avísale a Hernán).",
+  "sin-variables": "Falta configurar la conexión con Google en el sistema (avísale a quien administra el sistema).",
   "state-invalido": "La conexión no se pudo comprobar: vuelve a pulsar «Conectar mi correo».",
   "sin-codigo": "Google no devolvió la autorización: vuelve a intentarlo.",
   "sin-permiso": "Hay que marcar el permiso de leer el correo en la pantalla de Google.",
@@ -30,6 +31,7 @@ const MENSAJES: Record<string, string> = {
 export default async function MisFacturasPage({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
   const usuario = await requireModulo("facturas-equipo");
   const puedeEscribir = !usuario.modulosSoloLectura.includes("facturas-equipo");
+  const quienRevisa = (await esEspacioPrincipal()) ? "María José" : "Finanzas";
   const supabase = createServiceClient();
   const [conexiones, facturas, { gmail }] = await Promise.all([leerConexionesGmail(supabase, usuario.id), leerFacturas(supabase, usuario.id), searchParams]);
   if ("error" in conexiones || facturas === null) {
@@ -56,7 +58,7 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
         </div>
         {conexiones.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Conecta el correo donde te llegan las facturas (el de @ecomfive.io, un Gmail de trabajo como el de marketing o tu Gmail personal si pagas cosas de la empresa con él) y el sistema busca solo las facturas y recibos de lo que pagamos (apps, publicidad, servicios) de los últimos 12 meses; tus gastos personales se saltan. María José las revisa y pasan al libro con su PDF. Los demás correos no se guardan.
+            Conecta el correo donde te llegan las facturas (el de @ecomfive.io, un Gmail de trabajo como el de marketing o tu Gmail personal si pagas cosas de la empresa con él) y el sistema busca solo las facturas y recibos de lo que pagamos (apps, publicidad, servicios) de los últimos 12 meses; tus gastos personales se saltan. {quienRevisa} las revisa y pasan al libro con su PDF. Los demás correos no se guardan.
           </p>
         )}
         {conexiones.map((c) => (
@@ -93,7 +95,7 @@ export default async function MisFacturasPage({ searchParams }: { searchParams: 
 
       {devueltas.length > 0 && (
         <section className="flex flex-col gap-1 rounded-md border border-border bg-card p-4 text-sm">
-          <h2 className="font-semibold">María José te devolvió {devueltas.length === 1 ? "una factura" : `${devueltas.length} facturas`}</h2>
+          <h2 className="font-semibold">{quienRevisa} te devolvió {devueltas.length === 1 ? "una factura" : `${devueltas.length} facturas`}</h2>
           {devueltas.map((f) => (
             <p key={f.id}>
               <span className="font-medium">{f.servicio ?? "Factura"}</span> · {f.fecha ? fechaCorta(f.fecha) : SIN_DATO} · {dinero2(f.total, f.moneda)}: <span className="text-muted-foreground">{f.nota}</span>

@@ -73,7 +73,7 @@ export async function crearTareasDeChat(supabase: Supabase, chat: ChatParaTareas
  * en la próxima). No lee los chats entre números de la empresa ni los de Dirección. Sin la migración 0999 o sin clave de IA, no hace nada.
  */
 export async function crearTareasPendientes(supabase: Supabase, ms = 45_000): Promise<{ leidos: number; creadas: number } | { omitido: string }> {
-  if (proveedorTexto("crm") === null) return { omitido: "No hay IA configurada." };
+  if ((await proveedorTexto("crm")) === null) return { omitido: "No hay IA configurada." };
   const limite = Date.now() + ms;
   const quieto = new Date(Date.now() - MINUTOS_QUIETO * 60_000).toISOString();
   const atras = new Date(Date.now() - HORAS_ATRAS * 3_600_000).toISOString();

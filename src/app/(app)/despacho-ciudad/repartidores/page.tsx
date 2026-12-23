@@ -4,11 +4,12 @@ import { CuentasRepartidores } from "@/components/despacho/cuentas-repartidores"
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { ETIQUETAS } from "@/lib/despacho/etiquetas";
+import { etiquetasDe } from "@/lib/despacho/etiquetas";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { urlDelSistema } from "@/lib/tienda/conectar-shopify";
 import type { CuentaRepartidorFila } from "../repartidores-actions";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Cuentas de repartidores" };
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export default async function CuentasRepartidoresPage() {
     activo: c.activo === true,
     ultimoIngreso: (c.ultimo_ingreso_en as string | null) ?? null,
   }));
+  const listas = await listasDelEspacio();
   const entrada = `${urlDelSistema() ?? ""}/login`;
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
@@ -44,7 +46,7 @@ export default async function CuentasRepartidoresPage() {
           Falta correr en Supabase la migración 0362 (panel del repartidor).
         </p>
       ) : (
-        <CuentasRepartidores cuentas={cuentas} repartidores={ETIQUETAS.courier.opciones.map((o) => o.nombre)} entrada={entrada} />
+        <CuentasRepartidores cuentas={cuentas} repartidores={etiquetasDe(listas).courier.opciones.map((o) => o.nombre)} nuevos={!listas.principal} entrada={entrada} />
       )}
     </Pagina>
   );

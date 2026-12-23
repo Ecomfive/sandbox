@@ -21,7 +21,7 @@ import {
   mensajeCliente,
   nombreSolicitud,
   NOTIFICAR,
-  TIENDAS,
+  tiendasDePostventa,
   TIPOS,
   textoSolicitud,
   whatsappDe,
@@ -31,6 +31,7 @@ import {
 import { aplicarEstado, avisarCaso, registrarCaso, selloCaso, type Autor } from "@/lib/postventa/servidor";
 import { createServiceClient } from "@/lib/supabase/server";
 import { unidadDeTienda } from "@/lib/ventas/matriz";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 type Resultado = { error?: string };
 type Supabase = ReturnType<typeof createServiceClient>;
@@ -125,7 +126,7 @@ export async function cambiarCaso(itemId: string, campo: string, valor: string):
     despues = v || null;
     set.causa = despues;
   } else if (campo === "tienda") {
-    if (v && !TIENDAS.some((e) => e.nombre === v)) return { error: "Esa tienda no está en la lista." };
+    if (v && !tiendasDePostventa(await listasDelEspacio()).some((e) => e.nombre === v)) return { error: "Esa tienda no está en la lista." };
     titulo = "Tienda";
     antes = fila.tienda_texto;
     despues = v || null;
@@ -485,7 +486,7 @@ export interface PedidoEncontrado {
 /** Busca el pedido de una tienda para el formulario: su fecha, total, estado y productos. */
 export async function buscarPedido(tienda: string, numero: string): Promise<{ pedido: PedidoEncontrado | null } | { error: string }> {
   await requireModulo(MODULO);
-  if (!TIENDAS.some((t) => t.nombre === tienda)) return { error: "Elige la tienda." };
+  if (!tiendasDePostventa(await listasDelEspacio()).some((t) => t.nombre === tienda)) return { error: "Elige la tienda." };
   const n = String(numero ?? "").trim();
   if (n.replace(/\D/g, "").length < 3) return { pedido: null };
   const supabase = createServiceClient();
@@ -539,7 +540,7 @@ const lineasLimpias = (l: unknown): Linea[] =>
 export async function crearSolicitud(d: NuevaSolicitud): Promise<Resultado & { itemId?: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   const autor = autorDe(usuario);
-  if (!TIENDAS.some((t) => t.nombre === d.tienda)) return { error: "Elige la tienda." };
+  if (!tiendasDePostventa(await listasDelEspacio()).some((t) => t.nombre === d.tienda)) return { error: "Elige la tienda." };
   const numero = String(d.numero ?? "").trim().replace(/^#\s*/, "").toUpperCase();
   if (!/^[A-Z0-9-]{3,20}$/.test(numero)) return { error: "Escribe el número de pedido." };
   const tipos = [...new Set((d.tipos ?? []).filter(esTipo))];

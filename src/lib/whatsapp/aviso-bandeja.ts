@@ -1,15 +1,17 @@
 import { after } from "next/server";
-import { CANAL_BANDEJA, EVENTO_NOVEDAD } from "./canal-bandeja";
+import { espacioRegistrado } from "@/lib/espacios/registro";
+import { CANAL_BANDEJA, EVENTO_NOVEDAD, canalDelEspacio } from "./canal-bandeja";
 
 async function mandarAviso(): Promise<void> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const clave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !clave) return;
+  const espacio = process.env.MULTIESPACIO_ACTIVO === "1" ? await espacioRegistrado().catch(() => null) : null;
   try {
     const r = await fetch(`${url}/realtime/v1/api/broadcast`, {
       method: "POST",
       headers: { apikey: clave, Authorization: `Bearer ${clave}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: [{ topic: CANAL_BANDEJA, event: EVENTO_NOVEDAD, payload: {} }] }),
+      body: JSON.stringify({ messages: [{ topic: canalDelEspacio(CANAL_BANDEJA, espacio), event: EVENTO_NOVEDAD, payload: {} }] }),
       signal: AbortSignal.timeout(3000),
     });
     if (!r.ok) console.error("WhatsApp: no se pudo avisar a las bandejas abiertas", r.status);

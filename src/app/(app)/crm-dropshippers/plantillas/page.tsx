@@ -29,7 +29,7 @@ export default async function PlantillasWhatsappPage() {
           Falta correr la migración 0170 (plantillas de WhatsApp) en la base.
         </p>
       ) : (
-        <Plantillas inicial={datos} conexion={conexionPlantillas()} escribe={a.escribeAtencion || a.escribeComercial || a.escribeDireccion} esAdmin={esAdministrador(usuario)} />
+        <Plantillas inicial={datos} conexion={(await conexionPlantillas())} escribe={a.escribeAtencion || a.escribeComercial || a.escribeDireccion} esAdmin={esAdministrador(usuario)} />
       )}
     </Pagina>
   );

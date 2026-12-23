@@ -1,6 +1,7 @@
 // Anuncios Meta: el cliente de la Marketing API de Meta (Graph API). Solo LEE: nada de lo que hace el sistema crea, pausa ni cambia una campaña. El acceso es un token de un «usuario del sistema» del negocio de Meta
 // con permisos de lectura (`ads_read`), guardado solo en el servidor (`META_ADS_ACCESS_TOKEN`; nunca `NEXT_PUBLIC_`, nunca a la pantalla ni a los registros). Lo que contesta Meta se revisa en `normalizar.ts`.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { mensajeDeErrorMeta } from "./normalizar";
 
 export const VERSION_API = (process.env.META_ADS_API_VERSION ?? "v23.0").replace(/[^v0-9.]/g, "") || "v23.0";
@@ -9,7 +10,7 @@ const HOST = "graph.facebook.com";
 const ESPERA_MS = 25_000;
 
 /** El token de acceso, o null si todavía no se configuró. */
-export const tokenDeMeta = (): string | null => process.env.META_ADS_ACCESS_TOKEN?.trim() || null;
+export const tokenDeMeta = async (): Promise<string | null> => (await credenciales()).META_ADS_ACCESS_TOKEN?.trim() || null;
 
 export type RespuestaMeta = { ok: true; datos: unknown } | { ok: false; error: string };
 

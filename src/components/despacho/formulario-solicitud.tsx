@@ -7,8 +7,9 @@ import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { buscarPedido, crearSolicitud, type PedidoEncontrado } from "@/app/(app)/despacho-ciudad/cambios/actions";
 import type { Persona } from "@/lib/postventa/datos";
-import { CAUSAS, formaPagoDespacho, nombreSolicitud, TIENDAS, TIPOS, textoSolicitud, type Linea } from "@/lib/postventa/reglas";
+import { CAUSAS, formaPagoDespacho, nombreSolicitud, tiendasDePostventa, TIPOS, textoSolicitud, type Linea } from "@/lib/postventa/reglas";
 import type { TipoPostventa } from "@/lib/monday/postventa";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 const MOTIVOS = [
   "El producto no funciona",
@@ -40,7 +41,8 @@ export function FormularioSolicitud({ personas, hoy, usuarioId }: { personas: Pe
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [ocupado, empezar] = useTransition();
-  const [tienda, setTienda] = useState("KENKU");
+  const tiendasEspacio = tiendasDePostventa(useListasEspacio());
+  const [tienda, setTienda] = useState(tiendasEspacio[0]?.nombre ?? "");
   const [numero, setNumero] = useState("");
   const [pedido, setPedido] = useState<PedidoEncontrado | null | undefined>(undefined);
   const [tipos, setTipos] = useState<TipoPostventa[]>(["cambio"]);
@@ -136,7 +138,7 @@ export function FormularioSolicitud({ personas, hoy, usuarioId }: { personas: Pe
             1 · El pedido
           </h2>
           <div role="group" aria-label="Tienda" className="flex flex-wrap gap-1.5">
-            {TIENDAS.map((x) => (
+            {tiendasEspacio.map((x) => (
               <button
                 key={x.nombre}
                 type="button"

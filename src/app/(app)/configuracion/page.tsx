@@ -178,7 +178,7 @@ export default async function ConfiguracionPage() {
 
       <div id="effi" className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold tracking-tight">Conexión con Effi</h2>
-        <ConexionEffi hayLlave={llaveEffi() !== null} />
+        <ConexionEffi hayLlave={(await llaveEffi()) !== null} />
       </div>
 
       <div className="flex flex-col gap-3">

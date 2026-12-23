@@ -15,7 +15,7 @@ import { AdjuntoIcon, CalendarioIcon, ComprasIcon, EstadoIcon, EtiquetaIcon, Gas
 import { SIN_VALOR } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { combinarLista, type ModoLote } from "@/lib/compras/lote";
-import { colorQuienPaga, etiquetaQuienPaga } from "@/lib/compras/pagos-finanzas";
+import { colorQuienPaga, etiquetaQuienPaga, sinPersona } from "@/lib/compras/pagos-finanzas";
 import { actualizarCampoCompra, actualizarCampoComprasLote, contarComprasConOpcion, eliminarOpcionCompras, guardarColorEtiqueta, guardarColorTienda, renombrarOpcionCompras } from "./actions";
 import { colorTiendaAutomatico, gruposDeDestino, ORDEN_GRUPOS_DESTINO, PastillaTienda, ProveedorEtiquetas, ProveedorTiendas, type DestinoCatalogo, type GestionOpciones } from "./tiendas";
 import { BarraLoteCompras } from "./barra-lote-compras";
@@ -33,6 +33,7 @@ import {
   compararPorCodigo,
   conEmoji,
   DEF_COMPRAS,
+  DEF_COMPRAS_SIN_PERSONAS,
   diasDeCompra,
   etiquetaEstado,
   etiquetaEtapa,
@@ -52,6 +53,7 @@ import { EditorCajasCompra } from "./editor-cajas-compra";
 import { diasEntre, enGrupo, estaAbierta, estaAtrasada, hoy, umbralesTransito, type Grupo } from "./calculos-compras";
 import { BarraPlazo, MarcaPrioridad } from "@/components/compras/plazo-prioridad";
 import { etiquetaPrioridad, ordenPrioridad, plazoDeCompra, plazoTransitoDe, textoPlazoEtapa, type EstadoPlazo } from "@/lib/compras/plazos";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 const NOMBRE: NombreFilas = { singular: "compra", plural: "compras" };
 const SIN_PLAZOS: Record<string, number> = {};
@@ -111,11 +113,13 @@ const siNo = (v: boolean) => (v ? "Sí" : <span className="text-muted-foreground
 const lista = (v: string[], f: (x: string) => string = (x) => x) => (v.length ? v.map(f).join(", ") : "—");
 /** Un valor de lista con su insignia de color (proveedor, agente); uno fuera de la lista, como texto. */
 /** Quién paga, con su nombre (Finanzas en morado). */
-const quienPaga = (v: string | null) => {
-  if (!v) return "—";
-  const c = colorQuienPaga(v);
-  return c ? <Badge color={c}>{etiquetaQuienPaga(v)}</Badge> : etiquetaQuienPaga(v);
-};
+function QuienPagaCelda({ valor }: { valor: string }) {
+  const { principal } = useListasEspacio();
+  const c = colorQuienPaga(valor);
+  const texto = principal ? etiquetaQuienPaga(valor) : sinPersona(etiquetaQuienPaga(valor));
+  return c ? <Badge color={c}>{texto}</Badge> : <>{texto}</>;
+}
+const quienPaga = (v: string | null) => (v ? <QuienPagaCelda valor={v} /> : "—");
 
 const conColor = (v: string | null, color: (x: string) => string | undefined) => {
   if (!v) return "—";
@@ -497,6 +501,7 @@ export function TablaCompras({
   // Un enlace viejo con «cotizando» abre «Por cotizar», que es la mayor parte de lo que juntaba.
   // «Atrasadas» (los enlaces del informe y del dashboard) es ahora parte de «Fuera de plazo».
   const grupoPedido = grupoInicial === "cotizando" ? "por_cotizar" : grupoInicial === "atrasadas" ? "fuera_plazo" : grupoInicial;
+  const { principal } = useListasEspacio();
   const [rapido, setRapido] = useState<Grupo | null>(grupoPedido && RAPIDOS.some((r) => r.valor === grupoPedido) ? grupoPedido : null);
   const [soloSinProductos, setSoloSinProductos] = useState(false);
   const [etapa, setEtapa] = useState(etapaInicial);
@@ -834,7 +839,7 @@ export function TablaCompras({
           </p>
         )}
         <TablaDatos
-          def={DEF_COMPRAS}
+          def={principal ? DEF_COMPRAS : DEF_COMPRAS_SIN_PERSONAS}
           filas={filas}
           columnas={cols}
           iconos={ICONOS}

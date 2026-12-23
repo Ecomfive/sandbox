@@ -3,6 +3,7 @@ import { MisPagos } from "@/components/repartidor/mis-pagos";
 import { NavRepartidor } from "@/components/repartidor/piezas";
 import { repartidorConClaveTemporal, requireRepartidor } from "@/lib/despacho/sesion-repartidor";
 import { datosPagos } from "./datos";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Mis pagos" };
@@ -25,6 +26,7 @@ export default async function PaginaMisPagos() {
   const porFirmar = datos.semanas.find((s) => s.estado === "enviada") ?? null;
   return (
     <MisPagos
+      principal={await esEspacioPrincipal()}
       nombre={cuenta.nombre}
       porFirmar={porFirmar}
       porCerrar={datos.porCerrar}

@@ -29,13 +29,13 @@ test("las tiendas se leen de SHOPIFY_<TIENDA>_CLIENT_ID, _CLIENT_SECRET y _DOMIN
   ]);
 });
 
-test("la app de una tienda, por su nombre o por el dominio del aviso", () => {
+test("la app de una tienda, por su nombre o por el dominio del aviso", async () => {
   const apps = appsDeEntorno(ENV);
-  assert.equal(appDeTienda("Kenku", apps)?.clientId, "id-k");
-  assert.equal(appDeTienda("Nuvo Pan", apps)?.clientId, "id-n");
-  assert.equal(appDeTienda("Oferfy", apps), null);
-  assert.equal(appDeDominio("KENKU-PA.myshopify.com", apps)?.tienda, "KENKU");
-  assert.equal(appDeDominio("otra.myshopify.com", apps), null);
+  assert.equal((await appDeTienda("Kenku", apps))?.clientId, "id-k");
+  assert.equal((await appDeTienda("Nuvo Pan", apps))?.clientId, "id-n");
+  assert.equal((await appDeTienda("Oferfy", apps)), null);
+  assert.equal((await appDeDominio("KENKU-PA.myshopify.com", apps))?.tienda, "KENKU");
+  assert.equal((await appDeDominio("otra.myshopify.com", apps)), null);
 });
 
 test("una app con permisos de escritura no se conecta", () => {

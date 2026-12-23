@@ -12,7 +12,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { fechaHora, hoyPanama, leerPeriodo, mesCorto, mesLargo, sumarMeses } from "@/lib/af4/fecha";
 import { dinero, entero, porcentaje } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
-import { GUIAS } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { CLAVE_GUIA_OPERACION, enlaceManual, SECCION_MANUAL } from "@/lib/finanzas/estado-sistema";
 import { cargarConciliacionQbo } from "@/lib/quickbooks/cargar";
 import { CONCEPTOS, cuentasMapeadas, diferencias, TOLERANCIA_PCT, type Comparacion, type Semaforo } from "@/lib/quickbooks/conciliacion";
@@ -71,7 +71,7 @@ export default async function QuickbooksPage({ searchParams }: { searchParams: P
   const faltan = variablesQboFaltantes(process.env);
   const administra = administraIntegraciones(usuario);
   const puedeEditar = !usuario.modulosSoloLectura.includes("cierre-mes");
-  const guia = GUIAS.find((g) => g.clave === CLAVE_GUIA_OPERACION);
+  const guia = (await ayudaDelEspacio()).guias.find((g) => g.clave === CLAVE_GUIA_OPERACION);
   const manual = enlaceManual(guia?.secciones ?? [], SECCION_MANUAL.quickbooks);
 
   const [datos, cierres] = await Promise.all([cargarConciliacionQbo(supabase, meses), supabase.from("fin_cierres").select("periodo, estado").eq("estado", "cerrado")]);

@@ -3,6 +3,7 @@
 // y devuelve la respuesta a medida que se escribe, en líneas JSON: {t:"texto"}, {t:"herramienta"}, {t:"fin"} o {t:"error"}. Cada herramienta pide el mismo
 // módulo que su pantalla: la IA solo ve lo que la persona puede abrir. Nada se guarda: la conversación vive en el navegador.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import Anthropic from "@anthropic-ai/sdk";
 import { getUsuarioActual } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
@@ -51,7 +52,7 @@ function leerMensajes(v: unknown): MensajeEntrada[] | null {
 export async function POST(request: Request) {
   const usuario = await getUsuarioActual();
   if (!usuario) return new Response("No autorizado", { status: 401 });
-  if (!process.env.ANTHROPIC_API_KEY) return Response.json({ error: "El asistente está apagado: falta conectar la IA (ANTHROPIC_API_KEY en Vercel)." }, { status: 503 });
+  if (!(await credenciales()).ANTHROPIC_API_KEY) return Response.json({ error: "El asistente está apagado: falta conectar la IA (ANTHROPIC_API_KEY en Vercel)." }, { status: 503 });
   const cuerpo = await request.json().catch(() => null);
   const entrada = leerMensajes((cuerpo as { mensajes?: unknown } | null)?.mensajes);
   if (!entrada) return Response.json({ error: "Conversación no válida." }, { status: 400 });

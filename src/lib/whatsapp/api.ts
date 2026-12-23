@@ -1,3 +1,4 @@
+import { credenciales } from "@/lib/espacios/credenciales";
 import { LLEVA_TEXTO, type TipoEnvio } from "./archivos";
 import { config360, urlBase360, urlMensajes360, variableClave360 } from "./proveedor";
 import { errorEnEspanol, leerErrorEnvio } from "./ventana";
@@ -32,7 +33,7 @@ export async function enviarPlantillaWhatsapp(de: NumeroEmpresa, para: string, n
  * El sandbox de 360dialog no maneja archivos: hace falta el número real.
  */
 export async function subirMedioWhatsapp({ phoneNumberId, numero }: NumeroEmpresa, bytes: Uint8Array, mime: string, nombre: string): Promise<{ id: string } | { error: string }> {
-  const d360 = config360(numero);
+  const d360 = await config360(numero);
   let url: string;
   let cabeceras: Record<string, string>;
   if (d360) {
@@ -40,7 +41,7 @@ export async function subirMedioWhatsapp({ phoneNumberId, numero }: NumeroEmpres
     url = `${urlBase360(d360)}/media`;
     cabeceras = { "D360-API-KEY": d360.clave };
   } else {
-    const token = process.env.WHATSAPP_TOKEN;
+    const token = (await credenciales()).WHATSAPP_TOKEN;
     if (!token) return { error: "WhatsApp todavía no está conectado: falta la clave de 360dialog (D360_API_KEY) o el token de Meta (WHATSAPP_TOKEN)." };
     const version = process.env.WHATSAPP_API_VERSION || "v23.0";
     if (!/^\d+$/.test(phoneNumberId) || !/^v\d+\.\d+$/.test(version)) return { error: "El número de WhatsApp no es válido." };
@@ -94,14 +95,14 @@ async function enviarMensajeWhatsapp({ phoneNumberId, numero }: NumeroEmpresa, p
   // Un teléfono va en `to` (solo dígitos); un id de usuario de WhatsApp sin teléfono (BSUID, el sandbox lo usa a veces) en `recipient`.
   const destino = /^\+?\d+$/.test(para) ? { to: para.replace(/\D/g, "") } : { recipient: para };
   const mensaje = JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...destino, ...contenido });
-  const d360 = config360(numero);
+  const d360 = await config360(numero);
   let url: string;
   let cabeceras: Record<string, string>;
   if (d360) {
     url = urlMensajes360(d360);
     cabeceras = { "D360-API-KEY": d360.clave, "Content-Type": "application/json" };
   } else {
-    const token = process.env.WHATSAPP_TOKEN;
+    const token = (await credenciales()).WHATSAPP_TOKEN;
     if (!token) return { error: "WhatsApp todavía no está conectado: falta la clave de 360dialog (D360_API_KEY) o el token de Meta (WHATSAPP_TOKEN)." };
     const version = process.env.WHATSAPP_API_VERSION || "v23.0";
     if (!/^\d+$/.test(phoneNumberId) || !/^v\d+\.\d+$/.test(version)) return { error: "El número de WhatsApp no es válido." };

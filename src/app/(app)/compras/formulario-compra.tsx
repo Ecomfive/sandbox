@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
+import { opcionesQuienPaga } from "@/lib/compras/pagos-finanzas";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { actualizarCompra, crearCompra, prepararSubidaFotoCompra, subirFotoCompraDesdeUrl, vistaPreviaCompra } from "./actions";
 import { numeroOC, otrosProductos } from "./def-compras";
@@ -32,6 +32,7 @@ import {
   GastoIcon,
 } from "@/lib/nav-icons";
 import { ConMasProductos } from "./mas-productos";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 /** Casilla suelta (Factura, Financiamiento): sin `Campo` porque no lleva etiqueta arriba. */
 /** Una compra de Shen Zhen (el proveedor con portal): su ficha trae la nota que él lee. */
@@ -111,6 +112,7 @@ export function FormularioCompra({
   etiquetas?: string[];
   colores?: Record<string, string>;
 }) {
+  const quienes = opcionesQuienPaga(useListasEspacio().principal);
   const [modificado, setModificado] = useState(false);
   const gestionTiendas = useTiendas();
   const gestionEtiquetas = useGestionEtiquetas();
@@ -459,7 +461,7 @@ export function FormularioCompra({
             {/* Quién cubre cada pago (5 dic 2026): Finanzas PA, MX o CR (9 dic 2026): a esa persona le sale en Compras › Pagos asignados. */}
             <CampoGobernado clave="pago1">
               <Campo etiqueta={conEmoji("pago1Quien", "Quién paga el 1.er pago")} id="campo-pago1-quien">
-                <SelectorDeLista id="campo-pago1-quien" nombre="pago1_quien" opciones={QUIEN_PAGA} vacio="Sin asignar" valor={compra?.pago1Quien ?? ""} />
+                <SelectorDeLista id="campo-pago1-quien" nombre="pago1_quien" opciones={quienes} vacio="Sin asignar" valor={compra?.pago1Quien ?? ""} />
               </Campo>
             </CampoGobernado>
             <CampoGobernado clave="pago2">
@@ -469,7 +471,7 @@ export function FormularioCompra({
             </CampoGobernado>
             <CampoGobernado clave="pago2">
               <Campo etiqueta={conEmoji("pago2Quien", "Quién paga el 2.º pago")} id="campo-pago2-quien">
-                <SelectorDeLista id="campo-pago2-quien" nombre="pago2_quien" opciones={QUIEN_PAGA} vacio="Sin asignar" valor={compra?.pago2Quien ?? ""} />
+                <SelectorDeLista id="campo-pago2-quien" nombre="pago2_quien" opciones={quienes} vacio="Sin asignar" valor={compra?.pago2Quien ?? ""} />
               </Campo>
             </CampoGobernado>
             <CampoGobernado clave="pagado">

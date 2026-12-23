@@ -3,6 +3,7 @@
 // cobro y, al verificarla, pasarla al Libro de movimientos. Lo usan las acciones de `/facturas-equipo` (con la sesión ya
 // revisada); aquí no se revisan permisos.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyPanama } from "@/lib/af4/fecha";
@@ -151,7 +152,7 @@ export interface ResultadoLectura {
 export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Persona, conexionId: string, porTanda = POR_TANDA): Promise<ResultadoLectura | { error: string }> {
   const cfg = configGmail();
   if (!cfg) return { error: "Falta configurar la conexión con Google (variables GMAIL_* y FACTURAS_TOKEN_KEY)." };
-  if (!process.env.ANTHROPIC_API_KEY) return { error: "La lectura con IA está apagada: falta ANTHROPIC_API_KEY." };
+  if (!(await credenciales()).ANTHROPIC_API_KEY) return { error: "La lectura con IA está apagada: falta ANTHROPIC_API_KEY." };
   const c = await leerConexionGmail(supabase, persona.id, conexionId);
   if (!c) return { error: "Ese correo ya no está conectado." };
   if ("error" in c) return c;

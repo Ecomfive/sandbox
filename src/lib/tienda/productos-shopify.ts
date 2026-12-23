@@ -117,7 +117,7 @@ async function unirVariantesPorSku(supabase: SupabaseClient, tiendaId: string): 
 
 /** Trae todos los productos y variantes de la tienda desde Shopify a `tienda_variantes`. Las uniones que ya hay no se tocan; las que traen nuestro SKU se unen solas. */
 export async function traerProductosTienda(supabase: SupabaseClient, tienda: { id: string; nombre: string }): Promise<ResultadoProductos> {
-  const app = appDeTienda(tienda.nombre);
+  const app = await appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las claves de ${tienda.nombre} en Vercel.`);
   const { token } = await accesoDeApp(app);
   const productos: ProductoGql[] = [];

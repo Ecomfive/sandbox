@@ -27,7 +27,7 @@ export async function ponerEnEsperaAlEntrar(supabase: SupabaseClient, d: { domin
       .map((e) => e.trim())
       .filter(Boolean);
     if (!entraEnEspera(etiquetas)) return "nada";
-    const app = appDeDominio(dominio);
+    const app = await appDeDominio(dominio);
     if (!app) return "nada";
 
     const nota = async (texto: string) => {
@@ -86,7 +86,7 @@ export async function reintentarEsperas(supabase: SupabaseClient, hasta: number)
       if (resueltos.has(o.id as string) || !sigueSinConfirmar(etiquetas)) continue;
       const unidad = (unidades ?? []).find((u) => u.id === o.unidad_id);
       const tienda = (tiendas ?? []).find((t) => t.estado === "conectada" && t.escribe_shopify && t.pone_en_espera === true && unidad && mismaTiendaUnidad(t.nombre as string, unidad.nombre as string));
-      const app = tienda ? appDeTienda(tienda.nombre as string) : null;
+      const app = tienda ? (await appDeTienda(tienda.nombre as string)) : null;
       if (!app || !o.numero) continue;
       if (Date.now() > hasta) {
         r.quedan++;

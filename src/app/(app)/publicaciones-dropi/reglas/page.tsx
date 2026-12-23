@@ -35,7 +35,7 @@ export default async function ReglasPage() {
       {/* Lo de la IA también en dos columnas en pantalla ancha. */}
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <IndicacionesIA indicaciones={ia.indicaciones} disponible={ia.disponible} puedeEscribir={puedeEscribir} />
-        <EstilosImagen estilos={imagenes.estilos} disponible={imagenes.disponible} puedeEscribir={puedeEscribir} conectado={proveedorTexto() !== null} />
+        <EstilosImagen estilos={imagenes.estilos} disponible={imagenes.disponible} puedeEscribir={puedeEscribir} conectado={(await proveedorTexto()) !== null} />
       </div>
       {/* Quién cambió qué regla y cuándo, y los comentarios del equipo (8 nov 2026, pedido de Alcides), como en Compras. */}
       <section aria-label="Actividad de las reglas" className="max-w-5xl rounded-xl border border-border bg-card p-4">

@@ -23,7 +23,7 @@ export async function cargarPaginaMeta(searchParams: ParametrosMeta, opciones: {
   const datos = await cargarAnunciosMeta(supabase, { paisId: pais.id, cuentaId: uno(sp.cuenta) ?? null, periodo: periodoValido(uno(sp.periodo)), hoy: hoyEnPanama(), producto: uno(sp.producto) ?? null, ver: opciones.ver ?? null });
   // Las señales de otros módulos (inventario, precio, competencia, test) solo las ve quien puede abrir ese módulo.
   const senales = datos.senales.map((s) => ({ ...s, otras: senalesVisibles(s.otras ?? [], usuario.modulos) }));
-  return { datos: { ...datos, senales, iaConectada: geminiConectado() }, escribe: !usuario.modulosSoloLectura.includes("anuncios-meta"), pais: pais.nombre, paisId: pais.id, hayToken: tokenDeMeta() !== null };
+  return { datos: { ...datos, senales, iaConectada: (await geminiConectado()) }, escribe: !usuario.modulosSoloLectura.includes("anuncios-meta"), pais: pais.nombre, paisId: pais.id, hayToken: (await tokenDeMeta()) !== null };
 }
 
 /**

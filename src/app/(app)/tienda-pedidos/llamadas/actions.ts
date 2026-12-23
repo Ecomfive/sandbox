@@ -29,7 +29,7 @@ export async function probarZadarma(): Promise<EstadoZadarma> {
   const usuario = await getUsuarioActual();
   if (!usuario || !MODULOS.some((m) => usuario.modulos.includes(m))) return { pais: "", conectada: false, motivo: "No tienes acceso a Pedidos de tienda.", sip: null };
   const pais = await getPaisActual(createServiceClient());
-  const cuenta = cuentaZadarma(pais.codigo);
+  const cuenta = await cuentaZadarma(pais.codigo);
   if (!cuenta) return { pais: pais.nombre, conectada: false, motivo: `${pais.nombre} todavía no tiene las claves de Zadarma en Vercel (ZADARMA_${pais.codigo}_KEY y ZADARMA_${pais.codigo}_SECRET).`, sip: null };
   try {
     const saldo = await apiZadarma<{ balance: number; currency: string }>(cuenta, "/v1/info/balance/");

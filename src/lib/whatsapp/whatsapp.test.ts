@@ -271,17 +271,17 @@ test("un mensaje editado (de un cliente o desde la app) no es un mensaje nuevo: 
 });
 
 
-test("plantillas con varios números: un canal por clave distinta, el principal primero, y su etiqueta", () => {
+test("plantillas con varios números: un canal por clave distinta, el principal primero, y su etiqueta", async () => {
   const antes = { ...process.env };
   try {
     for (const v of Object.keys(process.env)) if (v.startsWith("D360_")) delete process.env[v];
-    assert.deepEqual(canalesPlantillas(), []);
+    assert.deepEqual((await canalesPlantillas()), []);
     process.env.D360_API_KEY = "clave-a";
     process.env.D360_API_KEY_584220350576 = "clave-b";
     process.env.D360_API_KEY_50761234567 = "clave-a"; // la misma clave que la principal: es el mismo número
-    assert.deepEqual(canalesPlantillas().map((c) => c.variable), ["D360_API_KEY", "D360_API_KEY_584220350576"]);
+    assert.deepEqual((await canalesPlantillas()).map((c) => c.variable), ["D360_API_KEY", "D360_API_KEY_584220350576"]);
     process.env.D360_SANDBOX = "1";
-    assert.deepEqual(canalesPlantillas(), []); // el sandbox no maneja plantillas
+    assert.deepEqual((await canalesPlantillas()), []); // el sandbox no maneja plantillas
   } finally {
     for (const v of Object.keys(process.env)) if (v.startsWith("D360_")) delete process.env[v];
     Object.assign(process.env, antes);
@@ -290,24 +290,24 @@ test("plantillas con varios números: un canal por clave distinta, el principal 
   assert.equal(etiquetaDeCanal("D360_API_KEY_584220350576"), "+584220350576");
 });
 
-test("360dialog con varios números: cada uno usa su propia clave y, si no tiene, la principal", () => {
+test("360dialog con varios números: cada uno usa su propia clave y, si no tiene, la principal", async () => {
   const antes = { ...process.env };
   try {
     for (const v of Object.keys(process.env)) if (v.startsWith("D360_")) delete process.env[v];
-    assert.equal(config360("+584220350576"), null);
+    assert.equal((await config360("+584220350576")), null);
     process.env.D360_API_KEY = "clave-58";
     process.env.D360_API_KEY_50761234567 = "clave-507";
     assert.equal(variableClave360("+507 6123-4567"), "D360_API_KEY_50761234567");
-    assert.equal(config360("+50761234567")?.clave, "clave-507");
-    assert.equal(config360("+584220350576")?.clave, "clave-58");
+    assert.equal((await config360("+50761234567"))?.clave, "clave-507");
+    assert.equal((await config360("+584220350576"))?.clave, "clave-58");
     // México: WhatsApp manda el celular con el «1» (+52 1 55…) y la clave se guarda sin él, o al revés.
     process.env.D360_API_KEY_525540921878 = "clave-mx";
-    assert.equal(config360("+5215540921878")?.clave, "clave-mx");
-    assert.equal(config360("+525540921878")?.clave, "clave-mx");
+    assert.equal((await config360("+5215540921878"))?.clave, "clave-mx");
+    assert.equal((await config360("+525540921878"))?.clave, "clave-mx");
     delete process.env.D360_API_KEY_525540921878;
-    assert.equal(config360()?.clave, "clave-58");
+    assert.equal((await config360())?.clave, "clave-58");
     assert.deepEqual(
-      claves360().map((c) => [c.variable, c.config.clave]),
+      (await claves360()).map((c) => [c.variable, c.config.clave]),
       [
         ["D360_API_KEY", "clave-58"],
         ["D360_API_KEY_50761234567", "clave-507"],

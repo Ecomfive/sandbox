@@ -51,7 +51,18 @@ function ClaveTemporal({ nombre, clave, entrada, alCerrar }: { nombre: string; c
  * Envíos Delivery › Cuentas de repartidores (24 nov 2026, solo administradores): una cuenta por delivery, unida a su nombre en Envíos Delivery, para entrar
  * a su panel. Crear, dar una clave temporal nueva o desactivar.
  */
-export function CuentasRepartidores({ cuentas, repartidores, entrada }: { cuentas: CuentaRepartidorFila[]; repartidores: string[]; entrada: string }) {
+export function CuentasRepartidores({
+  cuentas,
+  repartidores,
+  entrada,
+  nuevos = false,
+}: {
+  cuentas: CuentaRepartidorFila[];
+  repartidores: string[];
+  entrada: string;
+  /** El repartidor se escribe (un espacio que no es el 1 empieza sin lista). */
+  nuevos?: boolean;
+}) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, empezar] = useTransition();
@@ -83,6 +94,16 @@ export function CuentasRepartidores({ cuentas, repartidores, entrada }: { cuenta
       >
         <label className="flex flex-col gap-1">
           <span className={labelClass}>Repartidor en Envíos Delivery</span>
+          {nuevos ? (
+            <>
+              <input list="repartidores-del-espacio" value={courier} onChange={(e) => setCourier(e.target.value)} maxLength={80} required placeholder="Ej: MOTO 1" className={fieldClass} />
+              <datalist id="repartidores-del-espacio">
+                {repartidores.map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+            </>
+          ) : (
           <select value={courier} onChange={(e) => setCourier(e.target.value)} className={fieldClass}>
             {repartidores.map((r) => (
               <option key={r} value={r}>
@@ -90,10 +111,11 @@ export function CuentasRepartidores({ cuentas, repartidores, entrada }: { cuenta
               </option>
             ))}
           </select>
+          )}
         </label>
         <label className="flex flex-col gap-1">
           <span className={labelClass}>Nombre</span>
-          <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} required placeholder="July Calle" className={fieldClass} />
+          <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} required placeholder="Nombre y apellido" className={fieldClass} />
         </label>
         <label className="flex min-w-[16rem] flex-1 flex-col gap-1">
           <span className={labelClass}>Correo para entrar</span>

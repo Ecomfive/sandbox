@@ -6,3 +6,7 @@
  */
 export const CANAL_BANDEJA = "bandeja-whatsapp";
 export const EVENTO_NOVEDAD = "novedad";
+
+/** Cada espacio tiene su canal, para que una bandeja no oiga los avisos ni la presencia de otra. El Espacio 1 (o los espacios apagados) sigue con el de siempre. */
+export const canalDelEspacio = (canal: string, espacioId: string | null | undefined): string =>
+  !espacioId || espacioId === "00000000-0000-4000-8000-000000000001" ? canal : `${canal}:${espacioId}`;

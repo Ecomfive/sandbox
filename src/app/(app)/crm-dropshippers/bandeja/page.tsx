@@ -1,3 +1,5 @@
+import { credenciales } from "@/lib/espacios/credenciales";
+import { clavesPropias360 } from "@/lib/whatsapp/webhook-360";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requirePestana } from "@/lib/auth";
@@ -60,7 +62,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">
         <EncabezadoBandejaDireccion vista={vistaDireccion} pais={pais.nombre} />
-        <PresenciaDireccion miId={usuario.id} equipo={equipo} />
+        <PresenciaDireccion miId={usuario.id} espacioId={usuario.espacio?.id} equipo={equipo} />
         <Suspense key={[vistaDireccion, dias, segmento, cliente].map(String).join("|")} fallback={<EsqueletoDireccion />}>
           <ContenidoDireccion usuario={usuario} vista={vistaDireccion} dias={dias} segmento={segmento} cliente={cliente} />
         </Suspense>
@@ -69,6 +71,8 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
   }
   const supabase = createServiceClient();
   const [datos, pais, equipo, avisosCuenta] = await Promise.all([cargarBandeja(supabase, usuario), vistaDireccion ? getPaisActual(supabase) : null, cargarEquipo(supabase), alertasDeCuenta(supabase)]);
+  const env = await credenciales();
+
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       {vistaDireccion ? (
@@ -87,6 +91,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
           abrirInicial={typeof abrir === "string" ? abrir : null}
           escribe={a.escribeAtencion || a.escribeComercial || a.escribeDireccion}
           miId={usuario.id}
+          espacioId={usuario.espacio?.id}
           equipo={equipo}
           direccion={a.direccion}
           verPresencia={vePresenciaEquipo(usuario)}
@@ -97,7 +102,7 @@ export default async function BandejaWhatsappPage({ searchParams }: { searchPara
           estado360={
             // Solo para quien administra: qué datos de 360dialog tiene el servidor (si están, nunca su valor).
             esAdministrador(usuario)
-              ? { clave: !!config360(), sandbox: !!config360()?.sandbox, palabraSecreta: (process.env.D360_WEBHOOK_CLAVE?.length ?? 0) >= 16 }
+              ? { clave: !!(await config360()), sandbox: !!(await config360())?.sandbox, palabraSecreta: (env.D360_WEBHOOK_CLAVE?.length ?? 0) >= 16 || clavesPropias360(env).size > 0 }
               : null
           }
         />

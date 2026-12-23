@@ -5,17 +5,13 @@ import { redondear } from "./liquidacion";
 
 /** Quien paga (encabezado de los recibos de la hoja). */
 /**
- * La empresa que paga, como sale en el recibo. Se lee de las variables de entorno del servidor (`RECIBO_EMPRESA_NOMBRE`,
+ * La empresa que paga, como sale en el recibo. Se lee de las credenciales del espacio (en el Espacio 1, las variables de entorno: `RECIBO_EMPRESA_NOMBRE`,
  * `RECIBO_EMPRESA_RUC`) para no dejar la razón social ni el RUC en el repositorio. Solo se usa en el servidor.
  */
-export const EMPRESA_RECIBO = {
-  get nombre(): string {
-    return process.env.RECIBO_EMPRESA_NOMBRE?.trim() || "Empresa";
-  },
-  get ruc(): string | null {
-    return process.env.RECIBO_EMPRESA_RUC?.trim() || null;
-  },
-};
+export const empresaDelRecibo = (env: Record<string, string | undefined>): { nombre: string; ruc: string | null } => ({
+  nombre: env.RECIBO_EMPRESA_NOMBRE?.trim() || "Empresa",
+  ruc: env.RECIBO_EMPRESA_RUC?.trim() || null,
+});
 
 const UNIDADES = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve", "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis", "veintisiete", "veintiocho", "veintinueve"];
 const DECENAS = ["", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"];
