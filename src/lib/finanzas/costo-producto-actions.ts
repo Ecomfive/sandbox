@@ -22,7 +22,7 @@ export interface CostoDeProducto {
   aplica: boolean;
   vigente: number | null;
   /** De dónde sale el costo cuando el producto no tiene compras propias. */
-  fuente: "propio" | "componentes" | "principal" | null;
+  fuente: "propio" | "componentes" | "variantes" | "principal" | null;
   compras: { codigo: string; llegada: string | null; cantidad: number; costoTotal: number; manual: boolean }[];
   puedeAbrirHoja: boolean;
 }
@@ -53,9 +53,9 @@ export async function obtenerCostoProducto(skuId: string): Promise<CostoDeProduc
   const hoy = hoyPanama();
   const propia = compraVigente(compras.map((c) => ({ llegada: c.llegada, costo: c.costoTotal })), hoy);
   if (propia) return { ...base, aplica: true, vigente: propia.costo, fuente: "propio", compras };
-  // Sin compras propias: un pack suma sus componentes y una variante toma la de su principal.
+  // Sin compras propias: un pack suma sus componentes, un principal toma la última de sus variantes y una variante, la de su principal.
   const cat = await cargarCatalogoCostos(supabase);
   await agregarPadres(supabase, cat, [skuId]);
   const v = costoEn(cat, skuId, hoy);
-  return { ...base, aplica: true, vigente: v, fuente: v === null ? null : cat.componentes.has(skuId) ? "componentes" : "principal", compras };
+  return { ...base, aplica: true, vigente: v, fuente: v === null ? null : cat.componentes.has(skuId) ? "componentes" : cat.variantes.has(skuId) ? "variantes" : "principal", compras };
 }

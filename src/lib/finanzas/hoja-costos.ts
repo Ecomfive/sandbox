@@ -278,10 +278,22 @@ export interface CatalogoCostos {
   componentes: Map<string, { componente: string; cantidad: number }[]>;
   /** El producto principal de una variante. */
   padre: Map<string, string>;
+  /** Las variantes de un producto principal que tienen compras en la hoja (un principal sin compras propias toma el costo de ellas, 1074). */
+  variantes: Map<string, string[]>;
 }
 
-/** El costo unitario de un producto en una fecha, con packs y variantes (lo mismo que `fin_costo_hoja_en`). */
-export function costoEn(cat: CatalogoCostos, skuId: string | null, fecha: string, nivel = 0): number | null {
+/** La compra que vale de las variantes de un producto principal: la última que llegó entre todas ellas. */
+function compraDeVariantes(cat: CatalogoCostos, skuId: string, fecha: string): { skuId: string; compra: CompraCosto } | null {
+  const todas = (cat.variantes.get(skuId) ?? []).flatMap((v) => (cat.compras.get(v) ?? []).map((c) => ({ ...c, skuId: v })));
+  const compra = compraVigente(todas, fecha);
+  return compra ? { skuId: compra.skuId, compra } : null;
+}
+
+/**
+ * El costo unitario de un producto en una fecha, con packs y variantes (lo mismo que `fin_costo_hoja_en`). Un principal sin compras propias
+ * toma la última compra de sus variantes (22 dic 2026); una variante sin compras toma la de su principal, nunca la de otra variante.
+ */
+export function costoEn(cat: CatalogoCostos, skuId: string | null, fecha: string, nivel = 0, desdeVariante = false): number | null {
   if (!skuId || nivel > 2) return null;
   const propia = compraVigente(cat.compras.get(skuId) ?? [], fecha);
   if (propia) return propia.costo;
@@ -295,8 +307,10 @@ export function costoEn(cat: CatalogoCostos, skuId: string | null, fecha: string
     }
     return r6(total);
   }
+  const deVariantes = desdeVariante ? null : compraDeVariantes(cat, skuId, fecha);
+  if (deVariantes) return deVariantes.compra.costo;
   const p = cat.padre.get(skuId);
-  return p ? costoEn(cat, p, fecha, nivel + 1) : null;
+  return p ? costoEn(cat, p, fecha, nivel + 1, true) : null;
 }
 
 /** De qué compra salió el costo de un producto: la compra, su llegada y cuántas unidades de ese producto entran en el costo. */
@@ -313,7 +327,7 @@ export interface CompraUsada {
  * Lo mismo que `costoEn`, pero diciendo de qué compra(s) salió (Pedidos Dropi › Costos del mes, 19 dic 2026). Siempre da el mismo costo
  * que `costoEn`: la prueba lo comprueba.
  */
-export function costoDetalleEn(cat: CatalogoCostos, skuId: string | null, fecha: string, nivel = 0, multiplo = 1): { costo: number; usadas: CompraUsada[] } | null {
+export function costoDetalleEn(cat: CatalogoCostos, skuId: string | null, fecha: string, nivel = 0, multiplo = 1, desdeVariante = false): { costo: number; usadas: CompraUsada[] } | null {
   if (!skuId || nivel > 2) return null;
   const propia = compraVigente(cat.compras.get(skuId) ?? [], fecha);
   if (propia) return { costo: propia.costo, usadas: [{ skuId, compra: propia.compra ?? null, llegada: propia.llegada, costo: propia.costo, cantidad: multiplo }] };
@@ -329,8 +343,13 @@ export function costoDetalleEn(cat: CatalogoCostos, skuId: string | null, fecha:
     }
     return { costo: r6(total), usadas };
   }
+  const deVariantes = desdeVariante ? null : compraDeVariantes(cat, skuId, fecha);
+  if (deVariantes) {
+    const c = deVariantes.compra;
+    return { costo: c.costo, usadas: [{ skuId: deVariantes.skuId, compra: c.compra ?? null, llegada: c.llegada, costo: c.costo, cantidad: multiplo }] };
+  }
   const p = cat.padre.get(skuId);
-  return p ? costoDetalleEn(cat, p, fecha, nivel + 1, multiplo) : null;
+  return p ? costoDetalleEn(cat, p, fecha, nivel + 1, multiplo, true) : null;
 }
 
 // ---------------------------------------------------------------------------------------------

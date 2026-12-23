@@ -289,7 +289,12 @@ export async function cargarCatalogoCostos(supabase: SupabaseClient, filas?: Pic
   const componentes = new Map<string, { componente: string; cantidad: number }[]>();
   for (const c of comp.error ? [] : (comp.data ?? []))
     componentes.set(String(c.combo_id), [...(componentes.get(String(c.combo_id)) ?? []), { componente: String(c.componente_id), cantidad: num(c.cantidad) || 1 }]);
-  return { compras, componentes, padre: new Map() };
+  // Las variantes con compras, por su producto principal: un principal sin compras propias toma el costo de ellas.
+  const deVariante = await traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("skus_maestros").select("id, padre_id").not("padre_id", "is", null).order("id").range(d, h));
+  const variantes = new Map<string, string[]>();
+  for (const v of deVariante.error ? [] : (deVariante.data ?? []))
+    if (compras.has(String(v.id))) variantes.set(String(v.padre_id), [...(variantes.get(String(v.padre_id)) ?? []), String(v.id)]);
+  return { compras, componentes, padre: new Map(), variantes };
 }
 
 /** Suma al catálogo los productos principales de estas variantes (para que tomen su costo). */

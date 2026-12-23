@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agruparEstados, esDevolucion, grupoDeEstado } from "./estados-grupos";
+import { agruparEstados, esDevolucion, grupoDeEstado, llegadaDeDevolucion } from "./estados-grupos";
 
 test("estados-grupos: cada estado cae en su grupo", () => {
   assert.equal(grupoDeEstado("ENTREGADO"), "terminados");
@@ -32,4 +32,11 @@ test("estados-grupos: agrupa en orden, sin grupos vacíos y de mayor a menor", (
 test("estados-grupos: reconoce los pasos de una devolución", () => {
   assert.equal(esDevolucion("EN PROCESO DE DEVOLUCION"), true);
   assert.equal(esDevolucion("ENTREGADO"), false);
+});
+
+test("estados-grupos: la llegada de una devolución la dice el estado de Dropi (DEVOLUCION = escaneada en despacho)", () => {
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 81), "llego");
+  for (const e of ["EN PROCESO DE DEVOLUCION", "DEVOLUCION EN RUTA", "DEVOLUCION EN BODEGA", "TRANSITO A DEVOLUCION PROVEEDOR"]) assert.equal(llegadaDeDevolucion(e, 81), "en_camino");
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 280), "a_dropi");
+  assert.equal(llegadaDeDevolucion("ENTREGADO", 81), null);
 });

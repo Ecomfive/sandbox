@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, finalDeCargaInicial, finalEscritoAMano, r2, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
+import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, calcularFila, cerradaPorCierre, margenSobrePrecio, motivoRevisar, compraVigente, costoDetalleEn, costoEn, filasDesdeCompras, leerMontoAsociado, paresCargaInicial, finalDeCargaInicial, finalEscritoAMano, r2, pendienteDesglosar, productosSinCosto, repartirPorPeso, resumirProductos, sinFinanciamiento, type CatalogoCostos, type FilaHoja } from "./hoja-costos";
 import type { CostoPuesto } from "./compras-costos";
 
 const asoc = (p: Partial<FilaHoja["asociados"]> = {}): FilaHoja["asociados"] => ({
@@ -48,11 +48,30 @@ test("un pack suma sus componentes y una variante sin compras toma la de su prin
     compras: new Map([["simple", [{ llegada: "2026-01-01", costo: 1.1 }]]]),
     componentes: new Map([["pack", [{ componente: "simple", cantidad: 2 }]], ["roto", [{ componente: "nada", cantidad: 1 }]]]),
     padre: new Map([["variante", "simple"]]),
+    variantes: new Map(),
   };
   assert.equal(costoEn(cat, "pack", "2026-02-01"), 2.2);
   assert.equal(costoEn(cat, "variante", "2026-02-01"), 1.1);
   assert.equal(costoEn(cat, "roto", "2026-02-01"), null);
   assert.equal(costoEn(cat, null, "2026-02-01"), null);
+});
+
+test("un principal sin compras propias toma la última compra de sus variantes; una variante sin compras no toma la de otra", () => {
+  const cat: CatalogoCostos = {
+    compras: new Map([
+      ["natural", [{ llegada: "2026-01-14", costo: 2.43, compra: "C-123" }, { llegada: "2026-05-05", costo: 2.59, compra: "C-237" }]],
+      ["dark", [{ llegada: "2026-01-14", costo: 2.43, compra: "C-123" }]],
+    ]),
+    componentes: new Map([["pack", [{ componente: "base", cantidad: 2 }]]]),
+    padre: new Map([["ivory", "base"], ["natural", "base"], ["dark", "base"]]),
+    variantes: new Map([["base", ["natural", "dark"]]]),
+  };
+  assert.equal(costoEn(cat, "base", "2026-02-28"), 2.43);
+  assert.equal(costoEn(cat, "base", "2026-09-30"), 2.59);
+  assert.equal(costoEn(cat, "pack", "2026-09-30"), 5.18);
+  assert.equal(costoEn(cat, "ivory", "2026-09-30"), null);
+  assert.deepEqual(costoDetalleEn(cat, "base", "2026-09-30"), { costo: 2.59, usadas: [{ skuId: "natural", compra: "C-237", llegada: "2026-05-05", costo: 2.59, cantidad: 1 }] });
+  assert.equal(costoDetalleEn(cat, "ivory", "2026-09-30"), null);
 });
 
 test("entra a la hoja solo lo que está En Bodega o Completado, con el FOB por unidad y su financiamiento", () => {

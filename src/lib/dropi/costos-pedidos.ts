@@ -82,8 +82,15 @@ export function productoDeDropi(mapa: MapaPublicaciones, dropiId: number | null)
   return { ok: true, skuId: [...skus][0] as string, publicacion: mostrar };
 }
 
-/** «ENVÍO PRIORITARIO» no es un producto del inventario: su costo es el valor de su línea. */
-export function esEnvioPrioritario(nombre: string | null | undefined): boolean {
+/** El ID de Dropi del «ENVÍO PRIORITARIO» en Panamá (el único país con hoja de costos). */
+export const ID_ENVIO_PRIORITARIO = 6980;
+
+/**
+ * «ENVÍO PRIORITARIO» no es un producto del inventario: su costo es el valor de su línea. Se reconoce por su ID, nunca por el nombre: con los nombres
+ * cruzados de una orden, las Carillas (8295) pasaban por envío prioritario (22 dic 2026). El nombre solo decide si la línea no trae ID.
+ */
+export function esEnvioPrioritario(dropiId: number | null, nombre: string | null | undefined): boolean {
+  if (dropiId !== null) return dropiId === ID_ENVIO_PRIORITARIO;
   return /\benvio\s+prioritario\b/.test(String(nombre ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase());
 }
 
@@ -127,7 +134,7 @@ export interface ContextoCostos {
  * `precio` es el valor de su línea.
  */
 export function costearProducto(ctx: ContextoCostos, dropiId: number | null, nombre: string | null, fecha: string, precio: number | null): CostoProducto {
-  if (esEnvioPrioritario(nombre)) {
+  if (esEnvioPrioritario(dropiId, nombre)) {
     return precio === null
       ? { estado: "sin_costo", motivo: "El envío prioritario no trae el valor de su línea", publicacion: null, skuId: null, costoUnitario: null, usadas: [], esEnvio: true }
       : { estado: "relacionado", motivo: null, publicacion: null, skuId: null, costoUnitario: precio, usadas: [], esEnvio: true };

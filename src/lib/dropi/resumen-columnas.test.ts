@@ -12,18 +12,17 @@ test("columna izquierda: pedidos por estado, % de entrega y devoluciones que lle
   assert.equal(pedidos.lineas.find((l) => l.etiqueta === "% de entrega")?.valor, 0.7);
   assert.ok(!pedidos.lineas.some((l) => l.etiqueta === "Pendiente"), "un estado con 0 no sale");
   const v = (e: string) => devoluciones.lineas.find((l) => l.etiqueta === e);
-  assert.equal(v("Devueltas (estado Devolución)")?.valor, 20);
-  assert.equal(v("Ya llegaron a despacho")?.valor, 12);
-  assert.equal(v("Sin llegar a despacho")?.valor, 8);
-  assert.equal(v("Sin llegar a despacho")?.tipo, "aviso");
-  assert.equal(v("Devolución en camino o en bodega")?.valor, 6);
+  assert.equal(v("Llegaron a bodega (estado Devolución)")?.valor, 20);
+  assert.equal(v("Con más de 30 días sin llegar")?.valor, 8);
+  assert.equal(v("Con más de 30 días sin llegar")?.tipo, "aviso");
+  assert.equal(v("Devolución en camino")?.valor, 6);
 });
 
-test("columna izquierda: sin el Seguimiento no inventa cuántas llegaron", () => {
+test("columna izquierda: sin el Seguimiento no dice cuántas llevan mucho sin llegar", () => {
   const [, devoluciones] = columnaPedidos(sep, null);
-  assert.ok(!devoluciones.lineas.some((l) => l.etiqueta.includes("llegar") || l.etiqueta.includes("llegaron")));
-  const [, todas] = columnaPedidos(sep, 99);
-  assert.equal(todas.lineas.find((l) => l.etiqueta === "Ya llegaron a despacho")?.valor, 0);
+  assert.ok(!devoluciones.lineas.some((l) => l.etiqueta.includes("sin llegar")));
+  const [, ninguna] = columnaPedidos(sep, 0);
+  assert.equal(ninguna.lineas.find((l) => l.etiqueta === "Con más de 30 días sin llegar")?.tipo, "detalle");
 });
 
 test("columna derecha: ganancia, comisión B280, coste y la billetera separada", () => {
