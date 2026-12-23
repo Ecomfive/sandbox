@@ -62,3 +62,14 @@ test("lo gestionado vuelve a quedar pendiente si cambia lo que llegó", () => {
   assert.equal(novedadDeItem(pedido([], []), gestionado, [envio({ cantidadRecibida: 190 })])?.gestion?.texto, "ajusté el stock");
   assert.equal(novedadDeItem(pedido([], []), gestionado, [envio({ cantidadRecibida: 180 })])?.gestion, null);
 });
+
+test("las capturas de lo que se hizo van con la gestión y se van si lo que llegó cambia", () => {
+  const antes = novedadDeItem(pedido([], []), item(), [envio({ cantidadRecibida: 190 })])!;
+  const capturas = [{ ruta: "novedades/i1/a.png", nombre: "correo.png" }];
+  const gestionado = item({ novedadGestion: "envié el correo", novedadGestionadaEn: "2026-12-10T00:00:00Z", novedadHuella: antes.huella, novedadAdjuntos: capturas });
+  assert.deepEqual(novedadDeItem(pedido([], []), gestionado, [envio({ cantidadRecibida: 190 })])?.gestion?.capturas, capturas);
+  assert.equal(novedadDeItem(pedido([], []), gestionado, [envio({ cantidadRecibida: 180 })])?.gestion, null);
+  // Sin capturas, la gestión es la de siempre (sin el campo).
+  const sin = item({ novedadGestion: "ajusté", novedadGestionadaEn: "2026-12-10T00:00:00Z", novedadHuella: antes.huella });
+  assert.equal("capturas" in (novedadDeItem(pedido([], []), sin, [envio({ cantidadRecibida: 190 })])?.gestion ?? {}), false);
+});

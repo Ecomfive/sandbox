@@ -1,6 +1,7 @@
 // Pedir a inventario (16 nov 2026, migración 0305): despacho le pide a inventario lo que se le agotó. Reglas puras, con prueba.
 
 import type { Tone } from "@/components/ui/badge";
+import type { Captura } from "./capturas-novedad";
 
 export const MAX_TEXTO = 300;
 export const MAX_CANTIDAD = 1_000_000;
@@ -54,6 +55,8 @@ export interface ItemPedido {
   novedadGestionadaEn?: string | null;
   novedadGestionadaPor?: string | null;
   novedadHuella?: string | null;
+  /** Las capturas de lo que se hizo (migración 1079). */
+  novedadAdjuntos?: Captura[];
   /** De qué bodega dijo inventario que sale, antes de entregar (22 dic 2026, migración 1071). */
   salidaElegida?: SalidaElegida | null;
 }

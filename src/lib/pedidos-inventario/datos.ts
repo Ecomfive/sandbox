@@ -4,8 +4,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { numeroTraslado } from "@/lib/wms/traslado";
+import { BUCKET_CAPTURAS_NOVEDAD, leerCapturas } from "./capturas-novedad";
 import { DIAS_NOVEDADES } from "./novedades";
-import { conNombresDeHoy, esEstado, leerSalidaElegida, restarComprometido, type EstadoPedido, type PedidoInventario, type StockInventario, type StockPorBodegas } from "./reglas";
+import { conNombresDeHoy, esEstado, leerSalidaElegida, restarComprometido, type EstadoPedido, type ItemPedido, type PedidoInventario, type StockInventario, type StockPorBodegas } from "./reglas";
 
 export interface BodegaPedido {
   id: string;
@@ -256,5 +257,24 @@ export async function cargarPedidos(
     } satisfies PedidoInventario;
   });
   const pedidos = conNombresDeHoy(guardados, await nombresDeProductos(supabase, [...new Set(guardados.flatMap((p) => p.items.map((it) => it.skuId)))]));
+  // Las capturas de lo que se hizo con una novedad (migración 1079): aparte y sin frenar nada, para que sin la migración todo cargue igual.
+  if (opciones.novedades) {
+    const { data: conCapturas, error: errorCapturas } = await supabase.from("despacho_pedidos_inventario_items").select("id, novedad_adjuntos").not("novedad_adjuntos", "is", null).limit(2000);
+    if (!errorCapturas) {
+      const deItem = new Map((conCapturas ?? []).map((f) => [f.id as string, leerCapturas(f.novedad_adjuntos)]));
+      for (const p of pedidos) for (const it of p.items as ItemPedido[]) if (deItem.has(it.id)) it.novedadAdjuntos = deItem.get(it.id);
+    }
+  }
   return { pedidos, faltaMigracion: false, totalArchivados: count ?? 0, sinArchivo, sinConfirmacion, sinEnProceso };
+}
+
+/** Los enlaces (de una hora) para ver las capturas de las novedades en la pantalla: el almacén es privado. */
+export async function urlsDeCapturas(supabase: SupabaseClient, rutas: string[]): Promise<Record<string, string>> {
+  const fuera: Record<string, string> = {};
+  const unicas = [...new Set(rutas)];
+  for (let i = 0; i < unicas.length; i += 100) {
+    const { data } = await supabase.storage.from(BUCKET_CAPTURAS_NOVEDAD).createSignedUrls(unicas.slice(i, i + 100), 3600);
+    for (const f of data ?? []) if (f.signedUrl && f.path) fuera[f.path] = f.signedUrl;
+  }
+  return fuera;
 }

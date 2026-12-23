@@ -2,7 +2,7 @@ import Link from "next/link";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import type { UsuarioActual } from "@/lib/auth";
-import { cargarBodegasPedido, cargarComprometido, cargarPedidos, cargarStock, fichasDeProductos, fotosDeProductos, stockInventario } from "@/lib/pedidos-inventario/datos";
+import { cargarBodegasPedido, cargarComprometido, cargarPedidos, cargarStock, fichasDeProductos, fotosDeProductos, stockInventario, urlsDeCapturas } from "@/lib/pedidos-inventario/datos";
 import { novedadesDe } from "@/lib/pedidos-inventario/novedades";
 import { contarPorEstado, esEstado, restarComprometido } from "@/lib/pedidos-inventario/reglas";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -46,6 +46,8 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
   // (la ficha lo pide para leer el stock).
   const skus = [...new Set([...pedidos.flatMap((p) => p.items.map((it) => it.skuId)), ...novedades.map((n) => n.skuId)].filter(Boolean))];
   const fotos = await fotosDeProductos(supabase, skus);
+  // Las capturas de lo que se hizo con cada novedad (enlaces de una hora: el almacén es privado).
+  const capturas = verNovedades ? await urlsDeCapturas(supabase, novedades.flatMap((n) => n.gestion?.capturas?.map((c) => c.ruta) ?? [])) : {};
   const fichas = modo === "inventario" && usuario.modulos.includes("inventario") ? await fichasDeProductos(supabase, skus) : null;
   // Inventario ve cuánto hay hoy en cada bodega de origen de los productos de sus pedidos (también los ya enviados o cerrados: la columna «Stock por bodega» ya no sale en blanco), sin lo que va en camino.
   const deLaLista = pedidos;
@@ -97,7 +99,7 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
             <TableroPedidos modo={modo} ruta={ruta} cuenta={cuenta} total={pedidos.length} elegido={elegido} novedades={deNovedades ? novedades.filter((n) => !n.gestion).length : null} viendoNovedades={verNovedades} />
           )}
           {verNovedades ? (
-            <NovedadesPedidos novedades={novedades} puedeEscribir={puedeEscribir} fotos={fotos} fichas={fichas} />
+            <NovedadesPedidos novedades={novedades} puedeEscribir={puedeEscribir} fotos={fotos} fichas={fichas} capturas={capturas} />
           ) : (
           <TablaPedidos pedidos={archivados ? pedidos : visibles} modo={modo} puedeEscribir={puedeEscribir} origenes={bodegas.origenes} stock={stock} fichas={fichas} fotos={fotos} opciones={opciones} hayEnInventario={hayEnInventario} sinConfirmacion={sinConfirmacion} sinEnProceso={sinEnProceso} soloEnProceso={!archivados && elegido === "en_proceso"} reducida={modo === "inventario" && !archivados && (elegido === "en_proceso" || elegido === "recibido")} />
           )}

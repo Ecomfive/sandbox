@@ -1,6 +1,7 @@
 // Comunicación despacho › Novedades (10 dic 2026, pedido de Jhokser): lo que llegó distinto a lo pedido o con un comentario de despacho. Se calcula de
 // lo que despacho confirma, producto por producto; lo gestionado vuelve a quedar pendiente si después cambia lo que llegó. Reglas puras, con prueba.
 
+import type { Captura } from "./capturas-novedad";
 import type { EnvioPedido, ItemPedido, PedidoInventario } from "./reglas";
 
 /** Los días hacia atrás que se miran, también en pedidos ya archivados. */
@@ -20,7 +21,7 @@ export interface Novedad {
   llego: number | null;
   /** Lo que escribió despacho («Deposito Externo: faltaron dos»). */
   comentarios: string[];
-  gestion: { texto: string; por: string | null; en: string } | null;
+  gestion: { texto: string; por: string | null; en: string; /** Capturas o fotos de lo que se hizo. */ capturas?: Captura[] } | null;
   /** Lo que se está viendo: se guarda al gestionar. */
   huella: string;
 }
@@ -46,7 +47,8 @@ export function novedadDeItem(pedido: Pick<PedidoInventario, "id" | "numero" | "
 
   const llego = suyos.length ? (todos ? suma : confirmados.length ? suma : null) : (it.cantidadEntregada ?? (cero ? 0 : null));
   const huella = [it.cantidadPedida, llego ?? "-", ...comentarios].join("|").slice(0, 600);
-  const gestion = it.novedadGestionadaEn && it.novedadHuella === huella ? { texto: it.novedadGestion ?? "", por: it.novedadGestionadaPor ?? null, en: it.novedadGestionadaEn } : null;
+  const capturas = it.novedadAdjuntos ?? [];
+  const gestion = it.novedadGestionadaEn && it.novedadHuella === huella ? { texto: it.novedadGestion ?? "", por: it.novedadGestionadaPor ?? null, en: it.novedadGestionadaEn, ...(capturas.length ? { capturas } : {}) } : null;
   return {
     pedidoId: pedido.id,
     pedido: pedido.numero,
