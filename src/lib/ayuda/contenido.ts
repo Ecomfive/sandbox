@@ -406,7 +406,7 @@ export const GUIAS: GuiaModulo[] = [
   },
   {
     modulo: "pedidos-dropi",
-    titulo: "Pedidos Dropi",
+    titulo: "Reportería Dropi",
     ruta: "/pedidos-dropi",
     resumen: "Los pedidos que llegan de Dropi con su estado, para seguir entregas y novedades.",
     secciones: [
@@ -2702,6 +2702,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-22", titulo: "Menú de Operación: cinco grupos por tipo de trabajo", texto: "El menú de Operación ya no se reparte en Proveeduría, Gestión de tienda y Fulfillment. Ahora tiene cinco grupos: Productos y canales (Producto, Gestión de IDs, Tiendas Shopify), Compras e importación (Compras, Llegadas a puerto), Bodega e inventario (Inventario, Inventario despacho, Comunicación despacho, Alertas, Bodegas, Ubicaciones), Pedidos y despacho (Pedidos de tienda, Envíos Delivery) y Reportería y cierres (Reportería de pedidos y Reportería Dropi, que antes se llamaba «Pedidos Dropi»). Las pantallas y los permisos no cambian." },
   { fecha: "2026-12-22", titulo: "Pedidos Dropi: nombres, costos y devoluciones de septiembre", texto: "En las órdenes de varios productos, cada nombre queda con su ID (antes el MultiCollagen podía salir como «Rodillera»). El envío prioritario es solo el ID 6980. Un producto con variantes toma el costo de la última compra de sus variantes, también en su ficha. Y la llegada de una devolución la dice Dropi cuando despacho la escanea: ya no se anota a mano, y la alerta queda para las que llevan más de 30 días en camino.", modulo: "pedidos-dropi", href: "/pedidos-dropi" },
   { fecha: "2026-12-22", titulo: "SKU en Shopify: el aviso abre el producto que hay que mirar", texto: "Al pulsar un aviso de SKU de Shopify (un producto unido solo, uno con aviso en rojo o uno que no se reconoce), la pantalla de Productos de Shopify abre esa tienda con esos productos arriba y resaltados («Del aviso»). Si entre ellos hay un aviso en rojo, «Revisar» corre sola y muestra qué le pasa. «Quitar resaltado» vuelve a la lista de siempre.", modulo: "tienda-productos", href: "/tienda-tiendas/productos" },
   { fecha: "2026-12-22", titulo: "Recepción: se puede corregir lo recibido", texto: "En Inventario › Recepción hay una vista nueva, «Recibidas», con lo recibido de los últimos 90 días. Si al recibir se escribió mal cuánto llegó, quien lleva el inventario pulsa «Corregir»: el inventario se ajusta por la diferencia, lo anotado en Mermas y reclamos se pone al día y queda quién lo corrigió, cuándo y por qué. A María José y a Francis les llega un aviso en pantalla y el menú de Inventario se pone en rojo; el detalle está en «Recibidas», con el filtro «Solo corregidas».", modulo: "inventario", href: "/inventario/recepcion" },

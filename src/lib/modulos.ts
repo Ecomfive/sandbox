@@ -8,7 +8,7 @@ export const MODULOS: Modulo[] = [
   { clave: "ventas-dropi", etiqueta: "Ventas Proveeduría" },
   { clave: "inventario", etiqueta: "Inventario" },
   { clave: "alertas", etiqueta: "Alertas de inventario" },
-  { clave: "pedidos-dropi", etiqueta: "Pedidos Dropi" },
+  { clave: "pedidos-dropi", etiqueta: "Reportería Dropi" },
   { clave: "pedidos-dropi-resumen", etiqueta: "Resumen mensual de Dropi (Pedidos Dropi)" },
   { clave: "pedidos-dropi-costos", etiqueta: "Costos del mes de Dropi (Pedidos Dropi)" },
   { clave: "extractos", etiqueta: "Extractos bancarios" },
