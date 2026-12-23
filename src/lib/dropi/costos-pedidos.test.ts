@@ -14,6 +14,7 @@ const cat: CatalogoCostos = {
     ["combo", [{ componente: "crema", cantidad: 1 }, { componente: "serum", cantidad: 1 }]],
   ]),
   padre: new Map(),
+  variantes: new Map(),
 };
 
 const mapa = armarMapaPublicaciones([
@@ -34,11 +35,14 @@ test("finDeMes: último día del mes, también en febrero bisiesto y diciembre",
   assert.equal(finDeMes("2026-12-01"), "2026-12-31");
 });
 
-test("esEnvioPrioritario reconoce el nombre con o sin tilde y en mayúsculas", () => {
-  assert.equal(esEnvioPrioritario("ENVÍO PRIORITARIO"), true);
-  assert.equal(esEnvioPrioritario("Envio prioritario"), true);
-  assert.equal(esEnvioPrioritario("Crema envío estándar"), false);
-  assert.equal(esEnvioPrioritario(null), false);
+test("el envío prioritario es el ID 6980, nunca el nombre (8295, Carillas, llegó con su nombre cruzado)", () => {
+  assert.equal(esEnvioPrioritario(6980, "ENVÍO PRIORITARIO"), true);
+  assert.equal(esEnvioPrioritario(6980, "CARILLAS DENTALES SNAPON SMILE"), true);
+  assert.equal(esEnvioPrioritario(8295, "ENVÍO PRIORITARIO"), false);
+  // Sin ID en la línea, decide el nombre.
+  assert.equal(esEnvioPrioritario(null, "Envio prioritario"), true);
+  assert.equal(esEnvioPrioritario(null, "Crema envío estándar"), false);
+  assert.equal(esEnvioPrioritario(null, null), false);
 });
 
 test("el mapa reparte «7231-7679» en dos IDs y junta las publicaciones repetidas", () => {

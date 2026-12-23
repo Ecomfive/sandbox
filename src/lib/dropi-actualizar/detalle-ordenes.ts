@@ -3,6 +3,7 @@
 // lector) y cómo se guarda lo que él sube (migración 1065). Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cargarLineasGuardadas, emparejarPorId, type LineaGuardada } from "./emparejar-lineas";
 import { PRIMERA_LECTURA_DESDE } from "./partes";
 
 /** Cuántas órdenes se piden al detalle por lectura (Dropi limita a unas 90 consultas por minuto: 6.000 son más de una hora). Primero septiembre de 2026 en adelante, de las más viejas a las nuevas. */
@@ -52,6 +53,21 @@ export function filasDeDetalle(paisId: string, detalles: DetalleOrden[]) {
   return { montos: [...montos.values()], lineas };
 }
 
+type LineaDetalle = ReturnType<typeof filasDeDetalle>["lineas"][number];
+
+/**
+ * El detalle no trae los nombres y puede dar los productos en otro orden que el listado: cada línea toma el nombre, el SKU de Dropi y el precio de la
+ * línea guardada de SU producto (por ID), no los de la que ocupaba su lugar.
+ */
+export function ponerNombres(lineas: LineaDetalle[], guardadas: Map<string, LineaGuardada[]>): (LineaDetalle & Pick<LineaGuardada, "nombre" | "sku_dropi" | "precio">)[] {
+  const porOrden = new Map<string, LineaDetalle[]>();
+  for (const l of lineas) porOrden.set(l.orden_referencia, [...(porOrden.get(l.orden_referencia) ?? []), l]);
+  return [...porOrden].flatMap(([ref, suyas]) => {
+    const pareja = emparejarPorId(suyas, guardadas.get(ref) ?? []);
+    return suyas.map((l, i) => ({ ...l, nombre: pareja[i]?.nombre ?? null, sku_dropi: pareja[i]?.sku_dropi ?? null, precio: pareja[i]?.precio ?? null }));
+  });
+}
+
 function* enLotes<T>(items: T[], tamano: number): Generator<T[]> {
   for (let i = 0; i < items.length; i += tamano) yield items.slice(i, i + tamano);
 }
@@ -61,6 +77,13 @@ export async function ingerirDetalles(supabase: SupabaseClient, codigoPais: stri
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).maybeSingle();
   if (!pais) throw new Error(`No existe el país ${codigoPais}.`);
   const { montos, lineas } = filasDeDetalle(pais.id as string, detalles);
+  // Las órdenes de varios productos llevan además el nombre de cada uno (por su ID); van en lotes aparte porque las de uno solo no lo tocan.
+  // Se arman antes de guardar nada: si fallara la lectura, la orden no queda marcada como leída y se vuelve a pedir.
+  const cuantas = new Map<string, number>();
+  for (const l of lineas) cuantas.set(l.orden_referencia, (cuantas.get(l.orden_referencia) ?? 0) + 1);
+  const deVarios = lineas.filter((l) => cuantas.get(l.orden_referencia)! > 1);
+  const conNombre = deVarios.length ? ponerNombres(deVarios, await cargarLineasGuardadas(supabase, pais.id as string, deVarios.map((l) => l.orden_referencia))) : [];
+  const lotes = [...enLotes(lineas.filter((l) => cuantas.get(l.orden_referencia) === 1), 1000), ...enLotes(conNombre, 1000)];
   for (const lote of enLotes(montos, 500)) {
     const { error } = await supabase.from("dropi_orden_montos").upsert(lote, { onConflict: "pais_id,orden_referencia" });
     if (error) {
@@ -68,7 +91,7 @@ export async function ingerirDetalles(supabase: SupabaseClient, codigoPais: stri
       return { montos: 0, lineas: 0 };
     }
   }
-  for (const lote of enLotes(lineas, 1000)) {
+  for (const lote of lotes) {
     const { error } = await supabase.from("dropi_orden_lineas").upsert(lote, { onConflict: "pais_id,orden_referencia,linea" });
     if (error) throw new Error(`Error guardando las cantidades de las órdenes: ${error.message}`);
   }

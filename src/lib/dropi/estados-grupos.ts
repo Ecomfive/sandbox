@@ -53,6 +53,19 @@ export function grupoDeEstado(estado: string): GrupoEstadoId {
 
 /** Es una devolución (cualquiera de sus pasos): se sigue hasta que llega a la bodega. */
 export const esDevolucion = (estado: string) => normalizar(estado).includes("DEVOLUCI");
+/**
+ * ¿Llegó la devolución a nuestra bodega? Lo dice Dropi (22 dic 2026, María José): despacho la escanea con el escáner de Dropi y la orden queda en
+ * «DEVOLUCION»; los pasos anteriores (en proceso, en ruta, en la bodega de la transportadora, en tránsito al proveedor) son «en camino». Las de la
+ * B280 regresan a Dropi, no a nosotros. null = no es una devolución.
+ */
+export type LlegadaDevolucion = "llego" | "en_camino" | "a_dropi";
+export function llegadaDeDevolucion(estado: string, bodega: number | null): LlegadaDevolucion | null {
+  if (!esDevolucion(estado)) return null;
+  if (bodega === 280) return "a_dropi";
+  return normalizar(estado) === "DEVOLUCION" ? "llego" : "en_camino";
+}
+export const ETIQUETA_LLEGADA: Record<LlegadaDevolucion, string> = { llego: "Sí", en_camino: "En camino", a_dropi: "Regresa a Dropi (B280)" };
+
 export const esEntregada = (estado: string) => normalizar(estado) === "ENTREGADO";
 
 export interface EstadoContado {

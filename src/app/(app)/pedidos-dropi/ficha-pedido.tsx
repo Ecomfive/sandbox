@@ -6,6 +6,7 @@ import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { fieldClassSm } from "@/components/ui/field";
+import { ETIQUETA_LLEGADA, llegadaDeDevolucion } from "@/lib/dropi/estados-grupos";
 import { categoriaDeMovimiento, ETIQUETA_CATEGORIA, ETIQUETA_ESTADO_PAGO } from "@/lib/dropi/pedidos-dinero";
 import { toneEstadoPedido } from "@/lib/estados-pedido";
 import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
@@ -148,14 +149,14 @@ export function FichaPedido({
 function FormularioSeguimiento({ pedido, paisId, puedeEscribir }: { pedido: FilaPedido; paisId: string; puedeEscribir: boolean }) {
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
-  const [llego, setLlego] = useState(pedido.llegoDespacho ?? "");
+  const llegada = llegadaDeDevolucion(pedido.estado, pedido.bodega);
   const [observacion, setObservacion] = useState(pedido.observacion ?? "");
   const [error, setError] = useState<string | null>(null);
 
   function guardar() {
     setError(null);
     iniciar(async () => {
-      const r = await guardarSeguimientoOrden({ paisId, referencia: pedido.referencia, llegoDespacho: llego, observacion });
+      const r = await guardarSeguimientoOrden({ paisId, referencia: pedido.referencia, observacion });
       if (r.error) setError(r.error);
       else mostrarToast("Anotado.");
     });
@@ -163,10 +164,12 @@ function FormularioSeguimiento({ pedido, paisId, puedeEscribir }: { pedido: Fila
 
   return (
     <div className="flex flex-col gap-3">
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Llegó a despacho el
-        <input type="date" value={llego} onChange={(e) => setLlego(e.target.value)} disabled={!puedeEscribir || pendiente} className={fieldClassSm} />
-      </label>
+      {llegada && (
+        <Dato etiqueta="Llegó a bodega">
+          {ETIQUETA_LLEGADA[llegada]}
+          <span className="block text-xs text-muted-foreground">Lo dice Dropi: cambia solo cuando despacho escanea la devolución en Dropi.</span>
+        </Dato>
+      )}
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         Observación
         <textarea value={observacion} onChange={(e) => setObservacion(e.target.value)} disabled={!puedeEscribir || pendiente} rows={3} maxLength={1000} className={`${fieldClassSm} h-auto py-1.5`} />

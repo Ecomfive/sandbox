@@ -9,6 +9,7 @@
 // cada orden llega a su publicación en Gestión de IDs y de ahí a su producto y su costo (`lib/dropi/costos-pedidos.ts`).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cargarLineasGuardadas, renumerarComoGuardadas, type LineaGuardada } from "./emparejar-lineas";
 
 export interface PedidoDropi {
   id: number;
@@ -156,7 +157,22 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
   let lineasGuardadas: number | null = 0;
   // Una orden que apareció en dos páginas de Dropi se guarda una vez (si no, el mismo renglón iría dos veces en un lote).
   const lineasPorClave = new Map<string, LineaOrden>();
-  for (const o of ordenes) if (filasPorReferencia.has(String(o.id))) for (const l of lineasDePedido(paisId, o)) lineasPorClave.set(`${l.orden_referencia}|${l.linea}`, l);
+  // Una orden de varios productos que ya se leyó al detalle guarda la cantidad de cada uno en su línea: el listado se acomoda a esas líneas por el ID
+  // del producto (Dropi no siempre los da en el mismo orden) y, si no son los mismos productos, no la toca.
+  let guardadas: Map<string, LineaGuardada[]> | null = null;
+  try {
+    guardadas = await cargarLineasGuardadas(supabase, paisId, ordenes.filter((o) => o.orderdetails.length > 1).map((o) => String(o.id)));
+  } catch (e) {
+    log(`No se pudieron leer las líneas guardadas: las órdenes de varios productos se quedan como estaban (${e instanceof Error ? e.message : "error"}).`);
+  }
+  for (const o of ordenes) {
+    if (!filasPorReferencia.has(String(o.id))) continue;
+    if (!guardadas && o.orderdetails.length > 1) continue;
+    const suyas = guardadas?.get(String(o.id)) ?? [];
+    const delListado = lineasDePedido(paisId, o);
+    const acomodadas = suyas.some((l) => l.cantidad_leida) ? renumerarComoGuardadas(delListado, suyas) : delListado;
+    for (const l of acomodadas ?? []) lineasPorClave.set(`${l.orden_referencia}|${l.linea}`, l);
+  }
   const lineas = Array.from(lineasPorClave.values());
   for (const lote of enLotes(lineas, 1000)) {
     const { error } = await supabase.from("dropi_orden_lineas").upsert(lote, { onConflict: "pais_id,orden_referencia,linea" });

@@ -35,16 +35,11 @@ export function columnaPedidos(m: MesDropi, sinLlegada: number | null, hrefSinLl
     .reduce((s, [, n]) => s + n, 0);
 
   const devoluciones: LineaColumna[] = [
-    { etiqueta: "Devueltas (estado Devolución)", valor: devueltas, formato: "entero", tipo: "total" },
-    { etiqueta: "Devolución en camino o en bodega", valor: devolucionEnCamino, formato: "entero", tipo: "detalle", nota: "En proceso, en ruta o en bodega de devolución: todavía no terminaron." },
+    { etiqueta: "Llegaron a bodega (estado Devolución)", valor: devueltas, formato: "entero", tipo: "total", nota: "Despacho las escaneó en Dropi. Las de la B280 regresan a Dropi." },
+    { etiqueta: "Devolución en camino", valor: devolucionEnCamino, formato: "entero", tipo: "detalle", nota: "En proceso, en ruta o en la bodega de la transportadora: todavía no llegan." },
   ];
   if (sinLlegada !== null) {
-    devoluciones.splice(
-      1,
-      0,
-      { etiqueta: "Ya llegaron a despacho", valor: Math.max(0, devueltas - sinLlegada), formato: "entero", tipo: "detalle" },
-      { etiqueta: "Sin llegar a despacho", valor: sinLlegada, formato: "entero", tipo: sinLlegada > 0 ? "aviso" : "detalle", ...(hrefSinLlegada ? { href: hrefSinLlegada } : {}), nota: "Se anota la llegada en Seguimiento de guías." },
-    );
+    devoluciones.push({ etiqueta: "Con más de 30 días sin llegar", valor: sinLlegada, formato: "entero", tipo: sinLlegada > 0 ? "aviso" : "detalle", ...(hrefSinLlegada ? { href: hrefSinLlegada } : {}), nota: "Dropi todavía las tiene en camino de vuelta." });
   }
 
   return [
@@ -59,7 +54,7 @@ export function columnaPedidos(m: MesDropi, sinLlegada: number | null, hrefSinLl
         { etiqueta: "Rechazados", valor: m.rechazados, formato: "entero", tipo: "detalle", nota: "No cuentan como pedido." },
       ],
     },
-    { titulo: "Devoluciones", nota: "Las devueltas que llegan físicamente a despacho.", lineas: devoluciones },
+    { titulo: "Devoluciones", nota: "Según el estado de Dropi, que cambia al escanearlas en despacho.", lineas: devoluciones },
   ];
 }
 

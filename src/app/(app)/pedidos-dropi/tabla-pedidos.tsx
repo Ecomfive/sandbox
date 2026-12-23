@@ -14,6 +14,7 @@ import { Paginacion } from "@/components/tabla/paginacion";
 import { POR_PAGINA, textoEstadoTabla, useIrAPaginaArriba } from "@/components/tabla/usar-pagina-arriba";
 import { useTablaInteractiva } from "@/components/tabla/usar-tabla";
 import { toneEstadoPedido } from "@/lib/estados-pedido";
+import { ETIQUETA_LLEGADA, llegadaDeDevolucion } from "@/lib/dropi/estados-grupos";
 import { formatearFechaNumerica, formatearMoneda } from "@/lib/formato";
 import { INFO_ALERTA, type CodigoAlerta } from "@/lib/dropi/seguimiento-guias";
 import { CalendarioIcon, EstadoIcon, GastoIcon, InventarioIcon, PedidoIcon, ProductoIcon } from "@/lib/nav-icons";
@@ -72,7 +73,6 @@ export interface FilaPedido {
   cobros: number;
   neto: number;
   estadoPago: EstadoPago;
-  llegoDespacho: string | null;
   observacion: string | null;
   lineas: LineaFila[];
   movimientos: MovimientoCartera[];
@@ -122,7 +122,7 @@ const COLUMNAS: Record<ColumnaId, { label: string; numerica?: boolean; ayuda?: s
   cobros: { label: "Cobros", numerica: true, ayuda: "Todo lo que Dropi cobró de la billetera por esta orden (fletes, garantías, correcciones)" },
   neto: { label: "Neto", numerica: true, ayuda: "Entradas menos salidas de todos los movimientos de la orden, de cualquier mes" },
   estadoPago: { label: "Pago" },
-  llego: { label: "Llegó a despacho" },
+  llego: { label: "Llegó a bodega" },
   observacion: { label: "Observación" },
 };
 
@@ -266,8 +266,10 @@ export function TablaPedidos({
         const tono = p.estadoPago === "pagada" ? "success" : p.estadoPago === "sin_pago" ? "warning" : "destructive";
         return <Badge tone={tono}>{texto}</Badge>;
       }
-      case "llego":
-        return p.llegoDespacho ? formatearFechaNumerica(p.llegoDespacho) : <span className="text-muted-foreground">—</span>;
+      case "llego": {
+        const llegada = llegadaDeDevolucion(p.estado, p.bodega);
+        return llegada ? ETIQUETA_LLEGADA[llegada] : <span className="text-muted-foreground">—</span>;
+      }
       case "observacion":
         return p.observacion ? <span className="block max-w-[22rem] truncate" title={p.observacion}>{p.observacion}</span> : <span className="text-muted-foreground">—</span>;
     }

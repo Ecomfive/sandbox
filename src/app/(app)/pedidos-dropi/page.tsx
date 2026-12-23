@@ -173,7 +173,6 @@ export default async function PedidosDropiPage({
       cobros: dinero.cobros,
       neto: dinero.neto,
       estadoPago: dinero.estadoPago,
-      llegoDespacho: seguimiento?.llegoDespacho ?? null,
       observacion: seguimiento?.observacion ?? null,
       lineas: lineas.map((l) => {
         const c = ctx && entregada ? costearProducto(ctx, l.dropiProductoId, l.nombre, fecha.slice(0, 10), l.precio) : null;
@@ -330,21 +329,21 @@ function nombreDeProductos(lineas: LineaCosto[], respaldo: string | null): strin
   return nombres.length === 1 ? nombres[0] : `${nombres[0]} + ${nombres.length - 1} más`;
 }
 
-/** Lo anotado a mano de cada orden (cuándo llegó la devolución a despacho y su observación). Sin la migración 1049, nada. */
+/** La observación anotada a mano de cada orden. Sin la migración 1049, nada. */
 async function cargarSeguimientos(
   supabase: ReturnType<typeof createServiceClient>,
   paisId: string,
   referencias: string[],
-): Promise<Map<string, { llegoDespacho: string | null; observacion: string | null }>> {
-  const por = new Map<string, { llegoDespacho: string | null; observacion: string | null }>();
+): Promise<Map<string, { observacion: string | null }>> {
+  const por = new Map<string, { observacion: string | null }>();
   for (let i = 0; i < referencias.length; i += 300) {
     const { data, error } = await supabase
       .from("dropi_orden_seguimiento")
-      .select("orden_referencia, llego_despacho, observacion")
+      .select("orden_referencia, observacion")
       .eq("pais_id", paisId)
       .in("orden_referencia", referencias.slice(i, i + 300));
     if (error) return por;
-    for (const r of data ?? []) por.set(String(r.orden_referencia), { llegoDespacho: (r.llego_despacho as string | null) ?? null, observacion: (r.observacion as string | null) ?? null });
+    for (const r of data ?? []) por.set(String(r.orden_referencia), { observacion: (r.observacion as string | null) ?? null });
   }
   return por;
 }

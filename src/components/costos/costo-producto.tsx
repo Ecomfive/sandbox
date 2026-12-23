@@ -14,7 +14,7 @@ import { Seccion } from "@/components/ui/seccion-ficha";
 import { GastoIcon } from "@/lib/nav-icons";
 
 const usd = (v: number) => dinero(v, "USD", { decimales: 2, decimalesMax: 4 });
-const FUENTE = { componentes: "suma de sus componentes", principal: "del producto principal" } as const;
+const FUENTE = { componentes: "suma de sus componentes", variantes: "de la última compra de sus variantes", principal: "del producto principal" } as const;
 
 /**
  * La sección «Costo» de la ficha. Solo se dibuja para quien abre Costos de producto; si además el servidor dice que no
