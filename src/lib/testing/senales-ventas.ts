@@ -53,6 +53,21 @@ export interface SenalesDeVentas {
   tipos: TipoVendido[];
 }
 
+const sinTildes = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Nombres de campaña de suplementos que `familiaDeProducto` no reconoce (ingredientes y fórmulas sueltas). */
+const SUPLEMENTO_EXTRA = /shilajit|\bnmn\b|\bnad\b|resveratrol|berberin|moringa|spirulina|chlorella|melaton|tongkat|\bmaca\b|turkesterone|cordyceps|reishi|lion.?s?.?mane|nattokinas|coq10|glutation|quercetin|apigenin|calabaza|lipoico/;
+/** Cuidado de la piel, uñas, ojos y cabello que tampoco reconoce. */
+const BELLEZA_EXTRA = /tensor|\bojos?\b|ojeras|\bunas?\b|hongos|parche|arruga|mancha|facial|rostro|\bpiel\b|cabello|capilar|varico|varice|depila/;
+
+/** El tipo de un producto por su nombre de campaña (23 dic 2026: con la regla general, «Shilajit» o «NMN» salían como «otros productos»). */
+export function tipoDeProducto(nombre: string): FamiliaProducto {
+  const base = familiaDeProducto(nombre, null);
+  if (base !== "general") return base;
+  const n = sinTildes(nombre);
+  if (SUPLEMENTO_EXTRA.test(n)) return "suplemento";
+  return BELLEZA_EXTRA.test(n) ? "belleza" : "general";
+}
+
 export const ETIQUETA_TIPO: Record<FamiliaProducto, string> = { suplemento: "Suplementos", belleza: "Belleza y cuidado", general: "Otros productos" };
 
 const entregadasDe = (f: FilaVentas) => f.comprasEntregadas ?? f.compras;
@@ -78,7 +93,7 @@ export function senalesDeVentas(g: AnalisisGuardado, opciones: { maxLista?: numb
     .filter((e) => e.compras >= MIN_COMPRAS_SENAL)
     .map((e) => ({
       nombre: e.nombre,
-      tipo: familiaDeProducto(e.nombre, null),
+      tipo: tipoDeProducto(e.nombre),
       compras: e.compras,
       entregadas: e.tasa === null ? null : Math.round(e.compras * e.tasa),
       tasa: e.tasa,
