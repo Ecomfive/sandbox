@@ -1,0 +1,71 @@
+// Reportería de pedidos: lo que comparten todas sus páginas: quién es, qué puede hacer, qué tiendas ve, y la tienda y el mes que se miran. Solo servidor.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getUsuarioActual, requireModulo, requirePanel, type UsuarioActual } from "@/lib/auth";
+import { diaEnPanama } from "@/lib/dia-panama";
+import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
+import { filtrarUnidades } from "@/lib/finanzas/tiendas-permitidas";
+import { puedeVerPais } from "@/lib/paises-permitidos";
+import { esAdministrador } from "@/lib/permisos/acceso";
+import { createServiceClient } from "@/lib/supabase/server";
+import { esMesImportado, mesElegido, mesesDeReporteria, tiendasDeReporteria } from "./periodo";
+
+/** Seguimiento y control: ve todo y edita a mano. */
+export const MODULO_REPORTERIA = "tienda-reporteria";
+/** Quien concilia: solo Cobros y acreditación. */
+export const MODULO_ACREDITAR = "tienda-reporteria-acreditar";
+
+export interface PermisosRep {
+  editar: boolean;
+  acreditar: boolean;
+  /** Administración: autoriza los cambios de un pedido cerrado. */
+  autorizar: boolean;
+}
+
+const escribe = (u: UsuarioActual, m: string) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m);
+export const permisosRep = (u: UsuarioActual): PermisosRep => ({
+  editar: escribe(u, MODULO_REPORTERIA),
+  acreditar: escribe(u, MODULO_ACREDITAR),
+  autorizar: u.modulos.includes(MODULO_REPORTERIA) && esAdministrador(u),
+});
+
+export interface ContextoRep {
+  supabase: SupabaseClient;
+  permisos: PermisosRep;
+  tiendas: { id: string; nombre: string }[];
+  tienda: { id: string; nombre: string } | null;
+  meses: string[];
+  mes: string;
+  importado: boolean;
+  hoy: string;
+  /** Con tiendas limitadas no se muestran costos ni márgenes. */
+  conCostos: boolean;
+}
+
+export async function contextoReporteria(sp: Record<string, string | string[] | undefined>, pestana: "cobros" | "otra" = "otra"): Promise<ContextoRep> {
+  let usuario: UsuarioActual;
+  if (pestana === "cobros") {
+    const u = await getUsuarioActual();
+    usuario = u?.modulos.includes(MODULO_ACREDITAR) ? u : await requireModulo(MODULO_REPORTERIA);
+  } else usuario = await requirePanel("/tienda-reporteria", MODULO_REPORTERIA);
+  const supabase = createServiceClient();
+  const hoy = diaEnPanama();
+  const permitidas = await cargarTiendasPermitidas();
+  // Las tres tiendas son de Panamá.
+  const { data } = puedeVerPais(usuario.paisesPermitidos, "PA")
+    ? await supabase.from("fin_unidades").select("id, nombre, paises!inner(codigo)").eq("clase", "tienda").eq("paises.codigo", "PA")
+    : { data: [] };
+  const tiendas = tiendasDeReporteria(filtrarUnidades(permitidas, (data ?? []).map((u) => ({ id: u.id as string, nombre: u.nombre as string }))));
+  const mes = mesElegido(sp.mes, hoy);
+  return {
+    supabase,
+    permisos: permisosRep(usuario),
+    tiendas,
+    tienda: tiendas.find((t) => t.id === sp.tienda) ?? tiendas[0] ?? null,
+    meses: mesesDeReporteria(hoy),
+    mes,
+    importado: esMesImportado(mes),
+    hoy,
+    conCostos: permitidas === null,
+  };
+}

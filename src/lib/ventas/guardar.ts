@@ -252,6 +252,10 @@ export async function guardarLoteOrdenes(supabase: SupabaseClient, origen: strin
     const { error: e } = await supabase.from("ven_orden_lineas").insert(lineas.slice(i, i + 1000));
     if (e) throw new Error(`ven_orden_lineas: ${e.message}`);
   }
+  // La cantidad vigente de las líneas que Shopify cambió (migración 1076). Va aparte: sin la columna, los pedidos se guardan igual.
+  for (const o of aGuardar)
+    for (const l of o.lineas)
+      if (l.cantidad_vigente !== undefined) await supabase.from("ven_orden_lineas").update({ cantidad_vigente: l.cantidad_vigente }).eq("orden_id", idDe.get(o.origen_clave)!).eq("linea", l.linea);
   const { error: ec } = await supabase.from("ven_ordenes_clientes").upsert(
     aGuardar.map((o) => ({ orden_id: idDe.get(o.origen_clave)!, ...o.cliente, actualizado_en: ahora })),
     { onConflict: "orden_id" },
