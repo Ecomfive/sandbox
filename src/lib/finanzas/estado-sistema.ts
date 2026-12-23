@@ -309,6 +309,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1073", que: "Recepción: corregir lo recibido de un producto (con su historial y aviso a María José y Francis)", prueba: { tipo: "tabla", nombre: "wms_recepcion_correcciones" } },
   { migracion: "1074", que: "Pedidos Dropi: nombres por ID, costo desde las variantes, vínculos de septiembre y devoluciones según Dropi", prueba: { tipo: "tabla", nombre: "respaldo_dropi_vinculos_1074" } },
   { migracion: "1075", que: "Despacho: pistoleo de lo que sale y vuelve, y guías de Servientrega", prueba: { tipo: "tabla", nombre: "despacho_pistoleo" } },
+  { migracion: "1078", que: "Eliminar una cuenta conservando su historial (quién hizo cada cosa)", prueba: { tipo: "columna", nombre: "perfiles", columna: "eliminado_en" } },
   { migracion: "1076", que: "Chat del pedido: un chat quitado vuelve a salir si el cliente escribe, y la ficha guarda todos los números del pedido", prueba: { tipo: "columna", nombre: "tienda_chat_conversaciones", columna: "descartados_en" } },
   { migracion: "1077", que: "Reportería de pedidos por ciclo: acceso, acreditación, observaciones, autorizaciones, cierre del mes y archivos de Servientrega", prueba: { tipo: "tabla", nombre: "rep_observaciones" } },
   { migracion: "1100", que: "Producto › «Se vende en»: resumen por producto y país de lo que la competencia ya vende", prueba: { tipo: "tabla", nombre: "producto_competencia" } },

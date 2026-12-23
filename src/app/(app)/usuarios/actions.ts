@@ -10,6 +10,7 @@ import { detectarImagen } from "@/lib/seguridad/imagen";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { avisoTrasClaveNueva, avisoTrasSuspender, detalleSalida, textoRol } from "@/lib/seguridad/sesiones";
 import { bloquearIngreso, cerrarSesionesDe, sacarDelSistema } from "@/lib/seguridad/sesiones-cuenta";
+import { eliminarConservandoHistorial, esErrorPorHistorial, estaEliminada } from "@/lib/seguridad/eliminar-cuenta";
 import { avisarCuentaNueva, avisarDosPasosQuitada, avisarSiPuedeModificarUsuarios } from "@/lib/seguridad/avisos-seguridad";
 
 const ALFABETO_CLAVE = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
@@ -247,6 +248,8 @@ export async function cambiarActivoUsuario(formData: FormData): Promise<{ error?
   if (!antes) return { error: "No se encontró a la persona." };
 
   if (activo) {
+    // Una cuenta eliminada (aunque conserve su historial) no se reactiva.
+    if (await estaEliminada(supabase, id)) return { error: "Esta cuenta ya se eliminó y no se puede reactivar." };
     const desbloqueo = await bloquearIngreso(id, false);
     if (desbloqueo.error) return { error: `No se pudo reactivar: ${desbloqueo.error}. Inténtalo de nuevo.` };
   }
@@ -270,27 +273,38 @@ export async function cambiarActivoUsuario(formData: FormData): Promise<{ error?
   return aviso ? { aviso } : {};
 }
 
-/** Borra la cuenta de verdad (auth y perfil, en cascada). No se puede borrar la propia cuenta desde acá. */
-export async function eliminarUsuario(formData: FormData): Promise<{ error?: string }> {
+/**
+ * Elimina la cuenta (23 dic 2026, pedido de Jhokser: «que no elimine la actividad, que se pueda seguir sabiendo quién hizo cada cosa»). Solo una cuenta ya suspendida,
+ * porque no se deshace, y no la propia. Sin historial se borra del todo (auth y perfil, en cascada); con historial la base no la deja borrar («Database error deleting
+ * user»: decenas de tablas guardan quién hizo cada cosa), así que se elimina por dentro: el perfil queda con su nombre pero sin acceso, sin correo y fuera de las listas
+ * (`eliminarConservandoHistorial`).
+ */
+export async function eliminarUsuario(formData: FormData): Promise<{ error?: string; conservada?: boolean }> {
   const usuario = await requireModuloEscritura("usuarios");
-  const id = formData.get("id") as string;
+  const id = String(formData.get("id") ?? "");
+  if (!esUuid(id)) return { error: "Persona no válida." };
   if (id === usuario.id) return { error: "No puedes eliminar tu propia cuenta." };
 
   const supabase = createServiceClient();
-  const { data: perfil } = await supabase.from("perfiles").select("nombre, email").eq("id", id).maybeSingle();
+  const { data: perfil } = await supabase.from("perfiles").select("nombre, email, activo").eq("id", id).maybeSingle();
+  if (!perfil) return { error: "No se encontró a la persona." };
+  if (perfil.activo !== false) return { error: "Suspéndela primero: eliminar no se puede deshacer." };
+  if (await estaEliminada(supabase, id)) return { error: "Esta cuenta ya se eliminó." };
 
-  const { error } = await supabase.auth.admin.deleteUser(id);
-  if (error) return { error: error.message };
+  const detalle = `${perfil.nombre ?? "Sin nombre"} <${perfil.email}>`;
+  const borrada = await supabase.auth.admin.deleteUser(id);
+  if (!borrada.error) {
+    await registrarAuditoria({ accion: "eliminar_usuario", entidad: "perfiles", entidadId: id, detalle });
+    revalidatePath("/usuarios");
+    return {};
+  }
+  if (!esErrorPorHistorial(borrada.error.message)) return { error: borrada.error.message };
 
-  await registrarAuditoria({
-    accion: "eliminar_usuario",
-    entidad: "perfiles",
-    entidadId: id,
-    detalle: perfil ? `${perfil.nombre ?? "Sin nombre"} <${perfil.email}>` : id,
-  });
-
+  const r = await eliminarConservandoHistorial(supabase, id, { nombre: perfil.nombre as string | null, email: perfil.email as string }, usuario.nombre || usuario.email);
+  if (r.error) return { error: r.error };
+  await registrarAuditoria({ accion: "eliminar_usuario", entidad: "perfiles", entidadId: id, detalle: `${detalle}: eliminada conservando su historial` });
   revalidatePath("/usuarios");
-  return {};
+  return { conservada: true };
 }
 
 /** El administrador sube la foto por la persona ("Poner su foto yo mismo" en la ficha) — mismo bucket que el
