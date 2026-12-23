@@ -3,6 +3,8 @@ import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { nombreCampanaTest, requisitosLanzar, urlLanding } from "@/lib/productos-test/por-lanzar";
+import { PanelVentas } from "@/components/testing/panel-ventas";
+import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { OrigenVideo } from "@/lib/testing/banco-videos";
 import { esApto } from "@/lib/testing/revision-video";
@@ -34,6 +36,8 @@ export default async function PorLanzarPage() {
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
 
+  // Lo que ya vende en campañas de venta: con qué ángulo y gancho probar los videos y la landing de cada test.
+  const senalesPromesa = cargarSenalesDeVentas(supabase, pais.id).catch(() => null);
   const { data: tests } = await supabase
     .from("wms_productos_test")
     .select("id, nombre, seleccion_id, categoria, pagina_producto_url, creado_en")
@@ -104,6 +108,7 @@ export default async function PorLanzarPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo={`Por lanzar ${pais.codigo}`} oculto />
+      <PanelVentas senales={await senalesPromesa} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["angulos", "ganchos", "formatos"]} titulo="Qué probar: lo que ya vende en campañas" />
       <VistaPorLanzar tests={lista} pais={pais.nombre} />
     </Pagina>
   );

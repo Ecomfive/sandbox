@@ -13,7 +13,7 @@ export const PROPORCION: Record<EspacioImagen, string> = { portada: "1:1", detal
 export const MAX_REFERENCIAS = 4;
 
 /** El texto del pedido: la instrucción del espacio y lo que debe respetar (el producto igual al de las fotos, sin textos). */
-export function armarPromptImagen(datos: { espacio: EspacioImagen; instruccion: string; nombre: string; angulo: string; notas: string | null; referencias: number }): string {
+export function armarPromptImagen(datos: { espacio: EspacioImagen; instruccion: string; nombre: string; angulo: string; notas: string | null; referencias: number; /** Lo que más vende hoy en campañas (`textoVentasParaImagen`): una línea o vacío. */ ventas?: string }): string {
   const espacio = ESPACIOS_IMAGEN.find((e) => e.clave === datos.espacio)!;
   const lineas = [
     `Imagen para la landing de una tienda en línea. Producto: ${datos.nombre.trim()}.`,
@@ -25,6 +25,7 @@ export function armarPromptImagen(datos: { espacio: EspacioImagen; instruccion: 
       `Las ${datos.referencias === 1 ? "imagen adjunta es una foto real" : `${datos.referencias} imágenes adjuntas son fotos reales`} del producto: respeta exactamente su forma, colores, materiales, proporciones y detalles. No inventes otro producto ni cambies su diseño.`,
     );
   if (datos.notas?.trim()) lineas.push(`Indicaciones del equipo: ${datos.notas.trim()}`);
+  if (datos.ventas?.trim()) lineas.push(datos.ventas.trim());
   lineas.push("Fotografía realista de calidad comercial, bien iluminada. Sin textos, letras, logos, marcas de agua, precios ni sellos sobre la imagen.");
   return lineas.join("\n");
 }

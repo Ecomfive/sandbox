@@ -32,6 +32,8 @@ import { getPaisActual } from "@/lib/pais";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
+import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
+import { textoVentasParaImagen } from "@/lib/testing/senales-ventas";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const MODULO = "generador-landings";
@@ -355,7 +357,9 @@ export async function generarImagenLanding(id: string, espacio: string, instrucc
     if (tipo && tipo.tipo !== "image/gif") referencias.push({ mime: tipo.tipo, base64: Buffer.from(bytes).toString("base64") });
   }
 
-  const prompt = armarPromptImagen({ espacio, instruccion: texto, nombre: actual.nombre, angulo: actual.angulo, notas: actual.notas_ia, referencias: referencias.length });
+  // Lo que más vende hoy en campañas de venta guía el enfoque de la imagen (si no hay análisis, no se agrega nada).
+  const ventas = textoVentasParaImagen(await cargarSenalesDeVentas(supabase, actual.pais_id as string).catch(() => null));
+  const prompt = armarPromptImagen({ espacio, instruccion: texto, nombre: actual.nombre, angulo: actual.angulo, notas: actual.notas_ia, referencias: referencias.length, ventas });
   const r = await generarImagen(prompt, referencias, PROPORCION[espacio], { operacion: "landing_imagen", modulo: MODULO, usuario, referencia: id });
   if ("error" in r) return { error: r.error };
   const bytes = new Uint8Array(Buffer.from(r.base64, "base64"));

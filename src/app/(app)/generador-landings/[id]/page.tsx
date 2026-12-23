@@ -9,6 +9,7 @@ import { ofertasEnMoneda } from "@/lib/landings/ofertas";
 import type { DatosShopify } from "@/lib/landings/shopify";
 import { shopifyConectado, tiendaShopify } from "@/lib/landings/shopify-api";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
+import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { EditorLanding, type LandingEditor } from "./editor-landing";
 
@@ -79,6 +80,8 @@ export default async function LandingPage({ params }: { params: Promise<{ id: st
         ofertas={ofertas}
         puedeEscribir={!usuario.modulosSoloLectura.includes("generador-landings")}
         gemini={(await geminiConectado())}
+        senales={await cargarSenalesDeVentas(supabase, l.pais_id as string).catch(() => null)}
+        verDinero={usuario.modulos.includes("anuncios-meta")}
         tiendaShopify={(await shopifyConectado()) ? (await tiendaShopify()) : null}
       />
     </Pagina>
