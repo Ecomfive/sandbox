@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   combosSinComponentes,
+  esConteo,
+  ultimoConteoPorProducto,
   detalleDeReparticion,
   diaPanama,
   planificarOrden,
@@ -120,5 +122,26 @@ describe("corte por producto (conteo del 7 dic)", () => {
     const d = detalleDeReparticion({ aplicar: [], yaContadas: [{ productoId: "a", cantidad: 1 }], sinConteo: [{ productoId: "c", cantidad: 1 }] }, nombre);
     assert.match(d ?? "", /Producto A/);
     assert.match(d ?? "", /Sin conteo.*Producto C/);
+  });
+});
+
+describe("lo que cuenta como conteo", () => {
+  it("el Levantamiento y la corrección del físico a mano cuentan; lo demás no", () => {
+    assert.equal(esConteo({ origen: "conteo", tipo: "ajuste", referencia: null }), true);
+    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "Corrección" }), true);
+    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "Devolución · corrección" }), false);
+    assert.equal(esConteo({ origen: "manual", tipo: "entrada", referencia: "Corrección" }), false);
+    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "¿Cuánto hay?" }), false);
+  });
+  it("de cada producto queda el día del último conteo, venga de donde venga", () => {
+    const m = (sku: string, creado: string, origen: string, referencia: string | null = null) => ({ sku_maestro_id: sku, creado_en: creado, origen, tipo: "ajuste", referencia });
+    const r = ultimoConteoPorProducto([
+      m("a", "2026-12-07T12:00:00Z", "conteo"),
+      m("a", "2026-12-23T15:00:00Z", "manual", "Corrección"),
+      m("b", "2026-12-10T15:00:00Z", "conteo"),
+      m("b", "2026-12-20T15:00:00Z", "manual", "Otra cosa"),
+    ]);
+    assert.equal(r.get("a"), "2026-12-23");
+    assert.equal(r.get("b"), "2026-12-10");
   });
 });

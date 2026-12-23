@@ -117,6 +117,38 @@ export interface ReparticionPorConteo {
   sinConteo: UnidadProducto[];
 }
 
+/** Lo que hace falta saber de un movimiento para decidir si cuenta como conteo. */
+export interface MovimientoDeConteo {
+  sku_maestro_id: string;
+  creado_en: string;
+  origen: string;
+  tipo: string;
+  referencia: string | null;
+}
+
+/**
+ * ¿Este movimiento deja al producto «contado» en su bodega? Sí si viene del Levantamiento (origen «conteo») o si es una corrección del físico
+ * escrita a mano en Inventario › Corregir stock (23 dic 2026: Yiletsi puso en Despacho Plaza 100 la cantidad que contó con esa pantalla y no con el
+ * Levantamiento). Una devolución con corrección no es un conteo.
+ */
+export function esConteo(m: Pick<MovimientoDeConteo, "origen" | "tipo" | "referencia">): boolean {
+  if (m.origen === "conteo") return true;
+  return m.origen === "manual" && m.tipo === "ajuste" && (m.referencia ?? "").trim().toLowerCase() === "corrección";
+}
+
+/** El día (AAAA-MM-DD, hora de Panamá) del último conteo de cada producto, de lo que se pase (en cualquier orden). */
+export function ultimoConteoPorProducto(movimientos: MovimientoDeConteo[]): Map<string, string> {
+  const mapa = new Map<string, string>();
+  for (const m of movimientos) {
+    if (!esConteo(m)) continue;
+    const dia = diaPanama(m.creado_en);
+    if (!dia) continue;
+    const antes = mapa.get(m.sku_maestro_id);
+    if (!antes || dia > antes) mapa.set(m.sku_maestro_id, dia);
+  }
+  return mapa;
+}
+
 /** Separa las unidades de un pedido según el último conteo (AAAA-MM-DD, hora de Panamá) de cada producto en la bodega. */
 export function separarPorConteo(unidades: UnidadProducto[], salidaDia: string, baseConteo: Map<string, string>): ReparticionPorConteo {
   const r: ReparticionPorConteo = { aplicar: [], yaContadas: [], sinConteo: [] };
