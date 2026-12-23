@@ -4,7 +4,7 @@
 --    Lo que había queda en `rep_permisos_respaldo` (la reversa lo devuelve).
 -- 2) Acreditación, pago anticipado y cierre del mes en el pedido; la cantidad vigente de cada línea (Shopify la baja al editar el pedido).
 -- 3) El motivo de cada cambio a mano, las observaciones con responsable, las autorizaciones y los archivos de Servientrega (prefactura y pagos).
--- Tablas nuevas con RLS y sin políticas: solo el servidor. Se puede correr más de una vez. Reversa: supabase/rollbacks/1076_rollback.sql
+-- Tablas nuevas con RLS y sin políticas: solo el servidor. Se puede correr más de una vez. Reversa: supabase/rollbacks/1077_rollback.sql
 
 -- ── 1. Acceso ──
 create table if not exists rep_permisos_respaldo (

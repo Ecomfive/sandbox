@@ -42,6 +42,7 @@ import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
+import { conTelefonoAnterior } from "@/lib/tienda/otros-chats";
 import { leerChat } from "@/lib/tienda/chat-tienda-datos";
 import { telefonoCompleto } from "@/lib/tienda/por-atender";
 import { telefonoDeTexto } from "@/lib/tienda/telefono-visible";
@@ -664,7 +665,8 @@ export async function cambiarTelefonoPedido(ordenId: string, conversacion: numbe
   if ("error" in ctx) return ctx;
   const supabase = createServiceClient();
   const numero = ctx.orden.numero.replace(/^#/, "");
-  const citan = await chatsQueNombran(supabase, ctx.tiendaId, numero, 10);
+  // También los que una asesora quitó de arriba: el cliente pudo seguir escribiendo desde ahí y ser ese el número bueno (22 dic 2026).
+  const citan = await chatsQueNombran(supabase, ctx.tiendaId, numero, 10, { conDescartados: true });
   const elegido = citan.find((c) => c.conversacion === chat);
   if (!elegido) return { error: "Ese chat no nombra este pedido." };
   // El número completo: el guardado o, si iComfly lo tenía oculto en la lista, el de la propia conversación.
@@ -674,7 +676,8 @@ export async function cambiarTelefonoPedido(ordenId: string, conversacion: numbe
     if (!("error" in c)) completo = telefonoCompleto(c.telefonoContacto, ctx.codigoPais);
   }
   if (!completo) return { error: "iComfly no da el número completo de ese chat (lo muestra oculto): no se puede copiar al pedido." };
-  return aplicarTelefono(ctx, `+${completo}`, citan.filter((c) => c.conversacion !== chat).map((c) => c.conversacion));
+  // El teléfono de antes no se pierde: sigue en la ficha como «número anterior» (22 dic 2026, pedido de Jhokser); solo cambia cuál es el principal.
+  return aplicarTelefono(ctx, `+${completo}`, citan.filter((c) => c.conversacion !== chat && !c.descartado).map((c) => c.conversacion), true);
 }
 
 /**
@@ -690,11 +693,12 @@ export async function editarTelefonoPedido(ordenId: string, telefonoCrudo: unkno
 }
 
 /** Cambia el teléfono en Shopify y en el sistema, deja la línea en la cronología y la auditoría (con los últimos cuatro dígitos, nunca el número) y descarta los chats de `descartar`. */
-async function aplicarTelefono(ctx: Contexto, nuevo: string, descartar: number[]): Promise<{ ok: true; texto: string } | { error: string }> {
+async function aplicarTelefono(ctx: Contexto, nuevo: string, descartar: number[], conservarAnterior = false): Promise<{ ok: true; texto: string } | { error: string }> {
   const supabase = createServiceClient();
   const numero = ctx.orden.numero.replace(/^#/, "");
   const pais: PaisOp = ctx.codigoPais === "CR" || ctx.codigoPais === "MX" ? ctx.codigoPais : "PA";
   const { data: antes } = await supabase.from("ven_ordenes_clientes").select("telefono").eq("orden_id", ctx.orden.id).maybeSingle();
+  const { data: guardados } = conservarAnterior ? await supabase.from("ven_ordenes_clientes").select("telefonos_otros").eq("orden_id", ctx.orden.id).maybeSingle() : { data: null };
   const claveNueva = normalizarTelefono(pais, nuevo).clave;
   if (claveNueva && claveNueva === normalizarTelefono(pais, (antes?.telefono as string | null) ?? "").clave) return { error: "Ese ya es el teléfono del pedido." };
   try {
@@ -703,13 +707,15 @@ async function aplicarTelefono(ctx: Contexto, nuevo: string, descartar: number[]
     return { error: e instanceof Error ? e.message : "Shopify no cambió el teléfono." };
   }
   await supabase.from("ven_ordenes_clientes").update({ telefono: nuevo, telefono_clave: claveNueva || null }).eq("orden_id", ctx.orden.id);
+  // Aparte del cambio de arriba: sin la migración 1076 no existe la columna y eso no debe frenar el cambio del teléfono.
+  if (conservarAnterior && antes?.telefono) await supabase.from("ven_ordenes_clientes").update({ telefonos_otros: conTelefonoAnterior((guardados?.telefonos_otros as string[] | null | undefined) ?? [], antes.telefono as string) }).eq("orden_id", ctx.orden.id);
   // Los demás chats que nombran el pedido (el del número equivocado) dejan de salir como «otro número».
   const quitados = descartar.length ? await descartarChats(supabase, ctx.tiendaId, numero, descartar) : 0;
   const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   const cola = (t: string | null | undefined) => String(t ?? "").replace(/\D/g, "").slice(-4) || "—";
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: `Teléfono cambiado a ····${cola(nuevo)} (antes ····${cola(antes?.telefono as string | null)}).`, autor: quien });
   await registrarAuditoria({ accion: "atc_telefono", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió el teléfono a ····${cola(nuevo)} (antes ····${cola(antes?.telefono as string | null)})` });
-  return { ok: true, texto: `Teléfono cambiado en Shopify y en el sistema${quitados ? "; el chat del número anterior ya no sale en este pedido" : ""}.` };
+  return { ok: true, texto: `Teléfono cambiado en Shopify y en el sistema${conservarAnterior ? "; el número de antes sigue en «Cliente y dirección»" : ""}${quitados ? "; los otros chats que nombraban el pedido ya no salen arriba" : ""}.` };
 }
 
 /** La nota del pedido tal como está hoy en Shopify, para abrir el editor (14 dic 2026): no la copia de 500 caracteres que guarda el sistema. */

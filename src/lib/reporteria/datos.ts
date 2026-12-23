@@ -20,7 +20,7 @@ import { cobroDe, debitoDeReembolso, type CierreRepartidor, type CobroInforme, t
 import { cobrosDeMas, costoDeSalidas, salidasDe, type CobroPrefactura, type FilaReparto, type GrupoSalida, type GuiaRep } from "./salidas";
 import type { CasoRep, LineaRep, ManualRep, ObservacionRep, PedidoRep } from "./tipos";
 
-export const SIN_MIGRACION = "Falta correr la migración 1076 (Reportería de pedidos) en Supabase: no hay observaciones, acreditación con banco ni cierre del mes.";
+export const SIN_MIGRACION = "Falta correr la migración 1077 (Reportería de pedidos) en Supabase: no hay observaciones, acreditación con banco ni cierre del mes.";
 
 const MANUALES =
   "motivo_cancelacion, delivery, forma_pago_texto, mes_gestion, monto_pagado_delivery, monto_envio, monto_envio_se, fecha_devolucion_texto, cambio_monto, cambio_forma_pago, cambio_envio, facturado, factura_numero, bloque_facturado";
