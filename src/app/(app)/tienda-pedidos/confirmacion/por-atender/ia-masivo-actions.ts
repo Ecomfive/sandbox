@@ -11,6 +11,7 @@ import { cargarTiendas } from "@/lib/tienda/datos";
 import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { confirmadoAtc } from "@/lib/tienda/gestion-atc";
 import { decidirPrenderIA } from "@/lib/tienda/ia-masivo";
+import { etiquetasDe } from "@/lib/tienda/ordenes-finanzas";
 import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { normalizarTelefono, type PaisOp } from "@/lib/ventas/operacion";
 
@@ -69,50 +70,66 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
   const r: ResumenPrenderIA = { total: todas.length, revisados: 0, yaActivos: 0, conMensajePorResponder: 0, conversacionEnCurso: 0, sinPedido: 0, pedidoNoConfirmado: 0, candidatos: 0, prendidos: 0, errores: 0, primerError: null, detenido: false, siguiente: desde + LOTE < todas.length ? desde + LOTE : null };
   const nombre = usuario.nombre || usuario.email;
 
+  /** El pedido más reciente del cliente en esa tienda, por su teléfono: `null` si no se encontró ninguno. */
+  type Pedido = { etiquetas: string[]; estadoEntrega: string | null };
+  type Orden = { fecha: string; etiquetas: string | null; estado_entrega: string | null };
+  const ultimoPedidoDe = async (tiendaDelChat: string, telefono: string | null): Promise<Pedido | null> => {
+    const tel = normalizarTelefono(paisOp, telefono);
+    const unidad = fuente.unidadDe.get(tiendaDelChat);
+    if (!tel.valido || !unidad) return null;
+    const { data } = await supabase
+      .from("ven_ordenes_clientes")
+      .select("ven_ordenes!inner(unidad_id, fecha, etiquetas, estado_entrega)")
+      .eq("telefono_clave", tel.clave)
+      .eq("ven_ordenes.unidad_id", unidad)
+      .limit(20);
+    // `etiquetas` es un texto: se separa con `etiquetasDe` (leerlo como lista daba «a.some is not a function»).
+    const ordenes = ((data ?? []) as unknown as { ven_ordenes: Orden | Orden[] }[]).flatMap((x) => (Array.isArray(x.ven_ordenes) ? x.ven_ordenes : [x.ven_ordenes]));
+    const mas = ordenes.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+    return mas ? { etiquetas: etiquetasDe(mas.etiquetas), estadoEntrega: mas.estado_entrega } : null;
+  };
+  const confirmado = (p: Pedido | null) => (p ? confirmadoAtc(p.etiquetas) && p.estadoEntrega !== "cancelada" : null);
+
   const revisar = async (f: (typeof todas)[number]) => {
     const conv = Number(f.conversacion_id);
-    const chat = await leerChat(supabase, f.tienda_id, { conversacion: conv });
+    r.revisados++;
+    // Primero el pedido, que es solo la base: lo que no tiene pedido confirmado no hace gastar una lectura a iComfly.
+    let telefono = f.telefono;
+    let chat: Awaited<ReturnType<typeof leerChat>> | null = null;
+    if (!normalizarTelefono(paisOp, telefono).valido) {
+      chat = await leerChat(supabase, f.tienda_id, { conversacion: conv });
+      if (!("error" in chat)) telefono = chat.telefonoContacto ?? null;
+    }
+    const pedido = await ultimoPedidoDe(f.tienda_id, telefono);
+    const ok = confirmado(pedido);
+    if (ok === null) return void r.sinPedido++;
+    if (!ok) return void r.pedidoNoConfirmado++;
+    // Con el pedido confirmado, se lee el chat en iComfly: cómo está la IA allá y qué falta por responder.
+    chat ??= await leerChat(supabase, f.tienda_id, { conversacion: conv });
     if ("error" in chat) {
+      r.revisados--;
       r.errores++;
       r.primerError ??= chat.error;
       return;
     }
-    r.revisados++;
     if (!chat.botPausado) {
       // La IA ya está activa en iComfly (alguien la prendió allá): se corrige lo que el sistema tenía anotado.
       r.yaActivos++;
       if (!soloVer) await supabase.from("tienda_chat_conversaciones").update({ bot_pausado: false, pausado_por: null, pausado_en: null }).eq("tienda_id", f.tienda_id).eq("conversacion_id", conv);
       return;
     }
-    // El pedido más reciente del cliente en esa tienda, por su teléfono.
-    const tel = normalizarTelefono(paisOp, f.telefono ?? chat.telefonoContacto ?? null);
-    let ultimoPedido: { etiquetas: string[]; estadoEntrega: string | null } | null = null;
-    const unidad = fuente.unidadDe.get(f.tienda_id);
-    if (tel.valido && unidad) {
-      const { data } = await supabase
-        .from("ven_ordenes_clientes")
-        .select("ven_ordenes!inner(unidad_id, fecha, etiquetas, estado_entrega)")
-        .eq("telefono_clave", tel.clave)
-        .eq("ven_ordenes.unidad_id", unidad)
-        .limit(20);
-      const ordenes = ((data ?? []) as unknown as { ven_ordenes: { fecha: string; etiquetas: string[] | null; estado_entrega: string | null } | { fecha: string; etiquetas: string[] | null; estado_entrega: string | null }[] }[]).flatMap((x) => (Array.isArray(x.ven_ordenes) ? x.ven_ordenes : [x.ven_ordenes]));
-      const mas = ordenes.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
-      if (mas) ultimoPedido = { etiquetas: mas.etiquetas ?? [], estadoEntrega: mas.estado_entrega };
-    }
     const ultimo = chat.mensajes.at(-1);
     const hace = ultimo?.vistoEn && !ultimo.aprox ? Date.now() - Date.parse(ultimo.vistoEn) : null;
     const d = decidirPrenderIA({
-      pedidoConfirmado: ultimoPedido ? confirmadoAtc(ultimoPedido.etiquetas) && ultimoPedido.estadoEntrega !== "cancelada" : null,
+      pedidoConfirmado: true,
       ultimoEsDelCliente: ultimo?.de === "cliente",
       // Todos los mensajes seguidos del cliente al final, no solo el último (una pregunta entre dos «gracias» sí pide respuesta).
       soloCortesia: ultimo?.de === "cliente" && soloCortesiaAlFinal(chat.mensajes),
       nuestroHaceMs: ultimo && ultimo.de !== "cliente" ? hace : null,
     });
-    if (d === "sin_pedido") r.sinPedido++;
-    else if (d === "no_confirmado") r.pedidoNoConfirmado++;
-    else if (d === "mensaje_por_responder") r.conMensajePorResponder++;
+    if (d === "mensaje_por_responder") r.conMensajePorResponder++;
     else if (d === "en_curso") r.conversacionEnCurso++;
-    else {
+    else if (d === "prender") {
       r.candidatos++;
       if (soloVer || r.detenido) return;
       const p = await pausarBot(supabase, f.tienda_id, null, conv, false, nombre);
