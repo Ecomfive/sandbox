@@ -166,12 +166,21 @@ const esDePago = (e: string) => clave(e) === clave(ETIQUETA_ACREDITADO) || clave
  * Deja el pedido solo con esas etiquetas (3 dic 2026, pedido de Jhokser): quita todas las demás —las de las apps y las del bot incluidas— y pone las que
  * falten, escritas exactamente así («Confirmado» se cambia por «CONFIRMADO»). Las del dinero se quedan.
  */
-export function dejarSolo(actuales: string[], quedan: string[]): { agregar: string[]; quitar: string[] } {
+export function dejarSolo(actuales: string[], quedan: string[], conservar: (etiqueta: string) => boolean = () => false): { agregar: string[]; quitar: string[] } {
   const exactas = new Set(quedan);
   return {
     agregar: quedan.filter((q) => !actuales.some((e) => e.trim() === q)),
-    quitar: actuales.filter((e) => !exactas.has(e.trim()) && !esDePago(e)),
+    quitar: actuales.filter((e) => !exactas.has(e.trim()) && !esDePago(e) && !conservar(e)),
   };
+}
+
+/**
+ * «CONFIRMADO POR LLAMADA» (23 dic 2026, pedido de Jhokser; así se llama en Shopify, comprobado en los pedidos de Oferfy): la etiqueta que las asesoras ponen cuando confirmaron el pedido por teléfono. Si el pedido ya la traía antes de confirmarlo,
+ * confirmar no la quita (no se agrega sola). Se reconoce por «confirmado/confirmada» y «llamada» en cualquier orden o forma («CONFIRMADO POR LLAMADA», «Confirmado en llamada»).
+ */
+export function esConfirmadoEnLlamada(etiqueta: string): boolean {
+  const t = etiqueta.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  return /\bconfirmad[oa]\b/.test(t) && /\bllamad/.test(t);
 }
 
 /** Finanzas: quien edita Ventas por tienda o la Reportería de pedidos. */
@@ -296,7 +305,8 @@ export function planAtc(accion: AccionAtc, actuales: string[], datos: { zona?: s
     const zona = zonas.find((z) => clave(z) === clave(datos.zona ?? ""));
     if (!zona) return { error: "Elige la zona del pedido: sin zona, despacho no lo prepara." };
     if (motivoAtc(actuales)) return { error: "El pedido tiene un motivo de anulación: está anulado." };
-    return { zona, ...dejarSolo(actuales, [ETIQUETA_CONFIRMADO, zona]) };
+    // Una «confirmado en llamada» que el pedido ya traía se conserva (23 dic 2026).
+    return { zona, ...dejarSolo(actuales, [ETIQUETA_CONFIRMADO, zona], esConfirmadoEnLlamada) };
   }
   if (accion === "novedad") {
     if (motivoAtc(actuales)) return { error: "El pedido tiene un motivo de anulación: está anulado." };

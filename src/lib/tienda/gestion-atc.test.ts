@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTIVOS_ANULACION, esperaLevantadaEnNotas, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, cambioDeDineroBloqueado, etiquetasFijas, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
+import { MOTIVOS_ANULACION, esperaLevantadaEnNotas, VISTAS_ATC, confirmadoAtc, lineaCronologia, planAtc, dejarSolo, etiquetaAnulado, etiquetasDeGestion, esConfirmadoEnLlamada, cambioDeDineroBloqueado, etiquetasFijas, anuladoPorEtiqueta, planDeshacerAnular, planDeshacerConfirmar, pagoSinAcreditar, sigueSinConfirmar } from "./gestion-atc";
 
 const PA = { codigoPais: "PA" };
 
@@ -320,4 +320,18 @@ test("las etiquetas de anulado y de motivo no se ponen a mano (17 dic 2026)", as
   assert.equal(bloqueoDeCancelarConEtiquetas(["MOT-TIENDA-NO-GESTIONA"], "pendiente"), null);
   assert.equal(bloqueoDeCancelarConEtiquetas(["MOT-CLIENTE-NO-CONTESTA"], "cancelada"), null);
   assert.equal(bloqueoDeCancelarConEtiquetas([], "pendiente"), null);
+});
+
+test("confirmar conserva «confirmado en llamada» si el pedido ya la traía, y no la agrega", () => {
+  for (const e of ["CONFIRMADO POR LLAMADA", "CONFIRMADO EN LLAMADA", "Confirmado en llamada", "confirmado llamada", "Confirmada en llamada"]) assert.equal(esConfirmadoEnLlamada(e), true, e);
+  for (const e of ["CONFIRMADO", "Confirmada", "llamar al cliente", "por confirmar datos"]) assert.equal(esConfirmadoEnLlamada(e), false, e);
+  const p = planAtc("confirmar", ["por confirmar datos", "Confirmado en llamada", "chatbot", "CIUDAD"], { ...PA, zona: "CIUDAD" });
+  assert.ok(!("error" in p));
+  if (!("error" in p)) {
+    assert.deepEqual(p.agregar, ["CONFIRMADO"]);
+    assert.deepEqual(p.quitar.sort(), ["chatbot", "por confirmar datos"]);
+  }
+  const sin = planAtc("confirmar", ["por confirmar datos", "CIUDAD"], { ...PA, zona: "CIUDAD" });
+  assert.ok(!("error" in sin));
+  if (!("error" in sin)) assert.deepEqual(sin.agregar, ["CONFIRMADO"]);
 });
