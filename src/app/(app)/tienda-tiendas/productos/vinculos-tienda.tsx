@@ -1,7 +1,8 @@
 "use client";
 
 import { FotoAmpliable } from "@/components/ui/foto-ampliable";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { claseThLista, claseTdLista, Indicador, MarcoTabla, Pastilla, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { Button } from "@/components/ui/button";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
@@ -49,14 +50,33 @@ function ProductoNuestro({ nombre, codigo, pastilla }: { nombre: string; codigo:
   );
 }
 
+const SIN_RESALTAR: string[] = [];
 const grupo = (f: FilaVinculo): Exclude<Filtro, "todas"> => (f.noFisico ? "no_fisico" : f.skuMaestroId ? "vinculadas" : f.sugerencia ? "sugeridas" : "sin");
 
 /**
  * La lista de variantes de Shopify con su producto nuestro: el tablero de arriba cuenta y filtra (vinculadas, por confirmar con sugerencia, sin
  * vincular, no sale de bodega) y cada fila se confirma, se elige otro producto o se marca como algo que no sale de bodega.
  */
-export function VinculosTienda({ filas, varias, puedeEscribir }: { filas: FilaVinculo[]; varias: boolean; puedeEscribir: boolean }) {
-  const [filtro, setFiltro] = useState<Filtro>(() => (filas.some((f) => grupo(f) === "sugeridas") ? "sugeridas" : "todas"));
+export function VinculosTienda({
+  filas,
+  varias,
+  puedeEscribir,
+  resaltar = SIN_RESALTAR,
+  desplazar = true,
+  hrefSinResaltar,
+}: {
+  filas: FilaVinculo[];
+  varias: boolean;
+  puedeEscribir: boolean;
+  /** Los productos de un aviso de SKU: salen primero, resaltados (22 dic 2026). */
+  resaltar?: string[];
+  /** Llevar la lista hasta el primero resaltado (no cuando la persona va a mirar «Revisar», que está arriba). */
+  desplazar?: boolean;
+  hrefSinResaltar?: string;
+}) {
+  const delAviso = useMemo(() => new Set(resaltar), [resaltar]);
+  const hayAviso = filas.some((f) => delAviso.has(f.id));
+  const [filtro, setFiltro] = useState<Filtro>(() => (hayAviso ? "todas" : filas.some((f) => grupo(f) === "sugeridas") ? "sugeridas" : "todas"));
   const [q, setQ] = useState("");
   const [eligiendo, setEligiendo] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
@@ -71,8 +91,16 @@ export function VinculosTienda({ filas, varias, puedeEscribir }: { filas: FilaVi
   }, [filas]);
   const visibles = useMemo(() => {
     const t = normal(q.trim());
-    return filas.filter((f) => (filtro === "todas" || grupo(f) === filtro) && (!t || normal(`${f.nombre} ${f.sku ?? ""}`).includes(t)));
-  }, [filas, filtro, q]);
+    const lista = filas.filter((f) => delAviso.has(f.id) || ((filtro === "todas" || grupo(f) === filtro) && (!t || normal(`${f.nombre} ${f.sku ?? ""}`).includes(t))));
+    // Lo del aviso va primero (el orden de lo demás no cambia).
+    return hayAviso ? [...lista.filter((f) => delAviso.has(f.id)), ...lista.filter((f) => !delAviso.has(f.id))] : lista;
+  }, [filas, filtro, q, delAviso, hayAviso]);
+  const primeroDelAviso = hayAviso ? visibles.find((f) => delAviso.has(f.id))?.id : undefined;
+  useEffect(() => {
+    if (!primeroDelAviso || !desplazar) return;
+    const pocoMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(`variante-${primeroDelAviso}`)?.scrollIntoView({ block: "center", behavior: pocoMovimiento ? "auto" : "smooth" });
+  }, [primeroDelAviso, desplazar]);
 
   const correr = (accion: () => Promise<{ error?: string }>, ok: string) =>
     empezar(async () => {
@@ -115,6 +143,19 @@ export function VinculosTienda({ filas, varias, puedeEscribir }: { filas: FilaVi
         )}
       </div>
 
+      {hayAviso && (
+        <p role="status" className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span>
+            <strong>{resaltar.length}</strong> {resaltar.length === 1 ? "producto del aviso, arriba y resaltado" : "productos del aviso, arriba y resaltados"}
+          </span>
+          {hrefSinResaltar && (
+            <Link href={hrefSinResaltar} className={`underline underline-offset-4 ${anilloFoco}`}>
+              Quitar resaltado
+            </Link>
+          )}
+        </p>
+      )}
+
       {!visibles.length ? (
         <div className="rounded-[10px] border border-border bg-card">
           <EstadoVacio mensaje={!filas.length ? "Las variantes de Shopify aparecen aquí al conectar la tienda." : "Ninguna variante cumple con lo que estás filtrando."} />
@@ -146,7 +187,7 @@ export function VinculosTienda({ filas, varias, puedeEscribir }: { filas: FilaVi
                 const g = grupo(f);
                 const vinculado = f.skuMaestroId ? porId.get(f.skuMaestroId) : undefined;
                 return (
-                  <tr key={f.id} className="align-middle hover:bg-muted/40">
+                  <tr key={f.id} id={`variante-${f.id}`} className={`align-middle ${delAviso.has(f.id) ? "bg-accent" : "hover:bg-muted/40"}`}>
                     <td className={claseTdLista}>
                       {f.foto ? (
                         <FotoAmpliable src={f.foto} alt="" className="h-10 w-10 rounded-md border border-border object-cover" />
@@ -158,6 +199,7 @@ export function VinculosTienda({ filas, varias, puedeEscribir }: { filas: FilaVi
                       <span className="line-clamp-2 leading-snug font-medium" title={f.nombre}>
                         {f.nombre}
                       </span>
+                      {delAviso.has(f.id) && <Pastilla tono="aviso">Del aviso</Pastilla>}
                       <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground" title={f.sku ?? undefined}>
                         {f.sku || "sin SKU"}
                         {!f.enShopify && <span className="font-sans"> · ya no está en Shopify</span>}

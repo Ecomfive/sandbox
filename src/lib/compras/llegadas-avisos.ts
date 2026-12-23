@@ -6,7 +6,7 @@
 import { esLlegadaPuerto } from "./etapas-puerto";
 
 export type TipoLlegada = "puerto" | "bodega";
-export type EventoAviso = "llegada_puerto" | "llegada_bodega" | "pago_adelantado" | "novedad_servientrega";
+export type EventoAviso = "llegada_puerto" | "llegada_bodega" | "pago_adelantado" | "novedad_servientrega" | "recepcion_corregida";
 
 /** Qué etapa de la compra dispara el aviso de una llegada. */
 export const LLEGADA_DE_ETAPA: Readonly<Record<string, { tipo: TipoLlegada; evento: EventoAviso }>> = {
@@ -25,6 +25,7 @@ export const AVISOS_DE_COMPRAS: readonly { evento: EventoAviso; titulo: string; 
   { evento: "llegada_bodega", titulo: "Pagos (solo aviso) · En Bodega", detalle: "Se enteran de lo que hay que pagar del segundo pago (por compra y en total) cuando una compra pasa a «07 - En Bodega». El pago lo registra quien gestiona Compras." },
   { evento: "pago_adelantado", titulo: "Pago por adelantado · Confirmación con IA", detalle: "Se enteran cuando un pedido confirmado es de una zona de pago por adelantado, para avisarle al cliente y esperar el pago. Sin nadie marcado, no se avisa a nadie." },
   { evento: "novedad_servientrega", titulo: "Novedad de Servientrega · Pedidos de tienda", detalle: "Se enteran cuando Servientrega pone una novedad en la guía de un pedido (teléfono apagado, no hay quien reciba, reprogramación…), un aviso por tienda, para hablar con el cliente. Sin nadie marcado, no se avisa a nadie (migración 0382)." },
+  { evento: "recepcion_corregida", titulo: "Recepción corregida · Inventario", detalle: "Se enteran, con un aviso en pantalla y el menú en rojo, cuando quien lleva el inventario corrige lo recibido de un producto: qué cambió, quién y por qué. De entrada, María José y Francis (migración 1073)." },
 ];
 
 export interface ProductoLlegada {

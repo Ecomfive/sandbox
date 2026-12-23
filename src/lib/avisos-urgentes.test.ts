@@ -16,7 +16,7 @@ const avisos = [
 
 test("solo los pedidos y la mercancía en puerto ponen el menú en rojo, cada uno en su entrada", () => {
   const u = contarUrgentes(avisos);
-  assert.deepEqual(u, { pedidos: 2, solicitudes: 2, llegadas: 1 });
+  assert.deepEqual(u, { pedidos: 2, solicitudes: 2, llegadas: 1, correcciones: 0 });
   assert.ok(hayUrgentes(u));
   assert.deepEqual(
     ["/inventario-pedidos-despacho", "/inventario-despacho", "/llegadas", "/inventario"].map((h) => urgentesDeMenu(u, h)),
@@ -26,9 +26,21 @@ test("solo los pedidos y la mercancía en puerto ponen el menú en rojo, cada un
 });
 
 test("el texto dice qué hay y solo se aceptan las secciones conocidas", () => {
-  assert.equal(textoDeUrgentes({ pedidos: 1, solicitudes: 0, llegadas: 0 }), "Hay un aviso de pedido sin ver");
-  assert.equal(textoDeUrgentes({ pedidos: 1, solicitudes: 2, llegadas: 4 }), "Hay 3 avisos de pedidos sin ver y llegó mercancía a puerto");
-  assert.equal(textoDeUrgentes({ pedidos: 0, solicitudes: 0, llegadas: 1 }), "Llegó mercancía a puerto");
+  assert.equal(textoDeUrgentes({ pedidos: 1, solicitudes: 0, llegadas: 0, correcciones: 0 }), "Hay un aviso de pedido sin ver");
+  assert.equal(textoDeUrgentes({ pedidos: 1, solicitudes: 2, llegadas: 4, correcciones: 0 }), "Hay 3 avisos de pedidos sin ver y llegó mercancía a puerto");
+  assert.equal(textoDeUrgentes({ pedidos: 0, solicitudes: 0, llegadas: 1, correcciones: 0 }), "Llegó mercancía a puerto");
   assert.equal(textoDeUrgentes(SIN_URGENTES), "");
   assert.deepEqual([esSeccionUrgente("llegadas"), esSeccionUrgente("toString"), esSeccionUrgente(3)], [true, false, false]);
+});
+
+test("una recepción corregida pone en rojo la entrada de Inventario y se dice en el texto", () => {
+  const u = contarUrgentes([
+    { titulo: "Recepción corregida · ECOM01-0576 · COLAG/NEOCELL", href: "/inventario/recepcion?ver=recibidas&buscar=ECOM01-0576" },
+    { titulo: "Recepción corregida · ECOM01-0513 · ROLLOS/ZEBRA", href: "/inventario/recepcion?ver=recibidas&buscar=ECOM01-0513" },
+  ]);
+  assert.deepEqual(u, { pedidos: 0, solicitudes: 0, llegadas: 0, correcciones: 2 });
+  assert.ok(hayUrgentes(u));
+  assert.equal(urgentesDeMenu(u, "/inventario"), 2);
+  assert.equal(esSeccionUrgente("correcciones"), true);
+  assert.equal(textoDeUrgentes(u), "Se corrigió lo recibido de un producto");
 });
