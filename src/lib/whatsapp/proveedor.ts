@@ -9,6 +9,8 @@
 //   D360_WEBHOOK_CLAVE_<n> la palabra propia del webhook de un número (32 caracteres o más; auditoría de seguridad, 7 dic 2026): con ella,
 //                      ese número solo entra por su dirección y la compartida ya no le sirve (ver `webhook-360.ts`).
 
+import { credenciales, sonLasDelPrincipal, type Credenciales } from "@/lib/espacios/credenciales";
+
 export interface Config360 {
   clave: string;
   sandbox: boolean;
@@ -48,19 +50,25 @@ export const variableClave360 = (numero: string) => `D360_API_KEY_${numero.repla
  * La clave de 360dialog para hablar por un número de la empresa (`numero`, como «+584220350576»): la suya propia si está cargada, si no la
  * principal. Sin `numero`, la principal (plantillas, el sandbox).
  */
-export function config360(numero?: string | null): Config360 | null {
-  const propia = numero && /\d{7,}/.test(numero) ? variantesNumero(numero).map((n) => process.env[variableClave360(n)]?.trim()).find(Boolean) : undefined;
-  const clave = propia || process.env.D360_API_KEY?.trim();
-  return clave ? { clave, sandbox: process.env.D360_SANDBOX === "1" } : null;
+export async function config360(numero?: string | null): Promise<Config360 | null> {
+  const env = await credenciales();
+  const propia = numero && /\d{7,}/.test(numero) ? variantesNumero(numero).map((n) => env[variableClave360(n)]?.trim()).find(Boolean) : undefined;
+  // En un espacio nuevo no hay «principal» aparte: sin número, la primera de las suyas; con un número que no es suyo, ninguna (nunca se contesta desde otro).
+  const primera = !numero && !sonLasDelPrincipal(env) ? clavesDe(env)[0]?.config.clave : undefined;
+  const clave = propia || env.D360_API_KEY?.trim() || primera;
+  return clave ? { clave, sandbox: env.D360_SANDBOX === "1" } : null;
 }
 
 /** Todas las claves cargadas, cada una con el nombre de su variable (para registrar el webhook en cada número). */
-export function claves360(): { variable: string; config: Config360 }[] {
-  const sandbox = process.env.D360_SANDBOX === "1";
-  return Object.keys(process.env)
-    .filter((v) => /^D360_API_KEY(_\d{7,})?$/.test(v) && process.env[v]?.trim())
+export async function claves360(): Promise<{ variable: string; config: Config360 }[]> {
+  return clavesDe(await credenciales());
+}
+function clavesDe(env: Credenciales): { variable: string; config: Config360 }[] {
+  const sandbox = env.D360_SANDBOX === "1";
+  return Object.keys(env)
+    .filter((v) => /^D360_API_KEY(_\d{7,})?$/.test(v) && env[v]?.trim())
     .sort()
-    .map((variable) => ({ variable, config: { clave: process.env[variable]!.trim(), sandbox } }));
+    .map((variable) => ({ variable, config: { clave: env[variable]!.trim(), sandbox } }));
 }
 
 /** La dirección base de 360dialog (las plantillas se administran en `<base>/message_templates`; el sandbox no las maneja). */

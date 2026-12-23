@@ -3,7 +3,7 @@ import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
 import { revisarSaludDeNumeros } from "@/lib/whatsapp/cuenta-bloqueada-servidor";
 import { revisarPlantillasEnRevision } from "@/lib/whatsapp/revision-plantillas";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -22,4 +22,4 @@ async function atenderGet(request: Request) {
   return NextResponse.json({ ...r, salud });
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("plantillas-whatsapp", atenderGet);

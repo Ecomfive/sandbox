@@ -22,6 +22,8 @@ before(async () => {
     const { crearBaseConReintentos } = await import("../../../scripts/multiespacio/base-local.mjs");
     ({ db } = (await crearBaseConReintentos(join(process.cwd(), "supabase/migrations"))) as { db: any });
   } catch (e) {
+    // Solo se omite si la computadora no tiene PGlite: cualquier otra falla es una falla.
+    if (!/PGlite/.test((e as Error).message)) throw e;
     salto = `PGlite no disponible: ${(e as Error).message.slice(0, 80)}`;
     return;
   }

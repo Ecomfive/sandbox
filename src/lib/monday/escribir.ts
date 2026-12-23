@@ -100,7 +100,7 @@ export async function sincronizarCambioEnMonday(
   },
 ): Promise<{ ok: true } | { error: string }> {
   const tableroId = String(entrada.tableroId ?? "").trim();
-  if (!mondayConfigurado() || !esItemMonday(entrada.itemId) || !tableroId) return { ok: true };
+  if (!(await mondayConfigurado()) || !esItemMonday(entrada.itemId) || !tableroId) return { ok: true };
   try {
     if (entrada.campo !== undefined) {
       const mapeo = await mapeoDeTablero(supabase, tableroId);

@@ -346,7 +346,7 @@ export async function crearPlantillaEnNumero(
   idioma: string,
   variable: string,
 ): Promise<{ id: string; canal: string; hecho: "creada" | "ya estaba"; estado: EstadoPlantilla | null } | { error: string; esperaS?: number }> {
-  const c = canalesPlantillas().find((x) => x.variable === variable);
+  const c = (await canalesPlantillas()).find((x) => x.variable === variable);
   if (!c) return { error: "Ese número ya no tiene su clave de 360dialog en el servidor." };
   const { data, error } = await supabase.from("whatsapp_plantillas").select(COLUMNAS_PLANTILLA).eq("nombre", nombre.trim());
   if (error) return { error: "Falta correr la migración 0170 (plantillas de WhatsApp)." };
@@ -366,7 +366,7 @@ export async function crearPlantillaEnNumero(
   if ("error" in r) return r.error === ERROR_YA_EXISTE ? { id: p.id, canal, hecho: "ya estaba", estado: null } : r;
   const estado = estadoDeMeta(r.estado) ?? "pendiente";
   // El número principal es el que manda en la lista: si la plantilla nunca se había mandado, queda con su id y su estado.
-  if (c.config.clave === config360()?.clave && !p.meta_id) {
+  if (c.config.clave === (await config360())?.clave && !p.meta_id) {
     const ahora = new Date().toISOString();
     await supabase.from("whatsapp_plantillas").update({ meta_id: r.metaId, estado, categoria_actual: categoriaDeMeta(r.categoria) ?? p.categoria, enviada_en: ahora, error_envio: null, actualizado_en: ahora }).eq("id", p.id);
   }
@@ -391,9 +391,9 @@ export async function faltantesEnOtrosNumeros(supabase: SupabaseClient): Promise
   const { data, error } = await supabase.from("whatsapp_plantillas").select(COLUMNAS_PLANTILLA).not("meta_id", "is", null).in("estado", ["pendiente", "aprobada"]).order("nombre");
   if (error) return { error: "Falta correr la migración 0170 (plantillas de WhatsApp)." };
   const enviadas = (data ?? []) as PlantillaGuardada[];
-  const principal = config360()?.clave;
+  const principal = (await config360())?.clave;
   const salida: FaltantesDeNumero[] = [];
-  for (const c of canalesPlantillas()) {
+  for (const c of (await canalesPlantillas())) {
     if (c.config.clave === principal) continue;
     const numero = etiquetaDeCanal(c.variable);
     const lista = await listarPlantillasMeta(c.config);

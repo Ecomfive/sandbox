@@ -35,6 +35,7 @@ import {
 } from "./def-compras";
 import { entero, hoy, usd } from "./calculos-compras";
 import { SelectorVista } from "./selector-vista";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 /** Una columna de la planificación: «antes» (debían llegar), un mes («2026-11») o «despues» (más adelante). */
 interface Col {
@@ -56,6 +57,8 @@ const tituloCol = (k: string) =>
       ? "Más adelante"
       : etiquetaMes(k);
 
+const SIN_TIENDA = "Sin tienda";
+
 /**
  * Compras › Planificación: las compras abiertas que todavía no llegan, por el mes en que se espera que lleguen (su
  * Planificación): «Debían llegar», el mes en curso y los 3 siguientes, y «Más adelante». Se ve por país (país × mes) o por
@@ -71,10 +74,13 @@ export function PlanificacionCompras({
   vista: string;
   paises: { codigo: string; nombre: string }[];
 }) {
+  const { principal } = useListasEspacio();
+  // Los grupos fijos son las tiendas del Espacio 1; en otro espacio se elige entre los destinos de sus propias compras.
+  const destinos: readonly string[] = useMemo(() => (principal ? GRUPOS_TIENDA : [...[...new Set(compras.flatMap((c) => c.tiendas))].sort((a, b) => a.localeCompare(b, "es")), SIN_TIENDA]), [principal, compras]);
   const meses = useMemo(() => mesesSiguientes(hoy()), []);
   const [via, setVia] = useState<ViaPlanificacion | "">("");
   const [proveedor, setProveedor] = useState("");
-  const [tienda, setTienda] = useState<GrupoTienda | "">("");
+  const [tienda, setTienda] = useState("");
   const [modo, setModo] = useState<Vista>("pais");
   const [buscar, setBuscar] = useState("");
   // La celda elegida: fila (país o SKU; "" = todas) y columna ("" = todas).
@@ -104,9 +110,9 @@ export function PlanificacionCompras({
             x.col !== null &&
             (!via || enViaPlanificacion(x.c.viaEnvio, via)) &&
             (!proveedor || x.c.proveedor === proveedor) &&
-            (!tienda || enGrupoTienda(x.c.tiendas, tienda)),
+            (!tienda || (principal ? enGrupoTienda(x.c.tiendas, tienda as GrupoTienda) : tienda === SIN_TIENDA ? x.c.tiendas.length === 0 : x.c.tiendas.includes(tienda))),
         ),
-    [compras, meses, via, proveedor, tienda],
+    [compras, meses, via, proveedor, tienda, principal],
   );
   const conFecha = useMemo(
     () => porLlegar.filter((x) => x.col !== "sin"),
@@ -301,11 +307,11 @@ export function PlanificacionCompras({
         <select
           aria-label="Destino"
           value={tienda}
-          onChange={(e) => setTienda(e.target.value as GrupoTienda | "")}
+          onChange={(e) => setTienda(e.target.value)}
           className={claseSelect}
         >
           <option value="">Todos los destinos</option>
-          {GRUPOS_TIENDA.map((p) => (
+          {destinos.map((p) => (
             <option key={p}>{p}</option>
           ))}
         </select>

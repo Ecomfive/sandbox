@@ -2,6 +2,7 @@
 // Elige con qué IA de texto se trabaja: la que tenga clave (`AI_PROVEEDOR=openai|anthropic` fuerza una si hay las dos).
 // El CRM (`uso` «crm»: el motivo de cada chat y «Analizar con IA», 2 nov 2026, pedido de Hernán) prefiere Claude si tiene clave, para
 // usar el crédito de Anthropic, y lo demás sigue igual; `AI_PROVEEDOR_CRM=openai|anthropic` lo fuerza.
+import { credenciales, type Credenciales } from "@/lib/espacios/credenciales";
 import { registrarConsumo, type ContextoConsumo } from "@/lib/ia/consumo";
 import { costoTexto } from "@/lib/ia/precios";
 import { cuerpoMensaje, extraerMensaje, mensajeErrorClaude, MODELO_CLAUDE, usoDeMensaje } from "./anthropic";
@@ -10,36 +11,37 @@ import type { EntradaTexto, RespuestaTexto } from "./openai";
 
 export type ProveedorIA = "openai" | "anthropic";
 
-const claudeConectado = () => !!process.env.ANTHROPIC_API_KEY?.trim();
+const claudeConectado = (env: Credenciales) => !!env.ANTHROPIC_API_KEY?.trim();
 
 /** Para qué se pide la IA: «crm» prefiere Claude (esfuerzo bajo); «analisis» (la interpretación y el chat de Anuncios Meta) razona con esfuerzo medio; «general», la de siempre. */
 export type UsoIA = "general" | "crm" | "analisis";
 
 /** Qué IA de texto se usa, o null si no hay ninguna clave. */
-export function proveedorTexto(uso: UsoIA = "general"): ProveedorIA | null {
+export async function proveedorTexto(uso: UsoIA = "general"): Promise<ProveedorIA | null> {
+  const env = await credenciales();
   if (uso === "crm") {
-    const forzadoCrm = process.env.AI_PROVEEDOR_CRM?.trim().toLowerCase();
-    if (forzadoCrm === "openai" && openaiConectado()) return "openai";
-    if (forzadoCrm !== "openai" && claudeConectado()) return "anthropic";
+    const forzadoCrm = env.AI_PROVEEDOR_CRM?.trim().toLowerCase();
+    if (forzadoCrm === "openai" && openaiConectado(env)) return "openai";
+    if (forzadoCrm !== "openai" && claudeConectado(env)) return "anthropic";
   }
-  const forzado = process.env.AI_PROVEEDOR?.trim().toLowerCase();
-  if (forzado === "anthropic" && claudeConectado()) return "anthropic";
-  if (forzado === "openai" && openaiConectado()) return "openai";
-  if (openaiConectado()) return "openai";
-  if (claudeConectado()) return "anthropic";
+  const forzado = env.AI_PROVEEDOR?.trim().toLowerCase();
+  if (forzado === "anthropic" && claudeConectado(env)) return "anthropic";
+  if (forzado === "openai" && openaiConectado(env)) return "openai";
+  if (openaiConectado(env)) return "openai";
+  if (claudeConectado(env)) return "anthropic";
   return null;
 }
 
 export const NOMBRE_PROVEEDOR: Record<ProveedorIA, string> = { openai: "OpenAI", anthropic: "Claude" };
 
 /** El nombre del modelo de texto en uso (para guardarlo con lo que genera). */
-export function modeloDeTexto(uso: UsoIA = "general"): string {
-  const p = proveedorTexto(uso);
+export async function modeloDeTexto(uso: UsoIA = "general"): Promise<string> {
+  const p = await proveedorTexto(uso);
   return p === "anthropic" ? process.env.ANTHROPIC_MODEL?.trim() || MODELO_CLAUDE : modeloTexto();
 }
 
 async function pedirClaude(entrada: EntradaTexto, buscar: boolean, consumo: ContextoConsumo | undefined, uso: UsoIA): Promise<RespuestaTexto> {
-  const clave = process.env.ANTHROPIC_API_KEY?.trim();
+  const clave = (await credenciales()).ANTHROPIC_API_KEY?.trim();
   if (!clave) return { error: "Falta conectar Claude (la clave ANTHROPIC_API_KEY)." };
   const modelo = process.env.ANTHROPIC_MODEL?.trim() || MODELO_CLAUDE;
   const anotar = (uso: { tokensEntrada: number; tokensSalida: number; busquedas: number }, ok: boolean, error?: string) =>
@@ -78,14 +80,15 @@ async function pedirClaude(entrada: EntradaTexto, buscar: boolean, consumo: Cont
 
 /** Pide un texto a la IA conectada (con búsqueda en internet). Devuelve el texto y las fuentes, o el error en palabras claras. Nunca lanza. */
 export async function pedirIA(entrada: EntradaTexto, buscar = true, consumo?: ContextoConsumo, uso: UsoIA = "general"): Promise<RespuestaTexto> {
-  const p = proveedorTexto(uso);
+  const p = await proveedorTexto(uso);
   if (!p) return { error: "Falta conectar una IA de texto (la clave OPENAI_API_KEY o ANTHROPIC_API_KEY en Vercel)." };
   return p === "anthropic" ? pedirClaude(entrada, buscar, consumo, uso) : pedirTexto(entrada, buscar, consumo);
 }
 
 /** Las IA de texto que tienen clave (la confirmación con IA usa las dos a la vez y compara). */
-export function proveedoresConectados(): ProveedorIA[] {
-  return [...(openaiConectado() ? (["openai"] as const) : []), ...(claudeConectado() ? (["anthropic"] as const) : [])];
+export async function proveedoresConectados(): Promise<ProveedorIA[]> {
+  const env = await credenciales();
+  return [...(openaiConectado(env) ? (["openai"] as const) : []), ...(claudeConectado(env) ? (["anthropic"] as const) : [])];
 }
 
 /** Pide un texto a una IA en particular (sin búsqueda en internet). Por defecto Claude con esfuerzo bajo (clasificar y resumir); con `uso` «analisis», esfuerzo medio. Nunca lanza. */

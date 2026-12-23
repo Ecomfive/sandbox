@@ -46,6 +46,8 @@ import {
   conParaTi,
   type PendientesMenu,
 } from "@/lib/contadores-menu";
+import { ProveedorEspacio } from "@/components/espacio-contexto";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   // Con los espacios encendidos: quien no está en ninguno no tiene nada que leer. A su portal, si es proveedor o repartidor, o al ingreso.
@@ -128,6 +130,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <ProveedorModulos modulos={usuario?.modulos ?? null}>
     <ProveedorPais codigo={paisActual.codigo}>
+    <ProveedorEspacio listas={await listasDelEspacio()}>
     <ProveedorPendientesVivos>
     <ProveedorDescargaPdf puede={!!usuario && PUEDEN_DESCARGAR_PDF.has(usuario.id)}>
     <ToastProvider>
@@ -154,6 +157,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     </ToastProvider>
     </ProveedorDescargaPdf>
     </ProveedorPendientesVivos>
+    </ProveedorEspacio>
     </ProveedorPais>
     </ProveedorModulos>
   );

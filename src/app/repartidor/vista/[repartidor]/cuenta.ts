@@ -5,10 +5,11 @@ import { notFound } from "next/navigation";
 import { requireModulo } from "@/lib/auth";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { ETIQUETAS } from "@/lib/despacho/etiquetas";
+import { etiquetasDe } from "@/lib/despacho/etiquetas";
 import { inicioSemana, nombreRepartidor } from "@/lib/despacho/panel-repartidor";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 function leer(valor: string): string {
   try {
@@ -50,6 +51,6 @@ export async function repartidoresParaVista(): Promise<{ nombre: string; pedidos
     r.pedidos += 1;
     porClave.set(nombreRepartidor(nombre), r);
   }
-  for (const o of ETIQUETAS.courier.opciones) if (!porClave.has(nombreRepartidor(o.nombre))) porClave.set(nombreRepartidor(o.nombre), { nombre: o.nombre, pedidos: 0 });
+  for (const o of etiquetasDe(await listasDelEspacio()).courier.opciones) if (!porClave.has(nombreRepartidor(o.nombre))) porClave.set(nombreRepartidor(o.nombre), { nombre: o.nombre, pedidos: 0 });
   return [...porClave.values()].sort((a, b) => b.pedidos - a.pedidos || a.nombre.localeCompare(b.nombre));
 }

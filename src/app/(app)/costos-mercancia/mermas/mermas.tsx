@@ -13,6 +13,7 @@ import type { CasoMerma } from "@/lib/finanzas/cargar-mermas";
 import { formatearFecha } from "@/lib/formato";
 import { ETIQUETA_ESTADO_CASO, MOTIVO_CORTO, RESULTADOS_RECLAMO, esOrigenDePerdida, etiquetaOrigen, lineasParaLibro, numeroDiferencia, type EstadoCaso, type Motivo } from "@/lib/wms/diferencias";
 import { anotarReclamo, aprobarMermas, marcarCobradoClicksi, pasarMermasAlLibro, quitarMermaDelLibro } from "./actions";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 const usd = (v: number) => dinero(v, "USD", { decimales: 2 });
 const usdU = (v: number) => dinero(v, "USD", { decimales: 4 });
@@ -43,6 +44,7 @@ const TONO: Record<EstadoCaso, "neutral" | "warning" | "success" | "destructive"
  * pasarlas al libro (una línea por tienda y origen) y cobrarle a Clicksi lo suyo.
  */
 export function Mermas({ casos, puedeEscribir, puedeLibro }: { casos: CasoMerma[]; puedeEscribir: boolean; puedeLibro: boolean }) {
+  const { principal } = useListasEspacio();
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
@@ -85,12 +87,12 @@ export function Mermas({ casos, puedeEscribir, puedeLibro }: { casos: CasoMerma[
         <KpiAF4 titulo="Reclamos abiertos" tono={cuenta(["reclamo_abierto"]).length ? "warning" : "neutral"} valor={entero(cuenta(["reclamo_abierto"]).length)} subtexto={usd(suma(cuenta(["reclamo_abierto"])))} />
         <KpiAF4 titulo="Mermas por aprobar" tono={cuenta(["merma_por_aprobar"]).length ? "warning" : "neutral"} valor={entero(cuenta(["merma_por_aprobar"]).length)} subtexto={usd(suma(cuenta(["merma_por_aprobar"])))} />
         <KpiAF4 titulo="Por pasar al libro" valor={entero(cuenta(["merma_aprobada"]).length)} subtexto={usd(suma(cuenta(["merma_aprobada"])))} />
-        <KpiAF4 titulo="Por cobrar a Clicksi" valor={entero(cuenta(["por_cobrar"]).length)} subtexto={usd(suma(cuenta(["por_cobrar"])))} />
+        {principal && <KpiAF4 titulo="Por cobrar a Clicksi" valor={entero(cuenta(["por_cobrar"]).length)} subtexto={usd(suma(cuenta(["por_cobrar"])))} />}
       </FilaKpiAF4>
 
       <div className="flex flex-wrap items-end gap-3">
         <div role="group" aria-label="Qué ver" className="flex flex-wrap gap-1">
-          {VISTAS.map((v) => {
+          {VISTAS.filter((v) => principal || v.id !== "clicksi").map((v) => {
             const n = v.estados ? cuenta(v.estados).length : casos.length;
             return (
               <button key={v.id} type="button" aria-pressed={vista === v.id} onClick={() => cambiarVista(v.id)} className={`min-h-9 rounded-md border px-3 text-sm ${vista === v.id ? "border-foreground bg-foreground text-background" : "border-border-control hover:bg-muted"} ${anilloFoco}`}>

@@ -52,7 +52,7 @@ export async function revisarTiendaShopify(tiendaId: string): Promise<{ error?: 
     // Los avisos de pedidos son de cada app (20 nov 2026: Nuvo pasó a una app nueva para escribir etiquetas): a mano, la revisión vuelve a pedirle a Shopify
     // los de la app que está en Vercel. Los que ya estaban no se repiten. Sin esto, con otra app los avisos seguían siendo los de la vieja y se rechazaban.
     let avisos = "";
-    const app = appDeTienda(t.nombre as string);
+    const app = await appDeTienda(t.nombre as string);
     const urlBase = urlDelSistema();
     if (app && urlBase) {
       const a = await registrarAvisos(app, (await accesoDeApp(app)).token, urlBase);
@@ -105,7 +105,7 @@ export async function desconectarIcomflyTienda(tiendaId: string): Promise<{ erro
 // write_orders y que la app no tenga otros permisos de escritura. Apagar siempre se puede. Queda en la Actividad.
 
 async function revisarPermisoDeEscritura(nombre: string): Promise<string | null> {
-  const app = appDeTienda(nombre);
+  const app = await appDeTienda(nombre);
   if (!app) return `Faltan las claves de ${nombre} en Vercel.`;
   olvidarAcceso(app);
   let scope: string;
@@ -206,7 +206,7 @@ export async function cambiarPoneEnEspera(tiendaId: string, encender: boolean): 
   if (e0 || !t) return { error: "No se pudo leer la tienda." };
   if (encender) {
     if (!t.escribe_shopify) return { error: "Primero enciende «Escribir en Shopify» en esta tienda." };
-    const app = appDeTienda(t.nombre as string);
+    const app = await appDeTienda(t.nombre as string);
     if (!app) return { error: `Faltan las claves de ${t.nombre} en Vercel.` };
     try {
       olvidarAcceso(app);

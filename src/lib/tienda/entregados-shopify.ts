@@ -5,6 +5,7 @@
 // entrega y (2) se quita el «Entregado» de las entregas que el sistema deshizo. El sistema no pasa nada a «Pagado» solo.
 // La corre la carga programada (/api/cron/guias-shopify). Solo servidor.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { filasMondayDe } from "./entregas-monday";
@@ -12,7 +13,7 @@ import { marcarEntregadoEnShopify, quitarEntregadoEnShopify } from "./escribir-s
 import { ENTREGADO_AUTOMATICO_DESDE, cerradoPorFinanzas, desdeEntregadoAutomatico } from "./gestion-atc";
 import { entregaPrepagadaEnEspera } from "./pago-entrega";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
-import { appDeTienda } from "./shopify-app";
+import { appDeTienda, appsDeEntorno } from "./shopify-app";
 
 type Supabase = ReturnType<typeof createServiceClient>;
 
@@ -58,7 +59,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
   if (Date.now() < Date.parse(ENTREGADO_AUTOMATICO_DESDE)) return r;
   for (const t of (tiendas ?? []).filter((x) => x.estado === "conectada" && x.escribe_shopify)) {
     const nombre = t.nombre as string;
-    const app = appDeTienda(nombre);
+    const app = await appDeTienda(nombre);
     if (!app) continue;
     const unidadIds = (unidades ?? []).filter((u) => mismaTiendaUnidad(nombre, u.nombre as string)).map((u) => u.id as string);
     if (!unidadIds.length) continue;
@@ -139,11 +140,10 @@ async function tiendasQueEscriben(supabase: Supabase) {
     supabase.from("tiendas").select("id, nombre, estado, escribe_shopify"),
     supabase.from("fin_unidades").select("id, nombre, clase").eq("clase", "tienda"),
   ]);
-  return (tiendas ?? [])
-    .filter((x) => x.estado === "conectada" && x.escribe_shopify)
-    .flatMap((t) => {
+  const env = appsDeEntorno(await credenciales());
+  const apps = await Promise.all((tiendas ?? []).filter((x) => x.estado === "conectada" && x.escribe_shopify).map(async (t) => ({ t, app: await appDeTienda(t.nombre as string, env) })));
+  return apps.flatMap(({ t, app }) => {
       const nombre = t.nombre as string;
-      const app = appDeTienda(nombre);
       const unidadIds = (unidades ?? []).filter((u) => mismaTiendaUnidad(nombre, u.nombre as string)).map((u) => u.id as string);
       return app && unidadIds.length ? [{ nombre, app, unidadIds }] : [];
     });

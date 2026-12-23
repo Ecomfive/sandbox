@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
 import { calcularPendientes, upsertAlerta } from "@/lib/alertas/pendientes";
-import { enEspacioPrincipal } from "@/lib/espacios/actual";
+import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 
 async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) {
@@ -18,4 +18,4 @@ async function atenderGet(request: Request) {
   return NextResponse.json({ alertasGeneradas: pendientes.length });
 }
 
-export const GET = enEspacioPrincipal(atenderGet);
+export const GET = enCadaEspacio("alertas-inventario", atenderGet);

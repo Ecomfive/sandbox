@@ -159,7 +159,7 @@ function Cuentas({ cuentas, escribe, pais, borrador }: { cuentas: CuentaVista[];
   return (
     <Bloque id="cuentas" titulo={`Cuentas publicitarias de ${pais}`} derecha={escribe && !abierto ? <button type="button" className="text-xs font-medium underline underline-offset-2" onClick={nueva}>Agregar cuenta</button> : undefined}>
       {cuentas.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">Todavía no hay cuentas. Agrega las que usa cada tienda (por ejemplo, las 3 o 4 de Oferfy): cada una con su ID <code>act_…</code>, que sale en el Administrador de anuncios.</p>
+        <p className="m-0 text-sm text-muted-foreground">Todavía no hay cuentas. Agrega las que usa cada tienda (una tienda puede tener varias): cada una con su ID <code>act_…</code>, que sale en el Administrador de anuncios.</p>
       ) : (
         <ul role="list" className="m-0 flex list-none flex-col divide-y divide-border p-0">
           {cuentas.map((c) => (
@@ -198,7 +198,7 @@ function Cuentas({ cuentas, escribe, pais, borrador }: { cuentas: CuentaVista[];
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>Nombre *</span>
-              <input className={fieldClassSm} value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} required placeholder="Ej: Oferfy · cuenta 1" />
+              <input className={fieldClassSm} value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} required placeholder="Ej: Mi tienda · cuenta 1" />
             </label>
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>ID de la cuenta *</span>
@@ -206,7 +206,7 @@ function Cuentas({ cuentas, escribe, pais, borrador }: { cuentas: CuentaVista[];
             </label>
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>Tienda</span>
-              <input className={fieldClassSm} value={tienda} onChange={(e) => setTienda(e.target.value)} maxLength={80} placeholder="Ej: Oferfy" />
+              <input className={fieldClassSm} value={tienda} onChange={(e) => setTienda(e.target.value)} maxLength={80} placeholder="El nombre de la tienda" />
             </label>
           </div>
           <label className="flex items-center gap-2 text-sm">

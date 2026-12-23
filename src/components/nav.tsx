@@ -14,6 +14,8 @@ import { accionesCrearPermitidas } from "@/lib/crear-global";
 import { veEnLinea } from "@/lib/en-linea";
 import { getTiendaActual, listarTiendas } from "@/lib/finanzas/tienda-actual";
 import { createServiceClient } from "@/lib/supabase/server";
+import { ESPACIO_1_ID } from "@/lib/espacios/constantes";
+import { administraIntegraciones } from "@/lib/quickbooks/permiso";
 import { getPaisActual } from "@/lib/pais";
 import { getPlataformaActual } from "@/lib/plataforma-actual";
 import { plataformasDePais } from "@/lib/plataformas";
@@ -49,7 +51,7 @@ export async function NavBar({
         {/* Sin la caja del buscador (18 nov 2026): se abre con Ctrl K o «/». A la izquierda, quién está en línea, solo para Admin y CEO. */}
         <BusquedaGlobal paginas={paginas} acciones={accionesCrear} conBoton={false} />
         {/* Espacio de trabajo (solo con los espacios encendidos): arriba a la izquierda, como en la app de Jorge. */}
-        {usuario?.espacio && <SelectorEspacio actual={{ id: usuario.espacio.id, nombre: usuario.espacio.nombre }} todos={usuario.espacio.todos} adminPlataforma={usuario.espacio.adminPlataforma} />}
+        {usuario?.espacio && <SelectorEspacio actual={{ id: usuario.espacio.id, nombre: usuario.espacio.nombre }} todos={usuario.espacio.todos} adminPlataforma={usuario.espacio.adminPlataforma} conexiones={usuario.espacio.id !== ESPACIO_1_ID && administraIntegraciones(usuario)} />}
         {usuario && veEnLinea(usuario.rolNombre) ? <EnLinea /> : <div />}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {tiendas.length > 0 && (

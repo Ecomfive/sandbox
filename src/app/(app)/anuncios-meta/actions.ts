@@ -314,7 +314,7 @@ export async function analizarVideoAhoraMeta(videoId: string): Promise<{ error?:
 export async function reproducirVideoMeta(videoId: string): Promise<{ error?: string; url?: string; duracion?: number | null; enlace?: string }> {
   const u = await requireModulo(MODULO);
   if (!ID_VIDEO.test(videoId)) return { error: "Ese video no existe." };
-  const token = tokenDeMeta();
+  const token = await tokenDeMeta();
   if (!token) return { error: "Falta el acceso a Meta (META_ADS_ACCESS_TOKEN)." };
   const supabase = createServiceClient();
   const v = await pendienteDeVideo(supabase, videoId);
@@ -520,7 +520,7 @@ export async function preguntarHallazgosMeta(pregunta: unknown, historial: unkno
   const u = await requireModulo(MODULO);
   const revisada = revisarPregunta(pregunta);
   if ("error" in revisada) return { error: revisada.error };
-  const conectadas = iasParaInterpretar(proveedoresConectados());
+  const conectadas = iasParaInterpretar((await proveedoresConectados()));
   if (!conectadas.length) return { error: "Falta conectar una IA de texto (la clave OPENAI_API_KEY o ANTHROPIC_API_KEY en Vercel)." };
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);

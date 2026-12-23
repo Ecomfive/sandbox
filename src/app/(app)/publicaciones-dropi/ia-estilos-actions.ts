@@ -41,7 +41,7 @@ export async function analizarImagenesModeloIA(entrada: { tipo: string; imagenes
     if ("error" in r) return { error: r.error };
     imagenes.push(r.dataUrl);
   }
-  if (!proveedorTexto()) return { error: SIN_IA };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
   // Antes de pagar el análisis, que la guía se pueda guardar.
   if (!(await tablaLista())) return { error: SIN_MIGRACION };
   const r = await pedirIA(

@@ -1,6 +1,6 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
-import { glosarioPara } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { requireSesion } from "../datos-ayuda";
 import { GlosarioBuscable } from "./glosario-buscable";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "Glosario" };
 export default async function GlosarioPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const { q } = await searchParams;
   const usuario = await requireSesion();
-  const terminos = glosarioPara(usuario.modulos)
+  const terminos = (await ayudaDelEspacio()).glosarioPara(usuario.modulos)
     .map(({ termino, definicion }) => ({ termino, definicion }))
     .sort((a, b) => a.termino.localeCompare(b.termino, "es"));
   return (

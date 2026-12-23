@@ -11,13 +11,13 @@ const EQUIPO = [
   "2020758428639311", // Hernán Betancourt (hernan.betancourt95)
 ];
 
-/** Los remitentes permitidos: los del equipo más los de INSTAGRAM_REMITENTES. */
-export function remitentesPermitidos(extra = process.env.INSTAGRAM_REMITENTES): Set<string> {
-  const deEntorno = (extra ?? "")
+/** Los remitentes permitidos: los del equipo más los de INSTAGRAM_REMITENTES. Los del equipo son del Espacio 1: en otro espacio solo cuentan los que él puso. */
+export function remitentesPermitidos(env: Record<string, string | undefined> = process.env): Set<string> {
+  const deEntorno = (env.INSTAGRAM_REMITENTES ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter((s) => /^\d{5,30}$/.test(s));
-  return new Set([...EQUIPO, ...deEntorno]);
+  return new Set([...(env === process.env ? EQUIPO : []), ...deEntorno]);
 }
 
 /** Si un remitente del webhook es del equipo. */

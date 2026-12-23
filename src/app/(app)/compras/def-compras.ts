@@ -1,6 +1,7 @@
 import { colorQuienPaga, QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { colorPrioridad, PRIORIDADES } from "@/lib/compras/plazos";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
+import { opcionesQuienPaga } from "@/lib/compras/pagos-finanzas";
 
 export interface FilaCompra {
   id: string;
@@ -516,4 +517,12 @@ export const DEF_COMPRAS: DefTabla<FilaCompra> = {
     exclusivo: true,
   },
   total: (c) => c.montoTotal ?? 0,
+};
+
+/** La misma tabla en un espacio que no es el 1: «Quién paga» sin los nombres de la gente del Espacio 1. */
+export const DEF_COMPRAS_SIN_PERSONAS: DefTabla<FilaCompra> = {
+  ...DEF_COMPRAS,
+  campos: DEF_COMPRAS.campos.map((c) =>
+    c.tipo === "seleccion" && (c.id === "pago1Quien" || c.id === "pago2Quien") ? { ...c, opciones: () => opcionesQuienPaga(false).map((q) => ({ valor: q.valor, etiqueta: q.etiqueta })) } : c,
+  ),
 };

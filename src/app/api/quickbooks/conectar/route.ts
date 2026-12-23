@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
+import { quienConecta } from "@/lib/espacios/quien-conecta";
 import { COOKIE_STATE, firmarState, leerConfigQbo, MINUTOS_STATE, nuevoNonce, urlAutorizacion } from "@/lib/quickbooks/oauth";
 import { administraIntegraciones } from "@/lib/quickbooks/permiso";
 
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   const cfg = leerConfigQbo(process.env);
   if (!cfg) return NextResponse.redirect(new URL("/cierre-mes/quickbooks?qbo=sin-variables", req.url));
   const nonce = nuevoNonce();
-  const state = firmarState({ usuarioId: usuario.id, nonce, vence: Date.now() + MINUTOS_STATE * 60_000 }, cfg.clave);
+  const state = firmarState({ usuarioId: quienConecta(usuario), nonce, vence: Date.now() + MINUTOS_STATE * 60_000 }, cfg.clave);
   const r = NextResponse.redirect(urlAutorizacion(cfg, state));
   r.cookies.set(COOKIE_STATE, nonce, { httpOnly: true, secure: true, sameSite: "lax", path: "/api/quickbooks", maxAge: MINUTOS_STATE * 60 });
   return r;

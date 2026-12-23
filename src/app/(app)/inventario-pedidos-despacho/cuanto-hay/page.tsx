@@ -8,6 +8,7 @@ import { PROVEEDURIA, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { obtenerOpcionesSkuMaestro } from "@/lib/wms/skus-maestros";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
 export const metadata = { title: "Mercancía existente" };
 
@@ -27,7 +28,7 @@ export default async function PreguntarCuantoHayPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Mercancía existente" oculto>
-        Elige el producto y pregunta: Yiletsi lo manda a contar a despacho y te responde con la cantidad (te llega en «Para ti»).
+        Elige el producto y pregunta: {(await esEspacioPrincipal()) ? "Yiletsi" : "la persona encargada"} lo manda a contar a despacho y te responde con la cantidad (te llega en «Para ti»).
       </EncabezadoPagina>
       {faltaMigracion ? (
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">

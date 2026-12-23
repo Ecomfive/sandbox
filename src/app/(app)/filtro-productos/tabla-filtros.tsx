@@ -17,6 +17,7 @@ import {
   colorEstadoRegistro,
   colorPrioridad,
   DEF_FILTROS,
+  DEF_FILTROS_OTRO_ESPACIO,
   etiquetaEstado,
   etiquetaEstadoRegistro,
   etiquetaPrioridad,
@@ -28,6 +29,7 @@ import { IconoMetricasMeta } from "@/components/metricas-meta/popover";
 import { EtiquetaTienda } from "./etiqueta-tienda";
 import { FichaFiltro } from "./ficha-filtro";
 import { PasarAComprasLote } from "./pasar-a-compras-lote";
+import { useListasEspacio } from "@/components/espacio-contexto";
 
 const NOMBRE: NombreFilas = { singular: "producto", plural: "productos" };
 const ICONOS: Record<string, IconoComp> = {
@@ -132,13 +134,14 @@ export function TablaFiltros({
 }) {
   const [abierta, setAbierta] = useState<{ id: string; orden: string[] } | null>(null);
   // Los marcados al pulsar «Pasar a Compras»: la ventana sigue con esos aunque, al crearse las compras, sus filas cambien de grupo.
+  const { principal } = useListasEspacio();
   const [pasando, setPasando] = useState<{ ids: string[]; quitar: () => void } | null>(null);
   const filtro = abierta ? filtros.find((f) => f.id === abierta.id) : undefined;
 
   return (
     <>
       <TablaDatos
-        def={DEF_FILTROS}
+        def={principal ? DEF_FILTROS : DEF_FILTROS_OTRO_ESPACIO}
         filas={filtros}
         columnas={COLUMNAS}
         contexto={codigoPais}

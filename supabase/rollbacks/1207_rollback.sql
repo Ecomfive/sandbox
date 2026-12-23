@@ -122,6 +122,8 @@ alter table "retiros" drop constraint "retiros_numero_correlativo_unico";
 alter table "retiros" add constraint "retiros_numero_correlativo_unico" UNIQUE (numero_correlativo);
 alter table "retiros" drop constraint "retiros_dropi_id_unico";
 alter table "retiros" add constraint "retiros_dropi_id_unico" UNIQUE (pais_id, plataforma_id, dropi_id);
+alter table "respaldo_dropi_vinculos_1074" drop constraint "respaldo_dropi_vinculos_1074_pkey";
+alter table "respaldo_dropi_vinculos_1074" add constraint "respaldo_dropi_vinculos_1074_pkey" PRIMARY KEY (publicacion_id);
 alter table "respaldo_dropi_unidades_vinculos_1061" drop constraint "respaldo_dropi_unidades_vinculos_1061_pkey";
 alter table "respaldo_dropi_unidades_vinculos_1061" add constraint "respaldo_dropi_unidades_vinculos_1061_pkey" PRIMARY KEY (publicacion_id);
 alter table "qbo_ventas_mensual" drop constraint "qbo_ventas_mensual_pkey";

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
+import { quienConecta } from "@/lib/espacios/quien-conecta";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { guardarConexionQbo, intercambiarCodigo } from "@/lib/quickbooks/cliente";
 import { COOKIE_STATE, leerConfigQbo, leerRealmId, verificarState } from "@/lib/quickbooks/oauth";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   if (!cfg) return volver("sin-variables");
   const p = req.nextUrl.searchParams;
   if (p.get("error")) return volver("cancelado");
-  const v = verificarState(p.get("state"), { usuarioId: usuario.id, nonceCookie: req.cookies.get(COOKIE_STATE)?.value, ahora: Date.now() }, cfg.clave);
+  const v = verificarState(p.get("state"), { usuarioId: quienConecta(usuario), nonceCookie: req.cookies.get(COOKIE_STATE)?.value, ahora: Date.now() }, cfg.clave);
   if (!v.ok) return volver("state-invalido");
   const codigo = p.get("code");
   const realmId = leerRealmId(p.get("realmId"));

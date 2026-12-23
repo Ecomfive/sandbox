@@ -2,6 +2,7 @@
 // (`/message_templates`, con la misma forma que la de Meta); si no, directo con Meta (`WHATSAPP_TOKEN` y `WHATSAPP_WABA_ID`). El sandbox de
 // 360dialog no maneja plantillas. Las claves solo viven en el servidor. Importa con rutas relativas porque también lo usa `scripts/`.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { construirComponentes, leerListaMeta, normalizarIdioma, type DatosPlantilla, type PlantillaDeMeta } from "./plantillas";
 import { claves360, config360, urlBase360, type Config360 } from "./proveedor";
 import { leerErrorEnvio } from "./ventana";
@@ -17,15 +18,16 @@ interface Acceso {
  * Con qué se habla con Meta, o por qué todavía no se puede (WhatsApp no está conectado). Sin `canal`, con la clave principal; con `canal`, con la de ese número (30 oct 2026: cada número
  * de 360dialog tiene su clave y las plantillas viven en la cuenta de WhatsApp Business a la que pertenece ese número).
  */
-export function accesoPlantillas(canal?: Config360 | null): { acceso: Acceso } | { error: string } {
-  const d360 = canal ?? config360();
+export async function accesoPlantillas(canal?: Config360 | null): Promise<{ acceso: Acceso } | { error: string }> {
+  const d360 = canal ?? (await config360());
   if (d360) {
     if (d360.sandbox) return { error: "El sandbox de 360dialog no maneja plantillas: hace falta conectar el número real." };
     return { acceso: { origen: "360dialog", base: urlBase360(d360), cabeceras: { "D360-API-KEY": d360.clave, "Content-Type": "application/json" }, waba: null } };
   }
-  const token = process.env.WHATSAPP_TOKEN;
+  const env = await credenciales();
+  const token = env.WHATSAPP_TOKEN;
   if (!token) return { error: "WhatsApp todavía no está conectado: falta la clave de 360dialog (D360_API_KEY) o el token de Meta (WHATSAPP_TOKEN)." };
-  const waba = process.env.WHATSAPP_WABA_ID;
+  const waba = env.WHATSAPP_WABA_ID;
   if (!waba || !/^\d+$/.test(waba)) return { error: "Falta el identificador de la cuenta de WhatsApp de Meta (WHATSAPP_WABA_ID)." };
   const version = process.env.WHATSAPP_API_VERSION || "v23.0";
   if (!/^v\d+\.\d+$/.test(version)) return { error: "La versión de la API de WhatsApp no es válida." };
@@ -33,9 +35,9 @@ export function accesoPlantillas(canal?: Config360 | null): { acceso: Acceso } |
 }
 
 /** Si WhatsApp está conectado para manejar plantillas (sin revelar nada de las claves) y cuántos números de 360dialog tienen su propia clave. */
-export function conexionPlantillas(): { conectado: boolean; via: "360dialog" | "meta" | null; motivo: string | null; numeros: number } {
-  const a = accesoPlantillas();
-  const numeros = canalesPlantillas().length;
+export async function conexionPlantillas(): Promise<{ conectado: boolean; via: "360dialog" | "meta" | null; motivo: string | null; numeros: number }> {
+  const a = await accesoPlantillas();
+  const numeros = (await canalesPlantillas()).length;
   return "acceso" in a ? { conectado: true, via: a.acceso.origen, motivo: null, numeros } : { conectado: false, via: null, motivo: a.error, numeros };
 }
 
@@ -46,10 +48,10 @@ export interface Canal {
 }
 
 /** Los números con clave de 360dialog, sin repetir una clave y con la principal primero. Con Meta directo o el sandbox, ninguno. */
-export function canalesPlantillas(): Canal[] {
+export async function canalesPlantillas(): Promise<Canal[]> {
   const vistas = new Set<string>();
   const salida: Canal[] = [];
-  for (const c of claves360()) {
+  for (const c of await claves360()) {
     if (c.config.sandbox || vistas.has(c.config.clave)) continue;
     vistas.add(c.config.clave);
     salida.push({ variable: c.variable, config: c.config });
@@ -108,7 +110,7 @@ async function llamar(a: Acceso, metodo: "GET" | "POST" | "DELETE", url: string,
 
 /** Manda una plantilla nueva a revisión de Meta. Devuelve su id y cómo la dejó (en revisión, normalmente). */
 export async function crearPlantillaMeta(d: DatosPlantilla, canal?: Config360 | null): Promise<{ metaId: string; estado: string | null; categoria: string | null } | { error: string }> {
-  const a = accesoPlantillas(canal);
+  const a = await accesoPlantillas(canal);
   if ("error" in a) return a;
   const r = await llamar(a.acceso, "POST", rutaLista(a.acceso), { name: d.nombre.trim(), language: d.idioma, category: d.categoria.toUpperCase(), components: construirComponentes(d) });
   if ("error" in r) return r;
@@ -120,7 +122,7 @@ export async function crearPlantillaMeta(d: DatosPlantilla, canal?: Config360 | 
 
 /** Cambia el texto de una plantilla ya creada (Meta la vuelve a revisar). El nombre, el idioma y la categoría no se cambian. */
 export async function editarPlantillaMeta(metaId: string, d: DatosPlantilla, canal?: Config360 | null): Promise<{ ok: true } | { error: string }> {
-  const a = accesoPlantillas(canal);
+  const a = await accesoPlantillas(canal);
   if ("error" in a) return a;
   const r = await llamar(a.acceso, "POST", rutaUna(a.acceso, metaId), { components: construirComponentes(d) });
   return "error" in r ? r : { ok: true };
@@ -128,7 +130,7 @@ export async function editarPlantillaMeta(metaId: string, d: DatosPlantilla, can
 
 /** Borra una plantilla en Meta: la de ese idioma si se da `metaId`, o todas las de ese nombre. */
 export async function borrarPlantillaMeta(nombre: string, metaId: string | null, canal?: Config360 | null): Promise<{ ok: true } | { error: string }> {
-  const a = accesoPlantillas(canal);
+  const a = await accesoPlantillas(canal);
   if ("error" in a) return a;
   const consulta = `name=${encodeURIComponent(nombre)}${metaId ? `&hsm_id=${encodeURIComponent(metaId)}` : ""}`;
   const r = await llamar(a.acceso, "DELETE", `${rutaLista(a.acceso)}?${consulta}`);
@@ -139,7 +141,7 @@ const CAMPOS = "id,name,status,category,language,components,quality_score,reject
 
 /** Todas las plantillas de la cuenta, con su estado, calidad y categoría actuales (hasta 1.000). */
 export async function listarPlantillasMeta(canal?: Config360 | null): Promise<{ plantillas: PlantillaDeMeta[] } | { error: string }> {
-  const a = accesoPlantillas(canal);
+  const a = await accesoPlantillas(canal);
   if ("error" in a) return a;
   const plantillas: PlantillaDeMeta[] = [];
   let despues: string | null = null;
@@ -165,9 +167,9 @@ const mismaPlantilla = (p: PlantillaDeMeta, d: { nombre: string; idioma: string 
  * `idPrincipal` es la id de la plantilla en el número principal. Un fallo en un número no frena a los demás.
  */
 export async function replicarPlantillaEnOtrosNumeros(d: DatosPlantilla, idPrincipal: string | null, editar: boolean): Promise<ResultadoEnCanal[]> {
-  const principal = config360()?.clave;
+  const principal = (await config360())?.clave;
   const salida: ResultadoEnCanal[] = [];
-  for (const c of canalesPlantillas()) {
+  for (const c of (await canalesPlantillas())) {
     if (c.config.clave === principal) continue;
     const canal = etiquetaDeCanal(c.variable);
     const lista = await listarPlantillasMeta(c.config);
@@ -198,9 +200,9 @@ export async function replicarPlantillaEnOtrosNumeros(d: DatosPlantilla, idPrinc
 
 /** Borra la plantilla también en los otros números (cuentas distintas). Lo que no se pueda borrar allá se devuelve como aviso: la del principal ya se borró. */
 export async function borrarPlantillaEnOtrosNumeros(d: { nombre: string; idioma: string }, idPrincipal: string | null): Promise<string[]> {
-  const principal = config360()?.clave;
+  const principal = (await config360())?.clave;
   const avisos: string[] = [];
-  for (const c of canalesPlantillas()) {
+  for (const c of (await canalesPlantillas())) {
     if (c.config.clave === principal) continue;
     const lista = await listarPlantillasMeta(c.config);
     if ("error" in lista) continue;
@@ -215,7 +217,7 @@ export async function borrarPlantillaEnOtrosNumeros(d: { nombre: string; idioma:
 /** Las plantillas que ve cada número (cada uno por su clave), para comparar. `variable` dice qué número es (el nombre de su variable, nunca la clave). */
 export async function plantillasPorNumero(): Promise<{ canal: string; variable: string; plantillas: PlantillaDeMeta[] | null; error: string | null }[]> {
   const salida: { canal: string; variable: string; plantillas: PlantillaDeMeta[] | null; error: string | null }[] = [];
-  for (const c of canalesPlantillas()) {
+  for (const c of (await canalesPlantillas())) {
     const r = await listarPlantillasMeta(c.config);
     const canal = etiquetaDeCanal(c.variable);
     salida.push("error" in r ? { canal, variable: c.variable, plantillas: null, error: r.error } : { canal, variable: c.variable, plantillas: r.plantillas, error: null });

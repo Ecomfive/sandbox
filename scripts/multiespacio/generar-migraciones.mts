@@ -2,8 +2,7 @@
 // (`src/lib/espacios/tablas-propias.ts`). Se corre otra vez cuando alguien crea una tabla nueva: la prueba `tablas-propias.test.ts` falla si la lista no está al día.
 // Parte de la base local con TODAS las migraciones MENOS las del multiespacio (1200+), para que el resultado no dependa de lo ya generado.
 // Uso: npx tsx scripts/multiespacio/generar-migraciones.mts
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crearBaseConReintentos } from "./base-local.mjs";
@@ -65,11 +64,13 @@ for (let i = 0; i < TROZOS; i++) {
   writeFileSync(join(process.cwd(), "supabase/rollbacks", `${num}_rollback.sql`), rollback);
 }
 
+/** Las que nacieron con los espacios (1209) ya traen su separación en su propia migración: solo entran en la lista. */
+const DE_LOS_ESPACIOS = ["espacio_conexiones", "espacio_tareas"];
 const lista = [
   "// GENERADO por scripts/multiespacio/generar-migraciones.mts — no se edita a mano. Las tablas con datos propios de un espacio (llevan `workspace_id`).",
   "// Una tabla nueva que no esté aquí ni en `clasificacion.ts` hace fallar `tablas-propias.test.ts`.",
   `export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([`,
-  ...propias.map((t) => `  "${t}",`),
+  ...[...propias, ...DE_LOS_ESPACIOS].sort().map((t) => `  "${t}",`),
   "]);",
   "",
 ].join("\n");

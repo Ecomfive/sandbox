@@ -119,6 +119,11 @@ begin
     execute format('create policy espacio_cambiar on public.%I for all to app_espacio using ((select espacio_actual()) = ''00000000-0000-4000-8000-000000000001'') with check ((select espacio_actual()) = ''00000000-0000-4000-8000-000000000001'')', t);
   end loop;
 end $$;
+-- Del catálogo común, lo que solo es del Espacio 1 (sus tiendas entre las plataformas y sus cuentas entre empresas) no lo ven los demás.
+drop policy if exists espacio_leer on plataformas;
+create policy espacio_leer on plataformas for select to app_espacio using (tipo_operacion = 'proveeduria' or (select espacio_actual()) = '00000000-0000-4000-8000-000000000001');
+drop policy if exists espacio_leer on fin_tipos;
+create policy espacio_leer on fin_tipos for select to app_espacio using (nombre not like 'INTERCOMPANY %' or (select espacio_actual()) = '00000000-0000-4000-8000-000000000001');
 -- El propio espacio: se ve, no se cambia.
 drop policy if exists espacio on workspaces;
 create policy espacio on workspaces for select to app_espacio using (id = (select espacio_actual()));
@@ -174,12 +179,7 @@ begin
   if new.admin_plataforma is distinct from old.admin_plataforma or new.id is distinct from old.id then
     raise exception 'Ese cambio no se hace desde la app.' using errcode = '42501';
   end if;
-  if not espacio_persona_compartida(old.id) then
-    if espacio_actual() <> '00000000-0000-4000-8000-000000000001' then
-      update workspace_miembros set rol_id = new.rol_id, activo = new.activo where workspace_id = espacio_actual() and perfil_id = old.id;
-    end if;
-    return new;
-  end if;
+  if not espacio_persona_compartida(old.id) then return new; end if;
   -- Está en más de un espacio: su cuenta (correo, nombre) no la cambia quien administra solo uno de ellos.
   if new.email is distinct from old.email or new.nombre is distinct from old.nombre then
     raise exception 'Esta persona también está en otro espacio: su nombre y su correo los cambia quien administra la plataforma.' using errcode = '42501';
@@ -188,7 +188,7 @@ begin
     if new.paises_permitidos is distinct from old.paises_permitidos or new.tiendas_permitidas is distinct from old.tiendas_permitidas then
       raise exception 'Esta persona también está en otro espacio: sus países y tiendas se cambian en el espacio principal.' using errcode = '42501';
     end if;
-    update workspace_miembros set rol_id = new.rol_id, activo = new.activo where workspace_id = espacio_actual() and perfil_id = old.id;
+    -- Su rol y su estado del Espacio 1 no se tocan (los de aquí ya los guardaron los dos disparadores de abajo, que corren antes).
     new.rol_id := old.rol_id;
     new.activo := old.activo;
   end if;
@@ -196,6 +196,24 @@ begin
 end $$;
 drop trigger if exists perfiles_cambio_por_espacio on perfiles;
 create trigger perfiles_cambio_por_espacio before update on perfiles for each row execute function perfiles_cambio_por_espacio();
+
+/* El rol y el estado de una persona en un espacio que no es el 1 viven en su membresía. Cada uno se guarda SOLO si la petición lo cambia (`update of`): anotar su última
+   actividad no le toca el rol, y suspenderla tampoco. Por nombre corren antes que `perfiles_cambio_por_espacio`, que deja `perfiles` como estaba si también está en otro espacio. */
+create or replace function perfiles_a_membresia() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user <> 'app_espacio' or espacio_actual() = '00000000-0000-4000-8000-000000000001' then return new; end if;
+  if tg_argv[0] = 'rol' then
+    update workspace_miembros set rol_id = new.rol_id where workspace_id = espacio_actual() and perfil_id = old.id;
+  else
+    update workspace_miembros set activo = new.activo where workspace_id = espacio_actual() and perfil_id = old.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists perfiles_a_membresia_rol on perfiles;
+create trigger perfiles_a_membresia_rol before update of rol_id on perfiles for each row execute function perfiles_a_membresia('rol');
+drop trigger if exists perfiles_a_membresia_activo on perfiles;
+create trigger perfiles_a_membresia_activo before update of activo on perfiles for each row execute function perfiles_a_membresia('activo');
 
 /* Las personas con su rol y estado EN ESTE ESPACIO: el servidor la lee en vez de `perfiles` cuando el espacio no es el 1. */
 do $$

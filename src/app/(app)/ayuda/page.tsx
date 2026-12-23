@@ -4,8 +4,8 @@ import { ICONO_MODULO, tonoModulo } from "@/components/ayuda/iconos-modulo";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { anilloFoco } from "@/components/ui/field";
 import { Pagina } from "@/components/ui/pagina";
-import { claveGuia, glosarioPara, guiasPara, novedadesPara } from "@/lib/ayuda/contenido";
-import { cursosPara } from "@/lib/ayuda/cursos";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
+import { claveGuia } from "@/lib/ayuda/contenido";
 import { formatearFecha } from "@/lib/formato";
 import { AyudaIcon, CatalogoIcon, HistorialIcon, UniversidadIcon } from "@/lib/nav-icons";
 import { cargarManuales, cargarProgreso, construirIndice, requireSesion } from "./datos-ayuda";
@@ -32,18 +32,19 @@ const TEMAS: { tema: string; modulo?: string }[] = [
 export default async function AyudaPage() {
   const usuario = await requireSesion();
   const [progreso, manuales] = await Promise.all([cargarProgreso(usuario.id), cargarManuales(usuario)]);
-  const guias = guiasPara(usuario.modulos);
-  const cursos = cursosPara(usuario.modulos);
+  const ayuda = await ayudaDelEspacio();
+  const guias = ayuda.guiasPara(usuario.modulos);
+  const cursos = ayuda.cursosPara(usuario.modulos);
   const completados = cursos.filter((c) => progreso?.get(c.id)?.completadoEn).length;
   const siguiente = cursos.find((c) => !progreso?.get(c.id)?.completadoEn);
-  const novedades = novedadesPara(usuario.modulos).slice(0, 6);
+  const novedades = ayuda.novedadesPara(usuario.modulos).slice(0, 6);
   const temas = TEMAS.filter((t) => !t.modulo || usuario.modulos.includes(t.modulo)).map((t) => t.tema);
   const nombre = (usuario.nombre ?? usuario.email).split(/\s+/)[0];
 
   const recursos = [
     { href: "/ayuda/universidad", titulo: "Universidad", texto: `${completados} de ${cursos.length} cursos completados`, Icono: UniversidadIcon, tono: "#8a35c9" },
     { href: "/ayuda/guias", titulo: "Guías", texto: `${guias.length} guías de tus módulos`, Icono: AyudaIcon, tono: "#5f43d1" },
-    { href: "/ayuda/glosario", titulo: "Glosario", texto: `${glosarioPara(usuario.modulos).length} términos explicados`, Icono: CatalogoIcon, tono: "#d74c81" },
+    { href: "/ayuda/glosario", titulo: "Glosario", texto: `${ayuda.glosarioPara(usuario.modulos).length} términos explicados`, Icono: CatalogoIcon, tono: "#d74c81" },
     { href: "/ayuda/manuales", titulo: "Manuales de proceso", texto: manuales === null ? "Próximamente" : `${manuales.length} manuales del equipo`, Icono: HistorialIcon, tono: "#b12a97" },
   ];
 
@@ -56,7 +57,7 @@ export default async function AyudaPage() {
           Hola, {nombre}. ¿En qué te ayudamos?
         </h2>
         <p className="mt-1 mb-5 text-sm text-white/85">Busca un término, una pantalla o cómo hacer algo. Solo verás lo de tus módulos.</p>
-        <BuscadorAyuda indice={construirIndice(usuario, manuales)} grande temas={temas} />
+        <BuscadorAyuda indice={await construirIndice(usuario, manuales)} grande temas={temas} />
       </section>
 
       <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">

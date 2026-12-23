@@ -11,6 +11,8 @@ import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { avisoTrasClaveNueva, avisoTrasSuspender, detalleSalida } from "@/lib/seguridad/sesiones";
 import { bloquearIngreso, cerrarSesionesDe, sacarDelSistema } from "@/lib/seguridad/sesiones-cuenta";
 import { createServiceClient } from "@/lib/supabase/server";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
+import { nombreDeLista } from "@/lib/espacios/listas";
 
 // Panel del repartidor (24 nov 2026, migración 0362), lo que hace Envíos Delivery:
 //   * Las cuentas de los repartidores (solo un administrador): crear con una clave temporal que se muestra una vez, darle una nueva o desactivarla,
@@ -38,10 +40,13 @@ export interface CuentaRepartidorFila {
 }
 
 /** Crea la cuenta de un repartidor (unida a su nombre en Envíos Delivery) y devuelve su clave temporal. */
-export async function crearCuentaRepartidor(courier: string, nombre: string, email: string): Promise<{ error?: string; clave?: string; cuenta?: CuentaRepartidorFila }> {
+export async function crearCuentaRepartidor(courierElegido: string, nombre: string, email: string): Promise<{ error?: string; clave?: string; cuenta?: CuentaRepartidorFila }> {
   const admin = await exigirAdministrador();
   if (!admin) return { error: "Solo un administrador crea las cuentas de los repartidores." };
-  if (!ETIQUETAS.courier.opciones.some((o) => o.nombre === courier)) return { error: "Elige el repartidor de la lista." };
+  // Las listas de Monday son del Espacio 1; en otro espacio el repartidor se escribe y queda en la lista de ese espacio.
+  const { principal, repartidores } = await listasDelEspacio();
+  const courier = principal ? courierElegido : nombreDeLista(courierElegido);
+  if (principal ? !ETIQUETAS.courier.opciones.some((o) => o.nombre === courier) : !courier) return { error: principal ? "Elige el repartidor de la lista." : "Escribe el nombre del repartidor en Envíos Delivery." };
   const correo = String(email ?? "").trim().toLowerCase();
   const nombreLimpio = String(nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
   if (!CORREO.test(correo)) return { error: "Escribe un correo válido." };
@@ -64,6 +69,8 @@ export async function crearCuentaRepartidor(courier: string, nombre: string, ema
     await supabase.auth.admin.deleteUser(creado.user.id);
     return { error: "No se pudo crear la cuenta." };
   }
+  // En el Espacio 1 los deliverys (con su tarifa) vienen cargados; en otro se crean con la primera cuenta, para que salgan en Control de envíos.
+  if (!principal && !repartidores.includes(courier)) await supabase.from("despacho_deliverys").insert({ nombre: nombreLimpio, couriers: [courier] });
   await registrarAuditoria({ accion: "crear_usuario", entidad: "despacho_repartidores", entidadId: creado.user.id, detalle: `Cuenta del panel del repartidor: ${nombreLimpio} (${courier}) <${correo}>` });
   revalidatePath("/despacho-ciudad/repartidores");
   return { clave, cuenta: { id: fila.id as string, courier, nombre: nombreLimpio, email: correo, activo: true, ultimoIngreso: null } };

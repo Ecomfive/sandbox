@@ -1,4 +1,4 @@
-// Las migraciones 1200–1206 corridas sobre una base PGlite con TODAS las migraciones del repo (sin datos). Comprueba que cada tabla propia lleva `workspace_id` obligatoria
+// Las migraciones 1200–1209 corridas sobre una base PGlite con TODAS las migraciones del repo (sin datos). Comprueba que cada tabla propia lleva `workspace_id` obligatoria
 // e indexada, que ninguna tabla queda sin clasificar (así una tabla nueva obliga a decidir), que el Espacio 1 se mantiene al día con «Usuarios y roles» y que la reversa funciona.
 // Si PGlite no está instalado (ver scripts/preview/README.md), se salta.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -20,6 +20,8 @@ before(async () => {
     const { crearBaseConReintentos } = await import("../../../scripts/multiespacio/base-local.mjs");
     ({ db } = await crearBaseConReintentos(migraciones));
   } catch (e) {
+    // Solo se omite si la computadora no tiene PGlite: cualquier otra falla es una falla.
+    if (!/PGlite/.test((e as Error).message)) throw e;
     motivoSalto = `PGlite no disponible: ${(e as Error).message.slice(0, 80)}`;
   }
 }, { timeout: 300_000 });
@@ -89,13 +91,13 @@ test("la reversa deja la base como estaba y las migraciones se pueden volver a c
   const antes = (await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n;
   assert.ok(antes >= TABLAS_PROPIAS.size);
   const nums = readdirSync(reversas).filter((f) => /^120\d_rollback\.sql$/.test(f)).sort().reverse();
-  assert.ok(nums.length >= 9, "faltan reversas 1200–1208");
+  assert.ok(nums.length >= 10, "faltan reversas 1200–1209");
   for (const f of nums) await db.exec(readFileSync(join(reversas, f), "utf8"));
   const despues = (await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n;
   assert.equal(despues, 0);
   assert.equal((await q(`select count(*)::int n from information_schema.tables where table_schema='public' and table_name in ('workspaces','workspace_miembros')`))[0].n, 0);
   // Y otra vez hacia adelante, sin error.
-  for (const f of readdirSync(migraciones).filter((x) => /^120[0-8]_/.test(x)).sort()) await db.exec(readFileSync(join(migraciones, f), "utf8"));
+  for (const f of readdirSync(migraciones).filter((x) => /^120\d_/.test(x)).sort()) await db.exec(readFileSync(join(migraciones, f), "utf8"));
   assert.equal((await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n, antes);
 });
 

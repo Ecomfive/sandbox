@@ -205,7 +205,7 @@ export function ReglasMeta({ reglas, tiendas, productos, puedeEditar }: { reglas
           >
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>El nombre contiene</span>
-              <input value={patron} onChange={(e) => setPatron(e.target.value)} placeholder="Ej: KENKU" className={`${fieldClassSm} w-44`} />
+              <input value={patron} onChange={(e) => setPatron(e.target.value)} placeholder="Ej: MITIENDA" className={`${fieldClassSm} w-44`} />
             </label>
             <label className="flex flex-col gap-1">
               <span className={labelClassSm}>Tienda</span>

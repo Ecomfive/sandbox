@@ -42,7 +42,7 @@ export async function cargarGuiasSolas(supabase: Supabase, tiendaId: string, per
   // Sin escritura en Shopify (ClickSi, tiendas de solo lectura) no se intenta nada ni se marca nada.
   if (!tienda || tienda.estado !== "conectada" || !tienda.escribe_shopify) return vacio(null);
   const nombre = tienda.nombre as string;
-  const app = appDeTienda(nombre);
+  const app = await appDeTienda(nombre);
   if (!app) return vacio(`${nombre}: faltan las claves de Shopify en Vercel; las guías no se cargaron solas.`);
   const { data: pais } = await supabase.from("paises").select("codigo").eq("id", tienda.pais_id as string).maybeSingle();
   const codigoPais = String(pais?.codigo ?? "PA");

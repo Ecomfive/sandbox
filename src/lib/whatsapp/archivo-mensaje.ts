@@ -2,6 +2,7 @@
 // de WhatsApp (Meta o 360dialog), que lo guarda unos 30 días. Lo usan la ruta que lo sirve a la pantalla (`/api/whatsapp/media/[id]`) y la transcripción de audios.
 // Solo servidor. No revisa permisos: quien lo llama comprueba antes que la persona pueda ver ese chat.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import { rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { detectarImagen } from "@/lib/seguridad/imagen";
@@ -33,9 +34,9 @@ export async function archivoDeMensaje(supabase: SupabaseClient, m: MensajeConAr
   if (!/^\d+$/.test(mediaId)) return { estado: 404, mensaje: "Not Found" };
   // Con 360dialog (proveedor.ts) los archivos se piden por su dominio y con su clave; si no, a Meta con el token.
   // Con varios números, el archivo se pide con la clave del número por donde llegó.
-  const d360 = config360(numeroEmpresa);
+  const d360 = await config360(numeroEmpresa);
   if (d360?.sandbox) return { estado: 410, mensaje: "El sandbox de 360dialog no entrega archivos: se verán con el número real." };
-  const token = process.env.WHATSAPP_TOKEN;
+  const token = (await credenciales()).WHATSAPP_TOKEN;
   const version = process.env.WHATSAPP_API_VERSION || "v23.0";
   if (!d360 && (!token || !/^v\d+\.\d+$/.test(version))) return { estado: 404, mensaje: "Not Found" };
   const autorizacion: Record<string, string> = d360 ? { "D360-API-KEY": d360.clave } : { Authorization: `Bearer ${token}` };

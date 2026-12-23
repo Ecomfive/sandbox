@@ -2,7 +2,7 @@ import { EtiquetaMiga } from "@/components/migas/etiqueta-miga";
 import { claseTd, claseTh } from "@/components/panel/piezas-panel";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
-import { CURSOS } from "@/lib/ayuda/cursos";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { formatearFecha } from "@/lib/formato";
 import { irAlInicio } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -17,6 +17,7 @@ export const metadata = { title: "Progreso del equipo" };
  */
 export default async function ProgresoEquipoPage() {
   const usuario = await requireSesion();
+  const { cursos } = await ayudaDelEspacio();
   if (!usuario.modulos.includes("usuarios")) irAlInicio(usuario, "usuarios");
   const supabase = createServiceClient();
   const [perfiles, permisos, progreso, propios] = await Promise.all([
@@ -46,7 +47,7 @@ export default async function ProgresoEquipoPage() {
             <thead>
               <tr>
                 <th className={claseTh}>Persona</th>
-                {CURSOS.map((c) => (
+                {cursos.map((c) => (
                   <th key={c.id} className={claseTh}>
                     {c.titulo}
                   </th>
@@ -65,7 +66,7 @@ export default async function ProgresoEquipoPage() {
                     <th scope="row" className={`${claseTd} text-left font-medium`}>
                       {p.nombre || p.email}
                     </th>
-                    {CURSOS.map((c) => {
+                    {cursos.map((c) => {
                       if (c.modulo && !modulos.has(c.modulo)) return <td key={c.id} className={`${claseTd} text-muted-foreground`}>—</td>;
                       const n = nota.get(`${p.id}:${c.id}`);
                       return (

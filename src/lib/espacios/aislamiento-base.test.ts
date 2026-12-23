@@ -2,6 +2,7 @@
 // PostgREST de verdad: sesión `authenticator` → `service_role` → `espacio_pre_peticion()`. Si PGlite no está instalado, se salta.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { test, before, after } from "node:test";
+import { nombraAlPrincipal } from "./nombres-principal";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { ESPACIO_1_ID } from "./constantes";
@@ -58,6 +59,8 @@ before(async () => {
     const { crearBaseConReintentos } = await import("../../../scripts/multiespacio/base-local.mjs");
     ({ db } = await crearBaseConReintentos(join(process.cwd(), "supabase/migrations")));
   } catch (e) {
+    // Solo se omite si la computadora no tiene PGlite: cualquier otra falla es una falla.
+    if (!/PGlite/.test((e as Error).message)) throw e;
     salto = `PGlite no disponible: ${(e as Error).message.slice(0, 80)}`;
     return;
   }
@@ -197,10 +200,37 @@ prueba("PERSONAS: cada espacio ve solo a su gente, con el rol que tiene AHÍ", a
   assert.deepEqual((await q(`select workspace_id w from workspace_miembros where perfil_id = $1`, [SOLO_2])).map((r) => r.w), [E2]);
 });
 
+prueba("CATÁLOGOS COMUNES: el Espacio 2 ve las plataformas y los tipos de gasto, pero no las tiendas ni las cuentas entre empresas del Espacio 1, y no los cambia", async () => {
+  const nombres = (e: string, t: string) => peticion(e, async (c) => (await c(`select nombre from ${t} order by nombre`)).rows.map((r: { nombre: string }) => r.nombre));
+  const [p1, p2, t1, t2] = [await nombres(ESPACIO_1_ID, "plataformas"), await nombres(E2, "plataformas"), await nombres(ESPACIO_1_ID, "fin_tipos"), await nombres(E2, "fin_tipos")];
+  assert.ok(p1.includes("Kenku") && t1.some((n: string) => n.startsWith("INTERCOMPANY")));
+  assert.ok(p2.includes("Dropi") && !p2.some(nombraAlPrincipal), p2.join(", "));
+  assert.ok(t2.includes("Ingresos") && !t2.some((n: string) => n.startsWith("INTERCOMPANY") || nombraAlPrincipal(n)));
+  assert.equal(await peticion(E2, async (c) => (await c(`update plataformas set nombre = 'x'`)).affectedRows ?? 0), 0);
+});
+
 prueba("ROLES Y PERMISOS: no se ven ni se cambian los del otro espacio", async () => {
   assert.deepEqual(await peticion(E2, async (c) => (await c(`select modulo from permisos_rol`)).rows.map((r) => r.modulo)), ["bodegas"]);
   await assert.rejects(peticion(E2, (c) => c(`insert into permisos_rol(rol_id, modulo) values ($1, 'usuarios')`, [rol1])), /row-level security/);
   assert.equal(await peticion(E2, async (c) => (await c(`delete from permisos_rol where rol_id = $1`, [rol1])).affectedRows), 0);
+});
+
+prueba("usar la app (anotar su actividad, su foto) no le cambia el rol a nadie en su espacio; suspenderla no se lo borra; y volver a un rol anterior sí se guarda", async () => {
+  const otro = (await q(`insert into roles(nombre, workspace_id) values ('Otro rol E2', $1) returning id`, [E2]))[0].id;
+  const enDos = async (id: string) => (await q(`select rol_id, activo from workspace_miembros where workspace_id = $1 and perfil_id = $2`, [E2, id]))[0];
+  for (const id of [SOLO_2, EN_LOS_DOS]) {
+    // Quien administra la plataforma le puso el rol en la página Espacios: su perfil sigue diciendo otra cosa (o nada).
+    await db.query(`update workspace_miembros set rol_id = $1 where workspace_id = $2 and perfil_id = $3`, [otro, E2, id]);
+    const perfil = (await q(`select rol_id, activo from perfiles where id = $1`, [id]))[0];
+    await peticion(E2, (c) => c(`update perfiles set ultima_actividad_en = now(), avatar_url = 'x' where id = $1`, [id]), { guardar: true });
+    assert.deepEqual(await enDos(id), { rol_id: otro, activo: true });
+    await peticion(E2, (c) => c(`update perfiles set activo = false where id = $1`, [id]), { guardar: true });
+    assert.deepEqual(await enDos(id), { rol_id: otro, activo: false });
+    await peticion(E2, (c) => c(`update perfiles set activo = true, rol_id = $2 where id = $1`, [id, rol2]), { guardar: true });
+    assert.deepEqual(await enDos(id), { rol_id: rol2, activo: true });
+    if (id === EN_LOS_DOS) assert.deepEqual(await q(`select rol_id, activo from perfiles where id = $1`, [id]), [perfil]);
+  }
+  await db.query(`delete from roles where id = $1`, [otro]);
 });
 
 prueba("suspender o cambiar el rol desde el Espacio 2 no toca su acceso al Espacio 1", async () => {

@@ -19,7 +19,7 @@ export interface ResultadoGanchos {
 /** Clasifica hasta 30 ganchos pendientes de las cuentas dadas. Nunca lanza: lo que pasó se dice en `error`. */
 export async function clasificarGanchosPendientes(supabase: SupabaseClient, cuentaIds: string[]): Promise<ResultadoGanchos> {
   if (!cuentaIds.length) return { clasificados: 0, faltan: 0 };
-  if (!geminiConectado()) return { clasificados: 0, faltan: 0, error: "Falta conectar Gemini (la clave GEMINI_API_KEY) para clasificar los ganchos." };
+  if (!(await geminiConectado())) return { clasificados: 0, faltan: 0, error: "Falta conectar Gemini (la clave GEMINI_API_KEY) para clasificar los ganchos." };
   const pendientes = () => supabase.from("meta_video_analisis").select("video_id, gancho, promesa", { count: "exact" }).in("cuenta_id", cuentaIds).not("gancho", "is", null).is("gancho_tipo", null).neq("estado", "error");
   const { data, error, count } = await pendientes().order("analizado_en", { ascending: false }).limit(POR_LLAMADA_GANCHOS);
   if (error) return { clasificados: 0, faltan: 0, error: /gancho_tipo|schema cache|does not exist/i.test(error.message) ? SIN_MIGRACION_GANCHOS : error.message };

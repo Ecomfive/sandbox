@@ -3,7 +3,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { armarPersonasConAcceso, type PerfilConRol, type PermisoDeRol, type PermisoPropioDeModulo } from "@/lib/acceso-seccion";
 import { getUsuarioActual, irAlInicio, irSinPerfil } from "@/lib/auth";
 import { claveNovedad, REVISAN_CAMBIOS } from "@/lib/ayuda/actualizaciones";
-import { NOVEDADES } from "@/lib/ayuda/contenido";
+import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { etiquetaDeModulo } from "@/lib/permisos/catalogo";
@@ -22,7 +22,8 @@ export default async function ActualizacionesPage() {
   if (!usuario) return irSinPerfil();
   if (!REVISAN_CAMBIOS.has(usuario.id)) irAlInicio(usuario);
 
-  const modulos = [...new Set(NOVEDADES.map((n) => n.modulo).filter((m): m is string => !!m))]
+  const { novedades } = await ayudaDelEspacio();
+  const modulos = [...new Set(novedades.map((n) => n.modulo).filter((m): m is string => !!m))]
     .map((clave) => ({ clave, etiqueta: etiquetaDeModulo(clave) }))
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
 
@@ -52,7 +53,7 @@ export default async function ActualizacionesPage() {
   const vieronPor = new Map<string, Set<string>>();
   for (const v of vistas) vieronPor.set(v.clave, (vieronPor.get(v.clave) ?? new Set()).add(v.usuario_id));
   const lecturas: Record<string, LecturaNovedad> = {};
-  for (const n of NOVEDADES) {
+  for (const n of novedades) {
     const clave = claveNovedad(n);
     const vieron = vieronPor.get(clave) ?? new Set<string>();
     // Solo cuentan quienes construyen el sistema (`REVISAN_CAMBIOS`); los demás leen sus novedades en Avisos.
@@ -67,7 +68,7 @@ export default async function ActualizacionesPage() {
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Actualizaciones del sistema" oculto />
-      <ListaActualizaciones novedades={NOVEDADES} modulos={modulos} vistas={mias} lecturas={lecturas} />
+      <ListaActualizaciones novedades={novedades} modulos={modulos} vistas={mias} lecturas={lecturas} />
     </Pagina>
   );
 }

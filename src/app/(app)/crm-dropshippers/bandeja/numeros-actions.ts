@@ -53,7 +53,7 @@ export async function numerosConPais(): Promise<{ numeros: NumeroConPais[]; pais
   // Sin la migración 0210 no se ofrecen los que están por llegar.
   const previstos = previstosR.error ? null : new Map((previstosR.data ?? []).map((p) => [p.digitos as string, p as { area: AreaCrm; nombre: string | null }]));
   const porLlegar: NumeroConPais[] = previstos
-    ? [...new Set(claves360().map((c) => /^D360_API_KEY_(\d{7,15})$/.exec(c.variable)?.[1]).filter((d): d is string => !!d))]
+    ? [...new Set((await claves360()).map((c) => /^D360_API_KEY_(\d{7,15})$/.exec(c.variable)?.[1]).filter((d): d is string => !!d))]
         .filter((d) => !yaEntraron.has(d))
         .map((d) => ({ id: `previsto:${d}`, nombre: previstos.get(d)?.nombre || "Número nuevo", numero: `+${d}`, pais: paisDeNumeroEmpresa(d), area: previstos.get(d)?.area ?? "atencion", previsto: true }))
     : [];
@@ -111,7 +111,7 @@ export async function cambiarAreaNumero(numeroId: string, area: string, nombre?:
   const previsto = typeof numeroId === "string" ? PREVISTO.exec(numeroId) : null;
   if (previsto) {
     const d = previsto[1];
-    if (!claves360().some((c) => c.variable === `D360_API_KEY_${d}`)) return { error: "Ese número no tiene su clave de 360dialog en el servidor." };
+    if (!(await claves360()).some((c) => c.variable === `D360_API_KEY_${d}`)) return { error: "Ese número no tiene su clave de 360dialog en el servidor." };
     const limpio = typeof nombre === "string" ? nombre.replace(/\s+/g, " ").trim().slice(0, 60) : "";
     const { error } = await supabase.from("whatsapp_numeros_previstos").upsert({ digitos: d, area: destino, nombre: limpio || `Ecomfive · ${NOMBRE_AREA[destino]}` });
     if (error) return { error: /previstos|schema cache|does not exist/i.test(error.message) ? FALTA_PREVISTO : "No se pudo guardar el área del número." };

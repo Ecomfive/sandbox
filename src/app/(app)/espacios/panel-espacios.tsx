@@ -46,7 +46,7 @@ export function PanelEspacios({ espacios, personas, puedeCrear }: { espacios: Es
           <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre de la operación" maxLength={80} disabled={!puedeCrear || pending}
             className="min-h-9 w-72 rounded-md border border-border-control bg-background px-3 text-sm disabled:opacity-60" />
           <button type="submit" disabled={!puedeCrear || pending || nombre.trim().length < 2}
-            className="min-h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50">
+            className="min-h-9 rounded-md bg-primario px-4 text-sm font-medium text-white disabled:opacity-50">
             Crear
           </button>
         </form>
@@ -89,7 +89,7 @@ function TarjetaEspacio({ espacio, personas }: { espacio: EspacioFila; personas:
           {personas.map((p) => {
             const entra = activos.has(p.id);
             return (
-              <li key={p.id} className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${entra ? "border-primary/30 bg-primary/5" : "border-border"}`}>
+              <li key={p.id} className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${entra ? "border-primario/30 bg-primario/5" : "border-border"}`}>
                 <input type="checkbox" checked={entra} disabled={espacio.esPrimero || pending} aria-label={`${p.nombre} entra a ${espacio.nombre}`}
                   onChange={(ev) => guardar(p.id, ev.target.checked, activos.get(p.id) ?? null)} />
                 <span className="min-w-0 flex-1 truncate" title={p.email}>{p.nombre}</span>

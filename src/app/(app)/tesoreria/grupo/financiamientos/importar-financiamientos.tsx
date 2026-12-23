@@ -190,7 +190,7 @@ function ResumenDeClickup({ r }: { r: ResumenClickup }) {
         <p className="flex gap-2">
           <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" />
           <span>
-            {entero(r.porConfirmar)} ya se devolvieron según ClickUp, pero no se sabe qué país pagó: quedan «Por confirmar quién pagó». Se confirman después en la lista (marcarlos y «Registrar el pago de lo pendiente»). Los de México que pagó Panamá los marca el estado de cuenta de Francis.
+            {entero(r.porConfirmar)} ya se devolvieron según ClickUp, pero no se sabe qué país pagó: quedan «Por confirmar quién pagó». Se confirman después en la lista (marcarlos y «Registrar el pago de lo pendiente»). Los de México que pagó Panamá los marca el estado de cuenta entre los dos países.
           </span>
         </p>
       )}
@@ -272,7 +272,7 @@ export function ImportarEstadoCuenta() {
         <Ventana abierto alCerrar={cerrar} lado="derecha" ancho="xl" titulo={<span className="text-lg font-semibold">Importar un estado de cuenta entre países</span>}>
           <div className="flex flex-col gap-4 p-5 text-sm">
             <p className="text-muted-foreground">
-              Los Excel de Francis («lo que México le debe a Panamá», «lo que Costa Rica le debe a Panamá»). Los pagos de financiamientos se registran en su financiamiento (con el país que pagó) y lo demás queda como préstamo o abono entre los dos países. Lo que ya está en el sistema no se repite.
+              Los Excel de lo que se deben los países («lo que México le debe a Panamá», «lo que Costa Rica le debe a Panamá»). Los pagos de financiamientos se registran en su financiamiento (con el país que pagó) y lo demás queda como préstamo o abono entre los dos países. Lo que ya está en el sistema no se repite.
             </p>
             <Archivo id="estado-archivo" alElegir={leer} ocupado={pendiente} />
             {pendiente && !resumen && <p aria-live="polite">Leyendo…</p>}

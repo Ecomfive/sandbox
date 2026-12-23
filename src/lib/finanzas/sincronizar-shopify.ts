@@ -6,6 +6,7 @@
 //   entera, su estado de entrega (lo demás —repartidor, costo de envío, guía— lo lleva el Excel o el reparto).
 // Sin tiendas configuradas la tarea queda apagada.
 
+import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { guardarLoteOrdenes } from "../ventas/guardar";
 import { CAMPOS, VERSION_API } from "./pedido-actual";
@@ -19,7 +20,7 @@ import { completarTelefonosDeOrdenes } from "../tienda/telefono-cliente";
 import { aplicarVinculosDeOrdenes } from "../tienda/productos-shopify";
 
 
-export const shopifyConfigurado = () => leerTiendasShopify(process.env.SHOPIFY_TIENDAS).length > 0;
+export const shopifyConfigurado = async () => leerTiendasShopify((await credenciales()).SHOPIFY_TIENDAS).length > 0;
 
 /** Las tiendas de la variable de entorno y las conectadas desde el portal (la del portal manda si es la misma tienda). */
 export async function tiendasConfiguradas(supabase: SupabaseClient): Promise<TiendaShopify[]> {
@@ -27,7 +28,7 @@ export async function tiendasConfiguradas(supabase: SupabaseClient): Promise<Tie
   const nombres = new Set(delPortal.map((t) => t.tienda.toUpperCase()));
   // Las tiendas conectadas con su app del Dev Dashboard (Gestión de tienda, 12 nov 2026): su token se pide al momento y dura 24 horas.
   const deApps: TiendaShopify[] = [];
-  for (const app of appsDeEntorno()) {
+  for (const app of appsDeEntorno(await credenciales())) {
     if (nombres.has(app.tienda.toUpperCase())) continue;
     try {
       deApps.push({ tienda: app.tienda, dominio: app.dominio, token: await tokenDeApp(app) });
@@ -36,7 +37,7 @@ export async function tiendasConfiguradas(supabase: SupabaseClient): Promise<Tie
       // Sin acceso (app desinstalada, secreto cambiado): esa tienda no se lee; la pantalla Tiendas lo muestra al revisarla.
     }
   }
-  return [...delPortal, ...deApps, ...leerTiendasShopify(process.env.SHOPIFY_TIENDAS).filter((t) => !nombres.has(t.tienda.toUpperCase()))];
+  return [...delPortal, ...deApps, ...leerTiendasShopify((await credenciales()).SHOPIFY_TIENDAS).filter((t) => !nombres.has(t.tienda.toUpperCase()))];
 }
 
 export async function guardarOrdenesShopify(supabase: SupabaseClient, ordenes: OrdenVenta[]): Promise<{ nuevas: number; actualizadas: number; soloEstado: number }> {

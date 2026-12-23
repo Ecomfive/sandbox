@@ -37,7 +37,7 @@ export async function PaginaCompetencia({ titulo, children }: { titulo: string; 
       <Pagina ancho="ancha" className="flex flex-col gap-5">
         <EncabezadoPagina titulo={titulo} oculto />
         {selector}
-        {plataforma === "effi" && puedeEscribir && <BotonPreciosEffi hayLlave={llaveEffi() !== null} />}
+        {plataforma === "effi" && puedeEscribir && <BotonPreciosEffi hayLlave={(await llaveEffi()) !== null} />}
         {/* Drop y Effi son de Costa Rica: en colones. */}
         <MonedaCompetencia moneda={monedaDePais(pais.codigo)} pais={pais.codigo}>
           {children(datos!, puedeEscribir)}
