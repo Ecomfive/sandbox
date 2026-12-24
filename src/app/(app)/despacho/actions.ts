@@ -8,7 +8,8 @@ import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { diaEnPanama } from "@/lib/dia-panama";
-import { defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
+import { filasMondayDe } from "@/lib/tienda/entregas-monday";
+import { avisoDeSeccion, defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
 import { buscarPedido, unidadDeTiendaId } from "@/lib/despacho/pistoleo-datos";
 
 const MODULO = "despacho";
@@ -16,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type ResultadoLectura =
   | { error: string }
-  | { ok: true; id: string; numero: string; encontrado: boolean; repetido?: false }
+  | { ok: true; id: string; numero: string; encontrado: boolean; aviso: string | null; repetido?: false }
   | { ok: true; repetido: true; numero: string };
 
 /** Una lectura de la pistola: el tipo y la tienda los eligió la persona para la tanda; la pistola manda solo el N.º de pedido. */
@@ -54,8 +55,15 @@ export async function pistolear(tipo: string, tiendaId: string, texto: string): 
     if (/despacho_pistoleo/.test(error.message)) return { error: "Falta correr la migración 1075 (pistoleo de despacho)." };
     return { error: "No se pudo guardar la lectura." };
   }
+  let aviso: string | null = null;
+  if (ordenId && (tipo === "devolucion_servientrega" || tipo === "devolucion_delivery")) {
+    const [guias, reparto] = await Promise.all([supabase.from("tienda_guias").select("guia").eq("orden_id", ordenId).limit(1), filasMondayDe(supabase, [ordenId], "item_id, estado_grupo")]);
+    // Si no se pudo leer cómo salió, no se avisa: la lectura ya quedó guardada.
+    if (!guias.error && !reparto.error)
+      aviso = avisoDeSeccion(tipo, { servientrega: (guias.data ?? []).length > 0, ciudad: (reparto.data ?? []).some((f) => !["sin_estado", "cancelado"].includes(String(f.estado_grupo))) });
+  }
   revalidatePath("/despacho");
-  return { ok: true, id: data.id as string, numero, encontrado: !!ordenId };
+  return { ok: true, id: data.id as string, numero, encontrado: !!ordenId, aviso };
 }
 
 /** Quita una lectura equivocada (no se borra: queda anulada, con quién la quitó). */

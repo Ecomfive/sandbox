@@ -4,22 +4,26 @@ import type { ReactNode } from "react";
 import { Indicador, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { ExtractoIcon, MargenIcon, PedidoIcon } from "@/lib/nav-icons";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
-import { costoProductos, enRentabilidad, margenDe, type Facturacion, type PorCourier, type Rentabilidad } from "@/lib/reporteria/resumen";
+import { Badge } from "@/components/ui/badge";
+import { costoProductos, enRentabilidad, margenDe, reembolsosDe, rentaPorProducto, type Facturacion, type PorCourier, type Rentabilidad } from "@/lib/reporteria/resumen";
 import type { PedidoRep } from "@/lib/reporteria/tipos";
 import { useFichaRep } from "../ficha";
-import { cuantos, dinero, EnlacePedido, TablaRep } from "../tabla-rep";
+import { cuantos, dinero, porciento, EnlacePedido, TablaRep } from "../tabla-rep";
 
 const Titulo = ({ children }: { children: ReactNode }) => <h2 className="m-0 text-sm font-semibold">{children}</h2>;
+
+const alertaDe = (p: PedidoRep) => ((margenDe(p) ?? 0) < 0 ? "Pérdida" : p.salidas.length > 1 ? "Más de una salida" : null);
 
 export function ResumenMes(p: {
   marca: string;
   listos: number;
-  pendientes: number;
+  ciclos: { cerrado: number; falta: number; enCamino: number; revisar: number };
+  porTienda: ReactNode;
   enCierre: number;
   cerrar: ReactNode;
   courier: PorCourier[];
   rentabilidad: Rentabilidad | null;
-  motivos: { motivo: string; pedidos: number }[];
+  motivos: { motivo: string; anulados: number; devueltos: number }[];
   facturacion: Facturacion;
   pedidos: PedidoRep[];
   permisos: PermisosRep;
@@ -36,17 +40,24 @@ export function ResumenMes(p: {
         </div>
         <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2 text-sm">
           {[
-            ["Listos para cerrar", p.listos],
-            ["Esperan al próximo cierre", p.pendientes],
-            ["De este mes, ya en un cierre", p.enCierre],
-          ].map(([t, n]) => (
+            { t: "Ciclo cerrado", n: p.ciclos.cerrado, d: p.listos < p.ciclos.cerrado ? `${p.ciclos.cerrado - p.listos} con observación abierta no entran` : "entran a este cierre" },
+            { t: "Falta un paso", n: p.ciclos.falta, d: "por acreditar o sin recibir" },
+            { t: "En camino", n: p.ciclos.enCamino, d: "pasan al próximo cierre" },
+            ...(p.ciclos.revisar ? [{ t: "El reparto dice otra cosa", n: p.ciclos.revisar, d: "revisar antes de cerrar" }] : []),
+            { t: "Ya en un cierre", n: p.enCierre, d: "de este mes" },
+          ].map(({ t, n, d }) => (
             <div key={t}>
               <dt className="text-xs text-muted-foreground">{t}</dt>
-              <dd className="m-0 text-xl font-semibold tabular-nums">{n}</dd>
+              <dd className="m-0">
+                <span className="block text-xl font-semibold tabular-nums">{n}</span>
+                <span className="text-xs text-muted-foreground">{d}</span>
+              </dd>
             </div>
           ))}
         </dl>
       </section>
+
+      {p.porTienda}
 
       <TableroIndicadores etiqueta="Resultado del mes">
         {r && (
@@ -54,7 +65,7 @@ export function ResumenMes(p: {
             <Indicador titulo="Ventas entregadas" icono={PedidoIcon} valor={dinero(r.venta)} detalle={`${cuantos(r.pedidos)}${r.sinCosto ? `, ${r.sinCosto} fuera por falta de costo` : ""}`} />
             <Indicador titulo="Costo de productos" color="ambar" valor={dinero(r.productos)} detalle={r.venta ? `${Math.round((r.productos / r.venta) * 100)} % de la venta` : "—"} />
             <Indicador titulo="Envíos" color="azul" valor={dinero(r.envios)} detalle={r.enviosFuera ? `${dinero(r.enviosFuera)} son de pedidos anulados o en camino` : "también los que volvieron"} />
-            <Indicador titulo="Margen" icono={MargenIcon} punto={r.margen < 0 ? "peligro" : "exito"} valor={dinero(r.margen)} detalle={r.venta ? `${Math.round((r.margen / r.venta) * 100)} % de la venta, sin publicidad ni gastos` : "—"} />
+            <Indicador titulo="Margen" icono={MargenIcon} punto={r.margen < 0 ? "peligro" : "exito"} valor={dinero(r.margen)} detalle={r.venta ? `${Math.round((r.margen / r.venta) * 100)} % de la venta${r.reembolsos ? `, menos ${dinero(r.reembolsos)} de reembolsos` : ""}, sin publicidad ni gastos` : "—"} />
           </>
         )}
         <Indicador titulo="Facturado" icono={ExtractoIcon} valor={dinero(f.montoFacturado)} detalle={cuantos(f.facturados)} />
@@ -81,9 +92,8 @@ export function ResumenMes(p: {
 
       {r && (
         <>
-
-      <TablaRep
-        extra={<Titulo>Rentabilidad por pedido</Titulo>}
+          <TablaRep
+            extra={<Titulo>Rentabilidad por pedido</Titulo>}
             clave="reporteria-rentabilidad"
             etiqueta="Rentabilidad por pedido"
             // Primero los que menos dejan; al final, los que no se pueden calcular.
@@ -92,16 +102,45 @@ export function ResumenMes(p: {
             vacio="No hay pedidos entregados ni devueltos en este mes."
             columnas={[
               { id: "pedido", titulo: "Pedido", valor: (x) => x.numero, celda: (x) => <EnlacePedido numero={x.numero} alAbrir={() => abrir(x.id)} /> },
-              { id: "venta", titulo: "Venta", valor: (x) => (x.estado === "entregada" ? x.total : 0), celda: (x) => dinero(x.estado === "entregada" ? x.total : 0), derecha: true },
+              { id: "estado", titulo: "Estado", valor: (x) => (x.estado === "entregada" ? "Entregado" : x.ciclo.paso) },
+              { id: "venta", titulo: "Venta entregada", valor: (x) => (x.estado === "entregada" ? x.total : 0), celda: (x) => dinero(x.estado === "entregada" ? x.total : 0), derecha: true },
               { id: "costo", titulo: "Productos", valor: costoProductos, celda: (x) => (costoProductos(x) === null ? "Sin costo" : dinero(costoProductos(x))), derecha: true },
+              { id: "salidas", titulo: "Salidas", valor: (x) => x.salidas.length, derecha: true },
               { id: "envios", titulo: "Envíos", valor: (x) => x.costoEnvios, celda: (x) => dinero(x.costoEnvios), derecha: true },
               {
+                id: "reembolsos",
+                titulo: "Reembolsos",
+                valor: reembolsosDe,
+                celda: (x) => dinero(reembolsosDe(x)),
+                derecha: true,
+              },
+              {
                 id: "margen",
-                titulo: "Margen",
+                titulo: "Resultado",
                 valor: margenDe,
                 celda: (x) => <span className={(margenDe(x) ?? 0) < 0 ? "font-semibold text-destructive" : "font-semibold"}>{dinero(margenDe(x))}</span>,
                 derecha: true,
               },
+              { id: "pct", titulo: "Margen", valor: (x) => (x.estado === "entregada" && margenDe(x) !== null ? porciento(margenDe(x)!, x.total) : null), derecha: true },
+              { id: "alerta", titulo: "Alerta", valor: alertaDe, celda: (x) => (alertaDe(x) ? <Badge tone={(margenDe(x) ?? 0) < 0 ? "destructive" : "warning"}>{alertaDe(x)}</Badge> : "—") },
+            ]}
+          />
+          <TablaRep
+            extra={<Titulo>Rentabilidad por producto</Titulo>}
+            clave="reporteria-rentabilidad-producto"
+            etiqueta="Rentabilidad por producto"
+            filas={rentaPorProducto(p.pedidos)}
+            llave={(x) => x.clave}
+            vacio="No hay pedidos terminados en este mes."
+            columnas={[
+              { id: "producto", titulo: "Producto", valor: (x) => x.producto },
+              { id: "pedidos", titulo: "Pedidos terminados", valor: (x) => x.pedidos, derecha: true },
+              { id: "entrega", titulo: "% de entrega", valor: (x) => porciento(x.entregados, x.pedidos), derecha: true },
+              { id: "venta", titulo: "Venta", valor: (x) => x.venta, celda: (x) => dinero(x.venta), derecha: true },
+              { id: "costo", titulo: "Costo", valor: (x) => x.costo, celda: (x) => (x.costo === null ? "Sin costo" : dinero(x.costo)), derecha: true },
+              { id: "envios", titulo: "Envío asignado", valor: (x) => x.envios, celda: (x) => dinero(x.envios), derecha: true },
+              { id: "margen", titulo: "Resultado", valor: (x) => x.margen, celda: (x) => <span className={(x.margen ?? 0) < 0 ? "font-semibold text-destructive" : "font-semibold"}>{dinero(x.margen)}</span>, derecha: true },
+              { id: "pct", titulo: "Margen", valor: (x) => (x.margen !== null && x.venta ? porciento(x.margen, x.venta) : null), derecha: true },
             ]}
           />
         </>
@@ -116,7 +155,8 @@ export function ResumenMes(p: {
         vacio="No hay pedidos anulados ni devueltos en este mes."
         columnas={[
           { id: "motivo", titulo: "Motivo", valor: (m) => m.motivo },
-          { id: "pedidos", titulo: "Pedidos", valor: (m) => m.pedidos, derecha: true },
+          { id: "anulados", titulo: "Anulados", valor: (m) => m.anulados, derecha: true },
+          { id: "devueltos", titulo: "Devueltos", valor: (m) => m.devueltos, derecha: true },
         ]}
       />
       {ficha}

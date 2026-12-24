@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,10 +14,12 @@ import type { ObservacionRep, PedidoRep } from "@/lib/reporteria/tipos";
 import { resolverObservacionRep } from "../actions";
 import { useFichaRep } from "../ficha";
 import { PorAutorizar } from "../por-autorizar";
-import { dinero, EnlacePedido, TablaRep } from "../tabla-rep";
+import { BotonFiltro, dinero, EnlacePedido, TablaRep } from "../tabla-rep";
 import { SubirArchivos } from "./subir-archivos";
 
 const Titulo = ({ children }: { children: ReactNode }) => <h2 className="m-0 text-sm font-semibold">{children}</h2>;
+const DONDE: Record<Responsable, string> = { seguimiento: "Reportería", conciliacion: "Reportería › Cobros", atc: "Alerta en Pedidos de tienda", despacho: "Alerta en Despacho" };
+const HORAS_SIN_LEER = 24;
 const FALLO = { error: "No se pudo completar. Revisa tu conexión y vuelve a intentarlo." };
 
 export function ControlReporteria(p: {
@@ -31,7 +33,12 @@ export function ControlReporteria(p: {
   permisos: PermisosRep;
   conCostos: boolean;
   puedeSubir: boolean;
+  /** La hora del servidor, para contar los días. */
+  ahora: string;
 }) {
+  const [de, setDe] = useState<Responsable | null>(null);
+  const dias = (iso: string) => Math.max(0, Math.floor((Date.parse(p.ahora) - Date.parse(iso)) / 86_400_000));
+  const horas = (iso: string) => (Date.parse(p.ahora) - Date.parse(iso)) / 3_600_000;
   const router = useRouter();
   const momento = useMomento();
   const { mostrarToast } = useToast();
@@ -47,6 +54,9 @@ export function ControlReporteria(p: {
       else mostrarToast(listo);
       router.refresh();
     });
+
+  // El pistoleo depende de que despacho reciba o mande algo: un día sin lecturas no es un fallo.
+  const aRevisar = (l: LecturaFuente) => !l.cuando || (l.fuente !== "Pistoleo de despacho" && horas(l.cuando) > HORAS_SIN_LEER) || (l.fuente === "Shopify" && (p.faltantes.length > 0 || sinSku.length > 0));
 
   return (
     <>
@@ -76,16 +86,27 @@ export function ControlReporteria(p: {
       <TablaRep
         clave="reporteria-observaciones"
         etiqueta="Observaciones abiertas"
-        filas={p.observaciones}
+        filas={p.observaciones.filter((o) => !de || o.responsable === de)}
         llave={(o) => o.id}
         vacio="No hay observaciones abiertas."
-        extra={<Titulo>Observaciones abiertas</Titulo>}
+        extra={
+          <>
+            <Titulo>Observaciones abiertas</Titulo>
+            {(Object.keys(RESPONSABLES) as Responsable[]).map((r) => (
+              <BotonFiltro key={r} activo={de === r} alPulsar={() => setDe(de === r ? null : r)}>
+                {RESPONSABLES[r]} · {p.observaciones.filter((o) => o.responsable === r).length}
+              </BotonFiltro>
+            ))}
+          </>
+        }
         columnas={[
           { id: "pedido", titulo: "Pedido", valor: (o) => o.numero, celda: (o) => pedido(o.ordenId, o.numero) },
           { id: "responsable", titulo: "Responsable", valor: (o) => RESPONSABLES[o.responsable as Responsable], celda: (o) => <Badge tone={o.respuesta ? "azul" : "warning"}>{RESPONSABLES[o.responsable as Responsable]}</Badge> },
           { id: "sobre", titulo: "Sobre", valor: (o) => (o.sobre === "deposito" ? "Depósito" : "Pedido") },
           { id: "texto", titulo: "Observación", valor: (o) => o.texto, celda: (o) => <span className="block min-w-56">{o.texto}</span> },
           { id: "respuesta", titulo: "Respuesta", valor: (o) => o.respuesta, celda: (o) => (o.respuesta ? <span className="block min-w-48">{o.respuesta}<span className="block text-xs text-muted-foreground">{o.respondidaPor}</span></span> : "Sin responder") },
+          { id: "donde", titulo: "Dónde la ve", valor: (o) => DONDE[o.responsable as Responsable] },
+          { id: "dias", titulo: "Días", valor: (o) => dias(o.creadoEn), celda: (o) => <span className={dias(o.creadoEn) > 7 ? "font-semibold text-destructive" : ""}>{dias(o.creadoEn)}</span>, derecha: true },
           { id: "cuando", titulo: "Desde", valor: (o) => `${momento(o.creadoEn)} · ${o.creadoPor ?? ""}` },
           ...(p.permisos.editar
             ? [
@@ -104,31 +125,34 @@ export function ControlReporteria(p: {
         ]}
       />
 
-      <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
-        <Titulo>Lecturas</Titulo>
-        <dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-          {p.lecturas.map((l) => (
-            <div key={l.fuente}>
-              <dt className="text-xs text-muted-foreground">{l.fuente}</dt>
-              <dd className="m-0">
-                {l.cuando ? momento(l.cuando) : "Sin lecturas"}
-                {l.detalle ? ` · ${l.detalle}` : ""}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      <TablaRep
+        clave="reporteria-lecturas"
+        etiqueta="Lecturas automáticas"
+        filas={p.lecturas}
+        llave={(l) => l.fuente}
+        vacio="Sin lecturas."
+        extra={<Titulo>Lecturas automáticas</Titulo>}
+        columnas={[
+          { id: "fuente", titulo: "Fuente", valor: (l) => l.fuente },
+          { id: "cuando", titulo: "Última lectura", valor: (l) => (l.cuando ? `${momento(l.cuando)}${l.detalle ? ` · ${l.detalle}` : ""}` : "Sin lecturas") },
+          { id: "secuencia", titulo: "Secuencia", valor: (l) => (l.fuente !== "Shopify" ? null : p.faltantes.length ? `${p.faltantes.length === 1 ? "Falta" : "Faltan"} ${p.faltantes.length}` : "Completa") },
+          { id: "sku", titulo: "Líneas sin SKU", valor: (l) => (l.fuente === "Shopify" ? sinSku.length : null), derecha: true },
+          { id: "estado", titulo: "Estado", valor: (l) => (aRevisar(l) ? "Revisar" : "OK"), celda: (l) => <Badge tone={aRevisar(l) ? "warning" : "success"}>{aRevisar(l) ? "Revisar" : "OK"}</Badge> },
+        ]}
+      />
+      <div className="flex flex-col gap-3">
         <p className="m-0 flex items-start gap-2 text-sm">
           <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${p.faltantes.length ? "bg-warning" : "bg-success"}`} />
           {p.faltantes.length ? (
             <span>
-              Faltan {p.faltantes.length} {p.faltantes.length === 1 ? "número" : "números"} de pedido entre el primero y el último del mes: {p.faltantes.slice(0, 40).join(", ")}
+              {p.faltantes.length === 1 ? "Falta" : "Faltan"} {p.faltantes.length} {p.faltantes.length === 1 ? "número" : "números"} de pedido entre el primero y el último del mes: {p.faltantes.slice(0, 40).join(", ")}
               {p.faltantes.length > 40 ? "…" : "."}
             </span>
           ) : (
             "No falta ningún número de pedido en el mes."
           )}
         </p>
-      </section>
+      </div>
 
       <TablaRep
         clave="reporteria-sin-sku"

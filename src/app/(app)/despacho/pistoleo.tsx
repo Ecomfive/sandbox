@@ -76,6 +76,7 @@ export function Pistoleo({
       else if (r.repetido) setUltima({ tono: "aviso", mensaje: `El pedido ${r.numero} ya estaba leído hoy como «${defTipo(tipo).etiqueta}».` });
       else if (!r.encontrado)
         setUltima({ tono: "aviso", mensaje: `Pedido ${r.numero} guardado, pero no está en Pedidos de tienda: revisa la tienda o el número.` });
+      else if (r.aviso) setUltima({ tono: "error", mensaje: `Revisa: el pedido ${r.numero} ${r.aviso}. Quita esta lectura del historial y pistoléalo en la otra sección.` });
       else setUltima({ tono: "ok", mensaje: `Pedido ${r.numero} · ${defTipo(tipo).etiqueta}` });
       router.refresh();
       campo.current?.focus();

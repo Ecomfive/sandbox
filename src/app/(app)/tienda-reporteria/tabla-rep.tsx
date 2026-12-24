@@ -6,7 +6,8 @@ import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "
 import { Paginacion } from "@/components/tabla/paginacion";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { anilloFoco } from "@/components/ui/field";
-import { celdaCsv, nombreArchivoCsv, type CeldaCsv } from "@/lib/tabla/csv";
+import { useToast } from "@/components/ui/toast";
+import { nombreArchivoCsv, type CeldaCsv } from "@/lib/tabla/csv";
 import { tamanoDePagina } from "@/lib/tabla/filas-por-pagina";
 import { calcularPagina } from "@/lib/tabla/paginacion";
 import { useFilasPorPagina } from "@/components/tabla/usar-filas-por-pagina";
@@ -24,6 +25,16 @@ export const dinero = (n: number | null | undefined) => (n === null || n === und
 export const cuantos = (n: number) => `${n} ${n === 1 ? "pedido" : "pedidos"}`;
 export const diaCorto = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "UTC" }) : "—");
 
+export const porciento = (parte: number, total: number) => (total > 0 ? `${((parte / total) * 100).toFixed(1)} %` : "—");
+
+/** Fechas, números enteros y montos van como tales en el Excel; lo demás, como texto. */
+function tipoDeColumna(valores: CeldaCsv[]): "texto" | "entero" | "dinero" | "fecha" {
+  const v = valores.filter((x) => x !== null && x !== undefined && x !== "");
+  if (!v.length) return "texto";
+  if (v.every((x) => typeof x === "number")) return v.every((x) => Number.isInteger(x)) ? "entero" : "dinero";
+  return v.every((x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x)) ? "fecha" : "texto";
+}
+
 /** La tabla de las pestañas de la Reportería: paginada, con «Descargar» lo que se ve. */
 export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, extra }: { clave: string; etiqueta: string; filas: T[]; columnas: ColumnaRep<T>[]; llave: (f: T) => string; vacio: string; extra?: ReactNode }) {
   const [pedida, setPedida] = useState(1);
@@ -31,22 +42,34 @@ export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, ex
   const pagina = calcularPagina(filas.length, tamanoDePagina(elegidas, 50), pedida);
   const visibles = useMemo(() => filas.slice(pagina.inicio, pagina.fin), [filas, pagina.inicio, pagina.fin]);
 
-  function descargar() {
-    const lineas = [columnas.map((c) => c.titulo), ...filas.map((f) => columnas.map((c) => c.valor(f)))].map((l) => l.map(celdaCsv).join(","));
-    const url = URL.createObjectURL(new Blob([`\uFEFF${lineas.join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = nombreArchivoCsv(clave, new Date());
-    a.click();
-    URL.revokeObjectURL(url);
+  const [bajando, setBajando] = useState(false);
+  const { mostrarToast } = useToast();
+  async function descargar() {
+    setBajando(true);
+    try {
+      const { filasAXlsx } = await import("@/lib/proveedor/excel");
+      const datos = filas.map((f) => columnas.map((c) => c.valor(f)));
+      const cols = columnas.map((c, i) => ({ titulo: c.titulo, tipo: tipoDeColumna(datos.map((d) => d[i])) }));
+      const archivo = await filasAXlsx(etiqueta, cols, datos.map((d) => d.map((v) => (typeof v === "number" || typeof v === "string" ? v : v === null || v === undefined ? null : String(v)))));
+      const url = URL.createObjectURL(new Blob([archivo as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombreArchivoCsv(clave, new Date()).replace(/\.csv$/, ".xlsx");
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      mostrarToast("No se pudo armar el Excel. Vuelve a intentarlo.", "destructive");
+    } finally {
+      setBajando(false);
+    }
   }
 
   return (
     <div className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">{extra}</div>
-        <button type="button" onClick={descargar} disabled={!filas.length} className={`min-h-9 rounded-md border border-border-control bg-card px-3 text-[13px] font-medium hover:bg-muted disabled:opacity-40 ${anilloFoco}`}>
-          Descargar
+        <button type="button" onClick={descargar} disabled={!filas.length || bajando} className={`min-h-9 rounded-md border border-border-control bg-card px-3 text-[13px] font-medium hover:bg-muted disabled:opacity-40 ${anilloFoco}`}>
+          {bajando ? "Preparando…" : "Descargar Excel"}
         </button>
       </div>
       {!filas.length ? (
