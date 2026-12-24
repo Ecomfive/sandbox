@@ -12,7 +12,7 @@ import { colorEstado, etiquetaEstado } from "../productos-test/def-productos-tes
 import { usd } from "../productos-test/informe";
 import { ETIQUETA_CLASE, ETIQUETA_TIPO, numeroProducto, TONO_CLASE, type FilaProducto } from "./def-producto";
 import { VistaRapidaProducto } from "./vista-rapida-producto";
-import { EtiquetasWms, InsigniaWmsResumen } from "@/components/wms/etiquetas-wms";
+import { EtiquetasWms, EtiquetasWmsDeVariantes } from "@/components/wms/etiquetas-wms";
 
 const entero = (n: number) => n.toLocaleString("es-PA", { maximumFractionDigits: 0 });
 
@@ -212,7 +212,7 @@ export function FilaProductoLista({ p, alAbrir }: { p: FilaProducto; alAbrir: ()
             )}
             {p.variantes.length > 0 && <span>{p.variantes.length} variantes</span>}
             <EtiquetasWms wms={p.wms} />
-            {p.wmsVariantes && <InsigniaWmsResumen {...p.wmsVariantes} />}
+            {p.wmsVariantes && <EtiquetasWmsDeVariantes {...p.wmsVariantes} />}
           </span>
         </span>
       </span>
