@@ -1,5 +1,6 @@
 // Reportería de pedidos (22 dic 2026): el pedido tal como lo leen sus pantallas. Se puede mandar al navegador.
 
+import type { Alerta } from "./alertas";
 import type { Cobro } from "./cobros";
 import type { Ciclo } from "./ciclo";
 import type { Salida } from "./salidas";
@@ -17,12 +18,15 @@ export interface LineaRep {
   /** Envío prioritario, garantía…: es un cargo, no mercancía. */
   servicio: boolean;
   costoUnitario: number | null;
+  /** Precio por unidad en Shopify, si se conoce. */
+  precio: number | null;
 }
 
 export interface CasoRep {
   id: string;
   tipos: string[];
   estado: string | null;
+  motivo: string | null;
   abierto: boolean;
   detalle: string | null;
   reembolso: number | null;
@@ -82,7 +86,11 @@ export interface PedidoRep {
   sinRetiro: boolean;
   cobro: Cobro;
   ciclo: Ciclo;
+  /** Lo que hay que revisar; puede ser más de una cosa. */
+  alertas: Alerta[];
   manual: ManualRep;
+  /** Lo que el cierre del repartidor deposita para la tienda, si se cobró en efectivo. */
+  cierreMonto: number | null;
   observacionesAbiertas: number;
 }
 

@@ -1,5 +1,5 @@
 import { contextoReporteria } from "@/lib/reporteria/contexto";
-import { cargarMes } from "@/lib/reporteria/datos";
+import { cargarMes, sinCostos } from "@/lib/reporteria/datos";
 import { MarcoReporteria } from "./marco";
 import { PedidosReporteria } from "./pedidos";
 
@@ -13,7 +13,7 @@ export default async function ReporteriaPage({ searchParams }: { searchParams: P
   const r = ctx.tienda && !ctx.importado ? await cargarMes(ctx.supabase, ctx.tienda, ctx.mes, ctx.hoy) : { pedidos: [], faltaMigracion: false, incompleto: false };
   return (
     <MarcoReporteria ctx={ctx} titulo="Reportería de pedidos" ruta="/tienda-reporteria" faltaMigracion={r.faltaMigracion} incompleto={r.incompleto}>
-      <PedidosReporteria key={`${ctx.tienda?.id}-${ctx.mes}`} pedidos={r.pedidos} permisos={ctx.permisos} conCostos={ctx.conCostos} />
+      <PedidosReporteria key={`${ctx.tienda?.id}-${ctx.mes}`} pedidos={ctx.conCostos ? r.pedidos : sinCostos(r.pedidos)} permisos={ctx.permisos} conCostos={ctx.conCostos} />
     </MarcoReporteria>
   );
 }

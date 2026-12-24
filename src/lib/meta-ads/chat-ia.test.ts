@@ -51,6 +51,21 @@ test("el contexto lleva el mes a mes, la entrega y el aviso de que el mes en cur
   assert.deepEqual(c.resumen.tiendas_de_las_cuentas, ["Oferfy"]);
 });
 
+test("lo que más vende por tipo de producto va aparte y recortado; un análisis guardado antes, sin eso, también sirve", () => {
+  const a = analisis();
+  const fila = (nombre: string) => ({ nombre, compras: 10, parte: 0.5, gasto: 50.4, cpa: 5.04, comprasEntregadas: 4.8, entregaReal: true });
+  const angulos = Array.from({ length: 8 }, (_, i) => fila(`Ángulo ${i + 1}`));
+  a.rankings = { ...a.rankings, angulos, porTipo: { suplemento: { angulos, ganchos: [fila("Pregunta")], formatos: [] } } };
+  const c = JSON.parse(contextoDeChat(a, [], "2026-12-24"));
+  assert.deepEqual(Object.keys(c.mas_ventas).sort(), ["angulos", "campanas", "formatos", "ganchos", "productos", "videos"]);
+  assert.equal(c.mas_ventas.angulos.length, 8);
+  assert.deepEqual(Object.keys(c.mas_ventas_por_tipo_de_producto), ["suplemento"]);
+  assert.equal(c.mas_ventas_por_tipo_de_producto.suplemento.angulos.length, 5);
+  assert.deepEqual(c.mas_ventas_por_tipo_de_producto.suplemento.ganchos[0], { nombre: "Pregunta", compras: 10, parte_del_total: 0.5, gasto_usd: 50, cpa: 5.04, entregadas_estimadas: 4.8 });
+  delete a.rankings.porTipo;
+  assert.equal(JSON.parse(contextoDeChat(a, [], "2026-12-24")).mas_ventas_por_tipo_de_producto, undefined);
+});
+
 test("el pedido manda las reglas (solo el JSON), la conversación y la pregunta", () => {
   const { instrucciones, texto } = pedidoChat(analisis(), ["Oferfy"], "2026-11-24", "¿Y por qué bajó?", [{ rol: "usuario", texto: "¿Qué empeoró?" }, { rol: "ia", texto: "El corrector." }]);
   assert.match(instrucciones, /SOLO con las estadísticas/);

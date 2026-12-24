@@ -75,6 +75,16 @@ export function normalizarNumero(texto: string): string | null {
   return limpio;
 }
 
+/**
+ * El aviso cuando una devolución se lee en la sección equivocada: dice qué debería ser según cómo salió el pedido. Null si cuadra o si no se sabe cómo
+ * salió (o si salió de las dos formas).
+ */
+export function avisoDeSeccion(tipo: TipoPistoleo, salio: { servientrega: boolean; ciudad: boolean }): string | null {
+  if (tipo === "devolucion_delivery" && salio.servientrega && !salio.ciudad) return "salió con Servientrega, no con un repartidor: va en «Devolución Servientrega»";
+  if (tipo === "devolucion_servientrega" && salio.ciudad && !salio.servientrega) return "salió con un repartidor, no con Servientrega: va en «Devolución delivery»";
+  return null;
+}
+
 export type TipoGuia = "recaudo" | "pagado" | "cambios";
 
 export const ETIQUETA_GUIA: Record<TipoGuia, string> = { recaudo: "Recaudo", pagado: "Pagado", cambios: "Cambios" };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COLUMNAS_GUIA, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
+import { avisoDeSeccion, COLUMNAS_GUIA, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
 
 test("la pistola: se limpia el número y se rechaza lo que no es un pedido", () => {
   assert.equal(normalizarNumero(" #1234 "), "1234");
@@ -62,4 +62,12 @@ test("historial por día, del más nuevo al más viejo, y conteos", () => {
   assert.equal(d[0].lecturas[0].leidoEn, "2026-12-22T16:00:00Z");
   assert.equal(conteoPorTipo(ls).asignacion_servientrega, 2);
   assert.equal(conteoPorTipo(ls).devolucion_delivery, 0);
+});
+
+test("avisa si una devolución se lee en la sección equivocada", () => {
+  assert.match(avisoDeSeccion("devolucion_delivery", { servientrega: true, ciudad: false })!, /Devolución Servientrega/);
+  assert.match(avisoDeSeccion("devolucion_servientrega", { servientrega: false, ciudad: true })!, /Devolución delivery/);
+  assert.equal(avisoDeSeccion("devolucion_servientrega", { servientrega: true, ciudad: true }), null);
+  assert.equal(avisoDeSeccion("devolucion_servientrega", { servientrega: false, ciudad: false }), null);
+  assert.equal(avisoDeSeccion("no_salio", { servientrega: true, ciudad: false }), null);
 });
