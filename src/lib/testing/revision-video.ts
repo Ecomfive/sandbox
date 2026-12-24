@@ -3,6 +3,8 @@
 // en Panamá. La IA mira el video entero (texto en pantalla, subtítulos, voz y empaque) y dice qué encontró; sin hallazgos es apto.
 // Lógica pura, con prueba: el pedido a Gemini y la lectura de su respuesta.
 
+import { EXPLICACION_GANCHO, TIPOS_GANCHO, ganchoTipoValido, type TipoGancho } from "@/lib/meta-ads/ganchos";
+
 export const TIPOS_HALLAZGO = ["pais", "precio", "oferta", "contacto", "marca"] as const;
 export type TipoHallazgo = (typeof TIPOS_HALLAZGO)[number];
 
@@ -30,6 +32,42 @@ export interface Hallazgo {
 export const esApto = (r: string | null | undefined): boolean => r === "apto" || r === "apto_a_mano";
 
 /** El pedido a Gemini: qué buscar y cómo contestar (JSON). */
+/** Una línea por tipo de gancho, para que la IA clasifique siempre con la misma lista. */
+const LISTA_GANCHOS = TIPOS_GANCHO.map((t) => `${t} (${EXPLICACION_GANCHO[t]})`).join("; ");
+
+/** El gancho de un video: lo que pasa en sus primeros segundos, clasificado en la lista de Anuncios Meta. */
+export interface GanchoVideo {
+  tipo: TipoGancho;
+  texto: string | null;
+}
+
+/** Lee el gancho de lo que contestó la IA ({ tipo, texto }); null si no hay o el tipo no es de la lista. */
+export function leerGancho(x: unknown): GanchoVideo | null {
+  if (!x || typeof x !== "object") return null;
+  const o = x as Record<string, unknown>;
+  const tipo = ganchoTipoValido(o.tipo);
+  return tipo ? { tipo, texto: limpiar(o.texto, 160) } : null;
+}
+
+/** El pedido solo del gancho (sin revisar país, precio ni oferta): para los videos que ya estaban revisados y todavía no tienen su gancho. */
+export function pedidoGanchoVideo(producto: string | null): string {
+  return [
+    `Este video es un anuncio${producto ? ` del producto «${producto.slice(0, 120)}»` : ""}. Clasifica su GANCHO: lo que pasa en sus primeros 3 segundos.`,
+    `Elige UNO de estos tipos: ${LISTA_GANCHOS}. Usa EXACTAMENTE el nombre del tipo; «otro» solo si de verdad no encaja.`,
+    'Contesta SOLO con JSON, sin texto fuera de él: {"gancho":{"tipo":"el tipo de gancho","texto":"lo que se ve o se dice en los primeros 3 segundos, literal y corto"}}.',
+  ].join("\n");
+}
+
+/** Lee la respuesta del pedido solo del gancho. null si no se entiende o el tipo no es de la lista. */
+export function leerSoloGancho(texto: string): GanchoVideo | null {
+  try {
+    const json = JSON.parse(texto.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")) as { gancho?: unknown } | null;
+    return json && typeof json === "object" ? leerGancho(json.gancho) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function pedidoRevisionVideo(producto: string | null): string {
   return [
     `Este video se va a usar como anuncio de prueba en Panamá${producto ? ` para el producto «${producto.slice(0, 120)}»` : ""}. Es de otra tienda, así que puede traer cosas que no sirven aquí.`,
@@ -41,7 +79,8 @@ export function pedidoRevisionVideo(producto: string | null): string {
     "- contacto: un teléfono, WhatsApp, página web, @usuario, código QR o «escríbenos al…».",
     "- marca: el nombre, logo o marca de agua de otra tienda, vendedor o creador (incluye la marca de agua de TikTok o CapCut con un @usuario). La marca del fabricante impresa en el propio producto NO cuenta.",
     "No anotes nada más. Si dudas si algo es un país o una oferta, anótalo.",
-    'Contesta SOLO con JSON, sin texto fuera de él: {"hallazgos":[{"tipo":"pais|precio|oferta|contacto|marca","texto":"lo que se ve o se oye, literal y corto","donde":"texto en pantalla|subtítulos|voz|empaque","segundo":4}]}. Si no hay nada, {"hallazgos":[]}.',
+    `Además, clasifica el GANCHO del video (lo que pasa en sus primeros 3 segundos) en UNO de estos tipos: ${LISTA_GANCHOS}. Usa EXACTAMENTE el nombre del tipo; «otro» solo si de verdad no encaja. En «texto» pon lo que se ve o se dice en esos segundos, literal y corto.`,
+    'Contesta SOLO con JSON, sin texto fuera de él: {"hallazgos":[{"tipo":"pais|precio|oferta|contacto|marca","texto":"lo que se ve o se oye, literal y corto","donde":"texto en pantalla|subtítulos|voz|empaque","segundo":4}],"gancho":{"tipo":"el tipo de gancho","texto":"lo de los primeros 3 segundos"}}. Si no hay hallazgos, "hallazgos":[].',
   ].join("\n");
 }
 
@@ -52,7 +91,7 @@ const limpiar = (x: unknown, max: number): string | null => {
 };
 
 /** Lee la respuesta de Gemini. null si no se entiende (se reintenta o queda el error). */
-export function leerRevision(texto: string): { revision: "apto" | "no_apto"; hallazgos: Hallazgo[] } | null {
+export function leerRevision(texto: string): { revision: "apto" | "no_apto"; hallazgos: Hallazgo[]; gancho: GanchoVideo | null } | null {
   let json: unknown;
   try {
     const limpio = texto.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -78,7 +117,8 @@ export function leerRevision(texto: string): { revision: "apto" | "no_apto"; hal
     hallazgos.push({ tipo: tipo as TipoHallazgo, texto: t, donde: limpiar(o.donde, 40), segundo: Number.isFinite(s) && s >= 0 && s < 36000 ? Math.round(s) : null });
     if (hallazgos.length >= 20) break;
   }
-  return { revision: hallazgos.length ? "no_apto" : "apto", hallazgos };
+  const gancho = !Array.isArray(json) && json && typeof json === "object" ? leerGancho((json as { gancho?: unknown }).gancho) : null;
+  return { revision: hallazgos.length ? "no_apto" : "apto", hallazgos, gancho };
 }
 
 /** Los hallazgos guardados (jsonb), revisados otra vez al leerlos. */

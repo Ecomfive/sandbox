@@ -450,6 +450,25 @@ export function sugerirParaProducto(producto: { nombre: string; categoria?: stri
   return algo ? sugerencia : null;
 }
 
+/** Los ganchos de video que venden en el tipo de un producto (para elegir los videos del banco), y los que casi no venden. */
+export interface RecomendacionDeGanchos {
+  tipo: FamiliaProducto;
+  etiqueta: string;
+  /** true = de su tipo de producto; false = todavía no hay datos de su tipo y son los generales. */
+  deSuTipo: boolean;
+  venden: CaraSugerida[];
+  /** Ganchos que nunca funcionaron en su tipo de producto. */
+  evitar: string[];
+}
+
+export function recomendarGanchos(producto: { nombre: string; categoria?: string | null }, s: SenalesDeVentas | null): RecomendacionDeGanchos | null {
+  const r = sugerirParaProducto(producto, s);
+  if (!r) return null;
+  const evitar = r.evitar.filter((e) => e.dimension === "Gancho").map((e) => e.nombre);
+  if (!r.ganchos.length && !evitar.length) return null;
+  return { tipo: r.tipo, etiqueta: r.etiqueta, deSuTipo: r.deSuTipo, venden: r.ganchos, evitar };
+}
+
 export interface TipoParaBuscar {
   tipo: FamiliaProducto;
   etiqueta: string;

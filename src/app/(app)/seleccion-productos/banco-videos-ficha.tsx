@@ -8,7 +8,9 @@ import { esApto, textoHallazgo } from "@/lib/testing/revision-video";
 import { FavoritoVideos } from "./favorito-videos";
 import type { FilaSeleccion } from "./def-seleccion";
 import { segundoDeCorte } from "@/lib/testing/cortar-video";
-import { cortarFinalVideoBanco, elegirVideoBanco, marcarVideoApto, quitarVideoBanco, revisarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
+import { resumirGanchos, valorDeGancho } from "@/lib/testing/ganchos-banco";
+import type { RecomendacionDeGanchos } from "@/lib/testing/senales-ventas";
+import { clasificarGanchoVideoBanco, cortarFinalVideoBanco, elegirVideoBanco, ganchosRecomendados, marcarVideoApto, quitarVideoBanco, revisarVideoBanco, videosDeSeleccion, type VideoBanco } from "./videos-actions";
 
 const hoyLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 const duracion = (s: number | null) => (s === null ? null : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
@@ -32,6 +34,9 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [revisando, setRevisando] = useState<Set<string>>(new Set());
   const [cola, setCola] = useState<{ hecho: number; total: number } | null>(null);
+  /** Los ganchos que venden en el tipo del producto (campañas y tests); null mientras carga o si todavía no hay con qué decirlo. */
+  const [recomDe, setRecom] = useState<{ id: string; r: RecomendacionDeGanchos | null } | null>(null);
+  const recom = recomDe?.id === fila.id ? recomDe.r : null;
 
   const cargar = useCallback(async () => {
     const r = await videosDeSeleccion(fila.id).catch(() => ({ error: "No se pudieron leer los videos." }));
@@ -46,6 +51,11 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
 
   useEffect(() => {
     let vivo = true;
+    void ganchosRecomendados(fila.id)
+      .then((r) => {
+        if (vivo) setRecom({ id: fila.id, r });
+      })
+      .catch(() => {});
     void videosDeSeleccion(fila.id)
       .catch(() => ({ error: "No se pudieron leer los videos." }))
       .then((r) => {
@@ -90,7 +100,7 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
       setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, revisionError: r.error } : x)) ?? vs);
       return null;
     }
-    setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, revision: r.revision, hallazgos: r.hallazgos, revisionError: null, elegido: r.revision === "no_apto" ? false : x.elegido } : x)) ?? vs);
+    setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, revision: r.revision, hallazgos: r.hallazgos, revisionError: null, elegido: r.revision === "no_apto" ? false : x.elegido, ganchoTipo: r.gancho?.tipo ?? x.ganchoTipo, ganchoTexto: r.gancho ? r.gancho.texto : x.ganchoTexto } : x)) ?? vs);
     return r.revision === "apto";
   }
 
@@ -106,6 +116,35 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
     setCola({ hecho: 0, total: lista.length });
     for (let i = 0; i < lista.length; i++) {
       await revisarUno(lista[i]);
+      setCola({ hecho: i + 1, total: lista.length });
+    }
+    setCola(null);
+    alCambiar();
+  }
+
+  /** Clasifica solo el gancho de un video ya revisado (sin volver a revisar país, precio ni oferta). Devuelve si se pudo. */
+  async function clasificarUno(v: VideoBanco): Promise<boolean> {
+    setRevisando((s) => new Set(s).add(v.id));
+    const r = await clasificarGanchoVideoBanco(v.id).catch(() => ({ error: "No se pudo clasificar." }));
+    setRevisando((s) => {
+      const n = new Set(s);
+      n.delete(v.id);
+      return n;
+    });
+    if ("error" in r) {
+      mostrarToast(r.error, "destructive");
+      return false;
+    }
+    setVideos((vs) => vs?.map((x) => (x.id === v.id ? { ...x, ganchoTipo: r.gancho.tipo, ganchoTexto: r.gancho.texto } : x)) ?? vs);
+    return true;
+  }
+
+  /** Clasifica el gancho, uno por uno, de los videos revisados que todavía no lo tienen. Se detiene si uno falla (casi siempre es la migración o Gemini). */
+  async function clasificarPendientes() {
+    const lista = (videos ?? []).filter((v) => v.url && v.revision && !v.ganchoTipo);
+    setCola({ hecho: 0, total: lista.length });
+    for (let i = 0; i < lista.length; i++) {
+      if (!(await clasificarUno(lista[i]))) break;
       setCola({ hecho: i + 1, total: lista.length });
     }
     setCola(null);
@@ -176,6 +215,8 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   const aptos = todos.filter((v) => v.url && esApto(v.revision)).length;
   const sinRevisar = todos.filter((v) => v.url && !v.revision).length;
   const porCortar = todos.filter(sePuedeCortar).length;
+  const sinGancho = todos.filter((v) => v.url && v.revision && !v.ganchoTipo).length;
+  const resumenGanchos = resumirGanchos(todos.map((v) => ({ ganchoTipo: v.ganchoTipo, elegido: v.elegido, apto: !!v.url && esApto(v.revision) })), recom);
   const hoy = hoyLocal();
   const chips: [Filtro, string][] = [
     ["todos", "Todos"],
@@ -216,6 +257,26 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
           {fila.adsAnunciantes !== null && <span>{fila.adsAnunciantes} anunciantes en Ads Library</span>}
           {fila.adsDiasMax !== null && <span>{fila.adsDiasMax} días el anuncio más viejo</span>}
         </p>
+      )}
+
+      {todos.length > 0 && recom && recom.venden.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-md border border-border bg-background px-3 py-2 text-xs">
+          <p className="m-0">
+            <b>Ganchos que más venden en {recom.etiqueta.toLowerCase()}:</b> {recom.venden.slice(0, 4).map((c) => `${c.nombre} (${c.nota})`).join(" · ")}
+          </p>
+          {!recom.deSuTipo && <p className="m-0 text-muted-foreground">Todavía no hay suficientes videos de {recom.etiqueta.toLowerCase()} en las campañas: son los ganchos de todos los productos.</p>}
+          {resumenGanchos.elegidos.length > 0 && (
+            <p className="m-0">
+              <b>En los elegidos:</b> {resumenGanchos.elegidos.map((e) => `${e.gancho} (${e.videos})`).join(" · ")}
+              {resumenGanchos.sinClasificar > 0 && <span className="text-muted-foreground"> · {resumenGanchos.sinClasificar} sin clasificar</span>}
+            </p>
+          )}
+          {resumenGanchos.consejos.map((c) => (
+            <p key={c} className="m-0 font-semibold text-privado">
+              {c}
+            </p>
+          ))}
+        </div>
       )}
 
       {videos === null ? (
@@ -269,6 +330,28 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
                     )}
                   </span>
                   <span className="text-muted-foreground">{detalle || " "}</span>
+                  {v.url &&
+                    (v.ganchoTipo ? (
+                      <span className="flex flex-col gap-0.5">
+                        <span>
+                          Gancho: <b>{v.ganchoTipo}</b>
+                          {recom && valorDeGancho(v.ganchoTipo, recom) === "vende" && <span className="font-semibold text-privado"> · ✓ vende en {recom.etiqueta.toLowerCase()}</span>}
+                          {recom && valorDeGancho(v.ganchoTipo, recom) === "no_vende" && <span className="text-muted-foreground"> · ↓ no ha funcionado en {recom.etiqueta.toLowerCase()}</span>}
+                        </span>
+                        {v.ganchoTexto && (
+                          <span className="truncate text-muted-foreground" title={v.ganchoTexto}>
+                            «{v.ganchoTexto}»
+                          </span>
+                        )}
+                      </span>
+                    ) : v.revision && puedeEscribir && !cola ? (
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        <span className="text-muted-foreground">Gancho sin clasificar</span>
+                        <button type="button" disabled={revisando.has(v.id)} onClick={() => void clasificarUno(v)} className={`font-semibold text-privado underline underline-offset-2 ${anilloFoco}`}>
+                          {revisando.has(v.id) ? "Mirando el video…" : "Ver su gancho"}
+                        </button>
+                      </span>
+                    ) : null)}
                   {v.url && (
                     <span className="mt-0.5 flex flex-col gap-0.5">
                       {revisando.has(v.id) ? (
@@ -355,6 +438,11 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
           {puedeEscribir && porCortar > 0 && (
             <button type="button" disabled={!!cola} onClick={() => void cortarPendientes()} className={`rounded-md border border-privado px-3 py-1.5 text-sm font-semibold text-privado hover:bg-privado/5 disabled:opacity-60 ${anilloFoco}`}>
               {cola ? `Cortando y revisando ${cola.hecho} de ${cola.total}…` : `Cortar el final y revisar ${porCortar === 1 ? "1 video" : `${porCortar} videos`}`}
+            </button>
+          )}
+          {puedeEscribir && sinGancho > 0 && (
+            <button type="button" disabled={!!cola} onClick={() => void clasificarPendientes()} className={`rounded-md border border-privado px-3 py-1.5 text-sm font-semibold text-privado hover:bg-privado/5 disabled:cursor-not-allowed disabled:opacity-60 ${anilloFoco}`}>
+              {cola ? `Mirando el gancho de ${cola.hecho} de ${cola.total}…` : `Ver el gancho de ${sinGancho === 1 ? "1 video" : `${sinGancho} videos`}`}
             </button>
           )}
           <a href="/creacion-ofertas" className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>

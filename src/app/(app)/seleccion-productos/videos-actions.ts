@@ -10,7 +10,9 @@ import { bajarVideo } from "@/lib/testing/bajar-video";
 import { analizarVideoConGemini } from "@/lib/meta-ads/gemini-video";
 import { ETIQUETA_ORIGEN, validarSenales, validarVideoLeido, VIDEOS_MAX_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
 import { cortarFinal, DURACION_MIN_CORTE, MARGEN_CORTE, segundoDeCorte } from "@/lib/testing/cortar-video";
-import { esApto, hallazgosGuardados, leerRevision, pedidoRevisionVideo, textoHallazgo, type Hallazgo, type RevisionVideo } from "@/lib/testing/revision-video";
+import { esApto, hallazgosGuardados, leerRevision, leerSoloGancho, pedidoGanchoVideo, pedidoRevisionVideo, textoHallazgo, type GanchoVideo, type Hallazgo, type RevisionVideo } from "@/lib/testing/revision-video";
+import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
+import { recomendarGanchos, type RecomendacionDeGanchos } from "@/lib/testing/senales-ventas";
 
 /**
  * El banco de videos de Selección (14 dic 2026): guardar los videos que leyó el favorito «Guardar videos», verlos en la ficha,
@@ -47,6 +49,9 @@ export interface VideoBanco {
   hallazgos: Hallazgo[];
   revisionError: string | null;
   revisadoPor: string | null;
+  /** El gancho de sus primeros segundos (migración 1216): null = todavía sin clasificar. */
+  ganchoTipo: string | null;
+  ganchoTexto: string | null;
 }
 
 async function seleccionPermitida(permitidos: string[] | null, id: string): Promise<boolean> {
@@ -170,7 +175,9 @@ export async function videosDeSeleccion(seleccionId: string): Promise<{ videos: 
   const BASE = "id, origen, url_origen, anunciante, activo_desde, anuncios_mismo_contenido, vistas, duracion_seg, archivo_ruta, error, elegido, creado_en";
   const pedir = (campos: string) => supabase.from(TABLA).select(campos).eq("seleccion_id", seleccionId).order("elegido", { ascending: false }).order("creado_en", { ascending: false }).limit(200);
   // Sin la migración 1030 los videos se ven igual, todos sin revisar.
-  let r = await pedir(`${BASE}, revision, hallazgos, revision_error, revisado_por_nombre`);
+  // Sin la migración 1216 los videos se ven sin gancho; sin la 1030, también sin revisión.
+  let r = await pedir(`${BASE}, revision, hallazgos, revision_error, revisado_por_nombre, gancho_tipo, gancho_texto`);
+  if (r.error && /gancho/i.test(r.error.message)) r = await pedir(`${BASE}, revision, hallazgos, revision_error, revisado_por_nombre`);
   if (r.error && falta1030(r.error.message)) r = await pedir(BASE);
   const { error } = r;
   const data = r.data as unknown as FilaVideo[] | null;
@@ -199,6 +206,8 @@ export async function videosDeSeleccion(seleccionId: string): Promise<{ videos: 
       hallazgos: hallazgosGuardados(v.hallazgos),
       revisionError: v.revision_error ?? null,
       revisadoPor: v.revisado_por_nombre ?? null,
+      ganchoTipo: v.gancho_tipo ?? null,
+      ganchoTexto: v.gancho_texto ?? null,
     })),
   };
 }
@@ -220,6 +229,8 @@ interface FilaVideo {
   hallazgos?: unknown;
   revision_error?: string | null;
   revisado_por_nombre?: string | null;
+  gancho_tipo?: string | null;
+  gancho_texto?: string | null;
 }
 
 async function videoPermitido(permitidos: string[] | null, id: string) {
@@ -280,7 +291,7 @@ export async function quitarVideoBanco(id: string): Promise<{ error?: string }> 
  * muestra un precio u oferta, o da el contacto o la marca de otra tienda. Sin hallazgos queda «apto»; con alguno, «no apto» y,
  * si estaba elegido, deja de ir al test. Uno por llamada (tarda de 20 a 60 segundos).
  */
-export async function revisarVideoBanco(id: string): Promise<{ revision: RevisionVideo; hallazgos: Hallazgo[] } | { error: string }> {
+export async function revisarVideoBanco(id: string): Promise<{ revision: RevisionVideo; hallazgos: Hallazgo[]; gancho: GanchoVideo | null } | { error: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   const v = await videoPermitido(usuario.paisesPermitidos, id);
   if (!v) return { error: "El video ya no existe." };
@@ -310,7 +321,9 @@ export async function revisarVideoBanco(id: string): Promise<{ revision: Revisio
   }
   const cambios: Record<string, unknown> = { revision: leida.revision, hallazgos: leida.hallazgos, revisado_en: new Date().toISOString(), revision_error: null, revisado_por_nombre: null };
   if (leida.revision === "no_apto" && v.elegido) cambios.elegido = false;
-  const { error } = await supabase.from(TABLA).update(cambios).eq("id", id);
+  // El gancho (migración 1216): si la columna no existe todavía, la revisión se guarda igual, sin él.
+  let { error } = await supabase.from(TABLA).update({ ...cambios, ...(leida.gancho ? { gancho_tipo: leida.gancho.tipo, gancho_texto: leida.gancho.texto } : {}) }).eq("id", id);
+  if (error && /gancho/i.test(error.message)) ({ error } = await supabase.from(TABLA).update(cambios).eq("id", id));
   if (error) return { error: falta1030(error.message) ? FALTA_1030 : "No se pudo guardar la revisión." };
   if (leida.revision === "no_apto") {
     await registrarAuditoria({
@@ -321,7 +334,50 @@ export async function revisarVideoBanco(id: string): Promise<{ revision: Revisio
     });
   }
   revalidatePath("/seleccion-productos");
-  return { revision: leida.revision, hallazgos: leida.hallazgos };
+  return { revision: leida.revision, hallazgos: leida.hallazgos, gancho: leida.gancho };
+}
+
+/**
+ * Clasifica solo el gancho de un video que ya estaba revisado (23 dic 2026, pedido de Jhokser: el banco recomienda los ganchos que venden en el tipo del producto, y los videos revisados antes
+ * no lo traían). Gemini mira el video y dice qué pasa en los primeros 3 segundos; no cambia si el video es apto. Uno por llamada.
+ */
+export async function clasificarGanchoVideoBanco(id: string): Promise<{ gancho: GanchoVideo } | { error: string }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  const v = await videoPermitido(usuario.paisesPermitidos, id);
+  if (!v) return { error: "El video ya no existe." };
+  if (!v.archivo_ruta) return { error: "Este video no tiene archivo: no se puede clasificar." };
+  const supabase = createServiceClient();
+  const [{ data: archivo, error: errorArchivo }, { data: producto }] = await Promise.all([
+    supabase.storage.from(BUCKET).download(v.archivo_ruta),
+    supabase.from(SELECCION).select("nombre").eq("id", v.seleccion_id).maybeSingle(),
+  ]);
+  if (errorArchivo || !archivo) return { error: "No se pudo abrir el archivo del video." };
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  const contexto = { operacion: "gancho_video_test", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: id };
+  const pedido = pedidoGanchoVideo(producto?.nombre ?? null);
+  const tipo = archivo.type?.startsWith("video/") ? archivo.type : "video/mp4";
+  let respuesta = await analizarVideoConGemini(bytes, tipo, pedido, contexto);
+  let gancho = "texto" in respuesta ? leerSoloGancho(respuesta.texto) : null;
+  if (!gancho && "texto" in respuesta) {
+    respuesta = await analizarVideoConGemini(bytes, tipo, pedido, contexto, 0.5);
+    gancho = "texto" in respuesta ? leerSoloGancho(respuesta.texto) : null;
+  }
+  if (!gancho) return { error: "error" in respuesta ? respuesta.error : "La IA no contestó en el formato esperado." };
+  const { error } = await supabase.from(TABLA).update({ gancho_tipo: gancho.tipo, gancho_texto: gancho.texto }).eq("id", id);
+  if (error) return { error: /gancho/i.test(error.message) ? "Falta correr la migración 1216 (gancho de los videos)." : "No se pudo guardar el gancho." };
+  revalidatePath("/seleccion-productos");
+  return { gancho };
+}
+
+/** Los ganchos que venden en el tipo del producto (y los que casi no), con lo que ya sabemos de campañas y tests; null si todavía no hay con qué decir algo. */
+export async function ganchosRecomendados(seleccionId: string): Promise<RecomendacionDeGanchos | null> {
+  const usuario = await requireModulo(MODULO);
+  if (!(await seleccionPermitida(usuario.paisesPermitidos, seleccionId))) return null;
+  const supabase = createServiceClient();
+  const { data } = await supabase.from(SELECCION).select("nombre, categoria, pais_id").eq("id", seleccionId).maybeSingle();
+  if (!data?.pais_id) return null;
+  const senales = await cargarSenalesDeVentas(supabase, String(data.pais_id)).catch(() => null);
+  return recomendarGanchos({ nombre: String(data.nombre ?? ""), categoria: (data.categoria as string | null) ?? null }, senales);
 }
 
 /** «Es apto igual»: alguien vio un video marcado como no apto y lo da por bueno (la IA se equivocó). Queda su nombre. */
