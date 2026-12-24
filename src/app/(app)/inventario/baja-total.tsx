@@ -99,7 +99,7 @@ export function BajaTotal({ skuId, nombre, alGuardar }: { skuId: string; nombre:
             <>
               <p className="m-0 text-[13px] text-muted-foreground">
                 Deja en cero el stock de {datos.producto.conVariantes ? "todas las variantes" : "este producto"} en las bodegas que elijas. Lo reservado para pedidos, dañado, retenido o en inspección no se toca: se resuelve en su propio lugar.
-                Cada {datos.producto.conVariantes ? "variante" : "producto"} y bodega queda anotado en la pestaña Defectuosos, con el motivo y tu nombre.
+                Cada {datos.producto.conVariantes ? "variante" : "producto"} y bodega queda anotado en la pestaña Defectuosos, con el motivo y tu nombre. En Panamá, de ahí quien puede la pasa a Finanzas.
               </p>
               <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
                 <legend className={`${labelClassSm} mb-1`}>Bodegas</legend>

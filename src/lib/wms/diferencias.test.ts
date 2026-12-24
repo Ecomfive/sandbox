@@ -164,3 +164,16 @@ test("baja de stock: se ve en el registro con su nombre, no se puede registrar a
   assert.equal(soloEnPanama("baja_total"), false);
   assert.equal(tratamientoDe({ origen: "baja_total", motivo: "baja_total", tienda: "ECOMFIVE", culpaNuestra: false, costo: 5, unidadesDelCaso: 100 }), "informativo");
 });
+
+test("pasar una baja de stock a Finanzas: lleva el origen y la tienda que la asume, y a Clicksi no se le asigna", () => {
+  const ok = leerMerma({ origen: "perdida", tienda: "Kenku", nota: "Baja de stock" });
+  assert.ok(!("error" in ok));
+  if ("error" in ok) return;
+  assert.equal(ok.origen, "perdida");
+  assert.equal(ok.asume, "Kenku");
+  assert.equal(ok.motivo, "faltante");
+  assert.equal(tratamientoDe({ origen: ok.origen, motivo: ok.motivo, tienda: ok.asume, asume: ok.asume, culpaNuestra: false, costo: 5, unidadesDelCaso: 3 }), "merma");
+  assert.ok("error" in leerMerma({ origen: "perdida", tienda: "Clicksi", nota: "Baja de stock" }));
+  assert.ok("error" in leerMerma({ origen: "", tienda: "Kenku", nota: "Baja de stock" }));
+  assert.ok("error" in leerMerma({ origen: "perdida", tienda: "", nota: "Baja de stock" }));
+});

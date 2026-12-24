@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { CamposMerma } from "@/components/inventario/campos-merma";
 import { SubirPruebas, type PruebaSubida } from "@/components/inventario/subir-pruebas";
 import { Badge } from "@/components/ui/badge";
 import { Campo } from "@/components/ui/campo-ficha";
@@ -9,14 +10,15 @@ import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaCrear } from "@/components/ui/ficha-crear";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { Seccion } from "@/components/ui/seccion-ficha";
+import { Ventana } from "@/components/ui/ventana";
 import { CampoSkuMaestro, ProveedorSkusMaestros, type OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
 import { useToast } from "@/components/ui/toast";
 import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
 import { formatearFecha } from "@/lib/formato";
 import { AlertaIcon, InventarioIcon, ProductoIcon } from "@/lib/nav-icons";
-import { MOTIVO_CORTO, tiendasDeDiferencia, esBajaTotal, esOrigenDePerdida, esSinRetiro, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, soloEnPanama, type Motivo } from "@/lib/wms/diferencias";
-import { anularDiferencia, prepararPruebasDiferencia, registrarDefectuoso } from "./registro-actions";
+import { MOTIVO_CORTO, leerMerma, tiendasDeDiferencia, esBajaTotal, esOrigenDePerdida, esSinRetiro, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, soloEnPanama, type Motivo } from "@/lib/wms/diferencias";
+import { anularDiferencia, pasarBajaAFinanzas, prepararPruebasDiferencia, registrarDefectuoso } from "./registro-actions";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
 /** Un registro como lo ve bodega: sin costos ni lo que decide Finanzas. */
@@ -37,6 +39,8 @@ export interface RegistroVista {
   por: string | null;
   pruebas: { url: string; video: boolean }[];
   anulado: boolean;
+  /** Una baja de stock que falta pasar a Finanzas (Panamá). */
+  porPasar: boolean;
   /** Lo puede anular quien lo mira (lo registró o está a cargo del inventario) y Finanzas todavía no lo trabajó. */
   anulable: boolean;
 }
@@ -46,12 +50,38 @@ export interface RegistroVista {
  * empacar, las devoluciones que vuelven dañadas y las muestras abiertas; en Panamá también faltantes, vencidos y lo sacado para fotos (22 dic 2026). Lo de una llegada lo anota Recepción y aparece
  * aquí solo. Si es de Clicksi, las pruebas son obligatorias. No se muestra ningún costo.
  */
-export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscribir, sinTabla, pais }: { registros: RegistroVista[]; opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[]; puedeEscribir: boolean; sinTabla: boolean; pais: string }) {
+export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscribir, sinTabla, pais, puedePasar }: { registros: RegistroVista[]; opciones: OpcionSkuMaestro[]; bodegas: { id: string; nombre: string }[]; puedeEscribir: boolean; sinTabla: boolean; pais: string; puedePasar: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, start] = useTransition();
   const [verAnulados, setVerAnulados] = useState(false);
   const visibles = registros.filter((r) => verAnulados || !r.anulado);
+  // «Pasar a Finanzas» para las bajas de stock: se marcan las líneas y se elige el origen y la tienda que la asume.
+  const porPasar = puedePasar ? registros.filter((r) => r.porPasar) : [];
+  const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
+  const [pasando, setPasando] = useState(false);
+  const [merma, setMerma] = useState({ origen: "", tienda: "" });
+  const [errorPase, setErrorPase] = useState<string | null>(null);
+  const marcadasVigentes = porPasar.filter((r) => marcadas.has(r.id));
+  const alternar = (id: string, marcada: boolean) =>
+    setMarcadas((antes) => {
+      const siguiente = new Set(antes);
+      if (marcada) siguiente.add(id);
+      else siguiente.delete(id);
+      return siguiente;
+    });
+  const pasar = () => {
+    const m = leerMerma({ ...merma, nota: "Baja de stock" });
+    if ("error" in m) return setErrorPase(m.error);
+    start(async () => {
+      const x = await pasarBajaAFinanzas({ ids: marcadasVigentes.map((r) => r.id), ...merma }).catch(() => ({ error: "No se pudo pasar a Finanzas." }) as { error?: string; mensaje?: string });
+      if (x.error) return setErrorPase(x.error);
+      mostrarToast(x.mensaje ?? "Pasada a Finanzas", "success");
+      setPasando(false);
+      setMarcadas(new Set());
+      router.refresh();
+    });
+  };
   const anular = (r: RegistroVista) => {
     if (!confirm(`¿Anular ${numeroDiferencia(r.numero)}? No devuelve unidades al inventario.`)) return;
     start(async () => {
@@ -73,6 +103,28 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
         </label>
         <div className="ml-auto">{puedeEscribir && !sinTabla && <RegistrarDefectuoso opciones={opciones} bodegas={bodegas} pais={pais} />}</div>
       </div>
+      {porPasar.length > 0 && !sinTabla && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm">
+          <span>
+            <b className="tabular-nums">{porPasar.length.toLocaleString("es-PA")}</b> {porPasar.length === 1 ? "línea de baja de stock espera" : "líneas de baja de stock esperan"} pasar a Finanzas
+          </span>
+          <button type="button" onClick={() => setMarcadas(marcadasVigentes.length === porPasar.length ? new Set() : new Set(porPasar.map((r) => r.id)))} className={`min-h-9 cursor-pointer rounded-md border border-border-control bg-card px-3 text-xs font-medium hover:bg-muted ${anilloFoco}`}>
+            {marcadasVigentes.length === porPasar.length ? "Quitar la marca a todas" : "Marcar todas"}
+          </button>
+          <button
+            type="button"
+            disabled={marcadasVigentes.length === 0}
+            onClick={() => {
+              setMerma({ origen: "", tienda: "" });
+              setErrorPase(null);
+              setPasando(true);
+            }}
+            className={`ml-auto min-h-9 cursor-pointer rounded-md bg-primario px-4 text-sm font-semibold text-white disabled:cursor-default disabled:opacity-50 ${anilloFoco}`}
+          >
+            Pasar a Finanzas{marcadasVigentes.length > 0 ? ` (${marcadasVigentes.length.toLocaleString("es-PA")})` : ""}
+          </button>
+        </div>
+      )}
       {sinTabla ? (
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm">
           Falta correr la migración 1035 en Supabase para registrar dañados y diferencias.
@@ -82,6 +134,11 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
           <table className="tabla-datos w-full min-w-[56rem] border-collapse text-sm">
             <thead>
               <tr className={claseFilaEncabezado}>
+                {porPasar.length > 0 && (
+                  <th scope="col" className={`${claseEncabezadoColumna} w-8`}>
+                    <span className="sr-only">Marcar para pasar a Finanzas</span>
+                  </th>
+                )}
                 <th scope="col" className={claseEncabezadoColumna}>N.º</th>
                 <th scope="col" className={claseEncabezadoColumna}>Fecha</th>
                 <th scope="col" className={claseEncabezadoColumna}>Origen</th>
@@ -96,13 +153,18 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
             <tbody>
               {visibles.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <td colSpan={porPasar.length > 0 ? 10 : 9} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     Todavía no hay registros.
                   </td>
                 </tr>
               )}
               {visibles.map((r) => (
                 <tr key={r.id} className={`border-b border-border align-top ${r.anulado ? "text-muted-foreground line-through" : ""}`}>
+                  {porPasar.length > 0 && (
+                    <td className={claseCeldaColumna}>
+                      {r.porPasar && <input type="checkbox" checked={marcadas.has(r.id)} onChange={(e) => alternar(r.id, e.target.checked)} aria-label={`Marcar ${numeroDiferencia(r.numero)} para pasar a Finanzas`} />}
+                    </td>
+                  )}
                   <td className={`${claseCeldaColumna} whitespace-nowrap font-medium`}>{numeroDiferencia(r.numero)}</td>
                   <td className={`${claseCeldaColumna} whitespace-nowrap`}>{formatearFecha(r.fecha)}</td>
                   <td className={claseCeldaColumna}>
@@ -116,6 +178,7 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
                   <td className={claseCeldaColumna}>{r.producto}</td>
                   <td className={`${claseCeldaColumna} text-right tabular-nums font-semibold`}>{r.unidades.toLocaleString("es-PA")}</td>
                   <td className={claseCeldaColumna}>
+                    {r.porPasar && <Badge tone="warning">Falta pasar a Finanzas</Badge>}
                     {!soloEnPanama(r.origen) && !esBajaTotal(r.origen) && <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>}
                     {r.descripcion && <span className="mt-0.5 block text-xs">{r.descripcion}</span>}
                   </td>
@@ -150,6 +213,48 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
           </table>
         </ContenedorTabla>
       )}
+      <Ventana abierto={pasando} alCerrar={() => !pendiente && setPasando(false)} titulo="Pasar a Finanzas" ancho="sm">
+        {pasando && (
+          <form
+            noValidate
+            className="flex flex-col gap-3 p-5 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              pasar();
+            }}
+          >
+            <ul className="m-0 flex max-h-40 list-none flex-col gap-0.5 overflow-y-auto rounded-lg border border-border p-2 text-xs">
+              {marcadasVigentes.map((r) => (
+                <li key={r.id} className="flex justify-between gap-3">
+                  <span className="min-w-0 truncate">{r.producto}</span>
+                  <span className="shrink-0 tabular-nums">{r.unidades.toLocaleString("es-PA")} u.</span>
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-xs text-muted-foreground">Llegan a Mermas por aprobar con este origen y esta tienda, y cada una conserva su motivo. El inventario no cambia: las unidades ya salieron.</p>
+            <CamposMerma
+              {...merma}
+              alCambiar={(m) => {
+                setMerma(m);
+                setErrorPase(null);
+              }}
+            />
+            {errorPase && (
+              <p role="alert" className="m-0 text-xs font-semibold text-destructive">
+                {errorPase}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPasando(false)} disabled={pendiente} className={`min-h-9 cursor-pointer rounded-md border border-border-control bg-card px-4 text-sm font-medium hover:bg-muted ${anilloFoco}`}>
+                Cancelar
+              </button>
+              <button type="submit" disabled={pendiente} className={`min-h-9 cursor-pointer rounded-md bg-primario px-4 text-sm font-semibold text-white disabled:cursor-default disabled:opacity-50 ${anilloFoco}`}>
+                {pendiente ? "Pasando…" : `Pasar ${marcadasVigentes.length.toLocaleString("es-PA")} ${marcadasVigentes.length === 1 ? "línea" : "líneas"}`}
+              </button>
+            </div>
+          </form>
+        )}
+      </Ventana>
     </section>
   );
 }
