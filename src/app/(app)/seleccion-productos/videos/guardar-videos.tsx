@@ -34,7 +34,7 @@ interface Resultado {
  * La lectura del favorito: qué videos trae, a qué producto de Selección van (uno que ya está o uno nuevo) y el guardado uno por uno
  * con su avance. El fragmento se borra de la dirección en cuanto se lee, para que recargar no vuelva a guardar lo mismo.
  */
-export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { productos: { id: string; etiqueta: string }[]; hoy: string; puedeEscribir: boolean; pais: string }) {
+export function GuardarVideos({ productos, hoy, puedeEscribir }: { productos: { id: string; etiqueta: string }[]; hoy: string; puedeEscribir: boolean }) {
   const [fase, setFase] = useState<Fase>({ tipo: "inicio" });
   const [producto, setProducto] = useState("");
   const [nombreNuevo, setNombreNuevo] = useState("");
@@ -224,7 +224,7 @@ export function GuardarVideos({ productos, hoy, puedeEscribir, pais }: { product
       ) : (
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1">
-            <span className={labelClass}>Producto de Selección ({pais})</span>
+            <span className={labelClass}>Producto de Selección</span>
             <select
               className={fieldClass}
               value={producto}

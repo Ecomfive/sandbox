@@ -1,7 +1,8 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
-import { getPaisActual } from "@/lib/pais";
+import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
+import { cargarOrigenes, COLUMNAS_ORIGEN } from "@/lib/testing/origen-seleccion-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { VistaOfertas, type ProductoOferta } from "./vista-ofertas";
 
@@ -12,20 +13,22 @@ export const dynamic = "force-dynamic";
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 /**
- * Testing Lab › Producción: los productos de Selección en «Crear oferta» (del país de la barra de arriba), cada uno con sus
+ * Testing Lab › Producción: los productos de Selección en «Crear oferta» (un solo panel para todos los países), cada uno con sus
  * ofertas (de 1 a 3: nombre, unidades y precio en dólares) y el margen frente al costo del proveedor.
  */
 export default async function CreacionOfertasPage() {
   const usuario = await requireModulo("creacion-ofertas");
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
-  const { data: filas, error } = await supabase
+  const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
+  let consulta = supabase
     .from("wms_seleccion_productos")
-    .select("id, numero, nombre, fuente, codigo_fuente, foto_url, costo_proveedor, precio_venta, url_pagina")
-    .eq("pais_id", pais.id)
+    .select(`id, numero, nombre, fuente, codigo_fuente, foto_url, costo_proveedor, precio_venta, url_pagina, notas, ${COLUMNAS_ORIGEN}`)
     .eq("estado", "crear_oferta")
     .order("numero", { ascending: false })
     .limit(500);
+  if (visibles) consulta = consulta.in("pais_id", visibles);
+  const { data: filas, error } = await consulta;
+  const origenes = await cargarOrigenes(supabase, filas ?? []);
   const ids = (filas ?? []).map((f) => f.id);
   const { data: ofertas, error: errorOfertas } = ids.length
     ? await supabase.from("wms_seleccion_ofertas").select("id, seleccion_id, orden, nombre, unidades, precio, notas").in("seleccion_id", ids).order("orden")
@@ -48,6 +51,8 @@ export default async function CreacionOfertasPage() {
     nombre: f.nombre,
     fuente: f.fuente,
     codigoFuente: f.codigo_fuente,
+    origenPais: origenes.get(f.id)?.pais ?? null,
+    proveedor: origenes.get(f.id)?.proveedor ?? null,
     foto: f.foto_url,
     costo: num(f.costo_proveedor),
     precioReferencia: num(f.precio_venta),

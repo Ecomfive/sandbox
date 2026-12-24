@@ -115,7 +115,7 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
         {principal}
         <EtiquetaTest g={g} />
         {g.canales >= 3 && <span className="et canal">En {g.canales} canales</span>}
-        {g.enSeleccion && <EnlaceSeleccion codigo={g.enSeleccion} pais={g.pais} />}
+        {g.enSeleccion && <EnlaceSeleccion codigo={g.enSeleccion} />}
       </div>
       {g.fotoDice && <div className="comparar">En la foto dice: {g.fotoDice}</div>}
       {g.pareceA && <div className="comparar">Se parece a lo nuestro: {g.pareceA}. Revísalo antes de mandarlo.</div>}

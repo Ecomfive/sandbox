@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { OrigenProducto } from "@/components/testing/origen-producto";
 import { Button } from "@/components/ui/button";
 import { fieldClassSm } from "@/components/ui/field";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
@@ -23,6 +24,8 @@ export interface ProductoOferta {
   nombre: string;
   fuente: string;
   codigoFuente: string;
+  origenPais: string | null;
+  proveedor: string | null;
   foto: string | null;
   /** Costo del proveedor por unidad, en dólares. */
   costo: number | null;
@@ -192,6 +195,9 @@ function TarjetaProducto({ producto, puedeEscribir }: { producto: ProductoOferta
           </h2>
           <p className="text-xs text-muted-foreground tabular-nums">
             SEL-{String(producto.numero).padStart(4, "0")} · {producto.codigoFuente} · Costo {usd(producto.costo)} por unidad · Precio de referencia {usd(producto.precioReferencia)}
+          </p>
+          <p className="m-0 text-xs text-muted-foreground">
+            <OrigenProducto pais={producto.origenPais} proveedor={producto.proveedor} enLinea />
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">

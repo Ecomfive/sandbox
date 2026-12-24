@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { OrigenProducto } from "@/components/testing/origen-producto";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 import { HistorialGenerico } from "@/components/ui/historial-generico";
@@ -200,6 +201,12 @@ export function FichaSeleccion({
     >
       {fila && (
         <div ref={raiz} className="flex flex-1 flex-col">
+          {(fila.origenPais || fila.proveedor) && (
+            <p className="m-0 flex items-center gap-2 border-b border-border px-5 py-3 text-sm">
+              <span className="text-muted-foreground">Viene de</span>
+              <OrigenProducto pais={fila.origenPais} proveedor={fila.proveedor} enLinea />
+            </p>
+          )}
           <AvisosFila fila={fila} />
           <BancoVideosFicha fila={fila} puedeEscribir={puedeEscribir} alCambiar={() => setVersionHistorial((v) => v + 1)} />
           {puedeEscribir ? (

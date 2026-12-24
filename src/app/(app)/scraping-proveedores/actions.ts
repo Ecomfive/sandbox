@@ -1,5 +1,6 @@
 "use server";
 
+import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
@@ -149,7 +150,7 @@ export async function obtenerHistorialProducto(productoId: string): Promise<{ ev
 
 /**
  * «Enviar a Selección»: crea una fila de Selección de productos por cada producto (fuente Scraping de proveedores, su
- * correlativo SP-0001, en el país del proveedor y con sus precios pasados a dólares). Llega **Seleccionado**; si ya se testeó
+ * correlativo SP-0001, en el panel único de Selección y con sus precios pasados a dólares). Llega **Seleccionado**; si ya se testeó
  * o ya está en Producto llega **Descartado** con la nota del motivo. Un producto ya enviado no se vuelve a crear. Hasta 100.
  */
 export async function enviarASeleccion(ids: string[]): Promise<{ error?: string; enviados?: number; descartados?: number; yaEstaban?: number }> {
@@ -183,7 +184,8 @@ export async function enviarASeleccion(ids: string[]): Promise<{ error?: string;
     const moneda = monedaDePais(prov.pais);
     const visto = yaTuvimos(p.nombre, p.foto_huella, indice);
     filas.push({
-      pais_id: pais,
+      // Todo cae en el mismo panel (Panamá); el país del proveedor queda en su producto de Scraping.
+      pais_id: await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais),
       nombre: p.nombre,
       estado: visto ? "descartado" : "seleccionado",
       motivo_descarte: visto ? motivoYaVisto(visto) : null,

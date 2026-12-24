@@ -1,0 +1,42 @@
+// Un solo panel (24 dic 2026, Hernán): todo lo que se elige en una fuente (Tu Winner, competencia, scraping, sugerencias) cae en la misma
+// Selección y se trabaja para Panamá, aunque el producto venga de Guatemala. El país de la fila es donde se va a testear (lo heredan la
+// oferta, la landing y el test); de qué país y proveedor vino se saca de su fuente y se muestra aparte. Lógica pura, con prueba.
+
+import { DESTINO_TEST } from "@/lib/productos-test/crear-meta";
+
+/** El país donde se testea todo lo elegido: el mismo donde se crean las campañas de test. */
+export const PAIS_DEL_PANEL: string = DESTINO_TEST.pais;
+
+export interface OrigenSeleccion {
+  /** El código del país de donde vino («GT»), o null si se creó a mano. */
+  pais: string | null;
+  proveedor: string | null;
+}
+
+export interface FilaConOrigen {
+  id: string;
+  fuente: string;
+  notas: string | null;
+  tuwinner_clave: string | null;
+  competencia_clave: string | null;
+  scraping_producto_id: string | null;
+  sugerencia_id: string | null;
+}
+
+const limpio = (v: string | null | undefined): string | null => {
+  const t = (v ?? "").trim();
+  return t && t !== "—" ? t : null;
+};
+
+/** Lo que dice la propia fila, sin ir a la fuente: la clave de Tu Winner trae el país, y las notas con las que llegó, el proveedor. Sirve si el producto ya no está en su fuente. */
+export function origenDeLaFila(f: FilaConOrigen): OrigenSeleccion {
+  const notas = f.notas ?? "";
+  const deTuWinner = /^([A-Z]{2})\|/.exec(f.tuwinner_clave ?? "")?.[1] ?? null;
+  const deCompetencia = f.fuente === "competencia" ? (/^Competencia en \S+ ([A-Z]{2}):/.exec(notas)?.[1] ?? null) : null;
+  return { pais: deTuWinner ?? deCompetencia, proveedor: limpio(/(?:^|· |: )proveedor (.+?)(?= · |$)/im.exec(notas)?.[1]) };
+}
+
+/** Lo de la fuente manda; lo que no traiga, lo de la fila. */
+export function unirOrigen(deFuente: Partial<OrigenSeleccion> | undefined, deFila: OrigenSeleccion): OrigenSeleccion {
+  return { pais: limpio(deFuente?.pais)?.toUpperCase() ?? deFila.pais, proveedor: limpio(deFuente?.proveedor) ?? deFila.proveedor };
+}

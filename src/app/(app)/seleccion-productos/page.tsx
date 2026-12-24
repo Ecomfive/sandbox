@@ -2,6 +2,8 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
+import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
+import { cargarOrigenes, COLUMNAS_ORIGEN, paisDelPanel } from "@/lib/testing/origen-seleccion-datos";
 import { cargarRepetidos } from "@/lib/scraping/referencias";
 import { PanelVentas } from "@/components/testing/panel-ventas";
 import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
@@ -12,7 +14,6 @@ import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automa
 import { ajusteAdsLibrary } from "@/lib/testing/banco-videos";
 import { esApto } from "@/lib/testing/revision-video";
 import type { FilaSeleccion } from "./def-seleccion";
-import { OtrosPaises } from "./otros-paises";
 import { TablaSeleccion } from "./tabla-seleccion";
 
 export const metadata = { title: "Selección de productos" };
@@ -26,20 +27,24 @@ const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 /**
  * Testing Lab › Selección: el tablero donde caen los candidatos de las fuentes (o los que se crean a mano) y se decide
- * cuáles se testean. Va por el país de la barra de arriba, como Test productos y Filtro de productos.
+ * cuáles se testean. Es un solo panel para todos los países (24 dic 2026, Hernán): no depende de la barra de arriba; cada fila dice de qué
+ * país y proveedor vino, y todo se trabaja para Panamá.
  */
 export default async function SeleccionProductosPage({ searchParams }: { searchParams: Promise<{ abrir?: string }> }) {
   const { abrir } = await searchParams;
   const usuario = await requireModulo("seleccion-productos");
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
+  const [panel, visibles] = await Promise.all([paisDelPanel(supabase), idsPaisesPermitidos(supabase, usuario.paisesPermitidos)]);
+  // El país donde se testea: de ahí salen las probabilidades y lo que se vende hoy.
+  const pais = panel ?? (await getPaisActual(supabase));
+  let consulta = supabase
+    .from("wms_seleccion_productos")
+    .select(`id, numero, nombre, estado, fuente, codigo_fuente, fecha_captacion, foto_url, url_pagina, url_ad_library, costo_proveedor, precio_venta, categoria, responsable_id, notas, creado_en, motivo_descarte, precio_original, moneda_original, ${COLUMNAS_ORIGEN}, perfiles!wms_seleccion_productos_responsable_id_fkey(nombre, email)`)
+    .order("numero", { ascending: false })
+    .limit(1000);
+  if (visibles) consulta = consulta.in("pais_id", visibles);
   const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn, testsHechos, adsR, videosBanco] = await Promise.all([
-    supabase
-      .from("wms_seleccion_productos")
-      .select("id, numero, nombre, estado, fuente, codigo_fuente, fecha_captacion, foto_url, url_pagina, url_ad_library, costo_proveedor, precio_venta, categoria, responsable_id, notas, creado_en, motivo_descarte, precio_original, moneda_original, perfiles!wms_seleccion_productos_responsable_id_fkey(nombre, email)")
-      .eq("pais_id", pais.id)
-      .order("numero", { ascending: false })
-      .limit(1000),
+    consulta,
     supabase.from("perfiles").select("id, nombre, email").eq("activo", true).order("nombre"),
     // Las categorías que ya usan Test productos y la propia Selección, para sugerirlas al escribir.
     supabase.from("wms_productos_test").select("categoria").not("categoria", "is", null).limit(1000),
@@ -50,7 +55,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       supabase.from("wms_productos_test").select("estado, categoria, metrica_oferta").eq("pais_id", pais.id).in("estado", ["winner", "enviado_a_compras", "fallido"]).order("id").range(desde, hasta),
     ).catch(() => []),
     // Banco de videos (migración 1022): las señales de Ads Library y los videos de cada fila. Sin la migración, la tabla sale igual.
-    supabase.from("wms_seleccion_productos").select("id, ads_anunciantes, ads_dias_max").eq("pais_id", pais.id).not("ads_leido_en", "is", null).limit(1000),
+    supabase.from("wms_seleccion_productos").select("id, ads_anunciantes, ads_dias_max").not("ads_leido_en", "is", null).limit(1000),
     // Con la revisión (migración 1030) se cuentan los aptos; sin ella, todos los que tienen archivo cuentan como sin revisar.
     traerTodasLasFilas<{ seleccion_id: string; elegido: boolean; archivo_ruta: string | null; revision?: string | null }>((desde, hasta) =>
       supabase.from("testing_videos").select("seleccion_id, elegido, archivo_ruta, revision").order("id").range(desde, hasta),
@@ -60,14 +65,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       ).catch(() => []),
     ),
   ]);
-  // Lo que hay en los demás países (24 dic 2026, Hernán: mandó ganadores de Guatemala y aquí no los veía): sin los descartados y solo de sus países.
-  const { data: deOtros } = await supabase.from("wms_seleccion_productos").select("id, paises(codigo, nombre)").neq("pais_id", pais.id).neq("estado", "descartado").order("id").limit(1000);
-  const porPais = new Map<string, { codigo: string; nombre: string; total: number }>();
-  for (const f of deOtros ?? []) {
-    const p = (Array.isArray(f.paises) ? f.paises[0] : f.paises) as { codigo: string; nombre: string } | null;
-    if (!p || (usuario.paisesPermitidos && !usuario.paisesPermitidos.includes(p.codigo))) continue;
-    porPais.set(p.codigo, { ...p, total: (porPais.get(p.codigo)?.total ?? 0) + 1 });
-  }
+  const origenes = await cargarOrigenes(supabase, filasR.data ?? []);
   const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
   const videosDe = new Map<string, { total: number; elegidos: number; aptos: number }>();
   for (const v of videosBanco) {
@@ -112,6 +110,8 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       estado: f.estado,
       fuente: f.fuente,
       codigoFuente: f.codigo_fuente,
+      origenPais: origenes.get(f.id)?.pais ?? null,
+      proveedor: origenes.get(f.id)?.proveedor ?? null,
       fechaCaptacion: f.fecha_captacion,
       fotoUrl: f.foto_url,
       urlPagina: f.url_pagina,
@@ -143,7 +143,6 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Selección de productos" oculto />
-      <OtrosPaises actual={pais.nombre} paises={[...porPais.values()].sort((a, b) => b.total - a.total)} />
       <PanelVentas senales={senales} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["buscar", "productos", "apagados", "tests"]} titulo="Qué buscar: lo que se vende hoy y lo que han dado los tests" />
       <TablaSeleccion
         filas={filas}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { OrigenProducto } from "@/components/testing/origen-producto";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
@@ -97,6 +98,7 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
         </span>
       ),
     },
+    { id: "origen", label: "Viene de", ocultable: true, render: (f) => <OrigenProducto pais={f.origenPais} proveedor={f.proveedor} /> },
     {
       id: "probWinner",
       label: "Prob. winner",

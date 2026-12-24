@@ -1,5 +1,6 @@
 "use server";
 
+import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
@@ -126,7 +127,8 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")
     .insert({
-      pais_id: paisFila.id,
+      // Todo cae en el mismo panel (Panamá); de qué país vino queda en `tuwinner_clave`.
+      pais_id: await paisParaSeleccion(supabase, u.paisesPermitidos, paisFila.id as string),
       nombre: p.nombre,
       estado: "seleccionado",
       fuente: "tu_winner",

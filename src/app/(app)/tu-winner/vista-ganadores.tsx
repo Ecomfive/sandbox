@@ -47,7 +47,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
     setEnviando(null);
     if ("codigo" in r) {
       setEnviadas((e) => ({ ...e, [k]: r.codigo }));
-      return mostrarToast(`${r.codigo} quedó en Selección de productos, en ${NOMBRE_PAIS[x.pais]}.`);
+      return mostrarToast(`${r.codigo} quedó en Selección de productos.`);
     }
     if (/^Ya /.test(r.error)) return setTenemos((e) => ({ ...e, [k]: r.error }));
     mostrarToast(r.error, "destructive");
@@ -158,7 +158,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
                   !x.enSeleccion &&
                   (enviadas[`${x.pais}|${x.dropiId}`] ? (
                     <div className="etiquetas">
-                      <EnlaceSeleccion codigo={enviadas[`${x.pais}|${x.dropiId}`]} pais={x.pais} />
+                      <EnlaceSeleccion codigo={enviadas[`${x.pais}|${x.dropiId}`]} />
                     </div>
                   ) : tenemos[`${x.pais}|${x.dropiId}`] ? (
                     <div className="comparar">{tenemos[`${x.pais}|${x.dropiId}`]}</div>

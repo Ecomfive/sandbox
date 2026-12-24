@@ -2,7 +2,7 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { hoyEnPanama } from "@/lib/meta-ads/sincronizar";
-import { getPaisActual } from "@/lib/pais";
+import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroSeleccion } from "../def-seleccion";
 import { GuardarVideos } from "./guardar-videos";
@@ -22,13 +22,16 @@ export const maxDuration = 300;
 export default async function GuardarVideosPage() {
   const usuario = await requireModulo("seleccion-productos");
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
-  const { data } = await supabase.from("wms_seleccion_productos").select("id, numero, nombre").eq("pais_id", pais.id).neq("estado", "descartado").order("numero", { ascending: false }).limit(1000);
+  // El panel es uno solo para todos los países.
+  const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
+  let consulta = supabase.from("wms_seleccion_productos").select("id, numero, nombre").neq("estado", "descartado").order("numero", { ascending: false }).limit(1000);
+  if (visibles) consulta = consulta.in("pais_id", visibles);
+  const { data } = await consulta;
   const productos = (data ?? []).map((p) => ({ id: p.id as string, etiqueta: `${numeroSeleccion(p.numero as number)} ${p.nombre as string}` }));
   return (
     <Pagina ancho="angosta" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Guardar videos" />
-      <GuardarVideos productos={productos} hoy={hoyEnPanama()} puedeEscribir={!usuario.modulosSoloLectura.includes("seleccion-productos")} pais={pais.nombre} />
+      <GuardarVideos productos={productos} hoy={hoyEnPanama()} puedeEscribir={!usuario.modulosSoloLectura.includes("seleccion-productos")} />
     </Pagina>
   );
 }

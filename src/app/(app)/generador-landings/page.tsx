@@ -6,7 +6,10 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { etiquetaAngulo, etiquetaEstadoLanding, normalizarImagenes, numeroLanding } from "@/lib/landings/landing";
-import { getPaisActual } from "@/lib/pais";
+import { OrigenProducto, nombreDePais } from "@/components/testing/origen-producto";
+import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
+import { PAIS_DEL_PANEL } from "@/lib/testing/origen-seleccion";
+import { cargarOrigenes, COLUMNAS_ORIGEN } from "@/lib/testing/origen-seleccion-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { BotonesCrearLanding, BotonLandingSuelta } from "./botones-crear";
 
@@ -18,24 +21,27 @@ const TONO_ESTADO: Record<string, Tone> = { borrador: "neutral", lista: "success
 const fecha = (iso: string) => new Date(iso).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" });
 
 /**
- * Testing Lab › Producción: las landings del país de la barra de arriba y, debajo, los productos de Creación de ofertas (o ya
+ * Testing Lab › Producción: todas las landings, en un solo panel para todos los países (24 dic 2026), y, debajo, los productos de Creación de ofertas (o ya
  * en test) que todavía no tienen landing, para crearla desde cero o tomando otra como modelo.
  */
 export default async function GeneradorLandingsPage() {
   const usuario = await requireModulo("generador-landings");
   const puedeEscribir = !usuario.modulosSoloLectura.includes("generador-landings");
   const supabase = createServiceClient();
-  const pais = await getPaisActual(supabase);
-  const [landingsR, productosR] = await Promise.all([
-    supabase.from("landings").select("id, numero, nombre, modo, angulo, estado, imagenes, seleccion_id, actualizado_en").eq("pais_id", pais.id).order("actualizado_en", { ascending: false }).limit(500),
-    supabase
-      .from("wms_seleccion_productos")
-      .select("id, numero, nombre, estado, foto_url, codigo_fuente")
-      .eq("pais_id", pais.id)
-      .in("estado", ["crear_oferta", "en_test"])
-      .order("numero", { ascending: false })
-      .limit(500),
-  ]);
+  const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
+  let deLandings = supabase.from("landings").select("id, numero, nombre, modo, angulo, estado, imagenes, seleccion_id, actualizado_en, paises(codigo)").order("actualizado_en", { ascending: false }).limit(500);
+  let deProductos = supabase
+    .from("wms_seleccion_productos")
+    .select(`id, numero, nombre, estado, fuente, notas, foto_url, codigo_fuente, ${COLUMNAS_ORIGEN}`)
+    .in("estado", ["crear_oferta", "en_test"])
+    .order("numero", { ascending: false })
+    .limit(500);
+  if (visibles) {
+    deLandings = deLandings.in("pais_id", visibles);
+    deProductos = deProductos.in("pais_id", visibles);
+  }
+  const [landingsR, productosR] = await Promise.all([deLandings, deProductos]);
+  const origenes = await cargarOrigenes(supabase, productosR.data ?? []);
 
   if (landingsR.error) {
     return (
@@ -71,6 +77,7 @@ export default async function GeneradorLandingsPage() {
             {landings.map((l) => {
               const portada = normalizarImagenes(l.imagenes, l.id).portada.ruta;
               const src = portada ? url.get(portada) : null;
+              const codigoPais = ((Array.isArray(l.paises) ? l.paises[0] : l.paises) as { codigo: string } | null)?.codigo ?? null;
               return (
                 <li key={l.id}>
                   <Link href={`/generador-landings/${l.id}`} className="group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground">
@@ -84,6 +91,7 @@ export default async function GeneradorLandingsPage() {
                         <Badge tone={TONO_ESTADO[l.estado] ?? "neutral"}>{etiquetaEstadoLanding(l.estado)}</Badge>
                         <Badge tone="neutral">{l.modo === "clonar" ? "Clonada" : "Desde cero"}</Badge>
                         <Badge tone="neutral">{etiquetaAngulo(l.angulo)}</Badge>
+                        {codigoPais && codigoPais !== PAIS_DEL_PANEL && <Badge tone="neutral">{nombreDePais(codigoPais)}</Badge>}
                       </span>
                     </div>
                   </Link>
@@ -92,7 +100,7 @@ export default async function GeneradorLandingsPage() {
             })}
           </ul>
         ) : (
-          <p className="rounded-[10px] border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Todavía no hay landings en {pais.nombre}.</p>
+          <p className="rounded-[10px] border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Todavía no hay landings.</p>
         )}
       </section>
 
@@ -109,6 +117,9 @@ export default async function GeneradorLandingsPage() {
                   <span className="truncate font-medium">{p.nombre}</span>
                   <span className="text-xs text-muted-foreground tabular-nums">
                     SEL-{String(p.numero).padStart(4, "0")} · {p.codigo_fuente} · {p.estado === "en_test" ? "En test" : "Crear oferta"}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    <OrigenProducto pais={origenes.get(p.id)?.pais ?? null} proveedor={origenes.get(p.id)?.proveedor ?? null} enLinea />
                   </span>
                 </div>
                 {puedeEscribir && <BotonesCrearLanding seleccionId={p.id} nombre={p.nombre} />}

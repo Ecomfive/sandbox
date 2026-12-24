@@ -1,5 +1,6 @@
 "use server";
 
+import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoriaLote } from "@/lib/auditoria";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
@@ -145,11 +146,13 @@ export async function cambiarEstadoSugerencia(ids: string[], estado: string): Pr
   const vinculos = new Map<string, string>();
   if (estado === "seleccionado") {
     const indice = await cargarReferencias(supabase);
+    // Todo cae en el mismo panel (Panamá); el país del cliente queda en su sugerencia.
+    const panel = await paisParaSeleccion(supabase, usuario.paisesPermitidos, "");
     const filas = cambian.map((s) => {
       const d = (Array.isArray(s.dropshippers) ? s.dropshippers[0] : s.dropshippers) as { codigo: string | null; nombre: string } | null;
       const visto = yaTuvimos(s.nombre, null, indice);
       return {
-        pais_id: s.pais_id,
+        pais_id: panel || s.pais_id,
         nombre: s.nombre,
         estado: visto ? "descartado" : "seleccionado",
         motivo_descarte: visto ? motivoYaVisto(visto) : null,

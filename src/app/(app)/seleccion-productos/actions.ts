@@ -1,5 +1,6 @@
 "use server";
 
+import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
@@ -120,7 +121,7 @@ async function leerDatos(formData: FormData) {
 /**
  * Crea una fila a mano: siempre «Manual», con el siguiente MAN-0001. Lo que sale de una fuente (Drop Killer, Tu Winner,
  * Scraping) se crea en su módulo y se envía desde ahí, para que quede en la base de esa fuente y no se duplique. Arranca
- * «Seleccionado», en el país de la barra de arriba; si ya se testeó o ya está en Producto arranca «Descartado» con el motivo. Devuelve el error como valor: en producción Next.js oculta el mensaje de
+ * «Seleccionado», en el panel único (Panamá); si ya se testeó o ya está en Producto arranca «Descartado» con el motivo. Devuelve el error como valor: en producción Next.js oculta el mensaje de
  * una excepción.
  */
 export async function crearSeleccion(formData: FormData): Promise<{ error?: string; id?: string; descartado?: boolean }> {
@@ -139,7 +140,7 @@ export async function crearSeleccion(formData: FormData): Promise<{ error?: stri
     .from(ENTIDAD)
     .insert({
       ...leido.datos,
-      pais_id: pais.id,
+      pais_id: await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais.id),
       fuente,
       codigo_fuente: codigo,
       estado: visto ? "descartado" : "seleccionado",

@@ -322,8 +322,6 @@ export interface FilaCanales {
   pais: PaisTuWinner;
   dropiId: string;
   enSeleccion: string | null;
-  /** El país donde está esa fila de Selección. */
-  enSeleccionPais: PaisTuWinner | null;
   miembros: { pais: PaisTuWinner; dropiId: string }[];
 }
 
@@ -377,7 +375,6 @@ export async function cargarCanales(supabase: SupabaseClient, ganadores: Record<
         pais: g.miembros[0].pais,
         dropiId: g.miembros[0].dropiId,
         enSeleccion: miembros.map((m) => m.enSeleccion).find(Boolean) ?? null,
-        enSeleccionPais: miembros.find((m) => m.enSeleccion)?.pais ?? null,
         miembros: g.miembros.map((m) => ({ pais: m.pais, dropiId: m.dropiId })),
       };
       fila.canales = [...PAISES_TUWINNER.map((p) => fila.ventas[p]), fila.competencia, fila.scraping, fila.anuncios, fila.dropKiller, fila.sugerencias].filter((x) => x > 0).length;

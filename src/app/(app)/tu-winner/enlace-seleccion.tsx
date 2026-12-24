@@ -1,31 +1,10 @@
-"use client";
+import Link from "next/link";
 
-import { useTransition } from "react";
-import { setPaisActual } from "@/lib/pais-actions";
-import { NOMBRE_PAIS } from "./formato";
-import type { PaisTuWinner } from "@/lib/tuwinner/tuwinner";
-
-/**
- * «En Selección · TW-0001 · Guatemala»: abre Selección en el país donde quedó (24 dic 2026, Hernán: mandó cuatro ganadores de Guatemala y
- * no los veía, porque Selección muestra solo el país de la barra de arriba).
- */
-export function EnlaceSeleccion({ codigo, pais }: { codigo: string; pais: PaisTuWinner }) {
-  const [abriendo, empezar] = useTransition();
+/** «En Selección · TW-0001»: abre Selección de productos, el mismo panel para todos los países (24 dic 2026). */
+export function EnlaceSeleccion({ codigo }: { codigo: string }) {
   return (
-    <button
-      type="button"
-      className="et canal"
-      style={{ cursor: "pointer", border: 0, font: "inherit", fontSize: 11.5, fontWeight: 600 }}
-      title={`Abrir Selección de productos en ${NOMBRE_PAIS[pais]}`}
-      disabled={abriendo}
-      onClick={() =>
-        empezar(async () => {
-          await setPaisActual(pais, false);
-          window.location.assign("/seleccion-productos");
-        })
-      }
-    >
-      {abriendo ? "Abriendo…" : `En Selección · ${codigo} · ${NOMBRE_PAIS[pais]} →`}
-    </button>
+    <Link href="/seleccion-productos" className="et canal" title="Abrir Selección de productos">
+      En Selección · {codigo} →
+    </Link>
   );
 }

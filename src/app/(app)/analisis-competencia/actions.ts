@@ -1,5 +1,6 @@
 "use server";
 
+import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
@@ -179,7 +180,8 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")
     .insert({
-      pais_id: pais.id,
+      // Todo cae en el mismo panel (Panamá); de qué país vino queda en `competencia_clave` y en las notas.
+      pais_id: await paisParaSeleccion(supabase, u.paisesPermitidos, pais.id),
       nombre: p.nombre,
       estado: "seleccionado",
       fuente: "competencia",

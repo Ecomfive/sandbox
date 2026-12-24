@@ -1,3 +1,4 @@
+import { nombreDePais } from "@/components/testing/origen-producto";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
 
 /** Una fila de Selección de productos: un candidato que salió de una fuente o se creó a mano. No es un producto de Producto. */
@@ -10,6 +11,9 @@ export interface FilaSeleccion {
   fuente: string;
   /** El correlativo que trae de su fuente (DK-0012); a mano, MAN-0001. */
   codigoFuente: string;
+  /** El país de donde vino («GT») y su proveedor; null si se creó a mano. */
+  origenPais: string | null;
+  proveedor: string | null;
   fechaCaptacion: string;
   fotoUrl: string | null;
   urlPagina: string | null;
@@ -99,6 +103,8 @@ export const DEF_SELECCION: DefTabla<FilaSeleccion> = {
       ordenGrupos: FUENTES.map((x) => x.valor),
       colorValor: colorFuente,
     },
+    { id: "origen", etiqueta: "País de origen", tipo: "seleccion", valores: (f) => [nombreDePais(f.origenPais) ?? SIN_VALOR], etiquetaSinValor: "Agregado a mano", agrupable: true },
+    { id: "proveedor", etiqueta: "Proveedor", tipo: "texto", valor: (f) => f.proveedor ?? "" },
     { id: "categoria", etiqueta: "Categoría", tipo: "seleccion", valores: (f) => [f.categoria ?? SIN_VALOR], etiquetaSinValor: "Sin categoría", agrupable: true },
     { id: "responsable", etiqueta: "Responsable", tipo: "seleccion", valores: (f) => [f.responsableNombre ?? SIN_VALOR], etiquetaSinValor: "Sin responsable", agrupable: true },
     { id: "fechaCaptacion", etiqueta: "Fecha de captación", tipo: "fecha", valor: (f) => f.fechaCaptacion },
