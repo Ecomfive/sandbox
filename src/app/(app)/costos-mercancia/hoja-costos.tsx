@@ -19,7 +19,8 @@ import { Ventana } from "@/components/ui/ventana";
 import { usePuedeAbrir } from "@/components/modulos-contexto";
 import { useToast } from "@/components/ui/toast";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
-import { fechaCorta } from "@/lib/af4/fecha";
+import { fechaCorta, hoyPanama } from "@/lib/af4/fecha";
+import { precioVigente, type PrecioVigencia } from "@/lib/finanzas/precios-tienda";
 import { dinero, entero, SIN_DATO } from "@/lib/af4/formato";
 import { usd4 } from "./formato";
 import { numeroProducto } from "@/lib/wms/codigos-producto";
@@ -63,7 +64,7 @@ interface Contexto {
   /** Precio de venta a Kenku y ClickSi por producto, y el costo vigente de cada producto para su margen. */
   precios: PreciosTienda;
   vigente: (skuId: string) => number | null;
-  ponerPrecio: (skuId: string, tienda: TiendaPrecio, precio: number | null) => void;
+  ponerPrecios: (skuId: string, tienda: TiendaPrecio, historial: PrecioVigencia[]) => void;
 }
 
 /** Se puede cambiar: con permiso, y si llegó en un mes ya cerrado, solo un administrador. */
@@ -173,69 +174,113 @@ function CeldaAsociado({ fila, campo, ctx }: { fila: FilaHojaVista; campo: Campo
   );
 }
 
-/** El precio de venta de un producto a una tienda: el mismo en todas las filas del producto, editable con un clic. */
+/** El precio de venta de un producto a una tienda: el vigente hoy, el mismo en todas sus filas. Se cambia (con su fecha) en una ventana. */
 function CeldaPrecio({ fila, tienda, ctx }: { fila: FilaHojaVista; tienda: TiendaPrecio; ctx: Contexto }) {
-  const precio = ctx.precios[fila.skuId]?.[tienda] ?? null;
-  const [editando, setEditando] = useState(false);
-  const [texto, setTexto] = useState("");
-  const [pendiente, start] = useTransition();
-  const { mostrarToast } = useToast();
-  const cancelado = useRef(false);
+  const historial = ctx.precios[fila.skuId]?.[tienda] ?? [];
+  const hoy = hoyPanama();
+  const precio = precioVigente(historial, hoy);
+  const proximo = [...historial].reverse().find((p) => p.desde > hoy);
+  const [abierta, setAbierta] = useState(false);
   const nombre = TIENDAS_PRECIO.find((t) => t.id === tienda)!.etiqueta;
   const margen = margenSobrePrecio(precio, ctx.vigente(fila.skuId));
   const mostrar = (
     <span className="flex flex-col items-end">
       <span className={claseCifra}>{precio ? usd(precio) : SIN_DATO}</span>
       {margen !== null && <span className={`text-xs ${margen < 0 ? "text-destructive" : "text-muted-foreground"}`}>margen {margen.toLocaleString("es-PA", { maximumFractionDigits: 1 })} %</span>}
+      {proximo && <span className="text-xs text-muted-foreground">cambia el {fechaCorta(proximo.desde)}</span>}
     </span>
   );
-  if (!ctx.puedeEscribir) return mostrar;
-  const guardar = () => {
-    setEditando(false);
-    if (cancelado.current) return void (cancelado.current = false);
-    const previo = precio;
-    const n = Number(texto.replace(/[^0-9.,]/g, "").replace(",", "."));
-    ctx.ponerPrecio(fila.skuId, tienda, texto.trim() === "" ? null : Number.isFinite(n) ? Math.round(n * 100) / 100 : previo);
+  if (!ctx.puedeEscribir && historial.length === 0) return mostrar;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAbierta(true)}
+        aria-label={`Precio de venta a ${nombre} de ${fila.producto}: ${precio ? usd(precio) : "sin precio"}. ${ctx.puedeEscribir ? "Cambiar y ver historial" : "Ver historial"}`}
+        className={`w-full min-w-16 rounded px-1.5 py-0.5 text-right hover:bg-accent ${anilloFoco}`}
+      >
+        {mostrar}
+      </button>
+      {abierta && <VentanaPrecio fila={fila} tienda={tienda} ctx={ctx} alCerrar={() => setAbierta(false)} />}
+    </>
+  );
+}
+
+/** El precio nuevo con su fecha de vigencia y, debajo, todos los anteriores (no se borran). */
+function VentanaPrecio({ fila, tienda, ctx, alCerrar }: { fila: FilaHojaVista; tienda: TiendaPrecio; ctx: Contexto; alCerrar: () => void }) {
+  const historial = ctx.precios[fila.skuId]?.[tienda] ?? [];
+  const hoy = hoyPanama();
+  const actual = precioVigente(historial, hoy);
+  const vigente = historial.find((p) => p.desde <= hoy);
+  const [texto, setTexto] = useState(actual ? String(actual) : "");
+  const [desde, setDesde] = useState(hoy);
+  const [pendiente, start] = useTransition();
+  const { mostrarToast } = useToast();
+  const nombre = TIENDAS_PRECIO.find((t) => t.id === tienda)!.etiqueta;
+  const guardar = (e: React.FormEvent) => {
+    e.preventDefault();
     start(async () => {
-      const r = await guardarPrecioTienda(fila.skuId, tienda, texto);
-      if ("error" in r) {
-        ctx.ponerPrecio(fila.skuId, tienda, previo);
-        mostrarToast(r.error, "destructive");
-      } else ctx.ponerPrecio(fila.skuId, tienda, r.precio);
+      const r = await guardarPrecioTienda(fila.skuId, tienda, texto, desde);
+      if ("error" in r) return void mostrarToast(r.error, "destructive");
+      ctx.ponerPrecios(fila.skuId, tienda, r.historial);
+      alCerrar();
     });
   };
-  if (editando)
-    return (
-      <input
-        autoFocus
-        inputMode="decimal"
-        aria-label={`Precio de venta a ${nombre} de ${fila.producto} (USD)`}
-        className={`w-24 rounded border border-border-control bg-background px-1.5 py-0.5 text-right text-sm ${claseCifra} ${anilloFoco}`}
-        value={texto}
-        placeholder="0.00"
-        onChange={(e) => setTexto(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") {
-            cancelado.current = true;
-            (e.target as HTMLInputElement).blur();
-          }
-        }}
-        onBlur={guardar}
-      />
-    );
   return (
-    <button
-      type="button"
-      onClick={() => {
-        setTexto(precio ? String(precio) : "");
-        setEditando(true);
-      }}
-      aria-label={`Precio de venta a ${nombre} de ${fila.producto}: ${precio ? usd(precio) : "sin precio"}. Editar`}
-      className={`w-full min-w-16 rounded px-1.5 py-0.5 text-right hover:bg-accent ${anilloFoco} ${pendiente ? "opacity-60" : ""}`}
-    >
-      {mostrar}
-    </button>
+    <Ventana abierto alCerrar={alCerrar} titulo={`Precio ${nombre} · ${fila.producto}`} ancho="sm">
+      <div className="flex flex-col gap-4 text-sm">
+        {ctx.puedeEscribir && (
+          <form onSubmit={guardar} className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground">Precio (USD)</span>
+                <input autoFocus inputMode="decimal" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="0.00" className={`${fieldClass} text-right ${claseCifra}`} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-muted-foreground">Vigente desde</span>
+                <input type="date" required value={desde} onChange={(e) => setDesde(e.target.value)} className={fieldClass} />
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Cada pedido toma el precio vigente a su fecha; los anteriores a la primera fecha quedan sin precio. Para corregir un precio, usa su misma fecha. Vacío = desde esa fecha no tiene precio.
+            </p>
+            <button type="submit" disabled={pendiente} className={`self-end rounded-md bg-primario px-4 py-1.5 text-sm font-medium text-white disabled:opacity-60 ${anilloFoco}`}>
+              {pendiente ? "Guardando…" : "Guardar"}
+            </button>
+          </form>
+        )}
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted-foreground uppercase">Historial</span>
+          {historial.length === 0 ? (
+            <span className="text-muted-foreground">Todavía no tiene precio.</span>
+          ) : (
+            <ul className="divide-y divide-border">
+              {historial.map((p) => (
+                <li key={p.desde}>
+                  <button
+                    type="button"
+                    disabled={!ctx.puedeEscribir}
+                    onClick={() => {
+                      setDesde(p.desde);
+                      setTexto(p.precio === null ? "" : String(p.precio));
+                    }}
+                    className={`flex w-full items-center justify-between gap-3 rounded px-1 py-1.5 text-left enabled:hover:bg-accent ${anilloFoco}`}
+                  >
+                    <span>
+                      Desde {fechaCorta(p.desde)}
+                      {p === vigente && <span className="ml-2 rounded-full bg-primario-suave px-2 py-px text-[11px] text-primario">vigente hoy</span>}
+                      {p.desde > hoy && <span className="ml-2 text-[11px] text-muted-foreground">programado</span>}
+                      {p.por && <span className="block text-xs text-muted-foreground">{p.por}</span>}
+                    </span>
+                    <span className={claseCifra}>{p.precio === null ? "sin precio" : usd(p.precio)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Ventana>
   );
 }
 
@@ -1049,13 +1094,7 @@ export function HojaCostos({
     abrirCompra: setCompra,
     precios,
     vigente: (skuId) => resumen[skuId]?.vigente ?? null,
-    ponerPrecio: (skuId, tienda, precio) =>
-      setPrecios((p) => {
-        const actual = { ...(p[skuId] ?? {}) };
-        if (precio === null) delete actual[tienda];
-        else actual[tienda] = precio;
-        return { ...p, [skuId]: actual };
-      }),
+    ponerPrecios: (skuId, tienda, historial) => setPrecios((p) => ({ ...p, [skuId]: { ...(p[skuId] ?? {}), [tienda]: historial } })),
   };
   const filasDeCompra = compra ? vistas.filter((v) => codigoComparable(v.codigoCompra) === codigoComparable(compra.codigoCompra)) : [];
 
