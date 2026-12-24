@@ -1,6 +1,6 @@
 // Test productos › Por lanzar (15 dic 2026, fase 4 del Testing Lab): los productos enviados a Test que todavía no tienen campaña,
-// con lo que les falta para lanzarse y lo que el sistema va a crear en Meta. Por ahora el sistema NO escribe en Meta: la pestaña
-// arma y revisa el test; la campaña se crea cuando Meta dé el permiso de escritura y Jhokser confirme la configuración.
+// con lo que les falta para lanzarse y lo que el sistema va a crear en Meta. Lo que se le manda a Meta está en `crear-meta.ts` y el
+// orden en que se crea, siempre en pausa, en `lanzar-meta.ts`.
 // Lógica pura, con prueba.
 
 import { VIDEOS_MAX_TEST, VIDEOS_MIN_TEST } from "@/lib/testing/banco-videos";

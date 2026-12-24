@@ -197,7 +197,7 @@ const patronDe = (v: string) => new RegExp(`^${escapar(v).replace("\\{X\\}", "([
 const TODAS = SERVICIOS_CONEXION.flatMap((s) => [...s.campos.map((c) => c.variable), ...(s.inventa ?? [])]).map(patronDe);
 /** Otras variables que en Vercel también son conexiones del Espacio 1, aunque no se ofrezcan en la pantalla. */
 const OTRAS_DEL_PRINCIPAL =
-  /^(CHATGPT_API_KEY|CHATMAID_DESDE_.+|D360_(API_KEY|WEBHOOK_CLAVE|NUMERO|SANDBOX)|WHATSAPP_(TOKEN|WABA_ID|APP_SECRET|VERIFY_TOKEN|API_URL|API_TOKEN|INSTANCIA)|SHOPIFY_(TIENDAS|ADMIN_TOKEN|WEBHOOK_SECRET)|SMTP_(HOST|PORT))$/;
+  /^(CHATGPT_API_KEY|META_ADS_ESCRITURA_TOKEN|CHATMAID_DESDE_.+|D360_(API_KEY|WEBHOOK_CLAVE|NUMERO|SANDBOX)|WHATSAPP_(TOKEN|WABA_ID|APP_SECRET|VERIFY_TOKEN|API_URL|API_TOKEN|INSTANCIA)|SHOPIFY_(TIENDAS|ADMIN_TOKEN|WEBHOOK_SECRET)|SMTP_(HOST|PORT))$/;
 
 /** ¿Esta variable es una conexión de un espacio (y por eso nunca se comparte)? */
 export const esDeConexion = (variable: string): boolean => TODAS.some((p) => p.test(variable)) || OTRAS_DEL_PRINCIPAL.test(variable);

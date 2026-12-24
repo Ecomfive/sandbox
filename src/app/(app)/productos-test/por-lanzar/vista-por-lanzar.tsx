@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CrearCampana } from "./crear-campana";
 import { anilloFoco } from "@/components/ui/field";
 import { SugerenciaDeProducto } from "@/components/testing/panel-ventas";
 import type { SenalesDeVentas } from "@/lib/testing/senales-ventas";
@@ -21,6 +22,12 @@ export interface TestPorLanzar {
   videos: { id: string; origen: OrigenVideo; anunciante: string | null; duracionSeg: number | null; url: string | null; sirve: boolean }[];
   listo: boolean;
   requisitos: Requisito[];
+  /** El texto del anuncio: el que se usó o uno sugerido con la landing. */
+  texto: string;
+  /** Lo que ya se creó en Meta desde aquí. */
+  meta: { terminada: boolean; fija: boolean; url: string | null; error: string | null } | null;
+  /** Una campaña que alguien pegó a mano en el test. */
+  campanaAMano: string | null;
 }
 
 const usd = (n: number) => `${n.toLocaleString("es-PA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
@@ -29,9 +36,9 @@ const etiqueta = "block text-[11px] uppercase tracking-wide text-muted-foregroun
 
 /**
  * Por lanzar (prototipo de la fase 4 llevado al sistema, 15 dic 2026): la lista de productos enviados a Test sin campaña, con lo
- * que les falta, y a la derecha lo que se va a crear en Meta. El botón de crear queda apagado hasta conectar Meta con escritura.
+ * que les falta, y a la derecha lo que se va a crear en Meta. «Crear en Meta (en pausa)» es `crear-campana.tsx`.
  */
-export function VistaPorLanzar({ tests, pais, senales }: { tests: TestPorLanzar[]; pais: string; senales: SenalesDeVentas | null }) {
+export function VistaPorLanzar({ tests, pais, senales, sinCrear }: { tests: TestPorLanzar[]; pais: string; senales: SenalesDeVentas | null; sinCrear: string | null }) {
   const [selId, setSelId] = useState<string | null>(tests.find((t) => t.listo)?.id ?? tests[0]?.id ?? null);
   const sel = tests.find((t) => t.id === selId) ?? null;
   const listos = tests.filter((t) => t.listo).length;
@@ -65,7 +72,7 @@ export function VistaPorLanzar({ tests, pais, senales }: { tests: TestPorLanzar[
                 >
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="font-semibold">{t.nombre}</span>
-                    {t.listo && <span className="shrink-0 text-xs font-semibold text-privado">Listo</span>}
+                    {(t.meta || t.listo) && <span className="shrink-0 text-xs font-semibold text-privado">{t.meta?.terminada ? "Creada en pausa" : t.meta ? "A medias" : "Listo"}</span>}
                   </span>
                   <span className="text-xs text-muted-foreground">{[t.codigo, t.categoria].filter(Boolean).join(" · ")}</span>
                   <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
@@ -182,19 +189,7 @@ export function VistaPorLanzar({ tests, pais, senales }: { tests: TestPorLanzar[
               <p className="m-0 px-4 py-4 text-sm text-muted-foreground">Todavía no hay videos elegidos para este test.</p>
             )}
 
-            <div className={`mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 ${sel.listo ? "bg-privado/5" : ""}`}>
-              <p className="m-0 max-w-xl text-sm">
-                {sel.listo
-                  ? `Listo: se crearía 1 campaña con ${conjuntosTest().length} conjuntos y ${sel.videos.length} videos en cada uno (${sel.videos.length * conjuntosTest().length} anuncios), ${PRESUPUESTO_DIARIO_TEST} USD al día, en pausa, para revisarla antes de activarla. Crearla desde aquí se habilita al conectar Meta con permiso de escritura.`
-                  : `Falta: ${sel.requisitos
-                      .filter((r) => !r.ok)
-                      .map((r) => r.texto.toLowerCase())
-                      .join(" · ")}.`}
-              </p>
-              <button type="button" disabled title="Se habilita al conectar Meta con permiso de escritura" className="min-h-11 cursor-not-allowed rounded-md border border-border px-4 text-sm font-semibold text-muted-foreground">
-                Crear en Meta (en pausa)
-              </button>
-            </div>
+            <CrearCampana key={sel.id} test={sel} sinCrear={sinCrear} />
           </section>
         )}
       </div>
