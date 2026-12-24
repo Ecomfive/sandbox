@@ -1,4 +1,4 @@
--- Multiinquilino · paso 1 de 3 (22 dic 2026): el núcleo de los espacios de trabajo («Tiendas Latam | Mi Reto Digital», «Tiendas Latam 2»…).
+-- Multiinquilino · paso 1 de 3 (22 dic 2026): el núcleo de los espacios de trabajo.
 -- Solo AÑADE: no cambia lo que ve ni hace nadie hoy. Todo lo que existe pasa a ser el Espacio 1 (id fijo ...0001) y todas las personas activas
 -- entran a él con el rol que ya tienen. Un espacio nuevo nace vacío. Se hace en tres pasos para no pasar el tiempo límite del editor SQL:
 --   1200 (esta): tablas de espacios y miembros, roles por espacio, función del espacio del token y disparadores que mantienen al día el Espacio 1.
@@ -33,7 +33,7 @@ alter table workspace_miembros enable row level security;
 alter table perfiles add column if not exists admin_plataforma boolean not null default false;
 
 -- 2. El Espacio 1: todo lo de hoy.
-insert into workspaces (id, nombre) values ('00000000-0000-4000-8000-000000000001', 'Tiendas Latam | Mi Reto Digital') on conflict (id) do nothing;
+insert into workspaces (id, nombre) values ('00000000-0000-4000-8000-000000000001', 'Ecomfive') on conflict (id) do nothing;
 
 -- 3. Los roles pasan a ser de cada espacio (el nombre se repite entre espacios: «Administrador» existe en todos).
 alter table roles add column if not exists workspace_id uuid not null default '00000000-0000-4000-8000-000000000001' references workspaces(id);

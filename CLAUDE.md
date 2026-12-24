@@ -92,7 +92,7 @@ convenciones técnicas del código.
 
 - **Espacios de trabajo** (22 dic 2026, pedido de Hernán: una app para varias proveedurías; migraciones 1200–1209, reversas en `supabase/rollbacks/`; código en `src/lib/espacios/`). **Apagado** hasta poner
   `MULTIESPACIO_ACTIVO=1`; crear espacios pide además `MULTIESPACIO_CREAR=1`. Lo de hoy es el Espacio 1; un espacio nuevo nace vacío. La base separa con RLS (cabecera `x-espacio` → `espacio_pre_peticion()` →
-  rol `app_espacio`) y el servidor otra vez en `createServiceClient()`. Al escribir código nuevo: (1) **una tabla nueva**: antes de correr las 1200–1208, volver a correr `scripts/multiespacio/generar-migraciones.mts`
+  rol `app_espacio`) y el servidor otra vez en `createServiceClient()`. Al escribir código nuevo: (1) **una tabla nueva**: antes de correr las que faltan (la 1200, la 1201 y la 1202 ya están corridas y no se cambian: `CORRIDAS`), volver a correr `scripts/multiespacio/generar-migraciones.mts`
   y `generar-unicas.mts`; después, terminar su migración con `select espacio_proteger('tabla');`. (2) Un cron exporta `enCadaEspacio("<su carpeta>", atenderGet)` y su carpeta va en una tarea de
   `TAREAS_ESPACIO` (`catalogo-conexiones.ts`); un webhook, `enEspacioDelAviso(<de quién es>, atenderPost)`. (3) Lo guardado en memoria del servidor lleva
   `prefijoDelEspacio()` en la clave. (4) `createServiceClientGlobal()` solo en los archivos permitidos. (5) **Ninguna clave de una

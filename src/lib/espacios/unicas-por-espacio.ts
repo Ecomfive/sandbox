@@ -143,6 +143,8 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   qbo_mapeo: [["cuenta_id"]],
   qbo_pyg_mensual: [["periodo","clase_id","cuenta_id"]],
   qbo_ventas_mensual: [["periodo","tipo"]],
+  rep_permisos_respaldo: [["origen","id"]],
+  rep_prefactura: [["huella"]],
   respaldo_dropi_unidades_vinculos_1061: [["publicacion_id"]],
   respaldo_dropi_vinculos_1074: [["publicacion_id"]],
   retiros: [["pais_id","plataforma_id","dropi_id"],["numero_correlativo"]],

@@ -1,6 +1,4 @@
 -- Reversa de 1204_espacios_columnas_4.sql: quita `workspace_id` y su índice de esas tablas.
-drop index if exists "ia_consumo_config_ws_idx";
-alter table "ia_consumo_config" drop column if exists workspace_id;
 drop index if exists "ia_creditos_ws_idx";
 alter table "ia_creditos" drop column if exists workspace_id;
 drop index if exists "instagram_capturas_ws_idx";
@@ -145,4 +143,10 @@ drop index if exists "qbo_conexion_ws_idx";
 alter table "qbo_conexion" drop column if exists workspace_id;
 drop index if exists "qbo_cuentas_ws_idx";
 alter table "qbo_cuentas" drop column if exists workspace_id;
+drop index if exists "qbo_mapeo_ws_idx";
+alter table "qbo_mapeo" drop column if exists workspace_id;
+drop index if exists "qbo_pyg_mensual_ws_idx";
+alter table "qbo_pyg_mensual" drop column if exists workspace_id;
+drop index if exists "qbo_ventas_mensual_ws_idx";
+alter table "qbo_ventas_mensual" drop column if exists workspace_id;
 notify pgrst, 'reload schema';

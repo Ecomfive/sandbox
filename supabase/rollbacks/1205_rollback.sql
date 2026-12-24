@@ -1,10 +1,14 @@
 -- Reversa de 1205_espacios_columnas_5.sql: quita `workspace_id` y su índice de esas tablas.
-drop index if exists "qbo_mapeo_ws_idx";
-alter table "qbo_mapeo" drop column if exists workspace_id;
-drop index if exists "qbo_pyg_mensual_ws_idx";
-alter table "qbo_pyg_mensual" drop column if exists workspace_id;
-drop index if exists "qbo_ventas_mensual_ws_idx";
-alter table "qbo_ventas_mensual" drop column if exists workspace_id;
+drop index if exists "rep_autorizaciones_ws_idx";
+alter table "rep_autorizaciones" drop column if exists workspace_id;
+drop index if exists "rep_cargas_ws_idx";
+alter table "rep_cargas" drop column if exists workspace_id;
+drop index if exists "rep_observaciones_ws_idx";
+alter table "rep_observaciones" drop column if exists workspace_id;
+drop index if exists "rep_permisos_respaldo_ws_idx";
+alter table "rep_permisos_respaldo" drop column if exists workspace_id;
+drop index if exists "rep_prefactura_ws_idx";
+alter table "rep_prefactura" drop column if exists workspace_id;
 drop index if exists "respaldo_dropi_unidades_vinculos_1061_ws_idx";
 alter table "respaldo_dropi_unidades_vinculos_1061" drop column if exists workspace_id;
 drop index if exists "respaldo_dropi_vinculos_1074_ws_idx";

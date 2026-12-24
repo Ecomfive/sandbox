@@ -2,7 +2,7 @@
 // (`src/lib/espacios/tablas-propias.ts`). Se corre otra vez cuando alguien crea una tabla nueva: la prueba `tablas-propias.test.ts` falla si la lista no está al día.
 // Parte de la base local con TODAS las migraciones MENOS las del multiespacio (1200+), para que el resultado no dependa de lo ya generado.
 // Uso: npx tsx scripts/multiespacio/generar-migraciones.mts
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crearBaseConReintentos } from "./base-local.mjs";
@@ -11,6 +11,8 @@ import { GLOBALES, MANUALES_PERSONAS } from "../../src/lib/espacios/clasificacio
 const ESPACIO_1 = "00000000-0000-4000-8000-000000000001";
 const TROZOS = 6;
 const PRIMERA = 1201;
+/** Ya se corrieron en la base real (1201 y 1202, 23 dic 2026): no se vuelven a escribir. Una tabla nueva entra en las que faltan. */
+const CORRIDAS = 2;
 
 const origen = join(process.cwd(), "supabase/migrations");
 const tmp = mkdtempSync(join(tmpdir(), "mig-"));
@@ -30,9 +32,13 @@ const aparte = new Set<string>([...GLOBALES, ...MANUALES_PERSONAS]);
 const propias = filas.map((f) => f.tabla).filter((t) => !aparte.has(t));
 
 const ident = (t: string) => `"${t}"`;
-const trozo = Math.ceil(propias.length / TROZOS);
-for (let i = 0; i < TROZOS; i++) {
-  const lote = propias.slice(i * trozo, (i + 1) * trozo);
+const yaPuestas = new Set(
+  Array.from({ length: CORRIDAS }, (_, i) => readFileSync(join(origen, `${PRIMERA + i}_espacios_columnas_${i + 1}.sql`), "utf8")).flatMap((sql) => [...sql.matchAll(/^alter table "([^"]+)" add column/gm)].map((m) => m[1])),
+);
+const faltan = propias.filter((t) => !yaPuestas.has(t));
+const trozo = Math.ceil(faltan.length / (TROZOS - CORRIDAS));
+for (let i = CORRIDAS; i < TROZOS; i++) {
+  const lote = faltan.slice((i - CORRIDAS) * trozo, (i - CORRIDAS + 1) * trozo);
   if (lote.length === 0) continue;
   const num = PRIMERA + i;
   const nombre = `${num}_espacios_columnas_${i + 1}`;

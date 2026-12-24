@@ -1,4 +1,6 @@
 -- Reversa de 1203_espacios_columnas_3.sql: quita `workspace_id` y su índice de esas tablas.
+drop index if exists "despacho_pistoleo_ws_idx";
+alter table "despacho_pistoleo" drop column if exists workspace_id;
 drop index if exists "fin_comite_acta_ws_idx";
 alter table "fin_comite_acta" drop column if exists workspace_id;
 drop index if exists "fin_compras_gastos_ws_idx";
@@ -145,4 +147,6 @@ drop index if exists "historial_cartera_ws_idx";
 alter table "historial_cartera" drop column if exists workspace_id;
 drop index if exists "ia_consumo_ws_idx";
 alter table "ia_consumo" drop column if exists workspace_id;
+drop index if exists "ia_consumo_config_ws_idx";
+alter table "ia_consumo_config" drop column if exists workspace_id;
 notify pgrst, 'reload schema';
