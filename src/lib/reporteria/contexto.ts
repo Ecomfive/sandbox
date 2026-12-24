@@ -6,7 +6,6 @@ import { diaEnPanama } from "@/lib/dia-panama";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { filtrarUnidades } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
-import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { esMesImportado, mesElegido, mesesDeReporteria, tiendasDeReporteria } from "./periodo";
 
@@ -15,10 +14,13 @@ export const MODULO_REPORTERIA = "tienda-reporteria";
 /** Quien concilia: solo Cobros y acreditación. */
 export const MODULO_ACREDITAR = "tienda-reporteria-acreditar";
 
+/** Los únicos que autorizan cambiar un pedido cerrado (23 dic 2026, María José: ella, Maryelis Torres, Gabriela y Carmen Delgado). Ser administrador no alcanza. */
+export const MODULO_AUTORIZAR = "tienda-reporteria-autorizar";
+
 export interface PermisosRep {
   editar: boolean;
   acreditar: boolean;
-  /** Administración: autoriza los cambios de un pedido cerrado. */
+  /** Autoriza los cambios de un pedido cerrado. */
   autorizar: boolean;
 }
 
@@ -26,7 +28,7 @@ const escribe = (u: UsuarioActual, m: string) => u.modulos.includes(m) && !u.mod
 export const permisosRep = (u: UsuarioActual): PermisosRep => ({
   editar: escribe(u, MODULO_REPORTERIA),
   acreditar: escribe(u, MODULO_ACREDITAR),
-  autorizar: u.modulos.includes(MODULO_REPORTERIA) && esAdministrador(u),
+  autorizar: escribe(u, MODULO_AUTORIZAR),
 });
 
 export interface ContextoRep {

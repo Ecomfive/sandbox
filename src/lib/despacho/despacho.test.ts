@@ -9,6 +9,11 @@ test("etiquetas: el nombre limpio corrige los errores de Monday y conserva lo de
   assert.equal(etiquetaLimpia("courier", "Andres Alvarez"), "ANDRÉS ÁLVAREZ");
   assert.equal(etiquetaLimpia("forma_pago", "MiPOS."), "MiPOS");
   assert.equal(etiquetaLimpia("courier", "  NUEVO  REPARTIDOR "), "NUEVO REPARTIDOR");
+  assert.equal(etiquetaLimpia("courier", "DEIMIBL CIUDAD"), "DEIMIBEL CIUDAD");
+  assert.equal(etiquetaLimpia("courier", "Yuly Calle"), "JULY CALLE");
+  assert.equal(etiquetaLimpia("courier", "DEIMIBLE ZONA 5"), "DEIMIBEL ZONA 5");
+  assert.equal(etiquetaLimpia("courier", "DEIMIBEL ZONA 7"), "DEIMIBEL ZONA 7");
+  assert.equal(etiquetaLimpia("courier", "JUAN CALLE"), "JUAN CALLE");
   assert.equal(etiquetaLimpia("estado", ""), null);
   assert.equal(colorDe("estado", "ENTREGADO"), "#00c875");
   assert.equal(colorDe("courier", "NUEVO REPARTIDOR"), "#9ca3af");

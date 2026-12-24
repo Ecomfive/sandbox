@@ -233,7 +233,7 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
     const { filasAXlsx } = await import("@/lib/proveedor/excel");
     const buf = await filasAXlsx(
       ETIQUETA_GUIA[guia],
-      COLUMNAS_GUIA.map((c) => ({ titulo: c.titulo, tipo: c.dinero ? "dinero" : "texto" })),
+      COLUMNAS_GUIA.map((c) => ({ titulo: c.titulo, tipo: c.dinero ? "dinero" : typeof c.valor(datos[0], guia) === "number" ? "entero" : "texto" })),
       datos.map((d) => COLUMNAS_GUIA.map((c) => c.valor(d, guia))),
       undefined,
       { fondoTitulos: true },

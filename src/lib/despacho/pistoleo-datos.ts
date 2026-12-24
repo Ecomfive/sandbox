@@ -65,14 +65,14 @@ export async function cargarPistoleo(
   const filas = data ?? [];
   const ordenes = [...new Set(filas.map((f) => f.orden_id as string | null).filter((x): x is string => !!x))];
   const pedidos = new Map<string, { total: number; cod: number | null; pagado: boolean }>();
-  const clientes = new Map<string, { nombre: string | null; telefono: string | null; direccion: string | null; corregimiento: string | null; provincia: string | null }>();
-  const contenido = new Map<string, { texto: string; piezas: number }>();
+  const clientes = new Map<string, { nombre: string | null; telefono: string | null; direccion: string | null; corregimiento: string | null; provincia: string | null; notas: string | null }>();
+  const skus = new Map<string, string>();
   for (let i = 0; i < ordenes.length; i += 200) {
     const lote = ordenes.slice(i, i + 200);
     const [o, c, l] = await Promise.all([
       supabase.from("ven_ordenes").select("id, total, cod_esperado, estado_pago").in("id", lote),
-      supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, provincia").in("orden_id", lote),
-      supabase.from("ven_orden_lineas").select("orden_id, producto, cantidad, es_servicio").in("orden_id", lote).order("linea"),
+      supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, provincia, notas").in("orden_id", lote),
+      supabase.from("ven_orden_lineas").select("orden_id, sku, producto, cantidad, es_servicio").in("orden_id", lote).order("linea"),
     ]);
     for (const x of o.data ?? [])
       pedidos.set(x.id as string, {
@@ -87,14 +87,14 @@ export async function cargarPistoleo(
         direccion: (x.direccion as string | null) ?? null,
         corregimiento: (x.corregimiento as string | null) ?? null,
         provincia: (x.provincia as string | null) ?? null,
+        notas: (x.notas as string | null) ?? null,
       });
     for (const x of l.data ?? []) {
       if (x.es_servicio) continue;
       const id = x.orden_id as string;
-      const prev = contenido.get(id) ?? { texto: "", piezas: 0 };
       const cant = Number(x.cantidad ?? 1);
-      const nombre = `${cant > 1 ? `${cant} ` : ""}${String(x.producto ?? "").trim()}`;
-      contenido.set(id, { texto: prev.texto ? `${prev.texto}, ${nombre}` : nombre, piezas: prev.piezas + cant });
+      const codigo = `${cant > 1 ? `${cant} x ` : ""}${String(x.sku || x.producto || "").trim()}`;
+      skus.set(id, [skus.get(id), codigo].filter(Boolean).join(", "));
     }
   }
 
@@ -104,7 +104,6 @@ export async function cargarPistoleo(
     const ordenId = (f.orden_id as string | null) ?? null;
     const pedido = ordenId ? pedidos.get(ordenId) : undefined;
     const cliente = ordenId ? clientes.get(ordenId) : undefined;
-    const cont = ordenId ? contenido.get(ordenId) : undefined;
     const guia = guiaDe(tipo, pedido?.pagado ?? false);
     const tienda = nombreTienda.get(f.tienda_id as string) ?? "";
     return {
@@ -129,8 +128,8 @@ export async function cargarPistoleo(
             corregimiento: cliente?.corregimiento ?? null,
             provincia: cliente?.provincia ?? null,
             valorRecaudo: pedido ? (pedido.cod ?? pedido.total) : null,
-            contenido: cont?.texto || null,
-            piezas: cont?.piezas || 1,
+            sku: (ordenId && skus.get(ordenId)) || null,
+            notas: cliente?.notas ?? null,
           }
         : null,
     };

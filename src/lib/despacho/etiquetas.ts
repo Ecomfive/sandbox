@@ -132,14 +132,40 @@ export const grupoPorAsesores = (estadoAsesores: string | null | undefined): str
 
 /**
  * El nombre limpio de una etiqueta: el de la lista si coincide sin tildes, mayúsculas ni espacios de más, y los errores conocidos de Monday
- * («DEIMIBLE» por «DEIMIBEL», «GILBERTO    PARRA»). Lo que no está en la lista queda como vino, sin espacios de más.
+ * («DEIMIBLE» por «DEIMIBEL», «GILBERTO    PARRA»). Un repartidor mal escrito toma el nombre de la lista que se le parece (`repartidorParecido`). Lo que no está en la lista queda como vino, sin espacios de más.
  */
 export function etiquetaLimpia(columna: Columna, texto: string | null | undefined): string | null {
   const crudo = (texto ?? "").replace(/\s+/g, " ").trim();
   if (!crudo) return null;
   const n = normalizar(crudo).replace(/\bDEIMIBLE\b/g, "DEIMIBEL");
   const igual = ETIQUETAS[columna].opciones.find((o) => normalizar(o.nombre) === n);
-  return igual ? igual.nombre : crudo;
+  if (igual) return igual.nombre;
+  return (columna === "courier" ? repartidorParecido(n) : null) ?? crudo;
+}
+
+/** Cuántas letras hay que cambiar, quitar, poner o intercambiar para pasar de una palabra a otra. */
+function distancia(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[a.length][b.length];
+}
+
+/**
+ * El repartidor de la lista que se quiso escribir (23 dic 2026, pedido de María José: «DEIMIBLE CIUDAD» salía aparte de «DEIMIBEL CIUDAD»). Palabra por
+ * palabra, con una letra de error (dos en palabras de ocho o más), los números iguales y un solo candidato: ante la duda queda como vino.
+ */
+function repartidorParecido(n: string): string | null {
+  const palabras = n.split(" ");
+  const cerca = ETIQUETAS.courier.opciones.filter((o) => {
+    const suyas = normalizar(o.nombre).split(" ");
+    return suyas.length === palabras.length && suyas.every((p, i) => p === palabras[i] || (!/\d/.test(p) && p.length >= 4 && distancia(p, palabras[i]) <= (p.length >= 8 ? 2 : 1)));
+  });
+  return cerca.length === 1 ? cerca[0].nombre : null;
 }
 
 /** El color de una etiqueta (gris si no está en la lista). */

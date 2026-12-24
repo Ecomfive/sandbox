@@ -1,7 +1,7 @@
 "use server";
 
 // Reportería de pedidos (22 dic 2026). Quién hace qué: seguimiento y control edita la ficha, deja observaciones y cierra el mes; quien concilia solo
-// acredita y observa el depósito; Administración autoriza los cambios de un pedido cerrado; ATC y Despacho contestan lo que se les pregunta desde su
+// acredita y observa el depósito; quien tiene «autorizar cambios» autoriza los de un pedido cerrado (nunca quien los pidió); ATC y Despacho contestan lo que se les pregunta desde su
 // propia sección. Todo cambio a mano lleva motivo y queda en `ven_orden_ediciones` con el antes y el después.
 
 import { revalidatePath } from "next/cache";
@@ -99,7 +99,7 @@ async function aplicarCampo(supabase: SupabaseClient, o: Orden, columna: string,
   return error ? "No se pudo guardar." : null;
 }
 
-/** «Editar» de la ficha: un campo con su motivo. En un pedido cerrado no cambia nada todavía: queda pedido a Administración. */
+/** «Editar» de la ficha: un campo con su motivo. En un pedido cerrado no cambia nada todavía: queda por autorizar. */
 export async function editarPedidoRep(ordenId: string, columna: string, valor: unknown, motivoCrudo: unknown): Promise<{ error: string } | { ok: true; pendiente: boolean }> {
   const usuario = await getUsuarioActual();
   if (!usuario || !permisosRep(usuario).editar) return { error: SIN_PERMISO };
@@ -129,10 +129,10 @@ export async function editarPedidoRep(ordenId: string, columna: string, valor: u
   return { ok: true, pendiente: false };
 }
 
-/** Administración acepta o rechaza el cambio de un pedido cerrado. */
+/** Acepta o rechaza el cambio de un pedido cerrado. */
 export async function resolverAutorizacionRep(id: string, autorizar: boolean): Promise<{ error?: string }> {
   const usuario = await getUsuarioActual();
-  if (!usuario || !permisosRep(usuario).autorizar) return { error: "Lo autoriza Administración." };
+  if (!usuario || !permisosRep(usuario).autorizar) return { error: "Lo autoriza el equipo de administración: pide el permiso «Reportería: autorizar cambios»." };
   if (!UUID.test(String(id))) return { error: "Solicitud no válida." };
   const supabase = createServiceClient();
   const { data: a } = await supabase.from("rep_autorizaciones").select("id, orden_id, campo, valor, motivo, pedido_por, pedido_por_nombre, estado").eq("id", id).maybeSingle();

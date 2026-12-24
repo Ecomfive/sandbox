@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
+import { COLUMNAS_GUIA, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
 
 test("la pistola: se limpia el número y se rechaza lo que no es un pedido", () => {
   assert.equal(normalizarNumero(" #1234 "), "1234");
@@ -36,9 +36,13 @@ test("la guía como texto: títulos, sin tabuladores dentro y el recaudo solo en
     corregimiento: "David",
     provincia: "Chiriquí",
     valorRecaudo: 34.5,
-    contenido: "Crema",
-    piezas: 1,
+    sku: "0004/CREMA",
+    notas: null,
   };
+  assert.equal(
+    COLUMNAS_GUIA.map((c) => c.titulo).join(" "),
+    "OP OFICINA CUENTA FACTURA NOMBRE DIRECCION EMPRESA CEDULA TELEFONO CORREGIMIENTO PROVINCIA DISTRITO KILOS PIEZAS VOLUMEN SKU NOTAS CAUX2 CAUX3 VALOR DECLARADO ALTO ANCHO FONDO SOBREPORTE RECAUDAR",
+  );
   const recaudo = guiaComoTexto([l], "recaudo").split("\n");
   assert.equal(recaudo.length, 2);
   assert.ok(recaudo[1].includes("Ana Pérez"));

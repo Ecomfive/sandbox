@@ -9,7 +9,7 @@ import { DIAS_PAGO_COMPRA, DIAS_PAGO_TARJETA, DIAS_RETIRO, FUENTE_VENTAS, clasif
 import { PREFIJO_PAGO_COMPRA } from "./pago-compra";
 import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { puedeRegistrarIngreso, repartirIngreso, type Reparto, type UnidadIngreso } from "./ingreso";
-import type { CobroLeido, FormatoHoja, LineaLeida, MetodoOrden, OrdenLeida } from "./leer-excel";
+import { sinRepetir, type CobroLeido, type FormatoHoja, type LineaLeida, type MetodoOrden, type OrdenLeida } from "./leer-excel";
 
 /** El origen de lo que se crea en el libro desde la conciliación (`fin_movimientos.origen`). */
 export const ORIGEN_CONCILIACION = "conciliacion";
@@ -176,8 +176,10 @@ export async function guardarLineas(
 
 export async function guardarCobros(supabase: SupabaseClient, cobros: CobroLeido[]): Promise<number> {
   if (!cobros.length) return 0;
+  // El informe de Servientrega repite guías; dos filas con la misma huella en un lote hacen fallar el lote entero.
+  const unicos = sinRepetir(cobros);
   const { error } = await supabase.from("conc_fuentes_cobro").upsert(
-    cobros.map((c) => ({
+    unicos.map((c) => ({
       fuente: c.fuente,
       fecha: c.fecha,
       fecha_deposito: c.fecha_deposito,
@@ -198,7 +200,7 @@ export async function guardarCobros(supabase: SupabaseClient, cobros: CobroLeido
     { onConflict: "huella" },
   );
   if (error) throw new Error(`conc_fuentes_cobro: ${error.message}`);
-  return cobros.length;
+  return unicos.length;
 }
 
 export async function guardarOrdenes(supabase: SupabaseClient, ordenes: OrdenLeida[]): Promise<number> {

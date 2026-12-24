@@ -5,15 +5,17 @@ import { Badge } from "@/components/ui/badge";
 import { Indicador, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { CheckIcon, ConciliacionIcon, HistorialIcon, ReiniciarIcon } from "@/lib/nav-icons";
 import { MARCAS, ORIGENES, RESPONSABLES, type OrigenDeposito } from "@/lib/reporteria/cobros";
+import type { AutorizacionRep } from "@/lib/reporteria/datos";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
 import type { CasoRep, PedidoRep } from "@/lib/reporteria/tipos";
+import { PorAutorizar } from "../por-autorizar";
 import { TONO_MARCA, useFichaRep } from "../ficha";
 import { BotonFiltro, cuantos, diaCorto, dinero, EnlacePedido, TablaRep, type ColumnaRep } from "../tabla-rep";
 
 type Vista = "pendientes" | "en_banco" | "acreditados" | "reembolsos";
 const suma = (ps: PedidoRep[]) => ps.reduce((a, p) => a + p.total, 0);
 
-export function CobrosReporteria({ pedidos, permisos, conCostos }: { pedidos: PedidoRep[]; permisos: PermisosRep; conCostos: boolean }) {
+export function CobrosReporteria({ pedidos, permisos, conCostos, autorizaciones }: { pedidos: PedidoRep[]; permisos: PermisosRep; conCostos: boolean; autorizaciones: AutorizacionRep[] }) {
   const [vista, setVista] = useState<Vista>("pendientes");
   const [origen, setOrigen] = useState<OrigenDeposito | null>(null);
   const { abrir, ficha } = useFichaRep(pedidos, permisos, conCostos);
@@ -71,6 +73,11 @@ export function CobrosReporteria({ pedidos, permisos, conCostos }: { pedidos: Pe
   ];
   return (
     <>
+      <PorAutorizar
+        autorizaciones={autorizaciones}
+        puede={permisos.autorizar}
+        pedido={(id, numero) => (pedidos.some((p) => p.id === id) ? <EnlacePedido numero={numero} alAbrir={() => abrir(id)} /> : <span className="font-semibold">{numero}</span>)}
+      />
       <TableroIndicadores etiqueta="Cobros del mes">
         <Indicador titulo="Por acreditar" icono={HistorialIcon} punto="aviso" valor={dinero(suma(de.pendientes))} detalle={cuantos(de.pendientes.length)} alPulsar={() => elegir("pendientes")} activo={vista === "pendientes"} />
         <Indicador titulo="En el banco, falta acreditar" icono={ConciliacionIcon} color="azul" valor={dinero(suma(de.en_banco))} detalle={cuantos(de.en_banco.length)} alPulsar={() => elegir("en_banco")} activo={vista === "en_banco"} />
