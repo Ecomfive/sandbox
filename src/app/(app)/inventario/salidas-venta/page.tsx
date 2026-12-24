@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Inventario › Salidas por venta (21 dic 2026, pedido de Hernán: que el inventario se cuente desde el WMS y no tienda por tienda). Por cada tienda con bodega:
- * cuántos pedidos ya salieron del inventario, cuántos saldrían (modo «sombra», antes de encender el descuento) y cuáles no se pueden descontar y por qué
+ * cuántos pedidos ya salieron del inventario, cuántos todavía no se pueden descontar porque sus productos no se han contado y cuáles no se pueden descontar y por qué
  * (línea sin SKU, SKU sin producto). Migración 1063.
  */
 export default async function SalidasVentaPage() {
@@ -55,7 +55,7 @@ export default async function SalidasVentaPage() {
   return (
     <Pagina>
       <EncabezadoPagina titulo="Salidas por venta" oculto>
-        Lo que sale de cada tienda baja el inventario de su bodega. En «sombra» solo se anota lo que se descontaría; al activar, se descuenta de verdad.
+        Lo que sale de cada tienda baja el inventario de su bodega, producto por producto: cada uno empieza a descontarse cuando se cuenta en el Levantamiento. Lo que no se ha contado solo se anota.
       </EncabezadoPagina>
       <PanelSalidasVenta tiendas={tiendas} filas={filas} puedeCambiar={alcanceInventario(usuario) === "total"} />
     </Pagina>

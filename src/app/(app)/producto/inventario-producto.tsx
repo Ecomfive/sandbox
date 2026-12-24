@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { anilloFoco } from "@/components/ui/field";
+import { EtiquetasDeBodega } from "@/components/wms/etiquetas-wms";
 import { ETIQUETA_PLATAFORMA } from "@/lib/wms/stock-plataformas";
 import { obtenerInventarioProducto, type InventarioProducto } from "./inventario-producto-actions";
 
@@ -40,6 +41,7 @@ export function InventarioProductoBloque({ id, puedeVerInventario }: { id: strin
               <li key={b.nombre} className="flex flex-wrap justify-between gap-x-3">
                 <span className="min-w-0">
                   {b.nombre}
+                  <EtiquetasDeBodega datos={datos.wms} skuId={id} bodegaId={b.bodegaId} variantes={datos.variantes} />
                   {b.disponible !== b.fisico && <span className="text-muted-foreground"> · {u(b.disponible)} disponibles</span>}
                   {b.enCamino !== 0 && <span className="text-muted-foreground"> · {u(b.enCamino)} en camino</span>}
                 </span>

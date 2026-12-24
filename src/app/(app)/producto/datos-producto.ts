@@ -6,6 +6,8 @@ import { idsDeDropi } from "@/lib/publicaciones/sincronizar-dropi";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { UsuarioActual } from "@/lib/auth";
 import type { Asociacion, FilaProducto, ReferenciasTest, TestProducto } from "./def-producto";
+import { cargarBodegasWms, cargarConteos } from "@/lib/wms/wms-activo-servidor";
+import { resumenWmsDeVariantes, wmsDeProducto } from "@/lib/wms/wms-activo";
 
 interface ProductoBd {
   id: string;
@@ -314,6 +316,19 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     return como ? { id: como.id, codigo: como.codigo, nombre: como.nombre, numero: numeroPorId.get(como.id) ?? null } : null;
   };
 
+  // Las etiquetas del WMS (24 dic 2026): cuándo se contó cada producto en las bodegas propias del país. Sin la migración 1217 o sin bodegas, ninguna.
+  const { data: bodegasDelPais } = await supabase.from("wms_bodegas").select("id, nombre, paises!inner(codigo)").eq("tipo", "propia").eq("activa", true).eq("paises.codigo", codigoPais);
+  const propias = ((bodegasDelPais ?? []) as { id: string; nombre: string }[]).map((b) => ({ id: b.id, nombre: b.nombre }));
+  const [bodegasWms, conteosWms] = propias.length ? await Promise.all([cargarBodegasWms(supabase, propias), cargarConteos(supabase, propias.map((b) => b.id))]) : [[], new Map()];
+  const wmsDe = (id: string, tipo: unknown, clase: unknown) => (tipo === "combo" || clase === "test" ? null : wmsDeProducto(conteosWms.get(id), bodegasWms));
+  const wmsDeVariantes = (id: string) => {
+    const hijas = variantesPorPadre.get(id) ?? [];
+    const hechas = hijas.map((v) => ({ wms: wmsDeProducto(conteosWms.get(v.id), bodegasWms) }));
+    const r = resumenWmsDeVariantes(hechas);
+    const primera = hechas.find((h) => h.wms)?.wms;
+    return r.activas > 0 && primera ? { ...r, bodega: primera.bodega } : null;
+  };
+
   const filas: FilaProducto[] = lista.map((p) => ({
     id: p.id,
     codigo: p.codigo,
@@ -361,6 +376,8 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     opcionesVariantes: (p.opciones_variantes ?? []) as { nombre: string; valores: string[] }[],
     variantes: (variantesPorPadre.get(p.id) ?? []).sort((a, b) => compararOpciones(Object.values(a.opciones ?? {}).join(" / "), Object.values(b.opciones ?? {}).join(" / ")) || a.codigo.localeCompare(b.codigo, "es", { numeric: true })),
     stockDropi: stockDropiDe(p.id),
+    wms: wmsDe(p.id, p.tipo, p.clase),
+    wmsVariantes: wmsDeVariantes(p.id),
   }));
 
   // Un compuesto se arma con productos simples y variantes, nunca con un producto que tiene variantes (no lleva stock:

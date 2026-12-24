@@ -28,7 +28,7 @@ export interface FilaSalida {
 const boton = "rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50";
 const botonPrimario = "rounded-md border border-transparent bg-privado px-3 py-1.5 text-sm font-medium text-white hover:bg-privado/85 disabled:opacity-50";
 const num = (n: number) => n.toLocaleString("es-PA");
-const ETIQUETA = { descontada: "Descontada", simulada: "Saldría (sombra)", con_problema: "Con problema" } as const;
+const ETIQUETA = { descontada: "Descontada", simulada: "Sin contar: solo se anota", con_problema: "Con problema" } as const;
 
 function fechaCorta(iso: string): string {
   const d = new Date(iso);
@@ -59,7 +59,7 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
           </p>
           <p className="text-xs text-muted-foreground">
             Cuenta lo que sale desde el {t.desde.split("-").reverse().join("/")} ·{" "}
-            <span className={t.modo === "activo" ? "font-medium text-privado" : "font-medium"}>{t.modo === "activo" ? "Descontando de verdad" : "Sombra: solo anota, no toca el inventario"}</span>
+            <span className={t.modo === "activo" ? "font-medium text-privado" : "font-medium"}>{t.modo === "activo" ? "Descuenta lo contado y reserva al confirmar" : "Descuenta lo ya contado; lo que no se ha contado solo se anota"}</span>
           </p>
         </div>
         <dl className="flex gap-5 text-center text-xs text-muted-foreground">
@@ -68,7 +68,7 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
             <dd className="text-base font-semibold text-foreground">{num(t.descontadas)}</dd>
           </div>
           <div>
-            <dt>En sombra</dt>
+            <dt>Sin contar</dt>
             <dd className="text-base font-semibold text-foreground">{num(t.simuladas)}</dd>
           </div>
           <div>
@@ -83,11 +83,11 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
             </button>
             {t.modo === "sombra" ? (
               <button type="button" className={botonPrimario} disabled={pendiente} onClick={() => setConfirmando(true)}>
-                Activar descuento real
+                Activar reserva al confirmar
               </button>
             ) : (
               <button type="button" className={boton} disabled={pendiente} onClick={() => correr(() => cambiarModoSalidas(t.unidadId, "sombra"))}>
-                Volver a sombra
+                Quitar la reserva al confirmar
               </button>
             )}
           </div>
@@ -96,7 +96,7 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
       {confirmando && (
         <div className="mt-3 rounded-md bg-privado/10 px-3 py-2 text-sm">
           <p>
-            Al activar, los <b>{num(t.simuladas)}</b> pedidos que están en sombra se descuentan de <b>{t.bodega}</b> de una vez, y de aquí en adelante cada pedido que sale baja el inventario solo. De cada pedido solo se descuenta lo que salió después del último conteo de cada producto; un producto que nunca se contó no se descuenta (el detalle lo dice). Antes de activar, cuenta esos productos.
+            Al activar, cada pedido que se confirme reserva su inventario en <b>{t.bodega}</b> y, si se cancela, lo libera. El descuento al salir el pedido no cambia: cada producto se descuenta desde que se cuenta en el Levantamiento, en todas las tiendas a la vez. Lo que no se ha contado solo se anota (el detalle lo dice).
           </p>
           <div className="mt-2 flex gap-2">
             <button type="button" className={botonPrimario} disabled={pendiente} onClick={() => correr(() => cambiarModoSalidas(t.unidadId, "activo"))}>

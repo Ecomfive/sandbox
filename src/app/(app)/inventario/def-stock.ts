@@ -3,6 +3,7 @@ import { FILTRO_SOLO_SIMPLES } from "@/lib/tabla/tipo-producto";
 import { ETIQUETA_PLATAFORMA, type Plataforma, type StockPlataformas } from "@/lib/wms/stock-plataformas";
 import { numeroProducto, textoCodigos } from "@/lib/wms/codigos-producto";
 import { existencia } from "@/lib/wms/total-stock";
+import { ETIQUETA_ESTADO_WMS, estadoWmsDeLista, type WmsDeProducto } from "@/lib/wms/wms-activo";
 
 /** Una fila del inventario: un SKU maestro con lo que hay en las bodegas elegidas (todas las del país o una). */
 export interface FilaStock {
@@ -35,6 +36,8 @@ export interface FilaStock {
   plataformas: StockPlataformas | null;
   /** Unidades físicas en cada bodega (9 nov 2026, pedido de Hernán): para filtrar por bodega y para las columnas del Excel. Solo las bodegas donde hay registro. */
   porBodega: { bodegaId: string; fisico: number }[];
+  /** Si el producto ya se contó en una bodega propia (Levantamiento): las etiquetas «Stock actualizado» y «WMS» (24 dic 2026); null si nunca se contó. Un producto de prueba o un pack no lo lleva. */
+  wms?: WmsDeProducto | null;
   /** Si es una variante: el id de su producto principal y sus valores («Rojo / M»). */
   padreId: string | null;
   /** El stock del producto principal está como general, pendiente de repartir entre sus variantes (migración 0273); lo marcan el principal y cada variante. */
@@ -107,6 +110,15 @@ export const DEF_STOCK: DefTabla<FilaStock> = {
       tipo: "seleccion",
       valores: (f) => [f.tipo],
       opciones: () => Object.entries(ETIQUETA_TIPO_SKU).map(([valor, etiqueta]) => ({ valor, etiqueta })),
+      agrupable: true,
+    },
+    {
+      id: "wms",
+      etiqueta: "WMS",
+      tipo: "seleccion",
+      sinCsv: true,
+      valores: (f) => [estadoWmsDeLista(f)],
+      opciones: () => Object.entries(ETIQUETA_ESTADO_WMS).map(([valor, etiqueta]) => ({ valor, etiqueta })),
       agrupable: true,
     },
     { id: "fisico", etiqueta: "Físico", tipo: "numero", sinCsv: true, valor: (f) => f.fisico },

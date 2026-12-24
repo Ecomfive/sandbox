@@ -1,5 +1,5 @@
 // Inventario de una orden de tienda: reservar al confirmar, descontar al despachar, liberar al cancelar y reingresar lo
-// devuelto. Solo si la tienda tiene una bodega elegida: sin ella (o con la tienda en «sombra») no toca el inventario.
+// devuelto. Solo si la tienda tiene una bodega elegida: sin ella (o con la tienda en «sombra») no reserva al confirmar ni libera al cancelar; el descuento al salir el pedido es aparte y va por producto (`salidas-venta-servidor.ts`).
 // La bodega sale de `wms_tienda_bodega` (1063, WMS) y, si la tienda no tiene fila allí, de `ven_tiendas_conexion.bodega_id`.
 // Usa las funciones del WMS (`wms_aplicar_venta`, `wms_registrar_movimiento`). Solo servidor.
 

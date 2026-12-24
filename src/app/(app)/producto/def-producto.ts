@@ -2,6 +2,7 @@ import { SIN_VALOR } from "@/lib/tabla/motor";
 import { grupoReporte, primerNivel, rutaLegible } from "@/lib/categorias/taxonomia";
 import type { DefTabla } from "@/lib/tabla/motor";
 import { FILTRO_SOLO_SIMPLES } from "@/lib/tabla/tipo-producto";
+import type { WmsDeProducto } from "@/lib/wms/wms-activo";
 import { PAISES_VENTA } from "@/lib/competencia/donde-se-vende";
 import { cpaWinner, ETIQUETA_PUNTO, prioridadWinner, puntosParaDecidir, type PuntoDecidir } from "@/lib/producto/para-decidir";
 
@@ -107,6 +108,10 @@ export interface FilaProducto {
   variantes: { id: string; codigo: string; nombre: string; opciones: Record<string, string>; barras?: string | null; barrasOrigen?: string | null; foto?: string | null }[];
   /** Unidades en Dropi según la última lectura (suma de sus publicaciones abiertas); null si no tiene publicación leída. */
   stockDropi: number | null;
+  /** Si ya se contó en una bodega propia del país (Levantamiento): las etiquetas «Stock actualizado» y «WMS» (24 dic 2026); null si nunca. Un test o un pack no lo lleva. */
+  wms?: WmsDeProducto | null;
+  /** Si tiene variantes que ya se contaron: cuántas, de cuántas y en qué bodega. */
+  wmsVariantes?: { activas: number; total: number; bodega: string } | null;
 }
 
 /** Un test del producto en Test productos, con sus métricas (null = sin dato). */

@@ -24,12 +24,12 @@ async function tiendaPermitida(unidadId: unknown) {
 }
 
 function textoResumen(r: ResumenConciliacion, modo: "sombra" | "activo"): string {
-  const partes = modo === "activo" ? [`${r.descontadas} descontados`, `${r.liberadas} reservas liberadas`] : [`${r.simuladas} saldrían del inventario`];
+  const partes = modo === "activo" ? [`${r.descontadas} descontados`, `${r.liberadas} reservas liberadas`, `${r.simuladas} sin contar`] : [`${r.descontadas} descontados`, `${r.simuladas} sin contar, solo anotados`];
   partes.push(`${r.conProblema} con problema`);
   return partes.join(" · ");
 }
 
-/** Revisa ahora los pedidos que salieron de esa tienda (en «sombra» solo anota; en «activo» descuenta lo que falte). */
+/** Revisa ahora los pedidos que salieron de esa tienda (lo ya contado se descuenta; lo que no se ha contado solo se anota). */
 export async function revisarSalidasAhora(unidadId: unknown): Promise<ResultadoSalidas> {
   const a = await tiendaPermitida(unidadId);
   if ("error" in a) return { error: a.error };
@@ -40,7 +40,7 @@ export async function revisarSalidasAhora(unidadId: unknown): Promise<ResultadoS
 }
 
 /**
- * Pasa una tienda de «sombra» a «activo» (descuenta de verdad todo lo que salió desde el día de corte) o la devuelve a «sombra».
+ * Pasa una tienda de «sombra» a «activo» (además de descontar lo contado, reserva al confirmar y libera al cancelar) o la devuelve a «sombra».
  * Al activar corre la revisión en el momento, para que el inventario quede al día.
  */
 export async function cambiarModoSalidas(unidadId: unknown, modo: unknown): Promise<ResultadoSalidas> {
@@ -50,11 +50,11 @@ export async function cambiarModoSalidas(unidadId: unknown, modo: unknown): Prom
   if (a.tienda.modo === modo) return { mensaje: "Ya estaba así." };
   const { error } = await a.supabase.from("wms_tienda_bodega").update({ modo, actualizado_en: new Date().toISOString() }).eq("unidad_id", a.tienda.unidadId);
   if (error) return { error: "No se pudo cambiar el modo." };
-  await registrarAuditoria({ accion: modo === "activo" ? "activar_salidas_venta" : "pausar_salidas_venta", entidad: "wms_tienda_bodega", entidadId: a.tienda.unidadId, detalle: `${a.tienda.nombre} → ${a.tienda.bodega}: ${modo === "activo" ? "descuenta de verdad" : "solo anota (sombra)"}, desde ${a.tienda.desde}` });
-  let texto = modo === "activo" ? "Descuento activado." : "Vuelve a sombra: ya no se descuenta, solo se anota.";
+  await registrarAuditoria({ accion: modo === "activo" ? "activar_salidas_venta" : "pausar_salidas_venta", entidad: "wms_tienda_bodega", entidadId: a.tienda.unidadId, detalle: `${a.tienda.nombre} → ${a.tienda.bodega}: ${modo === "activo" ? "reserva al confirmar y descuenta lo contado" : "descuenta lo contado, sin reservar al confirmar"}, desde ${a.tienda.desde}` });
+  let texto = modo === "activo" ? "Reserva al confirmar activada." : "Sin reserva al confirmar: se sigue descontando lo contado.";
   if (modo === "activo") {
     const r = await conciliarSalidasVenta(a.supabase, a.tienda.unidadId);
-    texto = `Descuento activado. ${textoResumen(r, "activo")}.`;
+    texto = `Reserva al confirmar activada. ${textoResumen(r, "activo")}.`;
     if (r.errores.length) {
       revalidatePath("/inventario/salidas-venta");
       return { error: `Quedó activo, pero ${r.errores.length} pedidos fallaron: ${r.errores[0]}`.slice(0, 300) };

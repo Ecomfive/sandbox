@@ -332,6 +332,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1214", que: "Costos de producto: historial del precio de venta a Kenku y ClickSi (cada precio con su fecha de vigencia)", prueba: { tipo: "columna", nombre: "fin_precios_tienda", columna: "vigente_desde" } },
   { migracion: "1215", que: "Dar de baja todo el stock: cada variante y bodega queda anotada en el registro de Defectuosos, todo o nada", prueba: { tipo: "funcion", nombre: "wms_baja_total" } },
   { migracion: "1216", que: "Banco de videos de Selección: el gancho de cada video, para recomendar los que venden en su tipo de producto", prueba: { tipo: "columna", nombre: "testing_videos", columna: "gancho_tipo" } },
+  { migracion: "1217", que: "WMS por producto: la marca de «contado» en cada bodega (aunque coincida con el sistema) y el último conteo, para las etiquetas «Stock actualizado» y «WMS»", prueba: { tipo: "funcion", nombre: "wms_ultimo_conteo" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

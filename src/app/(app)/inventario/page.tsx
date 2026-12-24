@@ -11,6 +11,8 @@ import { leerStockPlataformas } from "./datos-plataformas";
 import { etiquetaTalla } from "@/lib/wms/talla";
 import { colorDeVariante } from "@/lib/wms/color-variante";
 import type { FilaStock } from "./def-stock";
+import { cargarBodegasWms, cargarConteos } from "@/lib/wms/wms-activo-servidor";
+import { wmsDeProducto } from "@/lib/wms/wms-activo";
 import { ListaStock } from "./lista-stock";
 import { agruparVariantes } from "./variantes-stock";
 
@@ -46,7 +48,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
   const bodegaElegida = bodegaPedida && bodegas.some((b) => b.id === bodegaPedida) ? bodegaPedida : "";
 
   const idsPropias = bodegas.filter((b) => b.tipo === "propia" && b.activa).map((b) => b.id as string);
-  const [resumen, ubicaciones, fotos, padres, codigos, hijas] = await Promise.all([
+  const [resumen, ubicaciones, fotos, padres, codigos, hijas, bodegasWms, conteos] = await Promise.all([
     // Paginado: cada consulta trae 1 000 filas como máximo y hay más productos (2 nov 2026: la lista se cortaba en 1 000).
     traerTodasConError<Record<string, unknown>>((desde, hasta) => supabase.rpc("wms_stock_resumen", { p_pais: pais.id, p_bodega: bodegaElegida || null }).range(desde, hasta)),
     idsPropias.length > 0
@@ -59,6 +61,9 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
     cargarCodigosProductos(supabase),
     // De qué producto es cada variante y sus valores («Rojo / M»): las variantes salen dentro de su producto (9 nov 2026).
     traerTodasConError<{ id: string; padre_id: string; opciones: Record<string, string> | null }>((desde, hasta) => supabase.from("skus_maestros").select("id, padre_id, opciones").not("padre_id", "is", null).order("id").range(desde, hasta)),
+    // El estado de cada producto en el WMS: en qué bodegas propias se contó y quién lo hizo (24 dic 2026; sin la migración 1217, sin etiquetas).
+    cargarBodegasWms(supabase, bodegas.filter((b) => b.tipo === "propia" && b.activa).map((b) => ({ id: b.id as string, nombre: b.nombre as string }))),
+    cargarConteos(supabase, idsPropias),
   ]);
   const fotoPorId = new Map(((fotos.data ?? []) as { id: string; foto_url: string }[]).map((f) => [f.id, f.foto_url]));
   // Las cajas de cada producto, de las bodegas que se están viendo (migración 0236; sin ella, en cero).
@@ -115,6 +120,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
     plataformas: plataformas?.porProducto.get(String(r.sku_maestro_id)) ?? null,
     porBodega: porBodegaPorSku.get(String(r.sku_maestro_id)) ?? [],
     padreId: hijaDe.get(String(r.sku_maestro_id))?.padre_id ?? null,
+    wms: String(r.tipo) === "combo" || String(r.clase ?? "fisico") === "test" ? null : wmsDeProducto(conteos.get(String(r.sku_maestro_id)), bodegasWms),
     repartoPendiente: repartoPendiente.has(String(r.sku_maestro_id)) || repartoPendiente.has(hijaDe.get(String(r.sku_maestro_id))?.padre_id ?? ""),
     opciones: etiquetaTalla(Object.values(hijaDe.get(String(r.sku_maestro_id))?.opciones ?? {}).join(" / ")),
     ...colorDeVariante(hijaDe.get(String(r.sku_maestro_id))?.opciones),

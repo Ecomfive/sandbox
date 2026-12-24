@@ -3,11 +3,14 @@
 import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
+import { cargarBodegasWms, cargarConteos } from "@/lib/wms/wms-activo-servidor";
+import type { WmsDeFicha } from "@/lib/wms/wms-activo";
 import { armarStockPlataformas, type ProductoDropi, type PublicacionDrop, type PublicacionDunamixfy, type PublicacionDroplatam, type PublicacionDropi, type PublicacionEffi, type StockPlataformas } from "@/lib/wms/stock-plataformas";
 
 const ES_ID = (v: string) => /^[0-9a-fA-F-]{8,64}$/.test(v);
 
 export interface BodegaProducto {
+  bodegaId: string;
   nombre: string;
   externa: boolean;
   fisico: number;
@@ -22,6 +25,10 @@ export interface InventarioProducto {
   plataformas: StockPlataformas | null;
   /** Lo físico en las bodegas más lo de las plataformas. */
   total: number;
+  /** Cuándo y quién contó el producto (y sus variantes) en cada bodega propia: las etiquetas «Stock actualizado» y «WMS» (24 dic 2026). */
+  wms: WmsDeFicha;
+  /** Los ids de sus variantes, para decir cuántas ya se contaron. */
+  variantes: string[];
 }
 
 /**
@@ -62,8 +69,13 @@ export async function obtenerInventarioProducto(id: string): Promise<InventarioP
 
   // Las bodegas de una plataforma sin nada propio no salen: lo de allá se ve en las plataformas.
   const bodegas: BodegaProducto[] = ((porBodega.data ?? []) as Record<string, unknown>[])
-    .map((b) => ({ nombre: String(b.nombre), externa: b.tipo === "externa", fisico: Number(b.fisico), disponible: Number(b.disponible), enCamino: Number(b.en_camino) }))
+    .map((b) => ({ bodegaId: String(b.bodega_id), nombre: String(b.nombre), externa: b.tipo === "externa", fisico: Number(b.fisico), disponible: Number(b.disponible), enCamino: Number(b.en_camino) }))
     .filter((b) => !b.externa || b.fisico !== 0 || b.enCamino !== 0);
   const fisico = bodegas.reduce((t, b) => t + b.fisico, 0);
-  return { pais: pais.nombre, bodegas, plataformas, total: fisico + (plataformas?.total ?? 0) };
+  // Las etiquetas del WMS: cuándo se contó el producto y cada variante en las bodegas propias (sin la migración 1217, sin etiquetas).
+  const propias = ((porBodega.data ?? []) as Record<string, unknown>[]).filter((b) => b.tipo !== "externa").map((b) => ({ id: String(b.bodega_id), nombre: String(b.nombre) }));
+  const { data: hijas } = await supabase.from("skus_maestros").select("id").eq("padre_id", id).limit(200);
+  const variantes = ((hijas ?? []) as { id: string }[]).map((h) => h.id);
+  const [bodegasWms, conteos] = await Promise.all([cargarBodegasWms(supabase, propias), cargarConteos(supabase, propias.map((b) => b.id), [id, ...variantes])]);
+  return { pais: pais.nombre, bodegas, plataformas, total: fisico + (plataformas?.total ?? 0), wms: { bodegas: bodegasWms, conteos: Object.fromEntries(conteos) }, variantes };
 }
