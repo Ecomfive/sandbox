@@ -67,6 +67,13 @@ function* enLotes<T>(items: T[], tamano: number): Generator<T[]> {
   for (let i = 0; i < items.length; i += tamano) yield items.slice(i, i + tamano);
 }
 
+/** Lo que dice el resumen de una lectura sobre el CRM: cuántos pedidos eran nuevos o cambiaron (migración 1218; antes, el total). */
+export function textoCrm(crm: number | null): string {
+  if (crm === null) return "";
+  if (crm === 0) return " · el CRM ya estaba al día";
+  return ` · ${crm.toLocaleString("es-PA")} ${crm === 1 ? "pedido nuevo o con cambios" : "pedidos nuevos o con cambios"} en el CRM`;
+}
+
 /** Guarda los pedidos de un país (`PA`, `CR`) y devuelve los números de la carga. `log` recibe los avisos. */
 export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: string, ordenes: PedidoDropi[], log: (texto: string) => void = () => {}, plataforma = "Dropi") {
   const { data: paisRow } = await supabase.from("paises").select("id").eq("codigo", codigoPais.toUpperCase()).single();
