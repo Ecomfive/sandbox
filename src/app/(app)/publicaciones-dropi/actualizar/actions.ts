@@ -10,7 +10,7 @@ import { requireModuloEscritura } from "@/lib/auth";
 import { guardarCompetencia, type LecturaCompetencia } from "@/lib/competencia/guardar-dropi";
 import { huellasCatalogo } from "@/lib/competencia/huellas-catalogo";
 import { ingerirCartera, type FilaCartera } from "@/lib/dropi-actualizar/ingerir-cartera";
-import { ingerirPedidos, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir-pedidos";
+import { ingerirPedidos, textoCrm, type PedidoDropi } from "@/lib/dropi-actualizar/ingerir-pedidos";
 import { ingerirRetiros, type FilaRetiro } from "@/lib/dropi-actualizar/ingerir-retiros";
 import { ingerirVentas, type MovimientosDropi, type ResumenDropi } from "@/lib/dropi-actualizar/ingerir-ventas";
 import { AUTO_DROPI, LECTORES, PARTES, archivoSubido, esParte, lectoresDe, parte as parteDe, puedeActualizarDropi, paisesDropiDe, tocaAutomatica, type ClaveLector, type ClaveParte } from "@/lib/dropi-actualizar/partes";
@@ -211,7 +211,7 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
       const r = await ingerirPedidos(supabase, codigo, l.pedidos, log);
       // El detalle de cada orden (0.15.0), después de los pedidos: marca las cantidades como leídas para que la lectura diaria no las pise.
       const det = Array.isArray(l.detalles) && l.detalles.length ? await ingerirDetalles(supabase, codigo, l.detalles, log) : null;
-      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${r.crm !== null ? ` · ${n(r.crm)} del CRM al día` : ""}${det ? ` · ${n(det.montos)} órdenes con su cantidad y pago esperado` : ""}`;
+      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${textoCrm(r.crm)}${det ? ` · ${n(det.montos)} órdenes con su cantidad y pago esperado` : ""}`;
       datos = r;
     } else if (p.tipo === "cartera") {
       const r = await ingerirCartera(supabase, codigo, await bajar<FilaCartera[]>(supabase, id, archivo("cartera")));
@@ -261,7 +261,7 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
     } else if (p.tipo === "droplatam_pedidos") {
       const l = await bajar<{ desde: string; hasta: string; pedidos: PedidoDropi[] }>(supabase, id, archivo("pedidos"));
       const r = await ingerirPedidos(supabase, codigo, l.pedidos, log, "Droplatam");
-      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${r.crm !== null ? ` · ${n(r.crm)} del CRM al día` : ""}`;
+      resumen = `${n(r.leidos)} pedidos del ${l.desde} al ${l.hasta}${textoCrm(r.crm)}`;
       datos = r;
     } else if (p.tipo === "droplatam_cartera") {
       const r = await ingerirCartera(supabase, codigo, await bajar<FilaCartera[]>(supabase, id, archivo("cartera")), "Droplatam");
