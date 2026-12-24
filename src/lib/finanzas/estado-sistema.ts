@@ -333,7 +333,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1215", que: "Dar de baja todo el stock: cada variante y bodega queda anotada en el registro de Defectuosos, todo o nada", prueba: { tipo: "funcion", nombre: "wms_baja_total" } },
   { migracion: "1216", que: "Banco de videos de Selección: el gancho de cada video, para recomendar los que venden en su tipo de producto", prueba: { tipo: "columna", nombre: "testing_videos", columna: "gancho_tipo" } },
   { migracion: "1217", que: "WMS por producto: la marca de «contado» en cada bodega (aunque coincida con el sistema) y el último conteo, para las etiquetas «Stock actualizado» y «WMS»", prueba: { tipo: "funcion", nombre: "wms_ultimo_conteo" } },
-  // La 1218 (el CRM escribe solo los pedidos que cambiaron) reemplaza una función que ya existía y crea índices: no deja nada que se pueda preguntar desde aquí.
+  // La 1218 reemplaza una función que ya existía: aquí solo se ve que la función está, no que sea la nueva (eso lo dice la revisión al final de su SQL; comprobado el 24 dic 2026).
+  { migracion: "1218", que: "CRM: después de cada lectura de Dropi se escriben solo los pedidos nuevos o que cambiaron", prueba: { tipo: "funcion", nombre: "crm_sincronizar_ordenes" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
