@@ -164,7 +164,9 @@ export default async function DefectuososPage() {
     por: (r.creado_por_nombre as string | null) ?? null,
     pruebas: leerPruebas(r.pruebas).flatMap((p) => (firmas.has(p.ruta) ? [{ url: firmas.get(p.ruta)!, video: p.video }] : [])),
     anulado: !!r.anulado_en,
-    anulable: puedeRegistrar && (r.creado_por === usuario.id || puedeTransferir) && !r.reclamo_resultado && !r.merma_aprobada_en && !r.movimiento_id && !r.cobrado_en,
+    // Una baja de stock que todavía no se pasó a Finanzas: quien puede la pasa desde aquí (solo Panamá).
+    porPasar: enPanama && r.origen === "baja_total" && !r.anulado_en,
+    anulable: puedeRegistrar && r.origen !== "baja_total" && (r.creado_por === usuario.id || puedeTransferir) && !r.reclamo_resultado && !r.merma_aprobada_en && !r.movimiento_id && !r.cobrado_en,
   }));
 
   return (
@@ -178,7 +180,7 @@ export default async function DefectuososPage() {
         <>
           <TablaDefectuosos filas={filas} bodegas={bodegas.filter((b) => b.activa !== false).map((b) => ({ id: b.id, nombre: b.nombre }))} puedeTransferir={puedeTransferir} puedeEnviar={puedeEnviar} />
           <Retenidos filas={retenidos} />
-          <RegistrosDefectuosos registros={registros} opciones={opciones} bodegas={bodegas.filter((b) => b.activa !== false).map((b) => ({ id: b.id, nombre: b.nombre }))} puedeEscribir={puedeRegistrar} sinTabla={!!regR.error} pais={pais.codigo} />
+          <RegistrosDefectuosos registros={registros} opciones={opciones} bodegas={bodegas.filter((b) => b.activa !== false).map((b) => ({ id: b.id, nombre: b.nombre }))} puedeEscribir={puedeRegistrar} sinTabla={!!regR.error} pais={pais.codigo} puedePasar={puedeEnviar} />
         </>
       )}
     </Pagina>

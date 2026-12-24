@@ -42,6 +42,9 @@ export interface LineaDeBaja {
   operaciones: OperacionDeBaja[];
 }
 
+/** Lo que sigue en la bodega después de la baja se trabaja aparte: lo dañado y lo retenido, dándolo de baja o pasándolo a merma en Defectuosos (así lo explicó Finanzas). */
+const DONDE_SE_RESUELVE = "se resuelven aparte: lo dañado y lo retenido, en Defectuosos";
+
 const cuantas = (n: number, uno: string, varias: string) => `${n.toLocaleString("es-PA")} ${n === 1 ? uno : varias}`;
 
 /** «2 reservadas y 1 dañada», con lo que se queda en la bodega porque tiene otro destino. */
@@ -70,7 +73,7 @@ export function planDeBajaEnBodega(s: StockDeBaja, lotes: readonly LoteDeBaja[],
       ...base,
       unidades,
       queda: s.fisico - unidades,
-      aviso: otras > 0 ? (unidades > 0 ? `Quedan ${queAvisa}: tienen su propio camino.` : `No sale nada: ${queAvisa}.`) : null,
+      aviso: otras > 0 ? (unidades > 0 ? `Quedan ${queAvisa}: ${DONDE_SE_RESUELVE}.` : `No sale nada: ${queAvisa}. ${DONDE_SE_RESUELVE[0].toUpperCase()}${DONDE_SE_RESUELVE.slice(1)}.`) : null,
       operaciones: unidades > 0 ? [{ skuId: s.skuId, bodegaId: s.bodegaId, loteId: null, unidades }] : [],
     };
   }

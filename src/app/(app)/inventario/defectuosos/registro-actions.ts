@@ -14,7 +14,7 @@ import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 import { MAX_PRUEBAS, carpetaDePruebas, etiquetaOrigen, leerMerma, leerRegistro, motivoDeOrigen, numeroDiferencia, saleDelFisico, soloEnPanama } from "@/lib/wms/diferencias";
 import { SIN_MIGRACION_1035, faltaTabla, permisoDeSubida, revisarPruebas } from "@/lib/wms/diferencias-servidor";
-import { guardarPerdida, revisarMovimiento } from "@/lib/wms/perdidas-servidor";
+import { guardarPerdida, revisarMovimiento, trabajaMermas } from "@/lib/wms/perdidas-servidor";
 
 const ES_UUID = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -109,10 +109,11 @@ export async function anularDiferencia(id: string): Promise<{ error?: string }> 
   const usuario = await requireModuloEscritura("inventario");
   if (!ES_UUID(id)) return { error: "Registro no válido." };
   const supabase = createServiceClient();
-  const { data: f, error } = await supabase.from("wms_diferencias").select("id, numero, creado_por, bodega_id, producto, unidades, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en, anulado_en, sku_maestro_id, en_danado").eq("id", id).maybeSingle();
+  const { data: f, error } = await supabase.from("wms_diferencias").select("id, numero, origen, creado_por, bodega_id, producto, unidades, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en, anulado_en, sku_maestro_id, en_danado").eq("id", id).maybeSingle();
   if (error) return { error: faltaTabla(error) ? SIN_MIGRACION_1035 : "No se pudo leer el registro." };
   if (!f) return { error: "Ese registro no existe." };
   if (f.anulado_en) return {};
+  if (f.origen === "baja_total") return { error: "Una baja de stock no se anula: para devolver las unidades haz una entrada en la ficha del producto." };
   if (f.creado_por !== usuario.id && alcanceInventario(usuario) !== "total") return { error: "Solo lo anula quien lo registró o la persona a cargo del inventario." };
   if (f.bodega_id && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, f.bodega_id as string))) return { error: "No tienes acceso al país de ese registro." };
   if (f.reclamo_resultado || f.merma_aprobada_en || f.movimiento_id || f.cobrado_en) return { error: "Administración ya trabajó este registro: pídeles que lo devuelvan antes de anularlo." };
@@ -185,4 +186,56 @@ export async function pasarAFinanzas(d: { filas: unknown; origen: unknown; tiend
   }
   const mensaje = hechos.length ? `${unidades} ${unidades === 1 ? "unidad enviada" : "unidades enviadas"} a Finanzas (${hechos.length === 1 ? hechos[0] : `${hechos[0]} a ${hechos.at(-1)}`}).` : undefined;
   return { mensaje, ...(fallos.length ? { error: `${hechos.length ? `${fallos.length} no se enviaron. ` : ""}${fallos.slice(0, 3).join(" ")}` } : {}) };
+}
+
+/**
+ * «Pasar a Finanzas» para las bajas de stock del registro (24 dic 2026, pedido de Jhokser; así lo explicó María José: lo dado de baja queda en Defectuosos para consultarlo y de ahí lo pasan a Finanzas quienes pueden,
+ * no es automático). Una baja hecha con «Dar de baja todo» queda con el origen «Baja de stock» y Finanzas no la ve; al pasarla se le pone el origen y la tienda que la asume y desde ahí es una merma por aprobar,
+ * con el motivo que ya tenía. No mueve inventario (las unidades ya salieron) y solo vale en Panamá, donde Finanzas trabaja las mermas.
+ */
+export async function pasarBajaAFinanzas(d: { ids: unknown; origen: unknown; tienda: unknown }): Promise<{ error?: string; mensaje?: string }> {
+  const usuario = await requireModuloEscritura("inventario");
+  const alcance = alcanceInventario(usuario);
+  if (alcance === "lectura" || (alcance !== "total" && !trabajaMermas(usuario))) return { error: "Solo la persona a cargo del inventario o quien trabaja las mermas pasa una baja a Finanzas." };
+  // Origen y tienda se revisan con la misma regla de «Dar de baja»; la nota de cada línea es la que ya tiene.
+  const m = leerMerma({ origen: d?.origen, tienda: d?.tienda, nota: "Baja de stock" });
+  if ("error" in m) return m;
+  const ids = [...new Set((Array.isArray(d?.ids) ? d.ids : []).filter(ES_UUID))];
+  if (!ids.length) return { error: "Marca al menos una línea." };
+  if (ids.length > 200) return { error: "Pasa hasta 200 líneas a la vez." };
+
+  const supabase = createServiceClient();
+  const { data: filas, error } = await supabase.from("wms_diferencias").select("id, numero, origen, anulado_en, bodega_id, pais_id, unidades, producto, descripcion").in("id", ids);
+  if (error) return { error: faltaTabla(error) ? SIN_MIGRACION_1035 : "No se pudieron leer las líneas." };
+  if ((filas ?? []).length !== ids.length) return { error: "Alguna línea ya no existe: recarga la página." };
+  const paises = [...new Set((filas ?? []).map((f) => f.pais_id as string | null).filter((p): p is string => !!p))];
+  const { data: pa } = paises.length ? await supabase.from("paises").select("id, codigo").in("id", paises) : { data: [] };
+  const codigoDe = new Map((pa ?? []).map((p) => [p.id as string, p.codigo as string]));
+  for (const f of filas ?? []) {
+    if (f.origen !== "baja_total") return { error: `${numeroDiferencia(Number(f.numero))} no es una baja de stock o ya se pasó a Finanzas.` };
+    if (f.anulado_en) return { error: `${numeroDiferencia(Number(f.numero))} está anulada.` };
+    if (codigoDe.get(f.pais_id as string) !== "PA") return { error: "Finanzas solo trabaja las mermas de Panamá." };
+    if (f.bodega_id && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, f.bodega_id as string))) return { error: "No tienes acceso al país de esa bodega." };
+  }
+  // Un solo cambio para todas: o pasan todas o ninguna. Solo cambia lo que sigue siendo una baja sin pasar.
+  const { data: hechas, error: e2 } = await supabase
+    .from("wms_diferencias")
+    .update({ origen: m.origen, motivo: m.motivo, tienda: m.asume, asume: m.asume })
+    .in("id", ids)
+    .eq("origen", "baja_total")
+    .is("anulado_en", null)
+    .select("id, numero, unidades");
+  if (e2) return { error: "No se pudo pasar a Finanzas." };
+  if ((hechas ?? []).length !== ids.length) return { error: "Alguna línea cambió mientras tanto: recarga la página." };
+  const unidades = (hechas ?? []).reduce((s, h) => s + Number(h.unidades), 0);
+  const numeros = (hechas ?? []).map((h) => numeroDiferencia(Number(h.numero))).sort();
+  await registrarAuditoria({
+    accion: "pasar_baja_a_finanzas",
+    entidad: "wms_diferencias",
+    entidadId: ids[0],
+    detalle: `${numeros.length} ${numeros.length === 1 ? "línea" : "líneas"} de baja de stock (${numeros.slice(0, 6).join(", ")}${numeros.length > 6 ? "…" : ""}) · ${etiquetaOrigen(m.origen)} · la asume ${m.asume} · ${unidades} u. pasadas a Finanzas · Panamá`.slice(0, 1000),
+  });
+  revalidatePath("/inventario/defectuosos");
+  revalidatePath("/costos-mercancia/mermas");
+  return { mensaje: `${unidades.toLocaleString("es-PA")} ${unidades === 1 ? "unidad pasada" : "unidades pasadas"} a Finanzas (${numeros.length === 1 ? numeros[0] : `${numeros.length} líneas`}).` };
 }

@@ -330,6 +330,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1212", que: "Pedidos Dropi: la devolución llegó cuando Dropi la tiene «Dev Confirmada por Bodega», y la alerta «Devolución por confirmar»", prueba: { tipo: "columna", nombre: "ordenes", columna: "devolucion_confirmada" } },
   { migracion: "1213", que: "Por lanzar: «Crear en Meta (en pausa)» guarda lo que ya creó, para continuar sin duplicar", prueba: { tipo: "columna", nombre: "wms_productos_test", columna: "meta_lanzamiento" } },
   { migracion: "1214", que: "Costos de producto: historial del precio de venta a Kenku y ClickSi (cada precio con su fecha de vigencia)", prueba: { tipo: "columna", nombre: "fin_precios_tienda", columna: "vigente_desde" } },
+  { migracion: "1215", que: "Dar de baja todo el stock: cada variante y bodega queda anotada en el registro de Defectuosos, todo o nada", prueba: { tipo: "funcion", nombre: "wms_baja_total" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

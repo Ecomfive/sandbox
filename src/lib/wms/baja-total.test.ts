@@ -16,11 +16,11 @@ test("lo reservado, dañado, retenido o en inspección no se toca y se dice por 
   const l = planDeBajaEnBodega(stock({ reservado: 5, danado: 2, retenido: 1 }), [], false);
   assert.equal(l.unidades, 92);
   assert.equal(l.queda, 8);
-  assert.match(l.aviso ?? "", /Quedan 5 reservadas para pedidos, 2 dañadas y 1 retenida/);
+  assert.match(l.aviso ?? "", /Quedan 5 reservadas para pedidos, 2 dañadas y 1 retenida: se resuelven aparte: lo dañado y lo retenido, en Defectuosos\./);
   const nada = planDeBajaEnBodega(stock({ fisico: 4, reservado: 4 }), [], false);
   assert.equal(nada.unidades, 0);
   assert.deepEqual(nada.operaciones, []);
-  assert.match(nada.aviso ?? "", /No sale nada: 4 reservadas para pedidos/);
+  assert.match(nada.aviso ?? "", /No sale nada: 4 reservadas para pedidos\. Se resuelven aparte/);
 });
 
 test("un saldo negativo o en cero no genera movimientos", () => {
