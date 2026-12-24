@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { diaPanama } from "./salidas-venta";
-import type { BodegaWms, ConteoDeBodega } from "./wms-activo";
+import { conteoVigente, type BodegaWms, type ConteoDeBodega } from "./wms-activo";
 
 const trozos = <T,>(l: T[], n: number): T[][] => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
 
@@ -39,7 +39,8 @@ export async function cargarConteos(supabase: SupabaseClient, bodegas: readonly 
   }
   for (const f of filas) {
     const dia = diaPanama(f.creado_en);
-    if (!dia) continue;
+    // Un conteo anterior a `WMS_ACTIVO_DESDE` deja el producto desactualizado: sin etiquetas.
+    if (!dia || !conteoVigente(dia)) continue;
     mapa.set(f.sku_maestro_id, [...(mapa.get(f.sku_maestro_id) ?? []), { bodegaId: f.bodega_id, dia, por: f.usuario_id ? (nombres.get(f.usuario_id) ?? null) : null }]);
   }
   return mapa;

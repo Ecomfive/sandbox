@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { aplicarEnBodega } from "@/lib/ventas/stock";
+import { conteoVigente } from "./wms-activo";
 import {
   FASES_QUE_SALIERON,
   combosSinComponentes,
@@ -126,7 +127,8 @@ async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas
       for (const f of (ultimos ?? []) as { sku_maestro_id: string; creado_en: string }[]) {
         const dia = diaPanama(f.creado_en);
         const antes = baseConteo.get(f.sku_maestro_id);
-        if (dia && (!antes || dia > antes)) baseConteo.set(f.sku_maestro_id, dia);
+        // Solo cuenta un conteo de `WMS_ACTIVO_DESDE` en adelante: con uno anterior el producto sigue «sin conteo» (en sombra) hasta que se cuente de nuevo.
+        if (dia && conteoVigente(dia) && (!antes || dia > antes)) baseConteo.set(f.sku_maestro_id, dia);
       }
       continue;
     }
@@ -141,7 +143,7 @@ async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas
         supabase.from("wms_movimientos").select(columnas).eq("bodega_id", bodegaId).eq("origen", "manual").eq("tipo", "ajuste").in("referencia", REFERENCIAS_DE_CONTEO).in("sku_maestro_id", parte).order("creado_en", { ascending: false }).range(a, b),
       ),
     ]);
-    for (const [id, dia] of ultimoConteoPorProducto([...delLevantamiento, ...correcciones])) baseConteo.set(id, dia);
+    for (const [id, dia] of ultimoConteoPorProducto([...delLevantamiento, ...correcciones])) if (conteoVigente(dia)) baseConteo.set(id, dia);
   }
   return { maestros, componentes, baseConteo };
 }

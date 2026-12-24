@@ -4,6 +4,16 @@
 
 import { formatearFecha } from "@/lib/formato";
 
+/**
+ * El primer día cuyo conteo enciende el WMS de un producto (24 dic 2026, pedido de Jhokser): los conteos de antes (el conteo general del 7 dic, los de noviembre en Costa Rica) dejan el
+ * stock «desactualizado» y el producto en sombra, porque desde esas fechas no están registrados todos los movimientos de las tiendas y el descuento no sería exacto.
+ * Cada producto se activa con su primer conteo de este día en adelante (AAAA-MM-DD, hora de Panamá).
+ */
+export const WMS_ACTIVO_DESDE = "2026-12-24";
+
+/** ¿Este conteo (su día, AAAA-MM-DD) enciende el WMS de su producto? */
+export const conteoVigente = (dia: string): boolean => dia >= WMS_ACTIVO_DESDE;
+
 /** Una bodega propia con su estado en el WMS. `ventas`: de ella salen las tiendas (`wms_tienda_bodega`), así que además lo que salga en sus pedidos se descuenta de un producto ya contado. */
 export interface BodegaWms {
   bodegaId: string;
@@ -36,6 +46,7 @@ export function wmsDeProducto(conteos: readonly ConteoDeBodega[] | undefined, bo
   // Un solo conteo por bodega: el más reciente.
   const ultimos = new Map<string, ConteoDeBodega>();
   for (const c of conteos ?? []) {
+    if (!conteoVigente(c.dia)) continue;
     const antes = ultimos.get(c.bodegaId);
     if (!antes || c.dia > antes.dia) ultimos.set(c.bodegaId, c);
   }

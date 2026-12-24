@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { REFERENCIAS_DE_CONTEO } from "./salidas-venta";
-import { estadoWmsDeLista, resumenWmsDeVariantes, textoActualizado, textoWms, textoWmsDeBodega, textoWmsDeVariantes, wmsDeProducto, type BodegaWms, type WmsDeProducto } from "./wms-activo";
+import { WMS_ACTIVO_DESDE, conteoVigente, estadoWmsDeLista, resumenWmsDeVariantes, textoActualizado, textoWms, textoWmsDeBodega, textoWmsDeVariantes, wmsDeProducto, type BodegaWms, type WmsDeProducto } from "./wms-activo";
 
 const despacho: BodegaWms = { bodegaId: "b1", nombre: "Despacho Plaza 100", ventas: true };
 const ancon: BodegaWms = { bodegaId: "b2", nombre: "Oficina Ancón", ventas: false };
@@ -15,15 +15,15 @@ test("el WMS de un producto sale de su conteo en una bodega; sin conteo no hay e
 });
 
 test("cuando Dinora cuenta otra bodega, también queda el WMS en esa bodega", () => {
-  const w = wmsDeProducto([{ bodegaId: "b2", dia: "2026-12-22", por: "Dinora Gomez" }], [despacho, ancon]);
-  assert.deepEqual(w, { bodegaId: "b2", bodega: "Oficina Ancón", ventas: false, dia: "2026-12-22", por: "Dinora Gomez", otras: [] });
+  const w = wmsDeProducto([{ bodegaId: "b2", dia: "2026-12-26", por: "Dinora Gomez" }], [despacho, ancon]);
+  assert.deepEqual(w, { bodegaId: "b2", bodega: "Oficina Ancón", ventas: false, dia: "2026-12-26", por: "Dinora Gomez", otras: [] });
 });
 
 test("con varias bodegas contadas manda la de las tiendas y las demás van aparte, con un solo conteo por bodega", () => {
-  const w = wmsDeProducto([{ bodegaId: "b2", dia: "2026-12-24", por: "Dinora Gomez" }, { bodegaId: "b1", dia: "2026-12-20", por: "Gilexi" }, { bodegaId: "b1", dia: "2026-12-22", por: "Gilexi" }], [despacho, ancon]);
+  const w = wmsDeProducto([{ bodegaId: "b2", dia: "2026-12-24", por: "Dinora Gomez" }, { bodegaId: "b1", dia: "2026-12-25", por: "Gilexi" }, { bodegaId: "b1", dia: "2026-12-26", por: "Gilexi" }], [despacho, ancon]);
   assert.ok(w);
   assert.equal(w?.bodega, "Despacho Plaza 100");
-  assert.equal(w?.dia, "2026-12-22");
+  assert.equal(w?.dia, "2026-12-26");
   assert.deepEqual(w?.otras, [{ bodega: "Oficina Ancón", dia: "2026-12-24", por: "Dinora Gomez" }]);
 });
 
@@ -32,8 +32,8 @@ test("los textos dicen qué bodega, cuándo y quién, y si descuenta de verdad, 
   assert.equal(textoActualizado("Despacho Plaza 100", "2026-12-24", null), "Stock actualizado en Despacho Plaza 100: contado el 24 dic 2026.");
   const activo: WmsDeProducto = { bodegaId: "b1", bodega: "Despacho Plaza 100", ventas: true, dia: "2026-12-24", por: "Gilexi", otras: [] };
   assert.match(textoWms(activo), /^WMS activo en Despacho Plaza 100: se contó el 24 dic 2026 por Gilexi\. .*se descuenta solo/);
-  assert.match(textoWmsDeBodega(ancon, { bodegaId: "b2", dia: "2026-12-22", por: "Dinora Gomez" }), /^WMS activo en Oficina Ancón: se contó el 22 dic 2026 por Dinora Gomez\. .*lleva el inventario/);
-  assert.match(textoWms({ ...activo, otras: [{ bodega: "Oficina Ancón", dia: "2026-12-22", por: "Dinora Gomez" }] }), /También contado en Oficina Ancón \(22 dic 2026 · Dinora Gomez\)\.$/);
+  assert.match(textoWmsDeBodega(ancon, { bodegaId: "b2", dia: "2026-12-26", por: "Dinora Gomez" }), /^WMS activo en Oficina Ancón: se contó el 26 dic 2026 por Dinora Gomez\. .*lleva el inventario/);
+  assert.match(textoWms({ ...activo, otras: [{ bodega: "Oficina Ancón", dia: "2026-12-26", por: "Dinora Gomez" }] }), /También contado en Oficina Ancón \(26 dic 2026 · Dinora Gomez\)\.$/);
 });
 
 test("productos con variantes: cuántas están contadas y cómo se filtra la lista", () => {
@@ -55,4 +55,18 @@ test("la función de la base cuenta como conteo lo mismo que el código del conc
   assert.ok(sql.includes("m.origen = 'conteo'"));
   // La marca de «contado» queda aunque el conteo coincida con el sistema: va dentro del bucle de productos, antes de cerrar la cabecera del conteo.
   assert.ok(/on conflict \(sku_maestro_id, bodega_id\) do update set contado_en = now\(\), contado_por = p_usuario;\s+end loop;\s+update wms_conteos set productos/.test(sql));
+});
+
+test("un conteo anterior al 24 dic 2026 no enciende el WMS: el producto sigue desactualizado y en sombra", () => {
+  assert.equal(WMS_ACTIVO_DESDE, "2026-12-24");
+  assert.equal(conteoVigente("2026-12-07"), false);
+  assert.equal(conteoVigente("2026-11-20"), false);
+  assert.equal(conteoVigente("2026-12-23"), false);
+  assert.equal(conteoVigente("2026-12-24"), true);
+  assert.equal(conteoVigente("2027-01-05"), true);
+  // El conteo viejo no da etiqueta; uno de hoy sí, y manda sobre el viejo.
+  assert.equal(wmsDeProducto([{ bodegaId: "b1", dia: "2026-12-07", por: "Gilexi" }], [despacho]), null);
+  const w = wmsDeProducto([{ bodegaId: "b1", dia: "2026-12-07", por: "Gilexi" }, { bodegaId: "b2", dia: "2026-12-24", por: "Dinora Gomez" }], [despacho, ancon]);
+  assert.equal(w?.bodega, "Oficina Ancón");
+  assert.deepEqual(w?.otras, []);
 });
