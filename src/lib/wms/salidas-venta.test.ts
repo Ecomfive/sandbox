@@ -126,12 +126,14 @@ describe("corte por producto (conteo del 7 dic)", () => {
 });
 
 describe("lo que cuenta como conteo", () => {
-  it("el Levantamiento y la corrección del físico a mano cuentan; lo demás no", () => {
+  it("el Levantamiento, la corrección del físico a mano y «¿Cuánto hay?» cuentan; lo demás no", () => {
     assert.equal(esConteo({ origen: "conteo", tipo: "ajuste", referencia: null }), true);
     assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "Corrección" }), true);
     assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "Devolución · corrección" }), false);
     assert.equal(esConteo({ origen: "manual", tipo: "entrada", referencia: "Corrección" }), false);
-    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "¿Cuánto hay?" }), false);
+    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "¿Cuánto hay?" }), true);
+    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: "Defectuoso" }), false);
+    assert.equal(esConteo({ origen: "manual", tipo: "ajuste", referencia: null }), false);
   });
   it("de cada producto queda el día del último conteo, venga de donde venga", () => {
     const m = (sku: string, creado: string, origen: string, referencia: string | null = null) => ({ sku_maestro_id: sku, creado_en: creado, origen, tipo: "ajuste", referencia });
@@ -143,5 +145,14 @@ describe("lo que cuenta como conteo", () => {
     ]);
     assert.equal(r.get("a"), "2026-12-23");
     assert.equal(r.get("b"), "2026-12-10");
+  });
+  it("lo que salió antes de responder «¿Cuánto hay?» no se vuelve a restar", () => {
+    const base = ultimoConteoPorProducto([
+      { sku_maestro_id: "lentes", creado_en: "2026-12-07T12:00:00Z", origen: "conteo", tipo: "ajuste", referencia: null },
+      { sku_maestro_id: "lentes", creado_en: "2026-12-22T13:55:00Z", origen: "manual", tipo: "ajuste", referencia: "¿Cuánto hay?" },
+    ]);
+    const unidades = [{ productoId: "lentes", cantidad: 1 }];
+    assert.deepEqual(separarPorConteo(unidades, "2026-12-09", base), { aplicar: [], yaContadas: unidades, sinConteo: [] });
+    assert.deepEqual(separarPorConteo(unidades, "2026-12-23", base).aplicar, unidades);
   });
 });

@@ -12,6 +12,7 @@ import {
   repartirEnProductos,
   salidaDe,
   separarPorConteo,
+  REFERENCIAS_DE_CONTEO,
   ultimoConteoPorProducto,
   type Componente,
   type MovimientoDeConteo,
@@ -118,14 +119,14 @@ async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas
   const productos = [...new Set([...maestros.values()].filter((m) => m.tipo !== "combo").map((m) => m.id))];
   const baseConteo = new Map<string, string>();
   for (const parte of trozos(productos, 60)) {
-    // Los conteos del Levantamiento y las correcciones del físico hechas a mano (23 dic 2026): el último de cada producto es su base.
+    // Los conteos del Levantamiento y los que se hacen con «Corregir stock» o respondiendo «¿Cuánto hay?» (23 dic 2026): el último de cada producto es su base.
     const columnas = "sku_maestro_id, creado_en, origen, tipo, referencia";
     const [delLevantamiento, correcciones] = await Promise.all([
       traerTodasLasFilas<MovimientoDeConteo>((a, b) =>
         supabase.from("wms_movimientos").select(columnas).eq("bodega_id", bodegaId).eq("origen", "conteo").in("sku_maestro_id", parte).order("creado_en", { ascending: false }).range(a, b),
       ),
       traerTodasLasFilas<MovimientoDeConteo>((a, b) =>
-        supabase.from("wms_movimientos").select(columnas).eq("bodega_id", bodegaId).eq("origen", "manual").eq("tipo", "ajuste").eq("referencia", "Corrección").in("sku_maestro_id", parte).order("creado_en", { ascending: false }).range(a, b),
+        supabase.from("wms_movimientos").select(columnas).eq("bodega_id", bodegaId).eq("origen", "manual").eq("tipo", "ajuste").in("referencia", REFERENCIAS_DE_CONTEO).in("sku_maestro_id", parte).order("creado_en", { ascending: false }).range(a, b),
       ),
     ]);
     for (const [id, dia] of ultimoConteoPorProducto([...delLevantamiento, ...correcciones])) baseConteo.set(id, dia);

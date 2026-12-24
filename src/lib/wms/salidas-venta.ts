@@ -126,14 +126,18 @@ export interface MovimientoDeConteo {
   referencia: string | null;
 }
 
+/** Las referencias de los ajustes a mano que dejan el stock en la cantidad contada. */
+export const REFERENCIAS_DE_CONTEO = ["Corrección", "¿Cuánto hay?"];
+
 /**
  * ¿Este movimiento deja al producto «contado» en su bodega? Sí si viene del Levantamiento (origen «conteo») o si es una corrección del físico
  * escrita a mano en Inventario › Corregir stock (23 dic 2026: Yiletsi puso en Despacho Plaza 100 la cantidad que contó con esa pantalla y no con el
- * Levantamiento). Una devolución con corrección no es un conteo.
+ * Levantamiento) o la respuesta de despacho en «¿Cuánto hay?», que deja el stock en lo contado. Una devolución con corrección no es un conteo.
+ * Ojo: un conteo que da el mismo número que el sistema no deja movimiento por ninguna de las tres vías, así que aquí no se ve.
  */
 export function esConteo(m: Pick<MovimientoDeConteo, "origen" | "tipo" | "referencia">): boolean {
   if (m.origen === "conteo") return true;
-  return m.origen === "manual" && m.tipo === "ajuste" && (m.referencia ?? "").trim().toLowerCase() === "corrección";
+  return m.origen === "manual" && m.tipo === "ajuste" && REFERENCIAS_DE_CONTEO.includes((m.referencia ?? "").trim());
 }
 
 /** El día (AAAA-MM-DD, hora de Panamá) del último conteo de cada producto, de lo que se pase (en cualquier orden). */
