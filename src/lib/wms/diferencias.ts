@@ -19,7 +19,7 @@ export const ORIGENES = [
 export type Origen = (typeof ORIGENES)[number]["id"];
 export const esOrigen = (v: unknown): v is Origen => ORIGENES.some((o) => o.id === v);
 /**
- * «Baja de stock» (24 dic 2026, migración 1214): lo que deja «Dar de baja todo» en la ficha de un producto. No se registra a mano (no está en `ORIGENES`) ni es una merma para Finanzas:
+ * «Baja de stock» (24 dic 2026, migración 1215): lo que deja «Dar de baja todo» en la ficha de un producto. No se registra a mano (no está en `ORIGENES`) ni es una merma para Finanzas:
  * solo queda a la vista en el registro de Defectuosos, con su bodega y su motivo, y no se anula (no devuelve unidades).
  */
 export const ORIGEN_BAJA_TOTAL = "baja_total";

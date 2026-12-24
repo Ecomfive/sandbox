@@ -25,6 +25,8 @@ export interface DatosAlerta {
   /** Todavía no está acreditado y ya se debería cobrar. */
   porCobrar: boolean;
   total: number;
+  /** Lo reembolsado en Shopify: se cobró entero y después se devolvió. */
+  reembolsado: number;
   /** Lo que se cobró según el reparto o el informe; null si no se sabe. */
   cobrado: number | null;
   cobros: number;
@@ -43,7 +45,7 @@ export function alertasDe(d: DatosAlerta, hoy: string): Alerta[] {
   const abierto = !["entregada", "devuelta", "cancelada", "no_gestionada"].includes(d.estado);
   if (entregada && d.porCobrar && d.entregadaEn && diasEntre(d.entregadaEn, hoy) > DIAS_SIN_ACREDITAR) a.push("sin_acreditar");
   // Hasta 50 centavos de diferencia es redondeo.
-  if (entregada && d.cobrado !== null && d.cobrado > 0 && d.total > 0 && Math.abs(d.cobrado - d.total) > 0.5) a.push("cobro_distinto");
+  if (entregada && d.cobrado !== null && d.cobrado > 0 && d.total > 0 && Math.abs(d.cobrado - d.total - d.reembolsado) > 0.5) a.push("cobro_distinto");
   if (d.cobros > 1) a.push("dos_cobros");
   if (d.sinCosto) a.push("sin_costo");
   if (abierto && !d.conSalidas && !d.confirmado && diasEntre(d.fecha, hoy) > DIAS_SIN_ATENDER) a.push("sin_atender");

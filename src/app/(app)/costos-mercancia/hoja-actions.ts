@@ -17,6 +17,7 @@ import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { sincronizarCostosCompras } from "@/lib/finanzas/sincronizar-costos-compras";
 import { normalizar } from "@/lib/finanzas/clasificacion";
 import { SIN_MIGRACION_HOJA, ultimoMesCerrado } from "@/lib/finanzas/cargar-hoja-costos";
+import { aplicarCambio, fechaDeVigenciaValida, ordenarHistorial, planearCambio, precioVigente, type PrecioVigencia } from "@/lib/finanzas/precios-tienda";
 
 const MODULO = "costos-mercancia";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -399,6 +400,7 @@ export async function obtenerHistorialCostoFila(id: string): Promise<{ eventos: 
 }
 
 const SIN_MIGRACION_0995 = "Falta correr la migración 0995 (ajustes de Costos de producto) en Supabase.";
+const SIN_MIGRACION_1214 = "Falta correr la migración 1214 (historial de precios) en Supabase.";
 const quien = (u: { nombre?: string | null; email?: string | null }) => u.nombre || u.email || "";
 
 /**
@@ -542,20 +544,23 @@ export async function decidirCostoFila(id: string, decision: DecisionCosto): Pro
   }
 }
 
-/** El precio de venta de un producto para una tienda (Kenku o ClickSi). Vacío lo quita. */
-export async function guardarPrecioTienda(skuId: string, tienda: string, valor: unknown): Promise<{ error: string } | { precio: number | null }> {
+/**
+ * El precio de venta de un producto para una tienda (Kenku o ClickSi) desde una fecha (hoy si no se dice). No pisa los anteriores
+ * (1214): ver `planearCambio`. Devuelve el historial como queda.
+ */
+export async function guardarPrecioTienda(skuId: string, tienda: string, valor: unknown, vigenteDesde?: string): Promise<{ error: string } | { historial: PrecioVigencia[] }> {
   try {
     const acceso = await exigirHoja(true);
     if (!acceso.usuario) return { error: acceso.error ?? "Sin acceso." };
     if (typeof skuId !== "string" || !UUID.test(skuId)) return { error: "Producto no válido." };
     if (!esTiendaPrecio(tienda)) return { error: "Esa tienda no lleva precio en la hoja." };
+    const hoy = hoyPanama();
+    const desde = vigenteDesde || hoy;
+    if (!fechaDeVigenciaValida(desde, hoy)) return { error: "La fecha «vigente desde» no es válida (desde 2025 y hasta 60 días adelante)." };
     const supabase = createServiceClient();
     const { data: s } = await supabase.from("skus_maestros").select("id, nombre").eq("id", skuId).maybeSingle();
     if (!s) return { error: "Ese producto no existe." };
     const texto = String(valor ?? "").trim();
-    const { data: previo, error: errLeer } = await supabase.from("fin_precios_tienda").select("precio").eq("sku_maestro_id", skuId).eq("tienda", tienda).maybeSingle();
-    if (errLeer) return { error: SIN_MIGRACION_0995 };
-    const antes = previo ? Number(previo.precio) : null;
     let precio: number | null = null;
     if (texto) {
       const m = leerMontoAsociado(texto);
@@ -563,24 +568,32 @@ export async function guardarPrecioTienda(skuId: string, tienda: string, valor: 
       if (!(m.valor > 0)) return { error: "El precio debe ser mayor que cero (o déjalo vacío)." };
       precio = m.valor;
     }
-    if (antes === precio) return { precio };
+    const { data: filas, error: errLeer } = await supabase.from("fin_precios_tienda").select("precio, vigente_desde, por_nombre").eq("sku_maestro_id", skuId).eq("tienda", tienda);
+    if (errLeer) return { error: SIN_MIGRACION_1214 };
+    const historial: PrecioVigencia[] = ordenarHistorial((filas ?? []).map((f) => ({ precio: f.precio === null ? null : Number(f.precio), desde: String(f.vigente_desde).slice(0, 10), por: (f.por_nombre as string | null) ?? null })));
+    const cambio = planearCambio(historial, desde, precio);
+    if (cambio.tipo === "nada") return { historial };
     const { error } =
-      precio === null
-        ? await supabase.from("fin_precios_tienda").delete().eq("sku_maestro_id", skuId).eq("tienda", tienda)
+      cambio.tipo === "borrar"
+        ? await supabase.from("fin_precios_tienda").delete().eq("sku_maestro_id", skuId).eq("tienda", tienda).eq("vigente_desde", desde)
         : await supabase
             .from("fin_precios_tienda")
-            .upsert({ sku_maestro_id: skuId, tienda, precio, por: acceso.usuario.id, por_nombre: quien(acceso.usuario), actualizado_en: new Date().toISOString() }, { onConflict: "sku_maestro_id,tienda" });
+            .upsert({ sku_maestro_id: skuId, tienda, vigente_desde: desde, precio: cambio.precio, por: acceso.usuario.id, por_nombre: quien(acceso.usuario), actualizado_en: new Date().toISOString() }, { onConflict: "sku_maestro_id,tienda,vigente_desde" });
     if (error) return { error: `No se pudo guardar: ${error.message}` };
-    const etiqueta = `Precio ${TIENDAS_PRECIO.find((t) => t.id === tienda)!.etiqueta}`;
+    const nombre = TIENDAS_PRECIO.find((t) => t.id === tienda)!.etiqueta;
+    const etiqueta = `Precio ${nombre} desde ${desde}`;
+    const antes = precioVigente(historial, desde);
+    const queda = aplicarCambio(historial, cambio, quien(acceso.usuario));
+    const despues = precioVigente(queda, desde);
     await registrarAuditoria({
       accion: "precio_tienda_costos",
       entidad: "fin_costos_lotes",
       detalle: String(s.nombre),
       antes: { [etiqueta]: antes === null ? "—" : usd(antes) },
-      despues: { [etiqueta]: precio === null ? "—" : usd(precio) },
+      despues: { [etiqueta]: despues === null ? "—" : usd(despues) },
     });
     revalidatePath("/costos-mercancia");
-    return { precio };
+    return { historial: queda };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };
   }

@@ -6,7 +6,7 @@ import { cobroDe, debitoDeReembolso, depositosPorAcreditar, type DatosCobro } fr
 import { comoTexto, editableDeFicha, motivoValido } from "./editables";
 import { marcaDeCierre, mesElegido, mesesDeReporteria, mesesHasta, tiendasDeReporteria } from "./periodo";
 import { leerPrefactura, validarFilaPrefactura } from "./prefactura";
-import { costosDelMes, filaDeTienda, margenDe, motivos, numerosFaltantes, rentaPorProducto, totalTiendas } from "./resumen";
+import { costosDelMes, filaDeTienda, margenDe, motivos, numerosFaltantes, reembolsadoEnShopify, reembolsosDe, rentaPorProducto, repartidosPorUnidades, totalTiendas } from "./resumen";
 import type { LineaRep, PedidoRep } from "./tipos";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type FilaReparto, type GuiaRep } from "./salidas";
 
@@ -121,10 +121,12 @@ test("los números de pedido que faltan", () => {
 
 test("las alertas de un pedido se suman y no cambian su punto del ciclo", () => {
   const hoy = "2026-12-24";
-  const d = (o: Partial<DatosAlerta>): DatosAlerta => ({ estado: "entregada", fecha: "2026-12-10", confirmado: true, entregadaEn: "2026-12-20", porCobrar: true, total: 30, cobrado: 30, cobros: 1, sinCosto: false, conSalidas: true, movidoEn: "2026-12-20", contradice: false, observaciones: 0, ...o });
+  const d = (o: Partial<DatosAlerta>): DatosAlerta => ({ estado: "entregada", fecha: "2026-12-10", confirmado: true, entregadaEn: "2026-12-20", porCobrar: true, total: 30, reembolsado: 0, cobrado: 30, cobros: 1, sinCosto: false, conSalidas: true, movidoEn: "2026-12-20", contradice: false, observaciones: 0, ...o });
   assert.deepEqual(alertasDe(d({}), hoy), []);
   assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-16", cobrado: 34.99, sinCosto: true, observaciones: 1 }), hoy), ["sin_acreditar", "cobro_distinto", "sin_costo", "observacion"]);
   assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-17", cobrado: 29.6 }), hoy), []);
+  // Se cobró entero y después Shopify devolvió 10: no es un cobro de más.
+  assert.deepEqual(alertasDe(d({ total: 20, reembolsado: 10 }), hoy), []);
   assert.deepEqual(alertasDe(d({ estado: "pendiente", confirmado: false, conSalidas: false, movidoEn: null, fecha: "2026-12-22" }), hoy), ["sin_atender"]);
   assert.deepEqual(alertasDe(d({ estado: "pendiente", confirmado: false, conSalidas: false, movidoEn: null, fecha: "2026-12-23" }), hoy), []);
   assert.deepEqual(alertasDe(d({ estado: "en_transito", movidoEn: "2026-12-17" }), hoy), ["sin_moverse"]);
@@ -132,7 +134,7 @@ test("las alertas de un pedido se suman y no cambian su punto del ciclo", () => 
 
 const linea = (o: Partial<LineaRep>): LineaRep => ({ producto: "Crema", nombreSistema: null, codigo: null, sku: "1/CREMA", skuId: "s1", pedida: 1, vigente: 1, servicio: false, costoUnitario: 2, precio: 30, ...o });
 const pedido = (o: Partial<PedidoRep>): PedidoRep =>
-  ({ id: "p1", numero: "#100", estado: "entregada", total: 30, etiquetas: [], lineas: [linea({})], salidas: salidasDe([reparto({})], [], [], new Map()), costoEnvios: 3.65, casos: [], facturado: false, cierreMonto: null, cobro: cobroDe(cobro({ reparto: [reparto({})] })), ...o }) as PedidoRep;
+  ({ id: "p1", numero: "#100", estado: "entregada", total: 30, reembolsadoShopify: 0, etiquetas: [], lineas: [linea({})], salidas: salidasDe([reparto({})], [], [], new Map()), costoEnvios: 3.65, casos: [], facturado: false, cierreMonto: null, cobro: cobroDe(cobro({ reparto: [reparto({})] })), ...o }) as PedidoRep;
 
 test("el resultado resta el reembolso de lo entregado y las tiendas suman", () => {
   const caso = { id: "c", tipos: ["reembolso"], estado: "PAGADO", motivo: null, abierto: false, detalle: null, reembolso: 10, desde: null, debito: null };
@@ -148,6 +150,25 @@ test("el resultado resta el reembolso de lo entregado y las tiendas suman", () =
   assert.deepEqual([t.pedidos, t.entregados, t.facturados, t.dinero?.margen], [3, 2, 1, 45.05]);
   assert.equal(totalTiendas([filaDeTienda("Nuvo", [], false)]).dinero, null);
   assert.deepEqual(motivos([devuelto, pedido({ estado: "cancelada", etiquetas: ["mot-rechazado"] })]), [{ motivo: "MOT-RECHAZADO", anulados: 1, devueltos: 1 }]);
+});
+
+test("lo reembolsado en Shopify no se resta dos veces", () => {
+  assert.equal(reembolsadoEnShopify({ estadoPago: "PARTIALLY_REFUNDED", subtotal: 27, envio: 3, total: 20 }), 10);
+  assert.equal(reembolsadoEnShopify({ estadoPago: "PAID", subtotal: 27, envio: 3, total: 20 }), 0);
+  const caso = { id: "c", tipos: ["reembolso"], estado: "PAGADO", motivo: null, abierto: false, detalle: null, reembolso: 10, desde: null, debito: null };
+  // El mismo reembolso en Shopify y en Cambios y reembolsos: el total ya viene en 20.
+  assert.equal(margenDe(pedido({ total: 20, reembolsadoShopify: 10, casos: [caso] })), 14.35);
+  // 6 en Shopify y 4 más por Yappy: solo faltan 4.
+  assert.equal(reembolsosDe(pedido({ total: 24, reembolsadoShopify: 6, casos: [caso] })), 4);
+  // Reembolsado entero: no queda venta de donde restar.
+  assert.equal(reembolsosDe(pedido({ total: 0, reembolsadoShopify: 0, casos: [caso] })), 0);
+});
+
+test("sin precio por línea el reparto se avisa y un regalo no se lleva venta", () => {
+  const dos = (precio: number | null) => pedido({ total: 30, costoEnvios: 0, lineas: [linea({}), linea({ producto: "Té", skuId: "s2", precio })] });
+  assert.equal(repartidosPorUnidades([dos(null), dos(10), pedido({ lineas: [linea({ precio: null })] })]), 1);
+  assert.equal(rentaPorProducto([dos(null)])[0].venta, 15);
+  assert.deepEqual(rentaPorProducto([dos(0)]).map((x) => [x.producto, x.venta]), [["Té", 0], ["Crema", 30]]);
 });
 
 test("la rentabilidad por producto reparte la venta por precio y el envío prioritario es un cargo", () => {

@@ -33,10 +33,22 @@ export function porCourier(pedidos: readonly PedidoRep[]): PorCourier[] {
     .sort((a, b) => b.salidas - a.salidas || a.courier.localeCompare(b.courier));
 }
 
-/** Lo que se le devolvió al cliente de un pedido entregado (si no se entregó, no hubo venta de donde restarlo). */
+/**
+ * Lo reembolsado en Shopify, que el total guardado ya no trae (`ordenDeShopify`: total = total de Shopify − reembolsos). Sale de lo que falta entre el
+ * subtotal con su envío y el total, solo si Shopify dice que el pedido tiene un reembolso.
+ */
+export function reembolsadoEnShopify(o: { estadoPago: string | null; subtotal: number; envio: number; total: number }): number {
+  return /REFUNDED/i.test(o.estadoPago ?? "") ? Math.max(0, r2(o.subtotal + o.envio - o.total)) : 0;
+}
+
+/**
+ * Lo que se le devolvió al cliente por fuera de Shopify (Yappy, transferencia) y todavía hay que restar de un pedido entregado. Lo reembolsado en Shopify
+ * ya viene descontado del total, así que del caso solo cuenta lo que pase de ahí; nunca más que lo que queda de la venta.
+ */
 export function reembolsosDe(p: PedidoRep): number {
   if (p.estado !== "entregada") return 0;
-  return r2(p.casos.filter((c) => c.tipos.includes("reembolso") && !/CANCELAD|ANULAD|RECHAZAD/i.test(c.estado ?? "")).reduce((a, c) => a + (c.reembolso ?? 0), 0));
+  const devuelto =p.casos.filter((c) => c.tipos.includes("reembolso") && !/CANCELAD|ANULAD|RECHAZAD/i.test(c.estado ?? "")).reduce((a, c) => a + (c.reembolso ?? 0), 0);
+  return Math.min(p.total, Math.max(0, r2(devuelto - p.reembolsadoShopify)));
 }
 
 /** Lo que deja un pedido: lo vendido menos el producto, los envíos y los reembolsos. Null si falta el costo de algún producto. */
@@ -267,16 +279,28 @@ export interface RentaProducto {
   margen: number | null;
 }
 
+const TERMINADOS = ["entregada", "devuelta", "cancelada", "no_gestionada"];
+const mercancia = (p: PedidoRep) => p.lineas.filter((l) => !l.servicio && l.vigente > 0);
+/** Todas con precio y alguna con valor: un regalo (precio 0) no se lleva parte de la venta. */
+const precioCompleto = (lineas: PedidoRep["lineas"]) => lineas.every((l) => l.precio !== null) && lineas.some((l) => l.precio! > 0);
+
+/** Pedidos terminados con varios productos y sin precio por línea: su reparto entre productos es aproximado. */
+export const repartidosPorUnidades = (pedidos: readonly PedidoRep[]) =>
+  pedidos.filter((p) => {
+    const lineas = mercancia(p);
+    return TERMINADOS.includes(p.estado) && new Set(lineas.map((l) => l.skuId ?? l.producto.toUpperCase())).size > 1 && !precioCompleto(lineas);
+  }).length;
+
 /**
  * Lo que deja cada producto. La venta, el envío y el reembolso de un pedido con varios productos se reparten por el precio de sus líneas o, si no se
- * conoce, por unidades.
+ * conoce, por unidades (`repartidosPorUnidades` dice cuántos).
  */
 export function rentaPorProducto(pedidos: readonly PedidoRep[]): RentaProducto[] {
   const m = new Map<string, RentaProducto & { reembolso: number }>();
   for (const p of pedidos) {
-    const lineas = p.lineas.filter((l) => !l.servicio && l.vigente > 0);
-    if (!lineas.length || !["entregada", "devuelta", "cancelada", "no_gestionada"].includes(p.estado)) continue;
-    const conPrecio = lineas.every((l) => l.precio !== null && l.precio > 0);
+    const lineas = mercancia(p);
+    if (!lineas.length || !TERMINADOS.includes(p.estado)) continue;
+    const conPrecio = precioCompleto(lineas);
     const peso = (l: (typeof lineas)[number]) => l.vigente * (conPrecio ? l.precio! : 1);
     const total = lineas.reduce((a, l) => a + peso(l), 0);
     const vistos = new Set<string>();

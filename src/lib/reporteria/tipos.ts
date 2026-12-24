@@ -18,7 +18,7 @@ export interface LineaRep {
   /** Envío prioritario, garantía…: es un cargo, no mercancía. */
   servicio: boolean;
   costoUnitario: number | null;
-  /** Precio por unidad en Shopify, si se conoce. */
+  /** Precio por unidad en Shopify, con su descuento, si se conoce. */
   precio: number | null;
 }
 
@@ -67,7 +67,10 @@ export interface PedidoRep {
   etiquetas: string[];
   estado: string;
   estadoShopify: string | null;
+  /** Ya sin lo que se reembolsó en Shopify. */
   total: number;
+  /** Lo que se reembolsó en Shopify, que `total` ya no trae. */
+  reembolsadoShopify: number;
   confirmadaEn: string | null;
   despachadaEn: string | null;
   entregadaEn: string | null;

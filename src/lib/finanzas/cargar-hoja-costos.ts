@@ -8,6 +8,7 @@ import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, PREFIJO_QUITADA, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, type CompraCosto, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
+import { ordenarHistorial, type PrecioVigencia } from "./precios-tienda";
 
 export const SIN_MIGRACION_HOJA = "Falta correr la migración 0992 (Costos de producto) en Supabase.";
 
@@ -65,7 +66,8 @@ export interface CompraQuitada {
   en: string;
 }
 
-export type PreciosTienda = Record<string, Partial<Record<TiendaPrecio, number>>>;
+/** El historial de precios de cada producto a cada tienda (del más nuevo al más viejo). */
+export type PreciosTienda = Record<string, Partial<Record<TiendaPrecio, PrecioVigencia[]>>>;
 
 export interface DatosHojaCostos {
   filas: FilaHojaVista[];
@@ -162,6 +164,17 @@ async function ponerRecibidas(supabase: SupabaseClient, filas: FilaHojaVista[]):
   }
 }
 
+/** Los precios a las tiendas con todo su historial (1214). Sin la migración, el precio de hoy de la 0995. */
+async function leerPrecios(supabase: SupabaseClient) {
+  const conHistorial = await traerTodasConError<Record<string, unknown>>((d, h) =>
+    supabase.from("fin_precios_tienda").select("sku_maestro_id, tienda, precio, por_nombre, actualizado_en, vigente_desde").order("sku_maestro_id").order("tienda").order("vigente_desde").range(d, h),
+  );
+  if (!conHistorial.error) return conHistorial;
+  return traerTodasConError<Record<string, unknown>>((d, h) =>
+    supabase.from("fin_precios_tienda").select("sku_maestro_id, tienda, precio, por_nombre, actualizado_en").order("sku_maestro_id").order("tienda").range(d, h),
+  );
+}
+
 export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosHojaCostos | { error: string }> {
   const ultimoCerrado = await ultimoMesCerrado(supabase);
   const filasR = await traerTodasConError<Record<string, unknown>>((d, h) =>
@@ -197,7 +210,7 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
   // Los quitados de la hoja (0995) y los precios a las tiendas. Sin la migración, ninguno.
   const [excR, preR, quitR] = await Promise.all([
     supabase.from("fin_costos_excluidos").select("sku_maestro_id, motivo, por_nombre, creado_en, skus_maestros(numero, codigo, nombre)"),
-    traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("fin_precios_tienda").select("sku_maestro_id, tienda, precio").order("sku_maestro_id").range(d, h)),
+    leerPrecios(supabase),
     supabase
       .from("fin_costos_lotes")
       .select("id, producto, linea, fecha_llegada, cantidad, estatus, excluido_en, skus_maestros(numero)")
@@ -236,8 +249,15 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
   const precios: PreciosTienda = {};
   for (const r of preR.error ? [] : (preR.data ?? [])) {
     if (!esTiendaPrecio(r.tienda)) continue;
-    (precios[String(r.sku_maestro_id)] ??= {})[r.tienda] = num(r.precio);
+    const de = (precios[String(r.sku_maestro_id)] ??= {});
+    (de[r.tienda] ??= []).push({
+      precio: r.precio === null ? null : num(r.precio),
+      // Sin la migración 1214 no hay fecha de vigencia: se toma la del último cambio.
+      desde: String(r.vigente_desde ?? r.actualizado_en ?? "").slice(0, 10),
+      por: (r.por_nombre as string | null) ?? null,
+    });
   }
+  for (const de of Object.values(precios)) for (const t of Object.keys(de) as TiendaPrecio[]) de[t] = ordenarHistorial(de[t]!);
 
   const candidatos = productosSinCosto(new Set(stock.keys()), new Set(), new Set(idsSinCompra.keys())).filter((c) => !excluidos.has(c));
   const faltan: string[] = [];

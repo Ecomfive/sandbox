@@ -1,9 +1,9 @@
--- 1214 · «Dar de baja todo» queda en Defectuosos (24 dic 2026, pedido de Jhokser: todo lo que se dé de baja debe verse en la pestaña de Defectuosos).
+-- 1215 · «Dar de baja todo» queda en Defectuosos (24 dic 2026, pedido de Jhokser: todo lo que se dé de baja debe verse en la pestaña de Defectuosos).
 --
 -- La baja total de un producto y sus variantes (PR 1179) hacía un ajuste por variante en el libro de movimientos, pero no dejaba nada en el registro de Defectuosos.
 -- Ahora cada variante y bodega queda anotada en `wms_diferencias` con el origen «baja_total» («Baja de stock»), junto a los dañados y faltantes, y el movimiento
 -- y el registro se guardan juntos (`wms_baja_total`): o sale todo y queda anotado, o no pasa nada. No es una merma para Finanzas: Mermas y reclamos no lo trae.
--- Se puede correr dos veces. Reversa: supabase/rollbacks/1214_rollback.sql
+-- Se puede correr dos veces. Reversa: supabase/rollbacks/1215_rollback.sql
 
 alter table wms_diferencias drop constraint if exists wms_diferencias_origen_check;
 alter table wms_diferencias add constraint wms_diferencias_origen_check

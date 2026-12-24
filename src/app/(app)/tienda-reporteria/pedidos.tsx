@@ -47,7 +47,7 @@ const COLUMNAS: Record<Grupo, ColumnaRep<PedidoRep>[]> = {
   costos: [
     { id: "costo", titulo: "Productos", valor: costoProductos, celda: (p) => (costoProductos(p) === null ? "Sin costo" : dinero(costoProductos(p))), derecha: true },
     { id: "envios", titulo: "Envíos", valor: (p) => p.costoEnvios, celda: (p) => dinero(p.costoEnvios), derecha: true },
-    { id: "reembolsos", titulo: "Reembolsos", valor: reembolsosDe, celda: (p) => dinero(reembolsosDe(p)), derecha: true },
+    { id: "reembolsos", titulo: "Reembolsos fuera de Shopify", valor: reembolsosDe, celda: (p) => dinero(reembolsosDe(p)), derecha: true },
     { id: "margen", titulo: "Margen", valor: margenDe, celda: (p) => dinero(margenDe(p)), derecha: true },
   ],
   factura: [

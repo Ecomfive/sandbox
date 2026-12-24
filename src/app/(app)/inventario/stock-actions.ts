@@ -715,7 +715,7 @@ export async function resumenBajaTotal(skuId: unknown): Promise<ResumenBajaTotal
 
 /**
  * Da de baja todo el stock de un producto y de sus variantes en las bodegas elegidas (23 dic 2026, pedido de Jhokser): un ajuste por variante (y lote) que deja el físico en cero, con el
- * mismo motivo en todos y una línea por variante y bodega en el registro de Defectuosos (`wms_baja_total`, migración 1214: todo o nada). Solo sale lo que no tiene otro destino (lo reservado, dañado, retenido o
+ * mismo motivo en todos y una línea por variante y bodega en el registro de Defectuosos (`wms_baja_total`, migración 1215: todo o nada). Solo sale lo que no tiene otro destino (lo reservado, dañado, retenido o
  * en inspección se queda). `visto` es lo que la persona vio en la vista previa: si cambió, no se hace nada.
  */
 export async function darDeBajaStockTotal(datos: { skuId: unknown; bodegaIds: unknown; motivo: unknown; visto: unknown }): Promise<{ ok: true; unidades: number; movimientos: number; registros: number } | { error: string }> {
@@ -752,7 +752,7 @@ export async function darDeBajaStockTotal(datos: { skuId: unknown; bodegaIds: un
     p_nombre: usuario.nombre || usuario.email,
   });
   if (error || !hecho) {
-    if (error && /schema cache|Could not find the function/i.test(error.message)) return { error: "Falta correr la migración 1214 (baja total en Defectuosos) en Supabase." };
+    if (error && /schema cache|Could not find the function/i.test(error.message)) return { error: "Falta correr la migración 1215 (baja total en Defectuosos) en Supabase." };
     return { error: errorDeBase(error?.message ?? "", "No se pudo dar de baja el stock. No se movió nada.") };
   }
   const r = hecho as { registros?: number; movimientos?: number };
