@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { esPeticionDeCron } from "@/lib/seguridad/cron";
+import { rellenarPrecios } from "@/lib/finanzas/precios-lineas";
+import { tiendasConfiguradas } from "@/lib/finanzas/sincronizar-shopify";
 import { sincronizarMonday } from "@/lib/monday/sincronizar";
 import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -26,7 +28,8 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *  3. marca «Entregado» en Shopify los pedidos **con el pago confirmado** que Servientrega o Monday dan por entregados, y lo quita en los que el sistema
  *     deshizo. Sin el pago confirmado, la entrega y el pago previo quedan solo en el sistema (1 dic 2026);
  *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382);
- *  5. pasa a «entregado» o «cancelado» en el sistema (Costa Rica) lo que iComfly ya cerró por Drop (16 dic 2026).
+ *  5. pasa a «entregado» o «cancelado» en el sistema (Costa Rica) lo que iComfly ya cerró por Drop (16 dic 2026);
+ *  6. completa una sola vez el precio de las líneas de los pedidos de diciembre (24 dic 2026; después, cada tienda se salta con una lectura).
  */
 async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -53,13 +56,16 @@ async function atenderGet(request: Request) {
     }
     const falla = (e: unknown) => ({ error: e instanceof Error ? e.message : "falló" });
     const novedades = await avisarNovedadesServientrega(supabase).catch(falla);
+    const precios = await tiendasConfiguradas(supabase)
+      .then((t) => rellenarPrecios(supabase, t, Math.min(Date.now() + 40_000, fin - 60_000)))
+      .catch(falla);
     // Cada paso deja tiempo a los siguientes: lo que no alcance va en la próxima pasada.
     const queda = Math.max(0, fin - Date.now());
     const deshechos = await quitarEntregadosDeshechos(supabase, Date.now() + queda * 0.2).catch(falla);
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
     // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
     const entregadosDrop = await iComflyEnMarcha;
-    const resumen = { monday, entregas, esperas, guias, novedades, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, entregas, esperas, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {

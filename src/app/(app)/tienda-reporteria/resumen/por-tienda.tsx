@@ -67,7 +67,7 @@ export function PorTienda({ filas, conCostos, incompleto }: { filas: FilaTienda[
             ? [
                 plata("costo", "Costo producto", (f) => f.dinero?.productos ?? null),
                 plata("envio", "Envío", (f) => f.dinero?.envios ?? null),
-                plata("reembolsos", "Reembolsos", (f) => f.dinero?.reembolsos ?? null),
+                plata("reembolsos", "Reembolsos fuera de Shopify", (f) => f.dinero?.reembolsos ?? null),
                 plata("margen", "Margen", (f) => f.dinero?.margen ?? null),
               ]
             : []),
