@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, textoDelPeriodo, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
+import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, recomendarGanchos, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, textoDelPeriodo, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -279,4 +279,20 @@ test("el resumen por tipo separa lo de hoy de todo el historial, con los apagado
   const general = s.resumenPorTipo.find((r) => r.tipo === "general")!;
   assert.equal(general.hoy, null);
   assert.equal(general.historial!.productos, 1);
+});
+
+test("los ganchos recomendados salen de los de su tipo, o de los generales, con los que no funcionaron", () => {
+  const s = base({
+    ganchos: [{ nombre: "pregunta", compras: 500, entregadas: null, cpa: null }],
+    porTipo: [{ tipo: "suplemento", angulos: [], ganchos: [{ nombre: "problema o dolor", nota: "2482 compras", certeza: "probable" }], formatos: [], evitar: [{ dimension: "Gancho", nombre: "testimonio", nota: "ninguno funcionó" }, { dimension: "Ángulo", nombre: "Regalo", nota: "ninguno funcionó" }] }],
+  });
+  const sup = recomendarGanchos({ nombre: "NMN Catakor" }, s)!;
+  assert.equal(sup.deSuTipo, true);
+  assert.deepEqual(sup.venden.map((c) => c.nombre), ["problema o dolor"]);
+  assert.deepEqual(sup.evitar, ["testimonio"]); // solo los ganchos, no los ángulos
+  const general = recomendarGanchos({ nombre: "MINI BICICLETA" }, s)!;
+  assert.equal(general.deSuTipo, false);
+  assert.deepEqual(general.venden.map((c) => c.nombre), ["pregunta"]);
+  assert.equal(recomendarGanchos({ nombre: "MINI BICICLETA" }, base({ ganchos: [] })), null);
+  assert.equal(recomendarGanchos({ nombre: "x" }, null), null);
 });
