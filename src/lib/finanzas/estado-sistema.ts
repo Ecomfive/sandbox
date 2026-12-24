@@ -328,6 +328,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1209", que: "Espacios de trabajo: cada espacio nuevo guarda sus propias conexiones y enciende sus tareas automáticas", prueba: { tipo: "tabla", nombre: "espacio_conexiones" } },
   { migracion: "1210", que: "Defectuosos: reembolso sin retiro (no mueve stock, llega a Mermas y marca la reportería)", prueba: { tipo: "columna", nombre: "wms_diferencias", columna: "postventa_item_id" } },
   { migracion: "1212", que: "Pedidos Dropi: la devolución llegó cuando Dropi la tiene «Dev Confirmada por Bodega», y la alerta «Devolución por confirmar»", prueba: { tipo: "columna", nombre: "ordenes", columna: "devolucion_confirmada" } },
+  { migracion: "1213", que: "Por lanzar: «Crear en Meta (en pausa)» guarda lo que ya creó, para continuar sin duplicar", prueba: { tipo: "columna", nombre: "wms_productos_test", columna: "meta_lanzamiento" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
