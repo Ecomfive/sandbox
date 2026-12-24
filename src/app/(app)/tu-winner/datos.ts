@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ETIQUETA_REFERENCIA, type TipoReferencia } from "@/lib/scraping/cruces";
 import { cargarReferencias } from "@/lib/scraping/referencias";
-import { seParece, yaTuvimos } from "@/lib/scraping/ya-tuvimos";
-import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { fotoAclara, sePareceConFoto, yaTuvimosConFoto, type FotoLeida } from "@/lib/tuwinner/foto-leida";
+import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
 import { diaPanama } from "@/lib/tuwinner/ingerir";
 import { testBueno, type TestGanador } from "./formato";
@@ -32,6 +32,8 @@ export interface Ganador {
   /** De dónde sale lo nuestro cuando es por el nombre. */
   tipoRef: TipoReferencia | null;
   skuId: string | null;
+  /** Lo que dice la etiqueta de la foto cuando el nombre no lo dice (nombres en clave). */
+  fotoDice: string | null;
   /** Ya se trajo alguna vez (una compra, o físico en Producto), tenga o no stock. */
   comprado: boolean;
   /** Nuestras ventas de ese producto en ese país en los últimos 7 días y en cuántas publicaciones (null si no hay cómo saberlo). */
@@ -76,6 +78,7 @@ export async function cargarLecturas(supabase: SupabaseClient, limite = 10): Pro
 }
 
 type FilaProducto = {
+  foto_leida?: FotoLeida | null;
   pais: PaisTuWinner;
   dropi_id: string;
   nombre: string;
@@ -96,13 +99,16 @@ type FilaProducto = {
  * lo comprado y lo testeado, tenga o no stock (`yaTuvimos`). null si falta la migración 0223.
  */
 export async function cargarGanadores(supabase: SupabaseClient, conCanales = true): Promise<Record<PaisTuWinner, Ganador[]> | null> {
-  const { data, error } = await supabase
-    .from("tuwinner_productos")
-    .select("pais, dropi_id, nombre, proveedor, plataforma, precio, precio_sugerido, foto_url, ventas_7d, stock, posicion, ganador_desde")
-    .eq("ganador", true)
-    .order("posicion");
+  // Por páginas: Supabase entrega 1.000 filas como mucho y ya van 810 ganadores. Sin la migración 1219, sin lo leído en la foto.
+  const leer = (columnas: string) =>
+    traerTodasConError<FilaProducto>((a, b) =>
+      supabase.from("tuwinner_productos").select(columnas).eq("ganador", true).order("posicion").order("pais").order("dropi_id").range(a, b).returns<FilaProducto[]>(),
+    );
+  const COLUMNAS = "pais, dropi_id, nombre, proveedor, plataforma, precio, precio_sugerido, foto_url, ventas_7d, stock, posicion, ganador_desde";
+  let { data, error } = await leer(`${COLUMNAS}, foto_leida`);
+  if (error) ({ data, error } = await leer(COLUMNAS));
   if (error) return null;
-  const filas = (data ?? []) as FilaProducto[];
+  const filas = data ?? [];
   const vacio: Record<PaisTuWinner, Ganador[]> = porPais(() => []);
   if (!filas.length) return vacio;
   const hoy = hoyPanama();
@@ -114,7 +120,9 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
   const ids = [...new Set(filas.map((f) => f.dropi_id))];
 
   const [diasR, pubsR, compR, selR] = await Promise.all([
-    supabase.from("tuwinner_dias").select("pais, dropi_id, dia, stock").in("dropi_id", ids).gte("dia", restarDias(hoy, 10)),
+    traerTodasConError<{ pais: string; dropi_id: string; dia: string; stock: number }>((a, b) =>
+      supabase.from("tuwinner_dias").select("pais, dropi_id, dia, stock").in("dropi_id", ids).gte("dia", restarDias(hoy, 10)).order("pais").order("dropi_id").order("dia").range(a, b),
+    ),
     supabase.from("dropi_publicaciones").select("numero, dropi_id, pais_id, sku_maestro_id").in("pais_id", [...paisId.values()]).in("dropi_id", ids),
     supabase.from("competencia_productos").select("pais_id, dropi_producto_id, igual_a, es_nuestro").in("pais_id", [...paisId.values()]).in("dropi_producto_id", ids.map(Number)),
     supabase.from("wms_seleccion_productos").select("codigo_fuente, tuwinner_clave").in("tuwinner_clave", filas.map((f) => clave(f.pais, f.dropi_id))),
@@ -155,10 +163,10 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
   const indice = await cargarReferencias(supabase);
   if (faltan.length) {
     for (const f of faltan) {
-      const c = yaTuvimos(f.nombre, null, indice);
+      const c = yaTuvimosConFoto(f.nombre, f.foto_leida, indice);
       if (c) porNombre.set(clave(f.pais, f.dropi_id), { tipo: c.tipo, id: c.id, detalle: c.detalle, sku: indice.skuDe?.(c) ?? null });
       else {
-        const p = seParece(f.nombre, null, indice);
+        const p = sePareceConFoto(f.nombre, f.foto_leida, indice);
         if (p) pareceA.set(clave(f.pais, f.dropi_id), `${ETIQUETA_REFERENCIA[p.tipo]}: «${p.nombre}»`);
       }
     }
@@ -189,7 +197,9 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
     const vivas = (pubsSkuR.data ?? []).filter((p) => p.dropi_id && p.estado_publicacion !== "archivado");
     const desde = restarDias(hoy, 7);
     const ventasR = vivas.length
-      ? await supabase.from("dropi_ventas_diarias").select("pais_id, dropi_producto_id, pedidas").in("dropi_producto_id", vivas.map((p) => Number(p.dropi_id))).gte("dia", desde)
+      ? await traerTodasConError<{ pais_id: string; dropi_producto_id: number; pedidas: number }>((a, b) =>
+          supabase.from("dropi_ventas_diarias").select("pais_id, dropi_producto_id, pedidas").in("dropi_producto_id", vivas.map((p) => Number(p.dropi_id))).gte("dia", desde).order("dia").order("pais_id").order("dropi_producto_id").range(a, b),
+        )
       : { data: [] as { pais_id: string; dropi_producto_id: number; pedidas: number }[] };
     const ventasPorPub = new Map<string, number>();
     for (const v of ventasR.data ?? []) {
@@ -242,7 +252,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
     const pub = nuestra.get(k);
     const n = porNombre.get(k);
     const skuId = skuDe(f);
-    const estado: EstadoGanador = pub ? "nuestro" : skuId || n ? "tenemos" : esPrivado(f.nombre) ? "privado" : "no";
+    const estado: EstadoGanador = pub ? "nuestro" : skuId || n ? "tenemos" : esPrivado(f.nombre) || f.foto_leida?.privada ? "privado" : "no";
     const etiqueta = pub
       ? pub.numero
         ? `PUB-${String(pub.numero).padStart(4, "0")}`
@@ -269,6 +279,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       etiqueta,
       tipoRef: pub ? null : (n?.tipo ?? (skuId ? "producto" : null)),
       skuId,
+      fotoDice: fotoAclara(f.nombre, f.foto_leida),
       comprado: n?.tipo === "compra" || (!!skuId && !!indice.comprados?.has(skuId)),
       nos: skuId ? (nosDe.get(clave(f.pais, skuId)) ?? { ventas: 0, pubs: 0 }) : null,
       canales: 0,
@@ -311,6 +322,8 @@ export interface FilaCanales {
   pais: PaisTuWinner;
   dropiId: string;
   enSeleccion: string | null;
+  /** El país donde está esa fila de Selección. */
+  enSeleccionPais: PaisTuWinner | null;
   miembros: { pais: PaisTuWinner; dropiId: string }[];
 }
 
@@ -364,6 +377,7 @@ export async function cargarCanales(supabase: SupabaseClient, ganadores: Record<
         pais: g.miembros[0].pais,
         dropiId: g.miembros[0].dropiId,
         enSeleccion: miembros.map((m) => m.enSeleccion).find(Boolean) ?? null,
+        enSeleccionPais: miembros.find((m) => m.enSeleccion)?.pais ?? null,
         miembros: g.miembros.map((m) => ({ pais: m.pais, dropiId: m.dropiId })),
       };
       fila.canales = [...PAISES_TUWINNER.map((p) => fila.ventas[p]), fila.competencia, fila.scraping, fila.anuncios, fila.dropKiller, fila.sugerencias].filter((x) => x > 0).length;

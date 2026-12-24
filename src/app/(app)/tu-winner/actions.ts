@@ -5,7 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { motivoYaVisto } from "@/lib/scraping/cruces";
-import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
+import { yaTuvimosConFoto, type FotoLeida } from "@/lib/tuwinner/foto-leida";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ingerirLectura } from "@/lib/tuwinner/ingerir";
@@ -119,7 +119,9 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   if (errCodigo || !codigo) return { error: "No se pudo dar el código TW. ¿Ya se corrió la migración 0104?" };
   const moneda = monedaDePais(pais);
   // 15 dic 2026 (Hernán): a Selección solo va lo que no tenemos; lo que ya está en Producto, se compró, se publica o se testeó no entra.
-  const visto = yaTuvimos(p.nombre as string, null, indice);
+  // Aparte, porque la columna llega con la migración 1219: sin ella se decide solo por el nombre.
+  const { data: foto } = await supabase.from("tuwinner_productos").select("foto_leida").eq("pais", pais).eq("dropi_id", dropiId).maybeSingle();
+  const visto = yaTuvimosConFoto(p.nombre as string, (foto?.foto_leida as FotoLeida | null) ?? null, indice);
   if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")

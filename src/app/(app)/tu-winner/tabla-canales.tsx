@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { enviarTuWinnerASeleccion } from "./actions";
+import { EnlaceSeleccion } from "./enlace-seleccion";
 import { PAISES_TUWINNER } from "@/lib/tuwinner/tuwinner";
 import type { FilaCanales } from "./datos";
-import { n } from "./formato";
+import { n, NOMBRE_PAIS } from "./formato";
 
 const COLUMNAS = [...PAISES_TUWINNER.map((p) => `Tu Winner ${p}`), "Competencia Dropi", "Scraping de proveedores", "Biblioteca de anuncios", "Drop Killer", "Sugerencias de clientes"];
 
@@ -25,7 +26,7 @@ export function TablaCanales({ filas, puedeSeleccion }: { filas: FilaCanales[]; 
     setEnviando(null);
     if ("error" in r) return mostrarToast(r.error, "destructive");
     setEnviadas((x) => ({ ...x, [f.clave]: r.codigo }));
-    mostrarToast(r.descartado ? `${r.codigo} quedó en Selección como descartado: ya lo habíamos visto.` : `${r.codigo} quedó en Selección de productos.`);
+    mostrarToast(r.descartado ? `${r.codigo} quedó en Selección como descartado: ya lo habíamos visto.` : `${r.codigo} quedó en Selección de productos, en ${NOMBRE_PAIS[f.pais]}.`);
   }
 
   return (
@@ -75,7 +76,7 @@ export function TablaCanales({ filas, puedeSeleccion }: { filas: FilaCanales[]; 
                       <span style={{ display: "inline-flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
                         {f.pareceA ? <span className="et canal" title={f.pareceA}>Por revisar</span> : <span className="et no">No lo tenemos</span>}
                         {codigo ? (
-                          <span className="et canal">{codigo}</span>
+                          <EnlaceSeleccion codigo={codigo} pais={enviadas[f.clave] ? f.pais : (f.enSeleccionPais ?? f.pais)} />
                         ) : (
                           puedeSeleccion && (
                             <button className="btn" type="button" style={{ minHeight: 28 }} disabled={enviando === f.clave} onClick={() => void aSeleccion(f)}>

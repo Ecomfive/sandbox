@@ -4,6 +4,7 @@ import { useState } from "react";
 import { esSuplemento } from "@/lib/testing/suplementos";
 import { useToast } from "@/components/ui/toast";
 import { enviarTuWinnerASeleccion } from "./actions";
+import { EnlaceSeleccion } from "./enlace-seleccion";
 import { Bandera } from "@/components/paises/bandera";
 import { PAISES_TUWINNER, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 import type { EstadoGanador, Ganador } from "./datos";
@@ -46,7 +47,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
     setEnviando(null);
     if ("codigo" in r) {
       setEnviadas((e) => ({ ...e, [k]: r.codigo }));
-      return mostrarToast(`${r.codigo} quedó en Selección de productos.`);
+      return mostrarToast(`${r.codigo} quedó en Selección de productos, en ${NOMBRE_PAIS[x.pais]}.`);
     }
     if (/^Ya /.test(r.error)) return setTenemos((e) => ({ ...e, [k]: r.error }));
     mostrarToast(r.error, "destructive");
@@ -157,7 +158,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
                   !x.enSeleccion &&
                   (enviadas[`${x.pais}|${x.dropiId}`] ? (
                     <div className="etiquetas">
-                      <span className="et canal">En Selección · {enviadas[`${x.pais}|${x.dropiId}`]}</span>
+                      <EnlaceSeleccion codigo={enviadas[`${x.pais}|${x.dropiId}`]} pais={x.pais} />
                     </div>
                   ) : tenemos[`${x.pais}|${x.dropiId}`] ? (
                     <div className="comparar">{tenemos[`${x.pais}|${x.dropiId}`]}</div>

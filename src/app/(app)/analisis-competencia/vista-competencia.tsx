@@ -627,6 +627,7 @@ function TarjetaCompetidor({
   puedeEscribir,
   soloSuplementos,
   tenemos,
+  parecen,
 }: {
   c: CompetidorFila;
   productos: ProductoC[];
@@ -637,6 +638,7 @@ function TarjetaCompetidor({
   puedeEscribir: boolean;
   soloSuplementos: boolean;
   tenemos: Record<string, string>;
+  parecen: Record<string, string>;
 }) {
   return (
     <article id={`competidor-${c.id}`} className={`overflow-hidden rounded-[10px] border bg-card ${abierto ? "border-primario shadow-[0_0_0_1px_var(--primario)]" : "border-border"}`}>
@@ -672,7 +674,7 @@ function TarjetaCompetidor({
               {c.enlace}
             </a>
           </div>
-          <ProductosDelCompetidor productos={productos} nuestros={nuestros} busqueda={busqueda} puedeEscribir={puedeEscribir} soloSuplementos={soloSuplementos} tenemos={tenemos} />
+          <ProductosDelCompetidor productos={productos} nuestros={nuestros} busqueda={busqueda} puedeEscribir={puedeEscribir} soloSuplementos={soloSuplementos} tenemos={tenemos} parecen={parecen} />
         </div>
       )}
     </article>

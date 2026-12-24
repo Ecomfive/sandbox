@@ -335,6 +335,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1217", que: "WMS por producto: la marca de «contado» en cada bodega (aunque coincida con el sistema) y el último conteo, para las etiquetas «Stock actualizado» y «WMS»", prueba: { tipo: "funcion", nombre: "wms_ultimo_conteo" } },
   // La 1218 reemplaza una función que ya existía: aquí solo se ve que la función está, no que sea la nueva (eso lo dice la revisión al final de su SQL; comprobado el 24 dic 2026).
   { migracion: "1218", que: "CRM: después de cada lectura de Dropi se escriben solo los pedidos nuevos o que cambiaron", prueba: { tipo: "funcion", nombre: "crm_sincronizar_ordenes" } },
+  { migracion: "1219", que: "Tu Winner: lo que dice la etiqueta de la foto de cada ganador, para reconocer los nombres en clave", prueba: { tipo: "columna", nombre: "tuwinner_productos", columna: "foto_leida" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

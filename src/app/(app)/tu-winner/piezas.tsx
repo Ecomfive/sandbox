@@ -1,5 +1,6 @@
 "use client";
 
+import { EnlaceSeleccion } from "./enlace-seleccion";
 import { useState, type ReactNode } from "react";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
 import type { DiaDeVentas } from "@/lib/tuwinner/tuwinner";
@@ -114,8 +115,9 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
         {principal}
         <EtiquetaTest g={g} />
         {g.canales >= 3 && <span className="et canal">En {g.canales} canales</span>}
-        {g.enSeleccion && <span className="et canal">En Selección · {g.enSeleccion}</span>}
+        {g.enSeleccion && <EnlaceSeleccion codigo={g.enSeleccion} pais={g.pais} />}
       </div>
+      {g.fotoDice && <div className="comparar">En la foto dice: {g.fotoDice}</div>}
       {g.pareceA && <div className="comparar">Se parece a lo nuestro: {g.pareceA}. Revísalo antes de mandarlo.</div>}
       {comparar}
     </>

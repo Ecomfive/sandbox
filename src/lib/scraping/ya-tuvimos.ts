@@ -94,21 +94,20 @@ const INGREDIENTES = new Set(
 /** Lo comprado se nombra antes que lo demás; un test, al final. */
 const PREFERENCIA: Record<TipoReferencia, number> = { compra: 0.15, publicacion: 0.12, producto: 0.08, test: 0 };
 
-interface Indice {
+export interface IndiceNucleos {
   nucleos: string[][];
   porPalabra: Map<string, number[]>;
   /** Las palabras nuestras que valen por una del candidato (con la tolerancia de una letra), ya buscadas. */
   iguales: Map<string, string[]>;
 }
-const guardados = new WeakMap<IndiceReferencias, Indice>();
-function indiceDe(indice: IndiceReferencias): Indice {
-  const ya = guardados.get(indice);
-  if (ya) return ya;
+/** Se arma una vez por índice y va dentro de él (no en la memoria del servidor): cada índice es de quien lo cargó. */
+function indiceDe(indice: IndiceReferencias): IndiceNucleos {
+  if (indice.nucleos) return indice.nucleos;
   const nucleos = indice.refs.map((r) => nucleo(r.nombre));
   const porPalabra = new Map<string, number[]>();
   nucleos.forEach((b, i) => b.forEach((p) => (porPalabra.get(p) ?? porPalabra.set(p, []).get(p)!).push(i)));
   const nuevo = { nucleos, porPalabra, iguales: new Map<string, string[]>() };
-  guardados.set(indice, nuevo);
+  indice.nucleos = nuevo;
   return nuevo;
 }
 

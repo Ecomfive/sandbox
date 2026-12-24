@@ -12,6 +12,7 @@ import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automa
 import { ajusteAdsLibrary } from "@/lib/testing/banco-videos";
 import { esApto } from "@/lib/testing/revision-video";
 import type { FilaSeleccion } from "./def-seleccion";
+import { OtrosPaises } from "./otros-paises";
 import { TablaSeleccion } from "./tabla-seleccion";
 
 export const metadata = { title: "Selección de productos" };
@@ -59,6 +60,14 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       ).catch(() => []),
     ),
   ]);
+  // Lo que hay en los demás países (24 dic 2026, Hernán: mandó ganadores de Guatemala y aquí no los veía): sin los descartados y solo de sus países.
+  const { data: deOtros } = await supabase.from("wms_seleccion_productos").select("id, paises(codigo, nombre)").neq("pais_id", pais.id).neq("estado", "descartado").order("id").limit(1000);
+  const porPais = new Map<string, { codigo: string; nombre: string; total: number }>();
+  for (const f of deOtros ?? []) {
+    const p = (Array.isArray(f.paises) ? f.paises[0] : f.paises) as { codigo: string; nombre: string } | null;
+    if (!p || (usuario.paisesPermitidos && !usuario.paisesPermitidos.includes(p.codigo))) continue;
+    porPais.set(p.codigo, { ...p, total: (porPais.get(p.codigo)?.total ?? 0) + 1 });
+  }
   const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
   const videosDe = new Map<string, { total: number; elegidos: number; aptos: number }>();
   for (const v of videosBanco) {
@@ -134,6 +143,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Selección de productos" oculto />
+      <OtrosPaises actual={pais.nombre} paises={[...porPais.values()].sort((a, b) => b.total - a.total)} />
       <PanelVentas senales={senales} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["buscar", "productos", "apagados", "tests"]} titulo="Qué buscar: lo que se vende hoy y lo que han dado los tests" />
       <TablaSeleccion
         filas={filas}

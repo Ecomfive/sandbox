@@ -7,6 +7,7 @@
 //   se muestra para revisarlo antes de testear.
 // * `repetidos`: qué productos aparecen en más de un proveedor o fuente: se está vendiendo fuerte, es prioridad.
 
+import type { IndiceNucleos } from "./ya-tuvimos";
 import { distanciaHuella, palabrasClave, parecidoNombre, UMBRAL_FOTO } from "@/lib/wms/duplicados";
 import { palabrasParaVincular } from "./comparar";
 
@@ -67,6 +68,8 @@ export interface IndiceReferencias {
   /** El producto (SKU) de cada compra y de cada test, y los productos que ya se trajeron, con o sin stock. Solo desde `cargarReferencias`. */
   skuDe?: (c: { tipo: TipoReferencia; id: string; nombre: string }) => string | null;
   comprados?: Set<string>;
+  /** Lo que arma `ya-tuvimos.ts` la primera vez que se usa este índice. */
+  nucleos?: IndiceNucleos;
 }
 
 /** Las uniones de dos palabras seguidas de 7 letras o más («NEURA ZENX» → «neurazenx»). */
