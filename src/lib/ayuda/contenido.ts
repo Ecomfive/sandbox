@@ -2186,7 +2186,7 @@ export const GUIAS: GuiaModulo[] = [
         titulo: "Editar y observar",
         pasos: [
           "«Editar» es solo del equipo de seguimiento. Todo cambio pide el motivo y queda con el antes, el después, quién y cuándo.",
-          "Si el pedido ya está en un cierre, el cambio no se guarda enseguida: queda en Cargas y control para que Administración lo autorice. Lo autoriza una persona distinta de quien lo pidió.",
+          "Si el pedido ya está en un cierre, el cambio no se guarda enseguida: queda por autorizar. Lo autorizan solo las personas con el permiso «Reportería: autorizar cambios de pedidos cerrados» (en Cargas y control o en Cobros y acreditación), y nunca quien lo pidió.",
           "Una observación lleva un responsable: Seguimiento, Conciliación, ATC o Despacho. Si es de ATC o de Despacho, les sale en su propia sección con el pedido y contestan ahí; la respuesta vuelve a la ficha. «Resolver» la cierra.",
         ],
       },
@@ -2202,9 +2202,9 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Cierre y control",
         pasos: [
-          "Resumen y cierre: «Cerrar mes» pone CIERRE y el mes a los pedidos con el ciclo cerrado y sin observaciones abiertas, también a los que venían pendientes. Los demás esperan al próximo cierre. También están las entregas por courier, la rentabilidad por pedido, los motivos y la facturación.",
+          "Resumen y cierre: «Cerrar mes» pone CIERRE y el mes a los pedidos con el ciclo cerrado y sin observaciones abiertas, también a los que venían pendientes. Los demás esperan al próximo cierre. También están las entregas por courier (un nombre mal escrito se junta con el de la lista de repartidores), la rentabilidad de los pedidos entregados y devueltos, los motivos y la facturación.",
           "Cargas y control: el único lugar donde se suben la prefactura y el informe de pagos de Servientrega. Subir dos veces el mismo archivo no duplica. Ahí mismo están las observaciones abiertas, los cambios por autorizar, las lecturas, los números de pedido que faltan, las líneas sin producto y el registro de cambios a mano.",
-          "Permisos: «Reportería de pedidos» con edición es del equipo de seguimiento; «Reportería: acreditar pagos» es de quien concilia y abre solo Cobros y acreditación. Administración la ve en solo lectura.",
+          "Permisos: «Reportería de pedidos» con edición es del equipo de seguimiento; «Reportería: acreditar pagos» es de quien concilia y abre solo Cobros y acreditación. «Reportería: autorizar cambios de pedidos cerrados» se da persona por persona: ser administrador no alcanza.",
         ],
       },
     ],
@@ -2278,7 +2278,7 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Guías de Servientrega",
         pasos: [
-          "«Guías de Servientrega de hoy» arma la guía Recaudo (asignaciones contra entrega, con el valor a recaudar), Pagado (asignaciones ya pagadas) y Cambios (asignaciones de cambio), ordenadas por N.º de pedido, con los datos del cliente de Pedidos de tienda.",
+          "«Guías de Servientrega de hoy» arma la guía Recaudo (asignaciones contra entrega, con el valor a recaudar), Pagado (asignaciones ya pagadas) y Cambios (asignaciones de cambio), ordenadas por N.º de pedido, con las columnas de la carga de Servientrega (de OP a RECAUDAR) y los datos del cliente de Pedidos de tienda. DISTRITO queda vacío: el sistema no lo guarda.",
           "«Copiar guía» la deja lista para pegar en la carga de Servientrega o en una hoja; «Descargar Excel» la baja como archivo.",
           "Un pedido leído que no está en Pedidos de tienda no sale en la guía: el aviso ámbar dice cuántos son.",
         ],
@@ -2756,6 +2756,8 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-23", titulo: "Reportería: la prefactura real de Servientrega ya se lee, y los ajustes de administración", texto: "Cargas y control lee la prefactura con su «Total Neto» y el informe de pagos aunque repita guías. En Resumen, la rentabilidad por pedido muestra solo lo entregado y lo devuelto, y un repartidor mal escrito se junta con el de la lista. Un pedido cerrado solo lo cambia con permiso quien tiene «Reportería: autorizar cambios de pedidos cerrados».", modulo: "tienda-reporteria", href: "/tienda-reporteria" },
+  { fecha: "2026-12-23", titulo: "Despacho: las guías salen con las columnas de Servientrega", texto: "Recaudo, Pagado y Cambios se copian o descargan con las 25 columnas de la carga de Servientrega, en su orden. FACTURA es el número de pedido y RECAUDAR el total del pedido (0 en Pagado y Cambios). DISTRITO se completa a mano.", modulo: "despacho", href: "/despacho" },
   { fecha: "2026-12-23", titulo: "Test: la sugerencia separa cómo venden hoy los productos de su tipo y cómo vendieron en todo el historial", texto: "En Por lanzar y en el generador de landings, la sugerencia de un producto ahora muestra dos bloques: hoy, los productos de su tipo con campaña en marcha (cuántos son, compras, entrega y los que más venden), y en todo el historial, los de su tipo con los apagados incluidos. Así se ve si un tipo venía vendiendo bien aunque hoy no tenga campaña.", modulo: "productos-test", href: "/productos-test/por-lanzar" },
   { fecha: "2026-12-23", titulo: "Test: el panel dice cuánto historial usa y qué vendió bien y hoy no tiene campaña", texto: "Los paneles de Test (Selección, Por lanzar y el generador de landings) ahora dicen en una línea cuántos meses de historial, campañas y videos usa el análisis (todo lo leído de las cuentas publicitarias, no solo lo de esta semana). En Selección, «Qué buscar» reparte las compras por tipo de producto con todo el historial, y una lista nueva muestra los productos que vendieron bien y hoy no tienen campaña en marcha, por si conviene volver a traerlos.", modulo: "seleccion-productos", href: "/seleccion-productos" },
   { fecha: "2026-12-23", titulo: "Test: los ángulos, ganchos y formatos que venden ahora se miran por tipo de producto", texto: "El análisis de campañas ahora también ordena los ángulos, ganchos y formatos de video por tipo de producto (suplementos, belleza u otros). Con eso, la sugerencia de Por lanzar y del generador de landings usa lo que vende en el tipo del producto que se va a testear, no solo lo general. Los temas de una táctica general («Antes y después») se muestran con los dos primeros. Los datos por tipo aparecen cuando el análisis se vuelve a calcular (tres veces al día, o con «Actualizar el análisis ahora» en Anuncios Meta › Hallazgos).", modulo: "productos-test", href: "/productos-test/por-lanzar" },

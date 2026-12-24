@@ -524,6 +524,11 @@ export function leerConsignacion(codigo: string): { referencia: string | null; f
   return { referencia, fecha };
 }
 
+/** Una fila por huella: la última que vino. */
+export function sinRepetir<T extends { huella: string }>(filas: readonly T[]): T[] {
+  return [...new Map(filas.map((f) => [f.huella, f])).values()];
+}
+
 function leerServientrega(hoja: string, filas: Celda[][]): HojaLeida {
   const salida: HojaLeida = { hoja, formato: "servientrega", lineas: [], cobros: [], ordenes: [], descartadas: [] };
   const t = titulos(filas, ["GUIA", "CONSIGNACION", "VALOR RECAUDAR"]);

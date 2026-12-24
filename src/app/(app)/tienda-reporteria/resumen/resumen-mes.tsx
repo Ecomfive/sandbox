@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Indicador, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { ExtractoIcon, MargenIcon, PedidoIcon } from "@/lib/nav-icons";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
-import { costoProductos, margenDe, type Facturacion, type PorCourier, type Rentabilidad } from "@/lib/reporteria/resumen";
+import { costoProductos, enRentabilidad, margenDe, type Facturacion, type PorCourier, type Rentabilidad } from "@/lib/reporteria/resumen";
 import type { PedidoRep } from "@/lib/reporteria/tipos";
 import { useFichaRep } from "../ficha";
 import { cuantos, dinero, EnlacePedido, TablaRep } from "../tabla-rep";
@@ -53,7 +53,7 @@ export function ResumenMes(p: {
           <>
             <Indicador titulo="Ventas entregadas" icono={PedidoIcon} valor={dinero(r.venta)} detalle={`${cuantos(r.pedidos)}${r.sinCosto ? `, ${r.sinCosto} fuera por falta de costo` : ""}`} />
             <Indicador titulo="Costo de productos" color="ambar" valor={dinero(r.productos)} detalle={r.venta ? `${Math.round((r.productos / r.venta) * 100)} % de la venta` : "—"} />
-            <Indicador titulo="Envíos" color="azul" valor={dinero(r.envios)} detalle="también los que volvieron" />
+            <Indicador titulo="Envíos" color="azul" valor={dinero(r.envios)} detalle={r.enviosFuera ? `${dinero(r.enviosFuera)} son de pedidos anulados o en camino` : "también los que volvieron"} />
             <Indicador titulo="Margen" icono={MargenIcon} punto={r.margen < 0 ? "peligro" : "exito"} valor={dinero(r.margen)} detalle={r.venta ? `${Math.round((r.margen / r.venta) * 100)} % de la venta, sin publicidad ni gastos` : "—"} />
           </>
         )}
@@ -87,9 +87,9 @@ export function ResumenMes(p: {
             clave="reporteria-rentabilidad"
             etiqueta="Rentabilidad por pedido"
             // Primero los que menos dejan; al final, los que no se pueden calcular.
-            filas={p.pedidos.filter((x) => x.estado === "entregada" || x.salidas.length).sort((a, b) => (margenDe(a) ?? Infinity) - (margenDe(b) ?? Infinity))}
+            filas={p.pedidos.filter(enRentabilidad).sort((a, b) => (margenDe(a) ?? Infinity) - (margenDe(b) ?? Infinity))}
             llave={(x) => x.id}
-            vacio="No hay pedidos entregados en este mes."
+            vacio="No hay pedidos entregados ni devueltos en este mes."
             columnas={[
               { id: "pedido", titulo: "Pedido", valor: (x) => x.numero, celda: (x) => <EnlacePedido numero={x.numero} alAbrir={() => abrir(x.id)} /> },
               { id: "venta", titulo: "Venta", valor: (x) => (x.estado === "entregada" ? x.total : 0), celda: (x) => dinero(x.estado === "entregada" ? x.total : 0), derecha: true },

@@ -11,8 +11,9 @@ import type { PermisosRep } from "@/lib/reporteria/contexto";
 import type { AutorizacionRep, CambioRep, CargaRep, LecturaFuente } from "@/lib/reporteria/datos";
 import { nombreDeCampo } from "@/lib/reporteria/editables";
 import type { ObservacionRep, PedidoRep } from "@/lib/reporteria/tipos";
-import { resolverAutorizacionRep, resolverObservacionRep } from "../actions";
+import { resolverObservacionRep } from "../actions";
 import { useFichaRep } from "../ficha";
+import { PorAutorizar } from "../por-autorizar";
 import { dinero, EnlacePedido, TablaRep } from "../tabla-rep";
 import { SubirArchivos } from "./subir-archivos";
 
@@ -70,40 +71,7 @@ export function ControlReporteria(p: {
         />
       )}
 
-      {p.autorizaciones.length > 0 && (
-        <TablaRep
-          clave="reporteria-autorizaciones"
-          etiqueta="Cambios de pedidos cerrados por autorizar"
-          filas={p.autorizaciones}
-          llave={(a) => a.id}
-          vacio=""
-          extra={<Titulo>Cambios de pedidos cerrados por autorizar</Titulo>}
-          columnas={[
-            { id: "pedido", titulo: "Pedido", valor: (a) => a.numero, celda: (a) => pedido(a.ordenId, a.numero) },
-            { id: "cambio", titulo: "Cambio", valor: (a) => `${nombreDeCampo(a.campo)}: ${a.antes ?? "vacío"} → ${a.valor ?? "vacío"}` },
-            { id: "motivo", titulo: "Motivo", valor: (a) => a.motivo },
-            { id: "quien", titulo: "Lo pidió", valor: (a) => a.quien },
-            {
-              id: "accion",
-              titulo: "Administración",
-              valor: () => "Pendiente",
-              celda: (a) =>
-                p.permisos.autorizar ? (
-                  <span className="flex gap-2">
-                    <Button type="button" disabled={ocupado} onClick={() => hacer(() => resolverAutorizacionRep(a.id, true), "Cambio autorizado y guardado.")}>
-                      Autorizar
-                    </Button>
-                    <Button type="button" variant="secondary" disabled={ocupado} onClick={() => hacer(() => resolverAutorizacionRep(a.id, false), "Cambio rechazado.")}>
-                      Rechazar
-                    </Button>
-                  </span>
-                ) : (
-                  "Pendiente"
-                ),
-            },
-          ]}
-        />
-      )}
+      <PorAutorizar autorizaciones={p.autorizaciones} puede={p.permisos.autorizar} pedido={pedido} />
 
       <TablaRep
         clave="reporteria-observaciones"

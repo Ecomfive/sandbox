@@ -93,6 +93,14 @@ test("la prefactura se reconoce por sus títulos y conserva la guía cobrada dos
   assert.ok(l.filas.every((f) => validarFilaPrefactura(f)));
   assert.equal(leerPrefactura([["Guía", "Código de consignación", "Valor recaudar", "Total"], ["9001", "5", 30, 30]]), null);
   assert.equal(validarFilaPrefactura({ guia: "<x>", valor: 1 }), null);
+  // Los títulos de la prefactura real: trae «Valor Recaudar» (no es el informe de pagos) y se cobra «Total Neto».
+  const real = leerPrefactura([
+    ["RELACION PREFACTURA"],
+    ["Guia", "Fecha", "Servicio", "Valor_decl", "Valor Recaudar", "Flete Neto", "Sobreflete", "%recaudo", "ITBMS", "Total Neto", "Numero_factura", "Estado"],
+    ["7001", "04/12/2026", "NORMAL", 25, 34.99, 4, 0.2, 1, 0.36, 5.56, "#25031", "Entrega App"],
+    [null, null, null, null, null, null, null, null, null, 5.56, null, null],
+  ])!;
+  assert.deepEqual([real.filas.length, real.total, real.descartadas], [1, 5.56, 0]);
 });
 
 test("lo que se edita lleva motivo y nunca el estado ni lo verificado", () => {

@@ -52,22 +52,28 @@ export function costoProductos(p: PedidoRep): number | null {
   return r2(suma);
 }
 
+/** Los que salen en «Rentabilidad por pedido»: solo lo entregado y lo devuelto (23 dic 2026, María José). */
+export const enRentabilidad = (p: PedidoRep): boolean => p.estado === "entregada" || p.estado === "devuelta";
+
 export interface Rentabilidad {
   pedidos: number;
   venta: number;
   productos: number;
   envios: number;
+  /** De esos envíos, los de pedidos anulados o todavía en camino: no salen en la lista por pedido. */
+  enviosFuera: number;
   margen: number;
   /** Entregados que no entran porque les falta el costo de un producto. */
   sinCosto: number;
 }
 
 export function rentabilidad(pedidos: readonly PedidoRep[]): Rentabilidad {
-  const r: Rentabilidad = { pedidos: 0, venta: 0, productos: 0, envios: 0, margen: 0, sinCosto: 0 };
+  const r: Rentabilidad = { pedidos: 0, venta: 0, productos: 0, envios: 0, enviosFuera: 0, margen: 0, sinCosto: 0 };
   for (const p of pedidos) {
     // Lo que no se entregó no vendió, pero sus envíos sí se pagan.
     if (p.estado !== "entregada") {
       r.envios = r2(r.envios + (p.costoEnvios ?? 0));
+      if (!enRentabilidad(p)) r.enviosFuera = r2(r.enviosFuera + (p.costoEnvios ?? 0));
       continue;
     }
     const costo = costoProductos(p);

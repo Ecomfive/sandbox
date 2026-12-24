@@ -97,25 +97,41 @@ export interface LecturaGuia {
   provincia: string | null;
   /** Lo que cobra Servientrega al entregar (solo en Recaudo). */
   valorRecaudo: number | null;
-  contenido: string | null;
-  piezas: number;
+  /** Los SKU del pedido, con la cantidad si es más de una. */
+  sku: string | null;
+  notas: string | null;
 }
 
 /**
- * Las columnas de la guía, en el orden de la carga de Servientrega. **Formato provisional**: cuando despacho pase la plantilla oficial, se cambia
- * solo aquí (títulos y orden) y la copia y la descarga la siguen.
+ * Las columnas de la carga de Servientrega, en su orden (23 dic 2026, las pasó María José). Lo que Oceans no usa va vacío; kilos, piezas, valor
+ * declarado y medidas llevan siempre el mismo valor. El sistema no guarda el distrito del cliente: queda para completar a mano.
  */
 export const COLUMNAS_GUIA: { titulo: string; valor: (l: LecturaGuia, guia: TipoGuia) => string | number | null; dinero?: boolean }[] = [
-  { titulo: "Referencia (N.º de pedido)", valor: (l) => l.numero },
-  { titulo: "Tienda", valor: (l) => l.tienda },
-  { titulo: "Destinatario", valor: (l) => l.destinatario },
-  { titulo: "Teléfono", valor: (l) => l.telefono },
-  { titulo: "Dirección", valor: (l) => l.direccion },
-  { titulo: "Ciudad / corregimiento", valor: (l) => l.corregimiento },
-  { titulo: "Provincia", valor: (l) => l.provincia },
-  { titulo: "Contenido", valor: (l) => l.contenido },
-  { titulo: "Piezas", valor: (l) => l.piezas },
-  { titulo: "Valor a recaudar", valor: (l, g) => (g === "recaudo" ? (l.valorRecaudo ?? 0) : 0), dinero: true },
+  { titulo: "OP", valor: () => null },
+  { titulo: "OFICINA", valor: () => null },
+  { titulo: "CUENTA", valor: () => null },
+  { titulo: "FACTURA", valor: (l) => l.numero },
+  { titulo: "NOMBRE", valor: (l) => l.destinatario },
+  { titulo: "DIRECCION", valor: (l) => l.direccion },
+  { titulo: "EMPRESA", valor: () => null },
+  { titulo: "CEDULA", valor: () => null },
+  { titulo: "TELEFONO", valor: (l) => l.telefono },
+  { titulo: "CORREGIMIENTO", valor: (l) => l.corregimiento },
+  { titulo: "PROVINCIA", valor: (l) => l.provincia },
+  { titulo: "DISTRITO", valor: () => null },
+  { titulo: "KILOS", valor: () => 1 },
+  { titulo: "PIEZAS", valor: () => 1 },
+  { titulo: "VOLUMEN", valor: () => null },
+  { titulo: "SKU", valor: (l) => l.sku },
+  { titulo: "NOTAS", valor: (l) => l.notas },
+  { titulo: "CAUX2", valor: () => null },
+  { titulo: "CAUX3", valor: () => null },
+  { titulo: "VALOR DECLARADO", valor: () => 25 },
+  { titulo: "ALTO", valor: () => 1 },
+  { titulo: "ANCHO", valor: () => 1 },
+  { titulo: "FONDO", valor: () => 1 },
+  { titulo: "SOBREPORTE", valor: () => "NO" },
+  { titulo: "RECAUDAR", valor: (l, g) => (g === "recaudo" ? (l.valorRecaudo ?? 0) : 0), dinero: true },
 ];
 
 /** Una celda lista para copiar en una tabla separada por tabuladores (sin tabuladores ni saltos dentro). */

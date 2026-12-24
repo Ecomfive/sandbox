@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Tarifas } from "@/lib/despacho/control-envios";
+import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { nombreRepartidor } from "@/lib/despacho/panel-repartidor";
 import { agregarPadres, cargarCatalogoCostos } from "@/lib/finanzas/cargar-hoja-costos";
 import { costoEn } from "@/lib/finanzas/hoja-costos";
@@ -188,7 +189,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     const filasM = mondayDe.get(id) ?? [];
     const reparto: FilaReparto[] = filasM.map((m) => ({
       itemId: String(m.item_id),
-      courier: txt(m.courier),
+      courier: etiquetaLimpia("courier", txt(m.courier)),
       estado: txt(m.estado),
       grupo: String(m.estado_grupo),
       fecha: dia(m.fecha_entrega ?? m.fecha_despacho),
