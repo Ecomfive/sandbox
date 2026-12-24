@@ -1,7 +1,5 @@
 import { Bandera } from "@/components/paises/bandera";
-import { PAISES_NAV } from "@/lib/nav-data";
-
-export const nombreDePais = (codigo: string | null): string | null => (codigo ? (PAISES_NAV.find((p) => p.codigo === codigo)?.nombre ?? codigo) : null);
+import { nombreDePais } from "@/lib/testing/origen-seleccion";
 
 /** De dónde vino un producto de Selección: la bandera y el país, y debajo (o al lado) su proveedor. */
 export function OrigenProducto({ pais, proveedor, enLinea = false }: { pais: string | null; proveedor: string | null; enLinea?: boolean }) {

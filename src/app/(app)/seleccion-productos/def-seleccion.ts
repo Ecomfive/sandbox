@@ -1,5 +1,5 @@
-import { nombreDePais } from "@/components/testing/origen-producto";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
+import { nombreDePais } from "@/lib/testing/origen-seleccion";
 
 /** Una fila de Selección de productos: un candidato que salió de una fuente o se creó a mano. No es un producto de Producto. */
 export interface FilaSeleccion {

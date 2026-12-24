@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { origenDeLaFila, PAIS_DEL_PANEL, unirOrigen, type FilaConOrigen } from "./origen-seleccion";
+import { nombreDePais, origenDeLaFila, PAIS_DEL_PANEL, unirOrigen, type FilaConOrigen } from "./origen-seleccion";
 
 const fila = (x: Partial<FilaConOrigen>): FilaConOrigen => ({ id: "1", fuente: "manual", notas: null, tuwinner_clave: null, competencia_clave: null, scraping_producto_id: null, sugerencia_id: null, ...x });
+
+test("el nombre del país sale completo aunque no operemos en él", () => {
+  assert.deepEqual(["PA", "MX", "GT", "CO", "EC", "CR"].map(nombreDePais), ["Panamá", "México", "Guatemala", "Colombia", "Ecuador", "Costa Rica"]);
+  assert.equal(nombreDePais("XX"), "XX");
+  assert.equal(nombreDePais(null), null);
+});
 
 test("todo lo elegido se trabaja en Panamá", () => assert.equal(PAIS_DEL_PANEL, "PA"));
 

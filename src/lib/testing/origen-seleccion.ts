@@ -7,6 +7,14 @@ import { DESTINO_TEST } from "@/lib/productos-test/crear-meta";
 /** El país donde se testea todo lo elegido: el mismo donde se crean las campañas de test. */
 export const PAIS_DEL_PANEL: string = DESTINO_TEST.pais;
 
+/** Los países de donde puede venir un producto: también los que no operamos (Guatemala, Colombia, Ecuador…), que no están en el menú. */
+const NOMBRES: Record<string, string> = {
+  PA: "Panamá", CR: "Costa Rica", MX: "México", GT: "Guatemala", CO: "Colombia", EC: "Ecuador", HN: "Honduras", VE: "Venezuela",
+  NI: "Nicaragua", SV: "El Salvador", PE: "Perú", CL: "Chile", PY: "Paraguay", AR: "Argentina", BO: "Bolivia", UY: "Uruguay",
+  DO: "República Dominicana", ES: "España", US: "Estados Unidos",
+};
+export const nombreDePais = (codigo: string | null): string | null => (codigo ? (NOMBRES[codigo] ?? codigo) : null);
+
 export interface OrigenSeleccion {
   /** El código del país de donde vino («GT»), o null si se creó a mano. */
   pais: string | null;
