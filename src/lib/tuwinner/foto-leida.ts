@@ -64,7 +64,7 @@ const palabrasDe = (t: string) => llano(t).split(/[^a-z0-9]+/).filter((p) => p.l
 /**
  * Si lo que dice la etiqueta es ese producto nuestro y no otra marca de lo mismo (24 dic 2026, visto en la primera lectura: «Glucora» y
  * «Nippori» salían como nuestros). Vale si el nuestro lleva la marca de la etiqueta; si no, si casi todo lo que dicen los dos coincide, o si
- * un nombre largo (4 palabras o más) está entero en el nuestro. Lo demás se parece y se revisa a mano.
+ * un nombre largo (5 palabras o más) está entero en el nuestro. Lo demás se parece y se revisa a mano.
  */
 function mismaEtiqueta(f: FotoLeida, nuestro: string): boolean {
   const pegado = llano(nuestro).replace(/[^a-z0-9]/g, "");
@@ -73,7 +73,7 @@ function mismaEtiqueta(f: FotoLeida, nuestro: string): boolean {
   if (!palabras.length || !palabras.every((p) => pegado.includes(p))) return false;
   const etiqueta = palabras.join("");
   const suyas = nucleo(nuestro);
-  return palabras.length >= 4 || suyas.filter((p) => etiqueta.includes(p) || p.includes(etiqueta)).length >= suyas.length * 0.75;
+  return palabras.length >= 5 || suyas.filter((p) => etiqueta.includes(p) || p.includes(etiqueta)).length >= suyas.length * 0.75;
 }
 
 /** La foto no muestra el producto y el nombre tampoco dice qué es («C.R», «PRIV_SEA»). Con un nombre claro («Proyector de galaxias») sigue siendo candidato. */

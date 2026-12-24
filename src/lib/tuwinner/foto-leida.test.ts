@@ -40,6 +40,10 @@ test("otra marca de lo mismo se revisa, no cuenta como comprada", () => {
   const glucora = foto("Glucora", "BERBERINE CEYLON CINNAMON CHROMIUM BITTER MELON TURMERIC");
   assert.equal(yaTuvimosConFoto("GLUCORA GOTAS", glucora, i), null);
   assert.equal(sePareceConFoto("GLUCORA GOTAS", glucora, i)?.id, "canela");
+  const medicube = indexar([ref("medicube", "Medicube Collagen night wrapping mask")]);
+  const amacoco = foto("amacoco", "COLLAGEN NIGHT WRAPPING MASK");
+  assert.equal(yaTuvimosConFoto("Para Dormir Amococo", amacoco, medicube), null);
+  assert.equal(sePareceConFoto("Para Dormir Amococo", amacoco, medicube)?.id, "medicube");
   assert.equal(yaTuvimosConFoto("Tyson Etiqueta negra", foto("", "Lymphatic Drainage"), i), null);
   assert.equal(yaTuvimosConFoto("CAJA MEN", foto("DS LABS", "SPECTRAL MEN'S ADVANCED HAIR DENSITY SERUM"), i)?.id, "spectral");
   assert.equal(yaTuvimosConFoto("13i RENALES", foto("", "VINO ROMPE CALCULOS"), i)?.id, "vino");
