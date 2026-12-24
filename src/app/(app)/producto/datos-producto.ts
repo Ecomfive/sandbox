@@ -326,7 +326,7 @@ export async function cargarProductos(usuario: UsuarioActual, supabase: Supabase
     const hechas = hijas.map((v) => ({ wms: wmsDeProducto(conteosWms.get(v.id), bodegasWms) }));
     const r = resumenWmsDeVariantes(hechas);
     const primera = hechas.find((h) => h.wms)?.wms;
-    return r.activas > 0 && primera ? { ...r, bodega: primera.bodega } : null;
+    return r.contadas > 0 && primera ? { ...r, bodega: primera.bodega } : null;
   };
 
   const filas: FilaProducto[] = lista.map((p) => ({

@@ -114,7 +114,7 @@ export const DEF_STOCK: DefTabla<FilaStock> = {
     },
     {
       id: "wms",
-      etiqueta: "WMS",
+      etiqueta: "Stock actualizado",
       tipo: "seleccion",
       sinCsv: true,
       valores: (f) => [estadoWmsDeLista(f)],

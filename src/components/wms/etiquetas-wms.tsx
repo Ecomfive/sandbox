@@ -1,6 +1,6 @@
 import { Tooltip } from "@/components/ui/tooltip";
 import { StockActualizadoIcon } from "@/lib/nav-icons";
-import { resumenWmsDeVariantes, textoActualizado, textoWms, textoWmsDeBodega, textoWmsDeVariantes, wmsDeProducto, type BodegaWms, type ConteoDeBodega, type WmsDeFicha, type WmsDeProducto } from "@/lib/wms/wms-activo";
+import { resumenWmsDeVariantes, textoActualizado, textoWms, textoWmsDeBodega, textoContadasDeVariantes, textoWmsDeVariantes, descuentaDesde, wmsDeProducto, type BodegaWms, type ConteoDeBodega, type WmsDeFicha, type WmsDeProducto } from "@/lib/wms/wms-activo";
 import { formatearFecha } from "@/lib/formato";
 
 // Las etiquetas «Stock actualizado» y «WMS» (24 dic 2026, pedido de Jhokser): compactas, y al pasar el cursor o enfocarlas con el teclado dicen a qué se refieren. Lo que dice cada una está en
@@ -51,15 +51,26 @@ export function InsigniaWmsDeBodega({ bodega, conteo }: { bodega: BodegaWms; con
   return <ChipWms texto={textoWmsDeBodega(bodega, conteo)} clase={CLASE_VERDE} />;
 }
 
-/** «WMS 3/24»: cuántas variantes de un producto ya se contaron; no sale si ninguna. */
-export function InsigniaWmsResumen({ activas, total, bodega }: { activas: number; total: number; bodega: string }) {
-  if (activas === 0) return null;
-  return <ChipWms texto={textoWmsDeVariantes({ activas, total }, bodega)} clase={CLASE_VERDE} etiqueta={`WMS ${activas}/${total}`} />;
+/** Un producto con variantes: la caja con «3/24» (cuántas ya se contaron) y, si alguna ya tiene el WMS encendido, «WMS 3/24». No sale si ninguna se contó. */
+export function EtiquetasWmsDeVariantes({ contadas, activas, total, bodega }: { contadas: number; activas: number; total: number; bodega: string }) {
+  if (contadas === 0) return null;
+  const texto = textoContadasDeVariantes({ contadas, total }, bodega);
+  return (
+    <>
+      <Tooltip texto={texto}>
+        <span role="img" aria-label={texto} tabIndex={0} className={`inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] font-bold tracking-wide ${CLASE_VERDE}`}>
+          <StockActualizadoIcon className="h-3.5 w-3.5" />
+          {contadas}/{total}
+        </span>
+      </Tooltip>
+      {activas > 0 && <ChipWms texto={textoWmsDeVariantes({ activas, total }, bodega)} clase={CLASE_VERDE} etiqueta={`WMS ${activas}/${total}`} />}
+    </>
+  );
 }
 
 /** Lo mismo, contando las variantes que ya tienen su conteo. */
 export function InsigniaWmsDeVariantes({ variantes, bodega }: { variantes: readonly { wms?: WmsDeProducto | null }[]; bodega: string }) {
-  return <InsigniaWmsResumen {...resumenWmsDeVariantes(variantes)} bodega={bodega} />;
+  return <EtiquetasWmsDeVariantes {...resumenWmsDeVariantes(variantes)} bodega={bodega} />;
 }
 
 /** Las dos etiquetas de un producto sin variantes (o de una variante) para la fila. */
@@ -68,7 +79,7 @@ export function EtiquetasWms({ wms }: { wms: WmsDeProducto | null | undefined })
   return (
     <>
       <InsigniaStockActualizado bodega={wms.bodega} dia={wms.dia} por={wms.por} />
-      <InsigniaWms w={wms} />
+      {wms.activo && <InsigniaWms w={wms} />}
     </>
   );
 }
@@ -88,7 +99,7 @@ export function EtiquetasDeBodega({ datos, skuId, bodegaId, variantes = [] }: { 
       {conteo && (
         <>
           <InsigniaStockActualizado bodega={bodega.nombre} dia={conteo.dia} por={conteo.por} conTexto />
-          <InsigniaWmsDeBodega bodega={bodega} conteo={conteo} />
+          {descuentaDesde(conteo.dia) && <InsigniaWmsDeBodega bodega={bodega} conteo={conteo} />}
         </>
       )}
       {variantes.length > 0 && <InsigniaWmsDeVariantes variantes={deVariantes} bodega={bodega.nombre} />}
