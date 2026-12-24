@@ -12,13 +12,20 @@ export const DURACION_MIN_CORTE = 10;
 /** Margen antes del primer hallazgo: la IA da el segundo aproximado. */
 export const MARGEN_CORTE = 1.5;
 
+/** La IA a veces escribe «1:06» como 106: si el segundo no cabe en el video y leído así sí, es eso (24 dic 2026: 106 en un video de 71 s). */
+function segundoReal(s: number, duracionSeg: number | null): number {
+  if (duracionSeg === null || s <= duracionSeg + 1 || s % 100 >= 60) return s;
+  const enMinutos = Math.floor(s / 100) * 60 + (s % 100);
+  return enMinutos <= duracionSeg + 1 ? enMinutos : s;
+}
+
 /**
  * Hasta qué segundo se deja el video para sacar todo lo que encontró la revisión; null si no se puede (algún hallazgo sin
  * segundo, o lo que quedaría dura menos de `DURACION_MIN_CORTE`).
  */
 export function segundoDeCorte(hallazgos: Hallazgo[], duracionSeg: number | null): number | null {
   if (!hallazgos.length || hallazgos.some((h) => h.segundo === null)) return null;
-  const primero = Math.min(...hallazgos.map((h) => h.segundo as number));
+  const primero = Math.min(...hallazgos.map((h) => segundoReal(h.segundo as number, duracionSeg)));
   const corte = Math.round((primero - MARGEN_CORTE) * 10) / 10;
   if (corte < DURACION_MIN_CORTE) return null;
   if (duracionSeg !== null && corte >= duracionSeg) return null;

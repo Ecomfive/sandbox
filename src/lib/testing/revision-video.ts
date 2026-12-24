@@ -73,14 +73,14 @@ export function pedidoRevisionVideo(producto: string | null): string {
     `Este video se va a usar como anuncio de prueba en Panamá${producto ? ` para el producto «${producto.slice(0, 120)}»` : ""}. Es de otra tienda, así que puede traer cosas que no sirven aquí.`,
     "Mira el video COMPLETO, de principio a fin: el texto en pantalla, los subtítulos, lo que dice la voz y lo que se lee en empaques, carteles o en la pantalla de un celular.",
     "Anota cada vez que aparezca algo de esto:",
-    "- pais: el nombre de un país, ciudad, estado, provincia o región, o una nacionalidad, que diga dónde se vende o a dónde se envía (México, CDMX, Bogotá, «todo Colombia», «mexicanos», «aquí en Perú»). NO cuenta el país de origen del producto: «USA» o «Made in USA» impreso en el empaque, ni «importado de Estados Unidos» o «fórmula americana» dichos en la voz o en pantalla.",
+    "- pais: el nombre de un país, ciudad, estado, provincia o región, o una nacionalidad, que diga dónde se vende o a dónde se envía (México, CDMX, Bogotá, «todo Colombia», «mexicanos», «aquí en Perú»). NO cuenta el país de origen del producto: «USA» o «Made in USA» impreso en el empaque, ni «importado de Estados Unidos» o «fórmula americana» dichos en la voz o en pantalla. Tampoco cuenta una nacionalidad que no habla de quién compra ni de dónde se vende («los japoneses lo usan», «un dentista americano»).",
     "- precio: cualquier precio, monto de dinero o moneda ($, pesos, soles, USD, «solo 499», «a mitad de precio»).",
     "- oferta: una promoción o condición de venta (2x1, 3x2, descuento, %, envío gratis, paga al recibir, contra entrega, solo hoy, últimas unidades, regalo, cupón).",
     "- contacto: un teléfono, WhatsApp, página web, @usuario, código QR o «escríbenos al…».",
-    "- marca: el nombre, logo o marca de agua de otra tienda, vendedor o creador (incluye la marca de agua de TikTok o CapCut con un @usuario). La marca del fabricante impresa en el propio producto NO cuenta.",
+    "- marca: el nombre, logo o marca de agua de otra tienda, vendedor o creador (incluye la marca de agua de TikTok o CapCut con un @usuario). La marca del propio producto NO cuenta, ni impresa en él ni dicha o escrita en el video. Un rótulo de afiliado o de patrocinio («TikTok Affiliate Testimonial», «socio de…») sí cuenta.",
     "No anotes nada más. Si dudas si algo es un país o una oferta, anótalo.",
     `Además, clasifica el GANCHO del video (lo que pasa en sus primeros 3 segundos) en UNO de estos tipos: ${LISTA_GANCHOS}. Usa EXACTAMENTE el nombre del tipo; «otro» solo si de verdad no encaja. En «texto» pon lo que se ve o se dice en esos segundos, literal y corto.`,
-    'Contesta SOLO con JSON, sin texto fuera de él: {"hallazgos":[{"tipo":"pais|precio|oferta|contacto|marca","texto":"lo que se ve o se oye, literal y corto","donde":"texto en pantalla|subtítulos|voz|empaque","segundo":4}],"gancho":{"tipo":"el tipo de gancho","texto":"lo de los primeros 3 segundos"}}. Si no hay hallazgos, "hallazgos":[].',
+    'Contesta SOLO con JSON, sin texto fuera de él: {"hallazgos":[{"tipo":"pais|precio|oferta|contacto|marca","texto":"lo que se ve o se oye, literal y corto","donde":"texto en pantalla|subtítulos|voz|empaque","segundo":"0:04"}],"gancho":{"tipo":"el tipo de gancho","texto":"lo de los primeros 3 segundos"}}. «segundo» es el momento del video en que empieza, en minutos y segundos («0:04», «1:06»). Si no hay hallazgos, "hallazgos":[].',
   ].join("\n");
 }
 
@@ -89,6 +89,13 @@ const limpiar = (x: unknown, max: number): string | null => {
   const t = x.replace(/\s+/g, " ").trim();
   return t ? t.slice(0, max) : null;
 };
+
+/** El momento de un hallazgo, en segundos: «1:06» es 66; un número suelto ya viene en segundos. */
+function leerSegundo(x: unknown): number | null {
+  const partes = typeof x === "string" ? x.trim().match(/^(\d{1,3}):([0-5]?\d)(?:\.\d+)?$/) : null;
+  const s = partes ? Number(partes[1]) * 60 + Number(partes[2]) : typeof x === "number" ? x : typeof x === "string" && x.trim() ? Number(x) : NaN;
+  return Number.isFinite(s) && s >= 0 && s < 36000 ? Math.round(s) : null;
+}
 
 /** Lee la respuesta de Gemini. null si no se entiende (se reintenta o queda el error). */
 export function leerRevision(texto: string): { revision: "apto" | "no_apto"; hallazgos: Hallazgo[]; gancho: GanchoVideo | null } | null {
@@ -113,8 +120,7 @@ export function leerRevision(texto: string): { revision: "apto" | "no_apto"; hal
     const clave = `${tipo}:${t.toLowerCase()}`;
     if (vistos.has(clave)) continue;
     vistos.add(clave);
-    const s = typeof o.segundo === "number" ? o.segundo : typeof o.segundo === "string" ? Number(o.segundo) : NaN;
-    hallazgos.push({ tipo: tipo as TipoHallazgo, texto: t, donde: limpiar(o.donde, 40), segundo: Number.isFinite(s) && s >= 0 && s < 36000 ? Math.round(s) : null });
+    hallazgos.push({ tipo: tipo as TipoHallazgo, texto: t, donde: limpiar(o.donde, 40), segundo: leerSegundo(o.segundo) });
     if (hallazgos.length >= 20) break;
   }
   const gancho = !Array.isArray(json) && json && typeof json === "object" ? leerGancho((json as { gancho?: unknown }).gancho) : null;

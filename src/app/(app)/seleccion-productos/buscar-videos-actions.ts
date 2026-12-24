@@ -69,6 +69,7 @@ export async function crearBusquedaVideos(id: string, datos: { terminos: unknown
     avisos,
     cola,
     hechos: [],
+    huellas: r.busqueda?.huellas ?? [],
     vistosAntes,
     turnoHasta: null,
     pausa: null,

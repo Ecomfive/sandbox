@@ -30,6 +30,12 @@ test("con un país o una oferta no es apto, y se limpian los hallazgos", () => {
   ]);
 });
 
+test("el momento del hallazgo se lee en minutos y segundos", () => {
+  const r = leerRevision('{"hallazgos":[{"tipo":"oferta","texto":"a","segundo":"1:06"},{"tipo":"oferta","texto":"b","segundo":"0:04"},{"tipo":"oferta","texto":"c","segundo":"luego"},{"tipo":"oferta","texto":"d","segundo":""}]}');
+  assert.deepEqual(r?.hallazgos.map((x) => x.segundo), [66, 4, null, null]);
+  assert.match(pedidoRevisionVideo(null), /«1:06»/);
+});
+
 test("una respuesta que no es JSON no se toma como apta", () => {
   assert.equal(leerRevision("El video está bien."), null);
   assert.equal(leerRevision('{"otra":1}'), null);

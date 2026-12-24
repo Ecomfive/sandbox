@@ -172,7 +172,7 @@ export function leerRevisionBusqueda(texto: string): LecturaBusqueda | null {
   }
 }
 
-export const RESULTADOS = ["apto", "no_apto", "otro_producto", "otro_idioma", "sin_archivo", "muy_largo", "error"] as const;
+export const RESULTADOS = ["apto", "no_apto", "otro_producto", "otro_idioma", "repetido", "sin_archivo", "muy_largo", "error"] as const;
 export type ResultadoVideo = (typeof RESULTADOS)[number];
 
 export interface VideoHecho {
@@ -193,6 +193,8 @@ export interface BusquedaVideos {
   avisos: string[];
   cola: VideoLeido[];
   hechos: VideoHecho[];
+  /** Cómo reconocer los aptos de este producto si salen en otro anuncio (`huella-video.ts`). */
+  huellas?: { clave: string; h: number[] }[];
   /** Lo revisado en búsquedas anteriores: no se vuelve a bajar. */
   vistosAntes: string[];
   /** Quién la está trabajando y hasta cuándo se le espera. */
@@ -240,6 +242,7 @@ export function textoDescartes(c: Record<ResultadoVideo, number>): string {
   return [
     c.otro_producto ? `${c.otro_producto} de otro producto` : null,
     c.otro_idioma ? `${c.otro_idioma} en otro idioma` : null,
+    c.repetido ? `${c.repetido} ${c.repetido === 1 ? "repetido" : "repetidos"} en otro anuncio` : null,
     c.no_apto ? `${c.no_apto} con país, precio, oferta u otra tienda` : null,
     c.muy_largo ? `${c.muy_largo} demasiado ${c.muy_largo === 1 ? "largo" : "largos"}` : null,
     c.sin_archivo ? `${c.sin_archivo} que no se ${c.sin_archivo === 1 ? "pudo" : "pudieron"} bajar` : null,

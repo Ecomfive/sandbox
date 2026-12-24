@@ -9,6 +9,7 @@ import { bajarVideo } from "./bajar-video";
 import { VIDEOS_MAX_TEST, type VideoLeido } from "./banco-videos";
 import { claveVideo, DURACION_MAX_BUSQUEDA, esBusqueda, leerRevisionBusqueda, leerTerminos, MAX_NO_APTOS_GUARDADOS, pedidoBusquedaVideo, pedidoTerminos, terminosDelNombre, type BusquedaVideos, type LecturaBusqueda, type TerminosVideos, type VideoHecho } from "./buscar-videos";
 import { cortarFinal, segundoDeCorte } from "./cortar-video";
+import { huellaDeVideo, mismoVideo } from "./huella-video";
 import { esApto } from "./revision-video";
 
 // «Buscar 10 videos» › lo que hace el servidor con lo que leyó la extensión: baja, comprueba, revisa, corta y guarda. Sigue solo aunque se
@@ -81,6 +82,8 @@ interface Contexto {
   autor: { id: string; nombre: string | null };
   /** Lo que lleva el banco: se comparte entre los que trabajan a la vez. */
   banco: { aptos: number; elegidos: number; noAptos: number };
+  /** Los aptos que ya hay: el mismo video en el anuncio de otra tienda no cuenta dos veces. */
+  huellas: { clave: string; h: number[] }[];
 }
 
 async function trabajarVideo(c: Contexto, v: VideoLeido): Promise<Omit<VideoHecho, "clave">> {
@@ -92,6 +95,9 @@ async function trabajarVideo(c: Contexto, v: VideoLeido): Promise<Omit<VideoHech
   }
   let duracion = v.duracionSeg ?? b.duracionSeg;
   if (duracion !== null && duracion > DURACION_MAX_BUSQUEDA) return { resultado: "muy_largo", motivo: null };
+  const huella = await huellaDeVideo(b.bytes);
+  const repetido = () => c.huellas.some((x) => mismoVideo(x.h, huella));
+  if (repetido()) return { resultado: "repetido", motivo: null };
   let bytes = b.bytes;
   let tipo = b.tipo;
   let r = await revisar(bytes, tipo, c.pedido, c.foto, c.id);
@@ -113,6 +119,8 @@ async function trabajarVideo(c: Contexto, v: VideoLeido): Promise<Omit<VideoHech
     }
   }
   const apto = r.revision === "apto";
+  // Otra vez: el repetido pudo entrar mientras se revisaba este.
+  if (apto && repetido()) return { resultado: "repetido", motivo: null };
   const motivo = apto ? null : (r.hallazgos[0]?.texto ?? null);
   if (!apto && c.banco.noAptos >= MAX_NO_APTOS_GUARDADOS) return { resultado: "no_apto", motivo };
   // Se cuentan antes de guardar: los que trabajan a la vez no pasan del tope.
@@ -120,7 +128,9 @@ async function trabajarVideo(c: Contexto, v: VideoLeido): Promise<Omit<VideoHech
   if (apto) c.banco.aptos++;
   else c.banco.noAptos++;
   if (elegido) c.banco.elegidos++;
+  if (apto && huella.length) c.huellas.push({ clave: claveVideo(v), h: huella });
   const devolver = () => {
+    if (apto) c.huellas = c.huellas.filter((x) => x.clave !== claveVideo(v));
     if (apto) c.banco.aptos--;
     else c.banco.noAptos--;
     if (elegido) c.banco.elegidos--;
@@ -160,6 +170,26 @@ async function trabajarVideo(c: Contexto, v: VideoLeido): Promise<Omit<VideoHech
   return { resultado: r.revision, motivo };
 }
 
+/** Las huellas de los aptos que ya están en el banco: las guardadas y, las que falten, sacadas del archivo. `repetidos`: cuántos son el mismo video que otro. */
+async function huellasDelBanco(supabase: SupabaseClient, aptos: { origen: string; id_externo: string; archivo_ruta: string }[], guardadas: { clave: string; h: number[] }[]) {
+  const leidas = await Promise.all(
+    aptos.slice(0, 40).map(async (v) => {
+      const clave = `${v.origen}:${v.id_externo}`;
+      const ya = guardadas.find((x) => x.clave === clave);
+      if (ya) return ya;
+      const { data } = await supabase.storage.from(BUCKET).download(v.archivo_ruta);
+      return { clave, h: data ? await huellaDeVideo(new Uint8Array(await data.arrayBuffer())) : [] };
+    }),
+  );
+  const lista: { clave: string; h: number[] }[] = [];
+  let repetidos = 0;
+  for (const x of leidas) {
+    if (lista.some((y) => mismoVideo(y.h, x.h))) repetidos++;
+    else if (x.h.length) lista.push(x);
+  }
+  return { lista, repetidos };
+}
+
 /** Trabaja la búsqueda de un producto hasta que haya 10 aptos, se acaben los videos o se acabe el tiempo. No hace nada si otro la está trabajando. */
 export async function avanzarBusqueda(supabase: SupabaseClient, id: string, { limiteMs }: { limiteMs: number }): Promise<{ hechos: number; termino: boolean }> {
   const inicio = Date.now();
@@ -176,13 +206,16 @@ export async function avanzarBusqueda(supabase: SupabaseClient, id: string, { li
     fotoDeReferencia((fila as unknown as { foto_url: string | null }).foto_url),
     supabase.from(TABLA).select("origen, id_externo, revision, elegido, archivo_ruta").eq("seleccion_id", id).limit(1000),
   ]);
+  const aptosDelBanco = (delBanco ?? []).filter((v) => v.archivo_ruta && esApto(v.revision));
+  const huellas = await huellasDelBanco(supabase, aptosDelBanco as { origen: string; id_externo: string; archivo_ruta: string }[], leida.huellas ?? []);
   const banco = {
-    aptos: (delBanco ?? []).filter((v) => v.archivo_ruta && esApto(v.revision)).length,
+    // El mismo video guardado dos veces cuenta una.
+    aptos: aptosDelBanco.length - huellas.repetidos,
     elegidos: (delBanco ?? []).filter((v) => v.elegido).length,
     noAptos: (delBanco ?? []).filter((v) => v.revision === "no_apto").length,
   };
   const enBanco = new Set((delBanco ?? []).map((v) => `${v.origen}:${v.id_externo}`));
-  const c: Contexto = { supabase, id, foto, banco, autor: leida.pedidaPor, pedido: pedidoBusquedaVideo(leida.terminos.producto, !!foto) };
+  const c: Contexto = { supabase, id, foto, banco, huellas: huellas.lista, autor: leida.pedidaPor, pedido: pedidoBusquedaVideo(leida.terminos.producto, !!foto) };
   const cola = leida.cola.filter((v) => !enBanco.has(claveVideo(v)));
   let hechos = 0;
   let pausa: string | null = null;
@@ -201,7 +234,7 @@ export async function avanzarBusqueda(supabase: SupabaseClient, id: string, { li
         try {
           const h = await trabajarVideo(c, v);
           hechos++;
-          await anotar((b) => ({ ...b, turnoHasta: turno(), cola: b.cola.filter((x) => claveVideo(x) !== clave), hechos: [...b.hechos, { clave, ...h }] }));
+          await anotar((b) => ({ ...b, turnoHasta: turno(), cola: b.cola.filter((x) => claveVideo(x) !== clave), hechos: [...b.hechos, { clave, ...h }], huellas: c.huellas }));
         } catch (e) {
           if (e instanceof Pausa) pausa = e.message;
           else {
