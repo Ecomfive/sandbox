@@ -19,6 +19,7 @@ import { leerMerma, numeroDiferencia, saleDelFisico } from "@/lib/wms/diferencia
 import { errorDePerdida, guardarPerdida, revisarMovimiento } from "@/lib/wms/perdidas-servidor";
 import { compararOpciones, etiquetaTalla } from "@/lib/wms/talla";
 import type { VarianteConStock } from "@/lib/wms/stock-con-variantes";
+import { ORIGEN_DE_TIENDA, PREFIJO_DE_REVERSA } from "@/lib/wms/movimientos-de-tienda";
 import { cargarBodegasWms, cargarConteos } from "@/lib/wms/wms-activo-servidor";
 import type { WmsDeFicha } from "@/lib/wms/wms-activo";
 import { esRetiroDePlataforma } from "@/lib/wms/remision";
@@ -127,6 +128,9 @@ export async function obtenerStockDeSku(skuId: string): Promise<DatosStockDeSku 
       .select("id, creado_en, tipo, cambios, origen, referencia, motivo, usuario_id, wms_bodegas!inner(nombre, pais_id), wms_ubicaciones!wms_movimientos_ubicacion_id_fkey(codigo)")
       .eq("sku_maestro_id", skuId)
       .eq("wms_bodegas.pais_id", pais.id)
+      // Los movimientos de las tiendas (lo que el WMS descuenta de un pedido) y sus reversas no salen aquí (24 dic 2026): ver `movimientos-de-tienda.ts`.
+      .neq("origen", ORIGEN_DE_TIENDA)
+      .or(`referencia.is.null,referencia.not.like.${PREFIJO_DE_REVERSA}*`)
       .order("creado_en", { ascending: false })
       .limit(30),
     supabase.rpc("wms_lotes_de_sku", { p_sku: skuId, p_pais: pais.id }),
