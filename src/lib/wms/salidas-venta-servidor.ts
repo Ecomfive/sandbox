@@ -119,6 +119,18 @@ async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas
   const productos = [...new Set([...maestros.values()].filter((m) => m.tipo !== "combo").map((m) => m.id))];
   const baseConteo = new Map<string, string>();
   for (const parte of trozos(productos, 60)) {
+    // El último conteo de cada producto en la bodega (`wms_ultimo_conteo`, migración 1217): el del Levantamiento (también el que coincide con el sistema y no deja movimiento) y los de «Corregir stock»
+    // y «¿Cuánto hay?». Es lo mismo que muestran las etiquetas «WMS» de Inventario y Producto.
+    const { data: ultimos, error: eUltimos } = await supabase.rpc("wms_ultimo_conteo", { p_bodegas: [bodegaId], p_skus: parte });
+    if (!eUltimos) {
+      for (const f of (ultimos ?? []) as { sku_maestro_id: string; creado_en: string }[]) {
+        const dia = diaPanama(f.creado_en);
+        const antes = baseConteo.get(f.sku_maestro_id);
+        if (dia && (!antes || dia > antes)) baseConteo.set(f.sku_maestro_id, dia);
+      }
+      continue;
+    }
+    // Antes de la migración 1217: solo los movimientos.
     // Los conteos del Levantamiento y los que se hacen con «Corregir stock» o respondiendo «¿Cuánto hay?» (23 dic 2026): el último de cada producto es su base.
     const columnas = "sku_maestro_id, creado_en, origen, tipo, referencia";
     const [delLevantamiento, correcciones] = await Promise.all([
@@ -196,11 +208,14 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
     }
     const detalleConteo = rep ? detalleDeReparticion(rep, nombreDe) : null;
     if (t.modo === "sombra") {
-      if (plan.accion === "despachar") {
+      // El WMS se enciende producto por producto (24 dic 2026, pedido de Jhokser): en «sombra» lo que ya se contó se descuenta de verdad (en todas las tiendas a la vez, porque la bodega
+      // es la misma) y lo que todavía no se contó solo se anota. El interruptor de la tienda queda para reservar al confirmar y liberar al cancelar.
+      if (plan.accion !== "despachar") continue;
+      if (!rep || rep.aplicar.length === 0) {
         r.simuladas++;
         fila("simulada", detalleConteo);
+        continue;
       }
-      continue;
     }
 
     if (plan.accion === "liberar") {
@@ -250,7 +265,7 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
 }
 
 /**
- * Revisa lo que salió de las tiendas con bodega y deja el inventario al día (o, en «sombra», anota lo que haría). Nunca lanza: lo que falle
+ * Revisa lo que salió de las tiendas con bodega y deja el inventario al día: lo que ya se contó se descuenta; lo que no, solo se anota (24 dic 2026: ya no depende del interruptor de la tienda). Nunca lanza: lo que falle
  * queda en `errores`, para que quien la llama (una sincronización) no se caiga por esto.
  */
 export async function conciliarSalidasVenta(supabase: SupabaseClient, unidadId?: string): Promise<ResumenConciliacion> {

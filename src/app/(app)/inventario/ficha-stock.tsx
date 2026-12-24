@@ -28,7 +28,8 @@ import { ETIQUETA_TIPO_SKU, type FilaStock } from "./def-stock";
 import { DESCRIPCION_CUBETA } from "./descripciones-stock";
 import { PanelMovimiento, type BodegaOpcion, type UbicacionOpcion } from "./panel-movimiento";
 import { PanelRemision, PanelTransferencia } from "./panel-transferencia";
-import { obtenerStockDeSku, type EnvioDropi, type CajaDeBodega, type LoteStock, type MovimientoStock, type StockBodega } from "./stock-actions";
+import { obtenerStockDeSku, type DatosStockDeSku, type StockBodega } from "./stock-actions";
+import { EtiquetasDeBodega } from "@/components/wms/etiquetas-wms";
 import type { VarianteConStock } from "@/lib/wms/stock-con-variantes";
 
 /** Lo que la ficha necesita del producto (el Levantamiento la abre con sus propios datos). */
@@ -142,7 +143,7 @@ export function FichaStock({
   /** Se llama tras guardar un movimiento, para que la tabla vuelva a pedir sus totales. */
   alCambiar: () => void;
 }) {
-  const [datos, setDatos] = useState<{ bodegas: StockBodega[]; movimientos: MovimientoStock[]; lotes: LoteStock[]; envios: EnvioDropi[]; cajas: CajaDeBodega[]; variantes: VarianteConStock[] } | "error" | null>(null);
+  const [datos, setDatos] = useState<DatosStockDeSku | "error" | null>(null);
   // Sube cuando se guarda un movimiento, para volver a pedir el stock y el libro.
   const [version, setVersion] = useState(0);
   const id = sku?.id;
@@ -362,6 +363,7 @@ export function FichaStock({
                             )}
                             {b.tipo === "externa" && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{plataforma ? `según ${ETIQUETA_PLATAFORMA[plataforma]}` : "externa"}</span>}
                             {sinRepartir && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">stock general, sin repartir</span>}
+                            <EtiquetasDeBodega datos={datos.wms} skuId={sku.id} bodegaId={b.bodegaId} variantes={datos.variantes.map((v) => v.id)} />
                           </th>
                           {[fisico, total.reservado, disponible, total.danado, total.inspeccion, total.retenido, total.vencido, total.enCamino].map((n, i) => (
                             <td key={i} className="px-1.5 py-1.5 text-right">
@@ -386,6 +388,7 @@ export function FichaStock({
                                 p.nombre
                               )}
                               {p.general && <span className="ml-1.5 text-[11px]">sin repartir</span>}
+                              {!p.general && <EtiquetasDeBodega datos={datos.wms} skuId={p.clave} bodegaId={b.bodegaId} />}
                               {/* Corregir el número de esa variante en esa bodega y marcar unidades defectuosas, sin salir de la ficha del principal (19 nov 2026, pedido de Jhokser). El stock general sin repartir es del propio principal. */}
                               {puedeCorregir && !sku.manejaVencimiento && b.tipo !== "externa" && puedeEnBodega(b.bodegaId) && (
                                 <span className="mt-0.5 flex flex-wrap items-center gap-1.5">

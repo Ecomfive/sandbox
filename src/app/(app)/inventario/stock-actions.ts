@@ -19,6 +19,8 @@ import { leerMerma, numeroDiferencia, saleDelFisico } from "@/lib/wms/diferencia
 import { errorDePerdida, guardarPerdida, revisarMovimiento } from "@/lib/wms/perdidas-servidor";
 import { compararOpciones, etiquetaTalla } from "@/lib/wms/talla";
 import type { VarianteConStock } from "@/lib/wms/stock-con-variantes";
+import { cargarBodegasWms, cargarConteos } from "@/lib/wms/wms-activo-servidor";
+import type { WmsDeFicha } from "@/lib/wms/wms-activo";
 import { esRetiroDePlataforma } from "@/lib/wms/remision";
 
 const MODULO = "inventario";
@@ -102,7 +104,17 @@ const aStockBodega = (b: Record<string, unknown>): StockBodega => ({
 });
 
 /** El stock de un SKU en cada bodega del país y sus últimos movimientos, para su ficha. Basta poder abrir Inventario. */
-export async function obtenerStockDeSku(skuId: string): Promise<{ bodegas: StockBodega[]; movimientos: MovimientoStock[]; lotes: LoteStock[]; envios: EnvioDropi[]; cajas: CajaDeBodega[]; variantes: VarianteConStock[] } | { error: string }> {
+export interface DatosStockDeSku {
+  bodegas: StockBodega[];
+  movimientos: MovimientoStock[];
+  lotes: LoteStock[];
+  envios: EnvioDropi[];
+  cajas: CajaDeBodega[];
+  variantes: VarianteConStock[];
+  wms: WmsDeFicha;
+}
+
+export async function obtenerStockDeSku(skuId: string): Promise<DatosStockDeSku | { error: string }> {
   await requireModulo(MODULO);
   if (!ES_ID(skuId)) return { error: "SKU no válido." };
   const supabase = createServiceClient();
@@ -155,9 +167,15 @@ export async function obtenerStockDeSku(skuId: string): Promise<{ bodegas: Stock
   const idsUsuario = [...new Set((libro.data ?? []).map((m) => m.usuario_id as string | null).filter((x): x is string => !!x))];
   const { data: perfiles } = idsUsuario.length > 0 ? await supabase.from("perfiles").select("id, nombre, email").in("id", idsUsuario) : { data: [] };
   const nombreDe = new Map((perfiles ?? []).map((p) => [p.id as string, (p.nombre as string | null) || (p.email as string)]));
+  // Qué bodegas propias hay y cuándo se contó este producto (y cada variante) en ellas; sin la migración 1217, sin etiquetas.
+  const todasLasBodegas: StockBodega[] = (porBodega.data ?? []).map(aStockBodega);
+  const propias = todasLasBodegas.filter((b) => b.tipo !== "externa").map((b) => ({ id: b.bodegaId, nombre: b.nombre }));
+  const bodegasWms = await cargarBodegasWms(supabase, propias);
+  const conteosWms = await cargarConteos(supabase, propias.map((b) => b.id), [skuId, ...hijas.map((h) => h.id as string)]);
   return {
-    bodegas: (porBodega.data ?? []).map(aStockBodega),
+    bodegas: todasLasBodegas,
     variantes,
+    wms: { bodegas: bodegasWms, conteos: Object.fromEntries(conteosWms) },
     // Los lotes pueden fallar sin romper la ficha (producto sin vencimiento o migración sin correr).
     lotes: lotesRpc.error
       ? []

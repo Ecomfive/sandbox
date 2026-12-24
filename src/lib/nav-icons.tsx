@@ -405,6 +405,18 @@ export function CheckIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Una caja con visto: el stock de un producto se contó y está al día (etiqueta «Stock actualizado»). */
+export function StockActualizadoIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M16 16l2 2 4-4" />
+      <path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14" />
+      <path d="M3.3 7 12 12l8.7-5" />
+      <path d="M12 22V12" />
+    </Icon>
+  );
+}
+
 /** Casilla con visto: las tareas de un producto (Gestión de IDs Dropi). */
 export function TareasIcon(props: SVGProps<SVGSVGElement>) {
   return (
