@@ -21,6 +21,8 @@
 //   { tipo: "zadarma-llamar", numero }            → marca el número en el teléfono web de Zadarma (my.zadarma.com/connect)
 //                                                   → { ok } (marcó) | { abierta } (lo abrió con el número escrito) | { error, sesion?: "falta", ocupado? }
 //
+// 0.15.4 (24 dic 2026, María José): el lector de pedidos de Panamá trae la etiqueta «Dev Confirmada por Bodega» de cada devolución.
+//
 // 0.15.3 (22 dic 2026, Hernán: la competencia de Drop en Honduras y Nicaragua): el lector `competencia_drop` lee también el Catálogo de Drop de esos países (cuenta de dropshipper de cada uno).
 // El «C$» de Nicaragua ya no se toma por dólares. El sistema reconoce el país por la moneda de los precios y guarda cada país por separado.
 //

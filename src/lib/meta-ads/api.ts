@@ -1,4 +1,4 @@
-// Anuncios Meta: el cliente de la Marketing API de Meta (Graph API). Solo LEE: nada de lo que hace el sistema crea, pausa ni cambia una campaña. El acceso es un token de un «usuario del sistema» del negocio de Meta
+// Anuncios Meta: el cliente de la Marketing API de Meta (Graph API). Solo LEE; lo único que escribe en Meta es `crear.ts`, que crea en pausa y usa otra clave. El acceso es un token de un «usuario del sistema» del negocio de Meta
 // con permisos de lectura (`ads_read`), guardado solo en el servidor (`META_ADS_ACCESS_TOKEN`; nunca `NEXT_PUBLIC_`, nunca a la pantalla ni a los registros). Lo que contesta Meta se revisa en `normalizar.ts`.
 
 import { credenciales } from "@/lib/espacios/credenciales";

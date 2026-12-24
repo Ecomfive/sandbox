@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type CodigoAlerta = "sin_pago" | "pagada_sin_entregar" | "pagada_y_cobrada" | "cobro_sin_pago" | "devolucion_sin_llegada" | "sin_guia" | "pago_distinto";
+export type CodigoAlerta = "sin_pago" | "pagada_sin_entregar" | "pagada_y_cobrada" | "cobro_sin_pago" | "devolucion_por_confirmar" | "devolucion_sin_llegada" | "sin_guia" | "pago_distinto";
 
 export interface InfoAlerta {
   codigo: CodigoAlerta;
@@ -22,7 +22,8 @@ export const ALERTAS: InfoAlerta[] = [
   { codigo: "pagada_y_cobrada", titulo: "Pagada y luego cobrada de vuelta", ayuda: "Dropi pagó la ganancia y después la cobró por corregir el estado de la guía. El neto muestra lo que quedó.", gravedad: "destructive" },
   { codigo: "cobro_sin_pago", titulo: "Cobro sin pago anterior", ayuda: "Dropi cobró por corregir el estado de la guía pero en la billetera no aparece el pago que corrige (puede ser de un mes que no se ha leído).", gravedad: "destructive" },
   { codigo: "pagada_sin_entregar", titulo: "Pagada sin estar entregada", ayuda: "Dropi ya pagó la ganancia pero la orden no figura ENTREGADO: normalmente hay que actualizar su estado en Dropi.", gravedad: "warning" },
-  { codigo: "devolucion_sin_llegada", titulo: "Devolución que no llegó a bodega", ayuda: "Lleva más de 30 días desde el pedido y Dropi todavía la tiene en camino de vuelta. Cuando despacho la escanea en Dropi queda en «Devolución» y sale de aquí sola. Si ya llegó, falta escanearla; si no, reclámala. Las de la bodega B280 no cuentan: regresan a Dropi.", gravedad: "warning" },
+  { codigo: "devolucion_por_confirmar", titulo: "Devolución por confirmar", ayuda: "Dropi la da por devuelta pero no tiene la etiqueta «Dev Confirmada por Bodega»: despacho no la ha escaneado. Si llegó, falta escanearla; si no, valídala con Dropi. Sale de aquí sola cuando Dropi la confirma. Las de la bodega B280 no cuentan: regresan a Dropi.", gravedad: "warning" },
+  { codigo: "devolucion_sin_llegada", titulo: "Devolución que no llegó a bodega", ayuda: "Lleva más de 30 días desde el pedido y Dropi todavía la tiene en camino de vuelta. Cuando despacho la escanea en Dropi sale de aquí sola. Si ya llegó, falta escanearla; si no, reclámala. Las de la bodega B280 no cuentan: regresan a Dropi.", gravedad: "warning" },
   { codigo: "sin_guia", titulo: "Pedido sin guía", ayuda: "La orden está entregada o devuelta pero no tiene número de guía guardado. Hay que leerla otra vez de Dropi (historial completo) o anotarla.", gravedad: "warning" },
 ];
 export const INFO_ALERTA = new Map(ALERTAS.map((a) => [a.codigo, a]));
@@ -90,6 +91,17 @@ export interface Siniestro {
   observacion: string | null;
 }
 
+/** Las devoluciones del período repartidas según la etiqueta «Dev Confirmada por Bodega» (migración 1212). Suman todas las devoluciones. */
+export interface DevolucionesPorLlegada {
+  confirmadas: number;
+  porConfirmar: number;
+  /** En estado «Devolución» y con la etiqueta todavía sin leer de Dropi. */
+  sinLeer: number;
+  enCamino: number;
+  /** De la bodega B280: regresan a Dropi. */
+  aDropi: number;
+}
+
 export interface SeguimientoGuias {
   terminadasLimpias: number;
   enCamino: number;
@@ -100,6 +112,8 @@ export interface SeguimientoGuias {
   sinOrden: MovimientoSinOrden[];
   sinOrdenTotal: number;
   siniestros: Siniestro[];
+  /** null sin la migración 1212. */
+  devoluciones: DevolucionesPorLlegada | null;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0)) || 0;
@@ -142,7 +156,9 @@ export function leerSeguimiento(crudo: unknown): SeguimientoGuias {
     });
   }
 
+  const dev = resumen.devoluciones as Record<string, unknown> | null | undefined;
   return {
+    devoluciones: dev ? { confirmadas: num(dev.confirmadas), porConfirmar: num(dev.por_confirmar), sinLeer: num(dev.sin_leer), enCamino: num(dev.en_camino), aDropi: num(dev.a_dropi) } : null,
     terminadasLimpias: num(resumen.terminadas),
     enCamino: num(resumen.en_camino),
     noCuentan: num(resumen.no_cuentan),

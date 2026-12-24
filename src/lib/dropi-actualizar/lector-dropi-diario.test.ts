@@ -15,9 +15,10 @@ interface Orden {
   id: number;
   created_at: string;
   status: string;
+  managed_devolution_app?: unknown;
 }
 
-async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }, viejas?: unknown, detalles?: unknown, guardadoInicial?: Record<string, string>) {
+async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }, viejas?: unknown, detalles?: unknown, guardadoInicial?: Record<string, string>, hostname = "app.dropi.pa") {
   const llamadas: { from: string; until: string; texto: string }[] = [];
   const pedidasDetalle: string[] = [];
   const subidos: Record<string, unknown> = {};
@@ -55,7 +56,7 @@ async function leer(ordenes: Orden[], dias: { pedidos: number; cartera: number }
   const contexto = vm.createContext({
     window: ventana,
     localStorage: { getItem: (k: string) => almacen[k] ?? null, setItem: (k: string, v: string) => { almacen[k] = v; }, removeItem: (k: string) => { delete almacen[k]; } },
-    location: { hostname: "app.dropi.pa" },
+    location: { hostname },
     fetch: fetchFalso,
     performance: { now: () => 0 },
     setTimeout: (f: () => void) => {
@@ -107,6 +108,17 @@ test("lector de Dropi: las órdenes viejas sin terminar se piden una por una y s
   assert.equal(pedida.until, mas(hoy, -79));
   const ids = ((subidos["https://x/pedidos"] as { pedidos: { id: number; status: string }[] }).pedidos).map((o) => o.id).sort();
   assert.deepEqual(ids, [555, 556]);
+});
+
+test("lector de Dropi: sube la etiqueta «Dev Confirmada por Bodega» en Panamá, y en los demás países no la manda", async () => {
+  const o = (id: number, m?: unknown) => ({ id, created_at: `${mas(hoy, -2)}T10:00:00Z`, status: "DEVOLUCION", ...(m === undefined ? {} : { managed_devolution_app: m }) });
+  const ordenes = [o(1, true), o(2, false), o(3), o(4, "raro")];
+  const pa = await leer(ordenes, { pedidos: 30, cartera: 7 });
+  const lista = (s: Record<string, unknown>) => (s["https://x/pedidos"] as { pedidos: { id: number; devolucion_confirmada?: boolean | null }[] }).pedidos;
+  assert.deepEqual(lista(pa.subidos).map((x) => x.devolucion_confirmada), [true, false, null, null]);
+  const cr = await leer(ordenes, { pedidos: 30, cartera: 7 }, undefined, undefined, undefined, "app.dropi.cr");
+  assert.equal(cr.estado.error, null);
+  assert.ok(lista(cr.subidos).every((x) => !("devolucion_confirmada" in x)));
 });
 
 test("lector de Dropi: sin órdenes viejas lee lo de siempre", async () => {

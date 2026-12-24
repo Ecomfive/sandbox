@@ -6,7 +6,7 @@ import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { fieldClassSm } from "@/components/ui/field";
-import { ETIQUETA_LLEGADA, llegadaDeDevolucion } from "@/lib/dropi/estados-grupos";
+import { ETIQUETA_LLEGADA, llegadaDeDevolucion, type LlegadaDevolucion } from "@/lib/dropi/estados-grupos";
 import { categoriaDeMovimiento, ETIQUETA_CATEGORIA, ETIQUETA_ESTADO_PAGO } from "@/lib/dropi/pedidos-dinero";
 import { toneEstadoPedido } from "@/lib/estados-pedido";
 import { formatearFecha, formatearFechaHora, formatearMoneda } from "@/lib/formato";
@@ -146,10 +146,20 @@ export function FichaPedido({
   );
 }
 
+/** De dónde sale el «Llegó a bodega» de la ficha. */
+function notaLlegada(llegada: LlegadaDevolucion, confirmada: boolean | null | undefined, dia: string | null): string {
+  if (confirmada === undefined) return "Según el estado de Dropi.";
+  if (llegada === "llego") return dia ? "Dropi tiene la etiqueta «Dev Confirmada por Bodega». Es el día en que el sistema la vio: Dropi no da la fecha del escaneo." : "Dropi tiene la etiqueta «Dev Confirmada por Bodega», sin decir la fecha. Ya la tenía cuando el sistema la leyó por primera vez.";
+  if (llegada === "por_confirmar") return "Dropi la da por devuelta, pero no tiene la etiqueta «Dev Confirmada por Bodega». Falta escanearla o validarla con Dropi.";
+  if (llegada === "sin_leer") return "Está en «Devolución», pero el sistema todavía no ha leído si la bodega la confirmó.";
+  if (llegada === "a_dropi") return "Salió de la bodega de Dropi y vuelve allá.";
+  return "Todavía viene de vuelta. Cambia solo cuando despacho la escanea en Dropi.";
+}
+
 function FormularioSeguimiento({ pedido, paisId, puedeEscribir }: { pedido: FilaPedido; paisId: string; puedeEscribir: boolean }) {
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
-  const llegada = llegadaDeDevolucion(pedido.estado, pedido.bodega);
+  const llegada = llegadaDeDevolucion(pedido.estado, pedido.bodega, pedido.devolucionConfirmada);
   const [observacion, setObservacion] = useState(pedido.observacion ?? "");
   const [error, setError] = useState<string | null>(null);
 
@@ -167,7 +177,8 @@ function FormularioSeguimiento({ pedido, paisId, puedeEscribir }: { pedido: Fila
       {llegada && (
         <Dato etiqueta="Llegó a bodega">
           {ETIQUETA_LLEGADA[llegada]}
-          <span className="block text-xs text-muted-foreground">Lo dice Dropi: cambia solo cuando despacho escanea la devolución en Dropi.</span>
+          {llegada === "llego" && pedido.devolucionConfirmadaDia ? `, confirmada el ${formatearFecha(pedido.devolucionConfirmadaDia)}` : ""}
+          <span className="block text-xs text-muted-foreground">{notaLlegada(llegada, pedido.devolucionConfirmada, pedido.devolucionConfirmadaDia)}</span>
         </Dato>
       )}
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">

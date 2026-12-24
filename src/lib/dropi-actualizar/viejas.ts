@@ -13,15 +13,16 @@ export const MAX_VIEJAS = 500;
 /** `[número de la orden en Dropi, fecha del pedido]`. */
 export type OrdenVieja = [number, string];
 
-/** Deja solo lo que la extensión acepta: número entero y fecha AAAA-MM-DD, sin repetidas y con tope. */
-export function armarViejas(filas: { referencia_externa: unknown; fecha: unknown; estado?: unknown }[], max = MAX_VIEJAS): OrdenVieja[] {
+/** Deja solo lo que la extensión acepta: número entero y fecha AAAA-MM-DD, sin repetidas y con tope. Una devolución sin confirmar por la bodega se vuelve a leer aunque esté terminada. */
+export function armarViejas(filas: { referencia_externa: unknown; fecha: unknown; estado?: unknown; devolucion_confirmada?: unknown }[], max = MAX_VIEJAS): OrdenVieja[] {
   const vistas = new Set<number>();
   const lista: OrdenVieja[] = [];
   for (const f of filas) {
     const ref = String(f.referencia_externa ?? "");
     const fecha = String(f.fecha ?? "").slice(0, 10);
     if (!/^\d{1,12}$/.test(ref) || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
-    if (ESTADOS_TERMINADOS.includes(String(f.estado ?? "").trim().toUpperCase())) continue;
+    const estado = String(f.estado ?? "").trim().toUpperCase();
+    if (ESTADOS_TERMINADOS.includes(estado) && !(estado === "DEVOLUCION" && f.devolucion_confirmada === false)) continue;
     const id = Number(ref);
     if (vistas.has(id)) continue;
     vistas.add(id);
@@ -51,5 +52,16 @@ export async function cargarViejasSinTerminar(supabase: SupabaseClient, paisCodi
     .order("fecha")
     .limit(MAX_VIEJAS * 2);
   if (error) return [];
-  return armarViejas(data ?? []);
+  // Las devoluciones que Dropi todavía no da por confirmadas (migración 1212; sin ella, ninguna): son pocas y van primero, para que la alerta se quite sola al confirmarlas.
+  const { data: porConfirmar } = await supabase
+    .from("ordenes")
+    .select("referencia_externa, fecha, estado, devolucion_confirmada")
+    .eq("pais_id", pais.id)
+    .eq("plataforma_id", dropi.id)
+    .eq("estado", "DEVOLUCION")
+    .eq("devolucion_confirmada", false)
+    .lt("fecha", diaPanama(30))
+    .order("fecha", { ascending: false })
+    .limit(100);
+  return armarViejas([...(porConfirmar ?? []), ...(data ?? [])]);
 }

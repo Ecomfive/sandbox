@@ -18,6 +18,11 @@ test("armarViejas: solo números y fechas válidas, sin terminadas ni repetidas,
   assert.equal(armarViejas(muchas).length, MAX_VIEJAS);
 });
 
+test("armarViejas: una devolución sin confirmar por la bodega se vuelve a leer; la confirmada o sin leer, no", () => {
+  const f = (n: string, c: unknown) => ({ referencia_externa: n, fecha: "2026-10-10", estado: "DEVOLUCION", devolucion_confirmada: c });
+  assert.deepEqual(armarViejas([f("1", false), f("2", true), f("3", null)]), [[1, "2026-10-10"]]);
+});
+
 test("diaPanama: la fecha de Panamá, no la de UTC", () => {
   // 02:00 UTC del 20 dic = 21:00 del 19 dic en Panamá.
   assert.equal(diaPanama(0, Date.UTC(2026, 11, 20, 2)), "2026-12-19");

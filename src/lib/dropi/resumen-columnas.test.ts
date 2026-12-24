@@ -12,10 +12,23 @@ test("columna izquierda: pedidos por estado, % de entrega y devoluciones que lle
   assert.equal(pedidos.lineas.find((l) => l.etiqueta === "% de entrega")?.valor, 0.7);
   assert.ok(!pedidos.lineas.some((l) => l.etiqueta === "Pendiente"), "un estado con 0 no sale");
   const v = (e: string) => devoluciones.lineas.find((l) => l.etiqueta === e);
-  assert.equal(v("Llegaron a bodega (estado Devolución)")?.valor, 20);
+  assert.equal(v("En estado Devolución")?.valor, 20);
+  assert.ok(!devoluciones.lineas.some((l) => l.etiqueta.includes("Llegaron a bodega")), "sin la etiqueta no se dice que llegaron");
   assert.equal(v("Con más de 30 días sin llegar")?.valor, 8);
   assert.equal(v("Con más de 30 días sin llegar")?.tipo, "aviso");
   assert.equal(v("Devolución en camino")?.valor, 6);
+});
+
+test("columna izquierda: con la etiqueta de Dropi, separa confirmadas y por confirmar", () => {
+  const llegadas = { confirmadas: 17, porConfirmar: 2, sinLeer: 0, enCamino: 5, aDropi: 2 };
+  const [, dev] = columnaPedidos(sep, 0, "/x", llegadas, "/y");
+  const v = (e: string) => dev.lineas.find((l) => l.etiqueta === e);
+  assert.equal(v("Llegaron a bodega (confirmadas)")?.valor, 17);
+  assert.deepEqual([v("Por confirmar")?.valor, v("Por confirmar")?.tipo, v("Por confirmar")?.href], [2, "aviso", "/y"]);
+  assert.equal(v("Sin leer la etiqueta en Dropi"), undefined);
+  assert.equal(v("Regresan a Dropi (B280)")?.valor, 2);
+  const [, sinLeer] = columnaPedidos(sep, 0, "/x", { ...llegadas, sinLeer: 9 });
+  assert.equal(sinLeer.lineas.find((l) => l.etiqueta === "Sin leer la etiqueta en Dropi")?.tipo, "aviso");
 });
 
 test("columna izquierda: sin el Seguimiento no dice cuántas llevan mucho sin llegar", () => {

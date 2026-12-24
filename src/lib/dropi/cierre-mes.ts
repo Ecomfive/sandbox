@@ -147,6 +147,7 @@ export function revisionesDeCierre(d: DatosRevision): Revision[] {
     ["pagada_y_cobrada", "pagadas y luego cobradas de vuelta"],
     ["cobro_sin_pago", "cobros sin pago anterior"],
     ["pagada_sin_entregar", "pagadas sin estar entregadas"],
+    ["devolucion_por_confirmar", "devoluciones por confirmar en bodega"],
     ["devolucion_sin_llegada", "devoluciones que no llegaron a bodega"],
     ["sin_guia", "terminadas sin número de guía"],
   ];

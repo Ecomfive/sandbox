@@ -22,6 +22,8 @@ export interface PedidoDropi {
   shipping_guide?: string | null;
   /** La transportadora (HL-EXPRESS, SERVIENTREGA…; migración 1049). */
   shipping_company?: string | null;
+  /** La etiqueta «Dev Confirmada por Bodega» (extensión 0.15.4, migración 1212; solo Panamá). null = Dropi no lo dijo. */
+  devolucion_confirmada?: boolean | null;
 }
 
 /** Las líneas de un pedido como se guardan en `dropi_orden_lineas` (ver `lineasDePedido`). */
@@ -120,6 +122,7 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
 
   // La paginación de Dropi no es atómica: la misma orden puede aparecer en dos páginas. Una fila por referencia.
   const filasPorReferencia = new Map<string, Record<string, unknown>>();
+  const conConfirmacion = ordenes.some((o) => o.devolucion_confirmada !== undefined);
   for (const { orden, sku } of conSku) {
     if (sku === null) continue;
     filasPorReferencia.set(String(orden.id), {
@@ -135,20 +138,27 @@ export async function ingerirPedidos(supabase: SupabaseClient, codigoPais: strin
       bodega_id: typeof orden.warehouse_id === "number" ? orden.warehouse_id : null,
       guia: orden.shipping_guide?.trim() || null,
       transportadora: orden.shipping_company?.trim() || null,
+      // Solo si la lectura la trae: una extensión anterior no la manda y no debe tocar lo guardado (un null tampoco: lo cuida la base).
+      ...(conConfirmacion ? { devolucion_confirmada: orden.devolucion_confirmada ?? null } : {}),
     });
   }
   const repetidas = conSku.filter((o) => o.sku !== null).length - filasPorReferencia.size;
   const filas = Array.from(filasPorReferencia.values());
-  // Sin la migración 0340 no hay bodega ni guía: se guarda como antes (y se avisa una vez).
-  let sinBodega = false;
-  const sinNuevas = (lote: Record<string, unknown>[]) => lote.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== "bodega_id" && k !== "guia" && k !== "transportadora")));
+  // Una columna de una migración que falta por correr (1212, 0340 o 1049) se deja fuera, se avisa una vez y lo demás se guarda igual.
+  const fuera = new Set<string>();
+  const guardar = (lote: Record<string, unknown>[]) =>
+    supabase.from("ordenes").upsert(fuera.size ? lote.map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => !fuera.has(k)))) : lote, { onConflict: "plataforma_id,referencia_externa" });
   for (const lote of enLotes(filas, 500)) {
-    const filasLote = sinBodega ? sinNuevas(lote) : lote;
-    let { error } = await supabase.from("ordenes").upsert(filasLote, { onConflict: "plataforma_id,referencia_externa" });
-    if (error && !sinBodega && /bodega_id|guia|transportadora/.test(error.message)) {
-      sinBodega = true;
+    let { error } = await guardar(lote);
+    if (error && !fuera.has("devolucion_confirmada") && /devolucion_confirmada/.test(error.message)) {
+      fuera.add("devolucion_confirmada");
+      log("Falta la migración 1212: los pedidos se guardan sin la etiqueta «Dev Confirmada por Bodega».");
+      ({ error } = await guardar(lote));
+    }
+    if (error && !fuera.has("bodega_id") && /bodega_id|guia|transportadora/.test(error.message)) {
+      for (const k of ["bodega_id", "guia", "transportadora"]) fuera.add(k);
       log("Faltan las migraciones 0340 o 1049: los pedidos se guardan sin bodega, guía ni transportadora.");
-      ({ error } = await supabase.from("ordenes").upsert(sinNuevas(lote), { onConflict: "plataforma_id,referencia_externa" }));
+      ({ error } = await guardar(lote));
     }
     if (error) throw new Error(`Error guardando ordenes: ${error.message}`);
   }
