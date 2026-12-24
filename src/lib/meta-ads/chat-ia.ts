@@ -69,7 +69,18 @@ function rentabilidadParaChat(a: AnalisisHistorico) {
   });
 }
 
+/** Las listas de «qué genera más ventas» como las lee el chat, cada una hasta `max` filas. */
+function listasDeVentas(listas: Record<string, FilaVentas[]>, max: number) {
+  return Object.fromEntries(
+    Object.entries(listas).map(([k, filas]) => [
+      k,
+      filas.slice(0, max).map((f) => ({ nombre: f.nombre, ...(f.deQue ? { de_que_son: f.deQue } : {}), compras: f.compras, parte_del_total: r(f.parte), gasto_usd: Math.round(f.gasto), cpa: r(f.cpa), entregadas_estimadas: r(f.comprasEntregadas) })),
+    ]),
+  );
+}
+
 export function contextoDeChat(a: AnalisisHistorico, tiendas: readonly string[], hoy: string, investigaciones: readonly unknown[] = [], senales: readonly unknown[] = [], rasgos: readonly unknown[] = []): string {
+  const { porTipo, ...listas } = a.rankings;
   const datos = {
     hoy,
     mes_en_curso: hoy.slice(0, 7),
@@ -99,7 +110,9 @@ export function contextoDeChat(a: AnalisisHistorico, tiendas: readonly string[],
       .map((t) => ({ nivel: t.nivel, nombre: t.nombre, ventana: t.ventana === "mes" ? "último mes contra el anterior" : `últimos ${DIAS_RECIENTES} días contra los ${DIAS_RECIENTES * 3} anteriores`, sentido: t.cambio.sentido, gasto_reciente_usd: Math.round(t.gastoRec), compras_antes: t.comprasPrev, compras_ahora: t.comprasRec, cpa_antes: r(t.cambio.cpaPrev), cpa_ahora: r(t.cambio.cpaRec), motivo: t.cambio.motivo, ...(t.deQue ? { de_que_son: t.deQue } : {}) })),
     ...(a.economia?.length ? { rentabilidad_por_producto: rentabilidadParaChat(a) } : {}),
     entrega_por_producto: a.entrega.slice(0, 40).map((f) => ({ producto: f.nombre, producto_en_la_tienda: f.enTienda, gasto_usd: Math.round(f.gasto), compras: f.compras, cpa: r(f.cpa), cpa_tope: f.tope, tope_sin_ajustar: f.topeBase ?? f.tope, ...(f.guia ? { vigilar_desde: f.guia.vigilar, apagar_desde: f.guia.apagar, tope_mas_bajo_porque: f.guia.motivo } : {}), tasa_envio: r(f.envio ?? null), tasa_entrega: r(f.tasa), pedidos_resueltos: f.cerradas, entregadas: f.entregadas, devueltas: f.devueltas, canceladas: f.canceladas, cpa_por_compra_entregada: r(f.cpaEntregado), veredicto: f.veredicto })),
-    mas_ventas: Object.fromEntries((Object.entries(a.rankings) as [string, FilaVentas[]][]).map(([k, filas]) => [k, filas.map((f) => ({ nombre: f.nombre, ...(f.deQue ? { de_que_son: f.deQue } : {}), compras: f.compras, parte_del_total: r(f.parte), gasto_usd: Math.round(f.gasto), cpa: r(f.cpa), entregadas_estimadas: r(f.comprasEntregadas) }))])),
+    mas_ventas: listasDeVentas(listas, 10),
+    // Los ángulos, ganchos y formatos contando solo los videos de cada tipo de producto. Un análisis guardado antes del 23 dic 2026 no lo trae.
+    ...(porTipo && Object.keys(porTipo).length ? { mas_ventas_por_tipo_de_producto: Object.fromEntries(Object.entries(porTipo).map(([tipo, l]) => [tipo, listasDeVentas({ ...l }, 5)])) } : {}),
     bandas_de_metricas: a.bandas.map((b) => ({ metrica: b.titulo, porcentaje_base_que_funciono: r(b.tasaBase), bandas: b.filas.map((f) => ({ banda: f.etiqueta, campanas: f.campanas, funcionaron: f.funcionaron, cpa: r(f.cpa) })) })),
   };
   return JSON.stringify(datos);
