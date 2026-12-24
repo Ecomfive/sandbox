@@ -400,7 +400,7 @@ export async function obtenerHistorialCostoFila(id: string): Promise<{ eventos: 
 }
 
 const SIN_MIGRACION_0995 = "Falta correr la migración 0995 (ajustes de Costos de producto) en Supabase.";
-const SIN_MIGRACION_1213 = "Falta correr la migración 1213 (historial de precios) en Supabase.";
+const SIN_MIGRACION_1214 = "Falta correr la migración 1214 (historial de precios) en Supabase.";
 const quien = (u: { nombre?: string | null; email?: string | null }) => u.nombre || u.email || "";
 
 /**
@@ -546,7 +546,7 @@ export async function decidirCostoFila(id: string, decision: DecisionCosto): Pro
 
 /**
  * El precio de venta de un producto para una tienda (Kenku o ClickSi) desde una fecha (hoy si no se dice). No pisa los anteriores
- * (1213): ver `planearCambio`. Devuelve el historial como queda.
+ * (1214): ver `planearCambio`. Devuelve el historial como queda.
  */
 export async function guardarPrecioTienda(skuId: string, tienda: string, valor: unknown, vigenteDesde?: string): Promise<{ error: string } | { historial: PrecioVigencia[] }> {
   try {
@@ -569,7 +569,7 @@ export async function guardarPrecioTienda(skuId: string, tienda: string, valor: 
       precio = m.valor;
     }
     const { data: filas, error: errLeer } = await supabase.from("fin_precios_tienda").select("precio, vigente_desde, por_nombre").eq("sku_maestro_id", skuId).eq("tienda", tienda);
-    if (errLeer) return { error: SIN_MIGRACION_1213 };
+    if (errLeer) return { error: SIN_MIGRACION_1214 };
     const historial: PrecioVigencia[] = ordenarHistorial((filas ?? []).map((f) => ({ precio: f.precio === null ? null : Number(f.precio), desde: String(f.vigente_desde).slice(0, 10), por: (f.por_nombre as string | null) ?? null })));
     const cambio = planearCambio(historial, desde, precio);
     if (cambio.tipo === "nada") return { historial };

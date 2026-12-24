@@ -1,4 +1,4 @@
--- 1213 · Historial del precio de venta a las tiendas (Kenku y ClickSi). Pedido de María José (24 dic 2026): cada precio vale desde una
+-- 1214 · Historial del precio de venta a las tiendas (Kenku y ClickSi). Pedido de María José (24 dic 2026): cada precio vale desde una
 -- fecha, el anterior no se borra y cada pedido toma el vigente a su fecha. `precio` vacío = desde ese día no tiene precio.
 -- Se puede correr dos veces sin problema.
 

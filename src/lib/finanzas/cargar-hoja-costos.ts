@@ -164,7 +164,7 @@ async function ponerRecibidas(supabase: SupabaseClient, filas: FilaHojaVista[]):
   }
 }
 
-/** Los precios a las tiendas con todo su historial (1213). Sin la migración, el precio de hoy de la 0995. */
+/** Los precios a las tiendas con todo su historial (1214). Sin la migración, el precio de hoy de la 0995. */
 async function leerPrecios(supabase: SupabaseClient) {
   const conHistorial = await traerTodasConError<Record<string, unknown>>((d, h) =>
     supabase.from("fin_precios_tienda").select("sku_maestro_id, tienda, precio, por_nombre, actualizado_en, vigente_desde").order("sku_maestro_id").order("tienda").order("vigente_desde").range(d, h),
@@ -252,7 +252,7 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
     const de = (precios[String(r.sku_maestro_id)] ??= {});
     (de[r.tienda] ??= []).push({
       precio: r.precio === null ? null : num(r.precio),
-      // Sin la migración 1213 no hay fecha de vigencia: se toma la del último cambio.
+      // Sin la migración 1214 no hay fecha de vigencia: se toma la del último cambio.
       desde: String(r.vigente_desde ?? r.actualizado_en ?? "").slice(0, 10),
       por: (r.por_nombre as string | null) ?? null,
     });
