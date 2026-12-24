@@ -1,5 +1,5 @@
 import { contextoReporteria } from "@/lib/reporteria/contexto";
-import { cargarMes } from "@/lib/reporteria/datos";
+import { cargarMes, sinCostos } from "@/lib/reporteria/datos";
 import { autorizacionesPendientes, cambiosAMano, lecturasYCargas, observacionesAbiertas } from "@/lib/reporteria/datos";
 import { numerosFaltantes } from "@/lib/reporteria/resumen";
 import { MarcoReporteria } from "../marco";
@@ -26,8 +26,9 @@ export default async function ControlPage({ searchParams }: { searchParams: Prom
         cambios={cambios}
         lecturas={fuentes.lecturas}
         cargas={fuentes.cargas}
+        ahora={new Date().toISOString()}
         faltantes={numerosFaltantes(r.pedidos.map((p) => p.numero))}
-        pedidos={r.pedidos}
+        pedidos={ctx.conCostos ? r.pedidos : sinCostos(r.pedidos)}
         permisos={ctx.permisos}
         conCostos={ctx.conCostos}
         puedeSubir={ctx.permisos.editar && ctx.conCostos && !r.faltaMigracion}

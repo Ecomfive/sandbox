@@ -2177,8 +2177,9 @@ export const GUIAS: GuiaModulo[] = [
         titulo: "Pedidos",
         pasos: [
           "Arriba se elige la tienda (siempre una) y el mes. Los pedidos salen de Pedidos de tienda desde el 1 de diciembre de 2026. Septiembre, octubre y noviembre se cierran aparte: entran cuando se importe el Excel de administración.",
-          "A la izquierda, los pedidos por su punto del ciclo: Ciclo cerrado (entregado y acreditado, o devuelto y recibido), Falta un paso, En camino y Por revisar (el reparto y el pedido no dicen lo mismo, o lleva 10 días o más sin moverse). Al pulsar uno se ve qué paso les falta.",
-          "Los botones de columnas (Pedido, Entrega, Cobro y acreditación, Costos, Facturación) muestran u ocultan cada grupo. El buscador busca al pulsar Enter.",
+          "A la izquierda, los pedidos por su punto del ciclo: Ciclo cerrado (entregado y acreditado, o devuelto y recibido), Falta un paso, y En camino (también lo que está por confirmar o por despachar). Cada paso se puede pulsar.",
+          "«Por revisar» son alertas: entregado sin acreditar +7 días, cobro de más o de menos, pedido con dos cobros, producto sin costo, detenido +1 día sin atender, sin moverse +7 días, el reparto dice otra cosa y observación abierta. Un pedido puede tener varias y sigue contando en su punto del ciclo.",
+          "Los botones de columnas (Pedido, Entrega, Cobro y acreditación, Costos, Facturación) cambian lo que se ve, un grupo a la vez. «Desde» y «Hasta» recortan el mes. El buscador busca al pulsar Enter. «Descargar Excel» baja la tabla como se ve, en todas las pestañas.",
           "Al pulsar el número se abre la ficha: líneas (lo que pidió y lo que sigue vigente), recorrido, salidas, cobro, observaciones y cambios a mano.",
         ],
       },
@@ -2193,16 +2194,16 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Envíos, cobros y costos",
         pasos: [
-          "Envíos: una fila por cada vez que el pedido salió (primera entrega, reentrega, cambio y retorno, complemento o retiro). En ciudad cuesta la tarifa del delivery; en el interior, lo que cobra la prefactura de Servientrega. Avisa si Servientrega cobró más veces de las que salió.",
-          "Cobros y acreditación: de cada pedido por acreditar, de dónde viene el depósito, dónde está trabado y quién lo tiene. Acredita solo quien concilia: pone fecha, banco y referencia, y el pedido queda «acreditado» y Pagado en Shopify. En Reembolsos se ve si el débito ya está en el banco.",
+          "Envíos: una fila por cada vez que el pedido salió (primera entrega, reentrega, cambio y retorno, complemento o retiro). En ciudad cuesta la tarifa del delivery; en el interior, lo que cobra la prefactura de Servientrega. La columna «De dónde sale el costo» dice si es la tarifa o la prefactura. «Facturado de más» filtra los que Servientrega cobró más veces de las que salieron. Una devolución de Servientrega viene en la prefactura como un solo cobro: no tiene fila aparte.",
+          "Cobros y acreditación: los entregados por forma de pago y lo que falta por acreditar, junto por depósito (el cierre de un repartidor, una consignación) o pedido por pedido, con dónde está trabado y quién lo tiene. Acredita solo quien concilia: pone fecha, banco y referencia, y el pedido queda «acreditado» y Pagado en Shopify. En Reembolsos se ve si el débito ya está en el banco.",
           "«Pagado anticipado» lo marca el asesor en la ficha de Pedidos de tienda, después de subir el comprobante. No es lo mismo que Pagado: todavía hay que acreditarlo.",
-          "Costos del mes: el costo de lo entregado por producto, con la última compra de Costos de producto antes del pedido.",
+          "Costos del mes: el costo de lo entregado por producto, con la última compra de Costos de producto antes del pedido, el % de la venta y el promedio por pedido entregado. El envío prioritario sale como cargo, sin costo de producto.",
         ],
       },
       {
         titulo: "Cierre y control",
         pasos: [
-          "Resumen y cierre: «Cerrar mes» pone CIERRE y el mes a los pedidos con el ciclo cerrado y sin observaciones abiertas, también a los que venían pendientes. Los demás esperan al próximo cierre. También están las entregas por courier (un nombre mal escrito se junta con el de la lista de repartidores), la rentabilidad de los pedidos entregados y devueltos, los motivos y la facturación.",
+          "Resumen y cierre: «Cerrar mes» pone CIERRE y el mes a los pedidos con el ciclo cerrado y sin observaciones abiertas, también a los que venían pendientes. Los demás esperan al próximo cierre. «Por tienda» compara las tres tiendas del mes: entregados, devueltos, anulados, ventas, costo, envío, reembolsos, margen, acreditado y lo que falta facturar. El resultado de un pedido entregado resta sus reembolsos. También están la rentabilidad por producto y las entregas por courier (un nombre mal escrito se junta con el de la lista de repartidores), la rentabilidad de los pedidos entregados y devueltos, los motivos y la facturación.",
           "Cargas y control: el único lugar donde se suben la prefactura y el informe de pagos de Servientrega. Subir dos veces el mismo archivo no duplica. Ahí mismo están las observaciones abiertas, los cambios por autorizar, las lecturas, los números de pedido que faltan, las líneas sin producto y el registro de cambios a mano.",
           "Permisos: «Reportería de pedidos» con edición es del equipo de seguimiento; «Reportería: acreditar pagos» es de quien concilia y abre solo Cobros y acreditación. «Reportería: autorizar cambios de pedidos cerrados» se da persona por persona: ser administrador no alcanza.",
         ],
@@ -2272,6 +2273,7 @@ export const GUIAS: GuiaModulo[] = [
           "Elige la tienda de la tanda (se elige a mano: la pistola lee solo el N.º de pedido).",
           "Elige qué se está pistoleando. Azul = Asignación (Asignación Servientrega y Asignación Servientrega (cambio)), ámbar = Devolución (Devolución Servientrega y Devolución delivery), rojo = No salió (ticket anulado). Cada botón dice cuántos van hoy y debajo sale el aviso que explica ese tipo.",
           "Pistolea: la pistola escribe el número y pulsa Enter, y la lectura queda guardada con quién y cuándo. Abajo del campo sale lo último leído: en verde si está bien, en ámbar si ya estaba leído hoy o si el pedido no está en Pedidos de tienda (revisa la tienda o el número).",
+          "Si una devolución se pistolea en la sección equivocada (salió con Servientrega y se leyó como delivery, o al revés), sale un aviso rojo: quita esa lectura y pistoléala en la otra.",
           "Una lectura equivocada se quita con «Quitar» en el historial de hoy: no se borra, queda anotada como quitada.",
         ],
       },
@@ -2756,6 +2758,8 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-24", titulo: "Reportería: las pantallas siguen el diseño de Administración", texto: "Pedidos abre con las cifras del mes, el ciclo completo a la izquierda, ocho alertas en «Por revisar» y fechas Desde y Hasta. Envíos dice de dónde sale cada costo. Cobros junta lo que falta por acreditar por depósito. Resumen compara las tres tiendas y suma la rentabilidad por producto; el resultado ya resta los reembolsos. Todas las tablas se descargan en Excel.", modulo: "tienda-reporteria", href: "/tienda-reporteria" },
+  { fecha: "2026-12-24", titulo: "Despacho avisa si una devolución va en la otra sección", texto: "Al pistolear una devolución de delivery de un pedido que salió con Servientrega, o al revés, sale un aviso rojo con la sección correcta.", modulo: "despacho", href: "/despacho" },
   { fecha: "2026-12-24", titulo: "Pedidos Dropi: una devolución llegó solo si la bodega la confirmó", texto: "En Panamá, «Llegó a bodega» ya no sale del estado «Devolución»: dice «Sí» cuando Dropi tiene la etiqueta «Dev Confirmada por Bodega», que aparece cuando despacho la escanea. Si falta, dice «Devolución por confirmar» y sale como alerta en Pedidos, Seguimiento y Cierre de mes. Dropi no da la fecha del escaneo: se muestra el día en que el sistema la vio confirmada. Necesita la extensión «Ecomfive · Dropi» 0.15.4 y pulsar una vez «Traer historial completo» de Panamá; hasta entonces dice «Sin leer en Dropi».", modulo: "pedidos-dropi", href: "/pedidos-dropi/seguimiento" },
   { fecha: "2026-12-23", titulo: "Reportería: la prefactura real de Servientrega ya se lee, y los ajustes de administración", texto: "Cargas y control lee la prefactura con su «Total Neto» y el informe de pagos aunque repita guías. En Resumen, la rentabilidad por pedido muestra solo lo entregado y lo devuelto, y un repartidor mal escrito se junta con el de la lista. Un pedido cerrado solo lo cambia con permiso quien tiene «Reportería: autorizar cambios de pedidos cerrados».", modulo: "tienda-reporteria", href: "/tienda-reporteria" },
   { fecha: "2026-12-23", titulo: "Despacho: las guías salen con las columnas de Servientrega", texto: "Recaudo, Pagado y Cambios se copian o descargan con las 25 columnas de la carga de Servientrega, en su orden. FACTURA es el número de pedido y RECAUDAR el total del pedido (0 en Pagado y Cambios). DISTRITO se completa a mano.", modulo: "despacho", href: "/despacho" },

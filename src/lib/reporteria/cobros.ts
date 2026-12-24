@@ -36,6 +36,8 @@ export interface CobroInforme {
 
 export interface CierreRepartidor {
   estado: "enviado" | "validado" | "devuelto";
+  /** Lo que el cierre dice que deposita para esa tienda. */
+  monto?: number | null;
 }
 
 export interface DatosCobro {
@@ -74,6 +76,8 @@ export interface Cobro {
   traba: string | null;
   responsable: Responsable | null;
   deposito: DepositoBanco | null;
+  /** El depósito al que pertenece (el cierre de un repartidor, una consignación…), para verlo junto. */
+  grupo: { clave: string; nombre: string };
 }
 
 const corta = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
@@ -105,7 +109,14 @@ export function cobroDe(d: DatosCobro): Cobro {
   const deposito = d.acreditadoEn
     ? { fecha: d.acreditadoEn, banco: d.acreditadoBanco, referencia: d.acreditadoReferencia }
     : (d.depositoDirecto ?? d.informes.find((i) => i.deposito)?.deposito ?? null);
-  const base = { marca, origen, deposito };
+  const lote = informe?.lote ?? null;
+  const grupo =
+    origen === "servientrega"
+      ? { clave: `se|${lote ?? ""}`, nombre: lote ? `Consignación ${lote}` : informe ? "Servientrega, sin consignación" : "Guías que no están en el informe" }
+      : origen === "cierre"
+        ? { clave: `ci|${fila?.courier ?? ""}|${fila?.fecha ?? ""}`, nombre: `Cierre · ${fila?.courier ?? "sin repartidor"}${fila?.fecha ? ` · ${corta(fila.fecha)}` : ""}` }
+        : { clave: `${origen}|${informe ? 1 : 0}`, nombre: origen === "yappy" || origen === "mipos" ? `${ORIGENES[origen]}${informe ? "" : ", fuera del detalle"}` : ORIGENES[origen] };
+  const base = { marca, origen, deposito, grupo };
   if (d.acreditado) return { ...base, estado: "acreditado", traba: null, responsable: null };
   // Sin entregar y sin pago por adelantado todavía no hay nada que cobrar.
   if (d.total <= 0 || (!entregado && !d.anticipado) || d.estado === "cancelada" || d.estado === "no_gestionada") return { ...base, estado: "no_aplica", traba: null, responsable: null };
@@ -151,4 +162,35 @@ export function debitoDeReembolso(c: CasoReembolso, debitos: readonly DebitoBanc
       .filter((x) => x.dias >= 0 && x.dias <= 30)
       .sort((a, b) => a.dias - b.dias)[0]?.d ?? null
   );
+}
+
+export interface DepositoAgrupado {
+  clave: string;
+  nombre: string;
+  origen: OrigenDeposito;
+  pedidos: { id: string; numero: string }[];
+  esperado: number;
+  /** Lo que dice el cierre del repartidor para la tienda; null si no aplica. */
+  cierre: number | null;
+  donde: string;
+  responsable: Responsable | null;
+}
+
+/** Los pedidos por acreditar juntos por su depósito, del que más dinero tiene al que menos. */
+export function depositosPorAcreditar(pedidos: readonly { id: string; numero: string; total: number; cobro: Cobro; cierreMonto: number | null }[]): DepositoAgrupado[] {
+  const m = new Map<string, DepositoAgrupado>();
+  for (const p of pedidos) {
+    if (p.cobro.estado !== "por_acreditar" && p.cobro.estado !== "en_banco") continue;
+    const enBanco = p.cobro.estado === "en_banco";
+    const clave = `${p.cobro.grupo.clave}${enBanco ? "|banco" : ""}`;
+    const x = m.get(clave);
+    if (!x) {
+      m.set(clave, { clave, nombre: p.cobro.grupo.nombre, origen: p.cobro.origen, pedidos: [{ id: p.id, numero: p.numero }], esperado: p.total, cierre: p.cierreMonto, donde: p.cobro.traba ?? "", responsable: p.cobro.responsable });
+      continue;
+    }
+    x.pedidos.push({ id: p.id, numero: p.numero });
+    x.esperado = Math.round((x.esperado + p.total) * 100) / 100;
+    if (x.donde !== p.cobro.traba) x.donde = p.cobro.origen === "servientrega" ? "Las guías no están en el informe de pagos de Servientrega" : "Varios motivos: abre los pedidos";
+  }
+  return [...m.values()].sort((a, b) => b.esperado - a.esperado || a.nombre.localeCompare(b.nombre));
 }

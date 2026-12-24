@@ -59,9 +59,13 @@ export interface Salida {
   causa: string | null;
   /** Lo que costó; null si todavía no se sabe (en ruta, o Servientrega sin prefactura). */
   costo: number | null;
+  /** De dónde sale el costo. */
+  fuente: string | null;
 }
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+const FUENTE_CIUDAD = { entrega: "Tarifa del repartidor", fallido: "Fallido con evidencia", cambio: "Tarifa de cambio", retiro: "Tarifa de retiro" } as Record<string, string>;
 
 const tipoDeForma = (forma: string | null): TipoSalida | null => {
   const f = formaNormal(forma ?? "");
@@ -97,6 +101,7 @@ export function salidasDe(reparto: readonly FilaReparto[], guias: readonly GuiaR
         grupo: grupoDeReparto(f.grupo),
         causa: f.causa,
         // Un pospuesto o un fallido sin evidencia no se paga; lo que va en ruta todavía no tiene costo.
+        fuente: concepto ? FUENTE_CIUDAD[concepto] : /POSPUEST|FALLID|RECHAZ/i.test(f.estado ?? "") ? (/FALLID/i.test(f.estado ?? "") ? "Fallido sin evidencia: no se paga" : "No se paga al repartidor") : null,
         costo: concepto ? tarifaDe(concepto, t) : /POSPUEST|FALLID|RECHAZ/i.test(f.estado ?? "") ? 0 : null,
       };
     });
@@ -114,6 +119,7 @@ export function salidasDe(reparto: readonly FilaReparto[], guias: readonly GuiaR
         estado: g.estado,
         grupo: g.grupo,
         causa: g.motivo,
+        fuente: cobros.length ? "Prefactura de Servientrega" : "Falta la prefactura",
         costo: cobros.length ? r2(cobros.reduce((a, c) => a + c.valor, 0)) : null,
       };
     });

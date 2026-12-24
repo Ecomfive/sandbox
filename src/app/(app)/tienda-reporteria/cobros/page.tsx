@@ -1,5 +1,5 @@
 import { contextoReporteria } from "@/lib/reporteria/contexto";
-import { autorizacionesPendientes, cargarMes } from "@/lib/reporteria/datos";
+import { autorizacionesPendientes, cargarMes, sinCostos } from "@/lib/reporteria/datos";
 import { MarcoReporteria } from "../marco";
 import { CobrosReporteria } from "./cobros";
 
@@ -14,7 +14,7 @@ export default async function CobrosPage({ searchParams }: { searchParams: Promi
   const autorizaciones = ctx.tienda && ctx.permisos.autorizar ? await autorizacionesPendientes(ctx.supabase, ctx.tienda.id) : [];
   return (
     <MarcoReporteria ctx={ctx} titulo="Cobros y acreditación" ruta="/tienda-reporteria/cobros" faltaMigracion={r.faltaMigracion} incompleto={r.incompleto}>
-      <CobrosReporteria key={`${ctx.tienda?.id}-${ctx.mes}`} pedidos={r.pedidos} permisos={ctx.permisos} conCostos={ctx.conCostos} autorizaciones={autorizaciones} />
+      <CobrosReporteria key={`${ctx.tienda?.id}-${ctx.mes}`} pedidos={ctx.conCostos ? r.pedidos : sinCostos(r.pedidos)} permisos={ctx.permisos} conCostos={ctx.conCostos} autorizaciones={autorizaciones} />
     </MarcoReporteria>
   );
 }

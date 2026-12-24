@@ -16,8 +16,10 @@ import { cerradoPorFinanzas, confirmadoAtc, pagoSinAcreditar } from "@/lib/tiend
 import { etiquetasDe, nombreComparable, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { pagoDeEntrega } from "@/lib/tienda/pago-entrega";
 import { buscadorPorSku } from "@/lib/tienda/vincular-variante";
+import { alertasDe } from "./alertas";
 import { cicloDe } from "./ciclo";
 import { cobroDe, debitoDeReembolso, type CierreRepartidor, type CobroInforme, type DebitoBanco, type DepositoBanco } from "./cobros";
+import { costoProductos } from "./resumen";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type CobroPrefactura, type FilaReparto, type GrupoSalida, type GuiaRep } from "./salidas";
 import { esEstadoSinRetiro, tiendaDeTexto } from "@/lib/wms/reembolso-sin-retiro";
 import type { CasoRep, LineaRep, ManualRep, ObservacionRep, PedidoRep } from "./tipos";
@@ -29,7 +31,7 @@ const MANUALES =
 const BASE = `id, numero, fecha, total, estado_pago, estado_entrega, etiquetas, fase, confirmada_en, despachada_en, entregada_en, fecha_envio, fecha_devolucion, costo_envio, cod_esperado, cod_cobrado, ${MANUALES}`;
 const NUEVAS = "acreditado_en, acreditado_banco, acreditado_referencia, pago_anticipado_en, pago_anticipado_por, cierre_mes";
 const CLIENTE = "ven_ordenes_clientes(nombre, telefono, direccion, corregimiento, provincia, notas)";
-const LINEAS = "linea, producto, sku, sku_maestro_id, cantidad, es_servicio";
+const LINEAS = "linea, producto, sku, sku_maestro_id, cantidad, precio, es_servicio";
 
 type Fila = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -136,7 +138,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
   const couriers = [...new Set(monday.map((m) => nombreRepartidor(m.courier as string | null)).filter(Boolean))];
   const [paresCobro, cierresDb, debitosDb] = await Promise.all([
     varias(cobrosDb.map((c) => String(c.id)), (t) => supabase.from("conc_pares").select(`cobro_id, ${LINEA_BANCO}`).eq("estado", "confirmado").eq("clase", "cobro").in("cobro_id", t)),
-    couriers.length ? varias(["x"], () => supabase.from("despacho_cierres").select("courier, dia, estado").gte("dia", inicio).limit(5000)) : Promise.resolve([] as Fila[]),
+    couriers.length ? varias(["x"], () => supabase.from("despacho_cierres").select("courier, dia, estado, depositos").gte("dia", inicio).limit(5000)) : Promise.resolve([] as Fila[]),
     varias(montosReembolso, (t) => supabase.from("conc_lineas").select("fecha, monto, referencia, fin_cuentas(nombre)").in("monto", t).gte("fecha", inicio)),
   ]);
 
@@ -166,7 +168,12 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
   const abiertasDe = new Map<string, number>();
   for (const o of abiertas) abiertasDe.set(String(o.orden_id), (abiertasDe.get(String(o.orden_id)) ?? 0) + 1);
   const recibidos = new Set(volvieron.map((v) => String(v.orden_id)));
-  const cierreDe = new Map(cierresDb.map((c) => [`${nombreRepartidor(c.courier as string)}|${String(c.dia).slice(0, 10)}`, { estado: c.estado as CierreRepartidor["estado"] }]));
+  // El cierre trae un depósito por tienda; aquí solo vale el de esta.
+  const montoDeCierre = (v: unknown) => {
+    const d = Array.isArray(v) ? (v as { tienda?: string; monto?: number }[]).find((x) => nombreComparable(String(x.tienda ?? "")).includes(nombreComparable(tienda.nombre))) : undefined;
+    return d ? num(d.monto) : null;
+  };
+  const cierreDe = new Map(cierresDb.map((c) => [`${nombreRepartidor(c.courier as string)}|${String(c.dia).slice(0, 10)}`, { estado: c.estado as CierreRepartidor["estado"], monto: montoDeCierre(c.depositos) }]));
   const prefacturaDe = agrupar(prefacturaDb, "guia");
   const debitos: DebitoBanco[] = debitosDb.map((d) => ({ fecha: String(d.fecha).slice(0, 10), monto: Number(d.monto), banco: txt(uno(d.fin_cuentas as Fila | Fila[] | null)?.nombre), referencia: txt(d.referencia) }));
   const informe = (c: Fila): CobroInforme => ({
@@ -217,6 +224,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     const total = Number(o.total ?? 0);
     const entregada = reparto.filter((f) => f.grupo === "entregado").sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""))[0] ?? null;
     const acreditado = !!o.acreditado_en || cerradoPorFinanzas(etiquetas, txt(o.estado_pago));
+    const cierre = entregada?.fecha ? (cierreDe.get(`${nombreRepartidor(entregada.courier)}|${entregada.fecha}`) ?? null) : null;
     const cobro = cobroDe({
       estado,
       total,
@@ -237,7 +245,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
       guias: guiasP,
       informes,
       depositoDirecto: parDeOrden.get(id) ?? null,
-      cierre: entregada?.fecha ? (cierreDe.get(`${nombreRepartidor(entregada.courier)}|${entregada.fecha}`) ?? null) : null,
+      cierre,
     });
     const casos: CasoRep[] = (casosDe.get(id) ?? []).map((c) => {
       const tipos = (c.tipos as string[] | null) ?? [];
@@ -248,6 +256,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
         id: String(c.item_id),
         tipos,
         estado: txt(c.estado),
+        motivo: txt(c.motivo),
         abierto: !c.archivado_en && !CASO_CERRADO.test(`${c.estado ?? ""} ${c.grupo ?? ""}`),
         detalle: [c.retirar && `Retirar: ${c.retirar}`, c.enviar && `Enviar: ${c.enviar}`, !reembolso && c.reembolso_texto, c.motivo].filter(Boolean).join(" · ").slice(0, 300) || null,
         reembolso,
@@ -271,10 +280,13 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
           vigente: l.cantidad_vigente === null || l.cantidad_vigente === undefined ? Number(l.cantidad ?? 0) : Number(l.cantidad_vigente),
           servicio: l.es_servicio === true,
           costoUnitario: costo === null ? null : Math.round(costo * 10_000) / 10_000,
+          precio: num(l.precio),
         };
       });
     const movimientos = [...salidas.map((s) => s.fecha), ...guiasP.map((g) => g.fechaEstado), ...filasM.map((m) => dia(m.actualizado_monday)), dia(o.despachada_en)].filter((x): x is string => !!x).sort();
-    const cobrado = entregada && /EFECTIVO/i.test(entregada.formaPago ?? "") ? entregada.montoCobrado : null;
+    const delInforme = informes.filter((i) => i.fuente === "servientrega");
+    // Un pago en el informe manda; en ciudad, lo que el repartidor dice que cobró en efectivo.
+    const cobrado = delInforme.length === 1 ? delInforme[0].monto : entregada && /EFECTIVO/i.test(entregada.formaPago ?? "") ? entregada.montoCobrado : null;
     const manual = Object.fromEntries(
       MANUALES.split(", ").map((k) => [k, k === "facturado" ? o[k] === true : /^(monto_|cambio_monto|cambio_envio)/.test(k) ? num(o[k]) : txt(o[k])]),
     ) as unknown as ManualRep;
@@ -282,6 +294,9 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     // Un reembolso sin retiro no espera devolución: el cliente se queda el producto.
     const sinRetiro = (casosDe.get(id) ?? []).some((c) => esEstadoSinRetiro(txt(c.estado))) || sinRetiroManual.has(llaveSinRetiro(String(o.numero)));
     const recibida = sinRetiro || recibidos.has(id) || guiasP.some((g) => g.grupo === "devuelto") || filasM.some((m) => esDesintegrado(txt(m.estado_asesores)) || /VERIFICAD/i.test(String(m.estado_asesores ?? "")));
+    const confirmado = confirmadoAtc(etiquetas) || !!o.confirmada_en;
+    const observaciones = abiertasDe.get(id) ?? 0;
+    const ciclo = cicloDe({ estado, confirmado, cierreMes: txt(o.cierre_mes), devolucionRecibida: recibida, casosAbiertos: casos.filter((c) => c.abierto).length, salidas, cobro });
     return {
       id,
       numero: String(o.numero),
@@ -312,26 +327,52 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
       casos,
       sinRetiro,
       cobro,
-      ciclo: cicloDe(
-        {
-          estado,
-          confirmado: confirmadoAtc(etiquetas) || !!o.confirmada_en,
-          cierreMes: txt(o.cierre_mes),
-          devolucionRecibida: recibida,
-          casosAbiertos: casos.filter((c) => c.abierto).length,
-          salidas,
-          cobro,
-          cobradoDeMenos: cobrado !== null && cobrado > 0 && total > 0 && cobrado < total - 0.5 ? cobrado : null,
-          movidoEn: movimientos.at(-1) ?? null,
-        },
-        hoy,
-      ),
+      ciclo,
+      // Un pedido que ya entró a un cierre no se vuelve a revisar.
+      alertas: o.cierre_mes
+        ? observaciones > 0
+          ? ["observacion"]
+          : []
+        : alertasDe(
+            {
+              estado,
+              fecha,
+              confirmado,
+              entregadaEn: dia(o.entregada_en) ?? salidas.filter((s) => s.grupo === "entregado").at(-1)?.fecha ?? null,
+              porCobrar: cobro.estado === "por_acreditar" || cobro.estado === "en_banco",
+              total,
+              cobrado,
+              // El mismo informe cargado dos veces no son dos cobros: se cuentan las referencias distintas.
+              cobros: new Set(informes.map((i) => `${i.fuente}|${i.referencia}`)).size,
+              sinCosto: costoProductos({ estado, lineas }) === null,
+              conSalidas: salidas.length > 0,
+              movidoEn: movimientos.at(-1) ?? null,
+              contradice: ciclo.grupo === "revisar",
+              observaciones,
+            },
+            hoy,
+          ),
       manual,
-      observacionesAbiertas: abiertasDe.get(id) ?? 0,
+      cierreMonto: cobro.origen === "cierre" ? (cierre?.monto ?? null) : null,
+      observacionesAbiertas: observaciones,
     };
   });
   const cifra = (n: string) => Number(/(\d+)$/.exec(n)?.[1] ?? 0);
   return { pedidos: pedidos.sort((a, b) => cifra(b.numero) - cifra(a.numero) || b.fecha.localeCompare(a.fecha)), faltaMigracion, incompleto };
+}
+
+/** Sin costos ni márgenes, para quien tiene tiendas limitadas: no se mandan al navegador. */
+export const sinCostos = (pedidos: PedidoRep[]): PedidoRep[] =>
+  pedidos.map((p) => ({ ...p, costoEnvios: null, alertas: p.alertas.filter((a) => a !== "sin_costo"), lineas: p.lineas.map((l) => ({ ...l, costoUnitario: null })), salidas: p.salidas.map((s) => ({ ...s, costo: null, fuente: null })) }));
+
+/** Cómo quedó la última prefactura cargada: cuántas de sus guías son de un pedido y cuántas no. Null si no hay ninguna. */
+export async function ultimaPrefactura(supabase: SupabaseClient): Promise<{ archivo: string; cuando: string; guias: number; conPedido: number } | null> {
+  const { data: c } = await supabase.from("rep_cargas").select("id, archivo, subido_en").eq("tipo", "prefactura").order("subido_en", { ascending: false }).limit(1).maybeSingle();
+  if (!c) return null;
+  const { data: filas } = await traerTodasConError<{ guia: string }>((d, h) => supabase.from("rep_prefactura").select("guia").eq("carga_id", c.id).order("id").range(d, h));
+  const guias = [...new Set((filas ?? []).map((f) => f.guia))];
+  const con = await enTandas(guias, (t) => supabase.from("tienda_guias").select("guia").not("orden_id", "is", null).in("guia", t));
+  return { archivo: String(c.archivo), cuando: String(c.subido_en), guias: guias.length, conPedido: new Set(con.map((g) => String(g.guia))).size };
 }
 
 const COLS_OBS = "id, orden_id, sobre, responsable, texto, creado_por_nombre, creado_en, respuesta, respondida_por_nombre, respondida_en, resuelta_en, ven_ordenes!inner(numero, unidad_id, fin_unidades(nombre))";

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cicloDe, type DatosCiclo } from "./ciclo";
-import { cobroDe, debitoDeReembolso, type DatosCobro } from "./cobros";
+import { alertasDe, type DatosAlerta } from "./alertas";
+import { cobroDe, debitoDeReembolso, depositosPorAcreditar, type DatosCobro } from "./cobros";
 import { comoTexto, editableDeFicha, motivoValido } from "./editables";
 import { marcaDeCierre, mesElegido, mesesDeReporteria, mesesHasta, tiendasDeReporteria } from "./periodo";
 import { leerPrefactura, validarFilaPrefactura } from "./prefactura";
-import { numerosFaltantes } from "./resumen";
+import { costosDelMes, filaDeTienda, margenDe, motivos, numerosFaltantes, rentaPorProducto, totalTiendas } from "./resumen";
+import type { LineaRep, PedidoRep } from "./tipos";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type FilaReparto, type GuiaRep } from "./salidas";
 
 // Datos inventados.
@@ -17,7 +19,7 @@ const cobro = (o: Partial<DatosCobro>): DatosCobro => ({
 });
 const ciclo = (o: Partial<DatosCiclo>): DatosCiclo => ({
   estado: "entregada", confirmado: true, cierreMes: null, devolucionRecibida: false, casosAbiertos: 0, salidas: salidasDe([reparto({})], [], [], new Map()), cobro: cobroDe(cobro({ reparto: [reparto({})] })),
-  cobradoDeMenos: null, movidoEn: "2026-12-03", ...o,
+  ...o,
 });
 
 test("solo las tres tiendas y los meses desde diciembre, con los importados aparte", () => {
@@ -65,18 +67,18 @@ test("el cobro dice de dónde viene, dónde está y quién lo tiene", () => {
 });
 
 test("el ciclo se cierra con la entrega y el dinero, no antes", () => {
-  const hoy = "2026-12-22";
-  assert.deepEqual(cicloDe(ciclo({}), hoy), { grupo: "falta", paso: "Acreditar el pago" });
-  assert.equal(cicloDe(ciclo({ cobro: cobroDe(cobro({ acreditado: true })) }), hoy).grupo, "cerrado");
-  assert.equal(cicloDe(ciclo({ cobro: cobroDe(cobro({ acreditado: true })), casosAbiertos: 1 }), hoy).grupo, "falta");
-  assert.equal(cicloDe(ciclo({ estado: "en_transito" }), hoy).grupo, "revisar");
+  assert.deepEqual(cicloDe(ciclo({})), { grupo: "falta", paso: "Entregado por acreditar" });
+  assert.equal(cicloDe(ciclo({ cobro: cobroDe(cobro({ acreditado: true })) })).grupo, "cerrado");
+  assert.equal(cicloDe(ciclo({ cobro: cobroDe(cobro({ acreditado: true })), casosAbiertos: 1 })).grupo, "falta");
+  assert.equal(cicloDe(ciclo({ estado: "en_transito" })).grupo, "revisar");
   const ruta = salidasDe([reparto({ estado: "RECOLECTADO", grupo: "en_ruta" })], [], [], new Map());
-  assert.equal(cicloDe(ciclo({ estado: "en_transito", salidas: ruta, movidoEn: "2026-12-20" }), hoy).grupo, "en_camino");
-  assert.equal(cicloDe(ciclo({ estado: "en_transito", salidas: ruta, movidoEn: "2026-12-01" }), hoy).grupo, "revisar");
+  assert.equal(cicloDe(ciclo({ estado: "en_transito", salidas: ruta })).grupo, "en_camino");
+  assert.deepEqual(cicloDe(ciclo({ estado: "pendiente", salidas: [], confirmado: false })), { grupo: "en_camino", paso: "Por confirmar" });
+  assert.equal(cicloDe(ciclo({ estado: "no_gestionada", salidas: [] })).paso, "No gestionado (no salió)");
   const volvio = salidasDe([reparto({ estado: "RECHAZADO", grupo: "rechazado" })], [], [], new Map());
-  assert.equal(cicloDe(ciclo({ estado: "devuelta", salidas: volvio }), hoy).grupo, "falta");
-  assert.equal(cicloDe(ciclo({ estado: "devuelta", salidas: volvio, devolucionRecibida: true }), hoy).grupo, "cerrado");
-  assert.equal(cicloDe(ciclo({ estado: "cancelada", salidas: [] }), hoy).grupo, "cerrado");
+  assert.equal(cicloDe(ciclo({ estado: "devuelta", salidas: volvio })).grupo, "falta");
+  assert.equal(cicloDe(ciclo({ estado: "devuelta", salidas: volvio, devolucionRecibida: true })).grupo, "cerrado");
+  assert.equal(cicloDe(ciclo({ estado: "cancelada", salidas: [] })).grupo, "cerrado");
 });
 
 test("el débito de un reembolso es del mismo monto y posterior al caso", () => {
@@ -115,4 +117,49 @@ test("lo que se edita lleva motivo y nunca el estado ni lo verificado", () => {
 test("los números de pedido que faltan", () => {
   assert.deepEqual(numerosFaltantes(["#100", "#101", "#104"]), [102, 103]);
   assert.deepEqual(numerosFaltantes([]), []);
+});
+
+test("las alertas de un pedido se suman y no cambian su punto del ciclo", () => {
+  const hoy = "2026-12-24";
+  const d = (o: Partial<DatosAlerta>): DatosAlerta => ({ estado: "entregada", fecha: "2026-12-10", confirmado: true, entregadaEn: "2026-12-20", porCobrar: true, total: 30, cobrado: 30, cobros: 1, sinCosto: false, conSalidas: true, movidoEn: "2026-12-20", contradice: false, observaciones: 0, ...o });
+  assert.deepEqual(alertasDe(d({}), hoy), []);
+  assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-16", cobrado: 34.99, sinCosto: true, observaciones: 1 }), hoy), ["sin_acreditar", "cobro_distinto", "sin_costo", "observacion"]);
+  assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-17", cobrado: 29.6 }), hoy), []);
+  assert.deepEqual(alertasDe(d({ estado: "pendiente", confirmado: false, conSalidas: false, movidoEn: null, fecha: "2026-12-22" }), hoy), ["sin_atender"]);
+  assert.deepEqual(alertasDe(d({ estado: "pendiente", confirmado: false, conSalidas: false, movidoEn: null, fecha: "2026-12-23" }), hoy), []);
+  assert.deepEqual(alertasDe(d({ estado: "en_transito", movidoEn: "2026-12-17" }), hoy), ["sin_moverse"]);
+});
+
+const linea = (o: Partial<LineaRep>): LineaRep => ({ producto: "Crema", nombreSistema: null, codigo: null, sku: "1/CREMA", skuId: "s1", pedida: 1, vigente: 1, servicio: false, costoUnitario: 2, precio: 30, ...o });
+const pedido = (o: Partial<PedidoRep>): PedidoRep =>
+  ({ id: "p1", numero: "#100", estado: "entregada", total: 30, etiquetas: [], lineas: [linea({})], salidas: salidasDe([reparto({})], [], [], new Map()), costoEnvios: 3.65, casos: [], facturado: false, cierreMonto: null, cobro: cobroDe(cobro({ reparto: [reparto({})] })), ...o }) as PedidoRep;
+
+test("el resultado resta el reembolso de lo entregado y las tiendas suman", () => {
+  const caso = { id: "c", tipos: ["reembolso"], estado: "PAGADO", motivo: null, abierto: false, detalle: null, reembolso: 10, desde: null, debito: null };
+  assert.equal(margenDe(pedido({})), 24.35);
+  assert.equal(margenDe(pedido({ casos: [caso] })), 14.35);
+  assert.equal(margenDe(pedido({ casos: [{ ...caso, estado: "CANCELADO" }] })), 24.35);
+  // Devuelto: no hubo venta, así que el reembolso no se resta otra vez.
+  assert.equal(margenDe(pedido({ estado: "devuelta", casos: [caso] })), -3.65);
+  const devuelto = pedido({ id: "p2", estado: "devuelta", etiquetas: ["MOT-RECHAZADO"], salidas: salidasDe([], [guia({ grupo: "devuelto" })], [], new Map()) });
+  const a = filaDeTienda("Nuvo", [pedido({}), devuelto], true);
+  assert.deepEqual([a.entregadosPor.ciudad, a.devueltosPor.servientrega, a.ventas, a.dinero?.margen], [1, 1, 30, 20.7]);
+  const t = totalTiendas([a, filaDeTienda("Oferfy", [pedido({ facturado: true })], true)]);
+  assert.deepEqual([t.pedidos, t.entregados, t.facturados, t.dinero?.margen], [3, 2, 1, 45.05]);
+  assert.equal(totalTiendas([filaDeTienda("Nuvo", [], false)]).dinero, null);
+  assert.deepEqual(motivos([devuelto, pedido({ estado: "cancelada", etiquetas: ["mot-rechazado"] })]), [{ motivo: "MOT-RECHAZADO", anulados: 1, devueltos: 1 }]);
+});
+
+test("la rentabilidad por producto reparte la venta por precio y el envío prioritario es un cargo", () => {
+  const p = pedido({ total: 40, costoEnvios: 4, lineas: [linea({}), linea({ producto: "Té", skuId: "s2", precio: 10, costoUnitario: 1 }), linea({ producto: "Envío prioritario", skuId: null, servicio: true, precio: 5, costoUnitario: null })] });
+  const r = rentaPorProducto([p]);
+  assert.deepEqual(r.map((x) => [x.producto, x.venta, x.envios, x.margen]), [["Té", 10, 1, 8], ["Crema", 30, 3, 25]]);
+  const c = costosDelMes([p]);
+  assert.deepEqual(c.map((x) => x.estado), ["con_costo", "con_costo", "cargo"]);
+  assert.equal(c.at(-1)?.sinCosto, 0);
+});
+
+test("los pedidos por acreditar se juntan por el cierre del repartidor", () => {
+  const g = depositosPorAcreditar([pedido({ cierreMonto: 60 }), pedido({ id: "p2", numero: "#101" }), pedido({ id: "p3", cobro: cobroDe(cobro({ acreditado: true })) })]);
+  assert.deepEqual([g.length, g[0].nombre, g[0].pedidos.length, g[0].esperado, g[0].cierre], [1, "Cierre · Ana · 03/12", 2, 60, 60]);
 });
