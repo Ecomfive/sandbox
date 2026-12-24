@@ -34,7 +34,10 @@ export type MensajeExtension =
       forzar: boolean;
     }
   /** «Llamar» por la web (0.14.0): marca el número (con su código de país, solo dígitos) en el teléfono web de Zadarma de este Chrome. */
-  | { tipo: "zadarma-llamar"; numero: string };
+  | { tipo: "zadarma-llamar"; numero: string }
+  /** «Buscar 10 videos» de Selección (0.16.0): lee los videos de una búsqueda de Ads Library o TikTok en una ventana aparte. */
+  | { tipo: "buscar-videos"; sitio: "meta" | "tiktok" | "etiqueta"; q: string; inactivos?: boolean }
+  | { tipo: "buscar-videos-fin" };
 
 export interface SesionDropi {
   /** false = no hay ninguna pestaña de Dropi de ese país abierta (y no se pidió abrirla). */

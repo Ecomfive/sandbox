@@ -44,6 +44,8 @@ export interface FilaSeleccion {
   videosElegidos: number;
   /** Los que pasaron la revisión (sin país, precio, oferta ni otra tienda): solo esos cuentan para testear. */
   videosAptos: number;
+  /** «Buscar 10 videos» está revisando los videos de este producto. */
+  buscandoVideos: boolean;
   /** De la última lectura de Ads Library con «Guardar videos»: anunciantes activos y días del anuncio más viejo. */
   adsAnunciantes: number | null;
   adsDiasMax: number | null;

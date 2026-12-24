@@ -81,6 +81,7 @@ test("lectura de TikTok: enlaces limpios y sin repetir", () => {
     activoDesde: null,
     anunciosMismoContenido: null,
     duracionSeg: null,
+    texto: null,
   });
   assert.equal(r.senales, null);
 });

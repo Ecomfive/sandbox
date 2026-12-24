@@ -5,6 +5,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { diasDesde, ETIQUETA_ORIGEN, TEXTO_VIDEOS_TEST, VIDEOS_MAX_TEST, VIDEOS_MIN_TEST, type OrigenVideo } from "@/lib/testing/banco-videos";
 import { esApto, textoHallazgo } from "@/lib/testing/revision-video";
+import { BuscarVideos } from "./buscar-videos";
 import { FavoritoVideos } from "./favorito-videos";
 import type { FilaSeleccion } from "./def-seleccion";
 import { segundoDeCorte } from "@/lib/testing/cortar-video";
@@ -247,6 +248,8 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
         )}
       </div>
 
+      <BuscarVideos key={fila.id} seleccionId={fila.id} aptos={aptos} puedeEscribir={puedeEscribir} alCambiarBanco={cargar} />
+
       {(fila.adsAnunciantes !== null || fila.probWinner !== null) && (
         <p className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {fila.probWinner !== null && (
@@ -286,13 +289,13 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
           {error}
         </p>
       ) : todos.length === 0 ? (
-        <div className="flex flex-col gap-2 rounded-lg border border-dashed border-privado/40 bg-privado/5 px-3 py-3 text-sm">
-          <p className="m-0 font-semibold text-privado">Sin videos: búscalos</p>
-          <p className="m-0 text-muted-foreground">
+        <details className="text-xs text-muted-foreground">
+          <summary className={`cursor-pointer rounded ${anilloFoco}`}>Guardar videos a mano con el favorito</summary>
+          <p className="mb-2 mt-1.5">
             Abre la búsqueda del producto en la Biblioteca de anuncios o en TikTok y pulsa el favorito «Guardar videos». Si aún no lo tienes, arrástralo a la barra de favoritos:
           </p>
           <FavoritoVideos />
-        </div>
+        </details>
       ) : (
         <ul className="m-0 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-3">
           {vistos.map((v) => {

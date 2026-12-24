@@ -58,8 +58,8 @@ async function generarUnaVez(partes: unknown[], contexto: ContextoConsumo, esper
   }
 }
 
-/** Sube el video a Gemini, espera a que lo procese, pide el análisis y lo borra. */
-export async function analizarVideoConGemini(bytes: Uint8Array, mime: string, pedido: string, contexto: ContextoConsumo, temperatura = 0.2): Promise<ResultadoGemini> {
+/** Sube el video a Gemini, espera a que lo procese, pide el análisis y lo borra. `foto`: la del producto, para que la compare con el video. */
+export async function analizarVideoConGemini(bytes: Uint8Array, mime: string, pedido: string, contexto: ContextoConsumo, temperatura = 0.2, foto: { bytes: Uint8Array; mime: string } | null = null): Promise<ResultadoGemini> {
   const clave = await claveGemini();
   if (!clave) return { error: "Falta conectar Gemini (la clave GEMINI_API_KEY)." };
   let nombre: string | null = null;
@@ -86,7 +86,8 @@ export async function analizarVideoConGemini(bytes: Uint8Array, mime: string, pe
       estado = j?.state ?? estado;
     }
     if (estado !== "ACTIVE") return { error: estado === "FAILED" ? "Gemini no pudo procesar el video." : "Gemini tardó demasiado en procesar el video." };
-    return await generar([{ file_data: { mime_type: archivo.file.mimeType ?? mime, file_uri: archivo.file.uri } }, { text: pedido }], contexto, 120_000, temperatura);
+    const deFoto = foto ? [{ text: "Foto del producto:" }, { inline_data: { mime_type: foto.mime, data: Buffer.from(foto.bytes).toString("base64") } }] : [];
+    return await generar([{ file_data: { mime_type: archivo.file.mimeType ?? mime, file_uri: archivo.file.uri } }, ...deFoto, { text: pedido }], contexto, 120_000, temperatura);
   } catch (e) {
     return { error: (e as Error)?.name === "TimeoutError" ? "Gemini tardó demasiado con el video." : "No se pudo conectar con Gemini." };
   } finally {

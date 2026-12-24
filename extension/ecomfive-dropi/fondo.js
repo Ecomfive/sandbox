@@ -20,6 +20,12 @@
 //                                                   → { ok } | { error, sesion?: "falta"|"otra", conflicto? }
 //   { tipo: "zadarma-llamar", numero }            → marca el número en el teléfono web de Zadarma (my.zadarma.com/connect)
 //                                                   → { ok } (marcó) | { abierta } (lo abrió con el número escrito) | { error, sesion?: "falta", ocupado? }
+//   { tipo: "buscar-videos", sitio: "meta"|"tiktok"|"etiqueta", q, inactivos? } → abre la búsqueda en una ventana aparte, la baja y lee sus videos
+//                                                   → { lectura, n } | { sesion: "falta" } | { verificacion } (la deja abierta y al frente) | { error }
+//   { tipo: "buscar-videos-fin" }                 → cierra esa ventana y vuelve a la del sistema
+//
+// 0.16.0 (24 dic 2026, Hernán): «Buscar 10 videos» de Selección: lee los videos de una búsqueda de la Biblioteca de anuncios de Meta (en español) o de
+// TikTok (la búsqueda pide su sesión abierta; los hashtags no). Solo lee lo que la página muestra; si pide una verificación, la pasa la persona.
 //
 // 0.15.4 (24 dic 2026, María José): el lector de pedidos de Panamá trae la etiqueta «Dev Confirmada por Bodega» de cada devolución.
 //
@@ -318,6 +324,10 @@ async function atender(m, remitente) {
     }
     case "drop-direccion":
       return direccionEnDrop(m);
+    case "buscar-videos":
+      return buscarVideos(m);
+    case "buscar-videos-fin":
+      return finBuscarVideos(remitente);
     case "sesion": {
       const t = await pestana(validarPais(m.pais), !!m.abrir, false);
       if (!t) return { pestana: false, hay: false, tipoUsuario: null, tienda: null, vence: null };
@@ -460,6 +470,65 @@ async function rastrear(m) {
   const t = await chrome.tabs.create({ url: RASTREO[d.empresa].url(d.guia), active: !!m.frente });
   await cargada(t.id);
   return leerRastreoEnPestana(t.id, d);
+}
+
+// ── «Buscar 10 videos» de Selección (0.16.0) ──
+const SITIO_VIDEOS = {
+  meta: (q, inactivos) =>
+    `https://www.facebook.com/ads/library/?active_status=${inactivos ? "all" : "active"}&ad_type=all&country=ALL&media_type=video&search_type=keyword_unordered&content_languages[0]=es&q=${encodeURIComponent(q)}`,
+  tiktok: (q) => `https://www.tiktok.com/search/video?q=${encodeURIComponent(q)}`,
+  etiqueta: (q) => `https://www.tiktok.com/tag/${encodeURIComponent(q)}`,
+};
+
+/** La ventana de las búsquedas: la que ya abrió esta extensión o una nueva. Es una ventana aparte porque una pestaña de fondo no carga los videos. */
+async function ventanaVideos(url) {
+  const id = (await chrome.storage.session.get("videos-pestana"))["videos-pestana"];
+  const abierta = Number.isInteger(id) ? await chrome.tabs.get(id).catch(() => null) : null;
+  if (abierta) {
+    const lista = cargada(abierta.id);
+    await chrome.tabs.update(abierta.id, { url });
+    await lista;
+    return chrome.tabs.get(abierta.id);
+  }
+  const v = await chrome.windows.create({ url, type: "popup", focused: false, width: 1000, height: 820 });
+  const t = (v.tabs && v.tabs[0]) || (await chrome.tabs.query({ windowId: v.id }))[0];
+  await chrome.storage.session.set({ "videos-pestana": t.id });
+  if (t.status !== "complete") await cargada(t.id);
+  return chrome.tabs.get(t.id);
+}
+
+async function buscarVideos(m) {
+  if (!m || !Object.hasOwn(SITIO_VIDEOS, m.sitio)) throw new Error("Sitio no válido.");
+  const q = String(m.q || "").trim();
+  if (!/^[\p{L}\p{N}\s&'.+-]{3,80}$/u.test(q)) throw new Error("Búsqueda no válida.");
+  const t = await ventanaVideos(SITIO_VIDEOS[m.sitio](q, !!m.inactivos));
+  let r = null;
+  let antes = 0;
+  let quietas = 0;
+  for (let i = 0; i < 16; i++) {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", files: ["lectores/videos.js"] });
+    r = await enPagina(t.id, () => window.__ecoVideos());
+    if (!r) continue;
+    // Si otra ventana la tapa, Chrome la duerme y no carga: se pone al frente.
+    if (r.oculta || r.verificacion) await chrome.windows.update(t.windowId, { focused: true });
+    if (r.verificacion) return { verificacion: true };
+    if ((r.sesion && i >= 2) || r.vacio || r.n >= 45) break;
+    quietas = r.n === antes ? quietas + 1 : 0;
+    antes = r.n;
+    if (quietas >= 3 && (r.n > 0 || i >= 7)) break;
+  }
+  if (!r) return { error: "La página no respondió." };
+  if (r.sesion) return { sesion: "falta" };
+  return { n: r.n, lectura: r.lectura };
+}
+
+async function finBuscarVideos(remitente) {
+  const id = (await chrome.storage.session.get("videos-pestana"))["videos-pestana"];
+  await chrome.storage.session.remove("videos-pestana");
+  if (Number.isInteger(id)) await chrome.tabs.remove(id).catch(() => null);
+  if (remitente && remitente.tab) await chrome.windows.update(remitente.tab.windowId, { focused: true }).catch(() => null);
+  return { ok: true };
 }
 
 // ── Cambio de dirección en Drop (0.12.0; freno 0.12.1) ──

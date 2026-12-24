@@ -57,7 +57,13 @@ test("la extensión solo sube a la carpeta temporal del sistema en SU proyecto d
 
 test("el puente solo va en las páginas del sistema y la extensión solo entra a Dropi", () => {
   const m = JSON.parse(ext("manifest.json")) as { host_permissions: string[]; content_scripts: { matches: string[] }[]; permissions: string[] };
-  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*", "https://wynexpress.com/*", "https://www.moovin.me/*", "https://tracking.puertaapuertacr.com/*", "https://my.zadarma.com/*"]);
+  assert.deepEqual(m.host_permissions, ["https://app.dropi.pa/*", "https://app.dropi.cr/*", "https://app.dropi.mx/*", "https://mx.droplatam.com.br/*", "https://app.tuwinner.com/*", "https://app.soydrop.com/*", "https://dunamixfy.cr/*", "https://servientrega-clientes.appsiscore.com/*", "https://wynexpress.com/*", "https://www.moovin.me/*", "https://tracking.puertaapuertacr.com/*", "https://my.zadarma.com/*", "https://www.facebook.com/*", "https://www.tiktok.com/*"]);
+  // «Buscar 10 videos» (0.16.0, 24 dic 2026, Hernán): en Meta y TikTok solo se leen los videos de una búsqueda. Solo abre la Biblioteca de anuncios, la
+  // búsqueda y los hashtags; no pulsa, no escribe, no llama a nada y no toca la sesión de la persona.
+  const videos = ext("lectores/videos.js").replace(/^\s*\/\/.*$/gm, "");
+  for (const prohibida of ["fetch(", "XMLHttpRequest", "sendBeacon", "localStorage", "sessionStorage", "indexedDB", "document.cookie", ".click(", ".submit(", "dispatchEvent", ".value ="]) assert.ok(!videos.includes(prohibida), `videos: ${prohibida}`);
+  const sitios = ext("fondo.js").match(/const SITIO_VIDEOS = \{[\s\S]*?\n\};/)?.[0] ?? "";
+  assert.deepEqual([...sitios.matchAll(/https:\/\/[^?$`]+/g)].map((x) => x[0]), ["https://www.facebook.com/ads/library/", "https://www.tiktok.com/search/video", "https://www.tiktok.com/tag/"]);
   // Zadarma (0.14.0, 19 dic 2026, Hernán): solo marca en el teléfono web de quien pulsa «Llamar» (número de 8 a 15 dígitos); no lee
   // nada de Zadarma (ni el registro de llamadas ni la cuenta) y solo entra a /connect.
   const fondo = ext("fondo.js");

@@ -43,7 +43,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     .order("numero", { ascending: false })
     .limit(1000);
   if (visibles) consulta = consulta.in("pais_id", visibles);
-  const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn, testsHechos, adsR, videosBanco] = await Promise.all([
+  const [filasR, perfilesR, categoriasR, ofertasR, repetidosEn, testsHechos, adsR, videosBanco, buscandoR] = await Promise.all([
     consulta,
     supabase.from("perfiles").select("id, nombre, email").eq("activo", true).order("nombre"),
     // Las categorías que ya usan Test productos y la propia Selección, para sugerirlas al escribir.
@@ -64,9 +64,12 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
         supabase.from("testing_videos").select("seleccion_id, elegido, archivo_ruta").order("id").range(desde, hasta),
       ).catch(() => []),
     ),
+    // «Buscar 10 videos» (migración 1220): los que se están revisando ahora. Sin la migración, ninguno.
+    supabase.from("wms_seleccion_productos").select("id").eq("videos_busqueda->>estado", "procesando").limit(200),
   ]);
   const origenes = await cargarOrigenes(supabase, filasR.data ?? []);
   const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
+  const buscando = new Set((buscandoR.error ? [] : (buscandoR.data ?? [])).map((b) => b.id as string));
   const videosDe = new Map<string, { total: number; elegidos: number; aptos: number }>();
   for (const v of videosBanco) {
     const c = videosDe.get(v.seleccion_id) ?? { total: 0, elegidos: 0, aptos: 0 };
@@ -133,6 +136,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       videos: banco?.total ?? 0,
       videosElegidos: banco?.elegidos ?? 0,
       videosAptos: banco?.aptos ?? 0,
+      buscandoVideos: buscando.has(f.id),
       adsAnunciantes: ads?.anunciantes ?? null,
       adsDiasMax: ads?.diasMax ?? null,
     };

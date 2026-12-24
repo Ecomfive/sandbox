@@ -80,6 +80,8 @@ export interface VideoLeido {
   activoDesde: string | null;
   anunciosMismoContenido: number | null;
   duracionSeg: number | null;
+  /** El texto del anuncio o del video, para ordenar cuál se revisa primero («Buscar 10 videos»). */
+  texto?: string | null;
 }
 
 /** Lo que dice la página de Ads Library sobre cuánto se anuncia el producto (todos los anuncios leídos, con o sin video). */
@@ -129,6 +131,8 @@ export function diasDesde(fecha: string | null, hoy: string): number | null {
   return Number.isFinite(d) ? Math.max(0, d) : null;
 }
 
+const textoCorto = (x: unknown): string | null => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, 300) || null : null);
+
 const objeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
@@ -161,6 +165,7 @@ export function validarLecturaVideos(valor: unknown, hoy: string): LecturaVideos
         activoDesde: a.desde,
         anunciosMismoContenido: a.cantidad,
         duracionSeg: d,
+        texto: textoCorto(a.copy),
       });
     }
     const r = typeof valor.r === "string" ? Number((valor.r.match(/([\d][\d.,\s]*)/)?.[1] ?? "").replace(/\D/g, "")) : NaN;
@@ -175,7 +180,7 @@ export function validarLecturaVideos(valor: unknown, hoy: string): LecturaVideos
       const e = objeto(t) ? enlaceTiktok(t.l) : null;
       if (!e || vistos.has(e.id) || videos.length >= MAX_VIDEOS_LECTURA) continue;
       vistos.add(e.id);
-      videos.push({ origen: "tiktok", idExterno: e.id, urlArchivo: null, urlOrigen: e.url, anunciante: `@${e.autor}`, activoDesde: null, anunciosMismoContenido: null, duracionSeg: null });
+      videos.push({ origen: "tiktok", idExterno: e.id, urlArchivo: null, urlOrigen: e.url, anunciante: `@${e.autor}`, activoDesde: null, anunciosMismoContenido: null, duracionSeg: null, texto: textoCorto((t as Record<string, unknown>).x) });
     }
     if (videos.length === 0) return { error: "No se reconoció ningún video de TikTok en la página." };
     return { origen: "tiktok", url: valor.u.slice(0, 600), videos, senales: null };
@@ -274,12 +279,13 @@ export function validarVideoLeido(v: unknown): VideoLeido | null {
       activoDesde: fechaValida(v.activoDesde) ? v.activoDesde : null,
       anunciosMismoContenido: enteroOpcional(v.anunciosMismoContenido, 500),
       duracionSeg: enteroOpcional(v.duracionSeg, 36000),
+      texto: textoCorto(v.texto),
     };
   }
   if (v.origen === "tiktok") {
     const e = enlaceTiktok(v.urlOrigen);
     if (!e || e.id !== v.idExterno) return null;
-    return { origen: "tiktok", idExterno: e.id, urlArchivo: null, urlOrigen: e.url, anunciante: `@${e.autor}`, activoDesde: null, anunciosMismoContenido: null, duracionSeg: null };
+    return { origen: "tiktok", idExterno: e.id, urlArchivo: null, urlOrigen: e.url, anunciante: `@${e.autor}`, activoDesde: null, anunciosMismoContenido: null, duracionSeg: null, texto: textoCorto(v.texto) };
   }
   return null;
 }
