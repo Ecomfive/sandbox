@@ -55,7 +55,7 @@ export default async function SalidasVentaPage() {
   return (
     <Pagina>
       <EncabezadoPagina titulo="Salidas por venta" oculto>
-        Lo que sale de cada tienda baja el inventario de su bodega, producto por producto: cada uno empieza a descontarse cuando se cuenta en el Levantamiento. Lo que no se ha contado solo se anota.
+        Lo que sale de cada tienda se anota aquí. El descuento automático está apagado hasta que termine la reportería; entonces cada producto empezará a descontarse con su primer conteo.
       </EncabezadoPagina>
       <PanelSalidasVenta tiendas={tiendas} filas={filas} puedeCambiar={alcanceInventario(usuario) === "total"} />
     </Pagina>

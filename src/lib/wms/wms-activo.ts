@@ -17,6 +17,12 @@ export const STOCK_ACTUALIZADO_DESDE = "2026-12-24";
  */
 export const WMS_ACTIVO_DESDE = null as string | null;
 
+/**
+ * ¿Se puede encender «Reservar al confirmar» en Salidas por venta? **Apagado (false) hasta que Jhokser confirme que Alex terminó la reportería** (24 dic 2026), igual que `WMS_ACTIVO_DESDE`:
+ * el botón no se ve y el servidor rechaza el cambio. Se enciende junto con el WMS.
+ */
+export const RESERVA_AL_CONFIRMAR_HABILITADA = false as boolean;
+
 /** ¿Este conteo (su día, AAAA-MM-DD) deja el stock «actualizado»? */
 export const conteoVigente = (dia: string): boolean => dia >= STOCK_ACTUALIZADO_DESDE;
 

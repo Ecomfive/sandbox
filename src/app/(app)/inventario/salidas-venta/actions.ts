@@ -6,6 +6,7 @@ import { requireModuloEscritura } from "@/lib/auth";
 import { alcanceInventario, SOLO_A_CARGO } from "@/lib/permisos/inventario";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { RESERVA_AL_CONFIRMAR_HABILITADA } from "@/lib/wms/wms-activo";
 import { conciliarSalidasVenta, tiendasConBodega, type ResumenConciliacion } from "@/lib/wms/salidas-venta-servidor";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,6 +46,8 @@ export async function revisarSalidasAhora(unidadId: unknown): Promise<ResultadoS
  */
 export async function cambiarModoSalidas(unidadId: unknown, modo: unknown): Promise<ResultadoSalidas> {
   if (modo !== "sombra" && modo !== "activo") return { error: "Modo no válido." };
+  // Apagado hasta que termine la reportería (24 dic 2026): reservar al confirmar no se puede encender todavía. Volver a «sombra» siempre se puede.
+  if (modo === "activo" && !RESERVA_AL_CONFIRMAR_HABILITADA) return { error: "Reservar al confirmar todavía no se puede activar: está apagado hasta que termine la reportería." };
   const a = await tiendaPermitida(unidadId);
   if ("error" in a) return { error: a.error };
   if (a.tienda.modo === modo) return { mensaje: "Ya estaba así." };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { REFERENCIAS_DE_CONTEO } from "./salidas-venta";
-import { STOCK_ACTUALIZADO_DESDE, WMS_ACTIVO_DESDE, conteoVigente, descuentaDesde, estadoWmsDeLista, resumenWmsDeVariantes, textoActualizado, textoWms, textoWmsDeBodega, textoWmsDeVariantes, wmsDeProducto, type BodegaWms, type WmsDeProducto } from "./wms-activo";
+import { RESERVA_AL_CONFIRMAR_HABILITADA, STOCK_ACTUALIZADO_DESDE, WMS_ACTIVO_DESDE, conteoVigente, descuentaDesde, estadoWmsDeLista, resumenWmsDeVariantes, textoActualizado, textoWms, textoWmsDeBodega, textoWmsDeVariantes, wmsDeProducto, type BodegaWms, type WmsDeProducto } from "./wms-activo";
 
 const despacho: BodegaWms = { bodegaId: "b1", nombre: "Despacho Plaza 100", ventas: true };
 const ancon: BodegaWms = { bodegaId: "b2", nombre: "Oficina Ancón", ventas: false };
@@ -79,4 +79,13 @@ test("el WMS (descuento automático) está apagado hasta confirmar la reporterí
   assert.equal(descuentaDesde("2027-06-01"), false);
   const w = wmsDeProducto([{ bodegaId: "b1", dia: "2026-12-26", por: "Gilexi" }], [despacho]);
   assert.equal(w?.activo, false);
+});
+
+test("«Reservar al confirmar» está apagado: el botón no se ve y el servidor rechaza encenderlo", () => {
+  // Cuando se confirme la reportería se enciende junto con WMS_ACTIVO_DESDE y esta prueba se cambia.
+  assert.equal(RESERVA_AL_CONFIRMAR_HABILITADA, false);
+  const accion = readFileSync("src/app/(app)/inventario/salidas-venta/actions.ts", "utf8");
+  assert.ok(/modo === "activo" && !RESERVA_AL_CONFIRMAR_HABILITADA\) return \{ error/.test(accion), "cambiarModoSalidas debe rechazar «activo» con el interruptor apagado");
+  const panel = readFileSync("src/app/(app)/inventario/salidas-venta/panel-salidas.tsx", "utf8");
+  assert.ok(/RESERVA_AL_CONFIRMAR_HABILITADA &&/.test(panel), "el botón de activar debe depender del interruptor");
 });
