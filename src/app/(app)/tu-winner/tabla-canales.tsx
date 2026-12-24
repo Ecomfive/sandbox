@@ -73,7 +73,7 @@ export function TablaCanales({ filas, puedeSeleccion }: { filas: FilaCanales[]; 
                       <span className="et tenemos">{f.skuCodigo ?? "Ya lo tenemos"}</span>
                     ) : (
                       <span style={{ display: "inline-flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-                        <span className="et no">No lo tenemos</span>
+                        {f.pareceA ? <span className="et canal" title={f.pareceA}>Por revisar</span> : <span className="et no">No lo tenemos</span>}
                         {codigo ? (
                           <span className="et canal">{codigo}</span>
                         ) : (

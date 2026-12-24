@@ -6,7 +6,8 @@ import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { getUsuarioActual, requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { MODULO_ATENCION } from "@/lib/crm/areas";
-import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
+import { motivoYaVisto } from "@/lib/scraping/cruces";
+import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { rutaPropia } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -146,7 +147,7 @@ export async function cambiarEstadoSugerencia(ids: string[], estado: string): Pr
     const indice = await cargarReferencias(supabase);
     const filas = cambian.map((s) => {
       const d = (Array.isArray(s.dropshippers) ? s.dropshippers[0] : s.dropshippers) as { codigo: string | null; nombre: string } | null;
-      const visto = yaVisto(s.nombre, null, indice);
+      const visto = yaTuvimos(s.nombre, null, indice);
       return {
         pais_id: s.pais_id,
         nombre: s.nombre,

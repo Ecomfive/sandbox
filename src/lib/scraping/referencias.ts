@@ -26,11 +26,11 @@ const ETAPA: Record<string, string> = {
  */
 export async function cargarReferencias(supabase: SupabaseClient): Promise<IndiceReferencias> {
   const [tests, productos, paises, compras, items, publicaciones] = await Promise.all([
-    traerTodasConError<{ id: string; nombre: string; fecha_test: string | null; estado: string | null; test_numero: number | null; pais_id: string }>((a, b) =>
-      supabase.from("wms_productos_test").select("id, nombre, fecha_test, estado, test_numero, pais_id").order("id").range(a, b),
+    traerTodasConError<{ id: string; nombre: string; fecha_test: string | null; estado: string | null; test_numero: number | null; pais_id: string; sku_maestro_id: string | null }>((a, b) =>
+      supabase.from("wms_productos_test").select("id, nombre, fecha_test, estado, test_numero, pais_id, sku_maestro_id").order("id").range(a, b),
     ),
-    traerTodasConError<{ id: string; codigo: string; nombre: string; foto_huella: string | null; padre_id: string | null }>((a, b) =>
-      supabase.from("skus_maestros").select("id, codigo, nombre, foto_huella, padre_id").order("id").range(a, b),
+    traerTodasConError<{ id: string; codigo: string; nombre: string; foto_huella: string | null; padre_id: string | null; clase: string | null }>((a, b) =>
+      supabase.from("skus_maestros").select("id, codigo, nombre, foto_huella, padre_id, clase").order("id").range(a, b),
     ),
     supabase.from("paises").select("id, nombre, codigo"),
     traerTodasConError<{ id: string; numero: number | null; etapa: string; pais_id: string; sku_maestro_id: string | null; anulada_en: string | null }>((a, b) =>
@@ -84,7 +84,19 @@ export async function cargarReferencias(supabase: SupabaseClient): Promise<Indic
       detalle: [p.numero ? `PUB-${String(p.numero).padStart(4, "0")}` : null, p.dropi_id ? `ID ${p.dropi_id}` : null, codigoPais.get(p.pais_id), p.estado === "archivado" ? "archivada" : null].filter(Boolean).join(" · "),
     });
   }
-  return indexar(refs);
+  // Lo que ya se trajo alguna vez (24 dic 2026, Hernán): con una compra, o físico o descontinuado en Producto, tenga o no stock.
+  const comprados = new Set<string>();
+  const marcar = (id: string) => {
+    comprados.add(id);
+    const padre = skus.get(id)?.padre_id;
+    if (padre) comprados.add(padre);
+  };
+  for (const ids of productosDe.values()) for (const id of ids) marcar(id);
+  for (const p of productos.data ?? []) if (p.clase === "fisico" || p.clase === "descontinuado") marcar(p.id);
+  const skuDeTest = new Map((tests.data ?? []).map((t) => [t.id, t.sku_maestro_id]));
+  const skuDe: IndiceReferencias["skuDe"] = (c) =>
+    c.tipo === "producto" ? c.id : c.tipo === "test" ? (skuDeTest.get(c.id) ?? null) : c.tipo === "compra" ? ([...(productosDe.get(c.id) ?? [])].find((id) => skus.get(id)?.nombre === c.nombre) ?? null) : null;
+  return { ...indexar(refs), skuDe, comprados };
 }
 
 /**

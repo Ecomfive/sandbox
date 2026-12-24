@@ -90,11 +90,13 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
   else if (g.estado === "tenemos")
     principal = (
       <span className="et tenemos" title={g.etiqueta ?? undefined}>
-        {PREFIJO_REF[g.tipoRef ?? "producto"]}
+        {/* Comprado manda (24 dic 2026, Hernán): si ya se trajo, se dice aunque hoy no tenga stock. */}
+        {g.comprado ? "Ya comprado" : PREFIJO_REF[g.tipoRef ?? "producto"]}
         {g.etiqueta ? ` · ${g.etiqueta.split(" · ")[0].replace(/^SKU /, "")}` : ""}
       </span>
     );
   else if (g.estado === "privado") principal = <span className="et canal">Privado del proveedor</span>;
+  else if (g.pareceA) principal = <span className="et canal">Por revisar</span>;
   else principal = <span className="et no">No lo tenemos</span>;
   let comparar: React.ReactNode = null;
   if (g.estado === "nuestro" && g.nos) comparar = <div className="comparar">Nosotros: {n(g.nos.ventas)} ventas esta semana</div>;

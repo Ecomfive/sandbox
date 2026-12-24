@@ -13,7 +13,9 @@ import { cargarDatosCompetencia, TABLAS } from "./datos-competencia";
 import type { ProductoC } from "./def-competencia";
 import { createServiceClient } from "@/lib/supabase/server";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
-import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
+import { ETIQUETA_REFERENCIA, motivoYaVisto } from "@/lib/scraping/cruces";
+import { seParece, yaTuvimos } from "@/lib/scraping/ya-tuvimos";
+import { traerTodasConError } from "@/lib/supabase/paginar";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { esSuplemento } from "@/lib/testing/suplementos";
 import { PAIS_DE_EFFI, sincronizarEffi, type ResumenLecturaEffi } from "@/lib/effi/sincronizar";
@@ -169,7 +171,7 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
   if (p.es_nuestro) return { error: "Ese producto es nuestro." };
   if (p.igual_a) return { error: "Ya lo tenemos: es igual a uno de nuestros productos. Solo van a Selección los que no tenemos." };
   const [indice, { porUsd }, { data: codigo, error: errCodigo }] = await Promise.all([cargarReferencias(supabase), tasasUsd(supabase), supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "competencia" })]);
-  const visto = yaVisto(p.nombre, p.foto_huella, indice);
+  const visto = yaTuvimos(p.nombre, p.foto_huella, indice);
   if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
   if (errCodigo || !codigo) return { error: "No se pudo dar el código CO. ¿Ya se corrió la migración 1031?" };
   const moneda = monedaDePais(pais.codigo);
@@ -201,24 +203,31 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
 
 /**
  * Los suplementos de la competencia que ya tenemos por el nombre (15 dic 2026): el filtro «Suplementos que no tenemos» los saca con el mismo
- * cruce de Tu Winner y de «A Selección» (en Producto, comprado, publicado o testeado). Devuelve id del producto → dónde lo tenemos.
+ * cruce de Tu Winner y de «A Selección» (en Producto, comprado, publicado o testeado). Devuelve id del producto → dónde lo tenemos
+ * (`tenemos`) o a qué nuestro se parece sin ser seguro (`parecen`): esos tampoco cuentan como nuevos, se revisan a mano (24 dic 2026).
  */
-export async function suplementosQueYaTenemos(): Promise<{ tenemos: Record<string, string> } | { error: string }> {
+export async function suplementosQueYaTenemos(): Promise<{ tenemos: Record<string, string>; parecen: Record<string, string> } | { error: string }> {
   await requireModulo("analisis-competencia");
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const plataforma = await getPlataformaActual(pais.codigo);
   const t = TABLAS[plataforma];
   if (!t) return { error: "Plataforma no válida." };
+  // Por páginas: con un tope suelto Supabase devolvía solo los primeros 1.000 y el resto salía como que no lo tenemos (24 dic 2026).
   const [{ data }, indice] = await Promise.all([
-    supabase.from(t.productos).select("id, nombre, categoria, foto_huella").eq("pais_id", pais.id).eq("es_nuestro", false).eq("estado", "activo").limit(10000),
+    traerTodasConError<{ id: string; nombre: string; categoria: string | null; foto_huella: string | null }>((a, b) =>
+      supabase.from(t.productos).select("id, nombre, categoria, foto_huella").eq("pais_id", pais.id).eq("es_nuestro", false).eq("estado", "activo").order("id").range(a, b),
+    ),
     cargarReferencias(supabase),
   ]);
   const tenemos: Record<string, string> = {};
-  for (const p of (data ?? []) as { id: string; nombre: string; categoria: string | null; foto_huella: string | null }[]) {
+  const parecen: Record<string, string> = {};
+  for (const p of data ?? []) {
     if (!esSuplemento(p.nombre, p.categoria)) continue;
-    const v = yaVisto(p.nombre, p.foto_huella, indice);
+    const v = yaTuvimos(p.nombre, p.foto_huella, indice);
+    const s = v ? null : seParece(p.nombre, p.foto_huella, indice);
     if (v) tenemos[p.id] = motivoYaVisto(v);
+    else if (s) parecen[p.id] = `${ETIQUETA_REFERENCIA[s.tipo]}: «${s.nombre}»`;
   }
-  return { tenemos };
+  return { tenemos, parecen };
 }

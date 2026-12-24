@@ -64,6 +64,9 @@ export interface IndiceReferencias {
   porPalabra: Map<string, number[]>;
   /** Dos palabras seguidas unidas («neura zenx» → «neurazenx»), de 7 letras o más: la marca escrita junta o separada. */
   porUnion: Map<string, number[]>;
+  /** El producto (SKU) de cada compra y de cada test, y los productos que ya se trajeron, con o sin stock. Solo desde `cargarReferencias`. */
+  skuDe?: (c: { tipo: TipoReferencia; id: string; nombre: string }) => string | null;
+  comprados?: Set<string>;
 }
 
 /** Las uniones de dos palabras seguidas de 7 letras o más («NEURA ZENX» → «neurazenx»). */

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
-import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
+import { motivoYaVisto } from "@/lib/scraping/cruces";
+import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -180,7 +181,7 @@ export async function enviarASeleccion(ids: string[]): Promise<{ error?: string;
     const { data: codigo, error: errorCodigo } = await supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "scraping_proveedores" });
     if (errorCodigo || !codigo) return { error: "No se pudo dar el código SP. ¿Ya se corrió la migración 0104?" };
     const moneda = monedaDePais(prov.pais);
-    const visto = yaVisto(p.nombre, p.foto_huella, indice);
+    const visto = yaTuvimos(p.nombre, p.foto_huella, indice);
     filas.push({
       pais_id: pais,
       nombre: p.nombre,

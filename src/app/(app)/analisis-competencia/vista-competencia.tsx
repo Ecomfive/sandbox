@@ -484,6 +484,7 @@ function ProductosDelCompetidor({
   puedeEscribir,
   soloSuplementos = false,
   tenemos = {},
+  parecen = {},
 }: {
   productos: ProductoC[];
   nuestros: Map<string, ProductoC>;
@@ -491,6 +492,8 @@ function ProductosDelCompetidor({
   puedeEscribir: boolean;
   soloSuplementos?: boolean;
   tenemos?: Record<string, string>;
+  /** A qué nuestro se parece cada uno, si se sabe. */
+  parecen?: Record<string, string>;
 }) {
   const { moneda, precio: usd } = useMonedaCompetencia();
   const [abierto, setAbierto] = useState<string | null>(null);
@@ -579,7 +582,10 @@ function ProductosDelCompetidor({
                           {puedeEscribir && <DecisionPar productoId={p.id} nuestroId={p.descartadoDe} nombre={p.nombre} modo="decidido" />}
                         </span>
                       ) : puedeEscribir && p.estado === "activo" ? (
-                        <BotonASeleccion productoId={p.id} />
+                        <span className="flex flex-col items-start gap-0.5">
+                          {parecen[p.id] && <span className="text-xs text-muted-foreground">Se parece a lo nuestro: {parecen[p.id]}. Revísalo antes de mandarlo.</span>}
+                          <BotonASeleccion productoId={p.id} />
+                        </span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
@@ -710,6 +716,7 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
   const [soloSuplementos, setSoloSuplementos] = useState(false);
   // Los suplementos que ya tenemos por el nombre: se piden al encender el filtro (null = todavía no se saben).
   const [tenemos, setTenemos] = useState<Record<string, string> | null>(null);
+  const [parecen, setParecen] = useState<Record<string, string>>({});
   const [revisandoNuestros, setRevisandoNuestros] = useState(false);
   const alternarSuplementos = async () => {
     const encender = !soloSuplementos;
@@ -718,7 +725,9 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
     setRevisandoNuestros(true);
     const r = await suplementosQueYaTenemos().catch(() => ({ error: "x" }));
     setRevisandoNuestros(false);
-    setTenemos("tenemos" in r ? r.tenemos : {});
+    // Lo que se parece a algo nuestro tampoco cuenta como nuevo: queda en la lista completa, con el aviso.
+    setTenemos("tenemos" in r ? { ...r.parecen, ...r.tenemos } : {});
+    setParecen("tenemos" in r ? r.parecen : {});
   };
   const yaTenemos = tenemos ?? {};
   const busqueda = texto.trim().toLowerCase();
@@ -827,6 +836,7 @@ export function VistaCompetidores({ datos, puedeEscribir }: { datos: DatosCompet
             puedeEscribir={puedeEscribir}
             soloSuplementos={soloSuplementos}
             tenemos={yaTenemos}
+            parecen={parecen}
           />
         ))}
         {!competidores.length && <p className="rounded-[10px] border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Ningún competidor con estos filtros.</p>}

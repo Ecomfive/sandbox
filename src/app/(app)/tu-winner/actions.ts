@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
-import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
+import { motivoYaVisto } from "@/lib/scraping/cruces";
+import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ingerirLectura } from "@/lib/tuwinner/ingerir";
@@ -118,7 +119,7 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   if (errCodigo || !codigo) return { error: "No se pudo dar el código TW. ¿Ya se corrió la migración 0104?" };
   const moneda = monedaDePais(pais);
   // 15 dic 2026 (Hernán): a Selección solo va lo que no tenemos; lo que ya está en Producto, se compró, se publica o se testeó no entra.
-  const visto = yaVisto(p.nombre as string, null, indice);
+  const visto = yaTuvimos(p.nombre as string, null, indice);
   if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")

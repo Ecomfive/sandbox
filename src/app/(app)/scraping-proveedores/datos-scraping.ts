@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
-import { motivoYaVisto, parecidos, yaVisto } from "@/lib/scraping/cruces";
+import { motivoYaVisto, parecidos } from "@/lib/scraping/cruces";
+import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { esNuevo, recomendar, ventasEstimadas, type EventoStock } from "@/lib/scraping/recomendar";
 import { cargarReferencias, cargarRepetidos } from "@/lib/scraping/referencias";
 import { traerTodasConError } from "@/lib/supabase/paginar";
@@ -169,7 +170,7 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
     const ventas30 = ventasEstimadas(eventosStock.get(d.id) ?? [], desde);
     const ventas7 = ventasEstimadas(eventosStock.get(d.id) ?? [], desde7);
     const visto = (() => {
-      const v = yaVisto(d.nombre, d.foto_huella ?? null, indice);
+      const v = yaTuvimos(d.nombre, d.foto_huella ?? null, indice);
       return v ? { tipo: v.tipo, nombre: v.nombre, motivo: motivoYaVisto(v) } : null;
     })();
     // Lo parecido solo importa si no hay uno igual.

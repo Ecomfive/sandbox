@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
-import { motivoYaVisto, yaVisto } from "@/lib/scraping/cruces";
+import { motivoYaVisto } from "@/lib/scraping/cruces";
+import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { getPaisActual } from "@/lib/pais";
 import { filasDePaisesVisibles, filaDePaisPermitida, idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
@@ -133,7 +134,7 @@ export async function crearSeleccion(formData: FormData): Promise<{ error?: stri
   const { data: codigo, error: errorCodigo } = await supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: fuente });
   if (errorCodigo || !codigo) return { error: "No se pudo dar el código de la fuente. ¿Ya se corrió la migración 0104?" };
 
-  const visto = yaVisto(leido.datos.nombre, null, await cargarReferencias(supabase));
+  const visto = yaTuvimos(leido.datos.nombre, null, await cargarReferencias(supabase));
   const { data, error } = await supabase
     .from(ENTIDAD)
     .insert({

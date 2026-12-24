@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ETIQUETA_REFERENCIA, parecidos, yaVisto, type TipoReferencia } from "@/lib/scraping/cruces";
+import { ETIQUETA_REFERENCIA, type TipoReferencia } from "@/lib/scraping/cruces";
 import { cargarReferencias } from "@/lib/scraping/referencias";
+import { seParece, yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
 import { diaPanama } from "@/lib/tuwinner/ingerir";
@@ -31,6 +32,8 @@ export interface Ganador {
   /** De dónde sale lo nuestro cuando es por el nombre. */
   tipoRef: TipoReferencia | null;
   skuId: string | null;
+  /** Ya se trajo alguna vez (una compra, o físico en Producto), tenga o no stock. */
+  comprado: boolean;
   /** Nuestras ventas de ese producto en ese país en los últimos 7 días y en cuántas publicaciones (null si no hay cómo saberlo). */
   nos: { ventas: number; pubs: number } | null;
   /** En cuántas fuentes del Testing Lab aparece (Tu Winner de cada país cuenta como una). */
@@ -90,7 +93,7 @@ type FilaProducto = {
 /**
  * Los ganadores de la última lectura de Panamá y México, cruzados con lo nuestro (2 nov 2026). El cruce, del más seguro al menos: la misma publicación de
  * Dropi (es nuestro); la competencia de Dropi enlazada a un producto nuestro (`competencia_productos.igual_a`); y el nombre contra Producto, lo publicado,
- * lo comprado y lo testeado (`yaVisto`, como Testing Lab). null si falta la migración 0223.
+ * lo comprado y lo testeado, tenga o no stock (`yaTuvimos`). null si falta la migración 0223.
  */
 export async function cargarGanadores(supabase: SupabaseClient, conCanales = true): Promise<Record<PaisTuWinner, Ganador[]> | null> {
   const { data, error } = await supabase
@@ -147,15 +150,15 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
 
   // Por el nombre, como Testing Lab (solo los que no se resolvieron antes y no son privados).
   const faltan = filas.filter((f) => !nuestra.has(clave(f.pais, f.dropi_id)) && !skuPorCompetencia.has(clave(f.pais, f.dropi_id)) && !esPrivado(f.nombre));
-  const porNombre = new Map<string, { tipo: TipoReferencia; id: string; detalle: string }>();
+  const porNombre = new Map<string, { tipo: TipoReferencia; id: string; detalle: string; sku: string | null }>();
   const pareceA = new Map<string, string>();
+  const indice = await cargarReferencias(supabase);
   if (faltan.length) {
-    const indice = await cargarReferencias(supabase);
     for (const f of faltan) {
-      const c = yaVisto(f.nombre, null, indice);
-      if (c) porNombre.set(clave(f.pais, f.dropi_id), { tipo: c.tipo, id: c.id, detalle: c.detalle });
+      const c = yaTuvimos(f.nombre, null, indice);
+      if (c) porNombre.set(clave(f.pais, f.dropi_id), { tipo: c.tipo, id: c.id, detalle: c.detalle, sku: indice.skuDe?.(c) ?? null });
       else {
-        const p = parecidos(f.nombre, null, indice, 1)[0];
+        const p = seParece(f.nombre, null, indice);
         if (p) pareceA.set(clave(f.pais, f.dropi_id), `${ETIQUETA_REFERENCIA[p.tipo]}: «${p.nombre}»`);
       }
     }
@@ -170,7 +173,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
   const skuDe = (f: FilaProducto): string | null => {
     const k = clave(f.pais, f.dropi_id);
     const n = porNombre.get(k);
-    return nuestra.get(k)?.sku ?? skuPorCompetencia.get(k) ?? (n?.tipo === "producto" ? n.id : n?.tipo === "publicacion" ? (skuDePub.get(n.id) ?? null) : null);
+    return nuestra.get(k)?.sku ?? skuPorCompetencia.get(k) ?? (n?.tipo === "publicacion" ? (skuDePub.get(n.id) ?? null) : (n?.sku ?? null));
   };
 
   // El código de cada SKU y nuestras ventas de 7 días por SKU y país (todas nuestras publicaciones vivas de ese SKU en ese país).
@@ -264,8 +267,9 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       dias: ventasPorDia(diasDe.get(k) ?? []).slice(-8),
       estado,
       etiqueta,
-      tipoRef: pub ? null : skuId ? "producto" : (n?.tipo ?? null),
+      tipoRef: pub ? null : (n?.tipo ?? (skuId ? "producto" : null)),
       skuId,
+      comprado: n?.tipo === "compra" || (!!skuId && !!indice.comprados?.has(skuId)),
       nos: skuId ? (nosDe.get(clave(f.pais, skuId)) ?? { ventas: 0, pubs: 0 }) : null,
       canales: 0,
       pareceA: estado === "no" ? (pareceA.get(k) ?? null) : null,
@@ -294,6 +298,8 @@ export interface FilaCanales {
   nombre: string;
   skuCodigo: string | null;
   estado: EstadoGanador;
+  /** Lo nuestro a lo que se parece, si no es seguro que lo tengamos. */
+  pareceA: string | null;
   ventas: Record<PaisTuWinner, number>;
   competencia: number;
   scraping: number;
@@ -347,6 +353,7 @@ export async function cargarCanales(supabase: SupabaseClient, ganadores: Record<
         nombre: g.nombre,
         skuCodigo: conSku?.etiqueta && !conSku.etiqueta.startsWith("PUB-") ? conSku.etiqueta : (miembros.find((m) => m.estado === "nuestro")?.etiqueta ?? null),
         estado,
+        pareceA: estado === "no" ? (miembros.map((m) => m.pareceA).find(Boolean) ?? null) : null,
         ventas: g.ventas,
         competencia: enCompetencia.get(g.clave) ?? 0,
         scraping: enScraping.get(g.clave) ?? 0,

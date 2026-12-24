@@ -10,21 +10,24 @@ import type { EstadoGanador, Ganador } from "./datos";
 import { n, NOMBRE_PAIS, precioPais, testBueno } from "./formato";
 import { ConFotoGrande, EtiquetasGanador, FotoProducto, Spark } from "./piezas";
 
-type Filtro = "todos" | EstadoGanador | "ya" | "buen_test" | "suplementos";
+type Filtro = "todos" | EstadoGanador | "ya" | "buen_test" | "suplementos" | "revisar";
 const FILTROS: [Filtro, string][] = [
   ["todos", "Todos"],
   ["no", "Candidatos: no los tenemos"],
   ["suplementos", "Suplementos que no tenemos"],
+  ["revisar", "Por revisar: se parecen a lo nuestro"],
   ["ya", "Ya los tenemos"],
   ["buen_test", "Buen rendimiento"],
   ["nuestro", "Nuestros"],
 ];
+/** Candidato: no lo tenemos ni se parece a algo nuestro (24 dic 2026, Hernán: entre los candidatos salían productos ya vendidos). */
+const esCandidato = (x: Ganador) => x.estado === "no" && !x.pareceA;
 /**
  * 15 dic 2026 (Hernán): lo que ya tenemos (nuestro, en Producto, comprado, publicado o testeado) cuenta como testeado o comprado; los candidatos para
  * Selección son solo los que no tenemos. «Buen rendimiento»: nuestro test fue winner o pasó a Compras.
  */
 const pasaFiltro = (x: Ganador, f: Filtro) =>
-  f === "todos" ? true : f === "suplementos" ? x.estado === "no" && esSuplemento(x.nombre) : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
+  f === "todos" ? true : f === "no" ? esCandidato(x) : f === "suplementos" ? esCandidato(x) && esSuplemento(x.nombre) : f === "revisar" ? x.estado === "no" && !!x.pareceA : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
 type Vista = "todos" | PaisTuWinner;
 
 /**
@@ -85,7 +88,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
             ["Ganadores", n(todos.length), `${n(tot)} ventas en 7 días`],
             ["Candidatos", n(cuenta("no")), "No los tenemos: para evaluar en Selección de productos"],
             ["Suplementos", n(cuenta("suplementos")), "Candidatos que son suplementos: el foco, para no dejarle ese mercado a la competencia"],
-            ["Ya los tenemos", n(cuenta("ya")), "En Producto, comprados, publicados o testeados: no se vuelven a testear"],
+            ["Ya los tenemos", n(cuenta("ya")), "Comprados (aunque no tengan stock), publicados, en Producto o testeados: no se vuelven a testear"],
             ["Buen rendimiento", n(cuenta("buen_test")), "Nuestro test fue winner o ya pasó a Compras"],
           ] as const
         ).map(([t, v, d]) => (
@@ -178,7 +181,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
       </div>
       <p className="nota">
         <b>«Ventas»</b> es lo que bajó el stock en Dropi en 7 días, como lo calcula Tu Winner; en verde, los días en que el proveedor reabasteció. <b>«Nosotros»</b> son nuestras
-        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
+        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: aunque no tenga stock. «Por revisar» son los que se parecen a algo nuestro y hay que mirar antes. Los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
         Rica no está en Tu Winner.
       </p>
     </section>
