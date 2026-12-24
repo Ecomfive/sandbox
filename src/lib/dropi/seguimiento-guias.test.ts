@@ -26,6 +26,13 @@ test("seguimiento-guias: lee las guías con alerta, su neto y sus movimientos", 
   assert.equal(s.guias[0].bodega, 280);
 });
 
+test("seguimiento-guias: las devoluciones según la etiqueta de la bodega; sin la migración 1212, null", () => {
+  assert.equal(leerSeguimiento(crudo).devoluciones, null);
+  const con = { ...crudo, resumen: { ...crudo.resumen, alertas: { devolucion_por_confirmar: 3 }, devoluciones: { confirmadas: 2639, por_confirmar: 3, sin_leer: 0, en_camino: 4, a_dropi: 29 } } };
+  assert.deepEqual(leerSeguimiento(con).devoluciones, { confirmadas: 2639, porConfirmar: 3, sinLeer: 0, enCamino: 4, aDropi: 29 });
+  assert.equal(leerSeguimiento(con).porAlerta.devolucion_por_confirmar, 3);
+});
+
 test("seguimiento-guias: una alerta desconocida se deja fuera y no rompe", () => {
   assert.equal(leerSeguimiento(crudo).guias.some((g) => g.referencia === "3"), false);
   assert.deepEqual(leerSeguimiento(null).guias, []);

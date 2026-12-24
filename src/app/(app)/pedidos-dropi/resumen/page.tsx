@@ -82,7 +82,10 @@ export default async function ResumenDropiPage({ searchParams }: { searchParams:
       conRevision: estado === "abierto",
     });
     const sinLlegada = "error" in rev.seguimiento ? null : rev.seguimiento.porAlerta.devolucion_sin_llegada;
-    izquierda = columnaPedidos(mesElegido, sinLlegada, `/pedidos-dropi/seguimiento?mes=${vista.mes}&alerta=devolucion_sin_llegada`);
+    // La etiqueta de la bodega solo se lee en Panamá.
+    const llegadas = pais.codigo === "PA" && !("error" in rev.seguimiento) ? rev.seguimiento.devoluciones : null;
+    const hrefAlerta = (codigo: string) => `/pedidos-dropi/seguimiento?mes=${vista.mes}&alerta=${codigo}`;
+    izquierda = columnaPedidos(mesElegido, sinLlegada, hrefAlerta("devolucion_sin_llegada"), llegadas, hrefAlerta("devolucion_por_confirmar"));
     derecha = columnaDinero(mesElegido);
     revision = { revisiones: rev.revisiones, estado };
     if (estado === "abierto" && rev.previo && !("error" in rev.previo)) {

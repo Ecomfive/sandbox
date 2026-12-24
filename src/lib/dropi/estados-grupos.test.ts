@@ -34,9 +34,17 @@ test("estados-grupos: reconoce los pasos de una devolución", () => {
   assert.equal(esDevolucion("ENTREGADO"), false);
 });
 
-test("estados-grupos: la llegada de una devolución la dice el estado de Dropi (DEVOLUCION = escaneada en despacho)", () => {
-  assert.equal(llegadaDeDevolucion("DEVOLUCION", 81), "llego");
-  for (const e of ["EN PROCESO DE DEVOLUCION", "DEVOLUCION EN RUTA", "DEVOLUCION EN BODEGA", "TRANSITO A DEVOLUCION PROVEEDOR"]) assert.equal(llegadaDeDevolucion(e, 81), "en_camino");
-  assert.equal(llegadaDeDevolucion("DEVOLUCION", 280), "a_dropi");
-  assert.equal(llegadaDeDevolucion("ENTREGADO", 81), null);
+test("estados-grupos: la llegada de una devolución la dice la etiqueta «Dev Confirmada por Bodega», no el estado", () => {
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 81, true), "llego");
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 81, false), "por_confirmar");
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 81, null), "sin_leer");
+  for (const e of ["EN PROCESO DE DEVOLUCION", "DEVOLUCION EN RUTA", "DEVOLUCION EN BODEGA", "TRANSITO A DEVOLUCION PROVEEDOR"]) for (const c of [false, null, undefined]) assert.equal(llegadaDeDevolucion(e, 81, c), "en_camino");
+  // Despacho la escaneó antes de que la transportadora cambiara el estado.
+  assert.equal(llegadaDeDevolucion("DEVOLUCION EN RUTA", 81, true), "llego");
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 280, false), "a_dropi");
+  assert.equal(llegadaDeDevolucion("ENTREGADO", 81, false), null);
+});
+
+test("estados-grupos: en un país donde no se lee la etiqueta manda el estado", () => {
+  assert.equal(llegadaDeDevolucion("DEVOLUCION", 5, undefined), "llego");
 });

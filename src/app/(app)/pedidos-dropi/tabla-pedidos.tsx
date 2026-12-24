@@ -48,6 +48,10 @@ export interface FilaPedido {
   estado: string;
   guia: string | null;
   transportadora: string | null;
+  /** La etiqueta «Dev Confirmada por Bodega» de Dropi (ver `llegadaDeDevolucion`): null = sin leer; undefined = de este país no se lee. */
+  devolucionConfirmada: boolean | null | undefined;
+  /** El día en que el sistema la vio confirmada (AAAA-MM-DD): Dropi no da la fecha del escaneo. null si ya lo estaba en la primera lectura. */
+  devolucionConfirmadaDia: string | null;
   bodega: number | null;
   bodegaTexto: string;
   /** «CIERRE SEP-2026» si la orden ya entró a un cierre; «Pendiente» si no; «—» si no cuenta (cancelada, rechazada). */
@@ -267,7 +271,9 @@ export function TablaPedidos({
         return <Badge tone={tono}>{texto}</Badge>;
       }
       case "llego": {
-        const llegada = llegadaDeDevolucion(p.estado, p.bodega);
+        const llegada = llegadaDeDevolucion(p.estado, p.bodega, p.devolucionConfirmada);
+        if (llegada === "por_confirmar") return <Badge tone="warning">{ETIQUETA_LLEGADA[llegada]}</Badge>;
+        if (llegada === "llego" && p.devolucionConfirmadaDia) return `Sí · ${formatearFechaNumerica(p.devolucionConfirmadaDia)}`;
         return llegada ? ETIQUETA_LLEGADA[llegada] : <span className="text-muted-foreground">—</span>;
       }
       case "observacion":

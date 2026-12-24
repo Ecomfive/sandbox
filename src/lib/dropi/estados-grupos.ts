@@ -54,17 +54,28 @@ export function grupoDeEstado(estado: string): GrupoEstadoId {
 /** Es una devolución (cualquiera de sus pasos): se sigue hasta que llega a la bodega. */
 export const esDevolucion = (estado: string) => normalizar(estado).includes("DEVOLUCI");
 /**
- * ¿Llegó la devolución a nuestra bodega? Lo dice Dropi (22 dic 2026, María José): despacho la escanea con el escáner de Dropi y la orden queda en
- * «DEVOLUCION»; los pasos anteriores (en proceso, en ruta, en la bodega de la transportadora, en tránsito al proveedor) son «en camino». Las de la
- * B280 regresan a Dropi, no a nosotros. null = no es una devolución.
+ * ¿Llegó la devolución a nuestra bodega? Lo dice la etiqueta «Dev Confirmada por Bodega» que Dropi pone cuando despacho la escanea (24 dic 2026,
+ * María José): el estado «DEVOLUCION» solo no alcanza, lo pone la transportadora al darla por entregada. A veces despacho la escanea antes de que
+ * cambie el estado: con la etiqueta, llegó en cualquier paso. Las de la B280 regresan a Dropi, no a nosotros. null = no es una devolución.
+ *
+ * `confirmada`: true/false = lo que dijo Dropi; null = todavía no se ha leído la etiqueta de esa orden; undefined = de ese país no se lee la
+ * etiqueta (solo Panamá) y manda el estado, como antes.
  */
-export type LlegadaDevolucion = "llego" | "en_camino" | "a_dropi";
-export function llegadaDeDevolucion(estado: string, bodega: number | null): LlegadaDevolucion | null {
+export type LlegadaDevolucion = "llego" | "por_confirmar" | "sin_leer" | "en_camino" | "a_dropi";
+export function llegadaDeDevolucion(estado: string, bodega: number | null, confirmada: boolean | null | undefined): LlegadaDevolucion | null {
   if (!esDevolucion(estado)) return null;
   if (bodega === 280) return "a_dropi";
-  return normalizar(estado) === "DEVOLUCION" ? "llego" : "en_camino";
+  if (confirmada === true) return "llego";
+  if (normalizar(estado) !== "DEVOLUCION") return "en_camino";
+  return confirmada === undefined ? "llego" : confirmada === false ? "por_confirmar" : "sin_leer";
 }
-export const ETIQUETA_LLEGADA: Record<LlegadaDevolucion, string> = { llego: "Sí", en_camino: "En camino", a_dropi: "Regresa a Dropi (B280)" };
+export const ETIQUETA_LLEGADA: Record<LlegadaDevolucion, string> = {
+  llego: "Sí",
+  por_confirmar: "Devolución por confirmar",
+  sin_leer: "Sin leer en Dropi",
+  en_camino: "En camino",
+  a_dropi: "Regresa a Dropi (B280)",
+};
 
 export const esEntregada = (estado: string) => normalizar(estado) === "ENTREGADO";
 

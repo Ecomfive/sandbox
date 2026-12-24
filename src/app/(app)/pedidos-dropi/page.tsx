@@ -69,7 +69,7 @@ export default async function PedidosDropiPage({
   const plataformaId = plataformaDropiId ?? "";
 
   /** Las órdenes de la tabla (una página de hasta 500): las del período, más el filtro de estados o solo las referencias dadas. */
-  const consultarOrdenes = (referencias?: string[], columnasNuevas = ", transportadora, cierre_mes") => {
+  const consultarOrdenes = (referencias?: string[], columnasNuevas = ", transportadora, cierre_mes, devolucion_confirmada, devolucion_confirmada_en") => {
     let consulta = supabase
       .from("ordenes")
       .select(`referencia_externa, cantidad, monto, estado, fecha, fecha_hora, bodega_id, guia${columnasNuevas}, productos(sku, nombre)`)
@@ -84,9 +84,9 @@ export default async function PedidosDropiPage({
       .order("referencia_externa", { ascending: orden.ascending })
       .range((pagina - 1) * POR_PAGINA_SERVIDOR, pagina * POR_PAGINA_SERVIDOR - 1);
   };
-  // Sin la migración 1049 (transportadora) o la 1052 (cierre) esas columnas no existen: se pide otra vez sin ellas.
+  // Sin la migración 1049 (transportadora), la 1052 (cierre) o la 1212 (devolución confirmada) esas columnas no existen: se pide otra vez sin ellas.
   const leerOrdenes = async (referencias?: string[]) => {
-    for (const columnas of [", transportadora, cierre_mes", ", transportadora", ""]) {
+    for (const columnas of [", transportadora, cierre_mes, devolucion_confirmada, devolucion_confirmada_en", ", transportadora, cierre_mes", ", transportadora", ""]) {
       const r = await consultarOrdenes(referencias, columnas);
       if (!r.error) return r.data as unknown as Record<string, unknown>[] | null;
     }
@@ -155,6 +155,9 @@ export default async function PedidosDropiPage({
       estado,
       guia: (o.guia as string | null) ?? null,
       transportadora: (o.transportadora as string | null | undefined) ?? null,
+      // Solo de Panamá se lee la etiqueta; en los demás países (o sin la migración 1212) queda undefined y manda el estado.
+      devolucionConfirmada: pais.codigo === "PA" ? (o.devolucion_confirmada as boolean | null | undefined) : undefined,
+      devolucionConfirmadaDia: typeof o.devolucion_confirmada_en === "string" ? new Date(o.devolucion_confirmada_en).toLocaleDateString("en-CA", { timeZone: "America/Panama" }) : null,
       cierre: typeof o.cierre_mes === "string" ? etiquetaCierre(o.cierre_mes) : grupoDeEstado(estado) === "no_cuentan" ? "—" : "Pendiente",
       bodega,
       bodegaTexto: nombreBodega(bodega),

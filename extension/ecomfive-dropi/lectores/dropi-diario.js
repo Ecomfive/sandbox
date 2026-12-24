@@ -12,6 +12,8 @@
 //   JSON.stringify(window.__dropiDiario)
 // Panamá, 22 oct 2026: unos 15.000 pedidos en 30 días, ~250 movimientos de cartera por día, 140 retiros, 414 productos.
 //
+// 0.15.4 (24 dic 2026, María José): `devolucion_confirmada`: la etiqueta «Dev Confirmada por Bodega» que Dropi pone cuando despacho escanea la devolución (campo
+// managed_devolution_app del listado; Dropi no da la fecha del escaneo). Solo Panamá; en los demás países no se sube.
 // 0.15.2 (21 dic 2026): el detalle de cada orden se guarda en el navegador (localStorage de la pestaña de Dropi) a medida que se lee y se retoma de ahí: si la pestaña se recarga o la lectura se corta
 // (se perdieron 3.300 órdenes, una hora de lectura), la siguiente no las vuelve a pedir. Se borra al subirlas. Las guardadas valen 24 horas.
 // 0.15.0 (21 dic 2026, revisión de septiembre de María José): el listado de pedidos NO trae la cantidad de cada producto, ni lo que Dropi le paga al proveedor, ni el flete
@@ -84,6 +86,7 @@ async function dropiDiario(subida, dias = { pedidos: 30, cartera: 7 }, saltar, v
       id: o.id, status: o.status, total_order: o.total_order, created_at: o.created_at, user_id: o.user_id, shop_id: o.shop_id,
       shop: o.shop?.name ? { name: o.shop.name } : null, shipping_company: o.shipping_company, shipping_guide: o.shipping_guide,
       warehouse_id: o.warehouse_id, rate_type: o.rate_type,
+      ...(pais === "pa" ? { devolucion_confirmada: typeof o.managed_devolution_app === "boolean" ? o.managed_devolution_app : null } : {}),
       orderdetails: (o.orderdetails || []).map((d) => ({ product_id: d.product_id, variation_id: d.variation_id, product: d.product ? { id: d.product.id, sku: d.product.sku, name: d.product.name, sale_price: d.product.sale_price } : null })).filter((d) => d.product),
     });
     const consultaPedidos = (extra) => new URLSearchParams({ orderBy: "id", orderDirection: "asc", result_number: 100, start: 0, textToSearch: "", status: "null", supplier_id: usuario.id, user_id: "null", filter_product: "undefined", radio_downloaded: "IMPRESAS Y NO IMPRESAS", tag_id: "", warranty: "false", filter_date_by: "null", invoiced: "null", ...extra });
