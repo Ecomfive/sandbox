@@ -9,6 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { ChevronRightIcon } from "@/lib/nav-icons";
 import { ETIQUETA_PLATAFORMA, textoPlataformas, type Plataforma } from "@/lib/wms/stock-plataformas";
 import { ETIQUETA_CLASE_SKU, ETIQUETA_TIPO_SKU, type FilaStock } from "./def-stock";
+import { EtiquetasWms, InsigniaWmsDeVariantes } from "@/components/wms/etiquetas-wms";
 import { sinRepartirEn } from "./variantes-stock";
 import { DESCRIPCION_CUBETA } from "./descripciones-stock";
 
@@ -106,6 +107,8 @@ export function FilaStockLista({
   bodegaId?: string | null;
 }) {
   const conVariantes = f.variantes.length > 0;
+  // El conteo de las variantes (para decir en el principal cuántas ya se contaron y en qué bodega).
+  const primeraWms = f.variantes.map((v) => v.wms).find((w) => !!w) ?? null;
   const compuesto = f.tipo === "combo";
   const armables = compuesto && f.fisico !== 0 ? "armables" : undefined;
   const fuera = fueraDeVenta(f);
@@ -145,6 +148,10 @@ export function FilaStockLista({
               <CodigosProducto numero={f.numero} barras={f.barras} />
               {conVariantes && <Badge tone="neutral">{f.variantes.length} variantes</Badge>}
             </>
+          )}
+          {!grupoColor && <EtiquetasWms wms={f.wms} />}
+          {!grupoColor && conVariantes && (
+            <InsigniaWmsDeVariantes variantes={f.variantes} bodega={primeraWms?.bodega ?? ""} />
           )}
           {sinRepartirEn(f, bodegaId) && <Badge tone="neutral">{hijo ? "Sin repartir: sale del general" : "Stock sin repartir"}</Badge>}
           {compuesto && <Badge tone="neutral">{ETIQUETA_TIPO_SKU.combo}</Badge>}
