@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { indexar, type Referencia } from "@/lib/scraping/cruces";
-import { fotoAclara, leerRespuestaFotos, sePareceConFoto, textoDeFoto, yaTuvimosConFoto, type FotoLeida } from "./foto-leida";
+import { fotoAclara, leerRespuestaFotos, sePareceConFoto, sinIdentificar, textoDeFoto, yaTuvimosConFoto, type FotoLeida } from "./foto-leida";
 
 const foto = (marca: string, nombre: string, extra: Partial<FotoLeida> = {}): FotoLeida => ({ url: "u", marca, nombre, que_es: "", privada: false, leida_en: "2026-12-24", ...extra });
 const ref = (id: string, nombre: string): Referencia => ({ tipo: "compra", id, nombre, huella: null, detalle: "" });
@@ -33,4 +33,21 @@ test("la respuesta se ordena por el número de la foto y lo que falta queda sin 
   assert.equal(r?.[0], null);
   assert.deepEqual(r?.[1], { url: "b", marca: "Nida", nombre: "Cream", que_es: "crema", privada: false, leida_en: "t" });
   assert.equal(leerRespuestaFotos("no es json", ["a"], "t"), null);
+});
+
+test("otra marca de lo mismo se revisa, no cuenta como comprada", () => {
+  const i = indexar([ref("canela", "Ceylon Cinnamon"), ref("spectral", "Spectral Men's Advanced Hair Density Serum con Nanoxidil"), ref("mdr", "P- MDR Lymphatic Drainage 59 ml"), ref("vino", "Vino Rompecálculos")]);
+  const glucora = foto("Glucora", "BERBERINE CEYLON CINNAMON CHROMIUM BITTER MELON TURMERIC");
+  assert.equal(yaTuvimosConFoto("GLUCORA GOTAS", glucora, i), null);
+  assert.equal(sePareceConFoto("GLUCORA GOTAS", glucora, i)?.id, "canela");
+  assert.equal(yaTuvimosConFoto("Tyson Etiqueta negra", foto("", "Lymphatic Drainage"), i), null);
+  assert.equal(yaTuvimosConFoto("CAJA MEN", foto("DS LABS", "SPECTRAL MEN'S ADVANCED HAIR DENSITY SERUM"), i)?.id, "spectral");
+  assert.equal(yaTuvimosConFoto("13i RENALES", foto("", "VINO ROMPE CALCULOS"), i)?.id, "vino");
+});
+
+test("una foto sin producto solo esconde al que tampoco se entiende por el nombre", () => {
+  const cartel = foto("", "", { privada: true });
+  for (const n of ["C.R", "Red", "PRIV_URIC_ORIEL", "CALCETINES PRIV"]) assert.equal(sinIdentificar(n, cartel), true, n);
+  for (const n of ["PROYECTOR DE GALAXIAS 12 P", "VITAMINA B12NUVASA X2 UND", "Zapatos Nordland"]) assert.equal(sinIdentificar(n, cartel), false, n);
+  assert.equal(sinIdentificar("Red", foto("", "Malla")), false);
 });

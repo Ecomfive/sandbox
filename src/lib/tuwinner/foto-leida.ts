@@ -58,17 +58,38 @@ export function fotoAclara(nombre: string, f: FotoLeida | null | undefined): str
   return nucleo(texto).some((p) => suyas.has(p)) ? null : texto;
 }
 
+const llano = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const palabrasDe = (t: string) => llano(t).split(/[^a-z0-9]+/).filter((p) => p.length >= 3);
+
+/**
+ * Si lo que dice la etiqueta es ese producto nuestro y no otra marca de lo mismo (24 dic 2026, visto en la primera lectura: «Glucora» y
+ * «Nippori» salían como nuestros). Vale si el nuestro lleva la marca de la etiqueta; si no, si casi todo lo que dicen los dos coincide, o si
+ * un nombre largo (4 palabras o más) está entero en el nuestro. Lo demás se parece y se revisa a mano.
+ */
+function mismaEtiqueta(f: FotoLeida, nuestro: string): boolean {
+  const pegado = llano(nuestro).replace(/[^a-z0-9]/g, "");
+  if (palabrasDe(f.marca).some((p) => pegado.includes(p))) return true;
+  const palabras = palabrasDe(f.nombre);
+  if (!palabras.length || !palabras.every((p) => pegado.includes(p))) return false;
+  const etiqueta = palabras.join("");
+  const suyas = nucleo(nuestro);
+  return palabras.length >= 4 || suyas.filter((p) => etiqueta.includes(p) || p.includes(etiqueta)).length >= suyas.length * 0.75;
+}
+
+/** La foto no muestra el producto y el nombre tampoco dice qué es («C.R», «PRIV_SEA»). Con un nombre claro («Proyector de galaxias») sigue siendo candidato. */
+export const sinIdentificar = (nombre: string, f: FotoLeida | null | undefined): boolean => !!f?.privada && (/priv/i.test(nombre) || nucleo(nombre).length < 2);
+
 /** Lo nuestro que ya tuvimos, por el nombre o, si el nombre no lo dice, por la etiqueta de la foto. */
 export function yaTuvimosConFoto(nombre: string, f: FotoLeida | null | undefined, indice: IndiceReferencias): Coincidencia | null {
   const porNombre = yaTuvimos(nombre, null, indice);
   if (porNombre) return porNombre;
   const texto = textoDeFoto(f);
   const porFoto = texto ? yaTuvimos(texto, null, indice) : null;
-  return porFoto ? { ...porFoto, porFoto: true } : null;
+  return f && porFoto && mismaEtiqueta(f, porFoto.nombre) ? { ...porFoto, porFoto: true } : null;
 }
 
 /** Lo nuestro a lo que se parece, por el nombre o por la etiqueta. */
 export function sePareceConFoto(nombre: string, f: FotoLeida | null | undefined, indice: IndiceReferencias): Coincidencia | null {
   const texto = textoDeFoto(f);
-  return seParece(nombre, null, indice) ?? (texto ? seParece(texto, null, indice) : null);
+  return seParece(nombre, null, indice) ?? (texto ? (yaTuvimos(texto, null, indice) ?? seParece(texto, null, indice)) : null);
 }

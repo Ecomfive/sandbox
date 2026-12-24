@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ETIQUETA_REFERENCIA, type TipoReferencia } from "@/lib/scraping/cruces";
 import { cargarReferencias } from "@/lib/scraping/referencias";
-import { fotoAclara, sePareceConFoto, yaTuvimosConFoto, type FotoLeida } from "@/lib/tuwinner/foto-leida";
+import { fotoAclara, sePareceConFoto, sinIdentificar, yaTuvimosConFoto, type FotoLeida } from "@/lib/tuwinner/foto-leida";
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
 import { diaPanama } from "@/lib/tuwinner/ingerir";
@@ -252,7 +252,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
     const pub = nuestra.get(k);
     const n = porNombre.get(k);
     const skuId = skuDe(f);
-    const estado: EstadoGanador = pub ? "nuestro" : skuId || n ? "tenemos" : esPrivado(f.nombre) || f.foto_leida?.privada ? "privado" : "no";
+    const estado: EstadoGanador = pub ? "nuestro" : skuId || n ? "tenemos" : esPrivado(f.nombre) || sinIdentificar(f.nombre, f.foto_leida) ? "privado" : "no";
     const etiqueta = pub
       ? pub.numero
         ? `PUB-${String(pub.numero).padStart(4, "0")}`
