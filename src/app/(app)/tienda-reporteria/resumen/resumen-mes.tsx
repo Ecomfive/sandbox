@@ -5,7 +5,7 @@ import { Indicador, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { ExtractoIcon, MargenIcon, PedidoIcon } from "@/lib/nav-icons";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
 import { Badge } from "@/components/ui/badge";
-import { costoProductos, enRentabilidad, margenDe, reembolsosDe, rentaPorProducto, type Facturacion, type PorCourier, type Rentabilidad } from "@/lib/reporteria/resumen";
+import { costoProductos, enRentabilidad, margenDe, reembolsosDe, rentaPorProducto, repartidosPorUnidades, type Facturacion, type PorCourier, type Rentabilidad } from "@/lib/reporteria/resumen";
 import type { PedidoRep } from "@/lib/reporteria/tipos";
 import { useFichaRep } from "../ficha";
 import { cuantos, dinero, porciento, EnlacePedido, TablaRep } from "../tabla-rep";
@@ -30,6 +30,7 @@ export function ResumenMes(p: {
 }) {
   const r = p.rentabilidad;
   const f = p.facturacion;
+  const porUnidades = repartidosPorUnidades(p.pedidos);
   const { abrir, ficha } = useFichaRep(p.pedidos, p.permisos, r !== null);
   return (
     <>
@@ -109,7 +110,7 @@ export function ResumenMes(p: {
               { id: "envios", titulo: "Envíos", valor: (x) => x.costoEnvios, celda: (x) => dinero(x.costoEnvios), derecha: true },
               {
                 id: "reembolsos",
-                titulo: "Reembolsos",
+                titulo: "Reembolsos fuera de Shopify",
                 valor: reembolsosDe,
                 celda: (x) => dinero(reembolsosDe(x)),
                 derecha: true,
@@ -143,6 +144,12 @@ export function ResumenMes(p: {
               { id: "pct", titulo: "Margen", valor: (x) => (x.margen !== null && x.venta ? porciento(x.margen, x.venta) : null), derecha: true },
             ]}
           />
+          {porUnidades > 0 && (
+            <p className="m-0 flex items-start gap-2 text-sm">
+              <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-warning" />
+              Aproximado en {porUnidades} {porUnidades === 1 ? "pedido con varios productos: no tiene" : "pedidos con varios productos: no tienen"} el precio de cada uno y la venta se repartió por unidades.
+            </p>
+          )}
         </>
       )}
 

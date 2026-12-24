@@ -74,6 +74,14 @@ export function metodoDeShopify(o: Record<string, unknown>): MetodoPago | null {
   return "otro";
 }
 
+/** El precio por unidad de una línea, menos su parte de los descuentos; null si Shopify no lo trae. */
+export function precioDeLinea(l: Record<string, unknown>): number | null {
+  if (l.price === undefined || l.price === null || l.price === "") return null;
+  const cantidad = Math.max(1, num(l.quantity) || 1);
+  const descuentos = Array.isArray(l.discount_allocations) ? l.discount_allocations.reduce((a: number, d) => a + num((d as { amount?: unknown } | null)?.amount), 0) : 0;
+  return Math.max(0, Math.round((num(l.price) - descuentos / cantidad) * 100) / 100);
+}
+
 /** Una orden de la Admin API como `OrdenVenta` (la huella de contenido cambia si cambia algo de la orden). */
 export function ordenDeShopify(tienda: string, o: Record<string, unknown>): OrdenVenta | null {
   const nombre = txt(o.name, 40);
@@ -95,6 +103,11 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     return [{ linea: i + 1, producto, producto_clave: clave, cantidad, ...(vigente !== cantidad ? { cantidad_vigente: vigente } : {}), sku: txt(l.sku, 80), costo_excel: null, es_servicio: /^(ENVIO\b|ENVIO PRIORITARIO|GARANTIA|PROTECCION|SEGURO DE ENVIO)/.test(clave) }];
   });
   if (!lineas.length) return null;
+  const precios: Record<number, number> = {};
+  for (const l of lineas) {
+    const precio = precioDeLinea(items[l.linea - 1] as Record<string, unknown>);
+    if (precio !== null) precios[l.linea] = precio;
+  }
   const envio = num((o.total_shipping_price_set as { shop_money?: { amount?: unknown } } | undefined)?.shop_money?.amount);
   const total = Math.max(0, Math.round((num(o.total_price) - reembolsado(o)) * 100) / 100);
   const dir = (o.shipping_address ?? o.billing_address ?? {}) as Record<string, unknown>;
@@ -135,7 +148,7 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     },
     origen_clave: huella(`ventas|${llave}`),
   };
-  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
+  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), precios, ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
 }
 
 /** Cuándo se preparó en Shopify: el primer «fulfillment» que no se canceló (14 nov 2026); null si no hay. */

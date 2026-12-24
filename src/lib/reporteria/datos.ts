@@ -19,7 +19,7 @@ import { buscadorPorSku } from "@/lib/tienda/vincular-variante";
 import { alertasDe } from "./alertas";
 import { cicloDe } from "./ciclo";
 import { cobroDe, debitoDeReembolso, type CierreRepartidor, type CobroInforme, type DebitoBanco, type DepositoBanco } from "./cobros";
-import { costoProductos } from "./resumen";
+import { costoProductos, reembolsadoEnShopify } from "./resumen";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type CobroPrefactura, type FilaReparto, type GrupoSalida, type GuiaRep } from "./salidas";
 import { esEstadoSinRetiro, tiendaDeTexto } from "@/lib/wms/reembolso-sin-retiro";
 import type { CasoRep, LineaRep, ManualRep, ObservacionRep, PedidoRep } from "./tipos";
@@ -28,7 +28,7 @@ export const SIN_MIGRACION = "Falta correr la migración 1077 (Reportería de pe
 
 const MANUALES =
   "motivo_cancelacion, delivery, forma_pago_texto, mes_gestion, monto_pagado_delivery, monto_envio, monto_envio_se, fecha_devolucion_texto, cambio_monto, cambio_forma_pago, cambio_envio, facturado, factura_numero, bloque_facturado";
-const BASE = `id, numero, fecha, total, estado_pago, estado_entrega, etiquetas, fase, confirmada_en, despachada_en, entregada_en, fecha_envio, fecha_devolucion, costo_envio, cod_esperado, cod_cobrado, ${MANUALES}`;
+const BASE = `id, numero, fecha, total, subtotal, envio, estado_pago, estado_entrega, etiquetas, fase, confirmada_en, despachada_en, entregada_en, fecha_envio, fecha_devolucion, costo_envio, cod_esperado, cod_cobrado, ${MANUALES}`;
 const NUEVAS = "acreditado_en, acreditado_banco, acreditado_referencia, pago_anticipado_en, pago_anticipado_por, cierre_mes";
 const CLIENTE = "ven_ordenes_clientes(nombre, telefono, direccion, corregimiento, provincia, notas)";
 const LINEAS = "linea, producto, sku, sku_maestro_id, cantidad, precio, es_servicio";
@@ -222,6 +222,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     const informes = cobrosDb.filter((c) => (c.fuente === "servientrega" ? guiasP.some((g) => g.guia === c.referencia) : variantes.has(String(c.orden)) && deEstaTienda(c))).map(informe);
     const estado = String(o.estado_entrega);
     const total = Number(o.total ?? 0);
+    const reembolsadoShopify = reembolsadoEnShopify({ estadoPago: txt(o.estado_pago), subtotal: Number(o.subtotal ?? 0), envio: Number(o.envio ?? 0), total });
     const entregada = reparto.filter((f) => f.grupo === "entregado").sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""))[0] ?? null;
     const acreditado = !!o.acreditado_en || cerradoPorFinanzas(etiquetas, txt(o.estado_pago));
     const cierre = entregada?.fecha ? (cierreDe.get(`${nombreRepartidor(entregada.courier)}|${entregada.fecha}`) ?? null) : null;
@@ -312,6 +313,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
       estado,
       estadoShopify: txt(o.estado_pago),
       total,
+      reembolsadoShopify,
       confirmadaEn: dia(o.confirmada_en),
       despachadaEn: dia(o.despachada_en ?? o.fecha_envio),
       entregadaEn: dia(o.entregada_en),
@@ -341,6 +343,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
               entregadaEn: dia(o.entregada_en) ?? salidas.filter((s) => s.grupo === "entregado").at(-1)?.fecha ?? null,
               porCobrar: cobro.estado === "por_acreditar" || cobro.estado === "en_banco",
               total,
+              reembolsado: reembolsadoShopify,
               cobrado,
               // El mismo informe cargado dos veces no son dos cobros: se cuentan las referencias distintas.
               cobros: new Set(informes.map((i) => `${i.fuente}|${i.referencia}`)).size,

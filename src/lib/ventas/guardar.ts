@@ -245,6 +245,7 @@ export async function guardarLoteOrdenes(supabase: SupabaseClient, origen: strin
       cantidad: l.cantidad,
       sku: l.sku,
       costo_excel: l.costo_excel,
+      precio: o.precios?.[l.linea] ?? null,
       es_servicio: l.es_servicio,
     })),
   );

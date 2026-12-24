@@ -118,6 +118,8 @@ export interface OrdenVenta {
    * reescriben las órdenes ya guardadas): lo guarda `sincronizarFases` en `despachada_en` y `fecha_envio` si están vacías.
    */
   despachada_en?: string | null;
+  /** Precio por unidad de cada línea (por su número), ya con su descuento. Solo de Shopify y fuera de la huella: ver `finanzas/precios-lineas.ts`. */
+  precios?: Record<number, number>;
   /**
    * Costa Rica (16 dic 2026): cuándo Shopify dice que el envío se entregó (el «Entregado» que la coordinadora logística marca allá; `shipment_status: delivered`). Solo se llena en las tiendas
    * donde Shopify es la fuente de la entrega (`entregaDeShopify`); fuera de la huella, como `despachada_en`: `sincronizarFases` lo guarda como entregada.
