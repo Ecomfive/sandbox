@@ -34,7 +34,7 @@ export async function pedidosDeChat(tiendaId: string, conversacion: number, nomb
   if (!UUID.test(String(tiendaId)) || !Number.isSafeInteger(idConversacion) || idConversacion <= 0) return [];
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const { tiendas } = await cargarTiendas(supabase, pais.id);
+  const { tiendas } = await cargarTiendas(supabase, pais.id, tiendaId);
   const tienda = tiendas.find((t) => t.id === tiendaId);
   if (!tienda || (await sinAccesoATiendas(supabase, [tienda.id]))) return [];
   const unidad = (await fuenteFinanzas(supabase, [tienda], pais.codigo)).unidadDe.get(tienda.id);

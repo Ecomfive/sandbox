@@ -195,7 +195,7 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
   // ── Tiendas ──
   if (tiene(u, "tienda-productos")) {
     const pais = await getPaisActual(supabase);
-    const { tiendas } = await tiendasDeLaPersona(supabase, pais.id, undefined);
+    const { tiendas } = await tiendasDeLaPersona(supabase, pais.id, undefined, true);
     const conectadas = tiendas.filter((t) => t.estado === "conectada");
     const { data: ultima } = conectadas.length
       ? await supabase.from("tienda_variantes").select("actualizado_en").in("tienda_id", conectadas.map((t) => t.id)).order("actualizado_en", { ascending: false }).limit(1).maybeSingle()

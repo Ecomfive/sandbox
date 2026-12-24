@@ -138,6 +138,8 @@ const AREAS: NavSection[] = [
       { label: "Alertas de inventario", href: "/alertas", dropi: true, frente: "fulfillment", grupo: "Bodega e inventario" },
       { label: "Bodegas", href: "/wms-bodegas", frente: "fulfillment", grupo: "Bodega e inventario" },
       { label: "Ubicaciones", href: "/wms-ubicaciones", frente: "fulfillment", grupo: "Bodega e inventario" },
+      // Clientes de fulfillment (24 dic 2026, pedido de María José y Hernán): ClickSi y los que vengan; no son tiendas nuestras.
+      { label: "Cuentas de clientes", href: "/clientes-fulfillment", frente: "fulfillment", grupo: "Clientes de fulfillment" },
       { label: "Pedidos de tienda", href: "/tienda-pedidos", frente: "tienda", grupo: "Pedidos y despacho" },
       { label: "Envíos Delivery", href: "/despacho-ciudad", frente: "tienda", sinPaises: ["CR"], grupo: "Pedidos y despacho" },
       // Despacho (22 dic 2026, punto 13 del pedido de Reportería de pedidos): pistoleo y guías de Servientrega; alimenta la Reportería, pero aparte.

@@ -83,6 +83,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "corregir-remision", etiqueta: "Corregir lo recibido en una remisión sin autorización" },
       { clave: "wms-bodegas", etiqueta: "Bodegas" },
       { clave: "wms-ubicaciones", etiqueta: "Ubicaciones" },
+      { clave: "clientes-fulfillment", etiqueta: "Clientes de fulfillment" },
       { clave: "compras", etiqueta: "Compras" },
       { clave: "llegadas", etiqueta: "Llegadas a puerto" },
       { clave: "compras-por-pais", etiqueta: "Gestión por país (Compras)" },

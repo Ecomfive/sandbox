@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { unidadesDeClientes } from "../tienda/clientes-fulfillment";
 import { armarIdentidades, type OrdenIdentidad, type ResumenIdentidad } from "./identidad";
 
 /** Filas por llamada a `cli_aplicar_identidades` (~150 bytes cada una). */
@@ -15,9 +16,13 @@ export const TAMANO_LOTE_CLIENTES = 4000;
 type Embebido = { nombre: string | null; telefono: string | null } | { nombre: string | null; telefono: string | null }[] | null;
 
 export async function leerOrdenesIdentidad(supabase: SupabaseClient): Promise<OrdenIdentidad[]> {
-  const filas = await traerTodasLasFilas<{ id: string; ven_ordenes_clientes: Embebido }>((d, h) =>
-    supabase.from("ven_ordenes").select("id, ven_ordenes_clientes(nombre, telefono)").order("id").range(d, h),
-  );
+  // Quien le compra a un cliente de fulfillment (ClickSi) es cliente suyo, no nuestro: no entra en Clientes (marketing).
+  const fuera = (await unidadesDeClientes(supabase)).map((c) => c.id);
+  const filas = await traerTodasLasFilas<{ id: string; ven_ordenes_clientes: Embebido }>((d, h) => {
+    let q = supabase.from("ven_ordenes").select("id, ven_ordenes_clientes(nombre, telefono)");
+    if (fuera.length) q = q.not("unidad_id", "in", `(${fuera.join(",")})`);
+    return q.order("id").range(d, h);
+  });
   return filas.map((f) => {
     const c = Array.isArray(f.ven_ordenes_clientes) ? f.ven_ordenes_clientes[0] : f.ven_ordenes_clientes;
     return { orden_id: f.id, nombre: c?.nombre ?? null, telefono: c?.telefono ?? null };

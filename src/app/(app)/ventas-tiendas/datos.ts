@@ -1,3 +1,4 @@
+import { unidadesDeClientes } from "@/lib/tienda/clientes-fulfillment";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyPanama, mesCorto, mesEnCursoPanama, sumarMeses, ultimosMeses } from "@/lib/af4/fecha";
 import { cargarResumen, cargarUnidades, type Unidad } from "@/lib/ventas/cargar";
@@ -24,21 +25,26 @@ export interface DatosPagina {
   opcionesTienda: OpcionSelector[];
   /** Ve toda la empresa (sin tiendas limitadas): puede ver la proveeduría (Dropi). */
   veTodo: boolean;
+  /** Se dejaron fuera clientes de fulfillment: «Todas» se pide con la lista de unidades, no a ciegas. */
+  hayClientes: boolean;
 }
 
 /** Lo que comparten las páginas de Ventas por tienda: unidades, resumen de la ventana y el mes y la tienda elegidos. */
 export async function cargarDatosPagina(
   supabase: SupabaseClient,
   params: { [k: string]: string | string[] | undefined },
+  // La página de ventas no suma a los clientes de fulfillment (ClickSi): sus órdenes no son ventas nuestras. «Órdenes» y «Cuadre» sí las muestran.
+  { sinClientes = false }: { sinClientes?: boolean } = {},
 ): Promise<DatosPagina | { error: string }> {
   const ventana = ultimosMeses(hoyPanama(), MESES);
-  const [todas, permitidas] = await Promise.all([cargarUnidades(supabase), cargarTiendasPermitidas()]);
+  const [todas, permitidas, deClientes] = await Promise.all([cargarUnidades(supabase), cargarTiendasPermitidas(), sinClientes ? unidadesDeClientes(supabase) : []]);
+  const clientes = new Set(deClientes.map((c) => c.id));
   if ("error" in todas) return todas;
   // Permisos por tienda (mejora 99): solo sus tiendas, y sin «Todas» (se ve una a la vez).
-  const unidades = filtrarUnidades(permitidas, todas);
+  const unidades = filtrarUnidades(permitidas, todas).filter((u) => !clientes.has(u.id));
   const resumenTodo = await cargarResumen(supabase, ventana[0], unidades);
   if ("error" in resumenTodo) return resumenTodo;
-  const resumen = permitidas ? resumenTodo.filter((r) => puedeVerUnidad(permitidas, r.unidad_id)) : resumenTodo;
+  const resumen = resumenTodo.filter((r) => !clientes.has(r.unidad_id) && (!permitidas || puedeVerUnidad(permitidas, r.unidad_id)));
   const meses = [...new Set(resumen.map((r) => r.periodo))].sort();
   const pedido = typeof params.mes === "string" ? params.mes : "";
   // Sin pedir un mes, el último cerrado con órdenes (el mes en curso está a medias); el mes en curso se elige igual y sale
@@ -57,6 +63,7 @@ export async function cargarDatosPagina(
     tienda,
     opcionesMes: meses.map((m) => ({ valor: m, etiqueta: m >= enCurso ? `${mesCorto(m)} · parcial` : mesCorto(m) })),
     veTodo: veTodaLaEmpresa(permitidas),
+    hayClientes: clientes.size > 0,
     opcionesTienda: [...(permitidas ? [] : [{ valor: TODAS, etiqueta: "Todas" }]), ...tiendas.map((u) => ({ valor: u.id, etiqueta: u.nombre }))],
   };
 }
@@ -86,7 +93,7 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
  */
 export async function cargarExtras(
   supabase: SupabaseClient,
-  { mes, ids, unidades, veTodo }: { mes: string; ids: string[] | null; unidades: Unidad[]; veTodo: boolean },
+  { mes, ids, todas, unidades, veTodo }: { mes: string; ids: string[] | null; todas: boolean; unidades: Unidad[]; veTodo: boolean },
 ): Promise<Extras> {
   const hoy = hoyPanama();
   const ayer = new Date(Date.parse(`${hoy}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
@@ -105,7 +112,7 @@ export async function cargarExtras(
       if (filtro) q = q.in("unidad_id", filtro);
       return q;
     })(),
-    veTodo && !ids ? supabase.from("fin_dropi_mensual").select("moneda, pedidos, entregados, ventas_entregadas, ganancias").eq("periodo", mes) : Promise.resolve(null),
+    veTodo && todas ? supabase.from("fin_dropi_mensual").select("moneda, pedidos, entregados, ventas_entregadas, ganancias").eq("periodo", mes) : Promise.resolve(null),
   ]);
 
   return {

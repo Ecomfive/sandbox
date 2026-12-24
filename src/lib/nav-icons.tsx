@@ -1411,6 +1411,7 @@ export const ICONOS_PAGINA: Record<string, (props: SVGProps<SVGSVGElement>) => R
   "/inventario-despacho": InventarioIcon,
   "/inventario-pedidos-despacho": EnvioIcon,
   "/llegadas": BarcoIcon,
+  "/clientes-fulfillment": TiendaIcon,
   "/tienda-tiendas": TiendaIcon,
 };
 

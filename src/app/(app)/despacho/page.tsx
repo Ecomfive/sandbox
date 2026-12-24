@@ -20,7 +20,7 @@ export default async function DespachoPage() {
   const usuario = await requireModulo("despacho");
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const { tiendas } = await tiendasDeLaPersona(supabase, pais.id, undefined);
+  const { tiendas } = await tiendasDeLaPersona(supabase, pais.id, undefined, true);
   const hoy = diaEnPanama();
   const desde = inicioPeriodo(DIAS_HISTORIAL);
   const lista = tiendas.map((t) => ({ id: t.id, nombre: t.nombre }));

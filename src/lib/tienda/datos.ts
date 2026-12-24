@@ -2,6 +2,8 @@ import { diaEnPanama } from "@/lib/dia-panama";
 // Gestión de tienda (3 nov 2026): lo que leen sus páginas de la base (migración 0224). Todo es de las tiendas del país elegido arriba; por ahora se
 // trabaja con las de Panamá (Kenku primero). Sin la migración, las páginas dicen que falta correrla en vez de romperse.
 
+import { filtrarClientes, unidadesDeClientes, type ConClientes } from "./clientes-fulfillment";
+import { mismaTiendaUnidad } from "./ordenes-finanzas";
 import type { Programado } from "./programado";
 import type { EntregaMonday } from "./entregas-monday";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -22,20 +24,29 @@ export interface Tienda {
   pedidosSistema: number | null;
   pedidosShopify: number | null;
   conciliadoEn: string | null;
+  /** Es la tienda de un cliente de fulfillment (ClickSi), no nuestra. */
+  cliente: boolean;
 }
 
-/** Las tiendas del país, en su orden. `faltaMigracion` si la tabla todavía no existe. */
-export async function cargarTiendas(supabase: SupabaseClient, paisId: string): Promise<{ tiendas: Tienda[]; faltaMigracion: boolean }> {
-  const { data, error } = await supabase
-    .from("tiendas")
-    .select("id, nombre, moneda, dominio, estado, permiso, conectada_en, ultimo_aviso_en, ultima_revision_en, pedidos_sistema, pedidos_shopify, conciliado_en")
-    .eq("pais_id", paisId)
-    .order("orden")
-    .order("nombre");
+/**
+ * Las tiendas del país, en su orden. `faltaMigracion` si la tabla todavía no existe. Las de clientes de fulfillment (ClickSi) no van
+ * salvo que se pidan (`incluirClientes`, ver clientes-fulfillment.ts): no son tiendas nuestras.
+ */
+export async function cargarTiendas(supabase: SupabaseClient, paisId: string, incluirClientes?: ConClientes): Promise<{ tiendas: Tienda[]; faltaMigracion: boolean }> {
+  const [{ data, error }, clientes] = await Promise.all([
+    supabase
+      .from("tiendas")
+      .select("id, nombre, moneda, dominio, estado, permiso, conectada_en, ultimo_aviso_en, ultima_revision_en, pedidos_sistema, pedidos_shopify, conciliado_en")
+      .eq("pais_id", paisId)
+      .order("orden")
+      .order("nombre"),
+    unidadesDeClientes(supabase),
+  ]);
   if (error) return { tiendas: [], faltaMigracion: true };
   return {
     faltaMigracion: false,
-    tiendas: (data ?? []).map((t) => ({
+    tiendas: filtrarClientes((data ?? []).map((t) => ({
+      cliente: clientes.some((c) => mismaTiendaUnidad(t.nombre as string, c.nombre)),
       id: t.id as string,
       nombre: t.nombre as string,
       moneda: t.moneda as string,
@@ -48,7 +59,7 @@ export async function cargarTiendas(supabase: SupabaseClient, paisId: string): P
       pedidosSistema: (t.pedidos_sistema as number | null) ?? null,
       pedidosShopify: (t.pedidos_shopify as number | null) ?? null,
       conciliadoEn: (t.conciliado_en as string | null) ?? null,
-    })),
+    })), incluirClientes),
   };
 }
 

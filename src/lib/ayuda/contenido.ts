@@ -2468,6 +2468,24 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "clientes-fulfillment",
+    titulo: "Clientes de fulfillment",
+    ruta: "/clientes-fulfillment",
+    resumen: "Las cuentas a las que les guardamos, despachamos y entregamos sin ser tiendas nuestras (ClickSi): si su Shopify está conectado, cuántos pedidos hay y los accesos a lo suyo.",
+    secciones: [
+      {
+        titulo: "Uso",
+        pasos: [
+          "Entra por Operación › Clientes de fulfillment › «Cuentas de clientes». Cada cliente sale con el estado de su Shopify, cuántos pedidos hay en el sistema y la fecha del último.",
+          "«Envíos y entregas» y «Todos sus pedidos» abren Logística y Pedidos solo con ese cliente; «Vincular sus productos» une sus códigos con los nuestros y «Precio por producto» lleva a Costos de producto. Cada enlace sale si tienes permiso de esa página.",
+          "Sus pedidos no salen en Gestión de tienda (Dashboard, Pedidos, Confirmación, Logística, Asesores), ni en Reportería de pedidos, ni suman en «Ventas por tienda», en las ventas del panel del día ni en Clientes de marketing: no son ventas nuestras.",
+          "Lo físico sí es nuestro: en Despacho, Envíos Delivery, Cambios e inventario siguen apareciendo como siempre.",
+          "Qué cliente es de fulfillment se marca en Estado de resultados › Ajustes. Conectar su Shopify (solo lectura) lo hace un administrador cuando sus claves estén en Vercel.",
+        ],
+      },
+    ],
+  },
+  {
     modulo: "llegadas",
     titulo: "Llegadas a puerto",
     ruta: "/llegadas",
@@ -2758,6 +2776,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-24", titulo: "ClickSi ya es un cliente de fulfillment, aparte de nuestras tiendas", texto: "ClickSi sale en Operación › Clientes de fulfillment, con sus envíos, pedidos y productos. Ya no aparece en Gestión de tienda ni suma en «Ventas por tienda», en las ventas del panel del día ni en Clientes de marketing. En Despacho, Envíos Delivery e inventario sigue igual.", modulo: "clientes-fulfillment", href: "/clientes-fulfillment" },
   { fecha: "2026-12-24", titulo: "El banco de videos recomienda los ganchos que venden en el tipo del producto", texto: "En Selección de productos, cada video del banco muestra su gancho (lo que pasa en los primeros 3 segundos: pregunta, problema o dolor, curiosidad…), que anota la revisión con IA, y si ese gancho vende o no en el tipo del producto (suplementos, belleza u otros) según las campañas. Arriba del banco salen los ganchos que más venden, cuántos de los elegidos usa cada uno y consejos: videos aptos con un gancho que vende que no se han elegido, o elegidos con un gancho que no ha funcionado. Los videos ya revisados pueden pedir su gancho con «Ver su gancho» o con el botón de abajo, que mira solo el gancho sin repetir la revisión.", modulo: "seleccion-productos", href: "/seleccion-productos" },
   { fecha: "2026-12-24", titulo: "Reportería: un reembolso de Shopify ya no se resta dos veces", texto: "La venta de un pedido ya viene sin lo que se reembolsó en Shopify, así que el resultado solo resta lo devuelto por fuera (Yappy, transferencia). Además se guarda el precio de cada producto del pedido: la rentabilidad por producto reparte la venta por precio y avisa cuántos pedidos siguen aproximados.", modulo: "tienda-reporteria", href: "/tienda-reporteria/resumen" },
   { fecha: "2026-12-24", titulo: "Reportería: las pantallas siguen el diseño de Administración", texto: "Pedidos abre con las cifras del mes, el ciclo completo a la izquierda, ocho alertas en «Por revisar» y fechas Desde y Hasta. Envíos dice de dónde sale cada costo. Cobros junta lo que falta por acreditar por depósito. Resumen compara las tres tiendas y suma la rentabilidad por producto; el resultado ya resta los reembolsos. Todas las tablas se descargan en Excel.", modulo: "tienda-reporteria", href: "/tienda-reporteria" },
