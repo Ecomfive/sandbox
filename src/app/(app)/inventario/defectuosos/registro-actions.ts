@@ -109,10 +109,11 @@ export async function anularDiferencia(id: string): Promise<{ error?: string }> 
   const usuario = await requireModuloEscritura("inventario");
   if (!ES_UUID(id)) return { error: "Registro no válido." };
   const supabase = createServiceClient();
-  const { data: f, error } = await supabase.from("wms_diferencias").select("id, numero, creado_por, bodega_id, producto, unidades, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en, anulado_en, sku_maestro_id, en_danado").eq("id", id).maybeSingle();
+  const { data: f, error } = await supabase.from("wms_diferencias").select("id, numero, origen, creado_por, bodega_id, producto, unidades, reclamo_resultado, merma_aprobada_en, movimiento_id, cobrado_en, anulado_en, sku_maestro_id, en_danado").eq("id", id).maybeSingle();
   if (error) return { error: faltaTabla(error) ? SIN_MIGRACION_1035 : "No se pudo leer el registro." };
   if (!f) return { error: "Ese registro no existe." };
   if (f.anulado_en) return {};
+  if (f.origen === "baja_total") return { error: "Una baja de stock no se anula: para devolver las unidades haz una entrada en la ficha del producto." };
   if (f.creado_por !== usuario.id && alcanceInventario(usuario) !== "total") return { error: "Solo lo anula quien lo registró o la persona a cargo del inventario." };
   if (f.bodega_id && !(await puedeVerBodega(supabase, usuario.paisesPermitidos, f.bodega_id as string))) return { error: "No tienes acceso al país de ese registro." };
   if (f.reclamo_resultado || f.merma_aprobada_en || f.movimiento_id || f.cobrado_en) return { error: "Administración ya trabajó este registro: pídeles que lo devuelvan antes de anularlo." };

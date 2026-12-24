@@ -72,10 +72,9 @@ export function BajaTotal({ skuId, nombre, alGuardar }: { skuId: string; nombre:
       if ("error" in r) {
         setConfirmando(false);
         setError(r.error);
-        if ("hechos" in r && r.hechos) alGuardar();
         return;
       }
-      mostrarToast(`${n(r.unidades)} ${r.unidades === 1 ? "unidad dada" : "unidades dadas"} de baja.`);
+      mostrarToast(`${n(r.unidades)} ${r.unidades === 1 ? "unidad dada" : "unidades dadas"} de baja. Quedó anotado en Defectuosos.`);
       setAbierto(false);
       alGuardar();
     });
@@ -100,7 +99,7 @@ export function BajaTotal({ skuId, nombre, alGuardar }: { skuId: string; nombre:
             <>
               <p className="m-0 text-[13px] text-muted-foreground">
                 Deja en cero el stock de {datos.producto.conVariantes ? "todas las variantes" : "este producto"} en las bodegas que elijas. Lo reservado para pedidos, dañado, retenido o en inspección no se toca: se resuelve en su propio lugar.
-                Queda un ajuste por {datos.producto.conVariantes ? "variante" : "producto"} con el motivo, en el historial.
+                Cada {datos.producto.conVariantes ? "variante" : "producto"} y bodega queda anotado en la pestaña Defectuosos, con el motivo y tu nombre.
               </p>
               <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
                 <legend className={`${labelClassSm} mb-1`}>Bodegas</legend>

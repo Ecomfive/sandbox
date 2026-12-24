@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asumeDe, estadoDeCaso, leerMerma, leerRegistro, lineasParaLibro, motivoDeOrigen, motivosPara, noMueveInventario, origenesDe, pideFoto, rutasDePruebas, saleDelFisico, soloEnPanama, tratamientoDe } from "./diferencias";
+import { asumeDe, esBajaTotal, estadoDeCaso, etiquetaMotivo, etiquetaOrigen, leerMerma, leerRegistro, lineasParaLibro, motivoDeOrigen, motivosPara, noMueveInventario, origenesDe, pideFoto, rutasDePruebas, saleDelFisico, soloEnPanama, tratamientoDe } from "./diferencias";
 
 const base = { origen: "recepcion", tienda: "ECOMFIVE", culpaNuestra: false };
 
@@ -153,4 +153,14 @@ test("reembolso sin retiro: de otra tienda es merma a cargo de la tienda del ped
   assert.equal(soloEnPanama("reembolso_sin_retiro"), true);
   assert.ok(origenesDe("PA").some((o) => o.id === "reembolso_sin_retiro"));
   assert.ok(!origenesDe("CR").some((o) => o.id === "reembolso_sin_retiro"));
+});
+
+test("baja de stock: se ve en el registro con su nombre, no se puede registrar a mano y no es una pérdida para Finanzas", () => {
+  assert.equal(esBajaTotal("baja_total"), true);
+  assert.equal(etiquetaOrigen("baja_total"), "Baja de stock");
+  assert.equal(etiquetaMotivo("baja_total"), "Baja de stock");
+  assert.ok(!origenesDe("PA").some((o) => (o.id as string) === "baja_total"));
+  assert.ok(!origenesDe("CR").some((o) => (o.id as string) === "baja_total"));
+  assert.equal(soloEnPanama("baja_total"), false);
+  assert.equal(tratamientoDe({ origen: "baja_total", motivo: "baja_total", tienda: "ECOMFIVE", culpaNuestra: false, costo: 5, unidadesDelCaso: 100 }), "informativo");
 });

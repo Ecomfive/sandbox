@@ -18,7 +18,13 @@ export const ORIGENES = [
 ] as const;
 export type Origen = (typeof ORIGENES)[number]["id"];
 export const esOrigen = (v: unknown): v is Origen => ORIGENES.some((o) => o.id === v);
-export const etiquetaOrigen = (v: string) => ORIGENES.find((o) => o.id === v)?.etiqueta ?? v;
+/**
+ * «Baja de stock» (24 dic 2026, migración 1214): lo que deja «Dar de baja todo» en la ficha de un producto. No se registra a mano (no está en `ORIGENES`) ni es una merma para Finanzas:
+ * solo queda a la vista en el registro de Defectuosos, con su bodega y su motivo, y no se anula (no devuelve unidades).
+ */
+export const ORIGEN_BAJA_TOTAL = "baja_total";
+export const esBajaTotal = (v: string) => v === ORIGEN_BAJA_TOTAL;
+export const etiquetaOrigen = (v: string) => (esBajaTotal(v) ? "Baja de stock" : (ORIGENES.find((o) => o.id === v)?.etiqueta ?? v));
 /** Como se lee al elegirlo. */
 export const etiquetaLargaOrigen = (v: string) => (v === "reembolso_sin_retiro" ? "Reembolso sin retiro (el cliente se queda el producto)" : v === "perdida" ? "Faltante o pérdida en bodega / depósito externo" : v === "uso_interno" ? "Sacado para fotos o uso interno" : v === "otro" ? "Otro (explícalo en la nota)" : etiquetaOrigen(v));
 
@@ -54,11 +60,12 @@ export const MOTIVOS = [
   { id: "uso_interno", etiqueta: "Fotos o uso interno" },
   { id: "otro", etiqueta: "Otro" },
   { id: "sin_retiro", etiqueta: "Reembolso sin retiro" },
+  { id: "baja_total", etiqueta: "Baja de stock" },
 ] as const;
 export type Motivo = (typeof MOTIVOS)[number]["id"];
 export const esMotivo = (v: unknown): v is Motivo => MOTIVOS.some((m) => m.id === v);
 export const etiquetaMotivo = (v: string) => MOTIVOS.find((m) => m.id === v)?.etiqueta ?? v;
-export const MOTIVO_CORTO: Record<Motivo, string> = { lote_parcial: "Lote parcial", faltante: "Faltante", danado: "Dañado", de_mas: "De más", cambiado: "Producto cambiado", vencido: "Vencido", uso_interno: "Uso interno", otro: "Otro", sin_retiro: "Sin retiro" };
+export const MOTIVO_CORTO: Record<Motivo, string> = { lote_parcial: "Lote parcial", faltante: "Faltante", danado: "Dañado", de_mas: "De más", cambiado: "Producto cambiado", vencido: "Vencido", uso_interno: "Uso interno", otro: "Otro", sin_retiro: "Sin retiro", baja_total: "Baja de stock" };
 
 /** Los motivos que explican una diferencia entre «Llegaron» y «Pedidas» (lo dañado se cuenta aparte, en su casilla). */
 export const MOTIVOS_DE_CONTEO: Motivo[] = ["lote_parcial", "faltante", "de_mas", "cambiado"];
@@ -217,6 +224,7 @@ export interface ParaClasificar {
  * (a menos que el daño haya sido por mal empaquetado nuestro).
  */
 export function tratamientoDe(d: ParaClasificar): Tratamiento {
+  if (esBajaTotal(d.origen)) return "informativo";
   if (d.asume) return "merma";
   if (d.tienda === "Clicksi" && d.origen !== "recepcion" && !d.culpaNuestra) return "cobrar";
   if (d.origen !== "recepcion") return "merma";

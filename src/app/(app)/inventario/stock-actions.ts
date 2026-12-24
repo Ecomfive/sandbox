@@ -715,10 +715,10 @@ export async function resumenBajaTotal(skuId: unknown): Promise<ResumenBajaTotal
 
 /**
  * Da de baja todo el stock de un producto y de sus variantes en las bodegas elegidas (23 dic 2026, pedido de Jhokser): un ajuste por variante (y lote) que deja el físico en cero, con el
- * mismo motivo en todos. Solo sale lo que no tiene otro destino (lo reservado, dañado, retenido o en inspección se queda). `visto` es lo que la persona vio en la vista previa: si cambió, no
- * se hace nada. Si un movimiento falla, se detiene y dice cuántos ya salieron (cada uno es atómico).
+ * mismo motivo en todos y una línea por variante y bodega en el registro de Defectuosos (`wms_baja_total`, migración 1214: todo o nada). Solo sale lo que no tiene otro destino (lo reservado, dañado, retenido o
+ * en inspección se queda). `visto` es lo que la persona vio en la vista previa: si cambió, no se hace nada.
  */
-export async function darDeBajaStockTotal(datos: { skuId: unknown; bodegaIds: unknown; motivo: unknown; visto: unknown }): Promise<{ ok: true; unidades: number; movimientos: number } | { error: string; hechos?: number }> {
+export async function darDeBajaStockTotal(datos: { skuId: unknown; bodegaIds: unknown; motivo: unknown; visto: unknown }): Promise<{ ok: true; unidades: number; movimientos: number; registros: number } | { error: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   if (typeof datos.skuId !== "string" || !ES_ID(datos.skuId)) return { error: "SKU no válido." };
   const bodegaIds = Array.isArray(datos.bodegaIds) ? [...new Set(datos.bodegaIds.filter((b): b is string => typeof b === "string" && ES_ID(b)))] : [];
@@ -743,30 +743,30 @@ export async function darDeBajaStockTotal(datos: { skuId: unknown; bodegaIds: un
   if (total === 0) return { error: "No hay nada que dar de baja en esas bodegas." };
   if (total !== visto) return { error: `Mientras revisabas, el stock cambió: ahora saldrían ${total.toLocaleString("es-PA")} unidades (viste ${visto.toLocaleString("es-PA")}). Cierra y vuelve a abrir.` };
 
-  let hechos = 0;
-  for (const o of operaciones) {
-    const { error } = await supabase.rpc("wms_registrar_movimiento", {
-      p_sku: o.skuId,
-      p_bodega: o.bodegaId,
-      p_tipo: "ajuste",
-      p_cantidad: -o.unidades,
-      p_origen: "manual",
-      p_referencia: "Baja total",
-      p_motivo: m.motivo,
-      p_usuario: usuario.id,
-      p_lote: o.loteId,
-    });
-    if (error) return { error: `${errorDeBase(error.message, "No se pudo dar de baja una de las variantes.")}${hechos ? ` Ya salieron ${hechos.toLocaleString("es-PA")} movimientos: abre la baja otra vez para ver lo que falta.` : ""}`, hechos };
-    hechos++;
+  // Un solo paso en la base: restar de cada variante (y lote) y dejar su línea en el registro de Defectuosos, todo o nada.
+  const nombreDe = new Map(plan.lineas.map((l) => [l.skuId, `${l.codigo} · ${plan.producto.nombre}${l.variante ? ` · ${l.variante}` : ""}`]));
+  const { data: hecho, error } = await supabase.rpc("wms_baja_total", {
+    p_operaciones: operaciones.map((o) => ({ sku: o.skuId, bodega: o.bodegaId, lote: o.loteId, unidades: o.unidades, producto: nombreDe.get(o.skuId) ?? plan.producto.codigo })),
+    p_motivo: m.motivo,
+    p_usuario: usuario.id,
+    p_nombre: usuario.nombre || usuario.email,
+  });
+  if (error || !hecho) {
+    if (error && /schema cache|Could not find the function/i.test(error.message)) return { error: "Falta correr la migración 1214 (baja total en Defectuosos) en Supabase." };
+    return { error: errorDeBase(error?.message ?? "", "No se pudo dar de baja el stock. No se movió nada.") };
   }
+  const r = hecho as { registros?: number; movimientos?: number };
+  const hechos = Number(r.movimientos ?? operaciones.length);
+  const registros = Number(r.registros ?? 0);
   await registrarAuditoria({
     accion: "baja_total_inventario",
     entidad: "skus_maestros",
     entidadId: datos.skuId,
-    detalle: `${plan.producto.codigo}: ${total.toLocaleString("es-PA")} unidades en ${operaciones.length} movimientos (${bodegaIds.length} ${bodegaIds.length === 1 ? "bodega" : "bodegas"}): ${m.motivo}`.slice(0, 1000),
+    detalle: `${plan.producto.codigo}: ${total.toLocaleString("es-PA")} unidades en ${hechos} movimientos (${bodegaIds.length} ${bodegaIds.length === 1 ? "bodega" : "bodegas"}), anotadas en Defectuosos: ${m.motivo}`.slice(0, 1000),
     antes: { Físico: String(plan.lineas.filter((l) => elegidas.has(l.bodegaId)).reduce((s, l) => s + l.fisico, 0)) },
     despues: { Físico: String(plan.lineas.filter((l) => elegidas.has(l.bodegaId)).reduce((s, l) => s + l.queda, 0)) },
   });
   revalidatePath("/inventario");
-  return { ok: true, unidades: total, movimientos: hechos };
+  revalidatePath("/inventario/defectuosos");
+  return { ok: true, unidades: total, movimientos: hechos, registros };
 }

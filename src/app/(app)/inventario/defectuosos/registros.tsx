@@ -15,7 +15,7 @@ import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
 import { formatearFecha } from "@/lib/formato";
 import { AlertaIcon, InventarioIcon, ProductoIcon } from "@/lib/nav-icons";
-import { MOTIVO_CORTO, tiendasDeDiferencia, esOrigenDePerdida, esSinRetiro, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, soloEnPanama, type Motivo } from "@/lib/wms/diferencias";
+import { MOTIVO_CORTO, tiendasDeDiferencia, esBajaTotal, esOrigenDePerdida, esSinRetiro, etiquetaLargaOrigen, etiquetaOrigen, numeroDiferencia, origenesDe, saleDelFisico, soloEnPanama, type Motivo } from "@/lib/wms/diferencias";
 import { anularDiferencia, prepararPruebasDiferencia, registrarDefectuoso } from "./registro-actions";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
@@ -110,13 +110,13 @@ export function RegistrosDefectuosos({ registros, opciones, bodegas, puedeEscrib
                     {r.compra && <span className="block text-xs text-muted-foreground">{r.compra}</span>}
                   </td>
                   <td className={claseCeldaColumna}>
-                    {r.tienda}
+                    {esBajaTotal(r.origen) ? "—" : r.tienda}
                     {r.pedido && <span className="block text-xs text-muted-foreground">Pedido {r.pedido}{r.guia ? ` · guía ${r.guia}` : ""}</span>}
                   </td>
                   <td className={claseCeldaColumna}>{r.producto}</td>
                   <td className={`${claseCeldaColumna} text-right tabular-nums font-semibold`}>{r.unidades.toLocaleString("es-PA")}</td>
                   <td className={claseCeldaColumna}>
-                    {!soloEnPanama(r.origen) && <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>}
+                    {!soloEnPanama(r.origen) && !esBajaTotal(r.origen) && <Badge tone={r.motivo === "danado" ? "warning" : "neutral"}>{MOTIVO_CORTO[r.motivo as Motivo] ?? r.motivo}</Badge>}
                     {r.descripcion && <span className="mt-0.5 block text-xs">{r.descripcion}</span>}
                   </td>
                   <td className={claseCeldaColumna}>

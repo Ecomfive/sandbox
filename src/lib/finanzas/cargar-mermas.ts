@@ -50,7 +50,7 @@ const COLUMNAS =
 export async function cargarMermas(supabase: SupabaseClient, opciones: { conPruebas?: boolean } = {}): Promise<{ casos: CasoMerma[] } | { error: string }> {
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", "PA").maybeSingle();
   if (!pais?.id) return { error: "No se encontró Panamá en los países." };
-  const r = await traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("wms_diferencias").select(COLUMNAS).eq("pais_id", pais.id).is("anulado_en", null).order("numero", { ascending: false }).range(d, h));
+  const r = await traerTodasConError<Record<string, unknown>>((d, h) => supabase.from("wms_diferencias").select(COLUMNAS).eq("pais_id", pais.id).is("anulado_en", null).neq("origen", "baja_total").order("numero", { ascending: false }).range(d, h));
   if (r.error) return { error: "Falta correr en Supabase la migración 1035 (dañados y mermas) o la 1072 (pérdidas al libro)." };
   const filas = r.data ?? [];
 

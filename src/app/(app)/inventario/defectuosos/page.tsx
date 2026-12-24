@@ -164,7 +164,7 @@ export default async function DefectuososPage() {
     por: (r.creado_por_nombre as string | null) ?? null,
     pruebas: leerPruebas(r.pruebas).flatMap((p) => (firmas.has(p.ruta) ? [{ url: firmas.get(p.ruta)!, video: p.video }] : [])),
     anulado: !!r.anulado_en,
-    anulable: puedeRegistrar && (r.creado_por === usuario.id || puedeTransferir) && !r.reclamo_resultado && !r.merma_aprobada_en && !r.movimiento_id && !r.cobrado_en,
+    anulable: puedeRegistrar && r.origen !== "baja_total" && (r.creado_por === usuario.id || puedeTransferir) && !r.reclamo_resultado && !r.merma_aprobada_en && !r.movimiento_id && !r.cobrado_en,
   }));
 
   return (
