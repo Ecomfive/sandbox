@@ -45,7 +45,7 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
   // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat). Va a la vez que lo demás (21 dic 2026).
   const leerTiendasChat = async () =>
     usuario.modulos.includes("tienda-pedidos")
-      ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
+      ? (await tiendasDeLaPersona(supabase, (await getPaisActual(supabase)).id, undefined, true)).tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))
       : [];
   const [{ filas, faltaMigracion }, cierres, ultimaMonday, tiendasChat] = await Promise.all([
     cargarCiudad(supabase, desde, hasta, archivados),

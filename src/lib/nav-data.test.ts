@@ -235,7 +235,7 @@ test("Tablero de tiendas (Desempeño) pide su propio permiso", () => {
   assert.equal(encontrarSeccionActiva("/tienda-tablero", areas), "Desempeño");
 });
 
-test("Operación se reparte en cinco grupos por tipo de trabajo (22 dic 2026)", () => {
+test("Operación se reparte en grupos por tipo de trabajo (22 dic 2026; clientes de fulfillment, 24 dic)", () => {
   const op = area("Operación")!;
   assert.ok(!op.frentes);
   const menu = colapsarGestionDeIds([op], { plataforma: "dropi", codigoPais: "PA", modulos: null })[0];
@@ -245,6 +245,7 @@ test("Operación se reparte en cinco grupos por tipo de trabajo (22 dic 2026)", 
       ["Productos y canales", ["Producto", "Gestión de IDs", "Tiendas Shopify"]],
       ["Compras e importación", ["Compras", "Llegadas a puerto"]],
       ["Bodega e inventario", ["Inventario", "Inventario despacho", "Comunicación despacho", "Alertas de inventario", "Bodegas", "Ubicaciones"]],
+      ["Clientes de fulfillment", ["Cuentas de clientes"]],
       ["Pedidos y despacho", ["Pedidos de tienda", "Envíos Delivery", "Despacho"]],
       ["Reportería y cierres", ["Reportería de pedidos", "Reportería Dropi"]],
     ]

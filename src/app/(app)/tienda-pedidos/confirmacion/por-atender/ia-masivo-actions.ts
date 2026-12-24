@@ -52,7 +52,7 @@ export async function prenderIAConfirmados(tiendaId: string | null, soloVer: boo
   if (!esAdministrador(usuario)) return { error: "Solo un administrador puede prender la IA de varios chats." };
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
-  const cargadas = await cargarTiendas(supabase, pais.id);
+  const cargadas = await cargarTiendas(supabase, pais.id, tiendaId ?? undefined);
   const tiendas = cargadas.tiendas.filter((t) => !tiendaId || t.id === tiendaId);
   if (!tiendas.length) return { error: "No se encontró la tienda." };
   const fuente = await fuenteFinanzas(supabase, tiendas, pais.codigo);

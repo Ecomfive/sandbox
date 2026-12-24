@@ -1,3 +1,4 @@
+import { unidadesDeClientes } from "@/lib/tienda/clientes-fulfillment";
 import Link from "next/link";
 import { claseCifra } from "@/components/af4/estilos-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
@@ -55,7 +56,13 @@ export default async function PanelHoyPage() {
 
   const [ventasR, posicionR, saldosR, dropiR, semanasR, cierresR, eerrR, alertasR] = await Promise.all([
     puede("ventas-tiendas")
-      ? (lista ? supabase.from("ven_ordenes").select("total, estado_entrega").eq("fecha", ayer).in("unidad_id", lista) : supabase.from("ven_ordenes").select("total, estado_entrega").eq("fecha", ayer)).limit(5000)
+      ? unidadesDeClientes(supabase).then((clientes) => {
+          // Las órdenes de clientes de fulfillment (ClickSi) no son ventas nuestras.
+          let q = supabase.from("ven_ordenes").select("total, estado_entrega").eq("fecha", ayer);
+          if (lista) q = q.in("unidad_id", lista);
+          if (clientes.length) q = q.not("unidad_id", "in", `(${clientes.map((c) => c.id).join(",")})`);
+          return q.limit(5000);
+        })
       : nulo,
     conPosicion ? cargarPosicion(supabase, hoy).catch(() => null) : nulo,
     puede("cuentas-por-cobrar") ? supabase.from("saldos_wallet").select("pais_id, monto, fecha, plataformas!inner(nombre), paises!inner(codigo)").ilike("plataformas.nombre", "dropi%").neq("paises.codigo", "CR").order("fecha", { ascending: false }).limit(50) : nulo,

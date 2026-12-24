@@ -34,7 +34,7 @@ export default async function VentasTiendasPage({
   const supabase = createServiceClient();
   // Sin `?tienda=` arranca con la tienda global de la barra de arriba.
   const selTienda = await paramsConTienda(supabase, await searchParams, "tienda");
-  const datos = await cargarDatosPagina(supabase, selTienda.params);
+  const datos = await cargarDatosPagina(supabase, selTienda.params, { sinClientes: true });
 
   if ("error" in datos) {
     return (
@@ -60,8 +60,8 @@ export default async function VentasTiendasPage({
   }
 
   const deTienda = tienda ? resumen.filter((r) => r.unidad_id === tienda.id) : resumen;
-  const ids = tienda ? [tienda.id] : datos.veTodo ? null : datos.unidades.map((u) => u.id);
-  const extras = await cargarExtras(supabase, { mes, ids, unidades: datos.unidades, veTodo: datos.veTodo });
+  const ids = tienda ? [tienda.id] : datos.veTodo && !datos.hayClientes ? null : datos.unidades.map((u) => u.id);
+  const extras = await cargarExtras(supabase, { mes, ids, todas: !tienda, unidades: datos.unidades, veTodo: datos.veTodo });
   const t = sumar(deTienda.filter((r) => r.periodo === mes));
   const porMes = agrupar(deTienda, (r) => r.periodo);
   const filasTienda: FilaTienda[] = [...agrupar(resumen.filter((r) => r.periodo === mes), (r) => r.unidad_id)].map(([id, x]) => ({

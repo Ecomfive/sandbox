@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useToast } from "@/components/ui/toast";
+import { RESERVA_AL_CONFIRMAR_HABILITADA, WMS_ACTIVO_DESDE } from "@/lib/wms/wms-activo";
 import { cambiarModoSalidas, revisarSalidasAhora } from "./actions";
 
 export interface TiendaVista {
@@ -59,7 +60,7 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
           </p>
           <p className="text-xs text-muted-foreground">
             Cuenta lo que sale desde el {t.desde.split("-").reverse().join("/")} ·{" "}
-            <span className={t.modo === "activo" ? "font-medium text-privado" : "font-medium"}>{t.modo === "activo" ? "Descuenta lo contado y reserva al confirmar" : "Descuenta lo ya contado; lo que no se ha contado solo se anota"}</span>
+            <span className={t.modo === "activo" ? "font-medium text-privado" : "font-medium"}>{t.modo === "activo" ? "Descuenta lo contado y reserva al confirmar" : WMS_ACTIVO_DESDE === null ? "Descuento automático apagado: solo se anota lo que saldría" : "Descuenta lo ya contado; lo que no se ha contado solo se anota"}</span>
           </p>
         </div>
         <dl className="flex gap-5 text-center text-xs text-muted-foreground">
@@ -82,9 +83,12 @@ function TarjetaTienda({ t, puedeCambiar }: { t: TiendaVista; puedeCambiar: bool
               {pendiente ? "Revisando…" : "Revisar ahora"}
             </button>
             {t.modo === "sombra" ? (
-              <button type="button" className={botonPrimario} disabled={pendiente} onClick={() => setConfirmando(true)}>
-                Activar reserva al confirmar
-              </button>
+              // El botón no se ve mientras `RESERVA_AL_CONFIRMAR_HABILITADA` esté apagado (hasta que termine la reportería).
+              RESERVA_AL_CONFIRMAR_HABILITADA && (
+                <button type="button" className={botonPrimario} disabled={pendiente} onClick={() => setConfirmando(true)}>
+                  Activar reserva al confirmar
+                </button>
+              )
             ) : (
               <button type="button" className={boton} disabled={pendiente} onClick={() => correr(() => cambiarModoSalidas(t.unidadId, "sombra"))}>
                 Quitar la reserva al confirmar

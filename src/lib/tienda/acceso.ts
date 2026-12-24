@@ -11,6 +11,7 @@ import { tiendasVisibles } from "@/lib/confirmacion-ia/acceso";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { SIN_ACCESO_TIENDA, SOLO_TODA_LA_EMPRESA } from "@/lib/finanzas/acceso-tienda";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
+import type { ConClientes } from "./clientes-fulfillment";
 import { tiendaElegida, type Tienda } from "./datos";
 import { mismaTiendaUnidad } from "./ordenes-finanzas";
 
@@ -24,8 +25,10 @@ export async function tiendasDeLaPersona(
   supabase: SupabaseClient,
   paisId: string,
   param: string | string[] | undefined,
+  // Un cliente de fulfillment solo entra si la dirección lo pide; Despacho y Envíos Delivery pasan true (lo físico es nuestro).
+  incluirClientes: ConClientes = param,
 ): Promise<{ tiendas: Tienda[]; tienda: Tienda | null; limitado: boolean; faltaMigracion: boolean }> {
-  const { tiendas, limitado, faltaMigracion } = await tiendasVisibles(supabase, paisId);
+  const { tiendas, limitado, faltaMigracion } = await tiendasVisibles(supabase, paisId, incluirClientes);
   const tienda = tiendaElegida(tiendas, param) ?? (limitado ? (tiendas[0] ?? null) : null);
   return { tiendas, tienda, limitado, faltaMigracion };
 }

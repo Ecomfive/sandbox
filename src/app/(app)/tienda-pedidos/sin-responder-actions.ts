@@ -35,7 +35,7 @@ export async function filasSinResponder(tiendaIds: string[], conLeidos = false):
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   // Solo las tiendas del país y de la persona (todas a la vez, no una tras otra).
-  const delPais = (await cargarTiendas(supabase, pais.id)).tiendas.filter((t) => ids.includes(t.id));
+  const delPais = (await cargarTiendas(supabase, pais.id, true)).tiendas.filter((t) => ids.includes(t.id));
   const permitidas = await Promise.all(delPais.map(async (t) => ((await sinAccesoATiendas(supabase, [t.id])) ? null : t)));
   const tiendas = permitidas.filter((t) => t !== null);
   if (!tiendas.length) return NADA;

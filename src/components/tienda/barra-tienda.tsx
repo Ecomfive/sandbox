@@ -95,12 +95,14 @@ function AvisoDatosFinanzas({ nombres, hasta, origen }: { nombres: string[]; has
 
 function AvisoSinConectar({ sinConectar }: { sinConectar: Tienda[] }) {
   const nombres = sinConectar.map((t) => t.nombre).join(", ");
+  // Un cliente de fulfillment se conecta desde su propia página, no desde Tiendas.
+  const soloClientes = sinConectar.every((t) => t.cliente);
   return (
     <p role="note" className="m-0 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-foreground">
       <b>{sinConectar.length === 1 ? `${nombres} todavía no está conectada a Shopify.` : `Todavía no están conectadas a Shopify: ${nombres}.`}</b> La pantalla ya está lista y
       se llena al conectarla. La conexión será <b>solo de lectura</b>: el sistema no cambia nada en Shopify ni en el despacho. Ver{" "}
-      <Link href="/tienda-tiendas" className="font-medium text-primario underline underline-offset-2">
-        Tiendas
+      <Link href={soloClientes ? "/clientes-fulfillment" : "/tienda-tiendas"} className="font-medium text-primario underline underline-offset-2">
+        {soloClientes ? "Clientes de fulfillment" : "Tiendas"}
       </Link>
       .
     </p>

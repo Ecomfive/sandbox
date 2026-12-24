@@ -27,7 +27,7 @@ export async function tiendasDeTodosLosPaises(supabase: SupabaseClient, permitid
   const todas: { tienda: Tienda; codigoPais: string }[] = [];
   for (const p of paises ?? []) {
     if (permitidos !== null && !puedeVerPais(permitidos, String(p.codigo))) continue;
-    const { tiendas } = await cargarTiendas(supabase, p.id as string);
+    const { tiendas } = await cargarTiendas(supabase, p.id as string, true);
     for (const t of tiendas) todas.push({ tienda: t, codigoPais: String(p.codigo) });
   }
   return todas;

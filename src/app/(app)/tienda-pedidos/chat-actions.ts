@@ -817,7 +817,7 @@ export async function pendientesWhatsapp(tiendaIds: string[], fresco?: boolean):
       }
       const [r, fuente] = await Promise.all([
         cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo),
-        cargarTiendas(supabase, pais.id).then((c) => fuenteFinanzas(supabase, c.tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)),
+        cargarTiendas(supabase, pais.id, true).then((c) => fuenteFinanzas(supabase, c.tiendas.filter((t) => tiendas.some((x) => x.id === t.id)), pais.codigo)),
       ]);
       // Los pedidos de cada cliente (por su número), para el número rojo de la lista: al navegador van los pedidos, no el teléfono.
       const { deChat } = await pedidosDeLosChats(supabase, r.sinResponder, fuente.unidadDe, pais.codigo);

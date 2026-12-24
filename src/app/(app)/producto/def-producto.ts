@@ -110,8 +110,8 @@ export interface FilaProducto {
   stockDropi: number | null;
   /** Si ya se contó en una bodega propia del país (Levantamiento): las etiquetas «Stock actualizado» y «WMS» (24 dic 2026); null si nunca. Un test o un pack no lo lleva. */
   wms?: WmsDeProducto | null;
-  /** Si tiene variantes que ya se contaron: cuántas, de cuántas y en qué bodega. */
-  wmsVariantes?: { activas: number; total: number; bodega: string } | null;
+  /** Si tiene variantes que ya se contaron: cuántas se contaron, cuántas tienen el WMS encendido, de cuántas y en qué bodega. */
+  wmsVariantes?: { contadas: number; activas: number; total: number; bodega: string } | null;
 }
 
 /** Un test del producto en Test productos, con sus métricas (null = sin dato). */
