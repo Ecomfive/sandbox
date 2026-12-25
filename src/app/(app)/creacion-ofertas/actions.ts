@@ -4,13 +4,21 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { primeroLibre, sugerirSku } from "@/lib/wms/sugerir-sku";
 import { requireModuloEscritura } from "@/lib/auth";
+import { pedirIA, proveedorTexto } from "@/lib/publicaciones/ia/proveedor";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { costoGuardado, leerCostoAlibaba, pedidoCostoAlibaba, precioBajoElMinimo, sugerirPrecio, type CostoAlibaba } from "@/lib/testing/oferta-alibaba";
+import { datosParaPrecio } from "@/lib/testing/oferta-alibaba-datos";
 
 const RUTA = "/creacion-ofertas";
 const MODULO = "creacion-ofertas";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_OFERTAS = 3;
+const SIN_IA = "Falta conectar una IA de texto (OPENAI_API_KEY o ANTHROPIC_API_KEY en Vercel).";
+const SELECCION = "wms_seleccion_productos";
+const FALTA_1221 = "Falta correr la migración 1221 (oferta desde Alibaba).";
+/** Cada búsqueda cuesta: no se repite la del mismo producto antes de esto. */
+const ESPERA_BUSQUEDA_MS = 60_000;
 
 /** Comprueba que la fila de Selección exista y sea de un país que la persona ve. */
 async function filaPermitida(seleccionId: string, permitidos: string[] | null) {
@@ -47,6 +55,14 @@ export async function guardarOferta(datos: {
   const supabase = createServiceClient();
   const valores = { nombre, unidades, precio: precio === null ? null : Math.round(precio * 100) / 100, notas, actualizado_en: new Date().toISOString() };
 
+  let anterior: number | null = null;
+  if (datos.id && valores.precio !== null) {
+    const { data: guardada } = await supabase.from("wms_seleccion_ofertas").select("precio").eq("id", datos.id).eq("seleccion_id", fila.id).maybeSingle();
+    anterior = guardada?.precio === null || guardada?.precio === undefined ? null : Number(guardada.precio);
+  }
+  const bajo = precioBajoElMinimo(valores.precio, anterior);
+  if (bajo) return { error: bajo };
+
   if (datos.id) {
     const { error } = await supabase.from("wms_seleccion_ofertas").update(valores).eq("id", datos.id).eq("seleccion_id", fila.id);
     if (error) return { error: "No se pudo guardar la oferta." };
@@ -68,6 +84,63 @@ export async function guardarOferta(datos: {
   revalidatePath(RUTA);
   revalidatePath("/seleccion-productos");
   return { id: data.id };
+}
+
+/**
+ * «Buscar en Alibaba»: la IA busca cuánto cuesta el producto en China, lo guarda en su fila de Selección (el costo del proveedor no se toca) y saca el precio de venta, desde US$34,99. Si el
+ * producto no tiene ninguna oferta y el costo quedó comprobado, arma la primera; lo que ya escribió una persona nunca se cambia. Tarda de 30 a 150 segundos.
+ */
+export async function buscarCostoAlibaba(seleccionId: string): Promise<{ error?: string; costo?: CostoAlibaba; ofertaCreada?: boolean }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (typeof seleccionId !== "string" || !UUID.test(seleccionId)) return { error: "Producto no válido." };
+  const permitida = await filaPermitida(seleccionId, usuario.paisesPermitidos);
+  if (!permitida) return { error: "El producto ya no existe o no es de tus países." };
+  const supabase = createServiceClient();
+  // La columna se comprueba antes de gastar en la IA.
+  const { data: fila, error: errorFila } = await supabase.from(SELECCION).select("id, nombre, pais_id, categoria, notas, foto_url, estado, alibaba").eq("id", permitida.id).maybeSingle();
+  if (errorFila) return { error: /alibaba/i.test(errorFila.message) ? FALTA_1221 : "No se pudo leer el producto." };
+  if (!fila) return { error: "El producto ya no existe." };
+  if (fila.estado !== "crear_oferta") return { error: "Solo se busca el costo de un producto en «Crear oferta»." };
+  const previo = costoGuardado(fila.alibaba);
+  if (previo && Date.now() - Date.parse(previo.buscadoEn) < ESPERA_BUSQUEDA_MS) return { error: "Se acaba de buscar. Espera un minuto antes de repetir." };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
+
+  const pedido = { ...pedidoCostoAlibaba(fila), verConsultadas: true };
+  const consumo = { operacion: "costo_alibaba", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: fila.id };
+  const foto = typeof fila.foto_url === "string" && /^https:\/\//i.test(fila.foto_url) ? [fila.foto_url] : [];
+  let r = await pedirIA({ ...pedido, imagenes: foto }, true, consumo);
+  // Una foto que la IA no puede abrir no debe dejar sin costo al producto: se pide otra vez sin ella.
+  if ("error" in r && foto.length && /image|imagen|url|download/i.test(r.error)) r = await pedirIA({ ...pedido, imagenes: [] }, true, consumo);
+  if ("error" in r) return { error: r.error };
+  const vistas = [...(r.consultadas ?? []), ...r.fuentes.map((f) => f.url)];
+  const leido = leerCostoAlibaba(r.texto, vistas, { en: new Date().toISOString(), por: usuario.nombre || usuario.email });
+  if (!leido) return { error: "No se encontró un anuncio del mismo producto en Alibaba. Prueba con un nombre que diga qué es (por ejemplo «colágeno en cápsulas») o escribe la oferta a mano." };
+
+  const d = await datosParaPrecio(supabase, String(fila.pais_id), String(fila.nombre), (fila.categoria as string | null) ?? null);
+  const costo: CostoAlibaba = { ...leido, sugerido: sugerirPrecio(leido.costo, d.factor, d.costos, d.entrega, d.suplemento) };
+  const { error } = await supabase.from(SELECCION).update({ alibaba: costo, actualizado_en: new Date().toISOString() }).eq("id", fila.id);
+  if (error) return { error: "No se pudo guardar el costo de Alibaba." };
+
+  let ofertaCreada = false;
+  if (costo.sugerido && costo.confiable) {
+    const { data: hay } = await supabase.from("wms_seleccion_ofertas").select("id").eq("seleccion_id", fila.id).limit(1);
+    if (hay && !hay.length) {
+      // `unique (seleccion_id, orden)`: si alguien creó una mientras tanto, esta no entra.
+      const { error: errorOferta } = await supabase
+        .from("wms_seleccion_ofertas")
+        .insert({ seleccion_id: fila.id, orden: 1, nombre: "1 unidad", unidades: 1, precio: costo.sugerido.precio, notas: "Precio sugerido por el costo en Alibaba", creado_por: usuario.id });
+      ofertaCreada = !errorOferta;
+    }
+  }
+  await registrarAuditoria({
+    accion: "costo_alibaba_seleccion",
+    entidad: SELECCION,
+    entidadId: fila.id,
+    detalle: `Costo estimado en Alibaba US$${costo.costo.toFixed(2)} (${costo.anuncios.length} anuncios)${costo.sugerido ? ` · precio sugerido US$${costo.sugerido.precio.toFixed(2)}` : ""}${ofertaCreada ? " · oferta 1 creada" : ""}`,
+  });
+  revalidatePath(RUTA);
+  revalidatePath("/seleccion-productos");
+  return { costo, ofertaCreada };
 }
 
 /** Quita una oferta de un producto. */

@@ -2,7 +2,7 @@
 // en vez de la de OpenAI. Cómo se arma el pedido a la API de Messages (con búsqueda en internet y fotos) y cómo se lee la respuesta, sin
 // red para poder probarlo. La llamada vive en `proveedor.ts` (solo servidor, clave `ANTHROPIC_API_KEY`).
 
-import type { EntradaTexto, Fuente, RespuestaTexto, UsoTexto } from "./openai";
+import { conConsultadas, type EntradaTexto, type Fuente, type RespuestaTexto, type UsoTexto } from "./openai";
 
 /** El modelo por defecto (se cambia con `ANTHROPIC_MODEL`). */
 export const MODELO_CLAUDE = "claude-sonnet-5-5";
@@ -36,7 +36,9 @@ export function extraerMensaje(json: unknown): RespuestaTexto {
   if (raiz.type === "error" && raiz.error && typeof raiz.error === "object") return { error: mensajeErrorClaude(0, String((raiz.error as Record<string, unknown>).message ?? "")) };
   const partes: string[] = [];
   const fuentes = new Map<string, Fuente>();
+  const vistas: unknown[] = [];
   for (const b of Array.isArray(raiz.content) ? (raiz.content as Record<string, unknown>[]) : []) {
+    if (b.type === "web_search_tool_result" && Array.isArray(b.content)) vistas.push(...b.content.map((x) => (x as { url?: unknown } | null)?.url));
     if (b.type !== "text" || typeof b.text !== "string") continue;
     partes.push(b.text);
     for (const c of Array.isArray(b.citations) ? (b.citations as Record<string, unknown>[]) : []) {
@@ -45,7 +47,7 @@ export function extraerMensaje(json: unknown): RespuestaTexto {
   }
   const texto = partes.join("\n").trim();
   if (!texto) return { error: raiz.stop_reason === "max_tokens" ? "La IA no alcanzó a terminar. Vuelve a intentar." : "La IA no devolvió ninguna respuesta." };
-  return { texto, fuentes: [...fuentes.values()].slice(0, 10) };
+  return { texto, fuentes: [...fuentes.values()].slice(0, 10), ...conConsultadas(vistas) };
 }
 
 const entero = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);

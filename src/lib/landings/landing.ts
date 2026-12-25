@@ -83,6 +83,9 @@ export interface ContenidoLanding {
   secciones: Seccion[];
 }
 
+/** Frases que Meta suele rechazar en anuncios (promesas de salud o de resultados): se avisan en el paso Textos. */
+export const PROMESAS = /\b(curar?|cura|sanar?|adelgaz\w*|bajar? de peso|quema grasa|insomnio|dormir mejor|garantizad\w*|100 ?% efectiv\w*|resultados? inmediatos?|m[eé]dic\w*)\b/i;
+
 export const MAX_BENEFICIOS = 4;
 export const MAX_PREGUNTAS = 6;
 export const MAX_RESENAS = 6;

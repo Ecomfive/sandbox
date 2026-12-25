@@ -4,11 +4,15 @@ import { requireModulo } from "@/lib/auth";
 import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { cargarOrigenes, COLUMNAS_ORIGEN } from "@/lib/testing/origen-seleccion-datos";
 import { createServiceClient } from "@/lib/supabase/server";
+import { costoGuardado } from "@/lib/testing/oferta-alibaba";
 import { VistaOfertas, type ProductoOferta } from "./vista-ofertas";
 
 export const metadata = { title: "Creación de ofertas" };
 
 export const dynamic = "force-dynamic";
+
+// «Buscar en Alibaba» tarda hasta dos minutos y medio (la acción corre en esta página), y se repite sin la foto si la IA no la puede abrir.
+export const maxDuration = 300;
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -34,6 +38,10 @@ export default async function CreacionOfertasPage() {
     ? await supabase.from("wms_seleccion_ofertas").select("id, seleccion_id, orden, nombre, unidades, precio, notas").in("seleccion_id", ids).order("orden")
     : { data: [], error: null };
 
+  // Aparte, para que la pantalla cargue igual si falta la migración 1221.
+  const { data: deAlibaba } = ids.length ? await supabase.from("wms_seleccion_productos").select("id, alibaba").in("id", ids) : { data: [] };
+  const alibaba = new Map((deAlibaba ?? []).map((f) => [f.id as string, costoGuardado(f.alibaba)]));
+
   if (error || errorOfertas) {
     return (
       <Pagina ancho="media" className="flex flex-col gap-6">
@@ -57,6 +65,7 @@ export default async function CreacionOfertasPage() {
     costo: num(f.costo_proveedor),
     precioReferencia: num(f.precio_venta),
     url: f.url_pagina,
+    alibaba: alibaba.get(f.id) ?? null,
     ofertas: (ofertas ?? [])
       .filter((o) => o.seleccion_id === f.id)
       .map((o) => ({ id: o.id, orden: o.orden, nombre: o.nombre, unidades: o.unidades, precio: num(o.precio), notas: o.notas })),

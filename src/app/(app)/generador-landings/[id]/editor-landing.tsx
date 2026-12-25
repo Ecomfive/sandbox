@@ -20,6 +20,7 @@ import {
   MAX_PREGUNTAS,
   MAX_RESENAS,
   numeroLanding,
+  PROMESAS,
   type ContenidoLanding,
   type EspacioImagen,
   type LecturaReferencia,
@@ -27,7 +28,8 @@ import {
 import type { DatosShopify } from "@/lib/landings/shopify";
 import { CerrarIcon } from "@/lib/nav-icons";
 import { supabase } from "@/lib/supabase/client";
-import { analizarReferencia, eliminarLanding, enviarAShopify, generarImagenLanding, publicarEnShopify, guardarImagenLanding, guardarLanding, prepararSubidaImagenLanding, quitarImagenLanding } from "../actions";
+import type { GuionLanding } from "@/lib/landings/textos-videos";
+import { analizarReferencia, eliminarLanding, enviarAShopify, escribirTextosDeVideos, leerVideoDeLanding, generarImagenLanding, publicarEnShopify, guardarImagenLanding, guardarLanding, prepararSubidaImagenLanding, quitarImagenLanding } from "../actions";
 import { BajarIcon, BolsaIcon, ChispaIcon, ClonarIcon, DesdeCeroIcon, OjoIcon, OjoTachadoIcon, RepetirIcon, SiguienteIcon, SubirArchivoIcon, SubirIcon } from "./iconos-landing";
 import { PanelVentas } from "@/components/testing/panel-ventas";
 import { notaDeAngulo, type SenalesDeVentas, type SenalVenta } from "@/lib/testing/senales-ventas";
@@ -55,6 +57,10 @@ export interface LandingEditor {
   contenido: ContenidoLanding;
   imagenes: Record<EspacioImagen, ImagenEditor>;
   fotosProveedor: { ruta: string; url: string | null }[];
+  /** De qué ángulo y de cuántos videos salieron los textos; null si se escribieron a mano. */
+  guion: GuionLanding | null;
+  /** Los videos elegidos para el test del producto. */
+  videosElegidos: number;
   /** El producto en Shopify, si ya se envió. */
   shopify: DatosShopify | null;
 }
@@ -75,8 +81,6 @@ interface Editable {
 const PASOS = ["Producto", "Imágenes", "Textos", "Secciones", "Publicar"] as const;
 const MAX_BYTES = 10 * 1024 * 1024;
 const TONO_ESTADO: Record<string, Tone> = { borrador: "neutral", lista: "success", publicada: "info" };
-/** Frases que Meta suele rechazar en anuncios (promesas de salud o de resultados): se avisan en el paso Textos. */
-const PROMESAS = /\b(curar?|cura|sanar?|adelgaz\w*|bajar? de peso|quema grasa|insomnio|dormir mejor|garantizad\w*|100 ?% efectiv\w*|resultados? inmediatos?|m[eé]dic\w*)\b/i;
 /** Botón chico (en tarjetas y filas). */
 const CHICO = "!px-2.5 !py-1 gap-1.5 text-xs";
 
@@ -96,18 +100,18 @@ function editableDe(l: LandingEditor): Editable {
 
 const aNumero = (t: string) => (t.trim() === "" ? null : Number(t));
 
-/** Quién hace cada cosa: Claude escribe, Gemini crea las imágenes y Shopify publica. */
-function Quien({ de }: { de: "claude" | "gemini" | "shopify" }) {
-  const estilo = { claude: "bg-warning-soft text-warning", gemini: "bg-azul-soft text-azul", shopify: "bg-success-soft text-success" }[de];
+/** Quién hace cada cosa: Gemini crea las imágenes y Shopify publica. */
+function Quien({ de }: { de: "gemini" | "shopify" }) {
+  const estilo = { gemini: "bg-azul-soft text-azul", shopify: "bg-success-soft text-success" }[de];
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium tracking-wide ${estilo}`}>
       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-      {{ claude: "Claude", gemini: "Gemini", shopify: "Shopify" }[de]}
+      {{ gemini: "Gemini", shopify: "Shopify" }[de]}
     </span>
   );
 }
 
-/** Un botón de algo que todavía no está conectado (Gemini, Claude, Shopify): se ve, se enfoca y dice por qué no actúa. */
+/** Un botón de algo que todavía no está conectado (Gemini, Shopify): se ve, se enfoca y dice por qué no actúa. */
 function BotonPendiente({ children, motivo }: { children: string; motivo: string }) {
   return (
     <Tooltip texto={motivo}>
@@ -177,6 +181,7 @@ export function EditorLanding({
   tiendaShopify,
   senales,
   verDinero,
+  automatica,
 }: {
   landing: LandingEditor;
   origen: string | null;
@@ -189,6 +194,8 @@ export function EditorLanding({
   /** Lo que más vende hoy en campañas (null si todavía no hay análisis). */
   senales: SenalesDeVentas | null;
   verDinero: boolean;
+  /** Recién creada con «Con sus videos»: escribe los textos y genera las imágenes sin más clics. */
+  automatica: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -204,7 +211,7 @@ export function EditorLanding({
   // Los espacios que Gemini está generando ahora (puede haber varios a la vez).
   const [generando, setGenerando] = useState<EspacioImagen[]>([]);
   // «Generar las que faltan»: cuántas iban en la tanda y cuántas ya salieron (se ve sobre la vista previa).
-  const [cola, setCola] = useState<{ total: number; hechas: number } | null>(null);
+  const [cola, setCola] = useState<{ total: number; hechas: number; sin: EspacioImagen[] } | null>(null);
   const [shopify, setShopify] = useState(landing.shopify);
   const [enviando, iniciarEnvio] = useTransition();
   const [confirmarPublicar, setConfirmarPublicar] = useState(false);
@@ -226,6 +233,9 @@ export function EditorLanding({
       return { ...x, notasIa: `${x.notasIa.trim() ? `${x.notasIa.trim()}\n` : ""}${nota}` };
     });
   const enCola = cola !== null;
+  const [guion, setGuion] = useState(landing.guion);
+  /** Lo que está haciendo «Escribir desde los videos»; null si no está escribiendo. */
+  const [escribiendo, setEscribiendo] = useState<string | null>(null);
 
   // Con cambios sin guardar, el navegador pregunta antes de cerrar o recargar la pestaña.
   useEffect(() => {
@@ -242,19 +252,68 @@ export function EditorLanding({
     imagenes: Object.fromEntries(ESPACIOS_IMAGEN.map((x) => [x.clave, { ruta: imagenes[x.clave].ruta, instruccion: "" }])) as Record<EspacioImagen, { ruta: string | null; instruccion: string }>,
   });
 
+  const enviarGuardado = (x: Editable) =>
+    guardarLanding(landing.id, {
+      nombre: x.nombre,
+      modo: x.modo,
+      referenciaUrl: x.referenciaUrl,
+      angulo: x.angulo,
+      notasIa: x.notasIa,
+      precio: aNumero(x.precio),
+      precioTachado: aNumero(x.precioTachado),
+      contenido: x.contenido,
+      instrucciones: x.instrucciones,
+    });
+
+  /**
+   * Lee los videos elegidos que falten y escribe los textos con el ángulo que más se repite. En una landing sin titular se guarda sola; si ya tenía textos, quedan como cambios sin guardar para que la persona
+   * decida. Devuelve si salió bien.
+   */
+  async function escribirDeVideos(): Promise<boolean> {
+    if (escribiendo) return false;
+    const vacia = !e.contenido.titular.trim();
+    setEscribiendo("Leyendo los videos…");
+    try {
+      if (cambiado) {
+        const g = await enviarGuardado(e);
+        if (g.error) return mostrarToast(g.error, "destructive"), false;
+        setGuardado(e);
+      }
+      const fallos: string[] = [];
+      for (let quedan = 1; quedan > 0; ) {
+        const r = await leerVideoDeLanding(landing.id, fallos);
+        if (r.error) return mostrarToast(r.error, "destructive"), false;
+        if (r.fallo) fallos.push(r.fallo);
+        quedan = r.quedan ?? 0;
+        setEscribiendo(`Leyendo los videos: ${r.leidos ?? 0} de ${r.total ?? 0}`);
+      }
+      setEscribiendo("Escribiendo los textos…");
+      const t = await escribirTextosDeVideos(landing.id);
+      if (t.error || !t.contenido) return mostrarToast(t.error ?? "No se pudieron escribir los textos.", "destructive"), false;
+      const nueva: Editable = { ...e, angulo: t.angulo ?? e.angulo, contenido: t.contenido };
+      setE(nueva);
+      setGuion(t.guion ?? null);
+      if (!vacia) {
+        mostrarToast("Textos nuevos listos. Revísalos y guarda los cambios.");
+        return true;
+      }
+      const g = await enviarGuardado(nueva);
+      if (g.error) return mostrarToast(g.error, "destructive"), false;
+      setGuardado(nueva);
+      if (g.estado) setEstado(g.estado);
+      mostrarToast(fallos.length ? `Textos guardados. ${fallos.length} ${fallos.length === 1 ? "video no se pudo" : "videos no se pudieron"} leer.` : "Textos guardados");
+      return true;
+    } catch {
+      mostrarToast("Se cortó a mitad de camino. Vuelve a pulsar: los videos ya leídos no se repiten.", "destructive");
+      return false;
+    } finally {
+      setEscribiendo(null);
+    }
+  }
+
   function guardar() {
     iniciarGuardar(async () => {
-      const r = await guardarLanding(landing.id, {
-        nombre: e.nombre,
-        modo: e.modo,
-        referenciaUrl: e.referenciaUrl,
-        angulo: e.angulo,
-        notasIa: e.notasIa,
-        precio: aNumero(e.precio),
-        precioTachado: aNumero(e.precioTachado),
-        contenido: e.contenido,
-        instrucciones: e.instrucciones,
-      });
+      const r = await enviarGuardado(e);
       if (r.error) return mostrarToast(r.error, "destructive");
       setGuardado(e);
       if (r.estado) setEstado(r.estado);
@@ -319,9 +378,9 @@ export function EditorLanding({
   }
 
   /** Genera, una tras otra, las imágenes que faltan (la portada primero: sirve de referencia a las demás si no hay fotos del proveedor). */
-  async function generarFaltantes() {
-    const pendientes = ESPACIOS_IMAGEN.filter((esp) => !imagenes[esp.clave].ruta);
-    setCola({ total: pendientes.length, hechas: 0 });
+  async function generarFaltantes(sin: EspacioImagen[] = []) {
+    const pendientes = ESPACIOS_IMAGEN.filter((esp) => !imagenes[esp.clave].ruta && !sin.includes(esp.clave));
+    setCola({ total: pendientes.length, hechas: 0, sin });
     let hechas = 0;
     for (const esp of pendientes) {
       if (!(await generar(esp.clave))) break;
@@ -331,6 +390,22 @@ export function EditorLanding({
     setCola(null);
     if (hechas) mostrarToast(`${hechas} ${hechas === 1 ? "imagen generada" : "imágenes generadas"} con Gemini`);
   }
+
+  // «Con sus videos» en la lista: arranca una sola vez, al abrir la landing recién creada.
+  const arranco = useRef(false);
+  useEffect(() => {
+    if (!automatica || arranco.current) return;
+    arranco.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    void (async () => {
+      setPaso(2);
+      if (!(await escribirDeVideos()) || !gemini) return;
+      setPaso(1);
+      // Sin variantes: no se sabe si el producto las tiene y una inventada confunde.
+      await generarFaltantes(["variantes"]);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
+  }, []);
 
   function aShopify() {
     iniciarEnvio(async () => {
@@ -641,16 +716,34 @@ export function EditorLanding({
             <span>Sin promesas médicas ni frases que suelan rechazarse en anuncios.</span>
           </div>
         )}
-        <Bloque titulo="Portada" accion={puedeEscribir && <BotonPendiente motivo="Falta conectar Claude">Escribir con Claude</BotonPendiente>}>
+        {puedeEscribir && origen && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-sm">
+            <span aria-live="polite" className="min-w-0 flex-1">
+              {escribiendo ??
+                (guion ? (
+                  <>
+                    Ángulo de los videos: <b className="font-semibold">{guion.angulo}</b> <span className="text-muted-foreground">({guion.conEseAngulo} de {guion.videos})</span>
+                  </>
+                ) : landing.videosElegidos ? (
+                  `${landing.videosElegidos} ${landing.videosElegidos === 1 ? "video elegido" : "videos elegidos"} para el test`
+                ) : (
+                  <span className="text-muted-foreground">Elige los videos en Selección de productos para escribir los textos con su ángulo.</span>
+                ))}
+            </span>
+            {landing.videosElegidos > 0 && (
+              <Button type="button" variant="secondary" className={CHICO} disabled={escribiendo !== null || guardando} onClick={() => void escribirDeVideos()}>
+                <ChispaIcon className="h-3.5 w-3.5" />
+                {escribiendo ? "Escribiendo…" : c.titular.trim() ? "Escribir otra vez" : "Escribir desde los videos"}
+              </Button>
+            )}
+          </div>
+        )}
+        <Bloque titulo="Portada">
           <Campo etiqueta="Franja de arriba">
             <input aria-label="Franja de arriba" value={c.anuncio} disabled={bloqueado} onChange={(ev) => setC({ anuncio: ev.target.value })} placeholder="Ej: Envío gratis · Pagas al recibir" className={fieldClass} />
           </Campo>
           <Campo
-            etiqueta={
-              <span className="flex items-center justify-between gap-2">
-                Titular <Quien de="claude" />
-              </span>
-            }
+            etiqueta="Titular"
           >
             <input aria-label="Titular" value={c.titular} disabled={bloqueado} onChange={(ev) => setC({ titular: ev.target.value })} placeholder="Ej: El regalo que ilumina su noche" className={fieldClass} />
           </Campo>
@@ -1037,7 +1130,7 @@ export function EditorLanding({
                     <i className="block h-full rounded-full bg-[image:var(--neon)] transition-[width] duration-300" style={{ width: `${Math.round(((cola.hechas + 0.4) / Math.max(cola.total, 1)) * 100)}%` }} />
                   </div>
                   <ul className="grid gap-1.5 font-mono text-xs">
-                    {ESPACIOS_IMAGEN.map((esp) => {
+                    {ESPACIOS_IMAGEN.filter((esp) => !cola.sin.includes(esp.clave)).map((esp) => {
                       const ahora = generando.includes(esp.clave);
                       const lista = !!imagenes[esp.clave].ruta;
                       return (

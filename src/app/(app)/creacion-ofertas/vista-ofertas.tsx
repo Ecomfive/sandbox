@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { fieldClassSm } from "@/components/ui/field";
 import { TarjetaEmergente } from "@/components/ui/tarjeta-emergente";
 import { useToast } from "@/components/ui/toast";
-import { eliminarOferta, enviarATest, guardarOferta } from "./actions";
+import { PRECIO_MINIMO_OFERTA, type CostoAlibaba } from "@/lib/testing/oferta-alibaba";
+import { buscarCostoAlibaba, eliminarOferta, enviarATest, guardarOferta } from "./actions";
 
 export interface Oferta {
   id: string;
@@ -31,6 +32,8 @@ export interface ProductoOferta {
   costo: number | null;
   precioReferencia: number | null;
   url: string | null;
+  /** El costo estimado en Alibaba y el precio que sale de él; null si no se ha buscado. */
+  alibaba: CostoAlibaba | null;
   ofertas: Oferta[];
 }
 
@@ -52,7 +55,9 @@ function FilaOferta({ producto, oferta, puedeEscribir, alListo }: { producto: Pr
   const { mostrarToast } = useToast();
   const cambiado =
     !oferta || nombre !== oferta.nombre || Number(unidades) !== oferta.unidades || (precio === "" ? null : Number(precio)) !== oferta.precio || notas !== (oferta.notas ?? "");
-  const m = margen(precio === "" ? null : Number(precio), producto.costo, Number(unidades) || 1);
+  // Sin costo del proveedor, el margen sale del estimado de Alibaba puesto en bodega.
+  const estimado = producto.costo === null ? (producto.alibaba?.sugerido?.costoPuesto ?? null) : null;
+  const m = margen(precio === "" ? null : Number(precio), producto.costo ?? estimado, Number(unidades) || 1);
   const etiqueta = oferta ? `oferta ${oferta.orden} de ${producto.nombre}` : `nueva oferta de ${producto.nombre}`;
 
   const guardar = () =>
@@ -73,11 +78,12 @@ function FilaOferta({ producto, oferta, puedeEscribir, alListo }: { producto: Pr
         <input aria-label={`Unidades de la ${etiqueta}`} type="number" min={1} max={99} value={unidades} onChange={(e) => setUnidades(e.target.value)} disabled={!puedeEscribir} className={`${fieldClassSm} w-16 tabular-nums`} />
       </td>
       <td className="px-3 py-2">
-        <input aria-label={`Precio en dólares de la ${etiqueta}`} type="number" min={0} step="0.01" value={precio} onChange={(e) => setPrecio(e.target.value)} disabled={!puedeEscribir} placeholder="Ej: 39.90" className={`${fieldClassSm} w-24 tabular-nums`} />
+        <input aria-label={`Precio en dólares de la ${etiqueta}`} type="number" min={PRECIO_MINIMO_OFERTA} step="0.01" value={precio} onChange={(e) => setPrecio(e.target.value)} disabled={!puedeEscribir} placeholder="Ej: 39.99" className={`${fieldClassSm} w-24 tabular-nums`} />
       </td>
       <td className="px-3 py-2 tabular-nums whitespace-nowrap">
         {m ? (
           <span className={m.valor >= 0 ? "text-success" : "text-destructive"}>
+            {estimado !== null && <span title="Con el costo estimado de Alibaba">≈ </span>}
             {usd(m.valor)} <span className="text-xs">({m.pct.toFixed(0)} %)</span>
           </span>
         ) : (
@@ -164,6 +170,112 @@ function BotonEnviarATest({ producto }: { producto: ProductoOferta }) {
   );
 }
 
+const fechaCorta = (iso: string) => new Date(iso).toLocaleDateString("es-PA", { day: "numeric", month: "short", timeZone: "America/Panama" });
+
+/** El costo en China, lo que cuesta puesto aquí y el precio que sale de ahí, con los anuncios que lo respaldan. */
+function CostoEnAlibaba({ producto, puedeEscribir, alListo }: { producto: ProductoOferta; puedeEscribir: boolean; alListo: () => void }) {
+  const { mostrarToast } = useToast();
+  const [pendiente, iniciar] = useTransition();
+  const a = producto.alibaba;
+  const s = a?.sugerido ?? null;
+  const usado = !!s && producto.ofertas.some((o) => o.unidades === 1 && o.precio === s.precio);
+
+  const buscar = () =>
+    iniciar(async () => {
+      try {
+        const r = await buscarCostoAlibaba(producto.id);
+        if (r.error || !r.costo) return mostrarToast(r.error ?? "No se pudo buscar en Alibaba.", "destructive");
+        mostrarToast(r.ofertaCreada ? `Oferta creada a ${usd(r.costo.sugerido?.precio ?? null)}` : "Costo de Alibaba actualizado");
+      } catch {
+        mostrarToast("La búsqueda tardó demasiado. Vuelve a intentar.", "destructive");
+      }
+      alListo();
+    });
+  const usar = () =>
+    iniciar(async () => {
+      if (!s) return;
+      const r = await guardarOferta({ seleccionId: producto.id, nombre: "1 unidad", unidades: 1, precio: s.precio, notas: "Precio sugerido por el costo en Alibaba" });
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast("Oferta creada");
+      alListo();
+    });
+  const boton = puedeEscribir && (
+    <Button type="button" variant="secondary" className="!px-2.5 !py-1 text-xs" disabled={pendiente} onClick={buscar}>
+      {pendiente ? "Buscando…" : a ? "Buscar otra vez" : "Buscar en Alibaba"}
+    </Button>
+  );
+
+  if (!a)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border-control px-3 py-2.5 text-sm">
+        <span className="text-muted-foreground">{pendiente ? "Buscando anuncios del mismo producto. Tarda hasta dos minutos." : "Sin costo de China todavía."}</span>
+        {boton}
+      </div>
+    );
+  return (
+    <section aria-label={`Costo en Alibaba de ${producto.nombre}`} className="flex flex-col gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
+          <div>
+            <dt className="text-xs text-muted-foreground">Costo en China (estimado)</dt>
+            <dd className="m-0 font-semibold tabular-nums">
+              {usd(a.costo)} <span className="font-normal text-muted-foreground">de {usd(a.costoMin)} a {usd(a.costoMax)}</span>
+            </dd>
+          </div>
+          {s && (
+            <>
+              {s.factor && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">Puesto en bodega (estimado)</dt>
+                  <dd className="m-0 font-semibold tabular-nums">{usd(s.costoPuesto)}</dd>
+                </div>
+              )}
+              <div>
+                <dt className="text-xs text-muted-foreground">Precio sugerido</dt>
+                <dd className="m-0 font-semibold tabular-nums">
+                  {usd(s.precio)} <span className="font-normal text-muted-foreground">deja {usd(s.quedaParaAnuncios)} antes de anuncios</span>
+                </dd>
+              </div>
+            </>
+          )}
+        </dl>
+        <span className="flex gap-1.5">
+          {puedeEscribir && s && !usado && producto.ofertas.length < 3 && (
+            <Button type="button" className="!px-2.5 !py-1 text-xs" disabled={pendiente} onClick={usar}>
+              Usar {usd(s.precio)}
+            </Button>
+          )}
+          {boton}
+        </span>
+      </div>
+      {!s && a.sugerido === null && <p className="m-0 text-destructive">Con ese costo ningún precio de los que usan cumple las reglas de margen. Revisa el costo antes de testearlo.</p>}
+      {!a.confiable && <p className="m-0 text-warning">Por revisar: abre los anuncios antes de usar este costo. No se pudo comprobar que al menos dos existan.</p>}
+      {s && !s.factor && <p className="m-0 text-muted-foreground">El precio va sin flete ni aduana: en Costos de producto faltan compras con esos gastos para estimarlos.</p>}
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground">
+          {a.anuncios.length} {a.anuncios.length === 1 ? "anuncio" : "anuncios"} · {fechaCorta(a.buscadoEn)}
+          {a.buscadoPor ? ` · ${a.buscadoPor}` : ""}
+        </summary>
+        <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+          {a.anuncios.map((x) => (
+            <li key={x.url} className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <a href={x.url} target="_blank" rel="noopener noreferrer nofollow" className="min-w-0 flex-1 truncate underline-offset-2 hover:underline">
+                {x.titulo}
+              </a>
+              <span className="tabular-nums text-muted-foreground">
+                {x.precioMin === x.precioMax ? usd(x.precioMax) : `${usd(x.precioMin)} a ${usd(x.precioMax)}`}
+                {x.minimo ? ` · mínimo ${x.minimo.toLocaleString("es-PA")}` : ""}
+                {x.comprobado ? "" : " · sin comprobar"}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {a.nota && <p className="m-0 mt-2 text-muted-foreground">{a.nota}</p>}
+      </details>
+    </section>
+  );
+}
+
 function TarjetaProducto({ producto, puedeEscribir }: { producto: ProductoOferta; puedeEscribir: boolean }) {
   const router = useRouter();
   // Una clave nueva tras crear vacía la fila de «nueva oferta».
@@ -205,7 +317,8 @@ function TarjetaProducto({ producto, puedeEscribir }: { producto: ProductoOferta
           {puedeEscribir && <BotonEnviarATest producto={producto} />}
         </div>
       </header>
-      <div className="overflow-x-auto">
+      <CostoEnAlibaba producto={producto} puedeEscribir={puedeEscribir} alListo={listo} />
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
