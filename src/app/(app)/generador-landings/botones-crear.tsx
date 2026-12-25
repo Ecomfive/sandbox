@@ -11,20 +11,25 @@ function useCrear() {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
-  const crear = (seleccionId: string | null, modo: "cero" | "clonar") =>
+  const crear = (seleccionId: string | null, modo: "cero" | "clonar", deVideos = false) =>
     iniciar(async () => {
       const r = await crearLanding({ seleccionId, modo });
       if (r.error || !r.id) return mostrarToast(r.error ?? "No se pudo crear la landing.", "destructive");
-      router.push(`/generador-landings/${r.id}`);
+      router.push(`/generador-landings/${r.id}${deVideos ? "?desde=videos" : ""}`);
     });
   return { crear, pendiente };
 }
 
-/** Los dos caminos para un producto de Selección: armar su landing desde cero o tomando otra como modelo. */
-export function BotonesCrearLanding({ seleccionId, nombre }: { seleccionId: string; nombre: string }) {
+/** Los caminos para un producto de Selección: con el ángulo de sus videos elegidos (textos e imágenes solos), desde cero o tomando otra landing como modelo. */
+export function BotonesCrearLanding({ seleccionId, nombre, videos }: { seleccionId: string; nombre: string; videos: number }) {
   const { crear, pendiente } = useCrear();
   return (
-    <span className="flex shrink-0 gap-1.5">
+    <span className="flex shrink-0 flex-wrap gap-1.5">
+      {videos > 0 && (
+        <Button type="button" className="!px-3 !py-1.5 text-xs" disabled={pendiente} aria-label={`Crear la landing de ${nombre} con sus videos`} onClick={() => crear(seleccionId, "cero", true)}>
+          Con sus videos
+        </Button>
+      )}
       <Button type="button" variant="secondary" className="!px-3 !py-1.5 text-xs" disabled={pendiente} aria-label={`Crear la landing de ${nombre} desde cero`} onClick={() => crear(seleccionId, "cero")}>
         Desde cero
       </Button>

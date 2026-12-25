@@ -32,6 +32,11 @@ import { getPaisActual } from "@/lib/pais";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
+import { analisisGuardado, anguloDeVideos, guionGuardado, leerTextosLanding, paraGuardar, pedidoTextosLanding, type AnalisisParaLanding, type GuionLanding, type TextosLeidos } from "@/lib/landings/textos-videos";
+import { analizarVideoConGemini } from "@/lib/meta-ads/gemini-video";
+import { normalizarAnalisisVideo, pedidoAnalisisVideo } from "@/lib/meta-ads/video-angulo";
+import { pedirIA, proveedorTexto } from "@/lib/publicaciones/ia/proveedor";
+import { VIDEOS_MAX_TEST } from "@/lib/testing/banco-videos";
 import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { textoVentasParaImagen } from "@/lib/testing/senales-ventas";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -132,6 +137,106 @@ export async function crearLanding(datos: { seleccionId?: string | null; modo: "
   await registrarAuditoria({ accion: "crear_landing", entidad: "landings", entidadId: data.id, detalle: `${nombre} (${modo === "clonar" ? "clonar una landing" : "desde cero"})` });
   revalidatePath(RUTA);
   return { id: data.id };
+}
+
+// --- Los textos desde los videos elegidos (25 dic 2026) --------------------------------------------------------------
+
+const FALTA_1221 = "Falta correr la migración 1221 (landing desde los videos).";
+const SIN_IA = "Falta conectar una IA de texto (OPENAI_API_KEY o ANTHROPIC_API_KEY en Vercel).";
+const SIN_VIDEOS = "Primero elige los videos del test en Selección de productos: de ellos salen el ángulo y los textos.";
+
+/** Los videos que van al test del producto de la landing (los de su fila de Selección, nunca un id del navegador). */
+async function videosDeLanding(id: string): Promise<{ error: string } | { nombre: string; categoria: string | null; notas: string | null; videos: { id: string; archivo: string; analisis: AnalisisParaLanding | null }[] }> {
+  const supabase = createServiceClient();
+  const { data: l } = await supabase.from("landings").select("nombre, seleccion_id").eq("id", id).maybeSingle();
+  if (!l?.seleccion_id) return { error: "Esta landing no viene de un producto de Selección: no tiene videos." };
+  const [{ data: sel }, { data: filas, error }] = await Promise.all([
+    supabase.from("wms_seleccion_productos").select("nombre, categoria, notas").eq("id", l.seleccion_id).maybeSingle(),
+    supabase.from("testing_videos").select("id, archivo_ruta, revision, analisis").eq("seleccion_id", l.seleccion_id).eq("elegido", true).not("archivo_ruta", "is", null).order("creado_en").limit(VIDEOS_MAX_TEST * 2),
+  ]);
+  if (error) return { error: /analisis/i.test(error.message) ? FALTA_1221 : "No se pudieron leer los videos del producto." };
+  const videos = (filas ?? [])
+    .filter((v) => v.revision !== "no_apto")
+    .slice(0, VIDEOS_MAX_TEST)
+    .map((v) => ({ id: v.id as string, archivo: v.archivo_ruta as string, analisis: analisisGuardado(v.analisis) }));
+  if (!videos.length) return { error: SIN_VIDEOS };
+  return { nombre: l.nombre as string, categoria: (sel?.categoria as string | null) ?? null, notas: (sel?.notas as string | null) ?? null, videos };
+}
+
+/**
+ * Lee con IA el siguiente video elegido que falte (ángulo, promesa, gancho y lo que dice) y lo guarda, para no volver a pagarlo. Uno por llamada: tarda de 20 a 90 segundos. `omitir` son los que ya fallaron en
+ * esta vuelta. Con `total` y `leidos` la pantalla muestra el avance; `fallo` es el que no se pudo leer.
+ */
+export async function leerVideoDeLanding(id: string, omitir: string[] = []): Promise<{ error?: string; total?: number; leidos?: number; quedan?: number; fallo?: string }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (!(await landingPermitida(id, usuario))) return { error: "La landing ya no existe o no es de tus países." };
+  const datos = await videosDeLanding(id);
+  if ("error" in datos) return { error: datos.error };
+  const saltar = new Set(Array.isArray(omitir) ? omitir.slice(0, 50).map(String) : []);
+  const faltan = datos.videos.filter((v) => !v.analisis && !saltar.has(v.id));
+  const total = datos.videos.length;
+  const leidos = datos.videos.filter((v) => v.analisis).length;
+  const v = faltan[0];
+  if (!v) return { total, leidos, quedan: 0 };
+
+  const supabase = createServiceClient();
+  const { data: archivo } = await supabase.storage.from("testing-videos").download(v.archivo);
+  if (!archivo) return { total, leidos, quedan: faltan.length - 1, fallo: v.id };
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  const mime = archivo.type?.startsWith("video/") ? archivo.type : "video/mp4";
+  const existentes = datos.videos.flatMap((x) => (x.analisis ? [x.analisis.angulo] : []));
+  const consumo = { operacion: "angulo_video_test", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: v.id };
+  const pedir = (sinTranscribir: boolean) => analizarVideoConGemini(bytes, mime, pedidoAnalisisVideo({ producto: datos.nombre, copy: null, titulo: null, angulosExistentes: existentes, soloTexto: false, sinTranscribir }), consumo, sinTranscribir ? 0.5 : 0.2);
+  let r = await pedir(false);
+  let analisis = "texto" in r ? normalizarAnalisisVideo(r.texto, existentes) : null;
+  // Sin clave o sin crédito, los demás videos fallarían igual: se para aquí.
+  if ("error" in r && /clave|cr[eé]dito|saldo|l[ií]mite|cuota/i.test(r.error)) return { error: r.error };
+  if (!analisis) {
+    r = await pedir(true);
+    analisis = "texto" in r ? normalizarAnalisisVideo(r.texto, existentes) : null;
+  }
+  if (!analisis) return { total, leidos, quedan: faltan.length - 1, fallo: v.id };
+  const { error } = await supabase.from("testing_videos").update({ analisis: paraGuardar(analisis) }).eq("id", v.id);
+  if (error) return { error: "No se pudo guardar lo que dice el video." };
+  return { total, leidos: leidos + 1, quedan: faltan.length - 1 };
+}
+
+/**
+ * Escribe los textos de la landing con el ángulo que más se repite en los videos ya leídos. Devuelve el contenido para verlo en el editor; no lo guarda (se guarda con `guardarLanding`), así nunca pisa lo que
+ * escribió una persona. Tarda de 10 a 60 segundos.
+ */
+export async function escribirTextosDeVideos(id: string): Promise<{ error?: string; contenido?: TextosLeidos["contenido"]; angulo?: string | null; guion?: GuionLanding }> {
+  const usuario = await requireModuloEscritura(MODULO);
+  const actual = await landingPermitida(id, usuario);
+  if (!actual) return { error: "La landing ya no existe o no es de tus países." };
+  const datos = await videosDeLanding(id);
+  if ("error" in datos) return { error: datos.error };
+  const videos = datos.videos.flatMap((v) => (v.analisis ? [v.analisis] : []));
+  const elegido = anguloDeVideos(videos);
+  if (!elegido) return { error: "No se pudo leer ninguno de los videos elegidos. Vuelve a intentar." };
+  if (!(await proveedorTexto())) return { error: SIN_IA };
+
+  const consumo = { operacion: "textos_landing", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: id };
+  const contenido = normalizarContenido(actual.contenido);
+  const conVariantes = !!normalizarImagenes(actual.imagenes, id).variantes.ruta;
+  let leido: TextosLeidos | null = null;
+  let error = "La IA no devolvió textos que se puedan usar. Vuelve a intentar.";
+  // Si algo se quitó por prometer de más y quedó incompleta, se pide una vez más diciendo qué no sirvió.
+  for (let intento = 0; intento < 2 && !leido?.completo; intento++) {
+    const r = await pedirIA({ ...pedidoTextosLanding({ ...datos, notasIa: actual.notas_ia, angulo: elegido.angulo, videos, rechazado: leido?.rechazado }), imagenes: [] }, false, consumo, "analisis");
+    if ("error" in r) {
+      error = r.error;
+      break;
+    }
+    leido = leerTextosLanding(r.texto, contenido, conVariantes) ?? leido;
+  }
+  if (!leido?.completo) return { error };
+
+  const guion: GuionLanding = { v: 1, ...elegido, videos: videos.length, escritoEn: new Date().toISOString() };
+  const { error: errorGuion } = await createServiceClient().from("landings").update({ guion }).eq("id", id);
+  if (errorGuion) return { error: /guion/i.test(errorGuion.message) ? FALTA_1221 : "No se pudo guardar el ángulo de la landing." };
+  await registrarAuditoria({ accion: "textos_landing_videos", entidad: "landings", entidadId: id, detalle: `${actual.nombre}: ángulo «${guion.angulo}» (${guion.conEseAngulo} de ${guion.videos} videos)` });
+  return { contenido: leido.contenido, angulo: leido.angulo, guion };
 }
 
 export interface DatosLanding {
@@ -359,7 +464,9 @@ export async function generarImagenLanding(id: string, espacio: string, instrucc
 
   // Lo que más vende hoy en campañas de venta guía el enfoque de la imagen (si no hay análisis, no se agrega nada).
   const ventas = textoVentasParaImagen(await cargarSenalesDeVentas(supabase, actual.pais_id as string).catch(() => null));
-  const prompt = armarPromptImagen({ espacio, instruccion: texto, nombre: actual.nombre, angulo: actual.angulo, notas: actual.notas_ia, referencias: referencias.length, ventas });
+  // El ángulo de los videos, si los textos salieron de ellos (sin la migración 1221 no hay).
+  const { data: conGuion } = await supabase.from("landings").select("guion").eq("id", id).maybeSingle();
+  const prompt = armarPromptImagen({ anguloVideos: guionGuardado(conGuion?.guion)?.angulo, espacio, instruccion: texto, nombre: actual.nombre, angulo: actual.angulo, notas: actual.notas_ia, referencias: referencias.length, ventas });
   const r = await generarImagen(prompt, referencias, PROPORCION[espacio], { operacion: "landing_imagen", modulo: MODULO, usuario, referencia: id });
   if ("error" in r) return { error: r.error };
   const bytes = new Uint8Array(Buffer.from(r.base64, "base64"));

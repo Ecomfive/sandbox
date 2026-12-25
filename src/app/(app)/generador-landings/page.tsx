@@ -10,6 +10,7 @@ import { OrigenProducto } from "@/components/testing/origen-producto";
 import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { nombreDePais, PAIS_DEL_PANEL } from "@/lib/testing/origen-seleccion";
 import { cargarOrigenes, COLUMNAS_ORIGEN } from "@/lib/testing/origen-seleccion-datos";
+import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { createServiceClient } from "@/lib/supabase/server";
 import { BotonesCrearLanding, BotonLandingSuelta } from "./botones-crear";
 
@@ -60,6 +61,14 @@ export default async function GeneradorLandingsPage() {
   const url = new Map((firmadas ?? []).map((f) => [f.path, f.signedUrl]));
   const conLanding = new Set(landings.map((l) => l.seleccion_id).filter(Boolean));
   const sinLanding = (productosR.data ?? []).filter((p) => !conLanding.has(p.id));
+  // Cuántos videos elegidos tiene cada uno: con ellos la landing sale de su ángulo.
+  const elegidos = new Map<string, number>();
+  if (sinLanding.length) {
+    const filas = await traerTodasLasFilas<{ seleccion_id: string }>((d, h) =>
+      supabase.from("testing_videos").select("seleccion_id").in("seleccion_id", sinLanding.map((p) => p.id)).eq("elegido", true).not("archivo_ruta", "is", null).order("id").range(d, h),
+    ).catch(() => []);
+    for (const f of filas) elegidos.set(f.seleccion_id, (elegidos.get(f.seleccion_id) ?? 0) + 1);
+  }
 
   return (
     <Pagina ancho="media" className="flex flex-col gap-6">
@@ -116,13 +125,14 @@ export default async function GeneradorLandingsPage() {
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{p.nombre}</span>
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    SEL-{String(p.numero).padStart(4, "0")} · {p.codigo_fuente} · {p.estado === "en_test" ? "En test" : "Crear oferta"}
+                    SEL-{String(p.numero).padStart(4, "0")} · {p.codigo_fuente} · {p.estado === "en_test" ? "En test" : "Crear oferta"} ·{" "}
+                    {elegidos.get(p.id) ? `${elegidos.get(p.id)} ${elegidos.get(p.id) === 1 ? "video elegido" : "videos elegidos"}` : "sin videos elegidos"}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     <OrigenProducto pais={origenes.get(p.id)?.pais ?? null} proveedor={origenes.get(p.id)?.proveedor ?? null} enLinea />
                   </span>
                 </div>
-                {puedeEscribir && <BotonesCrearLanding seleccionId={p.id} nombre={p.nombre} />}
+                {puedeEscribir && <BotonesCrearLanding seleccionId={p.id} nombre={p.nombre} videos={elegidos.get(p.id) ?? 0} />}
               </li>
             ))}
           </ul>

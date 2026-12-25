@@ -12,6 +12,8 @@ export interface EntradaTexto {
   texto: string;
   /** Direcciones públicas de fotos del producto (la IA las ve), o `data:image/...;base64,...` si la imagen no se guarda. */
   imagenes: string[];
+  /** Pide también la lista de páginas que consultó al buscar (`consultadas`), para comprobar que un enlace no es inventado. */
+  verConsultadas?: boolean;
 }
 
 /** Los modelos de razonamiento (gpt-5, o3…) aceptan `reasoning`; los demás lo rechazan. */
@@ -24,6 +26,7 @@ export function cuerpoRespuesta(modelo: string, e: EntradaTexto, buscar: boolean
     instructions: e.instrucciones,
     input: [{ role: "user", content: [{ type: "input_text", text: e.texto }, ...e.imagenes.map((url) => ({ type: "input_image", image_url: url }))] }],
     ...(buscar ? { tools: [{ type: "web_search" }] } : {}),
+    ...(buscar && e.verConsultadas ? { include: ["web_search_call.action.sources"] } : {}),
     ...(razona(modelo) ? { reasoning: { effort: "low" } } : {}),
   };
 }
@@ -33,7 +36,13 @@ export interface Fuente {
   titulo: string;
 }
 
-export type RespuestaTexto = { texto: string; fuentes: Fuente[] } | { error: string };
+export type RespuestaTexto = { texto: string; fuentes: Fuente[]; /** Todas las páginas que vio al buscar, citadas o no (solo si las hay). */ consultadas?: string[] } | { error: string };
+
+/** `consultadas` para la respuesta: solo direcciones web, sin repetir; nada si no vio ninguna. */
+export function conConsultadas(urls: unknown[]): { consultadas?: string[] } {
+  const unicas = [...new Set(urls.filter(esWeb))].slice(0, 200);
+  return unicas.length ? { consultadas: unicas } : {};
+}
 
 /** Lo que gastó un pedido de texto, para anotar el consumo: tokens que devuelve la API y búsquedas en internet que hizo. */
 export interface UsoTexto {
@@ -65,8 +74,13 @@ export function extraerRespuesta(json: unknown): RespuestaTexto {
   if (error) return { error: mensajeErrorOpenAI(0, String(error.message ?? "")) };
   const partes: string[] = [];
   const fuentes = new Map<string, Fuente>();
+  const vistas: unknown[] = [];
   for (const item of Array.isArray(raiz.output) ? raiz.output : []) {
     const m = item as Record<string, unknown>;
+    if (m.type === "web_search_call") {
+      const accion = m.action as { url?: unknown; sources?: unknown } | null | undefined;
+      vistas.push(accion?.url, ...(Array.isArray(accion?.sources) ? accion.sources.map((s) => (s as { url?: unknown } | null)?.url) : []));
+    }
     if (m.type !== "message" || !Array.isArray(m.content)) continue;
     for (const c of m.content as Record<string, unknown>[]) {
       if (c.type !== "output_text" || typeof c.text !== "string") continue;
@@ -78,7 +92,7 @@ export function extraerRespuesta(json: unknown): RespuestaTexto {
   }
   const texto = partes.join("\n").trim();
   if (!texto) return { error: raiz.status === "incomplete" ? "La IA no alcanzó a terminar. Vuelve a intentar." : "La IA no devolvió ninguna respuesta." };
-  return { texto, fuentes: [...fuentes.values()].slice(0, 10) };
+  return { texto, fuentes: [...fuentes.values()].slice(0, 10), ...conConsultadas(vistas) };
 }
 
 /** Saca el JSON de lo que escribió la IA (con o sin ``` y con texto antes o después). null si no hay uno válido. */

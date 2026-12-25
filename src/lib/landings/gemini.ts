@@ -13,11 +13,11 @@ export const PROPORCION: Record<EspacioImagen, string> = { portada: "1:1", detal
 export const MAX_REFERENCIAS = 4;
 
 /** El texto del pedido: la instrucción del espacio y lo que debe respetar (el producto igual al de las fotos, sin textos). */
-export function armarPromptImagen(datos: { espacio: EspacioImagen; instruccion: string; nombre: string; angulo: string; notas: string | null; referencias: number; /** Lo que más vende hoy en campañas (`textoVentasParaImagen`): una línea o vacío. */ ventas?: string }): string {
+export function armarPromptImagen(datos: { espacio: EspacioImagen; instruccion: string; nombre: string; angulo: string; notas: string | null; referencias: number; /** Lo que más vende hoy en campañas (`textoVentasParaImagen`): una línea o vacío. */ ventas?: string; /** El ángulo de los videos del test, si los textos salieron de ellos. */ anguloVideos?: string }): string {
   const espacio = ESPACIOS_IMAGEN.find((e) => e.clave === datos.espacio)!;
   const lineas = [
     `Imagen para la landing de una tienda en línea. Producto: ${datos.nombre.trim()}.`,
-    `Uso en la página: ${espacio.etiqueta}. Ángulo de venta: ${etiquetaAngulo(datos.angulo)}.`,
+    `Uso en la página: ${espacio.etiqueta}. Ángulo de venta: ${datos.anguloVideos?.trim() || etiquetaAngulo(datos.angulo)}.`,
     `Lo que debe mostrar: ${datos.instruccion.trim() || espacio.instruccion}`,
   ];
   if (datos.referencias)

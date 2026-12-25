@@ -337,6 +337,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1218", que: "CRM: después de cada lectura de Dropi se escriben solo los pedidos nuevos o que cambiaron", prueba: { tipo: "funcion", nombre: "crm_sincronizar_ordenes" } },
   { migracion: "1219", que: "Tu Winner: lo que dice la etiqueta de la foto de cada ganador, para reconocer los nombres en clave", prueba: { tipo: "columna", nombre: "tuwinner_productos", columna: "foto_leida" } },
   { migracion: "1220", que: "Selección: «Buscar 10 videos», la búsqueda de cada producto en Ads Library y TikTok y lo que falta por revisar", prueba: { tipo: "columna", nombre: "wms_seleccion_productos", columna: "videos_busqueda" } },
+  { migracion: "1221", que: "Oferta desde el costo en Alibaba y landing desde los videos elegidos", prueba: { tipo: "columna", nombre: "landings", columna: "guion" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
