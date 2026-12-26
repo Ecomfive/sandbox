@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { CLAVE_CAJA_CALCULADA, calcularCajaMinima, leerColchon, type CajaMinimaCalculada } from "./caja-minima";
 import { cargarFlujo } from "./cargar-flujo";
 import { cajaTotal, saldosPorCuenta } from "./flujo";
 import { cargarDeuda, cargarTransitoDropi } from "./cargar-tesoreria";
@@ -59,10 +60,15 @@ export const SIN_MIGRACION_PROYECCION = "Falta correr la migración 0918 (proyec
 /** Etapas de una compra ya hecha (lo anterior es cotizar: todavía no hay nada que pagar). */
 const ETAPAS_COMPROMETIDAS = ["compra_pago", "produccion", "tracking", "aviso_logistica", "arribo_mercancia", "llegada_puerto_lote_1", "llegada_puerto_lote_2", "llegada_puerto_lote_3", "en_bodega"];
 
-export const CLAVES_CONFIG = ["caja_minima", "proyeccion_caja_inicial", "proyeccion_probabilidades"] as const;
+export const CLAVES_CONFIG = ["caja_minima", "caja_minima_colchon", "proyeccion_caja_inicial", "proyeccion_probabilidades"] as const;
 
 export interface ConfigProyeccion {
+  /** La que rige: la escrita a mano o, sin ella, la calculada (0 si no se puede calcular). */
   cajaMinima: number;
+  /** La escrita a mano; null si rige la calculada. */
+  cajaMinimaManual: number | null;
+  cajaMinimaCalculada: CajaMinimaCalculada | null;
+  colchon: number;
   cajaManual: { monto: number; fecha: string } | null;
   probabilidades: Probabilidades;
 }
@@ -80,8 +86,13 @@ export function leerConfig(filas: { clave: string; valor: unknown }[]): ConfigPr
   const monto = numero(manual?.monto);
   const fecha = fecha10(manual?.fecha);
   const p = (de("proyeccion_probabilidades") ?? {}) as Record<string, unknown>;
+  const minima = numero(de("caja_minima"));
+  const cajaMinimaManual = minima !== null && minima > 0 ? minima : null;
   return {
-    cajaMinima: numero(de("caja_minima")) ?? 0,
+    cajaMinima: cajaMinimaManual ?? 0,
+    cajaMinimaManual,
+    cajaMinimaCalculada: null,
+    colchon: leerColchon(de("caja_minima_colchon")),
     cajaManual: monto !== null && fecha ? { monto, fecha } : null,
     probabilidades: {
       cobroVencido: entre01(p.cobroVencido, PROBABILIDADES_POR_DEFECTO.cobroVencido),
@@ -151,6 +162,13 @@ const aMovimiento = (f: FilaLibro): MovimientoLibro => ({
   monto: Number(f.monto),
   esBienDeUso: !!f.es_bien_de_uso,
 });
+
+/** Guarda la caja mínima calculada para las alertas y la planificación, que no arman la proyección. Si falla, no pasa nada. */
+export async function guardarCajaCalculada(supabase: SupabaseClient, datos: DatosProyeccion): Promise<void> {
+  const c = datos.config.cajaMinimaCalculada;
+  if (!c) return;
+  await supabase.from("fin_config").upsert({ clave: CLAVE_CAJA_CALCULADA, valor: { monto: c.monto, fecha: datos.hoy }, actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
+}
 
 /** Los movimientos del libro que mueven caja entre dos fechas (inclusive). */
 export async function cargarLibro(supabase: SupabaseClient, desde: string, hasta: string): Promise<{ error: string } | MovimientoLibro[]> {
@@ -406,6 +424,10 @@ export async function cargarProyeccion(supabase: SupabaseClient, hoy: string): P
     nota: (a.nota as string | null) ?? null,
   }));
   lineas.push(...lineasAjustes(listaAjustes, semanas));
+
+  // ---- Caja mínima: manda la escrita a mano; sin ella, la calculada con los gastos fijos y las compras de la proyección
+  cfg.cajaMinimaCalculada = calcularCajaMinima({ recurrentes, lineas, semanas, hoy, colchon: cfg.colchon });
+  cfg.cajaMinima = cfg.cajaMinimaManual ?? cfg.cajaMinimaCalculada?.monto ?? 0;
 
   return {
     hoy,

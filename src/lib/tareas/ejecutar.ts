@@ -4,7 +4,7 @@
 // conciliación tiene dos horarios). Las llaman las rutas de `/api/cron/*` (con el secreto de Vercel) y el botón «Correr
 // ahora» de /panel-financiero/tareas (quien puede modificar Usuarios y roles).
 
-import { cargarProyeccion, guardarFotoSiFalta, minimoProyectado } from "@/lib/finanzas/cargar-proyeccion";
+import { cargarProyeccion, guardarCajaCalculada, guardarFotoSiFalta, minimoProyectado } from "@/lib/finanzas/cargar-proyeccion";
 import { armarProyeccion } from "@/lib/finanzas/proyeccion-caja";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recalcularCuentaMes } from "../conciliacion/guardar";
@@ -186,6 +186,7 @@ async function tareaProyeccion(c: Contexto): Promise<Resultado> {
   if ("error" in datos) return { resumen: `No disponible: ${datos.error}` };
   const base = armarProyeccion(datos.lineas, datos.semanas, datos.cajaHoy);
   await guardarFotoSiFalta(c.supabase, base, null);
+  await guardarCajaCalculada(c.supabase, datos);
   const minimo = minimoProyectado(base);
   return {
     resumen: `Foto de la semana del ${datos.semanas[0]} guardada (si no había una).${minimo ? ` Caja mínima proyectada: ${usd(minimo.saldo)} la semana del ${minimo.semana}.` : ""}`,

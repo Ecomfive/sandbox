@@ -78,17 +78,19 @@ export async function guardarSupuestos(formData: FormData): Promise<{ error?: st
     if (cajaMinima === null && minimaTexto !== "0") return { error: "La caja mínima es un monto en USD." };
     const cobro = leerPorcentaje(formData.get("cobro_vencido"));
     const pago = leerPorcentaje(formData.get("pago_vencido"));
-    if (cobro === null || pago === null) return { error: "Los porcentajes van de 0 a 100." };
+    const colchon = leerPorcentaje(formData.get("colchon"));
+    if (cobro === null || pago === null || colchon === null) return { error: "Los porcentajes van de 0 a 100." };
     const cajaTexto = String(formData.get("caja_inicial") ?? "").trim();
     const cajaInicial = cajaTexto ? (cajaTexto === "0" ? 0 : leerMontoAjuste(cajaTexto)) : undefined;
     if (cajaInicial === null) return { error: "La caja de hoy es un monto en USD." };
 
     const supabase = createServiceClient();
-    const previos = await supabase.from("fin_config").select("clave, valor").in("clave", ["caja_minima", "proyeccion_probabilidades", "proyeccion_caja_inicial"]);
+    const previos = await supabase.from("fin_config").select("clave, valor").in("clave", ["caja_minima", "caja_minima_colchon", "proyeccion_probabilidades", "proyeccion_caja_inicial"]);
     if (previos.error) return { error: "Falta correr la migración 0917 (ajustes de Finanzas) en Supabase." };
     const ahora = new Date().toISOString();
     const filas: { clave: string; valor: unknown; actualizado_por: string; actualizado_en: string }[] = [
       { clave: "caja_minima", valor: cajaMinima ?? 0, actualizado_por: usuario.id, actualizado_en: ahora },
+      { clave: "caja_minima_colchon", valor: colchon, actualizado_por: usuario.id, actualizado_en: ahora },
       { clave: "proyeccion_probabilidades", valor: { cobroVencido: cobro, pagoVencido: pago }, actualizado_por: usuario.id, actualizado_en: ahora },
     ];
     if (cajaInicial !== undefined) filas.push({ clave: "proyeccion_caja_inicial", valor: { monto: cajaInicial, fecha: hoyPanama() }, actualizado_por: usuario.id, actualizado_en: ahora });
@@ -104,6 +106,7 @@ export async function guardarSupuestos(formData: FormData): Promise<{ error?: st
       despues: Object.fromEntries(filas.map((f) => [f.clave, JSON.stringify(f.valor)])),
     });
     revalidatePath("/proyeccion-caja", "layout");
+    revalidatePath("/utilidades");
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudieron guardar los supuestos." };

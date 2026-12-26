@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { FrenoUtilidades } from "@/components/finanzas/freno-utilidades";
 import { ControlPeriodo } from "@/components/af4/control-periodo";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
@@ -15,6 +17,7 @@ import { calcularVariacion } from "@/lib/af4/variacion";
 import { requireModulo } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cargarUtilidades } from "@/lib/finanzas/cargar-utilidades";
+import { saldoAFavor } from "@/lib/finanzas/caja-minima";
 import { rangoMeses, ventanaPedida } from "@/lib/finanzas/flujo";
 import { distribuir, filasPorSocio, filasPorTienda, sumaEn, utilidadPorUnidad } from "@/lib/finanzas/utilidades";
 
@@ -26,7 +29,7 @@ const TITULO = "Distribución de utilidades";
 const tono = (v: number): Tono => (v < 0 ? "destructive" : "neutral");
 
 export default async function UtilidadesPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  await requireModulo("utilidades");
+  const usuario = await requireModulo("utilidades");
   const sp = await searchParams;
   const supabase = createServiceClient();
   const [datos, actualizado] = await Promise.all([cargarUtilidades(supabase), ultimaActualizacionLibro(supabase)]);
@@ -65,6 +68,22 @@ export default async function UtilidadesPage({ searchParams }: { searchParams: P
     historia,
   );
   const d = distribuir({ meses: historia, utilidades, participaciones: datos.participaciones, socios: datos.socios, retiros: datos.retiros });
+
+  // Lo que los socios tienen a favor hoy: con la utilidad hasta el último mes terminado y todos sus retiros, no con el período elegido.
+  const hastaHoy = datos.disponibles.filter((m) => m <= mesEnCurso);
+  const aFavor = saldoAFavor(
+    distribuir({
+      meses: hastaHoy,
+      utilidades: utilidadPorUnidad(
+        datos.filas.filter((f) => unidadesReparto.has(f.unidad_id) && f.periodo < mesEnCurso),
+        hastaHoy,
+      ),
+      participaciones: datos.participaciones,
+      socios: datos.socios,
+      retiros: datos.retiros,
+    }).socios,
+    hastaHoy.at(-1),
+  );
 
   const nombresSocio = new Map(datos.socios.map((s) => [s.id, s.nombre]));
   const nombresUnidad = new Map(datos.unidades.map((u) => [u.id, u.nombre]));
@@ -114,6 +133,10 @@ export default async function UtilidadesPage({ searchParams }: { searchParams: P
           <KpiAF4 titulo="Retiros de dividendos" valor={dineroKpi(retiros)} comparaciones={previos.length ? [{ v: calcularVariacion(retiros, retirosDe(previos), "neutro"), contra }] : []} />
         </FilaKpiAF4>
       </KpiGroup>
+
+      <Suspense fallback={null}>
+        <FrenoUtilidades saldoSocios={aFavor} verCaja={usuario.modulos.includes("proyeccion-caja")} />
+      </Suspense>
 
       {alertas && (
         <KpiGroup titulo="Para revisar">

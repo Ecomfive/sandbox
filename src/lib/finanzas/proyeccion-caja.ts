@@ -25,6 +25,8 @@ export const SEMANAS = 13;
 export const VENTANA_SEMANAS = 8;
 /** Semanas del promedio de los retiros de dividendos (son irregulares: un trimestre). */
 export const VENTANA_DIVIDENDOS = 13;
+/** Cuántos días mira el freno de utilidades (`caja-minima.ts`). */
+export const DIAS_FRENO = 30;
 
 const redondear = (v: number) => Math.round(v * 100) / 100;
 const suma = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
