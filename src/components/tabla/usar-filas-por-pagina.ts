@@ -1,14 +1,16 @@
 ﻿"use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { leerFilasPorPagina, type FilasPorPagina } from "@/lib/tabla/filas-por-pagina";
+import { filasPorPaginaGuardadas, type FilasPorPagina } from "@/lib/tabla/filas-por-pagina";
 
-const CLAVE = "tabla-filas-por-pagina-v1";
+const CLAVE = "tabla-filas-por-pagina-v2";
+/** La anterior: solo se lee para conservar un 100 o un 500; un «Todas» de antes ya no vale. */
+const CLAVE_ANTERIOR = "tabla-filas-por-pagina-v1";
 const EVENTO = "tabla-filas-por-pagina-cambio";
 
 function leer(): FilasPorPagina | null {
   try {
-    return leerFilasPorPagina(window.localStorage.getItem(CLAVE));
+    return filasPorPaginaGuardadas(window.localStorage.getItem(CLAVE), window.localStorage.getItem(CLAVE_ANTERIOR));
   } catch {
     return null;
   }
