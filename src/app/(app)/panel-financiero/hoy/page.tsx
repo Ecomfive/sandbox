@@ -1,3 +1,4 @@
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { unidadesDeClientes } from "@/lib/tienda/clientes-fulfillment";
 import Link from "next/link";
 import { claseCifra } from "@/components/af4/estilos-af4";
@@ -54,11 +55,11 @@ export default async function PanelHoyPage() {
   // Dropi). Con ella también salen el efectivo en repartidores y la wallet de Dropi, sin volver a leerlos.
   const conPosicion = puede("tesoreria") || puede("flujo-caja");
 
-  const [ventasR, posicionR, saldosR, dropiR, semanasR, cierresR, eerrR, alertasR] = await Promise.all([
+  const [ventasR, posicionR, saldosR, dropiR, semanasR, cierresR, eerrR, alertasR, tasasR] = await Promise.all([
     puede("ventas-tiendas")
       ? unidadesDeClientes(supabase).then((clientes) => {
           // Las órdenes de clientes de fulfillment (ClickSi) no son ventas nuestras.
-          let q = supabase.from("ven_ordenes").select("total, estado_entrega").eq("fecha", ayer);
+          let q = supabase.from("ven_ordenes").select("id, total, estado_entrega").eq("fecha", ayer);
           if (lista) q = q.in("unidad_id", lista);
           if (clientes.length) q = q.not("unidad_id", "in", `(${clientes.map((c) => c.id).join(",")})`);
           return q.limit(5000);
@@ -71,9 +72,10 @@ export default async function PanelHoyPage() {
     puede("deliverys") && !conPosicion ? supabase.from("del_cierres").select("repartidor_id, semana, estado").gte("semana", sumarDias(hoy, -63)).limit(5000) : nulo,
     puede("estado-resultados") ? cargarEerr(supabase, null, [mes], { unidades: permitidas }) : nulo,
     todaLaEmpresa ? supabase.from("fin_alertas").select("tipo, severidad").is("resuelta_en", null).is("vista_en", null).limit(1000) : nulo,
+    tasasDeOrdenes(supabase, { desde: ayer, hasta: ayer }),
   ]);
 
-  const ventas = ventasR && !ventasR.error ? ventasDelDia(ventasR.data ?? []) : null;
+  const ventas = ventasR && !ventasR.error ? ventasDelDia((ventasR.data ?? []).map((o) => ({ ...o, total: enDolares(o.total, o.id, tasasR) }))) : null;
   const posicion = posicionR && posicionR.posicion.partidas.length ? posicionR : null;
   const caja = posicion ? posicion.posicion.total : null;
   const bancos = posicion?.posicion.partidas.find((p) => p.clave === "bancos") ?? null;

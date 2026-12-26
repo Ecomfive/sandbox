@@ -1,6 +1,7 @@
 // Lectura de Ventas por tienda para las páginas. Solo lectura; los permisos los decide quien llama. Nunca lee
 // `ven_ordenes_clientes` (datos de la persona): eso solo lo hace la ficha de una orden.
 
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "../supabase/paginar";
 import type { EstadoEntrega, MetodoPago } from "./matriz";
@@ -144,6 +145,7 @@ export async function cargarOrdenes(
     if (filtro.estado) q = q.eq("estado_entrega", filtro.estado);
     return q.order("fecha", { ascending: false }).order("numero", { ascending: false });
   };
+  const tasas = await tasasDeOrdenes(supabase, { periodo });
   const filas: FilaOrden[] = [];
   let total = 0;
   for (let desde = 0; desde < LIMITE_ORDENES; desde += 1000) {
@@ -163,8 +165,8 @@ export async function cargarOrdenes(
         transportista: (o.transportista as string | null) ?? null,
         guia: (o.guia as string | null) ?? null,
         fechaEnvio: (o.fecha_envio as string | null) ?? null,
-        total: num(o.total),
-        costoEnvio: num(o.costo_envio),
+        total: enDolares(o.total, o.id, tasas),
+        costoEnvio: enDolares(o.costo_envio, o.id, tasas),
         productos: lineas.map((l) => l.producto).join(" · "),
         unidades: lineas.reduce((a, l) => a + num(l.cantidad), 0),
         facturado: o.facturado === true,

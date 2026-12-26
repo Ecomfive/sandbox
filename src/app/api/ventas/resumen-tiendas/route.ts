@@ -1,3 +1,4 @@
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { NextResponse } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -15,9 +16,10 @@ export async function GET() {
   }
   const supabase = createServiceClient();
   const desde = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-  const [{ data: ordenes, error }, { data: unidades }] = await Promise.all([
-    supabase.from("ven_ordenes").select("unidad_id, fase, total").gte("fecha", desde).limit(50000),
+  const [{ data: ordenes, error }, { data: unidades }, tasas] = await Promise.all([
+    supabase.from("ven_ordenes").select("id, unidad_id, fase, total").gte("fecha", desde).limit(50000),
     supabase.from("fin_unidades").select("id, nombre"),
+    tasasDeOrdenes(supabase, { desde }),
   ]);
   if (error) return new NextResponse("No se pudieron leer las órdenes.", { status: 500 });
   const nombre = new Map((unidades ?? []).map((u: { id: string; nombre: string }) => [u.id, u.nombre]));
@@ -25,7 +27,7 @@ export async function GET() {
     (ordenes ?? []).map((o: Record<string, unknown>) => ({
       tienda: nombre.get(o.unidad_id as string) ?? "Sin tienda",
       fase: (o.fase as string | null) ?? null,
-      total: Number(o.total ?? 0),
+      total: enDolares(o.total, o.id, tasas),
     })),
   );
   return new NextResponse(csvTiendas(filas), {

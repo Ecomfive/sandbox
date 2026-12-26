@@ -3,6 +3,7 @@
 // tareas programadas «informe-mensual» y «resumen-semanal», los botones «Enviar ahora» de Panel › Envíos y «Guardar
 // versión» del Informe. No decide permisos: eso lo hace quien llama. La parte pura está en `informe-envio.ts`.
 
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyPanama, ultimosMeses } from "@/lib/af4/fecha";
@@ -94,12 +95,13 @@ export async function armarSnapshotInforme(supabase: SupabaseClient, mesPedido?:
 export async function armarSnapshotSemanal(supabase: SupabaseClient, hoy = hoyPanama()): Promise<SnapshotSemanal> {
   const desde = sumarDias(hoy, -7);
   const hasta = sumarDias(hoy, -1);
-  const [ventasR, proyeccion, alertasR] = await Promise.all([
-    traerTodasConError<{ total: number | string; estado_entrega: string }>((a, b) =>
-      supabase.from("ven_ordenes").select("total, estado_entrega").gte("fecha", desde).lte("fecha", hasta).order("id").range(a, b),
+  const [ventasR, proyeccion, alertasR, tasas] = await Promise.all([
+    traerTodasConError<{ id: string; total: number | string; estado_entrega: string }>((a, b) =>
+      supabase.from("ven_ordenes").select("id, total, estado_entrega").gte("fecha", desde).lte("fecha", hasta).order("id").range(a, b),
     ),
     cargarProyeccion(supabase, hoy).catch(() => ({ error: "x" }) as const),
     supabase.from("fin_alertas").select("tipo, severidad, mensaje").is("resuelta_en", null).is("vista_en", null).limit(500),
+    tasasDeOrdenes(supabase, { desde, hasta }),
   ]);
   const filas = ventasR.error ? null : (ventasR.data ?? []);
   const alertas = alertasR.error ? [] : (alertasR.data ?? []);
@@ -110,7 +112,7 @@ export async function armarSnapshotSemanal(supabase: SupabaseClient, hoy = hoyPa
     ventas: filas
       ? {
           ordenes: filas.length,
-          total: Math.round(filas.reduce((a, f) => a + Number(f.total), 0) * 100) / 100,
+          total: Math.round(filas.reduce((a, f) => a + enDolares(f.total, f.id, tasas), 0) * 100) / 100,
           entregadas: filas.filter((f) => f.estado_entrega === "entregada").length,
         }
       : null,

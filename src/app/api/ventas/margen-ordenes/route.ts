@@ -1,3 +1,4 @@
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
@@ -19,6 +20,7 @@ export async function GET() {
     .eq("fase", "entregada")
     .gte("fecha", desde)
     .limit(20000);
+  const tasas = await tasasDeOrdenes(db, { desde });
   const ids = (ordenes ?? []).map((o) => String(o.id));
   // Costo de mercancía = suma de costo_excel × cantidad; si una línea no tiene costo, la orden queda sin margen.
   const costo = new Map<string, number | null>();
@@ -67,9 +69,9 @@ export async function GET() {
     (ordenes ?? []).map((o) => ({
       numero: String(o.numero ?? o.id),
       fecha: String(o.fecha ?? ""),
-      total: Number(o.total ?? 0),
-      envio: Number(o.envio ?? 0),
-      costoEnvio: Number(o.costo_envio ?? 0),
+      total: enDolares(o.total, o.id, tasas),
+      envio: enDolares(o.envio, o.id, tasas),
+      costoEnvio: enDolares(o.costo_envio, o.id, tasas),
       costoMercancia: costo.has(String(o.id)) ? (costo.get(String(o.id)) ?? null) : null,
       metodo: (o.metodo_pago as string | null) ?? null,
       mensajeroPropio: !!o.repartidor_id,
