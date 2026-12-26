@@ -3,19 +3,21 @@
 -- para que lea hacen falta tres variables en Vercel (SHOPIFY_OFERTA_VE_CLIENT_ID, SHOPIFY_OFERTA_VE_CLIENT_SECRET y SHOPIFY_OFERTA_VE_DOMINIO) y «Conectar» en Tiendas
 -- Shopify. La escritura en Shopify (`escribe_shopify`) queda apagada. Los pedidos de la tienda vienen en bolívares digitales (VED).
 -- Además: Venezuela como entidad de Finanzas (en dólares, la moneda en que se llevan los precios) y la unidad «OFERTA VE» de esa entidad, que es a la que se une la tienda
--- por el nombre (`unidadDeTienda`: «Oferta VE» → «OFERTA VE»). Se puede correr de nuevo sin efecto. Reversa: supabase/rollbacks/1227_rollback.sql
-insert into fin_entidades (codigo, razon_social, moneda, orden) values ('VE', 'Venezuela', 'USD', 40)
-on conflict (codigo) do nothing;
+-- por el nombre (`unidadDeTienda`: «Oferta VE» → «OFERTA VE»). Sin «on conflict»: desde la 1207 (espacios de trabajo) las llaves únicas de estas tablas llevan
+-- `workspace_id`, y un `on conflict (nombre)` ya no encuentra su llave. Se puede correr de nuevo sin efecto. Reversa: supabase/rollbacks/1227_rollback.sql
+insert into fin_entidades (codigo, razon_social, moneda, orden)
+select 'VE', 'Venezuela', 'USD', 40
+where not exists (select 1 from fin_entidades where codigo = 'VE');
 
 update fin_entidades e set pais_id = p.id from paises p where e.pais_id is null and p.codigo = e.codigo;
 
 insert into fin_unidades (nombre, clase, recibe_reparto, pais, orden)
-values ('OFERTA VE', 'tienda', false, 'VE', 85)
-on conflict (nombre) do nothing;
+select 'OFERTA VE', 'tienda', false, 'VE', 85
+where not exists (select 1 from fin_unidades where nombre = 'OFERTA VE');
 
 insert into tiendas (nombre, pais_id, moneda, orden)
-select 'Oferta VE', p.id, 'VED', 1 from paises p where p.codigo = 'VE'
-on conflict (pais_id, nombre) do nothing;
+select 'Oferta VE', p.id, 'VED', 1 from paises p
+where p.codigo = 'VE' and not exists (select 1 from tiendas t where t.pais_id = p.id and t.nombre = 'Oferta VE');
 
 notify pgrst, 'reload schema';
 
