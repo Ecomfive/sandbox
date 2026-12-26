@@ -3,6 +3,7 @@
 //  · «07 - En Bodega» (`en_bodega`) → quien paga (María José) recibe lo que hay que pagar del segundo pago, con el total de la llegada. Al registrar el pago la compra pasa a Completado.
 // Lógica pura, con prueba: qué etapa avisa a quién, cómo se arma la lista de una llegada y el texto del aviso. Lo que toca la base vive en `llegadas-servidor.ts`.
 
+import { fechaCorta, hoyPanama } from "../af4/fecha";
 import { esLlegadaPuerto } from "./etapas-puerto";
 
 export type TipoLlegada = "puerto" | "bodega";
@@ -68,6 +69,8 @@ export interface FilaLlegada {
   llegadaEn?: string;
   /** Cuándo se archivó (ya se recibió); null = pendiente de recibir (migración 0360). */
   archivadaEn?: string | null;
+  /** El día en que Despacho recibió la mercancía (AAAA-MM-DD, migración 1225): lo confirma al archivar. null = no se ha dicho. */
+  recepcionadoEl?: string | null;
   /** Se sacó del archivo a mano: vuelve a «Por recibir» aunque la compra ya haya pasado de Llegada a Puerto, hasta que se archive otra vez. */
   devuelta?: boolean;
 }
@@ -86,6 +89,47 @@ const siguePorRecibir = (f: FilaDePuerto) => !f.archivadaEn && (!!f.devuelta || 
 export const porRecibirEnPuerto = <T extends FilaDePuerto>(filas: readonly T[]): T[] => filas.filter(siguePorRecibir);
 /** Lo ya recibido: archivado a mano o que la compra ya pasó de Llegada a Puerto (a bodega o después) y nadie la devolvió. */
 export const yaRecibidasDePuerto = <T extends FilaDePuerto>(filas: readonly T[]): T[] => filas.filter((f) => !siguePorRecibir(f));
+
+/** Cuánto hacia atrás se acepta una fecha de recepción: más viejo que esto es un error al escribir el año. */
+export const DIAS_MAX_RECEPCION = 730;
+
+/** La fecha de recepción que escribe Despacho: un día válido, que no sea futuro ni de hace años. Devuelve el error en palabras o el día limpio. */
+export function revisarFechaRecepcion(valor: unknown, hoy: string): { error: string } | { dia: string } {
+  const d = typeof valor === "string" ? valor.trim() : "";
+  const t = Date.parse(`${d}T00:00:00Z`);
+  // «2026-02-31» lo acepta `Date.parse` como 3 de marzo en algunos motores: se compara de vuelta.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== d) return { error: "Elige la fecha de recepción." };
+  if (d > hoy) return { error: "La fecha de recepción no puede ser futura." };
+  if (Date.parse(`${hoy}T00:00:00Z`) - t > DIAS_MAX_RECEPCION * 86_400_000) return { error: "Esa fecha es de hace más de dos años: revisa el año." };
+  return { dia: d };
+}
+
+type FilaRecepcion = Pick<FilaLlegada, "recepcionadoEl">;
+
+/** Los días en que se recibieron esas compras, del primero al último y sin repetir, y cuántas no tienen fecha. */
+export function resumenRecepcion(filas: readonly FilaRecepcion[]): { dias: string[]; sinFecha: number } {
+  return { dias: [...new Set(filas.flatMap((f) => (f.recepcionadoEl ? [f.recepcionadoEl] : [])))].sort(), sinFecha: filas.filter((f) => !f.recepcionadoEl).length };
+}
+
+/** Lo que dice «Recepcionado» de un grupo: «9 dic 2026», «9 dic 2026 – 12 dic 2026», «9 dic 2026 (3 sin fecha)» o «Sin fecha». */
+export function textoRecepcion(filas: readonly FilaRecepcion[]): string {
+  const { dias, sinFecha } = resumenRecepcion(filas);
+  if (dias.length === 0) return "Sin fecha";
+  const rango = dias.length === 1 ? fechaCorta(dias[0]) : `${fechaCorta(dias[0])} – ${fechaCorta(dias[dias.length - 1])}`;
+  return sinFecha ? `${rango} (${sinFecha} sin fecha)` : rango;
+}
+
+/** El día que se propone al completar la fecha de lo ya recibido: la que ya tienen o el día en que se archivó, si es el mismo para todas; si no, hoy. */
+export function recepcionSugerida(filas: readonly Pick<FilaLlegada, "recepcionadoEl" | "archivadaEn">[], hoy: string): string {
+  const dias = new Set(filas.map((f) => f.recepcionadoEl ?? (f.archivadaEn ? hoyPanama(new Date(f.archivadaEn)) : hoy)));
+  return dias.size === 1 ? [...dias][0] : hoy;
+}
+
+/** El primer día (hora de Panamá) en que Compras marcó alguna de esas compras en puerto; null si ninguna lo tiene. */
+export function primerDiaEnPuerto(filas: readonly Pick<FilaLlegada, "llegadaEn">[]): string | null {
+  const dias = filas.flatMap((f) => (f.llegadaEn ? [hoyPanama(new Date(f.llegadaEn))] : [])).sort();
+  return dias[0] ?? null;
+}
 
 /** El orden y el nombre de los lotes de puerto: la etapa en que Compras puso cada compra. */
 const LOTES_PUERTO: readonly { etapa: string; nombre: string }[] = [

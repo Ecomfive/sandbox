@@ -58,6 +58,8 @@ export interface FilaCompra {
   fechaLlegada: string | null;
   /** Cuándo llegó la mercancía al puerto (24 nov 2026); distinta de «Fecha de llegada», que es la de destino. */
   fechaLlegadaPuerto: string | null;
+  /** El día en que Despacho recibió la mercancía (26 dic 2026): lo confirma al archivar en Llegadas a puerto. Aquí solo se ve, como referencia para «Fecha de llegada». */
+  recepcionadoEl: string | null;
   fechaPago1: string | null;
   fechaPago2: string | null;
   fechaEnvio: string | null;
@@ -111,6 +113,7 @@ export const EMOJI_CAMPO: Record<string, string> = {
   fechaLimite: "⏰",
   fechaLlegada: "📦",
   fechaLlegadaPuerto: "⚓",
+  recepcionadoEl: "📥",
   fechaPago1: "📆",
   fechaPago2: "🗓️",
   fechaEnvio: "🚚",
@@ -492,6 +495,7 @@ export const DEF_COMPRAS: DefTabla<FilaCompra> = {
     { id: "fechaLimite", etiqueta: "Fecha límite", tipo: "fecha", valor: (c) => c.fechaLimite },
     { id: "fechaLlegada", etiqueta: "Fecha de llegada", tipo: "fecha", valor: (c) => c.fechaLlegada },
     { id: "fechaLlegadaPuerto", etiqueta: "Fecha llegada a puerto", tipo: "fecha", valor: (c) => c.fechaLlegadaPuerto },
+    { id: "recepcionadoEl", etiqueta: "Recepcionado (Despacho)", tipo: "fecha", valor: (c) => c.recepcionadoEl },
     { id: "fechaPago1", etiqueta: "Fecha de Pago (1)", tipo: "fecha", valor: (c) => c.fechaPago1 },
     { id: "fechaPago2", etiqueta: "Fecha de Pago (2)", tipo: "fecha", valor: (c) => c.fechaPago2 },
     { id: "fechaEnvio", etiqueta: "Fecha de Envío", tipo: "fecha", valor: (c) => c.fechaEnvio },

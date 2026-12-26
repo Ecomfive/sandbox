@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { EstimacionEnvio } from "./estimacion-envio";
 import { PlanificacionAutomatica } from "./planificacion-automatica";
 import { PrediccionFechaLimite } from "./prediccion-fecha-limite";
+import { RecepcionDespacho } from "./recepcion-despacho";
 import { useToast } from "@/components/ui/toast";
 import { AGENTES_ENVIO, conEmoji, ESTADOS_COMPRA, etiquetaEtapa, ETAPAS_COMPRA, PROVEEDORES_COMPRA, VIAS_ENVIO, type FilaCompra } from "./def-compras";
 import { BotonAccion } from "@/components/ui/boton-accion";
@@ -500,6 +501,7 @@ export function FormularioCompra({
               </Campo>
               <Campo etiqueta={conEmoji("fechaLlegada", "Fecha de llegada")} id="campo-fecha-llegada">
                 <input id="campo-fecha-llegada" type="date" name="fecha_llegada" defaultValue={compra?.fechaLlegada ?? ""} className={fieldClass} />
+                {compra?.recepcionadoEl && <RecepcionDespacho dia={compra.recepcionadoEl} />}
               </Campo>
               <CampoGobernado clave="pago1">
                 <Campo etiqueta={conEmoji("fechaPago1", "Fecha de Pago (1)")} id="campo-fecha-pago-1">

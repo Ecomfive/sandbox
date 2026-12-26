@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { VisorImagen } from "@/components/ui/visor-imagen";
 import { etiquetaEtapa } from "../../compras/def-compras";
 import { colorTiendaAutomatico } from "../../compras/tiendas";
+import { fechaCorta } from "@/lib/af4/fecha";
 import { textoProductos, totalesDeLlegada, type FilaLlegada, type TipoLlegada } from "@/lib/compras/llegadas-avisos";
 import type { EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { registrarPagoLlegada, registrarPagoTotalLlegada } from "../actions";
@@ -171,15 +172,37 @@ export function Dato({ nombre, valor, fuerte = false }: { nombre: string; valor:
   );
 }
 
-export function Producto({ fila }: { fila: FilaLlegada }) {
+/** `recepcion`: la fila ya se recibió; en lugar de «llegó …» lleva las dos fechas (la de puerto y la de recepción), una junto a la otra. */
+export function Producto({ fila, recepcion }: { fila: FilaLlegada; recepcion?: { editar?: () => void } }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="truncate text-sm font-medium">{textoProductos(fila)}</span>
       <span className="truncate text-xs text-muted-foreground">
         {fila.orden}
         {fila.codigo ? ` · ${fila.codigo}` : ""} · {etiquetaEtapa(fila.etapa)}
-        {fila.llegadaEn ? ` · llegó ${fechaHora(fila.llegadaEn)}` : ""}
+        {!recepcion && fila.llegadaEn ? ` · llegó ${fechaHora(fila.llegadaEn)}` : ""}
       </span>
+      {recepcion && (
+        <span className="flex flex-wrap items-center gap-x-4 text-xs">
+          <span>
+            <span className="text-muted-foreground">Llegada a puerto:</span> {fila.llegadaEn ? fechaHora(fila.llegadaEn) : "—"}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="text-muted-foreground">Recepcionado:</span>{" "}
+            {fila.recepcionadoEl ? <span className="font-medium">{fechaCorta(fila.recepcionadoEl)}</span> : <span className="text-muted-foreground">Sin fecha</span>}
+            {recepcion.editar && (
+              <button
+                type="button"
+                onClick={recepcion.editar}
+                aria-label={`${fila.recepcionadoEl ? "Cambiar" : "Poner"} la fecha de recepción de ${textoProductos(fila)}`}
+                className="min-h-8 cursor-pointer rounded-md px-1.5 font-medium text-primario underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {fila.recepcionadoEl ? "Cambiar" : "Poner fecha"}
+              </button>
+            )}
+          </span>
+        </span>
+      )}
     </div>
   );
 }
@@ -200,12 +223,12 @@ export function FotoProducto({ fila, abrir }: { fila: FilaLlegada; abrir: (e: Et
   );
 }
 
-export function FilaPuerto({ fila, etiquetas, abrir, antes }: { fila: FilaLlegada; etiquetas: EtiquetaPedido[]; abrir: (e: EtiquetaPedido, alt: string) => void; antes?: ReactNode }) {
+export function FilaPuerto({ fila, etiquetas, abrir, antes, recepcion }: { fila: FilaLlegada; etiquetas: EtiquetaPedido[]; abrir: (e: EtiquetaPedido, alt: string) => void; antes?: ReactNode; recepcion?: { editar?: () => void } }) {
   return (
     <li className="flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
       {antes}
       <FotoProducto fila={fila} abrir={abrir} />
-      <Producto fila={fila} />
+      <Producto fila={fila} recepcion={recepcion} />
       <div className="flex gap-6 text-sm tabular-nums">
         <span>
           <span className="block text-xs text-muted-foreground">Unidades</span>

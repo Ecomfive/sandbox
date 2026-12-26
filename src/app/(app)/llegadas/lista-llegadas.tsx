@@ -7,11 +7,12 @@ import { BotonBarra } from "@/components/panel/piezas-panel";
 import { BOTON_ARCHIVAR, BOTON_DESARCHIVAR, BotonesListaPuerto } from "@/components/llegadas/botones-lista-puerto";
 import { useToast } from "@/components/ui/toast";
 import { VisorImagen } from "@/components/ui/visor-imagen";
-import { agruparEnLotes, agruparPorLotePuerto, nombreDeLote, totalesDeLlegada, type FilaLlegada } from "@/lib/compras/llegadas-avisos";
+import { agruparEnLotes, agruparPorLotePuerto, nombreDeLote, textoRecepcion, totalesDeLlegada, type FilaLlegada } from "@/lib/compras/llegadas-avisos";
 import { fotoParaPdf } from "@/lib/tabla/foto-pdf";
 import type { EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { Dato, FilaPuerto } from "./[id]/vista-llegada";
-import { archivarLlegadasPuerto } from "./actions";
+import { archivarLlegadasPuerto, guardarFechaRecepcion } from "./actions";
+import { DialogoRecepcion, type PedidoRecepcion } from "./dialogo-recepcion";
 
 const entero = (n: number) => n.toLocaleString("es-PA");
 const claseVista = (activa: boolean) =>
@@ -25,6 +26,7 @@ const claseVista = (activa: boolean) =>
  * («Descargar lista» / «Descargar lista con fotos») con lo que sigue por recibir.
  * Desde el 5 dic 2026 (pedido de Hernán) lo que está por recibir va **por lote de Compras** (Lote 1, Lote 2, Lote 3: la etapa de cada compra), cada uno con su total de cajas, sus PDF (lista y con
  * etiquetas) y su archivo; una compra que pasa a En Bodega sale sola. Lo archivado sigue agrupado por la hora en que llegó.
+ * Desde el 26 dic 2026, archivar pide la **fecha de recepción** y «Archivadas» muestra las dos fechas (llegada a puerto y recepcionado) en cada lote y en cada fila, con cómo ponerla o corregirla.
  */
 export function ListaLlegadas({
   filas,
@@ -35,6 +37,8 @@ export function ListaLlegadas({
   hrefVista,
   puedeArchivar,
   sinArchivo,
+  conFecha,
+  hoy,
 }: {
   /** Las de la vista elegida: por recibir o archivadas. */
   filas: FilaLlegada[];
@@ -46,6 +50,10 @@ export function ListaLlegadas({
   puedeArchivar: boolean;
   /** Falta la migración 0360: no hay dónde guardar el archivo. */
   sinArchivo: boolean;
+  /** Está la migración 1225: archivar pide la fecha de recepción. Sin ella se archiva como antes. */
+  conFecha: boolean;
+  /** Hoy en Panamá (AAAA-MM-DD). */
+  hoy: string;
 }) {
   const router = useRouter();
   const archivadas = vista === "archivadas";
@@ -54,11 +62,12 @@ export function ListaLlegadas({
   const [armando, setArmando] = useState(false);
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   const [pendiente, start] = useTransition();
+  const [pedido, setPedido] = useState<PedidoRecepcion | null>(null);
   const { mostrarToast } = useToast();
   const visibles = new Set(filas.map((f) => f.compraId));
   // Por recibir: por lote de Compras (Lote 1, 2, 3). Archivadas: por la tanda en que llegaron, como antes.
   const lotes = archivadas
-    ? agruparEnLotes(filas).map((l) => ({ clave: l.clave, titulo: `Llegada del ${nombreDeLote(l.desde, l.hasta)}`, desde: l.desde as string | undefined, filas: l.filas }))
+    ? agruparEnLotes(filas).map((l) => ({ clave: l.clave, titulo: `Llegada a puerto: ${nombreDeLote(l.desde, l.hasta)}`, desde: l.desde as string | undefined, filas: l.filas }))
     : agruparPorLotePuerto(filas).map((l) => ({ clave: l.etapa, titulo: l.nombre, desde: undefined as string | undefined, filas: l.filas }));
   const [armandoLote, setArmandoLote] = useState<string | null>(null);
   // Solo cuentan las marcadas que siguen en la lista (al cambiar de periodo o de vista, las demás se olvidan).
@@ -72,18 +81,37 @@ export function ListaLlegadas({
       return nuevo;
     });
 
-  function archivar(ids: string[]) {
-    start(async () => {
-      const r = await archivarLlegadasPuerto(ids, !archivadas);
-      if (r.error) {
-        mostrarToast(r.error, "destructive");
-        return;
-      }
-      const n = r.cambiadas ?? ids.length;
-      mostrarToast(archivadas ? `${n === 1 ? "Una compra volvió" : `${n} compras volvieron`} a «Por recibir».` : `${n === 1 ? "Una compra archivada" : `${n} compras archivadas`}.`);
-      setMarcadas(new Set());
-      router.refresh();
-    });
+  const filasDe = (ids: string[]) => filas.filter((f) => ids.includes(f.compraId));
+
+  /** Hace el cambio y refresca la lista; devuelve el error en palabras (lo muestra quien llama) o null. */
+  const guardar = (accion: () => Promise<{ error?: string; cambiadas?: number }>, aviso: (n: number) => string): Promise<string | null> =>
+    new Promise((listo) =>
+      start(async () => {
+        const r = await accion().catch((): { error?: string; cambiadas?: number } => ({ error: "No se pudo guardar el cambio. Inténtalo de nuevo." }));
+        if (r.error) return listo(r.error);
+        mostrarToast(aviso(r.cambiadas ?? 0));
+        setPedido(null);
+        setMarcadas(new Set());
+        router.refresh();
+        listo(null);
+      }),
+    );
+  const avisoArchivo = (n: number) => (archivadas ? `${n === 1 ? "Una compra volvió" : `${n} compras volvieron`} a «Por recibir».` : `${n === 1 ? "Una compra archivada" : `${n} compras archivadas`}.`);
+
+  /** Archivar pide antes la fecha de recepción; sacar del archivo no pide nada. */
+  async function archivar(ids: string[]) {
+    if (!archivadas && conFecha) return setPedido({ modo: "archivar", filas: filasDe(ids) });
+    const error = await guardar(() => archivarLlegadasPuerto(ids, !archivadas), avisoArchivo);
+    if (error) mostrarToast(error, "destructive");
+  }
+
+  /** Guarda lo elegido en la ventana de la fecha; el error se lee en la misma ventana. */
+  async function confirmarRecepcion(dia: string): Promise<string | null> {
+    if (!pedido) return null;
+    const ids = pedido.filas.map((f) => f.compraId);
+    return pedido.modo === "archivar"
+      ? guardar(() => archivarLlegadasPuerto(ids, true, dia), avisoArchivo)
+      : guardar(() => guardarFechaRecepcion(ids, dia), (n) => (n === 1 ? "Fecha de recepción guardada." : `Fecha de recepción guardada en ${n} compras.`));
   }
 
   /** El PDF con foto, producto, unidades, cajas y etiqueta: de todo (sin `lote`) o de un lote (5 dic 2026, pedido de Hernán: «descargar PDF de lo que está por lote»). */
@@ -147,6 +175,11 @@ export function ListaLlegadas({
             <button type="button" onClick={() => setMarcadas(elegidas.length === filas.length ? new Set() : new Set(filas.map((f) => f.compraId)))} className="min-h-9 rounded-md px-2 text-sm font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {elegidas.length === filas.length ? "Quitar la selección" : "Marcar todas"}
             </button>
+            {archivadas && conFecha && (
+              <BotonBarra onClick={() => setPedido({ modo: "fechar", filas: filasDe(elegidas) })} disabled={pendiente || elegidas.length === 0}>
+                {`Fecha de recepción${elegidas.length ? ` (${elegidas.length})` : ""}`}
+              </BotonBarra>
+            )}
             <button type="button" disabled={pendiente || elegidas.length === 0} onClick={() => archivar(elegidas)} className={archivadas ? BOTON_DESARCHIVAR : BOTON_ARCHIVAR}>
               {pendiente ? "Guardando…" : archivadas ? `Sacar del archivo${elegidas.length ? ` (${elegidas.length})` : ""}` : `Archivar lo recibido${elegidas.length ? ` (${elegidas.length})` : ""}`}
             </button>
@@ -171,6 +204,11 @@ export function ListaLlegadas({
                     <h3 id={`lote-${lote.clave}`} className="m-0 text-sm font-semibold tracking-tight">
                       {lote.titulo}
                     </h3>
+                    {archivadas && conFecha && (
+                      <p className="m-0 text-sm">
+                        <span className="font-semibold">Recepcionado:</span> {textoRecepcion(lote.filas)}
+                      </p>
+                    )}
                     <p className="m-0 text-xs text-muted-foreground">
                       {entero(tl.compras)} {tl.compras === 1 ? "compra" : "compras"} · {entero(tl.unidades)} unidades · {entero(tl.cajas)} cajas{tl.sinCajas ? ` (${entero(tl.sinCajas)} sin anotar)` : ""}
                     </p>
@@ -180,6 +218,11 @@ export function ListaLlegadas({
                     <BotonBarra onClick={() => descargarPdf(lote)} disabled={armandoLote !== null}>
                       {armandoLote === lote.clave ? "Armando el PDF…" : "PDF con etiquetas"}
                     </BotonBarra>
+                    {puedeArchivar && archivadas && conFecha && (
+                      <BotonBarra onClick={() => setPedido({ modo: "fechar", filas: lote.filas })} disabled={pendiente}>
+                        Fecha de recepción
+                      </BotonBarra>
+                    )}
                     {puedeArchivar && !sinArchivo && (
                       <button type="button" disabled={pendiente} onClick={() => archivar(idsLote)} className={archivadas ? BOTON_DESARCHIVAR : BOTON_ARCHIVAR}>
                         {archivadas ? "Sacar este lote del archivo" : "Archivar este lote"}
@@ -194,6 +237,7 @@ export function ListaLlegadas({
                       fila={f}
                       etiquetas={etiquetas[f.compraId] ?? []}
                       abrir={(e, alt) => setFoto({ src: e.url, alt })}
+                      recepcion={archivadas && conFecha ? { editar: puedeArchivar && !pendiente ? () => setPedido({ modo: "fechar", filas: [f] }) : undefined } : undefined}
                       antes={
                         puedeArchivar && !sinArchivo ? (
                           <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
@@ -210,6 +254,7 @@ export function ListaLlegadas({
           })}
         </div>
       )}
+      {pedido && <DialogoRecepcion pedido={pedido} hoy={hoy} pendiente={pendiente} alConfirmar={confirmarRecepcion} alCerrar={() => setPedido(null)} />}
       <VisorImagen src={foto?.src ?? null} alt={foto?.alt} onClose={() => setFoto(null)} />
     </div>
   );

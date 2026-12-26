@@ -49,6 +49,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   desarchivar_pedido_inventario: "Sacó un pedido a inventario del archivo",
   archivar_llegada_puerto: "Archivó llegadas a puerto ya recibidas",
   desarchivar_llegada_puerto: "Sacó llegadas a puerto del archivo",
+  fecha_recepcion_llegada: "Puso la fecha de recepción de llegadas a puerto",
   subir_fotos_cuanto_hay: "Subió fotos reales",
   quitar_foto_cuanto_hay: "Quitó una foto real",
   quitar_lectura_pistoleo: "Quitó una lectura del pistoleo",

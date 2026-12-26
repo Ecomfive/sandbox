@@ -3,7 +3,8 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFPage } from "pdf-lib";
 import { partirEnLineas, textoPdf, type CargarFoto } from "../tabla/pdf";
-import { textoDestinos, textoProductos, totalesDeLlegada, type FilaLlegada } from "./llegadas-avisos";
+import { fechaCorta, fechaHora } from "../af4/fecha";
+import { textoDestinos, textoProductos, textoRecepcion, totalesDeLlegada, yaRecibidasDePuerto, type FilaLlegada } from "./llegadas-avisos";
 
 const ANCHO = 841.89;
 const ALTO = 595.28;
@@ -71,7 +72,9 @@ export async function llegadasAPdf(
   const t = totalesDeLlegada(filas);
   const cuando = fecha.toLocaleString("es-PA", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Panama" });
   const resumen = textoPdf(`${periodo} · ${entero(t.compras)} ${t.compras === 1 ? "compra" : "compras"} · ${entero(t.unidades)} unidades · ${entero(t.cajas)} cajas${t.sinCajas ? ` (${entero(t.sinCajas)} sin anotar)` : ""}`);
-  const subtitulo = textoPdf(`Descargado el ${cuando}`);
+  // Lo ya recibido lleva también el día de recepción (26 dic 2026), arriba y en cada fila.
+  const recibidas = new Set(yaRecibidasDePuerto(filas));
+  const subtitulo = textoPdf(`${recibidas.size ? `Recepcionado: ${textoRecepcion([...recibidas])} · ` : ""}Descargado el ${cuando}`);
 
   // Columnas: foto | producto y orden | unidades | cajas | destino | etiqueta. El destino (17 dic 2026, pedido de Logística) es el de la compra.
   const xFoto = MARGEN + PADDING;
@@ -132,7 +135,10 @@ export async function llegadasAPdf(
   for (const f of filas) {
     const producto = partirEnLineas(textoPdf(textoProductos(f)), (s) => negrita.widthOfTextAtSize(s, TAM), wProducto, 3);
     const detalle = partirEnLineas(textoPdf(`${f.orden}${f.codigo ? ` · ${f.codigo}` : ""}`), (s) => fuente.widthOfTextAtSize(s, TAM - 0.5), wProducto, 1);
-    const alto = Math.max(FOTO, ETIQUETA) + PADDING * 2;
+    if (recibidas.has(f)) {
+      detalle.push(textoPdf(`Llegada a puerto: ${f.llegadaEn ? fechaHora(f.llegadaEn) : "-"}`), textoPdf(`Recepcionado: ${f.recepcionadoEl ? fechaCorta(f.recepcionadoEl) : "sin fecha"}`));
+    }
+    const alto = Math.max(FOTO, ETIQUETA, (producto.length + detalle.length) * LINEA) + PADDING * 2;
     if (y - alto < MARGEN + 18) nuevaPagina();
 
     poner(f.foto ? fotos.get(f.foto) : undefined, xFoto, FOTO);

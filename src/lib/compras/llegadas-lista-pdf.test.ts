@@ -72,3 +72,14 @@ test("el destino va en la lista: con bandera, sin destino y varios", async () =>
   const bytes = await listaLlegadasAPdf([fila(1, { destinos: [{ nombre: "Mixto", color: null }] }), fila(2)], { conFotos: true });
   assert.ok(bytes.length > 1000);
 });
+
+test("lo ya recibido sale con sus dos fechas, con y sin fotos, tenga o no fecha de recepción", async () => {
+  const filas = [
+    fila(1, { etapa: "completado", archivadaEn: "2026-12-10T15:00:00Z", llegadaEn: "2026-12-07T17:50:00Z", recepcionadoEl: "2026-12-09" }),
+    fila(2, { etapa: "en_bodega", llegadaEn: "2026-12-07T17:50:00Z", recepcionadoEl: null }),
+  ];
+  for (const conFotos of [false, true]) {
+    const doc = await PDFDocument.load(await listaLlegadasAPdf(filas, { conFotos }));
+    assert.equal(doc.getPageCount(), 1);
+  }
+});

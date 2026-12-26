@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ETAPAS_COMPRA } from "../../app/(app)/compras/def-compras";
 import { ETAPAS_LLEGADA_PUERTO, ETAPAS_LLEGADA_PUERTO_LOTE, esLlegadaPuerto } from "./etapas-puerto";
-import { agruparEnLotes, agruparPorLotePuerto, porRecibirEnPuerto, yaRecibidasDePuerto, hrefDeListaPuerto, nombreDeLote, armarAviso, pendientesDeRecibir, yaArchivadas, desdeDeLista, diasDeLista, llegadaDeEtapa, unaPorCompra, pagadoTrasSegundoPago, revisarPago, textoProductos, totalesDeLlegada, filaSinMontos, type FilaLlegada } from "./llegadas-avisos";
+import { agruparEnLotes, agruparPorLotePuerto, porRecibirEnPuerto, yaRecibidasDePuerto, hrefDeListaPuerto, nombreDeLote, armarAviso, pendientesDeRecibir, yaArchivadas, desdeDeLista, diasDeLista, llegadaDeEtapa, unaPorCompra, pagadoTrasSegundoPago, revisarPago, textoProductos, totalesDeLlegada, filaSinMontos, primerDiaEnPuerto, recepcionSugerida, revisarFechaRecepcion, textoRecepcion, type FilaLlegada } from "./llegadas-avisos";
 
 const fila = (o: Partial<FilaLlegada> = {}): FilaLlegada => ({
   compraId: "c1",
@@ -232,4 +232,31 @@ test("la lista de puerto va por lote, en orden Lote 1, 2, 3 y sin lotes vacíos"
     ],
   );
   assert.deepEqual(agruparPorLotePuerto([]), []);
+});
+
+test("la fecha de recepción: un día real, que no sea futuro ni de hace años", () => {
+  const hoy = "2026-12-26";
+  assert.deepEqual(revisarFechaRecepcion("2026-12-26", hoy), { dia: "2026-12-26" });
+  assert.deepEqual(revisarFechaRecepcion(" 2026-12-09 ", hoy), { dia: "2026-12-09" });
+  for (const mala of ["2026-12-27", "0026-12-09", "2026-02-31", "09/12/2026", "", null, undefined, 20261209, "2026-12-09T00:00:00Z"]) assert.ok("error" in revisarFechaRecepcion(mala, hoy), String(mala));
+});
+
+test("«Recepcionado» de un lote: un día, un rango, y cuántas faltan", () => {
+  const con = (d: string | null) => ({ recepcionadoEl: d });
+  assert.equal(textoRecepcion([con("2026-12-09"), con("2026-12-09")]), "9 dic 2026");
+  assert.equal(textoRecepcion([con("2026-12-12"), con("2026-12-09")]), "9 dic 2026 – 12 dic 2026");
+  assert.equal(textoRecepcion([con("2026-12-09"), con(null), con(null)]), "9 dic 2026 (2 sin fecha)");
+  assert.equal(textoRecepcion([con(null)]), "Sin fecha");
+  assert.equal(textoRecepcion([]), "Sin fecha");
+});
+
+test("al completar se propone la fecha que ya tienen o el día en que se archivó (hora de Panamá); si no coinciden, hoy", () => {
+  const hoy = "2026-12-26";
+  assert.equal(recepcionSugerida([{ recepcionadoEl: "2026-12-09", archivadaEn: "2026-12-10T15:00:00Z" }], hoy), "2026-12-09");
+  // 02:00 UTC del 1 dic todavía es 30 nov en Panamá.
+  assert.equal(recepcionSugerida([{ archivadaEn: "2026-12-01T02:00:00Z" }], hoy), "2026-11-30");
+  assert.equal(recepcionSugerida([{ recepcionadoEl: "2026-12-09" }, { recepcionadoEl: "2026-12-10" }], hoy), hoy);
+  assert.equal(recepcionSugerida([{}], hoy), hoy);
+  assert.equal(primerDiaEnPuerto([{ llegadaEn: "2026-12-08T02:00:00Z" }, { llegadaEn: "2026-12-09T15:00:00Z" }]), "2026-12-07");
+  assert.equal(primerDiaEnPuerto([{}]), null);
 });

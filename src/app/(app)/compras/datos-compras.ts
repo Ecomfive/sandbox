@@ -144,11 +144,12 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
     error = true;
   }
 
-  const [inconvenientes, categorias, fotos, cajasDeProveedor] = await Promise.all([
+  const [inconvenientes, categorias, fotos, cajasDeProveedor, recepciones] = await Promise.all([
     error ? new Map<string, string>() : inconvenientesP,
     error ? new Map<string, string>() : categoriasP,
     fotosP,
     error ? new Map<string, { cajas: number | null; etiquetas: number }>() : cargarCajasDeProveedor(supabase),
+    error ? new Map<string, string>() : cargarRecepciones(supabase),
   ]);
 
   // Qué compras alcanza: todas, o solo las asignadas o creadas por la persona (lo decide su rol en Usuarios y roles › Afinar).
@@ -195,6 +196,7 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
       fechaLimite: txt(c.fecha_limite),
       fechaLlegada: txt(c.fecha_llegada),
       fechaLlegadaPuerto: txt(c.fecha_llegada_puerto),
+      recepcionadoEl: recepciones.get(String(c.id)) ?? null,
       fechaPago1: txt(c.fecha_pago_1),
       fechaPago2: txt(c.fecha_pago_2),
       fechaEnvio: txt(c.fecha_envio),
@@ -230,6 +232,28 @@ async function cargarCajasDeProveedor(supabase: ReturnType<typeof createServiceC
       supabase.from("proveedor_pedidos").select("compra_id, cajas, etiquetas_rutas, visible").eq("visible", true).order("compra_id").range(desde, hasta),
     );
     for (const f of filas) if (f.visible) mapa.set(f.compra_id, { cajas: f.cajas == null ? null : Number(f.cajas), etiquetas: (f.etiquetas_rutas ?? []).length });
+  } catch {
+    // Sin la migración: la lista sigue igual.
+  }
+  return mapa;
+}
+
+/**
+ * El día en que Despacho recibió cada compra (26 dic 2026): el de su llegada a puerto más reciente, si ya lo confirmó. Si volvió a llegar y sigue por recibir, no cuenta el de la llegada anterior.
+ * Sin la migración 1225 (o si falla) la lista se ve igual, sin ese dato.
+ */
+async function cargarRecepciones(supabase: ReturnType<typeof createServiceClient>): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  try {
+    const filas = await traerTodasLasFilas<{ compra_id: string; recepcionado_el: string | null }>((desde, hasta) =>
+      supabase.from("compras_llegada_items").select("compra_id, recepcionado_el, compras_llegadas!inner(tipo)").eq("compras_llegadas.tipo", "puerto").order("creado_en", { ascending: false }).order("id").range(desde, hasta),
+    );
+    const vistas = new Set<string>();
+    for (const f of filas) {
+      if (vistas.has(f.compra_id)) continue;
+      vistas.add(f.compra_id);
+      if (f.recepcionado_el) mapa.set(f.compra_id, f.recepcionado_el);
+    }
   } catch {
     // Sin la migración: la lista sigue igual.
   }

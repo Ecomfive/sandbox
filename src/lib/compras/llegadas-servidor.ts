@@ -39,6 +39,7 @@ interface ItemLeido {
   creado_en?: string;
   archivado_en?: string | null;
   archivado_por?: string | null;
+  recepcionado_el?: string | null;
 }
 
 /** Arma las filas de una lista de compras de llegadas (en ese orden): sus productos, unidades, cajas, etiqueta y lo pagado. */
@@ -80,7 +81,7 @@ async function armarFilas(supabase: SupabaseClient, lista: ItemLeido[], conLlega
         montoPagado: num(i.monto_pagado),
         pagadoPor: i.pagado_por_nombre,
         etapa: c.etapa,
-        ...(conLlegada ? { llegadaId: i.llegada_id, llegadaEn: i.creado_en, archivadaEn: i.archivado_en ?? null, devuelta: !i.archivado_en && !!i.archivado_por } : {}),
+        ...(conLlegada ? { llegadaId: i.llegada_id, llegadaEn: i.creado_en, archivadaEn: i.archivado_en ?? null, recepcionadoEl: i.recepcionado_el ?? null, devuelta: !i.archivado_en && !!i.archivado_por } : {}),
       },
     ];
   });
@@ -108,15 +109,23 @@ export async function cargarFilasDeLlegadas(supabase: SupabaseClient, tipo: Tipo
   const consulta = (columnas: string) =>
     supabase.from("compras_llegada_items").select(columnas).eq("compras_llegadas.tipo", tipo).gte("creado_en", desdeIso).order("creado_en", { ascending: false }).limit(MAX_LLEGADAS_LISTA);
   const base = "llegada_id, compra_id, pagado_en, monto_pagado, pagado_por_nombre, creado_en, compras_llegadas!inner(tipo)";
-  const conArchivo = await consulta(`${base}, archivado_en, archivado_por`);
-  // Sin la migración 0360 no hay archivo: todo cuenta como pendiente de recibir.
-  const items = conArchivo.error ? (await consulta(base)).data : conArchivo.data;
+  // Sin la migración 1225 no hay fecha de recepción; sin la 0360 no hay archivo y todo cuenta como pendiente de recibir.
+  let r = await consulta(`${base}, archivado_en, archivado_por, recepcionado_el`);
+  if (r.error) r = await consulta(`${base}, archivado_en, archivado_por`);
+  if (r.error) r = await consulta(base);
+  const items = r.data;
   return unaPorCompra(await armarFilas(supabase, (items ?? []) as unknown as ItemLeido[], true));
 }
 
 /** ¿Está la migración 0360 (archivo de llegadas)? Sin ella no hay dónde guardar lo archivado. */
 export async function hayArchivoDeLlegadas(supabase: SupabaseClient): Promise<boolean> {
   const { error } = await supabase.from("compras_llegada_items").select("archivado_en").limit(1);
+  return !error;
+}
+
+/** ¿Está la migración 1225 (fecha de recepción)? Sin ella se archiva como antes, sin pedir la fecha. */
+export async function hayFechaDeRecepcion(supabase: SupabaseClient): Promise<boolean> {
+  const { error } = await supabase.from("compras_llegada_items").select("recepcionado_el").limit(1);
   return !error;
 }
 

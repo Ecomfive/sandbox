@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual } from "@/lib/auth";
-import { hoyPanama } from "@/lib/af4/fecha";
-import { MAX_ARCHIVAR_A_LA_VEZ, pagadoTrasSegundoPago, revisarPago } from "@/lib/compras/llegadas-avisos";
+import { fechaCorta, hoyPanama } from "@/lib/af4/fecha";
+import { MAX_ARCHIVAR_A_LA_VEZ, pagadoTrasSegundoPago, porRecibirEnPuerto, revisarFechaRecepcion, revisarPago, unaPorCompra } from "@/lib/compras/llegadas-avisos";
+import { hayFechaDeRecepcion } from "@/lib/compras/llegadas-servidor";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -141,35 +142,121 @@ export async function registrarPagoTotalLlegada(llegadaId: string, dia: unknown)
   return { pagadas, total: lista.length };
 }
 
-/**
- * Archiva lo que ya se recibió (o lo saca del archivo): las compras salen de la lista de «Llegadas a puerto» y se ven en «Archivadas». No cambia la etapa de la compra ni borra nada; solo marca quién y cuándo
- * en todas las filas de puerto de esa compra. Si la compra vuelve a llegar a puerto (otro lote), aparece de nuevo como pendiente. Devuelve el error como valor.
- */
-export async function archivarLlegadasPuerto(compraIds: string[], archivar: boolean): Promise<{ error?: string; cambiadas?: number }> {
+/** Lo que se lee de cada fila de puerto para archivar o fechar. */
+interface ItemPuerto {
+  id: string;
+  compra_id: string;
+  archivado_en: string | null;
+  archivado_por: string | null;
+  recepcionado_el?: string | null;
+  wms_compras: { etapa: string } | { etapa: string }[] | null;
+}
+
+/** La persona y las compras pedidas, si puede gestionarlas en Llegadas a puerto; o el error en palabras. */
+async function autorizarGestionPuerto(compraIds: unknown): Promise<{ error: string } | { supabase: Supabase; usuario: Usuario; ids: string[] }> {
   const usuario = await getUsuarioActual();
   if (!usuario) return { error: "Vuelve a iniciar sesión." };
   const ids = [...new Set(Array.isArray(compraIds) ? compraIds : [])].filter((id): id is string => typeof id === "string" && esUuid(id));
   if (ids.length === 0) return { error: "Marca al menos una compra." };
-  if (ids.length > MAX_ARCHIVAR_A_LA_VEZ) return { error: `Se pueden archivar hasta ${MAX_ARCHIVAR_A_LA_VEZ} compras a la vez.` };
+  if (ids.length > MAX_ARCHIVAR_A_LA_VEZ) return { error: `Se pueden cambiar hasta ${MAX_ARCHIVAR_A_LA_VEZ} compras a la vez.` };
   const supabase = createServiceClient();
   const sinAcceso = await motivoSinAccesoAPuerto(supabase, usuario, ids);
   if (sinAcceso) return { error: sinAcceso };
   if (!(await accesoAPuerto(supabase, usuario)).puedeArchivar) return { error: "Tu usuario solo puede ver las llegadas a puerto; archivarlas lo hace quien las gestiona." };
-  const { data: items, error: errLeer } = await supabase.from("compras_llegada_items").select("id, compras_llegadas!inner(tipo)").in("compra_id", ids).eq("compras_llegadas.tipo", "puerto");
-  if (errLeer) return { error: errLeer.message.includes("archivado") ? "Falta correr la migración 0360 (archivo de llegadas)." : "No se pudo leer las llegadas." };
-  const itemIds = ((items ?? []) as { id: string }[]).map((i) => i.id);
-  if (itemIds.length === 0) return { error: "Esas compras no están en llegadas a puerto." };
+  return { supabase, usuario, ids };
+}
+
+/** Todas las filas de puerto de esas compras, la llegada más reciente primero. `conFecha`: está la migración 1225. */
+async function itemsDePuerto(supabase: Supabase, ids: string[], conFecha: boolean): Promise<ItemPuerto[] | null> {
+  const { data, error } = await supabase
+    .from("compras_llegada_items")
+    .select(`id, compra_id, archivado_en, archivado_por, ${conFecha ? "recepcionado_el, " : ""}compras_llegadas!inner(tipo), wms_compras!inner(etapa)`)
+    .in("compra_id", ids)
+    .eq("compras_llegadas.tipo", "puerto")
+    .order("creado_en", { ascending: false });
+  return error ? null : ((data ?? []) as unknown as ItemPuerto[]);
+}
+
+/** Deja en la Actividad de cada compra el cambio de su fecha de recepción (así Compras lo ve en su historial). Solo las que cambian. */
+async function anotarRecepcion(supabase: Supabase, usuario: Usuario, items: ItemPuerto[], nueva: string | null): Promise<void> {
+  const filas = unaPorCompra(items.map((i) => ({ compraId: i.compra_id, antes: i.recepcionado_el ?? null })))
+    .filter((c) => c.antes !== nueva)
+    .map((c) => ({ compra_id: c.compraId, campo: "recepcionado", valor_antes: c.antes, valor_despues: nueva, autor: usuario.nombre || usuario.email, origen: "sistema" }));
+  if (filas.length > 0) await supabase.from("wms_compra_eventos").insert(filas);
+}
+
+function refrescarPuerto() {
+  revalidatePath("/llegadas");
+  revalidatePath("/notificaciones");
+  revalidatePath("/compras/lista");
+}
+
+/**
+ * Archiva lo que ya se recibió (o lo saca del archivo): las compras salen de la lista de «Llegadas a puerto» y se ven en «Archivadas». No cambia la etapa de la compra ni borra nada; marca quién y cuándo
+ * en todas las filas de puerto de esa compra y, desde el 26 dic 2026, **el día en que se recibió** (`fecha`, que Despacho confirma): la fecha en que Compras la puso en puerto no se toca. Sacarla del
+ * archivo quita la fecha de recepción (vuelve a estar por recibir; queda en la Actividad de la compra). Si la compra vuelve a llegar a puerto (otro lote), aparece de nuevo como pendiente.
+ * Devuelve el error como valor.
+ */
+export async function archivarLlegadasPuerto(compraIds: string[], archivar: boolean, fecha?: string): Promise<{ error?: string; cambiadas?: number }> {
+  const permiso = await autorizarGestionPuerto(compraIds);
+  if ("error" in permiso) return permiso;
+  const { supabase, usuario, ids } = permiso;
+  const conFecha = await hayFechaDeRecepcion(supabase);
+  let dia: string | null = null;
+  if (archivar && conFecha) {
+    const revisada = revisarFechaRecepcion(fecha, hoyPanama());
+    if ("error" in revisada) return revisada;
+    dia = revisada.dia;
+  }
+  const items = await itemsDePuerto(supabase, ids, conFecha);
+  if (!items) return { error: "No se pudo leer las llegadas." };
+  if (items.length === 0) return { error: "Esas compras no están en llegadas a puerto." };
   // Sin fecha de archivo pero con quién: se sacó del archivo a mano y vuelve a «Por recibir» aunque la compra ya esté en bodega o más allá (`devuelta`).
-  const marca = { archivado_en: archivar ? new Date().toISOString() : null, archivado_por: usuario.id, archivado_por_nombre: usuario.nombre || usuario.email };
-  const { error } = await supabase.from("compras_llegada_items").update(marca).in("id", itemIds);
-  if (error) return { error: error.message.includes("archivado") ? "Falta correr la migración 0360 (archivo de llegadas)." : "No se pudo guardar el cambio." };
+  const marca = {
+    archivado_en: archivar ? new Date().toISOString() : null,
+    archivado_por: usuario.id,
+    archivado_por_nombre: usuario.nombre || usuario.email,
+    ...(conFecha ? { recepcionado_el: dia } : {}),
+  };
+  const { error } = await supabase.from("compras_llegada_items").update(marca).in("id", items.map((i) => i.id));
+  if (error) return { error: "No se pudo guardar el cambio." };
+  if (conFecha) await anotarRecepcion(supabase, usuario, items, dia);
   await registrarAuditoria({
     accion: archivar ? "archivar_llegada_puerto" : "desarchivar_llegada_puerto",
     entidad: "wms_compras",
     entidadId: ids[0],
-    detalle: `${archivar ? "Archivó" : "Sacó del archivo"} ${ids.length} ${ids.length === 1 ? "compra" : "compras"} de llegadas a puerto`,
+    detalle: `${archivar ? "Archivó" : "Sacó del archivo"} ${ids.length} ${ids.length === 1 ? "compra" : "compras"} de llegadas a puerto${dia ? `; recepcionado el ${fechaCorta(dia)}` : ""}`,
   });
-  revalidatePath("/llegadas");
-  revalidatePath("/notificaciones");
+  refrescarPuerto();
+  return { cambiadas: ids.length };
+}
+
+/**
+ * Pone o corrige la fecha de recepción de compras que ya están en «Archivadas» (26 dic 2026): las archivadas a mano y las que Compras pasó a bodega sin que nadie las archivara. No archiva ni mueve nada,
+ * solo cambia ese día. Lo que sigue por recibir se rechaza: ahí la fecha se pone al archivar. Devuelve el error como valor.
+ */
+export async function guardarFechaRecepcion(compraIds: string[], fecha: string): Promise<{ error?: string; cambiadas?: number }> {
+  const permiso = await autorizarGestionPuerto(compraIds);
+  if ("error" in permiso) return permiso;
+  const { supabase, usuario, ids } = permiso;
+  if (!(await hayFechaDeRecepcion(supabase))) return { error: "Falta correr la migración 1225 (fecha de recepción)." };
+  const revisada = revisarFechaRecepcion(fecha, hoyPanama());
+  if ("error" in revisada) return revisada;
+  const items = await itemsDePuerto(supabase, ids, true);
+  if (!items) return { error: "No se pudo leer las llegadas." };
+  if (items.length === 0) return { error: "Esas compras no están en llegadas a puerto." };
+  const etapaDe = (i: ItemPuerto) => (Array.isArray(i.wms_compras) ? i.wms_compras[0] : i.wms_compras)?.etapa ?? "";
+  const porRecibir = porRecibirEnPuerto(unaPorCompra(items.map((i) => ({ compraId: i.compra_id, etapa: etapaDe(i), archivadaEn: i.archivado_en, devuelta: !i.archivado_en && !!i.archivado_por }))));
+  if (porRecibir.length > 0) return { error: `${porRecibir.length === 1 ? "Una compra sigue" : `${porRecibir.length} compras siguen`} por recibir: la fecha se pone al archivar. Actualiza la página.` };
+  const { error } = await supabase.from("compras_llegada_items").update({ recepcionado_el: revisada.dia }).in("id", items.map((i) => i.id));
+  if (error) return { error: "No se pudo guardar la fecha." };
+  await anotarRecepcion(supabase, usuario, items, revisada.dia);
+  await registrarAuditoria({
+    accion: "fecha_recepcion_llegada",
+    entidad: "wms_compras",
+    entidadId: ids[0],
+    detalle: `Fecha de recepción ${fechaCorta(revisada.dia)} en ${ids.length} ${ids.length === 1 ? "compra" : "compras"} de llegadas a puerto`,
+  });
+  refrescarPuerto();
   return { cambiadas: ids.length };
 }

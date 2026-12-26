@@ -5,7 +5,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { irAlInicio } from "@/lib/auth";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { DIAS_LISTA_LLEGADAS, desdeDeLista, diasDeLista, filaSinMontos, porRecibirEnPuerto, yaRecibidasDePuerto } from "@/lib/compras/llegadas-avisos";
-import { cargarFilasDeLlegadas, hayArchivoDeLlegadas } from "@/lib/compras/llegadas-servidor";
+import { cargarFilasDeLlegadas, hayArchivoDeLlegadas, hayFechaDeRecepcion } from "@/lib/compras/llegadas-servidor";
 import { direccionesDeEtiquetas, type EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { requireSesion } from "../ayuda/datos-ayuda";
@@ -43,7 +43,8 @@ export default async function LlegadasPage({ searchParams }: { searchParams: Pro
     const sinAcceso = await motivoSinAccesoAPuerto(supabase, usuario, todas.map((f) => f.compraId));
     if (sinAcceso) irAlInicio(usuario);
   }
-  const sinArchivo = acceso.puedeArchivar ? !(await hayArchivoDeLlegadas(supabase)) : false;
+  const [conArchivo, conFecha] = await Promise.all([hayArchivoDeLlegadas(supabase), hayFechaDeRecepcion(supabase)]);
+  const sinArchivo = acceso.puedeArchivar && !conArchivo;
   const vista = sp.vista === "archivadas" ? "archivadas" : "pendientes";
   // Por recibir: todo lo que sigue en puerto, sin importar cuándo llegó (al pasar a En Bodega sale solo). Ya recibidas: lo archivado o que ya pasó a bodega, del periodo elegido.
   const pendientes = porRecibirEnPuerto(todas);
@@ -80,6 +81,8 @@ export default async function LlegadasPage({ searchParams }: { searchParams: Pro
         hrefVista={{ pendientes: `/llegadas?tipo=puerto&dias=${dias}`, archivadas: `/llegadas?tipo=puerto&dias=${dias}&vista=archivadas` }}
         puedeArchivar={acceso.puedeArchivar}
         sinArchivo={sinArchivo}
+        conFecha={conFecha}
+        hoy={hoy}
       />
     </Pagina>
   );

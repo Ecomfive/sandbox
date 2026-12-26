@@ -4,7 +4,7 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { partirEnLineas, textoPdf, type CargarFoto } from "../tabla/pdf";
-import { textoDestinos, textoProductos, type FilaLlegada } from "./llegadas-avisos";
+import { textoDestinos, textoProductos, textoRecepcion, yaRecibidasDePuerto, type FilaLlegada } from "./llegadas-avisos";
 
 const ANCHO = 595.28;
 const ALTO = 841.89;
@@ -87,21 +87,25 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
   const altoFila = conFotos ? ALTO_FILA_CON_FOTOS : ALTO_FILA_SIN_FOTOS;
   const hojas = hojasDeLista(filas.length, conFotos);
   const fechaLlegada = fechaDeLlegada(filas);
+  // Lo ya recibido lleva las dos fechas (26 dic 2026): arriba las del grupo y, en cada fila, la de puerto y la de recepción. Lo que sigue por recibir sale como siempre.
+  const recibidas = new Set(yaRecibidasDePuerto(filas));
+  const conRecepcion = recibidas.size > 0;
 
   // Columnas, de izquierda a derecha: # | producto | unidades | cajas | destino | foto y muestra | llegó + / - | observaciones.
   // El destino (17 dic 2026, pedido de Logística) le quitó un poco de ancho a las demás.
-  const w = { num: 22, unidades: 46, cajas: 36, destino: 66, muestra: 64, llego: 52, obs: 80 };
-  const wProducto = UTIL - (w.num + w.unidades + w.cajas + w.destino + w.muestra + w.llego + w.obs);
+  const w = { num: 22, unidades: 46, cajas: 36, destino: conRecepcion ? 60 : 66, fechas: conRecepcion ? 56 : 0, muestra: 64, llego: 52, obs: conRecepcion ? 68 : 80 };
+  const wProducto = UTIL - (w.num + w.unidades + w.cajas + w.destino + w.fechas + w.muestra + w.llego + w.obs);
   const x0 = MARGEN;
   const xProducto = x0 + w.num;
   const xUnidades = xProducto + wProducto;
   const xCajas = xUnidades + w.unidades;
   const xDestino = xCajas + w.cajas;
-  const xMuestra = xDestino + w.destino;
+  const xFechas = xDestino + w.destino;
+  const xMuestra = xFechas + w.fechas;
   const xLlego = xMuestra + w.muestra;
   const xObs = xLlego + w.llego;
   const xFin = x0 + UTIL;
-  const columnas = [x0, xProducto, xUnidades, xCajas, xDestino, xMuestra, xLlego, xObs, xFin];
+  const columnas = [x0, xProducto, xUnidades, xCajas, xDestino, ...(conRecepcion ? [xFechas] : []), xMuestra, xLlego, xObs, xFin];
 
   const centrado = (pagina: PDFPage, texto: string, desde: number, hasta: number, y: number, f: PDFFont, tam: number) =>
     pagina.drawText(texto, { x: desde + (hasta - desde - f.widthOfTextAtSize(texto, tam)) / 2, y, size: tam, font: f, color: TEXTO });
@@ -116,6 +120,10 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
     pagina.drawText("Fecha de llegada:", { x: MARGEN, y: y - 46, size: 9, font: fuente, color: TEXTO });
     if (fechaLlegada) pagina.drawText(textoPdf(fechaLlegada), { x: MARGEN + 80, y: y - 46, size: 9, font: fuente, color: TEXTO });
     else pagina.drawLine({ start: { x: MARGEN + 80, y: y - 48 }, end: { x: MARGEN + 190, y: y - 48 }, thickness: 0.5, color: TEXTO });
+    if (conRecepcion) {
+      pagina.drawText("Recepcionado:", { x: MARGEN + 215, y: y - 46, size: 9, font: fuente, color: TEXTO });
+      pagina.drawText(textoPdf(textoRecepcion(filas.filter((f) => recibidas.has(f)))), { x: MARGEN + 280, y: y - 46, size: 9, font: fuente, color: TEXTO });
+    }
     const hoja = `Hoja: ${h + 1} de ${hojas}`;
     pagina.drawText(hoja, { x: xFin - fuente.widthOfTextAtSize(hoja, 9), y: y - 46, size: 9, font: fuente, color: TEXTO });
     y -= 58;
@@ -128,7 +136,11 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
     titulo("PRODUCTO", xProducto, xUnidades);
     titulo("UNIDADES", xUnidades, xCajas);
     titulo("CAJAS", xCajas, xDestino);
-    titulo("DESTINO", xDestino, xMuestra);
+    titulo("DESTINO", xDestino, xFechas);
+    if (conRecepcion) {
+      centrado(pagina, "PUERTO", xFechas, xMuestra, y - altoCab / 2 + 1.5, negrita, 6.5);
+      centrado(pagina, "RECEPCION", xFechas, xMuestra, y - altoCab / 2 - 7, negrita, 6.5);
+    }
     titulo("FOTO Y MUESTRA", xMuestra, xLlego);
     titulo("LLEGO + / -", xLlego, xObs);
     titulo("OBSERVACIONES", xObs, xFin);
@@ -163,6 +175,11 @@ export async function listaLlegadasAPdf(filas: FilaLlegada[], { conFotos, cargar
         destino.forEach((l, j) =>
           pagina.drawText(l, { x: xDestino + (w.destino - fuente.widthOfTextAtSize(l, TAM - 0.5)) / 2, y: y - (altoFila - altoDestino) / 2 - TAM - j * LINEA + 1, size: TAM - 0.5, font: fuente, color: TEXTO }),
         );
+      }
+      if (f && conRecepcion) {
+        const recepcion = f.recepcionadoEl ? f.recepcionadoEl.split("-").reverse().join("/") : "Sin fecha";
+        centrado(pagina, f.llegadaEn ? diaPanama(f.llegadaEn) : "-", xFechas, xMuestra, y - altoFila / 2 + 1.5, fuente, TAM - 0.5);
+        centrado(pagina, recibidas.has(f) ? recepcion : "-", xFechas, xMuestra, y - altoFila / 2 - 7, fuente, TAM - 0.5);
       }
       // La casilla para marcar la foto y la muestra.
       const lado = 9;
