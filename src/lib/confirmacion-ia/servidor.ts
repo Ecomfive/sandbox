@@ -17,6 +17,7 @@ import { destinatariosDe } from "@/lib/compras/llegadas-servidor";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { cargarTiendas } from "@/lib/tienda/datos";
 import { geografiaDe } from "./geografia";
+import { reglasDeVenezuela } from "./zonas-venezuela";
 import { motivoDeAdelanto, zonasDeAdelanto } from "./adelanto";
 import { combinar, etiquetaDeZona, faltaParaCliente, leerRespuesta, mensajePagoAdelantado, mensajePedirDetalle, type Combinado, type EstadoAnalisis, type ResultadoModelo } from "./combinar";
 import { conversacionParaJuez, leerVeredictoChat, pedidoJuez, puedeEscribirseAlCliente, type TipoPedido, type VeredictoChat } from "./chat-previo";
@@ -274,7 +275,8 @@ export async function evaluarDireccion(
 ): Promise<{ combinado: Combinado; modelos: ResultadoModelo[]; coinc: ReglaZona[] }> {
   const { direccion, ciudad, config } = d;
   const reglas = await cargarReglas(supabase, d.paisId);
-  const coinc = coincidencias(`${direccion} ${ciudad ?? ""}`, reglas);
+  // Venezuela (28 dic 2026): las reglas de entrega de la tienda (Zoom, La Guaira, entrega rápida en Caracas) se suman a las palabras que agregó el equipo.
+  const coinc = [...coincidencias(`${direccion} ${ciudad ?? ""}`, reglas), ...(d.paisCodigo.toUpperCase() === "VE" ? reglasDeVenezuela(direccion, ciudad) : [])];
   const porReglas = config.distingueZona ? zonaPorReglas(coinc) : { zona: null, conflicto: false, reglas: [] };
 
   let modelos: ResultadoModelo[];

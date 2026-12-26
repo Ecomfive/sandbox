@@ -3,6 +3,7 @@
 // con su prueba.
 
 import { geografiaDeCostaRica } from "./zonas-costa-rica";
+import { geografiaDeVenezuela } from "./zonas-venezuela";
 
 /**
  * Los 26 corregimientos del distrito de Panamá, verificados el 16 nov 2026 contra Wikipedia (distrito de Panamá: «veintiséis corregimientos») y las leyes que crearon los últimos: Las Garzas (Ley 40 de 2017,
@@ -187,5 +188,6 @@ export function geografiaDe(codigoPais: string): string | null {
   const c = codigoPais.toUpperCase();
   if (c === "PA") return geografiaDePanama();
   if (c === "CR") return geografiaDeCostaRica();
+  if (c === "VE") return geografiaDeVenezuela();
   return null;
 }
