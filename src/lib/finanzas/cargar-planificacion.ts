@@ -11,6 +11,7 @@ import { CLAVE_CAJA_CALCULADA, cajaMinimaVigente } from "./caja-minima";
 import { cargarBalance, cargarDeudaCortes } from "./cargar-balance";
 import { cargarEerr, unidadesEerr } from "./cargar-eerr";
 import type { FilaEerr } from "./eerr";
+import { avisoHistoria, cargarHistoriaPlan } from "./historia-plan";
 import {
   CLAVE_PLANIFICACION,
   SUPUESTOS_CERO,
@@ -145,7 +146,7 @@ export async function cargarPronosticoPedidos(supabase: SupabaseClient): Promise
   const { corte } = await corteDelPlan(supabase, mesEnCurso);
   const mesesHistoria = Array.from({ length: MESES_HISTORIA }, (_, i) => sumarMeses(corte, i - MESES_HISTORIA + 1));
   const [hist, dias] = await Promise.all([
-    supabase.rpc("fin_plan_historia", { p_desde: mesesHistoria[0], p_hasta: corte, p_unidades: null }),
+    cargarHistoriaPlan(supabase, mesesHistoria[0], corte, null),
     supabase.rpc("fin_plan_dias_semana", { p_desde: mesesHistoria[0], p_hasta: finDeMes(corte), p_unidades: null }),
   ]);
   if (hist.error) return null;
@@ -196,13 +197,12 @@ export async function cargarBasePlan(supabase: SupabaseClient, permitidas: strin
   const avisos: string[] = [];
 
   const [hist, dias, eerr, editados] = await Promise.all([
-    supabase.rpc("fin_plan_historia", { p_desde: mesesHistoria[0], p_hasta: corte, p_unidades: veTodo ? null : ids }),
+    cargarHistoriaPlan(supabase, mesesHistoria[0], corte, veTodo ? null : ids),
     supabase.rpc("fin_plan_dias_semana", { p_desde: mesesHistoria[0], p_hasta: finDeMes(corte), p_unidades: veTodo ? null : ids }),
     cargarEerr(supabase, null, mesesHistoria, { unidades: veTodo ? null : ids }),
     supabase.from("fin_plan_motores").select("unidad_id, valores, actualizado_en"),
   ]);
-  const sinHistoria = hist.error ? SIN_MIGRACION_PLAN : null;
-  if (hist.error) console.error("fin_plan_historia:", hist.error.message);
+  const sinHistoria = hist.error ? avisoHistoria(hist.error, SIN_MIGRACION_PLAN) : null;
   const sinTablas = !!editados.error;
   const filasEerr = "error" in eerr ? [] : eerr.filas;
   if ("error" in eerr) avisos.push("No se pudo leer el Estado de resultados: los gastos fijos salen en cero.");
@@ -524,10 +524,10 @@ export async function cargarMetasMes(supabase: SupabaseClient, permitidas: strin
   const ids = tiendas.map((t) => t.id);
   const meses = mesesDesde(`${anio}-01-01`, Number(mes.slice(5, 7)));
   const [hist, eerr] = await Promise.all([
-    supabase.rpc("fin_plan_historia", { p_desde: meses[0], p_hasta: mes, p_unidades: ids.length ? ids : ["00000000-0000-0000-0000-000000000000"] }),
+    cargarHistoriaPlan(supabase, meses[0], mes, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     cargarEerr(supabase, null, meses, { unidades: ids }),
   ]);
-  if (hist.error) return { error: SIN_MIGRACION_PLAN };
+  if (hist.error) return { error: avisoHistoria(hist.error, SIN_MIGRACION_PLAN) };
   const historia = new Map<string, HistoriaMes>();
   for (const r of (hist.data ?? []) as Record<string, unknown>[]) {
     const h: HistoriaMes = {
