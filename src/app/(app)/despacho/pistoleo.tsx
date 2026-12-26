@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import {
+  provinciaDeGuia,
   COLUMNAS_GUIA,
   conteoPorTipo,
   defTipo,
@@ -221,6 +222,8 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
   const sinPedido = lecturas.filter((l) => l.guia === guia && l.sinPedido).length;
   const datos = filas.map((l) => l.datosGuia!).sort((a, b) => a.numero.localeCompare(b.numero, "es", { numeric: true }));
 
+  const sinProvincia = datos.filter((d) => !provinciaDeGuia(d.provincia, d.corregimiento));
+
   async function copiar() {
     try {
       await navigator.clipboard.writeText(guiaComoTexto(datos, guia));
@@ -276,6 +279,12 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
             {sinPedido === 1 ? "1 pedido leído no está" : `${sinPedido} pedidos leídos no están`} en Pedidos de tienda y no sale en la guía.
           </p>
         )}
+        {sinProvincia.length > 0 && (
+          <p className="flex items-center gap-2 text-sm text-destructive">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-destructive" />
+            Falta la provincia en {sinProvincia.map((d) => `#${d.numero}`).join(", ")}. Servientrega la exige: complétala antes de cargar la guía.
+          </p>
+        )}
         {datos.length === 0 ? (
           <EstadoVacio mensaje={`Todavía no hay pedidos para la guía ${ETIQUETA_GUIA[guia]}.`} />
         ) : (
@@ -298,7 +307,7 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
                         const v = c.valor(d, guia);
                         return (
                           <td key={c.titulo} className={`px-2 py-2 ${c.dinero ? "text-right tabular-nums" : ""}`}>
-                            {v === null || v === "" ? <span className="text-muted-foreground">—</span> : c.dinero ? Number(v).toFixed(2) : String(v)}
+                            {v === null || v === "" ? c.titulo === "PROVINCIA" ? <span className="text-destructive">Falta</span> : null : c.dinero ? Number(v).toFixed(2) : String(v)}
                           </td>
                         );
                       })}

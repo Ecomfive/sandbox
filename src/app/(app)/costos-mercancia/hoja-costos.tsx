@@ -20,7 +20,9 @@ import { usePuedeAbrir } from "@/components/modulos-contexto";
 import { useToast } from "@/components/ui/toast";
 import { CodigosProducto } from "@/components/ui/codigos-producto";
 import { fechaCorta, hoyPanama } from "@/lib/af4/fecha";
+import { compraAnterior, sugerirPrecio, type CompraDePrecio } from "@/lib/finanzas/precio-sugerido";
 import { precioVigente, type PrecioVigencia } from "@/lib/finanzas/precios-tienda";
+import { esSuplementoDeCampana } from "@/lib/meta-ads/suplementos";
 import { dinero, entero, SIN_DATO } from "@/lib/af4/formato";
 import { usd4 } from "./formato";
 import { numeroProducto } from "@/lib/wms/codigos-producto";
@@ -35,7 +37,8 @@ import type { NombreFilas } from "@/lib/tabla/pie";
 import { buscarMovimientosCompra, crearCostoManual, decidirCostoFila, devolverCompraAHoja, devolverProductoAHoja, eliminarCostoManual, guardarAsociadosCompra, guardarCostoAsociado, guardarDesgloseFila, guardarNotaYCostoFinal, guardarPrecioTienda, obtenerHistorialCostoFila, quitarCompraDeHoja, quitarProductoDeHoja, type MovimientoLibro } from "./hoja-actions";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
-const usd = (v: number) => dinero(v, "USD");
+/** Costos y precios por unidad o por compra: siempre con centavos («$3.43»). */
+const usd = (v: number) => dinero(v, "USD", { decimales: 2 });
 const usdU = usd4;
 
 type Edicion = Partial<Record<CampoAsociado, number>> & {
@@ -65,6 +68,10 @@ interface Contexto {
   precios: PreciosTienda;
   vigente: (skuId: string) => number | null;
   ponerPrecios: (skuId: string, tienda: TiendaPrecio, historial: PrecioVigencia[]) => void;
+  /** Las compras de un producto con su costo, para sugerir el precio de una nueva. */
+  comprasDe: (skuId: string) => CompraDePrecio[];
+  /** Solo la empresa principal vende a Kenku. */
+  conKenku: boolean;
 }
 
 /** Se puede cambiar: con permiso, y si llegó en un mes ya cerrado, solo un administrador. */
@@ -448,13 +455,34 @@ const COLUMNAS: ColumnaTabla<FilaHojaVista, Contexto>[] = [
 function BotonesAprobar({ fila, ctx }: { fila: FilaHojaVista; ctx: Contexto }) {
   const [pendiente, start] = useTransition();
   const { mostrarToast } = useToast();
+  const [kenku, setKenku] = useState<string | null>(null);
   if (!editable(fila, ctx) || finalEscritoAMano(fila)) return null;
   const deCarga = finalDeCargaInicial(fila);
+  // El precio Kenku se propone solo al aprobar por primera vez una compra que ya llegó (la fecha desde la que vale es la de llegada).
+  const sugerido =
+    ctx.conKenku && fila.llegada && !fila.aprobacion && !deCarga
+      ? sugerirPrecio({
+          costo: r2(fila.costoCalculado),
+          llegada: fila.llegada,
+          historial: ctx.precios[fila.skuId]?.kenku ?? [],
+          anterior: compraAnterior(ctx.comprasDe(fila.skuId), fila),
+          suplemento: esSuplementoDeCampana(fila.producto),
+        })
+      : null;
+  const precioKenku = kenku ?? (sugerido ? sugerido.precio.toFixed(2) : "");
   const decidir = (decision: "aprobar" | "no_aprobar" | "quitar") =>
     start(async () => {
+      const guardaPrecio = decision === "aprobar" && sugerido !== null && precioKenku.trim() !== "";
+      if (guardaPrecio && !(Number(precioKenku.replace(",", ".")) > 0)) return mostrarToast("El precio Kenku no es válido: escríbelo de nuevo o déjalo vacío.", "destructive");
       const r = await decidirCostoFila(fila.id, decision);
       if ("error" in r) return mostrarToast(r.error, "destructive");
       ctx.editar(fila.id, { aprobacion: r.aprobacion, costoAprobado: r.costoAprobado, aprobadoPor: r.aprobadoPor, costoTotal: r.costoTotal, ...(r.quitoFinal ? { costoFinalManual: null, costoFinalExcel: false } : {}) });
+      if (guardaPrecio) {
+        const p = await guardarPrecioTienda(fila.skuId, "kenku", precioKenku, fila.llegada!);
+        if ("error" in p) return mostrarToast(`Costo aprobado, pero el precio Kenku no se guardó: ${p.error}`, "destructive");
+        ctx.ponerPrecios(fila.skuId, "kenku", p.historial);
+        return mostrarToast(`Costo aprobado: ${usd(r.costoTotal)}. Precio Kenku ${usd(Number(precioKenku.replace(",", ".")))} desde el ${fechaCorta(fila.llegada!)}.`, "success");
+      }
       mostrarToast(decision === "aprobar" ? `Costo aprobado: ${usd(r.costoTotal)}` : decision === "no_aprobar" ? "Marcado como no aprobado" : "Volvió a por aprobar", "success");
     });
   const de = `${fila.producto}, compra ${fila.codigoCompra}`;
@@ -467,6 +495,22 @@ function BotonesAprobar({ fila, ctx }: { fila: FilaHojaVista; ctx: Contexto }) {
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />
           El cálculo cambió: hoy da {nuevo}
         </span>
+      )}
+      {sugerido && (
+        <label className="flex flex-col gap-0.5">
+          <span className="flex items-center gap-1.5">
+            Precio Kenku
+            <input
+              inputMode="decimal"
+              value={precioKenku}
+              onChange={(e) => setKenku(e.target.value)}
+              disabled={pendiente}
+              aria-label={`Precio Kenku de ${de}, vigente desde ${fechaCorta(fila.llegada!)}`}
+              className={`w-20 rounded border border-border-control bg-background px-1.5 py-0.5 text-right ${claseCifra} ${anilloFoco}`}
+            />
+          </span>
+          <span className="whitespace-normal text-muted-foreground">{sugerido.motivo}</span>
+        </label>
       )}
       <span className="flex flex-wrap gap-1">
         {(fila.aprobacion !== "aprobado" || fila.aprobadoDesfasado || deCarga) && (
@@ -1086,6 +1130,11 @@ export function HojaCostos({
       }),
     [filas, ediciones],
   );
+  const comprasPorSku = useMemo(() => {
+    const m = new Map<string, CompraDePrecio[]>();
+    for (const f of vistas) m.set(f.skuId, [...(m.get(f.skuId) ?? []), { id: f.id, llegada: f.llegada, costo: f.costoTotal }]);
+    return m;
+  }, [vistas]);
   const ctx: Contexto = {
     puedeEscribir,
     esAdmin,
@@ -1094,6 +1143,8 @@ export function HojaCostos({
     abrirCompra: setCompra,
     precios,
     vigente: (skuId) => resumen[skuId]?.vigente ?? null,
+    comprasDe: (skuId) => comprasPorSku.get(skuId) ?? [],
+    conKenku: principal,
     ponerPrecios: (skuId, tienda, historial) => setPrecios((p) => ({ ...p, [skuId]: { ...(p[skuId] ?? {}), [tienda]: historial } })),
   };
   const filasDeCompra = compra ? vistas.filter((v) => codigoComparable(v.codigoCompra) === codigoComparable(compra.codigoCompra)) : [];
@@ -1148,7 +1199,7 @@ export function HojaCostos({
         iconos={ICONOS}
         nombre={NOMBRE}
         claveFila={(f) => f.id}
-        formatearTotal={(v) => usd(v)}
+        formatearTotal={(v) => dinero(v, "USD")}
         ariaLabel="Hoja de costos de producto"
         anchoMinimo="80rem"
         fijarEncabezado

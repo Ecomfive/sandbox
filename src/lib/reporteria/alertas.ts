@@ -2,7 +2,7 @@
 // del ciclo. Sin base ni React, con prueba.
 
 export const ALERTAS = {
-  sin_acreditar: "Entregado sin acreditar +7 días",
+  sin_acreditar: "Entregado sin acreditar +2 días",
   cobro_distinto: "Cobro de más o de menos",
   dos_cobros: "Pedido con dos cobros",
   sin_costo: "Producto sin costo",
@@ -13,7 +13,9 @@ export const ALERTAS = {
 } as const;
 export type Alerta = keyof typeof ALERTAS;
 
-export const DIAS_SIN_ACREDITAR = 7;
+export const DIAS_SIN_ACREDITAR = 2;
+/** Servientrega paga con su informe semanal: mientras la guía no salga en uno, se espera una semana más. */
+export const DIAS_INFORME_SERVIENTREGA = 7;
 export const DIAS_SIN_MOVERSE = 7;
 export const DIAS_SIN_ATENDER = 1;
 
@@ -24,6 +26,8 @@ export interface DatosAlerta {
   entregadaEn: string | null;
   /** Todavía no está acreditado y ya se debería cobrar. */
   porCobrar: boolean;
+  /** Lo entregó Servientrega y su guía todavía no está en un informe de pagos. */
+  esperaInforme: boolean;
   total: number;
   /** Lo reembolsado en Shopify: se cobró entero y después se devolvió. */
   reembolsado: number;
@@ -43,7 +47,7 @@ export function alertasDe(d: DatosAlerta, hoy: string): Alerta[] {
   const a: Alerta[] = [];
   const entregada = d.estado === "entregada";
   const abierto = !["entregada", "devuelta", "cancelada", "no_gestionada"].includes(d.estado);
-  if (entregada && d.porCobrar && d.entregadaEn && diasEntre(d.entregadaEn, hoy) > DIAS_SIN_ACREDITAR) a.push("sin_acreditar");
+  if (entregada && d.porCobrar && d.entregadaEn && diasEntre(d.entregadaEn, hoy) > DIAS_SIN_ACREDITAR + (d.esperaInforme ? DIAS_INFORME_SERVIENTREGA : 0)) a.push("sin_acreditar");
   // Hasta 50 centavos de diferencia es redondeo.
   if (entregada && d.cobrado !== null && d.cobrado > 0 && d.total > 0 && Math.abs(d.cobrado - d.total - d.reembolsado) > 0.5) a.push("cobro_distinto");
   if (d.cobros > 1) a.push("dos_cobros");

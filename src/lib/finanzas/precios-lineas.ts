@@ -1,6 +1,6 @@
 // El precio de cada línea de un pedido de Shopify (24 dic 2026, revisión de Hernán): hasta ahora no se leía y `ven_orden_lineas.precio` quedaba vacío, así
 // que la rentabilidad por producto repartía la venta por unidades. El precio va fuera de la huella del pedido: ningún pedido ya guardado se reescribe por
-// él. Los pedidos nuevos o que cambian lo guardan al leerse; `rellenarPrecios` completa los del 1 de diciembre de 2026 en adelante, una sola vez por tienda.
+// él (igual que la provincia de la dirección, 26 dic 2026). Los pedidos nuevos o que cambian lo guardan al leerse; `rellenarPrecios` completa los del 1 de diciembre de 2026 en adelante, una sola vez por tienda.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { OrdenVenta } from "../ventas/matriz";
@@ -10,7 +10,8 @@ import { ordenDeShopify, siguientePagina, type TiendaShopify } from "./shopify";
 /** El primer día de la Reportería, en hora de Panamá. */
 const DESDE = "2026-12-01T05:00:00Z";
 const A_LA_VEZ = 10;
-const clave = (tienda: string) => `precios_lineas|${tienda}`;
+// «_v2» (26 dic 2026): vuelve a pasar una vez por los pedidos de diciembre para traer también la provincia.
+const clave = (tienda: string) => `precios_lineas_v2|${tienda}`;
 
 export interface CambioPrecio {
   orden_id: string;
@@ -52,8 +53,30 @@ export async function guardarPreciosDeLineas(supabase: SupabaseClient, ordenes: 
   return cambios.length;
 }
 
+/** Pone la provincia de la dirección en los clientes que no la tienen. La elegida a mano (Costa Rica) o la de la Matriz no se tocan. Devuelve cuántas. */
+export async function guardarProvincias(supabase: SupabaseClient, ordenes: readonly Pick<OrdenVenta, "origen_clave" | "provincia">[]): Promise<number> {
+  const de = new Map(ordenes.filter((o) => o.provincia).map((o) => [o.origen_clave, o.provincia as string]));
+  const claves = [...de.keys()];
+  const porProvincia = new Map<string, string[]>();
+  for (let i = 0; i < claves.length; i += 100) {
+    const { data, error } = await supabase.from("ven_ordenes").select("id, origen_clave").in("origen_clave", claves.slice(i, i + 100));
+    if (error) throw new Error(`provincia: ${error.message}`);
+    for (const o of data ?? []) {
+      const p = de.get(o.origen_clave as string)!;
+      porProvincia.set(p, [...(porProvincia.get(p) ?? []), o.id as string]);
+    }
+  }
+  let puestas = 0;
+  for (const [provincia, ids] of porProvincia) {
+    const { data, error } = await supabase.from("ven_ordenes_clientes").update({ provincia }).in("orden_id", ids).is("provincia", null).select("orden_id");
+    if (error) throw new Error(`provincia: ${error.message}`);
+    puestas += data?.length ?? 0;
+  }
+  return puestas;
+}
+
 /**
- * Completa el precio de los pedidos creados desde el 1 de diciembre de 2026. Relee Shopify por fecha de creación y solo escribe el precio. Guarda por dónde
+ * Completa el precio y la provincia de los pedidos creados desde el 1 de diciembre de 2026. Relee Shopify por fecha de creación y solo escribe esos dos datos. Guarda por dónde
  * va en `ven_config` y, cuando una tienda termina, no la vuelve a leer.
  */
 export async function rellenarPrecios(supabase: SupabaseClient, tiendas: readonly TiendaShopify[], limite: number): Promise<Record<string, string>> {
@@ -65,23 +88,23 @@ export async function rellenarPrecios(supabase: SupabaseClient, tiendas: readonl
     if (antes.listo) continue;
     let cursor = antes.cursor ?? DESDE;
     let puestos = 0;
+    let provincias = 0;
     let url: string | null = `https://${t.dominio}/admin/api/${VERSION_API}/orders.json?status=any&limit=250&order=created_at+asc&created_at_min=${encodeURIComponent(cursor)}&fields=${CAMPOS}`;
     try {
       while (url && Date.now() < limite) {
         const res: Response = await fetch(url, { headers: { "X-Shopify-Access-Token": t.token, Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
         if (!res.ok) throw new Error(`Shopify respondió ${res.status}`);
         const crudas = ((await res.json()) as { orders?: Record<string, unknown>[] }).orders ?? [];
-        puestos += await guardarPreciosDeLineas(
-          supabase,
-          crudas.map((o) => ordenDeShopify(t.tienda, o)).filter((o): o is OrdenVenta => o !== null),
-        );
+        const ordenes = crudas.map((o) => ordenDeShopify(t.tienda, o)).filter((o): o is OrdenVenta => o !== null);
+        puestos += await guardarPreciosDeLineas(supabase, ordenes);
+        provincias += await guardarProvincias(supabase, ordenes);
         const ultima = Date.parse(String(crudas.at(-1)?.created_at ?? ""));
         if (Number.isFinite(ultima)) cursor = new Date(ultima).toISOString();
         url = siguientePagina(res.headers.get("link"));
         const { error } = await supabase.from("ven_config").upsert({ clave: clave(t.tienda), valor: { cursor, listo: url === null }, actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
         if (error) throw new Error(error.message);
       }
-      r[t.tienda] = `${puestos} líneas con precio${url ? ", sigue en la próxima" : ", listo"}`;
+      r[t.tienda] = `${puestos} líneas con precio, ${provincias} provincias${url ? ", sigue en la próxima" : ", listo"}`;
     } catch (e) {
       r[t.tienda] = e instanceof Error ? e.message : "falló";
     }

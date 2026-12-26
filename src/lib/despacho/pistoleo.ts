@@ -112,6 +112,38 @@ export interface LecturaGuia {
   notas: string | null;
 }
 
+const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+
+const PROVINCIAS_PANAMA = ["BOCAS DEL TORO", "CHIRIQUI", "COCLE", "COLON", "DARIEN", "HERRERA", "LOS SANTOS", "PANAMA", "PANAMA OESTE", "VERAGUAS", "GUNA YALA", "EMBERA", "NGOBE BUGLE"];
+
+/** Lugares que son de una sola provincia: sirven cuando Shopify no la trae. Los que se repiten (San Miguel, Santa Ana…) no están. */
+const PROVINCIA_DE_LUGAR: Record<string, string> = {
+  DAVID: "CHIRIQUI", BUGABA: "CHIRIQUI", BOQUETE: "CHIRIQUI", BARU: "CHIRIQUI", "PUERTO ARMUELLES": "CHIRIQUI", DOLEGA: "CHIRIQUI", VOLCAN: "CHIRIQUI",
+  SANTIAGO: "VERAGUAS", "SANTIAGO DE VERAGUAS": "VERAGUAS", ATALAYA: "VERAGUAS", SONA: "VERAGUAS",
+  CHITRE: "HERRERA", OCU: "HERRERA", PARITA: "HERRERA",
+  "LAS TABLAS": "LOS SANTOS", "LA VILLA DE LOS SANTOS": "LOS SANTOS", GUARARE: "LOS SANTOS", TONOSI: "LOS SANTOS",
+  PENONOME: "COCLE", AGUADULCE: "COCLE", ANTON: "COCLE", NATA: "COCLE",
+  CHANGUINOLA: "BOCAS DEL TORO", ALMIRANTE: "BOCAS DEL TORO",
+  "LA CHORRERA": "PANAMA OESTE", CHORRERA: "PANAMA OESTE", ARRAIJAN: "PANAMA OESTE", CAPIRA: "PANAMA OESTE", CHAME: "PANAMA OESTE",
+  CHEPO: "PANAMA", "SAN MIGUELITO": "PANAMA", "CIUDAD DE PANAMA": "PANAMA", METETI: "DARIEN",
+};
+
+/** La provincia como la pide Servientrega («CHIRIQUI»). Sin la de Shopify, la del corregimiento o la ciudad si es de una sola provincia; si no, null. */
+export function provinciaDeGuia(provincia: string | null, corregimiento: string | null): string | null {
+  const p = sinAcentos(provincia ?? "").replace(/^PROVINCIA (DE )?/, "");
+  if (p) return p;
+  const c = sinAcentos(corregimiento ?? "");
+  // «Panamá» como ciudad no aclara si es Panamá u Oeste, y se deja a la persona.
+  return PROVINCIA_DE_LUGAR[c] ?? (c !== "PANAMA" && PROVINCIAS_PANAMA.includes(c) ? c : null);
+}
+
+/** El teléfono sin el código de Panamá ni signos: «+507 6912-1041» → «69121041». */
+export function telefonoDeGuia(telefono: string | null): string | null {
+  const d = (telefono ?? "").replace(/\D/g, "").replace(/^00/, "");
+  if (!d) return null;
+  return /^507\d{7,8}$/.test(d) ? d.slice(3) : d;
+}
+
 /**
  * Las columnas de la carga de Servientrega, en su orden (23 dic 2026, las pasó María José). Lo que Oceans no usa va vacío; kilos, piezas, valor
  * declarado y medidas llevan siempre el mismo valor. El sistema no guarda el distrito del cliente: queda para completar a mano.
@@ -120,14 +152,14 @@ export const COLUMNAS_GUIA: { titulo: string; valor: (l: LecturaGuia, guia: Tipo
   { titulo: "OP", valor: () => null },
   { titulo: "OFICINA", valor: () => null },
   { titulo: "CUENTA", valor: () => null },
-  { titulo: "FACTURA", valor: (l) => l.numero },
+  { titulo: "FACTURA", valor: (l) => `#${l.numero.replace(/^#+/, "")}` },
   { titulo: "NOMBRE", valor: (l) => l.destinatario },
   { titulo: "DIRECCION", valor: (l) => l.direccion },
   { titulo: "EMPRESA", valor: () => null },
   { titulo: "CEDULA", valor: () => null },
-  { titulo: "TELEFONO", valor: (l) => l.telefono },
+  { titulo: "TELEFONO", valor: (l) => telefonoDeGuia(l.telefono) },
   { titulo: "CORREGIMIENTO", valor: (l) => l.corregimiento },
-  { titulo: "PROVINCIA", valor: (l) => l.provincia },
+  { titulo: "PROVINCIA", valor: (l) => provinciaDeGuia(l.provincia, l.corregimiento) },
   { titulo: "DISTRITO", valor: () => null },
   { titulo: "KILOS", valor: () => 1 },
   { titulo: "PIEZAS", valor: () => 1 },
@@ -140,7 +172,7 @@ export const COLUMNAS_GUIA: { titulo: string; valor: (l: LecturaGuia, guia: Tipo
   { titulo: "ALTO", valor: () => 1 },
   { titulo: "ANCHO", valor: () => 1 },
   { titulo: "FONDO", valor: () => 1 },
-  { titulo: "SOBREPORTE", valor: () => "NO" },
+  { titulo: "SOBREPORTE SINO", valor: () => null },
   { titulo: "RECAUDAR", valor: (l, g) => (g === "recaudo" ? (l.valorRecaudo ?? 0) : 0), dinero: true },
 ];
 

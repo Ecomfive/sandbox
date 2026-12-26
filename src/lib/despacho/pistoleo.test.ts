@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avisoDeSeccion, COLUMNAS_GUIA, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
+import { avisoDeSeccion, COLUMNAS_GUIA,
+  provinciaDeGuia,
+  telefonoDeGuia, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
 
 test("la pistola: se limpia el número y se rechaza lo que no es un pedido", () => {
   assert.equal(normalizarNumero(" #1234 "), "1234");
@@ -41,12 +43,15 @@ test("la guía como texto: títulos, sin tabuladores dentro y el recaudo solo en
   };
   assert.equal(
     COLUMNAS_GUIA.map((c) => c.titulo).join(" "),
-    "OP OFICINA CUENTA FACTURA NOMBRE DIRECCION EMPRESA CEDULA TELEFONO CORREGIMIENTO PROVINCIA DISTRITO KILOS PIEZAS VOLUMEN SKU NOTAS CAUX2 CAUX3 VALOR DECLARADO ALTO ANCHO FONDO SOBREPORTE RECAUDAR",
+    "OP OFICINA CUENTA FACTURA NOMBRE DIRECCION EMPRESA CEDULA TELEFONO CORREGIMIENTO PROVINCIA DISTRITO KILOS PIEZAS VOLUMEN SKU NOTAS CAUX2 CAUX3 VALOR DECLARADO ALTO ANCHO FONDO SOBREPORTE SINO RECAUDAR",
   );
   const recaudo = guiaComoTexto([l], "recaudo").split("\n");
   assert.equal(recaudo.length, 2);
   assert.ok(recaudo[1].includes("Ana Pérez"));
   assert.ok(recaudo[1].includes("Calle 1 casa 2"));
+  assert.ok(recaudo[1].includes("\t#1234\t"));
+  assert.ok(recaudo[1].includes("\t60000000\tDavid\tCHIRIQUI\t"));
+  assert.ok(!recaudo[1].includes("—"));
   assert.ok(recaudo[1].endsWith("34.50"));
   assert.ok(guiaComoTexto([l], "pagado").split("\n")[1].endsWith("\t0"));
 });
@@ -70,4 +75,14 @@ test("avisa si una devolución se lee en la sección equivocada", () => {
   assert.equal(avisoDeSeccion("devolucion_servientrega", { servientrega: true, ciudad: true }), null);
   assert.equal(avisoDeSeccion("devolucion_servientrega", { servientrega: false, ciudad: false }), null);
   assert.equal(avisoDeSeccion("no_salio", { servientrega: true, ciudad: false }), null);
+});
+
+test("guía: teléfono sin 507 y provincia en mayúsculas, sin adivinar", () => {
+  assert.equal(telefonoDeGuia("+507 6912-1041"), "69121041");
+  assert.equal(telefonoDeGuia("69121041"), "69121041");
+  assert.equal(telefonoDeGuia(""), null);
+  assert.equal(provinciaDeGuia("Chiriquí", null), "CHIRIQUI");
+  assert.equal(provinciaDeGuia(null, "Penonomé"), "COCLE");
+  assert.equal(provinciaDeGuia(null, "Panamá"), null);
+  assert.equal(provinciaDeGuia(null, "San Miguel"), null);
 });

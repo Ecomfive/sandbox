@@ -148,7 +148,7 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     },
     origen_clave: huella(`ventas|${llave}`),
   };
-  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), precios, ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
+  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), precios, provincia: txt(dir.province, 80), ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
 }
 
 /** Cuándo se preparó en Shopify: el primer «fulfillment» que no se canceló (14 nov 2026); null si no hay. */
