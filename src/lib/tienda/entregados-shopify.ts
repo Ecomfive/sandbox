@@ -10,7 +10,7 @@ import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import type { createServiceClient } from "@/lib/supabase/server";
 import { filasMondayDe } from "./entregas-monday";
 import { marcarEntregadoEnShopify, quitarEntregadoEnShopify } from "./escribir-shopify";
-import { ENTREGADO_AUTOMATICO_DESDE, cerradoPorFinanzas, desdeEntregadoAutomatico } from "./gestion-atc";
+import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico, pagoParaEntregar } from "./gestion-atc";
 import { entregaPrepagadaEnEspera } from "./pago-entrega";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { appDeTienda, appsDeEntorno } from "./shopify-app";
@@ -63,17 +63,23 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     if (!app) continue;
     const unidadIds = (unidades ?? []).filter((u) => mismaTiendaUnidad(nombre, u.nombre as string)).map((u) => u.id as string);
     if (!unidadIds.length) continue;
-    const { data: ordenes, error } = await supabase
-      .from("ven_ordenes")
-      .select("id, numero, entregada_en, estado_pago, etiquetas, shopify_entregado_intento_en")
-      .in("unidad_id", unidadIds)
-      .eq("estado_entrega", "entregada")
-      .is("shopify_entregado_en", null)
-      // Solo con el pago confirmado (abajo se descartan los «no acreditado»).
-      .ilike("estado_pago", "paid")
-      .gte("entregada_en", desdeEntregadoAutomatico(new Date()))
-      .order("entregada_en", { ascending: false })
-      .limit(300);
+    // Solo con el pago confirmado (abajo se descartan los «no acreditado», salvo un pago por adelantado que una asesora marcó). Sin la columna del pago por adelantado
+    // (migración 1077), se lee igual sin ella.
+    const leer = (columnas: string) =>
+      supabase
+        .from("ven_ordenes")
+        .select(columnas)
+        .in("unidad_id", unidadIds)
+        .eq("estado_entrega", "entregada")
+        .is("shopify_entregado_en", null)
+        .ilike("estado_pago", "paid")
+        .gte("entregada_en", desdeEntregadoAutomatico(new Date()))
+        .order("entregada_en", { ascending: false })
+        .limit(300);
+    let lectura = await leer("id, numero, entregada_en, estado_pago, etiquetas, shopify_entregado_intento_en, pago_anticipado_en");
+    if (lectura.error && /pago_anticipado/.test(lectura.error.message)) lectura = await leer("id, numero, entregada_en, estado_pago, etiquetas, shopify_entregado_intento_en");
+    const { error } = lectura;
+    const ordenes = (lectura.data ?? []) as unknown as Record<string, unknown>[];
     if (error) {
       r.avisos.push(/shopify_entregado/.test(error.message) ? "Falta correr en Supabase la migración 0373 («Entregado» en Shopify)." : `${nombre}: ${error.message}`);
       break;
@@ -81,7 +87,7 @@ export async function marcarEntregadosEnShopify(supabase: Supabase, hasta: numbe
     const ahora = Date.now();
     const lista = (ordenes ?? []).filter(
       (o) =>
-        cerradoPorFinanzas(etiquetasDe((o.etiquetas as string | null) ?? null), (o.estado_pago as string | null) ?? null) &&
+        pagoParaEntregar(etiquetasDe((o.etiquetas as string | null) ?? null), (o.estado_pago as string | null) ?? null, !!o.pago_anticipado_en) &&
         (!o.shopify_entregado_intento_en || ahora - Date.parse(String(o.shopify_entregado_intento_en)) > REINTENTO_MS),
     );
     if (!lista.length) continue;
