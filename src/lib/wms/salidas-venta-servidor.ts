@@ -3,9 +3,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { aplicarEnBodega } from "@/lib/ventas/stock";
-import { descuentaDesde } from "./wms-activo";
+import { WMS_ACTIVO_DESDE } from "./wms-activo";
 import {
   FASES_QUE_SALIERON,
+  basesDeConteo,
   combosSinComponentes,
   detalleDeReparticion,
   diaPanama,
@@ -127,8 +128,7 @@ async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas
       for (const f of (ultimos ?? []) as { sku_maestro_id: string; creado_en: string }[]) {
         const dia = diaPanama(f.creado_en);
         const antes = baseConteo.get(f.sku_maestro_id);
-        // Solo cuenta un conteo de `WMS_ACTIVO_DESDE` en adelante (hoy apagado): con uno anterior el producto sigue «sin conteo» (en sombra) hasta que se cuente de nuevo.
-        if (dia && descuentaDesde(dia) && (!antes || dia > antes)) baseConteo.set(f.sku_maestro_id, dia);
+        if (dia && (!antes || dia > antes)) baseConteo.set(f.sku_maestro_id, dia);
       }
       continue;
     }
@@ -143,7 +143,7 @@ async function cargarContexto(supabase: SupabaseClient, bodegaId: string, lineas
         supabase.from("wms_movimientos").select(columnas).eq("bodega_id", bodegaId).eq("origen", "manual").eq("tipo", "ajuste").in("referencia", REFERENCIAS_DE_CONTEO).in("sku_maestro_id", parte).order("creado_en", { ascending: false }).range(a, b),
       ),
     ]);
-    for (const [id, dia] of ultimoConteoPorProducto([...delLevantamiento, ...correcciones])) if (descuentaDesde(dia)) baseConteo.set(id, dia);
+    for (const [id, dia] of ultimoConteoPorProducto([...delLevantamiento, ...correcciones])) baseConteo.set(id, dia);
   }
   return { maestros, componentes, baseConteo };
 }
@@ -188,6 +188,7 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
   const aDespachar = ordenes.filter((o) => planificarOrden({ fase: o.fase, stockReservado: !!o.stock_reservado, stockDescontado: !!o.stock_descontado, salidaEn: salidaDe(o), lineas: lineas.get(o.id) ?? [] }, t.desde).accion === "despachar");
   const ctx = aDespachar.length ? await cargarContexto(supabase, t.bodegaId, aDespachar.flatMap((o) => lineas.get(o.id) ?? [])) : null;
   const nombreDe = (id: string) => ctx?.maestros.get(id)?.nombre ?? ctx?.maestros.get(id)?.codigo ?? "producto";
+  const bases = ctx ? basesDeConteo(ctx.baseConteo, t.desde, WMS_ACTIVO_DESDE) : null;
 
   for (const o of ordenes) {
     const ls = lineas.get(o.id) ?? [];
@@ -201,14 +202,18 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
       continue;
     }
     // Cada producto parte de su último conteo: solo se descuenta lo que salió después de contarlo.
-    const rep = plan.accion === "despachar" && ctx ? separarPorConteo(repartirEnProductos(ls, ctx.maestros, ctx.componentes), diaPanama(salidaDe(o)) ?? "", ctx.baseConteo) : null;
+    const unidades = plan.accion === "despachar" && ctx ? repartirEnProductos(ls, ctx.maestros, ctx.componentes) : null;
+    const dia = diaPanama(salidaDe(o)) ?? "";
+    const rep = unidades && bases ? separarPorConteo(unidades, dia, bases.descontar) : null;
+    // Con el descuento apagado, el detalle compara igual desde el corte de la tienda (la «sombra» sigue diciendo qué se descontaría).
+    const repAnotado = unidades && bases ? separarPorConteo(unidades, dia, bases.anotar) : null;
     const sinPartes = plan.accion === "despachar" && ctx ? combosSinComponentes(ls, ctx.maestros, ctx.componentes) : [];
     if (sinPartes.length) {
       r.conProblema++;
       fila("con_problema", `Combo sin componentes: ${sinPartes.slice(0, 3).join(", ")}`);
       continue;
     }
-    const detalleConteo = rep ? detalleDeReparticion(rep, nombreDe) : null;
+    const detalleConteo = repAnotado ? detalleDeReparticion(repAnotado, nombreDe) : null;
     if (t.modo === "sombra") {
       // El WMS se enciende producto por producto (24 dic 2026, pedido de Jhokser): en «sombra» lo que ya se contó se descuenta de verdad (en todas las tiendas a la vez, porque la bodega
       // es la misma) y lo que todavía no se contó solo se anota. El interruptor de la tienda queda para reservar al confirmar y liberar al cancelar.
@@ -266,6 +271,15 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
   }
 }
 
+/** Cada cuánto se vuelve a repasar una tienda cuando solo se anota. */
+const MINUTOS_ENTRE_ANOTACIONES = 15;
+
+async function revisadaHacePoco(supabase: SupabaseClient, unidadId: string): Promise<boolean> {
+  const { data } = await supabase.from("wms_venta_control").select("revisada_en").eq("unidad_id", unidadId).order("revisada_en", { ascending: false }).limit(1);
+  const ultima = Date.parse(String((data as { revisada_en: string }[] | null)?.[0]?.revisada_en ?? ""));
+  return Number.isFinite(ultima) && Date.now() - ultima < MINUTOS_ENTRE_ANOTACIONES * 60_000;
+}
+
 /**
  * Revisa lo que salió de las tiendas con bodega y deja el inventario al día: lo que ya se contó se descuenta; lo que no, solo se anota (24 dic 2026: ya no depende del interruptor de la tienda). Nunca lanza: lo que falle
  * queda en `errores`, para que quien la llama (una sincronización) no se caiga por esto.
@@ -275,6 +289,8 @@ export async function conciliarSalidasVenta(supabase: SupabaseClient, unidadId?:
   try {
     for (const t of (await tiendasConBodega(supabase)).filter((x) => !unidadId || x.unidadId === unidadId)) {
       try {
+        // Solo anotando (descuento apagado), no hace falta repasar miles de pedidos en cada aviso de Shopify: basta una vez cada tanto. El botón «Revisar ahora» (con tienda) no espera.
+        if (!unidadId && t.modo === "sombra" && WMS_ACTIVO_DESDE === null && (await revisadaHacePoco(supabase, t.unidadId))) continue;
         await conciliarTienda(supabase, t, r);
       } catch (e) {
         r.errores.push(`${t.nombre}: ${e instanceof Error ? e.message : String(e)}`);

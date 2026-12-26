@@ -174,3 +174,15 @@ export function detalleDeReparticion(r: ReparticionPorConteo, nombre: (id: strin
   if (r.sinConteo.length) partes.push(`Sin conteo en la bodega, no se descuenta (hay que contarlo): ${listar(r.sinConteo.map((u) => u.productoId), nombre)}`);
   return partes.length ? partes.join(" · ") : null;
 }
+
+/**
+ * Las dos bases de conteo a partir del último conteo de cada producto en la bodega (26 dic 2026):
+ *  * `descontar`: con qué se descuenta de verdad. Solo conteos desde la fecha del interruptor (`encendidoDesde`); apagado (null) = ninguno.
+ *  * `anotar`: con qué se escribe el detalle de cada pedido. Apagado el interruptor, compara desde el corte de la tienda (`desde`), para que
+ *    la «sombra» siga diciendo qué se descontaría; encendido, es la misma base con la que se descuenta.
+ */
+export function basesDeConteo(ultimos: Map<string, string>, desde: string, encendidoDesde: string | null): { descontar: Map<string, string>; anotar: Map<string, string> } {
+  const desdeDia = (minimo: string) => new Map([...ultimos].filter(([, dia]) => dia >= minimo));
+  const descontar = encendidoDesde === null ? new Map<string, string>() : desdeDia(encendidoDesde);
+  return { descontar, anotar: encendidoDesde === null ? desdeDia(desde) : descontar };
+}

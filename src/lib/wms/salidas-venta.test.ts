@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  basesDeConteo,
   combosSinComponentes,
   esConteo,
   ultimoConteoPorProducto,
@@ -154,5 +155,20 @@ describe("lo que cuenta como conteo", () => {
     const unidades = [{ productoId: "lentes", cantidad: 1 }];
     assert.deepEqual(separarPorConteo(unidades, "2026-12-09", base), { aplicar: [], yaContadas: unidades, sinConteo: [] });
     assert.deepEqual(separarPorConteo(unidades, "2026-12-23", base).aplicar, unidades);
+  });
+});
+
+describe("basesDeConteo (sombra con el descuento apagado)", () => {
+  const ultimos = new Map([["viejo", "2026-11-25"], ["corte", "2026-12-07"], ["nuevo", "2026-12-24"]]);
+
+  it("apagado no hay nada con qué descontar, pero anota desde el corte de la tienda", () => {
+    const b = basesDeConteo(ultimos, "2026-12-07", null);
+    assert.equal(b.descontar.size, 0);
+    assert.deepEqual([...b.anotar.keys()], ["corte", "nuevo"]);
+  });
+  it("encendido, descuenta y anota solo con conteos desde esa fecha", () => {
+    const b = basesDeConteo(ultimos, "2026-12-07", "2026-12-24");
+    assert.deepEqual([...b.descontar.keys()], ["nuevo"]);
+    assert.deepEqual(b.anotar, b.descontar);
   });
 });
