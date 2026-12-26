@@ -74,6 +74,7 @@ export function GestionPedido({
   const [zona, setZona] = useState<string>("");
   const [motivo, setMotivo] = useState<string>("");
   const [nota, setNota] = useState("");
+  const [despachoAcredito, setDespachoAcredito] = useState(false);
   const [fecha, setFecha] = useState("");
   const [hoy] = useState(() => hoyPanama());
   const [numeroGuia, setNumeroGuia] = useState("");
@@ -131,6 +132,7 @@ export function GestionPedido({
     setError(null);
     setConfirmandoAnular(false);
     setNota("");
+    setDespachoAcredito(false);
     setFecha(a === "fecha" ? (programado?.fecha ?? "") : "");
     setMotivo("");
     setCreandoMotivo(false);
@@ -171,7 +173,7 @@ export function GestionPedido({
           ? await reprogramarPedidoAtc(ordenId, fecha, nota)
           : abierta === "confirmar" || abierta === "novedad" || abierta === "anular"
             ? await gestionarPedidoAtc(ordenId, abierta, { zona, motivo, nota, fecha: abierta === "novedad" ? fecha : undefined })
-            : await pasoPedidoAtc(ordenId, abierta, { guia: numeroGuia, nota });
+            : await pasoPedidoAtc(ordenId, abierta, { guia: numeroGuia, nota, despachoAcredito });
       if ("error" in r) {
         setError(r.error);
         setConfirmandoAnular(false);
@@ -608,9 +610,16 @@ export function GestionPedido({
           {abierta === "deshacer_entregado" && <p className="m-0 text-xs text-muted-foreground">Para un «Entregado» puesto por error. No cambia el pago.</p>}
           {abierta === "reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Pone la etiqueta «no acreditado» en Shopify, sin pasar el pedido a «Pagado»: eso lo hace Finanzas con el dinero en el banco.</p>}
           {abierta === "pago_adelantado" && (
-            <p className="m-0 text-xs text-muted-foreground">
-              El cliente pagó antes de la entrega: el pedido pasa a «Pagado» en Shopify y esto no se puede deshacer. «Entregado» no se marca ahora: llega cuando Servientrega o Monday registren la entrega. La etiqueta «no acreditado» sigue hasta que Finanzas vea el dinero.
-            </p>
+            <div className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs">
+              <p className="m-0 font-semibold">Antes de marcarlo: esto no se puede deshacer.</p>
+              <p className="m-0 text-muted-foreground">
+                El pedido pasa a «Pagado» en Shopify. Hace falta el comprobante en «Comprobantes de pago» de esta ficha y que despacho ya lo haya acreditado. «Entregado» no se marca ahora: llega cuando Servientrega, SISCORE o Monday registren la entrega, y ahí también queda en iComfly.
+              </p>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" checked={despachoAcredito} onChange={(e) => setDespachoAcredito(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                <span>Confirmo que despacho ya marcó este pedido como acreditado.</span>
+              </label>
+            </div>
           )}
           {abierta === "deshacer_reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Quita «no acreditado». El estado del pago en Shopify no cambia.</p>}
           {abierta === "preparado" && <p className="m-0 text-xs text-muted-foreground">Marca el pedido como preparado en Shopify, sin avisar al cliente.</p>}
@@ -649,7 +658,7 @@ export function GestionPedido({
             </p>
           )}
           <div className="flex items-center gap-2">
-            <button type="submit" disabled={pendiente} className="inline-flex min-h-8 items-center rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50">
+            <button type="submit" disabled={pendiente || (abierta === "pago_adelantado" && !despachoAcredito)} className="inline-flex min-h-8 items-center rounded-md bg-primario px-3 text-xs font-semibold text-white disabled:opacity-50">
               {pendiente ? "Guardando en Shopify…" : abierta === "anular" && confirmandoAnular ? "Sí, cancelar en Shopify" : textoBoton[abierta]}
             </button>
             <button type="button" onClick={() => (confirmandoAnular ? setConfirmandoAnular(false) : setAbierta(null))} disabled={pendiente} className={`min-h-8 text-xs text-muted-foreground hover:text-foreground ${anilloFoco}`}>

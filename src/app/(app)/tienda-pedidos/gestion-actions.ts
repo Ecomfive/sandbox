@@ -39,6 +39,7 @@ import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
 import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
+import { listarEnShopify } from "@/lib/tienda/comprobantes-shopify";
 import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
@@ -405,7 +406,7 @@ export async function levantarEsperaVarios(ordenIds: unknown): Promise<Resultado
  * Los pasos después de confirmar: «guia» (la asesora, con el enlace público y el correo al cliente), «entregado» (la asesora, **solo en el sistema**) y
  * «acreditar» (Finanzas, con el dinero recibido: pone «acreditado», pasa el pago a «Pagado» y, si ya está entregado, lo marca «Entregado» en Shopify).
  */
-export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCrudos: { guia?: unknown; nota?: unknown }): Promise<ResultadoGestion> {
+export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCrudos: { guia?: unknown; nota?: unknown; despachoAcredito?: unknown }): Promise<ResultadoGestion> {
   const paso = PASOS.find((p) => p === pasoCrudo);
   if (!paso) return { error: "Paso no válido." };
   const nota = limpiarNota(datosCrudos?.nota);
@@ -485,6 +486,15 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       if (/^paid$/i.test(ctx.orden.estadoPago ?? "")) return { error: "El pedido ya está «Pagado» en Shopify." };
       if (cerradoPorFinanzas(ctx.orden.etiquetas, null)) return { error: "Finanzas ya acreditó este pago." };
       if (!pagoSinAcreditar(ctx.orden.etiquetas)) return { error: "Primero marca el pago con «Marcar pagado»; después indicas que es por adelantado." };
+      // «Pagado» en Shopify no se deshace: despacho ya tiene que haberlo acreditado (la asesora lo confirma) y el comprobante tiene que estar en el pedido.
+      if (datosCrudos?.despachoAcredito !== true) return { error: "Confirma que despacho ya lo marcó como acreditado." };
+      let comprobantes: number;
+      try {
+        comprobantes = (await listarEnShopify(ctx.app, ctx.orden.numero)).length;
+      } catch (e) {
+        return { error: `No se pudo comprobar el comprobante de pago en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}` };
+      }
+      if (!comprobantes) return { error: "Sube primero el comprobante de pago en «Comprobantes de pago» de esta ficha." };
       await marcarPagadoEnShopify(ctx.app, ctx.orden.numero);
       const linea = lineaPaso(paso, { nota });
       const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
