@@ -1,15 +1,17 @@
 // Arma public/extensiones/ecomfive-dropi.zip con la carpeta extension/ecomfive-dropi/ (1 dic 2026, pedido de Hernán: que las asesoras la descarguen
 // desde el sistema sin pedirle nada a nadie). Sin librerías: zip con deflate, fecha fija (el mismo contenido da el mismo archivo).
 // Hay que volver a correrlo cada vez que cambie algo de la extensión: la prueba src/lib/dropi-actualizar/descarga-extension.test.ts lo exige.
-//   node scripts/generar-zip-extension.mjs
+//   node scripts/generar-zip-extension.mjs [carpeta]
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
-const origen = join(raiz, "extension", "ecomfive-dropi");
-const destino = join(raiz, "public", "extensiones", "ecomfive-dropi.zip");
+// Sin argumento arma la de Dropi; con el nombre de otra carpeta de extension/ (por ejemplo ecomfive-lilibot) arma la suya.
+const carpeta = process.argv[2] ?? "ecomfive-dropi";
+const origen = join(raiz, "extension", carpeta);
+const destino = join(raiz, "public", "extensiones", `${carpeta}.zip`);
 
 const TABLA = new Uint32Array(256).map((_, n) => {
   let c = n;
