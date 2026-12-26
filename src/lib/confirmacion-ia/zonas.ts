@@ -14,13 +14,17 @@ const NOMBRE_ZONA_COSTA_RICA: Record<Zona, string> = { ciudad: "CIUDAD-GAM", int
 /** Los países sin zonas de pago por adelantado: ahí solo se distingue ciudad de interior (o no se sabe). */
 const SIN_PAGO_ADELANTADO = ["CR"];
 
+/** Venezuela (28 dic 2026, Oferta VE): ciudad = entrega rápida en Caracas, interior = La Guaira y adelantado = Zoom o MRW. Provisional: se ajusta con las etiquetas reales de la tienda. Ver `zonas-venezuela.ts`. */
+const NOMBRE_ZONA_VENEZUELA: Record<Zona, string> = { ciudad: "CARACAS", interior: "LA GUAIRA", adelantado: "ZOOM (PAGO POR ADELANTADO)" };
+
 const esCostaRica = (codigoPais: string | null | undefined) => String(codigoPais ?? "").toUpperCase() === "CR";
+const esVenezuela = (codigoPais: string | null | undefined) => String(codigoPais ?? "").toUpperCase() === "VE";
 
 /** Si el país tiene zonas de pago por adelantado (Panamá sí; Costa Rica no). Sin país, sí: como siempre. */
 export const permiteAdelanto = (codigoPais: string | null | undefined): boolean => !SIN_PAGO_ADELANTADO.includes(String(codigoPais ?? "").toUpperCase());
 
 /** Cómo se llama cada zona en las pantallas de ese país: la etiqueta de Shopify tal cual se escribe. */
-export const nombresDeZona = (codigoPais: string | null | undefined): Record<Zona, string> => (esCostaRica(codigoPais) ? NOMBRE_ZONA_COSTA_RICA : NOMBRE_ZONA);
+export const nombresDeZona = (codigoPais: string | null | undefined): Record<Zona, string> => (esCostaRica(codigoPais) ? NOMBRE_ZONA_COSTA_RICA : esVenezuela(codigoPais) ? NOMBRE_ZONA_VENEZUELA : NOMBRE_ZONA);
 
 /** Las zonas que se pueden elegir en ese país (ejemplos, palabras de zona y botones de revisión). */
 export const zonasDePais = (codigoPais: string | null | undefined): Zona[] => (permiteAdelanto(codigoPais) ? ZONAS : ZONAS.filter((z) => z !== "adelantado"));
