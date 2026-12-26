@@ -67,7 +67,7 @@ import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtr
 const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
-const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "deshacer_confirmar", "deshacer_anular"];
+const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "pago_adelantado", "deshacer_confirmar", "deshacer_anular"];
 
 export type ResultadoGestion = { ok: true; etiquetas: string[]; texto: string; aviso?: string } | { error: string };
 
@@ -477,6 +477,19 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       const linea = lineaPaso(paso, { nota });
       await registrar(ctx, final, linea, paso);
       return { ok: true, etiquetas: final, texto: linea, ...(r.error ? { aviso: `Una parte no entró: ${r.error}` } : {}) };
+    }
+    // «Es pago por adelantado» (26 dic 2026, pedido de Jhokser): el pago ya se reportó («no acreditado») y la asesora indica que el cliente pagó antes de la entrega. En
+    // Shopify pasa a «Pagado» (no se deshace), la etiqueta «no acreditado» se queda hasta que Finanzas vea el dinero y el «Entregado» llega solo cuando Servientrega o Monday
+    // registren la entrega (carga programada de entregas). Nada de esto cambia el estado de entrega.
+    if (paso === "pago_adelantado") {
+      if (/^paid$/i.test(ctx.orden.estadoPago ?? "")) return { error: "El pedido ya está «Pagado» en Shopify." };
+      if (cerradoPorFinanzas(ctx.orden.etiquetas, null)) return { error: "Finanzas ya acreditó este pago." };
+      if (!pagoSinAcreditar(ctx.orden.etiquetas)) return { error: "Primero marca el pago con «Marcar pagado»; después indicas que es por adelantado." };
+      await marcarPagadoEnShopify(ctx.app, ctx.orden.numero);
+      const linea = lineaPaso(paso, { nota });
+      const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
+      await registrar(ctx, ctx.orden.etiquetas, linea, paso, { estado_pago: "paid", pago_anticipado_en: new Date().toISOString(), pago_anticipado_por: quien });
+      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
     }
     if (paso === "guia") {
       const g = leerGuia({ numero: datosCrudos?.guia });

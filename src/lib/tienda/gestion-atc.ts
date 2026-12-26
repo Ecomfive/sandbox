@@ -112,6 +112,15 @@ export function cerradoPorFinanzas(etiquetas: string[], estadoPago: string | nul
   return /^paid$/i.test(estadoPago ?? "");
 }
 
+/**
+ * ¿Ya se puede marcar «Entregado» en Shopify? (26 dic 2026, pedido de Jhokser.) Con el pago confirmado por Finanzas (`cerradoPorFinanzas`) o con un **pago por adelantado**
+ * que la asesora marcó: Shopify ya está «Pagado» y la etiqueta «no acreditado» sigue hasta que Finanzas vea el dinero, pero lo que faltaba era la entrega.
+ */
+export function pagoParaEntregar(etiquetas: string[], estadoPago: string | null, pagoAdelantado: boolean): boolean {
+  if (cerradoPorFinanzas(etiquetas, estadoPago)) return true;
+  return pagoAdelantado && /^paid$/i.test(estadoPago ?? "");
+}
+
 /** Las zonas de cada país: Panamá, del manual; Costa Rica, las de Nuvo CR (las mismas de la confirmación con IA). */
 export const ZONAS_ATC: Record<string, { etiqueta: string; nombre: string; envio: string }[]> = {
   PA: [
@@ -428,7 +437,7 @@ export const ahoraMs = () => Date.now();
 
 // ── El resto del recorrido (24 nov 2026): guía y rastreo (asesora), entregado (coordinadora o asesora) y acreditado + pagado (Finanzas).
 
-export type PasoAtc = "levantar_espera" | "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "reportar_pago" | "deshacer_reportar_pago" | "deshacer_confirmar" | "deshacer_anular";
+export type PasoAtc = "levantar_espera" | "guia" | "preparado" | "deshacer_preparado" | "entregado" | "deshacer_entregado" | "acreditar" | "reportar_pago" | "deshacer_reportar_pago" | "pago_adelantado" | "deshacer_confirmar" | "deshacer_anular";
 
 /** Las transportadoras de la guía. El manual: Servientrega para INTERIOR; si el enlace público no trae la guía, se registra la página de Servientrega. */
 export const TRANSPORTADORAS = [{ nombre: "Servientrega", rastreo: "https://servientrega.com.pa/Tracking/?guia=" }] as const;
@@ -502,6 +511,7 @@ export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string |
   if (paso === "guia") return `Guía cargada en Shopify: ${datos.guia} (Servientrega), ${datos.aviso ?? "con correo de seguimiento al cliente"}${por}`;
   if (paso === "reportar_pago") return `Pago reportado por atención al cliente: queda «no acreditado» (en Shopify el pago no cambia) hasta que Finanzas lo confirme${por}`;
   if (paso === "deshacer_reportar_pago") return `Se quitó el pago reportado («no acreditado»)${por}`;
+  if (paso === "pago_adelantado") return `Pago por adelantado: marcado como pagado en Shopify (sigue «no acreditado» hasta que Finanzas vea el dinero); el «Entregado» llega cuando Servientrega o Monday registren la entrega${por}`;
   if (paso === "preparado") return `Marcado como preparado en Shopify${por}`;
   if (paso === "deshacer_preparado") return `Se quitó el «Preparado» en Shopify${por}`;
   if (paso === "deshacer_confirmar") return `Se deshizo la confirmación: vuelve a «por confirmar datos»${por}`;

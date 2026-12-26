@@ -33,6 +33,7 @@ export function GestionPedido({
   entregaContradicha = false,
   esperaLevantada = false,
   pagoPrevio,
+  pagoAdelantado = false,
   guia,
   guiaSinCargar,
   programado,
@@ -55,6 +56,8 @@ export function GestionPedido({
   esperaLevantada?: boolean;
   /** La prueba del pago que traen Monday o Servientrega: pago previo, por confirmar. */
   pagoPrevio: string | null;
+  /** Una asesora marcó «Es pago por adelantado»: Shopify ya está «Pagado» y el «Entregado» llega con la entrega. */
+  pagoAdelantado?: boolean;
   guia: string | null;
   /** La guía de SISCORE que no entró sola en Shopify (o cuyo aviso al cliente no salió), con el motivo (24 nov 2026). */
   guiaSinCargar?: { guia: string; motivo: string } | null;
@@ -115,11 +118,11 @@ export function GestionPedido({
     : entregadoYa
       ? pagado
         ? { texto: "Cerrado: entregado y pagado", tono: "exito" as const }
-        : { texto: hayPrevio ? "Entregado · pago previo, por confirmar" : "Entregado · falta el pago", tono: "aviso" as const }
+        : { texto: pagoAdelantado ? "Entregado · pagado por adelantado, falta acreditar" : hayPrevio ? "Entregado · pago previo, por confirmar" : "Entregado · falta el pago", tono: "aviso" as const }
       : conNovedad(etiquetas)
         ? { texto: programado ? `Novedad: lo quiere para el ${textoFecha(programado.fecha, hoy)}` : "Novedad: el cliente pidió esperar", tono: "aviso" as const }
-        : pagado || pagoSinAcreditar(etiquetas)
-          ? { texto: pagado ? "Pagado por adelantado · falta entregar" : "Pago por acreditar · falta entregar", tono: "aviso" as const }
+        : pagado || pagoAdelantado || pagoSinAcreditar(etiquetas)
+          ? { texto: pagado || pagoAdelantado ? "Pagado por adelantado · falta entregar" : "Pago por acreditar · falta entregar", tono: "aviso" as const }
           : !confirmado
             ? { texto: "Por confirmar datos", tono: "aviso" as const }
             : { texto: `${preparado ? "Preparado" : "Confirmado"} · ${zonaActual}${guia ? ` · guía ${guia}` : ""}`, tono: "neutro" as const };
@@ -261,7 +264,7 @@ export function GestionPedido({
         ? null
         : boton("acreditar", "Marcar pagado")
       : pagadoShopify
-        ? hecho("pagado", "Pagado · por acreditar", "«Pagado» no se puede quitar en Shopify")
+        ? hecho("pagado", pagoAdelantado ? "Pagado por adelantado" : "Pagado · por acreditar", "«Pagado» no se puede quitar en Shopify")
         : soloFinanzas || anulado
           ? null
           : reportado
@@ -306,6 +309,8 @@ export function GestionPedido({
         : boton("entregado", "Marcar entregado", preparado ? undefined : "Primero marca el pedido como preparado"),
     );
     if (pagarBoton) botones.push(pagarBoton);
+    // «Es pago por adelantado» (26 dic 2026): con el pago ya reportado, la asesora indica que el cliente pagó antes de la entrega.
+    if (reportado && !pagadoShopify) botones.push(boton("pago_adelantado", "Es pago por adelantado"));
     if (!entregadoYa) botones.push(boton("anular", "Cancelar pedido", undefined, true));
   } else {
     if (pagarBoton && pagado) botones.push(pagarBoton);
@@ -339,6 +344,7 @@ export function GestionPedido({
   const textoNota: Record<Abierto, string> = {
     levantar_espera: "Nota para la cronología (opcional)",
     reportar_pago: "Cómo pagó o la referencia (opcional, queda en la cronología)",
+    pago_adelantado: "Cómo pagó o la referencia (opcional, queda en la cronología)",
     deshacer_reportar_pago: "Por qué se quita (opcional, queda en la cronología)",
     preparado: "Nota para la cronología (opcional)",
     deshacer_preparado: "Por qué se quita (opcional, queda en la cronología)",
@@ -360,6 +366,7 @@ export function GestionPedido({
     fecha: fecha ? `Guardar para el ${textoFecha(fecha, hoy)}` : "Guardar la fecha",
     anular: "Cancelar el pedido",
     reportar_pago: "Marcar pagado (por acreditar)",
+    pago_adelantado: "Marcar pagado en Shopify (pago por adelantado)",
     deshacer_reportar_pago: "Quitar «no acreditado»",
     preparado: "Marcar preparado en Shopify",
     deshacer_preparado: "Quitar el «Preparado» en Shopify",
@@ -600,6 +607,11 @@ export function GestionPedido({
           )}
           {abierta === "deshacer_entregado" && <p className="m-0 text-xs text-muted-foreground">Para un «Entregado» puesto por error. No cambia el pago.</p>}
           {abierta === "reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Pone la etiqueta «no acreditado» en Shopify, sin pasar el pedido a «Pagado»: eso lo hace Finanzas con el dinero en el banco.</p>}
+          {abierta === "pago_adelantado" && (
+            <p className="m-0 text-xs text-muted-foreground">
+              El cliente pagó antes de la entrega: el pedido pasa a «Pagado» en Shopify y esto no se puede deshacer. «Entregado» no se marca ahora: llega cuando Servientrega o Monday registren la entrega. La etiqueta «no acreditado» sigue hasta que Finanzas vea el dinero.
+            </p>
+          )}
           {abierta === "deshacer_reportar_pago" && <p className="m-0 text-xs text-muted-foreground">Quita «no acreditado». El estado del pago en Shopify no cambia.</p>}
           {abierta === "preparado" && <p className="m-0 text-xs text-muted-foreground">Marca el pedido como preparado en Shopify, sin avisar al cliente.</p>}
           {abierta === "deshacer_preparado" && <p className="m-0 text-xs text-muted-foreground">El pedido vuelve a «No preparado» en Shopify. Si tenía una guía cargada, se quita con él. Si es para cancelarlo, avisa antes a despacho o a Servientrega para que lo detengan.</p>}

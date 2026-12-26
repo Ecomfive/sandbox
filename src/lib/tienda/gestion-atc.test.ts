@@ -188,7 +188,7 @@ test("dirección escrita a mano: limpia espacios y pide la dirección exacta", (
   assert.deepEqual(leerDireccion("Calle 50 casa 12", null), { direccion: "Calle 50 casa 12", corregimiento: "" });
 });
 
-import { cerradoPorFinanzas, etiquetasAlAcreditar, etiquetasAlPagar } from "./gestion-atc";
+import { cerradoPorFinanzas, etiquetasAlAcreditar, etiquetasAlPagar, pagoParaEntregar } from "./gestion-atc";
 
 test("entregado lleva «no acreditado»; acreditar la cambia por «acreditado»; pagado en Shopify no cierra si dice «no acreditado»", () => {
   assert.deepEqual(etiquetasAlPagar(["CIUDAD"]), { agregar: ["no acreditado"], quitar: [] });
@@ -199,6 +199,15 @@ test("entregado lleva «no acreditado»; acreditar la cambia por «acreditado»;
   assert.equal(cerradoPorFinanzas(["CIUDAD", "no acreditado"], "paid"), false);
   assert.equal(cerradoPorFinanzas(["CIUDAD", "acreditado"], "pending"), true);
   assert.equal(cerradoPorFinanzas(["CIUDAD"], "paid"), true, "lo de antes del manual: pagado es cerrado");
+});
+
+test("«Entregado» en Shopify: con el pago de Finanzas o con un pago por adelantado ya «Pagado»; nunca con solo «no acreditado»", () => {
+  assert.equal(pagoParaEntregar(["CIUDAD", "acreditado"], "paid", false), true, "Finanzas ya lo confirmó");
+  assert.equal(pagoParaEntregar(["CIUDAD", "no acreditado"], "paid", false), false, "pago reportado sin pago por adelantado: espera a Finanzas");
+  assert.equal(pagoParaEntregar(["CIUDAD", "no acreditado"], "paid", true), true, "pago por adelantado: Shopify ya está pagado y falta la entrega");
+  assert.equal(pagoParaEntregar(["CIUDAD", "no acreditado"], "pending", true), false, "la marca sin el «Pagado» de Shopify no alcanza");
+  assert.equal(pagoParaEntregar(["CIUDAD"], "pending", false), false);
+  assert.match(lineaPaso("pago_adelantado", { nota: "Yappy" }), /Pago por adelantado.*«no acreditado».*Yappy$/);
 });
 
 import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico } from "./gestion-atc";
