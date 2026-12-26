@@ -142,7 +142,7 @@ export function AgregarAremision({
         </p>
       )}
       {falta && <p className="m-0 text-xs text-muted-foreground">Falta: {falta}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap gap-2 border-t border-border bg-card py-3 px-4">
         <button type="submit" disabled={pendiente || !!falta} className={`inline-flex min-h-10 items-center rounded-md bg-foreground px-4 py-2 font-medium text-background disabled:opacity-40 ${anilloFoco}`}>
           {pendiente ? "Un momento..." : "Agregar a la remisión"}
         </button>

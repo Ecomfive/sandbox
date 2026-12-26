@@ -193,6 +193,18 @@ function FichaRemision({
         )}
       </dl>
       {r.lineas[0]?.retiro && r.porConfirmar > 0 && <p className="m-0 text-sm">Retiro de plataforma: lo que confirmes entra al inventario de {r.hacia}.</p>}
+      {/* Agregar productos (12 nov 2026, pedido de Hernán): solo mientras ninguna línea esté recibida y haya una en camino. Va arriba, antes de los productos (26 dic 2026, pedido de Hernán: Yanixia tenía que bajar cada vez que la remisión crecía). */}
+      {puedeEscribir && r.remisionId && !r.lineas.some((l) => l.estado === "recibido") && r.lineas.some((l) => l.estado === "en_camino") && r.lineas[0] && (
+        <AgregarAremision
+          remisionId={r.remisionId}
+          numero={r.numero}
+          origenId={r.lineas[0].origenId}
+          productos={r.lineas[0].retiro ? paraRetiro : productos}
+          retiro={r.lineas[0].retiro}
+          stock={stock}
+          yaEstan={r.lineas.filter((l) => l.estado !== "anulado").map((l) => l.skuId)}
+        />
+      )}
       <ContenedorTabla ariaLabel={`Productos de ${r.numero}`}>
         <table className="tabla-datos w-full min-w-[34rem] border-collapse text-sm">
           <thead>
@@ -262,18 +274,6 @@ function FichaRemision({
           </tbody>
         </table>
       </ContenedorTabla>
-      {/* Agregar productos (12 nov 2026, pedido de Hernán): solo mientras ninguna línea esté recibida y haya una en camino. */}
-      {puedeEscribir && r.remisionId && !r.lineas.some((l) => l.estado === "recibido") && r.lineas.some((l) => l.estado === "en_camino") && r.lineas[0] && (
-        <AgregarAremision
-          remisionId={r.remisionId}
-          numero={r.numero}
-          origenId={r.lineas[0].origenId}
-          productos={r.lineas[0].retiro ? paraRetiro : productos}
-          retiro={r.lineas[0].retiro}
-          stock={stock}
-          yaEstan={r.lineas.filter((l) => l.estado !== "anulado").map((l) => l.skuId)}
-        />
-      )}
     </div>
   );
 }
