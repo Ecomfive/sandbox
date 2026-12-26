@@ -53,10 +53,15 @@ const igualar = (s: string | null | undefined) => (s ?? "").trim().toLowerCase()
  */
 export const sinBarras = (s: string | null | undefined): string => (s ?? "").replace(/[\/\s]/g, "").toLowerCase();
 
-/** El SKU que le toca en una tienda: el N.º con 4 cifras, «/» y nuestro código. null si al producto le falta alguno. */
-export function skuDeTienda(p: Pick<ProductoNuestro, "codigo" | "numero">): string | null {
+/**
+ * El SKU que le toca en una tienda: el N.º con 4 cifras, «/» y nuestro código. null si al producto le falta alguno.
+ * Una variante lleva el N.º de su producto principal y su propio código («0295/FAJA/MOLDEADORA/PANTY/NEGRO/L», no «1491/…»): así cada producto maneja una sola línea de SKU
+ * en la tienda y despacho lo arma y lo imprime igual (26 dic 2026, pedido de Jhokser: desde el 22 dic el automático había escrito el N.º de cada variante en la Faja Moldeadora de Kenku).
+ */
+export function skuDeTienda(p: Pick<ProductoNuestro, "codigo" | "numero">, principal?: Pick<ProductoNuestro, "numero"> | null): string | null {
   const codigo = p.codigo.trim();
-  return p.numero === null || !codigo ? null : `${String(p.numero).padStart(4, "0")}/${codigo}`;
+  const numero = principal?.numero ?? p.numero;
+  return numero === null || !codigo ? null : `${String(numero).padStart(4, "0")}/${codigo}`;
 }
 
 /** El producto cuyo SKU va en la tienda: el de un pack de un solo producto es el individual; el de un combo de varios, el propio combo. */
@@ -77,7 +82,7 @@ export function cambiosDeSku(variantes: readonly VarianteViva[], productos: read
   const unidas = variantes.flatMap((v) => {
     if (!v.skuMaestroId || v.noFisico) return [];
     const destino = porId.get(productoDeLaTienda(v.skuMaestroId, deCombo));
-    const esperado = destino ? skuDeTienda(destino) : null;
+    const esperado = destino ? skuDeTienda(destino, destino.padreId ? porId.get(destino.padreId) : null) : null;
     return destino && esperado ? [{ v, destino, esperado }] : [];
   });
 
