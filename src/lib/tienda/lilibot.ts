@@ -23,5 +23,23 @@ export function urlChatLilibot(telefono: string | null | undefined): string | nu
   return d ? `https://panel.lilibot.co/en/inbox?acc=${CUENTA_LILIBOT}#ecomfive-buscar=${d}` : null;
 }
 
+/** Cómo instalar «Ecomfive · Lilibot» en Chrome (carga «descomprimida»: Chrome la lee de una carpeta). */
+export const PASOS_INSTALAR_EXTENSION_LILIBOT: string[] = [
+  "Descarga el archivo con el botón «Descargar la extensión» (queda en la carpeta Descargas).",
+  "Ábrelo: clic derecho sobre ecomfive-lilibot.zip › «Extraer todo…» › «Extraer». Se crea una carpeta llamada ecomfive-lilibot. Muévela a un lugar donde no la borres (por ejemplo, Documentos): Chrome la lee de ahí cada vez que abre.",
+  "En Chrome, escribe chrome://extensions en la barra de direcciones y pulsa Enter.",
+  "Arriba a la derecha, activa «Modo de desarrollador».",
+  "Pulsa «Cargar descomprimida», elige la carpeta ecomfive-lilibot (la que tiene dentro manifest.json) y «Seleccionar carpeta».",
+  "Debe aparecer «Ecomfive · Lilibot» con su versión. Si Chrome avisa, al abrirse, que desactive las extensiones del modo de desarrollador, pulsa «Cancelar»: no la desactives.",
+  "Vuelve a esta página y recárgala (F5). Se hace una sola vez por Chrome.",
+];
+
+/** Lo que se hace cada vez que se quiere el chat de un cliente. */
+export const PASOS_USAR_EXTENSION_LILIBOT: string[] = [
+  "Entra a Lilibot en este mismo Chrome (panel.lilibot.co) e inicia sesión con tu cuenta. Con una vez basta: la sesión queda guardada.",
+  "En la ficha del pedido, pulsa «Abrir chat en Lilibot».",
+  "Se abre la bandeja en otra pestaña, el número del cliente se escribe solo en el buscador y se abre su conversación.",
+];
+
 /** La bandeja sin buscar nada (cuando el pedido no trae un teléfono que sirva). */
 export const URL_BANDEJA_LILIBOT = `https://panel.lilibot.co/en/inbox?acc=${CUENTA_LILIBOT}`;

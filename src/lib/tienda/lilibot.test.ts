@@ -50,3 +50,12 @@ test("la versión anunciada es la del manifiesto y la extensión solo actúa en 
   assert.deepEqual(m.content_scripts[0].matches, ["https://panel.lilibot.co/*"]);
   assert.equal(m.permissions, undefined, "no pide permisos");
 });
+
+test("las instrucciones de instalación nombran la carpeta y la dirección de Chrome", async () => {
+  const { PASOS_INSTALAR_EXTENSION_LILIBOT, PASOS_USAR_EXTENSION_LILIBOT } = await import("./lilibot");
+  const texto = PASOS_INSTALAR_EXTENSION_LILIBOT.join(" ");
+  assert.match(texto, /ecomfive-lilibot\.zip/);
+  assert.match(texto, /chrome:\/\/extensions/);
+  assert.match(texto, /Modo de desarrollador/);
+  assert.ok(PASOS_USAR_EXTENSION_LILIBOT.length >= 3);
+});
