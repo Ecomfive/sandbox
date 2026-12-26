@@ -189,7 +189,7 @@ export function TablaDatos<F, C = undefined>({
 
   // Las filas en el orden en que se ven: con grupos, los que están abiertos; sin ellos, la página actual.
   // Sin grupos, las filas se dibujan por tandas (una lista enorme no congela la página); lo demás usa la lista completa.
-  const aPintar = useFilasProgresivas(visibles);
+  const aPintar = useFilasProgresivas(visibles, undefined, undefined, claveFila);
   const filasEnPantalla = vista.agrupar ? grupos.filter((g) => !contraidos.has(g.clave)).flatMap((g) => g.filas) : visibles;
   const ordenEnPantalla = () => filasEnPantalla.map(claveFila);
 

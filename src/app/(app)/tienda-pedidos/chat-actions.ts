@@ -29,6 +29,7 @@ import {
   enviarTexto,
   leerChat,
   marcarLeido,
+  quitarRequerimientoHumano,
   notaInterna,
   pausarBot,
   pausarFlujos,
@@ -289,6 +290,8 @@ export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nom
   after(async () => {
     const sb = createServiceClient();
     await marcarLeido(sb, tiendaId, conv, leido).catch(() => undefined);
+    // Revisado en el sistema = ya no pide a una persona en iComfly (26 dic 2026).
+    if (leido) await quitarRequerimientoHumano(sb, tiendaId, conv);
     if (leido && ultimoConocido === null) {
       const leidoDespues = await leerChat(sb, tiendaId, { conversacion: conv }).catch(() => null);
       const ultimo = leidoDespues && !("error" in leidoDespues) ? (leidoDespues.mensajes.at(-1)?.id ?? null) : null;
@@ -302,6 +305,13 @@ export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nom
 async function yaNoEstaSinLeer(supabase: ReturnType<typeof createServiceClient>, d: Resuelto & { telefono: string }) {
   const base = supabase.from("tienda_chat_conversaciones").update({ no_leido_en: null, no_leido_por: null }).eq("tienda_id", d.tiendaId);
   await (d.conversacion !== null ? base.eq("conversacion_id", d.conversacion) : base.eq("telefono", d.telefono));
+}
+
+/** La conversación de iComfly a la que se acaba de escribir: la del destino o, si no se sabe, la guardada para ese teléfono. */
+async function conversacionDeEnvio(supabase: ReturnType<typeof createServiceClient>, d: Resuelto & { telefono: string }): Promise<number | null> {
+  if (d.conversacion !== null) return d.conversacion;
+  const { data } = await supabase.from("tienda_chat_conversaciones").select("conversacion_id").eq("tienda_id", d.tiendaId).eq("telefono", d.telefono).order("actualizado_en", { ascending: false }).limit(1).maybeSingle();
+  return data?.conversacion_id ? Number(data.conversacion_id) : null;
 }
 
 /** Resuelve el destino para escribirle: hace falta su teléfono. */
@@ -416,6 +426,7 @@ export async function enviarTextoChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      conversacionDeEnvio(supabase, d).then((c) => quitarRequerimientoHumano(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_mensaje", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
     ]);
   });
@@ -545,6 +556,7 @@ export async function enviarAdjuntoChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      conversacionDeEnvio(supabase, d).then((c) => quitarRequerimientoHumano(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_media", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
     ]);
   });
@@ -610,6 +622,7 @@ export async function enviarPlantillaChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      conversacionDeEnvio(supabase, d).then((c) => quitarRequerimientoHumano(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_plantilla", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)` }).catch(() => undefined),
     ]);
   });
