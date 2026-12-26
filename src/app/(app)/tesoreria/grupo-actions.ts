@@ -7,7 +7,9 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { cargarPrestamosGrupo } from "@/lib/finanzas/cargar-prestamos-grupo";
-import { claveInteres, interesDelMes, leerDatosMovGrupo, etiquetaTipoGrupo, saldosPorPar, CLASES_PARTE } from "@/lib/finanzas/prestamos-grupo";
+import { aplicarCambios, leerCambiosComprobantes, leerComprobantes, seEditaEntero, type ComprobanteGrupo } from "@/lib/finanzas/comprobantes-grupo";
+import { borrarComprobantesSueltos, revisarNuevos } from "@/lib/finanzas/comprobantes-grupo-servidor";
+import { claveInteres, interesDelMes, leerDatosMovGrupo, etiquetaTipoGrupo, saldosPorPar, CLASES_PARTE, type TipoMovGrupo } from "@/lib/finanzas/prestamos-grupo";
 import { hoyPanama, mesLargo } from "@/lib/af4/fecha";
 import { limitadoATiendas } from "@/components/finanzas/solo-toda-la-empresa";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -15,12 +17,21 @@ import { createServiceClient } from "@/lib/supabase/server";
 const MODULO = "tesoreria";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const usd = (v: number) => `US$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const revalidar = () => revalidatePath("/tesoreria/grupo");
+const revalidar = () => {
+  revalidatePath("/tesoreria/grupo");
+  revalidatePath("/tesoreria/grupo/entre-paises");
+};
+const FALTA_COMPROBANTES = "Falta correr la migración 1226 en Supabase para guardar comprobantes.";
+const conArchivos = (n: number) => (n ? ` · ${n} ${n === 1 ? "comprobante" : "comprobantes"}` : "");
 
 export async function crearMovimientoGrupo(formData: FormData): Promise<{ error?: string }> {
+  let subidos: string[] = [];
   try {
     const usuario = await requireModuloEscritura(MODULO);
     if (await limitadoATiendas()) return { error: "Solo para quien ve toda la empresa." };
+    const cambios = leerCambiosComprobantes(formData.get("comprobantes_nuevos"), null);
+    if ("error" in cambios) return cambios;
+    subidos = cambios.nuevos.map((c) => c.ruta);
     const d = leerDatosMovGrupo((k) => formData.get(k));
     if ("error" in d) return d;
     const supabase = createServiceClient();
@@ -30,22 +41,129 @@ export async function crearMovimientoGrupo(formData: FormData): Promise<{ error?
     const nombre = (id: string) => (partes ?? []).find((p) => p.id === id)?.nombre ?? "—";
     // Mejora 67: solo un socio aporta capital; un aporte no es deuda ni vence.
     if (d.naturaleza === "aporte" && (partes ?? []).find((p) => p.id === d.acreedor_id)?.clase !== "socio") return { error: "Solo un socio puede hacer un aporte de capital." };
+    const comprobantes = await revisarNuevos(cambios.nuevos);
+    if ("error" in comprobantes) return comprobantes;
     const { naturaleza, soporte, ...base } = d;
-    const fila = { ...base, creado_por: usuario.id, ...(naturaleza === "aporte" || soporte ? { naturaleza, soporte } : {}) };
+    const fila = { ...base, creado_por: usuario.id, ...(naturaleza === "aporte" || soporte ? { naturaleza, soporte } : {}), ...(comprobantes.length ? { comprobantes } : {}) };
     const { data, error } = await supabase.from("fin_grupo_movimientos").insert(fila).select("id").single();
+    if (error && /comprobantes/.test(error.message)) return { error: FALTA_COMPROBANTES };
     if (error && /naturaleza|soporte/.test(error.message)) return { error: "Falta correr la migración 0989 en Supabase para guardar aportes y soportes." };
     if (error || !data) return { error: `No se pudo guardar: ${error?.message ?? "sin respuesta"}` };
+    subidos = [];
     await registrarAuditoria({
       accion: "crear_movimiento_grupo",
       entidad: "fin_grupo_movimientos",
       entidadId: data.id as string,
-      detalle: `${naturaleza === "aporte" ? "Aporte de capital" : etiquetaTipoGrupo(d.tipo)} ${usd(d.monto)} · ${naturaleza === "aporte" ? `${nombre(d.acreedor_id)} aporta a ${nombre(d.deudor_id)}` : `${nombre(d.deudor_id)} debe a ${nombre(d.acreedor_id)}`} · ${d.concepto}${d.ordenes.length ? ` · ${d.ordenes.join(", ")}` : ""}${soporte ? ` · Soporte: ${soporte}` : ""}`,
+      detalle: `${naturaleza === "aporte" ? "Aporte de capital" : etiquetaTipoGrupo(d.tipo)} ${usd(d.monto)} · ${naturaleza === "aporte" ? `${nombre(d.acreedor_id)} aporta a ${nombre(d.deudor_id)}` : `${nombre(d.deudor_id)} debe a ${nombre(d.acreedor_id)}`} · ${d.concepto}${d.ordenes.length ? ` · ${d.ordenes.join(", ")}` : ""}${soporte ? ` · Soporte: ${soporte}` : ""}${conArchivos(comprobantes.length)}`,
     });
     revalidar();
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar." };
+  } finally {
+    // Un comprobante subido que no quedó en el movimiento se borra.
+    if (subidos.length) await borrarComprobantesSueltos(createServiceClient(), subidos).catch(() => undefined);
   }
+}
+
+/**
+ * Corrige un movimiento (pedido de Francis, 26 dic 2026). Lo escrito a mano o traído del Excel se cambia entero; lo que nace en otra
+ * parte (un pago de Financiamientos, el libro, ClickUp, un neteo o un interés), solo su soporte y sus comprobantes.
+ */
+export async function editarMovimientoGrupo(formData: FormData): Promise<{ error?: string }> {
+  let subidos: string[] = [];
+  try {
+    await requireModuloEscritura(MODULO);
+    if (await limitadoATiendas()) return { error: "Solo para quien ve toda la empresa." };
+    const id = String(formData.get("id") ?? "");
+    if (!UUID.test(id)) return { error: "Movimiento inválido." };
+    const cambios = leerCambiosComprobantes(formData.get("comprobantes_nuevos"), formData.get("comprobantes_quitar"));
+    if ("error" in cambios) return cambios;
+    subidos = cambios.nuevos.map((c) => c.ruta);
+    const supabase = createServiceClient();
+    const { data: m, error: em } = await supabase.from("fin_grupo_movimientos").select("*").eq("id", id).maybeSingle();
+    if (em) return { error: em.message };
+    if (!m) return { error: "El movimiento ya no existe." };
+    const tocaArchivos = cambios.nuevos.length > 0 || cambios.quitar.length > 0;
+    if (tocaArchivos && !("comprobantes" in m)) return { error: FALTA_COMPROBANTES };
+
+    const entero = seEditaEntero({ origen: String(m.origen), financiamiento: m.financiamiento ?? null, vinculoDe: m.vinculo_de ?? null, pagoId: m.pago_id ?? null });
+    let fila: Record<string, unknown> = { soporte: String(formData.get("soporte") ?? "").trim().slice(0, 300) || null };
+    let nombres = new Map<string, string>();
+    if (entero) {
+      const d = leerDatosMovGrupo((k) => formData.get(k));
+      if ("error" in d) return d;
+      const { data: partes, error: ep } = await supabase.from("fin_grupo_partes").select("id, nombre, clase").in("id", [...new Set([d.acreedor_id, d.deudor_id, String(m.acreedor_id), String(m.deudor_id)])]);
+      if (ep) return { error: ep.message };
+      const parte = (x: string) => (partes ?? []).find((p) => p.id === x);
+      if (!parte(d.acreedor_id) || !parte(d.deudor_id)) return { error: "Quien presta o quien debe ya no existe." };
+      if (d.naturaleza === "aporte" && parte(d.acreedor_id)?.clase !== "socio") return { error: "Solo un socio puede hacer un aporte de capital." };
+      nombres = new Map((partes ?? []).map((p) => [p.id as string, p.nombre as string]));
+      // Si cambia quién debe o a quién, el segmento guardado (Entre países…) deja de valer: se deduce de las partes.
+      const otrasPartes = d.acreedor_id !== m.acreedor_id || d.deudor_id !== m.deudor_id;
+      fila = { ...d, ...(otrasPartes && m.segmento ? { segmento: null } : {}) };
+    }
+
+    let sobran: string[] = [];
+    if (tocaArchivos) {
+      const nuevos = await revisarNuevos(cambios.nuevos);
+      if ("error" in nuevos) return nuevos;
+      const r = aplicarCambios(leerComprobantes(m.comprobantes), nuevos, cambios.quitar);
+      if ("error" in r) return r;
+      fila.comprobantes = r.lista;
+      sobran = r.sobran;
+    }
+    const { error } = await supabase.from("fin_grupo_movimientos").update(fila).eq("id", id);
+    if (error) return { error: `No se pudo guardar: ${error.message}` };
+    subidos = [];
+    if (sobran.length) await borrarComprobantesSueltos(supabase, sobran).catch(() => undefined);
+
+    const { antes, despues } = diferenciasMov(m, { ...m, ...fila }, nombres);
+    if (Object.keys(despues).length)
+      await registrarAuditoria({
+        accion: "editar_movimiento_grupo",
+        entidad: "fin_grupo_movimientos",
+        entidadId: id,
+        detalle: `${etiquetaTipoGrupo(m.tipo)} ${usd(Number(m.monto))} · ${m.concepto}`,
+        antes,
+        despues,
+      });
+    revalidar();
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudo guardar." };
+  } finally {
+    if (subidos.length) await borrarComprobantesSueltos(createServiceClient(), subidos).catch(() => undefined);
+  }
+}
+
+/** Lo que cambió de un movimiento, con nombres legibles para la auditoría. */
+function diferenciasMov(a: Record<string, unknown>, b: Record<string, unknown>, nombres: Map<string, string>) {
+  const quien = (v: unknown) => nombres.get(String(v)) ?? "—";
+  const texto = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
+  const campos: [string, (f: Record<string, unknown>) => string][] = [
+    ["Debe", (f) => quien(f.deudor_id)],
+    ["Le debe a", (f) => quien(f.acreedor_id)],
+    ["Tipo", (f) => etiquetaTipoGrupo(f.tipo as TipoMovGrupo)],
+    ["Naturaleza", (f) => (f.naturaleza === "aporte" ? "Aporte de capital" : "Deuda")],
+    ["Monto", (f) => usd(Number(f.monto))],
+    ["Fecha", (f) => texto(f.fecha).slice(0, 10)],
+    ["Vence", (f) => texto(f.vence).slice(0, 10)],
+    ["Concepto", (f) => texto(f.concepto)],
+    ["Órdenes", (f) => texto(((f.ordenes as string[] | null) ?? []).join(", "))],
+    ["Medio", (f) => texto(f.medio)],
+    ["Soporte", (f) => texto(f.soporte)],
+    ["Nota", (f) => texto(f.nota)],
+    ["Comprobantes", (f) => texto(leerComprobantes(f.comprobantes).map((c: ComprobanteGrupo) => c.nombre).join(", "))],
+  ];
+  const antes: Record<string, string> = {};
+  const despues: Record<string, string> = {};
+  for (const [k, v] of campos) {
+    if (v(a) === v(b)) continue;
+    antes[k] = v(a);
+    despues[k] = v(b);
+  }
+  return { antes, despues };
 }
 
 /** Elimina un movimiento cargado a mano (lo importado de ClickUp se corrige con otro movimiento). */
@@ -55,12 +173,14 @@ export async function eliminarMovimientoGrupo(id: string): Promise<{ error?: str
     if (await limitadoATiendas()) return { error: "Solo para quien ve toda la empresa." };
     if (typeof id !== "string" || !UUID.test(id)) return { error: "Movimiento inválido." };
     const supabase = createServiceClient();
-    const { data: m } = await supabase.from("fin_grupo_movimientos").select("tipo, monto, concepto, origen").eq("id", id).maybeSingle();
+    const { data: m } = await supabase.from("fin_grupo_movimientos").select("*").eq("id", id).maybeSingle();
     if (!m) return { error: "El movimiento ya no existe." };
     if (m.origen === "libro") return { error: "Este movimiento viene del libro: se quita desde la ficha del gasto («Quién lo pagó»)." };
     if (m.origen !== "manual" && m.origen !== "sistema" && m.origen !== "excel") return { error: "Lo importado de ClickUp no se borra: corrígelo con otro movimiento (un abono o un costo)." };
     const { error } = await supabase.from("fin_grupo_movimientos").delete().eq("id", id);
     if (error) return { error: error.message };
+    // Sus comprobantes se van con él (los del pago de Financiamientos son del pago: no se tocan).
+    await borrarComprobantesSueltos(supabase, leerComprobantes(m.comprobantes).map((c) => c.ruta)).catch(() => undefined);
     await registrarAuditoria({ accion: "eliminar_movimiento_grupo", entidad: "fin_grupo_movimientos", entidadId: id, detalle: `${etiquetaTipoGrupo(m.tipo)} ${usd(Number(m.monto))} · ${m.concepto}` });
     revalidar();
     return {};
