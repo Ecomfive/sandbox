@@ -3,7 +3,8 @@
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ChatIcon } from "@/lib/nav-icons";
-import { RUTA_ZIP_LILIBOT, URL_BANDEJA_LILIBOT, urlChatLilibot } from "@/lib/tienda/lilibot";
+import { InstalarExtension } from "@/components/extension/instalar-extension";
+import { PASOS_INSTALAR_EXTENSION_LILIBOT, PASOS_USAR_EXTENSION_LILIBOT, RUTA_ZIP_LILIBOT, URL_BANDEJA_LILIBOT, VERSION_EXTENSION_LILIBOT, urlChatLilibot } from "@/lib/tienda/lilibot";
 
 /**
  * El chat del cliente en Oferta VE (28 dic 2026, pedido de Jhokser): la tienda atiende con Lilibot, cuyo panel no se puede incrustar y cuya API no deja leer los chats. El botón
@@ -31,7 +32,7 @@ export function ChatLilibot({ nombre, telefono }: { nombre: string | null; telef
         <ChatIcon className="h-4 w-4 text-primario" aria-hidden="true" />
         WhatsApp{nombre ? ` · ${nombre}` : ""}
       </div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-8 text-center">
         {url ? (
           <Button type="button" onClick={abrir}>
             Abrir chat en Lilibot
@@ -44,9 +45,17 @@ export function ChatLilibot({ nombre, telefono }: { nombre: string | null; telef
             </a>
           </>
         )}
-        <a href={RUTA_ZIP_LILIBOT} download className="text-xs text-muted-foreground underline underline-offset-2">
-          Extensión que busca el número sola
-        </a>
+        <div className="w-full text-left">
+          <InstalarExtension
+            titulo="Extensión de Lilibot: instalar y cómo usarla"
+            rutaZip={RUTA_ZIP_LILIBOT}
+            version={VERSION_EXTENSION_LILIBOT}
+            pasosInstalar={PASOS_INSTALAR_EXTENSION_LILIBOT}
+            pasosCadaVez={PASOS_USAR_EXTENSION_LILIBOT}
+            queHace="abrir el chat de un cliente"
+            nota="Sin la extensión el botón abre la bandeja igual y deja el número copiado para pegarlo en el buscador. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a quien lo administra."
+          />
+        </div>
       </div>
     </div>
   );
