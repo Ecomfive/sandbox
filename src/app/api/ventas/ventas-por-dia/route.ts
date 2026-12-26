@@ -1,3 +1,4 @@
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { NextResponse } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -15,10 +16,14 @@ export async function GET() {
   }
   const hoy = hoyPanama();
   const desde = new Date(new Date(`${hoy}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10);
-  const { data, error } = await createServiceClient().from("ven_ordenes").select("fecha, fase, total").gte("fecha", desde).limit(50000);
+  const supabase = createServiceClient();
+  const [{ data, error }, tasas] = await Promise.all([
+    supabase.from("ven_ordenes").select("id, fecha, fase, total").gte("fecha", desde).limit(50000),
+    tasasDeOrdenes(supabase, { desde }),
+  ]);
   if (error) return new NextResponse("No se pudieron leer las órdenes.", { status: 500 });
   const filas = reporteDias(
-    (data ?? []).map((o: Record<string, unknown>) => ({ fecha: String(o.fecha ?? ""), fase: (o.fase as string | null) ?? null, total: Number(o.total ?? 0) })),
+    (data ?? []).map((o: Record<string, unknown>) => ({ fecha: String(o.fecha ?? ""), fase: (o.fase as string | null) ?? null, total: enDolares(o.total, o.id, tasas) })),
     desde,
     hoy,
   );

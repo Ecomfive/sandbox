@@ -339,6 +339,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1220", que: "Selección: «Buscar 10 videos», la búsqueda de cada producto en Ads Library y TikTok y lo que falta por revisar", prueba: { tipo: "columna", nombre: "wms_seleccion_productos", columna: "videos_busqueda" } },
   { migracion: "1221", que: "Oferta desde el costo en Alibaba y landing desde los videos elegidos", prueba: { tipo: "columna", nombre: "landings", columna: "guion" } },
   { migracion: "1222", que: "Cuentas por cobrar: el efectivo contra entrega de las tiendas de Costa Rica entra convertido a dólares", prueba: { tipo: "funcion", nombre: "fin_tasa_hoy" } },
+  { migracion: "1223", que: "Ventas por tienda: lo de Costa Rica suma en dólares en ventas, márgenes, planificación y tesorería", prueba: { tipo: "vista", nombre: "ven_ordenes_usd" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

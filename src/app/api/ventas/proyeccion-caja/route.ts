@@ -1,3 +1,4 @@
+import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { NextResponse } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -15,16 +16,17 @@ export async function GET() {
   }
   const supabase = createServiceClient();
   const desde = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
-  const [ruta, saldos, ent, per] = await Promise.all([
-    supabase.from("ven_ordenes").select("cod_esperado").eq("fase", "despachada").gt("cod_esperado", 0).limit(20000),
-    supabase.from("ven_cod_saldo").select("pendiente").gt("pendiente", 0).limit(20000),
+  const [ruta, saldos, ent, per, tasas] = await Promise.all([
+    supabase.from("ven_ordenes").select("id, cod_esperado").eq("fase", "despachada").gt("cod_esperado", 0).limit(20000),
+    supabase.from("ven_cod_saldo").select("orden_id, pendiente").gt("pendiente", 0).limit(20000),
     supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).eq("fase", "entregada").gte("fecha", desde),
     supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).in("fase", ["fallida", "devuelta"]).gte("fecha", desde),
+    tasasDeOrdenes(supabase),
   ]);
   if (ruta.error || saldos.error) return new NextResponse("No se pudo leer el efectivo.", { status: 500 });
   const filas = reporteProyeccion({
-    enRuta: (ruta.data ?? []).map((o: Record<string, unknown>) => ({ cod: Number(o.cod_esperado ?? 0) })),
-    pendientesRemesa: (saldos.data ?? []).reduce((s: number, r: Record<string, unknown>) => s + Number(r.pendiente ?? 0), 0),
+    enRuta: (ruta.data ?? []).map((o: Record<string, unknown>) => ({ cod: enDolares(o.cod_esperado, o.id, tasas) })),
+    pendientesRemesa: (saldos.data ?? []).reduce((s: number, r: Record<string, unknown>) => s + enDolares(r.pendiente, r.orden_id, tasas), 0),
     entregadas: ent.count ?? 0,
     perdidas: per.count ?? 0,
   });
