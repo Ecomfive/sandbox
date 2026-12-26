@@ -40,6 +40,7 @@ import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNo
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
 import { LlamadasDelPedido } from "@/components/tienda/llamadas-pedido";
+import { ChatLilibot } from "./chat-lilibot";
 import { ChatsDeLaOrden } from "./chats-de-la-orden";
 import { NumerosDelCliente } from "./numeros-del-cliente";
 import { useChatsDelPedido } from "./usar-chats-del-pedido";
@@ -911,7 +912,11 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
         {/* El chat del cliente (13 nov 2026, pedido de Hernán): a la derecha de la ficha, tenga o no chat; un solo chat montado (cada uno se lee cada 8 s).
             Solo en una ficha muy angosta (celular) baja al final. */}
         <aside id={`chat-${orden.id}`} aria-label="WhatsApp del cliente" className="flex h-[28rem] min-h-0 flex-col border-t border-border @2xl:h-auto @2xl:border-t-0 @2xl:border-l">
+          {codigoPais === "VE" ? (
+            <ChatLilibot nombre={orden.cliente?.nombre ?? null} telefono={orden.cliente?.telefono ?? null} />
+          ) : (
           <ChatsDeLaOrden key={orden.id} ordenId={orden.id} nombre={orden.cliente?.nombre ?? null} telefono={orden.cliente?.telefono ?? null} puedeEscribir={puedeEscribir} respaldo={<ChatCliente orden={orden} />} chatInicial={chatInicial} chats={chatsDelPedido} recargarChats={recargarChats} abrir={abrirChat} />
+          )}
         </aside>
       </div>
     </div>

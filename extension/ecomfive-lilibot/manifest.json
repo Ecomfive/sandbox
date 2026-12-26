@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Ecomfive · Lilibot",
+  "version": "0.1.0",
+  "description": "Abre en Lilibot el chat del cliente del pedido: busca solo su número en la bandeja. No lee ni guarda nada de los chats.",
+  "content_scripts": [{ "matches": ["https://panel.lilibot.co/*"], "js": ["buscar.js"], "run_at": "document_idle" }]
+}
