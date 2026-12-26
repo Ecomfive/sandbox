@@ -2708,7 +2708,7 @@ convenciones técnicas del código.
   `porPagina`. `useTablaInteractiva` lo aplica solo (las tablas no cambian) y vuelve a la página 1 al cambiarlo. Con
   «Todas» o 500 y pocas filas queda una sola página y el selector sigue visible; con 50 filas o menos no se dibuja.
   «Todas» en una tabla grande como Compras (más de 1 000 filas con celdas editables) puede ir lento: por eso no es lo
-  predeterminado.
+  predeterminado. **Un «Todas» guardado antes del 26 dic 2026 ya no vale** (la clave pasó a `tabla-filas-por-pagina-v2`; `filasPorPaginaGuardadas`, con prueba, lee la anterior solo para conservar un 100 o un 500): con 250 a 1.500 pedidos de una vez, Confirmación y Pedidos se congelaban («la página no responde») en los equipos de las asesoras; «Todas» se puede volver a elegir en el pie de la tabla.
 - **Densidad y encabezado fijo de las tablas.** La caja de cada tabla de datos es
   `<ContenedorTabla ariaLabel="...">` (`src/components/tabla/contenedor-tabla.tsx`)
   y la `<table>` lleva la clase `tabla-datos`; los estilos están en

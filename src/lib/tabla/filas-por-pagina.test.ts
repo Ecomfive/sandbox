@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { calcularPagina } from "./paginacion";
-import { leerFilasPorPagina, opcionMarcada, TAMANO_TODAS, tamanoDePagina } from "./filas-por-pagina";
+import { filasPorPaginaGuardadas, leerFilasPorPagina, opcionMarcada, TAMANO_TODAS, tamanoDePagina } from "./filas-por-pagina";
 
 describe("filas por página", () => {
   it("lee solo lo que está en la lista", () => {
@@ -41,4 +41,16 @@ describe("filas por página", () => {
     assert.equal(opcionMarcada(TAMANO_TODAS), "todas");
     assert.equal(opcionMarcada(60), null);
   });
+});
+
+describe("clave anterior", () => {
+it("un «Todas» de la clave anterior ya no vale; 100 y 500 sí, y una elección nueva manda", () => {
+  assert.equal(filasPorPaginaGuardadas(null, "todas"), null);
+  assert.equal(filasPorPaginaGuardadas(null, "100"), 100);
+  assert.equal(filasPorPaginaGuardadas(null, "500"), 500);
+  assert.equal(filasPorPaginaGuardadas(null, null), null);
+  assert.equal(filasPorPaginaGuardadas("todas", "100"), "todas");
+  assert.equal(filasPorPaginaGuardadas("50", "todas"), 50);
+  assert.equal(filasPorPaginaGuardadas("basura", "todas"), null);
+});
 });

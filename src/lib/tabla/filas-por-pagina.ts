@@ -19,6 +19,17 @@ export function leerFilasPorPagina(guardado: string | null | undefined): FilasPo
   return OPCIONES_FILAS_POR_PAGINA.includes(n) ? n : null;
 }
 
+/**
+ * Lo que vale entre lo guardado con la clave de ahora y lo guardado con la anterior (26 dic 2026): quien había dejado «Todas» en la versión anterior vuelve a lo de cada tabla (50), porque con
+ * 250 a 1.500 pedidos de una vez las páginas se congelaban («la página no responde»). Una elección nueva de «Todas» sí se respeta; 100 y 500 de antes se conservan.
+ */
+export function filasPorPaginaGuardadas(actual: string | null | undefined, anterior: string | null | undefined): FilasPorPagina | null {
+  const nuevo = leerFilasPorPagina(actual);
+  if (nuevo !== null) return nuevo;
+  const viejo = leerFilasPorPagina(anterior);
+  return viejo === "todas" ? null : viejo;
+}
+
 /** El tamaño de página que se usa: lo elegido por la persona o, si no eligió, el de la tabla. */
 export function tamanoDePagina(elegido: FilasPorPagina | null, porDefecto: number): number {
   if (elegido === null) return porDefecto;
