@@ -1322,6 +1322,7 @@ export const GUIAS: GuiaModulo[] = [
           "«Importar Excel» lee la hoja CPC en tu navegador y muestra qué es nuevo, qué se actualiza, qué se borra y qué no cuadra con la hoja antes de guardar. Se puede repetir sin duplicar. Lo que tocaste en el portal (abonos, marcas, tienda, vencimiento y notas) no se pisa.",
           "Arriba se elige el país (cada documento es del país de su tienda o el que se le escriba en la ficha; sin dato, Panamá) y, con los botones de segmento, Financiamientos, Entre países, Intertiendas, Proveedores, Clientes, Socios u Otros. El segmento sale solo y se puede cambiar en la ficha.",
           "Lo que se deben los países del grupo (préstamos entre países, financiamientos que pagó otro país) ya no sale aquí: son las finanzas de Panamá. Se ve y se trabaja en Tesorería › Préstamos del grupo › Entre países.",
+          "Lo que cobraron mensajeros y transportadoras y todavía no entregaron entra solo cada madrugada, siempre en dólares: lo de una tienda de Costa Rica se convierte con el tipo de cambio del mes o, si no se ha cargado, con la última cotización del día. Por eso su monto puede moverse un poco de un día a otro.",
         ],
       },
     ],
@@ -2783,6 +2784,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-26", titulo: "Cuentas por cobrar: Costa Rica ya entra en dólares", texto: "El efectivo contra entrega de las tiendas de Costa Rica se contaba en colones como si fueran dólares. Ahora se convierte con el tipo de cambio, y la Proyección de caja deja de verse inflada.", modulo: "cuentas-por-cobrar", href: "/cuentas-por-cobrar" },
   { fecha: "2026-12-25", titulo: "Utilidades: cuánto se puede repartir sin quedarse sin caja", texto: "Distribución de utilidades dice hasta cuánto se puede repartir hoy: mira la caja de los próximos 30 días con sus compras, la caja mínima y el impuesto por apartar. Solo avisa, no bloquea.", modulo: "utilidades", href: "/utilidades" },
   { fecha: "2026-12-25", titulo: "Proyección de caja: la caja mínima se calcula sola", texto: "Sin una escrita a mano, la caja mínima son 2 meses de gastos fijos más el próximo pago de mercancía, con un colchón que se cambia en «Supuestos».", modulo: "proyeccion-caja", href: "/proyeccion-caja" },
   { fecha: "2026-12-25", titulo: "Cierre de mes: aviso si el costo de ventas salta", texto: "El checklist pide revisar los libros si el costo de ventas cambió más de 5 puntos contra el mes anterior, aunque siga dentro del rango.", modulo: "cierre-mes", href: "/cierre-mes" },
