@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { ChatTienda, precargarChat } from "@/components/tienda/chat-tienda";
 import { EsqueletoChat, EsqueletoDatosPedido } from "@/components/tienda/esqueletos-pedido";
+import { RefrescoListaContexto, useRefrescoDiferido } from "@/components/tienda/refresco-lista";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -38,6 +39,11 @@ function BotonCabecera({ texto, icono: Icono, activo = true, alHacerClic }: { te
 /** `chatInicial`: la conversación de WhatsApp desde la que se abrió el pedido, para mostrar esa (si es de otro número). */
 export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial = null }: { id: string | null; orden: string[]; alCerrar: () => void; alIr: (id: string) => void; chatInicial?: number | null }) {
   const { mostrarToast } = useToast();
+  // Lo que se cambia aquí no rehace la lista de atrás cada vez: se rehace una vez, al cerrar la ficha (o a los 90 s).
+  const refresco = useRefrescoDiferido();
+  useEffect(() => {
+    if (!id) refresco.liberar();
+  }, [id, refresco]);
   const [datos, setDatos] = useState<{ id: string; orden: OrdenTienda; codigoPais: string; puedeEscribir: boolean } | { id: string; error: string } | null>(null);
   const indice = id ? ordenLista.indexOf(id) : -1;
   const anterior = indice > 0 ? ordenLista[indice - 1] : null;
@@ -100,6 +106,7 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial
   }
 
   return (
+    <RefrescoListaContexto.Provider value={refresco}>
     <Ventana
       abierto={!!id}
       alCerrar={alCerrar}
@@ -144,5 +151,6 @@ export function FichaPedido({ id, orden: ordenLista, alCerrar, alIr, chatInicial
         </RecargarFichaContexto.Provider>
       )}
     </Ventana>
+    </RefrescoListaContexto.Provider>
   );
 }

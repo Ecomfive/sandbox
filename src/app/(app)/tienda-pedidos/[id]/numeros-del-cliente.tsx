@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { useRefrescarLista } from "@/components/tienda/refresco-lista";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { formatearTelefono } from "@/lib/tienda/telefono-visible";
@@ -13,7 +13,7 @@ import { useRecargarFicha } from "./recargar-ficha";
  * Quedan aquí aunque una asesora los quite de arriba del chat; solo cambia cuál es el principal. Un chat quitado se puede volver a poner arriba desde aquí.
  */
 export function NumerosDelCliente({ ordenId, chats, puedeEscribir, recargar, alAbrir }: { ordenId: string; chats: OtroChatDelPedido[]; puedeEscribir: boolean; recargar: () => Promise<unknown>; /** Abre el chat de ese número a la derecha. */ alAbrir: (conversacion: number) => void }) {
-  const router = useRouter();
+  const refrescarLista = useRefrescarLista();
   const recargarFicha = useRecargarFicha();
   const { mostrarToast } = useToast();
   const [ocupado, empezar] = useTransition();
@@ -29,7 +29,7 @@ export function NumerosDelCliente({ ordenId, chats, puedeEscribir, recargar, alA
       mostrarToast("El chat volvió a salir arriba del pedido.");
       await recargar();
       void recargarFicha?.();
-      router.refresh();
+      refrescarLista();
     });
 
   return (
