@@ -3,6 +3,8 @@ import { observacionesAbiertas } from "@/lib/reporteria/datos";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
+import { InstruccionesLilibot } from "@/components/extension/instrucciones-lilibot";
+import { PAIS_DE_LILIBOT } from "@/lib/tienda/lilibot";
 import { requirePanel } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -90,7 +92,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     ),
     // «En Servientrega sin entregar» (11 dic 2026): con guía y sin entregar, de las tiendas que se miran; no depende del periodo.
     // En Costa Rica no hay Servientrega (el despacho es Drop).
-    pais.codigo === PAIS_DE_DROP ? Promise.resolve([]) : pedidosEnServientrega(supabase, ids, hoy),
+    pais.codigo === PAIS_DE_DROP || pais.codigo === PAIS_DE_LILIBOT ? Promise.resolve([]) : pedidosEnServientrega(supabase, ids, hoy),
     // Lo que la Reportería le pregunta a ATC, de las tiendas que la persona puede ver (26 dic 2026: a la vez que lo demás, no después).
     leyendoPedidos.then((r) => observacionesAbiertas(supabase, tiendas.flatMap((t) => r.fuente.unidadDe.get(t.id) ?? []), "atc")),
   ]);
@@ -124,7 +126,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
               ...(usuario.modulos.includes("tienda-jornada") ? [{ texto: "Jornada", href: "/tienda-pedidos/jornada", activo: false }] : []),
             ]}
           />
-          {!esDrop && !usuario.modulosSoloLectura.includes("tienda-pedidos") && (
+          {pais.codigo === PAIS_DE_LILIBOT && <InstruccionesLilibot />}
+          {!esDrop && pais.codigo !== PAIS_DE_LILIBOT && !usuario.modulosSoloLectura.includes("tienda-pedidos") && (
             <ActualizarEstadosPedidos
               tiendaId={tienda?.id ?? null}
               tiendaNombre={tienda?.nombre ?? null}

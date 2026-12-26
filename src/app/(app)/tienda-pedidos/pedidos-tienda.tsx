@@ -28,6 +28,7 @@ import { ProgramadosLista } from "./programados-lista";
 import type { FilaServientrega } from "@/lib/tienda/en-servientrega";
 import { EnServientregaLista } from "./en-servientrega-lista";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
+import { PAIS_DE_LILIBOT } from "@/lib/tienda/lilibot";
 import { CeldaEtiquetas, EditorEtiquetasLista } from "./etiquetas-lista";
 
 const ESTADO = new Map(ESTADOS_PEDIDO.map((e) => [e.id, e]));
@@ -489,7 +490,7 @@ export function PedidosTienda({
           </button>
         ))}
         {/* «En Servientrega sin entregar» (11 dic 2026, pedido de Jhokser): para gestionarlos del más atrasado al más nuevo. No en Costa Rica (el despacho es Drop). */}
-        {codigoPais !== PAIS_DE_DROP && (
+        {codigoPais !== PAIS_DE_DROP && codigoPais !== PAIS_DE_LILIBOT && (
         <button
           type="button"
           onClick={() => {

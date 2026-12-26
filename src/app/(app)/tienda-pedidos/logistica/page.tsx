@@ -4,6 +4,8 @@ import { after } from "next/server";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
+import { InstruccionesLilibot } from "@/components/extension/instrucciones-lilibot";
+import { PAIS_DE_LILIBOT } from "@/lib/tienda/lilibot";
 import { requireModulo } from "@/lib/auth";
 import { formatearMomento } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
@@ -143,8 +145,9 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <BarraTienda ruta="/tienda-pedidos/logistica" tiendas={tiendas} tiendaId={tienda?.id ?? null} sinTodas={limitado} />
-            {puedeLeer && <LeerSiscore key={tienda?.id ?? "todas"} ultima={ultimaSiscore ? formatearMomento(ultimaSiscore, pais.codigo) : null} tiendaId={tienda?.id ?? null} tiendaNombre={tienda?.nombre ?? null} />}
+            {puedeLeer && pais.codigo !== PAIS_DE_LILIBOT && <LeerSiscore key={tienda?.id ?? "todas"} ultima={ultimaSiscore ? formatearMomento(ultimaSiscore, pais.codigo) : null} tiendaId={tienda?.id ?? null} tiendaNombre={tienda?.nombre ?? null} />}
           </div>
+          {pais.codigo === PAIS_DE_LILIBOT && <InstruccionesLilibot />}
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <LogisticaTienda
             pedidos={activos}

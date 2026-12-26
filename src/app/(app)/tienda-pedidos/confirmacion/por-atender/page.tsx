@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
+import { InstruccionesLilibot } from "@/components/extension/instrucciones-lilibot";
+import { PAIS_DE_LILIBOT } from "@/lib/tienda/lilibot";
 import { Skeleton, SkeletonTable } from "@/components/ui/skeleton";
 import { compartida } from "@/lib/compartir-lectura";
 import { requireModulo } from "@/lib/auth";
@@ -51,6 +53,7 @@ export default async function PorAtenderPage({ searchParams }: { searchParams: P
               { texto: "Plantillas", href: rutaCon("/tienda-pedidos/confirmacion/plantillas", { tienda: tienda?.id }), activo: false },
             ]}
           />
+          {pais.codigo === PAIS_DE_LILIBOT && <InstruccionesLilibot />}
           {esAdministrador(usuario) && !usuario.modulosSoloLectura.includes("tienda-confirmacion") && <PrenderIAConfirmados tiendaId={tienda?.id ?? null} />}
           {/* La barra sale enseguida y la lista llega cuando iComfly contesta (21 dic 2026, velocidad: antes la página entera esperaba a iComfly). */}
           <Suspense key={miradas.map((t) => t.id).join(",")} fallback={<CargandoLista />}>

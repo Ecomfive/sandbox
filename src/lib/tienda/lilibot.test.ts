@@ -32,13 +32,16 @@ test("la dirección abre la bandeja de la cuenta y lleva el número en el fragme
   assert.equal(u.search.includes("412"), false, "el teléfono no va en la parte que viaja al servidor");
 });
 
-test("el .zip de la extensión trae lo mismo que la carpeta (si falla: node scripts/generar-zip-extension.mjs ecomfive-lilibot)", async () => {
-  const zip = await abrirZip(new Uint8Array(readFileSync(join(raiz, "public", RUTA_ZIP_LILIBOT))));
+test("el .zip de la extensión trae lo mismo que la carpeta (si falla: node scripts/generar-zip-extension.mjs ecomfive-lilibot --con-carpeta)", async () => {
+  const bytes = readFileSync(join(raiz, "public", RUTA_ZIP_LILIBOT));
+  const zip = await abrirZip(new Uint8Array(bytes));
   const origen = archivos(join(raiz, "extension", "ecomfive-lilibot"));
   assert.equal(zip.length, origen.length);
   for (const f of origen) {
     const dentro = zip.find((z) => z.nombre === basename(f));
     assert.ok(dentro, `falta ${basename(f)} en el .zip`);
+    // Los archivos van dentro de una carpeta: «Extraer aquí» (7-Zip, WinRAR) no los deja sueltos en Descargas.
+    assert.ok(bytes.includes(`ecomfive-lilibot/${basename(f)}`), `${basename(f)} debe ir dentro de la carpeta ecomfive-lilibot`);
     const esperado = /\.(js|json|html|css|txt|md)$/i.test(f) ? Buffer.from(readFileSync(f, "utf8").replace(/\r\n/g, "\n"), "utf8") : readFileSync(f);
     assert.ok(Buffer.from(dentro!.datos).equals(esperado), `${basename(f)} cambió: vuelve a generar el .zip`);
   }
