@@ -342,7 +342,9 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1223", que: "Ventas por tienda: lo de Costa Rica suma en dólares en ventas, márgenes, planificación y tesorería", prueba: { tipo: "vista", nombre: "ven_ordenes_usd" } },
   { migracion: "1224", que: "Costo de las ventas rápido: Planificación, Rentabilidad y Ventas por tienda ya no se cortan por tiempo", prueba: { tipo: "vista", nombre: "ven_lineas_costo_todas" } },
   { migracion: "1225", que: "Llegadas a puerto: la fecha en que Despacho recibió la mercancía, que se pide al archivar", prueba: { tipo: "columna", nombre: "compras_llegada_items", columna: "recepcionado_el" } },
-  { migracion: "1226", que: "Salidas por venta: la «sombra» vuelve a anotar desde el 7 dic (solo cambia datos, no descuenta)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
+  { migracion: "1226", que: "Entre países y Préstamos del grupo: comprobantes (imagen o PDF) en cada movimiento", prueba: { tipo: "columna", nombre: "fin_grupo_movimientos", columna: "comprobantes" } },
+  { migracion: "1227", que: "Oferta VE: la tienda de Venezuela, su unidad y la entidad Venezuela en Finanzas", prueba: { tipo: "tabla", nombre: "fin_entidades" } },
+  { migracion: "1228", que: "Salidas por venta: la «sombra» vuelve a anotar desde el 7 dic (solo cambia datos, no descuenta)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

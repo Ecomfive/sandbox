@@ -81,6 +81,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   eliminar_pago_financiamiento: "Quitó el pago de un financiamiento",
   crear_financiamiento: "Creó un financiamiento",
   crear_movimiento_grupo: "Registró un movimiento de préstamos del grupo",
+  editar_movimiento_grupo: "Corrigió un movimiento de préstamos del grupo",
   eliminar_movimiento_grupo: "Eliminó un movimiento de préstamos del grupo",
   crear_parte_grupo: "Agregó una parte a los préstamos del grupo",
   crear_movimiento_libro: "Agregó un movimiento al libro",

@@ -3,6 +3,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { leerComprobantes, type ComprobanteGrupo } from "./comprobantes-grupo";
+import { codigoPago } from "./financiamientos";
 import type { ClaseParte, Confirmacion, MovGrupo, ParteGrupo, TipoMovGrupo } from "./prestamos-grupo";
 
 export const SIN_MIGRACION_GRUPO = "Falta correr la migración 0983 (préstamos del grupo) en Supabase.";
@@ -19,11 +21,17 @@ export interface MovGrupoVista extends MovGrupo {
   paisFinanciado: string | null;
   paisPaga: string | null;
   vinculoDe: string | null;
+  /** El pago por lote de Financiamientos (migración 1002): de él sale su comprobante. */
+  pagoId: string | null;
+  /** Migración 1226: los comprobantes subidos en el propio movimiento. */
+  comprobantes: ComprobanteGrupo[];
 }
 
 export interface DatosGrupo {
   partes: (ParteGrupo & { activo: boolean })[];
   movs: MovGrupoVista[];
+  /** ¿Ya se corrió la migración 1226? Sin ella no se ofrece subir comprobantes. */
+  conComprobantes: boolean;
 }
 
 const COLUMNAS = "id, acreedor_id, deudor_id, tipo, fecha, vence, monto, concepto, ordenes, medio, nota, origen, origen_clave";
@@ -34,14 +42,21 @@ export async function cargarPrestamosGrupo(supabase: SupabaseClient): Promise<Da
       (desde, hasta) =>
         supabase.from("fin_grupo_movimientos").select(columnas).order("fecha").order("id").range(desde, hasta) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
     );
+  const conPaises = `${COLUMNAS}, naturaleza, soporte, segmento, financiamiento, pais_financiado, pais_paga, vinculo_de`;
   const [partes, completo] = await Promise.all([
     supabase.from("fin_grupo_partes").select("id, nombre, clase, activo, orden").order("orden").order("nombre"),
-    leer(`${COLUMNAS}, naturaleza, soporte, segmento, financiamiento, pais_financiado, pais_paga, vinculo_de`),
+    leer(`${conPaises}, pago_id, comprobantes`),
   ]);
-  // Sin la migración 0996, sin países ni segmento; sin la 0989, sin naturaleza ni soporte (todo es deuda).
-  const movs = completo.error ? await leer(`${COLUMNAS}, naturaleza, soporte`).then((r) => (r.error ? leer(COLUMNAS) : r)) : completo;
+  // Sin la migración 1226, sin comprobantes; sin la 1002, sin pagos por lote; sin la 0996, sin países ni segmento; sin la
+  // 0989, sin naturaleza ni soporte (todo es deuda).
+  let movs = completo;
+  for (const columnas of [`${conPaises}, pago_id`, conPaises, `${COLUMNAS}, naturaleza, soporte`, COLUMNAS]) {
+    if (!movs.error) break;
+    movs = await leer(columnas);
+  }
   if (partes.error || movs.error) return null;
   return {
+    conComprobantes: !completo.error,
     partes: (partes.data ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string, clase: p.clase as ClaseParte, activo: p.activo !== false })),
     movs: (movs.data ?? []).map((m) => ({
       id: m.id as string,
@@ -64,8 +79,22 @@ export async function cargarPrestamosGrupo(supabase: SupabaseClient): Promise<Da
       paisFinanciado: (m.pais_financiado as string | null) ?? null,
       paisPaga: (m.pais_paga as string | null) ?? null,
       vinculoDe: (m.vinculo_de as string | null) ?? null,
+      pagoId: (m.pago_id as string | null | undefined) ?? null,
+      comprobantes: leerComprobantes(m.comprobantes),
     })),
   };
+}
+
+/**
+ * El comprobante de cada pago de Financiamientos que lo tiene (id del pago → su código y el nombre del archivo). Los préstamos
+ * entre países que nacen de un pago lo muestran sin volver a subirlo. Sin la migración 1002, vacío.
+ */
+export async function cargarComprobantesPagos(supabase: SupabaseClient): Promise<Map<string, { codigo: string; nombre: string }>> {
+  const { data } = await traerTodasConError<Record<string, unknown>>(
+    (desde, hasta) =>
+      supabase.from("fin_financiamiento_pagos").select("id, numero, comprobante_nombre").not("comprobante_ruta", "is", null).order("id").range(desde, hasta) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
+  );
+  return new Map((data ?? []).map((p) => [String(p.id), { codigo: codigoPago(Number(p.numero)), nombre: (p.comprobante_nombre as string | null) ?? "comprobante" }]));
 }
 
 export interface TasaParte {

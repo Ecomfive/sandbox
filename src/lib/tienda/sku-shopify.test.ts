@@ -54,8 +54,34 @@ test("lo dudoso no se escribe solo", () => {
 
 test("una variante sin código de barras propio no borra el de Shopify", () => {
   const c = uno({ skuMaestroId: "faja-n", barras: "123" });
-  assert.equal(c?.skuDespues, "0031/FAJA/NEGRO");
+  assert.equal(c?.skuDespues, "0030/FAJA/NEGRO");
   assert.equal(c?.barrasDespues, null);
+});
+
+test("una variante lleva el N.º de su producto principal y su propio código, no el suyo", () => {
+  assert.equal(skuDeTienda({ numero: 31, codigo: "FAJA/NEGRO" }, { numero: 30 }), "0030/FAJA/NEGRO");
+  assert.equal(skuDeTienda({ numero: 31, codigo: "FAJA/NEGRO" }, null), "0031/FAJA/NEGRO");
+  // Un principal sin N.º no deja la variante sin SKU: usa el suyo.
+  assert.equal(skuDeTienda({ numero: 31, codigo: "FAJA/NEGRO" }, { numero: null }), "0031/FAJA/NEGRO");
+});
+
+test("Faja Moldeadora de Kenku: el SKU con el N.º de la variante se vuelve a poner con el del principal, sin dudar", () => {
+  const productos = [p("panty", 295, "FAJA/MOLDEADORA/PANTY"), p("negro-l", 1491, "FAJA/MOLDEADORA/PANTY/NEGRO/L", null, "panty"), p("beige-l", 1494, "FAJA/MOLDEADORA/PANTY/BEIGE/L", null, "panty")];
+  const unidas = [
+    v({ varianteId: 1, productoId: 7, skuMaestroId: "negro-l", sku: "1491/FAJA/MOLDEADORA/PANTY/NEGRO/L" }),
+    v({ varianteId: 2, productoId: 7, skuMaestroId: "beige-l", sku: "1494/FAJA/MOLDEADORA/PANTY/BEIGE/L" }),
+    // Ya con el N.º del principal: no cambia.
+    v({ varianteId: 3, productoId: 7, skuMaestroId: "beige-l", sku: "0295/FAJA/MOLDEADORA/PANTY/BEIGE/L" }),
+  ];
+  const cambios = cambiosDeSku(unidas, productos, []);
+  assert.deepEqual(cambios.map((c) => [c.varianteId, c.skuDespues, c.revisar]), [[1, "0295/FAJA/MOLDEADORA/PANTY/NEGRO/L", null], [2, "0295/FAJA/MOLDEADORA/PANTY/BEIGE/L", null]]);
+});
+
+test("un pack de dos de una variante lleva el SKU de la variante con el N.º del principal", () => {
+  const productos = [p("panty", 295, "FAJA/MOLDEADORA/PANTY"), p("negro-l", 1491, "FAJA/MOLDEADORA/PANTY/NEGRO/L", null, "panty"), p("pack-negro-l", 1600, "PACK/FAJA/MOLDEADORA/PANTY/NEGRO/L", null)];
+  const componentes: Componente[] = [{ comboId: "pack-negro-l", componenteId: "negro-l", cantidad: 2 }];
+  const [c] = cambiosDeSku([v({ skuMaestroId: "pack-negro-l", sku: null })], productos, componentes);
+  assert.equal(c?.skuDespues, "0295/FAJA/MOLDEADORA/PANTY/NEGRO/L");
 });
 
 test("un SKU compartido por el pack y el individual: manda el nombre y, si no, el individual", () => {

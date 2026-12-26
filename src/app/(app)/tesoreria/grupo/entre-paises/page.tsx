@@ -9,7 +9,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { diaMes, hoyPanama } from "@/lib/af4/fecha";
 import { dinero2, dineroKpi } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
-import { cargarExtrasGrupo, cargarPrestamosGrupo, SIN_MIGRACION_GRUPO } from "@/lib/finanzas/cargar-prestamos-grupo";
+import { cargarComprobantesPagos, cargarExtrasGrupo, cargarPrestamosGrupo, SIN_MIGRACION_GRUPO } from "@/lib/finanzas/cargar-prestamos-grupo";
 import { conciliarConfirmaciones, deudasNetas, neteosPosibles, saldosPorPar, type ClaseParte } from "@/lib/finanzas/prestamos-grupo";
 import { createServiceClient } from "@/lib/supabase/server";
 import { AvisoTesoreria } from "../../aviso";
@@ -33,7 +33,7 @@ export default async function EntrePaisesPage() {
   if (await limitadoATiendas()) return <SoloTodaLaEmpresa titulo="Tesorería" />;
   const hoy = hoyPanama();
   const supabase = createServiceClient();
-  const [datos, extras] = await Promise.all([cargarPrestamosGrupo(supabase), cargarExtrasGrupo(supabase)]);
+  const [datos, extras, pagos] = await Promise.all([cargarPrestamosGrupo(supabase), cargarExtrasGrupo(supabase), cargarComprobantesPagos(supabase)]);
   if (!datos) {
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">
@@ -56,7 +56,7 @@ export default async function EntrePaisesPage() {
   const abonos = movs.filter((m) => m.tipo === "abono").reduce((a, m) => a + m.monto, 0);
   const conciliaciones = extras ? conciliarConfirmaciones(movs, extras.confirmaciones) : null;
   const empresas = datos.partes.filter((p) => p.activo && p.clase === "empresa").map((p) => ({ id: p.id, nombre: p.nombre }));
-  const filas = filasMovimientos(datos.movs, movs, nombre, clase);
+  const filas = filasMovimientos(datos.movs, movs, nombre, clase, pagos);
   const puedeEscribir = !usuario.modulosSoloLectura.includes("tesoreria");
 
   return (
@@ -163,7 +163,7 @@ export default async function EntrePaisesPage() {
           </Link>{" "}
           y se quitan con él.
         </p>
-        <TablaMovimientosGrupo filas={filas} partes={empresas} hoy={hoy} puedeEscribir={puedeEscribir} />
+        <TablaMovimientosGrupo filas={filas} partes={empresas} hoy={hoy} puedeEscribir={puedeEscribir} conComprobantes={datos.conComprobantes} />
       </section>
     </Pagina>
   );

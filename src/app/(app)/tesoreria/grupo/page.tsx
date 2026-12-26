@@ -8,7 +8,7 @@ import { diaMes, hoyPanama } from "@/lib/af4/fecha";
 import { dinero, dinero2, dineroKpi, fraccion } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
 import Link from "next/link";
-import { cargarPrestamosGrupo, cargarTasasFinancistas, SIN_MIGRACION_GRUPO } from "@/lib/finanzas/cargar-prestamos-grupo";
+import { cargarComprobantesPagos, cargarPrestamosGrupo, cargarTasasFinancistas, SIN_MIGRACION_GRUPO } from "@/lib/finanzas/cargar-prestamos-grupo";
 import { ahorroPrepago, costoFinanciero, deudasNetas, etiquetaTipoGrupo, pendientes, saldosPorPar, type ClaseParte } from "@/lib/finanzas/prestamos-grupo";
 import { anilloFoco } from "@/components/ui/field";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -34,7 +34,7 @@ export default async function PrestamosGrupoPage() {
   if (await limitadoATiendas()) return <SoloTodaLaEmpresa titulo="Tesorería" />;
   const hoy = hoyPanama();
   const supabase = createServiceClient();
-  const [datos, tasas] = await Promise.all([cargarPrestamosGrupo(supabase), cargarTasasFinancistas(supabase)]);
+  const [datos, tasas, pagos] = await Promise.all([cargarPrestamosGrupo(supabase), cargarTasasFinancistas(supabase), cargarComprobantesPagos(supabase)]);
   if (!datos) {
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">
@@ -75,7 +75,7 @@ export default async function PrestamosGrupoPage() {
   // Aquí van los préstamos de socios y otros: los financiamientos de Ortoped (uno por orden) y lo de entre países tienen su
   // propia pestaña.
   const propios = datos.movs.filter((m) => !m.financiamiento && !entrePaises(m));
-  const filas = filasMovimientos(datos.movs, propios, nombre, clase);
+  const filas = filasMovimientos(datos.movs, propios, nombre, clase, pagos);
   const ocultos = { financiamientos: datos.movs.filter((m) => m.financiamiento && !entrePaises(m)).length, entrePaises: datos.movs.filter(entrePaises).length };
   const partesActivas = datos.partes.filter((p) => p.activo).map((p) => ({ id: p.id, nombre: p.nombre }));
   const puedeEscribir = !usuario.modulosSoloLectura.includes("tesoreria");
@@ -190,7 +190,7 @@ export default async function PrestamosGrupoPage() {
           </p>
           {puedeEscribir && <CrearParteGrupo />}
         </div>
-        <TablaMovimientosGrupo filas={filas} partes={partesActivas} hoy={hoy} puedeEscribir={puedeEscribir} />
+        <TablaMovimientosGrupo filas={filas} partes={partesActivas} hoy={hoy} puedeEscribir={puedeEscribir} conComprobantes={datos.conComprobantes} />
       </section>
     </Pagina>
   );
