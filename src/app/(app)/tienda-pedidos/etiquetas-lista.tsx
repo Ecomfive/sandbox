@@ -1,9 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-
 import { useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
+import { useRefrescoDiferido } from "@/components/tienda/refresco-lista";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
@@ -47,7 +46,8 @@ export function CeldaEtiquetas({ pedido }: { pedido: PedidoFila }) {
 /** La ventana donde se ponen y se quitan las etiquetas del pedido elegido en la lista. Una por lista, fuera de la tabla. */
 export function EditorEtiquetasLista() {
   const { mostrarToast } = useToast();
-  const router = useRouter();
+  // La lista de atrás se rehace una vez, al cerrar el editor, y no después de cada etiqueta (26 dic 2026, velocidad).
+  const refresco = useRefrescoDiferido();
   const [pedido, setPedido] = useState<Elegido | null>(null);
   const [cargado, setCargado] = useState<{ id: string; datos: EtiquetasParaEditar } | null>(null);
   const [cambiando, startCambio] = useTransition();
@@ -80,13 +80,19 @@ export function EditorEtiquetasLista() {
       }
       setCargado({ id, datos: { ...antes, etiquetas: r.etiquetas } });
       mostrarToast(r.aviso ?? hecho, r.aviso ? "destructive" : undefined);
-      // La lista se pone al día por detrás (la acción ya no re-arma las pantallas antes de responder).
-      router.refresh();
+      refresco.marcar();
     });
   }
 
   return (
-    <Ventana abierto alCerrar={() => setPedido(null)} titulo={`Etiquetas del pedido ${pedido.numero}`}>
+    <Ventana
+      abierto
+      alCerrar={() => {
+        setPedido(null);
+        refresco.liberar();
+      }}
+      titulo={`Etiquetas del pedido ${pedido.numero}`}
+    >
       {!datos ? (
         <p role="status" className="m-0 px-5 py-4 text-sm text-muted-foreground">
           Cargando etiquetas…

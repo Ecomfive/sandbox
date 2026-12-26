@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { ChatTienda } from "@/components/tienda/chat-tienda";
+import { useRefrescarLista } from "@/components/tienda/refresco-lista";
 import { BotonLlamarSiHay } from "@/components/tienda/llamadas-pedido";
 import { Button } from "@/components/ui/button";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
@@ -48,7 +48,7 @@ export function ChatsDeLaOrden({
   /** Un número pulsado en «Cliente y dirección»: se abre su chat aunque esté quitado de arriba. */
   abrir?: { conversacion: number; vez: number } | null;
 }) {
-  const router = useRouter();
+  const refrescarLista = useRefrescarLista();
   const recargarFicha = useRecargarFicha();
   const { mostrarToast } = useToast();
   const codigoPais = useCodigoPais();
@@ -93,7 +93,7 @@ export function ChatsDeLaOrden({
     setElegido(null);
     void recargarChats();
     void recargarFicha?.();
-    router.refresh();
+    refrescarLista();
   };
 
   const guardarEdicion = () => {
@@ -121,7 +121,7 @@ export function ChatsDeLaOrden({
       mostrarToast("El chat volvió a salir arriba del pedido.");
       await recargarChats();
       void recargarFicha?.();
-      router.refresh();
+      refrescarLista();
     });
   };
   const quitarEsteChat = () => {

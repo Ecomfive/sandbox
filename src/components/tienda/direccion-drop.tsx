@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useRefrescarLista } from "./refresco-lista";
 import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
@@ -171,7 +172,7 @@ export function DireccionCostaRica({
   direccion: string | null;
   puedeEditar: boolean;
 }) {
-  const router = useRouter();
+  const refrescarLista = useRefrescarLista();
   const { mostrarToast } = useToast();
   const [cambio, setCambio] = useState<CambioDrop | null>(null);
   const [puedePasar, setPuedePasar] = useState(false);
@@ -214,7 +215,7 @@ export function DireccionCostaRica({
       setAvisos(r.avisos);
       setAbierto(false);
       await cargar();
-      router.refresh();
+      refrescarLista();
     });
   }
 
@@ -237,9 +238,9 @@ export function DireccionCostaRica({
           )}
           {abiertoEnDrop && puedePasar && (
             <div className="flex flex-wrap items-start gap-2">
-              <BotonDrop cambios={[cambio]} texto={cambio.estado === "error" ? "Reintentar en Drop" : "Actualizar en Drop"} alTerminar={() => void cargar().then(() => router.refresh())} />
-              {cambio.conflicto && <BotonDrop cambios={[cambio]} forzar texto="Pasar de todas formas" alTerminar={() => void cargar().then(() => router.refresh())} />}
-              {cambio.estado === "error" && <BotonDejar c={cambio} alTerminar={() => void cargar().then(() => router.refresh())} />}
+              <BotonDrop cambios={[cambio]} texto={cambio.estado === "error" ? "Reintentar en Drop" : "Actualizar en Drop"} alTerminar={() => void cargar().then(() => refrescarLista())} />
+              {cambio.conflicto && <BotonDrop cambios={[cambio]} forzar texto="Pasar de todas formas" alTerminar={() => void cargar().then(() => refrescarLista())} />}
+              {cambio.estado === "error" && <BotonDejar c={cambio} alTerminar={() => void cargar().then(() => refrescarLista())} />}
             </div>
           )}
           {cambio.conflicto && cambio.estado === "error" && (

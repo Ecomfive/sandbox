@@ -53,7 +53,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes iban una detrás de otra después de los pedidos.
   const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion);
   const hoy = hoyPanama();
-  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega] = await Promise.all([
+  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega, preguntas] = await Promise.all([
     leyendoPedidos,
     ids.length
       ? supabase
@@ -91,6 +91,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     // «En Servientrega sin entregar» (11 dic 2026): con guía y sin entregar, de las tiendas que se miran; no depende del periodo.
     // En Costa Rica no hay Servientrega (el despacho es Drop).
     pais.codigo === PAIS_DE_DROP ? Promise.resolve([]) : pedidosEnServientrega(supabase, ids, hoy),
+    // Lo que la Reportería le pregunta a ATC, de las tiendas que la persona puede ver (26 dic 2026: a la vez que lo demás, no después).
+    leyendoPedidos.then((r) => observacionesAbiertas(supabase, tiendas.flatMap((t) => r.fuente.unidadDe.get(t.id) ?? []), "atc")),
   ]);
   // Costa Rica despacha por Drop: sin Monday ni SISCORE (nada de «Actualizar estados»); en su lugar, lo que iComfly ya da por entregado y Shopify no.
   const esDrop = pais.codigo === PAIS_DE_DROP;
@@ -100,8 +102,6 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     p.novedadServientrega = novedades.get(p.id) ?? null;
     p.postventa = etiquetaPostventa(casos.get(p.id));
   }
-  // Lo que la Reportería le pregunta a ATC, de las tiendas que la persona puede ver.
-  const preguntas = await observacionesAbiertas(supabase, tiendas.flatMap((t) => fuente.unidadDe.get(t.id) ?? []), "atc");
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Pedidos de tienda" oculto>

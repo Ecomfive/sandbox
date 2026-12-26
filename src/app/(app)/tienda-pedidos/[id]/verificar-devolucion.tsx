@@ -1,9 +1,9 @@
 "use client";
 
 import { useContext, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { cambiarCelda } from "@/app/(app)/despacho-ciudad/actions";
 import { Pastilla } from "@/components/panel/piezas-panel";
+import { useRefrescarLista } from "@/components/tienda/refresco-lista";
 import { anilloFoco, fieldClassSm, labelClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { CheckIcon } from "@/lib/nav-icons";
@@ -26,7 +26,7 @@ export function VerificarDevolucion({ fila, puede }: { fila: DevolucionOrden; pu
   const [guardando, empezar] = useTransition();
   const { mostrarToast } = useToast();
   const recargar = useContext(RecargarFichaContexto);
-  const router = useRouter();
+  const refrescarLista = useRefrescarLista();
   const cambiada = nota.trim() !== (fila.nota ?? "").trim();
   const idNota = `nota-despacho-${fila.itemId}`;
 
@@ -41,7 +41,7 @@ export function VerificarDevolucion({ fila, puede }: { fila: DevolucionOrden; pu
       if (error) mostrarToast(error, "destructive");
       else mostrarToast(marca ? `Quedó como ${marca} en Devoluciones` : "Nota guardada en Devoluciones");
       await recargar?.();
-      router.refresh();
+      refrescarLista();
     });
 
   return (

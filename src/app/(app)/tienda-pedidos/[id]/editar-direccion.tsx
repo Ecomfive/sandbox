@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRefrescarLista } from "@/components/tienda/refresco-lista";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { InteligenciaIcon } from "@/lib/nav-icons";
@@ -13,7 +13,7 @@ import { useRecargarFicha } from "./recargar-ficha";
  * el cliente). La asesora corrige el corregimiento y la dirección exacta; se cambia en Shopify y, si entró, en el sistema, con su línea en la cronología.
  */
 export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId: string; direccion: string | null; corregimiento: string | null }) {
-  const router = useRouter();
+  const refrescarLista = useRefrescarLista();
   const { mostrarToast } = useToast();
   // La ficha lateral guarda el pedido en su estado: sin volver a leerlo, «Editar dirección» se abría con la dirección de antes y un segundo cambio
   // borraba lo que acababa de guardar (17 dic 2026, #2772 de Kenku: las señas se perdieron).
@@ -52,7 +52,7 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
       mostrarToast(r.texto);
       setIa(null);
       if (recargarFicha) await recargarFicha();
-      router.refresh();
+      refrescarLista();
     });
   }
 
@@ -141,7 +141,7 @@ export function EditarDireccion({ ordenId, direccion, corregimiento }: { ordenId
       mostrarToast(r.texto);
       setAbierto(false);
       if (recargarFicha) await recargarFicha();
-      router.refresh();
+      refrescarLista();
     });
   }
 
