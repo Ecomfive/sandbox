@@ -2,6 +2,8 @@ import { after } from "next/server";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
+import { InstruccionesLilibot } from "@/components/extension/instrucciones-lilibot";
+import { PAIS_DE_LILIBOT } from "@/lib/tienda/lilibot";
 import { requireModulo } from "@/lib/auth";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -101,6 +103,7 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
               { texto: "Plantillas", href: rutaCon("/tienda-pedidos/confirmacion/plantillas", { tienda: tienda?.id }), activo: false },
             ]}
           />
+          {pais.codigo === PAIS_DE_LILIBOT && <InstruccionesLilibot />}
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <ConfirmacionTienda
             key={JSON.stringify(consulta)}

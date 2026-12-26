@@ -3,8 +3,8 @@
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ChatIcon } from "@/lib/nav-icons";
-import { InstalarExtension } from "@/components/extension/instalar-extension";
-import { PASOS_INSTALAR_EXTENSION_LILIBOT, PASOS_USAR_EXTENSION_LILIBOT, RUTA_ZIP_LILIBOT, URL_BANDEJA_LILIBOT, VERSION_EXTENSION_LILIBOT, urlChatLilibot } from "@/lib/tienda/lilibot";
+import { InstruccionesLilibot } from "@/components/extension/instrucciones-lilibot";
+import { URL_BANDEJA_LILIBOT, urlChatLilibot } from "@/lib/tienda/lilibot";
 
 /**
  * El chat del cliente en Oferta VE (28 dic 2026, pedido de Jhokser): la tienda atiende con Lilibot, cuyo panel no se puede incrustar y cuya API no deja leer los chats. El botón
@@ -46,15 +46,7 @@ export function ChatLilibot({ nombre, telefono }: { nombre: string | null; telef
           </>
         )}
         <div className="w-full text-left">
-          <InstalarExtension
-            titulo="Extensión de Lilibot: instalar y cómo usarla"
-            rutaZip={RUTA_ZIP_LILIBOT}
-            version={VERSION_EXTENSION_LILIBOT}
-            pasosInstalar={PASOS_INSTALAR_EXTENSION_LILIBOT}
-            pasosCadaVez={PASOS_USAR_EXTENSION_LILIBOT}
-            queHace="abrir el chat de un cliente"
-            nota="Sin la extensión el botón abre la bandeja igual y deja el número copiado para pegarlo en el buscador. Si tu Chrome es de la empresa y no deja activar el «Modo de desarrollador», avísale a quien lo administra."
-          />
+          <InstruccionesLilibot />
         </div>
       </div>
     </div>

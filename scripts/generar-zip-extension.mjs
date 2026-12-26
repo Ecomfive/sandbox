@@ -1,7 +1,7 @@
 // Arma public/extensiones/ecomfive-dropi.zip con la carpeta extension/ecomfive-dropi/ (1 dic 2026, pedido de Hernán: que las asesoras la descarguen
 // desde el sistema sin pedirle nada a nadie). Sin librerías: zip con deflate, fecha fija (el mismo contenido da el mismo archivo).
 // Hay que volver a correrlo cada vez que cambie algo de la extensión: la prueba src/lib/dropi-actualizar/descarga-extension.test.ts lo exige.
-//   node scripts/generar-zip-extension.mjs [carpeta]
+//   node scripts/generar-zip-extension.mjs [carpeta] [--con-carpeta]
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,8 @@ import { deflateRawSync } from "node:zlib";
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Sin argumento arma la de Dropi; con el nombre de otra carpeta de extension/ (por ejemplo ecomfive-lilibot) arma la suya.
 const carpeta = process.argv[2] ?? "ecomfive-dropi";
+// Con `--con-carpeta` los archivos van dentro de una carpeta con ese nombre: «Extraer aquí» (7-Zip, WinRAR) no los deja sueltos en Descargas (28 dic 2026, Lilibot).
+const conCarpeta = process.argv.includes("--con-carpeta");
 const origen = join(raiz, "extension", carpeta);
 const destino = join(raiz, "public", "extensiones", `${carpeta}.zip`);
 
@@ -43,7 +45,7 @@ const locales = [];
 const centrales = [];
 let pos = 0;
 for (const ruta of archivos(origen)) {
-  const nombre = Buffer.from(relative(origen, ruta).split("\\").join("/"), "utf8");
+  const nombre = Buffer.from((conCarpeta ? `${carpeta}/` : "") + relative(origen, ruta).split("\\").join("/"), "utf8");
   // Los textos van con fin de línea LF: en Windows git los deja con CRLF y en GitHub con LF, y el zip tiene que salir igual en los dos
   // (2 dic 2026: armado en Windows, la prueba fallaba en GitHub). Chrome carga la extensión igual con cualquiera de los dos.
   const crudo = readFileSync(ruta);

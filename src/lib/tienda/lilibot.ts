@@ -3,6 +3,8 @@
 
 /** La cuenta de Oferta VE en Lilibot (sale en cualquier dirección de su panel; no es un secreto). */
 export const CUENTA_LILIBOT = "7525176";
+/** El país que atiende por Lilibot (Oferta VE): ahí no hay Monday, Servientrega ni iComfly. */
+export const PAIS_DE_LILIBOT = "VE";
 export const RUTA_ZIP_LILIBOT = "/extensiones/ecomfive-lilibot.zip";
 /** La versión de la extensión de la carpeta `extension/ecomfive-lilibot` (la prueba la compara con su manifiesto). */
 export const VERSION_EXTENSION_LILIBOT = "0.1.0";
@@ -26,7 +28,8 @@ export function urlChatLilibot(telefono: string | null | undefined): string | nu
 /** Cómo instalar «Ecomfive · Lilibot» en Chrome (carga «descomprimida»: Chrome la lee de una carpeta). */
 export const PASOS_INSTALAR_EXTENSION_LILIBOT: string[] = [
   "Descarga el archivo con el botón «Descargar la extensión» (queda en la carpeta Descargas).",
-  "Ábrelo: clic derecho sobre ecomfive-lilibot.zip › «Extraer todo…» › «Extraer». Se crea una carpeta llamada ecomfive-lilibot. Muévela a un lugar donde no la borres (por ejemplo, Documentos): Chrome la lee de ahí cada vez que abre.",
+  "Extráelo: clic derecho sobre ecomfive-lilibot.zip › «Extraer todo…» › «Extraer» (con 7-Zip o WinRAR, «Extraer aquí»). Se crea una carpeta nueva dentro de Descargas: ábrela hasta llegar a la que contiene los archivos manifest.json y buscar.js (se llama ecomfive-lilibot). Esa es la que usarás.",
+  "Muévela a un lugar donde no la borres (por ejemplo, Documentos): Chrome la lee de ahí cada vez que abre. Si tu programa dejó los archivos sueltos y no ves ninguna carpeta, crea una llamada ecomfive-lilibot y mételos dentro.",
   "En Chrome, escribe chrome://extensions en la barra de direcciones y pulsa Enter.",
   "Arriba a la derecha, activa «Modo de desarrollador».",
   "Pulsa «Cargar descomprimida», elige la carpeta ecomfive-lilibot (la que tiene dentro manifest.json) y «Seleccionar carpeta».",
