@@ -13,6 +13,7 @@ import {
   type PersonaDelSistema,
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
+import { armarQuitarEtiquetaChat, etiquetaDeRequerimiento, herramientaQuitarEtiquetaChat } from "./etiquetas-chat";
 import { after } from "next/server";
 import { esDeUnFlujo } from "./flujos-icomfly";
 import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./flujos-compartidos";
@@ -580,6 +581,40 @@ export async function notaInterna(
     note: `${texto} — ${quien}`,
   });
   return "error" in r ? r : {};
+}
+
+const etiquetaRequerimiento = new Map<string, { vence: number; etiqueta: { id: number; nombre: string } | null }>();
+
+/**
+ * Le quita al chat la etiqueta «REQUERIMIENTO HUMANO» de iComfly (26 dic 2026, aviso de las asesoras: contestaban desde el sistema y en iComfly el chat seguía con
+ * esa etiqueta roja, porque la pone la IA al pasarle el chat al equipo y nadie la quitaba). Solo esa etiqueta y solo cuando una persona contesta o marca el chat
+ * como leído. Nunca lanza: si iComfly no tiene la herramienta o la rechaza, queda una línea en el registro y el chat sigue como estaba.
+ */
+export async function quitarRequerimientoHumano(supabase: SupabaseClient, tiendaId: string, conversacionId: number | null): Promise<void> {
+  if (conversacionId === null) return;
+  try {
+    const herramientas = await herramientasDeLaTienda(supabase, tiendaId);
+    const herramienta = herramientaQuitarEtiquetaChat(herramientas);
+    if (!herramienta) return;
+    const llave = `${await prefijoDelEspacio()}${tiendaId}`;
+    let guardada = etiquetaRequerimiento.get(llave);
+    if (!guardada || guardada.vence < Date.now()) {
+      const lista = await herramientaIcomfly(supabase, tiendaId, "listar_etiquetas_chat", {});
+      if ("error" in lista) return;
+      guardada = { vence: Date.now() + 10 * 60_000, etiqueta: etiquetaDeRequerimiento(lista.datos) };
+      etiquetaRequerimiento.set(llave, guardada);
+    }
+    if (!guardada.etiqueta) return;
+    const llamada = armarQuitarEtiquetaChat(herramienta, { conversacionId, etiquetaId: guardada.etiqueta.id, etiqueta: guardada.etiqueta.nombre });
+    if ("error" in llamada) {
+      console.info(`[icomfly] no se pudo quitar «requerimiento humano»: ${llamada.error}`);
+      return;
+    }
+    const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
+    if ("error" in r) console.info(`[icomfly] «requerimiento humano» no se quitó del chat ${conversacionId}: ${String(r.error).slice(0, 160)}`);
+  } catch (e) {
+    console.info(`[icomfly] quitar «requerimiento humano» falló: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /** Marca el chat como leído o no leído en iComfly (lo pide una persona). */
