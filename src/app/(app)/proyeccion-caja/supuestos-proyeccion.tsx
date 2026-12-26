@@ -8,11 +8,16 @@ import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { AjustesIcon, WalletIcon } from "@/lib/nav-icons";
+import { dinero } from "@/lib/af4/formato";
+import type { CajaMinimaCalculada } from "@/lib/finanzas/caja-minima";
 import { claseAccionAF4 } from "@/components/af4/estilos-af4";
 import { guardarSupuestos } from "./actions";
 
 export interface ValoresSupuestos {
-  cajaMinima: number;
+  /** La escrita a mano; null si rige la calculada. */
+  cajaMinima: number | null;
+  cajaCalculada: CajaMinimaCalculada | null;
+  colchon: number;
   cobroVencido: number;
   pagoVencido: number;
   /** Se pide solo cuando no hay saldos iniciales. */
@@ -76,17 +81,40 @@ export function SupuestosProyeccion({ valores, puedeEscribir, etiqueta = "Supues
               </Seccion>
             )}
             <Seccion icono={AjustesIcon} titulo="Supuestos">
-              <Campo etiqueta="Caja mínima en USD" id="campo-minima">
+              <Campo etiqueta="Caja mínima en USD (vacía: la calculada)" id="campo-minima">
                 <input
                   id="campo-minima"
                   name="caja_minima"
                   inputMode="decimal"
                   pattern="-?[0-9.,$ ]+"
-                  defaultValue={valores.cajaMinima || ""}
-                  placeholder="Ej: 20000.00"
+                  defaultValue={valores.cajaMinima ?? ""}
+                  placeholder={valores.cajaCalculada ? valores.cajaCalculada.monto.toFixed(2) : "Ej: 20000.00"}
                   className={`${fieldClass} w-full`}
                 />
               </Campo>
+              <Campo etiqueta="Colchón de la caja mínima calculada (%)" id="campo-colchon">
+                <input
+                  id="campo-colchon"
+                  name="colchon"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  required
+                  defaultValue={pct(valores.colchon)}
+                  className={`${fieldClass} w-full`}
+                />
+              </Campo>
+              {valores.cajaCalculada && (
+                <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+                  <dt className="text-muted-foreground">2 meses de gastos fijos</dt>
+                  <dd className="text-right tabular-nums">{dinero(valores.cajaCalculada.fijosMes * 2)}</dd>
+                  <dt className="text-muted-foreground">Pago de mercancía</dt>
+                  <dd className="text-right tabular-nums">{dinero(valores.cajaCalculada.pagoMercancia)}</dd>
+                  <dt className="font-medium">Calculada, con {pct(valores.cajaCalculada.colchon)} % de colchón</dt>
+                  <dd className="text-right font-medium tabular-nums">{dinero(valores.cajaCalculada.monto)}</dd>
+                </dl>
+              )}
               <Campo etiqueta="Por cobrar vencido que se cobra en la semana 1 (%)" id="campo-cobro">
                 <input
                   id="campo-cobro"

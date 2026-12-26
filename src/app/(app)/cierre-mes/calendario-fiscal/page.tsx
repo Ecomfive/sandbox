@@ -16,9 +16,8 @@ import { cargarCalendario } from "@/lib/finanzas/avisos-cierre";
 import { ETIQUETA_ESTADO_OBLIGACION, filasCalendario, nombrePeriodoFiscal, type EstadoObligacion } from "@/lib/finanzas/calendario-fiscal";
 import { createServiceClient } from "@/lib/supabase/server";
 import { EditarObligacion, MarcaPresentada } from "./controles-fiscales";
-import { cargarEerr } from "@/lib/finanzas/cargar-eerr";
-import { total as totalMeses } from "@/lib/finanzas/eerr";
-import { estimarRenta, TARIFA_RENTA, UMBRAL_CAIR } from "@/lib/finanzas/inventario-contable";
+import { cargarRenta } from "@/lib/finanzas/cargar-renta";
+import { TARIFA_RENTA, UMBRAL_CAIR } from "@/lib/finanzas/inventario-contable";
 import { fraccion } from "@/lib/af4/formato";
 
 export const metadata = { title: "Calendario fiscal" };
@@ -47,25 +46,11 @@ export default async function CalendarioFiscalPage() {
   const mesItbms = mesAnterior(`${hoy.slice(0, 7)}-01`);
   // Renta del año (mejora 86): los meses cerrados del año en curso de la entidad de Panamá.
   const anio = hoy.slice(0, 4);
-  const mesesRenta = Array.from({ length: Number(hoy.slice(5, 7)) - 1 }, (_, i) => `${anio}-${String(i + 1).padStart(2, "0")}-01`);
-  const entidadPa = mesesRenta.length ? await supabase.from("fin_entidades").select("id").eq("codigo", "PA").maybeSingle() : null;
-  const [cal, libro, eerrRenta] = await Promise.all([
+  const [cal, libro, renta] = await Promise.all([
     cargarCalendario(supabase),
     cargarLibroContador(supabase, mesItbms, null),
-    mesesRenta.length ? cargarEerr(supabase, null, mesesRenta, { entidadId: (entidadPa?.data?.id as string | undefined) ?? null }) : Promise.resolve(null),
+    Number(hoy.slice(5, 7)) > 1 ? cargarRenta(supabase, Number(anio), Number(hoy.slice(5, 7)) - 1) : Promise.resolve(null),
   ]);
-  const renta = (() => {
-    if (!eerrRenta || "error" in eerrRenta || !eerrRenta.eerr.meses.length) return null;
-    const e = eerrRenta.eerr;
-    const impuesto = e.secciones.find((x) => x.seccion === "impuesto_ganancias")?.efectoTotal ?? 0;
-    const r = estimarRenta({
-      meses: e.meses.length,
-      ingresos: totalMeses(e.ingresosNetos),
-      utilidadAntesImpuesto: totalMeses(e.resultadoNeto) + totalMeses(e.dividendos) - impuesto,
-      registrado: -impuesto,
-    });
-    return r ? { ...r, meses: e.meses.length, registrado: -impuesto } : null;
-  })();
   const itbms = "error" in libro ? null : liquidacionItbms(libro.movimientos, libro.ventas);
   const titulo = "Calendario fiscal";
   if ("error" in cal) {

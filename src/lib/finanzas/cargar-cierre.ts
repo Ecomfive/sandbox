@@ -21,6 +21,7 @@ import {
   fuenteDeIngreso,
   fuenteDeOrigen,
   juevesDelMes,
+  mesAnterior,
   mesDe,
   resumirEerrMes,
   type DatosMes,
@@ -259,7 +260,8 @@ export async function cargarDatosMeses(supabase: SupabaseClient, meses: string[]
           .from("fin_eerr_mensual")
           .select("periodo, seccion, signo, monto")
           .in("seccion", ["ingresos", "costo_ventas"])
-          .gte("periodo", desde)
+          // Desde un mes antes: el costo de ventas se compara con el del mes anterior.
+          .gte("periodo", mesAnterior(desde))
           .lte("periodo", hasta)
           .order("periodo")
           .order("unidad_id")
@@ -350,7 +352,7 @@ export async function cargarDatosMeses(supabase: SupabaseClient, meses: string[]
         : null,
       nominaLibro: nominaMes && sueldosMes ? { nomina: Math.round((nominaMes.get(m) ?? 0) * 100) / 100, libro: Math.round((sueldosMes.get(m) ?? 0) * 100) / 100 } : null,
       deliverys: semanasMes ? { semanas: semanasMes.length, sinPagar: semanasMes.filter((s) => !s.pagado).length } : null,
-      costoVentas: eerrMes ? (eerrMes.get(m) ?? { ingresos: 0, costo: 0 }) : null,
+      costoVentas: eerrMes ? { ...(eerrMes.get(m) ?? { ingresos: 0, costo: 0 }), anterior: eerrMes.get(mesAnterior(m)) ?? null } : null,
       saldos,
       devengos: control.get(m)?.devengos ?? null,
       provisiones: control.get(m)?.provisiones ?? null,

@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyPanama, sumarMeses } from "@/lib/af4/fecha";
 import { armarBalance } from "./balance";
+import { CLAVE_CAJA_CALCULADA, cajaMinimaVigente } from "./caja-minima";
 import { cargarBalance, cargarDeudaCortes } from "./cargar-balance";
 import { cargarEerr, unidadesEerr } from "./cargar-eerr";
 import type { FilaEerr } from "./eerr";
@@ -185,7 +186,7 @@ export async function cargarBasePlan(supabase: SupabaseClient, permitidas: strin
     corteDelPlan(supabase, mesEnCurso),
     unidadesEerr(supabase),
     cargarValoracion(supabase),
-    supabase.from("fin_config").select("clave, valor, actualizado_en").in("clave", [CLAVE_PLANIFICACION, "caja_minima"]),
+    supabase.from("fin_config").select("clave, valor, actualizado_en").in("clave", [CLAVE_PLANIFICACION, "caja_minima", CLAVE_CAJA_CALCULADA]),
   ]);
   if ("error" in unidades) return { error: unidades.error };
   const mesesHistoria = Array.from({ length: MESES_HISTORIA }, (_, i) => sumarMeses(corte, i - MESES_HISTORIA + 1));
@@ -287,7 +288,7 @@ export async function cargarBasePlan(supabase: SupabaseClient, permitidas: strin
   const ingresos3 = prom((f) => f.seccion === "ingresos", efecto);
   const costos3 = prom((f) => f.seccion === "costo_ventas" || f.seccion === "marketing", gasto);
   const mercancia3 = r2(historia.filter((h) => ult3.includes(h.periodo)).reduce((a, h) => a + h.mercancia, 0) / 3);
-  const cajaMin = (cfg.data ?? []).find((c) => c.clave === "caja_minima")?.valor;
+  const cajaMin = cajaMinimaVigente((cfg.data ?? []) as { clave: string; valor: unknown }[]);
   const filaCfg = (cfg.data ?? []).find((c) => c.clave === CLAVE_PLANIFICACION);
 
   let apertura: Apertura | null = null;
@@ -342,7 +343,7 @@ export async function cargarBasePlan(supabase: SupabaseClient, permitidas: strin
     financierosMes: Math.max(0, prom((f) => f.seccion === "finanzas", gasto)),
     dividendosMes: Math.max(0, prom((f) => f.seccion === "otros" && /dividendo/i.test(f.tipo), gasto)),
     fijosCorporativo: Math.max(0, -ebitdaCorp),
-    cajaMinima: Math.max(0, num(cajaMin)),
+    cajaMinima: cajaMin,
   };
   const supuestosEditados = leerSupuestos(filaCfg?.valor, {} as SupuestosPlan) as Partial<SupuestosPlan>;
   for (const k of Object.keys(supuestosEditados) as (keyof SupuestosPlan)[]) if (supuestosEditados[k] === undefined) delete supuestosEditados[k];

@@ -4,6 +4,7 @@
 // de mandarlas. Prueba en `cierre.test.ts`.
 
 import { dinero } from "@/lib/af4/formato";
+import { SALTO_COSTO_PUNTOS, saltoCosto } from "./diagnostico";
 import { armarEerr, sobre, type FilaEerr } from "./eerr";
 import { evaluarCuadre, evaluarDevengos, evaluarProvisiones, evaluarVariaciones, type CuadreGuardado } from "./cierre-control";
 
@@ -223,7 +224,7 @@ export interface DatosMes {
   /** Cierres semanales con jueves en el mes (o semanas con entregas) y los que no están pagados. */
   deliverys: { semanas: number; sinPagar: number } | null;
   /** Consolidado del EERR del mes: ingresos netos y costo de ventas (positivo). */
-  costoVentas: { ingresos: number; costo: number } | null;
+  costoVentas: { ingresos: number; costo: number; anterior?: { ingresos: number; costo: number } | null } | null;
   /** Cuentas con movimiento de caja en el mes y sin ningún saldo inicial cargado. */
   saldos: { conMovimiento: number; sinSaldo: string[] } | null;
   /** Prepagos con algo que devengar en el mes y cuántos de ellos ya tienen su ajuste (migración 0927). */
@@ -341,6 +342,10 @@ const EVALUAR: Record<string, (d: DatosMes) => Evaluacion | null> = {
     const p = sobre(costo, ingresos)!;
     if (p < COSTO_VENTAS_MIN || p > COSTO_VENTAS_MAX)
       return { resultado: "revisar", detalle: `${pct(p)} de los ingresos (se espera ${COSTO_VENTAS_MIN} % a ${COSTO_VENTAS_MAX} %)` };
+    // Un salto grande casi siempre es un costo mal cargado (una compra completa en el mes, un mes sin costo), no un margen distinto.
+    const salto = saltoCosto({ ingresos, costo }, d.costoVentas.anterior);
+    if (salto !== null && Math.abs(salto) > SALTO_COSTO_PUNTOS)
+      return { resultado: "revisar", detalle: `${pct(p)} de los ingresos: ${salto > 0 ? "subió" : "bajó"} ${Math.abs(salto).toFixed(1)} puntos contra el mes anterior. Revisa los libros antes de leer el margen` };
     return { resultado: "ok", detalle: `${pct(p)} de los ingresos` };
   },
   saldos: (d) => {

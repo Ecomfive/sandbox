@@ -186,6 +186,9 @@ test("checklist: costo de ventas fuera de rango y casos límite", () => {
   assert.equal(res({ ...AL_DIA, costoVentas: { ingresos: 10000, costo: 500 } })["costo-ventas"], "revisar");
   assert.equal(res({ ...AL_DIA, costoVentas: { ingresos: 10000, costo: 7000 } })["costo-ventas"], "revisar");
   assert.equal(res({ ...AL_DIA, costoVentas: { ingresos: 0, costo: 0 } })["costo-ventas"], "revisar");
+  // Dentro del rango, pero saltó más de 5 puntos contra el mes anterior.
+  assert.equal(res({ ...AL_DIA, costoVentas: { ingresos: 10000, costo: 5000, anterior: { ingresos: 10000, costo: 2500 } } })["costo-ventas"], "revisar");
+  assert.equal(res({ ...AL_DIA, costoVentas: { ingresos: 10000, costo: 2900, anterior: { ingresos: 10000, costo: 2500 } } })["costo-ventas"], "ok");
   assert.equal(res({ ...AL_DIA, conciliacion: [] }).conciliacion, "falta");
   assert.equal(res({ ...AL_DIA, nomina: { esperados: [], importados: [] } }).nomina, "falta");
   assert.equal(res({ ...AL_DIA, deliverys: { semanas: 0, sinPagar: 0 } }).deliverys, "revisar");

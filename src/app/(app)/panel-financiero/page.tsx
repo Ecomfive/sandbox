@@ -17,6 +17,7 @@ import { requireModulo } from "@/lib/auth";
 import { situacion, type Bien } from "@/lib/finanzas/bienes-uso";
 import { cargarEerr } from "@/lib/finanzas/cargar-eerr";
 import { cargarMesesCierre } from "@/lib/finanzas/cargar-cierre";
+import { DiagnosticoMes } from "@/components/finanzas/diagnostico-mes";
 import { ReaperturasCierre } from "@/components/finanzas/reaperturas-cierre";
 import { cargarAlertasPanel } from "@/lib/tareas/alertas";
 import { cargarFlujo } from "@/lib/finanzas/cargar-flujo";
@@ -26,6 +27,7 @@ import { ENTIDAD_BASE, conParametros, parametrosVista, tasaDelMes } from "@/lib/
 import { SelectorEntidad } from "@/components/finanzas/selector-entidad";
 import { filaPanel, mesAnterior, nombreMes } from "@/lib/finanzas/cierre";
 import { cargarPresupuestoVigente } from "@/lib/finanzas/cargar-presupuesto";
+import { diagnosticar } from "@/lib/finanzas/diagnostico";
 import { sobre, ultimosMeses } from "@/lib/finanzas/eerr";
 import { resumirFlujo } from "@/lib/finanzas/flujo";
 import { UNIDAD_SIN_ASIGNAR } from "@/lib/finanzas/libro-excel";
@@ -126,6 +128,7 @@ export default async function PanelFinancieroPage({
   // Resultados
   const eerr = eerrR && !("error" in eerrR) ? eerrR : null;
   const res = eerr ? resumirResultados(eerr.eerr, eerr.conDatos, mesEnCurso, multiplo) : null;
+  const diagnostico = eerr && res?.ultimoMes && res.ultimoMes < mesEnCurso ? diagnosticar(eerr.eerr, eerr.conDatos, res.ultimoMes) : null;
   const vsPpto = eerr && pptoR ? vsPresupuestoAcumulado(eerr.eerr, eerr.conDatos, mesEnCurso, pptoR.lineas) : null;
   const puntos = eerr
     ? eerr.eerr.meses.map((m) => ({ periodo: m, ingresos: eerr.eerr.ingresosNetos[m] ?? 0, ebitda: eerr.eerr.ebitda[m] ?? 0 }))
@@ -328,6 +331,8 @@ export default async function PanelFinancieroPage({
           </FilaKpiAF4>
         </KpiGroup>
       )}
+
+      {diagnostico && <DiagnosticoMes d={diagnostico} moneda={vista.moneda} puedeAbrir={puede} />}
 
       {vsPpto && pptoR && (
         <KpiGroup titulo={`Año a la fecha vs ${pptoR.presupuesto.nombre} · ${rangoMeses(vsPpto.meses)} · USD`} accion={comentar("presupuesto", "Año a la fecha vs presupuesto")}>

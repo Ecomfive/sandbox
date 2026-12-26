@@ -12,7 +12,7 @@ import { dinero, dineroKpi, numero } from "@/lib/af4/formato";
 import { desdeProyeccion } from "@/lib/af4/tabla-financiera";
 import { calcularVariacion } from "@/lib/af4/variacion";
 import { requireModulo } from "@/lib/auth";
-import { guardarFotoSiFalta } from "@/lib/finanzas/cargar-proyeccion";
+import { guardarCajaCalculada, guardarFotoSiFalta } from "@/lib/finanzas/cargar-proyeccion";
 import { ESCENARIOS, filasTabla, sumarDias } from "@/lib/finanzas/proyeccion-caja";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cargarVista, leerParametros } from "./datos";
@@ -44,7 +44,7 @@ export default async function ProyeccionCajaPage({ searchParams }: { searchParam
     );
   }
   const { datos, activa, kpis } = vista;
-  await guardarFotoSiFalta(supabase, vista.baseCompleta, usuario.id);
+  await Promise.all([guardarFotoSiFalta(supabase, vista.baseCompleta, usuario.id), guardarCajaCalculada(supabase, datos)]);
 
   const puedeEscribir = !usuario.modulosSoloLectura.includes(MODULO);
   const minimo = datos.config.cajaMinima;
@@ -52,7 +52,9 @@ export default async function ProyeccionCajaPage({ searchParams }: { searchParam
   const enlace = (e: string, d: boolean) => `/proyeccion-caja?${new URLSearchParams({ ...(e !== "base" ? { escenario: e } : {}), ...(d ? {} : { dividendos: "no" }) })}`;
   const salidaSemanal = activa.totalSalidas.reduce((a, b) => a + b, 0) / activa.semanas.length;
   const supuestos = {
-    cajaMinima: minimo,
+    cajaMinima: datos.config.cajaMinimaManual,
+    cajaCalculada: datos.config.cajaMinimaCalculada,
+    colchon: datos.config.colchon,
     cobroVencido: datos.config.probabilidades.cobroVencido,
     pagoVencido: datos.config.probabilidades.pagoVencido,
     pideCaja: datos.fuenteCaja !== "saldos",
@@ -138,7 +140,7 @@ export default async function ProyeccionCajaPage({ searchParams }: { searchParam
           titulo="Bajo la caja mínima"
           tono={kpis.bajoMinimo.length ? "destructive" : "success"}
           valor={`${kpis.bajoMinimo.length} de ${activa.semanas.length} semanas`}
-          subtexto={`Caja mínima ${dinero(minimo)}`}
+          subtexto={`Caja mínima ${dinero(minimo)}${datos.config.cajaMinimaManual === null && minimo > 0 ? " (calculada)" : ""}`}
         />
         {datos.supuestos.porPagarVencido > 0 && (
           <KpiAF4 titulo="Por pagar vencido" tono="warning" valor={dineroKpi(datos.supuestos.porPagarVencido)} href="/cuentas-por-pagar" />

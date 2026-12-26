@@ -8,6 +8,7 @@ import { COSTO_VENTAS_MAX, COSTO_VENTAS_MIN, mesAnterior, nombreMes } from "../f
 import { cargarDatosMeses } from "../finanzas/cargar-cierre";
 import { cargarConfigCierre } from "../finanzas/cargar-cierre-control";
 import { fechaObjetivo } from "../finanzas/cierre-control";
+import { CLAVE_CAJA_CALCULADA, cajaMinimaVigente } from "../finanzas/caja-minima";
 import { traerTodasConError } from "../supabase/paginar";
 
 export const TIPOS_ALERTA = [
@@ -327,7 +328,7 @@ export async function leerDatosAlertas(supabase: SupabaseClient, hoy: string): P
     documentos(supabase, "cobrar", sumarDias(hoy, -DIAS_VENTANA), sumarDias(hoy, -1)),
     supabase.from("fin_cierres").select("estado").eq("periodo", anterior).maybeSingle(),
     supabase.from("fin_proyeccion_fotos").select("*").limit(200),
-    supabase.from("fin_config").select("valor").eq("clave", "caja_minima").maybeSingle(),
+    supabase.from("fin_config").select("clave, valor").in("clave", ["caja_minima", CLAVE_CAJA_CALCULADA]),
     traerTodasConError<{ sku_maestro_id: string; unidades: number | string }>((a, b) =>
       supabase.from("fin_inventario_valorizado").select("sku_maestro_id, unidades").eq("pais", "PA").eq("sin_costo", true).gt("unidades", 0).order("sku_maestro_id").range(a, b),
     ),
@@ -335,11 +336,11 @@ export async function leerDatosAlertas(supabase: SupabaseClient, hoy: string): P
     cargarConfigCierre(supabase),
   ]);
   const foto = fotos.error ? null : leerFotoProyeccion((fotos.data ?? []) as Record<string, unknown>[]);
-  const valorMinimo = Number(minimo.data?.valor ?? 0);
+  const valorMinimo = cajaMinimaVigente((minimo.data ?? []) as { clave: string; valor: unknown }[]);
   const cv = meses?.get(anterior)?.costoVentas ?? null;
   return {
     hoy,
-    caja: foto ? { ...foto, minimo: Number.isFinite(valorMinimo) ? valorMinimo : 0 } : null,
+    caja: foto ? { ...foto, minimo: valorMinimo } : null,
     cxpPorVencer: cxp,
     cxcVencidos: cxc,
     cierreAnterior: cierre.error
