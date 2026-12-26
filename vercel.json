@@ -128,6 +128,10 @@
       "schedule": "20,50 * * * *"
     },
     {
+      "path": "/api/cron/bcv-tasa",
+      "schedule": "7 */2 * * *"
+    },
+    {
       "path": "/api/cron/agente-compras",
       "schedule": "0 12 * * *"
     }

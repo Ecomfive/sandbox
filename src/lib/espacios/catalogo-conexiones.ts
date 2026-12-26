@@ -297,6 +297,7 @@ export const TAREAS_ESPACIO: readonly TareaEspacio[] = [
   { clave: "quickbooks", nombre: "QuickBooks", que: "Lee el plan de cuentas y los resultados.", crons: ["quickbooks"], necesita: [] },
   { clave: "avisos", nombre: "Avisos de inventario y compras", que: "Alertas de inventario, avisos diarios y el agente de compras.", crons: ["alertas-inventario", "notificaciones-diarias", "agente-compras"], necesita: [] },
   { clave: "informes", nombre: "Informes por correo", que: "Informe del mes, resumen de la semana y días festivos.", crons: ["informe-mensual", "resumen-semanal", "dias-festivos"], necesita: ["correo-gmail", "correo-resend"] },
+  { clave: "bcv", nombre: "Tasa del BCV", que: "Lee la tasa oficial del dólar en Venezuela, para los precios en bolívares.", crons: ["bcv-tasa"], necesita: [] },
   { clave: "respaldo", nombre: "Respaldo semanal", que: "Guarda una copia de los datos financieros.", crons: ["respaldo-finanzas"], necesita: [] },
 ];
 
