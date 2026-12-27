@@ -831,14 +831,15 @@ export function TableroDespacho({
                               </td>
                             )}
                             <td className={td}>
-                              {/* Lo marcó la asesora con el comprobante (26 dic 2026): el repartidor no cobra. */}
+                              {/* Pagado por adelantado: acreditado, el repartidor no cobra; sin acreditar, el pedido no se entrega (27 dic 2026). */}
                               {f.prepago === "todo" ? (
-                                <span title="El cliente ya pagó («Pagado anticipado» en su ficha): no se cobra al entregar" className="mx-2 inline-block rounded-full bg-primario-suave px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-primario">
+                                <span title="El cliente ya pagó («Pagado por adelantado» en su ficha): no se cobra al entregar" className="mx-2 inline-block rounded-full bg-primario-suave px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-primario">
                                   Ya pagado · no cobrar
                                 </span>
                               ) : (
                                 celda(f, "por_cobrar", "$ Por cobrar", true)
                               )}
+                              {f.prepago === "espera" && <span title="Pagado por adelantado: Conciliación todavía no confirma el dinero" className="block px-2 pb-1 text-[11px] font-semibold text-destructive">Pago en espera: no entregar</span>}
                               {f.prepago === "parte" && <span className="block px-2 pb-1 text-[11px] font-semibold text-primario">Uno de sus pedidos ya está pagado</span>}
                             </td>
                             {esCiudad && (

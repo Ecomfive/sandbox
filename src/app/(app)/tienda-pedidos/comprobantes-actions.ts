@@ -1,6 +1,10 @@
 "use server";
 
 import { registrarAuditoria } from "@/lib/auditoria";
+import { registrarComprobantesDeAsesor } from "@/lib/conciliacion/adelantados";
+import { tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
+import { avisarAConciliacion } from "@/lib/tienda/adelantado-servidor";
+import { esperaPago } from "@/lib/tienda/pago-anticipado";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { BUCKET_TEMPORAL, MAX_BYTES_COMPROBANTE, detectarComprobante, esIdDeArchivo, nombreEnShopify, rutaEsTemporalDe, rutaTemporal } from "@/lib/tienda/comprobantes-pedido";
@@ -13,13 +17,13 @@ import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 // quienes editan Pedidos o Confirmación de tienda y Finanzas, cada persona solo en sus tiendas, con «Escribir en Shopify» encendido.
 
 const SUBEN = ["tienda-pedidos", "tienda-confirmacion", ...MODULOS_FINANZAS];
-// Quien lleva el seguimiento en la Reportería ve el comprobante de un pago anticipado, sin poder tocarlo (26 dic 2026).
+// Quien lleva el seguimiento en la Reportería ve el comprobante de un pago por adelantado, sin poder tocarlo (26 dic 2026).
 const VEN = [...SUBEN, "tienda-logistica", "tienda-reporteria"];
 
 export type Comprobantes = { archivos: ComprobanteShopify[]; puede: boolean; motivo: string | null } | { error: string };
 
 /** El pedido, la app de su tienda y por qué no se puede subir (si no se puede). */
-async function contexto(usuario: UsuarioActual, ordenId: string): Promise<{ error: string } | { app: AppTienda; numero: string; tienda: string; escribe: boolean; ordenId: string }> {
+async function contexto(usuario: UsuarioActual, ordenId: string): Promise<{ error: string } | { app: AppTienda; numero: string; tienda: string; escribe: boolean; ordenId: string; o: Extract<Awaited<ReturnType<typeof pedidoVisible>>, { o: unknown }>["o"]; unidad: string }> {
   const p = await pedidoVisible(usuario, ordenId);
   if ("error" in p) return { error: p.error ?? "No se encontró el pedido." };
   const tienda = p.tienda;
@@ -34,7 +38,7 @@ async function contexto(usuario: UsuarioActual, ordenId: string): Promise<{ erro
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Shopify no dio acceso." };
   }
-  return { app, numero, tienda: nombre, escribe: !!tienda.escribe_shopify, ordenId: p.o.id as string };
+  return { app, numero, tienda: nombre, escribe: !!tienda.escribe_shopify, ordenId: p.o.id as string, o: p.o, unidad: p.unidad.nombre };
 }
 
 export async function comprobantesPedido(ordenId: string): Promise<Comprobantes> {
@@ -111,7 +115,18 @@ export async function subirComprobante(ordenId: string, ruta: string): Promise<{
     await almacen.remove([ruta]);
   }
   await anotar(usuario, c.ordenId, "comprobante_shopify", `${c.tienda} ${c.numero}: subió un comprobante a Shopify`);
+  await pasarAConciliacion(usuario, c).catch((e: unknown) => console.error("[adelantado] comprobante", e instanceof Error ? e.message : e));
   return { ok: true };
+}
+
+/** Lo que sube el asesor queda a la mano de quien concilia; si el pedido está esperando su pago, además le llega el aviso (27 dic 2026). */
+async function pasarAConciliacion(usuario: UsuarioActual, c: Exclude<Awaited<ReturnType<typeof contexto>>, { error: string }>): Promise<void> {
+  const supabase = createServiceClient();
+  if (c.o.acreditado_en || c.o.estado_entrega === "cancelada") return;
+  if (!(await tiendasYCuentas(supabase)).tiendas.some((t) => t.id === c.o.unidad_id)) return;
+  const total = c.o.total === null ? null : Number(c.o.total);
+  await registrarComprobantesDeAsesor(supabase, c.app, { id: c.ordenId, numero: c.numero, unidad: c.unidad, total });
+  if (esperaPago(c.o)) await avisarAConciliacion(supabase, { ordenId: c.ordenId, numero: c.numero, tienda: c.unidad, total }, true, { id: usuario.id, nombre: (usuario.nombre || usuario.email || "Alguien").trim() });
 }
 
 export async function quitarComprobante(ordenId: string, archivoId: string): Promise<{ ok: true } | { error: string }> {
@@ -126,11 +141,11 @@ export async function quitarComprobante(ordenId: string, archivoId: string): Pro
   if ("error" in c) return { error: c.error };
   if (!c.escribe) return { error: `${c.tienda} no tiene encendido «Escribir en Shopify».` };
   try {
-    // Un pago anticipado siempre lleva su comprobante: el último no se quita sin quitar antes la marca (26 dic 2026).
-    const { data: o, error } = await createServiceClient().from("ven_ordenes").select("pago_anticipado_en").eq("id", c.ordenId).maybeSingle();
-    if (error) return { error: "No se pudo revisar el pago del pedido. Intenta de nuevo." };
-    if (o?.pago_anticipado_en && !(await listarEnShopify(c.app, c.numero)).some((a) => a.id !== archivoId)) return { error: "Es el único comprobante de un pago anticipado: sube el correcto antes de borrarlo, o quita la marca." };
+    // Un pago por adelantado siempre lleva su comprobante: el último no se quita sin quitar antes la marca (26 dic 2026).
+    if (c.o.pago_anticipado_en && !(await listarEnShopify(c.app, c.numero)).some((a) => a.id !== archivoId)) return { error: "Es el único comprobante de un pago por adelantado: sube el correcto antes de borrarlo, o quita la marca." };
     await quitarDeShopify(c.app, c.numero, archivoId);
+    // Conciliación deja de verlo, salvo que ya lo haya usado en una línea del banco.
+    await createServiceClient().from("cob_comprobantes").delete().eq("clave", `asesor|${c.ordenId}|${archivoId}`).is("linea_id", null);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo quitar de Shopify." };
   }

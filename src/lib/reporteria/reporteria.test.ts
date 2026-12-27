@@ -60,9 +60,11 @@ test("el cobro dice de dónde viene, dónde está y quién lo tiene", () => {
   assert.equal(cobroDe(cobro({ reparto: [reparto({ formaPago: "TRANSFERENCIA" })] })).responsable, "atc");
   assert.equal(cobroDe(cobro({ reparto: [reparto({})], depositoDirecto: { fecha: "2026-12-05", banco: "X", referencia: "1" } })).estado, "en_banco");
   assert.equal(cobroDe(cobro({ estado: "en_transito" })).estado, "no_aplica");
-  // Pagado anticipado es una marca aparte y se acredita aunque no se haya entregado.
+  // Pagado por adelantado es una marca aparte y se acredita aunque no se haya entregado; entregado, manda la entrega.
   const ant = cobroDe(cobro({ estado: "en_transito", anticipado: true }));
   assert.deepEqual([ant.marca, ant.estado], ["anticipado", "por_acreditar"]);
+  assert.equal(cobroDe(cobro({ anticipado: true })).marca, "entregado");
+  assert.equal(cobroDe(cobro({ anticipado: true, acreditado: true })).marca, "acreditado");
   assert.equal(cobroDe(cobro({ acreditado: true })).estado, "acreditado");
 });
 

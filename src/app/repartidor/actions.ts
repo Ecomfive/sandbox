@@ -135,7 +135,7 @@ function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
 
 /**
  * «Confirmar entrega»: ENTREGADO, PAGADO, la forma de pago y lo cobrado, con la foto del comprobante (obligatoria si no es efectivo) y su número; la
- * hora y la ubicación se guardan solas. Un pedido que el cliente ya pagó («Pagado anticipado», 26 dic 2026) se entrega sin cobrar: PREVIO PAGO y $0, y la
+ * hora y la ubicación se guardan solas. Un pedido que el cliente ya pagó («Pagado por adelantado» y acreditado) se entrega sin cobrar: PREVIO PAGO y $0, y la
  * foto es opcional; el servidor vuelve a comprobar que está pagado.
  */
 export async function entregarPedido(itemId: string, datos: FormData): Promise<Resultado> {

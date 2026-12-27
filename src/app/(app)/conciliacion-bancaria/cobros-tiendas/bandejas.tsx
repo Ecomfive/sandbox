@@ -109,7 +109,7 @@ function Asignar({ t, alCerrar, alAcreditar }: { t: TransaccionVista; alCerrar: 
   );
 }
 
-type PorPagar = PedidoVista & { fechaBanco: string };
+type PorPagar = PedidoVista & { fechaBanco: string | null };
 
 /** Los acreditados que faltan por pasar a «Pagado» en Shopify. Se eligen: allá no se puede deshacer. */
 export function PorMarcarPagado({ pedidos, puedeEscribir }: { pedidos: PorPagar[]; puedeEscribir: boolean }) {
@@ -157,7 +157,7 @@ export function PorMarcarPagado({ pedidos, puedeEscribir }: { pedidos: PorPagar[
     ...(puedeEscribir ? [{ id: "elegir", titulo: "Elegir", valor: () => null, celda: (p: PorPagar) => <input type="checkbox" aria-label={`Elegir el pedido ${p.numero}`} checked={elegidos.has(p.ordenId)} disabled={!!avance} onChange={(e) => cambiar(p.ordenId, e.target.checked)} className="h-4 w-4" /> }] : []),
     { id: "pedido", titulo: "Pedido", valor: (p) => `#${p.numero}`, celda: (p) => <span className="flex flex-col"><b className="font-medium">#{p.numero}</b><EnlacesPedido p={p} /></span> },
     { id: "tienda", titulo: "Tienda", valor: (p) => p.tienda },
-    { id: "banco", titulo: "Entró al banco", valor: (p) => p.fechaBanco, celda: (p) => dia(p.fechaBanco) },
+    { id: "banco", titulo: "Entró al banco", valor: (p) => p.fechaBanco, celda: (p) => (p.fechaBanco ? dia(p.fechaBanco) : "Acreditado a mano") },
     { id: "esperado", titulo: "Vale", valor: (p) => p.esperado, celda: (p) => plata(p.esperado), derecha: true },
     { id: "cobrado", titulo: "Cobrado", valor: (p) => p.cobrado, celda: (p) => plata(p.cobrado), derecha: true },
   ];

@@ -11,6 +11,7 @@ import { diaEnPanama } from "@/lib/dia-panama";
 import { filasMondayDe } from "@/lib/tienda/entregas-monday";
 import { avisoDeSeccion, defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
 import { buscarPedido, unidadDeTiendaId } from "@/lib/despacho/pistoleo-datos";
+import { COLUMNAS_PAGO, EN_ESPERA_DE_PAGO, esperaPago, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 
 const MODULO = "despacho";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,6 +37,12 @@ export async function pistolear(tipo: string, tiendaId: string, texto: string): 
   if (sinTienda) return { error: sinTienda };
 
   const ordenId = await buscarPedido(supabase, await unidadDeTiendaId(supabase, tienda.nombre as string), numero);
+  // Un pago por adelantado sin acreditar no sale (27 dic 2026): la lectura no se guarda, para que no entre en la guía del día.
+  if (ordenId && defTipo(tipo).grupo === "asignacion") {
+    const { data: pago, error: ePago } = await supabase.from("ven_ordenes").select(COLUMNAS_PAGO).eq("id", ordenId).maybeSingle();
+    if (ePago) return { error: "No se pudo revisar el pago del pedido. Vuelve a pistolearlo." };
+    if (esperaPago(pago as unknown as PagoDePedido)) return { error: `No mandes el pedido ${numero}. ${EN_ESPERA_DE_PAGO}` };
+  }
   const { data, error } = await supabase
     .from("despacho_pistoleo")
     .insert({

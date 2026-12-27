@@ -10,17 +10,19 @@ import { Button } from "@/components/ui/button";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { NOMBRE_METODO, plata, type CuentaCobros, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
+import type { AdelantadoVista } from "@/lib/conciliacion/adelantados";
 import type { DatosCobros, LineaVista, PedidoVista } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { tamanoDePagina } from "@/lib/tabla/filas-por-pagina";
 import { calcularPagina } from "@/lib/tabla/paginacion";
 import { reintentarAcreditarCobros } from "./actions";
 import { DetalleLinea } from "./detalle-linea";
+import { Adelantados } from "./adelantados";
 import { ComprobantesSueltos, PorMarcarPagado, Transacciones } from "./bandejas";
 import { claseBoton, EstadoLinea } from "./piezas";
 import { SubirArchivos } from "./subir-archivos";
 import { useCruce } from "./usar-cruce";
 
-type Bandeja = "todas" | "conciliado" | "por_revisar" | "transacciones" | "pagado" | "pendientes";
+type Bandeja = "todas" | "conciliado" | "por_revisar" | "adelantados" | "transacciones" | "pagado" | "pendientes";
 const FUENTE: Record<string, string> = { yappy: "Yappy", mipos: "MiPOS", servientrega: "Servientrega" };
 const dia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -30,10 +32,10 @@ export interface PendienteTienda {
   monto: number;
 }
 
-export function CobrosTiendas({ datos, pendientes, cuentas, tiendas, mes, meses, puedeEscribir, lineaInicial }: { datos: DatosCobros; pendientes: PendienteTienda[]; cuentas: CuentaCobros[]; tiendas: { id: string; nombre: string }[]; mes: string; meses: { mes: string; nombre: string }[]; puedeEscribir: boolean; lineaInicial: string | null }) {
+export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdelantados, cuentas, tiendas, mes, meses, puedeEscribir, lineaInicial }: { datos: DatosCobros; pendientes: PendienteTienda[]; adelantados: AdelantadoVista[]; aMano: (PedidoVista & { fechaBanco: string | null })[]; abrirAdelantados: boolean; cuentas: CuentaCobros[]; tiendas: { id: string; nombre: string }[]; mes: string; meses: { mes: string; nombre: string }[]; puedeEscribir: boolean; lineaInicial: string | null }) {
   const [cuenta, setCuenta] = useState("");
   const [fecha, setFecha] = useState("");
-  const [bandeja, setBandeja] = useState<Bandeja>("todas");
+  const [bandeja, setBandeja] = useState<Bandeja>(abrirAdelantados ? "adelantados" : "todas");
   const [abierta, setAbierta] = useState<string | null>(lineaInicial);
   const [pedida, setPedida] = useState(1);
   const [subiendo, setSubiendo] = useState(false);
@@ -52,7 +54,8 @@ export function CobrosTiendas({ datos, pendientes, cuentas, tiendas, mes, meses,
 
   const transacciones = datos.transacciones.filter((t) => !fecha || t.fecha === fecha);
   const reales = delFiltro.flatMap((l) => l.pedidos.filter((p) => !p.propuesto).map((p) => ({ ...p, lineaId: l.id, fechaBanco: l.fecha })));
-  const sinPagar = reales.filter((p) => p.acreditado && !p.pagado);
+  // Los acreditados a mano no tienen línea del banco ni dependen del mes: se marcan «Pagado» en la misma bandeja.
+  const sinPagar = [...reales.filter((p) => p.acreditado && !p.pagado), ...(cuenta || fecha ? [] : aMano)];
   const conFalla = reales.filter((p): p is typeof p & { error: string } => !!p.error);
   const sinAcreditar = datos.lineas.flatMap((l) => l.pedidos.filter((p) => !p.propuesto && !p.acreditado && !p.error)).length;
   const pendientesN = pendientes.reduce((t, p) => t + p.pedidos, 0);
@@ -72,6 +75,7 @@ export function CobrosTiendas({ datos, pendientes, cuentas, tiendas, mes, meses,
     { id: "todas", texto: "Todas", n: delFiltro.length },
     { id: "conciliado", texto: "Conciliado", n: deBandeja("conciliado").length },
     { id: "por_revisar", texto: "Por revisar", n: deBandeja("por_revisar").length },
+    { id: "adelantados", texto: "Por adelantado, en espera", n: adelantados.length },
     { id: "transacciones", texto: "Transacciones Yappy y MiPOS", n: transacciones.length },
     { id: "pagado", texto: "Por marcar «Pagado»", n: sinPagar.length },
     { id: "pendientes", texto: "Pendientes de cobro", n: pendientesN },
@@ -246,6 +250,7 @@ export function CobrosTiendas({ datos, pendientes, cuentas, tiendas, mes, meses,
         </div>
       )}
       {bandeja === "por_revisar" && <ComprobantesSueltos sinLeer={datos.sinLeer} sinCobro={datos.sinCobro} puedeEscribir={puedeEscribir} />}
+      {bandeja === "adelantados" && <Adelantados pedidos={adelantados} puedeEscribir={puedeEscribir} />}
       {bandeja === "transacciones" && <Transacciones transacciones={transacciones} puedeEscribir={puedeEscribir} alAcreditar={() => cruce.correr(true)} />}
       {bandeja === "pagado" && <PorMarcarPagado pedidos={sinPagar} puedeEscribir={puedeEscribir} />}
       {bandeja === "pendientes" && <Pendientes pendientes={pendientes} mes={mes} />}

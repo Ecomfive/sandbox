@@ -9,9 +9,11 @@ import { detectarImagen } from "@/lib/seguridad/imagen";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { listarEnShopify } from "@/lib/tienda/comprobantes-shopify";
 import { cambiarEtiquetasEnShopify, marcarPagadoEnShopify, pedidoEnShopify } from "@/lib/tienda/escribir-shopify";
+import { liberarAdelantado, volverAEspera } from "@/lib/tienda/adelantado-servidor";
 import { ETIQUETA_ACREDITADO, ETIQUETA_NO_ACREDITADO, etiquetasAlAcreditar } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
+import { acreditadosAMano } from "./adelantados";
 import { COBROS_DESDE } from "./cobros-tiendas";
 import { anotar, debe, porTrozos, sinAlmohadilla, soltarLinea, trozos, type Quien, type TiendaCobros } from "./cobros-tiendas-datos";
 import { INSTRUCCIONES_COMPROBANTE, leerLectura } from "./lectura-comprobante";
@@ -150,7 +152,7 @@ async function dejarHuella(supabase: SupabaseClient, ordenId: string, antes: str
 export async function acreditarSiguientes(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], quien: Quien, cuantos: number): Promise<{ hechos: number; fallas: number; quedan: number }> {
   const { data, error } = await supabase
     .from("cob_pedidos")
-    .select("orden_id, linea_id, numero, unidad_id, cobrado, conc_lineas!linea_id(fecha, referencia, descripcion, fin_cuentas(nombre)), ven_ordenes!orden_id(etiquetas, acreditado_en, cierre_mes, estado_entrega)")
+    .select("orden_id, linea_id, numero, unidad_id, cobrado, conc_lineas!linea_id(fecha, referencia, descripcion, fin_cuentas(nombre)), ven_ordenes!orden_id(etiquetas, acreditado_en, cierre_mes, estado_entrega, pago_anticipado_en)")
     .is("acreditado_en", null)
     .is("acreditado_error", null)
     .in("unidad_id", tiendas.map((t) => t.id))
@@ -187,6 +189,8 @@ export async function acreditarSiguientes(supabase: SupabaseClient, tiendas: rea
         await debe(supabase.from("ven_ordenes").update({ etiquetas: final.join(", "), ...datos }).eq("id", ordenId));
         await dejarHuella(supabase, ordenId, antes, final, `Acreditado por la conciliación del banco: ${banco}, ${String(l.fecha).slice(8, 10)}/${String(l.fecha).slice(5, 7)}, ref. ${referencia}`, quien);
         await debe(supabase.from("cob_pedidos").update({ acreditado_en: new Date().toISOString() }).eq("orden_id", ordenId));
+        // Lo pagado por adelantado esperaba justo esto: ahora sí lo ve Despacho. Si Shopify no suelta la espera, la carga programada lo reintenta.
+        if (o.pago_anticipado_en) await liberarAdelantado(supabase, app, { id: ordenId, numero: String(p.numero), etiquetas: final }, "el pago por adelantado quedó acreditado", quien);
       } catch (e) {
         fallas++;
         await supabase.from("cob_pedidos").update({ acreditado_error: (e instanceof Error ? e.message : "No se pudo acreditar").slice(0, 300) }).eq("orden_id", ordenId);
@@ -197,9 +201,11 @@ export async function acreditarSiguientes(supabase: SupabaseClient, tiendas: rea
   return { hechos: (data?.length ?? 0) - fallas, fallas, quedan: count ?? 0 };
 }
 
-/** Pasa a «Pagado» en Shopify los pedidos que Carmen eligió. No se puede deshacer allá. */
+/** Pasa a «Pagado» en Shopify los pedidos que eligió quien concilia: los de una línea del banco y los acreditados a mano. No se puede deshacer allá. */
 export async function pagarEnShopify(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], ordenIds: readonly string[], quien: Quien): Promise<{ hechos: string[]; fallas: { numero: string; error: string }[] }> {
-  const filas = await porTrozos<Fila>(ordenIds, (t) => supabase.from("cob_pedidos").select("orden_id, numero, unidad_id").in("orden_id", t).not("acreditado_en", "is", null).is("pagado_en", null).in("unidad_id", tiendas.map((x) => x.id)).order("orden_id"));
+  const delBanco = await porTrozos<Fila>(ordenIds, (t) => supabase.from("cob_pedidos").select("orden_id, numero, unidad_id").in("orden_id", t).not("acreditado_en", "is", null).is("pagado_en", null).in("unidad_id", tiendas.map((x) => x.id)).order("orden_id"));
+  const aMano = await acreditadosAMano(supabase, tiendas, ordenIds);
+  const filas: Fila[] = [...delBanco, ...aMano.map((p) => ({ orden_id: p.ordenId, numero: p.numero, unidad_id: p.unidadId }))];
   const apps = await appsDe(supabase, tiendas);
   const hechos: string[] = [];
   const fallas: { numero: string; error: string }[] = [];
@@ -226,7 +232,7 @@ export async function pagarEnShopify(supabase: SupabaseClient, tiendas: readonly
  * vez, solo si todos volvieron. Si se corta, se repite y sigue donde quedó.
  */
 export async function deshacerLinea(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], lineaId: string, motivo: string, quien: Quien): Promise<{ error: string } | { pedidos: number; pagados: string[] }> {
-  const filas = await porTrozos<Fila>([lineaId], (t) => supabase.from("cob_pedidos").select("orden_id, numero, unidad_id, acreditado_en, acreditando_en, pagado_en, ven_ordenes!orden_id(acreditado_en, estado_pago, cierre_mes)").in("linea_id", t).order("orden_id"));
+  const filas = await porTrozos<Fila>([lineaId], (t) => supabase.from("cob_pedidos").select("orden_id, numero, unidad_id, acreditado_en, acreditando_en, pagado_en, ven_ordenes!orden_id(acreditado_en, estado_pago, cierre_mes, pago_anticipado_en)").in("linea_id", t).order("orden_id"));
   const ordenDe = (p: Fila) => uno(p.ven_ordenes as Fila | Fila[]);
   const cerrados = filas.filter((p) => ordenDe(p)?.cierre_mes);
   if (cerrados.length) return { error: `${cerrados.slice(0, 5).map((p) => `#${p.numero}`).join(", ")} ya ${cerrados.length === 1 ? "está" : "están"} en el cierre del mes: no se puede desconciliar.` };
@@ -250,6 +256,7 @@ export async function deshacerLinea(supabase: SupabaseClient, tiendas: readonly 
             if (final.some((t) => t.toLowerCase() === ETIQUETA_ACREDITADO)) throw new Error("sin cambio");
             await debe(supabase.from("ven_ordenes").update({ etiquetas: final.join(", "), acreditado_en: null, acreditado_banco: null, acreditado_referencia: null, acreditado_por: null }).eq("id", p.orden_id));
             await dejarHuella(supabase, String(p.orden_id), antes, final, `Vuelve a «no acreditado»: se desconcilió su depósito (${motivo})`, quien);
+            if (ordenDe(p)?.pago_anticipado_en) await volverAEspera(supabase, app, { id: String(p.orden_id), numero: String(p.numero) }, quien);
           }
           await debe(supabase.from("cob_pedidos").update({ acreditado_en: null, acreditando_en: null }).eq("orden_id", p.orden_id).eq("linea_id", lineaId));
         } catch {

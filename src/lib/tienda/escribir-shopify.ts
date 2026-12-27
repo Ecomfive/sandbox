@@ -680,7 +680,21 @@ export async function cambiarNotaEnShopify(app: AppTienda, numero: string, nota:
  * lo estaban o si el pedido ya salió).
  */
 export async function ponerEnEsperaEnShopify(app: AppTienda, numero: string, id?: string | null, pausaMs = 3_000): Promise<number> {
-  const token = await tokenCon(app, PERMISO_GUIA, "dejar los pedidos nuevos en espera");
+  return (await retenerEnvios(app, numero, "Por confirmar datos: la asesora lo confirma desde el sistema.", id, pausaMs)).puestas;
+}
+
+/**
+ * «En espera» por un pago por adelantado sin acreditar (27 dic 2026, pedido de María José): Despacho no lo ve para imprimir hasta que Conciliación confirma el dinero. Falla si el
+ * pedido no quedó en espera (ya preparado): no se puede dar por retenido uno que ya salió. Devuelve cuántos envíos puso (0 si ya estaba en espera).
+ */
+export async function retenerPorPagoEnShopify(app: AppTienda, numero: string, id?: string | null): Promise<number> {
+  const r = await retenerEnvios(app, numero, "Pagado por adelantado: espera a que Conciliación confirme el dinero en el banco.", id, 1_500);
+  if (!r.puestas && !r.yaEstaban) throw new Error("En Shopify el pedido ya no tiene nada por preparar: no puede quedar en espera.");
+  return r.puestas;
+}
+
+async function retenerEnvios(app: AppTienda, numero: string, nota: string, id: string | null | undefined, pausaMs: number): Promise<{ puestas: number; yaEstaban: number }> {
+  const token = await tokenCon(app, PERMISO_GUIA, "dejar los pedidos en espera");
   const pedido = await elPedido(app, token, numero, id);
   let envios: { id: string; status: string }[] = [];
   for (let intento = 0; ; intento++) {
@@ -701,11 +715,11 @@ export async function ponerEnEsperaEnShopify(app: AppTienda, numero: string, id?
       app,
       token,
       "mutation($id: ID!, $hold: FulfillmentOrderHoldInput!) { fulfillmentOrderHold(id: $id, fulfillmentHold: $hold) { userErrors { message } } }",
-      { id: fo.id, hold: { reason: "OTHER", reasonNotes: "Por confirmar datos: la asesora lo confirma desde el sistema." } },
+      { id: fo.id, hold: { reason: "OTHER", reasonNotes: nota } },
     );
     const errores = r.fulfillmentOrderHold?.userErrors ?? [];
     if (errores.length) throw new Error(`Shopify no dejó el pedido en espera: ${errores[0].message}`);
     puestas++;
   }
-  return puestas;
+  return { puestas, yaEstaban: envios.filter((x) => x.status === "ON_HOLD").length };
 }

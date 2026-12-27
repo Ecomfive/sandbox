@@ -166,7 +166,7 @@ export async function resolverAutorizacionRep(id: string, autorizar: boolean): P
   return {};
 }
 
-/** Quien concilia acredita el pago: en Shopify queda «acreditado» y Pagado, y aquí la fecha, el banco y la referencia. */
+/** Quien concilia acredita el pago: en Shopify queda «acreditado» (el «Pagado» se marca en Cobros de tiendas), y aquí la fecha, el banco y la referencia. */
 export async function acreditarPedidoRep(ordenId: string, datos: { fecha?: unknown; banco?: unknown; referencia?: unknown; motivo?: unknown }): Promise<{ error: string } | { ok: true; aviso?: string }> {
   const usuario = await getUsuarioActual();
   if (!usuario || !permisosRep(usuario).acreditar) return { error: "Acredita quien lleva la conciliación." };
@@ -180,7 +180,7 @@ export async function acreditarPedidoRep(ordenId: string, datos: { fecha?: unkno
   const o = await pedidoDe(supabase, usuario, ordenId, "estado_entrega, estado_pago, etiquetas, acreditado_en, acreditado_banco, acreditado_referencia, pago_anticipado_en");
   if (!o) return { error: NO_ESTA };
   if (o.fila.cierre_mes) return { error: "El pedido ya está en el cierre del mes." };
-  if (o.fila.estado_entrega !== "entregada" && !o.fila.pago_anticipado_en) return { error: "Se acredita un pedido entregado o pagado por anticipado." };
+  if (o.fila.estado_entrega !== "entregada" && !o.fila.pago_anticipado_en) return { error: "Se acredita un pedido entregado o pagado por adelantado." };
   const antes = o.fila.acreditado_en ? [o.fila.acreditado_en, o.fila.acreditado_banco, o.fila.acreditado_referencia].filter(Boolean).join(" · ") : null;
   const motivo = antes ? motivoValido(datos?.motivo) : null;
   if (antes && !motivo) return { error: "Ya estaba acreditado: escribe el motivo del cambio." };

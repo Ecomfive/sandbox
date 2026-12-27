@@ -186,6 +186,11 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
       return (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <Pastilla tono={e.tono}>{e.etiqueta}</Pastilla>
+          {p.esperaPago && p.estado !== "cancelado" && p.estado !== "entregado" && (
+            <span className="text-xs font-semibold text-primario" title="Pagado por adelantado: no sale a despacho hasta que Conciliación vea el dinero en el banco">
+              Espera su pago
+            </span>
+          )}
           {/* La novedad de Servientrega sin gestionar va en rojo (1 dic 2026, pedido de Beatriz): la asesora tiene que hablar con el cliente. */}
           {p.novedadServientrega && !["cancelado", "entregado", "devuelto"].includes(p.estado) ? (
             <span className="max-w-[12rem] truncate text-xs font-semibold text-destructive" title={`Novedad de Servientrega: ${p.novedadServientrega}`}>

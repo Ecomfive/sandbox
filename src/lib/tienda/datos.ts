@@ -120,6 +120,8 @@ export interface PedidoFila extends PedidoResumen {
   guiaSinCargar?: string | null;
   /** La novedad de Servientrega sin gestionar (1 dic 2026): sale en rojo y en la vista «Novedad Servientrega». */
   novedadServientrega?: string | null;
+  /** Pagado por adelantado y sin acreditar (27 dic 2026): espera a Conciliación y no sale a despacho. */
+  esperaPago?: boolean;
   /** Cuándo salió el pedido (Shopify, Monday o Servientrega), 14 nov 2026. */
   despachadoEn?: string | null;
   /** En «WhatsApp sin responder» (3 dic 2026): la conversación de iComfly de la fila. */
