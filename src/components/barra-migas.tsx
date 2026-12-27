@@ -85,6 +85,7 @@ export function BarraMigas({
 
   if (migas.length === 0) return null;
 
+  const guia = MODULOS_CON_GUIA[ruta] ?? (moduloHref ? MODULOS_CON_GUIA[moduloHref] : undefined);
   const pestanas = pestanasDe(moduloHref).filter((p) => !pestanasOcultas.includes(p.href));
   const pestanaActual = pestanaActiva(pestanas, ruta);
 
@@ -160,10 +161,10 @@ export function BarraMigas({
           <div id="acciones-encabezado" className="flex items-center gap-2" />
           {/* «Llamar» en los módulos de Gestión de tienda (19 dic 2026, pedido de Hernán): solo donde el país tiene Zadarma. */}
           {conLlamar(ruta) && <BotonLlamarBarra />}
-          {moduloHref && MODULOS_CON_GUIA[moduloHref] && (
+          {guia && (
             <Tooltip texto="Ayuda de esta página">
               <Link
-                href={`/ayuda/guias/${MODULOS_CON_GUIA[moduloHref]}`}
+                href={`/ayuda/guias/${guia}`}
                 aria-label={`Ayuda de ${moduloEtiqueta ?? "esta página"}`}
                 className={`flex h-8 w-8 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground ${anilloFoco}`}
               >

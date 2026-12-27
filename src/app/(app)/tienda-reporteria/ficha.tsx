@@ -4,13 +4,16 @@
 // de seguimiento; «Acreditar», de quien concilia. Los dos piden motivo y quedan en el registro.
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useMomento } from "@/components/ui/fecha-hora";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
+import { usePuedeAbrir } from "@/components/modulos-contexto";
+import { NOMBRE_METODO, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
 import { MARCAS, ORIGENES, RESPONSABLES, type MarcaPago, type Responsable } from "@/lib/reporteria/cobros";
 import { CICLOS, type GrupoCiclo } from "@/lib/reporteria/ciclo";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
@@ -301,6 +304,8 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
 
   const obs = detalle && !("error" in detalle) ? detalle.observaciones : [];
   const cambios = detalle && !("error" in detalle) ? detalle.cambios : [];
+  const conciliado = detalle && !("error" in detalle) ? detalle.conciliado : null;
+  const veCobros = usePuedeAbrir("cobros-tiendas");
   const seAcredita = permisos.acreditar && !p.cierreMes && (p.estado === "entregada" || !!p.anticipadoPor);
   return (
     <div className="flex flex-col gap-5 p-5">
@@ -392,6 +397,17 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
           <Dato nombre="Depósito">{p.cobro.deposito && [diaCorto(p.cobro.deposito.fecha), p.cobro.deposito.banco, p.cobro.deposito.referencia && `ref. ${p.cobro.deposito.referencia}`].filter(Boolean).join(" · ")}</Dato>
           <Dato nombre="Lo tiene">{p.cobro.responsable && RESPONSABLES[p.cobro.responsable]}</Dato>
         </dl>
+        {conciliado && (
+          <p className="m-0 text-sm">
+            <span className="text-muted-foreground">Conciliado con </span>
+            {[conciliado.metodo && NOMBRE_METODO[conciliado.metodo as Metodo], conciliado.banco, diaCorto(conciliado.fecha), conciliado.a].filter(Boolean).join(" · ")}
+            {veCobros && (
+              <Link href={`/conciliacion-bancaria/cobros-tiendas?linea=${conciliado.lineaId}`} className={`ml-2 rounded font-medium text-primario underline-offset-2 hover:underline ${anilloFoco}`}>
+                Ver la entrada del banco
+              </Link>
+            )}
+          </p>
+        )}
         {p.cobro.traba && <p className="m-0 text-sm">{p.cobro.traba}</p>}
       </Bloque>
 
@@ -469,6 +485,8 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
 
 /** Abre la ficha de un pedido de la lista; al refrescarse la página, la ficha muestra lo nuevo. */
 export function useFichaRep(pedidos: readonly PedidoRep[], permisos: PermisosRep, conCostos: boolean) {
-  const [id, setId] = useState<string | null>(null);
+  // Un enlace de otra pantalla (Cobros de tiendas) trae el pedido en la dirección.
+  const deLaDireccion = useSearchParams().get("pedido");
+  const [id, setId] = useState<string | null>(deLaDireccion);
   return { abrir: setId, ficha: <FichaPedidoRep pedido={pedidos.find((p) => p.id === id) ?? null} permisos={permisos} conCostos={conCostos} alCerrar={() => setId(null)} /> };
 }

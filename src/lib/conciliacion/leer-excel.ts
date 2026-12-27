@@ -52,6 +52,11 @@ export interface CobroLeido {
   anulada: boolean;
   estado_excel: string | null;
   huella: string;
+  /** Hora del cobro (HH:MM), últimos 4 de la tarjeta, lo escrito en el cobro y el enlace del comprobante (26 dic 2026, Cobros de tiendas). */
+  hora?: string | null;
+  ultimos4?: string | null;
+  comentario?: string | null;
+  enlace?: string | null;
 }
 
 export type MetodoOrden = "yappy" | "tarjeta" | "servientrega" | "efectivo" | "transferencia" | "cierre";
@@ -79,6 +84,8 @@ export interface HojaLeida {
   cobros: CobroLeido[];
   ordenes: OrdenLeida[];
   descartadas: Descartada[];
+  /** El encabezado del informe de Servientrega. `general` = la hoja con todos los clientes juntos, que no se concilia. */
+  informe?: { numero: string | null; fecha: string | null; cliente: string | null; general: boolean };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -402,6 +409,19 @@ const ordenDe = (v: Celda): string | null => {
   return t.replace(/^#/, "").slice(0, 40);
 };
 
+/** «14:35», «2:35 p. m.» o la hora de una fecha completa → HH:MM (24 horas). */
+export function horaDe(v: Celda): string | null {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : `${String(v.getHours()).padStart(2, "0")}:${String(v.getMinutes()).padStart(2, "0")}`;
+  if (typeof v === "number") {
+    const minutos = Math.round((v % 1) * 1440) % 1440;
+    return v % 1 === 0 ? null : `${String(Math.floor(minutos / 60)).padStart(2, "0")}:${String(minutos % 60).padStart(2, "0")}`;
+  }
+  const m = texto(v)?.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?/i);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  const h = Number(m[1]) + (m[3]?.toLowerCase() === "p" && Number(m[1]) < 12 ? 12 : 0) - (m[3]?.toLowerCase() === "a" && Number(m[1]) === 12 ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+}
+
 function leerYappy(hoja: string, filas: Celda[][]): HojaLeida {
   const salida: HojaLeida = { hoja, formato: "yappy", lineas: [], cobros: [], ordenes: [], descartadas: [] };
   const t = titulos(filas, ["PUNTO DE COBRO", "TOTAL", "REFERENCIA"]);
@@ -438,6 +458,8 @@ function leerYappy(hoja: string, filas: Celda[][]): HojaLeida {
       anulada: estado !== "PROCESADA",
       estado_excel: estadoExcel(f[col.ESTADOCONCILIACION]),
       huella: `${huella(`yappy|${referencia}`)}#1`,
+      hora: horaDe(f[col.HORA ?? -1]),
+      comentario: texto(f[col.COMENTARIO ?? -1])?.slice(0, 200) ?? null,
     });
     const montoOrden = montoBanco(f[col.MONTOMONDAY]);
     if (orden && montoOrden) {
@@ -474,7 +496,9 @@ function leerMipos(hoja: string, filas: Celda[][]): HojaLeida {
     const estadoConc = estadoExcel(f[col.ESTADOCONCILIACION]);
     const afiliado = texto(f[col["NO DE AFILIADO"]]);
     const lote = texto(f[col["NO DE LOTE"]]);
-    const orden = ordenDe(f[col.ORDENDETECTADO]);
+    const descripcion = texto(f[col.DESCRIPCION ?? -1])?.slice(0, 200) ?? null;
+    // Sin la columna que se agrega a mano, el n.º de pedido es el que se escribió al cobrar en el MiPOS («Sin categoria: #148734»).
+    const orden = ordenDe(f[col.ORDENDETECTADO]) ?? ordenDe(descripcion?.match(/(?:^|[:\s])#?([A-Z]{0,4}\d{3,8})$/i)?.[1]);
     const tienda = texto(f[col.TIENDAMONDAY])?.slice(0, 60) ?? null;
     const repartidor = texto(f[col.DELIVERYDETECTADO])?.slice(0, 60) ?? null;
     salida.cobros.push({
@@ -494,6 +518,9 @@ function leerMipos(hoja: string, filas: Celda[][]): HojaLeida {
       anulada: anulacion || /^anulado/i.test(estadoConc ?? ""),
       estado_excel: estadoConc,
       huella: `${huella(`mipos|${autorizacion}|${texto(f[col.FECHA]) ?? fecha}`)}#1`,
+      hora: horaDe(f[col.HORA ?? -1]) ?? horaDe(f[col.FECHA]),
+      ultimos4: texto(f[col["NUMERO TARJETA"] ?? -1])?.match(/(\d{4})\D*$/)?.[1] ?? null,
+      comentario: descripcion,
     });
     const montoOrden = montoBanco(f[col.MONTOMONDAY]);
     if (orden && montoOrden && !anulacion) {
@@ -529,11 +556,39 @@ export function sinRepetir<T extends { huella: string }>(filas: readonly T[]): T
   return [...new Map(filas.map((f) => [f.huella, f])).values()];
 }
 
+/** Solo se abren comprobantes del sitio de Servientrega. Algunas celdas traen el enlace mal escrito («htt.ps://…»). */
+export function enlaceServientrega(v: string | null): string | null {
+  const m = v?.match(/servientrega\.appsiscore\.com\/\S+/i);
+  return m ? `https://${m[0]}`.slice(0, 400) : null;
+}
+
+/** N.º y fecha del informe y a qué cliente es: van en las filas de arriba, el dato en la celda siguiente a su rótulo. */
+function encabezadoServientrega(filas: Celda[][], col: Indices): NonNullable<HojaLeida["informe"]> {
+  const tras = (rotulo: RegExp): Celda => {
+    for (const f of filas) {
+      const i = f.findIndex((c) => rotulo.test(normal(texto(c) ?? "")));
+      if (i >= 0) {
+        const pegado = texto(f[i])?.split(":").slice(1).join(":").trim();
+        return pegado || f.slice(i + 1).find((c) => texto(c) !== null);
+      }
+    }
+    return null;
+  };
+  const sueltas = filas.flat().map((c) => texto(c)).filter((c): c is string => !!c && !/:|LOGISTICA|SERVIENTREGA|^\d/i.test(c));
+  return {
+    numero: texto(tras(/^NO\.? ?:/))?.slice(0, 40) ?? null,
+    fecha: fechaBanco(tras(/^FECHA INFORME/)),
+    cliente: texto(tras(/^CLIENTE ?:/)) ?? sueltas.at(-1) ?? null,
+    general: col["FECHA DEL INFORME"] !== undefined,
+  };
+}
+
 function leerServientrega(hoja: string, filas: Celda[][]): HojaLeida {
   const salida: HojaLeida = { hoja, formato: "servientrega", lineas: [], cobros: [], ordenes: [], descartadas: [] };
   const t = titulos(filas, ["GUIA", "CONSIGNACION", "VALOR RECAUDAR"]);
   if (!t) return salida;
   const { col } = t;
+  salida.informe = encabezadoServientrega(filas.slice(0, t.fila), col);
   for (let i = t.fila + 1; i < filas.length; i++) {
     const f = filas[i] ?? [];
     if (f.every((x) => texto(x) === null)) continue;
@@ -566,6 +621,7 @@ function leerServientrega(hoja: string, filas: Celda[][]): HojaLeida {
       anulada: false,
       estado_excel: null,
       huella: `${huella(`servientrega|${guia}`)}#1`,
+      enlace: enlaceServientrega(texto(f[una(col, "CONSULTA COMPROBANTE WEB") ?? -1])),
     });
     if (orden) {
       salida.ordenes.push({

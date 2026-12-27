@@ -9,7 +9,8 @@ import { DIAS_PAGO_COMPRA, DIAS_PAGO_TARJETA, DIAS_RETIRO, FUENTE_VENTAS, clasif
 import { PREFIJO_PAGO_COMPRA } from "./pago-compra";
 import { codigoPago } from "@/lib/finanzas/financiamientos";
 import { puedeRegistrarIngreso, repartirIngreso, type Reparto, type UnidadIngreso } from "./ingreso";
-import { sinRepetir, type CobroLeido, type FormatoHoja, type LineaLeida, type MetodoOrden, type OrdenLeida } from "./leer-excel";
+import { COBROS_DESDE, cuentasDeCobros } from "./cobros-tiendas";
+import { enlaceServientrega, sinRepetir, type CobroLeido, type FormatoHoja, type LineaLeida, type MetodoOrden, type OrdenLeida } from "./leer-excel";
 
 /** El origen de lo que se crea en el libro desde la conciliación (`fin_movimientos.origen`). */
 export const ORIGEN_CONCILIACION = "conciliacion";
@@ -80,6 +81,10 @@ export function validarCobro(v: unknown): CobroLeido | null {
     anulada: m.anulada === true,
     estado_excel: texto(m.estado_excel, 40),
     huella: m.huella,
+    hora: typeof m.hora === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(m.hora) ? m.hora : null,
+    ultimos4: typeof m.ultimos4 === "string" && /^\d{4}$/.test(m.ultimos4) ? m.ultimos4 : null,
+    comentario: texto(m.comentario, 300),
+    enlace: typeof m.enlace === "string" ? enlaceServientrega(m.enlace) : null,
   };
 }
 
@@ -589,7 +594,19 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
 
   const toleranciaCent = await leerToleranciaCent(supabase);
   const pagosCompra = [...pagosDeCompras, ...pagosDeFinanciamientos];
-  const r = emparejar(lineas, { movimientos, cobros, ordenes, semanas, retiros, pagosCompra, lineasPar }, { toleranciaCent }, new Set(descartadosDb.map((d) => d.grupo)));
+  // Lo que entra a las cuentas de las tiendas se cruza en «Cobros de tiendas», con su comprobante y nunca por monto (26 dic 2026): aquí esas líneas solo se
+  // proponen contra el libro, los retiros y las tarjetas.
+  const { data: todasLasCuentas } = await supabase.from("fin_cuentas").select("id, nombre");
+  const deTiendas = cuentasDeCobros((todasLasCuentas ?? []) as { id: string; nombre: string }[]).some((c) => c.id === cuentaId);
+  const enCobros = (l: LineaEmp) => deTiendas && l.monto > 0 && l.fecha >= COBROS_DESDE;
+  const fuera = new Set(descartadosDb.map((d) => d.grupo));
+  const r = emparejar(lineas.filter((l) => !enCobros(l)), { movimientos, cobros, ordenes, semanas, retiros, pagosCompra, lineasPar }, { toleranciaCent }, fuera);
+  const cobrosTiendas = lineas.filter(enCobros);
+  if (cobrosTiendas.length) {
+    const otro = emparejar(cobrosTiendas, { movimientos, cobros: [], ordenes: [], semanas: [], retiros, pagosCompra: [], lineasPar }, { toleranciaCent }, fuera);
+    r.elegidas.push(...otro.elegidas);
+    for (const [k, v] of otro.alternativas) r.alternativas.set(k, v);
+  }
 
   // Se borran las sugerencias anteriores de estas líneas y se guardan las nuevas.
   for (let i = 0; i < ids.length; i += TROZO) {

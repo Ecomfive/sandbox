@@ -25,6 +25,7 @@ export const MODULOS: Modulo[] = [
   { clave: "ventas-tiendas", etiqueta: "Ventas por tienda" },
   { clave: "clientes-marketing", etiqueta: "Clientes y marketing" },
   { clave: "conciliacion-bancaria", etiqueta: "Conciliación bancaria" },
+  { clave: "cobros-tiendas", etiqueta: "Conciliación bancaria: cobros de tiendas" },
   { clave: "costos-mercancia", etiqueta: "Costos de producto" },
   { clave: "bienes-de-uso", etiqueta: "Bienes de uso" },
   { clave: "facturas-equipo", etiqueta: "Facturas del equipo" },

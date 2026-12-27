@@ -73,6 +73,17 @@ async function anotarCambio(supabase: SupabaseClient, usuario: { id: string | nu
 export interface DetalleRep {
   observaciones: ObservacionRep[];
   cambios: CambioRep[];
+  /** La entrada del banco con la que se concilió, de «Cobros de tiendas». */
+  conciliado: { lineaId: string; fecha: string; banco: string; metodo: string | null; a: string } | null;
+}
+
+/** Sin la migración 1230 no hay nada que mostrar. */
+async function conciliadoCon(supabase: SupabaseClient, ordenId: string): Promise<DetalleRep["conciliado"]> {
+  const { data } = await supabase.from("cob_pedidos").select("linea_id, conc_lineas!linea_id(fecha, referencia, descripcion, fin_cuentas(nombre), cob_lineas(metodo))").eq("orden_id", ordenId).maybeSingle();
+  const uno = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
+  const l = uno(data?.conc_lineas as unknown as { fecha: string; referencia: string | null; descripcion: string | null; fin_cuentas: { nombre: string } | { nombre: string }[] | null; cob_lineas: { metodo: string | null } | { metodo: string | null }[] | null } | null);
+  if (!data || !l) return null;
+  return { lineaId: data.linea_id as string, fecha: String(l.fecha).slice(0, 10), banco: uno(l.fin_cuentas)?.nombre ?? "Banco", metodo: uno(l.cob_lineas)?.metodo ?? null, a: l.referencia ?? l.descripcion ?? "" };
 }
 
 /** Lo que la ficha pide al abrirse: las observaciones y los cambios a mano del pedido. */
@@ -82,8 +93,8 @@ export async function detallePedidoRep(ordenId: string): Promise<DetalleRep | { 
   const supabase = createServiceClient();
   const o = await pedidoDe(supabase, usuario, ordenId);
   if (!o) return { error: NO_ESTA };
-  const [observaciones, cambios] = await Promise.all([observacionesDe(supabase, o.id), cambiosAMano(supabase, { ordenId: o.id }, 50)]);
-  return { observaciones, cambios };
+  const [observaciones, cambios, conciliado] = await Promise.all([observacionesDe(supabase, o.id), cambiosAMano(supabase, { ordenId: o.id }, 50), conciliadoCon(supabase, o.id)]);
+  return { observaciones, cambios, conciliado };
 }
 
 /** Escribe el campo y lo que depende de él. */

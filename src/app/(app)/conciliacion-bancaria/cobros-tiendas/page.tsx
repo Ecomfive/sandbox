@@ -1,0 +1,65 @@
+import { EstadoVacio } from "@/components/ui/estado-vacio";
+import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
+import { Pagina } from "@/components/ui/pagina";
+import { requireModulo } from "@/lib/auth";
+import { COBROS_DESDE } from "@/lib/conciliacion/cobros-tiendas";
+import { MODULO_COBROS, tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
+import { cargarCobros, SIN_MIGRACION_COBROS } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { pendientesDeCobro } from "@/lib/conciliacion/cobros-tiendas-servidor";
+import { diaEnPanama } from "@/lib/dia-panama";
+import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
+import { filtrarUnidades } from "@/lib/finanzas/tiendas-permitidas";
+import { puedeVerPais } from "@/lib/paises-permitidos";
+import { mesElegido, mesesDeReporteria, nombreMes } from "@/lib/reporteria/periodo";
+import { createServiceClient } from "@/lib/supabase/server";
+import { CobrosTiendas } from "./cobros-tiendas";
+
+export const metadata = { title: "Cobros de tiendas" };
+export const dynamic = "force-dynamic";
+// Cada paso del cruce (leer comprobantes, acreditar) es una acción de esta página.
+export const maxDuration = 300;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function CobrosTiendasPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const usuario = await requireModulo(MODULO_COBROS);
+  const sp = await searchParams;
+  const supabase = createServiceClient();
+  const [{ tiendas, cuentas }, permitidas] = await Promise.all([tiendasYCuentas(supabase), cargarTiendasPermitidas()]);
+  const aviso = (mensaje: string) => (
+    <Pagina ancho="ancha">
+      <EncabezadoPagina titulo="Cobros de tiendas" oculto />
+      <EstadoVacio mensaje={mensaje} />
+    </Pagina>
+  );
+  // El banco es de las tres tiendas: con una sola a la vista no se puede conciliar.
+  if (!puedeVerPais(usuario.paisesPermitidos, "PA") || !tiendas.length || filtrarUnidades(permitidas, tiendas).length < tiendas.length) return aviso("Esta pantalla es para quien ve todas las tiendas que se concilian.");
+  if (!cuentas.length) return aviso("En Finanzas no existe ninguna de las cuentas de las tiendas (Banco General y BAC).");
+
+  const hoy = diaEnPanama();
+  const linea = typeof sp.linea === "string" && UUID.test(sp.linea) ? sp.linea : null;
+  // Un enlace a una línea abre el mes de esa línea.
+  const { data: suya } = linea ? await supabase.from("conc_lineas").select("fecha").eq("id", linea).maybeSingle() : { data: null };
+  const meses = mesesDeReporteria(hoy).filter((m) => m >= COBROS_DESDE.slice(0, 7));
+  const pedido = suya ? String(suya.fecha).slice(0, 7) : mesElegido(sp.mes, hoy);
+  const mes = meses.includes(pedido) ? pedido : meses[0];
+  const [datos, pendientes] = await Promise.all([cargarCobros(supabase, tiendas, cuentas, mes), pendientesDeCobro(supabase, tiendas)]);
+  if ("faltaMigracion" in datos) return aviso(SIN_MIGRACION_COBROS);
+
+  return (
+    <Pagina ancho="ancha" className="flex flex-col gap-4">
+      <EncabezadoPagina titulo="Cobros de tiendas" oculto />
+      <CobrosTiendas
+        key={mes}
+        datos={datos}
+        pendientes={pendientes}
+        cuentas={cuentas}
+        tiendas={tiendas}
+        mes={mes}
+        meses={meses.map((m) => ({ mes: m, nombre: nombreMes(m) }))}
+        puedeEscribir={!usuario.modulosSoloLectura.includes(MODULO_COBROS)}
+        lineaInicial={linea}
+      />
+    </Pagina>
+  );
+}

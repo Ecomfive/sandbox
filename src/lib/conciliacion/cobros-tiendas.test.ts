@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cruzar, cuentaDeComprobante, diasDeTransferencia, mismaReferencia, nombraA, otraReferencia, pedidosEscritos, type Cierre, type CobroInforme, type Comprobante, type Entrada, type Lectura, type LineaBanco, type Pedido } from "./cobros-tiendas";
+
+const linea = (x: Partial<LineaBanco>): LineaBanco => ({ id: "l1", cuenta: "general", fecha: "2026-12-02", monto: 50, descripcion: "DEPOSITO CUENTA DE AHORROS SIN LIBRETA", referencia: null, ...x });
+const cobro = (x: Partial<CobroInforme>): CobroInforme => ({ id: "c1", fuente: "yappy", fecha: "2026-12-01", hora: null, referencia: null, lote: null, orden: null, tienda: null, ultimos4: null, comentario: null, monto: 50, anulada: false, informe: null, repetidaEn: null, ...x });
+const lectura = (x: Partial<Lectura>): Lectura => ({ tipo: "deposito", monto: 50, cuenta: null, titular: null, fecha: "2026-12-02", hora: null, confirmacion: null, secuencia: null, autorizacion: null, ultimos4: null, orden: null, inmediata: false, bancoOrigen: null, ...x });
+const comp = (x: Partial<Comprobante>): Comprobante => ({ id: "k1", origen: "asesor", ordenId: null, cierreId: null, lote: null, tienda: null, esperado: null, estado: "leido", error: null, lectura: lectura({}), ...x });
+const pedido = (id: string, total: number, x: Partial<Pedido> = {}): Pedido => ({ id, numero: id, tienda: "Oferfy", total, estado: "entregada", cobrado: false, ...x });
+const cierre = (x: Partial<Cierre>): Cierre => ({ id: "z1", tienda: "Oferfy", courier: "July", dia: "2026-12-01", monto: 50, pedidos: [], sinPedido: [], ...x });
+const con = (x: Partial<Entrada>) => cruzar({ lineas: [], cobros: [], comprobantes: [], cierres: [], pedidos: [], ...x });
+
+test("la cuenta del comprobante, entera, con guiones o tapada; una ajena no es nuestra", () => {
+  assert.equal(cuentaDeComprobante("00-00-00-000755-4"), "general");
+  assert.equal(cuentaDeComprobante("****7554"), "general");
+  assert.equal(cuentaDeComprobante("****3500"), "bac");
+  assert.equal(cuentaDeComprobante("6249"), "mipos");
+  assert.equal(cuentaDeComprobante("****8777"), "otra");
+  assert.equal(cuentaDeComprobante(null), null);
+});
+
+test("Yappy: el depósito es el reporte del día anterior; cada transacción va a su pedido y la que no tiene comprobante queda suelta", () => {
+  const r = con({
+    lineas: [linea({ monto: 80, descripcion: "DEPOSITO YAPPY - oceansecommerce (2 TRANSACCIONES)" })],
+    cobros: [cobro({ id: "a", monto: 50, referencia: "QSEMP-1" }), cobro({ id: "b", monto: 30, referencia: "QSEMP-2" }), cobro({ id: "x", monto: 9, anulada: true })],
+    comprobantes: [comp({ ordenId: "p1", lectura: lectura({ tipo: "yappy", confirmacion: "qsemp-1", monto: 50 }) })],
+    pedidos: [pedido("p1", 50)],
+  });
+  assert.equal(r.lineas[0].estado, "conciliado");
+  assert.deepEqual(r.lineas[0].cobros, ["a", "b"]);
+  assert.deepEqual(r.lineas[0].pedidos.map((p) => [p.ordenId, p.cobrado]), [["p1", 50]]);
+  assert.deepEqual(r.sueltos.map((s) => s.cobroId), ["b"]);
+});
+
+test("Yappy: si no suma lo mismo o falta el reporte, la línea queda por revisar y no se acredita nada", () => {
+  const l = linea({ monto: 80, descripcion: "DEPOSITO YAPPY - x (2 TRANSACCIONES)" });
+  const distinta = con({ lineas: [l], cobros: [cobro({ monto: 50 })] }).lineas[0];
+  assert.equal(distinta.estado, "por_revisar");
+  assert.match(distinta.motivo, /\$50\.00 en 1/);
+  assert.match(con({ lineas: [l] }).lineas[0].motivo, /Falta cargar el reporte de Yappy del 01\/12/);
+});
+
+test("Yappy: un comprobante en dos pedidos, o un monto distinto al del pedido, no se acredita", () => {
+  const base = { lineas: [linea({ monto: 50, descripcion: "DEPOSITO YAPPY (1 TRANSACCION)" })], cobros: [cobro({ referencia: "Q1" })] };
+  const y = (id: string, ordenId: string) => comp({ id, ordenId, lectura: lectura({ tipo: "yappy", confirmacion: "Q1" }) });
+  assert.match(con({ ...base, comprobantes: [y("a", "p1"), y("b", "p2")], pedidos: [pedido("p1", 50), pedido("p2", 50)] }).sueltos[0].motivo, /mismo comprobante/);
+  assert.match(con({ ...base, comprobantes: [y("a", "p1")], pedidos: [pedido("p1", 50.9)] }).sueltos[0].motivo, /sin los centavos/);
+});
+
+test("MiPOS: el lote del afiliado es la línea; el pedido sale de lo escrito en el cobro; ClickSi y el recibo en otro pedido avisan", () => {
+  const r = con({
+    lineas: [linea({ cuenta: "mipos", monto: 90, descripcion: "11112222 AFI LIQ63" })],
+    cobros: [
+      cobro({ id: "a", fuente: "mipos", monto: 40, lote: "11112222/102", orden: "p1", referencia: "111" }),
+      cobro({ id: "b", fuente: "mipos", monto: 30, lote: "11112222/102", orden: "CS192", referencia: "222" }),
+      cobro({ id: "c", fuente: "mipos", monto: 20, lote: "11112222/102", orden: "p2", referencia: "333" }),
+      cobro({ id: "d", fuente: "mipos", monto: 90, lote: "555/9", orden: "p3" }),
+    ],
+    comprobantes: [comp({ ordenId: "p3", lectura: lectura({ tipo: "mipos", autorizacion: "333", monto: 20 }) })],
+    pedidos: [pedido("p1", 40, { tienda: "Nuvo" }), pedido("p2", 20), pedido("p3", 90)],
+  });
+  assert.equal(r.lineas[0].estado, "conciliado");
+  assert.deepEqual(r.lineas[0].pedidos.map((p) => p.ordenId), ["p1"]);
+  assert.match(r.sueltos.find((s) => s.cobroId === "b")!.motivo, /ClickSi/);
+  assert.match(r.sueltos.find((s) => s.cobroId === "c")!.motivo, /adjunto en #p3/);
+});
+
+const guia = (id: string, orden: string, monto: number, x: Partial<CobroInforme> = {}) => cobro({ id, fuente: "servientrega", orden, monto, lote: "BG100", referencia: `g${id}`, ...x });
+const pagoSE = (monto: number, x: Partial<Lectura> = {}) => comp({ origen: "servientrega", lote: "BG100", tienda: "Oferfy", lectura: lectura({ monto, cuenta: "****7554", ...x }) });
+const red = linea({ monto: 70, descripcion: "ACH - RED VERDE PANAMA SA" });
+
+test("Servientrega: guías = comprobante = línea → se acreditan todos sus pedidos", () => {
+  const r = con({ lineas: [red], cobros: [guia("1", "p1", 40), guia("2", "p2", 30)], comprobantes: [pagoSE(70)], pedidos: [pedido("p1", 40), pedido("p2", 30)] }).lineas[0];
+  assert.equal(r.estado, "conciliado");
+  assert.equal(r.pedidos.length, 2);
+});
+
+test("Servientrega: sin centavos, guía repetida, pedido de otra tienda, suma distinta o cuenta ajena → por revisar", () => {
+  const caso = (x: Partial<Entrada>) => con({ lineas: [red], cobros: [guia("1", "p1", 40), guia("2", "p2", 30)], comprobantes: [pagoSE(70)], pedidos: [pedido("p1", 40), pedido("p2", 30)], ...x }).lineas[0];
+  const centavos = caso({ pedidos: [pedido("p1", 40), pedido("p2", 30.99)] });
+  assert.equal(centavos.estado, "por_revisar");
+  assert.match(centavos.avisos[0], /sin los centavos/);
+  assert.equal(centavos.pedidos.length, 2, "deja listos los pedidos para aceptar la diferencia");
+  assert.match(caso({ cobros: [guia("1", "p1", 40), guia("2", "p2", 30, { repetidaEn: "0012", informe: "0011" })] }).avisos[0], /ya venía en el informe 0011/);
+  assert.match(caso({ pedidos: [pedido("p1", 40), pedido("p2", 30, { tienda: "Kenku" })] }).avisos[0], /es de Kenku/);
+  assert.match(caso({ cobros: [guia("1", "p1", 40)] }).motivo, /suman \$40\.00 y el comprobante dice \$70\.00/);
+  assert.match(caso({ comprobantes: [pagoSE(70, { cuenta: "****8777" })] }).motivo, /no es nuestra/);
+});
+
+test("Cierre: cierre = boleta = banco, por la referencia o el nombre; dos iguales sin prueba no se adivinan", () => {
+  const datos = { cierres: [cierre({ pedidos: [{ ordenId: "p1", cobrado: 50 }] })], comprobantes: [comp({ origen: "cierre", cierreId: "z1", tienda: "Oferfy", lectura: lectura({}) })], pedidos: [pedido("p1", 50)] };
+  assert.equal(con({ ...datos, lineas: [linea({})] }).lineas[0].estado, "conciliado");
+  const dos = con({ ...datos, lineas: [linea({}), linea({ id: "l2" })] });
+  assert.deepEqual(dos.lineas.map((l) => l.estado), ["por_revisar", "por_revisar"]);
+  const conNombre = con({ ...datos, lineas: [linea({}), linea({ id: "l2", descripcion: "BANCA MOVIL TRANSFERENCIA DE JULY VANESSA CALLE" })] });
+  assert.deepEqual(conNombre.lineas.map((l) => l.estado), ["por_revisar", "conciliado"]);
+});
+
+test("Cierre: si depositó otro monto lo dice con la diferencia y no acredita", () => {
+  const r = con({ lineas: [linea({ monto: 45 })], cierres: [cierre({ pedidos: [{ ordenId: "p1", cobrado: 50 }] })], comprobantes: [comp({ origen: "cierre", cierreId: "z1", tienda: "Oferfy", lectura: lectura({ monto: 45 }) })], pedidos: [pedido("p1", 50)] }).lineas[0];
+  assert.equal(r.estado, "por_revisar");
+  assert.match(r.motivo, /\$5\.00 de menos/);
+  assert.deepEqual(r.pedidos.map((p) => p.ordenId), ["p1"], "listos solo si alguien acepta la diferencia");
+});
+
+test("BAC: la boleta termina en el n.º de secuencia de la referencia del banco", () => {
+  assert.equal(mismaReferencia("900008346", "8346"), true);
+  assert.equal(mismaReferencia("900008346", null, "900008346"), true);
+  assert.equal(mismaReferencia("900008346", "346"), false);
+  assert.equal(mismaReferencia(null, "8346"), false);
+});
+
+test("Transferencia: inmediata el mismo día; normal antes de las 12 ese día y después el siguiente hábil", () => {
+  const t = (x: Partial<Lectura>) => diasDeTransferencia(lectura({ tipo: "transferencia", ...x }), "bac");
+  assert.deepEqual(t({ fecha: "2026-12-04", hora: "10:00" }), { desde: "2026-12-04", hasta: "2026-12-04" });
+  assert.deepEqual(t({ fecha: "2026-12-04", hora: "15:00" }), { desde: "2026-12-07", hasta: "2026-12-07" }, "viernes en la tarde → lunes");
+  assert.deepEqual(t({ fecha: "2026-12-05", hora: "09:00", inmediata: true }), { desde: "2026-12-05", hasta: "2026-12-07" });
+  assert.equal(t({ fecha: null }), null);
+});
+
+test("Transferencia: con su comprobante se concilia; un pedido ya cobrado o sin comprobante, no", () => {
+  const l = linea({ cuenta: "bac", descripcion: "ACH XPR: ANA MARIA EJEMPLO", monto: 36.98 });
+  const c = comp({ ordenId: "p1", lectura: lectura({ tipo: "transferencia", monto: 36.98, inmediata: true, cuenta: "****3500" }) });
+  const p = pedido("p1", 36.98, { tienda: "Nuvo" });
+  assert.equal(con({ lineas: [l], comprobantes: [c], pedidos: [p] }).lineas[0].estado, "conciliado");
+  assert.equal(con({ lineas: [l], comprobantes: [c], pedidos: [{ ...p, cobrado: true }] }).lineas[0].estado, "por_revisar");
+  assert.match(con({ lineas: [l], pedidos: [p] }).lineas[0].motivo, /ningún comprobante/);
+});
+
+test("Un mismo pedido no se cobra en dos líneas", () => {
+  const c = (id: string, conf: string) => comp({ id, ordenId: "p1", lectura: lectura({ tipo: "transferencia", inmediata: true, confirmacion: conf }) });
+  const l = (id: string, ref: string) => linea({ id, descripcion: "ACH XPRESS - ANA", referencia: ref });
+  const r = con({ lineas: [l("l1", "11111"), l("l2", "22222")], comprobantes: [c("a", "11111"), c("b", "22222")], pedidos: [pedido("p1", 50)] });
+  assert.deepEqual(r.lineas.map((x) => x.estado), ["conciliado", "por_revisar"]);
+});
+
+test("Con una sola línea posible, si las dos referencias existen y son distintas queda por revisar; si falta una, se concilia", () => {
+  assert.match(otraReferencia("900008346", "77712")!, /el banco dice 900008346 y el comprobante, 77712/);
+  assert.equal(otraReferencia("900008346", "8346"), null);
+  assert.equal(otraReferencia("900008346", null, "12"), null);
+  assert.equal(otraReferencia(null, "77712"), null);
+  const transferencia = (ref: string | null, conf: string | null) =>
+    con({ lineas: [linea({ cuenta: "bac", descripcion: "ACH XPR: ANA", referencia: ref })], comprobantes: [comp({ ordenId: "p1", lectura: lectura({ tipo: "transferencia", inmediata: true, confirmacion: conf }) })], pedidos: [pedido("p1", 50, { tienda: "Nuvo" })] }).lineas[0];
+  assert.equal(transferencia("900008346", "8346").estado, "conciliado");
+  assert.equal(transferencia("900008346", null).estado, "conciliado");
+  const distinta = transferencia("900008346", "77712");
+  assert.equal(distinta.estado, "por_revisar");
+  assert.match(distinta.avisos[0], /La referencia no coincide/);
+  assert.deepEqual(distinta.pedidos.map((p) => p.ordenId), ["p1"], "lista por si la persona la acepta");
+  // Ni el nombre del repartidor ni el monto del pago de Servientrega valen más que una referencia distinta.
+  const boleta = con({ lineas: [linea({ descripcion: "ACH CRE JULY CALLE", referencia: "900008346" })], cierres: [cierre({ pedidos: [{ ordenId: "p1", cobrado: 50 }] })], comprobantes: [comp({ origen: "cierre", cierreId: "z1", tienda: "Oferfy", lectura: lectura({ secuencia: "77712" }) })], pedidos: [pedido("p1", 50)] }).lineas[0];
+  assert.equal(boleta.estado, "por_revisar");
+  assert.match(boleta.motivo, /la referencia no/);
+  const se = con({ lineas: [{ ...red, referencia: "900008346" }], cobros: [guia("1", "p1", 70)], comprobantes: [pagoSE(70, { confirmacion: "77712" })], pedidos: [pedido("p1", 70)] }).lineas[0];
+  assert.equal(se.estado, "por_revisar");
+  assert.match(se.motivo, /la referencia no coincide/);
+});
+
+test("Reconoce al repartidor aunque el banco corte el nombre", () => {
+  assert.equal(nombraA("ACH CRE YOSELYN PATRICIA VIANA", "Yoselyn Viaña"), true);
+  assert.equal(nombraA("ACH CRE JULY VANESSA CALLE RIV", "July Calle"), true);
+  assert.equal(nombraA("ACH CRE LUIS EJEMPLO PRUEBA", "July Calle"), false);
+});
+
+test("los pedidos que se escriben a mano", () => {
+  assert.deepEqual(pedidosEscritos("#148734, 2174 Kenku\n148734"), [{ numero: "148734", tienda: null }, { numero: "2174", tienda: "Kenku" }]);
+  assert.deepEqual(pedidosEscritos("nada"), []);
+});

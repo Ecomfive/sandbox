@@ -92,12 +92,16 @@ test("la reversa deja la base como estaba y las migraciones se pueden volver a c
   assert.ok(antes >= TABLAS_PROPIAS.size);
   const nums = readdirSync(reversas).filter((f) => /^120\d_rollback\.sql$/.test(f)).sort().reverse();
   assert.ok(nums.length >= 10, "faltan reversas 1200–1209");
+  // Las tablas protegidas después de la 1209 dependen de `workspaces`: su reversa va antes, y ellas vuelven al final.
+  const protegidas = readdirSync(migraciones).filter((f) => /^\d{4}_/.test(f) && Number(f.slice(0, 4)) > 1209 && /espacio_proteger\(/.test(readFileSync(join(migraciones, f), "utf8"))).sort();
+  for (const f of [...protegidas].reverse()) await db.exec(readFileSync(join(reversas, `${f.slice(0, 4)}_rollback.sql`), "utf8"));
   for (const f of nums) await db.exec(readFileSync(join(reversas, f), "utf8"));
   const despues = (await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n;
   assert.equal(despues, 0);
   assert.equal((await q(`select count(*)::int n from information_schema.tables where table_schema='public' and table_name in ('workspaces','workspace_miembros')`))[0].n, 0);
   // Y otra vez hacia adelante, sin error.
   for (const f of readdirSync(migraciones).filter((x) => /^120\d_/.test(x)).sort()) await db.exec(readFileSync(join(migraciones, f), "utf8"));
+  for (const f of protegidas) await db.exec(readFileSync(join(migraciones, f), "utf8"));
   assert.equal((await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n, antes);
 });
 
