@@ -347,6 +347,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1229", que: "Confirmación con IA de Venezuela: configuración, instrucciones y ejemplos de Oferta VE", prueba: { tipo: "tabla", nombre: "confirmacion_ia_config" } },
   { migracion: "1228", que: "Salidas por venta: la «sombra» vuelve a anotar desde el 7 dic (solo cambia datos, no descuenta)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
   { migracion: "1230", que: "Conciliación bancaria: cobros de tiendas (líneas, comprobantes y pedidos cobrados)", prueba: { tipo: "tabla", nombre: "cob_lineas" } },
+  { migracion: "1231", que: "Espacios de trabajo: los códigos de los comprobantes y de los reembolsos sin retiro son únicos dentro de cada espacio", prueba: { tipo: "tabla", nombre: "cob_comprobantes_espacio_clave_key" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

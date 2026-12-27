@@ -59,7 +59,29 @@ test("ninguna tabla queda sin clasificar: o es propia, o global, o de personas (
   if (motivoSalto) return t.skip(motivoSalto);
   const todas = (await q(`select c.relname from pg_class c where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')`)).map((r) => r.relname as string);
   const conocidas = new Set<string>([...TABLAS_PROPIAS, ...GLOBALES, ...MANUALES_PERSONAS]);
-  assert.deepEqual(todas.filter((t) => !conocidas.has(t)), [], "Tabla nueva sin clasificar: añádela a scripts/multiespacio (corre generar-migraciones.mts) o a src/lib/espacios/clasificacion.ts");
+  assert.deepEqual(todas.filter((t) => !conocidas.has(t)), [], "Tabla nueva sin clasificar: añádela a `tablas-propias.ts` (y termina su migración con espacio_proteger) o a src/lib/espacios/clasificacion.ts");
+});
+
+test("ningún código «natural» de una tabla propia es único en toda la base: lleva workspace_id (o cuelga de algo que ya es de un espacio)", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  const sueltas = await q(
+    `select c.relname || '(' || string_agg(a.attname, ',' order by k.ord) || ')' as llave
+     from pg_index i join pg_class c on c.oid = i.indrelid join unnest(i.indkey::int[]) with ordinality k(n, ord) on true left join pg_attribute a on a.attrelid = c.oid and a.attnum = k.n
+     where i.indisunique and c.relnamespace = 'public'::regnamespace and c.relname = any($1::text[])
+     group by c.relname, c.oid, i.indexrelid, i.indkey
+     having not coalesce(bool_or(a.attname = 'workspace_id'), false)
+        -- Una columna que apunta a una tabla de un espacio ya hace única la llave por espacio.
+        and not exists (select 1 from pg_constraint f join pg_class d on d.oid = f.confrelid where f.contype = 'f' and f.conrelid = c.oid and f.conkey::int[] && i.indkey::int[]
+          and exists (select 1 from pg_attribute w where w.attrelid = d.oid and w.attname = 'workspace_id'))
+        -- Un «id» que genera la base no se repite.
+        and not (count(*) = 1 and exists (select 1 from pg_attribute x left join pg_attrdef e on e.adrelid = x.attrelid and e.adnum = x.attnum
+          where x.attrelid = c.oid and x.attnum = any(i.indkey::int[]) and (x.atttypid = 'uuid'::regtype or x.attidentity <> '' or pg_get_expr(e.adbin, e.adrelid) like 'nextval%')))
+     order by 1`,
+    [[...TABLAS_PROPIAS]],
+  );
+  // Única a propósito en toda la base: por esa ruta se sabe de qué espacio es un aviso (webhook) antes de saber nada más.
+  const APROPOSITO = ["espacio_conexiones(ruta)"];
+  assert.deepEqual(sueltas.map((r) => r.llave).filter((l) => !APROPOSITO.includes(l)), [], "Pon workspace_id delante en la llave (y en `unicas-por-espacio.ts` si el servidor hace upsert con ella)");
 });
 
 test("Usuarios y roles sigue mandando en el Espacio 1: persona nueva, cambio de rol y suspensión se reflejan", async (t) => {
@@ -93,7 +115,7 @@ test("la reversa deja la base como estaba y las migraciones se pueden volver a c
   const nums = readdirSync(reversas).filter((f) => /^120\d_rollback\.sql$/.test(f)).sort().reverse();
   assert.ok(nums.length >= 10, "faltan reversas 1200–1209");
   // Las tablas protegidas después de la 1209 dependen de `workspaces`: su reversa va antes, y ellas vuelven al final.
-  const protegidas = readdirSync(migraciones).filter((f) => /^\d{4}_/.test(f) && Number(f.slice(0, 4)) > 1209 && /espacio_proteger\(/.test(readFileSync(join(migraciones, f), "utf8"))).sort();
+  const protegidas = readdirSync(migraciones).filter((f) => /^\d{4}_/.test(f) && Number(f.slice(0, 4)) > 1209 && (/espacio_proteger\(/.test(readFileSync(join(migraciones, f), "utf8")) || f.includes("_espacios_"))).sort();
   for (const f of [...protegidas].reverse()) await db.exec(readFileSync(join(reversas, `${f.slice(0, 4)}_rollback.sql`), "utf8"));
   for (const f of nums) await db.exec(readFileSync(join(reversas, f), "utf8"));
   const despues = (await q(`select count(*)::int n from information_schema.columns where table_schema='public' and column_name='workspace_id'`))[0].n;

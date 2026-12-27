@@ -1,4 +1,4 @@
-// GENERADO por scripts/multiespacio/generar-migraciones.mts — no se edita a mano. Las tablas con datos propios de un espacio (llevan `workspace_id`).
+// Las tablas con datos propios de un espacio (llevan `workspace_id`): las de las migraciones 1201–1206 y las que se protegieron después (se agregan a mano).
 // Una tabla nueva que no esté aquí ni en `clasificacion.ts` hace fallar `tablas-propias.test.ts`.
 export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "actividad_minutos",

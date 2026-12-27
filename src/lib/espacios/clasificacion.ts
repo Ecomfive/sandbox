@@ -1,4 +1,4 @@
-// Qué tablas NO llevan `workspace_id` de la forma común (decisión humana; el resto lo genera scripts/multiespacio/generar-migraciones.mts).
+// Qué tablas NO llevan `workspace_id` de la forma común (decisión humana; el resto está en `tablas-propias.ts`).
 
 /** Catálogos comunes a todos los espacios, solo de lectura para ellos: no llevan `workspace_id`. Cambiarlos es cosa de la plataforma. */
 export const GLOBALES: readonly string[] = ["paises", "plataformas", "fin_tipos"];

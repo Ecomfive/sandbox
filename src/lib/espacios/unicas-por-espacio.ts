@@ -1,4 +1,4 @@
-// GENERADO por scripts/multiespacio/generar-unicas.mts — no se edita a mano. Las llaves que pasaron a ser únicas por espacio (migración 1207), por tabla.
+// Las llaves «naturales» que son únicas por espacio, por tabla: las de la migración 1207 y las de las tablas de después (se agregan a mano, sin `workspace_id`).
 // El servidor las usa para que `upsert(..., { onConflict: "clave" })` apunte a la llave nueva (`workspace_id,clave`).
 export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly string[])[]>> = {
   actividad_minutos: [["usuario_id","minuto"]],
@@ -6,6 +6,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   agente_config: [["agente"]],
   categorias_productos: [["id"]],
   cli_clientes: [["llave"]],
+  cob_comprobantes: [["clave"]],
   competencia_productos: [["pais_id","dropi_producto_id"]],
   competencia_verificaciones: [["plataforma","producto_id","nuestro_id"]],
   compras_avisos_destinatarios: [["evento","perfil_id"]],
