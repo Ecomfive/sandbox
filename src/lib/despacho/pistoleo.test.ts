@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { avisoDeSeccion, COLUMNAS_GUIA,
   provinciaDeGuia,
+  provinciaQueNoCoincide,
   telefonoDeGuia, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
 
 test("la pistola: se limpia el número y se rechaza lo que no es un pedido", () => {
@@ -85,4 +86,41 @@ test("guía: teléfono sin 507 y provincia en mayúsculas, sin adivinar", () => 
   assert.equal(provinciaDeGuia(null, "Penonomé"), "COCLE");
   assert.equal(provinciaDeGuia(null, "Panamá"), null);
   assert.equal(provinciaDeGuia(null, "San Miguel"), null);
+});
+
+test("guía: avisa si la provincia guardada no es la del corregimiento", () => {
+  assert.deepEqual(provinciaQueNoCoincide("Panamá", "David"), { guardada: "PANAMA", delLugar: "CHIRIQUI" });
+  assert.deepEqual(provinciaQueNoCoincide("Panamá", "La Chorrera"), { guardada: "PANAMA", delLugar: "PANAMA OESTE" });
+  assert.deepEqual(provinciaQueNoCoincide("Colón", "David, Chiriquí"), { guardada: "COLON", delLugar: "CHIRIQUI" });
+  assert.deepEqual(provinciaQueNoCoincide("Chiriquí", "Panamá"), { guardada: "CHIRIQUI", delLugar: "PANAMA" });
+  assert.equal(provinciaQueNoCoincide("Provincia de Chiriquí", "David"), null);
+  assert.equal(provinciaQueNoCoincide("West Panamá", "Arraiján"), null);
+  assert.equal(provinciaQueNoCoincide("Panamá Oeste", "Panamá"), null);
+  // Sin provincia es otro aviso; un lugar desconocido o repetido no se juzga.
+  assert.equal(provinciaQueNoCoincide(null, "David"), null);
+  assert.equal(provinciaQueNoCoincide("Veraguas", "San Miguel"), null);
+  // La guía no se corrige sola.
+  assert.equal(provinciaDeGuia("Panamá", "David"), "PANAMA");
+});
+
+test("guía: los lugares con nombre de provincia que son de otra", () => {
+  for (const lugar of ["Barrio Colón", "La Chorrera, Barrio Colón", "Barrio Colón, La Chorrera", "Chorrera, Herrera", "Distrito de La Chorrera", "Chorrera, Puerto Caimito"]) {
+    assert.equal(provinciaDeGuia(null, lugar), "PANAMA OESTE", lugar);
+    assert.equal(provinciaQueNoCoincide("Panamá Oeste", lugar), null, lugar);
+  }
+  assert.equal(provinciaDeGuia(null, "Isla Colón"), "BOCAS DEL TORO");
+  assert.equal(provinciaQueNoCoincide("Bocas del Toro", "Bocas del Toro, Isla Colón"), null);
+  assert.deepEqual(provinciaQueNoCoincide("Colón", "Isla Colón"), { guardada: "COLON", delLugar: "BOCAS DEL TORO" });
+  // «Herrera» a secas es la provincia o el corregimiento de La Chorrera: no se adivina ni se juzga.
+  for (const lugar of ["Herrera", "Corregimiento de Herrera"]) {
+    assert.equal(provinciaDeGuia(null, lugar), null, lugar);
+    assert.equal(provinciaQueNoCoincide("Panamá Oeste", lugar), null, lugar);
+    assert.equal(provinciaQueNoCoincide("Herrera", lugar), null, lugar);
+  }
+  // El ejemplo del formulario que el cliente dejó escrito.
+  assert.equal(provinciaQueNoCoincide("Chiriquí", "Ejemplo: David, Arraiján, Chorrera"), null);
+  // Lo que sí es de la provincia que nombra sigue igual.
+  assert.equal(provinciaDeGuia(null, "Colón"), "COLON");
+  assert.equal(provinciaDeGuia(null, "Barrio Norte, Colón"), "COLON");
+  assert.equal(provinciaDeGuia(null, "Chitré, Herrera"), "HERRERA");
 });
