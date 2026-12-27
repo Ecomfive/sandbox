@@ -24,7 +24,7 @@ export function cuerpoRespuesta(modelo: string, e: EntradaTexto, buscar: boolean
   return {
     model: modelo,
     instructions: e.instrucciones,
-    input: [{ role: "user", content: [{ type: "input_text", text: e.texto }, ...e.imagenes.map((url) => ({ type: "input_image", image_url: url }))] }],
+    input: [{ role: "user", content: [{ type: "input_text", text: e.texto }, ...e.imagenes.map((url) => (url.startsWith("data:application/pdf") ? { type: "input_file", filename: "documento.pdf", file_data: url } : { type: "input_image", image_url: url }))] }],
     ...(buscar ? { tools: [{ type: "web_search" }] } : {}),
     ...(buscar && e.verConsultadas ? { include: ["web_search_call.action.sources"] } : {}),
     ...(razona(modelo) ? { reasoning: { effort: "low" } } : {}),

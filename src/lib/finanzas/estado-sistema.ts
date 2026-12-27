@@ -346,6 +346,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1227", que: "Oferta VE: la tienda de Venezuela, su unidad y la entidad Venezuela en Finanzas", prueba: { tipo: "tabla", nombre: "fin_entidades" } },
   { migracion: "1229", que: "Confirmación con IA de Venezuela: configuración, instrucciones y ejemplos de Oferta VE", prueba: { tipo: "tabla", nombre: "confirmacion_ia_config" } },
   { migracion: "1228", que: "Salidas por venta: la «sombra» vuelve a anotar desde el 7 dic (solo cambia datos, no descuenta)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
+  { migracion: "1230", que: "Conciliación bancaria: cobros de tiendas (líneas, comprobantes y pedidos cobrados)", prueba: { tipo: "tabla", nombre: "cob_lineas" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

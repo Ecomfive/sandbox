@@ -130,6 +130,7 @@ export const GLOSARIO: TerminoGlosario[] = [
   { termino: "Diferencia por cuadrar", definicion: "En el Balance general, activo − pasivo − patrimonio: lo que todavía no se explica con los datos cargados.", modulos: ["balance-general"] },
   { termino: "Método indirecto", definicion: "El flujo operativo calculado desde la utilidad neta, sumando lo que no es caja y la variación del capital de trabajo.", modulos: ["flujo-caja"] },
   { termino: "EBIT", definicion: "Resultado operativo: el EBITDA menos la depreciación. Solo se ve en el Estado de resultados si la depreciación está encendida en Ajustes.", modulos: ["estado-resultados"] },
+  { termino: "Conciliado con (Reportería)", definicion: "La línea del banco que pagó el pedido. La pone Cobros de tiendas al conciliar y lleva a esa línea.", modulos: ["tienda-reporteria"] },
   { termino: "Corte de Yappy", definicion: "El depósito diario de Yappy en el banco: la suma de los cobros del día anterior. La comisión se cobra aparte, en otra línea.", modulos: ["conciliacion-bancaria"] },
   { termino: "Consignación (Servientrega)", definicion: "El depósito de lo cobrado contra entrega. Su código (BAC6458CPL…_01092026) trae la referencia del depósito y su fecha.", modulos: ["conciliacion-bancaria"] },
   { termino: "Cierre semanal (deliverys)", definicion: "Lo que se le paga a un repartidor por una semana de jueves a miércoles: tarifas y propinas de las tiendas propias, menos adelantos, descuentos y el efectivo que cobró contra entrega.", modulos: ["deliverys"] },
@@ -1075,6 +1076,44 @@ export const GUIAS: GuiaModulo[] = [
           "«Rehacer» vuelve a generar los tres escenarios con otros supuestos y borra lo editado a mano. «Aprobar» deja el presupuesto fijo; «Cerrar» lo deja solo para consulta; un aprobado puede volver a borrador.",
           "«Descargar Excel» baja una hoja por escenario (con los tipos debajo de cada sección), el base contra el real, la sensibilidad y los supuestos.",
           "«Descargar Excel» está en la barra de arriba, junto al escenario y la tienda.",
+        ],
+      },
+    ],
+  },
+  {
+    modulo: "cobros-tiendas",
+    titulo: "Cobros de tiendas",
+    ruta: "/conciliacion-bancaria/cobros-tiendas",
+    resumen: "Todo el dinero que entra a las cuentas de las tiendas, cruzado con su comprobante y con los pedidos que paga. Lo conciliado acredita los pedidos.",
+    secciones: [
+      {
+        titulo: "Cada día",
+        pasos: [
+          "«Subir archivos»: el Excel del banco, el reporte de Yappy, el de MiPOS y el informe de pagos de Servientrega, todos juntos. El sistema reconoce cada hoja y propone la cuenta. Se puede volver a subir un archivo: lo que ya entró no se repite.",
+          "Los depósitos de MiPOS se guardan en la cuenta que en Finanzas se llama «BAC · Oceans · Punto de venta».",
+          "Al terminar, el sistema busca los comprobantes (cierres de los repartidores, los que subieron los asesores en el pedido y los de Servientrega), los lee con IA y cruza. «Cruzar» repite ese paso cuando aparece un comprobante nuevo.",
+          "«Conciliado» es lo que cruzó exacto con su comprobante. Lo demás va a «Por revisar» con el motivo escrito. El sistema nunca concilia ni sugiere solo por el monto.",
+          "Si el banco y el comprobante traen referencia y no es la misma, la línea va a «Por revisar» con las dos escritas, aunque el monto y la fecha coincidan. Si es la correcta, confírmala con «Ajuste» y su motivo.",
+          "«Transacciones Yappy y MiPOS»: el depósito se concilia con el total del reporte y después cada cobro va a su pedido. «Elegir pedido» en los que no lo tienen; hasta entonces ese pedido no se acredita.",
+          "«Por marcar «Pagado»»: elige uno o varios pedidos y márcalos en Shopify. Allá no se puede quitar, por eso no se hace solo.",
+          "«Pendientes de cobro»: por tienda, lo entregado hace más de 2 días sin acreditar (lo de Servientrega espera su informe semanal). Se trabaja en Reportería de pedidos › Cobros y acreditación.",
+        ],
+      },
+      {
+        titulo: "Cuando algo no cruza",
+        pasos: [
+          "«Conciliar a mano»: escribe los números de pedido separados por coma y el motivo. Si no suman lo que entró, muestra la diferencia y pide confirmarla.",
+          "«Ajuste»: acepta una diferencia cuando ya se sabe de qué comprobante es (un cierre que depositó un dólar menos).",
+          "«Otro ingreso»: dinero que no es de un pedido, con qué es, de qué tienda y el motivo. No acredita nada.",
+          "«Observación»: le deja la pregunta a un responsable en la Reportería del pedido.",
+          "«Desconciliar»: los pedidos vuelven a «no acreditado». Si alguno ya estaba «Pagado» en Shopify, lo avisa.",
+          "Dinero de una tienda en la cuenta de otra: se concilia y queda la deuda en Tesorería › Préstamos del grupo › Entre tiendas. Si entró en Banco General, que es de dos tiendas, eliges cuál lo debe.",
+        ],
+      },
+      {
+        titulo: "Resumen de ingresos",
+        pasos: [
+          "Por tienda y mes, lo conciliado con el banco frente a lo entregado y acreditado en la Reportería, con la diferencia. No pasa nada al libro de movimientos.",
         ],
       },
     ],
@@ -2793,6 +2832,9 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-26", titulo: "Conciliación bancaria: Cobros de tiendas", texto: "Pestaña nueva para conciliar todo lo que entra a las cuentas de las tiendas. Se suben los archivos del banco, Yappy, MiPOS y Servientrega; el sistema lee los comprobantes y concilia solo lo que cruza exacto. Los pedidos quedan acreditados con su fecha, banco y referencia. «Pagado» en Shopify se marca aparte.", modulo: "cobros-tiendas", href: "/conciliacion-bancaria/cobros-tiendas" },
+  { fecha: "2026-12-26", titulo: "Conciliación bancaria: Resumen de ingresos por tienda", texto: "Lo conciliado con el banco por tienda y mes frente a lo entregado y acreditado en la Reportería. No pasa al libro.", modulo: "cobros-tiendas", href: "/conciliacion-bancaria/resumen-ingresos" },
+  { fecha: "2026-12-26", titulo: "Reportería: «Conciliado con» lleva a la línea del banco", texto: "Un pedido acreditado desde Cobros de tiendas dice con qué entrada del banco se concilió y la abre.", modulo: "tienda-reporteria", href: "/tienda-reporteria/cobros" },
   { fecha: "2026-12-26", titulo: "Costos de producto: el precio Kenku se sugiere al aprobar una compra", texto: "Al aprobar el costo de una compra que ya llegó sale el precio a Kenku sugerido, con el mismo margen de la compra anterior. Se puede cambiar antes de aprobar y queda vigente desde la fecha de llegada. Los precios se ven siempre con centavos.", modulo: "costos-mercancia", href: "/costos-mercancia" },
   { fecha: "2026-12-26", titulo: "Despacho: la guía de Servientrega sale lista para cargar", texto: "Factura con #, teléfono sin 507, celdas vacías de verdad y provincia en mayúsculas. Si a un pedido le falta la provincia, lo avisa antes de copiar. Arriba se ve siempre «Lo que te pide la reportería».", modulo: "despacho", href: "/despacho" },
   { fecha: "2026-12-26", titulo: "Reportería: entregado sin acreditar avisa a los 2 días", texto: "Lo de Servientrega espera una semana más, hasta que llegue su informe de pagos. Un cierre de repartidor que falta queda a cargo de Seguimiento, y el resumen por courier dice cuántas guías no están en ninguna prefactura en vez de poner $0.00.", modulo: "tienda-reporteria", href: "/tienda-reporteria" },

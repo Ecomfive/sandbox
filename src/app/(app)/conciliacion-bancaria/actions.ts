@@ -602,6 +602,9 @@ export async function reabrirLineas(ids: unknown): Promise<Resultado<{ reabierta
     const lineas = (await leerLineas(lista)).filter((l) => l.estado === "conciliada" || l.estado === "ignorada");
     if (!lineas.length) return { ok: true, reabiertas: 0 };
     const deshacer = lineas.map((l) => l.id);
+    // Lo que se concilió en «Cobros de tiendas» acreditó pedidos: se deshace allá, que los devuelve.
+    const deTiendas = await enTrozos<{ linea_id: string }>(deshacer, (t) => supabase.from("cob_lineas").select("linea_id").in("linea_id", t).in("estado", ["conciliado", "otro_ingreso"])).catch(() => []);
+    if (deTiendas.length) return { error: "Esa línea se concilió en «Cobros de tiendas»: desconcíliala allá para que sus pedidos vuelvan a «no acreditado»." };
     // Los pagos de compras de estas líneas: su desglose del libro sale de lo conciliado y se borra con él (sin la 1012, ninguno).
     const pagosCompra = await enTrozos<Record<string, string | null>>(deshacer, (t) =>
       supabase.from("conc_pares").select("*").in("linea_id", t).eq("estado", "confirmado").in("clase", ["pago_compra", "pago_financiamiento"]),

@@ -290,6 +290,14 @@ const MODULO_DE_ENTRADA: Record<string, string> = { "/inventario-despacho": "des
  * La entrada sale en el menú si la persona tiene cualquiera de ellos, y la lleva a la primera pestaña que puede abrir.
  */
 export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string }[]> = {
+  // Cobros de tiendas (26 dic 2026): quien solo concilia las tiendas no ve las demás cuentas ni las importa.
+  "/conciliacion-bancaria": [
+    { href: "/conciliacion-bancaria", modulo: "conciliacion-bancaria" },
+    { href: "/conciliacion-bancaria/cobros-tiendas", modulo: "cobros-tiendas" },
+    { href: "/conciliacion-bancaria/resumen-ingresos", modulo: "cobros-tiendas" },
+    { href: "/conciliacion-bancaria/cobros", modulo: "conciliacion-bancaria" },
+    { href: "/conciliacion-bancaria/importar", modulo: "conciliacion-bancaria" },
+  ],
   // Facturas del equipo (16 dic 2026): la bandeja de revisión es solo de quien revisa (María José).
   "/facturas-equipo": [
     { href: "/facturas-equipo", modulo: "facturas-equipo" },

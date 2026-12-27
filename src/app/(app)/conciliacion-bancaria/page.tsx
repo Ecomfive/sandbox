@@ -7,7 +7,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { hoyPanama, mesCorto, mesEnCursoPanama } from "@/lib/af4/fecha";
 import { dinero, dineroKpi, entero, porcentaje } from "@/lib/af4/formato";
 import { calcularVariacion } from "@/lib/af4/variacion";
-import { requireModulo } from "@/lib/auth";
+import { requirePanel } from "@/lib/auth";
 import { cargarAjustesConciliacion, cargarAntiguedad, cargarLineas, cargarResumen, cargarSaldo, type ResumenMes } from "@/lib/conciliacion/cargar";
 import { MarcoAF4 } from "@/components/af4/marco-af4";
 import { AjustesConciliacion } from "./ajustes-conciliacion";
@@ -33,7 +33,7 @@ export default async function ConciliacionBancariaPage({
 }: {
   searchParams: Promise<{ [k: string]: string | string[] | undefined }>;
 }) {
-  const usuario = await requireModulo("conciliacion-bancaria");
+  const usuario = await requirePanel("/conciliacion-bancaria", "conciliacion-bancaria");
   const supabase = createServiceClient();
   const { cuenta, mes } = await searchParams;
 

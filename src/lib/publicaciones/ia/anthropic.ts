@@ -9,6 +9,9 @@ export const MODELO_CLAUDE = "claude-sonnet-5-5";
 
 /** Una imagen para Claude: una dirección pública va por URL; una `data:` (imagen modelo que no se guarda) va como base64. */
 export function imagenParaClaude(url: string) {
+  // Un comprobante en PDF (los de Servientrega) va como documento.
+  const pdf = /^data:application\/pdf;base64,(.+)$/i.exec(url);
+  if (pdf) return { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf[1] } };
   const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(url);
   return { type: "image", source: m ? { type: "base64", media_type: m[1], data: m[2] } : { type: "url", url } };
 }

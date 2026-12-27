@@ -110,6 +110,8 @@ const SUBPAGINAS: Record<string, string> = {
   "/clientes-marketing/marketing": "Marketing",
   "/deliverys/entregas": "Entregas",
   "/conciliacion-bancaria/cobros": "Cobros",
+  "/conciliacion-bancaria/cobros-tiendas": "Cobros de tiendas",
+  "/conciliacion-bancaria/resumen-ingresos": "Resumen de ingresos",
   "/panel-financiero/informe": "Informe mensual",
   "/panel-financiero/comite": "Comité de dirección",
   "/cierre-mes/ajustes": "Asientos de ajuste",
