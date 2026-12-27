@@ -10,6 +10,7 @@ import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import {
   provinciaDeGuia,
+  provinciaQueNoCoincide,
   COLUMNAS_GUIA,
   conteoPorTipo,
   defTipo,
@@ -223,6 +224,10 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
   const datos = filas.map((l) => l.datosGuia!).sort((a, b) => a.numero.localeCompare(b.numero, "es", { numeric: true }));
 
   const sinProvincia = datos.filter((d) => !provinciaDeGuia(d.provincia, d.corregimiento));
+  const otraProvincia = datos.flatMap((d) => {
+    const p = provinciaQueNoCoincide(d.provincia, d.corregimiento);
+    return p ? [{ ...p, numero: d.numero, lugar: d.corregimiento }] : [];
+  });
 
   async function copiar() {
     try {
@@ -284,6 +289,21 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-destructive" />
             Falta la provincia en {sinProvincia.map((d) => `#${d.numero}`).join(", ")}. Servientrega la exige: complétala antes de cargar la guía.
           </p>
+        )}
+        {otraProvincia.length > 0 && (
+          <div className="flex items-start gap-2 text-sm text-destructive">
+            <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-destructive" />
+            <div>
+              <p>La provincia no coincide con el corregimiento. Corrígela antes de cargar la guía:</p>
+              <ul className="list-none p-0">
+                {otraProvincia.map((o) => (
+                  <li key={o.numero}>
+                    #{o.numero}: dice {o.guardada} y {o.lugar} es de {o.delLugar}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         )}
         {datos.length === 0 ? (
           <EstadoVacio mensaje={`Todavía no hay pedidos para la guía ${ETIQUETA_GUIA[guia]}.`} />

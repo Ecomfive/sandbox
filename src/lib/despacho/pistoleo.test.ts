@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { avisoDeSeccion, COLUMNAS_GUIA,
   provinciaDeGuia,
+  provinciaQueNoCoincide,
   telefonoDeGuia, conteoPorTipo, esTipoPistoleo, guiaComoTexto, guiaDe, normalizarNumero, porDia, TIPOS_PISTOLEO, type LecturaGuia } from "./pistoleo";
 
 test("la pistola: se limpia el número y se rechaza lo que no es un pedido", () => {
@@ -85,4 +86,19 @@ test("guía: teléfono sin 507 y provincia en mayúsculas, sin adivinar", () => 
   assert.equal(provinciaDeGuia(null, "Penonomé"), "COCLE");
   assert.equal(provinciaDeGuia(null, "Panamá"), null);
   assert.equal(provinciaDeGuia(null, "San Miguel"), null);
+});
+
+test("guía: avisa si la provincia guardada no es la del corregimiento", () => {
+  assert.deepEqual(provinciaQueNoCoincide("Panamá", "David"), { guardada: "PANAMA", delLugar: "CHIRIQUI" });
+  assert.deepEqual(provinciaQueNoCoincide("Panamá", "La Chorrera"), { guardada: "PANAMA", delLugar: "PANAMA OESTE" });
+  assert.deepEqual(provinciaQueNoCoincide("Colón", "David, Chiriquí"), { guardada: "COLON", delLugar: "CHIRIQUI" });
+  assert.deepEqual(provinciaQueNoCoincide("Chiriquí", "Panamá"), { guardada: "CHIRIQUI", delLugar: "PANAMA" });
+  assert.equal(provinciaQueNoCoincide("Provincia de Chiriquí", "David"), null);
+  assert.equal(provinciaQueNoCoincide("West Panamá", "Arraiján"), null);
+  assert.equal(provinciaQueNoCoincide("Panamá Oeste", "Panamá"), null);
+  // Sin provincia es otro aviso; un lugar desconocido o repetido no se juzga.
+  assert.equal(provinciaQueNoCoincide(null, "David"), null);
+  assert.equal(provinciaQueNoCoincide("Veraguas", "San Miguel"), null);
+  // La guía no se corrige sola.
+  assert.equal(provinciaDeGuia("Panamá", "David"), "PANAMA");
 });

@@ -128,13 +128,31 @@ const PROVINCIA_DE_LUGAR: Record<string, string> = {
   CHEPO: "PANAMA", "SAN MIGUELITO": "PANAMA", "CIUDAD DE PANAMA": "PANAMA", METETI: "DARIEN",
 };
 
+/** Shopify nombra Panamá Oeste también en inglés. */
+const limpiarProvincia = (t: string | null) => sinAcentos(t ?? "").replace(/^PROVINCIA (DE )?/, "").replace(/^WEST PANAMA$/, "PANAMA OESTE");
+
+/** La provincia del corregimiento o la ciudad («Penonomé», «David, Chiriquí»), si es de una sola. «Panamá» a secas no aclara si es Panamá u Oeste. */
+function provinciaDeLugar(corregimiento: string | null): string | null {
+  const c = sinAcentos(corregimiento ?? "");
+  if (PROVINCIA_DE_LUGAR[c]) return PROVINCIA_DE_LUGAR[c];
+  return PROVINCIAS_PANAMA.find((p) => p !== "PANAMA" && (c === p || c.endsWith(` ${p}`))) ?? null;
+}
+
 /** La provincia como la pide Servientrega («CHIRIQUI»). Sin la de Shopify, la del corregimiento o la ciudad si es de una sola provincia; si no, null. */
 export function provinciaDeGuia(provincia: string | null, corregimiento: string | null): string | null {
-  const p = sinAcentos(provincia ?? "").replace(/^PROVINCIA (DE )?/, "");
-  if (p) return p;
-  const c = sinAcentos(corregimiento ?? "");
-  // «Panamá» como ciudad no aclara si es Panamá u Oeste, y se deja a la persona.
-  return PROVINCIA_DE_LUGAR[c] ?? (c !== "PANAMA" && PROVINCIAS_PANAMA.includes(c) ? c : null);
+  return limpiarProvincia(provincia) || provinciaDeLugar(corregimiento);
+}
+
+/**
+ * La provincia guardada no es la del corregimiento: pasa cuando se corrige la dirección, porque la provincia de antes se queda. Solo avisa: la guía sale con la guardada y
+ * decide la persona. Un lugar que no está en la lista, o que se repite en varias provincias, no se juzga.
+ */
+export function provinciaQueNoCoincide(provincia: string | null, corregimiento: string | null): { guardada: string; delLugar: string } | null {
+  const guardada = limpiarProvincia(provincia);
+  if (!guardada) return null;
+  if (sinAcentos(corregimiento ?? "") === "PANAMA") return guardada.startsWith("PANAMA") ? null : { guardada, delLugar: "PANAMA" };
+  const delLugar = provinciaDeLugar(corregimiento);
+  return delLugar && delLugar !== guardada ? { guardada, delLugar } : null;
 }
 
 /** El teléfono sin el código de Panamá ni signos: «+507 6912-1041» → «69121041». */
