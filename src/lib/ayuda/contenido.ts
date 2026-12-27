@@ -2299,7 +2299,7 @@ export const GUIAS: GuiaModulo[] = [
           "«Guías de Servientrega de hoy» arma la guía Recaudo (asignaciones contra entrega, con el valor a recaudar), Pagado (asignaciones ya pagadas) y Cambios (asignaciones de cambio), ordenadas por N.º de pedido, con las columnas de la carga de Servientrega (de OP a RECAUDAR) y los datos del cliente de Pedidos de tienda. DISTRITO queda vacío: el sistema no lo guarda.",
           "«Copiar guía» la deja lista para pegar en la carga de Servientrega o en una hoja; «Descargar Excel» la baja como archivo.",
           "Un pedido leído que no está en Pedidos de tienda no sale en la guía: el aviso ámbar dice cuántos son.",
-          "El aviso rojo dice qué pedidos no tienen provincia y cuáles tienen una que no es la de su corregimiento, con la que les toca. El sistema no la cambia: corrígela antes de cargar.",
+          "El aviso rojo dice qué pedidos no tienen provincia y cuáles tienen una que no es la de su corregimiento, con la que les toca. El sistema no la cambia: corrígela antes de cargar. «Herrera» a secas también se pide: puede ser la provincia o el corregimiento de La Chorrera.",
         ],
       },
       {

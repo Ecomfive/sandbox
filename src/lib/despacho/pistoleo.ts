@@ -131,10 +131,19 @@ const PROVINCIA_DE_LUGAR: Record<string, string> = {
 /** Shopify nombra Panamá Oeste también en inglés. */
 const limpiarProvincia = (t: string | null) => sinAcentos(t ?? "").replace(/^PROVINCIA (DE )?/, "").replace(/^WEST PANAMA$/, "PANAMA OESTE");
 
-/** La provincia del corregimiento o la ciudad («Penonomé», «David, Chiriquí»), si es de una sola. «Panamá» a secas no aclara si es Panamá u Oeste. */
+/**
+ * La provincia del corregimiento o la ciudad («Penonomé», «David, Chiriquí»), si es de una sola. «Panamá» a secas no aclara si es Panamá u Oeste.
+ * Hay lugares con nombre de provincia que son de otra: Barrio Colón y Herrera son corregimientos de La Chorrera (Panamá Oeste) e Isla Colón es de Bocas del Toro.
+ */
 function provinciaDeLugar(corregimiento: string | null): string | null {
   const c = sinAcentos(corregimiento ?? "");
   if (PROVINCIA_DE_LUGAR[c]) return PROVINCIA_DE_LUGAR[c];
+  // El ejemplo del formulario de la tienda («David, Arraiján, Chorrera») que el cliente dejó escrito no es un lugar.
+  if (/VID ARRAIJAN CHORRERA\b/.test(c)) return null;
+  if (/\bISLA COLON\b/.test(c)) return "BOCAS DEL TORO";
+  if (/\bCHORRERA\b/.test(c) || /\bBARRIO COLON$/.test(c)) return "PANAMA OESTE";
+  // «Herrera» a secas puede ser la provincia o el corregimiento de La Chorrera: la dice la persona.
+  if (/^(.*\bCORREGIMIENTO (DE )?)?HERRERA$/.test(c)) return null;
   return PROVINCIAS_PANAMA.find((p) => p !== "PANAMA" && (c === p || c.endsWith(` ${p}`))) ?? null;
 }
 
