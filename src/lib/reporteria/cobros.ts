@@ -129,7 +129,7 @@ export function cobroDe(d: DatosCobro): Cobro {
       : falta(`La guía ${guia?.guia ?? ""} no está en el informe de pagos de Servientrega`.replace("  ", " "), "seguimiento");
   if (origen === "cierre") {
     const dia = corta(fila?.fecha ?? null);
-    if (!d.cierre) return falta(`${fila?.courier ?? "El repartidor"} no tiene cierre${dia ? ` del ${dia}` : ""}`, "despacho");
+    if (!d.cierre) return falta(`${fila?.courier ?? "El repartidor"} no tiene cierre${dia ? ` del ${dia}` : ""}`, "seguimiento");
     if (d.cierre.estado === "enviado") return falta(`Cierre${dia ? ` del ${dia}` : ""} enviado, sin validar`, "despacho");
     if (d.cierre.estado === "devuelto") return falta(`Cierre${dia ? ` del ${dia}` : ""} devuelto al repartidor`, "despacho");
     return falta(`Cierre${dia ? ` del ${dia}` : ""} validado: falta el depósito en el banco`, "conciliacion");

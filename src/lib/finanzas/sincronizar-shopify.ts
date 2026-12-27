@@ -10,7 +10,7 @@ import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { guardarLoteOrdenes } from "../ventas/guardar";
 import { CAMPOS, VERSION_API } from "./pedido-actual";
-import { guardarPreciosDeLineas } from "./precios-lineas";
+import { guardarPreciosDeLineas, guardarProvincias } from "./precios-lineas";
 import type { OrdenVenta } from "../ventas/matriz";
 import { leerTiendasShopify, ordenDeShopify, siguientePagina, type TiendaShopify } from "./shopify";
 import { leerConexiones } from "../ventas/conexion-tienda";
@@ -55,6 +55,7 @@ export async function guardarOrdenesShopify(supabase: SupabaseClient, ordenes: O
   const r = await guardarLoteOrdenes(supabase, "shopify", completas);
   // El precio de los pedidos que no cambiaron (los demás ya se guardaron con él). Nunca falla la sincronización.
   await guardarPreciosDeLineas(supabase, completas).catch(() => 0);
+  await guardarProvincias(supabase, completas).catch(() => 0);
   await sincronizarFases(supabase, ordenes);
   // WMS (21 dic 2026): lo que ya salió de una tienda con bodega se descuenta del inventario (o se anota en «sombra»). Nunca falla la sincronización.
   await conciliarSalidasVenta(supabase).catch(() => undefined);

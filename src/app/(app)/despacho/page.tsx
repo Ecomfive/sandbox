@@ -38,7 +38,7 @@ export default async function DespachoPage() {
           Falta correr la migración 1075 (pistoleo de despacho) en la base.
         </p>
       )}
-      <PreguntasReporteria preguntas={preguntas} puedeResponder={puedeEscribir} conEnlace={usuario.modulos.includes("tienda-pedidos")} />
+      <PreguntasReporteria preguntas={preguntas} puedeResponder={puedeEscribir} conEnlace={usuario.modulos.includes("tienda-pedidos")} siempre />
       {lista.length === 0 ? (
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No hay tiendas de {pais.nombre} que puedas pistolear.</p>
       ) : (

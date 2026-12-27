@@ -342,6 +342,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
               confirmado,
               entregadaEn: dia(o.entregada_en) ?? salidas.filter((s) => s.grupo === "entregado").at(-1)?.fecha ?? null,
               porCobrar: cobro.estado === "por_acreditar" || cobro.estado === "en_banco",
+              esperaInforme: cobro.origen === "servientrega" && !delInforme.length,
               total,
               reembolsado: reembolsadoShopify,
               cobrado,
@@ -405,6 +406,7 @@ export async function observacionesAbiertas(supabase: SupabaseClient, unidades: 
   if (unidades) q = q.in("ven_ordenes.unidad_id", unidades);
   if (responsable) q = q.eq("responsable", responsable).is("respondida_en", null);
   const { data, error } = await q;
+  if (error) console.error("observaciones abiertas", error.message);
   return error ? [] : ((data ?? []) as unknown as Fila[]).map(observacion);
 }
 

@@ -10,7 +10,10 @@ export interface PorCourier {
   entregadas: number;
   devueltas: number;
   enRuta: number;
-  costo: number;
+  /** Null si ninguna de sus salidas tiene costo todavía. */
+  costo: number | null;
+  /** Guías de Servientrega que no están en ninguna prefactura cargada. */
+  sinPrefactura: number;
   /** Entregadas ÷ terminadas; null si ninguna terminó. */
   efectividad: number | null;
 }
@@ -20,12 +23,13 @@ export function porCourier(pedidos: readonly PedidoRep[]): PorCourier[] {
   for (const p of pedidos)
     for (const s of p.salidas) {
       const courier = s.courier?.trim() || "Sin courier";
-      const x = m.get(courier) ?? { courier, salidas: 0, entregadas: 0, devueltas: 0, enRuta: 0, costo: 0, efectividad: null };
+      const x = m.get(courier) ?? { courier, salidas: 0, entregadas: 0, devueltas: 0, enRuta: 0, costo: null, sinPrefactura: 0, efectividad: null };
       x.salidas++;
       if (s.grupo === "entregado") x.entregadas++;
       else if (s.grupo === "devuelto") x.devueltas++;
       else x.enRuta++;
-      x.costo = r2(x.costo + (s.costo ?? 0));
+      if (s.costo !== null) x.costo = r2((x.costo ?? 0) + s.costo);
+      else if (s.via === "servientrega") x.sinPrefactura++;
       m.set(courier, x);
     }
   return [...m.values()]

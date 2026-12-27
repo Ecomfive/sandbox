@@ -87,7 +87,7 @@ export function ResumenMes(p: {
           { id: "devueltas", titulo: "Devueltas", valor: (c) => c.devueltas, derecha: true },
           { id: "ruta", titulo: "En ruta", valor: (c) => c.enRuta, derecha: true },
           { id: "efectividad", titulo: "Efectividad", valor: (c) => (c.efectividad === null ? null : `${Math.round(c.efectividad * 100)} %`), derecha: true },
-          ...(r ? [{ id: "costo", titulo: "Costo", valor: (c: PorCourier) => c.costo, celda: (c: PorCourier) => dinero(c.costo), derecha: true }] : []),
+          ...(r ? [{ id: "costo", titulo: "Costo", valor: (c: PorCourier) => c.costo, celda: (c: PorCourier) => <CostoCourier c={c} />, derecha: true }] : []),
         ]}
       />
 
@@ -168,5 +168,16 @@ export function ResumenMes(p: {
       />
       {ficha}
     </>
+  );
+}
+
+/** Lo que costó el courier; con guías que no están en ninguna prefactura lo dice en vez de sumar cero. */
+function CostoCourier({ c }: { c: PorCourier }) {
+  return (
+    <span className="flex flex-col items-end">
+      {c.costo !== null && <span>{dinero(c.costo)}</span>}
+      {c.sinPrefactura > 0 && <span className="text-xs text-muted-foreground">{c.sinPrefactura === 1 ? "1 guía" : `${c.sinPrefactura} guías`} sin prefactura</span>}
+      {c.costo === null && !c.sinPrefactura && "—"}
+    </span>
   );
 }

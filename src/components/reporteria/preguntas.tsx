@@ -13,16 +13,17 @@ import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import type { ObservacionRep } from "@/lib/reporteria/tipos";
 
-export function PreguntasReporteria({ preguntas, puedeResponder, conEnlace }: { preguntas: ObservacionRep[]; puedeResponder: boolean; conEnlace: boolean }) {
+export function PreguntasReporteria({ preguntas, puedeResponder, conEnlace, siempre = false }: { preguntas: ObservacionRep[]; puedeResponder: boolean; conEnlace: boolean; /** Se ve también sin nada abierto (Despacho). */ siempre?: boolean }) {
   const momento = useMomento();
-  if (!preguntas.length) return null;
+  if (!preguntas.length && !siempre) return null;
   return (
     <section aria-labelledby="preguntas-reporteria" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <h2 id="preguntas-reporteria" className="m-0 flex items-center gap-2 text-sm font-semibold">
-        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-destructive" />
-        Seguimiento necesita una respuesta · {preguntas.length}
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${preguntas.length ? "bg-destructive" : "bg-success"}`} />
+        Lo que te pide la reportería · {preguntas.length === 1 ? "1 abierta" : `${preguntas.length} abiertas`}
       </h2>
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {preguntas.length > 0 && <p className="m-0 text-sm text-muted-foreground">Responde cada una; la reportería ve la respuesta.</p>}
+      <ul hidden={!preguntas.length} className="m-0 list-none flex-col gap-3 p-0 [&:not([hidden])]:flex">
         {preguntas.map((o) => (
           <li key={o.id} className="flex flex-col gap-2 border-t border-border pt-3 text-sm first:border-0 first:pt-0">
             <span className="flex flex-wrap items-baseline gap-x-2">

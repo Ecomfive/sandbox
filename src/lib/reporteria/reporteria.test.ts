@@ -54,7 +54,7 @@ test("Servientrega cobra más veces de las que salió", () => {
 
 test("el cobro dice de dónde viene, dónde está y quién lo tiene", () => {
   const sinCierre = cobroDe(cobro({ reparto: [reparto({})] }));
-  assert.deepEqual([sinCierre.origen, sinCierre.responsable, sinCierre.traba], ["cierre", "despacho", "Ana no tiene cierre del 03/12"]);
+  assert.deepEqual([sinCierre.origen, sinCierre.responsable, sinCierre.traba], ["cierre", "seguimiento", "Ana no tiene cierre del 03/12"]);
   assert.equal(cobroDe(cobro({ reparto: [reparto({})], cierre: { estado: "validado" } })).responsable, "conciliacion");
   assert.equal(cobroDe(cobro({ guias: [guia({})] })).responsable, "seguimiento");
   assert.equal(cobroDe(cobro({ reparto: [reparto({ formaPago: "TRANSFERENCIA" })] })).responsable, "atc");
@@ -121,10 +121,13 @@ test("los números de pedido que faltan", () => {
 
 test("las alertas de un pedido se suman y no cambian su punto del ciclo", () => {
   const hoy = "2026-12-24";
-  const d = (o: Partial<DatosAlerta>): DatosAlerta => ({ estado: "entregada", fecha: "2026-12-10", confirmado: true, entregadaEn: "2026-12-20", porCobrar: true, total: 30, reembolsado: 0, cobrado: 30, cobros: 1, sinCosto: false, conSalidas: true, movidoEn: "2026-12-20", contradice: false, observaciones: 0, ...o });
+  const d = (o: Partial<DatosAlerta>): DatosAlerta => ({ estado: "entregada", fecha: "2026-12-10", confirmado: true, entregadaEn: "2026-12-22", porCobrar: true, esperaInforme: false, total: 30, reembolsado: 0, cobrado: 30, cobros: 1, sinCosto: false, conSalidas: true, movidoEn: "2026-12-20", contradice: false, observaciones: 0, ...o });
   assert.deepEqual(alertasDe(d({}), hoy), []);
   assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-16", cobrado: 34.99, sinCosto: true, observaciones: 1 }), hoy), ["sin_acreditar", "cobro_distinto", "sin_costo", "observacion"]);
-  assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-17", cobrado: 29.6 }), hoy), []);
+  assert.deepEqual(alertasDe(d({ cobrado: 29.6 }), hoy), []);
+  // Servientrega espera su informe semanal: 2 días más 7.
+  assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-16", esperaInforme: true }), hoy), []);
+  assert.deepEqual(alertasDe(d({ entregadaEn: "2026-12-14", esperaInforme: true }), hoy), ["sin_acreditar"]);
   // Se cobró entero y después Shopify devolvió 10: no es un cobro de más.
   assert.deepEqual(alertasDe(d({ total: 20, reembolsado: 10 }), hoy), []);
   assert.deepEqual(alertasDe(d({ estado: "pendiente", confirmado: false, conSalidas: false, movidoEn: null, fecha: "2026-12-22" }), hoy), ["sin_atender"]);
