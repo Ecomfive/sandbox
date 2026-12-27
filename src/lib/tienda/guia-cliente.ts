@@ -7,7 +7,7 @@ import { telefonoParaIcomfly, ventana24 } from "./chat-tienda";
 import { enviarAviso, enviarPlantilla, leerChat, plantillasAprobadas } from "./chat-tienda-datos";
 import { esperaDeIcomfly, mensajeGuiaWhatsapp, plantillaGuia } from "./gestion-atc";
 import { conexionesIcomfly } from "./icomfly";
-import { noSeCobra } from "./pago-anticipado";
+import { COLUMNAS_PAGO, esperaPago, noSeCobra, type PagoDePedido } from "./pago-anticipado";
 
 type Supabase = ReturnType<typeof createServiceClient>;
 
@@ -36,16 +36,18 @@ export async function conEspera<T extends { error?: string | null }>(enviar: () 
 /** Manda la plantilla aprobada de la guía (sirve fuera de las 24 h). Comprueba que la plantilla exista y pida las variables que se le dan. */
 export async function guiaConPlantilla(supabase: Supabase, p: PedidoDeGuia, g: { numero: string; url: string }, cliente: string | null, telefono: string): Promise<{ nombre: string } | { error: string }> {
   const [{ data: o }, { data: lineas }] = await Promise.all([
-    supabase.from("ven_ordenes").select("total, estado_pago, pago_anticipado_en").eq("id", p.ordenId).maybeSingle(),
+    supabase.from("ven_ordenes").select(`total, ${COLUMNAS_PAGO}`).eq("id", p.ordenId).maybeSingle(),
     supabase.from("ven_orden_lineas").select("producto, cantidad, es_servicio").eq("orden_id", p.ordenId).order("linea"),
   ]);
+  const pago = o as unknown as (PagoDePedido & { total: number | string | null }) | null;
   const elegida = plantillaGuia({
-    pagado: noSeCobra(o),
+    // A quien dice que ya pagó no se le pide plata por WhatsApp, aunque Conciliación todavía no lo confirme.
+    pagado: noSeCobra(pago) || esperaPago(pago),
     cliente,
     guia: g.numero,
     url: g.url,
     productos: (lineas ?? []).filter((l) => !l.es_servicio).map((l) => ({ producto: (l.producto as string | null) ?? null, cantidad: (l.cantidad as number | null) ?? null })),
-    total: o?.total == null ? null : Number(o.total),
+    total: pago?.total == null ? null : Number(pago.total),
   });
   const aprobadas = await plantillasAprobadas(supabase, p.tiendaId);
   if (!Array.isArray(aprobadas)) return { error: aprobadas.error };

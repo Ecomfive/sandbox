@@ -393,6 +393,7 @@ function Historial({
                     <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COLOR_GRUPO[defTipo(l.tipo).grupo].punto}`} />
                     {defTipo(l.tipo).etiqueta}
                   </span>
+                  {l.enEspera && <span className="font-medium text-destructive">Pago en espera: no mandar</span>}
                   {l.sinPedido && <span className="text-warning">No está en Pedidos de tienda</span>}
                   <span className="text-muted-foreground">{l.leidoPor ?? ""}</span>
                   {puedeEscribir && dia === hoy && (

@@ -1,7 +1,7 @@
 // Despacho › pistoleo: lo que lee la página de la base (migración 1075). Sin la migración, la página lo dice en vez de romperse.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { noSeCobra } from "@/lib/tienda/pago-anticipado";
+import { COLUMNAS_PAGO, esperaPago, noSeCobra, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { variantesPedido } from "@/lib/monday/columnas";
 import { guiaDe, type LecturaGuia, type TipoGuia, type TipoPistoleo } from "./pistoleo";
@@ -18,6 +18,8 @@ export interface LecturaPistoleo {
   ordenId: string | null;
   /** El pedido no se encontró en Pedidos de tienda (no se ha leído de Shopify o el número está mal). */
   sinPedido: boolean;
+  /** Pagado por adelantado y sin acreditar: no entra en ninguna guía hasta que Conciliación vea el dinero (27 dic 2026). */
+  enEspera: boolean;
   guia: TipoGuia | null;
   datosGuia: LecturaGuia | null;
 }
@@ -65,21 +67,22 @@ export async function cargarPistoleo(
 
   const filas = data ?? [];
   const ordenes = [...new Set(filas.map((f) => f.orden_id as string | null).filter((x): x is string => !!x))];
-  const pedidos = new Map<string, { total: number; cod: number | null; pagado: boolean }>();
+  const pedidos = new Map<string, { total: number; cod: number | null; pagado: boolean; enEspera: boolean }>();
   const clientes = new Map<string, { nombre: string | null; telefono: string | null; direccion: string | null; corregimiento: string | null; provincia: string | null; notas: string | null }>();
   const skus = new Map<string, string>();
   for (let i = 0; i < ordenes.length; i += 200) {
     const lote = ordenes.slice(i, i + 200);
     const [o, c, l] = await Promise.all([
-      supabase.from("ven_ordenes").select("id, total, cod_esperado, estado_pago, pago_anticipado_en").in("id", lote),
+      supabase.from("ven_ordenes").select(`id, total, cod_esperado, ${COLUMNAS_PAGO}`).in("id", lote),
       supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, provincia, notas").in("orden_id", lote),
       supabase.from("ven_orden_lineas").select("orden_id, sku, producto, cantidad, es_servicio").in("orden_id", lote).order("linea"),
     ]);
-    for (const x of o.data ?? [])
-      pedidos.set(x.id as string, {
+    for (const x of (o.data ?? []) as unknown as (PagoDePedido & { id: string; total: unknown; cod_esperado: unknown })[])
+      pedidos.set(x.id, {
         total: Number(x.total ?? 0),
         cod: x.cod_esperado == null ? null : Number(x.cod_esperado),
         pagado: noSeCobra(x),
+        enEspera: esperaPago(x),
       });
     for (const x of c.data ?? [])
       clientes.set(x.orden_id as string, {
@@ -105,7 +108,8 @@ export async function cargarPistoleo(
     const ordenId = (f.orden_id as string | null) ?? null;
     const pedido = ordenId ? pedidos.get(ordenId) : undefined;
     const cliente = ordenId ? clientes.get(ordenId) : undefined;
-    const guia = guiaDe(tipo, pedido?.pagado ?? false);
+    const enEspera = pedido?.enEspera ?? false;
+    const guia = enEspera ? null : guiaDe(tipo, pedido?.pagado ?? false);
     const tienda = nombreTienda.get(f.tienda_id as string) ?? "";
     return {
       id: f.id as string,
@@ -118,6 +122,7 @@ export async function cargarPistoleo(
       leidoPor: (f.leido_por_nombre as string | null) ?? null,
       ordenId,
       sinPedido: !ordenId,
+      enEspera,
       guia,
       datosGuia: guia
         ? {

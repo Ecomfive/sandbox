@@ -57,7 +57,10 @@ export function entregaManual(eventos: readonly { tipo: string; fase_despues: st
   return !!e?.detalle?.startsWith(ENTREGA_MANUAL);
 }
 
-/** Cómo empieza la línea cuando una persona levantó la espera de Shopify desde el sistema. */
+/** Cómo empieza la línea que deja un pedido en espera por un pago por adelantado sin acreditar (27 dic 2026). */
+export const ADELANTADO_EN_ESPERA = "Pagado por adelantado, en espera";
+
+/** Cómo empieza la línea cuando se levantó la espera de Shopify desde el sistema. */
 export const ESPERA_LEVANTADA = "Levantó la espera en Shopify";
 
 /** ¿Ya se levantó la espera del pedido en Shopify? Mira los eventos del más nuevo al más viejo. */
@@ -78,7 +81,7 @@ export function esperaLevantadaEnNotas(notas: readonly { texto: string }[]): boo
   for (let i = notas.length - 1; i >= 0; i--) {
     const t = notas[i].texto;
     if (t.startsWith(ESPERA_LEVANTADA) || t.startsWith("Confirmado con el cliente")) return true;
-    if (t.startsWith("Novedad:") || t.startsWith("Se deshizo la confirmación") || t.startsWith("Cancelado en Shopify")) return false;
+    if (t.startsWith(ADELANTADO_EN_ESPERA) || t.startsWith("Novedad:") || t.startsWith("Se deshizo la confirmación") || t.startsWith("Cancelado en Shopify")) return false;
   }
   return false;
 }
@@ -387,6 +390,8 @@ export interface PedidoAtc {
   guiaSinCargar?: string | null;
   /** La novedad de Servientrega sin gestionar de su guía (1 dic 2026, migración 0382): lo que dice Servientrega. Sin el campo, nada. */
   novedadServientrega?: string | null;
+  /** Pagado por adelantado y sin acreditar (27 dic 2026): espera a Conciliación y no se despacha. */
+  esperaPago?: boolean;
 }
 
 export interface VistaAtc {
@@ -407,7 +412,8 @@ export const VISTAS_ATC: VistaAtc[] = [
     incluye: (p, ahora) => p.estado === "nuevo" && !conNovedad(p.etiquetas ?? []) && ahora - new Date(p.creado).getTime() > 48 * 3_600_000,
   },
   { id: "novedades", etiqueta: "Novedades", detalle: "el cliente pidió esperar", incluye: (p) => conNovedad(p.etiquetas ?? []) && !["cancelado", "entregado", "devuelto"].includes(p.estado) },
-  { id: "listos", etiqueta: "Listos para despacho", detalle: "con zona y sin preparar", incluye: (p) => p.estado === "confirmado" },
+  { id: "listos", etiqueta: "Listos para despacho", detalle: "con zona y sin preparar", incluye: (p) => p.estado === "confirmado" && !p.esperaPago },
+  { id: "adelantados", etiqueta: "Por adelantado, en espera", detalle: "falta que Conciliación vea el dinero en el banco", incluye: (p) => !!p.esperaPago && !["cancelado", "entregado", "devuelto"].includes(p.estado) },
   { id: "en-ruta", etiqueta: "En ruta", detalle: "preparados y sin entregar", incluye: (p) => p.estado === "en_camino" },
   // Estas dos cuentan desde que se trabaja con el manual: lo de antes nunca tuvo «acreditado» ni motivo MOT-….
   {
@@ -505,20 +511,21 @@ export function lineaSinEsperaLevantada(lineaBase: string, motivo: string): stri
 }
 
 /** La línea de la cronología de cada paso. */
-export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null; zona?: string | null }): string {
+export function lineaPaso(paso: PasoAtc, datos: { guia?: string; nota?: string | null; aviso?: string | null; zona?: string | null; sinPagado?: boolean }): string {
   const por = datos.nota?.trim() ? ` — ${datos.nota.trim()}` : "";
   if (paso === "levantar_espera") return `Levantó la espera en Shopify: revisó que la zona${datos.zona ? ` (${datos.zona})` : ""} está bien y despacho ya puede prepararlo${por}`;
   if (paso === "guia") return `Guía cargada en Shopify: ${datos.guia} (Servientrega), ${datos.aviso ?? "con correo de seguimiento al cliente"}${por}`;
-  if (paso === "reportar_pago") return `Pago reportado por atención al cliente: queda «no acreditado» (en Shopify el pago no cambia) hasta que Finanzas lo confirme${por}`;
+  if (paso === "reportar_pago") return `Pago reportado por atención al cliente (excepción): queda «no acreditado» (en Shopify el pago no cambia) hasta que Finanzas lo confirme${por}`;
   if (paso === "deshacer_reportar_pago") return `Se quitó el pago reportado («no acreditado»)${por}`;
-  if (paso === "pago_adelantado") return `Pagado anticipado, con comprobante: no se cobra al entregar. Queda «no acreditado» (en Shopify el pago no cambia) hasta que Finanzas vea el dinero${por}`;
-  if (paso === "deshacer_pago_adelantado") return `Se quitó «Pagado anticipado»: el pedido se vuelve a cobrar al entregar${por}`;
+  if (paso === "pago_adelantado") return `${ADELANTADO_EN_ESPERA}: con comprobante y «no acreditado». Despacho no lo prepara hasta que Conciliación vea el dinero en el banco${por}`;
+  if (paso === "deshacer_pago_adelantado") return `Se quitó «Pagado por adelantado»: el pedido se vuelve a cobrar al entregar${por}`;
   if (paso === "preparado") return `Marcado como preparado en Shopify${por}`;
   if (paso === "deshacer_preparado") return `Se quitó el «Preparado» en Shopify${por}`;
   if (paso === "deshacer_confirmar") return `Se deshizo la confirmación: vuelve a «por confirmar datos»${por}`;
   if (paso === "deshacer_anular") return `Se deshizo la cancelación${por}`;
   if (paso === "entregado") return `${ENTREGA_MANUAL}${por}`;
   if (paso === "deshacer_entregado") return `Se quitó el «Entregado»${por}`;
+  if (datos.sinPagado) return `Finanzas confirmó el pago: queda «acreditado» en Shopify; el «Pagado» se marca en Cobros de tiendas${por}`;
   return `Finanzas confirmó el pago: marcado como pagado («acreditado») en Shopify${por}`;
 }
 

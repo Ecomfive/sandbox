@@ -60,11 +60,12 @@ export interface DatosCobro {
 }
 
 export type EstadoCobro = "acreditado" | "en_banco" | "por_acreditar" | "no_aplica";
-export type MarcaPago = "acreditado" | "anticipado" | "pagado" | "sin_pago";
+export type MarcaPago = "acreditado" | "entregado" | "anticipado" | "reportado" | "sin_pago";
 export const MARCAS: Record<MarcaPago, string> = {
   acreditado: "Acreditado",
-  anticipado: "Pagado anticipado",
-  pagado: "Pagado · por acreditar",
+  entregado: "Entregado · por acreditar",
+  anticipado: "Pagado por adelantado · en espera",
+  reportado: "Pago reportado · por acreditar",
   sin_pago: "Sin pago registrado",
 };
 
@@ -104,7 +105,7 @@ export function cobroDe(d: DatosCobro): Cobro {
             : forma === "transferencia"
               ? "comprobante"
               : "sin_dato";
-  const marca: MarcaPago = d.acreditado ? "acreditado" : d.anticipado ? "anticipado" : d.pagoReportado ? "pagado" : "sin_pago";
+  const marca: MarcaPago = d.acreditado ? "acreditado" : entregado ? "entregado" : d.anticipado ? "anticipado" : d.pagoReportado ? "reportado" : "sin_pago";
   const informe = d.informes.find((i) => (origen === "servientrega" ? i.fuente === "servientrega" : i.fuente === origen)) ?? null;
   const deposito = d.acreditadoEn
     ? { fecha: d.acreditadoEn, banco: d.acreditadoBanco, referencia: d.acreditadoReferencia }

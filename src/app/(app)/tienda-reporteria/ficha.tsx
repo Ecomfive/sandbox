@@ -25,7 +25,7 @@ import { ComprobantesPedido } from "../tienda-pedidos/[id]/comprobantes-pedido";
 import { diaCorto, dinero } from "./tabla-rep";
 
 export const TONO_CICLO: Record<GrupoCiclo, Tone> = { cerrado: "success", falta: "warning", en_camino: "azul", revisar: "destructive" };
-export const TONO_MARCA: Record<MarcaPago, Tone> = { acreditado: "success", anticipado: "azul", pagado: "warning", sin_pago: "neutral" };
+export const TONO_MARCA: Record<MarcaPago, Tone> = { acreditado: "success", entregado: "warning", anticipado: "azul", reportado: "warning", sin_pago: "neutral" };
 export const NOMBRE_ESTADO: Record<string, string> = { entregada: "Entregado", devuelta: "Devuelto", cancelada: "Anulado", no_gestionada: "No gestionado", en_transito: "En camino", pendiente: "Por despachar" };
 export const NOMBRE_GRUPO = { entregado: "Entregado", devuelto: "Devuelto", novedad: "Novedad", en_ruta: "En ruta" } as const;
 
@@ -413,7 +413,7 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
         {/* El comprobante que subió la asesora, para buscarlo en el banco sin salir de aquí (26 dic 2026). */}
         {p.anticipadoPor && (
           <div className="flex flex-col gap-2">
-            <p className="m-0 text-xs text-muted-foreground">Comprobante del pago anticipado · lo marcó {p.anticipadoPor}</p>
+            <p className="m-0 text-xs text-muted-foreground">Comprobante del pago por adelantado · lo marcó {p.anticipadoPor}</p>
             <ComprobantesPedido key={p.id} ordenId={p.id} />
           </div>
         )}

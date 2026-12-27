@@ -5,6 +5,8 @@ import type { UsuarioActual } from "@/lib/auth";
 import { COBROS_DESDE, centavos, pedidosEscritos, plata, TIPOS_INGRESO, type CuentaCobros, type PedidoCobrado, type Resultado } from "@/lib/conciliacion/cobros-tiendas";
 import { MODULO_COBROS, tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
 import { agregarPedidos, AVISO_AJENA, cruzarCobros, debe, descubrirComprobantes, elegirDeudora, guardarConciliada, guardarOtroIngreso, guardarReporte, sinAlmohadilla, SIN_MIGRACION_COBROS, yaSeUso, type Quien, type TiendaCobros } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { avisarAlAsesor, cerrarNoAparece } from "@/lib/tienda/adelantado-servidor";
+import { COLUMNAS_PAGO, esperaPago, textoNoAparece, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { abrirComprobante, acreditarSiguientes, buscarDeAsesores, deshacerLinea, leerComprobantes, pagarEnShopify, reintentarComprobante } from "@/lib/conciliacion/cobros-tiendas-servidor";
 import { guardarLineas, TAMANO_LOTE, validarCobro, validarLinea } from "@/lib/conciliacion/guardar";
 import type { CobroLeido, FormatoHoja, LineaLeida } from "@/lib/conciliacion/leer-excel";
@@ -368,6 +370,27 @@ export async function observarCobro(lineaId: string, pedido: string, responsable
     return { ok: true };
   } catch (e) {
     return falla(e, "No se pudo guardar la observación.");
+  }
+}
+
+/** «No encuentro el dinero» de un pago por adelantado: el pedido sigue en espera y el asesor que lo marcó recibe la pregunta (27 dic 2026). */
+export async function noAparecePago(ordenId: string, nota: string): Promise<Falla | { ok: true }> {
+  const c = await entrar();
+  if ("error" in c) return c;
+  if (!UUID.test(String(ordenId))) return { error: "Pedido no válido." };
+  try {
+    const { data } = await c.supabase.from("ven_ordenes").select(`id, numero, unidad_id, ${COLUMNAS_PAGO}`).eq("id", ordenId).in("unidad_id", c.tiendas.map((t) => t.id)).maybeSingle();
+    const o = data as unknown as (PagoDePedido & { id: string; numero: string; unidad_id: string }) | null;
+    if (!o || !esperaPago(o)) return { error: "Ese pedido ya no está esperando su pago. Actualiza la página." };
+    const texto = textoNoAparece(motivoDe(nota));
+    // Una pregunta nueva reemplaza a la anterior.
+    await cerrarNoAparece(c.supabase, o.id, c.quien.nombre);
+    await debe(c.supabase.from("rep_observaciones").insert({ orden_id: o.id, sobre: "deposito", responsable: "atc", texto, creado_por: c.quien.id, creado_por_nombre: c.quien.nombre }));
+    await avisarAlAsesor(c.supabase, { ordenId: o.id, numero: String(o.numero), tienda: c.tiendas.find((t) => t.id === o.unidad_id)!.nombre }, texto, c.quien);
+    await registrarAuditoria({ accion: "pago_adelantado_no_aparece", entidad: "ven_ordenes", entidadId: o.id, detalle: `${o.numero}: Conciliación no encuentra el pago por adelantado` });
+    return { ok: true };
+  } catch (e) {
+    return falla(e, "No se pudo guardar la pregunta.");
   }
 }
 

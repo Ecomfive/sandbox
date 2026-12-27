@@ -44,7 +44,7 @@ export interface FilaTablero {
   marcadoEn: string | null;
   grupo: string;
   posicion: number;
-  /** El cliente ya pagó («Pagado anticipado», 26 dic 2026): «todo» = no se cobra nada (`porCobrar` va en 0); «parte» = lleva varios pedidos y solo alguno está pagado. */
+  /** Pagado por adelantado (26 dic 2026): «espera» = Conciliación no confirmó el dinero y no se entrega; «todo» = no se cobra nada (`porCobrar` va en 0); «parte» = lleva varios pedidos y solo alguno está pagado. */
   prepago: Prepago;
 }
 

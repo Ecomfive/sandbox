@@ -22,7 +22,7 @@ export const FORMAS_PAGO = [
 export type FormaPago = (typeof FORMAS_PAGO)[number]["id"];
 export const esFormaPago = (v: unknown): v is FormaPago => FORMAS_PAGO.some((f) => f.id === v);
 
-/** La forma de pago de un pedido que el cliente ya pagó («Pagado anticipado»): el repartidor no la elige, la pone el sistema (26 dic 2026). */
+/** La forma de pago de un pedido que el cliente ya pagó («Pagado por adelantado» y acreditado): el repartidor no la elige, la pone el sistema (26 dic 2026). */
 export const PREVIO_PAGO = "PREVIO PAGO";
 
 /** Los motivos de un pospuesto o fallido, de lo que los repartidores anotan hoy en Envíos Delivery. */
@@ -61,7 +61,7 @@ export interface FilaPanel {
   cobrado: number | null;
   costeEnvio: number | null;
   /** «todo» = el cliente ya pagó: no se cobra nada. */
-  prepago?: "todo" | "parte" | null;
+  prepago?: "todo" | "parte" | "espera" | null;
   /** Cuántas fotos tiene (comprobante del pago o evidencia del fallido). */
   comprobantes: number;
 }

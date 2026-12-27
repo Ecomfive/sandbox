@@ -6,17 +6,20 @@ import { Badge } from "@/components/ui/badge";
 import { anilloFoco } from "@/components/ui/field";
 
 /**
- * «Pagado anticipado» (22 dic 2026; desde el 26 dic, el único botón del pago por adelantado): lo marca la asesora con el comprobante ya subido. El pedido deja de cobrarse al
- * entregar y en Shopify queda «no acreditado»: quien concilia todavía tiene que ver el dinero.
+ * «Pagado por adelantado» (22 dic 2026; desde el 27 dic, el pedido espera a Conciliación): lo marca el asesor con el pedido listo y el comprobante ya subido. Queda en espera y
+ * «no acreditado»; Despacho lo ve cuando quien concilia encuentra el dinero.
  */
 export function PagoAnticipado({
   ordenId,
   marcado,
+  enEspera,
   puede,
   alHecho,
 }: {
   ordenId: string;
   marcado: { en: string; por: string | null } | null;
+  /** Conciliación todavía no ve el dinero. */
+  enEspera: boolean;
   /** La persona edita el pedido y el pago sigue sin acreditar. */
   puede: boolean;
   /** Termina cuando la ficha ya muestra el cambio. */
@@ -37,18 +40,22 @@ export function PagoAnticipado({
       <div className="flex flex-wrap items-center gap-2">
         {marcado && (
           <>
-            <Badge tone="azul">Pagado anticipado</Badge>
+            <Badge tone={enEspera ? "warning" : "success"}>{enEspera ? "Pagado por adelantado · en espera" : "Pagado por adelantado · acreditado"}</Badge>
             {marcado.por && <span className="text-xs text-muted-foreground">{marcado.por}</span>}
           </>
         )}
         {puede && (
           <button type="button" disabled={guardando} onClick={cambiar} className={`min-h-9 rounded-md border border-border-control bg-card px-3 text-[13px] font-medium hover:bg-muted disabled:opacity-40 ${anilloFoco}`}>
-            {guardando ? "Guardando…" : marcado ? "Quitar" : "Marcar pagado anticipado"}
+            {guardando ? "Guardando…" : marcado ? "Quitar" : "Pagado por adelantado"}
           </button>
         )}
       </div>
       <p className="m-0 text-xs text-muted-foreground">
-        {marcado ? "No se cobra al entregar. Falta que Finanzas vea el dinero en el banco." : "Si el cliente ya pagó por Yappy o transferencia: sube el comprobante y márcalo. Despacho y el repartidor verán que no se cobra."}
+        {!marcado
+          ? "Si el cliente ya pagó por Yappy o transferencia: deja lista la dirección y la zona, sube el comprobante y pulsa el botón. El pedido espera a que Conciliación vea el dinero."
+          : enEspera
+            ? "Conciliación ya tiene el aviso. Despacho no ve el pedido hasta que el dinero aparezca en el banco."
+            : "El dinero ya está en el banco: no se cobra al entregar."}
       </p>
       {error && (
         <p role="alert" className="m-0 text-xs text-destructive">

@@ -1,11 +1,49 @@
-// Pagado anticipado (26 dic 2026, pedido de María José): el cliente pagó por Yappy o transferencia antes de recibir. La asesora sube el comprobante y lo marca en la ficha;
-// en Shopify solo queda «no acreditado» (el «Pagado» lo pone quien concilia, con el dinero en el banco). Desde ese momento el pedido **no se cobra al entregar**: la guía sale
-// PAGADO, el repartidor ve «No cobrar» y la guía por WhatsApp no pide plata. Aquí está la regla, en un solo lugar; pura, con prueba.
+// Pagado por adelantado (pedido de María José, 26 y 27 dic 2026): el cliente pagó por Yappy o transferencia antes de recibir. El asesor sube el comprobante y lo marca en la
+// ficha, pero **un comprobante no alcanza para despachar** (puede ser falso): el pedido queda «en espera» —también en Shopify— hasta que Conciliación ve el dinero en el banco y
+// lo acredita. Recién ahí Despacho lo ve, la guía sale PAGADO y el repartidor ve «No cobrar». Aquí está la regla, en un solo lugar; pura, con prueba.
 
-/** ¿El pedido ya está pagado y no se cobra al entregar? Alcanza con el comprobante; si un día se decide esperar a que Conciliación vea el dinero, se cambia aquí. */
-export function noSeCobra(o: { estado_pago?: unknown; pago_anticipado_en?: unknown } | null | undefined): boolean {
-  return !!o?.pago_anticipado_en || /^paid$/i.test(String(o?.estado_pago ?? ""));
+import { ADELANTADO_EN_ESPERA, cerradoPorFinanzas, ESPERA_LEVANTADA } from "./gestion-atc";
+import { etiquetasDe } from "./ordenes-finanzas";
+
+/** Dónde se trabaja: en Costa Rica y Venezuela nadie concilia todavía estos pagos. */
+export const PAIS_ADELANTADO = "PA";
+
+/** Lo que hay que leer de `ven_ordenes` para saber si un pedido espera su pago o no se cobra. */
+export const COLUMNAS_PAGO = "estado_pago, pago_anticipado_en, acreditado_en, etiquetas";
+export interface PagoDePedido {
+  estado_pago: unknown;
+  pago_anticipado_en: unknown;
+  acreditado_en: unknown;
+  /** Como se guardan («A, B») o ya separadas. */
+  etiquetas: unknown;
 }
+
+const acreditado = (o: PagoDePedido): boolean =>
+  !!o.acreditado_en || cerradoPorFinanzas(Array.isArray(o.etiquetas) ? o.etiquetas.map(String) : etiquetasDe((o.etiquetas as string | null) ?? null), (o.estado_pago as string | null) ?? null);
+
+/** ¿Está pagado por adelantado y Conciliación todavía no ve el dinero? Mientras tanto no se despacha, aunque Shopify ya diga «Pagado». */
+export const esperaPago = (o: PagoDePedido | null | undefined): boolean => !!o?.pago_anticipado_en && !acreditado(o);
+
+/** ¿El pedido ya está pagado y no se cobra al entregar? Uno por adelantado, solo cuando está acreditado. */
+export function noSeCobra(o: PagoDePedido | null | undefined): boolean {
+  if (!o) return false;
+  return o.pago_anticipado_en ? acreditado(o) : /^paid$/i.test(String(o.estado_pago ?? ""));
+}
+
+/** Lo que se le dice a quien quiere despachar un pedido en espera de su pago. */
+export const EN_ESPERA_DE_PAGO = "Está pagado por adelantado y en espera: Conciliación todavía no confirma el dinero en el banco. Cuando lo acredite, se levanta solo.";
+
+/** Ya acreditado, ¿falta que Shopify levante la espera? Con las notas del pedido de la más vieja a la más nueva: vale lo último que se dijo de ella. */
+export function faltaLevantar(notas: readonly { texto: string }[]): boolean {
+  const ultima = notas.findLast((n) => n.texto.startsWith(ESPERA_LEVANTADA) || n.texto.startsWith(ADELANTADO_EN_ESPERA));
+  return !ultima?.texto.startsWith(ESPERA_LEVANTADA);
+}
+
+/** Cómo empieza la observación de quien concilia cuando el dinero no aparece (así se reconoce para cerrarla sola). */
+export const NO_APARECE = "No encuentro en el banco el pago por adelantado";
+
+/** La observación para el asesor, con lo que quiera agregar quien concilia. */
+export const textoNoAparece = (nota: string): string => `${NO_APARECE}${nota ? `: ${nota.replace(/\.$/, "")}` : ""}. Revísalo con el cliente: si hay otro comprobante, súbelo; si no pagó, quita la marca y se cobra al entregar.`;
 
 export interface PedidoParaMarcar {
   pago_anticipado_en: string | null;
@@ -15,19 +53,31 @@ export interface PedidoParaMarcar {
   estado_entrega: string | null;
 }
 
-/** Por qué no se puede marcar «Pagado anticipado»; null si se puede. */
-export function bloqueoAlMarcar(o: PedidoParaMarcar, acreditado: boolean, comprobantes: number): string | null {
-  if (o.pago_anticipado_en) return "El pedido ya está marcado como pagado anticipado.";
+/** Lo que el asesor deja listo antes de marcarlo: la dirección, la etiqueta de ciudad o interior y el comprobante. */
+export interface ListoParaMarcar {
+  direccion: string | null;
+  confirmado: boolean;
+  comprobantes: number;
+}
+
+/** Por qué no se puede marcar «Pagado por adelantado»; null si se puede. */
+export function bloqueoAlMarcar(o: PedidoParaMarcar, acreditado: boolean, listo: ListoParaMarcar): string | null {
+  if (o.pago_anticipado_en) return "El pedido ya está marcado como pagado por adelantado.";
   if (o.estado_entrega === "cancelada") return "El pedido está anulado.";
   if (acreditado || o.acreditado_en || o.cierre_mes) return "El pago ya está acreditado.";
   if (Number(o.cod_cobrado ?? 0) > 0) return `El repartidor ya anotó que cobró $${Number(o.cod_cobrado).toFixed(2)} en este pedido: revísalo con Despacho.`;
-  if (!comprobantes) return "Sube primero el comprobante.";
+  // Ya salió o ya se preparó: no puede quedar en espera.
+  if (o.estado_entrega === "entregada" || o.estado_entrega === "devuelta") return "El pedido ya salió: el pago por adelantado se marca antes de despacharlo.";
+  if (o.estado_entrega === "en_transito") return "El pedido ya está preparado y no puede quedar en espera. Si todavía no salió, quita el «Preparado» y vuelve a marcarlo.";
+  if ((listo.direccion ?? "").trim().length < 5) return "Falta la dirección del cliente: complétala primero.";
+  if (!listo.confirmado) return "Primero confirma el pedido con su etiqueta de ciudad o interior.";
+  if (!listo.comprobantes) return "Sube primero el comprobante.";
   return null;
 }
 
 /** Por qué no se puede quitar la marca; null si se puede. */
 export function bloqueoAlQuitar(o: PedidoParaMarcar, acreditado: boolean, estadoPago: string | null): string | null {
-  if (!o.pago_anticipado_en) return "El pedido no está marcado como pagado anticipado.";
+  if (!o.pago_anticipado_en) return "El pedido no está marcado como pagado por adelantado.";
   if (acreditado || o.acreditado_en || o.cierre_mes) return "El pago ya está acreditado.";
   // Los que se marcaron cuando el botón pasaba el pedido a «Pagado» en Shopify: eso no se deshace, y sin «no acreditado» quedaría como si el dinero ya estuviera en el banco.
   if (/^paid$/i.test(estadoPago ?? "")) return "El pedido ya está «Pagado» en Shopify, y eso no se puede deshacer: lo revisa Finanzas.";
@@ -40,8 +90,8 @@ export function codAlQuitar(o: { metodo_pago: string | null; total: number | str
   return o.metodo_pago === "efectivo" && total > 0 && o.estado_entrega !== "cancelada" && o.estado_entrega !== "devuelta" ? Math.round(total * 100) / 100 : null;
 }
 
-/** Una fila de Envíos Delivery: «todo» = no se cobra nada; «parte» = lleva varios pedidos y solo alguno está pagado. */
-export type Prepago = "todo" | "parte" | null;
+/** Una fila de Envíos Delivery: «espera» = el pago no está confirmado y no se entrega; «todo» = no se cobra nada; «parte» = lleva varios pedidos y solo alguno está pagado. */
+export type Prepago = "todo" | "parte" | "espera" | null;
 
 const VIAJES_APARTE = ["CAMBIO", "RETIRO", "COMPLEMENTO"];
 
@@ -49,10 +99,11 @@ const VIAJES_APARTE = ["CAMBIO", "RETIRO", "COMPLEMENTO"];
  * Qué tan pagada está una fila, según los pedidos que lleva. Un cambio, un retiro o un complemento es otro viaje (lo que se cobra ahí no es el pedido) y lo que el
  * repartidor ya cobró se respeta.
  */
-export function prepagoDeFila(f: { estado: string | null; formaPago: string | null; cobrado: number | null }, pedidos: readonly string[], prepagados: ReadonlySet<string>): Prepago {
+export function prepagoDeFila(f: { estado: string | null; formaPago: string | null; cobrado: number | null }, pedidos: readonly string[], prepagados: ReadonlySet<string>, enEspera: ReadonlySet<string> = new Set()): Prepago {
   const forma = (f.formaPago ?? "").trim().toUpperCase();
   if (VIAJES_APARTE.includes(forma) || (f.cobrado ?? 0) > 0) return null;
   if (f.estado === "ENTREGADO" && forma && forma !== "PREVIO PAGO") return null;
+  if (f.estado !== "ENTREGADO" && pedidos.some((id) => enEspera.has(id))) return "espera";
   const pagados = pedidos.filter((id) => prepagados.has(id)).length;
   return !pagados ? null : pagados === pedidos.length ? "todo" : "parte";
 }

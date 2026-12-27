@@ -37,11 +37,11 @@ export interface FilaHoja {
   turno: string | null;
   posicion: number;
   actualizado: string | null;
-  prepago?: "todo" | "parte" | null;
+  prepago?: "todo" | "parte" | "espera" | null;
 }
 
-/** La forma de pago en la hoja: la que tiene la fila; sin ella, si el cliente ya pagó («Pagado anticipado»), lo dice, para que el repartidor no cobre (26 dic 2026). */
-export const formaEnHoja = (f: Pick<FilaHoja, "formaPago" | "prepago">): string | null => f.formaPago ?? (f.prepago === "todo" ? "PREVIO PAGO" : f.prepago === "parte" ? "UNO YA PAGADO" : null);
+/** La forma de pago en la hoja: la que tiene la fila; sin ella, si el cliente ya pagó, lo dice, para que el repartidor no cobre; con el pago por confirmar manda el aviso de no entregar (27 dic 2026). */
+export const formaEnHoja = (f: Pick<FilaHoja, "formaPago" | "prepago">): string | null => (f.prepago === "espera" ? "EN ESPERA: NO ENTREGAR" : null) ?? f.formaPago ?? (f.prepago === "todo" ? "PREVIO PAGO" : f.prepago === "parte" ? "UNO YA PAGADO" : null);
 
 export const SIN_REPARTIDOR = "Sin repartidor";
 

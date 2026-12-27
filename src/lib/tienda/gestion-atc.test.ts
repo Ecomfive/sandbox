@@ -61,6 +61,10 @@ test("vistas: por confirmar, 48 h, novedades, anulados sin motivo y sin etiqueta
   const v = (id: string) => VISTAS_ATC.find((x) => x.id === id)!;
   assert.equal(v("48h").incluye({ estado: "nuevo", etiquetas: ["por confirmar datos"], creado: "2026-11-21T10:00:00Z" }, ahora), true);
   assert.equal(v("48h").incluye({ estado: "nuevo", etiquetas: ["por confirmar datos"], creado: "2026-11-24T10:00:00Z" }, ahora), false);
+  const listo = { estado: "confirmado" as const, etiquetas: ["CIUDAD"], creado: "" };
+  assert.deepEqual([v("listos"), v("adelantados")].map((x) => x.incluye(listo, ahora)), [true, false]);
+  assert.deepEqual([v("listos"), v("adelantados")].map((x) => x.incluye({ ...listo, esperaPago: true }, ahora)), [false, true], "el que espera su pago por adelantado no está listo para despacho");
+  assert.equal(esperaLevantadaEnNotas(["Levantó la espera en Shopify: despacho ya puede prepararlo", lineaPaso("pago_adelantado", {})].map((texto) => ({ texto }))), false);
   assert.equal(v("por-confirmar").incluye({ estado: "nuevo", etiquetas: ["novedad"], creado: "" }, ahora), false);
   assert.equal(v("novedades").incluye({ estado: "nuevo", etiquetas: ["novedad"], creado: "" }, ahora), true);
   assert.equal(v("anulados-sin-motivo").incluye({ estado: "cancelado", etiquetas: ["CIUDAD"], creado: "2026-11-24T15:00:00Z" }, ahora), true);
@@ -208,9 +212,11 @@ test("«Entregado» en Shopify: con el pago de Finanzas o con un pago por adelan
   assert.equal(pagoParaEntregar(["CIUDAD", "no acreditado"], "pending", true), false, "la marca sin el «Pagado» de Shopify no alcanza");
   assert.equal(pagoParaEntregar(["CIUDAD"], "pending", false), false);
   const linea = lineaPaso("pago_adelantado", { nota: "Yappy" });
-  assert.match(linea, /Pagado anticipado.*no se cobra al entregar.*«no acreditado».*Yappy$/);
+  assert.match(linea, /^Pagado por adelantado, en espera.*«no acreditado».*Despacho no lo prepara.*Yappy$/);
   assert.doesNotMatch(linea, /marcado como pagado en Shopify/, "marcarlo ya no pasa el pedido a «Pagado» en Shopify");
   assert.match(lineaPaso("deshacer_pago_adelantado", {}), /se vuelve a cobrar/);
+  assert.match(lineaPaso("acreditar", { sinPagado: true }), /^Finanzas confirmó el pago.*«Pagado» se marca en Cobros de tiendas/);
+  assert.match(lineaPaso("acreditar", {}), /marcado como pagado/, "donde no hay Cobros de tiendas, acreditar sigue marcando «Pagado»");
 });
 
 import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico } from "./gestion-atc";

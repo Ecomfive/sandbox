@@ -8,6 +8,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
 import { marcarEntregadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
 import { sincronizarConIcomflyDeLasTiendas } from "@/lib/tienda/drop-icomfly";
+import { repasarAdelantados } from "@/lib/tienda/adelantado-servidor";
 import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
@@ -29,7 +30,8 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *     deshizo. Sin el pago confirmado, la entrega y el pago previo quedan solo en el sistema (1 dic 2026);
  *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382);
  *  5. pasa a «entregado» o «cancelado» en el sistema (Costa Rica) lo que iComfly ya cerró por Drop (16 dic 2026);
- *  6. completa una sola vez el precio de las líneas de los pedidos de diciembre (24 dic 2026; después, cada tienda se salta con una lectura).
+ *  6. deja «En espera» los pagados por adelantado que Conciliación todavía no acredita, y reintenta levantar la de los ya acreditados (27 dic 2026);
+ *  7. completa una sola vez el precio de las líneas de los pedidos de diciembre (24 dic 2026; después, cada tienda se salta con una lectura).
  */
 async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -46,6 +48,7 @@ async function atenderGet(request: Request) {
     const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 80_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
     // Antes que las guías: un pedido sin confirmar que no quedó «En espera» se puede estar preparando.
     const esperas = await reintentarEsperas(supabase, Date.now() + 40_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
+    const adelantados = await repasarAdelantados(supabase, Date.now() + 25_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     const { data: tiendas } = await supabase.from("tiendas").select("id, nombre, estado, escribe_shopify").eq("estado", "conectada").eq("escribe_shopify", true).order("nombre");
     const guias: Record<string, ResultadoGuiasSolas | { error: string }> = {};
     // Las guías se llevan hasta 3/4 del tiempo que queda, repartido entre las tiendas; el resto es para «Entregado».
@@ -65,7 +68,7 @@ async function atenderGet(request: Request) {
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
     // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
     const entregadosDrop = await iComflyEnMarcha;
-    const resumen = { monday, entregas, esperas, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {

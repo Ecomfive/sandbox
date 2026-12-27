@@ -10,9 +10,10 @@ import { anuladoPorEtiqueta, cerradoPorFinanzas, pagoSinAcreditar, TRANSPORTADOR
 import { crearMotivoAnulacion, gestionarPedidoAtc, pasoPedidoAtc, reprogramarPedidoAtc, resolverGuiaSinCargar, type ResultadoGestion } from "../gestion-actions";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
+import { EN_ESPERA_DE_PAGO, PAIS_ADELANTADO } from "@/lib/tienda/pago-anticipado";
 import { atajosFecha, hoyPanama, textoFecha } from "@/lib/tienda/programados";
 
-// «Pagado anticipado» se marca y se quita junto al comprobante (`pago-anticipado.tsx`), no aquí.
+// «Pagado por adelantado» se marca y se quita junto al comprobante (`pago-anticipado.tsx`), no aquí.
 type Abierto = AccionAtc | Exclude<PasoAtc, "pago_adelantado" | "deshacer_pago_adelantado"> | "fecha";
 
 /**
@@ -21,6 +22,8 @@ type Abierto = AccionAtc | Exclude<PasoAtc, "pago_adelantado" | "deshacer_pago_a
  *  - Asesora: confirmar (elige la zona), preparado, entregado (solo en el sistema), pagado (solo pone «no acreditado»), cancelar (solo «ANULADO/VERIFICADO», el
  *    motivo, con la zona), novedad y guía.
  *  - Finanzas: marcar pagado, con el dinero recibido; si ya está entregado, también lo marca «Entregado» en Shopify.
+ * En Panamá (27 dic 2026, pedido de María José) la entrega la registran Monday y Servientrega y el pago lo acredita Conciliación: «Marcar pagado» y «Marcar entregado» quedan como
+ * excepciones, con su porqué, y el «Pagado» de Shopify se marca en Cobros de tiendas.
  * Entregado no es pagado (1 dic 2026): Shopify e iComfly cambian la entrega solo con el pago confirmado. Cada botón deja su línea en la cronología.
  */
 export function GestionPedido({
@@ -35,6 +38,7 @@ export function GestionPedido({
   esperaLevantada = false,
   pagoPrevio,
   pagoAdelantado = false,
+  enEsperaDePago = false,
   guia,
   guiaSinCargar,
   programado,
@@ -57,8 +61,10 @@ export function GestionPedido({
   esperaLevantada?: boolean;
   /** La prueba del pago que traen Monday o Servientrega: pago previo, por confirmar. */
   pagoPrevio: string | null;
-  /** «Pagado anticipado»: el cliente pagó antes de recibir (se marca y se quita en «Comprobantes»). No se cobra al entregar. */
+  /** «Pagado por adelantado»: el cliente pagó antes de recibir (se marca y se quita en «Comprobantes»). */
   pagoAdelantado?: boolean;
+  /** Pagado por adelantado y sin acreditar: no sale a despacho hasta que Conciliación vea el dinero (27 dic 2026). */
+  enEsperaDePago?: boolean;
   guia: string | null;
   /** La guía de SISCORE que no entró sola en Shopify (o cuyo aviso al cliente no salió), con el motivo (24 nov 2026). */
   guiaSinCargar?: { guia: string; motivo: string } | null;
@@ -101,6 +107,7 @@ export function GestionPedido({
     };
   }, [abierta]);
 
+  const enPanama = codigoPais === PAIS_ADELANTADO;
   const zonas = ZONAS_ATC[codigoPais] ?? ZONAS_ATC.PA;
   const zonaActual = zonaAtc(etiquetas);
   const motivoActual = motivoAtc(etiquetas);
@@ -119,11 +126,13 @@ export function GestionPedido({
     : entregadoYa
       ? pagado
         ? { texto: "Cerrado: entregado y pagado", tono: "exito" as const }
-        : { texto: pagoAdelantado ? "Entregado · pagado por adelantado, falta acreditar" : hayPrevio ? "Entregado · pago previo, por confirmar" : "Entregado · falta el pago", tono: "aviso" as const }
+        : { texto: enPanama || pagoAdelantado ? "Entregado · por acreditar" : hayPrevio ? "Entregado · pago previo, por confirmar" : "Entregado · falta el pago", tono: "aviso" as const }
       : conNovedad(etiquetas)
         ? { texto: programado ? `Novedad: lo quiere para el ${textoFecha(programado.fecha, hoy)}` : "Novedad: el cliente pidió esperar", tono: "aviso" as const }
-        : pagado || pagoAdelantado || pagoSinAcreditar(etiquetas)
-          ? { texto: pagado ? "Pagado por adelantado · falta entregar" : pagoAdelantado ? "Pagado anticipado, por acreditar · falta entregar" : "Pago por acreditar · falta entregar", tono: "aviso" as const }
+        : enEsperaDePago
+          ? { texto: "Pagado por adelantado · en espera", tono: "aviso" as const }
+        : pagado || pagoSinAcreditar(etiquetas)
+          ? { texto: pagado ? "Pagado por adelantado · no se cobra, falta entregar" : "Pago por acreditar · falta entregar", tono: "aviso" as const }
           : !confirmado
             ? { texto: "Por confirmar datos", tono: "aviso" as const }
             : { texto: `${preparado ? "Preparado" : "Confirmado"} · ${zonaActual}${guia ? ` · guía ${guia}` : ""}`, tono: "neutro" as const };
@@ -259,20 +268,24 @@ export function GestionPedido({
   const reportado = pagoSinAcreditar(etiquetas);
   const pagadoShopify = /^paid$/i.test(estadoPago ?? "");
   const pagarBoton = pagado
-    ? hecho("pagado", "Pagado", "«Pagado» no se puede quitar en Shopify")
+    ? pagadoShopify
+      ? hecho("pagado", "Pagado", "«Pagado» no se puede quitar en Shopify")
+      : hecho("pagado", "Acreditado", "El «Pagado» de Shopify se marca en Cobros de tiendas")
     : finanzas
       ? anulado
         ? null
-        : boton("acreditar", "Marcar pagado")
+        : boton("acreditar", enPanama ? "Acreditar" : "Marcar pagado")
+      : enPanama
+        ? enEsperaDePago && !soloFinanzas && !anulado
+          ? hecho("pagado", "Pagado por adelantado · en espera", "Se quita en «Comprobantes»")
+          : null
       : pagadoShopify
-        ? hecho("pagado", pagoAdelantado ? "Pagado anticipado · por acreditar" : "Pagado · por acreditar", "«Pagado» no se puede quitar en Shopify")
+        ? hecho("pagado", "Pagado · por acreditar", "«Pagado» no se puede quitar en Shopify")
         : soloFinanzas || anulado
           ? null
-          : pagoAdelantado
-            ? hecho("pagado", "Pagado anticipado · por acreditar", "Se quita en «Comprobantes»")
-            : reportado
-              ? hecho("pagado", "Pagado · por acreditar", "", "deshacer_reportar_pago")
-              : boton("reportar_pago", "Marcar pagado");
+          : reportado
+            ? hecho("pagado", "Pagado · por acreditar", "", "deshacer_reportar_pago")
+            : boton("reportar_pago", "Marcar pagado");
   if (soloFinanzas) {
     if (pagarBoton) botones.push(pagarBoton);
   } else if (!anulado) {
@@ -286,7 +299,9 @@ export function GestionPedido({
           : boton(
               "levantar_espera",
               "Levantar espera",
-              conNovedad(etiquetas)
+              enEsperaDePago
+                ? EN_ESPERA_DE_PAGO
+                : conNovedad(etiquetas)
                 ? "El pedido está en novedad: confírmalo con «Marcar confirmado»"
                 : zonaActual
                   ? undefined
@@ -299,9 +314,9 @@ export function GestionPedido({
     botones.push(
       preparado
         ? hecho("preparado", "Preparado", deDrop ? "Lo preparó Drop" : entregadoYa ? "Para deshacerlo, quita primero el «Entregado»" : "Ya tiene un final registrado", !deDrop && estadoEntrega === "en_transito" && !entregadoYa ? "deshacer_preparado" : undefined)
-        : boton("preparado", "Marcar preparado", deDrop ? "En Costa Rica lo prepara Drop: se marca solo cuando Drop carga la guía" : confirmado ? undefined : "Primero marca el pedido como confirmado"),
+        : boton("preparado", "Marcar preparado", deDrop ? "En Costa Rica lo prepara Drop: se marca solo cuando Drop carga la guía" : enEsperaDePago ? EN_ESPERA_DE_PAGO : confirmado ? undefined : "Primero marca el pedido como confirmado"),
     );
-    botones.push(
+    if (entregadoYa || !enPanama) botones.push(
       entregadoYa
         ? hecho(
             "entregado",
@@ -325,12 +340,17 @@ export function GestionPedido({
     otros.push(boton("anular", motivoActual ? "Cambiar motivo" : "Poner motivo", undefined, true));
   }
   // Lo demás del recorrido.
+  // Las excepciones de Panamá: lo que normalmente registran Monday, Servientrega o Conciliación.
+  if (!soloFinanzas && enPanama && !anulado) {
+    if (preparado && !entregadoYa) otros.push(boton("entregado", "Marcar entregado (excepción)", undefined, true));
+    if (!finanzas && !pagado && !pagoAdelantado && !pagadoShopify) otros.push(reportado ? boton("deshacer_reportar_pago", "Quitar «no acreditado»", undefined, true) : boton("reportar_pago", "Marcar pagado (excepción)", undefined, true));
+  }
   if (!soloFinanzas && finanzas && !anulado && reportado && !pagoAdelantado && !pagadoShopify) otros.push(boton("deshacer_reportar_pago", "Quitar «no acreditado»", undefined, true));
   if (!soloFinanzas && !anulado && !entregadoYa) {
     if (!conNovedad(etiquetas)) otros.push(boton("novedad", "Novedad", undefined, true));
     else otros.push(boton("fecha", programado ? "Cambiar fecha" : "Poner fecha", undefined, true));
     if (confirmado) otros.push(<span key="zona">{boton("confirmar", "Cambiar zona", undefined, true)}</span>);
-    if (confirmado && interior) otros.push(boton("guia", guia ? "Cambiar guía" : "Cargar guía", undefined, true));
+    if (confirmado && interior) otros.push(boton("guia", guia ? "Cambiar guía" : "Cargar guía", enEsperaDePago ? EN_ESPERA_DE_PAGO : undefined, true));
   }
 
   // El árbol del manual: se baja por las preguntas y se detiene en el primer sí.
@@ -344,7 +364,7 @@ export function GestionPedido({
 
   const textoNota: Record<Abierto, string> = {
     levantar_espera: "Nota para la cronología (opcional)",
-    reportar_pago: "Cómo pagó o la referencia (opcional, queda en la cronología)",
+    reportar_pago: enPanama ? "Por qué lo marcas a mano (queda en la cronología)" : "Cómo pagó o la referencia (opcional, queda en la cronología)",
     deshacer_reportar_pago: "Por qué se quita (opcional, queda en la cronología)",
     preparado: "Nota para la cronología (opcional)",
     deshacer_preparado: "Por qué se quita (opcional, queda en la cronología)",
@@ -355,7 +375,7 @@ export function GestionPedido({
     fecha: "Qué dijo el cliente (opcional, queda en la cronología)",
     anular: "Por qué se anula (queda en la cronología)",
     guia: "Nota para la cronología (opcional)",
-    entregado: "Evidencia de la entrega (opcional): qué reportó Servientrega o el repartidor",
+    entregado: enPanama ? "Por qué lo marcas a mano: qué reportó el repartidor o Servientrega" : "Evidencia de la entrega (opcional): qué reportó Servientrega o el repartidor",
     deshacer_entregado: "Por qué se quita (opcional, queda en la cronología)",
     acreditar: "Referencia del depósito (opcional)",
   };
@@ -374,7 +394,7 @@ export function GestionPedido({
     guia: "Cargar guía en Shopify",
     entregado: "Marcar entregado",
     deshacer_entregado: "Quitar el «Entregado»",
-    acreditar: "Marcar pagado en Shopify",
+    acreditar: enPanama ? "Acreditar" : "Marcar pagado en Shopify",
   };
 
   return (
@@ -618,8 +638,8 @@ export function GestionPedido({
           {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan la etiqueta de cancelado y el motivo, y vuelven las etiquetas que tenía.</p>}
           {abierta === "acreditar" && (
             <p className="m-0 text-xs text-muted-foreground">
-              Solo con el dinero ya recibido: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer.
-              {entregado && !entregadoShopify && " Como ya está entregado, también lo marca «Entregado» en Shopify y al cliente le llega el mensaje de iComfly (si se entregó hace 7 días o menos)."}
+              {enPanama ? "Solo con el dinero ya en el banco: pone «acreditado» en Shopify. El «Pagado» se marca después, en Cobros de tiendas." : "Solo con el dinero ya recibido: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer."}
+              {!enPanama && entregado && !entregadoShopify && " Como ya está entregado, también lo marca «Entregado» en Shopify y al cliente le llega el mensaje de iComfly (si se entregó hace 7 días o menos)."}
               {pagoPrevio && <> Pago previo registrado — {pagoPrevio}.</>}
             </p>
           )}
@@ -631,7 +651,7 @@ export function GestionPedido({
               onChange={(e) => setNota(e.target.value)}
               rows={2}
               maxLength={500}
-              required={abierta === "novedad" || abierta === "anular"}
+              required={abierta === "novedad" || abierta === "anular" || (enPanama && (abierta === "reportar_pago" || abierta === "entregado"))}
               placeholder={abierta === "novedad" ? "Ej.: consulta con su esposo, responde mañana" : abierta === "anular" ? "Ej.: no contestó 3 mensajes ni 2 llamadas" : ""}
               className={`${fieldClassSm} h-auto py-1.5`}
             />

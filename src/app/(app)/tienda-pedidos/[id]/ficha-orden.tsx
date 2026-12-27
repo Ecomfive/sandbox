@@ -36,6 +36,7 @@ import { ComprobantesPedido } from "./comprobantes-pedido";
 import { PagoAnticipado } from "@/components/reporteria/pago-anticipado";
 import { BotonAbrirSiscore } from "./abrir-siscore";
 import { ActualizarRastreo } from "@/components/tienda/rastreo-cr";
+import { esperaPago, PAIS_ADELANTADO } from "@/lib/tienda/pago-anticipado";
 import { cerradoPorFinanzas, entregaManual, esperaLevantada, esperaLevantadaEnNotas, etiquetasFijas } from "@/lib/tienda/gestion-atc";
 import { cambiarEtiquetasPedido } from "../etiquetas-actions";
 import { ETIQUETA_CONFIRMADA, esConfirmada } from "@/lib/tienda/etiquetas-shopify";
@@ -387,6 +388,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
   const [cambiando, startCambio] = useTransition();
   const zona = zonaDeEtiquetas(etiquetas.join(", "));
   const esc = orden.escritura;
+  const enEsperaDePago = esperaPago({ estado_pago: o.estado_pago, pago_anticipado_en: orden.pagoAdelantado?.en, acreditado_en: orden.pagoAdelantado?.acreditadoEn, etiquetas });
   const confirmada = esConfirmada(etiquetas);
   // Con el manual ATC (24 nov 2026) la gestión va por los botones de «Gestión»: abajo no sale el «Confirmar pedido» de antes. A mano se puede poner y
   // quitar cualquier etiqueta (3 dic 2026).
@@ -806,7 +808,8 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                 key={`pa-${orden.id}`}
                 ordenId={orden.id}
                 marcado={orden.pagoAdelantado ?? null}
-                puede={conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "cancelada" && !cerradoPorFinanzas(etiquetas, o.estado_pago ?? null) && !(orden.pagoAdelantado && /^paid$/i.test(o.estado_pago ?? ""))}
+                enEspera={enEsperaDePago}
+                puede={codigoPais === PAIS_ADELANTADO && conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "cancelada" && !cerradoPorFinanzas(etiquetas, o.estado_pago ?? null) && !(orden.pagoAdelantado && /^paid$/i.test(o.estado_pago ?? ""))}
                 alHecho={alHecho}
               />
             </Seccion>
@@ -875,6 +878,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   esperaLevantada={esperaLevantadaEnNotas(orden.notas) || esperaLevantada(orden.eventos)}
                   pagoPrevio={orden.pagoPrevio ?? null}
                   pagoAdelantado={!!orden.pagoAdelantado}
+                  enEsperaDePago={enEsperaDePago}
                   guia={o.guia ?? null}
                   guiaSinCargar={orden.guiaSinCargar ?? null}
                   programado={orden.programado ?? null}

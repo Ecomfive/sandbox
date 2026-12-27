@@ -8,7 +8,7 @@ const FUERA = new Set(["preparacion", "verificado"]);
 export const EDITABLES_FICHA: (CampoEditable & { columna: keyof ManualRep })[] = EDITABLES.filter((e) => !FUERA.has(e.columna)) as (CampoEditable & { columna: keyof ManualRep })[];
 export const editableDeFicha = (columna: unknown) => EDITABLES_FICHA.find((e) => e.columna === columna) ?? null;
 
-const EXTRA: Record<string, string> = { acreditado: "Acreditación", cierre_mes: "Cierre del mes", pago_anticipado: "Pago anticipado", preparacion: "Preparación", verificado: "Verificado" };
+const EXTRA: Record<string, string> = { acreditado: "Acreditación", cierre_mes: "Cierre del mes", pago_anticipado: "Pago por adelantado", preparacion: "Preparación", verificado: "Verificado" };
 export const nombreDeCampo = (columna: string) => EDITABLES_FICHA.find((e) => e.columna === columna)?.etiqueta ?? EXTRA[columna] ?? columna;
 
 export const comoTexto = (v: unknown) => (v === null || v === undefined || v === "" ? null : typeof v === "boolean" ? (v ? "Sí" : "No") : String(v));

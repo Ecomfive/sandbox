@@ -263,3 +263,41 @@ test("sin dirección de envío (retiro en tienda) solo se cambia el teléfono de
   assert.equal(hecho.inputs[0].phone, "+50764641958");
   await assert.rejects(() => cambiarTelefonoEnShopify(app, "#2903", "6464-1958"), /formato válido/);
 });
+
+/** Un Shopify donde los envíos del pedido están como diga `estados`; guarda las notas de las esperas que se piden. */
+function shopifyConEnvios(t: { after: (f: () => void) => void }, estados: string[]) {
+  const original = globalThis.fetch;
+  const notas: string[] = [];
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const responder = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(url).includes("/oauth/access_token")) return responder({ access_token: "prueba", scope: "write_orders,write_merchant_managed_fulfillment_orders", expires_in: 3600 });
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { hold?: { reasonNotes: string } } };
+    if (query.includes("fulfillmentOrders(first")) return responder({ data: { order: { fulfillmentOrders: { nodes: estados.map((status, i) => ({ id: `gid://shopify/FulfillmentOrder/${i}`, status })) } } } });
+    if (query.includes("{ id tags }")) return responder({ data: { order: { id: "gid://shopify/Order/1", tags: [] } } });
+    notas.push(variables.hold?.reasonNotes ?? "");
+    return responder({ data: { fulfillmentOrderHold: { userErrors: [] } } });
+  }) as typeof fetch;
+  return notas;
+}
+
+test("un pago por adelantado deja el pedido «En espera» y dice por qué", async (t) => {
+  const { retenerPorPagoEnShopify } = await import("./escribir-shopify");
+  const app = { tienda: "Prueba", dominio: "prueba-retener.myshopify.com", clientId: "abcdefghijkl", clientSecret: "x" };
+  const notas = shopifyConEnvios(t, ["CLOSED", "OPEN"]);
+  assert.equal(await retenerPorPagoEnShopify(app, "#301", "gid://shopify/Order/301"), 1);
+  assert.equal(notas.length, 1);
+  assert.match(notas[0], /Pagado por adelantado/);
+});
+
+test("uno que ya estaba «En espera» no se vuelve a poner; uno ya preparado no se da por retenido", async (t) => {
+  const { retenerPorPagoEnShopify } = await import("./escribir-shopify");
+  const app = (d: string) => ({ tienda: "Prueba", dominio: `${d}.myshopify.com`, clientId: "abcdefghijkl", clientSecret: "x" });
+  const notas = shopifyConEnvios(t, ["ON_HOLD"]);
+  assert.equal(await retenerPorPagoEnShopify(app("prueba-ya"), "#302", "gid://shopify/Order/302"), 0);
+  assert.deepEqual(notas, []);
+  shopifyConEnvios(t, ["CLOSED"]);
+  await assert.rejects(() => retenerPorPagoEnShopify(app("prueba-salio"), "#303", "gid://shopify/Order/303"), /no puede quedar en espera/);
+});

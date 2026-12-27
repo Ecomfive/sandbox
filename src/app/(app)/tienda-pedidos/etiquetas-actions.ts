@@ -2,6 +2,7 @@
 
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
+import { EN_ESPERA_DE_PAGO, esperaPago } from "@/lib/tienda/pago-anticipado";
 import { cambiarEtiquetasEnShopify, liberarEsperaEnShopify, pedidoEnShopify } from "@/lib/tienda/escribir-shopify";
 import { ESPERA_LEVANTADA, MODULOS_FINANZAS, bloqueoDeCancelarConEtiquetas, cambioDeDineroBloqueado, debeLevantarEsperaAlEtiquetar, etiquetasFijas, lineaSinEsperaLevantada, zonaAtc } from "@/lib/tienda/gestion-atc";
 import { limpiarEtiqueta, planCambio, textoCambio } from "@/lib/tienda/etiquetas-shopify";
@@ -107,7 +108,10 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
   };
   // Si con este cambio el pedido pasa a «Confirmado» (zona, sin «por confirmar datos»), también se levanta la espera de Shopify, como hace «Marcar confirmado» (16 dic 2026).
   // Va a la vez que lo demás para no hacer esperar a la asesora; si Shopify no la suelta, queda dicho en la nota y en el aviso.
-  const levantar = debeLevantarEsperaAlEtiquetar(antes, final, o.estado_entrega as string | null);
+  // Uno pagado por adelantado sin acreditar sigue en espera (27 dic 2026).
+  const listo = debeLevantarEsperaAlEtiquetar(antes, final, o.estado_entrega as string | null);
+  const retenido = esperaPago({ ...o, etiquetas: final });
+  const levantar = listo && !retenido;
   const espera: Promise<string | null> = levantar
     ? liberarEsperaEnShopify(app, String(o.numero ?? "")).then(() => null, (e: unknown) => (e instanceof Error ? e.message : "Shopify no levantó la espera."))
     : Promise.resolve(null);
@@ -117,7 +121,7 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
     guardarEvento(),
     registrarAuditoria({ accion: "etiquetas_shopify", entidad: "ven_ordenes", entidadId: o.id as string, detalle: `${tienda.nombre} ${o.numero ?? ""}: ${detalle}`.slice(0, 500) }),
   ]);
-  let avisoEspera: string | undefined;
+  let avisoEspera: string | undefined = listo && retenido ? EN_ESPERA_DE_PAGO : undefined;
   if (levantar) {
     const fallo = await espera;
     const zona = zonaAtc(final);

@@ -185,7 +185,7 @@ export function MiRuta({
                     <span className="rounded-full bg-primario-suave px-2 py-0.5 text-[11px] font-semibold text-[#5b2386]">{(p.tienda ?? "Sin tienda").toUpperCase()}</span>
                     {p.seccion !== "ruta" && <PastillaEstado estado={p.estado} />}
                   </span>
-                  <b className="text-[15px]">{p.prepago === "todo" ? "No cobrar" : plata(monto)}</b>
+                  <b className="text-[15px]">{p.prepago === "espera" ? "No entregar" : p.prepago === "todo" ? "No cobrar" : plata(monto)}</b>
                 </span>
                 <span className="truncate text-[13px] text-[#3f3f46]">{p.productos.length ? `${p.productos[0]}${p.productos.length > 1 ? ` +${p.productos.length - 1}` : ""}` : "Productos: en la ficha del pedido"}</span>
                 {p.seccion === "ruta" && dia === hoy && <span className={`self-start rounded-md px-1.5 py-px text-[11px] font-semibold ${p.llamada?.resultado === "espera" ? "bg-primario text-white" : "bg-primario-suave text-[#5b2386]"}`}>{textoLlamada(p.llamada)}</span>}

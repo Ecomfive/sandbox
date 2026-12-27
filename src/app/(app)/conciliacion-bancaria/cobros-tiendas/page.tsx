@@ -2,6 +2,7 @@ import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { acreditadosAMano, cargarAdelantados } from "@/lib/conciliacion/adelantados";
 import { COBROS_DESDE } from "@/lib/conciliacion/cobros-tiendas";
 import { MODULO_COBROS, tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
 import { cargarCobros, SIN_MIGRACION_COBROS } from "@/lib/conciliacion/cobros-tiendas-datos";
@@ -43,16 +44,23 @@ export default async function CobrosTiendasPage({ searchParams }: { searchParams
   const meses = mesesDeReporteria(hoy).filter((m) => m >= COBROS_DESDE.slice(0, 7));
   const pedido = suya ? String(suya.fecha).slice(0, 7) : mesElegido(sp.mes, hoy);
   const mes = meses.includes(pedido) ? pedido : meses[0];
-  const [datos, pendientes] = await Promise.all([cargarCobros(supabase, tiendas, cuentas, mes), pendientesDeCobro(supabase, tiendas)]);
+  const datos = await cargarCobros(supabase, tiendas, cuentas, mes);
   if ("faltaMigracion" in datos) return aviso(SIN_MIGRACION_COBROS);
+  const [pendientes, adelantados, aMano] = await Promise.all([pendientesDeCobro(supabase, tiendas), cargarAdelantados(supabase, tiendas), acreditadosAMano(supabase, tiendas)]);
+  // El aviso de la campana abre los pagos por adelantado, con su pedido de primero.
+  const verAdelantados = sp.ver === "adelantados";
+  const primero = verAdelantados && typeof sp.pedido === "string" ? sp.pedido : null;
 
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Cobros de tiendas" oculto />
       <CobrosTiendas
-        key={mes}
+        key={`${mes}|${verAdelantados}|${primero ?? ""}`}
         datos={datos}
         pendientes={pendientes}
+        adelantados={[...adelantados].sort((a, b) => Number(b.ordenId === primero) - Number(a.ordenId === primero))}
+        aMano={aMano}
+        abrirAdelantados={verAdelantados}
         cuentas={cuentas}
         tiendas={tiendas}
         mes={mes}

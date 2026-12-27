@@ -79,6 +79,11 @@ function Foto({ id, foto, alElegir, texto, tieneGuardadas }: { id: string; foto:
   );
 }
 
+/** El cliente dice que pagó por adelantado, pero nadie ha visto el dinero (27 dic 2026). */
+const AvisoEspera = () => (
+  <p role="alert" className="m-0 rounded-xl border border-destructive bg-white px-3.5 py-3 text-[13px] font-semibold text-destructive">Pago en espera: no lo entregues todavía. Pregunta a Despacho.</p>
+);
+
 /** Una entrega con varios pedidos, y solo alguno pagado: el monto lo confirma Despacho. */
 const AvisoParte = () => (
   <p className="m-0 rounded-xl border border-primario bg-primario-suave px-3.5 py-3 text-[13px] font-semibold text-[#5b2386]">Uno de los pedidos de esta entrega ya está pagado: pregunta a Despacho cuánto cobrar.</p>
@@ -156,6 +161,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
       ) : (
         <>
           {pedido.prepago === "parte" && <AvisoParte />}
+        {pedido.prepago === "espera" && <AvisoEspera />}
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2 p-0 text-xs font-semibold text-[#3f3f46]">¿Cómo pagó el cliente?</legend>
             <div className="grid grid-cols-2 gap-2">
@@ -450,6 +456,7 @@ export function FichaPedidoRepartidor({
         </section>
 
         {pedido.prepago === "parte" && <AvisoParte />}
+        {pedido.prepago === "espera" && <AvisoEspera />}
 
         <section className="flex flex-col gap-2.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
           <div className="flex flex-col gap-0.5">

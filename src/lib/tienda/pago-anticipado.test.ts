@@ -1,26 +1,64 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, noSeCobra, prepagoDeFila, type PedidoParaMarcar } from "./pago-anticipado";
+import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, esperaPago, faltaLevantar, NO_APARECE, noSeCobra, prepagoDeFila, textoNoAparece, type PedidoParaMarcar } from "./pago-anticipado";
 
 const PEDIDO: PedidoParaMarcar = { pago_anticipado_en: null, acreditado_en: null, cierre_mes: null, cod_cobrado: null, estado_entrega: "pendiente" };
 const FILA = { estado: null, formaPago: null, cobrado: null };
 
-test("no se cobra lo pagado en Shopify ni lo marcado como pagado anticipado", () => {
-  assert.equal(noSeCobra({ estado_pago: "PENDING", pago_anticipado_en: null }), false);
-  assert.equal(noSeCobra({ estado_pago: "PENDING", pago_anticipado_en: "2026-12-28T15:00:00Z" }), true);
-  assert.equal(noSeCobra({ estado_pago: "PAID", pago_anticipado_en: null }), true);
-  assert.equal(noSeCobra({ estado_pago: "partially_paid" }), false);
-  assert.equal(noSeCobra(null), false);
+const PAGO = { estado_pago: "PENDING", pago_anticipado_en: null, acreditado_en: null, etiquetas: "CONFIRMADO, CIUDAD" };
+const EN = "2026-12-28T15:00:00Z";
+
+test("un pago por adelantado espera a que Conciliación lo acredite, aunque Shopify ya diga «Pagado»", () => {
+  const marcado = { ...PAGO, pago_anticipado_en: EN, etiquetas: "CONFIRMADO, CIUDAD, no acreditado" };
+  // Con solo el comprobante: en espera, y no se da por pagado.
+  assert.deepEqual([esperaPago(marcado), noSeCobra(marcado)], [true, false]);
+  assert.deepEqual([esperaPago({ ...marcado, estado_pago: "PAID" }), noSeCobra({ ...marcado, estado_pago: "PAID" })], [true, false]);
+  // Sin la etiqueta sigue esperando: quitarla a mano no lo libera.
+  assert.equal(esperaPago({ ...marcado, etiquetas: ["CONFIRMADO", "CIUDAD"] }), true);
+  // Acreditado: se libera y no se cobra.
+  assert.deepEqual([esperaPago({ ...marcado, etiquetas: "CIUDAD, acreditado" }), noSeCobra({ ...marcado, etiquetas: "CIUDAD, acreditado" })], [false, true]);
+  assert.deepEqual([esperaPago({ ...marcado, acreditado_en: "2026-12-28" }), noSeCobra({ ...marcado, acreditado_en: "2026-12-28" })], [false, true]);
 });
 
-test("marcar exige el comprobante y que nadie haya cobrado ni acreditado", () => {
-  assert.equal(bloqueoAlMarcar(PEDIDO, false, 1), null);
-  assert.match(bloqueoAlMarcar(PEDIDO, false, 0)!, /comprobante/);
-  assert.match(bloqueoAlMarcar(PEDIDO, true, 1)!, /acreditado/);
-  assert.match(bloqueoAlMarcar({ ...PEDIDO, cierre_mes: "CIERRE DIC-2026" }, false, 1)!, /acreditado/);
-  assert.match(bloqueoAlMarcar({ ...PEDIDO, cod_cobrado: 32.9 }, false, 1)!, /\$32\.90/);
-  assert.match(bloqueoAlMarcar({ ...PEDIDO, estado_entrega: "cancelada" }, false, 1)!, /anulado/);
-  assert.match(bloqueoAlMarcar({ ...PEDIDO, pago_anticipado_en: "x" }, false, 1)!, /ya está marcado/);
+test("un contra entrega no espera a nadie y se cobra, salvo que Shopify ya lo tenga pagado", () => {
+  assert.deepEqual([esperaPago(PAGO), noSeCobra(PAGO)], [false, false]);
+  assert.equal(noSeCobra({ ...PAGO, estado_pago: "PAID" }), true);
+  assert.equal(noSeCobra({ ...PAGO, estado_pago: "partially_paid" }), false);
+  assert.deepEqual([esperaPago(null), noSeCobra(null)], [false, false]);
+});
+
+test("una espera que Shopify no soltó se vuelve a intentar; una ya levantada, no", () => {
+  const n = (...t: string[]) => t.map((texto) => ({ texto }));
+  const espera = "Pagado por adelantado, en espera: con comprobante";
+  assert.equal(faltaLevantar(n("Levantó la espera en Shopify: zona bien", espera)), true);
+  assert.equal(faltaLevantar(n(espera, "Etiquetas puestas, pero Shopify NO levantó la espera: x")), true);
+  assert.equal(faltaLevantar(n(espera, "Levantó la espera en Shopify: el pago por adelantado quedó acreditado", "otra nota")), false);
+});
+
+test("la pregunta al asesor se reconoce por cómo empieza", () => {
+  assert.ok(textoNoAparece("").startsWith(NO_APARECE));
+  assert.match(textoNoAparece("busqué el 26 y el 27."), /: busqué el 26 y el 27\. Revísalo/);
+});
+
+const LISTO = { direccion: "Calle 50, edificio azul", confirmado: true, comprobantes: 1 };
+
+test("marcar exige el pedido listo, el comprobante y que nadie haya cobrado ni acreditado", () => {
+  assert.equal(bloqueoAlMarcar(PEDIDO, false, LISTO), null);
+  assert.equal(bloqueoAlMarcar({ ...PEDIDO, estado_entrega: null }, false, LISTO), null);
+  assert.match(bloqueoAlMarcar(PEDIDO, false, { ...LISTO, comprobantes: 0 })!, /comprobante/);
+  assert.match(bloqueoAlMarcar(PEDIDO, false, { ...LISTO, direccion: " " })!, /dirección/);
+  assert.match(bloqueoAlMarcar(PEDIDO, false, { ...LISTO, confirmado: false })!, /ciudad o interior/);
+  assert.match(bloqueoAlMarcar(PEDIDO, true, LISTO)!, /acreditado/);
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, cierre_mes: "CIERRE DIC-2026" }, false, LISTO)!, /acreditado/);
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, cod_cobrado: 32.9 }, false, LISTO)!, /\$32\.90/);
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, estado_entrega: "cancelada" }, false, LISTO)!, /anulado/);
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, pago_anticipado_en: "x" }, false, LISTO)!, /ya está marcado/);
+});
+
+test("lo que ya salió o se preparó no puede quedar en espera", () => {
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, estado_entrega: "en_transito" }, false, LISTO)!, /Preparado/);
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, estado_entrega: "entregada" }, false, LISTO)!, /ya salió/);
+  assert.match(bloqueoAlMarcar({ ...PEDIDO, estado_entrega: "devuelta" }, false, LISTO)!, /ya salió/);
 });
 
 test("quitar la marca: no si Shopify ya dice «Pagado» ni si se acreditó", () => {
@@ -50,4 +88,10 @@ test("la fila del repartidor: todo, parte o nada", () => {
   assert.equal(prepagoDeFila({ estado: "ENTREGADO", formaPago: "EFECTIVO", cobrado: 20 }, ["a"], pagados), null);
   assert.equal(prepagoDeFila({ estado: "ENTREGADO", formaPago: "YAPPY", cobrado: null }, ["a"], pagados), null);
   assert.equal(prepagoDeFila({ estado: "ENTREGADO", formaPago: "PREVIO PAGO", cobrado: null }, ["a"], pagados), "todo");
+  // Un pago sin confirmar manda: la fila no se entrega todavía.
+  const espera = new Set(["z"]);
+  assert.equal(prepagoDeFila(FILA, ["z"], pagados, espera), "espera");
+  assert.equal(prepagoDeFila(FILA, ["a", "z"], pagados, espera), "espera");
+  assert.equal(prepagoDeFila({ ...FILA, formaPago: "CAMBIO" }, ["z"], pagados, espera), null);
+  assert.equal(prepagoDeFila({ estado: "ENTREGADO", formaPago: "EFECTIVO", cobrado: 20 }, ["z"], pagados, espera), null);
 });

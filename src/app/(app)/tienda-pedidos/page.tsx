@@ -1,5 +1,6 @@
 import { PreguntasReporteria } from "@/components/reporteria/preguntas";
 import { observacionesAbiertas } from "@/lib/reporteria/datos";
+import { pagosAdelantados } from "@/lib/tienda/adelantado-servidor";
 import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -55,7 +56,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes iban una detrás de otra después de los pedidos.
   const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion);
   const hoy = hoyPanama();
-  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega, preguntas] = await Promise.all([
+  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega, adelantados, preguntas] = await Promise.all([
     leyendoPedidos,
     ids.length
       ? supabase
@@ -93,6 +94,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     // «En Servientrega sin entregar» (11 dic 2026): con guía y sin entregar, de las tiendas que se miran; no depende del periodo.
     // En Costa Rica no hay Servientrega (el despacho es Drop).
     pais.codigo === PAIS_DE_DROP || pais.codigo === PAIS_DE_LILIBOT ? Promise.resolve([]) : pedidosEnServientrega(supabase, ids, hoy),
+    // Los pagados por adelantado que esperan a Conciliación (27 dic 2026): no están listos para despacho.
+    pagosAdelantados(supabase),
     // Lo que la Reportería le pregunta a ATC, de las tiendas que la persona puede ver (26 dic 2026: a la vez que lo demás, no después).
     leyendoPedidos.then((r) => observacionesAbiertas(supabase, tiendas.flatMap((t) => r.fuente.unidadDe.get(t.id) ?? []), "atc")),
   ]);
@@ -102,6 +105,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     if (p.estado === "en_camino" && entregas) p.entrega = entregas[1].get(p.id) ?? entregas[0].get(p.id) ?? null;
     p.guiaSinCargar = sinCargar.get(p.id) ?? null;
     p.novedadServientrega = novedades.get(p.id) ?? null;
+    p.esperaPago = adelantados.enEspera.has(p.id);
     p.postventa = etiquetaPostventa(casos.get(p.id));
   }
   return (
