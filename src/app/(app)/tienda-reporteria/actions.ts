@@ -7,7 +7,6 @@
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pasoPedidoAtc } from "@/app/(app)/tienda-pedidos/gestion-actions";
-import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { diaEnPanama } from "@/lib/dia-panama";
@@ -15,6 +14,7 @@ import { guardarCobros, validarCobro } from "@/lib/conciliacion/guardar";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
+import { anotarCambio } from "@/lib/reporteria/anotar";
 import { esResponsable } from "@/lib/reporteria/cobros";
 import { MODULO_ACREDITAR, MODULO_REPORTERIA, permisosRep } from "@/lib/reporteria/contexto";
 import { cambiosAMano, cargarMes, observacionesDe, SIN_MIGRACION, type CambioRep } from "@/lib/reporteria/datos";
@@ -55,19 +55,6 @@ async function pedidoDe(supabase: SupabaseClient, usuario: UsuarioActual, ordenI
   if (pais?.codigo !== "PA" || !puedeVerPais(usuario.paisesPermitidos, "PA")) return null;
   if (!puedeVerUnidad(await cargarTiendasPermitidas(), u.id)) return null;
   return { id: String(o.id), numero: String(o.numero), unidad: u.id, fila: o };
-}
-
-async function anotarCambio(supabase: SupabaseClient, usuario: { id: string | null; nombre: string | null }, ordenId: string, campo: string, antes: unknown, despues: unknown, motivo: string | null, autorizo: string | null = null) {
-  await supabase.from("ven_orden_ediciones").insert({
-    orden_id: ordenId,
-    campo,
-    antes: comoTexto(antes)?.slice(0, 300) ?? null,
-    despues: comoTexto(despues)?.slice(0, 300) ?? null,
-    motivo,
-    autorizado_por: autorizo,
-    usuario_id: usuario.id,
-    usuario_nombre: usuario.nombre,
-  });
 }
 
 export interface DetalleRep {
@@ -258,40 +245,6 @@ export async function responderObservacionRep(id: string, respuesta: unknown): P
   if (error) return { error: "No se pudo guardar la respuesta." };
   for (const r of ["/tienda-reporteria", "/tienda-pedidos", "/despacho"]) revalidatePath(r, "layout");
   return {};
-}
-
-/** «Pagado anticipado»: lo marca el asesor en Pedidos de tienda, con el comprobante ya subido. */
-export async function marcarPagoAnticipado(ordenId: string, poner: boolean): Promise<{ error?: string }> {
-  const usuario = await getUsuarioActual();
-  if (!usuario || !escribe(usuario, CONTESTAN.atc)) return { error: "Lo marca el asesor que edita Pedidos de tienda." };
-  const supabase = createServiceClient();
-  const o = await pedidoDe(supabase, usuario, ordenId, "pago_anticipado_en, acreditado_en, estado_entrega");
-  if (!o) return { error: "Solo en pedidos de Nuvo, Oferfy y Kenku desde el 1 de diciembre de 2026." };
-  if (o.fila.cierre_mes || o.fila.acreditado_en) return { error: "El pago ya está acreditado." };
-  if (poner === true) {
-    if (o.fila.estado_entrega === "cancelada") return { error: "El pedido está anulado." };
-    const c = await comprobantesPedido(o.id);
-    if ("error" in c) return { error: c.error };
-    if (!c.archivos.length) return { error: "Sube primero el comprobante." };
-  }
-  if (!!o.fila.pago_anticipado_en === (poner === true)) return {};
-  const { error } = await supabase
-    .from("ven_ordenes")
-    .update(poner === true ? { pago_anticipado_en: new Date().toISOString(), pago_anticipado_por: nombreDe(usuario) } : { pago_anticipado_en: null, pago_anticipado_por: null })
-    .eq("id", o.id);
-  if (error) return { error: "No se pudo guardar." };
-  await anotarCambio(supabase, { id: usuario.id, nombre: nombreDe(usuario) }, o.id, "pago_anticipado", poner !== true, poner === true, null);
-  revalidatePath("/tienda-reporteria", "layout");
-  return {};
-}
-
-/** Si el pedido está marcado como pagado por anticipado, y por quién (para la ficha de Pedidos de tienda). `null` = no aplica a ese pedido. */
-export async function pagoAnticipadoDe(ordenId: string): Promise<{ por: string | null; puede: boolean } | null> {
-  const usuario = await getUsuarioActual();
-  if (!usuario || !CONTESTAN.atc.some((m) => usuario.modulos.includes(m))) return null;
-  const o = await pedidoDe(createServiceClient(), usuario, ordenId, "pago_anticipado_en, pago_anticipado_por, acreditado_en");
-  if (!o) return null;
-  return { por: o.fila.pago_anticipado_en ? String(o.fila.pago_anticipado_por ?? "—") : null, puede: escribe(usuario, CONTESTAN.atc) && !o.fila.acreditado_en && !o.fila.cierre_mes };
 }
 
 async function tiendaPropia(supabase: SupabaseClient, usuario: UsuarioActual, unidadId: unknown): Promise<{ id: string; nombre: string } | null> {

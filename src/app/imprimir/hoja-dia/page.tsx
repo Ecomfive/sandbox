@@ -1,6 +1,6 @@
 import { requireModulo } from "@/lib/auth";
 import { cargarCiudad, rangoDespacho } from "@/lib/despacho/datos";
-import { diaLargo, gruposHoja } from "@/lib/despacho/hoja";
+import { diaLargo, formaEnHoja, gruposHoja } from "@/lib/despacho/hoja";
 import { createServiceClient } from "@/lib/supabase/server";
 import { BotonImprimir } from "../remision/[id]/boton-imprimir";
 
@@ -72,7 +72,7 @@ export default async function HojaDiaImprimirPage({ searchParams }: { searchPara
                   <td className={td}>{f.tienda ?? ""}</td>
                   <td className={td}>{f.estado ?? blanco}</td>
                   <td className={td}>{f.edoPago ?? ""}</td>
-                  <td className={td}>{f.formaPago ?? ""}</td>
+                  <td className={td}>{formaEnHoja(f) ?? ""}</td>
                   <td className={`${td} text-right tabular-nums`}>{plata(f.porCobrar)}</td>
                   <td className={`${td} text-right tabular-nums`}>{f.cobrado === null ? blanco : plata(f.cobrado)}</td>
                   <td className={td}>{f.comprobantes ? `Sí (${f.comprobantes})` : <span className="inline-block h-3 w-3 border-[1.5px] border-neutral-700 align-middle" aria-label="Sin comprobante" />}</td>

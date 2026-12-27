@@ -22,6 +22,9 @@ export const FORMAS_PAGO = [
 export type FormaPago = (typeof FORMAS_PAGO)[number]["id"];
 export const esFormaPago = (v: unknown): v is FormaPago => FORMAS_PAGO.some((f) => f.id === v);
 
+/** La forma de pago de un pedido que el cliente ya pagó («Pagado anticipado»): el repartidor no la elige, la pone el sistema (26 dic 2026). */
+export const PREVIO_PAGO = "PREVIO PAGO";
+
 /** Los motivos de un pospuesto o fallido, de lo que los repartidores anotan hoy en Envíos Delivery. */
 export const MOTIVOS = ["No responde", "Me deja en visto", "No está en casa", "No tiene dinero", "Pidió otra fecha", "No lo quiso", "Dirección incompleta", "Producto equivocado"] as const;
 
@@ -57,6 +60,8 @@ export interface FilaPanel {
   porCobrar: number | null;
   cobrado: number | null;
   costeEnvio: number | null;
+  /** «todo» = el cliente ya pagó: no se cobra nada. */
+  prepago?: "todo" | "parte" | null;
   /** Cuántas fotos tiene (comprobante del pago o evidencia del fallido). */
   comprobantes: number;
 }
@@ -120,6 +125,8 @@ export function resumenCierre(filas: FilaPanel[]): ResumenCierre {
     }
     if (estado !== "ENTREGADO") continue;
     r.entregados++;
+    // Lo que el cliente ya pagó no pasó por el repartidor: cuenta como entrega (se le paga), pero no como plata cobrada ni le falta comprobante.
+    if (f.prepago === "todo" || (formaNormal(f.formaPago) === PREVIO_PAGO && !(f.cobrado ?? 0))) continue;
     const monto = f.cobrado ?? f.porCobrar ?? 0;
     const tienda = tituloTienda(f.tienda);
     const forma = formaNormal(f.formaPago);

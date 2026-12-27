@@ -3,12 +3,14 @@
 // (`requireRepartidor`); el repartidor se filtra por su nombre en Envíos Delivery, nunca por lo que mande el navegador.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { aFila, COLUMNAS_DESPACHO, COLUMNAS_PANEL, tableroConsolidado } from "./datos";
+import { aFila, COLUMNAS_DESPACHO, COLUMNAS_PANEL, tableroConsolidado, type FilaTablero } from "./datos";
 import { sinDuplicados } from "./etiquetas";
+import { conPrepago } from "./prepagados";
 import { esFranja, esResultado, type LlamadaPedido } from "./llamadas";
 import { nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type ResumenCierre, type Seccion } from "./panel-repartidor";
 import type { CuentaRepartidor } from "./cuenta-repartidor";
 import { enlazarOrden, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
+import type { Prepago } from "@/lib/tienda/pago-anticipado";
 import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { unidadDeTienda } from "@/lib/ventas/matriz";
 
@@ -21,6 +23,8 @@ export interface PedidoRuta {
   seccion: Seccion;
   formaPago: string | null;
   porCobrar: number | null;
+  /** El cliente ya pagó: «todo» = no se cobra nada; «parte» = lleva varios pedidos y solo alguno está pagado. */
+  prepago: Prepago;
   cobrado: number | null;
   costeEnvio: number | null;
   comprobantes: number;
@@ -57,29 +61,12 @@ export interface RutaDelDia {
   faltaMigracion: boolean;
 }
 
-/** La ruta del repartidor en un día (AAAA-MM-DD): sus filas de Envíos Delivery, sin archivadas ni repetidas (consolidado y su tablero). */
-export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaRepartidor, dia: string): Promise<RutaDelDia> {
-  const { data, error } = await supabase
-    .from("mon_despachos")
-    .select(`${COLUMNAS_DESPACHO}${COLUMNAS_PANEL}, reprogramado_para`)
-    .eq("clase", "ciudad")
-    .is("archivado_en", null)
-    .eq("fecha_despacho", dia)
-    .limit(2000);
-  if (error) return { dia, pedidos: [], resumen: resumenCierre([]), cierre: null, faltaMigracion: true };
-  const crudas = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => nombreRepartidor(r.courier as string | null) === nombreRepartidor(cuenta.courier));
-  const reprogramado = new Map(crudas.map((r) => [String(r.item_id), (r.reprogramado_para as string | null) ?? null]));
-  const filas = sinDuplicados(
-    crudas.map((r) => aFila(r, "ciudad")),
-    await tableroConsolidado(supabase),
-  )
-    // Una fila de cierre de Monday («CIERRE») no es un pedido.
-    .filter((f) => (f.numero ?? "").trim().toUpperCase() !== "CIERRE")
-    .sort((a, b) => a.posicion - b.posicion || (a.numero ?? "").localeCompare(b.numero ?? ""));
-
-  // El pedido de cada fila, para mostrar su cliente y productos. Una fila sin pedido enlazado (las del tablero de prueba, o una que aún no enlazó) se
-  // busca por su número y su tienda SOLO para mostrarlo (25 nov 2026, pedido de Hernán: «el delivery debe ver todo»): no se enlaza, así que lo que se
-  // marque en ella no cambia ese pedido.
+/**
+ * El pedido de cada fila, para mostrar su cliente y productos. Una fila sin pedido enlazado (las del tablero de prueba, o una que aún no enlazó) se
+ * busca por su número y su tienda SOLO para mostrarlo (25 nov 2026, pedido de Hernán: «el delivery debe ver todo»): no se enlaza, así que lo que se
+ * marque en ella no cambia ese pedido.
+ */
+async function pedidosDeFilas(supabase: SupabaseClient, filas: FilaTablero[]): Promise<Map<string, string>> {
   const pedidoDe = new Map<string, string>();
   for (const f of filas) if (f.ordenId) pedidoDe.set(f.itemId, f.ordenId);
   const sinPedido = filas.filter((f) => !f.ordenId && f.numero);
@@ -96,6 +83,37 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       if (o) pedidoDe.set(f.itemId, o.id);
     }
   }
+  return pedidoDe;
+}
+
+/** ¿El pedido de esta fila ya está pagado y el repartidor no cobra nada? Se vuelve a mirar al confirmar la entrega. */
+export async function filaPagada(supabase: SupabaseClient, fila: Record<string, unknown>): Promise<boolean> {
+  const filas = [aFila(fila, "ciudad")];
+  return (await conPrepago(supabase, filas, await pedidosDeFilas(supabase, filas)))[0].prepago === "todo";
+}
+
+/** La ruta del repartidor en un día (AAAA-MM-DD): sus filas de Envíos Delivery, sin archivadas ni repetidas (consolidado y su tablero). */
+export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaRepartidor, dia: string): Promise<RutaDelDia> {
+  const { data, error } = await supabase
+    .from("mon_despachos")
+    .select(`${COLUMNAS_DESPACHO}${COLUMNAS_PANEL}, reprogramado_para`)
+    .eq("clase", "ciudad")
+    .is("archivado_en", null)
+    .eq("fecha_despacho", dia)
+    .limit(2000);
+  if (error) return { dia, pedidos: [], resumen: resumenCierre([]), cierre: null, faltaMigracion: true };
+  const crudas = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => nombreRepartidor(r.courier as string | null) === nombreRepartidor(cuenta.courier));
+  const reprogramado = new Map(crudas.map((r) => [String(r.item_id), (r.reprogramado_para as string | null) ?? null]));
+  const leidas = sinDuplicados(
+    crudas.map((r) => aFila(r, "ciudad")),
+    await tableroConsolidado(supabase),
+  )
+    // Una fila de cierre de Monday («CIERRE») no es un pedido.
+    .filter((f) => (f.numero ?? "").trim().toUpperCase() !== "CIERRE")
+    .sort((a, b) => a.posicion - b.posicion || (a.numero ?? "").localeCompare(b.numero ?? ""));
+
+  const pedidoDe = await pedidosDeFilas(supabase, leidas);
+  const filas = await conPrepago(supabase, leidas, pedidoDe);
   const ordenes = [...new Set(pedidoDe.values())];
   const [clientes, lineas, notas, etiquetas] = ordenes.length
     ? await Promise.all([
@@ -142,6 +160,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       seccion: seccionDe(f.estado),
       formaPago: f.formaPago,
       porCobrar: f.porCobrar,
+      prepago: f.prepago,
       cobrado: f.cobrado,
       costeEnvio: f.costeEnvio,
       comprobantes: f.comprobantes,

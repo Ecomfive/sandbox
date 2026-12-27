@@ -13,7 +13,8 @@ import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 // quienes editan Pedidos o Confirmación de tienda y Finanzas, cada persona solo en sus tiendas, con «Escribir en Shopify» encendido.
 
 const SUBEN = ["tienda-pedidos", "tienda-confirmacion", ...MODULOS_FINANZAS];
-const VEN = [...SUBEN, "tienda-logistica"];
+// Quien lleva el seguimiento en la Reportería ve el comprobante de un pago anticipado, sin poder tocarlo (26 dic 2026).
+const VEN = [...SUBEN, "tienda-logistica", "tienda-reporteria"];
 
 export type Comprobantes = { archivos: ComprobanteShopify[]; puede: boolean; motivo: string | null } | { error: string };
 
@@ -125,6 +126,10 @@ export async function quitarComprobante(ordenId: string, archivoId: string): Pro
   if ("error" in c) return { error: c.error };
   if (!c.escribe) return { error: `${c.tienda} no tiene encendido «Escribir en Shopify».` };
   try {
+    // Un pago anticipado siempre lleva su comprobante: el último no se quita sin quitar antes la marca (26 dic 2026).
+    const { data: o, error } = await createServiceClient().from("ven_ordenes").select("pago_anticipado_en").eq("id", c.ordenId).maybeSingle();
+    if (error) return { error: "No se pudo revisar el pago del pedido. Intenta de nuevo." };
+    if (o?.pago_anticipado_en && !(await listarEnShopify(c.app, c.numero)).some((a) => a.id !== archivoId)) return { error: "Es el único comprobante de un pago anticipado: sube el correcto antes de borrarlo, o quita la marca." };
     await quitarDeShopify(c.app, c.numero, archivoId);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo quitar de Shopify." };

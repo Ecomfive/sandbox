@@ -1,6 +1,7 @@
 // Despacho › pistoleo: lo que lee la página de la base (migración 1075). Sin la migración, la página lo dice en vez de romperse.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { noSeCobra } from "@/lib/tienda/pago-anticipado";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { variantesPedido } from "@/lib/monday/columnas";
 import { guiaDe, type LecturaGuia, type TipoGuia, type TipoPistoleo } from "./pistoleo";
@@ -70,7 +71,7 @@ export async function cargarPistoleo(
   for (let i = 0; i < ordenes.length; i += 200) {
     const lote = ordenes.slice(i, i + 200);
     const [o, c, l] = await Promise.all([
-      supabase.from("ven_ordenes").select("id, total, cod_esperado, estado_pago").in("id", lote),
+      supabase.from("ven_ordenes").select("id, total, cod_esperado, estado_pago, pago_anticipado_en").in("id", lote),
       supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, provincia, notas").in("orden_id", lote),
       supabase.from("ven_orden_lineas").select("orden_id, sku, producto, cantidad, es_servicio").in("orden_id", lote).order("linea"),
     ]);
@@ -78,7 +79,7 @@ export async function cargarPistoleo(
       pedidos.set(x.id as string, {
         total: Number(x.total ?? 0),
         cod: x.cod_esperado == null ? null : Number(x.cod_esperado),
-        pagado: String(x.estado_pago ?? "").toLowerCase() === "paid",
+        pagado: noSeCobra(x),
       });
     for (const x of c.data ?? [])
       clientes.set(x.orden_id as string, {

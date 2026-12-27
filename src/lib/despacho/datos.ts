@@ -7,7 +7,9 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { SIN_TIENDA } from "@/lib/finanzas/tiendas-permitidas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import type { Prepago } from "@/lib/tienda/pago-anticipado";
 import { etiquetaLimpia, grupoDevolucion, grupoPorAsesores, sinDuplicados } from "./etiquetas";
+import { conPrepago } from "./prepagados";
 
 export type Clase = "ciudad" | "devolucion";
 
@@ -42,6 +44,8 @@ export interface FilaTablero {
   marcadoEn: string | null;
   grupo: string;
   posicion: number;
+  /** El cliente ya pagó («Pagado anticipado», 26 dic 2026): «todo» = no se cobra nada (`porCobrar` va en 0); «parte» = lleva varios pedidos y solo alguno está pagado. */
+  prepago: Prepago;
 }
 
 export const COLUMNAS_DESPACHO =
@@ -93,6 +97,7 @@ export function aFila(r: Record<string, unknown>, clase: Clase): FilaTablero {
     // Con DESINTEGRADO o RECHAZADO de los asesores, la fila va a Rechazados / cancelados aunque Monday la tenga todavía en otro grupo (mover una fila de grupo no siempre cambia su fecha en Monday y no se lee).
     grupo: clase === "devolucion" ? (grupoPorAsesores(r.estado_asesores as string | null) ?? grupoDevolucion(r.grupo as string | null)) : (dia ?? "Sin día"),
     posicion: Number(r.posicion) || 0,
+    prepago: null,
   };
 }
 
@@ -137,7 +142,7 @@ export async function cargarCiudad(supabase: SupabaseClient, desde: string, hast
     return [] as Record<string, unknown>[];
   });
   const filas = crudas.map((r) => aFila(r, "ciudad"));
-  return { filas: archivados ? filas : sinDuplicados(filas, consolidado), faltaMigracion };
+  return { filas: archivados ? filas : await conPrepago(supabase, sinDuplicados(filas, consolidado)), faltaMigracion };
 }
 
 /** Las devoluciones (todas las tiendas), sin las archivadas; con `archivados`, solo las archivadas. */

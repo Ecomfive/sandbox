@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { sinDuplicados } from "./etiquetas";
 import { aFila, COLUMNAS_DESPACHO, tableroConsolidado, type FilaTablero } from "./datos";
+import { conPrepago } from "./prepagados";
 import {
   ajustesGuardados,
   finSemanaPago,
@@ -108,10 +109,11 @@ export async function cargarFilasRango(supabase: SupabaseClient, desde: string, 
       .order("item_id")
       .range(d, h),
   );
-  return sinDuplicados(
+  const filas = sinDuplicados(
     crudas.map((r) => aFila(r, "ciudad")),
     await tableroConsolidado(supabase),
   );
+  return conPrepago(supabase, filas);
 }
 
 export const aFilaEnvio = (f: FilaTablero): FilaEnvio => ({ courier: f.courier, tienda: f.tienda, estado: f.estado, formaPago: f.formaPago, comprobantes: f.comprobantes, dia: f.dia ?? "" });
