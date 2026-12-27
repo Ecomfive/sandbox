@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assetDeUrl, claseDe, rutaCopia } from "../monday/comprobantes";
-import { COLUMNAS_HOJA, diaLargo, filaExcel, gruposHoja, SIN_REPARTIDOR, type FilaHoja } from "./hoja";
+import { COLUMNAS_HOJA, diaLargo, filaExcel, formaEnHoja, gruposHoja, SIN_REPARTIDOR, type FilaHoja } from "./hoja";
 
 const f = (itemId: string, courier: string | null, numero: string, extra: Partial<FilaHoja> = {}): FilaHoja => ({
   itemId,
@@ -46,4 +46,11 @@ test("comprobantes de Monday: el archivo y su copia en el sistema", () => {
   assert.equal(claseDe("HEIC"), "otro");
   assert.equal(claseDe("png"), "imagen");
   assert.equal(claseDe("pdf"), "pdf");
+});
+
+test("la hoja dice que un pedido ya está pagado aunque nadie le haya puesto la forma de pago", () => {
+  assert.equal(formaEnHoja({ formaPago: null, prepago: "todo" }), "PREVIO PAGO");
+  assert.equal(formaEnHoja({ formaPago: null, prepago: "parte" }), "UNO YA PAGADO");
+  assert.equal(formaEnHoja({ formaPago: "EFECTIVO", prepago: "todo" }), "EFECTIVO");
+  assert.equal(formaEnHoja({ formaPago: null }), null);
 });

@@ -391,6 +391,12 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
   // Con el manual ATC (24 nov 2026) la gestión va por los botones de «Gestión»: abajo no sale el «Confirmar pedido» de antes. A mano se puede poner y
   // quitar cualquier etiqueta (3 dic 2026).
   const conGestionAtc = esc.activa && deShopify && (puedeEscribir || !!esc.finanzas);
+  /** Un paso del pedido que ya entró: las etiquetas nuevas, el aviso y la ficha releída. */
+  const alHecho = (r: { etiquetas: string[]; texto: string; aviso?: string }) => {
+    setEtiquetas(r.etiquetas);
+    mostrarToast(r.aviso ?? r.texto, r.aviso ? "destructive" : undefined);
+    return releer();
+  };
   function cambiarEtiquetas(agregar: string[], quitar: string[], hecho: string) {
     startCambio(async () => {
       const r = await cambiarEtiquetasPedido(orden.id, agregar, quitar);
@@ -796,7 +802,13 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {deShopify && (
             <Seccion id={sid("comprobantes")} titulo={S("comprobantes").titulo} icono={S("comprobantes").icono} extra={<span className="text-xs text-muted-foreground">quedan en el pedido de Shopify</span>}>
               <ComprobantesPedido key={orden.id} ordenId={orden.id} />
-              <PagoAnticipado key={`pa-${orden.id}`} ordenId={orden.id} />
+              <PagoAnticipado
+                key={`pa-${orden.id}`}
+                ordenId={orden.id}
+                marcado={orden.pagoAdelantado ?? null}
+                puede={conGestionAtc && puedeEscribir && !esc.soloFinanzas && o.estado_entrega !== "cancelada" && !cerradoPorFinanzas(etiquetas, o.estado_pago ?? null) && !(orden.pagoAdelantado && /^paid$/i.test(o.estado_pago ?? ""))}
+                alHecho={alHecho}
+              />
             </Seccion>
           )}
 
@@ -868,11 +880,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                   programado={orden.programado ?? null}
                   finanzas={!!esc.finanzas}
                   soloFinanzas={!!esc.soloFinanzas || !puedeEscribir}
-                  alHecho={(r) => {
-                    setEtiquetas(r.etiquetas);
-                    mostrarToast(r.aviso ?? r.texto, r.aviso ? "destructive" : undefined);
-                    return releer();
-                  }}
+                  alHecho={alHecho}
                 />
               </div>
             )}

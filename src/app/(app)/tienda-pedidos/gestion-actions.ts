@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
@@ -40,6 +41,8 @@ import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANUL
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { listarEnShopify } from "@/lib/tienda/comprobantes-shopify";
+import { anotarCambio } from "@/lib/reporteria/anotar";
+import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, type PedidoParaMarcar } from "@/lib/tienda/pago-anticipado";
 import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
@@ -68,7 +71,7 @@ import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtr
 const MODULOS_ASESORA = ["tienda-pedidos", "tienda-confirmacion"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCIONES: AccionAtc[] = ["confirmar", "novedad", "anular"];
-const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "pago_adelantado", "deshacer_confirmar", "deshacer_anular"];
+const PASOS: PasoAtc[] = ["levantar_espera", "guia", "preparado", "deshacer_preparado", "entregado", "deshacer_entregado", "acreditar", "reportar_pago", "deshacer_reportar_pago", "pago_adelantado", "deshacer_pago_adelantado", "deshacer_confirmar", "deshacer_anular"];
 
 export type ResultadoGestion = { ok: true; etiquetas: string[]; texto: string; aviso?: string } | { error: string };
 
@@ -406,7 +409,7 @@ export async function levantarEsperaVarios(ordenIds: unknown): Promise<Resultado
  * Los pasos después de confirmar: «guia» (la asesora, con el enlace público y el correo al cliente), «entregado» (la asesora, **solo en el sistema**) y
  * «acreditar» (Finanzas, con el dinero recibido: pone «acreditado», pasa el pago a «Pagado» y, si ya está entregado, lo marca «Entregado» en Shopify).
  */
-export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCrudos: { guia?: unknown; nota?: unknown; despachoAcredito?: unknown }): Promise<ResultadoGestion> {
+export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCrudos: { guia?: unknown; nota?: unknown }): Promise<ResultadoGestion> {
   const paso = PASOS.find((p) => p === pasoCrudo);
   if (!paso) return { error: "Paso no válido." };
   const nota = limpiarNota(datosCrudos?.nota);
@@ -471,6 +474,10 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       if (/^paid$/i.test(ctx.orden.estadoPago ?? "")) return { error: "El pedido ya está «Pagado» en Shopify: eso no se puede deshacer y lo confirma Finanzas." };
       if (cerradoPorFinanzas(ctx.orden.etiquetas, null)) return { error: "Finanzas ya acreditó este pago." };
       const poner = paso === "reportar_pago";
+      if (!poner) {
+        const { data: o } = await createServiceClient().from("ven_ordenes").select("pago_anticipado_en").eq("id", ctx.orden.id).maybeSingle();
+        if (o?.pago_anticipado_en) return { error: "El pedido está marcado como pagado anticipado: quita primero esa marca, en «Comprobantes»." };
+      }
       if (poner === pagoSinAcreditar(ctx.orden.etiquetas)) return { error: poner ? "El pago ya está reportado: falta que Finanzas lo confirme." : "El pedido no tiene un pago reportado." };
       const plan = poner ? etiquetasAlPagar(ctx.orden.etiquetas) : { agregar: [], quitar: ctx.orden.etiquetas.filter((e) => e.toLowerCase() === ETIQUETA_NO_ACREDITADO) };
       const r = await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar);
@@ -479,27 +486,55 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       await registrar(ctx, final, linea, paso);
       return { ok: true, etiquetas: final, texto: linea, ...(r.error ? { aviso: `Una parte no entró: ${r.error}` } : {}) };
     }
-    // «Es pago por adelantado» (26 dic 2026, pedido de Jhokser): el pago ya se reportó («no acreditado») y la asesora indica que el cliente pagó antes de la entrega. En
-    // Shopify pasa a «Pagado» (no se deshace), la etiqueta «no acreditado» se queda hasta que Finanzas vea el dinero y el «Entregado» llega solo cuando Servientrega o Monday
-    // registren la entrega (carga programada de entregas). Nada de esto cambia el estado de entrega.
-    if (paso === "pago_adelantado") {
-      if (/^paid$/i.test(ctx.orden.estadoPago ?? "")) return { error: "El pedido ya está «Pagado» en Shopify." };
-      if (cerradoPorFinanzas(ctx.orden.etiquetas, null)) return { error: "Finanzas ya acreditó este pago." };
-      if (!pagoSinAcreditar(ctx.orden.etiquetas)) return { error: "Primero marca el pago con «Marcar pagado»; después indicas que es por adelantado." };
-      // «Pagado» en Shopify no se deshace: despacho ya tiene que haberlo acreditado (la asesora lo confirma) y el comprobante tiene que estar en el pedido.
-      if (datosCrudos?.despachoAcredito !== true) return { error: "Confirma que despacho ya lo marcó como acreditado." };
-      let comprobantes: number;
-      try {
-        comprobantes = (await listarEnShopify(ctx.app, ctx.orden.numero)).length;
-      } catch (e) {
-        return { error: `No se pudo comprobar el comprobante de pago en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}` };
-      }
-      if (!comprobantes) return { error: "Sube primero el comprobante de pago en «Comprobantes de pago» de esta ficha." };
-      await marcarPagadoEnShopify(ctx.app, ctx.orden.numero);
-      const linea = lineaPaso(paso, { nota });
+    // «Pagado anticipado» (26 dic 2026, pedido de María José; reemplaza a «Es pago por adelantado»): un solo botón, con el comprobante ya subido. En Shopify solo pone «no
+    // acreditado»: el «Pagado» lo pone quien concilia, con el dinero en el banco. En el sistema el pedido deja de cobrarse al entregar (`pago-anticipado.ts`).
+    if (paso === "pago_adelantado" || paso === "deshacer_pago_adelantado") {
+      const poner = paso === "pago_adelantado";
+      const supabase = createServiceClient();
+      const { data: o, error } = await supabase
+        .from("ven_ordenes")
+        .select("pago_anticipado_en, acreditado_en, cierre_mes, cod_cobrado, estado_entrega, metodo_pago, total")
+        .eq("id", ctx.orden.id)
+        .maybeSingle();
+      if (error || !o) return { error: "No se pudo leer el pago del pedido. Intenta de nuevo." };
+      const pedido = o as unknown as PedidoParaMarcar & { metodo_pago: string | null; total: number | string | null };
+      const acreditado = cerradoPorFinanzas(ctx.orden.etiquetas, ctx.orden.estadoPago);
+      let bloqueo: string | null;
+      if (poner) {
+        // Primero lo que no necesita a Shopify; el comprobante se cuenta allá, donde vive.
+        bloqueo = bloqueoAlMarcar(pedido, acreditado, 1);
+        if (!bloqueo) {
+          try {
+            bloqueo = bloqueoAlMarcar(pedido, acreditado, (await listarEnShopify(ctx.app, ctx.orden.numero)).length);
+          } catch (e) {
+            return { error: `No se pudo comprobar el comprobante en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}` };
+          }
+        }
+      } else bloqueo = bloqueoAlQuitar(pedido, acreditado, ctx.orden.estadoPago);
+      if (bloqueo) return { error: bloqueo };
+      const plan = poner ? etiquetasAlPagar(ctx.orden.etiquetas) : { agregar: [], quitar: ctx.orden.etiquetas.filter((e) => e.trim().toLowerCase() === ETIQUETA_NO_ACREDITADO) };
+      const r = plan.agregar.length || plan.quitar.length ? await cambiarEtiquetasEnShopify(ctx.app, ctx.orden.numero, plan.agregar, plan.quitar) : { etiquetas: ctx.orden.etiquetas, error: null };
+      const final = r.etiquetas.map((e) => e.trim()).filter(Boolean);
       const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
-      await registrar(ctx, ctx.orden.etiquetas, linea, paso, { estado_pago: "paid", pago_anticipado_en: new Date().toISOString(), pago_anticipado_por: quien });
-      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+      // La marca se guarda aparte de la cronología: si no entra, se dice (de ella depende que el repartidor no cobre). Volver a pulsar el botón la completa.
+      const { error: eMarca } = await supabase
+        .from("ven_ordenes")
+        .update(
+          poner
+            ? { pago_anticipado_en: new Date().toISOString(), pago_anticipado_por: quien, cod_esperado: null }
+            : { pago_anticipado_en: null, pago_anticipado_por: null, cod_esperado: codAlQuitar(pedido) },
+        )
+        .eq("id", ctx.orden.id);
+      if (eMarca) return { error: "Shopify quedó al día, pero no se guardó en el sistema: vuelve a intentarlo." };
+      const linea = lineaPaso(paso, { nota });
+      await registrar(ctx, final, linea, paso);
+      await anotarCambio(supabase, { id: ctx.usuario.id, nombre: quien }, ctx.orden.id, "pago_anticipado", !poner, poner, null);
+      revalidatePath("/tienda-reporteria", "layout");
+      revalidatePath("/despacho-ciudad");
+      const avisos = r.error ? [`Una parte no entró en Shopify: ${r.error}.`] : [];
+      if (ctx.orden.estadoEntrega === "en_transito")
+        avisos.push(poner ? "Quedó marcado, pero el pedido ya está preparado: avísale a Despacho para que la guía o el repartidor no lo cobren." : "Se quitó, pero el pedido ya está preparado: avísale a Despacho que ahora sí se cobra.");
+      return { ok: true, etiquetas: final, texto: linea, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) };
     }
     if (paso === "guia") {
       const g = leerGuia({ numero: datosCrudos?.guia });

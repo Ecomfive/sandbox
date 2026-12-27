@@ -7,7 +7,7 @@ import { entregarPedido, noEntregarPedido } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
-import { FORMAS_PAGO, MOTIVOS, SIN_FECHA, plata, type FormaPago } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, plata, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
@@ -79,12 +79,18 @@ function Foto({ id, foto, alElegir, texto, tieneGuardadas }: { id: string; foto:
   );
 }
 
+/** Una entrega con varios pedidos, y solo alguno pagado: el monto lo confirma Despacho. */
+const AvisoParte = () => (
+  <p className="m-0 rounded-xl border border-primario bg-primario-suave px-3.5 py-3 text-[13px] font-semibold text-[#5b2386]">Uno de los pedidos de esta entrega ya está pagado: pregunta a Despacho cuánto cobrar.</p>
+);
+
 /** Hoja «Entregar #…» (pantalla 3 del prototipo): forma de pago, monto, comprobante y confirmar. */
 function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volver: string; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const { soloVista } = useVistaPanel();
   const [forma, setForma] = useState<FormaPago>("efectivo");
+  const pagado = pedido.prepago === "todo";
   const [monto, setMonto] = useState(pedido.porCobrar !== null ? pedido.porCobrar.toFixed(2) : "");
   const [foto, setFoto] = useState<File | null>(null);
   const [comentario, setComentario] = useState("");
@@ -101,8 +107,8 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
     setEnviando(true);
     try {
       const d = new FormData();
-      d.set("forma", forma);
-      d.set("monto", monto);
+      d.set("forma", pagado ? "previo" : forma);
+      d.set("monto", pagado ? "0" : monto);
       if (comentario.trim()) d.set("comentario", comentario.trim());
       // La foto se achica antes de subirla: entera pesa más de lo que recibe el sistema y el envío se quedaba esperando.
       if (foto) {
@@ -133,45 +139,59 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
         <div className="flex flex-col">
           <b className="text-lg">Entregar #{pedido.numero}</b>
           <span className="text-xs text-[#636363]">
-            {(pedido.tienda ?? "Sin tienda").toUpperCase()} · {pedido.cliente?.corregimiento?.trim() || "Sin zona"} · por cobrar {plata(pedido.porCobrar)}
+            {(pedido.tienda ?? "Sin tienda").toUpperCase()} · {pedido.cliente?.corregimiento?.trim() || "Sin zona"} · {pagado ? "no cobrar" : `por cobrar ${plata(pedido.porCobrar)}`}
           </span>
         </div>
         <Cerrar alCerrar={alCerrar} />
       </div>
 
-      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-2 p-0 text-xs font-semibold text-[#3f3f46]">¿Cómo pagó el cliente?</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {FORMAS_PAGO.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={forma === f.id}
-              onClick={() => setForma(f.id)}
-              className={`min-h-12 rounded-xl text-[15px] font-semibold ${forma === f.id ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
-            >
-              {f.nombre}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      {pagado ? (
+        <>
+          <p className="m-0 rounded-xl border-2 border-primario bg-primario-suave px-3.5 py-3 text-[15px] font-semibold text-[#5b2386]">No cobres nada: el cliente ya pagó este pedido.</p>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[#3f3f46]">Foto de la entrega (opcional)</span>
+            <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
+          </div>
+        </>
+      ) : (
+        <>
+          {pedido.prepago === "parte" && <AvisoParte />}
+          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+            <legend className="mb-2 p-0 text-xs font-semibold text-[#3f3f46]">¿Cómo pagó el cliente?</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {FORMAS_PAGO.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={forma === f.id}
+                  onClick={() => setForma(f.id)}
+                  className={`min-h-12 rounded-xl text-[15px] font-semibold ${forma === f.id ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
+                >
+                  {f.nombre}
+                </button>
+              ))}
+            </div>
+          </fieldset>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold text-[#3f3f46]">Monto cobrado</span>
-        <span className="flex min-h-12 items-center rounded-[10px] border border-[#8a8a8a] px-3 text-lg font-bold">
-          $
-          <input value={monto} onChange={(e) => setMonto(e.target.value)} inputMode="decimal" aria-label="Monto cobrado" className="ml-1 w-full border-0 bg-transparent text-lg font-bold outline-0" />
-        </span>
-        {pedido.porCobrar !== null && <span className={`text-xs ${igual ? "text-[#15803d]" : "text-[#b45309]"}`}>{igual ? "Igual a lo que había que cobrar" : `Había que cobrar ${plata(pedido.porCobrar)}`}</span>}
-      </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[#3f3f46]">Monto cobrado</span>
+            <span className="flex min-h-12 items-center rounded-[10px] border border-[#8a8a8a] px-3 text-lg font-bold">
+              $
+              <input value={monto} onChange={(e) => setMonto(e.target.value)} inputMode="decimal" aria-label="Monto cobrado" className="ml-1 w-full border-0 bg-transparent text-lg font-bold outline-0" />
+            </span>
+            {pedido.porCobrar !== null && <span className={`text-xs ${igual ? "text-[#15803d]" : "text-[#b45309]"}`}>{igual ? "Igual a lo que había que cobrar" : `Había que cobrar ${plata(pedido.porCobrar)}`}</span>}
+          </label>
 
-      {forma !== "efectivo" && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-[#3f3f46]">
-            Comprobante de {nombreForma} <span className="text-[#be123c]">*</span>
-          </span>
-          <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
-        </div>
+          {forma !== "efectivo" && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-[#3f3f46]">
+                Comprobante de {nombreForma} <span className="text-[#be123c]">*</span>
+              </span>
+              <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
+            </div>
+          )}
+
+        </>
       )}
 
       {/* El comentario (25 nov 2026: en lugar del número de comprobante, y también en efectivo). */}
@@ -183,7 +203,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
       <p className="m-0 rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-xs text-[#636363]">
         Se guardan solas la hora de la entrega y tu ubicación. En Envíos Delivery el pedido pasa a{" "}
         <b>
-          ENTREGADO · {FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase()} · PAGADO
+          ENTREGADO · {pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase()} · PAGADO
         </b>{" "}
         al instante.
       </p>
@@ -384,6 +404,7 @@ export function FichaPedidoRepartidor({
   const tel = telefonoLimpio(pedido.cliente?.telefono);
   const mapa = enlaceMapa(pedido.cliente?.direccion, pedido.cliente?.corregimiento);
   const cobrar = pedido.porCobrar ?? 0;
+  const pagado = pedido.prepago === "todo";
   const seccion = "text-[11px] font-semibold tracking-[0.04em] text-[#636363]";
 
   return (
@@ -406,11 +427,17 @@ export function FichaPedidoRepartidor({
       <div className="flex flex-1 flex-col gap-3 p-3.5">
         <section className="flex items-center justify-between rounded-2xl bg-primario px-4 py-3.5 text-white">
           <div className="flex flex-col gap-0.5">
-            <span className="text-xs opacity-90">{pedido.seccion === "entregados" ? "Cobrado" : "Cobrar al entregar"}</span>
-            <b className="text-[28px] leading-tight">{plata(pedido.seccion === "entregados" ? (pedido.cobrado ?? cobrar) : cobrar)}</b>
+            <span className="text-xs opacity-90">{pagado ? "Ya está pagado" : pedido.seccion === "entregados" ? "Cobrado" : "Cobrar al entregar"}</span>
+            <b className="text-[28px] leading-tight">{pagado ? "No cobrar" : plata(pedido.seccion === "entregados" ? (pedido.cobrado ?? cobrar) : cobrar)}</b>
           </div>
           <span className="text-right text-xs opacity-95">
-            {pedido.seccion === "entregados" && pedido.formaPago ? (
+            {pagado ? (
+              <>
+                El cliente pagó
+                <br />
+                por adelantado
+              </>
+            ) : pedido.seccion === "entregados" && pedido.formaPago ? (
               pedido.formaPago
             ) : (
               <>
@@ -421,6 +448,8 @@ export function FichaPedidoRepartidor({
             )}
           </span>
         </section>
+
+        {pedido.prepago === "parte" && <AvisoParte />}
 
         <section className="flex flex-col gap-2.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
           <div className="flex flex-col gap-0.5">

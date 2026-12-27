@@ -96,7 +96,7 @@ export default async function ReportePagoPage({ params }: { params: Promise<{ id
                   <td className={claseTdLista}>{p.tiendaTitulo}</td>
                   <td className={claseTdLista}>{p.estado ?? "En ruta"}</td>
                   <td className={claseTdLista}>{p.estado === "ENTREGADO" ? (p.formaPago ?? "—") : "—"}</td>
-                  <td className={`${claseTdLista} text-right`}>{p.estado === "ENTREGADO" ? plata(p.cobrado ?? p.porCobrar) : "—"}</td>
+                  <td className={`${claseTdLista} text-right`}>{p.estado !== "ENTREGADO" ? "—" : p.prepago === "todo" ? "Ya pagado" : plata(p.cobrado ?? p.porCobrar)}</td>
                   <td className={`${claseTdLista} text-right`}>{plata(p.costeEnvio)}</td>
                   <td className={claseTdLista}>{paga ? <Pastilla tono="exito">Sí</Pastilla> : <Pastilla>No</Pastilla>}</td>
                   <td className={claseTdLista}>{p.comprobantes || "—"}</td>

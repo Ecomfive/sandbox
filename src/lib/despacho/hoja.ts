@@ -37,7 +37,11 @@ export interface FilaHoja {
   turno: string | null;
   posicion: number;
   actualizado: string | null;
+  prepago?: "todo" | "parte" | null;
 }
+
+/** La forma de pago en la hoja: la que tiene la fila; sin ella, si el cliente ya pagó («Pagado anticipado»), lo dice, para que el repartidor no cobre (26 dic 2026). */
+export const formaEnHoja = (f: Pick<FilaHoja, "formaPago" | "prepago">): string | null => f.formaPago ?? (f.prepago === "todo" ? "PREVIO PAGO" : f.prepago === "parte" ? "UNO YA PAGADO" : null);
 
 export const SIN_REPARTIDOR = "Sin repartidor";
 
@@ -67,5 +71,5 @@ export function diaLargo(iso: string): string {
 /** La fila de la hoja para el Excel, en el orden de `COLUMNAS_HOJA` (la hora de la última actualización, en Panamá). */
 export function filaExcel(f: FilaHoja): (string | number | null)[] {
   const hora = f.actualizado ? formatoFecha(f.actualizado, "es-PA", { timeZone: "America/Panama", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
-  return [f.numero, f.tienda, hora, f.courier, f.estado, f.edoPago, f.formaPago, f.porCobrar, f.cobrado, f.comprobantes ? `Sí (${f.comprobantes})` : null, f.comentario, f.costeEnvio, f.turno];
+  return [f.numero, f.tienda, hora, f.courier, f.estado, f.edoPago, formaEnHoja(f), f.porCobrar, f.cobrado, f.comprobantes ? `Sí (${f.comprobantes})` : null, f.comentario, f.costeEnvio, f.turno];
 }

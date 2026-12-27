@@ -18,6 +18,7 @@ import { comoTexto, EDITABLES_FICHA, nombreDeCampo } from "@/lib/reporteria/edit
 import { TIPOS_SALIDA } from "@/lib/reporteria/salidas";
 import type { PedidoRep } from "@/lib/reporteria/tipos";
 import { acreditarPedidoRep, crearObservacionRep, detallePedidoRep, editarPedidoRep, resolverObservacionRep, type DetalleRep } from "./actions";
+import { ComprobantesPedido } from "../tienda-pedidos/[id]/comprobantes-pedido";
 import { diaCorto, dinero } from "./tabla-rep";
 
 export const TONO_CICLO: Record<GrupoCiclo, Tone> = { cerrado: "success", falta: "warning", en_camino: "azul", revisar: "destructive" };
@@ -393,6 +394,13 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
           <Dato nombre="Lo tiene">{p.cobro.responsable && RESPONSABLES[p.cobro.responsable]}</Dato>
         </dl>
         {p.cobro.traba && <p className="m-0 text-sm">{p.cobro.traba}</p>}
+        {/* El comprobante que subió la asesora, para buscarlo en el banco sin salir de aquí (26 dic 2026). */}
+        {p.anticipadoPor && (
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-xs text-muted-foreground">Comprobante del pago anticipado · lo marcó {p.anticipadoPor}</p>
+            <ComprobantesPedido key={p.id} ordenId={p.id} />
+          </div>
+        )}
       </Bloque>
 
       {p.casos.length > 0 && (

@@ -20,6 +20,13 @@ test("nombres y grafías", () => {
 
 const f = (o: Partial<FilaPanel>): FilaPanel => ({ tienda: "NUVO", estado: "ENTREGADO", formaPago: "EFECTIVO", porCobrar: 30, cobrado: 30, costeEnvio: 3.65, comprobantes: 0, ...o });
 
+test("cierre: lo que el cliente ya pagó cuenta como entrega, no como plata cobrada", () => {
+  const r = resumenCierre([f({}), f({ formaPago: null, porCobrar: 0, cobrado: null, prepago: "todo" }), f({ formaPago: "PREVIO PAGO", porCobrar: 0, cobrado: 0, prepago: "todo" }), f({ formaPago: "PREVIO PAGO", porCobrar: null, cobrado: null })]);
+  assert.equal(r.entregados, 4);
+  assert.equal(r.efectivoTotal, 30);
+  assert.deepEqual(r.digitales, []);
+});
+
 test("cierre: efectivo y digital por tienda, y el pago de envíos", () => {
   const r = resumenCierre([
     f({}),

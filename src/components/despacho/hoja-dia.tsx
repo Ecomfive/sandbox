@@ -6,7 +6,7 @@ import { useState } from "react";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import type { FilaTablero } from "@/lib/despacho/datos";
 import { colorDe, textoSobre, type Columna } from "@/lib/despacho/etiquetas";
-import { COLUMNAS_HOJA, diaLargo, gruposHoja } from "@/lib/despacho/hoja";
+import { COLUMNAS_HOJA, diaLargo, formaEnHoja, gruposHoja } from "@/lib/despacho/hoja";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import type { ArchivoVisible } from "@/lib/monday/comprobantes";
 import { VisorArchivos } from "./visor-archivos";
@@ -108,7 +108,7 @@ export function HojaDia({ dia, hoy, filas }: { dia: string; hoy: string; filas: 
                       {pill("courier", f.courier)}
                       {pill("estado", f.estado)}
                       {pill("edo_pago", f.edoPago)}
-                      {pill("forma_pago", f.formaPago)}
+                      {pill("forma_pago", formaEnHoja(f))}
                       <td className={`${td} text-right tabular-nums`}>{plata(f.porCobrar)}</td>
                       <td className={`${td} text-right tabular-nums`}>{plata(f.cobrado)}</td>
                       <td className={td}>{f.fotos.length ? <VisorArchivos archivos={f.fotos} titulo={`Comprobante del pedido ${f.numero ?? ""}`} compacto /> : f.comprobantes ? <span className="text-xs text-muted-foreground">No se pudo abrir</span> : null}</td>

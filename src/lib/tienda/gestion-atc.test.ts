@@ -207,7 +207,10 @@ test("«Entregado» en Shopify: con el pago de Finanzas o con un pago por adelan
   assert.equal(pagoParaEntregar(["CIUDAD", "no acreditado"], "paid", true), true, "pago por adelantado: Shopify ya está pagado y falta la entrega");
   assert.equal(pagoParaEntregar(["CIUDAD", "no acreditado"], "pending", true), false, "la marca sin el «Pagado» de Shopify no alcanza");
   assert.equal(pagoParaEntregar(["CIUDAD"], "pending", false), false);
-  assert.match(lineaPaso("pago_adelantado", { nota: "Yappy" }), /Pago por adelantado.*«no acreditado».*Yappy$/);
+  const linea = lineaPaso("pago_adelantado", { nota: "Yappy" });
+  assert.match(linea, /Pagado anticipado.*no se cobra al entregar.*«no acreditado».*Yappy$/);
+  assert.doesNotMatch(linea, /marcado como pagado en Shopify/, "marcarlo ya no pasa el pedido a «Pagado» en Shopify");
+  assert.match(lineaPaso("deshacer_pago_adelantado", {}), /se vuelve a cobrar/);
 });
 
 import { ENTREGADO_AUTOMATICO_DESDE, desdeEntregadoAutomatico } from "./gestion-atc";

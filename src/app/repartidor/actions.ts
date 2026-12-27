@@ -4,9 +4,9 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
-import { cargarRuta } from "@/lib/despacho/datos-repartidor";
+import { cargarRuta, filaPagada } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { FORMAS_PAGO, MOTIVOS, SIN_FECHA, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
 import { cuentaRepartidorActual, cuentaRepartidorParaCambiarClave } from "@/lib/despacho/sesion-repartidor";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
@@ -135,23 +135,26 @@ function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
 
 /**
  * «Confirmar entrega»: ENTREGADO, PAGADO, la forma de pago y lo cobrado, con la foto del comprobante (obligatoria si no es efectivo) y su número; la
- * hora y la ubicación se guardan solas.
+ * hora y la ubicación se guardan solas. Un pedido que el cliente ya pagó («Pagado anticipado», 26 dic 2026) se entrega sin cobrar: PREVIO PAGO y $0, y la
+ * foto es opcional; el servidor vuelve a comprobar que está pagado.
  */
 export async function entregarPedido(itemId: string, datos: FormData): Promise<Resultado> {
   const r = await filaDelRepartidor(itemId);
   if ("error" in r) return r;
   const { supabase, cuenta, fila } = r;
   const forma = datos.get("forma");
-  if (!esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
-  const t = String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
+  const pagado = forma === "previo";
+  if (pagado && !(await filaPagada(supabase, fila))) return { error: "Este pedido ya no aparece como pagado: actualiza la pantalla y mira cuánto cobrar." };
+  if (!pagado && !esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
+  const t = pagado ? "0" : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
   const monto = t ? Number(t) : NaN;
   if (!Number.isFinite(monto) || monto < 0 || monto > 100_000) return { error: "Escribe el monto cobrado." };
   // El comentario del repartidor (25 nov 2026: en lugar del número de comprobante, y también en efectivo).
   const comentario = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
-  if (forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
-  const etiqueta = FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
+  if (!pagado && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
+  const etiqueta = pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
   const { error } = await supabase
     .from("mon_despachos")
     .update({
