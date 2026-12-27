@@ -254,10 +254,10 @@ begin
 end;
 $$;
 
--- La cuenta de ahorros de BAC donde cae la liquidación de MiPOS, si todavía no existe.
+-- La cuenta de ahorros de BAC donde cae la liquidación de MiPOS, si todavía no existe. En producción ya está, como «BAC · Oceans · Punto de venta».
 insert into fin_cuentas (nombre, clase, entidad_id)
 select 'BAC OCEANS MIPOS', 'banco', (select entidad_id from fin_cuentas where nombre ilike '%BAC%OCEANS%' and nombre not ilike '%TDC%' order by nombre limit 1)
-where not exists (select 1 from fin_cuentas where nombre ilike '%MIPOS%');
+where not exists (select 1 from fin_cuentas where clase <> 'tarjeta' and (nombre ilike '%MIPOS%' or nombre ilike '%PUNTO DE VENTA%'));
 
 -- El permiso: quien concilia las tiendas y, con su mismo nivel, quien ya abre Conciliación bancaria.
 insert into permisos_rol (rol_id, modulo, solo_lectura)
@@ -277,5 +277,5 @@ select 'líneas de cobros' as que, case when to_regclass('public.cob_lineas') is
 union all select 'comprobantes', case when to_regclass('public.cob_comprobantes') is not null then 'sí' else 'NO' end
 union all select 'pedidos de cada línea', case when to_regclass('public.cob_pedidos') is not null then 'sí' else 'NO' end
 union all select 'funciones para guardar', case when (select count(*) from pg_proc where proname in ('cob_guardar_linea', 'cob_agregar_pedidos', 'cob_anotar_por_revisar', 'cob_desconciliar')) = 4 then 'sí' else 'NO' end
-union all select 'cuenta de MiPOS', case when exists (select 1 from fin_cuentas where nombre ilike '%MIPOS%') then 'sí' else 'NO' end
+union all select 'una sola cuenta de MiPOS', case when (select count(*) from fin_cuentas where clase <> 'tarjeta' and (nombre ilike '%MIPOS%' or nombre ilike '%PUNTO DE VENTA%')) = 1 then 'sí' else 'NO' end
 union all select 'permiso del rol Conciliación de tiendas', case when exists (select 1 from permisos_rol p join roles r on r.id = p.rol_id where r.nombre = 'Conciliación de tiendas' and p.modulo = 'cobros-tiendas') then 'sí' else 'NO' end;

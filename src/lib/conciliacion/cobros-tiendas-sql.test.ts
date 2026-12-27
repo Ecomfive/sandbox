@@ -112,3 +112,22 @@ test("desconciliar: no suelta la línea con un pedido a medio acreditar y recuer
   await guardar(datos({ pedidos: [pedido(1, NUVO, 5)] }));
   assert.deepEqual(await siguen(), ["#2"], "se conserva el aviso del que no se volvió a cobrar");
 });
+
+test("la cuenta de MiPOS no se repite: «Punto de venta» ya es esa, y solo se crea si no hay ninguna", async (t) => {
+  const db = await base();
+  if (!db) return t.skip("PGlite no está instalado");
+  const sql = readFileSync(join(process.cwd(), "supabase/migrations/1230_cobros_de_tiendas.sql"), "utf8");
+  const desde = sql.indexOf("insert into fin_cuentas");
+  const crear = sql.slice(desde, sql.indexOf(";", desde) + 1);
+  const nombres = async () => (await db.query("select nombre from fin_cuentas where clase = 'banco' order by nombre")).rows.map((r) => r.nombre);
+  await db.exec(`
+    create table fin_cuentas(id uuid primary key default gen_random_uuid(), nombre text not null, clase text not null, entidad_id uuid);
+    insert into fin_cuentas(nombre, clase) values ('BAC OCEANS', 'banco'), ('BAC · Oceans · Punto de venta', 'banco'), ('TDC BAC OCEANS 0000', 'tarjeta');
+  `);
+  await db.exec(crear);
+  assert.equal((await nombres()).length, 2);
+  await db.exec("delete from fin_cuentas where nombre like '%Punto de venta'");
+  await db.exec(crear);
+  await db.exec(crear);
+  assert.deepEqual(await nombres(), ["BAC OCEANS", "BAC OCEANS MIPOS"]);
+});

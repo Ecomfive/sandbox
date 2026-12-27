@@ -43,6 +43,9 @@ export interface CuentaCobros {
   clave: ClaveCuenta;
 }
 
+/** La cuenta de MiPOS se llama en Finanzas «BAC · Oceans · Punto de venta»: se mira antes que la de BAC, porque su nombre también dice BAC y Oceans. */
+const esCuentaMipos = (n: string) => n.includes("MIPOS") || n.includes("PUNTO DE VENTA");
+
 /** Las cuentas donde entra la plata de las tiendas, por su nombre en Finanzas. */
 export function cuentasDeCobros(cuentas: readonly { id: string; nombre: string }[]): CuentaCobros[] {
   const de = (clave: ClaveCuenta, es: (n: string) => boolean) => {
@@ -51,8 +54,8 @@ export function cuentasDeCobros(cuentas: readonly { id: string; nombre: string }
   };
   return [
     ...de("general", (n) => n === "BANCO GENERAL"),
-    ...de("bac", (n) => n.includes("BAC") && n.includes("OCEANS") && !n.includes("TDC") && !n.includes("MIPOS")),
-    ...de("mipos", (n) => n.includes("MIPOS")),
+    ...de("bac", (n) => n.includes("BAC") && n.includes("OCEANS") && !n.includes("TDC") && !esCuentaMipos(n)),
+    ...de("mipos", (n) => esCuentaMipos(n) && !n.includes("TDC")),
   ];
 }
 

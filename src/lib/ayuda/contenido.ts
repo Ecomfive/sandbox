@@ -1090,6 +1090,7 @@ export const GUIAS: GuiaModulo[] = [
         titulo: "Cada día",
         pasos: [
           "«Subir archivos»: el Excel del banco, el reporte de Yappy, el de MiPOS y el informe de pagos de Servientrega, todos juntos. El sistema reconoce cada hoja y propone la cuenta. Se puede volver a subir un archivo: lo que ya entró no se repite.",
+          "Los depósitos de MiPOS se guardan en la cuenta que en Finanzas se llama «BAC · Oceans · Punto de venta».",
           "Al terminar, el sistema busca los comprobantes (cierres de los repartidores, los que subieron los asesores en el pedido y los de Servientrega), los lee con IA y cruza. «Cruzar» repite ese paso cuando aparece un comprobante nuevo.",
           "«Conciliado» es lo que cruzó exacto con su comprobante. Lo demás va a «Por revisar» con el motivo escrito. El sistema nunca concilia ni sugiere solo por el monto.",
           "Si el banco y el comprobante traen referencia y no es la misma, la línea va a «Por revisar» con las dos escritas, aunque el monto y la fecha coincidan. Si es la correcta, confírmala con «Ajuste» y su motivo.",

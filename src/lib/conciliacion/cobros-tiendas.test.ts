@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cruzar, cuentaDeComprobante, diasDeTransferencia, mismaReferencia, nombraA, otraReferencia, pedidosEscritos, type Cierre, type CobroInforme, type Comprobante, type Entrada, type Lectura, type LineaBanco, type Pedido } from "./cobros-tiendas";
+import { cruzar, cuentaDeComprobante, cuentasDeCobros, diasDeTransferencia, mismaReferencia, nombraA, otraReferencia, pedidosEscritos, type Cierre, type CobroInforme, type Comprobante, type Entrada, type Lectura, type LineaBanco, type Pedido } from "./cobros-tiendas";
 
 const linea = (x: Partial<LineaBanco>): LineaBanco => ({ id: "l1", cuenta: "general", fecha: "2026-12-02", monto: 50, descripcion: "DEPOSITO CUENTA DE AHORROS SIN LIBRETA", referencia: null, ...x });
 const cobro = (x: Partial<CobroInforme>): CobroInforme => ({ id: "c1", fuente: "yappy", fecha: "2026-12-01", hora: null, referencia: null, lote: null, orden: null, tienda: null, ultimos4: null, comentario: null, monto: 50, anulada: false, informe: null, repetidaEn: null, ...x });
@@ -17,6 +17,17 @@ test("la cuenta del comprobante, entera, con guiones o tapada; una ajena no es n
   assert.equal(cuentaDeComprobante("6249"), "mipos");
   assert.equal(cuentaDeComprobante("****8777"), "otra");
   assert.equal(cuentaDeComprobante(null), null);
+});
+
+test("las cuentas de las tiendas, por su nombre en Finanzas: «Punto de venta» es la de MiPOS y nunca la BAC de Nuvo", () => {
+  const cuentas = ["TDC BANCO GENERAL", "TDC BAC OCEANS 0000", "BAC · Oceans · Punto de venta", "BAC ECOMFIVE", "BAC OCEANS", "BANCO GENERAL"].map((nombre) => ({ id: nombre, nombre }));
+  const claves = (xs: typeof cuentas) => Object.fromEntries(cuentasDeCobros(xs).map((c) => [c.clave, c.nombre]));
+  const esperado = { general: "BANCO GENERAL", bac: "BAC OCEANS", mipos: "BAC · Oceans · Punto de venta" };
+  // La base no las devuelve en un orden fijo.
+  assert.deepEqual(claves(cuentas), esperado);
+  assert.deepEqual(claves([...cuentas].reverse()), esperado);
+  assert.deepEqual(claves(cuentas.filter((c) => c.nombre !== "BAC OCEANS")), { general: esperado.general, mipos: esperado.mipos });
+  assert.equal(cuentasDeCobros([{ id: "x", nombre: "BAC OCEANS MIPOS" }])[0].clave, "mipos");
 });
 
 test("Yappy: el depósito es el reporte del día anterior; cada transacción va a su pedido y la que no tiene comprobante queda suelta", () => {
