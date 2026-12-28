@@ -26,6 +26,7 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
   const [texto, setTexto] = useState("");
+  const [link, setLink] = useState("");
   const [elegido, setElegido] = useState<ProductoSugerido | null>(null);
   const [cantidad, setCantidad] = useState(MAX_IDEAS);
   const [fuera, setFuera] = useState<string[]>([]);
@@ -36,11 +37,12 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
   const busca = simple(texto.trim());
   const lista = elegido ? [elegido] : esLink ? [] : productos.filter((p) => !busca || simple(p.nombre).includes(busca)).slice(0, busca ? 6 : 4);
   const marcados = estilos.filter((e) => !fuera.includes(e.clave));
+  const hayProducto = !!(texto.trim() || link.trim());
   const ideas = cantidad === 1 ? "1 idea" : `${cantidad} ideas`;
 
   const crear = () =>
     iniciar(async () => {
-      const r = await crearPedido({ entrada: texto, seleccionId: elegido?.id ?? null, cantidad, estilos: marcados.map((e) => e.clave), usarVideos, hace: computadora ? hace : "nube" });
+      const r = await crearPedido({ entrada: texto, link, seleccionId: elegido?.id ?? null, cantidad, estilos: marcados.map((e) => e.clave), usarVideos, hace: computadora ? hace : "nube" });
       if (r.error !== undefined) return mostrarToast(r.error, "destructive");
       router.push(`/generador-videos/${r.id}`);
     });
@@ -49,14 +51,14 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (texto.trim() && marcados.length && !pendiente) crear();
+        if (hayProducto && marcados.length && !pendiente) crear();
       }}
       className="grid gap-x-9 gap-y-8 md:grid-cols-2"
     >
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="producto-video" className={labelClass}>
-            Producto o link de la landing
+            Producto
           </label>
           <input
             id="producto-video"
@@ -65,7 +67,7 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
               setTexto(e.target.value);
               setElegido(null);
             }}
-            placeholder="Escribe el nombre o pega el link"
+            placeholder="Escribe el nombre o elígelo de la lista"
             autoComplete="off"
             maxLength={600}
             className={`${fieldClass} min-h-11 w-full max-md:text-base`}
@@ -89,7 +91,15 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
               ))}
             </div>
           )}
-          {!esLink && busca && !lista.length && <p className="text-sm text-muted-foreground">Ese producto no está en Selección. Pega el link de su página.</p>}
+          {!esLink && busca && !lista.length && !link.trim() && <p className="text-sm text-muted-foreground">Ese producto no está en Selección. Pega abajo el link con su información.</p>}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="link-video" className={labelClass}>
+            Link con su información <span className="font-normal text-muted-foreground">(opcional)</span>
+          </label>
+          <input id="link-video" type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" autoComplete="off" maxLength={600} aria-describedby="nota-link-video" className={`${fieldClass} min-h-11 w-full max-md:text-base`} />
+          <p id="nota-link-video" className="text-sm text-muted-foreground">Su landing, Dropi, Alibaba o la página donde se explique qué es y cómo se usa.</p>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -141,8 +151,8 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
         )}
 
         <div className="flex flex-col items-start gap-2">
-          <Button type="submit" disabled={pendiente || !texto.trim() || !marcados.length} className="min-h-11 sm:min-h-10">
-            {pendiente ? (esLink ? "Leyendo la página…" : "Preparando…") : `Proponer ${ideas}`}
+          <Button type="submit" disabled={pendiente || !hayProducto || !marcados.length} className="min-h-11 sm:min-h-10">
+            {pendiente ? (esLink || link.trim() ? "Leyendo la página…" : "Preparando…") : `Proponer ${ideas}`}
           </Button>
           <p className="text-sm text-muted-foreground">Primero ves las ideas. No se hace ningún video hasta que las apruebes.</p>
         </div>

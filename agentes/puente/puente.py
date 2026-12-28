@@ -101,11 +101,18 @@ def bajar(url, destino, maximo):
             if n > maximo: salir(f"{destino.name} pesa demasiado.")
             f.write(trozo)
 
+def traer(archivos, carpeta, nombres):
+    for a in archivos:
+        if a["nombre"] not in nombres: salir("el sistema mando un archivo que no se esperaba.")
+        bajar(a["url"], carpeta / a["nombre"], 100 * MB)
+
 def tomar():
     r = pedir("tomar"); que = r.get("que")
     if que in ("nada", "ocupada"): return print("Nada por hacer." if que == "nada" else "Otra ventana esta haciendo un video: no tomes nada.")
     if que == "ideas":
         C = CASA / "trabajos" / f"ideas-{r['pedidoId']}"; C.mkdir(parents=True, exist_ok=True)
+        traer(r.get("archivos") or [], C, ("producto.jpg", "producto.png", "producto.webp"))
+        if r.get("averiguar"): r["encargo"] = "ANTES DE ESCRIBIR: averigua que es el producto, como dice «Averiguar el producto» en puente/LEEME.md, y ponlo en «producto».\nFoto: " + (", ".join(a["nombre"] for a in r.get("archivos") or []) or "no hay") + "\nPagina: " + (r.get("link") or "no hay") + "\n\n" + r["encargo"]
         (C / "encargo.md").write_text(r["encargo"] + "\n\nEntrega un archivo ideas.json con esta forma:\n" + json.dumps(r["forma"], ensure_ascii=False, indent=1), encoding="utf-8")
         return print(f"IDEAS: {r['cuantas']} para «{r['producto']}»\nLee: {C / 'encargo.md'}\nDespues: puente.py ideas {C / 'ideas.json'}")
     if que != "video": salir("respuesta desconocida; quiza hay que correr «instalar» otra vez.")
@@ -113,9 +120,7 @@ def tomar():
     (C / "encargo.md").write_text(r["encargo"], encoding="utf-8")
     for nombre in ("motor", "puente"):
         if not (C / nombre).exists(): shutil.copytree(CASA / nombre, C / nombre)
-    for a in r["archivos"]:
-        if a["nombre"] not in ("producto.jpg", "producto.png", "producto.webp", "proyecto.tgz"): salir("el sistema mando un archivo que no se esperaba.")
-        bajar(a["url"], C / "entrada" / a["nombre"], 100 * MB)
+    traer(r["archivos"], C / "entrada", ("producto.jpg", "producto.png", "producto.webp", "proyecto.tgz"))
     z = C / "entrada" / "proyecto.tgz"
     if z.exists() and not (C / "proyecto").exists():
         # Solo la carpeta del proyecto, sin enlaces: nada de lo que trae puede reemplazar al motor ni a este programa.

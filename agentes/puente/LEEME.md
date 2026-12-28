@@ -18,6 +18,19 @@ Los videos que una persona pide para «Tu computadora» los hace Claude aquí, c
 
 Si algo no se puede arreglar en dos intentos: `fallar "motivo corto"` (con unas ideas, agrega su carpeta: `fallar "motivo" CARPETA`). Al sistema le llega ese texto.
 
+## Averiguar el producto (antes de escribir ideas)
+
+La ficha a veces trae solo un nombre. Hay que saber qué es de verdad:
+
+1. Mira la foto y lee la etiqueta. Abre la página del producto si hay link.
+2. Búscalo en Alibaba (alibaba.com) con el navegador: por foto (la cámara del buscador, «Upload») y por nombre o por lo que ES, en inglés. Abre dos o tres anuncios que muestren el mismo envase o el mismo tipo de producto.
+3. Escribe en «producto» qué es, qué contiene, cómo se usa y los links donde lo viste. Lo que no se vio queda vacío.
+
+- Los anuncios de Alibaba sirven para saber qué es, no para prometer: lo que diga que cura, quema, elimina o garantiza no pasa al guion.
+- Lo que manda es la etiqueta. Si Alibaba dice otra cosa, vale la etiqueta.
+- No se inicia sesión, no se escribe a proveedores ni se compra nada. Si pide resolver una prueba de que eres humano, no se resuelve: sigue con lo que haya.
+- Si después de esto no se sabe qué es, no se inventa: `fallar "No pude saber qué es. Agrega su foto o su link." CARPETA`.
+
 ## Qué cambia en una computadora
 
 - Trabaja solo dentro de la carpeta del trabajo. Donde el motor dice `/workspace`, es esa carpeta. No hace falta `preparar.sh`.

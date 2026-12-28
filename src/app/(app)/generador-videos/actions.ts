@@ -73,8 +73,8 @@ async function guardarFoto(id: string, urls: string[]): Promise<string | null> {
   return null;
 }
 
-/** Crea el pedido de un producto de Selección o del link de una página. Las ideas se piden después, al abrirlo (`proponerIdeas`). */
-export async function crearPedido(d: { entrada: string; seleccionId?: string | null; cantidad: number; estilos: string[]; usarVideos: boolean; hace?: Hace }): Promise<R<{ id: string }>> {
+/** Crea el pedido de un producto de Selección, del link de una página o de los dos: el producto y, aparte, el link donde está su información. Las ideas se piden después, al abrirlo (`proponerIdeas`). */
+export async function crearPedido(d: { entrada: string; link?: string; seleccionId?: string | null; cantidad: number; estilos: string[]; usarVideos: boolean; hace?: Hace }): Promise<R<{ id: string }>> {
   const usuario = await requireModuloEscritura(MODULO);
   const supabase = createServiceClient();
   if (!(await limitar(claveLimite("ideas-video", usuario.id), LIMITES.ideasVideo))) return { error: DEMASIADAS_ACCIONES };
@@ -91,35 +91,46 @@ export async function crearPedido(d: { entrada: string; seleccionId?: string | n
     if (!mia) return { error: "Tu computadora no está conectada. Se conecta en Lo que sabe." };
   }
 
-  const entrada = leerEntrada(d.entrada);
+  let entrada = leerEntrada(d.entrada);
+  const aparte = leerEntrada(d.link ?? "");
+  if (aparte && !("link" in aparte)) return { error: "El link con la información tiene que empezar con https://." };
+  const link = aparte?.link ?? (entrada && "link" in entrada ? entrada.link : null);
+  if (entrada && "link" in entrada) entrada = null;
+  if (!entrada && !d.seleccionId && !link) return { error: "Escribe un producto o pega el link de su página." };
+
   let seleccionId: string | null = null;
-  let paisId: string;
-  let ficha: FichaProducto;
-  let link: string | null = null;
+  let paisId: string | null = null;
+  let ficha: FichaProducto = { nombre: entrada?.nombre ?? "" };
   let fotos: string[] = [];
-  if (d.seleccionId || (entrada && "nombre" in entrada)) {
+  if (d.seleccionId || entrada) {
     let consulta = supabase.from("wms_seleccion_productos").select("id, nombre, pais_id, foto_url, categoria, notas");
     if (d.seleccionId) {
       if (!UUID.test(d.seleccionId)) return { error: "Producto no válido." };
       consulta = consulta.eq("id", d.seleccionId);
-    } else consulta = consulta.ilike("nombre", (entrada as { nombre: string }).nombre.replace(/[%_\\]/g, "\\$&"));
+    } else consulta = consulta.ilike("nombre", entrada!.nombre.replace(/[%_\\]/g, "\\$&"));
     const { data: sel } = await consulta.order("numero", { ascending: false }).limit(1).maybeSingle();
-    if (!sel || !(await puedeVerPaisId(supabase, usuario.paisesPermitidos, sel.pais_id))) return { error: "Ese producto no está en Selección. Elígelo de la lista o pega el link de su página." };
-    seleccionId = sel.id;
-    paisId = sel.pais_id;
-    ficha = { nombre: limpio(sel.nombre, 120), categoria: sel.categoria, notas: sel.notas };
-    fotos = sel.foto_url ? [sel.foto_url] : [];
-  } else {
-    if (!entrada) return { error: "Escribe un producto o pega el link de su página." };
-    link = (entrada as { link: string }).link;
+    if (sel && (await puedeVerPaisId(supabase, usuario.paisesPermitidos, sel.pais_id))) {
+      seleccionId = sel.id;
+      paisId = sel.pais_id;
+      ficha = { nombre: limpio(sel.nombre, 120), categoria: sel.categoria, notas: sel.notas };
+      fotos = sel.foto_url ? [sel.foto_url] : [];
+    } else if (d.seleccionId || !link) return { error: "Ese producto no está en Selección. Elígelo de la lista o pega el link con su información." };
+  }
+  if (!paisId) {
     const pais = await getPaisActual(supabase);
     if (!pais.codigo) return { error: "Elige un país en la barra de arriba." };
+    paisId = pais.id as string;
+  }
+  if (link) {
     const pagina = await leerPagina(link);
-    if ("error" in pagina) return { error: pagina.error };
-    if (!pagina.titulo || !pagina.textos.length) return { error: "Esa página no tiene un producto que se pueda leer." };
-    paisId = pais.id;
-    ficha = { nombre: pagina.titulo, pagina: pagina.textos };
-    fotos = pagina.imagenes;
+    if ("error" in pagina || !pagina.textos.length) {
+      // Hay páginas que no se dejan leer desde el servidor. Claude en la computadora sí puede abrirlas, si se sabe de qué producto se trata.
+      if (!ficha.nombre || hace === "nube") return { error: "error" in pagina ? pagina.error : "Esa página no tiene un producto que se pueda leer." };
+    } else {
+      ficha = { ...ficha, nombre: ficha.nombre || pagina.titulo, pagina: pagina.textos };
+      fotos = [...fotos, ...pagina.imagenes];
+    }
+    if (!ficha.nombre) return { error: "No se pudo leer cómo se llama el producto. Escribe su nombre arriba." };
   }
 
   const { data: nuevo, error } = await supabase
