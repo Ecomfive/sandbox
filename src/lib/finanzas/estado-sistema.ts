@@ -356,6 +356,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   // Cambia una vista que ya existía: no crea nada que comprobar. Se mira la función de la 1233, que tiene que estar antes.
   { migracion: "1236", que: "Clientes y marketing vuelve a abrir: el costo de todos los pedidos se busca de una vez (no cambia ningún costo)", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
   { migracion: "1237", que: "Generador de videos: hacerlos también en la computadora de quien los pide, con su plan de Claude", prueba: { tipo: "tabla", nombre: "gv_computadoras" } },
+  { migracion: "1238", que: "Monday: se lee el tablero de Jonathan Jimenez, repartidor nuevo (sus entregas no llegaban al sistema)", prueba: { tipo: "tabla", nombre: "mon_tableros_extra" } },
+  { migracion: "1239", que: "Retiros de bodega: varios archivos en el mismo retiro", prueba: { tipo: "tabla", nombre: "despacho_retiros_bodega_archivos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

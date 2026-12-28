@@ -60,7 +60,7 @@ export async function leerPagina(link: string): Promise<{ titulo: string; textos
     descargarPublico(link, 6 * 1024 * 1024, NAVEGADOR),
     urlProductoShopify(link) ? descargarPublico(urlProductoShopify(link)!, 2 * 1024 * 1024, NAVEGADOR) : Promise.resolve({ error: "" }),
   ]);
-  if ("error" in r) return { error: `No se pudo leer la página: ${r.error}` };
+  if ("error" in r) return { error: "No se pudo leer esa página. Revisa el link, espera un minuto o prueba con otro." };
   const html = new TextDecoder().decode(r.bytes);
   let lectura = leerReferencia(html, link);
   let descripcion = "";

@@ -5,6 +5,7 @@ import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import type { FichaProducto } from "@/lib/videos/ideas";
 import { frasesDe, type EstadoVideo } from "@/lib/videos/videos";
 import { cargarComun, computadoraDe, enlaces } from "../datos";
 import { FaltaMigracion, GastoMes } from "../piezas";
@@ -31,7 +32,7 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
         <FaltaMigracion />
       </Pagina>
     );
-  const { data: p } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, cantidad, estado, error, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
+  const { data: p } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, cantidad, estado, error, ficha, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
   if (!p || !(await puedeVerPaisId(supabase, usuario.paisesPermitidos, p.pais_id))) notFound();
   const { data: filas } = await supabase
     .from("gv_videos")
@@ -73,7 +74,7 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
         </div>
       )}
       <VistaPedido
-        pedido={{ id: p.id, nombre: p.nombre, cantidad: p.cantidad, estado: p.estado, error: p.error, deSeleccion: !!p.seleccion_id, local, mio: !local || p.creado_por === usuario.id, dueno: p.creado_por_nombre }}
+        pedido={{ id: p.id, nombre: p.nombre, cantidad: p.cantidad, estado: p.estado, error: p.error, deSeleccion: !!p.seleccion_id, local, mio: !local || p.creado_por === usuario.id, dueno: p.creado_por_nombre, averiguado: (p.ficha as FichaProducto | null)?.averiguado ?? null }}
         videos={vistas}
         estilos={comun.estilos.filter((e) => e.tipo === "animacion")}
         gasto={comun.gasto}

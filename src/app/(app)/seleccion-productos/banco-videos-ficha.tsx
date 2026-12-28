@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -27,7 +29,20 @@ type Filtro = "todos" | OrigenVideo;
 /** Un no apto cuyo hallazgo está al final (la oferta de otra tienda): se puede cortar y revisar otra vez. */
 const sePuedeCortar = (v: VideoBanco) => !!v.url && v.revision === "no_apto" && segundoDeCorte(v.hallazgos, v.duracionSeg) !== null;
 
-export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: FilaSeleccion; puedeEscribir: boolean; alCambiar: () => void }) {
+export function BancoVideosFicha({
+  fila,
+  puedeEscribir,
+  alCambiar,
+  alPasarAOfertas,
+}: {
+  fila: FilaSeleccion;
+  puedeEscribir: boolean;
+  alCambiar: () => void;
+  /** Pone el producto en «Crear oferta». Devuelve si quedó: Creación de ofertas solo muestra los que están en ese estado. */
+  alPasarAOfertas: () => Promise<boolean>;
+}) {
+  const router = useRouter();
+  const [pasando, setPasando] = useState(false);
   const { mostrarToast } = useToast();
   const [videos, setVideos] = useState<VideoBanco[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +53,15 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
   /** Los ganchos que venden en el tipo del producto (campañas y tests); null mientras carga o si todavía no hay con qué decirlo. */
   const [recomDe, setRecom] = useState<{ id: string; r: RecomendacionDeGanchos | null } | null>(null);
   const recom = recomDe?.id === fila.id ? recomDe.r : null;
+
+  const enOfertas = `/creacion-ofertas#oferta-${fila.id}`;
+  /** El botón solo abría la otra pantalla y el producto no aparecía allí (Hernán, 28 dic 2026): primero cambia de estado. */
+  async function pasarAOfertas() {
+    setPasando(true);
+    const paso = await alPasarAOfertas().catch(() => false);
+    if (paso) router.push(enOfertas);
+    else setPasando(false);
+  }
 
   const cargar = useCallback(async () => {
     const r = await videosDeSeleccion(fila.id).catch(() => ({ error: "No se pudieron leer los videos." }));
@@ -449,9 +473,18 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
               {cola ? `Mirando el gancho de ${cola.hecho} de ${cola.total}…` : `Ver el gancho de ${sinGancho === 1 ? "1 video" : `${sinGancho} videos`}`}
             </button>
           )}
-          <a href="/creacion-ofertas" className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>
-            Ir a Creación de ofertas
-          </a>
+          {fila.estado === "crear_oferta" ? (
+            <Link href={enOfertas} className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>
+              Ver en Creación de ofertas
+            </Link>
+          ) : (
+            puedeEscribir &&
+            fila.estado === "seleccionado" && (
+              <button type="button" disabled={pasando} onClick={() => void pasarAOfertas()} className={`rounded-md bg-privado px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60 ${anilloFoco}`}>
+                {pasando ? "Pasando…" : "Pasar a Creación de ofertas"}
+              </button>
+            )
+          )}
         </div>
       )}
     </section>

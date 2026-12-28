@@ -12,7 +12,7 @@ import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { detectarVideo } from "@/lib/seguridad/video";
 import { createServiceClient, createServiceClientGlobal } from "@/lib/supabase/server";
 import { leerResultado } from "./encargo";
-import { ESQUEMA_IDEAS, leerIdeas, pedidoIdeas, type FichaProducto } from "./ideas";
+import { ESQUEMA_AVERIGUADO, ESQUEMA_IDEAS, leerAveriguado, leerIdeas, pedidoIdeas, type FichaProducto } from "./ideas";
 import { CABECERA_CUENTA, esUuid, huellaDeLlave, OTRA, sinSenal, type Peticion } from "./puente";
 import { cerrar, datosDeVideo, guardarTerminado, reglasActivas, type FilaTrabajo } from "./servidor";
 import { BUCKET_VIDEOS } from "./videos";
@@ -127,13 +127,13 @@ async function trabajoDe(supabase: SupabaseClient, c: Computadora, id: string): 
   return data?.video_id ? (data as TrabajoLocal) : null;
 }
 
-type PedidoMio = { id: string; pais_id: string; nombre: string; ficha: FichaProducto; estilos: string[]; cantidad: number; estado: string; seleccion_id: string | null; usa_videos: boolean; pensando_desde: string | null; creado_en: string };
+type PedidoMio = { id: string; pais_id: string; nombre: string; ficha: FichaProducto; estilos: string[]; cantidad: number; estado: string; seleccion_id: string | null; usa_videos: boolean; pensando_desde: string | null; creado_en: string; link: string | null; foto_ruta: string | null };
 
 /** Sus pedidos con algo por hacer, del más viejo al más nuevo, solo de los países que ve hoy. */
 async function misPedidos(supabase: SupabaseClient, c: Computadora): Promise<PedidoMio[]> {
   const { data } = await supabase
     .from("gv_pedidos")
-    .select("id, pais_id, nombre, ficha, estilos, cantidad, estado, seleccion_id, usa_videos, pensando_desde, creado_en")
+    .select("id, pais_id, nombre, ficha, estilos, cantidad, estado, seleccion_id, usa_videos, pensando_desde, creado_en, link, foto_ruta")
     .eq("hace", "computadora")
     .eq("creado_por", c.perfilId)
     .order("creado_en", { ascending: false })
@@ -215,11 +215,15 @@ async function entregarEncargo(supabase: SupabaseClient, t: TrabajoLocal): Promi
     await cerrar(supabase, t, { fallo: d.error as string, costo: 0 });
     return null;
   }
-  const enlace = async (ruta: string | null) => (ruta ? ((await supabase.storage.from(BUCKET_VIDEOS).createSignedUrl(ruta, 3600)).data?.signedUrl ?? null) : null);
-  const [foto, proyecto] = await Promise.all([enlace(d.foto), enlace(d.proyecto)]);
-  const extension = d.foto?.split(".").at(-1);
-  const archivos = [...(foto && extension ? [{ nombre: `producto.${extension}`, url: foto }] : []), ...(proyecto ? [{ nombre: "proyecto.tgz", url: proyecto }] : [])];
-  return bien({ que: "video", tipo: t.tipo, trabajoId: t.id, producto: d.producto, titulo: d.titulo, encargo: d.texto(!!foto), archivos });
+  const [foto, proyecto] = await Promise.all([fotoDe(supabase, d.foto), enlace(supabase, d.proyecto)]);
+  const archivos = [...foto, ...(proyecto ? [{ nombre: "proyecto.tgz", url: proyecto }] : [])];
+  return bien({ que: "video", tipo: t.tipo, trabajoId: t.id, producto: d.producto, titulo: d.titulo, encargo: d.texto(!!foto.length), archivos });
+}
+/** Un enlace de una hora a un archivo guardado. */
+const enlace = async (supabase: SupabaseClient, ruta: string | null) => (ruta ? ((await supabase.storage.from(BUCKET_VIDEOS).createSignedUrl(ruta, 3600)).data?.signedUrl ?? null) : null);
+async function fotoDe(supabase: SupabaseClient, ruta: string | null): Promise<{ nombre: string; url: string }[]> {
+  const url = await enlace(supabase, ruta);
+  return ruta && url ? [{ nombre: `producto.${ruta.split(".").at(-1)}`, url }] : [];
 }
 
 // --- Ideas -----------------------------------------------------------------------------------------------------------------
@@ -251,19 +255,23 @@ async function pedirIdeas(supabase: SupabaseClient, p: PedidoMio): Promise<Respu
   const leidos = (videos ?? []).flatMap((v) => analisisGuardado(v.analisis) ?? []).map((a) => ({ angulo: a.angulo, gancho: a.gancho, promesa: a.promesa }));
   const ficha = { ...p.ficha, ...(leidos.length ? { videos: leidos } : {}) };
   const t = pedidoIdeas({ ficha, cuantas: f.cuantas, estilos, reglas, evitar: f.evitar, guiones: (guiones ?? []).map((g) => g.ficha as string) });
-  return bien({ que: "ideas", pedidoId: p.id, producto: p.nombre, cuantas: f.cuantas, encargo: `${t.sistema}\n\n${t.texto}`, forma: ESQUEMA_IDEAS });
+  const averiguar = !p.ficha?.averiguado;
+  const forma = averiguar ? { ...ESQUEMA_IDEAS, required: ["producto", ...ESQUEMA_IDEAS.required], properties: { producto: ESQUEMA_AVERIGUADO, ...ESQUEMA_IDEAS.properties } } : ESQUEMA_IDEAS;
+  return bien({ que: "ideas", pedidoId: p.id, producto: p.nombre, cuantas: f.cuantas, encargo: `${t.sistema}\n\n${t.texto}`, forma, averiguar, link: p.link, archivos: averiguar ? await fotoDe(supabase, p.foto_ruta) : [] });
 }
 
 /** Guarda las ideas solo si están todas y todas sirven; si no, dice cuáles no para escribirlas de nuevo. Ningún video se hace hasta que la persona las apruebe. */
 async function recibirIdeas(supabase: SupabaseClient, c: Computadora, pedidoId: string, json: unknown): Promise<Respuesta> {
   const p = (await misPedidos(supabase, c)).find((x) => x.id === pedidoId && x.estado === "pensando");
   if (!p) return mal("Ese pedido ya no espera ideas.");
+  // Un programa anterior no lo manda: las ideas valen igual y queda por averiguar.
+  const averiguado = p.ficha?.averiguado ? null : leerAveriguado((json as { producto?: unknown } | null)?.producto, p.link);
   const [estilos, f] = await Promise.all([clavesUsables(supabase, p), faltantes(supabase, p)]);
   const r = leerIdeas(json, estilos.map((e) => e.clave), f.evitar, f.cuantas);
   if (r.ideas.length < f.cuantas) return bien({ guardadas: 0, sirven: r.ideas.map((i) => i.gancho), faltan: f.cuantas - r.ideas.length, rechazado: r.rechazado });
   // Se cierra el pedido antes de escribir: si otra ventana llegó primero, esta no agrega las suyas.
   const hechos = f.todos.some((v) => v.estado !== "idea");
-  const { data: mio } = await supabase.from("gv_pedidos").update({ estado: hechos ? "en_marcha" : "ideas", error: null, pensando_desde: null, actualizado_en: new Date().toISOString() }).eq("id", p.id).eq("estado", "pensando").select("id");
+  const { data: mio } = await supabase.from("gv_pedidos").update({ ...(averiguado ? { ficha: { ...p.ficha, averiguado } } : {}), estado: hechos ? "en_marcha" : "ideas", error: null, pensando_desde: null, actualizado_en: new Date().toISOString() }).eq("id", p.id).eq("estado", "pensando").select("id");
   if (!mio?.length) return mal("Ese pedido ya no espera ideas.");
   let error: unknown = null;
   if (f.todos.length) {
