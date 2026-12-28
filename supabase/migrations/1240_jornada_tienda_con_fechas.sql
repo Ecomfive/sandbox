@@ -11,7 +11,8 @@ set local lock_timeout = '5s';
 
 create table if not exists jornada_tiendas (
   id uuid primary key default gen_random_uuid(),
-  usuario_id uuid not null references jornada_asesores (usuario_id) on delete cascade,
+  -- Apunta a la persona (no a jornada_asesores): desde la 1207 la llave de esa tabla lleva workspace_id y una llave foránea sobre usuario_id solo no sirve. Al sacar a alguien de la jornada se borran sus temporadas desde el código.
+  usuario_id uuid not null references perfiles (id) on delete cascade,
   tienda_id uuid not null references tiendas (id) on delete cascade,
   desde date not null default date '2000-01-01',
   hasta date,

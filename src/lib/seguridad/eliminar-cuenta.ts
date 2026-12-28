@@ -54,6 +54,7 @@ async function quitarLoQueHacia(supabase: SupabaseClient, id: string): Promise<v
   await Promise.all([
     desconectarCorreos(supabase, id),
     quitar("jornada_asesores", "usuario_id"),
+    quitar("jornada_tiendas", "usuario_id"),
     quitar("puesto_personas", "usuario_id"),
     quitar("compras_avisos_destinatarios", "perfil_id"),
     quitar("permisos_persona", "perfil_id"),

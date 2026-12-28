@@ -130,6 +130,8 @@ export async function quitarAsesor(usuarioId: string): Promise<{ error?: string 
   const { error } = await supabase.from("jornada_asesores").delete().eq("usuario_id", usuarioId);
   if (error) return { error: "No se pudo quitar." };
   await supabase.from("jornada_reportes").delete().eq("usuario_id", usuarioId);
+  // Sus temporadas en las tiendas (migración 1240); sin la migración no hay nada que borrar.
+  await supabase.from("jornada_tiendas").delete().eq("usuario_id", usuarioId);
   await registrarAuditoria({ accion: "quitar_asesor_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: "Salió de la jornada de asesores" });
   revalidatePath(RUTA);
   return {};
