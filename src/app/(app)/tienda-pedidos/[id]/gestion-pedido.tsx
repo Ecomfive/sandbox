@@ -114,7 +114,8 @@ export function GestionPedido({
   const entregado = estadoEntrega === "entregada";
   const anulado = anuladoPorEtiqueta(etiquetas) || estadoEntrega === "cancelada";
   // «Pagado» con «acreditado» de Finanzas: el de la prueba de la entrega lleva «no acreditado» y todavía espera a Finanzas.
-  const pagado = cerradoPorFinanzas(etiquetas, estadoPago);
+  // Uno por adelantado sin acreditar no está pagado aunque Shopify lo diga (28 dic 2026, Kenku #3982: el «Pagado» escondía «Acreditar» y nadie podía sacarlo de la espera).
+  const pagado = !enEsperaDePago && cerradoPorFinanzas(etiquetas, estadoPago);
   const confirmado = !!zonaActual && !porConfirmar(etiquetas) && !conNovedad(etiquetas);
   const entregadoYa = entregado || entregadoShopify;
   const preparado = estadoEntrega === "en_transito" || estadoEntrega === "devuelta" || entregadoYa;
@@ -274,7 +275,7 @@ export function GestionPedido({
     : finanzas
       ? anulado
         ? null
-        : boton("acreditar", enPanama ? "Acreditar" : "Marcar pagado")
+        : boton("acreditar", enEsperaDePago && !preparado ? "Acreditar y levantar la espera" : enPanama ? "Acreditar" : "Marcar pagado")
       : enPanama
         ? enEsperaDePago && !soloFinanzas && !anulado
           ? hecho("pagado", "Pagado por adelantado · en espera", "Se quita en «Comprobantes»")
@@ -393,7 +394,7 @@ export function GestionPedido({
     guia: "Cargar guía en Shopify",
     entregado: "Marcar entregado",
     deshacer_entregado: "Quitar el «Entregado»",
-    acreditar: enPanama ? "Acreditar" : "Marcar pagado en Shopify",
+    acreditar: enEsperaDePago && !preparado ? "Acreditar y levantar la espera" : enPanama ? "Acreditar" : "Marcar pagado en Shopify",
   };
 
   return (
@@ -401,6 +402,15 @@ export function GestionPedido({
       <div className="flex flex-wrap items-center gap-2">
         <Pastilla tono={estado.tono}>{estado.texto}</Pastilla>
       </div>
+      {/* Por qué no sale «Levantar espera» y quién la levanta (28 dic 2026). */}
+      {enEsperaDePago && !preparado && !anulado && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {finanzas
+            ? "La espera se levanta al acreditar: cuando veas el dinero en el banco, pulsa «Acreditar y levantar la espera»."
+            : "La espera la levanta Conciliación (quien edita Cobros de tiendas) cuando ve el dinero en el banco; ya tiene el aviso."}
+          {pagadoShopify && " En Shopify ya dice «Pagado», pero eso no alcanza para despacharlo."}
+        </p>
+      )}
 
       {guiaSinCargar && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-primario/30 bg-card px-3 py-2 text-xs">
@@ -637,7 +647,9 @@ export function GestionPedido({
           {abierta === "deshacer_anular" && <p className="m-0 text-xs text-muted-foreground">Se quitan la etiqueta de cancelado y el motivo, y vuelven las etiquetas que tenía.</p>}
           {abierta === "acreditar" && (
             <p className="m-0 text-xs text-muted-foreground">
-              {enPanama ? "Solo con el dinero ya en el banco: pone «acreditado» en Shopify. El «Pagado» se marca después, en Cobros de tiendas." : "Solo con el dinero ya recibido: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer."}
+              {enEsperaDePago
+                ? `Solo con el dinero ya en el banco: pone «acreditado» y «Pagado» en Shopify${preparado ? "" : " y levanta la espera para que Despacho lo prepare"}. El «Pagado» no se puede deshacer.`
+                : enPanama ? "Solo con el dinero ya en el banco: pone «acreditado» en Shopify. El «Pagado» se marca después, en Cobros de tiendas." : "Solo con el dinero ya recibido: pone «acreditado» y pasa el pago a «Pagado» en Shopify. No se puede deshacer."}
               {!enPanama && entregado && !entregadoShopify && " Como ya está entregado, también lo marca «Entregado» en Shopify y al cliente le llega el mensaje de iComfly (si se entregó hace 7 días o menos)."}
               {pagoPrevio && <> Pago previo registrado — {pagoPrevio}.</>}
             </p>

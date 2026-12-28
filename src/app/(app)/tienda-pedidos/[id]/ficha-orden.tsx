@@ -411,7 +411,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
       await releer();
     });
   }
-  const pasos = pasosDelPedido(o, entrega ? { fuente: entrega.fuente, grupo: entrega.grupo, fecha: entrega.fecha, repartidor: entrega.repartidor, causa: entrega.causa } : null, !!orden.pagoPrevio);
+  const pasos = pasosDelPedido({ ...o, espera_pago: enEsperaDePago }, entrega ? { fuente: entrega.fuente, grupo: entrega.grupo, fecha: entrega.fecha, repartidor: entrega.repartidor, causa: entrega.causa } : null, !!orden.pagoPrevio);
   const c = orden.cuentas;
   const telefono = cliente?.telefono ?? null;
   const cambiosActivos = (orden.cambios ?? []).filter((c) => c.estadoBase !== "cancelado");
@@ -689,7 +689,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               </Dato>
               {(o.forma_pago_texto || o.metodo_pago) && <Dato etiqueta="Forma de pago">{o.forma_pago_texto ?? o.metodo_pago}</Dato>}
               {o.estado_pago && <Dato etiqueta="Pago en Shopify">{/^paid$/i.test(o.estado_pago) ? "Pagado" : /^pending$/i.test(o.estado_pago) ? "Pendiente" : o.estado_pago}</Dato>}
-              {orden.pagoPrevio && !cerradoPorFinanzas(etiquetas, o.estado_pago ?? null) && (
+              {orden.pagoPrevio && (enEsperaDePago || !cerradoPorFinanzas(etiquetas, o.estado_pago ?? null)) && (
                 <Dato etiqueta="Pago previo">
                   Por confirmar <span className="text-xs text-muted-foreground">({orden.pagoPrevio})</span>
                 </Dato>

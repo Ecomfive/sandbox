@@ -479,7 +479,7 @@ export function fechaCorta(iso: string): string {
 }
 
 /** Los avisos «Para ti» de cada paso. */
-export function avisoPedido(p: { numero: number; items: number }, quien: string, paso: "nuevo" | "nuevos" | "en_proceso" | "enviado" | "recibido" | "entregado" | "entrega_reabierta" | "cancelado" | "entrega_deshecha" | "envio_deshecho" | "reabierto", extra?: string): { titulo: string; texto: string } {
+export function avisoPedido(p: { numero: number; items: number }, quien: string, paso: "nuevo" | "nuevos" | "en_proceso" | "enviado" | "recibido" | "entregado" | "entregados" | "entrega_reabierta" | "cancelado" | "entrega_deshecha" | "envio_deshecho" | "reabierto", extra?: string): { titulo: string; texto: string } {
   const n = numeroPedido(p.numero);
   const prods = `${p.items} ${p.items === 1 ? "producto" : "productos"}`;
   const t = {
@@ -489,6 +489,7 @@ export function avisoPedido(p: { numero: number; items: number }, quien: string,
     enviado: [`${n} fue enviado`, `${quien} lo envió${extra ? ` (${extra})` : ""}. Cuando llegue, confirma producto por producto lo que recibiste.`],
     recibido: [extra ? `${n} fue recibido con diferencias` : `${n} fue recibido`, extra ? `${quien} lo recibió. ${extra}` : `${quien} confirmó que llegó todo: el traslado quedó hecho.`],
     entregado: [`${n}: inventario entregó productos`, `${quien} marcó entregado «${extra ?? "un producto"}». Confirma lo que llegó y pulsa «Recibir y transferir»: ahí se hace el traslado.`],
+    entregados: [`${n}: inventario entregó productos`, `${quien} marcó entregados ${prods}. Confirma lo que llegó y pulsa «Recibir y transferir»: ahí se hace el traslado.`],
     entrega_reabierta: [`${n} volvió a «En proceso»`, `${quien} devolvió «${extra ?? "un producto"}» a su bodega (se había recibido por error).`],
     cancelado: [`${n} fue cancelado`, `${quien} canceló el pedido.`],
     envio_deshecho: [`${n} volvió a «${extra ?? "En proceso"}»`, `${quien} deshizo el envío (se había enviado por error). Te avisará cuando lo envíe de nuevo.`],

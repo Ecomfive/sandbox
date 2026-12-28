@@ -49,6 +49,7 @@ test("pagado: solo con el pago confirmado; lo cobrado, la prueba de la entrega o
   };
   assert.deepEqual(pago({ estado_pago: "PAID" }), ["hecho", "en Shopify"]);
   assert.deepEqual(pago({ estado_pago: "PAID", etiquetas: "CIUDAD, acreditado" }), ["hecho", "en Shopify"]);
+  assert.deepEqual(pago({ estado_pago: "PAID", espera_pago: true }), ["previo", "adelantado · por acreditar"]);
   const entregado = { fase: "entregada", estado_entrega: "entregada", entregada_en: "2026-10-20T17:00:00.000Z", cod_esperado: 30 };
   assert.deepEqual(pago({ ...entregado, cod_cobrado: 30 }), ["previo", "previo · por confirmar"]);
   assert.deepEqual(pago(entregado, true), ["previo", "previo · por confirmar"]);

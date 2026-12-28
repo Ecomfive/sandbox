@@ -12,8 +12,9 @@ import { diaEnPanama } from "@/lib/dia-panama";
 import { esDesintegrado, variantesPedido } from "@/lib/monday/columnas";
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { filasMondayDe } from "@/lib/tienda/entregas-monday";
-import { cerradoPorFinanzas, confirmadoAtc, pagoSinAcreditar } from "@/lib/tienda/gestion-atc";
+import { confirmadoAtc, pagoSinAcreditar } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, nombreComparable, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
+import { pagoConfirmado } from "@/lib/tienda/pago-anticipado";
 import { pagoDeEntrega } from "@/lib/tienda/pago-entrega";
 import { buscadorPorSku } from "@/lib/tienda/vincular-variante";
 import { alertasDe } from "./alertas";
@@ -224,7 +225,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     const total = Number(o.total ?? 0);
     const reembolsadoShopify = reembolsadoEnShopify({ estadoPago: txt(o.estado_pago), subtotal: Number(o.subtotal ?? 0), envio: Number(o.envio ?? 0), total });
     const entregada = reparto.filter((f) => f.grupo === "entregado").sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""))[0] ?? null;
-    const acreditado = !!o.acreditado_en || cerradoPorFinanzas(etiquetas, txt(o.estado_pago));
+    const acreditado = !!o.acreditado_en || pagoConfirmado({ estado_pago: o.estado_pago, pago_anticipado_en: o.pago_anticipado_en, acreditado_en: o.acreditado_en, etiquetas });
     const cierre = entregada?.fecha ? (cierreDe.get(`${nombreRepartidor(entregada.courier)}|${entregada.fecha}`) ?? null) : null;
     const cobro = cobroDe({
       estado,

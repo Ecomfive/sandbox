@@ -14,11 +14,12 @@ import { unidadesDeClientes } from "@/lib/tienda/clientes-fulfillment";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda } from "@/lib/tienda/shopify-app";
 import { ConectarTienda } from "../tienda-tiendas/conectar-tienda";
+import { SubirPedidos } from "./subir-pedidos";
 
 export const metadata = { title: "Clientes de fulfillment" };
 
 export const dynamic = "force-dynamic";
-// Conectar la tienda del cliente (la acción corre en esta página) puede tardar.
+// Conectar la tienda del cliente o subir sus pedidos (las acciones corren en esta página) puede tardar.
 export const maxDuration = 60;
 
 const ESTADO = {
@@ -37,6 +38,7 @@ export default async function ClientesFulfillmentPage() {
   const pais = await getPaisActual(supabase);
   const [{ tiendas }, unidades] = await Promise.all([tiendasVisibles(supabase, pais.id, true), unidadesDeClientes(supabase)]);
   const admin = esAdministrador(usuario) && !usuario.modulosSoloLectura.includes("tienda-tiendas");
+  const puedeSubir = !usuario.modulosSoloLectura.includes("clientes-fulfillment");
   const clientes = await Promise.all(
     tiendas
       .filter((t) => t.cliente)
@@ -69,13 +71,18 @@ export default async function ClientesFulfillmentPage() {
               <span className="text-sm text-muted-foreground">
                 {c.pedidos ? `${c.pedidos.toLocaleString("es-PA")} pedidos en el sistema${c.ultimo ? ` · el último del ${fechaCorta(c.ultimo)}` : ""}` : "Sin pedidos en el sistema"}
               </span>
-              {admin && (
+              {puedeSubir && c.estado !== "conectada" && (
                 <span className="ml-auto">
+                  <SubirPedidos tiendaId={c.id} cliente={c.nombre} />
+                </span>
+              )}
+              {admin && (
+                <span className={c.estado === "conectada" ? "ml-auto" : ""}>
                   {c.hayClaves ? <ConectarTienda tiendaId={c.id} conectada={c.estado === "conectada"} /> : <span className="text-xs text-muted-foreground">Faltan sus claves de Shopify en Vercel</span>}
                 </span>
               )}
             </div>
-            {c.estado !== "conectada" && <p className="m-0 text-sm text-muted-foreground">Mientras no se conecte su Shopify (solo lectura), aquí no entran pedidos nuevos.</p>}
+            {c.estado !== "conectada" && <p className="m-0 text-sm text-muted-foreground">Mientras no se conecte su Shopify (solo lectura), sus pedidos entran subiendo el archivo que se exporta allá.</p>}
             <nav aria-label={`Lo de ${c.nombre}`} className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
               {accesos(c.id).map((a) => (
                 <Link key={a.href} href={a.href} className={linkClass}>
