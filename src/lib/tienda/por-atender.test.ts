@@ -219,11 +219,12 @@ test("los chats recientes dicen quién escribió el último mensaje", () => {
 });
 
 test("la página de chats: total, si hay más y desde dónde seguir", () => {
-  assert.deepEqual(paginaDe({ total: 7585, hay_mas: true, siguiente: "abc.DEF_123=" }), { total: 7585, hayMas: true, siguiente: "abc.DEF_123=" });
-  assert.deepEqual(paginaDe({ total: 40, hay_mas: false }), { total: 40, hayMas: false, siguiente: null });
-  // Sin cursor no hay a dónde seguir, aunque diga que hay más.
+  assert.deepEqual(paginaDe({ total: 7585, hay_mas: true, siguiente: "abc.DEF_123=" }), { total: 7585, hayMas: true, siguiente: "abc.DEF_123=", sinCursor: false });
+  assert.deepEqual(paginaDe({ total: 40, hay_mas: false }), { total: 40, hayMas: false, siguiente: null, sinCursor: false });
+  // Sin cursor no hay a dónde seguir, aunque diga que hay más: se distingue del final de la lista.
   assert.equal(paginaDe({ total: 10, hay_mas: true }).hayMas, false);
-  assert.deepEqual(paginaDe(null), { total: null, hayMas: false, siguiente: null });
+  assert.equal(paginaDe({ total: 10, hay_mas: true }).sinCursor, true);
+  assert.deepEqual(paginaDe(null), { total: null, hayMas: false, siguiente: null, sinCursor: false });
 });
 
 test("los chats recientes dicen si iComfly tiene apagada la IA o pide una persona", () => {
