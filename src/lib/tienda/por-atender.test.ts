@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { quienEscribio, colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -196,4 +196,24 @@ test("decidirMarcarLeido: cortesía o ya contestado se marca; una pregunta o una
   assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "bot", "Hola", { estado: "failed" })]), "pide_persona");
   assert.equal(decidirMarcarLeido([m(1, "bot", "Hola, te ayudo"), m(2, "equipo", "Nota interna", { tipo: "note" }), m(3, "cliente", "Ok gracias")]), "marcar");
   assert.equal(decidirMarcarLeido([m(1, "cliente", "", { tipo: "image" })]), "pide_persona");
+});
+
+test("quién escribió el último mensaje: el cliente, la IA o el equipo", () => {
+  assert.equal(quienEscribio("contact"), "cliente");
+  assert.equal(quienEscribio("Contact"), "cliente");
+  assert.equal(quienEscribio("bot"), "ia");
+  assert.equal(quienEscribio("ai"), "ia");
+  assert.equal(quienEscribio("assistant"), "ia");
+  assert.equal(quienEscribio("agent"), "equipo");
+  assert.equal(quienEscribio("admin"), "equipo");
+  assert.equal(quienEscribio(""), null);
+  assert.equal(quienEscribio(undefined), null);
+});
+
+test("los chats recientes dicen quién escribió el último mensaje", () => {
+  const r = recientesDe({ conversaciones: [{ id: 1, display_name: "Ana", last_message_sender: "contact" }, { id: 2, display_name: "Luis", last_message_sender: "bot" }, { id: 3, display_name: "Eva", last_message_sender: "agent" }] }, Date.now());
+  assert.equal(r.get(1)?.ultimoDe, "cliente");
+  assert.equal(r.get(2)?.ultimoDe, "ia");
+  assert.equal(r.get(3)?.ultimoDe, "equipo");
+  assert.equal(r.get(2)?.espera, false);
 });

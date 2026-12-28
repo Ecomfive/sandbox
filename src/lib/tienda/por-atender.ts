@@ -36,6 +36,22 @@ export interface ChatPorAtender {
   pedidoIds?: string[];
   /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
   noLeidoPor?: string | null;
+  /** Quién escribió el último mensaje (lista «Todos los chats»): el cliente, la IA o una persona del equipo; null si iComfly no lo dice. */
+  ultimoDe?: "cliente" | "ia" | "equipo" | null;
+  /** Sin ningún pedido que se pueda unir a este chat (lista «Todos los chats»; se calcula aparte y puede faltar). */
+  sinPedido?: boolean;
+}
+
+/**
+ * Quién escribió el último mensaje según el `last_message_sender` de iComfly: «contact» es el cliente; lo que dice bot, IA o asistente, la IA; cualquier otra cosa, una persona del equipo.
+ * Sin dato, null. (iComfly no documenta todos los valores: lo que no se reconoce se toma como equipo.)
+ */
+export function quienEscribio(remitente: unknown): "cliente" | "ia" | "equipo" | null {
+  const r = typeof remitente === "string" ? remitente.trim().toLowerCase() : "";
+  if (!r) return null;
+  if (r === "contact" || r === "customer" || r === "client" || r === "cliente") return "cliente";
+  if (/(^|[^a-z])(bot|ai|ia|assistant|asistente|automation|automatizacion|flow|flujo)([^a-z]|$)/.test(r)) return "ia";
+  return "equipo";
 }
 
 export type EnEspera = Pick<ChatPorAtender, "conversacion" | "nombre" | "ultimo" | "minutos" | "desde" | "noLlego">;
@@ -53,6 +69,7 @@ export interface ChatReciente extends EnEspera {
   espera: boolean;
   /** El último mensaje es del cliente. */
   delCliente: boolean;
+  ultimoDe: "cliente" | "ia" | "equipo" | null;
 }
 
 /** iComfly junta en la misma lista otros canales (Instagram, Messenger…). Sin el dato del canal, se toma como WhatsApp. */
@@ -92,6 +109,7 @@ export function recientesDe(datos: unknown, ahora: number): Map<number, ChatReci
       sinLeer: Math.max(0, numero(c.unread_count) ?? 0),
       espera,
       delCliente,
+      ultimoDe: quienEscribio(c.last_message_sender),
     });
   }
   return salida;

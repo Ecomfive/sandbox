@@ -1,16 +1,31 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { FechaHora } from "@/components/ui/fecha-hora";
-import { anilloFoco } from "@/components/ui/field";
+import { anilloFoco, fieldClassSm } from "@/components/ui/field";
+import { leerDelServidor } from "@/lib/lecturas/leer";
+import { llaveDeChat } from "@/lib/tienda/por-atender";
 import type { PorAtender } from "@/lib/tienda/por-atender-datos";
 import { ChatsEnEspera } from "../../chats-en-espera";
 import { CasillaLeidos } from "../../whatsapp-pendientes";
 import { NuevaConversacionChat } from "@/components/tienda/nueva-conversacion-chat";
 import { MarcarLeidosAtendidos } from "./marcar-leidos";
 
-type Vista = "sinResponder" | "botApagado";
+type Vista = "sinResponder" | "botApagado" | "todos";
+type FiltroTodos = "todos" | "sinPedido" | "conPedido" | "esperan";
+
+/** De cuántos en cuántos chats se dibuja «Todos los chats» (pueden ser cientos). */
+const POR_TANDA = 100;
+
+const FILTROS_TODOS: { id: FiltroTodos; texto: string }[] = [
+  { id: "todos", texto: "Todos" },
+  { id: "sinPedido", texto: "Sin pedido" },
+  { id: "conPedido", texto: "Con pedido" },
+  { id: "esperan", texto: "Esperan a una persona" },
+];
+
+const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Cada cuánto se vuelve a leer solo, con la pestaña a la vista. */
 const CADA_MS = 2 * 60_000;
@@ -52,10 +67,43 @@ export function PorAtenderLista({
     return () => clearTimeout(t);
   }, [abierto, datos, router]);
   const [conLeidos, setConLeidos] = useState(false);
-  const chats = vista === "sinResponder" && conLeidos ? [...datos.sinResponder, ...datos.leidos] : datos[vista];
+  // «Todos los chats»: los pedidos se buscan aparte (cruza cientos de chats con la base) cuando se abre la vista y cada vez que se vuelve a leer la lista.
+  const [filtro, setFiltro] = useState<FiltroTodos>("todos");
+  const [busqueda, setBusqueda] = useState("");
+  const [visibles, setVisibles] = useState(POR_TANDA);
+  const [pedidos, setPedidos] = useState<{ leidoEn: string; sinPedido: Set<string> } | null>(null);
+  const idsTiendas = useMemo(() => (tiendaElegida ? [tiendaElegida] : tiendas.map((t) => t.id)), [tiendaElegida, tiendas]);
+  useEffect(() => {
+    if (vista !== "todos") return;
+    let cancelado = false;
+    leerDelServidor("chatsSinPedido", idsTiendas)
+      .then((r) => {
+        if (!cancelado) setPedidos({ leidoEn: datos.leidoEn, sinPedido: new Set(r.sinPedido) });
+      })
+      .catch(() => {
+        if (!cancelado) setPedidos(null);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [vista, idsTiendas, datos.leidoEn]);
+  const buscandoPedidos = vista === "todos" && pedidos?.leidoEn !== datos.leidoEn;
+  const todosConPedido = useMemo(() => datos.todos.map((c) => (pedidos ? { ...c, sinPedido: pedidos.sinPedido.has(llaveDeChat(c)) } : c)), [datos.todos, pedidos]);
+  const filtrados = useMemo(() => {
+    const q = sinTildes(busqueda.trim());
+    return todosConPedido.filter((c) => {
+      if (q && !sinTildes(c.nombre).includes(q) && !sinTildes(c.ultimo).includes(q)) return false;
+      if (filtro === "sinPedido") return c.sinPedido === true;
+      if (filtro === "conPedido") return pedidos !== null && c.sinPedido === false;
+      if (filtro === "esperan") return c.minutos !== null || c.cuenta > 0 || c.ultimoDe === "cliente";
+      return true;
+    });
+  }, [todosConPedido, busqueda, filtro, pedidos]);
+  const chats = vista === "todos" ? filtrados.slice(0, visibles) : vista === "sinResponder" && conLeidos ? [...datos.sinResponder, ...datos.leidos] : datos[vista];
   const vistas: { id: Vista; texto: string; n: number }[] = [
     { id: "sinResponder", texto: "Sin responder", n: datos.sinResponder.length },
     { id: "botApagado", texto: "Bot desactivado", n: datos.botApagado.length },
+    { id: "todos", texto: "Todos los chats", n: datos.todos.length },
   ];
   return (
     <section aria-label="Chats por atender" className="flex flex-col gap-3">
@@ -102,15 +150,60 @@ export function PorAtenderLista({
 
       {vista === "sinResponder" && <CasillaLeidos marcada={conLeidos} n={datos.leidos.length} alCambiar={setConLeidos} />}
       {puedeEscribir && <MarcarLeidosAtendidos key={vista} chats={datos[vista].filter((c) => !c.leidoPor)} alTerminar={actualizar} />}
+      {vista === "todos" && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Qué chats ver" className="flex flex-wrap gap-2">
+              {FILTROS_TODOS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filtro === f.id}
+                  onClick={() => {
+                    setFiltro(f.id);
+                    setVisibles(POR_TANDA);
+                  }}
+                  className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium ${anilloFoco} ${filtro === f.id ? "border-foreground bg-foreground text-background" : "border-border-control bg-card text-foreground hover:bg-muted"}`}
+                >
+                  {f.texto}
+                  {f.id === "sinPedido" && pedidos && <span className="tabular-nums">{todosConPedido.filter((c) => c.sinPedido).length}</span>}
+                </button>
+              ))}
+            </div>
+            <label className="flex min-w-56 flex-1 items-center gap-2 text-sm">
+              <span className="sr-only">Buscar por nombre o mensaje</span>
+              <input
+                type="search"
+                value={busqueda}
+                onChange={(e) => {
+                  setBusqueda(e.target.value);
+                  setVisibles(POR_TANDA);
+                }}
+                placeholder="Buscar por nombre o mensaje"
+                className={`${fieldClassSm} w-full`}
+              />
+            </label>
+          </div>
+          <p className="m-0 text-xs text-muted-foreground" role="status">
+            {buscandoPedidos ? "Buscando el pedido de cada chat…" : `Salen los chats más recientes que entrega iComfly (${datos.todos.length}), atienda la IA, el equipo o nadie. «Sin pedido» es un chat al que no se le encontró ningún pedido por su teléfono, por el pedido que nombra o por su nombre.`}
+            {filtro !== "todos" && !buscandoPedidos && ` Mostrando ${filtrados.length}.`}
+          </p>
+        </div>
+      )}
       <ChatsEnEspera
         chats={chats}
-        etiqueta={vista === "sinResponder" ? "Chats sin responder" : "Chats con el bot desactivado"}
-        vacio={vista === "sinResponder" ? "No hay chats esperando respuesta." : "No hay chats con el bot desactivado desde el sistema."}
+        etiqueta={vista === "sinResponder" ? "Chats sin responder" : vista === "todos" ? "Todos los chats recientes" : "Chats con el bot desactivado"}
+        vacio={vista === "sinResponder" ? "No hay chats esperando respuesta." : vista === "todos" ? (filtro === "sinPedido" && buscandoPedidos ? "Buscando el pedido de cada chat…" : "No hay chats con ese filtro.") : "No hay chats con el bot desactivado desde el sistema."}
         variasTiendas={variasTiendas}
         puedeEscribir={puedeEscribir}
         alCerrar={actualizar}
         alAbierto={setAbierto}
       />
+      {vista === "todos" && filtrados.length > visibles && (
+        <button type="button" onClick={() => setVisibles((v) => v + POR_TANDA)} className={`${boton} self-center`}>
+          Ver {Math.min(POR_TANDA, filtrados.length - visibles)} más ({filtrados.length - visibles} sin mostrar)
+        </button>
+      )}
     </section>
   );
 }
