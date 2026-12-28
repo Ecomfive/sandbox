@@ -47,9 +47,10 @@ export async function fotoDeReferencia(url: string | null): Promise<Imagen | nul
 }
 
 /** Con qué palabras buscar: las propone la IA leyendo el nombre y la foto; si no contesta, salen del nombre. */
-export async function proponerTerminos(nombre: string, fotoUrl: string | null, usuario: { id: string; nombre: string | null; email: string }): Promise<TerminosVideos> {
-  const r = await analizarSoloTextoConGemini(pedidoTerminos(nombre), await fotoDeReferencia(fotoUrl), { operacion: "terminos_videos_test", modulo: "seleccion-productos", usuario }).catch(() => ({ error: "" }));
-  return ("texto" in r ? leerTerminos(r.texto, nombre) : null) ?? terminosDelNombre(nombre);
+export async function proponerTerminos(nombre: string, fotoUrl: string | null, usuario: { id: string; nombre: string | null; email: string }, marcaLibre = false): Promise<TerminosVideos> {
+  const r = await analizarSoloTextoConGemini(pedidoTerminos(nombre, marcaLibre), await fotoDeReferencia(fotoUrl), { operacion: "terminos_videos_test", modulo: "seleccion-productos", usuario }).catch(() => ({ error: "" }));
+  const t = ("texto" in r ? leerTerminos(r.texto, nombre) : null) ?? terminosDelNombre(nombre);
+  return marcaLibre ? { ...t, marcaLibre: true } : t;
 }
 
 /** Escribe la búsqueda solo si nadie la cambió desde que se leyó. Devuelve la nueva, o null si otra vuelta (o una persona) la tocó. */
@@ -215,7 +216,7 @@ export async function avanzarBusqueda(supabase: SupabaseClient, id: string, { li
     noAptos: (delBanco ?? []).filter((v) => v.revision === "no_apto").length,
   };
   const enBanco = new Set((delBanco ?? []).map((v) => `${v.origen}:${v.id_externo}`));
-  const c: Contexto = { supabase, id, foto, banco, huellas: huellas.lista, autor: leida.pedidaPor, pedido: pedidoBusquedaVideo(leida.terminos.producto, !!foto) };
+  const c: Contexto = { supabase, id, foto, banco, huellas: huellas.lista, autor: leida.pedidaPor, pedido: pedidoBusquedaVideo(leida.terminos.producto, !!foto, !!leida.terminos.marcaLibre) };
   const cola = leida.cola.filter((v) => !enBanco.has(claveVideo(v)));
   let hechos = 0;
   let pausa: string | null = null;

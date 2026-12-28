@@ -33,13 +33,13 @@ async function leer(permitidos: string[] | null, id: string) {
 }
 
 /** Con qué palabras buscar este producto (la IA lee su nombre y su foto). */
-export async function prepararBusquedaVideos(id: string): Promise<{ terminos: TerminosVideos } | { error: string }> {
+export async function prepararBusquedaVideos(id: string, marcaLibre: boolean): Promise<{ terminos: TerminosVideos } | { error: string }> {
   const usuario = await requireModuloEscritura(MODULO);
   const r = await leer(usuario.paisesPermitidos, id);
   if ("error" in r) return { error: r.error as string };
   if (r.busqueda?.estado === "procesando") return { error: "Ya se están revisando los videos de este producto." };
   if (!(await limitar(claveLimite("buscar-videos-palabras", usuario.id), LIMITES.buscarVideos))) return { error: DEMASIADAS_ACCIONES };
-  return { terminos: await proponerTerminos(r.fila.nombre as string, r.fila.foto_url as string | null, usuario) };
+  return { terminos: await proponerTerminos(r.fila.nombre as string, r.fila.foto_url as string | null, usuario, marcaLibre === true) };
 }
 
 /** Recibe lo que leyó la extensión, arma la cola y arranca la revisión. Lo ya guardado o descartado antes no se repite. */
@@ -56,7 +56,9 @@ export async function crearBusquedaVideos(id: string, datos: { terminos: unknown
   const senales: SenalesAds | null = validarSenales(datos?.senales);
   const { data: delBanco, error: errBanco } = await supabase.from("testing_videos").select("origen, id_externo").eq("seleccion_id", id).limit(1000);
   if (errBanco) return { error: "No se pudo leer el banco de videos." };
-  const vistosAntes = [...new Set([...(r.busqueda?.vistosAntes ?? []), ...(r.busqueda?.hechos ?? []).filter((h) => h.resultado !== "error" && h.resultado !== "sin_archivo").map((h) => h.clave)])].slice(-500);
+  // Al marcar «La marca no importa», lo que se descartó por ser otro producto se mira otra vez.
+  const otraVez = !!terminos.marcaLibre && !r.busqueda?.terminos.marcaLibre;
+  const vistosAntes = [...new Set([...(r.busqueda?.vistosAntes ?? []), ...(r.busqueda?.hechos ?? []).filter((h) => h.resultado !== "error" && h.resultado !== "sin_archivo" && !(otraVez && h.resultado === "otro_producto")).map((h) => h.clave)])].slice(-500);
   const vistos = new Set([...vistosAntes, ...(delBanco ?? []).map((v) => `${v.origen}:${v.id_externo}`)]);
   const ahora = new Date();
   const cola = armarCola(videos, terminos.producto, vistos, ahora.toISOString().slice(0, 10));
