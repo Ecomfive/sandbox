@@ -18,6 +18,7 @@ import { bajarVideo } from "@/lib/testing/bajar-video";
 import { enlaceTiktok, type VideoLeido } from "@/lib/testing/banco-videos";
 import { leerGuionEditado, type FichaProducto } from "@/lib/videos/ideas";
 import { leerPagina, pensarIdeas } from "@/lib/videos/ideas-servidor";
+import { huellaDeCodigo, OTRA, type Hace } from "@/lib/videos/puente";
 import { avanzarVideos, FALTA_1235, gastoActual, leerAjustes, reglasActivas, TOPE_ESTUDIO } from "@/lib/videos/servidor";
 import { BUCKET_VIDEOS, cabeEnElMes, dolares, frasesDe, leerEntrada, limpio, MAX_IDEAS, minuto, siguienteEstado, topeDeCorreccion, type EstadoVideo, type Orden } from "@/lib/videos/videos";
 
@@ -36,7 +37,7 @@ const quien = (u: Usuario) => ({ creado_por: u.id, creado_por_nombre: u.nombre |
 async function pedidoPermitido(id: string, usuario: Usuario) {
   if (!UUID.test(String(id))) return null;
   const supabase = createServiceClient();
-  const { data } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, ficha, estilos, cantidad, estado").eq("id", id).maybeSingle();
+  const { data } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, ficha, estilos, cantidad, estado, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
   return data && (await puedeVerPaisId(supabase, usuario.paisesPermitidos, data.pais_id)) ? data : null;
 }
 async function videoPermitido(id: string, usuario: Usuario) {
@@ -46,6 +47,13 @@ async function videoPermitido(id: string, usuario: Usuario) {
   const pedido = await pedidoPermitido(v.pedido_id as string, usuario);
   return pedido ? { ...v, estado: v.estado as EstadoVideo, pedido } : null;
 }
+/**
+ * Un pedido que hace la computadora de alguien gasta SU plan de Claude, que es personal, y corre en su equipo: solo esa persona puede pedirle algo. Los demás
+ * pueden verlo, aprobarlo y descargarlo. Devuelve el motivo si no puede.
+ */
+const noEsSuyo = (p: { hace?: unknown; creado_por?: unknown; creado_por_nombre?: unknown }, usuario: Usuario): string | null =>
+  p.hace === "computadora" && p.creado_por !== usuario.id ? `Este pedido lo hace la computadora de ${p.creado_por_nombre || "otra persona"}. Solo esa persona puede cambiarlo.` : null;
+
 /** Lo que está en cola empieza sin esperar al cron. */
 const empujar = () => after(() => avanzarVideos(createServiceClient(), 200_000).then(() => undefined, (e) => console.error("generador-videos", e instanceof Error ? e.message : e)));
 
@@ -66,7 +74,7 @@ async function guardarFoto(id: string, urls: string[]): Promise<string | null> {
 }
 
 /** Crea el pedido de un producto de Selección o del link de una página. Las ideas se piden después, al abrirlo (`proponerIdeas`). */
-export async function crearPedido(d: { entrada: string; seleccionId?: string | null; cantidad: number; estilos: string[]; usarVideos: boolean }): Promise<R<{ id: string }>> {
+export async function crearPedido(d: { entrada: string; seleccionId?: string | null; cantidad: number; estilos: string[]; usarVideos: boolean; hace?: Hace }): Promise<R<{ id: string }>> {
   const usuario = await requireModuloEscritura(MODULO);
   const supabase = createServiceClient();
   if (!(await limitar(claveLimite("ideas-video", usuario.id), LIMITES.ideasVideo))) return { error: DEMASIADAS_ACCIONES };
@@ -76,6 +84,12 @@ export async function crearPedido(d: { entrada: string; seleccionId?: string | n
   if (errorEstilos) return { error: FALTA_1235 };
   const claves = (estilos ?? []).map((e) => e.clave as string).filter((c) => pedidos.has(c));
   if (!claves.length) return { error: "Deja marcada al menos una animación." };
+
+  const hace: Hace = d.hace === "computadora" ? "computadora" : "nube";
+  if (hace === "computadora") {
+    const { data: mia } = await supabase.from("gv_computadoras").select("id").eq("perfil_id", usuario.id).maybeSingle();
+    if (!mia) return { error: "Tu computadora no está conectada. Se conecta en Lo que sabe." };
+  }
 
   const entrada = leerEntrada(d.entrada);
   let seleccionId: string | null = null;
@@ -110,7 +124,7 @@ export async function crearPedido(d: { entrada: string; seleccionId?: string | n
 
   const { data: nuevo, error } = await supabase
     .from("gv_pedidos")
-    .insert({ pais_id: paisId, seleccion_id: seleccionId, nombre: ficha.nombre, link, ficha, cantidad, estilos: claves, usa_videos: !!d.usarVideos, ...quien(usuario) })
+    .insert({ pais_id: paisId, seleccion_id: seleccionId, nombre: ficha.nombre, link, ficha, cantidad, estilos: claves, usa_videos: !!d.usarVideos, hace, ...quien(usuario) })
     .select("id")
     .single();
   if (error || !nuevo) return { error: "No se pudo crear el pedido." };
@@ -164,6 +178,15 @@ export async function proponerIdeas(id: string): Promise<R<{ ideas: number; espe
   if (!p) return { error: "El pedido ya no existe o no es de tus países." };
   const supabase = createServiceClient();
   if (p.estado !== "pensando" && p.estado !== "error") return { ideas: 0 };
+  if (p.hace === "computadora") {
+    // Las escribe Claude en su computadora (`puente-servidor.ts`). Aquí solo se leen los videos que nadie ha leído y se deja listo para que lo tome.
+    if (noEsSuyo(p, usuario)) return { ideas: 0, espera: true };
+    const { data: fila } = await supabase.from("gv_pedidos").select("usa_videos").eq("id", id).maybeSingle();
+    const ficha = p.ficha as FichaProducto;
+    const videos = ficha.videos === undefined ? await videosDelTest(p.seleccion_id, !!fila?.usa_videos, p.nombre, usuario) : ficha.videos;
+    await supabase.from("gv_pedidos").update({ ficha: { ...ficha, videos: videos ?? [] }, ...(p.estado === "error" ? { estado: "pensando", error: null, pensando_desde: null } : {}) }).eq("id", id).eq("estado", p.estado);
+    return { ideas: 0, espera: true };
+  }
   const a = await leerAjustes(supabase);
   if (!a) return { error: FALTA_1235 };
   if (!cabeEnElMes(await gastoActual(supabase), TOPE_IDEAS, a.tope_mes_usd)) return { error: `Se llegó al tope de ${dolares(a.tope_mes_usd)} de este mes.` };
@@ -200,6 +223,8 @@ export async function cambiarIdea(id: string, d: { elegido?: boolean; estilo?: s
   const usuario = await requireModuloEscritura(MODULO);
   const v = await videoPermitido(id, usuario);
   if (!v || v.estado !== "idea") return { error: "Esa idea ya no se puede cambiar." };
+  const ajeno = noEsSuyo(v.pedido, usuario);
+  if (ajeno) return { error: ajeno };
   const supabase = createServiceClient();
   const cambio: Record<string, unknown> = {};
   if (typeof d.elegido === "boolean") cambio.elegido = d.elegido;
@@ -225,8 +250,18 @@ export async function otraIdea(id: string): Promise<R> {
   const usuario = await requireModuloEscritura(MODULO);
   const v = await videoPermitido(id, usuario);
   if (!v || v.estado !== "idea") return { error: "Esa idea ya no se puede cambiar." };
+  const ajeno = noEsSuyo(v.pedido, usuario);
+  if (ajeno) return { error: ajeno };
   if (!(await limitar(claveLimite("ideas-video", usuario.id), LIMITES.ideasVideo))) return { error: DEMASIADAS_ACCIONES };
   const supabase = createServiceClient();
+  if (v.pedido.hace === "computadora") {
+    // Queda anotada y sin marcar: su computadora la cambia la próxima vez que pregunte.
+    const { error } = await supabase.from("gv_videos").update({ paso: OTRA, elegido: false, actualizado_en: new Date().toISOString() }).eq("id", id).eq("estado", "idea");
+    if (error) return { error: "No se pudo pedir otra idea." };
+    await supabase.from("gv_pedidos").update({ estado: "pensando", pensando_desde: null }).eq("id", v.pedido_id);
+    revalidatePath(`${RUTA}/${v.pedido_id}`);
+    return {};
+  }
   const a = await leerAjustes(supabase);
   if (!a) return { error: FALTA_1235 };
   if (!cabeEnElMes(await gastoActual(supabase), TOPE_IDEAS, a.tope_mes_usd)) return { error: `Se llegó al tope de ${dolares(a.tope_mes_usd)} de este mes.` };
@@ -246,16 +281,20 @@ export async function hacerVideos(pedidoId: string): Promise<R<{ cuantos: number
   const usuario = await requireModuloEscritura(MODULO);
   const p = await pedidoPermitido(pedidoId, usuario);
   if (!p) return { error: "El pedido ya no existe o no es de tus países." };
+  const ajeno = noEsSuyo(p, usuario);
+  if (ajeno) return { error: ajeno };
+  const enLaNube = p.hace !== "computadora";
   const supabase = createServiceClient();
   const a = await leerAjustes(supabase);
   if (!a) return { error: FALTA_1235 };
-  if (!cabeEnElMes(await gastoActual(supabase), a.tope_video_usd, a.tope_mes_usd)) return { error: `Ya no cabe otro video en el tope de ${dolares(a.tope_mes_usd)} de este mes. Se cambia en Lo que sabe.` };
-  const { data, error } = await supabase.from("gv_videos").update({ estado: "en_cola", paso: null, error: null, actualizado_en: new Date().toISOString() }).eq("pedido_id", pedidoId).eq("estado", "idea").eq("elegido", true).select("id");
+  if (enLaNube && !cabeEnElMes(await gastoActual(supabase), a.tope_video_usd, a.tope_mes_usd)) return { error: `Ya no cabe otro video en el tope de ${dolares(a.tope_mes_usd)} de este mes. Se cambia en Lo que sabe.` };
+  const { data, error } = await supabase.from("gv_videos").update({ estado: "en_cola", paso: null, error: null, actualizado_en: new Date().toISOString() }).eq("pedido_id", pedidoId).eq("estado", "idea").eq("elegido", true).is("paso", null).select("id");
   if (error) return { error: "No se pudieron poner en cola." };
   if (!data?.length) return { error: "Deja marcada al menos una idea." };
-  await supabase.from("gv_pedidos").update({ estado: "en_marcha", actualizado_en: new Date().toISOString() }).eq("id", pedidoId);
-  await registrarAuditoria({ accion: "hacer_videos", entidad: "gv_pedidos", entidadId: pedidoId, detalle: `${p.nombre}: ${data.length} ${data.length === 1 ? "video" : "videos"}, hasta ${dolares(data.length * a.tope_video_usd)}` });
-  empujar();
+  // Si queda alguna idea por cambiar, el pedido sigue esperando a la computadora.
+  await supabase.from("gv_pedidos").update({ estado: "en_marcha", actualizado_en: new Date().toISOString() }).eq("id", pedidoId).neq("estado", "pensando");
+  await registrarAuditoria({ accion: "hacer_videos", entidad: "gv_pedidos", entidadId: pedidoId, detalle: `${p.nombre}: ${data.length} ${data.length === 1 ? "video" : "videos"}, ${enLaNube ? `hasta ${dolares(data.length * a.tope_video_usd)}` : "en su computadora"}` });
+  if (enLaNube) empujar();
   revalidatePath(`${RUTA}/${pedidoId}`);
   revalidatePath(RUTA);
   return { cuantos: data.length };
@@ -271,6 +310,8 @@ export async function ordenarVideo(id: string, orden: Orden): Promise<R> {
   const v = await videoPermitido(id, usuario);
   const nuevo = v && siguienteEstado(v.estado, orden, !!v.video_ruta);
   if (!v || !nuevo) return { error: "El video cambió mientras tanto. Actualiza la página." };
+  const ajeno = nuevo === "en_cola" ? noEsSuyo(v.pedido, usuario) : null;
+  if (ajeno) return { error: ajeno };
   const supabase = createServiceClient();
   const { data, error } = await supabase
     .from("gv_videos")
@@ -280,7 +321,7 @@ export async function ordenarVideo(id: string, orden: Orden): Promise<R> {
     .select("id");
   if (error || !data?.length) return { error: "El video cambió mientras tanto. Actualiza la página." };
   if (orden === "aprobar" || orden === "descartar") await registrarAuditoria({ accion: `${orden}_video`, entidad: "gv_pedidos", entidadId: v.pedido_id as string, detalle: `${v.pedido.nombre}: «${v.gancho}»` });
-  if (nuevo === "en_cola") empujar();
+  if (nuevo === "en_cola" && v.pedido.hace !== "computadora") empujar();
   revalidatePath(`${RUTA}/${v.pedido_id}`);
   return {};
 }
@@ -291,12 +332,15 @@ export async function corregirVideo(id: string, d: { texto: string; frase: numbe
   const v = await videoPermitido(id, usuario);
   const texto = limpio(d.texto, 600);
   if (!v || !siguienteEstado(v.estado, "corregir", !!v.video_ruta)) return { error: "Este video no se puede corregir ahora." };
+  const ajeno = noEsSuyo(v.pedido, usuario);
+  if (ajeno) return { error: ajeno };
+  const enLaNube = v.pedido.hace !== "computadora";
   if (texto.length < 4) return { error: "Escribe qué cambiarías." };
   if (!v.proyecto_ruta) return { error: "Este video no guardó su proyecto: no se puede corregir. Pide uno nuevo." };
   const supabase = createServiceClient();
   const a = await leerAjustes(supabase);
   if (!a) return { error: FALTA_1235 };
-  if (!cabeEnElMes(await gastoActual(supabase), topeDeCorreccion(a.tope_video_usd), a.tope_mes_usd)) return { error: `Ya no cabe una corrección en el tope de ${dolares(a.tope_mes_usd)} de este mes.` };
+  if (enLaNube && !cabeEnElMes(await gastoActual(supabase), topeDeCorreccion(a.tope_video_usd), a.tope_mes_usd)) return { error: `Ya no cabe una corrección en el tope de ${dolares(a.tope_mes_usd)} de este mes.` };
   const f = d.frase === null ? undefined : frasesDe(v.dice)[Number(d.frase)];
   const correccion = f ? `En la frase del ${minuto(f[0])} («${f[2]}»): ${texto}` : texto;
   const { data, error } = await supabase.from("gv_videos").update({ estado: "en_cola", correccion, paso: null, error: null, actualizado_en: new Date().toISOString() }).eq("id", id).eq("estado", v.estado).select("id");
@@ -304,7 +348,7 @@ export async function corregirVideo(id: string, d: { texto: string; frase: numbe
   let regla = false;
   if (d.recordar) regla = !("error" in (await ponerRegla(texto, "correccion", usuario)));
   await registrarAuditoria({ accion: "corregir_video", entidad: "gv_pedidos", entidadId: v.pedido_id as string, detalle: `${v.pedido.nombre}: ${correccion}`.slice(0, 400) });
-  empujar();
+  if (enLaNube) empujar();
   revalidatePath(`${RUTA}/${v.pedido_id}`);
   if (regla) revalidatePath(SABE);
   return { regla };
@@ -492,6 +536,42 @@ export async function guardarTopes(d: { mes: number; video: number }): Promise<R
   const { error } = await supabase.from("gv_ajustes").update({ tope_mes_usd: mes, tope_video_usd: video, actualizado_en: new Date().toISOString() }).eq("id", a.id);
   if (error) return { error: "No se pudo guardar." };
   await registrarAuditoria({ accion: "cambiar_topes_videos", entidad: "gv_ajustes", entidadId: a.id, detalle: `Mes ${dolares(a.tope_mes_usd)} → ${dolares(mes)}; video ${dolares(a.tope_video_usd)} → ${dolares(video)}` });
+  revalidatePath(SABE);
+  revalidatePath(RUTA);
+  return {};
+}
+
+// --- Tu computadora ----------------------------------------------------------------------------------------------------------
+
+/** Conecta la computadora de quien entra. El código es la huella de una llave que se quedó allá; falta confirmar en ella que esta es la cuenta. Reemplaza a la anterior. */
+export async function conectarComputadora(codigo: string): Promise<R> {
+  const usuario = await requireModuloEscritura(MODULO);
+  if (usuario.vistaPrevia) return { error: "Sal de «Ver así» para conectar tu computadora." };
+  const huella = huellaDeCodigo(codigo);
+  if (!huella) return { error: "Ese código no es de una computadora. Empieza con PC- y Claude lo da completo." };
+  const supabase = createServiceClient();
+  const { data: ya } = await supabase.from("gv_computadoras").select("id").eq("perfil_id", usuario.id).maybeSingle();
+  const fila = { huella, visto_en: null, creado_en: new Date().toISOString() };
+  const { error } = ya ? await supabase.from("gv_computadoras").update(fila).eq("id", ya.id) : await supabase.from("gv_computadoras").insert({ ...fila, perfil_id: usuario.id });
+  if (error) return { error: error.code === "23505" ? "Esa computadora ya está conectada a otra cuenta." : "No se pudo conectar." };
+  await registrarAuditoria({ accion: "conectar_computadora_videos", entidad: "gv_computadoras", detalle: ya ? "Reemplaza a la anterior" : "Primera" });
+  revalidatePath(SABE);
+  revalidatePath(RUTA);
+  return {};
+}
+
+/** La desconecta: su llave deja de servir ya. Lo que estaba haciendo vuelve a la cola. */
+export async function desconectarComputadora(): Promise<R> {
+  const usuario = await requireModuloEscritura(MODULO);
+  const supabase = createServiceClient();
+  const { data, error } = await supabase.from("gv_computadoras").delete().eq("perfil_id", usuario.id).select("id");
+  if (error) return { error: "No se pudo desconectar." };
+  if (!data?.length) return {};
+  const ahora = new Date().toISOString();
+  const { data: abiertos } = await supabase.from("gv_trabajos").update({ estado: "fallo", error: "Se desconectó la computadora.", terminado_en: ahora }).eq("hace", "computadora").eq("creado_por", usuario.id).eq("estado", "activo").select("video_id");
+  const videos = (abiertos ?? []).flatMap((t) => (t.video_id ? [t.video_id as string] : []));
+  if (videos.length) await supabase.from("gv_videos").update({ estado: "en_cola", paso: null, actualizado_en: ahora }).in("id", videos).eq("estado", "haciendose");
+  await registrarAuditoria({ accion: "desconectar_computadora_videos", entidad: "gv_computadoras", entidadId: data[0].id as string });
   revalidatePath(SABE);
   revalidatePath(RUTA);
   return {};

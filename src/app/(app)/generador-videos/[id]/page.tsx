@@ -6,7 +6,7 @@ import { requireModulo } from "@/lib/auth";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { frasesDe, type EstadoVideo } from "@/lib/videos/videos";
-import { cargarComun, enlaces } from "../datos";
+import { cargarComun, computadoraDe, enlaces } from "../datos";
 import { FaltaMigracion, GastoMes } from "../piezas";
 import { VistaPedido, type VideoVista } from "./vista-pedido";
 
@@ -31,7 +31,7 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
         <FaltaMigracion />
       </Pagina>
     );
-  const { data: p } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, cantidad, estado, error").eq("id", id).maybeSingle();
+  const { data: p } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, cantidad, estado, error, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
   if (!p || !(await puedeVerPaisId(supabase, usuario.paisesPermitidos, p.pais_id))) notFound();
   const { data: filas } = await supabase
     .from("gv_videos")
@@ -39,7 +39,8 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
     .eq("pedido_id", id)
     .order("orden");
   const videos = filas ?? [];
-  const [urls, descargas] = await Promise.all([enlaces(supabase, videos.flatMap((v) => [v.video_ruta, v.portada_ruta])), enlaces(supabase, videos.map((v) => v.video_ruta), true)]);
+  const local = p.hace === "computadora";
+  const [computadora, urls, descargas] = await Promise.all([local ? computadoraDe(supabase, p.creado_por) : null, enlaces(supabase, videos.flatMap((v) => [v.video_ruta, v.portada_ruta])), enlaces(supabase, videos.map((v) => v.video_ruta), true)]);
 
   const vistas: VideoVista[] = videos.map((v) => ({
     id: v.id,
@@ -66,15 +67,17 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
     <Pagina className="flex flex-col gap-6">
       <EtiquetaMiga texto={p.nombre} />
       <EncabezadoPagina titulo={`Videos de ${p.nombre}`} oculto />
-      <div className="flex justify-end">
-        <GastoMes gasto={comun.gasto} />
-      </div>
+      {!local && (
+        <div className="flex justify-end">
+          <GastoMes gasto={comun.gasto} />
+        </div>
+      )}
       <VistaPedido
-        pedido={{ id: p.id, nombre: p.nombre, cantidad: p.cantidad, estado: p.estado, error: p.error, deSeleccion: !!p.seleccion_id }}
+        pedido={{ id: p.id, nombre: p.nombre, cantidad: p.cantidad, estado: p.estado, error: p.error, deSeleccion: !!p.seleccion_id, local, mio: !local || p.creado_por === usuario.id, dueno: p.creado_por_nombre }}
         videos={vistas}
         estilos={comun.estilos.filter((e) => e.tipo === "animacion")}
         gasto={comun.gasto}
-        aviso={comun.ajustes.aviso}
+        aviso={!local ? comun.ajustes.aviso : !computadora ? "No hay ninguna computadora conectada. Se conecta en Lo que sabe." : !computadora.vistoEn ? "Falta confirmar la computadora. Se ve en Lo que sabe." : computadora.apagada ? "Hace rato que la computadora no pregunta por videos. Enciéndela y deja Claude abierto." : null}
         puedeEscribir={!usuario.modulosSoloLectura.includes("generador-videos")}
       />
     </Pagina>

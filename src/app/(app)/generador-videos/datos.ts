@@ -1,6 +1,7 @@
 // Lo que muestran las páginas del Generador de videos. Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apagada } from "@/lib/videos/puente";
 import { gastoActual, leerAjustes, type Ajustes } from "@/lib/videos/servidor";
 import { BUCKET_VIDEOS, ES_BASE } from "@/lib/videos/videos";
 
@@ -22,6 +23,17 @@ export interface GastoVista {
   topeVideo: number;
 }
 
+/** La computadora de quien mira. `null` si no ha conectado ninguna. */
+export interface ComputadoraVista {
+  vistoEn: string | null;
+  apagada: boolean;
+}
+export async function computadoraDe(supabase: SupabaseClient, perfilId: string | null): Promise<ComputadoraVista | null> {
+  if (!perfilId) return null;
+  const { data } = await supabase.from("gv_computadoras").select("visto_en").eq("perfil_id", perfilId).maybeSingle();
+  return data ? { vistoEn: data.visto_en as string | null, apagada: apagada(data.visto_en as string | null, Date.now()) } : null;
+}
+
 /** Enlaces para ver archivos del bucket privado (6 horas: un video largo no se corta a la mitad). */
 export async function enlaces(supabase: SupabaseClient, rutas: (string | null | undefined)[], descargar = false): Promise<Map<string, string>> {
   const buenas = [...new Set(rutas.filter((r): r is string => !!r))];
@@ -30,10 +42,10 @@ export async function enlaces(supabase: SupabaseClient, rutas: (string | null | 
   return new Map((data ?? []).flatMap((f) => (f.path && f.signedUrl ? [[f.path, f.signedUrl] as const] : [])));
 }
 
-/** Los ajustes (que ponen lo de base la primera vez), el gasto del mes y las animaciones. `null` si falta la migración. */
+/** Los ajustes (que ponen lo de base la primera vez), el gasto del mes y las animaciones. `null` si falta la migración 1235 o la 1237. */
 export async function cargarComun(supabase: SupabaseClient): Promise<{ ajustes: Ajustes; gasto: GastoVista; estilos: EstiloVista[] } | null> {
-  const ajustes = await leerAjustes(supabase);
-  if (!ajustes) return null;
+  const [ajustes, puente] = await Promise.all([leerAjustes(supabase), supabase.from("gv_computadoras").select("id", { count: "exact", head: true })]);
+  if (!ajustes || puente.error) return null;
   const [g, { data }] = await Promise.all([gastoActual(supabase), supabase.from("gv_estilos").select("id, clave, nombre, descripcion, tipo, estado, origen, error, muestra_ruta").order("creado_en").limit(200)]);
   const urls = await enlaces(supabase, (data ?? []).map((e) => e.muestra_ruta));
   const estilos = (data ?? []).map((e) => ({

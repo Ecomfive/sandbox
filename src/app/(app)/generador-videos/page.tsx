@@ -8,7 +8,7 @@ import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { dolares, resumenVideos, type EstadoVideo } from "@/lib/videos/videos";
 import { CrearPedido, type ProductoSugerido } from "./crear-pedido";
-import { cargarComun, enlaces } from "./datos";
+import { cargarComun, computadoraDe, enlaces } from "./datos";
 import { FaltaMigracion, GastoMes } from "./piezas";
 
 export const metadata = { title: "Generador de videos" };
@@ -42,7 +42,7 @@ export default async function GeneradorVideosPage() {
     deProductos = deProductos.in("pais_id", visibles);
     dePedidos = dePedidos.in("pais_id", visibles);
   }
-  const [{ data: productos }, { data: pedidos }] = await Promise.all([deProductos, dePedidos]);
+  const [{ data: productos }, { data: pedidos }, computadora] = await Promise.all([deProductos, dePedidos, computadoraDe(supabase, usuario.id)]);
   const ids = (productos ?? []).map((p) => p.id as string);
   const videosDe = new Map<string, string>();
   for (const p of pedidos ?? []) for (const v of p.gv_videos ?? []) videosDe.set(v.id as string, p.id as string);
@@ -68,7 +68,7 @@ export default async function GeneradorVideosPage() {
           <EncabezadoPagina titulo="Generador de videos" oculto />
           <GastoMes gasto={comun.gasto} />
         </div>
-        {puedeEscribir && <CrearPedido productos={sugeridos} estilos={comun.estilos.filter((e) => e.tipo === "animacion" && e.estado === "aprobado")} />}
+        {puedeEscribir && <CrearPedido productos={sugeridos} estilos={comun.estilos.filter((e) => e.tipo === "animacion" && e.estado === "aprobado")} computadora={computadora} topeVideo={comun.gasto.topeVideo} />}
       </div>
 
       <section aria-labelledby="titulo-anteriores" className="flex flex-col gap-3">

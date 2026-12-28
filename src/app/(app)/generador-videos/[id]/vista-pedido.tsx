@@ -37,13 +37,18 @@ export interface PedidoVista {
   estado: "pensando" | "ideas" | "en_marcha" | "error";
   error: string | null;
   deSeleccion: boolean;
+  /** Lo hace la computadora de quien lo pidió, con su plan, y no la nube. */
+  local: boolean;
+  /** Quien mira puede pedirle cambios (en los de una computadora, solo su dueño). */
+  mio: boolean;
+  dueno: string | null;
 }
 
 /** Decide qué se ve: pensando, las ideas o los videos. Mientras algo está en marcha, la página se pone al día sola. */
 export function VistaPedido({ pedido, videos, estilos, gasto, aviso, puedeEscribir }: { pedido: PedidoVista; videos: VideoVista[]; estilos: EstiloVista[]; gasto: GastoVista; aviso: string | null; puedeEscribir: boolean }) {
   const router = useRouter();
   const [verIdeas, setVerIdeas] = useState(false);
-  const enMarcha = videos.some((v) => v.estado === "en_cola" || v.estado === "haciendose");
+  const enMarcha = videos.some((v) => v.estado === "en_cola" || v.estado === "haciendose" || (v.estado === "idea" && !!v.paso));
 
   useEffect(() => {
     if (!enMarcha) return;
@@ -51,7 +56,7 @@ export function VistaPedido({ pedido, videos, estilos, gasto, aviso, puedeEscrib
     return () => clearInterval(t);
   }, [enMarcha, router]);
 
-  if (!videos.length) return <Pensando pedido={pedido} puedeEscribir={puedeEscribir} />;
+  if (!videos.length) return <Pensando pedido={pedido} aviso={pedido.local ? aviso : null} puedeEscribir={puedeEscribir} />;
   const ideas = videos.filter((v) => v.estado === "idea");
   const hechos = videos.filter((v) => v.estado !== "idea");
   if (!hechos.length || (verIdeas && ideas.length))
@@ -59,7 +64,7 @@ export function VistaPedido({ pedido, videos, estilos, gasto, aviso, puedeEscrib
   return <Videos pedido={pedido} videos={hechos} estilos={estilos} aviso={videos.some((v) => v.estado === "en_cola") ? aviso : null} puedeEscribir={puedeEscribir} ideasSinHacer={ideas.length} verIdeas={() => setVerIdeas(true)} />;
 }
 
-function Pensando({ pedido, puedeEscribir }: { pedido: PedidoVista; puedeEscribir: boolean }) {
+function Pensando({ pedido, aviso, puedeEscribir }: { pedido: PedidoVista; aviso: string | null; puedeEscribir: boolean }) {
   const router = useRouter();
   const [error, setError] = useState(pedido.estado === "error" ? (pedido.error ?? "No salieron las ideas.") : null);
   const [vuelta, setVuelta] = useState(pedido.estado === "error" ? 0 : 1);
@@ -98,6 +103,16 @@ function Pensando({ pedido, puedeEscribir }: { pedido: PedidoVista; puedeEscribi
             Volver a intentar
           </Button>
         )}
+      </div>
+    );
+  if (pedido.local)
+    return (
+      <div role="status" className="flex max-w-xl flex-col gap-2">
+        <h2 className="text-base font-semibold">
+          {pedido.cantidad === 1 ? "La idea" : `Las ${pedido.cantidad} ideas`} para {pedido.nombre} {pedido.cantidad === 1 ? "la escribe" : "las escribe"} {pedido.mio ? "tu computadora" : `la computadora de ${pedido.dueno ?? "quien las pidió"}`}
+        </h2>
+        <p className="text-sm text-muted-foreground">La computadora pregunta cada cierto tiempo si hay algo nuevo. Puedes cerrar esta página: llega un aviso cuando estén.</p>
+        {aviso && <p className="rounded-lg bg-warning-soft px-4 py-3 text-sm text-warning">{aviso}</p>}
       </div>
     );
   return (

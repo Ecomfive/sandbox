@@ -108,6 +108,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   fin_tipos_cambio_mes: [["moneda","periodo"]],
   fin_unidades: [["nombre"]],
   gv_ajustes: [["unica"]],
+  gv_computadoras: [["perfil_id"],["huella"]],
   gv_estilos: [["clave"]],
   historial_cartera: [["pais_id","plataforma_id","dropi_id"]],
   ia_consumo_config: [["proveedor"]],

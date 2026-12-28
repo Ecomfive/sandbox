@@ -37,6 +37,8 @@ export const LIMITES = {
   actualizarPedido: { ventana: 60 * 60, maximo: 240 },
   /** Generador de videos (27 dic 2026): pedir ideas o leer una página con IA. El gasto de los videos lo frenan sus propios topes. */
   ideasVideo: { ventana: 60 * 60, maximo: 40 },
+  /** El puente con la computadora que hace videos (28 dic 2026): preguntar, contar en qué va y entregar. */
+  puenteVideos: { ventana: 10 * 60, maximo: 120 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },
