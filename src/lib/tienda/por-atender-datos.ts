@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { conTtl } from "@/lib/cache-ttl";
 import { conexionesIcomfly, herramientaIcomfly } from "./icomfly";
 import { colaTelefono, mensajesDeIcomfly } from "./chat-tienda";
-import { colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, esCortesia, sinContestar, sinOtrosCanales, sinResponderDe, soloCortesiaDesde, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
+import { paginaDe, type PaginaChats, colaDeConversacion, conNoLeidos, deOtroCanal, ordenarPorEspera, pedidoCitado, telefonoCompleto, recientesDe, esCortesia, sinContestar, sinOtrosCanales, sinResponderDe, soloCortesiaDesde, ultimoDeConversacion, unirEnEspera, yaAtendido, type ChatPorAtender, type ChatReciente, type MarcaNoLeido } from "./por-atender";
 
 /** De cuántos chats con el bot apagado (por tienda) se pregunta a iComfly si esperan respuesta, y cuántos a la vez. */
 const MAX_A_COMPROBAR = 25;
@@ -205,6 +205,8 @@ export interface PorAtender {
   leidos: ChatPorAtender[];
   /** Todos los chats recientes de WhatsApp que entrega iComfly, atiendan o no a una persona (la IA, el equipo o nadie), del último mensaje más nuevo al más viejo. */
   todos: ChatPorAtender[];
+  /** Por tienda: cuántas conversaciones tiene iComfly y desde dónde pedir las más antiguas (la lista de recientes llega por páginas de 100). */
+  paginas: Record<string, PaginaChats>;
   /** Cuántos dice iComfly que hay sin responder (puede entregar menos). */
   totalSinResponder: number;
   /** Lo que no se pudo leer, en palabras. */
@@ -227,7 +229,7 @@ function despues(tarea: () => Promise<unknown>) {
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
 export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
-  const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], todos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
+  const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], todos: [], paginas: {}, totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
   const [conexiones, guardados, atendidos, marcados] = await Promise.all([
@@ -276,6 +278,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         for (const id of otros) deOtros.add(`${t.id}:${id}`);
         const pendientes = "error" in r ? null : sinResponderDe(r.datos, otros);
         const recientes = "error" in rec ? new Map<number, ChatReciente>() : recientesDe(rec.datos, ahora);
+        if (!("error" in rec)) salida.paginas[t.id] = paginaDe(rec.datos);
         for (const c of recientes.values()) deTodas.set(`${t.id}:${c.conversacion}`, c);
         if (!pendientes) salida.avisos.push(`${t.nombre}: iComfly no entregó los chats sin responder.`);
         else if (pendientes.total > pendientes.entregados) salida.avisos.push(`${t.nombre}: iComfly dice que hay ${pendientes.total} sin responder y solo entrega ${pendientes.entregados}.`);
@@ -429,6 +432,8 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
         cola: conocido?.cola ?? r.cola,
         delCliente: r.delCliente,
         ultimoDe: r.ultimoDe,
+        iaApagada: r.iaApagada,
+        pideHumano: r.pideHumano,
       };
     })
     .sort((a, b) => (Date.parse(b.desde ?? "") || 0) - (Date.parse(a.desde ?? "") || 0) || b.conversacion - a.conversacion)
@@ -437,4 +442,39 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   salida.leidos = sinOtrosCanales(salida.leidos, SIN_NUMERO, deTodas);
   salida.botApagado = sinOtrosCanales(salida.botApagado, SIN_NUMERO, deTodas);
   return salida;
+}
+
+/**
+ * La página siguiente de los chats recientes de una tienda (los más antiguos que la primera): iComfly los entrega de a 100 con un `siguiente`. Para el botón «Cargar chats más antiguos» de «Todos
+ * los chats». Solo WhatsApp, sin datos de bot ni de lectura: lo que dice la lista de iComfly.
+ */
+export async function chatsRecientesDesde(supabase: SupabaseClient, tienda: { id: string; nombre: string }, siguiente: string, ahora: number): Promise<{ chats: ChatPorAtender[]; pagina: PaginaChats } | { error: string }> {
+  let r = await herramientaIcomfly(supabase, tienda.id, "listar_conversaciones_recientes", { limite: 100, siguiente });
+  if ("error" in r) r = await herramientaIcomfly(supabase, tienda.id, "listar_conversaciones_recientes", { limite: LIMITE_SEGURO, siguiente });
+  if ("error" in r) return { error: "iComfly no entregó más chats." };
+  const chats = [...recientesDe(r.datos, ahora).values()]
+    .map(
+      (c): ChatPorAtender => ({
+        tiendaId: tienda.id,
+        tienda: tienda.nombre,
+        conversacion: c.conversacion,
+        nombre: c.nombre,
+        ultimo: c.ultimo,
+        minutos: c.minutos,
+        desde: c.desde,
+        noLlego: null,
+        botApagado: false,
+        apagadoPor: null,
+        apagadoEn: null,
+        comprobado: true,
+        cola: c.cola,
+        cuenta: c.sinLeer,
+        delCliente: c.delCliente,
+        ultimoDe: c.ultimoDe,
+        iaApagada: c.iaApagada,
+        pideHumano: c.pideHumano,
+      }),
+    )
+    .sort((a, b) => (Date.parse(b.desde ?? "") || 0) - (Date.parse(a.desde ?? "") || 0) || b.conversacion - a.conversacion);
+  return { chats, pagina: paginaDe(r.datos) };
 }
