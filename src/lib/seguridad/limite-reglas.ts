@@ -13,8 +13,8 @@ export interface ReglaLimite {
 
 /**
  * Los límites del sistema, en un solo lugar.
- *  - Login, cada 15 minutos: 5 intentos por correo desde una misma IP (lo que frena a quien prueba claves), 30 por IP (una oficina
- *    comparte IP) y 50 por correo desde cualquier IP. Por correo solo el tope es alto a propósito: si fuera 5, cualquiera que supiera el
+ *  - Login, cada 15 minutos: 3 intentos por correo desde una misma IP (28 dic 2026, pedido de Hernán; antes 5), 30 por IP (una oficina
+ *    comparte IP) y 50 por correo desde cualquier IP. Por correo solo el tope es alto a propósito: si fuera 3, cualquiera que supiera el
  *    correo de un administrador lo dejaría afuera para siempre desde otra IP; a los 10 fallos se avisa. Se suma antes de probar la clave
  *    (sin carreras) y se devuelve si la clave era correcta o si Supabase no respondió: solo quedan los fallidos.
  *  - Asistente con IA: 30 preguntas por hora y 150 por día por persona (un uso normal no llega; cada pregunta cuesta).
@@ -24,7 +24,7 @@ export interface ReglaLimite {
  *  - Avisos de seguridad: uno por asunto por hora y 20 en total por hora (no llenar la campana si alguien insiste).
  */
 export const LIMITES = {
-  loginCorreoIp: { ventana: 15 * 60, maximo: 5 },
+  loginCorreoIp: { ventana: 15 * 60, maximo: 3 },
   loginIp: { ventana: 15 * 60, maximo: 30 },
   loginCorreo: { ventana: 15 * 60, maximo: 50 },
   /** Solo avisa (no frena): fallos para un correo, sumando todas las IP. */

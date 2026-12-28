@@ -2,7 +2,7 @@
 // contraseña (ni la intentada ni la temporal): solo correos, IP, nombres y roles. Prueba en `avisos-seguridad-reglas.test.ts`.
 
 import { aAccesoPlano, nivelesEfectivos, type PermisoPropio, type PermisoRol } from "../permisos/acceso";
-import { claveLimite, type ReglaLimite } from "./limite-reglas";
+import { claveLimite, LIMITES, type ReglaLimite } from "./limite-reglas";
 
 export type MotivoAviso =
   | "ingreso_correo"
@@ -55,7 +55,7 @@ export function avisoIngresoCorreo(d: { correo: string; ip: string | null; cuent
   return {
     titulo: "Seguridad: muchos intentos fallidos de ingreso",
     texto: d.variasIp
-      ? `${d.regla.maximo} claves equivocadas en ${minutos(d.regla)} minutos para ${correo}, desde varias IP${ip ? ` (la última, ${ip})` : ""}. ${deQuien} Cada IP queda frenada tras 5 intentos; si sigue, conviene cambiarle la contraseña.`
+      ? `${d.regla.maximo} claves equivocadas en ${minutos(d.regla)} minutos para ${correo}, desde varias IP${ip ? ` (la última, ${ip})` : ""}. ${deQuien} Cada IP queda frenada tras ${LIMITES.loginCorreoIp.maximo} intentos; si sigue, conviene cambiarle la contraseña.`
       : `${d.regla.maximo} claves equivocadas en ${minutos(d.regla)} minutos para ${correo}${ip ? ` desde la IP ${ip}` : ""}. ${deQuien} Desde esa IP, el ingreso con ese correo queda frenado hasta que pase la ventana; desde otra, la persona puede entrar.`,
   };
 }

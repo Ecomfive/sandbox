@@ -81,17 +81,17 @@ test("textos de espera y del tope del asistente", () => {
 test("tope del login: se suma antes y frena al pasar el máximo; avisa al llegar", () => {
   const nada = { correoIp: null, ip: null, correo: null };
   assert.equal(frenaIngreso(nada), false);
-  // El quinto intento desde una IP todavía se prueba; el sexto ya no.
-  assert.equal(frenaIngreso({ ...nada, correoIp: 5 }), false);
-  assert.equal(frenaIngreso({ ...nada, correoIp: 6 }), true);
+  // El tercer intento desde una IP todavía se prueba; el cuarto ya no (28 dic 2026; antes eran 5).
+  assert.equal(frenaIngreso({ ...nada, correoIp: 3 }), false);
+  assert.equal(frenaIngreso({ ...nada, correoIp: 4 }), true);
   assert.equal(frenaIngreso({ ...nada, ip: 30 }), false);
   assert.equal(frenaIngreso({ ...nada, ip: 31 }), true);
   // Por correo solo el tope es alto: muchos fallos desde otras IP no dejan afuera a la persona desde la suya.
   assert.equal(frenaIngreso({ correoIp: 1, ip: 1, correo: 50 }), false);
   assert.equal(frenaIngreso({ correoIp: 1, ip: 1, correo: 51 }), true);
   assert.ok(LIMITES.loginCorreoAviso.maximo < LIMITES.loginCorreo.maximo);
-  assert.equal(llegoAlMaximo(4, LIMITES.loginCorreoIp), false);
-  assert.equal(llegoAlMaximo(5, LIMITES.loginCorreoIp), true);
+  assert.equal(llegoAlMaximo(2, LIMITES.loginCorreoIp), false);
+  assert.equal(llegoAlMaximo(3, LIMITES.loginCorreoIp), true);
   assert.equal(llegoAlMaximo(null, LIMITES.loginCorreoIp), false);
 });
 
