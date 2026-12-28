@@ -14,6 +14,7 @@ import {
 } from "./chat-tienda";
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { armarQuitarEtiquetaChat, etiquetaDeRequerimiento, herramientaQuitarEtiquetaChat } from "./etiquetas-chat";
+import { armarMarcarLeido, herramientaMarcarLeido } from "./leido-chat";
 import { after } from "next/server";
 import { esDeUnFlujo } from "./flujos-icomfly";
 import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./flujos-compartidos";
@@ -617,17 +618,34 @@ export async function quitarRequerimientoHumano(supabase: SupabaseClient, tienda
   }
 }
 
-/** Marca el chat como leído o no leído en iComfly (lo pide una persona). */
+/**
+ * Marca el chat como leído o no leído en iComfly (lo pide una persona, o el sistema al contestar). Los argumentos salen del esquema de la herramienta del conector y el
+ * resultado ya no se ignora (28 dic 2026): si iComfly lo rechaza, queda una línea `[icomfly]` en el registro. Nunca lanza.
+ */
 export async function marcarLeido(
   supabase: SupabaseClient,
   tiendaId: string,
   conversacionId: number,
   leido = true,
 ): Promise<void> {
-  await herramientaIcomfly(supabase, tiendaId, "marcar_chat_leido", {
-    conversation_id: conversacionId,
-    leido,
-  });
+  try {
+    const herramienta = herramientaMarcarLeido(await herramientasDeLaTienda(supabase, tiendaId).catch(() => []));
+    const llamada = armarMarcarLeido(herramienta, { conversacionId, leido });
+    if ("error" in llamada) {
+      console.info(`[icomfly] no se pudo marcar el chat ${conversacionId}: ${llamada.error}`);
+      return;
+    }
+    const r = await herramientaIcomfly(supabase, tiendaId, herramienta?.name ?? "marcar_chat_leido", llamada.args);
+    if ("error" in r) console.info(`[icomfly] el chat ${conversacionId} no se marcó ${leido ? "leído" : "no leído"}: ${String(r.error).slice(0, 200)}`);
+  } catch (e) {
+    console.info(`[icomfly] marcar ${leido ? "leído" : "no leído"} el chat ${conversacionId} falló: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Después de contestar desde el sistema: el chat queda leído en iComfly y sin la etiqueta de «requerimiento humano» (28 dic 2026). */
+export async function alResponderEnIcomfly(supabase: SupabaseClient, tiendaId: string, conversacionId: number | null): Promise<void> {
+  if (conversacionId === null) return;
+  await Promise.all([marcarLeido(supabase, tiendaId, conversacionId, true), quitarRequerimientoHumano(supabase, tiendaId, conversacionId)]);
 }
 
 /** Lista los borradores locales y el estado en Meta de las plantillas enviadas desde iComfly. */

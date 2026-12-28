@@ -30,6 +30,7 @@ import {
   leerChat,
   marcarLeido,
   quitarRequerimientoHumano,
+  alResponderEnIcomfly,
   notaInterna,
   pausarBot,
   pausarFlujos,
@@ -426,7 +427,7 @@ export async function enviarTextoChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
-      conversacionDeEnvio(supabase, d).then((c) => quitarRequerimientoHumano(supabase, d.tiendaId, c)).catch(() => undefined),
+      conversacionDeEnvio(supabase, d).then((c) => alResponderEnIcomfly(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_mensaje", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
     ]);
   });
@@ -556,7 +557,7 @@ export async function enviarAdjuntoChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
-      conversacionDeEnvio(supabase, d).then((c) => quitarRequerimientoHumano(supabase, d.tiendaId, c)).catch(() => undefined),
+      conversacionDeEnvio(supabase, d).then((c) => alResponderEnIcomfly(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_media", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
     ]);
   });
@@ -622,7 +623,7 @@ export async function enviarPlantillaChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
-      conversacionDeEnvio(supabase, d).then((c) => quitarRequerimientoHumano(supabase, d.tiendaId, c)).catch(() => undefined),
+      conversacionDeEnvio(supabase, d).then((c) => alResponderEnIcomfly(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_plantilla", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)` }).catch(() => undefined),
     ]);
   });
