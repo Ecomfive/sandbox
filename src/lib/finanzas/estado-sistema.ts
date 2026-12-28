@@ -348,6 +348,9 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1228", que: "Salidas por venta: la «sombra» vuelve a anotar desde el 7 dic (solo cambia datos, no descuenta)", prueba: { tipo: "tabla", nombre: "wms_tienda_bodega" } },
   { migracion: "1230", que: "Conciliación bancaria: cobros de tiendas (líneas, comprobantes y pedidos cobrados)", prueba: { tipo: "tabla", nombre: "cob_lineas" } },
   { migracion: "1231", que: "Espacios de trabajo: los códigos de los comprobantes y de los reembolsos sin retiro son únicos dentro de cada espacio", prueba: { tipo: "tabla", nombre: "cob_comprobantes_espacio_clave_key" } },
+  // Solo recalcula estadísticas: no crea nada que comprobar. Se mira la función de la 1208, que tiene que estar antes.
+  { migracion: "1232", que: "Espacios de trabajo: la base recalcula sus estadísticas para que las lecturas pesadas no se corten (no cambia datos)", prueba: { tipo: "funcion", nombre: "espacio_diagnostico" } },
+  { migracion: "1233", que: "Espacios de trabajo: las búsquedas por código vuelven a tener su índice y el costo de muchas ventas busca los códigos de una vez", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

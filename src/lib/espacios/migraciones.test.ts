@@ -143,3 +143,13 @@ test("el mismo código natural puede existir en dos espacios; dentro de uno sigu
   await db.query(`delete from fin_config where clave = 'CLAVE_UNICA_PRUEBA'`);
   await db.query(`delete from workspaces where id = $1`, [uuid(2)]);
 });
+
+test("1233: buscar muchos códigos de una vez da el mismo producto que buscarlos de a uno", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  await db.exec(`insert into skus_maestros(codigo, nombre) values ('PRB/Uno', 'Prueba uno'), ('777123', 'Código que parece número'); update skus_maestros set numero = 777123 where codigo = 'PRB/Uno';`);
+  const r = await q(`select t.sku, t.pid, fin_producto_de_linea(null, t.sku) as antes from fin_productos_de_skus(array['prb/uno', ' PRB/UNO ', '#777123', '777123', '#', '  ', 'no-existe', 'prb/uno']) t`);
+  assert.equal(r.length, 6, "una fila por código, sin vacíos ni repetidos");
+  for (const f of r) assert.equal(f.pid, f.antes, String(f.sku));
+  assert.equal(r.filter((f) => f.pid).length, 4);
+  await db.exec(`delete from skus_maestros where codigo in ('PRB/Uno', '777123')`);
+});

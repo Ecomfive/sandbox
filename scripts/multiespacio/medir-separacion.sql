@@ -13,6 +13,7 @@ declare
   v_mes text := quote_literal(date_trunc('month', now())::date); v_hace6 text := quote_literal((date_trunc('month', now()) - interval '6 months')::date);
   v_fin text := quote_literal((date_trunc('month', now()) + interval '1 month - 1 day')::date);
   v_tiendas text := '(select array_agg(id) from fin_unidades)'; v_pais text := '(select id from paises where codigo = ''PA'')';
+  v_dropi text := '(select id from plataformas where nombre = ''Dropi'')'; v_hace2 text := quote_literal((date_trunc('month', now()) - interval '2 months')::date);
 begin
   for l in select * from (values
     (1, 'Ventas por tienda: 6 meses en dólares', format('select id, total from ven_ordenes_usd where periodo between %s and %s', v_hace6, v_mes)),
@@ -26,7 +27,12 @@ begin
     (9, 'Cartera', 'select * from fin_cartera_al(null)'),
     (10, 'CRM: salud de dropshippers', format('select * from crm_salud_dropshippers(%s)', v_pais)),
     (11, 'CRM: órdenes contadas', 'select count(*) as n from crm_ordenes'),
-    (12, 'Libro de movimientos: un año', 'select id, monto from fin_movimientos where periodo > current_date - 365')
+    (12, 'Libro de movimientos: un año', 'select id, monto from fin_movimientos where periodo > current_date - 365'),
+    (13, 'Dropi: resumen de 3 meses', format('select * from dropi_resumen_mensual(%s, %s, %s)', v_pais, v_hace2, v_mes)),
+    (14, 'Dropi: pedidos del mes', format('select pedidos_dropi_resumen(%s, %s, %s, current_date)', v_pais, v_dropi, v_mes)),
+    (15, 'Dropi: costos del mes', format('select * from dropi_costos_lineas_mes(%s, %s, current_date)', v_pais, v_mes)),
+    (16, 'Dropi: guías del mes', format('select dropi_seguimiento_guias(%s, %s, current_date)', v_pais, v_mes)),
+    (17, 'Conciliación: órdenes', 'select * from conc_ordenes_fuente')
   ) as x(orden, lectura, consulta) loop
     foreach r in array array['service_role', 'app_espacio'] loop
       v_mejor := null; v_aviso := null; v_filas := null;
