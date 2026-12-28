@@ -633,7 +633,7 @@ export async function marcarLeido(
   leido = true,
 ): Promise<void> {
   try {
-    const herramienta = herramientaMarcarLeido(await herramientasDeLaTienda(supabase, tiendaId).catch(() => []));
+    const herramienta = herramientaMarcarLeido(await herramientasDeLaTienda(supabase, tiendaId).catch(() => []), leido);
     const llamada = armarMarcarLeido(herramienta, { conversacionId, leido });
     if ("error" in llamada) {
       console.info(`[icomfly] no se pudo marcar el chat ${conversacionId}: ${llamada.error}`);
