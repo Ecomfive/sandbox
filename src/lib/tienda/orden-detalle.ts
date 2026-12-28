@@ -14,7 +14,8 @@ import { costosDeProductos, cuentasDelPedido, type CostoProducto, type IngresosY
 import { hayFormaPagoEntrega, hayHoraDeShopify } from "./datos-finanzas";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
 import { etiquetasSugeridas } from "./etiquetas-shopify";
-import { MODULOS_FINANZAS, etiquetasDeGestion } from "./gestion-atc";
+import { etiquetasDeGestion } from "./gestion-atc";
+import { modulosQueAcreditan } from "./pago-anticipado";
 import { appDeTienda } from "./shopify-app";
 import { envioDeDrop, type EnvioDrop } from "./envio-drop";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
@@ -457,7 +458,7 @@ export async function pedidoParaChat(supabase: SupabaseClient, id: string, paisI
 export function escrituraParaPersona(orden: OrdenTienda, u: { modulos: string[]; modulosSoloLectura: string[] }): OrdenTienda {
   const edita = (ms: string[]) => ms.some((m) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m));
   const puede = edita(["tienda-pedidos", "tienda-confirmacion"]);
-  const finanzas = edita(MODULOS_FINANZAS);
+  const finanzas = edita(modulosQueAcreditan(!!orden.pagoAdelantado));
   // Marcar la devolución no depende de que la tienda escriba en Shopify: es del tablero (los mismos permisos que su «Estado asesores»).
   orden = { ...orden, puedeVerificar: edita(["despacho-devoluciones", "despacho-devoluciones-asesores"]) };
   if (!orden.escritura.activa) return orden;

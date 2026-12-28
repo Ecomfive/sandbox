@@ -46,7 +46,7 @@ import { registrarComprobantesDeAsesor } from "@/lib/conciliacion/adelantados";
 import { tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
 import { avisarAConciliacion, liberarAdelantado } from "@/lib/tienda/adelantado-servidor";
 import { anotarCambio } from "@/lib/reporteria/anotar";
-import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, EN_ESPERA_DE_PAGO, esperaPago, PAIS_ADELANTADO, type PedidoParaMarcar } from "@/lib/tienda/pago-anticipado";
+import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, EN_ESPERA_DE_PAGO, esperaPago, MODULO_CONCILIA, modulosQueAcreditan, PAIS_ADELANTADO, SOLO_CONCILIACION, type PedidoParaMarcar } from "@/lib/tienda/pago-anticipado";
 import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
@@ -434,8 +434,11 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
   if (!paso) return { error: "Paso no válido." };
   const nota = limpiarNota(datosCrudos?.nota);
   const autor = (c: Contexto) => ({ id: c.usuario.id, nombre: (c.usuario.nombre || c.usuario.email || "Alguien").trim() });
-  const ctx = await cargarContexto(ordenId, paso === "acreditar" ? MODULOS_FINANZAS : MODULOS_ASESORA);
+  const ctx = await cargarContexto(ordenId, paso === "acreditar" ? [...MODULOS_FINANZAS, MODULO_CONCILIA] : MODULOS_ASESORA);
   if ("error" in ctx) return paso === "acreditar" && /permiso/.test(ctx.error) ? { error: "Acreditar y pasar a «Pagado» lo hace Finanzas (quien edita Ventas por tienda o acredita en la Reportería)." } : ctx;
+  // Cada pedido con los suyos: el pagado por adelantado, solo quien concilia.
+  if (paso === "acreditar" && !edita(ctx.usuario, modulosQueAcreditan(!!ctx.orden.pagoAnticipadoEn)))
+    return { error: ctx.orden.pagoAnticipadoEn ? SOLO_CONCILIACION : "Acreditar y pasar a «Pagado» lo hace Finanzas (quien edita Ventas por tienda o acredita en la Reportería)." };
   if (ctx.orden.estadoEntrega === "cancelada" && paso !== "deshacer_anular") return { error: "El pedido está anulado." };
   // Los pasos que cambian etiquetas en Shopify parten de las que tiene allá. «levantar_espera» las lee por su cuenta.
   if (!["levantar_espera", "entregado", "deshacer_entregado", "guia"].includes(paso)) {
