@@ -41,6 +41,9 @@ export function BuscarVideos({ seleccionId, aptos, puedeEscribir, alCambiarBanco
   const [error, setError] = useState<string | null>(null);
   const [extension, setExtension] = useState<"falta" | "vieja" | null>(null);
   const [palabras, setPalabras] = useState("");
+  /** null: lo de la última búsqueda de este producto. */
+  const [marcada, setMarcada] = useState<boolean | null>(null);
+  const marcaLibre = marcada ?? resumen?.marcaLibre ?? false;
   /** TikTok o Meta pidió una verificación: la pasa la persona y se sigue. */
   const [verificar, setVerificar] = useState<{ sitio: string; seguir: (paso: boolean) => void } | null>(null);
   const guardados = useRef(0);
@@ -87,7 +90,7 @@ export function BuscarVideos({ seleccionId, aptos, puedeEscribir, alCambiarBanco
       if (!hola) return setExtension("falta");
       if (versionAnterior(hola.version, VERSION_EXTENSION_VIDEOS)) return setExtension("vieja");
       setPaso("Leyendo la etiqueta del producto…");
-      const p = await prepararBusquedaVideos(seleccionId);
+      const p = await prepararBusquedaVideos(seleccionId, marcaLibre);
       if ("error" in p) return setError(p.error);
       const suyas = palabras.split(",").map((x) => limpiarBusqueda(x)).filter((x): x is string => !!x);
       const terminos: TerminosVideos = suyas.length ? { ...p.terminos, meta: suyas.slice(0, 3), tiktok: suyas.slice(0, 2) } : p.terminos;
@@ -135,7 +138,8 @@ export function BuscarVideos({ seleccionId, aptos, puedeEscribir, alCambiarBanco
       let vistosMeta = 0;
       let leidasMeta = 0;
       for (const q of terminos.meta) {
-        if (deMeta() >= BASTAN.meta) break;
+        // Sin exigir la marca se hacen todas: la primera va con la marca y sola llenaría la cola.
+        if (!marcaLibre && deMeta() >= BASTAN.meta) break;
         const n = await leer("meta", q);
         if (n !== null) leidasMeta++;
         vistosMeta += n ?? 0;
@@ -237,13 +241,21 @@ export function BuscarVideos({ seleccionId, aptos, puedeEscribir, alCambiarBanco
             {descartes ? ` · ${descartes}` : ""}
           </span>
           <span>
-            Buscó «{resumen.producto}» con: {resumen.busquedas.join(", ")}
+            Buscó «{resumen.producto}»{resumen.marcaLibre ? " de cualquier marca" : ""} con: {resumen.busquedas.join(", ")}
           </span>
           {resumen.pausa && <span className="font-semibold text-privado">En pausa: {resumen.pausa} Sigue solo en unos minutos.</span>}
           {resumen.avisos.map((a) => (
             <span key={a}>{a}</span>
           ))}
         </div>
+      )}
+      {puedeEscribir && !activa && !paso && (
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs">
+          <input type="checkbox" checked={marcaLibre} onChange={(e) => setMarcada(e.target.checked)} className="h-4 w-4 accent-privado" />
+          <span>
+            <b>La marca no importa</b> <span className="text-muted-foreground">· producto genérico: sirve el mismo artículo con otro logo o sin logo</span>
+          </span>
+        </label>
       )}
       {puedeEscribir && !activa && !paso && (
         <details className="text-xs text-muted-foreground">

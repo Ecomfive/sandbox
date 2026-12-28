@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { VideoLeido } from "./banco-videos";
-import { armarCola, leerRevisionBusqueda, leerTerminos, limpiarBusqueda, pedidoBusquedaVideo, resumirBusqueda, terminosDelNombre, textoDescartes, validarTerminos, VERSION_EXTENSION_VIDEOS, type BusquedaVideos } from "./buscar-videos";
+import { armarCola, leerRevisionBusqueda, leerTerminos, limpiarBusqueda, pedidoBusquedaVideo, pedidoTerminos, resumirBusqueda, terminosDelNombre, textoDescartes, validarTerminos, VERSION_EXTENSION_VIDEOS, type BusquedaVideos } from "./buscar-videos";
 
 const HOY = "2026-12-24";
 const v = (id: string, x: Partial<VideoLeido> = {}): VideoLeido => ({ origen: "ads_library", idExterno: id, urlArchivo: "https://v.fbcdn.net/a", urlOrigen: "https://www.facebook.com/", anunciante: `Página ${id}`, activoDesde: null, anunciosMismoContenido: null, duracionSeg: 30, texto: null, ...x });
@@ -48,6 +48,18 @@ test("la revisión dice si es el mismo producto y el idioma; sin eso no vale", (
   assert.equal(leerRevisionBusqueda('{"hallazgos":[]}'), null);
   assert.equal(leerRevisionBusqueda('{"producto":{"mismo":"tal vez"},"idioma":"es","hallazgos":[]}'), null);
   assert.match(pedidoBusquedaVideo("Vital Drops", true), /de la foto que acompaña/);
+});
+
+test("«La marca no importa» se guarda y acepta el mismo artículo con otro logo; sin marcar, se exige la misma marca", () => {
+  const con = validarTerminos({ producto: "Enjuague", meta: ["enjuague blanqueador"], marcaLibre: true }, "Enjuague Hismile");
+  assert.equal(con.marcaLibre, true);
+  assert.equal("marcaLibre" in validarTerminos({ meta: ["enjuague blanqueador"], marcaLibre: "si" }, "Enjuague"), false);
+  const libre = pedidoBusquedaVideo("Enjuague", true, true);
+  assert.match(libre, /aunque tenga otra marca, otro logo o ninguno/);
+  assert.match(libre, /otra fórmula .* es «no»/);
+  assert.doesNotMatch(libre, /la misma marca y la misma fórmula/);
+  assert.match(pedidoBusquedaVideo("Enjuague", true), /Otra marca, otra fórmula .* es «no»/);
+  assert.match(pedidoTerminos("Enjuague", true), /sin ninguna marca/);
 });
 
 test("el resumen cuenta lo que pasó con cada video", () => {
