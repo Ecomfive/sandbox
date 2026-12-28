@@ -25,7 +25,7 @@ type Carga = { clave: string; estado: "cargando" | "listo" | "error"; detalle?: 
 /** El día de un asesor, completo: entrada, almuerzo y salida contra su turno, el día en una franja, lo que se marcó, el tiempo fuera del sistema, hora por hora con lo que hizo y lo que logró. */
 export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEditar, anotar }: { calculado: Calculado; dia: DiaJornada; fecha: string; diaNombre: string; reglas: Reglas; puedeEditar: boolean; anotar: (horas: string) => void }) {
   const { asesor } = calculado;
-  const clave = `${asesor.id}|${fecha}`;
+  const clave = `${asesor.id}|${asesor.tiendaId}|${fecha}`;
   const [carga, setCarga] = useState<Carga>({ clave: "", estado: "cargando" });
   const [abiertas, setAbiertas] = useState<Record<number, boolean>>({});
   const mide = !dia.libre && dia.momento !== "futuro" && dia.conexion;
@@ -33,7 +33,7 @@ export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEdit
   useEffect(() => {
     if (!mide) return;
     let cancelado = false;
-    detalleDelDia(asesor.id, fecha).then((r) => {
+    detalleDelDia(asesor.id, fecha, asesor.tiendaId).then((r) => {
       if (cancelado) return;
       setCarga("error" in r ? { clave, estado: "error", error: r.error } : { clave, estado: "listo", detalle: r.detalle });
     }).catch(() => {
@@ -42,7 +42,7 @@ export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEdit
     return () => {
       cancelado = true;
     };
-  }, [asesor.id, fecha, clave, mide]);
+  }, [asesor.id, asesor.tiendaId, fecha, clave, mide]);
 
   const titulo = `${asesor.nombre} · ${diaNombre} ${fechaCorta(fecha)}`;
   if (dia.libre) return <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground"><b className="text-foreground">{asesor.nombre} está libre el {diaNombre} {fechaCorta(fecha)}.</b><br />Elige otro día o a otra persona.</div>;

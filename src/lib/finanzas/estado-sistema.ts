@@ -358,6 +358,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1237", que: "Generador de videos: hacerlos también en la computadora de quien los pide, con su plan de Claude", prueba: { tipo: "tabla", nombre: "gv_computadoras" } },
   { migracion: "1238", que: "Monday: se lee el tablero de Jonathan Jimenez, repartidor nuevo (sus entregas no llegaban al sistema)", prueba: { tipo: "tabla", nombre: "mon_tableros_extra" } },
   { migracion: "1239", que: "Retiros de bodega: varios archivos en el mismo retiro", prueba: { tipo: "tabla", nombre: "despacho_retiros_bodega_archivos" } },
+  { migracion: "1240", que: "Jornada de asesores: la tienda de cada asesor con fechas (se mueve sola cuando cambian sus permisos)", prueba: { tipo: "tabla", nombre: "jornada_tiendas" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

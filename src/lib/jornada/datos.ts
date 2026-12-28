@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { sincronizarAsesores } from "./automaticos";
 import { REGLAS_POR_DEFECTO, type DatosDia, type Horario, type Reglas } from "./calculo";
+import { diaEnTienda, tiendasDelDia, tocaElPeriodo, type Ventana } from "./tiendas";
 import { cicloDelDia, esZona, fechaEnZona, horaEnOtraZona, inicioDelDia, lunesDe, minutoDelDia, partirTramos, sumarDias, ZONA_POR_DEFECTO, type ZonaHorarios } from "./zona";
 
 export interface AsesorJornada {
@@ -80,24 +81,46 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
   const fechas = Array.from({ length: 14 }, (_, i) => sumarDias(anterior, i));
   const semanas = Array.from({ length: SEMANAS_PARA_ELEGIR }, (_, i) => sumarDias(lunesDe(hoy), -7 * i));
 
-  const { data: filas, error } = await supabase
+  const tiendaIds = tiendas.length ? tiendas.map((t) => t.id) : ["00000000-0000-0000-0000-000000000000"];
+  const primerDia = fechas[0];
+  const ultimoDia = fechas[13];
+  // La tienda de cada asesor con fechas (migración 1240): un asesor sale en la jornada de una tienda solo los días que le tocó. Sin la migración, la tienda de siempre (una por persona).
+  const ventanasDe = new Map<string, Ventana[]>();
+  const ventanasEnVista = await supabase.from("jornada_tiendas").select("usuario_id, tienda_id").in("tienda_id", tiendaIds).lte("desde", ultimoDia).or(`hasta.is.null,hasta.gte.${primerDia}`);
+  const conVentanas = !ventanasEnVista.error;
+  let usuariosEnVista: string[] = [];
+  if (conVentanas) {
+    usuariosEnVista = [...new Set((ventanasEnVista.data ?? []).map((v) => v.usuario_id as string))];
+    // Todas sus temporadas (también las de tiendas que no se ven): hacen falta para saber qué días trabajó en dos tiendas a la vez.
+    const todas = usuariosEnVista.length ? await supabase.from("jornada_tiendas").select("usuario_id, tienda_id, desde, hasta").in("usuario_id", usuariosEnVista).lte("desde", ultimoDia).or(`hasta.is.null,hasta.gte.${primerDia}`) : { data: [], error: null };
+    if (todas.error) return null;
+    for (const v of todas.data ?? []) (ventanasDe.get(v.usuario_id as string) ?? ventanasDe.set(v.usuario_id as string, []).get(v.usuario_id as string)!).push({ tiendaId: v.tienda_id as string, desde: v.desde as string, hasta: (v.hasta as string | null) ?? null });
+  }
+  let consulta = supabase
     .from("jornada_asesores")
     .select("usuario_id, tienda_id, ciclos, ancla, cambio_desde, perfiles!inner(nombre, email, activo), tiendas(nombre)")
     // Una cuenta suspendida o eliminada ya no es asesora de la jornada: no debe salir ni sumar «no se conectó».
-    .eq("perfiles.activo", true)
-    .in("tienda_id", tiendas.length ? tiendas.map((t) => t.id) : ["00000000-0000-0000-0000-000000000000"]);
+    .eq("perfiles.activo", true);
+  consulta = conVentanas ? consulta.in("usuario_id", usuariosEnVista.length ? usuariosEnVista : ["00000000-0000-0000-0000-000000000000"]) : consulta.in("tienda_id", tiendaIds);
+  const { data: filas, error } = await consulta;
   if (error) return null;
-  const lista = (filas ?? []).map((f) => ({
+  // Una entrada por persona y tienda: quien trabajó en dos tiendas en estas semanas sale en las dos, cada una con sus días.
+  const filasPorTienda = (filas ?? []).flatMap((f) =>
+    conVentanas
+      ? tiendas.filter((t) => tocaElPeriodo(ventanasDe.get(f.usuario_id as string) ?? [], t.id, primerDia, ultimoDia)).map((t) => ({ f, tiendaId: t.id, tiendaNombre: t.nombre }))
+      : [{ f, tiendaId: f.tienda_id as string, tiendaNombre: null as string | null }],
+  );
+  const lista = filasPorTienda.map(({ f, tiendaId, tiendaNombre }) => ({
     id: f.usuario_id as string,
-    tiendaId: f.tienda_id as string,
+    tiendaId,
     ciclos: (f.ciclos === 2 ? 2 : 1) as 1 | 2,
     ancla: (f.ancla as string | null) ?? null,
     cambioDesde: (f.cambio_desde as string | null) ?? null,
     nombre: uno(f.perfiles as { nombre: string | null; email: string } | { nombre: string | null; email: string }[] | null)?.nombre || uno(f.perfiles as { nombre: string | null; email: string } | { nombre: string | null; email: string }[] | null)?.email || "Sin nombre",
-    tienda: uno(f.tiendas as { nombre: string } | { nombre: string }[] | null)?.nombre ?? "—",
+    tienda: tiendaNombre ?? uno(f.tiendas as { nombre: string } | { nombre: string }[] | null)?.nombre ?? "—",
   }));
   if (!lista.length) return { zona, zonaBase, reglas, hoy, semana, anterior, semanas, tiendas, asesores: [] };
-  const ids = lista.map((a) => a.id);
+  const ids = [...new Set(lista.map((a) => a.id))];
 
   const desde = new Date(inicioDelDia(fechas[0], zona)).toISOString();
   const hasta = new Date(inicioDelDia(sumarDias(fechas[13], 1), zona)).toISOString();
@@ -117,18 +140,44 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
   const tramosDe = new Map<string, { desde: string; hasta: string }[]>();
   for (const t of tramos.data ?? []) (tramosDe.get(t.usuario_id) ?? tramosDe.set(t.usuario_id, []).get(t.usuario_id)!).push(t);
 
+  // Quien trabajó en dos tiendas a la vez: lo que hizo con cada una abierta (el minuto lleva la tienda que tenía en pantalla). Sin la migración 1240, se queda con todos sus minutos en cada tienda.
+  const tramosDeTienda = new Map<string, Map<string, { desde: string; hasta: string }[]>>();
+  const usuariosDeDos = new Map<string, Set<string>>();
+  for (const a of lista) {
+    const vs = ventanasDe.get(a.id) ?? [];
+    if (conVentanas && fechas.some((f) => tiendasDelDia(vs, f).length > 1)) (usuariosDeDos.get(a.tiendaId) ?? usuariosDeDos.set(a.tiendaId, new Set()).get(a.tiendaId)!).add(a.id);
+  }
+  for (const [tiendaId, usuarios] of usuariosDeDos) {
+    const lectura = await traerTodasConError<{ usuario_id: string; desde: string; hasta: string }>(
+      (a, b) => supabase.rpc("jornada_tramos_tienda", { p_usuarios: [...usuarios], p_desde: desde, p_hasta: hasta, p_tienda: tiendaId }).range(a, b) as unknown as PromiseLike<{ data: { usuario_id: string; desde: string; hasta: string }[] | null; error: unknown }>,
+    );
+    if (lectura.error) continue;
+    const porUsuario = new Map<string, { desde: string; hasta: string }[]>();
+    for (const t of lectura.data ?? []) (porUsuario.get(t.usuario_id) ?? porUsuario.set(t.usuario_id, []).get(t.usuario_id)!).push(t);
+    tramosDeTienda.set(tiendaId, porUsuario);
+  }
+
   const ahoraMin = minutoDelDia(ahora, zona);
   const asesores = lista
     .map((a): AsesorJornada => {
+      const vs = ventanasDe.get(a.id) ?? [];
       const porDia = partirTramos(tramosDe.get(a.id) ?? [], zona);
+      const tramosEstaTienda = tramosDeTienda.get(a.tiendaId)?.get(a.id);
+      const porDiaDeTienda = tramosEstaTienda ? partirTramos(tramosEstaTienda, zona) : null;
       const dias = fechas.map((fecha, i): DatosDia => {
         const lunes = i < 7 ? anterior : semana;
         const dia = i % 7;
         const ciclo = cicloDelDia(fecha, lunes, a.ancla, a.ciclos, a.cambioDesde);
+        // Un día que no le tocó a esta tienda no cuenta aquí: ni horario, ni lo trabajado, ni la hora extra anotada.
+        if (conVentanas && !diaEnTienda(vs, a.tiendaId, fecha)) {
+          return { fecha, horario: LIBRE, tramos: [], reportado: null, momento: fecha < hoy ? "pasado" : fecha === hoy ? "hoy" : "futuro", ahora: fecha === hoy ? ahoraMin : null };
+        }
+        // Un día con dos tiendas abiertas cuenta, en cada una, lo que hizo con ella en pantalla (más lo que no es de ninguna tienda).
+        const deDos = conVentanas && tiendasDelDia(vs, fecha).length > 1 && porDiaDeTienda !== null;
         return {
           fecha,
           horario: aLaZona(horarioDe.get(`${a.id}|${ciclo}|${dia}`) ?? LIBRE),
-          tramos: porDia.get(fecha) ?? [],
+          tramos: (deDos ? porDiaDeTienda : porDia).get(fecha) ?? [],
           reportado: reportadoDe.get(`${a.id}|${fecha}`) ?? null,
           momento: fecha < hoy ? "pasado" : fecha === hoy ? "hoy" : "futuro",
           ahora: fecha === hoy ? ahoraMin : null,
