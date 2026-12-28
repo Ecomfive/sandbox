@@ -20,7 +20,7 @@ import {
 } from "./icomfly-oauth";
 import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
 import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
-import { argumentosPara, canalesYNumeros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -444,6 +444,9 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     const h = herramientas.find((x) => x.name === nombre);
     if (h) lineas.push(`  leído: ${nombre}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 260)}`);
   }
+  // La lista de chats recientes (28 dic 2026): qué significa cada parámetro (sobre todo `solo`, que podría traer directo los no leídos).
+  const lista = herramientas.find((x) => x.name === "listar_conversaciones_recientes");
+  if (lista) lineas.push(`  chats recientes: ${sinDatos(lista.description ?? "sin descripción").slice(0, 300)}${SALTO}  parámetros: ${sinDatos(detalleDeParametros(lista.inputSchema))}`);
   const mirar = async (nombre: string, valores: Valores, fijar: Dato[], extra: (datos: unknown) => string = () => ""): Promise<unknown> => {
     const h = herramientas.find((x) => x.name === nombre);
     const i = lineas.push(`— ${nombre}: ${h ? "no respondió a tiempo" : "no está"}`) - 1;

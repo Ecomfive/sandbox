@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { argumentosPara, canalesYNumeros, codigosDe, detalleSinNumero, estadoDelNumero, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, detalleSinNumero, estadoDelNumero, etiquetasDeAsesor, mensajesRepetidos, nombresQueInteresan, parametrosConObligatorios, resumenDeLista, sinDatos } from "./prueba-conector";
 
 const esquema = { properties: { etiqueta: { type: "string" }, limite: { type: "integer" }, pais: { type: "string" } }, required: ["etiqueta"] };
 
@@ -113,4 +113,11 @@ test("cruceRemitenteTipo cuenta cada remitente por tipo de mensaje, sin leer el 
   ];
   assert.equal(cruceRemitenteTipo(mensajes), "admin × text ×2, bot × template ×1, customer × text ×1, ? × text ×1");
   assert.equal(cruceRemitenteTipo([]), "ninguno");
+});
+
+test("el detalle de los parámetros dice el tipo, los valores que admite y su descripción", () => {
+  const esquema = { properties: { limite: { type: "integer", description: "Cuántos devolver" }, solo: { type: "string", enum: ["no_leidos", "pendientes"], description: "Filtra la lista" }, siguiente: { type: "string" } } };
+  assert.equal(detalleDeParametros(esquema), "limite (integer) — Cuántos devolver; solo (string: no_leidos|pendientes) — Filtra la lista; siguiente (string)");
+  assert.equal(detalleDeParametros(null), "");
+  assert.equal(detalleDeParametros({ properties: "x" }), "");
 });

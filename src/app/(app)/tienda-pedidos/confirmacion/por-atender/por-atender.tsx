@@ -236,7 +236,7 @@ export function PorAtenderLista({
         alCerrar={actualizar}
         alAbierto={setAbierto}
       />
-      {vista === "todos" && filtrados.length <= visibles && hayMas && (
+      {vista === "todos" && hayMas && (
         <div className="flex flex-col items-center gap-2">
           <button type="button" onClick={() => void cargarMas()} disabled={cargandoMas} aria-busy={cargandoMas} className={boton}>
             {cargandoMas ? "Cargando…" : "Cargar chats más antiguos de iComfly"}
