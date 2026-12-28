@@ -59,6 +59,33 @@ export function Ideas({ pedido, ideas, estilos, gasto, puedeEscribir, volver, al
         )}
       </div>
 
+      {pedido.averiguado && (
+        <div className="flex max-w-prose flex-col gap-1 text-sm">
+          <p>
+            <span className="font-medium">Qué es:</span> {pedido.averiguado.queEs}
+          </p>
+          {pedido.averiguado.contiene && (
+            <p>
+              <span className="font-medium">Contiene:</span> {pedido.averiguado.contiene}
+            </p>
+          )}
+          {pedido.averiguado.uso && (
+            <p>
+              <span className="font-medium">Uso:</span> {pedido.averiguado.uso}
+            </p>
+          )}
+          {pedido.averiguado.fuentes.length > 0 && (
+            <p className="flex flex-wrap gap-x-3">
+              {pedido.averiguado.fuentes.map((f, i) => (
+                <a key={f} href={f} target="_blank" rel="noopener noreferrer" className={ENLACE}>
+                  {new URL(f).hostname.replace(/^www\./, "")} {i + 1}
+                </a>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
+
       <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
         {ideas.map((v, i) => (
           <Idea key={`${v.id}-${v.gancho}-${v.paso ?? ""}`} v={v} numero={i + 1} marcada={marcada(v)} marcar={(x) => marcar(v, x)} estilos={estilos} puedeEscribir={puedePedir && !haciendo} />

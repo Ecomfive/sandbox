@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leerGuionEditado, leerIdeas, pedidoIdeas, prometeDeMas, textosDePagina } from "./ideas";
+import { leerAveriguado, leerGuionEditado, leerIdeas, pedidoIdeas, prometeDeMas, textosDePagina } from "./ideas";
 import { REGLAS_BASE } from "./videos";
 
 const RELLENO = ["Entre hueso y hueso hay un cojín que se llama cartílago.", "Y está hecho, en gran parte, de colágeno.", "Con los años, tu cuerpo fabrica cada vez menos.", "Por eso mucha gente suma colágeno a su rutina.", "Tres cápsulas al día, con agua o con tu comida.", "No es magia. Es constancia.", "Pídelo hoy. El envío es gratis y pagas al recibir."];
@@ -72,4 +72,12 @@ test("de la página salen los textos del producto, sin menú ni código", () => 
   const t = textosDePagina(`<header><p>Inicio de la tienda y más</p></header><script>var p="<p>código que no se lee</p>"</script>
     <h1>Crema reafirmante</h1><p>Con <b>caf&eacute;</b>&nbsp;y centella &#x2713;</p><li>Se usa de noche</li><li>Se usa de noche</li><p>Corto</p><p>Agregar al carrito ahora mismo</p>`);
   assert.deepEqual(t, ["Crema reafirmante", "Con café y centella ✓", "Se usa de noche"]);
+});
+
+test("lo averiguado solo guarda fuentes de Alibaba o de la página del producto", () => {
+  const p = "https://tienda.com/products/crema?x=1";
+  const v = { que_es: "Crema corporal reafirmante de 300 g.", contiene: "Café", uso: "", fuentes: ["https://www.alibaba.com/product-detail/a_1.html?spm=9", "https://tienda.com/products/crema", "https://alibaba.com.malo.com/x", "javascript:alert(1)", "http://www.alibaba.com/x", "https://otra.com", 5] };
+  assert.deepEqual(leerAveriguado(v, p), { queEs: v.que_es, contiene: "Café", uso: "", fuentes: ["https://www.alibaba.com/product-detail/a_1.html", "https://tienda.com/products/crema"] });
+  assert.deepEqual(leerAveriguado({ que_es: "Crema corporal reafirmante." }, "nada"), { queEs: "Crema corporal reafirmante.", contiene: "", uso: "", fuentes: [] });
+  for (const x of [null, "x", {}, { que_es: "corto" }]) assert.equal(leerAveriguado(x, null), null);
 });

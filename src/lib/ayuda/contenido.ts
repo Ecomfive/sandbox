@@ -1871,7 +1871,7 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Hacer videos",
         pasos: [
-          "Elige un producto de Selección o pega el link de su landing, di cuántos videos quieres (hasta 10) y deja marcadas las animaciones que se pueden usar. «Proponer ideas» escribe un gancho, un ángulo y un guion para cada uno. Todavía no se hace ningún video.",
+          "Elige un producto de Selección y, si lo tienes, pega en «Link con su información» la página donde se explica qué es (su landing, Dropi o Alibaba). También puedes poner solo el link. Di cuántos videos quieres (hasta 10) y deja marcadas las animaciones que se pueden usar. «Proponer ideas» escribe un gancho, un ángulo y un guion para cada uno. Todavía no se hace ningún video.",
           "Si el producto tiene videos elegidos en Selección, puedes marcar que se tomen en cuenta: la IA lee sus ángulos y propone otros.",
           "Revisa las ideas: desmarca las que no quieras, cambia la animación, abre «Ver guion» para editarlo o usa «Pedir otra». Un guion con precio o con promesas de salud no se puede guardar.",
           "«Hacer estos videos» los pone en cola: se hacen tres a la vez. Puedes cerrar la página; llega un aviso cuando terminan. Si un video llega a su tope de gasto, se detiene y puedes volver a intentarlo.",

@@ -17,6 +17,15 @@ export interface FichaProducto {
   pagina?: string[];
   /** Ángulo, gancho y promesa de los videos elegidos para el test. */
   videos?: { angulo: string; gancho: string; promesa: string }[];
+  /** Qué es de verdad, averiguado por foto y nombre (Alibaba) antes de escribir las ideas en una computadora. */
+  averiguado?: Averiguado;
+}
+export interface Averiguado {
+  queEs: string;
+  contiene: string;
+  uso: string;
+  /** Las páginas donde se vio: solo de Alibaba o 1688, o la del propio producto. */
+  fuentes: string[];
 }
 export interface Idea {
   gancho: string;
@@ -49,6 +58,35 @@ export const ESQUEMA_IDEAS = {
   },
 } as const;
 
+/** Lo que además entrega una computadora cuando el producto todavía no se ha averiguado. */
+export const ESQUEMA_AVERIGUADO = {
+  type: "object",
+  additionalProperties: false,
+  required: ["que_es", "contiene", "uso", "fuentes"],
+  properties: {
+    que_es: { type: "string", description: "Qué es el producto y para qué se usa, en una o dos oraciones. Sin promesas del vendedor." },
+    contiene: { type: "string", description: "Ingredientes o materiales y cantidad, solo lo que se vio. Vacío si no se sabe." },
+    uso: { type: "string", description: "Cómo se usa, solo lo que se vio. Vacío si no se sabe." },
+    fuentes: { type: "array", items: { type: "string" }, description: "Los links de las páginas donde se vio, hasta 5." },
+  },
+} as const;
+
+const DE_ALIBABA = /(^|\.)(alibaba|1688)\.com$/;
+/** Lee lo averiguado. `null` si no dice qué es. `pagina` es el link del pedido: su sitio también vale como fuente. */
+export function leerAveriguado(v: unknown, pagina: string | null): Averiguado | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const queEs = limpio(o.que_es, 400);
+  if (queEs.length < 12) return null;
+  const sitio = pagina && URL.canParse(pagina) ? new URL(pagina).hostname : null;
+  const fuentes = (Array.isArray(o.fuentes) ? o.fuentes : []).flatMap((x) => {
+    if (typeof x !== "string" || x.length > 600 || !URL.canParse(x)) return [];
+    const u = new URL(x);
+    return u.protocol === "https:" && !u.username && (DE_ALIBABA.test(u.hostname) || u.hostname === sitio) ? [`${u.origin}${u.pathname}`] : [];
+  });
+  return { queEs, contiene: limpio(o.contiene, 500), uso: limpio(o.uso, 400), fuentes: [...new Set(fuentes)].slice(0, 5) };
+}
+
 /** Lo que un producto de contra entrega nunca puede decir (además de las promesas que rechaza Meta). */
 const PROHIBIDO = /(\$\s?\d|\b\d+([.,]\d+)?\s?(d[oó]lares|colones|usd)\b|\b(quita|elimina|desaparece|acaba con|combate)\w*\s+(el|la|los|las|tu|tus)?\s*(dolor|artritis|enfermedad|inflamaci[oó]n)|\b(estudios?|cient[ií]ficos?)\s+(demuestran|comprueban|prueban)|\bcl[ií]nicamente\b)/i;
 /** `PROMESAS` marca «médico» suelto, y el cierre legal lo lleva («No es un medicamento»): esa frase sí vale. */
@@ -78,6 +116,7 @@ export function pedidoIdeas(d: { ficha: FichaProducto; cuantas: number; estilos:
     ...(d.ficha.categoria ? { categoria: d.ficha.categoria } : {}),
     ...(d.ficha.notas ? { notas: d.ficha.notas.slice(0, 1500) } : {}),
     ...(d.ficha.pagina?.length ? { pagina: d.ficha.pagina.slice(0, 60).map((x) => x.slice(0, 300)) } : {}),
+    ...(d.ficha.averiguado ? { que_es: d.ficha.averiguado.queEs, contiene: d.ficha.averiguado.contiene, como_se_usa: d.ficha.averiguado.uso } : {}),
     ...(d.ficha.videos?.length ? { videos_que_ya_venden: d.ficha.videos.slice(0, 10) } : {}),
   };
   const texto = [
