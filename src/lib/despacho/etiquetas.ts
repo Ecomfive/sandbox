@@ -38,6 +38,7 @@ export const ETIQUETAS: Record<Columna, { titulo: string; opciones: Etiqueta[] }
       { nombre: "ANIBAL PEREZ", color: "#bca58a" },
       { nombre: "ANDRÉS ÁLVAREZ", color: "#ff007f" },
       { nombre: "YOSELYN VIAÑA", color: "#cab641" },
+      { nombre: "JONATHAN JIMENEZ", color: "#4eccc6" },
       { nombre: "GILBERTO PARRA", color: "#00c875" },
       { nombre: "DEIMIBEL", color: "#bda8f9" },
       { nombre: "DEIMIBEL CIUDAD", color: "#9d50dd" },
