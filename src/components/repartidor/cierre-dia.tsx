@@ -239,7 +239,7 @@ export function CierreDia({
             Cambiar clave
           </button>
           {" · "}
-          <button type="button" onClick={() => cerrarSesion()} className="text-xs font-medium text-primario underline-offset-2 hover:underline">
+          <button type="button" onClick={() => cerrarSesion("/repartidor/entrar")} className="text-xs font-medium text-primario underline-offset-2 hover:underline">
             Salir
           </button>
         </p>

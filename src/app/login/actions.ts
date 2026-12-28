@@ -42,8 +42,9 @@ export async function iniciarSesion(_prevState: LoginState, formData: FormData):
   redirect("/");
 }
 
-export async function cerrarSesion() {
+/** Cierra la sesión. La app de los repartidores vuelve a su propia entrada («Deliveries»); el resto, al inicio de sesión del sistema. */
+export async function cerrarSesion(destino?: unknown) {
   const supabase = await createSessionClient();
   await supabase.auth.signOut();
-  redirect("/login");
+  redirect(destino === "/repartidor/entrar" ? "/repartidor/entrar" : "/login");
 }

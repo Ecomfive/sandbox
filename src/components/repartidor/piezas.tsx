@@ -40,12 +40,15 @@ export function EstadoConexion() {
 /** `?dia=` para los enlaces del panel cuando se mira otro día de la semana (vacío si es hoy). */
 export const consultaDia = (dia: string, hoy: string) => (dia === hoy ? "" : `?dia=${dia}`);
 
-/** La barra de abajo: «Mi ruta» y «Cierre del día» (del día que se está mirando) y «Mis pagos» (25 nov 2026: la semana y el recibo para firmar). */
-export function NavRepartidor({ activa, consulta = "" }: { activa: "ruta" | "cierre" | "pagos"; consulta?: string }) {
+/**
+ * La barra de abajo: «Mi ruta» y «Cierre del día» (del día que se está mirando), «Cómo pagar» (28 dic 2026: el QR y la cuenta de cada tienda para
+ * mostrarle al cliente) y «Mis pagos» (25 nov 2026: la semana y el recibo para firmar).
+ */
+export function NavRepartidor({ activa, consulta = "" }: { activa: "ruta" | "cierre" | "pagar" | "pagos"; consulta?: string }) {
   const { base } = useVistaPanel();
-  const clase = (a: boolean) => `flex min-h-14 items-center justify-center gap-1.5 text-[13px] no-underline ${a ? "font-semibold text-primario" : "font-medium text-[#636363]"}`;
+  const clase = (a: boolean) => `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-tight no-underline ${a ? "font-semibold text-primario" : "font-medium text-[#636363]"}`;
   return (
-    <nav aria-label="Secciones" className="sticky bottom-0 z-10 grid grid-cols-3 border-t border-[#e3e3e3] bg-white">
+    <nav aria-label="Secciones" className="sticky bottom-0 z-10 grid grid-cols-4 border-t border-[#e3e3e3] bg-white">
       <Link href={`${base}${consulta}`} aria-current={activa === "ruta" ? "page" : undefined} className={clase(activa === "ruta")}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3 7h13l5 5v5h-2" />
@@ -61,6 +64,15 @@ export function NavRepartidor({ activa, consulta = "" }: { activa: "ruta" | "cie
           <path d="M8 8h8M8 12h8M8 16h5" />
         </svg>
         Cierre del día
+      </Link>
+      <Link href={`${base}/como-pagar`} aria-current={activa === "pagar" ? "page" : undefined} className={clase(activa === "pagar")}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" />
+        </svg>
+        Cómo pagar
       </Link>
       <Link href={`${base}/pagos`} aria-current={activa === "pagos" ? "page" : undefined} className={clase(activa === "pagos")}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
