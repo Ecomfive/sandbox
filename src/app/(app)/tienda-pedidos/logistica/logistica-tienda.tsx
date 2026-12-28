@@ -479,7 +479,7 @@ export function LogisticaTienda({
       {vista === "verificar" && sinPedido.length > 0 && (
         <section aria-label="Filas de Monday y guías de SISCORE sin pedido" className="flex flex-col gap-2">
           <h3 className="m-0 text-sm font-semibold">En Monday o SISCORE sin pedido en el sistema ({num(sinPedido.length)})</h3>
-          <p className="m-0 text-xs text-muted-foreground">Un número mal escrito en Monday o en la factura de la guía, o un pedido que no entró al sistema: buscarlo en Shopify o corregirlo. Las guías de Servientrega que se pueden ubicar por su cobro y su fecha se unen solas.</p>
+          <p className="m-0 text-xs text-muted-foreground">Un número mal escrito en Monday o en la factura de la guía, o un pedido que no entró al sistema: buscarlo en Shopify o corregirlo. Una guía de Servientrega suelta nunca se une sola al pedido: si el cobro y la fecha coinciden con un pedido sin guía, se sugiere en la nota.</p>
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[40rem] text-sm">
               <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">

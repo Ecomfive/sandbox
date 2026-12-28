@@ -1,31 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pedidoDeGuiaSuelta, sinRepetir, type PedidoPosible } from "./guias-sueltas";
+import { pedidosPosiblesDeGuia, type PedidoPosible } from "./guias-sueltas";
 
 const p = (id: string, fecha: string, total: number, extra: Partial<PedidoPosible> = {}): PedidoPosible => ({ id, numero: `#${id}`, fecha, total, conGuia: false, interior: true, ...extra });
-const g = (emision: string, recaudo: number | null) => ({ guia: "G1", emision, recaudo, factura: null });
+const g = (emision: string, recaudo: number | null) => ({ guia: "G1", emision, recaudo });
 
-test("une la guía al único pedido de interior con el mismo cobro y fecha cercana", () => {
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 34.99), [p("1", "2026-12-24", 34.99), p("2", "2026-12-24", 39.99)])?.id, "1");
+test("sugiere los pedidos de interior con el mismo cobro, del más cercano al más lejano", () => {
+  const r = pedidosPosiblesDeGuia(g("2026-12-26", 34.99), [p("1", "2026-12-20", 34.99), p("2", "2026-12-25", 34.99), p("3", "2026-12-24", 39.99)]);
+  assert.deepEqual(r.map((x) => x.id), ["2", "1"]);
 });
 
-test("no une si hay dos pedidos posibles o ninguno", () => {
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 34.99), [p("1", "2026-12-24", 34.99), p("2", "2026-12-25", 34.99)]), null);
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 34.99), [p("1", "2026-12-24", 29.99)]), null);
+test("no sugiere un pedido hecho después de la guía, uno muy viejo ni de otro monto", () => {
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-20", 34.99), [p("1", "2026-12-24", 34.99)]), []);
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-26", 34.99), [p("1", "2026-11-20", 34.99)]), []);
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-26", 34.99), [p("1", "2026-12-24", 29.99)]), []);
 });
 
-test("no une un pedido hecho después de la guía ni uno muy viejo", () => {
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-20", 34.99), [p("1", "2026-12-24", 34.99)]), null);
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 34.99), [p("1", "2026-11-20", 34.99)]), null);
+test("no sugiere pedidos de ciudad ni que ya tienen guía, ni hay sugerencia sin cobro", () => {
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-26", 34.99), [p("1", "2026-12-24", 34.99, { interior: false })]), []);
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-26", 34.99), [p("1", "2026-12-24", 34.99, { conGuia: true })]), []);
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-26", 0), [p("1", "2026-12-24", 34.99)]), []);
+  assert.deepEqual(pedidosPosiblesDeGuia(g("2026-12-26", null), [p("1", "2026-12-24", 34.99)]), []);
 });
 
-test("no une a pedidos de ciudad ni que ya tienen guía, ni guías sin cobro", () => {
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 34.99), [p("1", "2026-12-24", 34.99, { interior: false })]), null);
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 34.99), [p("1", "2026-12-24", 34.99, { conGuia: true })]), null);
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", 0), [p("1", "2026-12-24", 34.99)]), null);
-  assert.equal(pedidoDeGuiaSuelta(g("2026-12-26", null), [p("1", "2026-12-24", 34.99)]), null);
-});
-
-test("dos guías que eligen el mismo pedido no se unen", () => {
-  assert.deepEqual(sinRepetir([{ guia: "A", pedido: "1" }, { guia: "B", pedido: "1" }, { guia: "C", pedido: "2" }]), [{ guia: "C", pedido: "2" }]);
+test("sugiere como mucho tres", () => {
+  const muchos = ["1", "2", "3", "4", "5"].map((i) => p(i, "2026-12-24", 34.99));
+  assert.equal(pedidosPosiblesDeGuia(g("2026-12-26", 34.99), muchos).length, 3);
 });

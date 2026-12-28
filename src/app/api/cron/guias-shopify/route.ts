@@ -12,27 +12,10 @@ import { repasarAdelantados } from "@/lib/tienda/adelantado-servidor";
 import { reintentarEsperas } from "@/lib/tienda/espera-al-entrar";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
-import { vincularGuiasSueltas, unidadesDeLaTienda } from "@/lib/tienda/guias-sueltas-datos";
 import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
-import { tiendasDeTodosLosPaises } from "@/lib/tienda/procesar-siscore";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-/** Une a su pedido, tienda por tienda, las guías de SISCORE que no encontraron el suyo por la factura (28 dic 2026). Devuelve cuántas unió. */
-async function uneGuiasSueltas(supabase: ReturnType<typeof createServiceClient>, hasta: number): Promise<string> {
-  const tiendas = await tiendasDeTodosLosPaises(supabase, null);
-  let unidas = 0;
-  let sueltas = 0;
-  for (const { tienda, codigoPais } of tiendas) {
-    if (Date.now() > hasta) break;
-    const unidades = await unidadesDeLaTienda(supabase, tienda.nombre, codigoPais);
-    const r = await vincularGuiasSueltas(supabase, tienda.id, unidades);
-    unidas += r.unidas;
-    sueltas += r.sueltas;
-  }
-  return `${unidas} unidas, ${sueltas} siguen sueltas.`;
-}
 
 /** Quien firma los WhatsApp de la guía que manda la carga programada (no hay una persona detrás). */
 const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
@@ -62,8 +45,6 @@ async function atenderGet(request: Request) {
     const monday = await sincronizarMonday(supabase, inicio + 40_000, null)
       .then(async (x) => [x.resumen, await sincronizarTablerosExtra(supabase, inicio + 55_000)].filter(Boolean).join(" "))
       .catch((e: unknown) => `Monday: ${e instanceof Error ? e.message : "falló"}`);
-    // Las guías de SISCORE sin pedido (28 dic 2026): se unen solas por el cobro y la fecha, antes de pasar las entregas.
-    const sueltas = await uneGuiasSueltas(supabase, Date.now() + 15_000).catch((e: unknown) => `Guías sueltas: ${e instanceof Error ? e.message : "falló"}`);
     const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 80_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
     // Antes que las guías: un pedido sin confirmar que no quedó «En espera» se puede estar preparando.
     const esperas = await reintentarEsperas(supabase, Date.now() + 40_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
@@ -87,7 +68,7 @@ async function atenderGet(request: Request) {
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
     // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
     const entregadosDrop = await iComflyEnMarcha;
-    const resumen = { monday, sueltas, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {

@@ -127,7 +127,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
     Promise.all([
       mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
       // Las guías de SISCORE que no encontraron su pedido (28 dic 2026): salen junto a lo de Monday en «A verificar».
-      guiasSinPedido(supabase, miradas.map((t) => t.id)).catch(() => []),
+      guiasSinPedido(supabase, miradas.map((t) => t.id), fuente.unidadDe).catch(() => []),
     ]).then(([monday, guias]) => [
       ...monday,
       ...guias.map<SinPedidoMonday>((g) => ({
@@ -135,7 +135,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
         numero: g.factura ?? "sin factura",
         tablero: "Servientrega (SISCORE)",
         estado: g.estado ?? "sin estado",
-        nota: [`Guía ${g.guia}`, g.destino, g.recaudo ? `cobra ${g.recaudo.toFixed(2)}` : null].filter(Boolean).join(" · "),
+        nota: [`Guía ${g.guia}`, g.destino, g.recaudo ? `cobra ${g.recaudo.toFixed(2)}` : null, g.posibles.length ? `Puede ser del pedido ${g.posibles.map((p) => p.numero).join(", ")} (mismo cobro; sin guía)` : null].filter(Boolean).join(" · "),
         repartidor: "Servientrega",
         fecha: g.emision,
       })),
