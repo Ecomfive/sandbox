@@ -42,7 +42,7 @@ test("quién puede modificar Usuarios y roles: rol con edición, salvo que lo pr
 
 test("los textos dicen lo necesario y nunca una contraseña", () => {
   const c = avisoIngresoCorreo({ correo: "ana@ecomfive.com", ip: "203.0.113.7", cuenta: "Ana", regla: LIMITES.loginCorreoIp });
-  assert.ok(c.texto.includes("5 claves equivocadas en 15 minutos"));
+  assert.ok(c.texto.includes("3 claves equivocadas en 15 minutos"));
   assert.ok(c.texto.includes("ana@ecomfive.com") && c.texto.includes("203.0.113.7") && c.texto.includes("Es la cuenta de Ana."));
   assert.ok(c.texto.includes("desde otra, la persona puede entrar"));
   assert.ok(avisoIngresoCorreo({ correo: "x@y.com", ip: null, cuenta: null, regla: LIMITES.loginCorreoIp }).texto.includes("No es de ninguna cuenta"));
