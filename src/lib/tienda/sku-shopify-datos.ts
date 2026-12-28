@@ -8,6 +8,7 @@ import { prepararContexto } from "@/lib/publicaciones/vincular";
 import { pedirIA } from "@/lib/publicaciones/ia/proveedor";
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { RECIBEN_AVISOS_SEGURIDAD } from "@/lib/seguridad/avisos-seguridad-reglas";
+import { leerNumerosPropios } from "@/lib/wms/codigos-producto";
 import { tokenCon } from "./escribir-shopify";
 import { aplicarVinculosDeTienda, traerProductosTienda } from "./productos-shopify";
 import { accesoDeApp, appDeTienda, olvidarAcceso, type AppTienda } from "./shopify-app";
@@ -86,14 +87,15 @@ async function variantesVivas(supabase: SupabaseClient, tienda: TiendaSku, app: 
 }
 
 async function catalogo(supabase: SupabaseClient): Promise<{ productos: ProductoNuestro[]; componentes: Componente[] }> {
-  const [ps, cs] = await Promise.all([
+  const [ps, cs, propios] = await Promise.all([
     traerTodasLasFilas<{ id: string; codigo: string; numero: number | null; codigo_barras: string | null; padre_id: string | null }>((d, h) =>
       supabase.from("skus_maestros").select("id, codigo, numero, codigo_barras, padre_id").order("id").range(d, h),
     ),
     traerTodasLasFilas<{ combo_id: string; componente_id: string; cantidad: number }>((d, h) => supabase.from("sku_maestro_componentes").select("combo_id, componente_id, cantidad").order("id").range(d, h)),
+    leerNumerosPropios(supabase),
   ]);
   return {
-    productos: ps.map((p) => ({ id: p.id, codigo: p.codigo, numero: p.numero, barras: p.codigo_barras, padreId: p.padre_id })),
+    productos: ps.map((p) => ({ id: p.id, codigo: p.codigo, numero: p.numero, barras: p.codigo_barras, padreId: p.padre_id, numeroPropio: propios.get(p.id) ?? null })),
     componentes: cs.map((c) => ({ comboId: c.combo_id, componenteId: c.componente_id, cantidad: Number(c.cantidad) })),
   };
 }

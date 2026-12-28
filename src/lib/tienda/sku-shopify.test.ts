@@ -102,3 +102,18 @@ test("un SKU con los mismos caracteres y la barra mal puesta se corrige solo, no
   assert.equal(c.skuDespues, "0004/7DAYS/GOTAS/HONGOS");
   assert.equal(c.revisar, null);
 });
+
+test("un borrador que se activa con el N.º viejo de su variante se corrige solo; si ese N.º era de otra, lo decide una persona (28 dic 2026)", () => {
+  const productos: ProductoNuestro[] = [
+    p("corrector", 56, "CORRECTOR/POSTURA"),
+    { ...p("m", 56, "CORRECTOR/POSTURA/M", null, "corrector"), numeroPropio: 1380 },
+    { ...p("l", 56, "CORRECTOR/POSTURA/L", null, "corrector"), numeroPropio: 1381 },
+  ];
+  const [bien] = cambiosDeSku([v({ skuMaestroId: "m", sku: "1380/CORRECTOR/POSTURA/M" })], productos, []);
+  assert.deepEqual([bien.skuDespues, bien.revisar], ["0056/CORRECTOR/POSTURA/M", null]);
+  // El código ya se renombró: el N.º viejo dice de qué variante era.
+  const [suya] = cambiosDeSku([v({ skuMaestroId: "m", sku: "1380/CORRECTOR/ERGO/M" })], productos, []);
+  assert.equal(suya.revisar, null);
+  const [ajena] = cambiosDeSku([v({ skuMaestroId: "m", sku: "1381/CORRECTOR/ERGO/M" })], productos, []);
+  assert.match(ajena.revisar ?? "", /es de otro producto/);
+});

@@ -13,6 +13,8 @@ export interface ProductoNuestro {
   barras: string | null;
   /** El producto principal, si es una variante. */
   padreId: string | null;
+  /** El N.º que tuvo la variante antes de llevar el de su principal (1247). */
+  numeroPropio?: number | null;
 }
 
 export interface Componente {
