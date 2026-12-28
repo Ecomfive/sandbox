@@ -7,7 +7,10 @@ import { marcarLeidosYaAtendidos, type ResultadoMarcarLeidos } from "../../chat-
 
 const LOTE = 10;
 
-const boton = `min-h-9 cursor-pointer rounded-md border border-border-control bg-card px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-50 ${anilloFoco}`;
+const base = `min-h-9 cursor-pointer rounded-md border px-3 text-sm font-medium disabled:cursor-default disabled:opacity-50 ${anilloFoco}`;
+const boton = `${base} border-border-control bg-card text-foreground hover:bg-muted`;
+// Dos clases de fondo y de texto en el mismo botón se pisan: el principal no reutiliza `boton` (28 dic 2026: salía negro sobre negro).
+const botonPrincipal = `${base} border-foreground bg-foreground text-background hover:opacity-90`;
 
 /**
  * «Marcar como leídos los ya atendidos» (28 dic 2026, pedido de Jhokser): de la lista de chats que se ve, marca de una vez los que ya no esperan a una persona (su último mensaje es nuestro o del bot, o lo
@@ -91,7 +94,7 @@ export function MarcarLeidosAtendidos({ chats, alTerminar }: { chats: { tiendaId
         <span>
           ¿Revisar {chats.length} chats y marcar como leídos los que ya se atendieron? Los que tienen una pregunta, un dato, una foto o un audio sin responder se dejan como están.
         </span>
-        <button type="button" onClick={correr} className={`${boton} bg-foreground text-background hover:bg-foreground/90`}>
+        <button type="button" onClick={correr} className={botonPrincipal}>
           Sí, marcar
         </button>
         <button type="button" onClick={() => setPaso("ocioso")} className={boton}>
