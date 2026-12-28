@@ -97,3 +97,33 @@ export async function filasSinResponder(tiendaIds: string[], conLeidos = false):
   return salida;
   });
 }
+
+export interface ChatsSinPedido {
+  /** Las llaves «tienda:conversación» de los chats recientes sin ningún pedido que se les pueda unir. */
+  sinPedido: string[];
+  /** Cuántos chats recientes se miraron. */
+  total: number;
+}
+
+/**
+ * «Todos los chats › Sin pedido» (28 dic 2026, pedido de Jhokser): de todos los chats recientes de iComfly, cuáles no tienen ningún pedido (por su teléfono, por el pedido que nombran o por el nombre
+ * con los 4 últimos dígitos). Se pide aparte de la lista porque cruza cientos de chats con la base; lo calculado hace menos de 30 s se comparte. Solo las tiendas del país y de la persona.
+ */
+export async function chatsSinPedido(tiendaIds: string[]): Promise<ChatsSinPedido> {
+  await requireAlgunModulo(["tienda-pedidos", "tienda-confirmacion"]);
+  const nada: ChatsSinPedido = { sinPedido: [], total: 0 };
+  const ids = (Array.isArray(tiendaIds) ? tiendaIds : []).filter((x) => UUID.test(String(x))).slice(0, 10);
+  if (!ids.length) return nada;
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const delPais = (await cargarTiendas(supabase, pais.id, true)).tiendas.filter((t) => ids.includes(t.id));
+  const permitidas = await Promise.all(delPais.map(async (t) => ((await sinAccesoATiendas(supabase, [t.id])) ? null : t)));
+  const tiendas = permitidas.filter((t) => t !== null);
+  if (!tiendas.length) return nada;
+  const clave = `chats-sin-pedido|${pais.codigo}|${tiendas.map((t) => t.id).sort().join(",")}`;
+  return compartida(clave, 30_000, async () => {
+    const [pendientes, fuente] = await Promise.all([cargarPorAtender(supabase, tiendas, Date.now(), pais.codigo), fuenteFinanzas(supabase, tiendas, pais.codigo)]);
+    const { deChat } = await pedidosDeLosChats(supabase, pendientes.todos, fuente.unidadDe, pais.codigo);
+    return { sinPedido: pendientes.todos.filter((c) => !deChat.get(llaveDeChat(c))?.length).map(llaveDeChat), total: pendientes.todos.length };
+  });
+}
