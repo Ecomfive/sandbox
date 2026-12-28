@@ -6,6 +6,7 @@ import { sincronizarMonday } from "@/lib/monday/sincronizar";
 import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
+import { unirGuiasPorFactura } from "@/lib/tienda/guias-por-factura-datos";
 import { marcarEntregadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
 import { sincronizarConIcomflyDeLasTiendas } from "@/lib/tienda/drop-icomfly";
 import { repasarAdelantados } from "@/lib/tienda/adelantado-servidor";
@@ -45,6 +46,8 @@ async function atenderGet(request: Request) {
     const monday = await sincronizarMonday(supabase, inicio + 40_000, null)
       .then(async (x) => [x.resumen, await sincronizarTablerosExtra(supabase, inicio + 55_000)].filter(Boolean).join(" "))
       .catch((e: unknown) => `Monday: ${e instanceof Error ? e.message : "falló"}`);
+    // Las guías sueltas cuya factura nombra el pedido se unen solas antes de mover entregas (28 dic 2026).
+    const unidas = await unirGuiasPorFactura(supabase, { limite: 600 }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 80_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
     // Antes que las guías: un pedido sin confirmar que no quedó «En espera» se puede estar preparando.
     const esperas = await reintentarEsperas(supabase, Date.now() + 40_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
@@ -68,7 +71,7 @@ async function atenderGet(request: Request) {
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
     // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
     const entregadosDrop = await iComflyEnMarcha;
-    const resumen = { monday, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, unidas, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {
