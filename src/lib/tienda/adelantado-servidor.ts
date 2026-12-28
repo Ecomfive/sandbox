@@ -7,10 +7,9 @@ import { personasConModulos } from "../whatsapp/personas-crm";
 import { liberarEsperaEnShopify, retenerPorPagoEnShopify } from "./escribir-shopify";
 import { ADELANTADO_EN_ESPERA, ESPERA_LEVANTADA, anuladoPorEtiqueta, confirmadoAtc, lineaSinEsperaLevantada } from "./gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
-import { COLUMNAS_PAGO, NO_APARECE, esperaPago, faltaLevantar, type PagoDePedido } from "./pago-anticipado";
+import { COLUMNAS_PAGO, MODULO_CONCILIA, NO_APARECE, esperaPago, faltaLevantar, type PagoDePedido } from "./pago-anticipado";
 import { appDeTienda, type AppTienda } from "./shopify-app";
 
-const MODULO_CONCILIA = "cobros-tiendas";
 /** Desde cuándo existe la marca: ningún pedido anterior la tiene. */
 const DESDE = "2026-12-01";
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : "Shopify no respondió");

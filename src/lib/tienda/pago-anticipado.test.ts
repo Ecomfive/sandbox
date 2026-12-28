@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, esperaPago, faltaLevantar, NO_APARECE, noSeCobra, prepagoDeFila, textoNoAparece, type PedidoParaMarcar } from "./pago-anticipado";
+import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, esperaPago, faltaLevantar, modulosQueAcreditan, NO_APARECE, noSeCobra, prepagoDeFila, textoNoAparece, type PedidoParaMarcar } from "./pago-anticipado";
+import { cambioDeDineroBloqueado } from "./gestion-atc";
 
 const PEDIDO: PedidoParaMarcar = { pago_anticipado_en: null, acreditado_en: null, cierre_mes: null, cod_cobrado: null, estado_entrega: "pendiente" };
 const FILA = { estado: null, formaPago: null, cobrado: null };
@@ -33,6 +34,17 @@ test("una espera que Shopify no soltó se vuelve a intentar; una ya levantada, n
   assert.equal(faltaLevantar(n("Levantó la espera en Shopify: zona bien", espera)), true);
   assert.equal(faltaLevantar(n(espera, "Etiquetas puestas, pero Shopify NO levantó la espera: x")), true);
   assert.equal(faltaLevantar(n(espera, "Levantó la espera en Shopify: el pago por adelantado quedó acreditado", "otra nota")), false);
+});
+
+test("el pagado por adelantado lo acredita solo quien concilia, también con la etiqueta", () => {
+  const puede = (modulos: string[], adelantado: boolean) => modulosQueAcreditan(adelantado).some((m) => modulos.includes(m));
+  const asesor = ["tienda-pedidos", "tienda-confirmacion"];
+  const ventas = ["ventas-tiendas", "tienda-reporteria-acreditar"];
+  assert.deepEqual([puede(asesor, true), puede(ventas, true), puede(["cobros-tiendas"], true)], [false, false, true]);
+  // Un contra entrega, como siempre: Finanzas.
+  assert.deepEqual([puede(asesor, false), puede(ventas, false), puede(["cobros-tiendas"], false)], [false, true, false]);
+  assert.match(cambioDeDineroBloqueado(["acreditado"], [], puede(ventas, true), "PENDING") ?? "", /acreditado/);
+  assert.equal(cambioDeDineroBloqueado(["acreditado"], [], puede(["cobros-tiendas"], true), "PENDING"), null);
 });
 
 test("la pregunta al asesor se reconoce por cómo empieza", () => {

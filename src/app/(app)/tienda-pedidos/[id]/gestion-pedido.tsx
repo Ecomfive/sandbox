@@ -291,7 +291,8 @@ export function GestionPedido({
   } else if (!anulado) {
     botones.push(confirmado || preparado ? hecho("confirmado", "Confirmado", "Para deshacerlo, quita primero el «Preparado»", confirmado && !preparado ? "deshacer_confirmar" : undefined) : boton("confirmar", "Marcar confirmado"));
     // «Levantar espera» (2 dic 2026): la asesora revisó la etiqueta de zona que puso la IA y le da el visto bueno a despacho. Sin zona, apagado.
-    if (!preparado && !entregadoYa) {
+    // En un pago por adelantado sin acreditar no sale (27 dic 2026): la espera se levanta sola cuando Conciliación acredita.
+    if (!preparado && !entregadoYa && !enEsperaDePago) {
       const yaLevantada = esperaLevantada && !conNovedad(etiquetas);
       botones.push(
         yaLevantada
@@ -299,9 +300,7 @@ export function GestionPedido({
           : boton(
               "levantar_espera",
               "Levantar espera",
-              enEsperaDePago
-                ? EN_ESPERA_DE_PAGO
-                : conNovedad(etiquetas)
+              conNovedad(etiquetas)
                 ? "El pedido está en novedad: confírmalo con «Marcar confirmado»"
                 : zonaActual
                   ? undefined

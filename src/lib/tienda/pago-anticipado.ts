@@ -2,7 +2,7 @@
 // ficha, pero **un comprobante no alcanza para despachar** (puede ser falso): el pedido queda «en espera» —también en Shopify— hasta que Conciliación ve el dinero en el banco y
 // lo acredita. Recién ahí Despacho lo ve, la guía sale PAGADO y el repartidor ve «No cobrar». Aquí está la regla, en un solo lugar; pura, con prueba.
 
-import { ADELANTADO_EN_ESPERA, cerradoPorFinanzas, ESPERA_LEVANTADA } from "./gestion-atc";
+import { ADELANTADO_EN_ESPERA, cerradoPorFinanzas, ESPERA_LEVANTADA, MODULOS_FINANZAS } from "./gestion-atc";
 import { etiquetasDe } from "./ordenes-finanzas";
 
 /** Dónde se trabaja: en Costa Rica y Venezuela nadie concilia todavía estos pagos. */
@@ -29,6 +29,18 @@ export function noSeCobra(o: PagoDePedido | null | undefined): boolean {
   if (!o) return false;
   return o.pago_anticipado_en ? acreditado(o) : /^paid$/i.test(String(o.estado_pago ?? ""));
 }
+
+/** «Cobros de tiendas»: donde se concilia el banco. */
+export const MODULO_CONCILIA = "cobros-tiendas";
+
+/**
+ * Quién acredita a mano un pedido (también con la etiqueta): el pagado por adelantado, solo quien concilia, porque acreditarlo lo manda a despacho (27 dic 2026, pedido de
+ * María José); los demás, Finanzas como siempre.
+ */
+export const modulosQueAcreditan = (pagoAdelantado: boolean): string[] => (pagoAdelantado ? [MODULO_CONCILIA] : MODULOS_FINANZAS);
+
+/** Lo que se le dice a quien no concilia y quiere acreditar uno pagado por adelantado. */
+export const SOLO_CONCILIACION = "Está pagado por adelantado: lo acredita solo Conciliación (quien edita Cobros de tiendas).";
 
 /** Lo que se le dice a quien quiere despachar un pedido en espera de su pago. */
 export const EN_ESPERA_DE_PAGO = "Está pagado por adelantado y en espera: Conciliación todavía no confirma el dinero en el banco. Cuando lo acredite, se levanta solo.";
