@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { chatsDelPedido, leerChatTienda, pendientesWhatsapp, plantillasChat } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { llamadasDelPedido, registroLlamadas } from "@/app/(app)/tienda-pedidos/llamadas-actions";
 import { pedidosDeChat } from "@/app/(app)/tienda-pedidos/confirmacion/por-atender/actions";
+import { chatsSinLeerIcomfly } from "@/app/(app)/tienda-pedidos/respaldo-chats-actions";
 import { chatsSinPedido, filasSinResponder, masChatsRecientes } from "@/app/(app)/tienda-pedidos/sin-responder-actions";
 import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
 import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
@@ -39,6 +40,7 @@ const LECTURAS = {
   filasSinResponder,
   chatsSinPedido,
   masChatsRecientes,
+  chatsSinLeerIcomfly,
   pedidosDeChat,
   firmaDespacho,
   llamadasDelPedido,

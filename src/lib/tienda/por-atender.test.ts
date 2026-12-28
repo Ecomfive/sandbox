@@ -185,17 +185,34 @@ test("soloCortesiaAlFinal: un «ok gracias» al final no pide respuesta; una pre
   assert.equal(soloCortesiaAlFinal([m(1, "cliente", "gracias"), m(2, "tienda", "de nada")]), false);
 });
 
-test("decidirMarcarLeido: cortesía o ya contestado se marca; una pregunta o una respuesta que no llegó, no", async () => {
+test("decidirMarcarLeido: solo se marca lo que una persona atendió; lo del bot, una pregunta o una respuesta que no llegó, no", async () => {
   const { decidirMarcarLeido } = await import("./por-atender");
   const m = (id: number, de: "cliente" | "equipo" | "bot", texto: string, extra: Record<string, unknown> = {}) =>
     ({ id, conversacionId: 1, de, tipo: "text", texto, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn: null, autor: null, ...extra }) as Parameters<typeof decidirMarcarLeido>[0][number];
+  const ana = { autor: "Ana", autorDesde: "sistema" };
   assert.equal(decidirMarcarLeido([]), "sin_mensajes");
-  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola, cuándo llega?"), m(2, "bot", "Mañana"), m(3, "cliente", "Ok")]), "marcar");
+  // Una persona respondió y el cliente dio las gracias: se marca.
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola, cuándo llega?"), m(2, "equipo", "Mañana", ana), m(3, "cliente", "Ok")]), "marcar");
+  // Solo el bot respondió y el cliente dio las gracias («la modificación ya quedó lista»): no se marca.
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Cámbieme la dirección"), m(2, "bot", "Listo, ya quedó"), m(3, "cliente", "Gracias")]), "solo_bot");
+  // El último mensaje es del bot: no se marca.
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "bot", "Hola, te ayudo", { estado: "delivered" })]), "solo_bot");
+  // El último es de una persona (en el sistema o escrito directo en iComfly): se marca.
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Te ayudo", { ...ana, estado: "delivered" })]), "marcar");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Te ayudo", { origenSinNombre: "persona" })]), "marcar");
+  // Un flujo, un envío automático o un mensaje del equipo sin saber quién: no cuenta como persona.
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Tu guía", { origenSinNombre: "flujo" })]), "solo_bot");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Tu guía", { autor: "Sistema (guía de SISCORE)" })]), "solo_bot");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Dato", { autor: "Confirmación con IA" })]), "solo_bot");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Algo")]), "solo_bot");
+  // Una pregunta del cliente o una respuesta que no llegó: lo ve una persona.
   assert.equal(decidirMarcarLeido([m(1, "cliente", "Gracias"), m(2, "cliente", "Una pregunta, no lo pueden dejar en Servientrega?")]), "pide_persona");
-  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "bot", "Hola, te ayudo", { estado: "delivered" })]), "marcar");
-  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "bot", "Hola", { estado: "failed" })]), "pide_persona");
-  assert.equal(decidirMarcarLeido([m(1, "bot", "Hola, te ayudo"), m(2, "equipo", "Nota interna", { tipo: "note" }), m(3, "cliente", "Ok gracias")]), "marcar");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "equipo", "Hola", { ...ana, estado: "failed" })]), "pide_persona");
   assert.equal(decidirMarcarLeido([m(1, "cliente", "", { tipo: "image" })]), "pide_persona");
+  // Una nota interna entre medias no cambia quién respondió.
+  assert.equal(decidirMarcarLeido([m(1, "equipo", "Te ayudo", ana), m(2, "equipo", "Nota interna", { tipo: "note" }), m(3, "cliente", "Ok gracias")]), "marcar");
+  // El cliente da las gracias a un chat que nadie le respondió: no hay nada del bot que verificar.
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Ok gracias")]), "marcar");
 });
 
 test("quién escribió el último mensaje: el cliente, la IA o el equipo", () => {

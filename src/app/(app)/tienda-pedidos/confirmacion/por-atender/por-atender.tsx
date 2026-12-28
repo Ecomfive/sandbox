@@ -7,12 +7,14 @@ import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { llaveDeChat, type ChatPorAtender, type PaginaChats } from "@/lib/tienda/por-atender";
 import type { PorAtender } from "@/lib/tienda/por-atender-datos";
+import type { SinLeerRespaldados } from "@/lib/tienda/respaldo-chats";
+import { actualizarRespaldoChats } from "../../respaldo-chats-actions";
 import { ChatsEnEspera } from "../../chats-en-espera";
 import { CasillaLeidos } from "../../whatsapp-pendientes";
 import { NuevaConversacionChat } from "@/components/tienda/nueva-conversacion-chat";
 import { MarcarLeidosAtendidos } from "./marcar-leidos";
 
-type Vista = "sinResponder" | "botApagado" | "todos";
+type Vista = "sinResponder" | "botApagado" | "todos" | "noLeidos";
 type FiltroTodos = "todos" | "sinPedido" | "conPedido" | "esperan";
 
 /** De cuántos en cuántos chats se dibuja «Todos los chats» (pueden ser cientos). */
@@ -79,6 +81,31 @@ export function PorAtenderLista({
   const [masPaginas, setMasPaginas] = useState<Record<string, PaginaChats>>({});
   const [cargandoMas, setCargandoMas] = useState(false);
   const [errorMas, setErrorMas] = useState<string | null>(null);
+  // «No leídos en iComfly»: los chats que iComfly tiene sin leer, también los más antiguos, de lo que guarda el respaldo (iComfly no tiene un filtro de no leídos).
+  const [sinLeer, setSinLeer] = useState<SinLeerRespaldados | null>(null);
+  const [actualizandoRespaldo, setActualizandoRespaldo] = useState<string | null>(null);
+  const [errorRespaldo, setErrorRespaldo] = useState<string | null>(null);
+  async function cargarSinLeer() {
+    setSinLeer(await leerDelServidor("chatsSinLeerIcomfly", idsTiendas).catch(() => null));
+  }
+  /** «Actualizar ahora»: recorre los chats de cada tienda en pasadas de ~40 s hasta terminar la vuelta (como mucho 6 pasadas por tienda). */
+  async function actualizarRespaldo() {
+    setErrorRespaldo(null);
+    for (const id of idsTiendas) {
+      const nombre = tiendas.find((t) => t.id === id)?.nombre ?? "";
+      for (let paso = 1; paso <= 6; paso++) {
+        setActualizandoRespaldo(`Revisando los chats de ${nombre} (${paso})…`);
+        const r = await actualizarRespaldoChats(id).catch(() => ({ paginas: 0, guardados: 0, vueltaCompleta: false, error: "No se pudo comunicar con el servidor." }));
+        if (r.error) {
+          setErrorRespaldo(`${nombre}: ${r.error}`);
+          break;
+        }
+        if (r.vueltaCompleta || r.paginas === 0) break;
+      }
+    }
+    setActualizandoRespaldo(null);
+    await cargarSinLeer();
+  }
   // Espejo de `masPaginas` para el botón de marcar leídos, que pide varias páginas seguidas y no puede leer el estado de un dibujo anterior.
   const masPaginasRef = useRef<Record<string, PaginaChats>>({});
   const paginaDeTienda = (id: string): PaginaChats | undefined => masPaginas[id] ?? datos.paginas[id];
@@ -133,6 +160,20 @@ export function PorAtenderLista({
       cancelado = true;
     };
   }, [vista, idsTiendas, datos.leidoEn]);
+  useEffect(() => {
+    if (vista !== "noLeidos") return;
+    let cancelado = false;
+    leerDelServidor("chatsSinLeerIcomfly", idsTiendas)
+      .then((r) => {
+        if (!cancelado) setSinLeer(r);
+      })
+      .catch(() => {
+        if (!cancelado) setSinLeer(null);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [vista, idsTiendas]);
   const buscandoPedidos = vista === "todos" && pedidos?.leidoEn !== datos.leidoEn;
   const todosConPedido = useMemo(() => {
     const primeros = new Set(datos.todos.map(llaveDeChat));
@@ -150,11 +191,12 @@ export function PorAtenderLista({
       return true;
     });
   }, [todosConPedido, busqueda, filtro, pedidos]);
-  const chats = vista === "todos" ? filtrados.slice(0, visibles) : vista === "sinResponder" && conLeidos ? [...datos.sinResponder, ...datos.leidos] : datos[vista];
+  const chats = vista === "todos" ? filtrados.slice(0, visibles) : vista === "noLeidos" ? (sinLeer?.chats ?? []) : vista === "sinResponder" && conLeidos ? [...datos.sinResponder, ...datos.leidos] : datos[vista];
   const vistas: { id: Vista; texto: string; n: number }[] = [
     { id: "sinResponder", texto: "Sin responder", n: datos.sinResponder.length },
     { id: "botApagado", texto: "Bot desactivado", n: datos.botApagado.length },
     { id: "todos", texto: "Todos los chats", n: todosConPedido.length },
+    { id: "noLeidos", texto: "No leídos en iComfly", n: sinLeer ? sinLeer.total : -1 },
   ];
   return (
     <section aria-label="Chats por atender" className="flex flex-col gap-3">
@@ -169,7 +211,7 @@ export function PorAtenderLista({
               className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium ${anilloFoco} ${vista === v.id ? "border-foreground bg-foreground text-background" : "border-border-control bg-card hover:bg-muted"}`}
             >
               {v.texto}
-              <span className="tabular-nums">{v.n}</span>
+              {v.n >= 0 && <span className="tabular-nums">{v.n}</span>}
             </button>
           ))}
         </div>
@@ -200,7 +242,42 @@ export function PorAtenderLista({
       {vista === "botApagado" && <p className="m-0 text-xs text-muted-foreground">Salen los que se desactivaron desde este sistema: iComfly no informa los que se apagan en su panel.</p>}
 
       {vista === "sinResponder" && <CasillaLeidos marcada={conLeidos} n={datos.leidos.length} alCambiar={setConLeidos} />}
-      {puedeEscribir && <MarcarLeidosAtendidos key={vista} chats={(vista === "todos" ? todosConPedido.filter((c) => c.cuenta > 0) : datos[vista]).filter((c) => !c.leidoPor)} alTerminar={actualizar} masAntiguos={vista === "todos" && hayMas ? pedirPaginaAntigua : undefined} />}
+      {puedeEscribir && (
+        <MarcarLeidosAtendidos
+          key={vista}
+          chats={(vista === "todos" ? todosConPedido.filter((c) => c.cuenta > 0) : vista === "noLeidos" ? (sinLeer?.chats ?? []) : datos[vista]).filter((c) => !c.leidoPor)}
+          alTerminar={() => {
+            if (vista === "noLeidos") void cargarSinLeer();
+            actualizar();
+          }}
+          masAntiguos={vista === "todos" && hayMas ? pedirPaginaAntigua : undefined}
+        />
+      )}
+      {vista === "noLeidos" && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <button type="button" onClick={() => void actualizarRespaldo()} disabled={actualizandoRespaldo !== null} aria-busy={actualizandoRespaldo !== null} className={boton}>
+              {actualizandoRespaldo ?? "Actualizar ahora"}
+            </button>
+            {sinLeer && (
+              <span role="status" className="text-xs text-muted-foreground">
+                {sinLeer.total} chats sin leer en iComfly{sinLeer.chats.length < sinLeer.total ? ` (se muestran ${sinLeer.chats.length})` : ""}
+              </span>
+            )}
+          </div>
+          {sinLeer && idsTiendas.some((id) => !sinLeer.vueltas[id]) && (
+            <p role="status" className="m-0 flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm">
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-warning" />
+              Todavía no se ha terminado de recorrer todos los chats de {idsTiendas.filter((id) => !sinLeer.vueltas[id]).map((id) => tiendas.find((t) => t.id === id)?.nombre ?? "").join(", ")}: puede faltar algún chat antiguo sin leer. «Actualizar ahora» sigue el recorrido.
+            </p>
+          )}
+          {errorRespaldo && (
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {errorRespaldo}
+            </p>
+          )}
+        </div>
+      )}
       {vista === "todos" && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -243,8 +320,8 @@ export function PorAtenderLista({
       )}
       <ChatsEnEspera
         chats={chats}
-        etiqueta={vista === "sinResponder" ? "Chats sin responder" : vista === "todos" ? "Todos los chats recientes" : "Chats con el bot desactivado"}
-        vacio={vista === "sinResponder" ? "No hay chats esperando respuesta." : vista === "todos" ? (filtro === "sinPedido" && buscandoPedidos ? "Buscando el pedido de cada chat…" : "No hay chats con ese filtro.") : "No hay chats con el bot desactivado desde el sistema."}
+        etiqueta={vista === "noLeidos" ? "Chats sin leer en iComfly" : vista === "sinResponder" ? "Chats sin responder" : vista === "todos" ? "Todos los chats recientes" : "Chats con el bot desactivado"}
+        vacio={vista === "noLeidos" ? (sinLeer ? "No hay chats sin leer en lo guardado." : "Buscando los chats sin leer…") : vista === "sinResponder" ? "No hay chats esperando respuesta." : vista === "todos" ? (filtro === "sinPedido" && buscandoPedidos ? "Buscando el pedido de cada chat…" : "No hay chats con ese filtro.") : "No hay chats con el bot desactivado desde el sistema."}
         variasTiendas={variasTiendas}
         puedeEscribir={puedeEscribir}
         alCerrar={actualizar}
