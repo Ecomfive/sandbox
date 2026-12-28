@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quienEscribio, colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { paginaDe, quienEscribio, colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -203,4 +203,20 @@ test("los chats recientes dicen quién escribió el último mensaje", () => {
   assert.equal(r.get(2)?.ultimoDe, "ia");
   assert.equal(r.get(3)?.ultimoDe, "equipo");
   assert.equal(r.get(2)?.espera, false);
+});
+
+test("la página de chats: total, si hay más y desde dónde seguir", () => {
+  assert.deepEqual(paginaDe({ total: 7585, hay_mas: true, siguiente: "abc.DEF_123=" }), { total: 7585, hayMas: true, siguiente: "abc.DEF_123=" });
+  assert.deepEqual(paginaDe({ total: 40, hay_mas: false }), { total: 40, hayMas: false, siguiente: null });
+  // Sin cursor no hay a dónde seguir, aunque diga que hay más.
+  assert.equal(paginaDe({ total: 10, hay_mas: true }).hayMas, false);
+  assert.deepEqual(paginaDe(null), { total: null, hayMas: false, siguiente: null });
+});
+
+test("los chats recientes dicen si iComfly tiene apagada la IA o pide una persona", () => {
+  const r = recientesDe({ conversaciones: [{ id: 1, display_name: "Ana", respuesta_automatica_desactivada: true, requerimiento_humano: { activo: true } }, { id: 2, display_name: "Luis", requerimiento_humano: { activo: false } }] }, Date.now());
+  assert.equal(r.get(1)?.iaApagada, true);
+  assert.equal(r.get(1)?.pideHumano, true);
+  assert.equal(r.get(2)?.iaApagada, false);
+  assert.equal(r.get(2)?.pideHumano, false);
 });

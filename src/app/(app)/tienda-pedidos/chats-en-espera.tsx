@@ -70,6 +70,8 @@ function Fila({
           )}
           {conTienda && <Badge tone="neutral">{c.tienda}</Badge>}
           {c.sinPedido && <Badge tone="warning">Sin pedido</Badge>}
+          {c.pideHumano && <Badge tone="destructive">Pide una persona</Badge>}
+          {c.iaApagada && <Badge tone="warning">IA apagada</Badge>}
           {c.botApagado && <Badge tone="warning">Bot desactivado</Badge>}
           {c.noLeidoPor && !leido && <Badge tone="warning">No leído · {c.noLeidoPor}</Badge>}
           {c.noLlego && <Badge tone="destructive">La respuesta no llegó</Badge>}
