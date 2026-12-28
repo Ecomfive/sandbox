@@ -80,7 +80,8 @@ export function PorAtenderLista({
   const [errorMas, setErrorMas] = useState<string | null>(null);
   const paginaDeTienda = (id: string): PaginaChats | undefined => masPaginas[id] ?? datos.paginas[id];
   const hayMas = idsTiendas.some((id) => paginaDeTienda(id)?.hayMas);
-  const totalIcomfly = idsTiendas.every((id) => paginaDeTienda(id)?.total != null) ? idsTiendas.reduce((suma, id) => suma + (paginaDeTienda(id)?.total ?? 0), 0) : null;
+  // El «total» que dice iComfly no sirve para contar (con 140 chats cargados decía 100): solo se dice si hay más o por qué no se puede seguir.
+  const sinCursor = idsTiendas.some((id) => paginaDeTienda(id)?.sinCursor);
   async function cargarMas() {
     setCargandoMas(true);
     setErrorMas(null);
@@ -219,7 +220,7 @@ export function PorAtenderLista({
             </label>
           </div>
           <p className="m-0 text-xs text-muted-foreground" role="status">
-            {buscandoPedidos ? "Buscando el pedido de cada chat…" : `Mostrando ${todosConPedido.length}${totalIcomfly !== null ? ` de las ${totalIcomfly.toLocaleString("es")} conversaciones que tiene iComfly (de todos los canales)` : " conversaciones de iComfly"}, atienda la IA, el equipo o nadie. «Sin pedido» es un chat al que no se le encontró ningún pedido por su teléfono, por el pedido que nombra o por su nombre.`}
+            {buscandoPedidos ? "Buscando el pedido de cada chat…" : `Mostrando ${todosConPedido.length} chats recientes de iComfly, atienda la IA, el equipo o nadie${hayMas ? "; hay más, más antiguos" : "; iComfly no entregó más"}${sinCursor ? " (dice que hay más pero no indicó desde dónde seguir)" : ""}. «Sin pedido» es un chat al que no se le encontró ningún pedido por su teléfono, por el pedido que nombra o por su nombre.`}
             {filtro !== "todos" && !buscandoPedidos && ` Mostrando ${filtrados.length}.`}
           </p>
         </div>

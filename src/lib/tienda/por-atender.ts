@@ -51,6 +51,8 @@ export interface PaginaChats {
   total: number | null;
   hayMas: boolean;
   siguiente: string | null;
+  /** iComfly dijo que hay más páginas pero no entregó desde dónde seguir (no se puede pedir la siguiente). */
+  sinCursor: boolean;
 }
 
 /** La página que entregó `listar_conversaciones_recientes`: `total`, `hay_mas` y el `siguiente` para pedir los más antiguos. */
@@ -58,7 +60,7 @@ export function paginaDe(datos: unknown): PaginaChats {
   const d = (datos ?? {}) as Record<string, unknown>;
   const siguiente = typeof d.siguiente === "string" && d.siguiente.length > 0 && d.siguiente.length <= 600 ? d.siguiente : null;
   const total = typeof d.total === "number" && Number.isFinite(d.total) && d.total >= 0 ? Math.round(d.total) : null;
-  return { total, hayMas: d.hay_mas === true && siguiente !== null, siguiente };
+  return { total, hayMas: d.hay_mas === true && siguiente !== null, siguiente, sinCursor: d.hay_mas === true && siguiente === null };
 }
 
 /**
