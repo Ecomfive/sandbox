@@ -25,6 +25,13 @@ const acreditado = (o: PagoDePedido): boolean =>
 /** ¿Está pagado por adelantado y Conciliación todavía no ve el dinero? Mientras tanto no se despacha, aunque Shopify ya diga «Pagado». */
 export const esperaPago = (o: PagoDePedido | null | undefined): boolean => !!o?.pago_anticipado_en && !acreditado(o);
 
+/**
+ * ¿El pago ya está confirmado? En uno por adelantado, solo si Conciliación lo acreditó; en los demás, como siempre (`cerradoPorFinanzas`). 28 dic 2026, Kenku #3982: se marcó
+ * «Pagado» directo en Shopify y se perdió «no acreditado»; la ficha lo daba por pagado y escondía «Acreditar», así que nadie podía sacarlo de la espera.
+ */
+export const pagoConfirmado = (o: PagoDePedido): boolean =>
+  o.pago_anticipado_en ? acreditado(o) : cerradoPorFinanzas(Array.isArray(o.etiquetas) ? o.etiquetas.map(String) : etiquetasDe((o.etiquetas as string | null) ?? null), (o.estado_pago as string | null) ?? null);
+
 /** ¿El pedido ya está pagado y no se cobra al entregar? Uno por adelantado, solo cuando está acreditado. */
 export function noSeCobra(o: PagoDePedido | null | undefined): boolean {
   if (!o) return false;

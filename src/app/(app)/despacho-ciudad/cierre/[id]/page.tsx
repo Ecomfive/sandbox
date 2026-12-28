@@ -5,6 +5,7 @@ import { claseTdLista, claseThLista, MarcoTabla, Pastilla } from "@/components/p
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { couriersDelDelivery } from "@/lib/despacho/cuenta-repartidor";
 import { cargarRuta } from "@/lib/despacho/datos-repartidor";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { diaLargo, plata } from "@/lib/despacho/panel-repartidor";
@@ -29,9 +30,13 @@ export default async function ReportePagoPage({ params }: { params: Promise<{ id
   const supabase = createServiceClient();
   const { data: c } = await supabase.from("despacho_cierres").select("id, courier, dia, estado, revisado_por_nombre, revisado_en, depositos").eq("id", id).maybeSingle();
   if (!c) notFound();
-  const ruta = await cargarRuta(supabase, { id: "", usuarioId: "", courier: c.courier as string, nombre: c.courier as string }, c.dia as string);
+  // Con todos los nombres del delivery (Deimibel: sus zonas), como su app.
+  const couriers = await couriersDelDelivery(supabase, c.courier as string, null);
+  const ruta = await cargarRuta(supabase, { id: "", usuarioId: "", courier: c.courier as string, couriers, nombre: c.courier as string }, c.dia as string);
   const r = ruta.resumen;
-  const sePaga = (estado: string | null, fotos: number) => estado === "ENTREGADO" || (estado === "FALLIDO" && fotos > 0);
+  // Un fallido se paga con evidencia y, desde la 1245, aprobado en Control de envíos.
+  const sePaga = (estado: string | null, fotos: number, revision: (typeof ruta.pedidos)[number]["revisionFallido"]) =>
+    estado === "ENTREGADO" || (estado === "FALLIDO" && fotos > 0 && (!revision || revision.revision === "aprobado"));
   const depositos = (c.depositos as { tienda: string; monto: number; archivo: string | null }[]) ?? [];
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
@@ -89,7 +94,7 @@ export default async function ReportePagoPage({ params }: { params: Promise<{ id
           </thead>
           <tbody>
             {ruta.pedidos.map((p) => {
-              const paga = sePaga(p.estado, p.comprobantes);
+              const paga = sePaga(p.estado, p.comprobantes, p.revisionFallido);
               return (
                 <tr key={p.itemId}>
                   <td className={claseTdLista}>#{p.numero}</td>

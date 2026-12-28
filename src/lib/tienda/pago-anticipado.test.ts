@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, esperaPago, faltaLevantar, modulosQueAcreditan, NO_APARECE, noSeCobra, prepagoDeFila, textoNoAparece, type PedidoParaMarcar } from "./pago-anticipado";
+import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, esperaPago, faltaLevantar, modulosQueAcreditan, NO_APARECE, noSeCobra, pagoConfirmado, prepagoDeFila, textoNoAparece, type PedidoParaMarcar } from "./pago-anticipado";
 import { cambioDeDineroBloqueado } from "./gestion-atc";
 
 const PEDIDO: PedidoParaMarcar = { pago_anticipado_en: null, acreditado_en: null, cierre_mes: null, cod_cobrado: null, estado_entrega: "pendiente" };
@@ -19,6 +19,16 @@ test("un pago por adelantado espera a que Conciliación lo acredite, aunque Shop
   // Acreditado: se libera y no se cobra.
   assert.deepEqual([esperaPago({ ...marcado, etiquetas: "CIUDAD, acreditado" }), noSeCobra({ ...marcado, etiquetas: "CIUDAD, acreditado" })], [false, true]);
   assert.deepEqual([esperaPago({ ...marcado, acreditado_en: "2026-12-28" }), noSeCobra({ ...marcado, acreditado_en: "2026-12-28" })], [false, true]);
+});
+
+test("«Pagado» en Shopify sin «no acreditado» no confirma uno por adelantado (Kenku #3982): sigue faltando acreditarlo", () => {
+  const caso = { ...PAGO, pago_anticipado_en: EN, estado_pago: "PAID", etiquetas: "CONFIRMADO, INTERIOR/SERVIENTREGA, Pedido Pagado" };
+  assert.deepEqual([esperaPago(caso), pagoConfirmado(caso)], [true, false]);
+  assert.equal(pagoConfirmado({ ...caso, etiquetas: "CONFIRMADO, acreditado" }), true);
+  assert.equal(pagoConfirmado({ ...caso, acreditado_en: "2026-12-28" }), true);
+  // Un contra entrega, como siempre.
+  assert.equal(pagoConfirmado({ ...caso, pago_anticipado_en: null }), true);
+  assert.equal(pagoConfirmado({ ...caso, pago_anticipado_en: null, etiquetas: ["no acreditado"] }), false);
 });
 
 test("un contra entrega no espera a nadie y se cobra, salvo que Shopify ya lo tenga pagado", () => {

@@ -24,8 +24,7 @@ import { DESDE, esMesImportado, marcaDeCierre, mesesDeReporteria, mesesHasta, ti
 import { validarFilaPrefactura } from "@/lib/reporteria/prefactura";
 import type { ObservacionRep } from "@/lib/reporteria/tipos";
 import { createServiceClient } from "@/lib/supabase/server";
-import { cerradoPorFinanzas } from "@/lib/tienda/gestion-atc";
-import { etiquetasDe } from "@/lib/tienda/ordenes-finanzas";
+import { pagoConfirmado, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { metodoDePago } from "@/lib/ventas/matriz";
 import { valorEditado } from "@/lib/ventas/reporteria";
 
@@ -188,7 +187,7 @@ export async function acreditarPedidoRep(ordenId: string, datos: { fecha?: unkno
   const despues = [fecha, banco, referencia].join(" · ");
   let aviso: string | undefined;
   // Un pedido que ya está acreditado en Shopify solo completa sus datos aquí.
-  if (!cerradoPorFinanzas(etiquetasDe((o.fila.etiquetas as string | null) ?? null), (o.fila.estado_pago as string | null) ?? null)) {
+  if (!pagoConfirmado(o.fila as unknown as PagoDePedido)) {
     const r = await pasoPedidoAtc(o.id, "acreditar", { nota: `${banco} · ref. ${referencia} · ${fecha}` });
     if ("error" in r) return { error: r.error };
     aviso = r.aviso;
