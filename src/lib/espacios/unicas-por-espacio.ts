@@ -162,6 +162,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   tareas_equipo: [["numero"]],
   testing_topes: [["pais_id"]],
   tienda_cuanto_hay_fotos: [["ruta"]],
+  tienda_chats_icomfly: [["tienda_id","conversacion"]],
   tienda_guias: [["guia"]],
   tienda_motivos_anulacion: [["etiqueta"]],
   tienda_notas_bot: [["dominio","shopify_orden_id"]],
