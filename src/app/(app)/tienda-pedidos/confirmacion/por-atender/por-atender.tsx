@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { leerDelServidor } from "@/lib/lecturas/leer";
@@ -106,30 +106,44 @@ export function PorAtenderLista({
     setActualizandoRespaldo(null);
     await cargarSinLeer();
   }
+  // Espejo de `masPaginas` para el botón de marcar leídos, que pide varias páginas seguidas y no puede leer el estado de un dibujo anterior.
+  const masPaginasRef = useRef<Record<string, PaginaChats>>({});
   const paginaDeTienda = (id: string): PaginaChats | undefined => masPaginas[id] ?? datos.paginas[id];
   const hayMas = idsTiendas.some((id) => paginaDeTienda(id)?.hayMas);
   // El «total» que dice iComfly no sirve para contar (con 140 chats cargados decía 100): solo se dice si hay más o por qué no se puede seguir.
   const sinCursor = idsTiendas.some((id) => paginaDeTienda(id)?.sinCursor);
-  async function cargarMas() {
-    setCargandoMas(true);
-    setErrorMas(null);
+  /** Pide la página siguiente de chats antiguos de cada tienda y la suma a la lista; devuelve lo nuevo y si todavía quedan más. */
+  async function pedirPaginaAntigua(): Promise<{ chats: ChatPorAtender[]; quedan: boolean } | { error: string }> {
     const pedidosDePagina = idsTiendas.flatMap((id) => {
-      const p = paginaDeTienda(id);
+      const p = masPaginasRef.current[id] ?? paginaDeTienda(id);
       return p?.hayMas && p.siguiente ? [{ id, siguiente: p.siguiente }] : [];
     });
     const respuestas = await Promise.all(pedidosDePagina.map((p) => leerDelServidor("masChatsRecientes", p.id, p.siguiente).catch(() => ({ error: "No se pudo comunicar con el servidor." }))));
     const nuevos: ChatPorAtender[] = [];
     const sinPedido: string[] = [];
     const paginas: Record<string, PaginaChats> = {};
+    let error = null as string | null;
     respuestas.forEach((r, i) => {
-      if ("error" in r) return setErrorMas(r.error);
+      if ("error" in r) {
+        error = r.error;
+        return;
+      }
       nuevos.push(...r.chats);
       sinPedido.push(...r.sinPedido);
       paginas[pedidosDePagina[i].id] = r.pagina;
     });
+    masPaginasRef.current = { ...masPaginasRef.current, ...paginas };
     setMasChats((x) => [...x, ...nuevos]);
     setMasSinPedido((x) => new Set([...x, ...sinPedido]));
     setMasPaginas((x) => ({ ...x, ...paginas }));
+    if (error && !nuevos.length) return { error };
+    return { chats: nuevos, quedan: idsTiendas.some((id) => (masPaginasRef.current[id] ?? datos.paginas[id])?.hayMas) };
+  }
+  async function cargarMas() {
+    setCargandoMas(true);
+    setErrorMas(null);
+    const r = await pedirPaginaAntigua();
+    if ("error" in r) setErrorMas(r.error);
     setCargandoMas(false);
   }
   useEffect(() => {
@@ -236,6 +250,7 @@ export function PorAtenderLista({
             if (vista === "noLeidos") void cargarSinLeer();
             actualizar();
           }}
+          masAntiguos={vista === "todos" && hayMas ? pedirPaginaAntigua : undefined}
         />
       )}
       {vista === "noLeidos" && (

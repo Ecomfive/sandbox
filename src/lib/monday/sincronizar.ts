@@ -9,6 +9,7 @@ import { credenciales } from "@/lib/espacios/credenciales";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { unidadDeTienda } from "../ventas/matriz";
 import { REPARTIDOR_PRUEBA } from "@/lib/despacho/etiquetas";
+import { MENSAJE_SIN_TABLERO, tableroEntregado } from "./conexion";
 import {
   cambioDesde,
   completarMapeo,
@@ -220,6 +221,8 @@ export async function sincronizarMonday(supabase: SupabaseClient, limite: number
       const json = primera
         ? await consultarMonday(consultaPrimeraDesde(cursorActualizado), { ids: [tablero], limit: ITEMS_POR_PAGINA })
         : await consultarMonday(CONSULTA_SIGUIENTE, { cursor, limit: ITEMS_POR_PAGINA });
+      // Si el usuario de la clave ya no ve el tablero, Monday contesta bien pero sin él: sin esto se leían «0 ítems» sin avisar.
+      if (primera && !tableroEntregado(json)) throw new Error(MENSAJE_SIN_TABLERO);
       primera = false;
       const pagina = leerPagina(json);
       const cambiados = pagina.items.filter((i) => cambioDesde(i, cursorActualizado));
