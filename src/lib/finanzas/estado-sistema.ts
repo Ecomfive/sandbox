@@ -352,6 +352,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1232", que: "Espacios de trabajo: la base recalcula sus estadísticas para que las lecturas pesadas no se corten (no cambia datos)", prueba: { tipo: "funcion", nombre: "espacio_diagnostico" } },
   { migracion: "1233", que: "Espacios de trabajo: las búsquedas por código vuelven a tener su índice y el costo de muchas ventas busca los códigos de una vez", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
   { migracion: "1234", que: "Competencia de Droplatam: su catálogo con la cuenta de proveedor, aparte del de Dropi México (para «Se vende en» y Análisis de competencia)", prueba: { tipo: "tabla", nombre: "droplatam_competencia_productos" } },
+  { migracion: "1235", que: "Testing Lab: Generador de videos (ideas, videos hechos por Claude y lo que se le enseña)", prueba: { tipo: "tabla", nombre: "gv_videos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

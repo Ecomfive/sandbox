@@ -35,6 +35,8 @@ export const LIMITES = {
   fichaProductoIa: { ventana: 60 * 60, maximo: 40 },
   /** «Actualizar este pedido» (1 dic 2026): Monday o SISCORE de un pedido; cada lectura usa dos o tres llamadas. */
   actualizarPedido: { ventana: 60 * 60, maximo: 240 },
+  /** Generador de videos (27 dic 2026): pedir ideas o leer una página con IA. El gasto de los videos lo frenan sus propios topes. */
+  ideasVideo: { ventana: 60 * 60, maximo: 40 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },

@@ -7,6 +7,7 @@ export const MODULOS_CON_GUIA: Record<string, string> = {
   "/producto": "producto",
   "/scraping-proveedores": "scraping-proveedores",
   "/creacion-ofertas": "creacion-ofertas",
+  "/generador-videos": "generador-videos",
   "/generador-landings": "generador-landings",
   "/publicaciones-dropi": "publicaciones-dropi",
   "/publicaciones-dunamixfy": "publicaciones-dunamixfy",

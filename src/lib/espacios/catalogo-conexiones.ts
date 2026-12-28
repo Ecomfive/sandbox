@@ -293,6 +293,7 @@ export const TAREAS_ESPACIO: readonly TareaEspacio[] = [
   { clave: "whatsapp", nombre: "Plantillas de WhatsApp", que: "Revisa si Meta aprobó o rechazó las plantillas.", crons: ["plantillas-whatsapp"], necesita: ["whatsapp"] },
   { clave: "crm-ia", nombre: "Tareas del CRM con IA", que: "Lee los chats y propone tareas.", crons: ["tareas-ia"], necesita: ["claude", "openai"] },
   { clave: "testing", nombre: "Testing Lab", que: "Sigue los tests y sus videos.", crons: ["testing"], necesita: ["meta-ads", "gemini"] },
+  { clave: "generador-videos", nombre: "Generador de videos", que: "Recoge los videos que terminó Claude y empieza los que están en cola.", crons: ["generador-videos"], necesita: ["claude"] },
   { clave: "finanzas", nombre: "Finanzas del día", que: "Efectivo de repartidores, conciliación, cierre, proyección de caja, alertas y Dropi.", crons: ["efectivo-repartidores", "conciliacion", "cierre-mes", "proyeccion-caja", "alertas", "dropi-finanzas"], necesita: [] },
   { clave: "quickbooks", nombre: "QuickBooks", que: "Lee el plan de cuentas y los resultados.", crons: ["quickbooks"], necesita: [] },
   { clave: "avisos", nombre: "Avisos de inventario y compras", que: "Alertas de inventario, avisos diarios y el agente de compras.", crons: ["alertas-inventario", "notificaciones-diarias", "agente-compras"], necesita: [] },

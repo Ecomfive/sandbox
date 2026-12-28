@@ -4,7 +4,7 @@
 // Reglas de Hernán: primero Ads Library; TikTok solo completa. Lógica pura, con prueba; el trabajo vive en `buscar-videos-servidor.ts`.
 
 import { normalizar } from "@/lib/instagram/biblioteca-lectura";
-import { diasDesde, type OrigenVideo, type VideoLeido } from "./banco-videos";
+import { diasDesde, type OrigenBuscado, type VideoLeido } from "./banco-videos";
 import { leerRevision, pedidoRevisionVideo, type GanchoVideo, type Hallazgo } from "./revision-video";
 
 /** La versión de la extensión que sabe buscar videos. */
@@ -12,7 +12,7 @@ export const VERSION_EXTENSION_VIDEOS = "0.16.0";
 /** Un video más largo que esto no se usa de anuncio (y tarda mucho en revisarse). */
 export const DURACION_MAX_BUSQUEDA = 180;
 const DURACION_MIN_BUSQUEDA = 6;
-const MAX_COLA: Record<OrigenVideo, number> = { ads_library: 40, tiktok: 30 };
+const MAX_COLA: Record<OrigenBuscado, number> = { ads_library: 40, tiktok: 30 };
 /** Los no aptos que se dejan en el banco por si alguien los da por buenos; los demás solo se cuentan. */
 export const MAX_NO_APTOS_GUARDADOS = 10;
 
@@ -125,7 +125,7 @@ export function armarCola(videos: VideoLeido[], producto: string, vistos: Set<st
     }
     return true;
   });
-  const de = (o: OrigenVideo) =>
+  const de = (o: OrigenBuscado) =>
     buenos
       .filter((v) => v.origen === o)
       .map((v, i) => ({ v, i, p: puntaje(v, palabras, hoy) }))
@@ -189,7 +189,7 @@ export interface BusquedaVideos {
   pedidaEn: string;
   pedidaPor: { id: string; nombre: string | null };
   terminos: TerminosVideos;
-  leidos: Record<OrigenVideo, number>;
+  leidos: Record<OrigenBuscado, number>;
   avisos: string[];
   cola: VideoLeido[];
   hechos: VideoHecho[];
@@ -207,7 +207,7 @@ export interface ResumenBusqueda {
   estado: "procesando" | "lista";
   producto: string;
   busquedas: string[];
-  leidos: Record<OrigenVideo, number>;
+  leidos: Record<OrigenBuscado, number>;
   avisos: string[];
   porRevisar: number;
   cuenta: Record<ResultadoVideo, number>;

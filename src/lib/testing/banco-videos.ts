@@ -20,8 +20,11 @@ export const TEXTO_VIDEOS_TEST = `de ${VIDEOS_MIN_TEST} a ${VIDEOS_MAX_TEST}`;
 /** Tope de videos por lectura: una página de la Biblioteca muestra ~30 y TikTok algo más al bajar. */
 export const MAX_VIDEOS_LECTURA = 60;
 
-export type OrigenVideo = "ads_library" | "tiktok";
-export const ETIQUETA_ORIGEN: Record<OrigenVideo, string> = { ads_library: "Ads Library", tiktok: "TikTok" };
+/** «propio»: hecho en el Generador de videos (27 dic 2026). No se lee de ningún sitio: lo pone ese módulo al llevar los aprobados a la landing. */
+export type OrigenVideo = "ads_library" | "tiktok" | "propio";
+/** Los que se leen de fuera. */
+export type OrigenBuscado = Exclude<OrigenVideo, "propio">;
+export const ETIQUETA_ORIGEN: Record<OrigenVideo, string> = { ads_library: "Ads Library", tiktok: "TikTok", propio: "Hecho aquí" };
 
 const CODIGO = [
   "(function(){",

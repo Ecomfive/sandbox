@@ -155,6 +155,7 @@ export const GLOSARIO: TerminoGlosario[] = [
   { termino: "Mención (@)", definicion: "Escribir @ y el nombre de alguien en un comentario o nota: le llega un aviso en «Para ti» con el enlace al comentario." },
   { termino: "SKU", definicion: "El código único de un producto: lo identifica en el WMS, Shopify, las tiendas y Dropi, y con él una venta encuentra el producto para descontar inventario. Lo escribes al crear el producto y no puede repetirse: si ya existe, el sistema te avisa. Se puede corregir desde la ficha por uno que no exista (y hay que cambiarlo también en las plataformas).", modulos: ["producto", "inventario", "compras"] },
   { termino: "Publicación en Dropi", definicion: "Un producto que ECOMFIVE ofrece en Dropi como proveedor, con su ID de Dropi, su número propio (PUB-0001…, distinto al ID de Dropi), precio, margen, sus ventas en Dropi de los últimos 30 días y dónde está el stock. Se gestiona en Operación › Gestión de IDs Dropi (antes, la lista GCC de ClickUp).", modulos: ["publicaciones-dropi"] },
+  { termino: "Gancho", definicion: "La primera frase de un video de anuncio: la que hace que la persona se quede a verlo. En el Generador de videos cada idea lleva un gancho distinto.", modulos: ["generador-videos"] },
   { termino: "Landing", definicion: "La página de venta del producto en test: portada con precio, beneficios, imágenes, ofertas, preguntas y garantía. Se arma en Testing Lab › Generador de landings, desde cero o tomando otra landing como modelo («clonar»); su código es LND-0001, LND-0002…", modulos: ["generador-landings"] },
   { termino: "Captura de Instagram", definicion: "Un reel, publicación o video que alguien del equipo compartió por mensaje directo con la cuenta de fuentes. Cae solo en Testing Lab › Instagram con su video guardado, su copy y quién lo envió; su código es IG-0001, IG-0002…", modulos: ["instagram"] },
   { termino: "Anuncios con el mismo copy", definicion: "Cuántos anuncios de la misma página, en la Biblioteca de anuncios de Meta, llevan el mismo texto que una captura de Instagram. Un número alto indica que el anunciante lo está escalando. Se llena con el marcador «Leer Biblioteca» y se puede corregir a mano.", modulos: ["instagram"] },
@@ -1861,6 +1862,34 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "generador-videos",
+    titulo: "Generador de videos",
+    ruta: "/generador-videos",
+    resumen: "Videos de anuncio hechos con Claude, cada uno con su ángulo de venta y su animación.",
+    secciones: [
+      {
+        titulo: "Hacer videos",
+        pasos: [
+          "Elige un producto de Selección o pega el link de su landing, di cuántos videos quieres (hasta 10) y deja marcadas las animaciones que se pueden usar. «Proponer ideas» escribe un gancho, un ángulo y un guion para cada uno. Todavía no se hace ningún video.",
+          "Si el producto tiene videos elegidos en Selección, puedes marcar que se tomen en cuenta: la IA lee sus ángulos y propone otros.",
+          "Revisa las ideas: desmarca las que no quieras, cambia la animación, abre «Ver guion» para editarlo o usa «Pedir otra». Un guion con precio o con promesas de salud no se puede guardar.",
+          "«Hacer estos videos» los pone en cola: se hacen tres a la vez. Puedes cerrar la página; llega un aviso cuando terminan. Si un video llega a su tope de gasto, se detiene y puedes volver a intentarlo.",
+          "Con el video listo: «Aprobar», «Descargar», «Descartar» o «Corregir». Pulsa una frase de «Lo que dice» para corregir solo esa parte. Con «Recordarlo para los próximos videos» la corrección queda como regla.",
+          "«Llevar aprobados a la landing» sale en los productos de Selección: guarda los videos aprobados como elegidos para el test y abre la landing del producto. Nada se publica solo.",
+        ],
+      },
+      {
+        titulo: "Lo que sabe",
+        pasos: [
+          "«Enséñale algo nuevo» recibe tres cosas: una regla escrita, un anuncio que vendió bien (aprende de su guion) o un video cuyo estilo quieres copiar. De TikTok basta el link; los de Instagram y Facebook se suben como archivo.",
+          "De un video ajeno se copia la forma de dibujar y el ritmo, nunca su marca, sus imágenes ni su voz. El estilo nuevo queda «Por revisar» con una muestra y no se usa hasta que lo apruebes.",
+          "Las reglas se cumplen en todos los videos. Quita la que ya no quieras.",
+          "«Cuánto puede gastar» fija el tope del mes y el de cada video. Al llegar al del mes, lo que falta espera en cola.",
+        ],
+      },
+    ],
+  },
+  {
     modulo: "generador-landings",
     titulo: "Generador de landings",
     ruta: "/generador-landings",
@@ -2836,6 +2865,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-27", titulo: "Generador de videos", texto: "Página nueva en Testing Lab › Producción. Con un producto o el link de su landing propone hasta 10 ideas con ángulos distintos, y hace con Claude los videos que apruebes. En «Lo que sabe» se le enseñan reglas, anuncios que vendieron y estilos para copiar.", modulo: "generador-videos", href: "/generador-videos" },
   { fecha: "2026-12-27", titulo: "Droplatam: su competencia se lee aparte de Dropi México", texto: "Droplatam y Dropi México no son el mismo catálogo. En «Actualizar» (Datos), México tiene una parte nueva, «Droplatam: competencia», que lee todo el catálogo de Droplatam con tu sesión de proveedor abierta en esa pestaña y lo guarda aparte. Con eso, «Se vende en» y «Dónde se vende» de la ficha y Análisis de competencia (México › Droplatam) ya cuentan lo que la competencia vende allí. Necesita la extensión «Ecomfive · Dropi» 0.16.1: descárgala de nuevo y recárgala. No recargues la pestaña de Droplatam mientras lee: cierra su sesión.", modulo: "analisis-competencia", href: "/analisis-competencia" },
   { fecha: "2026-12-27", titulo: "Pagado por adelantado: el pedido espera a que Conciliación vea el dinero", texto: "Con el comprobante solo ya no sale a despacho. El asesor deja listo el pedido, sube el comprobante y pulsa «Pagado por adelantado»: queda en espera y a quien concilia le llega el aviso. Cuando el dinero aparece en el banco, la espera se levanta sola, la guía sale como Pagado y el repartidor ve «No cobrar». Si no aparece, al asesor le llega la pregunta.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-27", titulo: "Contra entrega: «Entregado · por acreditar» se pone solo", texto: "Lo registran Monday y Servientrega. En Panamá el asesor ya no marca la entrega ni el pago: «Marcar entregado» y «Marcar pagado» quedan debajo, como excepción, y piden decir por qué.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },

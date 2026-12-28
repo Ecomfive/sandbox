@@ -301,6 +301,11 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Universidad", href: "/ayuda/universidad" },
     { etiqueta: "Manuales de proceso", href: "/ayuda/manuales" },
   ],
+  // Generador de videos (27 dic 2026, boceto aprobado): los videos de cada producto y lo que se le ha enseñado.
+  "/generador-videos": [
+    { etiqueta: "Videos", href: "/generador-videos" },
+    { etiqueta: "Lo que sabe", href: "/generador-videos/lo-que-sabe" },
+  ],
   "/analisis-competencia": [
     { etiqueta: "Competidores", href: "/analisis-competencia" },
     { etiqueta: "Resumen", href: "/analisis-competencia/resumen" },

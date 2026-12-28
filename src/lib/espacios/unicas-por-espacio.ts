@@ -107,6 +107,8 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   fin_tiendas_mensual: [["origen_clave"]],
   fin_tipos_cambio_mes: [["moneda","periodo"]],
   fin_unidades: [["nombre"]],
+  gv_ajustes: [["unica"]],
+  gv_estilos: [["clave"]],
   historial_cartera: [["pais_id","plataforma_id","dropi_id"]],
   ia_consumo_config: [["proveedor"]],
   instagram_capturas: [["numero"],["mensaje_id"]],

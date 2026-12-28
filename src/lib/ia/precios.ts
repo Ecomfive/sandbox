@@ -20,6 +20,7 @@ const PRECIOS_TEXTO: { patron: RegExp; entrada: number; salida: number }[] = [
   { patron: /^o4-mini/i, entrada: 1.1, salida: 4.4 },
   { patron: /^o3/i, entrada: 2, salida: 8 },
   { patron: /haiku/i, entrada: 1, salida: 5 },
+  { patron: /opus-5-[56]/i, entrada: 4, salida: 20 },
   { patron: /opus/i, entrada: 15, salida: 75 },
   { patron: /sonnet/i, entrada: 3, salida: 15 },
   // Gemini de texto y video (el video entra como tokens de entrada, unos 260 por segundo).

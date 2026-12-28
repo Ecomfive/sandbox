@@ -223,6 +223,7 @@ export function BancoVideosFicha({ fila, puedeEscribir, alCambiar }: { fila: Fil
     ["todos", "Todos"],
     ["ads_library", "Ads Library"],
     ["tiktok", "TikTok"],
+    ...(todos.some((v) => v.origen === "propio") ? ([["propio", "Hechos aquí"]] as [Filtro, string][]) : []),
   ];
 
   return (
