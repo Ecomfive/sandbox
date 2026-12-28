@@ -687,8 +687,6 @@ export async function iniciarConversacionChat(datos: {
   }
   if (!(await limitar(claveLimite("iniciar-chat-hora", usuario.id), LIMITES.iniciarChatHora))) return { error: DEMASIADAS_ACCIONES };
   if (!(await limitar(claveLimite("iniciar-chat-dia", usuario.id), LIMITES.iniciarChatDia))) return { error: DEMASIADAS_ACCIONES };
-  {
-  }
   const res = await validarYEnviarPlantilla(supabase, t.id as string, telefono, datos.plantilla, {
     id: usuario.id,
     nombre: usuario.nombre || usuario.email,
