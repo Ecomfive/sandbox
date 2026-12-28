@@ -15,6 +15,17 @@ import { monedaDePais } from "../moneda/tipo-cambio";
 import { comparar, type Evento, type ProductoGuardado } from "../scraping/comparar";
 import { ETIQUETA_REFERENCIA, indexar, palabraDistintiva, parecidos, yaVisto } from "../scraping/cruces";
 
+/**
+ * De qué plataforma es el catálogo: Dropi del país (migración 0108) o Droplatam, Dropi México con otra marca y otra cuenta (migración 1234, 27 dic 2026: tablas
+ * propias, para que sus ids de producto no pisen los de Dropi México).
+ */
+export type PlataformaDropi = "dropi" | "droplatam";
+
+const TABLAS: Record<PlataformaDropi, { productos: string; busquedas: string; historial: string; alertas: string; nombre: string }> = {
+  dropi: { productos: "competencia_productos", busquedas: "competencia_busquedas", historial: "competencia_historial", alertas: "competencia_alertas", nombre: "Dropi" },
+  droplatam: { productos: "droplatam_competencia_productos", busquedas: "droplatam_competencia_busquedas", historial: "droplatam_competencia_historial", alertas: "droplatam_competencia_alertas", nombre: "Droplatam" },
+};
+
 export interface LecturaCompetencia {
   pais: string;
   inicio: string;
@@ -51,12 +62,12 @@ async function enTrozos<T>(filas: T[], n: number, f: (trozo: T[]) => Promise<voi
   for (let i = 0; i < filas.length; i += n) await f(filas.slice(i, i + n));
 }
 
-async function todas(supabase: SupabaseClient, paisId: string): Promise<FilaGuardada[]> {
+async function todas(supabase: SupabaseClient, paisId: string, tabla: string): Promise<FilaGuardada[]> {
   const filas: FilaGuardada[] = [];
   for (let desde = 0; ; desde += 1000) {
     const data = revisar(
       await supabase
-        .from("competencia_productos")
+        .from(tabla)
         .select("id, dropi_producto_id, proveedor_dropi_id, proveedor_nombre, nombre, foto_url, foto_huella, precio, stock, es_nuestro, estado, igual_a, igual_parecido, igual_metodo, pais_id, sku")
         .eq("pais_id", paisId)
         .order("id")
@@ -73,18 +84,20 @@ export async function guardarCompetencia(
   supabase: SupabaseClient,
   l: LecturaCompetencia,
   calcularHuellas: (filtro: string, tabla: string, columna: string) => Promise<number>,
+  plataforma: PlataformaDropi = "dropi",
 ) {
+  const T = TABLAS[plataforma];
   const t0 = Date.now();
   const codigo = /^[a-z]{2}$/.test(l.pais) ? l.pais.toUpperCase() : "PA";
   const pais = revisar(await supabase.from("paises").select("id, nombre").eq("codigo", codigo).maybeSingle(), "País");
   if (!pais) throw new Error(`El país ${codigo} no está en Configuración › Países.`);
-  const { count: previas } = await supabase.from("competencia_busquedas").select("id", { count: "exact", head: true }).eq("pais_id", pais.id).eq("estado", "lista");
+  const { count: previas } = await supabase.from(T.busquedas).select("id", { count: "exact", head: true }).eq("pais_id", pais.id).eq("estado", "lista");
   const primera = !previas;
-  const busqueda = revisar(await supabase.from("competencia_busquedas").insert({ pais_id: pais.id, inicio: l.inicio, estado: "corriendo" }).select("id").single(), "Crear búsqueda") as { id: string };
+  const busqueda = revisar(await supabase.from(T.busquedas).insert({ pais_id: pais.id, inicio: l.inicio, estado: "corriendo" }).select("id").single(), "Crear búsqueda") as { id: string };
 
   try {
     // 1. Lo guardado, lo leído y la comparación (precio, stock, nuevos, desaparecidos).
-    const antes = await todas(supabase, pais.id);
+    const antes = await todas(supabase, pais.id, T.productos);
     // Con el país, para reconocer a nuestro proveedor aunque no se llame ECOMFIVE (en Costa Rica es «Alcides»).
     const vistos = l.productos.map((o) => normalizarCompetencia(o, codigo)).filter((v): v is VistoCompetencia => v !== null);
     const unicos = new Map(vistos.map((v) => [v.dropiId, v]));
@@ -101,13 +114,13 @@ export async function guardarCompetencia(
     const ahora = new Date().toISOString();
 
     // Fotos, videos y descripción (migración 0129): solo si la base ya tiene esas columnas.
-    const conFotos = !(await supabase.from("competencia_productos").select("fotos").limit(1)).error;
+    const conFotos = !(await supabase.from(T.productos).select("fotos").limit(1)).error;
     // 2. Todo lo visto queda activo con su último precio y stock.
     const idPorDropi = new Map(antes.map((g) => [Number(g.dropi_producto_id), g.id]));
     await enTrozos([...unicos.values()], 500, async (trozo) => {
       const data = revisar(
         await supabase
-          .from("competencia_productos")
+          .from(T.productos)
           .upsert(
             trozo.map((v) => ({
               pais_id: pais.id,
@@ -136,7 +149,7 @@ export async function guardarCompetencia(
     });
     const desaparecidos = r.desaparecidos.map((d) => d.id);
     await enTrozos(desaparecidos, 300, async (trozo) => {
-      revisar(await supabase.from("competencia_productos").update({ estado: "desaparecido" }).in("id", trozo), "Desaparecidos");
+      revisar(await supabase.from(T.productos).update({ estado: "desaparecido" }).in("id", trozo), "Desaparecidos");
     });
 
     // 3. Historial: cada cambio (sin los de «privatizado»/«publicado», que en la competencia no aplican).
@@ -151,12 +164,12 @@ export async function guardarCompetencia(
     for (const c of cambios) for (const e of c.eventos) historial.push(fila(c.id, e));
     for (const d of r.desaparecidos) historial.push(fila(d.id, { ...d.evento, detalle: "Dejó de aparecer en el catálogo" }));
     await enTrozos(historial, 500, async (trozo) => {
-      revisar(await supabase.from("competencia_historial").insert(trozo), "Historial");
+      revisar(await supabase.from(T.historial).insert(trozo), "Historial");
     });
 
     // 4. Huellas de las fotos nuevas y emparejamiento con los nuestros (por nombre o por foto).
-    const huellas = await calcularHuellas(pais.id, "competencia_productos", "pais_id");
-    const actuales = await todas(supabase, pais.id);
+    const huellas = await calcularHuellas(pais.id, T.productos, "pais_id");
+    const actuales = await todas(supabase, pais.id, T.productos);
     const nuestros = actuales.filter((p) => p.es_nuestro && p.estado === "activo");
     const indice = indexar(nuestros.map((p) => ({ tipo: "producto" as const, id: p.id, nombre: p.nombre, huella: p.foto_huella, detalle: "" })));
     const cambiosIgual: FilaGuardada[] = [];
@@ -171,7 +184,7 @@ export async function guardarCompetencia(
     }
     await enTrozos(cambiosIgual, 500, async (trozo) => {
       revisar(
-        await supabase.from("competencia_productos").upsert(
+        await supabase.from(T.productos).upsert(
           trozo.map((p) => ({
             id: p.id,
             pais_id: p.pais_id,
@@ -195,7 +208,7 @@ export async function guardarCompetencia(
       // Las alertas que comparan con lo nuestro (bajó el precio, vende más barato, bajó el stock) solo si es el mismo producto (`certezaIgual`, 7 nov 2026).
       const porIdActual = new Map(actuales.map((p) => [p.id, p]));
       // Lo que ya revisó la IA manda (migración 0246; sin ella, nada).
-      const { data: verificaciones } = await supabase.from("competencia_verificaciones").select("producto_id, nuestro_id, veredicto").eq("plataforma", "dropi");
+      const { data: verificaciones } = await supabase.from("competencia_verificaciones").select("producto_id, nuestro_id, veredicto").eq("plataforma", plataforma);
       const veredicto = new Map((verificaciones ?? []).map((v) => [`${v.producto_id}|${v.nuestro_id}`, v.veredicto as string]));
       const exacto = (p: { id: string; nombre: string; foto_huella: string | null; igual_a: string | null; igual_metodo: string | null }) => {
         const n = p.igual_a ? porIdActual.get(p.igual_a) : undefined;
@@ -216,7 +229,8 @@ export async function guardarCompetencia(
       }
       // Lo nuevo de los competidores vigilados (3 nov 2026, Oferfly en México), con lo nuestro a lo que se parece: contra todo lo
       // nuestro (Producto, Compras, publicaciones y tests), no solo lo que vendemos en este país.
-      const nuevosV = r.nuevos.filter((n) => vigiladoDe(codigo, unicos.get(n.dropiId)?.proveedorId ?? 0));
+      // Los competidores vigilados (Oferfly en México) se vigilan en Dropi; en Droplatam no se repite la alerta.
+      const nuevosV = plataforma === "dropi" ? r.nuevos.filter((n) => vigiladoDe(codigo, unicos.get(n.dropiId)?.proveedorId ?? 0)) : [];
       const nuevosVigilados: NuevoVigilado[] = [];
       if (nuevosV.length) {
         const referencias = await cargarReferencias(supabase);
@@ -251,7 +265,7 @@ export async function guardarCompetencia(
       });
       await enTrozos(lista, 500, async (trozo) => {
         revisar(
-          await supabase.from("competencia_alertas").insert(
+          await supabase.from(T.alertas).insert(
             trozo.map((a) => ({ pais_id: pais.id, busqueda_id: busqueda.id, fecha: ahora, tipo: a.tipo, producto_id: a.productoId, nuestro_id: a.nuestroId, titulo: a.titulo, detalle: a.detalle })),
           ),
           "Alertas",
@@ -263,10 +277,10 @@ export async function guardarCompetencia(
     const proveedores = new Set([...unicos.values()].map((v) => v.proveedorId)).size;
     const totalMs = l.duracionMs + (Date.now() - t0);
     const iguales = actuales.filter((p) => p.igual_a && p.estado === "activo").length;
-    const detalle = `${l.paginas.length} páginas de Dropi en ${Math.round(l.duracionMs / 1000)} s; guardado en ${Math.round((Date.now() - t0) / 1000)} s. ${nuestros.length} productos nuestros, ${iguales} de la competencia iguales a uno nuestro, ${huellas} huellas de foto nuevas.${primera ? " Primera búsqueda: sin alertas." : ""}`;
+    const detalle = `${l.paginas.length} páginas de ${T.nombre} en ${Math.round(l.duracionMs / 1000)} s; guardado en ${Math.round((Date.now() - t0) / 1000)} s. ${nuestros.length} productos nuestros, ${iguales} de la competencia iguales a uno nuestro, ${huellas} huellas de foto nuevas.${primera ? " Primera búsqueda: sin alertas." : ""}`;
     revisar(
       await supabase
-        .from("competencia_busquedas")
+        .from(T.busquedas)
         .update({ estado: "lista", fin: new Date().toISOString(), productos: unicos.size, proveedores, nuevos: r.cuentas.nuevos, cambios: historial.length, alertas, duracion_ms: totalMs, detalle })
         .eq("id", busqueda.id),
       "Cerrar búsqueda",
@@ -275,7 +289,7 @@ export async function guardarCompetencia(
     await recalcularResumenCompetencia(supabase);
     return { pais: pais.nombre, productos: unicos.size, proveedores, nuestros: nuestros.length, iguales, nuevos: r.cuentas.nuevos, desaparecidos: desaparecidos.length, cambios: historial.length, alertas, duracionMs: totalMs, detalle };
   } catch (e) {
-    await supabase.from("competencia_busquedas").update({ estado: "fallida", fin: new Date().toISOString(), detalle: String(e instanceof Error ? e.message : e).slice(0, 500) }).eq("id", busqueda.id);
+    await supabase.from(T.busquedas).update({ estado: "fallida", fin: new Date().toISOString(), detalle: String(e instanceof Error ? e.message : e).slice(0, 500) }).eq("id", busqueda.id);
     throw e;
   }
 }

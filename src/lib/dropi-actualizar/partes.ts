@@ -74,7 +74,8 @@ export type ClaveLector =
   | "competencia_mx"
   | "catalogo_mx"
   | "droplatam_mx"
-  | "droplatam_ventas_mx";
+  | "droplatam_ventas_mx"
+  | "droplatam_competencia_mx";
 
 /**
  * Los lectores de la extensión (copias de scripts/dropi-diario-navegador.js y scripts/ventas-dropi-navegador.js, que siguen
@@ -104,6 +105,8 @@ export const LECTORES: Record<ClaveLector, { pais: CodigoPaisDropi; sitio?: Siti
   // mx.droplatam.com.br, con la cuenta de proveedor ECOMFIVE de allá.
   droplatam_mx: { pais: "mx", sitio: "dl", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
   droplatam_ventas_mx: { pais: "mx", sitio: "dl", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
+  // La competencia de Droplatam (27 dic 2026, extensión 0.16.1): todo su catálogo con la sesión de proveedor de allá (no es el de Dropi México), con tablas propias.
+  droplatam_competencia_mx: { pais: "mx", sitio: "dl", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
 };
 
 /**
@@ -134,7 +137,8 @@ export type TipoParte =
   | "droplatam_cartera"
   | "droplatam_retiros"
   | "droplatam_productos"
-  | "droplatam_ventas";
+  | "droplatam_ventas"
+  | "droplatam_competencia";
 export type ClaveParte =
   | TipoParte
   | "pedidos_cr"
@@ -158,7 +162,8 @@ export type ClaveParte =
   | "droplatam_cartera_mx"
   | "droplatam_retiros_mx"
   | "droplatam_productos_mx"
-  | "droplatam_ventas_mx";
+  | "droplatam_ventas_mx"
+  | "droplatam_competencia_mx";
 
 export interface Parte {
   clave: ClaveParte;
@@ -202,6 +207,7 @@ export const PARTES: Parte[] = [
   { clave: "droplatam_cartera_mx", tipo: "droplatam_cartera", etiqueta: "Droplatam: cartera (7 días)", pais: "mx", donde: "Finanzas", ruta: "/publicaciones-droplatam", lector: "droplatam_mx" },
   { clave: "droplatam_retiros_mx", tipo: "droplatam_retiros", etiqueta: "Droplatam: retiros y saldo", pais: "mx", donde: "Conciliación de Retiros", ruta: "/retiros", lector: "droplatam_mx" },
   { clave: "droplatam_ventas_mx", tipo: "droplatam_ventas", etiqueta: "Droplatam: ventas y dropshippers", pais: "mx", donde: "Gestión de IDs Droplatam · Ventas Proveeduría", ruta: "/publicaciones-droplatam", lector: "droplatam_ventas_mx" },
+  { clave: "droplatam_competencia_mx", tipo: "droplatam_competencia", etiqueta: "Droplatam: competencia (catálogo de Droplatam)", pais: "mx", donde: "Análisis de competencia · Se vende en", ruta: "/analisis-competencia", lector: "droplatam_competencia_mx" },
 ];
 
 /**
@@ -267,17 +273,18 @@ export const GRUPOS: { lector: ClaveLector; etiqueta: string; detalle: string }[
   { lector: "competencia_mx", etiqueta: "Competencia", detalle: "México · todo el catálogo de Dropi · unos 3 minutos" },
   { lector: "droplatam_mx", etiqueta: "Droplatam: productos, pedidos, cartera y retiros", detalle: "México · cuenta de proveedor de Droplatam" },
   { lector: "droplatam_ventas_mx", etiqueta: "Droplatam: ventas", detalle: "México · historial de existencias de Droplatam" },
+  { lector: "droplatam_competencia_mx", etiqueta: "Droplatam: competencia", detalle: "México · todo el catálogo de Droplatam, con su sesión de proveedor" },
 ];
 
 /** Los lectores de cada país, en el orden en que corren. */
 export const LECTORES_PAIS: Record<CodigoPaisDropi, ClaveLector[]> = {
   pa: ["proveedor", "ventas", "competencia"],
   cr: ["proveedor_cr", "ventas_cr", "competencia_cr", "drop_cr", "dunamixfy_cr", "effi_cr"],
-  mx: ["proveedor_mx", "ventas_mx", "competencia_mx", "droplatam_mx", "droplatam_ventas_mx"],
+  mx: ["proveedor_mx", "ventas_mx", "competencia_mx", "droplatam_mx", "droplatam_ventas_mx", "droplatam_competencia_mx"],
 };
 
 /** La versión de la extensión que pide cada lector nuevo (con una anterior, la extensión no lo conoce: se avisa en vez de fallar). */
-export const VERSION_LECTOR: Partial<Record<ClaveLector, string>> = { competencia: "0.8.5", competencia_cr: "0.8.5", competencia_mx: "0.8.5", droplatam_mx: "0.9.0", droplatam_ventas_mx: "0.9.0" };
+export const VERSION_LECTOR: Partial<Record<ClaveLector, string>> = { competencia: "0.8.5", competencia_cr: "0.8.5", competencia_mx: "0.8.5", droplatam_mx: "0.9.0", droplatam_ventas_mx: "0.9.0", droplatam_competencia_mx: "0.16.1" };
 
 /** Los lectores que hacen falta para esas partes, en orden (Panamá primero). */
 export const lectoresDe = (partes: ClaveParte[]): ClaveLector[] =>

@@ -2,6 +2,7 @@
 // esta pestaña, con el proveedor de cada producto. Es el mismo recorrido de scripts/scraping-proveedores-navegador.js › scrapingCompetencia, pero corre con la
 // sesión de PROVEEDOR de siempre: desde nov 2026 Dropi ya no responde 401 a esa cuenta en el catálogo (comprobado el 1 dic 2026 en Panamá). Manda los mismos
 // campos que esa función (los lee normalizarCompetencia del sistema) y los sube a la dirección firmada. Solo lee. El avance queda en window.__competencia.
+// En la pestaña de Droplatam (mx.droplatam.com.br, 0.16.1) lee el catálogo de Droplatam con su sesión de proveedor.
 
 async function leerCompetencia(subida) {
   const estado = (window.__competencia = { fase: "catalogo", paginas: 0, productos: 0, inicio: new Date().toISOString(), fin: null, resultado: null, error: null });
@@ -12,7 +13,9 @@ async function leerCompetencia(subida) {
     const login = JSON.parse(localStorage.getItem("DROPI_LoginResult") || "{}");
     if (!token) throw new Error("No hay sesión de Dropi en esta página.");
     const pais = login?.countries?.[0]?.name || "PANAMA";
-    const api = location.hostname.replace(/^app\./, "api.");
+    // Droplatam (0.16.1, 27 dic 2026): mx.droplatam.com.br usa la API de Dropi México con su propia cuenta de proveedor; su catálogo se guarda aparte del de Dropi.
+    const droplatam = location.hostname === "mx.droplatam.com.br";
+    const api = droplatam ? "api.dropi.mx" : location.hostname.replace(/^app\./, "api.");
     const productos = new Map();
     const paginas = [];
     for (let desde = 0; desde < 300000; desde += 100) {
@@ -62,7 +65,7 @@ async function leerCompetencia(subida) {
       await espera(300);
     }
     estado.fase = "subida";
-    const cuerpo = { tipo: "competencia", pais: location.hostname.split(".").pop(), inicio: estado.inicio, duracionMs: Math.round(performance.now() - t0), paginas, productos: [...productos.values()] };
+    const cuerpo = { tipo: "competencia", pais: droplatam ? "mx" : location.hostname.split(".").pop(), inicio: estado.inicio, duracionMs: Math.round(performance.now() - t0), paginas, productos: [...productos.values()] };
     const r = await fetch(subida.competencia, { method: "PUT", headers: { "x-upsert": "true", "content-type": "application/json" }, body: new Blob([JSON.stringify(cuerpo)], { type: "application/json" }) });
     if (!r.ok) throw new Error(`No se pudo subir la lectura (${r.status}).`);
     estado.resultado = { productos: productos.size, paginas: paginas.length, segundos: Math.round((performance.now() - t0) / 1000) };

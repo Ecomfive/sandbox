@@ -253,6 +253,12 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
       const r = await guardarCompetencia(supabase, { ...lectura, pais: p.pais }, huellasCatalogo(supabase, Date.now() + 90_000));
       resumen = `${n(r.productos)} productos de ${n(r.proveedores)} proveedores · ${n(r.cambios)} cambios · ${n(r.alertas)} alertas`;
       datos = { productos: r.productos, proveedores: r.proveedores, nuevos: r.nuevos, desaparecidos: r.desaparecidos, alertas: r.alertas };
+    } else if (p.tipo === "droplatam_competencia") {
+      // México › Droplatam (27 dic 2026): todo su catálogo, aparte del de Dropi México (tablas propias, migración 1234), para Análisis de competencia y «Se vende en».
+      const lectura = await bajar<LecturaCompetencia>(supabase, id, archivo("competencia"));
+      const r = await guardarCompetencia(supabase, { ...lectura, pais: p.pais }, huellasCatalogo(supabase, Date.now() + 90_000), "droplatam");
+      resumen = `${n(r.productos)} productos de ${n(r.proveedores)} proveedores · ${n(r.cambios)} cambios · ${n(r.alertas)} alertas`;
+      datos = { productos: r.productos, proveedores: r.proveedores, nuevos: r.nuevos, desaparecidos: r.desaparecidos, alertas: r.alertas };
     } else if (p.tipo === "droplatam_productos") {
       // México › Droplatam (4 dic 2026): los productos de la cuenta de proveedor de Droplatam (la lista de Dropi), con su stock y sus privatizaciones.
       const r = await guardarProductosDroplatam(supabase, await bajar<LecturaProductosDroplatam>(supabase, id, archivo("stock")));
