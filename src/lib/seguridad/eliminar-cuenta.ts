@@ -38,6 +38,7 @@ async function quitarLoQueHacia(supabase: SupabaseClient, id: string): Promise<v
   const quitar = (tabla: string, columna: string) => Promise.resolve(supabase.from(tabla).delete().eq(columna, id)).then(() => undefined, () => undefined);
   await Promise.all([
     quitar("jornada_asesores", "usuario_id"),
+    quitar("jornada_tiendas", "usuario_id"),
     quitar("puesto_personas", "usuario_id"),
     quitar("compras_avisos_destinatarios", "perfil_id"),
     quitar("permisos_persona", "perfil_id"),
