@@ -4,7 +4,7 @@
 
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { partirEnLineas, textoPdf } from "../tabla/pdf";
-import { nombreTienda, TIENDAS_OCEANS, type Ajuste, type ResumenDelivery } from "./control-envios";
+import { nombreTienda, textoLinea, TIENDAS_OCEANS, type Ajuste, type ResumenDelivery } from "./control-envios";
 
 export interface DatosRecibo {
   numero: string;
@@ -158,7 +158,7 @@ export function armarRecibo(p: {
     ...p.ajustes.filter((a) => a.tipo === "ajuste").map((a) => ({ detalle: a.motivo, monto: a.monto })),
   ];
   if (!lineas.length) lineas.push({ detalle: "Envíos de la semana", monto: 0 });
-  const usados = p.resumen.lineas.filter((l) => l.cantidad > 0).map((l) => `${l.cantidad} ${l.texto} × ${plata(l.tarifa)}`);
+  const usados = p.resumen.lineas.filter((l) => l.cantidad > 0).map((l) => textoLinea(l));
   const explicacion = [
     usados.length ? `${usados.join(" · ")}.` : "Sin pedidos pagados.",
     p.resumen.clicksi ? `Lo de ClickSi (${plata(p.resumen.clicksi)}) lo paga ClickSi aparte y no va en este recibo.` : "",

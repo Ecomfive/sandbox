@@ -8,7 +8,9 @@ import {
   inicioSemanaPago,
   leerAjuste,
   numeroRecibo,
+  propinaDeFila,
   resumenSemana,
+  tarifaCompartida,
   semanaEnLetras,
   totalesSemana,
   type FilaEnvio,
@@ -59,10 +61,10 @@ test("resumen de la semana: tarifas de cada delivery, sus tableros juntos, tiend
   const r = resumenSemana(
     filas,
     [
-      { id: "j", nombre: "July Calle", couriers: ["JULY CALLE"], tarifas: { entrega: 3.65, cambio: 2 } },
-      { id: "d", nombre: "Deimibel Ávila", couriers: ["DEIMIBEL CIUDAD", "DEIMIBEL ZONA 5"], tarifas: { entrega: 5, cambio: 2.5 } },
-      { id: "a", nombre: "Andrés Álvarez", couriers: ["ANDRÉS ÁLVAREZ"], tarifas: { entrega: 3.65, cambio: 2 } },
-      { id: "p", nombre: "Usuario de prueba", couriers: ["USUARIO DE PRUEBA"], tarifas: { entrega: 3.65, cambio: 2 } },
+      { id: "j", nombre: "July Calle", couriers: ["JULY CALLE"], tarifas: { entrega: 3.65, cambio: 2, fueraRuta: 4 } },
+      { id: "d", nombre: "Deimibel Ávila", couriers: ["DEIMIBEL CIUDAD", "DEIMIBEL ZONA 5"], tarifas: { entrega: 5, cambio: 2.5, fueraRuta: 5 } },
+      { id: "a", nombre: "Andrés Álvarez", couriers: ["ANDRÉS ÁLVAREZ"], tarifas: { entrega: 3.65, cambio: 2, fueraRuta: 4 } },
+      { id: "p", nombre: "Usuario de prueba", couriers: ["USUARIO DE PRUEBA"], tarifas: { entrega: 3.65, cambio: 2, fueraRuta: 4 } },
     ],
     (id) =>
       id === "j"
@@ -139,3 +141,55 @@ test("propinas y ajustes escritos a mano", () => {
 test("número del recibo", () => {
   assert.equal(numeroRecibo("2026-11-19", "Aníbal Pérez"), "ENV-20261119-ANIBAL-PEREZ");
 });
+
+test("28 dic 2026: fuera de ruta, entregas compartidas repartidas por tienda y propinas de Envíos Delivery", () => {
+  assert.equal(conceptoDeFila(f({ turno: "FUERA DE RUTA" })), "fuera_ruta");
+  assert.equal(conceptoDeFila(f({ comentario: "Fuera de ruta brisas norte" })), "fuera_ruta");
+  assert.equal(conceptoDeFila(f({ partes: ["KENKU", "NUVO"] })), "compartida");
+  assert.equal(conceptoDeFila(f({ partes: ["KENKU", "NUVO"], formaPago: "CAMBIO" })), "cambio");
+  assert.equal(tarifaCompartida({ entrega: 3.65, cambio: 2, fueraRuta: 4 }, 2), 1.83);
+  assert.equal(tarifaCompartida({ entrega: 3.65, cambio: 2, fueraRuta: 4 }, 3), 1.22);
+  assert.equal(tarifaCompartida({ entrega: 5, cambio: 2.5, fueraRuta: 5 }, 3), 1.67);
+  assert.equal(propinaDeFila(f({ comentario: "$2 PROPINA" })), 2);
+  assert.equal(propinaDeFila(f({ comentario: "$2.51 PROPINAa" })), 2.51);
+  assert.equal(propinaDeFila(f({ comentario: "pagó con 50 · PROPINA $3" })), 3);
+  assert.equal(propinaDeFila(f({ comentario: "$2 PROPINA", estado: "POSPUESTO" })), 0);
+  assert.equal(propinaDeFila(f({ turno: "PROPINAS", comentario: "le dio propina" })), null);
+  assert.equal(propinaDeFila(f({ comentario: "sin nada" })), 0);
+
+  const ds = [
+    { id: "a", nombre: "Aníbal Pérez", couriers: ["ANIBAL PEREZ"], tarifas: { entrega: 3.65, cambio: 2, fueraRuta: 4 } },
+    { id: "d", nombre: "Deimibel Ávila", couriers: ["DEIMIBEL CIUDAD"], tarifas: { entrega: 5, cambio: 2.5, fueraRuta: 5 } },
+  ];
+  const [a, d] = ["a", "d"].map((id) =>
+    resumenSemana(
+      [
+        f({ courier: "ANIBAL PEREZ", tienda: "KENKU", partes: ["KENKU", "NUVO"], comentario: "$2.20 PROPINA" }),
+        f({ courier: "ANIBAL PEREZ", tienda: "CLICKSI", partes: ["CLICKSI", "KENKU"] }),
+        f({ courier: "ANIBAL PEREZ", tienda: "KENKU", turno: "FUERA DE RUTA" }),
+        f({ courier: "ANIBAL PEREZ", tienda: "CLICKSI", comentario: "$1 PROPINA" }),
+        f({ courier: "ANIBAL PEREZ", turno: "PROPINAS" }),
+        f({ courier: "DEIMIBEL CIUDAD", tienda: "OFERFY", partes: ["OFERFY", "OFERFY", "CLICKSI"] }),
+        f({ courier: "DEIMIBEL CIUDAD", turno: "FUERA DE RUTA" }),
+      ],
+      ds,
+    ).find((r) => r.deliveryId === id)!,
+  );
+  // Aníbal: 2 compartidas (4 pedidos a $1.83), 1 fuera de ruta ($4), 2 entregas ($3.65), propinas $2.20 (Kenku) y $1 (ClickSi).
+  assert.equal(a.compartidas, 4);
+  assert.equal(a.fueraRuta, 1);
+  assert.equal(a.entregados, 2);
+  assert.deepEqual(a.porTienda, { KENKU: 7.66, NUVO: 1.83, OFERFY: 3.65 });
+  assert.equal(a.clicksi, 6.48);
+  assert.equal(a.propinasMonday, 3.2);
+  assert.equal(a.propinas, 2.2);
+  assert.equal(a.propinasSinMonto, 1);
+  assert.equal(a.totalOceans, 15.34);
+  assert.equal(a.dias[0].pago, r2(15.34 + 6.48));
+  assert.equal(a.lineas.find((l) => l.concepto === "compartida")!.total, 7.32);
+  // Deimibel: compartida de 3 a $1.67 cada pedido, fuera de ruta $5.
+  assert.deepEqual(d.porTienda, { OFERFY: 8.34 });
+  assert.equal(d.clicksi, 1.67);
+});
+
+const r2 = (n: number) => Math.round(n * 100) / 100;

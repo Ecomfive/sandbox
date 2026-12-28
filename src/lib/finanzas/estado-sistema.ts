@@ -362,6 +362,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1241", que: "Estado del sistema: los checks armados con una lista ya no salen en falso como «sin correr»", prueba: { tipo: "funcion", nombre: "fin_check_permite" } },
   { migracion: "1242", que: "Respaldo de los chats de iComfly (todos los chats, también los no leídos más antiguos)", prueba: { tipo: "tabla", nombre: "tienda_chats_icomfly" } },
   { migracion: "1243", que: "Solicitud de inventario: «Productos nuevos» que inventario le manda a despacho", prueba: { tipo: "columna", nombre: "despacho_pedidos_inventario", columna: "tipo" } },
+  { migracion: "1245", que: "Deliverys: tarifa fuera de ruta y aprobación de fallidos en Control de envíos", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "fallido_revision" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

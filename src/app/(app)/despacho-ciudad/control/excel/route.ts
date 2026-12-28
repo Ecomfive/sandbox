@@ -26,13 +26,15 @@ export async function GET(req: NextRequest) {
   const listas = await listasDelEspacio();
   const tiendas = [...new Set([...tiendasDelControl(listas), ...control.resumenes.flatMap((r) => Object.keys(r.porTienda))])];
   const resumen: Celda[][] = [
-    ["Delivery", "Asignados", "Entregados", "Cambios y compl.", "Retiros", "Fallidos con evidencia", ...tiendas.map(nombreTienda), "Propinas", "Ajustes", ...(listas.principal ? ["Total Oceans", "ClickSi (aparte)"] : ["Total"]), "Recibo"],
+    ["Delivery", "Asignados", "Entregados", "Compartidas (pedidos)", "Fuera de ruta", "Cambios y compl.", "Retiros", "Fallidos con evidencia", ...tiendas.map(nombreTienda), "Propinas", "Ajustes", ...(listas.principal ? ["Total Oceans", "ClickSi (aparte)"] : ["Total"]), "Recibo"],
     ...control.resumenes.map((r) => {
       const s = r.deliveryId ? control.semanas.get(r.deliveryId) : undefined;
       return [
         r.nombre + (r.prueba ? " (prueba)" : ""),
         r.asignados,
         r.entregados,
+        r.compartidas ?? 0,
+        r.fueraRuta ?? 0,
         r.cambios,
         r.retiros,
         r.fallidos,
@@ -45,8 +47,9 @@ export async function GET(req: NextRequest) {
       ];
     }),
   ];
-  const dias: Celda[][] = [["Delivery", "Día", "Asignados", "Entregados", "Cambios y compl.", "Fallidos", "Retiros", "Pago"]];
-  for (const r of control.resumenes) for (const d of r.dias) dias.push([r.nombre, diaConNombre(d.dia), d.asignados, d.entregados, d.cambios, d.fallidos, d.retiros, d.pago]);
+  const dias: Celda[][] = [["Delivery", "Día", "Asignados", "Entregados", "Compartidas (pedidos)", "Fuera de ruta", "Cambios y compl.", "Fallidos", "Retiros", "Propinas", "Pago"]];
+  for (const r of control.resumenes)
+    for (const d of r.dias) dias.push([r.nombre, diaConNombre(d.dia), d.asignados, d.entregados, d.compartidas ?? 0, d.fueraRuta ?? 0, d.cambios, d.fallidos, d.retiros, d.propinas ?? 0, d.pago]);
   const wb = XLSX.utils.book_new();
   const h1 = XLSX.utils.aoa_to_sheet(resumen);
   h1["!cols"] = resumen[0].map((_, i) => ({ wch: i === 0 ? 22 : 13 }));

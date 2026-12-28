@@ -3,7 +3,7 @@
 // los cambios y el costo de cada producto. Una lectura secundaria que falla deja vacío solo lo suyo.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Tarifas } from "@/lib/despacho/control-envios";
+import { fueraRutaPorDefecto, type Tarifas } from "@/lib/despacho/control-envios";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { nombreRepartidor } from "@/lib/despacho/panel-repartidor";
 import { agregarPadres, cargarCatalogoCostos } from "@/lib/finanzas/cargar-hoja-costos";
@@ -81,7 +81,7 @@ const CASO_CERRADO = /HECHO|LISTO|PAGAD|REALIZAD|CERRAD|CANCELAD|ANULAD|RECHAZAD
 async function leerTarifas(supabase: SupabaseClient): Promise<Map<string, Tarifas>> {
   const { data } = await supabase.from("despacho_deliverys").select("couriers, tarifa_entrega, tarifa_cambio");
   const m = new Map<string, Tarifas>();
-  for (const d of data ?? []) for (const c of (d.couriers as string[] | null) ?? []) m.set(nombreRepartidor(c), { entrega: Number(d.tarifa_entrega), cambio: Number(d.tarifa_cambio) });
+  for (const d of data ?? []) for (const c of (d.couriers as string[] | null) ?? []) m.set(nombreRepartidor(c), { entrega: Number(d.tarifa_entrega), cambio: Number(d.tarifa_cambio), fueraRuta: fueraRutaPorDefecto(Number(d.tarifa_entrega)) });
   return m;
 }
 

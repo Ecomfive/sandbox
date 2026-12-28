@@ -3,7 +3,7 @@
 
 import { notFound } from "next/navigation";
 import { requireModulo } from "@/lib/auth";
-import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
+import { couriersDelDelivery, type CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { etiquetasDe } from "@/lib/despacho/etiquetas";
 import { inicioSemana, nombreRepartidor } from "@/lib/despacho/panel-repartidor";
@@ -27,7 +27,8 @@ export async function cuentaDeVista(params: Promise<{ repartidor: string }>): Pr
   if (!esAdministrador(usuario)) notFound();
   const courier = leer((await params).repartidor);
   if (!courier || courier.length > 60) notFound();
-  return { id: "vista", usuarioId: "", courier, nombre: titulo(courier) };
+  // Con todos sus nombres (Deimibel: sus zonas), como su cuenta real. El cliente del espacio ya filtra por el espacio de quien mira.
+  return { id: "vista", usuarioId: "", courier, couriers: await couriersDelDelivery(createServiceClient(), courier, null), nombre: titulo(courier) };
 }
 
 export const baseVista = (courier: string) => `/repartidor/vista/${encodeURIComponent(courier)}`;
