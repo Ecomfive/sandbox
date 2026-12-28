@@ -208,7 +208,13 @@ export function FichaSeleccion({
             </p>
           )}
           <AvisosFila fila={fila} />
-          <BancoVideosFicha fila={fila} puedeEscribir={puedeEscribir} alCambiar={() => setVersionHistorial((v) => v + 1)} />
+          <BancoVideosFicha
+            key={fila.id}
+            fila={fila}
+            puedeEscribir={puedeEscribir}
+            alCambiar={() => setVersionHistorial((v) => v + 1)}
+            alPasarAOfertas={async () => !guardando && puedeDescartar() && (await alCambiarEstado(fila.id, "crear_oferta"))}
+          />
           {puedeEscribir ? (
             <FormularioSeleccion
               key={`${fila.id}-${version}`}
