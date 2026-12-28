@@ -186,7 +186,7 @@ export function PorAtenderLista({
       {vista === "botApagado" && <p className="m-0 text-xs text-muted-foreground">Salen los que se desactivaron desde este sistema: iComfly no informa los que se apagan en su panel.</p>}
 
       {vista === "sinResponder" && <CasillaLeidos marcada={conLeidos} n={datos.leidos.length} alCambiar={setConLeidos} />}
-      {puedeEscribir && <MarcarLeidosAtendidos key={vista} chats={datos[vista].filter((c) => !c.leidoPor)} alTerminar={actualizar} />}
+      {puedeEscribir && <MarcarLeidosAtendidos key={vista} chats={(vista === "todos" ? todosConPedido.filter((c) => c.cuenta > 0) : datos[vista]).filter((c) => !c.leidoPor)} alTerminar={actualizar} />}
       {vista === "todos" && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
