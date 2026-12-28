@@ -1,4 +1,4 @@
-// App del delivery › Cómo pagar (28 dic 2026): lo que se lee de la base. Las cuentas salen de `despacho_como_pagar` (migración 1243) y, sin ella, de
+// App del delivery › Cómo pagar (28 dic 2026): lo que se lee de la base. Las cuentas salen de `despacho_como_pagar` (migración 1244) y, sin ella, de
 // las de siempre (`CUENTAS_BASE`). Los QR subidos por Administración están en el almacén privado de Envíos Delivery: se muestran con un enlace firmado.
 // Solo servidor.
 
@@ -11,7 +11,7 @@ export const COLUMNAS_COMO_PAGAR = "grupo, nombre, yappy, yappy_usuario, qr_ruta
 
 export interface CuentasPago {
   cuentas: Record<GrupoPago, CuentaPago>;
-  /** Sin la migración 1243: se ven las de siempre y no se pueden cambiar. */
+  /** Sin la migración 1244: se ven las de siempre y no se pueden cambiar. */
   faltaMigracion: boolean;
   actualizado: { en: string; por: string | null } | null;
 }
@@ -47,7 +47,7 @@ export async function cuentasConQr(supabase: SupabaseClient): Promise<(CuentaPag
 }
 
 /**
- * Si al repartidor le sale MiPOS (su delivery en Envíos Delivery tiene `usa_mipos`, migración 1243). Sin la migración, sí (como antes); si no está
+ * Si al repartidor le sale MiPOS (su delivery en Envíos Delivery tiene `usa_mipos`, migración 1244). Sin la migración, sí (como antes); si no está
  * registrado como delivery, no.
  */
 export async function usaMiposDe(supabase: SupabaseClient, courier: string): Promise<boolean> {

@@ -1,7 +1,7 @@
 // App del delivery › Cómo pagar (28 dic 2026, pedido de María José; diseño en su PDF «Deliveries 8 Cómo pagar»): lo que el repartidor le muestra al
 // cliente para pagar —el QR de Yappy y la cuenta para transferencia— según la tienda del pedido. Oferfy y Kenku cobran a Oceans (Yappy + Banco General);
 // Nuvo no cobra por Yappy (cuenta de BAC); ClickSi tiene su propio QR y su cuenta. Lo edita Administración en Envíos Delivery › Cuentas de repartidores
-// (tabla `despacho_como_pagar`, migración 1243); sin la migración, la app usa lo de aquí. Reglas puras, con prueba.
+// (tabla `despacho_como_pagar`, migración 1244); sin la migración, la app usa lo de aquí. Reglas puras, con prueba.
 
 export type GrupoPago = "oferfy_kenku" | "nuvo" | "clicksi";
 export const GRUPOS_PAGO: GrupoPago[] = ["oferfy_kenku", "nuvo", "clicksi"];

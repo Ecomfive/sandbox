@@ -32,7 +32,7 @@ export default async function CuentasRepartidoresPage() {
   }));
   const listas = await listasDelEspacio();
   const entrada = `${urlDelSistema() ?? ""}/login`;
-  // Cobro en la app (28 dic 2026): las cuentas de «Cómo pagar» y quién cobra con MiPOS (migración 1243).
+  // Cobro en la app (28 dic 2026): las cuentas de «Cómo pagar» y quién cobra con MiPOS (migración 1244).
   const supabase = createServiceClient();
   const [pago, deliverys] = await Promise.all([cargarCuentasPago(supabase), supabase.from("despacho_deliverys").select("id, nombre, activo, usa_mipos").order("nombre")]);
   const cuentasPago = await Promise.all(GRUPOS_PAGO.map(async (g) => ({ ...pago.cuentas[g], qrUrl: await urlDelQr(supabase, pago.cuentas[g].qrRuta) })));

@@ -1,5 +1,5 @@
--- 1243 · App de los deliverys: «Cómo pagar» y MiPOS por repartidor (28 dic 2026, pedido de María José).
--- Reversa: supabase/rollbacks/1243_rollback.sql. Se puede correr dos veces.
+-- 1244 · App de los deliverys: «Cómo pagar» y MiPOS por repartidor (28 dic 2026, pedido de María José).
+-- Reversa: supabase/rollbacks/1244_rollback.sql. Se puede correr dos veces.
 --
 -- 1) despacho_deliverys.usa_mipos: a quién le sale MiPOS (punto de venta) al entregar. Hoy, July Calle, Yoselyn Viaña y Aníbal Pérez.
 -- 2) despacho_como_pagar: lo que el repartidor le muestra al cliente para pagar (QR de Yappy y cuenta), una fila por grupo de tiendas. Lo edita

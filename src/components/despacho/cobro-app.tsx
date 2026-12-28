@@ -32,7 +32,7 @@ export function CobroApp({ cuentas, repartidores, faltaMigracion, actualizado }:
       </div>
       {faltaMigracion && (
         <p role="alert" className="m-0 rounded-lg border border-border bg-primario-suave px-3 py-2 text-sm text-[#5b2386]">
-          Falta correr en Supabase la migración 1243: la app muestra las cuentas de siempre y MiPOS les sale a todos; todavía no se pueden cambiar aquí.
+          Falta correr en Supabase la migración 1244: la app muestra las cuentas de siempre y MiPOS les sale a todos; todavía no se pueden cambiar aquí.
         </p>
       )}
       <div className="grid gap-3 lg:grid-cols-3">

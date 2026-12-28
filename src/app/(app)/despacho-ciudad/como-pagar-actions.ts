@@ -10,10 +10,10 @@ import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 
 // Envíos Delivery › Cuentas de repartidores › Cobro en la app (28 dic 2026, pedido de María José): lo que el repartidor le muestra al cliente para
-// pagar (QR de Yappy y cuenta, por grupo de tiendas) y a quién le sale MiPOS. Solo un administrador, sin pedirlo a técnica. Migración 1243.
+// pagar (QR de Yappy y cuenta, por grupo de tiendas) y a quién le sale MiPOS. Solo un administrador, sin pedirlo a técnica. Migración 1244.
 
 type Resultado = { error?: string };
-const SIN_MIGRACION = "Falta correr en Supabase la migración 1243 (Cómo pagar y MiPOS).";
+const SIN_MIGRACION = "Falta correr en Supabase la migración 1244 (Cómo pagar y MiPOS).";
 const TIPOS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 async function exigirAdministrador() {
