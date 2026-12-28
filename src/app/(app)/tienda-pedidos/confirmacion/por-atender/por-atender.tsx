@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { leerDelServidor } from "@/lib/lecturas/leer";
-import { llaveDeChat } from "@/lib/tienda/por-atender";
+import { llaveDeChat, type ChatPorAtender, type PaginaChats } from "@/lib/tienda/por-atender";
 import type { PorAtender } from "@/lib/tienda/por-atender-datos";
 import { ChatsEnEspera } from "../../chats-en-espera";
 import { CasillaLeidos } from "../../whatsapp-pendientes";
@@ -72,6 +72,37 @@ export function PorAtenderLista({
   const [visibles, setVisibles] = useState(POR_TANDA);
   const [pedidos, setPedidos] = useState<{ leidoEn: string; sinPedido: Set<string> } | null>(null);
   const idsTiendas = useMemo(() => (tiendaElegida ? [tiendaElegida] : tiendas.map((t) => t.id)), [tiendaElegida, tiendas]);
+  // Los chats más antiguos que la primera página: iComfly los entrega de a 100 y se piden con el botón de abajo.
+  const [masChats, setMasChats] = useState<ChatPorAtender[]>([]);
+  const [masSinPedido, setMasSinPedido] = useState<Set<string>>(new Set());
+  const [masPaginas, setMasPaginas] = useState<Record<string, PaginaChats>>({});
+  const [cargandoMas, setCargandoMas] = useState(false);
+  const [errorMas, setErrorMas] = useState<string | null>(null);
+  const paginaDeTienda = (id: string): PaginaChats | undefined => masPaginas[id] ?? datos.paginas[id];
+  const hayMas = idsTiendas.some((id) => paginaDeTienda(id)?.hayMas);
+  const totalIcomfly = idsTiendas.every((id) => paginaDeTienda(id)?.total != null) ? idsTiendas.reduce((suma, id) => suma + (paginaDeTienda(id)?.total ?? 0), 0) : null;
+  async function cargarMas() {
+    setCargandoMas(true);
+    setErrorMas(null);
+    const pedidosDePagina = idsTiendas.flatMap((id) => {
+      const p = paginaDeTienda(id);
+      return p?.hayMas && p.siguiente ? [{ id, siguiente: p.siguiente }] : [];
+    });
+    const respuestas = await Promise.all(pedidosDePagina.map((p) => leerDelServidor("masChatsRecientes", p.id, p.siguiente).catch(() => ({ error: "No se pudo comunicar con el servidor." }))));
+    const nuevos: ChatPorAtender[] = [];
+    const sinPedido: string[] = [];
+    const paginas: Record<string, PaginaChats> = {};
+    respuestas.forEach((r, i) => {
+      if ("error" in r) return setErrorMas(r.error);
+      nuevos.push(...r.chats);
+      sinPedido.push(...r.sinPedido);
+      paginas[pedidosDePagina[i].id] = r.pagina;
+    });
+    setMasChats((x) => [...x, ...nuevos]);
+    setMasSinPedido((x) => new Set([...x, ...sinPedido]));
+    setMasPaginas((x) => ({ ...x, ...paginas }));
+    setCargandoMas(false);
+  }
   useEffect(() => {
     if (vista !== "todos") return;
     let cancelado = false;
@@ -87,7 +118,12 @@ export function PorAtenderLista({
     };
   }, [vista, idsTiendas, datos.leidoEn]);
   const buscandoPedidos = vista === "todos" && pedidos?.leidoEn !== datos.leidoEn;
-  const todosConPedido = useMemo(() => datos.todos.map((c) => (pedidos ? { ...c, sinPedido: pedidos.sinPedido.has(llaveDeChat(c)) } : c)), [datos.todos, pedidos]);
+  const todosConPedido = useMemo(() => {
+    const primeros = new Set(datos.todos.map(llaveDeChat));
+    const base = datos.todos.map((c) => (pedidos ? { ...c, sinPedido: pedidos.sinPedido.has(llaveDeChat(c)) } : c));
+    const antiguos = masChats.filter((c) => !primeros.has(llaveDeChat(c))).map((c) => ({ ...c, sinPedido: masSinPedido.has(llaveDeChat(c)) }));
+    return [...base, ...antiguos];
+  }, [datos.todos, pedidos, masChats, masSinPedido]);
   const filtrados = useMemo(() => {
     const q = sinTildes(busqueda.trim());
     return todosConPedido.filter((c) => {
@@ -102,7 +138,7 @@ export function PorAtenderLista({
   const vistas: { id: Vista; texto: string; n: number }[] = [
     { id: "sinResponder", texto: "Sin responder", n: datos.sinResponder.length },
     { id: "botApagado", texto: "Bot desactivado", n: datos.botApagado.length },
-    { id: "todos", texto: "Todos los chats", n: datos.todos.length },
+    { id: "todos", texto: "Todos los chats", n: todosConPedido.length },
   ];
   return (
     <section aria-label="Chats por atender" className="flex flex-col gap-3">
@@ -183,7 +219,7 @@ export function PorAtenderLista({
             </label>
           </div>
           <p className="m-0 text-xs text-muted-foreground" role="status">
-            {buscandoPedidos ? "Buscando el pedido de cada chat…" : `Salen los chats más recientes que entrega iComfly (${datos.todos.length}), atienda la IA, el equipo o nadie. «Sin pedido» es un chat al que no se le encontró ningún pedido por su teléfono, por el pedido que nombra o por su nombre.`}
+            {buscandoPedidos ? "Buscando el pedido de cada chat…" : `Mostrando ${todosConPedido.length}${totalIcomfly !== null ? ` de las ${totalIcomfly.toLocaleString("es")} conversaciones que tiene iComfly (de todos los canales)` : " conversaciones de iComfly"}, atienda la IA, el equipo o nadie. «Sin pedido» es un chat al que no se le encontró ningún pedido por su teléfono, por el pedido que nombra o por su nombre.`}
             {filtro !== "todos" && !buscandoPedidos && ` Mostrando ${filtrados.length}.`}
           </p>
         </div>
@@ -197,6 +233,18 @@ export function PorAtenderLista({
         alCerrar={actualizar}
         alAbierto={setAbierto}
       />
+      {vista === "todos" && filtrados.length <= visibles && hayMas && (
+        <div className="flex flex-col items-center gap-2">
+          <button type="button" onClick={() => void cargarMas()} disabled={cargandoMas} aria-busy={cargandoMas} className={boton}>
+            {cargandoMas ? "Cargando…" : "Cargar chats más antiguos de iComfly"}
+          </button>
+          {errorMas && (
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {errorMas}
+            </p>
+          )}
+        </div>
+      )}
       {vista === "todos" && filtrados.length > visibles && (
         <button type="button" onClick={() => setVisibles((v) => v + POR_TANDA)} className={`${boton} self-center`}>
           Ver {Math.min(POR_TANDA, filtrados.length - visibles)} más ({filtrados.length - visibles} sin mostrar)

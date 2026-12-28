@@ -9,8 +9,8 @@ import { cargarTiendas, type PedidoFila } from "@/lib/tienda/datos";
 import { cargarPedidosFinanzas, fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
 import { entregasDeOrdenes, guiasDeOrdenes } from "@/lib/tienda/entregas-monday";
 import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
-import { llaveDeChat } from "@/lib/tienda/por-atender";
-import { cargarPorAtender } from "@/lib/tienda/por-atender-datos";
+import { llaveDeChat, type ChatPorAtender, type PaginaChats } from "@/lib/tienda/por-atender";
+import { cargarPorAtender, chatsRecientesDesde } from "@/lib/tienda/por-atender-datos";
 import { novedadesPendientes } from "@/lib/tienda/novedades-servientrega-datos";
 import { momentoDeFecha } from "@/lib/tienda/ordenes-finanzas";
 
@@ -126,4 +126,29 @@ export async function chatsSinPedido(tiendaIds: string[]): Promise<ChatsSinPedid
     const { deChat } = await pedidosDeLosChats(supabase, pendientes.todos, fuente.unidadDe, pais.codigo);
     return { sinPedido: pendientes.todos.filter((c) => !deChat.get(llaveDeChat(c))?.length).map(llaveDeChat), total: pendientes.todos.length };
   });
+}
+
+export interface MasChats {
+  chats: ChatPorAtender[];
+  /** Las llaves «tienda:conversación» de esos chats que no tienen ningún pedido. */
+  sinPedido: string[];
+  /** Cuántos chats tiene iComfly y desde dónde seguir. */
+  pagina: PaginaChats;
+}
+
+/**
+ * «Cargar chats más antiguos» (28 dic 2026, pedido de Jhokser: ver todos los chats de iComfly): la página siguiente de los chats recientes de una tienda, con cuáles no tienen pedido. `siguiente` es el
+ * texto que entregó iComfly en la página anterior; solo se acepta un valor con esa forma. Solo tiendas del país y de la persona.
+ */
+export async function masChatsRecientes(tiendaId: string, siguiente: string): Promise<MasChats | { error: string }> {
+  await requireAlgunModulo(["tienda-pedidos", "tienda-confirmacion"]);
+  if (!UUID.test(String(tiendaId)) || typeof siguiente !== "string" || !/^[A-Za-z0-9_.=+/-]{1,600}$/.test(siguiente)) return { error: "No se reconoce la página que se pidió." };
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const tienda = (await cargarTiendas(supabase, pais.id, true)).tiendas.find((t) => t.id === tiendaId);
+  if (!tienda || (await sinAccesoATiendas(supabase, [tienda.id]))) return { error: "No tienes acceso a esa tienda." };
+  const [pagina, fuente] = await Promise.all([chatsRecientesDesde(supabase, tienda, siguiente, Date.now()), fuenteFinanzas(supabase, [tienda], pais.codigo)]);
+  if ("error" in pagina) return pagina;
+  const { deChat } = await pedidosDeLosChats(supabase, pagina.chats, fuente.unidadDe, pais.codigo);
+  return { chats: pagina.chats, sinPedido: pagina.chats.filter((c) => !deChat.get(llaveDeChat(c))?.length).map(llaveDeChat), pagina: pagina.pagina };
 }

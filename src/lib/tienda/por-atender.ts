@@ -40,6 +40,25 @@ export interface ChatPorAtender {
   ultimoDe?: "cliente" | "ia" | "equipo" | null;
   /** Sin ningún pedido que se pueda unir a este chat (lista «Todos los chats»; se calcula aparte y puede faltar). */
   sinPedido?: boolean;
+  /** iComfly tiene apagada la respuesta automática (la IA) de este chat. */
+  iaApagada?: boolean;
+  /** iComfly lo marca como «requiere una persona». */
+  pideHumano?: boolean;
+}
+
+/** Lo que dice iComfly de la página de conversaciones que entregó: cuántas tiene en total, si hay más y desde dónde seguir. */
+export interface PaginaChats {
+  total: number | null;
+  hayMas: boolean;
+  siguiente: string | null;
+}
+
+/** La página que entregó `listar_conversaciones_recientes`: `total`, `hay_mas` y el `siguiente` para pedir los más antiguos. */
+export function paginaDe(datos: unknown): PaginaChats {
+  const d = (datos ?? {}) as Record<string, unknown>;
+  const siguiente = typeof d.siguiente === "string" && d.siguiente.length > 0 && d.siguiente.length <= 600 ? d.siguiente : null;
+  const total = typeof d.total === "number" && Number.isFinite(d.total) && d.total >= 0 ? Math.round(d.total) : null;
+  return { total, hayMas: d.hay_mas === true && siguiente !== null, siguiente };
 }
 
 /**
@@ -70,6 +89,10 @@ export interface ChatReciente extends EnEspera {
   /** El último mensaje es del cliente. */
   delCliente: boolean;
   ultimoDe: "cliente" | "ia" | "equipo" | null;
+  /** iComfly tiene apagada la respuesta automática de este chat. */
+  iaApagada: boolean;
+  /** iComfly lo marca como «requiere una persona». */
+  pideHumano: boolean;
 }
 
 /** iComfly junta en la misma lista otros canales (Instagram, Messenger…). Sin el dato del canal, se toma como WhatsApp. */
@@ -110,6 +133,8 @@ export function recientesDe(datos: unknown, ahora: number): Map<number, ChatReci
       espera,
       delCliente,
       ultimoDe: quienEscribio(c.last_message_sender),
+      iaApagada: c.respuesta_automatica_desactivada === true,
+      pideHumano: (c.requerimiento_humano as Obj | null | undefined)?.activo === true,
     });
   }
   return salida;
