@@ -419,3 +419,17 @@ export function textoEspera(minutos: number): string {
 
 /** Cuánto aprieta la espera: pasada una hora, atención; pasadas 24 (WhatsApp ya solo deja mandar plantillas), urgente. */
 export const urgenciaDeEspera = (minutos: number | null): "urgente" | "atencion" | "normal" => (minutos === null ? "normal" : minutos >= 1440 ? "urgente" : minutos >= 60 ? "atencion" : "normal");
+
+/**
+ * ¿Se puede marcar este chat como leído sin que lo mire una persona? (28 dic 2026, pedido de Jhokser: Kenku tenía chats «sin responder» que eran solo un «Ok» o un «Gracias».)
+ * Sí cuando el último mensaje (sin contar notas) es nuestro o del bot y llegó al cliente, o cuando lo último que escribió el cliente, seguido, es solo cortesía. Nunca con una pregunta, un dato,
+ * una foto o un audio sin responder, ni con una respuesta nuestra que WhatsApp rechazó (el cliente no la recibió).
+ */
+export function decidirMarcarLeido(mensajes: readonly MensajeChat[]): "marcar" | "pide_persona" | "sin_mensajes" {
+  const reales = mensajes.filter((m) => !/note|nota/i.test(m.tipo));
+  const ultimo = reales.at(-1);
+  if (!ultimo) return "sin_mensajes";
+  if (ultimo.de === "cliente") return soloCortesiaAlFinal(mensajes) ? "marcar" : "pide_persona";
+  if (/fail/i.test(ultimo.estado ?? "") || ultimo.fallo) return "pide_persona";
+  return "marcar";
+}
