@@ -5,6 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { esZona, lunesDe, NOMBRE_ZONA } from "@/lib/jornada/zona";
 import { cargarDetalleDia, type DetalleDia } from "@/lib/jornada/detalle";
 import { cargarReglas } from "@/lib/jornada/datos";
+import { DESDE_SIEMPRE, tiendasDelDia } from "@/lib/jornada/tiendas";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -21,19 +22,29 @@ const entero = (v: unknown, min: number, max: number) => (typeof v === "number" 
 
 const MIGRACION = "Falta correr la migración 1023 (Jornada de asesores).";
 
-/** La tienda de un asesor de la jornada, comprobada contra las tiendas de la persona. */
+/**
+ * La tienda de un asesor de la jornada, comprobada contra las tiendas de la persona: basta con poder ver una de las tiendas donde trabaja hoy (una persona con dos tiendas la ve quien
+ * supervisa cualquiera de las dos). Sin la migración 1240, su tienda de siempre.
+ */
 async function tiendaDelAsesor(usuarioId: string): Promise<{ error: string } | { tiendaId: string }> {
   if (!UUID.test(usuarioId)) return { error: "No se reconoce al asesor." };
   const supabase = createServiceClient();
   const { data, error } = await supabase.from("jornada_asesores").select("tienda_id").eq("usuario_id", usuarioId).maybeSingle();
   if (error) return { error: MIGRACION };
   if (!data) return { error: "Ese asesor no está en la jornada." };
-  const sin = await sinAccesoATiendas(supabase, [data.tienda_id as string]);
-  return sin ? { error: sin } : { tiendaId: data.tienda_id as string };
+  const hoy = await supabase.from("jornada_tiendas").select("tienda_id").eq("usuario_id", usuarioId).is("hasta", null);
+  const candidatas = [...new Set([data.tienda_id as string, ...(hoy.error ? [] : (hoy.data ?? []).map((v) => v.tienda_id as string))])];
+  let ultimo: string | null = null;
+  for (const id of candidatas) {
+    const sin = await sinAccesoATiendas(supabase, [id]);
+    if (!sin) return { tiendaId: id };
+    ultimo = sin;
+  }
+  return { error: ultimo ?? "No tienes acceso a esa tienda." };
 }
 
 /** Lo que hizo un asesor en un día, hora por hora (lectura). */
-export async function detalleDelDia(usuarioId: string, fecha: string): Promise<{ error: string } | { detalle: DetalleDia }> {
+export async function detalleDelDia(usuarioId: string, fecha: string, tiendaId?: string): Promise<{ error: string } | { detalle: DetalleDia }> {
   const acceso = await exigirAcceso({ modulo: "tienda-jornada" });
   if (acceso.error) return { error: acceso.error };
   if (!FECHA.test(fecha)) return { error: "La fecha no es válida." };
@@ -42,7 +53,17 @@ export async function detalleDelDia(usuarioId: string, fecha: string): Promise<{
   const supabase = createServiceClient();
   const config = await cargarReglas(supabase);
   if (!config) return { error: MIGRACION };
-  const detalle = await cargarDetalleDia(supabase, usuarioId, fecha, (await zonaElegida()) ?? config.zona);
+  // Un día con dos tiendas abiertas: solo lo que la persona hizo con la tienda que se está mirando (la tienda se comprueba contra las de quien pregunta).
+  let soloDeTienda: string | null = null;
+  if (tiendaId) {
+    if (!UUID.test(tiendaId)) return { error: "No se reconoce la tienda." };
+    const sin = await sinAccesoATiendas(supabase, [tiendaId]);
+    if (sin) return { error: sin };
+    const { data: temporadas } = await supabase.from("jornada_tiendas").select("tienda_id, desde, hasta").eq("usuario_id", usuarioId);
+    const deDos = tiendasDelDia((temporadas ?? []).map((v) => ({ tiendaId: v.tienda_id as string, desde: v.desde as string, hasta: (v.hasta as string | null) ?? null })), fecha);
+    if (deDos.length > 1 && deDos.includes(tiendaId)) soloDeTienda = tiendaId;
+  }
+  const detalle = await cargarDetalleDia(supabase, usuarioId, fecha, (await zonaElegida()) ?? config.zona, soloDeTienda);
   return detalle ? { detalle } : { error: "No se pudo leer lo que hizo ese día." };
 }
 
@@ -92,6 +113,8 @@ export async function agregarAsesor(usuarioId: string, tiendaId: string): Promis
   }
   const { error } = await supabase.from("jornada_asesores").insert({ usuario_id: usuarioId, tienda_id: tiendaId });
   if (error) return { error: error.code === "23505" ? "Esa persona ya está en la jornada." : error.code === "42P01" ? MIGRACION : "No se pudo agregar." };
+  // Su tienda con fechas (migración 1240); sin ella, la jornada sigue con la tienda de siempre.
+  await supabase.from("jornada_tiendas").insert({ usuario_id: usuarioId, tienda_id: tiendaId, desde: DESDE_SIEMPRE });
   await registrarAuditoria({ accion: "agregar_asesor_jornada", entidad: "jornada_asesores", entidadId: usuarioId, detalle: `${perfil.nombre ?? "Una persona"} entra a la jornada de ${tienda.nombre}` });
   revalidatePath(RUTA);
   return {};

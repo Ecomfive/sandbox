@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { paginaDeRuta } from "@/lib/rendimiento/datos";
 import { traerTodasConError } from "@/lib/supabase/paginar";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { categoriaDeAccion, pedidoDeDetalle, type CategoriaAccion } from "./acciones";
 import { fechaEnZona, inicioDelDia, minutoDelDia, type ZonaHorarios } from "./zona";
 
@@ -28,22 +29,52 @@ export interface DetalleDia {
   conteo: Record<CategoriaAccion, number>;
 }
 
-export async function cargarDetalleDia(supabase: SupabaseClient, usuarioId: string, fecha: string, zona: ZonaHorarios): Promise<DetalleDia | null> {
+/** La tienda de cada pedido (por su unidad de Finanzas) para repartir lo que hizo una persona con dos tiendas abiertas. Un pedido que no se reconoce no está en el mapa. */
+async function tiendaDeCadaPedido(supabase: SupabaseClient, pedidoIds: string[]): Promise<Map<string, string>> {
+  const resultado = new Map<string, string>();
+  if (!pedidoIds.length) return resultado;
+  const [ordenes, tiendas] = await Promise.all([supabase.from("ven_ordenes").select("id, unidad_id").in("id", pedidoIds), supabase.from("tiendas").select("id, nombre")]);
+  if (ordenes.error || tiendas.error) return resultado;
+  const unidadIds = [...new Set((ordenes.data ?? []).map((o) => o.unidad_id as string).filter(Boolean))];
+  const unidades = unidadIds.length ? await supabase.from("fin_unidades").select("id, nombre").in("id", unidadIds) : { data: [], error: null };
+  if (unidades.error) return resultado;
+  const nombreDeUnidad = new Map((unidades.data ?? []).map((u) => [u.id as string, u.nombre as string]));
+  for (const o of ordenes.data ?? []) {
+    const unidad = nombreDeUnidad.get(o.unidad_id as string);
+    const tienda = unidad ? (tiendas.data ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad)) : null;
+    if (tienda) resultado.set(o.id as string, tienda.id as string);
+  }
+  return resultado;
+}
+
+/**
+ * Lo que hizo un asesor en un día. `soloDeTienda` (solo cuando ese día trabajó en dos tiendas a la vez): deja lo que hizo con esa tienda en pantalla y lo que no es de ninguna tienda;
+ * de las acciones sobre pedidos, solo las de pedidos de esa tienda.
+ */
+export async function cargarDetalleDia(supabase: SupabaseClient, usuarioId: string, fecha: string, zona: ZonaHorarios, soloDeTienda: string | null = null): Promise<DetalleDia | null> {
   const desde = new Date(inicioDelDia(fecha, zona)).toISOString();
   const hasta = new Date(inicioDelDia(fecha, zona) + 24 * 60 * 60_000).toISOString();
-  const [minutos, auditoria] = await Promise.all([
-    traerTodasConError<{ minuto: string; ruta: string }>((a, b) => supabase.from("actividad_minutos").select("minuto, ruta").eq("usuario_id", usuarioId).gte("minuto", desde).lt("minuto", hasta).order("minuto").range(a, b)),
-    traerTodasConError<{ accion: string; detalle: string | null; antes: Record<string, string> | null; despues: Record<string, string> | null; creado_en: string }>((a, b) =>
-      supabase.from("historial_auditoria").select("accion, detalle, antes, despues, creado_en").eq("usuario_id", usuarioId).gte("creado_en", desde).lt("creado_en", hasta).order("creado_en").range(a, b),
+  const leerMinutos = (conTienda: boolean) =>
+    traerTodasConError<{ minuto: string; ruta: string; tienda_id?: string | null }>((a, b) =>
+      supabase.from("actividad_minutos").select(conTienda ? "minuto, ruta, tienda_id" : "minuto, ruta").eq("usuario_id", usuarioId).gte("minuto", desde).lt("minuto", hasta).order("minuto").range(a, b) as unknown as PromiseLike<{ data: { minuto: string; ruta: string; tienda_id?: string | null }[] | null; error: unknown }>,
+    );
+  const [minutosConTienda, auditoria] = await Promise.all([
+    leerMinutos(!!soloDeTienda),
+    traerTodasConError<{ accion: string; entidad: string | null; entidad_id: string | null; detalle: string | null; antes: Record<string, string> | null; despues: Record<string, string> | null; creado_en: string }>((a, b) =>
+      supabase.from("historial_auditoria").select("accion, entidad, entidad_id, detalle, antes, despues, creado_en").eq("usuario_id", usuarioId).gte("creado_en", desde).lt("creado_en", hasta).order("creado_en").range(a, b),
     ),
   ]);
+  // Sin la migración 1240 el minuto no lleva tienda: se piden de nuevo sin ella y no se reparten.
+  const minutos = soloDeTienda && minutosConTienda.error ? await leerMinutos(false) : minutosConTienda;
   if (minutos.error || auditoria.error) return null;
+  const tiendaDePedido = soloDeTienda ? await tiendaDeCadaPedido(supabase, [...new Set((auditoria.data ?? []).filter((e) => e.entidad === "ven_ordenes" && e.entidad_id).map((e) => e.entidad_id as string))]) : null;
 
   const porHora = new Map<number, HoraDetalle>();
   const hora = (h: number) => porHora.get(h) ?? porHora.set(h, { hora: h, paginas: [], acciones: [] }).get(h)!;
   const minutosPorPagina = new Map<number, Map<string, number>>();
   for (const m of minutos.data ?? []) {
     if (fechaEnZona(m.minuto, zona) !== fecha) continue;
+    if (soloDeTienda && m.tienda_id && m.tienda_id !== soloDeTienda) continue;
     const h = Math.floor(minutoDelDia(m.minuto, zona) / 60);
     const paginas = minutosPorPagina.get(h) ?? minutosPorPagina.set(h, new Map()).get(h)!;
     const pagina = paginaDeRuta(m.ruta);
@@ -54,6 +85,10 @@ export async function cargarDetalleDia(supabase: SupabaseClient, usuarioId: stri
   const conteo: Record<CategoriaAccion, number> = { conf: 0, etq: 0, msj: 0, otra: 0 };
   for (const e of auditoria.data ?? []) {
     if (fechaEnZona(e.creado_en, zona) !== fecha) continue;
+    if (tiendaDePedido && e.entidad === "ven_ordenes" && e.entidad_id) {
+      const deEsta = tiendaDePedido.get(e.entidad_id);
+      if (deEsta && deEsta !== soloDeTienda) continue;
+    }
     const minuto = minutoDelDia(e.creado_en, zona);
     const categoria = categoriaDeAccion(e.accion);
     conteo[categoria]++;

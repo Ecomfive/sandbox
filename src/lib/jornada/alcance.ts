@@ -10,6 +10,15 @@ export async function asesoresVisibles(supabase: SupabaseClient, paisId: string)
   if (!tiendas.length) return new Set();
   // Las asesoras nuevas entran solas a la jornada (y por eso a lo que ve quien supervisa en Rendimiento).
   await sincronizarAsesores(supabase);
-  const { data, error } = await supabase.from("jornada_asesores").select("usuario_id, perfiles!inner(activo)").eq("perfiles.activo", true).in("tienda_id", tiendas.map((t) => t.id));
+  const tiendaIds = tiendas.map((t) => t.id);
+  // Con la migración 1240, los asesores que trabajan hoy en esas tiendas (una persona con dos tiendas se ve en las dos; quien se fue a otra tienda deja de verla quien supervisa la de antes).
+  const hoy = await supabase.from("jornada_tiendas").select("usuario_id").in("tienda_id", tiendaIds).is("hasta", null);
+  if (!hoy.error) {
+    const ids = [...new Set((hoy.data ?? []).map((f) => f.usuario_id as string))];
+    if (!ids.length) return new Set();
+    const activos = await supabase.from("perfiles").select("id").eq("activo", true).in("id", ids);
+    return new Set(activos.error ? [] : (activos.data ?? []).map((p) => p.id as string));
+  }
+  const { data, error } = await supabase.from("jornada_asesores").select("usuario_id, perfiles!inner(activo)").eq("perfiles.activo", true).in("tienda_id", tiendaIds);
   return new Set(error ? [] : (data ?? []).map((f) => f.usuario_id as string));
 }

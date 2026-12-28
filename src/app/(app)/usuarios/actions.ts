@@ -12,6 +12,7 @@ import { avisoTrasClaveNueva, avisoTrasSuspender, detalleSalida, textoRol } from
 import { bloquearIngreso, cerrarSesionesDe, sacarDelSistema } from "@/lib/seguridad/sesiones-cuenta";
 import { eliminarConservandoHistorial, esErrorPorHistorial, estaEliminada } from "@/lib/seguridad/eliminar-cuenta";
 import { avisarCuentaNueva, avisarDosPasosQuitada, avisarSiPuedeModificarUsuarios } from "@/lib/seguridad/avisos-seguridad";
+import { seguirLosPermisosDeTienda } from "@/lib/jornada/cambio-de-tienda";
 
 const ALFABETO_CLAVE = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
 
@@ -419,6 +420,8 @@ export async function guardarTiendasUsuario(id: string, tiendas: string[] | null
     entidadId: id,
     detalle: `${antes?.email ?? id}: tiendas ${textoTiendasPermitidas(previo, nombres)} → ${textoTiendasPermitidas(lista, nombres)}`,
   });
+  // Si la persona está en la Jornada de asesores, su jornada se mueve con las tiendas nuevas desde este momento (lo de antes queda en la tienda anterior).
+  await seguirLosPermisosDeTienda(supabase, id, lista);
   revalidatePath("/usuarios");
   return {};
 }

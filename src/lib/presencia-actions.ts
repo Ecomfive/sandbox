@@ -14,7 +14,7 @@ import { dispositivoDeAgente, rutaDeLatido } from "@/lib/rendimiento/jornada";
  * (Equipo › Rendimiento, migración 0166) y si venía de una computadora o de un teléfono (migración 0242). Varias pestañas en el mismo minuto cuentan una vez.
  * Sin la migración 0166, solo lo primero; sin la 0242, el minuto sin dispositivo.
  */
-export async function registrarActividad(ruta?: string, trabajando?: boolean, usoHaceSeg?: number): Promise<number> {
+export async function registrarActividad(ruta?: string, trabajando?: boolean, usoHaceSeg?: number, tiendaId?: string | null): Promise<number> {
   const id = await getUsuarioIdSesion();
   // Lo que devuelve es la hora del servidor: el navegador alinea con ella su próximo aviso (`esperaAlProximoLatido`).
   if (!id) return Date.now();
@@ -32,7 +32,14 @@ export async function registrarActividad(ruta?: string, trabajando?: boolean, us
   const dispositivo = dispositivoDeAgente((await headers()).get("user-agent"));
   const uso = typeof usoHaceSeg === "number" && Number.isFinite(usoHaceSeg) ? Math.min(32_767, Math.max(0, Math.round(usoHaceSeg))) : null;
   // De lo más completo a lo más simple: sin las migraciones 1059 (uso y hora exacta) o 0242 (dispositivo), el minuto se guarda igual.
-  const intentos: Record<string, unknown>[] = [{ ...fila, dispositivo, uso_hace_seg: uso, latido_en: llegada }, { ...fila, dispositivo }, fila];
+  // La tienda que la persona tenía abierta (`?tienda=` de la página): solo sirve para repartir lo que hizo quien trabaja en dos tiendas a la vez (Jornada de asesores, migración 1240). Si no es un id, no se guarda.
+  const tienda = typeof tiendaId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tiendaId) ? tiendaId.toLowerCase() : null;
+  const intentos: Record<string, unknown>[] = [
+    ...(tienda ? [{ ...fila, dispositivo, uso_hace_seg: uso, latido_en: llegada, tienda_id: tienda }] : []),
+    { ...fila, dispositivo, uso_hace_seg: uso, latido_en: llegada },
+    { ...fila, dispositivo },
+    fila,
+  ];
   for (const f of intentos) {
     const { error } = await supabase.from("actividad_minutos").upsert(f, opciones);
     if (!error) break;
