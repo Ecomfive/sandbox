@@ -99,7 +99,7 @@ export function LeerSiscore({
       const nombre = r.tienda ?? s.tienda ?? "la tienda";
       setEstado({ texto: textoAvance(nombre, 0, 0), tipo: "info" });
       // `saltar`: las guías ya cerradas con su rastreo; la extensión 0.8.3 no las vuelve a rastrear (una anterior lo ignora y rastrea todas).
-      await pedirExtension({ tipo: "lanzar", lector: "siscore", subida: r.subida, dias: { pedidos: 75, cartera: 75 }, saltar: r.saltar }, 45000);
+      await pedirExtension({ tipo: "lanzar", lector: "siscore", subida: r.subida, dias: { pedidos: r.dias, cartera: r.dias }, saltar: r.saltar }, 45000);
       let a: (AvanceLector & { hechos?: number }) | null = null;
       // Hasta 30 minutos: una tienda con muchas guías (Oferfy, unas 1.400 en 75 días) tarda más que Kenku. Cada 6 segundos se guarda el avance.
       for (let i = 0; i < 900; i++) {

@@ -45,6 +45,8 @@ type Vista =
 
 /** Una fila de Monday sin pedido en el sistema («A verificar»). */
 export interface SinPedidoMonday {
+  /** La guía de SISCORE, cuando la fila es de una guía y no de Monday. */
+  guia?: string;
   numero: string;
   tablero: string;
   estado: string;
@@ -393,7 +395,7 @@ export function LogisticaTienda({
           color="rojo"
           punto={grupos.verificar.length + sinPedido.length ? "peligro" : undefined}
           valor={cargandoCerrados ? "…" : num(grupos.verificar.length + sinPedido.length)}
-          detalle={cargandoCerrados ? "cargando los cerrados…" : `${num(grupos.verificar.length)} pedidos · ${num(sinPedido.length)} de Monday sin pedido`}
+          detalle={cargandoCerrados ? "cargando los cerrados…" : `${num(grupos.verificar.length)} pedidos · ${num(sinPedido.length)} de Monday o SISCORE sin pedido`}
           alPulsar={() => alternar("verificar")}
           activo={vista === "verificar"}
         />
@@ -475,14 +477,14 @@ export function LogisticaTienda({
       />
 
       {vista === "verificar" && sinPedido.length > 0 && (
-        <section aria-label="Filas de Monday sin pedido" className="flex flex-col gap-2">
-          <h3 className="m-0 text-sm font-semibold">En Monday sin pedido en el sistema ({num(sinPedido.length)})</h3>
-          <p className="m-0 text-xs text-muted-foreground">Un número mal escrito en Monday o un pedido que no entró al sistema: buscarlo en Shopify o corregirlo en Monday.</p>
+        <section aria-label="Filas de Monday y guías de SISCORE sin pedido" className="flex flex-col gap-2">
+          <h3 className="m-0 text-sm font-semibold">En Monday o SISCORE sin pedido en el sistema ({num(sinPedido.length)})</h3>
+          <p className="m-0 text-xs text-muted-foreground">Un número mal escrito en Monday o en la factura de la guía, o un pedido que no entró al sistema: buscarlo en Shopify o corregirlo. Las guías de Servientrega que se pueden ubicar por su cobro y su fecha se unen solas.</p>
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[40rem] text-sm">
               <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Pedido en Monday</th>
+                  <th className="px-3 py-2 font-medium">Pedido (Monday o factura)</th>
                   <th className="px-3 py-2 font-medium">Tablero</th>
                   <th className="px-3 py-2 font-medium">Estado</th>
                   <th className="px-3 py-2 font-medium">Repartidor</th>
@@ -492,7 +494,7 @@ export function LogisticaTienda({
               </thead>
               <tbody>
                 {sinPedido.map((f) => (
-                  <tr key={`${f.tablero}-${f.numero}`} className="border-t border-border">
+                  <tr key={`${f.tablero}-${f.guia ?? ""}-${f.numero}`} className="border-t border-border">
                     <td className="px-3 py-2 font-medium tabular-nums">{f.numero}</td>
                     <td className="px-3 py-2">{f.tablero}</td>
                     <td className="px-3 py-2">{f.estado}</td>
