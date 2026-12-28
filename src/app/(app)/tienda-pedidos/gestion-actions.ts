@@ -46,7 +46,7 @@ import { registrarComprobantesDeAsesor } from "@/lib/conciliacion/adelantados";
 import { tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
 import { avisarAConciliacion, liberarAdelantado } from "@/lib/tienda/adelantado-servidor";
 import { anotarCambio } from "@/lib/reporteria/anotar";
-import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, EN_ESPERA_DE_PAGO, esperaPago, MODULO_CONCILIA, modulosQueAcreditan, PAIS_ADELANTADO, SOLO_CONCILIACION, type PedidoParaMarcar } from "@/lib/tienda/pago-anticipado";
+import { bloqueoAlMarcar, bloqueoAlQuitar, codAlQuitar, EN_ESPERA_DE_PAGO, esperaPago, MODULO_CONCILIA, modulosQueAcreditan, PAIS_ADELANTADO, SOLO_CONCILIACION, type PedidoParaMarcar, pagoConfirmado } from "@/lib/tienda/pago-anticipado";
 import { conNovedad, MENSAJE_CANCELAR_PREPARADO } from "@/lib/tienda/gestion-atc";
 import { hoyPanama, leerFechaProgramada, lineaProgramado } from "@/lib/tienda/programados";
 import { chatsQueNombran, descartarChats } from "@/lib/tienda/chats-pedido";
@@ -525,7 +525,7 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
         .maybeSingle();
       if (error || !o) return { error: "No se pudo leer el pago del pedido. Intenta de nuevo." };
       const pedido = o as unknown as PedidoParaMarcar & { metodo_pago: string | null; total: number | string | null };
-      const acreditado = cerradoPorFinanzas(ctx.orden.etiquetas, ctx.orden.estadoPago);
+      const acreditado = pagoConfirmado({ estado_pago: ctx.orden.estadoPago, pago_anticipado_en: ctx.orden.pagoAnticipadoEn, acreditado_en: ctx.orden.acreditadoEn, etiquetas: ctx.orden.etiquetas });
       let bloqueo: string | null;
       if (poner) {
         // Alguien tiene que conciliarlo: solo las tiendas de «Cobros de tiendas».
@@ -672,7 +672,18 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
     const avisos = r.error ? [`La etiqueta «acreditado» no entró: ${r.error}`] : [];
     // Con el pago confirmado, un pedido ya entregado se marca «Entregado» en Shopify (y iComfly le escribe al cliente), si la entrega es reciente.
     const cambios: Record<string, unknown> = sinPagado ? {} : { estado_pago: "paid" };
-    let linea = lineaPaso("acreditar", { nota, sinPagado });
+    // De la etiqueta «acreditado» depende todo lo demás: sin ella no se da por hecho.
+    if (sinPagado && !final.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO)) return { error: `Shopify no aceptó la etiqueta «acreditado»${r.error ? `: ${r.error}` : "."}` };
+    // Uno por adelantado que acredita una persona queda también «Pagado» (28 dic 2026, pedido de Hernán). Si Shopify no lo acepta, sigue en la lista de Cobros de tiendas.
+    if (sinPagado && ctx.orden.pagoAnticipadoEn) {
+      try {
+        await marcarPagadoEnShopify(ctx.app, ctx.orden.numero);
+        cambios.estado_pago = "paid";
+      } catch (e) {
+        avisos.push(`${e instanceof Error ? e.message : "Shopify no lo marcó como pagado"} Márcalo en Cobros de tiendas.`);
+      }
+    }
+    let linea = lineaPaso("acreditar", { nota, sinPagado: sinPagado && !cambios.estado_pago });
     if (!sinPagado && ctx.orden.estadoEntrega === "entregada" && !ctx.orden.shopifyEntregadoEn) {
       if (!entregaReciente(ctx.orden.entregadaEn, new Date())) avisos.push("Se entregó hace más de 7 días: no se marcó «Entregado» en Shopify, para que el mensaje no le llegue tarde al cliente.");
       else
@@ -685,8 +696,6 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
           avisos.push(`No quedó «Entregado» en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}`);
         }
     }
-    // De la etiqueta «acreditado» depende todo lo demás: sin ella no se da por hecho.
-    if (sinPagado && !final.some((e) => e.toLowerCase() === ETIQUETA_ACREDITADO)) return { error: `Shopify no aceptó la etiqueta «acreditado»${r.error ? `: ${r.error}` : "."}` };
     await registrar(ctx, final, linea, "acreditar", cambios);
     if (ctx.orden.pagoAnticipadoEn) {
       const falla = await liberarAdelantado(createServiceClient(), ctx.app, { id: ctx.orden.id, numero: ctx.orden.numero, etiquetas: final }, "el pago por adelantado quedó acreditado", autor(ctx));

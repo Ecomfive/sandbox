@@ -183,7 +183,7 @@ export function MiRuta({
                     {orden > 0 && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primario text-xs font-bold text-white">{orden}</span>}
                     <b className="text-[15px]">#{p.numero}</b>
                     <span className="rounded-full bg-primario-suave px-2 py-0.5 text-[11px] font-semibold text-[#5b2386]">{(p.tienda ?? "Sin tienda").toUpperCase()}</span>
-                    {p.seccion !== "ruta" && <PastillaEstado estado={p.estado} />}
+                    {p.seccion !== "ruta" && <PastillaEstado estado={p.estado} formaPago={p.formaPago} />}
                   </span>
                   <b className="text-[15px]">{p.prepago === "espera" ? "No entregar" : p.prepago === "todo" ? "No cobrar" : plata(monto)}</b>
                 </span>

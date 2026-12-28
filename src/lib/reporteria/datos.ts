@@ -3,7 +3,7 @@
 // los cambios y el costo de cada producto. Una lectura secundaria que falla deja vacío solo lo suyo.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Tarifas } from "@/lib/despacho/control-envios";
+import { fueraRutaPorDefecto, type Tarifas } from "@/lib/despacho/control-envios";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { nombreRepartidor } from "@/lib/despacho/panel-repartidor";
 import { agregarPadres, cargarCatalogoCostos } from "@/lib/finanzas/cargar-hoja-costos";
@@ -12,8 +12,9 @@ import { diaEnPanama } from "@/lib/dia-panama";
 import { esDesintegrado, variantesPedido } from "@/lib/monday/columnas";
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { filasMondayDe } from "@/lib/tienda/entregas-monday";
-import { cerradoPorFinanzas, confirmadoAtc, pagoSinAcreditar } from "@/lib/tienda/gestion-atc";
+import { confirmadoAtc, pagoSinAcreditar } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, nombreComparable, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
+import { pagoConfirmado } from "@/lib/tienda/pago-anticipado";
 import { pagoDeEntrega } from "@/lib/tienda/pago-entrega";
 import { buscadorPorSku } from "@/lib/tienda/vincular-variante";
 import { alertasDe } from "./alertas";
@@ -80,7 +81,7 @@ const CASO_CERRADO = /HECHO|LISTO|PAGAD|REALIZAD|CERRAD|CANCELAD|ANULAD|RECHAZAD
 async function leerTarifas(supabase: SupabaseClient): Promise<Map<string, Tarifas>> {
   const { data } = await supabase.from("despacho_deliverys").select("couriers, tarifa_entrega, tarifa_cambio");
   const m = new Map<string, Tarifas>();
-  for (const d of data ?? []) for (const c of (d.couriers as string[] | null) ?? []) m.set(nombreRepartidor(c), { entrega: Number(d.tarifa_entrega), cambio: Number(d.tarifa_cambio) });
+  for (const d of data ?? []) for (const c of (d.couriers as string[] | null) ?? []) m.set(nombreRepartidor(c), { entrega: Number(d.tarifa_entrega), cambio: Number(d.tarifa_cambio), fueraRuta: fueraRutaPorDefecto(Number(d.tarifa_entrega)) });
   return m;
 }
 
@@ -224,7 +225,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     const total = Number(o.total ?? 0);
     const reembolsadoShopify = reembolsadoEnShopify({ estadoPago: txt(o.estado_pago), subtotal: Number(o.subtotal ?? 0), envio: Number(o.envio ?? 0), total });
     const entregada = reparto.filter((f) => f.grupo === "entregado").sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""))[0] ?? null;
-    const acreditado = !!o.acreditado_en || cerradoPorFinanzas(etiquetas, txt(o.estado_pago));
+    const acreditado = !!o.acreditado_en || pagoConfirmado({ estado_pago: o.estado_pago, pago_anticipado_en: o.pago_anticipado_en, acreditado_en: o.acreditado_en, etiquetas });
     const cierre = entregada?.fecha ? (cierreDe.get(`${nombreRepartidor(entregada.courier)}|${entregada.fecha}`) ?? null) : null;
     const cobro = cobroDe({
       estado,

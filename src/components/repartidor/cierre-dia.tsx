@@ -6,11 +6,14 @@ import { cerrarSesion } from "@/app/login/actions";
 import { enviarCierre } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { CierreGuardado } from "@/lib/despacho/datos-repartidor";
-import { plata, type ResumenCierre } from "@/lib/despacho/panel-repartidor";
+import { TIENDAS_DEPOSITO_JUNTO, plata, type ResumenCierre } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { ElegirClave } from "./elegir-clave";
 import { NavRepartidor, consultaDia } from "./piezas";
 import { AVISO_VISTA, useVistaPanel } from "./vista";
+
+/** Solo en el Espacio 1 (ClickSi es otra empresa, cliente de fulfillment). */
+const NOTA_CLICKSI = "ClickSi siempre va en su propio depósito: es otra empresa.";
 
 /**
  * «Cierre del día» (pantalla 5 del prototipo aprobado): lo que hay que resolver, el efectivo a depositar por tienda (cada una con la foto de su
@@ -25,6 +28,7 @@ export function CierreDia({
   diaTexto,
   resumen,
   cierre,
+  principal,
 }: {
   nombreCompleto: string;
   nombre: string;
@@ -35,11 +39,17 @@ export function CierreDia({
   diaTexto: string;
   resumen: ResumenCierre;
   cierre: CierreGuardado | null;
+  /** En el Espacio 1: Oferfy y Kenku pueden ir en un depósito y ClickSi va aparte. En otro espacio, un depósito por tienda. */
+  principal: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const { soloVista } = useVistaPanel();
   const [depositos, setDepositos] = useState<Record<string, File | null>>({});
+  // Oferfy y Kenku en un solo depósito (28 dic 2026): se ofrece si cobró efectivo de las dos.
+  const sePuedeJunto = principal && TIENDAS_DEPOSITO_JUNTO.every((t) => resumen.efectivo.some((e) => e.tienda === t));
+  const [junto, setJunto] = useState(sePuedeJunto && (cierre ? cierre.depositos.some((d) => d.junto) : false));
+  const [primera, segunda] = TIENDAS_DEPOSITO_JUNTO;
   const [enviando, setEnviando] = useState(false);
   const [cambiarClave, setCambiarClave] = useState(false);
   const validado = cierre?.estado === "validado";
@@ -56,11 +66,12 @@ export function CierreDia({
       // Las fotos se achican: enteras pesan más de lo que recibe el sistema (25 nov 2026). Todas juntas tienen que caber en un envío.
       let total = 0;
       for (const [tienda, archivo] of Object.entries(depositos)) {
-        if (!archivo) continue;
+        if (!archivo || (junto && tienda === segunda)) continue;
         const chica = await comprimirFoto(archivo, 1400, 0.75);
         total += chica.size;
         d.set(`deposito:${tienda}`, chica);
       }
+      if (junto) d.set("junto", "1");
       if (total > TOPE_SUBIDA) return mostrarToast("Las fotos de los depósitos pesan demasiado juntas: envía el cierre con una y vuelve a enviarlo con la siguiente.", "destructive");
       const r = await enviarCierre(dia, d);
       if (r.error) return mostrarToast(r.error, "destructive");
@@ -136,10 +147,31 @@ export function CierreDia({
             <b className="text-[15px] text-[#5b2386]">{plata(resumen.efectivoTotal)}</b>
           </div>
           {resumen.efectivo.length === 0 && <span className="text-[13px] text-[#636363]">Hoy no cobraste en efectivo.</span>}
+          {sePuedeJunto && !validado && seEnvia && (
+            <label className="flex items-center gap-2 rounded-[10px] border border-[#dcc6f3] px-2.5 py-2 text-[13px]">
+              <input type="checkbox" checked={junto} onChange={(ev) => setJunto(ev.target.checked)} className="size-4 accent-[#7c3aed]" />
+              <span>
+                Hice <b>un solo depósito</b> para {primera} y {segunda} ({plata((resumen.efectivo.find((e) => e.tienda === primera)?.monto ?? 0) + (resumen.efectivo.find((e) => e.tienda === segunda)?.monto ?? 0))})
+              </span>
+            </label>
+          )}
           {resumen.efectivo.map((e) => {
             const guardado = cierre?.depositos.find((d) => d.tienda === e.tienda)?.archivo;
             const elegido = depositos[e.tienda];
             const id = `deposito-${e.tienda}`;
+            if (junto && e.tienda === segunda)
+              return (
+                <div key={e.tienda} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-[10px] bg-primario-suave px-2.5 py-2 text-sm">
+                  <span>
+                    <b>{e.tienda}</b>{" "}
+                    <span className="text-xs text-[#636363]">
+                      · {e.pedidos} pedido{e.pedidos === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <b>{plata(e.monto)}</b>
+                  <span className="text-[11px] font-semibold text-[#5b2386]">con {primera}</span>
+                </div>
+              );
             return (
               <div key={e.tienda} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-[10px] bg-primario-suave px-2.5 py-2 text-sm">
                 <span>
@@ -160,7 +192,9 @@ export function CierreDia({
               </div>
             );
           })}
-          <span className="text-xs text-[#636363]">Un depósito por tienda, cada uno con su foto. Así Soporte sabe de qué tienda es cada dólar.</span>
+          <span className="text-xs text-[#636363]">
+            Un depósito por tienda, cada uno con su foto{sePuedeJunto ? ` (${primera} y ${segunda} pueden ir juntos)` : ""}.{principal ? ` ${NOTA_CLICKSI}` : ""}
+          </span>
         </section>
 
         <section className="flex flex-col gap-1.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
@@ -189,10 +223,14 @@ export function CierreDia({
             <span className={`${etiqueta} text-[#636363]`}>TU PAGO DE ENVÍOS</span>
             <b className="text-base">{plata(resumen.pago.monto)}</b>
           </div>
-          <span className="text-[13px]">
-            {resumen.entregados} entregado{resumen.entregados === 1 ? "" : "s"} + {resumen.fallidosConEvidencia} fallido{resumen.fallidosConEvidencia === 1 ? "" : "s"} con evidencia
-            {resumen.pago.tarifa !== null ? ` = ${resumen.pago.pedidos} × ${plata(resumen.pago.tarifa)}` : ` = ${resumen.pago.pedidos} pedidos`}
-          </span>
+          {resumen.pago.detalle?.length ? (
+            <span className="text-[13px]">{resumen.pago.detalle.join(" + ")}</span>
+          ) : (
+            <span className="text-[13px]">
+              {resumen.entregados} entregado{resumen.entregados === 1 ? "" : "s"} + {resumen.fallidosConEvidencia} fallido{resumen.fallidosConEvidencia === 1 ? "" : "s"} con evidencia
+              {resumen.pago.tarifa !== null ? ` = ${resumen.pago.pedidos} × ${plata(resumen.pago.tarifa)}` : ` = ${resumen.pago.pedidos} pedidos`}
+            </span>
+          )}
           <span className="text-xs text-[#636363]">Los pospuestos no se pagan. Un fallido sin evidencia tampoco.</span>
         </section>
 

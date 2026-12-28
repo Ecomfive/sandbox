@@ -31,6 +31,8 @@ export interface DatosLineaTiempo {
   motivo_cancelacion: string | null;
   transportista: string | null;
   estado_pago: string | null;
+  /** Pagado por adelantado y sin acreditar (28 dic 2026): no se da por pagado, aunque Shopify diga «Pagado». */
+  espera_pago?: boolean;
   cod_esperado?: number | null;
   cod_cobrado?: number | null;
 }
@@ -79,15 +81,15 @@ export function pasosDelPedido(o: DatosLineaTiempo, entrega: EntregaRegistrada |
   // atención al cliente son un pago previo, por confirmar (1 dic 2026). Sin nada, pendiente aunque esté entregado: no se supone el cobro.
   const etiquetas = (o.etiquetas ?? "").split(",").map((e) => e.trim()).filter(Boolean);
   const enShopify = /^paid$/i.test(o.estado_pago ?? "") || /^pagad/i.test(o.estado_pago ?? "");
-  const confirmadoPago = cerradoPorFinanzas(etiquetas, o.estado_pago) || (/^pagad/i.test(o.estado_pago ?? "") && !pagoSinAcreditar(etiquetas));
+  const confirmadoPago = !o.espera_pago && (cerradoPorFinanzas(etiquetas, o.estado_pago) || (/^pagad/i.test(o.estado_pago ?? "") && !pagoSinAcreditar(etiquetas)));
   const cobrado = o.cod_cobrado !== null && o.cod_cobrado !== undefined && Number(o.cod_esperado ?? 0) > 0;
-  const previo = !confirmadoPago && (pagoPrevio || cobrado || pagoSinAcreditar(etiquetas));
+  const previo = !confirmadoPago && (o.espera_pago || pagoPrevio || cobrado || pagoSinAcreditar(etiquetas));
   pasos.push({
     clave: "pagado",
     etiqueta: "Pagado",
     tono: confirmadoPago ? "hecho" : previo && !cancelada && !devuelta ? "previo" : "pendiente",
     fecha: null,
-    nota: confirmadoPago ? (enShopify ? "en Shopify" : "confirmado") : previo && !cancelada && !devuelta ? "previo · por confirmar" : null,
+    nota: confirmadoPago ? (enShopify ? "en Shopify" : "confirmado") : previo && !cancelada && !devuelta ? (o.espera_pago ? "adelantado · por acreditar" : "previo · por confirmar") : null,
   });
   return pasos;
 }

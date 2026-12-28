@@ -11,7 +11,8 @@ import { listarEnShopify } from "@/lib/tienda/comprobantes-shopify";
 import { cambiarEtiquetasEnShopify, marcarPagadoEnShopify, pedidoEnShopify } from "@/lib/tienda/escribir-shopify";
 import { liberarAdelantado, volverAEspera } from "@/lib/tienda/adelantado-servidor";
 import { ETIQUETA_ACREDITADO, ETIQUETA_NO_ACREDITADO, etiquetasAlAcreditar } from "@/lib/tienda/gestion-atc";
-import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
+import type { PagoDePedido } from "@/lib/tienda/pago-anticipado";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { acreditadosAMano } from "./adelantados";
 import { COBROS_DESDE } from "./cobros-tiendas";
@@ -274,14 +275,14 @@ export async function deshacerLinea(supabase: SupabaseClient, tiendas: readonly 
 /** Los pedidos entregados hace más de dos días que siguen sin acreditar, por tienda. Los de Servientrega esperan su informe de la semana. */
 export async function pendientesDeCobro(supabase: SupabaseClient, tiendas: readonly TiendaCobros[]): Promise<{ tienda: TiendaCobros; pedidos: number; monto: number }[]> {
   const { DIAS_INFORME_SERVIENTREGA, DIAS_SIN_ACREDITAR } = await import("@/lib/reporteria/alertas");
-  const { cerradoPorFinanzas } = await import("@/lib/tienda/gestion-atc");
+  const { pagoConfirmado } = await import("@/lib/tienda/pago-anticipado");
   const { traerTodasLasFilas } = await import("@/lib/supabase/paginar");
   const limite = new Date(Date.now() - DIAS_SIN_ACREDITAR * 86_400_000).toISOString();
   const limiteSE = new Date(Date.now() - (DIAS_SIN_ACREDITAR + DIAS_INFORME_SERVIENTREGA) * 86_400_000).toISOString();
   const filas = await traerTodasLasFilas<Fila>((a, b) =>
-    supabase.from("ven_ordenes").select("id, unidad_id, total, etiquetas, estado_pago, entregada_en, tienda_guias!orden_id(guia)").in("unidad_id", tiendas.map((t) => t.id)).gte("fecha", COBROS_DESDE).eq("estado_entrega", "entregada").is("acreditado_en", null).gt("total", 0).lt("entregada_en", limite).order("id").range(a, b),
+    supabase.from("ven_ordenes").select("id, unidad_id, total, etiquetas, estado_pago, pago_anticipado_en, acreditado_en, entregada_en, tienda_guias!orden_id(guia)").in("unidad_id", tiendas.map((t) => t.id)).gte("fecha", COBROS_DESDE).eq("estado_entrega", "entregada").is("acreditado_en", null).gt("total", 0).lt("entregada_en", limite).order("id").range(a, b),
   );
-  const faltan = filas.filter((o) => !cerradoPorFinanzas(etiquetasDe((o.etiquetas as string | null) ?? null), (o.estado_pago as string | null) ?? null) && (!(o.tienda_guias as unknown[] | null)?.length || String(o.entregada_en) < limiteSE));
+  const faltan = filas.filter((o) => !pagoConfirmado(o as unknown as PagoDePedido) && (!(o.tienda_guias as unknown[] | null)?.length || String(o.entregada_en) < limiteSE));
   return tiendas.map((tienda) => {
     const suyas = faltan.filter((o) => o.unidad_id === tienda.id);
     return { tienda, pedidos: suyas.length, monto: suyas.reduce((t, o) => t + (Number(o.total) || 0), 0) };

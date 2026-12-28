@@ -65,7 +65,7 @@ export interface Salida {
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-const FUENTE_CIUDAD = { entrega: "Tarifa del repartidor", fallido: "Fallido con evidencia", cambio: "Tarifa de cambio", retiro: "Tarifa de retiro" } as Record<string, string>;
+const FUENTE_CIUDAD = { entrega: "Tarifa del repartidor", compartida: "Entrega compartida (tarifa repartida)", fuera_ruta: "Tarifa fuera de ruta", fallido: "Fallido con evidencia", cambio: "Tarifa de cambio", retiro: "Tarifa de retiro" } as Record<string, string>;
 
 const tipoDeForma = (forma: string | null): TipoSalida | null => {
   const f = formaNormal(forma ?? "");
