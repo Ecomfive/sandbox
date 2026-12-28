@@ -40,7 +40,7 @@ export function MarcarLeidosAtendidos({ chats, alTerminar, masAntiguos }: { chat
     setTotal(chats.length);
     setError(null);
     setBuscando(false);
-    const suma: ResultadoMarcarLeidos = { marcados: 0, piden_persona: 0, errores: 0, primerError: null, detenido: false };
+    const suma: ResultadoMarcarLeidos = { marcados: 0, piden_persona: 0, solo_bot: 0, errores: 0, primerError: null, detenido: false };
     let revisados = 0;
     let aRevisar = chats.length;
     /** Revisa y marca una lista por tandas; devuelve false si hay que parar (error del servidor o límite de iComfly). */
@@ -55,6 +55,7 @@ export function MarcarLeidosAtendidos({ chats, alTerminar, masAntiguos }: { chat
         }
         suma.marcados += r.marcados;
         suma.piden_persona += r.piden_persona;
+      suma.solo_bot += r.solo_bot;
         suma.errores += r.errores;
         suma.primerError ??= r.primerError;
         revisados += lote.length;
@@ -112,7 +113,7 @@ export function MarcarLeidosAtendidos({ chats, alTerminar, masAntiguos }: { chat
       <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm">
         <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
         <span>
-          {resumen.marcados} marcados como leídos · {resumen.piden_persona} esperan a una persona
+          {resumen.marcados} marcados como leídos · {resumen.piden_persona} esperan a una persona · {resumen.solo_bot} los atendió solo el bot (sin leer)
           {resumen.errores > 0 && ` · ${resumen.errores} no se pudieron marcar${resumen.primerError ? ` (${resumen.primerError})` : ""}`}
           {resumen.detenido && " · iComfly pidió esperar: vuelve a intentarlo en unos minutos"}
           {error && ` · ${error}`}
@@ -127,7 +128,7 @@ export function MarcarLeidosAtendidos({ chats, alTerminar, masAntiguos }: { chat
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm">
         <span>
-          ¿Revisar {chats.length} chats{masAntiguos ? " (y los más antiguos que tengan algo sin leer)" : ""} y marcar como leídos los que ya se atendieron? Los que tienen una pregunta, un dato, una foto o un audio sin responder se dejan como están.
+          ¿Revisar {chats.length} chats{masAntiguos ? " (y los más antiguos que tengan algo sin leer)" : ""} y marcar como leídos los que ya se atendieron? Los que tienen una pregunta, un dato, una foto o un audio sin responder, o que solo atendió el bot, se dejan como están.
         </span>
         <button type="button" onClick={correr} className={botonPrincipal}>
           Sí, marcar
