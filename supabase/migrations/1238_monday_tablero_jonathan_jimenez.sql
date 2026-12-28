@@ -5,8 +5,10 @@
 -- La tarea `monday` lo lee entero (cursor en null) en su próxima pasada, de las que corren cada 30 minutos. Se puede correr más de una vez.
 -- Reversa: supabase/rollbacks/1238_rollback.sql
 
-insert into mon_tableros_extra (tablero_id, nombre) values ('18420058593', 'Jonathan Jimenez')
-on conflict (tablero_id) do nothing;
+-- Sin `on conflict`: desde la migración 1207 (espacios de trabajo) la llave de la tabla es (workspace_id, tablero_id) y `on conflict (tablero_id)` falla (42P10).
+insert into mon_tableros_extra (tablero_id, nombre)
+select '18420058593', 'Jonathan Jimenez'
+where not exists (select 1 from mon_tableros_extra where tablero_id = '18420058593');
 
 -- Si ya estaba (agregado a mano), que vuelva a leerse entero y esté activo.
 update mon_tableros_extra set cursor_actualizado = null, activo = true where tablero_id = '18420058593';
