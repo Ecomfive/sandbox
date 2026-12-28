@@ -307,6 +307,8 @@ export interface ResultadoMarcarLeidos {
   marcados: number;
   /** Tienen un mensaje del cliente que merece respuesta (o una respuesta nuestra que no llegó): se dejan a una persona. */
   piden_persona: number;
+  /** Los atendió solo el bot: se dejan sin leer para que alguien compruebe lo que el bot dijo (30 dic 2026). */
+  solo_bot: number;
   errores: number;
   primerError: string | null;
   /** iComfly puso su límite de seguridad: se detuvo y lo que falte se hace después. */
@@ -319,15 +321,16 @@ const MARCAR_A_LA_VEZ = 3;
 
 /**
  * Marca como leídos de una vez los chats de la lista que ya no esperan a una persona (28 dic 2026, pedido de Jhokser: en Kenku había decenas «sin responder» que eran un «Ok» o un «Gracias»).
- * De cada chat se vuelve a leer la conversación en iComfly y solo se marca el que `decidirMarcarLeido` da por atendido: su último mensaje es nuestro o del bot y llegó, o lo último del cliente es
- * cortesía. Lo que tenga una pregunta, un dato, una foto, un audio o una respuesta que no llegó se deja como está. Cada chat pasa por `marcarChatTienda`, que revisa tienda y permisos.
+ * De cada chat se vuelve a leer la conversación en iComfly y solo se marca el que `decidirMarcarLeido` da por atendido **por una persona**: su último mensaje es de una persona del equipo y llegó, o lo
+ * último del cliente es cortesía y antes le respondió una persona. Lo que solo atendió el bot queda sin leer (30 dic 2026: a veces el bot dice que una modificación ya quedó lista y no lo está). Lo que tenga una
+ * pregunta, un dato, una foto, un audio o una respuesta que no llegó también se deja como está. Cada chat pasa por `marcarChatTienda`, que revisa tienda y permisos.
  */
 export async function marcarLeidosYaAtendidos(destinos: { tienda: string; conversacion: number }[]): Promise<ResultadoMarcarLeidos | { error: string }> {
   await requireAlgunModulo(MODULOS_DE_LISTAS, true);
   if (!Array.isArray(destinos) || destinos.length === 0 || destinos.length > MAX_MARCAR_LOTE) return { error: `Se marcan hasta ${MAX_MARCAR_LOTE} chats por vez.` };
   const validos = destinos.filter((d) => d && UUID.test(String(d.tienda)) && Number.isSafeInteger(Number(d.conversacion)) && Number(d.conversacion) > 0).map((d) => ({ tienda: String(d.tienda), conversacion: Number(d.conversacion) }));
   const supabase = createServiceClient();
-  const r: ResultadoMarcarLeidos = { marcados: 0, piden_persona: 0, errores: 0, primerError: null, detenido: false };
+  const r: ResultadoMarcarLeidos = { marcados: 0, piden_persona: 0, solo_bot: 0, errores: 0, primerError: null, detenido: false };
   const uno = async (d: (typeof validos)[number]) => {
     const chat = await leerChat(supabase, d.tienda, { conversacion: d.conversacion });
     if ("error" in chat) {
@@ -338,6 +341,7 @@ export async function marcarLeidosYaAtendidos(destinos: { tienda: string; conver
     }
     const decision = decidirMarcarLeido(chat.mensajes);
     if (decision === "pide_persona") return void r.piden_persona++;
+    if (decision === "solo_bot") return void r.solo_bot++;
     if (decision === "sin_mensajes") return;
     const m = await marcarChatTienda({ tienda: d.tienda, conversacion: d.conversacion }, true, null, chat.mensajes.at(-1)?.id ?? null);
     if (m.error) {
