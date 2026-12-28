@@ -518,6 +518,7 @@ export const ETIQUETA_ACCION: Record<string, string> = {
   copiar_permisos_rol: "Copió los permisos de un rol",
   afinar_rol: "Afinó lo que ve un rol dentro de un módulo",
   cambiar_permiso_persona: "Cambió el acceso propio de una persona",
+  subir_pedidos_cliente: "Subió el archivo de pedidos de un cliente de fulfillment",
   afinar_persona: "Afinó lo que ve una persona dentro de un módulo",
   quitar_ajustes_persona: "Quitó los ajustes propios de una persona",
   crear_manual: "Creó un manual de proceso",
