@@ -37,7 +37,6 @@ export interface PedidoVista {
   cantidad: number;
   estado: "pensando" | "ideas" | "en_marcha" | "error";
   error: string | null;
-  deSeleccion: boolean;
   /** Lo hace la computadora de quien lo pidió, con su plan, y no la nube. */
   local: boolean;
   /** Quien mira puede pedirle cambios (en los de una computadora, solo su dueño). */

@@ -1872,12 +1872,11 @@ export const GUIAS: GuiaModulo[] = [
       {
         titulo: "Hacer videos",
         pasos: [
-          "Elige un producto de Selección y, si lo tienes, pega en «Link con su información» la página donde se explica qué es (su landing, Dropi o Alibaba). También puedes poner solo el link. Di cuántos videos quieres (hasta 10) y deja marcadas las animaciones que se pueden usar. «Proponer ideas» escribe un gancho, un ángulo y un guion para cada uno. Todavía no se hace ningún video.",
-          "Si el producto tiene videos elegidos en Selección, puedes marcar que se tomen en cuenta: la IA lee sus ángulos y propone otros.",
+          "Está en Marketing. Pega en «Link del producto» la página donde se explica qué es (su landing, la tienda o Alibaba): de ahí salen el nombre, la foto y lo que hace. Di cuántos videos quieres (hasta 10) y deja marcadas las animaciones que se pueden usar. «Proponer ideas» escribe un gancho, un ángulo y un guion para cada uno. Todavía no se hace ningún video.",
           "Revisa las ideas: desmarca las que no quieras, cambia la animación, abre «Ver guion» para editarlo o usa «Pedir otra». Un guion con precio o con promesas de salud no se puede guardar.",
           "«Hacer estos videos» los pone en cola: se hacen tres a la vez. Puedes cerrar la página; llega un aviso cuando terminan. Si un video llega a su tope de gasto, se detiene y puedes volver a intentarlo.",
           "Con el video listo: «Aprobar», «Descargar», «Descartar» o «Corregir». Pulsa una frase de «Lo que dice» para corregir solo esa parte. Con «Recordarlo para los próximos videos» la corrección queda como regla.",
-          "«Llevar aprobados a la landing» sale en los productos de Selección: guarda los videos aprobados como elegidos para el test y abre la landing del producto. Nada se publica solo.",
+          "Para montarlos en los anuncios, «Descargar» está en el video abierto y debajo de cada uno de la lista. Quien solo puede ver el módulo también descarga. Los tests de Testing Lab siguen con los videos de TikTok y Ads Library.",
         ],
       },
       {
@@ -2879,6 +2878,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-28", titulo: "Generador de videos: ahora en Marketing y solo con el link", texto: "Pasó de Testing Lab a Marketing. Ya no se elige un producto: pegas el link de su página y de ahí salen el nombre, la foto y lo que hace. Cada video se descarga desde la lista, también si solo tienes permiso para ver.", modulo: "generador-videos", href: "/generador-videos" },
   { fecha: "2026-12-28", titulo: "Pagado por adelantado: solo Conciliación levanta la espera", texto: "Marcar «Pagado» en Shopify ya no libera un pedido pagado por adelantado: espera hasta que Conciliación lo acredite. La etiqueta «no acreditado» de esos pedidos tampoco se quita a mano.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-28", titulo: "Generador de videos y Llamadas: lo que cambia un administrador", texto: "Los topes de gasto del Generador de videos y la prueba de conexión con Zadarma (saldo y extensiones) quedan para administradores. Lo demás sigue igual.", modulo: "generador-videos", href: "/generador-videos/lo-que-sabe" },
   { fecha: "2026-12-28", titulo: "Cobros de tiendas: una transferencia sin referencia ya no se concilia sola", texto: "Si al banco o al comprobante le falta el número de confirmación, la línea va a «Por revisar» con el pedido propuesto, aunque el monto y la fecha coincidan. Quien concilia la confirma si es la correcta.", modulo: "cobros-tiendas", href: "/conciliacion-bancaria/cobros-tiendas" },

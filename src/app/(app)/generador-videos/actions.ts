@@ -5,7 +5,6 @@ import { after } from "next/server";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { esAdministrador } from "@/lib/permisos/acceso";
-import { analisisGuardado, paraGuardar, type AnalisisParaLanding } from "@/lib/landings/textos-videos";
 import { analizarVideoConGemini } from "@/lib/meta-ads/gemini-video";
 import { normalizarAnalisisVideo, pedidoAnalisisVideo } from "@/lib/meta-ads/video-angulo";
 import { getPaisActual } from "@/lib/pais";
@@ -21,7 +20,7 @@ import { leerGuionEditado, type FichaProducto } from "@/lib/videos/ideas";
 import { leerPagina, pensarIdeas } from "@/lib/videos/ideas-servidor";
 import { huellaDeCodigo, OTRA, type Hace } from "@/lib/videos/puente";
 import { avanzarVideos, FALTA_1235, gastoActual, leerAjustes, reglasActivas, TOPE_ESTUDIO } from "@/lib/videos/servidor";
-import { BUCKET_VIDEOS, cabeEnElMes, dolares, frasesDe, leerEntrada, limpio, MAX_IDEAS, minuto, siguienteEstado, topeDeCorreccion, type EstadoVideo, type Orden } from "@/lib/videos/videos";
+import { BUCKET_VIDEOS, cabeEnElMes, dolares, frasesDe, leerLink, limpio, MAX_IDEAS, minuto, nombreDeLink, siguienteEstado, topeDeCorreccion, type EstadoVideo, type Orden } from "@/lib/videos/videos";
 
 const MODULO = "generador-videos";
 const RUTA = "/generador-videos";
@@ -38,7 +37,7 @@ const quien = (u: Usuario) => ({ creado_por: u.id, creado_por_nombre: u.nombre |
 async function pedidoPermitido(id: string, usuario: Usuario) {
   if (!UUID.test(String(id))) return null;
   const supabase = createServiceClient();
-  const { data } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, ficha, estilos, cantidad, estado, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
+  const { data } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, ficha, estilos, cantidad, estado, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
   return data && (await puedeVerPaisId(supabase, usuario.paisesPermitidos, data.pais_id)) ? data : null;
 }
 async function videoPermitido(id: string, usuario: Usuario) {
@@ -74,8 +73,8 @@ async function guardarFoto(id: string, urls: string[]): Promise<string | null> {
   return null;
 }
 
-/** Crea el pedido de un producto de Selección, del link de una página o de los dos: el producto y, aparte, el link donde está su información. Las ideas se piden después, al abrirlo (`proponerIdeas`). */
-export async function crearPedido(d: { entrada: string; link?: string; seleccionId?: string | null; cantidad: number; estilos: string[]; usarVideos: boolean; hace?: Hace }): Promise<R<{ id: string }>> {
+/** Crea el pedido con el link de la página del producto: de ahí salen su nombre, su foto y lo que se sabe de él. Las ideas se piden después, al abrirlo (`proponerIdeas`). */
+export async function crearPedido(d: { link: string; cantidad: number; estilos: string[]; hace?: Hace }): Promise<R<{ id: string }>> {
   const usuario = await requireModuloEscritura(MODULO);
   const supabase = createServiceClient();
   if (!(await limitar(claveLimite("ideas-video", usuario.id), LIMITES.ideasVideo))) return { error: DEMASIADAS_ACCIONES };
@@ -92,81 +91,29 @@ export async function crearPedido(d: { entrada: string; link?: string; seleccion
     if (!mia) return { error: "Tu computadora no está conectada. Se conecta en Lo que sabe." };
   }
 
-  let entrada = leerEntrada(d.entrada);
-  const aparte = leerEntrada(d.link ?? "");
-  if (aparte && !("link" in aparte)) return { error: "El link con la información tiene que empezar con https://." };
-  const link = aparte?.link ?? (entrada && "link" in entrada ? entrada.link : null);
-  if (entrada && "link" in entrada) entrada = null;
-  if (!entrada && !d.seleccionId && !link) return { error: "Escribe un producto o pega el link de su página." };
-
-  let seleccionId: string | null = null;
-  let paisId: string | null = null;
-  let ficha: FichaProducto = { nombre: entrada?.nombre ?? "" };
-  let fotos: string[] = [];
-  if (d.seleccionId || entrada) {
-    let consulta = supabase.from("wms_seleccion_productos").select("id, nombre, pais_id, foto_url, categoria, notas");
-    if (d.seleccionId) {
-      if (!UUID.test(d.seleccionId)) return { error: "Producto no válido." };
-      consulta = consulta.eq("id", d.seleccionId);
-    } else consulta = consulta.ilike("nombre", entrada!.nombre.replace(/[%_\\]/g, "\\$&"));
-    const { data: sel } = await consulta.order("numero", { ascending: false }).limit(1).maybeSingle();
-    if (sel && (await puedeVerPaisId(supabase, usuario.paisesPermitidos, sel.pais_id))) {
-      seleccionId = sel.id;
-      paisId = sel.pais_id;
-      ficha = { nombre: limpio(sel.nombre, 120), categoria: sel.categoria, notas: sel.notas };
-      fotos = sel.foto_url ? [sel.foto_url] : [];
-    } else if (d.seleccionId || !link) return { error: "Ese producto no está en Selección. Elígelo de la lista o pega el link con su información." };
-  }
-  if (!paisId) {
-    const pais = await getPaisActual(supabase);
-    if (!pais.codigo) return { error: "Elige un país en la barra de arriba." };
-    paisId = pais.id as string;
-  }
-  if (link) {
-    const pagina = await leerPagina(link);
-    if ("error" in pagina || !pagina.textos.length) {
-      // Hay páginas que no se dejan leer desde el servidor. Claude en la computadora sí puede abrirlas, si se sabe de qué producto se trata.
-      if (!ficha.nombre || hace === "nube") return { error: "error" in pagina ? pagina.error : "Esa página no tiene un producto que se pueda leer." };
-    } else {
-      ficha = { ...ficha, nombre: ficha.nombre || pagina.titulo, pagina: pagina.textos };
-      fotos = [...fotos, ...pagina.imagenes];
-    }
-    if (!ficha.nombre) return { error: "No se pudo leer cómo se llama el producto. Escribe su nombre arriba." };
-  }
+  const link = leerLink(d.link);
+  if (!link) return { error: "Pega el link de la página del producto." };
+  const pais = await getPaisActual(supabase);
+  if (!pais.codigo) return { error: "Elige un país en la barra de arriba." };
+  const leida = await leerPagina(link);
+  const pagina = "error" in leida || !leida.textos.length ? null : leida;
+  // Hay páginas que no se dejan leer desde el servidor. Claude en la computadora sí puede abrirlas, si el link dice de qué producto se trata.
+  if (!pagina && hace === "nube") return { error: "error" in leida ? leida.error : "Esa página no tiene un producto que se pueda leer. Prueba con otro link." };
+  const nombre = pagina?.titulo || nombreDeLink(link);
+  if (!nombre) return { error: "Ese link no deja saber qué producto es. Prueba con otra página donde salga, por ejemplo su landing." };
+  const ficha: FichaProducto = { nombre, ...(pagina ? { pagina: pagina.textos } : {}) };
 
   const { data: nuevo, error } = await supabase
     .from("gv_pedidos")
-    .insert({ pais_id: paisId, seleccion_id: seleccionId, nombre: ficha.nombre, link, ficha, cantidad, estilos: claves, usa_videos: !!d.usarVideos, hace, ...quien(usuario) })
+    .insert({ pais_id: pais.id, nombre, link, ficha, cantidad, estilos: claves, usa_videos: false, hace, ...quien(usuario) })
     .select("id")
     .single();
   if (error || !nuevo) return { error: "No se pudo crear el pedido." };
-  const foto = await guardarFoto(nuevo.id, fotos);
+  const foto = await guardarFoto(nuevo.id, pagina?.imagenes ?? []);
   if (foto) await supabase.from("gv_pedidos").update({ foto_ruta: foto }).eq("id", nuevo.id);
-  await registrarAuditoria({ accion: "crear_pedido_videos", entidad: "gv_pedidos", entidadId: nuevo.id, detalle: `${ficha.nombre}: ${cantidad} ${cantidad === 1 ? "idea" : "ideas"}` });
+  await registrarAuditoria({ accion: "crear_pedido_videos", entidad: "gv_pedidos", entidadId: nuevo.id, detalle: `${nombre}: ${cantidad} ${cantidad === 1 ? "idea" : "ideas"}` });
   revalidatePath(RUTA);
   return { id: nuevo.id };
-}
-
-/** Lo que dicen los videos elegidos del producto. Los que nadie ha leído se leen ahora (hasta 5, con un minuto y medio); el que no alcance se queda sin usar. */
-async function videosDelTest(seleccionId: string | null, usar: boolean, producto: string, usuario: Usuario): Promise<FichaProducto["videos"]> {
-  if (!seleccionId || !usar) return [];
-  const supabase = createServiceClient();
-  const { data } = await supabase.from("testing_videos").select("id, archivo_ruta, analisis").eq("seleccion_id", seleccionId).eq("elegido", true).neq("origen", "propio").not("archivo_ruta", "is", null).limit(10);
-  const leidos: AnalisisParaLanding[] = (data ?? []).flatMap((v) => analisisGuardado(v.analisis) ?? []);
-  const leer = async (v: { id: string; archivo_ruta: string }) => {
-    const { data: archivo } = await supabase.storage.from("testing-videos").download(v.archivo_ruta);
-    if (!archivo) return;
-    const consumo = { operacion: "angulo_video_test", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: v.id };
-    const r = await analizarVideoConGemini(new Uint8Array(await archivo.arrayBuffer()), archivo.type?.startsWith("video/") ? archivo.type : "video/mp4", pedidoAnalisisVideo({ producto, copy: null, titulo: null, angulosExistentes: [], soloTexto: false, sinTranscribir: false }), consumo);
-    const x = "texto" in r ? normalizarAnalisisVideo(r.texto) : null;
-    if (!x) return;
-    const a = paraGuardar(x);
-    leidos.push(a);
-    await supabase.from("testing_videos").update({ analisis: a }).eq("id", v.id);
-  };
-  const faltan = (data ?? []).filter((v) => !analisisGuardado(v.analisis)).slice(0, 5);
-  if (faltan.length) await Promise.race([Promise.allSettled(faltan.map((v) => leer({ id: v.id as string, archivo_ruta: v.archivo_ruta as string }))), new Promise((listo) => setTimeout(listo, 90_000))]);
-  return leidos.map((a) => ({ angulo: a.angulo, gancho: a.gancho, promesa: a.promesa }));
 }
 
 /** Lo que hace falta para pedir ideas: animaciones, reglas y lo aprendido de anuncios que vendieron bien. */
@@ -191,12 +138,8 @@ export async function proponerIdeas(id: string): Promise<R<{ ideas: number; espe
   const supabase = createServiceClient();
   if (p.estado !== "pensando" && p.estado !== "error") return { ideas: 0 };
   if (p.hace === "computadora") {
-    // Las escribe Claude en su computadora (`puente-servidor.ts`). Aquí solo se leen los videos que nadie ha leído y se deja listo para que lo tome.
-    if (noEsSuyo(p, usuario)) return { ideas: 0, espera: true };
-    const { data: fila } = await supabase.from("gv_pedidos").select("usa_videos").eq("id", id).maybeSingle();
-    const ficha = p.ficha as FichaProducto;
-    const videos = ficha.videos === undefined ? await videosDelTest(p.seleccion_id, !!fila?.usa_videos, p.nombre, usuario) : ficha.videos;
-    await supabase.from("gv_pedidos").update({ ficha: { ...ficha, videos: videos ?? [] }, ...(p.estado === "error" ? { estado: "pensando", error: null, pensando_desde: null } : {}) }).eq("id", id).eq("estado", p.estado);
+    // Las escribe Claude en su computadora (`puente-servidor.ts`). Aquí solo se vuelve a ofrecer lo que falló.
+    if (p.estado === "error" && !noEsSuyo(p, usuario)) await supabase.from("gv_pedidos").update({ estado: "pensando", error: null, pensando_desde: null }).eq("id", id).eq("estado", "error");
     return { ideas: 0, espera: true };
   }
   const a = await leerAjustes(supabase);
@@ -209,13 +152,12 @@ export async function proponerIdeas(id: string): Promise<R<{ ideas: number; espe
     .eq("id", id)
     .in("estado", ["pensando", "error"])
     .or(`pensando_desde.is.null,pensando_desde.lt.${new Date(ahora.getTime() - 5 * 60_000).toISOString()}`)
-    .select("id, usa_videos");
+    .select("id");
   if (!turno?.length) return { ideas: 0, espera: true };
 
-  const [videos, material] = await Promise.all([videosDelTest(p.seleccion_id, turno[0].usa_videos, p.nombre, usuario), materialIdeas(p.estilos as string[])]);
-  const base = p.ficha as FichaProducto;
+  const material = await materialIdeas(p.estilos as string[]);
   const r = material.estilos.length
-    ? await pensarIdeas({ ficha: { ...base, videos: videos?.length ? videos : undefined }, cuantas: p.cantidad, evitar: [], ...material, consumo: { operacion: "ideas_video", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: id } })
+    ? await pensarIdeas({ ficha: p.ficha as FichaProducto, cuantas: p.cantidad, evitar: [], ...material, consumo: { operacion: "ideas_video", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: id } })
     : { ideas: [], costoUsd: 0, error: "Las animaciones de este pedido ya no están aprobadas." };
   await anotarIdeas(usuario, r.costoUsd, r.error);
   if (r.ideas.length) {
@@ -364,46 +306,6 @@ export async function corregirVideo(id: string, d: { texto: string; frase: numbe
   revalidatePath(`${RUTA}/${v.pedido_id}`);
   if (regla) revalidatePath(SABE);
   return { regla };
-}
-
-/** Los aprobados pasan al banco de videos del producto, elegidos y con su ángulo: de ahí los toma el Generador de landings. */
-export async function llevarALanding(pedidoId: string): Promise<R<{ seleccionId: string; cuantos: number }>> {
-  const usuario = await requireModuloEscritura(MODULO);
-  const p = await pedidoPermitido(pedidoId, usuario);
-  if (!p) return { error: "El pedido ya no existe o no es de tus países." };
-  if (!p.seleccion_id) return { error: "Este pedido salió de un link: descarga los videos y súbelos donde los necesites." };
-  const supabase = createServiceClient();
-  const { data: videos } = await supabase.from("gv_videos").select("id, gancho, angulo, resumen, dice, duracion_seg, video_ruta, testing_video_id").eq("pedido_id", pedidoId).eq("estado", "aprobado").not("video_ruta", "is", null).order("orden");
-  if (!videos?.length) return { error: "Aprueba al menos un video." };
-  let cuantos = 0;
-  for (const v of videos) {
-    const { data: archivo } = await supabase.storage.from(BUCKET_VIDEOS).download(v.video_ruta as string);
-    if (!archivo) continue;
-    // El nombre lleva la versión: una corrección nueva no se confunde con el archivo anterior.
-    const ruta = `${p.seleccion_id}/propio-${(v.video_ruta as string).split("/").at(-1)}`;
-    const subida = await supabase.storage.from("testing-videos").upload(ruta, archivo, { contentType: "video/mp4", upsert: true });
-    if (subida.error) continue;
-    const dicho = frasesDe(v.dice).map((x) => x[2]).join(" ");
-    const fila = {
-      archivo_ruta: ruta,
-      tamano_bytes: archivo.size,
-      duracion_seg: v.duracion_seg === null ? null : Math.round(Number(v.duracion_seg)),
-      elegido: true,
-      analisis: { v: 1, angulo: v.angulo, anguloDetalle: "", promesa: v.resumen ?? "", gancho: v.gancho, resumen: v.resumen ?? "", transcripcion: dicho, publico: "" },
-    };
-    const { data: ya } = await supabase.from("testing_videos").select("id").eq("seleccion_id", p.seleccion_id).eq("origen", "propio").eq("id_externo", v.id).maybeSingle();
-    const r = ya
-      ? await supabase.from("testing_videos").update(fila).eq("id", ya.id).select("id").single()
-      : await supabase.from("testing_videos").insert({ ...fila, seleccion_id: p.seleccion_id, origen: "propio", id_externo: v.id, anunciante: "Generador de videos", ...quien(usuario) }).select("id").single();
-    if (r.error || !r.data) continue;
-    await supabase.from("gv_videos").update({ testing_video_id: r.data.id }).eq("id", v.id);
-    cuantos++;
-  }
-  if (!cuantos) return { error: "No se pudieron pasar los videos. Vuelve a intentar." };
-  await registrarAuditoria({ accion: "llevar_videos_a_landing", entidad: "gv_pedidos", entidadId: pedidoId, detalle: `${p.nombre}: ${cuantos} ${cuantos === 1 ? "video" : "videos"}` });
-  revalidatePath("/seleccion-productos");
-  revalidatePath("/generador-landings");
-  return { seleccionId: p.seleccion_id as string, cuantos };
 }
 
 // --- Lo que sabe -----------------------------------------------------------------------------------------------------------

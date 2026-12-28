@@ -7,7 +7,7 @@ import { requireModulo } from "@/lib/auth";
 import { idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
 import { createServiceClient } from "@/lib/supabase/server";
 import { dolares, resumenVideos, type EstadoVideo } from "@/lib/videos/videos";
-import { CrearPedido, type ProductoSugerido } from "./crear-pedido";
+import { CrearPedido } from "./crear-pedido";
 import { cargarComun, computadoraDe, enlaces } from "./datos";
 import { FaltaMigracion, GastoMes } from "./piezas";
 
@@ -21,7 +21,7 @@ const fecha = (iso: string) => {
   return dia(new Date(iso)) === dia(new Date()) ? "Hoy" : dia(new Date(iso));
 };
 
-/** Testing Lab › Producción: se pide un producto, salen ideas y, con las aprobadas, Claude hace los videos (27 dic 2026, boceto aprobado). */
+/** Marketing: se pega el link de un producto, salen ideas y, con las aprobadas, Claude hace los videos (27 dic 2026, boceto aprobado). */
 export default async function GeneradorVideosPage() {
   const usuario = await requireModulo("generador-videos");
   const puedeEscribir = !usuario.modulosSoloLectura.includes("generador-videos");
@@ -36,30 +36,21 @@ export default async function GeneradorVideosPage() {
     );
 
   const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
-  let deProductos = supabase.from("wms_seleccion_productos").select("id, nombre, foto_url").neq("estado", "descartado").order("numero", { ascending: false }).limit(300);
   let dePedidos = supabase.from("gv_pedidos").select("id, nombre, estado, cantidad, creado_en, gv_videos(id, orden, estado, portada_ruta, estilo)").order("creado_en", { ascending: false }).limit(60);
-  if (visibles) {
-    deProductos = deProductos.in("pais_id", visibles);
-    dePedidos = dePedidos.in("pais_id", visibles);
-  }
-  const [{ data: productos }, { data: pedidos }, computadora] = await Promise.all([deProductos, dePedidos, computadoraDe(supabase, usuario.id)]);
-  const ids = (productos ?? []).map((p) => p.id as string);
+  if (visibles) dePedidos = dePedidos.in("pais_id", visibles);
+  const [{ data: pedidos }, computadora] = await Promise.all([dePedidos, computadoraDe(supabase, usuario.id)]);
   const videosDe = new Map<string, string>();
   for (const p of pedidos ?? []) for (const v of p.gv_videos ?? []) videosDe.set(v.id as string, p.id as string);
-  const [{ data: elegidos }, { data: trabajos }, urls] = await Promise.all([
-    ids.length ? supabase.from("testing_videos").select("seleccion_id").in("seleccion_id", ids).eq("elegido", true).neq("origen", "propio").not("archivo_ruta", "is", null).limit(1000) : Promise.resolve({ data: [] as { seleccion_id: string }[] }),
+  const [{ data: trabajos }, urls] = await Promise.all([
     videosDe.size ? supabase.from("gv_trabajos").select("video_id, costo_usd").in("video_id", [...videosDe.keys()]).limit(1000) : Promise.resolve({ data: [] as { video_id: string; costo_usd: number }[] }),
     enlaces(supabase, (pedidos ?? []).flatMap((p) => (p.gv_videos ?? []).map((v) => v.portada_ruta as string | null))),
   ]);
-  const nElegidos = new Map<string, number>();
-  for (const e of elegidos ?? []) nElegidos.set(e.seleccion_id, (nElegidos.get(e.seleccion_id) ?? 0) + 1);
   const gastado = new Map<string, number>();
   for (const t of trabajos ?? []) {
     const p = videosDe.get(t.video_id as string);
     if (p) gastado.set(p, (gastado.get(p) ?? 0) + Number(t.costo_usd));
   }
   const muestras = new Map(comun.estilos.map((e) => [e.clave, e.muestra]));
-  const sugeridos: ProductoSugerido[] = (productos ?? []).map((p) => ({ id: p.id, nombre: p.nombre, foto: p.foto_url, videos: nElegidos.get(p.id) ?? 0 }));
 
   return (
     <Pagina className="flex flex-col gap-10">
@@ -68,7 +59,7 @@ export default async function GeneradorVideosPage() {
           <EncabezadoPagina titulo="Generador de videos" oculto />
           <GastoMes gasto={comun.gasto} />
         </div>
-        {puedeEscribir && <CrearPedido productos={sugeridos} estilos={comun.estilos.filter((e) => e.tipo === "animacion" && e.estado === "aprobado")} computadora={computadora} topeVideo={comun.gasto.topeVideo} />}
+        {puedeEscribir && <CrearPedido estilos={comun.estilos.filter((e) => e.tipo === "animacion" && e.estado === "aprobado")} computadora={computadora} topeVideo={comun.gasto.topeVideo} />}
       </div>
 
       <section aria-labelledby="titulo-anteriores" className="flex flex-col gap-3">
@@ -109,7 +100,7 @@ export default async function GeneradorVideosPage() {
             })}
           </ul>
         ) : (
-          <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Todavía no hay videos. Elige un producto arriba para empezar.</p>
+          <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Todavía no hay videos. Cuando pidas el primero, aparece aquí.</p>
         )}
       </section>
     </Pagina>

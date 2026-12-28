@@ -40,7 +40,6 @@ test("Testing Lab: solo Proveeduría, con el recorrido del producto en secciones
       "Fuentes › /instagram",
       "Fuentes › /sugerencias-clientes",
       "Selección › /seleccion-productos",
-      "Producción › /generador-videos",
       "Producción › /creacion-ofertas",
       "Producción › /generador-landings",
       "Resultados › /productos-test",
@@ -50,10 +49,10 @@ test("Testing Lab: solo Proveeduría, con el recorrido del producto en secciones
   assert.ok(lab?.items.every((i) => i.frente === "proveeduria"));
 });
 
-test("Marketing sigue en el riel y tiene Anuncios Meta (frente Gestión de tienda)", () => {
-  assert.deepEqual(hrefs("Marketing"), ["/anuncios-meta"]);
+test("Marketing sigue en el riel y tiene Anuncios Meta y Generador de videos (frente Gestión de tienda)", () => {
+  assert.deepEqual(hrefs("Marketing"), ["/anuncios-meta", "/generador-videos"]);
   assert.equal(area("Marketing")?.mostrarVacia, true);
-  assert.equal(area("Marketing")?.items[0]?.frente, "tienda");
+  assert.ok(area("Marketing")?.items.every((i) => i.frente === "tienda"));
 });
 
 test("CRM en Clientes e Inteligencia competitiva en Investigación", () => {
@@ -201,7 +200,7 @@ test("Gestión de IDs es una sola entrada del menú que sigue a la plataforma el
 
 test("Gestión de tienda: entradas con pestañas, cada pestaña con su permiso", () => {
   const tienda = areas.flatMap((a) => a.items).filter((i) => i.frente === "tienda" && i.href !== "/tienda-dashboard" && i.href !== "/tienda-tablero").map((i) => i.href);
-  assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta"), ["/tienda-tiendas", "/inventario-despacho", "/tienda-pedidos", "/despacho-ciudad", "/despacho"]);
+  assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta" && h !== "/generador-videos"), ["/tienda-tiendas", "/inventario-despacho", "/tienda-pedidos", "/despacho-ciudad", "/despacho"]);
   // Solo Devoluciones: ve «Envíos Delivery», entra directo a su pestaña y no ve las otras.
   const solo = ["despacho-devoluciones"];
   assert.equal(puedeAbrirPagina(solo, "/despacho-ciudad"), true);

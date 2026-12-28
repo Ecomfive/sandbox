@@ -4,7 +4,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ejecutarEnEspacio } from "@/lib/espacios/actual";
 import { aislamientoActivo, ESPACIO_1_ID } from "@/lib/espacios/constantes";
-import { analisisGuardado } from "@/lib/landings/textos-videos";
 import { nivelesEfectivos, type PermisoPropio, type PermisoRol } from "@/lib/permisos/acceso";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguridad/limite";
@@ -127,13 +126,13 @@ async function trabajoDe(supabase: SupabaseClient, c: Computadora, id: string): 
   return data?.video_id ? (data as TrabajoLocal) : null;
 }
 
-type PedidoMio = { id: string; pais_id: string; nombre: string; ficha: FichaProducto; estilos: string[]; cantidad: number; estado: string; seleccion_id: string | null; usa_videos: boolean; pensando_desde: string | null; creado_en: string; link: string | null; foto_ruta: string | null };
+type PedidoMio = { id: string; pais_id: string; nombre: string; ficha: FichaProducto; estilos: string[]; cantidad: number; estado: string; pensando_desde: string | null; creado_en: string; link: string | null; foto_ruta: string | null };
 
 /** Sus pedidos con algo por hacer, del más viejo al más nuevo, solo de los países que ve hoy. */
 async function misPedidos(supabase: SupabaseClient, c: Computadora): Promise<PedidoMio[]> {
   const { data } = await supabase
     .from("gv_pedidos")
-    .select("id, pais_id, nombre, ficha, estilos, cantidad, estado, seleccion_id, usa_videos, pensando_desde, creado_en, link, foto_ruta")
+    .select("id, pais_id, nombre, ficha, estilos, cantidad, estado, pensando_desde, creado_en, link, foto_ruta")
     .eq("hace", "computadora")
     .eq("creado_por", c.perfilId)
     .order("creado_en", { ascending: false })
@@ -144,11 +143,8 @@ async function misPedidos(supabase: SupabaseClient, c: Computadora): Promise<Ped
   return todos.filter((p) => paises.get(p.pais_id));
 }
 
-/** ¿Este pedido espera ideas? Los que toman en cuenta videos esperan unos minutos a que se lean (`proponerIdeas`). */
-function esperaIdeas(p: PedidoMio, ahora: number): boolean {
-  if (p.estado !== "pensando" || (p.pensando_desde && ahora - Date.parse(p.pensando_desde) < PENSANDO_MS)) return false;
-  return !(p.usa_videos && p.seleccion_id && p.ficha?.videos === undefined && ahora - Date.parse(p.creado_en) < 5 * 60_000);
-}
+/** ¿Este pedido espera ideas y nadie las está escribiendo? */
+const esperaIdeas = (p: PedidoMio, ahora: number) => p.estado === "pensando" && !(p.pensando_desde && ahora - Date.parse(p.pensando_desde) < PENSANDO_MS);
 
 async function ver(supabase: SupabaseClient, c: Computadora): Promise<Respuesta> {
   const pedidos = await misPedidos(supabase, c);
@@ -241,20 +237,17 @@ async function clavesUsables(supabase: SupabaseClient, p: PedidoMio) {
 }
 
 async function pedirIdeas(supabase: SupabaseClient, p: PedidoMio): Promise<Respuesta> {
-  const [estilos, reglas, f, { data: guiones }, { data: videos }] = await Promise.all([
+  const [estilos, reglas, f, { data: guiones }] = await Promise.all([
     clavesUsables(supabase, p),
     reglasActivas(supabase),
     faltantes(supabase, p),
     supabase.from("gv_estilos").select("ficha").eq("tipo", "guion").eq("estado", "aprobado").order("creado_en", { ascending: false }).limit(6),
-    p.seleccion_id && p.usa_videos && !p.ficha?.videos?.length ? supabase.from("testing_videos").select("analisis").eq("seleccion_id", p.seleccion_id).eq("elegido", true).neq("origen", "propio").limit(10) : Promise.resolve({ data: [] as { analisis: unknown }[] }),
   ]);
   if (!estilos.length || !f.cuantas) {
     await supabase.from("gv_pedidos").update({ estado: f.todos.length ? "ideas" : "error", error: f.todos.length ? null : "Las animaciones de este pedido ya no están aprobadas.", pensando_desde: null }).eq("id", p.id);
     return bien({ que: "nada" });
   }
-  const leidos = (videos ?? []).flatMap((v) => analisisGuardado(v.analisis) ?? []).map((a) => ({ angulo: a.angulo, gancho: a.gancho, promesa: a.promesa }));
-  const ficha = { ...p.ficha, ...(leidos.length ? { videos: leidos } : {}) };
-  const t = pedidoIdeas({ ficha, cuantas: f.cuantas, estilos, reglas, evitar: f.evitar, guiones: (guiones ?? []).map((g) => g.ficha as string) });
+  const t = pedidoIdeas({ ficha: p.ficha, cuantas: f.cuantas, estilos, reglas, evitar: f.evitar, guiones: (guiones ?? []).map((g) => g.ficha as string) });
   const averiguar = !p.ficha?.averiguado;
   const forma = averiguar ? { ...ESQUEMA_IDEAS, required: ["producto", ...ESQUEMA_IDEAS.required], properties: { producto: ESQUEMA_AVERIGUADO, ...ESQUEMA_IDEAS.properties } } : ESQUEMA_IDEAS;
   return bien({ que: "ideas", pedidoId: p.id, producto: p.nombre, cuantas: f.cuantas, encargo: `${t.sistema}\n\n${t.texto}`, forma, averiguar, link: p.link, archivos: averiguar ? await fotoDe(supabase, p.foto_ruta) : [] });
