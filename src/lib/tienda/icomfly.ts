@@ -20,7 +20,7 @@ import {
 } from "./icomfly-oauth";
 import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
 import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
-import { argumentosPara, canalesYNumeros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -439,6 +439,11 @@ const TOPE_PRUEBA = 40_000;
  */
 async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramientas: HerramientaIcomfly[], lineas: string[]): Promise<void> {
   lineas.push(`funciones que interesan: ${nombresQueInteresan(herramientas.map((h) => h.name)).join(", ")}`);
+  // Leído y no leído (28 dic 2026): nombre, parámetros y descripción, para saber si el conector deja marcar un chat como no leído.
+  for (const nombre of funcionesDeLeido(herramientas.map((h) => h.name))) {
+    const h = herramientas.find((x) => x.name === nombre);
+    if (h) lineas.push(`  leído: ${nombre}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 260)}`);
+  }
   const mirar = async (nombre: string, valores: Valores, fijar: Dato[], extra: (datos: unknown) => string = () => ""): Promise<unknown> => {
     const h = herramientas.find((x) => x.name === nombre);
     const i = lineas.push(`— ${nombre}: ${h ? "no respondió a tiempo" : "no está"}`) - 1;

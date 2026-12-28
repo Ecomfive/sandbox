@@ -9,6 +9,9 @@ const esObjeto = (v: unknown): v is Obj => !!v && typeof v === "object" && !Arra
 export const DE_ASESOR = /requer|human|asesor|traspas|handoff|handover|escala/i;
 /** Funciones del conector que podrían servir y todavía no se han mirado (solo se anota su nombre). */
 const NOMBRE_QUE_INTERESA = /humano|human|handoff|requer|traspas|etiqueta|log|reparto|desactiv|disabled|notific|alerta|aviso|webhook|atencion|pendient/i;
+/** Las funciones que hablan de marcar un chat como leído o no leído (28 dic 2026): se anotan con sus parámetros para ver si iComfly deja marcarlo como no leído. */
+export const FUNCIONES_DE_LEIDO = /leid|unread|\bread\b|_read|mark_|marcar|visto|seen/i;
+export const funcionesDeLeido = (nombres: readonly string[]) => nombres.filter((n) => FUNCIONES_DE_LEIDO.test(n)).slice(0, 30);
 export const nombresQueInteresan = (nombres: readonly string[]) => nombres.filter((n) => NOMBRE_QUE_INTERESA.test(n)).slice(0, 80);
 
 /**
