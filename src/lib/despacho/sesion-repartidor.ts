@@ -43,7 +43,8 @@ export async function repartidorConClaveTemporal(): Promise<boolean> {
  */
 export async function requireRepartidor(opciones?: { conClaveTemporal?: boolean }): Promise<CuentaRepartidor> {
   const cuenta = await cuentaRepartidorDeSesion();
-  if (!cuenta) redirect((await getUsuarioIdSesion()) ? "/" : "/login");
+  // Sin sesión, a la entrada de «Deliveries» (28 dic 2026: con su ícono, no con el del sistema).
+  if (!cuenta) redirect((await getUsuarioIdSesion()) ? "/" : "/repartidor/entrar");
   if (!opciones?.conClaveTemporal && (await repartidorConClaveTemporal())) redirect(RUTA_PANEL_REPARTIDOR);
   return cuenta;
 }

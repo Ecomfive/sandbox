@@ -555,57 +555,99 @@ export async function marcarEnProcesoItems(id: string, itemIds: unknown, enProce
  */
 export async function entregarItemPedido(id: string, itemId: string, partes: unknown, observacion: unknown): Promise<Resultado> {
   return conPermiso(MODULO_INVENTARIO, async (u) => {
-    if (!ES_UUID(id) || !ES_UUID(itemId)) return { error: "Producto no válido." };
-    const supabase = createServiceClient();
-    const { destino, origenes } = await cargarBodegasPedido(supabase);
-    if (!destino || !origenes.length) return { error: "No encontré las bodegas de Panamá para entregar a despacho." };
-    const { data: p } = await supabase
-      .from("despacho_pedidos_inventario")
-      .select("id, numero, estado, pedido_por, archivado_en, bodega_destino_id, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_pedida, cantidad_entregada, en_proceso_en)")
-      .eq("id", id)
-      .maybeSingle();
-    if (!p) return { error: "Ese pedido ya no existe." };
-    if ((p.estado !== "solicitud" && p.estado !== "en_proceso") || p.archivado_en) return { error: "Ese pedido ya está cerrado: recarga la página." };
-    const items = (p.despacho_pedidos_inventario_items as { id: string; sku_id: string; producto: string; cantidad_pedida: number; cantidad_entregada: number | null; en_proceso_en: string | null }[] | null) ?? [];
-    const it = items.find((x) => x.id === itemId);
-    if (!it) return { error: "Ese producto ya no está en el pedido: recarga la página." };
-    if (it.cantidad_entregada !== null) return { error: `«${it.producto}» ya está entregado: recarga la página.` };
-    if (!it.en_proceso_en) return { error: `Pasa «${it.producto}» a «En proceso» antes de entregarlo.` };
-    if (!(await puedeVerBodega(supabase, u.paisesPermitidos, p.bodega_destino_id as string))) return { error: "No tienes acceso al país de ese pedido." };
-
-    const stock = await cargarStockLibre(supabase, origenes.map((b) => b.id), [it.sku_id]);
-    const revisadas = revisarEnvio([{ id: it.id, skuId: it.sku_id, producto: it.producto }], [{ id: it.id, partes, observacion }], origenes, stock);
-    if ("error" in revisadas) return revisadas;
-    const usadas = [...new Set(revisadas.envios.map((e) => e.bodegaId))];
-    for (const b of usadas) if (!(await puedeVerBodega(supabase, u.paisesPermitidos, b))) return { error: "No tienes acceso al país de esa bodega." };
-    const { data: enCajas } = await supabase.from("wms_cajas").select("bodega_id").in("bodega_id", usadas).eq("sku_maestro_id", it.sku_id).limit(1);
-    if (enCajas?.length) return { error: `«${it.producto}» está guardado por cajas en esa bodega: pásalo con «Nuevo traslado».` };
-
-    // ¿Ya había algo entregado sin confirmar? Entonces despacho ya tiene el aviso.
-    const { data: yaHabia } = await supabase.from("despacho_pedidos_inventario_envios").select("id").eq("pedido_id", id).is("traslado_id", null).limit(1);
-    const total = revisadas.envios.reduce((t, e) => t + e.cantidad, 0);
-    const { data: apartado } = await supabase
-      .from("despacho_pedidos_inventario_items")
-      .update({ cantidad_entregada: total, observacion: revisadas.observaciones[it.id] ?? null })
-      .eq("id", it.id)
-      .eq("pedido_id", id)
-      .is("cantidad_entregada", null)
-      .select("id");
-    if (!apartado?.length) return { error: `«${it.producto}» ya está entregado: recarga la página.` };
-    // Si se devuelve con ↶, vuelve a mostrar de dónde salió (sin la migración 1071 no se guarda).
-    await supabase.from("despacho_pedidos_inventario_items").update({ salida_elegida: { pedida: Number(it.cantidad_pedida), partes: revisadas.envios.map((e) => ({ bodegaId: e.bodegaId, cantidad: e.cantidad })) } }).eq("id", it.id);
-    await supabase.from("despacho_pedidos_inventario_envios").delete().eq("item_id", it.id).is("traslado_id", null);
-    const { error } = await supabase.from("despacho_pedidos_inventario_envios").insert(revisadas.envios.map((e) => ({ pedido_id: id, item_id: it.id, bodega_id: e.bodegaId, cantidad_enviada: e.cantidad })));
-    if (error) {
-      await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: null }).eq("id", it.id);
-      return { error: errorDeBase(error.message, "No se pudo guardar la entrega.") };
+    const r = await entregarProducto(u, id, itemId, partes, observacion);
+    if ("error" in r) return r;
+    if (r.primeraEntrega) {
+      const supabase = createServiceClient();
+      await avisar(supabase, await receptores(supabase, id, r.pedidoPor), u, avisoPedido({ numero: r.numero, items: 1 }, nombreDe(u), "entregado", r.producto), "/inventario-despacho/solicitudes");
     }
-    const n = numeroPedido(p.numero as number);
-    const nombres = usadas.map((b) => origenes.find((o) => o.id === b)?.nombre ?? "bodega").join(", ");
-    await registrarAuditoria({ accion: "entregar_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» entregado, ${total.toLocaleString("es-PA")} desde ${nombres}; falta que despacho confirme` });
-    if (!yaHabia?.length) await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entregado", it.producto), "/inventario-despacho/solicitudes");
-    return { ok: true, mensaje: `«${it.producto}» entregado. El inventario se mueve cuando despacho confirme lo que llegó.` };
+    return { ok: true, mensaje: `«${r.producto}» entregado. El inventario se mueve cuando despacho confirme lo que llegó.` };
   });
+}
+
+/**
+ * «Todo a Entregado» (28 dic 2026, pedido de Hernán): varios productos de un pedido en un solo toque, con las mismas reglas que uno por uno. El que no se puede (no alcanza, está en cajas…) se queda
+ * «En proceso» y se dice por qué; los demás quedan entregados. A despacho le llega un solo aviso.
+ */
+export async function entregarItemsPedido(id: string, entradas: unknown): Promise<Resultado> {
+  return conPermiso(MODULO_INVENTARIO, async (u) => {
+    if (!ES_UUID(id)) return { error: "Pedido no válido." };
+    if (!Array.isArray(entradas) || !entradas.length || entradas.length > MAX_LINEAS) return { error: "Elige los productos." };
+    let hechos = 0;
+    let aviso: { numero: number; pedidoPor: string } | null = null;
+    const fallos: string[] = [];
+    // Uno tras otro: dos productos del pedido pueden salir de la misma existencia.
+    for (const e of entradas) {
+      const x = (e ?? {}) as { itemId?: unknown; partes?: unknown; observacion?: unknown };
+      const r = await entregarProducto(u, id, String(x.itemId ?? ""), x.partes, x.observacion);
+      if ("error" in r) {
+        fallos.push(r.error);
+        continue;
+      }
+      hechos++;
+      if (r.primeraEntrega) aviso = { numero: r.numero, pedidoPor: r.pedidoPor };
+    }
+    if (!hechos) return { error: [...new Set(fallos)].slice(0, 3).join(" ") || "No se pudo marcar como entregado." };
+    if (aviso) {
+      const supabase = createServiceClient();
+      await avisar(supabase, await receptores(supabase, id, aviso.pedidoPor), u, avisoPedido({ numero: aviso.numero, items: hechos }, nombreDe(u), "entregados"), "/inventario-despacho/solicitudes");
+    }
+    const sin = fallos.length ? ` ${fallos.length === 1 ? "1 quedó" : `${fallos.length} quedaron`} en proceso: ${[...new Set(fallos)].slice(0, 2).join(" ")}` : " El inventario se mueve cuando despacho confirme lo que llegó.";
+    return { ok: true, mensaje: `${hechos === 1 ? "1 producto entregado" : `${hechos} productos entregados`}.${sin}` };
+  });
+}
+
+/** Lo que hace «Entregado» con un producto. El aviso a despacho lo manda quien la llama (uno solo si son varios). */
+async function entregarProducto(u: UsuarioActual, id: string, itemId: string, partes: unknown, observacion: unknown): Promise<{ error: string } | { producto: string; numero: number; pedidoPor: string; primeraEntrega: boolean }> {
+  if (!ES_UUID(id) || !ES_UUID(itemId)) return { error: "Producto no válido." };
+  const supabase = createServiceClient();
+  const { destino, origenes } = await cargarBodegasPedido(supabase);
+  if (!destino || !origenes.length) return { error: "No encontré las bodegas de Panamá para entregar a despacho." };
+  const { data: p } = await supabase
+    .from("despacho_pedidos_inventario")
+    .select("id, numero, estado, pedido_por, archivado_en, bodega_destino_id, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_pedida, cantidad_entregada, en_proceso_en)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!p) return { error: "Ese pedido ya no existe." };
+  if ((p.estado !== "solicitud" && p.estado !== "en_proceso") || p.archivado_en) return { error: "Ese pedido ya está cerrado: recarga la página." };
+  const items = (p.despacho_pedidos_inventario_items as { id: string; sku_id: string; producto: string; cantidad_pedida: number; cantidad_entregada: number | null; en_proceso_en: string | null }[] | null) ?? [];
+  const it = items.find((x) => x.id === itemId);
+  if (!it) return { error: "Ese producto ya no está en el pedido: recarga la página." };
+  if (it.cantidad_entregada !== null) return { error: `«${it.producto}» ya está entregado: recarga la página.` };
+  if (!it.en_proceso_en) return { error: `Pasa «${it.producto}» a «En proceso» antes de entregarlo.` };
+  if (!(await puedeVerBodega(supabase, u.paisesPermitidos, p.bodega_destino_id as string))) return { error: "No tienes acceso al país de ese pedido." };
+
+  const stock = await cargarStockLibre(supabase, origenes.map((b) => b.id), [it.sku_id]);
+  const revisadas = revisarEnvio([{ id: it.id, skuId: it.sku_id, producto: it.producto }], [{ id: it.id, partes, observacion }], origenes, stock);
+  if ("error" in revisadas) return revisadas;
+  const usadas = [...new Set(revisadas.envios.map((e) => e.bodegaId))];
+  for (const b of usadas) if (!(await puedeVerBodega(supabase, u.paisesPermitidos, b))) return { error: "No tienes acceso al país de esa bodega." };
+  const { data: enCajas } = await supabase.from("wms_cajas").select("bodega_id").in("bodega_id", usadas).eq("sku_maestro_id", it.sku_id).limit(1);
+  if (enCajas?.length) return { error: `«${it.producto}» está guardado por cajas en esa bodega: pásalo con «Nuevo traslado».` };
+
+  // ¿Ya había algo entregado sin confirmar? Entonces despacho ya tiene el aviso.
+  const { data: yaHabia } = await supabase.from("despacho_pedidos_inventario_envios").select("id").eq("pedido_id", id).is("traslado_id", null).limit(1);
+  const total = revisadas.envios.reduce((t, e) => t + e.cantidad, 0);
+  const { data: apartado } = await supabase
+    .from("despacho_pedidos_inventario_items")
+    .update({ cantidad_entregada: total, observacion: revisadas.observaciones[it.id] ?? null })
+    .eq("id", it.id)
+    .eq("pedido_id", id)
+    .is("cantidad_entregada", null)
+    .select("id");
+  if (!apartado?.length) return { error: `«${it.producto}» ya está entregado: recarga la página.` };
+  // Si se devuelve con ↶, vuelve a mostrar de dónde salió (sin la migración 1071 no se guarda).
+  await supabase.from("despacho_pedidos_inventario_items").update({ salida_elegida: { pedida: Number(it.cantidad_pedida), partes: revisadas.envios.map((e) => ({ bodegaId: e.bodegaId, cantidad: e.cantidad })) } }).eq("id", it.id);
+  await supabase.from("despacho_pedidos_inventario_envios").delete().eq("item_id", it.id).is("traslado_id", null);
+  const { error } = await supabase.from("despacho_pedidos_inventario_envios").insert(revisadas.envios.map((e) => ({ pedido_id: id, item_id: it.id, bodega_id: e.bodegaId, cantidad_enviada: e.cantidad })));
+  if (error) {
+    await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: null }).eq("id", it.id);
+    return { error: errorDeBase(error.message, "No se pudo guardar la entrega.") };
+  }
+  const n = numeroPedido(p.numero as number);
+  const nombres = usadas.map((b) => origenes.find((o) => o.id === b)?.nombre ?? "bodega").join(", ");
+  await registrarAuditoria({ accion: "entregar_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» entregado, ${total.toLocaleString("es-PA")} desde ${nombres}; falta que despacho confirme` });
+  return { producto: it.producto, numero: p.numero as number, pedidoPor: p.pedido_por as string, primeraEntrega: !yaHabia?.length };
 }
 
 /**

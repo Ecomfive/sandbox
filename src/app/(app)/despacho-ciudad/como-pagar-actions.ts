@@ -1,0 +1,94 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getUsuarioActual } from "@/lib/auth";
+import { registrarAuditoria } from "@/lib/auditoria";
+import { esGrupoPago, leerCuenta } from "@/lib/despacho/como-pagar";
+import { BUCKET_COMO_PAGAR } from "@/lib/despacho/como-pagar-servidor";
+import { esAdministrador } from "@/lib/permisos/acceso";
+import { esUuid } from "@/lib/seguridad/ruta-almacen";
+import { createServiceClient } from "@/lib/supabase/server";
+
+// Envíos Delivery › Cuentas de repartidores › Cobro en la app (28 dic 2026, pedido de María José): lo que el repartidor le muestra al cliente para
+// pagar (QR de Yappy y cuenta, por grupo de tiendas) y a quién le sale MiPOS. Solo un administrador, sin pedirlo a técnica. Migración 1244.
+
+type Resultado = { error?: string };
+const SIN_MIGRACION = "Falta correr en Supabase la migración 1244 (Cómo pagar y MiPOS).";
+const TIPOS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+async function exigirAdministrador() {
+  const usuario = await getUsuarioActual();
+  if (!usuario || !esAdministrador(usuario)) return null;
+  return usuario;
+}
+
+function refrescar() {
+  for (const p of ["/despacho-ciudad/repartidores", "/repartidor", "/repartidor/como-pagar"]) revalidatePath(p);
+}
+
+/** Guarda la cuenta de un grupo de tiendas; con una foto nueva, el QR de Yappy cambia por esa. */
+export async function guardarCuentaPago(grupo: string, datos: FormData): Promise<Resultado> {
+  const admin = await exigirAdministrador();
+  if (!admin) return { error: "Solo un administrador cambia las cuentas de pago." };
+  if (!esGrupoPago(grupo)) return { error: "Grupo no válido." };
+  const supabase = createServiceClient();
+  const { data: actual, error: eLeer } = await supabase.from("despacho_como_pagar").select("id, qr_ruta").eq("grupo", grupo).maybeSingle();
+  if (eLeer) return { error: SIN_MIGRACION };
+  const c = leerCuenta(grupo, {
+    nombre: datos.get("nombre"),
+    yappy: datos.get("yappy") === "on",
+    yappy_usuario: datos.get("yappy_usuario"),
+    banco: datos.get("banco"),
+    tipo_cuenta: datos.get("tipo_cuenta"),
+    numero: datos.get("numero"),
+    titular: datos.get("titular"),
+    aviso: datos.get("aviso"),
+  });
+  let qrRuta = (actual?.qr_ruta as string | null) ?? null;
+  const archivo = datos.get("qr");
+  if (archivo instanceof File && archivo.size > 0) {
+    const ext = TIPOS[archivo.type];
+    if (!ext) return { error: "El QR tiene que ser una imagen (JPG, PNG o WEBP)." };
+    if (archivo.size > 5 * 1024 * 1024) return { error: "La imagen del QR pasa de 5 MB." };
+    const ruta = `como-pagar/${grupo}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage.from(BUCKET_COMO_PAGAR).upload(ruta, archivo, { contentType: archivo.type, upsert: false });
+    if (error) return { error: "No se pudo subir la imagen del QR." };
+    qrRuta = `storage:${ruta}`;
+  }
+  const fila = {
+    nombre: c.nombre,
+    yappy: c.yappy,
+    yappy_usuario: c.yappyUsuario,
+    qr_ruta: qrRuta,
+    banco: c.banco,
+    tipo_cuenta: c.tipoCuenta,
+    numero: c.numero,
+    titular: c.titular,
+    aviso: c.aviso,
+    actualizado_en: new Date().toISOString(),
+    actualizado_por_nombre: admin.nombre ?? admin.email ?? null,
+  };
+  const { error } = actual ? await supabase.from("despacho_como_pagar").update(fila).eq("id", actual.id as string) : await supabase.from("despacho_como_pagar").insert({ grupo, ...fila });
+  if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  await registrarAuditoria({
+    accion: "como_pagar",
+    entidad: "despacho_como_pagar",
+    entidadId: grupo,
+    detalle: `${c.nombre}: ${c.yappy ? `Yappy ${c.yappyUsuario ?? ""}` : "sin Yappy"} · ${[c.banco, c.tipoCuenta, c.numero].filter(Boolean).join(" ") || "sin cuenta"}${archivo instanceof File && archivo.size > 0 ? " · QR nuevo" : ""}`,
+  });
+  refrescar();
+  return {};
+}
+
+/** Activa o quita MiPOS (punto de venta) a un repartidor. */
+export async function cambiarMipos(deliveryId: string, usaMipos: boolean): Promise<Resultado> {
+  const admin = await exigirAdministrador();
+  if (!admin) return { error: "Solo un administrador cambia quién cobra con MiPOS." };
+  if (!esUuid(deliveryId)) return { error: "Repartidor no válido." };
+  const { data, error } = await createServiceClient().from("despacho_deliverys").update({ usa_mipos: usaMipos === true }).eq("id", deliveryId).select("nombre").maybeSingle();
+  if (error) return { error: SIN_MIGRACION };
+  if (!data) return { error: "Ese repartidor ya no existe." };
+  await registrarAuditoria({ accion: "mipos_repartidor", entidad: "despacho_deliverys", entidadId: deliveryId, detalle: `${data.nombre}: MiPOS ${usaMipos ? "activado" : "quitado"}` });
+  refrescar();
+  return {};
+}

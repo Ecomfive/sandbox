@@ -307,3 +307,26 @@ export async function enlacesDeRetiro(id: string, archivoId?: string): Promise<{
   if (!ver.data?.signedUrl || !descargar.data?.signedUrl) return { error: "No se pudo abrir el archivo." };
   return { ver: ver.data.signedUrl, descargar: descargar.data.signedUrl };
 }
+
+/** Los enlaces (de diez minutos) de todos los archivos de un retiro, en orden, para verlos seguidos o descargarlos de una vez (28 dic 2026). */
+export async function enlacesDeTodoElRetiro(id: string): Promise<{ archivos: { nombre: string; tipo: "pdf" | "imagen"; url: string }[] } | { error: string }> {
+  try {
+    await requireAlgunModulo(MODULOS_VEN);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No tienes acceso." };
+  }
+  if (!esUuid(id)) return { error: "Retiro no válido." };
+  const supabase = createServiceClient();
+  const { data: retiro } = await supabase.from("despacho_retiros_bodega").select("archivo_ruta, archivo_nombre, archivo_tipo").eq("id", id).is("quitado_en", null).maybeSingle();
+  if (!retiro) return { error: "Ese retiro ya no está." };
+  const { data: extras, error } = await supabase.from(TABLA_ARCHIVOS).select("ruta, nombre, tipo").eq("retiro_id", id).is("quitado_en", null).order("creado_en").order("nombre");
+  if (error && !FALTA_TABLA.test(error.message)) return { error: "No se pudieron abrir los archivos." };
+  const todos = [{ ruta: retiro.archivo_ruta as string, nombre: retiro.archivo_nombre as string, tipo: retiro.archivo_tipo as "pdf" | "imagen" }, ...((extras ?? []) as { ruta: string; nombre: string; tipo: "pdf" | "imagen" }[])];
+  const archivos: { nombre: string; tipo: "pdf" | "imagen"; url: string }[] = [];
+  for (const a of todos) {
+    const { data } = await supabase.storage.from(BUCKET_RETIROS).createSignedUrl(a.ruta, 600);
+    if (!data?.signedUrl) return { error: `No se pudo abrir «${a.nombre}».` };
+    archivos.push({ nombre: a.nombre, tipo: a.tipo, url: data.signedUrl });
+  }
+  return { archivos };
+}

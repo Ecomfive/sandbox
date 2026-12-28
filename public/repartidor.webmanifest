@@ -1,7 +1,7 @@
 {
-  "name": "Ecomfive",
-  "short_name": "Ecomfive",
-  "description": "El panel del repartidor: su ruta del día, las entregas y el cierre.",
+  "name": "Deliveries",
+  "short_name": "Deliveries",
+  "description": "La app de los repartidores: su ruta del día, las entregas, cómo pagar y el cierre.",
   "lang": "es",
   "id": "/repartidor",
   "start_url": "/repartidor",
@@ -11,8 +11,23 @@
   "background_color": "#fafafa",
   "theme_color": "#8a35c9",
   "icons": [
-    { "src": "/pwa/ecomfive-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/pwa/ecomfive-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/pwa/ecomfive-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/pwa/deliveries-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/deliveries-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa/deliveries-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
