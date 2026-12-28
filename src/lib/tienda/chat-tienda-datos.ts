@@ -15,6 +15,7 @@ import {
 import { armarLlamadaFlujos, herramientaDeFlujos, type HerramientaConEsquema } from "./flujos-chat";
 import { armarQuitarEtiquetaChat, etiquetaDeRequerimiento, herramientaQuitarEtiquetaChat } from "./etiquetas-chat";
 import { armarMarcarLeido, herramientaMarcarLeido } from "./leido-chat";
+import { anotarLeidoEnRespaldo } from "./respaldo-chats-leido";
 import { after } from "next/server";
 import { esDeUnFlujo } from "./flujos-icomfly";
 import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./flujos-compartidos";
@@ -641,6 +642,8 @@ export async function marcarLeido(
     }
     const r = await herramientaIcomfly(supabase, tiendaId, herramienta?.name ?? "marcar_chat_leido", llamada.args);
     if ("error" in r) console.info(`[icomfly] el chat ${conversacionId} no se marcó ${leido ? "leído" : "no leído"}: ${String(r.error).slice(0, 200)}`);
+    // En el respaldo de los chats deja de salir sin leer (28 dic 2026).
+    else if (leido) await anotarLeidoEnRespaldo(supabase, tiendaId, conversacionId);
   } catch (e) {
     console.info(`[icomfly] marcar ${leido ? "leído" : "no leído"} el chat ${conversacionId} falló: ${e instanceof Error ? e.message : String(e)}`);
   }

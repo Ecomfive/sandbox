@@ -448,9 +448,10 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
  * La página siguiente de los chats recientes de una tienda (los más antiguos que la primera): iComfly los entrega de a 100 con un `siguiente`. Para el botón «Cargar chats más antiguos» de «Todos
  * los chats». Solo WhatsApp, sin datos de bot ni de lectura: lo que dice la lista de iComfly.
  */
-export async function chatsRecientesDesde(supabase: SupabaseClient, tienda: { id: string; nombre: string }, siguiente: string, ahora: number): Promise<{ chats: ChatPorAtender[]; pagina: PaginaChats } | { error: string }> {
-  let r = await herramientaIcomfly(supabase, tienda.id, "listar_conversaciones_recientes", { limite: 100, siguiente });
-  if ("error" in r) r = await herramientaIcomfly(supabase, tienda.id, "listar_conversaciones_recientes", { limite: LIMITE_SEGURO, siguiente });
+export async function chatsRecientesDesde(supabase: SupabaseClient, tienda: { id: string; nombre: string }, siguiente: string | null, ahora: number): Promise<{ chats: ChatPorAtender[]; pagina: PaginaChats } | { error: string }> {
+  // Sin cursor es la primera página (el respaldo de los chats empieza por ahí).
+  let r = await herramientaIcomfly(supabase, tienda.id, "listar_conversaciones_recientes", siguiente ? { limite: 100, siguiente } : { limite: 100 });
+  if ("error" in r) r = await herramientaIcomfly(supabase, tienda.id, "listar_conversaciones_recientes", siguiente ? { limite: LIMITE_SEGURO, siguiente } : { limite: LIMITE_SEGURO });
   if ("error" in r) return { error: "iComfly no entregó más chats." };
   const chats = [...recientesDe(r.datos, ahora).values()]
     .map(
