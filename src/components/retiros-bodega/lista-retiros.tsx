@@ -5,15 +5,16 @@ import { useState, useSyncExternalStore, useTransition } from "react";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { Campo } from "@/components/ui/campo-ficha";
-import { anilloFoco, fieldClass } from "@/components/ui/field";
+import { anilloFoco, fieldClass, labelClassSm } from "@/components/ui/field";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaCrear } from "@/components/ui/ficha-crear";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
-import { editarRetiro, enlacesDeRetiro, prepararSubidaRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
+import { editarRetiro, enlacesDeRetiro, prepararSubidaRetiro, quitarArchivoRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
 import { CalendarioIcon, EnvioIcon, FlechaArribaIcon, InventarioIcon } from "@/lib/nav-icons";
 import { Tooltip } from "@/components/ui/tooltip";
-import { archivoAdmitido, BUCKET_RETIROS, etiquetaTipo, MAX_NOTA, MAX_TITULO, TIPOS_RETIRO } from "@/lib/retiros-bodega/reglas";
+import { Ventana } from "@/components/ui/ventana";
+import { archivoAdmitido, BUCKET_RETIROS, etiquetaTipo, MAX_ARCHIVOS_RETIRO, MAX_NOTA, MAX_TITULO, TIPOS_RETIRO } from "@/lib/retiros-bodega/reglas";
 import { supabase } from "@/lib/supabase/client";
 import type { DefTabla } from "@/lib/tabla/motor";
 import type { NombreFilas } from "@/lib/tabla/pie";
@@ -28,6 +29,8 @@ export interface FilaRetiro {
   fecha: string | null;
   archivoNombre: string;
   archivoTipo: "pdf" | "imagen";
+  /** Los demás archivos del retiro (el principal es el de arriba). */
+  archivosExtra: { id: string; nombre: string; tipo: "pdf" | "imagen" }[];
   creadoPor: string | null;
   creadoEn: string;
   /** Editar y quitar. */
@@ -37,18 +40,17 @@ export interface FilaRetiro {
 const num = (n: number) => `RET-${String(n).padStart(4, "0")}`;
 const dia = (f: string) => new Date(`${f}T12:00:00Z`).toLocaleDateString("es-PA", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-/** Ver, descargar y (si puede) editar y quitar. El enlace se pide al pulsar: vale una hora. */
-function Acciones({ f, desdeDespacho }: { f: FilaRetiro; desdeDespacho: boolean }) {
+const BOTON = `inline-flex min-h-8 cursor-pointer items-center rounded-md border border-border-control bg-card px-2.5 text-xs font-semibold hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
+
+/** Ver y descargar un archivo del retiro (el principal o, con `archivoId`, uno de los agregados). El enlace se pide al pulsar: vale una hora. */
+function useAbrirArchivo(retiroId: string) {
   const { mostrarToast } = useToast();
-  const router = useRouter();
   const [trabajando, empezar] = useTransition();
-  const [confirmando, setConfirmando] = useState(false);
-  const boton = `inline-flex min-h-8 cursor-pointer items-center rounded-md border border-border-control bg-card px-2.5 text-xs font-semibold hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
-  const abrir = (como: "ver" | "descargar") => {
+  const abrir = (como: "ver" | "descargar", archivoId?: string) => {
     // La pestaña se abre antes de pedir el enlace: después de una espera el navegador la bloquearía.
     const ventana = como === "ver" ? window.open("", "_blank") : null;
     empezar(async () => {
-      const r = await enlacesDeRetiro(f.id).catch(() => ({ error: "No se pudo abrir el archivo." }));
+      const r = await enlacesDeRetiro(retiroId, archivoId).catch(() => ({ error: "No se pudo abrir el archivo." }));
       if ("error" in r) {
         ventana?.close();
         return mostrarToast(r.error, "destructive");
@@ -59,14 +61,65 @@ function Acciones({ f, desdeDespacho }: { f: FilaRetiro; desdeDespacho: boolean 
       } else window.location.href = r.descargar;
     });
   };
+  return { abrir, trabajando };
+}
+
+/** Todos los archivos de un retiro con varios, cada uno con su Ver y su Descargar. */
+function ArchivosDelRetiro({ f }: { f: FilaRetiro }) {
+  const [abierto, setAbierto] = useState(false);
+  const { abrir, trabajando } = useAbrirArchivo(f.id);
+  const todos = [{ id: undefined as string | undefined, nombre: f.archivoNombre, tipo: f.archivoTipo }, ...f.archivosExtra.map((a) => ({ id: a.id as string | undefined, nombre: a.nombre, tipo: a.tipo }))];
+  return (
+    <>
+      <button type="button" onClick={() => setAbierto(true)} aria-label={`Ver los ${todos.length} archivos de ${num(f.numero)}`} className={BOTON}>
+        Archivos ({todos.length})
+      </button>
+      <Ventana abierto={abierto} alCerrar={() => setAbierto(false)} titulo={`Archivos de ${num(f.numero)}`} ancho="md">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {todos.map((a) => (
+            <li key={a.id ?? "principal"} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-sm font-medium" title={a.nombre}>{a.nombre}</span>
+                <span className="text-[11px] text-muted-foreground">{a.tipo === "pdf" ? "PDF" : "Imagen"}</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <button type="button" disabled={trabajando} onClick={() => abrir("ver", a.id)} aria-label={`Ver ${a.nombre}`} className={BOTON}>
+                  Ver
+                </button>
+                <button type="button" disabled={trabajando} onClick={() => abrir("descargar", a.id)} aria-label={`Descargar ${a.nombre}`} className={BOTON}>
+                  Descargar
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Ventana>
+    </>
+  );
+}
+
+/** Ver, descargar y (si puede) editar y quitar. Con varios archivos, «Archivos (N)» los lista todos. */
+function Acciones({ f, desdeDespacho }: { f: FilaRetiro; desdeDespacho: boolean }) {
+  const { mostrarToast } = useToast();
+  const router = useRouter();
+  const [trabajando, empezar] = useTransition();
+  const [confirmando, setConfirmando] = useState(false);
+  const { abrir, trabajando: abriendo } = useAbrirArchivo(f.id);
+  const boton = BOTON;
   return (
     <span className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <button type="button" disabled={trabajando} onClick={() => abrir("ver")} aria-label={`Ver ${num(f.numero)}`} className={boton}>
-        Ver
-      </button>
-      <button type="button" disabled={trabajando} onClick={() => abrir("descargar")} aria-label={`Descargar ${num(f.numero)}`} className={boton}>
-        Descargar
-      </button>
+      {f.archivosExtra.length ? (
+        <ArchivosDelRetiro f={f} />
+      ) : (
+        <>
+          <button type="button" disabled={abriendo} onClick={() => abrir("ver")} aria-label={`Ver ${num(f.numero)}`} className={boton}>
+            Ver
+          </button>
+          <button type="button" disabled={abriendo} onClick={() => abrir("descargar")} aria-label={`Descargar ${num(f.numero)}`} className={boton}>
+            Descargar
+          </button>
+        </>
+      )}
       {f.puedeCambiar && !confirmando && <EditarRetiro f={f} desdeDespacho={desdeDespacho} clase={boton} />}
       {f.puedeCambiar &&
         (confirmando ? (
@@ -100,6 +153,33 @@ function Acciones({ f, desdeDespacho }: { f: FilaRetiro; desdeDespacho: boolean 
   );
 }
 
+/** Un archivo agregado al retiro, dentro de «Editar»: se puede quitar (el principal se cambia con el campo de arriba). */
+function ArchivoExtraEditable({ retiroId, archivo }: { retiroId: string; archivo: FilaRetiro["archivosExtra"][number] }) {
+  const router = useRouter();
+  const { mostrarToast } = useToast();
+  const [quitando, empezar] = useTransition();
+  return (
+    <li className="flex items-center justify-between gap-2 text-xs">
+      <span className="min-w-0 truncate" title={archivo.nombre}>{archivo.nombre}</span>
+      <button
+        type="button"
+        disabled={quitando}
+        aria-label={`Quitar el archivo ${archivo.nombre}`}
+        onClick={() =>
+          empezar(async () => {
+            const r = await quitarArchivoRetiro(retiroId, archivo.id).catch(() => ({ error: "No se pudo quitar el archivo." }));
+            if ("error" in r) mostrarToast(r.error, "destructive");
+            else router.refresh();
+          })
+        }
+        className={`${BOTON} shrink-0`}
+      >
+        Quitar
+      </button>
+    </li>
+  );
+}
+
 /** La ficha para corregir un retiro ya subido: viene llena; el archivo solo se toca si se elige otro. */
 function EditarRetiro({ f, desdeDespacho, clase }: { f: FilaRetiro; desdeDespacho: boolean; clase: string }) {
   const router = useRouter();
@@ -128,6 +208,19 @@ function EditarRetiro({ f, desdeDespacho, clase }: { f: FilaRetiro; desdeDespach
           <Campo etiqueta="Cambiar el PDF o la imagen (opcional)" id="campo-archivo-editar">
             <input id="campo-archivo-editar" name="archivo" type="file" accept="application/pdf,image/*" className={`${fieldClass} w-full`} />
             <span className="text-xs break-all text-muted-foreground">Ahora: {f.archivoNombre}</span>
+          </Campo>
+          {f.archivosExtra.length > 0 && (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className={labelClassSm}>Otros archivos del retiro</span>
+              <ul aria-label="Otros archivos del retiro" className="m-0 flex list-none flex-col gap-1.5 p-0">
+                {f.archivosExtra.map((a) => (
+                  <ArchivoExtraEditable key={a.id} retiroId={f.id} archivo={a} />
+                ))}
+              </ul>
+            </div>
+          )}
+          <Campo etiqueta="Agregar más archivos (opcional)" id="campo-mas-editar">
+            <input id="campo-mas-editar" name="mas" type="file" multiple accept="application/pdf,image/*" className={`${fieldClass} w-full`} />
           </Campo>
           <Campo etiqueta="Título (opcional)" id="campo-titulo-editar">
             <input id="campo-titulo-editar" name="titulo" type="text" maxLength={MAX_TITULO} autoComplete="off" defaultValue={f.titulo ?? ""} className={`${fieldClass} w-full`} />
@@ -222,7 +315,10 @@ const columnas = (desdeDespacho: boolean): ColumnaTabla<FilaRetiro>[] => [
     render: (f) => (
       <span className="flex max-w-[14rem] flex-col leading-tight">
         <span className="truncate" title={f.archivoNombre}>{f.archivoNombre}</span>
-        <span className="text-[11px] text-muted-foreground">{f.archivoTipo === "pdf" ? "PDF" : "Imagen"}</span>
+        <span className="text-[11px] text-muted-foreground">
+          {f.archivoTipo === "pdf" ? "PDF" : "Imagen"}
+          {f.archivosExtra.length > 0 && ` · +${f.archivosExtra.length} ${f.archivosExtra.length === 1 ? "archivo más" : "archivos más"}`}
+        </span>
       </span>
     ),
   },
@@ -233,7 +329,7 @@ const columnas = (desdeDespacho: boolean): ColumnaTabla<FilaRetiro>[] => [
 const DEF: DefTabla<FilaRetiro> = {
   clave: "retiros-bodega",
   campos: [
-    { id: "buscar", etiqueta: "Buscar", tipo: "texto", sinCsv: true, valor: (f) => [num(f.numero), f.titulo, f.nota, f.archivoNombre, f.creadoPor].filter(Boolean).join(" ") },
+    { id: "buscar", etiqueta: "Buscar", tipo: "texto", sinCsv: true, valor: (f) => [num(f.numero), f.titulo, f.nota, f.archivoNombre, ...f.archivosExtra.map((a) => a.nombre), f.creadoPor].filter(Boolean).join(" ") },
     { id: "tipo", etiqueta: "De", tipo: "seleccion", valores: (f) => [f.tipo], opciones: () => TIPOS_RETIRO.map((t) => ({ valor: t.valor, etiqueta: t.etiqueta })), agrupable: true },
     { id: "fecha", etiqueta: "Fecha del retiro", tipo: "fecha", valor: (f) => f.fecha },
   ],
@@ -251,28 +347,41 @@ async function subirArchivo(archivo: File): Promise<{ ruta: string } | { error: 
   return { ruta: permiso.ruta };
 }
 
-/** El archivo elegido en el formulario, si hay uno. */
-const elegido = (datos: FormData): File | null => {
-  const a = datos.get("archivo");
-  return a instanceof File && a.size > 0 ? a : null;
-};
+/** Los archivos elegidos en un campo del formulario (puede traer varios). */
+const elegidos = (datos: FormData, campo: string): File[] => datos.getAll(campo).filter((a): a is File => a instanceof File && a.size > 0);
 
-/** Sube el archivo y después registra el retiro. */
+/** Sube varios archivos uno tras otro; se detiene en el primero que falle y dice cuál. */
+async function subirVarios(archivos: File[]): Promise<{ subidos: { ruta: string; nombre: string }[] } | { error: string }> {
+  const subidos: { ruta: string; nombre: string }[] = [];
+  for (const a of archivos) {
+    const s = await subirArchivo(a);
+    if ("error" in s) return { error: archivos.length > 1 ? `${a.name}: ${s.error}` : s.error };
+    subidos.push({ ruta: s.ruta, nombre: a.name });
+  }
+  return { subidos };
+}
+
+/** Sube los archivos y después registra el retiro: el primero es el principal y los demás van con él. */
 async function subir(datos: FormData, desdeDespacho: boolean): Promise<{ error?: string }> {
-  const archivo = elegido(datos);
-  if (!archivo) return { error: "Elige el PDF o la imagen de la orden." };
-  const s = await subirArchivo(archivo);
+  const archivos = elegidos(datos, "archivo");
+  if (!archivos.length) return { error: "Elige el PDF o la imagen de la orden." };
+  if (archivos.length > MAX_ARCHIVOS_RETIRO) return { error: `Elige hasta ${MAX_ARCHIVOS_RETIRO} archivos por retiro.` };
+  const s = await subirVarios(archivos);
   if ("error" in s) return s;
-  const r = await registrarRetiro({ ruta: s.ruta, nombre: archivo.name, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), desdeDespacho });
+  const [principal, ...extras] = s.subidos;
+  const r = await registrarRetiro({ ruta: principal.ruta, nombre: principal.nombre, extras, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), desdeDespacho });
   return "error" in r ? { error: r.error } : {};
 }
 
-/** Guarda la edición de un retiro; el archivo solo se sube si se eligió otro. */
+/** Guarda la edición de un retiro; el archivo principal solo se sube si se eligió otro, y los archivos nuevos se suman a los que ya tiene. */
 async function guardarCambios(id: string, datos: FormData, desdeDespacho: boolean): Promise<{ error?: string }> {
-  const archivo = elegido(datos);
+  const archivo = elegidos(datos, "archivo")[0] ?? null;
+  const masElegidos = elegidos(datos, "mas");
   const s = archivo ? await subirArchivo(archivo) : null;
   if (s && "error" in s) return s;
-  const r = await editarRetiro({ id, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), ruta: s?.ruta, nombre: archivo?.name, desdeDespacho });
+  const m = await subirVarios(masElegidos);
+  if ("error" in m) return m;
+  const r = await editarRetiro({ id, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), ruta: s?.ruta, nombre: archivo?.name, mas: m.subidos, desdeDespacho });
   return "error" in r ? { error: r.error } : {};
 }
 
@@ -316,8 +425,8 @@ export function ListaRetiros({ filas, puedeSubir, desdeDespacho }: { filas: Fila
                     ))}
                   </select>
                 </Campo>
-                <Campo etiqueta="PDF o imagen de la orden" id="campo-archivo-retiro" obligatorio faltante={faltante}>
-                  <input id="campo-archivo-retiro" name="archivo" type="file" required accept="application/pdf,image/*" aria-invalid={invalido("campo-archivo-retiro")} className={`${fieldClass} w-full`} />
+                <Campo etiqueta="PDF o imágenes de la orden" id="campo-archivo-retiro" obligatorio faltante={faltante}>
+                  <input id="campo-archivo-retiro" name="archivo" type="file" required multiple accept="application/pdf,image/*" aria-invalid={invalido("campo-archivo-retiro")} className={`${fieldClass} w-full`} />
                 </Campo>
                 <Campo etiqueta="Título (opcional)" id="campo-titulo-retiro">
                   <input id="campo-titulo-retiro" name="titulo" type="text" maxLength={MAX_TITULO} autoComplete="off" placeholder="Ej.: Retiro de la semana del 15" className={`${fieldClass} w-full`} />

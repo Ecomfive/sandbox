@@ -4,6 +4,8 @@ export const BUCKET_RETIROS = "despacho-retiros";
 export const MAX_BYTES_RETIRO = 15 * 1024 * 1024;
 export const MAX_TITULO = 120;
 export const MAX_NOTA = 500;
+/** Los archivos de un retiro: el principal más los que se le agregan (28 dic 2026, migración 1239). */
+export const MAX_ARCHIVOS_RETIRO = 10;
 
 export type TipoRetiro = "deposito_externo" | "propio";
 export const TIPOS_RETIRO: { valor: TipoRetiro; etiqueta: string }[] = [
@@ -62,4 +64,27 @@ export function cambiosDeRetiro(antes: DatosRetiro, despues: DatosRetiro): strin
 export function archivoAdmitido(f: { size: number; type: string; name: string }): boolean {
   if (f.size <= 0 || f.size > MAX_BYTES_RETIRO) return false;
   return f.type === "application/pdf" || f.type.startsWith("image/") || (f.type === "" && /\.(pdf|jpe?g|png|webp|gif)$/i.test(f.name));
+}
+
+export interface ArchivoSubido {
+  ruta: string;
+  nombre: string;
+}
+
+/**
+ * Los archivos extra que llegan del navegador (ruta y nombre de cada uno): solo rutas válidas, sin repetir entre sí ni con el archivo principal, y sin pasar del máximo del retiro
+ * (el principal cuenta). null si algo no sirve: así nunca se guarda a medias una lista torcida.
+ */
+export function leerArchivosExtra(v: unknown, principal: string | null, yaTiene = 0): ArchivoSubido[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) return null;
+  const vistas = new Set<string>(principal ? [principal] : []);
+  const salida: ArchivoSubido[] = [];
+  for (const a of v) {
+    const ruta = (a as { ruta?: unknown } | null)?.ruta;
+    if (!rutaDeRetiroValida(ruta) || vistas.has(ruta)) return null;
+    vistas.add(ruta);
+    salida.push({ ruta, nombre: limpiarTexto((a as { nombre?: unknown }).nombre, 200) ?? "orden" });
+  }
+  return yaTiene + (principal ? 1 : 0) + salida.length > MAX_ARCHIVOS_RETIRO ? null : salida;
 }

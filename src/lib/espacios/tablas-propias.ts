@@ -63,6 +63,7 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "despacho_pistoleo",
   "despacho_repartidores",
   "despacho_retiros_bodega",
+  "despacho_retiros_bodega_archivos",
   "despacho_semanas",
   "drop_competencia_alertas",
   "drop_competencia_busquedas",
