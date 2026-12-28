@@ -73,6 +73,25 @@ export function parametrosConObligatorios(esquema: unknown): string[] {
   return Object.keys(e.properties).map((k) => `${k.slice(0, 40)}${obligatorios.has(k) ? "*" : ""}`);
 }
 
+/**
+ * Cada parámetro de una función con su tipo, los valores que admite (si el esquema los lista) y su descripción, para saber qué significa uno como `solo` sin adivinar. Solo texto del esquema que
+ * entrega el conector (nada de datos de clientes); cada parte va recortada.
+ */
+export function detalleDeParametros(esquema: unknown, maximo = 8): string {
+  const e = (esObjeto(esquema) ? esquema : {}) as { properties?: unknown };
+  if (!esObjeto(e.properties)) return "";
+  return Object.entries(e.properties as Record<string, unknown>)
+    .slice(0, maximo)
+    .map(([nombre, def]) => {
+      const d = (esObjeto(def) ? def : {}) as { type?: unknown; enum?: unknown; description?: unknown };
+      const tipo = typeof d.type === "string" ? d.type : "";
+      const valores = Array.isArray(d.enum) ? `: ${d.enum.slice(0, 12).map((v) => String(v).slice(0, 30)).join("|")}` : "";
+      const nota = typeof d.description === "string" ? ` — ${d.description.replace(/\s+/g, " ").trim().slice(0, 160)}` : "";
+      return `${nombre.slice(0, 40)} (${tipo}${valores})${nota}`;
+    })
+    .join("; ");
+}
+
 export interface Etiqueta {
   id: number | null;
   nombre: string;

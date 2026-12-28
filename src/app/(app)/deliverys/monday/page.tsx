@@ -15,11 +15,14 @@ import { requireModulo } from "@/lib/auth";
 import { ayudaDelEspacio } from "@/lib/ayuda/ayuda-del-espacio";
 import { CLAVE_GUIA_OPERACION, enlaceManual, SECCION_MANUAL } from "@/lib/finanzas/estado-sistema";
 import { META_CON_ESTADO, pesoCausas, porDimension, resumenPorMes, textosSinCausa, type FilaDimension } from "@/lib/monday/causas";
-import { cargarCausas, cargarConfigMonday, cargarDespachos } from "@/lib/monday/cargar";
+import { cargarCausas, cargarConfigMonday, cargarDespachos, cargarTablerosMonday } from "@/lib/monday/cargar";
+import { conProblema, filasDeConexion } from "@/lib/monday/conexion";
+import { comprobarConexionMonday } from "@/lib/monday/conexion-servidor";
 import { grupoDeEstado } from "@/lib/monday/columnas";
 import { mondayConfigurado } from "@/lib/monday/sincronizar";
 import { administraIntegraciones } from "@/lib/quickbooks/permiso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { ConexionMonday } from "./conexion-monday";
 import { CatalogoCausas, ConfigTablero, EstadosTablero, LeerMondayAhora } from "./controles-monday";
 
 export const metadata = { title: "Monday" };
@@ -71,7 +74,20 @@ export default async function MondayPage({ searchParams }: { searchParams: Promi
       </Pagina>
     );
   }
-  const despachos = await cargarDespachos(supabase, desde, mesEnCurso, causas);
+  const verConexion = administra && token;
+  const [despachos, tableros] = await Promise.all([cargarDespachos(supabase, desde, mesEnCurso, causas), verConexion ? cargarTablerosMonday(supabase) : Promise.resolve([])]);
+  // Con qué usuario lee el sistema y qué tableros le entrega Monday (un minuto en memoria): un tablero privado al que ese usuario no pertenece no da error, no llega.
+  const conexion = verConexion
+    ? await comprobarConexionMonday([config.tableroId, ...tableros.filter((t) => t.activo).map((t) => t.id)].filter((x): x is string => Boolean(x)).sort().join(","))
+    : null;
+  const filasConexion = conexion
+    ? filasDeConexion(
+        config.tableroId ? { id: config.tableroId, nombre: config.tableroNombre ?? "", items: config.items, ultimaLectura: config.ultimaLectura, ultimoError: config.ultimoError } : null,
+        tableros,
+        conexion.visibles
+      )
+    : [];
+  const conProblemas = conProblema(filasConexion);
   const lista = "error" in despachos ? [] : despachos;
   const meses = Array.from({ length: n }, (_, i) => sumarMeses(desde, i));
   const resumen = resumenPorMes(lista, hoy);
@@ -159,6 +175,11 @@ export default async function MondayPage({ searchParams }: { searchParams: Promi
         </Aviso>
       )}
       {"error" in despachos && <Aviso tono="error">{despachos.error}</Aviso>}
+      {conProblemas.length > 0 && (
+        <Aviso tono="error">
+          {conProblemas.length === 1 ? "Un tablero de Monday no se está leyendo bien" : `${conProblemas.length} tableros de Monday no se están leyendo bien`}: {conProblemas.map((f) => f.nombre).join(", ")}. El detalle está en «Conexión con Monday», más abajo.
+        </Aviso>
+      )}
 
       <FilaKpiAF4>
         <KpiAF4 titulo="Despachados" valor={entero(tot.despachados)} subtexto={`${entero(config.items)} ítems en el tablero`} />
@@ -238,6 +259,8 @@ export default async function MondayPage({ searchParams }: { searchParams: Promi
           <EstadosTablero estados={estados} puedeEditar={puedeEditar} />
         </MarcoAF4>
       )}
+
+      {conexion && <ConexionMonday conexion={conexion} filas={filasConexion} />}
 
       {administra && token && (
         <MarcoAF4 id="titulo-monday-tablero" titulo="Tablero" detalle={config.tableroNombre ?? undefined}>

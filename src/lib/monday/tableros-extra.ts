@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizar } from "../finanzas/clasificacion";
 import { COLUMNA_GRUPO, COLUMNA_NOMBRE, completarMapeo, CONSULTA_COLUMNAS, CONSULTA_PRIMERA, CONSULTA_SIGUIENTE, consultaPrimeraDesde, ITEMS_POR_PAGINA, cambioDesde, despachoDeItem, faltaCompletar, leerColumnas, leerMapeo, leerPagina, leerReglasEstado, sugerirMapeo, type ColumnaTablero, type MapeoColumnas } from "./columnas";
 import { consultarMonday, guardarDespachos, mondayConfigurado } from "./sincronizar";
+import { MENSAJE_SIN_TABLERO, tableroEntregado } from "./conexion";
 import { CONSULTA_ESPACIOS, CONSULTA_TABLEROS_DEL_ESPACIO, PAGINAS_MAXIMAS, espaciosDe, nuevosDeRepartidor, tablerosDe, type TableroDeMonday } from "./descubrir-tableros";
 
 /**
@@ -132,6 +133,8 @@ export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite:
         // un centenar por tablero), así que leerlos todos cuesta una página.
         const completa = esTableroDeDevoluciones(t.nombre);
         const json = primera ? await consultarMonday(completa ? CONSULTA_PRIMERA : consultaPrimeraDesde(t.cursor_actualizado), { ids: [t.tablero_id], limit: ITEMS_POR_PAGINA }) : await consultarMonday(CONSULTA_SIGUIENTE, { cursor, limit: ITEMS_POR_PAGINA });
+        // Sin acceso a un tablero privado Monday contesta bien pero sin el tablero: antes eso se leía como «0 ítems» y no se veía (28 dic 2026).
+        if (primera && !tableroEntregado(json)) throw new Error(MENSAJE_SIN_TABLERO);
         primera = false;
         const pagina = leerPagina(json);
         const cambiados = completa ? pagina.items : pagina.items.filter((i) => cambioDesde(i, t.cursor_actualizado));
