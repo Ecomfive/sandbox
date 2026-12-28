@@ -26,6 +26,16 @@ test("una herramienta sin parámetro de leído sirve para marcar leído, no para
   assert.ok("error" in r);
 });
 
+test("para no leído se prefiere una función propia y no pide nada más", () => {
+  const lista = [h("marcar_chat_leido", { conversation_id: {} }), h("marcar_chat_no_leido", { conversation_id: {} })];
+  assert.equal(herramientaMarcarLeido(lista, false)?.name, "marcar_chat_no_leido");
+  assert.equal(herramientaMarcarLeido(lista, true)?.name, "marcar_chat_leido");
+  assert.deepEqual(armarMarcarLeido(lista[1], { conversacionId: 7, leido: false }), { args: { conversation_id: 7 } });
+  assert.ok("error" in armarMarcarLeido(lista[1], { conversacionId: 7, leido: true }));
+  // Sin función propia, la misma de leído si trae un parámetro.
+  assert.equal(herramientaMarcarLeido([h("marcar_chat_leido", { conversation_id: {}, leido: {} })], false)?.name, "marcar_chat_leido");
+});
+
 test("si el esquema no dice a qué chat, el error nombra sus parámetros", () => {
   const r = armarMarcarLeido(h("marcar_chat_leido", { foo: {}, bar: {} }), { conversacionId: 7, leido: true });
   assert.ok("error" in r && /foo, bar/.test(r.error));
