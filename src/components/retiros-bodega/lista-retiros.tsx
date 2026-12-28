@@ -10,7 +10,7 @@ import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaCrear } from "@/components/ui/ficha-crear";
 import { Seccion } from "@/components/ui/seccion-ficha";
 import { useToast } from "@/components/ui/toast";
-import { editarRetiro, enlacesDeRetiro, prepararSubidaRetiro, quitarArchivoRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
+import { editarRetiro, enlacesDeRetiro, enlacesDeTodoElRetiro, prepararSubidaRetiro, quitarArchivoRetiro, quitarRetiro, registrarRetiro } from "@/app/(app)/retiros-bodega/actions";
 import { CalendarioIcon, EnvioIcon, FlechaArribaIcon, InventarioIcon } from "@/lib/nav-icons";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Ventana } from "@/components/ui/ventana";
@@ -64,10 +64,85 @@ function useAbrirArchivo(retiroId: string) {
   return { abrir, trabajando };
 }
 
-/** Todos los archivos de un retiro con varios, cada uno con su Ver y su Descargar. */
+/** Una foto pasada a JPEG, ya enderezada (las del celular vienen giradas con una marca que el PDF no entiende) y sin pasar de 2200 puntos de lado. */
+async function fotoComoJpeg(foto: Blob): Promise<Uint8Array> {
+  const imagen = await createImageBitmap(foto, { imageOrientation: "from-image" });
+  const escala = Math.min(1, 2200 / Math.max(imagen.width, imagen.height));
+  const lienzo = document.createElement("canvas");
+  lienzo.width = Math.max(1, Math.round(imagen.width * escala));
+  lienzo.height = Math.max(1, Math.round(imagen.height * escala));
+  const pincel = lienzo.getContext("2d")!;
+  // Lo transparente queda blanco, no negro.
+  pincel.fillStyle = "#fff";
+  pincel.fillRect(0, 0, lienzo.width, lienzo.height);
+  pincel.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+  imagen.close();
+  const jpeg = await new Promise<Blob | null>((listo) => lienzo.toBlob(listo, "image/jpeg", 0.9));
+  if (!jpeg) throw new Error("No se pudo convertir la imagen.");
+  return new Uint8Array(await jpeg.arrayBuffer());
+}
+
+/** «Ver todos seguidos» y «Descargar todo»: arma en el navegador un solo PDF con todos los archivos del retiro (28 dic 2026). */
+function useTodoElRetiro(f: FilaRetiro) {
+  const { mostrarToast } = useToast();
+  const [armando, setArmando] = useState<"ver" | "descargar" | null>(null);
+  const armar = async (como: "ver" | "descargar") => {
+    if (armando) return;
+    // La pestaña se abre antes de armar el PDF: después de una espera el navegador la bloquearía.
+    const ventana = como === "ver" ? window.open("", "_blank") : null;
+    if (ventana) ventana.document.body.textContent = "Juntando los archivos…";
+    setArmando(como);
+    try {
+      const r = await enlacesDeTodoElRetiro(f.id);
+      if ("error" in r) throw new Error(r.error);
+      const { unirEnPdf } = await import("@/lib/retiros-bodega/unir-pdf");
+      const sinBajar: string[] = [];
+      const leidos = await Promise.all(
+        r.archivos.map(async (a) => {
+          try {
+            const respuesta = await fetch(a.url);
+            if (!respuesta.ok) throw new Error();
+            const blob = await respuesta.blob();
+            return { nombre: a.nombre, tipo: a.tipo, bytes: a.tipo === "pdf" ? new Uint8Array(await blob.arrayBuffer()) : await fotoComoJpeg(blob) };
+          } catch {
+            sinBajar.push(a.nombre);
+            return null;
+          }
+        }),
+      );
+      const unido = await unirEnPdf(leidos.filter((x) => x !== null));
+      const fallidos = [...sinBajar, ...unido.fallidos];
+      if (!unido.paginas) throw new Error("No se pudo leer ninguno de los archivos: ábrelos uno por uno.");
+      if (fallidos.length) mostrarToast(`Quedó por fuera: ${fallidos.join(", ")}. Ábrelo aparte con «Ver».`, "destructive");
+      const url = URL.createObjectURL(new Blob([unido.bytes as BlobPart], { type: "application/pdf" }));
+      if (ventana) {
+        ventana.opener = null;
+        ventana.location.href = url;
+      } else {
+        const enlace = document.createElement("a");
+        enlace.href = url;
+        enlace.download = `${num(f.numero)}_todos.pdf`;
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+      }
+      // La pestaña abierta sigue leyendo el PDF: se suelta al rato.
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
+    } catch (e) {
+      ventana?.close();
+      mostrarToast(e instanceof Error && e.message ? e.message : "No se pudieron juntar los archivos.", "destructive");
+    } finally {
+      setArmando(null);
+    }
+  };
+  return { armar, armando };
+}
+
+/** Todos los archivos de un retiro con varios: juntos (verlos seguidos o descargarlos de una vez) y cada uno con su Ver y su Descargar. */
 function ArchivosDelRetiro({ f }: { f: FilaRetiro }) {
   const [abierto, setAbierto] = useState(false);
   const { abrir, trabajando } = useAbrirArchivo(f.id);
+  const { armar, armando } = useTodoElRetiro(f);
   const todos = [{ id: undefined as string | undefined, nombre: f.archivoNombre, tipo: f.archivoTipo }, ...f.archivosExtra.map((a) => ({ id: a.id as string | undefined, nombre: a.nombre, tipo: a.tipo }))];
   return (
     <>
@@ -75,6 +150,14 @@ function ArchivosDelRetiro({ f }: { f: FilaRetiro }) {
         Archivos ({todos.length})
       </button>
       <Ventana abierto={abierto} alCerrar={() => setAbierto(false)} titulo={`Archivos de ${num(f.numero)}`} ancho="md">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button type="button" disabled={armando !== null} onClick={() => armar("ver")} className={`${BOTON} !border-primario !bg-primario text-white`}>
+            {armando === "ver" ? "Juntando…" : "Ver todos seguidos"}
+          </button>
+          <button type="button" disabled={armando !== null} onClick={() => armar("descargar")} className={BOTON}>
+            {armando === "descargar" ? "Juntando…" : "Descargar todo en un PDF"}
+          </button>
+        </div>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {todos.map((a) => (
             <li key={a.id ?? "principal"} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
