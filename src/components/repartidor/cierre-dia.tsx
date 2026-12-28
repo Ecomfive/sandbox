@@ -12,6 +12,9 @@ import { ElegirClave } from "./elegir-clave";
 import { NavRepartidor, consultaDia } from "./piezas";
 import { AVISO_VISTA, useVistaPanel } from "./vista";
 
+/** Solo en el Espacio 1 (ClickSi es otra empresa, cliente de fulfillment). */
+const NOTA_CLICKSI = "ClickSi siempre va en su propio depósito: es otra empresa.";
+
 /**
  * «Cierre del día» (pantalla 5 del prototipo aprobado): lo que hay que resolver, el efectivo a depositar por tienda (cada una con la foto de su
  * depósito), los pagos digitales por tienda, su pago de envíos (entregados + fallidos con evidencia) y «Enviar cierre a Soporte».
@@ -25,6 +28,7 @@ export function CierreDia({
   diaTexto,
   resumen,
   cierre,
+  principal,
 }: {
   nombreCompleto: string;
   nombre: string;
@@ -35,13 +39,15 @@ export function CierreDia({
   diaTexto: string;
   resumen: ResumenCierre;
   cierre: CierreGuardado | null;
+  /** En el Espacio 1: Oferfy y Kenku pueden ir en un depósito y ClickSi va aparte. En otro espacio, un depósito por tienda. */
+  principal: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const { soloVista } = useVistaPanel();
   const [depositos, setDepositos] = useState<Record<string, File | null>>({});
   // Oferfy y Kenku en un solo depósito (28 dic 2026): se ofrece si cobró efectivo de las dos.
-  const sePuedeJunto = TIENDAS_DEPOSITO_JUNTO.every((t) => resumen.efectivo.some((e) => e.tienda === t));
+  const sePuedeJunto = principal && TIENDAS_DEPOSITO_JUNTO.every((t) => resumen.efectivo.some((e) => e.tienda === t));
   const [junto, setJunto] = useState(sePuedeJunto && (cierre ? cierre.depositos.some((d) => d.junto) : false));
   const [primera, segunda] = TIENDAS_DEPOSITO_JUNTO;
   const [enviando, setEnviando] = useState(false);
@@ -187,7 +193,7 @@ export function CierreDia({
             );
           })}
           <span className="text-xs text-[#636363]">
-            Un depósito por tienda, cada uno con su foto{sePuedeJunto ? ` (${primera} y ${segunda} pueden ir juntos)` : ""}. ClickSi siempre va en su propio depósito: es otra empresa.
+            Un depósito por tienda, cada uno con su foto{sePuedeJunto ? ` (${primera} y ${segunda} pueden ir juntos)` : ""}.{principal ? ` ${NOTA_CLICKSI}` : ""}
           </span>
         </section>
 
