@@ -5,6 +5,7 @@ import {
   archivarPedidoInventario,
   cancelarPedidoInventario,
   crearPedidoInventario,
+  crearProductosNuevos,
   deshacerEntregaItemPedido,
   deshacerEntregaPedidoInventario,
   deshacerEnvioPedidoInventario,
@@ -180,6 +181,125 @@ export function NuevoPedido({ opciones, stock, bodegas }: { opciones: OpcionSkuM
           </button>
           <button type="submit" disabled={ocupado || !listo} className={PRINCIPAL}>
             {ocupado ? "Enviando…" : "Enviar solicitud"}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/** Lo manda inventario, no lo pidió despacho (migración 1243). */
+function EtiquetaNuevos({ p }: { p: PedidoInventario }) {
+  if (p.tipo !== "nuevos") return null;
+  return (
+    <span className="mt-0.5 inline-flex w-fit items-center rounded-full border border-primario/30 bg-card px-1.5 py-px text-[10.5px] font-semibold whitespace-nowrap text-primario" title="Lo manda inventario: despacho confirma lo que llegó">
+      Productos nuevos
+    </span>
+  );
+}
+
+/**
+ * Inventario: «+ Productos nuevos» (28 dic 2026, pedido de Dinora vía Jhokser): lo que recién llega y se lleva a despacho, para que despacho confirme lo que llegó y reporte novedades.
+ * Funciona como una solicitud pero al revés: se elige la bodega de donde sale y los productos con su cantidad (hasta lo que hay libre ahí).
+ */
+export function NuevosProductos({ opciones, stock, origenes }: { opciones: OpcionSkuMaestro[]; stock: Record<string, StockInventario>; origenes: { id: string; nombre: string }[] }) {
+  const [abierto, setAbierto] = useState(false);
+  const [siguiente, setSiguiente] = useState(1);
+  const [bodegaId, setBodegaId] = useState("");
+  const [lineas, setLineas] = useState<Linea[]>([{ clave: 0, sku: null, cantidad: "", nota: "" }]);
+  const { ocupado, correr } = useAccion();
+  const cambiar = (clave: number, c: Partial<Linea>) => setLineas((ls) => ls.map((l) => (l.clave === clave ? { ...l, ...c } : l)));
+  const reiniciar = () => {
+    setLineas([{ clave: 0, sku: null, cantidad: "", nota: "" }]);
+    setBodegaId("");
+    setAbierto(false);
+  };
+  const bodega = origenes.find((o) => o.id === bodegaId)?.nombre ?? null;
+  // Lo que hay libre de cada producto en la bodega elegida.
+  const hayDe = (l: Linea) => (l.sku && bodega ? (stock[l.sku.id]?.bodegas.find((b) => b.nombre === bodega)?.disponible ?? 0) : 0);
+  const listo = !!bodega && lineas.every((l) => l.sku && Number(l.cantidad) > 0 && hayDe(l) > 0 && Number(l.cantidad) <= hayDe(l));
+  if (!abierto)
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className={SECUNDARIO}>
+        + Productos nuevos
+      </button>
+    );
+  return (
+    <form
+      className="flex w-full flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        correr(() => crearProductosNuevos(bodegaId, lineas.map((l) => ({ skuId: l.sku?.id, cantidad: l.cantidad, nota: l.nota }))), reiniciar);
+      }}
+    >
+      <h2 className="m-0 text-sm font-semibold">Productos nuevos para despacho</h2>
+      <label className="flex w-full max-w-xs flex-col gap-1 text-sm">
+        <span className="font-medium">Sale de</span>
+        <select value={bodegaId} onChange={(e) => setBodegaId(e.target.value)} required className={fieldClass}>
+          <option value="" disabled>
+            Elige una bodega
+          </option>
+          {origenes.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.nombre}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ProveedorSkusMaestros opciones={opciones}>
+        <div className="flex flex-col gap-2">
+          {lineas.map((l, i) => (
+            <div key={l.clave} className="flex flex-wrap items-end gap-2">
+              <div className="flex min-w-[240px] flex-[3_1_300px] flex-col gap-1 text-sm">
+                {i === 0 && <span className="font-medium">Producto</span>}
+                <CampoSkuMaestro valor={l.sku?.id ?? null} alCambiar={(o) => cambiar(l.clave, { sku: o })} etiquetaAria={`Producto ${i + 1}`} placeholder="Escribe parte del nombre, el SKU o el N.º" claseContenedor="w-full" />
+              </div>
+              <label className="flex w-28 flex-col gap-1 text-sm">
+                <span className={i === 0 ? "font-medium" : "sr-only"}>Cantidad</span>
+                <input type="number" inputMode="numeric" min={1} max={l.sku && bodega ? Math.max(1, hayDe(l)) : undefined} step={1} disabled={!bodega || (!!l.sku && hayDe(l) <= 0)} value={l.cantidad} onChange={(e) => cambiar(l.clave, { cantidad: e.target.value })} className={fieldClass} />
+              </label>
+              <label className="flex min-w-[200px] flex-[2_1_240px] flex-col gap-1 text-sm">
+                <span className={i === 0 ? "font-medium" : "sr-only"}>
+                  Nota <span className="font-normal text-muted-foreground">(opcional)</span>
+                </span>
+                <input type="text" maxLength={300} value={l.nota} onChange={(e) => cambiar(l.clave, { nota: e.target.value })} placeholder="Ej.: llegó de China esta semana" className={fieldClass} />
+              </label>
+              <button
+                type="button"
+                aria-label={`Quitar producto ${i + 1}`}
+                disabled={lineas.length === 1}
+                onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))}
+                className={`${SECUNDARIO} min-w-9 px-0 text-muted-foreground`}
+              >
+                ×
+              </button>
+              {l.sku && bodega && (
+                <p className={`m-0 basis-full text-xs ${hayDe(l) <= 0 || Number(l.cantidad) > hayDe(l) ? "text-destructive" : "text-muted-foreground"}`}>
+                  Hay {hayDe(l).toLocaleString("es-PA")} libres en {bodega}.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </ProveedorSkusMaestros>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setLineas((ls) => [...ls, { clave: siguiente, sku: null, cantidad: "", nota: "" }]);
+            setSiguiente((n) => n + 1);
+          }}
+          disabled={lineas.length >= MAX_LINEAS}
+          className={SECUNDARIO}
+        >
+          + Otro producto
+        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={reiniciar} className={SECUNDARIO}>
+            Cerrar
+          </button>
+          <button type="submit" disabled={ocupado || !listo} className={PRINCIPAL}>
+            {ocupado ? "Enviando…" : "Enviar a despacho"}
           </button>
         </div>
       </div>
@@ -664,6 +784,7 @@ function FilasPedido({
     <td rowSpan={filasQueAbarca} className={`${TD_FIN} bg-primario-suave px-3 whitespace-nowrap`}>
       <span className="block font-semibold text-primario">{numeroPedido(p.numero)}</span>
       <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
+      <EtiquetaNuevos p={p} />
       <BodegaDelPedido p={p} hermanos={hermanos} />
       {alternar}
       {enProceso && cuantosEnProceso > 0 && (
@@ -687,6 +808,7 @@ function FilasPedido({
         <td className={`${TD_FIN} bg-primario-suave px-3 whitespace-nowrap`}>
           <span className="block font-semibold text-primario">{numeroPedido(p.numero)}</span>
           <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
+      <EtiquetaNuevos p={p} />
           <BodegaDelPedido p={p} hermanos={hermanos} />
           {alternar}
         </td>
@@ -1030,6 +1152,7 @@ function FilasInventario({
     <td rowSpan={filasQueAbarca} className={`${TD_FIN} bg-primario-suave px-3`}>
       <span className="block font-semibold whitespace-nowrap text-primario">{numeroPedido(p.numero)}</span>
       <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
+      <EtiquetaNuevos p={p} />
       <BodegaDelPedido p={p} hermanos={hermanos} />
       {!reducida && alternar}
       {!reducida && abierto && cuenta.pendiente < n && (
@@ -1141,6 +1264,7 @@ function FilasInventario({
         <td className={`${TD_FIN} bg-primario-suave px-3`}>
           <span className="block font-semibold whitespace-nowrap text-primario">{numeroPedido(p.numero)}</span>
           <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
+      <EtiquetaNuevos p={p} />
           {alternar}
         </td>
         <td colSpan={Math.max(1, columnas - 2)} className={`${TD_FIN} text-muted-foreground`}>

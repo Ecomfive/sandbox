@@ -10,6 +10,7 @@ import { detectarImagen } from "@/lib/seguridad/imagen";
 import { nombreArchivoSeguro, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { BUCKET_CAPTURAS_NOVEDAD, carpetaDeCapturas, revisarCapturas, type Captura } from "@/lib/pedidos-inventario/capturas-novedad";
 import { createServiceClient } from "@/lib/supabase/server";
+import { personasConModulos } from "@/lib/whatsapp/personas-crm";
 import { numeroTraslado } from "@/lib/wms/traslado";
 import { novedadDeItem } from "@/lib/pedidos-inventario/novedades";
 
@@ -22,6 +23,7 @@ const MODULO_INVENTARIO = "inventario-pedidos-despacho";
 const RUTAS = ["/inventario-despacho/solicitudes", "/inventario-pedidos-despacho"];
 const ES_UUID = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const SIN_MIGRACION = "Falta correr en Supabase la migración 0305 («Solicitud de inventario»).";
+const SIN_MIGRACION_TIPO = "Falta correr en Supabase la migración 1243 («Productos nuevos»).";
 const SIN_MIGRACION_ENVIOS = "Falta correr en Supabase la migración 0368 (confirmación de despacho).";
 const errorDeBase = (mensaje: string | undefined, porDefecto: string) => (!mensaje ? porDefecto : /despacho_(pedidos_inventario_envios|recibir_pedido|deshacer_recepcion)|schema cache/i.test(mensaje) ? SIN_MIGRACION_ENVIOS : mensaje.length < 220 ? mensaje : porDefecto);
 const nombreDe = (u: UsuarioActual) => (u.nombre || u.email || "Alguien").trim();
@@ -63,6 +65,28 @@ async function avisar(supabase: Supa, a: (string | null | undefined)[], u: Usuar
 async function quienesAtienden(supabase: Supa): Promise<string[]> {
   const { data } = await supabase.from("permisos_persona").select("perfil_id").eq("modulo", MODULO_INVENTARIO).eq("nivel", "edicion");
   return ((data ?? []) as { perfil_id: string }[]).map((r) => r.perfil_id);
+}
+
+/**
+ * Quienes reciben en despacho (28 dic 2026): quienes pueden modificar «Solicitud de inventario» de despacho, sin los administradores (para no llenarles la campana, como con quienes atienden en inventario).
+ * Para los pedidos de «Productos nuevos», que los manda inventario y confirma despacho.
+ */
+async function quienesRecibenEnDespacho(supabase: Supa): Promise<string[]> {
+  const personas = (await personasConModulos(supabase, [MODULO_DESPACHO]).catch(() => [])).filter((p) => !p.soloLectura);
+  if (!personas.length) return [];
+  const { data } = await supabase.from("perfiles").select("id, rol:roles(nombre)").in("id", personas.map((p) => p.id));
+  const admin = new Set(((data ?? []) as unknown as { id: string; rol: { nombre: string } | { nombre: string }[] | null }[]).filter((x) => /^admin/i.test((Array.isArray(x.rol) ? x.rol[0]?.nombre : x.rol?.nombre) ?? "")).map((x) => x.id));
+  return personas.map((p) => p.id).filter((id) => !admin.has(id));
+}
+
+/**
+ * A quién avisarle por un paso de un pedido: a quien lo pidió o, si es de «Productos nuevos» (lo manda inventario y despacho confirma), a quienes reciben en despacho.
+ * Sin la migración 1243 todos los pedidos son solicitudes.
+ */
+async function receptores(supabase: Supa, id: string, pedidoPor: string): Promise<string[]> {
+  const { data, error } = await supabase.from("despacho_pedidos_inventario").select("tipo").eq("id", id).maybeSingle();
+  if (error || data?.tipo !== "nuevos") return [pedidoPor];
+  return quienesRecibenEnDespacho(supabase);
 }
 
 /** Un producto de un pedido con sus envíos, para revisar su novedad en el servidor (10 dic 2026). */
@@ -210,7 +234,7 @@ export async function gestionarNovedadPedido(itemId: string, texto: unknown, cap
     const n = numeroPedido(pedido.numero);
     const conCapturas = revisadas.capturas.length ? ` (${revisadas.capturas.length} ${revisadas.capturas.length === 1 ? "captura" : "capturas"})` : "";
     await registrarAuditoria({ accion: "gestionar_novedad_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: pedido.id, detalle: `${n}: «${it.producto}»: ${hecho}${conCapturas}`.slice(0, 1000) });
-    await avisar(supabase, [pedido.pedido_por], u, { titulo: `${n}: novedad atendida`, texto: `${nombreDe(u)} · ${it.producto}: ${hecho}`.slice(0, 600) }, "/inventario-despacho/solicitudes");
+    await avisar(supabase, await receptores(supabase, pedido.id, pedido.pedido_por), u, { titulo: `${n}: novedad atendida`, texto: `${nombreDe(u)} · ${it.producto}: ${hecho}`.slice(0, 600) }, "/inventario-despacho/solicitudes");
     return { ok: true, mensaje: "Novedad gestionada." };
   });
 }
@@ -279,6 +303,59 @@ export async function crearPedidoInventario(lineas: unknown): Promise<Resultado>
     const lista = creados.map((x) => `${numeroPedido(x.numero)} (${x.bodega})`).join(", ");
     await avisar(supabase, await quienesAtienden(supabase), u, avisoPedido({ numero: creados[0].numero, items: revisadas.lineas.length }, nombreDe(u), "nuevo", lista), "/inventario-pedidos-despacho");
     return { ok: true, mensaje: creados.length === 1 ? `${lista} enviado a inventario.` : `Se crearon ${creados.length} pedidos según dónde está la mercancía: ${lista}.` };
+  });
+}
+
+/**
+ * Inventario le manda a despacho productos que recién llegaron (28 dic 2026, pedido de Dinora vía Jhokser): lo mismo que una solicitud, pero lo origina inventario y despacho confirma lo que llegó y reporta
+ * novedades (falta o sobra algo). Sale de **una** bodega, la que se elige; se revisa que haya esas unidades libres allí. El pedido queda en «Solicitud» con la bodega ya elegida en cada producto: de ahí
+ * sigue el camino de siempre (En proceso, Entregado y la confirmación de despacho, donde se hace el traslado). Le llega el aviso a despacho.
+ */
+export async function crearProductosNuevos(bodegaId: unknown, lineas: unknown): Promise<Resultado> {
+  return conPermiso(MODULO_INVENTARIO, async (u) => {
+    if (!ES_UUID(bodegaId)) return { error: "Elige de qué bodega salen." };
+    const revisadas = revisarLineas(lineas);
+    if ("error" in revisadas) return revisadas;
+    const supabase = createServiceClient();
+    const { destino, origenes } = await cargarBodegasPedido(supabase);
+    if (!destino) return { error: "No encontré la bodega de despacho de Panamá (una bodega propia activa que empiece con «Despacho»)." };
+    const origen = origenes.find((o) => o.id === bodegaId);
+    if (!origen) return { error: "Esa bodega no sirve para este envío: elige una bodega propia de inventario." };
+    for (const b of [destino.id, origen.id]) if (!(await puedeVerBodega(supabase, u.paisesPermitidos, b))) return { error: "No tienes acceso al país de esa bodega." };
+    const ids = revisadas.lineas.map((l) => l.skuId);
+    const { data: skus } = await supabase.from("skus_maestros").select("id, codigo, nombre, tipo, opciones_variantes").in("id", ids);
+    const porId = new Map(((skus ?? []) as { id: string; codigo: string; nombre: string; tipo: string; opciones_variantes: unknown }[]).map((s) => [s.id, s]));
+    for (const l of revisadas.lineas) {
+      const s = porId.get(l.skuId);
+      if (!s) return { error: "Un producto ya no existe: elígelo otra vez de la lista." };
+      if (s.tipo !== "simple" || s.opciones_variantes) return { error: `«${s.nombre}» no se puede enviar así: elige el producto suelto (sin combo) o la variante exacta.` };
+    }
+    // Solo se manda lo que hay libre en esa bodega (sin lo que ya va en camino en otros pedidos).
+    const libre = (await cargarStockLibre(supabase, [origen.id], ids))[origen.id] ?? {};
+    for (const l of revisadas.lineas) {
+      const hay = Math.max(0, libre[l.skuId] ?? 0);
+      if (l.cantidad > hay) return { error: `De «${porId.get(l.skuId)!.nombre}» hay ${hay.toLocaleString("es-PA")} libres en ${origen.nombre} y quieres enviar ${l.cantidad.toLocaleString("es-PA")}.` };
+    }
+    const { data: pedido, error } = await supabase
+      .from("despacho_pedidos_inventario")
+      .insert({ bodega_destino_id: destino.id, bodega_asignada_id: origen.id, tipo: "nuevos", pedido_por: u.id, pedido_por_nombre: nombreDe(u) })
+      .select("id, numero")
+      .single();
+    if (error || !pedido) return { error: error && /\btipo\b/.test(error.message) ? SIN_MIGRACION_TIPO : error && /bodega_asignada/.test(error.message) ? SIN_MIGRACION_ENVIOS : "No se pudo guardar el envío." };
+    const { error: e2 } = await supabase.from("despacho_pedidos_inventario_items").insert(
+      revisadas.lineas.map((l, i) => {
+        const s = porId.get(l.skuId)!;
+        return { pedido_id: pedido.id, orden: i, sku_id: s.id, producto: String(s.nombre).slice(0, 300), codigo: s.codigo, cantidad_pedida: l.cantidad, nota: l.nota, salida_elegida: { pedida: l.cantidad, partes: [{ bodegaId: origen.id, cantidad: l.cantidad }] } };
+      }),
+    );
+    if (e2) {
+      await supabase.from("despacho_pedidos_inventario").delete().eq("id", pedido.id);
+      return { error: "No se pudo guardar el envío." };
+    }
+    const n = numeroPedido(pedido.numero as number);
+    await registrarAuditoria({ accion: "crear_productos_nuevos_inventario", entidad: "despacho_pedidos_inventario", entidadId: pedido.id as string, detalle: `${n}: ${revisadas.lineas.length} ${revisadas.lineas.length === 1 ? "producto nuevo" : "productos nuevos"} de ${origen.nombre} para despacho` });
+    await avisar(supabase, await quienesRecibenEnDespacho(supabase), u, avisoPedido({ numero: pedido.numero as number, items: revisadas.lineas.length }, nombreDe(u), "nuevos", `de ${origen.nombre}`), "/inventario-despacho/solicitudes");
+    return { ok: true, mensaje: `${n} creado: ${revisadas.lineas.length === 1 ? "1 producto" : `${revisadas.lineas.length} productos`} de ${origen.nombre} para despacho.` };
   });
 }
 
@@ -369,7 +446,7 @@ export async function editarPedidoInventario(id: string, lineas: unknown): Promi
     await registrarAuditoria({ accion: "editar_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: ${cambios.resumen.join("; ")}${lado === "inventario" ? " (lo editó inventario)" : ""}` });
     // La otra parte se entera de lo que cambió: inventario si lo editó despacho, y quien lo pidió si lo editó inventario.
     if (lado === "despacho") await avisar(supabase, await quienesAtienden(supabase), u, avisoEdicion(p.numero as number, nombreDe(u), cambios.resumen), "/inventario-pedidos-despacho");
-    else await avisar(supabase, [p.pedido_por as string], u, avisoEdicion(p.numero as number, nombreDe(u), cambios.resumen), "/inventario-despacho/solicitudes");
+    else await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoEdicion(p.numero as number, nombreDe(u), cambios.resumen), "/inventario-despacho/solicitudes");
     return { ok: true, mensaje: cerrado ? `${n} editado: ya estaba todo entregado, así que quedó «Entregado».` : `${n} editado.` };
   };
   // Quien tiene edición en inventario o en despacho.
@@ -462,7 +539,7 @@ export async function marcarEnProcesoItems(id: string, itemIds: unknown, enProce
         .select("id");
       if (tomado?.length) {
         const items = (p.despacho_pedidos_inventario_items as unknown[] | null)?.length ?? 0;
-        await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items }, nombreDe(u), "en_proceso"), "/inventario-despacho/solicitudes");
+        await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items }, nombreDe(u), "en_proceso"), "/inventario-despacho/solicitudes");
       }
     }
     const cuantos = cambiados.length;
@@ -526,7 +603,7 @@ export async function entregarItemPedido(id: string, itemId: string, partes: unk
     const n = numeroPedido(p.numero as number);
     const nombres = usadas.map((b) => origenes.find((o) => o.id === b)?.nombre ?? "bodega").join(", ");
     await registrarAuditoria({ accion: "entregar_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» entregado, ${total.toLocaleString("es-PA")} desde ${nombres}; falta que despacho confirme` });
-    if (!yaHabia?.length) await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entregado", it.producto), "/inventario-despacho/solicitudes");
+    if (!yaHabia?.length) await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entregado", it.producto), "/inventario-despacho/solicitudes");
     return { ok: true, mensaje: `«${it.producto}» entregado. El inventario se mueve cuando despacho confirme lo que llegó.` };
   });
 }
@@ -595,7 +672,7 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
       reabierto = p.estado === "recibido" && !!c?.length;
     }
     await registrarAuditoria({ accion: "deshacer_entrega_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» volvió a En proceso; ${total.toLocaleString("es-PA")} de vuelta a su bodega (${reversas.join(", ")})` });
-    if (reabierto) await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entrega_reabierta", it.producto), "/inventario-despacho/solicitudes");
+    if (reabierto) await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entrega_reabierta", it.producto), "/inventario-despacho/solicitudes");
     revalidatePath("/inventario");
     revalidatePath("/inventario/traslados");
     return { ok: true, mensaje: `«${it.producto}» volvió a «En proceso»: ${reversas.join(", ")} lo devolvió a su bodega.` };
@@ -810,7 +887,7 @@ export async function ponerEnProcesoPedido(id: string): Promise<Resultado> {
     const p = data?.[0];
     if (!p) return { error: "Ese pedido ya cambió de estado: recarga la página." };
     const items = (p.despacho_pedidos_inventario_items as unknown[] | null)?.length ?? 0;
-    await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items }, nombreDe(u), "en_proceso"), "/inventario-despacho/solicitudes");
+    await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items }, nombreDe(u), "en_proceso"), "/inventario-despacho/solicitudes");
     return { ok: true, mensaje: `${numeroPedido(p.numero as number)} en proceso.` };
   });
 }
@@ -929,7 +1006,7 @@ export async function enviarPedidoInventario(id: string, entregas: unknown, qued
     const n = numeroPedido(p.numero as number);
     const quedanTexto = resto ? `${aparte.size} ${aparte.size === 1 ? "producto queda pendiente" : "productos quedan pendientes"} en ${numeroPedido(resto.numero)}` : "";
     await registrarAuditoria({ accion: "enviar_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: ${unidades.toLocaleString("es-PA")} unidades desde ${nombres}; falta que despacho confirme${quedanTexto ? `; ${quedanTexto}` : ""}` });
-    await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items: items.length }, nombreDe(u), "enviado", `desde ${nombres}${quedanTexto ? `; ${quedanTexto}` : ""}`), "/inventario-despacho/solicitudes");
+    await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: items.length }, nombreDe(u), "enviado", `desde ${nombres}${quedanTexto ? `; ${quedanTexto}` : ""}`), "/inventario-despacho/solicitudes");
     return { ok: true, mensaje: `${n} enviado${quedanTexto ? ` (${quedanTexto})` : ""}. El inventario se mueve cuando despacho confirme lo que llegó.` };
   });
 }
@@ -1093,7 +1170,7 @@ export async function deshacerEnvioPedidoInventario(id: string): Promise<Resulta
       await supabase.from("despacho_pedidos_inventario_envios").delete().eq("pedido_id", id);
       await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: null, observacion: null }).eq("pedido_id", id);
       await registrarAuditoria({ accion: "deshacer_envio_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${numeroPedido(p.numero as number)}: volvió a ${nombreAnterior} (no se había movido inventario)` });
-      await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items: (p.despacho_pedidos_inventario_items as unknown[] | null)?.length ?? 0 }, nombreDe(u), "envio_deshecho", nombreAnterior), "/inventario-despacho/solicitudes");
+      await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: (p.despacho_pedidos_inventario_items as unknown[] | null)?.length ?? 0 }, nombreDe(u), "envio_deshecho", nombreAnterior), "/inventario-despacho/solicitudes");
       return { ok: true, mensaje: `${numeroPedido(p.numero as number)} volvió a «${nombreAnterior}». El inventario no se había movido.` };
     }
     const origenId = p.bodega_origen_id as string | null;
@@ -1148,7 +1225,7 @@ export async function deshacerEnvioPedidoInventario(id: string): Promise<Resulta
         ? `${numeroPedido(p.numero as number)}: volvió a ${nombreAnterior}; ${numOriginal} ya estaba devuelto con otro traslado, así que no se hizo una segunda reversa`
         : `${numeroPedido(p.numero as number)}: volvió a ${nombreAnterior} con el traslado de reversa ${numRev} (${unidades.toLocaleString("es-PA")} unidades de vuelta a la bodega de origen; el original fue ${numOriginal})`,
     });
-    await avisar(supabase, [p.pedido_por as string], u, avisoPedido({ numero: p.numero as number, items: items.length }, nombreDe(u), "envio_deshecho", nombreAnterior), "/inventario-despacho/solicitudes");
+    await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: items.length }, nombreDe(u), "envio_deshecho", nombreAnterior), "/inventario-despacho/solicitudes");
     revalidatePath("/inventario");
     revalidatePath("/inventario/traslados");
     return {

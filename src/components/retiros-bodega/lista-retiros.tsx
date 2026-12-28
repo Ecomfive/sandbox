@@ -120,6 +120,7 @@ function Acciones({ f, desdeDespacho }: { f: FilaRetiro; desdeDespacho: boolean 
           </button>
         </>
       )}
+      {f.puedeCambiar && !confirmando && <SubirMasArchivos f={f} desdeDespacho={desdeDespacho} clase={boton} />}
       {f.puedeCambiar && !confirmando && <EditarRetiro f={f} desdeDespacho={desdeDespacho} clase={boton} />}
       {f.puedeCambiar &&
         (confirmando ? (
@@ -180,6 +181,43 @@ function ArchivoExtraEditable({ retiroId, archivo }: { retiroId: string; archivo
   );
 }
 
+/** Subir más archivos a un retiro que ya existe: solo piden los archivos; los datos y los archivos que ya tiene no se tocan (28 dic 2026, pedido de Jhokser). */
+function SubirMasArchivos({ f, desdeDespacho, clase }: { f: FilaRetiro; desdeDespacho: boolean; clase: string }) {
+  const router = useRouter();
+  const cupo = MAX_ARCHIVOS_RETIRO - 1 - f.archivosExtra.length;
+  return (
+    <FichaCrear
+      titulo={`Más archivos en ${num(f.numero)}`}
+      etiquetaCrear="Subir archivos"
+      mensajeExito="Archivos agregados"
+      action={(datos) => guardarMasArchivos(f, datos, desdeDespacho)}
+      alGuardar={() => router.refresh()}
+      boton={(abrir) => (
+        <button type="button" onClick={abrir} aria-label={`Subir más archivos a ${num(f.numero)}`} disabled={cupo <= 0} className={clase}>
+          + Archivos
+        </button>
+      )}
+    >
+      {({ faltante, invalido }) => (
+        <Seccion icono={InventarioIcon} titulo="Archivos del retiro">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className={labelClassSm}>Ya tiene</span>
+            <ul aria-label="Archivos que ya tiene el retiro" className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
+              <li className="min-w-0 truncate" title={f.archivoNombre}>{f.archivoNombre}</li>
+              {f.archivosExtra.map((a) => (
+                <li key={a.id} className="min-w-0 truncate" title={a.nombre}>{a.nombre}</li>
+              ))}
+            </ul>
+          </div>
+          <Campo etiqueta="Subir más archivos" id="campo-mas-subir" obligatorio faltante={faltante}>
+            <input id="campo-mas-subir" name="mas" type="file" required multiple data-enfocar accept="application/pdf,image/*" aria-invalid={invalido("campo-mas-subir")} className={`${fieldClass} w-full`} />
+          </Campo>
+        </Seccion>
+      )}
+    </FichaCrear>
+  );
+}
+
 /** La ficha para corregir un retiro ya subido: viene llena; el archivo solo se toca si se elige otro. */
 function EditarRetiro({ f, desdeDespacho, clase }: { f: FilaRetiro; desdeDespacho: boolean; clase: string }) {
   const router = useRouter();
@@ -205,23 +243,29 @@ function EditarRetiro({ f, desdeDespacho, clase }: { f: FilaRetiro; desdeDespach
               ))}
             </select>
           </Campo>
-          <Campo etiqueta="Cambiar el PDF o la imagen (opcional)" id="campo-archivo-editar">
-            <input id="campo-archivo-editar" name="archivo" type="file" accept="application/pdf,image/*" className={`${fieldClass} w-full`} />
-            <span className="text-xs break-all text-muted-foreground">Ahora: {f.archivoNombre}</span>
-          </Campo>
-          {f.archivosExtra.length > 0 && (
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className={labelClassSm}>Otros archivos del retiro</span>
-              <ul aria-label="Otros archivos del retiro" className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {f.archivosExtra.map((a) => (
-                  <ArchivoExtraEditable key={a.id} retiroId={f.id} archivo={a} />
-                ))}
-              </ul>
-            </div>
-          )}
-          <Campo etiqueta="Agregar más archivos (opcional)" id="campo-mas-editar">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className={labelClassSm}>Archivos del retiro</span>
+            <ul aria-label="Archivos del retiro" className="m-0 flex list-none flex-col gap-1.5 p-0">
+              <li className="flex items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate" title={f.archivoNombre}>{f.archivoNombre}</span>
+                <span className="shrink-0 text-muted-foreground">Principal</span>
+              </li>
+              {f.archivosExtra.map((a) => (
+                <ArchivoExtraEditable key={a.id} retiroId={f.id} archivo={a} />
+              ))}
+            </ul>
+          </div>
+          <Campo etiqueta="Subir más archivos (opcional)" id="campo-mas-editar">
             <input id="campo-mas-editar" name="mas" type="file" multiple accept="application/pdf,image/*" className={`${fieldClass} w-full`} />
           </Campo>
+          <details className="text-sm">
+            <summary className={`cursor-pointer text-xs font-semibold ${anilloFoco}`}>Reemplazar el archivo principal</summary>
+            <div className="mt-2">
+              <Campo etiqueta="Otro PDF o imagen" id="campo-archivo-editar">
+                <input id="campo-archivo-editar" name="archivo" type="file" accept="application/pdf,image/*" className={`${fieldClass} w-full`} />
+              </Campo>
+            </div>
+          </details>
           <Campo etiqueta="Título (opcional)" id="campo-titulo-editar">
             <input id="campo-titulo-editar" name="titulo" type="text" maxLength={MAX_TITULO} autoComplete="off" defaultValue={f.titulo ?? ""} className={`${fieldClass} w-full`} />
           </Campo>
@@ -370,6 +414,17 @@ async function subir(datos: FormData, desdeDespacho: boolean): Promise<{ error?:
   if ("error" in s) return s;
   const [principal, ...extras] = s.subidos;
   const r = await registrarRetiro({ ruta: principal.ruta, nombre: principal.nombre, extras, tipo: datos.get("tipo"), titulo: datos.get("titulo"), fecha: datos.get("fecha"), nota: datos.get("nota"), desdeDespacho });
+  return "error" in r ? { error: r.error } : {};
+}
+
+/** Suma archivos a un retiro que ya existe, con sus datos tal como están. */
+async function guardarMasArchivos(f: FilaRetiro, datos: FormData, desdeDespacho: boolean): Promise<{ error?: string }> {
+  const elegidosMas = elegidos(datos, "mas");
+  if (!elegidosMas.length) return { error: "Elige al menos un archivo." };
+  if (f.archivosExtra.length + elegidosMas.length > MAX_ARCHIVOS_RETIRO - 1) return { error: `Un retiro tiene hasta ${MAX_ARCHIVOS_RETIRO} archivos: le caben ${Math.max(0, MAX_ARCHIVOS_RETIRO - 1 - f.archivosExtra.length)} más.` };
+  const m = await subirVarios(elegidosMas);
+  if ("error" in m) return m;
+  const r = await editarRetiro({ id: f.id, tipo: f.tipo, titulo: f.titulo, fecha: f.fecha, nota: f.nota, mas: m.subidos, desdeDespacho });
   return "error" in r ? { error: r.error } : {};
 }
 

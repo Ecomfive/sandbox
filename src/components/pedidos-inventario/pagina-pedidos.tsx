@@ -8,7 +8,7 @@ import { contarPorEstado, esEstado, restarComprometido } from "@/lib/pedidos-inv
 import { createServiceClient } from "@/lib/supabase/server";
 import { obtenerOpcionesSkuMaestro } from "@/lib/wms/skus-maestros";
 import { NovedadesPedidos } from "./novedades";
-import { LeyendaPedidos, NuevoPedido, TablaPedidos, TableroPedidos } from "./pedidos";
+import { LeyendaPedidos, NuevoPedido, NuevosProductos, TablaPedidos, TableroPedidos } from "./pedidos";
 
 /**
  * Las páginas de «Solicitud de inventario», la de despacho y la de inventario (16 nov 2026, migración 0305; prototipo aprobado https://claude.ai/artifact/ReVGwYZrBG11rmKFUT7V5T):
@@ -79,6 +79,11 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
           {modo === "despacho" && puedeEscribir && (
             <div className="flex justify-end">
               <NuevoPedido opciones={opciones} stock={hayEnInventario} bodegas={bodegas.origenes.map((b) => b.nombre)} />
+            </div>
+          )}
+          {modo === "inventario" && puedeEscribir && !archivados && bodegas.destino && (
+            <div className="flex justify-end">
+              <NuevosProductos opciones={opciones} stock={hayEnInventario} origenes={bodegas.origenes} />
             </div>
           )}
           {modo === "inventario" && !bodegas.destino && (

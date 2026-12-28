@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatDeFila, filaDeRespaldo, leerEstado } from "./respaldo-chats";
+import { chatDeFila, filaDeRespaldo, leerEstado, textoSeguro } from "./respaldo-chats";
 import type { ChatPorAtender } from "./por-atender";
 
 const chat = (extra: Partial<ChatPorAtender> = {}): ChatPorAtender => ({
@@ -56,4 +56,25 @@ test("el estado del recorrido solo acepta un cursor con la forma esperada", () =
   assert.equal(leerEstado({ siguiente: "a b; drop table" }).siguiente, null);
   assert.equal(leerEstado({ ultimaVueltaEn: "no es fecha" }).ultimaVueltaEn, null);
   assert.deepEqual(leerEstado(null), { siguiente: null, ultimaVueltaEn: null, paginas: 0 });
+});
+
+test("el texto que se guarda nunca trae la mitad de un emoji ni caracteres de control", () => {
+  // Un recorte común partía el emoji (dos unidades) y dejaba una mitad suelta: la base rechaza esa fila.
+  const emoji = "\u{1F600}";
+  const mitad = ("a".repeat(199) + emoji).slice(0, 200);
+  assert.ok(/[\uD800-\uDBFF]$/.test(mitad), "la prueba parte de un texto con una mitad suelta");
+  const limpio = textoSeguro(mitad, 200);
+  assert.equal(limpio, "a".repeat(199));
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(limpio)));
+  // Un emoji completo que cabe se conserva; uno que no cabe se quita entero.
+  assert.equal(textoSeguro("hola " + emoji, 10), "hola " + emoji);
+  assert.equal(Array.from(textoSeguro("a".repeat(199) + emoji + emoji, 200)).length, 200);
+  assert.equal(textoSeguro("a\u0000b\u0007c", 10), "abc");
+});
+
+test("la fila de respaldo con un último mensaje que termina en medio de un emoji queda con texto válido", () => {
+  const ultimo = ("b".repeat(219) + "\u{1F4AC}").slice(0, 220);
+  const f = filaDeRespaldo(chat({ ultimo }), "2026-12-28T16:00:00.000Z");
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(f)));
+  assert.ok(!/[\uD800-\uDFFF]/.test(f.ultimo_texto.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "")));
 });

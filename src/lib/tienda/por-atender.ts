@@ -435,7 +435,7 @@ export function escribioUnaPersona(m: Pick<MensajeChat, "de" | "autor" | "origen
 /**
  * ¿Se puede marcar este chat como leído sin que lo mire una persona? (28 dic 2026, pedido de Jhokser: Kenku tenía chats «sin responder» que eran solo un «Ok» o un «Gracias».)
  * Solo cuando **una persona del equipo** fue la última en responderle al cliente: su último mensaje es de una persona y llegó, o lo último del cliente, seguido, es solo cortesía y antes le había
- * respondido una persona. Un chat que solo atendió el bot («solo_bot») **no se marca** (30 dic 2026, aviso del equipo: el bot dice «la modificación ya quedó lista» y a veces no lo está; alguien tiene
+ * respondido una persona. Un chat que solo atendió el bot («solo_bot») **no se marca** (28 dic 2026, aviso del equipo: el bot dice «la modificación ya quedó lista» y a veces no lo está; alguien tiene
  * que verlo). Tampoco con una pregunta, un dato, una foto o un audio sin responder, ni con una respuesta nuestra que WhatsApp rechazó.
  */
 export function decidirMarcarLeido(mensajes: readonly MensajeChat[]): "marcar" | "pide_persona" | "solo_bot" | "sin_mensajes" {
