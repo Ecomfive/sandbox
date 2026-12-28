@@ -9,6 +9,8 @@ import { clienteClaude, mensajeDeError, SIN_CLAVE } from "./nube";
 import { limpio } from "./videos";
 
 const MODELO_IDEAS = "claude-opus-5-6";
+/** Títulos de páginas que piden entrar o probar que uno es humano: no son el nombre de un producto. */
+const NO_ES_PRODUCTO = /captcha|just a moment|un momento|access denied|acceso denegado|robot|verif(y|ication|icaci[oó]n)|iniciar sesi[oó]n|inicia sesi[oó]n|\b(log ?in|sign ?in)\b|\b40[34]\b|not found|no encontrad/i;
 const NAVEGADOR = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36", accept: "text/html,*/*" };
 
 /** Hasta `cuantas` ideas que se pueden hacer. Si varias no sirven, pide otra vez solo las que faltan. Devuelve también lo que costó. */
@@ -75,5 +77,7 @@ export async function leerPagina(link: string): Promise<{ titulo: string; textos
     }
   }
   const textos = [...new Set([...textosDePagina(descripcion), ...textosDePagina(html)])].slice(0, 60);
-  return { titulo: limpio((lectura.titulo ?? "").split(/\s[|–-]\s/)[0], 120), textos, imagenes: lectura.imagenes };
+  const titulo = limpio((lectura.titulo ?? "").split(/\s[|–-]\s/)[0], 120);
+  if (NO_ES_PRODUCTO.test(lectura.titulo ?? "")) return { error: "Esa página pide iniciar sesión o ya no existe. Prueba con otro link del producto." };
+  return { titulo, textos, imagenes: lectura.imagenes };
 }

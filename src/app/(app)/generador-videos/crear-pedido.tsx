@@ -1,5 +1,5 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- fotos de Selección */
+/* eslint-disable @next/next/no-img-element -- enlaces firmados de Storage */
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -12,94 +12,43 @@ import { dolares, MAX_IDEAS } from "@/lib/videos/videos";
 import { crearPedido } from "./actions";
 import type { ComputadoraVista, EstiloVista } from "./datos";
 
-export interface ProductoSugerido {
-  id: string;
-  nombre: string;
-  foto: string | null;
-  videos: number;
-}
 const FOCO = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background";
-const simple = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export function CrearPedido({ productos, estilos, computadora, topeVideo }: { productos: ProductoSugerido[]; estilos: EstiloVista[]; computadora: ComputadoraVista | null; topeVideo: number }) {
+export function CrearPedido({ estilos, computadora, topeVideo }: { estilos: EstiloVista[]; computadora: ComputadoraVista | null; topeVideo: number }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
-  const [texto, setTexto] = useState("");
   const [link, setLink] = useState("");
-  const [elegido, setElegido] = useState<ProductoSugerido | null>(null);
   const [cantidad, setCantidad] = useState(MAX_IDEAS);
   const [fuera, setFuera] = useState<string[]>([]);
-  const [usarVideos, setUsarVideos] = useState(true);
   const [hace, setHace] = useState<Hace>("computadora");
 
-  const esLink = /^https?:\/\//i.test(texto.trim());
-  const busca = simple(texto.trim());
-  const lista = elegido ? [elegido] : esLink ? [] : productos.filter((p) => !busca || simple(p.nombre).includes(busca)).slice(0, busca ? 6 : 4);
   const marcados = estilos.filter((e) => !fuera.includes(e.clave));
-  const hayProducto = !!(texto.trim() || link.trim());
   const ideas = cantidad === 1 ? "1 idea" : `${cantidad} ideas`;
 
   const crear = () =>
     iniciar(async () => {
-      const r = await crearPedido({ entrada: texto, link, seleccionId: elegido?.id ?? null, cantidad, estilos: marcados.map((e) => e.clave), usarVideos, hace: computadora ? hace : "nube" });
+      const r = await crearPedido({ link, cantidad, estilos: marcados.map((e) => e.clave), hace: computadora ? hace : "nube" });
       if (r.error !== undefined) return mostrarToast(r.error, "destructive");
       router.push(`/generador-videos/${r.id}`);
     });
 
   return (
     <form
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (hayProducto && marcados.length && !pendiente) crear();
+        if (link.trim() && marcados.length && !pendiente) crear();
       }}
       className="grid gap-x-9 gap-y-8 md:grid-cols-2"
     >
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="producto-video" className={labelClass}>
-            Producto
-          </label>
-          <input
-            id="producto-video"
-            value={texto}
-            onChange={(e) => {
-              setTexto(e.target.value);
-              setElegido(null);
-            }}
-            placeholder="Escribe el nombre o elígelo de la lista"
-            autoComplete="off"
-            maxLength={600}
-            className={`${fieldClass} min-h-11 w-full max-md:text-base`}
-          />
-          {lista.length > 0 && (
-            <div role="group" aria-label="Productos de Selección" className="mt-1 flex flex-wrap gap-1.5">
-              {lista.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-pressed={elegido?.id === p.id}
-                  onClick={() => {
-                    setElegido(elegido?.id === p.id ? null : p);
-                    setTexto(elegido?.id === p.id ? "" : p.nombre);
-                  }}
-                  className={`flex min-h-11 max-w-full items-center gap-2 rounded-lg border bg-card py-1 pr-3 pl-1.5 text-left text-sm hover:bg-muted aria-pressed:border-primario aria-pressed:bg-accent aria-pressed:text-accent-foreground ${elegido?.id === p.id ? "" : "border-border"} ${FOCO}`}
-                >
-                  {p.foto ? <img src={p.foto} alt="" loading="lazy" className="size-8 shrink-0 rounded-[5px] object-cover" /> : <span aria-hidden="true" className="size-8 shrink-0 rounded-[5px] bg-muted" />}
-                  <span className="truncate">{p.nombre}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {!esLink && busca && !lista.length && !link.trim() && <p className="text-sm text-muted-foreground">Ese producto no está en Selección. Pega abajo el link con su información.</p>}
-        </div>
-
-        <div className="flex flex-col gap-1.5">
           <label htmlFor="link-video" className={labelClass}>
-            Link con su información <span className="font-normal text-muted-foreground">(opcional)</span>
+            Link del producto
           </label>
           <input id="link-video" type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" autoComplete="off" maxLength={600} aria-describedby="nota-link-video" className={`${fieldClass} min-h-11 w-full max-md:text-base`} />
-          <p id="nota-link-video" className="text-sm text-muted-foreground">Su landing, Dropi, Alibaba o la página donde se explique qué es y cómo se usa.</p>
+          <p id="nota-link-video" className="text-sm text-muted-foreground">Su landing, la tienda o Alibaba. De esa página salen el nombre, la foto y lo que hace.</p>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -121,13 +70,6 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
             <span className="text-sm text-muted-foreground">Cada uno con su ángulo de venta y su gancho.</span>
           </div>
         </div>
-
-        {!!elegido?.videos && (
-          <label className="flex min-h-6 items-center gap-2.5 text-sm">
-            <input type="checkbox" checked={usarVideos} onChange={(e) => setUsarVideos(e.target.checked)} className="size-[18px] shrink-0 accent-[var(--primario)]" />
-            {elegido.videos === 1 ? "Tomar en cuenta el video elegido en Selección" : `Tomar en cuenta los ${elegido.videos} videos elegidos en Selección`}
-          </label>
-        )}
 
         {computadora && (
           <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
@@ -151,8 +93,8 @@ export function CrearPedido({ productos, estilos, computadora, topeVideo }: { pr
         )}
 
         <div className="flex flex-col items-start gap-2">
-          <Button type="submit" disabled={pendiente || !hayProducto || !marcados.length} className="min-h-11 sm:min-h-10">
-            {pendiente ? (esLink || link.trim() ? "Leyendo la página…" : "Preparando…") : `Proponer ${ideas}`}
+          <Button type="submit" disabled={pendiente || !link.trim() || !marcados.length} className="min-h-11 sm:min-h-10">
+            {pendiente ? "Leyendo la página…" : `Proponer ${ideas}`}
           </Button>
           <p className="text-sm text-muted-foreground">Primero ves las ideas. No se hace ningún video hasta que las apruebes.</p>
         </div>

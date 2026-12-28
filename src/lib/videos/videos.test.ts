@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cabeEnElMes, dolares, ES_BASE, ESTILOS_BASE, frasesDe, gastoDelMes, inicioDeMes, leerEntrada, limpio, minuto, resumenVideos, siguienteEstado, topeDeCorreccion, type EstadoVideo } from "./videos";
+import { cabeEnElMes, dolares, ES_BASE, ESTILOS_BASE, frasesDe, gastoDelMes, inicioDeMes, leerLink, limpio, minuto, nombreDeLink, resumenVideos, siguienteEstado, topeDeCorreccion, type EstadoVideo } from "./videos";
 
 test("lo gastado del mes cuenta también lo que podrían gastar los que siguen en marcha", () => {
   const g = gastoDelMes([
@@ -41,12 +41,19 @@ test("qué se puede hacer con un video según su estado", () => {
   for (const o of ["hacer", "aprobar", "corregir", "reintentar", "sacar_de_cola", "recuperar", "quitar_aprobacion"] as const) assert.equal(siguienteEstado("haciendose", o, true), null);
 });
 
-test("lo que se escribe en el producto: link, link sin https o nombre", () => {
-  assert.deepEqual(leerEntrada("  https://tienda.com/products/x "), { link: "https://tienda.com/products/x" });
-  assert.deepEqual(leerEntrada("tienda.com/products/x"), { link: "https://tienda.com/products/x" });
-  assert.deepEqual(leerEntrada("Crema 2.0"), { nombre: "Crema 2.0" });
-  assert.deepEqual(leerEntrada("javascript:alert(1)"), { nombre: "javascript:alert(1)" });
-  assert.equal(leerEntrada("   "), null);
+test("el link del producto: con https, sin https, y lo que no es un link", () => {
+  assert.equal(leerLink("  https://tienda.com/products/x "), "https://tienda.com/products/x");
+  assert.equal(leerLink("tienda.com/products/x"), "https://tienda.com/products/x");
+  assert.equal(leerLink("tienda.com"), "https://tienda.com");
+  for (const no of ["Crema 2.0", "crema", "javascript:alert(1)", "https://a b.com/x", "https://", "   ", null]) assert.equal(leerLink(no), null, String(no));
+});
+
+test("el nombre que trae el link, cuando la página no lo dice", () => {
+  assert.equal(nombreDeLink("https://tienda.com/products/crema-reafirmante-adeus?variant=1"), "Crema reafirmante adeus");
+  assert.equal(nombreDeLink("https://www.alibaba.com/product-detail/Private-Label-Slimming-Cream_1600123456.html"), "Private Label Slimming Cream");
+  assert.equal(nombreDeLink("https://app.sitio.com/dashboard/product-details/12345/colageno-marino"), "Colageno marino");
+  assert.equal(nombreDeLink("https://tienda.com/products/enjuague%20bucal/"), "Enjuague bucal");
+  for (const no of ["https://detail.1688.com/item/1005001234.html", "https://tienda.com", "https://tienda.com/products", "https://tienda.com/p/a8f3k2", "no es"]) assert.equal(nombreDeLink(no), null, no);
 });
 
 test("las frases del video: lo que no tiene forma se descarta", () => {

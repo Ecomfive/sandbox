@@ -7,8 +7,7 @@ import { Button } from "@/components/ui/button";
 import { fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { ETIQUETA_VIDEO, minuto, resumenVideos, type Orden } from "@/lib/videos/videos";
-import { crearLanding } from "../../generador-landings/actions";
-import { corregirVideo, llevarALanding, ordenarVideo } from "../actions";
+import { corregirVideo, ordenarVideo } from "../actions";
 import type { EstiloVista } from "../datos";
 import { ImagenFija, TONO_VIDEO } from "../piezas";
 import type { PedidoVista, VideoVista } from "./vista-pedido";
@@ -25,25 +24,12 @@ function Reproductor({ src, portada, titulo }: { src: string; portada: string | 
 }
 
 export function Videos({ pedido, videos, estilos, aviso, puedeEscribir, ideasSinHacer, verIdeas }: { pedido: PedidoVista; videos: VideoVista[]; estilos: EstiloVista[]; aviso: string | null; puedeEscribir: boolean; ideasSinHacer: number; verIdeas: () => void }) {
-  const router = useRouter();
-  const { mostrarToast } = useToast();
-  const [ocupado, iniciar] = useTransition();
   const [elegido, setElegido] = useState<string | null>(null);
   const arriba = useRef<HTMLDivElement>(null);
   const v = videos.find((x) => x.id === elegido) ?? videos.find((x) => x.estado === "listo") ?? videos.find((x) => x.video) ?? videos[0];
   const enMarcha = videos.some((x) => x.estado === "en_cola" || x.estado === "haciendose");
-  const aprobados = videos.filter((x) => x.estado === "aprobado").length;
   const nombreEstilo = (clave: string) => estilos.find((e) => e.clave === clave)?.nombre ?? "Animación";
   const imagen = (x: VideoVista) => x.portada ?? estilos.find((e) => e.clave === x.estilo)?.muestra ?? null;
-
-  const aLanding = () =>
-    iniciar(async () => {
-      const r = await llevarALanding(pedido.id);
-      if (r.error !== undefined) return mostrarToast(r.error, "destructive");
-      const l = await crearLanding({ seleccionId: r.seleccionId, modo: "cero" }).catch(() => ({ id: undefined }));
-      if (l.id) return router.push(`/generador-landings/${l.id}?desde=videos`);
-      mostrarToast("Los videos quedaron en Selección, elegidos para el producto. La landing la crea alguien con acceso a ese módulo.", "info");
-    });
 
   return (
     <div className="flex flex-col gap-9">
@@ -86,11 +72,6 @@ export function Videos({ pedido, videos, estilos, aviso, puedeEscribir, ideasSin
                 {ideasSinHacer === 1 ? "1 idea sin hacer" : `${ideasSinHacer} ideas sin hacer`}
               </Button>
             )}
-            {puedeEscribir && pedido.deSeleccion && (
-              <Button type="button" variant="secondary" className="min-h-11 sm:min-h-9" disabled={!aprobados || ocupado} onClick={aLanding}>
-                {ocupado ? "Llevando…" : "Llevar aprobados a la landing"}
-              </Button>
-            )}
           </div>
         </div>
         <ul className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -115,6 +96,11 @@ export function Videos({ pedido, videos, estilos, aviso, puedeEscribir, ideasSin
                 <span className="line-clamp-2 font-medium group-hover:underline">{x.gancho}</span>
                 <span className="text-muted-foreground">{nombreEstilo(x.estilo)}</span>
               </button>
+              {x.descarga && x.estado !== "descartado" && (
+                <a href={x.descarga} aria-label={`Descargar «${x.gancho}»`} className={`inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primario underline-offset-2 hover:underline sm:min-h-8 ${FOCO}`}>
+                  Descargar
+                </a>
+              )}
             </li>
           ))}
         </ul>
@@ -175,17 +161,22 @@ function Detalle({ v, estilo, puedeEscribir, puedePedir }: { v: VideoVista; esti
         </p>
       )}
 
-      {puedeEscribir && (
+      {(puedeEscribir || v.descarga) && (
         <div className="flex flex-wrap gap-2">
-          {v.estado === "listo" && (
+          {puedeEscribir && v.estado === "listo" && (
             <Button type="button" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={() => ordenar("aprobar", "Video aprobado")}>
               Aprobar
             </Button>
           )}
-          {v.estado === "aprobado" && (
+          {puedeEscribir && v.estado === "aprobado" && (
             <Button type="button" variant="secondary" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={() => ordenar("quitar_aprobacion")}>
               Quitar aprobación
             </Button>
+          )}
+          {v.descarga && (
+            <a href={v.descarga} className={`inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm font-medium hover:bg-muted sm:min-h-10 ${FOCO}`}>
+              Descargar
+            </a>
           )}
           {puedeCorregir && (
             <Button type="button" variant="secondary" className="min-h-11 sm:min-h-10" onClick={() => abrir(-1)}>
@@ -197,22 +188,17 @@ function Detalle({ v, estilo, puedeEscribir, puedePedir }: { v: VideoVista; esti
               Volver a intentar
             </Button>
           )}
-          {v.estado === "en_cola" && (
+          {puedeEscribir && v.estado === "en_cola" && (
             <Button type="button" variant="secondary" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={() => ordenar("sacar_de_cola", "Salió de la cola")}>
               Sacar de la cola
             </Button>
           )}
-          {v.descarga && (
-            <a href={v.descarga} className={`inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-muted-foreground hover:text-foreground sm:min-h-10 ${FOCO}`}>
-              Descargar
-            </a>
-          )}
-          {["listo", "aprobado", "detenido", "error"].includes(v.estado) && (
+          {puedeEscribir && ["listo", "aprobado", "detenido", "error"].includes(v.estado) && (
             <Button type="button" variant="ghost" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={() => ordenar("descartar")}>
               Descartar
             </Button>
           )}
-          {v.estado === "descartado" && (
+          {puedeEscribir && v.estado === "descartado" && (
             <Button type="button" variant="secondary" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={() => ordenar("recuperar")}>
               Recuperar
             </Button>
