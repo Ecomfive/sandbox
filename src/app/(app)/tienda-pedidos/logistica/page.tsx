@@ -17,6 +17,7 @@ import { etapaConEntrega, etapaLogistica, razonAVerificar } from "@/lib/tienda/l
 import { gestionVigente, huellaGestion, type RegistroGestion } from "@/lib/tienda/logistica-gestion";
 import { tipoPrincipal } from "@/lib/tienda/postventa-tienda";
 import type { SinPedidoMonday } from "./logistica-tienda";
+import { guiasSinPedido } from "@/lib/tienda/guias-sueltas-datos";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { LeerSiscore } from "./leer-siscore";
 import { LogisticaTienda } from "./logistica-tienda";
@@ -123,7 +124,22 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
     : null;
   const [activos, sinPedido, { data: lecturas }] = await Promise.all([
     abiertos.then(armar),
-    mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
+    Promise.all([
+      mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
+      // Las guías de SISCORE que no encontraron su pedido (28 dic 2026): salen junto a lo de Monday en «A verificar».
+      guiasSinPedido(supabase, miradas.map((t) => t.id), fuente.unidadDe).catch(() => []),
+    ]).then(([monday, guias]) => [
+      ...monday,
+      ...guias.map<SinPedidoMonday>((g) => ({
+        guia: g.guia,
+        numero: g.factura ?? "sin factura",
+        tablero: "Servientrega (SISCORE)",
+        estado: g.estado ?? "sin estado",
+        nota: [`Guía ${g.guia}`, g.destino, g.recaudo ? `cobra $${g.recaudo.toFixed(2)}` : null, g.posibles.length ? `Puede ser del pedido ${g.posibles.map((p) => p.numero).join(", ")} (mismo cobro; sin guía)` : null].filter(Boolean).join(" · "),
+        repartidor: "Servientrega",
+        fecha: g.emision,
+      })),
+    ]),
     // La última lectura de SISCORE de la tienda que se mira (14 nov 2026: van por tienda); con «Todas», la última de cualquiera.
     (tienda ? supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo").eq("tienda_id", tienda.id) : supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo"))
       .order("fin", { ascending: false })
