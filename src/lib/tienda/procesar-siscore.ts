@@ -7,6 +7,7 @@ import { cargarTiendas, type Tienda } from "@/lib/tienda/datos";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { actualizarEntregas, completarDatosEntrega } from "@/lib/tienda/actualizar-entregas";
 import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
+import { unirGuiasPorFactura } from "@/lib/tienda/guias-por-factura-datos";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
 import { guiaDeOtraTienda, soloLasDelPedido, type GuiaGuardada } from "@/lib/tienda/siscore-guias-ajenas";
 import { grupoDeEstadoGuia, guiaAntesDelPedido, leerLecturaSiscore, momentoEntrega, pedidoDeFactura, sinLoDelRastreo, tiendaDeClienteSiscore, visitasSinEntregar } from "@/lib/tienda/siscore";
@@ -163,6 +164,8 @@ export async function guardarLecturaSiscore(
     const resumen = { cliente: lectura.cliente, guias: filas.length, conPedido: filas.filter((f) => f.orden_id).length, rastreadas: rastreadas.length, rechazadas, desde: lectura.desde, hasta: lectura.hasta };
     await supabase.from("tienda_guias_lecturas").update({ estado: "listo", fin: new Date().toISOString(), cliente: lectura.cliente, resumen, error: null, ...(tienda ? { tienda_id: tienda.id, hechos: resumen.guias, total: resumen.guias } : {}) }).eq("id", id);
     await supabase.storage.from(BUCKET_SISCORE).remove([ruta]);
+    // Las guías que quedaron sueltas pero cuya factura nombra el pedido (dos pedidos juntos, o una guía que despacho sacó por la cuenta de otra tienda) se unen solas (28 dic 2026).
+    await unirGuiasPorFactura(supabase, { limite: 300 }).catch(() => null);
     // Las órdenes despachadas que Servientrega (o Monday) ya dan por entregadas o devueltas pasan a esa fase (12 nov 2026, pedido de Hernán).
     // Con un tope de tiempo (14 nov 2026): con cientos de guías (Oferfy) lo que no alcance lo toma la próxima lectura de Monday o de SISCORE.
     await actualizarEntregas(supabase, "Servientrega (lectura de SISCORE)", Date.now() + (opciones.rapida ? 12_000 : 30_000)).catch(() => null);

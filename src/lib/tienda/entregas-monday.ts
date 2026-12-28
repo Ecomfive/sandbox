@@ -4,6 +4,7 @@ import { diaEnPanama } from "@/lib/dia-panama";
 // por número de pedido y tienda. Aquí solo se leen. Si la tabla no existe o Monday no está configurado, no hay entregas (Logística sigue igual).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { guiasPorOrdenes } from "./guias-de-ordenes";
 import { causaDespacho, esDesintegrado, prioridadDespacho, type GrupoEstado } from "@/lib/monday/columnas";
 
 export interface EntregaMonday {
@@ -132,7 +133,7 @@ export async function entregasDeOrdenes(supabase: SupabaseClient, ordenIds: stri
 export async function guiasDeOrdenes(supabase: SupabaseClient, ordenIds: string[]): Promise<Map<string, EntregaMonday>> {
   const mapa = new Map<string, EntregaMonday & { clave: string }>();
   const ids = [...new Set(ordenIds.filter(Boolean))];
-  const filas = await enTandas(ids, (t) => supabase.from("tienda_guias").select("guia, orden_id, estado, estado_grupo, fecha_estado, fecha_emision, ultimo_motivo, visitas_sin_entregar").in("orden_id", t));
+  const filas = await enTandas(ids, (t) => guiasPorOrdenes(supabase, "guia, orden_id, estado, estado_grupo, fecha_estado, fecha_emision, ultimo_motivo, visitas_sin_entregar", t));
   if (!filas) return new Map();
   for (const g of filas as {
     guia: string;

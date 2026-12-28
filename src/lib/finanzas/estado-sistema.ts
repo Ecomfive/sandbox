@@ -366,6 +366,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1245", que: "Deliverys: tarifa fuera de ruta y aprobación de fallidos en Control de envíos", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "fallido_revision" } },
   { migracion: "1246", que: "Inventario: lo que sale de una talla se resta de su talla también donde se contó por talla", prueba: { tipo: "funcion", nombre: "wms_reparto_bodega_por_variante" } },
   { migracion: "1247", que: "Las variantes llevan el N.º de su producto principal", prueba: { tipo: "columna", nombre: "skus_maestros", columna: "numero_propio" } },
+  { migracion: "1248", que: "Guías de Servientrega con dos pedidos en la factura: el estado llega a los dos", prueba: { tipo: "columna", nombre: "tienda_guias", columna: "otras_ordenes" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

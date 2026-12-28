@@ -13,6 +13,7 @@ import { guiaAntesDelPedido } from "./siscore";
 import { formaDePago, esDesintegrado, prioridadDespacho } from "@/lib/monday/columnas";
 import { ESTADO_DE_FASE, type Fase } from "@/lib/ventas/ciclo";
 import { filasMondayDe } from "./entregas-monday";
+import { guiasPorOrdenes } from "./guias-de-ordenes";
 
 export interface OrdenParaEntrega {
   id: string;
@@ -183,7 +184,7 @@ export async function deshacerEntregasDeMonday(supabase: SupabaseClient, limite 
     if (!dudosas.length) continue;
     const [o, g, r, ev, ac] = await Promise.all([
       supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas").in("id", dudosas).eq("fase", "entregada"),
-      supabase.from("tienda_guias").select("orden_id").in("orden_id", dudosas).eq("estado_grupo", "entregado"),
+      guiasPorOrdenes(supabase, "orden_id, estado_grupo", dudosas).then((r) => ({ ...r, data: (r.data ?? []).filter((x) => x.estado_grupo === "entregado") })),
       supabase.from("ven_cod_remesa_ordenes").select("orden_id").in("orden_id", dudosas),
       supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "fase").in("orden_id", dudosas),
       supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "etiqueta").contains("agregadas", ["acreditado"]).in("orden_id", dudosas),
@@ -293,7 +294,7 @@ export async function corregirPorServientrega(supabase: SupabaseClient, limite =
     const parte = candidatos.slice(i, i + 200);
     const [o, g, r, ev] = await Promise.all([
       supabase.from("ven_ordenes").select("id, numero, fase, fecha, congelada, etiquetas").in("id", parte).in("fase", ["devuelta", "entregada"]),
-      supabase.from("tienda_guias").select("orden_id, guia, estado, estado_grupo, fecha_estado, fecha_emision, recaudo, ultimo_motivo").in("orden_id", parte),
+      guiasPorOrdenes(supabase, "orden_id, guia, estado, estado_grupo, fecha_estado, fecha_emision, recaudo, ultimo_motivo", parte),
       supabase.from("ven_cod_remesa_ordenes").select("orden_id").in("orden_id", parte),
       supabase.from("ven_orden_eventos").select("orden_id, creado_en").eq("tipo", "fase").in("orden_id", parte),
     ]);
@@ -374,7 +375,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
           ? filasMondayDe(supabase, parte, "orden_id, estado, estado_grupo, courier, causa_rechazo, fecha_despacho, fecha_entrega, actualizado_monday, estado_asesores, observaciones_asesores")
           : r,
       ),
-      supabase.from("tienda_guias").select("orden_id, guia, estado, estado_grupo, fecha_estado, fecha_emision, recaudo, ultimo_motivo").in("orden_id", parte),
+      guiasPorOrdenes(supabase, "orden_id, guia, estado, estado_grupo, fecha_estado, fecha_emision, recaudo, ultimo_motivo", parte),
     ]);
     // Sin la tabla de una fuente (migración sin correr), esa fuente no cuenta.
     for (const x of (m.error ? [] : (m.data ?? [])) as Record<string, string | null>[]) {
