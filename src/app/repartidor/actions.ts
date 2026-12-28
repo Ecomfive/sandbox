@@ -4,9 +4,9 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
-import { cargarRuta, filaPagada } from "@/lib/despacho/datos-repartidor";
+import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, bloqueoPorPago, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
 import { cuentaRepartidorActual, cuentaRepartidorParaCambiarClave } from "@/lib/despacho/sesion-repartidor";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
@@ -144,7 +144,9 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const { supabase, cuenta, fila } = r;
   const forma = datos.get("forma");
   const pagado = forma === "previo";
-  if (pagado && !(await filaPagada(supabase, fila))) return { error: "Este pedido ya no aparece como pagado: actualiza la pantalla y mira cuánto cobrar." };
+  // Siempre, no solo con «previo pago» (28 dic 2026): con «efectivo» y $0 se entregaba un pedido que todavía espera a Conciliación.
+  const bloqueo = bloqueoPorPago(await pagoDeLaFila(supabase, fila), pagado);
+  if (bloqueo) return { error: bloqueo };
   if (!pagado && !esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
   const t = pagado ? "0" : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
   const monto = t ? Number(t) : NaN;

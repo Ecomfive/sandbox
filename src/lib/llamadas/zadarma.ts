@@ -103,6 +103,14 @@ export function numeroEscrito(texto: string, codigoPais: string): string | null 
   return numeroParaLlamar(t, codigoPais);
 }
 
+/**
+ * A dónde se puede llamar (28 dic 2026, revisión de seguridad): los países donde se vende. Fuera de la lista quedan los números caros o de tarificación especial de cualquier parte del
+ * mundo, que una cuenta robada podría marcar con el saldo de la empresa. Un administrador puede llamar a cualquiera. `numero` = solo dígitos, con el código del país.
+ */
+const CODIGOS_PERMITIDOS = ["502", "503", "504", "505", "506", "507", "51", "52", "57", "58", "593"];
+export const numeroPermitido = (numero: string): boolean => CODIGOS_PERMITIDOS.some((c) => numero.startsWith(c));
+export const PAIS_NO_PERMITIDO = "A ese país no se llama desde el sistema. Si hace falta, lo llama un administrador.";
+
 /** Cómo escribir el número en cada país (la ayuda junto al campo). */
 export const FORMATO_NUMERO: Record<string, string> = {
   CR: "8 dígitos, por ejemplo 8888 7777. De otro país: su código y el número, por ejemplo 58 414 123 4567 (el + es opcional).",

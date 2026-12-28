@@ -267,6 +267,12 @@ export function otraReferencia(banco: string | null, ...delComprobante: (string 
   return referencia(banco).length >= 4 && suyas.length && !mismaReferencia(banco, ...suyas) ? `La referencia no coincide: el banco dice ${banco} y el comprobante, ${suyas.join(" o ")}` : null;
 }
 
+/** Cuál de las dos referencias falta (o tiene menos de 4 dígitos), para decirlo en la línea. */
+function faltaReferencia(banco: string | null, comprobante: string | null): string {
+  const faltan = [referencia(banco).length < 4 ? "el banco" : null, referencia(comprobante).length < 4 ? "el comprobante" : null].filter(Boolean);
+  return `Sin referencia en ${faltan.join(" ni en ")}: coinciden el monto y la fecha, pero eso no prueba que sea este pago`;
+}
+
 /** ¿La descripción del banco nombra a la persona? Dos palabras de su nombre, aunque el banco lo corte. */
 export function nombraA(descripcion: string, persona: string): boolean {
   const nombre = palabrasDeNombre(persona);
@@ -538,8 +544,11 @@ export function cruzar(e: Entrada): Cruce {
       (p, l, aviso) => {
         const r = revisarPedido(p.pedido, p.lectura.monto!, p.comprobante.id);
         const fila = { ordenId: p.pedido.id, numero: p.pedido.numero, tienda: p.pedido.tienda, esperado: p.pedido.total, cobrado: p.lectura.monto!, cobroId: null, comprobanteId: p.comprobante.id };
-        const avisos = [aviso, "motivo" in r ? r.motivo : null].filter((x): x is string => !!x);
-        if (avisos.length) revisar(l, "transferencia", aviso ? `Puede ser la transferencia de #${p.pedido.numero}, pero la referencia no coincide` : `Es la transferencia de #${p.pedido.numero}, pero hay algo por revisar`, { avisos, comprobantes: [p.comprobante.id], pedidos: usados.has(p.pedido.id) ? [] : [fila], tienda: p.pedido.tienda });
+        // Sin la misma referencia en los dos lados no se concilia sola (28 dic 2026, revisión de seguridad): una imagen recortada o falsa con el monto y el día de otro depósito
+        // acreditaría el pedido con el dinero de otro cliente. Queda propuesta y la persona la confirma.
+        const sinPrueba = aviso || mismaReferencia(l.referencia, p.lectura.confirmacion) ? null : faltaReferencia(l.referencia, p.lectura.confirmacion);
+        const avisos = [aviso, sinPrueba, "motivo" in r ? r.motivo : null].filter((x): x is string => !!x);
+        if (avisos.length) revisar(l, "transferencia", sinPrueba ? `Puede ser la transferencia de #${p.pedido.numero}, pero falta la referencia que lo pruebe` : aviso ? `Puede ser la transferencia de #${p.pedido.numero}, pero la referencia no coincide` : `Es la transferencia de #${p.pedido.numero}, pero hay algo por revisar`, { avisos, comprobantes: [p.comprobante.id], pedidos: usados.has(p.pedido.id) ? [] : [fila], tienda: p.pedido.tienda });
         else conciliar(l, "transferencia", `Es la transferencia de #${p.pedido.numero}, por el comprobante del ${dia(p.lectura.fecha!)}`, { comprobantes: [p.comprobante.id], pedidos: [fila] });
       },
       (l) => revisar(l, "transferencia", "Hay más de una transferencia igual y ninguna trae la confirmación del comprobante"),

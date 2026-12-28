@@ -7,7 +7,7 @@ import { cargarOrigenes, COLUMNAS_ORIGEN, paisDelPanel } from "@/lib/testing/ori
 import { cargarRepetidos } from "@/lib/scraping/referencias";
 import { PanelVentas } from "@/components/testing/panel-ventas";
 import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
-import { ajusteDeTipo } from "@/lib/testing/senales-ventas";
+import { ajusteDeTipo, senalesParaPantalla } from "@/lib/testing/senales-ventas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
@@ -147,7 +147,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Selección de productos" oculto />
-      <PanelVentas senales={senales} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["buscar", "productos", "apagados", "tests"]} titulo="Qué buscar: lo que se vende hoy y lo que han dado los tests" />
+      <PanelVentas senales={senalesParaPantalla(senales, usuario.modulos.includes("anuncios-meta"))} verDinero={usuario.modulos.includes("anuncios-meta")} partes={["buscar", "productos", "apagados", "tests"]} titulo="Qué buscar: lo que se vende hoy y lo que han dado los tests" />
       <TablaSeleccion
         filas={filas}
         codigoPais={pais.codigo}

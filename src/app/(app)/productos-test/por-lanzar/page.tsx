@@ -7,6 +7,7 @@ import { nombreCampanaTest, requisitosLanzar, urlLanding } from "@/lib/productos
 import { DESTINO_TEST, textoSugerido, urlCampana } from "@/lib/productos-test/crear-meta";
 import type { Avance } from "@/lib/productos-test/lanzar-meta";
 import { PanelVentas } from "@/components/testing/panel-ventas";
+import { senalesParaPantalla } from "@/lib/testing/senales-ventas";
 import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { OrigenVideo } from "@/lib/testing/banco-videos";
@@ -42,7 +43,7 @@ export default async function PorLanzarPage() {
   const pais = await getPaisActual(supabase);
 
   // Lo que ya vende en campañas de venta: con qué ángulo y gancho probar los videos y la landing de cada test.
-  const senalesPromesa = cargarSenalesDeVentas(supabase, pais.id).catch(() => null);
+  const senalesPromesa = cargarSenalesDeVentas(supabase, pais.id).then((s) => senalesParaPantalla(s, usuario.modulos.includes("anuncios-meta"))).catch(() => null);
   const { data: tests } = await supabase
     .from("wms_productos_test")
     .select("id, nombre, seleccion_id, categoria, pagina_producto_url, creado_en")

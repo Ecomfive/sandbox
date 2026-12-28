@@ -130,8 +130,8 @@ test("Transferencia: inmediata el mismo día; normal antes de las 12 ese día y 
 });
 
 test("Transferencia: con su comprobante se concilia; un pedido ya cobrado o sin comprobante, no", () => {
-  const l = linea({ cuenta: "bac", descripcion: "ACH XPR: ANA MARIA EJEMPLO", monto: 36.98 });
-  const c = comp({ ordenId: "p1", lectura: lectura({ tipo: "transferencia", monto: 36.98, inmediata: true, cuenta: "****3500" }) });
+  const l = linea({ cuenta: "bac", descripcion: "ACH XPR: ANA MARIA EJEMPLO", monto: 36.98, referencia: "900008346" });
+  const c = comp({ ordenId: "p1", lectura: lectura({ tipo: "transferencia", monto: 36.98, inmediata: true, cuenta: "****3500", confirmacion: "8346" }) });
   const p = pedido("p1", 36.98, { tienda: "Nuvo" });
   assert.equal(con({ lineas: [l], comprobantes: [c], pedidos: [p] }).lineas[0].estado, "conciliado");
   assert.equal(con({ lineas: [l], comprobantes: [c], pedidos: [{ ...p, cobrado: true }] }).lineas[0].estado, "por_revisar");
@@ -145,7 +145,7 @@ test("Un mismo pedido no se cobra en dos líneas", () => {
   assert.deepEqual(r.lineas.map((x) => x.estado), ["conciliado", "por_revisar"]);
 });
 
-test("Con una sola línea posible, si las dos referencias existen y son distintas queda por revisar; si falta una, se concilia", () => {
+test("Con una sola línea posible, si las dos referencias existen y son distintas queda por revisar; una transferencia sin referencia, también", () => {
   assert.match(otraReferencia("900008346", "77712")!, /el banco dice 900008346 y el comprobante, 77712/);
   assert.equal(otraReferencia("900008346", "8346"), null);
   assert.equal(otraReferencia("900008346", null, "12"), null);
@@ -153,7 +153,13 @@ test("Con una sola línea posible, si las dos referencias existen y son distinta
   const transferencia = (ref: string | null, conf: string | null) =>
     con({ lineas: [linea({ cuenta: "bac", descripcion: "ACH XPR: ANA", referencia: ref })], comprobantes: [comp({ ordenId: "p1", lectura: lectura({ tipo: "transferencia", inmediata: true, confirmacion: conf }) })], pedidos: [pedido("p1", 50, { tienda: "Nuvo" })] }).lineas[0];
   assert.equal(transferencia("900008346", "8346").estado, "conciliado");
-  assert.equal(transferencia("900008346", null).estado, "conciliado");
+  // Una imagen sin confirmación (recortada o falsa) no acredita sola con el depósito de otro (28 dic 2026).
+  for (const [ref, conf, dice] of [["900008346", null, /Sin referencia en el comprobante:/], [null, "8346", /Sin referencia en el banco:/], [null, null, /en el banco ni en el comprobante/], ["900008346", "346", /Sin referencia en el comprobante:/]] as const) {
+    const r = transferencia(ref, conf);
+    assert.equal(r.estado, "por_revisar");
+    assert.match(r.avisos[0], dice);
+    assert.deepEqual(r.pedidos.map((p) => p.ordenId), ["p1"], "propuesta, para que la persona la acepte");
+  }
   const distinta = transferencia("900008346", "77712");
   assert.equal(distinta.estado, "por_revisar");
   assert.match(distinta.avisos[0], /La referencia no coincide/);

@@ -5,10 +5,11 @@ import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { cola8, completarLlamadas, faltaTablaLlamadas, pedidoDeLlamada, pedidosPorTelefono, SIN_MIGRACION_LLAMADAS } from "@/lib/llamadas/servidor";
-import { apiZadarma, cuentaZadarma, ErrorZadarma, numeroEscrito, numeroParaLlamar, type CuentaZadarma } from "@/lib/llamadas/zadarma";
+import { apiZadarma, cuentaZadarma, ErrorZadarma, numeroEscrito, numeroParaLlamar, numeroPermitido, PAIS_NO_PERMITIDO, type CuentaZadarma } from "@/lib/llamadas/zadarma";
 import { getPaisActual } from "@/lib/pais";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { puedeVerPais } from "@/lib/paises-permitidos";
+import { claveLimite, limitar, LIMITES } from "@/lib/seguridad/limite";
 import { createServiceClient } from "@/lib/supabase/server";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 
@@ -136,6 +137,14 @@ export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPed
   };
 }
 
+/** Por qué no se puede llamar a ese número ahora: país no permitido (salvo administradores) o demasiadas llamadas de esta persona. null si se puede. Suma la llamada. */
+async function frenoDeLlamada(usuario: UsuarioActual, numero: string): Promise<string | null> {
+  if (!numeroPermitido(numero) && !esAdministrador(usuario)) return PAIS_NO_PERMITIDO;
+  if (!(await limitar(claveLimite("llamar-hora", usuario.id), LIMITES.llamarHora))) return "Llegaste al tope de llamadas por hora. Espera un rato y vuelve a llamar.";
+  if (!(await limitar(claveLimite("llamar-dia", usuario.id), LIMITES.llamarDia))) return "Llegaste al tope de llamadas de hoy. Si hace falta seguir, avísale a un administrador.";
+  return null;
+}
+
 /** Pide la llamada a Zadarma y la anota. `primeroElNumero`: suena primero el número llamado (la llamada de prueba); si no, primero la SIP de las asesoras. */
 async function pedirLlamada(
   usuario: UsuarioActual,
@@ -144,6 +153,8 @@ async function pedirLlamada(
   pedido: { id: string; numero: string; tiendaId: string | null } | null,
   primeroElNumero = false,
 ): Promise<{ ok: true; texto: string } | { error: string }> {
+  const freno = await frenoDeLlamada(usuario, numero);
+  if (freno) return { error: freno };
   const supabase = createServiceClient();
   let error: string | null = null;
   try {
@@ -249,6 +260,8 @@ export async function prepararLlamadaWeb(destino: { ordenId: string } | { texto:
     numero = r.numero;
     pedido = r.pedido;
   }
+  const freno = await frenoDeLlamada(usuario, numero);
+  if (freno) return { error: freno };
   const { data, error } = await createServiceClient()
     .from("ven_llamadas")
     .insert({

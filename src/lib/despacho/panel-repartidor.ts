@@ -25,6 +25,17 @@ export const esFormaPago = (v: unknown): v is FormaPago => FORMAS_PAGO.some((f) 
 /** La forma de pago de un pedido que el cliente ya pagó («Pagado por adelantado» y acreditado): el repartidor no la elige, la pone el sistema (26 dic 2026). */
 export const PREVIO_PAGO = "PREVIO PAGO";
 
+/**
+ * Por qué no se puede marcar entregado según cómo está el pago por adelantado (null = se puede). Con el pago en espera, o si no se pudo leer, no se entrega con NINGUNA forma de
+ * pago: «efectivo» y $0 lo dejaba entregado y pagado sin que Conciliación viera el dinero (28 dic 2026, revisión de seguridad). `previo` = se está entregando como ya pagado.
+ */
+export function bloqueoPorPago(pago: "todo" | "parte" | "espera" | "sin_leer" | null | undefined, previo: boolean): string | null {
+  if (pago === "sin_leer") return "No se pudo revisar el pago de este pedido. Espera un momento y vuelve a probar.";
+  if (pago === "espera") return "Pago en espera: no lo entregues todavía. Pregunta a Despacho.";
+  if (previo && pago !== "todo") return "Este pedido ya no aparece como pagado: actualiza la pantalla y mira cuánto cobrar.";
+  return null;
+}
+
 /** Los motivos de un pospuesto o fallido, de lo que los repartidores anotan hoy en Envíos Delivery. */
 export const MOTIVOS = ["No responde", "Me deja en visto", "No está en casa", "No tiene dinero", "Pidió otra fecha", "No lo quiso", "Dirección incompleta", "Producto equivocado"] as const;
 

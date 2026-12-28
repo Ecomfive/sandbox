@@ -39,6 +39,9 @@ export const LIMITES = {
   ideasVideo: { ventana: 60 * 60, maximo: 40 },
   /** El puente con la computadora que hace videos (28 dic 2026): preguntar, contar en qué va y entregar. */
   puenteVideos: { ventana: 10 * 60, maximo: 120 },
+  /** Llamar con Zadarma (28 dic 2026): cada llamada gasta saldo de la empresa. Una asesora no llega a esto en un día de trabajo. */
+  llamarHora: { ventana: 60 * 60, maximo: 60 },
+  llamarDia: { ventana: 24 * 60 * 60, maximo: 300 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },

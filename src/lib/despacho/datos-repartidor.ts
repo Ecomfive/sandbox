@@ -66,16 +66,17 @@ export interface RutaDelDia {
  * busca por su número y su tienda SOLO para mostrarlo (25 nov 2026, pedido de Hernán: «el delivery debe ver todo»): no se enlaza, así que lo que se
  * marque en ella no cambia ese pedido.
  */
-async function pedidosDeFilas(supabase: SupabaseClient, filas: FilaTablero[]): Promise<Map<string, string>> {
+async function pedidosDeFilas(supabase: SupabaseClient, filas: FilaTablero[], estricto = false): Promise<Map<string, string>> {
   const pedidoDe = new Map<string, string>();
   for (const f of filas) if (f.ordenId) pedidoDe.set(f.itemId, f.ordenId);
   const sinPedido = filas.filter((f) => !f.ordenId && f.numero);
   if (sinPedido.length) {
     const variantes = [...new Set(sinPedido.flatMap((f) => variantesPedido(f.numero)))];
-    const [{ data: unidades }, { data: cands }] = await Promise.all([
+    const [{ data: unidades, error: eUnidades }, { data: cands, error: eCands }] = await Promise.all([
       supabase.from("fin_unidades").select("id, nombre"),
       supabase.from("ven_ordenes").select("id, unidad_id, numero, periodo").in("numero", variantes.slice(0, 500)),
     ]);
+    if (estricto && (eUnidades || eCands)) throw new Error("No se pudo buscar el pedido de la fila.");
     const candidatas: OrdenCandidata[] = ((cands ?? []) as Record<string, unknown>[]).map((o) => ({ id: String(o.id), unidad_id: String(o.unidad_id), numero: String(o.numero), periodo: String(o.periodo).slice(0, 10) }));
     for (const f of sinPedido) {
       const unidad = unidadDeTexto(f.tienda, (unidades ?? []) as { id: string; nombre: string }[], unidadDeTienda);
@@ -86,10 +87,15 @@ async function pedidosDeFilas(supabase: SupabaseClient, filas: FilaTablero[]): P
   return pedidoDe;
 }
 
-/** ¿El pedido de esta fila ya está pagado y el repartidor no cobra nada? Se vuelve a mirar al confirmar la entrega. */
-export async function filaPagada(supabase: SupabaseClient, fila: Record<string, unknown>): Promise<boolean> {
-  const filas = [aFila(fila, "ciudad")];
-  return (await conPrepago(supabase, filas, await pedidosDeFilas(supabase, filas)))[0].prepago === "todo";
+/** Cómo está el pago por adelantado de esta fila. Se vuelve a mirar al confirmar la entrega: si no se pudo leer, «sin_leer» (y no se entrega). */
+export async function pagoDeLaFila(supabase: SupabaseClient, fila: Record<string, unknown>): Promise<FilaTablero["prepago"] | "sin_leer"> {
+  try {
+    const filas = [aFila(fila, "ciudad")];
+    return (await conPrepago(supabase, filas, await pedidosDeFilas(supabase, filas, true), true))[0].prepago;
+  } catch (e) {
+    console.error("[repartidor] pago de la fila", e instanceof Error ? e.message : e);
+    return "sin_leer";
+  }
 }
 
 /** La ruta del repartidor en un día (AAAA-MM-DD): sus filas de Envíos Delivery, sin archivadas ni repetidas (consolidado y su tablero). */

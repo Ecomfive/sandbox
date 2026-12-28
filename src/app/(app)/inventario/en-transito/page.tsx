@@ -1,6 +1,7 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
@@ -38,7 +39,7 @@ export default async function EnTransitoPage() {
 
   const todas = await tiendasConBodega(supabase);
   const visibles: typeof todas = [];
-  for (const t of todas) if (await puedeVerBodega(supabase, usuario.paisesPermitidos, t.bodegaId)) visibles.push(t);
+  for (const t of todas) if (puedeVerUnidad(usuario.tiendasPermitidas, t.unidadId) && (await puedeVerBodega(supabase, usuario.paisesPermitidos, t.bodegaId))) visibles.push(t);
   const nombreTienda = new Map(visibles.map((t) => [t.unidadId, t.nombre]));
   const unidades = visibles.map((t) => t.unidadId);
 

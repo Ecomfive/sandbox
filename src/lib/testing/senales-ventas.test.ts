@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalisisGuardado } from "@/lib/meta-ads/analisis-tipos";
-import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, recomendarGanchos, senalesDeVentas, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, textoDelPeriodo, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
+import { ajusteDeTipo, deQueCorto, historialDeTests, notaDeAngulo, queBuscar, recomendarGanchos, senalesDeVentas, senalesParaPantalla, senalesPorTipo, sugerirParaProducto, textoVentasParaImagen, textoDelPeriodo, tipoDeProducto, type SenalesDeVentas } from "./senales-ventas";
 
 const fila = (nombre: string, compras: number, extra: Record<string, unknown> = {}) => ({ nombre, compras, parte: 0.1, gasto: compras * 5, cpa: 5, comprasEntregadas: null, entregaReal: false, ...extra });
 const ent = (nombre: string, clave: string, compras: number, tasa: number | null, cpa: number | null, tope = 10) => ({ clave, nombre, gasto: 0, compras, cpa, tope, tasa, cerradas: 0, entregadas: 0 });
@@ -295,4 +295,24 @@ test("los ganchos recomendados salen de los de su tipo, o de los generales, con 
   assert.deepEqual(general.venden.map((c) => c.nombre), ["pregunta"]);
   assert.equal(recomendarGanchos({ nombre: "MINI BICICLETA" }, base({ ganchos: [] })), null);
   assert.equal(recomendarGanchos({ nombre: "x" }, null), null);
+});
+
+test("sin Anuncios Meta, ni el CPA ni el tope salen del servidor, en ninguna parte", () => {
+  const s = senalesDeVentas(guardado());
+  const limpio = senalesParaPantalla(s, false)!;
+  const conDinero: string[] = [];
+  const mirar = (v: unknown, ruta: string) => {
+    if (!v || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "cpa" && x !== null) || (k === "tope" && x !== 0) || (k === "dentroDelTope" && x !== false)) conDinero.push(`${ruta}.${k}`);
+      mirar(x, `${ruta}.${k}`);
+    }
+  };
+  mirar(limpio, "s");
+  assert.deepEqual(conDinero, []);
+  mirar(s, "s");
+  assert.ok(conDinero.length > 0, "el análisis de prueba sí trae dinero");
+  assert.equal(limpio.productos.length, s.productos.length);
+  assert.equal(senalesParaPantalla(s, true), s);
+  assert.equal(senalesParaPantalla(null, false), null);
 });

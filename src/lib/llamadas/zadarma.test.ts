@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firmaZadarma, numeroEscrito, numeroParaLlamar, parametrosZadarma } from "./zadarma";
+import { firmaZadarma, numeroEscrito, numeroParaLlamar, numeroPermitido, parametrosZadarma } from "./zadarma";
 
 // Las firmas esperadas salieron del cliente oficial de Python de Zadarma (urlencode de los parámetros ordenados, md5, HMAC-SHA1 en hexadecimal, base64).
 test("firma igual a la del cliente oficial", () => {
@@ -19,6 +19,12 @@ test("números con el código del país", () => {
   assert.equal(numeroParaLlamar("+506 8888 7777", "CR"), "50688887777");
   assert.equal(numeroParaLlamar("6123-4567", "PA"), "50761234567");
   assert.equal(numeroParaLlamar("123", "CR"), null);
+});
+
+test("solo se llama a los países donde se vende", () => {
+  for (const n of ["50688887777", "50761234567", "584145180000", "573001234567", "5215512345678", "593991234567"]) assert.equal(numeroPermitido(n), true, n);
+  // Estados Unidos y el Caribe (+1), Cuba, España, Reino Unido y satélite: los destinos caros o que no se usan.
+  for (const n of ["18095551234", "5351234567", "34600123456", "447700900123", "881612345678", ""]) assert.equal(numeroPermitido(n), false, n);
 });
 
 test("el número escrito a mano", () => {
