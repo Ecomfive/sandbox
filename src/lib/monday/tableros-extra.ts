@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizar } from "../finanzas/clasificacion";
 import { COLUMNA_GRUPO, COLUMNA_NOMBRE, completarMapeo, CONSULTA_COLUMNAS, CONSULTA_PRIMERA, CONSULTA_SIGUIENTE, consultaPrimeraDesde, ITEMS_POR_PAGINA, cambioDesde, despachoDeItem, faltaCompletar, leerColumnas, leerMapeo, leerPagina, leerReglasEstado, sugerirMapeo, type ColumnaTablero, type MapeoColumnas } from "./columnas";
 import { consultarMonday, guardarDespachos, mondayConfigurado } from "./sincronizar";
+import { CONSULTA_ESPACIOS, CONSULTA_TABLEROS_DEL_ESPACIO, PAGINAS_MAXIMAS, espaciosDe, nuevosDeRepartidor, tablerosDe, type TableroDeMonday } from "./descubrir-tableros";
 
 /**
  * El mapeo de un tablero de repartidor a partir del del consolidado: cada dato toma la columna con el mismo título (sin tildes ni mayúsculas).
@@ -33,6 +34,43 @@ export function mapeoPorTitulos(mapeo: MapeoColumnas, principal: ColumnaTablero[
 /** ¿Es un tablero de devoluciones? («Devoluciones Kenku», «Devoluciones Oferfy»…): sus ítems se guardan con la clase «devolucion». */
 export const esTableroDeDevoluciones = (nombre: string) => /^devoluc/i.test(nombre);
 
+/**
+ * Agrega solos los tableros de los repartidores nuevos (28 dic 2026): busca en los espacios de trabajo donde ya hay tableros leídos y registra los que tienen las columnas del consolidado y
+ * un nombre que no es de devoluciones, cambios ni pruebas. Hasta `NUEVOS_POR_VUELTA` por ejecución. Nunca lanza: si Monday no responde, no cambia nada.
+ */
+export async function descubrirTablerosNuevos(supabase: SupabaseClient, tableroPrincipal: string, mapeoPrincipal: MapeoColumnas): Promise<string> {
+  try {
+    const { data: filas } = await supabase.from("mon_tableros_extra").select("tablero_id");
+    const conocidos = new Set<string>([tableroPrincipal, ...((filas ?? []) as { tablero_id: string }[]).map((f) => String(f.tablero_id))]);
+    const espacios = espaciosDe(await consultarMonday(CONSULTA_ESPACIOS, { ids: [...conocidos] }));
+    if (!espacios.length) return "";
+    const columnasPrincipal = leerColumnas(await consultarMonday(CONSULTA_COLUMNAS, { ids: [tableroPrincipal] }))?.columnas;
+    if (!columnasPrincipal?.length) return "";
+    const todos: TableroDeMonday[] = [];
+    for (let pagina = 1; pagina <= PAGINAS_MAXIMAS; pagina++) {
+      const lote = tablerosDe(await consultarMonday(CONSULTA_TABLEROS_DEL_ESPACIO, { ws: espacios, pagina }));
+      todos.push(...lote);
+      if (lote.length < 100) break;
+    }
+    const nuevos = nuevosDeRepartidor(todos, conocidos, Object.keys(mapeoPrincipal).length, (columnas) => mapeoPorTitulos(mapeoPrincipal, columnasPrincipal, columnas));
+    if (!nuevos.length) return "";
+    const agregados: string[] = [];
+    for (const n of nuevos) {
+      const { error } = await supabase.from("mon_tableros_extra").insert({ tablero_id: n.tablero.id, nombre: n.tablero.nombre, columnas: n.mapeo, activo: true });
+      if (error) {
+        console.info(`[monday] no se pudo agregar el tablero «${n.tablero.nombre}»: ${error.message}`);
+        continue;
+      }
+      agregados.push(n.tablero.nombre);
+    }
+    if (agregados.length) console.info(`[monday] tableros de repartidores agregados solos: ${agregados.join(", ")}`);
+    return agregados.length ? `Tableros nuevos de repartidores: ${agregados.join(", ")}. ` : "";
+  } catch (e) {
+    console.info(`[monday] no se pudieron buscar tableros nuevos: ${e instanceof Error ? e.message : String(e)}`);
+    return "";
+  }
+}
+
 /** Lee los tableros de los repartidores que alcancen antes de `limite`. Sin la migración 0282 o sin tableros, no hace nada. */
 export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite: number): Promise<string> {
   if (!(await mondayConfigurado())) return "";
@@ -49,6 +87,8 @@ export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite:
   const { data: cfg } = await supabase.from("mon_config").select("tablero_id, columnas, estados").eq("id", 1).maybeSingle();
   const mapeoPrincipal = leerMapeo(cfg?.columnas);
   if (!cfg?.tablero_id || !mapeoPrincipal.pedido || !mapeoPrincipal.estado) return "";
+  // Los tableros de repartidores nuevos se agregan solos (28 dic 2026); su primera lectura es en la vuelta siguiente.
+  const nuevosTableros = await descubrirTablerosNuevos(supabase, String(cfg.tablero_id), mapeoPrincipal);
   const reglas = leerReglasEstado(cfg.estados);
   const { data: unidadesData } = await supabase.from("fin_unidades").select("id, nombre");
   const unidades = (unidadesData ?? []) as { id: string; nombre: string }[];
@@ -119,5 +159,5 @@ export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite:
       if (/429/.test(msg)) break;
     }
   }
-  return hechos.length ? `Tableros de repartidores: ${hechos.join("; ")}.` : "";
+  return hechos.length || nuevosTableros ? `${nuevosTableros}${hechos.length ? `Tableros de repartidores: ${hechos.join("; ")}.` : ""}`.trim() : "";
 }

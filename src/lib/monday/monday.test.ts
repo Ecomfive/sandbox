@@ -370,3 +370,35 @@ test("debeActualizarDesdeMonday: un ítem que se movió de tablero se lee de Mon
   // Una fila sin edición propia siempre entra.
   assert.equal(debeActualizarDesdeMonday({ editado_en: null, tablero_id: "111" }, null, "222"), true);
 });
+
+test("los tableros de repartidores nuevos se reconocen solos y no se confunden con otros", async () => {
+  const { espaciosDe, tablerosDe, nuevosDeRepartidor, puedeSerDeRepartidor } = await import("./descubrir-tableros");
+  assert.deepEqual(espaciosDe({ data: { boards: [{ id: "1", workspace: { id: "55" } }, { id: "2", workspace: { id: "55" } }, { id: "3", workspace: null }] } }), ["55"]);
+  const columnas = ["Tienda", "Delivery", "Estado", "Edo. Pago", "Forma de Pago", "$ Por cobrar", "$ Cobrado", "Comprobante", "Comentarios", "Fecha"].map((titulo, i) => ({ id: `c${i}`, titulo, tipo: "text" }));
+  const lista = tablerosDe({
+    data: {
+      boards: [
+        { id: "100", name: "JONATHAN JIMENEZ", type: "board", columns: columnas.map((c) => ({ id: c.id, title: c.titulo, type: c.tipo })) },
+        { id: "101", name: "GESTION DEVOLUCION KENKU", type: "board", columns: columnas.map((c) => ({ id: c.id, title: c.titulo, type: c.tipo })) },
+        { id: "102", name: "Lista de tareas", type: "board", columns: [{ id: "a", title: "Estado", type: "status" }] },
+        { id: "103", name: "July Calle", type: "board", columns: columnas.map((c) => ({ id: c.id, title: c.titulo, type: c.tipo })) },
+        { id: "104", name: "Subitems of JONATHAN JIMENEZ", type: "sub_items_board", columns: columnas.map((c) => ({ id: c.id, title: c.titulo, type: c.tipo })) },
+        { id: "x", name: "sin id válido", type: "board", columns: [] },
+      ],
+    },
+  });
+  assert.equal(lista.length, 5, "se descarta el que no trae un id numérico");
+  // El mapeo de prueba cuenta cuántas de las columnas conocidas trae el tablero.
+  const conocidasPorTitulo = new Set(columnas.map((c) => c.titulo));
+  const mapear = (cols: { titulo: string }[]) => {
+    const m: Record<string, string> = {};
+    for (const c of cols) if (conocidasPorTitulo.has(c.titulo)) m[c.titulo] = c.titulo;
+    return Object.keys(m).length >= 3 ? m : null;
+  };
+  const nuevos = nuevosDeRepartidor(lista, new Set(["103"]), 10, mapear);
+  assert.deepEqual(nuevos.map((n) => n.tablero.nombre), ["JONATHAN JIMENEZ"], "solo el repartidor nuevo: no el de devoluciones, ni el que ya se lee, ni el de tareas, ni sus subítems");
+  assert.equal(nuevosDeRepartidor(lista, new Set(), 10, mapear, 1).length, 1, "respeta el máximo por vuelta");
+  assert.equal(puedeSerDeRepartidor("Deimibel Zona 5"), true);
+  assert.equal(puedeSerDeRepartidor("CAMBIOS Y REEMBOLSOS PANAMA"), false);
+  assert.equal(puedeSerDeRepartidor("USUARIO DE PRUEBA"), false);
+});
