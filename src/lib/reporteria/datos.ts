@@ -16,6 +16,7 @@ import { confirmadoAtc, pagoSinAcreditar } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, nombreComparable, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { pagoConfirmado } from "@/lib/tienda/pago-anticipado";
 import { pagoDeEntrega } from "@/lib/tienda/pago-entrega";
+import { leerNumerosPropios } from "@/lib/wms/codigos-producto";
 import { buscadorPorSku } from "@/lib/tienda/vincular-variante";
 import { alertasDe } from "./alertas";
 import { cicloDe } from "./ciclo";
@@ -150,7 +151,8 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     ? ((await traerTodasConError<Fila>((d, h) => supabase.from("skus_maestros").select("id, codigo, numero, nombre, padre_id").order("id").range(d, h))).data ?? [])
     : await varias(todas.map((l) => String(l.sku_maestro_id ?? "")), (t) => supabase.from("skus_maestros").select("id, codigo, numero, nombre, padre_id").in("id", t));
   const productoDe = new Map(productos.map((p) => [String(p.id), p]));
-  const porSku = sueltas ? buscadorPorSku(productos.map((p) => ({ id: String(p.id), codigo: String(p.codigo ?? ""), numero: num(p.numero), padreId: txt(p.padre_id) }))) : () => null;
+  const propios = sueltas ? await leerNumerosPropios(supabase) : new Map<string, number>();
+  const porSku = sueltas ? buscadorPorSku(productos.map((p) => ({ id: String(p.id), codigo: String(p.codigo ?? ""), numero: num(p.numero), padreId: txt(p.padre_id), numeroPropio: propios.get(String(p.id)) ?? null }))) : () => null;
   const skuDe = (l: Fila) => (l.es_servicio ? null : (txt(l.sku_maestro_id) ?? porSku(txt(l.sku))));
   if (catalogo) await agregarPadres(supabase, catalogo, todas.map(skuDe).filter((x): x is string => !!x)).catch(() => undefined);
 

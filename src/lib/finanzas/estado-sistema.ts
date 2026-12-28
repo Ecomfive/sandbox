@@ -364,6 +364,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1243", que: "Solicitud de inventario: «Productos nuevos» que inventario le manda a despacho", prueba: { tipo: "columna", nombre: "despacho_pedidos_inventario", columna: "tipo" } },
   { migracion: "1244", que: "App de los deliverys: «Cómo pagar» (QR y cuentas por tienda) y MiPOS por repartidor", prueba: { tipo: "tabla", nombre: "despacho_como_pagar" } },
   { migracion: "1245", que: "Deliverys: tarifa fuera de ruta y aprobación de fallidos en Control de envíos", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "fallido_revision" } },
+  { migracion: "1246", que: "Inventario: lo que sale de una talla se resta de su talla también donde se contó por talla", prueba: { tipo: "funcion", nombre: "wms_reparto_bodega_por_variante" } },
+  { migracion: "1247", que: "Las variantes llevan el N.º de su producto principal", prueba: { tipo: "columna", nombre: "skus_maestros", columna: "numero_propio" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

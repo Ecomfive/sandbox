@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { estaCerrado } from "@/lib/nomina/al-libro";
 import { hoyPanama } from "@/lib/af4/fecha";
+import { leerNumerosPropios } from "@/lib/wms/codigos-producto";
 import { COMISIONES_INFORMATIVAS, COSTOS_ASOCIADOS, PREFIJO_QUITADA, calcularFila, cerradaPorCierre, costoEn, esTiendaPrecio, type CompraCosto, productosSinCosto, resumirProductos, type CampoAsociado, esAprobacion, type CatalogoCostos, type FilaHoja, type ResumenProducto, type TiendaPrecio, type TipoFinanciamiento } from "./hoja-costos";
 import { PAIS_HOJA_COSTOS } from "./sincronizar-costos-compras";
 import { ordenarHistorial, type PrecioVigencia } from "./precios-tienda";
@@ -204,8 +205,11 @@ export async function cargarHojaCostos(supabase: SupabaseClient): Promise<DatosH
   const cat = await cargarCatalogoCostos(supabase, filas);
   const idsSinCompra = new Map<string, number>();
   if (numerosSinCompra.length) {
-    const { data } = await supabase.from("skus_maestros").select("id, numero").in("numero", numerosSinCompra.slice(0, 500));
-    for (const s of data ?? []) idsSinCompra.set(String(s.id), Number(s.numero));
+    const [{ data }, propios] = await Promise.all([supabase.from("skus_maestros").select("id, numero").in("numero", numerosSinCompra.slice(0, 500)), leerNumerosPropios(supabase)]);
+    // La lista se hizo con el N.º que cada variante tenía antes de llevar el de su principal (1247): se busca por ese, y el N.º compartido es solo del principal.
+    const buscados = new Set(numerosSinCompra);
+    for (const s of data ?? []) if (!propios.has(String(s.id))) idsSinCompra.set(String(s.id), Number(s.numero));
+    for (const [id, n] of propios) if (buscados.has(n)) idsSinCompra.set(id, n);
   }
   // Los quitados de la hoja (0995) y los precios a las tiendas. Sin la migración, ninguno.
   const [excR, preR, quitR] = await Promise.all([

@@ -4,7 +4,7 @@
 // Lógica pura, con prueba; sin base ni red.
 
 import type { PacksDeDos } from "./unidades-pack";
-import { textosDeSku } from "./vincular-variante";
+import { productosPorNumero, textosDeSku } from "./vincular-variante";
 
 export interface ProductoNuestro {
   id: string;
@@ -74,7 +74,7 @@ export function productoDeLaTienda(id: string, componentes: ReadonlyMap<string, 
 export function cambiosDeSku(variantes: readonly VarianteViva[], productos: readonly ProductoNuestro[], componentes: readonly Componente[]): CambioSku[] {
   const porId = new Map(productos.map((p) => [p.id, p]));
   const porCodigo = new Map(productos.map((p) => [igualar(p.codigo), p]));
-  const porNumero = new Map(productos.flatMap((p) => (p.numero === null ? [] : [[Number(p.numero), p] as const])));
+  const porNumero = productosPorNumero(productos);
   const conVariantes = new Set(productos.flatMap((p) => (p.padreId ? [p.padreId] : [])));
   const deCombo = new Map<string, Componente[]>();
   for (const c of componentes) deCombo.set(c.comboId, [...(deCombo.get(c.comboId) ?? []), c]);
