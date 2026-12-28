@@ -42,7 +42,7 @@ import {
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly, herramientaIcomfly } from "@/lib/tienda/icomfly";
 import { pedidoParaChat } from "@/lib/tienda/orden-detalle";
-import { llaveDeChat, telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
+import { decidirMarcarLeido, llaveDeChat, telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
 import { cargarTiendas } from "@/lib/tienda/datos";
 import { fuenteFinanzas } from "@/lib/tienda/datos-finanzas";
@@ -301,6 +301,52 @@ export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nom
     }
   });
   return {};
+}
+
+export interface ResultadoMarcarLeidos {
+  marcados: number;
+  /** Tienen un mensaje del cliente que merece respuesta (o una respuesta nuestra que no llegó): se dejan a una persona. */
+  piden_persona: number;
+  errores: number;
+  primerError: string | null;
+  /** iComfly puso su límite de seguridad: se detuvo y lo que falte se hace después. */
+  detenido: boolean;
+}
+
+/** Cuántos chats se revisan por llamada (cada uno es una lectura a iComfly) y cuántos a la vez. */
+const MAX_MARCAR_LOTE = 10;
+const MARCAR_A_LA_VEZ = 3;
+
+/**
+ * Marca como leídos de una vez los chats de la lista que ya no esperan a una persona (28 dic 2026, pedido de Jhokser: en Kenku había decenas «sin responder» que eran un «Ok» o un «Gracias»).
+ * De cada chat se vuelve a leer la conversación en iComfly y solo se marca el que `decidirMarcarLeido` da por atendido: su último mensaje es nuestro o del bot y llegó, o lo último del cliente es
+ * cortesía. Lo que tenga una pregunta, un dato, una foto, un audio o una respuesta que no llegó se deja como está. Cada chat pasa por `marcarChatTienda`, que revisa tienda y permisos.
+ */
+export async function marcarLeidosYaAtendidos(destinos: { tienda: string; conversacion: number }[]): Promise<ResultadoMarcarLeidos | { error: string }> {
+  await requireAlgunModulo(MODULOS_DE_LISTAS, true);
+  if (!Array.isArray(destinos) || destinos.length === 0 || destinos.length > MAX_MARCAR_LOTE) return { error: `Se marcan hasta ${MAX_MARCAR_LOTE} chats por vez.` };
+  const validos = destinos.filter((d) => d && UUID.test(String(d.tienda)) && Number.isSafeInteger(Number(d.conversacion)) && Number(d.conversacion) > 0).map((d) => ({ tienda: String(d.tienda), conversacion: Number(d.conversacion) }));
+  const supabase = createServiceClient();
+  const r: ResultadoMarcarLeidos = { marcados: 0, piden_persona: 0, errores: 0, primerError: null, detenido: false };
+  const uno = async (d: (typeof validos)[number]) => {
+    const chat = await leerChat(supabase, d.tienda, { conversacion: d.conversacion });
+    if ("error" in chat) {
+      r.errores++;
+      r.primerError ??= chat.error;
+      if (limiteDeIcomfly(chat.error)) r.detenido = true;
+      return;
+    }
+    const decision = decidirMarcarLeido(chat.mensajes);
+    if (decision === "pide_persona") return void r.piden_persona++;
+    if (decision === "sin_mensajes") return;
+    const m = await marcarChatTienda({ tienda: d.tienda, conversacion: d.conversacion }, true, null, chat.mensajes.at(-1)?.id ?? null);
+    if (m.error) {
+      r.errores++;
+      r.primerError ??= m.error;
+    } else r.marcados++;
+  };
+  for (let i = 0; i < validos.length && !r.detenido; i += MARCAR_A_LA_VEZ) await Promise.all(validos.slice(i, i + MARCAR_A_LA_VEZ).map((d) => uno(d).catch((e) => void (r.errores++, (r.primerError ??= e instanceof Error ? e.message : "falló")))));
+  return r;
 }
 
 /** Al escribirle desde el sistema, el chat deja de estar como no leído (sin la migración 0386 no hay nada que quitar). */

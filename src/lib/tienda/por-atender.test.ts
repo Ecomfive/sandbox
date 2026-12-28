@@ -184,3 +184,16 @@ test("soloCortesiaAlFinal: un «ok gracias» al final no pide respuesta; una pre
   assert.equal(soloCortesiaAlFinal([m(1, "cliente", "¿cuándo llega?"), m(2, "cliente", "gracias")]), false);
   assert.equal(soloCortesiaAlFinal([m(1, "cliente", "gracias"), m(2, "tienda", "de nada")]), false);
 });
+
+test("decidirMarcarLeido: cortesía o ya contestado se marca; una pregunta o una respuesta que no llegó, no", async () => {
+  const { decidirMarcarLeido } = await import("./por-atender");
+  const m = (id: number, de: "cliente" | "equipo" | "bot", texto: string, extra: Record<string, unknown> = {}) =>
+    ({ id, conversacionId: 1, de, tipo: "text", texto, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn: null, autor: null, ...extra }) as Parameters<typeof decidirMarcarLeido>[0][number];
+  assert.equal(decidirMarcarLeido([]), "sin_mensajes");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola, cuándo llega?"), m(2, "bot", "Mañana"), m(3, "cliente", "Ok")]), "marcar");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Gracias"), m(2, "cliente", "Una pregunta, no lo pueden dejar en Servientrega?")]), "pide_persona");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "bot", "Hola, te ayudo", { estado: "delivered" })]), "marcar");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "Hola"), m(2, "bot", "Hola", { estado: "failed" })]), "pide_persona");
+  assert.equal(decidirMarcarLeido([m(1, "bot", "Hola, te ayudo"), m(2, "equipo", "Nota interna", { tipo: "note" }), m(3, "cliente", "Ok gracias")]), "marcar");
+  assert.equal(decidirMarcarLeido([m(1, "cliente", "", { tipo: "image" })]), "pide_persona");
+});

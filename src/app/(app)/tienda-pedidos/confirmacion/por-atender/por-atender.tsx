@@ -8,6 +8,7 @@ import type { PorAtender } from "@/lib/tienda/por-atender-datos";
 import { ChatsEnEspera } from "../../chats-en-espera";
 import { CasillaLeidos } from "../../whatsapp-pendientes";
 import { NuevaConversacionChat } from "@/components/tienda/nueva-conversacion-chat";
+import { MarcarLeidosAtendidos } from "./marcar-leidos";
 
 type Vista = "sinResponder" | "botApagado";
 
@@ -100,6 +101,7 @@ export function PorAtenderLista({
       {vista === "botApagado" && <p className="m-0 text-xs text-muted-foreground">Salen los que se desactivaron desde este sistema: iComfly no informa los que se apagan en su panel.</p>}
 
       {vista === "sinResponder" && <CasillaLeidos marcada={conLeidos} n={datos.leidos.length} alCambiar={setConLeidos} />}
+      {puedeEscribir && <MarcarLeidosAtendidos key={vista} chats={datos[vista].filter((c) => !c.leidoPor)} alTerminar={actualizar} />}
       <ChatsEnEspera
         chats={chats}
         etiqueta={vista === "sinResponder" ? "Chats sin responder" : "Chats con el bot desactivado"}
