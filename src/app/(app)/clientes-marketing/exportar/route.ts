@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   // Trae «Todas» y cada tienda: con tiendas limitadas no se descarga (auditoría de seguridad, 18 nov 2026).
   if (await cargarTiendasPermitidas()) return new NextResponse(SOLO_TODA_LA_EMPRESA, { status: 403 });
   const datos = await cargarDatosPagina(createServiceClient(), Object.fromEntries(req.nextUrl.searchParams));
-  if ("error" in datos) return new NextResponse("Falta la migración 0920.", { status: 500 });
+  if ("error" in datos) return new NextResponse(datos.error, { status: 500 });
   const nombre = (id: string) => (id === TODAS ? "Todas" : (datos.nombresUnidades[id] ?? "—"));
 
   const wb = XLSX.utils.book_new();

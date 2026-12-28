@@ -353,6 +353,8 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1233", que: "Espacios de trabajo: las búsquedas por código vuelven a tener su índice y el costo de muchas ventas busca los códigos de una vez", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
   { migracion: "1234", que: "Competencia de Droplatam: su catálogo con la cuenta de proveedor, aparte del de Dropi México (para «Se vende en» y Análisis de competencia)", prueba: { tipo: "tabla", nombre: "droplatam_competencia_productos" } },
   { migracion: "1235", que: "Testing Lab: Generador de videos (ideas, videos hechos por Claude y lo que se le enseña)", prueba: { tipo: "tabla", nombre: "gv_videos" } },
+  // Cambia una vista que ya existía: no crea nada que comprobar. Se mira la función de la 1233, que tiene que estar antes.
+  { migracion: "1236", que: "Clientes y marketing vuelve a abrir: el costo de todos los pedidos se busca de una vez (no cambia ningún costo)", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

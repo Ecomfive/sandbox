@@ -57,7 +57,7 @@ export default async function CohortesPage({
     return (
       <Pagina ancho="ancha" className="flex flex-col gap-6">
         <EncabezadoAF4 titulo="Cohortes" imprimir={false} />
-        <EstadoVacioAF4 titulo="Faltan las tablas de clientes">Correr la migración 0920 (clientes y marketing) en Supabase.</EstadoVacioAF4>
+        <EstadoVacioAF4 titulo="No se pudieron leer los clientes">{datos.error}</EstadoVacioAF4>
       </Pagina>
     );
   }

@@ -58,7 +58,9 @@ export async function cargarClientes(supabase: SupabaseClient): Promise<DatosCli
     supabase.from("ven_ordenes").select("fecha").order("fecha", { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (resumen.error || cohortes.error || curva.error || frec.error || mkt.error || libro.error || calidad.error || unidades.error) {
-    return { error: "Falta correr la migración 0920 (clientes y marketing) en Supabase." };
+    const mala = [resumen, cohortes, curva, frec, mkt, libro, calidad, unidades].find((r) => r.error)?.error as { code?: string; message?: string } | null | undefined;
+    console.error("Clientes y marketing:", mala?.message);
+    return { error: mala?.code === "57014" ? "La lectura de los clientes tardó demasiado. Vuelve a cargar la página en un momento." : "Falta correr la migración 0920 (clientes y marketing) en Supabase." };
   }
 
   const conOrdenes = new Set((resumen.data ?? []).map((r) => String(r.ambito)));
