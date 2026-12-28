@@ -54,7 +54,7 @@ function Fila({
             <span className="sr-only"> esperando respuesta{urgencia === "urgente" ? " (más de un día)" : ""}</span>
           </span>
         ) : (
-          <span className="text-xs text-muted-foreground">{c.cuenta > 0 ? "Sin responder" : c.comprobado ? "Respondido" : "Sin comprobar"}</span>
+          <span className="text-xs text-muted-foreground">{c.cuenta > 0 || c.ultimoDe === "cliente" ? "Sin responder" : c.ultimoDe === "ia" ? "Respondió la IA" : c.comprobado ? "Respondido" : "Sin comprobar"}</span>
         )}
       </div>
       <div className="min-w-0 flex-1 basis-52">
@@ -69,6 +69,7 @@ function Fila({
             </span>
           )}
           {conTienda && <Badge tone="neutral">{c.tienda}</Badge>}
+          {c.sinPedido && <Badge tone="warning">Sin pedido</Badge>}
           {c.botApagado && <Badge tone="warning">Bot desactivado</Badge>}
           {c.noLeidoPor && !leido && <Badge tone="warning">No leído · {c.noLeidoPor}</Badge>}
           {c.noLlego && <Badge tone="destructive">La respuesta no llegó</Badge>}
@@ -78,6 +79,12 @@ function Fila({
           {c.desde && (
             <>
               Último mensaje: <FechaHora iso={c.desde} />
+            </>
+          )}
+          {c.ultimoDe && (
+            <>
+              {c.desde && " · "}
+              {c.ultimoDe === "cliente" ? "Escribió el cliente" : c.ultimoDe === "ia" ? "Respondió la IA" : "Respondió el equipo"}
             </>
           )}
           {c.botApagado && c.apagadoPor && (

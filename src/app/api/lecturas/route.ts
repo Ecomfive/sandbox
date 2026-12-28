@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { chatsDelPedido, leerChatTienda, pendientesWhatsapp, plantillasChat } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { llamadasDelPedido, registroLlamadas } from "@/app/(app)/tienda-pedidos/llamadas-actions";
 import { pedidosDeChat } from "@/app/(app)/tienda-pedidos/confirmacion/por-atender/actions";
-import { filasSinResponder } from "@/app/(app)/tienda-pedidos/sin-responder-actions";
+import { chatsSinPedido, filasSinResponder } from "@/app/(app)/tienda-pedidos/sin-responder-actions";
 import { pedidosNuevos } from "@/app/(app)/tienda-pedidos/avisos-actions";
 import { comprobantesPedido } from "@/app/(app)/tienda-pedidos/comprobantes-actions";
 import { obtenerPedidoTienda } from "@/app/(app)/tienda-pedidos/ficha-actions";
@@ -37,6 +37,7 @@ const LECTURAS = {
   // Velocidad (21 dic 2026): estas tres iban como acciones del servidor y hacían fila delante de «Enviar» y de las plantillas.
   plantillas: plantillasChat,
   filasSinResponder,
+  chatsSinPedido,
   pedidosDeChat,
   firmaDespacho,
   llamadasDelPedido,

@@ -203,6 +203,8 @@ export interface PorAtender {
   botApagado: ChatPorAtender[];
   /** Los que alguien marcó como leídos en los últimos días: ya no están pendientes, pero se pueden volver a ver. */
   leidos: ChatPorAtender[];
+  /** Todos los chats recientes de WhatsApp que entrega iComfly, atiendan o no a una persona (la IA, el equipo o nadie), del último mensaje más nuevo al más viejo. */
+  todos: ChatPorAtender[];
   /** Cuántos dice iComfly que hay sin responder (puede entregar menos). */
   totalSinResponder: number;
   /** Lo que no se pudo leer, en palabras. */
@@ -225,7 +227,7 @@ function despues(tarea: () => Promise<unknown>) {
 type Apagado = { tienda_id: string; conversacion_id: number; pausado_por: string | null; pausado_en: string | null };
 
 export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: string; nombre: string }[], ahora: number, codigoPais = "PA"): Promise<PorAtender> {
-  const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
+  const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], todos: [], totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
   const [conexiones, guardados, atendidos, marcados] = await Promise.all([
@@ -413,6 +415,24 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   // Los que no esperan respuesta no salen en esta lista (solo se miran por si nombran un pedido): se leen después de contestar (7 dic 2026, velocidad).
   despues(() => completar(supabase, [], codigoPais, demas));
   for (const c of salida.leidos) c.cuenta = 0;
+  // Todos los chats recientes (28 dic 2026, pedido de Jhokser: ver todo lo que llega a iComfly, también lo que atiende la IA): lo mismo que ya se leyó, sin pedir nada más. Un chat que ya salía en
+  // otra lista conserva sus datos (bot apagado, no leído…); el resto se arma con lo que dice la lista de recientes.
+  const nombreDeTienda = new Map(tiendas.map((t) => [t.id, t.nombre]));
+  const yaConocidos = new Map<string, ChatPorAtender>();
+  for (const c of [...salida.sinResponder, ...salida.botApagado, ...salida.leidos]) yaConocidos.set(`${c.tiendaId}:${c.conversacion}`, c);
+  salida.todos = [...deTodas]
+    .map(([llave, r]): ChatPorAtender => {
+      const tiendaId = llave.slice(0, llave.lastIndexOf(":"));
+      const conocido = yaConocidos.get(llave);
+      return {
+        ...(conocido ?? { tiendaId, tienda: nombreDeTienda.get(tiendaId) ?? "", conversacion: r.conversacion, nombre: r.nombre, ultimo: r.ultimo, minutos: r.minutos, desde: r.desde, noLlego: null, botApagado: false, apagadoPor: null, apagadoEn: null, comprobado: true, cola: r.cola, cuenta: r.sinLeer }),
+        cola: conocido?.cola ?? r.cola,
+        delCliente: r.delCliente,
+        ultimoDe: r.ultimoDe,
+      };
+    })
+    .sort((a, b) => (Date.parse(b.desde ?? "") || 0) - (Date.parse(a.desde ?? "") || 0) || b.conversacion - a.conversacion)
+    .slice(0, 600);
   salida.sinResponder = sinOtrosCanales(salida.sinResponder, SIN_NUMERO, deTodas);
   salida.leidos = sinOtrosCanales(salida.leidos, SIN_NUMERO, deTodas);
   salida.botApagado = sinOtrosCanales(salida.botApagado, SIN_NUMERO, deTodas);

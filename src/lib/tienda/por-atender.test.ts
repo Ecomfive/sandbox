@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
+import { quienEscribio, colaDeConversacion, conNoLeidos, esCortesia, soloCortesiaDesde, pedidoCitado, pedidosDeCadaChat, ordenarPorEspera, recientesDe, sinContestar, yaAtendido, deOtroCanal, sinOtrosCanales, sinResponderDe, telefonoCompleto, textoEspera, ultimoDeConversacion, unirEnEspera, urgenciaDeEspera } from "./por-atender";
 
 const sinResponder = {
   total: 3,
@@ -183,4 +183,24 @@ test("soloCortesiaAlFinal: un «ok gracias» al final no pide respuesta; una pre
   assert.equal(soloCortesiaAlFinal([m(1, "tienda", "¡Qué dicha! Que la disfrutes"), m(2, "cliente", "Ok gracias")]), true);
   assert.equal(soloCortesiaAlFinal([m(1, "cliente", "¿cuándo llega?"), m(2, "cliente", "gracias")]), false);
   assert.equal(soloCortesiaAlFinal([m(1, "cliente", "gracias"), m(2, "tienda", "de nada")]), false);
+});
+
+test("quién escribió el último mensaje: el cliente, la IA o el equipo", () => {
+  assert.equal(quienEscribio("contact"), "cliente");
+  assert.equal(quienEscribio("Contact"), "cliente");
+  assert.equal(quienEscribio("bot"), "ia");
+  assert.equal(quienEscribio("ai"), "ia");
+  assert.equal(quienEscribio("assistant"), "ia");
+  assert.equal(quienEscribio("agent"), "equipo");
+  assert.equal(quienEscribio("admin"), "equipo");
+  assert.equal(quienEscribio(""), null);
+  assert.equal(quienEscribio(undefined), null);
+});
+
+test("los chats recientes dicen quién escribió el último mensaje", () => {
+  const r = recientesDe({ conversaciones: [{ id: 1, display_name: "Ana", last_message_sender: "contact" }, { id: 2, display_name: "Luis", last_message_sender: "bot" }, { id: 3, display_name: "Eva", last_message_sender: "agent" }] }, Date.now());
+  assert.equal(r.get(1)?.ultimoDe, "cliente");
+  assert.equal(r.get(2)?.ultimoDe, "ia");
+  assert.equal(r.get(3)?.ultimoDe, "equipo");
+  assert.equal(r.get(2)?.espera, false);
 });
