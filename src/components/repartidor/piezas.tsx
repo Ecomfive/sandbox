@@ -85,12 +85,15 @@ export function NavRepartidor({ activa, consulta = "" }: { activa: "ruta" | "cie
   );
 }
 
-/** La pastilla del estado de un pedido. */
-export function PastillaEstado({ estado }: { estado: string | null }) {
+/**
+ * La pastilla del estado de un pedido. Un entregado que cobró el repartidor dice «Entregado · por acreditar» (28 dic 2026, pedido de María José: el dinero
+ * todavía no está verificado; queda acreditado cuando Conciliación lo cruza con el banco). Uno que el cliente ya había pagado, solo «Entregado».
+ */
+export function PastillaEstado({ estado, formaPago = null }: { estado: string | null; formaPago?: string | null }) {
   const e = (estado ?? "").toUpperCase();
   const [texto, clase] =
     e === "ENTREGADO"
-      ? ["Entregado", "bg-[#dcfce7] text-[#15803d]"]
+      ? [(formaPago ?? "").trim().toUpperCase() === "PREVIO PAGO" ? "Entregado" : "Entregado · por acreditar", "bg-[#dcfce7] text-[#15803d]"]
       : e === "FALLIDO"
         ? ["Fallido", "bg-[#ffe4e6] text-[#be123c]"]
         : e === "POSPUESTO"

@@ -6,12 +6,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { aFila, COLUMNAS_DESPACHO, COLUMNAS_PANEL, tableroConsolidado, type FilaTablero } from "./datos";
 import { sinDuplicados } from "./etiquetas";
 import { conPrepago } from "./prepagados";
+import { resumenSemana } from "./control-envios";
+import { cargarRevisiones, deliveryDeCourier, filasEnvio } from "./datos-control";
 import { esFranja, esResultado, type LlamadaPedido } from "./llamadas";
-import { esNotaParaEntrega, formasDelPedido, nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type FormaPago, type ResumenCierre, type Seccion } from "./panel-repartidor";
+import { esNotaParaEntrega, formasDelPedido, resumenCierre, seccionDe, tituloTienda, type FormaPago, type ResumenCierre, type Seccion } from "./panel-repartidor";
 import { grupoDeTienda, type GrupoPago } from "./como-pagar";
 import { cargarCuentasPago, usaMiposDe } from "./como-pagar-servidor";
 import { pagosAdelantados } from "@/lib/tienda/adelantado-servidor";
-import type { CuentaRepartidor } from "./cuenta-repartidor";
+import { esDeLaCuenta, type CuentaRepartidor } from "./cuenta-repartidor";
 import { enlazarOrden, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
 import type { Prepago } from "@/lib/tienda/pago-anticipado";
 import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
@@ -50,6 +52,8 @@ export interface PedidoRuta {
   grupoPago: GrupoPago;
   /** Una entrega con dos o más pedidos («150317 / 150514»): cada pedido con su tienda, lo que se cobra y sus productos. null con un solo pedido. */
   pedidosEntrega: PedidoDeEntrega[] | null;
+  /** Un fallido con evidencia: si Despacho lo aprobó (se paga), no lo aprobó (con el motivo) o falta (null en `revision`). Sin la migración 1245, null. */
+  revisionFallido: { revision: "aprobado" | "rechazado" | null; motivo: string | null; por: string | null } | null;
 }
 
 export interface PedidoDeEntrega {
@@ -68,7 +72,7 @@ export interface CierreGuardado {
   enviadoEn: string;
   revisadoPor: string | null;
   revisadoEn: string | null;
-  depositos: { tienda: string; monto: number; archivo: string | null }[];
+  depositos: { tienda: string; monto: number; archivo: string | null; junto?: boolean }[];
 }
 
 export interface RutaDelDia {
@@ -126,7 +130,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
     .eq("fecha_despacho", dia)
     .limit(2000);
   if (error) return { dia, pedidos: [], resumen: resumenCierre([]), cierre: null, faltaMigracion: true };
-  const crudas = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => nombreRepartidor(r.courier as string | null) === nombreRepartidor(cuenta.courier));
+  const crudas = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => esDeLaCuenta(cuenta, r.courier as string | null));
   const reprogramado = new Map(crudas.map((r) => [String(r.item_id), (r.reprogramado_para as string | null) ?? null]));
   // Los demás pedidos de una entrega compartida (migración 0369): se muestran con sus productos y lo que se cobra por cada uno (28 dic 2026).
   const otrasDe = new Map(crudas.map((r) => [String(r.item_id), ((r.otras_ordenes as string[] | null) ?? []).map(String)]));
@@ -209,6 +213,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
 
   const zonaDe = new Map(((etiquetas.data ?? []) as Record<string, unknown>[]).map((o) => [String(o.id), zonaDeEtiquetas((o.etiquetas as string | null) ?? null)]));
   const { cuentas } = cuentasPago;
+  const revisiones = filas.some((f) => (f.estado ?? "").toUpperCase() === "FALLIDO") ? await cargarRevisiones(supabase, dia, dia) : null;
 
   const pedidos: PedidoRuta[] = filas.map((f) => {
     const orden = pedidoDe.get(f.itemId) ?? null;
@@ -238,14 +243,22 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       formas: formasDelPedido(f.tienda, { yappy: cuentas[grupoDeTienda(f.tienda)].yappy, usaMipos }),
       grupoPago: grupoDeTienda(f.tienda),
       pedidosEntrega: pedidosDeEntrega(f.itemId, f.tienda),
+      revisionFallido:
+        revisiones && (f.estado ?? "").toUpperCase() === "FALLIDO" && f.comprobantes > 0
+          ? { revision: revisiones.get(f.itemId)?.revision ?? null, motivo: revisiones.get(f.itemId)?.motivo ?? null, por: revisiones.get(f.itemId)?.por ?? null }
+          : null,
     };
   });
 
+  const resumen = resumenCierre(pedidos);
+  // El pago del día con las mismas reglas que Control de envíos (28 dic 2026): las tarifas del delivery, compartidas, fuera de ruta y propinas.
+  const pago = await pagoDelDia(supabase, cuenta, filas).catch(() => null);
+  if (pago) resumen.pago = pago;
   const { data: cierre } = await supabase.from("despacho_cierres").select("id, estado, nota, enviado_en, revisado_por_nombre, revisado_en, depositos").eq("courier", cuenta.courier).eq("dia", dia).maybeSingle();
   return {
     dia,
     pedidos,
-    resumen: resumenCierre(pedidos),
+    resumen,
     cierre: cierre
       ? {
           id: cierre.id as string,
@@ -259,6 +272,38 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       : null,
     faltaMigracion: false,
   };
+}
+
+/** Lo que se le paga por el día, con las reglas de Control de envíos; el detalle se lee en el cierre («12 entregas × $3.65»). */
+async function pagoDelDia(supabase: SupabaseClient, cuenta: CuentaRepartidor, filas: FilaTablero[]): Promise<ResumenCierre["pago"]> {
+  const dia = filas[0]?.dia ?? null;
+  const [delivery, revisiones] = await Promise.all([deliveryDeCourier(supabase, cuenta.courier), dia ? cargarRevisiones(supabase, dia, dia) : Promise.resolve(null)]);
+  const renglones = resumenSemana(filasEnvio(filas, revisiones), delivery ? [delivery] : []).filter((r) => r.asignados > 0);
+  const plata = (n: number) => `$${n.toFixed(2)}`;
+  let monto = 0;
+  let pedidos = 0;
+  let propinas = 0;
+  const lineas = new Map<string, { cantidad: number; tarifa: number; total: number; texto: string }>();
+  for (const r of renglones) {
+    monto += r.totalOceans + r.clicksi;
+    propinas += r.propinasMonday;
+    for (const l of r.lineas) {
+      if (!l.cantidad) continue;
+      pedidos += l.cantidad;
+      const k = `${l.concepto}|${l.tarifa}`;
+      const ya = lineas.get(k) ?? { cantidad: 0, tarifa: l.tarifa, total: 0, texto: l.texto };
+      ya.cantidad += l.cantidad;
+      ya.total += l.total;
+      ya.texto = l.texto;
+      lineas.set(k, ya);
+    }
+  }
+  const detalle = [...lineas.entries()].map(([k, l]) =>
+    k.startsWith("compartida|") ? `${l.cantidad} ${l.cantidad === 1 ? "pedido de entrega compartida" : "pedidos de entregas compartidas"} = ${plata(l.total)}` : `${l.cantidad} ${l.texto} × ${plata(l.tarifa)}`,
+  );
+  if (propinas > 0) detalle.push(`propinas ${plata(Math.round(propinas * 100) / 100)}`);
+  const tarifas = new Set([...lineas.values()].map((l) => l.tarifa));
+  return { pedidos, monto: Math.round(monto * 100) / 100, tarifa: tarifas.size === 1 && propinas === 0 ? [...tarifas][0] : null, detalle };
 }
 
 /** La última llamada de cada pedido en el día, con cuántas van. Si falta la migración 1003, ninguna (el panel sigue funcionando). */

@@ -79,6 +79,15 @@ function Foto({ id, foto, alElegir, texto, tieneGuardadas }: { id: string; foto:
   );
 }
 
+/** Las fotos de un fallido (28 dic 2026, pedido de María José): sin las tres obligatorias no se guarda. */
+const EVIDENCIA_FALLIDO = [
+  { id: "lugar", nombre: "Foto en el lugar", boton: "Tomar foto", obligatoria: true },
+  { id: "mapa", nombre: "Captura de Google Maps", boton: "Elegir captura", obligatoria: true },
+  { id: "chat", nombre: "Captura del chat", boton: "Elegir captura", obligatoria: true },
+  { id: "llamada", nombre: "Captura de la llamada", boton: "Elegir captura", obligatoria: false },
+] as const;
+const EVIDENCIA_MINIMA = 3;
+
 /** El cliente dice que pagó por adelantado, pero nadie ha visto el dinero (27 dic 2026). */
 const AvisoEspera = () => (
   <p role="alert" className="m-0 rounded-xl border border-destructive bg-white px-3.5 py-3 text-[13px] font-semibold text-destructive">Pago en espera: no lo entregues todavía. Pregunta a Despacho.</p>
@@ -102,6 +111,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
   const [monto, setMonto] = useState(pedido.porCobrar !== null ? pedido.porCobrar.toFixed(2) : "");
   const [foto, setFoto] = useState<File | null>(null);
   const [comentario, setComentario] = useState("");
+  const [propina, setPropina] = useState("");
   const [enviando, setEnviando] = useState(false);
   const nombreForma = FORMAS_PAGO.find((f) => f.id === forma)!.nombre.replace(" (tarjeta)", "");
   const montoN = Number(monto.replace(",", "."));
@@ -118,6 +128,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
       d.set("forma", pagado ? "previo" : sinCobro ? "sin_cobro" : forma);
       d.set("monto", pagado || sinCobro ? "0" : monto);
       if (comentario.trim()) d.set("comentario", comentario.trim());
+      if (propina.trim()) d.set("propina", propina.trim());
       // La foto se achica antes de subirla: entera pesa más de lo que recibe el sistema y el envío se quedaba esperando.
       if (foto) {
         const chica = await comprimirFoto(foto);
@@ -206,6 +217,16 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
         </>
       )}
 
+      {/* La propina (28 dic 2026, pedido de María José): se anota en el comentario como «$2 PROPINA», igual que en Monday, y se le paga en la semana. */}
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs font-semibold text-[#3f3f46]">Propina que te dio el cliente (opcional)</span>
+        <span className="flex min-h-11 items-center rounded-[10px] border border-[#8a8a8a] px-3 text-base font-semibold">
+          $
+          <input value={propina} onChange={(e) => setPropina(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Propina" className="ml-1 w-full border-0 bg-transparent text-base font-semibold outline-0" />
+        </span>
+        <span className="text-xs text-[#636363]">Solo si te la dio aparte del monto del pedido. Se suma a tu pago de la semana.</span>
+      </label>
+
       {/* El comentario (25 nov 2026: en lugar del número de comprobante, y también en efectivo). */}
       <label className="flex flex-col gap-1">
         <span className="text-xs font-semibold text-[#3f3f46]">Comentario (opcional)</span>
@@ -217,7 +238,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
         <b>
           ENTREGADO · {tipo ?? (pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase())}{sinCobro ? "" : " · PAGADO"}
         </b>{" "}
-        al instante.
+        al instante{pagado || sinCobro ? "." : <>, <b>por acreditar</b>: el dinero queda acreditado cuando Conciliación lo cruza con el banco.</>}
       </p>
 
       <button type="button" onClick={confirmar} disabled={enviando} className="min-h-[52px] rounded-xl bg-[#15803d] text-base font-bold text-white disabled:opacity-60">
@@ -240,6 +261,8 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
   const [ninguna, setNinguna] = useState(false);
   const [comentario, setComentario] = useState("");
   const [foto, setFoto] = useState<File | null>(null);
+  // La evidencia de un fallido (28 dic 2026, pedido de María José): foto en el lugar, captura de Google Maps y del chat; la de la llamada si hablaron.
+  const [evidencia, setEvidencia] = useState<Record<string, File | null>>({});
   const [enviando, setEnviando] = useState(false);
   const producto = pedido.productos[0] ?? "";
 
@@ -255,7 +278,19 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
       d.set("motivo", motivo);
       if (comentario.trim()) d.set("comentario", comentario.trim());
       if (tipo === "POSPUESTO") d.set("fecha", ninguna ? SIN_FECHA : fecha);
-      if (foto) {
+      if (tipo === "FALLIDO") {
+        const falta = EVIDENCIA_FALLIDO.find((e) => e.obligatoria && !evidencia[e.id]);
+        if (falta && pedido.comprobantes < EVIDENCIA_MINIMA) return mostrarToast(`Falta la ${falta.nombre.toLowerCase()}.`, "destructive");
+        let total = 0;
+        for (const e of EVIDENCIA_FALLIDO) {
+          const archivo = evidencia[e.id];
+          if (!archivo) continue;
+          const chica = await comprimirFoto(archivo, 1400, 0.75);
+          total += chica.size;
+          d.append("foto", chica);
+        }
+        if (total > TOPE_SUBIDA) return mostrarToast("Las fotos pesan demasiado juntas: toma capturas más pequeñas.", "destructive");
+      } else if (foto) {
         const chica = await comprimirFoto(foto);
         if (chica.size > TOPE_SUBIDA) return mostrarToast("La foto pesa demasiado: toma otra o elige una más pequeña.", "destructive");
         d.append("foto", chica);
@@ -369,13 +404,30 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
         <textarea rows={2} value={comentario} onChange={(e) => setComentario(e.target.value)} maxLength={500} placeholder={motivo} className="resize-none rounded-[10px] border border-[#8a8a8a] px-2.5 py-2 text-sm" />
       </label>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-semibold">
-          Evidencia <span className="font-medium text-[#636363]">(obligatoria si es fallido)</span>
-        </span>
-        <Foto id={`evidencia-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
-        <span className="text-xs text-[#636363]">Foto de la llamada, del chat o de la puerta. Un fallido con evidencia se te paga; un pospuesto, no.</span>
-      </div>
+      {tipo === "FALLIDO" ? (
+        <div className="flex flex-col gap-2">
+          <span className="text-[13px] font-semibold">Evidencia del fallido</span>
+          {EVIDENCIA_FALLIDO.map((e) => (
+            <div key={e.id} className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-[#3f3f46]">
+                {e.nombre} {e.obligatoria ? <span className="text-[#be123c]">*</span> : <span className="font-medium text-[#636363]">(si hablaron)</span>}
+              </span>
+              <Foto id={`evidencia-${e.id}-${pedido.itemId}`} foto={evidencia[e.id] ?? null} alElegir={(f) => setEvidencia((x) => ({ ...x, [e.id]: f }))} texto={e.boton} tieneGuardadas={0} />
+            </div>
+          ))}
+          <span className="text-xs text-[#636363]">
+            Un fallido se te paga solo con la evidencia y cuando Despacho lo aprueba. Si te encontraste con el cliente, la foto lleva al cliente con el pedido abierto.
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold">
+            Foto <span className="font-medium text-[#636363]">(opcional)</span>
+          </span>
+          <Foto id={`evidencia-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
+          <span className="text-xs text-[#636363]">Un pospuesto no se paga.</span>
+        </div>
+      )}
 
       <p className="m-0 rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-xs text-[#636363]">
         {tipo === "POSPUESTO"
@@ -435,7 +487,7 @@ export function FichaPedidoRepartidor({
             {(pedido.tienda ?? "Sin tienda").toUpperCase()} · {textoEstado(pedido.estado)}
           </span>
         </div>
-        <PastillaEstado estado={pedido.estado} />
+        <PastillaEstado estado={pedido.estado} formaPago={pedido.formaPago} />
       </header>
 
       <div className="flex flex-1 flex-col gap-3 p-3.5">
@@ -599,6 +651,23 @@ export function FichaPedidoRepartidor({
           <section className="flex flex-col gap-0.5 rounded-[14px] border border-[#f4d58a] bg-[#fef3c7] px-3.5 py-2.5">
             <span className="text-[11px] font-semibold tracking-[0.04em] text-[#8a4b08]">NOTA DE ATENCIÓN AL CLIENTE</span>
             <span className="text-[13px] text-[#3f3f46]">{pedido.notaEquipo}</span>
+          </section>
+        )}
+
+        {/* La revisión del fallido (28 dic 2026): se paga solo aprobado por Despacho. */}
+        {pedido.revisionFallido && (
+          <section
+            className={`flex flex-col gap-0.5 rounded-[14px] border px-3.5 py-2.5 text-[13px] ${pedido.revisionFallido.revision === "aprobado" ? "border-[#bbe5c8] bg-[#dcfce7] text-[#15803d]" : pedido.revisionFallido.revision === "rechazado" ? "border-[#f3b4c2] bg-[#ffe4e6] text-[#be123c]" : "border-[#f4d58a] bg-[#fef3c7] text-[#8a4b08]"}`}
+          >
+            <b>
+              {pedido.revisionFallido.revision === "aprobado"
+                ? "Fallido aprobado: se te paga."
+                : pedido.revisionFallido.revision === "rechazado"
+                  ? "Fallido no aprobado: no se paga."
+                  : "Fallido por aprobar: Despacho revisa tu evidencia."}
+            </b>
+            {pedido.revisionFallido.revision === "rechazado" && pedido.revisionFallido.motivo && <span>Motivo: {pedido.revisionFallido.motivo}</span>}
+            {pedido.revisionFallido.por && <span className="text-xs opacity-80">Lo revisó {pedido.revisionFallido.por}.</span>}
           </section>
         )}
 

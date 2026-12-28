@@ -6,13 +6,13 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
 import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, bloqueoPorPago, esFormaPago, formasDelPedido, nombreRepartidor, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { grupoDeTienda } from "@/lib/despacho/como-pagar";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
 import { cuentaRepartidorActual, cuentaRepartidorParaCambiarClave } from "@/lib/despacho/sesion-repartidor";
-import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
+import { esDeLaCuenta, type CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
 import { sincronizarCambioEnMonday } from "@/lib/monday/escribir";
 import { hechoDesdeDespacho } from "@/lib/postventa/servidor";
@@ -61,7 +61,7 @@ async function filaDelRepartidor(itemId: string): Promise<{ supabase: Supabase; 
   if (!esItem(itemId)) return { error: "Pedido no válido." };
   const supabase = createServiceClient();
   const { data: fila } = await supabase.from("mon_despachos").select("*").eq("item_id", itemId).maybeSingle();
-  if (!fila || fila.clase !== "ciudad" || fila.archivado_en || nombreRepartidor(fila.courier as string | null) !== nombreRepartidor(cuenta.courier)) return { error: "Ese pedido no está en tu ruta." };
+  if (!fila || fila.clase !== "ciudad" || fila.archivado_en || !esDeLaCuenta(cuenta, fila.courier as string | null)) return { error: "Ese pedido no está en tu ruta." };
   const dia = (fila.fecha_despacho as string | null) ?? "";
   if (!puedeMarcar(dia, hoyPanama())) return { error: "Ese día ya no se puede marcar desde el panel: pídele a Soporte que lo cambie." };
   // Con el cierre del día ya validado por Soporte, nada cambia desde el panel: si no, el efectivo validado y el pago dejan de cuadrar (revisión de
@@ -169,7 +169,12 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const monto = t ? Number(t) : NaN;
   if (!Number.isFinite(monto) || monto < 0 || monto > 100_000) return { error: "Escribe el monto cobrado." };
   // El comentario del repartidor (25 nov 2026: en lugar del número de comprobante, y también en efectivo).
-  const escrito = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
+  const escritoRepartidor = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 480);
+  // La propina (28 dic 2026, pedido de María José): va al comentario como «$2 PROPINA», como la anotan hoy en Monday; Control de envíos la suma sola.
+  const propinaCruda = String(datos.get("propina") ?? "").trim().replace(/[$\s]/g, "").replace(",", ".");
+  const propina = propinaCruda ? Number(propinaCruda) : 0;
+  if (!Number.isFinite(propina) || propina < 0 || propina > 100) return { error: "Revisa la propina (de $0 a $100)." };
+  const escrito = [escritoRepartidor, propina > 0 ? `$${(Math.round(propina * 100) / 100).toFixed(2).replace(/\.00$/, "")} PROPINA` : ""].filter(Boolean).join(" · ") || null;
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
   if (!pagado && !sinCobro && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
@@ -226,9 +231,12 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   const fecha = sinFecha ? "" : fechaCruda;
   const hoy = hoyPanama();
   if (tipo === "POSPUESTO" && !sinFecha && (!esDia(fecha) || fecha <= (fila.fecha_despacho as string) || fecha > sumarDias(hoy, 60))) return { error: "Elige para cuándo queda." };
+  // Desde el 28 dic 2026 (pedido de María José): foto en el lugar, captura de Google Maps y del chat (y la de la llamada si hablaron). Se revisa antes de subir nada.
+  const nuevasFotos = datos.getAll("foto").filter((a) => a instanceof File && a.size > 0).length;
+  if (tipo === "FALLIDO" && ((fila.comprobantes as string[] | null) ?? []).length + nuevasFotos < 3)
+    return { error: "Un fallido lleva tres fotos: en el lugar, la captura de Google Maps y la del chat." };
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
-  if (tipo === "FALLIDO" && fotos.lista.length === 0) return { error: "Un fallido lleva evidencia: toma la foto de la llamada, del chat o de la puerta." };
   const texto =
     [motivo, comentario && comentario !== motivo ? comentario : ""].filter(Boolean).join(" · ") +
     (tipo !== "POSPUESTO" ? "" : sinFecha ? " · sin fecha nueva: vuelve como devolución" : ` · pasa al ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`);
@@ -341,8 +349,16 @@ export async function enviarCierre(dia: string, datos: FormData): Promise<Result
   if (!ruta.pedidos.length) return { error: "No tienes pedidos ese día." };
   if (ruta.resumen.enRuta > 0) return { error: `Todavía tienes ${ruta.resumen.enRuta} pedido${ruta.resumen.enRuta === 1 ? "" : "s"} en ruta.` };
   if (ruta.cierre?.estado === "validado") return { error: "Soporte ya validó este cierre." };
-  const depositos: { tienda: string; monto: number; archivo: string | null }[] = [];
-  for (const e of ruta.resumen.efectivo) {
+  const depositos: { tienda: string; monto: number; archivo: string | null; junto?: boolean }[] = [];
+  // Oferfy y Kenku en un solo depósito (28 dic 2026, pedido de María José: van a la misma cuenta): una foto, la de Oferfy, vale para las dos.
+  const tiendasJunto = TIENDAS_DEPOSITO_JUNTO as readonly string[];
+  const junto = datos.get("junto") === "1" && tiendasJunto.every((t) => ruta.resumen.efectivo.some((e) => e.tienda === t));
+  const efectivo = [...ruta.resumen.efectivo].sort((a, b) => Number(junto && b.tienda === tiendasJunto[0]) - Number(junto && a.tienda === tiendasJunto[0]));
+  for (const e of efectivo) {
+    if (junto && e.tienda === tiendasJunto[1]) {
+      depositos.push({ tienda: e.tienda, monto: e.monto, archivo: depositos.find((d) => d.tienda === tiendasJunto[0])?.archivo ?? null, junto: true });
+      continue;
+    }
     const archivo = datos.get(`deposito:${e.tienda}`);
     const anterior = ruta.cierre?.depositos.find((d) => d.tienda === e.tienda)?.archivo ?? null;
     let guardado = anterior;
@@ -355,14 +371,14 @@ export async function enviarCierre(dia: string, datos: FormData): Promise<Result
       if (error) return { error: "No se pudo subir la foto del depósito." };
       guardado = `storage:${rutaArchivo}`;
     }
-    depositos.push({ tienda: e.tienda, monto: e.monto, archivo: guardado });
+    depositos.push({ tienda: e.tienda, monto: e.monto, archivo: guardado, ...(junto && e.tienda === tiendasJunto[0] ? { junto: true } : {}) });
   }
   const fila = {
     courier: cuenta.courier,
     dia,
     repartidor_id: cuenta.id,
     estado: "enviado",
-    resumen: ruta.resumen,
+    resumen: { ...ruta.resumen, depositoJunto: junto },
     depositos,
     nota: null,
     enviado_en: new Date().toISOString(),

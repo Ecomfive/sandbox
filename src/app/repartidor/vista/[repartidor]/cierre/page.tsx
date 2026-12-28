@@ -1,6 +1,7 @@
 import { CierreDia } from "@/components/repartidor/cierre-dia";
 import { cargarRuta } from "@/lib/despacho/datos-repartidor";
 import { diaLargo, puedeMarcar } from "@/lib/despacho/panel-repartidor";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 import { createServiceClient } from "@/lib/supabase/server";
 import { diaDelPanel } from "../../../dia";
 import { cuentaDeVista } from "../cuenta";
@@ -14,5 +15,5 @@ export default async function PaginaVistaCierre({ params, searchParams }: { para
   const { dia, hoy } = diaDelPanel((await searchParams).dia);
   const ruta = await cargarRuta(createServiceClient(), cuenta, dia);
   if (ruta.faltaMigracion) return <p className="m-4 rounded-lg bg-white p-4 text-sm">Falta correr en Supabase la migración 0362 (panel del repartidor).</p>;
-  return <CierreDia nombreCompleto={cuenta.nombre} nombre={nombre} dia={dia} hoy={hoy} seEnvia={puedeMarcar(dia, hoy)} diaTexto={diaLargo(dia)} resumen={ruta.resumen} cierre={ruta.cierre} />;
+  return <CierreDia nombreCompleto={cuenta.nombre} nombre={nombre} dia={dia} hoy={hoy} seEnvia={puedeMarcar(dia, hoy)} diaTexto={diaLargo(dia)} resumen={ruta.resumen} cierre={ruta.cierre} principal={await esEspacioPrincipal()} />;
 }

@@ -4,10 +4,11 @@ import { formatoFecha } from "@/lib/dia-panama";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
-import { agregarAjuste, anularFirma, enviarSemana, guardarDatosDelivery, guardarNota, quitarAjuste, reabrirSemana } from "@/app/(app)/despacho-ciudad/control/actions";
+import { agregarAjuste, anularFirma, enviarSemana, guardarDatosDelivery, guardarNota, quitarAjuste, reabrirSemana, registrarRepartidorNuevo, revisarFallido } from "@/app/(app)/despacho-ciudad/control/actions";
+import { detalleFila } from "@/app/(app)/despacho-ciudad/actions";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { diaConNombre, diaCorto, FORMAS_PAGO_RECIBO, nombreTienda, type Ajuste, type FormaPagoRecibo, type ResumenDelivery, type totalesSemana } from "@/lib/despacho/control-envios";
+import { diaConNombre, diaCorto, FORMAS_PAGO_RECIBO, nombreTienda, textoLinea, type FallidoRevision, type Ajuste, type FormaPagoRecibo, type ResumenDelivery, type totalesSemana } from "@/lib/despacho/control-envios";
 import { plata, sumarDias } from "@/lib/despacho/panel-repartidor";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
@@ -75,6 +76,9 @@ export function ControlEnvios(p: {
     });
   const enCurso = p.jueves === p.actual;
   const porMandar = p.filas.filter((f) => f.deliveryId && f.estado === "abierta" && !f.prueba && (f.asignados > 0 || f.ajustesLista.length)).length;
+  // Repartidores nuevos (28 dic 2026, pedido de María José): un nombre de Envíos Delivery que no es de ningún delivery registrado sale con aviso arriba.
+  const nuevos = p.filas.filter((f) => !f.deliveryId && !f.prueba && f.asignados > 0);
+  const registrados = p.filas.filter((f) => f.deliveryId && !f.prueba);
 
   return (
     <>
@@ -113,8 +117,10 @@ export function ControlEnvios(p: {
         </span>
       </div>
 
+      {nuevos.length > 0 && <AvisoNuevos nuevos={nuevos} registrados={registrados} puedeEscribir={p.puedeEscribir} pendiente={pendiente} correr={correr} />}
+
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-        <Cifra titulo="Entregados (con cambios y retiros)" valor={String(p.totales.entregados + p.totales.cambios + p.totales.retiros)} />
+        <Cifra titulo="Entregados (con compartidas, fuera de ruta, cambios y retiros)" valor={String(p.totales.entregados + p.totales.compartidas + p.totales.fueraRuta + p.totales.cambios + p.totales.retiros)} />
         <Cifra titulo="Fallidos con evidencia" valor={String(p.totales.fallidos)} />
         <Cifra titulo={principal ? "A pagar · Oceans" : "A pagar"} valor={plata(p.totales.totalOceans)} fuerte />
         {principal && <Cifra titulo="Paga ClickSi (aparte)" valor={plata(p.totales.clicksi)} />}
@@ -175,8 +181,15 @@ export function ControlEnvios(p: {
                     <span className="text-[11px] text-muted-foreground">
                       {f.couriers.join(" + ")} · {plata(f.tarifas.entrega)} / {plata(f.tarifas.cambio)}
                     </span>
+                    {(f.fallidosPorAprobar ?? 0) > 0 && (
+                      <span className="ml-1.5 rounded-full bg-warning-soft px-1.5 py-0.5 text-[11px] font-semibold text-warning">
+                        {f.fallidosPorAprobar} fallido{f.fallidosPorAprobar === 1 ? "" : "s"} por aprobar
+                      </span>
+                    )}
                   </td>
-                  <td className="px-2 py-2">{f.entregados}</td>
+                  <td className="px-2 py-2" title={f.compartidas || f.fueraRuta ? `${f.entregados} entregas + ${f.compartidas ?? 0} pedidos compartidos + ${f.fueraRuta ?? 0} fuera de ruta` : undefined}>
+                    {f.entregados + (f.compartidas ?? 0) + (f.fueraRuta ?? 0)}
+                  </td>
                   <td className="px-2 py-2">{f.cambios}</td>
                   <td className="px-2 py-2">{f.retiros}</td>
                   <td className="px-2 py-2">{f.fallidos}</td>
@@ -246,6 +259,7 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
   const subtotal = f.lineas.reduce((s, l) => s + l.total, 0);
   return (
     <section aria-labelledby="t-detalle" className="flex flex-col gap-3 rounded-xl border border-primario/30 px-4 py-3.5">
+      {(f.fallidosLista ?? []).length > 0 && <Fallidos key={claveDe(f)} lista={f.fallidosLista} editable={p.puedeEscribir && abierta} pendiente={p.pendiente} correr={p.correr} />}
       <div className="flex flex-wrap items-center gap-1.5">
         <b id="t-detalle" className="mr-1.5 text-sm">
           Detalle del delivery:
@@ -281,6 +295,12 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
                 <th scope="col" className="py-1 font-semibold">
                   Entregados
                 </th>
+                <th scope="col" className="py-1 font-semibold" title="Pedidos de entregas compartidas (un viaje con dos o tres pedidos)">
+                  Compart.
+                </th>
+                <th scope="col" className="py-1 font-semibold">
+                  Fuera de ruta
+                </th>
                 <th scope="col" className="py-1 font-semibold">
                   Cambios y compl.
                 </th>
@@ -289,6 +309,9 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
                 </th>
                 <th scope="col" className="py-1 font-semibold">
                   Retiros
+                </th>
+                <th scope="col" className="py-1 font-semibold">
+                  Propinas
                 </th>
                 <th scope="col" className="py-1 font-semibold">
                   Pago
@@ -302,15 +325,18 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
                     <td className="py-1.5 text-left">{diaConNombre(d.dia)}</td>
                     <td className="py-1.5">{d.asignados}</td>
                     <td className="py-1.5">{d.entregados}</td>
+                    <td className="py-1.5">{d.compartidas ?? 0}</td>
+                    <td className="py-1.5">{d.fueraRuta ?? 0}</td>
                     <td className="py-1.5">{d.cambios}</td>
                     <td className="py-1.5">{d.fallidos}</td>
                     <td className="py-1.5">{d.retiros}</td>
+                    <td className="py-1.5">{d.propinas ? plata(d.propinas) : "—"}</td>
                     <td className="py-1.5 font-semibold">{plata(d.pago)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-2 text-muted-foreground">
+                  <td colSpan={10} className="py-2 text-muted-foreground">
                     Sin pedidos esta semana.
                   </td>
                 </tr>
@@ -327,7 +353,7 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
         <div className="flex flex-col gap-1.5 text-[13px]">
           <b className="text-sm">Cómo se calcula</b>
           {f.lineas.map((l) => (
-            <Linea key={l.concepto} texto={`${l.cantidad} ${l.texto} × ${plata(l.tarifa)}`} valor={plata(l.total)} />
+            <Linea key={l.concepto} texto={textoLinea(l)} valor={plata(l.total)} />
           ))}
           <Linea
             texto={
@@ -342,6 +368,12 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
             }
             valor={plata(f.propinas)}
           />
+          {(f.propinasMonday ?? 0) > 0 && <span className="text-xs text-muted-foreground">Incluye {plata(f.propinasMonday)} de propinas anotadas en Envíos Delivery («$2 PROPINA»).</span>}
+          {(f.propinasSinMonto ?? 0) > 0 && (
+            <span className="text-xs font-semibold text-warning">
+              {f.propinasSinMonto} pedido{f.propinasSinMonto === 1 ? "" : "s"} con la etiqueta PROPINAS sin monto en el comentario: por revisar.
+            </span>
+          )}
           {propina !== null && (
             <form
               className="flex gap-1.5"
@@ -371,7 +403,8 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
           <Linea texto={principal ? "Paga Oceans (Oferfy, Kenku, Nuvo)" : "Total a pagar"} valor={plata(f.totalOceans)} morado />
           {principal && <Linea texto="Paga ClickSi" valor={plata(f.clicksi)} />}
           <span className="text-xs text-muted-foreground">
-            Tarifas de {f.nombre}: entrega y fallido con evidencia {plata(f.tarifas.entrega)} · cambio, complemento y retiro {plata(f.tarifas.cambio)}. Se cambian en sus datos, abajo.
+            Tarifas de {f.nombre}: entrega y fallido con evidencia {plata(f.tarifas.entrega)} · cambio, complemento y retiro {plata(f.tarifas.cambio)} · fuera de ruta{" "}
+            {plata(f.tarifas.fueraRuta ?? 4)} · entrega compartida: la de entrega repartida entre los pedidos ({plata(Math.round((f.tarifas.entrega / 2) * 100) / 100)} cada uno si son dos). Se cambian en sus datos, abajo.
           </span>
         </div>
 
@@ -512,6 +545,142 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
   );
 }
 
+/**
+ * Los fallidos con evidencia de la semana (28 dic 2026, pedido de María José): se pagan solo aprobados. «No aprobar» pide el motivo; queda quién decidió y el
+ * repartidor lo ve en su panel. Las fotos se abren aquí mismo.
+ */
+function Fallidos(p: { lista: FallidoRevision[]; editable: boolean; pendiente: boolean; correr: Correr }) {
+  const [motivo, setMotivo] = useState<{ itemId: string; texto: string } | null>(null);
+  const [fotos, setFotos] = useState<{ itemId: string; urls: { url: string; nombre: string }[] } | null>(null);
+  const porAprobar = p.lista.filter((x) => x.revision === null).length;
+  async function verFotos(itemId: string) {
+    if (fotos?.itemId === itemId) return setFotos(null);
+    const r = await detalleFila(itemId);
+    if ("error" in r) return setFotos({ itemId, urls: [] });
+    setFotos({ itemId, urls: r.comprobantes.map((a) => ({ url: a.url, nombre: a.nombre })) });
+  }
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2.5 text-[13px]">
+      <b className="text-sm">
+        Fallidos con evidencia {porAprobar > 0 ? <span className="text-warning">· {porAprobar} por aprobar (la semana no se cierra con ellos)</span> : <span className="text-success">· todos decididos</span>}
+      </b>
+      {p.lista.map((x) => (
+        <div key={x.itemId} className="flex flex-col gap-1 border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-20 text-muted-foreground">{diaConNombre(x.dia)}</span>
+            <b>#{(x.numero ?? "").replace(/^#/, "")}</b>
+            <span className="text-muted-foreground">{x.tienda ? nombreTienda(x.tienda.toUpperCase()) : "Sin tienda"}</span>
+            <button type="button" onClick={() => verFotos(x.itemId)} className={`text-xs font-semibold text-primario underline-offset-2 hover:underline ${anilloFoco}`}>
+              {fotos?.itemId === x.itemId ? "Ocultar fotos" : `Ver ${x.fotos} foto${x.fotos === 1 ? "" : "s"}`}
+            </button>
+            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+              {x.revision === null ? (
+                <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">Por aprobar</span>
+              ) : x.revision === "aprobado" ? (
+                <span className="rounded-full bg-success-soft px-2 py-0.5 text-xs font-semibold text-success">Aprobado{x.por ? ` · ${x.por}` : ""}</span>
+              ) : (
+                <span className="rounded-full bg-destructive-soft px-2 py-0.5 text-xs font-semibold text-destructive">No aprobado{x.por ? ` · ${x.por}` : ""}</span>
+              )}
+              {p.editable && x.revision !== "aprobado" && (
+                <button type="button" disabled={p.pendiente} onClick={() => p.correr(() => revisarFallido(x.itemId, "aprobado", ""), "Aprobado.")} className={botonPri}>
+                  Aprobar
+                </button>
+              )}
+              {p.editable && x.revision !== "rechazado" && (
+                <button type="button" disabled={p.pendiente} onClick={() => setMotivo({ itemId: x.itemId, texto: "" })} className={botonSec}>
+                  No aprobar
+                </button>
+              )}
+              {p.editable && x.revision !== null && (
+                <button type="button" disabled={p.pendiente} onClick={() => p.correr(() => revisarFallido(x.itemId, null, ""), "Vuelve a por aprobar.")} className={`${botonSec} px-2`}>
+                  Deshacer
+                </button>
+              )}
+            </span>
+          </div>
+          {x.comentario && <span className="text-xs text-muted-foreground">Lo que anotó: {x.comentario}</span>}
+          {x.revision === "rechazado" && x.motivo && <span className="text-xs text-destructive">Motivo: {x.motivo}</span>}
+          {motivo?.itemId === x.itemId && (
+            <form
+              className="flex flex-wrap gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                p.correr(async () => {
+                  const r = await revisarFallido(x.itemId, "rechazado", motivo.texto);
+                  if (!r.error) setMotivo(null);
+                  return r;
+                }, "No aprobado.");
+              }}
+            >
+              <label className="sr-only" htmlFor={`motivo-${x.itemId}`}>
+                Por qué no se aprueba
+              </label>
+              <input id={`motivo-${x.itemId}`} autoFocus maxLength={300} placeholder="Por qué no se aprueba (lo ve el repartidor)" value={motivo.texto} onChange={(e) => setMotivo({ itemId: x.itemId, texto: e.target.value })} className={`${campo} min-w-64 flex-1`} />
+              <button type="submit" disabled={p.pendiente || !motivo.texto.trim()} className={botonPri}>
+                Guardar
+              </button>
+              <button type="button" onClick={() => setMotivo(null)} className={botonSec}>
+                Cancelar
+              </button>
+            </form>
+          )}
+          {fotos?.itemId === x.itemId && (
+            <span className="flex flex-wrap gap-2">
+              {fotos.urls.length ? (
+                fotos.urls.map((u, i) => (
+                  <a key={u.url} href={u.url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primario underline">
+                    Foto {i + 1}
+                  </a>
+                ))
+              ) : (
+                <span className="text-xs text-muted-foreground">No se pudieron abrir las fotos.</span>
+              )}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** El aviso de repartidores nuevos: cada nombre se registra como delivery nuevo o se suma a uno que ya existe (otra zona del mismo repartidor). */
+function AvisoNuevos(p: { nuevos: FilaControl[]; registrados: FilaControl[]; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
+  const [destino, setDestino] = useState<Record<string, string>>({});
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-[13px]">
+      <b>
+        {p.nuevos.length === 1 ? "Hay un repartidor nuevo" : `Hay ${p.nuevos.length} repartidores nuevos`} en Envíos Delivery sin registrar: no se le puede mandar la semana hasta registrarlo.
+      </b>
+      {p.nuevos.map((f) => (
+        <div key={f.nombre} className="flex flex-wrap items-center gap-2">
+          <span className="min-w-40 font-semibold">{f.nombre}</span>
+          <span className="text-xs text-muted-foreground">
+            {f.asignados} pedido{f.asignados === 1 ? "" : "s"} esta semana
+          </span>
+          {p.puedeEscribir && (
+            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+              <label className="sr-only" htmlFor={`destino-${f.nombre}`}>
+                Registrar a {f.nombre}
+              </label>
+              <select id={`destino-${f.nombre}`} value={destino[f.nombre] ?? ""} onChange={(e) => setDestino({ ...destino, [f.nombre]: e.target.value })} className={`${campo} h-8`}>
+                <option value="">Repartidor nuevo (tarifas de siempre)</option>
+                {p.registrados.map((r) => (
+                  <option key={r.deliveryId!} value={r.deliveryId!}>
+                    Es otro nombre de {r.nombre}
+                  </option>
+                ))}
+              </select>
+              <button type="button" disabled={p.pendiente} onClick={() => p.correr(() => registrarRepartidorNuevo(f.couriers[0] ?? f.nombre, destino[f.nombre] || null), "Registrado.")} className={botonPri}>
+                Registrar
+              </button>
+            </span>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Linea({ texto, valor, borde, morado }: { texto: ReactNode; valor: string; borde?: boolean; morado?: boolean }) {
   return (
     <span className={`flex items-center justify-between gap-2 ${borde ? "border-t border-border pt-1.5" : ""} ${morado ? "text-primario" : ""}`}>
@@ -522,8 +691,15 @@ function Linea({ texto, valor, borde, morado }: { texto: ReactNode; valor: strin
 }
 
 /** Los datos del recibo del delivery (los completa Yiletsi) y sus tarifas. */
-function DatosRecibo(p: { id: string; datos: NonNullable<FilaControl["datos"]>; tarifas: { entrega: number; cambio: number }; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
-  const [v, setV] = useState({ nombreCompleto: p.datos.nombreCompleto, cedula: p.datos.cedula, formaPago: p.datos.formaPago as string, tarifaEntrega: p.tarifas.entrega.toFixed(2), tarifaCambio: p.tarifas.cambio.toFixed(2) });
+function DatosRecibo(p: { id: string; datos: NonNullable<FilaControl["datos"]>; tarifas: { entrega: number; cambio: number; fueraRuta?: number }; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
+  const [v, setV] = useState({
+    nombreCompleto: p.datos.nombreCompleto,
+    cedula: p.datos.cedula,
+    formaPago: p.datos.formaPago as string,
+    tarifaEntrega: p.tarifas.entrega.toFixed(2),
+    tarifaCambio: p.tarifas.cambio.toFixed(2),
+    tarifaFueraRuta: (p.tarifas.fueraRuta ?? 4).toFixed(2),
+  });
   const falta = !p.datos.nombreCompleto || !p.datos.cedula;
   return (
     <details open={falta} className="rounded-lg border border-border px-3 py-2">
@@ -562,6 +738,10 @@ function DatosRecibo(p: { id: string; datos: NonNullable<FilaControl["datos"]>; 
         <label className="flex w-32 flex-col gap-1">
           <span className="text-xs font-medium">Cambio, compl., retiro</span>
           <input disabled={!p.puedeEscribir} inputMode="decimal" value={v.tarifaCambio} onChange={(e) => setV({ ...v, tarifaCambio: e.target.value })} className={campo} />
+        </label>
+        <label className="flex w-28 flex-col gap-1">
+          <span className="text-xs font-medium">Fuera de ruta</span>
+          <input disabled={!p.puedeEscribir} inputMode="decimal" value={v.tarifaFueraRuta} onChange={(e) => setV({ ...v, tarifaFueraRuta: e.target.value })} className={campo} />
         </label>
         {p.puedeEscribir && (
           <button type="submit" disabled={p.pendiente} className={botonPri}>

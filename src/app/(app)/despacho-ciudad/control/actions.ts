@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { requireModuloEscritura } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { esFormaPagoRecibo, fechaPagoDe, finSemanaPago, inicioSemanaPago, leerAjuste, type Ajuste } from "@/lib/despacho/control-envios";
-import { cargarControl, COLUMNAS_SEMANA, aSemana } from "@/lib/despacho/datos-control";
+import { esFormaPagoRecibo, esRevisionFallido, fechaPagoDe, finSemanaPago, inicioSemanaPago, leerAjuste, TARIFAS_BASE, type Ajuste } from "@/lib/despacho/control-envios";
+import { cargarControl, cargarDeliverys, COLUMNAS_SEMANA, aSemana } from "@/lib/despacho/datos-control";
+import { nombreRepartidor } from "@/lib/despacho/panel-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { SOLO_TODA_LA_EMPRESA } from "@/lib/finanzas/acceso-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -36,33 +37,114 @@ async function semanaDe(deliveryId: string, jueves: string) {
 }
 
 /** Los datos del recibo y las tarifas de un delivery (los completa Yiletsi). */
-export async function guardarDatosDelivery(deliveryId: string, datos: { nombreCompleto: string; cedula: string; formaPago: string; tarifaEntrega: string; tarifaCambio: string }): Promise<Resultado> {
+export async function guardarDatosDelivery(
+  deliveryId: string,
+  datos: { nombreCompleto: string; cedula: string; formaPago: string; tarifaEntrega: string; tarifaCambio: string; tarifaFueraRuta?: string },
+): Promise<Resultado> {
   await exigirEscritura();
   if (!esUuid(deliveryId)) return { error: "Delivery no válido." };
   const nombreCompleto = String(datos.nombreCompleto ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   const cedula = String(datos.cedula ?? "").replace(/\s+/g, "").slice(0, 40);
   const entrega = Number(String(datos.tarifaEntrega).replace(",", "."));
   const cambio = Number(String(datos.tarifaCambio).replace(",", "."));
+  // La tarifa fuera de ruta (28 dic 2026, migración 1245); vacía = no se cambia.
+  const fueraRuta = datos.tarifaFueraRuta?.trim() ? Number(String(datos.tarifaFueraRuta).replace(",", ".")) : null;
   if (!esFormaPagoRecibo(datos.formaPago)) return { error: "Elige la forma de pago." };
   if (!Number.isFinite(entrega) || entrega <= 0 || entrega > 100 || !Number.isFinite(cambio) || cambio < 0 || cambio > 100) return { error: "Revisa las tarifas." };
-  const { data, error } = await createServiceClient()
-    .from("despacho_deliverys")
-    .update({
-      nombre_completo: nombreCompleto || null,
-      cedula: cedula || null,
-      forma_pago: datos.formaPago,
-      tarifa_entrega: Math.round(entrega * 100) / 100,
-      tarifa_cambio: Math.round(cambio * 100) / 100,
-      actualizado_en: new Date().toISOString(),
-    })
-    .eq("id", deliveryId)
-    .select("nombre")
-    .maybeSingle();
+  if (fueraRuta !== null && (!Number.isFinite(fueraRuta) || fueraRuta <= 0 || fueraRuta > 100)) return { error: "Revisa la tarifa fuera de ruta." };
+  const cambios: Record<string, unknown> = {
+    nombre_completo: nombreCompleto || null,
+    cedula: cedula || null,
+    forma_pago: datos.formaPago,
+    tarifa_entrega: Math.round(entrega * 100) / 100,
+    tarifa_cambio: Math.round(cambio * 100) / 100,
+    actualizado_en: new Date().toISOString(),
+  };
+  if (fueraRuta !== null) cambios.tarifa_fuera_ruta = Math.round(fueraRuta * 100) / 100;
+  const { data, error } = await createServiceClient().from("despacho_deliverys").update(cambios).eq("id", deliveryId).select("nombre").maybeSingle();
+  if (error && /tarifa_fuera_ruta/.test(error.message)) return { error: "Falta correr en Supabase la migración 1245 (tarifa fuera de ruta)." };
   if (error) return { error: SIN_MIGRACION };
   if (!data) return { error: "Ese delivery ya no existe." };
-  await registrarAuditoria({ accion: "datos_delivery", entidad: "despacho_deliverys", entidadId: deliveryId, detalle: `${data.nombre}: tarifas ${entrega} / ${cambio}, ${datos.formaPago}` });
+  await registrarAuditoria({ accion: "datos_delivery", entidad: "despacho_deliverys", entidadId: deliveryId, detalle: `${data.nombre}: tarifas ${entrega} / ${cambio}${fueraRuta !== null ? ` / fuera de ruta ${fueraRuta}` : ""}, ${datos.formaPago}` });
   refrescar();
   return {};
+}
+
+const titulo = (t: string) => t.toLowerCase().replace(/(^|\s)\p{L}/gu, (l) => l.toUpperCase());
+
+/**
+ * Un repartidor nuevo de Envíos Delivery (28 dic 2026, pedido de María José: «los nuevos entran solos, con un aviso»): sale en Control de envíos como
+ * «Sin registrar» y aquí se registra con las tarifas de siempre ($3.65 / $2.00 / fuera de ruta $4.00), o se suma como otro nombre de un delivery que ya
+ * existe (una zona nueva de Deimibel). Después se completan sus datos del recibo.
+ */
+export async function registrarRepartidorNuevo(courier: string, deliveryId: string | null): Promise<Resultado> {
+  const usuario = await exigirEscritura();
+  const limpio = String(courier ?? "").replace(/\s+/g, " ").trim();
+  if (!limpio || limpio.length > 60 || !nombreRepartidor(limpio)) return { error: "Repartidor no válido." };
+  if (deliveryId !== null && !esUuid(deliveryId)) return { error: "Delivery no válido." };
+  const supabase = createServiceClient();
+  const deliverys = await cargarDeliverys(supabase);
+  if (!deliverys) return { error: SIN_MIGRACION };
+  const clave = nombreRepartidor(limpio);
+  const ya = deliverys.find((d) => d.couriers.some((c) => nombreRepartidor(c) === clave));
+  if (ya) return { error: `«${limpio}» ya es de ${ya.nombre}.` };
+  if (deliveryId) {
+    const d = deliverys.find((x) => x.id === deliveryId);
+    if (!d) return { error: "Ese delivery ya no existe." };
+    const { error } = await supabase.from("despacho_deliverys").update({ couriers: [...d.couriers, limpio], actualizado_en: new Date().toISOString() }).eq("id", d.id);
+    if (error) return { error: "No se pudo guardar." };
+    await registrarAuditoria({ accion: "datos_delivery", entidad: "despacho_deliverys", entidadId: d.id, detalle: `${d.nombre}: suma el nombre «${limpio}» (${usuario.nombre ?? usuario.email})` });
+  } else {
+    const fila = { nombre: titulo(limpio), couriers: [limpio], activo: true, forma_pago: "transferencia", tarifa_entrega: TARIFAS_BASE.entrega, tarifa_cambio: TARIFAS_BASE.cambio };
+    let { data, error } = await supabase.from("despacho_deliverys").insert({ ...fila, tarifa_fuera_ruta: TARIFAS_BASE.fueraRuta }).select("id").maybeSingle();
+    if (error && /tarifa_fuera_ruta/.test(error.message)) ({ data, error } = await supabase.from("despacho_deliverys").insert(fila).select("id").maybeSingle());
+    if (error || !data) return { error: "No se pudo registrar." };
+    await registrarAuditoria({ accion: "datos_delivery", entidad: "despacho_deliverys", entidadId: data.id as string, detalle: `Repartidor nuevo registrado: ${fila.nombre} (${limpio})` });
+  }
+  refrescar();
+  return { aviso: deliveryId ? `«${limpio}» quedó sumado.` : `${titulo(limpio)} quedó registrado: completa sus datos del recibo.` };
+}
+
+/**
+ * Aprobar o no un fallido (28 dic 2026, pedido de María José; migración 1245): se paga solo con la evidencia y aprobado. «No aprobar» lleva motivo; queda
+ * quién lo decidió y cuándo, en la actividad del pedido, y el repartidor lo ve en su panel. `decision` null lo devuelve a «por aprobar». No se cambia un
+ * fallido de una semana que ya se le mandó al delivery (habría que volver a abrirla).
+ */
+export async function revisarFallido(itemId: string, decision: string | null, motivo: string): Promise<Resultado> {
+  const usuario = await exigirEscritura();
+  if (typeof itemId !== "string" || !/^([0-9]{1,20}|S[0-9a-f]{32})$/.test(itemId)) return { error: "Pedido no válido." };
+  if (decision !== null && !esRevisionFallido(decision)) return { error: "Decisión no válida." };
+  const texto = String(motivo ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  if (decision === "rechazado" && !texto) return { error: "Escribe por qué no se aprueba." };
+  const supabase = createServiceClient();
+  const { data: fila } = await supabase.from("mon_despachos").select("item_id, clase, estado, courier, fecha_despacho, numero_pedido, comprobantes").eq("item_id", itemId).maybeSingle();
+  if (!fila || fila.clase !== "ciudad" || String(fila.estado ?? "").toUpperCase() !== "FALLIDO") return { error: "Ese pedido ya no está como fallido." };
+  if (!((fila.comprobantes as string[] | null) ?? []).length) return { error: "Ese fallido no tiene evidencia: no se paga." };
+  const dia = String(fila.fecha_despacho ?? "");
+  const deliverys = (await cargarDeliverys(supabase)) ?? [];
+  const d = deliverys.find((x) => x.couriers.some((c) => nombreRepartidor(c) === nombreRepartidor(fila.courier as string | null)));
+  if (d && /^\d{4}-\d{2}-\d{2}$/.test(dia)) {
+    const { data: semana } = await supabase.from("despacho_semanas").select("estado").eq("delivery_id", d.id).eq("semana", inicioSemanaPago(dia)).maybeSingle();
+    if (semana && semana.estado !== "abierta") return { error: "La semana de ese fallido ya se le mandó al delivery: vuelve a abrirla para cambiarlo." };
+  }
+  const nombre = usuario.nombre ?? usuario.email ?? "Alguien del equipo";
+  const { error } = await supabase
+    .from("mon_despachos")
+    .update({
+      fallido_revision: decision,
+      fallido_revision_motivo: decision === "rechazado" ? texto : decision === "aprobado" && texto ? texto : null,
+      fallido_revisado_por: decision ? usuario.id : null,
+      fallido_revisado_por_nombre: decision ? nombre : null,
+      fallido_revisado_en: decision ? new Date().toISOString() : null,
+    })
+    .eq("item_id", itemId);
+  if (error) return { error: /fallido_/.test(error.message) ? "Falta correr en Supabase la migración 1245 (aprobación de fallidos)." : "No se pudo guardar." };
+  const que = decision === "aprobado" ? "Fallido aprobado: se paga" : decision === "rechazado" ? `Fallido no aprobado: ${texto}` : "Fallido devuelto a «por aprobar»";
+  await supabase.from("despacho_actividad").insert({ item_id: itemId, texto: que.slice(0, 500), autor_id: usuario.id, autor_nombre: nombre });
+  await registrarAuditoria({ accion: "revisar_fallido", entidad: "mon_despachos", entidadId: itemId, detalle: `${fila.numero_pedido ?? itemId} (${fila.courier ?? ""}, ${dia}): ${que}` });
+  refrescar();
+  revalidatePath("/repartidor");
+  return { aviso: decision === "aprobado" ? "Fallido aprobado." : decision === "rechazado" ? "Fallido no aprobado." : "Vuelve a «por aprobar»." };
 }
 
 /** Cambia las propinas y ajustes, o la nota, de una semana todavía abierta. */
@@ -118,6 +200,7 @@ export async function enviarSemana(jueves: string, deliveryId: string | null): P
   const porId = new Map(control.deliverys.map((d) => [d.id, d]));
   const enviados: string[] = [];
   const faltanDatos: string[] = [];
+  const conFallidos: string[] = [];
   let sinTerminar = false;
   for (const r of control.resumenes) {
     if (!r.deliveryId || (deliveryId && r.deliveryId !== deliveryId)) continue;
@@ -131,6 +214,11 @@ export async function enviarSemana(jueves: string, deliveryId: string | null): P
     }
     if (!d.nombreCompleto || !d.cedula) {
       faltanDatos.push(d.nombre);
+      continue;
+    }
+    // Con fallidos sin decidir no se cierra (28 dic 2026, pedido de María José).
+    if ((r.fallidosPorAprobar ?? 0) > 0) {
+      conFallidos.push(`${d.nombre} (${r.fallidosPorAprobar})`);
       continue;
     }
     const fila = {
@@ -154,6 +242,7 @@ export async function enviarSemana(jueves: string, deliveryId: string | null): P
   const partes = [
     enviados.length ? `Se mandó a ${enviados.join(", ")}.` : "",
     faltanDatos.length ? `Falta el nombre completo o la cédula de ${faltanDatos.join(", ")}: complétalos en sus datos y vuelve a mandar.` : "",
+    conFallidos.length ? `Hay fallidos por aprobar de ${conFallidos.join(", ")}: apruébalos o no y vuelve a mandar.` : "",
     sinTerminar ? "La semana todavía no termina: se cierra a partir del jueves." : "",
   ].filter(Boolean);
   if (!enviados.length) return { error: partes.join(" ") || "No había nada que mandar." };

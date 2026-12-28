@@ -1,4 +1,4 @@
-import { diaConNombre, diaCorto, finSemanaPago, type ResumenDelivery } from "@/lib/despacho/control-envios";
+import { diaConNombre, diaCorto, finSemanaPago, textoLinea, type ResumenDelivery } from "@/lib/despacho/control-envios";
 import { plata } from "@/lib/despacho/panel-repartidor";
 import { NavRepartidor } from "./piezas";
 import { VinculoPagos } from "./vinculo-pagos";
@@ -56,9 +56,7 @@ export function DetalleSemana({ jueves, resumen, principal }: { jueves: string; 
             .filter((l) => l.cantidad > 0)
             .map((l) => (
               <span key={l.concepto} className="flex justify-between">
-                <span>
-                  {l.cantidad} {l.texto} × {plata(l.tarifa)}
-                </span>
+                <span>{textoLinea(l)}</span>
                 <b>{plata(l.total)}</b>
               </span>
             ))}
@@ -69,7 +67,8 @@ export function DetalleSemana({ jueves, resumen, principal }: { jueves: string; 
             </span>
           )}
           <span>
-            Entrega y fallido con evidencia: {plata(resumen.tarifas.entrega)} · cambio, complemento y retiro: {plata(resumen.tarifas.cambio)}. Los pospuestos y los fallidos sin foto no se pagan.
+            Entrega y fallido con evidencia: {plata(resumen.tarifas.entrega)} · cambio, complemento y retiro: {plata(resumen.tarifas.cambio)} · fuera de ruta:{" "}
+            {plata(resumen.tarifas.fueraRuta ?? 4)}. Una entrega compartida reparte la de entrega entre sus pedidos. Los pospuestos y los fallidos sin foto no se pagan.
           </span>
           <span>
             {principal ? `De eso, te paga Oceans ${plata(resumen.totalOceans)} y ClickSi ${plata(resumen.clicksi)} aparte.` : `Total a pagarte: ${plata(resumen.totalOceans)}.`}
