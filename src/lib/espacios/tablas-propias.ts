@@ -246,6 +246,7 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "jornada_horarios",
   "jornada_reglas",
   "jornada_reportes",
+  "jornada_tiendas",
   "landings",
   "manuales_lecturas",
   "manuales_proceso",

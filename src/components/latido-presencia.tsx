@@ -47,7 +47,7 @@ export function LatidoPresencia() {
       const antes = Date.now();
       const trabajando = ultimoUso > 0 && antes - ultimoUso < SIN_USO_MS;
       try {
-        const servidor = await registrarActividad(window.location.pathname, trabajando, segundosSinUso(ultimoUso, antes));
+        const servidor = await registrarActividad(window.location.pathname, trabajando, segundosSinUso(ultimoUso, antes), new URLSearchParams(window.location.search).get("tienda"));
         if (typeof servidor === "number") desfase = desfaseConServidor(servidor, antes, Date.now());
       } catch {
         if (intento === 0 && activo) setTimeout(() => void enviar(1), REINTENTO_MS);
