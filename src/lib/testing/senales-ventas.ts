@@ -164,6 +164,26 @@ export interface SenalesDeVentas {
   porTipo: SenalesDeTipo[];
 }
 
+/**
+ * Las señales sin dinero (CPA y tope), para quien no tiene Anuncios Meta. Se llama en el servidor ANTES de pasarlas a la pantalla: esconderlas solo al dibujar las deja en la página
+ * que recibe el navegador (28 dic 2026, revisión de seguridad).
+ */
+export function senalesParaPantalla(s: SenalesDeVentas | null, verDinero: boolean): SenalesDeVentas | null {
+  if (!s || verDinero) return s;
+  const senal = (x: SenalVenta): SenalVenta => ({ ...x, cpa: null });
+  const producto = (p: ProductoVendido): ProductoVendido => ({ ...p, cpa: null, tope: 0, dentroDelTope: false });
+  const resumen = (r: ResumenDeTipo | null) => (r ? { ...r, top: r.top.map(producto) } : null);
+  return {
+    ...s,
+    angulos: s.angulos.map(senal),
+    ganchos: s.ganchos.map(senal),
+    formatos: s.formatos.map(senal),
+    productos: s.productos.map(producto),
+    productosApagados: s.productosApagados.map(producto),
+    resumenPorTipo: s.resumenPorTipo.map((r) => ({ ...r, hoy: resumen(r.hoy), historial: resumen(r.historial) })),
+  };
+}
+
 const sinTildes = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** Nombres de campaña de suplementos que `familiaDeProducto` no reconoce (ingredientes y fórmulas sueltas). */
 const SUPLEMENTO_EXTRA = /shilajit|\bnmn\b|\bnad\b|resveratrol|berberin|moringa|spirulina|chlorella|melaton|tongkat|\bmaca\b|turkesterone|cordyceps|reishi|lion.?s?.?mane|nattokinas|coq10|glutation|quercetin|apigenin|calabaza|lipoico/;

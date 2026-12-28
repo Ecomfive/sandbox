@@ -10,6 +10,7 @@ import { ofertasEnMoneda } from "@/lib/landings/ofertas";
 import type { DatosShopify } from "@/lib/landings/shopify";
 import { shopifyConectado, tiendaShopify } from "@/lib/landings/shopify-api";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
+import { senalesParaPantalla } from "@/lib/testing/senales-ventas";
 import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { EditorLanding, type LandingEditor } from "./editor-landing";
@@ -90,7 +91,7 @@ export default async function LandingPage({ params, searchParams }: { params: Pr
         puedeEscribir={puedeEscribir}
         automatica={desde === "videos" && puedeEscribir && !landing.contenido.titular.trim() && landing.videosElegidos > 0}
         gemini={(await geminiConectado())}
-        senales={await cargarSenalesDeVentas(supabase, l.pais_id as string).catch(() => null)}
+        senales={senalesParaPantalla(await cargarSenalesDeVentas(supabase, l.pais_id as string).catch(() => null), usuario.modulos.includes("anuncios-meta"))}
         verDinero={usuario.modulos.includes("anuncios-meta")}
         tiendaShopify={(await shopifyConectado()) ? (await tiendaShopify()) : null}
       />

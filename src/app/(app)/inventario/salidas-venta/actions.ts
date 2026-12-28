@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
+import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { alcanceInventario, SOLO_A_CARGO } from "@/lib/permisos/inventario";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -19,6 +20,7 @@ async function tiendaPermitida(unidadId: unknown) {
   if (typeof unidadId !== "string" || !UUID.test(unidadId)) return { error: "Tienda no válida." } as const;
   const supabase = createServiceClient();
   const tienda = (await tiendasConBodega(supabase)).find((t) => t.unidadId === unidadId);
+  if (tienda && !puedeVerUnidad(usuario.tiendasPermitidas, tienda.unidadId)) return { error: "No tienes acceso a esa tienda." } as const;
   if (!tienda) return { error: "Esa tienda todavía no tiene bodega en el WMS." } as const;
   if (!(await puedeVerBodega(supabase, usuario.paisesPermitidos, tienda.bodegaId))) return { error: "No tienes acceso al país de esa bodega." } as const;
   return { usuario, supabase, tienda } as const;

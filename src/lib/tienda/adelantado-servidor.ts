@@ -110,10 +110,10 @@ export async function avisarAlAsesor(supabase: SupabaseClient, p: { ordenId: str
 }
 
 /** Los pagados por adelantado que no están cancelados: los que esperan a Conciliación y los que ya no se cobran. Son muy pocos y se leen todos en una consulta. */
-export async function pagosAdelantados(supabase: SupabaseClient): Promise<{ enEspera: Set<string>; pagados: Set<string> }> {
+export async function pagosAdelantados(supabase: SupabaseClient): Promise<{ enEspera: Set<string>; pagados: Set<string>; fallo: boolean }> {
   const { data, error } = await supabase.from("ven_ordenes").select(`id, ${COLUMNAS_PAGO}`).gte("fecha", DESDE).not("pago_anticipado_en", "is", null).neq("estado_entrega", "cancelada").order("fecha", { ascending: false }).limit(1000);
   if (error) console.error("[adelantado] leer", error.message);
-  const r = { enEspera: new Set<string>(), pagados: new Set<string>() };
+  const r = { enEspera: new Set<string>(), pagados: new Set<string>(), fallo: !!error };
   for (const o of (data ?? []) as unknown as (PagoDePedido & { id: string })[]) (esperaPago(o) ? r.enEspera : r.pagados).add(o.id);
   return r;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diaLargo, diasDeLaSemana, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type FilaPanel } from "./panel-repartidor";
+import { diaLargo, diasDeLaSemana, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago } from "./panel-repartidor";
 
 test("pestañas de Mi ruta: recolectado y sin estado van en ruta", () => {
   assert.equal(seccionDe(null), "ruta");
@@ -84,4 +84,16 @@ test("la semana en curso: de lunes a hoy, y se marca hoy y los dos días anterio
   assert.equal(diaVisible("2026-11-28", "2026-11-30"), "2026-11-30");
   assert.equal(diaVisible("2026-11-23", "2026-11-26"), "2026-11-23");
   assert.equal(diaVisible("basura", "2026-11-26"), "2026-11-26");
+});
+
+test("con el pago en espera, o sin poder leerlo, no se entrega con ninguna forma de pago", () => {
+  for (const previo of [true, false]) {
+    assert.match(bloqueoPorPago("espera", previo)!, /no lo entregues/);
+    assert.match(bloqueoPorPago("sin_leer", previo)!, /No se pudo revisar/);
+  }
+  assert.match(bloqueoPorPago(null, true)!, /ya no aparece como pagado/);
+  assert.match(bloqueoPorPago("parte", true)!, /ya no aparece como pagado/);
+  assert.equal(bloqueoPorPago("todo", true), null);
+  assert.equal(bloqueoPorPago(null, false), null);
+  assert.equal(bloqueoPorPago("parte", false), null);
 });
