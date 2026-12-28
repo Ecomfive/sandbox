@@ -279,3 +279,10 @@ test("lo guardado y lo que se va a guardar se revisan", () => {
   assert.equal(revisarSalida([{ bodegaId: "z", cantidad: 1 }], ["a"]), null);
   assert.equal(revisarSalida([{ bodegaId: "a", cantidad: 1 }, { bodegaId: "a", cantidad: 1 }], ["a", "b"]), null);
 });
+
+test("avisoPedido: el de «Productos nuevos» le dice a despacho que confirme lo que llegue", () => {
+  const a = avisoPedido({ numero: 25, items: 2 }, "Dinora", "nuevos", "de Oficina Ancón");
+  assert.match(a.titulo, /Inventario te manda productos nuevos: PED-0025/);
+  assert.match(a.texto, /Dinora te va a enviar 2 productos \(de Oficina Ancón\)/);
+  assert.match(a.texto, /confirma producto por producto/);
+});
