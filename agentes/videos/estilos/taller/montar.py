@@ -82,7 +82,6 @@ def uno(i, t=None, f=None):
         if t > 36.0:
             e = pop((t - 36.0) / .25) * (1 + .025 * math.sin((t - 36.2) * 9)); w, h = 330 * e, 68 * e; d.rounded_rectangle([540 - w, 1440 - h, 540 + w, 1440 + h], h, fill=(255, 210, 30), outline=TI, width=9)
             if e > .5: d.text((515, 1438), "Pídelo aquí", font=F("ariblk", int(58 * min(e, 1.05))), fill=TI, anchor="mm"); x = 540 + w - 82; d.line([(x - 22, 1440), (x + 24, 1440)], fill=TI, width=10); d.line([(x + 4, 1418), (x + 25, 1440), (x + 4, 1462)], fill=TI, width=10, joint="curve")
-        d.text((540, 1555), "Suplemento alimenticio. No es un medicamento.", font=F("arialbd", 32), fill=(255,) * 3, stroke_width=4, stroke_fill=TI, anchor="mm")
     return im
 def main():
     global CUADROS; CUADROS = Path(sys.argv[1])
