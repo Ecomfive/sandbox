@@ -99,7 +99,7 @@ test("la sesión de Panamá tiene que ser la de proveedor ECOMFIVE y no estar po
 
 test("México en «Actualizar datos»: la cuenta de proveedor de app.dropi.mx, sus partes y sus archivos", () => {
   const mx = PARTES.filter((p) => p.pais === "mx");
-  assert.deepEqual(mx.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "competencia", "droplatam_productos", "droplatam_pedidos", "droplatam_cartera", "droplatam_retiros", "droplatam_ventas"]);
+  assert.deepEqual(mx.map((p) => p.tipo), ["pedidos", "cartera", "retiros", "stock", "ventas", "competencia", "droplatam_productos", "droplatam_pedidos", "droplatam_cartera", "droplatam_retiros", "droplatam_ventas", "droplatam_competencia"]);
   assert.deepEqual(lectoresDe(mx.map((p) => p.clave)), LECTORES_PAIS.mx);
   assert.equal(CUENTAS.mx.origen, "https://app.dropi.mx");
   assert.equal(archivoSubido("proveedor_mx", "pedidos"), "pedidosmx");
@@ -209,7 +209,7 @@ test("Droplatam (4 dic 2026): Dropi México con otra marca, con su cuenta de pro
   assert.equal(CUENTAS.dl.origen, "https://mx.droplatam.com.br");
   assert.equal(sitioDe("droplatam_mx"), "dl");
   assert.equal(sitioDe("droplatam_ventas_mx"), "dl");
-  assert.deepEqual(LECTORES_PAIS.mx.slice(-2), ["droplatam_mx", "droplatam_ventas_mx"]);
+  assert.deepEqual(LECTORES_PAIS.mx.slice(-3), ["droplatam_mx", "droplatam_ventas_mx", "droplatam_competencia_mx"]);
   // Sus archivos no pisan los de Dropi México.
   assert.equal(archivoSubido("droplatam_mx", "pedidos"), "pedidosdl");
   assert.notEqual(archivoSubido("droplatam_mx", "pedidos"), archivoSubido("proveedor_mx", "pedidos"));
@@ -220,6 +220,24 @@ test("Droplatam (4 dic 2026): Dropi México con otra marca, con su cuenta de pro
   const lector = ext("lectores/dropi-diario.js");
   assert.ok(lector.includes('location.hostname === "mx.droplatam.com.br"'));
   assert.ok(lector.includes('"api.dropi.mx"'));
+});
+
+test("Competencia de Droplatam (27 dic 2026, Hernán: Droplatam y Dropi no son lo mismo): su catálogo se lee en su pestaña y se guarda aparte del de Dropi México", () => {
+  const p = PARTES.find((x) => x.clave === "droplatam_competencia_mx")!;
+  assert.equal(p.tipo, "droplatam_competencia");
+  assert.equal(p.pais, "mx");
+  assert.equal(sitioDe("droplatam_competencia_mx"), "dl");
+  // Su archivo no pisa el de la competencia de Dropi México.
+  assert.equal(archivoSubido("droplatam_competencia_mx", "competencia"), "competenciadl");
+  assert.notEqual(archivoSubido("droplatam_competencia_mx", "competencia"), archivoSubido("competencia_mx", "competencia"));
+  // La extensión que lo trae.
+  assert.ok(VERSION_LECTOR.droplatam_competencia_mx);
+  assert.ok(ext("fondo.js").includes("droplatam_competencia_mx"));
+  // El lector, en mx.droplatam.com.br, usa la API de Dropi México y sube la lectura como México.
+  const lector = ext("lectores/competencia.js");
+  assert.ok(lector.includes('location.hostname === "mx.droplatam.com.br"'));
+  assert.ok(lector.includes('"api.dropi.mx"'));
+  assert.ok(lector.includes('droplatam ? "mx"'));
 });
 
 test("una carga de ventas o stock de una actualización a mano no se muestra como «Automática» (16 dic 2026)", () => {

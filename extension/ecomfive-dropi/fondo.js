@@ -29,6 +29,8 @@
 //
 // 0.15.4 (24 dic 2026, María José): el lector de pedidos de Panamá trae la etiqueta «Dev Confirmada por Bodega» de cada devolución.
 //
+// 0.16.1 (27 dic 2026, Hernán: Droplatam y Dropi no son lo mismo): lector `droplatam_competencia_mx`: todo el catálogo de Droplatam con la sesión de proveedor de su pestaña
+// (mx.droplatam.com.br), para «Se vende en» y Análisis de competencia.
 // 0.15.3 (22 dic 2026, Hernán: la competencia de Drop en Honduras y Nicaragua): el lector `competencia_drop` lee también el Catálogo de Drop de esos países (cuenta de dropshipper de cada uno).
 // El «C$» de Nicaragua ya no se toma por dólares. El sistema reconoce el país por la moneda de los precios y guarda cada país por separado.
 //
@@ -124,6 +126,8 @@ const LECTORES = {
   // Droplatam (0.9.0, 4 dic 2026): los mismos lectores de Dropi en la pestaña de mx.droplatam.com.br (Dropi México con otra marca), con la cuenta de proveedor ECOMFIVE.
   droplatam_mx: { pais: "dl", archivo: "lectores/dropi-diario.js", funcion: "dropiDiario", estado: "__dropiDiario", archivos: ["pedidos", "cartera", "retiros", "stock"] },
   droplatam_ventas_mx: { pais: "dl", archivo: "lectores/ventas-dropi.js", funcion: "ventasDropi", estado: "__ventasDropi", archivos: ["resumen", "movimientos"] },
+  // La competencia de Droplatam (0.16.1): todo su catálogo con la sesión de proveedor de allá, aparte del de Dropi México.
+  droplatam_competencia_mx: { pais: "dl", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
   // La competencia de Dropi (0.8.5): todo el catálogo del país con la sesión de proveedor, para Análisis de competencia.
   competencia: { pais: "pa", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },
   competencia_cr: { pais: "cr", archivo: "lectores/competencia.js", funcion: "leerCompetencia", estado: "__competencia", archivos: ["competencia"] },

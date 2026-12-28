@@ -176,7 +176,7 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
   if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
   if (errCodigo || !codigo) return { error: "No se pudo dar el código CO. ¿Ya se corrió la migración 1031?" };
   const moneda = monedaDePais(pais.codigo);
-  const nombrePlataforma = { dropi: "Dropi", drop: "Drop", effi: "Effi", dunamixfy: "Dunamixfy" }[plataforma as string] ?? plataforma;
+  const nombrePlataforma = { dropi: "Dropi", drop: "Drop", effi: "Effi", dunamixfy: "Dunamixfy", droplatam: "Droplatam" }[plataforma as string] ?? plataforma;
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")
     .insert({

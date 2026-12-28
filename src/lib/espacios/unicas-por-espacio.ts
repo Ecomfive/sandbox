@@ -31,6 +31,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   despacho_repartidores: [["usuario_id"]],
   despacho_retiros_bodega: [["numero"]],
   drop_competencia_productos: [["pais_id","drop_producto_id"]],
+  droplatam_competencia_productos: [["pais_id","dropi_producto_id"]],
   drop_publicaciones: [["pais_id","drop_id"]],
   dropi_cierres: [["pais_id","mes"]],
   dropi_ia_indicaciones: [["clave"]],

@@ -21,6 +21,8 @@ const TABLAS: Partial<Record<Plataforma, { productos: string; historial: string;
   drop: { productos: "drop_competencia_productos", historial: "drop_competencia_historial", ids: "drop_producto_id" },
   effi: { productos: "effi_competencia_productos", historial: "effi_competencia_historial", ids: "proveedor_effi_id" },
   dunamixfy: { productos: "dunamixfy_competencia_productos", historial: "dunamixfy_competencia_historial", ids: "dunamixfy_producto_id" },
+  // Droplatam (1234, 27 dic 2026): su catálogo con la cuenta de proveedor de allá, aparte del de Dropi México.
+  droplatam: { productos: "droplatam_competencia_productos", historial: "droplatam_competencia_historial", ids: "dropi_producto_id, proveedor_dropi_id" },
 };
 
 export interface ProductoEnVenta {
