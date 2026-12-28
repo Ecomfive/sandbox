@@ -11,6 +11,7 @@ import { FechaHora } from "@/components/ui/fecha-hora";
 import { EsqueletoChat, EsqueletoEscribir } from "@/components/tienda/esqueletos-pedido";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
+import { VisorImagen } from "@/components/ui/visor-imagen";
 import {
   marcarChatTienda,
   notaChat,
@@ -50,7 +51,7 @@ import { SelectorEmojisChat } from "./selector-emojis-chat";
 
 const CADA_MS = 8_000;
 
-function Burbuja({ m }: { m: MensajeChat }) {
+function Burbuja({ m, alVerImagen }: { m: MensajeChat; alVerImagen: (m: MensajeChat) => void }) {
   // Por qué no salió, plegado (22 dic 2026, pedido de Jhokser: ocupaba mucho): se abre al tocar «ver motivo».
   const [verMotivo, setVerMotivo] = useState(false);
   const lado =
@@ -82,13 +83,21 @@ function Burbuja({ m }: { m: MensajeChat }) {
         <span className="block text-[10.5px] font-semibold text-primario">📋 Plantilla</span>
       )}
       {media && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={m.mediaUrl!}
-          alt="Imagen del chat"
-          className="mb-1 max-h-56 rounded-lg object-contain"
-          loading="lazy"
-        />
+        // Un clic la amplía (28 dic 2026, pedido de Jhokser: antes no abría y obligaba a descargarla para verla); «Descargar» está en el visor.
+        <button
+          type="button"
+          onClick={() => alVerImagen(m)}
+          aria-label="Ampliar la imagen"
+          className={`mb-1 block cursor-pointer rounded-lg ${anilloFoco}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={m.mediaUrl!}
+            alt="Imagen del chat"
+            className="max-h-56 rounded-lg object-contain"
+            loading="lazy"
+          />
+        </button>
       )}
       {m.mediaUrl && !media && (
         <a
@@ -528,6 +537,8 @@ export function ChatTienda({
   const [preguntaIA, setPreguntaIA] = useState(false);
   const [nota, setNota] = useState(false);
   const [plantillas, setPlantillas] = useState(false);
+  // La imagen del chat que se ve ampliada (por el id de su mensaje); se pasa de una foto a otra de la misma conversación.
+  const [visorId, setVisorId] = useState<number | null>(null);
   const [adjunto, setAdjunto] = useState<File | null>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -889,7 +900,7 @@ export function ChatTienda({
           aria-live="polite"
         >
           {chat.mensajes.map((m) => (
-            <Burbuja key={m.id} m={m} />
+            <Burbuja key={m.id} m={m} alVerImagen={(x) => setVisorId(x.id)} />
           ))}
           {salidas.map((s) => (
             <BurbujaSalida
@@ -904,6 +915,28 @@ export function ChatTienda({
           ))}
         </ol>
       )}
+
+      {(() => {
+        const fotos = chat.mensajes.filter((x) => x.mediaUrl && x.mediaTipo?.startsWith("image"));
+        const pos = fotos.findIndex((x) => x.id === visorId);
+        if (pos < 0) return null;
+        const f = fotos[pos];
+        return (
+          <VisorImagen
+            src={f.mediaUrl}
+            alt="Imagen del chat"
+            pie={f.texto || null}
+            onClose={() => setVisorId(null)}
+            descargar={{ href: f.mediaUrl!, nombre: `chat-${f.id}.jpg` }}
+            navegacion={{
+              posicion: pos + 1,
+              total: fotos.length,
+              onAnterior: () => setVisorId(fotos[(pos - 1 + fotos.length) % fotos.length].id),
+              onSiguiente: () => setVisorId(fotos[(pos + 1) % fotos.length].id),
+            }}
+          />
+        );
+      })()}
 
       <div className="flex flex-col gap-1.5 border-t border-border p-2">
         <p className="m-0 flex justify-between gap-2 text-[11px] text-muted-foreground">
