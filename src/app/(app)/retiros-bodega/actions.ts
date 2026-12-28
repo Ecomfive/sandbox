@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAlgunModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { BUCKET_RETIROS, cambiosDeRetiro, claseDeArchivo, etiquetaTipo, leerFecha, leerTipoRetiro, limpiarTexto, MAX_NOTA, MAX_TITULO, rutaDeRetiroValida } from "@/lib/retiros-bodega/reglas";
+import { BUCKET_RETIROS, cambiosDeRetiro, claseDeArchivo, etiquetaTipo, leerArchivosExtra, leerFecha, leerTipoRetiro, limpiarTexto, MAX_ARCHIVOS_RETIRO, MAX_NOTA, MAX_TITULO, rutaDeRetiroValida, type ArchivoSubido } from "@/lib/retiros-bodega/reglas";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { esUuid, nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -16,6 +16,9 @@ const MODULO_DESPACHO = "despacho-pedir-inventario";
 const MODULOS_VEN = [MODULO_SUBE, MODULO_DESPACHO];
 const RUTAS = ["/inventario-pedidos-despacho/retiros", "/inventario-despacho/retiros"];
 const SIN_MIGRACION = "Falta correr en Supabase la migración 1017 (Retiros de bodega).";
+const SIN_MIGRACION_ARCHIVOS = "Falta correr en Supabase la migración 1239 (varios archivos por retiro).";
+const TABLA_ARCHIVOS = "despacho_retiros_bodega_archivos";
+const FALTA_TABLA = /despacho_retiros_bodega|schema cache|does not exist/i;
 
 type Resultado = { ok: true } | { error: string };
 
@@ -53,12 +56,38 @@ async function revisarSubido(supabase: ReturnType<typeof createServiceClient>, r
   const { data: enUso, error } = await supabase.from("despacho_retiros_bodega").select("id").eq("archivo_ruta", ruta).limit(1);
   if (error) return { error: /despacho_retiros_bodega|schema cache|does not exist/i.test(error.message) ? SIN_MIGRACION : "No se pudo revisar el archivo." };
   if (enUso?.length) return { error: "El archivo no es válido: vuelve a subirlo." };
+  // Uno que ya es archivo extra de otro retiro tampoco se toca. Sin la migración 1239 la tabla no existe y no hay nada que revisar.
+  const { data: enUsoExtra } = await supabase.from(TABLA_ARCHIVOS).select("id").eq("ruta", ruta).limit(1);
+  if (enUsoExtra?.length) return { error: "El archivo no es válido: vuelve a subirlo." };
   const bytes = await primerosBytes(ruta);
   if (!bytes) return { error: "No se pudo leer el archivo: vuelve a subirlo." };
   const clase = claseDeArchivo(bytes, detectarImagen);
   if (clase) return { clase };
   await supabase.storage.from(BUCKET_RETIROS).remove([ruta]);
   return { error: "El archivo tiene que ser un PDF o una imagen (JPG, PNG o WebP)." };
+}
+
+/** Revisa todos los archivos extra antes de guardar nada (así no queda un retiro a medias). Sin la migración 1239 los rechaza con su aviso. */
+async function revisarExtras(supabase: ReturnType<typeof createServiceClient>, extras: ArchivoSubido[]): Promise<{ clases: ("pdf" | "imagen")[] } | { error: string }> {
+  if (!extras.length) return { clases: [] };
+  const { error: sinTabla } = await supabase.from(TABLA_ARCHIVOS).select("id").limit(1);
+  if (sinTabla) return { error: SIN_MIGRACION_ARCHIVOS };
+  const clases: ("pdf" | "imagen")[] = [];
+  for (const e of extras) {
+    const r = await revisarSubido(supabase, e.ruta);
+    if ("error" in r) return r;
+    clases.push(r.clase);
+  }
+  return { clases };
+}
+
+/** Guarda los archivos extra de un retiro. Devuelve cuántos quedaron guardados. */
+async function guardarExtras(supabase: ReturnType<typeof createServiceClient>, retiroId: string, extras: ArchivoSubido[], clases: ("pdf" | "imagen")[], usuario: UsuarioActual): Promise<number> {
+  const { data, error } = await supabase
+    .from(TABLA_ARCHIVOS)
+    .insert(extras.map((e, i) => ({ retiro_id: retiroId, ruta: e.ruta, nombre: e.nombre, tipo: clases[i], creado_por: usuario.id, creado_por_nombre: (usuario.nombre || usuario.email || "").trim() || null })))
+    .select("id");
+  return error ? 0 : (data?.length ?? 0);
 }
 
 /**
@@ -90,7 +119,7 @@ async function avisarAlOtroLado(supabase: ReturnType<typeof createServiceClient>
 }
 
 /** Registra el retiro con el archivo ya subido: se revisa por su contenido (PDF o imagen; lo demás se borra). */
-export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; tipo: unknown; titulo?: unknown; fecha?: unknown; nota?: unknown; desdeDespacho?: unknown }): Promise<Resultado> {
+export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; tipo: unknown; titulo?: unknown; fecha?: unknown; nota?: unknown; extras?: unknown; desdeDespacho?: unknown }): Promise<Resultado> {
   const desdeDespacho = datos?.desdeDespacho === true;
   let usuario;
   try {
@@ -102,10 +131,14 @@ export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; t
   if (!tipo) return { error: "Elige de dónde es el retiro." };
   if (!rutaDeRetiroValida(datos?.ruta)) return { error: "El archivo no es válido: vuelve a subirlo." };
   const ruta = datos.ruta;
+  const extras = leerArchivosExtra(datos.extras, ruta);
+  if (!extras) return { error: `Los archivos no son válidos o son más de ${MAX_ARCHIVOS_RETIRO}: vuelve a subirlos.` };
   const supabase = createServiceClient();
   const revisado = await revisarSubido(supabase, ruta);
   if ("error" in revisado) return revisado;
   const clase = revisado.clase;
+  const revisadosExtra = await revisarExtras(supabase, extras);
+  if ("error" in revisadosExtra) return revisadosExtra;
   const nombre = limpiarTexto(datos.nombre, 200) ?? "orden";
   const titulo = limpiarTexto(datos.titulo, MAX_TITULO);
   const { data, error } = await supabase
@@ -116,8 +149,17 @@ export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; t
   if (error || !data) {
     return { error: /despacho_retiros_bodega|schema cache|does not exist/i.test(error?.message ?? "") ? SIN_MIGRACION : "No se pudo guardar el retiro." };
   }
-  await registrarAuditoria({ accion: "subir_retiro_bodega", entidad: "despacho_retiros_bodega", entidadId: data.id as string, detalle: `Retiro ${etiquetaTipo(tipo)}${titulo ? `: ${titulo}` : ""} (${nombre})` });
-  await avisarAlOtroLado(supabase, usuario, desdeDespacho, `Nueva orden de retiro: ${titulo ?? nombre}`, `subió una orden de retiro (${etiquetaTipo(tipo)}). Ábrela o descárgala en Retiros de bodega.`);
+  let faltaron = 0;
+  if (extras.length) {
+    const guardados = await guardarExtras(supabase, data.id as string, extras, revisadosExtra.clases, usuario);
+    faltaron = extras.length - guardados;
+  }
+  await registrarAuditoria({ accion: "subir_retiro_bodega", entidad: "despacho_retiros_bodega", entidadId: data.id as string, detalle: `Retiro ${etiquetaTipo(tipo)}${titulo ? `: ${titulo}` : ""} (${[nombre, ...extras.map((e) => e.nombre)].join(", ")})`.slice(0, 1000) });
+  await avisarAlOtroLado(supabase, usuario, desdeDespacho, `Nueva orden de retiro: ${titulo ?? nombre}`, `subió una orden de retiro (${etiquetaTipo(tipo)})${extras.length ? ` con ${extras.length + 1} archivos` : ""}. Ábrela o descárgala en Retiros de bodega.`);
+  if (faltaron) {
+    for (const r of RUTAS) revalidatePath(r);
+    return { error: `El retiro se guardó, pero ${faltaron === 1 ? "1 archivo no se pudo guardar" : `${faltaron} archivos no se pudieron guardar`}. Agrégalos con «Editar».` };
+  }
   for (const r of RUTAS) revalidatePath(r);
   return { ok: true };
 }
@@ -126,7 +168,7 @@ export async function registrarRetiro(datos: { ruta: unknown; nombre: unknown; t
  * Corrige un retiro ya subido (22 dic 2026): de dónde es, título, fecha, nota y, si se quiere, otro archivo (el anterior queda guardado en el almacén). Inventario edita cualquiera;
  * despacho, solo lo que subió. Si cambia el archivo o la fecha, el otro lado recibe un aviso.
  */
-export async function editarRetiro(datos: { id: unknown; tipo: unknown; titulo?: unknown; fecha?: unknown; nota?: unknown; ruta?: unknown; nombre?: unknown; desdeDespacho?: unknown }): Promise<Resultado> {
+export async function editarRetiro(datos: { id: unknown; tipo: unknown; titulo?: unknown; fecha?: unknown; nota?: unknown; ruta?: unknown; nombre?: unknown; mas?: unknown; desdeDespacho?: unknown }): Promise<Resultado> {
   let usuario;
   try {
     usuario = await requireAlgunModulo(MODULOS_VEN, true);
@@ -153,11 +195,17 @@ export async function editarRetiro(datos: { id: unknown; tipo: unknown; titulo?:
   }
 
   const nuevo = { tipo, titulo: limpiarTexto(datos.titulo, MAX_TITULO), fecha: leerFecha(datos.fecha), nota: limpiarTexto(datos.nota, MAX_NOTA) };
+  // Más archivos (opcional): se revisan como al subirlos, antes de cambiar nada.
+  const { count: yaExtras } = await supabase.from(TABLA_ARCHIVOS).select("id", { count: "exact", head: true }).eq("retiro_id", id).is("quitado_en", null);
+  const mas = leerArchivosExtra(datos.mas, archivo?.archivo_ruta ?? (previo.archivo_ruta as string), yaExtras ?? 0);
+  if (!mas) return { error: `Los archivos no son válidos o el retiro pasaría de ${MAX_ARCHIVOS_RETIRO}: vuelve a subirlos.` };
+  const revisadosMas = await revisarExtras(supabase, mas);
+  if ("error" in revisadosMas) return revisadosMas;
   const cambios = cambiosDeRetiro(
     { tipo: previo.tipo as string, titulo: (previo.titulo as string | null) ?? null, fecha: previo.fecha ? String(previo.fecha).slice(0, 10) : null, nota: (previo.nota as string | null) ?? null, archivo: previo.archivo_nombre as string },
     { ...nuevo, archivo: archivo?.archivo_nombre ?? (previo.archivo_nombre as string) },
   );
-  if (!cambios.length && !archivo) return { ok: true };
+  if (!cambios.length && !archivo && !mas.length) return { ok: true };
 
   const { data, error } = await supabase
     .from("despacho_retiros_bodega")
@@ -169,12 +217,15 @@ export async function editarRetiro(datos: { id: unknown; tipo: unknown; titulo?:
     return { error: "No se pudo guardar el retiro. Recarga la página." };
   }
   const numero = `RET-${String(previo.numero).padStart(4, "0")}`;
-  const detalle = `${numero}: ${cambios.join("; ") || "cambió el archivo"}${archivo ? ` (el anterior queda en ${previo.archivo_ruta as string})` : ""}`;
+  const guardadosMas = mas.length ? await guardarExtras(supabase, id, mas, revisadosMas.clases, usuario) : 0;
+  const agregado = mas.length ? `Agregó ${guardadosMas === 1 ? "1 archivo" : `${guardadosMas} archivos`} (${mas.map((m) => m.nombre).join(", ")})` : "";
+  const detalle = `${numero}: ${[...cambios, agregado].filter(Boolean).join("; ") || "cambió el archivo"}${archivo ? ` (el anterior queda en ${previo.archivo_ruta as string})` : ""}`;
   await registrarAuditoria({ accion: "editar_retiro_bodega", entidad: "despacho_retiros_bodega", entidadId: id, detalle: detalle.slice(0, 1000) });
-  if (archivo || cambios.some((c) => c.startsWith("Fecha:"))) {
-    await avisarAlOtroLado(supabase, usuario, datos.desdeDespacho === true, `Cambió la orden de retiro ${numero}`, `cambió ${archivo ? "el archivo" : "la fecha"} de la orden. Revísala en Retiros de bodega.`);
+  if (archivo || guardadosMas || cambios.some((c) => c.startsWith("Fecha:"))) {
+    await avisarAlOtroLado(supabase, usuario, datos.desdeDespacho === true, `Cambió la orden de retiro ${numero}`, `cambió ${archivo ? "el archivo" : guardadosMas ? "los archivos" : "la fecha"} de la orden. Revísala en Retiros de bodega.`);
   }
   for (const r of RUTAS) revalidatePath(r);
+  if (mas.length && guardadosMas < mas.length) return { error: "Los cambios se guardaron, pero algunos archivos no se pudieron agregar. Inténtalo de nuevo con «Editar»." };
   return { ok: true };
 }
 
@@ -201,20 +252,57 @@ export async function quitarRetiro(id: string): Promise<Resultado> {
   return { ok: true };
 }
 
-/** Los enlaces (de una hora) para ver y para descargar el archivo de un retiro. */
-export async function enlacesDeRetiro(id: string): Promise<{ ver: string; descargar: string } | { error: string }> {
+/** Quita un archivo extra de un retiro (el principal se cambia con «Editar»): sale de la lista pero queda guardado en el almacén. Mismos permisos que editar. */
+export async function quitarArchivoRetiro(retiroId: string, archivoId: string): Promise<Resultado> {
+  let usuario;
+  try {
+    usuario = await requireAlgunModulo(MODULOS_VEN, true);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No tienes permiso." };
+  }
+  if (!esUuid(retiroId) || !esUuid(archivoId)) return { error: "Archivo no válido." };
+  const supabase = createServiceClient();
+  const { data: retiro } = await supabase.from("despacho_retiros_bodega").select("numero, creado_por").eq("id", retiroId).is("quitado_en", null).maybeSingle();
+  if (!retiro) return { error: "Ese retiro ya no está." };
+  const deInventario = usuario.modulos.includes(MODULO_SUBE) && !usuario.modulosSoloLectura.includes(MODULO_SUBE);
+  if (!deInventario && retiro.creado_por !== usuario.id) return { error: "Solo puedes editar los que subiste tú." };
+  const { data, error } = await supabase
+    .from(TABLA_ARCHIVOS)
+    .update({ quitado_en: new Date().toISOString(), quitado_por_nombre: (usuario.nombre || usuario.email || "").trim() || null })
+    .eq("id", archivoId)
+    .eq("retiro_id", retiroId)
+    .is("quitado_en", null)
+    .select("nombre")
+    .maybeSingle();
+  if (error) return { error: FALTA_TABLA.test(error.message) ? SIN_MIGRACION_ARCHIVOS : "No se pudo quitar el archivo." };
+  if (!data) return { error: "Ese archivo ya no está." };
+  await registrarAuditoria({ accion: "editar_retiro_bodega", entidad: "despacho_retiros_bodega", entidadId: retiroId, detalle: `RET-${String(retiro.numero).padStart(4, "0")}: quitó el archivo ${data.nombre as string}` });
+  for (const r of RUTAS) revalidatePath(r);
+  return { ok: true };
+}
+
+/** Los enlaces (de una hora) para ver y para descargar un archivo de un retiro: el principal o, con `archivoId`, uno de los que se le agregaron. */
+export async function enlacesDeRetiro(id: string, archivoId?: string): Promise<{ ver: string; descargar: string } | { error: string }> {
   try {
     await requireAlgunModulo(MODULOS_VEN);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No tienes acceso." };
   }
-  if (!esUuid(id)) return { error: "Retiro no válido." };
+  if (!esUuid(id) || (archivoId !== undefined && !esUuid(archivoId))) return { error: "Retiro no válido." };
   const supabase = createServiceClient();
-  const { data } = await supabase.from("despacho_retiros_bodega").select("archivo_ruta, archivo_nombre").eq("id", id).is("quitado_en", null).maybeSingle();
-  if (!data) return { error: "Ese retiro ya no está." };
+  const { data: retiro } = await supabase.from("despacho_retiros_bodega").select("archivo_ruta, archivo_nombre").eq("id", id).is("quitado_en", null).maybeSingle();
+  if (!retiro) return { error: "Ese retiro ya no está." };
+  let ruta = retiro.archivo_ruta as string;
+  let nombre = retiro.archivo_nombre as string;
+  if (archivoId) {
+    const { data: extra } = await supabase.from(TABLA_ARCHIVOS).select("ruta, nombre").eq("id", archivoId).eq("retiro_id", id).is("quitado_en", null).maybeSingle();
+    if (!extra) return { error: "Ese archivo ya no está." };
+    ruta = extra.ruta as string;
+    nombre = extra.nombre as string;
+  }
   const [ver, descargar] = await Promise.all([
-    supabase.storage.from(BUCKET_RETIROS).createSignedUrl(data.archivo_ruta as string, 3600),
-    supabase.storage.from(BUCKET_RETIROS).createSignedUrl(data.archivo_ruta as string, 3600, { download: data.archivo_nombre as string }),
+    supabase.storage.from(BUCKET_RETIROS).createSignedUrl(ruta, 3600),
+    supabase.storage.from(BUCKET_RETIROS).createSignedUrl(ruta, 3600, { download: nombre }),
   ]);
   if (!ver.data?.signedUrl || !descargar.data?.signedUrl) return { error: "No se pudo abrir el archivo." };
   return { ver: ver.data.signedUrl, descargar: descargar.data.signedUrl };
