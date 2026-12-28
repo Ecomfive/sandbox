@@ -1879,6 +1879,16 @@ export const GUIAS: GuiaModulo[] = [
         ],
       },
       {
+        titulo: "Hacerlos en tu computadora",
+        pasos: [
+          "Con tu plan de Claude, los videos se pueden hacer en tu computadora sin gastar créditos. En «Lo que sabe», sección «Tu computadora», pega el código que te da Claude, pulsa «Conectar» y confírmale a Claude que la cuenta es la tuya. Tu computadora solo obedece a esa cuenta.",
+          "Al pedir videos aparece «Quién los hace»: «Tu computadora» o «La nube». Las ideas y los videos llegan aquí mismo y se aprueban igual.",
+          "La computadora tiene que estar encendida y con Claude abierto. Pregunta cada cierto tiempo si hay algo nuevo y hace los videos uno por uno. Si lleva horas sin preguntar, la página lo dice.",
+          "Tu computadora solo hace lo que pides tú. Otra persona del equipo puede ver, aprobar y descargar esos videos, pero no pedirles cambios.",
+          "«Desconectar» la apaga al instante. Lo que estaba haciendo vuelve a la cola.",
+        ],
+      },
+      {
         titulo: "Lo que sabe",
         pasos: [
           "«Enséñale algo nuevo» recibe tres cosas: una regla escrita, un anuncio que vendió bien (aprende de su guion) o un video cuyo estilo quieres copiar. De TikTok basta el link; los de Instagram y Facebook se suben como archivo.",
@@ -2868,6 +2878,7 @@ export interface Novedad {
 export const NOVEDADES: Novedad[] = [
   { fecha: "2026-12-28", titulo: "Chat del pedido: los archivos pegados con Ctrl+V ya se adjuntan todos", texto: "Antes solo las imágenes se adjuntaban al pegarlas y un PDF, un Word o un Excel se ignoraba sin decir nada: el cliente recibía solo el texto. Ahora cualquier archivo que el chat sabe mandar se adjunta al pegarlo o arrastrarlo, y si no se puede enviar (un tipo no admitido, la ventana de 24 h cerrada o una nota interna) el chat lo dice. Además, si iComfly responde con un fallo que antes pasaba por enviado, el chat lo muestra en rojo.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
   { fecha: "2026-12-28", titulo: "La ficha del pedido abre más rápido, sobre todo en zonas grandes", texto: "El asistente de la ficha leía, en cada pedido, miles de filas de la tienda y de la zona para sacar sus cifras, y en Panamá ciudad, David o Colón eso se notaba. Ahora esas cifras se leen una vez y se comparten unos minutos. Lo que muestra la ficha es lo mismo.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },
+  { fecha: "2026-12-28", titulo: "Generador de videos: también en tu computadora", texto: "Con tu plan de Claude, los videos se pueden hacer en tu computadora sin gastar créditos. Se conecta en «Lo que sabe» y, al pedir videos, eliges «Tu computadora» o «La nube». Las ideas y los videos llegan a la misma página para aprobarlos.", modulo: "generador-videos", href: "/generador-videos/lo-que-sabe" },
   { fecha: "2026-12-27", titulo: "Generador de videos", texto: "Página nueva en Testing Lab › Producción. Con un producto o el link de su landing propone hasta 10 ideas con ángulos distintos, y hace con Claude los videos que apruebes. En «Lo que sabe» se le enseñan reglas, anuncios que vendieron y estilos para copiar.", modulo: "generador-videos", href: "/generador-videos" },
   { fecha: "2026-12-27", titulo: "Droplatam: su competencia se lee aparte de Dropi México", texto: "Droplatam y Dropi México no son el mismo catálogo. En «Actualizar» (Datos), México tiene una parte nueva, «Droplatam: competencia», que lee todo el catálogo de Droplatam con tu sesión de proveedor abierta en esa pestaña y lo guarda aparte. Con eso, «Se vende en» y «Dónde se vende» de la ficha y Análisis de competencia (México › Droplatam) ya cuentan lo que la competencia vende allí. Necesita la extensión «Ecomfive · Dropi» 0.16.1: descárgala de nuevo y recárgala. No recargues la pestaña de Droplatam mientras lee: cierra su sesión.", modulo: "analisis-competencia", href: "/analisis-competencia" },
   { fecha: "2026-12-27", titulo: "Pagado por adelantado: solo lo acredita Conciliación", texto: "Un pedido pagado por adelantado lo acredita solo quien edita Cobros de tiendas, también si es con la etiqueta «acreditado». Mientras espera su pago, la ficha ya no muestra «Levantar espera»: se levanta sola al acreditarlo. Los demás pedidos siguen igual.", modulo: "tienda-pedidos", href: "/tienda-pedidos" },

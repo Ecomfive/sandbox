@@ -21,7 +21,8 @@ export function Ideas({ pedido, ideas, estilos, gasto, puedeEscribir, volver, al
   const [marcas, setMarcas] = useState<Record<string, boolean>>({});
   const [guardando, setGuardando] = useState(0);
   const marcada = (v: VideoVista) => marcas[v.id] ?? v.elegido;
-  const n = ideas.filter(marcada).length;
+  const n = ideas.filter((v) => marcada(v) && !v.paso).length;
+  const puedePedir = puedeEscribir && pedido.mio;
   const disponible = Math.max(0, gasto.topeMes - gasto.gastado - gasto.comprometido);
   const caben = Math.floor(disponible / gasto.topeVideo + 1e-9);
 
@@ -50,7 +51,7 @@ export function Ideas({ pedido, ideas, estilos, gasto, puedeEscribir, volver, al
         <h2 className="text-base font-semibold">
           {ideas.length === 1 ? "1 idea" : `${ideas.length} ideas`} para {pedido.nombre}
         </h2>
-        {puedeEscribir && <span className="text-sm text-muted-foreground">Desmarca las que no te gusten o pide otra en su lugar.</span>}
+        {puedePedir && <span className="text-sm text-muted-foreground">Desmarca las que no te gusten o pide otra en su lugar.</span>}
         {volver && (
           <button type="button" onClick={volver} className={`${ENLACE} ml-auto`}>
             Volver a los videos
@@ -60,23 +61,23 @@ export function Ideas({ pedido, ideas, estilos, gasto, puedeEscribir, volver, al
 
       <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
         {ideas.map((v, i) => (
-          <Idea key={`${v.id}-${v.gancho}`} v={v} numero={i + 1} marcada={marcada(v)} marcar={(x) => marcar(v, x)} estilos={estilos} puedeEscribir={puedeEscribir && !haciendo} />
+          <Idea key={`${v.id}-${v.gancho}-${v.paso ?? ""}`} v={v} numero={i + 1} marcada={marcada(v)} marcar={(x) => marcar(v, x)} estilos={estilos} puedeEscribir={puedePedir && !haciendo} />
         ))}
       </ul>
 
-      {puedeEscribir && (
+      {puedePedir && (
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card px-4 py-3 shadow-[0_-8px_24px_-14px_rgb(0_0_0/0.35)]">
           <div className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5 tabular-nums">
             <span aria-live="polite">
               <span className="font-semibold">{n === 1 ? "1 video" : `${n} videos`}</span>
-              {n > 0 && ` · entre ${dolares(n * Math.min(COSTO_MIN, gasto.topeVideo))} y ${dolares(n * gasto.topeVideo)}`}
+              {n > 0 && !pedido.local && ` · entre ${dolares(n * Math.min(COSTO_MIN, gasto.topeVideo))} y ${dolares(n * gasto.topeVideo)}`}
             </span>
             <span className="text-sm text-muted-foreground">
-              Si un video llega a {dolares(gasto.topeVideo)}, se detiene y te avisa.
-              {n > caben && ` Quedan ${dolares(disponible)} de este mes: ${caben === 0 ? "no cabe ninguno" : caben === 1 ? "cabe uno seguro" : `caben ${caben} seguros`} y el resto espera en cola.`}
+              {pedido.local ? "Los hace tu computadora uno por uno, con tu plan de Claude." : `Si un video llega a ${dolares(gasto.topeVideo)}, se detiene y te avisa.`}
+              {!pedido.local && n > caben && ` Quedan ${dolares(disponible)} de este mes: ${caben === 0 ? "no cabe ninguno" : caben === 1 ? "cabe uno seguro" : `caben ${caben} seguros`} y el resto espera en cola.`}
             </span>
           </div>
-          <Button type="button" disabled={!n || !caben || haciendo || guardando > 0} onClick={hacer} className="min-h-11 max-sm:w-full sm:min-h-10">
+          <Button type="button" disabled={!n || (!pedido.local && !caben) || haciendo || guardando > 0} onClick={hacer} className="min-h-11 max-sm:w-full sm:min-h-10">
             {haciendo ? "Poniendo en cola…" : n === 1 ? "Hacer este video" : `Hacer estos ${n} videos`}
           </Button>
         </div>
@@ -92,7 +93,9 @@ function Idea({ v, numero, marcada, marcar, estilos, puedeEscribir }: { v: Video
   const [editando, setEditando] = useState<string | null>(null);
   const [guardando, iniciar] = useTransition();
   const [pidiendo, pedir] = useTransition();
-  const ocupada = guardando || pidiendo;
+  /** Ya se pidió otra a la computadora: hasta que llegue no se toca. */
+  const cambiando = !!v.paso;
+  const ocupada = guardando || pidiendo || cambiando;
   const muestra = estilos.find((e) => e.clave === estilo)?.muestra;
   const opciones = estilos.filter((e) => e.estado === "aprobado" || e.clave === estilo);
 
@@ -116,12 +119,12 @@ function Idea({ v, numero, marcada, marcar, estilos, puedeEscribir }: { v: Video
   return (
     <li aria-busy={ocupada} className="grid grid-cols-[22px_46px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 px-4 py-3 md:grid-cols-[22px_46px_minmax(0,1fr)_170px_auto]">
       <label className="grid size-11 -translate-x-3 cursor-pointer place-items-center">
-        <input type="checkbox" checked={marcada} disabled={!puedeEscribir} onChange={(e) => marcar(e.target.checked)} aria-label={`Hacer la idea ${numero}: ${v.gancho}`} className="size-[18px] accent-[var(--primario)]" />
+        <input type="checkbox" checked={marcada && !cambiando} disabled={!puedeEscribir || cambiando} onChange={(e) => marcar(e.target.checked)} aria-label={`Hacer la idea ${numero}: ${v.gancho}`} className="size-[18px] accent-[var(--primario)]" />
       </label>
       <span className={`h-[72px] w-[46px] overflow-hidden rounded-md bg-muted transition-opacity motion-reduce:transition-none ${marcada ? "" : "opacity-45"}`}>{muestra && <ImagenFija key={estilo} src={muestra} className="size-full object-cover" />}</span>
       <div className={`flex min-w-0 flex-col gap-0.5 transition-opacity motion-reduce:transition-none ${marcada ? "" : "opacity-60"}`}>
         <span className="text-[15px] leading-snug font-semibold">{v.gancho}</span>
-        <span className="text-sm text-muted-foreground">{v.angulo}</span>
+        <span className="text-sm text-muted-foreground">{v.paso ? "Tu computadora la va a cambiar por otra." : v.angulo}</span>
         <details>
           <summary className={`${ENLACE} w-fit cursor-pointer py-1`}>Ver guion</summary>
           {editando === null ? (
@@ -131,7 +134,7 @@ function Idea({ v, numero, marcada, marcar, estilos, puedeEscribir }: { v: Video
                   <li key={i}>{f}</li>
                 ))}
               </ol>
-              {puedeEscribir && (
+              {puedeEscribir && !cambiando && (
                 <button type="button" className={`${ENLACE} py-1`} onClick={() => setEditando(v.guion.join("\n"))}>
                   Cambiar el guion
                 </button>
@@ -174,7 +177,7 @@ function Idea({ v, numero, marcada, marcar, estilos, puedeEscribir }: { v: Video
       </select>
       {puedeEscribir && (
         <Button type="button" variant="ghost" disabled={ocupada} onClick={otra} className="min-h-11 justify-self-start whitespace-nowrap max-md:col-start-3 max-md:-ml-2" aria-label={`Pedir otra idea en lugar de la ${numero}`}>
-          {pidiendo ? "Un momento…" : "Pedir otra"}
+          {cambiando ? "Pedida" : pidiendo ? "Un momento…" : "Pedir otra"}
         </Button>
       )}
     </li>

@@ -228,6 +228,7 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "fin_unidades",
   "gastos",
   "gv_ajustes",
+  "gv_computadoras",
   "gv_estilos",
   "gv_pedidos",
   "gv_reglas",

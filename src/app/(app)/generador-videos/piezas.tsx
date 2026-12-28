@@ -30,7 +30,7 @@ export function ImagenFija({ src, alt = "", className }: { src: string; alt?: st
 export function FaltaMigracion() {
   return (
     <p role="alert" className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
-      Falta correr en Supabase la migración 1235 para usar el Generador de videos.
+      Faltan migraciones en Supabase para usar el Generador de videos: corre la 1235 y la 1237.
     </p>
   );
 }

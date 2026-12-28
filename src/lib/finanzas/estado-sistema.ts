@@ -355,6 +355,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1235", que: "Testing Lab: Generador de videos (ideas, videos hechos por Claude y lo que se le enseña)", prueba: { tipo: "tabla", nombre: "gv_videos" } },
   // Cambia una vista que ya existía: no crea nada que comprobar. Se mira la función de la 1233, que tiene que estar antes.
   { migracion: "1236", que: "Clientes y marketing vuelve a abrir: el costo de todos los pedidos se busca de una vez (no cambia ningún costo)", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
+  { migracion: "1237", que: "Generador de videos: hacerlos también en la computadora de quien los pide, con su plan de Claude", prueba: { tipo: "tabla", nombre: "gv_computadoras" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

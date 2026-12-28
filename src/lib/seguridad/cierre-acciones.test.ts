@@ -58,6 +58,8 @@ const GUARDIAS: { modulo: string; nombres: string[]; clase: Clase }[] = [
   { modulo: "src/lib/ventas/chatmaid", nombres: ["firmaChatmaidValida"], clase: "firma" },
   // La extensión «Ecomfive · Uso»: llave firmada con el secreto del servidor que dice de quién es.
   { modulo: "src/lib/rendimiento/llave-uso", nombres: ["leerLlaveUso"], clase: "firma" },
+  // La computadora que hace videos con el plan de su dueño (28 dic 2026): su llave se busca por huella, y la persona tiene que seguir activa y con permiso.
+  { modulo: "src/lib/videos/puente-servidor", nombres: ["computadoraDeLaPeticion"], clase: "enlace" },
   // La web app del mensajero: no hay sesión, la puerta es su código secreto (se busca en la base).
   { modulo: "src/lib/ventas/cargar-mensajero", nombres: ["resolverMensajero"], clase: "enlace" },
 ];
