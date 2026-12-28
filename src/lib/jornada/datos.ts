@@ -104,10 +104,12 @@ export async function cargarJornada(supabase: SupabaseClient, tiendas: { id: str
   consulta = conVentanas ? consulta.in("usuario_id", usuariosEnVista.length ? usuariosEnVista : ["00000000-0000-0000-0000-000000000000"]) : consulta.in("tienda_id", tiendaIds);
   const { data: filas, error } = await consulta;
   if (error) return null;
-  // Una entrada por persona y tienda: quien trabajó en dos tiendas en estas semanas sale en las dos, cada una con sus días.
+  // Una entrada por persona y tienda: quien trabajó en dos tiendas en la semana elegida sale en las dos, cada una con sus días. Quien ya se fue de una tienda deja de salir en ella desde la semana
+  // siguiente a su último día (la semana anterior solo se usa para comparar a quienes siguen; no basta para aparecer).
+  const ultimoDeLaSemana = sumarDias(semana, 6);
   const filasPorTienda = (filas ?? []).flatMap((f) =>
     conVentanas
-      ? tiendas.filter((t) => tocaElPeriodo(ventanasDe.get(f.usuario_id as string) ?? [], t.id, primerDia, ultimoDia)).map((t) => ({ f, tiendaId: t.id, tiendaNombre: t.nombre }))
+      ? tiendas.filter((t) => tocaElPeriodo(ventanasDe.get(f.usuario_id as string) ?? [], t.id, semana, ultimoDeLaSemana)).map((t) => ({ f, tiendaId: t.id, tiendaNombre: t.nombre }))
       : [{ f, tiendaId: f.tienda_id as string, tiendaNombre: null as string | null }],
   );
   const lista = filasPorTienda.map(({ f, tiendaId, tiendaNombre }) => ({
