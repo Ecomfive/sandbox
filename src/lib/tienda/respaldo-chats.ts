@@ -31,14 +31,23 @@ export interface FilaGuardada extends Omit<FilaRespaldo, "visto_en"> {
   visto_en?: string | null;
 }
 
+/**
+ * Un texto de un cliente listo para guardar: sin caracteres de control, sin mitades de emoji (un recorte a `max` letras puede partir uno y la base rechaza esa fila: «invalid input syntax for type json»,
+ * visto el 28 dic 2026 en la primera vuelta de Kenku) y de a lo más `max` caracteres completos.
+ */
+export function textoSeguro(valor: string, max: number): string {
+  const sinSueltas = valor.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+  return Array.from(sinSueltas).slice(0, max).join("");
+}
+
 /** La fila que se guarda de un chat que acaba de entregar iComfly. */
 export function filaDeRespaldo(chat: ChatPorAtender, ahoraIso: string): FilaRespaldo {
   return {
     tienda_id: chat.tiendaId,
     conversacion: chat.conversacion,
-    nombre: chat.nombre.slice(0, 80),
-    cola: chat.cola ? chat.cola.slice(0, 8) : null,
-    ultimo_texto: chat.ultimo.slice(0, 200),
+    nombre: textoSeguro(chat.nombre, 80),
+    cola: chat.cola ? textoSeguro(chat.cola, 8) : null,
+    ultimo_texto: textoSeguro(chat.ultimo, 200),
     ultimo_en: chat.desde,
     ultimo_de: chat.ultimoDe ?? null,
     sin_leer: Math.max(0, Math.round(chat.cuenta)),
