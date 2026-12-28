@@ -81,20 +81,23 @@ const AREAS: NavSection[] = [
       { label: "Instagram", href: "/instagram", frente: "proveeduria", grupo: "Fuentes" },
       { label: "Sugerencias de clientes", href: "/sugerencias-clientes", frente: "proveeduria", grupo: "Fuentes" },
       { label: "Selección de productos", href: "/seleccion-productos", frente: "proveeduria", grupo: "Selección" },
-      { label: "Generador de videos", href: "/generador-videos", frente: "proveeduria", grupo: "Producción" },
       { label: "Creación de ofertas", href: "/creacion-ofertas", frente: "proveeduria", grupo: "Producción" },
       { label: "Generador de landings", href: "/generador-landings", frente: "proveeduria", grupo: "Producción" },
       { label: "Test productos", href: "/productos-test", frente: "proveeduria", grupo: "Resultados" },
       { label: "Filtro de productos", href: "/filtro-productos", frente: "proveeduria", grupo: "Resultados" },
     ],
   },
-  // Marketing se queda para lo que sea de marketing: por ahora, lo que se hace en las cuentas publicitarias de Meta (las de las tiendas).
+  // Marketing: lo que se hace en las cuentas publicitarias de Meta (las de las tiendas) y los videos que se montan ahí. El Generador de videos pasó de Testing
+  // Lab a Marketing el 28 dic 2026 (Hernán): los tests siguen con los videos de TikTok y Ads Library.
   {
     title: "Marketing",
     panel: "Marketing y ventas",
     frentes: true,
     mostrarVacia: true,
-    items: [{ label: "Anuncios Meta", href: "/anuncios-meta", frente: "tienda" }],
+    items: [
+      { label: "Anuncios Meta", href: "/anuncios-meta", frente: "tienda" },
+      { label: "Generador de videos", href: "/generador-videos", frente: "tienda" },
+    ],
   },
   {
     title: "Clientes",

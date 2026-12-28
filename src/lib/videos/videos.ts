@@ -1,4 +1,4 @@
-// Generador de videos (Testing Lab › Producción, 27 dic 2026): qué es un pedido, qué estados tiene un video, qué animaciones y reglas vienen de
+// Generador de videos (Marketing, 27 dic 2026): qué es un pedido, qué estados tiene un video, qué animaciones y reglas vienen de
 // base y cuánto se puede gastar. Sin base ni React, con prueba. Las tablas son las `gv_*` (migración 1235).
 
 export const MAX_IDEAS = 10;
@@ -99,13 +99,30 @@ export const dolares = (n: number) => `$${Number.isInteger(r2(n)) ? r2(n) : r2(n
 /** Una sola línea, sin caracteres de control y con largo máximo. */
 export const limpio = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
 
-/** Lo que se escribe en «Producto o link de la landing»: si es un link, se lee; si no, es el nombre de un producto. */
-export function leerEntrada(v: string): { link: string } | { nombre: string } | null {
+/** El link del producto, con o sin https. `null` si lo pegado no es un link. */
+export function leerLink(v: unknown): string | null {
   const t = limpio(v, 600);
-  if (!t) return null;
-  if (/^https?:\/\//i.test(t)) return { link: t };
-  if (!t.includes(" ") && /^[\w-]+(\.[\w-]+)+\/\S*$/.test(t)) return { link: `https://${t}` };
-  return { nombre: t.slice(0, 120) };
+  const link = /^https?:\/\//i.test(t) ? t : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) ? `https://${t}` : null;
+  return link && !/\s/.test(link) && URL.canParse(link) ? link : null;
+}
+
+/** Partes de una dirección que no dicen qué producto es. */
+const SIN_NOMBRE = /^(products?|productos?|product details?|details?|items?|collections?|colecciones|pages?|dashboard|catalogo?|shop|tienda|index|inicio|home|landing|es|en)$/;
+/** Cómo se llama el producto según su link («/products/crema-adeus» → «Crema adeus»), para cuando la página no lo dice. `null` si el link no lo trae. */
+export function nombreDeLink(link: string): string | null {
+  if (!URL.canParse(link)) return null;
+  for (const parte of new URL(link).pathname.split("/").reverse()) {
+    let t = parte;
+    try {
+      t = decodeURIComponent(parte);
+    } catch {
+      // Una dirección mal escrita se usa como viene.
+    }
+    // Sin la extensión ni los números sueltos: son el código del producto en su sitio.
+    const n = limpio(t.replace(/\.(html?|php|aspx)$/i, "").replace(/[-_+.]+/g, " ").replace(/(^|\s)\d{4,}(?=\s|$)/g, " "), 120);
+    if ((n.match(/\p{L}/gu) ?? []).length >= 4 && !SIN_NOMBRE.test(n.toLowerCase()) && !/^\S*\d\S*$/.test(n)) return n[0].toUpperCase() + n.slice(1);
+  }
+  return null;
 }
 
 export type Frase = [number, number, string];

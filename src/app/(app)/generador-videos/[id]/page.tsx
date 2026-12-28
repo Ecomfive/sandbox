@@ -13,7 +13,7 @@ import { VistaPedido, type VideoVista } from "./vista-pedido";
 
 export const metadata = { title: "Generador de videos" };
 export const dynamic = "force-dynamic";
-/** Pedir diez ideas puede llevar de uno a cuatro minutos si hay videos de Selección sin leer. */
+/** Pedir diez ideas puede llevar un par de minutos. */
 export const maxDuration = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,7 +32,7 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
         <FaltaMigracion />
       </Pagina>
     );
-  const { data: p } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, seleccion_id, cantidad, estado, error, ficha, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
+  const { data: p } = await supabase.from("gv_pedidos").select("id, nombre, pais_id, cantidad, estado, error, ficha, hace, creado_por, creado_por_nombre").eq("id", id).maybeSingle();
   if (!p || !(await puedeVerPaisId(supabase, usuario.paisesPermitidos, p.pais_id))) notFound();
   const { data: filas } = await supabase
     .from("gv_videos")
@@ -74,7 +74,7 @@ export default async function PedidoVideosPage({ params }: { params: Promise<{ i
         </div>
       )}
       <VistaPedido
-        pedido={{ id: p.id, nombre: p.nombre, cantidad: p.cantidad, estado: p.estado, error: p.error, deSeleccion: !!p.seleccion_id, local, mio: !local || p.creado_por === usuario.id, dueno: p.creado_por_nombre, averiguado: (p.ficha as FichaProducto | null)?.averiguado ?? null }}
+        pedido={{ id: p.id, nombre: p.nombre, cantidad: p.cantidad, estado: p.estado, error: p.error, local, mio: !local || p.creado_por === usuario.id, dueno: p.creado_por_nombre, averiguado: (p.ficha as FichaProducto | null)?.averiguado ?? null }}
         videos={vistas}
         estilos={comun.estilos.filter((e) => e.tipo === "animacion")}
         gasto={comun.gasto}
