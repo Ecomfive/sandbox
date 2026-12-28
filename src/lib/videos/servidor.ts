@@ -6,8 +6,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { registrarConsumo } from "@/lib/ia/consumo";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { detectarVideo } from "@/lib/seguridad/video";
-import { decidir, encargoCorreccion, encargoEstudio, encargoVideo, leerFicha, leerResultado, MODELO_VIDEOS, pasoDeEventos, type EstiloEncargo } from "./encargo";
+import { decidir, EN_LA_COMPUTADORA, encargoCorreccion, encargoEstudio, encargoVideo, leerFicha, leerResultado, MODELO_VIDEOS, pasoDeEventos, type EstiloEncargo } from "./encargo";
 import { abrirSesion, AperturaDudosa, bajarArchivo, clienteClaude, cortarSesion, esDelEncargo, esPasajero, mensajeDeError, mirarSesion, negarPermisos, prepararNube, SIN_CLAVE, type Adjunto, type ArchivoSalida, type DatosNube } from "./nube";
+import type { Hace } from "./puente";
 import { BUCKET_VIDEOS, cabeEnElMes, ES_BASE, ESTILOS_BASE, frasesDe, gastoDelMes, inicioDeMes, REGLAS_BASE, topeDeCorreccion, type Trabajo } from "./videos";
 
 export const FALTA_1235 = "Falta correr en Supabase la migración 1235 (Generador de videos).";
@@ -59,7 +60,7 @@ export async function reglasActivas(supabase: SupabaseClient): Promise<string[]>
   return (data ?? []).map((r) => r.texto as string);
 }
 
-type FilaTrabajo = { id: string; tipo: "ideas" | "video" | "correccion" | "estudio"; video_id: string | null; estilo_id: string | null; sesion_id: string | null; creado_en: string; creado_por: string | null };
+export type FilaTrabajo = { id: string; tipo: "ideas" | "video" | "correccion" | "estudio"; video_id: string | null; estilo_id: string | null; sesion_id: string | null; creado_en: string; creado_por: string | null; hace?: Hace };
 export interface Avance {
   terminados: number;
   empezados: number;
@@ -67,13 +68,13 @@ export interface Avance {
   aviso?: string;
 }
 
-/** Un paso de todo lo pendiente. Barato cuando no hay nada: dos consultas. */
+/** Un paso de todo lo pendiente de la nube (lo de una computadora lo lleva `puente-servidor.ts`). Barato cuando no hay nada: tres consultas. */
 export async function avanzarVideos(supabase: SupabaseClient, limiteMs = 240_000): Promise<Avance> {
   const nada: Avance = { terminados: 0, empezados: 0, enMarcha: 0 };
   const inicio = Date.now();
   const [{ count: activos, error }, { count: cola }, { count: estudios }] = await Promise.all([
-    supabase.from("gv_trabajos").select("id", { count: "exact", head: true }).eq("estado", "activo"),
-    supabase.from("gv_videos").select("id", { count: "exact", head: true }).eq("estado", "en_cola"),
+    supabase.from("gv_trabajos").select("id", { count: "exact", head: true }).eq("estado", "activo").eq("hace", "nube"),
+    supabase.from("gv_videos").select("id", { count: "exact", head: true }).eq("estado", "en_cola").eq("hace", "nube"),
     supabase.from("gv_estilos").select("id", { count: "exact", head: true }).eq("estado", "estudiando"),
   ]);
   if (error || !((activos ?? 0) + (cola ?? 0) + (estudios ?? 0))) return nada;
@@ -90,14 +91,14 @@ export async function avanzarVideos(supabase: SupabaseClient, limiteMs = 240_000
       aviso = SIN_CLAVE;
       return { ...r, aviso };
     }
-    const { data: filas } = await supabase.from("gv_trabajos").select("id, tipo, video_id, estilo_id, sesion_id, creado_en, creado_por").eq("estado", "activo").neq("tipo", "ideas").order("creado_en").limit(20);
+    const { data: filas } = await supabase.from("gv_trabajos").select("id, tipo, video_id, estilo_id, sesion_id, creado_en, creado_por").eq("estado", "activo").eq("hace", "nube").neq("tipo", "ideas").order("creado_en").limit(20);
     for (const t of (filas ?? []) as FilaTrabajo[]) {
       if (Date.now() - inicio > limiteMs) break;
       if (await revisarTrabajo(supabase, cliente, t)) r.terminados++;
     }
     if (Date.now() - inicio < limiteMs) Object.assign(r, await ponerEnMarcha(supabase, cliente, a, inicio + limiteMs));
     aviso = r.aviso;
-    const { count } = await supabase.from("gv_trabajos").select("id", { count: "exact", head: true }).eq("estado", "activo");
+    const { count } = await supabase.from("gv_trabajos").select("id", { count: "exact", head: true }).eq("estado", "activo").eq("hace", "nube");
     r.enMarcha = count ?? 0;
     return r;
   } finally {
@@ -159,7 +160,7 @@ async function revisarTrabajo(supabase: SupabaseClient, cliente: Anthropic, t: F
 }
 
 /** Cierra el trabajo, deja el video o la animación en su estado final, anota el consumo y avisa. */
-async function cerrar(supabase: SupabaseClient, t: FilaTrabajo, d: { fallo: string | null; costo: number; detenido?: boolean }): Promise<void> {
+export async function cerrar(supabase: SupabaseClient, t: FilaTrabajo, d: { fallo: string | null; costo: number; detenido?: boolean }): Promise<void> {
   const ahora = new Date().toISOString();
   if (d.fallo && t.video_id) {
     const { data: v } = await supabase.from("gv_videos").select("video_ruta").eq("id", t.video_id).maybeSingle();
@@ -169,7 +170,8 @@ async function cerrar(supabase: SupabaseClient, t: FilaTrabajo, d: { fallo: stri
   }
   if (d.fallo && t.estilo_id) await supabase.from("gv_estilos").update({ estado: "error", error: d.fallo }).eq("id", t.estilo_id);
   await supabase.from("gv_trabajos").update({ estado: d.fallo ? "fallo" : "terminado", error: d.fallo, costo_usd: d.costo, terminado_en: ahora }).eq("id", t.id);
-  await registrarConsumo({ operacion: `video_${t.tipo}`, modulo: "generador-videos", referencia: t.id }, { proveedor: "anthropic", modelo: MODELO_VIDEOS, costoUsd: d.costo, ok: !d.fallo, error: d.fallo });
+  // En una computadora lo paga el plan de la persona: no es gasto del sistema.
+  if (t.hace !== "computadora") await registrarConsumo({ operacion: `video_${t.tipo}`, modulo: "generador-videos", referencia: t.id }, { proveedor: "anthropic", modelo: MODELO_VIDEOS, costoUsd: d.costo, ok: !d.fallo, error: d.fallo });
   await avisar(supabase, t, d.fallo);
 }
 
@@ -214,7 +216,7 @@ const leerJson = async (cliente: Anthropic, a: ArchivoSalida): Promise<unknown> 
 
 /** Guarda el video, su portada y su proyecto. Devuelve el motivo si no sirve. Los archivos de una versión nueva no pisan los de la anterior. */
 async function recogerVideo(supabase: SupabaseClient, cliente: Anthropic, t: FilaTrabajo, archivo: Busca): Promise<string | null> {
-  const { data: v } = await supabase.from("gv_videos").select("id, pedido_id, estado, correccion, correcciones").eq("id", t.video_id!).maybeSingle();
+  const { data: v } = await supabase.from("gv_videos").select("id, pedido_id").eq("id", t.video_id!).maybeSingle();
   if (!v) return "El video ya no existe.";
   const [fv, fp, fr, fz] = ["video.mp4", "portada.jpg", "resultado.json", "proyecto.tgz"].map(archivo);
   // Lo que pesa de más pesaría igual en cada vuelta: se cierra ya, con lo que costó.
@@ -240,12 +242,18 @@ async function recogerVideo(supabase: SupabaseClient, cliente: Anthropic, t: Fil
       console.error("generador-videos proyecto", t.id, e instanceof Error ? e.message : e);
     }
   }
+  return guardarTerminado(supabase, v.id as string, { ...rutas, ...(proyecto_ruta ? { proyecto_ruta } : {}) }, resultado);
+}
+
+/** Deja el video listo con sus archivos, que ya están en Storage. Devuelve el motivo si no se pudo. */
+export async function guardarTerminado(supabase: SupabaseClient, id: string, rutas: { video_ruta: string; portada_ruta: string; proyecto_ruta?: string }, resultado: ReturnType<typeof leerResultado>): Promise<string | null> {
+  const { data: v } = await supabase.from("gv_videos").select("correccion, correcciones").eq("id", id).maybeSingle();
+  if (!v) return "El video ya no existe.";
   const hechas = Array.isArray(v.correcciones) ? v.correcciones : [];
   const { error } = await supabase
     .from("gv_videos")
     .update({
       ...rutas,
-      ...(proyecto_ruta ? { proyecto_ruta } : {}),
       dice: resultado.dice,
       duracion_seg: resultado.dura,
       resumen: resultado.resumen,
@@ -256,7 +264,7 @@ async function recogerVideo(supabase: SupabaseClient, cliente: Anthropic, t: Fil
       correcciones: v.correccion ? [...hechas, { texto: v.correccion, en: new Date().toISOString() }].slice(-20) : hechas,
       actualizado_en: new Date().toISOString(),
     })
-    .eq("id", v.id);
+    .eq("id", id);
   return error ? "No se pudo guardar el video terminado." : null;
 }
 
@@ -276,8 +284,8 @@ async function recogerEstudio(supabase: SupabaseClient, cliente: Anthropic, t: F
 
 async function ponerEnMarcha(supabase: SupabaseClient, cliente: Anthropic, a: Ajustes, hasta: number): Promise<{ empezados: number; aviso?: string }> {
   const [{ data: activos }, { data: cola }, { data: estudios }] = await Promise.all([
-    supabase.from("gv_trabajos").select("video_id, estilo_id").eq("estado", "activo").neq("tipo", "ideas"),
-    supabase.from("gv_videos").select("id, correccion, video_ruta").eq("estado", "en_cola").order("actualizado_en").order("orden").limit(20),
+    supabase.from("gv_trabajos").select("video_id, estilo_id").eq("estado", "activo").eq("hace", "nube").neq("tipo", "ideas"),
+    supabase.from("gv_videos").select("id, correccion, video_ruta").eq("estado", "en_cola").eq("hace", "nube").order("actualizado_en").order("orden").limit(20),
     supabase.from("gv_estilos").select("id").eq("estado", "estudiando").order("creado_en").limit(5),
   ]);
   const ocupados = new Set((activos ?? []).flatMap((t) => [t.video_id, t.estilo_id]).filter(Boolean));
@@ -363,24 +371,40 @@ async function bajarDeCaja(supabase: SupabaseClient, ruta: string | null): Promi
   return data ? new Uint8Array(await data.arrayBuffer()) : null;
 }
 
-async function armarVideo(supabase: SupabaseClient, id: string, tipo: "video" | "correccion"): Promise<Encargo | { error: string }> {
+/** Lo que hace falta para pedir un video, sin bajar archivos. `texto` arma el encargo: dentro van la ficha, el guion aprobado y las reglas. */
+export async function datosDeVideo(supabase: SupabaseClient, id: string, tipo: "video" | "correccion", hace: Hace) {
   const { data: v } = await supabase.from("gv_videos").select("id, pedido_id, gancho, angulo, guion, escenas, estilo, correccion, dice, proyecto_ruta").eq("id", id).maybeSingle();
   const { data: p } = v ? await supabase.from("gv_pedidos").select("nombre, ficha, foto_ruta, creado_por, creado_por_nombre").eq("id", v.pedido_id).maybeSingle() : { data: null };
   if (!v || !p) return { error: "El video ya no existe." };
-  const [reglas, foto] = await Promise.all([reglasActivas(supabase), bajarDeCaja(supabase, p.foto_ruta as string | null)]);
-  const imagen = foto ? detectarImagen(foto.slice(0, 64)) : null;
-  const adjuntos: Adjunto[] = foto && imagen ? [{ nombre: `producto.${imagen.extension}`, tipo: imagen.tipo, bytes: foto }] : [];
-  const comun = { quien: p.creado_por as string | null, quienNombre: p.creado_por_nombre as string | null, titulo: `${tipo === "correccion" ? "Corrección" : "Video"}: ${v.gancho}` };
+  const reglas = await reglasActivas(supabase);
+  const lugar = hace === "computadora" ? EN_LA_COMPUTADORA : undefined;
+  const comun = {
+    quien: p.creado_por as string | null,
+    quienNombre: p.creado_por_nombre as string | null,
+    titulo: `${tipo === "correccion" ? "Corrección" : "Video"}: ${v.gancho}`,
+    producto: p.nombre as string,
+    foto: p.foto_ruta as string | null,
+    proyecto: tipo === "correccion" ? (v.proyecto_ruta as string | null) : null,
+  };
   if (tipo === "correccion") {
-    const proyecto = await bajarDeCaja(supabase, v.proyecto_ruta as string | null);
-    if (!proyecto) return { error: "Este video no guardó su proyecto: no se puede corregir. Pide uno nuevo." };
-    adjuntos.push({ nombre: "proyecto.tgz", tipo: "application/gzip", bytes: proyecto });
-    return { ...comun, adjuntos, texto: encargoCorreccion({ producto: p.nombre as string, correccion: v.correccion as string, conFoto: !!imagen, dice: frasesDe(v.dice), reglas }) };
+    if (!comun.proyecto) return { error: "Este video no guardó su proyecto: no se puede corregir. Pide uno nuevo." };
+    return { ...comun, texto: (conFoto: boolean) => encargoCorreccion({ producto: comun.producto, correccion: v.correccion as string, conFoto, dice: frasesDe(v.dice), reglas }, lugar) };
   }
   const { data: e } = await supabase.from("gv_estilos").select("nombre, descripcion, base, ficha").eq("clave", v.estilo).eq("tipo", "animacion").maybeSingle();
   if (!e || !ES_BASE(e.base)) return { error: "La animación de este video ya no existe. Elige otra." };
   const guion = Array.isArray(v.guion) ? v.guion.map(String) : [];
-  return { ...comun, adjuntos, texto: encargoVideo({ producto: p.nombre as string, ficha: p.ficha, conFoto: !!imagen, gancho: v.gancho as string, angulo: v.angulo as string, guion, escenas: v.escenas as string, estilo: e as EstiloEncargo, reglas }) };
+  return { ...comun, texto: (conFoto: boolean) => encargoVideo({ producto: comun.producto, ficha: p.ficha, conFoto, gancho: v.gancho as string, angulo: v.angulo as string, guion, escenas: v.escenas as string, estilo: e as EstiloEncargo, reglas }, lugar) };
+}
+
+async function armarVideo(supabase: SupabaseClient, id: string, tipo: "video" | "correccion"): Promise<Encargo | { error: string }> {
+  const d = await datosDeVideo(supabase, id, tipo, "nube");
+  if ("error" in d) return { error: d.error as string };
+  const [foto, proyecto] = await Promise.all([bajarDeCaja(supabase, d.foto), bajarDeCaja(supabase, d.proyecto)]);
+  if (tipo === "correccion" && !proyecto) return { error: "Este video no guardó su proyecto: no se puede corregir. Pide uno nuevo." };
+  const imagen = foto ? detectarImagen(foto.slice(0, 64)) : null;
+  const adjuntos: Adjunto[] = foto && imagen ? [{ nombre: `producto.${imagen.extension}`, tipo: imagen.tipo, bytes: foto }] : [];
+  if (proyecto) adjuntos.push({ nombre: "proyecto.tgz", tipo: "application/gzip", bytes: proyecto });
+  return { titulo: d.titulo, quien: d.quien, quienNombre: d.quienNombre, adjuntos, texto: d.texto(!!imagen) };
 }
 
 async function armarEstudio(supabase: SupabaseClient, id: string): Promise<Encargo | { error: string }> {

@@ -5,17 +5,18 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { fieldClass, labelClass } from "@/components/ui/field";
+import { useMomento } from "@/components/ui/fecha-hora";
 import { useToast } from "@/components/ui/toast";
 import { supabase } from "@/lib/supabase/client";
 import { BUCKET_VIDEOS } from "@/lib/videos/videos";
-import { agregarRegla, decidirEstilo, ensenarVideo, guardarTopes, prepararEjemplo, quitarRegla } from "../actions";
-import type { EstiloVista, GastoVista } from "../datos";
+import { agregarRegla, conectarComputadora, decidirEstilo, desconectarComputadora, ensenarVideo, guardarTopes, prepararEjemplo, quitarRegla } from "../actions";
+import type { ComputadoraVista, EstiloVista, GastoVista } from "../datos";
 import { ImagenFija } from "../piezas";
 
 type Tipo = "animacion" | "regla" | "guion";
 const MAX_MB = 90;
 
-export function PanelSabe({ estilos, reglas, gasto, puedeEscribir }: { estilos: EstiloVista[]; reglas: { id: string; texto: string }[]; gasto: GastoVista; puedeEscribir: boolean }) {
+export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir }: { estilos: EstiloVista[]; reglas: { id: string; texto: string }[]; gasto: GastoVista; computadora: ComputadoraVista | null; puedeEscribir: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [ocupado, iniciar] = useTransition();
@@ -144,6 +145,10 @@ export function PanelSabe({ estilos, reglas, gasto, puedeEscribir }: { estilos: 
           <audio controls preload="none" src="/videos-base/voz.mp3" className="h-10 w-full" aria-label="Muestra de la voz" />
         </section>
 
+        {puedeEscribir && (
+          <TuComputadora computadora={computadora} ocupado={ocupado} conectar={(codigo) => correr(() => conectarComputadora(codigo), "Código guardado")} desconectar={() => correr(desconectarComputadora, "Computadora desconectada")} />
+        )}
+
         <Topes gasto={gasto} puedeEscribir={puedeEscribir} ocupado={ocupado} guardar={(mes, video) => correr(() => guardarTopes({ mes, video }), "Topes guardados")} />
       </div>
     </div>
@@ -260,6 +265,48 @@ function Ensenar({ alTerminar }: { alTerminar: () => void }) {
   );
 }
 
+/** Conectar la computadora propia: sus videos los hace Claude ahí, con el plan de la persona, sin gastar créditos. */
+function TuComputadora({ computadora, ocupado, conectar, desconectar }: { computadora: ComputadoraVista | null; ocupado: boolean; conectar: (codigo: string) => void; desconectar: () => void }) {
+  const [codigo, setCodigo] = useState("");
+  const momento = useMomento();
+  return (
+    <section aria-labelledby="titulo-computadora" className="flex flex-col gap-3">
+      <Titulo id="titulo-computadora" texto="Tu computadora" />
+      {computadora ? (
+        <div className="flex flex-col items-start gap-2 text-sm">
+          <Badge tone={computadora.apagada ? "warning" : "success"}>{!computadora.vistoEn ? "Falta confirmar" : computadora.apagada ? "Sin señal" : "Conectada"}</Badge>
+          <p>{computadora.vistoEn ? `Preguntó por videos: ${momento(computadora.vistoEn)}` : "Dile a Claude que ya pegaste el código. Te va a mostrar esta cuenta para confirmarla."}</p>
+          <p className="text-muted-foreground">Hace los videos que le pidas tú, uno por uno, con tu plan de Claude. Tiene que estar encendida y con Claude abierto.</p>
+          <Button type="button" variant="secondary" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={desconectar}>
+            Desconectar
+          </Button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (codigo.trim()) conectar(codigo);
+          }}
+          className="flex flex-col gap-3"
+        >
+          <p className="text-sm text-muted-foreground">Tus videos se pueden hacer en tu computadora, con tu plan de Claude, sin gastar créditos. Pídele a Claude el código para conectarla.</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex min-w-0 flex-1 basis-52 flex-col gap-1.5">
+              <label htmlFor="codigo-computadora" className="text-sm">
+                Código de tu computadora
+              </label>
+              <input id="codigo-computadora" value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="PC-…" autoComplete="off" spellCheck={false} maxLength={80} className={`${fieldClass} min-h-11 w-full max-md:text-base sm:min-h-10`} />
+            </div>
+            <Button type="submit" variant="secondary" className="min-h-11 sm:min-h-10" disabled={ocupado || !codigo.trim()}>
+              Conectar
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function Topes({ gasto, puedeEscribir, ocupado, guardar }: { gasto: GastoVista; puedeEscribir: boolean; ocupado: boolean; guardar: (mes: number, video: number) => void }) {
   const [mes, setMes] = useState(String(gasto.topeMes));
   const [video, setVideo] = useState(String(gasto.topeVideo));
@@ -274,7 +321,7 @@ function Topes({ gasto, puedeEscribir, ocupado, guardar }: { gasto: GastoVista; 
   );
   return (
     <section aria-labelledby="titulo-topes" className="flex flex-col gap-3">
-      <Titulo id="titulo-topes" texto="Cuánto puede gastar" />
+      <Titulo id="titulo-topes" texto="Cuánto puede gastar en la nube" />
       <form
         onSubmit={(e) => {
           e.preventDefault();

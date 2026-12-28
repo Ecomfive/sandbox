@@ -45,7 +45,8 @@ test("las claves de las conexiones se piden con `await credenciales()`, nunca co
 });
 
 test("el cliente que ve TODOS los espacios solo se usa donde hace falta", () => {
-  const PERMITIDOS = ["src/app/(app)/espacios/page.tsx", "src/app/login/actions.ts", "src/lib/despacho/cuenta-repartidor.ts", "src/lib/espacios/acciones.ts", "src/lib/espacios/actual.ts", "src/lib/espacios/conexiones-acciones.ts", "src/lib/espacios/credenciales.ts", "src/lib/espacios/guardia-externa.ts", "src/lib/espacios/rutas-sin-persona.ts", "src/lib/proveedor/cuenta.ts", "src/lib/supabase/server.ts", "src/lib/ventas/cargar-mensajero.ts"];
+  // El puente de videos: la llave de la computadora dice de quién es y en qué espacio trabaja; todo lo demás ya va dentro de ese espacio.
+  const PERMITIDOS = ["src/app/(app)/espacios/page.tsx", "src/app/login/actions.ts", "src/lib/despacho/cuenta-repartidor.ts", "src/lib/espacios/acciones.ts", "src/lib/espacios/actual.ts", "src/lib/espacios/conexiones-acciones.ts", "src/lib/espacios/credenciales.ts", "src/lib/espacios/guardia-externa.ts", "src/lib/espacios/rutas-sin-persona.ts", "src/lib/proveedor/cuenta.ts", "src/lib/supabase/server.ts", "src/lib/ventas/cargar-mensajero.ts", "src/lib/videos/puente-servidor.ts"];
   assert.deepEqual(fuentes.filter((x) => /createServiceClientGlobal\s*\(/.test(x.t)).map((x) => x.f).sort(), PERMITIDOS);
 });
 

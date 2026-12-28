@@ -71,7 +71,7 @@ export function Videos({ pedido, videos, estilos, aviso, puedeEscribir, ideasSin
               </div>
             )}
           </div>
-          <Detalle key={v.id} v={v} estilo={nombreEstilo(v.estilo)} puedeEscribir={puedeEscribir} />
+          <Detalle key={v.id} v={v} estilo={nombreEstilo(v.estilo)} puedeEscribir={puedeEscribir} puedePedir={puedeEscribir && pedido.mio} />
         </div>
       </div>
 
@@ -123,7 +123,7 @@ export function Videos({ pedido, videos, estilos, aviso, puedeEscribir, ideasSin
   );
 }
 
-function Detalle({ v, estilo, puedeEscribir }: { v: VideoVista; estilo: string; puedeEscribir: boolean }) {
+function Detalle({ v, estilo, puedeEscribir, puedePedir }: { v: VideoVista; estilo: string; puedeEscribir: boolean; puedePedir: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [ocupado, iniciar] = useTransition();
@@ -133,7 +133,7 @@ function Detalle({ v, estilo, puedeEscribir }: { v: VideoVista; estilo: string; 
   const [recordar, setRecordar] = useState(false);
   const caja = useRef<HTMLTextAreaElement>(null);
   const terminado = v.estado === "listo" || v.estado === "aprobado";
-  const puedeCorregir = puedeEscribir && terminado && v.corregible;
+  const puedeCorregir = puedePedir && terminado && v.corregible;
 
   const ordenar = (orden: Orden, dice?: string) =>
     iniciar(async () => {
@@ -192,7 +192,7 @@ function Detalle({ v, estilo, puedeEscribir }: { v: VideoVista; estilo: string; 
               Corregir
             </Button>
           )}
-          {(v.estado === "detenido" || v.estado === "error") && (
+          {puedePedir && (v.estado === "detenido" || v.estado === "error") && (
             <Button type="button" className="min-h-11 sm:min-h-10" disabled={ocupado} onClick={() => ordenar("reintentar", "Volvió a la cola")}>
               Volver a intentar
             </Button>

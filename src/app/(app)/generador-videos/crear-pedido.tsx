@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { CheckIcon } from "@/lib/nav-icons";
-import { MAX_IDEAS } from "@/lib/videos/videos";
+import type { Hace } from "@/lib/videos/puente";
+import { dolares, MAX_IDEAS } from "@/lib/videos/videos";
 import { crearPedido } from "./actions";
-import type { EstiloVista } from "./datos";
+import type { ComputadoraVista, EstiloVista } from "./datos";
 
 export interface ProductoSugerido {
   id: string;
@@ -20,7 +21,7 @@ export interface ProductoSugerido {
 const FOCO = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 const simple = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export function CrearPedido({ productos, estilos }: { productos: ProductoSugerido[]; estilos: EstiloVista[] }) {
+export function CrearPedido({ productos, estilos, computadora, topeVideo }: { productos: ProductoSugerido[]; estilos: EstiloVista[]; computadora: ComputadoraVista | null; topeVideo: number }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, iniciar] = useTransition();
@@ -29,6 +30,7 @@ export function CrearPedido({ productos, estilos }: { productos: ProductoSugerid
   const [cantidad, setCantidad] = useState(MAX_IDEAS);
   const [fuera, setFuera] = useState<string[]>([]);
   const [usarVideos, setUsarVideos] = useState(true);
+  const [hace, setHace] = useState<Hace>("computadora");
 
   const esLink = /^https?:\/\//i.test(texto.trim());
   const busca = simple(texto.trim());
@@ -38,7 +40,7 @@ export function CrearPedido({ productos, estilos }: { productos: ProductoSugerid
 
   const crear = () =>
     iniciar(async () => {
-      const r = await crearPedido({ entrada: texto, seleccionId: elegido?.id ?? null, cantidad, estilos: marcados.map((e) => e.clave), usarVideos });
+      const r = await crearPedido({ entrada: texto, seleccionId: elegido?.id ?? null, cantidad, estilos: marcados.map((e) => e.clave), usarVideos, hace: computadora ? hace : "nube" });
       if (r.error !== undefined) return mostrarToast(r.error, "destructive");
       router.push(`/generador-videos/${r.id}`);
     });
@@ -115,6 +117,27 @@ export function CrearPedido({ productos, estilos }: { productos: ProductoSugerid
             <input type="checkbox" checked={usarVideos} onChange={(e) => setUsarVideos(e.target.checked)} className="size-[18px] shrink-0 accent-[var(--primario)]" />
             {elegido.videos === 1 ? "Tomar en cuenta el video elegido en Selección" : `Tomar en cuenta los ${elegido.videos} videos elegidos en Selección`}
           </label>
+        )}
+
+        {computadora && (
+          <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+            <legend className={`${labelClass} mb-2 p-0`}>Quién los hace</legend>
+            {(
+              [
+                ["computadora", "Tu computadora", "Con tu plan de Claude, uno por uno."],
+                ["nube", "La nube", `Gasta créditos: hasta ${dolares(topeVideo)} por video.`],
+              ] as const
+            ).map(([clave, nombre, nota]) => (
+              <label key={clave} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm has-checked:border-primario has-checked:bg-accent">
+                <input type="radio" name="quien-hace" checked={hace === clave} onChange={() => setHace(clave)} className="size-[18px] shrink-0 accent-[var(--primario)]" />
+                <span className="flex flex-col">
+                  <span className="font-medium">{nombre}</span>
+                  <span className="text-muted-foreground">{nota}</span>
+                </span>
+              </label>
+            ))}
+            {hace === "computadora" && computadora.apagada && <p className="text-sm text-warning">{computadora.vistoEn ? "Hace horas que tu computadora no pregunta por videos. Enciéndela y deja Claude abierto." : "Falta confirmar tu computadora. Se ve en Lo que sabe."}</p>}
+          </fieldset>
         )}
 
         <div className="flex flex-col items-start gap-2">

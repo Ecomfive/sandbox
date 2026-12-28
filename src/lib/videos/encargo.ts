@@ -26,6 +26,24 @@ export const SITIOS_PERMITIDOS = ["pypi.org", "files.pythonhosted.org", "downloa
 const ARRANQUE = `Arranque:
 mkdir -p /workspace && cd /workspace && tar xzf "$(find /mnt/session/uploads -name motor.tgz | head -1)" && cat motor/LEEME.md`;
 
+/** Dónde se hace el video: cambia de dónde salen el motor, la foto y el proyecto anterior. */
+export interface Lugar {
+  arranque: string;
+  foto: string;
+  proyecto: string;
+}
+const EN_LA_NUBE: Lugar = {
+  arranque: ARRANQUE,
+  foto: "/mnt/session/uploads (producto.*)",
+  proyecto: `tar xzf "$(find /mnt/session/uploads -name proyecto.tgz | head -1)" -C /workspace (queda en /workspace/proyecto)`,
+};
+/** En la computadora de quien lo pidió (`agentes/puente`): el programa ya dejó todo en la carpeta del trabajo. */
+export const EN_LA_COMPUTADORA: Lugar = {
+  arranque: "Trabaja dentro de la carpeta de este trabajo. Antes de empezar lee motor/LEEME.md y puente/LEEME.md: el segundo dice qué cambia en una computadora.",
+  foto: "la carpeta entrada (producto.*)",
+  proyecto: "está abierto en la carpeta proyecto",
+};
+
 const datos = (o: unknown) => `<datos>\n${JSON.stringify(o, null, 1).replaceAll("</datos>", "")}\n</datos>`;
 const lista = (v: string[]) => v.map((x) => `- ${x}`).join("\n");
 
@@ -36,30 +54,30 @@ export interface EstiloEncargo {
   ficha: string;
 }
 
-export function encargoVideo(d: { producto: string; ficha: unknown; conFoto: boolean; gancho: string; angulo: string; guion: string[]; escenas: string; estilo: EstiloEncargo; reglas: string[] }): string {
+export function encargoVideo(d: { producto: string; ficha: unknown; conFoto: boolean; gancho: string; angulo: string; guion: string[]; escenas: string; estilo: EstiloEncargo; reglas: string[] }, lugar: Lugar = EN_LA_NUBE): string {
   return [
     `Haz este anuncio completo y entrégalo.`,
-    ARRANQUE,
+    lugar.arranque,
     `Estilo: ${d.estilo.nombre}. ${d.estilo.descripcion} Parte de motor/estilos/${d.estilo.base}.${d.estilo.ficha ? `\nCómo se hace este estilo:\n${d.estilo.ficha}` : ""}`,
     `Ángulo de venta: ${d.angulo}.\nGancho (título en pantalla desde el primer cuadro; puedes acortarlo): ${d.gancho}`,
     `Guion aprobado por el equipo. La voz lo dice tal cual, una frase por línea:\n${d.guion.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
     ...(d.escenas ? [`Idea de escenas (mejórala si hace falta):\n${d.escenas}`] : []),
     `Reglas del equipo:\n${lista(d.reglas)}`,
-    d.conFoto ? `La foto del producto está en /mnt/session/uploads (producto.*). El envase del video se parece a esa foto.` : `No hay foto del producto: muéstralo con un envase liso con su nombre, sin inventar sellos ni logotipos.`,
+    d.conFoto ? `La foto del producto está en ${lugar.foto}. El envase del video se parece a esa foto.` : `No hay foto del producto: muéstralo con un envase liso con su nombre, sin inventar sellos ni logotipos.`,
     `Lo que se sabe del producto:\n${datos({ producto: d.producto, ...(d.ficha && typeof d.ficha === "object" ? d.ficha : {}) })}`,
   ].join("\n\n");
 }
 
-export function encargoCorreccion(d: { producto: string; correccion: string; conFoto: boolean; dice: Frase[]; reglas: string[] }): string {
+export function encargoCorreccion(d: { producto: string; correccion: string; conFoto: boolean; dice: Frase[]; reglas: string[] }, lugar: Lugar = EN_LA_NUBE): string {
   return [
     `Corrige este anuncio ya terminado y entrégalo de nuevo completo. Cambia lo que se pide y deja lo demás igual.`,
-    ARRANQUE,
-    `El proyecto anterior: tar xzf "$(find /mnt/session/uploads -name proyecto.tgz | head -1)" -C /workspace (queda en /workspace/proyecto). Con motor/recuperar.py sacas los cuadros ya dibujados, sin textos: dibuja otra vez solo las escenas que cambien. Si no cambia ninguna escena, monta de nuevo y ya.`,
+    lugar.arranque,
+    `El proyecto anterior: ${lugar.proyecto}. Con motor/recuperar.py sacas los cuadros ya dibujados, sin textos: dibuja otra vez solo las escenas que cambien. Si no cambia ninguna escena, monta de nuevo y ya.`,
     `Graba la voz otra vez solo si cambia lo que dice (si la voz no cambia, prepara la máquina con «preparar.sh sin-voz», que es mucho más rápido). Si cambia una frase, vuelve a grabar esa frase y ajusta los tiempos.`,
     `Lo que pide el equipo:\n${d.correccion}`,
     ...(d.dice.length ? [`Lo que dice hoy el video:\n${d.dice.map(([a, b, t]) => `${a.toFixed(1)}-${b.toFixed(1)} s: ${t}`).join("\n")}`] : []),
     `Reglas del equipo:\n${lista(d.reglas)}`,
-    `Producto: ${d.producto}.${d.conFoto ? " Su foto está en /mnt/session/uploads (producto.*)." : ""}`,
+    `Producto: ${d.producto}.${d.conFoto ? ` Su foto está en ${lugar.foto}.` : ""}`,
   ].join("\n\n");
 }
 
