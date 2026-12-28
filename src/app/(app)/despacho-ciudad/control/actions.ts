@@ -47,7 +47,7 @@ export async function guardarDatosDelivery(
   const cedula = String(datos.cedula ?? "").replace(/\s+/g, "").slice(0, 40);
   const entrega = Number(String(datos.tarifaEntrega).replace(",", "."));
   const cambio = Number(String(datos.tarifaCambio).replace(",", "."));
-  // La tarifa fuera de ruta (28 dic 2026, migración 1242); vacía = no se cambia.
+  // La tarifa fuera de ruta (28 dic 2026, migración 1245); vacía = no se cambia.
   const fueraRuta = datos.tarifaFueraRuta?.trim() ? Number(String(datos.tarifaFueraRuta).replace(",", ".")) : null;
   if (!esFormaPagoRecibo(datos.formaPago)) return { error: "Elige la forma de pago." };
   if (!Number.isFinite(entrega) || entrega <= 0 || entrega > 100 || !Number.isFinite(cambio) || cambio < 0 || cambio > 100) return { error: "Revisa las tarifas." };
@@ -62,7 +62,7 @@ export async function guardarDatosDelivery(
   };
   if (fueraRuta !== null) cambios.tarifa_fuera_ruta = Math.round(fueraRuta * 100) / 100;
   const { data, error } = await createServiceClient().from("despacho_deliverys").update(cambios).eq("id", deliveryId).select("nombre").maybeSingle();
-  if (error && /tarifa_fuera_ruta/.test(error.message)) return { error: "Falta correr en Supabase la migración 1242 (tarifa fuera de ruta)." };
+  if (error && /tarifa_fuera_ruta/.test(error.message)) return { error: "Falta correr en Supabase la migración 1245 (tarifa fuera de ruta)." };
   if (error) return { error: SIN_MIGRACION };
   if (!data) return { error: "Ese delivery ya no existe." };
   await registrarAuditoria({ accion: "datos_delivery", entidad: "despacho_deliverys", entidadId: deliveryId, detalle: `${data.nombre}: tarifas ${entrega} / ${cambio}${fueraRuta !== null ? ` / fuera de ruta ${fueraRuta}` : ""}, ${datos.formaPago}` });
@@ -106,7 +106,7 @@ export async function registrarRepartidorNuevo(courier: string, deliveryId: stri
 }
 
 /**
- * Aprobar o no un fallido (28 dic 2026, pedido de María José; migración 1242): se paga solo con la evidencia y aprobado. «No aprobar» lleva motivo; queda
+ * Aprobar o no un fallido (28 dic 2026, pedido de María José; migración 1245): se paga solo con la evidencia y aprobado. «No aprobar» lleva motivo; queda
  * quién lo decidió y cuándo, en la actividad del pedido, y el repartidor lo ve en su panel. `decision` null lo devuelve a «por aprobar». No se cambia un
  * fallido de una semana que ya se le mandó al delivery (habría que volver a abrirla).
  */
@@ -138,7 +138,7 @@ export async function revisarFallido(itemId: string, decision: string | null, mo
       fallido_revisado_en: decision ? new Date().toISOString() : null,
     })
     .eq("item_id", itemId);
-  if (error) return { error: /fallido_/.test(error.message) ? "Falta correr en Supabase la migración 1242 (aprobación de fallidos)." : "No se pudo guardar." };
+  if (error) return { error: /fallido_/.test(error.message) ? "Falta correr en Supabase la migración 1245 (aprobación de fallidos)." : "No se pudo guardar." };
   const que = decision === "aprobado" ? "Fallido aprobado: se paga" : decision === "rechazado" ? `Fallido no aprobado: ${texto}` : "Fallido devuelto a «por aprobar»";
   await supabase.from("despacho_actividad").insert({ item_id: itemId, texto: que.slice(0, 500), autor_id: usuario.id, autor_nombre: nombre });
   await registrarAuditoria({ accion: "revisar_fallido", entidad: "mon_despachos", entidadId: itemId, detalle: `${fila.numero_pedido ?? itemId} (${fila.courier ?? ""}, ${dia}): ${que}` });

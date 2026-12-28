@@ -34,7 +34,7 @@ export default async function ReportePagoPage({ params }: { params: Promise<{ id
   const couriers = await couriersDelDelivery(supabase, c.courier as string, null);
   const ruta = await cargarRuta(supabase, { id: "", usuarioId: "", courier: c.courier as string, couriers, nombre: c.courier as string }, c.dia as string);
   const r = ruta.resumen;
-  // Un fallido se paga con evidencia y, desde la 1242, aprobado en Control de envíos.
+  // Un fallido se paga con evidencia y, desde la 1245, aprobado en Control de envíos.
   const sePaga = (estado: string | null, fotos: number, revision: (typeof ruta.pedidos)[number]["revisionFallido"]) =>
     estado === "ENTREGADO" || (estado === "FALLIDO" && fotos > 0 && (!revision || revision.revision === "aprobado"));
   const depositos = (c.depositos as { tienda: string; monto: number; archivo: string | null }[]) ?? [];

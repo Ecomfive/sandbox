@@ -112,8 +112,8 @@ export function aSemana(s: Record<string, unknown>): SemanaGuardada {
 }
 
 export const COLUMNAS_DELIVERY = "id, nombre, nombre_completo, cedula, forma_pago, couriers, activo, tarifa_entrega, tarifa_cambio";
-/** Con la tarifa fuera de ruta (migración 1242); sin ella, la consulta va sin la columna. */
-const COLUMNAS_DELIVERY_1242 = `${COLUMNAS_DELIVERY}, tarifa_fuera_ruta`;
+/** Con la tarifa fuera de ruta (migración 1245); sin ella, la consulta va sin la columna. */
+const COLUMNAS_DELIVERY_1245 = `${COLUMNAS_DELIVERY}, tarifa_fuera_ruta`;
 export const COLUMNAS_SEMANA =
   "id, delivery_id, semana, estado, ajustes, nota, detalle, total_oceans, total_clicksi, fecha_pago, enviada_en, firmada_en, pdf_ruta, codigo, anulados";
 
@@ -163,7 +163,7 @@ export interface Revision {
 }
 
 /**
- * Las filas para el cálculo de pagos, con la tienda de cada pedido de las entregas compartidas. Con `revisiones` (las de la migración 1242), cada fallido
+ * Las filas para el cálculo de pagos, con la tienda de cada pedido de las entregas compartidas. Con `revisiones` (las de la migración 1245), cada fallido
  * lleva la suya (o null: por aprobar) y solo se paga aprobado; sin ellas (null), como antes.
  */
 export function filasEnvio(filas: FilaTablero[], revisiones: Map<string, Revision> | null = null): FilaEnvio[] {
@@ -181,7 +181,7 @@ export function filasEnvio(filas: FilaTablero[], revisiones: Map<string, Revisio
   });
 }
 
-/** Las revisiones de los fallidos de `desde` a `hasta` (migración 1242); null sin la migración (los fallidos se pagan como antes, con evidencia). */
+/** Las revisiones de los fallidos de `desde` a `hasta` (migración 1245); null sin la migración (los fallidos se pagan como antes, con evidencia). */
 export async function cargarRevisiones(supabase: SupabaseClient, desde: string, hasta: string): Promise<Map<string, Revision> | null> {
   const { data, error } = await supabase
     .from("mon_despachos")

@@ -57,12 +57,12 @@ export interface Tarifas {
   entrega: number;
   /** El cambio, el complemento y el retiro. */
   cambio: number;
-  /** La entrega fuera de ruta (28 dic 2026, pedido de María José: $4.00; Deimibel $5.00; migración 1242). */
+  /** La entrega fuera de ruta (28 dic 2026, pedido de María José: $4.00; Deimibel $5.00; migración 1245). */
   fueraRuta: number;
 }
 export const TARIFAS_BASE: Tarifas = { entrega: 3.65, cambio: 2, fueraRuta: 4 };
 
-/** La tarifa fuera de ruta de un delivery sin ella guardada (sin la migración 1242): $4.00, o la de entrega si es más alta (Deimibel, $5.00). */
+/** La tarifa fuera de ruta de un delivery sin ella guardada (sin la migración 1245): $4.00, o la de entrega si es más alta (Deimibel, $5.00). */
 export const fueraRutaPorDefecto = (entrega: number) => Math.max(TARIFAS_BASE.fueraRuta, entrega);
 
 /** El repartidor de prueba (migración 0363): sale en el control, pero no suma en los totales. */
@@ -83,7 +83,7 @@ export interface FilaEnvio {
   itemId?: string;
   numero?: string | null;
   /**
-   * La revisión de un fallido (28 dic 2026, pedido de María José; migración 1242): se paga solo con evidencia y aprobado por Despacho. null = por
+   * La revisión de un fallido (28 dic 2026, pedido de María José; migración 1245): se paga solo con evidencia y aprobado por Despacho. null = por
    * aprobar. Sin dar (undefined: reportería, o sin la migración), como antes: con evidencia se paga.
    */
   revision?: RevisionFallido | null;

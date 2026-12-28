@@ -4,7 +4,7 @@
 --    cuándo y, si no se aprueba, el motivo (lo ve el repartidor). Sin decidir (null) = por aprobar: la semana no se cierra con fallidos por aprobar.
 -- Sin tablas nuevas: solo columnas en `despacho_deliverys` y `mon_despachos` (ya protegidas por espacio). La lectura de Monday no toca estas columnas.
 -- Se puede correr más de una vez.
--- Reversa: supabase/rollbacks/1242_rollback.sql
+-- Reversa: supabase/rollbacks/1245_rollback.sql
 
 alter table despacho_deliverys add column if not exists tarifa_fuera_ruta numeric(8,2);
 update despacho_deliverys set tarifa_fuera_ruta = case when tarifa_entrega >= 5 then 5 else 4 end where tarifa_fuera_ruta is null;

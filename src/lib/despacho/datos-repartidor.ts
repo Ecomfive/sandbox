@@ -43,7 +43,7 @@ export interface PedidoRuta {
   /** La última nota del equipo (atención al cliente) en el pedido. */
   notaEquipo: string | null;
   reprogramadoPara: string | null;
-  /** Un fallido con evidencia: si Despacho lo aprobó (se paga), no lo aprobó (con el motivo) o falta (null en `revision`). Sin la migración 1242, null. */
+  /** Un fallido con evidencia: si Despacho lo aprobó (se paga), no lo aprobó (con el motivo) o falta (null en `revision`). Sin la migración 1245, null. */
   revisionFallido: { revision: "aprobado" | "rechazado" | null; motivo: string | null; por: string | null } | null;
 }
 
