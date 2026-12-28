@@ -135,7 +135,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
         numero: g.factura ?? "sin factura",
         tablero: "Servientrega (SISCORE)",
         estado: g.estado ?? "sin estado",
-        nota: [`Guía ${g.guia}`, g.destino, g.recaudo ? `cobra ${g.recaudo.toFixed(2)}` : null, g.posibles.length ? `Puede ser del pedido ${g.posibles.map((p) => p.numero).join(", ")} (mismo cobro; sin guía)` : null].filter(Boolean).join(" · "),
+        nota: [`Guía ${g.guia}`, g.destino, g.recaudo ? `cobra $${g.recaudo.toFixed(2)}` : null, g.posibles.length ? `Puede ser del pedido ${g.posibles.map((p) => p.numero).join(", ")} (mismo cobro; sin guía)` : null].filter(Boolean).join(" · "),
         repartidor: "Servientrega",
         fecha: g.emision,
       })),
