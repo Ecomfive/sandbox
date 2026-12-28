@@ -38,6 +38,7 @@ La voz usa unos 5 GB de memoria: no dibujes mientras la generas.
 ## Lo que no se hace
 
 - Precio en pantalla o en la voz.
+- Avisos o notas al pie: nada de «Recreación 3D ilustrativa», «Representación ilustrativa», «Producto cosmético», «Los resultados pueden variar» ni «Suplemento alimenticio. No es un medicamento». En pantalla solo van el título, los rótulos, los subtítulos y el cierre.
 - Curar, sanar, eliminar enfermedades, plazos garantizados, porcentajes, estudios, médicos, testimonios o clientes inventados. Usa lo que dice la ficha del producto y nada más.
 - Personas animadas: no gustaron. Se muestra el cuerpo por dentro, objetos y el producto. En `pixel` los personajes pequeños sí valen.
 - Dibujos, frases, música, voz o marca de otro anuncio. De un ejemplo se copia la manera, no el contenido.

@@ -65,12 +65,6 @@ def boton():
 @lru_cache(None)
 def grande(t):
     l = Image.new("RGBA", (W, 260), (0, 0, 0, 0)); d = ImageDraw.Draw(l); d.text((W / 2, 130), t, font=F(150, "segoeuib"), fill=BL, anchor="mm"); return sombra(l)
-@lru_cache(None)
-def nota(t):
-    l = Image.new("RGBA", (W, 90), (0, 0, 0, 0)); d = ImageDraw.Draw(l); d.text((W / 2, 45), t, font=F(36), fill=(238, 234, 255), anchor="mm"); return sombra(l, 8, .6)
-@lru_cache(None)
-def avisito(t):
-    l = Image.new("RGBA", (W, 90), (0, 0, 0, 0)); d = ImageDraw.Draw(l); w = d.textlength(t, font=F(34)) / 2 + 26; d.rounded_rectangle([W / 2 - w, 16, W / 2 + w, 74], 29, fill=(10, 12, 34, 150)); d.text((W / 2, 44), t, font=F(34), fill=(236, 242, 255), anchor="mm"); return l
 def salta(im, l, x, y, u):
     """Aparece con rebote alrededor de su centro."""
     if u <= 0: return
@@ -101,9 +95,8 @@ def cuadro(fd, i):
         if a <= t < b: im.paste(velo(), (0, 0), velo()); salta(im, titulo(x), W / 2, y0 + 130, t - a) if t < b - .12 else pega(im, titulo(x), y0, (b - t) / .12)
     for a, b, g in SUB:
         if a - .04 <= t < b: act = max([k for k, w in enumerate(g) if w[0] <= t + .04] or [0]); z = subt(g, act); q = min(1, (t - a + .04) / .1); z = z if q >= 1 else z.resize((round(W * (.86 + .14 * q)), round(180 * (.86 + .14 * q))), Image.LANCZOS); im.paste(z, ((W - z.width) // 2, 1510 - z.height // 2), z); break
-    if t < 21.5 or 31.5 <= t < 35: pega(im, avisito("Representación ilustrativa"), 1690, .9)
     if t >= 35.0:
-        im.paste(velo(), (0, 0), velo()); pega(im, grande("Pídelo hoy"), 128, ease((t - 35.15) / .4) if t > 35.15 else 0); pega(im, nota("Suplemento alimenticio. No es un medicamento."), 1712, ease((t - 35.6) / .5) if t > 35.6 else 0)
+        im.paste(velo(), (0, 0), velo()); pega(im, grande("Pídelo hoy"), 128, ease((t - 35.15) / .4) if t > 35.15 else 0)
         salta(im, sello(0), 292, 1265, t - 36.45); salta(im, sello(1), 788, 1265, t - 38.0)
         b = boton(); u = t - 38.9
         if u > 0: q = 1 + .035 * max(0, np.sin((u - .6) * 5.2)) * (u > .6); b = b.resize((round(b.width * q), round(b.height * q)), Image.LANCZOS); salta(im, b, W / 2, 1545, u)

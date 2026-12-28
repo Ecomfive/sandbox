@@ -94,7 +94,7 @@ Colágeno para articulaciones. 3D realista, sin personajes, 44 segundos, voz lat
 | 34–38 | Vuelven las dos rodillas del inicio | «Cuida hoy la rodilla que quieres tener mañana.» | CUÍDALA HOY |
 | 38–44 | Producto y sellos | «Envío gratis y pagas al recibir. Pídelo aquí abajo.» | ENVÍO GRATIS · PAGO CONTRA ENTREGA |
 
-Aviso pequeño al pie: «Suplemento alimenticio. No es un medicamento. Representación ilustrativa». La porción hay que confirmarla con la etiqueta de tu producto.
+Sin avisos al pie. La porción hay que confirmarla con la etiqueta de tu producto.
 
 ## Otros dos arranques, si quieres variar
 
