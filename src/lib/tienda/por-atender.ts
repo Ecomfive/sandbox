@@ -422,16 +422,33 @@ export function textoEspera(minutos: number): string {
 /** Cuánto aprieta la espera: pasada una hora, atención; pasadas 24 (WhatsApp ya solo deja mandar plantillas), urgente. */
 export const urgenciaDeEspera = (minutos: number | null): "urgente" | "atencion" | "normal" => (minutos === null ? "normal" : minutos >= 1440 ? "urgente" : minutos >= 60 ? "atencion" : "normal");
 
+/** Quien escribe un envío automático del sistema (guías, Confirmación con IA…) no es una persona del equipo. */
+const AUTOR_AUTOMATICO = /^(sistema\b|confirmaci[oó]n con ia)/i;
+
+/** ¿Este mensaje lo escribió una persona del equipo (desde el sistema o directo en iComfly)? El bot, un flujo y los envíos automáticos no cuentan; sin saber quién lo escribió, tampoco. */
+export function escribioUnaPersona(m: Pick<MensajeChat, "de" | "autor" | "origenSinNombre">): boolean {
+  if (m.de === "cliente") return false;
+  if (m.autor) return !AUTOR_AUTOMATICO.test(m.autor.trim());
+  return m.origenSinNombre === "persona";
+}
+
 /**
  * ¿Se puede marcar este chat como leído sin que lo mire una persona? (28 dic 2026, pedido de Jhokser: Kenku tenía chats «sin responder» que eran solo un «Ok» o un «Gracias».)
- * Sí cuando el último mensaje (sin contar notas) es nuestro o del bot y llegó al cliente, o cuando lo último que escribió el cliente, seguido, es solo cortesía. Nunca con una pregunta, un dato,
- * una foto o un audio sin responder, ni con una respuesta nuestra que WhatsApp rechazó (el cliente no la recibió).
+ * Solo cuando **una persona del equipo** fue la última en responderle al cliente: su último mensaje es de una persona y llegó, o lo último del cliente, seguido, es solo cortesía y antes le había
+ * respondido una persona. Un chat que solo atendió el bot («solo_bot») **no se marca** (30 dic 2026, aviso del equipo: el bot dice «la modificación ya quedó lista» y a veces no lo está; alguien tiene
+ * que verlo). Tampoco con una pregunta, un dato, una foto o un audio sin responder, ni con una respuesta nuestra que WhatsApp rechazó.
  */
-export function decidirMarcarLeido(mensajes: readonly MensajeChat[]): "marcar" | "pide_persona" | "sin_mensajes" {
+export function decidirMarcarLeido(mensajes: readonly MensajeChat[]): "marcar" | "pide_persona" | "solo_bot" | "sin_mensajes" {
   const reales = mensajes.filter((m) => !/note|nota/i.test(m.tipo));
   const ultimo = reales.at(-1);
   if (!ultimo) return "sin_mensajes";
-  if (ultimo.de === "cliente") return soloCortesiaAlFinal(mensajes) ? "marcar" : "pide_persona";
+  if (ultimo.de === "cliente") {
+    if (!soloCortesiaAlFinal(mensajes)) return "pide_persona";
+    // Lo último que se le dijo antes de esos mensajes del cliente: si fue el bot, nadie lo ha visto.
+    let i = reales.length - 1;
+    while (i >= 0 && reales[i].de === "cliente") i--;
+    return i >= 0 && !escribioUnaPersona(reales[i]) ? "solo_bot" : "marcar";
+  }
   if (/fail/i.test(ultimo.estado ?? "") || ultimo.fallo) return "pide_persona";
-  return "marcar";
+  return escribioUnaPersona(ultimo) ? "marcar" : "solo_bot";
 }

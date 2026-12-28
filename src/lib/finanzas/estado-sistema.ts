@@ -360,6 +360,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1239", que: "Retiros de bodega: varios archivos en el mismo retiro", prueba: { tipo: "tabla", nombre: "despacho_retiros_bodega_archivos" } },
   { migracion: "1240", que: "Jornada de asesores: la tienda de cada asesor con fechas (se mueve sola cuando cambian sus permisos)", prueba: { tipo: "tabla", nombre: "jornada_tiendas" } },
   { migracion: "1241", que: "Estado del sistema: los checks armados con una lista ya no salen en falso como «sin correr»", prueba: { tipo: "funcion", nombre: "fin_check_permite" } },
+  { migracion: "1242", que: "Respaldo de los chats de iComfly (todos los chats, también los no leídos más antiguos)", prueba: { tipo: "tabla", nombre: "tienda_chats_icomfly" } },
   { migracion: "1245", que: "Deliverys: tarifa fuera de ruta y aprobación de fallidos en Control de envíos", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "fallido_revision" } },
 ];
 
