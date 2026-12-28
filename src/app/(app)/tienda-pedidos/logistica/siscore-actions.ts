@@ -101,7 +101,7 @@ export async function lecturasSiscoreEnCurso(): Promise<LecturaEnCurso[]> {
 export async function empezarLecturaSiscore(
   clienteSesion: string | null,
   tiendaElegida: string | null,
-): Promise<{ id: string; tienda: string | null; subida: { siscore: string }; saltar: Record<string, string> } | { error: string }> {
+): Promise<{ id: string; tienda: string | null; subida: { siscore: string }; saltar: Record<string, string>; dias: number } | { error: string }> {
   let u;
   try {
     u = await requireAlgunModulo(MODULOS_SISCORE, true);
@@ -135,7 +135,31 @@ export async function empezarLecturaSiscore(
     await supabase.from("tienda_guias_lecturas").update({ estado: "error", fin: new Date().toISOString(), error: "No se pudo preparar la subida." }).eq("id", id);
     return { error: "No se pudo preparar la subida." };
   }
-  return { id, tienda: tienda?.nombre ?? null, subida: { siscore: s.signedUrl }, saltar: tienda ? await guiasCerradas(supabase, tienda.id) : {} };
+  const [saltar, dias] = tienda ? await Promise.all([guiasCerradas(supabase, tienda.id), diasALeer(supabase, tienda.id)]) : [{}, DIAS_BASE];
+  return { id, tienda: tienda?.nombre ?? null, subida: { siscore: s.signedUrl }, saltar, dias };
+}
+
+/** Los días que lee siempre el informe de SISCORE, y lo más que lee la extensión. */
+const DIAS_BASE = 75;
+const DIAS_TOPE = 120;
+
+/**
+ * Cuántos días atrás leer (28 dic 2026, pedido de Jhokser: que ninguna guía quede sin actualizar): lo de siempre y, si la tienda tiene una guía todavía en ruta o con
+ * novedad emitida hace más, hasta ella (con 5 días de margen), con el tope de la extensión. Sin eso, una guía vieja sin cerrar no volvía a leerse nunca.
+ */
+async function diasALeer(supabase: ReturnType<typeof createServiceClient>, tiendaId: string): Promise<number> {
+  const { data } = await supabase
+    .from("tienda_guias")
+    .select("fecha_emision")
+    .eq("tienda_id", tiendaId)
+    .not("estado_grupo", "in", "(entregado,devuelto)")
+    .not("fecha_emision", "is", null)
+    .order("fecha_emision", { ascending: true })
+    .limit(1);
+  const mas = data?.[0]?.fecha_emision as string | undefined;
+  if (!mas) return DIAS_BASE;
+  const edad = Math.ceil((Date.now() - Date.parse(mas)) / 86_400_000) + 5;
+  return Math.max(DIAS_BASE, Math.min(DIAS_TOPE, edad));
 }
 
 /** Las guías cerradas de una tienda con su rastreo ya guardado (de los últimos 90 días: la lectura trae 75), con su estado. Si falla, ninguna: se rastrea todo. */
