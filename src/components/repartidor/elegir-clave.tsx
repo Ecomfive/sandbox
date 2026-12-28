@@ -68,7 +68,7 @@ export function ElegirClave({ temporal, nombre, alCancelar }: { temporal: boolea
             Cancelar
           </button>
         ) : (
-          <button type="button" onClick={() => cerrarSesion()} className="min-h-11 text-sm font-medium text-[#636363]">
+          <button type="button" onClick={() => cerrarSesion("/repartidor/entrar")} className="min-h-11 text-sm font-medium text-[#636363]">
             Salir
           </button>
         )}

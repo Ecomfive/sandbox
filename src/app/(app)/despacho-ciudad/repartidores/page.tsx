@@ -10,6 +10,9 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { urlDelSistema } from "@/lib/tienda/conectar-shopify";
 import type { CuentaRepartidorFila } from "../repartidores-actions";
 import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
+import { CobroApp, type RepartidorMipos } from "@/components/despacho/cobro-app";
+import { cargarCuentasPago, urlDelQr } from "@/lib/despacho/como-pagar-servidor";
+import { GRUPOS_PAGO } from "@/lib/despacho/como-pagar";
 
 export const metadata = { title: "Cuentas de repartidores" };
 export const dynamic = "force-dynamic";
@@ -29,6 +32,16 @@ export default async function CuentasRepartidoresPage() {
   }));
   const listas = await listasDelEspacio();
   const entrada = `${urlDelSistema() ?? ""}/login`;
+  // Cobro en la app (28 dic 2026): las cuentas de «Cómo pagar» y quién cobra con MiPOS (migración 1243).
+  const supabase = createServiceClient();
+  const [pago, deliverys] = await Promise.all([cargarCuentasPago(supabase), supabase.from("despacho_deliverys").select("id, nombre, activo, usa_mipos").order("nombre")]);
+  const cuentasPago = await Promise.all(GRUPOS_PAGO.map(async (g) => ({ ...pago.cuentas[g], qrUrl: await urlDelQr(supabase, pago.cuentas[g].qrRuta) })));
+  const conMipos: RepartidorMipos[] = ((deliverys.data ?? []) as { id: string; nombre: string; activo: boolean | null; usa_mipos: boolean | null }[])
+    .filter((d) => d.activo !== false)
+    .map((d) => ({ id: d.id, nombre: d.nombre, usaMipos: d.usa_mipos === true }));
+  const actualizado = pago.actualizado
+    ? `${new Date(pago.actualizado.en).toLocaleString("es-PA", { timeZone: "America/Panama", dateStyle: "short", timeStyle: "short" })}${pago.actualizado.por ? ` por ${pago.actualizado.por}` : ""}`
+    : null;
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Cuentas de repartidores">
@@ -48,6 +61,7 @@ export default async function CuentasRepartidoresPage() {
       ) : (
         <CuentasRepartidores cuentas={cuentas} repartidores={etiquetasDe(listas).courier.opciones.map((o) => o.nombre)} nuevos={!listas.principal} entrada={entrada} />
       )}
+      <CobroApp cuentas={cuentasPago} repartidores={conMipos} faltaMigracion={pago.faltaMigracion || !!deliverys.error} actualizado={actualizado} />
     </Pagina>
   );
 }

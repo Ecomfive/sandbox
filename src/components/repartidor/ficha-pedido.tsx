@@ -7,7 +7,7 @@ import { entregarPedido, noEntregarPedido } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
-import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, plata, type FormaPago } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
@@ -96,6 +96,9 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
   const { soloVista } = useVistaPanel();
   const [forma, setForma] = useState<FormaPago>("efectivo");
   const pagado = pedido.prepago === "todo";
+  // Un cambio, retiro o complemento sin nada que cobrar (28 dic 2026): se entrega sin elegir cómo pagó.
+  const tipo = tipoReparto(pedido.formaPago);
+  const sinCobro = !pagado && !!tipo && !((pedido.porCobrar ?? 0) > 0);
   const [monto, setMonto] = useState(pedido.porCobrar !== null ? pedido.porCobrar.toFixed(2) : "");
   const [foto, setFoto] = useState<File | null>(null);
   const [comentario, setComentario] = useState("");
@@ -112,8 +115,8 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
     setEnviando(true);
     try {
       const d = new FormData();
-      d.set("forma", pagado ? "previo" : forma);
-      d.set("monto", pagado ? "0" : monto);
+      d.set("forma", pagado ? "previo" : sinCobro ? "sin_cobro" : forma);
+      d.set("monto", pagado || sinCobro ? "0" : monto);
       if (comentario.trim()) d.set("comentario", comentario.trim());
       // La foto se achica antes de subirla: entera pesa más de lo que recibe el sistema y el envío se quedaba esperando.
       if (foto) {
@@ -150,9 +153,11 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
         <Cerrar alCerrar={alCerrar} />
       </div>
 
-      {pagado ? (
+      {pagado || sinCobro ? (
         <>
-          <p className="m-0 rounded-xl border-2 border-primario bg-primario-suave px-3.5 py-3 text-[15px] font-semibold text-[#5b2386]">No cobres nada: el cliente ya pagó este pedido.</p>
+          <p className="m-0 rounded-xl border-2 border-primario bg-primario-suave px-3.5 py-3 text-[15px] font-semibold text-[#5b2386]">
+            {pagado ? "No cobres nada: el cliente ya pagó este pedido." : `No cobras nada en este ${tipo!.toLowerCase()}.`}
+          </p>
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold text-[#3f3f46]">Foto de la entrega (opcional)</span>
             <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
@@ -164,8 +169,9 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
         {pedido.prepago === "espera" && <AvisoEspera />}
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2 p-0 text-xs font-semibold text-[#3f3f46]">¿Cómo pagó el cliente?</legend>
+            {/* Solo las formas de este pedido (28 dic 2026): Nuvo sin Yappy; MiPOS solo con punto de venta y nunca en ClickSi. */}
             <div className="grid grid-cols-2 gap-2">
-              {FORMAS_PAGO.map((f) => (
+              {FORMAS_PAGO.filter((f) => pedido.formas.includes(f.id)).map((f) => (
                 <button
                   key={f.id}
                   type="button"
@@ -209,7 +215,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
       <p className="m-0 rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-xs text-[#636363]">
         Se guardan solas la hora de la entrega y tu ubicación. En Envíos Delivery el pedido pasa a{" "}
         <b>
-          ENTREGADO · {pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase()} · PAGADO
+          ENTREGADO · {tipo ?? (pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase())}{sinCobro ? "" : " · PAGADO"}
         </b>{" "}
         al instante.
       </p>
@@ -406,11 +412,13 @@ export function FichaPedidoRepartidor({
 }) {
   const [hoja, setHoja] = useState<null | "entregado" | "POSPUESTO" | "FALLIDO">(seMarca && pedido.seccion === "ruta" ? marcar : null);
   const [llamando, setLlamando] = useState(false);
-  const { soloVista } = useVistaPanel();
+  const { soloVista, base } = useVistaPanel();
   const tel = telefonoLimpio(pedido.cliente?.telefono);
   const mapa = enlaceMapa(pedido.cliente?.direccion, pedido.cliente?.corregimiento);
   const cobrar = pedido.porCobrar ?? 0;
   const pagado = pedido.prepago === "todo";
+  const tipo = tipoReparto(pedido.formaPago);
+  const instrucciones = tipo ? instruccionesReparto(pedido.comentario) : null;
   const seccion = "text-[11px] font-semibold tracking-[0.04em] text-[#636363]";
 
   return (
@@ -449,7 +457,7 @@ export function FichaPedidoRepartidor({
               <>
                 Contra entrega
                 <br />
-                efectivo, Yappy o MiPOS
+                {formasEnTexto(pedido.formas)}
               </>
             )}
           </span>
@@ -457,6 +465,30 @@ export function FichaPedidoRepartidor({
 
         {pedido.prepago === "parte" && <AvisoParte />}
         {pedido.prepago === "espera" && <AvisoEspera />}
+
+        {/* Un reparto de Cambios y reembolsos (28 dic 2026): qué hay que retirar o entregar, siempre a la vista. */}
+        {tipo && (
+          <section className="flex flex-col gap-1 rounded-[14px] border-2 border-primario bg-primario-suave px-3.5 py-3">
+            <b className="text-[15px] text-[#5b2386]">{tipo === "CAMBIO" ? "Es un cambio" : tipo === "RETIRO" ? "Es un retiro" : "Es un complemento"}</b>
+            <span className="text-sm whitespace-pre-line text-[#3f3f46]">{instrucciones ?? "Pregunta a Despacho qué hay que retirar o entregar."}</span>
+          </section>
+        )}
+
+        {/* «Cómo pagar» de la tienda del pedido (28 dic 2026, pedido de María José): el QR de Yappy y la cuenta, para mostrárselos al cliente. */}
+        {!pagado && pedido.seccion !== "entregados" && !(tipo && !(cobrar > 0)) && (
+          <Link
+            href={`${base}/como-pagar?g=${pedido.grupoPago}&volver=${encodeURIComponent(`${base}/pedido/${pedido.itemId}`)}`}
+            className="flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-primario bg-white text-sm font-bold text-[#5b2386] no-underline"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" />
+            </svg>
+            Cómo pagar · muéstraselo al cliente
+          </Link>
+        )}
 
         <section className="flex flex-col gap-2.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
           <div className="flex flex-col gap-0.5">
@@ -503,8 +535,35 @@ export function FichaPedidoRepartidor({
 
         {/* La foto y las unidades de cada producto (4 dic 2026, pantalla 10 del prototipo): el delivery revisa que lleva lo correcto. */}
         <section className="flex flex-col gap-2.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
-          <span className={seccion}>LLEVAS</span>
-          {pedido.lineas.length ? (
+          <span className={seccion}>LLEVAS{pedido.pedidosEntrega ? ` · ${pedido.pedidosEntrega.length} PEDIDOS EN ESTA ENTREGA` : ""}</span>
+          {/* Una entrega con varios pedidos (28 dic 2026): cada pedido con su tienda, lo que se cobra y sus productos. */}
+          {pedido.pedidosEntrega ? (
+            pedido.pedidosEntrega.map((p) => (
+              <div key={p.numero} className="flex flex-col gap-2 rounded-xl border border-[#dcc6f3] px-3 py-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <b className="text-sm">
+                    #{p.numero} · {p.tiendaTitulo}
+                  </b>
+                  <span className="text-sm font-bold text-[#5b2386]">{p.pago === "todo" ? "Ya pagado" : p.pago === "espera" ? "Pago en espera" : p.cobrar !== null ? `Cobrar ${plata(p.cobrar)}` : "Sin monto"}</span>
+                </div>
+                {p.lineas.length ? (
+                  p.lineas.map((l, i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <FotoProducto src={l.foto} alt={l.nombre} tamano={56} />
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-sm leading-snug font-semibold">{l.nombre}</span>
+                        <span className="text-[13px] text-[#3f3f46]">
+                          <b className="text-lg text-[#5b2386]">{l.cantidad}</b> unidad{l.cantidad === 1 ? "" : "es"}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-sm text-[#636363]">Sin el detalle de productos en el sistema.</span>
+                )}
+              </div>
+            ))
+          ) : pedido.lineas.length ? (
             pedido.lineas.map((l, i) => (
               <div key={i} className="flex items-center gap-3">
                 <FotoProducto src={l.foto} alt={l.nombre} tamano={pedido.lineas.length > 1 ? 64 : 88} />
@@ -520,7 +579,11 @@ export function FichaPedidoRepartidor({
             <span className="text-sm text-[#636363]">El pedido no tiene el detalle de productos en el sistema.</span>
           )}
           <span className="text-xs text-[#636363]">
-            {pedido.lineas.reduce((t, l) => t + l.cantidad, 0) > 1 ? "Revisa que vayan todas las unidades en la bolsa." : "Revisa que sea este producto antes de entregar."}
+            {pedido.pedidosEntrega
+              ? "Son varios pedidos: entrega todo y cobra el total."
+              : pedido.lineas.reduce((t, l) => t + l.cantidad, 0) > 1
+                ? "Revisa que vayan todas las unidades en la bolsa."
+                : "Revisa que sea este producto antes de entregar."}
           </span>
         </section>
 
@@ -539,7 +602,7 @@ export function FichaPedidoRepartidor({
           </section>
         )}
 
-        {pedido.comentario && pedido.seccion !== "ruta" && (
+        {pedido.comentario && pedido.seccion !== "ruta" && !tipo && (
           <section className="flex flex-col gap-0.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-2.5">
             <span className={seccion}>LO QUE ANOTASTE</span>
             <span className="text-[13px] text-[#3f3f46]">{pedido.comentario}</span>

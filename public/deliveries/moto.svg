@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#8a35c9"/>
+  <g fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <!-- caja de entregas -->
+    <rect x="108" y="150" width="128" height="104" rx="14" fill="#fff" stroke="none"/>
+    <path d="M150 150v34h44v-34" stroke="#8a35c9" stroke-width="14"/>
+    <!-- asiento y cuerpo -->
+    <path d="M96 290h168l34-62h52"/>
+    <path d="M330 228l-18-52h-30"/>
+    <path d="M264 290c20 0 40-12 52-30l18-32"/>
+    <!-- ruedas -->
+    <circle cx="150" cy="340" r="44"/>
+    <circle cx="374" cy="340" r="44"/>
+    <path d="M334 228l40 112"/>
+    <path d="M194 340h136"/>
+  </g>
+</svg>

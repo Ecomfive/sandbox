@@ -6,7 +6,10 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
 import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, bloqueoPorPago, esFormaPago, nombreRepartidor, puedeMarcar, sumarDias } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, bloqueoPorPago, esFormaPago, formasDelPedido, nombreRepartidor, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
+import { grupoDeTienda } from "@/lib/despacho/como-pagar";
+import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
+import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
 import { cuentaRepartidorActual, cuentaRepartidorParaCambiarClave } from "@/lib/despacho/sesion-repartidor";
 import type { CuentaRepartidor } from "@/lib/despacho/cuenta-repartidor";
@@ -144,19 +147,37 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const { supabase, cuenta, fila } = r;
   const forma = datos.get("forma");
   const pagado = forma === "previo";
+  // Un cambio, retiro o complemento (28 dic 2026): su forma de pago en Envíos Delivery es el tipo de reparto y se queda así (con ella se le paga al
+  // repartidor la tarifa de cambio y Cambios y reembolsos sabe qué fue); antes se pisaba con EFECTIVO y se pagaba como entrega. Sin nada que cobrar,
+  // se entrega «sin cobro»; si cobra (el envío), cómo pagó va en el comentario.
+  const tipo = tipoReparto(fila.forma_pago as string | null);
+  const sinCobro = forma === "sin_cobro";
+  if (sinCobro && (!tipo || Number(fila.por_cobrar ?? 0) > 0)) return { error: "Este pedido tiene cobro: elige cómo pagó el cliente." };
   // Siempre, no solo con «previo pago» (28 dic 2026): con «efectivo» y $0 se entregaba un pedido que todavía espera a Conciliación.
   const bloqueo = bloqueoPorPago(await pagoDeLaFila(supabase, fila), pagado);
   if (bloqueo) return { error: bloqueo };
-  if (!pagado && !esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
-  const t = pagado ? "0" : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
+  if (!pagado && !sinCobro && !esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
+  // La forma tiene que ser de las que le salen en ese pedido (28 dic 2026): Nuvo no cobra por Yappy; MiPOS solo con punto de venta y nunca en ClickSi.
+  if (!pagado && !sinCobro && esFormaPago(forma)) {
+    const tienda = etiquetaLimpia("tienda", fila.tienda_texto as string | null);
+    const [{ cuentas }, usaMipos] = await Promise.all([cargarCuentasPago(supabase), usaMiposDe(supabase, cuenta.courier)]);
+    if (!formasDelPedido(tienda, { yappy: cuentas[grupoDeTienda(tienda)].yappy, usaMipos }).includes(forma)) {
+      return { error: forma === "yappy" ? "Esta tienda no cobra por Yappy: efectivo o transferencia." : forma === "mipos" ? "En este pedido no se cobra con MiPOS." : "Elige cómo pagó el cliente." };
+    }
+  }
+  const t = pagado || sinCobro ? "0" : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
   const monto = t ? Number(t) : NaN;
   if (!Number.isFinite(monto) || monto < 0 || monto > 100_000) return { error: "Escribe el monto cobrado." };
   // El comentario del repartidor (25 nov 2026: en lugar del número de comprobante, y también en efectivo).
-  const comentario = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
+  const escrito = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
-  if (!pagado && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
-  const etiqueta = pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
+  if (!pagado && !sinCobro && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
+  const comoPago = pagado ? PREVIO_PAGO : sinCobro ? null : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
+  const etiqueta = tipo ?? comoPago ?? PREVIO_PAGO;
+  // En un cambio o retiro, lo que escribe se suma a lo que ya decía la fila («CAMBIO: Retirar: … · Entregar: …»), sin borrarlo.
+  const nuevo = tipo && comoPago && comoPago !== PREVIO_PAGO ? [`Cobró $${monto.toFixed(2)} por ${comoPago}`, escrito].filter(Boolean).join(" · ") : escrito;
+  const comentario = tipo && nuevo ? [(fila.comentario as string | null)?.trim() || null, nuevo].filter(Boolean).join(" · ").slice(0, 1000) : nuevo;
   const { error } = await supabase
     .from("mon_despachos")
     .update({

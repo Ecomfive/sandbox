@@ -7,7 +7,10 @@ import { aFila, COLUMNAS_DESPACHO, COLUMNAS_PANEL, tableroConsolidado, type Fila
 import { sinDuplicados } from "./etiquetas";
 import { conPrepago } from "./prepagados";
 import { esFranja, esResultado, type LlamadaPedido } from "./llamadas";
-import { nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type ResumenCierre, type Seccion } from "./panel-repartidor";
+import { esNotaParaEntrega, formasDelPedido, nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type FormaPago, type ResumenCierre, type Seccion } from "./panel-repartidor";
+import { grupoDeTienda, type GrupoPago } from "./como-pagar";
+import { cargarCuentasPago, usaMiposDe } from "./como-pagar-servidor";
+import { pagosAdelantados } from "@/lib/tienda/adelantado-servidor";
 import type { CuentaRepartidor } from "./cuenta-repartidor";
 import { enlazarOrden, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
 import type { Prepago } from "@/lib/tienda/pago-anticipado";
@@ -41,6 +44,21 @@ export interface PedidoRuta {
   /** La última nota del equipo (atención al cliente) en el pedido. */
   notaEquipo: string | null;
   reprogramadoPara: string | null;
+  /** Las formas de pago que le salen en este pedido (28 dic 2026: Nuvo sin Yappy; MiPOS solo a quien tiene punto de venta, nunca en ClickSi). */
+  formas: FormaPago[];
+  /** Con qué cuenta cobra (pantalla «Cómo pagar»). */
+  grupoPago: GrupoPago;
+  /** Una entrega con dos o más pedidos («150317 / 150514»): cada pedido con su tienda, lo que se cobra y sus productos. null con un solo pedido. */
+  pedidosEntrega: PedidoDeEntrega[] | null;
+}
+
+export interface PedidoDeEntrega {
+  numero: string;
+  tiendaTitulo: string;
+  /** Lo que se cobra por ese pedido (0 si ya está pagado por adelantado). */
+  cobrar: number | null;
+  pago: "todo" | "espera" | null;
+  lineas: { nombre: string; cantidad: number; foto: string | null }[];
 }
 
 export interface CierreGuardado {
@@ -102,7 +120,7 @@ export async function pagoDeLaFila(supabase: SupabaseClient, fila: Record<string
 export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaRepartidor, dia: string): Promise<RutaDelDia> {
   const { data, error } = await supabase
     .from("mon_despachos")
-    .select(`${COLUMNAS_DESPACHO}${COLUMNAS_PANEL}, reprogramado_para`)
+    .select(`${COLUMNAS_DESPACHO}${COLUMNAS_PANEL}, reprogramado_para, otras_ordenes`)
     .eq("clase", "ciudad")
     .is("archivado_en", null)
     .eq("fecha_despacho", dia)
@@ -110,6 +128,8 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
   if (error) return { dia, pedidos: [], resumen: resumenCierre([]), cierre: null, faltaMigracion: true };
   const crudas = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => nombreRepartidor(r.courier as string | null) === nombreRepartidor(cuenta.courier));
   const reprogramado = new Map(crudas.map((r) => [String(r.item_id), (r.reprogramado_para as string | null) ?? null]));
+  // Los demás pedidos de una entrega compartida (migración 0369): se muestran con sus productos y lo que se cobra por cada uno (28 dic 2026).
+  const otrasDe = new Map(crudas.map((r) => [String(r.item_id), ((r.otras_ordenes as string[] | null) ?? []).map(String)]));
   const leidas = sinDuplicados(
     crudas.map((r) => aFila(r, "ciudad")),
     await tableroConsolidado(supabase),
@@ -120,15 +140,25 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
 
   const pedidoDe = await pedidosDeFilas(supabase, leidas);
   const filas = await conPrepago(supabase, leidas, pedidoDe);
+  const ordenesDe = new Map<string, string[]>();
+  for (const f of filas) {
+    const principal = pedidoDe.get(f.itemId);
+    const todas = [...(principal ? [principal] : []), ...(otrasDe.get(f.itemId) ?? [])];
+    if (todas.length) ordenesDe.set(f.itemId, [...new Set(todas)]);
+  }
   const ordenes = [...new Set(pedidoDe.values())];
-  const [clientes, lineas, notas, etiquetas] = ordenes.length
-    ? await Promise.all([
-        supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, notas").in("orden_id", ordenes),
-        supabase.from("ven_orden_lineas").select("orden_id, linea, producto, cantidad, es_servicio, sku_maestro_id").in("orden_id", ordenes).order("linea"),
-        supabase.from("ven_orden_notas").select("orden_id, texto, creado_en").in("orden_id", ordenes).order("creado_en", { ascending: false }),
-        supabase.from("ven_ordenes").select("id, etiquetas").in("id", ordenes),
-      ])
-    : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }];
+  const todasOrdenes = [...new Set([...ordenesDe.values()].flat())];
+  const hayCompartidas = [...ordenesDe.values()].some((l) => l.length > 1);
+  const [clientes, lineas, notas, etiquetas, cuentasPago, usaMipos, unidades, adelantados] = await Promise.all([
+    ordenes.length ? supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, notas").in("orden_id", ordenes) : { data: [] },
+    todasOrdenes.length ? supabase.from("ven_orden_lineas").select("orden_id, linea, producto, cantidad, es_servicio, sku_maestro_id").in("orden_id", todasOrdenes).order("linea") : { data: [] },
+    ordenes.length ? supabase.from("ven_orden_notas").select("orden_id, texto, autor, creado_en").in("orden_id", ordenes).order("creado_en", { ascending: false }) : { data: [] },
+    todasOrdenes.length ? supabase.from("ven_ordenes").select("id, etiquetas, numero, unidad_id, total, cod_esperado").in("id", todasOrdenes) : { data: [] },
+    cargarCuentasPago(supabase),
+    usaMiposDe(supabase, cuenta.courier),
+    hayCompartidas ? supabase.from("fin_unidades").select("id, nombre") : { data: [] },
+    hayCompartidas ? pagosAdelantados(supabase) : null,
+  ]);
   const clienteDe = new Map(((clientes.data ?? []) as Record<string, unknown>[]).map((c) => [String(c.orden_id), c]));
   const productosDe = new Map<string, string[]>();
   const lineasDe = new Map<string, { nombre: string; cantidad: number; sku: string | null }[]>();
@@ -149,10 +179,36 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
     filas.map((f) => f.itemId),
     dia,
   );
+  // La última nota PARA LA ENTREGA (28 dic 2026): los registros que deja el sistema («Levantó la espera…», «Confirmado con el cliente…») no se le muestran.
   const notaDe = new Map<string, string>();
-  for (const n of (notas.data ?? []) as Record<string, unknown>[]) if (!notaDe.has(String(n.orden_id))) notaDe.set(String(n.orden_id), String(n.texto ?? ""));
+  for (const n of (notas.data ?? []) as Record<string, unknown>[]) {
+    if (notaDe.has(String(n.orden_id)) || !esNotaParaEntrega(n.texto as string | null, n.autor as string | null)) continue;
+    notaDe.set(String(n.orden_id), String(n.texto ?? ""));
+  }
+  const ordenDe = new Map(((etiquetas.data ?? []) as Record<string, unknown>[]).map((o) => [String(o.id), o]));
+  const unidadDe = new Map(((unidades.data ?? []) as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]));
+  const fotoLinea = (l: { nombre: string; cantidad: number; sku: string | null }) => ({ nombre: l.nombre, cantidad: l.cantidad, foto: l.sku ? (fotoDe.get(l.sku) ?? null) : null });
+  /** Los pedidos de una entrega compartida, o null con uno solo. */
+  const pedidosDeEntrega = (itemId: string, tiendaFila: string | null): PedidoDeEntrega[] | null => {
+    const ids = ordenesDe.get(itemId) ?? [];
+    if (ids.length < 2) return null;
+    return ids.map((id) => {
+      const o = ordenDe.get(id);
+      const unidad = o?.unidad_id ? (unidadDe.get(String(o.unidad_id)) ?? null) : null;
+      const pago = adelantados?.pagados.has(id) ? "todo" : adelantados?.enEspera.has(id) ? "espera" : null;
+      const monto = o ? Number(o.cod_esperado ?? o.total) : NaN;
+      return {
+        numero: String(o?.numero ?? "").replace(/^#/, "") || "—",
+        tiendaTitulo: tituloTienda(unidad ? unidad.replace(/\s+PAN$/i, "") : tiendaFila),
+        cobrar: pago === "todo" ? 0 : Number.isFinite(monto) ? monto : null,
+        pago,
+        lineas: (lineasDe.get(id) ?? []).map(fotoLinea),
+      };
+    });
+  };
 
   const zonaDe = new Map(((etiquetas.data ?? []) as Record<string, unknown>[]).map((o) => [String(o.id), zonaDeEtiquetas((o.etiquetas as string | null) ?? null)]));
+  const { cuentas } = cuentasPago;
 
   const pedidos: PedidoRuta[] = filas.map((f) => {
     const orden = pedidoDe.get(f.itemId) ?? null;
@@ -171,13 +227,17 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       costeEnvio: f.costeEnvio,
       comprobantes: f.comprobantes,
       comentario: f.comentario,
-      productos: orden ? (productosDe.get(orden) ?? []) : [],
-      lineas: orden ? (lineasDe.get(orden) ?? []).map((l) => ({ nombre: l.nombre, cantidad: l.cantidad, foto: l.sku ? (fotoDe.get(l.sku) ?? null) : null })) : [],
+      // En una entrega compartida, los productos de todos sus pedidos (el repartidor lleva todo).
+      productos: (ordenesDe.get(f.itemId) ?? []).flatMap((id) => productosDe.get(id) ?? []),
+      lineas: (ordenesDe.get(f.itemId) ?? []).flatMap((id) => (lineasDe.get(id) ?? []).map(fotoLinea)),
       llamada: llamadaDe.get(f.itemId) ?? null,
       cliente: c ? { nombre: c.nombre ?? null, telefono: c.telefono ?? null, direccion: c.direccion ?? null, corregimiento: c.corregimiento ?? null, notas: c.notas ?? null } : null,
       zona: orden ? (zonaDe.get(orden) ?? null) : null,
       notaEquipo: orden ? (notaDe.get(orden) ?? null) : null,
       reprogramadoPara: reprogramado.get(f.itemId) ?? null,
+      formas: formasDelPedido(f.tienda, { yappy: cuentas[grupoDeTienda(f.tienda)].yappy, usaMipos }),
+      grupoPago: grupoDeTienda(f.tienda),
+      pedidosEntrega: pedidosDeEntrega(f.itemId, f.tienda),
     };
   });
 

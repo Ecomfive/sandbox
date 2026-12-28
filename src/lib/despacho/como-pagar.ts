@@ -1,0 +1,98 @@
+// App del delivery › Cómo pagar (28 dic 2026, pedido de María José; diseño en su PDF «Deliveries 8 Cómo pagar»): lo que el repartidor le muestra al
+// cliente para pagar —el QR de Yappy y la cuenta para transferencia— según la tienda del pedido. Oferfy y Kenku cobran a Oceans (Yappy + Banco General);
+// Nuvo no cobra por Yappy (cuenta de BAC); ClickSi tiene su propio QR y su cuenta. Lo edita Administración en Envíos Delivery › Cuentas de repartidores
+// (tabla `despacho_como_pagar`, migración 1243); sin la migración, la app usa lo de aquí. Reglas puras, con prueba.
+
+export type GrupoPago = "oferfy_kenku" | "nuvo" | "clicksi";
+export const GRUPOS_PAGO: GrupoPago[] = ["oferfy_kenku", "nuvo", "clicksi"];
+export const esGrupoPago = (v: unknown): v is GrupoPago => typeof v === "string" && (GRUPOS_PAGO as string[]).includes(v);
+
+export interface CuentaPago {
+  grupo: GrupoPago;
+  /** «Oferfy y Kenku», «Nuvo», «ClickSi». */
+  nombre: string;
+  /** Si esa tienda cobra por Yappy (Nuvo no: tampoco sale como forma de pago al entregar). */
+  yappy: boolean;
+  yappyUsuario: string | null;
+  /** La imagen del QR: «publico:/ruta» (archivo del sistema) o «storage:ruta» (subida por Administración). */
+  qrRuta: string | null;
+  banco: string | null;
+  tipoCuenta: string | null;
+  numero: string | null;
+  titular: string | null;
+  /** El aviso en rojo debajo de la cuenta («¿El cliente no tiene BAC? Pídele que haga ACH Express.»); vacío = el de siempre. */
+  aviso: string | null;
+}
+
+/** Lo de siempre (lo que pasó María José el 28 dic 2026). La cuenta de ClickSi queda vacía hasta que la pasen. */
+export const CUENTAS_BASE: Record<GrupoPago, CuentaPago> = {
+  oferfy_kenku: {
+    grupo: "oferfy_kenku",
+    nombre: "Oferfy y Kenku",
+    yappy: true,
+    yappyUsuario: "@oceansecommerce",
+    qrRuta: "publico:/deliveries/qr-oceans.png",
+    banco: "Banco General",
+    tipoCuenta: "ahorros",
+    numero: "04-03-97-403755-4",
+    titular: "Oceans Ecommerce, S.A.",
+    aviso: null,
+  },
+  nuvo: { grupo: "nuvo", nombre: "Nuvo", yappy: false, yappyUsuario: null, qrRuta: null, banco: "BAC", tipoCuenta: "ahorros", numero: "115763500", titular: "Oceans Ecommerce, S.A.", aviso: null },
+  clicksi: { grupo: "clicksi", nombre: "ClickSi", yappy: true, yappyUsuario: "@TiendasMRD", qrRuta: "publico:/deliveries/qr-clicksi.png", banco: null, tipoCuenta: null, numero: null, titular: null, aviso: null },
+};
+
+/** El grupo de pago de una tienda («OFERFY» y «KENKU» → oferfy_kenku). Una tienda que no es de estas, con Oceans. */
+export function grupoDeTienda(tienda: string | null | undefined): GrupoPago {
+  const t = (tienda ?? "").trim().toUpperCase();
+  if (t === "NUVO") return "nuvo";
+  if (t === "CLICKSI") return "clicksi";
+  return "oferfy_kenku";
+}
+
+/** El aviso en rojo: el escrito por Administración o «¿El cliente no tiene {banco}? Pídele que haga ACH Express.». */
+export function avisoDe(c: Pick<CuentaPago, "aviso" | "banco">): string | null {
+  if (c.aviso?.trim()) return c.aviso.trim();
+  return c.banco?.trim() ? `¿El cliente no tiene ${c.banco.trim()}? Pídele que haga ACH Express.` : null;
+}
+
+/** Los datos para compartir por WhatsApp (el repartidor los manda al cliente). */
+export function textoParaCompartir(c: CuentaPago): string {
+  const lineas = [`Datos para pagar tu pedido de ${c.nombre}:`];
+  if (c.yappy && c.yappyUsuario) lineas.push(`• Yappy: ${c.yappyUsuario}`);
+  if (c.numero) {
+    lineas.push(`• Transferencia: ${[c.banco, c.tipoCuenta].filter(Boolean).join(", ")}`);
+    lineas.push(`  Cuenta: ${c.numero}`);
+    if (c.titular) lineas.push(`  A nombre de: ${c.titular}`);
+    const aviso = avisoDe(c);
+    if (aviso && c.banco) lineas.push(`  Si tu banco no es ${c.banco}, hazlo por ACH Express.`);
+  }
+  if (!c.yappy) lineas.push(`${c.nombre} no cobra por Yappy: efectivo o transferencia.`);
+  return lineas.join("\n");
+}
+
+const texto = (v: unknown, max: number) => {
+  const t = String(v ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+  return t || null;
+};
+
+/** Una fila de `despacho_como_pagar` (o lo que manda el formulario) ya limpia, sobre lo de siempre. */
+export function leerCuenta(grupo: GrupoPago, r: Record<string, unknown> | null | undefined): CuentaPago {
+  const base = CUENTAS_BASE[grupo];
+  if (!r) return base;
+  return {
+    grupo,
+    nombre: texto(r.nombre, 60) ?? base.nombre,
+    yappy: r.yappy === undefined || r.yappy === null ? base.yappy : r.yappy === true || r.yappy === "true" || r.yappy === "on",
+    yappyUsuario: texto(r.yappy_usuario, 60),
+    qrRuta: texto(r.qr_ruta, 300),
+    banco: texto(r.banco, 60),
+    tipoCuenta: texto(r.tipo_cuenta, 30),
+    numero: texto(r.numero, 40),
+    titular: texto(r.titular, 120),
+    aviso: texto(r.aviso, 200),
+  };
+}

@@ -22,6 +22,35 @@ export const FORMAS_PAGO = [
 export type FormaPago = (typeof FORMAS_PAGO)[number]["id"];
 export const esFormaPago = (v: unknown): v is FormaPago => FORMAS_PAGO.some((f) => f.id === v);
 
+/**
+ * Las formas de pago que le salen al repartidor en un pedido (28 dic 2026, pedido de María José): efectivo y transferencia siempre; Yappy si la tienda
+ * cobra por Yappy (Nuvo no: en diciembre hubo 7 entregas de Nuvo cobradas por Yappy por error); MiPOS solo al repartidor que tiene punto de venta
+ * (July, Yoselyn y Aníbal; se activa en su cuenta) y nunca en ClickSi (el punto de venta es de Oceans).
+ */
+export function formasDelPedido(tienda: string | null | undefined, opciones: { yappy: boolean; usaMipos: boolean }): FormaPago[] {
+  const clicksi = (tienda ?? "").trim().toUpperCase() === "CLICKSI";
+  return FORMAS_PAGO.map((f) => f.id).filter((id) => (id === "yappy" ? opciones.yappy : id === "mipos" ? opciones.usaMipos && !clicksi : true));
+}
+
+/** Las formas, en palabras, para la ficha: «efectivo, Yappy o transferencia». */
+export function formasEnTexto(formas: readonly FormaPago[]): string {
+  const nombres = formas.map((id) => (id === "mipos" ? "MiPOS" : id === "yappy" ? "Yappy" : id));
+  return nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} o ${nombres.at(-1)}` : (nombres[0] ?? "");
+}
+
+/**
+ * Si una nota del pedido es para la entrega (28 dic 2026, pedido de María José): el repartidor no ve los registros internos que deja el sistema
+ * («Levantó la espera en Shopify…», «Confirmado con el cliente · zona…», «Guía cargada…»), solo lo que el equipo escribe para entregar.
+ */
+const REGISTROS_INTERNOS =
+  /^(Entró «En espera»|Confirmado con el cliente|Guía |Cancelado en Shopify|Levantó la espera|Teléfono cambiado|Marcado como entregado|Nota de Shopify cambiada|Dirección cambiada|Pago reportado|Se deshizo|Pagado por adelantado|Novedad de Servientrega|Acreditado|Pasó a |Se anul)/i;
+export function esNotaParaEntrega(texto: string | null | undefined, autor: string | null | undefined): boolean {
+  const t = (texto ?? "").trim();
+  if (!t) return false;
+  if (/^Sistema\b/i.test((autor ?? "").trim())) return false;
+  return !REGISTROS_INTERNOS.test(t);
+}
+
 /** La forma de pago de un pedido que el cliente ya pagó («Pagado por adelantado» y acreditado): el repartidor no la elige, la pone el sistema (26 dic 2026). */
 export const PREVIO_PAGO = "PREVIO PAGO";
 
@@ -53,6 +82,19 @@ export const nombreRepartidor = (t: string | null | undefined) =>
 
 /** La forma de pago guardada, en una sola grafía («MiPOS.» y «MIPOS» = MIPOS). */
 export const formaNormal = (t: string | null | undefined) => (t ?? "").replace(/\./g, "").trim().toUpperCase();
+
+/** Un reparto de Cambios y reembolsos: su forma de pago en Envíos Delivery es CAMBIO, RETIRO o COMPLEMENTO (no cómo pagó el cliente). */
+export type TipoReparto = "CAMBIO" | "RETIRO" | "COMPLEMENTO";
+export function tipoReparto(formaPago: string | null | undefined): TipoReparto | null {
+  const f = formaNormal(formaPago);
+  if (f.includes("RETIRO")) return "RETIRO";
+  if (f.includes("COMPLEMENTO")) return "COMPLEMENTO";
+  if (f.includes("CAMBIO")) return "CAMBIO";
+  return null;
+}
+
+/** Lo que hay que hacer en un cambio, retiro o complemento («CAMBIO: Retirar: … · Entregar: …» → «Retirar: … · Entregar: …»). */
+export const instruccionesReparto = (comentario: string | null | undefined) => (comentario ?? "").replace(/^\s*(CAMBIO|RETIRO|COMPLEMENTO)\s*:\s*/i, "").trim() || null;
 
 const NOMBRES_FORMA: Record<string, string> = { EFECTIVO: "Efectivo", YAPPY: "Yappy", MIPOS: "MiPOS", TRANSFERENCIA: "Transf." };
 
