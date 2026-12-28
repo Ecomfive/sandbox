@@ -80,7 +80,7 @@ const TABLAS: Record<Plataforma, string | null> = {
   drop: "drop_competencia_productos",
   effi: "effi_competencia_productos",
   dunamixfy: "dunamixfy_competencia_productos",
-  droplatam: null,
+  droplatam: "droplatam_competencia_productos",
   dropanas: null,
 };
 

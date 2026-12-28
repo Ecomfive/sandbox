@@ -12,6 +12,7 @@ const TABLA_COMPETENCIA: Record<string, string> = {
   drop: "drop_competencia_productos",
   effi: "effi_competencia_productos",
   dunamixfy: "dunamixfy_competencia_productos",
+  droplatam: "droplatam_competencia_productos",
 };
 
 /** El país donde se trabaja todo lo elegido (Panamá). */
