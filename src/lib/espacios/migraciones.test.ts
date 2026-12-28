@@ -6,6 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { pruebasParaSql } from "@/lib/finanzas/estado-sistema";
 import { TABLAS_PROPIAS } from "./tablas-propias";
 import { GLOBALES, MANUALES_PERSONAS } from "./clasificacion";
 import { ESPACIO_1_ID } from "./constantes";
@@ -106,6 +107,18 @@ test("el nombre de un rol se puede repetir en otro espacio, no dentro del mismo"
   await assert.rejects(() => db.query(`insert into roles(nombre, workspace_id) values ('Administrador', $1)`, [uuid(2)]), /duplicate|unique/i);
   await db.query(`delete from roles where workspace_id = $1`, [uuid(2)]);
   await db.query(`delete from workspaces where id = $1`, [uuid(2)]);
+});
+
+test("Estado del sistema: con todas las migraciones corridas, ninguna sale «sin correr»; y si falta un valor, lo dice", async (t) => {
+  if (motivoSalto) return t.skip(motivoSalto);
+  // La base local reintenta las que fallan y puede correr la 0382 después de la 1070, que le quita su tipo de aviso: aquí se deja en el orden de producción.
+  await db.exec(readFileSync(join(migraciones, "1070_aviso_sku_shopify.sql"), "utf8"));
+  const revisar = (pruebas: unknown) => q(`select migracion, ok from fin_estado_migraciones($1::jsonb)`, [JSON.stringify(pruebas)]);
+  assert.deepEqual((await revisar(pruebasParaSql())).filter((r) => r.ok !== true).map((r) => r.migracion), []);
+  // Un valor parecido o que no está no cuenta: ni en una lista ni entre comillas.
+  const falta = (nombre: string, extra: string | null) => ({ migracion: `${extra}`, tipo: "check", nombre, extra });
+  const mal = await revisar([falta("notificaciones_usuario_tipo_check", "sku"), falta("notificaciones_usuario_tipo_check", "no_existe"), falta("producto_mercado_decision_check", "pedir_prueba"), falta("notificaciones_usuario_tipo_check", null), falta("no_existe_check", "tarea")]);
+  assert.deepEqual(mal.map((r) => r.ok), [false, false, false, false, false]);
 });
 
 test("la reversa deja la base como estaba y las migraciones se pueden volver a correr", async (t) => {
