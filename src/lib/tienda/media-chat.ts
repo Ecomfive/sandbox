@@ -84,3 +84,30 @@ export function armarLlamadaMedia(
 
   return { args };
 }
+
+/**
+ * ¿Respondió iComfly con un fallo aunque no lo marcó como error? (28 dic 2026, aviso de las asesoras: un archivo mandado desde el sistema llegó al cliente solo con su texto, sin el archivo.)
+ * Algunas funciones del conector contestan con `{ ok: false, error: "…" }` o `{ status: "failed" }` sin marcar la llamada como error: sin esto el chat daba el archivo por enviado.
+ * Devuelve el motivo en palabras o `null` si no se ve ningún fallo.
+ */
+export function fallaDeRespuestaMedia(datos: unknown): string | null {
+  if (typeof datos === "string") return /^\s*(error|no se pudo|failed|fall[oó])/i.test(datos) ? datos.trim().slice(0, 300) : null;
+  if (!datos || typeof datos !== "object" || Array.isArray(datos)) return null;
+  const d = datos as Record<string, unknown>;
+  const texto = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : null);
+  const motivo = texto(d.error) ?? texto(d.message) ?? texto(d.mensaje) ?? texto(d.detail) ?? texto(d.detalle);
+  const estado = typeof d.status === "string" ? d.status.toLowerCase() : "";
+  if (d.ok === false || d.success === false || d.exito === false || /^(error|failed|fallido|rejected|rechazado)$/.test(estado)) return motivo ?? "iComfly no pudo enviar el archivo.";
+  if (d.error && typeof d.error === "string") return motivo;
+  return null;
+}
+
+/** Lo que dijo iComfly, en una línea para el registro del servidor y sin datos de clientes: solo nombres de campo y valores cortos que no son un teléfono. */
+export function resumenDeRespuestaMedia(datos: unknown): string {
+  if (typeof datos === "string") return datos.replace(/\d{8,}/g, "…").slice(0, 160);
+  if (!datos || typeof datos !== "object") return String(datos ?? "(sin respuesta)").slice(0, 60);
+  return Object.entries(datos as Record<string, unknown>)
+    .slice(0, 12)
+    .map(([k, v]) => `${k.slice(0, 24)}=${typeof v === "string" ? v.replace(/\d{8,}/g, "…").slice(0, 50) : typeof v === "number" || typeof v === "boolean" ? String(v) : Array.isArray(v) ? `[${v.length}]` : v ? "{…}" : "null"}`)
+    .join(" ");
+}

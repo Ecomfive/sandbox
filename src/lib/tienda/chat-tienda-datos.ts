@@ -21,7 +21,7 @@ import { memoriaDeFlujos, VIGENCIA_GUARDADA_MS, type FlujosGuardados } from "./f
 import { prefijoDelEspacio } from "@/lib/espacios/registro";
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { herramientaIcomfly, herramientasIcomfly, textosDeFlujosDeIcomfly } from "./icomfly";
-import { armarLlamadaMedia, herramientaDeMedia } from "./media-chat";
+import { armarLlamadaMedia, fallaDeRespuestaMedia, herramientaDeMedia, resumenDeRespuestaMedia } from "./media-chat";
 import { conMotivos } from "./motivo-fallo-datos";
 import {
   armarLlamadaCrearPlantilla,
@@ -379,6 +379,10 @@ export async function enviarMedia(
   if ("error" in llamada) return { error: llamada.error };
   const r = await herramientaIcomfly(supabase, tiendaId, herramienta.name, llamada.args);
   if ("error" in r) return { error: r.error };
+  // Lo que contestó iComfly queda en el registro del servidor (sin teléfonos) y, si trae un fallo aunque no lo marcó como error, se dice: antes el archivo se daba por enviado (28 dic 2026).
+  console.info(`[envio-media] ${media.tipo} ${media.mime}: ${resumenDeRespuestaMedia(r.datos)}`);
+  const falla = fallaDeRespuestaMedia(r.datos);
+  if (falla) return { error: `iComfly no pudo enviar el archivo: ${falla}` };
   despues(() => anotarAutor(supabase, tiendaId, telefono, persona));
   return {};
 }
