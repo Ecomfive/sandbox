@@ -40,6 +40,7 @@ test("Testing Lab: solo Proveeduría, con el recorrido del producto en secciones
       "Fuentes › /instagram",
       "Fuentes › /sugerencias-clientes",
       "Selección › /seleccion-productos",
+      "Producción › /generador-videos",
       "Producción › /creacion-ofertas",
       "Producción › /generador-landings",
       "Resultados › /productos-test",

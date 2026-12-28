@@ -351,6 +351,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   // Solo recalcula estadísticas: no crea nada que comprobar. Se mira la función de la 1208, que tiene que estar antes.
   { migracion: "1232", que: "Espacios de trabajo: la base recalcula sus estadísticas para que las lecturas pesadas no se corten (no cambia datos)", prueba: { tipo: "funcion", nombre: "espacio_diagnostico" } },
   { migracion: "1233", que: "Espacios de trabajo: las búsquedas por código vuelven a tener su índice y el costo de muchas ventas busca los códigos de una vez", prueba: { tipo: "funcion", nombre: "fin_productos_de_skus" } },
+  { migracion: "1235", que: "Testing Lab: Generador de videos (ideas, videos hechos por Claude y lo que se le enseña)", prueba: { tipo: "tabla", nombre: "gv_videos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

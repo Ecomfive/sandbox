@@ -124,6 +124,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/generador-videos",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/sku-shopify",
       "schedule": "20,50 * * * *"
     },

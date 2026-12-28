@@ -81,6 +81,7 @@ const AREAS: NavSection[] = [
       { label: "Instagram", href: "/instagram", frente: "proveeduria", grupo: "Fuentes" },
       { label: "Sugerencias de clientes", href: "/sugerencias-clientes", frente: "proveeduria", grupo: "Fuentes" },
       { label: "Selección de productos", href: "/seleccion-productos", frente: "proveeduria", grupo: "Selección" },
+      { label: "Generador de videos", href: "/generador-videos", frente: "proveeduria", grupo: "Producción" },
       { label: "Creación de ofertas", href: "/creacion-ofertas", frente: "proveeduria", grupo: "Producción" },
       { label: "Generador de landings", href: "/generador-landings", frente: "proveeduria", grupo: "Producción" },
       { label: "Test productos", href: "/productos-test", frente: "proveeduria", grupo: "Resultados" },

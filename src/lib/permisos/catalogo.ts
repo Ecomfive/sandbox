@@ -42,6 +42,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "instagram", etiqueta: "Instagram" },
       { clave: "sugerencias-clientes", etiqueta: "Sugerencias de clientes" },
       { clave: "seleccion-productos", etiqueta: "Selección de productos" },
+      { clave: "generador-videos", etiqueta: "Generador de videos" },
       { clave: "creacion-ofertas", etiqueta: "Creación de ofertas" },
       { clave: "generador-landings", etiqueta: "Generador de landings" },
       { clave: "productos-test", etiqueta: "Test productos" },

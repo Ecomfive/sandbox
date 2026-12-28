@@ -131,6 +131,10 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   wms_filtro_productos: "filtro-productos",
   scraping_proveedores: "scraping-proveedores",
   wms_seleccion_productos: "seleccion-productos",
+  gv_pedidos: "generador-videos",
+  gv_estilos: "generador-videos",
+  gv_reglas: "generador-videos",
+  gv_ajustes: "generador-videos",
   landings: "generador-landings",
   dropi_publicaciones: "publicaciones-dropi",
   effi_publicaciones: "publicaciones-effi",
@@ -176,7 +180,7 @@ export function paisEnDetalle(detalle: string | null | undefined, paises: { codi
  * Las entidades cuyo país se conoce por su id (`paisDe`): compras y rutas de envío, y desde la auditoría del 27 oct 2026 también
  * landings, publicaciones de Dropi, fichas WMS y bodegas, que en su módulo ya se limitan por país.
  */
-export const ENTIDADES_CON_PAIS = new Set(["wms_compras", "wms_rutas_envio", "landings", "dropi_publicaciones", "wms_productos", "wms_dropi_productos", "wms_bodegas"]);
+export const ENTIDADES_CON_PAIS = new Set(["wms_compras", "wms_rutas_envio", "landings", "gv_pedidos", "dropi_publicaciones", "wms_productos", "wms_dropi_productos", "wms_bodegas"]);
 
 const MONTO = /\$\s?[\d.,]+/;
 
