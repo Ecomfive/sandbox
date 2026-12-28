@@ -2,7 +2,8 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { puedeVerPais } from "@/lib/paises-permitidos";
-import { origenDeLaFila, PAIS_DEL_PANEL, unirOrigen, type FilaConOrigen, type OrigenSeleccion } from "./origen-seleccion";
+import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
+import { dondeSeGuarda, origenDeLaFila, PAIS_DEL_PANEL, unirOrigen, type FilaConOrigen, type OrigenSeleccion } from "./origen-seleccion";
 
 /** Las columnas que hacen falta para saber de dónde vino una fila de Selección. */
 export const COLUMNAS_ORIGEN = "tuwinner_clave, competencia_clave, scraping_producto_id, sugerencia_id";
@@ -23,11 +24,12 @@ export async function paisDelPanel(supabase: SupabaseClient): Promise<{ id: stri
 
 /**
  * El país con el que se guarda algo que entra a Selección: el del panel. Quien tiene los países limitados y no ve Panamá lo guarda en el
- * de origen, para no escribir en un país que no tiene.
+ * de origen, para no escribir en un país que no tiene; si el de origen tampoco es suyo, null y no se guarda (28 dic 2026).
  */
-export async function paisParaSeleccion(supabase: SupabaseClient, permitidos: string[] | null, origenId: string): Promise<string> {
-  if (permitidos !== null && !puedeVerPais(permitidos, PAIS_DEL_PANEL)) return origenId;
-  return (await paisDelPanel(supabase))?.id ?? origenId;
+export async function paisParaSeleccion(supabase: SupabaseClient, permitidos: string[] | null, origenId: string): Promise<string | null> {
+  const vePanel = permitidos === null || puedeVerPais(permitidos, PAIS_DEL_PANEL);
+  const [panel, veOrigen] = await Promise.all([vePanel ? paisDelPanel(supabase) : null, puedeVerPaisId(supabase, permitidos, origenId)]);
+  return dondeSeGuarda(panel?.id ?? null, origenId, veOrigen);
 }
 
 /** De qué país y proveedor vino cada fila, por su id. Si una fuente no responde, queda lo que dice la propia fila. */

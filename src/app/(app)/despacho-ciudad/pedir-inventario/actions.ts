@@ -42,6 +42,14 @@ async function conPermiso(modulo: string, hacer: (u: UsuarioActual) => Promise<R
 
 type Supa = ReturnType<typeof createServiceClient>;
 
+/** Error si el pedido va a una bodega de un país que la persona no ve (28 dic 2026: a estos pasos les faltaba). Un pedido que no existe no da error: lo dice cada acción. */
+async function sinAccesoAlPedido(supabase: Supa, u: UsuarioActual, id: string): Promise<string | null> {
+  if (u.paisesPermitidos === null) return null;
+  const { data, error } = await supabase.from("despacho_pedidos_inventario").select("bodega_destino_id").eq("id", id).maybeSingle();
+  if (error) return "No se pudo comprobar el pedido. Intenta otra vez.";
+  return !data || (await puedeVerBodega(supabase, u.paisesPermitidos, data.bodega_destino_id as string)) ? null : "No tienes acceso al país de ese pedido.";
+}
+
 /** Deja un aviso «Para ti» a esas personas (menos a quien hace la acción). */
 async function avisar(supabase: Supa, a: (string | null | undefined)[], u: UsuarioActual, aviso: { titulo: string; texto: string }, href: string) {
   const destinos = [...new Set(a.filter((id): id is string => !!id && id !== u.id))];
@@ -230,6 +238,7 @@ export async function crearPedidoInventario(lineas: unknown): Promise<Resultado>
     const supabase = createServiceClient();
     const { destino, origenes } = await cargarBodegasPedido(supabase);
     if (!destino) return { error: "No encontré la bodega de despacho de Panamá (una bodega propia activa que empiece con «Despacho»)." };
+    if (!(await puedeVerBodega(supabase, u.paisesPermitidos, destino.id))) return { error: "No tienes acceso al país de esa bodega." };
     const ids = revisadas.lineas.map((l) => l.skuId);
     const { data: skus } = await supabase.from("skus_maestros").select("id, codigo, nombre, tipo, opciones_variantes").in("id", ids);
     const porId = new Map(((skus ?? []) as { id: string; codigo: string; nombre: string; tipo: string; opciones_variantes: unknown }[]).map((s) => [s.id, s]));
@@ -296,6 +305,8 @@ export async function editarPedidoInventario(id: string, lineas: unknown): Promi
   const hacer = async (u: UsuarioActual, lado: "inventario" | "despacho"): Promise<Resultado> => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     const supabase = createServiceClient();
+    const ajeno = await sinAccesoAlPedido(supabase, u, id);
+    if (ajeno) return { error: ajeno };
     const { data: p } = await supabase
       .from("despacho_pedidos_inventario")
       .select("id, numero, estado, pedido_por, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_pedida, nota, cantidad_entregada)")
@@ -767,6 +778,8 @@ export async function cancelarPedidoInventario(id: string): Promise<Resultado> {
   return conPermiso(MODULO_DESPACHO, async (u) => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     const supabase = createServiceClient();
+    const ajeno = await sinAccesoAlPedido(supabase, u, id);
+    if (ajeno) return { error: ajeno };
     const { data } = await supabase
       .from("despacho_pedidos_inventario")
       .update({ estado: "cancelado", cancelado_en: new Date().toISOString() })
@@ -786,6 +799,8 @@ export async function ponerEnProcesoPedido(id: string): Promise<Resultado> {
   return conPermiso(MODULO_INVENTARIO, async (u) => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     const supabase = createServiceClient();
+    const ajeno = await sinAccesoAlPedido(supabase, u, id);
+    if (ajeno) return { error: ajeno };
     const { data } = await supabase
       .from("despacho_pedidos_inventario")
       .update({ estado: "en_proceso", en_proceso_en: new Date().toISOString(), responsable_id: u.id, responsable_nombre: nombreDe(u) })
@@ -1150,6 +1165,8 @@ export async function volverASolicitudPedido(id: string): Promise<Resultado> {
   return conPermiso(MODULO_INVENTARIO, async (u) => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     const supabase = createServiceClient();
+    const ajeno = await sinAccesoAlPedido(supabase, u, id);
+    if (ajeno) return { error: ajeno };
     const { data } = await supabase
       .from("despacho_pedidos_inventario")
       .update({ estado: "solicitud", en_proceso_en: null, responsable_id: null, responsable_nombre: null })
@@ -1168,6 +1185,8 @@ export async function reabrirPedidoInventario(id: string): Promise<Resultado> {
   return conPermiso(MODULO_DESPACHO, async (u) => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     const supabase = createServiceClient();
+    const ajeno = await sinAccesoAlPedido(supabase, u, id);
+    if (ajeno) return { error: ajeno };
     const { data } = await supabase
       .from("despacho_pedidos_inventario")
       .update({ estado: "solicitud", cancelado_en: null })
@@ -1192,6 +1211,8 @@ export async function archivarPedidoInventario(id: string, archivar = true): Pro
   const hacer = async (u: UsuarioActual): Promise<Resultado> => {
     if (!ES_UUID(id)) return { error: "Pedido no válido." };
     const supabase = createServiceClient();
+    const ajeno = await sinAccesoAlPedido(supabase, u, id);
+    if (ajeno) return { error: ajeno };
     const cambio = archivar ? { archivado_en: new Date().toISOString(), archivado_por: u.id, archivado_por_nombre: nombreDe(u) } : { archivado_en: null, archivado_por: null, archivado_por_nombre: null };
     const base = supabase.from("despacho_pedidos_inventario").update(cambio).eq("id", id);
     const { data, error } = await (archivar ? base.in("estado", ["recibido", "cancelado"]).is("archivado_en", null) : base.not("archivado_en", "is", null)).select("numero, estado");

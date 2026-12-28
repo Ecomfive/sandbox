@@ -551,6 +551,9 @@ export function leerConsignacion(codigo: string): { referencia: string | null; f
   return { referencia, fecha };
 }
 
+/** La huella de un pago de Servientrega sale de su guía: el servidor la vuelve a calcular y no usa la que manda el navegador. */
+export const huellaDeServientrega = (guia: string) => `${huella(`servientrega|${guia}`)}#1`;
+
 /** Una fila por huella: la última que vino. */
 export function sinRepetir<T extends { huella: string }>(filas: readonly T[]): T[] {
   return [...new Map(filas.map((f) => [f.huella, f])).values()];
@@ -620,7 +623,7 @@ function leerServientrega(hoja: string, filas: Celda[][]): HojaLeida {
       comision: 0,
       anulada: false,
       estado_excel: null,
-      huella: `${huella(`servientrega|${guia}`)}#1`,
+      huella: huellaDeServientrega(guia),
       enlace: enlaceServientrega(texto(f[una(col, "CONSULTA COMPROBANTE WEB") ?? -1])),
     });
     if (orden) {

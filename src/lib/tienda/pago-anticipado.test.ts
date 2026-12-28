@@ -107,3 +107,12 @@ test("la fila del repartidor: todo, parte o nada", () => {
   assert.equal(prepagoDeFila({ ...FILA, formaPago: "CAMBIO" }, ["z"], pagados, espera), null);
   assert.equal(prepagoDeFila({ estado: "ENTREGADO", formaPago: "EFECTIVO", cobrado: 20 }, ["z"], pagados, espera), null);
 });
+
+test("un adelantado «Pagado» en Shopify y sin etiquetas de pago sigue esperando a Conciliación", () => {
+  const suelto = { ...PAGO, pago_anticipado_en: EN, estado_pago: "PAID", etiquetas: "CONFIRMADO, CIUDAD" };
+  assert.deepEqual([esperaPago(suelto), noSeCobra(suelto)], [true, false]);
+  // Y «no acreditado» no se le quita a mano, esté o no pagado en Shopify; quien concilia sí puede.
+  assert.match(cambioDeDineroBloqueado([], ["No acreditado"], false, "PENDING", true)!, /Conciliación/);
+  assert.equal(cambioDeDineroBloqueado([], ["no acreditado"], false, "PENDING"), null);
+  assert.equal(cambioDeDineroBloqueado([], ["no acreditado"], true, "PENDING", true), null);
+});

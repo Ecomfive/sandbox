@@ -42,6 +42,16 @@ export const LIMITES = {
   /** Llamar con Zadarma (28 dic 2026): cada llamada gasta saldo de la empresa. Una asesora no llega a esto en un día de trabajo. */
   llamarHora: { ventana: 60 * 60, maximo: 60 },
   llamarDia: { ventana: 24 * 60 * 60, maximo: 300 },
+  /** Lo que gasta en IA cada persona en Testing Lab (28 dic 2026): buscar 10 videos (hasta 70 por búsqueda), leer un video, textos e imágenes de landing y costo en Alibaba. */
+  buscarVideos: { ventana: 60 * 60, maximo: 30 },
+  leerVideoIa: { ventana: 60 * 60, maximo: 150 },
+  landingIa: { ventana: 60 * 60, maximo: 80 },
+  costoAlibaba: { ventana: 60 * 60, maximo: 60 },
+  /** Permisos para subir un video de ejemplo (hasta 100 MB cada uno). */
+  subirEjemplo: { ventana: 60 * 60, maximo: 30 },
+  /** Abrir una conversación con una plantilla de WhatsApp: cada una se cobra, y demasiadas pueden bloquear el número. */
+  iniciarChatHora: { ventana: 60 * 60, maximo: 60 },
+  iniciarChatDia: { ventana: 24 * 60 * 60, maximo: 300 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },

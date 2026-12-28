@@ -37,7 +37,7 @@ export async function etiquetasParaEditar(ordenId: string): Promise<EtiquetasPar
   const tienda = p.tienda ? { id: p.tienda.id as string, nombre: p.tienda.nombre as string, estado: p.tienda.estado as string } : null;
   const esc = await escrituraDeOrden(p.supabase, tienda, (p.o.unidad_id as string | null) ?? null, p.unidad.pais_id, (p.o.numero as string | null) ?? null, actuales);
   const escribe = edita(usuario, MODULOS);
-  const fijas = etiquetasFijas(edita(usuario, modulosQueAcreditan(!!p.o.pago_anticipado_en)), (p.o.estado_pago as string | null) ?? null);
+  const fijas = etiquetasFijas(edita(usuario, modulosQueAcreditan(!!p.o.pago_anticipado_en)), (p.o.estado_pago as string | null) ?? null, !!p.o.pago_anticipado_en);
   return { etiquetas: etiquetasDe(actuales), sugeridas: escribe ? esc.sugeridas : [], fijas, activa: esc.activa && escribe, motivo: escribe ? esc.motivo : "Tu rol solo puede leer los pedidos.", estadoEntrega: (p.o.estado_entrega as string | null) ?? null };
 }
 
@@ -76,7 +76,7 @@ export async function cambiarEtiquetasPedido(ordenId: string, agregarCrudo: unkn
     await supabase.from("ven_ordenes").update({ etiquetas: antes.join(", ") }).eq("id", o.id);
     return { ok: true, etiquetas: antes };
   }
-  const bloqueo = cambioDeDineroBloqueado(plan.agregar, plan.quitar, edita(usuario, modulosQueAcreditan(!!o.pago_anticipado_en)), (o.estado_pago as string | null) ?? null);
+  const bloqueo = cambioDeDineroBloqueado(plan.agregar, plan.quitar, edita(usuario, modulosQueAcreditan(!!o.pago_anticipado_en)), (o.estado_pago as string | null) ?? null, !!o.pago_anticipado_en);
   if (bloqueo) return { error: bloqueo };
   // Cancelar un pedido no es un cambio de etiquetas: «Cancelar pedido» lo cancela de verdad (17 dic 2026, Kenku #2813).
   const sinCancelar = bloqueoDeCancelarConEtiquetas(plan.agregar, o.estado_entrega as string | null);

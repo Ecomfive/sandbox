@@ -249,7 +249,9 @@ export async function cambiarActivoUsuario(formData: FormData): Promise<{ error?
 
   if (activo) {
     // Una cuenta eliminada (aunque conserve su historial) no se reactiva.
-    if (await estaEliminada(supabase, id)) return { error: "Esta cuenta ya se eliminó y no se puede reactivar." };
+    const eliminada = await estaEliminada(supabase, id).catch(() => null);
+    if (eliminada === null) return { error: "No se pudo comprobar la cuenta. Inténtalo de nuevo." };
+    if (eliminada) return { error: "Esta cuenta ya se eliminó y no se puede reactivar." };
     const desbloqueo = await bloquearIngreso(id, false);
     if (desbloqueo.error) return { error: `No se pudo reactivar: ${desbloqueo.error}. Inténtalo de nuevo.` };
   }
@@ -289,7 +291,9 @@ export async function eliminarUsuario(formData: FormData): Promise<{ error?: str
   const { data: perfil } = await supabase.from("perfiles").select("nombre, email, activo").eq("id", id).maybeSingle();
   if (!perfil) return { error: "No se encontró a la persona." };
   if (perfil.activo !== false) return { error: "Suspéndela primero: eliminar no se puede deshacer." };
-  if (await estaEliminada(supabase, id)) return { error: "Esta cuenta ya se eliminó." };
+  // Marcada pero con el acceso a medio quitar (falló Supabase Auth): volver a pulsar «Eliminar» termina lo que faltó (28 dic 2026).
+  const yaMarcada = await estaEliminada(supabase, id).catch(() => null);
+  if (yaMarcada === null) return { error: "No se pudo comprobar la cuenta. Inténtalo de nuevo." };
 
   const detalle = `${perfil.nombre ?? "Sin nombre"} <${perfil.email}>`;
   const borrada = await supabase.auth.admin.deleteUser(id);
@@ -302,7 +306,7 @@ export async function eliminarUsuario(formData: FormData): Promise<{ error?: str
 
   const r = await eliminarConservandoHistorial(supabase, id, { nombre: perfil.nombre as string | null, email: perfil.email as string }, usuario.nombre || usuario.email);
   if (r.error) return { error: r.error };
-  await registrarAuditoria({ accion: "eliminar_usuario", entidad: "perfiles", entidadId: id, detalle: `${detalle}: eliminada conservando su historial` });
+  await registrarAuditoria({ accion: "eliminar_usuario", entidad: "perfiles", entidadId: id, detalle: `${detalle}: ${yaMarcada ? "se terminó de quitar su acceso" : "eliminada conservando su historial"}` });
   revalidatePath("/usuarios");
   return { conservada: true };
 }

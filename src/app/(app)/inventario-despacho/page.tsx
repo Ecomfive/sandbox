@@ -31,7 +31,7 @@ export default async function ResponderCuantoHayPage({ searchParams }: { searchP
   const tiendas = [...tiendasDePersona(await cargarTiendasCuantoHay(supabase), permitidas, (t) => t.unidadId), ...(permitidas === null ? [{ ...PROVEEDURIA, unidadId: null }] : [])];
   const suyas = new Set(tiendas.map((t) => t.id));
   const tiendaElegida = typeof sp.tienda === "string" && tiendas.some((t) => t.id === sp.tienda) ? sp.tienda : null;
-  const [todas, todasAbiertas] = await Promise.all([cargarPreguntasDespacho(supabase, respondidas, tiendas), contarAbiertas(supabase)]);
+  const [todas, todasAbiertas] = await Promise.all([cargarPreguntasDespacho(supabase, respondidas, tiendas, usuario.paisesPermitidos), contarAbiertas(supabase)]);
   const { faltaMigracion } = todas;
   const preguntas = permitidas ? todas.preguntas.filter((p) => suyas.has(p.tiendaId)) : todas.preguntas;
   const abiertas = permitidas ? Object.fromEntries(Object.entries(todasAbiertas).filter(([id]) => suyas.has(id))) : todasAbiertas;

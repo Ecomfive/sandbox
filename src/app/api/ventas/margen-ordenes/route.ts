@@ -2,6 +2,7 @@ import { enDolares, tasasDeOrdenes } from "@/lib/ventas/en-dolares";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
+import { soloDeUnidades, unidadesDeSusPaises } from "@/lib/ventas/unidades-de-sus-paises";
 import { csvMargen, PASARELA_TARJETA, reporteMargen, type CostosCobro } from "@/lib/ventas/reporte-margen";
 import { hoyPanama } from "@/lib/af4/fecha";
 
@@ -13,12 +14,12 @@ export async function GET() {
     return new Response("Sin acceso", { status: 403 });
   }
   const db = createServiceClient();
+  const unidades = await unidadesDeSusPaises(db, usuario.paisesPermitidos);
   const desde = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
-  const { data: ordenes } = await db
-    .from("ven_ordenes")
-    .select("id, numero, fecha, total, envio, costo_envio, metodo_pago, repartidor_id, unidad_id")
-    .eq("fase", "entregada")
-    .gte("fecha", desde)
+  const { data: ordenes } = await soloDeUnidades(
+    db.from("ven_ordenes").select("id, numero, fecha, total, envio, costo_envio, metodo_pago, repartidor_id, unidad_id").eq("fase", "entregada").gte("fecha", desde),
+    unidades,
+  )
     .limit(20000);
   const tasas = await tasasDeOrdenes(db, { desde });
   const ids = (ordenes ?? []).map((o) => String(o.id));

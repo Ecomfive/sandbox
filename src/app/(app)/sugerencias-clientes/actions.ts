@@ -1,5 +1,7 @@
 "use server";
 
+import { filasDePaisesVisibles, idsPaisesPermitidos } from "@/lib/seguridad/fila-pais";
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoriaLote } from "@/lib/auditoria";
@@ -138,6 +140,8 @@ export async function cambiarEstadoSugerencia(ids: string[], estado: string): Pr
     .select("id, codigo, nombre, estado, foto_url, notas, categoria, pais_id, seleccion_id, dropshippers(codigo, nombre)")
     .in("id", ids);
   if (errorLeer) return { error: "No se pudieron leer las sugerencias. ¿Ya se corrió la migración 0109?" };
+  const paises = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
+  if (filasDePaisesVisibles((actuales ?? []) as { pais_id: string | null }[], paises).length !== (actuales ?? []).length) return { error: SIN_ACCESO_PAIS };
   const yaSeleccionadas = (actuales ?? []).filter((s) => s.estado === "seleccionado" && estado !== "seleccionado");
   if (yaSeleccionadas.length) return { error: `${yaSeleccionadas.map((s) => s.codigo).join(", ")} ya pasó a Selección: su recorrido sigue allí.` };
   const cambian = (actuales ?? []).filter((s) => s.estado !== estado);

@@ -1,6 +1,8 @@
 "use server";
 
-import { sinAccesoATiendas } from "@/lib/tienda/acceso";
+import { sinAccesoATiendas as sinAccesoPorTienda } from "@/lib/tienda/acceso";
+import { filaDePaisPermitida } from "@/lib/seguridad/fila-pais";
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -11,6 +13,12 @@ import { aplicarVinculosDeTienda, completarLineas, quitarVinculoDeLineas, traerP
 import { accesoDeApp, appDeTienda, olvidarAcceso } from "@/lib/tienda/shopify-app";
 import type { CambioSku } from "@/lib/tienda/sku-shopify";
 import { aplicarCambiosSku, confirmarUnionesAutomaticas, deshacerCambioSku, FALTA_MIGRACION_SKU, revisarSkuDeTienda, sincronizarSkuAutomatico } from "@/lib/tienda/sku-shopify-datos";
+
+/** Error si alguna de estas tiendas es de un país o de una tienda que la persona no ve (el país, desde el 28 dic 2026). */
+async function sinAccesoATiendas(supabase: ReturnType<typeof createServiceClient>, paises: string[] | null, tiendaIds: string[]): Promise<string | null> {
+  if (paises !== null) for (const id of new Set(tiendaIds)) if (!(await filaDePaisPermitida(supabase, paises, "tiendas", id))) return SIN_ACCESO_PAIS;
+  return sinAccesoPorTienda(supabase, tiendaIds);
+}
 
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
@@ -29,7 +37,7 @@ export async function vincularVariante(varianteId: string, skuId: string | null)
   const { data: antes } = await supabase.from("tienda_variantes").select("tienda_id, sku, sku_maestro_id").eq("id", varianteId).maybeSingle();
   // Solo variantes de las tiendas de la persona (17 nov 2026).
   if (antes) {
-    const sinAcceso = await sinAccesoATiendas(supabase, [antes.tienda_id as string]);
+    const sinAcceso = await sinAccesoATiendas(supabase, usuario.paisesPermitidos, [antes.tienda_id as string]);
     if (sinAcceso) return { error: sinAcceso };
   }
   const { error } = await supabase
@@ -62,7 +70,7 @@ export async function vincularVariantesEnBloque(pares: { varianteId: string; sku
   const validos = new Set((existen ?? []).map((x) => x.id as string));
   // Solo variantes de las tiendas de la persona (17 nov 2026).
   const { data: deVariantes } = await supabase.from("tienda_variantes").select("tienda_id").in("id", [...new Set(pares.map((p) => p.varianteId))]);
-  const sinAcceso = await sinAccesoATiendas(supabase, (deVariantes ?? []).map((v) => v.tienda_id as string));
+  const sinAcceso = await sinAccesoATiendas(supabase, usuario.paisesPermitidos, (deVariantes ?? []).map((v) => v.tienda_id as string));
   if (sinAcceso) return { error: sinAcceso };
   const ahora = new Date().toISOString();
   let hechas = 0;
@@ -90,13 +98,13 @@ export async function vincularVariantesEnBloque(pares: { varianteId: string; sku
  * modificar Productos de Shopify. La unión con nuestros productos no se toca.
  */
 export async function traerProductosShopify(tiendaId: string): Promise<{ error?: string; resumen?: string }> {
-  await requireModuloEscritura("tienda-productos");
+  const usuario = await requireModuloEscritura("tienda-productos");
   if (!uuid(tiendaId)) return { error: "Tienda no válida." };
   const supabase = createServiceClient();
   const { data: t } = await supabase.from("tiendas").select("id, nombre, estado").eq("id", tiendaId).maybeSingle();
   if (!t) return { error: "La tienda ya no existe." };
   if (t.estado !== "conectada") return { error: `${t.nombre} todavía no está conectada a Shopify.` };
-  const sinAcceso = await sinAccesoATiendas(supabase, [t.id as string]);
+  const sinAcceso = await sinAccesoATiendas(supabase, usuario.paisesPermitidos, [t.id as string]);
   if (sinAcceso) return { error: sinAcceso };
   try {
     const r = await traerProductosTienda(supabase, { id: t.id as string, nombre: t.nombre as string });
@@ -118,7 +126,7 @@ export async function marcarNoFisico(varianteId: string, noFisico: boolean): Pro
   const supabase = createServiceClient();
   const { data: v } = await supabase.from("tienda_variantes").select("tienda_id").eq("id", varianteId).maybeSingle();
   if (v) {
-    const sinAcceso = await sinAccesoATiendas(supabase, [v.tienda_id as string]);
+    const sinAcceso = await sinAccesoATiendas(supabase, usuario.paisesPermitidos, [v.tienda_id as string]);
     if (sinAcceso) return { error: sinAcceso };
   }
   const { error } = await supabase
@@ -148,13 +156,13 @@ function escribirSkuDeLasUnidas(varianteIds: string[]): void {
 }
 
 /** La tienda conectada, si es de las de la persona. */
-async function tiendaConectada(tiendaId: string): Promise<{ error: string } | { supabase: ReturnType<typeof createServiceClient>; tienda: { id: string; nombre: string } }> {
+async function tiendaConectada(usuario: { paisesPermitidos: string[] | null }, tiendaId: string): Promise<{ error: string } | { supabase: ReturnType<typeof createServiceClient>; tienda: { id: string; nombre: string } }> {
   if (!uuid(tiendaId)) return { error: "Tienda no válida." };
   const supabase = createServiceClient();
   const { data: t } = await supabase.from("tiendas").select("id, nombre, estado").eq("id", tiendaId).maybeSingle();
   if (!t) return { error: "La tienda ya no existe." };
   if (t.estado !== "conectada") return { error: `${t.nombre} todavía no está conectada a Shopify.` };
-  const sinAcceso = await sinAccesoATiendas(supabase, [t.id as string]);
+  const sinAcceso = await sinAccesoATiendas(supabase, usuario.paisesPermitidos, [t.id as string]);
   if (sinAcceso) return { error: sinAcceso };
   return { supabase, tienda: { id: t.id as string, nombre: t.nombre as string } };
 }
@@ -169,8 +177,8 @@ const mensaje = (e: unknown) => (e instanceof Error ? e.message : "No se pudo.")
 
 /** Qué SKU y códigos de barras le faltan hoy a la tienda. Solo lee. */
 export async function revisarSkuShopify(tiendaId: string): Promise<{ error?: string; cambios?: CambioSku[]; activas?: number; sinUnir?: number; puedeEscribir?: boolean }> {
-  await requireModulo("tienda-productos");
-  const c = await tiendaConectada(tiendaId);
+  const usuario = await requireModulo("tienda-productos");
+  const c = await tiendaConectada(usuario, tiendaId);
   if ("error" in c) return { error: c.error };
   try {
     return await revisarSkuDeTienda(c.supabase, c.tienda);
@@ -184,7 +192,7 @@ export async function aplicarSkuShopify(tiendaId: string, varianteIds: number[])
   const usuario = await administrador();
   if (!usuario) return { error: SOLO_ADMIN };
   if (!Array.isArray(varianteIds) || !varianteIds.length || varianteIds.length > 1000 || varianteIds.some((n) => !Number.isSafeInteger(n))) return { error: "Marca al menos una variante." };
-  const c = await tiendaConectada(tiendaId);
+  const c = await tiendaConectada(usuario, tiendaId);
   if ("error" in c) return { error: c.error };
   try {
     const revision = await revisarSkuDeTienda(c.supabase, c.tienda);
@@ -203,7 +211,7 @@ export async function deshacerSkuShopify(tiendaId: string, cambioId: string): Pr
   const usuario = await administrador();
   if (!usuario) return { error: SOLO_ADMIN };
   if (!uuid(cambioId)) return { error: "Datos no válidos." };
-  const c = await tiendaConectada(tiendaId);
+  const c = await tiendaConectada(usuario, tiendaId);
   if ("error" in c) return { error: c.error };
   try {
     const r = await deshacerCambioSku(c.supabase, c.tienda, cambioId, { id: usuario.id, nombre: usuario.nombre ?? usuario.email ?? "Administrador" });
@@ -217,8 +225,9 @@ export async function deshacerSkuShopify(tiendaId: string, cambioId: string): Pr
 
 /** Enciende o apaga el automático de una tienda. Para encenderlo, Shopify tiene que haberle dado a la app el permiso de productos. */
 export async function cambiarSkuAutomatico(tiendaId: string, encender: boolean): Promise<{ error?: string; resumen?: string }> {
-  if (!(await administrador())) return { error: SOLO_ADMIN };
-  const c = await tiendaConectada(tiendaId);
+  const usuario = await administrador();
+  if (!usuario) return { error: SOLO_ADMIN };
+  const c = await tiendaConectada(usuario, tiendaId);
   if ("error" in c) return { error: c.error };
   if (encender) {
     const app = await appDeTienda(c.tienda.nombre);
@@ -242,10 +251,10 @@ export async function cambiarSkuAutomatico(tiendaId: string, encender: boolean):
 
 /** «Está bien» en las uniones que hizo el sistema solo: la persona las comprobó y salen de la lista. */
 export async function confirmarUniones(tiendaId: string, varianteIds: string[]): Promise<{ error?: string }> {
-  await requireModuloEscritura("tienda-productos");
+  const usuario = await requireModuloEscritura("tienda-productos");
   if (!uuid(tiendaId) || !Array.isArray(varianteIds) || varianteIds.length > 200 || !varianteIds.every(uuid)) return { error: "Datos no válidos." };
   const supabase = createServiceClient();
-  const sinAcceso = await sinAccesoATiendas(supabase, [tiendaId]);
+  const sinAcceso = await sinAccesoATiendas(supabase, usuario.paisesPermitidos, [tiendaId]);
   if (sinAcceso) return { error: sinAcceso };
   await confirmarUnionesAutomaticas(supabase, tiendaId, varianteIds);
   revalidatePath("/tienda-tiendas/productos");

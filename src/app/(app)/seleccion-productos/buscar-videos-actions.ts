@@ -1,5 +1,6 @@
 "use server";
 
+import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguridad/limite";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -37,6 +38,7 @@ export async function prepararBusquedaVideos(id: string): Promise<{ terminos: Te
   const r = await leer(usuario.paisesPermitidos, id);
   if ("error" in r) return { error: r.error as string };
   if (r.busqueda?.estado === "procesando") return { error: "Ya se están revisando los videos de este producto." };
+  if (!(await limitar(claveLimite("buscar-videos-palabras", usuario.id), LIMITES.buscarVideos))) return { error: DEMASIADAS_ACCIONES };
   return { terminos: await proponerTerminos(r.fila.nombre as string, r.fila.foto_url as string | null, usuario) };
 }
 
@@ -46,6 +48,7 @@ export async function crearBusquedaVideos(id: string, datos: { terminos: unknown
   const r = await leer(usuario.paisesPermitidos, id);
   if ("error" in r) return { error: r.error as string };
   if (r.busqueda?.estado === "procesando") return { error: "Ya se están revisando los videos de este producto." };
+  if (!(await limitar(claveLimite("buscar-videos", usuario.id), LIMITES.buscarVideos))) return { error: DEMASIADAS_ACCIONES };
   const { supabase } = r;
   const terminos = validarTerminos(datos?.terminos, r.fila.nombre as string);
   const videos = (Array.isArray(datos?.videos) ? datos.videos.slice(0, 400) : []).map(validarVideoLeido).filter((v): v is VideoLeido => !!v);

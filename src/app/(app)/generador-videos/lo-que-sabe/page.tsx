@@ -2,6 +2,7 @@ import { EtiquetaMiga } from "@/components/migas/etiqueta-miga";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cargarComun, computadoraDe } from "../datos";
 import { FaltaMigracion, GastoMes } from "../piezas";
@@ -32,7 +33,7 @@ export default async function LoQueSabePage() {
       <div className="flex justify-end">
         <GastoMes gasto={comun.gasto} />
       </div>
-      <PanelSabe estilos={comun.estilos} reglas={(reglas ?? []) as { id: string; texto: string }[]} gasto={comun.gasto} computadora={computadora} puedeEscribir={!usuario.modulosSoloLectura.includes("generador-videos")} />
+      <PanelSabe estilos={comun.estilos} reglas={(reglas ?? []) as { id: string; texto: string }[]} gasto={comun.gasto} computadora={computadora} puedeEscribir={!usuario.modulosSoloLectura.includes("generador-videos")} cambiaTopes={esAdministrador(usuario) && !usuario.modulosSoloLectura.includes("generador-videos")} />
     </Pagina>
   );
 }

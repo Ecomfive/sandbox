@@ -15,9 +15,17 @@ const ultimaVez = new Map<string, number>();
 const DIA = 86400000;
 export const cola8 = (t: string | null | undefined) => String(t ?? "").replace(/\D/g, "").slice(-8);
 
+/** Un pedido encontrado por el teléfono de su cliente, con su tienda (`fin_unidades`) para saber quién lo puede ver. */
+export interface PedidoDeTelefono {
+  id: string;
+  numero: string;
+  fecha: number;
+  unidadId?: string | null;
+}
+
 /** Los pedidos del país por los últimos 8 dígitos del teléfono (los de los últimos 120 días), para saber de qué pedido es cada llamada. */
-export async function pedidosPorTelefono(supabase: SupabaseClient, codigoPais: string, colas: Set<string>): Promise<Map<string, { id: string; numero: string; fecha: number }[]>> {
-  const mapa = new Map<string, { id: string; numero: string; fecha: number }[]>();
+export async function pedidosPorTelefono(supabase: SupabaseClient, codigoPais: string, colas: Set<string>): Promise<Map<string, PedidoDeTelefono[]>> {
+  const mapa = new Map<string, PedidoDeTelefono[]>();
   if (!colas.size) return mapa;
   const { data: pais } = await supabase.from("paises").select("id").eq("codigo", codigoPais).maybeSingle();
   if (!pais) return mapa;
@@ -25,7 +33,7 @@ export async function pedidosPorTelefono(supabase: SupabaseClient, codigoPais: s
   for (let pagina = 0; pagina < 15; pagina++) {
     const { data, error } = await supabase
       .from("ven_ordenes")
-      .select("id, numero, fecha, fin_unidades!inner(pais_id, clase), ven_ordenes_clientes!inner(telefono)")
+      .select("id, numero, fecha, unidad_id, fin_unidades!inner(pais_id, clase), ven_ordenes_clientes!inner(telefono)")
       .eq("fin_unidades.pais_id", pais.id)
       .eq("fin_unidades.clase", "tienda")
       .gte("fecha", desde)
@@ -37,7 +45,7 @@ export async function pedidosPorTelefono(supabase: SupabaseClient, codigoPais: s
       const k = cola8(c?.telefono);
       if (k.length < 8 || !colas.has(k)) continue;
       const lista = mapa.get(k) ?? [];
-      lista.push({ id: o.id as string, numero: String(o.numero ?? "").replace(/^#+/, ""), fecha: Date.parse(String(o.fecha)) || 0 });
+      lista.push({ id: o.id as string, numero: String(o.numero ?? "").replace(/^#+/, ""), fecha: Date.parse(String(o.fecha)) || 0, unidadId: (o.unidad_id as string | null) ?? null });
       mapa.set(k, lista);
     }
     if (data.length < 1000) break;
@@ -46,7 +54,7 @@ export async function pedidosPorTelefono(supabase: SupabaseClient, codigoPais: s
 }
 
 /** El pedido de una llamada: el último que hizo ese número antes de la llamada (o el primero después, si la llamada fue antes). */
-export function pedidoDeLlamada(pedidos: { id: string; numero: string; fecha: number }[] | undefined, instante: number) {
+export function pedidoDeLlamada(pedidos: PedidoDeTelefono[] | undefined, instante: number) {
   if (!pedidos?.length) return null;
   const antes = pedidos.filter((p) => p.fecha <= instante).sort((a, b) => b.fecha - a.fecha);
   return antes[0] ?? [...pedidos].sort((a, b) => a.fecha - b.fecha)[0];

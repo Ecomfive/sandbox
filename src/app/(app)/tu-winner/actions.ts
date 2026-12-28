@@ -1,5 +1,6 @@
 "use server";
 
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -117,6 +118,8 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
     supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "tu_winner" }),
   ]);
   if (!paisFila) return { error: `El país ${pais} no está en Configuración › Países.` };
+  const paisSeleccion = await paisParaSeleccion(supabase, u.paisesPermitidos, paisFila.id as string);
+  if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
   if (errCodigo || !codigo) return { error: "No se pudo dar el código TW. ¿Ya se corrió la migración 0104?" };
   const moneda = monedaDePais(pais);
   // 15 dic 2026 (Hernán): a Selección solo va lo que no tenemos; lo que ya está en Producto, se compró, se publica o se testeó no entra.
@@ -128,7 +131,7 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
     .from("wms_seleccion_productos")
     .insert({
       // Todo cae en el mismo panel (Panamá); de qué país vino queda en `tuwinner_clave`.
-      pais_id: await paisParaSeleccion(supabase, u.paisesPermitidos, paisFila.id as string),
+      pais_id: paisSeleccion,
       nombre: p.nombre,
       estado: "seleccionado",
       fuente: "tu_winner",

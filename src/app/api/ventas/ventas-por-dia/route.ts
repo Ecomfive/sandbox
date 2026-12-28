@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
+import { soloDeUnidades, unidadesDeSusPaises } from "@/lib/ventas/unidades-de-sus-paises";
 import { csvDias, reporteDias } from "@/lib/ventas/reporte-dias";
 import { hoyPanama } from "@/lib/af4/fecha";
 
@@ -17,8 +18,9 @@ export async function GET() {
   const hoy = hoyPanama();
   const desde = new Date(new Date(`${hoy}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10);
   const supabase = createServiceClient();
+  const unidades = await unidadesDeSusPaises(supabase, usuario.paisesPermitidos);
   const [{ data, error }, tasas] = await Promise.all([
-    supabase.from("ven_ordenes").select("id, fecha, fase, total").gte("fecha", desde).limit(50000),
+    soloDeUnidades(supabase.from("ven_ordenes").select("id, fecha, fase, total").gte("fecha", desde), unidades).limit(50000),
     tasasDeOrdenes(supabase, { desde }),
   ]);
   if (error) return new NextResponse("No se pudieron leer las órdenes.", { status: 500 });

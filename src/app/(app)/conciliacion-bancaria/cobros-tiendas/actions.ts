@@ -10,9 +10,11 @@ import { COLUMNAS_PAGO, esperaPago, textoNoAparece, type PagoDePedido } from "@/
 import { abrirComprobante, acreditarSiguientes, buscarDeAsesores, deshacerLinea, leerComprobantes, pagarEnShopify, reintentarComprobante } from "@/lib/conciliacion/cobros-tiendas-servidor";
 import { guardarLineas, TAMANO_LOTE, validarCobro, validarLinea } from "@/lib/conciliacion/guardar";
 import type { CobroLeido, FormatoHoja, LineaLeida } from "@/lib/conciliacion/leer-excel";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { origenDeArchivo } from "@/lib/finanzas/guardar-libro";
 import { esResponsable } from "@/lib/reporteria/cobros";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 
 // Conciliación bancaria › Cobros de tiendas (26 dic 2026). Cada paso largo va por partes: la pantalla llama una y otra vez y muestra el avance.
@@ -38,6 +40,8 @@ async function entrar(): Promise<Falla | Contexto> {
   const { tiendas, cuentas } = await tiendasYCuentas(supabase);
   const a = await exigirAcceso({ modulo: MODULO_COBROS, escritura: true, unidades: tiendas.length ? tiendas.map((t) => t.id) : [null] });
   if (a.error !== undefined) return { error: a.error };
+  // Las cuentas y las tiendas son de Panamá: igual que la página.
+  if (!puedeVerPais(a.usuario.paisesPermitidos, "PA")) return { error: SIN_ACCESO_PAIS };
   return { usuario: a.usuario, quien: { id: a.usuario.id, nombre: a.usuario.nombre || a.usuario.email || "—" }, supabase, tiendas, cuentas };
 }
 
@@ -400,6 +404,8 @@ export async function verComprobanteCobro(id: string): Promise<Falla | { url: st
   const { tiendas } = await tiendasYCuentas(supabase);
   const a = await exigirAcceso({ modulo: MODULO_COBROS, unidades: tiendas.length ? tiendas.map((t) => t.id) : [null] });
   if (a.error !== undefined) return { error: a.error };
+  // Las cuentas y las tiendas son de Panamá: igual que la página.
+  if (!puedeVerPais(a.usuario.paisesPermitidos, "PA")) return { error: SIN_ACCESO_PAIS };
   if (!UUID.test(String(id))) return { error: "Comprobante no válido." };
   try {
     const { data } = await supabase.from("cob_comprobantes").select("fuente").eq("id", id).maybeSingle();

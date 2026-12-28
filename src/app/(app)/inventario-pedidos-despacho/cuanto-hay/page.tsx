@@ -24,7 +24,7 @@ export default async function PreguntarCuantoHayPage() {
   const [todas, permitidas, opciones] = await Promise.all([cargarTiendasCuantoHay(supabase), cargarTiendasPermitidas(), obtenerOpcionesSkuMaestro(supabase)]);
   // Quien ve toda la empresa también pregunta para Proveeduría (sin tienda; 19 nov 2026, migración 0336), y va primero.
   const tiendas = [...(permitidas === null ? [PROVEEDURIA] : []), ...tiendasDePersona(todas, permitidas, (t) => t.unidadId)];
-  const { preguntas, faltaMigracion } = await cargarPreguntasDeTienda(supabase, usuario.id, todas);
+  const { preguntas, faltaMigracion } = await cargarPreguntasDeTienda(supabase, usuario.id, todas, usuario.paisesPermitidos);
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Mercancía existente" oculto>

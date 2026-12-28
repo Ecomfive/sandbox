@@ -1,5 +1,6 @@
 "use server";
 
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
@@ -179,13 +180,15 @@ export async function enviarASeleccion(ids: string[]): Promise<{ error?: string;
     if (!prov) continue;
     const pais = paisId.get(prov.pais);
     if (!pais) return { error: `El país del proveedor (${prov.pais.toUpperCase()}) no está en Configuración › Países.` };
+    const paisSeleccion = await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais);
+    if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
     const { data: codigo, error: errorCodigo } = await supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "scraping_proveedores" });
     if (errorCodigo || !codigo) return { error: "No se pudo dar el código SP. ¿Ya se corrió la migración 0104?" };
     const moneda = monedaDePais(prov.pais);
     const visto = yaTuvimos(p.nombre, p.foto_huella, indice);
     filas.push({
       // Todo cae en el mismo panel (Panamá); el país del proveedor queda en su producto de Scraping.
-      pais_id: await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais),
+      pais_id: paisSeleccion,
       nombre: p.nombre,
       estado: visto ? "descartado" : "seleccionado",
       motivo_descarte: visto ? motivoYaVisto(visto) : null,

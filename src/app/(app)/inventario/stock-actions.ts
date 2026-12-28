@@ -696,8 +696,9 @@ async function planearBajaTotal(supabase: ReturnType<typeof createServiceClient>
   for (const id of bodegaIds) {
     const b = infoBodega.get(id);
     if (!b) continue;
-    if (b.tipo !== "propia") permiso.set(id, "Es una bodega de plataforma: su stock no se cambia aquí.");
-    else if (!(await puedeVerBodega(supabase, usuario.paisesPermitidos, id))) permiso.set(id, "No tienes acceso al país de esa bodega.");
+    // Una bodega de un país que la persona no ve no sale ni en la vista previa: ni su nombre ni su stock (28 dic 2026).
+    if (!(await puedeVerBodega(supabase, usuario.paisesPermitidos, id))) infoBodega.delete(id);
+    else if (b.tipo !== "propia") permiso.set(id, "Es una bodega de plataforma: su stock no se cambia aquí.");
     else permiso.set(id, bloqueoDeBodega(alcanceInventario(usuario), b) ?? (puedeMoverAMano("salida", b.pais, autorizadaParaSalidaManual(usuario)) ? null : SOLO_ADMIN_MOVIMIENTO));
   }
 

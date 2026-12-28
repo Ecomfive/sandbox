@@ -26,7 +26,7 @@ export default async function LlamadasPage() {
       </EncabezadoPagina>
       {/* Arriba la central y la llamada de prueba; abajo el registro, que es largo y se pliega (19 dic 2026, pedido de Hernán). */}
       <div className="grid items-start gap-5 lg:grid-cols-3">
-        <ConexionZadarma pais={pais.nombre} />
+        {esAdministrador(usuario) && <ConexionZadarma pais={pais.nombre} />}
         <section className="rounded-2xl border border-border bg-card p-4 text-sm">
           <ModoDeLlamar />
         </section>

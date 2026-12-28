@@ -1,5 +1,6 @@
 "use server";
 
+import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguridad/limite";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
@@ -178,6 +179,7 @@ export async function leerVideoDeLanding(id: string, omitir: string[] = []): Pro
   const leidos = datos.videos.filter((v) => v.analisis).length;
   const v = faltan[0];
   if (!v) return { total, leidos, quedan: 0 };
+  if (!(await limitar(claveLimite("leer-video-ia", usuario.id), LIMITES.leerVideoIa))) return { error: DEMASIADAS_ACCIONES };
 
   const supabase = createServiceClient();
   const { data: archivo } = await supabase.storage.from("testing-videos").download(v.archivo);
@@ -215,6 +217,7 @@ export async function escribirTextosDeVideos(id: string): Promise<{ error?: stri
   const elegido = anguloDeVideos(videos);
   if (!elegido) return { error: "No se pudo leer ninguno de los videos elegidos. Vuelve a intentar." };
   if (!(await proveedorTexto())) return { error: SIN_IA };
+  if (!(await limitar(claveLimite("landing-ia", usuario.id), LIMITES.landingIa))) return { error: DEMASIADAS_ACCIONES };
 
   const consumo = { operacion: "textos_landing", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: id };
   const contenido = normalizarContenido(actual.contenido);
@@ -445,6 +448,7 @@ export async function generarImagenLanding(id: string, espacio: string, instrucc
   const actual = await landingPermitida(id, usuario);
   if (!actual) return { error: "La landing ya no existe o no es de tus países." };
   if (!ES_ESPACIO(espacio)) return { error: "Espacio de imagen no válido." };
+  if (!(await limitar(claveLimite("landing-ia", usuario.id), LIMITES.landingIa))) return { error: DEMASIADAS_ACCIONES };
   const supabase = createServiceClient();
   const almacen = supabase.storage.from(BUCKET);
   const imagenes = normalizarImagenes(actual.imagenes, id);

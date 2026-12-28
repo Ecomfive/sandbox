@@ -11,6 +11,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { diaEnPanama } from "@/lib/dia-panama";
 import { guardarCobros, validarCobro } from "@/lib/conciliacion/guardar";
+import { huellaDeServientrega } from "@/lib/conciliacion/leer-excel";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
@@ -344,11 +345,12 @@ export async function guardarPagosServientregaRep(archivo: unknown, cobros: unkn
   if (!usuario || !permisosRep(usuario).editar) return { error: SIN_PERMISO };
   if ((await cargarTiendasPermitidas()) !== null) return { error: "Lo sube quien ve todas las tiendas." };
   if (!Array.isArray(cobros) || !cobros.length || cobros.length > 1000) return { error: "Archivo no válido." };
-  const buenos = cobros.map(validarCobro).filter((c) => c !== null && c.fuente === "servientrega") as NonNullable<ReturnType<typeof validarCobro>>[];
+  // La huella se calcula aquí, con la guía: la que manda el navegador podría ser la de otro cobro (28 dic 2026).
+  const buenos = cobros.map(validarCobro).flatMap((c) => (c && c.fuente === "servientrega" && c.referencia ? [{ ...c, huella: huellaDeServientrega(c.referencia) }] : []));
   if (!buenos.length) return { error: "El archivo no trae pagos de Servientrega." };
   const supabase = createServiceClient();
   try {
-    const guardados = await guardarCobros(supabase, buenos);
+    const guardados = await guardarCobros(supabase, buenos, { soloLibres: true });
     await supabase.from("rep_cargas").insert({
       tipo: "pagos",
       archivo: limpio(archivo, 200) || "Informe de pagos",

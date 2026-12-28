@@ -179,10 +179,18 @@ export async function guardarLineas(
   return { guardadas: filas.length, nuevas: filas.length - ya.length };
 }
 
-export async function guardarCobros(supabase: SupabaseClient, cobros: CobroLeido[]): Promise<number> {
+/** `soloLibres`: no toca un cobro que ya está en una línea del banco ni uno de otra fuente (lo sube la Reportería, que no concilia). */
+export async function guardarCobros(supabase: SupabaseClient, cobros: CobroLeido[], { soloLibres = false } = {}): Promise<number> {
   if (!cobros.length) return 0;
   // El informe de Servientrega repite guías; dos filas con la misma huella en un lote hacen fallar el lote entero.
-  const unicos = sinRepetir(cobros);
+  let unicos = sinRepetir(cobros);
+  if (soloLibres) {
+    const fuenteDe = new Map(unicos.map((c) => [c.huella, c.fuente as string]));
+    const ya = await enTrozos<{ huella: string; fuente: string; linea_id: string | null }>([...fuenteDe.keys()], (t) => supabase.from("conc_fuentes_cobro").select("huella, fuente, linea_id").in("huella", t));
+    const fijos = new Set(ya.filter((x) => x.linea_id || x.fuente !== fuenteDe.get(x.huella)).map((x) => x.huella));
+    unicos = unicos.filter((c) => !fijos.has(c.huella));
+    if (!unicos.length) return 0;
+  }
   const { error } = await supabase.from("conc_fuentes_cobro").upsert(
     unicos.map((c) => ({
       fuente: c.fuente,

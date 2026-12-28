@@ -27,16 +27,32 @@ export function nombreConservado(perfil: { nombre: string | null; email: string 
 /** La base no deja borrar la cuenta porque tiene historial (el mensaje con que responde Supabase Auth). */
 export const esErrorPorHistorial = (mensaje: string | null | undefined): boolean => /database error deleting user/i.test(String(mensaje ?? ""));
 
-/** ¿Ya se eliminó por dentro? Sin la migración 1078 la columna no existe: nadie lo está. */
+/** ¿Ya se eliminó por dentro? Sin la migración 1078 la columna no existe: nadie lo está. Con cualquier otro error lanza: no se puede dar por viva una cuenta que no se pudo leer. */
 export async function estaEliminada(supabase: SupabaseClient, id: string): Promise<boolean> {
   const { data, error } = await supabase.from("perfiles").select("eliminado_en").eq("id", id).maybeSingle();
+  if (error && !/^(42703|PGRST204)$/.test(String(error.code ?? ""))) throw new Error("No se pudo comprobar si la cuenta ya se eliminó.");
   return !error && !!data?.eliminado_en;
 }
 
-/** Lo que la cuenta hacía (jornada, puestos, avisos, permisos propios): cada cosa por su lado, sin que una que falle frene el resto. */
+/** Los correos de facturas que conectó: se revoca el permiso en Google y se borran sus claves guardadas (28 dic 2026). Lo ya leído queda. */
+async function desconectarCorreos(supabase: SupabaseClient, id: string): Promise<void> {
+  try {
+    const { data } = await supabase.from("fac_gmail").select("id").eq("usuario_id", id);
+    if (!data?.length) return;
+    const { configGmail, desconectarGmail } = await import("@/lib/finanzas/facturas-gmail");
+    for (const c of data) await desconectarGmail(supabase, configGmail(), id, String(c.id)).catch(() => null);
+    // Lo que no se pudo revocar igual se borra de aquí.
+    await supabase.from("fac_gmail").delete().eq("usuario_id", id);
+  } catch (e) {
+    console.error("[eliminar-cuenta] correos de facturas", id, e instanceof Error ? e.message : e);
+  }
+}
+
+/** Lo que la cuenta hacía (jornada, puestos, avisos, permisos propios, correos conectados): cada cosa por su lado, sin que una que falle frene el resto. */
 async function quitarLoQueHacia(supabase: SupabaseClient, id: string): Promise<void> {
   const quitar = (tabla: string, columna: string) => Promise.resolve(supabase.from(tabla).delete().eq(columna, id)).then(() => undefined, () => undefined);
   await Promise.all([
+    desconectarCorreos(supabase, id),
     quitar("jornada_asesores", "usuario_id"),
     quitar("puesto_personas", "usuario_id"),
     quitar("compras_avisos_destinatarios", "perfil_id"),
