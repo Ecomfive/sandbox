@@ -16,6 +16,7 @@ import {
   editarPedidoInventario,
   enviarPedidoInventario,
   marcarEnProcesoItems,
+  entregarItemsPedido,
   ponerEnProcesoPedido,
   recibirPedidoInventario,
   corregirNotaRecibida,
@@ -1049,6 +1050,7 @@ function FilasInventario({
   fotos,
   sinEnProceso,
   reducida,
+  columnaTodo,
   obsAbierta,
   columnas,
   hermanos,
@@ -1063,6 +1065,8 @@ function FilasInventario({
   fotos: Record<string, string>;
   sinEnProceso: boolean;
   reducida: boolean;
+  /** Vista reducida: hay una columna al final para pasar el pedido entero. */
+  columnaTodo: boolean;
   /** «Observaciones ›» desplegada: se ven las notas completas y el campo para escribir. */
   obsAbierta: boolean;
   columnas: number;
@@ -1123,8 +1127,48 @@ function FilasInventario({
   const estado = estadoDe(p.estado);
   const nombreBodega = (id: string) => origenes.find((b) => b.id === id)?.nombre ?? "Bodega";
 
+  // Todo el pedido de una vez (28 dic 2026, pedido de Hernán), sin quitar el uno por uno. Lo desmarcado en «Va en este envío» se queda como está.
+  const todoPosible = activo && abierto && n > 1;
+  const porTomar = todoPosible ? p.items.filter((it) => estadoDeItem(it) === "pendiente" && !quedan.has(it.id)) : [];
+  const porEntregar = todoPosible ? p.items.filter((it) => estadoDeItem(it) === "en_proceso" && !quedan.has(it.id)) : [];
+  const entregables = porEntregar.filter((it) => !noAlcanzaEn(it) && partesDe(it.id).some((x) => x.cantidad > 0));
+  const conMenos = entregables.filter((it) => partesDe(it.id).reduce((t, x) => t + x.cantidad, 0) < it.cantidadPedida).length;
+  const sinPoder = porEntregar.length - entregables.length;
+  const productos = (k: number) => `${k.toLocaleString("es-PA")} ${k === 1 ? "producto" : "productos"}`;
+  const [confirmandoTodo, setConfirmandoTodo] = useState(false);
+  const todoElPedido = porTomar.length + porEntregar.length > 0 && (
+    <div className="flex flex-col items-stretch gap-1.5">
+      {porTomar.length > 0 && (
+        <button type="button" disabled={ocupado} onClick={() => { const ids = porTomar.map((it) => it.id); correr(() => marcarEnProcesoItems(p.id, ids, true, salidasDe(ids))); }} className={`${PRINCIPAL} !whitespace-normal px-2 py-1 text-xs leading-tight`}>
+          Todo a «En proceso» ({porTomar.length})
+        </button>
+      )}
+      {porEntregar.length > 0 &&
+        (confirmandoTodo ? (
+          <span className="flex flex-col gap-1 rounded-md bg-muted p-1.5 text-xs">
+            ¿Marcar {productos(entregables.length)} como entregados?
+            {conMenos > 0 && <span className="text-warning">{conMenos === 1 ? "1 va" : `${conMenos} van`} con menos de lo pedido.</span>}
+            {sinPoder > 0 && <span className="text-warning">{sinPoder === 1 ? "1 se queda" : `${sinPoder} se quedan`} en proceso: no alcanza o no tiene cantidad.</span>}
+            <span className="flex gap-1">
+              <button type="button" disabled={ocupado} onClick={() => { setConfirmandoTodo(false); correr(() => entregarItemsPedido(p.id, entregables.map((it) => ({ itemId: it.id, partes: partesDe(it.id), observacion: observaciones[it.id] ?? "" })))); }} className={`${PRINCIPAL} min-h-7 px-2 text-xs`}>
+                Sí, entregar
+              </button>
+              <button type="button" disabled={ocupado} onClick={() => setConfirmandoTodo(false)} className={`${SECUNDARIO} min-h-7 px-2 text-xs`}>
+                No
+              </button>
+            </span>
+          </span>
+        ) : (
+          <button type="button" disabled={ocupado || !entregables.length} title={entregables.length ? "Marca entregados todos los que están en proceso" : "Ninguno alcanza en la bodega elegida"} onClick={() => setConfirmandoTodo(true)} className={`${PRINCIPAL} !whitespace-normal px-2 py-1 text-xs leading-tight`}>
+            Todo a «Entregado» ({porEntregar.length})
+          </button>
+        ))}
+    </div>
+  );
+
   const acciones = (
     <div className="flex flex-col items-stretch gap-1.5">
+      {todoElPedido}
       <BotonPdfPedido p={p} grupos={gruposPdf} />
       {puedeEscribir && puedeEditar(p.estado) && <EditarPedido p={p} opciones={opciones} stock={hayEnInventario} etiqueta="Editar pedido" />}
       {puedeEscribir && puedeArchivar(p.estado) && (
@@ -1307,6 +1351,11 @@ function FilasInventario({
                 </ul>
               </td>
               <td className={borde}>{celdaEstado(it)}</td>
+              {i === 0 && columnaTodo && (
+                <td rowSpan={filas.length} className={`${TD_FIN} px-2`}>
+                  {todoElPedido}
+                </td>
+              )}
             </tr>
           );
         const obs = [it.nota, it.observacion, ...notasDeDespacho(p, it.id)].filter(Boolean).join(" · ");
@@ -1577,7 +1626,9 @@ export function TablaPedidos({
   // «Observaciones ›» oculta o despliega la columna (27 nov 2026, pedido de Hernán).
   const [obsAbierta, setObsAbierta] = useState(false);
   const enInventario = modo === "inventario";
-  const columnas = enInventario ? (reducida ? 5 : 8) : 8;
+  // «En proceso» (vista reducida): una columna más a la derecha para pasar todo el pedido.
+  const columnaTodo = reducida && soloEnProceso && puedeEscribir;
+  const columnas = enInventario ? (reducida ? (columnaTodo ? 6 : 5) : 8) : 8;
   const th = "px-2 py-2.5 font-semibold";
   const vacios = pedidos.length === 0;
   const abrirFicha = fichas ? (id: string) => fichas[id] && setFicha(id) : null;
@@ -1604,10 +1655,11 @@ export function TablaPedidos({
           {reducida ? (
             <colgroup>
               <col className="w-[16%]" />
-              <col className="w-[36%]" />
-              <col className="w-[12%]" />
+              <col className={columnaTodo ? "w-[26%]" : "w-[36%]"} />
+              <col className={columnaTodo ? "w-[10%]" : "w-[12%]"} />
+              <col className={columnaTodo ? "w-[15%]" : "w-[18%]"} />
               <col className="w-[18%]" />
-              <col className="w-[18%]" />
+              {columnaTodo && <col className="w-[15%]" />}
             </colgroup>
           ) : (
             <colgroup>
@@ -1635,6 +1687,7 @@ export function TablaPedidos({
                 </>
               )}
               <th className={th}>Estado</th>
+              {columnaTodo && <th className={th}>Todo el pedido</th>}
               {!reducida && (
                 <>
                   <th className={th}>
@@ -1659,7 +1712,7 @@ export function TablaPedidos({
               </tr>
             ) : (
               pedidos.map((p) => (
-                <FilasInventario key={p.id} p={p} puedeEscribir={puedeEscribir} origenes={origenes} stock={stock} abrirFicha={abrirFicha} opciones={opciones} hayEnInventario={hayEnInventario} fotos={fotos} sinEnProceso={sinEnProceso} reducida={reducida} obsAbierta={obsAbierta} columnas={columnas} hermanos={hermanosDe(p)} />
+                <FilasInventario key={p.id} p={p} puedeEscribir={puedeEscribir} origenes={origenes} stock={stock} abrirFicha={abrirFicha} opciones={opciones} hayEnInventario={hayEnInventario} fotos={fotos} sinEnProceso={sinEnProceso} reducida={reducida} columnaTodo={columnaTodo} obsAbierta={obsAbierta} columnas={columnas} hermanos={hermanosDe(p)} />
               ))
             )}
           </tbody>
@@ -1724,7 +1777,7 @@ export function LeyendaPedidos() {
         <h2 className="m-0 text-sm font-semibold text-foreground">Avisos automáticos («Para ti»)</h2>
         <p className="m-0">A inventario, cuando despacho hace un pedido (o lo cancela).</p>
         <p className="m-0">A quien pidió, cuando inventario lo pone en proceso y cuando le entrega productos para confirmar. A inventario, cuando despacho los recibe (con las diferencias, si las hay).</p>
-        <p className="m-0">Cada producto tiene su estado: la flecha ↶ lo vuelve al anterior y el botón lo pasa al siguiente. «Entregado» no mueve inventario: el traslado de cada bodega a despacho se hace cuando despacho confirma lo que llegó y pulsa «Recibir y transferir». No hay que hacerlo aparte en Inventario › Traslados.</p>
+        <p className="m-0">Cada producto tiene su estado: la flecha ↶ lo vuelve al anterior y el botón lo pasa al siguiente. Con «Todo a…» pasas de una vez todo el pedido (lo que desmarques en «Va en este envío» se queda). «Entregado» no mueve inventario: el traslado de cada bodega a despacho se hace cuando despacho confirma lo que llegó y pulsa «Recibir y transferir». No hay que hacerlo aparte en Inventario › Traslados.</p>
       </section>
     </div>
   );
