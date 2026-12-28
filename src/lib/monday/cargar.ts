@@ -8,6 +8,7 @@ import { causaDeTexto, type Causa, type DespachoAnalisis } from "./causas";
 import { esGrupoEstado, leerMapeo, leerReglasEstado, type GrupoEstado, type MapeoColumnas } from "./columnas";
 import { REPARTIDOR_PRUEBA } from "@/lib/despacho/etiquetas";
 import { SIN_MIGRACION_MONDAY } from "./sincronizar";
+import type { TableroParaEstado } from "./conexion";
 
 export interface ConfigMonday {
   tableroId: string | null;
@@ -33,6 +34,26 @@ export async function cargarConfigMonday(supabase: SupabaseClient): Promise<Conf
     ultimoError: (data?.ultimo_error as string | null) ?? null,
     actualizadoEn: (data?.actualizado_en as string | null) ?? null,
   };
+}
+
+/** Los tableros de repartidores (y el de cambios y reembolsos) registrados, con su última lectura y su último error. Sin la tabla, vacío. */
+export async function cargarTablerosMonday(supabase: SupabaseClient): Promise<TableroParaEstado[]> {
+  type Respuesta = { data: Record<string, unknown>[] | null; error: { message: string } | null };
+  const pedir = (conClase: boolean) =>
+    supabase.from("mon_tableros_extra").select(`tablero_id, nombre, activo, items, ultima_lectura, ultimo_error${conClase ? ", clase" : ""}`).order("nombre") as unknown as Promise<Respuesta>;
+  let r = await pedir(true);
+  // Sin la migración 0290 no hay `clase`: se lee igual, sin ella.
+  if (r.error) r = await pedir(false);
+  if (r.error || !r.data) return [];
+  return r.data.map((f) => ({
+    id: String(f.tablero_id),
+    nombre: String(f.nombre ?? ""),
+    clase: typeof f.clase === "string" ? f.clase : null,
+    activo: f.activo !== false,
+    items: Number(f.items ?? 0),
+    ultimaLectura: (f.ultima_lectura as string | null) ?? null,
+    ultimoError: (f.ultimo_error as string | null) ?? null,
+  }));
 }
 
 export async function cargarCausas(supabase: SupabaseClient): Promise<{ catalogo: Causa[]; aMano: Map<string, string> } | { error: string }> {
