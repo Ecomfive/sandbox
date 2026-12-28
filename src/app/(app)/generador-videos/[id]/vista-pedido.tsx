@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ProgresoEstimado } from "@/components/ui/progreso-estimado";
 import type { EstadoVideo, Frase } from "@/lib/videos/videos";
+import type { Averiguado } from "@/lib/videos/ideas";
 import { proponerIdeas } from "../actions";
 import type { EstiloVista, GastoVista } from "../datos";
 import { Ideas } from "./ideas";
@@ -42,6 +43,8 @@ export interface PedidoVista {
   /** Quien mira puede pedirle cambios (en los de una computadora, solo su dueño). */
   mio: boolean;
   dueno: string | null;
+  /** Qué es el producto, según lo que se averiguó antes de escribir las ideas. */
+  averiguado: Averiguado | null;
 }
 
 /** Decide qué se ve: pensando, las ideas o los videos. Mientras algo está en marcha, la página se pone al día sola. */
