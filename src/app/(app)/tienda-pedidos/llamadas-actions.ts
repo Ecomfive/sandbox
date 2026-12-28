@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
-import { cola8, completarLlamadas, faltaTablaLlamadas, pedidoDeLlamada, pedidosPorTelefono, SIN_MIGRACION_LLAMADAS } from "@/lib/llamadas/servidor";
+import { cola8, completarLlamadas, faltaTablaLlamadas, pedidoDeLlamada, pedidosPorTelefono, SIN_MIGRACION_LLAMADAS, type PedidoDeTelefono } from "@/lib/llamadas/servidor";
 import { apiZadarma, cuentaZadarma, ErrorZadarma, numeroEscrito, numeroParaLlamar, numeroPermitido, PAIS_NO_PERMITIDO, type CuentaZadarma } from "@/lib/llamadas/zadarma";
 import { getPaisActual } from "@/lib/pais";
 import { esAdministrador } from "@/lib/permisos/acceso";
@@ -126,14 +126,20 @@ export async function llamadasDelPedido(ordenId: string): Promise<LlamadasDelPed
   // Las del pedido y las que se le hicieron a su teléfono (también desde el teléfono web de Zadarma, aunque no se sepa de qué pedido eran).
   const c = cola8(p.telefono);
   const filtro = c.length === 8 ? `orden_id.eq.${p.id},telefono.like.*${c}` : `orden_id.eq.${p.id}`;
-  const { data, error } = await supabase.from("ven_llamadas").select(COLUMNAS).eq("pais_codigo", p.codigoPais).or(filtro).order("solicitada_en", { ascending: false }).limit(50);
+  const { data, error } = await supabase.from("ven_llamadas").select(`${COLUMNAS}, ven_ordenes(unidad_id)`).eq("pais_codigo", p.codigoPais).or(filtro).order("solicitada_en", { ascending: false }).limit(50);
   if (error) return { disponible: !!cuenta, puedeLlamar: false, llamadas: [], sinMigracion: faltaTablaLlamadas(error.message), motivo: faltaTablaLlamadas(error.message) ? SIN_MIGRACION_LLAMADAS : error.message };
+  // El teléfono puede ser de un cliente que también compró en otra tienda: esas llamadas solo las ve quien ve esa tienda (28 dic 2026).
+  const permitidas = await cargarTiendasPermitidas();
+  const visibles = (data ?? []).filter((f) => {
+    const o = (Array.isArray(f.ven_ordenes) ? f.ven_ordenes[0] : f.ven_ordenes) as { unidad_id?: string | null } | null;
+    return permitidas === null || f.orden_id === p.id || puedeVerUnidad(permitidas, o?.unidad_id ?? null);
+  });
   const zadarma = PAISES_ZADARMA.includes(p.codigoPais);
   return {
     disponible: zadarma,
     motivo: !zadarma ? `${p.paisNombre} todavía no llama con Zadarma.` : cuenta ? undefined : `Las llamadas se anotan; cuánto duraron y si contestaron llega cuando se pongan las claves de Zadarma de ${p.paisNombre}.`,
     puedeLlamar: zadarma && edita(usuario),
-    llamadas: (data ?? []).map((f) => aLlamada(f)),
+    llamadas: visibles.map((f) => aLlamada(f)),
   };
 }
 
@@ -208,8 +214,9 @@ async function numeroDelPais(texto: string, conSip = true) {
   if (conSip && (!cuenta || !cuenta.sip)) return { error: `${pais.nombre} todavía no tiene Zadarma conectado para llamar por teléfono: llama por la web.` } as const;
   const numero = numeroEscrito(texto, pais.codigo);
   if (!numero) return { error: "Ese número no se entiende: escríbelo como en el ejemplo." } as const;
-  const pedidos = await pedidosPorTelefono(supabase, pais.codigo, new Set([cola8(numero)])).catch(() => new Map());
-  const p = pedidoDeLlamada(pedidos.get(cola8(numero)), Date.now());
+  const pedidos = await pedidosPorTelefono(supabase, pais.codigo, new Set([cola8(numero)])).catch(() => new Map<string, PedidoDeTelefono[]>());
+  const permitidas = await cargarTiendasPermitidas();
+  const p = pedidoDeLlamada(pedidos.get(cola8(numero))?.filter((x) => permitidas === null || puedeVerUnidad(permitidas, x.unidadId ?? null)), Date.now());
   return { pais: pais.codigo, cuenta: cuenta && cuenta.sip ? { ...cuenta, sip: cuenta.sip } : null, numero, pedido: p ? { id: p.id, numero: p.numero, tiendaId: null } : null } as const;
 }
 

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
+import { soloDeUnidades, unidadesDeSusPaises } from "@/lib/ventas/unidades-de-sus-paises";
 import { csvProyeccion, reporteProyeccion } from "@/lib/ventas/reporte-proyeccion";
 import { hoyPanama } from "@/lib/af4/fecha";
 
@@ -15,12 +16,13 @@ export async function GET() {
     return new NextResponse("No autorizado", { status: 403 });
   }
   const supabase = createServiceClient();
+  const unidades = await unidadesDeSusPaises(supabase, usuario.paisesPermitidos);
   const desde = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
   const [ruta, saldos, ent, per, tasas] = await Promise.all([
-    supabase.from("ven_ordenes").select("id, cod_esperado").eq("fase", "despachada").gt("cod_esperado", 0).limit(20000),
-    supabase.from("ven_cod_saldo").select("orden_id, pendiente").gt("pendiente", 0).limit(20000),
-    supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).eq("fase", "entregada").gte("fecha", desde),
-    supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).in("fase", ["fallida", "devuelta"]).gte("fecha", desde),
+    soloDeUnidades(supabase.from("ven_ordenes").select("id, cod_esperado").eq("fase", "despachada").gt("cod_esperado", 0), unidades).limit(20000),
+    soloDeUnidades(supabase.from("ven_cod_saldo").select("orden_id, pendiente").gt("pendiente", 0), unidades).limit(20000),
+    soloDeUnidades(supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).eq("fase", "entregada").gte("fecha", desde), unidades),
+    soloDeUnidades(supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).in("fase", ["fallida", "devuelta"]).gte("fecha", desde), unidades),
     tasasDeOrdenes(supabase),
   ]);
   if (ruta.error || saldos.error) return new NextResponse("No se pudo leer el efectivo.", { status: 500 });

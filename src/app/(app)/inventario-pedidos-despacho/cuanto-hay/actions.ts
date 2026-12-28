@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarTiendasCuantoHay } from "@/lib/cuanto-hay/datos";
 import { registrarAuditoria } from "@/lib/auditoria";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { BUCKET_FOTOS_CUANTO_HAY, MAX_FOTOS_POR_PEDIDO, MAX_FOTOS_POR_SUBIDA, PROVEEDURIA, avisoFotos, avisoMensaje, avisoPregunta, avisoRespuesta, cuantosArchivos, detalleVariantes, leerCantidadesVariantes, limpiarMensaje, nombreVariante, decidirConteoDespacho, leerCantidad, leerTipo, limpiarNota, motivoConteoDespacho, rutasDeFotosValidas, tiendasDePersona } from "@/lib/cuanto-hay/reglas";
 import { SIN_ACCESO_TIENDA } from "@/lib/finanzas/acceso-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -157,6 +158,8 @@ async function ajustarInventarioDeDespacho(
     if (!d.skuId) return NO("la pregunta no tiene un producto del catálogo");
     // Responder no basta para mover el inventario: hay que poder modificarlo (26 nov 2026).
     if (alcanceInventario(d.u) === "lectura") return NO("tu usuario solo puede ver el inventario");
+    // La bodega es la de Panamá: quien no ve Panamá responde, pero no le mueve el inventario (28 dic 2026).
+    if (!puedeVerPais(d.u.paisesPermitidos, "PA")) return NO("no tienes acceso al inventario de Panamá");
     const { data: bodega } = await supabase.from("wms_bodegas").select("id, nombre, pais_id, paises!inner(codigo)").eq("codigo", "despacho").eq("tipo", "propia").eq("activa", true).eq("paises.codigo", "PA").maybeSingle();
     if (!bodega) return NO("no se encontró la bodega Despacho de Panamá");
     const [{ data: sku }, { data: hijas }, { data: fila }] = await Promise.all([

@@ -1,6 +1,7 @@
 "use server";
 
 import { getUsuarioActual } from "@/lib/auth";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { apiZadarma, cuentaZadarma, ErrorZadarma } from "@/lib/llamadas/zadarma";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -28,6 +29,8 @@ export interface EstadoZadarma {
 export async function probarZadarma(): Promise<EstadoZadarma> {
   const usuario = await getUsuarioActual();
   if (!usuario || !MODULOS.some((m) => usuario.modulos.includes(m))) return { pais: "", conectada: false, motivo: "No tienes acceso a Pedidos de tienda.", sip: null };
+  // El saldo y las extensiones son de la empresa, no de una tienda (28 dic 2026).
+  if (!esAdministrador(usuario)) return { pais: "", conectada: false, motivo: "La conexión con Zadarma la prueba un administrador.", sip: null };
   const pais = await getPaisActual(createServiceClient());
   const cuenta = await cuentaZadarma(pais.codigo);
   if (!cuenta) return { pais: pais.nombre, conectada: false, motivo: `${pais.nombre} todavía no tiene las claves de Zadarma en Vercel (ZADARMA_${pais.codigo}_KEY y ZADARMA_${pais.codigo}_SECRET).`, sip: null };

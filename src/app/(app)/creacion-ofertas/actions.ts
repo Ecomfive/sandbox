@@ -1,5 +1,6 @@
 "use server";
 
+import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguridad/limite";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { primeroLibre, sugerirSku } from "@/lib/wms/sugerir-sku";
@@ -104,6 +105,7 @@ export async function buscarCostoAlibaba(seleccionId: string): Promise<{ error?:
   const previo = costoGuardado(fila.alibaba);
   if (previo && Date.now() - Date.parse(previo.buscadoEn) < ESPERA_BUSQUEDA_MS) return { error: "Se acaba de buscar. Espera un minuto antes de repetir." };
   if (!(await proveedorTexto())) return { error: SIN_IA };
+  if (!(await limitar(claveLimite("costo-alibaba", usuario.id), LIMITES.costoAlibaba))) return { error: DEMASIADAS_ACCIONES };
 
   const pedido = { ...pedidoCostoAlibaba(fila), verConsultadas: true };
   const consumo = { operacion: "costo_alibaba", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: fila.id };

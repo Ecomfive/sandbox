@@ -200,18 +200,18 @@ export const MODULOS_FINANZAS = ["ventas-tiendas", "tienda-reporteria-acreditar"
 
 /**
  * Las que quien no es de Finanzas no cambia a mano (3 dic 2026, pedido de Jhokser: «acreditado» solo lo pone Finanzas): «acreditado» ni se pone ni se
- * quita, y «no acreditado» no se quita de un pedido que Shopify ya da por pagado, porque sin ella el pago cuenta como acreditado.
+ * quita, y «no acreditado» no se quita de un pedido que Shopify ya da por pagado, porque sin ella el pago cuenta como acreditado, ni de uno pagado por adelantado.
  */
-export function etiquetasFijas(finanzas: boolean, estadoPago: string | null): string[] {
+export function etiquetasFijas(finanzas: boolean, estadoPago: string | null, adelantado = false): string[] {
   if (finanzas) return [];
-  return [ETIQUETA_ACREDITADO, ...(/^paid$/i.test(estadoPago ?? "") ? [ETIQUETA_NO_ACREDITADO] : [])];
+  return [ETIQUETA_ACREDITADO, ...(adelantado || /^paid$/i.test(estadoPago ?? "") ? [ETIQUETA_NO_ACREDITADO] : [])];
 }
 
 /** El motivo por el que un cambio a mano no se puede hacer, o null si se puede. */
-export function cambioDeDineroBloqueado(agregar: string[], quitar: string[], finanzas: boolean, estadoPago: string | null): string | null {
-  const fijas = new Set(etiquetasFijas(finanzas, estadoPago).map(clave));
+export function cambioDeDineroBloqueado(agregar: string[], quitar: string[], finanzas: boolean, estadoPago: string | null, adelantado = false): string | null {
+  const fijas = new Set(etiquetasFijas(finanzas, estadoPago, adelantado).map(clave));
   if ([...agregar, ...quitar].some((e) => clave(e) === clave(ETIQUETA_ACREDITADO) && fijas.has(clave(e)))) return "«acreditado» solo lo pone o lo quita Finanzas.";
-  if (quitar.some((e) => fijas.has(clave(e)))) return "Este pedido ya está pagado en Shopify: «no acreditado» solo lo quita Finanzas.";
+  if (quitar.some((e) => fijas.has(clave(e)))) return adelantado ? "Este pedido está pagado por adelantado: «no acreditado» solo lo quita Conciliación." : "Este pedido ya está pagado en Shopify: «no acreditado» solo lo quita Finanzas.";
   return null;
 }
 

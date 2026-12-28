@@ -2,6 +2,7 @@
 // ve sus preguntas; Yiletsi (Despacho › Responder cuánto hay) ve las de todas las tiendas, agrupadas. Reglas puras: `reglas.ts`.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { puedeVerPais } from "@/lib/paises-permitidos";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { BUCKET_FOTOS_CUANTO_HAY, descuadresDeConteo, leerTipo, nombreVariante, PROVEEDURIA, type FotoCuantoHay, type Descuadre, type MensajeCuantoHay, type PreguntaCuantoHay, type VarianteCuantoHay } from "./reglas";
 
@@ -136,7 +137,7 @@ async function leerFilas(consulta: Consulta): Promise<{ filas: Fila[]; error: bo
 }
 
 /** Las preguntas armadas: con el nombre del país y las fotos (con su enlace firmado de una hora) de las que pidieron fotos. */
-async function armar(supabase: SupabaseClient, filas: Fila[], tiendas: TiendaCuantoHay[]): Promise<PreguntaCuantoHay[]> {
+async function armar(supabase: SupabaseClient, filas: Fila[], tiendas: TiendaCuantoHay[], paisesPermitidos: string[] | null): Promise<PreguntaCuantoHay[]> {
   const paises = new Map<string, string>();
   const fotos = new Map<string, FotoCuantoHay[]>();
   const ids = filas.filter((f) => f.tipo === "fotos").map((f) => f.id);
@@ -176,7 +177,8 @@ async function armar(supabase: SupabaseClient, filas: Fila[], tiendas: TiendaCua
     variantes.set(h.padre_id, [...(variantes.get(h.padre_id) ?? []), { skuId: h.id, variante: nombreVariante(h.opciones, h.nombre), cantidad: null }]);
   for (const m of (notas.data ?? []) as { id: string; pregunta_id: string; autor_nombre: string | null; de_despacho: boolean; texto: string; creado_en: string }[])
     mensajes.set(m.pregunta_id, [...(mensajes.get(m.pregunta_id) ?? []), { id: m.id, autor: m.autor_nombre, deDespacho: m.de_despacho, texto: m.texto, creadoEn: m.creado_en }]);
-  const descuadres = await descuadresDeLasRespondidas(supabase, filas);
+  // El descuadre dice el físico de la bodega de Panamá: solo a quien ve Panamá (28 dic 2026).
+  const descuadres = puedeVerPais(paisesPermitidos, "PA") ? await descuadresDeLasRespondidas(supabase, filas) : new Map<string, Descuadre[]>();
   return filas.map((f) => aPregunta(f, tiendas, paises, fotos, variantes, mensajes, descuadres));
 }
 
@@ -187,21 +189,21 @@ type Resultado = { preguntas: PreguntaCuantoHay[]; faltaMigracion: boolean };
  * Las preguntas que ve quien pregunta (los últimos 60 días): **solo las suyas** (19 nov 2026, pedido de Hernán: «salir solo lo que pregunta al que
  * pregunta»; antes, con tiendas asignadas, veía también las de sus compañeros).
  */
-export async function cargarPreguntasDeTienda(supabase: SupabaseClient, usuarioId: string, tiendas: TiendaCuantoHay[]): Promise<Resultado> {
+export async function cargarPreguntasDeTienda(supabase: SupabaseClient, usuarioId: string, tiendas: TiendaCuantoHay[], paisesPermitidos: string[] | null): Promise<Resultado> {
   const desde = new Date(Date.now() - 60 * 86_400_000).toISOString();
   const { filas, error } = await leerFilas((c) => supabase.from("tienda_cuanto_hay").select(c).gte("creado_en", desde).eq("pedido_por", usuarioId).order("creado_en", { ascending: false }).limit(300));
   if (error) return { preguntas: [], faltaMigracion: true };
-  return { preguntas: await armar(supabase, filas, tiendas), faltaMigracion: false };
+  return { preguntas: await armar(supabase, filas, tiendas, paisesPermitidos), faltaMigracion: false };
 }
 
 /** Lo que ve Yiletsi: las abiertas (todas) o las respondidas de los últimos 7 días. */
-export async function cargarPreguntasDespacho(supabase: SupabaseClient, respondidas: boolean, tiendas: TiendaCuantoHay[]): Promise<Resultado> {
+export async function cargarPreguntasDespacho(supabase: SupabaseClient, respondidas: boolean, tiendas: TiendaCuantoHay[], paisesPermitidos: string[] | null): Promise<Resultado> {
   const { filas, error } = await leerFilas((c) => {
     const q = supabase.from("tienda_cuanto_hay").select(c);
     return respondidas ? q.not("respondido_en", "is", null).gte("respondido_en", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("respondido_en", { ascending: false }).limit(500) : q.is("respondido_en", null).order("creado_en").limit(500);
   });
   if (error) return { preguntas: [], faltaMigracion: true };
-  return { preguntas: await armar(supabase, filas, tiendas), faltaMigracion: false };
+  return { preguntas: await armar(supabase, filas, tiendas, paisesPermitidos), faltaMigracion: false };
 }
 
 /** Cuántas preguntas siguen sin respuesta, por tienda (para los botones de arriba del panel de Yiletsi). */

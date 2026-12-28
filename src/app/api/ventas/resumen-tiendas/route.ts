@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { sinAccesoTodaLaEmpresa } from "@/lib/finanzas/acceso-tienda";
+import { soloDeUnidades, unidadesDeSusPaises } from "@/lib/ventas/unidades-de-sus-paises";
 import { csvTiendas, reporteTiendas } from "@/lib/ventas/reporte-tiendas";
 import { hoyPanama } from "@/lib/af4/fecha";
 
@@ -15,9 +16,10 @@ export async function GET() {
     return new NextResponse("No autorizado", { status: 403 });
   }
   const supabase = createServiceClient();
+  const suyas = await unidadesDeSusPaises(supabase, usuario.paisesPermitidos);
   const desde = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const [{ data: ordenes, error }, { data: unidades }, tasas] = await Promise.all([
-    supabase.from("ven_ordenes").select("id, unidad_id, fase, total").gte("fecha", desde).limit(50000),
+    soloDeUnidades(supabase.from("ven_ordenes").select("id, unidad_id, fase, total").gte("fecha", desde), suyas).limit(50000),
     supabase.from("fin_unidades").select("id, nombre"),
     tasasDeOrdenes(supabase, { desde }),
   ]);

@@ -1,5 +1,6 @@
 "use server";
 
+import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguridad/limite";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModulo, requireModuloEscritura } from "@/lib/auth";
@@ -296,6 +297,7 @@ export async function revisarVideoBanco(id: string): Promise<{ revision: Revisio
   const v = await videoPermitido(usuario.paisesPermitidos, id);
   if (!v) return { error: "El video ya no existe." };
   if (!v.archivo_ruta) return { error: "Este video no tiene archivo: no se puede revisar." };
+  if (!(await limitar(claveLimite("leer-video-ia", usuario.id), LIMITES.leerVideoIa))) return { error: DEMASIADAS_ACCIONES };
   const supabase = createServiceClient();
   const [{ data: archivo, error: errorArchivo }, { data: producto }] = await Promise.all([
     supabase.storage.from(BUCKET).download(v.archivo_ruta),
@@ -346,6 +348,7 @@ export async function clasificarGanchoVideoBanco(id: string): Promise<{ gancho: 
   const v = await videoPermitido(usuario.paisesPermitidos, id);
   if (!v) return { error: "El video ya no existe." };
   if (!v.archivo_ruta) return { error: "Este video no tiene archivo: no se puede clasificar." };
+  if (!(await limitar(claveLimite("leer-video-ia", usuario.id), LIMITES.leerVideoIa))) return { error: DEMASIADAS_ACCIONES };
   const supabase = createServiceClient();
   const [{ data: archivo, error: errorArchivo }, { data: producto }] = await Promise.all([
     supabase.storage.from(BUCKET).download(v.archivo_ruta),

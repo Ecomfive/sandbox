@@ -16,7 +16,7 @@ import { ImagenFija } from "../piezas";
 type Tipo = "animacion" | "regla" | "guion";
 const MAX_MB = 90;
 
-export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir }: { estilos: EstiloVista[]; reglas: { id: string; texto: string }[]; gasto: GastoVista; computadora: ComputadoraVista | null; puedeEscribir: boolean }) {
+export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir, cambiaTopes }: { cambiaTopes: boolean; estilos: EstiloVista[]; reglas: { id: string; texto: string }[]; gasto: GastoVista; computadora: ComputadoraVista | null; puedeEscribir: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [ocupado, iniciar] = useTransition();
@@ -149,7 +149,7 @@ export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir }
           <TuComputadora computadora={computadora} ocupado={ocupado} conectar={(codigo) => correr(() => conectarComputadora(codigo), "Código guardado")} desconectar={() => correr(desconectarComputadora, "Computadora desconectada")} />
         )}
 
-        <Topes gasto={gasto} puedeEscribir={puedeEscribir} ocupado={ocupado} guardar={(mes, video) => correr(() => guardarTopes({ mes, video }), "Topes guardados")} />
+        <Topes gasto={gasto} puedeEscribir={cambiaTopes} ocupado={ocupado} guardar={(mes, video) => correr(() => guardarTopes({ mes, video }), "Topes guardados")} />
       </div>
     </div>
   );

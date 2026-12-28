@@ -1,5 +1,6 @@
 "use server";
 
+import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -174,6 +175,8 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
   const [indice, { porUsd }, { data: codigo, error: errCodigo }] = await Promise.all([cargarReferencias(supabase), tasasUsd(supabase), supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "competencia" })]);
   const visto = yaTuvimos(p.nombre, p.foto_huella, indice);
   if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
+  const paisSeleccion = await paisParaSeleccion(supabase, u.paisesPermitidos, pais.id);
+  if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
   if (errCodigo || !codigo) return { error: "No se pudo dar el código CO. ¿Ya se corrió la migración 1031?" };
   const moneda = monedaDePais(pais.codigo);
   const nombrePlataforma = { dropi: "Dropi", drop: "Drop", effi: "Effi", dunamixfy: "Dunamixfy", droplatam: "Droplatam" }[plataforma as string] ?? plataforma;
@@ -181,7 +184,7 @@ export async function enviarCompetenciaASeleccion(productoId: string): Promise<{
     .from("wms_seleccion_productos")
     .insert({
       // Todo cae en el mismo panel (Panamá); de qué país vino queda en `competencia_clave` y en las notas.
-      pais_id: await paisParaSeleccion(supabase, u.paisesPermitidos, pais.id),
+      pais_id: paisSeleccion,
       nombre: p.nombre,
       estado: "seleccionado",
       fuente: "competencia",

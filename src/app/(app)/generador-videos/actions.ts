@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { analisisGuardado, paraGuardar, type AnalisisParaLanding } from "@/lib/landings/textos-videos";
 import { analizarVideoConGemini } from "@/lib/meta-ads/gemini-video";
 import { normalizarAnalisisVideo, pedidoAnalisisVideo } from "@/lib/meta-ads/video-angulo";
@@ -440,7 +441,8 @@ export async function quitarRegla(id: string): Promise<R> {
 
 /** Da permiso para subir un video de ejemplo directo desde el navegador. */
 export async function prepararEjemplo(): Promise<R<{ ruta: string; token: string }>> {
-  await requireModuloEscritura(MODULO);
+  const usuario = await requireModuloEscritura(MODULO);
+  if (!(await limitar(claveLimite("subir-ejemplo", usuario.id), LIMITES.subirEjemplo))) return { error: DEMASIADAS_ACCIONES };
   const ruta = `ejemplos/${crypto.randomUUID()}.video`;
   const { data, error } = await createServiceClient().storage.from(BUCKET_VIDEOS).createSignedUploadUrl(ruta);
   return error || !data ? { error: "No se pudo preparar la subida." } : { ruta, token: data.token };
@@ -537,7 +539,8 @@ export async function decidirEstilo(id: string, que: "aprobar" | "apagar" | "enc
 
 /** Cambia cuánto se puede gastar por mes y por video. */
 export async function guardarTopes(d: { mes: number; video: number }): Promise<R> {
-  await requireModuloEscritura(MODULO);
+  // El tope frena el gasto de quien usa el módulo: no lo sube la misma persona (28 dic 2026).
+  if (!esAdministrador(await requireModuloEscritura(MODULO))) return { error: "Los topes de gasto los cambia un administrador." };
   const [mes, video] = [Math.round(Number(d.mes)), Math.round(Number(d.video) * 2) / 2];
   if (!(mes >= 0 && mes <= 2000)) return { error: "El tope del mes va de $0 a $2000." };
   if (!(video >= 1 && video <= 20)) return { error: "El tope por video va de $1 a $20." };

@@ -1,4 +1,5 @@
 import "server-only";
+import { leerHasta } from "./leer-hasta";
 import { enlaceTiktok, esArchivoMeta, esArchivoTiktok, videoDePaginaTiktok, type VideoLeido } from "./banco-videos";
 
 /**
@@ -42,9 +43,8 @@ async function leerArchivo(r: Response): Promise<{ bytes: Uint8Array; tipo: stri
   if (!tipo.startsWith("video/") && tipo !== "application/octet-stream") throw new Error("Lo que llegó no es un video.");
   const largo = Number(r.headers.get("content-length") ?? 0);
   if (largo > MAX_BYTES_VIDEO) throw new Error("El video pesa más de 100 MB.");
-  const bytes = new Uint8Array(await r.arrayBuffer());
+  const bytes = await leerHasta(r, MAX_BYTES_VIDEO);
   if (bytes.byteLength === 0) throw new Error("El video llegó vacío.");
-  if (bytes.byteLength > MAX_BYTES_VIDEO) throw new Error("El video pesa más de 100 MB.");
   return { bytes, tipo: tipo.startsWith("video/") ? tipo : "video/mp4" };
 }
 

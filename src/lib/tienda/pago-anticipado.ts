@@ -18,8 +18,9 @@ export interface PagoDePedido {
   etiquetas: unknown;
 }
 
+/** Solo vale lo que pone Conciliación (la fecha o la etiqueta «acreditado»). «Pagado» en Shopify no alcanza: lo puede marcar cualquiera con acceso a la tienda (28 dic 2026). */
 const acreditado = (o: PagoDePedido): boolean =>
-  !!o.acreditado_en || cerradoPorFinanzas(Array.isArray(o.etiquetas) ? o.etiquetas.map(String) : etiquetasDe((o.etiquetas as string | null) ?? null), (o.estado_pago as string | null) ?? null);
+  !!o.acreditado_en || cerradoPorFinanzas(Array.isArray(o.etiquetas) ? o.etiquetas.map(String) : etiquetasDe((o.etiquetas as string | null) ?? null), null);
 
 /** ¿Está pagado por adelantado y Conciliación todavía no ve el dinero? Mientras tanto no se despacha, aunque Shopify ya diga «Pagado». */
 export const esperaPago = (o: PagoDePedido | null | undefined): boolean => !!o?.pago_anticipado_en && !acreditado(o);

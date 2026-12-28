@@ -133,6 +133,8 @@ export async function crearSeleccion(formData: FormData): Promise<{ error?: stri
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   const { data: codigo, error: errorCodigo } = await supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: fuente });
+  const paisSeleccion = await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais.id);
+  if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
   if (errorCodigo || !codigo) return { error: "No se pudo dar el código de la fuente. ¿Ya se corrió la migración 0104?" };
 
   const visto = yaTuvimos(leido.datos.nombre, null, await cargarReferencias(supabase));
@@ -140,7 +142,7 @@ export async function crearSeleccion(formData: FormData): Promise<{ error?: stri
     .from(ENTIDAD)
     .insert({
       ...leido.datos,
-      pais_id: await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais.id),
+      pais_id: paisSeleccion,
       fuente,
       codigo_fuente: codigo,
       estado: visto ? "descartado" : "seleccionado",
