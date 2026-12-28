@@ -13,7 +13,8 @@ import { CPA_TOPE_PREDETERMINADO, sinResultados, sumar, type Resultados } from "
 import { claveDeProducto } from "./nombre";
 import { costosPuestos, economiaDeProductos, type LineaVenta } from "./rentabilidad-datos";
 import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
-import { agruparVentas, grupoDeCampana, paginaDeProducto, skuDeShopify, type GrupoDeVenta, type SkuSistema } from "./emparejar-venta";
+import { leerNumerosPropios } from "@/lib/wms/codigos-producto";
+import { agruparVentas, grupoDeCampana, idPorNumero, paginaDeProducto, skuDeShopify, type GrupoDeVenta, type SkuSistema } from "./emparejar-venta";
 import { DIAS_RECIENTES } from "./ventana";
 import type { EconomiaProducto } from "./rentabilidad";
 import { costosDeProductos } from "@/lib/tienda/costos";
@@ -83,7 +84,7 @@ export function entregasPorProducto(lineas: { producto: string; cantidad: number
 async function economiaDeCatalogo(supabase: SupabaseClient, paisId: string, tiendas: string[], productos: [string, string][], paginas: ReadonlyMap<string, ReadonlyMap<string, number>>, sistema: ReadonlyMap<string, SkuSistema>): Promise<EconomiaProducto[]> {
   const buscadas = tiendas.map((t) => sinTildes(t.trim())).filter(Boolean);
   const filas = await traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("tienda_variantes").select("producto_titulo, sku, sku_maestro_id, precio, tiendas!inner(nombre)").order("id").range(a, b));
-  const porNumero = new Map([...sistema.values()].flatMap((x) => (x.numero === null ? [] : [[x.numero, x.id] as const])));
+  const porNumero = idPorNumero(sistema.values());
   const porCodigo = new Map([...sistema.values()].flatMap((x) => (x.codigo ? [[sinTildes(x.codigo), x.id] as const] : [])));
   const variantes = filas
     .filter((f) => {
@@ -160,14 +161,15 @@ export async function calcularHistorico(o: { paisId: string; cuentaId: string | 
     ).catch((): Record<string, unknown>[] => []);
     pedidos = lineas.length;
     // Cada línea va al producto del sistema (por su unión o por el SKU de Shopify, que trae el correlativo y el código), y los packs de un solo producto, al suelto: así un producto vendido con varios nombres se cuenta entero.
-    const [skusF, componentesF] = lineas.length
+    const [skusF, componentesF, propios] = lineas.length
       ? await Promise.all([
-          traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("skus_maestros").select("id, nombre, codigo, numero").order("id").range(a, b)).catch((): Record<string, unknown>[] => []),
+          traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("skus_maestros").select("id, nombre, codigo, numero, padre_id").order("id").range(a, b)).catch((): Record<string, unknown>[] => []),
           traerTodasLasFilas<Record<string, unknown>>((a, b) => supabase.from("sku_maestro_componentes").select("combo_id, componente_id").order("combo_id").order("componente_id").range(a, b)).catch((): Record<string, unknown>[] => []),
+          leerNumerosPropios(supabase),
         ])
-      : [[], []];
-    for (const x of skusF) sistema.set(String(x.id), { id: String(x.id), nombre: String(x.nombre ?? ""), codigo: (x.codigo as string | null) ?? null, numero: x.numero === null || x.numero === undefined ? null : num(x.numero) });
-    const porNumero = new Map([...sistema.values()].flatMap((x) => (x.numero === null ? [] : [[x.numero, x.id] as const])));
+      : [[], [], new Map<string, number>()];
+    for (const x of skusF) sistema.set(String(x.id), { id: String(x.id), nombre: String(x.nombre ?? ""), codigo: (x.codigo as string | null) ?? null, numero: x.numero === null || x.numero === undefined ? null : num(x.numero), padreId: (x.padre_id as string | null) ?? null, numeroPropio: propios.get(String(x.id)) ?? null });
+    const porNumero = idPorNumero(sistema.values());
     const porCodigo = new Map([...sistema.values()].flatMap((x) => (x.codigo ? [[sinTildes(x.codigo), x.id] as const] : [])));
     const componentes = new Map<string, string[]>();
     for (const c of componentesF) componentes.set(String(c.combo_id), [...(componentes.get(String(c.combo_id)) ?? []), String(c.componente_id)]);

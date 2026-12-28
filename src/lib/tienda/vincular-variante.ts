@@ -44,9 +44,25 @@ export interface ProductoConSku {
   numero: number | null;
   /** El producto principal, si es una variante. */
   padreId: string | null;
+  /** El N.º que tuvo la variante antes de llevar el de su principal (migración 1247): los SKU viejos («1491/…») todavía lo traen. */
+  numeroPropio?: number | null;
 }
 
 const igualar = (s: string) => s.trim().toLowerCase();
+
+/**
+ * De quién es cada N.º: del producto principal, que lo comparte con sus variantes (28 dic 2026); el que tuvo antes una variante sigue llevando a ella.
+ */
+export function productosPorNumero<T extends { numero: number | null; padreId: string | null; numeroPropio?: number | null }>(productos: readonly T[]): Map<number, T> {
+  const mapa = new Map<number, T>();
+  for (const p of productos) if (p.numeroPropio !== null && p.numeroPropio !== undefined) mapa.set(Number(p.numeroPropio), p);
+  // Primero las variantes y después los principales, para que un N.º compartido quede en el principal.
+  for (const p of [...productos].sort((a, b) => Number(!a.padreId) - Number(!b.padreId))) {
+    if (p.numero === null || (p.padreId && p.numeroPropio !== null && p.numeroPropio !== undefined)) continue;
+    mapa.set(Number(p.numero), p);
+  }
+  return mapa;
+}
 
 /**
  * El producto nuestro de un SKU de Shopify (30 nov 2026, pedido de Jhokser: en las tiendas es «N.º correlativo/SKU», como «0636/CORTADORA/PASTO»). En orden:
@@ -56,14 +72,17 @@ const igualar = (s: string) => s.trim().toLowerCase();
  */
 export function buscadorPorSku(productos: readonly ProductoConSku[]): (sku: string | null | undefined) => string | null {
   const porCodigo = new Map(productos.map((p) => [igualar(p.codigo), p]));
-  const porNumero = new Map(productos.flatMap((p) => (p.numero === null ? [] : [[Number(p.numero), p] as const])));
+  const porNumero = productosPorNumero(productos);
   const conVariantes = new Set(productos.flatMap((p) => (p.padreId ? [p.padreId] : [])));
   // «N.º/CÓDIGO» sin barras: un SKU con la barra mal puesta («00047/DAYS/GOTAS/HONGOS» por «0004/7DAYS/GOTAS/HONGOS») sigue siendo de ese producto, no del N.º 47. Si dos productos dan lo mismo, no se adivina.
   const porPlano = new Map<string, ProductoConSku | null>();
   for (const p of productos) {
-    if (p.numero === null || !p.codigo.trim()) continue;
-    const k = sinBarras(`${String(p.numero).padStart(4, "0")}${p.codigo}`);
-    porPlano.set(k, porPlano.has(k) ? null : p);
+    if (!p.codigo.trim()) continue;
+    for (const n of new Set([p.numero, p.numeroPropio ?? null])) {
+      if (n === null) continue;
+      const k = sinBarras(`${String(n).padStart(4, "0")}${p.codigo}`);
+      porPlano.set(k, porPlano.has(k) ? null : p);
+    }
   }
   return (sku) => {
     const s = (sku ?? "").trim();

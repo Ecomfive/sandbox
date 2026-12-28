@@ -2,6 +2,8 @@
 // tienda lo venda con varios nombres o SKU) y cada campaña busca su grupo por su nombre y por la página a la que manda (`/products/<handle>`). Varias campañas pueden ser del mismo producto. Lógica pura, con prueba.
 
 /** Palabras que no dicen de qué producto es. */
+import { productosPorNumero } from "@/lib/tienda/vincular-variante";
+
 const RELLENO = new Set(["de", "del", "la", "el", "los", "las", "para", "con", "y", "en", "e", "a", "por", "x", "pack", "combo", "oferta", "2x1", "meta", "eo", "ra", "prueba", "test", "testing", "retest", "rt", "nuevo", "copia", "copy"]);
 
 const plano = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -18,7 +20,13 @@ export interface SkuSistema {
   nombre: string;
   codigo: string | null;
   numero: number | null;
+  /** El producto principal, si es una variante, y el N.º que tuvo antes de llevar el de él (migración 1247). */
+  padreId?: string | null;
+  numeroPropio?: number | null;
 }
+
+/** De quién es cada N.º (el principal, no sus variantes), para `skuDeShopify`. */
+export const idPorNumero = (skus: Iterable<SkuSistema>): Map<number, string> => new Map([...productosPorNumero([...skus].map((s) => ({ ...s, padreId: s.padreId ?? null })))].map(([n, s]) => [n, s.id]));
 
 /** El producto del sistema de un SKU de Shopify sin unir: «0165/SHILAJIT/ULTRA/VERDE» es el correlativo 165; si no trae correlativo, el código exacto. */
 export function skuDeShopify(sku: string | null | undefined, porNumero: ReadonlyMap<number, string>, porCodigo: ReadonlyMap<string, string>): string | null {

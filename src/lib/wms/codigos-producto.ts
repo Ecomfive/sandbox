@@ -40,6 +40,15 @@ export function coincideCodigo(consulta: string, texto: string, codigos: { numer
 }
 
 /**
+ * El N.º que tuvo cada variante antes de llevar el de su producto principal (migración 1247), por id: lo traen los SKU viejos de Shopify y los pedidos de entonces. Vacío si la
+ * migración todavía no corrió.
+ */
+export async function leerNumerosPropios(supabase: SupabaseClient): Promise<Map<string, number>> {
+  const { data, error } = await traerTodasConError<{ id: string; numero_propio: number }>((d, h) => supabase.from("skus_maestros").select("id, numero_propio").not("numero_propio", "is", null).order("id").range(d, h));
+  return new Map(error ? [] : (data ?? []).map((f) => [f.id, Number(f.numero_propio)]));
+}
+
+/**
  * Los códigos de los productos pedidos (o de todos si no se pasa ninguno), por id. Si la consulta falla (por ejemplo una columna que falta), devuelve lo que pudo: nunca rompe la
  * pantalla que los muestra.
  */

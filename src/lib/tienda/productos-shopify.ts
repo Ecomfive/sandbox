@@ -4,6 +4,7 @@
 // Shopify, por nuestro «N.º/SKU» y, en las del Excel de Finanzas (que no traen SKU), por el nombre exacto del producto. Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { leerNumerosPropios } from "@/lib/wms/codigos-producto";
 import { huellaFoto } from "@/lib/wms/huella-foto";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
@@ -57,8 +58,11 @@ export interface ResultadoProductos {
 
 /** Nuestros productos, para buscar por el SKU de Shopify. */
 async function catalogoPorSku(supabase: SupabaseClient): Promise<(sku: string | null | undefined) => string | null> {
-  const filas = await traerTodasLasFilas<{ id: string; codigo: string; numero: number | null; padre_id: string | null }>((d, h) => supabase.from("skus_maestros").select("id, codigo, numero, padre_id").order("id").range(d, h));
-  return buscadorPorSku(filas.map((f) => ({ id: f.id, codigo: f.codigo, numero: f.numero, padreId: f.padre_id })));
+  const [filas, propios] = await Promise.all([
+    traerTodasLasFilas<{ id: string; codigo: string; numero: number | null; padre_id: string | null }>((d, h) => supabase.from("skus_maestros").select("id, codigo, numero, padre_id").order("id").range(d, h)),
+    leerNumerosPropios(supabase),
+  ]);
+  return buscadorPorSku(filas.map((f) => ({ id: f.id, codigo: f.codigo, numero: f.numero, padreId: f.padre_id, numeroPropio: propios.get(f.id) ?? null })));
 }
 
 /** Los packs de 2 del catálogo (ver `unidades-pack.ts`). */
