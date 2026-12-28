@@ -7,7 +7,7 @@
 --      Las 25 unidades de Despacho Plaza 100 (Panamá) siguen sin repartir: nadie ha dicho de qué talla son.
 -- Se puede correr de nuevo sin efecto. Reversa: supabase/rollbacks/1246_rollback.sql
 
-create or replace function wms_reparto_anotar_bodega() returns trigger
+create or replace function wms_reparto_bodega_por_variante() returns trigger
 language plpgsql as $$
 begin
   update skus_maestros p
@@ -28,7 +28,7 @@ create trigger wms_movimientos_reparto_bodega
     (new.origen = 'reparto' and new.tipo = 'entrada')
     or (new.origen <> 'reparto' and new.tipo in ('entrada', 'ajuste') and coalesce((new.cambios ->> 'fisico')::integer, 0) > 0)
   )
-  execute function wms_reparto_anotar_bodega();
+  execute function wms_reparto_bodega_por_variante();
 
 do $$
 declare
