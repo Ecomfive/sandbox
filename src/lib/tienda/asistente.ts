@@ -4,6 +4,7 @@
 // (`evaluarAsistente`) tiene prueba; `datosAsistente` lee la base.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { conTtl } from "@/lib/cache-ttl";
 import { riesgoCliente } from "@/lib/ventas/operacion";
 import { enGestion } from "./confirmacion";
 import { etiquetasDe, zonaDeEtiquetas } from "./ordenes-finanzas";
@@ -143,64 +144,99 @@ export function evaluarAsistente(d: DatosAsistente): Asistente {
   };
 }
 
+/** Las cifras de la tienda y de la zona del pedido: no cambian de un pedido a otro, así que se leen una vez y se comparten. */
+type Estadisticas = Pick<DatosAsistente, "tienda" | "zona" | "repartidor" | "servientrega"> & { ok: boolean };
+
+/** Cuánto se guardan esas cifras (son de 180 días: unos minutos de retraso no cambian lo que dicen). */
+const MS_ESTADISTICAS = 10 * 60_000;
+
+/**
+ * Las estadísticas que lee el asistente (28 dic 2026, aviso de las asesoras: la ficha del pedido «tarda en cargar», sobre todo en los pedidos de Panamá ciudad, David o Colón). Cada ficha
+ * leía hasta 3.000 filas de la zona, 5.000 guías de la tienda y, por cada 200 pedidos entregados de la zona, una consulta a Monday una detrás de otra: con la gente abriendo pedidos a la
+ * vez eso es lo que más cargaba la base. Son cifras de la tienda y la zona, iguales para quien abra cualquier pedido de ahí: se guardan 10 minutos por tienda y corregimiento
+ * (`conTtl`, nunca algo de una persona). Si alguna lectura falla, no se guarda y la siguiente vez se vuelve a leer.
+ */
+const estadisticasDeLaZona = conTtl(
+  MS_ESTADISTICAS,
+  (k: { unidadId: string; corr: string | null }) => `asistente|${k.unidadId}|${(k.corr ?? "").toLowerCase()}`,
+  async (k: { unidadId: string; corr: string | null }, supabase: SupabaseClient): Promise<Estadisticas> => {
+    const { unidadId, corr } = k;
+    let ok = true;
+    const desde = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
+    const contar = async (fase: string) => {
+      const { count, error } = await supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).eq("unidad_id", unidadId).eq("fase", fase).gte("fecha", desde);
+      if (error) ok = false;
+      return count ?? 0;
+    };
+    const [entregados, devueltos, zonaFilas, guias] = await Promise.all([
+      contar("entregada"),
+      contar("devuelta"),
+      corr
+        ? supabase
+            .from("ven_ordenes_clientes")
+            .select("orden_id, ven_ordenes!inner(fase, unidad_id, fecha)")
+            .ilike("corregimiento", corr)
+            .eq("ven_ordenes.unidad_id", unidadId)
+            .gte("ven_ordenes.fecha", desde)
+            .limit(3000)
+            .then((r) => {
+              if (r.error) ok = false;
+              return r.error ? [] : (r.data ?? []);
+            })
+        : Promise.resolve([]),
+      supabase
+        .from("tienda_guias")
+        .select("estado_grupo, ven_ordenes!inner(unidad_id)")
+        .eq("ven_ordenes.unidad_id", unidadId)
+        .in("estado_grupo", ["entregado", "devuelto"])
+        .limit(5000)
+        .then((r) => {
+          if (r.error) ok = false;
+          return r.error ? [] : (r.data ?? []);
+        }),
+    ]);
+    const faseDe = (x: { ven_ordenes: unknown }) => {
+      const v = (Array.isArray(x.ven_ordenes) ? x.ven_ordenes[0] : x.ven_ordenes) as { fase: string | null } | null;
+      return v?.fase ?? null;
+    };
+    const zona = corr ? { entregados: zonaFilas.filter((x) => faseDe(x) === "entregada").length, devueltos: zonaFilas.filter((x) => faseDe(x) === "devuelta").length } : null;
+    // Quién entregó más en ese corregimiento según Monday (los lotes de 200 se piden de a cinco a la vez, no uno tras otro).
+    let repartidor: DatosAsistente["repartidor"] = null;
+    const idsEntregados = zonaFilas.filter((x) => faseDe(x) === "entregada").map((x) => String(x.orden_id));
+    if (idsEntregados.length) {
+      const cuenta = new Map<string, number>();
+      const lotes: string[][] = [];
+      for (let i = 0; i < idsEntregados.length; i += 200) lotes.push(idsEntregados.slice(i, i + 200));
+      for (let i = 0; i < lotes.length; i += 5) {
+        const tanda = await Promise.all(lotes.slice(i, i + 5).map((lote) => supabase.from("mon_despachos").select("courier").in("orden_id", lote).eq("estado_grupo", "entregado")));
+        for (const { data, error } of tanda) {
+          if (error) ok = false;
+          for (const m of data ?? []) {
+            const nombre = String(m.courier ?? "").replace(/\s+/g, " ").trim();
+            if (nombre) cuenta.set(nombre, (cuenta.get(nombre) ?? 0) + 1);
+          }
+        }
+      }
+      const top = [...cuenta].sort((a, b) => b[1] - a[1])[0];
+      if (top) repartidor = { nombre: top[0], entregas: top[1] };
+    }
+    return {
+      ok,
+      tienda: { entregados, devueltos },
+      zona,
+      repartidor,
+      servientrega: { entregadas: guias.filter((g) => g.estado_grupo === "entregado").length, devueltas: guias.filter((g) => g.estado_grupo === "devuelto").length },
+    };
+  },
+  { esValido: (r) => r.ok },
+);
+
 /** Lo que el asistente necesita leer de la base para una orden de la unidad `unidadId`. Si una lectura falla, esa parte queda sin dato. */
 export async function datosAsistente(
   supabase: SupabaseClient,
   unidadId: string,
   base: Pick<DatosAsistente, "fase" | "etiquetas" | "cliente" | "anteriores" | "whatsapp">,
 ): Promise<DatosAsistente> {
-  const desde = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
-  const contar = async (fase: string) => {
-    const { count } = await supabase.from("ven_ordenes").select("id", { count: "exact", head: true }).eq("unidad_id", unidadId).eq("fase", fase).gte("fecha", desde);
-    return count ?? 0;
-  };
-  const corr = base.cliente?.corregimiento?.trim() || null;
-  const [entregados, devueltos, zonaFilas, guias] = await Promise.all([
-    contar("entregada"),
-    contar("devuelta"),
-    corr
-      ? supabase
-          .from("ven_ordenes_clientes")
-          .select("orden_id, ven_ordenes!inner(fase, unidad_id, fecha)")
-          .ilike("corregimiento", corr)
-          .eq("ven_ordenes.unidad_id", unidadId)
-          .gte("ven_ordenes.fecha", desde)
-          .limit(3000)
-          .then((r) => (r.error ? [] : (r.data ?? [])))
-      : Promise.resolve([]),
-    supabase
-      .from("tienda_guias")
-      .select("estado_grupo, ven_ordenes!inner(unidad_id)")
-      .eq("ven_ordenes.unidad_id", unidadId)
-      .in("estado_grupo", ["entregado", "devuelto"])
-      .limit(5000)
-      .then((r) => (r.error ? [] : (r.data ?? []))),
-  ]);
-  const faseDe = (x: { ven_ordenes: unknown }) => {
-    const v = (Array.isArray(x.ven_ordenes) ? x.ven_ordenes[0] : x.ven_ordenes) as { fase: string | null } | null;
-    return v?.fase ?? null;
-  };
-  const zona = corr ? { entregados: zonaFilas.filter((x) => faseDe(x) === "entregada").length, devueltos: zonaFilas.filter((x) => faseDe(x) === "devuelta").length } : null;
-  // Quién entregó más en ese corregimiento según Monday.
-  let repartidor: DatosAsistente["repartidor"] = null;
-  const idsEntregados = zonaFilas.filter((x) => faseDe(x) === "entregada").map((x) => String(x.orden_id));
-  if (idsEntregados.length) {
-    const cuenta = new Map<string, number>();
-    for (let i = 0; i < idsEntregados.length; i += 200) {
-      const { data } = await supabase.from("mon_despachos").select("courier").in("orden_id", idsEntregados.slice(i, i + 200)).eq("estado_grupo", "entregado");
-      for (const m of data ?? []) {
-        const nombre = String(m.courier ?? "").replace(/\s+/g, " ").trim();
-        if (nombre) cuenta.set(nombre, (cuenta.get(nombre) ?? 0) + 1);
-      }
-    }
-    const top = [...cuenta].sort((a, b) => b[1] - a[1])[0];
-    if (top) repartidor = { nombre: top[0], entregas: top[1] };
-  }
-  return {
-    ...base,
-    tienda: { entregados, devueltos },
-    zona,
-    repartidor,
-    servientrega: { entregadas: guias.filter((g) => g.estado_grupo === "entregado").length, devueltas: guias.filter((g) => g.estado_grupo === "devuelto").length },
-  };
+  const e = await estadisticasDeLaZona({ unidadId, corr: base.cliente?.corregimiento?.trim() || null }, supabase);
+  return { ...base, tienda: e.tienda, zona: e.zona, repartidor: e.repartidor, servientrega: e.servientrega };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evaluarAsistente, type DatosAsistente } from "./asistente";
+import { datosAsistente, evaluarAsistente, type DatosAsistente } from "./asistente";
 
 const base = (d: Partial<DatosAsistente> = {}): DatosAsistente => ({
   fase: "por_confirmar",
@@ -65,4 +65,40 @@ test("en un pedido que ya salió no se recomienda llamar antes de despachar", ()
   const a = evaluarAsistente(base({ fase: "entregada", anteriores: ["devuelta", "devuelta", "entregada"] }));
   assert.equal(a.riesgo, "alto");
   assert.ok(!a.partes[0].lineas.some((l) => /despachar/.test(l.texto)));
+});
+
+// Las estadísticas de la tienda y la zona se guardan unos minutos (28 dic 2026): abrir otro pedido de la misma zona no vuelve a leer miles de filas.
+function baseFalsa(conError = false) {
+  let consultas = 0;
+  const cadena: unknown = new Proxy(() => undefined, {
+    get: (_t, prop) => {
+      if (prop === "then") return (resolver: (v: unknown) => void) => resolver({ data: [], count: 0, error: conError ? { message: "falló" } : null });
+      return () => cadena;
+    },
+    apply: () => cadena,
+  });
+  const supabase = { from: () => ((consultas += 1), cadena) } as never;
+  return { supabase, consultas: () => consultas };
+}
+
+const baseDatos = { fase: null, etiquetas: null, cliente: null, anteriores: [], whatsapp: { existe: false, ultimoDelCliente: null } } as never;
+
+test("datosAsistente: la misma tienda y zona se lee una sola vez", async () => {
+  const f = baseFalsa();
+  const con = (corr: string) => ({ ...(baseDatos as object), cliente: { nombre: null, telefono: null, direccion: null, corregimiento: corr } }) as never;
+  await datosAsistente(f.supabase, "unidad-cache-1", con("Panamá"));
+  const primera = f.consultas();
+  assert.ok(primera >= 3);
+  await datosAsistente(f.supabase, "unidad-cache-1", con("PANAMÁ"));
+  assert.equal(f.consultas(), primera);
+  await datosAsistente(f.supabase, "unidad-cache-1", con("Colón"));
+  assert.ok(f.consultas() > primera);
+});
+
+test("datosAsistente: una lectura que falla no se guarda", async () => {
+  const f = baseFalsa(true);
+  await datosAsistente(f.supabase, "unidad-cache-2", baseDatos);
+  const primera = f.consultas();
+  await datosAsistente(f.supabase, "unidad-cache-2", baseDatos);
+  assert.ok(f.consultas() > primera);
 });

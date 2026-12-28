@@ -11,6 +11,7 @@ import {
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { supabase } from "@/lib/supabase/client";
 import { aprenderReglasDeLimite, esperaPrevista, REGLAS_DE_LIMITE, yaSalioElMensaje, type MensajeChat, type ReglasDeLimite } from "@/lib/tienda/chat-tienda";
+import { tipoParaGuardar } from "@/lib/tienda/adjunto-chat";
 import { avisarFalloSalida } from "@/lib/tienda/eventos-salida";
 import { decidirTrasError, motivoCortoDeFallo, razonDeEspera, type MotivoDeEspera } from "@/lib/tienda/salida-chat";
 
@@ -208,7 +209,7 @@ async function mandar(s: Salida): Promise<{ error?: string; necesitaPlantilla?: 
   const nombre = s.nombreArchivo ?? "archivo";
   const permiso = await prepararAdjuntoChat(s.destino, nombre, archivo.size).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
   if ("error" in permiso) return { error: permiso.error };
-  const { error: errorSubida } = await supabase.storage.from("whatsapp-importados").uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: archivo.type || undefined });
+  const { error: errorSubida } = await supabase.storage.from("whatsapp-importados").uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: tipoParaGuardar(archivo) });
   if (errorSubida) return { error: "No se pudo comunicar con el servidor: el archivo no subió." };
   return enviarAdjuntoChat(s.destino, permiso.ruta, nombre, s.texto).catch(caida);
 }

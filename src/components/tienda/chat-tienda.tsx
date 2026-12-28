@@ -35,6 +35,7 @@ import { ChatIcon } from "@/lib/nav-icons";
 import { alSalirAlgo, conocerChat, encolarSalida, limpiarEnviadas, quitarSalida, reintentarSalida, useSalidaChat, type Salida } from "./cola-salida-chat";
 import { textoDeError } from "@/lib/tienda/salida-chat";
 import { debePreguntarIA } from "@/lib/tienda/ia-chat";
+import { archivoAdmitido, MENSAJE_ARCHIVO_NO_ADMITIDO, queHacerAlPegar } from "@/lib/tienda/adjunto-chat";
 import { ControlBotChat } from "./control-bot-chat";
 import { guardarDecisionIA, leerDecisionIA } from "./decision-ia-chat";
 import {
@@ -790,6 +791,10 @@ export function ChatTienda({
           );
           return;
         }
+        if (!archivoAdmitido(archivo)) {
+          mostrarToast(MENSAJE_ARCHIVO_NO_ADMITIDO, "destructive");
+          return;
+        }
         if (!ocupado) setAdjunto(archivo);
       }}
     >
@@ -1022,17 +1027,16 @@ export function ChatTienda({
                 value={texto}
                 onChange={(e) => setTexto(e.target.value)}
                 onPaste={(e) => {
+                  // Una captura o cualquier archivo que se pegue con Ctrl+V se adjunta; antes solo las imágenes y lo demás se ignoraba sin decir nada (28 dic 2026).
                   const pegado = e.clipboardData.files[0];
-                  if (
-                    pegado &&
-                    !nota &&
-                    ventana === "abierta" &&
-                    !ocupado &&
-                    pegado.type.startsWith("image/")
-                  ) {
-                    e.preventDefault();
-                    setAdjunto(pegado);
-                  }
+                  const que = queHacerAlPegar(pegado, e.clipboardData.getData("text/plain"));
+                  if (!que) return;
+                  e.preventDefault();
+                  if (nota) return void mostrarToast("Desactiva «Nota interna» para enviar un archivo al cliente.", "destructive");
+                  if (ventana !== "abierta") return void mostrarToast("Solo puedes mandar una plantilla.", "destructive");
+                  if (ocupado) return;
+                  if (que === "no_admitido") return void mostrarToast(MENSAJE_ARCHIVO_NO_ADMITIDO, "destructive");
+                  setAdjunto(pegado);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
