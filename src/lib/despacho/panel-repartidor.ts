@@ -90,8 +90,13 @@ export interface ResumenCierre {
   digitalesTotal: number;
   digitalesPedidos: number;
   digitalesConComprobante: number;
-  pago: { pedidos: number; monto: number; tarifa: number | null };
+  pago: { pedidos: number; monto: number; tarifa: number | null; detalle?: string[] };
+  /** Efectivo de Oferfy y Kenku en un solo depósito (28 dic 2026): las dos tiendas van a la misma cuenta. */
+  depositoJunto?: boolean;
 }
+
+/** Las tiendas que se pueden depositar juntas, en un solo depósito y una sola foto (28 dic 2026, pedido de María José: van a la misma cuenta de Banco General). */
+export const TIENDAS_DEPOSITO_JUNTO = ["Oferfy", "Kenku"] as const;
 
 const redondo = (n: number) => Math.round(n * 100) / 100;
 

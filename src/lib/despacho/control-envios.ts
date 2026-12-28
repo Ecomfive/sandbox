@@ -4,6 +4,9 @@
 // y los fallidos sin foto no se pagan; solo cuentan los pedidos cerrados. La semana va de jueves a miércoles y se paga el jueves siguiente. ClickSi le
 // paga aparte (es otra empresa): se muestra, pero no entra en el total de Oceans ni en su recibo. Las propinas y los ajustes los anota Yiletsi y se
 // suman al total de Oceans. Reglas puras, sin base ni React; con prueba.
+// 28 dic 2026 (pedido de María José, con la hoja GESTION DELIVERY II): fuera de ruta a su tarifa ($4.00; Deimibel $5.00), la entrega compartida
+// («3263 / 46135», un viaje con dos o tres pedidos) reparte la tarifa de entrega entre sus pedidos y tiendas, y las propinas anotadas en Envíos Delivery
+// («$2 PROPINA», etiqueta PROPINAS) se suman solas. Con esto la semana del 17 al 23 de diciembre da lo mismo que la hoja en Aníbal (23/12: $56.76 y $29.20).
 
 import { formaNormal, nombreRepartidor, sumarDias } from "./panel-repartidor";
 
@@ -54,8 +57,13 @@ export interface Tarifas {
   entrega: number;
   /** El cambio, el complemento y el retiro. */
   cambio: number;
+  /** La entrega fuera de ruta (28 dic 2026, pedido de María José: $4.00; Deimibel $5.00; migración 1242). */
+  fueraRuta: number;
 }
-export const TARIFAS_BASE: Tarifas = { entrega: 3.65, cambio: 2 };
+export const TARIFAS_BASE: Tarifas = { entrega: 3.65, cambio: 2, fueraRuta: 4 };
+
+/** La tarifa fuera de ruta de un delivery sin ella guardada (sin la migración 1242): $4.00, o la de entrega si es más alta (Deimibel, $5.00). */
+export const fueraRutaPorDefecto = (entrega: number) => Math.max(TARIFAS_BASE.fueraRuta, entrega);
 
 /** El repartidor de prueba (migración 0363): sale en el control, pero no suma en los totales. */
 export const COURIER_PRUEBA = "USUARIO DE PRUEBA";
@@ -67,6 +75,36 @@ export interface FilaEnvio {
   formaPago: string | null;
   comprobantes: number;
   dia: string;
+  /** La columna «Cambio / retiro / turno» de Envíos Delivery: FUERA DE RUTA o PROPINAS cuentan. */
+  turno?: string | null;
+  comentario?: string | null;
+  /** Una entrega compartida («3263 / 46135», un solo viaje): la tienda de cada pedido. Con uno solo, vacío. */
+  partes?: (string | null)[];
+  itemId?: string;
+  numero?: string | null;
+  /**
+   * La revisión de un fallido (28 dic 2026, pedido de María José; migración 1242): se paga solo con evidencia y aprobado por Despacho. null = por
+   * aprobar. Sin dar (undefined: reportería, o sin la migración), como antes: con evidencia se paga.
+   */
+  revision?: RevisionFallido | null;
+  motivoRevision?: string | null;
+  revisadoPor?: string | null;
+}
+
+export type RevisionFallido = "aprobado" | "rechazado";
+export const esRevisionFallido = (v: unknown): v is RevisionFallido => v === "aprobado" || v === "rechazado";
+
+/** Un fallido con evidencia, para aprobarlo o no en Control de envíos. */
+export interface FallidoRevision {
+  itemId: string;
+  dia: string;
+  numero: string | null;
+  tienda: string | null;
+  comentario: string | null;
+  fotos: number;
+  revision: RevisionFallido | null;
+  motivo: string | null;
+  por: string | null;
 }
 
 export interface Ajuste {
@@ -83,15 +121,21 @@ export interface DeliveryControl {
   tarifas: Tarifas;
 }
 
-export type Concepto = "entrega" | "fallido" | "cambio" | "retiro";
+export type Concepto = "entrega" | "compartida" | "fuera_ruta" | "fallido" | "cambio" | "retiro";
 
 export interface DiaControl {
   dia: string;
   asignados: number;
   entregados: number;
+  /** Pedidos de entregas compartidas (cada pedido, no cada viaje). */
+  compartidas: number;
+  fueraRuta: number;
   cambios: number;
   fallidos: number;
   retiros: number;
+  /** Las propinas anotadas en Envíos Delivery ese día. */
+  propinas: number;
+  /** Lo del día: envíos + propinas (como la hoja de Despacho). */
   pago: number;
 }
 
@@ -102,20 +146,34 @@ export interface ResumenDelivery {
   tarifas: Tarifas;
   prueba: boolean;
   asignados: number;
-  /** Entregas (sin los cambios, complementos ni retiros). */
+  /** Entregas sencillas (sin compartidas, fuera de ruta, cambios, complementos ni retiros). */
   entregados: number;
+  /** Pedidos de entregas compartidas (un viaje con dos o tres pedidos: la tarifa de entrega se reparte entre ellos). */
+  compartidas: number;
+  /** Entregas fuera de ruta. */
+  fueraRuta: number;
   /** Cambios y complementos entregados. */
   cambios: number;
   retiros: number;
-  /** Fallidos con evidencia (los que se pagan). */
+  /** Fallidos con evidencia y aprobados (los que se pagan). */
   fallidos: number;
   fallidosSinEvidencia: number;
+  /** Fallidos con evidencia que Despacho todavía no aprueba ni rechaza: la semana no se cierra con ellos. */
+  fallidosPorAprobar: number;
+  fallidosRechazados: number;
+  /** Los fallidos con evidencia de la semana, con su revisión. */
+  fallidosLista: FallidoRevision[];
   pospuestos: number;
   enRuta: number;
   /** Lo que paga Oceans por tienda (sin ClickSi). */
   porTienda: Record<string, number>;
   clicksi: number;
+  /** Todas las propinas de Oceans: las de Envíos Delivery («$2 PROPINA») + las que anota Yiletsi. */
   propinas: number;
+  /** Las propinas que salen de Envíos Delivery (comentario «$2 PROPINA»); ya van dentro de `propinas` (o de ClickSi, si el pedido es de ClickSi). */
+  propinasMonday: number;
+  /** Pedidos con la etiqueta PROPINAS sin un monto en el comentario: no se pueden pagar solos (Por revisar). */
+  propinasSinMonto: number;
   ajustes: number;
   /** Lo que paga Oceans: sus tiendas + propinas + ajustes. */
   totalOceans: number;
@@ -126,39 +184,80 @@ export interface ResumenDelivery {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Si el pedido fue fuera de ruta: la etiqueta FUERA DE RUTA o el comentario («Fuera de ruta brisas norte»). */
+export function esFueraDeRuta(f: Pick<FilaEnvio, "turno" | "comentario">): boolean {
+  return /FUERA\s+DE\s+RUTA/i.test(f.turno ?? "") || /FUERA\s+DE\s+RUTA/i.test(f.comentario ?? "");
+}
+
+/**
+ * La propina de un pedido entregado, de su comentario en Envíos Delivery: «$2 PROPINA», «$2.51 PROPINAa», «PROPINA $3» (así la anotan hoy en Monday,
+ * con la etiqueta PROPINAS). 0 si no tiene; null si tiene la etiqueta PROPINAS pero no se lee el monto.
+ */
+export function propinaDeFila(f: Pick<FilaEnvio, "estado" | "turno" | "comentario">): number | null {
+  if ((f.estado ?? "").trim().toUpperCase() !== "ENTREGADO") return 0;
+  const t = f.comentario ?? "";
+  const m = t.match(/\$\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*PROPIN/i) ?? t.match(/PROPIN\w*\s*(?:DE\s*)?\$\s*(\d{1,3}(?:[.,]\d{1,2})?)/i);
+  if (m) {
+    const n = Number(m[1].replace(",", "."));
+    if (Number.isFinite(n) && n > 0 && n <= 100) return r2(n);
+  }
+  return /PROPINA/i.test(f.turno ?? "") ? null : 0;
+}
+
 /** Qué se le paga por un pedido, o null si no se paga (no cerrado, pospuesto o fallido sin evidencia). */
-export function conceptoDeFila(f: Pick<FilaEnvio, "estado" | "formaPago" | "comprobantes">): Concepto | null {
+export function conceptoDeFila(f: Pick<FilaEnvio, "estado" | "formaPago" | "comprobantes"> & Partial<Pick<FilaEnvio, "turno" | "comentario" | "partes" | "revision">>): Concepto | null {
   const e = (f.estado ?? "").trim().toUpperCase();
-  if (e === "FALLIDO") return f.comprobantes > 0 ? "fallido" : null;
+  // Un fallido: con evidencia y, si se revisa (Control de envíos), aprobado.
+  if (e === "FALLIDO") return f.comprobantes > 0 && (f.revision === undefined || f.revision === "aprobado") ? "fallido" : null;
   if (e !== "ENTREGADO") return null;
   const forma = formaNormal(f.formaPago);
   if (forma.includes("RETIRO")) return "retiro";
   if (forma.includes("CAMBIO") || forma.includes("COMPLEMENTO")) return "cambio";
+  if ((f.partes?.length ?? 0) >= 2) return "compartida";
+  if (esFueraDeRuta(f)) return "fuera_ruta";
   return "entrega";
 }
 
-export const tarifaDe = (c: Concepto, t: Tarifas) => (c === "cambio" || c === "retiro" ? t.cambio : t.entrega);
+/** La tarifa de un concepto; la de una compartida es la de cada pedido de un viaje con dos ($3.65 / 2 = $1.83; con tres, `tarifaCompartida`). */
+export const tarifaDe = (c: Concepto, t: Tarifas) =>
+  c === "cambio" || c === "retiro" ? t.cambio : c === "fuera_ruta" ? (t.fueraRuta ?? fueraRutaPorDefecto(t.entrega)) : c === "compartida" ? tarifaCompartida(t, 2) : t.entrega;
+
+/** Lo de cada pedido de una entrega compartida: la tarifa de entrega repartida entre los pedidos (2 → $1.83, 3 → $1.22; Deimibel $2.50 y $1.67). */
+export const tarifaCompartida = (t: Tarifas, pedidos: number) => r2(t.entrega / Math.max(1, pedidos));
 
 const TEXTOS: Record<Concepto, [string, string]> = {
   entrega: ["entrega", "entregas"],
+  compartida: ["pedido de entrega compartida", "pedidos de entregas compartidas"],
+  fuera_ruta: ["entrega fuera de ruta", "entregas fuera de ruta"],
   fallido: ["fallido con evidencia", "fallidos con evidencia"],
   cambio: ["cambio o complemento", "cambios y complementos"],
   retiro: ["retiro", "retiros"],
 };
-const ORDEN: Concepto[] = ["entrega", "fallido", "cambio", "retiro"];
+const ORDEN: Concepto[] = ["entrega", "compartida", "fuera_ruta", "fallido", "cambio", "retiro"];
+
+/** Una línea de «Cómo se calcula» en palabras: «12 entregas × $3.65»; la compartida lleva la tarifa repartida, que cambia con dos o tres pedidos. */
+export function textoLinea(l: { concepto: Concepto; texto: string; cantidad: number; tarifa: number }): string {
+  const m = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return l.concepto === "compartida" ? `${l.cantidad} ${l.texto} (la tarifa de entrega repartida entre los pedidos)` : `${l.cantidad} ${l.texto} × ${m(l.tarifa)}`;
+}
+
+const tiendaClave = (t: string | null | undefined) => (t ?? "").trim().toUpperCase() || "SIN TIENDA";
 
 /**
  * El control de la semana: un renglón por delivery (sus tableros juntos) y uno por cada nombre de Envíos Delivery que no es de ningún delivery
  * registrado (con las tarifas de siempre), para que nada quede sin pagar. `ajustesDe` da las propinas y ajustes de cada delivery (por id).
+ * Una entrega compartida reparte la tarifa de entrega entre sus pedidos y cada parte va a la tienda de su pedido (28 dic 2026, pedido de María José).
+ * Las propinas anotadas en Envíos Delivery se suman solas a la tienda del pedido (las de ClickSi, a ClickSi).
  */
 export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], ajustesDe: (id: string) => Ajuste[] = () => []): ResumenDelivery[] {
   const deQuien = new Map<string, DeliveryControl>();
   for (const d of deliverys) for (const c of d.couriers) deQuien.set(nombreRepartidor(c), d);
-  type Trabajo = ResumenDelivery & { _dias: Map<string, DiaControl>; _cuenta: Record<Concepto, number> };
+  type Trabajo = ResumenDelivery & { _dias: Map<string, DiaControl>; _cuenta: Record<Concepto, number>; _monto: Record<Concepto, number>; _propinasOceans: number };
   const res = new Map<string, Trabajo>();
   const nuevo = (d: DeliveryControl | undefined, courier: string): Trabajo => {
     const limpio = courier.replace(/\s+/g, " ").trim();
     const couriers = d?.couriers ?? [limpio];
+    const cero = (): Record<Concepto, number> => ({ entrega: 0, compartida: 0, fuera_ruta: 0, fallido: 0, cambio: 0, retiro: 0 });
     return {
       deliveryId: d?.id ?? null,
       nombre: d?.nombre ?? limpio,
@@ -167,21 +266,30 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
       prueba: couriers.some((c) => nombreRepartidor(c) === COURIER_PRUEBA),
       asignados: 0,
       entregados: 0,
+      compartidas: 0,
+      fueraRuta: 0,
       cambios: 0,
       retiros: 0,
       fallidos: 0,
       fallidosSinEvidencia: 0,
+      fallidosPorAprobar: 0,
+      fallidosRechazados: 0,
+      fallidosLista: [],
       pospuestos: 0,
       enRuta: 0,
       porTienda: {},
       clicksi: 0,
       propinas: 0,
+      propinasMonday: 0,
+      propinasSinMonto: 0,
       ajustes: 0,
       totalOceans: 0,
       dias: [],
       lineas: [],
       _dias: new Map(),
-      _cuenta: { entrega: 0, fallido: 0, cambio: 0, retiro: 0 },
+      _cuenta: cero(),
+      _monto: cero(),
+      _propinasOceans: 0,
     };
   };
   // Los deliverys registrados salen aunque no tengan pedidos en la semana (para anotarles propinas o ajustes).
@@ -197,20 +305,63 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
       res.set(k, r);
     }
     const e = (f.estado ?? "").trim().toUpperCase();
-    const dia = r._dias.get(f.dia) ?? { dia: f.dia, asignados: 0, entregados: 0, cambios: 0, fallidos: 0, retiros: 0, pago: 0 };
+    const dia = r._dias.get(f.dia) ?? { dia: f.dia, asignados: 0, entregados: 0, compartidas: 0, fueraRuta: 0, cambios: 0, fallidos: 0, retiros: 0, propinas: 0, pago: 0 };
     r._dias.set(f.dia, dia);
     r.asignados++;
     dia.asignados++;
     if (e === "POSPUESTO") r.pospuestos++;
     else if (e === "FALLIDO" && f.comprobantes === 0) r.fallidosSinEvidencia++;
     else if (e !== "ENTREGADO" && e !== "FALLIDO" && e !== "DESINTEGRADO") r.enRuta++;
+    if (e === "FALLIDO" && f.comprobantes > 0 && f.revision !== undefined) {
+      if (f.revision === null) r.fallidosPorAprobar++;
+      else if (f.revision === "rechazado") r.fallidosRechazados++;
+      r.fallidosLista.push({
+        itemId: f.itemId ?? "",
+        dia: f.dia,
+        numero: f.numero ?? null,
+        tienda: f.tienda,
+        comentario: f.comentario ?? null,
+        fotos: f.comprobantes,
+        revision: f.revision,
+        motivo: f.motivoRevision ?? null,
+        por: f.revisadoPor ?? null,
+      });
+    }
+    const sumar = (tienda: string | null | undefined, monto: number) => {
+      if (esClickSi(tienda)) r.clicksi += monto;
+      else r.porTienda[tiendaClave(tienda)] = (r.porTienda[tiendaClave(tienda)] ?? 0) + monto;
+    };
+    const propina = propinaDeFila(f);
+    if (propina === null) r.propinasSinMonto++;
+    else if (propina > 0) {
+      r.propinasMonday += propina;
+      dia.propinas += propina;
+      dia.pago += propina;
+      if (esClickSi(f.tienda)) r.clicksi += propina;
+      else r._propinasOceans += propina;
+    }
     const c = conceptoDeFila(f);
     if (!c) continue;
+    if (c === "compartida") {
+      const partes = f.partes ?? [];
+      const cada = tarifaCompartida(r.tarifas, partes.length);
+      for (const t of partes) sumar(t ?? f.tienda, cada);
+      r._cuenta.compartida += partes.length;
+      r._monto.compartida += cada * partes.length;
+      r.compartidas += partes.length;
+      dia.compartidas += partes.length;
+      dia.pago += cada * partes.length;
+      continue;
+    }
     const tarifa = tarifaDe(c, r.tarifas);
     r._cuenta[c]++;
+    r._monto[c] += tarifa;
     if (c === "entrega") {
       r.entregados++;
       dia.entregados++;
+    } else if (c === "fuera_ruta") {
+      r.fueraRuta++;
+      dia.fueraRuta++;
     } else if (c === "cambio") {
       r.cambios++;
       dia.cambios++;
@@ -222,16 +373,13 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
       dia.fallidos++;
     }
     dia.pago += tarifa;
-    if (esClickSi(f.tienda)) r.clicksi += tarifa;
-    else {
-      const t = (f.tienda ?? "").trim().toUpperCase() || "SIN TIENDA";
-      r.porTienda[t] = (r.porTienda[t] ?? 0) + tarifa;
-    }
+    sumar(f.tienda, tarifa);
   }
   return [...res.values()]
-    .map(({ _dias, _cuenta, ...r }) => {
+    .map(({ _dias, _cuenta, _monto, _propinasOceans, ...r }) => {
       const extras = r.deliveryId ? ajustesDe(r.deliveryId) : [];
-      const propinas = r2(extras.filter((a) => a.tipo === "propina").reduce((s, a) => s + (Number(a.monto) || 0), 0));
+      const anotadas = extras.filter((a) => a.tipo === "propina").reduce((s, a) => s + (Number(a.monto) || 0), 0);
+      const propinas = r2(anotadas + _propinasOceans);
       const ajustes = r2(extras.filter((a) => a.tipo !== "propina").reduce((s, a) => s + (Number(a.monto) || 0), 0));
       const porTienda = Object.fromEntries(Object.entries(r.porTienda).map(([k, v]) => [k, r2(v)]));
       return {
@@ -239,13 +387,14 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
         porTienda,
         clicksi: r2(r.clicksi),
         propinas,
+        propinasMonday: r2(r.propinasMonday),
         ajustes,
         totalOceans: r2(Object.values(porTienda).reduce((s, v) => s + v, 0) + propinas + ajustes),
-        dias: [..._dias.values()].map((d) => ({ ...d, pago: r2(d.pago) })).sort((a, b) => a.dia.localeCompare(b.dia)),
-        lineas: ORDEN.map((c) => {
-          const tarifa = tarifaDe(c, r.tarifas);
+        dias: [..._dias.values()].map((d) => ({ ...d, propinas: r2(d.propinas), pago: r2(d.pago) })).sort((a, b) => a.dia.localeCompare(b.dia)),
+        // Las compartidas y las fuera de ruta salen solo si las hubo (los recibos de antes no las tenían).
+        lineas: ORDEN.filter((c) => _cuenta[c] > 0 || (c !== "compartida" && c !== "fuera_ruta")).map((c) => {
           const cantidad = _cuenta[c];
-          return { concepto: c, texto: TEXTOS[c][cantidad === 1 ? 0 : 1], cantidad, tarifa, total: r2(cantidad * tarifa) };
+          return { concepto: c, texto: TEXTOS[c][cantidad === 1 ? 0 : 1], cantidad, tarifa: tarifaDe(c, r.tarifas), total: r2(_monto[c]) };
         }),
       };
     })
@@ -254,10 +403,12 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
 
 /** Los totales de la semana, sin el repartidor de prueba. */
 export function totalesSemana(rs: ResumenDelivery[]) {
-  const t = { entregados: 0, cambios: 0, retiros: 0, fallidos: 0, porTienda: {} as Record<string, number>, propinasYAjustes: 0, totalOceans: 0, clicksi: 0 };
+  const t = { entregados: 0, compartidas: 0, fueraRuta: 0, cambios: 0, retiros: 0, fallidos: 0, porTienda: {} as Record<string, number>, propinasYAjustes: 0, totalOceans: 0, clicksi: 0 };
   for (const r of rs) {
     if (r.prueba) continue;
     t.entregados += r.entregados;
+    t.compartidas += r.compartidas ?? 0;
+    t.fueraRuta += r.fueraRuta ?? 0;
     t.cambios += r.cambios;
     t.retiros += r.retiros;
     t.fallidos += r.fallidos;

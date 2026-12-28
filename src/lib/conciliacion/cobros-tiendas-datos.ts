@@ -125,8 +125,18 @@ async function leerCierres(supabase: SupabaseClient, tiendas: readonly TiendaCob
     porCierre.set(k, [...(porCierre.get(k) ?? []), f]);
   }
   const nombres = new Set(tiendas.map((t) => t.nombre));
+  // Un delivery con varios nombres en Envíos Delivery (Deimibel: sus zonas) manda un solo cierre con todas sus filas (28 dic 2026).
+  const { data: deliverys } = await supabase.from("despacho_deliverys").select("couriers").limit(500);
+  const grupoDe = new Map<string, string[]>();
+  for (const d of deliverys ?? []) {
+    const claves = ((d.couriers as string[] | null) ?? []).map((x) => nombreRepartidor(x)).filter(Boolean);
+    for (const k of claves) grupoDe.set(k, claves);
+  }
   return data.flatMap((c) => {
-    const suyas = sinDuplicados((porCierre.get(`${nombreRepartidor(c.courier as string)}|${String(c.dia).slice(0, 10)}`) ?? []).map((f) => aFila(f, "ciudad")), consolidado).filter((f) => {
+    const clave = nombreRepartidor(c.courier as string);
+    const dia = String(c.dia).slice(0, 10);
+    const delCierre = (grupoDe.get(clave) ?? [clave]).flatMap((k) => porCierre.get(`${k}|${dia}`) ?? []);
+    const suyas = sinDuplicados(delCierre.map((f) => aFila(f, "ciudad")), consolidado).filter((f) => {
       const forma = formaDePago(f.formaPago);
       return (f.estado ?? "").toUpperCase() === "ENTREGADO" && (forma === "efectivo" || forma === null);
     });
