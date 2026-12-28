@@ -129,7 +129,7 @@ function Mipos({ repartidores, bloqueado }: { repartidores: RepartidorMipos[]; b
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-[#dcc6f3] p-3">
       <span className="text-sm font-semibold">MiPOS (punto de venta)</span>
-      <span className="text-xs text-muted-foreground">Solo a los marcados les sale MiPOS al entregar, y nunca en pedidos de ClickSi (el punto de venta es de Oceans).</span>
+      <span className="text-xs text-muted-foreground">Solo a los marcados les sale MiPOS al entregar, y nunca en las tiendas de clientes de fulfillment (el punto de venta es nuestro).</span>
       <div className="flex flex-wrap gap-x-5 gap-y-1.5">
         {repartidores.map((r) => (
           <label key={r.id} className="flex items-center gap-2 text-sm">
