@@ -132,6 +132,13 @@ interface Respuesta {
 }
 
 /** Un GET con la búsqueda DNS revisada (`lookupPublico`), sin seguir redirecciones. */
+/** Un texto corto de por qué falló una conexión (el código de red o el nombre del error), para poder diagnosticar sin mostrar nunca la dirección. */
+export function causaDeRed(error: unknown): string {
+  const e = error as { code?: unknown; name?: unknown; cause?: { code?: unknown } } | null;
+  const dato = [e?.code, e?.cause?.code, e?.name].find((x) => typeof x === "string" && x.length > 0);
+  return typeof dato === "string" ? dato.slice(0, 40) : "error desconocido";
+}
+
 function pedir(url: URL, senal: AbortSignal, encabezados?: Record<string, string>): Promise<Respuesta> {
   const cliente = url.protocol === "https:" ? https : http;
   return new Promise((resolver, rechazar) => {
@@ -171,7 +178,7 @@ export async function descargarConDetalle(
   encabezados?: Record<string, string>,
   /** Con `parcial`, una respuesta más grande que `maxBytes` no es un error: se lee el comienzo y se cierra (sirve para las etiquetas del `<head>` de una página pesada). */
   parcial = false,
-): Promise<{ bytes: Uint8Array; urlFinal: string; cookies: string[] } | { error: string }> {
+): Promise<{ bytes: Uint8Array; urlFinal: string; cookies: string[] } | { error: string; causa?: string }> {
   const senal = AbortSignal.timeout(10_000);
   let actual = texto;
   const cookies: string[] = [];
@@ -183,18 +190,18 @@ export async function descargarConDetalle(
       r = await pedir(revisada.url, senal, encabezados);
     } catch (error) {
       if ((error as { code?: string })?.code === "EPRIVADA") return { error: "Esa dirección no es pública." };
-      return { error: "No se pudo descargar la imagen." };
+      return { error: "No se pudo descargar la imagen.", causa: causaDeRed(error) };
     }
     cookies.push(...r.cookies);
     if (r.estado >= 300 && r.estado < 400) {
       r.cuerpo.resume();
-      if (!r.ubicacion) return { error: "No se pudo descargar la imagen." };
+      if (!r.ubicacion) return { error: "No se pudo descargar la imagen.", causa: `redirección sin destino (HTTP ${r.estado})` };
       actual = new URL(r.ubicacion, revisada.url).toString();
       continue;
     }
     if (r.estado < 200 || r.estado >= 300) {
       r.cuerpo.resume();
-      return { error: "El sitio no entregó la imagen." };
+      return { error: "El sitio no entregó la imagen.", causa: `HTTP ${r.estado}` };
     }
     if (r.largo > maxBytes && !parcial) {
       r.cuerpo.destroy();
@@ -218,9 +225,9 @@ export async function descargarConDetalle(
         }
         partes.push(trozo);
       }
-    } catch {
+    } catch (error) {
       // Al cortar una lectura parcial el cierre de la conexión puede avisar como error: ya se tiene lo que se quería.
-      if (!cortada) return { error: "No se pudo descargar la imagen." };
+      if (!cortada) return { error: "No se pudo descargar la imagen.", causa: `la respuesta se cortó (${causaDeRed(error)})` };
     }
     if (cortada) r.cuerpo.destroy();
     return { bytes: new Uint8Array(Buffer.concat(partes)), urlFinal: revisada.url.toString(), cookies };

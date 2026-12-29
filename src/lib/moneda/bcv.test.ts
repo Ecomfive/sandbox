@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aBolivares, cambioSospechoso, formatoBolivares, leerBcv, numeroBcv, tasaVigente } from "./bcv";
+import { aBolivares, cambioSospechoso, formatoBolivares, leerBcv, motivoDeLecturaBcv, numeroBcv, tasaManualValida, tasaVigente } from "./bcv";
 
 const PAGINA = `<div id="euro" class="col-sm-12"><div class="field-content"><div class="row recuadrotsmc"><span> EUR</span><div class="centrado textp"><strong class="strong-tb"> 1.115,45792463</strong></div></div></div></div>
 <div id="dolar" class="col-sm-12 col-xs-12 "> <div class="field-content" > <div class="row recuadrotsmc"> <span style="display: inline;"> USD</span> <div class="col-sm-6 centrado textp" > <strong class="strong-tb">949,22260000</strong> </div> </div> </div> </div>
@@ -47,4 +47,14 @@ test("pasa los dólares a bolívares y los escribe como la tienda", () => {
   assert.equal(aBolivares(35, 949.2226), 33222.79);
   assert.equal(formatoBolivares(33589), "33.589,00 bs");
   assert.equal(formatoBolivares(1234567.5), "1.234.567,50 bs");
+});
+
+test("una tasa escrita a mano solo sirve si es un número razonable de bolívares por dólar", () => {
+  for (const n of [950.05, 10, 100_000]) assert.equal(tasaManualValida(n), true);
+  for (const n of [0, -950, 9.99, 100_001, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(tasaManualValida(n), false);
+});
+
+test("el motivo de una lectura fallida lleva la causa corta de la conexión", () => {
+  assert.equal(motivoDeLecturaBcv({ error: "No se pudo descargar la imagen." }), "No se pudo abrir la página del BCV (No se pudo descargar la imagen.).");
+  assert.equal(motivoDeLecturaBcv({ error: "No se pudo descargar la imagen.", causa: "ETIMEDOUT" }), "No se pudo abrir la página del BCV (No se pudo descargar la imagen. · ETIMEDOUT).");
 });
