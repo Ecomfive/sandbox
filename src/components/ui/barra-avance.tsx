@@ -11,7 +11,7 @@ export function BarraAvance({ hecho, total, texto, etiqueta, unidad, terminado =
   const porcentaje = Math.round(fraccion * 100);
   return (
     <div aria-busy={!terminado} className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="flex min-w-0 items-center gap-2 font-medium">
           {terminado ? (
             <CheckIcon className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
