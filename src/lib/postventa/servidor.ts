@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { camposReflejados, despues, reflejarCasoEnMonday } from "../monday/postventa-escribir";
-import { efectosDeEstado, reglasDelDia, type Aviso } from "./reglas";
+import { efectosDeEstado, reembolsoSinPagar, reglasDelDia, type Aviso } from "./reglas";
 import { numeroDiferencia } from "../wms/diferencias";
 import { esEstadoSinRetiro, registrarSinRetiroDeSolicitud } from "../wms/reembolso-sin-retiro";
 import { hoyPanama } from "./datos";
@@ -71,11 +71,18 @@ async function registrarSinRetiro(supabase: SupabaseClient, fila: Record<string,
   }
 }
 
-/** Cuando el reparto de una solicitud se marca ENTREGADO en Envíos Delivery, la solicitud pasa a Hecho (con sus automatizaciones). */
+/**
+ * Cuando el reparto de una solicitud se marca ENTREGADO en Envíos Delivery, la solicitud pasa a Hecho (con sus automatizaciones). Un reembolso sin pagar no
+ * (28 dic 2026): sigue abierto, con los datos de pago del cliente, y queda anotado que el retiro ya se entregó.
+ */
 export async function hechoDesdeDespacho(supabase: SupabaseClient, despachoItemId: string, autor: Autor): Promise<void> {
   const { data } = await supabase.from("mon_postventa").select("*").eq("despacho_item_id", despachoItemId).is("archivado_en", null);
   for (const fila of (data ?? []) as Record<string, unknown>[]) {
     if (fila.estado === "Hecho") continue;
+    if (reembolsoSinPagar({ tipos: (fila.tipos as string[] | null) ?? [], estado: (fila.estado as string | null) ?? null, comprobante: fila.comprobante })) {
+      await registrarCaso(supabase, String(fila.item_id), autor, "El retiro se entregó en Envíos Delivery. El reembolso sigue sin pagar: no pasa a Hecho y se guardan los datos de pago hasta que se pague.");
+      continue;
+    }
     await aplicarEstado(supabase, fila, "Hecho", { ...autor, nombre: `${autor.nombre} (entregado en Envíos Delivery)` });
   }
 }

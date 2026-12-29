@@ -95,6 +95,14 @@ export function grupoPorEstado(estado: string | null | undefined): string | null
   return null;
 }
 
+/**
+ * Un reembolso sin pagar (28 dic 2026, María José): no tiene el comprobante y Finanzas no lo pasó a «Pagado Enviar al Cliente». Así no puede quedar
+ * Hecho, ni cuando su retiro se entrega, y los datos de pago del cliente no se borran hasta que se pague.
+ */
+export function reembolsoSinPagar(caso: { tipos: string[]; estado: string | null; comprobante?: unknown }): boolean {
+  return caso.tipos.includes("reembolso") && !caso.comprobante && !igual(caso.estado, "Pagado Enviar al Cliente");
+}
+
 export type Destino = "responsable" | "creador";
 export interface Aviso {
   a: Destino;

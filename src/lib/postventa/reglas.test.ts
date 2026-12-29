@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { efectosDeEstado, etiquetaDe, ESTADOS, formaPagoDespacho, GRUPO_ABIERTOS, GRUPO_FINANZAS, GRUPO_REALIZADOS, grupoDe, grupoPorEstado, mensajeCliente, nombreSolicitud, reglasDelDia, textoSolicitud, whatsappDe } from "./reglas";
+import { efectosDeEstado, etiquetaDe, ESTADOS, formaPagoDespacho, GRUPO_ABIERTOS, GRUPO_FINANZAS, GRUPO_REALIZADOS, grupoDe, grupoPorEstado, mensajeCliente, nombreSolicitud, reembolsoSinPagar, reglasDelDia, textoSolicitud, whatsappDe } from "./reglas";
 
 test("cambios: el Estado mueve la solicitud de grupo, como en Monday", () => {
   assert.equal(grupoPorEstado("Hecho"), GRUPO_REALIZADOS);
@@ -71,4 +71,13 @@ test("cambios: el WhatsApp del cliente y el mensaje con el comprobante", () => {
   assert.match(m, /reembolso de tu pedido #1466 por \$32\.98\./);
   assert.match(m, /comprobante: https:\/\/x\/y/);
   assert.match(mensajeCliente({ cliente: null, tienda: null, numero: "1916", tipos: ["cambio"], reembolso: null, enlace: null }), /^Hola, te escribimos de la tienda\.\n\nYa hicimos el cambio de tu pedido #1916\./);
+});
+
+test("cambios: un reembolso sin pagar no queda Hecho (28 dic 2026)", () => {
+  assert.equal(reembolsoSinPagar({ tipos: ["reembolso", "retiro"], estado: "Esperando Comprobante de Reembolso", comprobante: null }), true);
+  assert.equal(reembolsoSinPagar({ tipos: ["reembolso", "retiro"], estado: "Asignado" }), true);
+  assert.equal(reembolsoSinPagar({ tipos: ["reembolso"], estado: "Esperando Comprobante de Reembolso", comprobante: "storage:x.png" }), false);
+  assert.equal(reembolsoSinPagar({ tipos: ["reembolso", "retiro"], estado: "Pagado Enviar al Cliente", comprobante: null }), false);
+  assert.equal(reembolsoSinPagar({ tipos: ["cambio", "retiro"], estado: "Asignado" }), false);
+  assert.equal(reembolsoSinPagar({ tipos: ["retiro"], estado: null }), false);
 });

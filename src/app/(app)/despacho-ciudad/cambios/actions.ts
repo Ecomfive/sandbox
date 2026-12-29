@@ -21,6 +21,7 @@ import {
   mensajeCliente,
   nombreSolicitud,
   NOTIFICAR,
+  reembolsoSinPagar,
   tiendasDePostventa,
   TIPOS,
   textoSolicitud,
@@ -102,6 +103,8 @@ export async function cambiarCaso(itemId: string, campo: string, valor: string):
   const v = String(valor ?? "").replace(/\s+/g, " ").trim();
   if (campo === "estado") {
     if (v && !ESTADOS.some((e) => e.nombre === v)) return { error: "Ese estado no está en la lista." };
+    if (v === "Hecho" && reembolsoSinPagar({ tipos: (fila.tipos as string[] | null) ?? [], estado: (fila.estado as string | null) ?? null, comprobante: fila.comprobante }))
+      return { error: "Un reembolso queda Hecho solo cuando está pagado: primero sube el comprobante o pásalo a «Pagado Enviar al Cliente»." };
     const res = await aplicarEstado(supabase, fila, v || null, autor);
     if (res.error) return res;
     revalidar();
