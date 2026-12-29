@@ -118,8 +118,8 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
     cargarReferencias(supabase),
     supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "tu_winner" }),
   ]);
-  if (!paisFila) return { error: `El país ${pais} no está en Configuración › Países.` };
-  const paisSeleccion = await paisParaSeleccion(supabase, u.paisesPermitidos, paisFila.id as string);
+  // El país de origen puede no estar en Configuración (Ecuador, 29 dic 2026): todo se guarda en el panel de Panamá y de dónde vino queda en `tuwinner_clave`.
+  const paisSeleccion = await paisParaSeleccion(supabase, u.paisesPermitidos, (paisFila?.id as string | undefined) ?? null);
   if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
   if (errCodigo || !codigo) return { error: "No se pudo dar el código TW. ¿Ya se corrió la migración 0104?" };
   const moneda = monedaDePais(pais);
