@@ -76,7 +76,7 @@ export default async function EnTransitoPage() {
               <p className={`${tarjeta} flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm`}>
                 <span className="text-xs text-muted-foreground">Marcados como despachados que no se cuentan:</span>
                 <span>
-                  <b>{num(fuera.guia_sin_recoger)}</b> <span className="text-muted-foreground">con guía que Servientrega todavía no muestra recogida</span>
+                  <b>{num(fuera.guia_sin_recoger)}</b> <span className="text-muted-foreground">con guía que todavía no ha ingresado a Servientrega</span>
                 </span>
                 <span>
                   <b>{num(fuera.sin_registro)}</b> <span className="text-muted-foreground">sin guía ni carga de delivery</span>

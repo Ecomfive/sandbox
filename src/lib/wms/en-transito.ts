@@ -15,15 +15,20 @@ export interface OrdenEnTransito {
   transportista: string | null;
 }
 
-/** Estados de Servientrega en los que la guía existe pero el paquete todavía no es de ellos. */
-const SIN_RECOGER = /^\s*(impresi[oó]n de manifiesto|generado)/i;
+/**
+ * Estados que no prueban que Servientrega tenga el paquete: «Recolectado» se marca solo, segundos después de generar la guía, y «Impresión de Manifiesto»
+ * sale antes y también después de recibirlo. Cualquier otro (ingreso a un centro, inventario, traslado, asignado a ruta…) sí lo prueba.
+ */
+const SIN_PRUEBA = /^\s*(generado|recolectado|impresi[oó]n de manifiesto)/i;
 
 export interface GuiaTransito {
   estado: string | null;
   estado_grupo: string | null;
+  historial?: { estado?: string | null }[] | null;
 }
 
-export const guiaDiceQueSalio = (g: GuiaTransito): boolean => !!g.estado && !/anulad/i.test(g.estado) && !SIN_RECOGER.test(g.estado);
+/** Vale cualquier momento del historial, no solo el último estado. */
+export const guiaDiceQueSalio = (g: GuiaTransito): boolean => !/anulad/i.test(g.estado ?? "") && [g.estado, ...(g.historial ?? []).map((h) => h.estado)].some((e) => !!e && !SIN_PRUEBA.test(e));
 
 /** Por qué un pedido marcado «despachado» no se cuenta en la calle. */
 export type FueraDeTransito = "volvio" | "guia_sin_recoger" | "sin_registro";

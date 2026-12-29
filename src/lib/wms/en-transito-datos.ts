@@ -47,7 +47,7 @@ export async function cargarTransito(supabase: SupabaseClient, tiendas: TiendaCo
   const volvio = new Map<string, string>();
   const leer = async (parte: string[]) => {
     const [g, v] = await Promise.all([
-      guiasPorOrdenes(supabase, "orden_id, estado, estado_grupo", parte),
+      guiasPorOrdenes(supabase, "orden_id, estado, estado_grupo, historial", parte),
       supabase.from("despacho_pistoleo").select("orden_id, leido_en").in("tipo", ["devolucion_servientrega", "devolucion_delivery"]).is("anulado_en", null).in("orden_id", parte).order("leido_en"),
     ]);
     if (g.error || v.error) throw new Error((g.error ?? v.error)!.message);
