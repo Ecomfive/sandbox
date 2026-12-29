@@ -21,6 +21,7 @@ import { reglasDeVenezuela } from "./zonas-venezuela";
 import { motivoDeAdelanto, zonasDeAdelanto } from "./adelanto";
 import { combinar, etiquetaDeZona, faltaParaCliente, leerRespuesta, mensajePagoAdelantado, mensajePedirDetalle, type Combinado, type EstadoAnalisis, type ResultadoModelo } from "./combinar";
 import { conversacionParaJuez, leerVeredictoChat, pedidoJuez, puedeEscribirseAlCliente, type TipoPedido, type VeredictoChat } from "./chat-previo";
+import { cambiarMetodoDePagoEnIcomfly, anotarFalloDeMetodo } from "@/lib/tienda/pago-icomfly-servidor";
 import { ponerEtiquetaDeZona } from "./poner-etiqueta";
 import { armarEntrada, type EjemploPrompt } from "./prompt";
 import { muestraBalanceada, type PedidoMuestra, type ResultadoPrueba } from "./prueba-historica";
@@ -421,6 +422,11 @@ export async function analizarOrden(supabase: SupabaseClient, ordenId: string, o
   if (error) return { resultado: "omitida", motivo: /confirmacion_ia|schema cache/i.test(error.message) ? SIN_MIGRACION_CONFIRMACION : "No se pudo guardar el análisis." };
   // Un pedido que entra a «en espera de pago» (no uno que ya lo estaba) se le avisa a quienes estén marcados en Configuración › Avisos a personas (nadie de entrada).
   if (c.estado === "adelantado" && previo?.estado !== "adelantado") await avisarPagoAdelantado(supabase, { numero: o.numero, tienda: o.tiendaNombre, ciudad, direccion });
+  // El bot de iComfly le dice al cliente cómo paga según el método de pago de SU pedido, y Shopify lo trae como contra entrega (29 dic 2026, #4030 de Kenku: le dijo que pagaba al recibir siendo de
+  // Bocas del Toro). Un pedido de pago por adelantado se marca así en iComfly (también al «Analizar de nuevo», por si la vez anterior falló; si ya estaba, no hace nada). Nunca frena el análisis.
+  if (c.estado === "adelantado" && (previo?.estado !== "adelantado" || opciones.forzar)) {
+    await anotarFalloDeMetodo(supabase, ordenId, await cambiarMetodoDePagoEnIcomfly(supabase, { ordenId, tiendaId: o.tiendaId, numero: o.numero, quiere: "adelantado", motivo: "zona de pago por adelantado" }));
+  }
   // La etiqueta de zona en Shopify (21 nov 2026, prueba controlada): solo cuando el pedido acaba de confirmarse (aviso de Shopify), nunca desde la pantalla ni desde los pendientes viejos, y solo
   // en una tienda con «La IA pone la etiqueta de zona» encendido (`ponerEtiquetaDeZona` lo comprueba y nunca lanza).
   if (opciones.origen === "webhook" && !opciones.forzar && c.estado === "listo" && etiqueta) {
