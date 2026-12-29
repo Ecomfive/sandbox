@@ -90,6 +90,11 @@ describe("cuándo salió el paquete", () => {
     assert.equal(salioEnReparto({ estado: null }), false);
     assert.equal(salioEnReparto({ estado: "ENTREGADO", forma_pago: "CAMBIO" }), false);
   });
+  it("una ruta para un día que todavía no llega no cuenta como salida hasta ese día", () => {
+    const fila = { estado: "RECOLECTADO", fecha_despacho: "2026-12-31" };
+    assert.equal(salioEnReparto(fila, "2026-12-30"), false);
+    assert.equal(salioEnReparto(fila, "2026-12-31"), true);
+  });
   it("lo recibido en bodega volvió, y si después se rechaza no se vuelve a restar", () => {
     assert.equal(salioEnReparto({ estado: "POSPUESTO", recibido_bodega_en: "2026-12-30T14:00:00Z" }), false);
     assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, null, true), null);

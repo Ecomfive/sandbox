@@ -24,9 +24,12 @@ export const ESTADOS_DE_SALIDA = ["RECOLECTADO", "ENTREGADO", "FALLIDO", "POSPUE
 /** Una fila de cambio, retiro o complemento no lleva lo del pedido original: su inventario lo mueve el flujo de cambios. */
 export const esViajeDeCambio = (formaPago: string | null | undefined): boolean => /CAMBIO|RETIRO|COMPLEMENTO/i.test(formaPago ?? "");
 
-/** ¿Esta fila de reparto dice que el paquete está fuera? Lo que Despacho ya marcó «Recibido en bodega» volvió, aunque conserve su estado. */
-export const salioEnReparto = (f: { estado: string | null; forma_pago?: string | null; recibido_bodega_en?: string | null }): boolean =>
-  !f.recibido_bodega_en && !esViajeDeCambio(f.forma_pago) && ESTADOS_DE_SALIDA.includes((f.estado ?? "").trim().toUpperCase());
+/**
+ * ¿Esta fila de reparto dice que el paquete está fuera? Lo que Despacho ya marcó «Recibido en bodega» volvió, aunque conserve su estado; y una ruta de un día
+ * que todavía no llega («Sacar a ruta» para mañana) solo lo aparta. `hoy`: el día en Panamá (AAAA-MM-DD).
+ */
+export const salioEnReparto = (f: { estado: string | null; forma_pago?: string | null; recibido_bodega_en?: string | null; fecha_despacho?: string | null }, hoy?: string | null): boolean =>
+  !f.recibido_bodega_en && !(hoy && f.fecha_despacho && f.fecha_despacho > hoy) && !esViajeDeCambio(f.forma_pago) && ESTADOS_DE_SALIDA.includes((f.estado ?? "").trim().toUpperCase());
 
 export interface LineaConciliar {
   producto: string | null;

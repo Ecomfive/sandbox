@@ -205,6 +205,7 @@ async function lecturasDesde(supabase: SupabaseClient, corte: string): Promise<L
  * (quitadas), las canceladas y las de cambios, retiros o complementos no cuentan.
  */
 export async function asignacionesDesde(supabase: SupabaseClient, corte: string): Promise<Map<string, AsignacionOrden>> {
+  const hoy = diaPanama(new Date().toISOString());
   const por = new Map<string, AsignacionOrden>();
   const de = (id: string) => {
     let a = por.get(id);
@@ -237,7 +238,7 @@ export async function asignacionesDesde(supabase: SupabaseClient, corte: string)
       const a = de(id);
       a.deliveryDias.push(f.fecha_despacho);
       if (f.recibido_bodega_en) a.recibido = true;
-      if (salioEnReparto(f)) salio(a, f.fecha_despacho);
+      if (salioEnReparto(f, hoy)) salio(a, f.fecha_despacho);
     }
   }
   // Vienen de la más vieja a la más nueva: se queda la última de cada clase.
@@ -443,17 +444,18 @@ export async function devolverSalida(supabase: SupabaseClient, ordenId: string, 
   const tienda = (await tiendasConBodega(supabase)).find((t) => t.unidadId === orden.unidad_id);
   if (!tienda) return null;
 
-  type Viva = { item_id: string; estado: string | null; forma_pago: string | null; recibido_bodega_en?: string | null };
+  type Viva = { item_id: string; estado: string | null; forma_pago: string | null; fecha_despacho: string | null; recibido_bodega_en?: string | null };
   const [filas, recogidas] = await Promise.all([
     conRecibido(async (recibido) => {
-      const { data, error } = await supabase.from("mon_despachos").select(`item_id, estado, forma_pago${recibido}`).eq("clase", "ciudad").or(filasDe(ordenId)).is("archivado_en", null).not("courier", "is", null);
+      const { data, error } = await supabase.from("mon_despachos").select(`item_id, estado, forma_pago, fecha_despacho${recibido}`).eq("clase", "ciudad").or(filasDe(ordenId)).is("archivado_en", null).not("courier", "is", null);
       if (error) throw error;
       return { data: (data ?? []) as unknown as Viva[] };
     }).catch(() => null),
     supabase.from("despacho_pistoleo").select("id").eq("orden_id", ordenId).eq("tipo", "asignacion_servientrega").is("anulado_en", null).not("recogido_en", "is", null).limit(1),
   ]);
   if (!filas) return "No se pudo revisar el reparto: el inventario quedó como estaba.";
-  if (filas.data.some((f) => f.item_id !== exceptoItemId && salioEnReparto(f))) return null;
+  const hoy = diaPanama(new Date().toISOString());
+  if (filas.data.some((f) => f.item_id !== exceptoItemId && salioEnReparto(f, hoy))) return null;
   if (!recogidas.error && recogidas.data?.length) return null;
 
   // Lo que de verdad salió por este pedido (lo que ya estaba dentro de un conteo nunca se restó, así que tampoco se devuelve).
