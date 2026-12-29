@@ -148,7 +148,7 @@ export async function cargarPedidos(
 ): Promise<{ pedidos: PedidoInventario[]; faltaMigracion: boolean; totalArchivados: number; sinArchivo: boolean; sinConfirmacion: boolean; sinEnProceso: boolean }> {
   const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const campos =
-    "id, numero, estado, pedido_por, pedido_por_nombre, creado_en, responsable_nombre, enviado_en, en_proceso_en, recibido_por_nombre, recibido_en, origen:wms_bodegas!despacho_pedidos_inventario_bodega_origen_id_fkey(nombre), traslado:wms_traslados!despacho_pedidos_inventario_traslado_id_fkey(numero), despacho_pedidos_inventario_items(id, orden, sku_id, producto, codigo, cantidad_pedida, nota, cantidad_entregada, observacion__EN_PROCESO____NOVEDAD____SALIDA__)__TIPO__";
+    "id, numero, estado, pedido_por, pedido_por_nombre, creado_en, cancelado_en, responsable_nombre, enviado_en, en_proceso_en, recibido_por_nombre, recibido_en, origen:wms_bodegas!despacho_pedidos_inventario_bodega_origen_id_fkey(nombre), traslado:wms_traslados!despacho_pedidos_inventario_traslado_id_fkey(numero), despacho_pedidos_inventario_items(id, orden, sku_id, producto, codigo, cantidad_pedida, nota, cantidad_entregada, observacion__EN_PROCESO____NOVEDAD____SALIDA__)__TIPO__";
   // De qué bodega sale cada producto y lo confirmado (migración 0368).
   const conEnvios = "solicitud_grupo, bodega_asignada_id, asignada:wms_bodegas!despacho_pedidos_inventario_bodega_asignada_id_fkey(nombre), despacho_pedidos_inventario_envios(id, item_id, bodega_id, cantidad_enviada, cantidad_recibida, nota, confirmado_por_nombre, bodega:wms_bodegas(nombre), traslado:wms_traslados(numero))";
   let sinConfirmacion = false;
@@ -232,6 +232,7 @@ export async function cargarPedidos(
       estado: (esEstado(p.estado) ? p.estado : "solicitud") as EstadoPedido,
       pedidoPor: p.pedido_por as string,
       pedidoPorNombre: (p.pedido_por_nombre as string | null) ?? null,
+      canceladoEn: (p.cancelado_en as string | null) ?? null,
       creadoEn: p.creado_en as string,
       responsableNombre: (p.responsable_nombre as string | null) ?? null,
       enviadoEn: (p.enviado_en as string | null) ?? null,

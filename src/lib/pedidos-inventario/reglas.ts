@@ -102,6 +102,8 @@ export interface PedidoInventario {
   enProcesoEn?: string | null;
   origen: string | null;
   traslado: string | null;
+  /** Cuándo lo canceló despacho (null = no está cancelado). */
+  canceladoEn?: string | null;
   /** Cuándo se archivó (23 nov 2026, migración 0354); null = a la vista. */
   archivadoEn?: string | null;
   items: ItemPedido[];

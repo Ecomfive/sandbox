@@ -189,6 +189,17 @@ export function NuevoPedido({ opciones, stock, bodegas }: { opciones: OpcionSkuM
   );
 }
 
+/** Un pedido cancelado se dice en su propio N.º (29 dic 2026, pedido de Dinora vía Jhokser: despacho canceló uno y inventario lo seguía viendo como «Solicitud», sin nada que lo avisara). */
+function EtiquetaCancelado({ p }: { p: PedidoInventario }) {
+  if (p.estado !== "cancelado") return null;
+  return (
+    <span className="mt-0.5 flex flex-col items-start gap-0.5 whitespace-normal">
+      <Badge tone="destructive">Cancelado por despacho</Badge>
+      {p.canceladoEn && <span className="text-xs font-normal text-muted-foreground">{fechaCorta(p.canceladoEn)}</span>}
+    </span>
+  );
+}
+
 /** Lo manda inventario, no lo pidió despacho (migración 1243). */
 function EtiquetaNuevos({ p }: { p: PedidoInventario }) {
   if (p.tipo !== "nuevos") return null;
@@ -788,6 +799,7 @@ function FilasPedido({
       <span className="block font-semibold text-primario">{numeroPedido(p.numero)}</span>
       <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
       <EtiquetaNuevos p={p} />
+      <EtiquetaCancelado p={p} />
       <BodegaDelPedido p={p} hermanos={hermanos} />
       {alternar}
       {enProceso && cuantosEnProceso > 0 && (
@@ -812,6 +824,7 @@ function FilasPedido({
           <span className="block font-semibold text-primario">{numeroPedido(p.numero)}</span>
           <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
       <EtiquetaNuevos p={p} />
+      <EtiquetaCancelado p={p} />
           <BodegaDelPedido p={p} hermanos={hermanos} />
           {alternar}
         </td>
@@ -1199,6 +1212,7 @@ function FilasInventario({
       <span className="block font-semibold whitespace-nowrap text-primario">{numeroPedido(p.numero)}</span>
       <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
       <EtiquetaNuevos p={p} />
+      <EtiquetaCancelado p={p} />
       <BodegaDelPedido p={p} hermanos={hermanos} />
       {!reducida && alternar}
       {!reducida && abierto && cuenta.pendiente < n && (
@@ -1219,6 +1233,7 @@ function FilasInventario({
 
   /** El estado del producto: su insignia, la flecha ↶ (al anterior) y el botón al siguiente. */
   const celdaEstado = (it: ItemPedido) => {
+    if (p.estado === "cancelado") return <Badge tone="destructive">Cancelado</Badge>;
     const e = estadoDeItem(it);
     const etiqueta = ESTADO_ITEM[e];
     const va = !quedan.has(it.id);
@@ -1311,6 +1326,7 @@ function FilasInventario({
           <span className="block font-semibold whitespace-nowrap text-primario">{numeroPedido(p.numero)}</span>
           <span className="block text-xs font-normal text-muted-foreground">{fechaCorta(p.creadoEn)}</span>
       <EtiquetaNuevos p={p} />
+      <EtiquetaCancelado p={p} />
           {alternar}
         </td>
         <td colSpan={Math.max(1, columnas - 2)} className={`${TD_FIN} text-muted-foreground`}>
