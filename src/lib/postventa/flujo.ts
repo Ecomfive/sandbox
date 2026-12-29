@@ -172,13 +172,10 @@ export function faltaEnPlantilla(d: NuevaPlantilla): string | null {
   if (d.penalizacion > 0 && !d.penalizacionMotivo.trim()) return "Escribe el motivo de la penalización.";
   if (d.deducciones.some((x) => x.monto > 0 && !x.motivo.trim())) return "Cada deducción lleva su motivo.";
   if (d.tipo === "reembolso") {
-    if (!d.pago) return "Elige cómo se le paga: transferencia o saldo a favor.";
-    const transferir = d.pago === "transferencia" ? d.total : Math.max(0, redondo(d.total - (d.saldoMonto ?? 0)));
-    if (d.pago === "saldo") {
-      if (!d.saldoPedido.trim()) return "Escribe el pedido nuevo donde se usa el saldo a favor.";
-      if (d.saldoMonto === null || d.saldoMonto <= 0) return "Escribe cuánto del saldo se usa en el pedido nuevo.";
-      if (d.saldoMonto > d.total) return "El saldo que se usa no puede pasar del total a reembolsar.";
-    }
+    // Al cliente siempre se le devuelve por transferencia (29 dic 2026, María José: «para no quedarnos con nada pendiente»); el saldo a favor ya no va.
+    if (d.pago === "saldo") return "Los reembolsos a clientes se pagan por transferencia: ya no hay saldo a favor.";
+    if (!d.pago) return "Llena la cuenta para la transferencia.";
+    const transferir = d.total;
     if (transferir > 0) {
       if (!d.banco) return "Elige el banco.";
       if (d.banco === "Otro" && !d.bancoOtro.trim()) return "Escribe cuál banco.";

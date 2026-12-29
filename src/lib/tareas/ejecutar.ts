@@ -41,6 +41,7 @@ import { respaldarFinanzas } from "../finanzas/respaldar-finanzas";
 import { sincronizarShopify } from "../finanzas/sincronizar-shopify";
 import { sincronizarQuickbooks } from "../quickbooks/cliente";
 import { enlazarSinPedido, sincronizarMonday } from "../monday/sincronizar";
+import { archivarBorradosEnMonday } from "@/lib/monday/borrados";
 import { sincronizarTablerosExtra } from "../monday/tableros-extra";
 import { traerCambiosDeMonday } from "../monday/postventa-traer";
 import { enviarPendientesAMonday } from "../monday/postventa-escribir";
@@ -549,6 +550,8 @@ async function tareaMonday(c: Contexto): Promise<Resultado> {
   // Terminado el consolidado: los tableros de cada repartidor (migración 0282) y, con todo leído, los pedidos de tienda que Monday o Servientrega ya
   // dan por entregados o devueltos pasan a esa fase (12 nov 2026, pedido de Hernán). Si algo de esto falla, la lectura del consolidado ya quedó.
   const extra = await sincronizarTablerosExtra(c.supabase, c.limite).catch((e) => `Tableros de repartidores: ${e instanceof Error ? e.message : "falló"}.`);
+  // Lo que en Monday se borró o se unió en otro ítem (29 dic 2026): se archiva, para que no quede repetido ni se pague dos veces.
+  const borrados = await archivarBorradosEnMonday(c.supabase, Math.max(c.limite, Date.now() + 10_000), c.hoy).catch((e) => `Filas borradas en Monday: ${e instanceof Error ? e.message : "falló"}.`);
   // Los cambios, reembolsos, retiros y complementos (tablero «CAMBIOS Y REEMBOLSOS», migración 0290; 14 nov 2026).
   const postventa = await traerCambiosDeMonday(c.supabase, c.limite).catch((e) => `Cambios y reembolsos: ${e instanceof Error ? e.message : "falló"}.`);
   // Y lo creado en el sistema que todavía no está en ese tablero (10 dic 2026): después de leerlo, para no repetir lo que alguien ya escribió a mano.
@@ -563,7 +566,7 @@ async function tareaMonday(c: Contexto): Promise<Resultado> {
   const datos = completados ? `${completados} pedidos completaron su forma de pago o su fecha de despacho.` : "";
   // Los comprobantes de los repartos de los últimos 30 días se copian al sistema, para verlos sin Monday (16 nov 2026). Solo con el tiempo que quede.
   const comprobantes = await copiarComprobantesRecientes(c.supabase, c.limite).catch(() => "");
-  return { resumen: [r.resumen, extra, postventa, enviadas, enlazadas, entregas, datos, comprobantes].filter(Boolean).join(" "), pendiente: null };
+  return { resumen: [r.resumen, extra, borrados, postventa, enviadas, enlazadas, entregas, datos, comprobantes].filter(Boolean).join(" "), pendiente: null };
 }
 
 // ---------------------------------------------------------------------------------------------

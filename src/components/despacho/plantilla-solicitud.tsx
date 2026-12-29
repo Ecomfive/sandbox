@@ -37,7 +37,7 @@ const PREGUNTA: Record<TipoSolicitud, string> = {
 /**
  * Cambios y reembolsos › plantilla única (28 dic 2026, pedido de María José; pantalla 2 de su PDF). La llena atención al cliente: con la tienda y el número
  * salen los productos y el total del pedido; se elige la solicitud (reembolso, cambio, retiro o complemento), se marcan los productos, el motivo, el
- * responsable, las pruebas y la cuenta en un solo cuadro. En un reembolso, cómo se le paga (transferencia o saldo a favor). Las mismas reglas que el
+ * responsable, las pruebas y la cuenta en un solo cuadro. En un reembolso, la cuenta para la transferencia (desde el 29 dic 2026 no hay saldo a favor). Las mismas reglas que el
  * servidor (`faltaEnPlantilla`) dicen qué falta antes de crearla.
  */
 export function PlantillaSolicitud({ hoy, inicial }: { hoy: string; inicial: { ordenId: string | null; tienda: string | null; pedido: PedidoPlantilla | null } }) {
@@ -60,7 +60,8 @@ export function PlantillaSolicitud({ hoy, inicial }: { hoy: string; inicial: { o
   const [penal, setPenal] = useState("");
   const [penalMotivo, setPenalMotivo] = useState("");
   const [deducciones, setDeducciones] = useState<{ monto: string; motivo: string }[]>([]);
-  const [pago, setPago] = useState<"transferencia" | "saldo" | null>(null);
+  // Siempre por transferencia (29 dic 2026): el saldo a favor ya no va en los reembolsos de clientes.
+  const [pago] = useState<"transferencia" | "saldo" | null>("transferencia");
   const [banco, setBanco] = useState("");
   const [bancoOtro, setBancoOtro] = useState("");
   const [tipoCuenta, setTipoCuenta] = useState("");
@@ -366,16 +367,9 @@ export function PlantillaSolicitud({ hoy, inicial }: { hoy: string; inicial: { o
         {tipo === "reembolso" && (
           <section className={tarjeta} aria-labelledby="p-pago">
             <h2 id="p-pago" className={titulo}>
-              ¿Cómo se le paga?
+              Cuenta para la transferencia
             </h2>
-            <div role="group" aria-label="Cómo se le paga" className="flex gap-1.5">
-              <button type="button" aria-pressed={pago === "transferencia"} onClick={() => setPago("transferencia")} className={chip(pago === "transferencia")}>
-                Transferencia
-              </button>
-              <button type="button" aria-pressed={pago === "saldo"} onClick={() => setPago("saldo")} className={chip(pago === "saldo")}>
-                Saldo a favor
-              </button>
-            </div>
+            <p className="m-0 text-xs text-muted-foreground">Al cliente siempre se le devuelve el dinero por transferencia.</p>
             {pago === "saldo" && (
               <div className="flex flex-wrap gap-3">
                 <label className={`${etiqueta} basis-40`}>

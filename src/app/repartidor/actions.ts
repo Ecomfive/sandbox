@@ -237,6 +237,13 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
     return { error: "Un fallido lleva tres fotos: en el lugar, la captura de Google Maps y la del chat." };
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
+  // Si lo había marcado Entregado y se corrige (29 dic 2026): sin cobro. Lo cobrado, «PAGADO» y la forma de pago se quitan para que no cuenten en su
+  // cierre; un cambio, retiro o complemento conserva su forma (es el tipo de viaje), y lo pagado por adelantado sigue pagado.
+  const corrige = fila.estado === "ENTREGADO";
+  const formaViaje = ["CAMBIO", "RETIRO", "COMPLEMENTO"].includes(String(fila.forma_pago ?? "").toUpperCase());
+  const sinCobro = corrige
+    ? { monto_cobrado: null, edo_pago: Number(fila.por_cobrar ?? 0) > 0 ? "PENDIENTE" : (fila.edo_pago ?? null), ...(formaViaje ? {} : { forma_pago: null }) }
+    : {};
   const texto =
     [motivo, comentario && comentario !== motivo ? comentario : ""].filter(Boolean).join(" · ") +
     (tipo !== "POSPUESTO" ? "" : sinFecha ? " · sin fecha nueva: vuelve como devolución" : ` · pasa al ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`);
@@ -250,12 +257,16 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
       comentario: texto.slice(0, 1000),
       comprobantes: fotos.lista,
       reprogramado_para: tipo === "POSPUESTO" && !sinFecha ? fecha : null,
+      ...sinCobro,
     })
     .eq("item_id", itemId);
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
   copiarAMonday(fila, cuenta, [
     ["estado", tipo],
     ["comentario", texto.slice(0, 1000)],
+    ...(corrige
+      ? ([["cobrado", null], ["edo_pago", (sinCobro as { edo_pago?: string | null }).edo_pago ?? null], ...(formaViaje ? [] : [["forma_pago", null]])] as [string, string | number | null][])
+      : []),
   ]);
   await registrar(supabase, itemId, cuenta, `${tipo === "POSPUESTO" ? "Pospuesto" : "Fallido"}: ${texto}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
   if (tipo === "POSPUESTO" && !sinFecha) {
