@@ -12,7 +12,7 @@ import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { leerRecibirProducto, respondeNoLoTrajo, textoNoLoTrajo } from "@/lib/despacho/fichas-despacho";
 import { tipoReparto } from "@/lib/despacho/panel-repartidor";
-import { costoDeLineas, costoDePedidos, deliveryDe, descontarAlDelivery } from "@/lib/despacho/perdidas-delivery";
+import { costoDeLineas, costoDePedidos, deliveryDe, descontarAlDelivery, lineasDePedidos, mermaAFinanzas } from "@/lib/despacho/perdidas-delivery";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { registrarCaso } from "@/lib/postventa/servidor";
@@ -91,11 +91,21 @@ export async function marcarFaltaPaquete(itemId: string, que: "lo_trae" | "perdi
     .update({ falta_paquete: "perdido", falta_costo: costo, falta_en: ahora, motivo_devolver: "Se perdió con el delivery" })
     .eq("item_id", itemId);
   if (error) return { error: `Se anotó el descuento de ${plata(costo)} en su semana del ${desc.semana.slice(8, 10)}/${desc.semana.slice(5, 7)}, pero no se pudo marcar el paquete. Vuelve a probar o quita el descuento en Control de envíos.` };
-  await registrar(supabase, itemId, usuario, `Paquete perdido: se le descuenta ${plata(costo)} (costo del producto) a ${delivery.nombre} en su pago semanal. Queda en Devoluciones para ofrecerle otro envío al cliente.`);
+  // A Mermas por aprobar, sin mover inventario (la unidad ya salió con la ruta). La fila queda en Fallido / Por devolver, sin «Recibido en bodega».
+  const merma = await mermaAFinanzas(supabase, usuario, {
+    tipo: "perdido",
+    lineas: await lineasDePedidos(supabase, ordenesDe(fila)),
+    ordenId: ordenesDe(fila)[0] ?? null,
+    tiendaTexto: (fila.tienda_texto as string | null) ?? null,
+    numero,
+    nota: `Paquete perdido con el delivery ${delivery.nombre} (Envíos Delivery). Se le descuenta ${plata(costo)} en su pago semanal: el costo se recupera.`,
+  });
+  const textoMerma = merma.difs.length ? ` Pasó a Mermas por aprobar (${merma.difs.map((n) => `DIF-${n}`).join(", ")}).` : merma.pendiente ? ` No pasó a Mermas: ${merma.pendiente}.` : "";
+  await registrar(supabase, itemId, usuario, `Paquete perdido: se le descuenta ${plata(costo)} (costo del producto) a ${delivery.nombre} en su pago semanal. Queda en Devoluciones para ofrecerle otro envío al cliente.${textoMerma}`);
   await registrarAuditoria({ accion: "despacho_paquete_perdido", entidad: "mon_despachos", entidadId: itemId, detalle: `#${numero} · ${delivery.nombre} · ${plata(costo)}` });
   for (const p of RUTAS) revalidatePath(p);
   revalidatePath("/despacho-ciudad/control");
-  return { ok: true, texto: `#${numero} marcado como perdido: se le descuenta ${plata(costo)} a ${delivery.nombre} en su próximo pago.` };
+  return { ok: true, texto: `#${numero} marcado como perdido: se le descuenta ${plata(costo)} a ${delivery.nombre} en su próximo pago.${textoMerma}` };
 }
 
 /** El cambio de producto del sistema (y su solicitud) que se reparte en esta fila. */
@@ -104,7 +114,7 @@ async function cambioDeFila(supabase: Supabase, itemId: string) {
   if (!caso) return { solicitud: null, cambio: null };
   const { data: cambio } = await supabase
     .from("ven_cambios")
-    .select("id, numero, estado, retira, retiro_estado, original_sku_maestro_id, original_cantidad, original_producto")
+    .select("id, numero, estado, retira, retiro_estado, original_sku_maestro_id, original_cantidad, original_producto, bodega_id")
     .eq("postventa_item_id", caso.item_id as string)
     .neq("estado", "cancelado")
     .order("creado_en", { ascending: false })
@@ -158,6 +168,19 @@ export async function recibirProductoReparto(itemId: string, datos: FormData): P
       const rr = await recibirRetiroCambio(String(cambio!.id), d.estado);
       if ("error" in rr) return { error: `No se pudo registrar en el cambio ${cambio!.numero}: ${rr.error}` };
       aviso = rr.texto ? ` ${rr.texto}` : "";
+      // Dañado: además de Defectuosos, a Mermas por aprobar (como «Pasar a Finanzas»; no se manda dos veces).
+      if (d.estado === "danado" && cambio!.original_sku_maestro_id) {
+        const m = await mermaAFinanzas(supabase, usuario, {
+          tipo: "danado",
+          lineas: [{ skuId: String(cambio!.original_sku_maestro_id), cantidad: Math.round(Number(cambio!.original_cantidad ?? 1)) }],
+          ordenId: ordenesDe(fila)[0] ?? null,
+          tiendaTexto: (fila.tienda_texto as string | null) ?? null,
+          numero,
+          nota: `Retiro del cambio ${cambio!.numero} llegó dañado: ${d.motivo}${d.nota ? `. ${d.nota}` : ""} (Envíos Delivery).`,
+          bodegaId: (cambio!.bodega_id as string | null) ?? null,
+        });
+        aviso += m.difs.length ? ` Pasó a Mermas por aprobar (${m.difs.map((n) => `DIF-${n}`).join(", ")}).` : m.pendiente ? ` No pasó a Mermas: ${m.pendiente}.` : "";
+      }
     } else aviso = " No se movió el inventario: este viaje no tiene un cambio de producto del sistema. Ingrésalo desde Inventario.";
     texto = d.estado === "bueno" ? "Producto recibido: llegó bueno" : `Producto recibido: llegó dañado (${d.motivo})`;
   } else {
@@ -174,7 +197,16 @@ export async function recibirProductoReparto(itemId: string, datos: FormData): P
       const desc = await descontarAlDelivery(supabase, delivery.id, costo, `Producto de cambio perdido #${numero}`);
       if ("error" in desc) return desc;
       if (conRetiro) await recibirRetiroCambio(String(cambio!.id), "no_vino");
+      const m = await mermaAFinanzas(supabase, usuario, {
+        tipo: "perdido",
+        lineas: cambio?.original_sku_maestro_id ? [{ skuId: String(cambio.original_sku_maestro_id), cantidad: Math.round(Number(cambio.original_cantidad ?? 1)) }] : await lineasDePedidos(supabase, ordenesDe(fila)),
+        ordenId: ordenesDe(fila)[0] ?? null,
+        tiendaTexto: (fila.tienda_texto as string | null) ?? null,
+        numero,
+        nota: `Producto de cambio perdido con el delivery ${delivery.nombre} (Envíos Delivery). Se le descuenta ${plata(costo)} en su pago semanal: el costo se recupera.`,
+      });
       texto += `: se le descuenta ${plata(costo)} a ${delivery.nombre} en su pago semanal; el cambio o reembolso del cliente sigue`;
+      aviso += m.difs.length ? ` Pasó a Mermas por aprobar (${m.difs.map((n) => `DIF-${n}`).join(", ")}).` : m.pendiente ? ` No pasó a Mermas: ${m.pendiente}.` : "";
     }
     if (responde === "cliente") texto += ". Va a atención al cliente: la solicitud sigue abierta";
     if (responde === "espera") texto += ". Se espera a que lo traiga";
