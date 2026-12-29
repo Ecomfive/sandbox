@@ -30,6 +30,8 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
   // Envíos Delivery: la gestión de los repartos; el día de hoy y, al lado, devoluciones, cambios y reembolsos.
   "/despacho-ciudad": [
     { etiqueta: "Hoy", href: "/despacho-ciudad" },
+    // Reprogramados (29 dic 2026, migración 1251): lo que volvió con fecha nueva o fuera de ruta, por fecha; sale a ruta sin pistolear.
+    { etiqueta: "Reprogramados", href: "/despacho-ciudad/reprogramados" },
     { etiqueta: "Devoluciones", href: "/despacho-ciudad/devoluciones" },
     { etiqueta: "Cambios y reembolsos", href: "/despacho-ciudad/cambios" },
     // Cierres y Control de envíos (25 nov 2026, migración 0366): validar los depósitos de cada día y lo que se le paga a cada delivery en la semana.

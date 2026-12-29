@@ -20,6 +20,7 @@ import { useListasEspacio } from "@/components/espacio-contexto";
 import { AsignacionDelivery } from "./asignacion-delivery";
 import { AgregarPedidoManual } from "./agregar-pedido-manual";
 import { CabeceraDia } from "./cabecera-dia";
+import { PaquetesPorRecibir } from "./paquetes-por-recibir";
 import { resumenRepartidor } from "@/lib/despacho/asignacion";
 
 type Agrupar = "dia" | "courier" | "tienda";
@@ -759,6 +760,9 @@ export function TableroDespacho({
           estados={estados}
           alFiltrar={(id) => setEstados((es) => (id === "" || (es.length === 1 && es[0] === id) ? [] : [id]))}
         />
+      )}
+      {esCiudad && porRepartidor && !archivados && vista !== "TODOS" && vista !== SIN_REPARTIDOR && (
+        <PaquetesPorRecibir filas={filas.filter((f) => f.courier === vista)} puedeEscribir={puedeEscribir} />
       )}
       {elegirRepartidor && (
         <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
