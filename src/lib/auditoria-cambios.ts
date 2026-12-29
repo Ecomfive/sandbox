@@ -17,6 +17,7 @@ export function calcularCambios(
 }
 
 export const ETIQUETA_ACCION: Record<string, string> = {
+  probar_escritura_lilibot: "Probó escribir en Lilibot",
   subir_retiro_bodega: "Subió una orden de retiro",
   editar_retiro_bodega: "Editó una orden de retiro",
   quitar_retiro_bodega: "Quitó una orden de retiro",
