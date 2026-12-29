@@ -5,6 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual } from "@/lib/auth";
 import { fechaCorta, hoyPanama } from "@/lib/af4/fecha";
 import { MAX_ARCHIVAR_A_LA_VEZ, pagadoTrasSegundoPago, porRecibirEnPuerto, revisarFechaRecepcion, revisarPago, unaPorCompra } from "@/lib/compras/llegadas-avisos";
+import { activarProductosAlRecibir } from "@/lib/compras/activar-al-recibir";
 import { hayFechaDeRecepcion } from "@/lib/compras/llegadas-servidor";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
@@ -227,6 +228,15 @@ export async function archivarLlegadasPuerto(compraIds: string[], archivar: bool
     entidadId: ids[0],
     detalle: `${archivar ? "Archivó" : "Sacó del archivo"} ${ids.length} ${ids.length === 1 ? "compra" : "compras"} de llegadas a puerto${dia ? `; recepcionado el ${fechaCorta(dia)}` : ""}`,
   });
+  // Al recepcionar, los productos nuevos que seguían Inactivos pasan solos a Activo (29 dic 2026).
+  if (archivar) {
+    const nuevos = await activarProductosAlRecibir(supabase, ids, { donde: "al recibir en puerto" });
+    if (nuevos.activados.length) {
+      revalidatePath("/producto");
+      revalidatePath("/inventario");
+      if (nuevos.filtro) revalidatePath("/filtro-productos");
+    }
+  }
   refrescarPuerto();
   return { cambiadas: ids.length };
 }

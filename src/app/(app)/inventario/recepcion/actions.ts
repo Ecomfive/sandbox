@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
+import { activarProductosAlRecibir } from "@/lib/compras/activar-al-recibir";
 import { destinatariosDe } from "@/lib/compras/llegadas-servidor";
 import { alcanceInventario, SOLO_A_CARGO } from "@/lib/permisos/inventario";
 import { puedeVerBodega, puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
@@ -138,6 +139,12 @@ export async function recibirCompra(compraId: string, bodegaId: string, items: u
     entidadId: compraId,
     detalle: `${compra?.codigo ?? "Compra"}: ${r.lineas ?? 0} productos, ${r.unidades ?? 0} u. recibidas${r.faltan ? `, faltaron ${r.faltan} u.` : ""}`,
   });
+  // Los productos nuevos que seguían Inactivos pasan solos a Activo al recibirlos (29 dic 2026).
+  const nuevos = await activarProductosAlRecibir(supabase, [compraId], { itemIds: revisado.items.filter((i) => i.cantidad > 0).map((i) => i.item), donde: "al recibir en inventario" });
+  if (nuevos.activados.length) {
+    revalidatePath("/producto");
+    if (nuevos.filtro) revalidatePath("/filtro-productos");
+  }
   revalidatePath("/inventario");
   revalidatePath("/inventario/recepcion");
   revalidatePath("/compras", "layout");
