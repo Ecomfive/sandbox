@@ -19,6 +19,7 @@ import { aplicarEtapa } from "@/lib/postventa/servidor";
 import { esEtapa } from "@/lib/postventa/flujo";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
 import { createServiceClient } from "@/lib/supabase/server";
+import { devolverSalida } from "@/lib/wms/salidas-venta-servidor";
 
 type Supabase = ReturnType<typeof createServiceClient>;
 const MODULOS = ["despacho-ciudad", "despacho"];
@@ -390,8 +391,11 @@ export async function quitarDeLaCarga(itemId: string): Promise<{ ok: true } | { 
   const { error } = await supabase.from("mon_despachos").update({ editado_en: ahora, editado_por: usuario.id, archivado_en: ahora, archivado_por: usuario.id, orden_id: null }).eq("item_id", String(itemId));
   if (error) return { error: "No se pudo quitar." };
   await supabase.from("despacho_actividad").insert({ item_id: String(itemId), texto: "Quitado de la carga (no se lo llevó)", autor_id: usuario.id, autor_nombre: quien(usuario) });
+  // Si ya se había restado, la unidad de cada pedido del envío vuelve al físico y queda apartada. Los pedidos se leen de `fila`: al archivar se borró `orden_id`.
+  let errorInventario: string | null = null;
+  for (const id of [fila.orden_id as string | null, ...((fila.otras_ordenes as string[] | null) ?? [])]) if (id) errorInventario = (await devolverSalida(supabase, id, String(itemId))) ?? errorInventario;
   revalidatePath("/despacho-ciudad");
-  return { ok: true };
+  return errorInventario ? { error: `Se quitó de la carga, pero ${errorInventario}` } : { ok: true };
 }
 
 export interface EnvioDeCarga {
