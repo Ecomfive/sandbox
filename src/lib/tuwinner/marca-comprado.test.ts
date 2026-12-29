@@ -15,6 +15,14 @@ test("marcarlo lo deja como «Ya comprado» y deshacer lo devuelve a como estaba
   assert.deepEqual(sinMarca(conMarca(privado, "Hernán")), privado);
 });
 
+test("lo que solo estaba en Producto o en un test también se puede marcar, y conserva de dónde sale", () => {
+  const enProducto: Marcable = { estado: "tenemos", comprado: false, pareceA: null, tipoRef: "producto", marcado: null };
+  const m = conMarca(enProducto, "Hernán");
+  assert.equal(m.comprado, true);
+  assert.equal(m.tipoRef, "producto");
+  assert.deepEqual(sinMarca(m), enProducto);
+});
+
 test("lo que el sistema ya reconoce no cambia, y marcar dos veces no pierde cómo estaba", () => {
   const nuestro: Marcable = { estado: "nuestro", comprado: true, pareceA: null, tipoRef: null, marcado: null };
   assert.equal(conMarca(nuestro, "Hernán"), nuestro);

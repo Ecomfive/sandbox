@@ -13,7 +13,8 @@ import { filasDePaisesVisibles, filaDePaisPermitida, idsPaisesPermitidos } from 
 import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { rutaPropia } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
-import { ESTADOS_SELECCION, etiquetaEstadoSeleccion } from "./def-seleccion";
+import type { MarcaComprado } from "@/lib/tuwinner/marca-comprado";
+import { ESTADOS_SELECCION, estadoAlDevolver, etiquetaEstadoSeleccion, MOTIVO_YA_VENDIDO, MOTIVOS_QUITAR } from "./def-seleccion";
 
 const MODULO = "seleccion-productos";
 const ENTIDAD = "wms_seleccion_productos";
@@ -191,17 +192,78 @@ export async function actualizarSeleccion(formData: FormData): Promise<{ error?:
   return {};
 }
 
+const escribe = (u: { modulos: string[]; modulosSoloLectura: string[] }, m: string) => u.modulos.includes(m) && !u.modulosSoloLectura.includes(m);
+
+/**
+ * Lo que arrastra quitar o devolver una fila (29 dic 2026): su test sale de «Por lanzar» (Descartado) o vuelve a Pendiente, solo si todavía no tiene campaña; y
+ * con «Ya lo vendimos», su ganador de Tu Winner queda «Ya comprado». Lo que el rol no puede modificar no se toca («Por lanzar» igual esconde lo descartado).
+ */
+async function arrastrarDescarte(
+  supabase: ReturnType<typeof createServiceClient>,
+  usuario: { id: string; nombre: string | null; email: string; modulos: string[]; modulosSoloLectura: string[] },
+  filas: { id: string; tuwinner_clave: string | null; motivo_descarte: string | null }[],
+  descartar: boolean,
+  motivo: string | null,
+): Promise<void> {
+  if (escribe(usuario, "productos-test")) {
+    const { data } = await supabase
+      .from("wms_productos_test")
+      .update({ estado: descartar ? "descartado" : "pendiente", actualizado_en: new Date().toISOString() })
+      .in("seleccion_id", filas.map((f) => f.id))
+      .eq("estado", descartar ? "pendiente" : "descartado")
+      .is("campana_url", null)
+      .is("meta_lanzamiento", null)
+      .is("fecha_test", null)
+      .select("id, nombre");
+    if (data?.length) {
+      await registrarAuditoriaLote(
+        data.map((t) => ({
+          accion: "cambiar_estado_test",
+          entidad: "wms_productos_test",
+          entidadId: t.id as string,
+          antes: { Estado: descartar ? "Pendiente" : "Descartado" },
+          despues: { Estado: descartar ? "Descartado" : "Pendiente" },
+        })),
+      );
+      revalidatePath("/productos-test", "layout");
+    }
+  }
+  if (!escribe(usuario, "tu-winner")) return;
+  const marca: MarcaComprado | null = descartar ? { por: usuario.nombre || usuario.email, por_id: usuario.id, en: new Date().toISOString() } : null;
+  const ganadores = filas.filter((f) => f.tuwinner_clave && (descartar ? motivo : f.motivo_descarte) === MOTIVO_YA_VENDIDO);
+  for (const f of ganadores) {
+    const [pais, dropiId] = f.tuwinner_clave!.split("|");
+    await supabase.from("tuwinner_productos").update({ comprado_marcado: marca }).eq("pais", pais).eq("dropi_id", dropiId);
+  }
+}
+
+/** «Devolver»: una fila quitada vuelve a donde estaba (En test, Crear oferta o Seleccionado). */
+export async function devolverASeleccion(id: string): Promise<{ error?: string; estado?: string }> {
+  await requireModuloEscritura(MODULO);
+  if (!UUID.test(String(id))) return { error: "Selección no válida." };
+  const supabase = createServiceClient();
+  const [tests, ofertas] = await Promise.all([
+    supabase.from("wms_productos_test").select("id").eq("seleccion_id", id).limit(1),
+    supabase.from("wms_seleccion_ofertas").select("id").eq("seleccion_id", id).limit(3),
+  ]);
+  if (tests.error || ofertas.error) return { error: "No se pudo leer la selección." };
+  const estado = estadoAlDevolver({ conTest: !!tests.data?.length, ofertas: ofertas.data?.length ?? 0 });
+  const r = await cambiarEstadoSeleccion([id], estado);
+  return r.error ? { error: r.error } : { estado };
+}
+
 /**
  * Mueve una o varias filas a un estado (desde su celda, su ficha o la barra de varias a la vez). Una sola escritura y una
  * línea de actividad por fila que cambió. Hasta 300 filas por vez.
  */
-export async function cambiarEstadoSeleccion(ids: string[], estado: string): Promise<{ error?: string; cambiadas?: number }> {
+export async function cambiarEstadoSeleccion(ids: string[], estado: string, motivo: string | null = null): Promise<{ error?: string; cambiadas?: number }> {
   const usuario = await requireModuloEscritura(MODULO);
   if (!ESTADOS.has(estado)) return { error: "Estado no válido." };
+  if (motivo !== null && (estado !== "descartado" || !MOTIVOS_QUITAR.some((m) => m.valor === motivo))) return { error: "Motivo no válido." };
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > 300 || !ids.every((i) => typeof i === "string" && UUID.test(i))) return { error: "Selección no válida." };
 
   const supabase = createServiceClient();
-  const { data: actuales, error: errorLeer } = await supabase.from(ENTIDAD).select("id, estado, pais_id").in("id", ids);
+  const { data: actuales, error: errorLeer } = await supabase.from(ENTIDAD).select("id, estado, pais_id, tuwinner_clave, motivo_descarte").in("id", ids);
   if (errorLeer) return { error: "No se pudo leer la selección." };
   // Con países limitados, una fila de otro país rechaza todo el lote (auditoría de seguridad, 18 nov 2026).
   const visibles = await idsPaisesPermitidos(supabase, usuario.paisesPermitidos);
@@ -211,7 +273,7 @@ export async function cambiarEstadoSeleccion(ids: string[], estado: string): Pro
 
   const { error } = await supabase
     .from(ENTIDAD)
-    .update({ estado, actualizado_en: new Date().toISOString(), ...(estado !== "descartado" ? { motivo_descarte: null } : {}) })
+    .update({ estado, actualizado_en: new Date().toISOString(), ...(estado !== "descartado" ? { motivo_descarte: null } : motivo ? { motivo_descarte: motivo } : {}) })
     .in(
       "id",
       cambian.map((f) => f.id),
@@ -224,9 +286,11 @@ export async function cambiarEstadoSeleccion(ids: string[], estado: string): Pro
       entidad: ENTIDAD,
       entidadId: f.id,
       antes: { Estado: etiquetaEstadoSeleccion(f.estado) },
-      despues: { Estado: etiquetaEstadoSeleccion(estado) },
+      despues: { Estado: etiquetaEstadoSeleccion(estado), ...(motivo ? { Motivo: motivo } : {}) },
     })),
   );
+  const mueve = estado === "descartado" ? cambian : cambian.filter((f) => f.estado === "descartado");
+  if (mueve.length) await arrastrarDescarte(supabase, usuario, mueve, estado === "descartado", motivo);
   revalidatePath(RUTA);
   return { cambiadas: cambian.length };
 }
