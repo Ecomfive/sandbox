@@ -48,16 +48,18 @@ export async function crearCampanaEnPausa(testId: string, textoAnuncio: string):
   if (!previo && (test.campana_url || test.meta_campana_id)) return no("Este test ya tiene una campaña puesta a mano.");
 
   const sel = test.seleccion_id as string;
-  const [videosR, ofertasR, landingsR] = await Promise.all([
+  const [videosR, ofertasR, landingsR, selR] = await Promise.all([
     supabase.from("testing_videos").select("id, archivo_ruta, revision").eq("seleccion_id", sel).eq("elegido", true).order("creado_en").order("id"),
     supabase.from("wms_seleccion_ofertas").select("precio").eq("seleccion_id", sel),
     supabase.from("landings").select("estado, shopify").eq("seleccion_id", sel),
+    supabase.from("wms_seleccion_productos").select("estado, url_pagina").eq("id", sel).maybeSingle(),
   ]);
-  const fallo = videosR.error ?? ofertasR.error ?? landingsR.error;
+  const fallo = videosR.error ?? ofertasR.error ?? landingsR.error ?? selR.error;
   if (fallo) return no(fallo.message);
+  if (selR.data?.estado === "descartado") return no("Este producto se quitó de Selección: devuélvelo a la lista antes de lanzarlo.");
   const elegidos = videosR.data ?? [];
   const listos = elegidos.filter((v) => v.archivo_ruta && esApto(v.revision as string | null));
-  const landingUrl = urlLanding(landingsR.data ?? [], (test.pagina_producto_url as string | null) ?? null);
+  const landingUrl = urlLanding(landingsR.data ?? [], (test.pagina_producto_url as string | null) ?? null, (selR.data?.url_pagina as string | null) ?? null);
   const req = requisitosLanzar({ videosListos: listos.length, videosQueNoSirven: elegidos.length - listos.length, landingUrl, ofertasConPrecio: (ofertasR.data ?? []).filter((o) => o.precio !== null).length });
   // Con la campaña ya pedida se termina lo empezado, aunque después hayan cambiado los videos elegidos.
   if (!previo?.campanaIntento && (!req.listo || !landingUrl)) return no(`Falta: ${req.requisitos.filter((r) => !r.ok).map((r) => r.texto.toLowerCase()).join(" · ")}.`);

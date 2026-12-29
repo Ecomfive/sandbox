@@ -56,7 +56,7 @@ export default async function PorLanzarPage() {
 
   const [sels, ofertas, landings, videosR] = ids.length
     ? await Promise.all([
-        supabase.from("wms_seleccion_productos").select("id, numero, nombre, foto_url").in("id", ids),
+        supabase.from("wms_seleccion_productos").select("id, numero, nombre, foto_url, estado, url_pagina").in("id", ids),
         supabase.from("wms_seleccion_ofertas").select("seleccion_id, orden, nombre, unidades, precio").in("seleccion_id", ids).order("orden"),
         supabase.from("landings").select("seleccion_id, estado, shopify, contenido").in("seleccion_id", ids),
         supabase.from("testing_videos").select("id, seleccion_id, origen, anunciante, duracion_seg, archivo_ruta, elegido, revision").in("seleccion_id", ids),
@@ -91,14 +91,15 @@ export default async function PorLanzarPage() {
   }
 
   const selDe = new Map((sels.data ?? []).map((s) => [s.id as string, s]));
-  const lista: TestPorLanzar[] = (tests ?? []).map((t) => {
+  // Lo que se quitó de Selección ya no se lanza.
+  const lista: TestPorLanzar[] = (tests ?? []).filter((t) => selDe.get(t.seleccion_id as string)?.estado !== "descartado").map((t) => {
     const selId = t.seleccion_id as string;
     const sel = selDe.get(selId);
     const susOfertas = (ofertas.data ?? []).filter((o) => o.seleccion_id === selId);
     const susVideos = elegidos.filter((v) => v.seleccion_id === selId);
     const listos = susVideos.filter((v) => v.archivo_ruta && esApto(v.revision));
     const aptosEnBanco = videosFila.filter((v) => v.seleccion_id === selId && v.archivo_ruta && esApto(v.revision)).length;
-    const landingUrl = urlLanding(((landings.data ?? []) as { seleccion_id: string; estado: string; shopify: unknown }[]).filter((l) => l.seleccion_id === selId), (t.pagina_producto_url as string | null) ?? null);
+    const landingUrl = urlLanding(((landings.data ?? []) as { seleccion_id: string; estado: string; shopify: unknown }[]).filter((l) => l.seleccion_id === selId), (t.pagina_producto_url as string | null) ?? null, (sel?.url_pagina as string | null) ?? null);
     const estado = requisitosLanzar({ videosListos: listos.length, videosQueNoSirven: susVideos.length - listos.length, landingUrl, ofertasConPrecio: susOfertas.filter((o) => o.precio !== null).length });
     const fila = lanzDe.get(String(t.id));
     const avance = (fila?.meta_lanzamiento as Avance | null | undefined) ?? null;

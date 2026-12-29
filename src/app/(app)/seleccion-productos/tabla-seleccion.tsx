@@ -12,10 +12,10 @@ import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import { formatearFecha } from "@/lib/formato";
 import { AdjuntoIcon, CalendarioIcon, EnlaceIcon, EstadoIcon, GastoIcon, PersonaIcon, ScrapingIcon } from "@/lib/nav-icons";
 import type { NombreFilas } from "@/lib/tabla/pie";
-import { cambiarEstadoSeleccion } from "./actions";
+import { cambiarEstadoSeleccion, devolverASeleccion } from "./actions";
 import { BarraLoteSeleccion } from "./barra-lote-seleccion";
 import { CrearSeleccionPanel } from "./crear-seleccion-panel";
-import { colorEstadoSeleccion, colorFuente, DEF_SELECCION, etiquetaFuente, numeroSeleccion, type FilaSeleccion } from "./def-seleccion";
+import { colorEstadoSeleccion, colorFuente, DEF_SELECCION, etiquetaFuente, MOTIVOS_QUITAR, numeroSeleccion, type FilaSeleccion } from "./def-seleccion";
 import { FichaSeleccion } from "./ficha-seleccion";
 import type { Responsable } from "./formulario-seleccion";
 import { SelectorEstado } from "./selector-estado";
@@ -44,7 +44,9 @@ function Vinculo({ url, texto }: { url: string | null; texto: string }) {
   );
 }
 
-function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) => void): ColumnaTabla<FilaSeleccion, undefined>[] {
+const claseQuitar = `inline-flex items-center rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted ${anilloFoco}`;
+
+function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) => void, quitar: (f: FilaSeleccion, motivo: string) => void, devolver: (f: FilaSeleccion) => void): ColumnaTabla<FilaSeleccion, undefined>[] {
   return [
     { id: "numero", label: "N.º", ocultable: false, clase: "tabular-nums text-muted-foreground whitespace-nowrap", render: (f) => numeroSeleccion(f.numero) },
     {
@@ -99,6 +101,27 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
       ),
     },
     { id: "origen", label: "Viene de", ocultable: true, render: (f) => <OrigenProducto pais={f.origenPais} proveedor={f.proveedor} /> },
+    // «Quitar» (29 dic 2026, Hernán): cerca del nombre, para verlo sin correr la tabla de lado.
+    ...(puedeEscribir
+      ? [
+          {
+            id: "quitar",
+            label: "Quitar",
+            ocultable: true,
+            clase: "whitespace-nowrap",
+            render: (f: FilaSeleccion) =>
+              f.estado === "descartado" ? (
+                <button type="button" className={claseQuitar} aria-label={`Devolver ${f.nombre} a la lista`} onClick={() => devolver(f)}>
+                  Devolver
+                </button>
+              ) : (
+                <SelectorEstado estado={null} aria={`Quitar ${f.nombre} de la lista: elige por qué`} puedeEscribir alCambiar={(motivo) => quitar(f, motivo)} opciones={MOTIVOS_QUITAR}>
+                  <span className="inline-flex items-center rounded-md border border-border px-2.5 py-1 text-xs font-medium">Quitar</span>
+                </SelectorEstado>
+              ),
+          },
+        ]
+      : []),
     {
       id: "probWinner",
       label: "Prob. winner",
@@ -197,9 +220,9 @@ export function TablaSeleccion({
   const fila = abierta ? vistas.find((f) => f.id === abierta.id) : undefined;
 
   const cambiar = useCallback(
-    async (ids: string[], estado: string): Promise<boolean> => {
+    async (ids: string[], estado: string, motivo: string | null = null): Promise<boolean> => {
       setCambios((c) => ({ ...c, ...Object.fromEntries(ids.map((id) => [id, estado])) }));
-      const r = await cambiarEstadoSeleccion(ids, estado).catch(() => ({ error: "No se pudo cambiar el estado." }));
+      const r = await cambiarEstadoSeleccion(ids, estado, motivo).catch(() => ({ error: "No se pudo cambiar el estado." }));
       if (r.error) {
         setCambios((c) => Object.fromEntries(Object.entries(c).filter(([id]) => !ids.includes(id))));
         mostrarToast(r.error, "destructive");
@@ -209,7 +232,26 @@ export function TablaSeleccion({
     },
     [mostrarToast],
   );
-  const cols = useMemo(() => columnas(puedeEscribir, (id, estado) => void cambiar([id], estado)), [puedeEscribir, cambiar]);
+  const quitar = useCallback(
+    async (f: FilaSeleccion, motivo: string) => {
+      if (await cambiar([f.id], "descartado", motivo)) mostrarToast(`«${f.nombre}» salió de la lista: ${motivo.toLowerCase()}. Está en «Descartados», por si hay que devolverlo.`);
+    },
+    [cambiar, mostrarToast],
+  );
+  const devolver = useCallback(
+    async (f: FilaSeleccion) => {
+      const r: { error?: string; estado?: string } = await devolverASeleccion(f.id).catch(() => ({ error: "No se pudo devolver." }));
+      if (r.error || !r.estado) return mostrarToast(r.error ?? "No se pudo devolver.", "destructive");
+      const estado = r.estado;
+      setCambios((c) => ({ ...c, [f.id]: estado }));
+      mostrarToast(`«${f.nombre}» volvió a la lista.`);
+    },
+    [mostrarToast],
+  );
+  const cols = useMemo(
+    () => columnas(puedeEscribir, (id, estado) => void cambiar([id], estado), (f, motivo) => void quitar(f, motivo), (f) => void devolver(f)),
+    [puedeEscribir, cambiar, quitar, devolver],
+  );
 
   return (
     <>

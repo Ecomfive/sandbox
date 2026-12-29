@@ -35,6 +35,15 @@ test("6 conjuntos: 5 con intereses y 1 libre", () => {
   assert.deepEqual(c.at(-1), { nombre: "LIBRE", intereses: false });
 });
 
+test("la página de donde salió el producto no es la landing", () => {
+  const tw = "https://app.tuwinner.com/dashboard/winners?active=true&country=GT&dailySells=true";
+  assert.equal(urlLanding([], tw), null);
+  assert.equal(urlLanding([], "https://detail.1688.com/offer/1.html"), null);
+  assert.equal(urlLanding([], "https://otra-tienda.com/p/1", "https://otra-tienda.com/p/1"), null);
+  assert.equal(urlLanding([], "https://oferfystore.com/products/x", tw), "https://oferfystore.com/products/x");
+  assert.equal(urlLanding([{ estado: "publicada", shopify: { url: "https://oferfystore.com/products/x" } }], tw, tw), "https://oferfystore.com/products/x");
+});
+
 test("la landing publicada manda; si no, la página del test", () => {
   assert.equal(urlLanding([{ estado: "lista", shopify: { url: "https://a.shop/x" } }, { estado: "publicada", shopify: { url: "https://b.shop/y" } }], null), "https://b.shop/y");
   assert.equal(urlLanding([{ estado: "borrador", shopify: null }], "https://c.shop/z"), "https://c.shop/z");

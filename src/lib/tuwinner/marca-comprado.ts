@@ -17,17 +17,17 @@ export interface Marcable {
   pareceA: string | null;
   tipoRef: TipoReferencia | null;
   /** Quién lo marcó y cómo estaba antes, para poder deshacerlo. */
-  marcado: { por: string; estado: "privado" | "no"; pareceA: string | null } | null;
+  marcado: { por: string; estado: "tenemos" | "privado" | "no"; pareceA: string | null; tipoRef: TipoReferencia | null } | null;
 }
 
-/** Lo pasa a «Ya comprado». Lo que el sistema ya reconoce como nuestro se queda con su producto y su código. */
+/** Lo pasa a «Ya comprado». Lo que ya es nuestro o ya dice «Ya comprado» queda igual; lo que tiene producto o test conserva su código. */
 export function conMarca<T extends Marcable>(g: T, por: string): T {
-  if (g.estado !== "no" && g.estado !== "privado") return g;
-  return { ...g, estado: "tenemos", comprado: true, pareceA: null, tipoRef: "compra", marcado: { por, estado: g.estado, pareceA: g.pareceA } };
+  if (g.estado === "nuestro" || g.comprado) return g;
+  return { ...g, estado: "tenemos", comprado: true, pareceA: null, tipoRef: g.tipoRef ?? "compra", marcado: { por, estado: g.estado, pareceA: g.pareceA, tipoRef: g.tipoRef } };
 }
 
 /** «Deshacer»: vuelve a como estaba. */
 export function sinMarca<T extends Marcable>(g: T): T {
   if (!g.marcado) return g;
-  return { ...g, estado: g.marcado.estado, comprado: false, pareceA: g.marcado.pareceA, tipoRef: null, marcado: null };
+  return { ...g, estado: g.marcado.estado, comprado: false, pareceA: g.marcado.pareceA, tipoRef: g.marcado.tipoRef, marcado: null };
 }
