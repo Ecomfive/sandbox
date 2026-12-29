@@ -83,6 +83,17 @@ export function salidaFisica(o: { fase: string | null; despachada_en?: string | 
   return (FASES_QUE_SALIERON as readonly string[]).includes(o.fase ?? "") ? salidaDe(o) : null;
 }
 
+/**
+ * Cuántas unidades de un producto suben al físico cuando su paquete vuelve y se recibe (29 dic 2026): solo las que el sistema ya no tenía adentro.
+ * `restadas`: las que el WMS bajó por este pedido. Si no bajó ninguna pero salió antes del último conteo, ese conteo no las encontró en el estante.
+ * Un conteo del mismo día de la vuelta o posterior ya las incluye. `pedidas`: las del pedido.
+ */
+export function cuantoVuelve(u: { pedidas: number; restadas: number; conteoDia?: string | null; vueltaDia: string; salidaDia: string | null }): number {
+  if (u.conteoDia && u.conteoDia >= u.vueltaDia) return 0;
+  if (u.restadas > 0) return u.restadas;
+  return u.conteoDia && u.salidaDia && u.salidaDia <= u.conteoDia ? u.pedidas : 0;
+}
+
 /** Texto corto de las líneas que impiden descontar; null si todas tienen producto. */
 export function problemaDeLineas(lineas: LineaConciliar[]): string | null {
   const sinSku = lineas.filter((l) => !l.sku);

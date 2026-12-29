@@ -12,7 +12,7 @@ import { filasMondayDe } from "@/lib/tienda/entregas-monday";
 import { avisoDeSeccion, defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
 import { buscarPedido, unidadDeTiendaId } from "@/lib/despacho/pistoleo-datos";
 import { COLUMNAS_PAGO, EN_ESPERA_DE_PAGO, esperaPago, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
-import { conciliarSalidasVenta, deshacerAsignacion } from "@/lib/wms/salidas-venta-servidor";
+import { conciliarSalidasVenta, deshacerAsignacion, deshacerDevolucionWms, recibirDevolucionWms } from "@/lib/wms/salidas-venta-servidor";
 import { WMS_ACTIVO_DESDE } from "@/lib/wms/wms-activo";
 
 const MODULO = "despacho";
@@ -71,6 +71,11 @@ export async function pistolear(tipo: string, tiendaId: string, texto: string): 
     if (!guias.error && !reparto.error)
       aviso = avisoDeSeccion(tipo, { servientrega: (guias.data ?? []).length > 0, ciudad: (reparto.data ?? []).some((f) => !["sin_estado", "cancelado"].includes(String(f.estado_grupo))) });
   }
+  // Pistolear la devolución de Servientrega es recibirla: la unidad vuelve al inventario (solo con el descuento encendido).
+  if (ordenId && tipo === "devolucion_servientrega" && WMS_ACTIVO_DESDE !== null) {
+    const d = await recibirDevolucionWms(supabase, ordenId, acceso.usuario.nombre ?? acceso.usuario.email ?? null, new Date().toISOString());
+    aviso = [aviso, d.error ?? d.aviso].filter(Boolean).join(" ") || null;
+  }
   revalidatePath("/despacho");
   return { ok: true, id: data.id as string, numero, encontrado: !!ordenId, aviso };
 }
@@ -99,7 +104,10 @@ export async function quitarLectura(id: string): Promise<{ error?: string }> {
     detalle: `${defTipo(fila.tipo as never).etiqueta} · pedido ${fila.numero}`,
   });
   // Una asignación a Servientrega equivocada no deja la unidad apartada ni fuera del inventario.
-  const errorInventario = fila.tipo === "asignacion_servientrega" && fila.orden_id ? await deshacerAsignacion(supabase, fila.orden_id as string) : null;
+  let errorInventario: string | null = null;
+  if (fila.tipo === "asignacion_servientrega" && fila.orden_id) errorInventario = await deshacerAsignacion(supabase, fila.orden_id as string);
+  // Y una devolución leída por error vuelve a restar lo que había subido.
+  if (fila.tipo === "devolucion_servientrega" && fila.orden_id) errorInventario = await deshacerDevolucionWms(supabase, fila.orden_id as string);
   revalidatePath("/despacho");
   return errorInventario ? { error: `La lectura se quitó, pero ${errorInventario}` } : {};
 }

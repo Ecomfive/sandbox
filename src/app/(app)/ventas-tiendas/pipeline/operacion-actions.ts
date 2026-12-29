@@ -8,7 +8,9 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { RESULTADOS_CONTACTO, esFranja, etiquetaFranja, limpiarEtiquetasOrden, horaLocalPais, dentroDeHorario, leerUmbrales, repartirEntrePersonas, type PaisOp, type ResultadoContacto } from "@/lib/ventas/operacion";
 import { avisarOrden } from "@/lib/ventas/avisar-whatsapp";
 import { type PlantillaAviso } from "@/lib/ventas/chatmaid";
-import { reingresar } from "@/lib/ventas/stock";
+import { esTiendaWms, reingresar } from "@/lib/ventas/stock";
+import { recibirDevolucionWms } from "@/lib/wms/salidas-venta-servidor";
+import { WMS_ACTIVO_DESDE } from "@/lib/wms/wms-activo";
 import { hashToken, nuevoToken } from "@/lib/ventas/mensajero";
 
 const MODULO = "ventas-tiendas";
@@ -311,7 +313,17 @@ export async function recibirDevolucion(ordenId: string, decision: string, nota?
     const { data: ya } = await supabase.from("ven_devoluciones_recepcion").select("orden_id").eq("orden_id", ordenId).maybeSingle();
     if (ya) return { error: "Esta devolución ya se recibió." };
     let aviso: string | undefined;
-    if (decision === "reingresar" && o.stock_descontado) {
+    // En una tienda del WMS con el descuento encendido, recibirla es lo mismo que pistolearla: sube solo lo que no estaba adentro y queda registrada.
+    if (decision === "reingresar" && WMS_ACTIVO_DESDE !== null && (await esTiendaWms(supabase, String(o.unidad_id)))) {
+      const d = await recibirDevolucionWms(supabase, ordenId, quien, new Date().toISOString(), texto(nota, 300) || "Recibida en Ventas tiendas");
+      if (d.error) return { error: `Inventario: ${d.error}` };
+      if (d.recibida) {
+        await evento(supabase, ordenId, `Devolución recibida: ${decision}`, quien);
+        revalidatePath(RUTA);
+        return { ok: true, aviso: d.aviso };
+      }
+      aviso = d.aviso;
+    } else if (decision === "reingresar" && o.stock_descontado) {
       const r = await reingresar(supabase, String(o.unidad_id), ordenId, String(o.numero));
       if (r.error) return { error: `Inventario: ${r.error}` };
       aviso = r.aviso;

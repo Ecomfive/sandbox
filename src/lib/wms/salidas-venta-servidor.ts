@@ -8,11 +8,13 @@ import {
   FASES_QUE_SALIERON,
   basesDeConteo,
   combosSinComponentes,
+  cuantoVuelve,
   detalleDeReparticion,
   diaPanama,
   planificarOrden,
   planificarReserva,
   repartirEnProductos,
+  salidaDe,
   salidaFisica,
   salioEnReparto,
   esViajeDeCambio,
@@ -550,6 +552,7 @@ export async function conciliarSalidasVenta(supabase: SupabaseClient, unidadId?:
         // Solo anotando (descuento apagado), no hace falta repasar miles de pedidos en cada aviso de Shopify: basta una vez cada tanto. El botón «Revisar ahora» (con tienda) no espera.
         if (!unidadId && t.modo === "sombra" && WMS_ACTIVO_DESDE === null && (await revisadaHacePoco(supabase, t.unidadId))) continue;
         await conciliarTienda(supabase, t, r);
+        await recibirDevolucionesPendientes(supabase, t, r);
       } catch (e) {
         r.errores.push(`${t.nombre}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -558,4 +561,178 @@ export async function conciliarSalidasVenta(supabase: SupabaseClient, unidadId?:
     r.errores.push(e instanceof Error ? e.message : String(e));
   }
   return r;
+}
+
+// «Devolución Servientrega» (29 dic 2026, pedido de María José): pistolear el paquete que volvió ES recibirlo, y la unidad vuelve al físico. La fila de
+// `ven_devoluciones_recepcion` (una por pedido) es la que impide recibirlo dos veces, entre la pistola y «Recibir» de Ventas tiendas.
+
+/** La nota de lo recibido con la pistola: solo eso se deshace al quitar la lectura. */
+export const NOTA_PISTOLA = "Pistoleada en «Devolución Servientrega»";
+
+export interface Recepcion {
+  /** Quedó registrada como recibida en esta llamada. */
+  recibida: boolean;
+  unidades: number;
+  aviso?: string;
+  error?: string;
+}
+
+const SIN_RECIBIR: Recepcion = { recibida: false, unidades: 0 };
+
+/** Lo que los movimientos de un pedido dicen que sigue fuera, por producto y lote (positivo = bajado y sin devolver). */
+async function movidoDelPedido(supabase: SupabaseClient, bodegaId: string, numero: string): Promise<{ error: string } | { filas: { sku: string; lote: string | null; referencia: string; fisico: number }[] }> {
+  const referencia = `Shopify ${numero}`;
+  const { data, error } = await supabase.from("wms_movimientos").select("sku_maestro_id, lote_id, tipo, cambios, referencia").eq("bodega_id", bodegaId).eq("origen", "pedido").in("tipo", ["salida", "entrada"]).like("referencia", `${referencia}%`);
+  if (error) return { error: "No se pudo leer lo que había salido: el inventario quedó como estaba." };
+  return {
+    filas: ((data ?? []) as { sku_maestro_id: string; lote_id: string | null; cambios: { fisico?: number } | null; referencia: string }[])
+      .filter((m) => m.referencia === referencia || m.referencia.startsWith(`${referencia} · `))
+      .map((m) => ({ sku: m.sku_maestro_id, lote: m.lote_id, referencia: m.referencia, fisico: Number(m.cambios?.fisico ?? 0) })),
+  };
+}
+
+/** Suma lo que falta devolver por producto y lote, con el signo contrario al del físico. */
+function fueraPorProducto(filas: { sku: string; lote: string | null; fisico: number }[]) {
+  const por = new Map<string, Map<string | null, number>>();
+  for (const f of filas) {
+    const lotes = por.get(f.sku) ?? new Map<string | null, number>();
+    lotes.set(f.lote, (lotes.get(f.lote) ?? 0) - f.fisico);
+    por.set(f.sku, lotes);
+  }
+  return por;
+}
+
+/**
+ * Recibe el paquete de un pedido que volvió. No hace nada con el descuento apagado, si la tienda no sale de una bodega del WMS o si ya estaba recibido.
+ * Sube solo lo que el sistema ya no tenía adentro (`cuantoVuelve`), suelta lo apartado y deja el pedido marcado para que no se vuelva a restar.
+ * `cuando`: el momento en que volvió (ISO). `activoDesde` existe para las pruebas.
+ */
+export async function recibirDevolucionWms(supabase: SupabaseClient, ordenId: string, quien: string | null, cuando: string, nota: string = NOTA_PISTOLA, activoDesde: string | null = WMS_ACTIVO_DESDE): Promise<Recepcion> {
+  const vueltaDia = diaPanama(cuando);
+  if (!activoDesde || !vueltaDia || vueltaDia < activoDesde) return SIN_RECIBIR;
+  const { data } = await supabase.from("ven_ordenes").select(`${COLUMNAS}, unidad_id`).eq("id", ordenId).maybeSingle();
+  const o = data as unknown as (FilaOrden & { unidad_id: string }) | null;
+  if (!o) return SIN_RECIBIR;
+  const tienda = (await tiendasConBodega(supabase)).find((t) => t.unidadId === o.unidad_id);
+  if (!tienda) return SIN_RECIBIR;
+  // Entregado y con un cambio: lo que vuelve es el producto original, y se recibe en la solicitud del cambio.
+  if (o.fase === "entregada") {
+    const { data: cambios } = await supabase.from("ven_cambios").select("id").eq("orden_id", ordenId).eq("retira", true).neq("estado", "cancelado").limit(1);
+    if (cambios?.length) return { ...SIN_RECIBIR, aviso: "Este pedido tiene un cambio: el producto que vuelve se recibe en la solicitud del cambio." };
+  }
+  const { error: eReclamo } = await supabase.from("ven_devoluciones_recepcion").insert({ orden_id: ordenId, decision: "reingresar", nota, recibida_por: quien });
+  if (eReclamo) return eReclamo.code === "23505" ? SIN_RECIBIR : { ...SIN_RECIBIR, error: "La devolución no entró al inventario: se vuelve a intentar sola." };
+  let movidos = 0;
+  const soltarReclamo = async (error: string): Promise<Recepcion> => {
+    if (movidos === 0) await supabase.from("ven_devoluciones_recepcion").delete().eq("orden_id", ordenId);
+    return { recibida: movidos > 0, unidades: 0, error: movidos > 0 ? `${error} Quedó a medias: revisar a mano el pedido ${o.numero}.` : error };
+  };
+
+  const lineas = (await lineasDe(supabase, [ordenId])).get(ordenId) ?? [];
+  const ctx = await cargarContexto(supabase, tienda.bodegaId, lineas);
+  const unidades = repartirEnProductos(lineas, ctx.maestros, ctx.componentes);
+  const bases = basesDeConteo(ctx.baseConteo, tienda.desde, activoDesde).descontar;
+  const movido = await movidoDelPedido(supabase, tienda.bodegaId, o.numero);
+  if ("error" in movido) return soltarReclamo(movido.error);
+  // Una variante sin repartir descuenta del stock del principal (la referencia termina en «· de CÓDIGO»): sus movimientos son de la variante y vuelven al principal.
+  const porCodigo = new Map(unidades.map((u) => [ctx.maestros.get(u.productoId)?.codigo?.trim().toLowerCase() ?? "", u.productoId]));
+  const fuera = new Map<string, Map<string, { sku: string; lote: string | null; n: number }>>();
+  for (const f of movido.filas) {
+    const variante = / · de ([^·]+)$/.exec(f.referencia)?.[1].trim().toLowerCase();
+    const producto = (variante ? porCodigo.get(variante) : undefined) ?? f.sku;
+    const destinos = fuera.get(producto) ?? new Map<string, { sku: string; lote: string | null; n: number }>();
+    const clave = `${f.sku}|${f.lote ?? ""}`;
+    const x = destinos.get(clave) ?? { sku: f.sku, lote: f.lote, n: 0 };
+    x.n -= f.fisico;
+    destinos.set(clave, x);
+    fuera.set(producto, destinos);
+  }
+  const { data: recogida } = await supabase.from("despacho_pistoleo").select("recogido_en").eq("orden_id", ordenId).eq("tipo", "asignacion_servientrega").is("anulado_en", null).not("recogido_en", "is", null).order("recogido_en", { ascending: false }).limit(1);
+  const salidaDia = diaPanama((recogida as { recogido_en: string }[] | null)?.[0]?.recogido_en ?? salidaDe(o));
+
+  // Lo apartado que nunca salió del físico se suelta.
+  if (o.stock_reservado && !o.stock_descontado) {
+    const suelto = await aplicarUnidades(supabase, tienda.bodegaId, o.numero, unidades, ctx.maestros, ["liberacion"]);
+    movidos += suelto.movidos;
+    if (suelto.error) return soltarReclamo(suelto.error);
+  }
+  let total = 0;
+  const conVencimiento: string[] = [];
+  for (const u of unidades) {
+    const destinos = [...(fuera.get(u.productoId)?.values() ?? [])].filter((x) => x.n > 0);
+    // Nunca vuelve más de lo que llevaba el pedido.
+    const restadas = Math.min(u.cantidad, destinos.reduce((s, x) => s + x.n, 0));
+    let quedan = cuantoVuelve({ pedidas: u.cantidad, restadas, conteoDia: bases.get(u.productoId), vueltaDia, salidaDia });
+    for (const x of restadas > 0 ? destinos : [{ sku: u.productoId, lote: null, n: quedan }]) {
+      const n = Math.min(x.n, quedan);
+      if (n <= 0) continue;
+      const { error } = await supabase.rpc("wms_registrar_movimiento", { p_sku: x.sku, p_bodega: tienda.bodegaId, p_tipo: "entrada", p_cantidad: n, p_origen: "pedido", p_referencia: `Shopify ${o.numero} · devuelto`, p_motivo: "Devolución recibida", ...(x.lote ? { p_lote: x.lote } : {}) });
+      // Sin saber de qué lote salió no se puede sumar solo: se avisa para hacerlo a mano.
+      if (error && /maneja vencimiento/i.test(error.message)) {
+        conVencimiento.push(ctx.maestros.get(u.productoId)?.nombre ?? "un producto");
+        break;
+      }
+      if (error) return soltarReclamo(`No se pudo devolver al inventario: ${error.message.replace(/^.*?exception:\s*/i, "")}`);
+      movidos++;
+      total += n;
+      quedan -= n;
+    }
+  }
+  await supabase.from("ven_ordenes").update({ stock_descontado: true, stock_reservado: false }).eq("id", ordenId);
+  const sinProducto = lineas.filter((l) => !l.skuMaestroId).length;
+  const avisos = [
+    sinProducto ? `${sinProducto === 1 ? "Una línea sin producto vinculado no sumó" : `${sinProducto} líneas sin producto vinculado no sumaron`} al inventario.` : null,
+    conVencimiento.length ? `Maneja vencimiento, súmalo a mano en Inventario con su lote: ${conVencimiento.join(", ")}.` : null,
+  ].filter(Boolean);
+  return { recibida: true, unidades: total, aviso: avisos.join(" ") || undefined };
+}
+
+/** Se quitó una lectura de devolución equivocada: lo que había subido vuelve a bajar. Solo deshace lo recibido con la pistola. */
+export async function deshacerDevolucionWms(supabase: SupabaseClient, ordenId: string): Promise<string | null> {
+  const { data: fila } = await supabase.from("ven_devoluciones_recepcion").select("nota").eq("orden_id", ordenId).maybeSingle();
+  if ((fila as { nota: string | null } | null)?.nota !== NOTA_PISTOLA) return null;
+  const { data: otras } = await supabase.from("despacho_pistoleo").select("id").eq("orden_id", ordenId).eq("tipo", "devolucion_servientrega").is("anulado_en", null).limit(1);
+  if (otras?.length) return null;
+  const { data } = await supabase.from("ven_ordenes").select("numero, unidad_id").eq("id", ordenId).maybeSingle();
+  const o = data as { numero: string; unidad_id: string } | null;
+  if (!o) return null;
+  const tienda = (await tiendasConBodega(supabase)).find((t) => t.unidadId === o.unidad_id);
+  if (!tienda) return null;
+  const movido = await movidoDelPedido(supabase, tienda.bodegaId, o.numero);
+  if ("error" in movido) return movido.error;
+  const { data: borrada } = await supabase.from("ven_devoluciones_recepcion").delete().eq("orden_id", ordenId).select("orden_id");
+  if (!borrada?.length) return null;
+  const devuelto = `Shopify ${o.numero} · devuelto`;
+  for (const [sku, lotes] of fueraPorProducto(movido.filas.filter((f) => f.referencia === devuelto))) {
+    for (const [lote, n] of lotes) {
+      if (n >= 0) continue;
+      const { error } = await supabase.rpc("wms_registrar_movimiento", { p_sku: sku, p_bodega: tienda.bodegaId, p_tipo: "salida", p_cantidad: -n, p_origen: "pedido", p_referencia: devuelto, p_motivo: "Se quitó la lectura de la devolución", ...(lote ? { p_lote: lote } : {}) });
+      if (error) return `No se pudo volver a restar el pedido ${o.numero}: revisar a mano (${error.message.replace(/^.*?exception:\s*/i, "")}).`;
+    }
+  }
+  // Si por este pedido nunca se restó nada, la conciliación vuelve a mirarlo; si sí, ya queda restado.
+  const sigueFuera = movido.filas.filter((f) => f.referencia !== devuelto).reduce((s, f) => s - f.fisico, 0);
+  if (sigueFuera <= 0) await supabase.from("ven_ordenes").update({ stock_descontado: false }).eq("id", ordenId);
+  return null;
+}
+
+/** La red de la pistola: las devoluciones leídas con el descuento encendido que no llegaron a entrar (falló algo, o la lectura fue repetida). */
+async function recibirDevolucionesPendientes(supabase: SupabaseClient, t: TiendaConBodega, r: ResumenConciliacion): Promise<void> {
+  if (WMS_ACTIVO_DESDE === null) return;
+  const lecturas = await traerTodasLasFilas<{ orden_id: string; leido_en: string; leido_por_nombre: string | null }>((a, b) =>
+    supabase.from("despacho_pistoleo").select("orden_id, leido_en, leido_por_nombre").eq("tipo", "devolucion_servientrega").is("anulado_en", null).not("orden_id", "is", null).gte("leido_en", `${WMS_ACTIVO_DESDE}T05:00:00Z`).order("leido_en").order("id").range(a, b),
+  );
+  for (const parte of trozos(lecturas, 80)) {
+    const ids = parte.map((l) => l.orden_id);
+    const [propias, recibidas] = await Promise.all([supabase.from("ven_ordenes").select("id").eq("unidad_id", t.unidadId).in("id", ids), supabase.from("ven_devoluciones_recepcion").select("orden_id").in("orden_id", ids)]);
+    if (propias.error || recibidas.error) throw new Error((propias.error ?? recibidas.error)!.message);
+    const mias = new Set(((propias.data ?? []) as { id: string }[]).map((x) => x.id));
+    const ya = new Set(((recibidas.data ?? []) as { orden_id: string }[]).map((x) => x.orden_id));
+    for (const l of parte) {
+      if (!mias.has(l.orden_id) || ya.has(l.orden_id)) continue;
+      ya.add(l.orden_id);
+      const d = await recibirDevolucionWms(supabase, l.orden_id, l.leido_por_nombre, l.leido_en);
+      if (d.error) r.errores.push(d.error);
+    }
+  }
 }

@@ -15,6 +15,7 @@ import {
   salidaDe,
   salidaFisica,
   salioEnReparto,
+  cuantoVuelve,
   separarPorConteo,
   type AsignacionOrden,
   type Componente,
@@ -238,5 +239,23 @@ describe("reserva al asignar", () => {
   it("suelta la reserva solo con «No salió»", () => {
     assert.equal(planificarReserva(pedido("confirmada", true), { ...conDelivery, noSalioEn: "2026-12-28T16:00:00Z" }, corte), "liberar");
     assert.equal(planificarReserva(pedido("confirmada", true), nada, corte), "nada");
+  });
+});
+
+describe("lo que sube al físico cuando un paquete vuelve", () => {
+  const base = { pedidas: 2, restadas: 0, conteoDia: "2026-12-30", vueltaDia: "2027-01-05", salidaDia: "2027-01-02" };
+  it("lo que el WMS restó, vuelve", () => assert.equal(cuantoVuelve({ ...base, restadas: 2 }), 2));
+  it("lo que salió antes del conteo (o ese día) no estaba en él: vuelve", () => {
+    assert.equal(cuantoVuelve({ ...base, salidaDia: "2026-12-28" }), 2);
+    assert.equal(cuantoVuelve({ ...base, salidaDia: "2026-12-30" }), 2);
+  });
+  it("salió después del conteo y nunca se restó: sigue adentro, no suma", () => assert.equal(cuantoVuelve(base), 0));
+  it("un conteo del día de la vuelta o posterior ya lo incluye", () => {
+    assert.equal(cuantoVuelve({ ...base, restadas: 2, conteoDia: "2027-01-05" }), 0);
+    assert.equal(cuantoVuelve({ ...base, salidaDia: "2026-12-28", conteoDia: "2027-01-06" }), 0);
+  });
+  it("sin conteo del producto solo vuelve lo que se restó", () => {
+    assert.equal(cuantoVuelve({ ...base, conteoDia: undefined }), 0);
+    assert.equal(cuantoVuelve({ ...base, conteoDia: undefined, restadas: 1 }), 1);
   });
 });
