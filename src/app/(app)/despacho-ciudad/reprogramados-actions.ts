@@ -16,6 +16,7 @@ import { diaEnPanama } from "@/lib/dia-panama";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { personasConModulos } from "@/lib/whatsapp/personas-crm";
+import { devolverSalida } from "@/lib/wms/salidas-venta-servidor";
 import { repartidoresAsignables } from "./asignacion-actions";
 
 const MODULOS = ["despacho-ciudad"];
@@ -46,7 +47,7 @@ export async function marcarRecibidoBodega(itemIds: string[], recibido = true): 
   if (!ids.length) return { error: "Marca los paquetes que recibiste." };
   const supabase = createServiceClient();
   if (!(await hayReprogramados(supabase))) return { error: FALTA_MIGRACION };
-  const { data, error } = await supabase.from("mon_despachos").select("item_id, estado, recibido_bodega_en, archivado_en, clase").in("item_id", ids);
+  const { data, error } = await supabase.from("mon_despachos").select("item_id, estado, recibido_bodega_en, archivado_en, clase, orden_id, otras_ordenes").in("item_id", ids);
   if (error) return { error: "No se pudo revisar los paquetes. Vuelve a probar." };
   const filas = ((data ?? []) as Record<string, unknown>[]).filter((f) => f.clase === "ciudad" && !f.archivado_en && ["FALLIDO", "POSPUESTO"].includes(String(f.estado)) && !!f.recibido_bodega_en !== recibido);
   if (!filas.length) return { error: recibido ? "Esos paquetes ya estaban recibidos, o no están en Fallido ni en Por devolver a bodega." : "Esos paquetes no estaban recibidos." };
@@ -65,7 +66,16 @@ export async function marcarRecibidoBodega(itemIds: string[], recibido = true): 
     .in("item_id", quedan);
   if (e2) return { error: "No se pudo guardar. Vuelve a probar." };
   await supabase.from("despacho_actividad").insert(quedan.map((id) => ({ item_id: id, texto: recibido ? "Recibido en bodega" : "Se quitó «Recibido en bodega»", autor_id: usuario.id, autor_nombre: quien(usuario) })));
+  // El inventario (WMS): lo recibido vuelve al físico, una vez por pedido de la fila (ya con la marca puesta, el WMS no lo cuenta como salido).
+  // Al quitar la marca no se llama: la conciliación del WMS lo vuelve a contar como salido y lo descuenta sola.
+  let errorInventario: string | null = null;
+  if (recibido) {
+    const ordenes = new Set<string>();
+    for (const f of filas) if (quedan.includes(String(f.item_id))) for (const o of [f.orden_id as string | null, ...((f.otras_ordenes as string[] | null) ?? [])]) if (o) ordenes.add(o);
+    for (const o of ordenes) errorInventario = (await devolverSalida(supabase, o).catch(() => "no se pudo devolver al inventario: revisar a mano.")) ?? errorInventario;
+  }
   for (const p of RUTAS) revalidatePath(p);
+  if (errorInventario) return { error: `Quedó «Recibido en bodega», pero ${errorInventario}` };
   return { ok: true, cuantos: quedan.length };
 }
 
