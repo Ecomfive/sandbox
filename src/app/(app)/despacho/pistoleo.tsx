@@ -25,6 +25,7 @@ import {
 } from "@/lib/despacho/pistoleo";
 import type { LecturaPistoleo } from "@/lib/despacho/pistoleo-datos";
 import { pistolear, quitarLectura } from "./actions";
+import { AsignacionDelivery } from "@/components/despacho/asignacion-delivery";
 
 const COLOR_GRUPO: Record<GrupoPistoleo, { activo: string; suave: string; punto: string }> = {
   asignacion: { activo: "bg-azul text-white border-azul", suave: "bg-azul-soft text-azul border-azul/30", punto: "bg-azul" },
@@ -59,6 +60,8 @@ export function Pistoleo({
   const { mostrarToast } = useToast();
   const [tiendaId, setTiendaId] = useState<string>(tiendas.length === 1 ? tiendas[0].id : "");
   const [tipo, setTipo] = useState<TipoPistoleo | null>(null);
+  // Asignación delivery (28 dic 2026, pedido de María José): se elige el repartidor y se pistolean sus pedidos; crea su día en Envíos Delivery.
+  const [delivery, setDelivery] = useState(false);
   const [texto, setTexto] = useState("");
   const [ultima, setUltima] = useState<{ tono: "ok" | "aviso" | "error"; mensaje: string } | null>(null);
   const [guardando, iniciar] = useTransition();
@@ -144,6 +147,7 @@ export function Pistoleo({
                       aria-checked={activo}
                       onClick={() => {
                         setTipo(t.id);
+                        setDelivery(false);
                         campo.current?.focus();
                       }}
                       className={`flex min-h-12 items-center justify-between gap-2 rounded-md border px-3 text-left text-sm font-medium ${activo ? COLOR_GRUPO[g].activo : COLOR_GRUPO[g].suave} ${anilloFoco}`}
@@ -155,6 +159,21 @@ export function Pistoleo({
                     </button>
                   );
                 })}
+                {g === "asignacion" && puedeEscribir && (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={delivery}
+                    onClick={() => {
+                      setDelivery(true);
+                      setTipo(null);
+                    }}
+                    className={`flex min-h-12 items-center justify-between gap-2 rounded-md border px-3 text-left text-sm font-medium ${delivery ? COLOR_GRUPO[g].activo : COLOR_GRUPO[g].suave} ${anilloFoco}`}
+                  >
+                    <span>Asignación delivery</span>
+                    <span className="text-xs opacity-90">repartidor</span>
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -208,6 +227,8 @@ export function Pistoleo({
           </p>
         </form>
       </section>
+
+      {delivery && puedeEscribir && <AsignacionDelivery hoy={hoy} alCerrar={() => setDelivery(false)} />}
 
       <Guias lecturas={deHoy} />
 

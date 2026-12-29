@@ -37,11 +37,13 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
   const sp = await searchParams;
   const rango = RANGOS.find((r) => r.id === sp.dias) ?? RANGOS[1];
   // Un día o un rango elegido («Del … al …», 24 nov 2026, para los cierres de pago a los mensajeros): manda sobre los últimos N días.
-  const elegido = rangoElegido(sp.desde, sp.hasta);
   const { hoy, desde: ayer } = rangoDespacho(2);
-  const { desde, hasta } = elegido ?? rangoDespacho(rango.dias);
-  const supabase = createServiceClient();
   const archivados = sp.archivados === "1";
+  // Se entra en el día de hoy, viendo un repartidor a la vez (28 dic 2026, pedido de María José: 392 pedidos juntos no se entendían). Los rangos siguen en el período.
+  const elegido = rangoElegido(sp.desde, sp.hasta) ?? (!sp.dias && !archivados ? { desde: hoy, hasta: hoy } : null);
+  const { desde, hasta } = elegido ?? rangoDespacho(rango.dias);
+  const unDia = !archivados && !!elegido && elegido.desde === elegido.hasta;
+  const supabase = createServiceClient();
   // Para decir en el tablero quién respondió por WhatsApp: las tiendas de la persona en el país elegido (solo a quien puede ver el chat). Va a la vez que lo demás (21 dic 2026).
   const leerTiendasChat = async () =>
     usuario.modulos.includes("tienda-pedidos")
@@ -106,6 +108,8 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
             puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")}
             veChat={usuario.modulos.includes("tienda-pedidos")}
             tiendasChat={tiendasChat}
+            porRepartidor={unDia}
+            dia={unDia ? elegido!.desde : null}
           />
         </>
       )}

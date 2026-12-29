@@ -17,6 +17,9 @@ import { VisorArchivos } from "./visor-archivos";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
 import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icons";
 import { useListasEspacio } from "@/components/espacio-contexto";
+import { AsignacionDelivery } from "./asignacion-delivery";
+import { AgregarPedidoManual } from "./agregar-pedido-manual";
+import { resumenRepartidor } from "@/lib/despacho/asignacion";
 
 type Agrupar = "dia" | "courier" | "tienda";
 type CampoNumero = "por_cobrar" | "cobrado" | "coste_envio";
@@ -38,6 +41,8 @@ const plata = (n: number) => `$${n.toLocaleString("es-PA", { minimumFractionDigi
 const normal = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 /** Los viajes que se hacen después de la entrega original (en Monday van en «Forma de pago»): cada uno es otro pago al mensajero. */
 const TIPOS_VIAJE = ["CAMBIO", "RETIRO", "COMPLEMENTO"];
+/** La vista de los pedidos del día que no tienen repartidor (en la vista por repartidor). */
+const SIN_REPARTIDOR = "Sin repartidor";
 // La barra como la de Monday (24 nov 2026, pedido de despacho: «tantos botones pierden a la gente nueva»): Buscar, Repartidor, Filtrar y Agrupar, cada uno
 // con su menú; lo que se está filtrando sale abajo en etiquetas que se quitan con ✕.
 const ESTADOS_FILTRO = [
@@ -88,6 +93,8 @@ export function TableroDespacho({
   mostrarHoy = true,
   todasLasTiendas = true,
   tiendasChat = [],
+  porRepartidor = false,
+  dia = null,
 }: {
   clase: Clase;
   filas: FilaTablero[];
@@ -105,6 +112,10 @@ export function TableroDespacho({
   tiendasChat?: { id: string; nombre: string }[];
   /** Sin tiendas limitadas: la pestaña de Kenku sale siempre. Con tiendas limitadas solo salen las tiendas que la persona tiene en sus filas. */
   todasLasTiendas?: boolean;
+  /** Un solo día (28 dic 2026, pedido de María José): se entra viendo los repartidores del día y se mira uno a la vez; el buscador busca en todos. */
+  porRepartidor?: boolean;
+  /** El día que se mira (para «Cargar pedidos» y «Agregar pedido»). */
+  dia?: string | null;
 }) {
   const listasEspacio = useListasEspacio();
   const etiquetas = useMemo(() => etiquetasDe(listasEspacio), [listasEspacio]);
@@ -150,6 +161,9 @@ export function TableroDespacho({
   const [menu, setMenu] = useState<{ fila: FilaTablero; col: Columna; left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [arrastrando, setArrastrando] = useState<string | null>(null);
+  // «Cargar pedidos» (la pistola, con el repartidor puesto) y «Agregar pedido» (a mano: primero el repartidor y el número; se guarda al confirmar).
+  const [cargando, setCargando] = useState(false);
+  const [agregando, setAgregando] = useState(false);
 
   useEffect(() => {
     if (!menu && !menuMasivo) return;
@@ -230,7 +244,7 @@ export function TableroDespacho({
   const [soloRespondieron, setSoloRespondieron] = useState(false);
   const sinResponder = useMemo(() => pendientesPorPedido(filas.flatMap((f) => (f.ordenId ? [{ id: f.ordenId, cliente: null }] : [])), whatsapp.chats), [filas, whatsapp.chats]);
   const chatsDelTablero = useMemo(() => {
-    const enVista = new Set(filas.filter((f) => (esCiudad ? vista === "TODOS" || f.courier === vista : f.tienda === vista)).map((f) => f.ordenId));
+    const enVista = new Set(filas.filter((f) => (esCiudad ? vista === "TODOS" || f.courier === vista || (vista === SIN_REPARTIDOR && !f.courier) : f.tienda === vista)).map((f) => f.ordenId));
     return whatsapp.chats.filter((c) => c.pedidoIds?.some((id) => enVista.has(id)));
   }, [filas, esCiudad, vista, whatsapp.chats]);
 
@@ -238,7 +252,7 @@ export function TableroDespacho({
     const q = normal(busqueda.trim());
     return filas.filter(
       (f) =>
-        (esCiudad ? vista === "TODOS" || f.courier === vista : f.tienda === vista) &&
+        (esCiudad ? vista === "TODOS" || f.courier === vista || (vista === SIN_REPARTIDOR && !f.courier) : f.tienda === vista) &&
         (!soloRespondieron || (!!f.ordenId && !!sinResponder[f.ordenId])) &&
         (!estados.length || estados.some((e) => (e === "SIN" ? !f.estado : f.estado === e))) &&
         (!tienda || f.tienda === tienda) &&
@@ -275,11 +289,22 @@ export function TableroDespacho({
   };
 
   const agregar = () =>
-    empezar(async () => {
+    esCiudad ? setAgregando((v) => !v) : empezar(async () => {
       const r = await crearFila(clase, esCiudad ? hoy : GRUPOS_DEVOLUCION[0].nombre, { courier: esCiudad && vista !== "TODOS" ? vista : null, tienda: esCiudad ? null : vista });
       if (r.error) mostrarToast(r.error, "destructive");
       router.refresh();
     });
+
+  // Un día: los repartidores como botones, cada uno con lo suyo. Con algo escrito en el buscador se ve la lista de todos (dice quién tiene el pedido).
+  const elegirRepartidor = esCiudad && porRepartidor && !archivados && vista === "TODOS" && !busqueda.trim();
+  const delDia = useMemo(() => {
+    if (!esCiudad || !porRepartidor) return [];
+    const nombres = [...new Set(filas.map((f) => f.courier ?? ""))];
+    return nombres
+      .map((c) => ({ courier: c, ...resumenRepartidor(filas.filter((f) => (f.courier ?? "") === c)) }))
+      .sort((a, b) => (a.courier ? (b.courier ? a.courier.localeCompare(b.courier) : -1) : 1));
+  }, [filas, esCiudad, porRepartidor]);
+  const diaVisto = dia ?? hoy;
 
   // El resumen de lo que se ve con todos los filtros juntos: para el cierre y el pago de cada mensajero.
   const resumen = sumasGrupo(visibles);
@@ -442,6 +467,16 @@ export function TableroDespacho({
         {puedeEscribir && (
           <button type="button" onClick={agregar} className={`boton-neon min-h-9 rounded-md px-3.5 text-[13px] font-medium text-white ${anilloFoco}`}>
             + {esCiudad ? "Agregar pedido" : "Agregar devolución"}
+          </button>
+        )}
+        {esCiudad && puedeEscribir && (
+          <button type="button" aria-pressed={cargando} onClick={() => setCargando((v) => !v)} className={`min-h-9 rounded-md border border-primario/40 bg-primario-suave px-3.5 text-[13px] font-medium text-primario ${anilloFoco}`}>
+            Cargar pedidos
+          </button>
+        )}
+        {esCiudad && porRepartidor && vista !== "TODOS" && (
+          <button type="button" onClick={() => setVista("TODOS")} className={`min-h-9 rounded-md border border-border px-3 text-[13px] font-medium ${anilloFoco}`}>
+            ← Todos los repartidores
           </button>
         )}
         <label className="relative flex min-w-[12rem] flex-1 items-center sm:max-w-xs">
@@ -699,9 +734,55 @@ export function TableroDespacho({
         </div>
       )}
 
+      {agregando && esCiudad && puedeEscribir && (
+        <AgregarPedidoManual dia={diaVisto} courierInicial={vista !== "TODOS" && vista !== SIN_REPARTIDOR ? vista : null} alCerrar={() => setAgregando(false)} />
+      )}
+      {cargando && esCiudad && puedeEscribir && (
+        <AsignacionDelivery key={vista} hoy={diaVisto} courierInicial={vista !== "TODOS" && vista !== SIN_REPARTIDOR ? vista : null} alCerrar={() => setCargando(false)} />
+      )}
+
+      {elegirRepartidor && (
+        <section aria-label="Repartidores del día" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="m-0 text-base font-bold">Repartidores del {diaTexto(diaVisto)}{diaVisto === hoy ? " · hoy" : ""}</h2>
+            <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+              Ver otro día
+              <input type="date" value={diaVisto} onChange={(e) => e.target.value && router.push(`/despacho-ciudad?desde=${e.target.value}&hasta=${e.target.value}`)} className={fieldClass} />
+            </label>
+          </div>
+          {delDia.length === 0 ? (
+            <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">Nadie tiene pedidos este día. Usa «Cargar pedidos» para asignárselos con la pistola.</p>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3">
+              {delDia.map((r) => (
+                <button
+                  key={r.courier || "sin"}
+                  type="button"
+                  onClick={() => setVista(r.courier || SIN_REPARTIDOR)}
+                  className={`flex flex-col gap-1.5 rounded-xl border border-primario/30 bg-card p-4 text-left hover:bg-primario-suave ${anilloFoco}`}
+                >
+                  <span className="text-[15px] font-bold">{r.courier || "Sin repartidor"}</span>
+                  <span className="flex gap-3 text-xs text-muted-foreground">
+                    <span>
+                      <b className="text-foreground">{r.asignados}</b> asignados
+                    </span>
+                    <span>
+                      <b className="text-foreground">{r.entregados}</b> entregados
+                    </span>
+                    <span>
+                      <b className="text-foreground">{r.pendientes}</b> pendientes
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="grid grid-cols-1 items-start gap-4 min-[1300px]:grid-cols-[minmax(0,1fr)_auto]">
         <div className="flex min-w-0 flex-col gap-5">
-          {grupos.map((g) => {
+          {(elegirRepartidor ? [] : grupos).map((g) => {
             const abierto = !cerrados[g.clave];
             const limite = Math.max(limites[g.clave] ?? FILAS_POR_TANDA, FILAS_POR_TANDA);
             return (
