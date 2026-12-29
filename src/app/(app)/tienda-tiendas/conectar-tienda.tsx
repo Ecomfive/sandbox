@@ -53,7 +53,7 @@ export function ConectarTienda({ tiendaId, conectada }: { tiendaId: string; cone
     detener.current = false;
     setDeteniendo(false);
     setTrabajando(true);
-    setAvance({ hecho: 0, total: 1, texto: conectada ? "Leyendo los pedidos de Shopify…" : "Conectando la tienda…" });
+    setAvance({ hecho: 0, total: 1, texto: conectada ? "Leyendo pedidos…" : "Conectando…" });
     let inicio: number | null = null;
     let leidas = 0;
     let resumen = "";
@@ -76,9 +76,9 @@ export function ConectarTienda({ tiendaId, conectada }: { tiendaId: string; cone
           if (inicio === null) inicio = hasta;
           const total = Math.max(1, Math.ceil((Date.now() - inicio) / DIA_MS));
           const hecho = Math.min(total, Math.max(0, Math.floor((hasta - inicio) / DIA_MS)));
-          setAvance({ hecho, total, texto: `Leyendo pedidos de Shopify · va por el ${diaCorto(r.hasta as string)} · ${leidas} leídos` });
+          setAvance({ hecho, total, texto: `Va por el ${diaCorto(r.hasta as string)} · ${leidas} pedidos` });
         } else {
-          setAvance((a) => (a ? { ...a, texto: `Leyendo pedidos de Shopify · ${leidas} leídos` } : a));
+          setAvance((a) => (a ? { ...a, texto: `${leidas} pedidos leídos` } : a));
         }
         if (detener.current) {
           mostrarToast(`Detenido. Lo leído (${leidas} pedidos) quedó guardado; pulsa «Revisar ahora» para seguir.`);
@@ -100,7 +100,7 @@ export function ConectarTienda({ tiendaId, conectada }: { tiendaId: string; cone
         {trabajando ? (conectada ? "Revisando…" : "Conectando…") : conectada ? "Revisar ahora" : "Conectar"}
       </BotonAccion>
       {avance && (
-        <div className="w-64 max-w-full">
+        <div className="w-72 max-w-full">
           <BarraAvance
             hecho={avance.hecho}
             total={avance.total}
