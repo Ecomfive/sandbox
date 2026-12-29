@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DIAS_ALERTA, diasEnCalle, rangoDe, resumirTransito, type OrdenEnTransito } from "./en-transito";
+import { DIAS_ALERTA, diasEnCalle, rangoDe, resumirTransito, situacionDeSalida, type OrdenEnTransito } from "./en-transito";
 
 const o = (id: string, p: Partial<OrdenEnTransito> = {}): OrdenEnTransito => ({ id, numero: `#${id}`, unidadId: "k", salidaEn: "2026-12-20", total: 10, transportista: null, ...p });
 
@@ -50,5 +50,24 @@ describe("resumirTransito", () => {
   it("sin pedidos todo es cero", () => {
     const v = resumirTransito([], new Map(), "2026-12-22");
     assert.equal(v.pedidos + v.unidades + v.alertas, 0);
+  });
+});
+
+describe("situacionDeSalida", () => {
+  const base = { salioEn: null, recibido: false, volvioEn: null, guias: [] };
+  const guia = (estado: string) => [{ estado, estado_grupo: "en_ruta" }];
+  it("un ticket impreso sin más no cuenta", () => assert.equal(situacionDeSalida(base), "sin_registro"));
+  it("lo cargado por el delivery o recogido sí", () => assert.equal(situacionDeSalida({ ...base, salioEn: "2026-12-29" }), "en_calle"));
+  it("una guía apenas generada o con el manifiesto impreso todavía no salió", () => {
+    for (const e of ["Impresion de Manifiesto", "Generado Cliente BD"]) assert.equal(situacionDeSalida({ ...base, guias: guia(e) }), "guia_sin_recoger");
+  });
+  it("si el rastreo ya lo muestra con Servientrega, salió", () => {
+    for (const e of ["Recolectado", "Inventario CPL PANAMA", "NO HAY QUIEN RECIBA EN DOMICILIO"]) assert.equal(situacionDeSalida({ ...base, guias: guia(e) }), "en_calle");
+  });
+  it("una guía anulada no dice nada", () => assert.equal(situacionDeSalida({ ...base, guias: guia("GUIA ANULADA") }), "sin_registro"));
+  it("lo que volvió no está en la calle, salvo que haya salido otra vez después", () => {
+    assert.equal(situacionDeSalida({ ...base, recibido: true, guias: guia("Recolectado") }), "volvio");
+    assert.equal(situacionDeSalida({ ...base, volvioEn: "2026-12-28T15:00:00Z", guias: guia("Recolectado") }), "volvio");
+    assert.equal(situacionDeSalida({ ...base, salioEn: "2026-12-29", volvioEn: "2026-12-28T15:00:00Z" }), "en_calle");
   });
 });
