@@ -26,6 +26,31 @@ export const permiteAdelanto = (codigoPais: string | null | undefined): boolean 
 /** Cómo se llama cada zona en las pantallas de ese país: la etiqueta de Shopify tal cual se escribe. */
 export const nombresDeZona = (codigoPais: string | null | undefined): Record<Zona, string> => (esCostaRica(codigoPais) ? NOMBRE_ZONA_COSTA_RICA : esVenezuela(codigoPais) ? NOMBRE_ZONA_VENEZUELA : NOMBRE_ZONA);
 
+/**
+ * La zona real que dicen las etiquetas de una orden de Shopify en ese país (29 dic 2026, para la prueba con pedidos reales de Oferta VE). Las etiquetas de siempre (CIUDAD, INTERIOR/SERVIENTREGA,
+ * CIUDAD-GAM…) valen en todos los países. Venezuela usa otras, tal como las escribe el equipo: «caracas» (entrega rápida), «laguaira» (La Guaira) y «ZOOM», «MRW» o «tealca» (pago por adelantado).
+ * Null si no dicen. A propósito no importa lo de `lib/tienda`: este archivo también va al navegador.
+ */
+export function zonaRealDeEtiquetas(etiquetas: string | null | undefined, codigoPais: string | null | undefined): Zona | null {
+  const lista = String(etiquetas ?? "")
+    .split(",")
+    .map((e) => e.trim().toUpperCase())
+    .filter(Boolean);
+  if (esVenezuela(codigoPais)) {
+    for (const n of lista) {
+      if (n === "CARACAS") return "ciudad";
+      if (n === "LAGUAIRA" || n === "LA GUAIRA" || n === "VARGAS") return "interior";
+      if (n === "ZOOM" || n === "MRW" || n === "TEALCA" || n.startsWith("INTERIOR/MRW")) return "adelantado";
+    }
+    return null;
+  }
+  for (const n of lista) {
+    if (n === "CIUDAD" || n.startsWith("CIUDAD/") || n.startsWith("CIUDAD-")) return "ciudad";
+    if (n === "INTERIOR" || n.startsWith("INTERIOR/") || n.startsWith("INTERIOR-")) return "interior";
+  }
+  return null;
+}
+
 /** Las zonas que se pueden elegir en ese país (ejemplos, palabras de zona y botones de revisión). */
 export const zonasDePais = (codigoPais: string | null | undefined): Zona[] => (permiteAdelanto(codigoPais) ? ZONAS : ZONAS.filter((z) => z !== "adelantado"));
 

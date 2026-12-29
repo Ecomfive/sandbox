@@ -25,7 +25,7 @@ import { ponerEtiquetaDeZona } from "./poner-etiqueta";
 import { armarEntrada, type EjemploPrompt } from "./prompt";
 import { muestraBalanceada, type PedidoMuestra, type ResultadoPrueba } from "./prueba-historica";
 import { resultadoFinal, seleccionarEjemplos, type RevisionPedido, type ResultadoPedido } from "./revision";
-import { coincidencias, normalizarTexto, permiteAdelanto, zonaPorReglas, type ReglaZona, type Zona } from "./zonas";
+import { coincidencias, normalizarTexto, permiteAdelanto, zonaPorReglas, zonaRealDeEtiquetas, type ReglaZona, type Zona } from "./zonas";
 
 export const SIN_MIGRACION_CONFIRMACION = "Falta correr la migración 0300 (confirmación con IA) en Supabase.";
 /** Cuántos mensajes se le piden a un mismo pedido (el primero y, si contesta pero sigue incompleta, uno más). */
@@ -593,14 +593,16 @@ export async function listarMuestraHistorica(supabase: SupabaseClient, d: { pais
   if (!tiendaDeUnidad.size) return { pedidos: [], disponibles: 0 };
   const desde = new Date(Date.now() - d.dias * 86_400_000).toISOString().slice(0, 10);
   const ids = [...tiendaDeUnidad.keys()];
+  const { data: pais } = await supabase.from("paises").select("codigo").eq("id", d.paisId).maybeSingle();
+  const codigoPais = (pais?.codigo as string | undefined) ?? null;
   const filas = await traerTodasLasFilas<{ id: string; etiquetas: string | null; unidad_id: string }>((a, b) =>
     supabase.from("ven_ordenes").select("id, etiquetas, unidad_id").eq("origen", "shopify").in("unidad_id", ids).gte("fecha", desde).order("id").range(a, b),
   );
   const candidatos: PedidoMuestra[] = [];
   for (const f of filas) {
-    const zona = zonaDeEtiquetas(f.etiquetas);
-    if (zona !== "Ciudad" && zona !== "Interior") continue;
-    candidatos.push({ id: f.id, tiendaId: tiendaDeUnidad.get(f.unidad_id) ?? null, real: zona === "Ciudad" ? "ciudad" : "interior" });
+    const zona = zonaRealDeEtiquetas(f.etiquetas, codigoPais);
+    if (!zona) continue;
+    candidatos.push({ id: f.id, tiendaId: tiendaDeUnidad.get(f.unidad_id) ?? null, real: zona });
   }
   return { pedidos: muestraBalanceada(candidatos, d.max), disponibles: candidatos.length };
 }
@@ -609,15 +611,15 @@ export async function listarMuestraHistorica(supabase: SupabaseClient, d: { pais
 export async function probarPedidoHistorico(supabase: SupabaseClient, ordenId: string, paisId: string, config: ConfigConfirmacion): Promise<ResultadoPrueba | null> {
   const o = await cargarOrden(supabase, ordenId);
   if (!o || o.paisId !== paisId) return null;
-  const zona = zonaDeEtiquetas(o.etiquetas);
-  if (zona !== "Ciudad" && zona !== "Interior") return null;
+  const zona = zonaRealDeEtiquetas(o.etiquetas, o.paisCodigo);
+  if (!zona) return null;
   const direccion = (o.cliente.direccion ?? "").trim();
   const ciudad = (o.cliente.corregimiento ?? "").trim() || null;
   if (direccion.length < 5) return null;
   // Misma regla que el análisis real: una zona de pago por adelantado no pasa por las IA.
   const adelanto = zonasDeAdelanto(direccion, ciudad, await cargarReglas(supabase, o.paisId));
   const { combinado: c, modelos, coinc } = adelanto.length
-    ? { combinado: { estado: "adelantado", zona: null, zonaPor: null, completa: null, falta: null, acuerdo: null, motivo: motivoDeAdelanto(adelanto) } as Combinado, modelos: [] as ResultadoModelo[], coinc: [] as ReglaZona[] }
+    ? { combinado: { estado: "adelantado", zona: null, zonaPor: "regla", completa: null, falta: null, acuerdo: null, motivo: motivoDeAdelanto(adelanto) } as Combinado, modelos: [] as ResultadoModelo[], coinc: [] as ReglaZona[] }
     : await evaluarDireccion(supabase, { paisId: o.paisId, paisNombre: o.paisNombre, paisCodigo: o.paisCodigo, tiendaId: o.tiendaId, numero: o.numero, direccion, ciudad, config });
   return {
     id: o.id,
@@ -626,7 +628,7 @@ export async function probarPedidoHistorico(supabase: SupabaseClient, ordenId: s
     tiendaId: o.tiendaId,
     ciudad,
     direccion,
-    real: zona === "Ciudad" ? "ciudad" : "interior",
+    real: zona,
     estado: c.estado,
     zona: c.zona,
     zonaPor: c.zonaPor,

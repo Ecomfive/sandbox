@@ -40,8 +40,8 @@ test("el resumen cuenta aciertos, fallos, lo no decidido, la matriz y quién dec
   assert.equal(s.sinDecision, 1);
   assert.equal(s.precision, 2 / 3);
   assert.equal(s.cobertura, 3 / 4);
-  assert.deepEqual(s.matriz.ciudad, { ciudad: 1, interior: 1, sinDecision: 0 });
-  assert.deepEqual(s.matriz.interior, { ciudad: 0, interior: 1, sinDecision: 1 });
+  assert.deepEqual(s.matriz.ciudad, { ciudad: 1, interior: 1, adelantado: 0, sinDecision: 0 });
+  assert.deepEqual(s.matriz.interior, { ciudad: 0, interior: 1, adelantado: 0, sinDecision: 1 });
   assert.deepEqual(s.porQuien, { regla: { total: 1, acerto: 0 }, ia: { total: 2, acerto: 2 } });
   assert.deepEqual(s.porTienda.map((t) => [t.tienda, t.total, t.acerto]), [["Kenku", 2, 1], ["Nuvo", 2, 1]]);
   assert.equal(resumirPrueba([]).precision, null);
@@ -71,4 +71,24 @@ test("los lugares con más desacuerdo y su zona dominante", () => {
   assert.equal(zonaDominante(l[0]), "ciudad");
   assert.equal(zonaDominante({ ciudad: 2, interior: 1 }), null, "mixto");
   assert.equal(zonaDominante({ ciudad: 2, interior: 0 }), null, "muy pocos");
+});
+
+test("un pedido que de verdad iba por pago por adelantado: acierta quien lo manda ahí y falla quien le da una zona de entrega", () => {
+  assert.equal(veredictoDe({ estado: "adelantado", zona: null, real: "adelantado" }), "acerto");
+  assert.equal(veredictoDe({ estado: "listo", zona: "ciudad", real: "adelantado" }), "fallo");
+  assert.equal(veredictoDe({ estado: "falta_dato", zona: null, real: "adelantado" }), "sin_decision");
+  // Un pedido de ciudad que las palabras mandaron a pago por adelantado sigue sin contar (en Panamá termina etiquetado CIUDAD o INTERIOR una vez pagado).
+  assert.equal(veredictoDe({ estado: "adelantado", zona: null, real: "ciudad" }), "sin_decision");
+});
+
+test("la matriz y los lugares cuentan la tercera zona", () => {
+  const s = resumirPrueba([
+    r({ id: "1", real: "adelantado", estado: "adelantado", zona: null, zonaPor: "regla" }),
+    r({ id: "2", real: "adelantado", estado: "listo", zona: "ciudad" }),
+    r({ id: "3", real: "adelantado", estado: "falta_dato", zona: null, zonaPor: null }),
+  ]);
+  assert.deepEqual(s.matriz.adelantado, { ciudad: 1, interior: 0, adelantado: 1, sinDecision: 1 });
+  assert.equal(s.acerto, 1);
+  assert.equal(zonaDominante({ ciudad: 0, interior: 0, adelantado: 4 }), "adelantado");
+  assert.equal(zonaDominante({ ciudad: 1, interior: 1, adelantado: 1 }), null);
 });

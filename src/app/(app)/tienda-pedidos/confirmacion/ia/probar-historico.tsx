@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { BarraAvance } from "@/components/ui/barra-avance";
 import { anilloFoco, fieldClassSm, labelClassSm } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { lugaresConDesacuerdo, resumirPrueba, veredictoDe, zonaDominante, type PedidoMuestra, type ResultadoPrueba } from "@/lib/confirmacion-ia/prueba-historica";
+import { lugaresConDesacuerdo, resumirPrueba, veredictoDe, zonaDominante, type PedidoMuestra, type ResultadoPrueba, type ZonaReal } from "@/lib/confirmacion-ia/prueba-historica";
 import { agregarEjemplo, agregarPalabraZona, listarPedidosParaProbar, probarPedidosReales } from "../ia-actions";
 import { useZonasPais } from "./zonas-pais";
 
@@ -29,7 +29,7 @@ function Cifra({ titulo, valor, detalle }: { titulo: string; valor: string; deta
  */
 export function ProbarHistorico({ tiendas, tiendaElegida }: { tiendas: { id: string; nombre: string }[]; tiendaElegida: string | null }) {
   const { mostrarToast } = useToast();
-  const { nombres } = useZonasPais();
+  const { nombres, zonas } = useZonasPais();
   const [tiendaId, setTiendaId] = useState(tiendaElegida ?? "");
   const [dias, setDias] = useState(60);
   const [max, setMax] = useState(40);
@@ -79,7 +79,7 @@ export function ProbarHistorico({ tiendas, tiendaElegida }: { tiendas: { id: str
     setGuardados((x) => new Set(x).add(`e-${r.id}`));
     mostrarToast("Guardado como ejemplo.");
   }
-  async function guardarPalabra(lugar: string, zona: "ciudad" | "interior") {
+  async function guardarPalabra(lugar: string, zona: ZonaReal) {
     const res = await agregarPalabraZona(lugar, zona);
     if (res.error) return mostrarToast(res.error, "destructive");
     setGuardados((x) => new Set(x).add(`p-${lugar.toLowerCase()}`));
@@ -166,19 +166,25 @@ export function ProbarHistorico({ tiendas, tiendaElegida }: { tiendas: { id: str
               <thead>
                 <tr className="text-xs text-muted-foreground">
                   <th className="px-3 py-2 font-medium">Zona real</th>
-                  <th className="px-3 py-2 text-right font-medium">Dijo {nombres.ciudad}</th>
-                  <th className="px-3 py-2 text-right font-medium">Dijo {nombres.interior}</th>
+                  {zonas.map((z) => (
+                    <th key={z} className="px-3 py-2 text-right font-medium">
+                      Dijo {nombres[z]}
+                    </th>
+                  ))}
                   <th className="px-3 py-2 text-right font-medium">No decidió</th>
                 </tr>
               </thead>
               <tbody>
-                {(["ciudad", "interior"] as const).map((z) => (
+                {zonas.map((z) => (
                   <tr key={z} className="border-t border-border">
                     <th scope="row" className="px-3 py-2 font-medium">
                       {nombres[z]}
                     </th>
-                    <td className={`px-3 py-2 text-right tabular-nums ${z === "ciudad" ? "font-semibold" : "text-destructive"}`}>{resumen.matriz[z].ciudad}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums ${z === "interior" ? "font-semibold" : "text-destructive"}`}>{resumen.matriz[z].interior}</td>
+                    {zonas.map((dijo) => (
+                      <td key={dijo} className={`px-3 py-2 text-right tabular-nums ${z === dijo ? "font-semibold" : "text-destructive"}`}>
+                        {resumen.matriz[z][dijo]}
+                      </td>
+                    ))}
                     <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{resumen.matriz[z].sinDecision}</td>
                   </tr>
                 ))}
@@ -187,7 +193,7 @@ export function ProbarHistorico({ tiendas, tiendaElegida }: { tiendas: { id: str
                     <th scope="row" className="px-3 py-2 font-normal">
                       {t.tienda}
                     </th>
-                    <td colSpan={3} className="px-3 py-2 text-right tabular-nums">
+                    <td colSpan={zonas.length + 1} className="px-3 py-2 text-right tabular-nums">
                       acertó {t.acerto} · se equivocó {t.fallo} · sin decidir {t.sinDecision}
                     </td>
                   </tr>
@@ -196,7 +202,7 @@ export function ProbarHistorico({ tiendas, tiendaElegida }: { tiendas: { id: str
                   <th scope="row" className="px-3 py-2 font-normal">
                     Quién decidió
                   </th>
-                  <td colSpan={3} className="px-3 py-2 text-right tabular-nums">
+                  <td colSpan={zonas.length + 1} className="px-3 py-2 text-right tabular-nums">
                     palabra de zona {resumen.porQuien.regla.acerto}/{resumen.porQuien.regla.total} · las IA {resumen.porQuien.ia.acerto}/{resumen.porQuien.ia.total}
                     {resumen.unaSolaIA.total > 0 && ` (una sola IA: ${resumen.unaSolaIA.acerto}/${resumen.unaSolaIA.total})`}
                   </td>
@@ -221,6 +227,7 @@ export function ProbarHistorico({ tiendas, tiendaElegida }: { tiendas: { id: str
                     <span className="text-muted-foreground">
                       {" "}
                       · {l.fallos} de {l.total} mal o sin decidir · real: {l.ciudad} {nombres.ciudad}, {l.interior} {nombres.interior}
+                      {zonas.includes("adelantado") && `, ${l.adelantado} ${nombres.adelantado}`}
                     </span>
                   </span>
                   {dominante ? (
