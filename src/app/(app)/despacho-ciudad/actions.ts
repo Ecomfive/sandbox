@@ -18,6 +18,10 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
 import { unidadDeTienda } from "@/lib/ventas/matriz";
 import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
+import { hoyPanama } from "@/lib/af4/fecha";
+import { nombreEstado } from "@/lib/despacho/etiquetas";
+import { leerCambioEstado } from "@/lib/despacho/fichas-despacho";
+import { tipoReparto } from "@/lib/despacho/panel-repartidor";
 
 type Resultado = { error?: string };
 type Supabase = ReturnType<typeof createServiceClient>;
@@ -169,6 +173,59 @@ async function aplicarCambioCelda(itemId: string, campo: string, valor: string, 
   if (revalidar) for (const p of RUTAS) revalidatePath(p);
   if ("error" in sync) return { error: `Se guardó en Ecomfive, pero Monday no respondió: ${sync.error}` };
   return {};
+}
+
+/**
+ * Ficha B (29 dic 2026, pedido de María José): Despacho cambia el estado a mano. Lo normal es que lo marque el delivery en su app; aquí se cambia solo si
+ * se equivocó o no pudo usarla, y por eso siempre pide el porqué. Entregado pide forma de pago y monto; Fallido, el motivo; Por devolver a bodega, el
+ * motivo y la fecha si reprogramó. Queda el antes, el después, quién y a qué hora. Con las cuentas del día ya validadas, solo lo cambia Administración.
+ */
+export async function cambiarEstadoDespacho(
+  itemId: string,
+  datos: { estado: string; forma?: string; cobrado?: string; motivo?: string; fecha?: string; porQue: string; otro?: string },
+): Promise<Resultado> {
+  const r = await filaConPermiso(itemId);
+  if ("error" in r) return r;
+  const { supabase, usuario, fila } = r;
+  if (fila.clase !== "ciudad") return { error: "Esto es para los repartos de ciudad." };
+  const reparto = !!tipoReparto(fila.forma_pago as string | null);
+  const c = leerCambioEstado(datos, (fila.tienda_texto as string | null) ?? null, hoyPanama(), reparto);
+  if ("error" in c) return c;
+  if (c.estado === fila.estado && c.estado !== "ENTREGADO") return { error: "Ya está en ese estado." };
+  if (fila.courier && fila.fecha_despacho) {
+    const { data: cierre } = await supabase.from("despacho_cierres").select("estado").eq("courier", fila.courier as string).eq("dia", fila.fecha_despacho as string).maybeSingle();
+    const admin = usuario.modulos.includes("usuarios") && !usuario.modulosSoloLectura.includes("usuarios");
+    if (cierre?.estado === "validado" && !admin) return { error: "Las cuentas de ese día ya están cerradas: solo Administración puede cambiar el estado." };
+  }
+  const antes = nombreEstado(fila.estado as string | null, fila.forma_pago as string | null) || "vacío";
+  const e1 = await aplicarCambioCelda(itemId, "estado", c.estado, false, false);
+  if (e1.error) return e1;
+  const avisos: string[] = [];
+  if (c.forma) {
+    const e2 = await aplicarCambioCelda(itemId, "forma_pago", c.forma, false, false);
+    if (e2.error) {
+      // «MiPOS» o «PREVIO PAGO» pueden no estar en la lista de Monday: se guarda igual, como lo hace la app del delivery.
+      const { error } = await supabase.from("mon_despachos").update({ forma_pago: c.forma }).eq("item_id", itemId);
+      if (error) avisos.push("No se guardó la forma de pago.");
+    }
+  }
+  if (c.estado === "ENTREGADO") {
+    const e3 = await aplicarCambioCelda(itemId, "cobrado", String(c.cobrado ?? 0), false, false);
+    if (e3.error) avisos.push(e3.error);
+  }
+  if (c.motivo) {
+    const extra: Record<string, unknown> = { motivo_devolver: c.motivo, ...(c.estado === "POSPUESTO" ? { reprogramado_para: c.fecha } : {}) };
+    const { error } = await supabase.from("mon_despachos").update(extra).eq("item_id", itemId);
+    if (error) await supabase.from("mon_despachos").update({ comentario: `${c.motivo}${c.fecha ? ` · para el ${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)}` : ""}` }).eq("item_id", itemId);
+  }
+  const despuesTexto = nombreEstado(c.estado, c.forma ?? (fila.forma_pago as string | null));
+  const detalle = [c.forma ? `${c.forma} $${(c.cobrado ?? 0).toFixed(2)}` : c.estado === "ENTREGADO" && c.cobrado ? `cobró $${c.cobrado.toFixed(2)}` : null, c.motivo, c.fecha ? `para el ${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)}` : null].filter(Boolean).join(" · ");
+  await registrar(supabase, itemId, usuario, `Despacho cambió el estado a mano: ${antes} → ${despuesTexto}${detalle ? ` (${detalle})` : ""}. Por qué: ${c.porQue}`);
+  await registrarAuditoria({ accion: "despacho_estado_a_mano", entidad: "mon_despachos", entidadId: itemId, detalle: `${antes} → ${despuesTexto} · ${c.porQue}`.slice(0, 500) });
+  actualizarPedidosDespues(usuario);
+  for (const p of RUTAS) revalidatePath(p);
+  revalidatePath("/repartidor");
+  return avisos.length ? { error: `Se cambió el estado. ${avisos.join(" ")}` } : {};
 }
 
 export async function cambiarCelda(itemId: string, campo: string, valor: string): Promise<Resultado> {

@@ -21,6 +21,7 @@ import { AsignacionDelivery } from "./asignacion-delivery";
 import { AgregarPedidoManual } from "./agregar-pedido-manual";
 import { CabeceraDia } from "./cabecera-dia";
 import { PaquetesPorRecibir } from "./paquetes-por-recibir";
+import { CambiarEstado } from "./cambiar-estado";
 import { resumenRepartidor } from "@/lib/despacho/asignacion";
 
 type Agrupar = "dia" | "courier" | "tienda";
@@ -161,6 +162,8 @@ export function TableroDespacho({
   // Cuántas filas se dibujan de cada grupo (21 dic 2026, velocidad: Devoluciones tiene ~3.900 y se dibujaban todas de entrada); las demás, al bajar.
   const [limites, setLimites] = useState<Record<string, number>>({});
   const [menu, setMenu] = useState<{ fila: FilaTablero; col: Columna; left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  // Ficha B (29 dic 2026): Entregado, Fallido o Por devolver a bodega elegidos a mano en ciudad piden lo suyo y el porqué.
+  const [cambioEstado, setCambioEstado] = useState<{ fila: FilaTablero; estado: "RECOLECTADO" | "ENTREGADO" | "FALLIDO" | "POSPUESTO"; porQue?: string } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   // «Cargar pedidos» (la pistola, con el repartidor puesto) y «Agregar pedido» (a mano: primero el repartidor y el número; se guarda al confirmar).
@@ -190,6 +193,11 @@ export function TableroDespacho({
     });
   };
   const etiqueta = (f: FilaTablero, col: Columna, nombre: string) => {
+    if (esCiudad && col === "estado" && nombre !== f.estado && (nombre === "ENTREGADO" || nombre === "FALLIDO" || nombre === "POSPUESTO")) {
+      setMenu(null);
+      setCambioEstado({ fila: f, estado: nombre });
+      return;
+    }
     const local: Partial<FilaTablero> = { [VALOR_ETIQUETA[col]]: nombre || null } as Partial<FilaTablero>;
     const mover = col === "estado_asesores" && !esCiudad ? grupoPorAsesores(nombre) : null;
     if (mover) local.grupo = mover;
@@ -762,7 +770,11 @@ export function TableroDespacho({
         />
       )}
       {esCiudad && porRepartidor && !archivados && vista !== "TODOS" && vista !== SIN_REPARTIDOR && (
-        <PaquetesPorRecibir filas={filas.filter((f) => f.courier === vista)} puedeEscribir={puedeEscribir} />
+        <PaquetesPorRecibir
+          filas={filas.filter((f) => f.courier === vista)}
+          puedeEscribir={puedeEscribir}
+          alMarcoMal={(f) => setCambioEstado({ fila: f, estado: "ENTREGADO", porQue: "El delivery se equivocó al marcarlo" })}
+        />
       )}
       {elegirRepartidor && (
         <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
@@ -976,6 +988,7 @@ export function TableroDespacho({
         {filaSel && <PanelFila key={filaSel.itemId} fila={filaSel} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} onAbrirChat={veChat && filaSel.ordenId ? () => abrirFicha(filaSel.ordenId) : undefined} alCerrar={() => setSel(null)} />}
       </div>
       <FichaPedido id={fichaOrdenId} orden={ordenesVisibles} alCerrar={() => setFichaOrdenId(null)} alIr={abrirFicha} />
+      {cambioEstado && <CambiarEstado key={cambioEstado.fila.itemId} fila={cambioEstado.fila} estadoInicial={cambioEstado.estado} porQueInicial={cambioEstado.porQue} alCerrar={() => setCambioEstado(null)} />}
       {(menu || menuMasivo) && <button type="button" aria-label="Cerrar la lista" onClick={() => { setMenu(null); setMenuMasivo(null); }} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
       {menu && (
         <div

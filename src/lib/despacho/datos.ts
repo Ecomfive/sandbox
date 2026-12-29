@@ -54,6 +54,11 @@ export interface FilaTablero {
   /** Entrega en parte (29 dic 2026, migración 1252): «por_revisar» hasta que Despacho la revisa; `ibaCon` = la fila del envío con que iba lo que no se quedó. */
   entregaParcial?: "por_revisar" | "revisada" | null;
   ibaCon?: string | null;
+  /** Fichas C a E (migración 1253): el paquete que falta (lo trae después o perdido) y cómo llegó el producto de un cambio o retiro. */
+  faltaPaquete?: "lo_trae" | "perdido" | null;
+  faltaCosto?: number | null;
+  retiroRecibido?: "bueno" | "danado" | "no_vino" | null;
+  retiroMotivo?: string | null;
 }
 
 export const COLUMNAS_DESPACHO =
@@ -74,6 +79,18 @@ export async function hayReprogramados(supabase: SupabaseClient): Promise<boolea
   const { error } = await supabase.from("mon_despachos").select("recibido_bodega_en").limit(1);
   bodegaLista = !error;
   return bodegaLista;
+}
+
+/** Las columnas de las fichas C a E (migración 1253). */
+export const COLUMNAS_FICHAS = ", falta_paquete, falta_costo, retiro_recibido, retiro_motivo";
+
+/** Si ya está la migración 1253. Una vez que está, no se vuelve a preguntar. */
+let fichasListas = false;
+export async function hayFichasDespacho(supabase: SupabaseClient): Promise<boolean> {
+  if (fichasListas) return true;
+  const { error } = await supabase.from("mon_despachos").select("retiro_recibido").limit(1);
+  fichasListas = !error;
+  return fichasListas;
 }
 
 /** Las columnas de la entrega en parte (migración 1252). */
@@ -133,6 +150,14 @@ export function aFila(r: Record<string, unknown>, clase: Clase): FilaTablero {
     ...("recibido_bodega_en" in r
       ? { recibidoBodega: (r.recibido_bodega_en as string | null) ?? null, motivoDevolver: (r.motivo_devolver as string | null) ?? null, reprogramadoPara: (r.reprogramado_para as string | null) ?? null }
       : {}),
+    ...("falta_paquete" in r
+      ? {
+          faltaPaquete: (r.falta_paquete as "lo_trae" | "perdido" | null) ?? null,
+          faltaCosto: r.falta_costo === null || r.falta_costo === undefined ? null : Number(r.falta_costo),
+          retiroRecibido: (r.retiro_recibido as "bueno" | "danado" | "no_vino" | null) ?? null,
+          retiroMotivo: (r.retiro_motivo as string | null) ?? null,
+        }
+      : {}),
     ...("entrega_parcial" in r
       ? { entregaParcial: (r.entrega_parcial as "por_revisar" | "revisada" | null) ?? null, ibaCon: (r.iba_con as string | null) ?? null }
       : {}),
@@ -166,14 +191,15 @@ export async function tableroConsolidado(supabase: SupabaseClient): Promise<stri
 export async function cargarCiudad(supabase: SupabaseClient, desde: string, hasta: string, archivados = false): Promise<{ filas: FilaTablero[]; faltaMigracion: boolean }> {
   let faltaMigracion = false;
   // Lo que no depende de nada, a la vez (antes, uno tras otro).
-  const [conPanel, conBodega, conParcial, permitidas, consolidado] = await Promise.all([
+  const [conPanel, conBodega, conParcial, conFichas, permitidas, consolidado] = await Promise.all([
     hayPanelRepartidor(supabase),
     hayReprogramados(supabase),
     hayEntregaParcial(supabase),
+    hayFichasDespacho(supabase),
     cargarTiendasPermitidas(),
     tableroConsolidado(supabase),
   ]);
-  const columnas = COLUMNAS_DESPACHO + (conPanel ? COLUMNAS_PANEL : "") + (conBodega ? COLUMNAS_BODEGA : "") + (conParcial ? COLUMNAS_PARCIAL : "");
+  const columnas = COLUMNAS_DESPACHO + (conPanel ? COLUMNAS_PANEL : "") + (conBodega ? COLUMNAS_BODEGA : "") + (conParcial ? COLUMNAS_PARCIAL : "") + (conFichas ? COLUMNAS_FICHAS : "");
   const crudas = await traerTodasLasFilas<Record<string, unknown>>((d, h) => {
     const q = soloSusTiendas(supabase.from("mon_despachos").select(columnas).eq("clase", "ciudad"), permitidas);
     // Las columnas se arman según la migración 0362: el tipo de la respuesta se declara a mano.
