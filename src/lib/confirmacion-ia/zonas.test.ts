@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coincidencias, errorDeRegla, esCompuesta, normalizarTexto, zonaPorReglas, type ReglaZona } from "./zonas";
+import { coincidencias, errorDeRegla, esCompuesta, normalizarTexto, zonaPorReglas, zonaRealDeEtiquetas, type ReglaZona } from "./zonas";
 
 const regla = (texto: string, resultado: "ciudad" | "interior" | "adelantado", id = texto): ReglaZona => ({ id, texto, clave: normalizarTexto(texto), resultado });
 const reglas = [regla("Colón", "interior"), regla("Panamá Este", "interior"), regla("Panamá Oeste", "interior"), regla("Ciudad de Panamá", "ciudad")];
@@ -55,4 +55,19 @@ test("Costa Rica: etiquetas propias y sin pago por adelantado; Panamá queda igu
   assert.equal(permiteAdelanto("PA"), true);
   assert.equal(nombresDeZona("PA"), NOMBRE_ZONA);
   assert.equal(permiteAdelanto(undefined), true);
+});
+
+test("la zona real de las etiquetas: las de siempre en todos los países y las de Venezuela como las escribe el equipo", () => {
+  assert.equal(zonaRealDeEtiquetas("CIUDAD, Confirmada", "PA"), "ciudad");
+  assert.equal(zonaRealDeEtiquetas("INTERIOR/SERVIENTREGA", "PA"), "interior");
+  assert.equal(zonaRealDeEtiquetas("CIUDAD-GAM", "CR"), "ciudad");
+  assert.equal(zonaRealDeEtiquetas("caracas, releasit_cod_form", "VE"), "ciudad");
+  assert.equal(zonaRealDeEtiquetas("laguaira", "ve"), "interior");
+  assert.equal(zonaRealDeEtiquetas("releasit_cod_form, ZOOM", "VE"), "adelantado");
+  assert.equal(zonaRealDeEtiquetas("MRW", "VE"), "adelantado");
+  assert.equal(zonaRealDeEtiquetas("Interior/mrw", "VE"), "adelantado");
+  assert.equal(zonaRealDeEtiquetas("anulado/verificado, releasit_cod_form", "VE"), null);
+  // En otro país esas palabras no dicen nada: una etiqueta «caracas» en Panamá no es una zona.
+  assert.equal(zonaRealDeEtiquetas("caracas", "PA"), null);
+  assert.equal(zonaRealDeEtiquetas(null, "VE"), null);
 });
