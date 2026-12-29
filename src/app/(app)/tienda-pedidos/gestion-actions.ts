@@ -39,7 +39,7 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc, entregadoManualEscribeEnShopify } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { listarEnShopify } from "@/lib/tienda/comprobantes-shopify";
@@ -62,6 +62,7 @@ import { cerrarProgramado, guardarProgramado } from "@/lib/tienda/programados-da
 import { leerDireccionCR, textoDireccionCR, type DireccionCR } from "@/lib/tienda/direccion-cr";
 import { herramientaIcomfly } from "@/lib/tienda/icomfly";
 import { errorDeIcomfly, estadoDeIcomfly, idPedidoIcomfly } from "@/lib/tienda/estado-icomfly";
+import { anotarFalloDeMetodo, cambiarMetodoDePagoEnIcomfly } from "@/lib/tienda/pago-icomfly-servidor";
 import { cargarMotivosExtra } from "@/lib/tienda/motivos-datos";
 import { MAX_MOTIVOS_PROPIOS, motivosCon, normalizarMotivoNuevo, type MotivoExtra } from "@/lib/tienda/motivos-extra";
 
@@ -570,6 +571,11 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
       revalidatePath("/tienda-reporteria", "layout");
       revalidatePath("/despacho-ciudad");
       const avisos = r.error ? [`Una parte no entró en Shopify: ${r.error}.`] : [];
+      // iComfly (29 dic 2026): su bot le dice al cliente cómo paga según el método de pago de SU pedido, que llega como contra entrega. Pagado por adelantado se marca así allá (y se devuelve al quitarlo).
+      // Si no se pudo, el pedido queda bien aquí y se avisa para cambiarlo a mano en iComfly.
+      const metodo = await cambiarMetodoDePagoEnIcomfly(supabase, { ordenId: ctx.orden.id, tiendaId: ctx.tiendaId, numero: ctx.orden.numero, quiere: poner ? "adelantado" : "contra_entrega", motivo: poner ? "pagado por adelantado" : "se quitó el pago por adelantado" });
+      await anotarFalloDeMetodo(supabase, ctx.orden.id, metodo);
+      if (metodo.estado === "error") avisos.push(`No se pudo cambiar el método de pago en iComfly (${metodo.motivo}): cámbialo a mano o el bot puede decirle al cliente que paga al recibir.`);
       if (poner) {
         const total = pedido.total === null ? null : Number(pedido.total);
         // Si el comprobante no se registra ahora, lo trae el próximo cruce: el aviso sale igual.
@@ -627,8 +633,23 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
         linea,
       );
       if (falla) return { error: falla };
-      await registrar(ctx, ctx.orden.etiquetas, linea, "entregado");
-      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+      // Costa Rica (29 dic 2026, pedido de Jhokser, mientras se consulta la regla): allá se entrega con Drop, no con Monday ni Servientrega, así que el «Entregado» de la asesora también se marca en Shopify, sin esperar al
+      // pago. Se hace después de guardar en el sistema: si Shopify no lo acepta (p. ej. el envío lo creó la app de Drop), el pedido queda entregado en el sistema y se avisa.
+      let texto = linea;
+      const cambiosShopify: Record<string, unknown> = {};
+      const avisos: string[] = [];
+      if (entregadoManualEscribeEnShopify(ctx.codigoPais)) {
+        try {
+          await marcarEntregadoEnShopify(ctx.app, ctx.orden.numero);
+          cambiosShopify.shopify_entregado_en = new Date().toISOString();
+          cambiosShopify.shopify_entregado_motivo = null;
+          texto += ". También quedó «Entregado» en Shopify";
+        } catch (e) {
+          avisos.push(`Quedó entregado en el sistema, pero no en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}`);
+        }
+      }
+      await registrar(ctx, ctx.orden.etiquetas, texto, "entregado", cambiosShopify);
+      return { ok: true, etiquetas: ctx.orden.etiquetas, texto, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) };
     }
     if (paso === "deshacer_entregado") {
       const linea = lineaPaso("deshacer_entregado", { nota });
