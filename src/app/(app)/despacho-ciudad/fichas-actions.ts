@@ -12,7 +12,7 @@ import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { leerRecibirProducto, respondeNoLoTrajo, textoNoLoTrajo } from "@/lib/despacho/fichas-despacho";
 import { tipoReparto } from "@/lib/despacho/panel-repartidor";
-import { costoDeLineas, costoDePedidos, deliveryDe, descontarAlDelivery, lineasDePedidos, mermaAFinanzas } from "@/lib/despacho/perdidas-delivery";
+import { costoDeLineas, costoDePedidos, deliveryDe, descontarAlDelivery, lineasDePedidos, mermaAFinanzas, puedeDescontar } from "@/lib/despacho/perdidas-delivery";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { registrarCaso } from "@/lib/postventa/servidor";
@@ -53,14 +53,54 @@ const ordenesDe = (fila: Record<string, unknown>) => [...new Set([fila.orden_id 
 const numeroDe = (fila: Record<string, unknown>) => String(fila.numero_pedido ?? fila.nombre ?? "").replace(/^#/, "") || "sin número";
 const plata = (n: number) => `$${n.toFixed(2)}`;
 
-/** Ficha C: lo que se le descontaría al delivery si el paquete se perdió (para verlo antes de guardar). */
-export async function costoPaqueteFaltante(itemId: string): Promise<{ costo: number; delivery: string } | { error: string }> {
+/**
+ * Ficha C: lo que se le descontaría al delivery si el paquete se perdió (para verlo antes de guardar). El costo solo lo ve quien lleva el pago semanal
+ * (`puedeDescontar`); para los demás, `costo: null` y el descuento queda pendiente en Control de envíos.
+ */
+export async function costoPaqueteFaltante(itemId: string): Promise<{ costo: number | null; delivery: string } | { error: string }> {
   const r = await filaDeDespacho(itemId);
   if ("error" in r) return r;
-  const [costo, delivery] = await Promise.all([costoDePedidos(r.supabase, ordenesDe(r.fila)), deliveryDe(r.supabase, r.fila.courier as string | null)]);
+  const delivery = await deliveryDe(r.supabase, r.fila.courier as string | null);
   if (!delivery) return { error: "Ese delivery no está registrado en Control de envíos: regístralo primero." };
+  if (!puedeDescontar(r.usuario)) return { costo: null, delivery: delivery.nombre };
+  const costo = await costoDePedidos(r.supabase, ordenesDe(r.fila));
   if (costo === null) return { error: "Ese producto no tiene costo en Costos de producto (o el pedido no está unido): avísale a Finanzas." };
   return { costo, delivery: delivery.nombre };
+}
+
+/** El descuento de un perdido: lo calcula y lo anota en el pago semanal. null en `costo` = no se pudo, con el porqué. */
+async function descontarPerdido(supabase: Supabase, fila: Record<string, unknown>, que: "paquete" | "cambio"): Promise<{ costo: number; delivery: string; semana: string } | { error: string }> {
+  const delivery = await deliveryDe(supabase, fila.courier as string | null);
+  if (!delivery) return { error: "Ese delivery no está registrado en Control de envíos: regístralo primero." };
+  let costo: number | null;
+  if (que === "cambio") {
+    const { cambio } = await cambioDeFila(supabase, String(fila.item_id));
+    costo = cambio?.original_sku_maestro_id
+      ? await costoDeLineas(supabase, [{ skuId: String(cambio.original_sku_maestro_id), cantidad: Math.round(Number(cambio.original_cantidad ?? 1)) }])
+      : await costoDePedidos(supabase, ordenesDe(fila));
+  } else costo = await costoDePedidos(supabase, ordenesDe(fila));
+  if (costo === null) return { error: "Ese producto no tiene costo en Costos de producto: avísale a Finanzas." };
+  const desc = await descontarAlDelivery(supabase, delivery.id, costo, `${que === "cambio" ? "Producto de cambio perdido" : "Paquete perdido"} #${numeroDe(fila)}`);
+  if ("error" in desc) return desc;
+  return { costo, delivery: delivery.nombre, semana: desc.semana };
+}
+
+/** Control de envíos: aplica el descuento de un perdido que marcó alguien sin el permiso del pago semanal. */
+export async function aplicarDescuentoPerdida(itemId: string): Promise<{ ok: true; texto: string } | { error: string }> {
+  const r = await filaDeDespacho(itemId);
+  if ("error" in r) return r;
+  const { supabase, usuario, fila } = r;
+  if (!puedeDescontar(usuario)) return { error: "El descuento lo aplica quien lleva el pago semanal de los deliverys." };
+  const que = fila.falta_paquete === "perdido" && fila.falta_costo === null ? "paquete" : fila.retiro_motivo === "perdido" && fila.retiro_costo === null ? "cambio" : null;
+  if (!que) return { error: "Ese perdido ya tiene su descuento." };
+  const d = await descontarPerdido(supabase, fila, que);
+  if ("error" in d) return d;
+  const { error } = await supabase.from("mon_despachos").update(que === "paquete" ? { falta_costo: d.costo } : { retiro_costo: d.costo }).eq("item_id", itemId);
+  if (error) return { error: `Se anotó el descuento de ${plata(d.costo)}, pero no se pudo marcar en la fila: no lo vuelvas a aplicar; revísalo en el pago de ${d.delivery}.` };
+  await registrar(supabase, itemId, usuario, `Descuento por pérdida aplicado: ${plata(d.costo)} a ${d.delivery} en su pago semanal`);
+  await registrarAuditoria({ accion: "despacho_descuento_perdida", entidad: "mon_despachos", entidadId: itemId, detalle: `#${numeroDe(fila)} · ${d.delivery} · ${plata(d.costo)}` });
+  revalidatePath("/despacho-ciudad/control");
+  return { ok: true, texto: `Se le descuenta ${plata(d.costo)} a ${d.delivery} en su pago semanal.` };
 }
 
 /** Ficha C: el paquete que falta lo trae después, o se perdió (se le descuenta el costo en su próximo pago semanal). */
@@ -81,16 +121,17 @@ export async function marcarFaltaPaquete(itemId: string, que: "lo_trae" | "perdi
     return { ok: true, texto: `#${numero}: lo trae después.` };
   }
   if (que !== "perdido") return { error: "Elige qué pasó." };
-  const [costo, delivery] = await Promise.all([costoDePedidos(supabase, ordenesDe(fila)), deliveryDe(supabase, fila.courier as string | null)]);
+  const delivery = await deliveryDe(supabase, fila.courier as string | null);
   if (!delivery) return { error: "Ese delivery no está registrado en Control de envíos: regístralo primero." };
-  if (costo === null) return { error: "Ese producto no tiene costo en Costos de producto: avísale a Finanzas antes de marcarlo perdido." };
-  const desc = await descontarAlDelivery(supabase, delivery.id, costo, `Paquete perdido #${numero}`);
-  if ("error" in desc) return desc;
+  // Con el permiso del pago semanal, el descuento va de una; sin él, queda pendiente en Control de envíos (falta_costo null).
+  const desc = puedeDescontar(usuario) ? await descontarPerdido(supabase, fila, "paquete") : null;
+  if (desc && "error" in desc) return desc;
+  const costo = desc ? desc.costo : null;
   const { error } = await supabase
     .from("mon_despachos")
     .update({ falta_paquete: "perdido", falta_costo: costo, falta_en: ahora, motivo_devolver: "Se perdió con el delivery" })
     .eq("item_id", itemId);
-  if (error) return { error: `Se anotó el descuento de ${plata(costo)} en su semana del ${desc.semana.slice(8, 10)}/${desc.semana.slice(5, 7)}, pero no se pudo marcar el paquete. Vuelve a probar o quita el descuento en Control de envíos.` };
+  if (error) return { error: desc ? `Se anotó el descuento de ${plata(desc.costo)} en su semana del ${desc.semana.slice(8, 10)}/${desc.semana.slice(5, 7)}, pero no se pudo marcar el paquete. Vuelve a probar o quita el descuento en Control de envíos.` : "No se pudo guardar. Vuelve a probar." };
   // A Mermas por aprobar, sin mover inventario (la unidad ya salió con la ruta). La fila queda en Fallido / Por devolver, sin «Recibido en bodega».
   const merma = await mermaAFinanzas(supabase, usuario, {
     tipo: "perdido",
@@ -98,14 +139,15 @@ export async function marcarFaltaPaquete(itemId: string, que: "lo_trae" | "perdi
     ordenId: ordenesDe(fila)[0] ?? null,
     tiendaTexto: (fila.tienda_texto as string | null) ?? null,
     numero,
-    nota: `Paquete perdido con el delivery ${delivery.nombre} (Envíos Delivery). Se le descuenta ${plata(costo)} en su pago semanal: el costo se recupera.`,
+    nota: `Paquete perdido con el delivery ${delivery.nombre} (Envíos Delivery). ${costo !== null ? `Se le descuenta ${plata(costo)} en su pago semanal` : "Se le descuenta el costo en su pago semanal (pendiente en Control de envíos)"}: el costo se recupera.`,
   });
   const textoMerma = merma.difs.length ? ` Pasó a Mermas por aprobar (${merma.difs.map((n) => `DIF-${n}`).join(", ")}).` : merma.pendiente ? ` No pasó a Mermas: ${merma.pendiente}.` : "";
-  await registrar(supabase, itemId, usuario, `Paquete perdido: se le descuenta ${plata(costo)} (costo del producto) a ${delivery.nombre} en su pago semanal. Queda en Devoluciones para ofrecerle otro envío al cliente.${textoMerma}`);
-  await registrarAuditoria({ accion: "despacho_paquete_perdido", entidad: "mon_despachos", entidadId: itemId, detalle: `#${numero} · ${delivery.nombre} · ${plata(costo)}` });
+  const textoDesc = costo !== null ? `se le descuenta ${plata(costo)} (costo del producto) a ${delivery.nombre} en su pago semanal` : `el descuento a ${delivery.nombre} queda pendiente en Control de envíos`;
+  await registrar(supabase, itemId, usuario, `Paquete perdido: ${textoDesc}. Queda en Devoluciones para ofrecerle otro envío al cliente.${textoMerma}`);
+  await registrarAuditoria({ accion: "despacho_paquete_perdido", entidad: "mon_despachos", entidadId: itemId, detalle: `#${numero} · ${delivery.nombre}${costo !== null ? ` · ${plata(costo)}` : " · descuento pendiente"}` });
   for (const p of RUTAS) revalidatePath(p);
   revalidatePath("/despacho-ciudad/control");
-  return { ok: true, texto: `#${numero} marcado como perdido: se le descuenta ${plata(costo)} a ${delivery.nombre} en su próximo pago.${textoMerma}` };
+  return { ok: true, texto: `#${numero} marcado como perdido: ${textoDesc}.${textoMerma}` };
 }
 
 /** El cambio de producto del sistema (y su solicitud) que se reparte en esta fila. */
@@ -190,12 +232,10 @@ export async function recibirProductoReparto(itemId: string, datos: FormData): P
     if (responde === "delivery") {
       const delivery = await deliveryDe(supabase, fila.courier as string | null);
       if (!delivery) return { error: "Ese delivery no está registrado en Control de envíos: regístralo primero." };
-      costo = cambio?.original_sku_maestro_id
-        ? await costoDeLineas(supabase, [{ skuId: String(cambio.original_sku_maestro_id), cantidad: Math.round(Number(cambio.original_cantidad ?? 1)) }])
-        : await costoDePedidos(supabase, ordenesDe(fila));
-      if (costo === null) return { error: "Ese producto no tiene costo en Costos de producto: avísale a Finanzas antes de guardarlo." };
-      const desc = await descontarAlDelivery(supabase, delivery.id, costo, `Producto de cambio perdido #${numero}`);
-      if ("error" in desc) return desc;
+      // Sin el permiso del pago semanal, el descuento queda pendiente en Control de envíos (retiro_costo null).
+      const desc = puedeDescontar(usuario) ? await descontarPerdido(supabase, fila, "cambio") : null;
+      if (desc && "error" in desc) return desc;
+      costo = desc ? desc.costo : null;
       if (conRetiro) await recibirRetiroCambio(String(cambio!.id), "no_vino");
       const m = await mermaAFinanzas(supabase, usuario, {
         tipo: "perdido",
@@ -203,9 +243,9 @@ export async function recibirProductoReparto(itemId: string, datos: FormData): P
         ordenId: ordenesDe(fila)[0] ?? null,
         tiendaTexto: (fila.tienda_texto as string | null) ?? null,
         numero,
-        nota: `Producto de cambio perdido con el delivery ${delivery.nombre} (Envíos Delivery). Se le descuenta ${plata(costo)} en su pago semanal: el costo se recupera.`,
+        nota: `Producto de cambio perdido con el delivery ${delivery.nombre} (Envíos Delivery). ${costo !== null ? `Se le descuenta ${plata(costo)} en su pago semanal` : "Se le descuenta el costo en su pago semanal (pendiente en Control de envíos)"}: el costo se recupera.`,
       });
-      texto += `: se le descuenta ${plata(costo)} a ${delivery.nombre} en su pago semanal; el cambio o reembolso del cliente sigue`;
+      texto += costo !== null ? `: se le descuenta ${plata(costo)} a ${delivery.nombre} en su pago semanal; el cambio o reembolso del cliente sigue` : `: el descuento a ${delivery.nombre} queda pendiente en Control de envíos; el cambio o reembolso del cliente sigue`;
       aviso += m.difs.length ? ` Pasó a Mermas por aprobar (${m.difs.map((n) => `DIF-${n}`).join(", ")}).` : m.pendiente ? ` No pasó a Mermas: ${m.pendiente}.` : "";
     }
     if (responde === "cliente") texto += ". Va a atención al cliente: la solicitud sigue abierta";

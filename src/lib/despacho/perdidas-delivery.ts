@@ -166,3 +166,41 @@ export async function mermaAFinanzas(
   }
   return { difs, pendiente };
 }
+
+/**
+ * Quién puede descontarle al delivery y ver el costo (29 dic 2026, acuerdo con el chat de Despacho): el pago semanal es de `despacho-ciudad-control`
+ * (permiso nuevo; la Auxiliar de Despacho no lo tiene) o de Administración. Sin eso, el perdido se marca igual y el descuento queda pendiente en Control de envíos.
+ */
+export const puedeDescontar = (u: { modulos: readonly string[]; modulosSoloLectura: readonly string[] }) =>
+  (u.modulos.includes("despacho-ciudad-control") && !u.modulosSoloLectura.includes("despacho-ciudad-control")) ||
+  (u.modulos.includes("usuarios") && !u.modulosSoloLectura.includes("usuarios"));
+
+export interface PerdidaPorDescontar {
+  itemId: string;
+  numero: string;
+  courier: string | null;
+  tienda: string | null;
+  dia: string | null;
+  tipo: "paquete" | "cambio";
+}
+
+/** Los perdidos marcados sin descuento todavía (los marcó alguien sin el permiso del pago semanal). */
+export async function perdidasPorDescontar(supabase: SupabaseClient): Promise<PerdidaPorDescontar[] | null> {
+  const { data, error } = await supabase
+    .from("mon_despachos")
+    .select("item_id, numero_pedido, nombre, courier, tienda_texto, fecha_despacho, falta_paquete, falta_costo, retiro_motivo, retiro_costo")
+    .eq("clase", "ciudad")
+    .is("archivado_en", null)
+    .or("and(falta_paquete.eq.perdido,falta_costo.is.null),and(retiro_motivo.eq.perdido,retiro_costo.is.null)")
+    .order("fecha_despacho", { ascending: false })
+    .limit(100);
+  if (error) return null;
+  return ((data ?? []) as Record<string, unknown>[]).map((f) => ({
+    itemId: String(f.item_id),
+    numero: String(f.numero_pedido ?? f.nombre ?? "").replace(/^#/, "") || "sin número",
+    courier: (f.courier as string | null) ?? null,
+    tienda: (f.tienda_texto as string | null) ?? null,
+    dia: (f.fecha_despacho as string | null) ?? null,
+    tipo: f.falta_paquete === "perdido" ? "paquete" : "cambio",
+  }));
+}

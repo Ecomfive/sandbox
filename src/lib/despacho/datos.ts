@@ -56,7 +56,6 @@ export interface FilaTablero {
   ibaCon?: string | null;
   /** Fichas C a E (migración 1253): el paquete que falta (lo trae después o perdido) y cómo llegó el producto de un cambio o retiro. */
   faltaPaquete?: "lo_trae" | "perdido" | null;
-  faltaCosto?: number | null;
   retiroRecibido?: "bueno" | "danado" | "no_vino" | null;
   retiroMotivo?: string | null;
   /** App 6 (migración 1255): si el delivery recogió el producto anterior de un cambio o retiro ('si', con foto) o el cliente no se lo dio ('no'). */
@@ -96,7 +95,8 @@ export async function hayRecogido(supabase: SupabaseClient): Promise<boolean> {
 }
 
 /** Las columnas de las fichas C a E (migración 1253). */
-export const COLUMNAS_FICHAS = ", falta_paquete, falta_costo, retiro_recibido, retiro_motivo";
+// Sin `falta_costo`: el costo solo lo ve quien lleva el pago semanal (Control de envíos), no el tablero.
+export const COLUMNAS_FICHAS = ", falta_paquete, retiro_recibido, retiro_motivo";
 
 /** Si ya está la migración 1253. Una vez que está, no se vuelve a preguntar. */
 let fichasListas = false;
@@ -168,7 +168,6 @@ export function aFila(r: Record<string, unknown>, clase: Clase): FilaTablero {
     ...("falta_paquete" in r
       ? {
           faltaPaquete: (r.falta_paquete as "lo_trae" | "perdido" | null) ?? null,
-          faltaCosto: r.falta_costo === null || r.falta_costo === undefined ? null : Number(r.falta_costo),
           retiroRecibido: (r.retiro_recibido as "bueno" | "danado" | "no_vino" | null) ?? null,
           retiroMotivo: (r.retiro_motivo as string | null) ?? null,
         }
