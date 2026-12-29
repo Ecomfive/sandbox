@@ -47,7 +47,7 @@ export async function marcarRecibidoBodega(itemIds: string[], recibido = true): 
   if (!ids.length) return { error: "Marca los paquetes que recibiste." };
   const supabase = createServiceClient();
   if (!(await hayReprogramados(supabase))) return { error: FALTA_MIGRACION };
-  const { data, error } = await supabase.from("mon_despachos").select("item_id, estado, recibido_bodega_en, archivado_en, clase, orden_id, otras_ordenes").in("item_id", ids);
+  const { data, error } = await supabase.from("mon_despachos").select("item_id, estado, recibido_bodega_en, archivado_en, clase, orden_id, otras_ordenes, fecha_despacho").in("item_id", ids);
   if (error) return { error: "No se pudo revisar los paquetes. Vuelve a probar." };
   const filas = ((data ?? []) as Record<string, unknown>[]).filter((f) => f.clase === "ciudad" && !f.archivado_en && ["FALLIDO", "POSPUESTO"].includes(String(f.estado)) && !!f.recibido_bodega_en !== recibido);
   if (!filas.length) return { error: recibido ? "Esos paquetes ya estaban recibidos, o no están en Fallido ni en Por devolver a bodega." : "Esos paquetes no estaban recibidos." };
@@ -59,13 +59,41 @@ export async function marcarRecibidoBodega(itemIds: string[], recibido = true): 
     quedan = quedan.filter((id) => !salieron.has(id));
     if (!quedan.length) return { error: "Ya volvió a salir desde Reprogramados: no se puede quitar «Recibido en bodega»." };
   }
+  // Las filas gemelas (con Monday conectado, el mismo pedido puede estar el mismo día en Monday y en el sistema; la pantalla muestra una sola): se
+  // marcan o desmarcan igual, para que el WMS no vea el paquete todavía fuera. Mismo pedido y mismo día, sin archivar y sin `salida_de` (un viaje nuevo no).
+  const elegidas = filas.filter((f) => quedan.includes(String(f.item_id)));
+  const ordenesDe = (f: Record<string, unknown>) => [f.orden_id as string | null, ...((f.otras_ordenes as string[] | null) ?? [])].filter(Boolean) as string[];
+  const todasOrdenes = [...new Set(elegidas.flatMap(ordenesDe))];
+  const dias = [...new Set(elegidas.map((f) => String(f.fecha_despacho ?? "")).filter(Boolean))];
+  let gemelas: string[] = [];
+  if (todasOrdenes.length && dias.length) {
+    const lista = todasOrdenes.slice(0, 150).join(",");
+    let q = supabase
+      .from("mon_despachos")
+      .select("item_id, orden_id, otras_ordenes, fecha_despacho")
+      .eq("clase", "ciudad")
+      .is("archivado_en", null)
+      .is("salida_de", null)
+      .in("estado", ["FALLIDO", "POSPUESTO"])
+      .in("fecha_despacho", dias)
+      .or(`orden_id.in.(${lista}),otras_ordenes.ov.{${lista}}`);
+    q = recibido ? q.is("recibido_bodega_en", null) : q.not("recibido_bodega_en", "is", null);
+    const { data: posibles } = await q.limit(500);
+    gemelas = ((posibles ?? []) as Record<string, unknown>[])
+      .filter((g) => !quedan.includes(String(g.item_id)) && elegidas.some((f) => f.fecha_despacho === g.fecha_despacho && ordenesDe(f).some((o) => ordenesDe(g).includes(o))))
+      .map((g) => String(g.item_id));
+  }
   const ahora = new Date().toISOString();
   const { error: e2 } = await supabase
     .from("mon_despachos")
     .update(recibido ? { recibido_bodega_en: ahora, recibido_bodega_por: usuario.id, recibido_bodega_por_nombre: quien(usuario) } : { recibido_bodega_en: null, recibido_bodega_por: null, recibido_bodega_por_nombre: null })
-    .in("item_id", quedan);
+    .in("item_id", [...quedan, ...gemelas]);
   if (e2) return { error: "No se pudo guardar. Vuelve a probar." };
-  await supabase.from("despacho_actividad").insert(quedan.map((id) => ({ item_id: id, texto: recibido ? "Recibido en bodega" : "Se quitó «Recibido en bodega»", autor_id: usuario.id, autor_nombre: quien(usuario) })));
+  const texto = recibido ? "Recibido en bodega" : "Se quitó «Recibido en bodega»";
+  await supabase.from("despacho_actividad").insert([
+    ...quedan.map((id) => ({ item_id: id, texto, autor_id: usuario.id, autor_nombre: quien(usuario) })),
+    ...gemelas.map((id) => ({ item_id: id, texto: `${texto} (con su fila gemela del mismo día)`, autor_id: usuario.id, autor_nombre: quien(usuario) })),
+  ]);
   // El inventario (WMS): lo recibido vuelve al físico, una vez por pedido de la fila (ya con la marca puesta, el WMS no lo cuenta como salido).
   // Al quitar la marca no se llama: la conciliación del WMS lo vuelve a contar como salido y lo descuenta sola.
   let errorInventario: string | null = null;
