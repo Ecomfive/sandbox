@@ -558,7 +558,7 @@ function PanelCaso({
           {detalle?.despacho ? (
             <p className="m-0 text-xs">
               Programada el {diaTexto(detalle.despacho.dia)}
-              {detalle.despacho.courier ? ` con ${detalle.despacho.courier}` : ""} · {detalle.despacho.estado ?? "sin estado"}. Al marcarla ENTREGADO, esta solicitud pasa a Hecho sola.{" "}
+              {detalle.despacho.courier ? ` con ${detalle.despacho.courier}` : ""} · {detalle.despacho.estado ?? "sin estado"}. {fila.tipos.includes("reembolso") ? "Al marcarla ENTREGADO, el reembolso sigue pendiente: pasa a Hecho solo cuando Finanzas lo paga." : "Al marcarla ENTREGADO, esta solicitud pasa a Hecho sola."}{" "}
               <Link href="/despacho-ciudad" className="font-medium text-primario underline underline-offset-2">
                 Ver en Envíos Delivery
               </Link>
@@ -601,7 +601,7 @@ function PanelCaso({
                   placeholder="Titular, banco, tipo y número de cuenta (o Yappy)"
                   className={`${fieldClass} resize-y`}
                 />
-                <p className="m-0 text-[11px] text-muted-foreground">Al guardar solo los ve Finanzas. Se borran cuando la solicitud pasa a Hecho.</p>
+                <p className="m-0 text-[11px] text-muted-foreground">Al guardar solo los ve Finanzas. Se borran cuando el reembolso ya está pagado y la solicitud pasa a Hecho.</p>
                 {cuenta?.trim() && (
                   <button type="button" disabled={ocupado} onClick={() => correr(() => guardarCuentaCaso(fila.itemId, cuenta), "Datos guardados.", () => setCuenta(null))} className={`self-start rounded-md border border-border px-3 py-1.5 text-xs font-medium ${anilloFoco}`}>
                     Guardar datos
@@ -621,7 +621,7 @@ function PanelCaso({
                 placeholder="Titular, banco, tipo y número de cuenta (o Yappy)"
                 className={`${fieldClass} resize-y`}
               />
-              <p className="m-0 text-[11px] text-muted-foreground">Solo lo ve quien tiene el permiso. Se borra solo cuando la solicitud pasa a Hecho.</p>
+              <p className="m-0 text-[11px] text-muted-foreground">Solo lo ve quien tiene el permiso. Se borra solo cuando el reembolso ya está pagado y la solicitud pasa a Hecho.</p>
               {puedeEscribir && !nueva && cuenta !== null && cuenta !== (detalle.cuenta ?? "") && (
                 <button type="button" disabled={ocupado} onClick={() => correr(() => guardarCuentaCaso(fila.itemId, cuenta), "Datos guardados.", () => setCuenta(null))} className={`self-start rounded-md border border-border px-3 py-1.5 text-xs font-medium ${anilloFoco}`}>
                   Guardar datos

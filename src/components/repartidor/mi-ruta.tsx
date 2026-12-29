@@ -98,7 +98,7 @@ export function MiRuta({
           {[
             { n: resumen.enRuta, t: "En ruta" },
             { n: resumen.entregados, t: "Entregados" },
-            { n: resumen.pospuestos, t: "Pospuestos" },
+            { n: resumen.pospuestos, t: "Por devolver" },
             { n: resumen.fallidos, t: "Fallidos" },
           ].map((c) => (
             <div key={c.t} className="flex flex-col items-center gap-0.5 rounded-xl border border-[#e3e3e3] bg-white px-1.5 py-2">

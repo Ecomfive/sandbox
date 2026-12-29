@@ -246,7 +246,7 @@ export async function crearSolicitudPlantilla(d: CrearPlantilla): Promise<Result
     penalizacion,
     penalizacionMotivo: texto(d.penalizacionMotivo, 200),
     deducciones,
-    pago: tipo === "reembolso" ? (d.pago === "saldo" || d.pago === "transferencia" ? d.pago : null) : null,
+    pago: tipo === "reembolso" ? ((d.pago === "saldo" ? "saldo" : "transferencia") as "transferencia" | "saldo") : null,
     banco: texto(d.banco, 60),
     bancoOtro: texto(d.bancoOtro, 60),
     tipoCuenta: d.tipoCuenta === "Ahorro" || d.tipoCuenta === "Corriente" ? d.tipoCuenta : "",

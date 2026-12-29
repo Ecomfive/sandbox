@@ -73,9 +73,9 @@ test("cambios: la plantilla pide lo obligatorio", () => {
   assert.match(faltaEnPlantilla({ ...base, penalizacionMotivo: "" }) ?? "", /penalización/);
   assert.match(faltaEnPlantilla({ ...base, banco: "Otro" }) ?? "", /cuál banco/);
   assert.match(faltaEnPlantilla({ ...base, deducciones: [{ monto: 2, motivo: " " }] }) ?? "", /motivo/);
-  // Saldo a favor que cubre todo: no pide banco; si sobra, sí.
-  assert.equal(faltaEnPlantilla({ ...base, pago: "saldo", saldoPedido: "#1500", saldoMonto: 23.49, banco: "", numeroCuenta: "", titular: "", tipoCuenta: "" }), null);
-  assert.match(faltaEnPlantilla({ ...base, pago: "saldo", saldoPedido: "#1500", saldoMonto: 10, banco: "" }) ?? "", /banco/);
+  // Desde el 29 dic 2026 no hay saldo a favor: todo reembolso va por transferencia, con su cuenta.
+  assert.match(faltaEnPlantilla({ ...base, pago: "saldo", saldoPedido: "#1500", saldoMonto: 23.49, banco: "", numeroCuenta: "", titular: "", tipoCuenta: "" }) ?? "", /transferencia/);
+  assert.match(faltaEnPlantilla({ ...base, banco: "" }) ?? "", /banco/);
 });
 
 test("cambios: un cambio tiene que tener el mismo precio de venta", () => {

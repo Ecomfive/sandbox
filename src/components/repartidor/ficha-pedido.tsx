@@ -7,7 +7,7 @@ import { entregarPedido, noEntregarPedido } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
-import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
@@ -36,7 +36,7 @@ const textoEstado = (estado: string | null) => {
   const e = (estado ?? "").toUpperCase();
   if (e === "RECOLECTADO") return "recolectado en bodega";
   if (e === "ENTREGADO") return "entregado";
-  if (e === "POSPUESTO") return "pospuesto";
+  if (e === "POSPUESTO") return "por devolver a bodega";
   if (e === "FALLIDO") return "fallido";
   return "en ruta";
 };
@@ -255,7 +255,12 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
   const { soloVista } = useVistaPanel();
   const [tipo, setTipo] = useState(inicial);
   // Si viene de la llamada, el motivo ya va puesto («Pide otro día» → «Pidió otra fecha»; «No lo pidió» → «No lo quiso»).
-  const [motivo, setMotivo] = useState<string>(pedido.llamada?.resultado === "otro_dia" ? "Pidió otra fecha" : pedido.llamada?.resultado === "no_pidio" ? "No lo quiso" : MOTIVOS[0]);
+  // «Por devolver a bodega» (antes Pospuesto) tiene sus motivos (29 dic 2026); el fallido sigue con los suyos.
+  const [motivo, setMotivoCrudo] = useState<string>(pedido.llamada?.resultado === "otro_dia" ? MOTIVO_REPROGRAMO : pedido.llamada?.resultado === "no_pidio" ? "No lo quiso" : inicial === "POSPUESTO" ? MOTIVOS_DEVOLVER[0] : MOTIVOS[0]);
+  const setMotivo = setMotivoCrudo;
+  const [donde, setDonde] = useState("");
+  const motivos: readonly string[] = tipo === "POSPUESTO" ? MOTIVOS_DEVOLVER : MOTIVOS;
+  const motivoValido = motivos.includes(motivo) ? motivo : motivos[0];
   const [fecha, setFecha] = useState(fechas[0]?.iso ?? "");
   const [otra, setOtra] = useState(false);
   const [ninguna, setNinguna] = useState(false);
@@ -275,9 +280,13 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
     try {
       const d = new FormData();
       d.set("tipo", tipo);
-      d.set("motivo", motivo);
+      d.set("motivo", motivoValido);
       if (comentario.trim()) d.set("comentario", comentario.trim());
-      if (tipo === "POSPUESTO") d.set("fecha", ninguna ? SIN_FECHA : fecha);
+      if (tipo === "POSPUESTO") {
+        if (motivoValido === MOTIVO_FUERA_RUTA && !donde.trim()) return mostrarToast("Escribe dónde es.", "destructive");
+        d.set("fecha", motivoValido === MOTIVO_REPROGRAMO && !ninguna ? fecha : SIN_FECHA);
+        if (motivoValido === MOTIVO_FUERA_RUTA) d.set("donde", donde.trim());
+      }
       if (tipo === "FALLIDO") {
         const falta = EVIDENCIA_FALLIDO.find((e) => e.obligatoria && !evidencia[e.id]);
         if (falta && pedido.comprobantes < EVIDENCIA_MINIMA) return mostrarToast(`Falta la ${falta.nombre.toLowerCase()}.`, "destructive");
@@ -302,7 +311,7 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
       }
       const r = await noEntregarPedido(pedido.itemId, d);
       if (r.error) return mostrarToast(r.error, "destructive");
-      mostrarToast(tipo === "POSPUESTO" ? `#${pedido.numero} pospuesto.` : `#${pedido.numero} marcado fallido.`);
+      mostrarToast(tipo === "POSPUESTO" ? `#${pedido.numero}: por devolver a bodega.` : `#${pedido.numero} marcado fallido.`);
       router.push(volver);
       router.refresh();
     } catch {
@@ -336,7 +345,7 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
             onClick={() => setTipo(t)}
             className={`min-h-[42px] rounded-[9px] text-sm ${tipo === t ? "bg-white font-bold text-[#18181b] shadow-[0_1px_2px_rgba(0,0,0,0.12)]" : "bg-transparent font-semibold text-[#636363]"}`}
           >
-            {t === "POSPUESTO" ? "Pospuesto" : "Fallido"}
+            {t === "POSPUESTO" ? "Por devolver a bodega" : "Fallido"}
           </button>
         ))}
       </div>
@@ -344,17 +353,26 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-2 p-0 text-xs font-semibold text-[#3f3f46]">Motivo</legend>
         <div className="flex flex-wrap gap-1.5">
-          {MOTIVOS.map((m) => (
-            <button key={m} type="button" aria-pressed={motivo === m} onClick={() => setMotivo(m)} className={chip(motivo === m)}>
+          {motivos.map((m) => (
+            <button key={m} type="button" aria-pressed={motivoValido === m} onClick={() => setMotivo(m)} className={chip(motivoValido === m)}>
               {m}
             </button>
           ))}
         </div>
       </fieldset>
 
-      {tipo === "POSPUESTO" && (
+      {tipo === "POSPUESTO" && motivoValido === MOTIVO_FUERA_RUTA && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold text-[#3f3f46]">
+            ¿Dónde es? <span className="text-[#be123c]">*</span>
+          </span>
+          <input value={donde} onChange={(e) => setDonde(e.target.value)} maxLength={120} placeholder="Ej. Curundú" className="min-h-10 rounded-[10px] border border-[#8a8a8a] px-2.5 text-sm" />
+        </label>
+      )}
+
+      {tipo === "POSPUESTO" && motivoValido === MOTIVO_REPROGRAMO && (
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-[#3f3f46]">¿Para cuándo queda?</span>
+          <span className="text-xs font-semibold text-[#3f3f46]">¿Para qué fecha?</span>
           <span className="grid grid-cols-2 gap-1.5">
             {fechas.map((f) => (
               <button
@@ -425,20 +443,20 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
             Foto <span className="font-medium text-[#636363]">(opcional)</span>
           </span>
           <Foto id={`evidencia-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
-          <span className="text-xs text-[#636363]">Un pospuesto no se paga.</span>
+          <span className="text-xs text-[#636363]">Por devolver a bodega no se paga. Trae el paquete a Despacho al rendir cuentas.</span>
         </div>
       )}
 
       <p className="m-0 rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-xs text-[#636363]">
         {tipo === "POSPUESTO"
-          ? ninguna
+          ? motivoValido !== MOTIVO_REPROGRAMO || ninguna
             ? `Queda en Envíos Delivery con tu motivo, sin fecha nueva: el pedido vuelve como devolución. Atención al cliente de ${pedido.tiendaTitulo} lo ve ahí.`
             : `Queda en Envíos Delivery con tu motivo, para que Atención al cliente de ${pedido.tiendaTitulo} hable con el cliente. El pedido pasa al día que elegiste.`
           : `Queda en Envíos Delivery con tu motivo y la evidencia, para que Atención al cliente de ${pedido.tiendaTitulo} hable con el cliente.`}
       </p>
 
       <button type="button" onClick={guardar} disabled={enviando} className="min-h-[52px] rounded-xl bg-primario text-base font-bold text-white disabled:opacity-60">
-        {enviando ? "Guardando…" : tipo === "POSPUESTO" ? "Guardar pospuesto" : "Guardar fallido"}
+        {enviando ? "Guardando…" : tipo === "POSPUESTO" ? "Guardar por devolver" : "Guardar fallido"}
       </button>
     </div>
   );
@@ -690,7 +708,7 @@ export function FichaPedidoRepartidor({
           Entregado
         </button>
         <button type="button" onClick={() => setHoja("POSPUESTO")} className="min-h-[46px] rounded-xl border border-[#e3e3e3] bg-white text-sm font-semibold text-[#3f3f46]">
-          Pospuesto
+          Por devolver a bodega
         </button>
         <button type="button" onClick={() => setHoja("FALLIDO")} className="min-h-[46px] rounded-xl border border-[#f3b4c2] bg-[#ffe4e6] text-sm font-semibold text-[#be123c]">
           Fallido

@@ -39,3 +39,14 @@ test("tarifa, lo que se cobra y el resumen del repartidor", () => {
   assert.equal(porCobrarDe({ total: 34.99, codEsperado: 30, pagado: true }), 0);
   assert.deepEqual(resumenRepartidor([{ estado: "ENTREGADO" }, { estado: null }, { estado: "FALLIDO" }]), { asignados: 3, entregados: 1, pendientes: 1 });
 });
+
+test("el mismo cliente se reconoce por teléfono o por dirección", async () => {
+  const { mismoCliente, numeroUnido, numeroSin } = await import("./asignacion");
+  assert.equal(mismoCliente({ telefono: "+507 6123-4567" }, { telefono: "61234567" }), true);
+  assert.equal(mismoCliente({ telefono: "61234567" }, { telefono: "61234568" }), false);
+  assert.equal(mismoCliente({ direccion: "Calle 50, Edificio Torre Global apto 5" }, { direccion: "calle 50 edificio torre global, apto 5" }), true);
+  assert.equal(mismoCliente({ direccion: "Calle 50" }, { direccion: "calle 50" }), false);
+  assert.equal(numeroUnido("150953", "CS22973"), "150953 / CS22973");
+  assert.equal(numeroUnido("150953 / CS22973", "CS22973"), "150953 / CS22973");
+  assert.equal(numeroSin("150953   /   CS22973", "CS22973"), "150953");
+});

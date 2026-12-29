@@ -73,3 +73,41 @@ export function porCobrarDe(o: { total: number | null; codEsperado: number | nul
 export function resumenRepartidor(filas: { estado: string | null }[]): { asignados: number; entregados: number; pendientes: number } {
   return { asignados: filas.length, entregados: filas.filter((f) => f.estado === "ENTREGADO").length, pendientes: filas.filter((f) => !f.estado).length };
 }
+
+/** Los últimos 8 dígitos del teléfono (Panamá), para comparar «+507 6123-4567» con «61234567». */
+const telefonoComparable = (t: string | null | undefined) => {
+  const d = String(t ?? "").replace(/\D/g, "");
+  return d.length >= 7 ? d.slice(-8) : "";
+};
+const direccionComparable = (t: string | null | undefined) =>
+  String(t ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+
+/** ¿Son el mismo cliente? Por el teléfono o por la dirección completa (29 dic 2026: al pistolear, los del mismo cliente se unen en un envío). */
+export function mismoCliente(a: { telefono?: string | null; direccion?: string | null }, b: { telefono?: string | null; direccion?: string | null }): boolean {
+  const ta = telefonoComparable(a.telefono);
+  if (ta && ta === telefonoComparable(b.telefono)) return true;
+  const da = direccionComparable(a.direccion);
+  return da.length >= 12 && da === direccionComparable(b.direccion);
+}
+
+/** El número de la fila de un envío con varios pedidos, como lo escribe Despacho en Monday: «150953 / CS22973». */
+export const numeroUnido = (actual: string | null, nuevo: string) => {
+  const partes = String(actual ?? "")
+    .split("/")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return partes.includes(nuevo) ? partes.join(" / ") : [...partes, nuevo].join(" / ");
+};
+
+/** Quita un número del envío unido («150953 / CS22973» sin CS22973 = «150953»). */
+export const numeroSin = (actual: string | null, quitar: string) =>
+  String(actual ?? "")
+    .split("/")
+    .map((x) => x.trim())
+    .filter((x) => x && x.replace(/^#/, "") !== quitar.replace(/^#/, ""))
+    .join(" / ");
