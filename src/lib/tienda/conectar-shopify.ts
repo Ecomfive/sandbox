@@ -85,6 +85,8 @@ export interface ResultadoConexion {
   avisos: { creados: number; yaEstaban: number };
   traidos: string;
   completa: boolean;
+  leidas: number;
+  hasta: string;
 }
 
 /**
@@ -111,7 +113,7 @@ export async function conectarTienda(supabase: SupabaseClient, tiendaId: string,
   const r = await sincronizarTienda(supabase, { tienda: app.tienda, dominio: app.dominio, token }, Date.now() + limiteMs, desde);
   await supabase.from("tiendas").update({ ultima_revision_en: new Date().toISOString() }).eq("id", tiendaId);
   await productosSiHaceFalta(supabase, { id: tiendaId, nombre: t.nombre as string });
-  return { tienda: t.nombre as string, avisos, traidos: r.texto, completa: r.completa };
+  return { tienda: t.nombre as string, avisos, traidos: r.texto, completa: r.completa, leidas: r.leidas, hasta: r.hasta };
 }
 
 /** El día (ISO) de la orden de Shopify más vieja de esa tienda que todavía no tiene su hora, o undefined (o sin la migración 0276). */
@@ -132,7 +134,7 @@ async function desdeSinHora(supabase: SupabaseClient, tienda: string): Promise<s
 }
 
 /** La revisión: trae lo que cambió en Shopify desde la última lectura (por si se perdió algún aviso). */
-export async function revisarTienda(supabase: SupabaseClient, tienda: { id: string; nombre: string }, limiteMs = 25_000): Promise<{ texto: string; completa: boolean }> {
+export async function revisarTienda(supabase: SupabaseClient, tienda: { id: string; nombre: string }, limiteMs = 25_000): Promise<{ texto: string; completa: boolean; leidas: number; hasta: string }> {
   const app = await appDeTienda(tienda.nombre);
   if (!app) throw new Error(`Faltan las variables de ${tienda.nombre} en Vercel.`);
   const token = (await accesoDeApp(app)).token;

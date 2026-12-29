@@ -73,7 +73,7 @@ export async function guardarOrdenesShopify(supabase: SupabaseClient, ordenes: O
 }
 
 /** Lee y guarda una tienda hasta que se acaban las órdenes o el tiempo (`limite`, ms). */
-export async function sincronizarTienda(supabase: SupabaseClient, t: TiendaShopify, limite: number, desdeForzado?: string): Promise<{ texto: string; completa: boolean }> {
+export async function sincronizarTienda(supabase: SupabaseClient, t: TiendaShopify, limite: number, desdeForzado?: string): Promise<{ texto: string; completa: boolean; leidas: number; hasta: string }> {
   const { data: estado } = await supabase.from("fin_shopify_estado").select("cursor, ordenes").eq("tienda", t.tienda).maybeSingle();
   // Primera vez: los últimos 60 días (lo anterior ya vino por Excel).
   const desde = desdeForzado ?? (estado?.cursor as string | null) ?? new Date(Date.now() - 60 * 86_400_000).toISOString();
@@ -107,6 +107,8 @@ export async function sincronizarTienda(supabase: SupabaseClient, t: TiendaShopi
   return {
     texto: `${t.tienda}: ${leidas} leídas, ${totales.nuevas} nuevas, ${totales.actualizadas} actualizadas, ${totales.soloEstado} del Excel con su estado al día`,
     completa: url === null,
+    leidas,
+    hasta: cursor,
   };
 }
 
