@@ -12,7 +12,7 @@ import { createServiceClient } from "@/lib/supabase/server";
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const usuario = await getUsuarioActual();
-  if (!usuario || !usuario.modulos.includes("despacho-ciudad")) return new NextResponse("No autorizado", { status: 403 });
+  if (!usuario || !usuario.modulos.includes("despacho-ciudad-control")) return new NextResponse("No autorizado", { status: 403 });
   if (await cargarTiendasPermitidas()) return new NextResponse(SOLO_TODA_LA_EMPRESA, { status: 403 });
   const { id } = await params;
   if (!esUuid(id)) return new NextResponse("No encontrado", { status: 404 });

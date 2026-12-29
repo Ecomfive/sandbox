@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
  * app de cada delivery para que firme el recibo de Oceans; y los recibos firmados para descargar. Solo con todas las tiendas.
  */
 export default async function ControlEnviosPage({ searchParams }: { searchParams: Promise<{ semana?: string; d?: string; mes?: string }> }) {
-  const usuario = await requireModulo("despacho-ciudad");
+  const usuario = await requireModulo("despacho-ciudad-control");
   if (await cargarTiendasPermitidas()) notFound();
   const sp = await searchParams;
   const { hoy } = rangoDespacho(1);
@@ -72,7 +72,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
         elegido={typeof sp.d === "string" ? sp.d : null}
         mes={mes}
         recibos={recibos.map((r) => ({ id: r.id, semana: r.semana, delivery: r.delivery, total: r.totalOceans, estado: r.estado, firmadaEn: r.firmadaEn, pdf: !!r.pdfRuta }))}
-        puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")}
+        puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad-control")}
       />
     </Pagina>
   );

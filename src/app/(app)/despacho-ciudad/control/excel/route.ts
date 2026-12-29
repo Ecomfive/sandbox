@@ -17,7 +17,7 @@ type Celda = string | number | null;
  */
 export async function GET(req: NextRequest) {
   const usuario = await getUsuarioActual();
-  if (!usuario || !usuario.modulos.includes("despacho-ciudad")) return new NextResponse("No autorizado", { status: 403 });
+  if (!usuario || !usuario.modulos.includes("despacho-ciudad-control")) return new NextResponse("No autorizado", { status: 403 });
   if (await cargarTiendasPermitidas()) return new NextResponse(SOLO_TODA_LA_EMPRESA, { status: 403 });
   const pedido = req.nextUrl.searchParams.get("semana") ?? "";
   const jueves = inicioSemanaPago(/^\d{4}-\d{2}-\d{2}$/.test(pedido) ? pedido : rangoDespacho(1).hoy);
