@@ -1,3 +1,4 @@
+import { autoridadesPara } from "./certificados-extra";
 import { lookup } from "node:dns";
 import { lookup as lookupPromesa } from "node:dns/promises";
 import http from "node:http";
@@ -132,6 +133,12 @@ interface Respuesta {
 }
 
 /** Un GET con la búsqueda DNS revisada (`lookupPublico`), sin seguir redirecciones. */
+/** Para los pocos sitios con una cadena de certificados que este Node no completa solo: sus autoridades extra (la verificación sigue activa). Para los demás, nada. */
+function opcionesTls(hostname: string): { ca?: string[] } {
+  const ca = autoridadesPara(hostname);
+  return ca ? { ca } : {};
+}
+
 /** Un texto corto de por qué falló una conexión (el código de red o el nombre del error), para poder diagnosticar sin mostrar nunca la dirección. */
 export function causaDeRed(error: unknown): string {
   const e = error as { code?: unknown; name?: unknown; cause?: { code?: unknown } } | null;
@@ -144,7 +151,7 @@ function pedir(url: URL, senal: AbortSignal, encabezados?: Record<string, string
   return new Promise((resolver, rechazar) => {
     const solicitud = cliente.get(
       url,
-      { lookup: lookupPublico, signal: senal, headers: { "user-agent": "Mozilla/5.0 (Ecomfive)", accept: "image/*", ...encabezados } },
+      { lookup: lookupPublico, signal: senal, headers: { "user-agent": "Mozilla/5.0 (Ecomfive)", accept: "image/*", ...encabezados }, ...(cliente === https ? opcionesTls(url.hostname) : {}) },
       (r) =>
         resolver({
           estado: r.statusCode ?? 0,
