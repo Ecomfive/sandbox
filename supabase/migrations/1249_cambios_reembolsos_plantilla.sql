@@ -54,6 +54,7 @@ notify pgrst, 'reload schema';
 select case
   when exists (select 1 from information_schema.columns where table_name = 'mon_postventa' and column_name = 'etapa')
    and exists (select 1 from information_schema.columns where table_name = 'mon_postventa' and column_name = 'cancelado_motivo')
+   and exists (select 1 from information_schema.columns where table_name = 'mon_postventa' and column_name = 'entregado_en')
    and exists (select 1 from storage.buckets where id = 'postventa-adjuntos' and 'video/mp4' = any(allowed_mime_types))
   then 'quedó: Cambios y reembolsos con plantilla única'
   else 'NO quedó: revisa el error de arriba'
