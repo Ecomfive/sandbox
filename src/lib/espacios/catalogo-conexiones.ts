@@ -71,6 +71,13 @@ export const SERVICIOS_CONEXION: readonly ServicioConexion[] = [
     hosts: ["effi.com.co", "effisystems.com"],
   },
   {
+    clave: "lilibot",
+    nombre: "Lilibot",
+    para: "El chat de Oferta VE y los precios de sus productos en el bot. Por ahora solo consulta.",
+    campos: [{ variable: "LILIBOT_API_TOKEN", etiqueta: "Token de la API", formato: "clave" }],
+    hosts: ["lilibot.co"],
+  },
+  {
     clave: "claude",
     nombre: "IA de Claude",
     para: "El asistente, el CRM y la lectura de facturas y extractos.",
