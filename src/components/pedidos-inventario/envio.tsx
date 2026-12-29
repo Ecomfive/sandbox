@@ -449,7 +449,7 @@ function FilaConfirmar({ envio, item, foto, opciones }: { envio: EnvioPedido; it
 }
 
 /** Despacho: la lista de lo que viene, por bodega, para confirmar producto por producto y, al final, «Recibir y transferir». */
-export function ConfirmarRecepcion({ p, fotos, opciones }: { p: PedidoInventario; fotos: Record<string, string>; opciones: OpcionSkuMaestro[] }) {
+export function ConfirmarRecepcion({ p, fotos, opciones, etiqueta }: { p: PedidoInventario; fotos: Record<string, string>; opciones: OpcionSkuMaestro[]; etiqueta?: string }) {
   const [abierto, setAbierto] = useState(false);
   const { ocupado, correr } = useAccion();
   // Solo lo entregado que todavía no se recibe (lo ya recibido tiene su traslado).
@@ -463,7 +463,7 @@ export function ConfirmarRecepcion({ p, fotos, opciones }: { p: PedidoInventario
   return (
     <>
       <button type="button" onClick={() => setAbierto(true)} aria-haspopup="dialog" className={`${BOTON_PEDIDO.principal} min-h-11`}>
-        Confirmar lo que llegó ({confirmados}/{envios.length})
+        {etiqueta ?? `Confirmar lo que llegó (${confirmados}/${envios.length})`}
       </button>
       <Ventana abierto={abierto} alCerrar={() => setAbierto(false)} titulo={`Recibir ${numeroPedido(p.numero)}`} ancho="lg">
         <div className="flex flex-col gap-4 p-5">
