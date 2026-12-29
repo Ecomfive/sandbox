@@ -101,6 +101,22 @@ export function ventasPorDia(dias: readonly { dia: string; stock: number }[]): D
   return salida;
 }
 
+/** Desde qué parte de las ventas en un solo día se marca «Salto de stock». */
+const PARTE_SALTO = 0.43;
+
+/**
+ * «Salto de stock» (29 dic 2026, Hernán: «no los quites pero márcalos para identificarlos»): casi todo lo «vendido» salió en un solo día, así que puede ser que
+ * el proveedor corrigió su inventario («Gorra Toyota»: 195.264 en una semana). Es lo que Tu Winner esconde en su página: con 0,43 coincide en 133 de 145 ese
+ * día y no marca ninguno de más; los 12 que faltan venden 27 o menos por semana. null si las ventas están repartidas.
+ */
+export function saltoDeStock(dias: readonly DiaDeVentas[]): { dia: string; parte: number } | null {
+  const total = dias.reduce((a, d) => a + d.ventas, 0);
+  if (dias.length < 3 || total <= 0) return null;
+  const mayor = dias.reduce((a, d) => (d.ventas > a.ventas ? d : a));
+  const parte = mayor.ventas / total;
+  return parte >= PARTE_SALTO ? { dia: mayor.dia, parte } : null;
+}
+
 /** Días seguidos ganando hasta `hoy` (contando hoy), desde `desde`. 0 si no está ganando. */
 export function diasGanando(desde: string | null, hoy: string): number {
   if (!desde) return 0;

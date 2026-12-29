@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { cambiosDeLectura, diasDeStock, diasGanando, esPrivado, fotoTuWinner, leerLectura, ventasPorDia, type ProductoLeido } from "./tuwinner";
+import { cambiosDeLectura, diasDeStock, diasGanando, esPrivado, fotoTuWinner, leerLectura, saltoDeStock, ventasPorDia, type ProductoLeido } from "./tuwinner";
 import { LECTOR_TUWINNER } from "./lector";
 
 const leido = (dropi_id: string, extra: Partial<ProductoLeido> = {}): ProductoLeido => ({
@@ -99,6 +99,20 @@ test("la extensión conoce el lector de Tu Winner y lo corre igual que la consol
   assert.ok(ext(l.archivo).includes(`async function ${l.funcion}(`));
   const m = JSON.parse(ext("manifest.json")) as { host_permissions: string[] };
   assert.ok(m.host_permissions.includes("https://app.tuwinner.com/*"));
+});
+
+test("marca «Salto de stock» cuando casi todo salió en un solo día, y no cuando las ventas están repartidas", () => {
+  const de = (...stock: number[]) => saltoDeStock(ventasPorDia(stock.map((s, i) => ({ dia: `2026-12-${21 + i}`, stock: s }))));
+  // Casos reales del 29 dic 2026 (Tu Winner esconde los tres primeros y muestra los otros).
+  assert.deepEqual(de(7705, 1670, 1617, 1853, 1837, 1833, 1780, 1715, 1655)?.dia, "2026-12-22");
+  assert.equal(Math.round(de(5000, 337, 321, 309, 301, 298, 258, 239, 210)!.parte * 100), 97);
+  assert.ok(de(169, 1926, 1849, 1778, 1750, 1703, 1679, 1569, 1230));
+  assert.equal(de(3473, 3444, 3359, 3264, 3269, 3267, 3277, 3275, 3262), null);
+  assert.equal(de(185, 176, 173, 171, 169, 167, 165, 164), null);
+  // Reponer no es vender, y sin ventas o con muy pocos días no hay qué marcar.
+  assert.equal(de(10, 500, 490, 480, 470, 460), null);
+  assert.equal(de(10, 10, 10, 10), null);
+  assert.equal(de(100, 5), null);
 });
 
 test("el lector lee la página nueva de Tu Winner: recorre todas las páginas y saca producto, proveedor, ventas y stock por día", async () => {

@@ -6,12 +6,12 @@ import { useToast } from "@/components/ui/toast";
 import { enviarTuWinnerASeleccion } from "./actions";
 import { EnlaceSeleccion } from "./enlace-seleccion";
 import { Bandera } from "@/components/paises/bandera";
-import { PAISES_TUWINNER, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
+import { PAISES_TUWINNER, saltoDeStock, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 import type { EstadoGanador, Ganador } from "./datos";
-import { n, NOMBRE_PAIS, precioPais, testBueno } from "./formato";
+import { fechaCorta, n, NOMBRE_PAIS, precioPais, testBueno } from "./formato";
 import { ConFotoGrande, EtiquetasGanador, FotoProducto, Spark } from "./piezas";
 
-type Filtro = "todos" | EstadoGanador | "ya" | "buen_test" | "suplementos" | "revisar";
+type Filtro = "todos" | EstadoGanador | "ya" | "buen_test" | "suplementos" | "revisar" | "salto";
 const FILTROS: [Filtro, string][] = [
   ["todos", "Todos"],
   ["no", "Candidatos: no los tenemos"],
@@ -20,6 +20,7 @@ const FILTROS: [Filtro, string][] = [
   ["ya", "Ya los tenemos"],
   ["buen_test", "Buen rendimiento"],
   ["nuestro", "Nuestros"],
+  ["salto", "Con salto de stock"],
 ];
 /** Candidato: no lo tenemos ni se parece a algo nuestro (24 dic 2026, Hernán: entre los candidatos salían productos ya vendidos). */
 const esCandidato = (x: Ganador) => x.estado === "no" && !x.pareceA;
@@ -28,8 +29,22 @@ const esCandidato = (x: Ganador) => x.estado === "no" && !x.pareceA;
  * Selección son solo los que no tenemos. «Buen rendimiento»: nuestro test fue winner o pasó a Compras.
  */
 const pasaFiltro = (x: Ganador, f: Filtro) =>
-  f === "todos" ? true : f === "no" ? esCandidato(x) : f === "suplementos" ? esCandidato(x) && esSuplemento(x.nombre) : f === "revisar" ? x.estado === "no" && !!x.pareceA : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
+  f === "todos" ? true : f === "no" ? esCandidato(x) : f === "suplementos" ? esCandidato(x) && esSuplemento(x.nombre) : f === "salto" ? !!saltoDeStock(x.dias) : f === "revisar" ? x.estado === "no" && !!x.pareceA : f === "ya" ? x.estado === "nuestro" || x.estado === "tenemos" : f === "buen_test" ? testBueno(x.test) : x.estado === f;
 type Vista = "todos" | PaisTuWinner;
+
+/** Sigue en la lista, marcado: sus ventas pueden ser un ajuste del inventario del proveedor. */
+function AvisoSalto({ dias }: { dias: Ganador["dias"] }) {
+  const s = saltoDeStock(dias);
+  if (!s) return null;
+  return (
+    <div className="etiquetas" style={{ marginTop: 3 }}>
+      <span className="et no">Salto de stock</span>
+      <span className="meta">
+        El {Math.round(s.parte * 100)} % salió en un solo día ({fechaCorta(s.dia)}): puede ser un ajuste de inventario.
+      </span>
+    </div>
+  );
+}
 
 /**
  * «Ganadores» de Tu Winner (igual al boceto): el país (Panamá, México, Colombia, Ecuador y Guatemala; Costa Rica no está en Tu Winner), el resumen, los filtros y la lista ordenada por
@@ -137,6 +152,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
                   <span className="nombre">{x.nombre}</span>
                 </ConFotoGrande>
                 <div className="meta">{[x.proveedor, x.plataforma ?? `Dropi ${x.pais}`, `ID ${x.dropiId}`, precio(x)].filter(Boolean).join(" · ")}</div>
+                <AvisoSalto dias={x.dias} />
               </span>
               <span className="col-graf">
                 <Spark dias={x.dias} />
@@ -181,7 +197,8 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
         )}
       </div>
       <p className="nota">
-        <b>«Ventas»</b> es lo que bajó el stock en Dropi en 7 días, como lo calcula Tu Winner; en verde, los días en que el proveedor reabasteció. <b>«Nosotros»</b> son nuestras
+        <b>«Ventas»</b> es lo que bajó el stock en Dropi en 7 días, como lo calcula Tu Winner; en verde, los días en que el proveedor reabasteció. <b>«Salto de stock»</b>: casi todo salió en un solo día, así que puede ser un ajuste de su
+        inventario y no ventas. <b>«Nosotros»</b> son nuestras
         ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: aunque no tenga stock. «Por revisar» son los que se parecen a algo nuestro y hay que mirar antes. Los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
         Rica no está en Tu Winner.
       </p>
