@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { certezaIgual } from "./certeza";
 import { armarAlertas, normalizarCompetencia, vigiladoDe, type NuevoVigilado, type ProductoAlerta, type VistoCompetencia } from "./analisis";
 import { cargarReferencias } from "../scraping/referencias";
+import { sincronizarReferentes } from "../scraping/sincronizar-referentes";
 import { monedaDePais } from "../moneda/tipo-cambio";
 import { comparar, type Evento, type ProductoGuardado } from "../scraping/comparar";
 import { ETIQUETA_REFERENCIA, indexar, palabraDistintiva, parecidos, yaVisto } from "../scraping/cruces";
@@ -287,7 +288,9 @@ export async function guardarCompetencia(
     );
     // El resumen «Se vende en» de Producto (migración 1100) se pone al día con lo recién leído. Nunca lanza.
     await recalcularResumenCompetencia(supabase);
-    return { pais: pais.nombre, productos: unicos.size, proveedores, nuestros: nuestros.length, iguales, nuevos: r.cuentas.nuevos, desaparecidos: desaparecidos.length, cambios: historial.length, alertas, duracionMs: totalMs, detalle };
+    // Los proveedores referentes de Scraping que son de este país se ponen al día con esta misma lectura (29 dic 2026). Nunca lanza.
+    const referentes = plataforma === "dropi" ? await sincronizarReferentes(supabase, codigo.toLowerCase()) : { actualizados: 0, fallidos: [] };
+    return { pais: pais.nombre, productos: unicos.size, proveedores, nuestros: nuestros.length, iguales, nuevos: r.cuentas.nuevos, desaparecidos: desaparecidos.length, cambios: historial.length, alertas, referentes, duracionMs: totalMs, detalle };
   } catch (e) {
     await supabase.from(T.busquedas).update({ estado: "fallida", fin: new Date().toISOString(), detalle: String(e instanceof Error ? e.message : e).slice(0, 500) }).eq("id", busqueda.id);
     throw e;

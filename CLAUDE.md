@@ -739,8 +739,7 @@ convenciones técnicas del código.
   proveedor); «Mirar de cerca» si ≥10, en otro proveedor, nuevo con movimiento o agotado; si no, «Sin señales»; con `porQue`
   (una frase) en la ficha (`FichaProducto` de `vista-scraping.tsx`, que ahora solo guarda las piezas compartidas). Los
   proveedores van en `/scraping-proveedores/proveedores` (`vista-proveedores.tsx`: tabla con país, productos, nuevos, ventas
-  estimadas, para testear, órdenes y última búsqueda; ficha con sus cifras, «Anotar cifras» —antes «Actualizar datos»— y «Buscar
-  ahora»; «Agregar proveedor» acepta el enlace de cualquier `app.dropi.<país>`). **Lo nuestro** (26 oct 2026, pedido de Hernán: «que no
+  estimadas, para testear, órdenes y última búsqueda; ficha con sus cifras y «Anotar cifras» —antes «Actualizar datos»—; «Agregar proveedor» acepta el enlace de cualquier `app.dropi.<país>`). **Lo nuestro** (26 oct 2026, pedido de Hernán: «que no
   testeemos algo que ya tenemos o ya compramos»): `cargarReferencias` (`referencias.ts`, la usan también Selección y Sugerencias)
   suma a Test productos y Producto los productos de las compras no anuladas (`tipo: "compra"`, detalle «OC-… · etapa · país ·
   SKU») y las publicaciones de Gestión de IDs Dropi sin duplicadas (`tipo: "publicacion"`); `yaVisto` prefiere compra >
@@ -762,7 +761,7 @@ convenciones técnicas del código.
   foto]`; `procesarDescubrir` resume por proveedor con `descubrir` (`src/lib/scraping/descubrir.ts`, con prueba: ventas estimadas =
   lo que bajó el stock contra la foto anterior guardada en Storage `wms-compras/scraping-catalogo/<país>.json`; «recién publicados» = los que no estaban en la lectura anterior y, en la primera, el 10 % más nuevo del catálogo por ID (Dropi México no manda `created_at` en `v4/index`; el lector sigue hasta una página vacía porque las páginas vienen con menos de 100),
   productos, stock y 3 destacados) en `scraping_descubrir_lecturas` / `scraping_descubrir_proveedores`; «Seguir»
-  (`seguirProveedor`) lo agrega a `scraping_proveedores` con `enlaceProveedor` y su primera búsqueda pedida. **Buscador** (3 nov 2026): filtra en el
+  (`seguirProveedor`) lo agrega a `scraping_proveedores` con `enlaceProveedor` y sus productos (`sincronizarReferentes`). **Buscador** (3 nov 2026): filtra en el
   navegador por nombre, ID de Dropi o nombre de un destacado (la página carga hasta 1.000 proveedores de la última lectura). Pendiente (segunda etapa de «Actualizar datos»): leer los proveedores de cada país con la extensión (sesión de
   dropshipper por país), «Descubrir proveedores» desde el catálogo de cada país y TuWinner.
   **Top 10 de México** (3 nov 2026, pedido de Hernán): se siguen los 10 proveedores de Dropi México con más órdenes (las cifras de su página,
@@ -788,8 +787,16 @@ convenciones técnicas del código.
   `scripts/scraping-proveedores-navegador.js`: lee `api/products/v4/index` ordenado por `created_at desc` (sin orden, Dropi
   devuelve páginas aleatorias que se repiten), de 100 en 100 con 1,3 s de pausa (Dropi permite 50 consultas por minuto), y
   navega al «puente» del receptor con la lectura comprimida en el fragmento `#` (el navegador no deja que una página de internet
-  llame a 127.0.0.1 ni abra otra pestaña sin un clic). La sesión de Dropi nunca sale de la página. «Buscar ahora» solo deja una
-  búsqueda `pendiente` (`scripts/scraping-proveedores.ts pendientes` las lista). Una búsqueda de ~800 productos: ~30 s leyendo + ~16 s guardando.
+  llame a 127.0.0.1 ni abra otra pestaña sin un clic). La sesión de Dropi nunca sale de la página. Una búsqueda de ~800 productos: ~30 s leyendo + ~16 s guardando.
+  **Se actualizan con Competencia** (29 dic 2026, pedido de Hernán: la lista llevaba desde el 3 nov sin leerse y «Buscar ahora» solo dejaba una búsqueda
+  `pendiente` que nadie corría; se quitó, con `pedirBusqueda`): al terminar cada `guardarCompetencia` de Dropi, `sincronizarReferentes`
+  (`src/lib/scraping/sincronizar-referentes.ts`; nunca lanza) pone al día a los referentes activos de ese país desde `competencia_productos` y
+  `competencia_historial`, sin leer Dropi otra vez: productos, privados por el nombre, desaparecidos, huellas y el historial de los últimos 30 días con su fecha
+  (de ahí salen las ventas estimadas). La cuenta es pura en `referentes.ts` (con prueba): `lecturasPorCopiar` toma las lecturas posteriores a la última búsqueda y
+  **no copia la baja de stock de una lectura cuya anterior tiene más de 30 días** (juntaría un mes entero en un día); los cambios repetidos de una lectura procesada dos
+  veces cuentan una vez. Deja una búsqueda por proveedor con la fecha de la lectura; si no sale en el catálogo, `fallida` con el porqué y no toca nada. «Agregar proveedor» y
+  «Seguir» la llaman para el nuevo. **«Actualizar ahora»** (`actualizar-referentes.tsx`, para `puedeActualizarDropi`) abre `PanelActualizarDropi` con el lector de
+  competencia del país. Solo hay catálogo de mx, pa y cr (`tieneCatalogo`). Las órdenes y los dropshippers no vienen en el catálogo: se anotan a mano (pendiente: leerlos con la extensión).
 - **Testing Lab: Selección, ofertas y cruces** (migración 0107, 14 oct 2026; necesita la 0104 de Alcides y la 0105).
   Selección de productos (`wms_seleccion_productos`) tiene los estados **Seleccionado → Crear oferta → Descartado** («Por
   evaluar» se quitó); lo que entra ya viene Seleccionado. **Ya visto:** al entrar (a mano o desde Scraping) se cruza con todos

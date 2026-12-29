@@ -12,8 +12,9 @@ import { formatearFechaHora } from "@/lib/formato";
 import { ChevronRightIcon, EnlaceIcon } from "@/lib/nav-icons";
 import type { PerfilProveedor, ProductoPerfil } from "@/lib/scraping/perfil-proveedor";
 import { RECOMENDACIONES } from "@/lib/scraping/recomendar";
+import { tieneCatalogo } from "@/lib/scraping/referentes";
 import { CLASE_RECOMENDACION, formatoNumero, formatoPrecio, formatoUsd, nombrePais } from "../def-scraping";
-import { AgregarProveedor, AnotarCifras, BuscarAhora, Delta, duracion, type BusquedaResumen, type ProveedorResumen, type Registro } from "../vista-scraping";
+import { AgregarProveedor, AnotarCifras, Delta, duracion, type BusquedaResumen, type ProveedorResumen, type Registro } from "../vista-scraping";
 
 export interface ResumenProveedor extends ProveedorResumen {
   /** Productos que hoy publica (sin los desaparecidos). */
@@ -51,11 +52,13 @@ function LogoProveedor({ p, tam = "h-12 w-12" }: { p: ResumenProveedor; tam?: st
   );
 }
 
-function EstadoBusqueda({ b }: { b: BusquedaResumen | null }) {
+function EstadoBusqueda({ b, pais }: { b: BusquedaResumen | null; pais: string }) {
+  // De los demás países no se lee el catálogo: decirlo, en vez de una espera que no termina.
+  if (!tieneCatalogo(pais) && b?.estado !== "lista") return <span className="text-muted-foreground">Su país no se lee todavía</span>;
   if (!b) return <span className="text-muted-foreground">Sin búsquedas</span>;
   if (b.estado === "lista") return <span className="text-success">{formatearFechaHora(b.inicio)}</span>;
   if (b.estado === "fallida") return <span className="text-destructive">Falló · {formatearFechaHora(b.inicio)}</span>;
-  return <span className="text-warning">Pedida, esperando a correr</span>;
+  return <span className="text-warning">En la próxima lectura</span>;
 }
 
 const Puesto = ({ i }: { i: number }) => (
@@ -81,7 +84,7 @@ const REJILLA = "lg:grid lg:grid-cols-[2.75rem_3rem_minmax(0,3.4fr)_repeat(6,min
  * (ventas estimadas, para testear, nuevos) y la última búsqueda. Cada fila abre la ficha completa del proveedor. Se agrega con el enlace de
  * Dropi de cualquier país (app.dropi.mx, .co, .ec…).
  */
-export function VistaProveedores({ proveedores, puedeEscribir }: { proveedores: ResumenProveedor[]; puedeEscribir: boolean }) {
+export function VistaProveedores({ proveedores, puedeEscribir, actualizar }: { proveedores: ResumenProveedor[]; puedeEscribir: boolean; /** «Actualizar ahora», si la persona puede. */ actualizar?: ReactNode }) {
   const [abierto, setAbierto] = useState<string | null>(null);
   const indice = proveedores.findIndex((p) => p.id === abierto);
   const elegido = indice >= 0 ? proveedores[indice] : null;
@@ -97,8 +100,12 @@ export function VistaProveedores({ proveedores, puedeEscribir }: { proveedores: 
             De más a menos órdenes en Dropi. Toca uno para ver todo: sus categorías fuertes, lo que tiene y nosotros no, lo que más vende y lo nuevo. Para agregar uno,
             pega su enlace de Dropi de cualquier país (México, Colombia, Ecuador…).
           </p>
+          <p className="m-0 text-sm text-muted-foreground">Se actualiza solo cada vez que se lee Competencia de su país en «Datos».</p>
         </div>
-        {puedeEscribir && <AgregarProveedor />}
+        <div className="flex flex-wrap items-center gap-2">
+          {actualizar}
+          {puedeEscribir && <AgregarProveedor />}
+        </div>
       </div>
 
       {proveedores.length === 0 ? (
@@ -161,7 +168,7 @@ export function VistaProveedores({ proveedores, puedeEscribir }: { proveedores: 
                     </span>
                     <span className="col-span-2 text-xs lg:col-span-1">
                       <span className="text-muted-foreground lg:hidden">Última búsqueda: </span>
-                      <EstadoBusqueda b={p.busqueda} />
+                      <EstadoBusqueda b={p.busqueda} pais={p.pais} />
                     </span>
                     <ChevronRightIcon aria-hidden="true" className="hidden h-4 w-4 text-muted-foreground lg:block" />
                   </button>
@@ -267,7 +274,6 @@ function FichaProveedor({ p, puesto, puedeEscribir }: { p: ResumenProveedor; pue
   const f = p.perfil;
   const cifras = p.registros[0] ?? null;
   const previas = p.registros[1] ?? null;
-  const pedida = p.busqueda?.estado === "pendiente" || p.busqueda?.estado === "corriendo";
   const maxCategoria = Math.max(1, ...f.categorias.map((c) => (f.ventas30 ? c.ventas30 : c.productos)));
   const precio = (local: number, usd: number | null) => (p.pais !== "pa" && usd !== null ? formatoUsd(usd) : formatoPrecio(local, p.pais));
   return (
@@ -288,13 +294,13 @@ function FichaProveedor({ p, puesto, puedeEscribir }: { p: ResumenProveedor; pue
           </p>
           <p className="m-0 text-xs">
             <span className="text-muted-foreground">Última búsqueda: </span>
-            <EstadoBusqueda b={p.busqueda} />
+            <EstadoBusqueda b={p.busqueda} pais={p.pais} />
+            {p.busqueda?.estado === "fallida" && p.busqueda.detalle ? ` · ${p.busqueda.detalle}` : ""}
             {p.busqueda?.estado === "lista" && p.busqueda.duracionMs !== null ? ` · duró ${duracion(p.busqueda.duracionMs)}` : ""}
           </p>
           {puedeEscribir && (
             <div className="mt-1 flex flex-wrap gap-2">
               <AnotarCifras proveedor={p} />
-              <BuscarAhora proveedorId={p.id} pedida={pedida} />
             </div>
           )}
         </div>

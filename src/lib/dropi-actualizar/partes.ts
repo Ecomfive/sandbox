@@ -200,7 +200,7 @@ export const PARTES: Parte[] = [
   { clave: "retiros_mx", tipo: "retiros", etiqueta: "Retiros y saldo", pais: "mx", donde: "Conciliación de Retiros", ruta: "/retiros", lector: "proveedor_mx" },
   { clave: "stock_mx", tipo: "stock", etiqueta: "Stock por bodega", pais: "mx", donde: "Gestión de IDs Dropi", ruta: "/publicaciones-dropi", lector: "proveedor_mx" },
   { clave: "ventas_mx", tipo: "ventas", etiqueta: "Ventas (historial de existencias)", pais: "mx", donde: "Ventas Proveeduría · Reponer", ruta: "/ventas-dropi", lector: "ventas_mx" },
-  { clave: "competencia_mx", tipo: "competencia", etiqueta: "Competencia (catálogo de Dropi)", pais: "mx", donde: "Análisis de competencia", ruta: "/analisis-competencia", lector: "competencia_mx" },
+  { clave: "competencia_mx", tipo: "competencia", etiqueta: "Competencia (catálogo de Dropi)", pais: "mx", donde: "Análisis de competencia · Proveedores referentes", ruta: "/analisis-competencia", lector: "competencia_mx" },
   // Droplatam (4 dic 2026): primero los productos (las ventas solo cuentan los de la cuenta), después pedidos, cartera y retiros.
   { clave: "droplatam_productos_mx", tipo: "droplatam_productos", etiqueta: "Droplatam: productos, precio, stock y privatizaciones", pais: "mx", donde: "Gestión de IDs Droplatam · Inventario", ruta: "/publicaciones-droplatam", lector: "droplatam_mx" },
   { clave: "droplatam_pedidos_mx", tipo: "droplatam_pedidos", etiqueta: "Droplatam: pedidos y estados (30 días)", pais: "mx", donde: "CRM", ruta: "/publicaciones-droplatam", lector: "droplatam_mx" },

@@ -2,19 +2,21 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireModulo } from "@/lib/auth";
-import { puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
+import { paisesDropiDe, puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
 import { createServiceClient } from "@/lib/supabase/server";
 import { vigiladoDe } from "@/lib/competencia/analisis";
 import { perfilProveedor } from "@/lib/scraping/perfil-proveedor";
+import { cargarPanel } from "../../publicaciones-dropi/actualizar/datos";
 import { cargarScraping } from "../datos-scraping";
+import { ActualizarReferentes } from "./actualizar-referentes";
 import { DescubrirProveedores, type LecturaDescubrir, type ProveedorDescubiertoVista } from "./descubrir";
 import { VistaProveedores, type ResumenProveedor } from "./vista-proveedores";
 
 export const metadata = { title: "Proveedores referentes" };
 
 export const dynamic = "force-dynamic";
-// Resumir el catálogo de un país (acción de esta página) puede tardar un poco.
-export const maxDuration = 120;
+// Leer y guardar el catálogo de un país (acciones de esta página: «Actualizar ahora» y «Descubrir proveedores») puede tardar unos minutos.
+export const maxDuration = 300;
 
 /** La última lectura del catálogo de México (migración 0157) y sus proveedores, de más a menos interesantes. Sin la migración, nada. */
 async function cargarDescubrir(supabase: SupabaseClient, seguidos: Set<number>): Promise<{ lectura: LecturaDescubrir | null; proveedores: ProveedorDescubiertoVista[] }> {
@@ -85,10 +87,13 @@ export default async function Page() {
   });
   // Los más top primero: por las órdenes que muestra Dropi (las últimas cifras anotadas; 3 nov 2026, pedido de Hernán).
   resumen.sort((a, b) => (b.registros[0]?.ordenes ?? -1) - (a.registros[0]?.ordenes ?? -1));
+  // «Actualizar ahora»: la lectura de Competencia del país, para quien actualiza Dropi (como en «Datos») y solo los países de los proveedores de la lista.
+  const actualizables = puedeActualizarDropi(usuario) ? paisesDropiDe(usuario.paisesPermitidos).filter((c) => resumen.some((p) => p.pais === c)) : [];
+  const panel = actualizables.length ? await cargarPanel(supabase, usuario.id, actualizables) : null;
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Proveedores referentes" oculto />
-      <VistaProveedores proveedores={resumen} puedeEscribir={puedeEscribir} />
+      <VistaProveedores proveedores={resumen} puedeEscribir={puedeEscribir} actualizar={panel && <ActualizarReferentes paises={actualizables} panel={panel} />} />
       <DescubrirProveedores
         {...(await cargarDescubrir(supabase, new Set(datos.proveedores.filter((p) => p.pais === "mx" && p.dropiId).map((p) => Number(p.dropiId)))))}
         puedeLeer={puedeEscribir && puedeActualizarDropi(usuario)}

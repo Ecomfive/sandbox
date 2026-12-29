@@ -251,8 +251,10 @@ export async function procesarParte(id: string, parte: string): Promise<{ error?
       // las fotos nuevas, hasta 90 s (lo que no alcance, en la próxima lectura).
       const lectura = await bajar<LecturaCompetencia>(supabase, id, archivo("competencia"));
       const r = await guardarCompetencia(supabase, { ...lectura, pais: p.pais }, huellasCatalogo(supabase, Date.now() + 90_000));
-      resumen = `${n(r.productos)} productos de ${n(r.proveedores)} proveedores · ${n(r.cambios)} cambios · ${n(r.alertas)} alertas`;
-      datos = { productos: r.productos, proveedores: r.proveedores, nuevos: r.nuevos, desaparecidos: r.desaparecidos, alertas: r.alertas };
+      // Con la misma lectura se ponen al día los proveedores referentes de Scraping (29 dic 2026).
+      const { actualizados, fallidos } = r.referentes;
+      resumen = `${n(r.productos)} productos de ${n(r.proveedores)} proveedores · ${n(r.cambios)} cambios · ${n(r.alertas)} alertas${actualizados ? ` · ${n(actualizados)} proveedores referentes al día` : ""}${fallidos.length ? ` · sin actualizar en Proveedores referentes: ${fallidos.map((f) => f.nombre).join(", ")}` : ""}`;
+      datos = { productos: r.productos, proveedores: r.proveedores, nuevos: r.nuevos, desaparecidos: r.desaparecidos, alertas: r.alertas, referentes: actualizados };
     } else if (p.tipo === "droplatam_competencia") {
       // México › Droplatam (27 dic 2026): todo su catálogo, aparte del de Dropi México (tablas propias, migración 1234), para Análisis de competencia y «Se vende en».
       const lectura = await bajar<LecturaCompetencia>(supabase, id, archivo("competencia"));

@@ -9,6 +9,7 @@ import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { motivoYaVisto } from "@/lib/scraping/cruces";
 import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { cargarReferencias } from "@/lib/scraping/referencias";
+import { sincronizarReferentes } from "@/lib/scraping/sincronizar-referentes";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const RUTA = "/scraping-proveedores";
@@ -34,7 +35,7 @@ function cifras(formData: FormData): { ordenes: number; productos: number; drops
   return { ordenes, productos, dropshippers };
 }
 
-/** «Agregar proveedor»: lo guarda con sus cifras de hoy y deja pedida su primera búsqueda completa. */
+/** «Agregar proveedor»: lo guarda con sus cifras de hoy y trae sus productos de la última lectura del catálogo de su país (29 dic 2026). */
 export async function agregarProveedor(formData: FormData): Promise<{ error?: string }> {
   const usuario = await requireModuloEscritura("scraping-proveedores");
   const nombre = String(formData.get("nombre") ?? "").trim().slice(0, 200);
@@ -54,7 +55,7 @@ export async function agregarProveedor(formData: FormData): Promise<{ error?: st
     .single();
   if (error || !prov) return { error: error?.message ?? "No se pudo guardar el proveedor." };
   await supabase.from("scraping_proveedor_registros").insert({ proveedor_id: prov.id, ...c, creado_por: usuario.id });
-  await supabase.from("scraping_busquedas").insert({ proveedor_id: prov.id, estado: "pendiente", pedida_por: usuario.id });
+  await sincronizarReferentes(supabase, enlace.pais, prov.id);
   await registrarAuditoria({ accion: "agregar_proveedor_scraping", entidad: "scraping_proveedores", entidadId: prov.id, detalle: nombre });
   revalidatePath(RUTA);
   return {};
@@ -96,19 +97,6 @@ export async function marcarYaLoTenemos(id: string, marcar: boolean, motivo: str
     entidadId: id,
     detalle: `${p.nombre}${marcar && texto ? ` · ${texto}` : ""}`,
   });
-  revalidatePath(RUTA);
-  return {};
-}
-
-/** «Buscar ahora»: deja pedida una búsqueda completa (la corre el equipo con la sesión de Dropi). */
-export async function pedirBusqueda(proveedorId: string): Promise<{ error?: string }> {
-  const usuario = await requireModuloEscritura("scraping-proveedores");
-  if (!UUID.test(proveedorId)) return { error: "Proveedor no válido." };
-  const supabase = createServiceClient();
-  const { data: abierta } = await supabase.from("scraping_busquedas").select("id").eq("proveedor_id", proveedorId).in("estado", ["pendiente", "corriendo"]).limit(1).maybeSingle();
-  if (abierta) return { error: "Ya hay una búsqueda pedida para este proveedor." };
-  const { error } = await supabase.from("scraping_busquedas").insert({ proveedor_id: proveedorId, estado: "pendiente", pedida_por: usuario.id });
-  if (error) return { error: error.message };
   revalidatePath(RUTA);
   return {};
 }
