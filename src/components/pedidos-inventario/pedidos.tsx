@@ -742,8 +742,8 @@ function FilasPedido({
           {p.archivadoEn ? "Sacar del archivo" : "Archivar pedido"}
         </button>
       )}
-      {/* Deshacer una recepción confirmada mueve inventario: solo inventario. Las de antes no lo mueven y las puede deshacer cualquiera de los dos lados. */}
-      {puedeEscribir && puedeDeshacerEntrega(p.estado) && !p.archivadoEn && (enInventario || !porConfirmar) &&
+      {/* Deshacer una recepción: los dos lados (29 dic 2026: despacho confirma y puede descubrir un error). Si hubo confirmación mueve inventario con traslados de reversa. */}
+      {puedeEscribir && puedeDeshacerEntrega(p.estado) && !p.archivadoEn &&
         (deshaciendo ? (
           <div className="flex flex-col gap-1.5 rounded-md bg-muted p-2">
             <span className="text-xs">¿Volver este pedido a «Enviado»? {porConfirmar ? "Lo recibido vuelve a sus bodegas con traslados de reversa." : "No cambia el inventario."}</span>
