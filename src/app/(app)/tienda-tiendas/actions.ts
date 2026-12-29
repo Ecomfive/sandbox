@@ -21,7 +21,16 @@ async function soloAdmin() {
   return esAdministrador(usuario) ? usuario : null;
 }
 
-export async function conectarTiendaShopify(tiendaId: string): Promise<{ error?: string; resumen?: string }> {
+/** Lo que el botón necesita para seguir por pasos: si ya terminó, hasta qué fecha llegó la lectura y cuántos pedidos leyó esta pasada. */
+export interface AvanceTienda {
+  error?: string;
+  resumen?: string;
+  completa?: boolean;
+  hasta?: string;
+  leidas?: number;
+}
+
+export async function conectarTiendaShopify(tiendaId: string): Promise<AvanceTienda> {
   if (!(await soloAdmin())) return { error: "Solo un administrador conecta una tienda." };
   if (!UUID.test(tiendaId)) return { error: "Tienda no válida." };
   const supabase = createServiceClient();
@@ -36,13 +45,13 @@ export async function conectarTiendaShopify(tiendaId: string): Promise<{ error?:
     revalidatePath("/tienda-tiendas");
     revalidatePath("/tienda-pedidos");
     const avisos = r.avisos.creados ? `se pidieron ${r.avisos.creados} avisos a Shopify` : "los avisos ya estaban";
-    return { resumen: `${r.tienda} conectada: ${avisos}. ${r.traidos}.${r.completa ? "" : " Falta traer una parte: pulsa «Revisar ahora»."}` };
+    return { resumen: `${r.tienda} conectada: ${avisos}. ${r.traidos}.`, completa: r.completa, hasta: r.hasta, leidas: r.leidas };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo conectar la tienda." };
   }
 }
 
-export async function revisarTiendaShopify(tiendaId: string): Promise<{ error?: string; resumen?: string }> {
+export async function revisarTiendaShopify(tiendaId: string): Promise<AvanceTienda> {
   if (!(await soloAdmin())) return { error: "Solo un administrador revisa la conexión." };
   if (!UUID.test(tiendaId)) return { error: "Tienda no válida." };
   const supabase = createServiceClient();
@@ -64,7 +73,7 @@ export async function revisarTiendaShopify(tiendaId: string): Promise<{ error?: 
     if (avisos) await registrarAuditoria({ accion: "conectar_tienda_shopify", entidad: "tiendas", entidadId: t.id as string, detalle: `${t.nombre}:${avisos} · ${r.texto}` });
     revalidatePath("/tienda-tiendas");
     revalidatePath("/tienda-pedidos");
-    return { resumen: `${r.texto}.${avisos}${r.completa ? "" : " Falta una parte: vuelve a pulsar «Revisar ahora»."}` };
+    return { resumen: `${r.texto}.${avisos}`, completa: r.completa, hasta: r.hasta, leidas: r.leidas };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo revisar la tienda." };
   }

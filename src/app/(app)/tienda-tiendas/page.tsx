@@ -23,7 +23,7 @@ export const metadata = { title: "Tiendas Shopify" };
 
 export const dynamic = "force-dynamic";
 // Traer de Shopify y pasar las uniones a los pedidos puede tardar más de lo normal (sus acciones corren en esta página).
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const ESTADO: Record<Tienda["estado"], { texto: string; tono: "exito" | "aviso" | "neutro" }> = {
   conectada: { texto: "Conectada", tono: "exito" },
