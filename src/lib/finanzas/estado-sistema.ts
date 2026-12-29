@@ -372,6 +372,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1251", que: "Envíos Delivery: Reprogramados y «Recibido en bodega»", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "recibido_bodega_en" } },
   { migracion: "1252", que: "Envíos Delivery: entregas en parte (Entregado, por revisar)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "entrega_parcial" } },
   { migracion: "1253", que: "Envíos Delivery: falta un paquete y recibir el producto de un cambio", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "retiro_recibido" } },
+  { migracion: "1256", que: "WMS: el reemplazo de un paquete perdido también se descuenta", prueba: { tipo: "tabla", nombre: "wms_reemplazos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

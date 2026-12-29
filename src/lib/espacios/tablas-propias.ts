@@ -459,6 +459,7 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "wms_stock",
   "wms_stock_lote",
   "wms_stock_ubicacion",
+  "wms_reemplazos",
   "wms_tienda_bodega",
   "wms_traslado_items",
   "wms_traslados",

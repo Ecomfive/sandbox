@@ -202,6 +202,47 @@ async function lecturasDesde(supabase: SupabaseClient, corte: string): Promise<L
   }
 }
 
+interface FilaPerdida {
+  item_id: string;
+  orden_id: string | null;
+  otras_ordenes?: string[] | null;
+  fecha_despacho: string;
+  falta_en?: string | null;
+  recibido_bodega_en?: string | null;
+}
+
+/**
+ * Las filas de reparto cuyo paquete se perdió con el delivery (ficha «Falta un paquete», migración 1253); con `ordenId`, solo las de ese pedido. Las archivadas
+ * cuentan: la unidad no apareció. Si después llega a bodega, deja de estar perdida. Sin la migración no hay ninguna.
+ */
+async function filasPerdidas(supabase: SupabaseClient, ordenId?: string): Promise<FilaPerdida[]> {
+  try {
+    const filas = await traerTodasLasFilas<FilaPerdida>((a, b) => {
+      const q = supabase.from("mon_despachos").select("item_id, orden_id, otras_ordenes, fecha_despacho, falta_en, recibido_bodega_en").eq("falta_paquete", "perdido");
+      return (ordenId ? q.or(filasDe(ordenId)) : q).order("item_id").range(a, b) as unknown as PromiseLike<{ data: FilaPerdida[] | null; error: { message: string } | null }>;
+    });
+    return filas.filter((f) => !f.recibido_bodega_en);
+  } catch (e) {
+    if (/falta_paquete|recibido_bodega_en/.test(String((e as { message?: string })?.message ?? e))) return [];
+    throw e;
+  }
+}
+
+/** Por pedido, el día del primer viaje en que se perdió: lo que salga después es un reemplazo. Si a esa fila la mueven a otro día, vale el día en que se marcó perdida. */
+function diaPerdido(filas: FilaPerdida[]): Map<string, string> {
+  const por = new Map<string, string>();
+  for (const f of filas) {
+    const marcada = diaPanama(f.falta_en);
+    const dia = marcada && marcada < f.fecha_despacho ? marcada : f.fecha_despacho;
+    for (const id of [f.orden_id, ...(f.otras_ordenes ?? [])]) {
+      if (!id) continue;
+      const antes = por.get(id);
+      if (!antes || dia < antes) por.set(id, dia);
+    }
+  }
+  return por;
+}
+
 /**
  * Lo que dicen el reparto y Servientrega de los pedidos desde el corte: con delivery o guía (asignado), cargado o recogido (salió) y «No salió». Las filas archivadas
  * (quitadas), las canceladas y las de cambios, retiros o complementos no cuentan.
@@ -233,6 +274,8 @@ export async function asignacionesDesde(supabase: SupabaseClient, corte: string)
         .range(a, b) as unknown as PromiseLike<{ data: Fila[] | null; error: { message: string } | null }>,
     ),
   );
+  // El viaje de un reemplazo (después de una pérdida) no es «la salida del pedido»: se descuenta aparte, en `descontarReemplazos`.
+  const perdido = diaPerdido(await filasPerdidas(supabase));
   for (const f of filas) {
     if (esViajeDeCambio(f.forma_pago)) continue;
     for (const id of [f.orden_id, ...(f.otras_ordenes ?? [])]) {
@@ -240,7 +283,8 @@ export async function asignacionesDesde(supabase: SupabaseClient, corte: string)
       const a = de(id);
       a.deliveryDias.push(f.fecha_despacho);
       if (f.recibido_bodega_en) a.recibido = true;
-      if (salioEnReparto(f, hoy)) salio(a, f.fecha_despacho);
+      const dePerdida = perdido.get(id);
+      if (salioEnReparto(f, hoy) && !(dePerdida && f.fecha_despacho > dePerdida)) salio(a, f.fecha_despacho);
     }
   }
   // Vienen de la más vieja a la más nueva: se queda la última de cada clase.
@@ -440,6 +484,10 @@ const filasDe = (ordenId: string) => `orden_id.eq.${ordenId},otras_ordenes.cs.{$
  * `exceptoItemId`: la fila que se está quitando. Devuelve el error, o null.
  */
 export async function devolverSalida(supabase: SupabaseClient, ordenId: string, exceptoItemId?: string): Promise<string | null> {
+  const perdidas = await filasPerdidas(supabase, ordenId).catch(() => null);
+  if (!perdidas) return "No se pudo revisar el reparto: el inventario quedó como estaba.";
+  // Lo que se perdió con el delivery no vuelve, aunque se archive su fila: de ese pedido solo puede volver un reemplazo.
+  if (perdidas.length) return devolverReemplazos(supabase, ordenId, new Set(perdidas.map((f) => f.item_id)), exceptoItemId);
   const { data: o } = await supabase.from("ven_ordenes").select("id, numero, unidad_id, fase, stock_descontado").eq("id", ordenId).maybeSingle();
   const orden = o as { id: string; numero: string; unidad_id: string; fase: string | null; stock_descontado: boolean | null } | null;
   if (!orden?.stock_descontado || orden.fase === "entregada") return null;
@@ -553,6 +601,7 @@ export async function conciliarSalidasVenta(supabase: SupabaseClient, unidadId?:
         if (!unidadId && t.modo === "sombra" && WMS_ACTIVO_DESDE === null && (await revisadaHacePoco(supabase, t.unidadId))) continue;
         await conciliarTienda(supabase, t, r);
         await recibirDevolucionesPendientes(supabase, t, r);
+        await descontarReemplazos(supabase, t, r);
       } catch (e) {
         r.errores.push(`${t.nombre}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -735,4 +784,117 @@ async function recibirDevolucionesPendientes(supabase: SupabaseClient, t: Tienda
       if (d.error) r.errores.push(d.error);
     }
   }
+}
+
+// El reemplazo de un paquete perdido (29 dic 2026): sale otra unidad del mismo pedido. `wms_reemplazos` (migración 1256) dice qué fila de reparto ya se descontó;
+// sus movimientos llevan la referencia «Shopify N · reemplazo <fila>».
+
+const referenciaDeReemplazo = (numero: string, itemId: string) => `${numero} · reemplazo ${itemId}`;
+
+type FilaViva = { item_id: string; estado: string | null; forma_pago: string | null; fecha_despacho: string; recibido_bodega_en?: string | null };
+
+/** Las filas de reparto sin archivar y con delivery de un pedido. */
+async function filasVivas(supabase: SupabaseClient, ordenId: string): Promise<FilaViva[]> {
+  return conRecibido(async (recibido) => {
+    const { data, error } = await supabase.from("mon_despachos").select(`item_id, estado, forma_pago, fecha_despacho${recibido}`).eq("clase", "ciudad").or(filasDe(ordenId)).is("archivado_en", null).not("courier", "is", null);
+    if (error) throw error;
+    return (data ?? []) as unknown as FilaViva[];
+  });
+}
+
+/**
+ * Resta del físico la unidad de cada reemplazo que ya salió. Solo con el descuento encendido. Un reemplazo por cada pérdida: si el mismo paquete pasa a otra fila
+ * (reprogramado sin haber vuelto a bodega) no se resta otra vez. `activoDesde` existe para las pruebas.
+ */
+export async function descontarReemplazos(supabase: SupabaseClient, t: TiendaConBodega, r: ResumenConciliacion, activoDesde: string | null = WMS_ACTIVO_DESDE): Promise<void> {
+  if (!activoDesde) return;
+  const perdidas = await filasPerdidas(supabase);
+  const perdido = diaPerdido(perdidas);
+  if (!perdido.size) return;
+  const hoy = diaPanama(new Date().toISOString());
+  const ordenes: { id: string; numero: string }[] = [];
+  for (const parte of trozos([...perdido.keys()], 80)) {
+    const { data, error } = await supabase.from("ven_ordenes").select("id, numero").eq("unidad_id", t.unidadId).neq("fase", "cancelada").in("id", parte);
+    if (error) throw new Error(error.message);
+    ordenes.push(...((data ?? []) as { id: string; numero: string }[]));
+  }
+  for (const o of ordenes) {
+    const fuera = (await filasVivas(supabase, o.id)).filter((f) => f.fecha_despacho > perdido.get(o.id)! && f.fecha_despacho >= activoDesde && salioEnReparto(f, hoy));
+    if (!fuera.length) continue;
+    const { data: hechos, error: eHechos } = await supabase.from("wms_reemplazos").select("item_id").eq("orden_id", o.id);
+    if (eHechos) {
+      r.errores.push(`${o.numero}: no se pudo descontar su reemplazo (${eHechos.message})`);
+      continue;
+    }
+    const contadas = new Set(((hechos ?? []) as { item_id: string }[]).map((h) => h.item_id));
+    const cupo = perdidas.filter((p) => p.orden_id === o.id || (p.otras_ordenes ?? []).includes(o.id)).length - contadas.size;
+    const nuevos = fuera.filter((f) => !contadas.has(f.item_id)).sort((a, b) => a.fecha_despacho.localeCompare(b.fecha_despacho) || a.item_id.localeCompare(b.item_id)).slice(0, Math.max(0, cupo));
+    if (!nuevos.length) continue;
+    const lineas = (await lineasDe(supabase, [o.id])).get(o.id) ?? [];
+    const ctx = await cargarContexto(supabase, t.bodegaId, lineas);
+    if (!lineas.length || lineas.some((l) => !l.skuMaestroId) || combosSinComponentes(lineas, ctx.maestros, ctx.componentes).length) {
+      r.errores.push(`${o.numero}: no se pudo descontar su reemplazo, tiene un producto sin vincular.`);
+      continue;
+    }
+    const unidades = repartirEnProductos(lineas, ctx.maestros, ctx.componentes);
+    const bases = basesDeConteo(ctx.baseConteo, t.desde, activoDesde).descontar;
+    for (const f of nuevos) {
+      const { error } = await supabase.from("wms_reemplazos").insert({ orden_id: o.id, item_id: f.item_id });
+      if (error) {
+        // 23505 = esa fila ya se descontó.
+        if (error.code !== "23505") r.errores.push(`${o.numero}: no se pudo descontar su reemplazo (${error.message})`);
+        continue;
+      }
+      // Igual que cualquier salida: solo lo que salió después del último conteo del producto.
+      const aplicar = separarPorConteo(unidades, f.fecha_despacho, bases).aplicar;
+      const res = await aplicarUnidades(supabase, t.bodegaId, referenciaDeReemplazo(o.numero, f.item_id), aplicar, ctx.maestros, ["reserva", "despacho"]);
+      if (res.error) {
+        if (res.movidos === 0) await supabase.from("wms_reemplazos").delete().eq("orden_id", o.id).eq("item_id", f.item_id);
+        r.errores.push(`${o.numero} (reemplazo): ${res.error}`);
+      } else if (aplicar.length) r.descontadas++;
+    }
+  }
+}
+
+/** Devuelve al físico los reemplazos que ya no están fuera: quitados de la carga, archivados o recibidos en bodega. Devuelve el error, o null. */
+async function devolverReemplazos(supabase: SupabaseClient, ordenId: string, perdidas: Set<string>, exceptoItemId?: string): Promise<string | null> {
+  const { data: hechos, error } = await supabase.from("wms_reemplazos").select("item_id").eq("orden_id", ordenId);
+  // Sin la migración 1256 nunca se descontó un reemplazo.
+  if (error) return /wms_reemplazos/.test(error.message) ? null : "No se pudo revisar el reemplazo: el inventario quedó como estaba.";
+  if (!hechos?.length) return null;
+  const { data: o } = await supabase.from("ven_ordenes").select("numero, unidad_id").eq("id", ordenId).maybeSingle();
+  const orden = o as { numero: string; unidad_id: string } | null;
+  if (!orden) return null;
+  const tienda = (await tiendasConBodega(supabase)).find((t) => t.unidadId === orden.unidad_id);
+  if (!tienda) return null;
+  const vivas = await filasVivas(supabase, ordenId).catch(() => null);
+  if (!vivas) return "No se pudo revisar el reparto: el inventario quedó como estaba.";
+  const hoy = diaPanama(new Date().toISOString());
+  for (const { item_id } of hechos as { item_id: string }[]) {
+    // Un reemplazo que también se perdió no vuelve.
+    if (perdidas.has(item_id) || vivas.some((f) => f.item_id === item_id && f.item_id !== exceptoItemId && salioEnReparto(f, hoy))) continue;
+    const movido = await movidoDelPedido(supabase, tienda.bodegaId, orden.numero);
+    if ("error" in movido) return movido.error;
+    const referencia = `Shopify ${referenciaDeReemplazo(orden.numero, item_id)}`;
+    const { data: soltado } = await supabase.from("wms_reemplazos").delete().eq("orden_id", ordenId).eq("item_id", item_id).select("item_id");
+    if (!soltado?.length) continue;
+    for (const [, x] of netoPorSkuYLote(movido.filas.filter((f) => f.referencia === referencia || f.referencia.startsWith(`${referencia} · `)))) {
+      if (x.n <= 0) continue;
+      const { error: e } = await supabase.rpc("wms_registrar_movimiento", { p_sku: x.sku, p_bodega: tienda.bodegaId, p_tipo: "entrada", p_cantidad: x.n, p_origen: "pedido", p_referencia: referencia, p_motivo: "El reemplazo volvió o no salió", ...(x.lote ? { p_lote: x.lote } : {}) });
+      if (e) return `No se pudo devolver al inventario el reemplazo del pedido ${orden.numero}: revisar a mano (${e.message}).`;
+    }
+  }
+  return null;
+}
+
+/** Lo que sigue fuera por producto y lote (positivo = bajado y sin devolver). */
+function netoPorSkuYLote(filas: { sku: string; lote: string | null; fisico: number }[]): Map<string, { sku: string; lote: string | null; n: number }> {
+  const neto = new Map<string, { sku: string; lote: string | null; n: number }>();
+  for (const f of filas) {
+    const clave = `${f.sku}|${f.lote ?? ""}`;
+    const x = neto.get(clave) ?? { sku: f.sku, lote: f.lote, n: 0 };
+    x.n -= f.fisico;
+    neto.set(clave, x);
+  }
+  return neto;
 }
