@@ -21,18 +21,23 @@ export interface PrecioDeCampo {
 /** El bloque del precio de un «Producto NN», o null si el texto no lo trae. */
 export function precioDeCampoLilibot(texto: string | null | undefined): PrecioDeCampo | null {
   const t = (texto ?? "").replace(/\s+/g, " ");
-  const m = t.match(/Precio:?[\s\S]*?(?=_{5,}|$)/i);
+  // El bloque termina en la línea de guiones bajos o, si el campo no la trae (Producto 11), donde empieza la descripción. Si no se encuentra dónde termina, no se adivina.
+  const m = t.match(/Precio:?[\s\S]*?(?=_{5,}|📋|Descripci[oó]n completa)/i);
   if (!m) return null;
   const bloque = m[0].trim();
+  if (bloque.length > 300) return null;
   const monto = bloque.match(/(\d[\d.,]*(?:\s\d{2})?)\s*bs\b/i);
   return { bloque, precio: monto ? monto[1].replace(/\s+/g, "") : null };
 }
 
 /** El nombre del producto de un campo: lo que sigue a «Nombre del producto:» o, si no está, el comienzo del texto. */
 export function nombreDeCampoLilibot(texto: string | null | undefined): string {
-  const t = (texto ?? "").replace(/\s+/g, " ").trim();
-  const m = t.match(/Nombre del producto:\s*(.+?)(?=\s(?:Un|Una|Este|Esta|Ideal|Fórmula|Descubre|Ejercita|Herramienta|Fragancia|Suplemento premium)\b|$)/);
+  const crudo = (texto ?? "").trim();
+  // Si el campo trae saltos de línea, el nombre es la primera línea; si no, se corta donde empieza la descripción.
+  const primera = crudo.split(/\r?\n/).map((x) => x.trim()).find(Boolean) ?? "";
+  const t = (primera && primera.length <= 160 ? primera : crudo).replace(/\s+/g, " ").trim();
+  const m = t.match(/Nombre del producto:\s*(.+?)(?=\s(?:Un|Una|Este|Esta|El|La|Ideal|Fórmula|Descubre|Ejercita|Herramienta|Fragancia|Suplemento premium|Potente|¡?Alivio)\b|$)/);
   const oracion = m ? null : t.match(/^(.+?[!?.])\s+(?=[A-ZÁÉÍÓÚÑ¡¿])/);
-  const base = (m ? m[1] : (oracion ? oracion[1] : t)).replace(/^[^\p{L}\p{N}]+/u, "").replace(/[^\p{L}\p{N}.)»”"™®!?]+$/u, "");
+  const base = (m ? m[1] : (oracion ? oracion[1] : t)).replace(/^[^\p{L}\p{N}]+/u, "").replace(/[^\p{L}\p{N}.)»”"™®!?+]+$/u, "");
   return base.length > 90 ? `${base.slice(0, 87)}…` : base;
 }
