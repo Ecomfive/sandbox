@@ -62,10 +62,10 @@ export async function etiquetasDe(supabase: SupabaseClient, filas: FilaACruzar[]
   return new Map(claves.flatMap((f) => (de.get(f.tuwinner_clave!) ? [[f.id, de.get(f.tuwinner_clave!)!] as const] : [])));
 }
 
-/** Vuelve a comparar las filas con todo lo nuestro. Sin la migración 1261 sale igual, sin lo decidido a mano. */
-export async function cruzarFilas(supabase: SupabaseClient, filas: FilaACruzar[]): Promise<{ indices: IndicesCruce; de: Map<string, CruceDeFila> }> {
+/** Vuelve a comparar las filas con todo lo nuestro. Sin la migración 1261 sale igual, sin lo decidido a mano. `yaCargando`: lo nuestro, si la pantalla ya lo pidió junto con sus otros datos. */
+export async function cruzarFilas(supabase: SupabaseClient, filas: FilaACruzar[], yaCargando?: Promise<IndicesCruce>): Promise<{ indices: IndicesCruce; de: Map<string, CruceDeFila> }> {
   const [crudos, propias, etiquetas, guardadosR] = await Promise.all([
-    cargarIndicesCruce(supabase),
+    yaCargando ?? cargarIndicesCruce(supabase),
     propiasDe(supabase, filas),
     etiquetasDe(supabase, filas),
     supabase.from("wms_seleccion_productos").select("id, cruce").in("id", filas.map((f) => f.id)).not("cruce", "is", null),

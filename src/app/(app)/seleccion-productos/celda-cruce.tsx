@@ -1,7 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -38,11 +37,15 @@ const motivoDe = (c: NonNullable<CruceDeFila["cruce"]>) => (c.tipo === "test" ? 
  */
 export function CeldaCruce({ fila, puedeEscribir, alQuitar }: { fila: FilaSeleccion; puedeEscribir: boolean; alQuitar: (motivo: string) => void }) {
   const { mostrarToast } = useToast();
-  const router = useRouter();
   const [abierto, setAbierto] = useState(false);
   const [pendiente, iniciar] = useTransition();
   const [haciendo, setHaciendo] = useState<"ia" | "otro" | null>(null);
   const boton = useRef<HTMLButtonElement>(null);
+  // El foco entra en el panel al abrirlo: así Escape lo cierra y el teclado llega a sus botones.
+  const contenido = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (abierto) contenido.current?.focus({ preventScroll: true });
+  }, [abierto]);
   const x = fila.cruce;
   if (!x || fila.estado === "descartado") return <span className="text-muted-foreground">—</span>;
   const c = x.cruce;
@@ -56,7 +59,6 @@ export function CeldaCruce({ fila, puedeEscribir, alQuitar }: { fila: FilaSelecc
       setHaciendo(null);
       if (r.error) return mostrarToast(r.error, "destructive");
       if (listo) mostrarToast(listo);
-      router.refresh();
     });
   };
 
@@ -76,8 +78,11 @@ export function CeldaCruce({ fila, puedeEscribir, alQuitar }: { fila: FilaSelecc
         {!c && x.ia && x.ia.veredicto !== "otro" && <span className="text-xs font-semibold text-privado">{VEREDICTO[x.ia.veredicto]}</span>}
       </button>
       {abierto && (
-        <PanelCelda ancla={boton} etiqueta={`Comparar ${fila.nombre} con lo nuestro`} alCerrar={() => setAbierto(false)} ancho={380}>
-          <div className="flex flex-col gap-2.5 p-3 text-sm">
+        <PanelCelda ancla={boton} etiqueta={`Comparar ${fila.nombre} con lo nuestro`} alCerrar={(motivo) => {
+            setAbierto(false);
+            if (motivo === "escape") boton.current?.focus();
+          }} ancho={380}>
+          <div ref={contenido} tabIndex={-1} className="flex flex-col gap-2.5 p-3 text-sm outline-none">
             {c ? (
               <>
                 <div className="flex gap-3">
@@ -104,12 +109,12 @@ export function CeldaCruce({ fila, puedeEscribir, alQuitar }: { fila: FilaSelecc
               <div className="flex flex-wrap gap-1.5">
                 {c && (
                   <>
-                    <Button type="button" className="!px-2.5 !py-1 text-xs" disabled={pendiente} onClick={() => correr("otro", () => marcarEsOtro(fila.id, true), `«${fila.nombre}» quedó como otro producto: ya puede seguir.`)}>
+                    <Button type="button" variant={mismo ? "secondary" : "primary"} className="!px-2.5 !py-1 text-xs" disabled={pendiente} onClick={() => correr("otro", () => marcarEsOtro(fila.id, true), `«${fila.nombre}» quedó como otro producto: ya puede seguir.`)}>
                       {haciendo === "otro" ? "Guardando…" : "Es otro producto"}
                     </Button>
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant={mismo ? "primary" : "secondary"}
                       className="!px-2.5 !py-1 text-xs"
                       disabled={pendiente}
                       onClick={() => {
