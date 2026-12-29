@@ -22,12 +22,15 @@ export const PALABRAS_ENTREGA_RAPIDA = [
 
 /** Estas zonas van SIEMPRE por Zoom, aunque el cliente escriba Caracas, Distrito Capital o Miranda. */
 export const PALABRAS_ZOOM_ESPECIAL = [
-  "Maiquetía", "Catia La Mar", "Caraballeda", "La Guaira Centro", "Los Teques", "Carrizal", "San Antonio de los Altos", "Los Salias", "Valles del Tuy", "Charallave", "Ocumare del Tuy", "Cúa",
+  "Los Teques", "Carrizal", "San Antonio de los Altos", "Los Salias", "Valles del Tuy", "Charallave", "Ocumare del Tuy", "Cúa",
   "Santa Teresa", "Guarenas", "Guatire", "Barlovento", "Higuerote", "Río Chico",
 ];
 
-/** La Guaira (antes Vargas): reparto propio programado. */
-export const PALABRAS_LA_GUAIRA = ["Vargas", "La Guaira"];
+/**
+ * La Guaira (antes Vargas): reparto propio programado. Maiquetía, Catia La Mar, Caraballeda y Macuto se sumaron el 29 dic 2026: el prompt del bot las mandaba por Zoom, pero en el historial de la tienda sus pedidos salieron
+ * con la etiqueta de La Guaira (Catia La Mar 8 de 9 con etiqueta, Caraballeda 6 de 8, Maiquetía 6 de 7). «Catia» sola sigue siendo un sector de Caracas.
+ */
+export const PALABRAS_LA_GUAIRA = ["Vargas", "La Guaira", "Maiquetía", "Catia La Mar", "Caraballeda", "Macuto"];
 
 /** Caracas, el Distrito Capital y los municipios cercanos de Miranda: entrega rápida cuando no se menciona una zona especial de Zoom. */
 export const PALABRAS_CARACAS = ["Caracas", "Distrito Capital", "Miranda", "Hatillo", "El Hatillo"];
@@ -171,6 +174,6 @@ export function geografiaDeVenezuela(): string {
     `- ENTREGA RÁPIDA EN CARACAS («ciudad», solo en Caracas y Distrito Capital; 24 a 48 horas; paga al recibir o por adelantado con pago móvil, efectivo o transferencia): ${PALABRAS_ENTREGA_RAPIDA.join(", ")}.`,
     "- Si piden recibir por MRW: se puede enviar a su oficina MRW más cercana, pero el envío cuesta 4$ y se paga por adelantado junto con el producto; también es «adelantado».",
     "- «Avenida Francisco de Miranda» es una calle, no el estado Miranda. «Avenida Sucre», «Plaza Sucre» y San Juan, San Martín o San José de Caracas son de Caracas aunque Sucre y San Juan también sean nombres de otros lugares: mira el estado.",
-    "- Una dirección completa lleva la zona o el sector, la calle o el edificio con su número y un punto de referencia. En Zoom, además, la oficina Zoom más cercana y la cédula.",
+    "- Una dirección completa lleva un sector, urbanización, parroquia o municipio y una seña concreta (calle, edificio, quinta, local o punto de referencia): el repartidor coordina por teléfono, así que no pidas número de casa ni una segunda referencia si ya trae sector y una seña. Es incompleta si dice solo la ciudad o el estado, solo un número, o un lugar tan general que no se puede ubicar. En Zoom, además, la oficina Zoom más cercana y la cédula.",
   ].join("\n");
 }
