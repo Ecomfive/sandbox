@@ -62,7 +62,7 @@ import {
   type StockInventario,
 } from "@/lib/pedidos-inventario/reglas";
 import { BOTON_PEDIDO, useAccion } from "./comun";
-import { ConfirmarRecepcion, PorBodega, RepartoBodegas, type EnProceso, type Seleccion } from "./envio";
+import { ConfirmarRecepcion, LlegoDeMas, PorBodega, RepartoBodegas, type EnProceso, type Seleccion } from "./envio";
 
 // Pedir a inventario (16 nov 2026, migración 0305; prototipo aprobado https://claude.ai/artifact/ReVGwYZrBG11rmKFUT7V5T): la tabla
 // del Excel que reemplaza (N.º, código, producto, cantidades, fecha, quién, estado, observaciones), con los botones de cada lado.
@@ -742,6 +742,8 @@ function FilasPedido({
           {p.archivadoEn ? "Sacar del archivo" : "Archivar pedido"}
         </button>
       )}
+      {/* Despacho recibió algo que no venía y ya había marcado el pedido como recibido: se anota y se traslada en el acto. */}
+      {puedeEscribir && !enInventario && p.estado === "recibido" && !p.archivadoEn && <LlegoDeMas p={p} opciones={opciones} enBotonSecundario />}
       {/* Deshacer una recepción: los dos lados (29 dic 2026: despacho confirma y puede descubrir un error). Si hubo confirmación mueve inventario con traslados de reversa. */}
       {puedeEscribir && puedeDeshacerEntrega(p.estado) && !p.archivadoEn &&
         (deshaciendo ? (
