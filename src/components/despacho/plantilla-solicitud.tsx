@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { crearSolicitudPlantilla, pedidoParaPlantilla, prepararSubidaPruebas } from "@/app/(app)/despacho-ciudad/cambios/flujo-actions";
+import { filtrarProductosEnvio, mismosDelPedido } from "@/lib/postventa/buscar-producto-envio";
 import { BANCOS, cuentaSolicitud, faltaEnPlantilla, MAX_CAMBIOS_PEDIDO, nombreEtapa, TIPOS_SOLICITUD, type Deduccion, type TipoSolicitud } from "@/lib/postventa/flujo";
 import type { PedidoPlantilla } from "@/lib/postventa/plantilla-datos";
 import { tiendasDePostventa } from "@/lib/postventa/reglas";
@@ -130,15 +131,22 @@ export function PlantillaSolicitud({ hoy, inicial }: { hoy: string; inicial: { o
     saldoMonto: saldoMonto.trim() ? numero(saldoMonto) : null,
     total: cuenta?.total ?? 0,
   };
-  const falta = !pedido ? "Escribe la tienda y el número del pedido." : faltaEnPlantilla(plantilla);
+  const faltaBase = !pedido ? "Escribe la tienda y el número del pedido." : faltaEnPlantilla(plantilla);
+  // Lo escrito en el buscador no cuenta hasta pulsar el producto en la lista: se dice, en vez de repetir «elige lo que se envía» a quien ya escribió.
+  const falta = faltaBase && tipo === "cambio" && !enviar.length && buscarProducto.trim() ? "Escribiste el producto pero falta pulsarlo en la lista para elegirlo." : faltaBase;
   const transferir = tipo === "reembolso" && cuenta ? (pago === "saldo" ? Math.max(0, Math.round((cuenta.total - numero(saldoMonto)) * 100) / 100) : cuenta.total) : 0;
   const sinPermisoTipo = (t: TipoSolicitud) => (pedido && !pedido.entregado ? (pedido.prepagado && t === "reembolso" ? null : "Solo con el pedido entregado") : t === "cambio" && pedido && pedido.cambios >= MAX_CAMBIOS_PEDIDO ? `Ya tiene ${MAX_CAMBIOS_PEDIDO} cambios` : null);
 
   const productosFiltrados = useMemo(() => {
     const q = buscarProducto.trim().toLowerCase();
     if (!pedido || !q) return [];
-    return pedido.productos.filter((p) => p.nombre.toLowerCase().includes(q)).slice(0, 12);
+    return filtrarProductosEnvio(pedido.productos, q);
   }, [buscarProducto, pedido]);
+  const mismos = useMemo(() => (pedido ? mismosDelPedido(pedido.productos, pedido.lineas).filter((p) => !enviar.some((e) => e.varianteId === p.varianteId)) : []), [pedido, enviar]);
+  const elegirEnviar = (varianteId: string) => {
+    setEnviar((es) => (es.some((x) => x.varianteId === varianteId) ? es : [...es, { varianteId, cantidad: 1 }]));
+    setBuscarProducto("");
+  };
 
   const crear = () => {
     setIntento(true);
@@ -282,7 +290,34 @@ export function PlantillaSolicitud({ hoy, inicial }: { hoy: string; inicial: { o
               <div className="flex flex-col gap-2 border-t border-border pt-3">
                 <h3 className="m-0 text-[13px] font-semibold">Lo que se le envía</h3>
                 <p className="m-0 text-xs text-muted-foreground">Mismo producto, otra variante u otro producto del mismo precio de venta, con lo que hay en {pedido.bodega ?? "la bodega"}.</p>
-                <input value={buscarProducto} onChange={(e) => setBuscarProducto(e.target.value)} placeholder="Escribe el producto" aria-label="Buscar el producto que se envía" className={fieldClass} />
+                {mismos.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground">El mismo:</span>
+                    {mismos.map((p) => (
+                      <button key={p.varianteId} type="button" onClick={() => elegirEnviar(p.varianteId)} className={`${chip(false)} max-w-full truncate`}>
+                        {p.nombre}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  value={buscarProducto}
+                  onChange={(e) => setBuscarProducto(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    const primero = productosFiltrados.find((p) => p.disponible === null || p.disponible >= 1);
+                    if (primero) elegirEnviar(primero.varianteId);
+                  }}
+                  placeholder="Busca el producto y púlsalo para elegirlo"
+                  aria-label="Buscar el producto que se envía"
+                  className={fieldClass}
+                />
+                {buscarProducto.trim() && productosFiltrados.length === 0 && (
+                  <p role="status" className="m-0 text-xs text-destructive">
+                    No hay un producto activo con «{buscarProducto.trim().slice(0, 60)}»{pedido.bodega ? ` en ${pedido.bodega}` : ""}. Prueba con una o dos palabras del nombre.
+                  </p>
+                )}
                 {productosFiltrados.length > 0 && (
                   <ul className="m-0 flex max-h-56 list-none flex-col overflow-y-auto rounded-md border border-border p-0">
                     {productosFiltrados.map((p) => {
@@ -292,10 +327,7 @@ export function PlantillaSolicitud({ hoy, inicial }: { hoy: string; inicial: { o
                           <button
                             type="button"
                             disabled={sinStock}
-                            onClick={() => {
-                              setEnviar((es) => (es.some((x) => x.varianteId === p.varianteId) ? es : [...es, { varianteId: p.varianteId, cantidad: 1 }]));
-                              setBuscarProducto("");
-                            }}
+                            onClick={() => elegirEnviar(p.varianteId)}
                             className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground ${anilloFoco}`}
                           >
                             <span>{p.nombre}</span>
