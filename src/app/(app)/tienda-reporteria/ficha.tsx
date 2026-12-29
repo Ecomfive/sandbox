@@ -366,6 +366,11 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
           <span>Total</span>
           <span className="tabular-nums">{dinero(p.total)}</span>
         </p>
+        {p.precioChat && (
+          <p className="m-0 text-xs text-muted-foreground">
+            Precio aprobado por atención al cliente: era {dinero(p.precioChat.original)}, se cobró {dinero(p.precioChat.aprobado)} (−{dinero(p.precioChat.diferencia)}){p.precioChat.motivo ? ` · ${p.precioChat.motivo}` : ""}.
+          </p>
+        )}
       </Bloque>
 
       <Bloque titulo="Salidas" extra={<span className="text-xs text-muted-foreground">{p.costoEnvios !== null && conCostos ? `Envíos ${dinero(p.costoEnvios)}` : ""}</span>}>

@@ -71,6 +71,8 @@ export interface PedidoRep {
   total: number;
   /** Lo que se reembolsó en Shopify, que `total` ya no trae. */
   reembolsadoShopify: number;
+  /** El cliente mostró otro precio y atención al cliente lo aprobó (29 dic 2026): `total` ya es el aprobado; aquí el original, la diferencia y el motivo. */
+  precioChat?: { original: number; aprobado: number; diferencia: number; motivo: string | null } | null;
   confirmadaEn: string | null;
   despachadaEn: string | null;
   entregadaEn: string | null;

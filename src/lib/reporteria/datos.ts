@@ -12,6 +12,7 @@ import { diaEnPanama } from "@/lib/dia-panama";
 import { esDesintegrado, variantesPedido } from "@/lib/monday/columnas";
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { filasMondayDe } from "@/lib/tienda/entregas-monday";
+import { ajusteDePrecio } from "@/lib/despacho/otro-precio";
 import { confirmadoAtc, pagoSinAcreditar } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, nombreComparable, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { pagoConfirmado } from "@/lib/tienda/pago-anticipado";
@@ -116,7 +117,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
   const inicio = `${mes}-01`;
   const [tarifas, monday, guiasDb, postventa, paresOrden, abiertas, volvieron, informesDb, catalogo] = await Promise.all([
     leerTarifas(supabase).catch(() => new Map<string, Tarifas>()),
-    varias(ids, (t) => filasMondayDe(supabase, t, "item_id, orden_id, courier, estado, estado_grupo, fecha_despacho, fecha_entrega, forma_pago, monto_cobrado, comprobantes, causa_rechazo, estado_asesores, actualizado_monday")),
+    varias(ids, (t) => filasMondayDe(supabase, t, "item_id, orden_id, courier, estado, estado_grupo, fecha_despacho, fecha_entrega, forma_pago, monto_cobrado, comprobantes, causa_rechazo, estado_asesores, actualizado_monday, precio_estado, precio_orden_id, precio_original, precio_aprobado, precio_motivo, precio_resuelto_en")),
     varias(ids, (t) => supabase.from("tienda_guias").select("guia, orden_id, numero_pedido, estado, estado_grupo, fecha_emision, fecha_estado, servicio, proceso, ultimo_motivo").in("orden_id", t)),
     varias(ids, (t) => supabase.from("mon_postventa").select("item_id, orden_id, tipos, estado, grupo, retirar, enviar, reembolso, reembolso_texto, motivo, fecha, creado_monday, archivado_en").in("orden_id", t)),
     varias(ids, (t) => supabase.from("conc_pares").select(`orden_id, ${LINEA_BANCO}`).eq("estado", "confirmado").eq("clase", "orden").eq("orden_fuente", "ven_ordenes").in("orden_id", t)),
@@ -224,8 +225,11 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
     const variantes = new Set(variantesPedido(String(o.numero)));
     const informes = cobrosDb.filter((c) => (c.fuente === "servientrega" ? guiasP.some((g) => g.guia === c.referencia) : variantes.has(String(c.orden)) && deEstaTienda(c))).map(informe);
     const estado = String(o.estado_entrega);
-    const total = Number(o.total ?? 0);
-    const reembolsadoShopify = reembolsadoEnShopify({ estadoPago: txt(o.estado_pago), subtotal: Number(o.subtotal ?? 0), envio: Number(o.envio ?? 0), total });
+    const totalShopify = Number(o.total ?? 0);
+    const reembolsadoShopify = reembolsadoEnShopify({ estadoPago: txt(o.estado_pago), subtotal: Number(o.subtotal ?? 0), envio: Number(o.envio ?? 0), total: totalShopify });
+    // «El cliente dice otro precio» (29 dic 2026, Ficha A4): la venta es el monto que aprobó atención al cliente; el original, la diferencia y el motivo quedan aparte.
+    const precioChat = ajusteDePrecio(filasM, id);
+    const total = precioChat ? Math.max(0, Math.round((totalShopify - precioChat.diferencia) * 100) / 100) : totalShopify;
     const entregada = reparto.filter((f) => f.grupo === "entregado").sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""))[0] ?? null;
     const acreditado = !!o.acreditado_en || pagoConfirmado({ estado_pago: o.estado_pago, pago_anticipado_en: o.pago_anticipado_en, acreditado_en: o.acreditado_en, etiquetas });
     const cierre = entregada?.fecha ? (cierreDe.get(`${nombreRepartidor(entregada.courier)}|${entregada.fecha}`) ?? null) : null;
@@ -316,6 +320,7 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
       estado,
       estadoShopify: txt(o.estado_pago),
       total,
+      precioChat,
       reembolsadoShopify,
       confirmadaEn: dia(o.confirmada_en),
       despachadaEn: dia(o.despachada_en ?? o.fecha_envio),
