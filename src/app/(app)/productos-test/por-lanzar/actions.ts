@@ -9,6 +9,8 @@ import { armarCampana, combinarPlan, puertasDeMeta, type Avance } from "@/lib/pr
 import { nombreCampanaTest, requisitosLanzar, urlLanding } from "@/lib/productos-test/por-lanzar";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
+import { frenoDelCruce } from "@/lib/testing/cruce";
+import { cruceDeUna } from "@/lib/testing/cruce-datos";
 import { esApto } from "@/lib/testing/revision-video";
 
 export type ResultadoCrear = { ok: true; termino: boolean; url: string | null } | { ok: false; error: string };
@@ -63,6 +65,12 @@ export async function crearCampanaEnPausa(testId: string, textoAnuncio: string):
   const req = requisitosLanzar({ videosListos: listos.length, videosQueNoSirven: elegidos.length - listos.length, landingUrl, ofertasConPrecio: (ofertasR.data ?? []).filter((o) => o.precio !== null).length });
   // Con la campaña ya pedida se termina lo empezado, aunque después hayan cambiado los videos elegidos.
   if (!previo?.campanaIntento && (!req.listo || !landingUrl)) return no(`Falta: ${req.requisitos.filter((r) => !r.ok).map((r) => r.texto.toLowerCase()).join(" · ")}.`);
+
+  // Lo que se compró o se testeó mientras esperaba tampoco se lanza, salvo que alguien diga que es otro producto.
+  if (!previo?.campanaIntento) {
+    const freno = frenoDelCruce((await cruceDeUna(supabase, sel))?.cruce ?? null);
+    if (freno) return no(freno);
+  }
 
   // El candado: dos personas (o dos clics) no arman la misma campaña a la vez.
   const candado = new Date(inicio).toISOString();

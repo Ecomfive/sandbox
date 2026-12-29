@@ -100,6 +100,45 @@ export async function cargarReferencias(supabase: SupabaseClient): Promise<Indic
 }
 
 /**
+ * Lo que `cargarReferencias` no trae (29 dic 2026, Hernán: no testear algo que ya se trajo). Va aparte para no cambiar los vínculos ni los precios que usan
+ * ese índice. `registrados`: lo que una persona dijo que ya se vendió (la lista de Selección, lo marcado en Tu Winner y lo quitado de Selección porque ya se trajo).
+ * `sueltos`: los pedidos a Shen Zhen, el Filtro de productos y los lotes de costos. Lo que no se pueda leer se omite.
+ */
+export async function cargarOtrasReferencias(supabase: SupabaseClient): Promise<{ registrados: IndiceReferencias; sueltos: IndiceReferencias }> {
+  const [anotados, marcados, quitados, pedidos, filtro, costos] = await Promise.all([
+    traerTodasConError<{ id: string; nombre: string; creado_por_nombre: string | null }>((a, b) => supabase.from("testing_ya_vendidos").select("id, nombre, creado_por_nombre").order("id").range(a, b)),
+    traerTodasConError<{ pais: string; dropi_id: string; nombre: string; comprado_marcado: { por?: string } | null }>((a, b) =>
+      supabase.from("tuwinner_productos").select("pais, dropi_id, nombre, comprado_marcado").not("comprado_marcado", "is", null).order("pais").order("dropi_id").range(a, b),
+    ),
+    traerTodasConError<{ id: string; numero: number; nombre: string }>((a, b) =>
+      supabase.from("wms_seleccion_productos").select("id, numero, nombre").eq("estado", "descartado").in("motivo_descarte", ["Ya lo vendimos", "Ya lo compramos"]).order("id").range(a, b),
+    ),
+    traerTodasConError<{ id: string; producto: string | null; etapa: string | null }>((a, b) => supabase.from("proveedor_pedidos").select("id, producto, etapa").order("id").range(a, b)),
+    traerTodasConError<{ id: string; nombre: string | null }>((a, b) => supabase.from("wms_filtro_productos").select("id, nombre").order("id").range(a, b)),
+    traerTodasConError<{ id: string; producto: string | null }>((a, b) => supabase.from("fin_costos_lotes").select("id, producto").is("excluido_en", null).order("id").range(a, b)),
+  ]);
+  const registrados: Referencia[] = [
+    ...(anotados.error ? [] : (anotados.data ?? [])).map((x) => ({ tipo: "compra" as const, id: `anotado|${x.id}`, nombre: x.nombre, huella: null, detalle: `Vendido sin registro${x.creado_por_nombre ? `, lo anotó ${x.creado_por_nombre}` : ""}` })),
+    ...(marcados.error ? [] : (marcados.data ?? [])).map((x) => ({ tipo: "compra" as const, id: `tuwinner|${x.pais}|${x.dropi_id}`, nombre: x.nombre, huella: null, detalle: `Marcado en Tu Winner${x.comprado_marcado?.por ? ` por ${x.comprado_marcado.por}` : ""}` })),
+    ...(quitados.error ? [] : (quitados.data ?? [])).map((x) => ({ tipo: "compra" as const, id: `seleccion|${x.id}`, nombre: x.nombre, huella: null, detalle: `SEL-${String(x.numero).padStart(4, "0")}, quitado porque ya se trajo` })),
+  ];
+  // El mismo producto sale en muchos pedidos y lotes («… Lote #2, 2000 - ECOM01-0275»): uno por nombre, sin el lote.
+  const vistos = new Set<string>();
+  const sueltos: Referencia[] = [];
+  const agregar = (id: string, crudo: string | null, detalle: string) => {
+    const nombre = (crudo ?? "").replace(/"?\s*lote\s*#.*$/i, "").replace(/\s*-?\s*(ecom\d+|pa|ve|cr|mx)-\d+.*$/i, "").trim();
+    const k = nombre.toLowerCase();
+    if (nombre.length < 3 || vistos.has(k)) return;
+    vistos.add(k);
+    sueltos.push({ tipo: "compra", id, nombre, huella: null, detalle });
+  };
+  for (const p of pedidos.error ? [] : (pedidos.data ?? [])) agregar(`pedido|${p.id}`, p.producto, "Pedido a Shen Zhen");
+  for (const f of filtro.error ? [] : (filtro.data ?? [])) agregar(`filtro|${f.id}`, f.nombre, "Filtro de productos");
+  for (const c of costos.error ? [] : (costos.data ?? [])) agregar(`costo|${c.id}`, c.producto, "Lote en la hoja de costos");
+  return { registrados: indexar(registrados), sueltos: indexar(sueltos) };
+}
+
+/**
  * Prioridad: los productos que aparecen en más de un proveedor de Scraping o en otra fuente de Selección (Drop Killer, Tu
  * Winner, a mano). Devuelve, por id de producto de Scraping y por id de fila de Selección, los nombres de los otros
  * proveedores o fuentes donde está.

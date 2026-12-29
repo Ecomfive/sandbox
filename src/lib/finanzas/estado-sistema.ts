@@ -378,6 +378,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1257", que: "Envíos Delivery: Cierres y Control de envíos con permiso propio", prueba: { tipo: "permiso", nombre: "despacho-ciudad-control" } },
   { migracion: "1258", que: "Tu Winner: «Ya lo compramos», lo marcado a mano como ya comprado", prueba: { tipo: "columna", nombre: "tuwinner_productos", columna: "comprado_marcado" } },
   { migracion: "1259", que: "Envíos Delivery: el cliente dice otro precio (lo aprueba atención al cliente)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "precio_estado" } },
+  { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

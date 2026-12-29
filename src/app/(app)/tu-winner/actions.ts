@@ -1,5 +1,6 @@
 "use server";
 
+import type { CruceGuardado } from "@/lib/testing/cruce";
 import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { paisParaSeleccion } from "@/lib/testing/origen-seleccion-datos";
 import { revalidatePath } from "next/cache";
@@ -96,7 +97,7 @@ export async function fallarLecturaTuWinner(id: string, motivo: string): Promise
  * Llega **Seleccionado**; si ya se testeó, ya está en Producto, ya se compró o ya lo vendemos llega **Descartado** con el motivo (como Scraping). Un ganador
  * ya enviado no se vuelve a crear.
  */
-export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): Promise<{ codigo: string; descartado: boolean } | { error: string }> {
+export async function enviarTuWinnerASeleccion(pais: string, dropiId: string, esOtro = false): Promise<{ codigo: string; descartado: boolean } | { error: string }> {
   const u = await requireModuloEscritura("tu-winner");
   if (!u.modulos.includes("seleccion-productos") || u.modulosSoloLectura.includes("seleccion-productos")) return { error: "Tu rol no puede agregar a Selección de productos." };
   if (!PAISES_TUWINNER.includes(pais as PaisTuWinner) || !/^\d{1,9}$/.test(String(dropiId))) return { error: "Producto no válido." };
@@ -131,7 +132,9 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   // Aparte, porque la columna llega con la migración 1219: sin ella se decide solo por el nombre.
   const { data: foto } = await supabase.from("tuwinner_productos").select("foto_leida").eq("pais", pais).eq("dropi_id", dropiId).maybeSingle();
   const visto = yaTuvimosConFoto(p.nombre as string, (foto?.foto_leida as FotoLeida | null) ?? null, indice);
-  if (visto) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
+  // «Es otro producto» (29 dic 2026, Hernán: lo importante es que no sea el mismo, aunque sirvan para lo mismo): entra con esa decisión guardada.
+  if (visto && esOtro !== true) return { error: `${motivoYaVisto(visto)} Solo van a Selección los que no tenemos.` };
+  const cruce: CruceGuardado | null = visto ? { otro: { nombres: [visto.nombre], por: u.nombre || u.email, por_id: u.id, en: new Date().toISOString() } } : null;
   const { data: fila, error: errCrear } = await supabase
     .from("wms_seleccion_productos")
     .insert({
@@ -151,15 +154,17 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
       notas: `Tu Winner: ${Number(p.ventas_7d ?? 0).toLocaleString("es-PA")} ventas en 7 días · stock ${Number(p.stock ?? 0).toLocaleString("es-PA")} · proveedor ${p.proveedor ?? "—"} · ID Dropi ${dropiId}`,
       tuwinner_clave: clave,
       creado_por: u.id,
+      ...(cruce ? { cruce } : {}),
     })
     .select("id, codigo_fuente")
     .single();
+  if (errCrear && cruce && /cruce/.test(errCrear.message)) return { error: "Falta correr en Supabase la migración 1261." };
   if (errCrear || !fila) return { error: errCrear?.code === "23505" ? "Ese ganador ya está en Selección." : "No se pudo crear la fila en Selección." };
   await registrarAuditoria({
     accion: "crear_seleccion",
     entidad: "wms_seleccion_productos",
     entidadId: fila.id as string,
-    detalle: `${fila.codigo_fuente} · ${p.nombre} (desde Tu Winner ${pais})`,
+    detalle: `${fila.codigo_fuente} · ${p.nombre} (desde Tu Winner ${pais})${visto ? `: es otro producto, no «${visto.nombre}»` : ""}`,
   });
   revalidar();
   revalidatePath("/seleccion-productos");

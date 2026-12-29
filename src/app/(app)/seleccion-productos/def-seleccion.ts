@@ -1,4 +1,5 @@
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
+import type { CruceDeFila } from "@/lib/testing/cruce-datos";
 import { nombreDePais } from "@/lib/testing/origen-seleccion";
 
 /** Una fila de Selección de productos: un candidato que salió de una fuente o se creó a mano. No es un producto de Producto. */
@@ -49,6 +50,8 @@ export interface FilaSeleccion {
   /** De la última lectura de Ads Library con «Guardar videos»: anunciantes activos y días del anuncio más viejo. */
   adsAnunciantes: number | null;
   adsDiasMax: number | null;
+  /** «¿Lo tenemos?»: con qué de lo nuestro coincide hoy; null si no se pudo comparar o está descartado. */
+  cruce: CruceDeFila | null;
 }
 
 export const numeroSeleccion = (n: number) => `SEL-${String(n).padStart(4, "0")}`;
@@ -67,8 +70,14 @@ export const ESTADOS_SELECCION = [
 
 /** «Quitar» de la lista (29 dic 2026, Hernán): por qué se quita. Queda Descartado con ese motivo y se puede devolver. */
 export const MOTIVO_YA_VENDIDO = "Ya lo vendimos";
+export const MOTIVO_YA_COMPRADO = "Ya lo compramos";
+export const MOTIVO_YA_TESTEADO = "Ya lo testeamos";
+/** Con estos, el ganador de Tu Winner queda «Ya comprado». */
+export const YA_SE_TRAJO: readonly string[] = [MOTIVO_YA_VENDIDO, MOTIVO_YA_COMPRADO];
 export const MOTIVOS_QUITAR = [
   { valor: MOTIVO_YA_VENDIDO, etiqueta: MOTIVO_YA_VENDIDO, color: "#1bbc9c" },
+  { valor: MOTIVO_YA_COMPRADO, etiqueta: MOTIVO_YA_COMPRADO, color: "#1bbc9c" },
+  { valor: MOTIVO_YA_TESTEADO, etiqueta: MOTIVO_YA_TESTEADO, color: "#0880EA" },
   { valor: "No es el producto", etiqueta: "No es el producto", color: "#8D8D8D" },
   { valor: "No nos interesa", etiqueta: "No nos interesa", color: "#8D8D8D" },
 ] as const;
@@ -118,6 +127,19 @@ export const DEF_SELECCION: DefTabla<FilaSeleccion> = {
     },
     { id: "origen", etiqueta: "País de origen", tipo: "seleccion", valores: (f) => [nombreDePais(f.origenPais) ?? SIN_VALOR], etiquetaSinValor: "Agregado a mano", agrupable: true },
     { id: "proveedor", etiqueta: "Proveedor", tipo: "texto", valor: (f) => f.proveedor ?? "" },
+    {
+      id: "tenemos",
+      etiqueta: "¿Lo tenemos?",
+      tipo: "seleccion",
+      valores: (f) => [f.cruce?.cruce?.nivel ?? "no"],
+      opciones: () => [
+        { valor: "mismo", etiqueta: "Es el mismo" },
+        { valor: "parecido", etiqueta: "Se parece" },
+        { valor: "no", etiqueta: "No" },
+      ],
+      agrupable: true,
+      ordenGrupos: ["mismo", "parecido", "no"],
+    },
     { id: "categoria", etiqueta: "Categoría", tipo: "seleccion", valores: (f) => [f.categoria ?? SIN_VALOR], etiquetaSinValor: "Sin categoría", agrupable: true },
     { id: "responsable", etiqueta: "Responsable", tipo: "seleccion", valores: (f) => [f.responsableNombre ?? SIN_VALOR], etiquetaSinValor: "Sin responsable", agrupable: true },
     { id: "fechaCaptacion", etiqueta: "Fecha de captación", tipo: "fecha", valor: (f) => f.fechaCaptacion },

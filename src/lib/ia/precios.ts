@@ -24,6 +24,8 @@ const PRECIOS_TEXTO: { patron: RegExp; entrada: number; salida: number }[] = [
   { patron: /opus/i, entrada: 15, salida: 75 },
   { patron: /sonnet/i, entrada: 3, salida: 15 },
   // Gemini de texto y video (el video entra como tokens de entrada, unos 260 por segundo).
+  // Precio oficial del 3.5 Flash-Lite, leído el 29 dic 2026 (los Flash-Lite de antes costaban menos).
+  { patron: /^gemini-3.*flash-lite/i, entrada: 0.3, salida: 2.5 },
   { patron: /^gemini.*flash-lite/i, entrada: 0.1, salida: 0.4 },
   { patron: /^gemini.*flash/i, entrada: 0.3, salida: 2.5 },
   { patron: /^gemini.*pro/i, entrada: 1.25, salida: 10 },

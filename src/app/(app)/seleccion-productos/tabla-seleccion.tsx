@@ -14,11 +14,13 @@ import { AdjuntoIcon, CalendarioIcon, EnlaceIcon, EstadoIcon, GastoIcon, Persona
 import type { NombreFilas } from "@/lib/tabla/pie";
 import { cambiarEstadoSeleccion, devolverASeleccion } from "./actions";
 import { BarraLoteSeleccion } from "./barra-lote-seleccion";
+import { CeldaCruce } from "./celda-cruce";
 import { CrearSeleccionPanel } from "./crear-seleccion-panel";
 import { colorEstadoSeleccion, colorFuente, DEF_SELECCION, etiquetaFuente, MOTIVOS_QUITAR, numeroSeleccion, type FilaSeleccion } from "./def-seleccion";
 import { FichaSeleccion } from "./ficha-seleccion";
 import type { Responsable } from "./formulario-seleccion";
 import { SelectorEstado } from "./selector-estado";
+import { VendidosSinRegistro } from "./vendidos-sin-registro";
 import { VIDEOS_MIN_TEST } from "@/lib/testing/banco-videos";
 
 const NOMBRE: NombreFilas = { singular: "producto", plural: "productos" };
@@ -101,6 +103,7 @@ function columnas(puedeEscribir: boolean, cambiar: (id: string, estado: string) 
       ),
     },
     { id: "origen", label: "Viene de", ocultable: true, render: (f) => <OrigenProducto pais={f.origenPais} proveedor={f.proveedor} /> },
+    { id: "tenemos", label: "¿Lo tenemos?", ocultable: true, render: (f) => <CeldaCruce fila={f} puedeEscribir={puedeEscribir} alQuitar={(motivo) => quitar(f, motivo)} /> },
     // «Quitar» (29 dic 2026, Hernán): cerca del nombre, para verlo sin correr la tabla de lado.
     ...(puedeEscribir
       ? [
@@ -299,7 +302,12 @@ export function TablaSeleccion({
               }
             : undefined
         }
-        accionPrincipal={puedeEscribir ? <CrearSeleccionPanel responsables={responsables} categorias={categorias} /> : undefined}
+        accionPrincipal={
+          <span className="flex items-center gap-2">
+            <VendidosSinRegistro puedeEscribir={puedeEscribir} />
+            {puedeEscribir && <CrearSeleccionPanel responsables={responsables} categorias={categorias} />}
+          </span>
+        }
         ariaLabel="Tablero de selección de productos"
         vacio="Todavía no hay productos para seleccionar. Agrega uno a mano o envíalo desde una fuente."
       />

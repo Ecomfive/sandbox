@@ -14,7 +14,7 @@ import { SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
 import { rutaPropia } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { MarcaComprado } from "@/lib/tuwinner/marca-comprado";
-import { ESTADOS_SELECCION, estadoAlDevolver, etiquetaEstadoSeleccion, MOTIVO_YA_VENDIDO, MOTIVOS_QUITAR } from "./def-seleccion";
+import { ESTADOS_SELECCION, estadoAlDevolver, etiquetaEstadoSeleccion, MOTIVOS_QUITAR, YA_SE_TRAJO } from "./def-seleccion";
 
 const MODULO = "seleccion-productos";
 const ENTIDAD = "wms_seleccion_productos";
@@ -196,7 +196,7 @@ const escribe = (u: { modulos: string[]; modulosSoloLectura: string[] }, m: stri
 
 /**
  * Lo que arrastra quitar o devolver una fila (29 dic 2026): su test sale de «Por lanzar» (Descartado) o vuelve a Pendiente, solo si todavía no tiene campaña; y
- * con «Ya lo vendimos», su ganador de Tu Winner queda «Ya comprado». Lo que el rol no puede modificar no se toca («Por lanzar» igual esconde lo descartado).
+ * con «Ya lo vendimos» o «Ya lo compramos», su ganador de Tu Winner queda «Ya comprado». Lo que el rol no puede modificar no se toca («Por lanzar» igual esconde lo descartado).
  */
 async function arrastrarDescarte(
   supabase: ReturnType<typeof createServiceClient>,
@@ -230,7 +230,7 @@ async function arrastrarDescarte(
   }
   if (!escribe(usuario, "tu-winner")) return;
   const marca: MarcaComprado | null = descartar ? { por: usuario.nombre || usuario.email, por_id: usuario.id, en: new Date().toISOString() } : null;
-  const ganadores = filas.filter((f) => f.tuwinner_clave && (descartar ? motivo : f.motivo_descarte) === MOTIVO_YA_VENDIDO);
+  const ganadores = filas.filter((f) => f.tuwinner_clave && YA_SE_TRAJO.includes((descartar ? motivo : f.motivo_descarte) ?? ""));
   for (const f of ganadores) {
     const [pais, dropiId] = f.tuwinner_clave!.split("|");
     await supabase.from("tuwinner_productos").update({ comprado_marcado: marca }).eq("pais", pais).eq("dropi_id", dropiId);
