@@ -19,6 +19,7 @@ import { AgruparIcon, BuscarIcon, FiltroIcon, PersonaIcon } from "@/lib/nav-icon
 import { useListasEspacio } from "@/components/espacio-contexto";
 import { AsignacionDelivery } from "./asignacion-delivery";
 import { AgregarPedidoManual } from "./agregar-pedido-manual";
+import { CabeceraDia } from "./cabecera-dia";
 import { resumenRepartidor } from "@/lib/despacho/asignacion";
 
 type Agrupar = "dia" | "courier" | "tienda";
@@ -305,6 +306,12 @@ export function TableroDespacho({
       .sort((a, b) => (a.courier ? (b.courier ? a.courier.localeCompare(b.courier) : -1) : 1));
   }, [filas, esCiudad, porRepartidor]);
   const diaVisto = dia ?? hoy;
+  // Los estados del delivery elegido, con su conteo (los botones de arriba de su lista).
+  const conteosVista = useMemo(() => {
+    if (!esCiudad || !porRepartidor || vista === "TODOS") return [];
+    const suyas = filas.filter((f) => (vista === SIN_REPARTIDOR ? !f.courier : f.courier === vista));
+    return ESTADOS_FILTRO.map(([id, nombre]) => ({ id: id as string, nombre: nombre as string, cuantos: suyas.filter((f) => (id === "SIN" ? !f.estado : f.estado === id)).length })).filter((c) => c.cuantos > 0);
+  }, [filas, esCiudad, porRepartidor, vista]);
 
   // El resumen de lo que se ve con todos los filtros juntos: para el cierre y el pago de cada mensajero.
   const resumen = sumasGrupo(visibles);
@@ -474,11 +481,7 @@ export function TableroDespacho({
             Cargar pedidos
           </button>
         )}
-        {esCiudad && porRepartidor && vista !== "TODOS" && (
-          <button type="button" onClick={() => setVista("TODOS")} className={`min-h-9 rounded-md border border-border px-3 text-[13px] font-medium ${anilloFoco}`}>
-            ← Todos los repartidores
-          </button>
-        )}
+
         <label className="relative flex min-w-[12rem] flex-1 items-center sm:max-w-xs">
           <span className="sr-only">Buscar</span>
           <BuscarIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" />
@@ -741,43 +744,26 @@ export function TableroDespacho({
         <AsignacionDelivery key={vista} hoy={diaVisto} courierInicial={vista !== "TODOS" && vista !== SIN_REPARTIDOR ? vista : null} alCerrar={() => setCargando(false)} />
       )}
 
+      {esCiudad && porRepartidor && !archivados && (
+        <CabeceraDia
+          dia={diaVisto}
+          hoy={hoy}
+          deliverys={delDia}
+          elegido={vista === "TODOS" ? null : vista === SIN_REPARTIDOR ? "" : vista}
+          alElegir={(c) => {
+            setEstados([]);
+            setVista(c === null ? "TODOS" : c || SIN_REPARTIDOR);
+          }}
+          alCambiarDia={(d) => router.push(`/despacho-ciudad?desde=${d}&hasta=${d}`)}
+          conteos={conteosVista}
+          estados={estados}
+          alFiltrar={(id) => setEstados((es) => (id === "" || (es.length === 1 && es[0] === id) ? [] : [id]))}
+        />
+      )}
       {elegirRepartidor && (
-        <section aria-label="Repartidores del día" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="m-0 text-base font-bold">Repartidores del {diaTexto(diaVisto)}{diaVisto === hoy ? " · hoy" : ""}</h2>
-            <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-              Ver otro día
-              <input type="date" value={diaVisto} onChange={(e) => e.target.value && router.push(`/despacho-ciudad?desde=${e.target.value}&hasta=${e.target.value}`)} className={fieldClass} />
-            </label>
-          </div>
-          {delDia.length === 0 ? (
-            <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">Nadie tiene pedidos este día. Usa «Cargar pedidos» para asignárselos con la pistola.</p>
-          ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3">
-              {delDia.map((r) => (
-                <button
-                  key={r.courier || "sin"}
-                  type="button"
-                  onClick={() => setVista(r.courier || SIN_REPARTIDOR)}
-                  className={`flex flex-col gap-1.5 rounded-xl border border-primario/30 bg-card p-4 text-left hover:bg-primario-suave ${anilloFoco}`}
-                >
-                  <span className="text-[15px] font-bold">{r.courier || "Sin repartidor"}</span>
-                  <span className="flex gap-3 text-xs text-muted-foreground">
-                    <span>
-                      <b className="text-foreground">{r.asignados}</b> asignados
-                    </span>
-                    <span>
-                      <b className="text-foreground">{r.entregados}</b> entregados
-                    </span>
-                    <span>
-                      <b className="text-foreground">{r.pendientes}</b> pendientes
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+        <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          {delDia.length ? "Escoge un delivery para ver sus pedidos del día, o escribe un número de pedido en el buscador para ver quién lo tiene." : "Nadie tiene pedidos este día. Usa «Cargar pedidos» para asignárselos con la pistola."}
+        </p>
       )}
 
       <div className="grid grid-cols-1 items-start gap-4 min-[1300px]:grid-cols-[minmax(0,1fr)_auto]">

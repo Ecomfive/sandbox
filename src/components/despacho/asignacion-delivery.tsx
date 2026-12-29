@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { useListasEspacio } from "@/components/espacio-contexto";
 import { etiquetasDe } from "@/lib/despacho/etiquetas";
-import { asignarPedido, repartidoresAsignables, type RepartidorAsignable } from "@/app/(app)/despacho-ciudad/asignacion-actions";
+import { asignarPedido, cargaDelDia, quitarDeLaCarga, repartidoresAsignables, separarDelEnvio, unirEnvios, type EnvioDeCarga, type RepartidorAsignable } from "@/app/(app)/despacho-ciudad/asignacion-actions";
 
 type Lectura = { id: number; tono: "ok" | "aviso" | "error"; texto: string };
 const plata = (n: number) => `$${n.toFixed(2)}`;
@@ -27,6 +27,28 @@ export function AsignacionDelivery({ hoy, courierInicial = null, alCerrar }: { h
   const [guardando, iniciar] = useTransition();
   const campo = useRef<HTMLInputElement>(null);
   const cuenta = useRef(0);
+  // Lo que lleva el delivery ese día: uno por envío (los del mismo cliente van juntos), con «Separar», «Quitar» y «Unir».
+  const [carga, setCarga] = useState<EnvioDeCarga[] | null>(null);
+  const [uniendo, setUniendo] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const recargar = (c = courier, d = dia) => {
+    if (!c) return setCarga(null);
+    cargaDelDia(c, d)
+      .then(setCarga)
+      .catch(() => setCarga([]));
+  };
+  useEffect(() => {
+    recargar(courier, dia);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courier, dia]);
+  const accion = (f: () => Promise<{ ok: true } | { error: string }>) =>
+    iniciar(async () => {
+      const r = await f();
+      setAviso("error" in r ? r.error : null);
+      setUniendo(null);
+      recargar();
+      router.refresh();
+    });
 
   useEffect(() => {
     let vivo = true;
@@ -59,9 +81,10 @@ export function AsignacionDelivery({ hoy, courierInicial = null, alCerrar }: { h
             : {
                 id,
                 tono: "ok",
-                texto: `${r.numero}${r.tienda ? ` · ${r.tienda}` : ""}${r.forma ? ` · ${r.forma}` : ""} · cobra ${plata(r.porCobrar)} · envío ${plata(r.coste)}${r.movida ? " (su reparto ya estaba creado: se le pasó)" : ""}`,
+                texto: `${r.numero}${r.tienda ? ` · ${r.tienda}` : ""}${r.forma ? ` · ${r.forma}` : ""} · cobra ${plata(r.porCobrar)}${r.unidoCon ? ` · mismo cliente: va en un envío con ${r.unidoCon}` : ` · envío ${plata(r.coste)}`}${r.movida ? " (su reparto ya estaba creado: se le pasó)" : ""}`,
               };
       setLecturas((ls) => [l, ...ls].slice(0, 60));
+      recargar();
       router.refresh();
       campo.current?.focus();
     });
@@ -173,6 +196,62 @@ export function AsignacionDelivery({ hoy, courierInicial = null, alCerrar }: { h
           </ul>
         </div>
       )}
+
+      {courier && carga && carga.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="m-0 text-[13px] font-semibold">
+              Lleva {carga.length} envío{carga.length === 1 ? "" : "s"} · cobra {plata(carga.reduce((s, e) => s + e.porCobrar, 0))}
+            </h3>
+            <p className="m-0 text-[11px] text-muted-foreground">Los del mismo cliente (teléfono o dirección) se unen solos. «Unir» es para cuando usó otro nombre o teléfono.</p>
+          </div>
+          {uniendo && <p className="m-0 text-xs font-medium text-primario">Elige con cuál envío se une (o toca «Cancelar»).</p>}
+          {aviso && (
+            <p role="alert" className="m-0 text-xs text-destructive">
+              {aviso}
+            </p>
+          )}
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {carga.map((e) => (
+              <li key={e.itemId} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-[13px] ${uniendo === e.itemId ? "border-primario bg-primario-suave" : "border-border"}`}>
+                <span className="font-mono font-semibold">{e.numero}</span>
+                {e.unidos.length > 0 && <span className="rounded bg-primario-suave px-1.5 text-[11px] font-medium text-primario">{e.unidos.length + 1} pedidos, 1 envío</span>}
+                <span className="text-xs text-muted-foreground">
+                  {[e.tienda, e.forma, e.estado ?? "sin estado", `cobra ${plata(e.porCobrar)}`].filter(Boolean).join(" · ")}
+                  {!e.sistema ? " · de Monday" : ""}
+                </span>
+                <span className="ml-auto flex flex-wrap gap-1.5">
+                  {e.unidos.map((u) => (
+                    <button key={u.ordenId} type="button" disabled={guardando} onClick={() => accion(() => separarDelEnvio(e.itemId, u.ordenId))} className={botonChico}>
+                      Separar {u.numero}
+                    </button>
+                  ))}
+                  {uniendo && uniendo !== e.itemId ? (
+                    <button type="button" disabled={guardando} onClick={() => accion(() => unirEnvios(uniendo, e.itemId))} className={botonChico}>
+                      Unir aquí
+                    </button>
+                  ) : uniendo === e.itemId ? (
+                    <button type="button" onClick={() => setUniendo(null)} className={botonChico}>
+                      Cancelar
+                    </button>
+                  ) : (
+                    <button type="button" disabled={guardando} onClick={() => setUniendo(e.itemId)} className={botonChico}>
+                      Unir
+                    </button>
+                  )}
+                  {e.sistema && (!e.estado || e.estado === "RECOLECTADO") && (
+                    <button type="button" disabled={guardando} onClick={() => accion(() => quitarDeLaCarga(e.itemId))} className={botonChico}>
+                      Quitar
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
+
+const botonChico = `min-h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
