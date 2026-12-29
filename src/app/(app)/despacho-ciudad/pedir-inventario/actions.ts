@@ -1120,7 +1120,7 @@ export async function corregirNotaRecibida(envioId: string, nota: unknown): Prom
 
 /**
  * Deshace «Entregado» (23 nov 2026, pedido de Jhokser: se marcó entregado un pedido por error): el pedido vuelve a «Enviado». Si se recibió con confirmación (26 nov 2026) hubo traslados, así que
- * **solo inventario** puede deshacerlo y se hacen los traslados de reversa (`despacho_deshacer_recepcion`, todo o nada), conservando las confirmaciones para corregirlas. En un pedido recibido antes
+ * se hacen los traslados de reversa (desde el 29 dic 2026 también lo puede deshacer despacho, que es quien confirma: descubre un error y corrige) (`despacho_deshacer_recepcion`, todo o nada), conservando las confirmaciones para corregirlas. En un pedido recibido antes
  * de ese cambio no se toca inventario (el traslado se hizo al enviar) y lo puede deshacer inventario o despacho. Queda en la auditoría y le llega el aviso a la otra parte.
  */
 export async function deshacerEntregaPedidoInventario(id: string): Promise<Resultado> {
@@ -1134,7 +1134,6 @@ export async function deshacerEntregaPedidoInventario(id: string): Promise<Resul
     let items = 0;
     let detalle: string;
     if (conEnvios?.length) {
-      if (lado !== "inventario") return { error: "Esa recepción movió inventario: solo la puede deshacer la persona a cargo del inventario." };
       const { data: destino } = await supabase.from("despacho_pedidos_inventario").select("bodega_destino_id").eq("id", id).maybeSingle();
       if (!destino || !(await puedeVerBodega(supabase, u.paisesPermitidos, destino.bodega_destino_id as string))) return { error: "No tienes acceso al país de ese pedido." };
       const { data, error } = await supabase.rpc("despacho_deshacer_recepcion", { p_pedido: id, p_usuario: u.id, p_nombre: nombreDe(u) });
@@ -1163,7 +1162,8 @@ export async function deshacerEntregaPedidoInventario(id: string): Promise<Resul
     }
     await registrarAuditoria({ accion: "deshacer_entrega_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle });
     const aviso = avisoPedido({ numero, items }, nombreDe(u), "entrega_deshecha");
-    if (lado === "inventario") await avisar(supabase, [pedidoPor], u, aviso, "/inventario-despacho/solicitudes");
+    // A la otra parte: si lo deshace inventario, a quien lo pidió (en «Productos nuevos», a despacho); si lo deshace despacho, a quien lo atendía en inventario.
+    if (lado === "inventario") await avisar(supabase, await receptores(supabase, id, pedidoPor as string), u, aviso, "/inventario-despacho/solicitudes");
     else await avisar(supabase, [responsable], u, aviso, "/inventario-pedidos-despacho");
     revalidatePath("/inventario");
     revalidatePath("/inventario/traslados");
@@ -1175,7 +1175,7 @@ export async function deshacerEntregaPedidoInventario(id: string): Promise<Resul
   const deDespacho = await conPermiso(MODULO_DESPACHO, (u) => hacer(u, "despacho"));
   if ("ok" in deDespacho) return deDespacho;
   // Si la persona sí podía y el pedido ya cambió, ese es el error útil; si no podía con ninguno, el de permiso.
-  const util = (e: string) => /ya no está entregado|no válido|Despacho ya no tiene|migración|solo la puede deshacer/.test(e);
+  const util = (e: string) => /ya no está entregado|no válido|Despacho ya no tiene|migración/.test(e);
   return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
 }
 

@@ -59,3 +59,28 @@ export function leerRespuestaPrecio(
 export function porCobrarConAprobado(porCobrar: number | null, original: number, aprobado: number): number {
   return Math.max(0, centavos((porCobrar ?? original) - (original - aprobado)));
 }
+
+/** Lo que la Reportería toma de un precio aprobado: el original, el aprobado, la diferencia y el motivo. */
+export interface AjustePrecio {
+  original: number;
+  aprobado: number;
+  diferencia: number;
+  motivo: string | null;
+}
+
+/**
+ * El precio aprobado de un pedido, de sus filas de Envíos Delivery (la más reciente si se pidió más de una vez). Solo cuenta la fila que pidió el precio
+ * para ESE pedido (`precio_orden_id`): en un envío con dos pedidos, el otro sigue igual.
+ */
+export function ajusteDePrecio(filas: readonly Record<string, unknown>[], ordenId: string): AjustePrecio | null {
+  const aprobadas = filas
+    .filter((f) => f.precio_estado === "aprobado" && String(f.precio_orden_id ?? "") === ordenId && f.precio_aprobado !== null && f.precio_aprobado !== undefined)
+    .sort((a, b) => String(b.precio_resuelto_en ?? "").localeCompare(String(a.precio_resuelto_en ?? "")));
+  const f = aprobadas[0];
+  if (!f) return null;
+  const original = Number(f.precio_original ?? 0);
+  const aprobado = Number(f.precio_aprobado);
+  const diferencia = centavos(original - aprobado);
+  if (!Number.isFinite(diferencia) || diferencia <= 0) return null;
+  return { original, aprobado, diferencia, motivo: (f.precio_motivo as string | null) ?? null };
+}
