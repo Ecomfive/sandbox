@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { gestionarNovedadPedido, reabrirNovedadPedido } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
+import { deshacerEntregaItemPedido, gestionarNovedadPedido, reabrirNovedadPedido } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
 import { FichaStock, type SkuFicha } from "@/app/(app)/inventario/ficha-stock";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
 import type { Novedad } from "@/lib/pedidos-inventario/novedades";
-import { fechaCorta, numeroPedido } from "@/lib/pedidos-inventario/reglas";
+import { fechaCorta, numeroPedido, type PedidoInventario } from "@/lib/pedidos-inventario/reglas";
+import type { OpcionSkuMaestro } from "@/components/ui/selector-sku-maestro";
 import { CapturasGuardadas, CapturasNovedad, useCapturasNovedad } from "./capturas-novedad";
 import { BOTON_PEDIDO, useAccion } from "./comun";
+import { ConfirmarRecepcion } from "./envio";
 
 const num = (n: number) => n.toLocaleString("es-PA");
 
@@ -21,9 +23,18 @@ export function NovedadesPedidos({
   fotos,
   fichas,
   capturas = {},
+  pedidos = {},
+  opciones = [],
+  puedeCorregir = false,
 }: {
   novedades: Novedad[];
+  /** Gestionar la novedad («qué se hizo») es de inventario. */
   puedeEscribir: boolean;
+  /** Despacho (29 dic 2026): corrige lo que confirmó o devuelve la recepción si se equivocó. */
+  puedeCorregir?: boolean;
+  /** Los pedidos de las novedades, por id, para corregir lo que despacho confirmó. */
+  pedidos?: Record<string, PedidoInventario>;
+  opciones?: OpcionSkuMaestro[];
   fotos: Record<string, string>;
   /** Los enlaces de las capturas de lo que se hizo, por su ruta en el almacén. */
   capturas?: Record<string, string>;
@@ -54,7 +65,7 @@ export function NovedadesPedidos({
       ) : (
         <ul className="m-0 flex list-none flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card p-0">
           {lista.map((n) => (
-            <FilaNovedad key={n.itemId} n={n} foto={fotos[n.skuId] ?? null} capturas={capturas} puedeEscribir={puedeEscribir} abrirFicha={fichas?.[n.skuId] ? () => setFicha(n.skuId) : null} />
+            <FilaNovedad key={n.itemId} n={n} foto={fotos[n.skuId] ?? null} fotos={fotos} capturas={capturas} puedeEscribir={puedeEscribir} pedido={puedeCorregir ? (pedidos[n.pedidoId] ?? null) : null} opciones={opciones} abrirFicha={fichas?.[n.skuId] ? () => setFicha(n.skuId) : null} />
           ))}
         </ul>
       )}
@@ -76,7 +87,7 @@ export function NovedadesPedidos({
   );
 }
 
-function FilaNovedad({ n, foto, capturas, puedeEscribir, abrirFicha }: { n: Novedad; foto: string | null; capturas: Record<string, string>; puedeEscribir: boolean; abrirFicha: (() => void) | null }) {
+function FilaNovedad({ n, foto, fotos, capturas, puedeEscribir, pedido, opciones, abrirFicha }: { n: Novedad; foto: string | null; fotos: Record<string, string>; capturas: Record<string, string>; puedeEscribir: boolean; pedido: PedidoInventario | null; opciones: OpcionSkuMaestro[]; abrirFicha: (() => void) | null }) {
   const { ocupado, correr } = useAccion();
   const subidas = useCapturasNovedad(n.itemId);
   const [escribiendo, setEscribiendo] = useState(false);
@@ -126,6 +137,7 @@ function FilaNovedad({ n, foto, capturas, puedeEscribir, abrirFicha }: { n: Nove
         )}
       </div>
       <div className="flex flex-col items-start gap-2 text-sm">
+        {pedido && <CorregirDespacho n={n} p={pedido} fotos={fotos} opciones={opciones} />}
         {n.gestion ? (
           <>
             <span>{n.gestion.texto}</span>
@@ -141,7 +153,7 @@ function FilaNovedad({ n, foto, capturas, puedeEscribir, abrirFicha }: { n: Nove
             )}
           </>
         ) : !puedeEscribir ? (
-          <span className="text-muted-foreground">Por gestionar.</span>
+          <span className="text-muted-foreground">Por gestionar{pedido ? " por inventario" : ""}.</span>
         ) : escribiendo ? (
           <form
             className="flex w-full flex-col gap-2"
@@ -186,5 +198,42 @@ function FilaNovedad({ n, foto, capturas, puedeEscribir, abrirFicha }: { n: Nove
         )}
       </div>
     </li>
+  );
+}
+
+/**
+ * Despacho corrige lo que confirmó (29 dic 2026, pedido de Dinora vía Jhokser: marcó un producto con novedad sin elegir cuál recibió y se descontaba el pedido, no el que llegó). Si todavía no se
+ * recibió, se vuelve a abrir la confirmación de ese pedido (cambiar la cantidad, la nota o «Llegó otro producto»); si ya se recibió, se devuelve la recepción de ese producto (vuelve a «En proceso»,
+ * lo recibido regresa a su bodega con un traslado de reversa) y se confirma otra vez.
+ */
+function CorregirDespacho({ n, p, fotos, opciones }: { n: Novedad; p: PedidoInventario; fotos: Record<string, string>; opciones: OpcionSkuMaestro[] }) {
+  const { ocupado, correr } = useAccion();
+  const [seguro, setSeguro] = useState(false);
+  if (p.estado === "cancelado") return null;
+  const suyos = (p.envios ?? []).filter((e) => e.itemId === n.itemId);
+  if (suyos.some((e) => !e.traslado)) return <ConfirmarRecepcion p={p} fotos={fotos} opciones={opciones} etiqueta="Corregir lo que llegó" />;
+  if (!suyos.length) return null;
+  return seguro ? (
+    <div className="flex flex-col gap-1.5 rounded-md bg-muted p-2">
+      <span className="text-xs">¿Devolver la recepción de este producto? Lo recibido vuelve a su bodega con un traslado de reversa y queda «En proceso» para confirmarlo otra vez.</span>
+      <button
+        type="button"
+        disabled={ocupado}
+        onClick={() => {
+          setSeguro(false);
+          correr(() => deshacerEntregaItemPedido(p.id, n.itemId));
+        }}
+        className={BOTON_PEDIDO.principal}
+      >
+        {ocupado ? "Devolviendo…" : "Sí, devolver"}
+      </button>
+      <button type="button" disabled={ocupado} onClick={() => setSeguro(false)} className={BOTON_PEDIDO.secundario}>
+        No
+      </button>
+    </div>
+  ) : (
+    <button type="button" onClick={() => setSeguro(true)} className={`${BOTON_PEDIDO.deshacer} min-h-11 lg:min-h-9`}>
+      Deshacer recepción
+    </button>
   );
 }

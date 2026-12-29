@@ -657,12 +657,12 @@ async function entregarProducto(u: UsuarioActual, id: string, itemId: string, pa
  * Si ya lo recibió, lo entregado regresa a su bodega con un traslado de reversa por cada bodega (despacho tiene que tener todavía esas unidades) y, si el pedido estaba cerrado, vuelve a «En proceso».
  */
 export async function deshacerEntregaItemPedido(id: string, itemId: string): Promise<Resultado> {
-  return conPermiso(MODULO_INVENTARIO, async (u) => {
+  const hacer = async (u: UsuarioActual, lado: "inventario" | "despacho"): Promise<Resultado> => {
     if (!ES_UUID(id) || !ES_UUID(itemId)) return { error: "Producto no válido." };
     const supabase = createServiceClient();
     const { data: p } = await supabase
       .from("despacho_pedidos_inventario")
-      .select("id, numero, estado, pedido_por, archivado_en, bodega_destino_id, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_entregada)")
+      .select("id, numero, estado, pedido_por, responsable_id, archivado_en, bodega_destino_id, despacho_pedidos_inventario_items(id, sku_id, producto, cantidad_entregada)")
       .eq("id", id)
       .maybeSingle();
     if (!p) return { error: "Ese pedido ya no existe." };
@@ -716,11 +716,23 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
       reabierto = p.estado === "recibido" && !!c?.length;
     }
     await registrarAuditoria({ accion: "deshacer_entrega_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» volvió a En proceso; ${total.toLocaleString("es-PA")} de vuelta a su bodega (${reversas.join(", ")})` });
-    if (reabierto) await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entrega_reabierta", it.producto), "/inventario-despacho/solicitudes");
+    // A la otra parte: si lo devuelve inventario, a quien lo pidió (en «Productos nuevos», a despacho); si lo devuelve despacho, a quien lo atendía en inventario.
+    if (reabierto) {
+      const aviso = avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entrega_reabierta", it.producto);
+      if (lado === "inventario") await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, aviso, "/inventario-despacho/solicitudes");
+      else await avisar(supabase, [p.responsable_id as string | null, ...(await quienesAtienden(supabase))], u, aviso, "/inventario-pedidos-despacho");
+    }
     revalidatePath("/inventario");
     revalidatePath("/inventario/traslados");
     return { ok: true, mensaje: `«${it.producto}» volvió a «En proceso»: ${reversas.join(", ")} lo devolvió a su bodega.` };
-  });
+  };
+  // Desde el 29 dic 2026 también despacho (que confirma y puede descubrir un error), no solo inventario.
+  const deInventario = await conPermiso(MODULO_INVENTARIO, (u) => hacer(u, "inventario"));
+  if ("ok" in deInventario) return deInventario;
+  const deDespacho = await conPermiso(MODULO_DESPACHO, (u) => hacer(u, "despacho"));
+  if ("ok" in deDespacho) return deDespacho;
+  const util = (e: string) => /ya no existe|ya no está|no se puede cambiar|archivado|Despacho ya no tiene|no válido|sistema anterior|No tienes acceso/.test(e);
+  return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
 }
 
 /**

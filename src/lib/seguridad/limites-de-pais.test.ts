@@ -37,6 +37,9 @@ test("Selección: sin ver Panamá se guarda en el país de origen solo si es de 
   assert.equal(dondeSeGuarda(null, "cr", true), "cr");
   assert.equal(dondeSeGuarda(null, "mx", false), null);
   assert.equal(dondeSeGuarda(null, "", true), null);
+  // Un país de origen que no está en Configuración (Ecuador, 29 dic 2026): entra al panel si la persona lo ve.
+  assert.equal(dondeSeGuarda("pa", null, true), "pa");
+  assert.equal(dondeSeGuarda(null, null, true), null);
 });
 
 test("reportes de ventas: solo las tiendas de sus países, y si no se pueden leer, nunca todas", async () => {

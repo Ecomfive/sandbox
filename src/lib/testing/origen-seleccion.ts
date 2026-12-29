@@ -50,4 +50,4 @@ export function unirOrigen(deFuente: Partial<OrigenSeleccion> | undefined, deFil
 }
 
 /** El país con que se guarda una fila de Selección: el del panel si la persona lo ve; si no, el de origen, y solo si también es suyo (null = no se guarda). */
-export const dondeSeGuarda = (panelId: string | null, origenId: string, veOrigen: boolean): string | null => panelId ?? (origenId && veOrigen ? origenId : null);
+export const dondeSeGuarda = (panelId: string | null, origenId: string | null, veOrigen: boolean): string | null => panelId ?? (origenId && veOrigen ? origenId : null);

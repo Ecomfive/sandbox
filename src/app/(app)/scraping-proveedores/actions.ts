@@ -178,9 +178,8 @@ export async function enviarASeleccion(ids: string[]): Promise<{ error?: string;
   for (const p of nuevos) {
     const prov = (Array.isArray(p.scraping_proveedores) ? p.scraping_proveedores[0] : p.scraping_proveedores) as { nombre: string; pais: string; dropi_url: string } | null;
     if (!prov) continue;
-    const pais = paisId.get(prov.pais);
-    if (!pais) return { error: `El país del proveedor (${prov.pais.toUpperCase()}) no está en Configuración › Países.` };
-    const paisSeleccion = await paisParaSeleccion(supabase, usuario.paisesPermitidos, pais);
+    // Un proveedor de un país que no está en Configuración (Ecuador) entra igual: se guarda en el panel de Panamá.
+    const paisSeleccion = await paisParaSeleccion(supabase, usuario.paisesPermitidos, paisId.get(prov.pais.toLowerCase()) ?? null);
     if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
     const { data: codigo, error: errorCodigo } = await supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "scraping_proveedores" });
     if (errorCodigo || !codigo) return { error: "No se pudo dar el código SP. ¿Ya se corrió la migración 0104?" };

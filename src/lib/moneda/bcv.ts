@@ -72,6 +72,22 @@ export async function tasasGuardadas(supabase: SupabaseClient, limite = 10): Pro
   return filas;
 }
 
+export interface TasaDeHoy {
+  tasa: TasaBcv;
+  /** «guardada»: la que guarda el cron en `ven_config`; «pagina»: leída ahora de la página del BCV porque no había ninguna vigente (no se guarda). */
+  origen: "guardada" | "pagina";
+}
+
+/** La tasa que rige hoy: la guardada o, si no hay, la de la página del BCV leída en ese momento. Null si no se consigue ninguna. Nunca lanza. */
+export async function tasaParaHoy(supabase: SupabaseClient): Promise<TasaDeHoy | null> {
+  const { vigente } = tasaVigente(await tasasGuardadas(supabase, 10), hoyEnVenezuela());
+  if (vigente) return { tasa: vigente, origen: "guardada" };
+  const r = await descargarConDetalle(URL_BCV, 800_000, { accept: "text/html", "accept-language": "es" });
+  if ("error" in r) return null;
+  const tasa = leerBcv(new TextDecoder("utf-8").decode(r.bytes));
+  return tasa ? { tasa, origen: "pagina" } : null;
+}
+
 /** Hoy en Venezuela (AAAA-MM-DD). */
 export const hoyEnVenezuela = (): string => new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas" });
 

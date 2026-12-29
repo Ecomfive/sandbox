@@ -25,8 +25,8 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
   const elegido = esEstado(estado) ? estado : null;
   const visibles = elegido ? pedidos.filter((p) => p.estado === elegido) : pedidos;
   const cuenta = contarPorEstado(pedidos);
-  // Novedades (10 dic 2026): solo en Comunicación despacho, mirando también pedidos más viejos y archivados.
-  const deNovedades = modo === "inventario" && !archivados;
+  // Novedades (10 dic 2026): mirando también pedidos más viejos y archivados. Desde el 29 dic 2026 también las ve despacho (para corregir lo que confirmó); gestionarlas sigue siendo de inventario.
+  const deNovedades = !archivados;
   const paraNovedades = deNovedades ? (await cargarPedidos(supabase, { novedades: true })).pedidos : [];
   const novedades = novedadesDe(paraNovedades);
   const verNovedades = deNovedades && estado === "novedades";
@@ -104,7 +104,7 @@ export async function PaginaPedidos({ modo, usuario, estado, archivados = false 
             <TableroPedidos modo={modo} ruta={ruta} cuenta={cuenta} total={pedidos.length} elegido={elegido} novedades={deNovedades ? novedades.filter((n) => !n.gestion).length : null} viendoNovedades={verNovedades} />
           )}
           {verNovedades ? (
-            <NovedadesPedidos novedades={novedades} puedeEscribir={puedeEscribir} fotos={fotos} fichas={fichas} capturas={capturas} />
+            <NovedadesPedidos novedades={novedades} puedeEscribir={modo === "inventario" && puedeEscribir} puedeCorregir={modo === "despacho" && puedeEscribir} pedidos={modo === "despacho" ? Object.fromEntries(paraNovedades.filter((p) => novedades.some((n) => n.pedidoId === p.id)).map((p) => [p.id, p])) : undefined} opciones={opciones} fotos={fotos} fichas={fichas} capturas={capturas} />
           ) : (
           <TablaPedidos pedidos={archivados ? pedidos : visibles} modo={modo} puedeEscribir={puedeEscribir} origenes={bodegas.origenes} stock={stock} fichas={fichas} fotos={fotos} opciones={opciones} hayEnInventario={hayEnInventario} sinConfirmacion={sinConfirmacion} sinEnProceso={sinEnProceso} soloEnProceso={!archivados && elegido === "en_proceso"} reducida={modo === "inventario" && !archivados && (elegido === "en_proceso" || elegido === "recibido")} />
           )}

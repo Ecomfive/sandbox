@@ -24,9 +24,10 @@ export async function paisDelPanel(supabase: SupabaseClient): Promise<{ id: stri
 
 /**
  * El país con el que se guarda algo que entra a Selección: el del panel. Quien tiene los países limitados y no ve Panamá lo guarda en el
- * de origen, para no escribir en un país que no tiene; si el de origen tampoco es suyo, null y no se guarda (28 dic 2026).
+ * de origen, para no escribir en un país que no tiene; si el de origen tampoco es suyo, null y no se guarda (28 dic 2026). `origenId` null = el país de
+ * origen no está en Configuración (Ecuador): solo cuenta el del panel.
  */
-export async function paisParaSeleccion(supabase: SupabaseClient, permitidos: string[] | null, origenId: string): Promise<string | null> {
+export async function paisParaSeleccion(supabase: SupabaseClient, permitidos: string[] | null, origenId: string | null): Promise<string | null> {
   const vePanel = permitidos === null || puedeVerPais(permitidos, PAIS_DEL_PANEL);
   const [panel, veOrigen] = await Promise.all([vePanel ? paisDelPanel(supabase) : null, puedeVerPaisId(supabase, permitidos, origenId)]);
   return dondeSeGuarda(panel?.id ?? null, origenId, veOrigen);
