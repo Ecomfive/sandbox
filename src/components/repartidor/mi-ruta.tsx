@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/lib/despacho/llamadas";
 import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
+import { coincideBusqueda } from "@/lib/despacho/buscar-pedido";
 import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
@@ -43,12 +44,15 @@ export function MiRuta({
   const seMarca = dias.find((d) => d.iso === dia)?.marca ?? false;
   const [pestana, setPestana] = useState<Seccion>("ruta");
   const [llamando, setLlamando] = useState<string | null>(null);
+  // Buscador (29 dic 2026): con texto busca en todos los pedidos del día (en ruta, entregados y no entregados), no solo en la pestaña abierta.
+  const [busqueda, setBusqueda] = useState("");
+  const buscando = busqueda.trim().length > 0;
   const cerrados = resumen.pedidos - resumen.enRuta;
   const avance = resumen.pedidos ? Math.round((cerrados / resumen.pedidos) * 100) : 0;
   const faltaCobrar = pedidos.filter((p) => p.seccion === "ruta").reduce((t, p) => t + (p.porCobrar ?? 0), 0);
   const cuenta = (s: Seccion) => pedidos.filter((p) => p.seccion === s).length;
   const enRuta = ordenarRuta(pedidos.filter((p) => p.seccion === "ruta").map((p) => ({ ...p, corregimiento: p.cliente?.corregimiento ?? null })));
-  const lista = pestana === "ruta" ? enRuta : pedidos.filter((p) => p.seccion === pestana);
+  const lista = buscando ? [...enRuta, ...pedidos.filter((p) => p.seccion !== "ruta")].filter((p) => coincideBusqueda(p, busqueda)) : pestana === "ruta" ? enRuta : pedidos.filter((p) => p.seccion === pestana);
   const esperan = enRuta.filter((p) => grupoRuta(p.llamada) === "espera");
   const ruta = enlaceRuta(esperan.map((p) => ({ direccion: p.cliente?.direccion ?? null, corregimiento: p.cliente?.corregimiento ?? null })));
   const llamados = enRuta.filter((p) => p.llamada).length;
@@ -150,23 +154,56 @@ export function MiRuta({
             <button
               key={p.id}
               type="button"
-              aria-pressed={pestana === p.id}
-              onClick={() => setPestana(p.id)}
-              className={`min-h-9 shrink-0 rounded-full border px-3.5 text-[13px] whitespace-nowrap ${pestana === p.id ? "border-primario bg-primario font-semibold text-white" : "border-[#e3e3e3] bg-white font-medium text-[#3f3f46]"}`}
+              aria-pressed={!buscando && pestana === p.id}
+              onClick={() => {
+                setPestana(p.id);
+                setBusqueda("");
+              }}
+              className={`min-h-9 shrink-0 rounded-full border px-3.5 text-[13px] whitespace-nowrap ${!buscando && pestana === p.id ? "border-primario bg-primario font-semibold text-white" : "border-[#e3e3e3] bg-white font-medium text-[#3f3f46]"}`}
             >
               {p.texto}
             </button>
           ))}
         </nav>
+        <div className="relative">
+          <label htmlFor="buscar-pedido" className="sr-only">
+            Buscar un pedido
+          </label>
+          <svg className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8a35c9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+          <input
+            id="buscar-pedido"
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar: número, producto, cliente, zona o teléfono"
+            className="min-h-10 w-full rounded-xl border border-[#dcc6f3] bg-white pr-9 pl-9 text-[14px] text-[#18181b] outline-none placeholder:text-[#9b9b9b] focus:border-primario"
+          />
+          {buscando && (
+            <button type="button" onClick={() => setBusqueda("")} aria-label="Borrar la búsqueda" className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[#636363]">
+              ×
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col gap-2 px-3.5 pt-2.5 pb-4">
-        {lista.length === 0 && (
+        {buscando && (
+          <p className="m-0 text-xs text-[#636363]" aria-live="polite">
+            {lista.length === 0 ? "Ningún pedido del día coincide con la búsqueda." : `${lista.length} pedido${lista.length === 1 ? "" : "s"} del día (en ruta, entregados y no entregados).`}
+          </p>
+        )}
+        {!buscando && lista.length === 0 && (
           <p className="m-0 rounded-[14px] border border-dashed border-[#dcc6f3] bg-white px-4 py-6 text-center text-sm text-[#636363]">
             {pestana === "ruta" ? (resumen.pedidos ? "No te quedan pedidos en ruta." : "Todavía no tienes pedidos asignados hoy.") : "Nada por aquí todavía."}
           </p>
         )}
-        {pestana === "ruta" && ruta && (
+        {!buscando && pestana === "ruta" && ruta && (
           <a href={ruta.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#dcc6f3] bg-primario-suave text-sm font-bold text-[#5b2386] no-underline">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" />
@@ -178,7 +215,7 @@ export function MiRuta({
         )}
         {lista.map((p) => {
           const tel = telefonoLimpio(p.cliente?.telefono);
-          const orden = pestana === "ruta" && grupoRuta(p.llamada) === "espera" ? esperan.findIndex((x) => x.itemId === p.itemId) + 1 : 0;
+          const orden = !buscando && pestana === "ruta" && grupoRuta(p.llamada) === "espera" ? esperan.findIndex((x) => x.itemId === p.itemId) + 1 : 0;
           const mapa = enlaceMapa(p.cliente?.direccion, p.cliente?.corregimiento);
           const monto = p.seccion === "entregados" ? (p.cobrado ?? p.porCobrar) : p.porCobrar;
           return (
