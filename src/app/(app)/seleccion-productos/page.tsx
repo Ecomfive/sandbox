@@ -10,7 +10,7 @@ import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { ajusteDeTipo, senalesParaPantalla } from "@/lib/testing/senales-ventas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
-import { cruzarFilas } from "@/lib/testing/cruce-datos";
+import { cargarIndicesCruce, cruzarFilas } from "@/lib/testing/cruce-datos";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
 import { ajusteAdsLibrary } from "@/lib/testing/banco-videos";
 import { esApto } from "@/lib/testing/revision-video";
@@ -35,6 +35,9 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
   const { abrir } = await searchParams;
   const usuario = await requireModulo("seleccion-productos");
   const supabase = createServiceClient();
+  // Se pide ya, para que no espere a la lista (el error se atiende abajo, donde se usa).
+  const indicesCruce = cargarIndicesCruce(supabase);
+  indicesCruce.catch(() => null);
   const [panel, visibles] = await Promise.all([paisDelPanel(supabase), idsPaisesPermitidos(supabase, usuario.paisesPermitidos)]);
   // El país donde se testea: de ahí salen las probabilidades y lo que se vende hoy.
   const pais = panel ?? (await getPaisActual(supabase));
@@ -68,12 +71,14 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     // «Buscar 10 videos» (migración 1220): los que se están revisando ahora. Sin la migración, ninguno.
     supabase.from("wms_seleccion_productos").select("id").eq("videos_busqueda->>estado", "procesando").limit(200),
   ]);
-  const [origenes, cruces] = await Promise.all([
+  const [origenes, cruces, senales] = await Promise.all([
     cargarOrigenes(supabase, filasR.data ?? []),
     // «¿Lo tenemos?» (29 dic 2026): se vuelve a comparar cada vez que se abre, porque lo nuestro cambia y las fotos se leen después.
-    cruzarFilas(supabase, (filasR.data ?? []).filter((f) => f.estado !== "descartado"))
+    cruzarFilas(supabase, (filasR.data ?? []).filter((f) => f.estado !== "descartado"), indicesCruce)
       .then((r) => r.de)
       .catch(() => null),
+    // Lo que vende en campañas y lo que han dado los tests, por tipo de producto (23 dic 2026): suma al cálculo de cada candidato y al panel de arriba.
+    cargarSenalesDeVentas(supabase, pais.id).catch(() => null),
   ]);
   const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
   const buscando = new Set((buscandoR.error ? [] : (buscandoR.data ?? [])).map((b) => b.id as string));
@@ -86,8 +91,6 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     videosDe.set(v.seleccion_id, c);
   }
   const tasas = tasasHistoricas(testsHechos.map((t) => ({ estado: t.estado, categoria: t.categoria, oferta: num(t.metrica_oferta) })));
-  // Lo que vende en campañas y lo que han dado los tests, por tipo de producto (23 dic 2026): suma al cálculo de cada candidato y al panel de arriba.
-  const senales = await cargarSenalesDeVentas(supabase, pais.id).catch(() => null);
   const ofertasDe = new Map<string, number>();
   for (const o of ofertasR.data ?? []) ofertasDe.set(o.seleccion_id, (ofertasDe.get(o.seleccion_id) ?? 0) + 1);
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { anilloFoco } from "@/components/ui/field";
@@ -12,7 +11,6 @@ import { agregarVendidos, leerVendidos, quitarVendido, type Vendido } from "./cr
 /** Lo que ya se vendió y no quedó en ninguna compra, venta ni test: se anota una vez y no vuelve a salir como nuevo (29 dic 2026, por el enjuague Hismile). */
 export function VendidosSinRegistro({ puedeEscribir }: { puedeEscribir: boolean }) {
   const { mostrarToast } = useToast();
-  const router = useRouter();
   const [abierto, setAbierto] = useState(false);
   const [lista, setLista] = useState<Vendido[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +29,6 @@ export function VendidosSinRegistro({ puedeEscribir }: { puedeEscribir: boolean 
       if (r.error) return mostrarToast(r.error, "destructive");
       listo();
       await leer();
-      router.refresh();
     });
 
   return (
