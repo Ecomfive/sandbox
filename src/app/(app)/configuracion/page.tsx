@@ -185,7 +185,7 @@ export default async function ConfiguracionPage() {
 
       <div id="lilibot" className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold tracking-tight">Conexión con Lilibot</h2>
-        <ConexionLilibot hayToken={(await tokenLilibot()) !== null} />
+        <ConexionLilibot hayToken={(await tokenLilibot()) !== null} puedeEscribir={puedeEscribir} />
       </div>
 
       <div className="flex flex-col gap-3">
