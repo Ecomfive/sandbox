@@ -114,7 +114,7 @@ export function PaquetesPorRecibir({ filas, puedeEscribir, alMarcoMal }: { filas
                         )}
                       </>
                     ) : f.faltaPaquete === "perdido" ? (
-                      <span className="text-destructive">Perdido · se le descuenta {plata(f.faltaCosto ?? 0)}</span>
+                      <span className="text-destructive">Perdido</span>
                     ) : (
                       <FaltaPaquete fila={f} puedeEscribir={puedeEscribir && f.faltaPaquete !== undefined} alMarcoMal={() => alMarcoMal(f)} />
                     )}
@@ -180,7 +180,7 @@ const opcion = (activa: boolean) =>
 function FaltaPaquete({ fila, puedeEscribir, alMarcoMal }: { fila: FilaTablero; puedeEscribir: boolean; alMarcoMal: () => void }) {
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
-  const [perdido, setPerdido] = useState<{ costo: number; delivery: string } | null>(null);
+  const [perdido, setPerdido] = useState<{ costo: number | null; delivery: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guardando, iniciar] = useTransition();
   const rotulo = fila.faltaPaquete === "lo_trae" ? "Falta: lo trae después" : "Falta el paquete";
@@ -225,7 +225,16 @@ function FaltaPaquete({ fila, puedeEscribir, alMarcoMal }: { fila: FilaTablero; 
       {perdido && (
         <span className="flex flex-wrap items-center justify-end gap-2 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs">
           <span>
-            Lo paga <b>{perdido.delivery}</b>: {plata(perdido.costo)} (costo del producto, según Costos de producto), en su próximo pago semanal. Sigue en Devoluciones para ofrecerle otro envío al cliente.
+            {perdido.costo !== null ? (
+              <>
+                Lo paga <b>{perdido.delivery}</b>: {plata(perdido.costo)} (costo del producto, según Costos de producto), en su próximo pago semanal.
+              </>
+            ) : (
+              <>
+                Lo paga <b>{perdido.delivery}</b>: el descuento lo aplica en Control de envíos quien lleva el pago semanal.
+              </>
+            )}{" "}
+            Sigue en Devoluciones para ofrecerle otro envío al cliente.
           </span>
           <button type="button" disabled={guardando} onClick={() => guardar("perdido")} className={`boton-neon min-h-8 rounded-md px-3 text-xs font-semibold text-white disabled:opacity-50 ${anilloFoco}`}>
             Marcar como perdido
@@ -271,6 +280,7 @@ function ProductoDeCambio({ fila, puedeEscribir }: { fila: FilaTablero; puedeEsc
       <span>{tipoReparto(fila.formaPago) === "RETIRO" ? "Retiro" : "Cambio"}</span>
       {que && <span className="text-xs text-muted-foreground">{que}</span>}
       {esperando && <span className="text-xs text-destructive">{textoNoLoTrajo("se_le_quedo")}: se espera</span>}
+      {fila.recogido === "si" && <span className="text-xs text-muted-foreground">Lo recogió con foto (en los comprobantes de la fila)</span>}
       {ok && <span className="text-xs text-primario">{ok}</span>}
       {puedeEscribir && fila.retiroRecibido !== undefined && !abierto && (
         <button type="button" onClick={() => setAbierto(true)} className={`ml-auto ${botonChico}`}>
@@ -303,6 +313,11 @@ function ProductoDeCambio({ fila, puedeEscribir }: { fila: FilaTablero; puedeEsc
                 {foto && <span className="text-primario">✓ Foto agregada</span>}
               </label>
               <span className="text-xs text-muted-foreground">Pasa a Defectuosos con el pedido, la tienda y la foto. No vuelve al inventario disponible.</span>
+              {fila.recogido === "si" && (
+                <span role="alert" className="text-xs font-semibold text-destructive">
+                  El delivery tomó foto al recogerlo: ábrela en los comprobantes de la fila. Si ahí estaba bueno, decide quién responde antes de guardar.
+                </span>
+              )}
             </>
           )}
           {estado === "bueno" && <span className="text-xs text-muted-foreground">Vuelve al inventario disponible y el retiro queda completo.</span>}

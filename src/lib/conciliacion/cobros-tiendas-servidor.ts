@@ -1,5 +1,6 @@
 // Cobros de tiendas: leer los comprobantes con la IA, acreditar los pedidos y deshacerlo (26 dic 2026). Solo servidor: quien llama ya revisó el permiso.
 
+import { avisarRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { diaEnPanama } from "@/lib/dia-panama";
@@ -192,6 +193,8 @@ export async function acreditarSiguientes(supabase: SupabaseClient, tiendas: rea
         await debe(supabase.from("cob_pedidos").update({ acreditado_en: new Date().toISOString() }).eq("orden_id", ordenId));
         // Lo pagado por adelantado esperaba justo esto: ahora sí lo ve Despacho. Si Shopify no suelta la espera, la carga programada lo reintenta.
         if (o.pago_anticipado_en) await liberarAdelantado(supabase, app, { id: ordenId, numero: String(p.numero), etiquetas: final }, "el pago por adelantado quedó acreditado", quien);
+        // Si ya va hoy en la calle, el delivery recibe «Ya pagó · NO COBRAR» (29 dic 2026, App 7).
+        if (o.pago_anticipado_en) await avisarRepartidor(supabase, ordenId, "pagado", null, quien.nombre);
       } catch (e) {
         fallas++;
         await supabase.from("cob_pedidos").update({ acreditado_error: (e instanceof Error ? e.message : "No se pudo acreditar").slice(0, 300) }).eq("orden_id", ordenId);

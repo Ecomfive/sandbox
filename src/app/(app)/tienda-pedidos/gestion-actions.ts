@@ -1,5 +1,6 @@
 "use server";
 
+import { avisarRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
 import { revalidatePath } from "next/cache";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -319,6 +320,9 @@ export async function gestionarPedidoAtc(ordenId: string, accionCruda: unknown, 
     if (e) aviso = e;
   } else if (accion === "confirmar") await cerrarProgramado(supabase, ctx.orden.id, "recuperado");
   else if (accion === "anular") await cerrarProgramado(supabase, ctx.orden.id, "perdido");
+  // Si el pedido ya va hoy en la calle, le sale un aviso al delivery (29 dic 2026, App 7).
+  if (accion === "anular") await avisarRepartidor(supabase, ctx.orden.id, "anulado", null, quienAnula);
+  else if (fecha && "fecha" in fecha) await avisarRepartidor(supabase, ctx.orden.id, "reprogramado", `${fecha.fecha.slice(8, 10)}/${fecha.fecha.slice(5, 7)}/${fecha.fecha.slice(0, 4)}`, quienAnula);
   return { ok: true, etiquetas: final, texto: linea, ...(aviso ? { aviso } : {}) };
 }
 
@@ -765,6 +769,8 @@ export async function editarDireccionPedido(ordenId: string, direccionCruda: unk
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
   // En la auditoría no va la dirección (es del cliente): solo que se cambió.
   await registrarAuditoria({ accion: "atc_direccion", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: cambió la dirección de envío${enNota ? " (escrita en la nota: Shopify no acepta cambiarla)" : ""}` });
+  // Si el pedido ya va hoy en la calle, le sale un aviso al delivery con la dirección nueva (29 dic 2026, App 7).
+  await avisarRepartidor(supabase, ctx.orden.id, "direccion", texto(leida.direccion, leida.corregimiento), quien);
   // Sin re-armar las pantallas: la que llamó refresca sola (5 dic 2026).
   if (!enNota) return { ok: true, texto: "Dirección cambiada en Shopify." };
   const aviso = enNota.larga ? " Es larga: puede descuadrar el ticket, resúmela si puedes." : enNota.resumida ? " Se resumió para que quepa en el ticket." : "";
@@ -929,6 +935,7 @@ export async function reprogramarPedidoAtc(ordenId: string, fechaCruda: unknown,
   const quien = (ctx.usuario.nombre || ctx.usuario.email || "Alguien").trim();
   await supabase.from("ven_orden_notas").insert({ orden_id: ctx.orden.id, texto: linea, autor: quien });
   await registrarAuditoria({ accion: "atc_programado", entidad: "ven_ordenes", entidadId: ctx.orden.id, detalle: `${ctx.tienda} ${ctx.orden.numero}: ${linea}`.slice(0, 500) });
+  await avisarRepartidor(supabase, ctx.orden.id, "reprogramado", `${fecha.fecha.slice(8, 10)}/${fecha.fecha.slice(5, 7)}/${fecha.fecha.slice(0, 4)}`, quien);
   // Sin re-armar las pantallas: la que llamó refresca sola (5 dic 2026).
   return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
 }

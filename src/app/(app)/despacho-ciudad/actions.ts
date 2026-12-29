@@ -271,6 +271,8 @@ export async function moverFila(itemId: string, destino: string): Promise<Result
   const r = await filaConPermiso(itemId);
   if ("error" in r) return r;
   const { supabase, usuario, fila } = r;
+  // Un paquete perdido (ficha C) no existe: no pasa a otro día. El reemplazo es una fila nueva (así lo reconoce el WMS). Si apareció y se recibió, sí.
+  if (fila.falta_paquete === "perdido" && !fila.recibido_bodega_en) return { error: "Ese paquete está marcado como perdido: no se pasa a otro día. Para mandarle otro al cliente, crea una fila nueva." };
   const set: Record<string, unknown> = sello(usuario);
   let texto: string;
   if (fila.clase === "devolucion") {

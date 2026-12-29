@@ -9,6 +9,7 @@ import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
 import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { MOTIVOS_PARTE, type MotivoParte } from "@/lib/despacho/entrega-parcial";
+import { MOTIVOS_NO_RECOGIDO } from "@/lib/despacho/avisos-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
@@ -114,6 +115,12 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
   const [comentario, setComentario] = useState("");
   const [propina, setPropina] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Cambio o retiro (29 dic 2026, App 6): «¿Te lo entregó?» el producto anterior. Sí, con su foto; no, con el motivo.
+  const recoge = tipo === "CAMBIO" || tipo === "RETIRO";
+  const [recogido, setRecogido] = useState<"si" | "no" | null>(null);
+  const [fotoRecogido, setFotoRecogido] = useState<File | null>(null);
+  const [motivoRecogido, setMotivoRecogido] = useState("");
+  const [otroRecogido, setOtroRecogido] = useState("");
   // Varios pedidos del mismo cliente (29 dic 2026, punto 5): «Entregué todo» o «Entregué solo una parte»; el monto sale de lo que marque.
   const juntos = !tipo && (pedido.pedidosEntrega?.length ?? 0) >= 2 ? pedido.pedidosEntrega! : null;
   const [modo, setModo] = useState<"todo" | "parte">("todo");
@@ -136,6 +143,12 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       mostrarToast(AVISO_VISTA);
       return alCerrar();
     }
+    if (recoge) {
+      if (!recogido) return mostrarToast("Dinos si el cliente te entregó el producto anterior.", "destructive");
+      if (recogido === "si" && !fotoRecogido) return mostrarToast("Toma la foto del producto que recogiste: te protege.", "destructive");
+      if (recogido === "no" && !motivoRecogido) return mostrarToast("Dinos por qué no te lo entregó.", "destructive");
+      if (recogido === "no" && motivoRecogido === "Otro" && otroRecogido.trim().length < 4) return mostrarToast("Escribe por qué no te lo entregó.", "destructive");
+    }
     if (juntos && modo === "parte") {
       if (!quedo.length) return mostrarToast("Marca lo que entregaste. Si no entregaste ninguno, usa «No se entregó».", "destructive");
       if (quedo.length === juntos.length) return mostrarToast("Marcaste todos: elige «Entregué todo».", "destructive");
@@ -151,6 +164,18 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
         for (const p of juntos.filter((x) => !quedo.includes(x.ordenId))) {
           d.set(`resto:${p.ordenId}`, restos[p.ordenId]?.motivo ?? "");
           if (restos[p.ordenId]?.motivo === "otro_dia") d.set(`fecha:${p.ordenId}`, restos[p.ordenId]?.fecha ?? "");
+        }
+      }
+      if (recoge && recogido) {
+        d.set("recogido", recogido);
+        if (recogido === "no") {
+          d.set("motivo_recogido", motivoRecogido);
+          if (motivoRecogido === "Otro") d.set("otro_recogido", otroRecogido.trim());
+        }
+        if (recogido === "si" && fotoRecogido) {
+          const chica = await comprimirFoto(fotoRecogido);
+          if (chica.size > TOPE_SUBIDA) return mostrarToast("La foto pesa demasiado: toma otra o elige una más pequeña.", "destructive");
+          d.set("foto_recogido", chica);
         }
       }
       d.set("forma", pagado ? "previo" : sinCobro ? "sin_cobro" : forma);
@@ -191,6 +216,49 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
         </div>
         <Cerrar alCerrar={alCerrar} />
       </div>
+
+      {recoge && (
+        <section aria-label="El producto anterior" className="flex flex-col gap-2 rounded-xl border border-[#e3e3e3] p-3">
+          <span className="text-xs font-semibold text-[#3f3f46]">El producto anterior: ¿te lo entregó?</span>
+          <div className="grid grid-cols-2 gap-2">
+            {(["si", "no"] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={recogido === r}
+                onClick={() => setRecogido(r)}
+                className={`min-h-12 rounded-xl px-2 text-[14px] font-semibold ${recogido === r ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
+              >
+                {r === "si" ? "Sí, lo tengo" : "No me lo entregó"}
+              </button>
+            ))}
+          </div>
+          {recogido === "si" && (
+            <>
+              <Foto id="foto-recogido" foto={fotoRecogido} alElegir={setFotoRecogido} texto="Foto del producto" tieneGuardadas={0} />
+              <span className="text-xs text-[#636363]">La foto te protege: muestra cómo lo recibiste. Entrégalo a Despacho al volver; si se pierde, se te descuenta el costo del producto.</span>
+            </>
+          )}
+          {recogido === "no" && (
+            <>
+              <span className="text-xs text-[#636363]">¿Por qué?</span>
+              {MOTIVOS_NO_RECOGIDO.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={motivoRecogido === m}
+                  onClick={() => setMotivoRecogido(m)}
+                  className={`min-h-10 rounded-[10px] px-2.5 text-left text-sm font-semibold ${motivoRecogido === m ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
+                >
+                  {m}
+                </button>
+              ))}
+              {motivoRecogido === "Otro" && <input value={otroRecogido} onChange={(e) => setOtroRecogido(e.target.value)} maxLength={200} aria-label="Por qué no te lo entregó" className="min-h-10 rounded-[10px] border border-[#8a8a8a] px-2.5 text-sm" />}
+              <span className="text-xs text-[#636363]">Atención al cliente lo contacta. A ti se te paga el {tipo === "RETIRO" ? "retiro" : "cambio que entregaste"}.</span>
+            </>
+          )}
+        </section>
+      )}
 
       {juntos && (
         <section aria-label="Pedidos de esta entrega" className="flex flex-col gap-2 rounded-xl border border-[#e3e3e3] p-3">

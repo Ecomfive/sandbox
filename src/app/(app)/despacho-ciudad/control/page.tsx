@@ -9,6 +9,8 @@ import { rangoDespacho } from "@/lib/despacho/datos";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
+import { PerdidasPorDescontar } from "@/components/despacho/perdidas-por-descontar";
+import { perdidasPorDescontar, puedeDescontar } from "@/lib/despacho/perdidas-delivery";
 
 export const metadata = { title: "Control de envíos" };
 export const dynamic = "force-dynamic";
@@ -29,7 +31,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
   const jueves = pedida > actual ? actual : pedida;
   const mes = typeof sp.mes === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.mes) ? sp.mes : jueves.slice(0, 7);
   const supabase = createServiceClient();
-  const [control, recibos] = await Promise.all([cargarControl(supabase, jueves), recibosDelMes(supabase, mes)]);
+  const [control, recibos, perdidas] = await Promise.all([cargarControl(supabase, jueves), recibosDelMes(supabase, mes), perdidasPorDescontar(supabase)]);
   if (!control) {
     return (
       <Pagina ancho="ancha">
@@ -61,6 +63,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
       <EncabezadoPagina titulo="Control de envíos" oculto>
         Lo que se le paga a cada delivery en la semana, de jueves a miércoles: se cierra el jueves, se le manda a su app y firma su recibo.
       </EncabezadoPagina>
+      {perdidas && perdidas.length > 0 && <PerdidasPorDescontar perdidas={perdidas} puedeAplicar={puedeDescontar(usuario)} />}
       <ControlEnvios
         jueves={jueves}
         fin={finSemanaPago(jueves)}
