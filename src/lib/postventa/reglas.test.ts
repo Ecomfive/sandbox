@@ -5,7 +5,7 @@ import { efectosDeEstado, etiquetaDe, ESTADOS, formaPagoDespacho, GRUPO_ABIERTOS
 test("cambios: el Estado mueve la solicitud de grupo, como en Monday", () => {
   assert.equal(grupoPorEstado("Hecho"), GRUPO_REALIZADOS);
   assert.equal(grupoPorEstado("Esperando Comprobante de Reembolso"), GRUPO_FINANZAS);
-  assert.equal(grupoPorEstado("Pagado Enviar al Cliente"), GRUPO_ABIERTOS);
+  assert.equal(grupoPorEstado("Pagado Enviar al Cliente"), GRUPO_FINANZAS);
   assert.equal(grupoPorEstado("En Proceso"), null);
   assert.equal(grupoDe("Asuntos de Finanzas"), GRUPO_FINANZAS);
   assert.equal(grupoDe("Cambios/Retiros/Reembolsos/Complementos"), GRUPO_ABIERTOS);

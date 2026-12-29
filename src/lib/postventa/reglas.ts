@@ -91,7 +91,8 @@ export const colorDe = (lista: Etiqueta[], nombre: string | null | undefined): s
 export function grupoPorEstado(estado: string | null | undefined): string | null {
   if (igual(estado, "Hecho")) return GRUPO_REALIZADOS;
   if (igual(estado, "Esperando Comprobante de Reembolso")) return GRUPO_FINANZAS;
-  if (igual(estado, "Pagado Enviar al Cliente")) return GRUPO_ABIERTOS;
+  // 28 dic 2026 (María José): pagado, se queda en Reembolsos hasta que atención al cliente toca «Enviar».
+  if (igual(estado, "Pagado Enviar al Cliente")) return GRUPO_FINANZAS;
   return null;
 }
 
@@ -150,6 +151,8 @@ export interface CasoDiario {
   fecha: string | null;
   notificar: string | null;
   fechaNotificacion: string | null;
+  /** Flujo nuevo (28 dic 2026): con etapa, Asignado no pasa solo a Estancado (Estancado es «Falta información»). */
+  etapa?: string | null;
 }
 
 /**
@@ -160,7 +163,7 @@ export function reglasDelDia(casos: CasoDiario[], hoy: string): { itemId: string
   const manana = new Date(Date.parse(`${hoy}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const salida: { itemId: string; set: Record<string, unknown>; avisos: Aviso[]; texto: string }[] = [];
   for (const c of casos) {
-    if (igual(c.estado, "Asignado") && c.fecha && c.fecha <= manana) {
+    if (igual(c.estado, "Asignado") && !c.etapa && c.fecha && c.fecha <= manana) {
       salida.push({ itemId: c.itemId, set: { estado: "Estancado" }, avisos: [{ a: "responsable", titulo: `Estancado: ${c.nombre}`, texto: "Sigue en Asignado y la fecha es mañana o ya pasó. ¿Lo puedes hacer hoy?" }], texto: "Estado: Asignado → Estancado (regla diaria)" });
     } else if (igual(c.notificar, "Notificar") && c.fechaNotificacion && c.fechaNotificacion < hoy) {
       salida.push({ itemId: c.itemId, set: { notificar: "Estancado" }, avisos: [{ a: "creador", titulo: `Sin avisar al cliente: ${c.nombre}`, texto: "Aún no se le avisó al cliente. Por favor hazlo cuanto antes." }], texto: "Notificar al cliente: Notificar → Estancado (regla diaria)" });

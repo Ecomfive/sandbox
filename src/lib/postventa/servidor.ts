@@ -4,7 +4,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { camposReflejados, despues, reflejarCasoEnMonday } from "../monday/postventa-escribir";
-import { efectosDeEstado, reembolsoSinPagar, reglasDelDia, type Aviso } from "./reglas";
+import { efectosDeEstado, GRUPO_ABIERTOS, GRUPO_FINANZAS, GRUPO_REALIZADOS, reembolsoSinPagar, reglasDelDia, type Aviso } from "./reglas";
+import { esEtapa, estadoMondayDe, etapaDeEstado, listaParaHecho, nombreEtapa, seccionDe, tipoDeSolicitud, type Etapa } from "./flujo";
 import { numeroDiferencia } from "../wms/diferencias";
 import { esEstadoSinRetiro, registrarSinRetiroDeSolicitud } from "../wms/reembolso-sin-retiro";
 import { hoyPanama } from "./datos";
@@ -44,6 +45,8 @@ export async function aplicarEstado(supabase: SupabaseClient, fila: Record<strin
     ? efectosDeEstado({ nombre: String(fila.nombre ?? ""), tipos: (fila.tipos as string[] | null) ?? [], grupo: (fila.grupo as string | null) ?? null, seguimiento: fila.seguimiento as string | null }, nuevo, hoyPanama())
     : { set: { estado: null }, avisos: [], borrarCuenta: false };
   const set: Record<string, unknown> = { ...efectos.set, ...extra, ...selloCaso(autor) };
+  // Flujo nuevo (28 dic 2026): si la solicitud ya tiene etapa, lo que diga Monday la mueve a la que corresponde a esa etiqueta.
+  if (esEtapa(fila.etapa)) set.etapa = etapaDeEstado(nuevo, fila.etapa);
   const { error } = await supabase.from("mon_postventa").update(set).eq("item_id", itemId);
   if (error) return { error: "No se pudo guardar." };
   if (efectos.borrarCuenta) await supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
@@ -61,7 +64,7 @@ export async function aplicarEstado(supabase: SupabaseClient, fila: Record<strin
  * «No se retira aprobado por Administración» (23 dic 2026): el reembolso sin retiro llega solo a Defectuosos → Mermas por aprobar, sin mover inventario, para
  * no registrarlo dos veces. Si no se puede (pedido con varios productos, sin vincular…) se avisa a quien creó la solicitud para que lo registre a mano.
  */
-async function registrarSinRetiro(supabase: SupabaseClient, fila: Record<string, unknown>, autor: Autor) {
+export async function registrarSinRetiro(supabase: SupabaseClient, fila: Record<string, unknown>, autor: Autor) {
   const itemId = String(fila.item_id);
   const r = await registrarSinRetiroDeSolicitud(supabase, fila, autor);
   if (r.creado) await registrarCaso(supabase, itemId, autor, `Reembolso sin retiro registrado en Defectuosos (${numeroDiferencia(r.numero ?? 0)}); llega a Mermas por aprobar.`);
@@ -71,14 +74,84 @@ async function registrarSinRetiro(supabase: SupabaseClient, fila: Record<string,
   }
 }
 
+const GRUPO_DE_SECCION = { reembolsos: GRUPO_FINANZAS, solicitudes: GRUPO_ABIERTOS, realizados: GRUPO_REALIZADOS } as const;
+
+/**
+ * Flujo nuevo (28 dic 2026): pasa la solicitud a otra etapa. Escribe la etapa, la etiqueta y el grupo de Monday que le corresponden (el tablero de Monday
+ * no cambia), lo anota en el registro y avisa. Al quedar Hecho se borran los datos de pago, nunca de un reembolso sin pagar.
+ */
+export async function aplicarEtapa(supabase: SupabaseClient, fila: Record<string, unknown>, etapa: Etapa, autor: Autor, extra: Record<string, unknown> = {}, avisos: Aviso[] = []): Promise<{ error?: string }> {
+  const itemId = String(fila.item_id);
+  const antes = esEtapa(fila.etapa) ? fila.etapa : etapaDeEstado(fila.estado as string | null);
+  const tipos = (fila.tipos as string[] | null) ?? [];
+  const sinPagar = !fila.reembolsado_en && !extra.reembolsado_en && reembolsoSinPagar({ tipos, estado: estadoMondayDe(antes), comprobante: extra.comprobante ?? fila.comprobante });
+  if (etapa === "hecho" && sinPagar) return { error: "Un reembolso queda Hecho solo cuando está pagado." };
+  const grupo = GRUPO_DE_SECCION[seccionDe(etapa)];
+  const set: Record<string, unknown> = { etapa, estado: estadoMondayDe(etapa), grupo, ...extra, ...selloCaso(autor) };
+  // Un cambio, retiro o complemento terminado: atención al cliente le avisa al cliente (en un reembolso ya se le mandó el comprobante).
+  if (etapa === "hecho" && tipoDeSolicitud(tipos) !== "reembolso" && fila.notificar !== "Hecho") {
+    set.notificar = "Notificar";
+    set.fecha_notificacion = hoyPanama();
+  }
+  const { error } = await supabase.from("mon_postventa").update(set).eq("item_id", itemId);
+  if (error) return { error: /column|schema cache/.test(error.message) ? "Falta correr en Supabase la migración 1249 (Cambios y reembolsos con plantilla única)." : "No se pudo guardar." };
+  if (etapa === "hecho") await supabase.from("postventa_cuentas").delete().eq("item_id", itemId);
+  if (antes !== etapa) await registrarCaso(supabase, itemId, autor, `Estado: ${nombreEtapa(antes)} → ${nombreEtapa(etapa)}`);
+  await avisarCaso(supabase, fila, avisos, autor);
+  const campos = camposReflejados(set);
+  if (etapa === "hecho" && fila.origen === "sistema") campos.push("cuenta");
+  despues(() => reflejarCasoEnMonday(supabase, itemId, campos));
+  return {};
+}
+
+/** Si el reparto de la solicitud ya se entregó (ENTREGADO en Envíos Delivery). */
+async function repartoEntregado(supabase: SupabaseClient, despachoItemId: unknown, entregadoEn: unknown): Promise<boolean> {
+  if (entregadoEn) return true;
+  if (typeof despachoItemId !== "string" || !despachoItemId) return false;
+  const { data } = await supabase.from("mon_despachos").select("estado").eq("item_id", despachoItemId).maybeSingle();
+  return String(data?.estado ?? "").toUpperCase() === "ENTREGADO";
+}
+
+/**
+ * Flujo nuevo: cierra la solicitud (Hecho) si ya se entregó lo que salía, llegó lo que volvía y, en un reembolso, se pagó y se le mandó el comprobante.
+ * Se llama después de cada paso que puede terminarla. Devuelve si quedó Hecho.
+ */
+export async function revisarCierre(supabase: SupabaseClient, itemId: string, autor: Autor): Promise<boolean> {
+  const { data: fila } = await supabase.from("mon_postventa").select("*").eq("item_id", itemId).maybeSingle();
+  // Solo las creadas con la plantilla (con código): las de antes siguen como estaban, con su Estado a mano.
+  if (!fila || fila.archivado_en || !fila.codigo) return false;
+  const etapa = esEtapa(fila.etapa) ? fila.etapa : etapaDeEstado(fila.estado as string | null);
+  const tipos = (fila.tipos as string[] | null) ?? [];
+  const tipo = tipoDeSolicitud(tipos);
+  if (!tipo || etapa === "hecho" || etapa === "por_validar" || etapa === "falta_informacion") return false;
+  const lista = listaParaHecho({
+    tipo,
+    seRetira: (fila.se_retira as boolean | null) ?? (tipos.includes("retiro") ? true : null),
+    repartoEntregado: await repartoEntregado(supabase, fila.despacho_item_id, fila.entregado_en),
+    pagado: !!fila.reembolsado_en || !!fila.comprobante || etapa === "pagado",
+    enviado: fila.notificar === "Hecho",
+  });
+  if (!lista) return false;
+  const r = await aplicarEtapa(supabase, fila, "hecho", autor);
+  return !r.error;
+}
+
 /**
  * Cuando el reparto de una solicitud se marca ENTREGADO en Envíos Delivery, la solicitud pasa a Hecho (con sus automatizaciones). Un reembolso sin pagar no
- * (28 dic 2026): sigue abierto, con los datos de pago del cliente, y queda anotado que el retiro ya se entregó.
+ * (28 dic 2026): sigue abierto, con los datos de pago del cliente, y queda anotado que el retiro ya se entregó. Las del flujo nuevo se cierran solo si
+ * ya está todo (`revisarCierre`).
  */
 export async function hechoDesdeDespacho(supabase: SupabaseClient, despachoItemId: string, autor: Autor): Promise<void> {
   const { data } = await supabase.from("mon_postventa").select("*").eq("despacho_item_id", despachoItemId).is("archivado_en", null);
   for (const fila of (data ?? []) as Record<string, unknown>[]) {
     if (fila.estado === "Hecho") continue;
+    if (esEtapa(fila.etapa)) {
+      const quien = { ...autor, nombre: `${autor.nombre} (entregado en Envíos Delivery)` };
+      await supabase.from("mon_postventa").update({ entregado_en: new Date().toISOString() }).eq("item_id", String(fila.item_id)).is("entregado_en", null);
+      const cerrada = await revisarCierre(supabase, String(fila.item_id), quien);
+      if (!cerrada) await registrarCaso(supabase, String(fila.item_id), quien, fila.etapa === "por_reembolsar" ? "El retiro se entregó. Falta pagar el reembolso: no pasa a Hecho y se guardan los datos de pago." : "El reparto se entregó.");
+      continue;
+    }
     if (reembolsoSinPagar({ tipos: (fila.tipos as string[] | null) ?? [], estado: (fila.estado as string | null) ?? null, comprobante: fila.comprobante })) {
       await registrarCaso(supabase, String(fila.item_id), autor, "El retiro se entregó en Envíos Delivery. El reembolso sigue sin pagar: no pasa a Hecho y se guardan los datos de pago hasta que se pague.");
       continue;
@@ -107,6 +180,7 @@ export async function correrReglasDelDia(supabase: SupabaseClient): Promise<numb
       fecha: (f.fecha as string | null) ?? null,
       notificar: (f.notificar as string | null) ?? null,
       fechaNotificacion: (f.fecha_notificacion as string | null) ?? null,
+      etapa: (f.etapa as string | null) ?? null,
     })),
     hoyPanama(),
   );

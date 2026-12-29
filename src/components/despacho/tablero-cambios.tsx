@@ -23,6 +23,9 @@ import { CAUSAS, colorDe, ESTADOS, grupoPorEstado, GRUPOS, NOTIFICAR, tiendasDeP
 import { textoSobre } from "@/lib/despacho/etiquetas";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { VisorArchivos } from "./visor-archivos";
+import { BloquesFlujo, PastillaEtapa, type PermisosFlujo } from "./bloques-flujo";
+import { GRUPO_FINANZAS, GRUPO_ABIERTOS } from "@/lib/postventa/reglas";
+import { TIPOS_SOLICITUD } from "@/lib/postventa/flujo";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
 type Pill = "tienda" | "tipo" | "causa" | "estado" | "notificar";
@@ -33,6 +36,9 @@ const normal = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLower
 const diaTexto = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
 const th = "sticky top-0 z-[1] border-b border-border bg-muted px-2 py-2 text-left text-[11px] font-semibold tracking-[0.04em] whitespace-nowrap text-muted-foreground uppercase";
 const td = "relative h-[38px] border-r border-b border-border/60 bg-card p-0 whitespace-nowrap";
+
+/** Cómo se llama cada grupo de Monday en la pantalla. */
+const NOMBRE_SECCION: Record<string, string> = { [GRUPO_FINANZAS]: "Reembolsos", [GRUPO_ABIERTOS]: "Solicitudes" };
 
 const VALOR: Record<Celda, keyof FilaCaso> = {
   numero: "numero",
@@ -48,6 +54,9 @@ const VALOR: Record<Celda, keyof FilaCaso> = {
  * Notificar al cliente y manda los avisos).
  * 25 nov 2026 (pedido de Hernán): la primera columna es el número de pedido; «Tipo» se llama Solicitud; Responsable dice quién la causó (Cliente o
  * Tienda; la persona del equipo pasa a «Encargado», en el panel); sin Seguimiento; Adjunto sube el comprobante y «Enviar» se lo manda al cliente.
+ * 28 dic 2026 (pedido de María José): las tres secciones se llaman Reembolsos, Solicitudes y Realizados; tienda y solicitud se eligen en listas. Las
+ * solicitudes creadas con la plantilla única (las que tienen código) tienen 7 estados que cambian solos con los botones del panel: no se arrastran ni se
+ * eligen a mano. Las que vienen de antes siguen como estaban hasta terminar.
  */
 export function TableroCambios({
   filas: iniciales,
@@ -55,12 +64,14 @@ export function TableroCambios({
   puedeEscribir: puedeArchivar,
   archivados = false,
   casoInicial = null,
+  permisos,
 }: {
   filas: FilaCaso[];
   personas: Persona[];
   puedeEscribir: boolean;
   archivados?: boolean;
   casoInicial?: string | null;
+  permisos: PermisosFlujo;
 }) {
   const tiendasEspacio = tiendasDePostventa(useListasEspacio());
   const puedeEscribir = puedeArchivar && !archivados;
@@ -149,19 +160,19 @@ export function TableroCambios({
     return filas.filter(
       (f) =>
         (tienda === "TODAS" || f.tienda === tienda) &&
-        (tipo === "TODOS" || f.tipo === tipo) &&
-        (!q || normal(`${f.nombre} ${f.numero ?? ""} ${f.retirar ?? ""} ${f.enviar ?? ""} ${f.responsable ?? ""} ${f.causa ?? ""}`).includes(q)),
+        (tipo === "TODOS" || f.tipo === tipo || (f.solicitudTipo !== null && TIPOS_SOLICITUD.find((t) => t.clave === f.solicitudTipo)?.nombre === tipo)) &&
+        (!q || normal(`${f.nombre} ${f.codigo ?? ""} ${f.numero ?? ""} ${f.retirar ?? ""} ${f.enviar ?? ""} ${f.responsable ?? ""} ${f.causa ?? ""}`).includes(q)),
     );
   }, [filas, tienda, tipo, busqueda]);
 
-  const grupos = GRUPOS.map((g) => ({ ...g, filas: visibles.filter((f) => f.grupo === g.nombre) }));
+  const grupos = GRUPOS.map((g) => ({ ...g, titulo: NOMBRE_SECCION[g.nombre] ?? g.nombre, filas: visibles.filter((f) => f.grupo === g.nombre) }));
   const soltar = (destino: string) => (e: DragEvent) => {
     e.preventDefault();
     const id = arrastrando;
     setArrastrando(null);
     if (!id || !puedeEscribir) return;
     const f = filas.find((x) => x.itemId === id);
-    if (f && f.grupo !== destino) guardar(id, { grupo: destino }, () => moverCaso(id, destino));
+    if (f && !f.codigo && f.grupo !== destino) guardar(id, { grupo: destino }, () => moverCaso(id, destino));
   };
 
   const filaSel = filas.find((f) => f.itemId === sel) ?? null;
@@ -181,6 +192,16 @@ export function TableroCambios({
     const valor = valorPill(f, col);
     const color = colorDe(listas[col].opciones, valor);
     const abierto = menu === `${f.itemId}:${col}`;
+    // Las de la plantilla: la tienda y la solicitud quedan como se crearon.
+    if (f.codigo && (col === "tienda" || col === "tipo")) {
+      const t = col === "tipo" ? TIPOS_SOLICITUD.find((x) => x.clave === f.solicitudTipo) : null;
+      const fondo = t?.color ?? color;
+      return (
+        <span className="block h-[38px] w-full truncate px-2 text-xs leading-[38px] font-semibold tracking-wide" style={fondo ? { background: fondo, color: textoSobre(fondo) } : { background: "var(--muted)", color: "var(--muted-foreground)" }}>
+          {t?.nombre ?? valor ?? ""}
+        </span>
+      );
+    }
     return (
       <>
         <button
@@ -216,13 +237,15 @@ export function TableroCambios({
   const celda = (f: FilaCaso, campo: Celda, etiqueta: string, tipoInput: "text" | "decimal" | "date" = "text", ayuda?: string) => {
     const actual = f[VALOR[campo]] as string | number | null;
     const texto = actual === null || actual === undefined ? "" : String(actual);
+    // Las de la plantilla: el número, la fecha y los valores los ponen la plantilla y Despacho al aprobar.
+    const editable = puedeEscribir && !(f.codigo && campo !== "fecha_notificacion");
     return (
       <input
         key={`${f.itemId}:${campo}:${texto}`}
         type={tipoInput === "date" ? "date" : "text"}
         defaultValue={texto}
-        placeholder={puedeEscribir ? ayuda : undefined}
-        readOnly={!puedeEscribir}
+        placeholder={editable ? ayuda : undefined}
+        readOnly={!editable}
         inputMode={tipoInput === "decimal" ? "decimal" : undefined}
         aria-label={`${etiqueta} de ${f.numero ?? f.nombre}`}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
@@ -245,17 +268,28 @@ export function TableroCambios({
             + Nueva solicitud
           </Link>
         )}
-        {["TODAS", ...tiendasEspacio.map((t) => t.nombre)].map((t) => (
-          <button key={t} type="button" aria-pressed={tienda === t} onClick={() => setTienda(t)} className={chip(tienda === t)}>
-            {t === "TODAS" ? "Todas las tiendas" : t}
-          </button>
-        ))}
-        <span className="ml-1 text-xs text-muted-foreground">Solicitud:</span>
-        {["TODOS", "Cambio", "Reembolso", "Complemento", "Retiro"].map((t) => (
-          <button key={t} type="button" aria-pressed={tipo === t} onClick={() => setTipo(t)} className={chip(tipo === t)}>
-            {t === "TODOS" ? "Todos" : t}
-          </button>
-        ))}
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          Tienda
+          <select value={tienda} onChange={(e) => setTienda(e.target.value)} className={`${fieldClass} min-w-40 text-[13px] text-foreground`}>
+            <option value="TODAS">Todas las tiendas</option>
+            {tiendasEspacio.map((t) => (
+              <option key={t.nombre} value={t.nombre}>
+                {t.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          Solicitud
+          <select value={tipo} onChange={(e) => setTipo(e.target.value)} className={`${fieldClass} min-w-36 text-[13px] text-foreground`}>
+            <option value="TODOS">Todas</option>
+            {TIPOS_SOLICITUD.map((t) => (
+              <option key={t.clave} value={t.nombre}>
+                {t.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="ml-auto flex min-w-[14rem] items-center">
           <span className="sr-only">Buscar</span>
           <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar pedido, producto o responsable" className={`${fieldClass} w-full`} />
@@ -269,10 +303,10 @@ export function TableroCambios({
             const reembolsado = g.filas.reduce((t, f) => t + (f.reembolso ?? 0), 0);
             const envios = g.filas.reduce((t, f) => t + (f.valorEnvio ?? 0), 0);
             return (
-              <section key={g.nombre} aria-label={g.nombre} onDragOver={(e) => e.preventDefault()} onDrop={soltar(g.nombre)} className={`flex flex-col gap-1.5 rounded-xl ${arrastrando ? "outline-2 outline-offset-4 outline-primario/30 outline-dashed" : ""}`}>
+              <section key={g.nombre} aria-label={g.titulo} onDragOver={(e) => e.preventDefault()} onDrop={soltar(g.nombre)} className={`flex flex-col gap-1.5 rounded-xl ${arrastrando ? "outline-2 outline-offset-4 outline-primario/30 outline-dashed" : ""}`}>
                 <div className="flex items-center gap-3">
                   <button type="button" aria-expanded={abierto} onClick={() => setCerrados((c) => ({ ...c, [g.nombre]: abierto }))} className={`text-base font-bold ${anilloFoco}`} style={{ color: g.color }}>
-                    {abierto ? "▾" : "▸"} {g.nombre}
+                    {abierto ? "▾" : "▸"} {g.titulo}
                   </button>
                   <span className="text-xs text-muted-foreground">
                     {g.filas.length} solicitud{g.filas.length === 1 ? "" : "es"}
@@ -298,16 +332,16 @@ export function TableroCambios({
                       </thead>
                       <tbody>
                         {g.filas.map((f) => (
-                          <tr key={f.itemId} draggable={puedeEscribir} onDragStart={() => setArrastrando(f.itemId)} onDragEnd={() => setArrastrando(null)} className={sel === f.itemId ? "[&>td]:bg-primario-suave" : "hover:[&>td]:bg-muted/60"}>
+                          <tr key={f.itemId} draggable={puedeEscribir && !f.codigo} onDragStart={() => setArrastrando(f.itemId)} onDragEnd={() => setArrastrando(null)} className={sel === f.itemId ? "[&>td]:bg-primario-suave" : "hover:[&>td]:bg-muted/60"}>
                             <td className={td} style={{ borderLeft: `4px solid ${g.color}` }}>
                               <div className="flex items-center gap-1 pr-1">
-                                {puedeEscribir && (
+                                {puedeEscribir && !f.codigo && (
                                   <span aria-hidden="true" className="cursor-grab pl-1 text-muted-foreground">
                                     ⋮⋮
                                   </span>
                                 )}
                                 <div className="min-w-0 flex-1" title={f.nombre}>
-                                  {celda(f, "numero", "Número de pedido", "text", "#0000")}
+                                  {f.codigo ? <span className="block truncate px-2 text-[13px] font-semibold">{f.codigo}</span> : celda(f, "numero", "Número de pedido", "text", "#0000")}
                                 </div>
                                 <button type="button" onClick={() => setSel(f.itemId)} className={`rounded px-1.5 py-1 text-xs font-medium text-primario hover:bg-primario-suave ${anilloFoco}`} aria-label={`Abrir ${f.nombre}`}>
                                   Abrir
@@ -317,12 +351,16 @@ export function TableroCambios({
                             <td className={td}>{pill(f, "tienda")}</td>
                             <td className={td}>{pill(f, "tipo")}</td>
                             <td className={td}>{pill(f, "causa")}</td>
-                            <td className={td}>{pill(f, "estado")}</td>
+                            <td className={td}>{f.codigo ? <PastillaEtapa fila={f} /> : pill(f, "estado")}</td>
                             <td className={td}>{celda(f, "fecha", "Fecha", "date")}</td>
                             <td className={td}>{celda(f, "valor_envio", "Valor de envío", "decimal", "Lo paga el cliente")}</td>
                             <td className={td}>{celda(f, "reembolso", "Valor reembolso", "decimal")}</td>
                             <td className={td}>
-                              {subiendo === f.itemId ? (
+                              {f.codigo ? (
+                                <button type="button" onClick={() => setSel(f.itemId)} className={`h-[38px] w-full px-2 text-left text-xs font-semibold ${f.etapa === "por_reembolsar" && permisos.finanzas ? "text-primario" : f.comprobante ? "text-primario" : "font-normal text-muted-foreground"} ${anilloFoco}`}>
+                                  {f.etapa === "por_reembolsar" && permisos.finanzas ? "Pagar" : f.comprobante ? "✓ Comprobante" : f.adjuntos ? `Ver (${f.adjuntos})` : "—"}
+                                </button>
+                              ) : subiendo === f.itemId ? (
                                 <span className="block px-2 text-xs text-muted-foreground">Subiendo…</span>
                               ) : f.comprobante ? (
                                 <button type="button" onClick={() => setSel(f.itemId)} className={`h-[38px] w-full px-2 text-left text-xs font-semibold text-primario ${anilloFoco}`}>
@@ -392,7 +430,7 @@ export function TableroCambios({
             );
           })}
         </div>
-        {filaSel && <PanelCaso key={filaSel.itemId} fila={filaSel} personas={personas} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} alCerrar={() => setSel(null)} />}
+        {filaSel && <PanelCaso key={filaSel.itemId} fila={filaSel} personas={personas} puedeEscribir={puedeEscribir} puedeArchivar={puedeArchivar} archivada={archivados} permisos={permisos} alCerrar={() => setSel(null)} />}
       </div>
       {menu && <button type="button" aria-label="Cerrar la lista" onClick={() => setMenu(null)} className="fixed inset-0 z-20 cursor-default bg-transparent" />}
     </div>
@@ -411,6 +449,7 @@ function PanelCaso({
   puedeEscribir,
   puedeArchivar,
   archivada,
+  permisos,
   alCerrar,
 }: {
   fila: FilaCaso;
@@ -418,6 +457,7 @@ function PanelCaso({
   puedeEscribir: boolean;
   puedeArchivar: boolean;
   archivada: boolean;
+  permisos: PermisosFlujo;
   alCerrar: () => void;
 }) {
   const { mostrarToast } = useToast();
@@ -458,6 +498,8 @@ function PanelCaso({
       </div>
     ) : null;
   const tieneReparto = !!(fila.retirar || fila.enviar || fila.tipos.some((t) => ["cambio", "complemento", "faltante", "retiro", "envio"].includes(t)));
+  // Creada con la plantilla única (28 dic 2026): sus pasos van con los botones del flujo nuevo.
+  const nueva = !!fila.codigo;
 
   return (
     <aside aria-label={fila.nombre} className="flex w-full flex-col gap-4 rounded-2xl border border-border bg-card p-4 min-[1300px]:sticky min-[1300px]:top-4 min-[1300px]:max-h-[calc(100vh-2rem)] min-[1300px]:w-[400px] min-[1300px]:overflow-y-auto">
@@ -467,7 +509,8 @@ function PanelCaso({
           Cerrar
         </button>
       </div>
-      <p className="m-0 text-[13px] text-muted-foreground">{[fila.tienda, fila.tipos.join(" + ") || null, fila.estado ?? "sin estado", fila.causa ? `responsable: ${fila.causa}` : null].filter(Boolean).join(" · ")}</p>
+      <p className="m-0 text-[13px] text-muted-foreground">{[fila.tienda, fila.tipos.join(" + ") || null, nueva ? null : (fila.estado ?? "sin estado"), fila.causa ? `responsable: ${fila.causa}` : null].filter(Boolean).join(" · ")}</p>
+      {nueva && !archivada && <BloquesFlujo fila={fila} permisos={permisos} alCambiar={() => void cargar()} />}
       {!fila.ordenId && fila.numero && <p className="m-0 rounded-md bg-warning-soft px-3 py-2 text-xs">No se encontró el pedido {fila.numero} en el sistema: revisa el número y la tienda.</p>}
       {!archivada && (fila.enMonday === false || fila.mondayError) && (
         <p role="status" className="m-0 flex items-start gap-2 text-xs">
@@ -520,6 +563,8 @@ function PanelCaso({
                 Ver en Envíos Delivery
               </Link>
             </p>
+          ) : nueva ? (
+            <p className="m-0 text-xs text-muted-foreground">{fila.etapa === "por_validar" || fila.etapa === "falta_informacion" ? "Se programa sola cuando Despacho la aprueba." : "No va con un repartidor."}</p>
           ) : puedeEscribir ? (
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -536,14 +581,14 @@ function PanelCaso({
         </section>
       )}
 
-      {fila.tipos.includes("reembolso") && detalle && (
+      {fila.tipos.includes("reembolso") && detalle && !(nueva && detalle.cuenta === undefined && !detalle.hayCuenta) && (
         <section aria-labelledby="t-cuenta" className="flex flex-col gap-2">
           <h3 id="t-cuenta" className="m-0 text-[13px] font-semibold">
             Datos para el reembolso
           </h3>
           {detalle.cuenta === undefined ? (
             // Sin permiso de verlos: se anotan si todavía no hay, y después no se muestran.
-            detalle.hayCuenta || !puedeEscribir || fila.estado === "Hecho" ? (
+            detalle.hayCuenta || !puedeEscribir || fila.estado === "Hecho" || nueva ? (
               <p className="m-0 text-xs text-muted-foreground">{detalle.hayCuenta ? "Ya están anotados: solo los ve Finanzas." : "Sin datos guardados."}</p>
             ) : (
               <>
@@ -569,7 +614,7 @@ function PanelCaso({
               <textarea
                 value={cuenta ?? detalle.cuenta ?? ""}
                 onChange={(e) => setCuenta(e.target.value)}
-                readOnly={!puedeEscribir}
+                readOnly={!puedeEscribir || nueva}
                 rows={3}
                 maxLength={1000}
                 aria-label="Titular, banco y cuenta"
@@ -577,7 +622,7 @@ function PanelCaso({
                 className={`${fieldClass} resize-y`}
               />
               <p className="m-0 text-[11px] text-muted-foreground">Solo lo ve quien tiene el permiso. Se borra solo cuando la solicitud pasa a Hecho.</p>
-              {puedeEscribir && cuenta !== null && cuenta !== (detalle.cuenta ?? "") && (
+              {puedeEscribir && !nueva && cuenta !== null && cuenta !== (detalle.cuenta ?? "") && (
                 <button type="button" disabled={ocupado} onClick={() => correr(() => guardarCuentaCaso(fila.itemId, cuenta), "Datos guardados.", () => setCuenta(null))} className={`self-start rounded-md border border-border px-3 py-1.5 text-xs font-medium ${anilloFoco}`}>
                   Guardar datos
                 </button>
@@ -670,7 +715,7 @@ function PanelCaso({
         )}
       </section>
 
-      {puedeArchivar && (
+      {puedeArchivar && (archivada || !nueva) && (
         <section className="flex flex-col gap-2 border-t border-border pt-3" aria-label={archivada ? "Restaurar" : "Archivar"}>
           {archivada ? (
             <button type="button" disabled={ocupado} onClick={() => correr(() => restaurarCaso(fila.itemId), "Solicitud restaurada.", alCerrar)} className={`boton-neon self-start rounded-md px-3 py-1.5 text-xs font-medium text-white ${anilloFoco}`}>

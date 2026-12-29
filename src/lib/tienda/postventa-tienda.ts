@@ -23,9 +23,16 @@ export interface CasoPedido {
   motivo: string | null;
   observacion: string | null;
   ultimaNota: string | null;
+  /** Para abrirla en Cambios y reembolsos. */
+  itemId: string | null;
+  /** Flujo nuevo (28 dic 2026, migración 1249): el código (1234-CAM) y el estado de las creadas con la plantilla. */
+  codigo: string | null;
+  etapa: string | null;
 }
 
-const COLUMNAS = "orden_id, nombre, tipos, estado, grupo, retirar, enviar, reembolso, reembolso_texto, penalizacion, costo_envio, motivo, observacion, ultima_nota, creado_monday";
+const COLUMNAS = "item_id, orden_id, nombre, tipos, estado, grupo, retirar, enviar, reembolso, reembolso_texto, penalizacion, costo_envio, motivo, observacion, ultima_nota, creado_monday";
+/** Con las de la migración 1249; si todavía no se corrió, se lee sin ellas. */
+const COLUMNAS_1249 = `${COLUMNAS}, codigo, etapa`;
 
 const NOMBRE_TIPO: Record<string, string> = {
   cambio: "Cambio",
@@ -76,6 +83,9 @@ export function casoDeFila(x: Record<string, unknown>): CasoPedido {
     motivo: s(x.motivo),
     observacion: s(x.observacion),
     ultimaNota: s(x.ultima_nota),
+    itemId: s(x.item_id),
+    codigo: s(x.codigo),
+    etapa: s(x.etapa),
   };
 }
 
@@ -85,10 +95,12 @@ export async function postventaDeOrdenes(supabase: SupabaseClient, ids: string[]
   // Los grupos de 200 a la vez (21 dic 2026, velocidad: antes uno tras otro). Cada pedido cae en un solo grupo, así que su orden no cambia.
   const grupos: string[][] = [];
   for (let i = 0; i < ids.length; i += 200) grupos.push(ids.slice(i, i + 200));
-  const respuestas = await Promise.all(grupos.map((g) => supabase.from("mon_postventa").select(COLUMNAS).in("orden_id", g).is("archivado_en", null).order("creado_monday", { ascending: false })));
+  const leer = (columnas: string) => Promise.all(grupos.map((g) => supabase.from("mon_postventa").select(columnas).in("orden_id", g).is("archivado_en", null).order("creado_monday", { ascending: false })));
+  let respuestas = await leer(COLUMNAS_1249);
+  if (respuestas.some((r) => r.error)) respuestas = await leer(COLUMNAS);
   for (const { data, error } of respuestas) {
     if (error) return mapa;
-    for (const x of (data ?? []) as Record<string, unknown>[]) {
+    for (const x of (data ?? []) as unknown as Record<string, unknown>[]) {
       const id = String(x.orden_id);
       const lista = mapa.get(id) ?? [];
       lista.push(casoDeFila(x));

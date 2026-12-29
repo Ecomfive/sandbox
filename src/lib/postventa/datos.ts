@@ -7,6 +7,7 @@ import { soloSusTiendas } from "@/lib/despacho/datos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { ESTADOS, etiquetaDe, grupoDe, GRUPO_REALIZADOS, NOTIFICAR, TIPOS } from "./reglas";
+import { etapaDeFila, tipoDeSolicitud, type Deduccion, type Etapa, type TipoSolicitud } from "./flujo";
 
 export interface FilaCaso {
   itemId: string;
@@ -45,6 +46,29 @@ export interface FilaCaso {
   enMonday: boolean | null;
   /** Por qué no ha salido a Monday o no se actualizó allá. */
   mondayError: string | null;
+  /** Flujo nuevo (28 dic 2026, migración 1249): la solicitud (4 tipos), su estado (7) y la plantilla. */
+  solicitudTipo: TipoSolicitud | null;
+  etapa: Etapa;
+  codigo: string | null;
+  productosTotal: number | null;
+  penalizacion: number | null;
+  penalizacionMotivo: string | null;
+  deducciones: Deduccion[];
+  totalSolicitud: number | null;
+  pagoForma: "transferencia" | "saldo" | null;
+  saldoPedido: string | null;
+  saldoMonto: number | null;
+  pruebas: number;
+  seRetira: boolean | null;
+  envioPor: "delivery" | "servientrega" | null;
+  infoPedida: string | null;
+  reembolsoPagado: number | null;
+  reembolsoCuenta: string | null;
+  reembolsoFecha: string | null;
+  reembolsoReferencia: string | null;
+  entregado: boolean;
+  lineas: { producto: string; cantidad: number; precio: number | null }[];
+  enviarLineas: { producto: string; cantidad: number; precio: number | null }[];
 }
 
 export interface Persona {
@@ -58,6 +82,10 @@ const COLUMNAS =
 const COLUMNAS_0365 = `${COLUMNAS}, causa, comprobante`;
 /** Y las de la 1013 (en Monday). */
 const COLUMNAS_1013 = `${COLUMNAS_0365}, monday_id, monday_error`;
+/** Y las de la 1249 (plantilla única y los 7 estados). */
+const COLUMNAS_1249 = `${COLUMNAS_1013}, etapa, codigo, productos_total, penal_monto, penal_motivo, deducciones, total_solicitud, pago_forma, saldo_pedido, saldo_monto, pruebas, se_retira, envio_por, info_pedida, reembolso_pagado, reembolso_cuenta, reembolso_fecha, reembolso_referencia, entregado_en, lineas, enviar_lineas`;
+const lineasDe = (v: unknown) =>
+  (Array.isArray(v) ? v : []).map((x) => ({ producto: String((x as { producto?: unknown }).producto ?? ""), cantidad: Number((x as { cantidad?: unknown }).cantidad) || 0, precio: num((x as { precio?: unknown }).precio) }));
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
 /** El orden en que se elige el tipo principal: «Reembolso y retiro» se pinta como Reembolso. */
@@ -99,6 +127,28 @@ export function aFilaCaso(r: Record<string, unknown>, personas: Map<string, stri
     despachoItemId: (r.despacho_item_id as string | null) ?? null,
     enMonday: /^[0-9]+$/.test(String(r.item_id)) || r.monday_id ? true : r.monday_id === null ? false : null,
     mondayError: (r.monday_error as string | null) ?? null,
+    solicitudTipo: tipoDeSolicitud(tipos),
+    etapa: etapaDeFila(r.etapa, r.estado as string | null),
+    codigo: (r.codigo as string | null) ?? null,
+    productosTotal: num(r.productos_total),
+    penalizacion: num(r.penal_monto),
+    penalizacionMotivo: (r.penal_motivo as string | null) ?? null,
+    deducciones: (Array.isArray(r.deducciones) ? r.deducciones : []).map((x) => ({ monto: Number((x as Deduccion).monto) || 0, motivo: String((x as Deduccion).motivo ?? "") })),
+    totalSolicitud: num(r.total_solicitud),
+    pagoForma: r.pago_forma === "saldo" || r.pago_forma === "transferencia" ? r.pago_forma : null,
+    saldoPedido: (r.saldo_pedido as string | null) ?? null,
+    saldoMonto: num(r.saldo_monto),
+    pruebas: Array.isArray(r.pruebas) ? r.pruebas.length : 0,
+    seRetira: typeof r.se_retira === "boolean" ? r.se_retira : null,
+    envioPor: r.envio_por === "delivery" || r.envio_por === "servientrega" ? r.envio_por : null,
+    infoPedida: (r.info_pedida as string | null) ?? null,
+    reembolsoPagado: num(r.reembolso_pagado),
+    reembolsoCuenta: (r.reembolso_cuenta as string | null) ?? null,
+    reembolsoFecha: (r.reembolso_fecha as string | null) ?? null,
+    reembolsoReferencia: (r.reembolso_referencia as string | null) ?? null,
+    entregado: !!r.entregado_en,
+    lineas: lineasDe(r.lineas),
+    enviarLineas: lineasDe(r.enviar_lineas),
   };
 }
 
@@ -131,7 +181,8 @@ export async function cargarCasos(
       // Los realizados de hace poco: por cuándo se abrieron o cuándo se cambiaron por última vez.
       return (desde ? base.or(`grupo.is.null,grupo.neq.${GRUPO_REALIZADOS},creado_monday.gte.${desde},actualizado_monday.gte.${desde}`) : base).order("item_id").range(d, h);
     });
-  const crudas = await leer(COLUMNAS_1013)
+  const crudas = await leer(COLUMNAS_1249)
+    .catch(() => leer(COLUMNAS_1013))
     .catch(() => leer(COLUMNAS_0365))
     .catch(() => {
       falta0365 = true;

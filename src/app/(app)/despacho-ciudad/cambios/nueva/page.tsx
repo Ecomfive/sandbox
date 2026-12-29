@@ -1,24 +1,29 @@
-import { FormularioSolicitud } from "@/components/despacho/formulario-solicitud";
+import { PlantillaSolicitud } from "@/components/despacho/plantilla-solicitud";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModuloEscritura } from "@/lib/auth";
-import { cargarPersonas, hoyPanama } from "@/lib/postventa/datos";
-import { createServiceClient } from "@/lib/supabase/server";
+import { hoyPanama } from "@/lib/postventa/datos";
 
 export const metadata = { title: "Nueva solicitud" };
 
 export const dynamic = "force-dynamic";
 
-/** Cambios y reembolsos › Nueva solicitud: el formulario que reemplaza el texto libre del primer comentario de Monday. */
-export default async function NuevaSolicitudPage() {
-  const usuario = await requireModuloEscritura("despacho-cambios");
-  const personas = await cargarPersonas(createServiceClient());
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Cambios y reembolsos › Nueva solicitud: la plantilla única (28 dic 2026, pedido de María José). Se abre desde la ficha del pedido («Cambios, reembolsos
+ * y complementos», con `?orden=`) con el pedido ya puesto, o directo escribiendo la tienda y el número.
+ */
+export default async function NuevaSolicitudPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
+  await requireModuloEscritura("despacho-cambios");
+  const sp = await searchParams;
+  const ordenId = typeof sp.orden === "string" && UUID.test(sp.orden) ? sp.orden : null;
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
-      <EncabezadoPagina titulo="Nueva solicitud de cambio o reembolso">
-        Elige la tienda y el pedido, marca qué hay que hacer y listo: queda en el tablero con el formato de siempre.
+      <EncabezadoPagina titulo="Nueva solicitud">
+        La llena atención al cliente: la tienda y el pedido, qué solicitud es, los productos, el motivo, el responsable y las pruebas. Después Despacho la valida.
       </EncabezadoPagina>
-      <FormularioSolicitud personas={personas} hoy={hoyPanama()} usuarioId={usuario.id} />
+      <PlantillaSolicitud hoy={hoyPanama()} inicial={{ ordenId, tienda: null, pedido: null }} />
     </Pagina>
   );
 }

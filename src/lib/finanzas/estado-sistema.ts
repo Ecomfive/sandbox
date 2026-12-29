@@ -367,6 +367,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1246", que: "Inventario: lo que sale de una talla se resta de su talla también donde se contó por talla", prueba: { tipo: "funcion", nombre: "wms_reparto_bodega_por_variante" } },
   { migracion: "1247", que: "Las variantes llevan el N.º de su producto principal", prueba: { tipo: "columna", nombre: "skus_maestros", columna: "numero_propio" } },
   { migracion: "1248", que: "Guías de Servientrega con dos pedidos en la factura: el estado llega a los dos", prueba: { tipo: "columna", nombre: "tienda_guias", columna: "otras_ordenes" } },
+  { migracion: "1249", que: "Cambios y reembolsos: plantilla única, Despacho valida y Finanzas paga (7 estados)", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "etapa" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

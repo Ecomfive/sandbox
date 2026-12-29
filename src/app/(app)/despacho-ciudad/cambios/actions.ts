@@ -29,7 +29,7 @@ import {
   type DatosSolicitud,
   type Linea,
 } from "@/lib/postventa/reglas";
-import { aplicarEstado, avisarCaso, registrarCaso, selloCaso, type Autor } from "@/lib/postventa/servidor";
+import { aplicarEstado, avisarCaso, registrarCaso, revisarCierre, selloCaso, type Autor } from "@/lib/postventa/servidor";
 import { createServiceClient } from "@/lib/supabase/server";
 import { unidadDeTienda } from "@/lib/ventas/matriz";
 import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
@@ -327,6 +327,8 @@ export async function avisarClienteCaso(itemId: string): Promise<{ error: string
   if (error) return { error: "No se pudo guardar." };
   await registrarCaso(supabase, itemId, autor, `Le mandó al cliente ${comprobante ? "el comprobante " : ""}por WhatsApp (tel. ••${wa.slice(-2)}); Notificar al cliente: ${fila.notificar ?? "vacío"} → Hecho`);
   enMonday(() => reflejarCasoEnMonday(supabase, itemId, ["notificar", "fecha_notificacion"]));
+  // Flujo nuevo (28 dic 2026): enviado el comprobante, el reembolso se cierra solo si ya está todo (pagado y, si había retiro, entregado).
+  await revisarCierre(supabase, itemId, autor);
   revalidar();
   return { url: `https://wa.me/${wa}?text=${encodeURIComponent(texto)}` };
 }

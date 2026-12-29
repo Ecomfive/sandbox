@@ -40,12 +40,14 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
   const puedeEscribir = !usuario.modulosSoloLectura.includes("despacho-cambios");
   // Marcar la salida o el retiro de un cambio de producto mueve inventario: es de despacho, no de quien solo pide cambios (10 dic 2026).
   const puedeDespachar = ["despacho-ciudad", "tienda-logistica"].some((m) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m));
+  // Flujo nuevo (28 dic 2026): quién hace cada paso. Atención al cliente crea y completa, Despacho valida y Finanzas paga.
+  const permisos = { atencion: puedeEscribir, despacho: puedeDespachar, finanzas: puedeEscribir && usuario.modulos.includes("despacho-cambios-cuentas") };
   const chip = (activo: boolean) =>
     `inline-flex min-h-9 items-center rounded-full border px-3.5 text-[13px] font-medium ${anilloFoco} ${activo ? "border-primario bg-primario-suave text-primario" : "border-border bg-card text-foreground-soft hover:bg-muted"}`;
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Cambios y reembolsos" oculto>
-        Las solicitudes de cambio, reembolso, retiro y complemento de todas las tiendas, como en Monday: cambia el Estado y la solicitud pasa sola de grupo.
+        Las solicitudes de reembolso, cambio, retiro y complemento de todas las tiendas: atención al cliente las crea con la plantilla, Despacho las valida y Finanzas paga los reembolsos.
       </EncabezadoPagina>
       {faltaMigracion ? (
         <p role="alert" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
@@ -64,9 +66,12 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
                 {v.etiqueta}
               </Link>
             ))}
-            <Link href="/despacho-ciudad/cambios?vista=producto" aria-current={deProducto ? "page" : undefined} className={chip(deProducto)}>
-              Cambios de producto{producto.cambios.length ? ` (${producto.cambios.length})` : ""}
-            </Link>
+            {/* «Generar cambio» de la ficha pasó a la plantilla única (28 dic 2026): la pestaña queda solo mientras haya alguno pendiente. */}
+            {(producto.cambios.length > 0 || deProducto) && (
+              <Link href="/despacho-ciudad/cambios?vista=producto" aria-current={deProducto ? "page" : undefined} className={chip(deProducto)}>
+                Cambios de producto{producto.cambios.length ? ` (${producto.cambios.length})` : ""}
+              </Link>
+            )}
             <Link href="/despacho-ciudad/cambios?archivados=1" aria-current={archivados ? "page" : undefined} className={`${chip(archivados)} ml-auto`}>
               Archivados
             </Link>
@@ -81,7 +86,7 @@ export default async function CambiosPage({ searchParams }: { searchParams: Prom
               <CambiosProductoDespacho cambios={producto.cambios} puedeEscribir={puedeDespachar} />
             )
           ) : (
-            <TableroCambios filas={filas} personas={personas} archivados={archivados && !deProducto} casoInicial={caso} puedeEscribir={puedeEscribir} />
+            <TableroCambios filas={filas} personas={personas} archivados={archivados && !deProducto} casoInicial={caso} puedeEscribir={puedeEscribir} permisos={permisos} />
           )}
         </>
       )}

@@ -18,6 +18,7 @@ import { situacionDeEntrega } from "@/lib/tienda/estado-entrega";
 import { pasosDelPedido, type PasoPedido } from "@/lib/tienda/linea-tiempo";
 import type { OrdenTienda } from "@/lib/tienda/orden-detalle";
 import { casoAbierto, tipoPrincipal, type CasoPedido } from "@/lib/tienda/postventa-tienda";
+import { esEtapa, nombreEtapa } from "@/lib/postventa/flujo";
 import { etiquetasDe, zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { NotasOrden } from "./notas-orden";
 import { EtiquetasPedido } from "./etiquetas-pedido";
@@ -123,8 +124,14 @@ function CasoPostventa({ c, codigoPais }: { c: CasoPedido; codigoPais: string })
     <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <b>{c.tipos.length > 1 ? c.tipos.map((t) => tipoPrincipal([t])).join(" y ") : tipoPrincipal(c.tipos)}</b>
-        <Pastilla tono={abierto ? "aviso" : "exito"}>{c.estado ?? (abierto ? "En proceso" : "Hecho")}</Pastilla>
+        {c.codigo && <span className="text-xs font-semibold text-muted-foreground">{c.codigo}</span>}
+        <Pastilla tono={abierto ? "aviso" : "exito"}>{esEtapa(c.etapa) ? nombreEtapa(c.etapa) : (c.estado ?? (abierto ? "En proceso" : "Hecho"))}</Pastilla>
         {c.fecha && <span className="text-muted-foreground">{formatearFecha(c.fecha)}</span>}
+        {c.itemId && (
+          <Link href={`/despacho-ciudad/cambios?caso=${c.itemId}`} className="ml-auto text-xs font-medium text-primario underline-offset-2 hover:underline">
+            Abrir
+          </Link>
+        )}
       </div>
       <dl className="m-0 flex flex-col gap-1">
         {filas
@@ -443,7 +450,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {/* Un botón por cada parte de la ficha (como en la app de Jorge): se quedan arriba al desplazarse. `shrink-0`: sin él, la columna con altura fija
               los aplastaba a cero y no se veían (1 dic 2026). En una ficha ancha van todos a la vista (en dos filas si hace falta). */}
           <nav aria-label="Partes del pedido" className="sticky top-[var(--alto-cabecera,0px)] z-[5] flex shrink-0 gap-1.5 overflow-x-auto border-y @2xl:top-0 @2xl:flex-wrap border-border bg-card px-5 py-2">
-            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify) && (s.id !== "postventa" || !sinPostventaDeMonday) && (s.id !== "llamadas" || PAISES_CON_LLAMADAS.has(codigoPais))).map((s) => (
+            {SECCIONES.filter((s) => (s.id !== "costos" || c) && (s.id !== "asistente" || orden.asistente) && (s.id !== "comprobantes" || deShopify) && (s.id !== "postventa" || !sinPostventaDeMonday) && (s.id !== "cambio" || (orden.cambios?.length ?? 0) > 0) && (s.id !== "llamadas" || PAISES_CON_LLAMADAS.has(codigoPais))).map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -699,9 +706,12 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
             </dl>
           </Seccion>
 
+          {/* «Generar cambio» pasó a la plantilla única de Cambios y reembolsos (28 dic 2026): aquí quedan solo los que ya se generaron. */}
+          {(orden.cambios?.length ?? 0) > 0 && (
           <Seccion id={sid("cambio")} titulo={S("cambio").titulo} icono={S("cambio").icono} extra={<span className="text-xs text-muted-foreground">el pedido de Shopify no se toca</span>}>
-            <CambiosProducto ordenId={orden.id} numero={o.numero ?? ""} cambios={orden.cambios ?? []} puedeGenerar={puedeEscribir} entregado={o.estado_entrega === "entregada" || o.fase === "entregada"} />
+            <CambiosProducto ordenId={orden.id} numero={o.numero ?? ""} cambios={orden.cambios ?? []} puedeGenerar={false} entregado={o.estado_entrega === "entregada" || o.fase === "entregada"} />
           </Seccion>
+          )}
 
           <Seccion id={sid("info")} titulo={S("info").titulo} icono={S("info").icono} extra={<span className="text-xs text-muted-foreground">armado con IA de lo que dicen las tiendas</span>}>
             <InfoProductos key={orden.id} ordenId={orden.id} puedeEscribir={puedeEscribir && !esc.soloFinanzas} />
@@ -788,11 +798,17 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           </Seccion>
 
           {!sinPostventaDeMonday && (
-          <Seccion id={sid("postventa")} titulo={S("postventa").titulo} icono={S("postventa").icono} extra={<span className="text-xs text-muted-foreground">del tablero de Monday</span>}>
+          <Seccion id={sid("postventa")} titulo={S("postventa").titulo} icono={S("postventa").icono} extra={<span className="text-xs text-muted-foreground">una línea por solicitud</span>}>
+            {/* El botón único (28 dic 2026, pedido de María José): abre la plantilla con el pedido puesto. Pedidos entregados, o pagados por adelantado sin entregar. */}
+            {puedeEscribir && o.estado_entrega !== "cancelada" && (o.estado_entrega === "entregada" || o.fase === "entregada" || /^paid$/i.test(o.estado_pago ?? "") || !!orden.pagoAdelantado?.en) && (
+              <Link href={`/despacho-ciudad/cambios/nueva?orden=${orden.id}`} className="boton-neon mb-2 inline-flex min-h-9 items-center self-start rounded-md px-3.5 text-[13px] font-medium text-white">
+                Cambios, reembolsos y complementos
+              </Link>
+            )}
             {orden.postventa.length ? (
               orden.postventa.map((c, i) => <CasoPostventa key={i} c={c} codigoPais={codigoPais} />)
             ) : (
-              <p className="m-0 text-sm text-muted-foreground">Monday no tiene cambios, reembolsos ni complementos de este pedido.</p>
+              <p className="m-0 text-sm text-muted-foreground">Este pedido no tiene cambios, reembolsos ni complementos.</p>
             )}
           </Seccion>
           )}
