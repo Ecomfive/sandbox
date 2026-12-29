@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { confirmarLineaPedido, recibirOtroProducto, recibirPedidoInventario } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
+import { confirmarLineaPedido, recibirDeMas, recibirOtroProducto, recibirPedidoInventario } from "@/app/(app)/despacho-ciudad/pedir-inventario/actions";
 import { Badge } from "@/components/ui/badge";
 import { anilloFoco, fieldClass, fieldClassSm } from "@/components/ui/field";
 import { MiniaturaFoto } from "@/components/ui/miniatura-foto";
@@ -239,6 +239,81 @@ export function PorBodega({ grupos, titulo = true, seleccion, enProceso }: { gru
   );
 }
 
+/**
+ * «Llegó algo de más» (29 dic 2026, pedido de Dinora vía Jhokser): despacho anota un producto que llegó y no venía en el envío (por error puede pasar). Queda con su nota en Novedades
+ * y, si el pedido ya estaba «Entregado», se traslada en el acto. Solo desde una bodega de este pedido.
+ */
+export function LlegoDeMas({ p, opciones, enBotonSecundario }: { p: PedidoInventario; opciones: OpcionSkuMaestro[]; enBotonSecundario?: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const [sku, setSku] = useState<OpcionSkuMaestro | null>(null);
+  const [cantidad, setCantidad] = useState("");
+  const [nota, setNota] = useState("");
+  const { ocupado, correr } = useAccion();
+  const bodegas = [...new Map([...(p.envios ?? []).map((e) => [e.bodegaId, e.bodega] as const), ...(p.bodegaAsignada ? [[p.bodegaAsignada.id, p.bodegaAsignada.nombre] as const] : [])]).entries()].map(([id, nombre]) => ({ id, nombre }));
+  const [bodegaId, setBodegaId] = useState(bodegas[0]?.id ?? "");
+  if (!bodegas.length) return null;
+  const cerrar = () => {
+    setAbierto(false);
+    setSku(null);
+    setCantidad("");
+    setNota("");
+  };
+  return (
+    <>
+      <button type="button" onClick={() => setAbierto(true)} aria-haspopup="dialog" className={enBotonSecundario ? BOTON_PEDIDO.secundario : `${BOTON_PEDIDO.secundario} min-h-11`}>
+        Llegó algo de más
+      </button>
+      <Ventana abierto={abierto} alCerrar={cerrar} titulo={`Llegó de más en ${numeroPedido(p.numero)}`} ancho="md" encima>
+        <form
+          className="flex flex-col gap-3 p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!sku) return;
+            correr(() => recibirDeMas(p.id, bodegaId, sku.id, cantidad, nota), cerrar);
+          }}
+        >
+          {bodegas.length > 1 && (
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">Vino de</span>
+              <select value={bodegaId} onChange={(e) => setBodegaId(e.target.value)} className={fieldClass}>
+                {bodegas.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="flex flex-col gap-1 text-sm">
+            <span className="font-medium">Producto que llegó</span>
+            <ProveedorSkusMaestros opciones={opciones}>
+              <CampoSkuMaestro valor={sku?.id ?? null} alCambiar={setSku} etiquetaAria="Producto que llegó de más" placeholder="Escribe parte del nombre, el SKU o el N.º" claseContenedor="w-full" />
+            </ProveedorSkusMaestros>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex w-28 flex-col gap-1 text-sm">
+              <span className="font-medium">Llegaron</span>
+              <input type="number" inputMode="numeric" min={1} step={1} required value={cantidad} onChange={(e) => setCantidad(e.target.value)} className={fieldClass} />
+            </label>
+            <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
+              <span className="font-medium">Qué pasó</span>
+              <input type="text" required maxLength={200} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej.: llegó una caja de más" className={fieldClass} />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={ocupado} onClick={cerrar} className={`${BOTON_PEDIDO.secundario} min-h-11`}>
+              Cancelar
+            </button>
+            <button type="submit" disabled={ocupado || !sku || !bodegaId} className={`${BOTON_PEDIDO.principal} min-h-11`}>
+              {ocupado ? "Guardando…" : "Anotar"}
+            </button>
+          </div>
+        </form>
+      </Ventana>
+    </>
+  );
+}
+
 /** Un producto por confirmar: «Llegó completo» o escribir cuánto llegó y qué pasó. */
 function FilaConfirmar({ envio, item, foto, opciones }: { envio: EnvioPedido; item: ItemPedido; foto: string | null; opciones: OpcionSkuMaestro[] }) {
   // «Llegó otro producto» (22 dic 2026): cuál y cuántas.
@@ -409,6 +484,9 @@ export function ConfirmarRecepcion({ p, fotos, opciones }: { p: PedidoInventario
               Inventario todavía no los entrega: {sinEnviar.map((it) => `${it.producto}${it.observacion ? ` (${it.observacion})` : ""}`).join("; ")}.
             </p>
           )}
+          <div className="flex justify-start">
+            <LlegoDeMas p={p} opciones={opciones} enBotonSecundario />
+          </div>
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card py-3">
             <p className="m-0 text-sm" aria-live="polite">
               <strong className="tabular-nums">{confirmados}</strong> de {envios.length} confirmados

@@ -286,3 +286,9 @@ test("avisoPedido: el de «Productos nuevos» le dice a despacho que confirme lo
   assert.match(a.texto, /Dinora te va a enviar 2 productos \(de Oficina Ancón\)/);
   assert.match(a.texto, /confirma producto por producto/);
 });
+
+test("avisoPedido: «de más» le dice a inventario qué recibió despacho de más", () => {
+  const a = avisoPedido({ numero: 22, items: 1 }, "Yiletsi", "de_mas", "5 de «Lámpara» (Deposito Externo)");
+  assert.match(a.titulo, /PED-0022: despacho recibió de más/);
+  assert.match(a.texto, /Yiletsi recibió 5 de «Lámpara»/);
+});
