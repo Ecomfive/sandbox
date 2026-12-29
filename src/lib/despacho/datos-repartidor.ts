@@ -57,6 +57,8 @@ export interface PedidoRuta {
 }
 
 export interface PedidoDeEntrega {
+  /** El pedido (para «Entregué solo una parte», 29 dic 2026). */
+  ordenId: string;
   numero: string;
   tiendaTitulo: string;
   /** Lo que se cobra por ese pedido (0 si ya está pagado por adelantado). */
@@ -202,6 +204,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       const pago = adelantados?.pagados.has(id) ? "todo" : adelantados?.enEspera.has(id) ? "espera" : null;
       const monto = o ? Number(o.cod_esperado ?? o.total) : NaN;
       return {
+        ordenId: id,
         numero: String(o?.numero ?? "").replace(/^#/, "") || "—",
         tiendaTitulo: tituloTienda(unidad ? unidad.replace(/\s+PAN$/i, "") : tiendaFila),
         cobrar: pago === "todo" ? 0 : Number.isFinite(monto) ? monto : null,

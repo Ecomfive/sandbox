@@ -8,6 +8,9 @@ import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { grupoDeTienda } from "@/lib/despacho/como-pagar";
+import { porCobrarDe } from "@/lib/despacho/asignacion";
+import { motivoDevuelto, planParcial } from "@/lib/despacho/entrega-parcial";
+import { COLUMNAS_PAGO, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
@@ -136,6 +139,86 @@ function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
   });
 }
 
+type Parcial = { plan: Extract<ReturnType<typeof planParcial>, { entregados: unknown }>; cambiosFila: Record<string, unknown>; ordenes: Map<string, Record<string, unknown>> };
+
+const estaPagado = (o: Record<string, unknown>) => {
+  const pago = o as unknown as PagoDePedido;
+  return /^paid$/i.test(String(pago.estado_pago ?? "")) || (!!pago.pago_anticipado_en && !!pago.acreditado_en);
+};
+
+/**
+ * «Entregué solo una parte» (29 dic 2026, pedido de María José, punto 5): con los pedidos que marcó (`quedo`) y lo que dijo el cliente de cada uno de los
+ * demás (`resto:<orden>`, y `fecha:<orden>` si lo recibe otro día). Lo que se cobra sale de los pedidos entregados.
+ */
+async function prepararParcial(supabase: Supabase, fila: Record<string, unknown>, datos: FormData): Promise<Parcial | { error: string }> {
+  const ids = [...new Set([fila.orden_id as string | null, ...((fila.otras_ordenes as string[] | null) ?? [])].filter(Boolean) as string[])];
+  if (ids.length < 2) return { error: "Este envío lleva un solo pedido: márcalo entregado o no entregado." };
+  if (tipoReparto(fila.forma_pago as string | null)) return { error: "Un cambio, retiro o complemento se entrega completo." };
+  const { data, error } = await supabase.from("ven_ordenes").select(`id, numero, unidad_id, total, cod_esperado, fin_unidades(nombre), ${COLUMNAS_PAGO}`).in("id", ids);
+  if (error || (data ?? []).length !== ids.length) return { error: "No se pudieron leer los pedidos del envío. Vuelve a probar." };
+  const ordenes = new Map(((data ?? []) as Record<string, unknown>[]).map((o) => [String(o.id), o]));
+  const pedidos = ids.map((id) => {
+    const o = ordenes.get(id)!;
+    return { ordenId: id, numero: String(o.numero ?? "").replace(/^#/, ""), cobra: porCobrarDe({ total: o.total === null ? null : Number(o.total), codEsperado: o.cod_esperado === null ? null : Number(o.cod_esperado), pagado: estaPagado(o) }) };
+  });
+  const restos: Record<string, { motivo: unknown; fecha: unknown }> = {};
+  for (const id of ids) restos[id] = { motivo: datos.get(`resto:${id}`), fecha: datos.get(`fecha:${id}`) };
+  const dia = String(fila.fecha_despacho ?? "");
+  const plan = planParcial(pedidos, datos.getAll("quedo").map(String), restos, dia, sumarDias(hoyPanama(), 60));
+  if ("error" in plan) return plan;
+  const [principal, ...otras] = plan.entregados.map((p) => p.ordenId);
+  return {
+    plan,
+    ordenes,
+    cambiosFila: { orden_id: principal, otras_ordenes: otras.length ? otras : null, numero_pedido: plan.numero, nombre: plan.numero, por_cobrar: plan.porCobrar },
+  };
+}
+
+/** La fila «Por devolver a bodega» de cada pedido que el cliente no se quedó (mismo delivery y día; no se le paga aparte). null si no se pudo. */
+async function crearDevueltas(supabase: Supabase, cuenta: CuentaRepartidor, fila: Record<string, unknown>, parcial: Parcial): Promise<string[] | null> {
+  const ahora = new Date().toISOString();
+  const grupo = await estadoGrupo(supabase, "POSPUESTO");
+  const filas = parcial.plan.devueltos.map((d) => {
+    const o = parcial.ordenes.get(d.pedido.ordenId)!;
+    const u = (Array.isArray(o.fin_unidades) ? o.fin_unidades[0] : o.fin_unidades) as { nombre?: string } | null;
+    const motivo = motivoDevuelto(d.motivo);
+    return {
+      item_id: `S${crypto.randomUUID().replace(/-/g, "")}`,
+      tablero_id: "sistema",
+      clase: "ciudad",
+      origen: "sistema",
+      nombre: d.pedido.numero,
+      numero_pedido: d.pedido.numero,
+      orden_id: d.pedido.ordenId,
+      unidad_id: o.unidad_id ?? null,
+      tienda_texto: u?.nombre ? u.nombre.replace(/\s+PAN(AM[AÁ])?$/i, "").trim().toUpperCase() : (fila.tienda_texto ?? null),
+      courier: fila.courier,
+      estado: "POSPUESTO",
+      estado_grupo: grupo,
+      edo_pago: d.pedido.cobra > 0 ? "PENDIENTE" : estaPagado(o) ? "PAGADO" : null,
+      por_cobrar: d.pedido.cobra,
+      coste_envio: 0,
+      comentario: `${motivo} · iba junto con #${parcial.plan.numero}${d.fecha ? ` · pasa al ${d.fecha.slice(8, 10)}/${d.fecha.slice(5, 7)}` : ""}`,
+      motivo_devolver: motivo,
+      reprogramado_para: d.fecha,
+      reprogramado_por_nombre: d.fecha ? cuenta.nombre : null,
+      iba_con: String(fila.item_id),
+      fecha_despacho: fila.fecha_despacho,
+      periodo: fila.periodo ?? null,
+      editado_en: ahora,
+      editado_por: null,
+      actualizado_monday: ahora,
+      leido_en: ahora,
+      marcado_desde: "panel",
+      marcado_en: ahora,
+    };
+  });
+  const { error } = await supabase.from("mon_despachos").insert(filas);
+  if (error) return null;
+  for (const f of filas) await registrar(supabase, f.item_id, cuenta, `No se lo quedó (iba junto con #${parcial.plan.numero}): ${f.motivo_devolver}${f.reprogramado_para ? ` · para el ${f.reprogramado_para.slice(8, 10)}/${f.reprogramado_para.slice(5, 7)}` : ""}`);
+  return filas.map((f) => f.item_id);
+}
+
 /**
  * «Confirmar entrega»: ENTREGADO, PAGADO, la forma de pago y lo cobrado, con la foto del comprobante (obligatoria si no es efectivo) y su número; la
  * hora y la ubicación se guardan solas. Un pedido que el cliente ya pagó («Pagado por adelantado» y acreditado) se entrega sin cobrar: PREVIO PAGO y $0, y la
@@ -144,7 +227,11 @@ function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
 export async function entregarPedido(itemId: string, datos: FormData): Promise<Resultado> {
   const r = await filaDelRepartidor(itemId);
   if ("error" in r) return r;
-  const { supabase, cuenta, fila } = r;
+  const { supabase, cuenta } = r;
+  // «Entregué solo una parte» (29 dic 2026, punto 5): la fila queda solo con lo entregado y lo demás vuelve en su propia fila (se crea al guardar).
+  const parcial = datos.get("parcial") === "1" ? await prepararParcial(supabase, r.fila, datos) : null;
+  if (parcial && "error" in parcial) return parcial;
+  const fila: Record<string, unknown> = parcial ? { ...r.fila, ...parcial.cambiosFila } : r.fila;
   const forma = datos.get("forma");
   const pagado = forma === "previo";
   // Un cambio, retiro o complemento (28 dic 2026): su forma de pago en Envíos Delivery es el tipo de reparto y se queda así (con ella se le paga al
@@ -178,6 +265,8 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
   if (!pagado && !sinCobro && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
+  const devueltas = parcial ? await crearDevueltas(supabase, cuenta, r.fila, parcial) : [];
+  if (parcial && devueltas === null) return { error: "No se pudo guardar lo que no se entregó. Vuelve a probar." };
   const comoPago = pagado ? PREVIO_PAGO : sinCobro ? null : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
   const etiqueta = tipo ?? comoPago ?? PREVIO_PAGO;
   // En un cambio o retiro, lo que escribe se suma a lo que ya decía la fila («CAMBIO: Retirar: … · Entregar: …»), sin borrarlo.
@@ -195,9 +284,14 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
       monto_cobrado: Math.round(monto * 100) / 100,
       comprobantes: fotos.lista,
       ...(comentario ? { comentario } : {}),
+      ...(parcial ? { ...parcial.cambiosFila, entrega_parcial: "por_revisar" } : {}),
     })
     .eq("item_id", itemId);
-  if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  if (error) {
+    // Lo que no se entregó se había creado antes: se archiva para que no quede suelto.
+    if (devueltas?.length) await supabase.from("mon_despachos").update({ archivado_en: new Date().toISOString(), orden_id: null }).in("item_id", devueltas);
+    return { error: "No se pudo guardar. Vuelve a probar." };
+  }
   copiarAMonday(fila, cuenta, [
     ["estado", "ENTREGADO"],
     ["edo_pago", "PAGADO"],
@@ -205,6 +299,10 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
     ["cobrado", Math.round(monto * 100) / 100],
     ...(comentario ? ([["comentario", comentario]] as [string, string][]) : []),
   ]);
+  if (parcial) {
+    const vuelven = parcial.plan.devueltos.map((d) => `#${d.pedido.numero} (${motivoDevuelto(d.motivo)}${d.fecha ? `, para el ${d.fecha.slice(8, 10)}/${d.fecha.slice(5, 7)}` : ""})`).join(", ");
+    await registrar(supabase, itemId, cuenta, `Entregado en parte: se quedó con ${parcial.plan.numero}; vuelve${parcial.plan.devueltos.length === 1 ? "" : "n"} ${vuelven}. Entregado, por revisar.`);
+  }
   await registrar(supabase, itemId, cuenta, `Entregado · ${etiqueta} · $${monto.toFixed(2)}${comentario ? ` · ${comentario}` : ""}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
   // Un reparto de Cambios y reembolsos entregado pasa su solicitud a Hecho (como en el tablero).
   await hechoDesdeDespacho(supabase, itemId, { id: null, nombre: quien(cuenta) }).catch(() => null);
