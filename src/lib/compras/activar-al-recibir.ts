@@ -2,32 +2,31 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { registrarAuditoriaLote, type EntradaAuditoria } from "@/lib/auditoria";
 import { pasarTestsAFiltro } from "@/lib/productos-test/pasar-a-filtro";
 
-// Un producto nuevo se activa solo cuando se recibe (29 dic 2026, pedido de Jhokser: el Intimate Rose Inositol, #0558, llevaba meses «Inactivo» aunque ya había llegado y se había recibido, y solo se
-// activó a mano). «Recibir» es dar la llegada a puerto por recepcionada (Llegadas a puerto › Archivar) o recibir la compra en el inventario. Solo pasa de Inactivo a Activo, y solo si nadie lo dejó
-// Inactivo a propósito: un producto que una persona pasó a Inactivo o Descontinuado se queda como lo decidió. Descontinuado y Test no se tocan.
+// Un producto se activa solo cuando se recibe (29 dic 2026, pedido de Jhokser: el Intimate Rose Inositol, #0558, llevaba meses «Inactivo» aunque ya había llegado y se había recibido, y solo se activó a
+// mano; después pidió que también pasen a Activo los Descontinuados y los Test). «Recibir» es dar la llegada a puerto por recepcionada (Llegadas a puerto › Archivar) o recibir la compra en el inventario:
+// la mercancía llegó, así que el producto se vende y tiene que estar Activo.
 
-/** Lo que se guarda como «Estado» en la auditoría al cambiar el estado de un producto (`aplicarEstado`): «Inactivo», «Activo (desde Compras)», … */
-export function dejadoAPropositoDe(estadoDespues: unknown): boolean {
-  const t = String(estadoDespues ?? "").trim();
-  return t.startsWith("Inactivo") || t.startsWith("Descontinuado");
-}
+/** Los estados que pasan a Activo al recibir el producto (el valor de `skus_maestros.clase`) y cómo se llaman en la auditoría. */
+export const ESTADOS_QUE_SE_ACTIVAN: Readonly<Record<string, string>> = { inactivo: "Inactivo", descontinuado: "Descontinuado", test: "Test" };
 
-/** Si un producto pasa a Activo al recibirlo: está Inactivo y ningún cambio de estado suyo lo dejó Inactivo o Descontinuado. */
-export function activarAlRecibir(clase: string | null | undefined, estadosAnteriores: readonly unknown[]): boolean {
-  return clase === "inactivo" && !estadosAnteriores.some(dejadoAPropositoDe);
+/** Si un producto pasa a Activo al recibirlo: cualquier estado menos Activo (los compuestos se compran por sus componentes y no pasan por aquí). */
+export function activarAlRecibir(clase: string | null | undefined): boolean {
+  return !!clase && Object.prototype.hasOwnProperty.call(ESTADOS_QUE_SE_ACTIVAN, clase);
 }
 
 export interface ProductoActivado {
   id: string;
   codigo: string;
   nombre: string;
+  /** El estado que tenía. */
+  clase: string;
 }
 
 const EN_TANDAS = 150;
 
 /**
- * Activa los productos Inactivos de esas compras que nadie dejó Inactivos a propósito (ver arriba). `itemIds` limita a las líneas recibidas; sin él, todas las líneas de las compras. Una variante también
- * activa a su producto principal. Nunca lanza: un fallo no debe romper la recepción. Quien llama revalida `/producto`, `/inventario` y, si `filtro`, `/filtro-productos`.
+ * Pasa a Activo los productos de esas compras que estaban Inactivos, Descontinuados o en Test. `itemIds` limita a las líneas recibidas; sin él, todas las líneas de las compras. Una variante también activa
+ * a su producto principal. Nunca lanza: un fallo no debe romper la recepción. Quien llama revalida `/producto`, `/inventario` y, si `filtro`, `/filtro-productos`.
  */
 export async function activarProductosAlRecibir(
   supabase: SupabaseClient,
@@ -56,27 +55,11 @@ export async function activarProductosAlRecibir(
       if (l.padre_id) candidatos.set(String(l.padre_id), compra);
     }
     const ids = [...candidatos.keys()];
-    const inactivos: { id: string; codigo: string; nombre: string }[] = [];
+    const aActivar: ProductoActivado[] = [];
     for (let i = 0; i < ids.length; i += EN_TANDAS) {
-      const { data } = await supabase.from("skus_maestros").select("id, codigo, nombre, clase, tipo").in("id", ids.slice(i, i + EN_TANDAS)).eq("clase", "inactivo");
-      for (const p of data ?? []) if (p.tipo !== "combo") inactivos.push({ id: String(p.id), codigo: String(p.codigo ?? ""), nombre: String(p.nombre ?? "") });
+      const { data } = await supabase.from("skus_maestros").select("id, codigo, nombre, clase, tipo").in("id", ids.slice(i, i + EN_TANDAS)).in("clase", Object.keys(ESTADOS_QUE_SE_ACTIVAN));
+      for (const p of data ?? []) if (p.tipo !== "combo" && activarAlRecibir(String(p.clase))) aActivar.push({ id: String(p.id), codigo: String(p.codigo ?? ""), nombre: String(p.nombre ?? ""), clase: String(p.clase) });
     }
-    if (!inactivos.length) return vacio;
-
-    // Los cambios de estado que ya tuvo cada uno: si alguno lo dejó Inactivo o Descontinuado, lo decidió una persona.
-    const anteriores = new Map<string, unknown[]>();
-    for (let i = 0; i < inactivos.length; i += EN_TANDAS) {
-      const { data, error: eAud } = await supabase
-        .from("historial_auditoria")
-        .select("entidad_id, despues")
-        .eq("accion", "cambiar_clase_producto")
-        .eq("entidad", "skus_maestros")
-        .in("entidad_id", inactivos.slice(i, i + EN_TANDAS).map((p) => p.id));
-      // Sin poder leer su historial no se sabe si lo dejaron Inactivo a propósito: no se toca nada.
-      if (eAud) return vacio;
-      for (const a of data ?? []) anteriores.set(String(a.entidad_id), [...(anteriores.get(String(a.entidad_id)) ?? []), (a.despues as { Estado?: unknown } | null)?.Estado]);
-    }
-    const aActivar = inactivos.filter((p) => activarAlRecibir("inactivo", anteriores.get(p.id) ?? []));
     if (!aActivar.length) return vacio;
 
     const { data: compras } = await supabase.from("wms_compras").select("id, codigo").in("id", [...new Set(aActivar.map((p) => candidatos.get(p.id)!))]);
@@ -86,8 +69,8 @@ export async function activarProductosAlRecibir(
     const auditoria: EntradaAuditoria[] = [];
     let filtro = false;
     for (const p of aActivar) {
-      // Solo si sigue Inactivo: otra persona pudo cambiarlo mientras tanto.
-      const { data: cambiado, error: eUp } = await supabase.from("skus_maestros").update({ clase: "fisico" }).eq("id", p.id).eq("clase", "inactivo").select("id");
+      // Solo si sigue en el estado que se leyó: otra persona pudo cambiarlo mientras tanto.
+      const { data: cambiado, error: eUp } = await supabase.from("skus_maestros").update({ clase: "fisico" }).eq("id", p.id).eq("clase", p.clase).select("id");
       if (eUp || !cambiado?.length) continue;
       activados.push(p);
       const compra = codigoDe.get(candidatos.get(p.id)!);
@@ -95,7 +78,7 @@ export async function activarProductosAlRecibir(
         accion: "cambiar_clase_producto",
         entidad: "skus_maestros",
         entidadId: p.id,
-        antes: { Estado: "Inactivo" },
+        antes: { Estado: ESTADOS_QUE_SE_ACTIVAN[p.clase] },
         despues: { Estado: `Activo (${opciones.donde}${compra ? ` la compra ${compra}` : ""})` },
       });
       if (await pasarTestsAFiltro(supabase, { skuId: p.id })) filtro = true;

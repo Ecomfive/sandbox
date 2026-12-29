@@ -1,34 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activarAlRecibir, dejadoAPropositoDe } from "./activar-al-recibir";
+import { activarAlRecibir, ESTADOS_QUE_SE_ACTIVAN } from "./activar-al-recibir";
 
-test("lo que una persona dejó Inactivo o Descontinuado cuenta como decidido a propósito", () => {
-  assert.equal(dejadoAPropositoDe("Inactivo"), true);
-  assert.equal(dejadoAPropositoDe("Inactivo (desde Compras)"), true);
-  assert.equal(dejadoAPropositoDe("Descontinuado"), true);
-  assert.equal(dejadoAPropositoDe("Activo"), false);
-  assert.equal(dejadoAPropositoDe("Activo (desde Compras)"), false);
-  assert.equal(dejadoAPropositoDe("Test"), false);
-  assert.equal(dejadoAPropositoDe(null), false);
-  assert.equal(dejadoAPropositoDe(undefined), false);
+test("Inactivo, Descontinuado y Test pasan a Activo al recibirse", () => {
+  assert.equal(activarAlRecibir("inactivo"), true);
+  assert.equal(activarAlRecibir("descontinuado"), true);
+  assert.equal(activarAlRecibir("test"), true);
 });
 
-test("un producto Inactivo sin cambios de estado suyos se activa al recibirlo", () => {
-  assert.equal(activarAlRecibir("inactivo", []), true);
+test("un producto Activo no se toca, ni un estado que no existe", () => {
+  assert.equal(activarAlRecibir("fisico"), false);
+  assert.equal(activarAlRecibir("otro"), false);
+  assert.equal(activarAlRecibir(""), false);
+  assert.equal(activarAlRecibir(null), false);
+  assert.equal(activarAlRecibir(undefined), false);
 });
 
-test("uno que estuvo Activo y nadie lo dejó Inactivo en su historial también se activa", () => {
-  assert.equal(activarAlRecibir("inactivo", ["Test", "Activo"]), true);
+test("no se cuela una propiedad heredada como si fuera un estado", () => {
+  assert.equal(activarAlRecibir("toString"), false);
+  assert.equal(activarAlRecibir("constructor"), false);
 });
 
-test("uno que una persona pasó a Inactivo o a Descontinuado se queda como lo decidió", () => {
-  assert.equal(activarAlRecibir("inactivo", ["Activo", "Inactivo"]), false);
-  assert.equal(activarAlRecibir("inactivo", ["Descontinuado", "Activo"]), false);
-});
-
-test("Descontinuado, Test y Activo no se tocan", () => {
-  assert.equal(activarAlRecibir("descontinuado", []), false);
-  assert.equal(activarAlRecibir("test", []), false);
-  assert.equal(activarAlRecibir("fisico", []), false);
-  assert.equal(activarAlRecibir(null, []), false);
+test("cada estado que se activa tiene su nombre para la auditoría", () => {
+  assert.deepEqual(ESTADOS_QUE_SE_ACTIVAN, { inactivo: "Inactivo", descontinuado: "Descontinuado", test: "Test" });
 });
