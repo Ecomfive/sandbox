@@ -1172,7 +1172,7 @@ export async function confirmarLineaPedido(envioId: string, recibida: unknown, n
     const supabase = createServiceClient();
     const { data: e, error: eLeer } = await supabase
       .from("despacho_pedidos_inventario_envios")
-      .select("id, cantidad_enviada, pedido:despacho_pedidos_inventario!inner(estado, bodega_destino_id)")
+      .select("id, item_id, bodega_id, cantidad_enviada, bodega:wms_bodegas(nombre), pedido:despacho_pedidos_inventario!inner(estado, bodega_destino_id)")
       .eq("id", envioId)
       .maybeSingle();
     if (eLeer) return { error: errorDeBase(eLeer.message, "No se pudo leer el pedido.") };
@@ -1183,6 +1183,17 @@ export async function confirmarLineaPedido(envioId: string, recibida: unknown, n
     if (!(await puedeVerBodega(supabase, u.paisesPermitidos, pedido.bodega_destino_id))) return { error: "No tienes acceso al país de ese pedido." };
     const r = revisarConfirmacion(Number(e.cantidad_enviada), recibida, nota);
     if ("error" in r) return r;
+    // Llegó de más (29 dic 2026): el traslado mueve lo que llegó, así que el sistema tiene que tener esas unidades en la bodega de donde salieron; si no, se dice ahora y no al recibir.
+    if (r.recibida > Number(e.cantidad_enviada)) {
+      const { data: it } = await supabase.from("despacho_pedidos_inventario_items").select("sku_id, producto").eq("id", e.item_id as string).maybeSingle();
+      if (!it) return { error: "Ese producto ya no está en el pedido: recarga la página." };
+      const { data: hay, error: eHay } = await supabase.rpc("despacho_disponible", { p_sku: it.sku_id as string, p_bodega: e.bodega_id as string });
+      if (eHay) return { error: errorDeBase(eHay.message, "No se pudo revisar el inventario.") };
+      if (Number(hay ?? 0) < r.recibida) {
+        const bodega = ((Array.isArray(e.bodega) ? e.bodega[0] : e.bodega) as { nombre: string } | null)?.nombre ?? "la bodega";
+        return { error: `En ${bodega} el sistema solo tiene ${Number(hay ?? 0).toLocaleString("es-PA")} de «${String(it.producto).slice(0, 60)}» y llegaron ${r.recibida.toLocaleString("es-PA")}: avisa a inventario para que lo ajuste y vuelve a confirmar.` };
+      }
+    }
     const { error } = await supabase
       .from("despacho_pedidos_inventario_envios")
       .update({ cantidad_recibida: r.recibida, nota: r.nota, confirmado_por: u.id, confirmado_por_nombre: nombreDe(u), confirmado_en: new Date().toISOString() })

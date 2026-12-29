@@ -330,9 +330,9 @@ export function agruparPorBodega(items: { id: string; producto: string; codigo: 
 export function revisarConfirmacion(enviada: number, recibida: unknown, nota: unknown): { recibida: number; nota: string | null } | { error: string } {
   const n = leerCantidad(recibida, 0);
   if (n === null) return { error: "Escribe cuántas unidades llegaron (0 si no llegó)." };
-  if (n > enviada) return { error: `Inventario envió ${enviada.toLocaleString("es-PA")}: no pueden llegar más. Si llegó de más, avísale a inventario.` };
   const texto = limpiarTexto(nota);
-  if (n !== enviada && !texto) return { error: `Inventario envió ${enviada.toLocaleString("es-PA")}: anota qué pasó.` };
+  // Llegar de más también se permite (29 dic 2026, pedido de Dinora vía Jhokser: lo recibido es exacto y la excepción se hace con su motivo): la nota dice qué pasó y sale en Novedades.
+  if (n !== enviada && !texto) return { error: `Inventario envió ${enviada.toLocaleString("es-PA")}: anota qué pasó${n > enviada ? " (llegó de más)" : ""}.` };
   return { recibida: n, nota: texto };
 }
 
