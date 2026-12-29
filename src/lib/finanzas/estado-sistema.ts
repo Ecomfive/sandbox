@@ -366,6 +366,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1245", que: "Deliverys: tarifa fuera de ruta y aprobación de fallidos en Control de envíos", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "fallido_revision" } },
   { migracion: "1246", que: "Inventario: lo que sale de una talla se resta de su talla también donde se contó por talla", prueba: { tipo: "funcion", nombre: "wms_reparto_bodega_por_variante" } },
   { migracion: "1247", que: "Las variantes llevan el N.º de su producto principal", prueba: { tipo: "columna", nombre: "skus_maestros", columna: "numero_propio" } },
+  { migracion: "1260", que: "Confirmación con IA de Venezuela afinada con el historial de Oferta VE (solo datos: instrucciones y ejemplos)", prueba: { tipo: "tabla", nombre: "confirmacion_ia_ejemplos" } },
   { migracion: "1248", que: "Guías de Servientrega con dos pedidos en la factura: el estado llega a los dos", prueba: { tipo: "columna", nombre: "tienda_guias", columna: "otras_ordenes" } },
   { migracion: "1249", que: "Cambios y reembolsos: plantilla única, Despacho valida y Finanzas paga (7 estados)", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "etapa" } },
   { migracion: "1250", que: "Despacho: «Servientrega recogió» marca las guías que se llevaron", prueba: { tipo: "columna", nombre: "despacho_pistoleo", columna: "recogido_en" } },
