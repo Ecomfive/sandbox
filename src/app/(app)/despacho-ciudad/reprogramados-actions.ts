@@ -107,6 +107,26 @@ export async function marcarRecibidoBodega(itemIds: string[], recibido = true): 
   return { ok: true, cuantos: quedan.length };
 }
 
+/**
+ * «Revisado» (29 dic 2026, punto 5, ficha A): Despacho confirmó con el paquete en la mano una entrega en parte. La fila deja de estar «por revisar».
+ */
+export async function marcarEntregaRevisada(itemId: string): Promise<{ ok: true } | { error: string }> {
+  const usuario = await escritor();
+  if (!usuario) return { error: "No tienes permiso para revisar entregas en Envíos Delivery." };
+  const supabase = createServiceClient();
+  const { data, error } = await supabase
+    .from("mon_despachos")
+    .update({ entrega_parcial: "revisada", editado_en: new Date().toISOString(), editado_por: usuario.id })
+    .eq("item_id", String(itemId))
+    .eq("entrega_parcial", "por_revisar")
+    .select("item_id");
+  if (error) return { error: /entrega_parcial/.test(error.message) ? "Falta correr en Supabase la migración 1252 (entregas en parte)." : "No se pudo guardar. Vuelve a probar." };
+  if (!data?.length) return { error: "Esa entrega ya estaba revisada." };
+  await supabase.from("despacho_actividad").insert({ item_id: String(itemId), texto: "Entrega en parte revisada por Despacho", autor_id: usuario.id, autor_nombre: quien(usuario) });
+  revalidatePath("/despacho-ciudad");
+  return { ok: true };
+}
+
 /** La fecha nueva y, si se elige, quién lo lleva y el horario (ficha F, o cambiar la fecha de un reprogramado). */
 export async function programarReprogramado(d: { itemId: string; fecha: string | null; courier: string | null; horario?: string | null }): Promise<{ ok: true } | { error: string }> {
   const usuario = await escritor();

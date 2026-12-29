@@ -175,21 +175,29 @@ test("28 dic 2026: fuera de ruta, entregas compartidas repartidas por tienda y p
       ds,
     ).find((r) => r.deliveryId === id)!,
   );
-  // Aníbal: 2 compartidas (4 pedidos a $1.83), 1 fuera de ruta ($4), 2 entregas ($3.65), propinas $2.20 (Kenku) y $1 (ClickSi).
+  // Aníbal: 2 compartidas (4 pedidos: $1.83 y $1.82 cada una, al centavo), 1 fuera de ruta ($4), 2 entregas ($3.65), propinas $2.20 (Kenku) y $1 (ClickSi).
   assert.equal(a.compartidas, 4);
   assert.equal(a.fueraRuta, 1);
   assert.equal(a.entregados, 2);
-  assert.deepEqual(a.porTienda, { KENKU: 7.66, NUVO: 1.83, OFERFY: 3.65 });
+  assert.deepEqual(a.porTienda, { KENKU: 7.65, NUVO: 1.82, OFERFY: 3.65 });
   assert.equal(a.clicksi, 6.48);
   assert.equal(a.propinasMonday, 3.2);
   assert.equal(a.propinas, 2.2);
   assert.equal(a.propinasSinMonto, 1);
-  assert.equal(a.totalOceans, 15.34);
-  assert.equal(a.dias[0].pago, r2(15.34 + 6.48));
-  assert.equal(a.lineas.find((l) => l.concepto === "compartida")!.total, 7.32);
-  // Deimibel: compartida de 3 a $1.67 cada pedido, fuera de ruta $5.
+  assert.equal(a.totalOceans, 15.32);
+  assert.equal(a.dias[0].pago, r2(15.32 + 6.48));
+  assert.equal(a.lineas.find((l) => l.concepto === "compartida")!.total, 7.3);
+  // Deimibel: compartida de 3 ($1.67, $1.67 y $1.66), fuera de ruta $5.
   assert.deepEqual(d.porTienda, { OFERFY: 8.34 });
-  assert.equal(d.clicksi, 1.67);
+  assert.equal(d.clicksi, 1.66);
 });
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+test("29 dic 2026: el envío se reparte al centavo y un fallido de varios pedidos se divide entre todos", () => {
+  const ds = [{ id: "a", nombre: "Aníbal", couriers: ["ANIBAL PEREZ"], tarifas: { entrega: 3.65, cambio: 2, fueraRuta: 4 } }];
+  const [a] = resumenSemana([f({ courier: "ANIBAL PEREZ", tienda: "OFERFY", estado: "FALLIDO", comprobantes: 3, partes: ["OFERFY", "NUVO"] })], ds);
+  assert.deepEqual(a.porTienda, { OFERFY: 1.83, NUVO: 1.82 });
+  assert.equal(a.fallidos, 1);
+  assert.equal(a.totalOceans, 3.65);
+});

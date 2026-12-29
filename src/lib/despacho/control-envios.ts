@@ -9,6 +9,7 @@
 // («$2 PROPINA», etiqueta PROPINAS) se suman solas. Con esto la semana del 17 al 23 de diciembre da lo mismo que la hoja en Aníbal (23/12: $56.76 y $29.20).
 
 import { formaNormal, nombreRepartidor, sumarDias } from "./panel-repartidor";
+import { repartirEnCentavos } from "./entrega-parcial";
 
 /** El jueves en que empieza la semana de pago de un día (AAAA-MM-DD). */
 export function inicioSemanaPago(dia: string): string {
@@ -343,14 +344,28 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
     const c = conceptoDeFila(f);
     if (!c) continue;
     if (c === "compartida") {
+      // Al centavo (29 dic 2026, María José): $3.65 entre dos = $1.83 y $1.82; al delivery se le paga $3.65, no $3.66. Solo entre los pedidos de la
+      // fila: los que no se quedó el cliente ya pasaron a su propia fila (entrega en parte, migración 1252) y pagan $0.00.
       const partes = f.partes ?? [];
-      const cada = tarifaCompartida(r.tarifas, partes.length);
-      for (const t of partes) sumar(t ?? f.tienda, cada);
+      const montos = repartirEnCentavos(r.tarifas.entrega, partes.length);
+      partes.forEach((t, i) => sumar(t ?? f.tienda, montos[i]));
       r._cuenta.compartida += partes.length;
-      r._monto.compartida += cada * partes.length;
+      r._monto.compartida += r.tarifas.entrega;
       r.compartidas += partes.length;
       dia.compartidas += partes.length;
-      dia.pago += cada * partes.length;
+      dia.pago += r.tarifas.entrega;
+      continue;
+    }
+    // Un fallido de un envío con varios pedidos (aprobado): se divide entre todos los que llevaba, porque nadie entregó.
+    if (c === "fallido" && (f.partes?.length ?? 0) >= 2) {
+      const tarifa = tarifaDe(c, r.tarifas);
+      const montos = repartirEnCentavos(tarifa, f.partes!.length);
+      f.partes!.forEach((t, i) => sumar(t ?? f.tienda, montos[i]));
+      r._cuenta.fallido++;
+      r._monto.fallido += tarifa;
+      r.fallidos++;
+      dia.fallidos++;
+      dia.pago += tarifa;
       continue;
     }
     const tarifa = tarifaDe(c, r.tarifas);

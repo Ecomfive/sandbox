@@ -436,7 +436,7 @@ export function TableroDespacho({
         className={`block h-[38px] w-full px-2 text-xs font-semibold tracking-wide ${anilloFoco} ${editable ? "cursor-pointer" : "cursor-default"}`}
         style={color ? { background: color, color: textoSobre(color) } : { background: "var(--muted)", color: "var(--muted-foreground)" }}
       >
-        {col === "estado" ? nombreEstado(valor, f.formaPago) : (valor ?? "")}
+        {col === "estado" ? (valor === "ENTREGADO" && f.entregaParcial === "por_revisar" ? "ENTREGADO, POR REVISAR" : nombreEstado(valor, f.formaPago)) : (valor ?? "")}
       </button>
     );
   };

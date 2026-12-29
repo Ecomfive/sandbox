@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
 import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
+import { MOTIVOS_PARTE, type MotivoParte } from "@/lib/despacho/entrega-parcial";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
@@ -99,7 +100,7 @@ const AvisoParte = () => (
 );
 
 /** Hoja «Entregar #…» (pantalla 3 del prototipo): forma de pago, monto, comprobante y confirmar. */
-function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volver: string; alCerrar: () => void }) {
+function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRuta; fechas: { iso: string; texto: string }[]; volver: string; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const { soloVista } = useVistaPanel();
@@ -113,18 +114,45 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
   const [comentario, setComentario] = useState("");
   const [propina, setPropina] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Varios pedidos del mismo cliente (29 dic 2026, punto 5): «Entregué todo» o «Entregué solo una parte»; el monto sale de lo que marque.
+  const juntos = !tipo && (pedido.pedidosEntrega?.length ?? 0) >= 2 ? pedido.pedidosEntrega! : null;
+  const [modo, setModo] = useState<"todo" | "parte">("todo");
+  const [quedo, setQuedo] = useState<string[]>([]);
+  const [restos, setRestos] = useState<Record<string, { motivo: MotivoParte | null; fecha: string }>>({});
+  const elegirParte = (nuevoModo: "todo" | "parte", nuevos: string[]) => {
+    setModo(nuevoModo);
+    setQuedo(nuevos);
+    if (!juntos) return;
+    const suma = juntos.filter((p) => nuevoModo === "todo" || nuevos.includes(p.ordenId)).reduce((t, p) => t + (p.cobrar ?? 0), 0);
+    setMonto((Math.round(suma * 100) / 100).toFixed(2));
+  };
+  const porCobrarVisto = juntos && modo === "parte" ? Math.round(juntos.filter((p) => quedo.includes(p.ordenId)).reduce((t, p) => t + (p.cobrar ?? 0), 0) * 100) / 100 : pedido.porCobrar;
   const nombreForma = FORMAS_PAGO.find((f) => f.id === forma)!.nombre.replace(" (tarjeta)", "");
   const montoN = Number(monto.replace(",", "."));
-  const igual = pedido.porCobrar !== null && Number.isFinite(montoN) && Math.abs(montoN - pedido.porCobrar) < 0.005;
+  const igual = porCobrarVisto !== null && Number.isFinite(montoN) && Math.abs(montoN - porCobrarVisto) < 0.005;
 
   async function confirmar() {
     if (soloVista) {
       mostrarToast(AVISO_VISTA);
       return alCerrar();
     }
+    if (juntos && modo === "parte") {
+      if (!quedo.length) return mostrarToast("Marca lo que entregaste. Si no entregaste ninguno, usa «No se entregó».", "destructive");
+      if (quedo.length === juntos.length) return mostrarToast("Marcaste todos: elige «Entregué todo».", "destructive");
+      const falta = juntos.find((p) => !quedo.includes(p.ordenId) && (!restos[p.ordenId]?.motivo || (restos[p.ordenId]?.motivo === "otro_dia" && !restos[p.ordenId]?.fecha)));
+      if (falta) return mostrarToast(`#${falta.numero}: dinos qué dijo el cliente${restos[falta.ordenId]?.motivo === "otro_dia" ? " y para cuándo" : ""}.`, "destructive");
+    }
     setEnviando(true);
     try {
       const d = new FormData();
+      if (juntos && modo === "parte") {
+        d.set("parcial", "1");
+        for (const id of quedo) d.append("quedo", id);
+        for (const p of juntos.filter((x) => !quedo.includes(x.ordenId))) {
+          d.set(`resto:${p.ordenId}`, restos[p.ordenId]?.motivo ?? "");
+          if (restos[p.ordenId]?.motivo === "otro_dia") d.set(`fecha:${p.ordenId}`, restos[p.ordenId]?.fecha ?? "");
+        }
+      }
       d.set("forma", pagado ? "previo" : sinCobro ? "sin_cobro" : forma);
       d.set("monto", pagado || sinCobro ? "0" : monto);
       if (comentario.trim()) d.set("comentario", comentario.trim());
@@ -142,7 +170,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
       }
       const r = await entregarPedido(pedido.itemId, d);
       if (r.error) return mostrarToast(r.error, "destructive");
-      mostrarToast(`#${pedido.numero} entregado.`);
+      mostrarToast(juntos && modo === "parte" ? "Guardado: entregado en parte. Trae lo que no se quedó y entrégalo a Despacho." : `#${pedido.numero} entregado.`);
       router.push(volver);
       router.refresh();
     } catch {
@@ -163,6 +191,72 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
         </div>
         <Cerrar alCerrar={alCerrar} />
       </div>
+
+      {juntos && (
+        <section aria-label="Pedidos de esta entrega" className="flex flex-col gap-2 rounded-xl border border-[#e3e3e3] p-3">
+          <span className="text-xs font-semibold text-[#3f3f46]">
+            {juntos.length} pedidos, 1 envío. ¿Con qué se quedó el cliente?
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            {(["todo", "parte"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={modo === m}
+                onClick={() => elegirParte(m, [])}
+                className={`min-h-12 rounded-xl px-2 text-[14px] font-semibold ${modo === m ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
+              >
+                {m === "todo" ? "Entregué todo" : "Entregué solo una parte"}
+              </button>
+            ))}
+          </div>
+          {modo === "parte" && (
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {juntos.map((p) => {
+                const marcado = quedo.includes(p.ordenId);
+                const resto = restos[p.ordenId] ?? { motivo: null, fecha: fechas[0]?.iso ?? "" };
+                return (
+                  <li key={p.ordenId} className="flex flex-col gap-1.5 rounded-[10px] border border-[#e3e3e3] p-2.5">
+                    <label className="flex items-center gap-2 text-[15px] font-semibold">
+                      <input type="checkbox" checked={marcado} onChange={() => elegirParte("parte", marcado ? quedo.filter((x) => x !== p.ordenId) : [...quedo, p.ordenId])} className="size-5" />
+                      #{p.numero} · {p.tiendaTitulo}
+                      <span className="ml-auto text-sm">{p.pago === "todo" ? "pagado" : plata(p.cobrar)}</span>
+                    </label>
+                    {!marcado && (
+                      <div className="flex flex-col gap-1.5 pl-7">
+                        <span className="text-xs text-[#636363]">No se lo quedó: ¿qué dijo el cliente?</span>
+                        {MOTIVOS_PARTE.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            aria-pressed={resto.motivo === m.id}
+                            onClick={() => setRestos((r) => ({ ...r, [p.ordenId]: { ...resto, motivo: m.id } }))}
+                            className={`flex min-h-10 flex-col items-start rounded-[10px] px-2.5 py-1.5 text-left text-sm font-semibold ${resto.motivo === m.id ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
+                          >
+                            {m.texto}
+                            <span className="text-xs font-normal text-[#636363]">{m.ayuda}</span>
+                          </button>
+                        ))}
+                        {resto.motivo === "otro_dia" && (
+                          <input
+                            type="date"
+                            aria-label={`Para cuándo #${p.numero}`}
+                            value={resto.fecha}
+                            min={fechas[0]?.iso}
+                            onChange={(e) => setRestos((r) => ({ ...r, [p.ordenId]: { ...resto, fecha: e.target.value } }))}
+                            className="min-h-10 rounded-[10px] border border-[#8a8a8a] px-2.5 text-sm"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {modo === "parte" && <span className="text-xs text-[#636363]">El monto cambia solo según lo que marques. Trae lo que no se quedó y entrégalo a Despacho. Es un solo envío: se te paga una entrega.</span>}
+        </section>
+      )}
 
       {pagado || sinCobro ? (
         <>
@@ -202,7 +296,7 @@ function HojaEntregado({ pedido, volver, alCerrar }: { pedido: PedidoRuta; volve
               $
               <input value={monto} onChange={(e) => setMonto(e.target.value)} inputMode="decimal" aria-label="Monto cobrado" className="ml-1 w-full border-0 bg-transparent text-lg font-bold outline-0" />
             </span>
-            {pedido.porCobrar !== null && <span className={`text-xs ${igual ? "text-[#15803d]" : "text-[#b45309]"}`}>{igual ? "Igual a lo que había que cobrar" : `Había que cobrar ${plata(pedido.porCobrar)}`}</span>}
+            {porCobrarVisto !== null && <span className={`text-xs ${igual ? "text-[#15803d]" : "text-[#b45309]"}`}>{igual ? "Igual a lo que había que cobrar" : `Había que cobrar ${plata(porCobrarVisto)}`}</span>}
           </label>
 
           {forma !== "efectivo" && (
@@ -732,7 +826,7 @@ export function FichaPedidoRepartidor({
           <div className="mt-auto flex max-h-[92dvh] w-full max-w-[430px] flex-col gap-3.5 overflow-y-auto rounded-t-[22px] bg-white px-[18px] pt-2.5 pb-[18px]">
             <div className="h-[5px] w-11 self-center rounded-full bg-[#d4d4d8]" />
             {hoja === "entregado" ? (
-              <HojaEntregado pedido={pedido} volver={volver} alCerrar={() => setHoja(null)} />
+              <HojaEntregado pedido={pedido} fechas={fechas} volver={volver} alCerrar={() => setHoja(null)} />
             ) : (
               <HojaNoEntregado key={hoja} pedido={pedido} inicial={hoja} fechas={fechas} volver={volver} alCerrar={() => setHoja(null)} />
             )}
