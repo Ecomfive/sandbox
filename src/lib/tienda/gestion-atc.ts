@@ -1,3 +1,5 @@
+import { PAIS_DE_DROP } from "@/lib/plataformas";
+
 // Atención al cliente con el «Manual de gestión de pedidos en Shopify — Nueva estructura ATC» (21 nov 2026) y la reunión con Beatriz (23 nov 2026;
 // pedido de Hernán, 24 nov: «el trabajo de los asesores se va a llevar desde el sistema para modificar en Shopify»). Las reglas del manual, sin base ni
 // Shopify, para que el sistema no deje cometer los errores que cuestan dinero (anular sin motivo, borrar la zona al anular, dos motivos, inventar
@@ -47,6 +49,12 @@ export function entregaReciente(entregadaEn: string | null, ahora: Date): boolea
   const en = Date.parse(entregadaEn ?? "");
   return Number.isFinite(en) && ahora.getTime() - en <= DIAS_ENTREGADO_AL_CONFIRMAR * 86_400_000;
 }
+
+/**
+ * ¿El «Marcar entregado» de una asesora también se escribe en Shopify? Solo en Costa Rica (29 dic 2026, pedido de Jhokser, mientras se consulta la regla): allá no hay Monday ni Servientrega y la entrega la
+ * hace Drop, así que no se espera a un registro de ellos ni al pago. En los demás países sigue valiendo la regla del 1 dic 2026: solo el sistema, hasta que el pago esté confirmado.
+ */
+export const entregadoManualEscribeEnShopify = (codigoPais: string | null | undefined): boolean => codigoPais === PAIS_DE_DROP;
 
 /** Cómo empieza la línea de una entrega que marcó una persona en el sistema: solo esas se deshacen desde la ficha. */
 export const ENTREGA_MANUAL = "Marcado como entregado en el sistema";

@@ -102,7 +102,7 @@ test("«acreditado» solo lo cambia Finanzas; «no acreditado» no se quita de l
   assert.deepEqual(etiquetasFijas(true, "paid"), []);
 });
 
-import { cumplimientoMetas, leerGuia, lineaPaso, mensajeGuiaWhatsapp, plantillaGuia, ENTREGA_MANUAL, entregaManual, entregaReciente } from "./gestion-atc";
+import { cumplimientoMetas, leerGuia, lineaPaso, mensajeGuiaWhatsapp, plantillaGuia, ENTREGA_MANUAL, entregaManual, entregaReciente, entregadoManualEscribeEnShopify } from "./gestion-atc";
 
 test("la guía: número sin espacios y el enlace de rastreo de Servientrega armado con él", () => {
   assert.deepEqual(leerGuia({ numero: " 7224 1470 76 " }), { numero: "7224147076", url: "https://servientrega.com.pa/Tracking/?guia=7224147076", empresa: "Servientrega" });
@@ -352,4 +352,9 @@ test("confirmar conserva «confirmado en llamada» si el pedido ya la traía, y 
   const sin = planAtc("confirmar", ["por confirmar datos", "CIUDAD"], { ...PA, zona: "CIUDAD" });
   assert.ok(!("error" in sin));
   if (!("error" in sin)) assert.deepEqual(sin.agregar, ["CONFIRMADO"]);
+});
+
+test("en Costa Rica el «Marcar entregado» de una asesora también se escribe en Shopify; en los demás países, no", () => {
+  assert.equal(entregadoManualEscribeEnShopify("CR"), true);
+  for (const pais of ["PA", "MX", "VE", "", null, undefined]) assert.equal(entregadoManualEscribeEnShopify(pais), false, String(pais));
 });
