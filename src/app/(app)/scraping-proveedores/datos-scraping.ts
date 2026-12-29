@@ -68,7 +68,7 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
   const [provs, regs, busq] = await Promise.all([
     supabase.from("scraping_proveedores").select("id, nombre, pais, dropi_url, dropi_id").eq("activo", true).order("creado_en"),
     supabase.from("scraping_proveedor_registros").select("proveedor_id, fecha, ordenes, productos, dropshippers, origen").order("fecha"),
-    supabase.from("scraping_busquedas").select("id, proveedor_id, inicio, fin, estado, productos_vistos, nuevos, desaparecidos, duracion_ms").order("inicio", { ascending: false }).limit(500),
+    supabase.from("scraping_busquedas").select("id, proveedor_id, inicio, fin, estado, productos_vistos, nuevos, desaparecidos, duracion_ms, detalle").order("inicio", { ascending: false }).limit(500),
   ]);
   if (provs.error) return null;
 
@@ -83,6 +83,7 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
     nuevos: b.nuevos,
     desaparecidos: b.desaparecidos,
     duracionMs: b.duracion_ms,
+    detalle: b.detalle,
   }));
   const proveedores: ProveedorResumen[] = (provs.data ?? []).map((x) => ({ id: x.id, nombre: x.nombre, pais: x.pais, url: x.dropi_url, dropiId: x.dropi_id }));
   const porId = new Map(proveedores.map((p) => [p.id, p]));

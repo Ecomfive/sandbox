@@ -9,6 +9,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura } from "@/lib/auth";
 import { puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
 import { descubrir, enlaceProveedor, fotoDe, type FotoCatalogo, type LecturaCatalogo } from "@/lib/scraping/descubrir";
+import { sincronizarReferentes } from "@/lib/scraping/sincronizar-referentes";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const BUCKET = "wms-compras";
@@ -115,7 +116,8 @@ export async function seguirProveedor(pais: string, dropiId: number, nombre: str
     if (error || !data) return { error: "No se pudo agregar el proveedor." };
     provId = data.id as string;
   }
-  await supabase.from("scraping_busquedas").insert({ proveedor_id: provId, estado: "pendiente", pedida_por: usuario.id });
+  // Sus productos salen de la última lectura del catálogo del país (29 dic 2026: antes quedaba una búsqueda pedida que nadie corría).
+  await sincronizarReferentes(supabase, pais, provId);
   await registrarAuditoria({ accion: "agregar_proveedor_scraping", entidad: "scraping_proveedores", entidadId: provId!, detalle: `${limpio} (desde «Descubrir proveedores»)` });
   revalidatePath(RUTA);
   revalidatePath("/scraping-proveedores");

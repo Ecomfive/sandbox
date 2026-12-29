@@ -20,7 +20,7 @@ import { formatearFechaHora } from "@/lib/formato";
 import { CalendarioIcon, CatalogoIcon, HistorialIcon, InteligenciaIcon, ProductoIcon } from "@/lib/nav-icons";
 import { ETIQUETA_REFERENCIA } from "@/lib/scraping/cruces";
 import { RECOMENDACIONES } from "@/lib/scraping/recomendar";
-import { agregarProveedor, marcarYaLoTenemos, obtenerHistorialProducto, pedirBusqueda, registrarDatosProveedor, type EventoProducto } from "./actions";
+import { agregarProveedor, marcarYaLoTenemos, obtenerHistorialProducto, registrarDatosProveedor, type EventoProducto } from "./actions";
 import { CLASE_RECOMENDACION, MOTIVO, formatoNumero, formatoPrecio, formatoUsd, motivoYaLoTenemos, nombrePais, type FilaScraping } from "./def-scraping";
 
 export interface ProveedorResumen {
@@ -50,6 +50,8 @@ export interface BusquedaResumen {
   nuevos: number | null;
   desaparecidos: number | null;
   duracionMs: number | null;
+  /** Cómo fue la búsqueda o, si falló, por qué. */
+  detalle: string | null;
 }
 
 export const duracion = (ms: number | null) => {
@@ -486,24 +488,5 @@ export function AnotarCifras({ proveedor }: { proveedor: ProveedorResumen }) {
         </Seccion>
       )}
     </FichaCrear>
-  );
-}
-
-export function BuscarAhora({ proveedorId, pedida }: { proveedorId: string; pedida: boolean }) {
-  const [pendiente, iniciar] = useTransition();
-  const { mostrarToast } = useToast();
-  return (
-    <Button
-      type="button"
-      disabled={pendiente || pedida}
-      onClick={() =>
-        iniciar(async () => {
-          const r = await pedirBusqueda(proveedorId);
-          mostrarToast(r.error ?? "Búsqueda pedida", r.error ? "destructive" : "success");
-        })
-      }
-    >
-      {pedida ? "Búsqueda pedida" : pendiente ? "Pidiendo…" : "Buscar ahora"}
-    </Button>
   );
 }
