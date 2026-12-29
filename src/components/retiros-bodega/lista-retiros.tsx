@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla/tabla-datos";
 import type { IconoComp } from "@/components/tabla/botones-vista";
 import { Campo } from "@/components/ui/campo-ficha";
@@ -82,42 +82,62 @@ async function fotoComoJpeg(foto: Blob): Promise<Uint8Array> {
   return new Uint8Array(await jpeg.arrayBuffer());
 }
 
-/** «Ver todos seguidos» y «Descargar todo»: arma en el navegador un solo PDF con todos los archivos del retiro (28 dic 2026). */
+/**
+ * «Ver todos seguidos» y «Descargar todo»: arma en el navegador un solo PDF con todos los archivos del retiro (28 dic 2026). «Ver» lo muestra dentro de una ventana de la app (29 dic 2026): la
+ * pestaña nueva con el PDF unido se quedaba en «Juntando los archivos…» y el navegador lo descargaba en vez de mostrarlo.
+ */
 function useTodoElRetiro(f: FilaRetiro) {
   const { mostrarToast } = useToast();
   const [armando, setArmando] = useState<"ver" | "descargar" | null>(null);
+  const [avance, setAvance] = useState<{ hechos: number; total: number } | null>(null);
+  const [vista, setVista] = useState<string | null>(null);
+  const vistaRef = useRef<string | null>(null);
+  const soltarVista = () => {
+    if (vistaRef.current) URL.revokeObjectURL(vistaRef.current);
+    vistaRef.current = null;
+    setVista(null);
+  };
   const armar = async (como: "ver" | "descargar") => {
     if (armando) return;
-    // La pestaña se abre antes de armar el PDF: después de una espera el navegador la bloquearía.
-    const ventana = como === "ver" ? window.open("", "_blank") : null;
-    if (ventana) ventana.document.body.textContent = "Juntando los archivos…";
     setArmando(como);
+    setAvance(null);
     try {
       const r = await enlacesDeTodoElRetiro(f.id);
       if ("error" in r) throw new Error(r.error);
       const { unirEnPdf } = await import("@/lib/retiros-bodega/unir-pdf");
       const sinBajar: string[] = [];
-      const leidos = await Promise.all(
-        r.archivos.map(async (a) => {
-          try {
-            const respuesta = await fetch(a.url);
-            if (!respuesta.ok) throw new Error();
-            const blob = await respuesta.blob();
-            return { nombre: a.nombre, tipo: a.tipo, bytes: a.tipo === "pdf" ? new Uint8Array(await blob.arrayBuffer()) : await fotoComoJpeg(blob) };
-          } catch {
-            sinBajar.push(a.nombre);
-            return null;
-          }
-        }),
-      );
+      const total = r.archivos.length;
+      setAvance({ hechos: 0, total });
+      const leidos: ({ nombre: string; tipo: "pdf" | "imagen"; bytes: Uint8Array } | null)[] = [];
+      // De a tres: las fotos del celular pesan y convertirlas todas a la vez traba el navegador; así además se ve cuánto falta.
+      for (let i = 0; i < total; i += 3) {
+        const tanda = r.archivos.slice(i, i + 3);
+        leidos.push(
+          ...(await Promise.all(
+            tanda.map(async (a) => {
+              try {
+                const respuesta = await fetch(a.url);
+                if (!respuesta.ok) throw new Error();
+                const blob = await respuesta.blob();
+                return { nombre: a.nombre, tipo: a.tipo, bytes: a.tipo === "pdf" ? new Uint8Array(await blob.arrayBuffer()) : await fotoComoJpeg(blob) };
+              } catch {
+                sinBajar.push(a.nombre);
+                return null;
+              }
+            }),
+          )),
+        );
+        setAvance({ hechos: Math.min(total, i + tanda.length), total });
+      }
       const unido = await unirEnPdf(leidos.filter((x) => x !== null));
       const fallidos = [...sinBajar, ...unido.fallidos];
       if (!unido.paginas) throw new Error("No se pudo leer ninguno de los archivos: ábrelos uno por uno.");
       if (fallidos.length) mostrarToast(`Quedó por fuera: ${fallidos.join(", ")}. Ábrelo aparte con «Ver».`, "destructive");
       const url = URL.createObjectURL(new Blob([unido.bytes as BlobPart], { type: "application/pdf" }));
-      if (ventana) {
-        ventana.opener = null;
-        ventana.location.href = url;
+      if (como === "ver") {
+        if (vistaRef.current) URL.revokeObjectURL(vistaRef.current);
+        vistaRef.current = url;
+        setVista(url);
       } else {
         const enlace = document.createElement("a");
         enlace.href = url;
@@ -125,37 +145,52 @@ function useTodoElRetiro(f: FilaRetiro) {
         document.body.appendChild(enlace);
         enlace.click();
         enlace.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
       }
-      // La pestaña abierta sigue leyendo el PDF: se suelta al rato.
-      setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
     } catch (e) {
-      ventana?.close();
       mostrarToast(e instanceof Error && e.message ? e.message : "No se pudieron juntar los archivos.", "destructive");
     } finally {
       setArmando(null);
+      setAvance(null);
     }
   };
-  return { armar, armando };
+  return { armar, armando, avance, vista, soltarVista };
 }
 
 /** Todos los archivos de un retiro con varios: juntos (verlos seguidos o descargarlos de una vez) y cada uno con su Ver y su Descargar. */
 function ArchivosDelRetiro({ f }: { f: FilaRetiro }) {
   const [abierto, setAbierto] = useState(false);
   const { abrir, trabajando } = useAbrirArchivo(f.id);
-  const { armar, armando } = useTodoElRetiro(f);
+  const { armar, armando, avance, vista, soltarVista } = useTodoElRetiro(f);
+  const textoJuntando = avance ? `Juntando ${avance.hechos} de ${avance.total}…` : "Juntando…";
   const todos = [{ id: undefined as string | undefined, nombre: f.archivoNombre, tipo: f.archivoTipo }, ...f.archivosExtra.map((a) => ({ id: a.id as string | undefined, nombre: a.nombre, tipo: a.tipo }))];
   return (
     <>
       <button type="button" onClick={() => setAbierto(true)} aria-label={`Ver los ${todos.length} archivos de ${num(f.numero)}`} className={BOTON}>
         Archivos ({todos.length})
       </button>
+      <Ventana abierto={vista !== null} alCerrar={soltarVista} titulo={`Todos los archivos de ${num(f.numero)}`} ancho="xl" encima>
+        {vista ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <a href={vista} download={`${num(f.numero)}_todos.pdf`} className={BOTON}>
+                Descargar este PDF
+              </a>
+              <a href={vista} target="_blank" rel="noopener" className={BOTON}>
+                Abrir en otra pestaña
+              </a>
+            </div>
+            <iframe title={`Todos los archivos de ${num(f.numero)}, seguidos`} src={vista} className="h-[70vh] w-full rounded-md border border-border bg-card" />
+          </div>
+        ) : null}
+      </Ventana>
       <Ventana abierto={abierto} alCerrar={() => setAbierto(false)} titulo={`Archivos de ${num(f.numero)}`} ancho="md">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <button type="button" disabled={armando !== null} onClick={() => armar("ver")} className={`${BOTON} !border-primario !bg-primario text-white`}>
-            {armando === "ver" ? "Juntando…" : "Ver todos seguidos"}
+            {armando === "ver" ? textoJuntando : "Ver todos seguidos"}
           </button>
           <button type="button" disabled={armando !== null} onClick={() => armar("descargar")} className={BOTON}>
-            {armando === "descargar" ? "Juntando…" : "Descargar todo en un PDF"}
+            {armando === "descargar" ? textoJuntando : "Descargar todo en un PDF"}
           </button>
         </div>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
