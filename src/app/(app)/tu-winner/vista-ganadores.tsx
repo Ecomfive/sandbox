@@ -56,10 +56,10 @@ export function VistaGanadores({ ganadores: leidos, puedeSeleccion, puedeMarcar 
   const [enviando, setEnviando] = useState<string | null>(null);
   const [enviadas, setEnviadas] = useState<Record<string, string>>({});
   const [tenemos, setTenemos] = useState<Record<string, string>>({});
-  async function aSeleccion(x: Ganador) {
+  async function aSeleccion(x: Ganador, esOtro = false) {
     const k = `${x.pais}|${x.dropiId}`;
     setEnviando(k);
-    const r = await enviarTuWinnerASeleccion(x.pais, x.dropiId).catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
+    const r = await enviarTuWinnerASeleccion(x.pais, x.dropiId, esOtro).catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
     setEnviando(null);
     if ("codigo" in r) {
       setEnviadas((e) => ({ ...e, [k]: r.codigo }));
@@ -97,6 +97,12 @@ export function VistaGanadores({ ganadores: leidos, puedeSeleccion, puedeMarcar 
   const lista = todos.filter((x) => pasaFiltro(x, filtro));
   const precio = (x: Ganador) =>
     x.precio === null ? null : `${precioPais(x.pais, x.precio)}${x.sugerido !== null && x.sugerido !== x.precio ? ` · sugerido ${precioPais(x.pais, x.sugerido)}` : ""}`;
+  /** El sistema lo tomó por algo nuestro, pero es otro producto (otra marca o fórmula): va a Selección con esa decisión (29 dic 2026, Hernán). */
+  const botonOtro = (x: Ganador) => (
+    <button type="button" className="deshacer" disabled={enviando === `${x.pais}|${x.dropiId}`} onClick={() => void aSeleccion(x, true)}>
+      {enviando === `${x.pais}|${x.dropiId}` ? "Enviando…" : "Es otro producto: a Selección"}
+    </button>
+  );
   const elegir = (v: Vista) => {
     setVista(v);
     setFiltro("todos");
@@ -197,7 +203,9 @@ export function VistaGanadores({ ganadores: leidos, puedeSeleccion, puedeMarcar 
                       <EnlaceSeleccion codigo={enviadas[`${x.pais}|${x.dropiId}`]} />
                     </div>
                   ) : tenemos[`${x.pais}|${x.dropiId}`] ? (
-                    <div className="comparar">{tenemos[`${x.pais}|${x.dropiId}`]}</div>
+                    <div className="comparar">
+                      {tenemos[`${x.pais}|${x.dropiId}`]} {botonOtro(x)}
+                    </div>
                   ) : (
                     puedeSeleccion && (
                       <button className="btn" type="button" style={{ minHeight: 28, marginTop: 4 }} disabled={enviando === `${x.pais}|${x.dropiId}`} onClick={() => void aSeleccion(x)}>
@@ -209,6 +217,9 @@ export function VistaGanadores({ ganadores: leidos, puedeSeleccion, puedeMarcar 
                   <button className="btn" type="button" style={{ minHeight: 28, marginTop: 4, marginLeft: 4 }} disabled={marcando === `${x.pais}|${x.dropiId}`} onClick={() => void marcar(x, true)}>
                     {marcando === `${x.pais}|${x.dropiId}` ? "Guardando…" : "Ya lo compramos"}
                   </button>
+                )}
+                {x.estado === "tenemos" && !x.marcado && !x.enSeleccion && puedeSeleccion && (
+                  <div className="comparar">{enviadas[`${x.pais}|${x.dropiId}`] ? <EnlaceSeleccion codigo={enviadas[`${x.pais}|${x.dropiId}`]} /> : botonOtro(x)}</div>
                 )}
                 {x.marcado && (
                   <div className="comparar">

@@ -10,6 +10,7 @@ import { cargarSenalesDeVentas } from "@/lib/testing/senales-ventas-datos";
 import { ajusteDeTipo, senalesParaPantalla } from "@/lib/testing/senales-ventas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
+import { cruzarFilas } from "@/lib/testing/cruce-datos";
 import { probabilidadWinner, tasasHistoricas } from "@/lib/productos-test/automatico";
 import { ajusteAdsLibrary } from "@/lib/testing/banco-videos";
 import { esApto } from "@/lib/testing/revision-video";
@@ -67,7 +68,13 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
     // «Buscar 10 videos» (migración 1220): los que se están revisando ahora. Sin la migración, ninguno.
     supabase.from("wms_seleccion_productos").select("id").eq("videos_busqueda->>estado", "procesando").limit(200),
   ]);
-  const origenes = await cargarOrigenes(supabase, filasR.data ?? []);
+  const [origenes, cruces] = await Promise.all([
+    cargarOrigenes(supabase, filasR.data ?? []),
+    // «¿Lo tenemos?» (29 dic 2026): se vuelve a comparar cada vez que se abre, porque lo nuestro cambia y las fotos se leen después.
+    cruzarFilas(supabase, (filasR.data ?? []).filter((f) => f.estado !== "descartado"))
+      .then((r) => r.de)
+      .catch(() => null),
+  ]);
   const adsDe = new Map((adsR.error ? [] : (adsR.data ?? [])).map((a) => [a.id as string, { anunciantes: a.ads_anunciantes as number | null, diasMax: a.ads_dias_max as number | null }]));
   const buscando = new Set((buscandoR.error ? [] : (buscandoR.data ?? [])).map((b) => b.id as string));
   const videosDe = new Map<string, { total: number; elegidos: number; aptos: number }>();
@@ -139,6 +146,7 @@ export default async function SeleccionProductosPage({ searchParams }: { searchP
       buscandoVideos: buscando.has(f.id),
       adsAnunciantes: ads?.anunciantes ?? null,
       adsDiasMax: ads?.diasMax ?? null,
+      cruce: cruces?.get(f.id) ?? null,
     };
   });
   const responsables = (perfilesR.data ?? []).map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string) }));

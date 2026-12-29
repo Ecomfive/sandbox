@@ -46,6 +46,7 @@ export const LIMITES = {
   buscarVideos: { ventana: 60 * 60, maximo: 30 },
   leerVideoIa: { ventana: 60 * 60, maximo: 150 },
   landingIa: { ventana: 60 * 60, maximo: 80 },
+  cruceIa: { ventana: 60 * 60, maximo: 60 },
   costoAlibaba: { ventana: 60 * 60, maximo: 60 },
   /** Permisos para subir un video de ejemplo (hasta 100 MB cada uno). */
   subirEjemplo: { ventana: 60 * 60, maximo: 30 },

@@ -1,5 +1,7 @@
 "use server";
 
+import { frenoDelCruce } from "@/lib/testing/cruce";
+import { cruceDeUna } from "@/lib/testing/cruce-datos";
 import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguridad/limite";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
@@ -189,6 +191,10 @@ export async function enviarATest(seleccionId: string): Promise<{ error?: string
   if (yaTest?.length) return { error: "Este producto ya se envió a Test." };
   const primera = (ofertas ?? []).find((o) => o.precio !== null);
   if (!primera) return { error: "Arma al menos una oferta con su precio antes de enviarlo a Test." };
+
+  // Lo mismo que ya se trajo o se testeó no se vuelve a testear (29 dic 2026, Hernán), salvo que alguien diga que es otro producto.
+  const freno = frenoDelCruce((await cruceDeUna(supabase, seleccionId))?.cruce ?? null);
+  if (freno) return { error: freno };
 
   // El SKU: las palabras del nombre con barra, el primero libre (como sugiere la ficha de Producto).
   const base = sugerirSku(String(fila.nombre).slice(0, 200));

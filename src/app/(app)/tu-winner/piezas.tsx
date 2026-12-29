@@ -118,7 +118,7 @@ export function EtiquetasGanador({ g }: { g: Ganador }) {
         {g.enSeleccion && <EnlaceSeleccion codigo={g.enSeleccion} />}
       </div>
       {g.fotoDice && <div className="comparar">En la foto dice: {g.fotoDice}</div>}
-      {g.pareceA && <div className="comparar">Se parece a lo nuestro: {g.pareceA}. Revísalo antes de mandarlo.</div>}
+      {g.pareceA && <div className="comparar">Se parece a lo nuestro: {g.pareceA}. Si es otro producto, mándalo.</div>}
       {comparar}
     </>
   );
