@@ -46,6 +46,11 @@ export interface FilaTablero {
   posicion: number;
   /** Pagado por adelantado (26 dic 2026): «espera» = Conciliación no confirmó el dinero y no se entrega; «todo» = no se cobra nada (`porCobrar` va en 0); «parte» = lleva varios pedidos y solo alguno está pagado. */
   prepago: Prepago;
+  /** «Recibido en bodega» (29 dic 2026, migración 1251): cuándo Despacho recibió el paquete que devolvió el delivery; undefined sin la migración. */
+  recibidoBodega?: string | null;
+  /** El motivo con que volvió (Reprogramó, Fuera de mi ruta, No responde…) y la fecha nueva, para decir si va a Reprogramados o a Devoluciones. */
+  motivoDevolver?: string | null;
+  reprogramadoPara?: string | null;
 }
 
 export const COLUMNAS_DESPACHO =
@@ -55,6 +60,18 @@ const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : 
 
 /** Las columnas del panel del repartidor (migración 0362); sin la migración, la consulta va sin ellas. */
 export const COLUMNAS_PANEL = ", marcado_desde, marcado_en";
+
+/** Las columnas de Reprogramados y «Recibido en bodega» (migración 1251); sin la migración, la consulta va sin ellas. */
+export const COLUMNAS_BODEGA = ", recibido_bodega_en, motivo_devolver, reprogramado_para";
+
+/** Si ya está la migración 1251 (Reprogramados y «Recibido en bodega»). Una vez que está, no se vuelve a preguntar. */
+let bodegaLista = false;
+export async function hayReprogramados(supabase: SupabaseClient): Promise<boolean> {
+  if (bodegaLista) return true;
+  const { error } = await supabase.from("mon_despachos").select("recibido_bodega_en").limit(1);
+  bodegaLista = !error;
+  return bodegaLista;
+}
 
 /** Si ya está la migración 0362 (lo marcado desde el panel del repartidor). */
 let panelListo = false;
@@ -98,6 +115,9 @@ export function aFila(r: Record<string, unknown>, clase: Clase): FilaTablero {
     grupo: clase === "devolucion" ? (grupoPorAsesores(r.estado_asesores as string | null) ?? grupoDevolucion(r.grupo as string | null)) : (dia ?? "Sin día"),
     posicion: Number(r.posicion) || 0,
     prepago: null,
+    ...("recibido_bodega_en" in r
+      ? { recibidoBodega: (r.recibido_bodega_en as string | null) ?? null, motivoDevolver: (r.motivo_devolver as string | null) ?? null, reprogramadoPara: (r.reprogramado_para as string | null) ?? null }
+      : {}),
   };
 }
 
@@ -128,8 +148,8 @@ export async function tableroConsolidado(supabase: SupabaseClient): Promise<stri
 export async function cargarCiudad(supabase: SupabaseClient, desde: string, hasta: string, archivados = false): Promise<{ filas: FilaTablero[]; faltaMigracion: boolean }> {
   let faltaMigracion = false;
   // Lo que no depende de nada, a la vez (antes, uno tras otro).
-  const [conPanel, permitidas, consolidado] = await Promise.all([hayPanelRepartidor(supabase), cargarTiendasPermitidas(), tableroConsolidado(supabase)]);
-  const columnas = COLUMNAS_DESPACHO + (conPanel ? COLUMNAS_PANEL : "");
+  const [conPanel, conBodega, permitidas, consolidado] = await Promise.all([hayPanelRepartidor(supabase), hayReprogramados(supabase), cargarTiendasPermitidas(), tableroConsolidado(supabase)]);
+  const columnas = COLUMNAS_DESPACHO + (conPanel ? COLUMNAS_PANEL : "") + (conBodega ? COLUMNAS_BODEGA : "");
   const crudas = await traerTodasLasFilas<Record<string, unknown>>((d, h) => {
     const q = soloSusTiendas(supabase.from("mon_despachos").select(columnas).eq("clase", "ciudad"), permitidas);
     // Las columnas se arman según la migración 0362: el tipo de la respuesta se declara a mano.

@@ -214,8 +214,9 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
 }
 
 /**
- * «Pospuesto» o «Fallido»: el motivo (de la lista) y el comentario; un fallido lleva evidencia (sin ella no se paga el envío). Un pospuesto pasa al día
- * elegido: la fila de hoy queda POSPUESTO (cuenta en el cierre de hoy) y se crea la del día nuevo, para el mismo repartidor y el mismo pedido.
+ * «Por devolver a bodega» (POSPUESTO) o «Fallido»: el motivo (de la lista) y el comentario; un fallido lleva evidencia (sin ella no se paga el envío).
+ * Con «Reprogramó» y su fecha, o «Fuera de mi ruta», el pedido vuelve a bodega y pasa a Envíos Delivery › Reprogramados (29 dic 2026): ya no se crea
+ * la fila del día nuevo; Despacho lo saca a ruta ese día con el delivery que elija.
  */
 export async function noEntregarPedido(itemId: string, datos: FormData): Promise<Resultado> {
   const r = await filaDelRepartidor(itemId);
@@ -252,19 +253,20 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   const texto =
     [motivo, comentario && comentario !== motivo ? comentario : ""].filter(Boolean).join(" · ") +
     (tipo !== "POSPUESTO" ? "" : sinFecha ? " · sin fecha nueva: vuelve como devolución" : ` · pasa al ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`);
-  const { error } = await supabase
-    .from("mon_despachos")
-    .update({
-      ...sello(),
-      ...ubicacion(datos),
-      estado: tipo,
-      estado_grupo: await estadoGrupo(supabase, tipo),
-      comentario: texto.slice(0, 1000),
-      comprobantes: fotos.lista,
-      reprogramado_para: tipo === "POSPUESTO" && !sinFecha ? fecha : null,
-      ...sinCobro,
-    })
-    .eq("item_id", itemId);
+  const cambio = {
+    ...sello(),
+    ...ubicacion(datos),
+    estado: tipo,
+    estado_grupo: await estadoGrupo(supabase, tipo),
+    comentario: texto.slice(0, 1000),
+    comprobantes: fotos.lista,
+    reprogramado_para: tipo === "POSPUESTO" && !sinFecha ? fecha : null,
+    ...sinCobro,
+  };
+  // Reprogramados (29 dic 2026, migración 1251): el motivo y quién lo reprogramó. Sin la migración se guarda lo de siempre.
+  const reprogramados = { motivo_devolver: motivo, reprogramado_por_nombre: tipo === "POSPUESTO" && !sinFecha ? cuenta.nombre : null, reprogramado_courier: null, reprogramado_horario: null };
+  let { error } = await supabase.from("mon_despachos").update({ ...cambio, ...reprogramados }).eq("item_id", itemId);
+  if (error && /motivo_devolver|reprogramado_por_nombre|reprogramado_courier|reprogramado_horario/.test(error.message)) ({ error } = await supabase.from("mon_despachos").update(cambio).eq("item_id", itemId));
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
   copiarAMonday(fila, cuenta, [
     ["estado", tipo],
@@ -274,37 +276,7 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
       : []),
   ]);
   await registrar(supabase, itemId, cuenta, `${tipo === "POSPUESTO" ? "Por devolver a bodega" : "Fallido"}: ${texto}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
-  if (tipo === "POSPUESTO" && !sinFecha) {
-    // El pedido sigue en la ruta del día nuevo (mismo repartidor y pedido), salvo que ya esté ahí.
-    const { data: ya } = await supabase.from("mon_despachos").select("item_id").eq("clase", "ciudad").is("archivado_en", null).eq("fecha_despacho", fecha).eq("numero_pedido", fila.numero_pedido as string).limit(1);
-    if (!ya?.length && fila.numero_pedido) {
-      const nuevo = `S${crypto.randomUUID().replace(/-/g, "")}`;
-      const ahora = new Date().toISOString();
-      const { error: e2 } = await supabase.from("mon_despachos").insert({
-        item_id: nuevo,
-        tablero_id: "sistema",
-        clase: "ciudad",
-        origen: "sistema",
-        nombre: fila.nombre ?? null,
-        numero_pedido: fila.numero_pedido,
-        orden_id: fila.orden_id ?? null,
-        unidad_id: fila.unidad_id ?? null,
-        tienda_texto: fila.tienda_texto ?? null,
-        courier: fila.courier,
-        por_cobrar: fila.por_cobrar ?? null,
-        coste_envio: fila.coste_envio ?? null,
-        estado_grupo: "sin_estado",
-        edo_pago: "PENDIENTE",
-        fecha_despacho: fecha,
-        periodo: `${fecha.slice(0, 7)}-01`,
-        comentario: `Pospuesto del ${String(fila.fecha_despacho).slice(8, 10)}/${String(fila.fecha_despacho).slice(5, 7)}: ${motivo}`,
-        editado_en: ahora,
-        actualizado_monday: ahora,
-        leido_en: ahora,
-      });
-      if (!e2) await registrar(supabase, nuevo, cuenta, `Creada por un pospuesto del ${fila.fecha_despacho}`);
-    }
-  }
+  // Con fecha nueva ya no se crea la fila de ese día (29 dic 2026): el pedido vuelve a bodega y sale desde Envíos Delivery › Reprogramados.
   actualizarPedidosDespues(cuenta);
   for (const p of RUTAS) revalidatePath(p);
   return {};

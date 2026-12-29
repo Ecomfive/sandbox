@@ -369,6 +369,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1248", que: "Guías de Servientrega con dos pedidos en la factura: el estado llega a los dos", prueba: { tipo: "columna", nombre: "tienda_guias", columna: "otras_ordenes" } },
   { migracion: "1249", que: "Cambios y reembolsos: plantilla única, Despacho valida y Finanzas paga (7 estados)", prueba: { tipo: "columna", nombre: "mon_postventa", columna: "etapa" } },
   { migracion: "1250", que: "Despacho: «Servientrega recogió» marca las guías que se llevaron", prueba: { tipo: "columna", nombre: "despacho_pistoleo", columna: "recogido_en" } },
+  { migracion: "1251", que: "Envíos Delivery: Reprogramados y «Recibido en bodega»", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "recibido_bodega_en" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */
