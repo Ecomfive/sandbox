@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { esSuplemento } from "@/lib/testing/suplementos";
 import { useToast } from "@/components/ui/toast";
-import { enviarTuWinnerASeleccion } from "./actions";
+import { conMarca, sinMarca } from "@/lib/tuwinner/marca-comprado";
+import { enviarTuWinnerASeleccion, marcarCompradoTuWinner } from "./actions";
 import { EnlaceSeleccion } from "./enlace-seleccion";
 import { Bandera } from "@/components/paises/bandera";
 import { PAISES_TUWINNER, saltoDeStock, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
@@ -50,7 +51,7 @@ function AvisoSalto({ dias }: { dias: Ganador["dias"] }) {
  * «Ganadores» de Tu Winner (igual al boceto): el país (Panamá, México, Colombia, Ecuador y Guatemala; Costa Rica no está en Tu Winner), el resumen, los filtros y la lista ordenada por
  * ventas de 7 días con su línea de ventas por día, stock y cómo está cada uno en el sistema.
  */
-export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Record<PaisTuWinner, Ganador[]>; puedeSeleccion: boolean }) {
+export function VistaGanadores({ ganadores: leidos, puedeSeleccion, puedeMarcar }: { ganadores: Record<PaisTuWinner, Ganador[]>; puedeSeleccion: boolean; puedeMarcar: boolean }) {
   const { mostrarToast } = useToast();
   const [enviando, setEnviando] = useState<string | null>(null);
   const [enviadas, setEnviadas] = useState<Record<string, string>>({});
@@ -66,6 +67,25 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
     }
     if (/^Ya /.test(r.error)) return setTenemos((e) => ({ ...e, [k]: r.error }));
     mostrarToast(r.error, "destructive");
+  }
+  // «Ya lo compramos» (29 dic 2026, Hernán): lo marcado en esta visita se ve al momento (quién lo marcó, o null si se deshizo), sin recargar la lista.
+  const [marcas, setMarcas] = useState<Record<string, string | null>>({});
+  const [marcando, setMarcando] = useState<string | null>(null);
+  const ganadores = useMemo(() => {
+    const una = (x: Ganador) => {
+      const por = marcas[`${x.pais}|${x.dropiId}`];
+      return por === undefined ? x : por === null ? sinMarca(x) : conMarca(x, por);
+    };
+    return Object.fromEntries(PAISES_TUWINNER.map((p) => [p, leidos[p].map(una)])) as Record<PaisTuWinner, Ganador[]>;
+  }, [leidos, marcas]);
+  async function marcar(x: Ganador, comprado: boolean) {
+    const k = `${x.pais}|${x.dropiId}`;
+    setMarcando(k);
+    const r = await marcarCompradoTuWinner(x.pais, x.dropiId, comprado).catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
+    setMarcando(null);
+    if ("error" in r) return mostrarToast(r.error, "destructive");
+    setMarcas((m) => ({ ...m, [k]: comprado ? r.por : null }));
+    mostrarToast(comprado ? `«${x.nombre}» quedó como Ya comprado.` : `«${x.nombre}» volvió a como estaba.`);
   }
   // 14 dic 2026 (pedido de Hernán): todos los países juntos por defecto, para no tener que ir país por país.
   const [vista, setVista] = useState<Vista>("todos");
@@ -185,6 +205,24 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
                       </button>
                     )
                   ))}
+                {puedeMarcar && x.estado === "no" && (
+                  <button className="btn" type="button" style={{ minHeight: 28, marginTop: 4, marginLeft: 4 }} disabled={marcando === `${x.pais}|${x.dropiId}`} onClick={() => void marcar(x, true)}>
+                    {marcando === `${x.pais}|${x.dropiId}` ? "Guardando…" : "Ya lo compramos"}
+                  </button>
+                )}
+                {x.marcado && (
+                  <div className="comparar">
+                    Lo marcó {x.marcado.por}
+                    {puedeMarcar && (
+                      <>
+                        {" · "}
+                        <button type="button" className="deshacer" disabled={marcando === `${x.pais}|${x.dropiId}`} onClick={() => void marcar(x, false)}>
+                          Deshacer
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </span>
             </div>
           ))
@@ -199,7 +237,7 @@ export function VistaGanadores({ ganadores, puedeSeleccion }: { ganadores: Recor
       <p className="nota">
         <b>«Ventas»</b> es lo que bajó el stock en Dropi en 7 días, como lo calcula Tu Winner; en verde, los días en que el proveedor reabasteció. <b>«Salto de stock»</b>: casi todo salió en un solo día, así que puede ser un ajuste de su
         inventario y no ventas. <b>«Nosotros»</b> son nuestras
-        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: aunque no tenga stock. «Por revisar» son los que se parecen a algo nuestro y hay que mirar antes. Los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
+        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: aunque no tenga stock. «Por revisar» son los que se parecen a algo nuestro y hay que mirar antes: si ya lo trajimos, «Ya lo compramos» lo deja en verde como «Ya comprado». Los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
         Rica no está en Tu Winner.
       </p>
     </section>

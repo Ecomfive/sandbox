@@ -372,6 +372,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1251", que: "Envíos Delivery: Reprogramados y «Recibido en bodega»", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "recibido_bodega_en" } },
   { migracion: "1252", que: "Envíos Delivery: entregas en parte (Entregado, por revisar)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "entrega_parcial" } },
   { migracion: "1253", que: "Envíos Delivery: falta un paquete y recibir el producto de un cambio", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "retiro_recibido" } },
+  { migracion: "1258", que: "Tu Winner: «Ya lo compramos», lo marcado a mano como ya comprado", prueba: { tipo: "columna", nombre: "tuwinner_productos", columna: "comprado_marcado" } },
   { migracion: "1257", que: "Envíos Delivery: Cierres y Control de envíos con permiso propio", prueba: { tipo: "permiso", nombre: "despacho-ciudad-control" } },
 ];
 
