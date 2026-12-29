@@ -93,11 +93,15 @@ export function PastillaEstado({ estado, formaPago = null }: { estado: string | 
   const e = (estado ?? "").toUpperCase();
   const [texto, clase] =
     e === "ENTREGADO"
-      ? [(formaPago ?? "").trim().toUpperCase() === "PREVIO PAGO" ? "Entregado" : "Entregado · por acreditar", "bg-[#dcfce7] text-[#15803d]"]
+      ? [
+          // Los mismos nombres que ve Despacho (29 dic 2026): un cambio, retiro o complemento dice lo que se hizo.
+          ({ CAMBIO: "Cambio entregado", RETIRO: "Retiro hecho", COMPLEMENTO: "Complemento entregado", "PREVIO PAGO": "Entregado" } as Record<string, string>)[(formaPago ?? "").trim().toUpperCase()] ?? "Entregado · por acreditar",
+          "bg-[#dcfce7] text-[#15803d]",
+        ]
       : e === "FALLIDO"
         ? ["Fallido", "bg-[#ffe4e6] text-[#be123c]"]
         : e === "POSPUESTO"
-          ? ["Pospuesto", "bg-[#fef3c7] text-[#8a4b08]"]
+          ? ["Por devolver a bodega", "bg-[#fef3c7] text-[#8a4b08]"]
           : ["En ruta", "bg-primario-suave text-[#5b2386]"];
   return <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${clase}`}>{texto}</span>;
 }

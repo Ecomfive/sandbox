@@ -255,3 +255,22 @@ export function etiquetasDe(l: ListasEspacio): typeof ETIQUETAS {
   if (l.principal) return ETIQUETAS;
   return { ...ETIQUETAS, tienda: { ...ETIQUETAS.tienda, opciones: opcionesPropias(l.tiendas) }, courier: { ...ETIQUETAS.courier, opciones: opcionesPropias(l.repartidores) } };
 }
+
+/**
+ * El nombre que se ve de un estado (29 dic 2026, pedido de María José). Mientras Monday siga conectado se guarda lo mismo de siempre: POSPUESTO se ve
+ * «POR DEVOLVER A BODEGA», y un ENTREGADO de un cambio, retiro o complemento se ve «CAMBIO ENTREGADO», «RETIRO HECHO» o «COMPLEMENTO ENTREGADO».
+ */
+export function nombreEstado(estado: string | null | undefined, forma?: string | null): string {
+  const e = String(estado ?? "");
+  if (e === "POSPUESTO") return "POR DEVOLVER A BODEGA";
+  if (e === "ENTREGADO") {
+    const f = String(forma ?? "").toUpperCase();
+    if (f === "CAMBIO") return "CAMBIO ENTREGADO";
+    if (f === "RETIRO") return "RETIRO HECHO";
+    if (f === "COMPLEMENTO") return "COMPLEMENTO ENTREGADO";
+  }
+  return e;
+}
+
+/** Los estados que se eligen desde el 29 dic 2026: sin Pospuesto (es «Por devolver a bodega») ni Desintegrado. */
+export const ESTADOS_ELEGIBLES = ["RECOLECTADO", "ENTREGADO", "FALLIDO", "POSPUESTO"] as const;

@@ -68,6 +68,14 @@ export function bloqueoPorPago(pago: "todo" | "parte" | "espera" | "sin_leer" | 
 /** Los motivos de un pospuesto o fallido, de lo que los repartidores anotan hoy en Envíos Delivery. */
 export const MOTIVOS = ["No responde", "Me deja en visto", "No está en casa", "No tiene dinero", "Pidió otra fecha", "No lo quiso", "Dirección incompleta", "Producto equivocado"] as const;
 
+/**
+ * Los motivos de «Por devolver a bodega» (29 dic 2026, pedido de María José; antes «Pospuesto»). «Reprogramó» pide la fecha y «Fuera de mi ruta» dónde
+ * es; los demás no llevan fecha: el pedido vuelve a bodega y lo ve atención al cliente en Devoluciones.
+ */
+export const MOTIVOS_DEVOLVER = ["Reprogramó", "Fuera de mi ruta", "No responde", "Ya no lo quiere", "No tiene el dinero", "Dirección o teléfono malo", "Otro"] as const;
+export const MOTIVO_REPROGRAMO = "Reprogramó";
+export const MOTIVO_FUERA_RUTA = "Fuera de mi ruta";
+
 /** «Ninguna» fecha en un pospuesto (25 nov 2026, pedido de Hernán): no se reprograma, el pedido vuelve como devolución. */
 export const SIN_FECHA = "ninguna";
 

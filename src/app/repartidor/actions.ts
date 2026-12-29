@@ -6,7 +6,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
 import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { FORMAS_PAGO, MOTIVOS, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { grupoDeTienda } from "@/lib/despacho/como-pagar";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
@@ -223,9 +223,14 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   const { supabase, cuenta, fila } = r;
   const tipo = datos.get("tipo") === "FALLIDO" ? "FALLIDO" : "POSPUESTO";
   const motivo = String(datos.get("motivo") ?? "");
-  if (!(MOTIVOS as readonly string[]).includes(motivo)) return { error: "Elige el motivo." };
-  const comentario = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
-  const fechaCruda = tipo === "POSPUESTO" ? String(datos.get("fecha") ?? "") : "";
+  // «Por devolver a bodega» (POSPUESTO por dentro, 29 dic 2026) tiene sus motivos; se aceptan también los de antes (una app sin actualizar).
+  if (!(MOTIVOS as readonly string[]).includes(motivo) && !(tipo === "POSPUESTO" && (MOTIVOS_DEVOLVER as readonly string[]).includes(motivo))) return { error: "Elige el motivo." };
+  const donde = tipo === "POSPUESTO" && motivo === MOTIVO_FUERA_RUTA ? String(datos.get("donde") ?? "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  if (tipo === "POSPUESTO" && motivo === MOTIVO_FUERA_RUTA && !donde) return { error: "Escribe dónde es." };
+  const comentarioCrudo = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+  const comentario = [donde ? `Es en ${donde}` : "", comentarioCrudo].filter(Boolean).join(" · ").slice(0, 500);
+  // Solo «Reprogramó» lleva fecha nueva; con los demás motivos de «Por devolver» el pedido vuelve a bodega.
+  const fechaCruda = tipo === "POSPUESTO" ? ((MOTIVOS_DEVOLVER as readonly string[]).includes(motivo) && motivo !== MOTIVO_REPROGRAMO ? SIN_FECHA : String(datos.get("fecha") ?? "")) : "";
   // «Ninguna»: no se reprograma; el pedido vuelve como devolución.
   const sinFecha = tipo === "POSPUESTO" && fechaCruda === SIN_FECHA;
   const fecha = sinFecha ? "" : fechaCruda;
@@ -268,7 +273,7 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
       ? ([["cobrado", null], ["edo_pago", (sinCobro as { edo_pago?: string | null }).edo_pago ?? null], ...(formaViaje ? [] : [["forma_pago", null]])] as [string, string | number | null][])
       : []),
   ]);
-  await registrar(supabase, itemId, cuenta, `${tipo === "POSPUESTO" ? "Pospuesto" : "Fallido"}: ${texto}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
+  await registrar(supabase, itemId, cuenta, `${tipo === "POSPUESTO" ? "Por devolver a bodega" : "Fallido"}: ${texto}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
   if (tipo === "POSPUESTO" && !sinFecha) {
     // El pedido sigue en la ruta del día nuevo (mismo repartidor y pedido), salvo que ya esté ahí.
     const { data: ya } = await supabase.from("mon_despachos").select("item_id").eq("clase", "ciudad").is("archivado_en", null).eq("fecha_despacho", fecha).eq("numero_pedido", fila.numero_pedido as string).limit(1);
