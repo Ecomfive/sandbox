@@ -11,6 +11,7 @@ import { TablaPlataformas } from "./tabla-plataformas";
 import { TablaPaises } from "./tabla-paises";
 import { UmbralesTipoCliente } from "./umbrales-tipo-cliente";
 import { ConexionEffi } from "./conexion-effi";
+import { ConexionLilibot } from "./conexion-lilibot";
 import { AvisoInactividadConfig, type PersonaAviso } from "./aviso-inactividad";
 import { LideresTareasConfig, type PersonaLider } from "./lideres-tareas";
 import { DiasFestivosConfig, type PersonaFestivos } from "./dias-festivos";
@@ -18,6 +19,7 @@ import { aniosConFestivos } from "@/lib/festivos/datos";
 import { AvisosComprasConfig } from "./avisos-compras";
 import type { EventoAviso } from "@/lib/compras/llegadas-avisos";
 import { llaveEffi } from "@/lib/effi/api";
+import { tokenLilibot } from "@/lib/lilibot/api";
 
 export const metadata = { title: "Configuración" };
 
@@ -179,6 +181,11 @@ export default async function ConfiguracionPage() {
       <div id="effi" className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold tracking-tight">Conexión con Effi</h2>
         <ConexionEffi hayLlave={(await llaveEffi()) !== null} />
+      </div>
+
+      <div id="lilibot" className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold tracking-tight">Conexión con Lilibot</h2>
+        <ConexionLilibot hayToken={(await tokenLilibot()) !== null} />
       </div>
 
       <div className="flex flex-col gap-3">
