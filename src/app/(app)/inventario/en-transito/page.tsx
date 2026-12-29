@@ -4,10 +4,10 @@ import { requireModulo } from "@/lib/auth";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
-import { traerTodasLasFilas } from "@/lib/supabase/paginar";
-import { DIAS_ALERTA, RANGOS, resumirTransito, type OrdenEnTransito } from "@/lib/wms/en-transito";
+import { DIAS_ALERTA, RANGOS, resumirTransito } from "@/lib/wms/en-transito";
+import { cargarTransito } from "@/lib/wms/en-transito-datos";
 import { cargarProductos, lineasDe, tiendasConBodega } from "@/lib/wms/salidas-venta-servidor";
-import { diaPanama, repartirEnProductos, salidaDe, type UnidadProducto } from "@/lib/wms/salidas-venta";
+import { diaPanama, repartirEnProductos, type UnidadProducto } from "@/lib/wms/salidas-venta";
 
 export const metadata = { title: "En tránsito" };
 
@@ -16,21 +16,9 @@ export const dynamic = "force-dynamic";
 const num = (n: number) => n.toLocaleString("es-PA");
 const dolares = (n: number) => `$${Math.round(n).toLocaleString("es-PA")}`;
 
-interface FilaOrden {
-  id: string;
-  numero: string;
-  unidad_id: string;
-  total: number | string | null;
-  transportista: string | null;
-  despachada_en: string | null;
-  entregada_en: string | null;
-  fecha_envio: string | null;
-  fecha: string | null;
-}
-
 /**
- * Inventario › En tránsito (22 dic 2026, pedido de Hernán): lo que ya salió de la bodega y todavía no se entrega ni se devuelve. El físico ya bajó al
- * despachar; aquí se ve cuánto está «en la calle», de qué productos y hace cuántos días. El pago no cambia nada de esto: es cuentas por cobrar
+ * Inventario › En tránsito (22 dic 2026, pedido de Hernán): lo que ya salió de la bodega y todavía no se entrega ni se devuelve (un ticket impreso no
+ * cuenta, 29 dic 2026); aquí se ve cuánto está «en la calle», de qué productos y hace cuántos días. El pago no cambia nada de esto: es cuentas por cobrar
  * y lo lleva Finanzas aparte. Solo lectura.
  */
 export default async function EnTransitoPage() {
@@ -41,19 +29,14 @@ export default async function EnTransitoPage() {
   const visibles: typeof todas = [];
   for (const t of todas) if (puedeVerUnidad(usuario.tiendasPermitidas, t.unidadId) && (await puedeVerBodega(supabase, usuario.paisesPermitidos, t.bodegaId))) visibles.push(t);
   const nombreTienda = new Map(visibles.map((t) => [t.unidadId, t.nombre]));
-  const unidades = visibles.map((t) => t.unidadId);
 
-  const filas = unidades.length
-    ? await traerTodasLasFilas<FilaOrden>((a, b) =>
-        supabase.from("ven_ordenes").select("id, numero, unidad_id, total, transportista, despachada_en, entregada_en, fecha_envio, fecha").eq("fase", "despachada").in("unidad_id", unidades).order("id").range(a, b),
-      ).catch(() => [])
-    : [];
-  const ordenes: OrdenEnTransito[] = filas.map((f) => ({ id: f.id, numero: f.numero, unidadId: f.unidad_id, salidaEn: salidaDe(f), total: f.total === null ? null : Number(f.total), transportista: f.transportista }));
+  const { ordenes, fuera } = await cargarTransito(supabase, visibles);
+  const sinContar = fuera.guia_sin_recoger + fuera.sin_registro + fuera.volvio;
 
-  const lineas = filas.length ? await lineasDe(supabase, filas.map((f) => f.id)) : new Map();
+  const lineas = await lineasDe(supabase, ordenes.map((o) => o.id));
   const { maestros, componentes } = await cargarProductos(supabase, [...lineas.values()].flat());
   const unidadesDe = new Map<string, UnidadProducto[]>();
-  for (const f of filas) unidadesDe.set(f.id, repartirEnProductos(lineas.get(f.id) ?? [], maestros, componentes));
+  for (const o of ordenes) unidadesDe.set(o.id, repartirEnProductos(lineas.get(o.id) ?? [], maestros, componentes));
 
   const hoy = diaPanama(new Date().toISOString()) ?? "";
   const r = resumirTransito(ordenes, unidadesDe, hoy);
@@ -63,7 +46,7 @@ export default async function EnTransitoPage() {
   return (
     <Pagina>
       <EncabezadoPagina titulo="En tránsito" oculto>
-        Lo que ya salió de la bodega y todavía no se entrega ni se devuelve. El físico ya bajó al despachar; el pago no cambia esto.
+        Lo que ya salió de la bodega y todavía no se entrega ni se devuelve: lo que cargó el delivery, lo que Servientrega recogió o lo que su rastreo ya muestra con ellos. Un ticket impreso no cuenta.
       </EncabezadoPagina>
       <div className="space-y-4">
         {visibles.length === 0 ? (
@@ -88,6 +71,23 @@ export default async function EnTransitoPage() {
                 <p className={`text-xl font-semibold ${r.alertas ? "text-destructive" : ""}`}>{num(r.alertas)}</p>
               </div>
             </div>
+
+            {sinContar > 0 && (
+              <p className={`${tarjeta} flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm`}>
+                <span className="text-xs text-muted-foreground">Marcados como despachados que no se cuentan:</span>
+                <span>
+                  <b>{num(fuera.guia_sin_recoger)}</b> <span className="text-muted-foreground">con guía que Servientrega todavía no muestra recogida</span>
+                </span>
+                <span>
+                  <b>{num(fuera.sin_registro)}</b> <span className="text-muted-foreground">sin guía ni carga de delivery</span>
+                </span>
+                {fuera.volvio > 0 && (
+                  <span>
+                    <b>{num(fuera.volvio)}</b> <span className="text-muted-foreground">que ya volvieron a bodega</span>
+                  </span>
+                )}
+              </p>
+            )}
 
             <div className={`${tarjeta} text-sm`}>
               <p className="mb-1 text-xs text-muted-foreground">Días en la calle (pedidos)</p>
