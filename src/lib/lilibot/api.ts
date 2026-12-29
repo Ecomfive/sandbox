@@ -82,14 +82,16 @@ export interface ResumenConexionLilibot {
   cuenta: string[];
   productos: FilaProductoLilibot[];
   /** La tasa del BCV con la que se calcularon los precios nuevos (null si no se consiguió) y la tasa con la que se supone que se escribieron los de hoy. */
-  tasa: { usd: number; fechaValor: string; origen: "guardada" | "pagina" } | null;
+  tasa: { usd: number; fechaValor: string; origen: "guardada" | "pagina" | "manual" } | null;
+  /** Por qué no se consiguió la tasa, si no se consiguió. */
+  tasaError?: string;
   tasaBase: number;
   /** Cuántos montos de los 24 campos quedan en «x,99 dólares» con la tasa supuesta, de cuántos hay. */
   encajan: { n: number; de: number };
 }
 
 /** «Probar conexión con Lilibot»: la cuenta y los 24 «Producto NN» (en tandas de 6), solo lectura. */
-export async function probarConexionLilibot(tasaHoy: TasaDeHoy | null = null): Promise<{ ok: true; resumen: ResumenConexionLilibot } | { ok: false; error: string }> {
+export async function probarConexionLilibot(tasaHoy: TasaDeHoy | null = null, tasaError?: string): Promise<{ ok: true; resumen: ResumenConexionLilibot } | { ok: false; error: string }> {
   const yo = await consultarLilibot("/accounts/me");
   if (!yo.ok) return { ok: false, error: yo.error };
   const cuenta = yo.cuerpo && typeof yo.cuerpo === "object" ? Object.keys((yo.cuerpo as Record<string, unknown>).data && typeof (yo.cuerpo as Record<string, unknown>).data === "object" ? ((yo.cuerpo as Record<string, unknown>).data as object) : (yo.cuerpo as object)).slice(0, 20) : [];
@@ -125,6 +127,7 @@ export async function probarConexionLilibot(tasaHoy: TasaDeHoy | null = null): P
       cuenta,
       productos,
       tasa: tasaHoy ? { usd: tasaHoy.tasa.usd, fechaValor: tasaHoy.tasa.fechaValor, origen: tasaHoy.origen } : null,
+      tasaError: tasaHoy ? undefined : tasaError,
       tasaBase: TASA_BASE_SUPUESTA,
       encajan: { n: cuantosEncajan(montos, TASA_BASE_SUPUESTA), de: montos.length },
     },

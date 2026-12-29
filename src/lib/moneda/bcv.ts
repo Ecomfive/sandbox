@@ -74,18 +74,31 @@ export async function tasasGuardadas(supabase: SupabaseClient, limite = 10): Pro
 
 export interface TasaDeHoy {
   tasa: TasaBcv;
-  /** «guardada»: la que guarda el cron en `ven_config`; «pagina»: leída ahora de la página del BCV porque no había ninguna vigente (no se guarda). */
-  origen: "guardada" | "pagina";
+  /** «guardada»: la que guarda el cron en `ven_config`; «pagina»: leída ahora de la página del BCV porque no había ninguna vigente (no se guarda); «manual»: la que escribió una persona (no se guarda). */
+  origen: "guardada" | "pagina" | "manual";
 }
 
-/** La tasa que rige hoy: la guardada o, si no hay, la de la página del BCV leída en ese momento. Null si no se consigue ninguna. Nunca lanza. */
-export async function tasaParaHoy(supabase: SupabaseClient): Promise<TasaDeHoy | null> {
+/** Una tasa escrita a mano solo sirve si es un número razonable de bolívares por dólar (el dólar del BCV anda cerca de 950). */
+export const tasaManualValida = (n: number): boolean => Number.isFinite(n) && n >= 10 && n <= 100_000;
+
+/** Por qué falló una lectura del BCV, en una frase (con la causa corta de la conexión si la hay). */
+export const motivoDeLecturaBcv = (r: { error: string; causa?: string }): string => `No se pudo abrir la página del BCV (${r.error}${r.causa ? ` · ${r.causa}` : ""}).`;
+
+/**
+ * La tasa que rige hoy: la guardada o, si no hay, la de la página del BCV leída en ese momento. Si no se consigue ninguna, dice por qué. `manual` (una tasa escrita por una persona) manda sobre
+ * las demás y no se guarda. Nunca lanza.
+ */
+export async function tasaParaHoy(supabase: SupabaseClient, manual?: number): Promise<{ hoy: TasaDeHoy } | { motivo: string }> {
+  if (manual !== undefined) {
+    if (!tasaManualValida(manual)) return { motivo: "La tasa escrita no es un número razonable de bolívares por dólar." };
+    return { hoy: { tasa: { usd: manual, euro: null, fechaValor: hoyEnVenezuela() }, origen: "manual" } };
+  }
   const { vigente } = tasaVigente(await tasasGuardadas(supabase, 10), hoyEnVenezuela());
-  if (vigente) return { tasa: vigente, origen: "guardada" };
+  if (vigente) return { hoy: { tasa: vigente, origen: "guardada" } };
   const r = await descargarConDetalle(URL_BCV, 800_000, { accept: "text/html", "accept-language": "es" });
-  if ("error" in r) return null;
+  if ("error" in r) return { motivo: motivoDeLecturaBcv(r) };
   const tasa = leerBcv(new TextDecoder("utf-8").decode(r.bytes));
-  return tasa ? { tasa, origen: "pagina" } : null;
+  return tasa ? { hoy: { tasa, origen: "pagina" } } : { motivo: "La página del BCV cambió: no se reconoce la tasa ni la fecha valor." };
 }
 
 /** Hoy en Venezuela (AAAA-MM-DD). */
@@ -100,7 +113,7 @@ export type ResultadoBcv =
 /** Lee la página del BCV y, si trae una fecha valor que todavía no está, la guarda. Nunca lanza. */
 export async function actualizarTasaBcv(supabase: SupabaseClient): Promise<ResultadoBcv> {
   const r = await descargarConDetalle(URL_BCV, 800_000, { accept: "text/html", "accept-language": "es" });
-  if ("error" in r) return { estado: "error", motivo: `No se pudo abrir la página del BCV (${r.error}).` };
+  if ("error" in r) return { estado: "error", motivo: motivoDeLecturaBcv(r) };
   const tasa = leerBcv(new TextDecoder("utf-8").decode(r.bytes));
   if (!tasa) return { estado: "error", motivo: "La página del BCV cambió: no se reconoce la tasa ni la fecha valor." };
   const guardadas = await tasasGuardadas(supabase, 5);

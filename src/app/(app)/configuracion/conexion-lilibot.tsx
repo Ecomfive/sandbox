@@ -6,12 +6,21 @@ import { Button } from "@/components/ui/button";
 import type { ResultadoEscrituraLilibot, ResumenConexionLilibot } from "@/lib/lilibot/api";
 import { probarEscrituraEnLilibot, probarLilibot } from "./lilibot-actions";
 
+/** «950,05», «950.05» o «950» → 950.05; null si no es un número. */
+const numeroDeTexto = (t: string): number | null => {
+  const limpio = t.trim().replace(/\s/g, "");
+  if (!limpio) return null;
+  const n = Number(limpio.includes(",") ? limpio.replace(/\./g, "").replace(",", ".") : limpio);
+  return Number.isFinite(n) ? n : null;
+};
+
 const bs = (n: number, dec = 2) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: dec, maximumFractionDigits: dec }).format(n);
 
 /** Prueba la API de Lilibot (el chat de Oferta VE) con el token guardado en Vercel. La lectura no cambia nada; la prueba de escritura cambia un instante un campo sin uso y lo devuelve. */
 export function ConexionLilibot({ hayToken, puedeEscribir }: { hayToken: boolean; puedeEscribir: boolean }) {
   const [pending, startTransition] = useTransition();
   const [resultado, setResultado] = useState<{ resumen?: ResumenConexionLilibot; error?: string } | null>(null);
+  const [tasaTexto, setTasaTexto] = useState("");
   const [confirmando, setConfirmando] = useState(false);
   const [escribiendo, startEscritura] = useTransition();
   const [escritura, setEscritura] = useState<{ resultado?: ResultadoEscrituraLilibot; error?: string } | null>(null);
@@ -28,7 +37,22 @@ export function ConexionLilibot({ hayToken, puedeEscribir }: { hayToken: boolean
           <p className="text-xs text-muted-foreground">{hayToken ? "El token está guardado en el servidor." : "Falta el token: variable LILIBOT_API_TOKEN en Vercel."} Solo calcula: no cambia ningún precio.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={pending || !hayToken} onClick={() => startTransition(async () => setResultado(await probarLilibot()))}>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>Tasa a mano (bs por dólar)</span>
+            <input
+              inputMode="decimal"
+              value={tasaTexto}
+              onChange={(e) => setTasaTexto(e.target.value)}
+              placeholder="Ej: 950,05"
+              aria-label="Tasa del dólar escrita a mano, en bolívares por dólar. Si la dejas vacía se usa la del BCV."
+              className="w-28 rounded-md border border-border-control bg-card px-2 py-1.5 text-sm text-foreground tabular-nums"
+            />
+          </label>
+          <Button
+            variant="secondary"
+            disabled={pending || !hayToken}
+            onClick={() => startTransition(async () => setResultado(await probarLilibot(numeroDeTexto(tasaTexto) ?? undefined)))}
+          >
             {pending ? "Probando…" : "Probar conexión con Lilibot"}
           </Button>
           {puedeEscribir && !confirmando && (
@@ -103,11 +127,13 @@ export function ConexionLilibot({ hayToken, puedeEscribir }: { hayToken: boolean
           {resumen.cuenta.length > 0 && <p className="break-words text-xs text-muted-foreground">Datos de la cuenta que manda Lilibot: {resumen.cuenta.join(", ")}</p>}
           {resumen.tasa ? (
             <p className="break-words text-xs text-muted-foreground">
-              Tasa del dólar del BCV con fecha valor {resumen.tasa.fechaValor}: {bs(resumen.tasa.usd, 4)} bs ({resumen.tasa.origen === "guardada" ? "guardada por el sistema" : "leída ahora de la página del BCV"}). Los precios de hoy se calculan como si se hubieran escrito a{" "}
+              Tasa del dólar del BCV con fecha valor {resumen.tasa.fechaValor}: {bs(resumen.tasa.usd, 4)} bs ({resumen.tasa.origen === "guardada" ? "guardada por el sistema" : resumen.tasa.origen === "manual" ? "escrita a mano" : "leída ahora de la página del BCV"}). Los precios de hoy se calculan como si se hubieran escrito a{" "}
               {bs(resumen.tasaBase)} bs por dólar (es una suposición: con esa tasa {resumen.encajan.n} de {resumen.encajan.de} montos quedan en «x,99 dólares»; con la del BCV, ninguno).
             </p>
           ) : (
-            <p className="text-xs text-warning">No se consiguió la tasa del BCV: no se calcularon los precios nuevos.</p>
+            <p className="break-words text-xs text-warning">
+              No se consiguió la tasa del BCV: no se calcularon los precios nuevos.{resumen.tasaError ? ` ${resumen.tasaError}` : ""} Puedes escribirla a mano arriba y volver a probar.
+            </p>
           )}
           <div className="max-w-full overflow-x-auto">
             <table className="w-full min-w-[44rem] border-collapse text-left text-xs">
