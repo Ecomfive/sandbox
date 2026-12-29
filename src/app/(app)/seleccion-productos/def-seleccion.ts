@@ -65,6 +65,17 @@ export const ESTADOS_SELECCION = [
   { valor: "descartado", etiqueta: "Descartado", color: "#e50000" },
 ] as const;
 
+/** «Quitar» de la lista (29 dic 2026, Hernán): por qué se quita. Queda Descartado con ese motivo y se puede devolver. */
+export const MOTIVO_YA_VENDIDO = "Ya lo vendimos";
+export const MOTIVOS_QUITAR = [
+  { valor: MOTIVO_YA_VENDIDO, etiqueta: MOTIVO_YA_VENDIDO, color: "#1bbc9c" },
+  { valor: "No es el producto", etiqueta: "No es el producto", color: "#8D8D8D" },
+  { valor: "No nos interesa", etiqueta: "No nos interesa", color: "#8D8D8D" },
+] as const;
+
+/** A dónde vuelve lo que se había quitado: donde estaba, según lo que ya tiene. */
+export const estadoAlDevolver = (x: { conTest: boolean; ofertas: number }) => (x.conTest ? "en_test" : x.ofertas > 0 ? "crear_oferta" : "seleccionado");
+
 export const etiquetaEstadoSeleccion = (v: string) => ESTADOS_SELECCION.find((e) => e.valor === v)?.etiqueta ?? v;
 export const colorEstadoSeleccion = (v: string) => ESTADOS_SELECCION.find((e) => e.valor === v)?.color ?? "#8D8D8D";
 

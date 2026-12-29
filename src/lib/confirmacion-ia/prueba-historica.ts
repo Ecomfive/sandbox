@@ -2,7 +2,8 @@
 // dirección al mismo análisis que usa el sistema (palabras de zona, ejemplos, las dos IA) y se compara lo que dijo con la etiqueta que de verdad se le puso. Sirve para medir qué tan bien acierta y
 // para mejorar el prompt, los ejemplos y las palabras de zona con lo que falla. Esto es la lógica pura (la muestra y el resumen), con su prueba.
 
-export type ZonaReal = "ciudad" | "interior";
+/** La zona real de un pedido. `adelantado` solo existe en los países donde las etiquetas lo dicen (Venezuela: ZOOM y MRW). */
+export type ZonaReal = "ciudad" | "interior" | "adelantado";
 
 /** Un pedido con su zona real (la que dicen sus etiquetas en Shopify). */
 export interface PedidoMuestra {
@@ -72,6 +73,11 @@ export interface ResultadoPrueba {
 export type Veredicto = "acerto" | "fallo" | "sin_decision";
 
 export function veredictoDe(r: Pick<ResultadoPrueba, "estado" | "zona" | "real">): Veredicto {
+  // Un pedido que de verdad iba por pago por adelantado: acierta quien lo manda ahí (las palabras de zona) y falla quien le da una zona de entrega.
+  if (r.real === "adelantado") {
+    if (r.estado === "adelantado") return "acerto";
+    return r.estado === "listo" && (r.zona === "ciudad" || r.zona === "interior") ? "fallo" : "sin_decision";
+  }
   if (r.estado === "listo" && (r.zona === "ciudad" || r.zona === "interior")) return r.zona === r.real ? "acerto" : "fallo";
   return "sin_decision";
 }
@@ -95,7 +101,7 @@ export interface ResumenPrueba {
   cobertura: number | null;
   porTienda: { tienda: string; total: number; acerto: number; fallo: number; sinDecision: number }[];
   /** Cuántos de cada zona real salieron como qué: la matriz de confusión. */
-  matriz: Record<ZonaReal, { ciudad: number; interior: number; sinDecision: number }>;
+  matriz: Record<ZonaReal, { ciudad: number; interior: number; adelantado: number; sinDecision: number }>;
   /** Cuántos decidió una palabra de zona y cuántos las IA, y cuánto acertó cada una. */
   porQuien: { regla: { total: number; acerto: number }; ia: { total: number; acerto: number } };
   /** De los que decidieron las IA, los que decidió una sola (la otra no supo): cuántos y cuántos acertó. */
@@ -104,7 +110,11 @@ export interface ResumenPrueba {
 
 export function resumirPrueba(resultados: readonly ResultadoPrueba[]): ResumenPrueba {
   const porTienda = new Map<string, { tienda: string; total: number; acerto: number; fallo: number; sinDecision: number }>();
-  const matriz: ResumenPrueba["matriz"] = { ciudad: { ciudad: 0, interior: 0, sinDecision: 0 }, interior: { ciudad: 0, interior: 0, sinDecision: 0 } };
+  const matriz: ResumenPrueba["matriz"] = {
+    ciudad: { ciudad: 0, interior: 0, adelantado: 0, sinDecision: 0 },
+    interior: { ciudad: 0, interior: 0, adelantado: 0, sinDecision: 0 },
+    adelantado: { ciudad: 0, interior: 0, adelantado: 0, sinDecision: 0 },
+  };
   const porQuien: ResumenPrueba["porQuien"] = { regla: { total: 0, acerto: 0 }, ia: { total: 0, acerto: 0 } };
   const unaSolaIA = { total: 0, acerto: 0 };
   let acerto = 0;
@@ -126,7 +136,7 @@ export function resumirPrueba(resultados: readonly ResultadoPrueba[]): ResumenPr
     }
     porTienda.set(r.tienda, t);
     if (v === "sin_decision") matriz[r.real].sinDecision++;
-    else matriz[r.real][r.zona as ZonaReal]++;
+    else matriz[r.real][r.estado === "adelantado" ? "adelantado" : (r.zona as "ciudad" | "interior")]++;
     if (v !== "sin_decision" && r.zonaPor) {
       porQuien[r.zonaPor].total++;
       if (v === "acerto") porQuien[r.zonaPor].acerto++;
@@ -159,6 +169,7 @@ export interface LugarConDesacuerdo {
   /** Cuántos tienen cada zona real. */
   ciudad: number;
   interior: number;
+  adelantado: number;
   /** En cuántos el sistema se equivocó o no decidió. */
   fallos: number;
 }
@@ -170,7 +181,7 @@ export function lugaresConDesacuerdo(resultados: readonly ResultadoPrueba[], min
     const lugar = (r.ciudad ?? "").trim();
     if (!lugar) continue;
     const clave = lugar.toLowerCase();
-    const l = por.get(clave) ?? { lugar, total: 0, ciudad: 0, interior: 0, fallos: 0 };
+    const l = por.get(clave) ?? { lugar, total: 0, ciudad: 0, interior: 0, adelantado: 0, fallos: 0 };
     l.total++;
     l[r.real]++;
     if (veredictoDe(r) !== "acerto") l.fallos++;
@@ -180,10 +191,12 @@ export function lugaresConDesacuerdo(resultados: readonly ResultadoPrueba[], min
 }
 
 /** Si la zona real de un lugar es casi siempre la misma (≥ 85 % y al menos 3 pedidos), cuál es: la candidata a «palabra de zona». Null si está repartido. */
-export function zonaDominante(l: Pick<LugarConDesacuerdo, "ciudad" | "interior">): ZonaReal | null {
-  const total = l.ciudad + l.interior;
+export function zonaDominante(l: Pick<LugarConDesacuerdo, "ciudad" | "interior"> & { adelantado?: number }): ZonaReal | null {
+  const adelantado = l.adelantado ?? 0;
+  const total = l.ciudad + l.interior + adelantado;
   if (total < 3) return null;
   if (l.ciudad / total >= 0.85) return "ciudad";
   if (l.interior / total >= 0.85) return "interior";
+  if (adelantado / total >= 0.85) return "adelantado";
   return null;
 }

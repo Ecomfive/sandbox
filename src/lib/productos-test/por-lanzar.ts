@@ -77,11 +77,22 @@ export function nombreCampanaTest(nombre: string, pais: string, videos: number, 
   return (quien ? [...partes, ` ${quien}`] : partes).join("|");
 }
 
-/** La dirección de la landing: la publicada en Shopify desde el Generador o, si no, la página que tenga el test. */
-export function urlLanding(landings: { estado: string; shopify: unknown }[], paginaTest: string | null): string | null {
+/** Sitios donde se buscan productos: nunca son una landing nuestra. */
+const SITIO_DE_FUENTE = /(^|\.)(tuwinner|dropi|soydrop|effi|effisystems|alibaba|1688|aliexpress|amazon|temu|ebay|tiktok|facebook|instagram|youtube|google)\.[a-z.]+$/;
+
+/**
+ * La dirección de la landing: la publicada en Shopify desde el Generador o, si no, la página que tenga el test. La página de donde salió el producto (`paginaFuente`,
+ * que el test copia al crearse) no cuenta: el 29 dic 2026 un test salía «Listo» y sus anuncios iban a llevar a Tu Winner.
+ */
+export function urlLanding(landings: { estado: string; shopify: unknown }[], paginaTest: string | null, paginaFuente: string | null = null): string | null {
   for (const l of landings) {
     const url = l.shopify && typeof l.shopify === "object" ? (l.shopify as { url?: unknown }).url : null;
     if (l.estado === "publicada" && typeof url === "string" && /^https:\/\//.test(url)) return url;
   }
-  return paginaTest && /^https?:\/\//.test(paginaTest) ? paginaTest : null;
+  if (!paginaTest || !/^https?:\/\//.test(paginaTest) || paginaTest === paginaFuente) return null;
+  try {
+    return SITIO_DE_FUENTE.test(new URL(paginaTest).hostname.toLowerCase()) ? null : paginaTest;
+  } catch {
+    return null;
+  }
 }

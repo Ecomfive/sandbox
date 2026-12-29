@@ -175,14 +175,14 @@ export function MiRuta({
           </svg>
           <input
             id="buscar-pedido"
-            type="search"
+            type="text"
             inputMode="search"
             enterKeyHint="search"
             autoComplete="off"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar: número, producto, cliente, zona o teléfono"
-            className="min-h-10 w-full appearance-none rounded-xl border border-[#dcc6f3] bg-white pr-9 pl-9 text-[14px] [&::-webkit-search-cancel-button]:hidden text-[#18181b] outline-none placeholder:text-[#9b9b9b] focus:border-primario"
+            className="min-h-10 w-full rounded-xl border border-[#dcc6f3] bg-white pr-9 pl-9 text-[14px] text-[#18181b] outline-none placeholder:text-[#9b9b9b] focus:border-primario"
           />
           {buscando && (
             <button type="button" onClick={() => setBusqueda("")} aria-label="Borrar la búsqueda" className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[#636363]">

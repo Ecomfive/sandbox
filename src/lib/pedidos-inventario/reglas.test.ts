@@ -126,8 +126,9 @@ test("confirmar: si llega otra cantidad hay que decir por qué", () => {
   assert.ok("error" in revisarConfirmacion(40, "", "x"));
   assert.ok("error" in revisarConfirmacion(40, -1, "x"));
   // Nunca más de lo enviado, aunque traiga nota: el traslado movería de más (seguridad, 30 nov 2026).
-  assert.match((revisarConfirmacion(5, 500, "llegaron más") as { error: string }).error, /no pueden llegar más/);
-  assert.ok("error" in revisarConfirmacion(40, 41, "una de más"));
+  // De más también se permite, con su nota (29 dic 2026).
+  assert.deepEqual(revisarConfirmacion(100, 102, "Llegó 1 caja con 102 unidades"), { recibida: 102, nota: "Llegó 1 caja con 102 unidades" });
+  assert.match((revisarConfirmacion(100, 102, " ") as { error: string }).error, /llegó de más/);
 });
 
 test("las diferencias se dicen en palabras", () => {
@@ -285,4 +286,10 @@ test("avisoPedido: el de «Productos nuevos» le dice a despacho que confirme lo
   assert.match(a.titulo, /Inventario te manda productos nuevos: PED-0025/);
   assert.match(a.texto, /Dinora te va a enviar 2 productos \(de Oficina Ancón\)/);
   assert.match(a.texto, /confirma producto por producto/);
+});
+
+test("avisoPedido: «de más» le dice a inventario qué recibió despacho de más", () => {
+  const a = avisoPedido({ numero: 22, items: 1 }, "Yiletsi", "de_mas", "5 de «Lámpara» (Deposito Externo)");
+  assert.match(a.titulo, /PED-0022: despacho recibió de más/);
+  assert.match(a.texto, /Yiletsi recibió 5 de «Lámpara»/);
 });

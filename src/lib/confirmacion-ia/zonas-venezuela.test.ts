@@ -10,9 +10,15 @@ const zona = (direccion: string, ciudad?: string) => clasificarVenezuela(direcci
 test("las zonas especiales de Zoom ganan aunque diga Caracas o Miranda", () => {
   assert.equal(zona("Calle 3, casa 4", "Los Teques, Miranda"), "zoom");
   assert.equal(zona("Urbanización La Floresta, Guarenas", "Caracas"), "zoom");
-  assert.equal(zona("Sector Catia La Mar, calle Real", "Distrito Capital"), "zoom");
-  assert.equal(zona("Maiquetía, Vargas", null as unknown as string), "zoom");
   assert.equal(zona("Charallave, Valles del Tuy", "Miranda"), "zoom");
+});
+
+test("Catia La Mar, Maiquetía, Caraballeda y Macuto son de La Guaira (sus pedidos reales salieron así); Catia sola es de Caracas", () => {
+  assert.equal(zona("Sector Catia La Mar, calle Real", "Distrito Capital"), "la_guaira");
+  assert.equal(zona("Maiquetía, urbanización Los Corales", null as unknown as string), "la_guaira");
+  assert.equal(zona("Caraballeda, avenida Principal", "Caracas"), "la_guaira");
+  assert.equal(zona("Macuto, calle 2", "Caracas"), "la_guaira");
+  assert.equal(zona("Calle principal de Catia, casa 7", "Distrito Capital"), "rapida");
 });
 
 test("La Guaira y Vargas son del reparto de La Guaira", () => {
