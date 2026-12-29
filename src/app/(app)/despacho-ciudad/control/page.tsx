@@ -9,6 +9,8 @@ import { rangoDespacho } from "@/lib/despacho/datos";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { createServiceClient } from "@/lib/supabase/server";
 import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
+import { PerdidasPorDescontar } from "@/components/despacho/perdidas-por-descontar";
+import { perdidasPorDescontar, puedeDescontar } from "@/lib/despacho/perdidas-delivery";
 
 export const metadata = { title: "Control de envíos" };
 export const dynamic = "force-dynamic";
@@ -20,7 +22,7 @@ export const dynamic = "force-dynamic";
  * app de cada delivery para que firme el recibo de Oceans; y los recibos firmados para descargar. Solo con todas las tiendas.
  */
 export default async function ControlEnviosPage({ searchParams }: { searchParams: Promise<{ semana?: string; d?: string; mes?: string }> }) {
-  const usuario = await requireModulo("despacho-ciudad");
+  const usuario = await requireModulo("despacho-ciudad-control");
   if (await cargarTiendasPermitidas()) notFound();
   const sp = await searchParams;
   const { hoy } = rangoDespacho(1);
@@ -29,7 +31,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
   const jueves = pedida > actual ? actual : pedida;
   const mes = typeof sp.mes === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.mes) ? sp.mes : jueves.slice(0, 7);
   const supabase = createServiceClient();
-  const [control, recibos] = await Promise.all([cargarControl(supabase, jueves), recibosDelMes(supabase, mes)]);
+  const [control, recibos, perdidas] = await Promise.all([cargarControl(supabase, jueves), recibosDelMes(supabase, mes), perdidasPorDescontar(supabase)]);
   if (!control) {
     return (
       <Pagina ancho="ancha">
@@ -61,6 +63,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
       <EncabezadoPagina titulo="Control de envíos" oculto>
         Lo que se le paga a cada delivery en la semana, de jueves a miércoles: se cierra el jueves, se le manda a su app y firma su recibo.
       </EncabezadoPagina>
+      {perdidas && perdidas.length > 0 && <PerdidasPorDescontar perdidas={perdidas} puedeAplicar={puedeDescontar(usuario)} />}
       <ControlEnvios
         jueves={jueves}
         fin={finSemanaPago(jueves)}
@@ -72,7 +75,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
         elegido={typeof sp.d === "string" ? sp.d : null}
         mes={mes}
         recibos={recibos.map((r) => ({ id: r.id, semana: r.semana, delivery: r.delivery, total: r.totalOceans, estado: r.estado, firmadaEn: r.firmadaEn, pdf: !!r.pdfRuta }))}
-        puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")}
+        puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad-control")}
       />
     </Pagina>
   );

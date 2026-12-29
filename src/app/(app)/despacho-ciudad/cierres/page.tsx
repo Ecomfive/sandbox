@@ -26,7 +26,7 @@ const nombreBonito = (t: string) => t.toLowerCase().replace(/(^|\s)\p{L}/gu, (l)
  * comprobante de depósito que sube en su app al mandar el cierre del día. Solo con todas las tiendas (es la plata de todas).
  */
 export default async function CierresPage({ searchParams }: { searchParams: Promise<{ dia?: string }> }) {
-  const usuario = await requireModulo("despacho-ciudad");
+  const usuario = await requireModulo("despacho-ciudad-control");
   if (await cargarTiendasPermitidas()) notFound();
   const { hoy } = rangoDespacho(1);
   const pedido = (await searchParams).dia;
@@ -111,7 +111,7 @@ export default async function CierresPage({ searchParams }: { searchParams: Prom
         <Cifra titulo="Cierres por validar" valor={`${porValidar} de ${reales.length}`} detalle={validados ? `${validados} validados` : undefined} />
       </div>
       {tarjetas.length ? (
-        <CierresDeposito tarjetas={tarjetas} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad")} />
+        <CierresDeposito tarjetas={tarjetas} puedeEscribir={!usuario.modulosSoloLectura.includes("despacho-ciudad-control")} />
       ) : (
         <p className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">Ese día no hubo cobros en efectivo ni cierres enviados.</p>
       )}

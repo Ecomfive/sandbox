@@ -5,6 +5,7 @@ import { fotoAclara, sePareceConFoto, sinIdentificar, yaTuvimosConFoto, type Fot
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { agruparGanadores, contarMenciones } from "@/lib/tuwinner/canales";
 import { diaPanama } from "@/lib/tuwinner/ingerir";
+import { conMarca, type MarcaComprado, type Marcable } from "@/lib/tuwinner/marca-comprado";
 import { testBueno, type TestGanador } from "./formato";
 import { diasGanando, esPrivado, PAISES_TUWINNER, porPais, ventasPorDia, type DiaDeVentas, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 
@@ -36,6 +37,8 @@ export interface Ganador {
   fotoDice: string | null;
   /** Ya se trajo alguna vez (una compra, o físico en Producto), tenga o no stock. */
   comprado: boolean;
+  /** Marcado a mano con «Ya lo compramos»: quién, y cómo estaba antes. */
+  marcado: Marcable["marcado"];
   /** Nuestras ventas de ese producto en ese país en los últimos 7 días y en cuántas publicaciones (null si no hay cómo saberlo). */
   nos: { ventas: number; pubs: number } | null;
   /** En cuántas fuentes del Testing Lab aparece (Tu Winner de cada país cuenta como una). */
@@ -79,6 +82,7 @@ export async function cargarLecturas(supabase: SupabaseClient, limite = 10): Pro
 
 type FilaProducto = {
   foto_leida?: FotoLeida | null;
+  comprado_marcado?: MarcaComprado | null;
   pais: PaisTuWinner;
   dropi_id: string;
   nombre: string;
@@ -99,13 +103,14 @@ type FilaProducto = {
  * lo comprado y lo testeado, tenga o no stock (`yaTuvimos`). null si falta la migración 0223.
  */
 export async function cargarGanadores(supabase: SupabaseClient, conCanales = true): Promise<Record<PaisTuWinner, Ganador[]> | null> {
-  // Por páginas: Supabase entrega 1.000 filas como mucho y ya van 810 ganadores. Sin la migración 1219, sin lo leído en la foto.
+  // Por páginas: Supabase entrega 1.000 filas como mucho y ya van 810 ganadores. Sin la migración 1258, sin lo marcado a mano; sin la 1219, sin lo leído en la foto.
   const leer = (columnas: string) =>
     traerTodasConError<FilaProducto>((a, b) =>
       supabase.from("tuwinner_productos").select(columnas).eq("ganador", true).order("posicion").order("pais").order("dropi_id").range(a, b).returns<FilaProducto[]>(),
     );
   const COLUMNAS = "pais, dropi_id, nombre, proveedor, plataforma, precio, precio_sugerido, foto_url, ventas_7d, stock, posicion, ganador_desde";
-  let { data, error } = await leer(`${COLUMNAS}, foto_leida`);
+  let { data, error } = await leer(`${COLUMNAS}, foto_leida, comprado_marcado`);
+  if (error) ({ data, error } = await leer(`${COLUMNAS}, foto_leida`));
   if (error) ({ data, error } = await leer(COLUMNAS));
   if (error) return null;
   const filas = data ?? [];
@@ -260,7 +265,7 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       : skuId && codigoSku.get(skuId)
         ? codigoSku.get(skuId)!
         : (n?.detalle ?? null);
-    salida[f.pais].push({
+    const ganador: Ganador = {
       pais: f.pais,
       dropiId: f.dropi_id,
       nombre: f.nombre,
@@ -286,7 +291,9 @@ export async function cargarGanadores(supabase: SupabaseClient, conCanales = tru
       pareceA: estado === "no" ? (pareceA.get(k) ?? null) : null,
       enSeleccion: enSeleccion.get(k) ?? null,
       test: testDe(f, skuId),
-    });
+      marcado: null,
+    };
+    salida[f.pais].push(f.comprado_marcado ? conMarca(ganador, f.comprado_marcado.por) : ganador);
   }
   if (conCanales) {
     const canales = await cargarCanales(supabase, salida);

@@ -90,7 +90,7 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
             </p>
           )}
           {/* Los cierres que mandan los repartidores desde su panel se validan en la pestaña Cierres (25 nov 2026); aquí solo el aviso. */}
-          {cierres.some((c) => c.estado === "enviado") && (
+          {usuario.modulos.includes("despacho-ciudad-control") && cierres.some((c) => c.estado === "enviado") && (
             <p className="m-0 rounded-lg border border-border bg-card px-4 py-2.5 text-[13px]">
               <b>{cierres.filter((c) => c.estado === "enviado").length} cierres por validar.</b>{" "}
               <Link href="/despacho-ciudad/cierres" className="font-medium text-primario">

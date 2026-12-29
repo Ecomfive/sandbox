@@ -127,7 +127,7 @@ export async function cambiarCuentaRepartidorActiva(cuentaId: string, activo: bo
 /** Soporte valida el cierre de un repartidor (o lo devuelve con una nota para que lo corrija y lo vuelva a enviar). */
 export async function revisarCierre(cierreId: string, validar: boolean, nota: string): Promise<{ error?: string }> {
   // El cierre lleva el efectivo de todas las tiendas: solo quien ve toda la empresa, como Control de envíos (revisión de seguridad, 30 nov 2026).
-  const acceso = await exigirAcceso({ modulo: "despacho-ciudad", escritura: true, todaLaEmpresa: true });
+  const acceso = await exigirAcceso({ modulo: "despacho-ciudad-control", escritura: true, todaLaEmpresa: true });
   if (!acceso.usuario) return { error: acceso.error };
   const { usuario } = acceso;
   if (!esUuid(cierreId)) return { error: "Cierre no válido." };

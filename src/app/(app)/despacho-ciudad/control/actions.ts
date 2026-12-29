@@ -24,7 +24,7 @@ const RUTAS = ["/despacho-ciudad/control", "/repartidor/pagos"];
 const refrescar = () => RUTAS.forEach((r) => revalidatePath(r));
 
 async function exigirEscritura() {
-  const usuario = await requireModuloEscritura("despacho-ciudad");
+  const usuario = await requireModuloEscritura("despacho-ciudad-control");
   if (await cargarTiendasPermitidas()) throw new Error(SOLO_TODA_LA_EMPRESA);
   return usuario;
 }

@@ -22,7 +22,7 @@ const nombreBonito = (t: string) => t.toLowerCase().replace(/(^|\s)\p{L}/gu, (l)
  * evidencia) y lo que deposita por tienda. Se imprime o se guarda en PDF.
  */
 export default async function ReportePagoPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireModulo("despacho-ciudad");
+  await requireModulo("despacho-ciudad-control");
   // Pedidos y efectivo de todas las tiendas: solo quien ve toda la empresa, como la lista de cierres (revisión de seguridad, 30 nov 2026).
   if (await cargarTiendasPermitidas()) notFound();
   const { id } = await params;
