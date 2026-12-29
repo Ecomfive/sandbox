@@ -3,7 +3,7 @@
 
 export const LECTOR_TUWINNER = { pais: "tw", archivo: "lectores/tuwinner.js", funcion: "leerTuWinner", estado: "__tuwinner", archivos: ["tuwinner"] } as const;
 
-/** La versión de la extensión que trae el lector de Tu Winner. */
-export const VERSION_EXTENSION_TUWINNER = "0.5.0";
+/** La versión de la extensión que lee la página nueva de Tu Winner (29 dic 2026): las anteriores piden a la API vieja, que contesta «0 ganadores». */
+export const VERSION_EXTENSION_TUWINNER = "0.16.2";
 /** La que lee también Colombia, Ecuador y Guatemala (14 dic 2026). Con una anterior se leen solo Panamá y México. */
 export const VERSION_EXTENSION_TUWINNER_PAISES = "0.9.1";

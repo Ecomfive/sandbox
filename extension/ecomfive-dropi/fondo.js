@@ -24,6 +24,9 @@
 //                                                   → { lectura, n } | { sesion: "falta" } | { verificacion } (la deja abierta y al frente) | { error }
 //   { tipo: "buscar-videos-fin" }                 → cierra esa ventana y vuelve a la del sistema
 //
+// 0.16.2 (29 dic 2026, Hernán: «¿por qué no actualiza Tu Winner si la cuenta está activa?»): Tu Winner estrenó página y API; el lector y la revisión de su
+// sesión usan las nuevas.
+//
 // 0.16.0 (24 dic 2026, Hernán): «Buscar 10 videos» de Selección: lee los videos de una búsqueda de la Biblioteca de anuncios de Meta (en español) o de
 // TikTok (la búsqueda pide su sesión abierta; los hashtags no). Solo lee lo que la página muestra; si pide una verificación, la pasa la persona.
 //
@@ -222,7 +225,12 @@ function leerSesion() {
 
 // Corre dentro de la pestaña de Tu Winner: si hay sesión (su token está en la página). Nunca devuelve el token.
 function leerSesionTuWinner() {
-  return { hay: !!localStorage.getItem("old_user_t") && !location.pathname.startsWith("/auth"), tipoUsuario: null, tienda: null, vence: null };
+  // 29 dic 2026: con la página nueva de Tu Winner la sesión está en «user» (antes, «old_user_t»).
+  let hay = false;
+  try {
+    hay = !!JSON.parse(localStorage.getItem("user") || "{}").token;
+  } catch {}
+  return { hay: hay && !location.pathname.startsWith("/auth"), tipoUsuario: null, tienda: null, vence: null };
 }
 
 // Corre dentro de la pestaña de Drop: si la cuenta abierta es la de proveedor (su «Mis productos» abre) o si Drop manda al catálogo de dropshipper o a entrar.

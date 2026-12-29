@@ -101,6 +101,40 @@ test("la extensión conoce el lector de Tu Winner y lo corre igual que la consol
   assert.ok(m.host_permissions.includes("https://app.tuwinner.com/*"));
 });
 
+test("el lector lee la página nueva de Tu Winner: recorre todas las páginas y saca producto, proveedor, ventas y stock por día", async () => {
+  const correr = async (respuesta: (u: URL) => unknown, user: string | null = '{"token":"t"}') => {
+    const pedidos: string[] = [];
+    let subido = "";
+    const ventana: Record<string, { error: string | null; resultado: Record<string, number> | null }> = {};
+    const falso = async (url: string, o?: { method?: string; body?: Blob }) => {
+      if (o?.method === "PUT") {
+        subido = await o.body!.text();
+        return { ok: true, status: 200 };
+      }
+      pedidos.push(url);
+      return { ok: true, status: 200, json: async () => respuesta(new URL(url)) };
+    };
+    const leer = new Function("window", "localStorage", "location", "fetch", "setTimeout", `${readFileSync("scripts/tuwinner-navegador.js", "utf8")}; return leerTuWinner;`)(
+      ventana, { getItem: (k: string) => (k === "user" ? user : null) }, { pathname: "/dashboard/home" }, falso, (f: () => void) => f(),
+    ) as (s: { tuwinner: string }) => Promise<unknown>;
+    await leer({ tuwinner: "https://subida.test/x" });
+    return { pedidos, subido, estado: ventana.__tuwinner };
+  };
+  const producto = (n: number) => ({ pbId: `abcde${n}`, internalId: String(n), name: `P${n}`, price: 6.5, suggestedPrice: 16, stock: 10, sales: 70, imageVersion: 1, categoriesNames: "", entries: [{ date: "2026-12-28 00:00:00.000Z", countNumber: 12 }], supplier: { internalId: "29257", name: "Blue", platform: { name: "Dropi PA" } } });
+  // «totalPages» dice 2 aunque haya más: manda «hasMore».
+  const r = await correr((u) => ({ totalPages: 2, hasMore: u.searchParams.get("country") === "MX" && Number(u.searchParams.get("page")) < 3, items: [producto(Number(u.searchParams.get("page")))] }));
+  assert.equal(r.estado.error, null);
+  assert.deepEqual(r.estado.resultado, { PA: 1, MX: 3, CO: 1, EC: 1, GT: 1 });
+  assert.ok(r.pedidos.every((u) => u.startsWith("https://newapi.tuwinner.com/api/winners/products?")));
+  const p = leerLectura(JSON.parse(r.subido))!.paises.PA![0];
+  assert.deepEqual([p.tw_id, p.dropi_id, p.proveedor, p.proveedor_id, p.plataforma, p.ventas7, p.stock, p.imagen_v, p.dias], ["abcde1", "1", "Blue", "29257", "Dropi PA", 70, 10, 1, [["2026-12-28", 12]]]);
+  // Si vuelve a cambiar, o no hay sesión, se dice y no se sube nada.
+  const otra = await correr(() => ({ productos: [] }));
+  assert.match(otra.estado.error!, /cambió su página/);
+  assert.equal(otra.subido, "");
+  assert.match((await correr(() => ({ items: [] }), null)).estado.error!, /No hay sesión/);
+});
+
 test("un stock de relleno (más de mil millones) queda vacío y no frena la lectura", () => {
   const l = leerLectura({
     leido_en: "2026-12-14T18:00:00Z",
