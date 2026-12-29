@@ -53,12 +53,14 @@ async function sinAccesoAlPedido(supabase: Supa, u: UsuarioActual, id: string): 
 }
 
 /** Deja un aviso «Para ti» a esas personas (menos a quien hace la acción). */
-async function avisar(supabase: Supa, a: (string | null | undefined)[], u: UsuarioActual, aviso: { titulo: string; texto: string }, href: string) {
+async function avisar(supabase: Supa, a: (string | null | undefined)[], u: UsuarioActual, aviso: { titulo: string; texto: string }, href: string, tipo: "tarea" | "remision" = "tarea") {
   const destinos = [...new Set(a.filter((id): id is string => !!id && id !== u.id))];
   if (!destinos.length) return;
-  await supabase
+  const { error } = await supabase
     .from("notificaciones_usuario")
-    .insert(destinos.map((id) => ({ usuario_id: id, tipo: "tarea", titulo: aviso.titulo, texto: aviso.texto, href, autor_id: u.id, autor_nombre: nombreDe(u) })));
+    .insert(destinos.map((id) => ({ usuario_id: id, tipo, titulo: aviso.titulo, texto: aviso.texto, href, autor_id: u.id, autor_nombre: nombreDe(u) })));
+  // Un aviso que no se pudo guardar no frena el paso, pero queda en el registro del servidor (antes se perdía sin decir nada).
+  if (error) console.error("[pedidos-inventario] no se pudo guardar el aviso:", error.message);
 }
 
 /** Quienes atienden los pedidos como permiso propio (Dinora, migración 0305); a los administradores no, para no llenarles la campana. */
@@ -1020,7 +1022,7 @@ export async function cancelarPedidoInventario(id: string): Promise<Resultado> {
     const p = data?.[0];
     if (!p) return { error: "Ya no se puede cancelar: inventario ya lo tomó." };
     const items = (p.despacho_pedidos_inventario_items as unknown[] | null)?.length ?? 0;
-    await avisar(supabase, await quienesAtienden(supabase), u, avisoPedido({ numero: p.numero as number, items }, nombreDe(u), "cancelado"), "/inventario-pedidos-despacho");
+    await avisar(supabase, await quienesAtienden(supabase), u, avisoPedido({ numero: p.numero as number, items }, nombreDe(u), "cancelado"), "/inventario-pedidos-despacho", "remision");
     return { ok: true, mensaje: `${numeroPedido(p.numero as number)} cancelado.` };
   });
 }
