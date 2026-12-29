@@ -18,6 +18,7 @@ import { enlazarOrden, unidadDeTexto, variantesPedido, type OrdenCandidata } fro
 import type { Prepago } from "@/lib/tienda/pago-anticipado";
 import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { unidadDeTienda } from "@/lib/ventas/matriz";
+import type { EstadoPrecio, PedidoPrecio } from "@/lib/despacho/otro-precio";
 
 export interface PedidoRuta {
   itemId: string;
@@ -54,6 +55,8 @@ export interface PedidoRuta {
   pedidosEntrega: PedidoDeEntrega[] | null;
   /** Un fallido con evidencia: si Despacho lo aprobó (se paga), no lo aprobó (con el motivo) o falta (null en `revision`). Sin la migración 1245, null. */
   revisionFallido: { revision: "aprobado" | "rechazado" | null; motivo: string | null; por: string | null } | null;
+  /** «El cliente dice otro precio» (App 5, migración 1259): en revisión, aprobado o no aprobado. null si no se pidió (o sin la migración). */
+  precio: PedidoPrecio | null;
 }
 
 export interface PedidoDeEntrega {
@@ -134,6 +137,27 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
   if (error) return { dia, pedidos: [], resumen: resumenCierre([]), cierre: null, faltaMigracion: true };
   const crudas = ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => esDeLaCuenta(cuenta, r.courier as string | null));
   const reprogramado = new Map(crudas.map((r) => [String(r.item_id), (r.reprogramado_para as string | null) ?? null]));
+  // «El cliente dice otro precio» (migración 1259): aparte, para que sin la migración la ruta siga saliendo.
+  const precioDe = new Map<string, PedidoPrecio>();
+  if (crudas.length) {
+    const { data: precios, error: ePrecios } = await supabase
+      .from("mon_despachos")
+      .select("item_id, precio_estado, precio_orden_id, precio_original, precio_cliente, precio_aprobado, precio_motivo, precio_pedido_en, precio_resuelto_por_nombre")
+      .in("item_id", crudas.map((r) => String(r.item_id)).slice(0, 500))
+      .not("precio_estado", "is", null);
+    if (!ePrecios)
+      for (const x of (precios ?? []) as Record<string, unknown>[])
+        precioDe.set(String(x.item_id), {
+          estado: x.precio_estado as EstadoPrecio,
+          ordenId: (x.precio_orden_id as string | null) ?? null,
+          original: Number(x.precio_original ?? 0),
+          cliente: Number(x.precio_cliente ?? 0),
+          aprobado: x.precio_aprobado === null || x.precio_aprobado === undefined ? null : Number(x.precio_aprobado),
+          motivo: (x.precio_motivo as string | null) ?? null,
+          pedidoEn: (x.precio_pedido_en as string | null) ?? null,
+          resueltoPor: (x.precio_resuelto_por_nombre as string | null) ?? null,
+        });
+  }
   // Los demás pedidos de una entrega compartida (migración 0369): se muestran con sus productos y lo que se cobra por cada uno (28 dic 2026).
   const otrasDe = new Map(crudas.map((r) => [String(r.item_id), ((r.otras_ordenes as string[] | null) ?? []).map(String)]));
   const leidas = sinDuplicados(
@@ -250,6 +274,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
         revisiones && (f.estado ?? "").toUpperCase() === "FALLIDO" && f.comprobantes > 0
           ? { revision: revisiones.get(f.itemId)?.revision ?? null, motivo: revisiones.get(f.itemId)?.motivo ?? null, por: revisiones.get(f.itemId)?.por ?? null }
           : null,
+      precio: precioDe.get(f.itemId) ?? null,
     };
   });
 

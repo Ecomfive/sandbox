@@ -12,6 +12,7 @@ import { porCobrarDe } from "@/lib/despacho/asignacion";
 import { motivoDevuelto, planParcial } from "@/lib/despacho/entrega-parcial";
 import { COLUMNAS_PAGO, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { leerRecogido, motivoNoRecogidoDespacho } from "@/lib/despacho/avisos-repartidor";
+import { leerPrecioCliente } from "@/lib/despacho/otro-precio";
 import { registrarCaso } from "@/lib/postventa/servidor";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
@@ -153,6 +154,61 @@ export async function entenderAviso(avisoId: string): Promise<Resultado> {
   const { error } = await supabase.from("despacho_avisos").update({ visto_en: new Date().toISOString() }).eq("id", avisoId).is("visto_en", null);
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
   await registrar(supabase, String(aviso.item_id), cuenta, "Vio el aviso («Entendido»)");
+  revalidatePath("/repartidor");
+  return {};
+}
+
+/**
+ * «El cliente dice otro precio» (29 dic 2026, App 5): el delivery manda el precio que dice el cliente y la foto del chat (las dos obligatorias); el monto a
+ * cobrar NO cambia aquí: lo aprueba atención al cliente en Pedidos de tienda. Con dos pedidos en el mismo envío, se pide sobre uno (`orden`).
+ */
+export async function pedirOtroPrecio(itemId: string, datos: FormData): Promise<Resultado> {
+  const r = await filaDelRepartidor(itemId);
+  if ("error" in r) return r;
+  const { supabase, cuenta, fila } = r;
+  if (!("precio_estado" in fila)) return { error: "Falta correr en Supabase la migración 1259 (otro precio)." };
+  if (fila.estado && fila.estado !== "RECOLECTADO") return { error: "Ese pedido ya está marcado." };
+  if (fila.precio_estado === "pendiente") return { error: "Ya está en revisión: espera la respuesta aquí mismo." };
+  const ids = [...new Set([fila.orden_id as string | null, ...((fila.otras_ordenes as string[] | null) ?? [])].filter(Boolean) as string[])];
+  const orden = String(datos.get("orden") ?? "") || ids[0] || "";
+  if (ids.length && !ids.includes(orden)) return { error: "Elige el pedido." };
+  let original = Number(fila.por_cobrar ?? NaN);
+  if (ids.length > 1) {
+    const { data: o } = await supabase.from("ven_ordenes").select("total, cod_esperado").eq("id", orden).maybeSingle();
+    original = o ? Number(o.cod_esperado ?? o.total) : NaN;
+  }
+  if (!Number.isFinite(original) || original <= 0) return { error: "Este pedido no tiene monto por cobrar: no hay precio que revisar." };
+  const leido = leerPrecioCliente(datos.get("precio"), original);
+  if ("error" in leido) return leido;
+  const f = datos.get("foto_precio");
+  if (!(f instanceof File) || !f.size) return { error: "Toma la foto del chat donde se vea el precio que le ofrecieron." };
+  const ext = TIPOS[f.type];
+  if (!ext || ext === "pdf") return { error: "La foto tiene que ser JPG, PNG, WEBP o HEIC." };
+  if (f.size > 10 * 1024 * 1024) return { error: "La foto pasa de 10 MB." };
+  const ruta = `${itemId}/precio-${crypto.randomUUID()}.${ext}`;
+  const { error: eFoto } = await supabase.storage.from(BUCKET).upload(ruta, f, { contentType: f.type, upsert: false });
+  if (eFoto) return { error: "No se pudo subir la foto. Revisa la señal y vuelve a probar." };
+  const { data: hecho, error } = await supabase
+    .from("mon_despachos")
+    .update({
+      precio_estado: "pendiente",
+      precio_orden_id: orden || null,
+      precio_original: original,
+      precio_cliente: leido.precio,
+      precio_foto: `storage:${ruta}`,
+      precio_pedido_en: new Date().toISOString(),
+      precio_pedido_por: cuenta.nombre,
+      precio_aprobado: null,
+      precio_motivo: null,
+      precio_resuelto_por_nombre: null,
+      precio_resuelto_en: null,
+    })
+    .eq("item_id", itemId)
+    .or("precio_estado.is.null,precio_estado.neq.pendiente")
+    .select("item_id");
+  if (error) return { error: "No se pudo enviar. Vuelve a probar." };
+  if (!hecho?.length) return { error: "Ya está en revisión: espera la respuesta aquí mismo." };
+  await registrar(supabase, itemId, cuenta, `El cliente dice otro precio: ${leido.precio.toFixed(2)} (en el sistema ${original.toFixed(2)}). Enviado a atención al cliente con la foto del chat.`);
   revalidatePath("/repartidor");
   return {};
 }

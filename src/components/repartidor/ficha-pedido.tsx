@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { entregarPedido, noEntregarPedido } from "@/app/repartidor/actions";
+import { entregarPedido, noEntregarPedido, pedirOtroPrecio } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
@@ -99,6 +99,129 @@ const AvisoEspera = () => (
 const AvisoParte = () => (
   <p className="m-0 rounded-xl border border-primario bg-primario-suave px-3.5 py-3 text-[13px] font-semibold text-[#5b2386]">Uno de los pedidos de esta entrega ya está pagado: pregunta a Despacho cuánto cobrar.</p>
 );
+
+const horaCorta = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("es-PA", { hour: "numeric", minute: "2-digit", timeZone: "America/Panama" }) : "");
+
+/**
+ * «El cliente dice otro precio» (29 dic 2026, App 5): cómo va la revisión. Mientras espera, la ficha se vuelve a leer cada 20 segundos para que la respuesta
+ * salga aquí mismo. Aprobado, el monto a cobrar ya es el nuevo (arriba); no aprobado, se cobra el de siempre.
+ */
+function EstadoPrecio({ precio, tienda }: { precio: NonNullable<PedidoRuta["precio"]>; tienda: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    if (precio.estado !== "pendiente") return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [precio.estado, router]);
+  if (precio.estado === "pendiente")
+    return (
+      <section role="status" className="flex flex-col gap-0.5 rounded-[14px] border border-[#f4d58a] bg-[#fef3c7] px-3.5 py-2.5 text-[13px] text-[#8a4b08]">
+        <b>Revisando el precio ({plata(precio.cliente)})</b>
+        <span>
+          Enviado a las {horaCorta(precio.pedidoEn)} · {tienda} lo está revisando.
+        </span>
+        <span className="font-semibold">No cobres menos hasta que te respondan. La respuesta sale aquí mismo.</span>
+      </section>
+    );
+  if (precio.estado === "aprobado")
+    return (
+      <section role="status" className="flex flex-col gap-0.5 rounded-[14px] border border-[#bbe5c8] bg-[#dcfce7] px-3.5 py-2.5 text-[13px] text-[#15803d]">
+        <b>Aprobado. Cobra {plata(precio.aprobado)}</b>
+        <span>
+          Antes: {plata(precio.original)} · Lo aprobó atención al cliente{precio.resueltoPor ? ` (${precio.resueltoPor})` : ""}.
+        </span>
+        <span>En tu cierre cuenta el monto aprobado: no te sale como faltante.</span>
+      </section>
+    );
+  return (
+    <section role="status" className="flex flex-col gap-0.5 rounded-[14px] border border-[#f3b4c2] bg-[#ffe4e6] px-3.5 py-2.5 text-[13px] text-[#be123c]">
+      <b>No lo aprobaron. Cobra {plata(precio.original)}</b>
+      {precio.motivo && <span>Motivo: {precio.motivo}</span>}
+      <span>Si el cliente no acepta, márcalo «Por devolver a bodega».</span>
+    </section>
+  );
+}
+
+/** Hoja «¿Qué precio le dieron?» (App 5): el precio que dice el cliente y la foto del chat, las dos obligatorias. El monto no cambia hasta que lo aprueben. */
+function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: () => void }) {
+  const router = useRouter();
+  const { mostrarToast } = useToast();
+  const { soloVista } = useVistaPanel();
+  const opciones = (pedido.pedidosEntrega ?? []).filter((p) => p.pago !== "todo" && (p.cobrar ?? 0) > 0);
+  const [orden, setOrden] = useState(opciones[0]?.ordenId ?? "");
+  const [precio, setPrecio] = useState("");
+  const [foto, setFoto] = useState<File | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const elegido = opciones.find((p) => p.ordenId === orden);
+  const enSistema = elegido ? elegido.cobrar : pedido.porCobrar;
+
+  async function enviar() {
+    if (soloVista) {
+      mostrarToast(AVISO_VISTA);
+      return alCerrar();
+    }
+    if (!precio.trim()) return mostrarToast("Escribe el precio que dice el cliente.", "destructive");
+    if (!foto) return mostrarToast("Toma la foto del chat donde se vea el precio. Sin la foto no se puede enviar.", "destructive");
+    setEnviando(true);
+    try {
+      const chica = await comprimirFoto(foto);
+      if (chica.size > TOPE_SUBIDA) return mostrarToast("La foto pesa demasiado: toma otra o elige una más pequeña.", "destructive");
+      const d = new FormData();
+      if (orden) d.set("orden", orden);
+      d.set("precio", precio.trim());
+      d.set("foto_precio", chica);
+      const r = await pedirOtroPrecio(pedido.itemId, d);
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast("Enviado a atención al cliente. No cobres menos hasta que te respondan.");
+      router.refresh();
+      alCerrar();
+    } catch {
+      mostrarToast("No se pudo enviar: revisa la señal y vuelve a probar.", "destructive");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div className="flex items-center justify-between">
+        <div className="flex flex-col">
+          <b className="text-lg">¿Qué precio le dieron?</b>
+          <span className="text-xs text-[#636363]">
+            #{pedido.numero} · en el sistema {plata(enSistema)}
+          </span>
+        </div>
+        <Cerrar alCerrar={alCerrar} />
+      </div>
+      {opciones.length > 1 && (
+        <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+          <legend className="mb-1 text-[13px] font-semibold">¿De cuál pedido?</legend>
+          {opciones.map((p) => (
+            <label key={p.ordenId} className={`flex min-h-11 items-center gap-2.5 rounded-[10px] border px-3 text-sm ${orden === p.ordenId ? "border-primario bg-primario-suave" : "border-[#e3e3e3]"}`}>
+              <input type="radio" name="orden-precio" checked={orden === p.ordenId} onChange={() => setOrden(p.ordenId)} />
+              #{p.numero} · {p.tiendaTitulo} · {plata(p.cobrar)}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+        Precio que dice el cliente
+        <input value={precio} onChange={(e) => setPrecio(e.target.value)} inputMode="decimal" placeholder="Ej. 34.99" className="min-h-11 rounded-[10px] border border-[#e3e3e3] px-3 text-base font-normal" />
+      </label>
+      <div className="flex flex-col gap-1">
+        <span className="text-[13px] font-semibold">Foto del chat</span>
+        <span className="text-xs text-[#636363]">Donde se vea el precio que le ofrecieron. Pídele al cliente que te muestre el mensaje. Sin la foto no se puede enviar.</span>
+        <Foto id="foto-precio" foto={foto} alElegir={setFoto} texto="Tomar foto del chat" tieneGuardadas={0} />
+      </div>
+      <button type="button" disabled={enviando} onClick={enviar} className="flex min-h-[52px] items-center justify-center rounded-xl bg-primario text-base font-bold text-white disabled:opacity-60">
+        {enviando ? "Enviando…" : "Enviar a atención al cliente"}
+      </button>
+      <span className="text-center text-xs text-[#636363]">El monto a cobrar no cambia hasta que atención al cliente lo apruebe.</span>
+    </div>
+  );
+}
 
 /** Hoja «Entregar #…» (pantalla 3 del prototipo): forma de pago, monto, comprobante y confirmar. */
 function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRuta; fechas: { iso: string; texto: string }[]; volver: string; alCerrar: () => void }) {
@@ -642,7 +765,7 @@ export function FichaPedidoRepartidor({
   /** Viene de la llamada («Pide otro día» / «No lo pidió»): abre esa hoja de una vez. */
   marcar?: "POSPUESTO" | "FALLIDO" | null;
 }) {
-  const [hoja, setHoja] = useState<null | "entregado" | "POSPUESTO" | "FALLIDO">(seMarca && pedido.seccion === "ruta" ? marcar : null);
+  const [hoja, setHoja] = useState<null | "entregado" | "precio" | "POSPUESTO" | "FALLIDO">(seMarca && pedido.seccion === "ruta" ? marcar : null);
   const [llamando, setLlamando] = useState(false);
   const { soloVista, base } = useVistaPanel();
   const tel = telefonoLimpio(pedido.cliente?.telefono);
@@ -697,6 +820,14 @@ export function FichaPedidoRepartidor({
 
         {pedido.prepago === "parte" && <AvisoParte />}
         {pedido.prepago === "espera" && <AvisoEspera />}
+
+        {/* «El cliente dice otro precio» (29 dic 2026, App 5): cómo va la revisión, o el botón para pedirla. El monto lo aprueba atención al cliente. */}
+        {pedido.precio && pedido.seccion === "ruta" && <EstadoPrecio precio={pedido.precio} tienda={pedido.tiendaTitulo} />}
+        {seMarca && pedido.seccion === "ruta" && !pagado && !tipo && cobrar > 0 && pedido.precio?.estado !== "pendiente" && (
+          <button type="button" onClick={() => setHoja("precio")} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#e3e3e3] bg-white text-sm font-semibold text-[#3f3f46]">
+            El cliente dice otro precio
+          </button>
+        )}
 
         {/* Un reparto de Cambios y reembolsos (28 dic 2026): qué hay que retirar o entregar, siempre a la vista. */}
         {tipo && (
@@ -890,11 +1021,13 @@ export function FichaPedidoRepartidor({
         />
       )}
       {hoja && (
-        <div role="dialog" aria-modal="true" aria-label={hoja === "entregado" ? "Marcar entregado" : "No se entregó"} className="fixed inset-0 z-50 flex justify-center bg-[rgba(24,24,27,0.45)]">
+        <div role="dialog" aria-modal="true" aria-label={hoja === "entregado" ? "Marcar entregado" : hoja === "precio" ? "El cliente dice otro precio" : "No se entregó"} className="fixed inset-0 z-50 flex justify-center bg-[rgba(24,24,27,0.45)]">
           <div className="mt-auto flex max-h-[92dvh] w-full max-w-[430px] flex-col gap-3.5 overflow-y-auto rounded-t-[22px] bg-white px-[18px] pt-2.5 pb-[18px]">
             <div className="h-[5px] w-11 self-center rounded-full bg-[#d4d4d8]" />
             {hoja === "entregado" ? (
               <HojaEntregado pedido={pedido} fechas={fechas} volver={volver} alCerrar={() => setHoja(null)} />
+            ) : hoja === "precio" ? (
+              <HojaOtroPrecio pedido={pedido} alCerrar={() => setHoja(null)} />
             ) : (
               <HojaNoEntregado key={hoja} pedido={pedido} inicial={hoja} fechas={fechas} volver={volver} alCerrar={() => setHoja(null)} />
             )}

@@ -10,7 +10,7 @@ import { revalidatePath } from "next/cache";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { costeDe } from "@/lib/despacho/asignacion";
 import { hayReprogramados, aReprogramado, COLUMNAS_REPROGRAMADO, filasDeLosPedidos } from "@/lib/despacho/reprogramados-servidor";
-import { diaCorto, MAX_SALIDAS, motivoNoSale, salidasHasta, siguienteSalida } from "@/lib/despacho/reprogramados";
+import { diaCorto, esFueraDeRuta, MAX_SALIDAS, MOTIVO_FUERA_RUTA_ATC, motivoNoSale, salidasHasta, siguienteSalida } from "@/lib/despacho/reprogramados";
 import { sumarDias } from "@/lib/despacho/panel-repartidor";
 import { diaEnPanama } from "@/lib/dia-panama";
 import { grupoDeEstado, leerReglasEstado } from "@/lib/monday/columnas";
@@ -137,7 +137,7 @@ export async function programarReprogramado(d: { itemId: string; fecha: string |
   if (!(await hayReprogramados(supabase))) return { error: FALTA_MIGRACION };
   const repartidor = d.courier ? (await repartidoresAsignables()).find((r) => r.courier === d.courier) : null;
   if (d.courier && !repartidor) return { error: "Elige el delivery." };
-  const { data: fila } = await supabase.from("mon_despachos").select("item_id, estado, archivado_en").eq("item_id", String(d.itemId)).maybeSingle();
+  const { data: fila } = await supabase.from("mon_despachos").select("item_id, estado, archivado_en, orden_id, motivo_devolver, reprogramado_courier, reprogramado_para").eq("item_id", String(d.itemId)).maybeSingle();
   if (!fila || fila.archivado_en || fila.estado !== "POSPUESTO") return { error: "Ese pedido ya no está en Por devolver a bodega." };
   const horario = d.horario === undefined ? undefined : String(d.horario ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || null;
   const { error } = await supabase
@@ -147,7 +147,35 @@ export async function programarReprogramado(d: { itemId: string; fecha: string |
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
   const texto = [`Reprogramados: ${d.fecha ? `para el ${diaCorto(d.fecha)}` : "sin fecha"}`, repartidor ? `lo lleva ${repartidor.nombre}` : null, horario ? `horario ${horario}` : null].filter(Boolean).join(" · ");
   await supabase.from("despacho_actividad").insert({ item_id: String(d.itemId), texto, autor_id: usuario.id, autor_nombre: quien(usuario) });
+  // Ficha F: el pedido fuera de ruta sale con otro delivery; en Pedidos de tienda queda la novedad (una vez por cambio de delivery o de fecha).
+  const cambio = repartidor && d.fecha && (fila.reprogramado_courier !== repartidor.courier || fila.reprogramado_para !== d.fecha);
+  if (cambio && esFueraDeRuta((fila.motivo_devolver as string | null) ?? null) && fila.orden_id)
+    await supabase.from("ven_orden_notas").insert({ orden_id: fila.orden_id, texto: `Novedad: fuera de ruta, sale con otro delivery (${repartidor.nombre}) el ${diaCorto(d.fecha!)}.`, autor: quien(usuario) });
   revalidatePath("/despacho-ciudad/reprogramados");
+  return { ok: true };
+}
+
+/**
+ * Ficha F, «Que atención al cliente lo contacte» (29 dic 2026, pedido de María José): el pedido fuera de ruta no sale con otro delivery; pasa a
+ * Devoluciones para que atención al cliente hable con el cliente. Queda la novedad en el pedido con dónde es, según el delivery.
+ */
+export async function fueraDeRutaAAtencion(itemId: string): Promise<{ ok: true } | { error: string }> {
+  const usuario = await escritor();
+  if (!usuario) return { error: "No tienes permiso para cambiar pedidos en Envíos Delivery." };
+  const supabase = createServiceClient();
+  if (!(await hayReprogramados(supabase))) return { error: FALTA_MIGRACION };
+  const { data: fila } = await supabase.from("mon_despachos").select("item_id, estado, archivado_en, orden_id, motivo_devolver, comentario").eq("item_id", String(itemId)).maybeSingle();
+  if (!fila || fila.archivado_en || fila.estado !== "POSPUESTO") return { error: "Ese pedido ya no está en Por devolver a bodega." };
+  const { error } = await supabase
+    .from("mon_despachos")
+    .update({ motivo_devolver: MOTIVO_FUERA_RUTA_ATC, reprogramado_para: null, reprogramado_courier: null, reprogramado_horario: null, editado_en: new Date().toISOString(), editado_por: usuario.id })
+    .eq("item_id", String(itemId));
+  if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  const donde = String(fila.comentario ?? "").split(" · ").find((p) => p && !p.startsWith("Fuera de mi ruta") && !/^pasa al \d/.test(p)) ?? null;
+  await supabase.from("despacho_actividad").insert({ item_id: String(itemId), texto: "Fuera de ruta: Despacho lo pasó a Devoluciones para que atención al cliente contacte al cliente", autor_id: usuario.id, autor_nombre: quien(usuario) });
+  if (fila.orden_id)
+    await supabase.from("ven_orden_notas").insert({ orden_id: fila.orden_id, texto: `Novedad: fuera de ruta${donde ? ` (${donde.slice(0, 120)})` : ""}. Despacho pide que atención al cliente contacte al cliente.`, autor: quien(usuario) });
+  for (const p of RUTAS) revalidatePath(p);
   return { ok: true };
 }
 

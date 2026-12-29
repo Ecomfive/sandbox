@@ -25,6 +25,7 @@ import { pedidosEnServientrega } from "@/lib/tienda/en-servientrega-datos";
 import { ActualizarEstadosPedidos } from "./actualizar-estados";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { PedidosTienda } from "./pedidos-tienda";
+import { PreciosPorAprobar } from "@/components/tienda/precios-por-aprobar";
 
 export const metadata = { title: "Pedidos de tienda" };
 
@@ -138,6 +139,8 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
               ultimaSiscore={null}
             />
           )}
+          {/* «El cliente muestra otro precio» (29 dic 2026, Ficha A4): el delivery espera en la puerta; se responde aquí. */}
+          <PreciosPorAprobar unidades={miradas.flatMap((t) => fuente.unidadDe.get(t.id) ?? [])} />
           <PreguntasReporteria preguntas={preguntas} puedeResponder={!usuario.modulosSoloLectura.includes("tienda-pedidos")} conEnlace />
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <PedidosTienda

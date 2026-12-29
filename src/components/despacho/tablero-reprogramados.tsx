@@ -6,7 +6,7 @@ import { anilloFoco, fieldClass } from "@/components/ui/field";
 import { nombreEstado } from "@/lib/despacho/etiquetas";
 import { diaCorto, esFueraDeRuta, GRUPOS_REPROGRAMADOS, MAX_SALIDAS } from "@/lib/despacho/reprogramados";
 import type { PorSalir, Realizado } from "@/lib/despacho/reprogramados-servidor";
-import { programarReprogramado, sacarARuta } from "@/app/(app)/despacho-ciudad/reprogramados-actions";
+import { fueraDeRutaAAtencion, programarReprogramado, sacarARuta } from "@/app/(app)/despacho-ciudad/reprogramados-actions";
 import type { RepartidorAsignable } from "@/app/(app)/despacho-ciudad/asignacion-actions";
 
 const plata = (n: number | null) => (n === null ? "—" : `$${n.toFixed(2)}`);
@@ -294,6 +294,13 @@ function FilaPorSalir({
       if ("error" in r) return setError(r.error);
       alGuardar(`${f.numero}: queda para el ${diaCorto(fecha)}${lleva ? ` con ${nombreDe(lleva)}` : ""}.`);
     });
+  const aAtencion = () =>
+    iniciar(async () => {
+      setError(null);
+      const r = await fueraDeRutaAAtencion(f.itemId);
+      if ("error" in r) return setError(r.error);
+      alGuardar(`${f.numero}: pasa a Devoluciones para que atención al cliente contacte al cliente.`);
+    });
   return (
     <>
       <tr className={`border-b border-border last:border-0 ${marcado ? "bg-primario-suave/60" : ""}`}>
@@ -346,6 +353,11 @@ function FilaPorSalir({
               <button type="button" disabled={guardando} onClick={guardar} className={`boton-neon min-h-10 rounded-md px-4 text-sm font-medium text-white disabled:opacity-50 ${anilloFoco}`}>
                 Guardar
               </button>
+              {fuera && (
+                <button type="button" disabled={guardando} onClick={aAtencion} className={`min-h-10 rounded-md border border-border bg-card px-3 text-sm font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`}>
+                  Que atención al cliente lo contacte
+                </button>
+              )}
               {error && <span className="text-xs text-destructive">{error}</span>}
             </div>
           </td>

@@ -76,6 +76,9 @@ export function motivoDeFila(motivo: string | null | undefined, comentario: stri
 /** ¿Es un fuera de ruta? */
 export const esFueraDeRuta = (motivo: string | null) => motivo === MOTIVO_FUERA_RUTA;
 
+/** Ficha F, «Que atención al cliente lo contacte» (29 dic 2026): sale de Reprogramados y va a Devoluciones (ya no es «Fuera de mi ruta»). */
+export const MOTIVO_FUERA_RUTA_ATC = "Fuera de ruta: que lo contacte atención al cliente";
+
 const limpio = (s: string | null) =>
   String(s ?? "")
     .toUpperCase()
