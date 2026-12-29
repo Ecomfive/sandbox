@@ -28,6 +28,8 @@ import {
   type ProductoMaestro,
   type UnidadProducto,
 } from "./salidas-venta";
+import { guiasPorOrdenes } from "@/lib/tienda/guias-de-ordenes";
+import { guiaDiceQueSalio, type GuiaTransito } from "./en-transito";
 
 // Conciliador de salidas por venta (21 dic 2026). Los pedidos cambian de fase por muchos caminos (el botón del sistema, Monday, Servientrega,
 // Drop, Shopify), y no todos pasan por `moverFase`. Este recorrido es la red de seguridad: mira lo que ya salió de cada tienda con bodega y
@@ -320,7 +322,7 @@ async function moverReserva(supabase: SupabaseClient, bodegaId: string, numero: 
 async function reservarAsignados(supabase: SupabaseClient, t: TiendaConBodega, corte: string, asignaciones: Map<string, AsignacionOrden>, r: ResumenConciliacion): Promise<void> {
   const ordenes: FilaOrden[] = [];
   for (const parte of trozos([...asignaciones.keys()], 80)) {
-    const { data, error } = await supabase.from("ven_ordenes").select(COLUMNAS).eq("unidad_id", t.unidadId).in("fase", ["por_confirmar", "confirmada", "despachada"]).eq("stock_descontado", false).in("id", parte);
+    const { data, error } = await supabase.from("ven_ordenes").select(COLUMNAS).eq("unidad_id", t.unidadId).in("fase", ["por_confirmar", "confirmada", "despachada", "devuelta"]).eq("stock_descontado", false).in("id", parte);
     if (error) throw new Error(error.message);
     ordenes.push(...((data ?? []) as unknown as FilaOrden[]));
   }
@@ -332,6 +334,13 @@ async function reservarAsignados(supabase: SupabaseClient, t: TiendaConBodega, c
   const ctx = await cargarContexto(supabase, t.bodegaId, planes.flatMap((x) => lineas.get(x.o.id) ?? []));
   const bases = basesDeConteo(ctx.baseConteo, t.desde, WMS_ACTIVO_DESDE).descontar;
   for (const { o, plan } of planes) {
+    // Un rechazado desarmado: se suelta lo que de verdad tiene apartado, no todo el pedido.
+    if (o.fase === "devuelta") {
+      const s = await soltarApartado(supabase, o.id);
+      if (s.error) r.errores.push(`${o.numero}: ${s.error}`);
+      else r.liberadas++;
+      continue;
+    }
     const ls = lineas.get(o.id) ?? [];
     // Una línea sin producto o un combo sin componentes se reporta al despachar; aquí solo no se aparta.
     if (!ls.length || ls.some((l) => !l.skuMaestroId) || combosSinComponentes(ls, ctx.maestros, ctx.componentes).length) continue;
@@ -355,7 +364,6 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
   // Con el WMS apagado no se aparta nada. Encendido, lo asignado desde ese día queda reservado hasta que sale.
   const senales = await asignacionesDesde(supabase, t.desde);
   if (WMS_ACTIVO_DESDE !== null) await reservarAsignados(supabase, t, WMS_ACTIVO_DESDE > t.desde ? WMS_ACTIVO_DESDE : t.desde, senales, r);
-  const salidaDePedido = (o: FilaOrden) => salidaFisica(o, senales.get(o.id)?.salioEn ?? null, senales.get(o.id)?.recibido);
   // Los que salieron desde el corte y todavía no descontaron (cargados, recogidos, entregados o devueltos), y los cancelados que habían reservado.
   const entregados = await traerTodasLasFilas<FilaOrden>((a, b) =>
     supabase
@@ -379,6 +387,9 @@ async function conciliarTienda(supabase: SupabaseClient, t: TiendaConBodega, r: 
   }
   const ordenes = [...entregados, ...enLaCalle, ...canceladas];
   if (!ordenes.length) return;
+  // Un devuelto sin carga ni recogida marcada igual salió si el historial de su guía muestra que Servientrega lo tuvo.
+  const porGuia = await enviadasConServientrega(supabase, ordenes.filter((o) => o.fase === "devuelta" && !senales.get(o.id)?.salioEn).map((o) => o.id));
+  const salidaDePedido = (o: FilaOrden) => salidaFisica(o, senales.get(o.id)?.salioEn ?? (porGuia.has(o.id) ? salidaDe(o) : null));
   const lineas = await lineasDe(supabase, ordenes.map((o) => o.id));
   const control: { orden_id: string; unidad_id: string; estado: string; detalle: string | null; lineas: number; revisada_en: string }[] = [];
   const ahora = new Date().toISOString();
@@ -897,4 +908,56 @@ function netoPorSkuYLote(filas: { sku: string; lote: string | null; fisico: numb
     neto.set(clave, x);
   }
   return neto;
+}
+
+/** De esos pedidos, los que Servientrega tuvo en la mano según el historial de su guía (no basta con que la guía exista). */
+export async function enviadasConServientrega(supabase: SupabaseClient, ids: string[]): Promise<Set<string>> {
+  const salieron = new Set<string>();
+  for (const parte of trozos(ids, 80)) {
+    const { data, error } = await guiasPorOrdenes(supabase, "orden_id, estado, estado_grupo, historial", parte);
+    if (error) throw new Error(error.message);
+    for (const g of data ?? []) if (guiaDiceQueSalio(g as unknown as GuiaTransito)) salieron.add(String(g.orden_id));
+  }
+  return salieron;
+}
+
+/**
+ * «Desarmado» (29 dic 2026, pedido de María José): el cliente ya no quiere un pedido que está armado en bodega; al confirmarlo se suelta lo apartado y la unidad
+ * queda disponible. Suelta solo lo que los movimientos dicen que ese pedido tiene apartado. No hace nada si no hay reserva, y no suelta lo que figura fuera.
+ */
+export async function soltarApartado(supabase: SupabaseClient, ordenId: string): Promise<{ error?: string; unidades: number }> {
+  const { data } = await supabase.from("ven_ordenes").select("numero, unidad_id, stock_reservado, stock_descontado").eq("id", ordenId).maybeSingle();
+  const o = data as { numero: string; unidad_id: string; stock_reservado: boolean | null; stock_descontado: boolean | null } | null;
+  if (!o?.stock_reservado || o.stock_descontado) return { unidades: 0 };
+  const tienda = (await tiendasConBodega(supabase)).find((t) => t.unidadId === o.unidad_id);
+  if (!tienda) return { unidades: 0 };
+  const vivas = await filasVivas(supabase, ordenId).catch(() => null);
+  if (!vivas) return { error: "No se pudo revisar el reparto: sigue apartado.", unidades: 0 };
+  const hoy = diaPanama(new Date().toISOString());
+  if (vivas.some((f) => salioEnReparto(f, hoy))) return { error: "Ese pedido figura fuera de bodega: primero hay que recibirlo.", unidades: 0 };
+  const conGuia = await enviadasConServientrega(supabase, [ordenId]).catch(() => null);
+  if (!conGuia) return { error: "No se pudo revisar la guía: sigue apartado.", unidades: 0 };
+  if (conGuia.has(ordenId)) return { error: "Ese pedido salió con Servientrega: cuando vuelva se pistolea como devolución.", unidades: 0 };
+
+  const referencia = `Shopify ${o.numero}`;
+  const { data: movimientos, error } = await supabase.from("wms_movimientos").select("sku_maestro_id, cambios, referencia").eq("bodega_id", tienda.bodegaId).eq("origen", "pedido").in("tipo", ["reserva", "liberacion"]).like("referencia", `${referencia}%`);
+  if (error) return { error: "No se pudo leer lo apartado: sigue como estaba.", unidades: 0 };
+  const apartado = new Map<string, number>();
+  for (const m of (movimientos ?? []) as { sku_maestro_id: string; cambios: { reservado?: number } | null; referencia: string }[]) {
+    if (m.referencia !== referencia && !m.referencia.startsWith(`${referencia} · `)) continue;
+    apartado.set(m.sku_maestro_id, (apartado.get(m.sku_maestro_id) ?? 0) + Number(m.cambios?.reservado ?? 0));
+  }
+  const { data: reclamado } = await supabase.from("ven_ordenes").update({ stock_reservado: false }).eq("id", ordenId).eq("stock_reservado", true).eq("stock_descontado", false).select("id");
+  if (!reclamado?.length) return { unidades: 0 };
+  let unidades = 0;
+  for (const [sku, n] of apartado) {
+    if (n <= 0) continue;
+    const { error: e } = await supabase.rpc("wms_registrar_movimiento", { p_sku: sku, p_bodega: tienda.bodegaId, p_tipo: "liberacion", p_cantidad: n, p_origen: "pedido", p_referencia: `${referencia} · desarmado`, p_motivo: "Paquete desarmado" });
+    if (e) {
+      if (unidades === 0) await supabase.from("ven_ordenes").update({ stock_reservado: true }).eq("id", ordenId);
+      return { error: `No se pudo soltar lo apartado${unidades ? " (quedó a medias: revisar a mano)" : ""}: ${e.message}`, unidades };
+    }
+    unidades += n;
+  }
+  return { unidades };
 }

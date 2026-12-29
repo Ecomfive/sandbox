@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { NOTA_PISTOLA, asignacionesDesde, deshacerDevolucionWms, descontarReemplazos, devolverSalida, recibirDevolucionWms, type ResumenConciliacion, type TiendaConBodega } from "./salidas-venta-servidor";
+import { NOTA_PISTOLA, asignacionesDesde, deshacerDevolucionWms, descontarReemplazos, devolverSalida, recibirDevolucionWms, soltarApartado, type ResumenConciliacion, type TiendaConBodega } from "./salidas-venta-servidor";
 
 // Devoluciones y reemplazos contra una base de mentira en memoria: lo que interesa es cuántas unidades terminan subiendo o bajando.
 
@@ -234,5 +234,36 @@ describe("reemplazo de un paquete perdido con el delivery", () => {
     assert.equal(await devolverSalida(falsa(t, "2026-12-10"), "o1", "v2"), null);
     assert.equal(fisico(t), 0);
     assert.equal(reservado(t), 2);
+  });
+});
+
+describe("paquete desarmado", () => {
+  const apartado = (n: number, referencia = "Shopify #1"): Fila => ({ sku_maestro_id: "s1", bodega_id: "b1", lote_id: null, tipo: "reserva", origen: "pedido", referencia, cambios: { reservado: n } });
+
+  it("suelta lo apartado una sola vez, sin tocar el físico", async () => {
+    const t = mundo({ fase: "devuelta", stock_reservado: true }, [apartado(2)]);
+    const s = falsa(t, null);
+    assert.equal((await soltarApartado(s, "o1")).unidades, 2);
+    assert.equal((await soltarApartado(s, "o1")).unidades, 0);
+    assert.equal(reservado(t), 0);
+    assert.equal(fisico(t), 0);
+    assert.equal(t.ven_ordenes[0].stock_reservado, false);
+  });
+
+  it("suelta solo lo que de verdad está apartado, y no suelta lo que sigue fuera", async () => {
+    const parcial = mundo({ fase: "devuelta", stock_reservado: true }, [apartado(1, "Shopify #1 · vuelve"), apartado(5, "Shopify #10")]);
+    assert.equal((await soltarApartado(falsa(parcial, null), "o1")).unidades, 1);
+    const fuera = mundo({ fase: "devuelta", stock_reservado: true }, [apartado(2)], [viaje("v1", "2026-12-12", { estado: "POSPUESTO" })]);
+    assert.match((await soltarApartado(falsa(fuera, null), "o1")).error ?? "", /fuera de bodega/);
+    assert.equal(reservado(fuera), 2);
+  });
+
+  it("con Servientrega decide el historial de la guía: «Recolectado» no prueba que salió, un ingreso sí", async () => {
+    const guia = (estado: string, historial: string[]) => ({ orden_id: "o1", estado, estado_grupo: "en_transito", historial: historial.map((e) => ({ estado: e })) });
+    const armado = { ...mundo({ fase: "devuelta", stock_reservado: true }, [apartado(2)]), tienda_guias: [guia("Recolectado", ["Generado Cliente BD", "Recolectado"])] };
+    assert.equal((await soltarApartado(falsa(armado, null), "o1")).unidades, 2);
+    const enviado = { ...mundo({ fase: "devuelta", stock_reservado: true }, [apartado(2)]), tienda_guias: [guia("Impresion de Manifiesto", ["Recolectado", "Ingresando a Centro Logistico", "Impresion de Manifiesto"])] };
+    assert.match((await soltarApartado(falsa(enviado, null), "o1")).error ?? "", /Servientrega/);
+    assert.equal(reservado(enviado), 2);
   });
 });

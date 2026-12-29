@@ -6,7 +6,8 @@ import { getPaisActual } from "@/lib/pais";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { diaEnPanama } from "@/lib/dia-panama";
 import { inicioPeriodo } from "@/lib/tienda/datos";
-import { cargarPistoleo, cargarPorRecoger, DIAS_HISTORIAL } from "@/lib/despacho/pistoleo-datos";
+import { cargarPistoleo, cargarPorDesarmar, cargarPorRecoger, DIAS_HISTORIAL } from "@/lib/despacho/pistoleo-datos";
+import { PaquetesPorDesarmar } from "@/components/despacho/por-desarmar";
 import { Pistoleo } from "./pistoleo";
 import { PreguntasReporteria } from "@/components/reporteria/preguntas";
 import { observacionesAbiertas } from "@/lib/reporteria/datos";
@@ -27,7 +28,9 @@ export default async function DespachoPage() {
   const [{ lecturas, faltaMigracion }, porRecoger] = await Promise.all([cargarPistoleo(supabase, pais.id, lista, desde), cargarPorRecoger(supabase, pais.id, lista)]);
   // Lo que la Reportería le pregunta a Despacho, de estas tiendas.
   const { data: unidades } = await supabase.from("fin_unidades").select("id, nombre").eq("pais_id", pais.id).eq("clase", "tienda");
-  const preguntas = await observacionesAbiertas(supabase, (unidades ?? []).filter((u) => lista.some((t) => mismaTiendaUnidad(t.nombre, u.nombre as string))).map((u) => u.id as string), "despacho");
+  const mias = ((unidades ?? []) as { id: string; nombre: string }[]).filter((u) => lista.some((t) => mismaTiendaUnidad(t.nombre, u.nombre)));
+  const preguntas = await observacionesAbiertas(supabase, mias.map((u) => u.id), "despacho");
+  const porDesarmar = await cargarPorDesarmar(supabase, mias);
   const puedeEscribir = !usuario.modulosSoloLectura.includes("despacho");
 
   return (
@@ -39,6 +42,7 @@ export default async function DespachoPage() {
         </p>
       )}
       <PreguntasReporteria preguntas={preguntas} puedeResponder={puedeEscribir} conEnlace={usuario.modulos.includes("tienda-pedidos")} siempre />
+      <PaquetesPorDesarmar paquetes={porDesarmar} puedeEscribir={puedeEscribir} />
       {lista.length === 0 ? (
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No hay tiendas de {pais.nombre} que puedas pistolear.</p>
       ) : (

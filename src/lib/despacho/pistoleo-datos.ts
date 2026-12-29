@@ -5,6 +5,7 @@ import { COLUMNAS_PAGO, esperaPago, noSeCobra, type PagoDePedido } from "@/lib/t
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { variantesPedido } from "@/lib/monday/columnas";
 import { guiaDe, type LecturaGuia, type TipoGuia, type TipoPistoleo } from "./pistoleo";
+import { enviadasConServientrega } from "@/lib/wms/salidas-venta-servidor";
 
 export interface LecturaPistoleo {
   id: string;
@@ -179,4 +180,22 @@ export async function cargarPorRecoger(supabase: SupabaseClient, paisId: string,
   return filas
     .filter((f) => !enEspera.has(String(f.orden_id)))
     .map((f) => ({ id: f.id as string, numero: f.numero as string, tienda: nombre.get(f.tienda_id as string) ?? "", dia: String(f.dia), cambio: f.tipo === "asignacion_servientrega_cambio" }));
+}
+
+export interface PorDesarmar {
+  ordenId: string;
+  numero: string;
+  tienda: string;
+}
+
+/** Los rechazados que siguen apartados en bodega (29 dic 2026). Con el descuento apagado no se aparta nada, así que no sale ninguno. */
+export async function cargarPorDesarmar(supabase: SupabaseClient, unidades: { id: string; nombre: string }[]): Promise<PorDesarmar[]> {
+  if (!unidades.length) return [];
+  const nombre = new Map(unidades.map((u) => [u.id, u.nombre]));
+  const { data, error } = await supabase.from("ven_ordenes").select("id, numero, unidad_id").eq("fase", "devuelta").eq("stock_reservado", true).eq("stock_descontado", false).in("unidad_id", [...nombre.keys()]).order("numero").limit(300);
+  if (error) return [];
+  const filas = (data ?? []) as { id: string; numero: string; unidad_id: string }[];
+  // Lo que Servientrega ya tuvo en la mano no está en el estante: se recibe pistoleando la devolución.
+  const fuera = await enviadasConServientrega(supabase, filas.map((o) => o.id)).catch(() => null);
+  return filas.filter((o) => fuera && !fuera.has(o.id)).map((o) => ({ ordenId: o.id, numero: o.numero, tienda: nombre.get(o.unidad_id) ?? "" }));
 }

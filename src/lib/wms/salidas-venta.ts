@@ -71,16 +71,15 @@ export function salidaDe(o: { despachada_en?: string | null; entregada_en?: stri
 
 /**
  * Cuándo salió el paquete de bodega, para el inventario. `salioEn` es lo que dicen el reparto y Servientrega (la carga del delivery o la recogida); sin eso,
- * solo un pedido entregado o devuelto cuenta como salido. null = sigue en bodega, aunque su ticket ya esté impreso.
+ * solo un pedido entregado cuenta como salido. null = sigue en bodega, aunque su ticket ya esté impreso. Un devuelto sin esa señal tampoco salió, o ya volvió:
+ * se armó y el cliente ya no lo quiso (29 dic 2026, «desarmado»).
  *
  * De un entregado sin carga ni recogida (los envíos de antes del botón) vale la fecha de su ticket y no la de entrega: salió ese día, y con la de entrega se
  * restaría otra vez lo que un conteo posterior ya no encontró en el estante.
  */
-export function salidaFisica(o: { fase: string | null; despachada_en?: string | null; entregada_en?: string | null; fecha_envio?: string | null; fecha?: string | null }, salioEn: string | null, recibido = false): string | null {
+export function salidaFisica(o: { fase: string | null; despachada_en?: string | null; entregada_en?: string | null; fecha_envio?: string | null; fecha?: string | null }, salioEn: string | null): string | null {
   if (salioEn) return salioEn;
-  // Volvió a bodega y después se rechazó: está en el estante, apartado hasta que se desarme.
-  if (recibido && o.fase === "devuelta") return null;
-  return (FASES_QUE_SALIERON as readonly string[]).includes(o.fase ?? "") ? salidaDe(o) : null;
+  return o.fase === "entregada" ? salidaDe(o) : null;
 }
 
 /**
@@ -141,7 +140,10 @@ export function estaAsignado(a: AsignacionOrden, corte: string): boolean {
 
 /** Qué hacer con la reserva de un pedido que todavía no salió. La cancelación la resuelve `planificarOrden`. */
 export function planificarReserva(o: Pick<OrdenConciliar, "fase" | "stockReservado" | "stockDescontado">, a: AsignacionOrden, corte: string): "reservar" | "liberar" | "nada" {
-  if (o.stockDescontado || a.salioEn || (o.fase !== "por_confirmar" && o.fase !== "confirmada" && o.fase !== "despachada")) return "nada";
+  if (o.stockDescontado || a.salioEn) return "nada";
+  // Un rechazado sigue apartado hasta que Despacho confirme que lo desarmó («No salió»).
+  if (o.fase === "devuelta") return o.stockReservado && a.noSalioEn && !estaAsignado(a, corte) ? "liberar" : "nada";
+  if (o.fase !== "por_confirmar" && o.fase !== "confirmada" && o.fase !== "despachada") return "nada";
   const asignado = estaAsignado(a, corte);
   if (asignado) return o.stockReservado ? "nada" : "reservar";
   return o.stockReservado && a.noSalioEn ? "liberar" : "nada";
