@@ -1,6 +1,6 @@
 // Inventario «En tránsito» (22 dic 2026, pedido de Hernán): lo que ya salió de la bodega y todavía no se entrega ni se devuelve.
-// El físico ya bajó al despachar (el estante tiene que cuadrar con el conteo); el pedido sigue «en la calle» hasta que el transportista o
-// Monday lo marquen entregado o devuelto. El pago NO mueve el inventario: es cuentas por cobrar y lo lleva Finanzas aparte.
+// «Salió» (29 dic 2026, María José: imprimir el ticket no es salida) = lo cargó el delivery, Servientrega lo recogió o su rastreo ya lo muestra
+// en sus manos. Sigue «en la calle» hasta que se entregue o vuelva. El pago NO mueve el inventario: es cuentas por cobrar y lo lleva Finanzas aparte.
 // Parte pura (sin base de datos) para poder probarla; la página `inventario/en-transito` la usa con lo que lee de la base.
 
 import { diaPanama, type UnidadProducto } from "./salidas-venta";
@@ -13,6 +13,33 @@ export interface OrdenEnTransito {
   salidaEn: string | null;
   total: number | null;
   transportista: string | null;
+}
+
+/** Estados de Servientrega en los que la guía existe pero el paquete todavía no es de ellos. */
+const SIN_RECOGER = /^\s*(impresi[oó]n de manifiesto|generado)/i;
+
+export interface GuiaTransito {
+  estado: string | null;
+  estado_grupo: string | null;
+}
+
+export const guiaDiceQueSalio = (g: GuiaTransito): boolean => !!g.estado && !/anulad/i.test(g.estado) && !SIN_RECOGER.test(g.estado);
+
+/** Por qué un pedido marcado «despachado» no se cuenta en la calle. */
+export type FueraDeTransito = "volvio" | "guia_sin_recoger" | "sin_registro";
+
+/**
+ * `salioEn`: la última carga del delivery o recogida de Servientrega; `volvioEn`: la última devolución pistoleada; `recibido`: el delivery lo trajo
+ * («Recibido en bodega»). Una salida posterior a la vuelta manda.
+ */
+export function situacionDeSalida(o: { salioEn: string | null; recibido: boolean; volvioEn: string | null; guias: GuiaTransito[] }): "en_calle" | FueraDeTransito {
+  const vuelta = diaPanama(o.volvioEn);
+  if (vuelta && (!o.salioEn || vuelta >= (diaPanama(o.salioEn) ?? ""))) return "volvio";
+  if (o.salioEn) return "en_calle";
+  if (o.recibido) return "volvio";
+  const vigentes = o.guias.filter((g) => !/anulad/i.test(g.estado ?? ""));
+  if (vigentes.some(guiaDiceQueSalio)) return "en_calle";
+  return vigentes.length ? "guia_sin_recoger" : "sin_registro";
 }
 
 export type RangoAntiguedad = "0-3" | "4-7" | "8-15" | "15+";
