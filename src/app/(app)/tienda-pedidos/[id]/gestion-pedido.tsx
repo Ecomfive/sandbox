@@ -630,7 +630,9 @@ export function GestionPedido({
 
           {abierta === "entregado" && (
             <p className="m-0 text-xs text-muted-foreground">
-              Queda entregado solo en el sistema: en Shopify e iComfly no cambia nada {pagado ? "hasta que Monday o Servientrega registren la entrega." : "hasta que Finanzas confirme el pago."}
+              {codigoPais === PAIS_DE_DROP
+                ? "Queda entregado en el sistema y también se marca «Entregado» en Shopify (el estado del pago no cambia). Si te equivocas, lo deshaces aquí."
+                : `Queda entregado solo en el sistema: en Shopify e iComfly no cambia nada ${pagado ? "hasta que Monday o Servientrega registren la entrega." : "hasta que Finanzas confirme el pago."}`}
             </p>
           )}
           {abierta === "deshacer_entregado" && <p className="m-0 text-xs text-muted-foreground">Para un «Entregado» puesto por error. No cambia el pago.</p>}

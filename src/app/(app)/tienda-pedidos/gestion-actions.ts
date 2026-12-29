@@ -39,7 +39,7 @@ import {
 import { direccionParaNota, lineaCambioDireccion } from "@/lib/tienda/direccion-nota";
 import { guiaPorWhatsapp } from "@/lib/tienda/guia-cliente";
 import { textoCambio } from "@/lib/tienda/etiquetas-shopify";
-import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc } from "@/lib/tienda/gestion-atc";
+import { MOTIVOS_ANULACION, MODULOS_FINANZAS, ETIQUETA_ACREDITADO, ETIQUETA_ANULADO, ETIQUETA_NO_ACREDITADO, anuladoPorEtiqueta, cerradoPorFinanzas, confirmadoAtc, entregaManual, entregaReciente, etiquetasAlAcreditar, etiquetasAlPagar, pagoSinAcreditar, motivoAtc, planDeshacerAnular, planDeshacerConfirmar, leerDireccion, leerGuia, lineaCronologia, lineaPaso, lineaSinEsperaLevantada, planAtc, planLevantarEspera, type AccionAtc, type PasoAtc, entregadoManualEscribeEnShopify } from "@/lib/tienda/gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { listarEnShopify } from "@/lib/tienda/comprobantes-shopify";
@@ -627,8 +627,23 @@ export async function pasoPedidoAtc(ordenId: string, pasoCrudo: unknown, datosCr
         linea,
       );
       if (falla) return { error: falla };
-      await registrar(ctx, ctx.orden.etiquetas, linea, "entregado");
-      return { ok: true, etiquetas: ctx.orden.etiquetas, texto: linea };
+      // Costa Rica (29 dic 2026, pedido de Jhokser, mientras se consulta la regla): allá se entrega con Drop, no con Monday ni Servientrega, así que el «Entregado» de la asesora también se marca en Shopify, sin esperar al
+      // pago. Se hace después de guardar en el sistema: si Shopify no lo acepta (p. ej. el envío lo creó la app de Drop), el pedido queda entregado en el sistema y se avisa.
+      let texto = linea;
+      const cambiosShopify: Record<string, unknown> = {};
+      const avisos: string[] = [];
+      if (entregadoManualEscribeEnShopify(ctx.codigoPais)) {
+        try {
+          await marcarEntregadoEnShopify(ctx.app, ctx.orden.numero);
+          cambiosShopify.shopify_entregado_en = new Date().toISOString();
+          cambiosShopify.shopify_entregado_motivo = null;
+          texto += ". También quedó «Entregado» en Shopify";
+        } catch (e) {
+          avisos.push(`Quedó entregado en el sistema, pero no en Shopify: ${e instanceof Error ? e.message : "Shopify no respondió"}`);
+        }
+      }
+      await registrar(ctx, ctx.orden.etiquetas, texto, "entregado", cambiosShopify);
+      return { ok: true, etiquetas: ctx.orden.etiquetas, texto, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) };
     }
     if (paso === "deshacer_entregado") {
       const linea = lineaPaso("deshacer_entregado", { nota });
