@@ -3,7 +3,7 @@
 -- cada delivery ni aprueba fallidos). Nuevo módulo `despacho-ciudad-control` («Envíos Delivery: cierres, pago semanal y fallidos»).
 -- Para que nadie pierda nada, lo recibe con el mismo nivel todo rol y toda persona que hoy tiene Envíos Delivery.
 -- Sin tablas nuevas. Se puede correr más de una vez.
--- Reversa: supabase/rollbacks/1256_rollback.sql
+-- Reversa: supabase/rollbacks/1257_rollback.sql
 
 insert into permisos_rol (rol_id, modulo, solo_lectura)
 select p.rol_id, 'despacho-ciudad-control', p.solo_lectura from permisos_rol p
