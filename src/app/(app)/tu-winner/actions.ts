@@ -11,6 +11,7 @@ import { yaTuvimosConFoto, type FotoLeida } from "@/lib/tuwinner/foto-leida";
 import { cargarReferencias } from "@/lib/scraping/referencias";
 import { createServiceClient } from "@/lib/supabase/server";
 import { ingerirLectura } from "@/lib/tuwinner/ingerir";
+import type { MarcaComprado } from "@/lib/tuwinner/marca-comprado";
 import { leerLectura, PAISES_TUWINNER, type PaisTuWinner } from "@/lib/tuwinner/tuwinner";
 
 const RUTA = "/tu-winner";
@@ -123,6 +124,10 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   if (errCodigo || !codigo) return { error: "No se pudo dar el código TW. ¿Ya se corrió la migración 0104?" };
   const moneda = monedaDePais(pais);
   // 15 dic 2026 (Hernán): a Selección solo va lo que no tenemos; lo que ya está en Producto, se compró, se publica o se testeó no entra.
+  // Marcado a mano con «Ya lo compramos» (aparte, porque la columna llega con la migración 1258).
+  const { data: marca } = await supabase.from("tuwinner_productos").select("comprado_marcado").eq("pais", pais).eq("dropi_id", dropiId).maybeSingle();
+  const marcado = marca?.comprado_marcado as MarcaComprado | null | undefined;
+  if (marcado) return { error: `Ya comprado: lo marcó ${marcado.por}. Solo van a Selección los que no tenemos.` };
   // Aparte, porque la columna llega con la migración 1219: sin ella se decide solo por el nombre.
   const { data: foto } = await supabase.from("tuwinner_productos").select("foto_leida").eq("pais", pais).eq("dropi_id", dropiId).maybeSingle();
   const visto = yaTuvimosConFoto(p.nombre as string, (foto?.foto_leida as FotoLeida | null) ?? null, indice);
@@ -159,4 +164,25 @@ export async function enviarTuWinnerASeleccion(pais: string, dropiId: string): P
   revalidar();
   revalidatePath("/seleccion-productos");
   return { codigo: fila.codigo_fuente as string, descartado: false };
+}
+
+/**
+ * «Ya lo compramos» y «Deshacer» (29 dic 2026, Hernán): marca a mano un ganador que el sistema no reconoció. Solo cambia cómo se ve en Tu Winner y que no
+ * pueda ir a Selección; no crea compras ni productos. No recarga la pantalla, para poder marcar varios seguidos.
+ */
+export async function marcarCompradoTuWinner(pais: string, dropiId: string, comprado: boolean): Promise<{ por: string } | { error: string }> {
+  const u = await requireModuloEscritura("tu-winner");
+  if (!PAISES_TUWINNER.includes(pais as PaisTuWinner) || !/^\d{1,9}$/.test(String(dropiId))) return { error: "Producto no válido." };
+  const por = u.nombre || u.email;
+  const marca: MarcaComprado | null = comprado === true ? { por, por_id: u.id, en: new Date().toISOString() } : null;
+  const { data, error } = await createServiceClient().from("tuwinner_productos").update({ comprado_marcado: marca }).eq("pais", pais).eq("dropi_id", dropiId).select("nombre").maybeSingle();
+  if (error) return { error: /comprado_marcado/.test(error.message) ? "Falta correr en Supabase la migración 1258 (marcar como comprado)." : "No se pudo guardar. Inténtalo de nuevo." };
+  if (!data) return { error: "Ese producto ya no está en Tu Winner." };
+  await registrarAuditoria({
+    accion: marca ? "marcar_comprado_tuwinner" : "desmarcar_comprado_tuwinner",
+    entidad: "tuwinner_productos",
+    entidadId: `${pais}|${dropiId}`,
+    detalle: `${data.nombre} (Tu Winner ${pais}, ID ${dropiId})`,
+  });
+  return { por };
 }

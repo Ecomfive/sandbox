@@ -142,6 +142,8 @@ function Historial({ s }: { s: Seguimiento }) {
               <>
                 Es nuestro ({g.etiqueta}): {n(g.nos?.ventas ?? 0)} ventas esta semana.
               </>
+            ) : g.marcado ? (
+              <>Ya lo compramos: lo marcó {g.marcado.por}.</>
             ) : g.estado === "tenemos" && g.nos && g.nos.pubs === 0 ? (
               <>Lo tenemos ({g.etiqueta}) pero sin publicación en {NOMBRE_PAIS[p.pais]}.</>
             ) : g.estado === "tenemos" && g.nos && g.nos.ventas === 0 ? (
