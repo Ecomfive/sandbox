@@ -11,6 +11,8 @@ import { grupoDeTienda } from "@/lib/despacho/como-pagar";
 import { porCobrarDe } from "@/lib/despacho/asignacion";
 import { motivoDevuelto, planParcial } from "@/lib/despacho/entrega-parcial";
 import { COLUMNAS_PAGO, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
+import { leerRecogido, motivoNoRecogidoDespacho } from "@/lib/despacho/avisos-repartidor";
+import { registrarCaso } from "@/lib/postventa/servidor";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
 import { VOLVER_A_LLAMAR_MIN, esFranja, esHora, esResultado, textoLlamada } from "@/lib/despacho/llamadas";
@@ -139,6 +141,22 @@ function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
   });
 }
 
+/** «Entendido» en un aviso (29 dic 2026, App 7): queda a qué hora lo vio, y Despacho lo ve en la actividad del pedido. */
+export async function entenderAviso(avisoId: string): Promise<Resultado> {
+  const cuenta = await conCuenta();
+  if (!cuenta) return SIN_SESION as { error: string };
+  if (!/^[0-9a-f-]{36}$/i.test(String(avisoId))) return { error: "Aviso no válido." };
+  const supabase = createServiceClient();
+  const { data: aviso } = await supabase.from("despacho_avisos").select("id, item_id, courier, visto_en").eq("id", avisoId).maybeSingle();
+  if (!aviso || !esDeLaCuenta(cuenta, aviso.courier as string | null)) return { error: "Ese aviso no es tuyo." };
+  if (aviso.visto_en) return {};
+  const { error } = await supabase.from("despacho_avisos").update({ visto_en: new Date().toISOString() }).eq("id", avisoId).is("visto_en", null);
+  if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  await registrar(supabase, String(aviso.item_id), cuenta, "Vio el aviso («Entendido»)");
+  revalidatePath("/repartidor");
+  return {};
+}
+
 type Parcial = { plan: Extract<ReturnType<typeof planParcial>, { entregados: unknown }>; cambiosFila: Record<string, unknown>; ordenes: Map<string, Record<string, unknown>> };
 
 const estaPagado = (o: Record<string, unknown>) => {
@@ -262,9 +280,26 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const propina = propinaCruda ? Number(propinaCruda) : 0;
   if (!Number.isFinite(propina) || propina < 0 || propina > 100) return { error: "Revisa la propina (de $0 a $100)." };
   const escrito = [escritoRepartidor, propina > 0 ? `$${(Math.round(propina * 100) / 100).toFixed(2).replace(/\.00$/, "")} PROPINA` : ""].filter(Boolean).join(" · ") || null;
+  // Cambio o retiro (29 dic 2026, App 6): «¿Te lo entregó?». Sí, con la foto del producto anterior (lo protege); no, con el motivo.
+  const recoge = (tipo === "CAMBIO" || tipo === "RETIRO") && "recogido" in fila;
+  const recogido = recoge ? leerRecogido(datos.get("recogido"), datos.get("motivo_recogido"), datos.get("otro_recogido")) : null;
+  if (recogido && "error" in recogido) return recogido;
+  let fotoRecogido: string | null = null;
+  if (recogido?.recogido === "si") {
+    const f = datos.get("foto_recogido");
+    if (!(f instanceof File) || !f.size) return { error: "Toma la foto del producto que recogiste." };
+    const ext = TIPOS[f.type];
+    if (!ext || ext === "pdf") return { error: "La foto del producto tiene que ser JPG, PNG, WEBP o HEIC." };
+    if (f.size > 10 * 1024 * 1024) return { error: "La foto pasa de 10 MB." };
+    const ruta = `${itemId}/recogido-${crypto.randomUUID()}.${ext}`;
+    const { error: eFoto } = await supabase.storage.from(BUCKET).upload(ruta, f, { contentType: f.type, upsert: false });
+    if (eFoto) return { error: "No se pudo subir la foto. Revisa la señal y vuelve a probar." };
+    fotoRecogido = `storage:${ruta}`;
+  }
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
   if (!pagado && !sinCobro && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
+  if (fotoRecogido) fotos.lista = [...fotos.lista, fotoRecogido].slice(-10);
   const devueltas = parcial ? await crearDevueltas(supabase, cuenta, r.fila, parcial) : [];
   if (parcial && devueltas === null) return { error: "No se pudo guardar lo que no se entregó. Vuelve a probar." };
   const comoPago = pagado ? PREVIO_PAGO : sinCobro ? null : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
@@ -285,6 +320,16 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
       comprobantes: fotos.lista,
       ...(comentario ? { comentario } : {}),
       ...(parcial ? { ...parcial.cambiosFila, entrega_parcial: "por_revisar" } : {}),
+      ...(recogido && !("error" in recogido)
+        ? {
+            recogido: recogido.recogido,
+            recogido_motivo: recogido.motivo,
+            recogido_foto: fotoRecogido,
+            recogido_en: new Date().toISOString(),
+            // No le entregó nada: Despacho no tiene qué recibir (ficha E, responde el cliente).
+            ...(recogido.recogido === "no" && "retiro_recibido" in fila ? { retiro_recibido: "no_vino", retiro_motivo: motivoNoRecogidoDespacho(recogido.motivo), retiro_en: new Date().toISOString() } : {}),
+          }
+        : {}),
     })
     .eq("item_id", itemId);
   if (error) {
@@ -304,8 +349,14 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
     await registrar(supabase, itemId, cuenta, `Entregado en parte: se quedó con ${parcial.plan.numero}; vuelve${parcial.plan.devueltos.length === 1 ? "" : "n"} ${vuelven}. Entregado, por revisar.`);
   }
   await registrar(supabase, itemId, cuenta, `Entregado · ${etiqueta} · $${monto.toFixed(2)}${comentario ? ` · ${comentario}` : ""}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
-  // Un reparto de Cambios y reembolsos entregado pasa su solicitud a Hecho (como en el tablero).
-  await hechoDesdeDespacho(supabase, itemId, { id: null, nombre: quien(cuenta) }).catch(() => null);
+  if (recogido && !("error" in recogido)) {
+    const linea = recogido.recogido === "si" ? "Recogió el producto anterior (con foto)" : `El cliente no le entregó el producto anterior: ${recogido.motivo}. Atención al cliente lo contacta`;
+    await registrar(supabase, itemId, cuenta, linea);
+    const { data: caso } = await supabase.from("mon_postventa").select("item_id").eq("despacho_item_id", itemId).limit(1).maybeSingle();
+    if (caso) await registrarCaso(supabase, String(caso.item_id), { id: null, nombre: quien(cuenta) }, `Envíos Delivery: ${linea}.`).catch(() => null);
+  }
+  // Un reparto de Cambios y reembolsos entregado pasa su solicitud a Hecho (como en el tablero). Si el cliente no entregó el producto, sigue abierta.
+  if (recogido?.recogido !== "no") await hechoDesdeDespacho(supabase, itemId, { id: null, nombre: quien(cuenta) }).catch(() => null);
   actualizarPedidosDespues(cuenta);
   for (const p of RUTAS) revalidatePath(p);
   return {};

@@ -4,6 +4,7 @@ import { cargarRuta } from "@/lib/despacho/datos-repartidor";
 import { diaLargo, diasDeLaSemana } from "@/lib/despacho/panel-repartidor";
 import { repartidorConClaveTemporal, requireRepartidor } from "@/lib/despacho/sesion-repartidor";
 import { createServiceClient } from "@/lib/supabase/server";
+import { avisosPendientes } from "@/lib/despacho/avisos-repartidor-servidor";
 import { diaDelPanel } from "./dia";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,8 @@ export default async function PaginaRepartidor({ searchParams }: { searchParams:
   const nombre = cuenta.nombre.split(/\s+/)[0] || cuenta.nombre;
   if (await repartidorConClaveTemporal()) return <ElegirClave temporal nombre={nombre} />;
   const { dia, hoy } = diaDelPanel((await searchParams).dia);
-  const ruta = await cargarRuta(createServiceClient(), cuenta, dia);
+  const supabase = createServiceClient();
+  const [ruta, avisos] = await Promise.all([cargarRuta(supabase, cuenta, dia), avisosPendientes(supabase, cuenta.couriers)]);
   if (ruta.faltaMigracion) return <p className="m-4 rounded-lg bg-white p-4 text-sm">Falta correr en Supabase la migración 0362 (panel del repartidor).</p>;
-  return <MiRuta nombre={nombre} dia={dia} hoy={hoy} diaTexto={diaLargo(dia)} dias={diasDeLaSemana(hoy)} pedidos={ruta.pedidos} resumen={ruta.resumen} />;
+  return <MiRuta nombre={nombre} dia={dia} hoy={hoy} diaTexto={diaLargo(dia)} dias={diasDeLaSemana(hoy)} pedidos={ruta.pedidos} resumen={ruta.resumen} avisos={avisos} />;
 }

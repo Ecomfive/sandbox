@@ -6,6 +6,8 @@ import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/lib/despacho/llamadas";
 import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
 import { HojaLlamada } from "./hoja-llamada";
+import { AvisosRepartidor } from "./avisos";
+import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
 import { useVistaPanel } from "./vista";
 import { EstadoConexion, NavRepartidor, PastillaEstado, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
 
@@ -23,6 +25,7 @@ export function MiRuta({
   dias,
   pedidos,
   resumen,
+  avisos = [],
 }: {
   nombre: string;
   dia: string;
@@ -32,6 +35,8 @@ export function MiRuta({
   dias: { iso: string; texto: string; marca: boolean }[];
   pedidos: PedidoRuta[];
   resumen: ResumenCierre;
+  /** Los avisos de atención al cliente sin «Entendido» (App 7). */
+  avisos?: AvisoRepartidor[];
 }) {
   const { base } = useVistaPanel();
   const consulta = consultaDia(dia, hoy);
@@ -78,6 +83,7 @@ export function MiRuta({
       </header>
 
       <div className="flex flex-col gap-3 px-3.5 pt-3.5">
+        {avisos.length > 0 && <AvisosRepartidor avisos={avisos} />}
         {/* Los días de la semana en curso (24 nov 2026): cada lunes empieza de nuevo. Lo de días que ya no se marcan se ve en solo lectura. */}
         {dias.length > 1 && (
           <nav aria-label="Días de la semana" className="-mx-3.5 flex gap-1.5 overflow-x-auto px-3.5">
