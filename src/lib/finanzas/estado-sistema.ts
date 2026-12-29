@@ -376,6 +376,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1256", que: "WMS: el reemplazo de un paquete perdido también se descuenta", prueba: { tipo: "tabla", nombre: "wms_reemplazos" } },
   { migracion: "1257", que: "Envíos Delivery: Cierres y Control de envíos con permiso propio", prueba: { tipo: "permiso", nombre: "despacho-ciudad-control" } },
   { migracion: "1258", que: "Tu Winner: «Ya lo compramos», lo marcado a mano como ya comprado", prueba: { tipo: "columna", nombre: "tuwinner_productos", columna: "comprado_marcado" } },
+  { migracion: "1259", que: "Envíos Delivery: el cliente dice otro precio (lo aprueba atención al cliente)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "precio_estado" } },
 ];
 
 /** Lo que se muestra de una prueba («Falta …»). */

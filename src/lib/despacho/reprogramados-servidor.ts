@@ -94,7 +94,8 @@ export async function cargarReprogramados(supabase: SupabaseClient, hoy: string)
       .eq("estado", "POSPUESTO")
       .is("archivado_en", null)
       .gte("fecha_despacho", desde)
-      .or(`reprogramado_para.not.is.null,motivo_devolver.eq."${MOTIVO_FUERA_RUTA}",comentario.ilike."${MOTIVO_FUERA_RUTA}*"`),
+      // El comentario cuenta solo sin motivo guardado (filas de Monday): «Que atención al cliente lo contacte» cambia el motivo y sale de aquí.
+      .or(`reprogramado_para.not.is.null,motivo_devolver.eq."${MOTIVO_FUERA_RUTA}",and(motivo_devolver.is.null,comentario.ilike."${MOTIVO_FUERA_RUTA}*")`),
     permitidas,
   ).limit(1000);
   if (error) return { porSalir: [], realizados: [], faltaMigracion: true };
