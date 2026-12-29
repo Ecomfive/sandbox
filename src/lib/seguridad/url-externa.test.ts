@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esIpPrivada, revisarUrlPublica } from "./url-externa";
+import { causaDeRed, esIpPrivada, revisarUrlPublica } from "./url-externa";
 
 test("las IP privadas, locales y de la nube no se descargan", () => {
   for (const ip of ["127.0.0.1", "10.0.0.5", "192.168.1.1", "172.16.0.1", "172.31.255.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) {
@@ -34,4 +34,12 @@ test("solo http(s) a un host público", async () => {
   assert.ok("error" in (await revisarUrlPublica("https://8.8.8.8:8080/x.png")));
   assert.ok("url" in (await revisarUrlPublica("https://8.8.8.8/x.png")));
   assert.ok("url" in (await revisarUrlPublica("https://8.8.8.8:443/x.png")));
+});
+
+test("la causa de una conexión fallida es un texto corto y nunca trae la dirección", () => {
+  assert.equal(causaDeRed({ code: "ETIMEDOUT" }), "ETIMEDOUT");
+  assert.equal(causaDeRed({ name: "AbortError" }), "AbortError");
+  assert.equal(causaDeRed({ cause: { code: "ECONNRESET" }, name: "TypeError" }), "ECONNRESET");
+  assert.equal(causaDeRed(null), "error desconocido");
+  assert.equal(causaDeRed({ code: "X".repeat(100) }).length, 40);
 });

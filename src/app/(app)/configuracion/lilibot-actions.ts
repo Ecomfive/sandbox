@@ -6,10 +6,14 @@ import { probarConexionLilibot, probarEscrituraLilibot, type ResultadoEscrituraL
 import { tasaParaHoy } from "@/lib/moneda/bcv";
 import { createServiceClient } from "@/lib/supabase/server";
 
-/** «Probar conexión con Lilibot» de Configuración: la cuenta y los campos de producto del bot con su precio, y lo que costarían con la tasa del BCV de hoy (solo calcula). */
-export async function probarLilibot(): Promise<{ resumen?: ResumenConexionLilibot; error?: string }> {
+/**
+ * «Probar conexión con Lilibot» de Configuración: la cuenta y los campos de producto del bot con su precio, y lo que costarían con la tasa del BCV de hoy (solo calcula). `tasaManual` (bolívares por
+ * dólar, escrita por la persona) sirve de respaldo cuando el servidor no consigue leer la página del BCV: se usa para el cálculo y no se guarda.
+ */
+export async function probarLilibot(tasaManual?: number): Promise<{ resumen?: ResumenConexionLilibot; error?: string }> {
   await requireModulo("configuracion");
-  const r = await probarConexionLilibot(await tasaParaHoy(createServiceClient()));
+  const t = await tasaParaHoy(createServiceClient(), typeof tasaManual === "number" ? tasaManual : undefined);
+  const r = await probarConexionLilibot("hoy" in t ? t.hoy : null, "motivo" in t ? t.motivo : undefined);
   return r.ok ? { resumen: r.resumen } : { error: r.error };
 }
 
