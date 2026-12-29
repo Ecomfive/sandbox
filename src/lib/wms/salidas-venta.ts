@@ -2,8 +2,9 @@
 // probarla; el que la usa contra la base es `salidas-venta-servidor.ts`.
 //
 // Reglas:
-//  * Un pedido que salió (despachado, entregado o devuelto) y todavía no descontó, se descuenta si salió desde el día de corte de su tienda.
-//    El día de salida es el primero que se sepa: despachada_en, entregada_en, fecha_envio o la fecha del pedido.
+//  * Un pedido sale cuando el paquete se va (29 dic 2026, María José): lo cargó un delivery (su fila de Envíos Delivery en Recolectado, Entregado,
+//    Fallido o Por devolver a bodega), Servientrega lo recogió (botón «Servientrega recogió») o ya figura entregado o devuelto. Imprimir el ticket («preparado» en Shopify,
+//    fase «despachada») NO saca nada. Un pedido que salió y no descontó, se descuenta si salió desde el día de corte de su tienda.
 //  * Si alguna línea no tiene SKU, o su SKU no está vinculado a un producto, el pedido NO se descuenta a medias: queda «con problema» y
 //    sale en la lista hasta que se vincule (así el conteo nunca queda inexacto sin que se vea).
 //  * Un pedido cancelado que había reservado, libera su reserva.
@@ -11,7 +12,21 @@
 //    del día en que se contó ese producto (lo anterior ya está dentro del conteo), y un producto que nunca se contó no se descuenta hasta
 //    que se cuente. Los combos se reparten en sus componentes y cada componente se juzga por su propio conteo.
 
-export const FASES_QUE_SALIERON = ["despachada", "entregada", "devuelta"] as const;
+/** Las fases que por sí solas dicen que el paquete salió. «despachada» no: en Shopify se marca al imprimir el ticket. */
+export const FASES_QUE_SALIERON = ["entregada", "devuelta"] as const;
+
+/**
+ * Los estados de una fila de reparto que dicen que el delivery ya se llevó el paquete. «POSPUESTO» es como se guarda «Por devolver a bodega»: sigue con él
+ * hasta que Despacho lo recibe.
+ */
+export const ESTADOS_DE_SALIDA = ["RECOLECTADO", "ENTREGADO", "FALLIDO", "POSPUESTO"];
+
+/** Una fila de cambio, retiro o complemento no lleva lo del pedido original: su inventario lo mueve el flujo de cambios. */
+export const esViajeDeCambio = (formaPago: string | null | undefined): boolean => /CAMBIO|RETIRO|COMPLEMENTO/i.test(formaPago ?? "");
+
+/** ¿Esta fila de reparto dice que el paquete está fuera? Lo que Despacho ya marcó «Recibido en bodega» volvió, aunque conserve su estado. */
+export const salioEnReparto = (f: { estado: string | null; forma_pago?: string | null; recibido_bodega_en?: string | null }): boolean =>
+  !f.recibido_bodega_en && !esViajeDeCambio(f.forma_pago) && ESTADOS_DE_SALIDA.includes((f.estado ?? "").trim().toUpperCase());
 
 export interface LineaConciliar {
   producto: string | null;
@@ -24,7 +39,7 @@ export interface OrdenConciliar {
   fase: string | null;
   stockReservado: boolean;
   stockDescontado: boolean;
-  /** Primer momento conocido de la salida (ISO o AAAA-MM-DD). */
+  /** Cuándo salió el paquete (ISO o AAAA-MM-DD); null = no ha salido (`salidaFisica`). */
   salidaEn: string | null;
   lineas: LineaConciliar[];
 }
@@ -47,6 +62,20 @@ export function salidaDe(o: { despachada_en?: string | null; entregada_en?: stri
   return o.despachada_en || o.entregada_en || o.fecha_envio || o.fecha || null;
 }
 
+/**
+ * Cuándo salió el paquete de bodega, para el inventario. `salioEn` es lo que dicen el reparto y Servientrega (la carga del delivery o la recogida); sin eso,
+ * solo un pedido entregado o devuelto cuenta como salido. null = sigue en bodega, aunque su ticket ya esté impreso.
+ *
+ * De un entregado sin carga ni recogida (los envíos de antes del botón) vale la fecha de su ticket y no la de entrega: salió ese día, y con la de entrega se
+ * restaría otra vez lo que un conteo posterior ya no encontró en el estante.
+ */
+export function salidaFisica(o: { fase: string | null; despachada_en?: string | null; entregada_en?: string | null; fecha_envio?: string | null; fecha?: string | null }, salioEn: string | null, recibido = false): string | null {
+  if (salioEn) return salioEn;
+  // Volvió a bodega y después se rechazó: está en el estante, apartado hasta que se desarme.
+  if (recibido && o.fase === "devuelta") return null;
+  return (FASES_QUE_SALIERON as readonly string[]).includes(o.fase ?? "") ? salidaDe(o) : null;
+}
+
 /** Texto corto de las líneas que impiden descontar; null si todas tienen producto. */
 export function problemaDeLineas(lineas: LineaConciliar[]): string | null {
   const sinSku = lineas.filter((l) => !l.sku);
@@ -59,13 +88,45 @@ export function problemaDeLineas(lineas: LineaConciliar[]): string | null {
 
 export function planificarOrden(o: OrdenConciliar, desde: string): PlanSalida {
   if (o.fase === "cancelada") return o.stockReservado && !o.stockDescontado ? { accion: "liberar" } : { accion: "nada" };
-  if (!o.fase || !(FASES_QUE_SALIERON as readonly string[]).includes(o.fase)) return { accion: "nada" };
   if (o.stockDescontado) return { accion: "nada" };
   const dia = diaPanama(o.salidaEn);
   if (!dia || dia < desde) return { accion: "nada" };
   if (!o.lineas.length) return { accion: "nada" };
   const problema = problemaDeLineas(o.lineas);
   return problema ? { accion: "problema", detalle: problema } : { accion: "despachar" };
+}
+
+// Reserva al asignar (28 dic 2026, flujo confirmado por María José): un pedido aparta su unidad cuando Despacho le pone delivery (Monday) o pistolea la asignación de
+// Servientrega, no cuando atención al cliente lo confirma. El físico baja después, cuando el delivery lo carga o Servientrega lo recoge (29 dic).
+
+export interface AsignacionOrden {
+  /** Días (AAAA-MM-DD) de las filas de Monday que siguen abiertas y tienen delivery. */
+  deliveryDias: string[];
+  /** Último pistoleo de asignación de Servientrega (ISO). */
+  guiaEn: string | null;
+  /** Último «No salió (ticket anulado)» (ISO). */
+  noSalioEn: string | null;
+  /** La última vez que el paquete salió: el día en que lo cargó un delivery o el momento en que Servientrega lo recogió. */
+  salioEn?: string | null;
+  /** Alguna fila de reparto del pedido ya se marcó «Recibido en bodega». */
+  recibido?: boolean;
+}
+
+/** ¿Sigue asignado? Cuenta lo asignado desde `corte`; un «No salió» anula lo de su día y lo anterior. */
+export function estaAsignado(a: AsignacionOrden, corte: string): boolean {
+  const diaNoSalio = diaPanama(a.noSalioEn);
+  const porDelivery = a.deliveryDias.some((d) => d >= corte && (!diaNoSalio || d > diaNoSalio));
+  const diaGuia = diaPanama(a.guiaEn);
+  const porGuia = !!a.guiaEn && !!diaGuia && diaGuia >= corte && (!a.noSalioEn || Date.parse(a.guiaEn) > Date.parse(a.noSalioEn));
+  return porDelivery || porGuia;
+}
+
+/** Qué hacer con la reserva de un pedido que todavía no salió. La cancelación la resuelve `planificarOrden`. */
+export function planificarReserva(o: Pick<OrdenConciliar, "fase" | "stockReservado" | "stockDescontado">, a: AsignacionOrden, corte: string): "reservar" | "liberar" | "nada" {
+  if (o.stockDescontado || a.salioEn || (o.fase !== "por_confirmar" && o.fase !== "confirmada" && o.fase !== "despachada")) return "nada";
+  const asignado = estaAsignado(a, corte);
+  if (asignado) return o.stockReservado ? "nada" : "reservar";
+  return o.stockReservado && a.noSalioEn ? "liberar" : "nada";
 }
 
 export interface ProductoMaestro {

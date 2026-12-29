@@ -7,11 +7,16 @@ import {
   ultimoConteoPorProducto,
   detalleDeReparticion,
   diaPanama,
+  estaAsignado,
   planificarOrden,
+  planificarReserva,
   problemaDeLineas,
   repartirEnProductos,
   salidaDe,
+  salidaFisica,
+  salioEnReparto,
   separarPorConteo,
+  type AsignacionOrden,
   type Componente,
   type OrdenConciliar,
   type ProductoMaestro,
@@ -43,7 +48,8 @@ describe("salidaDe", () => {
 
 describe("planificarOrden", () => {
   const desde = "2026-12-21";
-  it("descuenta un pedido despachado desde el corte", () => assert.deepEqual(planificarOrden(orden(), desde), { accion: "despachar" }))
+  it("descuenta un pedido que salió desde el corte", () => assert.deepEqual(planificarOrden(orden(), desde), { accion: "despachar" }))
+  it("salió aunque en el sistema siga confirmado: manda la carga del delivery", () => assert.deepEqual(planificarOrden(orden({ fase: "confirmada" }), desde), { accion: "despachar" }))
   it("también el entregado y el devuelto: salieron", () => {
     assert.deepEqual(planificarOrden(orden({ fase: "entregada" }), desde), { accion: "despachar" })
     assert.deepEqual(planificarOrden(orden({ fase: "devuelta" }), desde), { accion: "despachar" })
@@ -51,11 +57,6 @@ describe("planificarOrden", () => {
   it("no toca lo que salió antes del corte", () => assert.deepEqual(planificarOrden(orden({ salidaEn: "2026-12-20T20:00:00Z" }), desde), { accion: "nada" }))
   it("el día de corte cuenta completo (hora de Panamá)", () => assert.deepEqual(planificarOrden(orden({ salidaEn: "2026-12-21T05:30:00Z" }), desde), { accion: "despachar" }))
   it("no descuenta dos veces", () => assert.deepEqual(planificarOrden(orden({ stockDescontado: true }), desde), { accion: "nada" }))
-  it("un pedido sin salir no se toca", () => {
-    assert.deepEqual(planificarOrden(orden({ fase: "por_confirmar" }), desde), { accion: "nada" })
-    assert.deepEqual(planificarOrden(orden({ fase: "confirmada" }), desde), { accion: "nada" })
-    assert.deepEqual(planificarOrden(orden({ fase: null }), desde), { accion: "nada" })
-  });
   it("sin fecha de salida no adivina", () => assert.deepEqual(planificarOrden(orden({ salidaEn: null }), desde), { accion: "nada" }))
   it("un pedido solo con servicios (sin líneas de producto) no descuenta", () => assert.deepEqual(planificarOrden(orden({ lineas: [] }), desde), { accion: "nada" }))
   it("una línea sin SKU frena todo el pedido y lo dice", () => {
@@ -70,6 +71,29 @@ describe("planificarOrden", () => {
     assert.deepEqual(planificarOrden(orden({ fase: "cancelada", stockReservado: true }), desde), { accion: "liberar" })
     assert.deepEqual(planificarOrden(orden({ fase: "cancelada" }), desde), { accion: "nada" })
     assert.deepEqual(planificarOrden(orden({ fase: "cancelada", stockReservado: true, stockDescontado: true }), desde), { accion: "nada" })
+  });
+});
+
+describe("cuándo salió el paquete", () => {
+  const impreso = { fase: "despachada", despachada_en: "2026-12-29T12:00:00Z", fecha: "2026-12-28" };
+  it("imprimir el ticket («preparado» en Shopify) no lo saca", () => {
+    assert.equal(salidaFisica(impreso, null), null);
+    assert.deepEqual(planificarOrden(orden({ salidaEn: salidaFisica(impreso, null) }), "2026-12-21"), { accion: "nada" });
+  });
+  it("sale cuando lo carga el delivery o lo recoge Servientrega", () => assert.equal(salidaFisica(impreso, "2026-12-30"), "2026-12-30"));
+  it("entregado o devuelto sin otra señal: salió, con la fecha de su ticket (no la de entrega)", () => {
+    assert.equal(salidaFisica({ ...impreso, fase: "entregada", entregada_en: "2027-01-08T20:00:00Z" }, null), "2026-12-29T12:00:00Z");
+    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, null), "2026-12-29T12:00:00Z");
+  });
+  it("la fila de reparto dice que salió con Recolectado, Entregado, Fallido o Por devolver (POSPUESTO); no sin estado ni de un cambio", () => {
+    for (const estado of ["RECOLECTADO", "ENTREGADO", "FALLIDO", "POSPUESTO"]) assert.equal(salioEnReparto({ estado, forma_pago: "EFECTIVO" }), true);
+    assert.equal(salioEnReparto({ estado: null }), false);
+    assert.equal(salioEnReparto({ estado: "ENTREGADO", forma_pago: "CAMBIO" }), false);
+  });
+  it("lo recibido en bodega volvió, y si después se rechaza no se vuelve a restar", () => {
+    assert.equal(salioEnReparto({ estado: "POSPUESTO", recibido_bodega_en: "2026-12-30T14:00:00Z" }), false);
+    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, null, true), null);
+    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, "2026-12-31", true), "2026-12-31");
   });
 });
 
@@ -170,5 +194,43 @@ describe("basesDeConteo (sombra con el descuento apagado)", () => {
     const b = basesDeConteo(ultimos, "2026-12-07", "2026-12-24");
     assert.deepEqual([...b.descontar.keys()], ["nuevo"]);
     assert.deepEqual(b.anotar, b.descontar);
+  });
+});
+
+describe("reserva al asignar", () => {
+  const nada: AsignacionOrden = { deliveryDias: [], guiaEn: null, noSalioEn: null };
+  const conDelivery: AsignacionOrden = { ...nada, deliveryDias: ["2026-12-28"] };
+  const pedido = (fase: string, stockReservado = false, stockDescontado = false) => ({ fase, stockReservado, stockDescontado });
+  const corte = "2026-12-28";
+
+  it("cuenta el delivery de Monday o la guía de Servientrega desde el corte", () => {
+    assert.equal(estaAsignado(conDelivery, corte), true);
+    assert.equal(estaAsignado({ ...nada, guiaEn: "2026-12-28T15:00:00Z" }, corte), true);
+    assert.equal(estaAsignado(nada, corte), false);
+    assert.equal(estaAsignado({ ...nada, deliveryDias: ["2026-12-27"] }, corte), false);
+    assert.equal(estaAsignado({ ...nada, guiaEn: "2026-12-27T20:00:00Z" }, corte), false);
+  });
+  it("«No salió» anula lo de ese día; una asignación posterior vuelve a contar", () => {
+    const noSalioEn = "2026-12-28T16:00:00Z";
+    assert.equal(estaAsignado({ ...conDelivery, noSalioEn }, corte), false);
+    assert.equal(estaAsignado({ ...nada, deliveryDias: ["2026-12-28", "2026-12-29"], noSalioEn }, corte), true);
+    assert.equal(estaAsignado({ ...nada, guiaEn: "2026-12-28T15:00:00Z", noSalioEn }, corte), false);
+    assert.equal(estaAsignado({ ...nada, guiaEn: "2026-12-28T17:00:00Z", noSalioEn }, corte), true);
+  });
+  it("reserva el pedido asignado, confirmado o no en el sistema", () => {
+    assert.equal(planificarReserva(pedido("confirmada"), conDelivery, corte), "reservar");
+    assert.equal(planificarReserva(pedido("por_confirmar"), conDelivery, corte), "reservar");
+  });
+  it("con el ticket ya impreso y sin cargar, también aparta", () => assert.equal(planificarReserva(pedido("despachada"), conDelivery, corte), "reservar"));
+  it("no reserva dos veces, ni lo que ya salió, ni lo cancelado", () => {
+    assert.equal(planificarReserva(pedido("confirmada", true), conDelivery, corte), "nada");
+    assert.equal(planificarReserva(pedido("despachada"), { ...conDelivery, salioEn: "2026-12-28" }, corte), "nada");
+    assert.equal(planificarReserva(pedido("entregada"), conDelivery, corte), "nada");
+    assert.equal(planificarReserva(pedido("cancelada", true), conDelivery, corte), "nada");
+    assert.equal(planificarReserva(pedido("confirmada", false, true), conDelivery, corte), "nada");
+  });
+  it("suelta la reserva solo con «No salió»", () => {
+    assert.equal(planificarReserva(pedido("confirmada", true), { ...conDelivery, noSalioEn: "2026-12-28T16:00:00Z" }, corte), "liberar");
+    assert.equal(planificarReserva(pedido("confirmada", true), nada, corte), "nada");
   });
 });

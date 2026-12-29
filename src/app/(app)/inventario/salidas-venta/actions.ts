@@ -28,6 +28,7 @@ async function tiendaPermitida(unidadId: unknown) {
 
 function textoResumen(r: ResumenConciliacion, modo: "sombra" | "activo"): string {
   const partes = modo === "activo" ? [`${r.descontadas} descontados`, `${r.liberadas} reservas liberadas`, `${r.simuladas} sin contar`] : [`${r.descontadas} descontados`, `${r.simuladas} sin contar, solo anotados`];
+  if (r.reservadas) partes.push(`${r.reservadas} reservados al asignar`);
   partes.push(`${r.conProblema} con problema`);
   return partes.join(" · ");
 }

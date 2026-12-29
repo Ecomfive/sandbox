@@ -6,7 +6,7 @@ import { getPaisActual } from "@/lib/pais";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { diaEnPanama } from "@/lib/dia-panama";
 import { inicioPeriodo } from "@/lib/tienda/datos";
-import { cargarPistoleo, DIAS_HISTORIAL } from "@/lib/despacho/pistoleo-datos";
+import { cargarPistoleo, cargarPorRecoger, DIAS_HISTORIAL } from "@/lib/despacho/pistoleo-datos";
 import { Pistoleo } from "./pistoleo";
 import { PreguntasReporteria } from "@/components/reporteria/preguntas";
 import { observacionesAbiertas } from "@/lib/reporteria/datos";
@@ -24,7 +24,7 @@ export default async function DespachoPage() {
   const hoy = diaEnPanama();
   const desde = inicioPeriodo(DIAS_HISTORIAL);
   const lista = tiendas.map((t) => ({ id: t.id, nombre: t.nombre }));
-  const { lecturas, faltaMigracion } = await cargarPistoleo(supabase, pais.id, lista, desde);
+  const [{ lecturas, faltaMigracion }, porRecoger] = await Promise.all([cargarPistoleo(supabase, pais.id, lista, desde), cargarPorRecoger(supabase, pais.id, lista)]);
   // Lo que la Reportería le pregunta a Despacho, de estas tiendas.
   const { data: unidades } = await supabase.from("fin_unidades").select("id, nombre").eq("pais_id", pais.id).eq("clase", "tienda");
   const preguntas = await observacionesAbiertas(supabase, (unidades ?? []).filter((u) => lista.some((t) => mismaTiendaUnidad(t.nombre, u.nombre as string))).map((u) => u.id as string), "despacho");
@@ -42,7 +42,7 @@ export default async function DespachoPage() {
       {lista.length === 0 ? (
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No hay tiendas de {pais.nombre} que puedas pistolear.</p>
       ) : (
-        <Pistoleo tiendas={lista} lecturas={lecturas} hoy={hoy} puedeEscribir={puedeEscribir} />
+        <Pistoleo tiendas={lista} lecturas={lecturas} porRecoger={porRecoger} hoy={hoy} puedeEscribir={puedeEscribir} />
       )}
     </Pagina>
   );

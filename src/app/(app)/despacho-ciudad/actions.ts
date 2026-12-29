@@ -1,5 +1,6 @@
 "use server";
 
+import { devolverSalida } from "@/lib/wms/salidas-venta-servidor";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { SIN_ACCESO_TIENDA } from "@/lib/finanzas/acceso-tienda";
@@ -296,8 +297,11 @@ export async function archivarFila(itemId: string): Promise<Resultado> {
     .eq("item_id", itemId);
   if (error) return { error: /archivado/.test(error.message) ? "Falta correr en Supabase la migración 0971." : "No se pudo archivar." };
   await registrar(supabase, itemId, usuario, "Archivada");
+  // Quitar un paquete de la carga lo devuelve al físico, apartado para su pedido (María José, 29 dic 2026).
+  let errorInventario: string | null = null;
+  for (const id of [fila.orden_id as string | null, ...((fila.otras_ordenes as string[] | null) ?? [])]) if (id) errorInventario = (await devolverSalida(supabase, id, itemId)) ?? errorInventario;
   for (const p of RUTAS) revalidatePath(p);
-  return {};
+  return errorInventario ? { error: `La fila se archivó, pero ${errorInventario}` } : {};
 }
 
 /** Devuelve una fila archivada a su tablero y la vuelve a enlazar con su pedido. */

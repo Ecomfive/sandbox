@@ -6,7 +6,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { avisoAutomaticoDeFase } from "@/lib/ventas/avisar-whatsapp";
 import { ESTADO_DE_FASE, puedePasar, validarDespacho, type Fase } from "@/lib/ventas/ciclo";
 import { debePasarADevolucion, diferenciaCobro, excedeLimiteEfectivo, leerUmbrales, mesCerrado, MOTIVOS_FALLO, pideAprobacion, comisionPasarela } from "@/lib/ventas/operacion";
-import { aplicarStock, faltaStock } from "@/lib/ventas/stock";
+import { aplicarStock, bodegaDe, esTiendaWms, faltaStock } from "@/lib/ventas/stock";
 
 const RUTA = "/ventas-tiendas/pipeline";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -163,11 +163,12 @@ export async function moverFase(ordenId: string, fase: Fase, cambio: CambioFase,
     if (eu) return { error: eu.message };
     if (!hecho?.length) return { error: "Otra persona acaba de mover esta orden. Recarga la página." };
     const faseFinal = (set.fase as Fase) ?? fase;
-    // Inventario (solo si la tienda tiene bodega): reserva al confirmar, descuento al despachar, libera si se cancela.
+    // Inventario: descuento al despachar y libera si se cancela. Las tiendas del WMS no se mueven aquí: las lleva el conciliador (reserva al asignar y salida según el conteo de cada producto,
+    // 28 dic 2026). Sin bodega tampoco se marca nada: marcar sin mover dejaba el pedido como descontado y el conciliador ya no lo miraba.
     let errStock: string | null = null;
-    if (faseFinal === "confirmada" && !o.stock_reservado) {
-      errStock = await aplicarStock(supabase, unidadId, ordenId, String(o.numero), "reserva");
-      if (!errStock) await supabase.from("ven_ordenes").update({ stock_reservado: true }).eq("id", ordenId);
+    const conInventario = !(await esTiendaWms(supabase, unidadId)) && !!(await bodegaDe(supabase, unidadId));
+    if (!conInventario) {
+      // Nada que mover.
     } else if (faseFinal === "despachada" && !o.stock_descontado) {
       if (!o.stock_reservado) errStock = await aplicarStock(supabase, unidadId, ordenId, String(o.numero), "reserva");
       if (!errStock) errStock = await aplicarStock(supabase, unidadId, ordenId, String(o.numero), "despacho");

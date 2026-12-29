@@ -12,6 +12,8 @@ import { filasMondayDe } from "@/lib/tienda/entregas-monday";
 import { avisoDeSeccion, defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
 import { buscarPedido, unidadDeTiendaId } from "@/lib/despacho/pistoleo-datos";
 import { COLUMNAS_PAGO, EN_ESPERA_DE_PAGO, esperaPago, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
+import { conciliarSalidasVenta, deshacerAsignacion } from "@/lib/wms/salidas-venta-servidor";
+import { WMS_ACTIVO_DESDE } from "@/lib/wms/wms-activo";
 
 const MODULO = "despacho";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,7 +79,7 @@ export async function pistolear(tipo: string, tiendaId: string, texto: string): 
 export async function quitarLectura(id: string): Promise<{ error?: string }> {
   if (!UUID.test(id)) return { error: "Lectura no válida." };
   const supabase = createServiceClient();
-  const { data: fila } = await supabase.from("despacho_pistoleo").select("id, pais_id, tienda_id, tipo, numero, anulado_en").eq("id", id).maybeSingle();
+  const { data: fila } = await supabase.from("despacho_pistoleo").select("id, pais_id, tienda_id, tipo, numero, orden_id, anulado_en").eq("id", id).maybeSingle();
   if (!fila || fila.anulado_en) return { error: "La lectura ya no está." };
   const acceso = await exigirAcceso({ modulo: MODULO, escritura: true, paisId: fila.pais_id as string });
   if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
@@ -96,6 +98,43 @@ export async function quitarLectura(id: string): Promise<{ error?: string }> {
     entidadId: id,
     detalle: `${defTipo(fila.tipo as never).etiqueta} · pedido ${fila.numero}`,
   });
+  // Una asignación a Servientrega equivocada no deja la unidad apartada ni fuera del inventario.
+  const errorInventario = fila.tipo === "asignacion_servientrega" && fila.orden_id ? await deshacerAsignacion(supabase, fila.orden_id as string) : null;
   revalidatePath("/despacho");
-  return {};
+  return errorInventario ? { error: `La lectura se quitó, pero ${errorInventario}` } : {};
+}
+
+/** «Servientrega recogió»: las guías marcadas se dan por entregadas al transportista y ahí baja el físico (si el WMS está encendido). */
+export async function servientregaRecogio(ids: string[]): Promise<{ error: string } | { ok: true; marcadas: number }> {
+  const lista = Array.isArray(ids) ? [...new Set(ids.filter((i) => typeof i === "string" && UUID.test(i)))].slice(0, 1000) : [];
+  if (!lista.length) return { error: "No hay guías marcadas." };
+  const supabase = createServiceClient();
+  const { data: filas, error } = await supabase.from("despacho_pistoleo").select("id, pais_id, tienda_id, tipo").in("id", lista);
+  if (error) return { error: "No se pudieron leer las guías." };
+  const guias = (filas ?? []).filter((f) => String(f.tipo).startsWith("asignacion_servientrega"));
+  if (!guias.length) return { error: "Esas guías ya no están: recarga la página." };
+  const paises = [...new Set(guias.map((f) => f.pais_id as string))];
+  if (paises.length > 1) return { error: "Marca las guías de un país a la vez." };
+  const acceso = await exigirAcceso({ modulo: MODULO, escritura: true, paisId: paises[0] });
+  if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
+  const sinTienda = await sinAccesoATiendas(supabase, [...new Set(guias.map((f) => f.tienda_id as string))]);
+  if (sinTienda) return { error: sinTienda };
+
+  const { data: marcadas, error: eMarcar } = await supabase
+    .from("despacho_pistoleo")
+    .update({ recogido_en: new Date().toISOString(), recogido_por_nombre: acceso.usuario.nombre ?? acceso.usuario.email ?? null })
+    .in("id", guias.map((f) => f.id as string))
+    .is("recogido_en", null)
+    .is("anulado_en", null)
+    .select("id");
+  if (eMarcar) return { error: /recogido/.test(eMarcar.message) ? "Falta correr la migración 1250 (Servientrega recogió)." : "No se pudo guardar." };
+  await registrarAuditoria({
+    accion: "servientrega_recogio",
+    entidad: "despacho_pistoleo",
+    entidadId: String(guias[0].id),
+    detalle: `Servientrega recogió ${marcadas?.length ?? 0} guías`,
+  });
+  if (WMS_ACTIVO_DESDE !== null) await conciliarSalidasVenta(supabase);
+  revalidatePath("/despacho");
+  return { ok: true, marcadas: marcadas?.length ?? 0 };
 }

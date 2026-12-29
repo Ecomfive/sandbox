@@ -23,9 +23,10 @@ import {
   type TipoGuia,
   type TipoPistoleo,
 } from "@/lib/despacho/pistoleo";
-import type { LecturaPistoleo } from "@/lib/despacho/pistoleo-datos";
+import type { LecturaPistoleo, GuiaPorRecoger } from "@/lib/despacho/pistoleo-datos";
 import { pistolear, quitarLectura } from "./actions";
 import { AsignacionDelivery } from "@/components/despacho/asignacion-delivery";
+import { RecogidaServientrega } from "@/components/despacho/recogida-servientrega";
 
 const COLOR_GRUPO: Record<GrupoPistoleo, { activo: string; suave: string; punto: string }> = {
   asignacion: { activo: "bg-azul text-white border-azul", suave: "bg-azul-soft text-azul border-azul/30", punto: "bg-azul" },
@@ -48,11 +49,14 @@ function nombreDia(dia: string, hoy: string): string {
 export function Pistoleo({
   tiendas,
   lecturas,
+  porRecoger,
   hoy,
   puedeEscribir,
 }: {
   tiendas: { id: string; nombre: string }[];
   lecturas: LecturaPistoleo[];
+  /** Guías de Servientrega sin recoger; null = falta la migración 1250. */
+  porRecoger: GuiaPorRecoger[] | null;
   hoy: string;
   puedeEscribir: boolean;
 }) {
@@ -230,14 +234,14 @@ export function Pistoleo({
 
       {delivery && puedeEscribir && <AsignacionDelivery hoy={hoy} alCerrar={() => setDelivery(false)} />}
 
-      <Guias lecturas={deHoy} />
+      <Guias lecturas={deHoy} porRecoger={puedeEscribir ? porRecoger : null} hoy={hoy} />
 
       <Historial lecturas={lecturas} hoy={hoy} puedeEscribir={puedeEscribir} quitar={quitar} />
     </div>
   );
 }
 
-function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
+function Guias({ lecturas, porRecoger, hoy }: { lecturas: LecturaPistoleo[]; porRecoger: GuiaPorRecoger[] | null; hoy: string }) {
   const { mostrarToast } = useToast();
   const [guia, setGuia] = useState<TipoGuia>("recaudo");
   const filas = lecturas.filter((l) => l.guia === guia && l.datosGuia);
@@ -299,6 +303,7 @@ function Guias({ lecturas }: { lecturas: LecturaPistoleo[] }) {
         </div>
       </div>
       <div className="flex flex-col gap-3 p-4">
+        {porRecoger && <RecogidaServientrega pendientes={porRecoger} hoy={hoy} />}
         {sinPedido > 0 && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warning" />

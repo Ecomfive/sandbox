@@ -142,3 +142,41 @@ export async function cargarPistoleo(
   });
   return { lecturas, faltaMigracion: false };
 }
+
+export interface GuiaPorRecoger {
+  id: string;
+  numero: string;
+  tienda: string;
+  dia: string;
+  cambio: boolean;
+}
+
+/**
+ * Las guías de Servientrega que todavía no se han llevado (de cualquier día), de las tiendas de la persona. Las de un pago por adelantado sin acreditar no entran:
+ * ese paquete no sale. null = falta la migración 1250.
+ */
+export async function cargarPorRecoger(supabase: SupabaseClient, paisId: string, tiendas: { id: string; nombre: string }[]): Promise<GuiaPorRecoger[] | null> {
+  if (!tiendas.length) return [];
+  const { data, error } = await supabase
+    .from("despacho_pistoleo")
+    .select("id, tipo, tienda_id, numero, dia, orden_id")
+    .eq("pais_id", paisId)
+    .in("tienda_id", tiendas.map((t) => t.id))
+    .in("tipo", ["asignacion_servientrega", "asignacion_servientrega_cambio"])
+    .is("anulado_en", null)
+    .is("recogido_en", null)
+    .order("leido_en")
+    .limit(1000);
+  if (error) return null;
+  const filas = data ?? [];
+  const ordenes = [...new Set(filas.map((f) => f.orden_id as string | null).filter((x): x is string => !!x))];
+  const enEspera = new Set<string>();
+  for (let i = 0; i < ordenes.length; i += 200) {
+    const { data: pagos } = await supabase.from("ven_ordenes").select(`id, ${COLUMNAS_PAGO}`).in("id", ordenes.slice(i, i + 200));
+    for (const x of (pagos ?? []) as unknown as (PagoDePedido & { id: string })[]) if (esperaPago(x)) enEspera.add(x.id);
+  }
+  const nombre = new Map(tiendas.map((t) => [t.id, t.nombre]));
+  return filas
+    .filter((f) => !enEspera.has(String(f.orden_id)))
+    .map((f) => ({ id: f.id as string, numero: f.numero as string, tienda: nombre.get(f.tienda_id as string) ?? "", dia: String(f.dia), cambio: f.tipo === "asignacion_servientrega_cambio" }));
+}

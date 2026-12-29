@@ -19,6 +19,12 @@ export async function bodegaDe(supabase: SupabaseClient, unidadId: string): Prom
   return (data?.bodega_id as string | null | undefined) ?? null;
 }
 
+/** ¿La tienda sale de una bodega del WMS (`wms_tienda_bodega`)? */
+export async function esTiendaWms(supabase: SupabaseClient, unidadId: string): Promise<boolean> {
+  const { data } = await supabase.from("wms_tienda_bodega").select("unidad_id").eq("unidad_id", unidadId).maybeSingle();
+  return !!data;
+}
+
 async function lineasDe(supabase: SupabaseClient, ordenId: string): Promise<Linea[]> {
   const { data } = await supabase.from("ven_orden_lineas").select("sku, sku_maestro_id, cantidad, es_servicio").eq("orden_id", ordenId).eq("es_servicio", false);
   return ((data ?? []) as { sku: string | null; sku_maestro_id: string | null; cantidad: number | string }[]).map((l) => ({ sku: l.sku, sku_maestro_id: l.sku_maestro_id, cantidad: Math.max(1, Math.round(Number(l.cantidad) || 1)) }));
