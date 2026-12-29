@@ -82,9 +82,11 @@ describe("cuándo salió el paquete", () => {
     assert.deepEqual(planificarOrden(orden({ salidaEn: salidaFisica(impreso, null) }), "2026-12-21"), { accion: "nada" });
   });
   it("sale cuando lo carga el delivery o lo recoge Servientrega", () => assert.equal(salidaFisica(impreso, "2026-12-30"), "2026-12-30"));
-  it("entregado o devuelto sin otra señal: salió, con la fecha de su ticket (no la de entrega)", () => {
+  it("entregado sin otra señal: salió, con la fecha de su ticket (no la de entrega)", () => {
     assert.equal(salidaFisica({ ...impreso, fase: "entregada", entregada_en: "2027-01-08T20:00:00Z" }, null), "2026-12-29T12:00:00Z");
-    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, null), "2026-12-29T12:00:00Z");
+  });
+  it("un devuelto sin carga ni recogida no salió (armado que el cliente ya no quiso): no se resta", () => {
+    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, null), null);
   });
   it("la fila de reparto dice que salió con Recolectado, Entregado, Fallido o Por devolver (POSPUESTO); no sin estado ni de un cambio", () => {
     for (const estado of ["RECOLECTADO", "ENTREGADO", "FALLIDO", "POSPUESTO"]) assert.equal(salioEnReparto({ estado, forma_pago: "EFECTIVO" }), true);
@@ -97,10 +99,17 @@ describe("cuándo salió el paquete", () => {
     assert.equal(salioEnReparto(fila, "2026-12-31"), true);
     assert.equal(salioEnReparto({ ...fila, estado: "POSPUESTO" }, "2026-12-30"), true);
   });
-  it("lo recibido en bodega volvió, y si después se rechaza no se vuelve a restar", () => {
+  it("lo recibido en bodega volvió, y si después se rechaza no se vuelve a restar; si salió otra vez, sí", () => {
     assert.equal(salioEnReparto({ estado: "POSPUESTO", recibido_bodega_en: "2026-12-30T14:00:00Z" }), false);
-    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, null, true), null);
-    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, "2026-12-31", true), "2026-12-31");
+    assert.equal(salidaFisica({ ...impreso, fase: "devuelta" }, "2026-12-31"), "2026-12-31");
+  });
+  it("un rechazado sigue apartado hasta que se confirme el desarmado", () => {
+    const rechazado = { fase: "devuelta", stockReservado: true, stockDescontado: false };
+    const a = { deliveryDias: ["2026-12-29"], guiaEn: null, noSalioEn: null, salioEn: null };
+    assert.equal(planificarReserva(rechazado, a, "2026-12-28"), "nada");
+    assert.equal(planificarReserva(rechazado, { ...a, noSalioEn: "2026-12-29T18:00:00Z" }, "2026-12-28"), "liberar");
+    assert.equal(planificarReserva(rechazado, { ...a, deliveryDias: ["2026-12-31"], noSalioEn: "2026-12-29T18:00:00Z" }, "2026-12-28"), "nada");
+    assert.equal(planificarReserva(rechazado, { ...a, noSalioEn: "2026-12-29T18:00:00Z", salioEn: "2026-12-30" }, "2026-12-28"), "nada");
   });
 });
 

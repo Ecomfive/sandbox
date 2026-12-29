@@ -10,9 +10,10 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { diaEnPanama } from "@/lib/dia-panama";
 import { filasMondayDe } from "@/lib/tienda/entregas-monday";
 import { avisoDeSeccion, defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
+import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { buscarPedido, unidadDeTiendaId } from "@/lib/despacho/pistoleo-datos";
 import { COLUMNAS_PAGO, EN_ESPERA_DE_PAGO, esperaPago, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
-import { conciliarSalidasVenta, deshacerAsignacion, deshacerDevolucionWms, recibirDevolucionWms } from "@/lib/wms/salidas-venta-servidor";
+import { conciliarSalidasVenta, deshacerAsignacion, deshacerDevolucionWms, recibirDevolucionWms, soltarApartado } from "@/lib/wms/salidas-venta-servidor";
 import { WMS_ACTIVO_DESDE } from "@/lib/wms/wms-activo";
 
 const MODULO = "despacho";
@@ -145,4 +146,30 @@ export async function servientregaRecogio(ids: string[]): Promise<{ error: strin
   if (WMS_ACTIVO_DESDE !== null) await conciliarSalidasVenta(supabase);
   revalidatePath("/despacho");
   return { ok: true, marcadas: marcadas?.length ?? 0 };
+}
+
+/** «Desarmado»: Despacho guardó el producto de un pedido que el cliente ya no quiere. Queda anotado como «No salió» y se suelta lo apartado. */
+export async function confirmarDesarmado(ordenId: string): Promise<{ error: string } | { ok: true }> {
+  if (!UUID.test(ordenId)) return { error: "Pedido inválido." };
+  const supabase = createServiceClient();
+  const { data: orden } = await supabase.from("ven_ordenes").select("numero, unidad_id, fase").eq("id", ordenId).maybeSingle();
+  if (!orden || orden.fase !== "devuelta") return { error: "Ese pedido ya no está por desarmar: recarga la página." };
+  const { data: unidad } = await supabase.from("fin_unidades").select("nombre, pais_id").eq("id", orden.unidad_id as string).maybeSingle();
+  if (!unidad) return { error: "No se encontró la tienda del pedido." };
+  const { data: tiendas } = await supabase.from("tiendas").select("id, nombre").eq("pais_id", unidad.pais_id as string);
+  const tienda = (tiendas ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre as string));
+  if (!tienda) return { error: "No se encontró la tienda del pedido." };
+  const acceso = await exigirAcceso({ modulo: MODULO, escritura: true, paisId: unidad.pais_id as string });
+  if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
+  const sinTienda = await sinAccesoATiendas(supabase, [tienda.id as string]);
+  if (sinTienda) return { error: sinTienda };
+
+  const suelto = await soltarApartado(supabase, ordenId);
+  if (suelto.error) return { error: suelto.error };
+  const numero = normalizarNumero(String(orden.numero)) ?? String(orden.numero);
+  // La constancia de quién y cuándo. Si ya estaba marcado hoy, no se repite.
+  await supabase.from("despacho_pistoleo").insert({ pais_id: unidad.pais_id, tienda_id: tienda.id, tipo: "no_salio", numero, orden_id: ordenId, dia: diaEnPanama(), leido_por: acceso.usuario.id, leido_por_nombre: acceso.usuario.nombre ?? acceso.usuario.email ?? null });
+  await registrarAuditoria({ accion: "paquete_desarmado", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Pedido ${numero}` });
+  revalidatePath("/despacho");
+  return { ok: true };
 }

@@ -47,7 +47,7 @@ export const TIPOS_PISTOLEO: DefTipo[] = [
     id: "no_salio",
     etiqueta: "No salió (ticket anulado)",
     grupo: "no_salio",
-    explicacion: "Se imprimió el ticket pero el pedido no salió: queda en despacho.",
+    explicacion: "Se imprimió el ticket pero el pedido no salió, o el cliente ya no lo quiere y se desarmó: queda en despacho y el producto se libera.",
   },
 ];
 
