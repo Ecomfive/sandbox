@@ -479,12 +479,13 @@ export function fechaCorta(iso: string): string {
 }
 
 /** Los avisos «Para ti» de cada paso. */
-export function avisoPedido(p: { numero: number; items: number }, quien: string, paso: "nuevo" | "nuevos" | "en_proceso" | "enviado" | "recibido" | "entregado" | "entregados" | "entrega_reabierta" | "cancelado" | "entrega_deshecha" | "envio_deshecho" | "reabierto", extra?: string): { titulo: string; texto: string } {
+export function avisoPedido(p: { numero: number; items: number }, quien: string, paso: "nuevo" | "nuevos" | "de_mas" | "en_proceso" | "enviado" | "recibido" | "entregado" | "entregados" | "entrega_reabierta" | "cancelado" | "entrega_deshecha" | "envio_deshecho" | "reabierto", extra?: string): { titulo: string; texto: string } {
   const n = numeroPedido(p.numero);
   const prods = `${p.items} ${p.items === 1 ? "producto" : "productos"}`;
   const t = {
     nuevo: [`Despacho pide a inventario: ${n}`, `${quien} pide ${prods}${extra ? ` (${extra})` : ""}.`],
     nuevos: [`Inventario te manda productos nuevos: ${n}`, `${quien} te va a enviar ${prods}${extra ? ` (${extra})` : ""}. Cuando lleguen, confirma producto por producto lo que recibiste y reporta si falta o sobra algo.`],
+    de_mas: [`${n}: despacho recibió de más`, `${quien} recibió ${extra ?? "un producto que no venía en el pedido"}. Revisa la novedad y ajusta el inventario.`],
     en_proceso: [`${n} está en proceso`, `${quien} está preparando tu pedido.`],
     enviado: [`${n} fue enviado`, `${quien} lo envió${extra ? ` (${extra})` : ""}. Cuando llegue, confirma producto por producto lo que recibiste.`],
     recibido: [extra ? `${n} fue recibido con diferencias` : `${n} fue recibido`, extra ? `${quien} lo recibió. ${extra}` : `${quien} confirmó que llegó todo: el traslado quedó hecho.`],
