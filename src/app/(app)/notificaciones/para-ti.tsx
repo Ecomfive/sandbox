@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BotonBarra } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
+import { rutaInterna } from "@/lib/avisos-pantalla";
 import { RUTA_LISTA_PUERTO } from "@/lib/compras/llegadas-avisos";
 import { LlegadasPuertoAviso, type LlegadasEnAvisos } from "./llegadas-puerto-aviso";
 import { marcarAvisoLeido, marcarTodosLeidos } from "@/lib/menciones-actions";
@@ -28,13 +30,6 @@ export function ParaTi({ avisos, llegadas }: { avisos: AvisoParaTi[]; llegadas?:
   const router = useRouter();
   const [pendiente, start] = useTransition();
   const sinLeer = avisos.filter((a) => !a.leida).length + (llegadas?.sinLeer ?? 0);
-
-  function abrir(a: AvisoParaTi) {
-    start(async () => {
-      if (!a.leida) await marcarAvisoLeido(a.id);
-      router.push(a.href);
-    });
-  }
 
   function abrirLlegadas(l: LlegadasEnAvisos) {
     start(async () => {
@@ -63,11 +58,13 @@ export function ParaTi({ avisos, llegadas }: { avisos: AvisoParaTi[]; llegadas?:
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {avisos.map((a) => (
             <li key={a.id}>
-              <button
-                type="button"
-                disabled={pendiente}
-                onClick={() => abrir(a)}
-                className={`flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-muted ${a.leida ? "" : "bg-primario-suave"} ${anilloFoco}`}
+              {/* Un enlace de verdad (30 dic 2026): antes esperaba a marcarlo leído y, si eso fallaba, no llevaba a ningún lado. */}
+              <Link
+                href={rutaInterna(a.href)}
+                onClick={() => {
+                  if (!a.leida) void marcarAvisoLeido(a.id).catch(() => undefined);
+                }}
+                className={`flex w-full text-foreground no-underline flex-col gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-muted ${a.leida ? "" : "bg-primario-suave"} ${anilloFoco}`}
               >
                 <span className="flex items-start gap-2 text-sm">
                   {!a.leida && <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primario" />}
@@ -79,7 +76,7 @@ export function ParaTi({ avisos, llegadas }: { avisos: AvisoParaTi[]; llegadas?:
                   {fechaHora(a.creadoEn)}
                   {a.href === RUTA_LISTA_PUERTO && <span className="rounded-md border border-border-control bg-card px-2 py-0.5 font-medium text-foreground">Ver lista</span>}
                 </span>
-              </button>
+              </Link>
             </li>
           ))}
         </ul>

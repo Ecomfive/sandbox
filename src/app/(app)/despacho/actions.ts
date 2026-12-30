@@ -118,7 +118,7 @@ export async function servientregaRecogio(ids: string[]): Promise<{ error: strin
   const lista = Array.isArray(ids) ? [...new Set(ids.filter((i) => typeof i === "string" && UUID.test(i)))].slice(0, 1000) : [];
   if (!lista.length) return { error: "No hay guías marcadas." };
   const supabase = createServiceClient();
-  const { data: filas, error } = await supabase.from("despacho_pistoleo").select("id, pais_id, tienda_id, tipo").in("id", lista);
+  const { data: filas, error } = await supabase.from("despacho_pistoleo").select("id, pais_id, tienda_id, tipo, numero, orden_id").in("id", lista);
   if (error) return { error: "No se pudieron leer las guías." };
   const guias = (filas ?? []).filter((f) => String(f.tipo).startsWith("asignacion_servientrega"));
   if (!guias.length) return { error: "Esas guías ya no están: recarga la página." };
@@ -128,6 +128,14 @@ export async function servientregaRecogio(ids: string[]): Promise<{ error: strin
   if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
   const sinTienda = await sinAccesoATiendas(supabase, [...new Set(guias.map((f) => f.tienda_id as string))]);
   if (sinTienda) return { error: sinTienda };
+  // Un pagado por adelantado sin acreditar no se le entrega a Servientrega (30 dic 2026). La lista ya no lo muestra; esto cubre una página abierta de antes.
+  const ordenes = [...new Set(guias.map((f) => f.orden_id as string | null).filter((x): x is string => !!x))];
+  for (let i = 0; i < ordenes.length; i += 200) {
+    const { data: pagos, error: ePagos } = await supabase.from("ven_ordenes").select(`id, ${COLUMNAS_PAGO}`).in("id", ordenes.slice(i, i + 200));
+    if (ePagos) return { error: "No se pudo comprobar si algún pedido espera su pago. Vuelve a intentarlo." };
+    const espera = ((pagos ?? []) as unknown as (PagoDePedido & { id: string })[]).find((x) => esperaPago(x));
+    if (espera) return { error: `No mandes el pedido ${guias.find((f) => f.orden_id === espera.id)?.numero ?? ""}. ${EN_ESPERA_DE_PAGO} Recarga la página y marca las demás guías.` };
+  }
 
   const { data: marcadas, error: eMarcar } = await supabase
     .from("despacho_pistoleo")
