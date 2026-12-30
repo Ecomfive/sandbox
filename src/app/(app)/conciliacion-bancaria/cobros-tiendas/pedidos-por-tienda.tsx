@@ -1,5 +1,6 @@
 "use client";
 
+import { mezclaDeTiendas } from "@/lib/conciliacion/cobros-vista";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { fieldClass, labelClass } from "@/components/ui/field";
@@ -20,38 +21,40 @@ export function gruposDe(pedidos: readonly { numero: string; tienda: string }[],
   return g.size ? [...g].map(([t, n]) => ({ tienda: t, numeros: n.join(", ") })) : [{ tienda: tienda ?? "", numeros: "" }];
 }
 
-/** «148734 Kenku, 2174 Nuvo»: como lo lee el servidor (`pedidosEscritos`). */
+/** «148734 <tienda>, 2174 <tienda>»: como lo lee el servidor (`pedidosEscritos`). */
 export const textoDeGrupos = (grupos: readonly GrupoTienda[]): string =>
   grupos
     .flatMap((g) => g.numeros.split(/[\s,;]+/).filter(Boolean).map((n) => `${n} ${g.tienda}`))
     .join(", ");
 
 /** «Conciliar a mano» (30 dic 2026, pedido de María José): la tienda y sus pedidos; al revisarlos, cada uno con su cliente, su monto y su estado, y la suma contra lo que entró. */
-export function PedidosPorTienda({ lineaId, grupos, tiendas, revision, entro, alCambiar }: { lineaId: string; grupos: GrupoTienda[]; tiendas: { id: string; nombre: string }[]; revision: { pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number } | null; entro: number; alCambiar: (g: GrupoTienda[]) => void }) {
+export function PedidosPorTienda({ lineaId, grupos, tiendas, separaTiendas, revision, entro, alCambiar }: { lineaId: string | null; grupos: GrupoTienda[]; tiendas: { id: string; nombre: string }[]; separaTiendas: boolean; revision: { pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number } | null; entro: number; alCambiar: (g: GrupoTienda[]) => void }) {
   const poner = (i: number, cambio: Partial<GrupoTienda>) => alCambiar(grupos.map((g, k) => (k === i ? { ...g, ...cambio } : g)));
   const libres = tiendas.filter((t) => !grupos.some((g) => g.tienda === t.nombre));
+  // La que cobra en otro banco va sola.
+  const otra = libres.filter((t) => !separaTiendas || !mezclaDeTiendas([t.nombre, ...grupos.map((g) => g.tienda)]));
   return (
     <>
-      <PorRepartidor lineaId={lineaId} entro={entro} alElegir={(r) => alCambiar(gruposDe(r.pedidos, null))} />
+      {lineaId && <PorRepartidor lineaId={lineaId} entro={entro} alElegir={(r) => alCambiar(gruposDe(r.pedidos, null))} />}
       {grupos.map((g, i) => (
-        <div key={i} className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-          <label className="flex flex-col gap-1">
-            <span className={labelClass}>Tienda</span>
-            <select required value={tiendas.some((t) => t.nombre === g.tienda) ? g.tienda : ""} onChange={(e) => poner(i, { tienda: e.target.value })} className={fieldClass}>
-              <option value="" disabled>Elige</option>
-              {tiendas.filter((t) => t.nombre === g.tienda || libres.includes(t)).map((t) => (
-                <option key={t.id}>{t.nombre}</option>
-              ))}
-            </select>
-          </label>
+        <div key={i} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <label className="flex flex-col gap-1">
             <span className={labelClass}>Pedidos</span>
             <input required value={g.numeros} onChange={(e) => poner(i, { numeros: e.target.value })} placeholder="148734, 148735" className={fieldClass} />
           </label>
+          <label className="flex flex-col gap-1">
+            <span className={labelClass}>Tienda</span>
+            <select required value={tiendas.some((t) => t.nombre === g.tienda) ? g.tienda : ""} onChange={(e) => poner(i, { tienda: e.target.value })} className={fieldClass}>
+              <option value="" disabled>Elige</option>
+              {tiendas.filter((t) => t.nombre === g.tienda || (grupos.length > 1 ? otra : libres).includes(t)).map((t) => (
+                <option key={t.id}>{t.nombre}</option>
+              ))}
+            </select>
+          </label>
         </div>
       ))}
       <div className="flex flex-wrap gap-2">
-        {libres.length > 0 && (
+        {otra.length > 0 && (
           <button type="button" onClick={() => alCambiar([...grupos, { tienda: "", numeros: "" }])} className={claseBoton}>
             Agregar otra tienda
           </button>
@@ -83,7 +86,7 @@ export function PedidosPorTienda({ lineaId, grupos, tiendas, revision, entro, al
           <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Suman los pedidos</dt>
             <dd className="m-0 text-right tabular-nums">{plata(revision.suma)}</dd>
-            <dt className="text-muted-foreground">Entró al banco</dt>
+            <dt className="text-muted-foreground">Entró</dt>
             <dd className="m-0 text-right tabular-nums">{plata(entro)}</dd>
             <dt className="font-semibold">Diferencia</dt>
             <dd className={`m-0 text-right font-semibold tabular-nums ${revision.diferencia ? "text-destructive" : ""}`}>{revision.diferencia ? `${revision.diferencia > 0 ? "+" : "−"}${plata(Math.abs(revision.diferencia))}` : "Ninguna"}</dd>

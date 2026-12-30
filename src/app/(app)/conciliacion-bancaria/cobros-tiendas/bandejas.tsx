@@ -1,113 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { TablaRep, type ColumnaRep } from "@/app/(app)/tienda-reporteria/tabla-rep";
-import { Badge } from "@/components/ui/badge";
 import { BarraAvance } from "@/components/ui/barra-avance";
 import { Button } from "@/components/ui/button";
-import { fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { plata } from "@/lib/conciliacion/cobros-tiendas";
-import type { ComprobanteVista, PedidoVista, TransaccionVista } from "@/lib/conciliacion/cobros-tiendas-datos";
-import { asignarPedidoCobro, marcarPagadosCobros, releerComprobanteCobro } from "./actions";
+import type { ComprobanteVista, PedidoVista } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { marcarPagadosCobros, releerComprobanteCobro } from "./actions";
 import { claseBoton, EnlacesPedido, ORIGEN_COMPROBANTE, VerComprobante } from "./piezas";
 
-const NOMBRE = { yappy: "Yappy", mipos: "MiPOS" } as const;
 const PAGAR_POR_VEZ = 8;
 const SE_CORTO = "Se cortó la conexión. Vuelve a intentarlo.";
 const dia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-
-/** Cada cobro de Yappy y MiPOS con su pedido; el que no lo tiene se asigna a mano. */
-export function Transacciones({ transacciones, puedeEscribir, alAcreditar }: { transacciones: TransaccionVista[]; puedeEscribir: boolean; alAcreditar: () => void }) {
-  const [soloSin, setSoloSin] = useState(false);
-  const [asignar, setAsignar] = useState<TransaccionVista | null>(null);
-  const filas = soloSin ? transacciones.filter((t) => !t.pedido) : transacciones;
-  const estado = (t: TransaccionVista) => (t.pedido ? "Con pedido" : t.lineaId ? "Sin pedido" : "Sin depósito en el banco");
-  const columnas: ColumnaRep<TransaccionVista>[] = [
-    { id: "fecha", titulo: "Fecha", valor: (t) => t.fecha, celda: (t) => <span className="whitespace-nowrap tabular-nums">{dia(t.fecha)} {t.hora ?? ""}</span> },
-    { id: "fuente", titulo: "De", valor: (t) => NOMBRE[t.fuente] },
-    { id: "referencia", titulo: "Confirmación", valor: (t) => t.referencia },
-    { id: "tarjeta", titulo: "Tarjeta", valor: (t) => t.ultimos4, celda: (t) => (t.ultimos4 ? `•••• ${t.ultimos4}` : "—") },
-    { id: "monto", titulo: "Monto", valor: (t) => t.monto, celda: (t) => plata(t.monto), derecha: true },
-    { id: "pedido", titulo: "Pedido", valor: (t) => (t.pedido ? `#${t.pedido}` : null), celda: (t) => (t.pedido ? `#${t.pedido}` : puedeEscribir && t.lineaId ? <button type="button" onClick={() => setAsignar(t)} className={`${claseBoton} whitespace-nowrap`}>Elegir pedido<span className="sr-only"> de {t.referencia ?? plata(t.monto)}</span></button> : "—") },
-    { id: "estado", titulo: "Estado", valor: estado, celda: (t) => <Badge tone={t.pedido ? "success" : t.lineaId ? "warning" : "neutral"}>{estado(t)}</Badge> },
-    { id: "nota", titulo: "Nota", valor: (t) => (t.pedido ? t.comentario : (t.motivo ?? t.comentario)), celda: (t) => <span className="block min-w-56">{(t.pedido ? t.comentario : (t.motivo ?? t.comentario)) ?? "—"}</span> },
-  ];
-  return (
-    <>
-      <TablaRep
-        clave="transacciones-yappy-mipos"
-        etiqueta="Transacciones Yappy y MiPOS"
-        filas={filas}
-        columnas={columnas}
-        llave={(t) => t.id}
-        vacio={soloSin && transacciones.length ? "Todas tienen su pedido." : "Todavía no hay reportes de Yappy ni de MiPOS en este mes."}
-        extra={
-          <label className="flex min-h-9 items-center gap-2 text-sm">
-            <input type="checkbox" checked={soloSin} onChange={(e) => setSoloSin(e.target.checked)} className="h-4 w-4" />
-            Solo las que no tienen pedido
-          </label>
-        }
-      />
-      {asignar && <Asignar t={asignar} alCerrar={() => setAsignar(null)} alAcreditar={alAcreditar} />}
-    </>
-  );
-}
-
-function Asignar({ t, alCerrar, alAcreditar }: { t: TransaccionVista; alCerrar: () => void; alAcreditar: () => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const [diferencia, setDiferencia] = useState<number | null>(null);
-  const [enviando, setEnviando] = useState(false);
-  async function enviar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    setEnviando(true);
-    setError(null);
-    try {
-      const r = await asignarPedidoCobro(t.id, String(f.get("pedido")), String(f.get("motivo")), diferencia !== null);
-      if ("error" in r) setError(r.error);
-      else if ("diferencia" in r) setDiferencia(r.diferencia);
-      else {
-        alCerrar();
-        alAcreditar();
-      }
-    } catch {
-      setError(SE_CORTO);
-    } finally {
-      setEnviando(false);
-    }
-  }
-  return (
-    <Ventana abierto alCerrar={alCerrar} titulo="Elegir el pedido">
-      <form onSubmit={enviar} onChange={() => diferencia !== null && setDiferencia(null)} className="flex flex-col gap-4 p-4">
-        <p className="m-0 text-sm">
-          {NOMBRE[t.fuente]} de <b className="font-semibold">{plata(t.monto)}</b> del {dia(t.fecha)}
-          {t.referencia ? `, confirmación ${t.referencia}` : ""}.{t.motivo ? ` ${t.motivo}` : ""}
-        </p>
-        <label className="flex flex-col gap-1">
-          <span className={labelClass}>Pedido</span>
-          <input name="pedido" required data-enfocar placeholder="148734" className={fieldClass} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className={labelClass}>Motivo</span>
-          <textarea name="motivo" required maxLength={300} rows={2} className={fieldClass} />
-        </label>
-        {diferencia !== null && (
-          <p role="alert" className="m-0 text-sm">
-            El pedido no vale lo mismo: hay una diferencia de <b className="font-semibold">{diferencia > 0 ? "+" : "−"}{plata(Math.abs(diferencia))}</b>. Si está bien, vuelve a confirmar.
-          </p>
-        )}
-        {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={alCerrar} disabled={enviando}>Cancelar</Button>
-          <Button type="submit" disabled={enviando}>{enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : "Guardar"}</Button>
-        </div>
-      </form>
-    </Ventana>
-  );
-}
 
 type PorPagar = PedidoVista & { fechaBanco: string | null };
 

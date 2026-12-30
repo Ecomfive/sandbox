@@ -11,11 +11,11 @@ type Estado = { tipo: "listo" | "error"; texto: string } | { tipo: "cargando"; h
 const CORTADA = { error: "Se cortó la conexión. Puedes subir el mismo archivo otra vez: no se duplica." };
 
 /** El único lugar donde se suben la prefactura y el informe de pagos de Servientrega: de aquí van a Envíos y a Cobros. */
-export function SubirArchivos() {
+export function SubirArchivos({ tiendas, soloPagos = false }: { tiendas: string[]; soloPagos?: boolean }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Subir titulo="Prefactura de Servientrega" subir={subirPrefactura} />
-      <Subir titulo="Informe de pagos de Servientrega" subir={subirPagos} />
+      {!soloPagos && <Subir titulo="Prefactura de Servientrega" subir={subirPrefactura} />}
+      <Subir titulo="Informe de pagos de Servientrega" subir={(f, avance) => subirPagos(f, avance, tiendas)} />
     </div>
   );
 }
@@ -38,18 +38,33 @@ async function subirPrefactura(f: File, avance: Avance): Promise<string | { erro
   return `${l.filas.length} cobros leídos, ${nuevas} nuevos${l.descartadas ? `, ${l.descartadas} filas sin guía o valor` : ""}.`;
 }
 
-async function subirPagos(f: File, avance: Avance): Promise<string | { error: string }> {
+/** Cada hoja con su informe (número y fecha): sin eso, el pago no se une con el depósito de RED VERDE PANAMA en Cobros de tiendas. */
+async function subirPagos(f: File, avance: Avance, tiendas: string[]): Promise<string | { error: string }> {
   const { leerConciliacion } = await import("@/lib/importar/cargas/conciliacion");
-  const cobros = leerConciliacion(await f.arrayBuffer(), f.name).flatMap((h) => h.cobros.filter((c) => c.fuente === "servientrega"));
-  if (!cobros.length) return { error: "No encontré pagos de Servientrega (columnas guía, consignación y valor recaudado)." };
+  const todas = leerConciliacion(await f.arrayBuffer(), f.name)
+    .map((h) => ({ informe: h.informe ?? null, cobros: h.cobros.filter((c) => c.fuente === "servientrega") }))
+    .filter((h) => h.cobros.length);
+  if (!todas.length) return { error: "No encontré pagos de Servientrega (columnas guía, consignación y valor recaudado)." };
+  // La hoja con todos los clientes juntos repite las de cada tienda. Del más viejo al más nuevo: una guía repetida es del primero que la trajo.
+  const propias = todas.filter((h) => !h.informe?.general);
+  const hojas = (propias.length ? propias : todas).sort((a, b) => (a.informe?.fecha ?? "").localeCompare(b.informe?.fecha ?? ""));
+  const total = hojas.reduce((t, h) => t + h.cobros.length, 0);
+  let hechos = 0;
   let guardados = 0;
-  for (let i = 0; i < cobros.length; i += LOTE) {
-    const r = await guardarPagosServientregaRep(f.name, cobros.slice(i, i + LOTE)).catch(() => CORTADA);
-    if ("error" in r) return r;
-    guardados += r.guardados;
-    avance(Math.min(i + LOTE, cobros.length), cobros.length);
-  }
-  return `${guardados} pagos guardados.`;
+  let repetidas = 0;
+  for (const h of hojas)
+    for (let i = 0; i < h.cobros.length; i += LOTE) {
+      // La de un cliente que no es de estas tiendas se guarda, pero no se cruza con su banco.
+      const suya = h.informe?.fecha && !h.informe.general && tiendas.some((t) => h.informe!.cliente?.toLowerCase().includes(t.toLowerCase()));
+      const lote = h.cobros.slice(i, i + LOTE);
+      const r = await guardarPagosServientregaRep(f.name, lote, suya ? { numero: h.informe!.numero, fecha: h.informe!.fecha! } : null).catch(() => CORTADA);
+      if ("error" in r) return r;
+      guardados += r.guardados;
+      repetidas += r.repetidas;
+      hechos += lote.length;
+      avance(hechos, total);
+    }
+  return `${guardados} pagos guardados${repetidas ? `, ${repetidas} ya venían en otro informe` : ""}. Para unirlos con el banco, pulsa «Cruzar» en Cobros de tiendas.`;
 }
 
 function Subir({ titulo, subir }: { titulo: string; subir: (f: File, avance: Avance) => Promise<string | { error: string }> }) {

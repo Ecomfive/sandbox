@@ -1,59 +1,37 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { NOMBRE_METODO, plata, TIPOS_INGRESO, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
+import { filaDeLinea } from "@/lib/conciliacion/cobros-vista";
 import type { ComprobanteVista, LineaVista } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { RESPONSABLES } from "@/lib/reporteria/cobros";
-import { ajustarCobro, conciliarCobroAMano, desconciliarCobro, elegirDeudoraCobro, observarCobro, otroIngresoCobro, revisarPedidosCobro, volverACruzarCobro, type PedidoPorConfirmar } from "./actions";
-import { gruposDe, PedidosPorTienda, textoDeGrupos, type GrupoTienda } from "./pedidos-por-tienda";
-import { claseBoton, EnlacesPedido, EstadoLinea, ORIGEN_COMPROBANTE, VerComprobante } from "./piezas";
+import { ajustarCobro, desconciliarCobro, elegirDeudoraCobro, observarCobro, otroIngresoCobro, volverACruzarCobro } from "./actions";
+import { ConciliarAMano } from "./conciliar-a-mano";
+import { Bloque, claseBoton, dato, EstadoDeFila, ORIGEN_COMPROBANTE, TablaPedidos, VerComprobante } from "./piezas";
 
 type Forma = "mano" | "ajuste" | "observacion" | "otro" | "desconciliar" | null;
 type Respuesta = { error: string } | { diferencia: number } | { ok: true } | { pedidos: number; pagados: string[] };
 const DEUDORA = "Elige qué tienda le debe este dinero";
 
-function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2 border-t border-border px-4 py-3">
-      <h3 className="m-0 text-sm font-semibold">{titulo}</h3>
-      {children}
-    </section>
-  );
-}
-
-const dato = (etiqueta: string, valor: ReactNode) =>
-  valor ? (
-    <div key={etiqueta} className="flex justify-between gap-3">
-      <dt className="text-muted-foreground">{etiqueta}</dt>
-      <dd className="m-0 min-w-0 text-right break-words">{valor}</dd>
-    </div>
-  ) : null;
-
 /** Una línea del banco: su comprobante, con qué cruzó, sus pedidos y lo que se puede hacer con ella. */
-export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, alAcreditar }: { l: LineaVista; cuenta: string; comprobantes: ComprobanteVista[]; tiendas: { id: string; nombre: string }[]; puedeEscribir: boolean; alAcreditar: () => void }) {
-  const [forma, setForma] = useState<Forma>(null);
+export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, abrirMano = false, separaTiendas, alAcreditar }: { l: LineaVista; cuenta: string; comprobantes: ComprobanteVista[]; tiendas: { id: string; nombre: string }[]; puedeEscribir: boolean; abrirMano?: boolean; separaTiendas: boolean; alAcreditar: () => void }) {
+  const [forma, setForma] = useState<Forma>(abrirMano && puedeEscribir && !(l.estado === "conciliado" || l.estado === "otro_ingreso") ? "mano" : null);
   const [error, setError] = useState<string | null>(null);
   const [diferencia, setDiferencia] = useState<number | null>(null);
   const [enviando, setEnviando] = useState(false);
-  // «Conciliar a mano» (30 dic 2026): la tienda se elige, y antes de confirmar se ven los pedidos y la suma contra lo que entró.
-  const [grupos, setGrupos] = useState<GrupoTienda[]>([]);
-  const [revision, setRevision] = useState<{ pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number } | null>(null);
   const router = useRouter();
   const { mostrarToast } = useToast();
   const hecha = l.estado === "conciliado" || l.estado === "otro_ingreso";
   // Lo que se cerró en la otra pestaña no tiene registro aquí: se deshace allá.
   const deAlla = hecha && !l.metodo && !l.tipoIngreso;
   const esperado = l.pedidos.reduce((t, p) => t + p.esperado, 0);
-  const cobrado = l.pedidos.reduce((t, p) => t + p.cobrado, 0);
 
   const abrir = (f: Forma) => {
     setForma((antes) => (antes === f ? null : f));
-    if (f === "mano") setGrupos(gruposDe(l.pedidos, l.tienda));
-    setRevision(null);
     setError(null);
     setDiferencia(null);
   };
@@ -77,24 +55,10 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
     }
   }
 
-  async function revisar() {
-    if (grupos.some((g) => g.numeros.trim() && !g.tienda)) return setError("Elige la tienda de los pedidos.");
-    setEnviando(true);
-    setError(null);
-    const r = await revisarPedidosCobro(l.id, textoDeGrupos(grupos)).catch(() => ({ error: "Se cortó la conexión. Vuelve a intentarlo." }));
-    setEnviando(false);
-    if ("error" in r) return setError(r.error);
-    setRevision(r);
-  }
-
   function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "");
-    if (forma === "mano") {
-      if (!revision) return void revisar();
-      void mandar(() => conciliarCobroAMano(l.id, textoDeGrupos(grupos), v("motivo"), revision.diferencia !== 0 || diferencia !== null), "Línea conciliada a mano.", true);
-    }
     if (forma === "ajuste") void mandar(() => ajustarCobro(l.id, v("motivo")), "Línea conciliada con el ajuste.", true);
     if (forma === "otro") void mandar(() => otroIngresoCobro(l.id, v("tipo"), v("tienda"), v("motivo")), "Quedó como otro ingreso.");
     if (forma === "desconciliar") void mandar(() => desconciliarCobro(l.id, v("motivo")), "Línea desconciliada: sus pedidos vuelven a «no acreditado».");
@@ -114,11 +78,11 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
   );
 
   return (
-    <article aria-label={`Entrada de ${plata(l.monto)}`} className="flex flex-col rounded-xl border border-border bg-card">
+    <article aria-label={`Entrada de ${plata(l.monto)}`} className="flex flex-col">
       <header className="flex flex-col gap-1 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <h2 className="m-0 text-xl font-semibold tabular-nums">{plata(l.monto)}</h2>
-          <EstadoLinea estado={l.estado} />
+          <EstadoDeFila estado={filaDeLinea(l, cuenta).estado} />
         </div>
         <p className="m-0 text-sm break-words">{l.descripcion}</p>
         <p className="m-0 text-xs text-muted-foreground">{[cuenta, `${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}/${l.fecha.slice(0, 4)}`, l.referencia && `ref. ${l.referencia}`].filter(Boolean).join(" · ")}</p>
@@ -181,44 +145,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
         {l.por && <p className="m-0 text-xs text-muted-foreground">{l.delExcel ? "Del Excel · " : ""}{l.por}</p>}
       </Bloque>
 
-      {l.pedidos.length > 0 && (
-        <Bloque titulo={`${l.pedidos[0].propuesto ? "Pedidos que cobraría" : "Pedidos"} (${l.pedidos.length})`}>
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Pedidos de esta línea">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-xs text-muted-foreground">
-                  <th scope="col" className="py-1 pr-2 text-left font-medium">Pedido</th>
-                  <th scope="col" className="px-2 py-1 text-right font-medium">Esperado</th>
-                  <th scope="col" className="px-2 py-1 text-right font-medium">Cobrado</th>
-                  <th scope="col" className="py-1 pl-2 text-right font-medium">Diferencia</th>
-                </tr>
-              </thead>
-              <tbody>
-                {l.pedidos.map((p) => (
-                  <tr key={p.ordenId} className="border-t border-border/60 align-top">
-                    <td className="py-2 pr-2">
-                      <span className="font-medium">#{p.numero}</span> <span className="text-muted-foreground">{p.tienda}</span>
-                      <EnlacesPedido p={p} />
-                      <span className={`block text-xs ${p.error ? "text-destructive" : "text-muted-foreground"}`}>{p.propuesto ? "" : p.error ? `Sin acreditar: ${p.error}` : p.pagado ? "Acreditado y pagado" : p.acreditado ? "Acreditado" : "Falta acreditarlo en Shopify"}</span>
-                    </td>
-                    <td className="px-2 py-2 text-right tabular-nums">{plata(p.esperado)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{plata(p.cobrado)}</td>
-                    <Diferencia n={p.cobrado - p.esperado} />
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-border font-semibold">
-                  <th scope="row" className="py-2 pr-2 text-left">Total</th>
-                  <td className="px-2 py-2 text-right tabular-nums">{plata(esperado)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{plata(cobrado)}</td>
-                  <Diferencia n={cobrado - esperado} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </Bloque>
-      )}
+      {l.pedidos.length > 0 && <TablaPedidos pedidos={l.pedidos} titulo={l.pedidos[0].propuesto ? "Pedidos que cobraría" : "Pedidos"} />}
 
       {puedeEscribir && !deAlla && (
         <div className="flex flex-col gap-3 border-t border-border px-4 py-3">
@@ -234,22 +161,9 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
             )}
             {hecha && boton("desconciliar", "Desconciliar")}
           </div>
-          {forma && (
+          {forma === "mano" && <ConciliarAMano destino={{ linea: l.id }} entro={l.monto} pedidos={l.pedidos} tienda={l.tienda} tiendas={tiendas} separaTiendas={separaTiendas} alCerrar={() => abrir(null)} alGuardar={alAcreditar} />}
+          {forma && forma !== "mano" && (
             <form key={forma} onSubmit={enviar} className="flex flex-col gap-3 rounded-lg border border-border p-3">
-              {forma === "mano" && (
-                <PedidosPorTienda
-                  lineaId={l.id}
-                  grupos={grupos}
-                  tiendas={tiendas}
-                  revision={revision}
-                  entro={l.monto}
-                  alCambiar={(g) => {
-                    setGrupos(g);
-                    setRevision(null);
-                    setError(null);
-                  }}
-                />
-              )}
               {forma === "ajuste" && (
                 <>
                 {Math.round(l.monto * 100) === Math.round(esperado * 100) ? (
@@ -314,7 +228,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
                     <textarea name="texto" required minLength={3} maxLength={1000} rows={3} className={fieldClass} />
                   </label>
                 </>
-              ) : forma === "mano" && !revision ? null : (
+              ) : (
                 motivo
               )}
               {forma === "desconciliar" && l.pedidos.some((p) => p.pagado) && <p className="m-0 text-sm">Los que ya están «Pagado» en Shopify siguen así: allá no se puede quitar.</p>}
@@ -329,7 +243,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
                   Cancelar
                 </button>
                 <Button type="submit" disabled={enviando}>
-                  {enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : { mano: !revision ? "Ver los pedidos" : revision.diferencia ? "Conciliar con esa diferencia" : "Conciliar", ajuste: Math.round(l.monto * 100) === Math.round(esperado * 100) ? "Confirmar" : "Aceptar el ajuste", otro: "Guardar", observacion: "Guardar", desconciliar: "Desconciliar" }[forma]}
+                  {enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : { ajuste: Math.round(l.monto * 100) === Math.round(esperado * 100) ? "Confirmar" : "Aceptar el ajuste", otro: "Guardar", observacion: "Guardar", desconciliar: "Desconciliar" }[forma]}
                 </Button>
               </div>
             </form>
@@ -338,9 +252,4 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
       )}
     </article>
   );
-}
-
-function Diferencia({ n }: { n: number }) {
-  const c = Math.round(n * 100) / 100;
-  return <td className={`py-2 pl-2 text-right tabular-nums ${c ? "font-medium text-destructive" : "text-muted-foreground"}`}>{c ? `${c > 0 ? "+" : "−"}${plata(Math.abs(c))}` : "—"}</td>;
 }

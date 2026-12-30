@@ -1,6 +1,7 @@
 // El detalle de una orden de tienda (de `ven_ordenes`: Excel de Finanzas o Shopify en vivo), para la ficha lateral de Pedidos y para su página
 // (12 nov 2026). Solo lectura. Solo órdenes de tiendas del país que se pide (si no, null).
 
+import { conciliadoCon, type ConciliadoCon } from "@/lib/conciliacion/conciliado-con";
 import { novedadDeOrden, type NovedadDeOrden } from "./novedades-servientrega-datos";
 import { cambiosDeOrden, type CambioVista } from "./cambios-producto-datos";
 import { programadoDeOrden } from "./programados-datos";
@@ -214,6 +215,8 @@ export interface OrdenTienda {
   /** La prueba del pago que traen Monday o Servientrega (`pagoDeEntrega`): pago previo, por confirmar. */
   pagoPrevio?: string | null;
   /** «Pagado por adelantado» (27 dic 2026): el asesor lo marcó con el comprobante. Sin acreditar, el pedido está en espera y no se despacha. */
+  /** Con qué entrada del banco se concilió su cobro. */
+  conciliado?: ConciliadoCon | null;
   pagoAdelantado?: { en: string; por: string | null; acreditadoEn: string | null } | null;
   /** Sus filas sin archivar en Devoluciones (11 dic 2026), para marcar Verificado o Rechazado desde la ficha. */
   devoluciones?: DevolucionOrden[];
@@ -304,7 +307,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .then(evaluarAsistente)
       .catch(() => null);
   });
-  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones, paisFila, guiasDelCliente, pagoAdelantado] = await Promise.all([
+  const [{ data: lineas }, { data: cliente }, { data: notas }, eventos, entrega, postventa, otrosPedidos, tiendaSistema, costos, whatsapp, guiaSinCargar, novedadServientrega, entregadoShopify, pagoPrevio, programado, cambios, escritura, asistente, devoluciones, paisFila, guiasDelCliente, pagoAdelantado, conciliado] = await Promise.all([
     leyendoLineas,
     leyendoCliente,
     supabase.from("ven_orden_notas").select("id, texto, autor, creado_en").eq("orden_id", id).order("creado_en").limit(200),
@@ -340,6 +343,8 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
       .eq("id", id)
       .maybeSingle()
       .then((r) => (r.data?.pago_anticipado_en ? { en: String(r.data.pago_anticipado_en), por: (r.data.pago_anticipado_por as string | null) ?? null, acreditadoEn: (r.data.acreditado_en as string | null) ?? null } : null)),
+    // Lo que dice el banco solo llega a quien concilia: la asesora ya ve si está acreditado.
+    quien?.modulos.includes("cobros-tiendas") ? conciliadoCon(supabase, id) : null,
   ]);
   // Costa Rica: el envío lo carga Drop y llega a Shopify; se lee en vivo (solo lectura). Un fallo no tumba la ficha.
   const esDrop = String(paisFila.data?.codigo ?? "") === PAIS_DE_DROP;
@@ -389,6 +394,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     icomflyMotivo: drop?.icomflyMotivo ?? null,
     pagoPrevio,
     pagoAdelantado,
+    conciliado,
     programado,
     cambios,
     postventa,

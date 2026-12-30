@@ -3,6 +3,7 @@
 import { formatoFecha } from "@/lib/dia-panama";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import { enlaceDeConciliado } from "@/lib/conciliacion/conciliado-con";
 import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -826,6 +827,15 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
           {deShopify && (
             <Seccion id={sid("comprobantes")} titulo={S("comprobantes").titulo} icono={S("comprobantes").icono} extra={<span className="text-xs text-muted-foreground">quedan en el pedido de Shopify</span>}>
               <ComprobantesPedido key={orden.id} ordenId={orden.id} />
+              {orden.conciliado && (
+                <p className="m-0 text-sm">
+                  <span className="text-muted-foreground">Conciliado con </span>
+                  {[orden.conciliado.banco, `${orden.conciliado.fecha.slice(8, 10)}/${orden.conciliado.fecha.slice(5, 7)}`, orden.conciliado.a].filter(Boolean).join(" · ")}
+                  <Link href={enlaceDeConciliado(orden.conciliado)} className="ml-2 font-medium text-primario underline-offset-2 hover:underline">
+                    Ver la entrada
+                  </Link>
+                </p>
+              )}
               <PagoAnticipado
                 key={`pa-${orden.id}`}
                 ordenId={orden.id}

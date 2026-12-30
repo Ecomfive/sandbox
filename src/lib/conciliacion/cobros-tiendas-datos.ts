@@ -283,7 +283,7 @@ const aComprobante = (c: Fila): Comprobante => ({
 async function leerEntrada(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], cuentas: readonly CuentaCobros[]): Promise<Entrada> {
   const claveDe = new Map(cuentas.map((c) => [c.id, c.clave]));
   const nombreDe = new Map(tiendas.map((t) => [t.id, t.nombre]));
-  const [lineas, hechas, cobros, comprobantes, cierres, ordenes, cobrados] = await Promise.all([
+  const [lineas, hechas, cobros, comprobantes, cierres, ordenes, cobrados, aMano] = await Promise.all([
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_lineas").select(COLUMNAS_LINEA).in("cuenta_id", cuentas.map((c) => c.id)).gte("fecha", COBROS_DESDE).gt("monto", 0).neq("estado", "ignorada").order("fecha").order("id").range(a, b)),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("cob_lineas").select("linea_id, estado, no_cruzar").order("linea_id").range(a, b)),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_fuentes_cobro").select(COLUMNAS_COBRO).or(`fecha.gte.2026-11-26,informe_fecha.gte.${COBROS_DESDE}`).eq("anulada", false).order("id").range(a, b)),
@@ -291,6 +291,7 @@ async function leerEntrada(supabase: SupabaseClient, tiendas: readonly TiendaCob
     leerCierres(supabase, tiendas),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("ven_ordenes").select("id, numero, total, unidad_id, estado_entrega").in("unidad_id", tiendas.map((t) => t.id)).gte("fecha", PEDIDOS_DESDE).order("id").range(a, b)),
     traerTodasLasFilas<{ orden_id: string; cobro_id: string | null }>((a, b) => supabase.from("cob_pedidos").select("orden_id, cobro_id").order("orden_id").range(a, b)),
+    noCruzar(supabase),
   ]);
   const estadoDe = new Map(hechas.map((h) => [String(h.linea_id), h]));
   // Lo que Conciliación bancaria ya cerró por su lado (un movimiento del libro, un retiro) no se toca; solo lo que había cruzado sola contra cobros.
@@ -318,6 +319,7 @@ async function leerEntrada(supabase: SupabaseClient, tiendas: readonly TiendaCob
     cierres: cierres.map((c) => c.cierre),
     pedidos: ordenes.map((o): Pedido => ({ id: String(o.id), numero: sinAlmohadilla(o.numero), tienda: nombreDe.get(String(o.unidad_id))!, total: num(o.total), estado: txt(o.estado_entrega), cobrado: yaCobrados.has(String(o.id)) })),
     sinPedido: [...sinPedido].map(([lineaId, cs]) => ({ lineaId, cobros: cs })),
+    aMano,
   };
 }
 
@@ -411,6 +413,15 @@ export const elegirDeudora = (supabase: SupabaseClient, lineaId: string, cuenta:
 
 export const soltarLinea = (supabase: SupabaseClient, lineaId: string, motivo: string, pagados: string[], quien: Quien) => rpc(supabase, "cob_desconciliar", { p_linea: lineaId, p_motivo: motivo, p_pagados: pagados, p_por: quien.id, p_nombre: quien.nombre });
 
+/** Suelta los pedidos de una sola transacción de Yappy o MiPOS; el depósito sigue conciliado (migración 1264). */
+export const soltarCobro = (supabase: SupabaseClient, cobroId: string, cuenta: ClaveCuenta, tiendas: readonly TiendaCobros[], motivo: string, pagados: string[], quien: Quien) =>
+  rpc(supabase, "cob_soltar_cobro", { p_cobro: cobroId, p_datos: { ...duenas(cuenta, tiendas), motivo, pagados, por: quien.id, por_nombre: quien.nombre } });
+/** Las que alguien desconcilió: el sistema no las cruza otra vez. Sin la migración 1264, ninguna. */
+async function noCruzar(supabase: SupabaseClient): Promise<Set<string>> {
+  const { data } = await supabase.from("conc_fuentes_cobro").select("id").eq("no_cruzar", true).limit(1000);
+  return new Set((data ?? []).map((x) => String(x.id)));
+}
+
 /** Con lo que empieza el aviso de una deuda sin dueño (lo escribe `cob_deuda_de_linea`). */
 export const AVISO_AJENA = "Elige qué tienda le debe este dinero";
 
@@ -442,6 +453,8 @@ export interface LineaVista {
   comprobantes: string[];
   pedidos: PedidoVista[];
   cobros: number;
+  /** La fecha del informe de Servientrega con el que cruzó. */
+  informe: string | null;
 }
 export interface PedidoVista {
   ordenId: string;
@@ -456,6 +469,10 @@ export interface PedidoVista {
   pagado: boolean;
   /** Solo propuesto: la línea sigue por revisar. */
   propuesto: boolean;
+  /** Quién lo puso ahí y, si fue a mano, qué escribió. */
+  por: string | null;
+  motivo: string | null;
+  comprobanteId: string | null;
 }
 export interface TransaccionVista {
   id: string;
@@ -467,7 +484,7 @@ export interface TransaccionVista {
   comentario: string | null;
   monto: number;
   lineaId: string | null;
-  pedido: string | null;
+  pedidos: PedidoVista[];
   motivo: string | null;
 }
 export interface ComprobanteVista {
@@ -480,6 +497,8 @@ export interface ComprobanteVista {
   tienda: string | null;
   pedido: string | null;
   pdf: boolean;
+  /** El cierre del repartidor del que salió. */
+  cierreId: string | null;
 }
 export interface DatosCobros {
   lineas: LineaVista[];
@@ -503,13 +522,17 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
   const [lineas, cobros, leidos] = await Promise.all([
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_lineas").select(COLUMNAS_LINEA).in("cuenta_id", cuentas.map((c) => c.id)).gte("fecha", desde).lt("fecha", hasta).gt("monto", 0).neq("estado", "ignorada").order("fecha", { ascending: false }).order("id").range(a, b)),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_fuentes_cobro").select(COLUMNAS_COBRO).gte("fecha", desde).lt("fecha", hasta).eq("anulada", false).order("fecha", { ascending: false }).order("id").range(a, b)),
-    traerTodasLasFilas<Fila>((a, b) => supabase.from("cob_comprobantes").select("id, origen, orden_id, tienda, esperado, estado, error, lectura, intentos, linea_id, creado_en, fuente, ven_ordenes!orden_id(numero, estado_entrega)").order("creado_en", { ascending: false }).order("id").range(a, b)),
+    traerTodasLasFilas<Fila>((a, b) => supabase.from("cob_comprobantes").select("id, origen, orden_id, cierre_id, tienda, esperado, estado, error, lectura, intentos, linea_id, creado_en, fuente, ven_ordenes!orden_id(numero, estado_entrega)").order("creado_en", { ascending: false }).order("id").range(a, b)),
   ]);
   const ids = lineas.map((l) => String(l.id));
-  const [hechas, pedidos] = await Promise.all([
+  // El depósito de una transacción de fin de mes puede ser del mes siguiente: sus pedidos también se leen.
+  const deFuera = [...new Set(cobros.filter((c) => c.linea_id && c.fuente !== "servientrega").map((c) => String(c.linea_id)))].filter((id) => !ids.includes(id));
+  const [hechas, pedidos, informes] = await Promise.all([
     porTrozos<Fila>(ids, (t) => supabase.from("cob_lineas").select("*").in("linea_id", t).order("linea_id")),
-    porTrozos<Fila>(ids, (t) => supabase.from("cob_pedidos").select("orden_id, linea_id, cobro_id, numero, unidad_id, esperado, cobrado, acreditado_en, acreditado_error, pagado_en, ven_ordenes!orden_id(fecha, estado_pago)").in("linea_id", t).order("orden_id")),
+    porTrozos<Fila>([...ids, ...deFuera], (t) => supabase.from("cob_pedidos").select("orden_id, linea_id, cobro_id, comprobante_id, numero, unidad_id, esperado, cobrado, motivo, por_nombre, acreditado_en, acreditado_error, pagado_en, ven_ordenes!orden_id(fecha, estado_pago)").in("linea_id", t).order("orden_id")),
+    porTrozos<{ linea_id: string; informe_fecha: string | null }>(ids, (t) => supabase.from("conc_fuentes_cobro").select("linea_id, informe_fecha").eq("fuente", "servientrega").in("linea_id", t).order("id")),
   ]);
+  const informeDe = new Map(informes.map((x) => [x.linea_id, x.informe_fecha?.slice(0, 10) ?? null]));
   const hechaDe = new Map(hechas.map((h) => [String(h.linea_id), h]));
   const pedidosDe = new Map<string, Fila[]>();
   for (const p of pedidos) pedidosDe.set(String(p.linea_id), [...(pedidosDe.get(String(p.linea_id)) ?? []), p]);
@@ -519,6 +542,7 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
   for (const c of leidos) if (c.linea_id) comprobantesDe.set(String(c.linea_id), [...(comprobantesDe.get(String(c.linea_id)) ?? []), String(c.id)]);
   const laOrden = (p: Fila) => (Array.isArray(p.ven_ordenes) ? p.ven_ordenes[0] : p.ven_ordenes) as { fecha: string; estado_pago: string | null } | null;
   const mesDe = (p: Fila) => String(laOrden(p)?.fecha ?? desde).slice(0, 7);
+  const aPedido = (p: Fila): PedidoVista => ({ ordenId: String(p.orden_id), numero: String(p.numero), tienda: nombreDe.get(String(p.unidad_id)) ?? "", unidadId: String(p.unidad_id), mes: mesDe(p), esperado: num(p.esperado), cobrado: num(p.cobrado), acreditado: !!p.acreditado_en, error: txt(p.acreditado_error), pagado: !!p.pagado_en || /^paid$/i.test(laOrden(p)?.estado_pago ?? ""), propuesto: false, por: txt(p.por_nombre), motivo: txt(p.motivo), comprobanteId: txt(p.comprobante_id) });
   const usados = new Set<string>();
   const vista = lineas.map((l): LineaVista => {
     const id = String(l.id);
@@ -526,10 +550,8 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
     const propuesta = (h?.propuesta as { comprobantes?: string[]; pedidos?: PedidoCobrado[] } | null) ?? null;
     const comprobantes = [...new Set([...(comprobantesDe.get(id) ?? []), ...(propuesta?.comprobantes ?? [])])];
     for (const c of comprobantes) usados.add(c);
-    const propios = (pedidosDe.get(id) ?? []).map(
-      (p): PedidoVista => ({ ordenId: String(p.orden_id), numero: String(p.numero), tienda: nombreDe.get(String(p.unidad_id)) ?? "", unidadId: String(p.unidad_id), mes: mesDe(p), esperado: num(p.esperado), cobrado: num(p.cobrado), acreditado: !!p.acreditado_en, error: txt(p.acreditado_error), pagado: !!p.pagado_en || /^paid$/i.test(laOrden(p)?.estado_pago ?? ""), propuesto: false }),
-    );
-    const propuestos = propios.length ? [] : (propuesta?.pedidos ?? []).map((p): PedidoVista => ({ ordenId: p.ordenId, numero: p.numero, tienda: p.tienda, unidadId: tiendas.find((t) => t.nombre === p.tienda)?.id ?? "", mes, esperado: p.esperado, cobrado: p.cobrado, acreditado: false, error: null, pagado: false, propuesto: true }));
+    const propios = (pedidosDe.get(id) ?? []).map(aPedido);
+    const propuestos = propios.length ? [] : (propuesta?.pedidos ?? []).map((p): PedidoVista => ({ ordenId: p.ordenId, numero: p.numero, tienda: p.tienda, unidadId: tiendas.find((t) => t.nombre === p.tienda)?.id ?? "", mes, esperado: p.esperado, cobrado: p.cobrado, acreditado: false, error: null, pagado: false, propuesto: true, por: null, motivo: null, comprobanteId: p.comprobanteId }));
     return {
       id,
       cuentaId: String(l.cuenta_id),
@@ -550,10 +572,13 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
       comprobantes,
       pedidos: [...propios, ...propuestos],
       cobros: cobrosDe.get(id) ?? 0,
+      informe: informeDe.get(id) ?? null,
     };
   });
-  const pedidoDeCobro = new Map(pedidos.filter((p) => p.cobro_id).map((p) => [String(p.cobro_id), String(p.numero)]));
-  const aVista = (c: Fila): ComprobanteVista => ({ id: String(c.id), origen: c.origen as Comprobante["origen"], estado: c.estado as Comprobante["estado"], error: txt(c.error), lectura: (c.lectura as Lectura | null) ?? null, esperado: c.esperado === null ? null : num(c.esperado), tienda: txt(c.tienda), pedido: ordenDe(c) ? sinAlmohadilla(ordenDe(c)!.numero) : null, pdf: /\.pdf(\?|$)/i.test((c.fuente as { url?: string; ref?: string } | null)?.url ?? (c.fuente as { ref?: string } | null)?.ref ?? "") });
+  for (const p of pedidos) if (p.comprobante_id) usados.add(String(p.comprobante_id));
+  const pedidosDeCobro = new Map<string, PedidoVista[]>();
+  for (const p of pedidos) if (p.cobro_id) pedidosDeCobro.set(String(p.cobro_id), [...(pedidosDeCobro.get(String(p.cobro_id)) ?? []), aPedido(p)]);
+  const aVista = (c: Fila): ComprobanteVista => ({ id: String(c.id), origen: c.origen as Comprobante["origen"], estado: c.estado as Comprobante["estado"], error: txt(c.error), lectura: (c.lectura as Lectura | null) ?? null, esperado: c.esperado === null ? null : num(c.esperado), tienda: txt(c.tienda), cierreId: txt(c.cierre_id), pedido: ordenDe(c) ? sinAlmohadilla(ordenDe(c)!.numero) : null, pdf: /\.pdf(\?|$)/i.test((c.fuente as { url?: string; ref?: string } | null)?.url ?? (c.fuente as { ref?: string } | null)?.ref ?? "") });
   const ordenDe = (c: Fila) => (Array.isArray(c.ven_ordenes) ? c.ven_ordenes[0] : c.ven_ordenes) as { numero: string; estado_entrega: string | null } | null;
   const haceTres = new Date(Date.now() - 3 * 86_400_000).toISOString();
   const archivos = new Map<string, { hasta: string; cuantos: number; monto: number }>();
@@ -566,7 +591,7 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
     lineas: vista,
     transacciones: cobros
       .filter((c) => c.fuente !== "servientrega")
-      .map((c) => ({ id: String(c.id), fuente: c.fuente as "yappy" | "mipos", fecha: String(c.fecha).slice(0, 10), hora: txt(c.hora), referencia: txt(c.referencia), ultimos4: txt(c.ultimos4), comentario: txt(c.comentario), monto: num(c.monto_bruto), lineaId: txt(c.linea_id), pedido: pedidoDeCobro.get(String(c.id)) ?? null, motivo: txt(c.cruce_motivo) })),
+      .map((c) => ({ id: String(c.id), fuente: c.fuente as "yappy" | "mipos", fecha: String(c.fecha).slice(0, 10), hora: txt(c.hora), referencia: txt(c.referencia), ultimos4: txt(c.ultimos4), comentario: txt(c.comentario), monto: num(c.monto_bruto), lineaId: txt(c.linea_id), pedidos: pedidosDeCobro.get(String(c.id)) ?? [], motivo: txt(c.cruce_motivo) })),
     comprobantes: leidos.filter((c) => usados.has(String(c.id))).map(aVista),
     porLeer: leidos.filter((c) => c.estado === "pendiente" || (c.estado === "error" && num(c.intentos) < 2)).length,
     sinLeer: leidos.filter((c) => c.estado === "error" && num(c.intentos) >= 2 && !c.linea_id).slice(0, 200).map(aVista),
