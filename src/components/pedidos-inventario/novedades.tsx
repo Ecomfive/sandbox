@@ -203,8 +203,8 @@ function FilaNovedad({ n, foto, fotos, capturas, puedeEscribir, pedido, opciones
 
 /**
  * Despacho corrige lo que confirmó (29 dic 2026, pedido de Dinora vía Jhokser: marcó un producto con novedad sin elegir cuál recibió y se descontaba el pedido, no el que llegó). Si todavía no se
- * recibió, se vuelve a abrir la confirmación de ese pedido (cambiar la cantidad, la nota o «Llegó otro producto»); si ya se recibió, se devuelve la recepción de ese producto (vuelve a «En proceso»,
- * lo recibido regresa a su bodega con un traslado de reversa) y se confirma otra vez.
+ * recibió, se vuelve a abrir la confirmación de ese pedido (cambiar la cantidad, la nota o «Llegó otro producto»); si ya se recibió, se devuelve la recepción de ese producto (30 dic 2026: sigue «Entregado», lo recibido
+ * regresa a su bodega con un traslado de reversa y su confirmación se conserva) y se confirma otra vez. Volver a «En proceso» lo que inventario entregó es de inventario.
  */
 function CorregirDespacho({ n, p, fotos, opciones }: { n: Novedad; p: PedidoInventario; fotos: Record<string, string>; opciones: OpcionSkuMaestro[] }) {
   const { ocupado, correr } = useAccion();
@@ -215,13 +215,13 @@ function CorregirDespacho({ n, p, fotos, opciones }: { n: Novedad; p: PedidoInve
   if (!suyos.length) return null;
   return seguro ? (
     <div className="flex flex-col gap-1.5 rounded-md bg-muted p-2">
-      <span className="text-xs">¿Devolver la recepción de este producto? Lo recibido vuelve a su bodega con un traslado de reversa y queda «En proceso» para confirmarlo otra vez.</span>
+      <span className="text-xs">¿Devolver la recepción de este producto? Lo recibido vuelve a su bodega con un traslado de reversa y queda «Entregado» para que lo confirmes y lo recibas otra vez.</span>
       <button
         type="button"
         disabled={ocupado}
         onClick={() => {
           setSeguro(false);
-          correr(() => deshacerEntregaItemPedido(p.id, n.itemId));
+          correr(() => deshacerEntregaItemPedido(p.id, n.itemId, "despacho"));
         }}
         className={BOTON_PEDIDO.principal}
       >
