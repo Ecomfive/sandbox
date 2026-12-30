@@ -22,6 +22,7 @@ import { buscadorPorSku } from "@/lib/tienda/vincular-variante";
 import { alertasDe } from "./alertas";
 import { cicloDe } from "./ciclo";
 import { cobroDe, debitoDeReembolso, type CierreRepartidor, type CobroInforme, type DebitoBanco, type DepositoBanco } from "./cobros";
+import { CAMPOS_DE_COSTO } from "./editables";
 import { costoProductos, reembolsadoEnShopify } from "./resumen";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type CobroPrefactura, type FilaReparto, type GrupoSalida, type GuiaRep } from "./salidas";
 import { esEstadoSinRetiro, tiendaDeTexto } from "@/lib/wms/reembolso-sin-retiro";
@@ -373,9 +374,9 @@ export async function cargarMes(supabase: SupabaseClient, tienda: { id: string; 
   return { pedidos: pedidos.sort((a, b) => cifra(b.numero) - cifra(a.numero) || b.fecha.localeCompare(a.fecha)), faltaMigracion, incompleto };
 }
 
-/** Sin costos ni márgenes, para quien tiene tiendas limitadas: no se mandan al navegador. */
+/** Sin costos ni márgenes, para quien no los ve: no se mandan al navegador. */
 export const sinCostos = (pedidos: PedidoRep[]): PedidoRep[] =>
-  pedidos.map((p) => ({ ...p, costoEnvios: null, alertas: p.alertas.filter((a) => a !== "sin_costo"), lineas: p.lineas.map((l) => ({ ...l, costoUnitario: null })), salidas: p.salidas.map((s) => ({ ...s, costo: null, fuente: null })) }));
+  pedidos.map((p) => ({ ...p, costoEnvios: null, manual: { ...p.manual, monto_envio: null, monto_envio_se: null }, alertas: p.alertas.filter((a) => a !== "sin_costo"), lineas: p.lineas.map((l) => ({ ...l, costoUnitario: null })), salidas: p.salidas.map((s) => ({ ...s, costo: null, fuente: null })) }));
 
 /** Cómo quedó la última prefactura cargada: cuántas de sus guías son de un pedido y cuántas no. Null si no hay ninguna. */
 export async function ultimaPrefactura(supabase: SupabaseClient): Promise<{ archivo: string; cuando: string; guias: number; conPedido: number } | null> {
@@ -459,6 +460,9 @@ export async function cambiosAMano(supabase: SupabaseClient, de: { ordenId: stri
     cuando: String(m.creado_en),
   }));
 }
+
+/** Los cambios a mano sin los del costo del envío. */
+export const sinCambiosDeCosto = <T extends { campo: string }>(xs: readonly T[]): T[] => xs.filter((x) => !CAMPOS_DE_COSTO.has(x.campo));
 
 export interface AutorizacionRep {
   id: string;

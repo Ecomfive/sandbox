@@ -14,12 +14,13 @@ import { guardarCobros, validarCobro } from "@/lib/conciliacion/guardar";
 import { huellaDeServientrega } from "@/lib/conciliacion/leer-excel";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
+import { veCostosDeTienda } from "@/lib/permisos/costos-tienda";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { anotarCambio } from "@/lib/reporteria/anotar";
 import { esResponsable } from "@/lib/reporteria/cobros";
 import { MODULO_ACREDITAR, MODULO_REPORTERIA, permisosRep } from "@/lib/reporteria/contexto";
-import { cambiosAMano, cargarMes, observacionesDe, SIN_MIGRACION, type CambioRep } from "@/lib/reporteria/datos";
-import { comoTexto, editableDeFicha, motivoValido, nombreDeCampo } from "@/lib/reporteria/editables";
+import { cambiosAMano, cargarMes, observacionesDe, sinCambiosDeCosto, SIN_MIGRACION, type CambioRep } from "@/lib/reporteria/datos";
+import { CAMPOS_DE_COSTO, comoTexto, editableDeFicha, motivoValido, nombreDeCampo } from "@/lib/reporteria/editables";
 import { DESDE, esMesImportado, marcaDeCierre, mesesDeReporteria, mesesHasta, tiendasDeReporteria } from "@/lib/reporteria/periodo";
 import { validarFilaPrefactura } from "@/lib/reporteria/prefactura";
 import type { ObservacionRep } from "@/lib/reporteria/tipos";
@@ -73,6 +74,9 @@ async function conciliadoCon(supabase: SupabaseClient, ordenId: string): Promise
   return { lineaId: data.linea_id as string, fecha: String(l.fecha).slice(0, 10), banco: uno(l.fin_cuentas)?.nombre ?? "Banco", metodo: uno(l.cob_lineas)?.metodo ?? null, a: l.referencia ?? l.descripcion ?? "" };
 }
 
+/** Igual que las páginas: todas las tiendas y sin «Costos y márgenes» oculto. */
+const veCostos = async (u: UsuarioActual) => veCostosDeTienda(u) && (await cargarTiendasPermitidas()) === null;
+
 /** Lo que la ficha pide al abrirse: las observaciones y los cambios a mano del pedido. */
 export async function detallePedidoRep(ordenId: string): Promise<DetalleRep | { error: string }> {
   const usuario = await getUsuarioActual();
@@ -81,7 +85,7 @@ export async function detallePedidoRep(ordenId: string): Promise<DetalleRep | { 
   const o = await pedidoDe(supabase, usuario, ordenId);
   if (!o) return { error: NO_ESTA };
   const [observaciones, cambios, conciliado] = await Promise.all([observacionesDe(supabase, o.id), cambiosAMano(supabase, { ordenId: o.id }, 50), conciliadoCon(supabase, o.id)]);
-  return { observaciones, cambios, conciliado };
+  return { observaciones, cambios: (await veCostos(usuario)) ? cambios : sinCambiosDeCosto(cambios), conciliado };
 }
 
 /** Escribe el campo y lo que depende de él. */
@@ -103,6 +107,7 @@ export async function editarPedidoRep(ordenId: string, columna: string, valor: u
   if (!usuario || !permisosRep(usuario).editar) return { error: SIN_PERMISO };
   const campo = editableDeFicha(columna);
   if (!campo) return { error: "Ese dato no se edita a mano." };
+  if (CAMPOS_DE_COSTO.has(campo.columna) && !(await veCostos(usuario))) return { error: SIN_PERMISO };
   const v = valorEditado(campo, valor);
   if (!v.ok) return { error: v.error };
   const motivo = motivoValido(motivoCrudo);

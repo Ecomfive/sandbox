@@ -4,12 +4,13 @@
 
 import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/server";
+import { accionBloqueada, MENSAJE_ACCION_BLOQUEADA } from "@/lib/auth";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { diaEnPanama } from "@/lib/dia-panama";
 import { filasMondayDe } from "@/lib/tienda/entregas-monday";
-import { avisoDeSeccion, defTipo, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
+import { avisoDeSeccion, defTipo, esAsignacionServientrega, esTipoPistoleo, normalizarNumero } from "@/lib/despacho/pistoleo";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { buscarPedido, unidadDeTiendaId } from "@/lib/despacho/pistoleo-datos";
 import { COLUMNAS_PAGO, EN_ESPERA_DE_PAGO, esperaPago, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
@@ -36,6 +37,7 @@ export async function pistolear(tipo: string, tiendaId: string, texto: string): 
   if (!tienda) return { error: "No se encontró la tienda." };
   const acceso = await exigirAcceso({ modulo: MODULO, escritura: true, paisId: tienda.pais_id as string });
   if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
+  if (esAsignacionServientrega(tipo) && accionBloqueada(acceso.usuario, MODULO, "asignacion-servientrega")) return { error: MENSAJE_ACCION_BLOQUEADA };
   const sinTienda = await sinAccesoATiendas(supabase, [tiendaId]);
   if (sinTienda) return { error: sinTienda };
 
@@ -89,6 +91,7 @@ export async function quitarLectura(id: string): Promise<{ error?: string }> {
   if (!fila || fila.anulado_en) return { error: "La lectura ya no está." };
   const acceso = await exigirAcceso({ modulo: MODULO, escritura: true, paisId: fila.pais_id as string });
   if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
+  if (esAsignacionServientrega(String(fila.tipo)) && accionBloqueada(acceso.usuario, MODULO, "asignacion-servientrega")) return { error: MENSAJE_ACCION_BLOQUEADA };
   const sinTienda = await sinAccesoATiendas(supabase, [fila.tienda_id as string]);
   if (sinTienda) return { error: sinTienda };
 
@@ -120,12 +123,13 @@ export async function servientregaRecogio(ids: string[]): Promise<{ error: strin
   const supabase = createServiceClient();
   const { data: filas, error } = await supabase.from("despacho_pistoleo").select("id, pais_id, tienda_id, tipo, numero, orden_id").in("id", lista);
   if (error) return { error: "No se pudieron leer las guías." };
-  const guias = (filas ?? []).filter((f) => String(f.tipo).startsWith("asignacion_servientrega"));
+  const guias = (filas ?? []).filter((f) => esAsignacionServientrega(String(f.tipo)));
   if (!guias.length) return { error: "Esas guías ya no están: recarga la página." };
   const paises = [...new Set(guias.map((f) => f.pais_id as string))];
   if (paises.length > 1) return { error: "Marca las guías de un país a la vez." };
   const acceso = await exigirAcceso({ modulo: MODULO, escritura: true, paisId: paises[0] });
   if (acceso.error || !acceso.usuario) return { error: acceso.error ?? "No hay sesión activa." };
+  if (accionBloqueada(acceso.usuario, MODULO, "servientrega-recogio")) return { error: MENSAJE_ACCION_BLOQUEADA };
   const sinTienda = await sinAccesoATiendas(supabase, [...new Set(guias.map((f) => f.tienda_id as string))]);
   if (sinTienda) return { error: sinTienda };
   // Un pagado por adelantado sin acreditar no se le entrega a Servientrega (30 dic 2026). La lista ya no lo muestra; esto cubre una página abierta de antes.

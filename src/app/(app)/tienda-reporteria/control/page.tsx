@@ -1,5 +1,5 @@
 import { contextoReporteria } from "@/lib/reporteria/contexto";
-import { cargarMes, sinCostos } from "@/lib/reporteria/datos";
+import { cargarMes, sinCambiosDeCosto, sinCostos } from "@/lib/reporteria/datos";
 import { autorizacionesPendientes, cambiosAMano, lecturasYCargas, observacionesAbiertas } from "@/lib/reporteria/datos";
 import { numerosFaltantes } from "@/lib/reporteria/resumen";
 import { MarcoReporteria } from "../marco";
@@ -22,8 +22,8 @@ export default async function ControlPage({ searchParams }: { searchParams: Prom
       <ControlReporteria
         key={`${ctx.tienda?.id}-${ctx.mes}`}
         observaciones={observaciones}
-        autorizaciones={autorizaciones}
-        cambios={cambios}
+        autorizaciones={ctx.conCostos ? autorizaciones : sinCambiosDeCosto(autorizaciones)}
+        cambios={ctx.conCostos ? cambios : sinCambiosDeCosto(cambios)}
         lecturas={fuentes.lecturas}
         cargas={fuentes.cargas}
         ahora={new Date().toISOString()}

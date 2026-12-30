@@ -1,6 +1,6 @@
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
-import { requireModulo } from "@/lib/auth";
+import { accionBloqueada, requireModulo } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getPaisActual } from "@/lib/pais";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
@@ -32,6 +32,9 @@ export default async function DespachoPage() {
   const preguntas = await observacionesAbiertas(supabase, mias.map((u) => u.id), "despacho");
   const porDesarmar = await cargarPorDesarmar(supabase, mias);
   const puedeEscribir = !usuario.modulosSoloLectura.includes("despacho");
+  const puede = (accion: string) => !accionBloqueada(usuario, "despacho", accion);
+  // Sin las guías, sus datos (cliente, dirección, cobro) no se mandan al navegador.
+  const conGuias = puede("guias-servientrega");
 
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
@@ -46,7 +49,7 @@ export default async function DespachoPage() {
       {lista.length === 0 ? (
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No hay tiendas de {pais.nombre} que puedas pistolear.</p>
       ) : (
-        <Pistoleo tiendas={lista} lecturas={lecturas} porRecoger={porRecoger} hoy={hoy} puedeEscribir={puedeEscribir} />
+        <Pistoleo tiendas={lista} lecturas={conGuias ? lecturas : lecturas.map((l) => ({ ...l, datosGuia: null }))} porRecoger={puede("servientrega-recogio") ? porRecoger : null} hoy={hoy} puedeEscribir={puedeEscribir} conAsignacion={puede("asignacion-servientrega")} conGuias={conGuias} />
       )}
     </Pagina>
   );

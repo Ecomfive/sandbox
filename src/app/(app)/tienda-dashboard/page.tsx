@@ -5,6 +5,7 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { Pagina } from "@/components/ui/pagina";
 import { requireModulo } from "@/lib/auth";
+import { veCostosDeTienda } from "@/lib/permisos/costos-tienda";
 import { formatearMoneda } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -36,12 +37,13 @@ function frente(actual: number | null, antes: number | null, dias: number, punto
  * por recaudar, devuelto, ticket), pedidos por día, avisos y lo vendido por producto nuestro.
  */
 export default async function DashboardTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  await requireModulo("tienda-dashboard");
+  const usuario = await requireModulo("tienda-dashboard");
   const sp = await searchParams;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   // Solo las tiendas de la persona (17 nov 2026: quien tiene tiendas limitadas, como la gente de Nuvo, ve solo las suyas y nunca «Todas»).
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
+  const sinCostos = limitado || !veCostosDeTienda(usuario);
   const eleccion = periodoElegido(sp);
   const miradas = tienda ? [tienda] : tiendas;
   // La revisión de Shopify (por si se perdió algún aviso), después de mostrar la página y como mucho cada 10 minutos.
@@ -86,7 +88,7 @@ export default async function DashboardTiendaPage({ searchParams }: { searchPara
     skuIds.length ? supabase.from("skus_maestros").select("id, codigo, nombre").in("id", skuIds) : Promise.resolve({ data: [] as { id: string; codigo: string; nombre: string }[] }),
     // El costo de cada producto en el país (el costo promedio de compra del producto: del país o, si no hay, de todos), para el margen (12 nov 2026).
     // La gente de una tienda cliente (tiendas limitadas) no ve el costo ni el margen (17 nov 2026).
-    limitado ? Promise.resolve(new Map<string, CostoProducto>()) : costosDeProductos(supabase, skuIds, pais.id),
+    sinCostos ? Promise.resolve(new Map<string, CostoProducto>()) : costosDeProductos(supabase, skuIds, pais.id),
   ]);
   const skuDe = new Map((skus ?? []).map((s) => [s.id as string, s as { codigo: string; nombre: string }]));
 
@@ -180,8 +182,8 @@ export default async function DashboardTiendaPage({ searchParams }: { searchPara
                       <th scope="col" className={`${claseThLista} text-right`}>Pedidos</th>
                       <th scope="col" className={`${claseThLista} text-right`}>Ingreso</th>
                       <th scope="col" className={`${claseThLista} text-right`}>% del total</th>
-                      {!limitado && <th scope="col" className={`${claseThLista} text-right`}>Costo</th>}
-                      {!limitado && <th scope="col" className={`${claseThLista} text-right`}>Margen</th>}
+                      {!sinCostos && <th scope="col" className={`${claseThLista} text-right`}>Costo</th>}
+                      {!sinCostos && <th scope="col" className={`${claseThLista} text-right`}>Margen</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -208,7 +210,7 @@ export default async function DashboardTiendaPage({ searchParams }: { searchPara
                           <td className={`${claseTdLista} text-right tabular-nums`}>{v.pedidos.toLocaleString("es-PA")}</td>
                           <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(v.ingreso)}</td>
                           <td className={`${claseTdLista} text-right tabular-nums`}>{pct(v.porcentaje)}</td>
-                          {!limitado && (() => {
+                          {!sinCostos && (() => {
                             const c = v.skuId ? costos.get(v.skuId) : undefined;
                             const costo = c ? c.costo * v.unidades : null;
                             return (

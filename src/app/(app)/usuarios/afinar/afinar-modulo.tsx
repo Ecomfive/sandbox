@@ -190,6 +190,8 @@ export function AfinarModulo({ datos }: { datos: DatosAfinarCliente }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
+          {/* Un módulo sin pestañas, acciones o campos afinables no muestra la sección vacía. */}
+          {catalogo.pestanas.length > 0 && (
           <SeccionTarjeta id="h-pestanas" icono={PestanasIcon} titulo="Pestañas y vistas" sinRelleno acciones={<Chip>{pestanasOcultas.length} ocultas</Chip>}>
             {catalogo.pestanas.map((p) => {
               const visible = v("pestana", p.clave) === "visible";
@@ -220,7 +222,9 @@ export function AfinarModulo({ datos }: { datos: DatosAfinarCliente }) {
               </div>
             )}
           </SeccionTarjeta>
+          )}
 
+          {catalogo.acciones.length > 0 && (
           <SeccionTarjeta id="h-acciones" icono={RayoIcon} titulo="Acciones" sinRelleno acciones={<Chip>{accionesBloqueadas.length} bloqueadas</Chip>}>
             {catalogo.acciones.map((a) => {
               const permitida = v("accion", a.clave) === "permitida";
@@ -241,8 +245,8 @@ export function AfinarModulo({ datos }: { datos: DatosAfinarCliente }) {
               );
             })}
           </SeccionTarjeta>
+          )}
 
-          {/* Un módulo sin campos afinables (el CRM) no muestra la sección vacía. */}
           {catalogo.grupos.length > 0 && (
             <SeccionTarjeta id="h-campos" icono={ListaIcon} titulo="Campos de la ficha y de la tabla" sinRelleno acciones={<Chip>{camposOcultos.length} ocultos · {camposVer.length} solo ver</Chip>}>
               {catalogo.grupos.map((g) => (
