@@ -10,6 +10,8 @@ import { claveLimite, DEMASIADAS_ACCIONES, limitar, LIMITES } from "@/lib/seguri
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
 import { detectarVideo } from "@/lib/seguridad/video";
 import { createServiceClient, createServiceClientGlobal } from "@/lib/supabase/server";
+import { ventasParaIdeas } from "./aprendido";
+import { loQueVende } from "./aprendido-servidor";
 import { leerResultado } from "./encargo";
 import { ESQUEMA_AVERIGUADO, ESQUEMA_IDEAS, leerAveriguado, leerIdeas, pedidoIdeas, type FichaProducto } from "./ideas";
 import { CABECERA_CUENTA, esUuid, huellaDeLlave, OTRA, sinSenal, type Peticion } from "./puente";
@@ -237,17 +239,18 @@ async function clavesUsables(supabase: SupabaseClient, p: PedidoMio) {
 }
 
 async function pedirIdeas(supabase: SupabaseClient, p: PedidoMio): Promise<Respuesta> {
-  const [estilos, reglas, f, { data: guiones }] = await Promise.all([
+  const [estilos, reglas, f, { data: guiones }, vende] = await Promise.all([
     clavesUsables(supabase, p),
     reglasActivas(supabase),
     faltantes(supabase, p),
     supabase.from("gv_estilos").select("ficha").eq("tipo", "guion").eq("estado", "aprobado").order("creado_en", { ascending: false }).limit(6),
+    loQueVende(supabase, p.pais_id),
   ]);
   if (!estilos.length || !f.cuantas) {
     await supabase.from("gv_pedidos").update({ estado: f.todos.length ? "ideas" : "error", error: f.todos.length ? null : "Las animaciones de este pedido ya no están aprobadas.", pensando_desde: null }).eq("id", p.id);
     return bien({ que: "nada" });
   }
-  const t = pedidoIdeas({ ficha: p.ficha, cuantas: f.cuantas, estilos, reglas, evitar: f.evitar, guiones: (guiones ?? []).map((g) => g.ficha as string) });
+  const t = pedidoIdeas({ ficha: p.ficha, cuantas: f.cuantas, estilos, reglas, evitar: f.evitar, guiones: (guiones ?? []).map((g) => g.ficha as string), ventas: ventasParaIdeas(vende, p.nombre) });
   const averiguar = !p.ficha?.averiguado;
   const forma = averiguar ? { ...ESQUEMA_IDEAS, required: ["producto", ...ESQUEMA_IDEAS.required], properties: { producto: ESQUEMA_AVERIGUADO, ...ESQUEMA_IDEAS.properties } } : ESQUEMA_IDEAS;
   return bien({ que: "ideas", pedidoId: p.id, producto: p.nombre, cuantas: f.cuantas, encargo: `${t.sistema}\n\n${t.texto}`, forma, averiguar, link: p.link, archivos: averiguar ? await fotoDe(supabase, p.foto_ruta) : [] });

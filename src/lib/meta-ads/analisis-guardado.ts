@@ -16,6 +16,7 @@ import { rasgosParaIA, type RasgosDeGanadores } from "./rasgos-ganadores";
 import { senalesCreativasDelDia } from "./senales-datos";
 import { senalesParaIA, type SenalesCreativas } from "./senales-creativas";
 import { textoParaIA, type InvestigacionProducto } from "./investigacion-entrega";
+import { aprenderDeAnuncios } from "@/lib/videos/aprendido-servidor";
 import { evaluarVigilanciasGuardadas } from "./vigilancias";
 
 export { analisisViejo, claveDeAnalisis, HORAS_ANALISIS_VIGENTE, type AnalisisGuardado } from "./analisis-tipos";
@@ -108,6 +109,8 @@ export async function refrescarAnalisisMeta(supabase: SupabaseClient, o: { paisI
     const investigaciones = await investigarProblemasDeEntrega(supabase, { paisId: o.paisId, hoy: o.hoy, analisis: h.analisis, tiendas: h.tiendas, forzar: o.forzar });
     const senales = await senalesCreativasDelDia(supabase, { paisId: o.paisId, hoy: o.hoy, analisis: h.analisis });
     const rasgos = await rasgosDelDia(supabase, { paisId: o.paisId, hoy: o.hoy });
+    // El Generador de videos aprende de estos mismos videos: qué vendió y qué no.
+    await aprenderDeAnuncios(supabase, o.paisId);
     // Con todo lo que se midió, el «Qué hacer» de los hallazgos deja de ser «revisa X» y dice qué zonas, qué promete el anuncio y qué le falta a la landing; se vuelve a guardar el análisis con esos textos.
     const analisis = concretarHallazgos(h.analisis, { investigaciones, senales, rasgos, ofertas: await leerOfertasGuardadas(supabase, o.paisId) });
     await guardar(supabase, claveDeAnalisis(o.paisId), { ...valor, analisis: compactarAnalisis(analisis) }, "Sistema");

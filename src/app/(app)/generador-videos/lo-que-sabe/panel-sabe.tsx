@@ -8,15 +8,17 @@ import { fieldClass, labelClass } from "@/components/ui/field";
 import { useMomento } from "@/components/ui/fecha-hora";
 import { useToast } from "@/components/ui/toast";
 import { supabase } from "@/lib/supabase/client";
+import { GUIONES_BASE } from "@/lib/videos/guiones-base";
 import { BUCKET_VIDEOS } from "@/lib/videos/videos";
 import { agregarRegla, conectarComputadora, decidirEstilo, desconectarComputadora, ensenarVideo, guardarTopes, prepararEjemplo, quitarRegla } from "../actions";
 import type { ComputadoraVista, EstiloVista, GastoVista } from "../datos";
-import { ImagenFija } from "../piezas";
+import { ImagenFija, Titulo } from "../piezas";
+import { DeTusAnuncios, type VentasVista } from "./de-tus-anuncios";
 
 type Tipo = "animacion" | "regla" | "guion";
 const MAX_MB = 90;
 
-export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir, cambiaTopes }: { cambiaTopes: boolean; estilos: EstiloVista[]; reglas: { id: string; texto: string }[]; gasto: GastoVista; computadora: ComputadoraVista | null; puedeEscribir: boolean }) {
+export function PanelSabe({ ventas, estilos, reglas, gasto, computadora, puedeEscribir, cambiaTopes }: { ventas: VentasVista | null; cambiaTopes: boolean; estilos: EstiloVista[]; reglas: { id: string; texto: string }[]; gasto: GastoVista; computadora: ComputadoraVista | null; puedeEscribir: boolean }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [ocupado, iniciar] = useTransition();
@@ -84,6 +86,8 @@ export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir, 
           </section>
         )}
 
+        {ventas && <DeTusAnuncios v={ventas} />}
+
         <section aria-labelledby="titulo-reglas" className="flex flex-col gap-3">
           <Titulo id="titulo-reglas" texto="Reglas" nota="Se cumplen en todos los videos." />
           {reglas.length ? (
@@ -104,22 +108,26 @@ export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir, 
           )}
         </section>
 
-        {guiones.length > 0 && (
-          <section aria-labelledby="titulo-guiones" className="flex flex-col gap-3">
-            <Titulo id="titulo-guiones" texto="Anuncios que vendieron bien" nota="Las ideas nuevas aprenden de cómo cuentan la historia." />
-            <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
-              {guiones.map((e) => (
-                <li key={e.id} className={`flex items-center justify-between gap-3 px-4 py-2 ${e.estado === "apagado" ? "text-muted-foreground" : ""}`}>
-                  <span className="min-w-0 py-1 text-sm">
-                    <span className="font-semibold">{e.nombre}</span>
-                    {e.descripcion && <span className="block text-muted-foreground">{e.descripcion}</span>}
-                  </span>
-                  {puedeEscribir && <Encendido e={e} ocupado={ocupado} decidir={decidir} />}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <section aria-labelledby="titulo-guiones" className="flex flex-col gap-3">
+          <Titulo id="titulo-guiones" texto="Anuncios que vendieron bien" nota="Las ideas nuevas aprenden de cómo cuentan la historia." />
+          <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
+            {GUIONES_BASE.map((g) => (
+              <li key={g.nombre} className="px-4 py-3 text-sm">
+                <span className="font-semibold">{g.nombre}</span>
+                <span className="block text-muted-foreground">{g.descripcion}</span>
+              </li>
+            ))}
+            {guiones.map((e) => (
+              <li key={e.id} className={`flex items-center justify-between gap-3 px-4 py-2 ${e.estado === "apagado" ? "text-muted-foreground" : ""}`}>
+                <span className="min-w-0 py-1 text-sm">
+                  <span className="font-semibold">{e.nombre}</span>
+                  {e.descripcion && <span className="block text-muted-foreground">{e.descripcion}</span>}
+                </span>
+                {puedeEscribir && <Encendido e={e} ocupado={ocupado} decidir={decidir} />}
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
 
       <div className="flex min-w-0 flex-col gap-9">
@@ -155,14 +163,6 @@ export function PanelSabe({ estilos, reglas, gasto, computadora, puedeEscribir, 
   );
 }
 
-const Titulo = ({ id, texto, nota }: { id: string; texto: string; nota?: string }) => (
-  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-    <h2 id={id} className="text-base font-semibold">
-      {texto}
-    </h2>
-    {nota && <span className="text-sm text-muted-foreground">{nota}</span>}
-  </div>
-);
 
 function Encendido({ e, ocupado, decidir }: { e: EstiloVista; ocupado: boolean; decidir: (e: EstiloVista, que: "apagar" | "encender") => void }) {
   const apagado = e.estado === "apagado";
