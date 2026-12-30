@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioSesion } from "@/lib/auth";
 import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
+import { cuentaDeFicha } from "@/lib/despacho/fichas-cuenta";
+import { cargarFichas } from "@/lib/despacho/fichas-cuenta-servidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { grupoDeTienda } from "@/lib/despacho/como-pagar";
@@ -72,7 +74,7 @@ async function filaDelRepartidor(itemId: string): Promise<{ supabase: Supabase; 
   if (!puedeMarcar(dia, hoyPanama())) return { error: "Ese día ya no se puede marcar desde el panel: pídele a Soporte que lo cambie." };
   // Con el cierre del día ya validado por Soporte, nada cambia desde el panel: si no, el efectivo validado y el pago dejan de cuadrar (revisión de
   // seguridad, 30 nov 2026). Si falla la lectura, tampoco (falla cerrado).
-  const { data: cierre, error: eCierre } = await supabase.from("despacho_cierres").select("estado").eq("courier", cuenta.courier).eq("dia", dia).maybeSingle();
+  const { data: cierre, error: eCierre } = await supabase.from("despacho_cierres").select("estado").eq("courier", cuentaDeFicha(cuenta, fila.courier as string | null).courier).eq("dia", dia).maybeSingle();
   if (eCierre) return { error: "No se pudo revisar el cierre de ese día. Intenta de nuevo." };
   if (cierre?.estado === "validado") return { error: "Soporte ya validó el cierre de ese día: pídele a Soporte que lo cambie." };
   return { supabase, cuenta, fila };
@@ -532,11 +534,22 @@ export async function registrarLlamada(itemId: string, datos: FormData): Promise
  * efectivo puede llevar la foto de su depósito. Si Soporte lo devolvió, se vuelve a enviar; uno validado ya no se cambia.
  */
 export async function enviarCierre(dia: string, datos: FormData): Promise<Resultado> {
-  const cuenta = await conCuenta();
-  if (!cuenta) return SIN_SESION;
-  if (await frenado(cuenta)) return { error: DEMASIADAS_ACCIONES };
+  const deSesion = await conCuenta();
+  if (!deSesion) return SIN_SESION;
+  if (await frenado(deSesion)) return { error: DEMASIADAS_ACCIONES };
   if (!esDia(dia) || !puedeMarcar(dia, hoyPanama())) return { error: "Ese día ya no se puede cerrar desde el panel." };
   const supabase = createServiceClient();
+  // Con varias cargas (Deimibel: Ciudad y Zona 5), un cierre por cada una (30 dic 2026). La que manda la app tiene que ser suya; una app sin actualizar no la
+  // dice y no se adivina.
+  let cuenta = deSesion;
+  if (deSesion.couriers.length > 1) {
+    const { fichas } = await cargarFichas(supabase, deSesion, dia, null).catch(() => ({ fichas: null }));
+    if (!fichas) return { error: "No se pudieron leer tus pedidos. Vuelve a probar." };
+    const pedida = String(datos.get("ficha") ?? "");
+    const ficha = fichas.length === 1 && !pedida ? fichas[0] : fichas.find((f) => f.courier === pedida);
+    if (fichas.length && !ficha) return { error: "Toca «Actualizar» en Mi ruta y envía el cierre de cada carga por separado." };
+    if (ficha) cuenta = cuentaDeFicha(deSesion, ficha.courier);
+  }
   const ruta = await cargarRuta(supabase, cuenta, dia);
   if (ruta.faltaMigracion) return { error: "Falta correr en Supabase la migración 0362 (panel del repartidor)." };
   if (!ruta.pedidos.length) return { error: "No tienes pedidos ese día." };

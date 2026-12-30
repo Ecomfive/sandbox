@@ -7,6 +7,8 @@ import { conTexto, enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/li
 import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
 import { coincideBusqueda } from "@/lib/despacho/buscar-pedido";
 import { ActualizarRuta } from "./actualizar-ruta";
+import type { FichaCuenta } from "@/lib/despacho/fichas-cuenta";
+import { FichasCarga } from "./fichas";
 import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
@@ -28,6 +30,8 @@ export function MiRuta({
   pedidos,
   resumen,
   avisos = [],
+  fichas = [],
+  ficha = null,
 }: {
   nombre: string;
   dia: string;
@@ -39,9 +43,12 @@ export function MiRuta({
   resumen: ResumenCierre;
   /** Los avisos de atención al cliente sin «Entendido» (App 7). */
   avisos?: AvisoRepartidor[];
+  /** Sus cargas del día si tiene varias (Deimibel: Ciudad y Zona 5) y la que se mira: los pedidos y el resumen son solo de esa. */
+  fichas?: FichaCuenta[];
+  ficha?: FichaCuenta | null;
 }) {
   const { base } = useVistaPanel();
-  const consulta = consultaDia(dia, hoy);
+  const consulta = consultaDia(dia, hoy, ficha?.courier);
   const seMarca = dias.find((d) => d.iso === dia)?.marca ?? false;
   const [pestana, setPestana] = useState<Seccion>("ruta");
   const [llamando, setLlamando] = useState<string | null>(null);
@@ -69,7 +76,7 @@ export function MiRuta({
       <header className="flex flex-col gap-3 bg-primario px-[18px] pt-[18px] pb-4 text-white">
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[13px] opacity-90">{diaTexto} · Ciudad</span>
+            <span className="text-[13px] opacity-90">{diaTexto} · {ficha?.titulo ?? "Ciudad"}</span>
             <span className="text-xl font-bold">Hola, {nombre}</span>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -92,13 +99,14 @@ export function MiRuta({
 
       <div className="flex flex-col gap-3 px-3.5 pt-3.5">
         {avisos.length > 0 && <AvisosRepartidor avisos={avisos} />}
+        <FichasCarga fichas={fichas} actual={ficha?.courier ?? null} dia={dia} hoy={hoy} />
         {/* Los días de la semana en curso (24 nov 2026): cada lunes empieza de nuevo. Lo de días que ya no se marcan se ve en solo lectura. */}
         {dias.length > 1 && (
           <nav aria-label="Días de la semana" className="-mx-3.5 flex gap-1.5 overflow-x-auto px-3.5">
             {dias.map((d) => (
               <Link
                 key={d.iso}
-                href={d.iso === hoy ? base : `${base}?dia=${d.iso}`}
+                href={`${base}${consultaDia(d.iso, hoy, ficha?.courier)}`}
                 aria-current={d.iso === dia ? "page" : undefined}
                 className={`flex min-h-9 shrink-0 items-center rounded-full border px-3 text-[13px] whitespace-nowrap no-underline ${d.iso === dia ? "border-primario bg-primario-suave font-semibold text-[#5b2386]" : "border-[#e3e3e3] bg-white font-medium text-[#3f3f46]"}`}
               >
@@ -140,7 +148,7 @@ export function MiRuta({
 
         {/* «Planear mi día» (4 dic 2026): llamar a todos antes de salir. Solo hoy y con pedidos en ruta. */}
         {dia === hoy && enRuta.length > 0 && (
-          <Link href={`${base}/llamadas`} className="flex min-h-12 items-center justify-between gap-2 rounded-[14px] border border-primario bg-white px-3.5 py-2 text-[#18181b] no-underline">
+          <Link href={`${base}/llamadas${consulta}`} className="flex min-h-12 items-center justify-between gap-2 rounded-[14px] border border-primario bg-white px-3.5 py-2 text-[#18181b] no-underline">
             <span className="flex flex-col">
               <b className="text-sm text-[#5b2386]">Planear mi día</b>
               <span className="text-xs text-[#636363]">

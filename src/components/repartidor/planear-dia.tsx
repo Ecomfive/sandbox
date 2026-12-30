@@ -19,7 +19,7 @@ const ESTILO: Record<GrupoRuta, string> = {
   fuera: "border-[#f4f4f5] bg-[#f4f4f5] text-[#3f3f46]",
 };
 
-export function PlanearDia({ delivery, diaTexto, pedidos, ahora }: { delivery: string; diaTexto: string; pedidos: PedidoRuta[]; ahora: string }) {
+export function PlanearDia({ delivery, diaTexto, pedidos, ahora, consulta = "" }: { delivery: string; diaTexto: string; pedidos: PedidoRuta[]; ahora: string; /** `?ficha=` si tiene varias cargas. */ consulta?: string }) {
   const { base } = useVistaPanel();
   const [abierto, setAbierto] = useState<string | null>(null);
   const llamados = pedidos.filter((p) => p.llamada).length;
@@ -40,7 +40,7 @@ export function PlanearDia({ delivery, diaTexto, pedidos, ahora }: { delivery: s
     <div className="flex min-h-dvh flex-col">
       <header className="flex flex-col gap-3 bg-primario px-[18px] pt-3.5 pb-4 text-white">
         <div className="flex items-start gap-2">
-          <Link href={base} aria-label="Volver a mi ruta" className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-white">
+          <Link href={`${base}${consulta}`} aria-label="Volver a mi ruta" className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-white">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
             </svg>
@@ -88,7 +88,7 @@ export function PlanearDia({ delivery, diaTexto, pedidos, ahora }: { delivery: s
           </button>
         ) : (
           pedidos.length > 0 && (
-            <Link href={base} className="flex min-h-[52px] items-center justify-center rounded-xl bg-primario text-[15px] font-bold text-white no-underline">
+            <Link href={`${base}${consulta}`} className="flex min-h-[52px] items-center justify-center rounded-xl bg-primario text-[15px] font-bold text-white no-underline">
               {proximo ? `Ya llamaste a todos · vuelve a intentar a las ${horaPanama(proximo)}` : "Ya llamaste a todos · ver mi ruta en orden"}
             </Link>
           )
@@ -121,7 +121,7 @@ export function PlanearDia({ delivery, diaTexto, pedidos, ahora }: { delivery: s
         })}
       </div>
 
-      {elegido && <HojaLlamada pedido={elegido} delivery={delivery} ficha={`${base}/pedido/${elegido.itemId}`} alCerrar={() => setAbierto(null)} />}
+      {elegido && <HojaLlamada pedido={elegido} delivery={delivery} ficha={`${base}/pedido/${elegido.itemId}${consulta}`} alCerrar={() => setAbierto(null)} />}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { FichaPedidoRepartidor } from "@/components/repartidor/ficha-pedido";
+import { consultaDia } from "@/components/repartidor/consulta-dia";
 import { cargarRuta } from "@/lib/despacho/datos-repartidor";
+import { cuentaDeFicha } from "@/lib/despacho/fichas-cuenta";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { esDeLaCuenta } from "@/lib/despacho/cuenta-repartidor";
 import { fechasRapidas, inicioSemana, puedeMarcar } from "@/lib/despacho/panel-repartidor";
@@ -20,7 +22,8 @@ export default async function PaginaVistaPedido({ params, searchParams }: { para
   const hoy = rangoDespacho(1).hoy;
   const dia = fila.fecha_despacho as string;
   if (dia < inicioSemana(hoy) || dia > hoy) notFound();
-  const ruta = await cargarRuta(supabase, cuenta, dia);
+  const deFicha = cuentaDeFicha(cuenta, fila.courier as string | null);
+  const ruta = await cargarRuta(supabase, deFicha, dia);
   const pedido = ruta.pedidos.find((p) => p.itemId === item);
   if (!pedido) notFound();
   const base = baseVista(cuenta.courier);
@@ -29,7 +32,7 @@ export default async function PaginaVistaPedido({ params, searchParams }: { para
     <FichaPedidoRepartidor
       pedido={pedido}
       fechas={fechasRapidas(hoy)}
-      volver={dia === hoy ? base : `${base}?dia=${dia}`}
+      volver={`${base}${consultaDia(dia, hoy, cuenta.couriers.length > 1 ? deFicha.courier : null)}`}
       seMarca={puedeMarcar(dia, hoy)}
       delivery={cuenta.nombre.split(/\s+/)[0] || cuenta.nombre}
       marcar={marcar === "POSPUESTO" || marcar === "FALLIDO" ? marcar : null}

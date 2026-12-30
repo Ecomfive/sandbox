@@ -37,8 +37,7 @@ export function EstadoConexion() {
   return <span className="rounded-full bg-white/20 px-2.5 py-1.5 text-xs font-semibold">{enLinea ? "En línea · guardado" : "Sin señal"}</span>;
 }
 
-/** `?dia=` para los enlaces del panel cuando se mira otro día de la semana (vacío si es hoy). */
-export const consultaDia = (dia: string, hoy: string) => (dia === hoy ? "" : `?dia=${dia}`);
+export { consultaDia } from "./consulta-dia";
 
 /**
  * La barra de abajo: «Mi ruta» y «Cierre del día» (del día que se está mirando), «Cómo pagar» (28 dic 2026: el QR y la cuenta de cada tienda para

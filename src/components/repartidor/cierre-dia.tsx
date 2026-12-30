@@ -8,7 +8,9 @@ import { useToast } from "@/components/ui/toast";
 import type { CierreGuardado } from "@/lib/despacho/datos-repartidor";
 import { TIENDAS_DEPOSITO_JUNTO, plata, type ResumenCierre } from "@/lib/despacho/panel-repartidor";
 import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
+import type { FichaCuenta } from "@/lib/despacho/fichas-cuenta";
 import { ElegirClave } from "./elegir-clave";
+import { FichasCarga } from "./fichas";
 import { NavRepartidor, consultaDia } from "./piezas";
 import { AVISO_VISTA, useVistaPanel } from "./vista";
 
@@ -29,6 +31,8 @@ export function CierreDia({
   resumen,
   cierre,
   principal,
+  fichas = [],
+  ficha = null,
 }: {
   nombreCompleto: string;
   nombre: string;
@@ -41,6 +45,9 @@ export function CierreDia({
   cierre: CierreGuardado | null;
   /** En el Espacio 1: Oferfy y Kenku pueden ir en un depósito y ClickSi va aparte. En otro espacio, un depósito por tienda. */
   principal: boolean;
+  /** Sus cargas del día si tiene varias y la de este cierre: cada una manda el suyo (30 dic 2026). */
+  fichas?: FichaCuenta[];
+  ficha?: FichaCuenta | null;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -72,6 +79,7 @@ export function CierreDia({
         d.set(`deposito:${tienda}`, chica);
       }
       if (junto) d.set("junto", "1");
+      if (ficha) d.set("ficha", ficha.courier);
       if (total > TOPE_SUBIDA) return mostrarToast("Las fotos de los depósitos pesan demasiado juntas: envía el cierre con una y vuelve a enviarlo con la siguiente.", "destructive");
       const r = await enviarCierre(dia, d);
       if (r.error) return mostrarToast(r.error, "destructive");
@@ -91,10 +99,12 @@ export function CierreDia({
         <span className="text-[13px] opacity-90">
           {nombreCompleto} · {diaTexto}
         </span>
-        <b className="text-xl">Cierre del día</b>
+        <b className="text-xl">Cierre del día{ficha ? ` · ${ficha.titulo}` : ""}</b>
       </header>
 
       <div className="flex flex-1 flex-col gap-3 p-3.5">
+        <FichasCarga fichas={fichas} actual={ficha?.courier ?? null} dia={dia} hoy={hoy} ruta="/cierre" />
+        {fichas.length > 1 && <span className="text-xs text-[#636363]">Cada carga tiene su propio cierre: envía uno por cada una.</span>}
         {resumen.enRuta > 0 && (
           <section className="flex items-start gap-2.5 rounded-[14px] border border-[#f4d58a] bg-[#fef3c7] px-3.5 py-2.5">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8a4b08" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
@@ -251,7 +261,7 @@ export function CierreDia({
         </button>
         <span className="text-center text-xs text-[#636363]">Soporte lo valida en Envíos Delivery y te llega la confirmación.</span>
       </div>
-      <NavRepartidor activa="cierre" consulta={consultaDia(dia, hoy)} />
+      <NavRepartidor activa="cierre" consulta={consultaDia(dia, hoy, ficha?.courier)} />
     </div>
   );
 }
