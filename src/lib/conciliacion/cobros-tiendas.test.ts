@@ -183,3 +183,16 @@ test("los pedidos que se escriben a mano", () => {
   assert.deepEqual(pedidosEscritos("#148734, 2174 Kenku\n148734"), [{ numero: "148734", tienda: null }, { numero: "2174", tienda: "Kenku" }]);
   assert.deepEqual(pedidosEscritos("nada"), []);
 });
+
+test("las entregas en efectivo de un repartidor salen por tienda y juntas, primero las que suman lo que entró", async () => {
+  const { repartosEnEfectivo } = await import("./cobros-tiendas");
+  const e = (repartidor: string, dia: string, tienda: string, numero: string | null, cobrado: number) => ({ repartidor, dia, tienda, numero, cobrado });
+  const r = repartosEnEfectivo([e("Luis", "2026-12-28", "Kenku", "1", 10.1), e("Luis", "2026-12-28", "Oferfy", "2", 20.2), e("Luis", "2026-12-28", "Kenku", null, 5), e("Ana", "2026-12-28", "Kenku", "3", 40), e("Ana", "2026-12-27", "Kenku", null, 40)], 30.3);
+  assert.deepEqual(r.map((x) => [x.repartidor, x.dia, x.tiendas.join("+"), x.suma, x.aparte]), [
+    ["Luis", "2026-12-28", "Kenku+Oferfy", 30.3, 1],
+    ["Ana", "2026-12-28", "Kenku", 40, 0],
+    ["Luis", "2026-12-28", "Oferfy", 20.2, 0],
+    ["Luis", "2026-12-28", "Kenku", 10.1, 1],
+  ]);
+  assert.deepEqual(r[0].pedidos, [{ numero: "1", tienda: "Kenku" }, { numero: "2", tienda: "Oferfy" }]);
+});
