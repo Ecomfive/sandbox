@@ -141,6 +141,7 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   effi_publicaciones: "publicaciones-effi",
   dunamixfy_publicaciones: "publicaciones-dunamixfy",
   droplatam_publicaciones: "publicaciones-droplatam",
+  prepublicaciones: "prepublicacion",
   dropi_publicaciones_reglas: "publicaciones-dropi",
   instagram_capturas: "instagram",
   alertas_inventario_no_retornado: "alertas",

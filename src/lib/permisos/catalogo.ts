@@ -98,6 +98,7 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "publicaciones-effi", etiqueta: "Gestión de IDs Effi" },
       { clave: "publicaciones-dunamixfy", etiqueta: "Gestión de IDs Dunamixfy" },
       { clave: "publicaciones-droplatam", etiqueta: "Gestión de IDs Droplatam" },
+      { clave: "prepublicacion", etiqueta: "Prepublicación" },
       { clave: "uso-sistema", etiqueta: "Uso del sistema (IDs Dropi)" },
       { clave: "tienda-pedidos", etiqueta: "Pedidos de tienda" },
       { clave: "tienda-asesores", etiqueta: "Asesores de tienda (rendimiento)" },

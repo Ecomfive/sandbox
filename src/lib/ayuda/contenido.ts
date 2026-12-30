@@ -2774,6 +2774,41 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "prepublicacion",
+    titulo: "Prepublicación",
+    ruta: "/prepublicacion",
+    resumen: "Lo que viene de Compras y todavía no está publicado en la plataforma del país: precio, fotos y datos listos antes de que llegue.",
+    secciones: [
+      {
+        titulo: "Qué sale aquí",
+        pasos: [
+          "La lista sale sola de Compras: productos en producción, en tránsito, en bodega o completados hace 45 días o menos, sin una publicación activa en la plataforma elegida. Se elige el país arriba y, en Costa Rica y México, la plataforma.",
+          "El destino de la compra manda: quedan fuera Insumos, Oficina, lo Exclusivo y lo de una tienda (Kenku, Oferfy, Nuvo o ClickSi). Si el destino nombra una plataforma, sale solo en esa. Para que un producto salga o deje de salir, corrige el destino en Compras.",
+          "Estados: «En camino · Por aprobar precio», «En camino · Precio aprobado», «En bodega / Despacho · Falta completar» o «Listo para publicar», y «Publicado» (se ve 30 días). La franja de arriba filtra por cada uno.",
+        ],
+      },
+      {
+        titulo: "Precio y competencia",
+        pasos: [
+          "Costo de mercancía = costo real de la compra + 20 %, siempre. El fulfillment se descuenta solo donde lo pagamos nosotros (Dropi); se pone en Configuración › Plataformas del país.",
+          "El precio que se sugiere: el de la competencia más baja con stock si deja el margen mínimo; si no lo deja, el más bajo que sí; y sin competencia, un margen del 60 %. Escribe otro precio y la utilidad y el margen cambian al momento. Debajo del 30 % sale en rojo.",
+          "«Aprobar precio» guarda quién, cuándo y con qué costo. Por debajo del mínimo pide confirmarlo. Cambiar el precio sin aprobar quita la aprobación.",
+          "Un competidor que solo se parece no cuenta para el precio hasta pulsar «Es el mismo». «No es el mismo» lo quita. Vale también en Análisis de competencia.",
+        ],
+      },
+      {
+        titulo: "Nombre, fotos y publicar",
+        pasos: [
+          "El nombre llega de Compras con la regla puesta (Nombre + Marca + Presentación, sin tildes ni todo en mayúsculas). Dropi admite 40 caracteres: si se pasa, lo avisa para acortarlo.",
+          "La foto llega de la compra y cuenta como 1/3. Se pueden subir más, generar con IA las que faltan o editar una con IA; cada cambio se guarda al momento.",
+          "Peso, medidas, categoría y descripción valen para todas las plataformas del país. «Sugerir con IA» escribe la descripción.",
+          "«Publicar en Dropi» se enciende con el producto en bodega, el precio aprobado, 3 fotos y los datos completos. Queda esperando «Aplicar en Dropi»; con su ID pasa solo a Gestión de IDs. Hace falta poder modificar Gestión de IDs Dropi.",
+          "En Drop, Effi, Dunamixfy y Droplatam el sistema todavía no crea productos: «Copiar datos» lleva todo para publicarlo allá. Al leer la plataforma y vincular su ID, sale de aquí.",
+        ],
+      },
+    ],
+  },
+  {
     modulo: "analisis-competencia",
     titulo: "Análisis de competencia",
     ruta: "/analisis-competencia",
@@ -2912,6 +2947,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-30", titulo: "Módulo nuevo: Prepublicación", texto: "En Operaciones › Productos y canales, debajo de Gestión de IDs, salen solos los productos de Compras que vienen en camino o acaban de llegar y todavía no están publicados en la plataforma del país. Ahí se fija y se aprueba el precio (con el costo + 20 %, el fulfillment, la competencia y el margen al momento), se arreglan el nombre, las fotos y los datos, y en Dropi se publica. Con su ID, el producto pasa solo a Gestión de IDs. En Drop, Effi, Dunamixfy y Droplatam se copian los datos para publicarlo allá. Quedan fuera las compras de Insumos, Oficina y las de una tienda. Hace falta la migración 1263.", modulo: "prepublicacion", href: "/prepublicacion" },
   { fecha: "2026-12-30", titulo: "App de deliverys: se actualiza sola", texto: "La app se quedaba con los pedidos de cuando se abrió. Ahora, al volver a ella, pide otra vez la ruta y lee en Monday el tablero de ese delivery. También tiene el botón «Actualizar» arriba, con la hora de la última vez. No hay que reinstalarla ni cerrar sesión. Además, en «Cuentas de repartidores» ya salen los registrados en Control de envíos, para crearle la cuenta a uno nuevo.", modulo: "despacho-ciudad", href: "/repartidor/vista" },
   { fecha: "2026-12-30", titulo: "Generador de videos: aprende de tus anuncios", texto: "Las ideas nuevas usan lo que ya se sabe en Anuncios Meta: qué ángulos, ganchos y formatos vendieron y cuáles no, y los guiones que más vendieron. Se ve en «Lo que sabe», sección «Lo que vende en…».", modulo: "generador-videos", href: "/generador-videos/lo-que-sabe" },
   { fecha: "2026-12-30", titulo: "Scraping de proveedores: los proveedores a la vista, «¿Lo tenemos?» y «A Selección» en cada fila", texto: "Los proveedores que se siguen salen arriba, cada uno con cuántos productos suyos no tenemos: púlsalo para ver solo los suyos. La lista ya no sale vacía cuando falta leerlos: los productos se ven con «Falta actualizar» y un aviso dice desde cuándo. Cada fila dice si ya lo tenemos, comparado con lo mismo que en Selección, con las dos fotos juntas al pulsarlo. Y «A Selección» está en la fila, sin abrir la ficha.", modulo: "scraping-proveedores", href: "/scraping-proveedores" },

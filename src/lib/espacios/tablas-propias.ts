@@ -290,6 +290,8 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "postventa_actividad",
   "postventa_cuentas",
   "postventa_notas",
+  "prepublicaciones",
+  "prepublicaciones_precios",
   "producto_competencia",
   "producto_comprado_como",
   "producto_fichas_ia",

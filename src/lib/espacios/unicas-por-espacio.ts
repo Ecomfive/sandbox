@@ -139,6 +139,8 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   patrones_bancarios: [["pais_id","fragmento"]],
   plataforma_ventas_diarias: [["pais_id","plataforma","producto_id","dia"]],
   postventa_notas: [["monday_id"]],
+  prepublicaciones: [["pais_id","sku_id"]],
+  prepublicaciones_precios: [["prepublicacion_id","plataforma"]],
   productos: [["pais_id","plataforma_id","sku"]],
   proveedor_usuarios: [["usuario_id"]],
   proveedores: [["nombre_en_compras"],["nombre"]],

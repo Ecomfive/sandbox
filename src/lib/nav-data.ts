@@ -131,6 +131,8 @@ const AREAS: NavSection[] = [
       { label: "Gestión de IDs Effi", href: "/publicaciones-effi", frente: "proveeduria", grupo: "Productos y canales" },
       { label: "Gestión de IDs Dunamixfy", href: "/publicaciones-dunamixfy", frente: "proveeduria", grupo: "Productos y canales" },
       { label: "Gestión de IDs Droplatam", href: "/publicaciones-droplatam", frente: "proveeduria", grupo: "Productos y canales" },
+      // Prepublicación (30 dic 2026, pedido de Hernán): lo de Compras que todavía no está publicado; Gestión de IDs es lo ya publicado.
+      { label: "Prepublicación", href: "/prepublicacion", frente: "proveeduria", grupo: "Productos y canales" },
       { label: "Tiendas Shopify", href: "/tienda-tiendas", frente: "tienda", grupo: "Productos y canales" },
       { label: "Compras", href: "/compras", frente: "fulfillment", grupo: "Compras e importación" },
       // Llegadas a puerto (20 nov 2026, pedido de Logística: «solo me aparecen en avisos y las perdería de vista»): la lista que abre «Ver lista» del aviso.

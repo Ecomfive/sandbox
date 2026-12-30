@@ -6,7 +6,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { creditosPorAcabarse } from "@/lib/ia/consumo";
 import { ETIQUETA_PROVEEDOR } from "@/lib/ia/precios";
-import { geminiConectado, generarImagen, modeloImagen } from "@/lib/landings/gemini-api";
+import { geminiConectado, modeloImagen } from "@/lib/landings/gemini-api";
 import { cargarCompetidores, cargarNuestrosEnDropi } from "@/lib/publicaciones/competencia-publicaciones";
 import {
   MAX_FOTOS,
@@ -19,7 +19,6 @@ import {
   pedidoTexto,
   pedidoCorregirTitulos,
   pedidoTitulos,
-  promptFoto,
   type AnalisisIA,
   type ContextoIA,
   type DatosPublicacionIA,
@@ -29,8 +28,8 @@ import {
   type TipoIA,
 } from "@/lib/publicaciones/ia/asistente";
 import { chequearTitulo, correccionesDeAuditoria, reglasParaIA, type ChequeoTitulo, type Ejemplos, type ReglasIA } from "@/lib/publicaciones/ia/criterios";
-import { avisoDeReintento, compararTexto, lineaRiesgosa, normalizarTextos, pedidoLeerTexto, textoLeido } from "@/lib/publicaciones/ia/texto-imagen";
 import { cargarEstilos } from "@/lib/publicaciones/ia/estilos-datos";
+import { generarFotoProducto } from "@/lib/publicaciones/ia/generar-foto";
 import { cargarIndicaciones } from "@/lib/publicaciones/ia/indicaciones-datos";
 import { modeloDeTexto, NOMBRE_PROVEEDOR, pedirIA, proveedorTexto } from "@/lib/publicaciones/ia/proveedor";
 import { notaOptimizacion, revisarPublicacion, type Revision } from "@/lib/publicaciones/optimizacion";
@@ -42,9 +41,7 @@ import { normalizarDatosCrear, type FotoCrear } from "@/lib/publicaciones/crear-
 import { MAX_NOMBRE_DROPI, MIN_DESCRIPCION_DROPI } from "@/lib/publicaciones/dropi-guardado";
 import { ventasDePublicacion } from "@/lib/publicaciones/ventas";
 import { cargarResumenVentas } from "@/lib/publicaciones/ventas-datos";
-import { detectarImagen } from "@/lib/seguridad/imagen";
 import { puedeVerPaisId } from "@/lib/seguridad/pais-acceso";
-import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getPaisActual } from "@/lib/pais";
 
@@ -600,14 +597,6 @@ export async function planearFotosIA(publicacionId: string): Promise<{ error?: s
   return { guardado: { ...ahora(g.id, usuario, modelo), resultado: conUrls(plan) } };
 }
 
-/** Lee la imagen con la IA de texto y comprueba que trae las líneas pedidas bien escritas. null si no se pudo comprobar (sin IA de texto o con error). */
-async function textoBienEscrito(imagen: string, esperados: string[], consumo: ReturnType<typeof consumoDe>): Promise<{ ok: boolean; faltantes: string[] } | null> {
-  if (!(await proveedorTexto())) return null;
-  const r = await pedirIA({ ...pedidoLeerTexto(), imagenes: [imagen] }, false, consumo);
-  if ("error" in r) return null;
-  return compararTexto(esperados, textoLeido(r.texto));
-}
-
 /**
  * Genera con Gemini la foto `indice` de un plan (la reemplaza si ya tenía). Manda la foto del producto como referencia para que
  * salga igual. Se guarda en Storage (wms-productos/publicaciones/<id>/ia/). Tarda de 10 a 60 segundos.
@@ -630,51 +619,19 @@ export async function generarFotoIA(iaId: string, indice: number, textosEditados
   if (!pub.foto_url) return { error: "Ni la publicación ni su producto vinculado tienen foto: agrégala primero en su ficha o en la del producto." };
 
   // El texto de una foto informativa: el que dejó la persona o, si no, el del plan.
-  const textos = normalizarTextos(foto.tipo, Array.isArray(textosEditados) ? textosEditados : (foto.textos ?? []));
-  const riesgosa = lineaRiesgosa(textos);
-  if (riesgosa) return { error: `«${riesgosa}» promete curar, tratar o garantizar algo: escríbelo como apoyo o bienestar.` };
-
-  // La foto del producto como referencia.
-  const referencias: { mime: string; base64: string }[] = [];
-  const d = await descargarPublico(pub.foto_url, 10 * 1024 * 1024);
-  if ("bytes" in d) {
-    const tipo = detectarImagen(d.bytes.slice(0, 64));
-    if (tipo && tipo.tipo !== "image/gif") referencias.push({ mime: tipo.tipo, base64: Buffer.from(d.bytes).toString("base64") });
+  const g = await generarFotoProducto(supabase, {
+    nombre: pub.nombre,
+    fotoUrl: pub.foto_url,
+    foto,
+    textos: Array.isArray(textosEditados) ? textosEditados : (foto.textos ?? []),
+    consumo: (operacion) => consumoDe(operacion, usuario, pub),
+  });
+  if ("error" in g) {
+    if (g.deGemini) await marcarError(iaId, indice, g.error);
+    return { error: g.error };
   }
-  if (!referencias.length) return { error: "No se pudo leer la foto del producto." };
-
-  const { estilos } = await cargarEstilos(supabase);
-  const prompt = promptFoto({ nombre: pub.nombre }, { ...foto, textos }, referencias.length, estilos);
-  const consumo = consumoDe("foto", usuario, pub);
-  const primera = await generarImagen(prompt, referencias, "1:1", consumo);
-  if ("error" in primera) {
-    await marcarError(iaId, indice, primera.error);
-    return { error: primera.error };
-  }
-  const aBytes = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"));
-  let bytes = aBytes(primera.base64);
-  let tipoImg = detectarImagen(bytes.slice(0, 64));
-  if (!tipoImg) return { error: "Gemini devolvió algo que no es una imagen." };
-
-  // Con texto: se lee la imagen y se compara con lo pedido; si salió mal escrito, un segundo intento avisando qué línea falló.
-  let textoOk: boolean | null = null;
-  if (textos.length) {
-    const leer = (base64: string, mime: string) => textoBienEscrito(`data:${mime};base64,${base64}`, textos, consumoDe("foto_texto", usuario, pub));
-    let veredicto = await leer(primera.base64, tipoImg.tipo);
-    if (veredicto && !veredicto.ok) {
-      const segunda = await generarImagen(`${prompt}\n${avisoDeReintento(veredicto.faltantes)}`, referencias, "1:1", consumo);
-      if (!("error" in segunda)) {
-        const bytes2 = aBytes(segunda.base64);
-        const tipo2 = detectarImagen(bytes2.slice(0, 64));
-        if (tipo2) {
-          bytes = bytes2;
-          tipoImg = tipo2;
-          veredicto = await leer(segunda.base64, tipo2.tipo);
-        }
-      }
-    }
-    textoOk = veredicto ? veredicto.ok : null;
-  }
+  const { bytes, textos, textoOk } = g;
+  const tipoImg = { tipo: g.tipo, extension: g.extension };
 
   const ruta = `publicaciones/${pub.id}/ia/${Date.now()}-${foto.tipo}.${tipoImg.extension}`;
   const { error: errorSubida } = await supabase.storage.from(BUCKET).upload(ruta, bytes, { contentType: tipoImg.tipo });

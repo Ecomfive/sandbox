@@ -12,6 +12,7 @@ export const MODULOS_CON_GUIA: Record<string, string> = {
   "/publicaciones-dropi": "publicaciones-dropi",
   "/publicaciones-dunamixfy": "publicaciones-dunamixfy",
   "/publicaciones-droplatam": "publicaciones-droplatam",
+  "/prepublicacion": "prepublicacion",
   "/wms-productos": "wms-productos",
   "/wms-productos-dropi": "wms-productos-dropi",
   "/ventas-dropi": "ventas-dropi",

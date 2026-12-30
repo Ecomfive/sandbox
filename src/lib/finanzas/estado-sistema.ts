@@ -379,6 +379,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1258", que: "Tu Winner: «Ya lo compramos», lo marcado a mano como ya comprado", prueba: { tipo: "columna", nombre: "tuwinner_productos", columna: "comprado_marcado" } },
   { migracion: "1259", que: "Envíos Delivery: el cliente dice otro precio (lo aprueba atención al cliente)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "precio_estado" } },
   { migracion: "1262", que: "Aviso en pantalla cuando la IA de iComfly se queda sin créditos", prueba: { tipo: "check", nombre: "notificaciones_usuario_tipo_check", valor: "ia_icomfly" } },
+  { migracion: "1263", que: "Prepublicación: precio, fotos y datos de lo que viene de Compras antes de publicarlo", prueba: { tipo: "tabla", nombre: "prepublicaciones" } },
   { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 

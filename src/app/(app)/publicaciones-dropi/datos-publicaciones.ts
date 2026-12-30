@@ -3,7 +3,7 @@ import { descontinuadosEnPais } from "@/lib/producto/descontinuado-pais";
 import { after } from "next/server";
 import { tipoSegunDropi } from "@/lib/publicaciones/reservas-dropi";
 import { tareaVisiblePara } from "@/lib/publicaciones/tareas";
-import { accionesPublicacion, BODEGAS_CONOCIDAS_POR_PAIS, enDropi, esBodegaDropi, estaArchivada, necesitaRepublicar, vendePoco } from "@/lib/publicaciones/automatico";
+import { accionesPublicacion, enDropi, estaArchivada, necesitaRepublicar, vendePoco } from "@/lib/publicaciones/automatico";
 import { normalizarDatosCrear, type OpcionesCrear } from "@/lib/publicaciones/crear-dropi";
 import { monedaPublicaciones } from "@/lib/publicaciones/moneda";
 import { cargarCambiosPrecio, cargarCompetidores, cargarNuestrosEnDropi, competidorMasBarato, competidorMinimo, competidoresEquivalentes, ultimoCambioDe } from "@/lib/publicaciones/competencia-publicaciones";
@@ -22,6 +22,7 @@ import { cargarCambiosDropi, cargarPreciosAplicados } from "@/lib/publicaciones/
 import { bodegaDePublicacion, bodegasDelPais, bodegasEnOrden, productoPrincipal, variacionesBajas, type ProductoProveedor } from "@/lib/publicaciones/sincronizar-dropi";
 import { cargarSugerencias } from "@/lib/publicaciones/sugerencias";
 import type { UsuarioActual } from "@/lib/auth";
+import { opcionesParaCrear } from "@/lib/publicaciones/opciones-crear";
 import { ventasDePublicacion } from "@/lib/publicaciones/ventas";
 import { cargarResumenVentas } from "@/lib/publicaciones/ventas-datos";
 import { detectarPack } from "@/lib/publicaciones/vincular";
@@ -35,21 +36,6 @@ const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const idsDropi = (d: Fila) => (String(d.dropi_id ?? "").match(/\d{3,6}/g) ?? []).map(Number);
 
 type Fila = Record<string, unknown> & { id: string };
-
-/** Lo que el formulario de publicar en Dropi puede ofrecer: las categorías de nuestros productos en Dropi y las bodegas del proveedor (no la B280, que es de Dropi). */
-function opcionesParaCrear(productos: Iterable<ProductoProveedor>, codigoPais: string): OpcionesCrear {
-  const categorias = new Set<string>();
-  const bodegas = new Map<number, string>();
-  for (const b of BODEGAS_CONOCIDAS_POR_PAIS[codigoPais.toUpperCase()] ?? []) bodegas.set(b.id, b.nombre);
-  for (const p of productos) {
-    for (const c of p.categorias) if (c.trim()) categorias.add(c.trim());
-    for (const b of p.bodegas) if (!esBodegaDropi(b.id)) bodegas.set(b.id, b.nombre);
-  }
-  return {
-    categorias: [...categorias].sort((a, b) => a.localeCompare(b, "es")),
-    bodegas: [...bodegas].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.id - b.id),
-  };
-}
 
 /**
  * Lo que ya no se marca a mano (21 oct 2026): cómo está en Dropi, si va a Archivados, el Tipo y qué necesita, a partir de las

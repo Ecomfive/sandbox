@@ -242,7 +242,7 @@ test("Operación se reparte en grupos por tipo de trabajo (22 dic 2026; clientes
   assert.deepEqual(
     agruparPaginas(menu.items).map((g) => [g.grupo, g.items.map((i) => i.label)]),
     [
-      ["Productos y canales", ["Producto", "Gestión de IDs", "Tiendas Shopify"]],
+      ["Productos y canales", ["Producto", "Gestión de IDs", "Prepublicación", "Tiendas Shopify"]],
       ["Compras e importación", ["Compras", "Llegadas a puerto"]],
       ["Bodega e inventario", ["Inventario", "Inventario despacho", "Comunicación despacho", "Alertas de inventario", "Bodegas", "Ubicaciones"]],
       ["Clientes de fulfillment", ["Cuentas de clientes"]],

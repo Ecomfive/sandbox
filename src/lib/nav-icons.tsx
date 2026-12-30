@@ -1378,6 +1378,7 @@ export const ICONOS_PAGINA: Record<string, (props: SVGProps<SVGSVGElement>) => R
   "/publicaciones-effi": EffiIcon,
   "/publicaciones-dunamixfy": DunamixfyIcon,
   "/publicaciones-droplatam": DroplatamIcon,
+  "/prepublicacion": BarcoIcon,
   "/productos-test": TestIcon,
   "/filtro-productos": FiltroIcon,
   "/crm-dropshippers": DropshipperIcon,

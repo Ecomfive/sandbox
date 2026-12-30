@@ -113,6 +113,7 @@ test("Estado del sistema: con todas las migraciones corridas, ninguna sale «sin
   if (motivoSalto) return t.skip(motivoSalto);
   // La base local reintenta las que fallan y puede correr la 0382 después de la 1070, que le quita su tipo de aviso: aquí se deja en el orden de producción.
   await db.exec(readFileSync(join(migraciones, "1070_aviso_sku_shopify.sql"), "utf8"));
+  await db.exec(readFileSync(join(migraciones, "1262_aviso_ia_icomfly.sql"), "utf8"));
   const revisar = (pruebas: unknown) => q(`select migracion, ok from fin_estado_migraciones($1::jsonb)`, [JSON.stringify(pruebas)]);
   assert.deepEqual((await revisar(pruebasParaSql())).filter((r) => r.ok !== true).map((r) => r.migracion), []);
   // Un valor parecido o que no está no cuenta: ni en una lista ni entre comillas.
