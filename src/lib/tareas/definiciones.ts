@@ -91,6 +91,12 @@ export function mesesAbiertos(mesEnCurso: string, cerrados: Set<string>, n = 2, 
 /** Tiempo de trabajo de una ejecución: el tope de la función (60 s) menos un margen para guardar el resultado. */
 export const PRESUPUESTO_MS = 45_000;
 
+/**
+ * La de Monday (30 dic 2026): con 45 s la lectura de los tableros se comía todo y la función se cortaba a los 60 s antes de terminar (desde el 29 dic no acababa ninguna: sin copiar
+ * comprobantes, sin cambios y reembolsos a tiempo y sin registro de fin). Sus rutas tienen 300 s; después del límite todavía hace pasos cortos, de ahí el margen.
+ */
+export const PRESUPUESTO_MONDAY_MS = 150_000;
+
 /** ¿Una ejecución sin terminar todavía cuenta como «corriendo»? (después de esto se da por cortada). */
 export const CORRIENDO_MS = 5 * 60_000;
 

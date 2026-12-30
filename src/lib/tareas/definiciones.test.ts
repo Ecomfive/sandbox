@@ -58,3 +58,16 @@ test("cronUtc con día del mes: el informe del día 5 a las 7:00 de Panamá", as
   assert.equal(c(21, 0, [], 5), "0 2 6 * *");
   for (const t of TAREAS_PROGRAMADAS) for (const h of t.horas) assert.equal(h.minuto % 10, 0, `${t.clave}: minutos múltiplos de 10 (Netlify)`);
 });
+
+test("a la tarea de Monday le alcanza el tiempo: su trabajo cabe en la función con margen para lo que hace después", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { CORRIENDO_MS, PRESUPUESTO_MONDAY_MS } = await import("./definiciones");
+  for (const ruta of ["monday", "monday-seguido"]) {
+    const codigo = readFileSync(`src/app/api/cron/${ruta}/route.ts`, "utf8");
+    const tope = Number(/maxDuration = (\d+)/.exec(codigo)?.[1]) * 1000;
+    assert.match(codigo, /presupuestoMs: PRESUPUESTO_MONDAY_MS/);
+    assert.ok(tope - PRESUPUESTO_MONDAY_MS >= 90_000, ruta);
+    // Si la cortan igual, la siguiente (a los 10 minutos o más) no la da por «en curso».
+    assert.ok(tope <= CORRIENDO_MS, ruta);
+  }
+});
