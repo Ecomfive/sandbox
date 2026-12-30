@@ -9,7 +9,9 @@ import { conPrepago } from "./prepagados";
 import { resumenSemana } from "./control-envios";
 import { cargarRevisiones, deliveryDeCourier, filasEnvio } from "./datos-control";
 import { esFranja, esResultado, type LlamadaPedido } from "./llamadas";
-import { esNotaParaEntrega, formasDelPedido, resumenCierre, seccionDe, tituloTienda, type FormaPago, type ResumenCierre, type Seccion } from "./panel-repartidor";
+import { mensajeContacto } from "./mensajes-contacto";
+import { cargarPlantillasContacto } from "./mensajes-contacto-servidor";
+import { esNotaParaEntrega, formasDelPedido, resumenCierre, seccionDe, tipoReparto, tituloTienda, type FormaPago, type ResumenCierre, type Seccion } from "./panel-repartidor";
 import { grupoDeTienda, type GrupoPago } from "./como-pagar";
 import { cargarCuentasPago, usaMiposDe } from "./como-pagar-servidor";
 import { pagosAdelantados } from "@/lib/tienda/adelantado-servidor";
@@ -57,6 +59,8 @@ export interface PedidoRuta {
   revisionFallido: { revision: "aprobado" | "rechazado" | null; motivo: string | null; por: string | null } | null;
   /** «El cliente dice otro precio» (App 5, migración 1259): en revisión, aprobado o no aprobado. null si no se pidió (o sin la migración). */
   precio: PedidoPrecio | null;
+  /** El WhatsApp de contacto ya escrito, con la plantilla de su tienda (30 dic 2026). Lo manda el delivery; nada sale solo. */
+  mensaje: string;
 }
 
 export interface PedidoDeEntrega {
@@ -179,7 +183,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
   const ordenes = [...new Set(pedidoDe.values())];
   const todasOrdenes = [...new Set([...ordenesDe.values()].flat())];
   const hayCompartidas = [...ordenesDe.values()].some((l) => l.length > 1);
-  const [clientes, lineas, notas, etiquetas, cuentasPago, usaMipos, unidades, adelantados] = await Promise.all([
+  const [clientes, lineas, notas, etiquetas, cuentasPago, usaMipos, unidades, adelantados, plantillas] = await Promise.all([
     ordenes.length ? supabase.from("ven_ordenes_clientes").select("orden_id, nombre, telefono, direccion, corregimiento, notas").in("orden_id", ordenes) : { data: [] },
     todasOrdenes.length ? supabase.from("ven_orden_lineas").select("orden_id, linea, producto, cantidad, es_servicio, sku_maestro_id").in("orden_id", todasOrdenes).order("linea") : { data: [] },
     ordenes.length ? supabase.from("ven_orden_notas").select("orden_id, texto, autor, creado_en").in("orden_id", ordenes).order("creado_en", { ascending: false }) : { data: [] },
@@ -188,6 +192,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
     usaMiposDe(supabase, cuenta.courier),
     hayCompartidas ? supabase.from("fin_unidades").select("id, nombre") : { data: [] },
     hayCompartidas ? pagosAdelantados(supabase) : null,
+    cargarPlantillasContacto(supabase),
   ]);
   const clienteDe = new Map(((clientes.data ?? []) as Record<string, unknown>[]).map((c) => [String(c.orden_id), c]));
   const productosDe = new Map<string, string[]>();
@@ -275,6 +280,16 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
           ? { revision: revisiones.get(f.itemId)?.revision ?? null, motivo: revisiones.get(f.itemId)?.motivo ?? null, por: revisiones.get(f.itemId)?.por ?? null }
           : null,
       precio: precioDe.get(f.itemId) ?? null,
+      mensaje: mensajeContacto(plantillas, {
+        cliente: c?.nombre,
+        delivery: cuenta.nombre.split(/\s+/)[0] || cuenta.nombre,
+        tienda: tituloTienda(f.tienda),
+        numero: f.numero ?? "",
+        lineas: (ordenesDe.get(f.itemId) ?? []).flatMap((id) => lineasDe.get(id) ?? []),
+        cobrar: f.porCobrar,
+        // Con el pago sin confirmar, o en un cambio o retiro sin nada que cobrar, el mensaje no dice nada del pago.
+        sinCobro: f.prepago === "espera" || f.prepago === "parte" || (!!tipoReparto(f.formaPago) && !((f.porCobrar ?? 0) > 0)),
+      }),
     };
   });
 

@@ -867,9 +867,17 @@ export function FichaPedidoRepartidor({
           )}
           {tel && (
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setLlamando(true)} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386]">
+              <button type="button" onClick={() => setLlamando(true)} className="col-span-2 flex min-h-12 items-center justify-center rounded-[10px] bg-primario text-[15px] font-bold text-white">
                 Llamar
               </button>
+              {/* El WhatsApp de contacto con la plantilla de la tienda (30 dic 2026, pedido de María José): abre el chat y lo manda el delivery. */}
+              <EnlaceCliente
+                href={conTexto(tel.wa, pedido.mensaje)}
+                nueva
+                className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#dcc6f3] bg-primario-suave text-sm font-semibold text-[#5b2386] no-underline"
+              >
+                WhatsApp
+              </EnlaceCliente>
               {/* «Voy en camino» (4 dic 2026): el WhatsApp ya escrito, desde el WhatsApp del delivery. */}
               <EnlaceCliente
                 href={conTexto(tel.wa, mensajeEnCamino({ cliente: pedido.cliente?.nombre, delivery, tienda: pedido.tiendaTitulo, lineas: pedido.lineas, cobrar: pedido.porCobrar, numero: pedido.numero }))}

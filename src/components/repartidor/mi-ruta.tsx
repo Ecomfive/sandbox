@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
-import { enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/lib/despacho/llamadas";
+import { conTexto, enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/lib/despacho/llamadas";
 import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
 import { coincideBusqueda } from "@/lib/despacho/buscar-pedido";
 import { ActualizarRuta } from "./actualizar-ruta";
 import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
-import { useVistaPanel } from "./vista";
+import { EnlaceCliente, useVistaPanel } from "./vista";
 import { EstadoConexion, NavRepartidor, PastillaEstado, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
 
 /**
@@ -247,8 +247,13 @@ export function MiRuta({
                       Llamar
                     </button>
                   )}
+                  {tel && (
+                    <EnlaceCliente href={conTexto(tel.wa, p.mensaje)} nueva className="flex min-h-8 items-center rounded-lg border border-[#dcc6f3] px-2 py-1 text-xs font-semibold text-primario no-underline">
+                      WhatsApp
+                    </EnlaceCliente>
+                  )}
                   {mapa && (
-                    <a href={mapa} target="_blank" rel="noreferrer" className="rounded-lg border border-[#dcc6f3] px-2 py-1 text-xs font-semibold text-primario no-underline">
+                    <a href={mapa} target="_blank" rel="noreferrer" className="flex min-h-8 items-center rounded-lg border border-[#dcc6f3] px-2 py-1 text-xs font-semibold text-primario no-underline">
                       Mapa
                     </a>
                   )}
