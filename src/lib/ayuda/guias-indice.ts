@@ -66,6 +66,7 @@ export const MODULOS_CON_GUIA: Record<string, string> = {
   "/conciliacion-bancaria": "conciliacion-bancaria",
   "/conciliacion-bancaria/cobros-tiendas": "cobros-tiendas",
   "/conciliacion-bancaria/resumen-ingresos": "cobros-tiendas",
+  "/conciliacion-bancaria/control": "bancos-control",
   "/costos-mercancia": "costos-mercancia",
   "/bienes-de-uso": "bienes-de-uso",
   "/facturas-equipo": "facturas-equipo",

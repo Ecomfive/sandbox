@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { anotarEntradaBancos } from "@/lib/conciliacion/registro-bancos";
 import { BotonPlantilla } from "@/components/importar/boton-plantilla";
 import { redirect } from "next/navigation";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
@@ -16,6 +18,7 @@ export const maxDuration = 120;
 
 export default async function ImportarConciliacionPage() {
   const usuario = await requireModulo("conciliacion-bancaria");
+  after(() => anotarEntradaBancos(usuario, "Importar"));
   // Importar escribe: con solo lectura no se ofrece (las acciones también lo comprueban).
   if (usuario.modulosSoloLectura.includes("conciliacion-bancaria")) redirect("/sin-acceso");
   const { data, error } = await createServiceClient().from("fin_cuentas").select("id, nombre, clase").eq("activo", true).order("nombre");

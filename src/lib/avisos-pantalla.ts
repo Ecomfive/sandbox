@@ -10,11 +10,12 @@
  *  - `novedad`: una novedad de Servientrega en la guía de un pedido de tienda (para las asesoras marcadas; 1 dic 2026).
  *  - `sku_shopify`: lo que el automático de SKU de Shopify une solo o no se atreve a escribir (solo para Jhokser; 22 dic 2026). Migración 1070.
  *  - `ia_icomfly`: la IA de iComfly se quedó sin créditos y el bot dejó de contestar (solo para Jhokser; 30 dic 2026). Migración 1262.
+ *  - `banco`: falta un archivo de los bancos o falló una lectura (a quien se marque en Conciliación bancaria › Control; 30 dic 2026). Migración 1265.
  *  - `seguridad`: login frenado por muchas claves equivocadas, cuenta nueva o alguien más con la edición de Usuarios y roles (para quien
  *    administra Usuarios y roles; seguridad · 19 nov 2026). Solo les sale a `RECIBEN_AVISOS_SEGURIDAD` (4 dic 2026); desde el 14 dic 2026 solo
  *    los intentos de ingreso frenados (`MOTIVOS_QUE_AVISAN`).
  */
-export const TIPOS_CON_AVISO_EN_PANTALLA: readonly string[] = ["llegada", "remision", "adelanto", "seguridad", "novedad", "sku_shopify", "ia_icomfly"];
+export const TIPOS_CON_AVISO_EN_PANTALLA: readonly string[] = ["llegada", "remision", "adelanto", "seguridad", "novedad", "sku_shopify", "ia_icomfly", "banco"];
 
 export const esAvisoDePantalla = (tipo: string): boolean => TIPOS_CON_AVISO_EN_PANTALLA.includes(tipo);
 

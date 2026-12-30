@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { anotarEntradaBancos } from "@/lib/conciliacion/registro-bancos";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -24,6 +26,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function CobrosTiendasPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const usuario = await requireModulo(MODULO_COBROS);
+  after(() => anotarEntradaBancos(usuario, "Cobros de tiendas"));
   const sp = await searchParams;
   const supabase = createServiceClient();
   const [{ tiendas, cuentas }, permitidas] = await Promise.all([tiendasYCuentas(supabase), cargarTiendasPermitidas()]);

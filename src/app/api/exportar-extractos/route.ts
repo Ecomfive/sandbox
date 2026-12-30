@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { registrarAuditoria } from "@/lib/auditoria";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getPaisActual } from "@/lib/pais";
 import { getUsuarioActual } from "@/lib/auth";
@@ -46,6 +47,7 @@ export async function GET() {
     );
   }
 
+  await registrarAuditoria({ accion: "descargar_bancos", entidad: "bancos", detalle: `Extractos de ${pais.codigo}: ${filas.length} filas en CSV` });
   return new NextResponse(lineas.join("\n"), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { anotarEntradaBancos } from "@/lib/conciliacion/registro-bancos";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -13,7 +15,8 @@ export const metadata = { title: "Extractos bancarios" };
 export const dynamic = "force-dynamic";
 
 export default async function ExtractosPage() {
-  await requireModulo("extractos");
+  const usuario = await requireModulo("extractos");
+  after(() => anotarEntradaBancos(usuario, "Extractos"));
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
 

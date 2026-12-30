@@ -73,6 +73,7 @@ export const MODULO_DE_ENTIDAD: Record<string, string> = {
   del_entregas: "deliverys",
   conc_lineas: "conciliacion-bancaria",
   cob_lineas: "cobros-tiendas",
+  bancos: "bancos-control",
   fin_cuentas: "conciliacion-bancaria",
   del_cierres: "deliverys",
   del_repartidores: "deliverys",

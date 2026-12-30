@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { anotarEntradaBancos } from "@/lib/conciliacion/registro-bancos";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
@@ -21,6 +23,7 @@ export const maxDuration = 60;
 // Conciliación bancaria › Resumen de ingresos: lo que el banco respaldó de cada tienda en el mes, contra la Reportería. No va al libro.
 export default async function ResumenIngresosPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const usuario = await requireModulo(MODULO_COBROS);
+  after(() => anotarEntradaBancos(usuario, "Resumen de ingresos"));
   const sp = await searchParams;
   const supabase = createServiceClient();
   const [{ tiendas, cuentas }, permitidas] = await Promise.all([tiendasYCuentas(supabase), cargarTiendasPermitidas()]);

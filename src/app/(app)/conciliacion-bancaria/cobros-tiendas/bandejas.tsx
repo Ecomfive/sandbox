@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { plata } from "@/lib/conciliacion/cobros-tiendas";
 import type { ComprobanteVista, PedidoVista } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { anotarDescargaBancos } from "../registro-actions";
 import { marcarPagadosCobros, releerComprobanteCobro } from "./actions";
 import { claseBoton, EnlacesPedido, ORIGEN_COMPROBANTE, VerComprobante } from "./piezas";
 
@@ -82,6 +83,7 @@ export function PorMarcarPagado({ pedidos, puedeEscribir }: { pedidos: PorPagar[
       )}
       <TablaRep
         clave="por-marcar-pagado"
+        antesDeDescargar={async (formato, n) => (await anotarDescargaBancos("Por marcar Pagado", formato, n)).ok}
         etiqueta="Pedidos por marcar Pagado"
         filas={pedidos}
         columnas={columnas}
@@ -154,7 +156,7 @@ export function ComprobantesSueltos({ sinLeer, sinCobro, puedeEscribir }: { sinL
   return (
     <section className="flex flex-col gap-2">
       <h2 className="m-0 text-base font-semibold">Comprobantes sin su cobro</h2>
-      <TablaRep clave="comprobantes-sin-cobro" etiqueta="Comprobantes sin su cobro" filas={filas} columnas={columnas} llave={(c) => c.id} vacio="" />
+      <TablaRep antesDeDescargar={async (formato, n) => (await anotarDescargaBancos("Comprobantes sin su cobro", formato, n)).ok} clave="comprobantes-sin-cobro" etiqueta="Comprobantes sin su cobro" filas={filas} columnas={columnas} llave={(c) => c.id} vacio="" />
     </section>
   );
 }

@@ -36,7 +36,7 @@ function tipoDeColumna(valores: CeldaCsv[]): "texto" | "entero" | "dinero" | "fe
 }
 
 /** La tabla de las pestañas de la Reportería: paginada, con «Descargar» lo que se ve. */
-export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, extra, alAbrir }: { clave: string; etiqueta: string; filas: T[]; columnas: ColumnaRep<T>[]; llave: (f: T) => string; vacio: string; extra?: ReactNode; /** Pulsar la fila la abre; un botón, un enlace o un campo de adentro hace lo suyo. */ alAbrir?: (f: T) => void }) {
+export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, extra, alAbrir, antesDeDescargar }: { clave: string; etiqueta: string; filas: T[]; columnas: ColumnaRep<T>[]; llave: (f: T) => string; vacio: string; extra?: ReactNode; /** Pulsar la fila la abre; un botón, un enlace o un campo de adentro hace lo suyo. */ alAbrir?: (f: T) => void; /** Se llama antes de descargar; con false no se descarga. */ antesDeDescargar?: (formato: "Excel", filas: number) => Promise<boolean> }) {
   const [pedida, setPedida] = useState(1);
   const [elegidas] = useFilasPorPagina();
   const pagina = calcularPagina(filas.length, tamanoDePagina(elegidas, 50), pedida);
@@ -47,6 +47,7 @@ export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, ex
   async function descargar() {
     setBajando(true);
     try {
+      if (antesDeDescargar && !(await antesDeDescargar("Excel", filas.length))) throw new Error("sin registro");
       const { filasAXlsx } = await import("@/lib/proveedor/excel");
       const datos = filas.map((f) => columnas.map((c) => c.valor(f)));
       const cols = columnas.map((c, i) => ({ titulo: c.titulo, tipo: tipoDeColumna(datos.map((d) => d[i])) }));

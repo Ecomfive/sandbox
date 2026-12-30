@@ -7,7 +7,7 @@ import { BotonFiltros } from "./boton-filtros";
 import { alternarAtajo, atajoActivo, type AtajoFiltro } from "@/lib/tabla/atajos";
 import { PersonaIcon } from "@/lib/nav-icons";
 import { BotonAgrupar, BotonAtajo, BotonCerrados, type IconoComp } from "./botones-vista";
-import { BotonDescargar, type DescargaCompleta } from "./boton-descargar";
+import { BotonDescargar, type AntesDeDescargar, type DescargaCompleta } from "./boton-descargar";
 import { MenuVistas } from "./menu-vistas";
 import type { EstadoTabla } from "@/lib/tabla/vistas";
 import type { ColumnaDef, EstadoColumnas } from "./ganchos";
@@ -32,6 +32,7 @@ export function BarraHerramientas<F>({
   extra,
   descargaCompleta,
   sinDescarga,
+  antesDeDescargar,
   accionPrincipal,
 }: {
   def: DefTabla<F>;
@@ -49,6 +50,8 @@ export function BarraHerramientas<F>({
   descargaCompleta?: DescargaCompleta;
   /** Sin el botón Descargar: el rol de la persona no puede sacar los datos de esta tabla (Usuarios y roles › Afinar). */
   sinDescarga?: boolean;
+  /** Se llama antes de cada descarga; con false no se descarga (`BotonDescargar`). */
+  antesDeDescargar?: AntesDeDescargar;
   /** Botón principal del módulo (p. ej. «+ Agregar»), al final de la derecha, después de Descargar. */
   accionPrincipal?: ReactNode;
 }) {
@@ -135,7 +138,7 @@ export function BarraHerramientas<F>({
           nombreFilas={nombreFilas}
         />
         {columnas && <MenuColumnas columnas={columnas.defs} estado={columnas.estado} alCambiar={columnas.cambiar} />}
-        {!sinDescarga && <BotonDescargar def={def} filas={filasParaDescargar} nombreFilas={nombreFilas} completa={descargaCompleta} />}
+        {!sinDescarga && <BotonDescargar def={def} filas={filasParaDescargar} nombreFilas={nombreFilas} completa={descargaCompleta} antesDeDescargar={antesDeDescargar} />}
         {accionPrincipal}
       </div>
     </div>

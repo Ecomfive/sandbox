@@ -13,6 +13,7 @@ import type { NombreFilas } from "@/lib/tabla/pie";
 import type { FilaLinea } from "@/lib/conciliacion/cargar";
 import { buscarCoincidencias } from "./actions";
 import { BarraLote } from "./barra-lote";
+import { anotarDescargaBancos } from "./registro-actions";
 import { DEF_LINEAS } from "./def-lineas";
 import { FichaLinea } from "./ficha-linea";
 
@@ -151,6 +152,7 @@ export function TablaLineas({
               }
             : undefined
         }
+        antesDeDescargar={async (formato, n) => (await anotarDescargaBancos(`Líneas del banco de ${mes}`, formato, n)).ok}
         ariaLabel="Líneas del banco"
         vacio="No hay líneas del banco en este mes."
       />

@@ -10,7 +10,7 @@ import { notasPie, type NombreFilas } from "@/lib/tabla/pie";
 import type { Grupo } from "@/lib/tabla/vista";
 import { BarraHerramientas } from "./barra-herramientas";
 import type { IconoComp } from "./botones-vista";
-import type { DescargaCompleta } from "./boton-descargar";
+import type { AntesDeDescargar, DescargaCompleta } from "./boton-descargar";
 import { EncabezadoGrupo } from "./encabezado-grupo";
 import {
   claseCeldaCasilla,
@@ -75,6 +75,7 @@ export function TablaDatos<F, C = undefined>({
   paginarSiempre,
   descargaCompleta,
   sinDescarga,
+  antesDeDescargar,
   accionPrincipal,
   seleccion,
   fijarEncabezado,
@@ -128,6 +129,8 @@ export function TablaDatos<F, C = undefined>({
   descargaCompleta?: DescargaCompleta;
   /** Sin el botón Descargar (el rol de la persona no puede sacar los datos de esta tabla). */
   sinDescarga?: boolean;
+  /** Se llama antes de cada descarga; con false no se descarga (`BotonDescargar`). */
+  antesDeDescargar?: AntesDeDescargar;
   /** El botón «Agregar» del módulo (`FichaCrear`), al final de la fila de botones de la barra, junto a Descargar. */
   accionPrincipal?: ReactNode;
   /**
@@ -352,6 +355,7 @@ export function TablaDatos<F, C = undefined>({
         columnas={{ defs: columnas, estado: guardadas, cambiar: cambiarColumnas }}
         descargaCompleta={descargaCompleta}
         sinDescarga={sinDescarga}
+        antesDeDescargar={antesDeDescargar}
         accionPrincipal={accionPrincipal}
       />
       <ContenedorTabla ariaLabel={ariaLabel} aspecto={aspecto} encabezadoFijo={encabezadoFijo} totales={totales}>

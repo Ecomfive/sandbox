@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BarraAvance } from "@/components/ui/barra-avance";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
@@ -9,6 +9,8 @@ import { Ventana } from "@/components/ui/ventana";
 import { COBROS_DESDE, plata, type CuentaCobros } from "@/lib/conciliacion/cobros-tiendas";
 import type { HojaLeida } from "@/lib/conciliacion/leer-excel";
 import { subirLineasCobros, subirReporteCobros } from "./actions";
+import { abrirArchivoDelCorreo, archivosDelCorreo, resolverArchivosDelCorreo, type ArchivoDelCorreo } from "./correo-actions";
+import { claseBoton } from "./piezas";
 
 const LOTE = 400;
 const NOMBRE_FUENTE = { yappy: "Yappy", mipos: "MiPOS", servientrega: "Servientrega" } as const;
@@ -60,6 +62,50 @@ export function SubirArchivos({ cuentas, tiendas, abierto, alCerrar, alTerminar 
   const [leyendo, setLeyendo] = useState(false);
   const [avance, setAvance] = useState<{ hecho: number; total: number } | null>(null);
   const [resultado, setResultado] = useState<string[] | null>(null);
+  const [correo, setCorreo] = useState<ArchivoDelCorreo[]>([]);
+  /** El nombre con que se leyó cada archivo del correo → su id, para sacarlo de la lista al cargarlo. */
+  const [traidos, setTraidos] = useState<ReadonlyMap<string, string>>(new Map());
+
+  useEffect(() => {
+    let vivo = true;
+    archivosDelCorreo().then((l) => vivo && setCorreo(l), () => {});
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  async function traer(lista: readonly ArchivoDelCorreo[]) {
+    setLeyendo(true);
+    const archivos: File[] = [];
+    const nombres = new Map(traidos);
+    const malos: string[] = [];
+    for (const a of lista) {
+      try {
+        const r = await abrirArchivoDelCorreo(a.id);
+        if ("error" in r) throw new Error(r.error);
+        const f = await fetch(r.url);
+        if (!f.ok) throw new Error();
+        // El banco repite el nombre cada día: la fecha en que llegó los distingue.
+        const base = `${a.recibidoEn ? `${a.recibidoEn.slice(8, 10)}-${a.recibidoEn.slice(5, 7)} ` : ""}${a.nombre}`;
+        let nombre = base;
+        for (let i = 2; nombres.has(nombre); i++) nombre = `(${i}) ${base}`;
+        nombres.set(nombre, a.id);
+        archivos.push(new File([await f.blob()], nombre));
+      } catch (e) {
+        malos.push(`${a.nombre}: ${e instanceof Error && e.message ? e.message : "no se pudo traer."}`);
+      }
+    }
+    setTraidos(nombres);
+    await leer(archivos);
+    if (malos.length) setProblemas((p) => [...p, ...malos]);
+    setLeyendo(false);
+  }
+
+  async function descartar(a: ArchivoDelCorreo) {
+    const r = await resolverArchivosDelCorreo([a.id], "descartado").catch(() => ({ error: "No se pudo quitar." }));
+    if (r.error) setProblemas([`${a.nombre}: ${r.error}`]);
+    else setCorreo((l) => l.filter((x) => x.id !== a.id));
+  }
 
   async function leer(archivos: readonly File[]) {
     if (!archivos.length) return;
@@ -115,6 +161,9 @@ export function SubirArchivos({ cuentas, tiendas, abierto, alCerrar, alTerminar 
         }
         lineas.push([`${h.que}: ${h.filas} ${h.filas === 1 ? "fila" : "filas"}`, deBanco ? `${nuevas} nuevas` : "", repetidas ? `${repetidas} ya venían en otro informe` : "", rechazadas ? `${rechazadas} no se pudieron leer` : ""].filter(Boolean).join(", "));
       }
+      const usados = [...new Set(elegidas.map((h) => traidos.get(h.archivo)).filter((x): x is string => !!x))];
+      // Lo cargado ya entró: si esto falla, el archivo sigue en la lista y volver a cargarlo no repite nada.
+      if (usados.length) await resolverArchivosDelCorreo(usados, "cargado").catch(() => null);
       setHojas([]);
       setResultado(null);
       alTerminar();
@@ -144,6 +193,36 @@ export function SubirArchivos({ cuentas, tiendas, abierto, alCerrar, alTerminar 
             className="text-sm file:mr-3 file:min-h-10 file:rounded-md file:border file:border-solid file:border-border-control file:bg-card file:px-3 file:text-sm file:font-medium"
           />
         </label>
+        {correo.some((a) => ![...traidos.values()].includes(a.id)) && (
+          <section aria-label="Llegaron por correo" className="flex flex-col gap-2 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="m-0 text-sm font-medium">Llegaron por correo</h3>
+              <button type="button" disabled={leyendo || !!avance} onClick={() => traer(correo.filter((a) => ![...traidos.values()].includes(a.id)))} className={claseBoton}>
+                Traer todos
+              </button>
+            </div>
+            <ul className="m-0 flex max-h-48 list-none flex-col overflow-y-auto p-0">
+              {correo
+                .filter((a) => ![...traidos.values()].includes(a.id))
+                .map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 first:border-0">
+                    <span className="flex min-w-0 flex-1 basis-48 flex-col">
+                      <span className="truncate text-sm">{a.nombre}</span>
+                      <span className="truncate text-xs text-muted-foreground">{[a.recibidoEn && `${a.recibidoEn.slice(8, 10)}/${a.recibidoEn.slice(5, 7)}`, a.de].filter(Boolean).join(", ")}</span>
+                    </span>
+                    <span className="flex gap-2">
+                      <button type="button" disabled={leyendo || !!avance} onClick={() => traer([a])} aria-label={`Traer ${a.nombre}`} className={claseBoton}>
+                        Traer
+                      </button>
+                      <button type="button" disabled={leyendo || !!avance} onClick={() => descartar(a)} aria-label={`Descartar ${a.nombre}`} className={claseBoton}>
+                        Descartar
+                      </button>
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        )}
         {leyendo && <p role="status" className="m-0 text-sm text-muted-foreground">Leyendo los archivos…</p>}
         {problemas.length > 0 && (
           <ul role="alert" className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-destructive">
