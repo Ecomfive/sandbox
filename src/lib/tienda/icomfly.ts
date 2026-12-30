@@ -21,6 +21,7 @@ import {
 import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
 import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
 import { resumenDeLogs } from "./ia-icomfly";
+import { resumenDeSaldo } from "./saldo-deepseek";
 import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
@@ -447,6 +448,8 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     // Y sin filtro (30 dic 2026): el aviso de créditos de iComfly de esa mañana no salió en «solo errores»; con esto se ve si quedó anotado en los registros completos y cómo.
     const todos = await herramientaIcomfly(supabase, tiendaId, "get_bot_logs", { dias: 2, limite: 50 });
     lineas.push("error" in todos ? `— get_bot_logs sin filtro (2 días): falló (${sinDatos(todos.error).slice(0, 160)})` : `— get_bot_logs sin filtro (2 días): ${resumenDeLogs(todos.datos)}`);
+    // El saldo de DeepSeek (30 dic 2026): lo que de verdad dice si la IA de iComfly se quedó sin créditos. Solo el monto, nunca la llave.
+    lineas.push(`— saldo de DeepSeek: ${await resumenDeSaldo()}`);
   }
   // Leído y no leído (28 dic 2026): nombre, parámetros y descripción, para saber si el conector deja marcar un chat como no leído.
   for (const nombre of funcionesDeLeido(herramientas.map((h) => h.name))) {

@@ -6,7 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { guardarEnLaBase, leerDeLaBase } from "@/lib/compartir-lectura-base";
 import { RECIBEN_AVISOS_SEGURIDAD } from "@/lib/seguridad/avisos-seguridad-reglas";
 import { herramientaIcomfly } from "./icomfly";
-import { analizarLogs, decidirAviso, textoDelAviso, type EstadoDeIa } from "./ia-icomfly";
+import { analizarLogs, decidirAviso, textoDelAviso, textoDelAvisoDeSaldo, type EstadoDeIa, type NivelDeIa } from "./ia-icomfly";
+import { leerSaldoDeepseek } from "./saldo-deepseek";
 
 const PERSONAS_DE_AVISO = ["Jhokser"];
 const UN_ANIO_MS = 365 * 24 * 3_600_000;
@@ -34,21 +35,29 @@ export async function vigilarIaDeIcomfly(supabase: SupabaseClient, tiendas: { id
       }),
     );
     const leidas = lecturas.filter((l) => l.analisis);
-    if (!leidas.length) return `no se pudo leer los errores del bot${lecturas[0]?.error ? `: ${lecturas[0].error}` : ""}`;
+    // El saldo de DeepSeek (si hay llave) es la señal más directa: avisa antes de que se acabe y no depende de lo que anote iComfly.
+    const lectura = await leerSaldoDeepseek();
+    const saldo = lectura.estado === "ok" ? lectura.saldo : null;
+    const saldoNota = lectura.estado === "ok" ? `saldo ${lectura.saldo.texto}` : lectura.estado === "error" ? `saldo: ${lectura.motivo}` : "sin llave de DeepSeek";
+    if (!leidas.length && !saldo) return `no se pudo leer los errores del bot${lecturas[0]?.error ? `: ${lecturas[0].error}` : ""} · ${saldoNota}`;
     const conSenal = leidas.filter((l) => l.analisis?.sinCreditos);
+    const nivel: NivelDeIa | null = conSenal.length > 0 || saldo?.nivel === "agotado" ? "agotado" : saldo?.nivel === "bajo" ? "bajo" : null;
     const previo = await leerDeLaBase<EstadoDeIa>(supabase, CLAVE_ESTADO, UN_ANIO_MS);
-    const d = decidirAviso(previo, conSenal.length > 0, ahora);
+    const d = decidirAviso(previo, nivel !== null, ahora, nivel ?? "agotado");
     await guardarEnLaBase(supabase, CLAVE_ESTADO, d.estado);
-    if (d.avisar) {
+    if (d.avisar && nivel) {
       const ids = await destinatarios(supabase);
-      const t = textoDelAviso(conSenal.map((l) => l.tienda.nombre), conSenal[0]?.analisis?.ejemplo ?? null);
+      // Si lo dice el saldo, el texto es del saldo; si solo lo dicen los errores del bot, el de los errores.
+      const t = saldo && (saldo.nivel === "agotado" || saldo.nivel === "bajo") ? textoDelAvisoDeSaldo(saldo) : textoDelAviso(conSenal.map((l) => l.tienda.nombre), conSenal[0]?.analisis?.ejemplo ?? null);
+      const tienda = conSenal[0]?.tienda ?? tiendas[0];
       if (ids.length)
         await supabase.from("notificaciones_usuario").insert(
-          ids.map((usuario_id) => ({ usuario_id, tipo: "ia_icomfly", titulo: t.titulo, texto: t.texto, href: `/tienda-pedidos/confirmacion/por-atender?tienda=${conSenal[0].tienda.id}`, autor_nombre: "Sistema" })),
+          ids.map((usuario_id) => ({ usuario_id, tipo: "ia_icomfly", titulo: t.titulo, texto: t.texto, href: tienda ? `/tienda-pedidos/confirmacion/por-atender?tienda=${tienda.id}` : "/tienda-pedidos/confirmacion/por-atender", autor_nombre: "Sistema" })),
         );
     }
     const sinLeer = lecturas.length - leidas.length;
-    return `${d.avisar ? "SIN CRÉDITOS: aviso enviado" : conSenal.length ? "sin créditos (ya avisado)" : d.resuelto ? "volvió a responder" : "bien"} · vista en ${conSenal.length} de ${leidas.length} tiendas${sinLeer ? ` · ${sinLeer} sin leer` : ""}`;
+    const estado = d.avisar && nivel ? (nivel === "bajo" ? "POCOS CRÉDITOS: aviso enviado" : "SIN CRÉDITOS: aviso enviado") : nivel ? `${nivel === "bajo" ? "pocos créditos" : "sin créditos"} (ya avisado)` : d.resuelto ? "volvió a responder" : "bien";
+    return `${estado} · ${saldoNota} · errores vistos en ${conSenal.length} de ${leidas.length} tiendas${sinLeer ? ` · ${sinLeer} sin leer` : ""}`;
   } catch (e) {
     return `error: ${e instanceof Error ? e.message.slice(0, 80) : "desconocido"}`;
   }

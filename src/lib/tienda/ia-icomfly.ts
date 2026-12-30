@@ -88,17 +88,63 @@ export interface EstadoDeIa {
   sinCreditos: boolean;
   desde: number | null;
   avisadoEn: number | null;
+  /** «bajo» = quedan pocos créditos; «agotado» = ya no hay. Un estado guardado antes de existir este dato no lo trae. */
+  nivel?: NivelDeIa | null;
 }
 
-/** El aviso se repite cada tanto mientras siga sin créditos (si no lo ven, se vuelve a mostrar). */
-export const REPETIR_AVISO_HORAS = 6;
+export type NivelDeIa = "bajo" | "agotado";
 
-/** Qué hacer con lo que se acaba de leer: avisar la primera vez, repetirlo cada 6 horas mientras siga igual, y dar por resuelto cuando ya no hay señal. */
-export function decidirAviso(previo: EstadoDeIa | null, sinCreditosAhora: boolean, ahora: number): { estado: EstadoDeIa; avisar: boolean; resuelto: boolean } {
-  if (!sinCreditosAhora) return { estado: { sinCreditos: false, desde: null, avisadoEn: null }, avisar: false, resuelto: !!previo?.sinCreditos };
+/** El aviso se repite cada tanto mientras siga sin créditos (si no lo ven, se vuelve a mostrar); si solo quedan pocos, cada día. */
+export const REPETIR_AVISO_HORAS = 6;
+export const REPETIR_AVISO_BAJO_HORAS = 24;
+
+/**
+ * Qué hacer con lo que se acaba de leer: avisar la primera vez, repetirlo cada 6 horas (cada 24 si solo quedan pocos créditos) mientras siga igual, avisar de nuevo cuando pasa de «pocos» a «agotados» y dar
+ * por resuelto cuando ya no hay señal. `nivel` se pasa solo cuando se sabe cuál es (con el saldo de DeepSeek); sin él se toma como agotado.
+ */
+export function decidirAviso(previo: EstadoDeIa | null, sinCreditosAhora: boolean, ahora: number, nivel: NivelDeIa = "agotado"): { estado: EstadoDeIa; avisar: boolean; resuelto: boolean } {
+  if (!sinCreditosAhora) return { estado: { sinCreditos: false, desde: null, avisadoEn: null, nivel: null }, avisar: false, resuelto: !!previo?.sinCreditos };
   const seguia = !!previo?.sinCreditos;
-  const avisar = !seguia || ahora - (previo?.avisadoEn ?? 0) >= REPETIR_AVISO_HORAS * 3_600_000;
-  return { estado: { sinCreditos: true, desde: seguia ? (previo?.desde ?? ahora) : ahora, avisadoEn: avisar ? ahora : (previo?.avisadoEn ?? null) }, avisar, resuelto: false };
+  const empeoro = seguia && previo?.nivel === "bajo" && nivel === "agotado";
+  const horas = nivel === "bajo" ? REPETIR_AVISO_BAJO_HORAS : REPETIR_AVISO_HORAS;
+  const avisar = !seguia || empeoro || ahora - (previo?.avisadoEn ?? 0) >= horas * 3_600_000;
+  return { estado: { sinCreditos: true, desde: seguia ? (previo?.desde ?? ahora) : ahora, avisadoEn: avisar ? ahora : (previo?.avisadoEn ?? null), nivel }, avisar, resuelto: false };
+}
+
+/** Lo que cuesta quedarse sin saldo: con menos de esto se avisa antes de que se acabe (cada moneda con su monto: 5 dólares o 35 yuanes). */
+export const SALDO_BAJO: Record<string, number> = { USD: 5, CNY: 35 };
+
+export interface SaldoDeepseek {
+  nivel: "ok" | NivelDeIa | "desconocido";
+  /** «12.34 USD», sin nada más de la respuesta. */
+  texto: string;
+}
+
+/** Lee la respuesta de `GET /user/balance` de DeepSeek: `{ is_available, balance_infos: [{ currency, total_balance }] }`. Lo que no entiende queda «desconocido»: nunca avisa por eso. */
+export function analizarSaldo(cuerpo: unknown): SaldoDeepseek {
+  if (!esObjeto(cuerpo)) return { nivel: "desconocido", texto: "respuesta sin entender" };
+  const infos = Array.isArray(cuerpo.balance_infos) ? cuerpo.balance_infos.filter(esObjeto) : [];
+  const info = infos.find((i) => i.currency === "USD") ?? infos[0];
+  const total = info ? Number(String(info.total_balance ?? "").replace(",", ".")) : Number.NaN;
+  const moneda = info && typeof info.currency === "string" ? info.currency.toUpperCase().slice(0, 5) : "";
+  const texto = Number.isFinite(total) ? `${total.toFixed(2)} ${moneda}`.trim() : "sin monto";
+  if (cuerpo.is_available === false) return { nivel: "agotado", texto };
+  if (!Number.isFinite(total)) return { nivel: "desconocido", texto };
+  if (total <= 0) return { nivel: "agotado", texto };
+  return { nivel: total < (SALDO_BAJO[moneda] ?? SALDO_BAJO.USD) ? "bajo" : "ok", texto };
+}
+
+/** El texto del aviso cuando lo dice el saldo y no los errores del bot. */
+export function textoDelAvisoDeSaldo(saldo: SaldoDeepseek): { titulo: string; texto: string } {
+  if (saldo.nivel === "agotado")
+    return {
+      titulo: "iComfly: la IA se quedó sin créditos en todas las tiendas",
+      texto: `DeepSeek, el proveedor de IA de iComfly, dice que el saldo es de ${saldo.texto}. Es el mismo para todas las tiendas: el bot ya no contesta y los chats pasan a «requerimiento humano». Recarga el saldo y revisa «Por atender» para responder lo que quedó esperando.`.slice(0, 600),
+    };
+  return {
+    titulo: `iComfly: quedan pocos créditos de IA (${saldo.texto})`,
+    texto: `El saldo de DeepSeek, el proveedor de IA de iComfly, es de ${saldo.texto} y es el mismo para todas las tiendas. Recárgalo antes de que se acabe: sin saldo el bot deja de contestar y los chats pasan a «requerimiento humano».`.slice(0, 600),
+  };
 }
 
 /**
