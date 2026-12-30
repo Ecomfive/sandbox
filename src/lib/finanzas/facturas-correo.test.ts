@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claveServicio, consultaGmail, correoDe, dominioDe, dominioVerificadoDe, htmlATexto, leerMensajeGmail, leerRespuestaCobro, palabraPlan, ritmoDeCobro, sumarMesesDia, suscripcionDelCobro } from "./facturas-correo";
+import {
+  claveServicio,
+  consultaGmail,
+  correoDe,
+  dominioDe,
+  dominioVerificadoDe,
+  htmlATexto,
+  leerMensajeGmail,
+  leerRespuestaCobro,
+  palabraPlan,
+  ritmoDeCobro,
+  sumarMesesDia,
+  suscripcionDelCobro,
+  esLaMismaFactura,
+  serviciosConocidos,
+  textoParaIa,
+} from "./facturas-correo";
 import { firmarStateGmail, leerConfigGmail, leerTokensGmail, urlAutorizacionGmail, variablesGmailFaltantes, verificarStateGmail } from "./facturas-gmail-oauth";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
@@ -178,4 +194,26 @@ test("dominioVerificadoDe: solo la primera Authentication-Results de Gmail, con 
 test("dominioDe: el dominio del correo en minúsculas", () => {
   assert.equal(dominioDe("Stripe <Receipts@Stripe.COM>"), "stripe.com");
   assert.equal(dominioDe("sin correo"), null);
+});
+
+test("el mismo número y monto otro día es otro cobro, no una repetida", () => {
+  const google = "Google Payments <payments-noreply@google.com>";
+  const pago = (fecha: string | null, remitente: string | null = google) => ({ remitente, fecha });
+  // Google Cloud pone el número de la cuenta en todos sus pagos de 100 dólares.
+  assert.equal(esLaMismaFactura(pago("2026-12-28"), pago("2027-01-09")), false);
+  assert.equal(esLaMismaFactura(pago("2026-11-23"), pago("2026-11-25")), false);
+  // La copia que le llegó a otra persona: la misma fecha, o un día de diferencia por la hora.
+  assert.equal(esLaMismaFactura(pago("2026-12-28"), pago("2026-12-28", "otro <X@google.com>")), true);
+  assert.equal(esLaMismaFactura(pago("2026-12-31"), pago("2027-01-01")), true);
+  // Otro remitente, o sin fecha o remitente: ante la duda se guarda y se revisa.
+  assert.equal(esLaMismaFactura(pago("2026-12-28"), pago("2026-12-28", "x@g00gle.com")), false);
+  assert.equal(esLaMismaFactura(pago(null), pago(null)), false);
+  assert.equal(esLaMismaFactura(pago("2026-12-28", null), pago("2026-12-28", null)), false);
+});
+
+test("la IA recibe los nombres de servicio ya guardados, del más usado al menos, y sin ellos el texto no cambia", () => {
+  assert.deepEqual(serviciosConocidos(["Shopify", "Google Cloud", null, "Google Cloud ", ""]), ["Google Cloud", "Shopify"]);
+  const correo = { de: "a@b.co", para: "c@d.co", asunto: "Pago", fecha: null, texto: "hola" };
+  assert.match(textoParaIa(correo, ["Google Cloud", "Shopify"]), /hola\n\n\(Dato del sistema.*Google Cloud · Shopify\./);
+  assert.ok(textoParaIa(correo).endsWith("hola"));
 });

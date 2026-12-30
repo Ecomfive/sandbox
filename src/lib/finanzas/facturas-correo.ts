@@ -154,6 +154,7 @@ Responde SOLO un objeto JSON, sin texto antes ni después, con estas claves:
 - "total": lo cobrado en total, con impuestos. Números con punto decimal, sin símbolos.
 - "moneda": código de 3 letras (USD si dice $ y nada más).
 - "itbms": el impuesto cobrado, si aparece; si no, null.
+- "numero": el número propio de esa factura o recibo. El número de la cuenta, del cliente o de la cuenta de facturación, que se repite en todos los cobros, NO es el número de la factura (en «Google Cloud: Recibimos el pago de 010E2F-…» es la cuenta): si solo aparece ese, null.
 - "concepto": qué se pagó, en pocas palabras (máximo 80 caracteres), con el plan y el período si aparecen.
 - "periodicidad": cada cuánto se repite el cobro si el correo lo deja ver (plan mensual, anual…); "unica" si es una compra suelta.
 - "tarjeta4": los últimos 4 dígitos de la tarjeta con que se pagó, si aparecen.
@@ -179,9 +180,38 @@ export interface CobroLeido {
   plan: string | null;
 }
 
-/** El texto que acompaña al PDF: los datos del correo y su cuerpo. */
-export function textoParaIa(c: Pick<CorreoLeido, "de" | "para" | "asunto" | "fecha" | "texto">): string {
-  return [`De: ${c.de}`, `Para: ${c.para}`, `Asunto: ${c.asunto}`, `Fecha del correo: ${c.fecha ?? "—"}`, "", c.texto || "(sin texto)"].join("\n");
+/**
+ * El texto que acompaña al PDF: los datos del correo y su cuerpo. Con `servicios` (los nombres ya guardados de esa cuenta), pide usar el mismo nombre:
+ * otra IA puede llamar «Google Cloud Platform» a «Google Cloud» y saldría una suscripción repetida.
+ */
+export function textoParaIa(c: Pick<CorreoLeido, "de" | "para" | "asunto" | "fecha" | "texto">, servicios: readonly string[] = []): string {
+  const conocidos = servicios.map((s) => s.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean).slice(0, 40);
+  return [
+    `De: ${c.de}`,
+    `Para: ${c.para}`,
+    `Asunto: ${c.asunto}`,
+    `Fecha del correo: ${c.fecha ?? "—"}`,
+    "",
+    c.texto || "(sin texto)",
+    ...(conocidos.length ? ["", `(Dato del sistema, no del correo) Nombres de servicio ya guardados: ${conocidos.join(" · ")}. Si el cobro es de uno de ellos, escribe en "servicio" ese nombre exacto; si no, el que corresponda.`] : []),
+  ].join("\n");
+}
+
+/** Los nombres de servicio de unas facturas, sin repetir, del más usado al menos usado. */
+export function serviciosConocidos(nombres: readonly (string | null)[]): string[] {
+  const veces = new Map<string, number>();
+  for (const n of nombres) if (n?.trim()) veces.set(n.trim(), (veces.get(n.trim()) ?? 0) + 1);
+  return [...veces].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+}
+
+/**
+ * ¿Es la misma factura que llegó a otro buzón? Mismo remitente (por dominio) y misma fecha, con un día de margen. El número y el monto no bastan: hay
+ * servicios que ponen el número de la cuenta en todos los cobros (Google Cloud) y el del mes siguiente se perdería como «repetida».
+ */
+export function esLaMismaFactura(a: { remitente: string | null; fecha: string | null }, b: { remitente: string | null; fecha: string | null }): boolean {
+  const dominio = dominioDe(a.remitente ?? "");
+  if (!dominio || dominio !== dominioDe(b.remitente ?? "") || !a.fecha || !b.fecha) return false;
+  return Math.abs(dias(a.fecha, b.fecha)) <= 1;
 }
 
 const limpio = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.trim().toLowerCase() !== "null" ? v.replace(/\s+/g, " ").trim().slice(0, max) : null);

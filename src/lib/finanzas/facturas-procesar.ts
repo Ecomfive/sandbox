@@ -18,12 +18,14 @@ import {
   consultaGmail,
   correoDe,
   dominioDe,
+  esLaMismaFactura,
   INSTRUCCIONES_CORREO,
   leerMensajeGmail,
   leerRespuestaCobro,
   MAX_PDF_CORREO,
   MESES_HISTORIAL,
   ritmoDeCobro,
+  serviciosConocidos,
   textoParaIa,
   type CobroLeido,
   type CorreoLeido,
@@ -52,9 +54,9 @@ export function inicioHistorial(hoy = hoyPanama()): string {
 }
 
 /** El mismo correo (y su PDF) leído por OpenAI, para cuando Claude no atiende. Se anota en «Consumo de IA». */
-async function leerConOpenAI(persona: Persona, correo: CorreoLeido, pdf: Buffer | null): Promise<CobroLeido | { error: string }> {
+async function leerConOpenAI(persona: Persona, correo: CorreoLeido, pdf: Buffer | null, servicios: readonly string[]): Promise<CobroLeido | { error: string }> {
   const r = await pedirTexto(
-    { instrucciones: INSTRUCCIONES_CORREO, texto: textoParaIa(correo), imagenes: pdf ? [`data:application/pdf;base64,${pdf.toString("base64")}`] : [] },
+    { instrucciones: INSTRUCCIONES_CORREO, texto: textoParaIa(correo, servicios), imagenes: pdf ? [`data:application/pdf;base64,${pdf.toString("base64")}`] : [] },
     false,
     { operacion: "factura_correo", modulo: "facturas-equipo", usuario: { id: persona.id, nombre: persona.nombre, email: "" } },
   );
@@ -62,11 +64,11 @@ async function leerConOpenAI(persona: Persona, correo: CorreoLeido, pdf: Buffer 
 }
 
 /** La IA lee el correo (y su PDF): si es un cobro y sus datos. Lee Claude; si no está conectado o no atiende (sin saldo, al límite, caído), OpenAI. */
-async function leerConIa(cliente: Anthropic | null, persona: Persona, correo: CorreoLeido, pdf: Buffer | null): Promise<CobroLeido | { error: string }> {
-  if (!cliente) return leerConOpenAI(persona, correo, pdf);
+async function leerConIa(cliente: Anthropic | null, persona: Persona, correo: CorreoLeido, pdf: Buffer | null, servicios: readonly string[]): Promise<CobroLeido | { error: string }> {
+  if (!cliente) return leerConOpenAI(persona, correo, pdf, servicios);
   const contenido: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (pdf) contenido.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.toString("base64") } });
-  contenido.push({ type: "text", text: `${textoParaIa(correo)}\n\n---\n${INSTRUCCIONES_CORREO}` });
+  contenido.push({ type: "text", text: `${textoParaIa(correo, servicios)}\n\n---\n${INSTRUCCIONES_CORREO}` });
   try {
     // Si el modelo declina por sus filtros de seguridad, la API responde con otro modelo en la misma llamada (`fallbacks`).
     const r = await cliente.beta.messages.create({
@@ -82,7 +84,7 @@ async function leerConIa(cliente: Anthropic | null, persona: Persona, correo: Co
     return leerRespuestaCobro(texto);
   } catch (e) {
     const sinConexion = e instanceof Anthropic.APIConnectionError && !(e instanceof Anthropic.APIConnectionTimeoutError);
-    if ((sinConexion || (e instanceof Anthropic.APIError && claudeNoAtiende(e.status ?? 0, e.message))) && openaiConectado(await credenciales())) return leerConOpenAI(persona, correo, pdf);
+    if ((sinConexion || (e instanceof Anthropic.APIError && claudeNoAtiende(e.status ?? 0, e.message))) && openaiConectado(await credenciales())) return leerConOpenAI(persona, correo, pdf, servicios);
     if (e instanceof Anthropic.AuthenticationError) return { error: "La clave de Anthropic no es válida." };
     if (e instanceof Anthropic.RateLimitError) return { error: "Demasiadas lecturas seguidas: espera un momento." };
     if (e instanceof Anthropic.APIError) return { error: `La lectura falló (${e.status ?? "sin respuesta"}).` };
@@ -182,13 +184,16 @@ export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Pers
     const pendientes = ids.filter((id) => !yaVistos.has(id));
     const tanda = pendientes.slice(0, porTanda);
     const cliente = env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+    // Los nombres ya usados en esa cuenta, para que la IA no llame distinto al mismo servicio. Si no se pueden leer, se sigue sin ellos.
+    const previas = tanda.length ? await supabase.from("fac_facturas").select("servicio").eq("correo_cuenta", c.correo).neq("estado", "descartada").order("creado_en", { ascending: false }).limit(500) : null;
+    const servicios = serviciosConocidos(((previas?.data ?? []) as { servicio: string | null }[]).map((f) => f.servicio));
     const res: ResultadoLectura = { revisados: 0, encontradas: 0, registradasSolas: 0, quedan: pendientes.length - tanda.length, avisos: [] };
 
     const unCorreo = async (id: string) => {
       const correo = leerMensajeGmail(await traerMensaje(token, id));
       if (!correo) return;
       const pdf = await pdfDelCorreo(token, correo);
-      const cobro = await leerConIa(cliente, persona, correo, pdf?.bytes ?? null);
+      const cobro = await leerConIa(cliente, persona, correo, pdf?.bytes ?? null, servicios);
       if ("error" in cobro) {
         res.avisos.push(`«${correo.asunto.slice(0, 60)}»: ${cobro.error}`);
         return; // no se marca visto: se reintenta en la próxima tanda
@@ -232,12 +237,12 @@ async function guardarFactura(
   pdf: { bytes: Buffer; nombre: string } | null,
 ): Promise<"nueva" | "sola" | "repetida" | { error: string }> {
   const clave = claveServicio(cobro.servicio ?? cobro.proveedor);
-  // La misma factura puede llegar a dos personas (copia): mismo servicio, número, monto y dominio del remitente. Sin comparar el
+  const fecha = cobro.fecha ?? correo.fecha?.slice(0, 10) ?? null;
+  // La misma factura puede llegar a dos personas (copia): mismo servicio, número, monto, fecha y dominio del remitente. Sin comparar el
   // remitente, un correo falso con el número de una factura real futura haría que la real se descarte como «repetida».
-  const dominio = dominioDe(correo.de);
   if (clave && cobro.numero) {
-    const { data: iguales } = await supabase.from("fac_facturas").select("remitente").eq("clave_servicio", clave).eq("numero", cobro.numero).eq("total", cobro.total).limit(20);
-    if ((iguales ?? []).some((x) => dominioDe(String(x.remitente ?? "")) === dominio)) return "repetida";
+    const { data: iguales } = await supabase.from("fac_facturas").select("remitente, fecha").eq("clave_servicio", clave).eq("numero", cobro.numero).eq("total", cobro.total).order("creado_en", { ascending: false }).limit(50);
+    if (((iguales ?? []) as { remitente: string | null; fecha: string | null }[]).some((x) => esLaMismaFactura(x, { remitente: correo.de, fecha }))) return "repetida";
   }
   const cuenta = correoDe(correo.para) ?? correoCuenta;
   const sus = await suscripcionDe(supabase, cobro, cuenta.endsWith("@ecomfive.io") ? cuenta : correoCuenta, persona);
@@ -261,7 +266,7 @@ async function guardarFactura(
       servicio: cobro.servicio ?? cobro.proveedor,
       clave_servicio: clave,
       proveedor: cobro.proveedor,
-      fecha: cobro.fecha ?? correo.fecha?.slice(0, 10) ?? null,
+      fecha,
       total: cobro.total,
       moneda: cobro.moneda,
       itbms: cobro.itbms,
