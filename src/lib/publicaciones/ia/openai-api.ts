@@ -52,5 +52,5 @@ export async function pedirTexto(entrada: EntradaTexto, buscar = true, consumo?:
   const respuesta = extraerRespuesta(json);
   // Si la API respondió, se cobró aunque lo que devolvió no sirva.
   await anotar(usoDeRespuesta(json), !("error" in respuesta), "error" in respuesta ? respuesta.error : undefined);
-  return respuesta;
+  return "error" in respuesta ? respuesta : { ...respuesta, modelo };
 }

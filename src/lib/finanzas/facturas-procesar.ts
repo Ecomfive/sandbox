@@ -7,6 +7,8 @@ import { credenciales } from "@/lib/espacios/credenciales";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hoyPanama } from "@/lib/af4/fecha";
+import { claudeNoAtiende } from "@/lib/publicaciones/ia/anthropic";
+import { openaiConectado, pedirTexto } from "@/lib/publicaciones/ia/openai-api";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
 import { BUCKET_COMPROBANTES, registrarArchivo } from "./comprobantes-servidor";
@@ -49,8 +51,19 @@ export function inicioHistorial(hoy = hoyPanama()): string {
   return f.toISOString().slice(0, 10);
 }
 
-/** La IA lee el correo (y su PDF): si es un cobro y sus datos. */
-async function leerConIa(cliente: Anthropic, correo: CorreoLeido, pdf: Buffer | null): Promise<CobroLeido | { error: string }> {
+/** El mismo correo (y su PDF) leído por OpenAI, para cuando Claude no atiende. Se anota en «Consumo de IA». */
+async function leerConOpenAI(persona: Persona, correo: CorreoLeido, pdf: Buffer | null): Promise<CobroLeido | { error: string }> {
+  const r = await pedirTexto(
+    { instrucciones: INSTRUCCIONES_CORREO, texto: textoParaIa(correo), imagenes: pdf ? [`data:application/pdf;base64,${pdf.toString("base64")}`] : [] },
+    false,
+    { operacion: "factura_correo", modulo: "facturas-equipo", usuario: { id: persona.id, nombre: persona.nombre, email: "" } },
+  );
+  return "error" in r ? r : leerRespuestaCobro(r.texto);
+}
+
+/** La IA lee el correo (y su PDF): si es un cobro y sus datos. Lee Claude; si no está conectado o no atiende (sin saldo, al límite, caído), OpenAI. */
+async function leerConIa(cliente: Anthropic | null, persona: Persona, correo: CorreoLeido, pdf: Buffer | null): Promise<CobroLeido | { error: string }> {
+  if (!cliente) return leerConOpenAI(persona, correo, pdf);
   const contenido: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (pdf) contenido.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.toString("base64") } });
   contenido.push({ type: "text", text: `${textoParaIa(correo)}\n\n---\n${INSTRUCCIONES_CORREO}` });
@@ -68,6 +81,8 @@ async function leerConIa(cliente: Anthropic, correo: CorreoLeido, pdf: Buffer | 
     const texto = r.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
     return leerRespuestaCobro(texto);
   } catch (e) {
+    const sinConexion = e instanceof Anthropic.APIConnectionError && !(e instanceof Anthropic.APIConnectionTimeoutError);
+    if ((sinConexion || (e instanceof Anthropic.APIError && claudeNoAtiende(e.status ?? 0, e.message))) && openaiConectado(await credenciales())) return leerConOpenAI(persona, correo, pdf);
     if (e instanceof Anthropic.AuthenticationError) return { error: "La clave de Anthropic no es válida." };
     if (e instanceof Anthropic.RateLimitError) return { error: "Demasiadas lecturas seguidas: espera un momento." };
     if (e instanceof Anthropic.APIError) return { error: `La lectura falló (${e.status ?? "sin respuesta"}).` };
@@ -152,7 +167,8 @@ export interface ResultadoLectura {
 export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Persona, conexionId: string, porTanda = POR_TANDA): Promise<ResultadoLectura | { error: string }> {
   const cfg = configGmail();
   if (!cfg) return { error: "Falta configurar la conexión con Google (variables GMAIL_* y FACTURAS_TOKEN_KEY)." };
-  if (!(await credenciales()).ANTHROPIC_API_KEY) return { error: "La lectura con IA está apagada: falta ANTHROPIC_API_KEY." };
+  const env = await credenciales();
+  if (!env.ANTHROPIC_API_KEY && !openaiConectado(env)) return { error: "La lectura con IA está apagada: falta ANTHROPIC_API_KEY u OPENAI_API_KEY." };
   const c = await leerConexionGmail(supabase, persona.id, conexionId);
   if (!c) return { error: "Ese correo ya no está conectado." };
   if ("error" in c) return c;
@@ -165,14 +181,14 @@ export async function leerTandaDeCorreos(supabase: SupabaseClient, persona: Pers
     const yaVistos = new Set((vistos.data ?? []).map((v) => v.gmail_id));
     const pendientes = ids.filter((id) => !yaVistos.has(id));
     const tanda = pendientes.slice(0, porTanda);
-    const cliente = new Anthropic();
+    const cliente = env.ANTHROPIC_API_KEY ? new Anthropic() : null;
     const res: ResultadoLectura = { revisados: 0, encontradas: 0, registradasSolas: 0, quedan: pendientes.length - tanda.length, avisos: [] };
 
     const unCorreo = async (id: string) => {
       const correo = leerMensajeGmail(await traerMensaje(token, id));
       if (!correo) return;
       const pdf = await pdfDelCorreo(token, correo);
-      const cobro = await leerConIa(cliente, correo, pdf?.bytes ?? null);
+      const cobro = await leerConIa(cliente, persona, correo, pdf?.bytes ?? null);
       if ("error" in cobro) {
         res.avisos.push(`«${correo.asunto.slice(0, 60)}»: ${cobro.error}`);
         return; // no se marca visto: se reintenta en la próxima tanda

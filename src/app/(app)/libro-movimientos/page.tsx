@@ -10,6 +10,7 @@ import { hoyPanama, leerPeriodo, mesCorto, mesMedio, sumarMeses, ultimosMeses } 
 import { dineroKpi, entero } from "@/lib/af4/formato";
 import { calcularVariacion } from "@/lib/af4/variacion";
 import { requireModulo } from "@/lib/auth";
+import { openaiConectado } from "@/lib/publicaciones/ia/openai-api";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { SIN_TIENDA, filtrarUnidades } from "@/lib/finanzas/tiendas-permitidas";
 import { UNIDAD_SIN_ASIGNAR } from "@/lib/finanzas/libro-excel";
@@ -96,6 +97,7 @@ export default async function LibroMovimientosPage({
   searchParams: Promise<{ [k: string]: string | string[] | undefined }>;
 }) {
   const usuario = await requireModulo("libro-movimientos");
+  const env = await credenciales();
   const supabase = createServiceClient();
   const { periodo, mes, mov } = await searchParams;
   const meses = ultimosMeses(hoyPanama(), 12);
@@ -286,7 +288,7 @@ export default async function LibroMovimientosPage({
         mes={elegido}
         abrirInicial={mesMovimiento === elegido ? movPedido : null}
         puedeEscribir={!usuario.modulosSoloLectura.includes("libro-movimientos")}
-        iaDisponible={!!(await credenciales()).ANTHROPIC_API_KEY}
+        iaDisponible={!!env.ANTHROPIC_API_KEY || openaiConectado(env)}
       />
     </Pagina>
   );

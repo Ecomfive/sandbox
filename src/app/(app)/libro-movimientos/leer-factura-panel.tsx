@@ -36,9 +36,9 @@ interface Datos {
 const botonBarra = `inline-flex min-h-8 items-center gap-1.5 !rounded-md border border-border bg-card px-2.5 text-sm font-medium hover:bg-muted ${anilloFoco}`;
 
 /**
- * «Leer factura»: se sube un PDF o una foto, la API de Anthropic lee proveedor, RUC, fecha, monto e ITBMS, el sistema
+ * «Leer factura»: se sube un PDF o una foto, la IA (Claude, o OpenAI si Claude no atiende) lee proveedor, RUC, fecha, monto e ITBMS, el sistema
  * sugiere la tienda y el tipo, y la persona revisa todo antes de guardar. La factura queda como comprobante del
- * movimiento. Sin `ANTHROPIC_API_KEY` el panel lo avisa y no hace nada.
+ * movimiento. Sin ninguna de las dos claves el panel lo avisa y no hace nada.
  */
 export function LeerFacturaPanel({ disponible, tiendas, tipos, cuentas, mes }: { disponible: boolean; tiendas: Opcion[]; tipos: Opcion[]; cuentas: Opcion[]; mes: string }) {
   const router = useRouter();
@@ -152,7 +152,7 @@ export function LeerFacturaPanel({ disponible, tiendas, tipos, cuentas, mes }: {
           {!disponible && (
             <p role="alert" className="flex items-center gap-2 text-sm">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
-              La lectura de facturas está apagada: falta configurar ANTHROPIC_API_KEY en el servidor.
+              La lectura de facturas está apagada: falta configurar ANTHROPIC_API_KEY u OPENAI_API_KEY en el servidor.
             </p>
           )}
           {disponible && paso === "elegir" && (

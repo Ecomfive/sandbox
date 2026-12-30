@@ -63,8 +63,18 @@ export function usoDeMensaje(json: unknown): UsoTexto {
   return { tokensEntrada: entero(u.input_tokens), tokensSalida: entero(u.output_tokens), busquedas: entero(herramientas.web_search_requests) };
 }
 
+/** La cuenta se quedó sin saldo o llegó a su tope de gasto: la API lo dice con un 400, no con un 429. */
+const sinSaldo = (mensaje: string) => /credit balance|billing|usage limits?/i.test(mensaje);
+
+/**
+ * ¿Claude no puede atender a nadie ahora (sin saldo, clave rechazada, al límite o caído)? Entonces lo hace OpenAI. Un pedido mal armado o una
+ * respuesta que no sirve no cuentan: con otra IA no se arreglan.
+ */
+export const claudeNoAtiende = (codigo: number, mensaje: string): boolean => [401, 402, 403, 429].includes(codigo) || codigo >= 500 || sinSaldo(mensaje);
+
 /** Un error de la API en palabras de quien usa el sistema. */
 export function mensajeErrorClaude(codigo: number, mensaje: string): string {
+  if (sinSaldo(mensaje)) return "La cuenta de Claude no tiene saldo: revisa la facturación.";
   if (codigo === 401 || /invalid x-api-key|authentication/i.test(mensaje)) return "La clave de Claude no es válida.";
   if (codigo === 403) return "Claude rechazó la clave: revisa que tenga permiso para este modelo.";
   if (codigo === 404 || /model/i.test(mensaje) && /not.?found|does not exist/i.test(mensaje)) return "El modelo de Claude no está disponible para esta clave (se cambia con ANTHROPIC_MODEL).";
