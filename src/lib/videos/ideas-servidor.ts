@@ -5,6 +5,7 @@ import { costoTexto } from "@/lib/ia/precios";
 import { leerReferencia, sumarProductoShopify, urlProductoShopify } from "@/lib/landings/landing";
 import { descargarPublico } from "@/lib/seguridad/url-externa";
 import { ESQUEMA_IDEAS, leerIdeas, pedidoIdeas, textosDePagina, type EstiloParaIdeas, type FichaProducto, type Idea } from "./ideas";
+import type { VentasParaIdeas } from "./aprendido";
 import { clienteClaude, mensajeDeError, SIN_CLAVE } from "./nube";
 import { limpio } from "./videos";
 
@@ -14,7 +15,7 @@ const NO_ES_PRODUCTO = /captcha|just a moment|un momento|access denied|acceso de
 const NAVEGADOR = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36", accept: "text/html,*/*" };
 
 /** Hasta `cuantas` ideas que se pueden hacer. Si varias no sirven, pide otra vez solo las que faltan. Devuelve también lo que costó. */
-export async function pensarIdeas(d: { ficha: FichaProducto; cuantas: number; estilos: EstiloParaIdeas[]; reglas: string[]; guiones?: string[]; evitar: string[]; consumo: ContextoConsumo }): Promise<{ ideas: Idea[]; costoUsd: number; error?: string }> {
+export async function pensarIdeas(d: { ficha: FichaProducto; cuantas: number; estilos: EstiloParaIdeas[]; reglas: string[]; guiones?: string[]; ventas?: VentasParaIdeas | null; evitar: string[]; consumo: ContextoConsumo }): Promise<{ ideas: Idea[]; costoUsd: number; error?: string }> {
   const cliente = await clienteClaude();
   if (!cliente) return { ideas: [], costoUsd: 0, error: SIN_CLAVE };
   const ideas: Idea[] = [];
