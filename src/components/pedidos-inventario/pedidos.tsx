@@ -1249,7 +1249,7 @@ function FilasInventario({
             <span className="flex flex-col gap-1 rounded-md bg-muted p-1.5 text-xs">
               ¿Devolver lo recibido a su bodega?
               <span className="flex gap-1">
-                <button type="button" disabled={ocupado} onClick={() => { setDevolviendo(null); correr(() => deshacerEntregaItemPedido(p.id, it.id)); }} className={`${PRINCIPAL} min-h-7 px-2 text-xs`}>
+                <button type="button" disabled={ocupado} onClick={() => { setDevolviendo(null); correr(() => deshacerEntregaItemPedido(p.id, it.id, "inventario")); }} className={`${PRINCIPAL} min-h-7 px-2 text-xs`}>
                   Sí, devolver
                 </button>
                 <button type="button" disabled={ocupado} onClick={() => setDevolviendo(null)} className={`${SECUNDARIO} min-h-7 px-2 text-xs`}>
@@ -1262,7 +1262,7 @@ function FilasInventario({
               <button
                 type="button"
                 disabled={ocupado || !anterior}
-                onClick={() => (e === "recibido" ? setDevolviendo(it.id) : e === "entregado" ? correr(() => deshacerEntregaItemPedido(p.id, it.id)) : correr(() => marcarEnProcesoItems(p.id, [it.id], false)))}
+                onClick={() => (e === "recibido" ? setDevolviendo(it.id) : e === "entregado" ? correr(() => deshacerEntregaItemPedido(p.id, it.id, "inventario")) : correr(() => marcarEnProcesoItems(p.id, [it.id], false)))}
                 title={anterior ? `Volver a «${anterior}»` : "Ya está en el primer estado"}
                 aria-label={anterior ? `Volver ${it.producto} a «${anterior}»` : `${it.producto} ya está en el primer estado`}
                 className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-primario/30 bg-card text-base text-primario hover:bg-primario-suave disabled:opacity-35 ${anilloFoco}`}

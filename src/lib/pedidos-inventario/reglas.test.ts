@@ -307,3 +307,11 @@ test("el error que se muestra cuando una acción se puede hacer desde inventario
   // Ninguno de los dos módulos: el de inventario, como antes.
   assert.equal(errorDeLosDosLados(SIN_ACCESO_AL_MODULO, SIN_ACCESO_AL_MODULO, util), SIN_ACCESO_AL_MODULO);
 });
+
+test("el aviso cuando despacho deshace una recepción dice que el producto sigue entregado", () => {
+  const a = avisoPedido({ numero: 21, items: 1 }, "Yiletsi", "recepcion_deshecha", "Plantillas Azules");
+  assert.match(a.titulo, /despacho deshizo una recepción/);
+  assert.match(a.texto, /Plantillas Azules/);
+  assert.match(a.texto, /Sigue entregado/);
+  assert.doesNotMatch(a.titulo, /En proceso/);
+});

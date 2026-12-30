@@ -656,7 +656,7 @@ async function entregarProducto(u: UsuarioActual, id: string, itemId: string, pa
  * La flecha ↶ de un producto entregado (27 nov 2026). Si despacho todavía no lo recibió, solo se borra la entrega (no se había movido inventario) y vuelve a «En proceso».
  * Si ya lo recibió, lo entregado regresa a su bodega con un traslado de reversa por cada bodega (despacho tiene que tener todavía esas unidades) y, si el pedido estaba cerrado, vuelve a «En proceso».
  */
-export async function deshacerEntregaItemPedido(id: string, itemId: string): Promise<Resultado> {
+export async function deshacerEntregaItemPedido(id: string, itemId: string, desde?: unknown): Promise<Resultado> {
   const hacer = async (u: UsuarioActual, lado: "inventario" | "despacho"): Promise<Resultado> => {
     if (!ES_UUID(id) || !ES_UUID(itemId)) return { error: "Producto no válido." };
     const supabase = createServiceClient();
@@ -673,9 +673,11 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
     const destinoId = p.bodega_destino_id as string;
     if (!(await puedeVerBodega(supabase, u.paisesPermitidos, destinoId))) return { error: "No tienes acceso al país de ese pedido." };
     const n = numeroPedido(p.numero as number);
-    const { data: todos } = await supabase.from("despacho_pedidos_inventario_envios").select("id, bodega_id, cantidad_recibida, traslado_id, traslado:wms_traslados(numero)").eq("item_id", it.id);
+    const { data: todos } = await supabase.from("despacho_pedidos_inventario_envios").select("id, bodega_id, cantidad_enviada, cantidad_recibida, traslado_id, traslado:wms_traslados(numero)").eq("item_id", it.id);
     const sinRecibir = (todos ?? []).filter((e) => !e.traslado_id);
     if (sinRecibir.length && p.estado !== "recibido") {
+      // Deshacer lo que inventario entregó es de inventario (30 dic 2026): despacho solo devuelve lo que ya recibió.
+      if (lado === "despacho") return { error: "Ese producto todavía no lo has recibido: quien deshace lo entregado es inventario. Si llegó distinto, corrígelo en «Corregir lo que llegó»." };
       const { data: tomado } = await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: null }).eq("id", it.id).not("cantidad_entregada", "is", null).select("id");
       if (!tomado?.length) return { error: "Ese producto ya no está entregado: recarga la página." };
       await supabase.from("despacho_pedidos_inventario_envios").delete().in("id", sinRecibir.map((e) => e.id as string));
@@ -691,6 +693,10 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
 
     const { data: tomado } = await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: null }).eq("id", it.id).not("cantidad_entregada", "is", null).select("id");
     if (!tomado?.length) return { error: "Ese producto ya no está entregado: recarga la página." };
+    // Si lo devuelve despacho (30 dic 2026, pedido de Dinora vía Jhokser), el producto sigue «Entregado» por inventario y despacho solo vuelve a confirmar lo que llegó: lo entregado y
+    // su confirmación se conservan y solo se quita el traslado. Si lo devuelve inventario, vuelve a «En proceso» (la entrega se borra) para entregarlo otra vez.
+    const conservar = lado === "despacho";
+    const enviadas = (todos ?? []).reduce((t, x) => t + Number(x.cantidad_enviada ?? 0), 0);
     const reversas: string[] = [];
     for (const [i, e] of lineas.entries()) {
       const tr = (Array.isArray(e.traslado) ? e.traslado[0] : e.traslado) as { numero: number } | null;
@@ -698,13 +704,15 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
       const { data: rev, error } = await supabase.rpc("wms_crear_traslado", { p_desde: destinoId, p_hacia: e.bodega_id, p_items: [{ sku: it.sku_id, cantidad: Number(e.cantidad_recibida) }], p_notas: `Reversa de ${original} · ${n} (entrega deshecha)`, p_usuario: u.id, p_nombre: nombreDe(u) });
       if (error || !rev) {
         // Lo que ya se devolvió queda devuelto; el producto sigue recibido con lo que falta devolver.
-        await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: lineas.slice(i).reduce((t, x) => t + Number(x.cantidad_recibida), 0) }).eq("id", it.id);
+        await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: conservar ? enviadas : lineas.slice(i).reduce((t, x) => t + Number(x.cantidad_recibida), 0) }).eq("id", it.id);
         const msg = error?.message ?? "";
         return { error: msg && msg.length < 220 && !/wms_crear_traslado/.test(msg) ? `No se pudo devolver: ${msg}` : "No se pudo hacer el traslado de reversa." };
       }
       reversas.push(numeroTraslado((rev as { numero: number }).numero));
-      await supabase.from("despacho_pedidos_inventario_envios").delete().eq("id", e.id as string);
+      if (conservar) await supabase.from("despacho_pedidos_inventario_envios").update({ traslado_id: null }).eq("id", e.id as string);
+      else await supabase.from("despacho_pedidos_inventario_envios").delete().eq("id", e.id as string);
     }
+    if (conservar) await supabase.from("despacho_pedidos_inventario_items").update({ cantidad_entregada: enviadas }).eq("id", it.id);
     let reabierto = false;
     if (p.estado !== "en_proceso") {
       const { data: c } = await supabase
@@ -715,18 +723,20 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
         .select("id");
       reabierto = p.estado === "recibido" && !!c?.length;
     }
-    await registrarAuditoria({ accion: "deshacer_entrega_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» volvió a En proceso; ${total.toLocaleString("es-PA")} de vuelta a su bodega (${reversas.join(", ")})` });
+    await registrarAuditoria({ accion: "deshacer_entrega_producto_pedido_inventario", entidad: "despacho_pedidos_inventario", entidadId: id, detalle: `${n}: «${it.producto}» volvió a ${conservar ? "Entregado (recepción deshecha por despacho)" : "En proceso"}; ${total.toLocaleString("es-PA")} de vuelta a su bodega (${reversas.join(", ")})` });
     // A la otra parte: si lo devuelve inventario, a quien lo pidió (en «Productos nuevos», a despacho); si lo devuelve despacho, a quien lo atendía en inventario.
     if (reabierto) {
-      const aviso = avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), "entrega_reabierta", it.producto);
+      const aviso = avisoPedido({ numero: p.numero as number, items: 1 }, nombreDe(u), conservar ? "recepcion_deshecha" : "entrega_reabierta", it.producto);
       if (lado === "inventario") await avisar(supabase, await receptores(supabase, id, p.pedido_por as string), u, aviso, "/inventario-despacho/solicitudes");
       else await avisar(supabase, [p.responsable_id as string | null, ...(await quienesAtienden(supabase))], u, aviso, "/inventario-pedidos-despacho");
     }
     revalidatePath("/inventario");
     revalidatePath("/inventario/traslados");
-    return { ok: true, mensaje: `«${it.producto}» volvió a «En proceso»: ${reversas.join(", ")} lo devolvió a su bodega.` };
+    return { ok: true, mensaje: conservar ? `«${it.producto}» volvió a «Entregado»: ${reversas.join(", ")} lo devolvió a su bodega. Confirma lo que llegó y vuelve a recibirlo.` : `«${it.producto}» volvió a «En proceso»: ${reversas.join(", ")} lo devolvió a su bodega.` };
   };
-  // Desde el 29 dic 2026 también despacho (que confirma y puede descubrir un error), no solo inventario.
+  // Desde el 29 dic 2026 también despacho (que confirma y puede descubrir un error), no solo inventario. La pantalla dice desde qué lado se pulsa (30 dic 2026): cada lado hace lo suyo.
+  if (desde === "despacho") return conPermiso(MODULO_DESPACHO, (u) => hacer(u, "despacho"));
+  if (desde === "inventario") return conPermiso(MODULO_INVENTARIO, (u) => hacer(u, "inventario"));
   const deInventario = await conPermiso(MODULO_INVENTARIO, (u) => hacer(u, "inventario"));
   if ("ok" in deInventario) return deInventario;
   const deDespacho = await conPermiso(MODULO_DESPACHO, (u) => hacer(u, "despacho"));
