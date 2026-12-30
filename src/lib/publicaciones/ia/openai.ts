@@ -36,7 +36,7 @@ export interface Fuente {
   titulo: string;
 }
 
-export type RespuestaTexto = { texto: string; fuentes: Fuente[]; /** Todas las páginas que vio al buscar, citadas o no (solo si las hay). */ consultadas?: string[] } | { error: string };
+export type RespuestaTexto = { texto: string; fuentes: Fuente[]; /** El modelo que contestó (con el respaldo puede no ser el esperado). */ modelo?: string; /** Todas las páginas que vio al buscar, citadas o no (solo si las hay). */ consultadas?: string[] } | { error: string };
 
 /** `consultadas` para la respuesta: solo direcciones web, sin repetir; nada si no vio ninguna. */
 export function conConsultadas(urls: unknown[]): { consultadas?: string[] } {

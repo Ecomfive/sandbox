@@ -7,7 +7,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { destinatarios } from "@/lib/compras/sin-stock-datos";
-import { pedirIAEn } from "@/lib/publicaciones/ia/proveedor";
+import { pedirClaudeConRespaldo } from "@/lib/publicaciones/ia/proveedor";
 import { calcularAvisos, ETIQUETA_NIVEL, leerParametros, resumenSinIA, type Aviso, type Parametros } from "./avisos";
 import { cargarDatosPais, diasEntre, hoyPanama, type PaisAgente } from "./datos";
 import { cambioDeAviso, type Nivel } from "./motor";
@@ -48,9 +48,9 @@ async function resumirConIA(pais: string, avisos: Aviso[], evaluados: number): P
     cotizaciones_abiertas: a.cotizaciones.length,
     sugerido: a.sugerido,
   }));
-  const r = await pedirIAEn(
-    "anthropic",
+  const r = await pedirClaudeConRespaldo(
     { instrucciones: INSTRUCCIONES_IA, texto: JSON.stringify({ pais, productos_con_ventas_revisados: evaluados, avisos: datos, avisos_totales: avisos.length }), imagenes: [] },
+    false,
     { operacion: "agente-compras", modulo: "compras" },
     "analisis",
   );

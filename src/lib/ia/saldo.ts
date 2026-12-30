@@ -156,6 +156,8 @@ export const ETIQUETA_OPERACION: Record<string, string> = {
   busqueda_imagen: "Búsqueda por imagen",
   actividad_cliente_completo: "Análisis completo del cliente (WhatsApp)",
   actividad_cliente: "Actividad del cliente (WhatsApp)",
+  factura_correo: "Facturas del equipo (correos)",
+  leer_factura: "Leer factura (Libro de movimientos)",
   comprobante_cobro: "Comprobantes de cobros de tiendas",
   direccion_pedido: "Dirección de un pedido de tienda",
   ficha_producto: "Ficha de producto para asesoras",

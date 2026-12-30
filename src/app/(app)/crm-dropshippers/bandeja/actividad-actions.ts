@@ -278,7 +278,7 @@ async function analizarChat(supabase: Supabase, u: UsuarioActual, id: string, li
       mensajes: porDia.get(a.dia)?.mensajes.length ?? 0,
       firma: porDia.get(a.dia)?.firma ?? "",
       version: VERSION_ANALISIS,
-      modelo,
+      modelo: r.modelo ?? modelo,
       analizado_por: u.nombre || u.email,
       analizado_en: new Date().toISOString(),
     }));
@@ -319,7 +319,7 @@ async function analizarPerfil(supabase: Supabase, u: UsuarioActual, id: string):
   const perfil = normalizarPerfil(r.texto);
   if (!perfil) return { error: "La IA no devolvió un análisis completo que se pueda guardar. Vuelve a intentarlo." };
   const { error } = await supabase.from("whatsapp_actividad_cliente").upsert(
-    { conversacion_id: id, datos: perfil, dias_analizados: g.filas.length, modelo: (await modeloDeTexto("crm")), analizado_por: u.nombre || u.email, analizado_en: new Date().toISOString() },
+    { conversacion_id: id, datos: perfil, dias_analizados: g.filas.length, modelo: r.modelo ?? (await modeloDeTexto("crm")), analizado_por: u.nombre || u.email, analizado_en: new Date().toISOString() },
     { onConflict: "conversacion_id" },
   );
   if (error) return { error: error.code === "42P01" ? "Falta correr la migración 0187 (análisis completo del cliente)." : "No se pudo guardar el análisis completo." };

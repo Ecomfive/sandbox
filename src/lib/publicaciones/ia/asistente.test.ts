@@ -127,6 +127,8 @@ test("Claude: el pedido lleva la búsqueda y las fotos; la respuesta junta los b
   assert.ok("error" in extraerMensaje({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }));
   assert.match(mensajeErrorClaude(401, ""), /clave/);
   assert.match(mensajeErrorClaude(429, "Your credit balance is too low"), /saldo/);
+  // Así lo dice la API de verdad: con un 400.
+  assert.match(mensajeErrorClaude(400, "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."), /no tiene saldo/);
 });
 
 test("el JSON se saca aunque venga con cercas o texto alrededor", () => {
