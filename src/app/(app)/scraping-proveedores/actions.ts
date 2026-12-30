@@ -9,7 +9,7 @@ import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { motivoYaVisto } from "@/lib/scraping/cruces";
 import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import type { CruceGuardado } from "@/lib/testing/cruce";
-import { cargarIndicesCruce } from "@/lib/testing/cruce-datos";
+import { cargarIndicesCruce, cargarIndiceSeleccion } from "@/lib/testing/cruce-datos";
 import { sincronizarReferentes } from "@/lib/scraping/sincronizar-referentes";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -162,7 +162,7 @@ export async function enviarASeleccion(ids: string[], esOtro = false): Promise<{
   const nuevos = (prods ?? []).filter((p) => numeros[p.id] === undefined);
   if (!nuevos.length) return { numeros };
 
-  const [{ porUsd }, indices, { data: paises }] = await Promise.all([tasasUsd(supabase), cargarIndicesCruce(supabase), supabase.from("paises").select("id, codigo")]);
+  const [{ porUsd }, indices, enCurso, { data: paises }] = await Promise.all([tasasUsd(supabase), cargarIndicesCruce(supabase), cargarIndiceSeleccion(supabase), supabase.from("paises").select("id, codigo")]);
   const paisId = new Map((paises ?? []).map((p) => [String(p.codigo).toLowerCase(), p.id]));
   const filas = [];
   let frenado: string | null = null;
@@ -172,6 +172,11 @@ export async function enviarASeleccion(ids: string[], esOtro = false): Promise<{
     const visto = yaTuvimos(p.nombre, p.foto_huella, indices.base) ?? yaTuvimos(p.nombre, null, indices.registrados);
     if (visto && esOtro !== true) {
       frenado = motivoYaVisto(visto);
+      continue;
+    }
+    const otraFuente = esOtro === true ? null : yaTuvimos(p.nombre, null, enCurso.indice);
+    if (otraFuente) {
+      frenado = `Ya está en Selección (${otraFuente.detalle}): «${otraFuente.nombre}».`;
       continue;
     }
     const cruce: CruceGuardado | null = visto ? { otro: { nombres: [visto.nombre], por: usuario.nombre || usuario.email, por_id: usuario.id, en: new Date().toISOString() } } : null;

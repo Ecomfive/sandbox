@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { indexar, type IndiceReferencias } from "@/lib/scraping/cruces";
 import { cargarOtrasReferencias, cargarReferencias } from "@/lib/scraping/referencias";
 import type { FotoLeida } from "@/lib/tuwinner/foto-leida";
 import { cruzar, sinReferencias, type Cruce, type CruceGuardado, type IndicesCruce } from "./cruce";
@@ -21,6 +22,16 @@ export interface CruceDeFila {
 export async function cargarIndicesCruce(supabase: SupabaseClient): Promise<IndicesCruce> {
   const [base, otras] = await Promise.all([cargarReferencias(supabase), cargarOtrasReferencias(supabase)]);
   return { base, ...otras };
+}
+
+/** Lo que ya está en Selección sin descartar, venga de donde venga: para que otra fuente no mande el mismo producto dos veces (30 dic 2026). */
+export async function cargarIndiceSeleccion(supabase: SupabaseClient): Promise<{ indice: IndiceReferencias; fotos: Map<string, string> }> {
+  const { data } = await supabase.from("wms_seleccion_productos").select("id, numero, nombre, foto_url").neq("estado", "descartado").limit(1000);
+  const filas = data ?? [];
+  return {
+    indice: indexar(filas.map((f) => ({ tipo: "test" as const, id: f.id as string, nombre: f.nombre as string, huella: null, detalle: `SEL-${String(f.numero).padStart(4, "0")}` }))),
+    fotos: new Map(filas.filter((f) => /^https:\/\//.test((f.foto_url as string | null) ?? "")).map((f) => [f.id as string, f.foto_url as string])),
+  };
 }
 
 /** Lo que cada fila ya creó por su cuenta (su test y el SKU de ese test) y su propia marca de Tu Winner no cuentan como «ya lo tenemos». */

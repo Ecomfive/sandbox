@@ -264,7 +264,7 @@ function FilaProducto({
           <CeldaNuestro f={f} puedeEscribir={puedeEscribir} enviando={enviando} alEnviarOtro={puedeEnviar ? () => alEnviar(true) : undefined} alMarcar={alMarcar} />
         </div>
         {puedeEscribir && (
-          <div className={`flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-col lg:items-start ${ANCHO_ACCIONES}`}>
+          <div className={`flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-col lg:items-start lg:py-2 ${ANCHO_ACCIONES}`}>
             {(puedeEnviar || f.seleccion) && <BotonASeleccion f={f} enviando={enviando} alEnviar={() => alEnviar(false)} />}
             {!f.seleccion && (f.recomendacion !== "tenemos" || f.marcado) && <BotonYaLoTenemos fila={f} compacto alCambiar={alMarcar} />}
           </div>
