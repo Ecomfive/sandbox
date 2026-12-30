@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diaLargo, diasDeLaSemana, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago } from "./panel-repartidor";
+import { diaLargo, diasDeLaSemana, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, repartidoresParaCuenta, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago } from "./panel-repartidor";
 
 test("pestañas de Mi ruta: recolectado y sin estado van en ruta", () => {
   assert.equal(seccionDe(null), "ruta");
@@ -96,4 +96,8 @@ test("con el pago en espera, o sin poder leerlo, no se entrega con ninguna forma
   assert.equal(bloqueoPorPago("todo", true), null);
   assert.equal(bloqueoPorPago(null, false), null);
   assert.equal(bloqueoPorPago("parte", false), null);
+});
+
+test("a un repartidor registrado en Control de envíos se le puede crear cuenta aunque no esté en la lista de Monday", () => {
+  assert.deepEqual(repartidoresParaCuenta(["YOSELYN VIAÑA", "ANA PEREZ"], ["Yoselyn  Viaña", "LUIS MORA", "luis mora", "CARLOS RUIZ", ""]), ["YOSELYN VIAÑA", "ANA PEREZ", "CARLOS RUIZ", "LUIS MORA"]);
 });
