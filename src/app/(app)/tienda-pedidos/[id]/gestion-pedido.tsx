@@ -1,6 +1,7 @@
 "use client";
 
 import { PAIS_DE_DROP } from "@/lib/plataformas";
+import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { Pastilla } from "@/components/panel/piezas-panel";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -409,6 +410,11 @@ export function GestionPedido({
             ? "La espera se levanta al acreditar: cuando veas el dinero en el banco, pulsa «Acreditar y levantar la espera»."
             : "La espera la levanta Conciliación (quien edita Cobros de tiendas) cuando ve el dinero en el banco; ya tiene el aviso."}
           {pagadoShopify && " En Shopify ya dice «Pagado», pero eso no alcanza para despacharlo."}
+          {finanzas && (
+            <Link href={`/conciliacion-bancaria/cobros-tiendas?ver=adelantados&pedido=${ordenId}`} className="mt-2 flex min-h-9 w-fit items-center rounded-md border border-primario/40 px-3 text-[13px] font-semibold text-primario no-underline hover:bg-primario-suave">
+              Ver en Cobros de tiendas
+            </Link>
+          )}
         </p>
       )}
 

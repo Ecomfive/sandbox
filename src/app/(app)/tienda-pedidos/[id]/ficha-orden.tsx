@@ -1,7 +1,7 @@
 "use client";
 
 import { formatoFecha } from "@/lib/dia-panama";
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { claseThLista, claseTdLista, Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco } from "@/components/ui/field";
@@ -424,6 +424,12 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
   const cambiosActivos = (orden.cambios ?? []).filter((c) => c.estadoBase !== "cancelado");
 
   const ir = (id: string) => document.getElementById(`${id}-${orden.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // El aviso de un pago por adelantado abre la ficha en su comprobante (`?ver=comprobantes`, 30 dic 2026).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("ver") !== "comprobantes") return;
+    const t = setTimeout(() => document.getElementById(`comprobantes-${orden.id}`)?.scrollIntoView({ block: "start" }), 300);
+    return () => clearTimeout(t);
+  }, [orden.id]);
   async function copiarDatos() {
     const texto = [cliente?.nombre, telefono, [cliente?.corregimiento, zona].filter(Boolean).join(", "), cliente?.direccion, cliente?.notas].filter(Boolean).join("\n");
     try {

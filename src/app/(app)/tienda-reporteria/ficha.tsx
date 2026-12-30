@@ -17,7 +17,7 @@ import { NOMBRE_METODO, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
 import { MARCAS, ORIGENES, RESPONSABLES, type MarcaPago, type Responsable } from "@/lib/reporteria/cobros";
 import { CICLOS, type GrupoCiclo } from "@/lib/reporteria/ciclo";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
-import { comoTexto, EDITABLES_FICHA, nombreDeCampo } from "@/lib/reporteria/editables";
+import { CAMPOS_DE_COSTO, comoTexto, EDITABLES_FICHA, nombreDeCampo } from "@/lib/reporteria/editables";
 import { TIPOS_SALIDA } from "@/lib/reporteria/salidas";
 import type { PedidoRep } from "@/lib/reporteria/tipos";
 import { acreditarPedidoRep, crearObservacionRep, detallePedidoRep, editarPedidoRep, resolverObservacionRep, type DetalleRep } from "./actions";
@@ -80,7 +80,7 @@ function Recorrido({ p }: { p: PedidoRep }) {
   );
 }
 
-function Editar({ p, alTerminar }: { p: PedidoRep; alTerminar: () => void }) {
+function Editar({ p, conCostos, alTerminar }: { p: PedidoRep; conCostos: boolean; alTerminar: () => void }) {
   const [columna, setColumna] = useState(EDITABLES_FICHA[0].columna as string);
   const campo = EDITABLES_FICHA.find((e) => e.columna === columna)!;
   const actual = p.manual[campo.columna];
@@ -109,7 +109,7 @@ function Editar({ p, alTerminar }: { p: PedidoRep; alTerminar: () => void }) {
         <label className="flex flex-col gap-1">
           <span className={labelClass}>Dato</span>
           <select className={fieldClass} value={columna} onChange={(e) => elegir(e.target.value)}>
-            {EDITABLES_FICHA.map((e) => (
+            {EDITABLES_FICHA.filter((e) => conCostos || !CAMPOS_DE_COSTO.has(e.columna)).map((e) => (
               <option key={e.columna} value={e.columna}>
                 {e.etiqueta}
               </option>
@@ -325,7 +325,7 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
           )}
         </div>
       </div>
-      {panel === "editar" && <Editar p={p} alTerminar={releer} />}
+      {panel === "editar" && <Editar p={p} conCostos={conCostos} alTerminar={releer} />}
       {panel === "acreditar" && <Acreditar p={p} alTerminar={releer} />}
       <Recorrido p={p} />
 

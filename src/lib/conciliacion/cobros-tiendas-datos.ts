@@ -7,7 +7,7 @@ import { sinDuplicados } from "@/lib/despacho/etiquetas";
 import { nombreRepartidor, tituloTienda } from "@/lib/despacho/panel-repartidor";
 import { formaDePago } from "@/lib/monday/columnas";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
-import { COBROS_DESDE, cruzar, cuentasDeCobros, tiendasDeCuenta, type CuentaCobros, type Cierre, type ClaveCuenta, type CobroInforme, type Comprobante, type Cruce, type Entrada, type Lectura, type LineaBanco, type Metodo, type Pedido, type PedidoCobrado, type Resultado } from "./cobros-tiendas";
+import { COBROS_DESDE, cruzar, cuentasDeCobros, tiendasDeCuenta, type CuentaCobros, type Cierre, type ClaveCuenta, type CobroInforme, type Comprobante, type Cruce, type Entrada, type EntregaEfectivo, type Lectura, type LineaBanco, type Metodo, type Pedido, type PedidoCobrado, type Resultado } from "./cobros-tiendas";
 import { sinRepetir, type CobroLeido } from "./leer-excel";
 import { resumirIngresos, type ResumenIngresos } from "./resumen-ingresos";
 
@@ -160,6 +160,41 @@ async function leerCierres(supabase: SupabaseClient, tiendas: readonly TiendaCob
         };
       });
   });
+}
+
+/** Lo entregado en efectivo en esos días, de esas tiendas y sin cobrar todavía en otra línea del banco. */
+export async function leerEfectivo(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], desde: string, hasta: string): Promise<EntregaEfectivo[]> {
+  const [filas, consolidado, { data: deliverys }] = await Promise.all([
+    traerTodasLasFilas<Fila>((a, b) =>
+      supabase
+        .from("mon_despachos")
+        .select(`${COLUMNAS_DESPACHO}, otras_ordenes`)
+        .eq("clase", "ciudad")
+        .eq("estado", "ENTREGADO")
+        .is("archivado_en", null)
+        .gte("fecha_despacho", desde)
+        .lte("fecha_despacho", hasta)
+        .order("item_id")
+        .range(a, b) as unknown as PromiseLike<{ data: Fila[] | null; error: unknown }>,
+    ),
+    tableroConsolidado(supabase),
+    supabase.from("despacho_deliverys").select("nombre, couriers").limit(500),
+  ]);
+  const varias = new Set(filas.filter((f) => ((f.otras_ordenes as string[] | null) ?? []).length).map((f) => String(f.item_id)));
+  // Un delivery con varios nombres (Deimibel y sus zonas) deposita junto.
+  const nombreDe = new Map((deliverys ?? []).flatMap((d) => ((d.couriers as string[] | null) ?? []).map((c) => [nombreRepartidor(c), String(d.nombre)] as const)));
+  const suyas = sinDuplicados(filas.map((f) => aFila(f, "ciudad")), consolidado).filter((f) => [null, "efectivo"].includes(formaDePago(f.formaPago)) && f.courier && tiendas.some((t) => t.nombre === tituloTienda(f.tienda)));
+  const ids = suyas.map((f) => f.ordenId).filter((x): x is string => !!x);
+  const cobrados = new Set((await porTrozos<{ orden_id: string }>(ids, (t) => supabase.from("cob_pedidos").select("orden_id").in("orden_id", t).order("orden_id"))).map((x) => x.orden_id));
+  return suyas
+    .filter((f) => !f.ordenId || !cobrados.has(f.ordenId))
+    .map((f) => ({
+      repartidor: nombreDe.get(nombreRepartidor(f.courier)) ?? String(f.courier).replace(/\s+/g, " ").trim(),
+      dia: String(f.dia).slice(0, 10),
+      tienda: tituloTienda(f.tienda),
+      numero: f.ordenId && !varias.has(f.itemId) ? sinAlmohadilla(f.numero) : null,
+      cobrado: num(f.cobrado ?? f.porCobrar),
+    }));
 }
 
 // ── Encontrar los comprobantes ───────────────────────────────────────────────

@@ -8,7 +8,8 @@ import { useToast } from "@/components/ui/toast";
 import { NOMBRE_METODO, plata, TIPOS_INGRESO, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
 import type { ComprobanteVista, LineaVista } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { RESPONSABLES } from "@/lib/reporteria/cobros";
-import { ajustarCobro, conciliarCobroAMano, desconciliarCobro, elegirDeudoraCobro, observarCobro, otroIngresoCobro, volverACruzarCobro } from "./actions";
+import { ajustarCobro, conciliarCobroAMano, desconciliarCobro, elegirDeudoraCobro, observarCobro, otroIngresoCobro, revisarPedidosCobro, volverACruzarCobro, type PedidoPorConfirmar } from "./actions";
+import { gruposDe, PedidosPorTienda, textoDeGrupos, type GrupoTienda } from "./pedidos-por-tienda";
 import { claseBoton, EnlacesPedido, EstadoLinea, ORIGEN_COMPROBANTE, VerComprobante } from "./piezas";
 
 type Forma = "mano" | "ajuste" | "observacion" | "otro" | "desconciliar" | null;
@@ -38,6 +39,9 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
   const [error, setError] = useState<string | null>(null);
   const [diferencia, setDiferencia] = useState<number | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // «Conciliar a mano» (30 dic 2026): la tienda se elige, y antes de confirmar se ven los pedidos y la suma contra lo que entró.
+  const [grupos, setGrupos] = useState<GrupoTienda[]>([]);
+  const [revision, setRevision] = useState<{ pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number } | null>(null);
   const router = useRouter();
   const { mostrarToast } = useToast();
   const hecha = l.estado === "conciliado" || l.estado === "otro_ingreso";
@@ -48,6 +52,8 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
 
   const abrir = (f: Forma) => {
     setForma((antes) => (antes === f ? null : f));
+    if (f === "mano") setGrupos(gruposDe(l.pedidos, l.tienda));
+    setRevision(null);
     setError(null);
     setDiferencia(null);
   };
@@ -71,15 +77,28 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
     }
   }
 
+  async function revisar() {
+    if (grupos.some((g) => g.numeros.trim() && !g.tienda)) return setError("Elige la tienda de los pedidos.");
+    setEnviando(true);
+    setError(null);
+    const r = await revisarPedidosCobro(l.id, textoDeGrupos(grupos)).catch(() => ({ error: "Se cortó la conexión. Vuelve a intentarlo." }));
+    setEnviando(false);
+    if ("error" in r) return setError(r.error);
+    setRevision(r);
+  }
+
   function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "");
-    if (forma === "mano") void mandar(() => conciliarCobroAMano(l.id, v("pedidos"), v("motivo"), diferencia !== null), "Línea conciliada a mano.", true);
+    if (forma === "mano") {
+      if (!revision) return void revisar();
+      void mandar(() => conciliarCobroAMano(l.id, textoDeGrupos(grupos), v("motivo"), revision.diferencia !== 0 || diferencia !== null), "Línea conciliada a mano.", true);
+    }
     if (forma === "ajuste") void mandar(() => ajustarCobro(l.id, v("motivo")), "Línea conciliada con el ajuste.", true);
     if (forma === "otro") void mandar(() => otroIngresoCobro(l.id, v("tipo"), v("tienda"), v("motivo")), "Quedó como otro ingreso.");
     if (forma === "desconciliar") void mandar(() => desconciliarCobro(l.id, v("motivo")), "Línea desconciliada: sus pedidos vuelven a «no acreditado».");
-    if (forma === "observacion") void mandar(() => observarCobro(l.id, v("pedido"), v("responsable"), v("texto")), "Observación guardada. Se sigue en la Reportería.");
+    if (forma === "observacion") void mandar(() => observarCobro(l.id, `${v("pedido")} ${v("tienda")}`, v("responsable"), v("texto")), "Observación guardada. Se sigue en la Reportería.");
   }
 
   const boton = (f: Exclude<Forma, null>, texto: string) => (
@@ -216,12 +235,20 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
             {hecha && boton("desconciliar", "Desconciliar")}
           </div>
           {forma && (
-            <form key={forma} onSubmit={enviar} onChange={() => forma === "mano" && diferencia !== null && setDiferencia(null)} className="flex flex-col gap-3 rounded-lg border border-border p-3">
+            <form key={forma} onSubmit={enviar} className="flex flex-col gap-3 rounded-lg border border-border p-3">
               {forma === "mano" && (
-                <label className="flex flex-col gap-1">
-                  <span className={labelClass}>Pedidos</span>
-                  <textarea name="pedidos" required rows={2} defaultValue={l.pedidos.map((p) => `${p.numero} ${p.tienda}`).join(", ")} placeholder="148734, 2174" className={fieldClass} />
-                </label>
+                <PedidosPorTienda
+                  lineaId={l.id}
+                  grupos={grupos}
+                  tiendas={tiendas}
+                  revision={revision}
+                  entro={l.monto}
+                  alCambiar={(g) => {
+                    setGrupos(g);
+                    setRevision(null);
+                    setError(null);
+                  }}
+                />
               )}
               {forma === "ajuste" && (
                 <>
@@ -258,10 +285,19 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
               )}
               {forma === "observacion" ? (
                 <>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="flex flex-col gap-1">
+                      <span className={labelClass}>Tienda</span>
+                      <select name="tienda" required defaultValue={l.pedidos.length === 1 ? l.pedidos[0].tienda : (tiendas.find((t) => t.nombre === l.tienda)?.nombre ?? "")} className={fieldClass}>
+                        <option value="" disabled>Elige</option>
+                        {tiendas.map((t) => (
+                          <option key={t.id}>{t.nombre}</option>
+                        ))}
+                      </select>
+                    </label>
                     <label className="flex flex-col gap-1">
                       <span className={labelClass}>Pedido</span>
-                      <input name="pedido" required defaultValue={l.pedidos.length === 1 ? `${l.pedidos[0].numero} ${l.pedidos[0].tienda}` : ""} placeholder="148734" className={fieldClass} />
+                      <input name="pedido" required defaultValue={l.pedidos.length === 1 ? l.pedidos[0].numero : ""} placeholder="148734" className={fieldClass} />
                     </label>
                     <label className="flex flex-col gap-1">
                       <span className={labelClass}>Responsable</span>
@@ -278,7 +314,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
                     <textarea name="texto" required minLength={3} maxLength={1000} rows={3} className={fieldClass} />
                   </label>
                 </>
-              ) : (
+              ) : forma === "mano" && !revision ? null : (
                 motivo
               )}
               {forma === "desconciliar" && l.pedidos.some((p) => p.pagado) && <p className="m-0 text-sm">Los que ya están «Pagado» en Shopify siguen así: allá no se puede quitar.</p>}
@@ -293,7 +329,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
                   Cancelar
                 </button>
                 <Button type="submit" disabled={enviando}>
-                  {enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : { mano: "Conciliar", ajuste: Math.round(l.monto * 100) === Math.round(esperado * 100) ? "Confirmar" : "Aceptar el ajuste", otro: "Guardar", observacion: "Guardar", desconciliar: "Desconciliar" }[forma]}
+                  {enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : { mano: !revision ? "Ver los pedidos" : revision.diferencia ? "Conciliar con esa diferencia" : "Conciliar", ajuste: Math.round(l.monto * 100) === Math.round(esperado * 100) ? "Confirmar" : "Aceptar el ajuste", otro: "Guardar", observacion: "Guardar", desconciliar: "Desconciliar" }[forma]}
                 </Button>
               </div>
             </form>

@@ -5,6 +5,7 @@ import { getUsuarioActual, requireModulo, requirePanel, type UsuarioActual } fro
 import { diaEnPanama } from "@/lib/dia-panama";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { filtrarUnidades } from "@/lib/finanzas/tiendas-permitidas";
+import { veCostosDeTienda } from "@/lib/permisos/costos-tienda";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { esMesImportado, mesElegido, mesesDeReporteria, tiendasDeReporteria } from "./periodo";
@@ -40,7 +41,7 @@ export interface ContextoRep {
   mes: string;
   importado: boolean;
   hoy: string;
-  /** Con tiendas limitadas no se muestran costos ni márgenes. */
+  /** Con tiendas limitadas, o con «Costos y márgenes» oculto en sus permisos, no se muestran. */
   conCostos: boolean;
 }
 
@@ -68,6 +69,6 @@ export async function contextoReporteria(sp: Record<string, string | string[] | 
     mes,
     importado: esMesImportado(mes),
     hoy,
-    conCostos: permitidas === null,
+    conCostos: permitidas === null && veCostosDeTienda(usuario),
   };
 }

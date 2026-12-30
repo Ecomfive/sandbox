@@ -4,10 +4,10 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { personasConModulos } from "../whatsapp/personas-crm";
-import { liberarEsperaEnShopify, retenerPorPagoEnShopify } from "./escribir-shopify";
+import { leerEnviosShopify, liberarEsperaEnShopify, quitarPreparadoEnShopify, retenerPorPagoEnShopify } from "./escribir-shopify";
 import { ADELANTADO_EN_ESPERA, ESPERA_LEVANTADA, anuladoPorEtiqueta, confirmadoAtc, lineaSinEsperaLevantada } from "./gestion-atc";
 import { etiquetasDe, mismaTiendaUnidad } from "./ordenes-finanzas";
-import { COLUMNAS_PAGO, MODULO_CONCILIA, NO_APARECE, esperaPago, faltaLevantar, type PagoDePedido } from "./pago-anticipado";
+import { COLUMNAS_PAGO, MODULO_CONCILIA, NO_APARECE, esperaPago, faltaLevantar, salidaSinPago, type PagoDePedido } from "./pago-anticipado";
 import { appDeTienda, type AppTienda } from "./shopify-app";
 
 /** Desde cuándo existe la marca: ningún pedido anterior la tiene. */
@@ -74,13 +74,15 @@ export async function avisarAConciliacion(supabase: SupabaseClient, p: { ordenId
     const trabajan = personas.filter((x) => !/^(admin|ceo)$/i.test(rolDe.get(x.id) ?? ""));
     const destinos = trabajan.length ? trabajan : personas;
     const pedido = `#${p.numero.replace(/^#/, "")} de ${p.tienda}`;
+    // A quien ve los pedidos se le abre el pedido con el comprobante a la vista, y de ahí va a «Por adelantado, en espera»; a los demás, directo a esa lista (30 dic 2026).
+    const vePedidos = new Set((await personasConModulos(supabase, ["tienda-pedidos"])).map((x) => x.id));
     const { error } = await supabase.from("notificaciones_usuario").insert(
       destinos.map((x) => ({
         usuario_id: x.id,
         tipo: "tarea",
         titulo: nuevoComprobante ? `Nuevo comprobante del pedido ${pedido}` : `Pago por adelantado: ${pedido}`,
         texto: `${p.total ? `Son $${p.total.toFixed(2)}. ` : ""}El pedido espera a que veas el dinero en el banco para salir a despacho.`,
-        href: `/conciliacion-bancaria/cobros-tiendas?ver=adelantados&pedido=${p.ordenId}`,
+        href: vePedidos.has(x.id) ? `/tienda-pedidos?pedido=${p.ordenId}&ver=comprobantes` : `/conciliacion-bancaria/cobros-tiendas?ver=adelantados&pedido=${p.ordenId}`,
         autor_id: autor.id,
         autor_nombre: autor.nombre,
       })),
@@ -118,16 +120,94 @@ export async function pagosAdelantados(supabase: SupabaseClient): Promise<{ enEs
   return r;
 }
 
+/** Le avisa a Despacho y a Conciliación que un pedido sin su pago confirmado se preparó en Shopify. */
+async function avisarSalidaSinPago(supabase: SupabaseClient, orden: { id: string; numero: string }, tienda: string, texto: string): Promise<void> {
+  const personas = (await personasConModulos(supabase, ["despacho", MODULO_CONCILIA])).filter((x) => !x.soloLectura);
+  if (!personas.length) return;
+  const { error } = await supabase.from("notificaciones_usuario").insert(
+    personas.map((x) => ({
+      usuario_id: x.id,
+      tipo: "tarea",
+      titulo: `No mandes el pedido #${orden.numero.replace(/^#/, "")} de ${tienda}: su pago no está confirmado`,
+      texto,
+      href: `/tienda-pedidos?pedido=${orden.id}`,
+      autor_id: null,
+      autor_nombre: SISTEMA.nombre,
+    })),
+  );
+  if (error) console.error("[adelantado] aviso de salida", error.message);
+}
+
+type OrdenVigilada = PagoDePedido & { id: string; numero: string; estado_entrega: unknown };
+
+/**
+ * Un pagado por adelantado sin acreditar no sale aunque lo suelten o lo preparen directo en Shopify (30 dic 2026, pedido de María José): sin preparar vuelve a «En espera»; recién preparado y
+ * sin guía se le quita el «Preparado» y vuelve a esperar; con guía no se toca, solo se avisa. Devuelve si hizo algo.
+ */
+export async function vigilarAdelantado(supabase: SupabaseClient, app: AppTienda, o: OrdenVigilada): Promise<boolean> {
+  if (!esperaPago(o) || anuladoPorEtiqueta(etiquetasDe((o.etiquetas as string | null) ?? null))) return false;
+  if (sinSalir(o.estado_entrega)) {
+    if (!(await retenerPorPagoEnShopify(app, o.numero))) return false;
+    await anotar(supabase, o.id, `${ADELANTADO_EN_ESPERA}: Despacho no lo prepara hasta que Conciliación vea el dinero en el banco`, SISTEMA.nombre);
+    return true;
+  }
+  if (o.estado_entrega !== "en_transito") return false;
+  const vivos = async () => (await leerEnviosShopify(app, o.numero)).filter((e) => e.status !== "CANCELLED" && e.status !== "ERROR");
+  const envios = (await vivos()).map((e) => ({ creadoEn: String(e.createdAt), conGuia: (e.trackingInfo ?? []).some((t) => !!t.number?.trim()), entregado: !!e.deliveredAt || e.displayStatus === "DELIVERED" }));
+  const que = salidaSinPago(envios, Date.now());
+  if (!que) return false;
+  if (que === "deshacer") {
+    try {
+      // Otro aviso de Shopify ya lo deshizo.
+      if (!(await quitarPreparadoEnShopify(app, o.numero))) return false;
+      await retenerPorPagoEnShopify(app, o.numero);
+      const texto = "Lo prepararon en Shopify con el pago por adelantado sin confirmar. El sistema le quitó el «Preparado» y quedó en espera: aparta el paquete hasta que Conciliación acredite.";
+      await anotar(supabase, o.id, `${ADELANTADO_EN_ESPERA}: lo prepararon en Shopify sin el pago confirmado y el sistema le quitó el «Preparado»`, SISTEMA.nombre);
+      await avisarSalidaSinPago(supabase, o, app.tienda, texto);
+      return true;
+    } catch (e) {
+      // Dos avisos a la vez: si el otro ya lo deshizo, no hay nada que contar.
+      if (!(await vivos().catch(() => [null])).length) return false;
+      return avisarUnaVez(supabase, app, o, `No se pudo deshacer: ${mensaje(e)}`);
+    }
+  }
+  return avisarUnaVez(supabase, app, o, "Ya tiene guía o entrega, así que el sistema no lo tocó");
+}
+
+const SALIO_SIN_PAGO = "Se preparó en Shopify sin el pago confirmado";
+
+/** El pedido ya puede ir en camino: se avisa una sola vez, para que Despacho lo frene. */
+async function avisarUnaVez(supabase: SupabaseClient, app: AppTienda, o: OrdenVigilada, porque: string): Promise<boolean> {
+  const { data, error } = await supabase.from("ven_orden_notas").select("id").eq("orden_id", o.id).like("texto", `${SALIO_SIN_PAGO}%`).limit(1);
+  if (error || data?.length) return false;
+  await anotar(supabase, o.id, `${SALIO_SIN_PAGO}. ${porque}: Despacho tiene que frenarlo.`, SISTEMA.nombre);
+  await avisarSalidaSinPago(supabase, o, app.tienda, `Lo prepararon en Shopify con el pago por adelantado sin confirmar. ${porque}: si todavía no salió, no lo entregues.`);
+  return true;
+}
+
+/** Al llegar un aviso de Shopify de un pedido: si es uno por adelantado que espera su pago, que no salga. Nunca lanza; si falla, lo repasa la carga programada. */
+export async function vigilarAdelantadoAlAvisar(supabase: SupabaseClient, app: AppTienda, origenClave: string): Promise<void> {
+  try {
+    const { data } = await supabase.from("ven_ordenes").select(`id, numero, unidad_id, estado_entrega, ${COLUMNAS_PAGO}`).eq("origen_clave", origenClave).not("pago_anticipado_en", "is", null).maybeSingle();
+    const o = data as unknown as OrdenVigilada | null;
+    if (!o || !esperaPago(o)) return;
+    const { data: tienda } = await supabase.from("tiendas").select("estado, escribe_shopify").eq("dominio", app.dominio).maybeSingle();
+    if (tienda?.estado === "conectada" && tienda.escribe_shopify) await vigilarAdelantado(supabase, app, o);
+  } catch (e) {
+    console.error("[adelantado] vigilar", mensaje(e));
+  }
+}
+
 const SISTEMA: QuienAvisa = { id: null, nombre: "Sistema (carga programada)" };
 
 /**
- * Repaso de la carga programada: los pagados por adelantado que no han salido. El que espera su pago y no está «En espera» en Shopify se deja en espera; el ya acreditado al que Shopify
- * no le levantó la espera se vuelve a intentar. Los demás no se tocan.
+ * Repaso de la carga programada: los pagados por adelantado. El que espera su pago y no está «En espera» en Shopify se deja en espera (y si lo prepararon allá, `vigilarAdelantado`); el ya
+ * acreditado al que Shopify no le levantó la espera se vuelve a intentar. Los demás no se tocan.
  */
 export async function repasarAdelantados(supabase: SupabaseClient, hasta: number): Promise<{ retenidos: number; liberados: number; fallas: number }> {
   const r = { retenidos: 0, liberados: 0, fallas: 0 };
-  const { data, error } = await supabase.from("ven_ordenes").select(`id, numero, unidad_id, estado_entrega, ${COLUMNAS_PAGO}`).not("pago_anticipado_en", "is", null).gte("fecha", DESDE).or("estado_entrega.is.null,estado_entrega.eq.pendiente").order("pago_anticipado_en").limit(200);
-  const ordenes = (data ?? []) as unknown as (PagoDePedido & { id: string; numero: string; unidad_id: string })[];
+  const { data, error } = await supabase.from("ven_ordenes").select(`id, numero, unidad_id, estado_entrega, ${COLUMNAS_PAGO}`).not("pago_anticipado_en", "is", null).gte("fecha", DESDE).or("estado_entrega.is.null,estado_entrega.in.(pendiente,en_transito)").order("pago_anticipado_en", { ascending: false }).limit(200);
+  const ordenes = (data ?? []) as unknown as (OrdenVigilada & { unidad_id: string })[];
   if (error || !ordenes.length) return r;
   const [{ data: tiendas }, { data: unidades }] = await Promise.all([
     supabase.from("tiendas").select("nombre, estado, escribe_shopify, paises!inner(codigo)").eq("paises.codigo", "PA"),
@@ -143,15 +223,13 @@ export async function repasarAdelantados(supabase: SupabaseClient, hasta: number
     if (!app) continue;
     if (esperaPago(o)) {
       try {
-        if (await retenerPorPagoEnShopify(app, o.numero)) {
-          r.retenidos++;
-          await anotar(supabase, o.id, `${ADELANTADO_EN_ESPERA}: Despacho no lo prepara hasta que Conciliación vea el dinero en el banco`, SISTEMA.nombre);
-        }
+        if (await vigilarAdelantado(supabase, app, o)) r.retenidos++;
       } catch {
         r.fallas++;
       }
       continue;
     }
+    if (!sinSalir(o.estado_entrega)) continue;
     const { data: notas } = await supabase.from("ven_orden_notas").select("texto").eq("orden_id", o.id).order("creado_en");
     if (!confirmadoAtc(etiquetas) || !notas || !faltaLevantar(notas as { texto: string }[])) continue;
     if (await liberarAdelantado(supabase, app, { id: o.id, numero: o.numero, etiquetas }, "el pago por adelantado quedó acreditado", SISTEMA)) r.fallas++;

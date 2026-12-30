@@ -9,6 +9,9 @@ export const EDITABLES_FICHA: (CampoEditable & { columna: keyof ManualRep })[] =
 export const editableDeFicha = (columna: unknown) => EDITABLES_FICHA.find((e) => e.columna === columna) ?? null;
 
 const EXTRA: Record<string, string> = { acreditado: "Acreditación", cierre_mes: "Cierre del mes", pago_anticipado: "Pago por adelantado", preparacion: "Preparación", verificado: "Verificado" };
+/** Los que dicen lo que cuesta el envío: no los ve ni los cambia quien no ve los costos. */
+export const CAMPOS_DE_COSTO: ReadonlySet<string> = new Set(["monto_envio", "monto_envio_se", "costo_envio"]);
+
 export const nombreDeCampo = (columna: string) => EDITABLES_FICHA.find((e) => e.columna === columna)?.etiqueta ?? EXTRA[columna] ?? columna;
 
 export const comoTexto = (v: unknown) => (v === null || v === undefined || v === "" ? null : typeof v === "boolean" ? (v ? "Sí" : "No") : String(v));

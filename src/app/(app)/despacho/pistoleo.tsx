@@ -22,6 +22,7 @@ import {
   type GrupoPistoleo,
   type TipoGuia,
   type TipoPistoleo,
+  esAsignacionServientrega,
 } from "@/lib/despacho/pistoleo";
 import type { LecturaPistoleo, GuiaPorRecoger } from "@/lib/despacho/pistoleo-datos";
 import { pistolear, quitarLectura } from "./actions";
@@ -52,6 +53,8 @@ export function Pistoleo({
   porRecoger,
   hoy,
   puedeEscribir,
+  conAsignacion,
+  conGuias,
 }: {
   tiendas: { id: string; nombre: string }[];
   lecturas: LecturaPistoleo[];
@@ -59,6 +62,9 @@ export function Pistoleo({
   porRecoger: GuiaPorRecoger[] | null;
   hoy: string;
   puedeEscribir: boolean;
+  /** Lo afinado por persona (30 dic 2026): pistolear lo que sale con Servientrega y ver sus guías. */
+  conAsignacion: boolean;
+  conGuias: boolean;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -101,7 +107,8 @@ export function Pistoleo({
     });
   }
 
-  const grupos = (["asignacion", "devolucion", "no_salio"] as GrupoPistoleo[]).map((g) => ({ g, tipos: TIPOS_PISTOLEO.filter((t) => t.grupo === g) }));
+  const tiposVisibles = TIPOS_PISTOLEO.filter((t) => conAsignacion || !esAsignacionServientrega(t.id));
+  const grupos = (["asignacion", "devolucion", "no_salio"] as GrupoPistoleo[]).map((g) => ({ g, tipos: tiposVisibles.filter((t) => t.grupo === g) }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -183,7 +190,7 @@ export function Pistoleo({
           </div>
           {/* Los cinco avisos quedan siempre a la vista; el elegido se resalta. */}
           <ul className="grid gap-2 text-sm md:grid-cols-3">
-            {TIPOS_PISTOLEO.map((t) => (
+            {tiposVisibles.map((t) => (
               <li key={t.id} className={`flex gap-2 rounded-md px-2 py-1.5 ${t.id === tipo ? COLOR_GRUPO[t.grupo].suave : "text-muted-foreground"}`}>
                 <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${COLOR_GRUPO[t.grupo].punto}`} />
                 <span>
@@ -234,7 +241,17 @@ export function Pistoleo({
 
       {delivery && puedeEscribir && <AsignacionDelivery hoy={hoy} alCerrar={() => setDelivery(false)} />}
 
-      <Guias lecturas={deHoy} porRecoger={puedeEscribir ? porRecoger : null} hoy={hoy} />
+      {conGuias ? (
+        <Guias lecturas={deHoy} porRecoger={puedeEscribir ? porRecoger : null} hoy={hoy} />
+      ) : (
+        puedeEscribir &&
+        porRecoger && (
+          <section aria-labelledby="recogida" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+            <h2 id="recogida" className="text-sm font-semibold">Entrega a Servientrega</h2>
+            <RecogidaServientrega pendientes={porRecoger} hoy={hoy} />
+          </section>
+        )
+      )}
 
       <Historial lecturas={lecturas} hoy={hoy} puedeEscribir={puedeEscribir} quitar={quitar} />
     </div>
