@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizar } from "../finanzas/clasificacion";
 import { COLUMNA_GRUPO, COLUMNA_NOMBRE, completarMapeo, CONSULTA_COLUMNAS, CONSULTA_PRIMERA, CONSULTA_SIGUIENTE, consultaPrimeraDesde, ITEMS_POR_PAGINA, cambioDesde, despachoDeItem, faltaCompletar, leerColumnas, leerMapeo, leerPagina, leerReglasEstado, sugerirMapeo, type ColumnaTablero, type MapeoColumnas } from "./columnas";
 import { consultarMonday, guardarDespachos, mondayConfigurado } from "./sincronizar";
+import { buscarMovidos, moverDeDia, traerItems } from "./movidos";
 import { MENSAJE_SIN_TABLERO, tableroEntregado } from "./conexion";
 import { CONSULTA_ESPACIOS, CONSULTA_TABLEROS_DEL_ESPACIO, PAGINAS_MAXIMAS, espaciosDe, nuevosDeRepartidor, tablerosDe, type TableroDeMonday } from "./descubrir-tableros";
 
@@ -153,12 +154,26 @@ export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite:
         hechos.push(`${t.nombre}: ${guardados} guardados, sigue en la próxima`);
         continue;
       }
+      // Los que cambiaron de día en Monday sin quedar «modificados» (30 dic 2026). Los de devoluciones ya se leyeron enteros. Si falla, lo leído vale igual.
+      let movidos = "";
+      if (!esTableroDeDevoluciones(t.nombre) && mapeo.fecha_despacho === COLUMNA_GRUPO) {
+        try {
+          const r = await buscarMovidos(supabase, t.tablero_id, limite);
+          if (r) {
+            const n = await moverDeDia(supabase, r.mover);
+            const traidos = r.traer.length ? await guardarDespachos(supabase, t.tablero_id, (await traerItems(r.traer)).map((i) => despachoDeItem(i, mapeo, reglas)), unidades, "ciudad", t.prueba === true) : 0;
+            movidos = [n && `${n} cambiados de día`, traidos && `${traidos} que faltaban`, r.cerrados && `${r.cerrados} movidos en semanas ya enviadas o firmadas: revísalos a mano`].filter(Boolean).join(", ");
+          }
+        } catch (e) {
+          console.info(`[monday] ${t.nombre}: no se pudo revisar qué cambió de día: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
       const { count } = await supabase.from("mon_despachos").select("item_id", { count: "exact", head: true }).eq("tablero_id", t.tablero_id);
       await supabase
         .from("mon_tableros_extra")
         .update({ cursor_actualizado: maximo ?? t.cursor_actualizado, items: count ?? leidos, ultima_lectura: new Date().toISOString(), ultimo_error: null })
         .eq("tablero_id", t.tablero_id);
-      hechos.push(`${t.nombre}: ${guardados} de ${leidos}`);
+      hechos.push(`${t.nombre}: ${guardados} de ${leidos}${movidos ? ` (${movidos})` : ""}`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "No se pudo leer.";
       await supabase.from("mon_tableros_extra").update({ ultimo_error: msg.slice(0, 1000), ultima_lectura: new Date().toISOString() }).eq("tablero_id", t.tablero_id);
