@@ -126,3 +126,15 @@ test("un adelantado «Pagado» en Shopify y sin etiquetas de pago sigue esperand
   assert.equal(cambioDeDineroBloqueado([], ["no acreditado"], false, "PENDING"), null);
   assert.equal(cambioDeDineroBloqueado([], ["no acreditado"], true, "PENDING", true), null);
 });
+
+test("un pedido sin su pago confirmado que se prepara en Shopify se deshace solo si es reciente y sin guía", async () => {
+  const { salidaSinPago } = await import("./pago-anticipado");
+  const ahora = Date.parse("2026-12-29T18:00:00Z");
+  const envio = (creadoEn: string, conGuia = false, entregado = false) => ({ creadoEn, conGuia, entregado });
+  assert.equal(salidaSinPago([], ahora), null);
+  assert.equal(salidaSinPago([envio("2026-12-29T17:30:00Z")], ahora), "deshacer");
+  assert.equal(salidaSinPago([envio("2026-12-29T17:30:00Z", true)], ahora), "avisar");
+  assert.equal(salidaSinPago([envio("2026-12-29T17:30:00Z", false, true)], ahora), "avisar");
+  assert.equal(salidaSinPago([envio("2026-12-28T14:40:00Z")], ahora), null);
+  assert.equal(salidaSinPago([envio("2026-12-28T14:40:00Z"), envio("2026-12-29T17:30:00Z")], ahora), "avisar");
+});

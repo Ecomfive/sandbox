@@ -53,6 +53,19 @@ export const SOLO_CONCILIACION = "Está pagado por adelantado: lo acredita solo 
 /** Lo que se le dice a quien quiere despachar un pedido en espera de su pago. */
 export const EN_ESPERA_DE_PAGO = "Está pagado por adelantado y en espera: Conciliación todavía no confirma el dinero en el banco. Cuando lo acredite, se levanta solo.";
 
+/** Hasta cuándo después de prepararlo se deshace solo: más tarde el paquete pudo haber salido de verdad. */
+export const MINUTOS_PARA_DESHACER = 120;
+
+/**
+ * Un pedido que espera su pago aparece preparado en Shopify (30 dic 2026, Kenku #3982: alguien le quitó la espera allá y lo preparó antes de que se acreditara). Recién preparado y sin guía, el
+ * sistema lo deshace; con guía o ya entregado puede haber salido y solo se avisa. Uno preparado hace más tiempo no se toca.
+ */
+export function salidaSinPago(envios: readonly { creadoEn: string; conGuia: boolean; entregado: boolean }[], ahora: number): "deshacer" | "avisar" | null {
+  const reciente = (e: { creadoEn: string }) => ahora - Date.parse(e.creadoEn) <= MINUTOS_PARA_DESHACER * 60_000;
+  if (!envios.some(reciente)) return null;
+  return envios.every((e) => reciente(e) && !e.conGuia && !e.entregado) ? "deshacer" : "avisar";
+}
+
 /** Ya acreditado, ¿falta que Shopify levante la espera? Con las notas del pedido de la más vieja a la más nueva: vale lo último que se dijo de ella. */
 export function faltaLevantar(notas: readonly { texto: string }[]): boolean {
   const ultima = notas.findLast((n) => n.texto.startsWith(ESPERA_LEVANTADA) || n.texto.startsWith(ADELANTADO_EN_ESPERA));

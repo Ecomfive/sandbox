@@ -2,6 +2,7 @@ import { credenciales } from "@/lib/espacios/credenciales";
 import { after, NextResponse } from "next/server";
 import { dispararDesdeWebhook } from "@/lib/confirmacion-ia/servidor";
 import { procesarNotaDelBot } from "@/lib/tienda/nota-bot-servidor";
+import { vigilarAdelantadoAlAvisar } from "@/lib/tienda/adelantado-servidor";
 import { ponerEnEsperaAlEntrar } from "@/lib/tienda/espera-al-entrar";
 import { createServiceClient } from "@/lib/supabase/server";
 import { guardarOrdenesShopify } from "@/lib/finanzas/sincronizar-shopify";
@@ -60,6 +61,8 @@ async function atenderPost(request: Request) {
     if (o) await guardarOrdenesShopify(supabase, [o]);
     // Confirmación con IA (16 nov 2026): si iComfly dejó el pedido «Confirmada», se analiza su dirección sin hacer esperar a Shopify.
     if (o) after(() => dispararDesdeWebhook(createServiceClient(), o.origen_clave, o.etiquetas));
+    // Pagado por adelantado sin acreditar (30 dic 2026): si en Shopify le quitaron la espera o lo prepararon, vuelve a esperar en el momento.
+    if (o) after(() => vigilarAdelantadoAlAvisar(createServiceClient(), app, o.origen_clave));
     // La nota que el bot de iComfly deja al crear el pedido estorba los tickets de Despacho: se detecta y, con la escritura encendida, se quita (automatización interna, sin pantalla).
     after(() => procesarNotaDelBot(createServiceClient(), { dominio: app.dominio, orden }));
     // Manual ATC (26 nov 2026): el pedido nuevo queda «En espera» y con «por confirmar datos» si la tienda lo tiene encendido (Tiendas Shopify).
