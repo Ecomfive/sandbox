@@ -5,7 +5,7 @@ import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { esNuevo, recomendar, ventasEstimadas, type EventoStock } from "@/lib/scraping/recomendar";
 import { cargarRepetidos } from "@/lib/scraping/referencias";
 import { etiquetaCruce, type Cruce } from "@/lib/testing/cruce";
-import { cargarIndicesCruce, fotosDe } from "@/lib/testing/cruce-datos";
+import { cargarIndicesCruce, cargarIndiceSeleccion, fotosDe } from "@/lib/testing/cruce-datos";
 import { formatearFecha } from "@/lib/formato";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import type { FilaScraping, Movimiento } from "./def-scraping";
@@ -95,7 +95,8 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
   const ahora = new Date().toISOString();
   const desde = new Date(Date.now() - DIAS * 86_400_000).toISOString();
   const desde7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const [prods, hist, tasas, indices, repetidosEn, enviados] = await Promise.all([
+  const [enCurso, prods, hist, tasas, indices, repetidosEn, enviados] = await Promise.all([
+    cargarIndiceSeleccion(supabase),
     traerTodasConError<FilaProducto>((a, b) =>
       supabase
         .from("scraping_productos")
@@ -163,6 +164,8 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
   for (const b of busquedas) if (b.estado === "lista" && !leidoEl.has(b.proveedorId)) leidoEl.set(b.proveedorId, b.inicio);
   const cruceDe = new Map<string, Pick<Cruce, "nivel" | "lista" | "tipo" | "refId" | "nombre" | "detalle">>();
 
+  const enCursoDe = new Map<string, NonNullable<FilaScraping["nuestro"]>>();
+
   const filas: FilaScraping[] = datos.map((d) => {
     const prov = porId.get(d.proveedor_id)!;
     const moneda = monedaDePais(prov.pais);
@@ -192,10 +195,13 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
     const cerca = cercanos[0] ?? suelto;
     if (cerca) cruceDe.set(d.id, { nivel: "parecido", lista: suelto ? "sueltos" : "base", tipo: cerca.tipo, refId: cerca.id, nombre: cerca.nombre, detalle: cerca.detalle });
     const parecidosDe = [...cercanos, ...(suelto ? [suelto] : [])].map((p) => ({ tipo: p.tipo, nombre: p.nombre, detalle: p.detalle, parecido: p.parecido, porFoto: p.porFoto }));
+    // Ya está en Selección desde otra fuente (Tu Winner, Drop Killer, a mano): tampoco se manda otra vez.
+    const otraFuente = visto || d.descartado_en || enSeleccion.has(d.id) ? null : yaTuvimos(d.nombre, null, enCurso.indice);
+    if (otraFuente) enCursoDe.set(d.id, { nivel: "mismo", etiqueta: `En Selección · ${otraFuente.detalle}`, nombre: otraFuente.nombre, detalle: "Llegó a Selección desde otra fuente", foto: enCurso.fotos.get(otraFuente.id) ?? null });
     const repetidoEn = [...(repetidosEn.get(d.id) ?? [])];
     const seleccion = enSeleccion.get(d.id) ?? null;
     const nuevoHaceDias = esNuevo(d.primera_vez, inicioDe.get(d.proveedor_id) ?? d.primera_vez, ahora);
-    const rec = recomendar({ estado, motivo: d.motivo_desaparicion, ventas30, repetidoEn, yaVisto: visto, parecidos: parecidosDe, enSeleccion: !!seleccion, nuevoHaceDias, marcadoYaLoTenemos: d.descartado_en ? (d.descartado_motivo ?? "") : null });
+    const rec = recomendar({ estado, motivo: d.motivo_desaparicion, ventas30, repetidoEn, yaVisto: visto, parecidos: parecidosDe, enSeleccion: !!seleccion || !!otraFuente, nuevoHaceDias, marcadoYaLoTenemos: d.descartado_en ? (d.descartado_motivo ?? "") : null });
     const leido = leidoEl.get(prov.id) ?? null;
     const sinLectura = !leido || leido < desde;
     if (sinLectura && rec.tipo === "sin_senales") rec.porQue = `${leido ? `La última lectura es del ${formatearFecha(leido.slice(0, 10))}` : "Todavía no se ha leído"}: falta actualizar para saber si se vende.`;
@@ -243,7 +249,8 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
   const fotos = await fotosDe(supabase, indices, [...cruceDe.values()]).catch(() => new Map<string, string>());
   for (const f of filas) {
     const c = cruceDe.get(f.id);
-    if (c) f.nuestro = { nivel: c.nivel, etiqueta: etiquetaCruce(c), nombre: c.nombre, detalle: c.detalle, foto: fotos.get(c.refId) ?? null };
+    if (enCursoDe.has(f.id)) f.nuestro = enCursoDe.get(f.id)!;
+    else if (c) f.nuestro = { nivel: c.nivel, etiqueta: etiquetaCruce(c), nombre: c.nombre, detalle: c.detalle, foto: fotos.get(c.refId) ?? null };
   }
   // Lo más vendido primero.
   filas.sort((a, b) => b.ventas30 - a.ventas30 || (b.creadoEnDropi ?? "").localeCompare(a.creadoEnDropi ?? ""));
