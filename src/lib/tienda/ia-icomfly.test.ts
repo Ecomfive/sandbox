@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analizarLogs, decidirAviso, entradasDeLogs, PATRON_SIN_CREDITOS, resumenDeLogs, textoDelAviso } from "./ia-icomfly";
+import { analizarLogs, analizarSaldo, decidirAviso, entradasDeLogs, PATRON_SIN_CREDITOS, resumenDeLogs, textoDelAviso, textoDelAvisoDeSaldo } from "./ia-icomfly";
 
 const AHORA = Date.parse("2026-12-30T15:00:00Z");
 
@@ -71,4 +71,43 @@ test("el resumen para la prueba no trae datos de clientes", () => {
   assert.equal(resumenDeLogs({ ai_agent_logs: { entries: [] } }), "sin entradas");
   assert.doesNotMatch(resumenDeLogs({ chatbot_logs: { entries: ["error con +50761234567 y x@y.com"] } }), /50761234567|x@y/);
   assert.match(resumenDeLogs({ ai_agent_logs: { entries: ["ok", "Insufficient Balance"] } }), /con señal de saldo: 1/);
+});
+
+test("el saldo de DeepSeek: ok, pocos créditos, agotado y lo que no se entiende", () => {
+  const con = (total: string, moneda = "USD", disponible = true) => ({ is_available: disponible, balance_infos: [{ currency: moneda, total_balance: total, granted_balance: "0.00", topped_up_balance: total }] });
+  assert.deepEqual(analizarSaldo(con("12.34")), { nivel: "ok", texto: "12.34 USD" });
+  assert.equal(analizarSaldo(con("4.99")).nivel, "bajo");
+  assert.equal(analizarSaldo(con("5.00")).nivel, "ok");
+  assert.equal(analizarSaldo(con("0.00")).nivel, "agotado");
+  assert.equal(analizarSaldo(con("20.00", "USD", false)).nivel, "agotado");
+  // En yuanes el umbral es otro (35), no los 5 de los dólares.
+  assert.equal(analizarSaldo(con("20.00", "CNY")).nivel, "bajo");
+  assert.equal(analizarSaldo(con("80.00", "CNY")).nivel, "ok");
+  // Si hay dólares y yuanes, manda el dólar.
+  assert.equal(analizarSaldo({ is_available: true, balance_infos: [{ currency: "CNY", total_balance: "1.00" }, { currency: "USD", total_balance: "30.00" }] }).nivel, "ok");
+  // Lo que no se entiende nunca avisa.
+  for (const raro of [null, "x", {}, { balance_infos: [] }, { balance_infos: [{ currency: "USD", total_balance: "mucho" }] }]) assert.equal(analizarSaldo(raro).nivel, "desconocido");
+});
+
+test("el aviso del saldo dice cuánto queda y no menciona ninguna llave", () => {
+  const agotado = textoDelAvisoDeSaldo({ nivel: "agotado", texto: "0.00 USD" });
+  assert.match(agotado.titulo, /sin créditos/);
+  assert.match(agotado.texto, /0\.00 USD/);
+  const bajo = textoDelAvisoDeSaldo({ nivel: "bajo", texto: "3.20 USD" });
+  assert.match(bajo.titulo, /3\.20 USD/);
+  assert.doesNotMatch(bajo.texto + agotado.texto, /sk-|Bearer|llave de la API/i);
+});
+
+test("pocos créditos avisa cada 24 horas y, si después se acaban, avisa otra vez al momento", () => {
+  const primera = decidirAviso(null, true, AHORA, "bajo");
+  assert.equal(primera.avisar, true);
+  assert.equal(decidirAviso(primera.estado, true, AHORA + 7 * 3_600_000, "bajo").avisar, false);
+  assert.equal(decidirAviso(primera.estado, true, AHORA + 25 * 3_600_000, "bajo").avisar, true);
+  const seAcabo = decidirAviso(primera.estado, true, AHORA + 3_600_000, "agotado");
+  assert.equal(seAcabo.avisar, true);
+  assert.equal(seAcabo.estado.nivel, "agotado");
+  // Ya agotado, no vuelve a avisar hasta las 6 horas.
+  assert.equal(decidirAviso(seAcabo.estado, true, AHORA + 2 * 3_600_000, "agotado").avisar, false);
+  // Un estado guardado antes de existir el nivel se trata como agotado.
+  assert.equal(decidirAviso({ sinCreditos: true, desde: AHORA, avisadoEn: AHORA }, true, AHORA + 3_600_000, "agotado").avisar, false);
 });

@@ -92,6 +92,13 @@ export const SERVICIOS_CONEXION: readonly ServicioConexion[] = [
     hosts: ["openai.com"],
   },
   {
+    clave: "deepseek",
+    nombre: "Saldo de DeepSeek (IA de iComfly)",
+    para: "Avisar cuando se acaban los créditos de la IA de iComfly. Solo consulta el saldo.",
+    campos: [{ variable: "DEEPSEEK_API_KEY", etiqueta: "Llave de la API", formato: "clave" }],
+    hosts: ["deepseek.com"],
+  },
+  {
     clave: "gemini",
     nombre: "IA de Gemini",
     para: "Imágenes de landings y publicaciones, análisis de videos y traducción.",
