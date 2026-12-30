@@ -6,6 +6,7 @@ import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/lib/despacho/llamadas";
 import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
 import { coincideBusqueda } from "@/lib/despacho/buscar-pedido";
+import { ActualizarRuta } from "./actualizar-ruta";
 import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
@@ -71,7 +72,10 @@ export function MiRuta({
             <span className="text-[13px] opacity-90">{diaTexto} · Ciudad</span>
             <span className="text-xl font-bold">Hola, {nombre}</span>
           </div>
-          <EstadoConexion />
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <EstadoConexion />
+            <ActualizarRuta />
+          </div>
         </div>
         <div className="flex flex-col gap-1.5">
           <div className="flex justify-between text-[13px]">

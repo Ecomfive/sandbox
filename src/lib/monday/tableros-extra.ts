@@ -72,13 +72,17 @@ export async function descubrirTablerosNuevos(supabase: SupabaseClient, tableroP
   }
 }
 
-/** Lee los tableros de los repartidores que alcancen antes de `limite`. Sin la migración 0282 o sin tableros, no hace nada. */
-export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite: number): Promise<string> {
+/**
+ * Lee los tableros de los repartidores que alcancen antes de `limite`. Sin la migración 0282 o sin tableros, no hace nada. Con `solo`, lee nada más esos
+ * tableros y no busca nuevos (30 dic 2026: el botón «Actualizar» de la app del delivery lee el suyo, `leer-repartidor.ts`).
+ */
+export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite: number, solo?: readonly string[]): Promise<string> {
   if (!(await mondayConfigurado())) return "";
   // Solo los de despachos: el de cambios y reembolsos (clase «postventa», migración 0290) lo lee `postventa.ts`. Sin la 0290 no hay columna `clase`.
   // `prueba` (migración 0363): el tablero de prueba del panel del repartidor. Sin la 0363, sin esa columna.
   const consulta = (conClase: boolean, conPrueba: boolean) => {
     const q = supabase.from("mon_tableros_extra").select(`tablero_id, nombre, columnas, cursor_actualizado${conPrueba ? ", prueba" : ""}`).eq("activo", true);
+    if (solo) q.in("tablero_id", [...solo]);
     return (conClase ? q.eq("clase", "despachos") : q).order("ultima_lectura", { ascending: true, nullsFirst: true });
   };
   let { data: tableros, error } = (await consulta(true, true)) as unknown as { data: Record<string, unknown>[] | null; error: { message: string } | null };
@@ -89,7 +93,7 @@ export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite:
   const mapeoPrincipal = leerMapeo(cfg?.columnas);
   if (!cfg?.tablero_id || !mapeoPrincipal.pedido || !mapeoPrincipal.estado) return "";
   // Los tableros de repartidores nuevos se agregan solos (28 dic 2026); su primera lectura es en la vuelta siguiente.
-  const nuevosTableros = await descubrirTablerosNuevos(supabase, String(cfg.tablero_id), mapeoPrincipal);
+  const nuevosTableros = solo ? "" : await descubrirTablerosNuevos(supabase, String(cfg.tablero_id), mapeoPrincipal);
   const reglas = leerReglasEstado(cfg.estados);
   const { data: unidadesData } = await supabase.from("fin_unidades").select("id, nombre");
   const unidades = (unidadesData ?? []) as { id: string; nombre: string }[];

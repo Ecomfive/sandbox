@@ -54,6 +54,8 @@ export const LIMITES = {
   iniciarChatHora: { ventana: 60 * 60, maximo: 60 },
   iniciarChatDia: { ventana: 24 * 60 * 60, maximo: 300 },
   mensajero: { ventana: 10 * 60, maximo: 60 },
+  /** «Actualizar» de la app del delivery (30 dic 2026): aparte de `mensajero`, para que volver a la app no le gaste las acciones de entregar. */
+  actualizarRuta: { ventana: 10 * 60, maximo: 40 },
   avisoSeguridad: { ventana: 60 * 60, maximo: 1 },
   avisoSeguridadTotal: { ventana: 60 * 60, maximo: 20 },
   // Código de la verificación en dos pasos: 6 intentos cada 15 minutos por persona (son 6 números: sin tope se podrían probar todos).
