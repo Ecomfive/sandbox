@@ -70,4 +70,5 @@ test("el aviso dice la tienda y qué hacer", () => {
 test("el resumen para la prueba no trae datos de clientes", () => {
   assert.equal(resumenDeLogs({ ai_agent_logs: { entries: [] } }), "sin entradas");
   assert.doesNotMatch(resumenDeLogs({ chatbot_logs: { entries: ["error con +50761234567 y x@y.com"] } }), /50761234567|x@y/);
+  assert.match(resumenDeLogs({ ai_agent_logs: { entries: ["ok", "Insufficient Balance"] } }), /con señal de saldo: 1/);
 });

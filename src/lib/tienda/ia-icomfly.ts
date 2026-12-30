@@ -118,6 +118,7 @@ export function resumenDeLogs(datos: unknown): string {
   if (!e.length) return "sin entradas";
   const porFuente = new Map<string, number>();
   for (const x of e) porFuente.set(x.fuente, (porFuente.get(x.fuente) ?? 0) + 1);
-  const muestras = e.slice(0, 3).map((x) => `«${limpiar(x.texto).slice(0, 200)}»`);
-  return `${e.length} entradas (${[...porFuente].map(([k, n]) => `${k}: ${n}`).join(", ")}); muestras: ${muestras.join(" · ")}`;
+  const muestras = e.slice(0, 4).map((x) => `«${limpiar(x.texto).slice(0, 260)}»`);
+  const conSenal = e.filter((x) => PATRON_SIN_CREDITOS.test(x.texto)).length;
+  return `${e.length} entradas (${[...porFuente].map(([k, n]) => `${k}: ${n}`).join(", ")}); con señal de saldo: ${conSenal}; muestras: ${muestras.join(" · ")}`;
 }
