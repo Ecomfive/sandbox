@@ -96,6 +96,25 @@ export interface ProveedorLista {
   leido: string | null;
 }
 
+/** El botón redondo de un país o de un proveedor, con su número. */
+function BotonFiltro({ activo, cantidad, queCuenta, ayuda, alPulsar, children }: { activo: boolean; cantidad: number; queCuenta: string; ayuda?: string; alPulsar: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={activo}
+      title={ayuda}
+      onClick={alPulsar}
+      className={`inline-flex min-h-10 items-center gap-2 rounded-full border py-1 pr-1.5 pl-4 text-sm font-semibold transition-colors ${anilloFoco} ${activo ? "border-primario bg-primario text-white" : "border-border-control bg-card hover:bg-muted"}`}
+    >
+      {children}
+      <span className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-xs font-bold tabular-nums ${activo ? "bg-white/25 text-white" : "bg-primario-suave text-primario"}`}>
+        {formatoNumero(cantidad)}
+        <span className="sr-only"> {queCuenta}</span>
+      </span>
+    </button>
+  );
+}
+
 /**
  * Los proveedores que se siguen (30 dic 2026, Hernán: «dice que hay 11 proveedores pero no me salen en este panel»): un botón por proveedor con
  * cuántos productos suyos no tenemos; pulsarlo deja solo los suyos y volver a pulsarlo los quita. Con un país elegido, los de ese país.
@@ -117,28 +136,20 @@ function Proveedores({ proveedores, filas }: { proveedores: ProveedorLista[]; fi
     cambiarFiltros([...filtros.filter((x) => x.campo !== "proveedor"), ...(nuevos.length ? [seleccion("proveedor", ...nuevos)] : [])]);
   };
   return (
-    <div role="group" aria-label="Proveedores" className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-xs font-semibold text-muted-foreground">Proveedores</span>
-      {lista.map((p) => {
-        const activo = elegidos.includes(p.nombre);
-        return (
-          <button
-            key={p.id}
-            type="button"
-            aria-pressed={activo}
-            title={p.leido ? `Última lectura: ${formatearFecha(p.leido.slice(0, 10))}` : "Todavía no se ha leído"}
-            onClick={() => alternar(p.nombre)}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${anilloFoco} ${activo ? "border-primario bg-primario text-white" : "border-border-control bg-card hover:bg-muted"}`}
-          >
-            {p.nombre}
-            <span className={`font-bold tabular-nums ${activo ? "text-white" : "text-primario"}`}>
-              {formatoNumero(libres.get(p.id) ?? 0)}
-              <span className="sr-only"> productos que no tenemos</span>
-            </span>
-          </button>
-        );
-      })}
-      <span className="ml-auto text-xs text-muted-foreground">El número: productos suyos que no tenemos</span>
+    // «contents»: los botones siguen en la misma fila de los países.
+    <div role="group" aria-label="Proveedores" className="contents">
+      {lista.map((p) => (
+        <BotonFiltro
+          key={p.id}
+          activo={elegidos.includes(p.nombre)}
+          cantidad={libres.get(p.id) ?? 0}
+          queCuenta="productos que no tenemos"
+          ayuda={p.leido ? `Última lectura: ${formatearFecha(p.leido.slice(0, 10))}` : "Todavía no se ha leído"}
+          alPulsar={() => alternar(p.nombre)}
+        >
+          {p.nombre}
+        </BotonFiltro>
+      ))}
     </div>
   );
 }
@@ -155,23 +166,12 @@ function Paises({ filas }: { filas: FilaScraping[] }) {
   const elegir = (pais: string | null) => cambiarFiltros([...filtros.filter((x) => x.campo !== "pais"), ...(pais ? [seleccion("pais", pais)] : [])]);
   if (paises.length === 0) return null;
   return (
-    <div role="group" aria-label="País" className="flex flex-wrap items-center gap-2">
-      {[null, ...paises].map((p) => {
-        const activo = elegido === p;
-        return (
-          <button
-            key={p ?? "todos"}
-            type="button"
-            aria-pressed={activo}
-            onClick={() => elegir(p)}
-            className={`inline-flex min-h-10 items-center gap-2 rounded-full border py-1 pr-1.5 pl-4 text-sm font-semibold transition-colors ${anilloFoco} ${activo ? "border-primario bg-primario text-white" : "border-border-control bg-card hover:bg-muted"}`}
-          >
-            {p ?? "Todos"}
-            <span className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-xs font-bold tabular-nums ${activo ? "bg-white/25 text-white" : "bg-primario-suave text-primario"}`}>{paraTestear(p)}</span>
-          </button>
-        );
-      })}
-      <span className="ml-auto text-xs text-muted-foreground">El número: productos para testear en cada país</span>
+    <div role="group" aria-label="País" className="contents">
+      {[null, ...paises].map((p) => (
+        <BotonFiltro key={p ?? "todos"} activo={elegido === p} cantidad={paraTestear(p)} queCuenta="productos para testear" alPulsar={() => elegir(p)}>
+          {p ?? "Todos"}
+        </BotonFiltro>
+      ))}
     </div>
   );
 }
@@ -349,9 +349,10 @@ export function VistaScraping({
         ))}
       </section>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <Paises filas={filas} />
         <Proveedores proveedores={proveedores} filas={filas} />
+        <span className="ml-auto text-xs text-muted-foreground">Países: productos para testear · Proveedores: productos que no tenemos</span>
       </div>
 
       {atrasados.length > 0 && (
