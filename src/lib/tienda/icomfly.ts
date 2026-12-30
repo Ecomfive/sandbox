@@ -444,6 +444,9 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
   if (herramientas.some((x) => x.name === "get_bot_logs")) {
     const errores = await herramientaIcomfly(supabase, tiendaId, "get_bot_logs", { dias: 3, limite: 20, solo_errores: true });
     lineas.push("error" in errores ? `— get_bot_logs solo errores: falló (${sinDatos(errores.error).slice(0, 160)})` : `— get_bot_logs solo errores: ${resumenDeLogs(errores.datos)}`);
+    // Y sin filtro (30 dic 2026): el aviso de créditos de iComfly de esa mañana no salió en «solo errores»; con esto se ve si quedó anotado en los registros completos y cómo.
+    const todos = await herramientaIcomfly(supabase, tiendaId, "get_bot_logs", { dias: 2, limite: 50 });
+    lineas.push("error" in todos ? `— get_bot_logs sin filtro (2 días): falló (${sinDatos(todos.error).slice(0, 160)})` : `— get_bot_logs sin filtro (2 días): ${resumenDeLogs(todos.datos)}`);
   }
   // Leído y no leído (28 dic 2026): nombre, parámetros y descripción, para saber si el conector deja marcar un chat como no leído.
   for (const nombre of funcionesDeLeido(herramientas.map((h) => h.name))) {
