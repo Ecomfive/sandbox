@@ -32,6 +32,17 @@ export function borradosEnMonday(pedidos: string[], devueltos: ItemEstado[]): st
 
 const CONSULTA_ESTADOS = `query ($ids: [ID!], $limit: Int) { items(ids: $ids, limit: $limit) { id state } }`;
 
+/** Las semanas de pago desde `desde` que ya se le mandaron al delivery o que ya firmó, como «COURIER|jueves». */
+export async function semanasCerradas(supabase: SupabaseClient, desde: string): Promise<Set<string>> {
+  const cerradas = new Set<string>();
+  const { data: semanas } = await supabase.from("despacho_semanas").select("semana, estado, despacho_deliverys(couriers)").neq("estado", "abierta").gte("semana", inicioSemanaPago(desde));
+  for (const s of (semanas ?? []) as { semana: string; despacho_deliverys: { couriers: string[] | null } | { couriers: string[] | null }[] | null }[]) {
+    const d = Array.isArray(s.despacho_deliverys) ? s.despacho_deliverys[0] : s.despacho_deliverys;
+    for (const c of d?.couriers ?? []) cerradas.add(`${c}|${String(s.semana).slice(0, 10)}`);
+  }
+  return cerradas;
+}
+
 /** Revisa y archiva. Devuelve el resumen para la tarea (vacío si no hubo nada). */
 export async function archivarBorradosEnMonday(supabase: SupabaseClient, limite: number, hoy: string): Promise<string> {
   if (!(await mondayConfigurado()) || Date.now() > limite) return "";
@@ -47,12 +58,7 @@ export async function archivarBorradosEnMonday(supabase: SupabaseClient, limite:
   const filas = data as { item_id: string; tablero_id: string | null; courier: string | null; fecha_despacho: string | null }[];
 
   // Lo de una semana ya enviada o firmada al delivery no se toca solo: se avisa en el resumen.
-  const cerradas = new Set<string>();
-  const { data: semanas } = await supabase.from("despacho_semanas").select("semana, estado, despacho_deliverys(couriers)").neq("estado", "abierta").gte("semana", inicioSemanaPago(desde));
-  for (const s of (semanas ?? []) as { semana: string; despacho_deliverys: { couriers: string[] | null } | { couriers: string[] | null }[] | null }[]) {
-    const d = Array.isArray(s.despacho_deliverys) ? s.despacho_deliverys[0] : s.despacho_deliverys;
-    for (const c of d?.couriers ?? []) cerradas.add(`${c}|${String(s.semana).slice(0, 10)}`);
-  }
+  const cerradas = await semanasCerradas(supabase, desde);
 
   const borrados: string[] = [];
   // Tablero por tablero: si la clave deja de ver un tablero, Monday no devuelve nada de él y no se archiva nada de ese tablero.
