@@ -5,6 +5,7 @@ import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { esGrupoPago, leerCuenta } from "@/lib/despacho/como-pagar";
 import { BUCKET_COMO_PAGAR } from "@/lib/despacho/como-pagar-servidor";
+import { CLAVE_PLANTILLAS, DATOS_MENSAJE, LARGO_PLANTILLA, leerPlantillas, limpiarPlantilla, marcasDesconocidas, tiendaDeMensaje } from "@/lib/despacho/mensajes-contacto";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -76,6 +77,28 @@ export async function guardarCuentaPago(grupo: string, datos: FormData): Promise
     entidadId: grupo,
     detalle: `${c.nombre}: ${c.yappy ? `Yappy ${c.yappyUsuario ?? ""}` : "sin Yappy"} · ${[c.banco, c.tipoCuenta, c.numero].filter(Boolean).join(" ") || "sin cuenta"}${archivo instanceof File && archivo.size > 0 ? " · QR nuevo" : ""}`,
   });
+  refrescar();
+  return {};
+}
+
+/** El mensaje de WhatsApp de una tienda en la app (30 dic 2026); vacío vuelve al de siempre. */
+export async function guardarMensajeContacto(tienda: string, texto: string): Promise<Resultado> {
+  const admin = await exigirAdministrador();
+  if (!admin) return { error: "Solo un administrador cambia los mensajes de la app." };
+  const cual = tiendaDeMensaje(tienda);
+  if (!cual) return { error: "Tienda no válida." };
+  if (String(texto ?? "").length > LARGO_PLANTILLA) return { error: `El mensaje pasa de ${LARGO_PLANTILLA} letras.` };
+  const limpio = limpiarPlantilla(texto);
+  const malas = marcasDesconocidas(limpio);
+  if (malas.length) return { error: `${malas.join(", ")} no existe: usa ${DATOS_MENSAJE.map((d) => d.marca).join(", ")}.` };
+  const supabase = createServiceClient();
+  const { data, error: eLeer } = await supabase.from("ven_config").select("valor").eq("clave", CLAVE_PLANTILLAS).maybeSingle();
+  if (eLeer) return { error: "No se pudo guardar. Vuelve a probar." };
+  const antes = leerPlantillas(data?.valor);
+  const valor = { ...antes, [cual]: limpio };
+  const { error } = await supabase.from("ven_config").upsert({ clave: CLAVE_PLANTILLAS, valor, actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
+  if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  await registrarAuditoria({ accion: "mensaje_app_delivery", entidad: "ven_config", entidadId: CLAVE_PLANTILLAS, detalle: `${cual}: ${limpio || "vuelve al mensaje de siempre"}`.slice(0, 700) });
   refrescar();
   return {};
 }
