@@ -16,6 +16,8 @@ import { detectarVideo } from "@/lib/seguridad/video";
 import { createServiceClient } from "@/lib/supabase/server";
 import { bajarVideo } from "@/lib/testing/bajar-video";
 import { enlaceTiktok, type VideoLeido } from "@/lib/testing/banco-videos";
+import { ventasParaIdeas } from "@/lib/videos/aprendido";
+import { loQueVende } from "@/lib/videos/aprendido-servidor";
 import { leerGuionEditado, type FichaProducto } from "@/lib/videos/ideas";
 import { leerPagina, pensarIdeas } from "@/lib/videos/ideas-servidor";
 import { huellaDeCodigo, OTRA, type Hace } from "@/lib/videos/puente";
@@ -116,15 +118,16 @@ export async function crearPedido(d: { link: string; cantidad: number; estilos: 
   return { id: nuevo.id };
 }
 
-/** Lo que hace falta para pedir ideas: animaciones, reglas y lo aprendido de anuncios que vendieron bien. */
-async function materialIdeas(claves: string[]) {
+/** Lo que hace falta para pedir ideas: animaciones, reglas, lo que enseñó el equipo y lo que dicen las ventas de Anuncios Meta. */
+async function materialIdeas(claves: string[], pedido: { pais_id: unknown; nombre: unknown }) {
   const supabase = createServiceClient();
-  const [{ data: estilos }, reglas, { data: guiones }] = await Promise.all([
+  const [{ data: estilos }, reglas, { data: guiones }, vende] = await Promise.all([
     supabase.from("gv_estilos").select("clave, nombre, descripcion").eq("tipo", "animacion").eq("estado", "aprobado").in("clave", claves),
     reglasActivas(supabase),
     supabase.from("gv_estilos").select("ficha").eq("tipo", "guion").eq("estado", "aprobado").order("creado_en", { ascending: false }).limit(6),
+    loQueVende(supabase, String(pedido.pais_id)),
   ]);
-  return { estilos: (estilos ?? []) as { clave: string; nombre: string; descripcion: string }[], reglas, guiones: (guiones ?? []).map((g) => g.ficha as string) };
+  return { estilos: (estilos ?? []) as { clave: string; nombre: string; descripcion: string }[], reglas, guiones: (guiones ?? []).map((g) => g.ficha as string), ventas: ventasParaIdeas(vende, String(pedido.nombre)) };
 }
 
 const anotarIdeas = (usuario: Usuario, costoUsd: number, error?: string) =>
@@ -155,7 +158,7 @@ export async function proponerIdeas(id: string): Promise<R<{ ideas: number; espe
     .select("id");
   if (!turno?.length) return { ideas: 0, espera: true };
 
-  const material = await materialIdeas(p.estilos as string[]);
+  const material = await materialIdeas(p.estilos as string[], p);
   const r = material.estilos.length
     ? await pensarIdeas({ ficha: p.ficha as FichaProducto, cuantas: p.cantidad, evitar: [], ...material, consumo: { operacion: "ideas_video", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: id } })
     : { ideas: [], costoUsd: 0, error: "Las animaciones de este pedido ya no están aprobadas." };
@@ -219,7 +222,7 @@ export async function otraIdea(id: string): Promise<R> {
   const a = await leerAjustes(supabase);
   if (!a) return { error: FALTA_1235 };
   if (!cabeEnElMes(await gastoActual(supabase), TOPE_IDEAS, a.tope_mes_usd)) return { error: `Se llegó al tope de ${dolares(a.tope_mes_usd)} de este mes.` };
-  const [{ data: todas }, material] = await Promise.all([supabase.from("gv_videos").select("gancho").eq("pedido_id", v.pedido_id), materialIdeas([v.estilo as string])]);
+  const [{ data: todas }, material] = await Promise.all([supabase.from("gv_videos").select("gancho").eq("pedido_id", v.pedido_id), materialIdeas([v.estilo as string], v.pedido)]);
   if (!material.estilos.length) return { error: "Esa animación ya no está aprobada. Elige otra." };
   const r = await pensarIdeas({ ficha: v.pedido.ficha as FichaProducto, cuantas: 1, evitar: (todas ?? []).map((x) => x.gancho as string), ...material, consumo: { operacion: "ideas_video", modulo: MODULO, usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email }, referencia: v.pedido_id as string } });
   await anotarIdeas(usuario, r.costoUsd, r.error);

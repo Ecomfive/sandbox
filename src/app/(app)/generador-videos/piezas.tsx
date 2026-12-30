@@ -27,6 +27,15 @@ export function ImagenFija({ src, alt = "", className }: { src: string; alt?: st
   return <img src={fija} alt={alt} loading="lazy" className={className} />;
 }
 
+export const Titulo = ({ id, texto, nota }: { id: string; texto: string; nota?: string }) => (
+  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+    <h2 id={id} className="text-base font-semibold">
+      {texto}
+    </h2>
+    {nota && <span className="text-sm text-muted-foreground">{nota}</span>}
+  </div>
+);
+
 export function FaltaMigracion() {
   return (
     <p role="alert" className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-destructive">
