@@ -332,6 +332,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
   "/despacho-ciudad": [
     { href: "/despacho-ciudad", modulo: "despacho-ciudad" },
     { href: "/despacho-ciudad/reprogramados", modulo: "despacho-ciudad" },
+    { href: "/despacho-ciudad/fallidos", modulo: "despacho-ciudad" },
     { href: "/despacho-ciudad/devoluciones", modulo: "despacho-devoluciones" },
     { href: "/despacho-ciudad/cambios", modulo: "despacho-cambios" },
     { href: "/despacho-ciudad/cierres", modulo: "despacho-ciudad-control" },

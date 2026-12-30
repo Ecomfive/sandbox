@@ -240,3 +240,6 @@ export function conteoPorTipo<T extends { tipo: TipoPistoleo }>(lecturas: T[]): 
   for (const l of lecturas) c[l.tipo] += 1;
   return c;
 }
+
+/** Lo que sale con Servientrega (normal o de un cambio). */
+export const esAsignacionServientrega = (tipo: string): boolean => tipo.startsWith("asignacion_servientrega");

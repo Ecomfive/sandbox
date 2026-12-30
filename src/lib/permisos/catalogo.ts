@@ -341,7 +341,31 @@ export const CATALOGO_CRM: CatalogoModulo = {
   },
 };
 
-const CATALOGOS: Record<string, CatalogoModulo> = { compras: CATALOGO_COMPRAS, "crm-dropshippers": CATALOGO_CRM };
+/** Los costos de las tiendas (30 dic 2026): ocultos en Reportería o en Pedidos, no salen en ninguna pantalla de Gestión de tienda (`costos-tienda.ts`). */
+const COSTOS_TIENDA: GrupoCampos[] = [{ nombre: "Dinero", sensible: true, campos: [{ clave: "costos", etiqueta: "Costos y márgenes (en toda Gestión de tienda)", editable: false, ocultable: true }] }];
+export const CATALOGO_REPORTERIA: CatalogoModulo = { modulo: "tienda-reporteria", etiqueta: "Reportería de pedidos", pestanas: [], acciones: [], grupos: COSTOS_TIENDA };
+export const CATALOGO_PEDIDOS_TIENDA: CatalogoModulo = { modulo: "tienda-pedidos", etiqueta: "Pedidos de tienda", pestanas: [], acciones: [], grupos: COSTOS_TIENDA };
+
+/** Despacho (30 dic 2026, pedido de María José: la auxiliar toca «Servientrega recogió» como respaldo, sin la asignación ni las guías). Lo exige el servidor. */
+export const CATALOGO_DESPACHO: CatalogoModulo = {
+  modulo: "despacho",
+  etiqueta: "Despacho (pistoleo y guías)",
+  pestanas: [],
+  acciones: [
+    { clave: "asignacion-servientrega", etiqueta: "Pistolear lo que sale con Servientrega", requiereEdicion: true },
+    { clave: "guias-servientrega", etiqueta: "Ver, copiar y descargar las guías de Servientrega", requiereEdicion: false },
+    { clave: "servientrega-recogio", etiqueta: "Marcar «Servientrega recogió»", requiereEdicion: true },
+  ],
+  grupos: [],
+};
+
+const CATALOGOS: Record<string, CatalogoModulo> = {
+  compras: CATALOGO_COMPRAS,
+  "crm-dropshippers": CATALOGO_CRM,
+  "tienda-reporteria": CATALOGO_REPORTERIA,
+  "tienda-pedidos": CATALOGO_PEDIDOS_TIENDA,
+  despacho: CATALOGO_DESPACHO,
+};
 
 /** El catálogo de lo afinable de un módulo, o `undefined` si ese módulo todavía solo se da o se quita completo. */
 export const catalogoDe = (modulo: string): CatalogoModulo | undefined => CATALOGOS[modulo];

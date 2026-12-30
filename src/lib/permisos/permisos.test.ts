@@ -120,3 +120,11 @@ test("administra quien puede modificar Usuarios y roles; con solo lectura o sin 
   assert.equal(esAdministrador({ modulos: ["usuarios"], modulosSoloLectura: ["usuarios"] }), false);
   assert.equal(esAdministrador({ modulos: ["compras"], modulosSoloLectura: [] }), false);
 });
+
+test("«Costos y márgenes» oculto en Reportería o en Pedidos de tienda los quita de todas las tiendas; sin ajustes, se ven", async () => {
+  const { veCostosDeTienda } = await import("./costos-tienda");
+  const oculto = (modulo: string) => ({ [modulo]: resolverAfinado(catalogoDe(modulo), [{ modulo, tipo: "campo", clave: "costos", valor: "oculto" }]) });
+  assert.equal(veCostosDeTienda({ afinado: {} }), true);
+  assert.equal(veCostosDeTienda({ afinado: oculto("tienda-reporteria") }), false);
+  assert.equal(veCostosDeTienda({ afinado: oculto("tienda-pedidos") }), false);
+});

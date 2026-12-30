@@ -22,6 +22,8 @@ import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { leerEnviosShopify } from "./escribir-shopify";
 import { estadoDeIcomfly, type EstadoIcomfly } from "./estado-icomfly";
 import { herramientaIcomfly } from "./icomfly";
+import { getUsuarioActual } from "@/lib/auth";
+import { veCostosDeTienda } from "@/lib/permisos/costos-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { telefonosDeChatPosibles } from "@/lib/crm/telefono";
@@ -278,8 +280,10 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   const leyendoGuiasDelCliente = leyendoOtros.then((otros) => leerGuiasDelCliente(supabase, id, otros));
   const tiendaDelSistema = leyendoTiendas.then(({ data }) => (data ?? []).find((t) => mismaTiendaUnidad(t.nombre as string, unidad.nombre)));
   const refDe = (t: Awaited<typeof tiendaDelSistema>) => (t ? { id: t.id as string, nombre: t.nombre as string, estado: t.estado as string } : null);
-  // La gente de una tienda cliente (tiendas limitadas) no ve el costo de compra ni el margen (17 nov 2026, Hernán: «no deben ver el costo del producto»).
-  const leyendoCostos = permitidas
+  // La gente de una tienda cliente (tiendas limitadas) no ve el costo de compra ni el margen (17 nov 2026, Hernán: «no deben ver el costo del producto»), ni quien los tiene ocultos en sus permisos.
+  const quien = await getUsuarioActual();
+  const sinCostos = !!permitidas || !quien || !veCostosDeTienda(quien);
+  const leyendoCostos = sinCostos
     ? Promise.resolve(new Map<string, CostoProducto>())
     : leyendoLineas.then(({ data }) => costosDeProductos(supabase, ((data ?? []) as unknown as LineaOrdenFinanzas[]).map((l) => l.sku_maestro_id ?? "").filter(Boolean), paisId));
   // El chat del CRM es la bandeja de Ecomfive (de todas las tiendas y de los dropshippers): quien tiene tiendas limitadas no la ve.
@@ -347,7 +351,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   const lineasT = (lineas ?? []) as unknown as LineaOrdenFinanzas[];
   for (const l of lineasT) l.costo = l.sku_maestro_id ? (costos.get(l.sku_maestro_id) ?? null) : null;
   const flete = Number(o.costo_envio_real) > 0 ? Number(o.costo_envio_real) : Number(o.costo_envio) > 0 ? Number(o.costo_envio) : null;
-  const cuentas = permitidas ? null : cuentasDelPedido(
+  const cuentas = sinCostos ? null : cuentasDelPedido(
     Number(o.total) || 0,
     lineasT.map((l) => ({ skuId: l.sku_maestro_id ?? null, cantidad: Number(l.cantidad) || 0, esServicio: l.es_servicio === true })),
     costos,
