@@ -35,8 +35,10 @@ export async function fotosDe(supabase: SupabaseClient, indices: IndicesCruce, r
   const skuDe = new Map(refs.map((r) => [r.refId, r.lista === "base" ? (indices.base.skuDe?.({ tipo: r.tipo, id: r.refId, nombre: r.nombre }) ?? null) : null]));
   const leer = async (tabla: string, columna: string, ids: string[]) => {
     if (!ids.length) return new Map<string, string>();
-    const { data } = await supabase.from(tabla).select(`id, ${columna}`).in("id", ids).returns<Record<string, string | null>[]>();
-    return new Map((data ?? []).filter((x) => /^https:\/\//.test(x[columna] ?? "")).map((x) => [x.id!, x[columna]!]));
+    // De a 100 por consulta: más ids no caben en la dirección (Scraping pide cientos).
+    const trozos = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, i * 100 + 100));
+    const data = (await Promise.all(trozos.map((t) => supabase.from(tabla).select(`id, ${columna}`).in("id", t).returns<Record<string, string | null>[]>()))).flatMap((r) => r.data ?? []);
+    return new Map(data.filter((x) => /^https:\/\//.test(x[columna] ?? "")).map((x) => [x.id!, x[columna]!]));
   };
   const deLista = (prefijo: string) => refs.filter((r) => r.refId.startsWith(prefijo)).map((r) => r.refId.slice(prefijo.length));
   const [skus, compras, pubs, pedidos, filtros] = await Promise.all([

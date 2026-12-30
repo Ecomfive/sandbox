@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { DosFotos } from "@/components/testing/dos-fotos";
 import { Button } from "@/components/ui/button";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -12,21 +13,6 @@ import { compararConIA, marcarEsOtro } from "./cruce-actions";
 import { MOTIVO_YA_COMPRADO, MOTIVO_YA_TESTEADO, MOTIVO_YA_VENDIDO, type FilaSeleccion } from "./def-seleccion";
 
 const VEREDICTO = { mismo: "La IA dice que es el mismo", otro: "La IA dice que es otro", duda: "La IA no está segura" } as const;
-
-function Foto({ src, titulo, nombre }: { src: string | null; titulo: string; nombre: string }) {
-  return (
-    <figure className="m-0 flex min-w-0 flex-1 flex-col gap-1">
-      <span className="text-[11px] font-semibold text-muted-foreground">{titulo}</span>
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" className="h-36 w-full rounded-md border border-border bg-white object-contain" />
-      ) : (
-        <div className="flex h-36 w-full items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground">Sin foto</div>
-      )}
-      <figcaption className="text-xs font-medium break-words">{nombre}</figcaption>
-    </figure>
-  );
-}
 
 /** Con qué motivo se quita al decir «Es el mismo». */
 const motivoDe = (c: NonNullable<CruceDeFila["cruce"]>) => (c.tipo === "test" ? MOTIVO_YA_TESTEADO : etiquetaCruce(c) === "Viene en camino" ? MOTIVO_YA_COMPRADO : MOTIVO_YA_VENDIDO);
@@ -85,10 +71,7 @@ export function CeldaCruce({ fila, puedeEscribir, alQuitar }: { fila: FilaSelecc
           <div ref={contenido} tabIndex={-1} className="flex flex-col gap-2.5 p-3 text-sm outline-none">
             {c ? (
               <>
-                <div className="flex gap-3">
-                  <Foto src={fila.fotoUrl} titulo="El candidato" nombre={fila.nombre} />
-                  <Foto src={c.foto} titulo="Lo nuestro" nombre={c.nombre} />
-                </div>
+                <DosFotos candidato={{ foto: fila.fotoUrl, nombre: fila.nombre }} nuestro={{ foto: c.foto, nombre: c.nombre }} />
                 <p className="m-0 text-xs text-muted-foreground">
                   <b className="text-foreground">{texto}</b> · {c.detalle}.{" "}
                   {mismo ? "No pasa a Test hasta que digas si es otro producto." : "Solo es un aviso: si es otro producto, puedes seguir."}

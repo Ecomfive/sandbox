@@ -68,8 +68,44 @@ export interface IndiceReferencias {
   /** El producto (SKU) de cada compra y de cada test, y los productos que ya se trajeron, con o sin stock. Solo desde `cargarReferencias`. */
   skuDe?: (c: { tipo: TipoReferencia; id: string; nombre: string }) => string | null;
   comprados?: Set<string>;
+  /** Lo que arma `yaVisto` la primera vez que se compara una foto con este índice. */
+  fotos?: IndiceFotos;
   /** Lo que arma `ya-tuvimos.ts` la primera vez que se usa este índice. */
   nucleos?: IndiceNucleos;
+}
+
+/** Las referencias con huella de foto: la huella en dos números de 32 bits y sus palabras por sus 4 primeras letras. */
+export interface IndiceFotos {
+  huellas: { i: number; a: number; b: number }[];
+  porInicio: Map<string, { palabra: string; i: number }[]>;
+}
+const enBits = (h: string) => (h.length === 16 ? { a: parseInt(h.slice(0, 8), 16) | 0, b: parseInt(h.slice(8), 16) | 0 } : null);
+function unos(x: number): number {
+  x -= (x >>> 1) & 0x55555555;
+  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+  return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
+function indiceDeFotos(refs: { huella: string | null; palabras: string[] }[]): IndiceFotos {
+  const huellas: IndiceFotos["huellas"] = [];
+  const porInicio: IndiceFotos["porInicio"] = new Map();
+  refs.forEach((r, i) => {
+    if (!r.huella) return;
+    const bits = enBits(r.huella);
+    if (bits) huellas.push({ i, ...bits });
+    for (const palabra of r.palabras) if (palabra.length >= 4) (porInicio.get(palabra.slice(0, 4)) ?? porInicio.set(palabra.slice(0, 4), []).get(palabra.slice(0, 4))!).push({ palabra, i });
+  });
+  return { huellas, porInicio };
+}
+/**
+ * De las que tienen foto, las únicas que pueden ser la misma: la foto casi igual, o una palabra que empieza igual («rodilleras» y «rodillera»).
+ * Antes se comparaba el nombre con todas y eran varios segundos con 2.000 productos (30 dic 2026); el resultado es el mismo.
+ */
+function candidatosDeFoto(palabras: string[], huella: string, fotos: IndiceFotos): number[] {
+  const salida: number[] = [];
+  const h = enBits(huella);
+  if (h) for (const f of fotos.huellas) if (unos(h.a ^ f.a) + unos(h.b ^ f.b) <= UMBRAL_FOTO) salida.push(f.i);
+  for (const p of palabras) if (p.length >= 4) for (const x of fotos.porInicio.get(p.slice(0, 4)) ?? []) if (x.palabra.startsWith(p) || p.startsWith(x.palabra)) salida.push(x.i);
+  return salida;
 }
 
 /** Las uniones de dos palabras seguidas de 7 letras o más («NEURA ZENX» → «neurazenx»). */
@@ -134,8 +170,8 @@ export function yaVisto(nombre: string, huella: string | null, indice: IndiceRef
   const palabras = palabrasClave(nombre);
   const candidatos = new Set<number>();
   for (const p of palabras) for (const i of indice.porPalabra.get(p) ?? []) candidatos.add(i);
-  // Por la foto se revisan todas (pocas tienen huella y no comparten palabras necesariamente).
-  if (huella) indice.refs.forEach((r, i) => r.huella && candidatos.add(i));
+  // Por la foto se revisan todas las que tienen huella (no comparten palabras necesariamente).
+  if (huella) for (const i of candidatosDeFoto(palabras, huella, (indice.fotos ??= indiceDeFotos(indice.refs)))) candidatos.add(i);
   let mejor: (Coincidencia & { puntos: number }) | null = null;
   for (const i of candidatos) {
     const r = indice.refs[i];
@@ -247,7 +283,7 @@ export function repetidos(items: ItemRepetible[], ignorar = ""): Map<string, Set
   const palabras = items.map((it) => palabrasParaVincular(it.nombre, ignorar));
   const porPalabra = new Map<string, number[]>();
   palabras.forEach((ps, i) => ps.forEach((p) => porPalabra.set(p, [...(porPalabra.get(p) ?? []), i])));
-  const conHuella = items.map((it, i) => (it.huella ? i : -1)).filter((i) => i >= 0);
+  const fotos = indiceDeFotos(items.map((it, i) => ({ huella: it.huella, palabras: palabras[i] })));
   const salida = new Map<string, Set<string>>();
   const marcar = (i: number, j: number) => {
     const a = salida.get(items[i].id) ?? new Set<string>();
@@ -257,7 +293,7 @@ export function repetidos(items: ItemRepetible[], ignorar = ""): Map<string, Set
   items.forEach((it, i) => {
     const vistos = new Set<number>();
     for (const p of palabras[i]) for (const j of porPalabra.get(p) ?? []) vistos.add(j);
-    if (it.huella) for (const j of conHuella) vistos.add(j);
+    if (it.huella) for (const j of candidatosDeFoto(palabras[i], it.huella, fotos)) vistos.add(j);
     for (const j of vistos) {
       if (j === i || items[j].grupo === it.grupo) continue;
       const parecido = parecidoNombre(palabras[i], palabras[j]);

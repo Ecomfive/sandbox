@@ -2,11 +2,11 @@ import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { Pagina } from "@/components/ui/pagina";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireModulo } from "@/lib/auth";
-import { paisesDropiDe, puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
+import { puedeActualizarDropi } from "@/lib/dropi-actualizar/partes";
 import { createServiceClient } from "@/lib/supabase/server";
 import { vigiladoDe } from "@/lib/competencia/analisis";
 import { perfilProveedor } from "@/lib/scraping/perfil-proveedor";
-import { cargarPanel } from "../../publicaciones-dropi/actualizar/datos";
+import { datosActualizarReferentes } from "../actualizar-datos";
 import { cargarScraping } from "../datos-scraping";
 import { ActualizarReferentes } from "./actualizar-referentes";
 import { DescubrirProveedores, type LecturaDescubrir, type ProveedorDescubiertoVista } from "./descubrir";
@@ -88,12 +88,11 @@ export default async function Page() {
   // Los más top primero: por las órdenes que muestra Dropi (las últimas cifras anotadas; 3 nov 2026, pedido de Hernán).
   resumen.sort((a, b) => (b.registros[0]?.ordenes ?? -1) - (a.registros[0]?.ordenes ?? -1));
   // «Actualizar ahora»: la lectura de Competencia del país, para quien actualiza Dropi (como en «Datos») y solo los países de los proveedores de la lista.
-  const actualizables = puedeActualizarDropi(usuario) ? paisesDropiDe(usuario.paisesPermitidos).filter((c) => resumen.some((p) => p.pais === c)) : [];
-  const panel = actualizables.length ? await cargarPanel(supabase, usuario.id, actualizables) : null;
+  const actualizar = await datosActualizarReferentes(supabase, usuario, resumen.map((p) => p.pais));
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-6">
       <EncabezadoPagina titulo="Proveedores referentes" oculto />
-      <VistaProveedores proveedores={resumen} puedeEscribir={puedeEscribir} actualizar={panel && <ActualizarReferentes paises={actualizables} panel={panel} />} />
+      <VistaProveedores proveedores={resumen} puedeEscribir={puedeEscribir} actualizar={actualizar && <ActualizarReferentes {...actualizar} />} />
       <DescubrirProveedores
         {...(await cargarDescubrir(supabase, new Set(datos.proveedores.filter((p) => p.pais === "mx" && p.dropiId).map((p) => Number(p.dropiId)))))}
         puedeLeer={puedeEscribir && puedeActualizarDropi(usuario)}

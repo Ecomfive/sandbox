@@ -3,6 +3,7 @@
 // Piezas de Scraping de proveedores que comparten la lista de productos (lista-scraping.tsx) y la de proveedores
 // (proveedores/vista-proveedores.tsx): la foto, las marcas de cruce, la ficha de un producto y los formularios de proveedor.
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
@@ -178,17 +179,15 @@ function CeldaCambio({ antes, ahora, formato }: { antes: number | null; ahora: n
 /** La ficha de un producto: la recomendación y por qué, sus datos, sus privados y su historial. */
 export function FichaProducto({
   fila,
-  puedeEnviar,
   puedeEscribir = false,
   alCerrar,
-  alEnviar,
+  alMarcar,
 }: {
   fila: FilaScraping | null;
-  puedeEnviar: boolean;
   /** Puede sacarlo de la lista con «Ya lo tenemos» (o devolverlo). */
   puedeEscribir?: boolean;
   alCerrar: () => void;
-  alEnviar: (ids: string[]) => void;
+  alMarcar?: (fila: FilaScraping, marcado: boolean) => void;
 }) {
   const [eventos, setEventos] = useState<EventoProducto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -235,7 +234,7 @@ export function FichaProducto({
                     Lo sacó de la lista {fila.marcado.por ?? "alguien"} el {formatearFechaHora(fila.marcado.en)}.
                   </p>
                 )}
-                {puedeEscribir && <BotonYaLoTenemos fila={fila} />}
+                {puedeEscribir && <BotonYaLoTenemos fila={fila} alCambiar={alMarcar && ((m) => alMarcar(fila, m))} />}
                 <p className="m-0 text-xs text-muted-foreground">
                   {fila.proveedor} · {nombrePais(fila.pais)} · ventas estimadas: {formatoNumero(fila.ventas30)} u. en 30 días, {formatoNumero(fila.ventas7)} en 7 (lo que bajó el stock)
                 </p>
@@ -306,13 +305,6 @@ export function FichaProducto({
               <p className="mb-1 text-xs text-muted-foreground">Stock en cada búsqueda (4 semanas)</p>
               <Linea valores={fila.serie} ancho={360} alto={64} />
             </div>
-            {puedeEnviar && !fila.seleccion && fila.estado !== "desaparecido" && (
-              <div>
-                <Button type="button" onClick={() => alEnviar([fila.id])}>
-                  Enviar a Selección
-                </Button>
-              </div>
-            )}
           </Seccion>
 
           {fila.privados.length > 0 && (
@@ -422,7 +414,8 @@ function CamposCifras({ faltante, invalido, prefijo }: { faltante: string | null
  * «Ya lo tenemos»: saca el producto de la lista de recomendados (queda en «Ya lo tenemos», con a qué se parece de lo nuestro); si
  * ya estaba marcado, «Volver a la lista» lo devuelve.
  */
-export function BotonYaLoTenemos({ fila, compacto = false }: { fila: FilaScraping; compacto?: boolean }) {
+export function BotonYaLoTenemos({ fila, compacto = false, etiqueta = "Ya lo tenemos", alCambiar }: { fila: FilaScraping; compacto?: boolean; etiqueta?: string; alCambiar?: (marcado: boolean) => void }) {
+  const router = useRouter();
   const [pendiente, iniciar] = useTransition();
   const { mostrarToast } = useToast();
   const marcar = !fila.marcado;
@@ -430,17 +423,20 @@ export function BotonYaLoTenemos({ fila, compacto = false }: { fila: FilaScrapin
     <Button
       type="button"
       variant="secondary"
-      className={compacto ? "min-h-9 px-3 text-xs" : ""}
+      className={compacto || etiqueta !== "Ya lo tenemos" ? "min-h-8 !px-2.5 !py-1 text-xs whitespace-nowrap" : ""}
       disabled={pendiente}
       aria-label={compacto ? `${marcar ? "Ya lo tenemos" : "Volver a la lista"}: ${fila.nombre}` : undefined}
       onClick={() =>
         iniciar(async () => {
           const r = await marcarYaLoTenemos(fila.id, marcar, marcar ? motivoYaLoTenemos(fila) : null).catch(() => ({ error: "No se pudo. Inténtalo de nuevo." }));
           mostrarToast(r.error ?? (marcar ? "Fuera de la lista: ya lo tenemos" : "De vuelta en la lista"), r.error ? "destructive" : "success");
+          if (r.error) return;
+          if (alCambiar) alCambiar(marcar);
+          else router.refresh();
         })
       }
     >
-      {pendiente ? "Un momento…" : marcar ? "Ya lo tenemos" : "Volver a la lista"}
+      {pendiente ? "Un momento…" : marcar ? etiqueta : "Volver a la lista"}
     </Button>
   );
 }

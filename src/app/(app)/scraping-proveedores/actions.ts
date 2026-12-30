@@ -8,7 +8,8 @@ import { registrarAuditoria, registrarAuditoriaLote } from "@/lib/auditoria";
 import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { motivoYaVisto } from "@/lib/scraping/cruces";
 import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
-import { cargarReferencias } from "@/lib/scraping/referencias";
+import type { CruceGuardado } from "@/lib/testing/cruce";
+import { cargarIndicesCruce } from "@/lib/testing/cruce-datos";
 import { sincronizarReferentes } from "@/lib/scraping/sincronizar-referentes";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -97,7 +98,7 @@ export async function marcarYaLoTenemos(id: string, marcar: boolean, motivo: str
     entidadId: id,
     detalle: `${p.nombre}${marcar && texto ? ` · ${texto}` : ""}`,
   });
-  revalidatePath(RUTA);
+  // Sin `revalidatePath`: la pantalla cambia esa fila sola, sin volver a cargar los miles de productos.
   return {};
 }
 
@@ -139,10 +140,11 @@ export async function obtenerHistorialProducto(productoId: string): Promise<{ ev
 
 /**
  * «Enviar a Selección»: crea una fila de Selección de productos por cada producto (fuente Scraping de proveedores, su
- * correlativo SP-0001, en el panel único de Selección y con sus precios pasados a dólares). Llega **Seleccionado**; si ya se testeó
- * o ya está en Producto llega **Descartado** con la nota del motivo. Un producto ya enviado no se vuelve a crear. Hasta 100.
+ * correlativo SP-0001, en el panel único de Selección y con sus precios pasados a dólares). Llega **Seleccionado**. Lo que ya se
+ * testeó o se trajo no entra, salvo que la persona diga que es otro producto (`esOtro`): entra con esa decisión guardada. Un producto ya
+ * enviado no se vuelve a crear. Hasta 100. Devuelve el número (SEL-) de cada uno.
  */
-export async function enviarASeleccion(ids: string[]): Promise<{ error?: string; enviados?: number; descartados?: number; yaEstaban?: number }> {
+export async function enviarASeleccion(ids: string[], esOtro = false): Promise<{ error?: string; numeros?: Record<string, number> }> {
   const usuario = await requireModuloEscritura("scraping-proveedores");
   if (!usuario.modulos.includes("seleccion-productos") || usuario.modulosSoloLectura.includes("seleccion-productos"))
     return { error: "Tu rol no puede agregar a Selección de productos." };
@@ -154,31 +156,36 @@ export async function enviarASeleccion(ids: string[]): Promise<{ error?: string;
     .select("id, dropi_producto_id, nombre, foto_url, foto_huella, precio, precio_sugerido, categoria, scraping_proveedores(nombre, pais, dropi_url)")
     .in("id", ids);
   if (error) return { error: "No se pudieron leer los productos. ¿Ya se corrió la migración 0107?" };
-  const { data: ya, error: errorYa } = await supabase.from("wms_seleccion_productos").select("scraping_producto_id").in("scraping_producto_id", ids);
+  const { data: ya, error: errorYa } = await supabase.from("wms_seleccion_productos").select("scraping_producto_id, numero").in("scraping_producto_id", ids);
   if (errorYa) return { error: "Falta correr las migraciones 0104 y 0107 (Selección de productos)." };
-  const enviados = new Set((ya ?? []).map((y) => y.scraping_producto_id));
-  const nuevos = (prods ?? []).filter((p) => !enviados.has(p.id));
-  if (!nuevos.length) return { enviados: 0, descartados: 0, yaEstaban: enviados.size };
+  const numeros: Record<string, number> = Object.fromEntries((ya ?? []).map((y) => [y.scraping_producto_id as string, y.numero as number]));
+  const nuevos = (prods ?? []).filter((p) => numeros[p.id] === undefined);
+  if (!nuevos.length) return { numeros };
 
-  const [{ porUsd }, indice, { data: paises }] = await Promise.all([tasasUsd(supabase), cargarReferencias(supabase), supabase.from("paises").select("id, codigo")]);
+  const [{ porUsd }, indices, { data: paises }] = await Promise.all([tasasUsd(supabase), cargarIndicesCruce(supabase), supabase.from("paises").select("id, codigo")]);
   const paisId = new Map((paises ?? []).map((p) => [String(p.codigo).toLowerCase(), p.id]));
   const filas = [];
+  let frenado: string | null = null;
   for (const p of nuevos) {
     const prov = (Array.isArray(p.scraping_proveedores) ? p.scraping_proveedores[0] : p.scraping_proveedores) as { nombre: string; pais: string; dropi_url: string } | null;
     if (!prov) continue;
+    const visto = yaTuvimos(p.nombre, p.foto_huella, indices.base) ?? yaTuvimos(p.nombre, null, indices.registrados);
+    if (visto && esOtro !== true) {
+      frenado = motivoYaVisto(visto);
+      continue;
+    }
+    const cruce: CruceGuardado | null = visto ? { otro: { nombres: [visto.nombre], por: usuario.nombre || usuario.email, por_id: usuario.id, en: new Date().toISOString() } } : null;
     // Un proveedor de un país que no está en Configuración (Ecuador) entra igual: se guarda en el panel de Panamá.
     const paisSeleccion = await paisParaSeleccion(supabase, usuario.paisesPermitidos, paisId.get(prov.pais.toLowerCase()) ?? null);
     if (!paisSeleccion) return { error: SIN_ACCESO_PAIS };
     const { data: codigo, error: errorCodigo } = await supabase.rpc("wms_siguiente_codigo_fuente", { p_fuente: "scraping_proveedores" });
     if (errorCodigo || !codigo) return { error: "No se pudo dar el código SP. ¿Ya se corrió la migración 0104?" };
     const moneda = monedaDePais(prov.pais);
-    const visto = yaTuvimos(p.nombre, p.foto_huella, indice);
     filas.push({
       // Todo cae en el mismo panel (Panamá); el país del proveedor queda en su producto de Scraping.
       pais_id: paisSeleccion,
       nombre: p.nombre,
-      estado: visto ? "descartado" : "seleccionado",
-      motivo_descarte: visto ? motivoYaVisto(visto) : null,
+      estado: "seleccionado",
       fuente: "scraping_proveedores",
       codigo_fuente: codigo as string,
       foto_url: p.foto_url,
@@ -191,19 +198,21 @@ export async function enviarASeleccion(ids: string[]): Promise<{ error?: string;
       notas: `Proveedor ${prov.nombre} · ID Dropi ${p.dropi_producto_id}`,
       scraping_producto_id: p.id,
       creado_por: usuario.id,
+      cruce,
     });
   }
-  const { data: creadas, error: errorCrear } = await supabase.from("wms_seleccion_productos").insert(filas).select("id, codigo_fuente, nombre, estado");
+  if (!filas.length) return { error: `${frenado ?? "No se pudo leer el producto."} Si es otro producto, compáralo en «¿Lo tenemos?».` };
+  const { data: creadas, error: errorCrear } = await supabase.from("wms_seleccion_productos").insert(filas).select("id, numero, codigo_fuente, nombre, scraping_producto_id, cruce");
   if (errorCrear) return { error: "No se pudieron crear las filas en Selección." };
   await registrarAuditoriaLote(
     (creadas ?? []).map((c) => ({
       accion: "crear_seleccion",
       entidad: "wms_seleccion_productos",
       entidadId: c.id,
-      detalle: `${c.codigo_fuente} · ${c.nombre} (desde Scraping de proveedores${c.estado === "descartado" ? ", descartado: ya visto" : ""})`,
+      detalle: `${c.codigo_fuente} · ${c.nombre} (desde Scraping de proveedores)${(c.cruce as CruceGuardado | null)?.otro ? `: es otro producto, no «${(c.cruce as CruceGuardado).otro!.nombres[0]}»` : ""}`,
     })),
   );
-  revalidatePath(RUTA);
-  revalidatePath("/seleccion-productos");
-  return { enviados: creadas?.length ?? 0, descartados: (creadas ?? []).filter((c) => c.estado === "descartado").length, yaEstaban: enviados.size };
+  // Sin `revalidatePath`: la pantalla cambia esa fila sola y Selección siempre se lee de nuevo al abrirla.
+  for (const c of creadas ?? []) numeros[c.scraping_producto_id as string] = c.numero as number;
+  return { numeros };
 }

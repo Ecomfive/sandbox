@@ -3,7 +3,10 @@ import { aDolares, monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { motivoYaVisto, parecidos } from "@/lib/scraping/cruces";
 import { yaTuvimos } from "@/lib/scraping/ya-tuvimos";
 import { esNuevo, recomendar, ventasEstimadas, type EventoStock } from "@/lib/scraping/recomendar";
-import { cargarReferencias, cargarRepetidos } from "@/lib/scraping/referencias";
+import { cargarRepetidos } from "@/lib/scraping/referencias";
+import { etiquetaCruce, type Cruce } from "@/lib/testing/cruce";
+import { cargarIndicesCruce, fotosDe } from "@/lib/testing/cruce-datos";
+import { formatearFecha } from "@/lib/formato";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import type { FilaScraping, Movimiento } from "./def-scraping";
 import type { BusquedaResumen, ProveedorResumen, Registro } from "./vista-scraping";
@@ -92,7 +95,7 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
   const ahora = new Date().toISOString();
   const desde = new Date(Date.now() - DIAS * 86_400_000).toISOString();
   const desde7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const [prods, hist, tasas, indice, repetidosEn, enviados] = await Promise.all([
+  const [prods, hist, tasas, indices, repetidosEn, enviados] = await Promise.all([
     traerTodasConError<FilaProducto>((a, b) =>
       supabase
         .from("scraping_productos")
@@ -113,7 +116,7 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
         .range(a, b),
     ),
     tasasUsd(supabase),
-    cargarReferencias(supabase),
+    cargarIndicesCruce(supabase),
     cargarRepetidos(supabase),
     traerTodasConError<{ scraping_producto_id: string; numero: number; estado: string }>((a, b) =>
       supabase.from("wms_seleccion_productos").select("scraping_producto_id, numero, estado").not("scraping_producto_id", "is", null).order("id").range(a, b),
@@ -155,6 +158,11 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
     ]);
   }
 
+  // Desde cuándo no se lee cada proveedor: pasados 30 días, «no se movió» solo quiere decir que no se ha mirado.
+  const leidoEl = new Map<string, string>();
+  for (const b of busquedas) if (b.estado === "lista" && !leidoEl.has(b.proveedorId)) leidoEl.set(b.proveedorId, b.inicio);
+  const cruceDe = new Map<string, Pick<Cruce, "nivel" | "lista" | "tipo" | "refId" | "nombre" | "detalle">>();
+
   const filas: FilaScraping[] = datos.map((d) => {
     const prov = porId.get(d.proveedor_id)!;
     const moneda = monedaDePais(prov.pais);
@@ -171,15 +179,26 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
     const ventas30 = ventasEstimadas(eventosStock.get(d.id) ?? [], desde);
     const ventas7 = ventasEstimadas(eventosStock.get(d.id) ?? [], desde7);
     const visto = (() => {
-      const v = yaTuvimos(d.nombre, d.foto_huella ?? null, indice);
+      // Lo propio primero; después, lo que alguien dijo que ya se vendió (la lista de Selección, Tu Winner o aquí mismo).
+      const enBase = yaTuvimos(d.nombre, d.foto_huella ?? null, indices.base);
+      const v = enBase ?? (d.descartado_en ? null : yaTuvimos(d.nombre, null, indices.registrados));
+      if (v) cruceDe.set(d.id, { nivel: "mismo", lista: enBase ? "base" : "registrados", tipo: v.tipo, refId: v.id, nombre: v.nombre, detalle: v.detalle });
       return v ? { tipo: v.tipo, nombre: v.nombre, motivo: motivoYaVisto(v) } : null;
     })();
     // Lo parecido solo importa si no hay uno igual.
-    const parecidosDe = visto ? [] : parecidos(d.nombre, d.foto_huella ?? null, indice).map((p) => ({ tipo: p.tipo, nombre: p.nombre, detalle: p.detalle, parecido: p.parecido, porFoto: p.porFoto }));
+    const cercanos = visto ? [] : parecidos(d.nombre, d.foto_huella ?? null, indices.base);
+    // Los pedidos a Shen Zhen, el Filtro y los costos tienen nombres muy cortos: solo avisan.
+    const suelto = visto || cercanos.length ? null : yaTuvimos(d.nombre, null, indices.sueltos);
+    const cerca = cercanos[0] ?? suelto;
+    if (cerca) cruceDe.set(d.id, { nivel: "parecido", lista: suelto ? "sueltos" : "base", tipo: cerca.tipo, refId: cerca.id, nombre: cerca.nombre, detalle: cerca.detalle });
+    const parecidosDe = [...cercanos, ...(suelto ? [suelto] : [])].map((p) => ({ tipo: p.tipo, nombre: p.nombre, detalle: p.detalle, parecido: p.parecido, porFoto: p.porFoto }));
     const repetidoEn = [...(repetidosEn.get(d.id) ?? [])];
     const seleccion = enSeleccion.get(d.id) ?? null;
     const nuevoHaceDias = esNuevo(d.primera_vez, inicioDe.get(d.proveedor_id) ?? d.primera_vez, ahora);
     const rec = recomendar({ estado, motivo: d.motivo_desaparicion, ventas30, repetidoEn, yaVisto: visto, parecidos: parecidosDe, enSeleccion: !!seleccion, nuevoHaceDias, marcadoYaLoTenemos: d.descartado_en ? (d.descartado_motivo ?? "") : null });
+    const leido = leidoEl.get(prov.id) ?? null;
+    const sinLectura = !leido || leido < desde;
+    if (sinLectura && rec.tipo === "sin_senales") rec.porQue = `${leido ? `La última lectura es del ${formatearFecha(leido.slice(0, 10))}` : "Todavía no se ha leído"}: falta actualizar para saber si se vende.`;
     return {
       id: d.id,
       proveedorId: prov.id,
@@ -211,6 +230,8 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
       precioUsd: aDolares(n(d.precio), moneda, tasas.porUsd),
       precioSugeridoUsd: aDolares(n(d.precio_sugerido), moneda, tasas.porUsd),
       yaVisto: visto,
+      nuestro: null,
+      sinLectura,
       parecidos: parecidosDe,
       repetidoEn,
       privados: privadosDe.get(d.id) ?? [],
@@ -218,6 +239,12 @@ export async function cargarScraping(supabase: SupabaseClient): Promise<DatosScr
       marcado: d.descartado_en ? { en: d.descartado_en, por: d.descartado_por ?? null, motivo: d.descartado_motivo ?? null } : null,
     };
   });
+  // Las fotos de lo nuestro, juntas al final, para compararlas en «¿Lo tenemos?».
+  const fotos = await fotosDe(supabase, indices, [...cruceDe.values()]).catch(() => new Map<string, string>());
+  for (const f of filas) {
+    const c = cruceDe.get(f.id);
+    if (c) f.nuestro = { nivel: c.nivel, etiqueta: etiquetaCruce(c), nombre: c.nombre, detalle: c.detalle, foto: fotos.get(c.refId) ?? null };
+  }
   // Lo más vendido primero.
   filas.sort((a, b) => b.ventas30 - a.ventas30 || (b.creadoEnDropi ?? "").localeCompare(a.creadoEnDropi ?? ""));
   return { proveedores, registros, busquedas, filas, tasas: { porUsd: tasas.porUsd, fecha: tasas.fecha } };

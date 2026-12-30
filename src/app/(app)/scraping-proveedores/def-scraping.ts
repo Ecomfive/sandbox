@@ -102,6 +102,10 @@ export interface FilaScraping {
   precioSugeridoUsd: number | null;
   /** Ya se testeó (Test productos) o ya está en Producto: con qué y el motivo para la nota. */
   yaVisto: { tipo: TipoReferencia; nombre: string; motivo: string } | null;
+  /** «¿Lo tenemos?»: lo más cercano de lo nuestro, con su foto (30 dic 2026). «mismo» es seguro; «parecido», solo un aviso. */
+  nuestro: { nivel: "mismo" | "parecido"; etiqueta: string; nombre: string; detalle: string; foto: string | null } | null;
+  /** Su proveedor no se lee hace más de 30 días: no se sabe si se vende. */
+  sinLectura: boolean;
   /** Lo nuestro que se parece sin ser igual (Test, Producto, Compras o Gestión de IDs Dropi), el más parecido primero. */
   parecidos: { tipo: TipoReferencia; nombre: string; detalle: string; parecido: number; porFoto: boolean }[];
   /** Otros proveedores o fuentes donde aparece el mismo producto (prioridad si hay alguno). */
@@ -153,7 +157,8 @@ export const DEF_SCRAPING: DefTabla<FilaScraping> = {
   // La lista es el reporte de qué testear: «Ya lo tenemos» y «Sin señales» van ocultos, detrás de un botón.
   cerrados: {
     etiqueta: "Ya lo tenemos y sin señales",
-    esCerrado: (f) => f.recomendacion === "tenemos" || f.recomendacion === "sin_senales",
+    // Sin una lectura reciente no se sabe si se vende: se queda a la vista (30 dic 2026: con los datos de noviembre el panel salía vacío).
+    esCerrado: (f) => f.recomendacion === "tenemos" || (f.recomendacion === "sin_senales" && !f.sinLectura),
     campoEstado: "recomendacion",
     valoresCerrados: ["tenemos", "sin_senales"],
     ocultosPorDefecto: true,
@@ -171,6 +176,19 @@ export const DEF_SCRAPING: DefTabla<FilaScraping> = {
     { id: "senal", etiqueta: "Señales", tipo: "seleccion", valores: (f) => senalesDe(f), opciones: () => SENALES },
     { id: "pais", etiqueta: "País", tipo: "seleccion", valores: (f) => [nombrePais(f.pais)], agrupable: true },
     { id: "proveedor", etiqueta: "Proveedor", tipo: "seleccion", valores: (f) => [f.proveedor], agrupable: true },
+    {
+      id: "nuestro",
+      etiqueta: "¿Lo tenemos?",
+      tipo: "seleccion",
+      valores: (f) => [f.marcado ? "mismo" : (f.nuestro?.nivel ?? "no")],
+      opciones: () => [
+        { valor: "mismo", etiqueta: "Ya lo tenemos" },
+        { valor: "parecido", etiqueta: "Se parece" },
+        { valor: "no", etiqueta: "No lo tenemos" },
+      ],
+      agrupable: true,
+      ordenGrupos: ["no", "parecido", "mismo"],
+    },
     { id: "ventas30", etiqueta: "Ventas estimadas (30 días)", tipo: "numero", valor: (f) => f.ventas30 },
     {
       id: "estado",
