@@ -506,6 +506,21 @@ export function avisoPedido(p: { numero: number; items: number }, quien: string,
  * Cada producto se muestra como se llama hoy en Producto, no como se llamaba cuando se pidió (5 dic 2026, pedido de Jhokser: las bolsas de burbujas salían con la medida después de pasarlas a talla).
  * Un producto que ya no está conserva lo guardado en el pedido.
  */
+/** El texto que da `requireModuloEscritura` a quien no tiene el módulo. */
+export const SIN_ACCESO_AL_MODULO = "No tienes acceso a este módulo.";
+
+/**
+ * Lo que se hace desde inventario o desde despacho (29 dic 2026, aviso de despacho: «Deshacer recepción» decía «No tienes acceso a este módulo» aunque la
+ * persona sí es de despacho): se prueba primero con el módulo de inventario y después con el de despacho, y si ninguno salió hay que mostrar el error
+ * que sirve. El que sirve es el del lado donde la persona sí tenía el módulo (`util`); si no hay ninguno, el del lado donde lo tiene aunque sea en
+ * solo lectura, y si no lo tiene en ninguno, el de inventario.
+ */
+export function errorDeLosDosLados(deInventario: string, deDespacho: string, util: (e: string) => boolean): string {
+  if (util(deInventario)) return deInventario;
+  if (util(deDespacho)) return deDespacho;
+  return deInventario === SIN_ACCESO_AL_MODULO && deDespacho !== SIN_ACCESO_AL_MODULO ? deDespacho : deInventario;
+}
+
 export function conNombresDeHoy<T extends { items: { skuId: string; producto: string; codigo: string | null }[] }>(pedidos: T[], hoy: Record<string, { nombre: string; codigo: string | null }>): T[] {
   return pedidos.map((p) => ({ ...p, items: p.items.map((it) => (hoy[it.skuId] ? { ...it, producto: hoy[it.skuId].nombre, codigo: hoy[it.skuId].codigo } : it)) }));
 }

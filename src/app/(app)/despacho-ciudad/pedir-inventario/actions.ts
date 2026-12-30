@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { cargarBodegasPedido, cargarComprometido, cargarStock, cargarStockLibre, stockInventario } from "@/lib/pedidos-inventario/datos";
-import { avisoEdicion, avisoPedido, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, leerCantidad, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarSalida, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
+import { avisoEdicion, avisoPedido, errorDeLosDosLados, cambiosDeEdicion, diferenciasDeEnvio, numeroPedido, estadoAntesDeEnviar, partirPorBodega, puedeArchivar, puedeDeshacerEnvio, puedeEditar, revisarConfirmacion, revisarEdicion, leerCantidad, limpiarTexto, revisarEnvio, revisarLineas, revisarQuedan, revisarSalida, revisarStockPedido, MAX_LINEAS, type EstadoPedido } from "@/lib/pedidos-inventario/reglas";
 import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { detectarImagen } from "@/lib/seguridad/imagen";
 import { nombreArchivoSeguro, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
@@ -457,7 +457,7 @@ export async function editarPedidoInventario(id: string, lineas: unknown): Promi
   const deDespacho = await conPermiso(MODULO_DESPACHO, (u) => hacer(u, "despacho"));
   if ("ok" in deDespacho) return deDespacho;
   const util = (e: string) => !/permiso|No tienes acceso/i.test(e);
-  return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
+  return { error: errorDeLosDosLados(deInventario.error, deDespacho.error, util) };
 }
 
 const SIN_MIGRACION_SALIDA = "Falta correr en Supabase la migración 1071: la bodega elegida no queda guardada.";
@@ -731,8 +731,8 @@ export async function deshacerEntregaItemPedido(id: string, itemId: string): Pro
   if ("ok" in deInventario) return deInventario;
   const deDespacho = await conPermiso(MODULO_DESPACHO, (u) => hacer(u, "despacho"));
   if ("ok" in deDespacho) return deDespacho;
-  const util = (e: string) => /ya no existe|ya no está|no se puede cambiar|archivado|Despacho ya no tiene|no válido|sistema anterior|No tienes acceso/.test(e);
-  return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
+  const util = (e: string) => /ya no existe|ya no está|no se puede cambiar|archivado|Despacho ya no tiene|no válido|sistema anterior|No tienes acceso al país/.test(e);
+  return { error: errorDeLosDosLados(deInventario.error, deDespacho.error, util) };
 }
 
 /**
@@ -1313,7 +1313,7 @@ export async function deshacerEntregaPedidoInventario(id: string): Promise<Resul
   if ("ok" in deDespacho) return deDespacho;
   // Si la persona sí podía y el pedido ya cambió, ese es el error útil; si no podía con ninguno, el de permiso.
   const util = (e: string) => /ya no está entregado|no válido|Despacho ya no tiene|migración/.test(e);
-  return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
+  return { error: errorDeLosDosLados(deInventario.error, deDespacho.error, util) };
 }
 
 /**
@@ -1484,7 +1484,7 @@ export async function archivarPedidoInventario(id: string, archivar = true): Pro
   const deDespacho = await conPermiso(MODULO_DESPACHO, hacer);
   if ("ok" in deDespacho) return deDespacho;
   const util = (e: string) => /migración|Solo se archiva|ya no está archivado|no válido/.test(e);
-  return util(deInventario.error) ? deInventario : util(deDespacho.error) ? deDespacho : deInventario;
+  return { error: errorDeLosDosLados(deInventario.error, deDespacho.error, util) };
 }
 
 /**

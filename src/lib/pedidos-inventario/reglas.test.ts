@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conNombresDeHoy, avisoPedido, contarPorEstado, fechaCorta, leerCantidad, numeroPedido, puedeArchivar, puedeDeshacerEntrega, puedeDeshacerEnvio, estadoAntesDeEnviar, puedeReabrir, puedeVolverASolicitud, puedeEnviar, puedeRecibir, revisarLineas, revisarStockPedido, repartirSugerido, revisarEnvio, agruparPorBodega, revisarConfirmacion, diferenciasDeEnvio, restarComprometido, partirPorBodega, revisarQuedan, estadoItem, leerSalidaElegida, partesVigentes, revisarSalida } from "./reglas";
+import { conNombresDeHoy, errorDeLosDosLados, SIN_ACCESO_AL_MODULO, avisoPedido, contarPorEstado, fechaCorta, leerCantidad, numeroPedido, puedeArchivar, puedeDeshacerEntrega, puedeDeshacerEnvio, estadoAntesDeEnviar, puedeReabrir, puedeVolverASolicitud, puedeEnviar, puedeRecibir, revisarLineas, revisarStockPedido, repartirSugerido, revisarEnvio, agruparPorBodega, revisarConfirmacion, diferenciasDeEnvio, restarComprometido, partirPorBodega, revisarQuedan, estadoItem, leerSalidaElegida, partesVigentes, revisarSalida } from "./reglas";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -292,4 +292,18 @@ test("avisoPedido: «de más» le dice a inventario qué recibió despacho de m�
   const a = avisoPedido({ numero: 22, items: 1 }, "Yiletsi", "de_mas", "5 de «Lámpara» (Deposito Externo)");
   assert.match(a.titulo, /PED-0022: despacho recibió de más/);
   assert.match(a.texto, /Yiletsi recibió 5 de «Lámpara»/);
+});
+
+test("el error que se muestra cuando una acción se puede hacer desde inventario o desde despacho", () => {
+  const util = (e: string) => /ya no tiene|No tienes acceso al país/.test(e);
+  const SOLO_LECTURA = "Tu rol solo tiene acceso de lectura a este módulo.";
+  // Despacho sí tiene el módulo y el pedido cambió: ese es el error, no la falta de permiso de inventario.
+  assert.equal(errorDeLosDosLados(SIN_ACCESO_AL_MODULO, "Despacho ya no tiene lo recibido.", util), "Despacho ya no tiene lo recibido.");
+  assert.equal(errorDeLosDosLados("Despacho ya no tiene lo recibido.", SIN_ACCESO_AL_MODULO, util), "Despacho ya no tiene lo recibido.");
+  // Un país que la persona no ve sí es un error de la acción, no de permiso.
+  assert.equal(errorDeLosDosLados(SIN_ACCESO_AL_MODULO, "No tienes acceso al país de ese pedido.", util), "No tienes acceso al país de ese pedido.");
+  // Despacho solo lee: eso es lo que hay que decir, no que no tiene el módulo.
+  assert.equal(errorDeLosDosLados(SIN_ACCESO_AL_MODULO, SOLO_LECTURA, util), SOLO_LECTURA);
+  // Ninguno de los dos módulos: el de inventario, como antes.
+  assert.equal(errorDeLosDosLados(SIN_ACCESO_AL_MODULO, SIN_ACCESO_AL_MODULO, util), SIN_ACCESO_AL_MODULO);
 });
