@@ -21,6 +21,14 @@ test("nombre de producto: abreviaturas de unidades y presentaciones", () => {
   assert.equal(formatearNombreProducto("Vitamina B12 1000MCG"), "Vitamina B12 1000 mcg");
 });
 
+test("nombre de producto: la unidad se abrevia aunque lleve un signo pegado", () => {
+  assert.equal(formatearNombreProducto("Collageno Bio-Peptides en polvo NEOCELL 20 oz (567gr)"), "Collageno Bio-Peptides En Polvo Neocell 20 oz (567 gr)");
+  assert.equal(formatearNombreProducto("Vivonu Aceite 300 sg/ Pumpkin Seed Oil"), "Vivonu Aceite 300 sg/ Pumpkin Seed Oil");
+  assert.equal(formatearNombreProducto("Astaxanthin 12 Mg, 120 Softgels/ Astaxantina"), "Astaxanthin 12 mg, 120 sg/ Astaxantina");
+  assert.equal(formatearNombreProducto("Proteina (30 g)"), "Proteina (30 gr)");
+  assert.equal(formatearNombreProducto("Gorra (cap) nike"), "Gorra (Cap) Nike");
+});
+
 test("nombre de producto: Tipo Título sin romper siglas ni vitaminas", () => {
   assert.equal(formatearNombreProducto("vitamina D3 + K2 sports research 60 sg"), "Vitamina D3 + K2 Sports Research 60 sg");
   assert.equal(formatearNombreProducto("Aceite MCT Now 473 ml"), "Aceite MCT Now 473 ml");

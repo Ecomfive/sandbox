@@ -43,6 +43,9 @@ const GRAMOS_CORTO = "g";
 /** Una unidad pegada al número («60caps», «500ML», «30g»): se separa para abreviarla. */
 const PEGADA = /(\d)(capsulas?|capsules?|caps?|softgels?|sg|gramos?|grams?|grs?|g|mililitros?|milliliters?|ml|mg|mcg|kg|oz)(?![a-z])/gi;
 
+/** Los signos pegados a una palabra: «(567 gr)», «300 sg/», «12 mg,». Sin separarlos, la unidad no se reconoce. */
+const CON_SIGNOS = /^([(["«]*)(.*?)([)\]"».,;:/]*)$/;
+
 /** Quita tildes y diéresis; la «ñ» se queda. */
 export function sinTildes(texto: string): string {
   return texto
@@ -86,13 +89,14 @@ export function formatearNombreProducto(nombre: string): string {
   const palabras = limpio.replace(PEGADA, "$1 $2").split(" ");
   return palabras
     .map((palabra, i) => {
-      const clave = palabra.toLowerCase();
-      const anterior = palabras[i - 1] ?? "";
-      if (clave === GRAMOS_CORTO && esNumero(anterior)) return "gr";
+      const [, antes = "", centro = palabra, despues = ""] = palabra.match(CON_SIGNOS) ?? [];
+      const clave = centro.toLowerCase();
+      const anterior = (palabras[i - 1] ?? "").replace(/^[(["«]+/, "");
+      if (clave === GRAMOS_CORTO && esNumero(anterior)) return `${antes}gr${despues}`;
       // «Cap» suelta solo es cápsulas detrás de un número; «caps», «capsulas», etc. siempre.
       if (clave === "cap" && !esNumero(anterior)) return palabraEnTitulo(palabra, gritado);
       const unidad = UNIDADES[clave];
-      if (unidad) return unidad;
+      if (unidad) return `${antes}${unidad}${despues}`;
       return palabraEnTitulo(palabra, gritado);
     })
     .join(" ");
