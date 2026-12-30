@@ -3,6 +3,7 @@ import { esPeticionDeCron } from "@/lib/seguridad/cron";
 import { createServiceClient } from "@/lib/supabase/server";
 import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 import { respaldarChatsDeTienda } from "@/lib/tienda/respaldo-chats";
+import { vigilarIaDeIcomfly } from "@/lib/tienda/ia-icomfly-servidor";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -27,6 +28,8 @@ async function atenderGet(request: Request) {
     const r = await respaldarChatsDeTienda(supabase, { id: lista[i].id as string, nombre: lista[i].nombre as string }, { hasta: Date.now() + parte }).catch((e: unknown) => ({ paginas: 0, guardados: 0, vueltaCompleta: false, error: e instanceof Error ? e.message : "falló" }));
     resultado[lista[i].nombre as string] = `${r.paginas} páginas, ${r.guardados} chats${r.vueltaCompleta ? ", vuelta completa" : ""}${r.error ? ` · ${r.error}` : ""}`;
   }
+  // La IA de iComfly sin créditos (30 dic 2026): el saldo es uno solo para todas las tiendas, así que se mira una vez con todas.
+  resultado["IA de iComfly"] = await vigilarIaDeIcomfly(supabase, lista.map((t) => ({ id: t.id as string, nombre: t.nombre as string })));
   console.log("chats-icomfly", JSON.stringify(resultado));
   return NextResponse.json(resultado);
 }

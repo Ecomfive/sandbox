@@ -20,6 +20,7 @@ import {
 } from "./icomfly-oauth";
 import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-conector";
 import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
+import { resumenDeLogs } from "./ia-icomfly";
 import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
@@ -439,6 +440,11 @@ const TOPE_PRUEBA = 40_000;
  */
 async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramientas: HerramientaIcomfly[], lineas: string[]): Promise<void> {
   lineas.push(`funciones que interesan: ${nombresQueInteresan(herramientas.map((h) => h.name)).join(", ")}`);
+  // Los errores del bot de los últimos días (30 dic 2026): con esto se vigila que la IA de iComfly no se quede sin créditos (`ia-icomfly.ts`). Solo muestras cortas, sin datos de clientes.
+  if (herramientas.some((x) => x.name === "get_bot_logs")) {
+    const errores = await herramientaIcomfly(supabase, tiendaId, "get_bot_logs", { dias: 3, limite: 20, solo_errores: true });
+    lineas.push("error" in errores ? `— get_bot_logs solo errores: falló (${sinDatos(errores.error).slice(0, 160)})` : `— get_bot_logs solo errores: ${resumenDeLogs(errores.datos)}`);
+  }
   // Leído y no leído (28 dic 2026): nombre, parámetros y descripción, para saber si el conector deja marcar un chat como no leído.
   for (const nombre of funcionesDeLeido(herramientas.map((h) => h.name))) {
     const h = herramientas.find((x) => x.name === nombre);
