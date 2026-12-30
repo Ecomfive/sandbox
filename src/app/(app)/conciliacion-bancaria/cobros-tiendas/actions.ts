@@ -2,9 +2,9 @@
 
 import { registrarAuditoria } from "@/lib/auditoria";
 import type { UsuarioActual } from "@/lib/auth";
-import { COBROS_DESDE, centavos, pedidosEscritos, plata, TIPOS_INGRESO, type CuentaCobros, type PedidoCobrado, type Resultado } from "@/lib/conciliacion/cobros-tiendas";
+import { COBROS_DESDE, centavos, pedidosEscritos, plata, repartosEnEfectivo, tiendasDeCuenta, TIPOS_INGRESO, type CuentaCobros, type PedidoCobrado, type RepartoEnEfectivo, type Resultado } from "@/lib/conciliacion/cobros-tiendas";
 import { MODULO_COBROS, tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
-import { agregarPedidos, AVISO_AJENA, cruzarCobros, debe, descubrirComprobantes, elegirDeudora, guardarConciliada, guardarOtroIngreso, guardarReporte, sinAlmohadilla, SIN_MIGRACION_COBROS, yaSeUso, type Quien, type TiendaCobros } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { agregarPedidos, AVISO_AJENA, cruzarCobros, debe, descubrirComprobantes, elegirDeudora, guardarConciliada, guardarOtroIngreso, guardarReporte, leerEfectivo, sinAlmohadilla, SIN_MIGRACION_COBROS, yaSeUso, type Quien, type TiendaCobros } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { avisarAlAsesor, cerrarNoAparece } from "@/lib/tienda/adelantado-servidor";
 import { COLUMNAS_PAGO, esperaPago, textoNoAparece, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { abrirComprobante, acreditarSiguientes, buscarDeAsesores, deshacerLinea, leerComprobantes, pagarEnShopify, reintentarComprobante } from "@/lib/conciliacion/cobros-tiendas-servidor";
@@ -203,6 +203,61 @@ async function pedidosDeTexto(c: Contexto, texto: string, paraCobrar = true): Pr
   const { data: ya } = await c.supabase.from("cob_pedidos").select("numero").in("orden_id", salida.map((o) => o.id));
   if (ya?.length) return { error: `${ya.map((x) => `#${x.numero}`).join(", ")} ya se cobró en otra línea del banco.` };
   return salida;
+}
+
+export interface PedidoPorConfirmar {
+  id: string;
+  numero: string;
+  tienda: string;
+  cliente: string | null;
+  total: number;
+  estado: string;
+}
+const ESTADO_PEDIDO: Record<string, string> = { pendiente: "Sin salir", en_transito: "En camino", entregada: "Entregado", devuelta: "Devuelto", cancelada: "Cancelado" };
+
+/** Los pedidos escritos, con su cliente, su monto y su estado, para mirarlos antes de conciliar a mano (30 dic 2026, pedido de María José). No cambia nada. */
+export async function revisarPedidosCobro(lineaId: string, pedidos: string): Promise<Falla | { pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number }> {
+  const c = await entrar();
+  if ("error" in c) return c;
+  try {
+    const l = await lineaDe(c, lineaId);
+    if (!l) return { error: NO_ESTA };
+    if (l.hecha) return { error: YA_HECHA };
+    const os = await pedidosDeTexto(c, String(pedidos ?? "").slice(0, 2000));
+    if ("error" in os) return os;
+    const [{ data: clientes }, { data: estados }] = await Promise.all([
+      c.supabase.from("ven_ordenes_clientes").select("orden_id, nombre").in("orden_id", os.map((o) => o.id)),
+      c.supabase.from("ven_ordenes").select("id, estado_entrega").in("id", os.map((o) => o.id)),
+    ]);
+    const nombreDe = new Map((clientes ?? []).map((x) => [x.orden_id as string, x.nombre as string | null]));
+    const estadoDe = new Map((estados ?? []).map((x) => [x.id as string, String(x.estado_entrega ?? "pendiente")]));
+    const suma = os.reduce((t, o) => t + centavos(o.total), 0);
+    return {
+      pedidos: os.map((o) => ({ ...o, cliente: nombreDe.get(o.id) ?? null, estado: ESTADO_PEDIDO[estadoDe.get(o.id) ?? ""] ?? "Sin estado" })),
+      suma: suma / 100,
+      diferencia: (centavos(l.monto) - suma) / 100,
+    };
+  } catch (e) {
+    return falla(e, "No se pudieron buscar los pedidos.");
+  }
+}
+
+/** Cuántos días antes del depósito pudo haber entregado el repartidor. */
+const DIAS_DE_REPARTO = 6;
+
+/** Las entregas en efectivo de los días antes de un depósito, por repartidor: para conciliar a mano los que no traen comprobante. */
+export async function repartosDeLinea(lineaId: string): Promise<Falla | { repartos: RepartoEnEfectivo[] }> {
+  const c = await entrar();
+  if ("error" in c) return c;
+  try {
+    const l = await lineaDe(c, lineaId);
+    if (!l) return { error: NO_ESTA };
+    const desde = new Date(Date.parse(`${l.fecha}T12:00:00Z`) - DIAS_DE_REPARTO * 86_400_000).toISOString().slice(0, 10);
+    const suyas = c.tiendas.filter((t) => tiendasDeCuenta(l.cuenta.clave).includes(t.nombre));
+    return { repartos: repartosEnEfectivo(await leerEfectivo(c.supabase, suyas, desde, l.fecha), l.monto).slice(0, 120) };
+  } catch (e) {
+    return falla(e, "No se pudieron buscar las entregas de los repartidores.");
+  }
 }
 
 /** Concilia una línea con los pedidos que escribe la persona. Si no suma lo mismo, lo dice y pide aceptar la diferencia. */

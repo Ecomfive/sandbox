@@ -182,6 +182,52 @@ export function pedidosEscritos(t: string): { numero: string; tienda: string | n
   });
 }
 
+/** Lo que un repartidor cobró en efectivo un día, de las tiendas de una cuenta. */
+export interface RepartoEnEfectivo {
+  repartidor: string;
+  dia: string;
+  /** Una tienda, o varias cuando deposita junto lo de la misma cuenta. */
+  tiendas: string[];
+  pedidos: { numero: string; tienda: string }[];
+  suma: number;
+  /** Entregas en efectivo que no se pueden sumar solas (sin pedido enlazado o con varios pedidos). */
+  aparte: number;
+}
+export interface EntregaEfectivo {
+  repartidor: string;
+  dia: string;
+  tienda: string;
+  numero: string | null;
+  cobrado: number;
+}
+
+/**
+ * Las entregas en efectivo por repartidor y día (30 dic 2026, pedido de María José: mientras se siga con Monday, los depósitos de los deliverys no traen comprobante). Cada tienda por
+ * separado y también juntas, porque el depósito puede ser uno solo. Primero las que suman lo que entró.
+ */
+export function repartosEnEfectivo(entregas: readonly EntregaEfectivo[], monto: number): RepartoEnEfectivo[] {
+  const salida: RepartoEnEfectivo[] = [];
+  const armar = (xs: readonly EntregaEfectivo[]) => {
+    const buenas = xs.filter((x) => x.numero);
+    if (!buenas.length) return;
+    salida.push({
+      repartidor: xs[0].repartidor,
+      dia: xs[0].dia,
+      tiendas: [...new Set(xs.map((x) => x.tienda))].sort(),
+      pedidos: buenas.map((x) => ({ numero: x.numero!, tienda: x.tienda })),
+      suma: buenas.reduce((t, x) => t + centavos(x.cobrado), 0) / 100,
+      aparte: xs.length - buenas.length,
+    });
+  };
+  for (const deUno of agrupar(entregas, (x) => `${x.repartidor}|${x.dia}`).values()) {
+    const porTienda = [...agrupar(deUno, (x) => x.tienda).values()];
+    porTienda.forEach(armar);
+    if (porTienda.length > 1) armar(deUno);
+  }
+  const lejos = (r: RepartoEnEfectivo) => Math.abs(centavos(r.suma) - centavos(monto));
+  return salida.sort((a, b) => lejos(a) - lejos(b) || b.dia.localeCompare(a.dia) || a.repartidor.localeCompare(b.repartidor, "es"));
+}
+
 export interface PedidoCobrado {
   ordenId: string;
   numero: string;
