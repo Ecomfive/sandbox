@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { ETIQUETAS } from "@/lib/despacho/etiquetas";
+import { repartidoresParaCuenta } from "@/lib/despacho/panel-repartidor";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
@@ -30,6 +31,12 @@ async function exigirAdministrador() {
   return usuario;
 }
 
+/** Los repartidores del Espacio 1: la lista de Monday y los registrados en Control de envíos. */
+async function repartidoresDelPrincipal(): Promise<string[]> {
+  const { data } = await createServiceClient().from("despacho_deliverys").select("couriers").eq("activo", true).limit(500);
+  return repartidoresParaCuenta(ETIQUETAS.courier.opciones.map((o) => o.nombre), (data ?? []).flatMap((d) => (d.couriers as string[] | null) ?? []));
+}
+
 export interface CuentaRepartidorFila {
   id: string;
   courier: string;
@@ -46,7 +53,7 @@ export async function crearCuentaRepartidor(courierElegido: string, nombre: stri
   // Las listas de Monday son del Espacio 1; en otro espacio el repartidor se escribe y queda en la lista de ese espacio.
   const { principal, repartidores } = await listasDelEspacio();
   const courier = principal ? courierElegido : nombreDeLista(courierElegido);
-  if (principal ? !ETIQUETAS.courier.opciones.some((o) => o.nombre === courier) : !courier) return { error: principal ? "Elige el repartidor de la lista." : "Escribe el nombre del repartidor en Envíos Delivery." };
+  if (principal ? !(await repartidoresDelPrincipal()).includes(courier) : !courier) return { error: principal ? "Elige el repartidor de la lista." : "Escribe el nombre del repartidor en Envíos Delivery." };
   const correo = String(email ?? "").trim().toLowerCase();
   const nombreLimpio = String(nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
   if (!CORREO.test(correo)) return { error: "Escribe un correo válido." };

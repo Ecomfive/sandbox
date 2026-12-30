@@ -79,6 +79,21 @@ export const MOTIVO_FUERA_RUTA = "Fuera de mi ruta";
 /** «Ninguna» fecha en un pospuesto (25 nov 2026, pedido de Hernán): no se reprograma, el pedido vuelve como devolución. */
 export const SIN_FECHA = "ninguna";
 
+/**
+ * Los repartidores a los que se les puede crear cuenta (30 dic 2026): los de la lista de Monday y los registrados en Control de envíos que no están en
+ * ella (uno nuevo se registra ahí con el aviso «Repartidores nuevos» y no hace falta tocar el código).
+ */
+export function repartidoresParaCuenta(lista: readonly string[], registrados: readonly string[]): string[] {
+  const vistos = new Set(lista.map((n) => nombreRepartidor(n)));
+  const nuevos = registrados.filter((n) => {
+    const clave = nombreRepartidor(n);
+    if (!clave || vistos.has(clave)) return false;
+    vistos.add(clave);
+    return true;
+  });
+  return [...lista, ...nuevos.sort((a, b) => a.localeCompare(b, "es"))];
+}
+
 /** El nombre del repartidor sin espacios de más ni mayúsculas distintas («YOSELYN    VIAÑA» = «Yoselyn Viaña»). */
 export const nombreRepartidor = (t: string | null | undefined) =>
   (t ?? "")
