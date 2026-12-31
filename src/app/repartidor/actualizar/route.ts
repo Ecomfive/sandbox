@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
 /**
- * «Actualizar» de la app del delivery, y al volver a abrirla (30 dic 2026, María José: cambió la ficha en Monday y la app seguía igual). Lee en Monday
+ * La app del delivery la llama sola al abrirla, al volver a ella y cada cinco minutos (30 dic 2026, María José: cambió la ficha en Monday y la app seguía igual). Lee en Monday
  * solo el tablero de la cuenta de la sesión, como mucho una vez por minuto; la pantalla vuelve a pedir su ruta. `leido`: si de verdad se leyó Monday.
  */
 export async function POST() {
