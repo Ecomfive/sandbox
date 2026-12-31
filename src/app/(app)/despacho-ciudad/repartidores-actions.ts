@@ -2,12 +2,11 @@
 
 import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { ETIQUETAS } from "@/lib/despacho/etiquetas";
+import { ETIQUETAS, elegibles } from "@/lib/despacho/etiquetas";
 import { repartidoresParaCuenta } from "@/lib/despacho/panel-repartidor";
+import { getUsuarioActual } from "@/lib/auth";
 import { esAdministrador } from "@/lib/permisos/acceso";
-import { MODULO_CUENTAS_REPARTIDOR } from "@/lib/despacho/permiso-cuentas";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { avisoTrasClaveNueva, avisoTrasSuspender, detalleSalida } from "@/lib/seguridad/sesiones";
@@ -17,7 +16,7 @@ import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 import { nombreDeLista } from "@/lib/espacios/listas";
 
 // Panel del repartidor (24 nov 2026, migración 0362), lo que hace Envíos Delivery:
-//   * Las cuentas de los repartidores (solo un administrador): crear con una clave temporal que se muestra una vez, darle una nueva o desactivarla,
+//   * Las cuentas de los repartidores (permiso `despacho-ciudad-cuentas`, 31 dic 2026; antes solo un administrador): crear con una clave temporal que se muestra una vez, darle una nueva o desactivarla,
 //     igual que las cuentas del portal del proveedor. Cada cuenta va unida a su nombre de repartidor en Envíos Delivery.
 //   * Los cierres del día: Soporte (edición de Envíos Delivery) valida o devuelve con una nota.
 
@@ -26,21 +25,14 @@ const claveTemporal = (largo = 14) => Array.from({ length: largo }, () => ALFABE
 const CORREO = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const SIN_MIGRACION = "Falta correr en Supabase la migración 0362 (panel del repartidor).";
 
-/** Quien maneja las cuentas: un administrador o quien edita `despacho-ciudad-cuentas` (31 dic 2026, Yiletsi), de toda la empresa. */
-async function exigirGestorCuentas() {
-  const usuario = await getUsuarioActual();
-  if (!usuario) return null;
-  if (esAdministrador(usuario)) return usuario;
-  const acceso = await exigirAcceso({ modulo: MODULO_CUENTAS_REPARTIDOR, escritura: true, todaLaEmpresa: true });
-  return acceso.usuario ?? null;
-}
+/** Quien lleva las cuentas de los deliverys. Un delivery reparte lo de todas las tiendas: solo quien ve toda la empresa. */
+const exigirCuentas = () => exigirAcceso({ modulo: "despacho-ciudad-cuentas", escritura: true, todaLaEmpresa: true });
 
-const SIN_PERMISO = "No tienes permiso para manejar las cuentas de los deliverys.";
 
 /** Los repartidores del Espacio 1: la lista de Monday y los registrados en Control de envíos. */
 async function repartidoresDelPrincipal(): Promise<string[]> {
   const { data } = await createServiceClient().from("despacho_deliverys").select("couriers").eq("activo", true).limit(500);
-  return repartidoresParaCuenta(ETIQUETAS.courier.opciones.map((o) => o.nombre), (data ?? []).flatMap((d) => (d.couriers as string[] | null) ?? []));
+  return repartidoresParaCuenta(elegibles(ETIQUETAS.courier.opciones).map((o) => o.nombre), (data ?? []).flatMap((d) => (d.couriers as string[] | null) ?? []));
 }
 
 export interface CuentaRepartidorFila {
@@ -54,8 +46,9 @@ export interface CuentaRepartidorFila {
 
 /** Crea la cuenta de un repartidor (unida a su nombre en Envíos Delivery) y devuelve su clave temporal. */
 export async function crearCuentaRepartidor(courierElegido: string, nombre: string, email: string): Promise<{ error?: string; clave?: string; cuenta?: CuentaRepartidorFila }> {
-  const admin = await exigirGestorCuentas();
-  if (!admin) return { error: SIN_PERMISO };
+  const acceso = await exigirCuentas();
+  if (!acceso.usuario) return { error: acceso.error };
+  const admin = acceso.usuario;
   // Las listas de Monday son del Espacio 1; en otro espacio el repartidor se escribe y queda en la lista de ese espacio.
   const { principal, repartidores } = await listasDelEspacio();
   const courier = principal ? courierElegido : nombreDeLista(courierElegido);
@@ -91,7 +84,8 @@ export async function crearCuentaRepartidor(courierElegido: string, nombre: stri
 
 /** Clave temporal nueva (la olvidó o nunca entró); cierra sus sesiones abiertas. */
 export async function nuevaClaveRepartidor(cuentaId: string): Promise<{ error?: string; clave?: string; aviso?: string }> {
-  if (!(await exigirGestorCuentas())) return { error: SIN_PERMISO };
+  const acceso = await exigirCuentas();
+  if (!acceso.usuario) return { error: acceso.error };
   if (!esUuid(cuentaId)) return { error: "Cuenta no válida." };
   const supabase = createServiceClient();
   const { data } = await supabase.from("despacho_repartidores").select("usuario_id, nombre").eq("id", cuentaId).maybeSingle();
@@ -115,7 +109,8 @@ export async function nuevaClaveRepartidor(cuentaId: string): Promise<{ error?: 
  * cierran sus sesiones; no puede ser de alguien del equipo ni de otro delivery.
  */
 export async function editarCuentaRepartidor(cuentaId: string, courierElegido: string, nombre: string, email: string): Promise<{ error?: string; aviso?: string }> {
-  if (!(await exigirGestorCuentas())) return { error: SIN_PERMISO };
+  const acceso = await exigirCuentas();
+  if (!acceso.usuario) return { error: acceso.error };
   if (!esUuid(cuentaId)) return { error: "Cuenta no válida." };
   const { principal } = await listasDelEspacio();
   const courier = principal ? String(courierElegido ?? "") : nombreDeLista(courierElegido);
@@ -154,7 +149,8 @@ export async function editarCuentaRepartidor(cuentaId: string, courierElegido: s
 
 /** Desactiva o reactiva la cuenta: desactivada, queda fuera del panel, se le bloquea el ingreso y se cierran sus sesiones. */
 export async function cambiarCuentaRepartidorActiva(cuentaId: string, activo: boolean): Promise<{ error?: string; aviso?: string }> {
-  if (!(await exigirGestorCuentas())) return { error: SIN_PERMISO };
+  const acceso = await exigirCuentas();
+  if (!acceso.usuario) return { error: acceso.error };
   if (!esUuid(cuentaId) || typeof activo !== "boolean") return { error: "Cuenta no válida." };
   const supabase = createServiceClient();
   if (activo) {

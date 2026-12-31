@@ -111,8 +111,9 @@ export const AREAS_ACCESO: AreaAcceso[] = [
       { clave: "despacho-ciudad", etiqueta: "Envíos Delivery" },
       // 29 dic 2026 (pedido de María José: la auxiliar de despacho no ve el efectivo ni lo que se le paga a los deliverys): Cierres y Control de envíos van aparte.
       { clave: "despacho-ciudad-control", etiqueta: "Envíos Delivery: cierres, pago semanal y fallidos" },
-      // Cuentas de los deliverys (31 dic 2026, pedido de María José para Yiletsi): crear, clave nueva, editar y desactivar. «Cobro en la app» sigue siendo de administradores.
-      { clave: "despacho-ciudad-cuentas", etiqueta: "Envíos Delivery: cuentas de los deliverys" },
+      // 31 dic 2026 (pedido de María José): las cuentas de los deliverys las lleva Despacho sin ser administrador; las cuentas donde cobra la app, aparte.
+      { clave: "despacho-ciudad-cuentas", etiqueta: "Envíos Delivery: cuentas de repartidores y mensajes de WhatsApp" },
+      { clave: "despacho-ciudad-cobro", etiqueta: "Envíos Delivery: cobro en la app (banco, Yappy, QR y MiPOS)" },
       // Respaldo de Conciliación para los pagos por adelantado de los deliverys (31 dic 2026): confirma sin acreditar y recibe el aviso si Carmen no responde.
       { clave: "cobros-adelanto-delivery", etiqueta: "Pagos por adelantado de los deliverys: confirmar (respaldo)" },
       { clave: "despacho", etiqueta: "Despacho (pistoleo y guías)" },

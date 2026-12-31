@@ -48,7 +48,7 @@ function ClaveTemporal({ nombre, clave, entrada, alCerrar }: { nombre: string; c
 }
 
 /**
- * Envíos Delivery › Cuentas de repartidores (24 nov 2026, solo administradores): una cuenta por delivery, unida a su nombre en Envíos Delivery, para entrar
+ * Envíos Delivery › Cuentas de repartidores (24 nov 2026; con permiso propio desde el 31 dic 2026): una cuenta por delivery, unida a su nombre en Envíos Delivery, para entrar
  * a su panel. Crear, dar una clave temporal nueva o desactivar.
  */
 export function CuentasRepartidores({

@@ -39,6 +39,8 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     // Cierres y Control de envíos (25 nov 2026, migración 0366): validar los depósitos de cada día y lo que se le paga a cada delivery en la semana.
     { etiqueta: "Cierres", href: "/despacho-ciudad/cierres" },
     { etiqueta: "Control de envíos", href: "/despacho-ciudad/control" },
+    // Cuentas (31 dic 2026): antes solo estaba en «Más»; la abre quien tenga su permiso.
+    { etiqueta: "Cuentas", href: "/despacho-ciudad/repartidores" },
   ],
   // Inventario despacho (25 nov 2026): el stock de despacho, aparte de los envíos.
   "/inventario-despacho": [

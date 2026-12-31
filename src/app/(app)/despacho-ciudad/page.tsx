@@ -10,11 +10,9 @@ import { requirePanel } from "@/lib/auth";
 import { cargarCiudad, rangoDespacho } from "@/lib/despacho/datos";
 import { diaTexto, rangoElegido } from "@/lib/despacho/etiquetas";
 import { cargarCierres } from "@/lib/despacho/cierres";
-import { esAdministrador } from "@/lib/permisos/acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getPaisActual } from "@/lib/pais";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
-import { gestionaCuentasRepartidor } from "@/lib/despacho/permiso-cuentas";
 
 export const metadata = { title: "Envíos Delivery" };
 
@@ -80,7 +78,6 @@ export default async function DespachoCiudadPage({ searchParams }: { searchParam
             hasta={elegido?.hasta ?? ""}
             mas={[
               { etiqueta: "Hoja del día", href: "/despacho-ciudad/hoja", activa: false },
-              ...(gestionaCuentasRepartidor(usuario, esAdministrador(usuario)) ? [{ etiqueta: "Cuentas de repartidores", href: "/despacho-ciudad/repartidores", activa: false }] : []),
               archivados ? { etiqueta: "Volver al tablero", href: "/despacho-ciudad", activa: false } : { etiqueta: "Archivados", href: "/despacho-ciudad?archivados=1", activa: false },
             ]}
           />
