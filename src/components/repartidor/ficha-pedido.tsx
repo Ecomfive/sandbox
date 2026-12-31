@@ -10,9 +10,10 @@ import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas
 import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
 import { MOTIVOS_PARTE, type MotivoParte } from "@/lib/despacho/entrega-parcial";
 import { MOTIVOS_NO_RECOGIDO } from "@/lib/despacho/avisos-repartidor";
-import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
+import { AVISO_PRACTICA } from "@/lib/despacho/practica";
+import { TOPE_SUBIDA, comprimirFoto, comprimirFotos } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
-import { PastillaEstado, enlaceMapa, telefonoLimpio } from "./piezas";
+import { PastillaEstado, PastillaTienda, enlaceMapa, telefonoLimpio } from "./piezas";
 import { AVISO_VISTA, EnlaceCliente, useVistaPanel } from "./vista";
 
 /** La ubicación del celular, si la da en unos segundos (no frena la entrega si no). */
@@ -148,7 +149,7 @@ function EstadoPrecio({ precio, tienda }: { precio: NonNullable<PedidoRuta["prec
 function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
-  const { soloVista } = useVistaPanel();
+  const { soloVista, practica } = useVistaPanel();
   const opciones = (pedido.pedidosEntrega ?? []).filter((p) => p.pago !== "todo" && (p.cobrar ?? 0) > 0);
   const [orden, setOrden] = useState(opciones[0]?.ordenId ?? "");
   const [precio, setPrecio] = useState("");
@@ -164,6 +165,10 @@ function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: ()
     }
     if (!precio.trim()) return mostrarToast("Escribe el precio que dice el cliente.", "destructive");
     if (!foto) return mostrarToast("Toma la foto del chat donde se vea el precio. Sin la foto no se puede enviar.", "destructive");
+    if (practica) {
+      mostrarToast(AVISO_PRACTICA);
+      return alCerrar();
+    }
     setEnviando(true);
     try {
       const chica = await comprimirFoto(foto);
@@ -227,7 +232,7 @@ function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: ()
 function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRuta; fechas: { iso: string; texto: string }[]; volver: string; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
-  const { soloVista } = useVistaPanel();
+  const { soloVista, practica } = useVistaPanel();
   const [forma, setForma] = useState<FormaPago>("efectivo");
   const pagado = pedido.prepago === "todo";
   // Un cambio, retiro o complemento sin nada que cobrar (28 dic 2026): se entrega sin elegir cómo pagó.
@@ -257,7 +262,8 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
     setMonto((Math.round(suma * 100) / 100).toFixed(2));
   };
   const porCobrarVisto = juntos && modo === "parte" ? Math.round(juntos.filter((p) => quedo.includes(p.ordenId)).reduce((t, p) => t + (p.cobrar ?? 0), 0) * 100) / 100 : pedido.porCobrar;
-  const nombreForma = FORMAS_PAGO.find((f) => f.id === forma)!.nombre.replace(" (tarjeta)", "");
+  const nombreForma = FORMAS_PAGO.find((f) => f.id === forma)!.nombre;
+  const faltaComprobante = !pagado && !sinCobro && forma !== "efectivo" && !foto && !(pedido.seccion === "entregados" && pedido.comprobantes > 0);
   const montoN = Number(monto.replace(",", "."));
   const igual = porCobrarVisto !== null && Number.isFinite(montoN) && Math.abs(montoN - porCobrarVisto) < 0.005;
 
@@ -277,6 +283,12 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       if (quedo.length === juntos.length) return mostrarToast("Marcaste todos: elige «Entregué todo».", "destructive");
       const falta = juntos.find((p) => !quedo.includes(p.ordenId) && (!restos[p.ordenId]?.motivo || (restos[p.ordenId]?.motivo === "otro_dia" && !restos[p.ordenId]?.fecha)));
       if (falta) return mostrarToast(`#${falta.numero}: dinos qué dijo el cliente${restos[falta.ordenId]?.motivo === "otro_dia" ? " y para cuándo" : ""}.`, "destructive");
+    }
+    // Sin el comprobante no se confirma (31 dic 2026, pedido de María José); solo se corrige sin foto nueva algo que ya se había entregado con la suya.
+    if (faltaComprobante) return mostrarToast(`Toma la foto del comprobante de ${nombreForma}: sin ella no se puede confirmar.`, "destructive");
+    if (practica) {
+      mostrarToast(AVISO_PRACTICA);
+      return alCerrar();
     }
     setEnviando(true);
     try {
@@ -495,7 +507,8 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
               <span className="text-xs font-semibold text-[#3f3f46]">
                 Comprobante de {nombreForma} <span className="text-[#be123c]">*</span>
               </span>
-              <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
+              <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.seccion === "entregados" ? pedido.comprobantes : 0} />
+              {faltaComprobante && <span className="text-xs font-semibold text-[#be123c]">Sin la foto del comprobante no se puede confirmar.</span>}
             </div>
           )}
 
@@ -537,7 +550,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
 function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido: PedidoRuta; inicial: "POSPUESTO" | "FALLIDO"; fechas: { iso: string; texto: string }[]; volver: string; alCerrar: () => void }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
-  const { soloVista } = useVistaPanel();
+  const { soloVista, practica } = useVistaPanel();
   const [tipo, setTipo] = useState(inicial);
   // Si viene de la llamada, el motivo ya va puesto («Pide otro día» → «Pidió otra fecha»; «No lo pidió» → «No lo quiso»).
   // «Por devolver a bodega» (antes Pospuesto) tiene sus motivos (29 dic 2026); el fallido sigue con los suyos.
@@ -575,19 +588,17 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
       if (tipo === "FALLIDO") {
         const falta = EVIDENCIA_FALLIDO.find((e) => e.obligatoria && !evidencia[e.id]);
         if (falta && pedido.comprobantes < EVIDENCIA_MINIMA) return mostrarToast(`Falta la ${falta.nombre.toLowerCase()}.`, "destructive");
-        let total = 0;
-        for (const e of EVIDENCIA_FALLIDO) {
-          const archivo = evidencia[e.id];
-          if (!archivo) continue;
-          const chica = await comprimirFoto(archivo, 1400, 0.75);
-          total += chica.size;
-          d.append("foto", chica);
-        }
-        if (total > TOPE_SUBIDA) return mostrarToast("Las fotos pesan demasiado juntas: toma capturas más pequeñas.", "destructive");
+        const chicas = await comprimirFotos(EVIDENCIA_FALLIDO.map((e) => evidencia[e.id]).filter((f): f is File => !!f));
+        if (!chicas) return mostrarToast("El celular no dejó leer una de las fotos: tómala otra vez desde aquí.", "destructive");
+        for (const chica of chicas) d.append("foto", chica);
       } else if (foto) {
         const chica = await comprimirFoto(foto);
         if (chica.size > TOPE_SUBIDA) return mostrarToast("La foto pesa demasiado: toma otra o elige una más pequeña.", "destructive");
         d.append("foto", chica);
+      }
+      if (practica) {
+        mostrarToast(AVISO_PRACTICA);
+        return alCerrar();
       }
       const u = await pedirUbicacion();
       if (u) {
@@ -786,8 +797,8 @@ export function FichaPedidoRepartidor({
         </Link>
         <div className="flex flex-1 flex-col">
           <b className="text-[17px]">#{pedido.numero}</b>
-          <span className="text-xs text-[#636363]">
-            {(pedido.tienda ?? "Sin tienda").toUpperCase()} · {textoEstado(pedido.estado)}
+          <span className="flex items-center gap-1.5 text-xs text-[#636363]">
+            <PastillaTienda tienda={pedido.tienda} /> {textoEstado(pedido.estado)}
           </span>
         </div>
         <PastillaEstado estado={pedido.estado} formaPago={pedido.formaPago} />
@@ -824,9 +835,12 @@ export function FichaPedidoRepartidor({
         {/* «El cliente dice otro precio» (29 dic 2026, App 5): cómo va la revisión, o el botón para pedirla. El monto lo aprueba atención al cliente. */}
         {pedido.precio && pedido.seccion === "ruta" && <EstadoPrecio precio={pedido.precio} tienda={pedido.tiendaTitulo} />}
         {seMarca && pedido.seccion === "ruta" && !pagado && !tipo && cobrar > 0 && pedido.precio?.estado !== "pendiente" && (
-          <button type="button" onClick={() => setHoja("precio")} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#e3e3e3] bg-white text-sm font-semibold text-[#3f3f46]">
-            El cliente dice otro precio
-          </button>
+          <div className="flex flex-col gap-1">
+            <button type="button" onClick={() => setHoja("precio")} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[#8a4b08] bg-white text-sm font-semibold text-[#8a4b08]">
+              El cliente dice otro precio
+            </button>
+            <span className="px-1 text-xs text-[#636363]">Solo si el cliente te muestra en el chat un precio menor. Toma la foto del chat y espera la respuesta antes de cobrar.</span>
+          </div>
         )}
 
         {/* Un reparto de Cambios y reembolsos (28 dic 2026): qué hay que retirar o entregar, siempre a la vista. */}
@@ -1008,10 +1022,10 @@ export function FichaPedidoRepartidor({
           </svg>
           Entregado
         </button>
-        <button type="button" onClick={() => setHoja("POSPUESTO")} className="min-h-[46px] rounded-xl border border-[#e3e3e3] bg-white text-sm font-semibold text-[#3f3f46]">
+        <button type="button" onClick={() => setHoja("POSPUESTO")} className="min-h-[48px] rounded-xl bg-[#b45309] text-sm font-bold text-white">
           Por devolver a bodega
         </button>
-        <button type="button" onClick={() => setHoja("FALLIDO")} className="min-h-[46px] rounded-xl border border-[#f3b4c2] bg-[#ffe4e6] text-sm font-semibold text-[#be123c]">
+        <button type="button" onClick={() => setHoja("FALLIDO")} className="min-h-[48px] rounded-xl bg-[#be123c] text-sm font-bold text-white">
           Fallido
         </button>
       </div>

@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { FRANJAS, conTexto, guionLlamada, mensajeNoContesto, textoLlamada, type Franja, type ResultadoLlamada } from "@/lib/despacho/llamadas";
 import { plata } from "@/lib/despacho/panel-repartidor";
+import { AVISO_PRACTICA } from "@/lib/despacho/practica";
 import { telefonoLimpio } from "./piezas";
 import { AVISO_VISTA, EnlaceCliente, useVistaPanel } from "./vista";
 
@@ -48,7 +49,7 @@ export function HojaLlamada({
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
-  const { soloVista } = useVistaPanel();
+  const { soloVista, practica } = useVistaPanel();
   const [enviando, iniciar] = useTransition();
   const [conHora, setConHora] = useState(false);
   const [hora, setHora] = useState("");
@@ -58,9 +59,10 @@ export function HojaLlamada({
   const foto = pedido.lineas.find((l) => l.foto)?.foto ?? null;
 
   const guardar = (resultado: ResultadoLlamada, franja?: Franja) => {
-    if (soloVista) {
+    if (soloVista || practica) {
       if (resultado === "no_contesto") setSinRespuesta(true);
-      else mostrarToast(AVISO_VISTA);
+      else if (practica && (resultado === "otro_dia" || resultado === "no_pidio") && alMarcar) alMarcar(resultado === "otro_dia" ? "POSPUESTO" : "FALLIDO");
+      else mostrarToast(practica ? AVISO_PRACTICA : AVISO_VISTA);
       return;
     }
     const d = new FormData();
@@ -179,7 +181,7 @@ export function HojaLlamada({
               </button>
               <button type="button" disabled={enviando} onClick={() => guardar("otro_dia")} className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#dcc6f3] bg-white text-sm font-semibold disabled:opacity-60">
                 Pide otro día
-                <span className="text-[11px] font-medium text-[#636363]">se marca pospuesto</span>
+                <span className="text-[11px] font-medium text-[#636363]">se reprograma</span>
               </button>
             </div>
             <button type="button" disabled={enviando} onClick={() => guardar("no_pidio")} className="min-h-[46px] rounded-xl border border-[#e3e3e3] bg-white text-sm font-semibold text-[#3f3f46] disabled:opacity-60">

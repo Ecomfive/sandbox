@@ -5,7 +5,7 @@ import { cargarRuta } from "@/lib/despacho/datos-repartidor";
 import { cuentaDeFicha } from "@/lib/despacho/fichas-cuenta";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { esDeLaCuenta } from "@/lib/despacho/cuenta-repartidor";
-import { fechasRapidas, inicioSemana, puedeMarcar } from "@/lib/despacho/panel-repartidor";
+import { fechasRapidas, primerDiaVisible, puedeMarcar } from "@/lib/despacho/panel-repartidor";
 import { requireRepartidor } from "@/lib/despacho/sesion-repartidor";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -19,10 +19,10 @@ export default async function PaginaPedidoRepartidor({ params, searchParams }: {
   const supabase = createServiceClient();
   const { data: fila } = await supabase.from("mon_despachos").select("courier, fecha_despacho, clase, archivado_en").eq("item_id", item).maybeSingle();
   if (!fila || fila.clase !== "ciudad" || fila.archivado_en || !fila.fecha_despacho || !esDeLaCuenta(cuenta, fila.courier as string | null)) notFound();
-  // Solo la semana en curso (de lunes a hoy): cada lunes empieza de nuevo.
+  // Los días que deja ver el selector de fecha; los que ya no se marcan salen en solo lectura.
   const hoy = rangoDespacho(1).hoy;
   const dia = fila.fecha_despacho as string;
-  if (dia < inicioSemana(hoy) || dia > hoy) notFound();
+  if (dia < primerDiaVisible(hoy) || dia > hoy) notFound();
   // Su carga (Deimibel: Ciudad o Zona 5): al volver, se queda en esa ficha.
   const deFicha = cuentaDeFicha(cuenta, fila.courier as string | null);
   const ruta = await cargarRuta(supabase, deFicha, dia);

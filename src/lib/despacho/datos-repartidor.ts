@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { aFila, COLUMNAS_DESPACHO, COLUMNAS_PANEL, tableroConsolidado, type FilaTablero } from "./datos";
 import { sinDuplicados } from "./etiquetas";
 import { conPrepago } from "./prepagados";
-import { resumenSemana } from "./control-envios";
+import { propinaDeFila, resumenSemana, tarifaDe } from "./control-envios";
 import { cargarRevisiones, deliveryDeCourier, filasEnvio } from "./datos-control";
 import { esFranja, esResultado, type LlamadaPedido } from "./llamadas";
 import { mensajeContacto } from "./mensajes-contacto";
@@ -36,6 +36,8 @@ export interface PedidoRuta {
   cobrado: number | null;
   costeEnvio: number | null;
   comprobantes: number;
+  /** La propina que le dieron en ese pedido. */
+  propina: number;
   comentario: string | null;
   productos: string[];
   /** Cada producto con su cantidad y la foto del producto en el sistema (Producto), si la tiene (4 dic 2026: ficha con el producto). */
@@ -264,6 +266,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       cobrado: f.cobrado,
       costeEnvio: f.costeEnvio,
       comprobantes: f.comprobantes,
+      propina: propinaDeFila(f) ?? 0,
       comentario: f.comentario,
       // En una entrega compartida, los productos de todos sus pedidos (el repartidor lleva todo).
       productos: (ordenesDe.get(f.itemId) ?? []).flatMap((id) => productosDe.get(id) ?? []),
@@ -327,10 +330,13 @@ async function pagoDelDia(supabase: SupabaseClient, cuenta: CuentaRepartidor, fi
   let monto = 0;
   let pedidos = 0;
   let propinas = 0;
+  const porAprobar = { fallidos: 0, monto: 0 };
   const lineas = new Map<string, { cantidad: number; tarifa: number; total: number; texto: string }>();
   for (const r of renglones) {
     monto += r.totalOceans + r.clicksi;
     propinas += r.propinasMonday;
+    porAprobar.fallidos += r.fallidosPorAprobar;
+    porAprobar.monto = Math.round((porAprobar.monto + r.fallidosPorAprobar * tarifaDe("fallido", r.tarifas)) * 100) / 100;
     for (const l of r.lineas) {
       if (!l.cantidad) continue;
       pedidos += l.cantidad;
@@ -347,7 +353,7 @@ async function pagoDelDia(supabase: SupabaseClient, cuenta: CuentaRepartidor, fi
   );
   if (propinas > 0) detalle.push(`propinas ${plata(Math.round(propinas * 100) / 100)}`);
   const tarifas = new Set([...lineas.values()].map((l) => l.tarifa));
-  return { pedidos, monto: Math.round(monto * 100) / 100, tarifa: tarifas.size === 1 && propinas === 0 ? [...tarifas][0] : null, detalle };
+  return { pedidos, monto: Math.round(monto * 100) / 100, tarifa: tarifas.size === 1 && propinas === 0 ? [...tarifas][0] : null, detalle, porAprobar };
 }
 
 /** La última llamada de cada pedido en el día, con cuántas van. Si falta la migración 1003, ninguna (el panel sigue funcionando). */

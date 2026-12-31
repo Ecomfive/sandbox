@@ -2,6 +2,10 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/toast";
 import { ProveedorEspacio } from "@/components/espacio-contexto";
+import { ProveedorPractica } from "@/components/repartidor/vista";
+import { rangoDespacho } from "@/lib/despacho/datos";
+import { enPractica } from "@/lib/despacho/practica";
+import { cuentaRepartidorActual } from "@/lib/despacho/sesion-repartidor";
 import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 
 // Se instala en el celular como su propia app (24 nov 2026): «Agregar a la pantalla de inicio» abre el panel directo, sin Play Store. Su manifiesto
@@ -21,11 +25,13 @@ export const viewport: Viewport = { themeColor: "#8a35c9" };
  * celular. Solo lo abre una cuenta de `despacho_repartidores` (cada página lo exige con `requireRepartidor`).
  */
 export default async function LayoutRepartidor({ children }: { children: ReactNode }) {
+  const cuenta = await cuentaRepartidorActual();
+  const practica = !!cuenta && enPractica(cuenta, rangoDespacho(1).hoy);
   return (
     <ProveedorEspacio listas={await listasDelEspacio()}>
     <ToastProvider>
       <div className="min-h-dvh bg-[#ececee]">
-        <div className="mx-auto flex min-h-dvh w-full max-w-[430px] flex-col bg-[#fafafa] text-[#18181b]">{children}</div>
+        <div className="mx-auto flex min-h-dvh w-full max-w-[430px] flex-col bg-[#fafafa] text-[#18181b]">{practica ? <ProveedorPractica>{children}</ProveedorPractica> : children}</div>
       </div>
     </ToastProvider>
     </ProveedorEspacio>

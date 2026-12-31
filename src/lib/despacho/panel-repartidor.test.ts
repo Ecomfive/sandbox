@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diaLargo, diasDeLaSemana, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, repartidoresParaCuenta, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago } from "./panel-repartidor";
+import { diaLargo, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, repartidoresParaCuenta, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago } from "./panel-repartidor";
 
 test("pestañas de Mi ruta: recolectado y sin estado van en ruta", () => {
   assert.equal(seccionDe(null), "ruta");
@@ -50,7 +50,7 @@ test("cierre: efectivo y digital por tienda, y el pago de envíos", () => {
     { tienda: "ClickSi", pedidos: 1, monto: 20 },
   ]);
   assert.equal(r.efectivoTotal, 60.5);
-  assert.deepEqual(r.digitales, [{ tienda: "Oferfy", detalle: "Yappy 1 · MiPOS 1", monto: 65 }]);
+  assert.deepEqual(r.digitales, [{ tienda: "Oferfy", detalle: "Yappy 1 · Punto de venta 1", monto: 65 }]);
   assert.equal(r.digitalesConComprobante, 1);
   assert.equal(r.digitalesPedidos, 2);
   // 5 entregados + 1 fallido con evidencia; el pospuesto, el fallido sin foto y el que sigue en ruta no se pagan.
@@ -65,24 +65,19 @@ test("fechas del panel", () => {
   ]);
 });
 
-test("la semana en curso: de lunes a hoy, y se marca hoy y los dos días anteriores", () => {
+test("se marca hoy y los dos días anteriores de la semana; mirar, cualquier día de los últimos 90", () => {
   assert.equal(inicioSemana("2026-11-24"), "2026-11-23");
   assert.equal(inicioSemana("2026-11-23"), "2026-11-23");
   assert.equal(inicioSemana("2026-11-29"), "2026-11-23");
-  assert.deepEqual(
-    diasDeLaSemana("2026-11-26").map((d) => [d.iso, d.texto, d.marca]),
-    [
-      ["2026-11-23", "Lun 23", false],
-      ["2026-11-24", "Mar 24", true],
-      ["2026-11-25", "Mié 25", true],
-      ["2026-11-26", "Hoy", true],
-    ],
-  );
-  // El lunes empieza de nuevo: lo del sábado ya no se ve ni se marca.
-  assert.deepEqual(diasDeLaSemana("2026-11-30").map((d) => d.iso), ["2026-11-30"]);
+  assert.equal(puedeMarcar("2026-11-23", "2026-11-26"), false);
+  assert.equal(puedeMarcar("2026-11-24", "2026-11-26"), true);
+  // El lunes empieza de nuevo: lo del sábado ya no se marca, pero se puede volver a mirar con el selector de fecha.
   assert.equal(puedeMarcar("2026-11-28", "2026-11-30"), false);
-  assert.equal(diaVisible("2026-11-28", "2026-11-30"), "2026-11-30");
-  assert.equal(diaVisible("2026-11-23", "2026-11-26"), "2026-11-23");
+  assert.equal(diaVisible("2026-11-28", "2026-11-30"), "2026-11-28");
+  assert.equal(diaVisible(undefined, "2026-11-30"), "2026-11-30");
+  assert.equal(diaVisible("2026-12-01", "2026-11-30"), "2026-11-30");
+  assert.equal(diaVisible("2026-08-01", "2026-11-30"), "2026-11-30");
+  assert.equal(diaVisible("2026-11-31", "2026-11-30"), "2026-11-30");
   assert.equal(diaVisible("basura", "2026-11-26"), "2026-11-26");
 });
 

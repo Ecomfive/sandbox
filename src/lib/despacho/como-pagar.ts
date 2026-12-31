@@ -58,6 +58,9 @@ export function grupoDeTienda(tienda: string | null | undefined): GrupoPago {
   return "oferfy_kenku";
 }
 
+/** Si se le puede cobrar con el punto de venta de Oceans: en todas menos ClickSi, que es otra empresa. */
+export const cobraConPuntoDeVenta = (grupo: GrupoPago): boolean => grupo !== "clicksi";
+
 /** El aviso en rojo: el escrito por Administración o «¿El cliente no tiene {banco}? Pídele que haga ACH Express.». */
 export function avisoDe(c: Pick<CuentaPago, "aviso" | "banco">): string | null {
   if (c.aviso?.trim()) return c.aviso.trim();

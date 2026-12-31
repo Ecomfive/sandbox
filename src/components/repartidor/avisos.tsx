@@ -17,14 +17,14 @@ const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PA", { hour: 
 export function AvisosRepartidor({ avisos }: { avisos: AvisoRepartidor[] }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
-  const { soloVista } = useVistaPanel();
+  const { soloVista, practica } = useVistaPanel();
   const [vistos, setVistos] = useState<string[]>([]);
   const [guardando, iniciar] = useTransition();
   const pendientes = avisos.filter((a) => !vistos.includes(a.id));
   if (!pendientes.length) return null;
   const entendido = (id: string) =>
     iniciar(async () => {
-      if (soloVista) return void setVistos((v) => [...v, id]);
+      if (soloVista || practica) return void setVistos((v) => [...v, id]);
       const r = await entenderAviso(id);
       if (r.error) return mostrarToast(r.error, "destructive");
       setVistos((v) => [...v, id]);
