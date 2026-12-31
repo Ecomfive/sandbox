@@ -1,4 +1,4 @@
-// Leer en Monday solo el tablero de un delivery (30 dic 2026), para el botón «Actualizar» de su app: la lectura de todos es cada 30 minutos
+// Leer en Monday solo el tablero de un delivery (30 dic 2026), para que su app se actualice sola: la lectura de todos es cada 30 minutos
 // (`/api/cron/monday-seguido`) y él necesita ver ya lo que le acaban de cargar. Monday solo se lee. Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
