@@ -216,7 +216,7 @@ export function CierreDia({
             <label className="flex items-center gap-2 rounded-[10px] border border-[#dcc6f3] px-2.5 py-2 text-[13px]">
               <input type="checkbox" checked={junto} disabled={!!subiendo} onChange={(ev) => void cambiarJunto(ev.target.checked)} className="size-4 accent-[#7c3aed]" />
               <span>
-                Hice <b>un solo depósito</b> para {primera} y {segunda} ({plata((resumen.efectivo.find((e) => e.tienda === primera)?.monto ?? 0) + (resumen.efectivo.find((e) => e.tienda === segunda)?.monto ?? 0))})
+                Hice <b>un solo depósito</b> para <PastillaTienda tienda={primera} /> y <PastillaTienda tienda={segunda} /> ({plata((resumen.efectivo.find((e) => e.tienda === primera)?.monto ?? 0) + (resumen.efectivo.find((e) => e.tienda === segunda)?.monto ?? 0))})
               </span>
             </label>
           )}
@@ -227,7 +227,7 @@ export function CierreDia({
               return (
                 <div key={e.tienda} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-[10px] bg-primario-suave px-2.5 py-2 text-sm">
                   <span>
-                    <b>{e.tienda}</b>{" "}
+                    <PastillaTienda tienda={e.tienda} />{" "}
                     <span className="text-xs text-[#636363]">
                       · {e.pedidos} pedido{e.pedidos === 1 ? "" : "s"}
                     </span>
@@ -239,7 +239,7 @@ export function CierreDia({
             return (
               <div key={e.tienda} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[10px] bg-primario-suave px-2.5 py-2 text-sm">
                 <span className="min-w-0 flex-1">
-                  <b>{e.tienda}</b>{" "}
+                  <PastillaTienda tienda={e.tienda} />{" "}
                   <span className="text-xs text-[#636363]">
                     · {e.pedidos} pedido{e.pedidos === 1 ? "" : "s"}
                   </span>
@@ -281,7 +281,7 @@ export function CierreDia({
           {resumen.digitales.map((d) => (
             <div key={d.tienda} className="flex justify-between gap-2 text-[13px]">
               <span>
-                {d.tienda} <span className="text-[#636363]">· {d.detalle}</span>
+                <PastillaTienda tienda={d.tienda} /> <span className="text-[#636363]">· {d.detalle}</span>
               </span>
               <b>{plata(d.monto)}</b>
             </div>

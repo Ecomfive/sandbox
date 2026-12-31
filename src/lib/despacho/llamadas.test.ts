@@ -26,8 +26,8 @@ test("lo que lleva y el guion", () => {
 
 test("cómo quedó la llamada", () => {
   assert.equal(textoLlamada(null), "Falta llamar");
-  assert.equal(textoLlamada(ll({ franja: "tarde" })), "Me espera · tarde");
-  assert.equal(textoLlamada(ll({ franja: "hora", hora: "14:30" })), "Me espera · 14:30");
+  assert.equal(textoLlamada(ll({ franja: "tarde" })), "Me espera en la tarde");
+  assert.equal(textoLlamada(ll({ franja: "hora", hora: "14:30" })), "Me espera a las 14:30");
   assert.equal(textoLlamada(ll({ resultado: "no_contesto", volverA: "2026-12-03T14:15:00Z" })), "No contestó · 9:15");
   assert.equal(textoLlamada(ll({ resultado: "otro_dia" })), "Pide otro día");
 });

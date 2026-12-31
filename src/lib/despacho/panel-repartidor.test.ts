@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diaLargo, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, repartidoresParaCuenta, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago } from "./panel-repartidor";
+import { diaLargo, diaVisible, fechasRapidas, inicioSemana, puedeMarcar, formaNormal, nombreRepartidor, repartidoresParaCuenta, resumenCierre, seccionDe, tituloTienda, type FilaPanel, bloqueoPorPago, detalleReparto, formaCobrada, instruccionesQueSeQuedan } from "./panel-repartidor";
 
 test("pestañas de Mi ruta: recolectado y sin estado van en ruta", () => {
   assert.equal(seccionDe(null), "ruta");
@@ -95,4 +95,29 @@ test("con el pago en espera, o sin poder leerlo, no se entrega con ninguna forma
 
 test("a un repartidor registrado en Control de envíos se le puede crear cuenta aunque no esté en la lista de Monday", () => {
   assert.deepEqual(repartidoresParaCuenta(["YOSELYN VIAÑA", "ANA PEREZ"], ["Yoselyn  Viaña", "LUIS MORA", "luis mora", "CARLOS RUIZ", ""]), ["YOSELYN VIAÑA", "ANA PEREZ", "CARLOS RUIZ", "LUIS MORA"]);
+});
+
+test("cambio o retiro: qué se retira y qué se entrega, y no se pierde al anotar otra cosa", () => {
+  assert.deepEqual(detalleReparto("CAMBIO: Retirar: talla M · Entregar: talla L"), { retirar: "talla M", entregar: "talla L" });
+  assert.deepEqual(detalleReparto("Entregado tarde"), { retirar: null, entregar: null });
+  const queda = instruccionesQueSeQuedan("RETIRO", "RETIRO: Retirar: Cámara · Cobró $5.00 por EFECTIVO");
+  assert.equal(queda, "RETIRO: Retirar: Cámara");
+  // Pospuesto dos veces: sigue saliendo qué retirar.
+  assert.deepEqual(detalleReparto(instruccionesQueSeQuedan("RETIRO", `Reprogramó · pasa al 02/01 · ${queda}`)), { retirar: "Cámara", entregar: null });
+  assert.equal(instruccionesQueSeQuedan("EFECTIVO", "Retirar: algo"), null);
+  assert.equal(instruccionesQueSeQuedan("CAMBIO", null), null);
+});
+
+test("cierre: lo cobrado en un cambio o retiro va a efectivo o a digital según cómo pagó; sin cobro no suma", () => {
+  assert.equal(formaCobrada("RETIRO", "RETIRO: Retirar: A · Cobró $5.00 por EFECTIVO"), "EFECTIVO");
+  assert.equal(formaCobrada("YAPPY", "Cobró $5.00 por EFECTIVO"), "YAPPY");
+  const r = resumenCierre([
+    f({ formaPago: "RETIRO", porCobrar: 5, cobrado: 5, comentario: "RETIRO: Retirar: A · Cobró $5.00 por EFECTIVO" }),
+    f({ formaPago: "CAMBIO", porCobrar: 3, cobrado: 3, comprobantes: 1, comentario: "Cobró $3.00 por YAPPY" }),
+    f({ formaPago: "CAMBIO", porCobrar: 0, cobrado: 0 }),
+  ]);
+  assert.equal(r.efectivoTotal, 5);
+  assert.equal(r.digitalesTotal, 3);
+  assert.equal(r.digitalesPedidos, 1);
+  assert.equal(r.entregados, 3);
 });

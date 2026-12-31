@@ -2,17 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { registrarLlamada } from "@/app/repartidor/actions";
+import { noEntregarPedido, registrarLlamada } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { FRANJAS, conTexto, guionLlamada, mensajeNoContesto, textoLlamada, type Franja, type ResultadoLlamada } from "@/lib/despacho/llamadas";
-import { plata } from "@/lib/despacho/panel-repartidor";
+import { MOTIVO_REPROGRAMO, fechasRapidas, plata } from "@/lib/despacho/panel-repartidor";
+import { diaEnPanama } from "@/lib/dia-panama";
 import { AVISO_PRACTICA } from "@/lib/despacho/practica";
-import { telefonoLimpio } from "./piezas";
+import { PastillaTienda, telefonoLimpio } from "./piezas";
 import { AVISO_VISTA, EnlaceCliente, useVistaPanel } from "./vista";
 
 // «Llamando» (pantalla 8 del prototipo aprobado, 4 dic 2026): el guion para que el cliente recuerde qué pidió, el botón para llamar y qué dijo.
-// No cambia el estado del pedido: «Pide otro día» y «No lo pidió» abren la ficha para marcarlo Pospuesto o Fallido, como siempre.
+// «Me espera» es siempre para hoy. «Pide otro día» pide la fecha ahí mismo y el pedido pasa a No entregados como reprogramado (31 dic 2026, pedido de María José);
+// «No lo pidió» abre la ficha para marcarlo Fallido.
 
 /** La foto del producto (de Producto), o un recuadro con el ícono de caja si no tiene. */
 export function FotoProducto({ src, alt, tamano }: { src: string | null; alt: string; tamano: number }) {
@@ -41,11 +43,11 @@ export function HojaLlamada({
 }: {
   pedido: PedidoRuta;
   delivery: string;
-  /** La ficha del pedido, para marcarlo Pospuesto o Fallido después de «Pide otro día» o «No lo pidió». */
+  /** La ficha del pedido, para marcarlo Fallido después de «No lo pidió». */
   ficha: string;
   alCerrar: () => void;
-  /** Si ya se está en la ficha: abre ahí la hoja de Pospuesto o Fallido. */
-  alMarcar?: (tipo: "POSPUESTO" | "FALLIDO") => void;
+  /** Si ya se está en la ficha: abre ahí la hoja de Fallido. */
+  alMarcar?: (tipo: "FALLIDO") => void;
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -54,6 +56,9 @@ export function HojaLlamada({
   const [conHora, setConHora] = useState(false);
   const [hora, setHora] = useState("");
   const [sinRespuesta, setSinRespuesta] = useState(false);
+  const [otroDia, setOtroDia] = useState(false);
+  const [fecha, setFecha] = useState("");
+  const fechas = fechasRapidas(diaEnPanama());
   const tel = telefonoLimpio(pedido.cliente?.telefono);
   const datos = { cliente: pedido.cliente?.nombre, delivery, tienda: pedido.tiendaTitulo, lineas: pedido.lineas, cobrar: pedido.porCobrar };
   const foto = pedido.lineas.find((l) => l.foto)?.foto ?? null;
@@ -61,7 +66,7 @@ export function HojaLlamada({
   const guardar = (resultado: ResultadoLlamada, franja?: Franja) => {
     if (soloVista || practica) {
       if (resultado === "no_contesto") setSinRespuesta(true);
-      else if (practica && (resultado === "otro_dia" || resultado === "no_pidio") && alMarcar) alMarcar(resultado === "otro_dia" ? "POSPUESTO" : "FALLIDO");
+      else if (practica && resultado === "no_pidio" && alMarcar) alMarcar("FALLIDO");
       else mostrarToast(practica ? AVISO_PRACTICA : AVISO_VISTA);
       return;
     }
@@ -77,14 +82,33 @@ export function HojaLlamada({
         router.refresh();
         return;
       }
-      if (resultado === "otro_dia" || resultado === "no_pidio") {
-        const tipo = resultado === "otro_dia" ? "POSPUESTO" : "FALLIDO";
-        if (alMarcar) alMarcar(tipo);
-        else router.push(`${ficha}${ficha.includes("?") ? "&" : "?"}marcar=${tipo}`);
+      if (resultado === "no_pidio") {
+        if (alMarcar) alMarcar("FALLIDO");
+        else router.push(`${ficha}${ficha.includes("?") ? "&" : "?"}marcar=FALLIDO`);
         router.refresh();
         return;
       }
       mostrarToast(`Guardado: ${textoLlamada({ resultado, franja: franja ?? null, hora: franja === "hora" ? hora : null, volverA: null, en: "", veces: 1 })}`);
+      alCerrar();
+      router.refresh();
+    });
+  };
+
+  /** Guarda la llamada y pasa el pedido a No entregados, reprogramado para la fecha que pidió el cliente. */
+  const reprogramar = (dia: string) => {
+    if (soloVista || practica) return mostrarToast(practica ? AVISO_PRACTICA : AVISO_VISTA);
+    iniciar(async () => {
+      const llamada = new FormData();
+      llamada.set("resultado", "otro_dia");
+      const a = await registrarLlamada(pedido.itemId, llamada);
+      if (a.error) return mostrarToast(a.error, "destructive");
+      const d = new FormData();
+      d.set("tipo", "POSPUESTO");
+      d.set("motivo", MOTIVO_REPROGRAMO);
+      d.set("fecha", dia);
+      const r = await noEntregarPedido(pedido.itemId, d);
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast(`#${pedido.numero} reprogramado para el ${dia.slice(8, 10)}/${dia.slice(5, 7)}: ya está en No entregados.`);
       alCerrar();
       router.refresh();
     });
@@ -100,7 +124,7 @@ export function HojaLlamada({
           <div className="flex flex-col">
             <b className="text-[17px]">Llamar · #{pedido.numero}</b>
             <span className="text-xs text-[#636363]">
-              {pedido.tiendaTitulo.toUpperCase()} · {pedido.cliente?.corregimiento?.trim() || "sin zona"}
+              <PastillaTienda tienda={pedido.tienda} /> {pedido.cliente?.corregimiento?.trim() || "sin zona"}
               {pedido.llamada ? ` · ${textoLlamada(pedido.llamada)}${pedido.llamada.veces > 1 ? ` (${pedido.llamada.veces} llamadas)` : ""}` : ""}
             </span>
           </div>
@@ -151,15 +175,15 @@ export function HojaLlamada({
           <section className="flex flex-col gap-2">
             <span className="text-[11px] font-semibold tracking-[0.04em] text-[#636363]">¿QUÉ DIJO?</span>
             <div className="flex flex-col gap-2 rounded-[14px] border border-primario bg-white px-3 py-2.5">
-              <span className="text-[15px] font-bold text-[#5b2386]">Me espera</span>
-              <div className="grid grid-cols-4 gap-1.5">
+              <span className="text-[15px] font-bold text-[#5b2386]">Me espera hoy</span>
+              <div className="grid grid-cols-2 gap-1.5">
                 {FRANJAS.map((f) => (
                   <button key={f.id} type="button" disabled={enviando} onClick={() => guardar("espera", f.id)} className={`${chip} border-[#dcc6f3] bg-white text-[#5b2386]`}>
                     {f.texto}
                   </button>
                 ))}
                 <button type="button" disabled={enviando} aria-pressed={conHora} onClick={() => setConHora((v) => !v)} className={`${chip} ${conHora ? "border-primario bg-primario text-white" : "border-[#dcc6f3] bg-white text-[#5b2386]"}`}>
-                  Hora…
+                  A una hora…
                 </button>
               </div>
               {conHora && (
@@ -179,11 +203,30 @@ export function HojaLlamada({
                 No contestó
                 <span className="text-[11px] font-medium text-[#636363]">WhatsApp y volver a llamar</span>
               </button>
-              <button type="button" disabled={enviando} onClick={() => guardar("otro_dia")} className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#dcc6f3] bg-white text-sm font-semibold disabled:opacity-60">
+              <button type="button" disabled={enviando} aria-expanded={otroDia} onClick={() => setOtroDia((v) => !v)} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold disabled:opacity-60 ${otroDia ? "border-primario bg-primario-suave" : "border-[#dcc6f3] bg-white"}`}>
                 Pide otro día
-                <span className="text-[11px] font-medium text-[#636363]">se reprograma</span>
+                <span className="text-[11px] font-medium text-[#636363]">pasa a No entregados</span>
               </button>
             </div>
+            {otroDia && (
+              <div className="flex flex-col gap-2 rounded-[14px] border border-primario bg-white px-3 py-2.5">
+                <span className="text-[13px] font-bold text-[#5b2386]">¿Para qué día?</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {fechas.map((f) => (
+                    <button key={f.iso} type="button" disabled={enviando} onClick={() => reprogramar(f.iso)} className={`${chip} border-[#dcc6f3] bg-white text-[#5b2386]`}>
+                      {f.texto === "Mañana" ? `Mañana ${f.iso.slice(8, 10)}/${f.iso.slice(5, 7)}` : f.texto}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input type="date" value={fecha} min={fechas[0]?.iso} onChange={(e) => setFecha(e.target.value)} aria-label="Otra fecha" className="min-h-11 flex-1 rounded-[10px] border border-[#e3e3e3] bg-transparent px-3 text-base font-semibold outline-0" />
+                  <button type="button" disabled={enviando || !fecha} onClick={() => reprogramar(fecha)} className="min-h-11 rounded-[10px] bg-primario px-4 text-sm font-semibold text-white disabled:opacity-60">
+                    Guardar
+                  </button>
+                </div>
+                <span className="text-xs text-[#636363]">Queda reprogramado y sale de En ruta. Trae el paquete a Despacho al volver.</span>
+              </div>
+            )}
             <button type="button" disabled={enviando} onClick={() => guardar("no_pidio")} className="min-h-[46px] rounded-xl border border-[#e3e3e3] bg-white text-sm font-semibold text-[#3f3f46] disabled:opacity-60">
               No lo pidió · número equivocado
             </button>

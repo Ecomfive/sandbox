@@ -3,20 +3,27 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
-import { avisoDe, cobraConPuntoDeVenta, textoParaCompartir, type CuentaPago, type GrupoPago } from "@/lib/despacho/como-pagar";
+import { useListasEspacio } from "@/components/espacio-contexto";
+import { avisoDe, cobraConPuntoDeVenta, opcionesDePago, textoParaCompartir, type CuentaPago, type GrupoPago } from "@/lib/despacho/como-pagar";
+import { colorTienda } from "@/lib/despacho/tiendas-app";
 import { NavRepartidor } from "./piezas";
 
 export type CuentaConQr = CuentaPago & { qrUrl: string | null };
 
 /**
  * App del delivery › Cómo pagar (28 dic 2026, pedido de María José; diseño de su PDF «Deliveries 8 Cómo pagar»): lo que el repartidor le muestra al
- * cliente. Una pestaña por grupo de tiendas; con Yappy, el QR para escanear; si no, el aviso grande «… no cobra por Yappy»; la cuenta para
- * transferencia con «Copiar», el aviso en rojo de ACH Express y «Compartir por WhatsApp». Desde un pedido abre directo la de su tienda.
+ * cliente. Un botón por tienda, en su color; con Yappy, el QR para escanear; si no, el aviso grande «… no cobra por Yappy»; la cuenta para
+ * transferencia con «Copiar», el aviso en rojo de ACH Express y «Compartir por WhatsApp». Desde un pedido sale solo su tienda (31 dic 2026): que nadie cobre un Yappy en Nuvo.
  */
-export function ComoPagar({ cuentas, inicial, volver, puntoVenta }: { cuentas: CuentaConQr[]; inicial: GrupoPago; volver: string | null; /** Tiene punto de venta: cobra con tarjeta en todas menos ClickSi. */ puntoVenta: boolean }) {
+export function ComoPagar({ cuentas, delPedido, volver, puntoVenta }: { cuentas: CuentaConQr[]; /** Las tiendas y la cuenta del pedido del que viene; null desde el menú. */ delPedido: { tiendas: string[]; grupo: GrupoPago } | null; volver: string | null; /** Tiene punto de venta: cobra con tarjeta en todas menos ClickSi. */ puntoVenta: boolean }) {
   const { mostrarToast } = useToast();
-  const [grupo, setGrupo] = useState<GrupoPago>(inicial);
-  const c = cuentas.find((x) => x.grupo === grupo) ?? cuentas[0];
+  const { principal } = useListasEspacio();
+  const opciones = opcionesDePago(cuentas, delPedido);
+  const [elegida, setElegida] = useState(0);
+  const opcion = opciones[elegida] ?? opciones[0];
+  const cuenta = cuentas.find((x) => x.grupo === opcion?.grupo) ?? cuentas[0];
+  // Con el nombre de su tienda: la cuenta de Oferfy y Kenku es la misma, pero al cliente se le muestra la suya.
+  const c = { ...cuenta, nombre: opcion?.titulo ?? cuenta.nombre };
   const aviso = avisoDe(c);
 
   async function copiar() {
@@ -46,20 +53,24 @@ export function ComoPagar({ cuentas, inicial, volver, puntoVenta }: { cuentas: C
       </header>
 
       <div className="flex flex-1 flex-col gap-3 p-3.5">
-        <div role="tablist" aria-label="Tienda" className={cuentas.length > 1 ? "grid grid-cols-3 gap-2" : "hidden"}>
-          {cuentas.map((x) => (
-            <button
-              key={x.grupo}
-              type="button"
-              role="tab"
-              aria-selected={x.grupo === grupo}
-              onClick={() => setGrupo(x.grupo)}
-              className={`min-h-11 rounded-xl px-1.5 text-[13px] leading-tight font-semibold ${x.grupo === grupo ? "bg-primario text-white" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
-            >
-              {x.nombre}
-            </button>
-          ))}
-        </div>
+        {opciones.length > 1 ? (
+          <div role="tablist" aria-label="Tienda" className="grid grid-cols-2 gap-2.5 p-0.5">
+            {opciones.map((x, i) => (
+              <button
+                key={x.titulo}
+                type="button"
+                role="tab"
+                aria-selected={i === elegida}
+                onClick={() => setElegida(i)}
+                className={`min-h-11 rounded-xl px-1.5 text-[15px] leading-tight font-bold ${colorTienda(x.tienda, principal)} ${i === elegida ? "ring-2 ring-primario ring-offset-2" : ""}`}
+              >
+                {x.titulo}
+              </button>
+            ))}
+          </div>
+        ) : (
+          cuentas.length > 1 && <span className={`rounded-xl py-2.5 text-center text-base font-bold ${colorTienda(opcion?.tienda, principal)}`}>{c.nombre}</span>
+        )}
 
         {c.yappy ? (
           <section className="flex flex-col items-center gap-2 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-4">

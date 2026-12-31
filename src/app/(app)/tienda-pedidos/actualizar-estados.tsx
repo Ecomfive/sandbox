@@ -8,6 +8,10 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { actualizarMondayPedidos } from "./actualizar-estados-actions";
 import { LeerSiscore } from "./logistica/leer-siscore";
+import type { TurnoServientrega } from "@/lib/tienda/lecturas-siscore";
+import { formatoFecha } from "@/lib/dia-panama";
+
+const horaDe = (iso: string) => formatoFecha(iso, "es-PA", { hour: "numeric", minute: "2-digit", timeZone: "America/Panama" });
 
 /**
  * Barra compacta para actualizar manualmente Monday y Servientrega (SISCORE) desde Pedidos de tienda,
@@ -17,10 +21,13 @@ export function ActualizarEstadosPedidos({
   tiendaId,
   tiendaNombre,
   ultimaSiscore,
+  turnos,
 }: {
   tiendaId: string | null;
   tiendaNombre: string | null;
   ultimaSiscore: string | null;
+  /** Servientrega de hoy: mañana, tarde y noche (31 dic 2026, pedido de María José). */
+  turnos: TurnoServientrega[];
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
@@ -83,8 +90,19 @@ export function ActualizarEstadosPedidos({
             tiendaNombre={tiendaNombre}
             automatico={false}
             ocultarGuia
+            destacado
           />
         </div>
+        <ul aria-label={`Servientrega de ${tiendaNombre ?? "la tienda"} hoy`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-1.5 text-xs">
+          <li className="font-medium">Servientrega{tiendaNombre ? ` de ${tiendaNombre}` : ""} hoy:</li>
+          {turnos.map((t) => (
+            <li key={t.turno} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${t.en ? "bg-success" : t.falta ? "bg-destructive" : "bg-border"}`} />
+              <span className="font-medium">{t.turno}</span>
+              <span className={t.falta ? "font-semibold text-destructive" : "text-muted-foreground"}>{t.en ? `${horaDe(t.en)}${t.por ? ` · ${t.por}` : ""}` : t.falta ? "falta" : "pendiente"}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       {guiaAbierta && (

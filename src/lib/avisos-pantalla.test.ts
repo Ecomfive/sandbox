@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { esAvisoDePantalla, juntarAvisosDePuerto, leerAvisosCerrados, MAX_AVISOS_CERRADOS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "./avisos-pantalla";
+import { acomodarTarjetas, esAvisoDePantalla, juntarAvisosDePuerto, leerAvisosCerrados, MAX_AVISOS_CERRADOS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "./avisos-pantalla";
 
 const aviso = (id: string, creadoEn: string): AvisoEnPantalla => ({ id, tipo: "llegada", titulo: "t", texto: null, href: "/llegadas/x", creadoEn });
 
@@ -68,4 +68,14 @@ test("los avisos cerrados se leen del navegador sin romperse con datos raros y s
   const r = sumarAvisosCerrados([], muchos);
   assert.equal(r.length, MAX_AVISOS_CERRADOS);
   assert.equal(r.at(-1), `id${MAX_AVISOS_CERRADOS + 4}`);
+});
+
+test("el aviso de otro precio entra primero aunque no haya lugar, y se va solo cuando se responde", () => {
+  const a = (id: string, titulo = "Llega a puerto"): AvisoEnPantalla => ({ id, tipo: "tarea", titulo, texto: null, href: "/", creadoEn: "2026-12-31T12:00:00Z" });
+  const precio = a("p", "Responde ahora: otro precio: #1873 (KENKU)");
+  const llena = [a("1"), a("2"), a("3")];
+  const con = acomodarTarjetas(llena, [precio, a("4")], new Set(["p"]));
+  assert.deepEqual(con.tarjetas.map((x) => x.id), ["p", "1", "2", "3"]);
+  assert.deepEqual(con.esperan.map((x) => x.id), ["4"]);
+  assert.deepEqual(acomodarTarjetas(con.tarjetas, con.esperan, new Set()).tarjetas.map((x) => x.id), ["1", "2", "3"]);
 });

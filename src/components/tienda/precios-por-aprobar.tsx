@@ -9,7 +9,7 @@ const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("es
 
 /**
  * Pedidos de tienda › «El cliente muestra otro precio» (29 dic 2026, pedido de María José, Ficha A4): el delivery está en la puerta y el cliente muestra
- * otro precio con la captura del chat. Sale arriba, al momento (se pregunta cada 30 segundos), solo con lo de la tienda que se mira. Responder ahora.
+ * otro precio con la captura del chat. Sale arriba, al momento (se pregunta cada 10 segundos; en rojo desde el 31 dic 2026), solo con lo de la tienda que se mira. Responder ahora.
  */
 export function PreciosPorAprobar({ unidades }: { unidades: string[] }) {
   const [precios, setPrecios] = useState<PrecioPorAprobar[]>([]);
@@ -23,16 +23,19 @@ export function PreciosPorAprobar({ unidades }: { unidades: string[] }) {
     }
   }, [clave]);
   useEffect(() => {
-    void leer();
+    const primera = setTimeout(() => void leer(), 0);
     const t = setInterval(() => {
       if (document.visibilityState === "visible") void leer();
-    }, 30_000);
-    return () => clearInterval(t);
+    }, 10_000);
+    return () => {
+      clearTimeout(primera);
+      clearInterval(t);
+    };
   }, [leer]);
   if (!precios.length) return null;
   return (
-    <section aria-label="El cliente muestra otro precio" className="flex flex-col gap-2 rounded-xl border-2 border-primario bg-card p-3">
-      <h2 className="m-0 text-sm font-bold text-primario">
+    <section aria-label="El cliente muestra otro precio" role="alert" className="flex flex-col gap-2 rounded-xl border-[3px] border-destructive bg-card p-3">
+      <h2 className="m-0 rounded-lg bg-destructive px-3 py-2 text-lg font-bold text-white">
         {precios.length === 1 ? "Un cliente muestra otro precio" : `${precios.length} clientes muestran otro precio`}: responde ahora, el delivery está esperando
       </h2>
       {precios.map((p) => (
@@ -58,7 +61,7 @@ function TarjetaPrecio({ p, puedeResponder, alResponder }: { p: PrecioPorAprobar
     });
   const boton = `min-h-9 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2 text-[13px]">
+    <div className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2.5 text-[15px]">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <b>#{p.numero}</b>
         <span className="text-muted-foreground">{p.tienda}</span>
@@ -70,7 +73,7 @@ function TarjetaPrecio({ p, puedeResponder, alResponder }: { p: PrecioPorAprobar
           En el sistema <b>{plata(p.original)}</b>
         </span>
         <span>
-          El cliente dice <b className="text-primario">{plata(p.cliente)}</b>
+          El cliente dice <b className="text-lg text-destructive">{plata(p.cliente)}</b>
         </span>
         <span className="text-muted-foreground">Diferencia {plata(Math.round((p.original - p.cliente) * 100) / 100)}</span>
         {p.foto ? (

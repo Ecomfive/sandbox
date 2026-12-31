@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { diaEnPanama } from "@/lib/dia-panama";
+import { archivarBorradosEnMonday } from "@/lib/monday/borrados";
 import { enlazarSinPedido, sincronizarMonday } from "@/lib/monday/sincronizar";
 import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { actualizarEntregas, completarDatosEntrega } from "@/lib/tienda/actualizar-entregas";
@@ -24,6 +26,8 @@ export async function actualizarMondayAhora(supabase: SupabaseClient, ahora: num
     const r = await sincronizarMonday(supabase, limite, null);
     if (!r.pendiente) {
       await sincronizarTablerosExtra(supabase, limite).catch(() => "");
+      // Lo que en Monday se borró, se unió o se archivó sin cerrar (31 dic 2026: el botón también lo revisa, no solo la tarea de cada 30 minutos).
+      await archivarBorradosEnMonday(supabase, limite, diaEnPanama(ahora)).catch(() => "");
       await enlazarSinPedido(supabase).catch(() => 0);
       await actualizarEntregas(supabase, "Pedidos de tienda", Math.max(limite, Date.now() + 8_000)).catch(() => null);
       if (Date.now() < limite + 4_000) await completarDatosEntrega(supabase, Math.max(limite, Date.now() + 4_000)).catch(() => 0);

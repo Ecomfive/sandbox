@@ -23,6 +23,7 @@ import { hoyPanama } from "@/lib/tienda/programados";
 import { programadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { pedidosEnServientrega } from "@/lib/tienda/en-servientrega-datos";
 import { ActualizarEstadosPedidos } from "./actualizar-estados";
+import { turnosDeHoy } from "@/lib/tienda/lecturas-siscore";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
 import { PedidosTienda } from "./pedidos-tienda";
 import { PreciosPorAprobar } from "@/components/tienda/precios-por-aprobar";
@@ -57,7 +58,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
   // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes iban una detrás de otra después de los pedidos.
   const leyendoPedidos = pedidosDeTiendas(supabase, miradas, pais.codigo, eleccion);
   const hoy = hoyPanama();
-  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega, adelantados, preguntas] = await Promise.all([
+  const [{ pedidos, fuente, periodo }, sinVincular, entregas, sinCargar, novedades, casos, programados, enServientrega, adelantados, preguntas, lecturasHoy] = await Promise.all([
     leyendoPedidos,
     ids.length
       ? supabase
@@ -99,6 +100,10 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
     pagosAdelantados(supabase),
     // Lo que la Reportería le pregunta a ATC, de las tiendas que la persona puede ver (26 dic 2026: a la vez que lo demás, no después).
     leyendoPedidos.then((r) => observacionesAbiertas(supabase, tiendas.flatMap((t) => r.fuente.unidadDe.get(t.id) ?? []), "atc")),
+    // Las últimas lecturas de Servientrega de la tienda (31 dic 2026): si se actualizó en la mañana, la tarde y la noche.
+    tienda
+      ? supabase.from("tienda_guias_lecturas").select("fin, iniciado_por_nombre").eq("tienda_id", tienda.id).eq("estado", "listo").not("fin", "is", null).order("fin", { ascending: false }).limit(30).then((r) => r.data ?? [])
+      : Promise.resolve([]),
   ]);
   // Costa Rica despacha por Drop: sin Monday ni SISCORE (nada de «Actualizar estados»); en su lugar, lo que iComfly ya da por entregado y Shopify no.
   const esDrop = pais.codigo === PAIS_DE_DROP;
@@ -137,6 +142,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
               tiendaId={tienda?.id ?? null}
               tiendaNombre={tienda?.nombre ?? null}
               ultimaSiscore={null}
+              turnos={turnosDeHoy(lecturasHoy.map((l) => ({ fin: l.fin as string | null, por: (l.iniciado_por_nombre as string | null) ?? null })), new Date().toISOString())}
             />
           )}
           {/* «El cliente muestra otro precio» (29 dic 2026, Ficha A4): el delivery espera en la puerta; se responde aquí. */}

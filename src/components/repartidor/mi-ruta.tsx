@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, enlaceRuta, grupoRuta, ordenarRuta, textoLlamada } from "@/lib/despacho/llamadas";
-import { plata, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
+import { plata, tipoReparto, type ResumenCierre, type Seccion } from "@/lib/despacho/panel-repartidor";
 import { coincideBusqueda } from "@/lib/despacho/buscar-pedido";
+import { agruparPorTienda } from "@/lib/despacho/tiendas-app";
 import { ActualizarRuta } from "./actualizar-ruta";
 import type { FichaCuenta } from "@/lib/despacho/fichas-cuenta";
 import { FichasCarga } from "./fichas";
@@ -13,13 +14,15 @@ import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
 import { EnlaceCliente, useVistaPanel } from "./vista";
-import { EstadoConexion, NavRepartidor, PastillaEstado, PastillaPrecio, PastillaTienda, SelectorDia, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
+import { EstadoConexion, NavRepartidor, PastillaEstado, PastillaPrecio, PastillaReparto, PastillaTienda, SelectorDia, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
 
 /**
  * «Mi ruta de hoy» (pantalla 1 del prototipo aprobado): el avance del día, los contadores, lo cobrado (el efectivo por tienda) y los pedidos en tres
  * pestañas: en ruta, entregados y no entregados. Cada pedido abre su ficha; Mapa va directo y Llamar abre el guion de la llamada.
  * Desde el 4 dic 2026 (pantallas 7 a 9 del prototipo), «En ruta» va en el orden de las llamadas: primero los que esperan (numerados, con la ruta en
  * Google Maps), luego los que no contestaron y los que falta llamar.
+ * Desde el 31 dic 2026 (pedido de María José) los pedidos salen juntos por tienda (primero Oferfy, luego Kenku, Nuvo y ClickSi) y, dentro de cada una, en ese
+ * orden. El número y el mapa siguen el orden de las paradas del día, que mezcla las tiendas.
  */
 export function MiRuta({
   nombre,
@@ -64,10 +67,11 @@ export function MiRuta({
   const ruta = enlaceRuta(esperan.map((p) => ({ direccion: p.cliente?.direccion ?? null, corregimiento: p.cliente?.corregimiento ?? null })));
   const llamados = enRuta.filter((p) => p.llamada).length;
   const elegido = pedidos.find((p) => p.itemId === llamando) ?? null;
-  const pestanas: { id: Seccion; texto: string }[] = [
-    { id: "ruta", texto: `En ruta ${cuenta("ruta")}` },
-    { id: "entregados", texto: `Entregados ${cuenta("entregados")}` },
-    { id: "no", texto: `No entregados ${cuenta("no")}` },
+  // Naranja como «Recolectado» en Monday, verde y gris (31 dic 2026, pedido de María José).
+  const pestanas: { id: Seccion; texto: string; color: string }[] = [
+    { id: "ruta", texto: `En ruta ${cuenta("ruta")}`, color: "bg-[#ff6d3b] text-[#18181b]" },
+    { id: "entregados", texto: `Entregados ${cuenta("entregados")}`, color: "bg-[#15803d] text-white" },
+    { id: "no", texto: `No entregados ${cuenta("no")}`, color: "bg-[#6b7280] text-white" },
   ];
 
   return (
@@ -119,7 +123,11 @@ export function MiRuta({
           <div className="flex flex-col gap-0.5">
             <span className="text-[11px] text-[#5b2386]">Efectivo en mano</span>
             <b className="text-[15px]">{plata(resumen.efectivoTotal)}</b>
-            {resumen.efectivo.length > 0 && <span className="text-[10px] leading-tight text-[#5b2386]">{resumen.efectivo.map((e) => `${e.tienda} ${e.monto.toFixed(2)}`).join(" · ")}</span>}
+            {resumen.efectivo.map((e) => (
+              <span key={e.tienda} className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-[#18181b]">
+                <PastillaTienda tienda={e.tienda} /> {e.monto.toFixed(2)}
+              </span>
+            ))}
           </div>
           <div className="flex flex-col gap-0.5">
             <span className="text-[11px] text-[#5b2386]">Yappy, tarjeta y transf.</span>
@@ -146,7 +154,7 @@ export function MiRuta({
           </Link>
         )}
 
-        <nav aria-label="Pedidos" className="flex gap-1.5 overflow-x-auto">
+        <nav aria-label="Pedidos" className="flex gap-2 overflow-x-auto p-1">
           {pestanas.map((p) => (
             <button
               key={p.id}
@@ -156,7 +164,7 @@ export function MiRuta({
                 setPestana(p.id);
                 setBusqueda("");
               }}
-              className={`min-h-9 shrink-0 rounded-full border px-3.5 text-[13px] whitespace-nowrap ${!buscando && pestana === p.id ? "border-primario bg-primario font-semibold text-white" : "border-[#e3e3e3] bg-white font-medium text-[#3f3f46]"}`}
+              className={`min-h-9 flex-1 shrink-0 rounded-full px-2.5 text-[13px] font-bold whitespace-nowrap ${p.color} ${!buscando && pestana === p.id ? "ring-2 ring-[#18181b] ring-offset-2" : ""}`}
             >
               {p.texto}
             </button>
@@ -210,7 +218,12 @@ export function MiRuta({
             {ruta.quedan ? `; faltan ${ruta.quedan}` : ""})
           </a>
         )}
-        {lista.map((p) => {
+        {agruparPorTienda(lista).map((g) => (
+          <section key={g.tienda} aria-label={g.tienda || "Sin tienda"} className="flex flex-col gap-2">
+            <h2 className="m-0 flex items-center gap-2 pt-1 text-xs font-semibold text-[#3f3f46]">
+              <PastillaTienda tienda={g.tienda} /> {g.pedidos.length} pedido{g.pedidos.length === 1 ? "" : "s"}
+            </h2>
+            {g.pedidos.map((p) => {
           const tel = telefonoLimpio(p.cliente?.telefono);
           const orden = !buscando && pestana === "ruta" && grupoRuta(p.llamada) === "espera" ? esperan.findIndex((x) => x.itemId === p.itemId) + 1 : 0;
           const mapa = enlaceMapa(p.cliente?.direccion, p.cliente?.corregimiento);
@@ -223,10 +236,11 @@ export function MiRuta({
                     {orden > 0 && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primario text-xs font-bold text-white">{orden}</span>}
                     <b className="text-[15px]">#{p.numero}</b>
                     <PastillaTienda tienda={p.tienda} />
+                    <PastillaReparto formaPago={p.formaPago} />
                     {fichas.length > 1 && ficha && <span className="rounded-full border border-[#dcc6f3] px-2 py-px text-[11px] font-semibold text-[#5b2386]">{ficha.titulo}</span>}
                     {p.seccion !== "ruta" && <PastillaEstado estado={p.estado} formaPago={p.formaPago} />}
                   </span>
-                  <b className="text-[15px]">{p.prepago === "espera" ? "No entregar" : p.prepago === "todo" ? "No cobrar" : plata(monto)}</b>
+                  <b className="text-[15px]">{p.prepago === "espera" ? "No entregar" : p.prepago === "todo" ? "No cobrar" : p.seccion === "ruta" && p.porCobrar === null && tipoReparto(p.formaPago) ? "Sin monto" : plata(monto)}</b>
                 </span>
                 {p.seccion === "ruta" && <PastillaPrecio precio={p.precio} />}
                 <span className="truncate text-[13px] text-[#3f3f46]">{p.productos.length ? `${p.productos[0]}${p.productos.length > 1 ? ` +${p.productos.length - 1}` : ""}` : "Productos: en la ficha del pedido"}</span>
@@ -256,7 +270,9 @@ export function MiRuta({
               </span>
             </div>
           );
-        })}
+            })}
+          </section>
+        ))}
       </div>
 
       <NavRepartidor activa="ruta" consulta={consulta} />

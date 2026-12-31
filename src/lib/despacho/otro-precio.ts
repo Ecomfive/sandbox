@@ -1,6 +1,8 @@
 // «El cliente dice otro precio» (29 dic 2026, pedido de María José, Ficha A4 y App 5). Puro: lo usan la app del delivery, Pedidos de tienda y las pruebas.
 // El delivery no decide el monto: pide la revisión con el precio que dice el cliente y la foto del chat; atención al cliente aprueba, pone otro monto o no aprueba.
 
+import { puedeVerUnidad } from "../finanzas/tiendas-permitidas";
+
 /** El motivo que queda al aprobar el precio que mostró el cliente (así la Reportería sabe cuántas veces pasa y se corrige el bot). */
 export const MOTIVO_PRECIO_CHAT = "Precio ofrecido en el chat";
 
@@ -83,4 +85,13 @@ export function ajusteDePrecio(filas: readonly Record<string, unknown>[], ordenI
   const diferencia = centavos(original - aprobado);
   if (!Number.isFinite(diferencia) || diferencia <= 0) return null;
   return { original, aprobado, diferencia, motivo: (f.precio_motivo as string | null) ?? null };
+}
+
+/**
+ * A quién le llega (31 dic 2026, pedido de María José): a los asesores de esa tienda (quienes tienen tiendas asignadas y esa es una de ellas), no a quien
+ * supervisa todas. Si la tienda no tiene asesor, a quienes ven todas: el delivery está en la puerta y alguien tiene que responder.
+ */
+export function aQuienAvisarPrecio(personas: readonly { id: string; tiendas: string[] | null }[], unidadId: string): string[] {
+  const asesores = personas.filter((p) => p.tiendas !== null && puedeVerUnidad(p.tiendas, unidadId));
+  return (asesores.length ? asesores : personas.filter((p) => p.tiendas === null)).map((p) => p.id);
 }
