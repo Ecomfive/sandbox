@@ -1,29 +1,25 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { CUENTA_ESPACIO_NUEVO, esGrupoPago, leerCuenta } from "@/lib/despacho/como-pagar";
 import { BUCKET_COMO_PAGAR } from "@/lib/despacho/como-pagar-servidor";
 import { tiendasDeMensaje } from "@/lib/despacho/mensajes-contacto-servidor";
 import { CLAVE_PLANTILLAS, DATOS_MENSAJE, LARGO_PLANTILLA, leerPlantillas, limpiarPlantilla, marcasDesconocidas, tiendaDeMensaje } from "@/lib/despacho/mensajes-contacto";
 import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
-import { esAdministrador } from "@/lib/permisos/acceso";
+import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 
 // Envíos Delivery › Cuentas de repartidores › Cobro en la app (28 dic 2026, pedido de María José): lo que el repartidor le muestra al cliente para
-// pagar (QR de Yappy y cuenta, por grupo de tiendas) y a quién le sale MiPOS. Solo un administrador, sin pedirlo a técnica. Migración 1244.
+// pagar (QR de Yappy y cuenta, por grupo de tiendas) y a quién le sale MiPOS, sin pedirlo a técnica. Migración 1244.
+// Desde el 31 dic 2026 cada parte tiene su permiso (migración 1271): el cobro, `despacho-ciudad-cobro` (solo María José); los mensajes, `despacho-ciudad-cuentas`.
 
 type Resultado = { error?: string };
 const SIN_MIGRACION = "Falta correr en Supabase la migración 1244 (Cómo pagar y MiPOS).";
 const TIPOS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
-async function exigirAdministrador() {
-  const usuario = await getUsuarioActual();
-  if (!usuario || !esAdministrador(usuario)) return null;
-  return usuario;
-}
+const exigirCobro = () => exigirAcceso({ modulo: "despacho-ciudad-cobro", escritura: true, todaLaEmpresa: true });
 
 function refrescar() {
   for (const p of ["/despacho-ciudad/repartidores", "/repartidor", "/repartidor/como-pagar"]) revalidatePath(p);
@@ -31,8 +27,9 @@ function refrescar() {
 
 /** Guarda la cuenta de un grupo de tiendas; con una foto nueva, el QR de Yappy cambia por esa. */
 export async function guardarCuentaPago(grupo: string, datos: FormData): Promise<Resultado> {
-  const admin = await exigirAdministrador();
-  if (!admin) return { error: "Solo un administrador cambia las cuentas de pago." };
+  const acceso = await exigirCobro();
+  if (!acceso.usuario) return { error: acceso.error };
+  const admin = acceso.usuario;
   if (!esGrupoPago(grupo)) return { error: "Grupo no válido." };
   const supabase = createServiceClient();
   const { data: actual, error: eLeer } = await supabase.from("despacho_como_pagar").select("id, qr_ruta").eq("grupo", grupo).maybeSingle();
@@ -86,8 +83,8 @@ export async function guardarCuentaPago(grupo: string, datos: FormData): Promise
 
 /** El mensaje de WhatsApp de una tienda en la app (30 dic 2026); vacío vuelve al de siempre. */
 export async function guardarMensajeContacto(tienda: string, texto: string): Promise<Resultado> {
-  const admin = await exigirAdministrador();
-  if (!admin) return { error: "Solo un administrador cambia los mensajes de la app." };
+  const acceso = await exigirAcceso({ modulo: "despacho-ciudad-cuentas", escritura: true, todaLaEmpresa: true });
+  if (!acceso.usuario) return { error: acceso.error };
   const tiendas = await tiendasDeMensaje();
   const cual = tiendaDeMensaje(tienda, tiendas);
   if (!cual) return { error: "Tienda no válida." };
@@ -109,8 +106,8 @@ export async function guardarMensajeContacto(tienda: string, texto: string): Pro
 
 /** Activa o quita MiPOS (punto de venta) a un repartidor. */
 export async function cambiarMipos(deliveryId: string, usaMipos: boolean): Promise<Resultado> {
-  const admin = await exigirAdministrador();
-  if (!admin) return { error: "Solo un administrador cambia quién cobra con MiPOS." };
+  const acceso = await exigirCobro();
+  if (!acceso.usuario) return { error: acceso.error };
   if (!esUuid(deliveryId)) return { error: "Repartidor no válido." };
   const { data, error } = await createServiceClient().from("despacho_deliverys").update({ usa_mipos: usaMipos === true }).eq("id", deliveryId).select("nombre").maybeSingle();
   if (error) return { error: SIN_MIGRACION };

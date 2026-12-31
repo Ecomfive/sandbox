@@ -17,6 +17,8 @@ export const REPARTIDOR_PRUEBA = "USUARIO DE PRUEBA";
 export interface Etiqueta {
   nombre: string;
   color: string;
+  /** Un repartidor que ya no trabaja aquí: no se le asigna nada ni se le crea cuenta, pero sus pedidos de antes conservan su nombre y su color. */
+  retirado?: true;
 }
 
 /** Las etiquetas de cada columna, en el orden y con el color de Monday. */
@@ -39,7 +41,7 @@ export const ETIQUETAS: Record<Columna, { titulo: string; opciones: Etiqueta[] }
       { nombre: "ANDRÉS ÁLVAREZ", color: "#ff007f" },
       { nombre: "YOSELYN VIAÑA", color: "#cab641" },
       { nombre: "JONATHAN JIMENEZ", color: "#4eccc6" },
-      { nombre: "GILBERTO PARRA", color: "#00c875" },
+      { nombre: "GILBERTO PARRA", color: "#00c875", retirado: true },
       { nombre: "DEIMIBEL", color: "#bda8f9" },
       { nombre: "DEIMIBEL CIUDAD", color: "#9d50dd" },
       { nombre: "DEIMIBEL ZONA 1 Y 2", color: "#fdab3d" },
@@ -249,6 +251,9 @@ export function rangoElegido(desde: unknown, hasta: unknown): { desde: string; h
   const tope = new Date(Date.parse(`${a}T00:00:00Z`) + (MAX_DIAS_RANGO - 1) * 86_400_000).toISOString().slice(0, 10);
   return { desde: a, hasta: b > tope ? tope : b };
 }
+
+/** Las que se pueden elegir: sin los repartidores que ya no están (31 dic 2026, pedido de María José). Leer lo de antes sigue usando la lista completa. */
+export const elegibles = (opciones: readonly Etiqueta[]): Etiqueta[] => opciones.filter((o) => !o.retirado);
 
 /** Las mismas etiquetas con las tiendas y los repartidores de ESTE espacio: las listas de arriba son las del Espacio 1. */
 export function etiquetasDe(l: ListasEspacio): typeof ETIQUETAS {
