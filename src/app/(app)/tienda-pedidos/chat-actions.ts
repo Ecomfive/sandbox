@@ -42,6 +42,8 @@ import {
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly, herramientaIcomfly } from "@/lib/tienda/icomfly";
 import { pedidoParaChat } from "@/lib/tienda/orden-detalle";
+import { decidirReintentoDelServidor, type SalidaPendienteVista } from "@/lib/tienda/salida-servidor";
+import { adelantarSalida, cerrarSalida, guardarSalida, reintentarDebidas, salidasAbiertas, tiendaDeSalida } from "@/lib/tienda/salida-servidor-datos";
 import { decidirMarcarLeido, llaveDeChat, telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
 import { cargarTiendas } from "@/lib/tienda/datos";
@@ -425,9 +427,51 @@ async function enviarConReintentos(
   return { r, abierta, ventana };
 }
 
+/** La clave que manda el navegador para reconocer un envío (un uuid): solo letras, números, guiones. */
+const claveDeEnvioValida = (c: unknown): string | null => (typeof c === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(c) ? c : null);
+
+/**
+ * Un envío que no salió queda guardado para que el servidor lo siga reintentando solo, aunque la persona cierre la página (31 dic 2026, pedido de Jhokser). Corre después de responder y nunca
+ * hace fallar el envío: sin la migración 1268 simplemente no se guarda.
+ */
+function guardarParaReintento(
+  supabase: ReturnType<typeof createServiceClient>,
+  d: Resuelto & { telefono: string },
+  destino: DestinoChat,
+  usuario: { id: string; nombre: string | null; email: string },
+  texto: string,
+  clave: string,
+  error: string,
+  deVentana: boolean,
+): void {
+  const ahora = Date.now();
+  const dec = decidirReintentoDelServidor(error, deVentana, 0, ahora, ahora);
+  const guardar = () =>
+    guardarSalida(supabase, {
+      clave,
+      tiendaId: d.tiendaId,
+      pedidoId: "pedido" in destino ? destino.pedido : null,
+      conversacion: esConversacion(destino) ? destino.conversacion : null,
+      telefono: d.telefono,
+      texto,
+      cliente: null,
+      usuarioId: usuario.id,
+      usuarioNombre: usuario.nombre || usuario.email,
+      estado: dec.accion === "fallar" ? "fallido" : "pendiente",
+      error: dec.accion === "fallar" ? dec.motivo : error,
+      enSegundos: dec.accion === "reintentar" ? dec.enSegundos : 0,
+    });
+  try {
+    after(() => void guardar().catch(() => undefined));
+  } catch {
+    void guardar().catch(() => undefined);
+  }
+}
+
 export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
+  claveDeEnvio?: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string; tiempos?: TiemposEnvio }> {
   const t0 = Date.now();
   // El permiso y ubicar el chat no dependen uno del otro: se piden a la vez (23 dic 2026). Si no hay permiso, lanza antes de usar nada de lo ubicado.
@@ -456,8 +500,10 @@ export async function enviarTextoChat(
   const mandar = () => enviarTexto(supabase, d.tiendaId, d.telefono, limpio, { id: usuario.id, nombre });
   const { r, abierta, ventana } = await enviarConReintentos(supabase, d, mandar, limpio);
   const tiempos: TiemposEnvio = { permisoMs, destinoMs, envioMs: Date.now() - tResuelto, totalMs: Date.now() - t0 };
+  const envio = claveDeEnvioValida(claveDeEnvio);
   if (r.error) {
     const deVentana = esErrorDeVentana(r.error);
+    if (envio) guardarParaReintento(supabase, d, destino, usuario, limpio, envio, r.error, deVentana);
     // Si tras el reintento iComfly sigue lento o caído, el aviso lo dice sin prometer que se vuelve a intentar solo (ya se intentó).
     if (esFallaPasajeraDeIcomfly(r.error))
       return { error: "iComfly no respondió a tiempo: el mensaje no salió. Vuelve a intentarlo en un momento.", detalle: r.error };
@@ -478,6 +524,8 @@ export async function enviarTextoChat(
   after(async () => {
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
+      // Si antes había quedado guardado para reintentarse (un intento anterior falló), ya salió.
+      envio ? cerrarSalida(supabase, envio, "enviado").catch(() => undefined) : undefined,
       conversacionDeEnvio(supabase, d).then((c) => alResponderEnIcomfly(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_mensaje", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: mensaje por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
     ]);
@@ -1050,4 +1098,96 @@ export async function volverAPonerChatDelPedido(ordenId: string, conversacion: n
   if ((await restaurarChats(supabase, t.id as string, numero, [c])) === 0) return { error: "No se pudo volver a poner el chat." };
   await registrarAuditoria({ accion: "restaurar_chat_pedido", entidad: "ven_ordenes", entidadId: ordenId, detalle: `Volvió a poner un chat de otro número en el pedido ${numero}` });
   return { ok: true };
+}
+
+/**
+ * Los mensajes del chat que no salieron y el servidor sigue reintentando (o que una persona tiene que ver), de esas tiendas (31 dic 2026, pedido de Jhokser: que se vea en el pedido y en
+ * las listas que hay un mensaje por enviar). Solo de las tiendas del país y de la persona. Mientras alguien tiene esto abierto, también se reintenta lo que ya le toca, sin esperar al
+ * proceso programado.
+ */
+export async function salidasPendientes(tiendaIds: string[]): Promise<SalidaPendienteVista[]> {
+  await requireAlgunModulo(MODULOS_DE_LISTAS);
+  // Sin tiendas pedidas se miran todas las del país de la barra; en los dos casos, solo las que la persona puede ver.
+  const ids = (Array.isArray(tiendaIds) ? tiendaIds : []).filter((x) => UUID.test(String(x))).slice(0, 10);
+  const supabase = createServiceClient();
+  const pais = await getPaisActual(supabase);
+  const consulta = supabase.from("tiendas").select("id").eq("pais_id", pais.id);
+  const { data } = await (ids.length ? consulta.in("id", ids) : consulta);
+  const conAcceso = await Promise.all((data ?? []).map(async (t) => ((await sinAccesoATiendas(supabase, [t.id as string])) ? null : (t.id as string))));
+  const permitidas = conAcceso.filter((t): t is string => t !== null);
+  if (!permitidas.length) return [];
+  const lista = await salidasAbiertas(supabase, permitidas);
+  if (lista.some((s) => s.estado === "pendiente" && Date.parse(s.proximoIntento) <= Date.now())) {
+    const reintentar = () => reintentarDebidas(supabase, { tiendaIds: permitidas, limite: 5, hastaMs: Date.now() + 40_000 }).then(() => undefined);
+    try {
+      after(reintentar);
+    } catch {
+      void reintentar();
+    }
+  }
+  return lista;
+}
+
+/** Los pasos de una persona sobre un envío sin terminar: su tienda tiene que ser de ella. Devuelve el error, o null si puede. */
+async function puedeTocarSalida(clave: unknown): Promise<{ error: string } | { clave: string; supabase: ReturnType<typeof createServiceClient> }> {
+  await requireAlgunModulo(MODULOS_DE_LISTAS, true);
+  const c = claveDeEnvioValida(clave);
+  if (!c) return { error: "No se encontró ese mensaje." };
+  const supabase = createServiceClient();
+  const tiendaId = await tiendaDeSalida(supabase, c);
+  if (!tiendaId || (await sinAccesoATiendas(supabase, [tiendaId]))) return { error: "No se encontró ese mensaje." };
+  return { clave: c, supabase };
+}
+
+/** «Reintentar ahora» de un mensaje que quedó sin enviar: se intenta enseguida, por detrás. */
+export async function reintentarSalidaPendiente(clave: string): Promise<{ error?: string }> {
+  const p = await puedeTocarSalida(clave);
+  if ("error" in p) return p;
+  await adelantarSalida(p.supabase, p.clave);
+  const tiendaId = await tiendaDeSalida(p.supabase, p.clave);
+  const reintentar = () => reintentarDebidas(p.supabase, { tiendaIds: tiendaId ? [tiendaId] : undefined, limite: 3, hastaMs: Date.now() + 40_000 }).then(() => undefined);
+  try {
+    after(reintentar);
+  } catch {
+    void reintentar();
+  }
+  return {};
+}
+
+/** Quitar un mensaje sin enviar (la persona ya lo resolvió o no lo quiere mandar): el servidor deja de reintentarlo. */
+export async function descartarSalidaPendiente(clave: string): Promise<{ error?: string }> {
+  const p = await puedeTocarSalida(clave);
+  if ("error" in p) return p;
+  await cerrarSalida(p.supabase, p.clave, "descartado");
+  await registrarAuditoria({ accion: "chat_tienda_descartar_pendiente", entidad: "tiendas", detalle: "Quitó un mensaje del chat que no se había podido enviar" }).catch(() => undefined);
+  return {};
+}
+
+/**
+ * Se cerró o se recargó la página con un texto sin enviar: el navegador lo manda aquí para que el servidor lo termine de enviar. Antes de mandarlo mira que no haya salido ya, así que
+ * si el envío sí alcanzó a llegar no se duplica.
+ */
+export async function guardarSalidaAlCerrar(destino: DestinoChat, texto: string, claveDeEnvio: string): Promise<{ error?: string }> {
+  const usuario = await requireAlgunModulo(modulosDe(destino), true);
+  const envio = claveDeEnvioValida(claveDeEnvio);
+  const limpio = String(texto ?? "").trim();
+  if (!envio || !limpio || limpio.length > 4000) return { error: "No es un mensaje válido." };
+  const d = await paraEscribir(destino);
+  if ("error" in d) return { error: d.error };
+  const supabase = createServiceClient();
+  const ok = await guardarSalida(supabase, {
+    clave: envio,
+    tiendaId: d.tiendaId,
+    pedidoId: "pedido" in destino ? destino.pedido : null,
+    conversacion: esConversacion(destino) ? destino.conversacion : null,
+    telefono: d.telefono,
+    texto: limpio,
+    cliente: null,
+    usuarioId: usuario.id,
+    usuarioNombre: usuario.nombre || usuario.email,
+    estado: "pendiente",
+    error: "Se cerró la página antes de saber si salió.",
+    enSegundos: 90,
+  });
+  return ok ? {} : { error: "No se pudo guardar." };
 }

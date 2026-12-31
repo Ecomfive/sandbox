@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useToast } from "@/components/ui/toast";
 import { alFallarSalida, textoDeFallo } from "@/lib/tienda/eventos-salida";
+import { AvisoSalidasPendientes, VigilanteSalidasPendientes } from "./salidas-pendientes";
 
 const LLAVE_GUARDADAS = "salida-chat-v1";
 
@@ -22,5 +23,10 @@ export function AvisoSalidaChat() {
     }
     if (hay) void import("./cola-salida-chat").then((m) => m.retomarSalidasGuardadas());
   }, []);
-  return null;
+  return (
+    <>
+      <VigilanteSalidasPendientes />
+      <AvisoSalidasPendientes />
+    </>
+  );
 }

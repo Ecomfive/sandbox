@@ -384,6 +384,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1265", que: "Bancos: registro de accesos, avisos y archivos por correo", prueba: { tipo: "columna", nombre: "conc_correo_archivos", columna: "huella" } },
   { migracion: "1266", que: "Tablero de Shen Zhen: foto real y especificaciones del producto antes de enviar", prueba: { tipo: "columna", nombre: "proveedor_pedidos", columna: "contenido_cantidad" } },
   { migracion: "1267", que: "Control de envíos: comprobantes del pago semanal del delivery", prueba: { tipo: "columna", nombre: "despacho_semanas", columna: "comprobantes_pago" } },
+  { migracion: "1268", que: "Mensajes del chat que no salieron: se reintentan solos hasta 24 horas y se ven marcados en el pedido", prueba: { tipo: "tabla", nombre: "tienda_chat_salida" } },
   { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 

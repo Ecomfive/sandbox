@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { enCadaEspacio } from "@/lib/espacios/rutas-sin-persona";
 import { respaldarChatsDeTienda } from "@/lib/tienda/respaldo-chats";
 import { vigilarIaDeIcomfly } from "@/lib/tienda/ia-icomfly-servidor";
+import { reintentarDebidas } from "@/lib/tienda/salida-servidor-datos";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -30,6 +31,8 @@ async function atenderGet(request: Request) {
   }
   // La IA de iComfly sin créditos (30 dic 2026): el saldo es uno solo para todas las tiendas, así que se mira una vez con todas.
   resultado["IA de iComfly"] = await vigilarIaDeIcomfly(supabase, lista.map((t) => ({ id: t.id as string, nombre: t.nombre as string })));
+  // Los mensajes del chat que no salieron (31 dic 2026): se reintentan aunque nadie tenga el sistema abierto.
+  resultado["Mensajes por enviar"] = `${await reintentarDebidas(supabase, { hastaMs: Math.max(Date.now() + 20_000, fin - 10_000), limite: 25 })} reintentados`;
   console.log("chats-icomfly", JSON.stringify(resultado));
   return NextResponse.json(resultado);
 }
